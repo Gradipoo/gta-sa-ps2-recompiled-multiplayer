@@ -518,7 +518,14 @@ else()
     target_compile_options(${SA_LAUNCHER} PRIVATE -Wall -Wextra -Wno-missing-field-initializers -fvisibility=hidden)
     # small and self-contained: stripped; the C++ runtime linked in, so the binary needs only glibc's version of the
     # system it was built on - not that system's libstdc++
-    target_link_options(${SA_LAUNCHER} PRIVATE $<$<CONFIG:Release>:-s> -Wl,--as-needed -static-libstdc++ -static-libgcc)
+    target_link_options(${SA_LAUNCHER} PRIVATE $<$<CONFIG:Release>:-s> -Wl,--as-needed)
+    if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
+        # the C++ runtime is the base system's libc++
+        target_compile_options(${SA_LAUNCHER} PRIVATE -pthread)
+        target_link_options(${SA_LAUNCHER} PRIVATE -pthread)
+    else()
+        target_link_options(${SA_LAUNCHER} PRIVATE -static-libstdc++ -static-libgcc)
+    endif()
     set_property(TARGET ${SA_LAUNCHER} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
 endif()
 

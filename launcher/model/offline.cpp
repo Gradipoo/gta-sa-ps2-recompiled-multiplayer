@@ -171,7 +171,9 @@ namespace launcher::offline
             return "windows";
         if (os::kMac)
             return "macos";
-#if defined(__aarch64__)
+#if defined(__FreeBSD__)
+        return "freebsd"; // the source libraries only: cmake and ninja come from pkg
+#elif defined(__aarch64__)
         return "linux-aarch64";
 #else
         return "linux-x86_64";
@@ -180,7 +182,7 @@ namespace launcher::offline
 
     bool appliesTo(const Item &item, const std::string &host)
     {
-        const std::string family = host.rfind("linux", 0) == 0 ? "linux" : host;
+        const std::string family = host.rfind("linux", 0) == 0 || host == "freebsd" ? "linux" : host;
         for (const std::string &p : item.platforms)
             if (p == host || p == family)
                 return true;

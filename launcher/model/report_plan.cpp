@@ -338,6 +338,8 @@ namespace launcher::report
 #endif
 #elif defined(_WIN32)
             return "Windows";
+#elif defined(__FreeBSD__)
+            return "FreeBSD";
 #else
             return "Linux";
 #endif

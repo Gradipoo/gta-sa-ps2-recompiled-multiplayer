@@ -85,6 +85,9 @@ namespace launcher
 #else
         (void)kCloseRangeCloexec;
 #endif
+#elif defined(__FreeBSD__) && defined(CLOSE_RANGE_CLOEXEC)
+        if (::close_range(3u, ~0u, CLOSE_RANGE_CLOEXEC) == 0)
+            return;
 #endif
         // each fd up to the limit is marked (not closed: the exec-error pipe must still work)
         rlimit lim{};
