@@ -8,6 +8,7 @@
 | [MOBILE_LAUNCHER_SDL.md](MOBILE_LAUNCHER_SDL.md) | one launcher for desktop and phones on SDL3: the original proposal and where each item stands now |
 | [MACOS.md](MACOS.md) | the Mac: requirements (Apple Silicon, macOS 14.5), first run, Gatekeeper, offline libraries, making the dmg |
 | [LINUX.md](LINUX.md) | Linux: requirements, dependency check, build and run |
+| [FREEBSD.md](FREEBSD.md) | FreeBSD: packages, build and run |
 | [ANDROID.md](ANDROID.md) | the Android build: APK, launcher, touch controls, install on a phone |
 | [MOBILE_GPU.md](MOBILE_GPU.md) | review of the Vulkan renderer for phone GPUs (Mali, Adreno, PowerVR): risks, what to test first |
 | [OFFLINE_SETUP.md](OFFLINE_SETUP.md) | when an antivirus or proxy blocks a download: every file the build fetches, its address, checksum and folder, to save by hand (generated from the launcher's Manual setup list) |
