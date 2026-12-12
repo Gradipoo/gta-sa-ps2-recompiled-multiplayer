@@ -464,9 +464,11 @@ namespace rhi
                     if (NSClassFromString(@"MTLFXTemporalScalerDescriptor"))
                         temporal = [MTLFXTemporalScalerDescriptor supportsDevice:d];
                 }
+#if defined(__MAC_26_0) // the interpolator's classes are in the macOS 26 SDK only
                 if (@available(macOS 26.0, iOS 26.0, *))
                     if (NSClassFromString(@"MTLFXFrameInterpolatorDescriptor"))
                         interp = [MTLFXFrameInterpolatorDescriptor supportsDevice:d];
+#endif
                 std::fprintf(stderr, "[rhi] metal: MetalFX spatial %s, temporal %s, frame interpolation %s\n", spatial ? "yes" : "no",
                              temporal ? "yes" : "no", interp ? "yes" : "no");
 #else
