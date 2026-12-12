@@ -104,6 +104,8 @@ namespace gtasa::modext
         return "install 7-Zip: winget install 7zip.7zip";
 #elif defined(__APPLE__)
         return "install The Unarchiver: brew install unar";
+#elif defined(__FreeBSD__)
+        return "install unar: sudo pkg install unar";
 #else
         return "install unar: sudo apt install unar";
 #endif
@@ -113,7 +115,7 @@ namespace gtasa::modext
     {
 #if SA_MODEXT_RUNS
         return what + ", and no other unpacker was found on this computer (looked for unar, 7zz, 7z, 7za, unrar, bsdtar). To fix: " + fixForThisOs() +
-               " (macOS: brew install unar; Windows: winget install 7zip.7zip; Linux: sudo apt install unar), then install the file again. "
+               " (macOS: brew install unar; Windows: winget install 7zip.7zip; Linux: sudo apt install unar; FreeBSD: sudo pkg install unar), then install the file again. "
                "Or repack it as a .zip and install that";
 #else
         return what + ". Unpack it on a computer (7-Zip or The Unarchiver) and repack it as a .zip, then install the .zip here";
@@ -174,8 +176,8 @@ namespace gtasa::modext
         inline std::vector<std::string> toolNames()
         {
             std::vector<std::string> n = {"unar", "7zz", "7z", "7za", "unrar", "bsdtar"};
-#if defined(_WIN32) || defined(__APPLE__)
-            n.push_back("tar"); // Windows 10+ and macOS ship bsdtar under this name
+#if defined(_WIN32) || defined(__APPLE__) || defined(__FreeBSD__)
+            n.push_back("tar"); // Windows 10+, macOS and FreeBSD ship bsdtar under this name
 #endif
             return n;
         }
