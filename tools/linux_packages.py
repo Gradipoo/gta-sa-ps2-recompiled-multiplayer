@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Install Linux packages for the build - the one part of the setup that runs as root. Standard library only, and
+"""Install Linux (or FreeBSD) packages for the build - the one part of the setup that runs as root. Standard library only, and
 standalone on purpose (it imports nothing of the project): what runs as root stays short enough to read.
 
     sudo python3 tools/linux_packages.py install [--llvm-repo CODENAME:VERSION] PACKAGE...
 
 tools/build.py --install-deps runs it through pkexec (the desktop's password prompt), and prints the same command for a
 terminal; the launcher's "Install packages" button is that. The package manager is the distribution's (apt, dnf,
-pacman).
+pacman; pkg on FreeBSD).
 
 --llvm-repo: Debian / Ubuntu releases whose own clang is too old for the game (Ubuntu 22.04, Debian 12 - the game
 needs clang 19+) get LLVM's official repository first, as https://apt.llvm.org documents: its signing key in
@@ -27,7 +27,10 @@ LLVM_SOURCES = "/etc/apt/sources.list.d/apt.llvm.org.list"
 
 
 def family():
-    """0 Debian / Ubuntu (apt), 1 Fedora (dnf), 2 Arch (pacman) - as tools/toolchain.py's _linux_family."""
+    """0 Debian / Ubuntu (apt), 1 Fedora (dnf), 2 Arch (pacman), 3 FreeBSD (pkg) - as tools/toolchain.py's
+    _linux_family."""
+    if sys.platform.startswith("freebsd"):
+        return 3
     try:
         with open("/etc/os-release", encoding="utf-8") as f:
             text = f.read().lower()
@@ -94,6 +97,8 @@ def install(packages, llvm_repo):
         run(["apt-get", "install", "-y", "--no-install-recommends"] + packages, env)
     elif fam == 1:
         run(["dnf", "install", "-y"] + packages)
+    elif fam == 3:
+        run(["pkg", "install", "-y"] + packages)
     else:
         run(["pacman", "-S", "--needed", "--noconfirm"] + packages)
     print("[packages] installed: " + " ".join(packages), flush=True)
