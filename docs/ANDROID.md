@@ -123,10 +123,11 @@ them and the device-check test pins `DeviceCheck`'s copy. What decides the numbe
 | ADPF performance hints, thermal status (`src/android/power.cpp`) | 31-35 | looked up with `dlsym` at run time, so they cost nothing below their level |
 | Java: `Build.SOC_*` (31), `ApplicationExitInfo` (30), `Context.getDisplay`, `WindowInsetsController`, `getInsetsIgnoringVisibility` (30), `getParcelableExtra(Class)` (33) | 33 | `gradlew lintDebug` at minSdk 29 lists every unguarded one ([NewApi]); each has an `SDK_INT` branch now and lint reports none |
 | 16 KB page size (targetSdk 35, Android 15) | any | every library is linked with 16 KB `LOAD` alignment (NDK 28 default; checked with `llvm-readelf -lW`) |
-| Vulkan 1.3 (`dynamicRendering`, `synchronization2`) | 33 on most phones | **not** enforced by `minSdk`: the manifest asks for `android.hardware.vulkan.version` 1.3 (an installer that honours it refuses the phone), and `DeviceCheck` refuses with a plain message when the loader or the GPU driver is below 1.3 |
+| Vulkan 1.3 (`dynamicRendering`, `synchronization2`) | 33 on most phones | **not** enforced by `minSdk`: the manifest asks for `android.hardware.vulkan.version` 1.3 (an installer that honours it refuses the phone), and `DeviceCheck` refuses with a plain message when the GPU driver is below 1.3; with the system driver the loader's version is checked too, but a custom driver is reached through the loader, which may be older (Android 11's 1.1 loader forwards to a 1.3 Mesa Turnip) |
 
 So Android 10-12 phones can install the app, and almost all of them are then refused by the device check at the Vulkan step
-("Your Vulkan is 1.1; the game needs Vulkan 1.3"), never by a crash. A phone below Android 10 is refused at install (the
+("Your Vulkan is 1.1; the game needs Vulkan 1.3"), never by a crash -- unless they import a Vulkan 1.3 custom GPU driver
+(Mesa Turnip, "Custom GPU driver"): the check then judges the driver, not the loader. A phone below Android 10 is refused at install (the
 installer) and, if an installer lets it through, by `DeviceCheck`'s Android line. `python3 tools/phone.py devices` tells the
 same before installing. The device-check JVM test (`android.py device-check`) covers
 Android 9, 11 and 12 with fake probes.
@@ -386,7 +387,7 @@ The game draws with Vulkan. What a phone needs, from the renderer (`src/rhi/vulk
 | | Needed | Without it |
 |---|---|---|
 | 64-bit ARM (arm64-v8a), Android 10+ (API 29) | yes | the app does not install (Android 10 is the app's minimum, "Which Android versions") |
-| Vulkan 1.3 (loader and GPU driver) | yes | red: the game can't start |
+| Vulkan 1.3 (GPU driver; with the system driver, the loader too) | yes | red: the game can't start |
 | `VK_KHR_surface`, `VK_KHR_android_surface`, `VK_KHR_swapchain` | yes | red: no picture |
 | `dynamicRendering`, `synchronization2`, `shaderDemoteToHelperInvocation` (Vulkan 1.3), a graphics queue, a D32F depth buffer that can be sampled | yes | red, the feature named |
 | `VK_KHR_push_descriptor` | no | yellow: a descriptor set a draw from per-frame pools (slower; `SA_VK_PUSH_DESCRIPTOR=0` forces it on any GPU) |

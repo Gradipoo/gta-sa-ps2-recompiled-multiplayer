@@ -134,7 +134,10 @@ namespace
             return out + ",\"error\":\"no vkCreateInstance\"}";
         VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
         app.pApplicationName = "device check";
-        app.apiVersion = loaderVersion >= VK_API_VERSION_1_3 ? VK_API_VERSION_1_3 : loaderVersion;
+        // The game asks for a 1.3 instance. A custom driver is reached through this phone's loader (Android 11's is
+        // 1.1), which accepts a 1.3 instance and forwards the core commands it does not know to the driver: ask for
+        // what the game asks for, so that this check fails only when the driver really cannot do it.
+        app.apiVersion = (loader == "custom" || loaderVersion >= VK_API_VERSION_1_3) ? VK_API_VERSION_1_3 : loaderVersion;
         VkInstanceCreateInfo ci{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
         ci.pApplicationInfo = &app;
         VkInstance instance = VK_NULL_HANDLE;

@@ -612,6 +612,22 @@ namespace rhi
 #endif
         }
 
+        // Whether the Vulkan in use offers 1.3, for the checks before the instance: the loader's version, or that of a
+        // custom GPU driver. [android] The driver (gpu_driver.h, libadrenotools) is reached through this phone's loader,
+        // which may be older -- Android 11's is 1.1 -- and still accepts a 1.3 instance and hands the core commands it
+        // does not know to the driver. The loader's own version then says nothing about what the game gets, so the
+        // driver's version decides: orderGpus keeps only the cards that offer 1.3.
+        bool vulkanIs13()
+        {
+            if (volkGetInstanceVersion() >= VK_API_VERSION_1_3)
+                return true;
+#if defined(__ANDROID__)
+            return sa_android::customDriverActive();
+#else
+            return false;
+#endif
+        }
+
         // The Vulkan loader: the system's (volk opens libvulkan), or [android] a custom GPU driver's vkGetInstanceProcAddr
         // (gpu_driver.h: libadrenotools) when the player chose one. [sa] `streamline` (DeviceDesc::streamline: DLSS chosen):
         // NVIDIA Streamline is loaded and initialised first (streamline_vk.h), before any Vulkan call. Vulkan itself still
@@ -698,7 +714,7 @@ namespace rhi
                     error = "no Vulkan loader (libvulkan.so.1 / vulkan-1.dll): install the GPU's Vulkan driver";
                     return false;
                 }
-                if (volkGetInstanceVersion() < VK_API_VERSION_1_3)
+                if (!vulkanIs13())
                 {
                     const uint32_t v = volkGetInstanceVersion();
                     error = "the system's Vulkan is " + std::to_string(VK_API_VERSION_MAJOR(v)) + "." +
@@ -4044,7 +4060,7 @@ namespace rhi
     std::vector<Gpu> listVulkanGpus()
     {
         // an instance of its own, only to list the cards (before the settings load, so before the device exists)
-        if (loadVulkan() != VK_SUCCESS || volkGetInstanceVersion() < VK_API_VERSION_1_3)
+        if (loadVulkan() != VK_SUCCESS || !vulkanIs13())
             return {};
         VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
         app.pApplicationName = "San Andreas";

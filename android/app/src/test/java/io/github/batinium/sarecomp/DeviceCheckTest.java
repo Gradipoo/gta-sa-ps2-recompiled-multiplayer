@@ -152,6 +152,21 @@ public final class DeviceCheckTest {
         p.loaderVersion = DeviceCheck.makeVersion(1, 1, 0);
         check(DeviceCheck.evaluate(p).blocksPlay(), "Vulkan loader 1.1: red");
 
+        // a custom driver: the loader may be 1.1 (Android 11) while the driver is 1.3; the driver decides
+        p = phone("Adreno (TM) 740", DeviceCheck.VENDOR_QUALCOMM, 1, 3, swap, push);
+        p.loaderVersion = DeviceCheck.makeVersion(1, 1, 0);
+        p.customDriver = "Mesa Turnip 26.0.0 (1.3.335)";
+        r = DeviceCheck.evaluate(p);
+        check(!r.blocksPlay() && item(r, "Vulkan 1.3 (GPU driver)") != null
+                && item(r, "Vulkan 1.3 (GPU driver)").level == DeviceCheck.Level.OK
+                && item(r, "Vulkan (system)") == null,
+                "custom driver on a Vulkan 1.1 loader: judged by the driver\n" + all(r));
+        // a custom driver that is still 1.1 itself: red, through the GPU driver line
+        p = phone("Adreno (TM) 740", DeviceCheck.VENDOR_QUALCOMM, 1, 1, swap, push);
+        p.loaderVersion = DeviceCheck.makeVersion(1, 1, 0);
+        p.customDriver = "old driver";
+        check(DeviceCheck.evaluate(p).blocksPlay(), "custom driver with Vulkan 1.1: red");
+
         // not 64-bit ARM: red
         p = phone("Adreno (TM) 740", DeviceCheck.VENDOR_QUALCOMM, 1, 3, swap, push);
         p.abis = new String[] {"x86_64"};
