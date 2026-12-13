@@ -102,8 +102,7 @@ source or generated code changed since the last build, and the gallery tile (bel
 the game pack (see "Touch", Layouts); a card along the bottom shows up only when something needs you (Report a
 problem after a bad run, Manual setup after a blocked download). Next to Play sit the game's language and, on a computer, **Keys**
 (both under Play when the column is narrow, as on a phone held upright). Keys opens a side panel with what the F keys do in the game
-(the defaults: F2 settings, F5 / Insert trainer (Mods and CLEO are its tabs), F10 report page, F8 screenshot, F9 bug capture,
-F12 record, F3 debug overlay; docs/CONTROLS.md "Menu keys"; `--screen sheet:gamekeys`). The language button (a globe with the
+(the keys the player really has, read from the game's `sa.ini` by the game's own rules - `src/game/sa_toolkeys_core.h`: F2 settings, F5 / Insert trainer (Mods and CLEO are its tabs), and the tools: on a new install Ctrl+Shift+F8 screenshot, +F9 bug capture, +F12 record, +F3 debug overlay and no key for the report page; plain F-keys in an old Plain F-keys mode; a tool without a key shows "F5 > Tools". Same in the logs sheet, the Media page and the report page texts. docs/CONTROLS.md "Tool keys"; `--screen sheet:gamekeys`). The language button (a globe with the
 language's own name, or "Game language" for Automatic) opens a side panel: a side panel lists Automatic, English, Français, Deutsch, Italiano and Español (a slot without a text file says so, and a language you added shows under the name you gave it) and writes `game.language`
 into sa.ini (docs/SETTINGS.md "Game language"). Below the list "Add a language" copies a `.gxt` text file (or the folder with one) into the languages folder as the file of a slot, under a name you give (`python3 tools/launcher_language_check.py` drives it; in a `--screenshot` run the pick comes from `SA_LAUNCHER_PICK_FILE`). It is the game's text, not the launcher's language. Play starts the built game
 with the disc, `SA_HOME` (in the data home) and
@@ -126,21 +125,42 @@ built opens on Home.
 | **Mods** | drop a `.zip`, a folder or a mod file on the window to install it; "Install a file / folder", "Open the mods folder"; each mod with a switch and Remove (moved to a `mods-removed` folder next to the mods folder, nothing deleted) | `tools/mods.py` |
 | **Saves** | the game's files on the memory card, "Back up now", the backups with Restore (the card as it is goes into a backup first; refused while the game runs); **Import a PS2 or PC save** (a PS2 save, a .psu or .max file, a save folder, a .zip, a PS2 memory card image: checked, the card backed up first, nothing overwritten, `.ps2x-order` written; a PC save is refused until the converter exists, one call site `convertPcSave`) with **Import a save folder**, and the exports: **Export my saves (zip)**, **Export as a memory card image (.ps2)** and **Export** on a save's row (that one save as a zip or a .psu) (a computer asks where, a phone shows its share sheet): `docs/SAVES.md`. On a phone the whole page runs in C++ | `tools/backup.py`, `launcher/model/saves_native.cpp`, `saves_formats.cpp` |
 | **Language** | the launcher's language: the system's or one of the built-in ones (see Languages below) | `launcher.ini` |
-| **Settings** | what the launcher does when the game starts, skipping the intro movies, Your data (the data home: open, choose another place, "Move my data to the data home", copy the disc into it), Graphics on Windows (renderer, upscaler, DLSS: see "Graphics" below), light / dark / system, reduce motion | `launcher.ini`, `tools/sa_paths.py`, `sa.ini`, `tools/deps.py streamline` |
-| **Logs** | the checks (`doctor.py`), the game's last run and the build logs; the folders: run logs, crash reports, F9 bug captures, F8 screenshots, F12 recordings, the build folder; the launcher's task logs (what each build, setup or install printed: open, copy); "Make a report" (one scrubbed zip: the newest run logs, the newest crash / freeze report or F9 capture, sa.ini, the game's output summarised, the build's logs, the newest 5 task logs, the checks; the memory card only with "Include my saves"), then the Report dialog: what is in it and what is not, Show in Finder / Explorer, Copy path, Copy summary, Export to Desktop, Export to... (`docs/REPORTING.md`). After a game that stopped unexpectedly (a crash or freeze report, an error code, its run left marked as running) the launcher offers the report itself | `tools/report.py` |
+| **Settings** | what the launcher does when the game starts, skipping the intro movies, Your data (the data home: open, choose another place, "Move my data to the data home", copy the disc into it), Look (PS2, PC-like, My own), Graphics on Windows (renderer, upscaler, DLSS: see "Graphics" below; Setup's build step has the Renderer choice too), light / dark / system, reduce motion | `launcher.ini`, `tools/sa_paths.py`, `sa.ini`, `tools/deps.py streamline` |
+| **Logs** | the checks (`doctor.py`), the game's last run and the build logs; the folders: run logs, crash reports, bug captures, screenshots, recordings, the build folder; the launcher's task logs (what each build, setup or install printed: open, copy); "Make a report" (one scrubbed zip: the newest run logs, the newest crash / freeze report or bug capture, sa.ini, the game's output summarised, the build's logs, the newest 5 task logs, the checks; the memory card only with "Include my saves"), then the Report dialog: what is in it and what is not, Show in Finder / Explorer, Copy path, Copy summary, Export to Desktop, Export to... (`docs/REPORTING.md`). After a game that stopped unexpectedly (a crash or freeze report, an error code, its run left marked as running) the launcher offers the report itself | `tools/report.py` |
 | **Mobile** | one step at a time, like the first-run pages, for Android and for iPhone / iPad (macOS only; elsewhere it says iOS builds need a Mac with Xcode), chosen by a switch at the top; "Overview" is the whole checklist on one page. Android: your computer (tools, Google's licence), your disc, the app (build it or use a ready-made APK), the game pack, your phone (USB debugging steps, pick one), install, ready. iPhone / iPad: your Mac (Xcode), your Apple ID (signing, the app's provisioning profile, asked first), your device, build (optimised or quick), install, your disc (chosen on the device), ready (trust the certificate, Developer Mode, the 7-day limit). A folded "Share your APK" part (in Overview) makes and backs up a signing key and builds a release APK | `tools/android.py`, `tools/phone.py`, `tools/ios.py` |
 
 The game's own settings (resolution, anti-aliasing, frame rate, sound, controls) are in the game: F2, live, kept in
-`sa.ini`. The launcher has no page for them, except the few a game cannot change while it runs (Graphics, below) and its
+`sa.ini`. The launcher has no page for them, except the few a game cannot change while it runs (Graphics, below), the Look choice and its
 text language.
+
+### Look (every platform)
+
+Settings > **Look** (`drawLookSettings` in `launcher/screens/graphics_page.cpp`, `App::lookState` / `setLook`): PS2, PC-like or My own, the
+same choice as F2 > Graphics > Look ([SETTINGS.md](SETTINGS.md) "Look" has the values). The launcher builds the game's own table and rules
+(`src/settings/look.cpp`) and works on the text of `sa.ini`: it shows what the game would show and writes only the settings that change
+(plus `look.own`, the player's own values, and `look.card`). Locked while the game runs. On Windows the list of graphics cards says
+whether PC-like adds edge smoothing; on Linux and macOS that is what the game found when a look was last chosen in it.
 
 ### Graphics (Windows): renderer, upscaler, NVIDIA DLSS
 
 Settings > **Graphics** (`launcher/screens/graphics_page.cpp`, model `launcher/model/graphics.*`; Windows computers only, absent
 elsewhere) writes the same `sa.ini` keys as the game's F2 rows, and applies at the next start of the game (locked while it runs):
 
-- **Renderer**: D3D11 (the default on Windows, unchanged) or Vulkan: `display.renderer` 0 / 1 (src/main.cpp "Render backend").
-  Vulkan is greyed out when the build's `build_info.json` says it was built without it (`rhi_vulkan`).
+- **Renderer**: **Direct3D 11 (recommended)** or **Vulkan**, two radio rows and one line on each ("works on every PC and is the most
+  tested" / "needed for DLSS and frame generation, worth a try when Direct3D 11 gives you trouble"): `display.renderer` 0 / 1
+  (src/main.cpp "Render backend"). One function (`drawRendererChoice`) draws it in Settings and in Setup's build step (above the
+  DLSS row, before the first build; `--screen setup:game`), so both write the same setting. Direct3D 11 is the default and is in
+  every Windows build, so there is always a way back. Vulkan is built in only when it is chosen (or DLSS is wanted): an ordinary
+  build has none. With Vulkan chosen on a build that has none (`build_info.json` `rhi_vulkan` false) Settings says "Needs a new build
+  (a few minutes)" with **Build with Vulkan**, and Setup's build step lists "the Vulkan renderer you chose is not built in yet"
+  under NEEDS AN UPDATE (tools/doctor.py `vulkan_missing`; a build, not a recompile of the game's code). Before the first build the
+  line says the first build adds Vulkan (a few more downloads and minutes). No `vulkan-1.dll` in the system folder
+  (`graphics::vulkanLoaderPresent`, a file test; `SA_GRAPHICS_VULKAN=0|1` replaces it for screenshots) adds an amber line: the game
+  starts with Direct3D 11. The choice survives until the first start: a new `sa.ini` (empty, or with only `iso=`) gets
+  `defaults.version` with it (`profiles::needsDefaultsMark`, also used for the game-language and Lossless Scaling writes), so the
+  game still counts the install as new; before, a file with only `iso=` plus `display.renderer` / `display.upscaler` read as an old
+  player's and got 30 fps, 1x and the other old defaults. `SA_GRAPHICS_PREVIEW=windows` draws these Windows pages on another OS
+  (screenshots only).
 - **Upscaler**: Off / FSR 1 / DLSS: `display.upscaler` 0 / 1 / 10 (src/game/sa_upscale.cpp). DLSS is offered only when the build
   has it (`build_info.json` `streamline`, or, in a build_info from before that key, the four NVIDIA DLLs next to sa.exe, which the
   build copies only then). The note under it: DLSS needs a restart of the game and falls back to FSR 1 when it can't run.
@@ -163,11 +183,32 @@ elsewhere) writes the same `sa.ini` keys as the game's F2 rows, and applies at t
   game's folder>`: the same fetch as by hand (an archive already in `deps-nvidia/download` is used, not downloaded again; a failed
   or blocked download offers Manual setup), then the 4 DLLs next to sa.exe as the build's copy step puts them. Afterwards **Open
   NVIDIA's licence** opens the unpacked `bin/x64/nvngx_dlss.license.txt`.
-- The build: with the SDK in `deps-nvidia/streamline` the launcher's build (Setup's Build) passes `SA_RHI_VULKAN=1
-  SA_STREAMLINE=1` to the tools (`graphics::buildEnv`; a value in the launcher's own environment wins), so a player who fetched the
-  files before the first build, or builds again after "This build has no DLSS support", gets a game with Vulkan and DLSS. The
-  default renderer stays D3D11; without the SDK nothing changes. `tools/build.py` records `rhi_vulkan` / `streamline` in
-  `build_info.json` (Windows).
+- The build (`graphics::buildEnv(root, windows, vulkan)`, used by Setup's Build and Update): `SA_RHI_VULKAN=1` when Vulkan is chosen
+  (Setup's row, Settings) or the game already has it (`wantsVulkanBuild`: switching back to Direct3D 11 never drops it silently),
+  plus `SA_STREAMLINE=1` with the SDK in `deps-nvidia/streamline` (a player who fetched the files before the first build, or builds
+  again after "This build has no DLSS support", gets a game with Vulkan and DLSS). A Direct3D 11 player without the SDK gets neither:
+  no Vulkan libraries to download, no shader compilers to build. A value in the launcher's own environment wins. `tools/build.py`
+  records `rhi_vulkan` / `streamline` in `build_info.json` (Windows).
+- What Vulkan adds to that build: Vulkan-Headers, volk, VMA (header-only) and the shader compilers' project (glslang, built once
+  into `<data>/build-tools/shader-tools` by `tools/shader_tools.py` as on macOS, with SPIRV-Cross, which that project builds too)
+  come with CMake's FetchContent (git) like the other libraries; measured 2026-12-12: a shallow clone of the five is about 14 MB
+  of transfer and 137 MB on disk. Time: the glslang / SPIRV-Cross build is about a minute on the Mac (docs/MACOS.md); on Windows
+  and for the Vulkan backend's own files (`sa_rhi` and what includes it) a few minutes more is a guess, not measured. Behind a
+  proxy: Manual setup lists the five as optional `vulkan-windows-*` entries (`{root}/deps/<name>`, docs/OFFLINE_SETUP.md); a
+  `deps/` made without them does not stop a Vulkan build (`tc.deps_defines(vulkan=True)` lets the missing ones download), and
+  `python tools/deps.py fetch --vulkan` puts them in a bundle.
+- If the game cannot use the Vulkan it was asked for (the build has none, no Vulkan driver, the device is refused), it starts with
+  Direct3D 11, says so once (the log, F2's graphics events, a toast) and leaves `display.renderer` as it is (src/render/presenter.cpp,
+  `backend_choice.h`). The game's own F2 > Graphics > Advanced "Render backend" row exists only when two renderers are built in; to
+  get it, choose Vulkan here and build.
+
+**Through RecompLauncher** (Windows) the setup screen has two boxes (`recomplauncher.json` `prepare.options`), both off at first:
+**Add the Vulkan renderer** (`--vulkan`) and, on a PC with an RTX card, **Add NVIDIA DLSS and frame generation** (`--dlss`; the tick
+accepts NVIDIA's licence; Vulkan comes with it). `tools/recomplauncher.py` (`graphics_plan`) builds them in and writes
+`display.renderer` / `display.upscaler` only when the part is new in the game, so Set Up after an update keeps what was chosen in the
+game since; a part the game has stays in it. The SDK goes to `<data>/h/deps-nvidia/streamline` (`SA_STREAMLINE_DIR`), outside the
+source an update replaces, with the same size and SHA-256 check as above; a failed download stops the setup with the reason. Adding
+one later: tick it and press Set Up again. Tests: `tools/tests/recomplauncher_test.py`.
 
 ### Graphics (macOS): upscaler, MetalFX frame generation
 
@@ -192,10 +233,10 @@ last run or task ended badly, so Home looks as before otherwise), the failure sc
 and the "The game stopped unexpectedly" dialog. It says what a report is and promises that nothing is uploaded, then:
 
 - **What happened?**: a text box (the phone's keyboard comes up and the page makes room); saved into the zip as `notes.txt`, scrubbed.
-- **What to include**, each with its size: game logs (newest 3 runs), task logs (newest 5), the newest crash / freeze report or F9
+- **What to include**, each with its size: game logs (newest 3 runs), task logs (newest 5), the newest crash / freeze report or bug
   capture, device and system info, settings (`sa.ini` without the disc's path, `launcher.ini`), the mods' names, and, off by
   default, the memory card.
-- **Screenshots**: thumbnails of the newest 6 F8 screenshots (a 32 x 18 mosaic of its own; the Media page's thumbnails are real images, see Media); tap
+- **Screenshots**: thumbnails of the newest 6 screenshots (a 32 x 18 mosaic of its own; the Media page's thumbnails are real images, see Media); tap
   to choose. **Recordings**: the newest 3 with size and date; none unless chosen, a warning above 50 MB, and the choice to put it
   in the zip or to share it by itself next to the zip (over 200 MB it always goes by itself).
 - **Make the report**: a computer runs `tools/report.py` with the choices as flags (`--no-logs --no-task-logs --no-crash
@@ -217,9 +258,9 @@ with `--screen sheet:report | report-made | report-notes | report-ticked`.
 
 A page on a computer (`launcher/screens/media_page.cpp`, model `launcher/model/media.*`; `caps.hasMedia`, off on a phone; the
 **Media** button in the title bar, with a picture icon; it keeps its name when the other buttons drop to icons). It lists what the
-game saved, newest first, with a filter (All, Screenshots, Photos, Videos, Bug captures): F8 screenshots (`<home>/screenshots/*.png`),
+game saved, newest first, with a filter (All, Screenshots, Photos, Videos, Bug captures): screenshots (`<home>/screenshots/*.png`),
 the in-game camera's photos (`SA_PHOTO_DIR`, else `<home>/photos/*.png|jpg`; written by the game, not the launcher; a missing folder
-lists nothing, and its folder button makes it), F12 videos (`<data>/recordings/*.mp4`) and F9 bug captures
+lists nothing, and its folder button makes it), videos (`<data>/recordings/*.mp4`) and bug captures
 (`<home>/captures/<time>/`: frames, `state.txt`, `device.json` ...), the same folders the Logs page opens. Each row has a
 thumbnail (screenshot and photo: itself; capture: its middle frame; a 320 x 180 / 160 x 90 area-averaged image read on a worker
 thread by `launcher/model/thumbs.*`, so a big PNG never stalls the window; a JPEG photo and a video show an icon, a video its
@@ -232,7 +273,7 @@ in `sa.ini` is not read yet. Nothing is uploaded.
 
 **Gallery tile** (Home, a computer): the newest 8 pictures (screenshots, photos, a capture's middle frame) as the same thumbnails,
 one at a time, crossfading every 4 s (0.8 s fade; none with reduce motion or while the game runs: the launcher stays idle then).
-A slide changes only once the next picture has been read (off the UI thread). With no pictures it says so ("F8 in the game takes
+A slide changes only once the next picture has been read (off the UI thread). With no pictures it says so ("<the screenshot key, Ctrl+Shift+F8 on a new install> in the game takes
 a screenshot"). A click opens the Media page. It sits right of the name when the window has the room (about 1000 px wide; up to
 440 px wide), else under the name's column when the window has the height, else it is left out (the title bar's Media is the way in).
 
@@ -434,17 +475,18 @@ from the glyph atlas (`render::image()`, sized for thumbnails), and a full-windo
 On a desktop window narrower than about 700 px the Mods page uses the phone's layout instead of the sidebar, list and details
 side by side.
 
-The phone's Mods page (`screens/mods.cpp`, `touchPage`): the title with a **...** button (install files or a folder, Install all,
-the inbox, the profile bar, the boot logs, Refresh, Enable all / Disable all), one status line (the counts, the task running or its
-answer), a bar with **Install all** when zips wait in the inbox, then ONE row: the search and a filter button. The filter button
+The phone's Mods page (`screens/mods.cpp`, `touchPage`): three tabs at the top (**Mods**, **Mod packs**,
+**Profile**), **Install files** with a small folder button beside it, one status line (the counts, the task running or its answer), a bar
+with **Install all** only while files wait in the inbox (a tap on it lists them), then ONE row: the search and a filter button. The filter button
 opens a panel (show all / CLEO scripts / conflicts, the category, the contents) and shows how many filters are on; closed, the
 filters in use are one line with Clear. Each mod is one row: its tile, the title, one second line (a coloured icon and a few words
 when something matters, in this order: can't run here (PC plug-ins), script access refused, loses to / wins over a conflicting mod,
 asks for script access, applies at the next start; otherwise the category and author), a chevron, and the switch at the right end
 (60 x 48 dp, a hairline apart). A tap on the row opens the mod's page (its own switch at the top, the details, load order, the
 edit sheet, Remove); Back returns to the list at the same place and lights the row up for a moment (`ui::keepScroll`: each filter
-keeps its own place). Mods with the same `pack=` in their mod.ini are one group row: an arrow (tap to open or close), the pack's
-name, "3 of 5 on", the parts' worst warning, and a switch for all parts (`mods enable A B ...` / `disable`: one command). At 680 dp
+keeps its own place). Under the list, rarely needed: Enable all / Disable all, the boot log, the guide. The list is read again each time the page opens.
+On a touch screen a list of three screens or more has a handle at its right edge to pull (`ui::endScroll`). Mods with the same `pack=` in their mod.ini are one group row ("Packs" under "The Mods page"): an arrow (tap to open or close),
+the pack's name, "3 of 5 on", how many parts need a look, and the pack's switch. At 680 dp
 and wider (a tablet, the inside of a foldable, a phone on its side) the list and the selected mod's details are side by side.
 Checked by `tools/launcher_mods_mobile_check.py` at 360 x 807 dp.
 
@@ -664,10 +706,11 @@ A phone cannot compile the game, so its code arrives as one file made on a compu
 
 - **Status** (`pack::inspect`): the pack folder (`<app files>/pack`; `SA_PACK_DIR` names another one for a test) holds
   `libsa_game.so` and `pack.json`. The status is *none* (no library), *ready*, *old* (the pack was built against another
-  interface id, `SA_PACK_ABI`: prepare it again from this app's source) or *bad* (another game, another format, not made
+  interface id `SA_PACK_ABI`, the processor baseline, the table layout, or below the app's minimum content revision: prepare it again) or *bad* (another game, another format, not made
   from the v1.03 executable, a library whose size is not `pack.json`'s, or, with the deep check, whose SHA-256 is not). The
   check is the size of two files; the deep check reads the library. An app that does not know its own id (a desktop run
-  without `SA_PACK_ABI`) calls no pack old.
+  without `SA_PACK_ABI`) calls no pack old. A *ready* pack whose content id (`SA_PACK_CONTENT`; `docs/ANDROID.md` "The game pack")
+  is not the app's, or that has none, plays and has `Status::newer`: "Works; a newer pack is available". The commit decides nothing.
 - **Import** goes through a hook, `pack::PackImporter` (`importPack(source, packDir, expect)`), because how the bytes arrive is
   the platform's: a path, or a file descriptor the platform opened (a picked document). The portable `ArchiveImporter` reads
   the zip, checks `pack.json` and then the library's size, SHA-256 and ELF magic, and only then replaces the old library in
@@ -680,6 +723,12 @@ A phone cannot compile the game, so its code arrives as one file made on a compu
   ready the big button is *Continue setup* with the reason under it instead of *Play*. Setup on a phone is two steps, the disc
   and the pack ("Choose the pack" opens the system's file dialog; `SA_LAUNCHER_PICK_PACK=<file>` answers it without a
   dialog, in a hidden run too). Choosing a disc that checks out goes on to the pack step.
+- **A phone that can't run the game**: when the device check says level 3 (`phone::deviceState()`, polled every few seconds and
+  shared with Home's Play line), the pack step and the not-yet-started build screen show a red note with the check's own
+  reason and fix, and the build button reads *Build anyway*. Nothing is blocked, and the note goes when a later check
+  passes. A phone that passes on a known low-end GPU (Adreno 610-619, Mali-G31/G51/G52/G57: docs/ANDROID.md) gets an amber *probably very slow* note in the same places (demo 4 = level 2 on a Mali-G52 MC2). A computer has no device check; `SA_LAUNCHER_DEVICE_DEMO=0|1|2|3|4` fakes one for screenshots and tests
+  (`python3 tools/readiness_check.py` covers the state), e.g.
+  `SA_LAUNCHER_DEVICE_DEMO=3 GTASALauncher --caps mobile --touch --screenshot b.png --screen setup:pack --demo build:new --viewport 390x844`.
 - **Try it**: `--demo pack:none|ok|old|bad` shows each state without reading files, with the disc as verified:
 
 ```sh
@@ -760,7 +809,7 @@ What the platform hooks are, as the shared code sees them (all in `launcher/mode
 | `platform::sdl3::setDialogHook` | every `openFileDialog` / `openFolderDialog` of the screens | `LauncherBridge.pick`: a disc or a pack comes back as an address (the grant is kept); a mod's file or folder is copied into the cache first (size-capped) and comes back as a path |
 | `pack::PackImporter` | the pack step of Setup and the Game pack card | the portable archive importer on the picked document's descriptor |
 | `HandoverHooks` | Play | see "How Play starts the game" |
-| `phone::DeviceHooks` (`phone_hooks.h`) | Settings > Device: the verdict, the GPU driver in use, buttons for the check's items, the driver chooser and the last problem | `LauncherBridge.deviceSummary` ... `deviceAction`: the shared Java dialogs |
+| `phone::DeviceHooks` (`phone_hooks.h`) | Settings > Device: the verdict, the GPU driver in use, buttons for the check's items, the driver chooser and the last problem; Setup's warning (`blocker`: the first failure's reason and fix) | `LauncherBridge.deviceSummary` ... `deviceAction`: the shared Java dialogs |
 
 Without the hooks (every desktop run) each of these is a no-op: paths stay paths and Settings has no Device section.
 `--self-test` checks the document hooks; `tools/pack_status_check.py` the importer and its streaming inflater. A pack
@@ -770,9 +819,12 @@ copied with `adb` into `Android/data/<app>/files/` is imported when the launcher
 ## Languages
 
 The Language tab (the globe in the title bar; on a phone, the Language button in Settings) picks the language of the launcher (the default follows the system's). English, Deutsch, Español, Français,
-Português (Brasil) and Türkçe are built in; the texts are `launcher/lang/<code>.lang` and `launcher/lang/README.md` says how to add
+Português (Brasil) and Türkçe are built in, and Bahasa Indonesia, Italiano, Polski and Русский as betas (`@beta 1` in the file: the Language page marks them and
+links the issue page for a correction; a text that is wrong is named there); the texts are `launcher/lang/<code>.lang` and `launcher/lang/README.md` says how to add
 or fix a language (`tools/i18n.py extract|check|stats`; a file in `<data folder>/lang/` replaces a built-in one, `SA_LANG=<code>`
-forces a language). A missing text shows in English. The launcher's fonts cover Latin, Cyrillic and Greek scripts; Chinese,
+forces a language). The parser and file format are shared with the game's own menus (`src/util/langfile.h`; the game's texts are
+`src/ui/lang/<code>.lang`, docs/SETTINGS.md "Menu language"); the game follows this tab's choice unless F2 > Interface > Menu language
+says otherwise. A missing text shows in English. The launcher's fonts cover Latin, Cyrillic and Greek scripts; Chinese,
 Japanese, Korean, Arabic, Hebrew and Indic scripts need font support that is not there yet. Messages the Python tools print (and the
 mods boot log, which is meant for bug reports) stay in English.
 
@@ -782,14 +834,32 @@ mods boot log, which is meant for bug reports) stay in English.
 `<data>/mods`) with the in-game installer's rules (`src/game/sa_modmgr.cpp`, `docs/MODS.md`): wrapper folders are
 stripped, a `modloader/` folder holds one mod per sub folder, a pack whose sub folders each hold mod files becomes one mod
 per part (`--one` keeps it together). Unpacking happens in `<mods>/.staging` first; zip entries with absolute paths,
-`..`, drive letters or links are refused, with the same size limits as the game. `.7z` and `.rar` are unpacked on Windows,
-macOS and Linux with an unpacker that is already installed (`unar`, `7zz` / `7z` / `7za`, `unrar`, `bsdtar`, `tar` on macOS /
-Windows; PATH plus `Program Files\7-Zip` and `WinRAR` on Windows; `SA_MODS_EXTERNAL=0` turns it off), for a picked or dropped
-file and for **Install all** (inbox items and archives directly in the mods folder), checked like a zip (entry count, sizes,
-unsafe names, links). With no unpacker, or none that can open the archive, the file stays in the inbox and the message says
-which one to install (`winget install 7zip.7zip`, `brew install unar`, `sudo apt install unar`) or to repack it as a `.zip`. Only
-phones and tablets leave them to the game (copied into the inbox, `<mods>/_install`; the game tries them when it starts). The switches are written to `mods/modmanager.ini`, the
+`..`, drive letters or links are refused, with the same size limits as the game. `.7z` and `.rar` are unpacked on phones
+and tablets by the launcher's own reader, on Windows, macOS and Linux with an unpacker that is already installed (`unar`, `7zz` /
+`7z` / `7za`, `unrar`, `bsdtar`, `tar` on macOS / Windows; PATH plus `Program Files\7-Zip` and `WinRAR` on Windows;
+`SA_MODS_EXTERNAL=0` turns it off), checked like a zip (entry count, sizes, unsafe names, links). With no unpacker, or none that can open the archive, the launcher's own
+reader does it (`src/util/unarc.h`, docs/MODS.md "The built-in reader"), so an install with a `.7z` or `.rar` in it runs in the C++
+installer (`launcher/model/mods_native.cpp`) on every system. The switches are written to `mods/modmanager.ini`, the
 file the in-game manager (F5 > Mods) keeps; they apply at the next start or after R in the manager.
+
+**Mods > Mod packs** (docs/MOD_PACKS.md, "The page"): a closed row per recipe in `launcher/data/mod_packs/` and one for any other pack
+or PC game folder; a press, Enter or a dropped file opens one. Inside: the facts, *Details* (the parts and how much of each works,
+credits), then download, choose, install. Install stays off without room on the disk. A part marked `choice` (RoSA in the big pack) has
+a switch, on by default where the disk and the memory have room for it and it is not installed already; `SA_LAUNCHER_RAM_MB` and
+`SA_MODS_FREE_BYTES` fake a small computer in a test. Pictures: `--screen mods:packs --demo mods` with `SA_LAUNCHER_PACKS_DEMO=closed|chosen|unknown|open|installed|result|error|progress`, and `:<recipe id>` after it for another card;
+`GTASALauncher --modpacks-test [FILE...] [--downloads FOLDER]` prints how the recipes read and what a file is taken for
+(`SA_MODS_DOWNLOADS` is the folder "Look in Downloads" looks in, for tests).
+
+**Packs in the list.** On every width, in All mods, CLEO scripts and Conflicts, the mods of one install (`pack=` in their `mod.ini`, two
+or more) are one row: the name, the version, "69 mods, 66 on, 3 off", the size, one chip and one switch. It is closed at first; a
+press (or Tab and Enter) opens it, and what is open is kept in `launcher.ini` (`open_packs`). A search or a filter opens every pack
+that has a hit, with only the parts that match; a pack closed by hand stays closed until the filter changes. Inside, the parts that
+came from one folder of the pack stand under its name (*Bonus*: *HQ VC Fire*); the names are shortened on the screen only
+(`src/game/sa_mod_pack.h`, the same in the game's menu). The chip is green while every part that is on works, amber (PARTLY) when a part
+is left out, red only when nothing in the pack works. Beside the list, a chosen pack shows the parts to look at and the parts that are off.
+The switch turns the whole pack off (`mods.py disable A B ...`, one command); on again, the parts that were on come back: what was off
+before, or left off by a recipe, is remembered in `<mods>/modpacks.ini` and is `left_off` in `mods.py list`.
+`tools/launcher_mod_profiles_check.py` presses all of it.
 
 The title bar's **Mods** tab opens a page of its own (not a side panel), the same on macOS, Windows and Linux:
 
@@ -800,8 +870,10 @@ The title bar's **Mods** tab opens a page of its own (not a side panel), the sam
   details list all of them. The category comes from the mod's file names (`classifyFolder` in `src/game/sa_modmgr_meta.h`, kept
   for 30 s by `launcher/model/mod_category.*`; `category=` in a mod's `mod.ini` overrides it, docs/MODS.md "Categories"). The
   chips wrap and are 48 dp to hit on a phone (focus order, gamepad and keyboard as the other chips);
-- the list, in load order: one switch per mod, its author, version, kinds, size, and badges (CONFLICT, NEEDS SCRIPT ACCESS,
-  NOT SUPPORTED, OFF); select a row for its details: description, files, who it conflicts with and who wins, *Earlier* /
+- the list, in load order: one switch per mod, its author, version, kinds, size, and its chip: does it work
+  (WORKS, PARTLY, NOT SUPPORTED, NEEDS SCRIPT ACCESS, REPLACED, NOT TRIED YET, NO GAME FILES, OFF), the same word the game's mods menu
+  shows, from what the game did at its last start (docs/MODS.md "Does it work? The chip"); a grey CONFLICT only says that another mod has
+  a file of the same name; select a row for its details: the chip's reason in one line, description, files, who it conflicts with and who wins, *Earlier* /
   *Later* (load order: the higher priority wins), *Allow script access* / *Revoke script access* on a mod that asks for it (the `[allow]` line of `modmanager.ini`, as the game's mod manager writes it; applies at the next start), and *Remove* (asks twice; the mod moves to `mods-removed`);
   each row also shows the mod's description (the first sentences, wrapped), and the details show the whole text, where it
   came from (the readme's name, what the mod changes, or "Edited by you") and *Show the readme*, which expands the readme
@@ -835,27 +907,39 @@ so it never delays the start or Play. The logic is shared C++ (`src/util/update_
 release JSON, the schedule, the banner rules) with tests on canned JSON (`python3 tools/update_check.py`); only the request itself
 is the launcher's (it runs `curl`, which macOS, Windows 10+ and most Linux have; without it the check quietly does nothing).
 
-- Newer than `VERSION` (and not a pre-release, unless "Include pre-releases" is on): Home shows a slim banner,
-  **Update available: vX.Y.Z**, the first line of the release notes, and three buttons: **Update**, **What's new** (both open the
-  update panel below) and "Not now", which hides the banner until a newer release. Where the launcher has no tools to run (the phone
-  set) the banner offers the release page instead (only `https://github.com/...` pages are opened). Settings > Updates shows the
-  first lines of the notes.
+- Newer than `VERSION` (and not a pre-release, unless "Include pre-releases" is on): Home shows a small pill,
+  **Update vX.Y.Z**, at the right end of the line above the name. It takes no room of its own, so nothing on Home moves for it. A
+  press opens the update panel below. **It stays until you have updated**: there is no "Not now" (a
+  version dismissed in an old `update_check.json` is ignored); only Settings > Updates > Check for updates off silences it. With no
+  connection (or a rate limit) it shows the last newer release saved in `update_check.json`, and it goes by itself once the installed
+  version is that one or newer. It is on Home only; Play is never covered, moved or delayed.
+  Where the launcher has no tools to run (the phone set) the press opens a small panel: the notes' "New in X.Y.Z:" sentence (else
+  their first line), what the update means for the game pack, and **Get the update**, the release page in the browser
+  (only `https://github.com/...` pages are opened). Settings > Updates shows the first lines of the notes.
+- **Phone rule** (`Caps::apkUpdates`): the update is an APK, so the pill appears only when the notes' line `APK: X.Y.Z` names a
+  version newer than the installed app (0.1.1 shipped the 0.1.0 APK: no line or no newer version shows nothing). With a game pack,
+  the panel adds one line, and the pill's dot is amber when the pack has to be made again: "has to be made again (hours)" when the notes' `Pack interface:` id is not the pack's, "still works" when
+  it is the same (and the notes' `Pack revision:`, if any, is not above the pack's); otherwise nothing is said. The pack's commit does not matter.
+- **New in X.Y.Z**: on the first start after an update (not on a first install, not again for that version) Home shows one sentence
+  from the file `NEWS` (next to `VERSION`: `X.Y.Z: sentence`; read from the source folder, else compiled into the Android app), in
+  the place of the line under the name, until the next start. It works offline, on every platform whose build carries `NEWS` (iOS apps built without source: none yet).
+  The state is `last_run` in `update_check.json`. The sentence is English, as the release notes are.
 - Handled without a message: no network or a timeout (tried again after 6 hours), a rate limit (403 / 429), no release yet (404),
   drafts, pre-releases (ignored by default), an answer that is not the release JSON, a release with no readable version.
 - Settings > Updates > "Check for updates" (default on) is `check_updates=` in `launcher.ini`; `SA_UPDATE_CHECK=0` also stops it
   (tests, CI). The owner and repository of the project are one constant (`update::kRepoOwner` / `kRepoName`);
   `SA_UPDATE_REPO=owner/repo` replaces them. [PRIVACY.md](PRIVACY.md) lists what is sent.
-- The Android and iOS apps are sideloaded, not from a store, so a banner is allowed by their rules; the apps' own check would
-  call the same shared code (`update::url`, `evaluate`) through the platform's HTTPS client and show the same text in the F2
-  settings and the Android launcher. Not built into the apps yet (docs/ANDROID.md, "Not done yet"). An APK update (download the
-  APK of a release, check its hash, open the system installer) is a later task; it reuses `update_apply.h` (hash, URL rules).
+- The Android app runs the same check through the platform's HTTPS client (`phone::UpdateHooks`, `UpdateFetch.java`; docs/ANDROID.md,
+  "Update check"); iOS has none yet (`Caps::ios` leaves it off; the same hook would add it). `--caps mobile --touch` shows the phone's
+  banner on a computer (it uses curl there). An APK download and install is a later task; it would reuse `update_apply.h`.
+  Screenshots: `--demo update | update-phone | update-pack | update-pack-keep | news | update-news`.
 
 ## Updating from GitHub
 
 The project ships no game and no binaries of the game, so "update" means: **replace the source tree on this computer and
 rebuild**. It is the desktop launcher's (it needs the tools that build); a phone is updated by installing a new APK.
 
-**The panel.** The banner's Update (or What's new) opens a panel over Home: the full release notes (wrapped, capped at 6000
+**The panel.** A press on the pill opens a panel over Home: the full release notes (wrapped, capped at 6000
 characters; "View on GitHub" has the rest), what exactly will happen, and the button. The button stays off while the game
 runs, while this computer cannot build (the doctor's compiler check; the message says what is missing and the Build tools step
 installs it), while the copy cannot be updated from here (below), and, when the release lists no checksum, until you tick
@@ -977,6 +1061,14 @@ What still has to be on the computer, because the game is compiled there from yo
 | Windows | Python 3 (python.org); the compiler (llvm-mingw) and CMake / Ninja are downloaded by the first build (about 1 GB); the build folder must be short (the 260-character path limit: the build stops before downloading if it is too deep) |
 | Linux | the distribution's packages (compiler, CMake, Ninja, SDL's libraries): "Install packages" asks for your password (`build.py --install-deps`) |
 | Android pack | JDK 17+ and the Android SDK command-line tools (or Android Studio); the launcher installs the NDK, CMake and platform with `sdkmanager` |
+
+The Linux row has a way out: the **AppImage** ([LINUX.md](LINUX.md) "AppImage", `tools/package_appimage.py`) carries the
+compiler, the sysroot, CMake, Ninja, Python, the source and the libraries' sources, so nothing is installed or downloaded (the
+Steam Deck has no compiler and a read-only system). AppRun copies its source into `<data home>/source` (only files that
+changed, with today's date, so an update rebuilds just them: `SA_SYNC_INCREMENTAL=1` in `tools/sa_paths.py sync-source`), puts
+a link `<data home>/appimage-tools` to its tool folder (the build trees record that link, never the folder the image was
+mounted or unpacked in) and runs the launcher or, for RecompLauncher, `prepare` / `play`. `tools/toolchain.py` takes the
+bundled tools when `SA_BUNDLED_TOOLS` names that link.
 
 The first build downloads the libraries the game uses (SDL3, Dear ImGui, zlib, FFmpeg) unless the source carries them
 (`tools/deps.py`). A phone can't prepare anything itself: there is no compiler for the game on it, so "Prepare on this

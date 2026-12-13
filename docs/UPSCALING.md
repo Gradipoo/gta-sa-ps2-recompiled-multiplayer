@@ -169,12 +169,12 @@ $env:SA_RHI_VULKAN='1'; $env:SA_STREAMLINE='1'; python tools/build.py --quick
 
 The archive is the optional `streamline-windows` entry of the offline manifest (docs/OFFLINE_SETUP.md).
 
-**In the launcher** (Windows; docs/LAUNCHER.md "Graphics"): Settings > Graphics has the Renderer (D3D11 default / Vulkan), the
+**In the launcher** (Windows; docs/LAUNCHER.md "Graphics"): Settings > Graphics has the Renderer (Direct3D 11 recommended / Vulkan; the same two rows are in Setup's build step, and choosing Vulkan adds it to the next build, also without DLSS), the
 Upscaler (Off / FSR 1 / DLSS: the same `display.renderer` / `display.upscaler` keys as the F2 rows) and a DLSS status line
 (no RTX card, built without SA_STREAMLINE, files missing, needs Vulkan, ready); **Get DLSS files...** shows what is downloaded and
 NVIDIA's licences, and only on **Accept and download** runs `python tools/deps.py streamline --game-dir <game folder>` (the
 command above, plus the 4 DLLs copied next to sa.exe). Setup's build step has the same as an optional row. Once the SDK is in
-`deps-nvidia/streamline`, the launcher's builds pass `SA_RHI_VULKAN=1 SA_STREAMLINE=1`. Checked with one hidden run: sa.ini with
+`deps-nvidia/streamline`, the launcher's builds pass `SA_RHI_VULKAN=1 SA_STREAMLINE=1`; without it they pass `SA_RHI_VULKAN=1` only when Vulkan is chosen. DLSS needs Vulkan: a game that is asked for it on Direct3D 11 runs without it. Checked with one hidden run: sa.ini with
 only `display.renderer=1` and `display.upscaler=10` (no SA_RHI / SA_UPSCALE / SA_DLSS_PRELOAD) starts Vulkan with Streamline and
 `upscale` answers `kind=dlss running=dlss`. Licences:
 Streamline's own code is MIT (the SDK's `license.txt`); the DLSS library `nvngx_dlss.dll` is under the NVIDIA RTX SDKs
@@ -377,7 +377,7 @@ the backends only apply it. Every part has an off-switch.
 | Runtime enable | Frame generation | `SA_FG_PRELOAD=1` (default off) | Frame generation is loaded at start when the setting is on or an RTX is present with `SA_FG_PRELOAD=1` (DLSS-G loaded, mode off, V-sync forced only while it runs); then it switches without a restart. Otherwise the first enable after start says "restart needed" |
 
 **FPS counter.** Simple = the rate the screen shows. Detailed = "N fps (DLSS FG 2x, M real, 240 Hz)": shown, real, and the display Hz the
-limits use. F9 `state.txt` (command `upscale`) has `fg_real_fps`, `fg_shown_fps`, `display_hz`, `vrr`, `fg_held`, `fg_output_limit_us`,
+limits use. The bug capture's `state.txt` (command `upscale`) has `fg_real_fps`, `fg_shown_fps`, `display_hz`, `vrr`, `fg_held`, `fg_output_limit_us`,
 `reflex_mode`, `reflex_loaded`, `marker_frames`, `vsync_forced_off`, `low_latency`, `fg_guard_why`.
 
 **Per platform.** DLSS (Windows, Vulkan): everything above. MetalFX (macOS / iOS): the cap counts real frames (confirmed in

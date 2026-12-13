@@ -222,6 +222,18 @@ A library the build needs.
 - **then**: Unpack it and move the contents of its inner folder here.
 - **done when**: `CMakeLists.txt` exists
 
+### rcheevos v12.5.0 (RetroAchievements client)
+
+A library the build needs.
+
+- **id**: `lib-rcheevos`   **for**: windows, linux, macos   **needed**
+- **who needs it**: Needed to build the game
+- **download**: <https://github.com/RetroAchievements/rcheevos/archive/refs/tags/v12.5.0.zip>
+- **saved as**: `rcheevos-12.5.0.zip`   **size**: not listed
+- **put it in**: `<source>/deps/rcheevos`
+- **then**: Unpack it and move the contents of its inner folder here.
+- **done when**: `include/rc_client.h` exists
+
 ### SDL3 release-3.4.18
 
 A library the build needs.
@@ -250,8 +262,8 @@ A library the build needs.
 
 A library the build needs.
 
-- **id**: `lib-sse2neon`   **for**: macos   **needed**
-- **who needs it**: Needed on macOS
+- **id**: `lib-sse2neon`   **for**: macos, linux-aarch64   **needed**
+- **who needs it**: Needed to build the game
 - **download**: <https://github.com/DLTcollab/sse2neon/archive/refs/tags/v1.9.1.zip>
 - **saved as**: `sse2neon-1.9.1.zip`   **size**: not listed
 - **put it in**: `<source>/deps/sse2neon`
@@ -356,6 +368,66 @@ Only for DLSS in the Windows game. NVIDIA's licences are inside the download.
 - **then**: Put the file here without unpacking it, run python tools/deps.py streamline, then build with DLSS (docs/UPSCALING.md).
 - **done when**: `streamline-sdk-v2.14.16.zip` exists
 
+### VulkanHeaders vulkan-sdk-1.4.350.1
+
+Only if you choose Vulkan as the renderer (Settings > Graphics). Direct3D 11 does not need it.
+
+- **id**: `vulkan-windows-headers`   **for**: windows
+- **who needs it**: Only for the Vulkan renderer on Windows
+- **download**: <https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/vulkan-sdk-1.4.350.1.zip>
+- **saved as**: `Vulkan-Headers-vulkan-sdk-1.4.350.1.zip`   **size**: not listed
+- **put it in**: `<source>/deps/VulkanHeaders`
+- **then**: Unpack it and move the contents of its inner folder here.
+- **done when**: `CMakeLists.txt` exists
+
+### volk vulkan-sdk-1.4.350.1
+
+Only if you choose Vulkan as the renderer (Settings > Graphics). Direct3D 11 does not need it.
+
+- **id**: `vulkan-windows-volk`   **for**: windows
+- **who needs it**: Only for the Vulkan renderer on Windows
+- **download**: <https://github.com/zeux/volk/archive/refs/tags/vulkan-sdk-1.4.350.1.zip>
+- **saved as**: `volk-vulkan-sdk-1.4.350.1.zip`   **size**: not listed
+- **put it in**: `<source>/deps/volk`
+- **then**: Unpack it and move the contents of its inner folder here.
+- **done when**: `volk.h` exists
+
+### VulkanMemoryAllocator v3.3.0
+
+Only if you choose Vulkan as the renderer (Settings > Graphics). Direct3D 11 does not need it.
+
+- **id**: `vulkan-windows-vma`   **for**: windows
+- **who needs it**: Only for the Vulkan renderer on Windows
+- **download**: <https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/archive/refs/tags/v3.3.0.zip>
+- **saved as**: `VulkanMemoryAllocator-3.3.0.zip`   **size**: not listed
+- **put it in**: `<source>/deps/VulkanMemoryAllocator`
+- **then**: Unpack it and move the contents of its inner folder here.
+- **done when**: `include/vk_mem_alloc.h` exists
+
+### glslang vulkan-sdk-1.4.350.1
+
+Only if you choose Vulkan as the renderer (Settings > Graphics). Direct3D 11 does not need it.
+
+- **id**: `vulkan-windows-glslang`   **for**: windows
+- **who needs it**: Only for the Vulkan renderer on Windows
+- **download**: <https://github.com/KhronosGroup/glslang/archive/refs/tags/vulkan-sdk-1.4.350.1.zip>
+- **saved as**: `glslang-vulkan-sdk-1.4.350.1.zip`   **size**: not listed
+- **put it in**: `<source>/deps/glslang`
+- **then**: Unpack it and move the contents of its inner folder here.
+- **done when**: `CMakeLists.txt` exists
+
+### spirv_cross vulkan-sdk-1.4.350.1
+
+Only if you choose Vulkan as the renderer (Settings > Graphics). Direct3D 11 does not need it.
+
+- **id**: `vulkan-windows-spirv-cross`   **for**: windows
+- **who needs it**: Only for the Vulkan renderer on Windows
+- **download**: <https://github.com/KhronosGroup/SPIRV-Cross/archive/refs/tags/vulkan-sdk-1.4.350.1.zip>
+- **saved as**: `SPIRV-Cross-vulkan-sdk-1.4.350.1.zip`   **size**: not listed
+- **put it in**: `<source>/deps/spirv_cross`
+- **then**: Unpack it and move the contents of its inner folder here.
+- **done when**: `CMakeLists.txt` exists
+
 ## Android build tools (only to build the phone app)
 
 ### Gradle 8.14.3
@@ -454,6 +526,18 @@ A library the build needs.
 - **put it in**: `<data>/android/deps`
 - **then**: Unzip it here and keep the folder it makes.
 - **done when**: `zlib-51b7f2abdade/.sa-commit` exists
+
+### rcheevos v12.5.0 (Android source)
+
+A library the build needs.
+
+- **id**: `android-rcheevos`   **for**: windows, macos, linux
+- **who needs it**: Only for building the Android app
+- **download**: <https://github.com/RetroAchievements/rcheevos/archive/1433173220a7eaede6a9ed7a18e94117be1821e0.zip>
+- **saved as**: `rcheevos-1433173220a7eaede6a9ed7a18e94117be1821e0.zip`   **size**: not listed
+- **put it in**: `<data>/android/deps`
+- **then**: Unzip it here and keep the folder it makes.
+- **done when**: `rcheevos-1433173220a7/.sa-commit` exists
 
 ### sse2neon v1.9.1 (Android source)
 

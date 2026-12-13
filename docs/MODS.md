@@ -55,6 +55,37 @@ Dropping a file on the game window still works on a computer, and `mods install 
 
 With a data home set (`src/util/sa_home.h`) the desktop folder is that home's `data/mods`; `SA_MODS_DIR` / `mods_dir=` override everywhere.
 
+**Mod packs and the progress of a big install.** The launcher's **Mods > Mod packs** page walks through a big pack: get it from the
+author's page (we never host or download it), choose the file, install. What it knows about a pack is a small recipe
+([MOD_PACKS.md](MOD_PACKS.md)). `python3 tools/mods.py install FILE --progress json` prints `@sa` lines with real numbers: a
+`stage` (`check`, `space`, `unpack`, `sort`, `finish`) and `progress` lines with `bytes_done` / `bytes_total`, `mods_done` /
+`mods_total` and the `mod` being written. The free space is checked before anything is written (`no_space`, and `SA_MODS_FREE_BYTES`
+fakes a full disk in a test); a damaged zip is `mod_bad_archive`, a path that escapes `mod_unsafe`. The install is all or nothing:
+it keeps a journal (`mods/.install-journal.json`) and a stop (Cancel, SIGTERM, an error) undoes what was moved. Once the last new mod
+is in place the journal says `committed`: from then on nothing is undone, only the older parts still go to `mods-removed` (if that folder
+cannot be made they stay in `mods` as `.replaced-NAME`, which nothing loads). `python3 tools/mods_crash_check.py` stops both installers
+at every step and looks at what is left. So the mods the
+player had before are never changed; `python3 tools/mods.py cleanup` does the same after a hard kill (Windows Cancel). Flags for a
+pack: `--pack-id ID --pack-name NAME --pack-version V` (written to each part's `mod.ini` as `pack_id=`, `pack=`, `pack_version=`),
+`--leave-off PART` (a part installed but switched off, unless the player already switched it), `--priority PART=N`. Installing
+the same pack again, or a newer version, replaces its older parts (they go to `mods-removed`). `python3 tools/mods.py remove-pack
+ID_OR_NAME` moves every part of a pack to `mods-removed`. The same rules run in C++ for phones (`src/game/sa_mod_install.cpp`,
+`launcher/model/mods_native.cpp`, with a progress callback and a cancel flag); `python3 tools/mods_parity_check.py` runs both on the
+same vectors (`tools/mods_bigzip_check.py`, run by it, has the zips with files of gigabytes). `--skip PART` leaves a part of a PC game
+folder out (its folder's name holds the text); the result lists it as "not chosen". The size rules are the
+same on a phone or tablet, which also needs room for its own copy of the chosen file (deleted once it is installed).
+
+**A whole PC game folder (a "definitive edition" zip such as the GTA SA 20th Anniversary packs).** Such a zip or folder holds the PC game
+itself (`audio/`, `models/`, `data/`, `anim/`, the `.exe`, many `.asi` / `.dll`) next to `modloader/` and `CLEO/`, which are the
+mods. `python3 tools/mods.py install` (the launcher's Mods page) takes **only** the folders of `modloader/` (one mod each, grouped
+as a pack) and `CLEO/` (one mod, "CLEO scripts"; a sub folder with starting scripts of its own, such as `CLEO/Urbanize/`, becomes a second mod, "Urbanize -
+CLEO scripts" of the pack "Urbanize", so it has its own switch; it stays with the rest when the two name each other's files or nothing else is in `CLEO/`); the PC game's own files, Mod Loader's own `modloader/.data` and every `.asi` / `.dll` /
+`.exe` / `.cleo` are never copied, and the result line says what was left out, how big it was and why. The priorities of
+`modloader.ini` (its default profile) are written to each part's `mod.ini` (`priority=`; any pack, not only game folders). A part
+with a file over the limits ("What the installer does") is left out whole with the reason; over 2 GB in all it asks first. It is a game folder when `modloader/` stands next to two of the game's folders or an `.exe`,
+at the top or one or two wrapper folders down. A folder of a pack that holds its own `.img` next to sub folders stays one mod. The
+in-game installer and the phone installer (C++) follow the same rules (`python3 tools/mods_parity_check.py`). Test: `python3 tools/mods_gamefolder_check.py`. What the pack's parts do here: [MOD_INDEX.md](MOD_INDEX.md) "Packs".
+
 **Permissions ("Allow"):** a mod with CLEO scripts shows a **WANTS** line (script access, `cleo_globals`) in its details. Press
 **A** (or click "Allow script access") to allow it: stored in `modmanager.ini [allow]`, the scripts restart at once, A again takes
 it back. Nothing is allowed silently. Same from the control channel: `mods allow NAME`, `mods deny NAME`. A `mod.ini` line
@@ -88,29 +119,32 @@ it back. Nothing is allowed silently. Same from the control channel: `mods allow
    restart the game after installing one (the manager tells you). Only a mod that ships such files asks for it: scripts, sounds,
    text, handling / weapon / ped stats and models of existing ids never do.
 
-Unpacking .7z and .rar needs **libarchive** (BSD licence). It is not bundled and not linked: the game opens it at run time if it
-is installed (macOS has it built in; Linux: `libarchive13`; Windows: an `archive.dll` next to the game). Without it `.zip` still
-works (own reader) and other archives show a clear message. Safety: entries with absolute paths, `..`, drive letters, links or
-devices are refused, limits apply (50 000 entries, 1 GB per file, 6 GB per archive, 2 GB of free disk kept), and everything is
-unpacked into `mods/.staging` first and only then moved into place.
+**Unpacking .7z and .rar.** Nothing has to be installed. A phone or tablet uses the built-in reader below. On a computer the game
+first tries **libarchive** when the system has it (BSD licence; opened at run time, not bundled and not linked), then an unpacker
+that is **already installed**, the first it finds of `unar`, `7zz`, `7z`, `7za`, `unrar`, `bsdtar` (and `tar` on macOS / Windows,
+which is bsdtar), then the built-in reader. The launcher does the same without libarchive. `SA_MODS_EXTERNAL=0` turns the installed
+unpackers off.
 
-**RAR with filters, or no libarchive.** libarchive cannot read a RAR that uses a compression filter (delta, audio, x86 ...:
-"Parsing filters is unsupported"). The installer then tries an unpacker that is **already installed** on the computer, the first it
-finds of `unar`, `7zz`, `7z`, `7za`, `unrar`, `bsdtar` (and `tar` on macOS / Windows, which is bsdtar), looked up in `PATH` and the
-usual install folders. It is started with an argument list (never through a shell), reads nothing from the keyboard, and unpacks
-into a `.sa-ext` folder inside the staging folder; the tree is then checked like the libarchive path (entry count, size of one
-file and of all, unsafe names refuse the archive, links dropped, PC plug-ins and `.md` / `.url` files left out) and a tool that
-writes past a limit is stopped. Nothing is downloaded and nothing else is run. The same fallback is used when libarchive is not
-installed at all, by the launcher's installer (`src/game/sa_mod_install.cpp`) and by `tools/mods.py install` (which installs the
-archive straight away when a tool exists, else queues it in the inbox for the game). `SA_MODS_EXTERNAL=0` turns it off.
-**The launcher on Windows, macOS and Linux unpacks a `.rar` / `.7z` itself** the same way: for a file you pick or drop on the
-Mods page, for **Install all** (items in `_install` and archives lying directly in the mods folder), through
-`tools/mods.py` and through the launcher's own C++ installer (`launcher/model/mods_native.cpp`, same code as the game). When no
-unpacker is installed, or none can open the archive, the item stays in the inbox and the launcher says so with the fix below (it
-never says "Nothing to install" while an archive waits); install 7-Zip / unar and press Install all again. With no
-tool found the message says so and gives the fix: macOS `brew install unar` (The Unarchiver), Windows `winget install 7zip.7zip`,
-Linux `sudo apt install unar`; or repack the mod as a `.zip` or `.7z`. On Android and iOS no program is run: unpack it on a
-computer and repack as `.zip`.
+- An installed unpacker is looked up in `PATH` and the usual install folders, started with an argument list (never through a shell),
+  reads nothing from the keyboard, and unpacks into a `.sa-ext` folder inside the staging folder. The tree is then checked (entry
+  count, sizes, unsafe names refuse the archive, links dropped, PC plug-ins and `.md` / `.url` files left out), and a tool that writes
+  past a limit is stopped.
+- Safety, whatever unpacks it: absolute paths, `..`, drive letters, links and devices are refused, limits apply to the number of
+  files, each file and the whole archive, what it needs must fit on the disk, and everything is unpacked into `mods/.staging` first
+  and only then moved into place.
+- `tools/mods.py install` on the command line has no reader of its own: without an installed unpacker it puts the archive in the
+  inbox, and the launcher or the game installs it from there.
+
+**The built-in reader** (`src/util/unarc.h`) is our own code: no library, nothing to download.
+
+| | Opens | Says no, with the reason |
+|---|---|---|
+| `.7z` | LZMA, LZMA2, PPMd, Deflate, Deflate64, BZip2, stored; the filters x86 (BCJ, BCJ2), ARM, ARM Thumb, ARM64, PowerPC, SPARC and Delta; solid archives | a password, an archive split into parts (`.7z.001`), Zstandard / Brotli and other methods of special 7-Zip versions |
+| `.rar` | RAR 3 / 4 and RAR 5: normal and PPMd compression, stored, solid archives, the filters WinRAR uses (x86, ARM, Delta, RGB, audio) | a password, one part of several (`.part1.rar`), files made by WinRAR 2 or older, a filter that is not WinRAR's own, dictionaries over 4 GB (WinRAR 7) |
+
+An archive that needs more memory than is allowed (2 GB) is refused with the number. A
+big dictionary over a small archive is fine: only what the files need is used. Every file's checksum is compared, and a damaged
+archive installs nothing. `tools/unarc_check.py` makes archives with every method and checks each file; `--fuzz N` feeds it broken ones.
 
 ## On Android and iPad
 
@@ -119,7 +153,7 @@ PC, and some mods that run on a computer will crash the game or look wrong there
 
 **Install a mod**
 
-- **Android**: the launcher's **Mods** page > **...** > **Install files...** (a `.zip` or a single mod file: `.dff`, `.txd`,
+- **Android**: the launcher's **Mods** page > **...** > **Install files...** (a `.zip`, `.7z`, `.rar` or a single mod file: `.dff`, `.txd`,
   `.cs`, `.lua` ...) or **Install a folder...**, in the system's file picker. Installed mods are listed with an on / off
   switch per mod; a mod's page has **Remove** (asks first; the folder moves to `mods-removed`). The mods folder is inside
   the app's private storage (`files/userdata/mods`), so other apps can't reach it; removing the app removes it. Files for
@@ -136,21 +170,26 @@ A first install shows a short warning. What the installer does, on both (one sha
   one step. An existing mod is never overwritten (a second copy becomes `name-2`); saves, settings and the disc are never
   touched.
 - It refuses the whole mod for: paths that leave the mods folder (absolute, `..`, drive letters), links, password-protected
-  or zip64 archives, a file over 256 MB (an `.img`: 1 GB out of an archive, 8 GB in a folder; phones and tablets 256 MB), an
-  archive with more than 2 GB or 20 000 files in all, and any native code for a phone or computer
+  archives, a file over 8 GB, more than 200 000 files, a file that does not unpack to the size the zip says or that packs better than 1 to 500
+  (a zip bomb), and any native code for a phone or computer
   (`.so`, `.dex`, `.apk`, `.jar`, `.dylib` ..., or a file that starts like an executable whatever its name).
-- An unpacked folder over 2 GB is not refused: the launcher says its size and asks first (`tools/mods.py install --big` /
-  `install-inbox --big` is the yes). The game's own installer does not ask: it points to the launcher. Nothing is copied
-  when the disk would be left with less than 1 GB free. The numbers live in `src/game/sa_mod_limits.h` and `tools/mods.py`
+- An archive or an unpacked folder over 2 GB is not refused: the launcher says its size and asks first (`tools/mods.py install --big` /
+  `install-inbox --big` is the yes), then only the free disk space counts. That is safe for a zip because its directory lists every
+  file's size: the sum is compared with the free space before a byte is written, no file gets more bytes than it says, each is
+  checked (size and checksum), and everything goes to `mods/.staging` first, which a stop, an error or a full disk removes. Files are
+  written piece by piece, so an `.img` of 3 GB needs no memory, and a zip over 4 GB (zip64) is read. For a `.7z` /
+  `.rar` the unpacker lists the names and sizes first and the same checks run on that list; when it cannot list them, 2 GB is the
+  limit and the archive's own size must fit. A disk that fills up during any of this is reported as a full disk, and unpacking never uses the system's temp folder
+  (`tools/mods_space_check.py`). The game's own installer (a file dropped on the game, an item in the inbox at a start) does not ask: it leaves anything over
+  2 GB where it is and points to the launcher, whose Inbox page says so too (**Install all** there asks, then installs it). Nothing is
+  copied when the disk would be left with less than 1 GB free. The numbers live in `src/game/sa_mod_limits.h` and `tools/mods.py`
   (`tools/imgtxd_check.py` compares them).
 - It leaves out, with a note in the result: PC plug-ins and programs (`.asi`, `.dll`, `.exe`, `.cleo`, `.bat` ...), the
   `__MACOSX` folder and other system files, and file types the game does not use (PDFs, web links ...).
 - A single CLEO script (`.cs`, `.csa`, `.csi`, `.cs3`, `.cs4`, `.cm`) becomes a mod of its own with the script in its `cleo/` folder; a single Lua
   script becomes `scripts/main.lua`.
-- The phone and tablet launchers unpack `.zip` only (a computer's launcher also unpacks `.7z` / `.rar` with an installed unpacker,
-  see "RAR with filters, or no libarchive"). A `.7z` or `.rar` waits in the inbox (a dialog says so when you add one)
-  and the game tries it at its next start; that does not always work (a RAR with a compression filter fails, and Android has no
-  unpacker), so if in doubt unpack it on a computer and repack it as `.zip`.
+- `.zip`, `.7z` and `.rar` are unpacked on the phone or tablet itself, with the same checks for all three (see "The built-in
+  reader"). One with a password or in several parts is refused: repack it as a `.zip` on a computer.
 - A file the game could not install stays in the inbox: the game says so once and does not try it again, and the launcher's
   Mods page shows it with the reason and a Remove button (it moves to `mods-removed`). Adding the same file again gives it
   another try. The record is `mods/.installed/failed.txt`.
@@ -162,6 +201,8 @@ and ped stats files apply at once too.
 
 **Limits on a phone or tablet**
 
+- Size: none of its own. A phone or tablet installs what fits on its storage, with the same rules as a computer ("What the installer
+  does"). The app copies a chosen file first, so keep room for the file and for what it unpacks to; Android deletes its copy after the install.
 - Memory: every PC-format model or texture a mod adds is held and drawn by the app beside the game's own data. Big
   vehicle packs and texture packs can use up the memory the system gives the app, and then the system ends the game
   without a message. Start with one or two mods.
@@ -208,8 +249,8 @@ vehicle and weapon names), the files with format and size, conflicts (who wins),
 **Card page layout (rows and cards).** Each mod shows its name, its **category** (the launcher's: `Vehicles +1` means files of one more
 kind too), author and version, **one line of its description** (from `mod.ini`, else the readme the installer kept, else the
 generated summary; shortened with "..." when it does not fit, the page on the right has the whole text), the verdict chip, **status
-marks** and a state colour down the card's left edge (green works, amber partly or in conflict, red does not work, blue needs a
-permission or a restart, grey off). Status marks: `CONFLICT n` (the mod loses n files to a mod loaded after it, the details name
+marks** and a state colour down the card's left edge (green works, amber partly or needs script access, red does not work,
+grey nothing known, replaced or off). Status marks: `CONFLICT n` (the mod loses n files to a mod loaded after it, the details name
 the winner), `WINS n` (it wins n files against other mods), `RESTART` (switched this session, its data files apply at the next start),
 `NEEDS x` (a mod it requires is missing). The details list the category and file counts per category, size, files in use, and the
 conflicts. The footer has the actions with their keys (on / off, load earlier / later, edit info ...) and the hint bar for the device
@@ -231,21 +272,44 @@ still switch the mod under the cursor or go back to the tab list. The hint bar r
 Both screens share one piece of code (`src/game/sa_modmgr_view.*`), so the marks and counts cannot differ. `SA_MODMGR_NEWUI=0`
 also brings back the plain rows of this tab (no chips, no second line).
 
-**Verdict chip.** Each mod carries ONE chip that answers "does it work?" from what the loader itself reported (nothing is guessed):
-**WORKS** (everything recognised is applied), **PARTLY: N LEFT OUT** (some files apply, N do not: skipped, refused, replaced by a
-higher-priority mod, formats the game cannot use yet), **NOT SUPPORTED** (nothing can apply: only PC plug-ins, files for another game,
-formats it cannot read), **NEEDS PERMISSION** (CLEO scripts are held until script access is allowed: press A on the mod),
-**CHECK** (it applies, but ids were remapped by model name, new models were added or the story script `main.scm` was replaced:
-worth a look in the game; also a mod whose every file is replaced by a later mod) and **OFF**. PC plug-ins (`.asi` / `.dll` / `.exe`),
-a map mod's binary IPL streams, a second copy of a file inside one mod and readme / picture files are listed but never lower the
-verdict. The mod's page lists the kinds it holds ("contains: models, sounds, scripts, map") and its **Why** tab (formerly Warnings)
-gives the reasons in plain words, grouped as Applied / Needs your OK / Left out because / Not supported because / Good to know, each
-with a file count and up to three example file names. The rules are one pure function (`src/game/sa_modmgr_verdict.cpp`,
-`judgeMod`) checked on canned reports by `python3 tools/modmgr_verdict_check.py` (Misterix-like, car, sound, map, `.asi`-only,
-weapon pack and edge cases). `SA_MODBAY_VERDICT=0` brings back the older file-status badges below. Not yet: reasons only the running
-game knows (CLEO scripts that stopped on PC memory, the scan's notes) are accepted by `judgeMod` (`Extras`) but the Mod Bay does not
-feed them yet; a `.rar` that failed at install never reaches the loader, so it has no chip; TODO: show the chip in the launcher's Mods
-page (it reads `mod.ini` only, the verdict needs the loader's report).
+**Does it work? The chip.** Each mod carries ONE chip, the same word in the game's menus and on the launcher's Mods page
+(`src/game/sa_mod_status.h` is the one list of chips and reasons), and the mod's page says why in one line:
+
+| Chip | Colour | What it means |
+|---|---|---|
+| **WORKS** | green | everything that matters in the mod is used |
+| **PARTLY** | amber | it works, but something you would miss is left out, or a script of it stopped, or a mod it needs is missing |
+| **NEEDS SCRIPT ACCESS** | amber | its script stopped because it may not write the game's script variables yet: allow script access |
+| **NOT SUPPORTED** | red | nothing in it can work here: only PC plug-ins, a script that needs the PC game, files for another game, a format the game can't read |
+| **REPLACED** | grey | other mods replace every file of it: load order, not a fault |
+| **NOT TRIED YET** | grey | nothing is known: the game has not loaded it since it was installed or changed, or its script has not started |
+| **NO GAME FILES** | grey | a readme or pictures only |
+| **OFF** | grey | switched off |
+
+What counts (`judgeMod` in `src/game/sa_modmgr_verdict.cpp`, from what the loader did with each file and what the scripts did):
+
+- never against a mod: readmes, pictures, settings and saved files, a second copy of a file, a map mod's binary IPL streams, files
+  another mod replaces ("It works. Files that another mod replaces: 34"), and a PC plug-in beside content that works ("Its PC
+  plug-in is left out");
+- a refused model, collision, animation, sound or map file: PARTLY when more than 1 in 20 of the mod's files are refused, else a note;
+- a texture dictionary or data file nothing here uses: PARTLY when there are as many of them as files in use;
+- always PARTLY: an archive of the whole game's files that is not unpacked, a refused `main.scm`, a missing mod it needs, one of
+  several scripts that stopped;
+- a script that stops within a minute of play at something only the PC game has (memory addresses, a `.dll`) and nothing else in the
+  mod: NOT SUPPORTED. One that stops later, or by a fault: PARTLY.
+
+**`modresults.ini`.** The game writes each mod's chip and reason to `<mods folder>/modresults.ini` when an answer changes (a helper
+thread, at most once a second; never a file inside a mod's folder), with a print of the mod's files (names, sizes, times; not
+readmes, `.ini` and saved files, which scripts write themselves). The launcher shows that answer while the print, the script access and
+the mod it lost to are the same; otherwise NOT TRIED YET. Without an answer it only guesses from the file names, and a guess is never
+green: NOT TRIED YET, or red / grey when nothing in the folder can be for the game. Deleting the file is safe. `SA_MODS_RESULTS=0`:
+not written, not read. `mods chips` (control channel) prints `mod | chip | reason | count | name` for every mod.
+
+The mod's page lists the kinds it holds ("contains: models, sounds, scripts, map") and its **Why** tab (formerly Warnings) gives all
+the reasons in plain words, grouped as Applied / Needs your OK / Left out because / Not supported because / Good to know, each with a
+file count and up to three example file names. Checks: `python3 tools/modmgr_verdict_check.py` (canned reports) and
+`python3 tools/mods_parity_check.py` (the launcher's two lists, `tools/mod_status.py` and C++, on made-up mods; both are merge gates).
+`SA_MODBAY_VERDICT=0` brings back the older file-status badges below in the Mod Bay.
 
 Older file-status badges (used with `SA_MODBAY_VERDICT=0`): **LOADED**, **LOADED, N SKIPPED**, **NEEDS DRAWER** (PC-format models and textures, waiting for the host drawer),
 **PLANNED** (new animation packs: listed, not loadable yet), **UNSUPPORTED**, **REFUSED** (the loader did not apply the files it
@@ -270,10 +334,16 @@ Mods that came from one install (`pack=` in their `mod.ini`: an archive that hol
 shown as **one group row** in F5 > Mods and on the card page: the pack's name, how many parts, `N on, M off` (or `all 5 on`), the
 category most of its parts have, the conflicts summed up (`CONFLICT n`: game files a part shares with a mod outside the pack,
 amber when a part loses one; `INSIDE n`: files two parts of the pack both change) and **one switch for all of them**. The switch
-turns every part on, or all off when they are all on; each part keeps its own switch. **Enter, a tap on the row or its chevron
+is on while any part is on. It turns the whole pack off; on again, the parts that were on come back and the ones you or the installer
+had left off stay off (kept in `<mods folder>/modpacks.ini`, the same in the launcher). Each part keeps its own switch. **Enter, a tap on the row or its chevron
 open and close the group**; its parts then stand under it, indented, with their own page (Enter) and switch. A pack with one mod
 is just that mod. On the card page the group is a cell in the grid or a row on a phone; Space (or the switch, or R3 > the pack
-actions on a pad) flips every part, Right / Left on a one-pane list open / close it, and the right pane lists the parts.
+actions on a pad) does the same, Right / Left on a one-pane list open / close it, and the right pane lists the parts.
+
+Names are for the screen only, no folder is renamed (`src/game/sa_mod_pack.h`, shared with the launcher): parts that came from one
+folder of the pack (`Bonus - HQ VC Fire`, `Bonus - HQ VC PCJ`) belong together, and a name said twice is said once (`RoSA Project
+Evolved v1.2 - RoSA Project Evolved -  Exterior` is *RoSA Project Evolved - Exterior*). When only one such set of a bigger pack is in the
+mods folder, the group is called after the set, not after the pack it came out of.
 
 Filters work on the mods: a category chip or a search shows a group when any part matches, with `N of M match` on its second
 line (a search also opens the groups that have a hit). Which groups are open is kept for the session. The model is
@@ -314,11 +384,48 @@ Where the keys come from, and how sure each one is:
 | `keys =` in the mod's `mod.ini` | `keys = F7:Open the garage menu, K` claims keys on purpose, each with an optional reason after a colon; they show on this page, on the keymap page and in F5 > Tools > Keys with the mod as owner, and clash with the game's keys like any other | exact (the mod says it) |
 | ini file of a mod that has scripts | `name = value` where the name says key (HotKey, ActivationKey, key_menu ...) and the value reads as a key (`0x4B`, `75`, `F7`, `K`, `VK_F7`) | best-effort; an ini of a mod without scripts belongs to a PC plug-in (.asi) that does not run here, so it is not listed |
 
-Nothing is remapped or blocked: a mod key never acts while a menu is open (the menus take the keyboard), and outside the menus
-both the mod and the game react to a clashing key. Change the game's key in F2 > Controls, or the mod's in its own ini if it has
-one. The run-time log is not saved (it starts empty each session). Control command: `modkeys` (the list: `key;mod;file;how;source;tier[;game key]`),
+Nothing is blocked: a mod key never acts while a menu is open (the menus take the keyboard), and outside the menus
+both the mod and the game react to a clashing key. To move the mod off a key, change it (next section); the game's key is in F2 > Controls. The run-time log is not saved (it starts empty each session). Control command: `modkeys` (the list: `key;mod;file;how;source;tier[;game key]`),
 `modkeys reserved`, `modkeys rescan`. `SA_MODKEYS=0`: no page and no run-time log, as before. Check: `python3 tools/modkeys_check.py`
 (the scanner on synthetic bytes, headless).
+
+### Changing a mod's keys (F5 > Mods > the mod > Keys)
+Some mods have their own keys. **You can pick another key** (or pad buttons) for any of them, per mod, without touching the mod's files.
+
+**What you do.** F5 > Mods > the mod > **Keys** (also listed for every mod on **Mod keys**). Each row is a key a script of the mod asks for:
+the key as the script names it, a line with what the mod itself says about it (its `mod.ini` `keys =` text, an ini setting, a line of its
+readme that names the key; otherwise "not named by the mod"), and marks: **CHANGED**, **clash** / **game key** / **2 mods** (in words on the key's
+page: "Also used by: Horn"), **seen** / **guess**. A key that clashes has a **Choose another key** row right under it: press Enter, then the key you
+want (Esc cancels). On a pad hold the buttons you want together and let go (a combination). Open a key (Enter on the row) for the rest: **Used now**,
+**Also used by**, **Choose another key**, **Press F7 now** and **Reset**; the Keys page also has **Reset all keys of this mod**. The first time a
+newly installed mod with keys asks for one, a notice says "This mod uses F7. Change it in F5 > Mods > NAME > Keys" (once per mod).
+
+**What it does.** The game's own script hosts answer a script's key test, so the change is made there and nothing in the mod changes: the rule is
+"when script S of mod M asks for key X, answer with your key Y (or pad buttons)". It covers
+
+- CLEO `0AB0` IS_KEY_PRESSED, including a key held in a variable (the value the script asks for at run time is looked up, so a key read from the
+  mod's ini works), per script file when a mod has several;
+- pad 3 buttons 1-9 (CLEO for Android's touch zones, read as the digit keys): choose another key for "2", say;
+- `0ADC` TEST_CHEAT, a typed word ("Type HESOYAM"): you give that script one key or one pad combination that fires the word once per press, for that
+  script only (typing the word still works too);
+- Lua `keys.down`, `keys.on`, `keys.onUp` and `events.on("key" / "key_up")` of that mod (the mod's handlers get the key it asked for when your key goes down);
+- a mod's own **Settings** keys (a `key` setting, see "Per-mod settings"): they already have a place, so they show in the same list and are changed in the same
+  way, but the value is stored where the settings always were (the mod's `settings.ini`).
+
+Two keys pressed together in a script (Ctrl+X, 2+6) keep working: every ask is answered on its own, so changing one key leaves the other as it was. The old key
+is free for the game, and the mod no longer sees it. A key you give a script is read only while no menu is open (like any mod key), and Esc, F5 / Insert and
+the other keys of the port cannot be chosen (the game says why).
+
+**Press now** (for a pad or a phone, or a mod that needs a keyboard key): on the key's page, closes the menu and presses the asked key for that script for
+about a third of a second (a word: once), as if you had pressed it. Nothing else sees it.
+
+**Where it is saved.** `modkeys.ini` next to `sa.ini` (the settings home): one `modkey.<mod>|<file>|<k|w|l>|<ask>.t = <your key>` line per change. It is
+a member of the settings **profiles** (F2 > Settings profiles), so a profile carries it; a mod update, or switching the mod off and on, does not touch it;
+a damaged line is skipped and the rest still works. The format is read and written by one module (`src/game/sa_modkeymap_core.*`), shared with the
+launcher: the launcher's Mods page shows the keys you changed for a mod with a Reset and a step to the next / previous key.
+`SA_MODKEYMAP=0`: no changing (the old read-only list). Cost: nothing per frame while no change exists (one atomic read in each script host).
+Control command: `modkeymap` (`list`, `set mod;file;k|w|l;ask;target`, `reset`, `resetmod`, `press`). Checks: `python3 tools/modkeymap_check.py` (the stored
+part, headless) and `tools/modkeymap_live.py` (synthetic CLEO and Lua scripts, hidden runs).
 
 ### What a mod is about (description, summary, readme)
 Done **once, when the mod is installed** (the game's installer, the launcher's native installer and `mods describe` use the same
@@ -449,6 +556,8 @@ mods unpack as they are:
 mods/
   mods.ini              optional: load order, priorities, disabled mods, ignored files
   modmanager.ini        written by the in-game manager: on / off and priorities (wins over the rest)
+  modresults.ini        written by the game: what each mod did at its last start (the launcher's chips)
+  modpacks.ini          written by the launcher and the game: the parts of a pack that stay off when it is switched on again
   modloader.ini         optional: a PC modloader.ini; its priorities and ignore lists are read
   my-handling/
     data/handling.cfg   a loose disc file, by its path on the disc
@@ -814,7 +923,7 @@ vehicle state. All are on by default; F2 Gameplay > Vehicles > Vehicle features 
   lamp's centre; cars without such materials get it at their lamp dummies (`breaklight_l`, `revlight_r`, `indicator_lf`,
   `turnl_*`, `light_em*` ...). Head and tail lamps keep the game's own coronas.
 - Turn signals: traffic signals while its wheels are turned into a corner and a second after. Your car: Controls >
-  Vehicle keys > Turn signals (default `,` left, `.` right, `/` hazard lights); a left / right signal cancels itself once the wheel has
+  Turn signal keys (default `,` left, `.` right, `/` hazard lights); a left / right signal cancels itself once the wheel has
   turned that way and come back. Only PC car models have signal lamps to light (the colours above): the disc's own cars and
   bikes without such materials show nothing, though the signal itself (`vehfeat`) is on.
 - Which vehicle a draw belongs to: the drawer only sees the game's matrices, so at each chassis it compares the camera
@@ -924,16 +1033,19 @@ mods/
   game draws its texture (a few ms, on a worker thread, never on the game's thread; the game's own texture is drawn until
   then).
 - **Memory.** A replacement is not dropped to save memory while the mods' textures fit the device (below for when they do not). A 4K picture takes about 85 MB once it is held (pixels and mip
-  levels), a 2K one 21 MB; only textures the game has drawn are held. At every load and reload the mods' replacements are
+  levels), a 2K one 21 MB; only textures the game has drawn are held, once, on the graphics chip's side (`SA_HOST_TEX_DROP=0` keeps a second copy in memory). At every load and reload the mods' replacements are
   counted (from the file headers; PC dictionaries from their size): the Mod Bay's detail page of a texture mod shows
   "Texture memory: N textures, about X MB if all are drawn", and `texmod mem` lists it per mod. When the total is more than the
-  device can take (a safe share of its memory: 60 % of what iOS gives the app, 25 % of a phone's RAM, 40 % of a computer's;
-  `SA_TEXMOD_DEVICE_MB` sets it by hand), at most three quarters of that share are kept: textures not drawn for 10 s are
+  device can take (a safe share of its memory: 60 % of what iOS gives the app, 25 % of a phone's RAM, 40 % of a computer's but
+  never the last 6 GB, so 9.6 GB of 24, 6.4 GB of 16 and 2 GB of 8; on a graphics card with its own memory also never more than 60% of that memory, so 4.8 GB on an 8 GB card; `SA_TEXMOD_DEVICE_MB` sets it by hand), at most three quarters of that share are kept: textures not drawn for 10 s are
   dropped, oldest first, and read again when they are drawn (the log says so; `texmod` shows `budget_mb` and `evictions`).
   With `SA_TEXMOD_AUTOCAP=0` nothing is dropped and a warning names the biggest mods in the log, as a toast and in the Reports page:
   switch the biggest one off in the Mod Bay, use a smaller pack, or start with `SA_TEXMOD_MAX_DIM=2048` (the longest side of a
   replacement is shrunk to that when it is loaded; default off). A second warning comes when the memory held after play
-  passes the same limit. `SA_TEXMOD_BUDGET_MB=N` sets the cap by hand, for any pack.
+  passes the same limit. `SA_TEXMOD_BUDGET_MB=N` sets the cap by hand, for any pack. Measured with RoSA
+  Project Evolved (the whole map in HD, 67 GB if all of it were drawn) on a 24 GB Mac: cap 7.4 GB, the game as a whole 8.3 to 10.2 GB
+  for as long as it ran (15 minutes, 20 places); with the cap an 8 GB computer gets (1.5 GB) 4.6 GB. 16 GB of memory is the sensible
+  least for such a pack; on a graphics card with its own memory the textures are in that memory, which is not looked at.
 - **A replacement that cannot be loaded** (file gone, over 256 MB or 16384 px, damaged, a format not supported, out of memory)
   never stops the game: the game's own texture is drawn, and `texmod list` shows the file as FAILED with the reason.
   `texmod reload` tries the failures again.
@@ -1354,6 +1466,7 @@ Control channel (`tools/gamectl.py`, a hidden or windowed run):
 - `mods reload`: rescans the folder (new, changed and removed files). Changed handling, weapon and ped stats files are read again about
   a second later (see "Changing mods while playing"; `hotreload` shows the state).
 - `mods report [MOD]`: what the loader did with every file (loaded / merged / overridden / pc-format / unsupported / planned ...), `mods conflicts`.
+- `mods chips`: each mod's chip and why ("Does it work? The chip").
 - `mods enable NAME`, `mods disable NAME`, `mods up NAME`, `mods down NAME`: what the manager's switch and priority keys do (saved in `modmanager.ini`).
 - `mods install PATH [one]`: installs a folder, archive or single file now (blocking, prints the time); `mods drop PATH` queues it
   the way a drop on the window does (background, `mods status` shows progress); `mods formats` lists the file type table
@@ -1445,11 +1558,12 @@ now installed (all bytes arrived) with a note.
   noise plays the noise. Packs other than GENRL are indexed by the same rule, but only GENRL's numbering
   was checked against a PC mod.
 - Model ids: the PS2 game has model ids 0 to 15079 (15080 and up are texture dictionaries and other streamed files), 394 of
-  them free. PC map and object mods that use PC ids are remapped by model NAME (IDE and text IPL lines, `sa_mapmods.cpp`): a name
+  them free on the disc; the default build adds 5900 wide ids (15080 to 20979), 6294 free in all (less, 394, in a build made with
+  `SA_ID_EXTRA=0`: [MODS_IDS.md](MODS_IDS.md) "The id space"). PC map and object mods that use PC ids are remapped by model NAME (IDE and text IPL lines, `sa_mapmods.cpp`): a name
   the disc has gets the disc's id, a new name a free slot. What is not there: binary (`bnry`) IPLs (no names, left out; the disc's
-  streams stay) and more than 394 new models in all (a big map mod with thousands of new objects does not fit). See
+  streams stay) and more new models than there are free ids (6294 in a default build, 394 with `SA_ID_EXTRA=0`) or than the stores hold (a map mod with ten thousand new objects does not fit). See
   [MODS_MAPS.md](MODS_MAPS.md).
-- New models (names the disc does not have): a mod's own `.img` archive, loose new ped models, new vehicles (up to 128) and new
+- New models (names the disc does not have): a mod's own `.img` archive, loose new ped models, new vehicles (up to 384) and new
   map objects load through `MODELS/MODADD.IMG`; PC-format ones get a console stand-in that the host drawer replaces.
   Special-character peds (script command 023C) work. Not done: timed (`tobj`) and `anim` objects of new names, skinned
   models as objects, new models after `mods reload` (restart). See [MODS_IDS.md](MODS_IDS.md).

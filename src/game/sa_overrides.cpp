@@ -8,6 +8,7 @@
 #include "game/sa_hle_world.h"
 #include "game/sa_hook.h" // [sa] sa_hook::replace
 #include "game/sa_limits.h"
+#include "game/sa_mapsave.h"
 #include "game/sa_overlays.h"
 #include "game_overrides.h"
 #include "ps2_runtime.h"
@@ -88,16 +89,13 @@ namespace
         }
         sa_overlays::setActiveByName(name);
         noteActiveOverlay(name);
+        gtasa::mapsave::overlayLoaded(*runtime, name); // [sa] the memory card code's hooks (sa_mapsave.h)
         std::fprintf(stderr, "[sa-overlay] load %s\n", name);
         ps2GameFunction<kLoadOverlay>(rdram, ctx, runtime);
     }
-
-    PS2_GUEST_CC void unloadOverlay(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
-    {
-        sa_overlays::setActiveId(0);
-        noteActiveOverlay("");
-        ps2GameFunction<kUnloadOverlay>(rdram, ctx, runtime);
-    }
+    // UnloadOverlay needs nothing here: it only forgets the name, the code stays in memory until the next load, and the game
+    // counts on that. "Supply Lines" and "Mike Toreno" clear their cutscene twice, the second time after the unload: with
+    // the overlay switched off there, the game stopped at the end of the scene (issue #33).
 #endif
 
     PS2_GUEST_CC void saEndOfHeap(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -570,7 +568,6 @@ namespace
 #ifdef SA_HAVE_SA_OVERLAYS
         sa_overlays::install();
         runtime.replaceFunction(kLoadOverlay, &loadOverlay);
-        runtime.replaceFunction(kUnloadOverlay, &unloadOverlay);
 #endif
         if (sa_env::defaultOn("SA_SKIP_MOVIES"))
             runtime.replaceFunction(kPlayBootMovies, &skipBootMovies);

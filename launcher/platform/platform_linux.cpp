@@ -12,6 +12,7 @@
 
 #include "platform/linux/backend.h"
 #include "platform/linux/dbus.h"
+#include "util/env.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -189,16 +190,21 @@ namespace platform
             }
         }
 
-        enum class DialogKind
+        using DialogKind = PickRequest::Kind;
+        bool (*g_ownPicker)(const PickRequest &, std::filesystem::path &) = nullptr;
+
+        // Steam's Game Mode: one window at a time, and gamescope's desktop portal has no file chooser
+        bool gameMode()
         {
-            Open,
-            Save,
-            Folder
-        };
+            return sa_env::strOr("XDG_CURRENT_DESKTOP") == "gamescope" || sa_env::isNonEmpty("GAMESCOPE_WAYLAND_DISPLAY");
+        }
 
         bool fileDialog(DialogKind kind, std::filesystem::path &out, const char *title, const std::vector<FileType> &types,
                         const std::filesystem::path &start, const char *defaultExtension)
         {
+            const std::string choice = sa_env::strOr("SA_LAUNCHER_PICKER");
+            if (g_ownPicker && choice != "system" && (choice == "own" || gameMode()))
+                return g_ownPicker({kind, title, types, start}, out);
             g_inDialog = true;
             std::vector<dbus::FileFilter> filters;
             for (const FileType &t : types)
@@ -240,8 +246,13 @@ namespace platform
                     result = runCapture(k, output, dialogIdle);
                 }
                 if (result < 0)
-                    std::fprintf(stderr, "[platform] no file dialog: neither the desktop portal nor zenity / kdialog\n");
-                else if (result == 0 && !output.empty())
+                {
+                    std::fprintf(stderr, "[platform] no desktop portal, zenity or kdialog: the launcher's own file dialog\n");
+                    g_inDialog = false;
+                    releaseInput();
+                    return g_ownPicker && g_ownPicker({kind, title, types, start}, out);
+                }
+                if (result == 0 && !output.empty())
                 {
                     picked = {output};
                     result = 1;
@@ -542,6 +553,11 @@ namespace platform
             order = {linux_::makeX11};
         else if (choice == "wayland")
             order = {linux_::makeWayland};
+        else if (gameMode())
+        { // gamescope shows programs through its X server; a window as large as the screen is not stretched (the X11 backend cuts this to it)
+            order = {linux_::makeX11, linux_::makeWayland};
+            logicalWidth = logicalHeight = 8192;
+        }
         else if (waylandSession)
             order = {linux_::makeWayland, linux_::makeX11};
         else
@@ -645,6 +661,7 @@ namespace platform
     }
 
     void setModalFrame(void (*frame)()) { g_modalFrame = frame; }
+    void setOwnPicker(bool (*pick)(const PickRequest &, std::filesystem::path &)) { g_ownPicker = pick; }
 
     void setCursor(Cursor cursor)
     {

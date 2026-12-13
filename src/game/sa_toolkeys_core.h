@@ -4,10 +4,13 @@
 // codes of platform/platform.h, so tests/toolkeys builds it alone (tools/toolkeys_check.py).
 #pragma once
 
-#include "platform/platform.h"
+#include "../platform/key_codes.h" // relative: the launcher has a platform/ folder of its own
 
 #include <cstddef>
+#include <cstdlib>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace gtasa::toolkeys
 {
@@ -133,5 +136,53 @@ namespace gtasa::toolkeys
         if (mode == Mode::Off || keyName.empty())
             return "";
         return mode == Mode::Chord ? std::string(chordName(chord)) + "+" + keyName : keyName;
+    }
+
+    // ---- the setting as an sa.ini holds it (the launcher shows the keys the player really has: no game running) ----
+    // What the game's settings registry would give these settings for this sa.ini text: the value in the file when valid, else the
+    // default of a new install (Chord, Ctrl+Shift, F8 / F9 / F12 / F3 / F4, no key for the report page), or the old default for an
+    // sa.ini from before defaults.version 5 (`legacy`: Plain, report page F10; settings::profiles::legacyFromMark decides). The
+    // SA_TOOL_KEYS environment override is not read here (a test switch).
+    struct Setup
+    {
+        Mode mode = Mode::Chord;
+        Chord chord = Chord::CtrlShift;
+        int key[kToolCount] = {};
+    };
+    using IniPairs = std::vector<std::pair<std::string, std::string>>;
+
+    inline Setup setupFromIni(const IniPairs &ini, bool legacy)
+    {
+        auto find = [&](const std::string &k, int &out) {
+            for (const auto &kv : ini)
+                if (kv.first == k)
+                {
+                    out = std::atoi(kv.second.c_str());
+                    return true;
+                }
+            return false;
+        };
+        Setup s;
+        s.mode = legacy ? Mode::Plain : Mode::Chord;
+        int v = 0;
+        if (find("controls.tool_keys", v) && v >= 0 && v <= 2)
+            s.mode = toolModeFrom(v);
+        if (find("controls.tool_chord", v) && v >= 0 && v <= 2)
+            s.chord = chordFrom(v);
+        for (int i = 0; i < kToolCount; ++i)
+        {
+            const ToolInfo &t = toolInfo(static_cast<Tool>(i));
+            const bool optional = t.tool != Tool::Screenshot; // menuKey rows may be unbound (0); the screenshot key may not
+            s.key[i] = t.tool == Tool::Report && !legacy ? 0 : t.defaultKey; // a new install has no key for the report page
+            if (find(t.setting, v) && ((v > 0 && v < platform::KEY_COUNT) || (v == 0 && optional)))
+                s.key[i] = v;
+        }
+        return s;
+    }
+
+    // The key as the player presses it under this setup ("Ctrl+Shift+F8", "F8", "" when it has none or the mode is Off).
+    inline std::string setupLabel(const Setup &s, Tool t, const std::string &keyName)
+    {
+        return s.key[static_cast<int>(t)] > 0 ? chordLabel(s.mode, s.chord, keyName) : std::string();
     }
 }

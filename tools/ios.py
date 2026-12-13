@@ -417,7 +417,14 @@ def generated_dir(arg, required=True):
 
 
 def sdl_sources():
-    """SDL at the pinned tag (the same as the desktop's and Android's), cloned once into build/ios/deps."""
+    """SDL at the pinned tag (the same as the desktop's and Android's): the macOS package's copy, or cloned once into build/ios/deps."""
+    import bundled
+    import toolchain as tc
+    item = bundled.library_item("SDL3", SDL_TAG)
+    if item and bundled.archive(item["id"]):
+        path = bundled.library_source(item, tc.LIBS_DIR)
+        if path:
+            return path
     path = os.path.join(OUT, "deps", "SDL-" + SDL_TAG)
     if not os.path.isfile(os.path.join(path, "CMakeLists.txt")):
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -466,15 +473,27 @@ def configure(simulator, generated, bundle):
     }
     if os.environ.get("SA_JOBS"):
         defines["SA_COMPILE_JOBS"] = os.environ["SA_JOBS"]
+    # where the recompiled code in this app has the game's tables: the host code gets the same numbers (0.1.0 / 0.1.1 did not)
+    import table_layout
+    tables = os.path.dirname(generated)
+    defines.update(table_layout.cmake_table_defines(tree, tables))
     log = os.path.join(OUT, os.path.basename(tree) + "-configure.log")
     tools = programs()
     defines["CMAKE_MAKE_PROGRAM"] = tools["ninja"]
     cmd = [tools["cmake"], "-S", ROOT, "-B", tree, "-G", "Ninja"] + ["-D%s=%s" % kv for kv in defines.items()]
+    import bundled
+    import toolchain as tc
+    cmd += [d for d in bundled.library_defines(tree, tc.LIBS_DIR, tc.DEPS_DIR) if "_SDL3=" not in d]  # what the macOS package carries
     print("+ " + " ".join(cmd), flush=True)
     os.makedirs(OUT, exist_ok=True)
     with open(log, "w", encoding="utf-8") as f:
         if subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT).returncode != 0:
             die("setting up the iOS build failed (log: %s)" % os.path.relpath(log, ROOT), "configure_failed", log)
+    if table_layout.generated_layout(tables):  # "": code recompiled with SA_RELOCATE_IDS=0
+        try:
+            table_layout.require_tree(tree, table_layout.generated_layout(tables))
+        except table_layout.LayoutError as e:
+            die(str(e), "table_layout")
     return tree
 
 

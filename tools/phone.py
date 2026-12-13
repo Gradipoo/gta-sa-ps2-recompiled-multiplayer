@@ -82,11 +82,11 @@ def java_ok():
     java = os.path.join(home, "bin", exe("java")) if home else shutil.which("java")
     if not java or not os.path.isfile(java):
         if sys.platform == "darwin" and os.path.isfile("/usr/libexec/java_home"):
-            r = subprocess.run(["/usr/libexec/java_home", "-v", "17+"], capture_output=True, text=True)
+            r = subprocess.run(["/usr/libexec/java_home", "-v", "17+"], capture_output=True, text=True, errors="replace")
             if r.returncode == 0:
                 return {"ok": True, "path": r.stdout.strip()}
         return {"ok": False, "path": ""}
-    r = subprocess.run([java, "-version"], capture_output=True, text=True)
+    r = subprocess.run([java, "-version"], capture_output=True, text=True, errors="replace")
     text = (r.stderr or r.stdout).splitlines()[0] if (r.stderr or r.stdout) else ""
     ok = '"1.' not in text and any(('"%d' % v) in text for v in range(17, 40))
     return {"ok": ok, "path": java, "version": text}
@@ -180,7 +180,7 @@ def _adb(args, serial=None, timeout=20):
         return None
     cmd = [adb] + (["-s", serial] if serial else []) + args
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout)
     except (OSError, subprocess.TimeoutExpired):
         return None
 
@@ -205,6 +205,9 @@ def _verdict(d):
     if d.get("abi") and d["abi"] != "arm64-v8a":
         return {"ok": False, "text": "This phone is %s: the game needs a 64-bit ARM (arm64) phone" % d["abi"]}
     if d.get("vulkan") and d["vulkan"] < 0x403000:
+        if "adreno" in (d.get("gpu") or "").lower():  # a custom driver (Mesa Turnip) is judged by its own version, in the app
+            return {"ok": True, "text": "Installs, but this phone's own Vulkan is %d.%d: the game starts only with a custom GPU driver that has Vulkan 1.3"
+                    % (d["vulkan"] >> 22, (d["vulkan"] >> 12) & 0x3ff)}
         return {"ok": False, "text": "The phone's Vulkan is %d.%d: the game needs Vulkan 1.3" % (d["vulkan"] >> 22, (d["vulkan"] >> 12) & 0x3ff)}
     if d.get("sdk") and d["sdk"] < 33:
         return {"ok": True, "text": "Installs, but Android %s usually has no Vulkan 1.3: the app's device check decides" % d["android"]}
@@ -345,7 +348,7 @@ def human_adb_error(text):
 def adb_run(cmd, what):
     """Runs an adb command, showing its output; dies with a plain-words message (and adb's last line) on failure."""
     print("[phone] " + " ".join(cmd), flush=True)
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
     text = (r.stdout or "") + (r.stderr or "")
     if text.strip():
         print(text.rstrip(), flush=True)
@@ -382,7 +385,7 @@ def ensure_files_dir(serial):
         if attempt == 0 and adb:
             print("[phone] the app's folder is not there yet: starting the app once so it creates it", flush=True)
             subprocess.run([adb, "-s", serial, "shell", "am", "start", "-n", "%s/io.github.batinium.sarecomp.LauncherActivity" % APP_ID],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, errors="replace")
             time.sleep(4)
     return False
 

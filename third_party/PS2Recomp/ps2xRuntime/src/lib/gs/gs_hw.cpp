@@ -3,15 +3,18 @@
 #include "runtime/ps2_present.h" // [gta-recomp] ps2NoteFramesTaken
 #include "runtime/ps2_perf.h" // [gta-recomp]
 #include "runtime/gs/gs_hw.h"
+#include "runtime/gs/gs_hw_host.h" // [sa]
 #include "runtime/gs/gs_dualworld.h" // [gta-recomp] dual world seams
 #include "runtime/gs/gs_bridge.h"    // [gta-recomp] Stories bridge
 #include "runtime/gs/ps2_gs_memory.h" // [gta-recomp] RectBlocks (lazy uploads)
 #include "runtime/gs/gs_cpu_backend.h"
 #include "runtime/gs/gs_draw_source.h" // [gta-recomp] DrawSources
+#include "runtime/gs/gs_frontend.h" // [sa] gsZbufReport
 
 #include "runtime/ps2_control.h" // [gta-recomp] keys: physical or injected
 
 #include "render/gs_shaders.h" // [gta-recomp] D3D11 (RHI) execution
+#include "render/gs_hud_second.h" // [sa] the HUD on a second screen
 #include "rhi/rhi.h"
 #include "runtime/ps2_hle_survey.h"
 #include "runtime/ps2_chain_observer.h" // [sa] gsHwUploadHashes
@@ -49,6 +52,8 @@ namespace
     std::atomic<float> g_hudSqueezeY{1.0f}; // [gta-recomp] gsHwSetHudSqueezeVertical (Vert+)
     std::atomic<GSHwAnchorFn> g_hudClassifier{nullptr}; // [gta-recomp] gsHwSetHudClassifier
     std::atomic<bool> g_hudLayer{false};                // [gta-recomp] gsHwSetHudLayer
+    std::atomic<bool> g_hudSecond{false};               // [sa] gs_hud_second::setOn
+    thread_local int t_hudSecondPart = 0;               // [sa] gs_hud_second::setPart
     std::atomic<GSHwAnchorExFn> g_hudClassifierEx{nullptr}; // [sa] gsHwSetHudClassifierEx
     std::atomic<uint64_t> g_hudClassified{0}, g_hudHidden{0}; // [sa] gsHwHudStats
     // [sa] SA_HUD_CLASSIFY=0: the HUD classifier is not asked about PATH1 draws and the ZTST rule is off (as before B2)
@@ -512,6 +517,20 @@ bool gsHwFrameInterpolationActive() // [sa] CAMSTRAFE: as the executor decides i
 int64_t gsHwShownStampNs() { return g_shownStampNs.load(std::memory_order_relaxed); }
 int64_t gsHwStartToShowNs() { return g_startToShowNs.load(std::memory_order_relaxed); }
 static std::atomic<uint64_t> g_shownSerial{0};
+// [sa] render/gs_hud_second.h
+namespace gs_hud_second
+{
+    void setOn(bool on) { g_hudSecond.store(on, std::memory_order_relaxed); }
+    bool on() { return g_hudSecond.load(std::memory_order_relaxed); }
+    void setPart(int part) { t_hudSecondPart = part; }
+    int takePart()
+    {
+        const int p = t_hudSecondPart;
+        t_hudSecondPart = None;
+        return p;
+    }
+}
+
 uint64_t gsHwShownSerial() { return g_shownSerial.load(std::memory_order_relaxed); }
 static std::atomic<bool> g_lastBatchBlank{false}; // [sa] CAMSTRAFE
 bool gsHwLastBatchBlank() { return g_lastBatchBlank.load(std::memory_order_relaxed); }
@@ -682,8 +701,34 @@ void gsHwRegisterHostTexture(uint64_t key, uint32_t width, uint32_t height, std:
     t.generation = ++g_hostTexGeneration;
     g_hostTexChanges.fetch_add(1, std::memory_order_release); // [sa]
 }
+static bool hostTexDropOn() // [sa]
+{
+    static const bool drop = []() {
+        const char *e = std::getenv("SA_HOST_TEX_DROP");
+        return !(e && e[0] == '0');
+    }();
+    return drop;
+}
+// [sa] the GPU has the texture (or the frame's copy of it): the CPU copy of a reloadable one goes
+static void dropHostPixels(uint64_t key, uint64_t generation)
+{
+    std::lock_guard<std::mutex> lock(g_hostTexMutex);
+    const auto it = g_hostTextures.find(key);
+    if (it == g_hostTextures.end() || it->second.generation != generation || !it->second.pixels || !it->second.reloadable)
+        return;
+    g_hostDropped.fetch_add(1, std::memory_order_relaxed);
+    g_hostDroppedBytes.fetch_add(it->second.pixels->size() * 4u, std::memory_order_relaxed);
+    it->second.pixels.reset();
+    it->second.mips.reset();
+}
+bool gsHwHostTextureLost(uint64_t key) // [sa]
+{
+    std::lock_guard<std::mutex> lock(g_hostTexMutex);
+    const auto it = g_hostTextures.find(key);
+    return it != g_hostTextures.end() && it->second.reloadAsked;
+}
 void gsHwRegisterHostTextureMips(uint64_t key, uint32_t width, uint32_t height, std::shared_ptr<const std::vector<uint32_t>> pixels,
-                                 std::shared_ptr<const std::vector<uint32_t>> mips) // [sa]
+                                 std::shared_ptr<const std::vector<uint32_t>> mips, bool reloadable) // [sa]
 {
     std::lock_guard<std::mutex> lock(g_hostTexMutex);
     HostTexture &t = g_hostTextures[key];
@@ -691,23 +736,25 @@ void gsHwRegisterHostTextureMips(uint64_t key, uint32_t width, uint32_t height, 
     t.h = height;
     t.pixels = std::move(pixels);
     t.mips = std::move(mips);
-    t.reloadable = t.reloadAsked = false;
+    t.reloadable = reloadable && hostTexDropOn();
+    t.reloadAsked = false;
     t.generation = ++g_hostTexGeneration;
     g_hostTexChanges.fetch_add(1, std::memory_order_release);
 }
+void gsHwRegisterHostTextureMips(uint64_t key, uint32_t width, uint32_t height, std::shared_ptr<const std::vector<uint32_t>> pixels,
+                                 std::shared_ptr<const std::vector<uint32_t>> mips) // [sa]
+{
+    gsHwRegisterHostTextureMips(key, width, height, std::move(pixels), std::move(mips), false);
+}
 void gsHwRegisterHostTextureReloadable(uint64_t key, uint32_t width, uint32_t height, std::shared_ptr<const std::vector<uint32_t>> pixels) // [sa]
 {
-    static const bool drop = []() {
-        const char *e = std::getenv("SA_HOST_TEX_DROP");
-        return !(e && e[0] == '0');
-    }();
     std::lock_guard<std::mutex> lock(g_hostTexMutex);
     HostTexture &t = g_hostTextures[key];
     t.w = width;
     t.h = height;
     t.pixels = std::move(pixels);
     t.mips.reset();
-    t.reloadable = drop;
+    t.reloadable = hostTexDropOn();
     t.reloadAsked = false;
     t.generation = ++g_hostTexGeneration;
     g_hostTexChanges.fetch_add(1, std::memory_order_release);
@@ -894,6 +941,7 @@ namespace
         MeshDelete,
         NativeDraw,
         HudDraw, // [gta-recomp] a DrawCmd for the native HUD layer (gsHwSetHudLayer)
+        HudSecond, // [sa] a DrawCmd for the second screen's HUD only (render/gs_hud_second.h)
     };
 
     struct Cmd
@@ -916,10 +964,12 @@ namespace
         // the part's corner (userCX / userCY, before the squeeze), then moved by userDX / userDY (scale 1, no move: none).
         // On the HUD layer's own draws: x' = x * userScale + userDX (the corner folded in, appendHudDraw).
         float userCX = 0.0f, userCY = 0.0f, userDX = 0.0f, userDY = 0.0f, userScale = 1.0f;
+        uint32_t secondPart = 0u; // [sa] a HudSecond's gs_hud_second::Part
         bool user() const { return userScale != 1.0f || userDX != 0.0f || userDY != 0.0f; }
         bool sameUser(const DrawCmd &o) const
         {
-            return userCX == o.userCX && userCY == o.userCY && userDX == o.userDX && userDY == o.userDY && userScale == o.userScale;
+            return userCX == o.userCX && userCY == o.userCY && userDX == o.userDX && userDY == o.userDY && userScale == o.userScale &&
+                   secondPart == o.secondPart;
         }
     };
 
@@ -1406,6 +1456,16 @@ namespace
         return on;
     }
 
+    // [sa] PS2X_HW_2D_SNAP=0: fills keep their edges (recordPrimitive)
+    bool rtSnap2D()
+    {
+        static const bool on = [] {
+            const char *e = std::getenv("PS2X_HW_2D_SNAP");
+            return !(e && e[0] == '0');
+        }();
+        return on;
+    }
+
     float gsPixelCentreOffset()
     {
         static const float offset = [] {
@@ -1414,6 +1474,29 @@ namespace
         }();
         return offset;
     }
+
+    // [sa] extendFillToEdge: see the call in recordPrimitive
+    void extendFillToEdge(HwVertex *v, uint32_t n)
+    {
+        float x0 = v[0].x, x1 = v[0].x, y0 = v[0].y, y1 = v[0].y;
+        for (uint32_t i = 1; i < n; ++i)
+        {
+            x0 = std::min(x0, v[i].x), x1 = std::max(x1, v[i].x);
+            y0 = std::min(y0, v[i].y), y1 = std::max(y1, v[i].y);
+        }
+        if (x1 - x0 < 320.0f && y1 - y0 < 224.0f)
+            return;
+        const float o = gsPixelCentreOffset();
+        const bool left = x0 > -1.0f && x0 < 1.0f, top = y0 > -1.0f && y0 < 1.0f;
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            if (left && v[i].x == x0)
+                v[i].x -= o;
+            if (top && v[i].y == y0)
+                v[i].y -= o;
+        }
+    }
+
 
     // GS page geometry per PSM: 8 KiB pages.
     // [gta-recomp] PS2X_HW_LOG_DROPS, read once (it is tested per upload - thousands of times a second)
@@ -1796,6 +1879,8 @@ namespace
         }
     }
 
+#include "gs_framewatch.h" // [sa] SA_FRAMEWATCH
+
     class RhiExecutor
     {
     public:
@@ -1895,6 +1980,12 @@ namespace
                              forced ? "PS2X_NO_DUAL_SOURCE=1" : "the GPU has no dual-source blend");
         }
 
+        ~RhiExecutor()
+        {
+            if (hudSecondExecutor() == this) // [sa] gs_hud_second
+                hudSecondExecutor() = nullptr;
+        }
+
         bool ready() const { return m_ready; }
 
         // [gta-recomp] The options changed while playing (gsHwSetInternalScale / Msaa / Anisotropy), between two frames:
@@ -1931,8 +2022,8 @@ namespace
         {
             m_frameScale = (w >= 64u && h >= 64u && w <= 8192u && h <= 8192u) ? Scale{w / 640.0f, h / 448.0f} : Scale{0.0f, 0.0f};
         }
-        rhi::Device &device() { return m_dev; }
         rhi::Texture *display() const { return m_display.get(); }
+        rhi::Device &device() { return m_dev; }
         uint32_t displayWidth() const { return m_display ? m_display->desc().width : m_displayW * m_scale; }
         uint32_t displayHeight() const { return m_display ? m_display->desc().height : m_displayH * m_scale; }
 
@@ -2189,6 +2280,22 @@ namespace
                     appendHudDraw(layer, f, d);
                     break;
                 }
+                case CmdType::HudSecond: // [sa] the second screen's HUD: nothing of it goes into the frame's buffers
+                {
+                    const DrawCmd &d = f.draws[c.index];
+                    sources.hudDraw();
+                    if (!m_hudSecondFresh) // the frame's first: the last frame's HUD is replaced
+                    {
+                        m_hudSecondFresh = true;
+                        m_hudSecond.vertices.clear();
+                        m_hudSecond.draws.clear();
+                    }
+                    const size_t before = m_hudSecond.draws.size();
+                    appendHudDraw(m_hudSecond, f, d);
+                    for (size_t i = before; i < m_hudSecond.draws.size(); ++i)
+                        m_hudSecond.draws[i].secondPart = d.secondPart;
+                    break;
+                }
                 case CmdType::DepthFill:
                     depthFill(f.depthFills[c.index], logDraws);
                     break;
@@ -2386,6 +2493,12 @@ namespace
                 }
                 }
             }
+            if (!m_hudSecondFresh && !m_hudSecond.draws.empty() && (!f.draws.empty() || !f.nativeDraws.empty()))
+            { // [sa] a drawn frame without that HUD (a menu, a cutscene, switched off); an empty VBlank frame shows the last one again
+                m_hudSecond.vertices.clear();
+                m_hudSecond.draws.clear();
+            }
+            m_hudSecondFresh = false;
             flushMotion(); // [sa] (nothing recorded: nothing)
             endMotionFrame();
             sources.endFrame();
@@ -2395,8 +2508,73 @@ namespace
             m_replaying = false;
         }
 
+        // [sa] gs_hud_second: the executor the main thread draws with, and its second-screen HUD into `target`
+        static RhiExecutor *&hudSecondExecutor()
+        {
+            static RhiExecutor *e = nullptr;
+            return e;
+        }
+        uint32_t hudSecondVertices() const { return static_cast<uint32_t>(m_hudSecond.vertices.size()); }
+        bool drawHudSecond(rhi::Texture &target, const gs_hud_second::Place (&places)[gs_hud_second::kParts])
+        {
+            const size_t bytes = m_hudSecond.vertices.size() * sizeof(HwVertex);
+            if (!bytes)
+                return false;
+            const float o = pixelCentreOffset();
+            // every part on its own: its vertices and scissors about the part's own place. LayerTarget's user transform
+            // (x' = x * k + ax) is in target units / scale: the target's scale is the part's aspect, k its height
+            m_hudShifted = m_hudSecond.vertices;
+            for (const DrawCmd &d : m_hudSecond.draws)
+            {
+                const gs_hud_second::Place &p = places[d.secondPart < gs_hud_second::kParts ? d.secondPart : 0u];
+                if (p.kx <= 0.0f || p.ky <= 0.0f)
+                    continue;
+                const float sx = p.kx / p.ky, ax = p.x / sx - p.px * p.ky, ay = p.y - p.py * p.ky;
+                for (uint32_t i = d.first; i < d.first + d.count; ++i)
+                {
+                    m_hudShifted[i].x = (m_hudShifted[i].x + o) * p.ky + ax - o;
+                    m_hudShifted[i].y = (m_hudShifted[i].y + o) * p.ky + ay - o;
+                }
+            }
+            if (!m_hudSecondVb || m_hudSecondVbCapacity < bytes)
+            {
+                m_hudSecondVbCapacity = std::max<size_t>(bytes + bytes / 2, 256u << 10);
+                m_hudSecondVb = m_dev.createBuffer({m_hudSecondVbCapacity, rhi::BufferUsage::Vertex, true, "gs second hud vertices"});
+            }
+            const uint32_t w = target.desc().width, h = target.desc().height;
+            if (!m_hudSecondDepth || m_hudSecondDepth->desc().width != w || m_hudSecondDepth->desc().height != h)
+            {
+                endPass();
+                m_hudSecondDepth = m_dev.createTexture({w, h, rhi::Format::D32F, rhi::UsageDepth, "gs second hud depth"});
+            }
+            if (!m_hudSecondVb || !m_hudSecondDepth)
+                return false;
+            m_dev.updateBuffer(*m_hudSecondVb, m_hudShifted.data(), bytes);
+            fill(nullptr, m_hudSecondDepth.get(), 0, 0, w, h, {0, 0, 0, 0}, 0.0f); // as drawHudLayer: the game clears Z before its HUD
+            m_dev.pushMarker("gs second hud");
+            for (const DrawCmd &d : m_hudSecond.draws)
+            {
+                const gs_hud_second::Place &p = places[d.secondPart < gs_hud_second::kParts ? d.secondPart : 0u];
+                if (p.kx <= 0.0f || p.ky <= 0.0f)
+                    continue;
+                LayerTarget t;
+                t.color = &target;
+                t.depth = m_hudSecondDepth.get();
+                t.vertices = m_hudSecondVb.get();
+                t.scaleX = p.kx / p.ky;
+                t.userK = p.ky;
+                t.userX = p.x / t.scaleX - p.px * p.ky;
+                t.userY = p.y - p.py * p.ky;
+                draw(d.s, d.first, d.count, nullptr, &t);
+            }
+            m_dev.popMarker();
+            endPass();
+            return true;
+        }
+
         void composeDisplay(const Frame &f)
         {
+            hudSecondExecutor() = this; // [sa]
             m_hlShown = false; // [sa] P3
             m_displayW = f.displayW;
             m_displayH = f.displayH;
@@ -2488,14 +2666,19 @@ namespace
                 const float x0 = f.displayX * rs.x, y0 = f.displayY * rs.y;
                 const float sw = m_displayW * rs.x, sh = m_displayH * rs.y;
                 const bool scaled = std::fabs(w - sw) > 0.5f || std::fabs(h - sh) > 0.5f;
+                // [sa] The shown buffer's texture is larger than the picture in it (640x2048 for 640x448), so enlarging the
+                // picture bilinearly mixed the rows below it (never drawn: black, or what was there before) into its last half row.
+                // Not with a native HUD layer (VCS / LCS: as before). PS2X_HW_SHOW_CLAMP=0: as before
+                static const bool showClamp = sa_env::defaultOn("PS2X_HW_SHOW_CLAMP");
+                const bool inside = scaled && showClamp && !g_hudLayer.load(std::memory_order_relaxed);
                 if (dualWorld(f, rt, x0, y0, sw, sh)) // [gta-recomp] composited into the target: read it again
                 {
                     rhi::Texture &again = readable(rt);
-                    blit(again, {x0 / tw, y0 / th, (x0 + sw) / tw, (y0 + sh) / th}, *m_display, 0, 0, w, h, scaled, true);
+                    blit(again, {x0 / tw, y0 / th, (x0 + sw) / tw, (y0 + sh) / th}, *m_display, 0, 0, w, h, scaled, true, nullptr, nullptr, inside);
                 }
                 else
                 {
-                    blit(shown, {x0 / tw, y0 / th, (x0 + sw) / tw, (y0 + sh) / th}, *m_display, 0, 0, w, h, scaled, true);
+                    blit(shown, {x0 / tw, y0 / th, (x0 + sw) / tw, (y0 + sh) / th}, *m_display, 0, 0, w, h, scaled, true, nullptr, nullptr, inside);
                     // [sa] P3: the same region of the picture as it was before the HUD (gsHwSetHudless)
                     // [sa] M1: the snapshot may be smaller than the shown buffer (4:3: the scene target is 1280x896 texels, the buffer it is
                     // copied into 2048x4096): it holds the shown region at the same origin, so the region is cut from it by its own size
@@ -3771,8 +3954,9 @@ namespace
 
         // src (uv rect, 0..1) -> dst pixel rect, point or bilinear; opaque: alpha written as 1
         // [tone] pipeline / color: another quad shader (the dual world's unfog: its fog colour in `color`)
+        // [sa] inside (only with the plain blit shader): the filter never reaches past the uv rect (composeDisplay)
         void blit(rhi::Texture &src, std::array<float, 4> uv, rhi::Texture &dst, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
-                  bool linear, bool opaque, rhi::Pipeline *pipeline = nullptr, const float *color = nullptr)
+                  bool linear, bool opaque, rhi::Pipeline *pipeline = nullptr, const float *color = nullptr, bool inside = false)
         {
             m_passName = "gs blit";
             bindPass(&dst, nullptr, x + w, y + h);
@@ -3783,6 +3967,13 @@ namespace
             q.params[1] = opaque ? 1.0f : 0.0f;
             if (color)
                 std::memcpy(q.color, color, sizeof(q.color));
+            else if (inside)
+            {
+                // the centres of the region's first and last texels (gs_util.hlsl ps_blit)
+                const float tx = 0.5f / static_cast<float>(src.desc().width), ty = 0.5f / static_cast<float>(src.desc().height);
+                q.color[0] = uv[0] + tx, q.color[1] = uv[1] + ty, q.color[2] = uv[2] - tx, q.color[3] = uv[3] - ty;
+                q.params[3] = 1.0f;
+            }
             m_dev.setScissor(0, 0, static_cast<int>(dst.desc().width), static_cast<int>(dst.desc().height));
             m_dev.setPipeline(pipeline ? *pipeline : *m_blit);
             m_dev.updateBuffer(*m_quadCb, &q, sizeof(q));
@@ -5205,7 +5396,20 @@ namespace
             {
                 hwSampler = m_replSampler[s.wms == 0u ? 1 : 0][s.wmt == 0u ? 1 : 0].get();
                 if (hwSampler)
+                {
                     c.linearIipFgeAte[0] = 2;
+                    // [sa] SHARPREPL: a mip level sharper than the natural one, which reads soft beside the disc's own textures
+                    // (those have no mips). `replbias N` on the control channel, SA_REPL_LOD_BIAS=<hundredths> (0 = as before)
+                    static std::atomic<float> replBias{[] {
+                        ps2control::addCommand("replbias", [](const std::string &args, ps2control::Reply reply) {
+                            replBias.store(std::strtof(args.c_str(), nullptr));
+                            reply("ok " + std::to_string(replBias.load()));
+                        });
+                        const char *e = std::getenv("SA_REPL_LOD_BIAS");
+                        return e && *e ? std::strtof(e, nullptr) / 100.0f : -1.0f;
+                    }()};
+                    c.dstScale[2] = replBias.load(std::memory_order_relaxed);
+                }
             }
             // [gta-recomp] the same bilinear-filtered textures (power-of-two, no mip chain) on the exact path: the 2x2 texels by
             // Gather through a nearest sampler with their wrapping instead of four loads with the wrap worked out per tap -
@@ -5289,6 +5493,36 @@ namespace
             c.rtOrigin[0] = s.rtOx;
             c.rtOrigin[1] = s.rtOy;
             c.rtOrigin[2] = pixelCentreOffset();
+            // [sa] GRADEALIGN: the second layer of SA's colour grade (buffer 210 added to the frame, Cs * FIX + Cd) reads the picture half
+            // a PS2 pixel off, bilinear: a soft 2x2 blend at 1x, but a second picture beside the first above 1x (2 pixels off at 4x),
+            // which takes a third of the textures' detail (players called it blurry at every scale, issue 8). Above 1x it is read in
+            // place; 1x stays the disc's picture. SA_GRADE_ALIGN=0: as the PS2; `gradealign 0|1` live
+            const bool gradeLayer2 = s.texIsRt && s.rtFull == 1u && s.fst && s.linear && s.rtFbp == 210u && s.fbp == 70u && s.abe &&
+                                     s.ba == 0u && s.bb == 2u && s.bc == 2u && s.bd == 1u;
+            // [sa] Half a pixel off, that layer also reads past column 639 and row 447 of the buffer, where nothing is drawn: the last
+            // target pixels of the picture got no second layer (darker and bluer; a line at the right edge at 2x in 16:9). It
+            // reads the last column / row there instead. SA_GRADE_EDGE=0: as before
+            static const bool gradeEdge = sa_env::defaultOn("SA_GRADE_EDGE");
+            if (gradeLayer2 && gradeEdge)
+            {
+                c.texSizeWrap[2] = c.texSizeWrap[3] = 2; // REGION_CLAMP
+                c.region[0] = 0, c.region[1] = 639, c.region[2] = 0, c.region[3] = 447;
+            }
+            if (gradeLayer2 && rtScale.y > 1.001f && !native && m_curFrame && vertices == m_vb.get() &&
+                first < m_curFrame->vertices.size())
+            {
+                static std::atomic<int> align{[] {
+                    ps2control::addCommand("gradealign", [](const std::string &args, ps2control::Reply reply) {
+                        align.store(std::atoi(args.c_str()));
+                        reply("ok " + std::to_string(align.load()));
+                    });
+                    const char *e = std::getenv("SA_GRADE_ALIGN");
+                    return e && *e ? std::atoi(e) : 1;
+                }()};
+                const HwVertex &v = m_curFrame->vertices[first];
+                if (align.load(std::memory_order_relaxed) != 0 && std::fabs(v.s - v.x - 1.0f) < 0.02f && std::fabs(v.t - v.y - 1.0f) < 0.02f)
+                    c.rtOrigin[0] -= 0.5f, c.rtOrigin[1] -= 0.5f;
+            }
             c.rtOrigin[3] = rtScale.y;
             c.fogColor[0] = s.fogR;
             c.fogColor[1] = s.fogG;
@@ -5439,6 +5673,11 @@ namespace
             return m_clipDistance ? render::gsShaders(m_dev.backend()) : render::gsShadersNoClip(m_dev.backend());
         }
         int m_clipDistance = -1;
+        HudLayer m_hudSecond;             // [sa] the second screen's HUD of the newest frame (drawHudSecond)
+        bool m_hudSecondFresh = false;    // the executing frame has put something into it
+        std::unique_ptr<rhi::Buffer> m_hudSecondVb;
+        size_t m_hudSecondVbCapacity = 0;
+        std::unique_ptr<rhi::Texture> m_hudSecondDepth;
         std::unique_ptr<rhi::Buffer> m_vb, m_drawCb, m_quadCb, m_worldCb;
         std::vector<uint8_t> m_drawCbLast, m_worldCbLast; // [gta-recomp] updateConstants: what the two buffers hold
         std::unordered_map<uint64_t, std::unique_ptr<rhi::Buffer>> m_meshes; // native draws' vertex data
@@ -5967,7 +6206,7 @@ namespace
                 }
                 return true;
             }
-            if (!s.tme && !s.abe && s.fbmsk == 0u && depthBufferAt(s.fbp))
+            if (!s.tme && !s.abe && s.fbmsk == 0u && fillsDepth(s.fbp))
                 return false;
             s.mode = 0;
             const auto &ctx = state.context;
@@ -6060,7 +6299,17 @@ namespace
 
         void noteDepthBuffer(const HwState &s) // a depth buffer in real use (tested against)
         {
-            DepthInfo &di = m_depthBufs[s.zbp];
+            const auto [entry, isNew] = m_depthBufs.try_emplace(s.zbp);
+            DepthInfo &di = entry->second;
+            if (std::find(m_sceneFbps.begin(), m_sceneFbps.end(), s.fbp) == m_sceneFbps.end()) // [sa] fillsDepth
+                m_sceneFbps.push_back(s.fbp);
+            if (isNew && m_depthBufs.size() <= 16u) // [sa] a game names one or two: any more is worth a line in a report's log
+            {
+                const uint32_t source = gsCurrentDrawSource();
+                std::fprintf(stderr, "[gs-hw] depth buffer %zu: page %u (format %u, %u wide, to row %u) for the picture at page %u, path %u program %04x native %u%s%s\n",
+                             m_depthBufs.size(), s.zbp, s.zpsm, s.fbw * 64u, s.scy1 + 1u, s.fbp, gsDrawSourcePath(source), gsDrawSourceProgram(source),
+                             gsDrawSourceNative(source) ? 1u : 0u, m_depthBufs.size() > 1u ? "; " : "", m_depthBufs.size() > 1u ? gsZbufReport().c_str() : "");
+            }
             di.zpsm = s.zpsm;
             di.fbw = s.fbw;
             di.height = std::max<uint32_t>(di.height, std::min<uint32_t>(s.scy1 + 1u, 1024u));
@@ -6181,6 +6430,7 @@ namespace
             const bool wide = widescreen && frameWide();
             bool keep = false; // [sa] the classifier kept the primitive out of the HUD rules
             int userPart = -1;                                    // [gta-recomp] [android] gsHwSetHudPart's part
+            uint32_t secondPart = 0u;                             // [sa] gs_hud_second::Part
             float appliedPivotX = 0.0f, appliedSqueezeX = 1.0f;   // what the direct path did to out[] (not the layer)
             float appliedPivotY = 0.0f, appliedSqueezeY = 1.0f;
             if ((wide || classify) && s.fbw == 10u)
@@ -6204,6 +6454,11 @@ namespace
                                                 static_cast<uint8_t>(far ? 1 : 0), static_cast<uint16_t>(s.tw), static_cast<uint16_t>(s.th),
                                                 static_cast<uint16_t>(s.scx0), static_cast<uint16_t>(s.scx1), static_cast<uint16_t>(s.scy0), static_cast<uint16_t>(s.scy1)};
                         anchor = classifyEx(xy, count, info);
+                        if (const int part = gs_hud_second::takePart(); part > 0 && part < gs_hud_second::kParts && g_hudSecond.load(std::memory_order_relaxed))
+                        {
+                            secondPart = static_cast<uint32_t>(part); // [sa] for the second screen: unsqueezed, not in the picture
+                            anchor = GSHwAnchorStretch;
+                        }
                     }
                     else
                         anchor = classifyGeo(xy, count);
@@ -6267,7 +6522,7 @@ namespace
                             }
                         }
                     }
-                    hud = anchor != GSHwAnchorNone && g_hudLayer.load(std::memory_order_relaxed);
+                    hud = secondPart || (anchor != GSHwAnchorNone && g_hudLayer.load(std::memory_order_relaxed));
                     // [sa] HUD layout: a numbered part first (GSHwAnchorPartIndex)
                     userPart = (anchor & GSHwAnchorPartIndex) ? (anchor & GSHwAnchorPartIndex) >> GSHwAnchorPartShift
                                : (anchor & GSHwAnchorPartRadar) ? 0 : (anchor & GSHwAnchorPartCluster) ? 1 : -1;
@@ -6381,8 +6636,9 @@ namespace
                 noteTarget(s.fbp, s.fbw, s.fpsm, out, n, s.scy1);
             }
             Frame &f = *m_frame;
-            const CmdType cmdType = hud ? CmdType::HudDraw : CmdType::Draw;
+            const CmdType cmdType = secondPart ? CmdType::HudSecond : hud ? CmdType::HudDraw : CmdType::Draw;
             DrawCmd rec{s, static_cast<uint32_t>(f.vertices.size()), 0u, source, hudPivot, hudSqueeze, hudPivotY, hudSqueezeY};
+            rec.secondPart = secondPart;
             if (hud) // [gta-recomp] [android] the layer applies the player's HUD layout (appendHudDraw)
             {
                 rec.userCX = userCX;
@@ -6407,6 +6663,15 @@ namespace
             // pixel into that pixel's target pixels (1 at 3x, 1-2 at the widened 3.9x): every pass left a line of them
             // unwritten at the top and the left, showing what the buffer held before (a grey line, or a line of an older
             // picture that changed from frame to frame). At 1x the same pixels as before. PS2X_HW_RT_SNAP=0: as before
+            // [sa] The game's own 2D drawn straight into the picture (SA has no HUD layer): a fill (a fade, a cinematic
+            // bar, a copy strip; 320 PS2 pixels wide or 224 tall at least) whose left / top edge lies within one GS pixel of
+            // the picture's edge has that edge moved out by the pixel-centre offset, so it reaches the real edge: above 1x
+            // it stopped half a GS pixel short, and a thin line of the 3D picture showed beside the bars (GitHub issue
+            // 14). The texture coordinates stay, every other edge and every other 2D draw are untouched (text and sprites
+            // keep their sub-pixel positions). PS2X_HW_2D_SNAP=0: as before
+            if (!hud && !s.texIsRt && s.mode == 0u && rtSnap2D() && s.fbw == 10u && s.ztst == 1u &&
+                (gsDrawSourcePath(source) == 2u || im2dAsk || spriteAsk))
+                extendFillToEdge(f.vertices.data() + firstOut, n);
             if (s.texIsRt && !hud && rtSnap())
             {
                 const uint32_t kept = RhiExecutor::snapVertices(f.vertices, firstOut, s.mode);
@@ -6504,7 +6769,7 @@ namespace
         // vanished wherever the camera had moved (ground and sky gone when driving, after camera cuts).
         bool depthFill(const GSPrimitiveBatch &batch, const HwState &s, const HwVertex *v, uint32_t n)
         {
-            if (!depthBufferAt(s.fbp) || s.tme || s.abe || s.fbmsk != 0u)
+            if (s.tme || s.abe || s.fbmsk != 0u || !fillsDepth(s.fbp))
                 return false;
             if (s.fpsm != GS_PSM_CT32 && s.fpsm != GS_PSM_CT24 && s.fpsm != GS_PSM_CT16 && s.fpsm != GS_PSM_CT16S)
                 return false;
@@ -6539,6 +6804,22 @@ namespace
                 fillDepthPages(s.zbp, s.fbw, s.zpsm, y0, y1, [&](uint32_t) { return z; });
             }
             return true;
+        }
+
+        // [sa] A flat fill at `fbp` is a clear of the depth buffer there - unless depth-tested draws put their colours at `fbp`:
+        // then it is a picture, whatever depth buffer claims its pages. One draw with a wrong ZBUF (page 0, context 2) was enough
+        // to take SA's frame (page 70) for depth memory for the rest of the session: every opaque untextured fill was lost (the
+        // health bar, fades, the black behind the menus, whose pages then piled up: GitHub issue 19). PS2X_HW_FILL_SCENE=0: as before
+        bool fillsDepth(uint32_t fbp) const
+        {
+            static const bool sceneFirst = [] {
+                const char *e = std::getenv("PS2X_HW_FILL_SCENE");
+                return !(e && e[0] == '0');
+            }();
+            if (!depthBufferAt(fbp))
+                return false;
+            // a fill at a depth buffer's own first page stays a clear, whatever else was drawn there
+            return !sceneFirst || m_depthBufs.count(fbp) != 0u || std::find(m_sceneFbps.begin(), m_sceneFbps.end(), fbp) == m_sceneFbps.end();
         }
 
         // The depth buffer whose pages contain `page`, if any.
@@ -7942,12 +8223,7 @@ namespace
                 return true; // ZTST NEVER: nothing drawn
             s.mode = draw.kind == GSNativeDraw::VcsLit ? 4 : draw.rawWorld ? 5 : 3; // native strip kinds (pipeline / merge key only); 5 = [sa] world mesh (triangle list)
             if (s.zte && s.ztst != 1u && s.zbp != s.fbp)
-            {
-                DepthInfo &di = m_depthBufs[s.zbp];
-                di.zpsm = s.zpsm;
-                di.fbw = s.fbw;
-                di.height = std::max<uint32_t>(di.height, std::min<uint32_t>(s.scy1 + 1u, 1024u));
-            }
+                noteDepthBuffer(s);
             HwVertex extent{};
             extent.y = static_cast<float>(s.scy1); // the scissor bounds what the draw can touch
             noteTarget(s.fbp, s.fbw, s.fpsm, &extent, 1, s.scy1);
@@ -8028,7 +8304,10 @@ namespace
                 // the Z format's maximum (the clip loops' near plane is w = 0.3, where Z = Zmax; vertices at 0.1 <= w < 0.3 had
                 // their depth clamped per vertex) keeps its exact clip-space z too
                 static const float zOver = sa_env::defaultOn("SA_NATIVE_WORLD_ZOVER") ? 1.0f : 0.0f;
-                nd.constants[127] = clipFix + clipFix * zOver;
+                // [sa] W0FIX: SA_NATIVE_W0FIX (default on, 0 = as before): a vertex with w = 0 keeps its side of the picture (the
+                // fraction is its flag: the two above are read as > 0.5 and > 1.5)
+                static const float w0Fix = sa_env::defaultOn("SA_NATIVE_W0FIX") ? 0.25f : 0.0f;
+                nd.constants[127] = clipFix + clipFix * zOver + clipFix * w0Fix;
             }
             nd.dwTag = g_dwFrameTag.load(std::memory_order_relaxed); // [gta-recomp][dwlag]
             {
@@ -8098,18 +8377,8 @@ namespace
                 Frame &f = *m_frame;
                 f.cmds.push_back({CmdType::TexCreate, static_cast<uint32_t>(f.textures.size())});
                 f.textures.push_back(std::move(tc));
-                if (t.reloadable) // [sa] the pixels now live in the frame's copy, then on the GPU: the CPU copy is dropped (SA_HOST_TEX_DROP=0 keeps it)
-                {
-                    std::lock_guard<std::mutex> lock(g_hostTexMutex);
-                    auto it = g_hostTextures.find(key);
-                    if (it != g_hostTextures.end() && it->second.generation == t.generation && it->second.pixels)
-                    {
-                        g_hostDropped.fetch_add(1, std::memory_order_relaxed);
-                        g_hostDroppedBytes.fetch_add(it->second.pixels->size() * 4u, std::memory_order_relaxed);
-                        it->second.pixels.reset();
-                        it->second.mips.reset();
-                    }
-                }
+                if (t.reloadable) // [sa] the pixels now live in the frame's copy, then on the GPU (SA_HOST_TEX_DROP=0 keeps them)
+                    dropHostPixels(key, t.generation);
             }
             s.tme = 1;
             s.texKey = key;
@@ -8371,6 +8640,8 @@ namespace
                         std::fprintf(stderr, "[draw] --- frame (%zu draws, %zu native, 3d %d) ---\n", frame->draws.size(),
                                      frame->nativeDraws.size(), frame->had3d ? 1 : 0);
                     decideShape(*frame);
+                    if (FrameWatch::folder())
+                        m_frameWatch.record(*frame); // [sa] SA_FRAMEWATCH
                     { // [sa] SA_NATIVE_SIG=<file> (diagnostics): one line per native draw of each executed frame, to diff what a frame lacks
                         static FILE *sig = [] {
                             const char *e = std::getenv("SA_NATIVE_SIG");
@@ -8483,6 +8754,8 @@ namespace
                     std::memcpy(m_lastShownRegs, l.privRegs, sizeof(m_lastShownRegs));
                 }
                 m_rhi->composeDisplay(*frames.back());
+                if (FrameWatch::folder())
+                    m_frameWatch.shown(m_rhi->device(), m_rhi->display());
                 g_shownInputNs.store(frames.back()->inputNs, std::memory_order_relaxed); // [gta-recomp] gsHwShownInputNs
                 if (!g_lastBatchBlank.load(std::memory_order_relaxed))
                     g_shownSerial.fetch_add(1, std::memory_order_relaxed); // [sa] gsHwShownSerial
@@ -8743,14 +9016,26 @@ namespace
             else
             {
                 HostTexture t;
+                bool onGpu = false;
                 {
                     std::lock_guard<std::mutex> lock(g_hostTexMutex);
                     const auto h = g_hostTextures.find(key);
-                    if (h != g_hostTextures.end() && h->second.pixels)
-                        t = h->second;
+                    if (h != g_hostTextures.end())
+                    {
+                        const auto have = m_hostTexHave.find(key);
+                        onGpu = have != m_hostTexHave.end() && have->second == h->second.generation;
+                        if (h->second.pixels)
+                            t = h->second;
+                        else if (!onGpu && !h->second.reloadAsked) // the GPU's copy is gone as well: asked for once more (gsHwHostTextureLost)
+                        {
+                            h->second.reloadAsked = true;
+                            m_replRequested.erase(r.id);
+                            g_hostReloadsAsked.fetch_add(1, std::memory_order_relaxed);
+                        }
+                    }
                 }
-                ready = t.pixels != nullptr;
-                if (ready)
+                ready = t.pixels || onGpu;
+                if (t.pixels)
                 {
                     uint64_t &have = m_hostTexHave[key];
                     if (have != t.generation)
@@ -8769,8 +9054,10 @@ namespace
                         f.cmds.push_back({CmdType::TexCreate, static_cast<uint32_t>(f.textures.size())});
                         f.textures.push_back(std::move(tc));
                     }
+                    if (t.reloadable)
+                        dropHostPixels(key, t.generation);
                 }
-                else if (m_replRequested.insert(r.id).second)
+                else if (!ready && m_replRequested.insert(r.id).second)
                 {
                     if (GSHwTexReplaceRequestFn fn = g_texReplRequest.load())
                         fn(r.id);
@@ -9935,6 +10222,7 @@ namespace
         std::vector<int32_t> m_scratchPixelAt; // decodeFromQueuedUpload: upload pixel index by VRAM address
         uint64_t m_lazyWhy[4]{}; // what forced queued uploads out: clut load, texture decode, direct upload, other
         std::unordered_map<uint32_t, DepthInfo> m_depthBufs; // zbp -> format / width
+        std::vector<uint32_t> m_sceneFbps; // [sa] fillsDepth: the targets depth-tested draws write their colours to
 
         std::mutex m_queueMutex;
         std::condition_variable m_queueCv;
@@ -9964,6 +10252,7 @@ namespace
         bool m_mvCut = true, m_mvHaveCam = false; // [sa] motion vectors: the last prepareInterp's cut / camera motion (motionInterp)
         float m_mvCamInv[16] = {};
         float m_lastAlpha = 1.0f;
+        FrameWatch m_frameWatch; // [sa] SA_FRAMEWATCH
         int64_t m_prevStampNs = 0, m_curStampNs = 0, m_arrivalNs = 0, m_interpD = 0;
         int64_t m_lastCallNs = 0, m_hostPeriodNs = 0;
 
@@ -10415,4 +10704,15 @@ void gsHwUploadHashes(const uint8_t *data, uint32_t size, uint64_t &plain, uint6
 {
     plain = HwBackend::hashBytes(data, size);
     interned = ps2chain::chainImageHashOf(data, size);
+}
+
+// [sa] render/gs_hud_second.h: the main thread's half (the executor is known from here on)
+namespace gs_hud_second
+{
+    bool available() { return RhiExecutor::hudSecondExecutor() && RhiExecutor::hudSecondExecutor()->hudSecondVertices() != 0u; }
+    uint32_t drawn() { return RhiExecutor::hudSecondExecutor() ? RhiExecutor::hudSecondExecutor()->hudSecondVertices() : 0u; }
+    bool draw(rhi::Texture &target, const Place (&places)[kParts])
+    {
+        return RhiExecutor::hudSecondExecutor() && RhiExecutor::hudSecondExecutor()->drawHudSecond(target, places);
+    }
 }

@@ -493,6 +493,14 @@ namespace render::icons
                 c.line(6.5f, 12, 17.5f, 12);
                 c.line(9.5f, 17.5f, 14.5f, 17.5f);
                 return true;
+            case 0xE7BE: // trophy: a cup with two handles, a stem and a foot (Achievements; a plain drawing of our own)
+                c.polyline({{7, 3.5f}, {17, 3.5f}, {17, 9.5f}, {14.5f, 12.8f}, {9.5f, 12.8f}, {7, 9.5f}}, true);
+                c.polyline({{7, 5.5f}, {3.5f, 5.5f}, {3.5f, 8.2f}, {7.2f, 10.2f}});
+                c.polyline({{17, 5.5f}, {20.5f, 5.5f}, {20.5f, 8.2f}, {16.8f, 10.2f}});
+                c.line(12, 12.8f, 12, 17.5f);
+                c.line(8.5f, 20.5f, 15.5f, 20.5f);
+                c.line(9.5f, 17.5f, 14.5f, 17.5f);
+                return true;
             case 0xE712: // more: three dots in a row
                 c.disc(5.5f, 12, 1.7f);
                 c.disc(12, 12, 1.7f);

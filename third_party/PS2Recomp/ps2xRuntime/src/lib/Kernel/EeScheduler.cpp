@@ -1,11 +1,13 @@
 #include "runtime/ps2_perf.h" // [gta-recomp]
 #include <cstdio>
 #include "runtime/ee_scheduler.h"
+#include "runtime/ee_vblank_hook.h" // [gta-recomp]
 
 #include "ps2_log.h"
 #include "ps2_runtime_macros.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <cstring>
 #include <limits>
@@ -22,6 +24,16 @@ namespace
     }
 }
 
+
+// [gta-recomp] the VBlank hook (runtime/ee_vblank_hook.h)
+namespace
+{
+    std::atomic<ps2x::VBlankHook> g_vblankHook{nullptr};
+}
+namespace ps2x
+{
+    void setVBlankHook(VBlankHook hook) { g_vblankHook.store(hook, std::memory_order_release); }
+}
 
 namespace
 {
@@ -2025,6 +2037,9 @@ void EeScheduler::processEvent(const EeEvent &event)
         {
             m_runtime.memory().gs().csr.fetch_and(~0x2000ull, std::memory_order_acq_rel);
         }
+        // [gta-recomp] the host's per-VBlank hook (achievements): the EE thread, before the game's own VBlank handlers run
+        if (const ps2x::VBlankHook hook = g_vblankHook.load(std::memory_order_acquire))
+            hook(m_vsyncTick);
         writeGuestU32(m_vsyncFlagAddress, 1u);
         if (m_vsyncTickAddress != 0u)
         {

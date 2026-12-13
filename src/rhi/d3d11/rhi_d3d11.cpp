@@ -353,6 +353,10 @@ namespace rhi
                 DXGI_ADAPTER_DESC adapterDesc{};
                 adapter->GetDesc(&adapterDesc);
                 m_adapterName = narrow(adapterDesc.Description);
+                // [sa] integrated graphics report the small part the firmware sets aside (usually 128 to 512 MB) and use the
+                // computer's memory for the rest: not a card with a memory of its own
+                if (adapterDesc.DedicatedVideoMemory >= (1ull << 30))
+                    m_ownMemory = adapterDesc.DedicatedVideoMemory;
                 if (FAILED(adapter->GetParent(IID_PPV_ARGS(&factory))))
                 {
                     error = "no IDXGIFactory2";
@@ -376,12 +380,15 @@ namespace rhi
                 sc.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
                 sc.Flags = m_swapFlags;
                 hr = factory->CreateSwapChainForHwnd(m_device.Get(), m_hwnd, &sc, nullptr, nullptr, &m_swapchain);
-                if (FAILED(hr))
+                if (FAILED(hr) && sa_env::flagExact("PS2X_HIDDEN", false))
+                    std::fprintf(stderr, "[rhi] no window surface (%s): this hidden run draws into a texture\n", hex(hr).c_str()); // a remote session
+                else if (FAILED(hr))
                 {
                     error = "CreateSwapChainForHwnd failed (" + hex(hr) + ")";
                     return false;
                 }
-                factory->MakeWindowAssociation(m_hwnd, DXGI_MWA_NO_ALT_ENTER);
+                else
+                    factory->MakeWindowAssociation(m_hwnd, DXGI_MWA_NO_ALT_ENTER);
                 m_width = sc.Width;
                 m_height = sc.Height;
                 return makeBackbufferView();
@@ -399,6 +406,7 @@ namespace rhi
 
             Backend backend() const override { return Backend::D3D11; }
             const std::string &adapterName() const override { return m_adapterName; }
+            uint64_t ownMemoryBytes() const override { return m_ownMemory; } // [sa]
 
             // ---- resources ----------------------------------------------------------------------------------------
             std::unique_ptr<Texture> createTexture(const TextureDesc &desc, const void *data, uint32_t rowPitch) override
@@ -913,7 +921,7 @@ namespace rhi
                 m_context->OMSetRenderTargets(0, nullptr, nullptr);
                 m_backRtv.Reset();
                 m_context->Flush();
-                if (FAILED(m_swapchain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, m_swapFlags)))
+                if (m_swapchain && FAILED(m_swapchain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, m_swapFlags)))
                 {
                     std::fprintf(stderr, "[rhi] ResizeBuffers %ux%u failed\n", width, height);
                     makeBackbufferView();
@@ -927,7 +935,10 @@ namespace rhi
             void present(PresentMode mode) override
             {
                 const bool tearing = mode == PresentMode::Tearing && (m_swapFlags & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING);
-                const HRESULT hr = m_swapchain->Present(mode == PresentMode::Vsync ? 1u : 0u, tearing ? DXGI_PRESENT_ALLOW_TEARING : 0u);
+                if (!m_swapchain)
+                    m_context->Flush();
+                const HRESULT hr = m_swapchain ? m_swapchain->Present(mode == PresentMode::Vsync ? 1u : 0u, tearing ? DXGI_PRESENT_ALLOW_TEARING : 0u)
+                                               : m_device->GetDeviceRemovedReason();
                 if ((hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) && !m_lostReported)
                 {
                     m_lostReported = true;
@@ -1113,7 +1124,13 @@ namespace rhi
             bool makeBackbufferView()
             {
                 ComPtr<ID3D11Texture2D> back;
-                if (FAILED(m_swapchain->GetBuffer(0, IID_PPV_ARGS(&back))) ||
+                if (!m_swapchain) // [sa] a hidden run without a window surface
+                {
+                    const CD3D11_TEXTURE2D_DESC own(kBackbufferFormat, m_width, m_height, 1, 1, D3D11_BIND_RENDER_TARGET);
+                    if (FAILED(m_device->CreateTexture2D(&own, nullptr, &back)))
+                        return false;
+                }
+                if ((m_swapchain && FAILED(m_swapchain->GetBuffer(0, IID_PPV_ARGS(&back)))) ||
                     FAILED(m_device->CreateRenderTargetView(back.Get(), nullptr, &m_backRtv)))
                 {
                     std::fprintf(stderr, "[rhi] no back buffer view\n");
@@ -1133,6 +1150,7 @@ namespace rhi
             UINT m_swapFlags = 0;
             uint32_t m_width = 0, m_height = 0;
             std::string m_adapterName;
+            uint64_t m_ownMemory = 0; // [sa] ownMemoryBytes
             D3DPipeline *m_pipeline = nullptr;
             float m_blendConstant[4] = {0, 0, 0, 0};
             std::unordered_map<const void *, ComPtr<ID3D11VertexShader>> m_vertexShaders; // by bytecode

@@ -5,7 +5,10 @@
 
 #include "game/sa_mod_formats.h"
 #include "game/sa_mod_install.h"
+#include "game/sa_mod_pack.h" // which parts of a pack stay off
+#include "game/sa_mod_results.h"
 #include "game/sa_mods.h"
+#include "game/sa_newids.h"
 #include "game/sa_modmgr_archive.h"
 #include "game/sa_mod_external.h"
 #include "game/sa_modmgr_meta.h"
@@ -46,9 +49,10 @@ namespace gtasa::modmgr
     namespace
     {
         // ---- limits of the extractor / copier ----
-        constexpr size_t kMaxEntries = 20000;
+        using modinstall::kMaxFiles;
         using modinstall::kMaxFileBytes; // one file, one mod (sa_mod_limits.h)
         using modinstall::kMaxTotalBytes;
+        constexpr uint64_t kMaxImgInMemory = 1024ull << 20; // an entry is unpacked in memory here; the launcher's installer writes it in pieces
         constexpr uint64_t kMaxCentralDir = 64ull * 1024 * 1024;
 
         using sa_util::lower;
@@ -64,13 +68,13 @@ namespace gtasa::modmgr
             uint64_t fileSize = 0;
             sa_util::zip::End end;
             std::vector<uint8_t> cd;
-            if (std::string err = sa_util::zip::openArchive(in, fileSize, end, cd, kMaxEntries, kMaxCentralDir,
-                                                            "zip64 archives are not supported; repack the mod as a normal zip or drop its folder");
+            if (std::string err = sa_util::zip::openArchive(in, fileSize, end, cd, kMaxFiles, kMaxCentralDir,
+                                                            "the zip is over 4 GB, too big to unpack in the game: install it in the launcher (Mods), or unpack it and drop its folder");
                 !err.empty())
                 return err;
-            const uint32_t total = end.entries;
+            const uint32_t total = static_cast<uint32_t>(end.entries);
 
-            struct Item { std::string rel; uint16_t method; uint32_t crc, csize, usize, local; bool dir; };
+            struct Item { std::string rel; uint16_t method; uint32_t crc; uint64_t csize, usize, local; bool dir; };
             std::vector<Item> items;
             uint64_t totalBytes = 0;
             size_t pos = 0;
@@ -82,7 +86,7 @@ namespace gtasa::modmgr
                 const std::string &name = e.name;
                 if (e.flags & 1)
                     return "the zip is password protected";
-                if (e.compressed == 0xFFFFFFFFu || e.size == 0xFFFFFFFFu || e.localOffset == 0xFFFFFFFFu)
+                if (e.zip64)
                     return "zip64 entry: not supported";
                 std::string rel;
                 if (name.find('\0') != std::string::npos || !safeRelativePath(name, rel))
@@ -105,9 +109,9 @@ namespace gtasa::modmgr
                 {
                     if (e.method != 0 && e.method != 8)
                         return "unsupported compression method " + std::to_string(e.method) + " in " + rel;
-                    const bool img = lower(fs::path(rel).extension().string()) == ".img";
-                    if (const uint64_t most = img ? modinstall::kMaxImgArchived : kMaxFileBytes; e.size > most)
-                        return rel + " is larger than " + std::to_string(most >> 20) + " MB" + (img ? " (unpack it and install the folder)" : "");
+                    const bool img = lower(sa_util::u8(sa_util::pathOf(rel).extension())) == ".img";
+                    if (const uint64_t most = img ? std::min(modinstall::kMaxImgArchived, kMaxImgInMemory) : kMaxFileBytes; e.size > most)
+                        return rel + " is larger than " + std::to_string(most >> 20) + " MB" + (img ? ": install it in the launcher (Mods)" : "");
                     totalBytes += e.size;
                     if (totalBytes > kMaxTotalBytes)
                         return "the zip unpacks to more than " + std::to_string(kMaxTotalBytes >> 20) + " MB";
@@ -124,7 +128,7 @@ namespace gtasa::modmgr
                 const fs::path target = dest / fs::u8path(it.rel);
                 // belt and braces: the resolved target must stay below the destination
                 const fs::path norm = target.lexically_normal();
-                if (norm.generic_string().rfind(base.lexically_normal().generic_string(), 0) != 0 && norm.generic_string().rfind(dest.lexically_normal().generic_string(), 0) != 0)
+                if (sa_util::u8Generic(norm).rfind(sa_util::u8Generic(base.lexically_normal()), 0) != 0 && sa_util::u8Generic(norm).rfind(sa_util::u8Generic(dest.lexically_normal()), 0) != 0)
                     return "unsafe path in the zip: " + it.rel;
                 if (it.dir)
                 {
@@ -164,16 +168,16 @@ namespace gtasa::modmgr
                 if (!it->is_regular_file(ec))
                     continue;
                 const uint64_t sz = fs::file_size(p, ec);
-                if (const uint64_t most = lower(p.extension().string()) == ".img" ? modinstall::kMaxImgFolder : kMaxFileBytes; sz > most)
-                    return p.filename().string() + " is larger than " + std::to_string(most >> 20) + " MB";
+                if (const uint64_t most = lower(sa_util::u8(p.extension())) == ".img" ? modinstall::kMaxImgFolder : kMaxFileBytes; sz > most)
+                    return sa_util::u8(p.filename()) + " is larger than " + std::to_string(most >> 20) + " MB";
                 total += sz;
-                if (files.size() >= kMaxEntries)
-                    return "the folder has more than " + std::to_string(kMaxEntries) + " files";
+                if (files.size() >= kMaxFiles)
+                    return "the folder has more than " + std::to_string(kMaxFiles) + " files";
                 files.emplace_back(rel, sz);
             }
             if (total > kMaxTotalBytes) // nobody is asked here (a start, a drop): the launcher's Mods page does that
-                return src.filename().string() + " is " + modinstall::gbText(total) +
-                       (SA_MODEXT_RUNS ? ": mods this big are installed from the launcher (Mods > Install all), which asks first" : ": too big for this device");
+                return sa_util::u8(src.filename()) + " is " + modinstall::gbText(total) +
+                       ": mods this big are installed from the launcher (Mods > Install all), which asks first";
             modinstall::FolderCopy copier(total);
             for (const auto &[rel, sz] : files)
             {
@@ -186,15 +190,12 @@ namespace gtasa::modmgr
 
         std::string cleanName(std::string n)
         {
-            std::string out;
-            for (unsigned char c : n)
-                out += (std::isalnum(c) || c == ' ' || c == '.' || c == '_' || c == '-' || c == '(' || c == ')' || c == '+') ? static_cast<char>(c) : '_';
+            std::string out = sa_util::nameCharsOnly(n);
             while (!out.empty() && (out.front() == '.' || out.front() == ' '))
                 out.erase(out.begin());
             while (!out.empty() && (out.back() == '.' || out.back() == ' '))
                 out.pop_back();
-            if (out.size() > 60)
-                out.resize(60);
+            out = sa_util::utf8Prefix(out, 60);
             return out.empty() ? "mod" : out;
         }
         using sa_util::uniqueDir; // root / name, else name-2, name-3 ... (src/util/file_io.h)
@@ -217,12 +218,13 @@ namespace gtasa::modmgr
         }
         bool usefulFile(const fs::path &p)
         {
-            const formats::Handler *h = formats::find(formats::extensionOf(lower(p.filename().string())));
-            return h && (h->kind == formats::Kind::Disc || h->kind == formats::Kind::Data || h->kind == formats::Kind::Script || h->kind == formats::Kind::Program || h->kind == formats::Kind::Audio);
+            const std::string e = formats::extensionOf(lower(sa_util::u8(p.filename())));
+            const formats::Handler *h = formats::find(e);
+            return e == ".img" || (h && (h->kind == formats::Kind::Disc || h->kind == formats::Kind::Data || h->kind == formats::Kind::Script || h->kind == formats::Kind::Program || h->kind == formats::Kind::Audio));
         }
         bool isImage(const fs::path &p)
         {
-            const std::string e = lower(p.extension().string());
+            const std::string e = lower(sa_util::u8(p.extension()));
             return e == ".png" || e == ".jpg" || e == ".jpeg" || e == ".tga" || e == ".dds" || e == ".bmp";
         }
         void removeJunk(const fs::path &dir)
@@ -231,7 +233,7 @@ namespace gtasa::modmgr
             std::vector<fs::path> junk;
             for (fs::recursive_directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
             {
-                const std::string l = lower(it->path().filename().string());
+                const std::string l = lower(sa_util::u8(it->path().filename()));
                 if (l == "__macosx" || l == ".ds_store" || l == "thumbs.db" || l == "desktop.ini")
                     junk.push_back(it->path());
             }
@@ -259,7 +261,7 @@ namespace gtasa::modmgr
                 bool plugin = false;
                 for (fs::recursive_directory_iterator it(staging, ec), end; !ec && it != end; it.increment(ec))
                 {
-                    const std::string e = lower(it->path().extension().string());
+                    const std::string e = lower(sa_util::u8(it->path().extension()));
                     plugin = plugin || e == ".asi" || e == ".dll" || e == ".exe" || e == ".cleo";
                 }
                 if (plugin)
@@ -272,12 +274,17 @@ namespace gtasa::modmgr
                 const fs::path to = uniqueDir(modsRoot, name);
                 fs::rename(o.dir, to, ec);
                 if (ec)
-                    return {false, "cannot move " + name + " into the mods folder: " + ec.message(), res.mods};
+                {
+                    const std::string why = ec.message();
+                    for (const std::string &done : res.mods) // no half-installed pack
+                        fs::remove_all(modsRoot / sa_util::pathOf(done), ec);
+                    return {false, "cannot move " + name + " into the mods folder: " + why, {}};
+                }
                 if (!logo.empty() && !fs::exists(to / "preview.png", ec))
                     fs::copy_file(logo, to / "preview.png", ec);
-                modinstall::appendIni(to, {{"name", o.title.empty() && o.name != to.filename().string() ? o.name : o.title}, {"pack", packName.empty() ? o.pack : packName}, {"installed_from", sourceName}});
+                modinstall::appendIni(to, {{"name", o.title.empty() && o.name != sa_util::u8(to.filename()) ? o.name : o.title}, {"pack", packName.empty() ? o.pack : packName}, {"installed_from", sourceName}});
                 meta::describeFolder(to); // [sa] the description, made once at install (readme_modbay.txt + mod.ini); also `mods describe`
-                res.mods.push_back(to.filename().string());
+                res.mods.push_back(sa_util::u8(to.filename()));
             }
             res.ok = true;
             res.message = res.mods.size() == 1 ? "Installed " + res.mods[0] : "Installed " + std::to_string(res.mods.size()) + " mods";
@@ -289,7 +296,20 @@ namespace gtasa::modmgr
         std::atomic<unsigned> g_stage{0};
     }
 
+    static InstallResult installUnpacked(const fs::path &source, const fs::path &modsRoot, bool onePack, const std::string &packName);
     InstallResult install(const fs::path &source, const fs::path &modsRoot, bool onePack, const std::string &packName)
+    {
+        try
+        {
+            return installUnpacked(source, modsRoot, onePack, packName);
+        }
+        catch (const std::exception &e) // a file name that is no text on this system, no memory: an answer, never a crash at the start
+        {
+            return {false, std::string("cannot install it: ") + e.what(), {}};
+        }
+    }
+
+    static InstallResult installUnpacked(const fs::path &source, const fs::path &modsRoot, bool onePack, const std::string &packName)
     {
         InstallResult res;
         std::error_code ec;
@@ -297,15 +317,15 @@ namespace gtasa::modmgr
         if (modsRoot.empty())
             return {false, "the mods folder is off", {}};
         if (!fs::exists(source, ec))
-            return {false, "not found: " + source.string(), {}};
+            return {false, "not found: " + sa_util::u8(source), {}};
         fs::create_directories(modsRoot, ec);
         // already inside the mods folder: nothing to do
         {
             const fs::path a = fs::weakly_canonical(source, ec), b = fs::weakly_canonical(modsRoot, ec);
             // [sa] a folder already installed there; an archive or an item of the inbox (mods/_install) is installed
-            const bool inbox = a.generic_string().rfind((b / "_install").generic_string() + "/", 0) == 0;
-            if (a.generic_string().rfind(b.generic_string() + "/", 0) == 0 && fs::is_directory(source, ec) && !inbox)
-                return {true, source.filename().string() + " is already in the mods folder", {}};
+            const bool inbox = sa_util::u8Generic(a).rfind(sa_util::u8Generic((b / "_install")) + "/", 0) == 0;
+            if (sa_util::u8Generic(a).rfind(sa_util::u8Generic(b) + "/", 0) == 0 && fs::is_directory(source, ec) && !inbox)
+                return {true, sa_util::u8(source.filename()) + " is already in the mods folder", {}};
         }
         const fs::path stagingRoot = modsRoot / ".staging";
         const fs::path staging = stagingRoot / (std::to_string(g_stage.fetch_add(1)) + "-" + std::to_string(static_cast<unsigned long long>(
@@ -319,9 +339,9 @@ namespace gtasa::modmgr
             fs::remove(stagingRoot, e2); // only when empty
         };
         // download sites put an id in front of the file name: "1294601349_tvr_sagaris", "nJ9zJv3m_Tofas_2007"
-        std::string stem = source.stem().string();
+        std::string stem = sa_util::u8(source.stem());
         stem = modinstall::withoutSiteId(stem);
-        const std::string ext = lower(source.extension().string());
+        const std::string ext = lower(sa_util::u8(source.extension()));
         std::string err;
         std::string fallback = stem;
         std::vector<std::string> notes;
@@ -343,18 +363,31 @@ namespace gtasa::modmgr
             if (const std::string mg = magic(); !mg.empty())
                 kind = mg;
         const bool isArchiveExt = kind == ".zip" || kind == ".rar" || kind == ".7z" || kind == ".tar" || kind == ".gz" || kind == ".tgz" || kind == ".xz" || kind == ".bz2";
-        pg.set("Starting", source.filename().string());
+        pg.set("Starting", sa_util::u8(source.filename()));
         if (fs::is_directory(source, ec))
         {
-            pg.set("Copying", source.filename().string());
+            pg.set("Copying", sa_util::u8(source.filename()));
             err = copyFolder(source, staging);
-            fallback = source.filename().string();
+            fallback = sa_util::u8(source.filename());
         }
         else if (isArchiveExt)
         {
             std::string why;
-            const bool lib = archive::available(why);
-            if (lib)
+            const bool seven = kind == ".7z" || kind == ".rar";
+            // a phone has the built-in reader for those two and asks nothing else
+            const bool lib = (SA_MODEXT_RUNS || !seven) && archive::available(why);
+            // the free space first: what it unpacks to where its list can be read, else at least its own size
+            uint64_t need = fs::file_size(source, ec);
+            if (std::vector<modext::Listed> files; !ec && seven && modinstall::packedFiles(source, files, staging.parent_path(), nullptr))
+            {
+                need = 0;
+                for (const modext::Listed &f : files)
+                    need += f.bytes;
+            }
+            const std::string full = modinstall::spaceProblem(ec ? 0 : need, modsRoot);
+            if (!full.empty())
+                err = full;
+            else if (lib)
             {
                 err = archive::extract(source, staging, archive::Limits{}, notes);
                 if (!err.empty() && kind == ".zip" && err.rfind("damaged archive", 0) == 0) // e.g. a macOS libarchive quirk with __MACOSX entries
@@ -371,8 +404,8 @@ namespace gtasa::modmgr
             else
                 err = kind.substr(1) + " archives need libarchive (" + why + ")";
             // [sa] RAR with a filter libarchive cannot read, or no libarchive at all: an unpacker that is already installed
-            // (unar, 7zz / 7z, unrar, bsdtar; sa_mod_external.h), else a message with the one-line fix. SA_MODS_EXTERNAL=0: off.
-            if (!err.empty() && kind != ".zip" && (modext::isFilterError(err) || !lib))
+            // (unar, 7zz / 7z, unrar, bsdtar; sa_mod_external.h; SA_MODS_EXTERNAL=0: off), else the built-in reader.
+            if (full.empty() && !err.empty() && kind != ".zip" && (modext::isFilterError(err) || !lib))
             {
                 const std::string first = err;
                 std::error_code e3;
@@ -393,10 +426,15 @@ namespace gtasa::modmgr
                         return d;
                     },
                     [&](const std::string &why2) { ++junk[why2]; pg.skipped++; }, [&] { return pg.cancel.load(); },
-                    [&](const std::string &tool) { pg.set("Unpacking with " + tool, source.filename().string()); });
-                if (o.noTool)
-                    err = modext::noToolMessage(modext::isFilterError(first) ? "this RAR uses a compression filter the built-in unpacker cannot read"
-                                                                              : first);
+                    [&](const std::string &tool) { pg.set("Unpacking with " + tool, sa_util::u8(source.filename())); });
+                if (seven && (o.noTool || modext::isAllFailedError(o.error)))
+                {
+                    fs::remove_all(staging, e3);
+                    fs::create_directories(staging, e3);
+                    err = archive::extractPacked(source, staging, al, notes);
+                }
+                else if (o.noTool)
+                    err = first;
                 else if (!o.error.empty())
                     err = o.error;
                 else
@@ -433,7 +471,7 @@ namespace gtasa::modmgr
             return {false, err, {}};
         }
         pg.set("Placing", "");
-        res = place(staging, fallback, modsRoot, onePack, source.filename().string(), packName);
+        res = place(staging, fallback, modsRoot, onePack, sa_util::u8(source.filename()), packName);
         cleanup();
         res.notes = notes;
         return res;
@@ -519,12 +557,12 @@ namespace gtasa::modmgr
                                 wins += cf.winner == name && !cf.merged;
                             }
                             if (wins || loses)
-                                text += ". Conflicts: wins " + std::to_string(wins) + ", loses " + std::to_string(loses) + ui::prompts::keyOrWord(ui::prompts::device(), " (" + ui::prompts::modsKeyName() + ": details)", "", " (details: the Conflicts tab of the Mod Bay)");
+                                text += ". Conflicts: wins " + std::to_string(wins) + ", loses " + std::to_string(loses) + (!ui::prompts::trainerMenuOn() ? std::string(" (details: the launcher)") : ui::prompts::keyOrWord(ui::prompts::device(), " (" + ui::prompts::modsKeyName() + ": details)", "", " (details: the Conflicts tab of the Mod Bay)"));
                             for (const std::string &w : mr.wants)
                                 if (std::find(mr.allowed.begin(), mr.allowed.end(), w) == mr.allowed.end())
                                     text += ". Its scripts want the game's script variables (big script packs do): " +
-                                            ui::prompts::keyOrWord(ui::prompts::device(), "press A in the Mod Bay (" + ui::prompts::modsKeyName() + ") to allow it", "tap Allow script access on the mod in the Mod Bay",
-                                                                   "open the Mod Bay (Mods tab), select it, press R3 and choose Allow script access");
+                                            (!ui::prompts::trainerMenuOn() ? std::string("allow script access in the launcher") : ui::prompts::keyOrWord(ui::prompts::device(), "press A in the Mod Bay (" + ui::prompts::modsKeyName() + ") to allow it", "tap Allow script access on the mod in the Mod Bay",
+                                                                   "open the Mod Bay (Mods tab), select it, press R3 and choose Allow script access"));
                             if (!mr.enabled)
                                 text += ". It is OFF" + (mr.reason.empty() ? std::string() : " (" + mr.reason + ")");
                         }
@@ -560,7 +598,7 @@ namespace gtasa::modmgr
             pushMessage("Mods are off: drop ignored");
             return;
         }
-        pushMessage("Queued " + fs::path(path).filename().string());
+        pushMessage("Queued " + sa_util::u8(sa_util::pathOf(path).filename()));
         g_pending.push_back({path, onePack, packName});
     }
 
@@ -600,12 +638,47 @@ namespace gtasa::modmgr
             return n;
         }
     }
+    namespace
+    {
+        // before `folders` are switched off: a pack that is off as a whole then keeps which parts were off already
+        void rememberOffParts(const mods::ModDisc &m, const std::vector<std::string> &folders)
+        {
+            std::vector<modpack::PartState> all;
+            for (const mods::ModDisc::ModReport &r : m.reports())
+                all.push_back({r.name, meta::packKey(r.pack), r.enabled});
+            modpack::LeftOff l = modpack::readLeftOff(m.root());
+            if (modpack::rememberLeftOff(l, all, folders))
+                modpack::writeLeftOff(m.root(), l);
+        }
+    }
+    std::string switchWholePack(const std::string &key, bool on)
+    {
+        mods::ModDisc *m = mods::current();
+        if (!m)
+            return "Mods are off";
+        const modpack::LeftOff l = modpack::readLeftOff(m->root());
+        std::vector<std::string> parts, todo, kept;
+        for (const mods::ModDisc::ModReport &r : m->reports())
+            if (meta::packKey(r.pack) == key)
+            {
+                parts.push_back(r.name);
+                if (r.enabled != on)
+                    (on && modpack::staysOff(l, key, r.name) ? kept : todo).push_back(r.name);
+            }
+        if (todo.empty())
+            todo = kept; // only parts that were left off are here: the switch still does something
+        if (!on)
+            rememberOffParts(*m, parts);
+        return setManyEnabled(todo, on);
+    }
     std::string setManyEnabled(const std::vector<std::string> &folders, bool on)
     {
         mods::ModDisc *m = mods::current();
         if (!m)
             return "Mods are off";
         const std::vector<std::string> hadData = dataMods(*m, folders);
+        if (!on)
+            rememberOffParts(*m, folders);
         std::vector<std::string> changed;
         for (const std::string &f : folders)
             if (m->setEnabled(f, on))
@@ -642,7 +715,7 @@ namespace gtasa::modmgr
         {
         std::vector<modinstall::InboxItem> items = modinstall::inboxScan(root, 2);
         items.erase(std::remove_if(items.begin(), items.end(), [&](const modinstall::InboxItem &i) {
-            return failedHere.count(i.path.string()) != 0 || (kRememberFailures && !modinstall::inboxFailure(root, i.path).empty());
+            return failedHere.count(sa_util::u8(i.path)) != 0 || (kRememberFailures && !modinstall::inboxFailure(root, i.path).empty());
         }), items.end());
         const size_t young = modinstall::inboxScan(root, 0).size() - modinstall::inboxScan(root, 2).size();
         if (items.empty() && young && round < 6)
@@ -678,7 +751,7 @@ namespace gtasa::modmgr
                 }
                 else
                     g_bootReport.push_back(it.name + " was not installed: " + r.message);
-                failedHere.insert(it.path.string());
+                failedHere.insert(sa_util::u8(it.path));
             }
         }
         if (!young)
@@ -692,7 +765,8 @@ namespace gtasa::modmgr
     {
         std::vector<modinstall::InboxItem> g_inbox;
         std::map<std::string, modinstall::InboxItem> g_inboxQueued; // path -> item, installs in flight
-        std::set<std::string> g_inboxAnnounced, g_inboxFailed;
+        std::set<std::string> g_inboxAnnounced;
+        std::map<std::string, std::string> g_inboxFailed; // path -> why, one line (phones)
         std::chrono::steady_clock::time_point g_inboxNext{};
         bool inboxOn()
         {
@@ -716,7 +790,7 @@ namespace gtasa::modmgr
             int fresh = 0;
             for (modinstall::InboxItem &it : all)
             {
-                const std::string key = it.path.string();
+                const std::string key = sa_util::u8(it.path);
                 if (g_inboxQueued.count(key))
                     continue; // being installed
                 if (it.duplicate)
@@ -726,8 +800,8 @@ namespace gtasa::modmgr
                     pushMessage(it.name + " was installed before: moved to .installed");
                     continue;
                 }
-                if (kRememberFailures && !modinstall::inboxFailure(m->root(), it.path).empty())
-                    g_inboxFailed.insert(key); // it failed before: listed, never announced as new
+                if (const std::string why = kRememberFailures ? modinstall::inboxFailure(m->root(), it.path) : std::string(); !why.empty())
+                    g_inboxFailed[key] = modinstall::failureToast(it.name, why); // it failed before: listed, never announced as new
                 else if (kRememberFailures)
                     g_inboxFailed.erase(key); // no record: the file was replaced
                 if (!g_inboxAnnounced.count(key) && !g_inboxFailed.count(key))
@@ -741,7 +815,7 @@ namespace gtasa::modmgr
             g_inbox = std::move(next);
             if (fresh)
             {
-                const std::string t = "Found " + std::to_string(fresh) + " new mod" + (fresh > 1 ? "s" : "") + " in the mods folder: " + names + ". " + ui::prompts::keyOrWord(ui::prompts::device(), "Open " + ui::prompts::modsKeyName() + " (Mod Bay) and press I to install.", "Open the Mod Bay and tap Install.", "Open the Mod Bay, press R3 and choose Install all.");
+                const std::string t = "Found " + std::to_string(fresh) + " new mod" + (fresh > 1 ? "s" : "") + " in the mods folder: " + names + ". " + (!ui::prompts::trainerMenuOn() ? std::string("Install them from the launcher.") : ui::prompts::keyOrWord(ui::prompts::device(), "Open " + ui::prompts::modsKeyName() + " (Mod Bay) and press I to install.", "Open the Mod Bay and tap Install.", "Open the Mod Bay, press R3 and choose Install all."));
                 pushMessage(t);
                 gtasa::trainer::showToast(t.size() > 120 ? t.substr(0, 117) + "..." : t);
             }
@@ -752,22 +826,23 @@ namespace gtasa::modmgr
         std::vector<InboxEntry> out;
         for (const modinstall::InboxItem &it : g_inbox)
         {
-            const bool failed = g_inboxFailed.count(it.path.string()) != 0;
-            out.push_back({it.name, it.bytes, it.folder, failed, failed && kRememberFailures});
+            const auto f = g_inboxFailed.find(sa_util::u8(it.path));
+            const bool failed = f != g_inboxFailed.end();
+            out.push_back({it.name, it.bytes, it.folder, failed, failed && kRememberFailures, failed ? f->second : std::string()});
         }
         return out;
     }
     std::string inboxPath()
     {
         mods::ModDisc *m = mods::current();
-        return m ? modinstall::inboxFolder(m->root()).string() : std::string();
+        return m ? sa_util::u8(modinstall::inboxFolder(m->root())) : std::string();
     }
     void installInbox(bool askPack)
     {
         std::vector<std::string> keys;
         for (const modinstall::InboxItem &it : g_inbox)
         {
-            const std::string key = it.path.string();
+            const std::string key = sa_util::u8(it.path);
             if (g_inboxQueued.count(key) || g_inboxFailed.count(key))
                 continue;
             g_inboxQueued[key] = it;
@@ -775,12 +850,12 @@ namespace gtasa::modmgr
         }
         if (kRememberFailures && keys.empty() && !g_inbox.empty())
         {
-            const std::string t = "Nothing new to install. Repack failed files as .zip on a computer.";
+            const std::string t = "Nothing new to install.";
             pushMessage(t);
             gtasa::trainer::showToast(t);
         }
         offerPack(keys, std::string(), askPack);
-        g_inbox.erase(std::remove_if(g_inbox.begin(), g_inbox.end(), [](const modinstall::InboxItem &i) { return g_inboxQueued.count(i.path.string()) != 0; }), g_inbox.end());
+        g_inbox.erase(std::remove_if(g_inbox.begin(), g_inbox.end(), [](const modinstall::InboxItem &i) { return g_inboxQueued.count(sa_util::u8(i.path)) != 0; }), g_inbox.end());
     }
 
     namespace
@@ -879,12 +954,12 @@ namespace gtasa::modmgr
                 }
                 else
                 {
-                    g_inboxFailed.insert(q->first); // stays in the folder; not tried again until the game restarts
                     if (kRememberFailures && mm)
                     {
                         modinstall::inboxMarkFailed(mm->root(), q->second.path, r.message);
                         shortFailure = modinstall::failureToast(q->second.name, r.message);
                     }
+                    g_inboxFailed[q->first] = shortFailure; // stays in the folder; not tried again until the game restarts
                 }
                 g_inboxQueued.erase(q);
             }
@@ -910,7 +985,7 @@ namespace gtasa::modmgr
             pg.files = pg.skipped = 0;
             {
                 std::lock_guard<std::mutex> lock(pg.mutex);
-                pg.source = fs::path(p.path).filename().string();
+                pg.source = sa_util::u8(sa_util::pathOf(p.path).filename());
             }
             pushMessage("Installing " + pg.source + " ...");
             Job j;
@@ -970,7 +1045,21 @@ namespace gtasa::modmgr
                 for (const mods::ModDisc::FileReport &f : mr.entries)
                     out += " ;;   " + std::string(statusName(f.status)) + " " + f.rel + (f.target.empty() ? "" : " -> " + f.target) + " | " + f.detail;
             }
+            if (arg.empty())
+                for (const std::string &n : newids::storeLimitNotes()) // [sa] models the game's stores had no room for
+                    out += " ;; " + n;
             reply = out + (m->restartNeeded() ? " ;; restart needed" : "");
+            return true;
+        }
+        if (verb == "chips") // each mod's chip and its one-line reason, as the menus and modresults.ini have them
+        {
+            std::string out = "ok";
+            for (const mods::ModDisc::ModReport &mr : m->reports())
+            {
+                const modstatus::Status s = results::judge(mr).status;
+                out += " ;; " + mr.name + " | " + modstatus::chipKey(s.chip) + " | " + s.why + " | " + std::to_string(s.n) + " | " + s.name;
+            }
+            reply = out;
             return true;
         }
         if (verb == "conflicts")

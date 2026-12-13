@@ -56,6 +56,16 @@ namespace gtasa::addr
     constexpr uint32_t kFnHeatHazeFX = 0x00516D80u; // CPostEffects::HeatHazeFX(float intensity $f12, bool maskMode $a0), void; called only from 0x513B10 (4 sites). guestfn: function start; unnamed there, identified by its 120-square loop and CWeather::HeatHaze argument
     constexpr uint32_t kWeatherHeatHaze = 0x0066BD7Cu; // CWeather::HeatHaze ($gp+0xC8C, float 0..1): fade x weather share, set in CWeather::Update at 0x2BD300. guestfn: .data / .bss; this change
     constexpr uint32_t kHeatHazeFxType = 0x0066C728u; // CPostEffects::m_HeatHazeFXType ($gp+0x1638, int, bss 0 = 120 squares 47 -> 50 px, FIX 80/2). guestfn: .data / .bss; read by HeatHazeFXInit 0x516AA0
+    // ---- glow and grain (sa_screenfx.cpp; disassembly of CPostEffects::Render 0x513B10, 2026-12-12) ----
+    constexpr uint32_t kFnRadiosity = 0x00517A90u; // CPostEffects::Radiosity(limit $a0, filterPasses $a1, renderPasses $a2, intensity $a3), void. guestfn: function start; unnamed there, identified by the defaults Render passes (2, 1, 35), its half / quarter size copies, and by switching it off
+    constexpr uint32_t kGlowRaLimits = 0x005158A8u; // its return address when Render draws the glow with the time cycle's limit (flag 0x66C748, set to 1 by the init overlay at 0x895070). same
+    constexpr uint32_t kGlowRaFixed = 0x005158C4u; // ... with the fixed limit 220. The third call (0x5155B0) is the darkness effect. same
+    constexpr uint32_t kFnGrain = 0x0051A7E0u; // CPostEffects::Grain(strength $a0, newNoise $a1), void. guestfn: function start; unnamed there, identified by its loop that writes 4096 random alphas into the 64x64 raster at 0x66C708
+    constexpr uint32_t kGrainRaRain = 0x005159F0u; // its return address for the rain (strength kRainGrain / 4). same
+    constexpr uint32_t kGrainRaAlways = 0x00515A08u; // ... for the flag 0x66C70C, which nothing sets. The night (0x515828) and thermal goggles (0x515870) are the other two. same
+    constexpr uint32_t kRainGrain = 0x0066C77Cu; // CPostEffects' rain grain strength (int, moves 1 a frame towards 128 * CWeather::Rain). same
+    constexpr uint32_t kNightVisionOn = 0x0066C714u; // CPostEffects::m_bNightVision (byte), set by script and by the goggles at 0x198C44. same
+    constexpr uint32_t kThermalVisionOn = 0x0066C71Cu; // CPostEffects::m_bInfraredVision (byte), 0x198B78. same
     constexpr uint32_t kFnVehicleCheat = 0x0059E480u; // the vehicle cheat (modelId) -> CVehicle * (0 when it did not spawn). guestfn: function start; named in src only
     constexpr uint32_t kFnRequestModel = 0x002C1420u; // CStreaming::RequestModel(model, flags). guestfn: function start; named in src only
     constexpr uint32_t kFnLoadAllRequestedModels = 0x002C3D10u; // CStreaming::LoadAllRequestedModels(bool): loads everything requested, synchronously. guestfn: function start; named in src only
@@ -64,6 +74,8 @@ namespace gtasa::addr
     constexpr uint32_t kFnAddPed = 0x001ABD60u; // CPopulation::AddPed(pedType, model, CVector *, makeWander) -> CPed *. guestfn: function start; named in src only
     constexpr uint32_t kFnSetPedInAsDriver = 0x00438A10u; // CTaskSimpleCarSetPedInAsDriver::ProcessPed(task, ped); task +0x10 vehicle, +0x18 warp. guestfn: function start; named in src only
     constexpr uint32_t kFnWorldRemove = 0x0027DF60u; // CWorld::Remove(CEntity *). guestfn: function start; CONFIRMED
+    constexpr uint32_t kFnScriptPadState = 0x0030A910u; // CRunningScript::GetPadState(script, pad, button). guestfn: function start; called by 00E1 / 00E2 only, disassembly 2026-12-13
+    constexpr uint32_t kFnFrameForAllObjects = 0x0033F018u; // RwFrameForAllObjects(frame, callback, data): object list at frame +0x90. guestfn: function start; disassembly 2026-12-13
     constexpr uint32_t kFnWorldAdd = 0x0027DEA0u; // CWorld::Add(CEntity *). guestfn: function start; CONFIRMED
     constexpr uint32_t kFnFrontendAudioEvent = 0x00559D50u; // the frontend audio event (entity, event, ...) the pause menu calls. guestfn: function start; named in src only (sa_trainer.cpp)
     constexpr uint32_t kFnFrontendAudioThunk = 0x00580D70u; // a 16-byte thunk that tail-calls kFnFrontendAudioEvent (119 call sites). guestfn: function start; no source names it (callee 0x559D50 [tail])
@@ -162,6 +174,12 @@ namespace gtasa::addr
     // $gp of the game (startup: lui a0, 0x67; addiu a0, a0, -0x4F10). CONFIRMED SA_TEXT_PROMPTS_ADDRESSES.md:37; named kGp in 4 files.
     // Several globals are written as kGp +/- an offset (CDraw aspect +0xFC, CStreaming bytes -0x42E8 / +0xD1C).
     constexpr uint32_t kGp = 0x0066B0F0u;
+    // The entity pools: CPool* at $gp + off (+0 elements, +4 flag bytes with bit 7 = free, +8 size). The element size of the
+    // building and the dummy pool is 0x38 (56) bytes, NOT 64: read live (vtable pattern of the elements at a 56-byte step, ~10100
+    // used of 16000 buildings); sa_rwcheck, sa_lodlights, sa_lodcheck and sa_foliage index them with this one constant.
+    constexpr uint32_t kPoolVehicle = kGp + 0x82Cu, kPoolBuilding = kGp + 0x830u, kPoolObject = kGp + 0x834u, kPoolDummy = kGp + 0x838u;
+    constexpr uint32_t kBuildingElementSize = 0x38u; // buildings and dummies
+    constexpr uint32_t kVehicleElementSize = 0xA80u, kObjectElementSize = 0x19Cu;
     // CDraw's aspect ratio (float, $gp + 0xFC). Named kDrawAspect in sa_aimbar / sa_dbgoverlay ("CDraw's aspect ratio").
     constexpr uint32_t kDrawAspect = kGp + 0xFCu;
     // CWorld::Players[0].m_pPed (CPlayerInfo array, stride 0x1BC): the player's CPed *, null while loading. CONFIRMED
@@ -196,6 +214,11 @@ namespace gtasa::addr
     constexpr uint32_t kMiRefs = 0x8u, kMiVehClump = 0x1Cu, kStreamInfoStride = 12u, kStreamInfoState = 6u;
     // CGame::currArea: the interior id (0 = outside). guestfn.py: named kCurrArea = CGame::currArea in 5 files (no research row).
     constexpr uint32_t kCurrArea = 0x0066B868u;
+    // CTimeCycle's extra colour set (the scripts switch it on inside many interiors: a second colour set blended over the weather's).
+    // kExtraColourOn ($gp+0x904, word, 1 = on) and kExtraColourInter ($gp+0x908, float 0..1, the blend); 0x27AD90 (stop, a0 = 0: both
+    // cleared at once) and 0x27AD30 (start) are the two functions that write them. Read in CTimeCycle::Update (0x2781E0) at 0x279F2C;
+    // checked live 2026-12-12: both on / 1.0 in the start save's house (area 9) and still after a trainer jump outside.
+    constexpr uint32_t kExtraColourOn = 0x0066B9F4u, kExtraColourInter = 0x0066B9F8u;
     // CClock::ms_nGameClockHours / Minutes (bytes). CONFIRMED SA_TRAINER_ADDRESSES.md:79-80.
     constexpr uint32_t kClockHours = 0x0066B7ACu, kClockMinutes = 0x0066B7B0u;
     // CTimer::m_snTimeInMilliseconds. VERIFIED SA_SCRIPT_ENGINE_ADDRESSES.md:26 ($gp + 0x924).
@@ -358,6 +381,11 @@ namespace gtasa::addr::worldrender // (one namespace for the block: `using names
         constexpr uint32_t kFnAddTxdSlot = 0x00300D50u; // CTxdStore::AddTxdSlot(name)
         constexpr uint32_t kFnRemoveTxd = 0x003013C0u; // CTxdStore::RemoveTxd(slot)
         constexpr uint32_t kFnTexDictForAll = 0x00346750u; // RwTexDictionaryForAllTextures(dict, callback, data)
+        constexpr uint32_t kFnIplFilePatches = 0x0058C800u; // [sa] MODELS/CINFO.BIN's patches for the text IPL just read (entity list)
+        constexpr uint32_t kFnIplArrayNew = 0x004DD2B0u; // [sa] IplEntityIndexArrays: a new array for (count) entities -> its index
+        constexpr uint32_t kFnIplArrayGet = 0x004DD300u; // [sa] index -> array
+        constexpr uint32_t kIplFileNumber = kGp + 0x1978u, kIplArrayCount = kGp + 0x14BCu; // [sa] running number of the text IPL file; entity arrays made so far
+        constexpr uint32_t kIplArrays = 0x00858410u; // [sa] u32[40], other data right behind it
         constexpr uint32_t kFnLinkListForAll = 0x003790D8u; // [sa] RpClumpForAllAtomics-style walk: head a0, first node at a0+8, node = object + 0x40, callback a1(object, a2)
         constexpr uint32_t kInstances = kRwInstances; // CStreaming::ms_rwObjectInstances (CLinkList<CEntity*>)
         constexpr uint32_t kKeyGenTable = 0x00626330u; // CKeyGen's CRC table (256 u32)
@@ -458,7 +486,6 @@ namespace gtasa::addr::worldrender // (one namespace for the block: `using names
         constexpr uint32_t kEndOfHeap = 0x0053B780u; // EndOfHeap (syscall 62)
         constexpr uint32_t kCdReadDvdDualInfo = 0x0051DAF8u; // sceCdReadDvdDualInfo(int *on_dual, u32 *layer1_start)
         constexpr uint32_t kLoadOverlay = 0x003C6990u; // LoadOverlay(const char *name, void *addr)
-        constexpr uint32_t kUnloadOverlay = 0x003C6AA0u; // UnloadOverlay()
         constexpr uint32_t kPlayBootMovies = 0x002458A0u; // loads mpeg.nm and plays vcntsc.pss + open1.pss
         constexpr uint32_t kRotateThreadReadyQueue = 0x0053B650u;
         constexpr uint32_t kMovieIdleCall = 0x0089A828u; // jal RotateThreadReadyQueue
@@ -549,6 +576,19 @@ namespace gtasa::addr::worldrender
         constexpr uint32_t kFnTimeCycleUpdate = 0x002781E0u; // CTimeCycle::Update. guestfn: function start
         constexpr uint32_t kBase = 0x007067C0u, kEnd = 0x00706860u; // the current colour set (words). guestfn: .data / .bss
     }
+    namespace mapsave // sa_mapsave.cpp: disassembly 2026-12-12 (guestfn.py knew none of them), tag table and count live-checked (101 / 100 tags)
+    {
+        constexpr uint32_t kFnLoadInstance = 0x003C8540u; // CFileLoader::LoadObjectInstance(CFileObjectInstance *, name): +0x1C model, +0x20 area id and flags
+        constexpr uint32_t kRaTextInstance = 0x003C8480u; // its call for a text IPL line (0x3C8420); the other two callers are the stream IPLs
+        constexpr uint32_t kInstArea = 0x20u;
+        constexpr uint32_t kFnIsTag = 0x004C1580u; // CTagManager::IsTag(entity); AddTag is 0x4C1540 (no bound check)
+        constexpr uint32_t kTagCount = kGp + 0x144Cu; // CTagManager::ms_numTags
+        constexpr uint32_t kTags = 0x00856FC0u, kTagPlaces = 150u; // {CEntity *, u8 alpha}; the next global is 0x857470
+        constexpr uint32_t kFnSaveLoaded = 0x003C6D20u; // called once, after the last block of a save was read (ovl_mc 0x88E028)
+        // MC.NM: the two work buffer functions (data, size), the tags' and the stream IPLs' block loaders, the "load failed" text (block, 1 in it / 2 after it)
+        constexpr uint32_t kFnBufWrite = 0x0088E380u, kFnBufRead = 0x0088E9B0u, kFnLoadIplBlock = 0x00897E30u, kFnLoadFailed = 0x0088E050u;
+        constexpr uint32_t kRaTagCount = 0x00897D1Cu, kRaTagByte = 0x00897D44u; // the tags' loader: after its count, after one alpha byte
+    }
     namespace mapcol // was in sa_mapcol.cpp
     {
         constexpr uint32_t kFnLoadCollision = 0x0039F7E0u; // CColStore::LoadCollision. guestfn: function start (inferred name, tools/relocate_tables.py)
@@ -570,6 +610,12 @@ namespace gtasa::addr::worldrender
         constexpr uint32_t kFnAddVehicleModel = 0x0028BC40u; // CModelInfo::AddVehicleModel(id); its store's count below
         constexpr uint32_t kVehStoreCount = 0x00798C20u; // the vehicle model store's used count (212 entries of 0xB8)
         constexpr uint32_t kFnAddAtomicModel = 0x0028B9C0u; // CModelInfo::AddAtomicModel(id)
+        // [sa] the two small object stores that sit between the object store and the vehicle store (no bound check either): damageable
+        // objects (CModelInfo 0x28BA40, count at 0x795510, 70 entries of 36 bytes from 0x795514, vtable 0x65D300, constructor 0x28C530) and timed
+        // objects (0x28BAC0, count 0x795F20, 169 entries from 0x795F24, vtable 0x65C220, constructor 0x28C3B0). Read from a hidden run: the vtable
+        // word of entry 69 / 168 is set, of entry 70 / 169 it is 0; the 71st call of the first one ended in `jalr 0` at 0x28BA8C.
+        constexpr uint32_t kFnAddDamageModel = 0x0028BA40u, kDamStoreCount = 0x00795510u, kFnDamCtor = 0x0028C530u;
+        constexpr uint32_t kFnAddTimedModel = 0x0028BAC0u, kTimedStoreCount = 0x00795F20u, kFnTimedCtor = 0x0028C3B0u;
         constexpr uint32_t kAtomStoreCount = 0x00728180u; // the object model store's used count (13980 entries of 0x20)
         constexpr uint32_t kFnAtomCtor = 0x0028C5D0u; // CAtomicModelInfo constructor (the object store's entries)
         constexpr uint32_t kFnAddPedModel = 0x0028BD10u; // CModelInfo::AddPedModel(id)
@@ -800,3 +846,19 @@ namespace gtasa::addr::hotreload
     constexpr uint32_t kFnLoadMelee = 0x00895FD0u;       // DATA\melee.dat: resets, then fills
 }
 // ==== [hotreload] end ===============================================================================================================
+
+// ==== [multiplayer] what sa_net.cpp reads of this player and writes to the people and cars that stand for the others ==========
+// Source: the names other files keep for themselves (guestfield.py ped / vehicle lists them); the ped pool's element size from
+// sa_trainer_player.inc (kPlPedSize); the flag bit from a live check 2026-12-14 (a jump clears it, the landing sets it).
+namespace gtasa::addr::net
+{
+    constexpr uint32_t kPedPoolStride = 0x810u;
+    constexpr uint32_t kEntPos = 0x4u, kEntMatrix = 0x14u, kMatrixPos = 0x30u; // the position without a matrix, the matrix, its position row
+    constexpr uint32_t kMoveSpeed = 0x44u, kTurnSpeed = 0x50u;                  // 3 floats each; speed in metres per 1/50 s
+    constexpr uint32_t kPedFlags = 0x4A4u, kPedOnGround = 0x1u, kPedInVehicle = 0x100u;
+    constexpr uint32_t kPedHeading = 0x558u, kPedTargetHeading = 0x55Cu;        // radians
+    constexpr uint32_t kPedHealth = 0x580u, kPedArmour = 0x588u, kPedVehicle = 0x5CCu;
+    constexpr uint32_t kPedWeapons = 0x5E0u, kWeaponStride = 0x1Cu, kPedWeaponSlot = 0x758u, kWeaponSlots = 13u;
+    constexpr uint32_t kVehHealth = 0x4C8u;
+}
+// ==== [multiplayer] end =======================================================================================================

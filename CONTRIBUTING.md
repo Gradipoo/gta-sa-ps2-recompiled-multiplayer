@@ -44,7 +44,14 @@ Test what you changed, then stop: the smallest test first, a game run only when 
 
 Say in your pull request which of these you ran and what you skipped.
 
+## Looking for something to do?
+
+[Multiplayer](docs/MULTIPLAYER.md) has a small working start and a list of open tasks, from small to very large.
+
 ## Pull requests
+
+Your change is released under the project's licence, GPL-3.0. Development happens in a private copy of this repository, so an accepted
+change is first tested there and may come back slightly adapted. Your name stays on it, and you are added to the README's contributors.
 
 Describe what changed and why, how you checked it, and which platforms you could not try. Keep commits small. Do not push
 generated files or build output.

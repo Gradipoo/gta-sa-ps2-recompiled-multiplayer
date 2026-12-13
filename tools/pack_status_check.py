@@ -12,7 +12,7 @@ zip of pack.json and a library that starts with the ELF magic; stored and deflat
   * a descriptor in place of a path (what a document picker hands over)
   * the SHA-256 against Python's hashlib on a 3 MB library
   * the launcher itself, hidden (--caps mobile --touch --screenshot, no window), when one is built: Home and the pack
-    step for each --demo pack:none|ok|old|bad, and a scripted finger on "Choose the pack" (the pick is
+    step for each --demo pack:none|ok|newer|old|bad, and a scripted finger on "Choose the pack" (the pick is
     SA_LAUNCHER_PICK_PACK) importing a pack into a scratch folder (SA_PACK_DIR), refusing one for another version
 
 Usage:  python3 tools/pack_status_check.py [--keep] [--no-launcher] [path/to/GTASALauncher]
@@ -22,6 +22,7 @@ scratch folder is written.
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -38,6 +39,7 @@ SOURCES = ["tests/pack_status/pack_status_cli.cpp", "launcher/model/pack_status.
 ABI = "0123456789abcdef"
 ELF_SHA1 = "f5f1965481d93dc1ff9d25a09ccc3fab0bede3bf"
 failures = []
+not_run = []  # parts that did not run: the last line says so (an "ok" over a skipped part is not a full pass)
 
 
 def check(ok, what):
@@ -60,8 +62,11 @@ def build(out_dir):
     return exe
 
 
-def run(exe, *args, abi=ABI, commit=""):
-    p = subprocess.run([exe, *args], capture_output=True, text=True, env=dict(os.environ, SA_PACK_ABI=abi, SA_PACK_COMMIT=commit))
+def run(exe, *args, abi=ABI, content="", layout="", minrev=0, cpu=""):
+    """The app's expectations, as the environment gives them (launcher/model/pack_status.cpp expected())."""
+    p = subprocess.run([exe, *args], capture_output=True, text=True,
+                       env=dict(os.environ, SA_PACK_ABI=abi, SA_PACK_CONTENT=content, SA_PACK_LAYOUT=layout,
+                                SA_PACK_MIN_REVISION=str(minrev), SA_PACK_CPU=cpu))
     if p.returncode or not p.stdout.strip():
         return {"state": "crash", "code": p.stderr.strip()[:200], "ok": False, "line": "", "size": 0, "verified": False}
     return json.loads(p.stdout.strip().splitlines()[-1])
@@ -107,6 +112,7 @@ def launcher_flow(work, packs):
     exe = exe if os.path.isfile(exe) else None
     if not exe or "--no-launcher" in sys.argv:
         print("skip launcher flow (no launcher built; pass its path to run it)")
+        not_run.append("launcher flow")
         return
     shots = os.path.join(work, "shots")
     os.makedirs(shots)
@@ -129,14 +135,15 @@ def launcher_flow(work, packs):
             return hashlib.sha256(f.read()).hexdigest()
 
     seen = {}
-    for demo in ("none", "ok", "old", "bad"):
+    demos = ("none", "ok", "newer", "old", "bad")
+    for demo in demos:
         for screen in ("home", "setup:pack"):
             for vp in ("390x844",):
                 h = shot("%s_%s" % (screen.replace(":", "_"), demo), screen, "pack:" + demo)
                 check(h is not None, "hidden screenshot: %s --demo pack:%s at %s" % (screen, demo, vp))
                 seen[(screen, demo)] = h
-    check(len({seen[("home", d)] for d in ("none", "ok", "old", "bad")}) == 4, "Home differs for the four pack states")
-    check(len({seen[("setup:pack", d)] for d in ("none", "ok", "old", "bad")}) == 4, "the pack step differs for the four pack states")
+    check(len({seen[("home", d)] for d in demos}) == 5, "Home differs for the five pack states")
+    check(len({seen[("setup:pack", d)] for d in demos}) == 5, "the pack step differs for the five pack states")
 
     # a finger on the primary button (the pack step's footer, 390x844: x 195, y 646 dp) imports the scripted pick
     good = make_pack(os.path.join(packs, "flow.sapack"), library(2 * 1024 * 1024, 9), deflate=True)
@@ -155,6 +162,43 @@ def launcher_flow(work, packs):
     shutil.rmtree(os.path.join(work, "app-pack"), ignore_errors=True)
     shot("flow_refused", "setup:pack", script="d:195,646@0.6;u:195,646@0.7", wait="3", extra_env={"SA_LAUNCHER_PICK_PACK": bad})
     check(not os.path.exists(os.path.join(work, "app-pack", "libsa_game.so")), "a pack made for another version is not imported by the tap")
+
+
+def host_calls():
+    """What the interface id does NOT cover: the functions of the app that the recompiled code calls through declarations the
+    recompiler's scripts write into it (tools/relocate_tables.py: `saStreamLoadBound(...)`, `saCarmodsReadUpgrade(...)`; they
+    are not in the runtime's headers). A pack calls them by name: each must exist in src/ with C linkage and the number of
+    arguments the pack passes, or a pack from before would load against a function that is gone or changed. Changing one is
+    what tools/pack_content.py MIN_REVISION is for."""
+    with open(os.path.join(ROOT, "tools", "relocate_tables.py"), encoding="utf-8") as f:
+        text = f.read()
+    sources = ""
+    for d, _, names in os.walk(os.path.join(ROOT, "src")):
+        for name in names:
+            if name.endswith((".cpp", ".h")):
+                with open(os.path.join(d, name), encoding="utf-8", errors="replace") as f:
+                    sources += f.read()
+
+    def count(args):
+        args = args.strip()
+        depth, n = 0, 0 if args in ("", "void") else 1
+        for c in args:
+            depth += c in "([{"
+            depth -= c in ")]}"
+            n += c == "," and depth == 0
+        return n
+
+    calls = {}
+    for line in text.splitlines():
+        if '"' not in line:
+            continue
+        for m in re.finditer(r"\b(sa[A-Z]\w+)\(((?:[^()]|\([^()]*\))*)\)", line):
+            calls.setdefault(m.group(1), set()).add(count(m.group(2)))
+    check(len(calls) >= 4, "the translation scripts call %d functions of the app (%s)" % (len(calls), ", ".join(sorted(calls))))
+    for name, counts in sorted(calls.items()):
+        m = re.search(r'extern "C"[^;{(]*\b%s\(([^)]*)\)\s*\{' % name, sources)
+        check(bool(m) and count(m.group(1)) in counts,
+              "%s: defined in src/ with C linkage, %s parameter(s), called with %s" % (name, count(m.group(1)) if m else "?", sorted(counts)))
 
 
 def main():
@@ -200,20 +244,76 @@ def main():
         r = run(exe, "inspect", dest, abi="ffff")
         check(r["state"] == "old" and r["line"] == "Made for another version", "another interface id on the app side: old")
         check(run(exe, "inspect", dest, abi="")["state"] == "ready", "an app that does not know its id calls no pack old")
-        # the commit (pack.json "commit" against the app's): the same interface id is not enough
+        # The commit never decides (0.1.2: every new app version used to refuse every pack). What is compared is the content id
+        # (tools/pack_content.py); a different one only says "a newer pack is available", the pack still plays.
         commit = "0123456789abcdef0123456789abcdef01234567"
-        check(run(exe, "inspect", dest, commit=commit)["state"] == "ready", "a pack without a commit (made before) stays accepted by an app that knows its commit")
         lib4 = library(1024 * 1024, 11)
-        same = make_pack(os.path.join(packs, "commit_same.sapack"), lib4, info_for(lib4, commit=commit))
-        other = make_pack(os.path.join(packs, "commit_other.sapack"), lib4, info_for(lib4, commit="f" * 40))
-        r = run(exe, "verify", same, commit=commit)
-        check(r["ok"] and r["state"] == "ready", "a pack from the app's own commit: ready")
-        r = run(exe, "verify", other, commit=commit)
-        check(not r["ok"] and r["state"] == "old" and r["code"] == "commit" and r["line"] == "Made for another version",
-              "a pack from another commit: old (commit)")
-        check("prepare it again" in r["help"].lower() and "another version" in r["help"] and "another version" in r["reason"],
+        CONTENT, OTHER = "00112233aabbccdd", "ffeeddcc99887766"
+        packs_c = {name: make_pack(os.path.join(packs, "content_%s.sapack" % name), lib4, info_for(lib4, **extra)) for name, extra in (
+            ("same", {"content": CONTENT, "commit": commit}),            # the app's content, from one commit
+            ("samecommit2", {"content": CONTENT, "commit": "f" * 40}),   # the app's content, from ANOTHER commit
+            ("other", {"content": OTHER, "commit": commit}),             # other content, same interface id
+            ("none", {"commit": "e" * 40}),                              # no content id (0.1.0 / 0.1.1) and another commit
+            ("nonenocommit", {}))}                                       # no content id, no commit (0.1.0 as built)
+        for name in ("same", "samecommit2"):
+            r = run(exe, "verify", packs_c[name], content=CONTENT)
+            check(r["ok"] and r["state"] == "ready" and r["code"] == "ok" and not r["newer"] and r["line"].startswith("Ready:"),
+                  "same content id (%s): ready, whatever the commit" % name)
+        r = run(exe, "verify", packs_c["other"], content=CONTENT)
+        check(r["ok"] and r["state"] == "ready" and r["code"] == "newer" and r["newer"] and r["line"] == "Works; a newer pack is available",
+              "other content id, same interface id: ready, \"%s\"" % r["line"])
+        check("works with this version" in r["help"] and "when it suits you" in r["help"] and "nothing asks again" in r["help"],
+              "...one calm sentence: \"%s\"" % r["help"])
+        for name in ("none", "nonenocommit"):
+            r = run(exe, "verify", packs_c[name], content=CONTENT)
+            check(r["ok"] and r["state"] == "ready" and r["code"] == "unknown" and r["newer"] and r["line"] == "Works; a newer pack is available",
+                  "no content id (made by 0.1.0 / 0.1.1, %s): ready with the same calm line" % name)
+        check(run(exe, "verify", packs_c["none"])["code"] == "ok", "an app that does not know its content id calls no pack newer")
+        r = run(exe, "import", packs_c["other"], os.path.join(work, "content_dest"), content=CONTENT)
+        check(r["ok"] and os.path.isfile(os.path.join(work, "content_dest", "libsa_game.so")), "a newer-available pack is imported like any other")
+        r = run(exe, "inspect", os.path.join(work, "content_dest"), content=CONTENT)
+        check(r["state"] == "ready" and r["newer"], "...and installed it reads as ready, newer available (the folder is read at every start: no nag, no refusal)")
+        # the real refusals stay: another interface id and the rest of `cases` below; the commit is not one of them
+        r = run(exe, "verify", make_pack(os.path.join(packs, "abi_commit.sapack"), lib4, info_for(lib4, content=CONTENT, abi="deadbeef")), content=CONTENT)
+        check(not r["ok"] and r["state"] == "old" and r["code"] == "abi", "the same content id with another interface id: still old (abi)")
+        # the explicit floor: tools/pack_content.py MIN_REVISION (default 0), a pack's content_rev
+        rev1 = make_pack(os.path.join(packs, "rev1.sapack"), lib4, info_for(lib4, content=CONTENT, content_rev=1))
+        r = run(exe, "verify", good, content=CONTENT, minrev=1)
+        check(not r["ok"] and r["state"] == "old" and r["code"] == "revision" and "needs a newer pack" in r["help"],
+              "the app asks for revision 1: a pack with none is refused (revision): \"%s\"" % r["help"])
+        check(run(exe, "verify", rev1, content=CONTENT, minrev=1)["ok"], "...a pack made with revision 1 is accepted")
+        check(run(exe, "verify", good, content=CONTENT)["ok"], "the default floor is 0: nothing is refused for its revision")
+        # the table layout: a pack whose tables sit elsewhere would read other memory
+        LAY = "SA_CARGEN_BASE=167247872,SA_ID_EXTRA=5900"
+        for name, lay, want in (("same", LAY, True), ("other", "SA_CARGEN_BASE=8111984,SA_ID_EXTRA=5900", False),
+                                ("subset", "SA_ID_EXTRA=5900", True), ("none", "", True)):
+            lp = make_pack(os.path.join(packs, "layout_%s.sapack" % name), lib4, info_for(lib4, **({"layout": lay} if lay else {})))
+            r = run(exe, "verify", lp, layout=LAY)
+            check(r["ok"] == want and (want or (r["state"] == "old" and r["code"] == "layout")),
+                  "layout %s: %s" % (name, "ready" if want else "refused (layout)"))
+
+        # the processor (pack.json "arch" against the phone's baseline, SA_PACK_CPU here): an ARMv8.0 phone (Snapdragon 662 / 680,
+        # no LSE atomics) refuses a pack built for ARMv8.2 with a sentence; a newer phone, and a desktop, accept every pack
+        lib5 = library(1024 * 1024, 12)
+        packs_arch = {a: make_pack(os.path.join(packs, "arch_%s.sapack" % a), lib5, info_for(lib5, arch=a)) for a in ("armv8.0", "armv8.2")}
+        r = run(exe, "verify", packs_arch["armv8.0"], cpu="armv8.0")
+        check(r["ok"] and r["state"] == "ready", "an armv8.0 pack on an ARMv8.0 phone: ready")
+        r = run(exe, "verify", packs_arch["armv8.2"], cpu="armv8.0")
+        check(not r["ok"] and r["state"] == "old" and r["code"] == "arch" and r["line"] == "Made for newer phones",
+              "an armv8.2 pack on an ARMv8.0 phone: old (arch), \"%s\"" % r["line"])
+        check("make it again" in r["help"].lower() and "this version of the app" in r["help"] and "armv8.0" in r["reason"],
               "...in plain words: \"%s\"" % r["help"])
-        check(run(exe, "verify", other)["state"] == "ready", "an app that does not know its commit calls no pack old")
+        r = run(exe, "verify", good, cpu="armv8.0")  # no "arch" in pack.json: made before the field, counts as armv8.2
+        check(not r["ok"] and r["code"] == "arch", "a pack with no arch (made by 0.1.0) counts as armv8.2: refused on an ARMv8.0 phone")
+        r = run(exe, "import", packs_arch["armv8.2"], os.path.join(work, "arch_dest"), cpu="armv8.0")
+        check(not r["ok"] and not os.path.exists(os.path.join(work, "arch_dest", "libsa_game.so")), "...and not imported")
+        for a in ("armv8.0", "armv8.2"):
+            check(run(exe, "verify", packs_arch[a], cpu="armv8.2")["ok"], "a %s pack on an ARMv8.2 phone: ready" % a)
+        check(run(exe, "verify", good, cpu="armv8.2")["ok"], "a pack with no arch on an ARMv8.2 phone: ready")
+        check(run(exe, "verify", packs_arch["armv8.2"])["ok"] and run(exe, "verify", good)["ok"],
+              "a computer that does not know its processor calls no pack old")
+        r = run(exe, "inspect", dest, cpu="armv8.0")  # the installed pack (no arch) on an ARMv8.0 phone, e.g. after an app update
+        check(r["state"] == "old" and r["code"] == "arch", "an installed pack with no arch on an ARMv8.0 phone: old (arch)")
 
         before = snapshot(dest)
         # refused: nothing changes
@@ -264,13 +364,14 @@ def main():
         os.remove(lib_path)
         check(run(exe, "inspect", dest)["state"] == "none", "the library gone: none")
 
+        host_calls()
         launcher_flow(work, packs)
     finally:
         if keep:
             print("kept:", work)
         else:
             shutil.rmtree(work, ignore_errors=True)
-    print("pack_status_check:", "FAILED (%d)" % len(failures) if failures else "ok")
+    print("pack_status_check:", "FAILED (%d)" % len(failures) if failures else "ok" + (" (PARTIAL, NOT RUN: %s)" % ", ".join(not_run) if not_run else ""))
     return 1 if failures else 0
 
 

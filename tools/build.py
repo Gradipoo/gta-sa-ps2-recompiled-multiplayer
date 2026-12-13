@@ -32,6 +32,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
+import bundled  # noqa: E402
 import progress  # noqa: E402
 
 if __name__ == "__main__":
@@ -218,12 +219,15 @@ def build_launcher(env, verbose):
         for name in ("build.ninja", os.path.join("shaders", "launcher.icns"), os.path.join("shaders", "launcher_icon.h")):
             if os.path.isfile(os.path.join(LAUNCHER_BUILD, name)):
                 os.remove(os.path.join(LAUNCHER_BUILD, name))
-    if tc.drop_foreign_cache(LAUNCHER_BUILD, os.path.join(tc.ROOT, "launcher")) or tc.stale_tools(LAUNCHER_BUILD) or \
+    if tc.drop_foreign_cache(LAUNCHER_BUILD, os.path.join(tc.ROOT, "launcher")) or tc.foreign_paths_dropped(LAUNCHER_BUILD, env) or \
+            tc.stale_tools(LAUNCHER_BUILD) or \
             tc.drop_other_compiler(LAUNCHER_BUILD, env) is not None or tc.python_changed(LAUNCHER_BUILD) or \
+            bundled.outdated(LAUNCHER_BUILD, tc.LIBS_DIR) or \
             not os.path.isfile(os.path.join(LAUNCHER_BUILD, "build.ninja")):
         cmd = ["cmake", "-S", os.path.join(tc.ROOT, "launcher"), "-B", LAUNCHER_BUILD, "-G", "Ninja",
                "-DCMAKE_BUILD_TYPE=Release"] + tc.launcher_compiler_defines(env) + tc.ccache_defines() + tc.python_defines()
-        if tc.IS_MACOS:  # its Metal shader's compilers (built once from pinned sources)
+        cmd += tc.deps_defines(build_dir=LAUNCHER_BUILD)  # a release's deps/ or bundled/ (rcheevos, SDL3, ...): the launcher needs no git and no network either
+        if tc.IS_MACOS or tc.bundled_tools():  # its Metal / Vulkan shader's compilers (built once from pinned sources)
             import shader_tools
             cmd += shader_tools.cmake_defines(env)
         if os.environ.get("SA_WAYLAND_PROTOCOLS_DIR"):
@@ -237,6 +241,8 @@ def build_launcher(env, verbose):
     with open(mark, "w", encoding="utf-8") as f:
         f.write(icon)
     exe = LAUNCHER_NAME + ".app" if tc.IS_MACOS else tc.exe(LAUNCHER_NAME)
+    import freshness  # the stamp tools/release_check.py and the live checks compare with the tree
+    freshness.record_stamp(os.path.join(LAUNCHER_BUILD, "launcher_info.json"), "launcher", tc.ROOT, freshness.LAUNCHER_INPUTS)
     print("[build] ok: " + exe)
     tc.event(result="ok", exe=exe)
     return True
@@ -248,7 +254,8 @@ NEVER_IN_BUNDLE = (".iso", ".bin", ".cue", ".chd", ".cso", ".elf", ".img", ".mcd
 
 def source_files():
     """The files of this source: git's list when this is a clone (nothing ignored can come along: no disc, no
-    generated code, no build output), else the tree without build*/ generated*/ .git."""
+    generated code, no build output), else the tree without build*/ generated*/ .git and what a package adds
+    (bundled/)."""
     try:
         out = subprocess.run(["git", "ls-files", "-z"], cwd=tc.ROOT, capture_output=True, check=True).stdout
         return [f for f in out.decode("utf-8").split("\0") if f]
@@ -256,7 +263,8 @@ def source_files():
         files = []
         for d, dirs, names in os.walk(tc.ROOT):
             rel = os.path.relpath(d, tc.ROOT)
-            dirs[:] = [x for x in dirs if not (rel == "." and (x.startswith(("build", "generated", ".")) or x.endswith(".app")))]
+            dirs[:] = [x for x in dirs if not (rel == "." and (x.startswith(("build", "generated", ".")) or x.endswith(".app") or
+                                                               x == "bundled"))]
             files += [os.path.normpath(os.path.join(rel, n)) for n in names]
         return files
 
@@ -280,10 +288,10 @@ def sign_app(app, identity=None, entitlements=None):
     # the main executable first, then the bundle (Resources/source holds scripts, no code to sign separately)
     exe = os.path.join(app, "Contents", "MacOS", LAUNCHER_NAME)
     for target in (exe, app):
-        r = subprocess.run(cmd + [target], capture_output=True, text=True)
+        r = subprocess.run(cmd + [target], capture_output=True, text=True, errors="replace")
         if r.returncode != 0:
             tc.fail("codesign failed on %s:\n%s" % (tc.show(target), (r.stderr or r.stdout).strip()), "codesign_failed")
-    r = subprocess.run(["codesign", "--verify", "--deep", "--strict", "--verbose=2", app], capture_output=True, text=True)
+    r = subprocess.run(["codesign", "--verify", "--deep", "--strict", "--verbose=2", app], capture_output=True, text=True, errors="replace")
     if r.returncode != 0:
         tc.fail("the signature of %s doesn't verify:\n%s" % (tc.show(app), (r.stderr or r.stdout).strip()), "codesign_failed")
     label = "signed: " + identity if identity else "ad hoc signature (not a Developer ID: Gatekeeper will ask on other Macs)"
@@ -527,4 +535,8 @@ def iop_tests(env):
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit as stop:
+        tc.remember_error(stop.code)  # for tools/setup_report.py
+        raise

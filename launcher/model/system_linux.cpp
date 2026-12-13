@@ -204,6 +204,23 @@ namespace launcher
         return false;
     }
 
+    // dup-ok: one definition per platform of the declaration in model/system.h
+    std::string pasteText()
+    {
+        for (const char *cmd : {"wl-paste --no-newline 2>/dev/null", "xclip -selection clipboard -o 2>/dev/null", "xsel -ob 2>/dev/null"})
+            if (FILE *p = popen(cmd, "r"))
+            {
+                std::string out;
+                char buf[512];
+                size_t n;
+                while ((n = fread(buf, 1, sizeof(buf), p)) > 0 && out.size() < 4096)
+                    out.append(buf, n);
+                if (pclose(p) == 0)
+                    return out;
+            }
+        return std::string();
+    }
+
     void openFile(const fs::path &file) { spawnDetached({"xdg-open", pathText(file)}); }
 
     bool createShortcut(const fs::path &link, const fs::path &target, const fs::path &workingDir,

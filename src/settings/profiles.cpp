@@ -24,6 +24,7 @@ namespace settings::profiles
             {"sa.ini", false, true},
             {"launcher.ini", false, true},
             {"trainer.ini", false, true},
+            {"modkeys.ini", false, true}, // [sa] the keys the player changed for mods (sa_modkeymap_core.h): per profile like the rest
             {"touch_controls.json", true, false},
         };
         return m;
@@ -295,6 +296,14 @@ namespace settings::profiles
                 out.emplace_back(k, v);
         }
         return out;
+    }
+
+    bool needsDefaultsMark(const std::string &iniText)
+    {
+        for (const auto &[k, v] : parseIni(iniText))
+            if (k == "defaults.version" || k != "iso")
+                return false;
+        return true;
     }
 
     std::string setKeys(const std::string &text, const std::vector<std::pair<std::string, std::string>> &values)

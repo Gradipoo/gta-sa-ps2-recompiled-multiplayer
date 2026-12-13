@@ -26,6 +26,7 @@
 #include "game/sa_foliage.h"
 #include "game/sa_addr.h" // [sa] game addresses (stage 4: the named constants of this file)
 #include "game/sa_guest.h" // guest RAM readers (inSpan / load / store)
+#include "game/sa_entgeom.h" // [sa] entity rows / collision box / triangle in world space (shared with sa_lodcheck)
 #include "game/sa_hook.h" // sa_hook::replace
 #include "util/atomic_util.h" // [sa] storeZero (the far scan counters)
 
@@ -334,32 +335,22 @@ namespace gtasa::foliage
         };
         std::atomic<int> g_fixLog{0}; // `plants fix log N`: the next N analyses with an overlap are written to the run log
 
-        // the world matrix rows (right, forward, up, position) of an entity: its matrix, else the simple transform (position, heading)
-        bool entityRows(uint32_t ent, float m[4][3])
-        {
-            const uint32_t mat = rd32(ent + 0x14) & 0x1FFFFFFFu;
-            if (mat && mat + 0x40 <= PS2_RAM_SIZE)
-            {
-                for (int r = 0; r < 4; ++r)
-                    for (int c = 0; c < 3; ++c)
-                        m[r][c] = rdf(mat + 0x10u * static_cast<uint32_t>(r) + 4u * static_cast<uint32_t>(c));
-                return true;
-            }
-            const float h = rdf(ent + 0x10), cs = std::cos(h), sn = std::sin(h);
-            const float rows[4][3] = {{cs, sn, 0}, {-sn, cs, 0}, {0, 0, 1}, {rdf(ent + 4), rdf(ent + 8), rdf(ent + 0xC)}};
-            std::memcpy(m, rows, sizeof(rows));
-            return true;
-        }
-
         // Every static entity that has collision (the buildings and dummies pools: roads, pavements, kerbs, floors are buildings; the
         // plant manager's own cache holds only entities that have plant surfaces): world box + address, rebuilt in slices
-        // (kFixIndexSlice slots a frame) every kFixIndexEvery frames. Pool = CPool at $gp + 0x830 / 0x838: +0 elements (64 bytes), +4 flag bytes (bit 7 free), +8 size.
+        // (kFixIndexSlice slots a frame) every kFixIndexEvery frames. Pool = CPool at $gp + 0x830 / 0x838: +0 elements (kBuildingElementSize = 56 bytes), +4 flag bytes (bit 7 free), +8 size.
         struct WEnt
         {
             uint32_t ent;
             float lo[3], hi[3];
         };
-        constexpr uint32_t kIndexPools[2] = {0x830u, 0x838u}, kIndexStride = 64u;
+        constexpr uint32_t kIndexPools[2] = {0x830u, 0x838u};
+        // The element step of the index. The pools' real element size is ::gtasa::addr::kBuildingElementSize (56); this index has always
+        // used 64, which reads only every 8th entity right (the others are garbage that fails the collision test): ~260 of ~2000 entities.
+        // The pavement fix was tuned and looked at with that index; with all 2000 entities the lawn also loses a 1-2 m band of grass beside
+        // every kerb. So 64 stays the default until that is decided; SA_FOLIAGE_INDEX_STRIDE56=1 /
+        // `plants index64 off` use the real size.
+        std::atomic<uint32_t> g_indexStride{64u};
+        std::atomic<uint64_t> g_wIndexUs{0};
         constexpr uint32_t kFixIndexSlice = 1500, kFixIndexEvery = 120;
         std::vector<WEnt> g_wIdx, g_wBuild;
         int g_wPool = 2; // 2: not building
@@ -379,44 +370,6 @@ namespace gtasa::foliage
             return cm ? (rd32(cm + 0x2C) & 0x1FFFFFFFu) : 0u;
         }
 
-        // the world box of the CColModel cm's bounding box (8 corners) under the entity rows m
-        void cornerBox(uint32_t cm, const float m[4][3], float lo[3], float hi[3])
-        {
-            for (int a = 0; a < 3; ++a)
-            {
-                lo[a] = 1e9f;
-                hi[a] = -1e9f;
-            }
-            for (int k = 0; k < 8; ++k)
-            {
-                const float cx = rdf(cm + ((k & 1) ? 0x0C : 0x00)), cy = rdf(cm + ((k & 2) ? 0x10 : 0x04)), cz = rdf(cm + ((k & 4) ? 0x14 : 0x08));
-                for (int a = 0; a < 3; ++a)
-                {
-                    const float w = cx * m[0][a] + cy * m[1][a] + cz * m[2][a] + m[3][a];
-                    lo[a] = std::min(lo[a], w);
-                    hi[a] = std::max(hi[a], w);
-                }
-            }
-        }
-
-        // collision triangle t (8 bytes: three u16 vertex indices, the surface at +6) of a model with the vertex array verts
-        // (int16 x3 in 1/128) in world space under the entity rows m: the corners' x, y, z
-        void colTriWorld(uint32_t tris, uint32_t verts, uint32_t t, const float m[4][3], float x[3], float y[3], float z[3])
-        {
-            const uint32_t tp = tris + 8u * t;
-            for (int v = 0; v < 3; ++v)
-            {
-                uint16_t vi = 0;
-                std::memcpy(&vi, g_ram + tp + 2u * static_cast<uint32_t>(v), 2);
-                int16_t q[3];
-                std::memcpy(q, g_ram + verts + 6u * vi, 6);
-                const float px = q[0] / 128.0f, py = q[1] / 128.0f, pz = q[2] / 128.0f;
-                x[v] = px * m[0][0] + py * m[1][0] + pz * m[2][0] + m[3][0];
-                y[v] = px * m[0][1] + py * m[1][1] + pz * m[2][1] + m[3][1];
-                z[v] = px * m[0][2] + py * m[1][2] + pz * m[2][2] + m[3][2];
-            }
-        }
-
         bool entityCol(uint32_t ent, uint32_t &cm, uint32_t &col, uint32_t &verts, uint32_t &tris, uint32_t &nt)
         {
             const int16_t id = static_cast<int16_t>(rd32(ent + 0x20) >> 16);
@@ -434,9 +387,9 @@ namespace gtasa::foliage
         // the entity's world box from its model's bounding box (8 corners)
         bool entityBox(uint32_t ent, uint32_t cm, float lo[3], float hi[3], float m[4][3])
         {
-            if (!entityRows(ent, m))
+            if (!sa_entgeom::entityRows(g_ram, ent, m))
                 return false;
-            cornerBox(cm, m, lo, hi);
+            sa_entgeom::cornerBox(g_ram, cm, m, lo, hi);
             return std::isfinite(lo[0] + hi[0] + lo[1] + hi[1] + lo[2] + hi[2]);
         }
 
@@ -450,6 +403,7 @@ namespace gtasa::foliage
                 g_wPool = 0;
                 g_wCursor = 0;
             }
+            const uint32_t stride = g_indexStride.load(std::memory_order_relaxed);
             const uint32_t pool = rd32(kGp + kIndexPools[g_wPool]) & 0x1FFFFFFFu;
             const uint32_t objs = rd32(pool) & 0x1FFFFFFFu, flags = rd32(pool + 4) & 0x1FFFFFFFu, size = std::min<uint32_t>(rd32(pool + 8), 60000u);
             uint32_t end = std::min(size, g_wCursor + kFixIndexSlice);
@@ -458,11 +412,11 @@ namespace gtasa::foliage
                 {
                     if (g_ram[flags + i] & 0x80)
                         continue;
-                    const uint32_t ent = objs + kIndexStride * i;
+                    const uint32_t ent = objs + stride * i;
                     uint32_t cm, col, verts, tris, nt;
                     WEnt w;
                     float m[4][3];
-                    if (ent + kIndexStride > PS2_RAM_SIZE || !entityCol(ent, cm, col, verts, tris, nt) || !entityBox(ent, cm, w.lo, w.hi, m))
+                    if (ent + stride > PS2_RAM_SIZE || !entityCol(ent, cm, col, verts, tris, nt) || !entityBox(ent, cm, w.lo, w.hi, m))
                         continue;
                     w.ent = ent;
                     g_wBuild.push_back(w);
@@ -487,7 +441,7 @@ namespace gtasa::foliage
         {
             uint32_t cm, col, verts, tris, nt;
             float m[4][3];
-            if (!entityCol(ent, cm, col, verts, tris, nt) || !entityRows(ent, m))
+            if (!entityCol(ent, cm, col, verts, tris, nt) || !sa_entgeom::entityRows(g_ram, ent, m))
                 return;
             for (uint32_t t = 0; t < nt && t < 30000 && n < maxOut; ++t)
             {
@@ -733,7 +687,9 @@ namespace gtasa::foliage
             {
                 g_fixBudgetFrame = frame;
                 g_fixBudgetUsed = 0.0;
+                const auto t0 = std::chrono::steady_clock::now();
                 fixIndexStep(frame);
+                g_wIndexUs.fetch_add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count()), std::memory_order_relaxed);
                 if ((frame & 255u) == 0 && g_fix.size() > 512)
                     for (auto i2 = g_fix.begin(); i2 != g_fix.end();)
                         i2 = (frame - i2->second.lastUse > 600) ? g_fix.erase(i2) : std::next(i2);
@@ -1172,9 +1128,7 @@ namespace gtasa::foliage
             const bool warm = rdf(kPlantAddR2) <= 0.0f; // the manager's warm-up passes (the float is 0): everything inside 80
             const float cx = rdf(a1), cy = rdf(a1 + 4);
             float m[4][3];
-            for (int r = 0; r < 4; ++r)
-                for (int c = 0; c < 3; ++c)
-                    m[r][c] = rdf(mat + 0x10u * static_cast<uint32_t>(r) + 4u * static_cast<uint32_t>(c));
+            sa_entgeom::matrixRows(g_ram, mat, m);
             const float rin = kPlantAddR * k, rout = kPlantStaleR * k;
             for (int32_t t = first; t <= last; ++t)
             {
@@ -1723,10 +1677,8 @@ namespace gtasa::foliage
     void registerSettings()
     {
         const settings::Rows imageDistance{"Image", "Distance"}; // util/settings_rows.h
-        imageDistance.choice("graphics.foliage_distance", "Foliage distance",
-                             "How far trees and plants are drawn.",
-                             settings::distanceSteps("100% (as detail distance)"),
-                             100, "SA_FOLIAGE_DIST", [](int v) { setPercent(v); });
+        imageDistance.lookRow("graphics.foliage_distance", "Foliage distance", "How far trees and plants are drawn.",
+                              settings::distanceSteps("100% (as detail distance)"), [](int v) { setPercent(v); });
     }
 
     void install(PS2Runtime &runtime)
@@ -1765,6 +1717,8 @@ namespace gtasa::foliage
             g_plantsOn.store(!g_plantsEnvOff && !disabled);
             g_grassFixEnvOff = sa_env::off("SA_GRASS_PAVEMENT_FIX");
             g_grassFix.store(!g_grassFixEnvOff);
+            if (sa_env::nonZero("SA_FOLIAGE_INDEX_STRIDE56"))
+                g_indexStride.store(::gtasa::addr::kBuildingElementSize);
             g_origPlantUpdate = runtime.lookupFunction(kFnPlantUpdate);
             g_origPlantStale = runtime.lookupFunction(kFnPlantStale);
             g_origPlantAdd = runtime.lookupFunction(kFnPlantAdd);
@@ -1819,6 +1773,17 @@ namespace gtasa::foliage
                     wr32(last + 0x4C, first);
                     return reply("ok list " + std::to_string(best) + " of " + std::to_string(bestN) + " records now a cycle");
                 }
+                if (args.rfind("index64", 0) == 0) // index64 [on|off]: the 64-byte element step of the entity index (default) or the real 56 (off); resets the index
+                {
+                    if (args == "index64 on" || args == "index64 off")
+                    {
+                        g_indexStride.store(args == "index64 on" ? 64u : ::gtasa::addr::kBuildingElementSize);
+                        g_wLast = 0;
+                        g_wPool = 2;
+                        g_wIdx.clear(); // rebuilt in slices; read by the game thread only (this command runs on it)
+                    }
+                    return reply("ok stride=" + std::to_string(g_indexStride.load()) + " index=" + std::to_string(g_wCount.load()) + " index_us=" + std::to_string(g_wIndexUs.load()));
+                }
                 if (args.rfind("fix", 0) == 0) // fix [on|off|clear|status]: the ground grass under pavement (SA_GRASS_PAVEMENT_FIX=0: off)
                 {
                     const std::string a = args.size() > 4 ? args.substr(4) : std::string();
@@ -1853,10 +1818,10 @@ namespace gtasa::foliage
                                 const uint32_t col = modelCol(id, cm);
                                 const uint32_t verts = col ? (rd32(col + 0x14) & 0x1FFFFFFFu) : 0u, tris = col ? (rd32(col + 0x18) & 0x1FFFFFFFu) : 0u;
                                 float m[4][3];
-                                if (!verts || !tris || !entityRows(ent, m))
+                                if (!verts || !tris || !sa_entgeom::entityRows(g_ram, ent, m))
                                     continue;
                                 float bl[3], bh[3];
-                                cornerBox(cm, m, bl, bh);
+                                sa_entgeom::cornerBox(g_ram, cm, m, bl, bh);
                                 if (bh[0] < qx - 6 || bl[0] > qx + 6 || bh[1] < qy - 6 || bl[1] > qy + 6)
                                     continue;
                                 ++ents;
@@ -1865,7 +1830,7 @@ namespace gtasa::foliage
                                 {
                                     const uint32_t tp = tris + 8u * t;
                                     float x[3], y[3], z[3];
-                                    colTriWorld(tris, verts, t, m, x, y, z);
+                                    sa_entgeom::colTriWorld(g_ram, tris, verts, t, m, x, y, z);
                                     if (std::min({x[0], x[1], x[2]}) - 4.0f < qx && std::max({x[0], x[1], x[2]}) + 4.0f > qx && std::min({y[0], y[1], y[2]}) - 4.0f < qy && std::max({y[0], y[1], y[2]}) + 4.0f > qy)
                                     {
                                         const uint8_t surf = g_ram[tp + 6];
@@ -1911,13 +1876,13 @@ namespace gtasa::foliage
                             const uint32_t col = modelCol(id, cm);
                             const uint32_t verts = col ? (rd32(col + 0x14) & 0x1FFFFFFFu) : 0u, tris = col ? (rd32(col + 0x18) & 0x1FFFFFFFu) : 0u;
                             float m[4][3];
-                            if (!verts || !tris || !entityRows(ent, m))
+                            if (!verts || !tris || !sa_entgeom::entityRows(g_ram, ent, m))
                                 continue;
                             for (uint32_t t = 0; t < nt && t < 30000; ++t)
                             {
                                 const uint32_t tp = tris + 8u * t;
                                 float x[3], y[3], z[3];
-                                colTriWorld(tris, verts, t, m, x, y, z);
+                                sa_entgeom::colTriWorld(g_ram, tris, verts, t, m, x, y, z);
                                 const bool in = std::min({x[0], x[1], x[2]}) - 4.0f < qx && std::max({x[0], x[1], x[2]}) + 4.0f > qx &&
                                                 std::min({y[0], y[1], y[2]}) - 4.0f < qy && std::max({y[0], y[1], y[2]}) + 4.0f > qy;
                                 if (!in)

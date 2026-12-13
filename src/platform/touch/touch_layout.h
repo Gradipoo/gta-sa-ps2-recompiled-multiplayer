@@ -212,6 +212,7 @@ namespace touch
         float w = 0.0f, h = 0.0f; // UI coordinates
         float u = 1.0f;           // UI coordinates per layout unit
         float scale = 1.0f;       // the Size setting (1 = 100 %)
+        float topScale = 1.0f;    // the top row's own size setting
         float insetL = 0.0f, insetT = 0.0f, insetR = 0.0f, insetB = 0.0f; // the safe area's insets (cutouts, rounded corners)
         bool leftHanded = false;
         // the game's picture (UI coordinates); none given (r <= l): a 4:3 picture in the middle
@@ -226,7 +227,7 @@ namespace touch
         bool oldInsets = false;
         bool operator==(const Screen &o) const
         {
-            return w == o.w && h == o.h && u == o.u && scale == o.scale && insetL == o.insetL && insetT == o.insetT && insetR == o.insetR &&
+            return w == o.w && h == o.h && u == o.u && scale == o.scale && topScale == o.topScale && insetL == o.insetL && insetT == o.insetT && insetR == o.insetR &&
                    insetB == o.insetB && leftHanded == o.leftHanded && picL == o.picL && picT == o.picT && picR == o.picR &&
                    picB == o.picB && foldL == o.foldL && foldT == o.foldT && foldR == o.foldR && foldB == o.foldB &&
                    screenClass == o.screenClass && touch == o.touch && cornerR == o.cornerR && oldInsets == o.oldInsets;

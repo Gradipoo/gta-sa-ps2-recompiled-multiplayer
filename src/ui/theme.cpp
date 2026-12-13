@@ -2,8 +2,10 @@
 #include "ui/theme.h"
 #include "ui/theme_size.h"
 #include "ui/menu_fit.h"
+#include "ui/gametext.h"
 
 #include "platform/platform.h"
+#include "platform/second_screen.h"
 #include "settings/settings.h"
 
 #include <algorithm>
@@ -38,12 +40,12 @@ namespace ui::theme
             /*edge*/ rgba(255, 255, 255, 0.10f), /*separator*/ rgba(255, 255, 255, 0.06f), /*track*/ rgba(255, 255, 255, 0.10f),
         };
 
-        Metrics g_metrics;
-        int g_metricsFrame = -1;
+        Metrics g_metrics[2]; // [sa] the window, the second screen (platform/second_screen.h)
+        int g_metricsFrame[2] = {-1, -1};
         std::vector<Clip> g_clipCur, g_clipAcc;
         std::mutex g_clipMx;
 
-        void compute()
+        void compute(Metrics &out)
         {
             Metrics m;
             const ImGuiViewport *vp = ImGui::GetMainViewport();
@@ -76,7 +78,7 @@ namespace ui::theme
                 m.small = std::max(m.px, std::round(m.small * k / m.px) * m.px);
                 m.title = std::max(m.px, std::round(m.title * k / m.px) * m.px);
             }
-            g_metrics = m;
+            out = m;
         }
     } // namespace
 
@@ -85,9 +87,10 @@ namespace ui::theme
     const Metrics &metrics()
     {
         const int frame = ImGui::GetCurrentContext() ? ImGui::GetFrameCount() : -2;
-        if (frame != g_metricsFrame)
+        const int screen = platform::second::inScope() ? 1 : 0;
+        if (frame != g_metricsFrame[screen])
         {
-            g_metricsFrame = frame;
+            g_metricsFrame[screen] = frame;
             std::lock_guard<std::mutex> clipLock(g_clipMx);
             for (Clip &c : g_clipCur) // [uipolish2] kept (once each) until `ui clipped` reads them
             {
@@ -98,9 +101,9 @@ namespace ui::theme
                     g_clipAcc.push_back(std::move(c));
             }
             g_clipCur.clear();
-            compute();
+            compute(g_metrics[screen]);
         }
-        return g_metrics;
+        return g_metrics[screen];
     }
 
     float snap(float size)
@@ -123,8 +126,9 @@ namespace ui::theme
         return b;
     }
 
-    std::string ellipsize(const std::string &s, float size, float maxW)
+    std::string ellipsize(const std::string &english, float size, float maxW)
     {
+        const std::string &s = gametext::tr(english); // [sa] every shared widget looks its text up where it measures / draws it
         ImFont *f = font();
         // [uipolish2] a little slack: a value box is sized to the very width of its text, so the same number measured a
         // fraction of a pixel apart cut "Start" to "St..." (the "..." on the right of the rows)
@@ -159,8 +163,9 @@ namespace ui::theme
         return s.substr(0, end) + kDots;
     }
 
-    std::string fitSentences(const std::string &s, float size, float wrapW, float boxH)
+    std::string fitSentences(const std::string &english, float size, float wrapW, float boxH)
     {
+        const std::string &s = gametext::tr(english);
         ImFont *f = font();
         if (f->CalcTextSizeA(size, FLT_MAX, wrapW, s.c_str()).y <= boxH)
             return s;
@@ -197,8 +202,9 @@ namespace ui::theme
         return out;
     }
 
-    void text(ImDrawList *dl, float size, float x, float y, float maxX, ImU32 col, const std::string &s, float align)
+    void text(ImDrawList *dl, float size, float x, float y, float maxX, ImU32 col, const std::string &english, float align)
     {
+        const std::string &s = gametext::tr(english);
         if (s.empty() || maxX <= x)
             return;
         const std::string t = ellipsize(s, size, maxX - x);
@@ -212,8 +218,9 @@ namespace ui::theme
         dl->AddText(font(), size, ImVec2(x, y), col, t.c_str());
     }
 
-    void bold(ImDrawList *dl, float size, float x, float y, ImU32 col, const char *s)
+    void bold(ImDrawList *dl, float size, float x, float y, ImU32 col, const char *english)
     {
+        const char *s = gametext::tr(english).c_str();
         const float d = std::max(metrics().px, size * 0.03f);
         dl->AddText(font(), size, ImVec2(x, y), col, s);
         dl->AddText(font(), size, ImVec2(x + d, y), col, s);
@@ -225,13 +232,15 @@ namespace ui::theme
         return f->CalcTextSizeA(size, FLT_MAX, 0.0f, "A\nB").y - f->CalcTextSizeA(size, FLT_MAX, 0.0f, "A").y;
     }
 
-    bool wrapFits(const std::string &s, float size, float wrapW, float boxH)
+    bool wrapFits(const std::string &english, float size, float wrapW, float boxH)
     {
+        const std::string &s = gametext::tr(english);
         return s.empty() || font()->CalcTextSizeA(snap(size * 0.8f), FLT_MAX, wrapW, s.c_str()).y <= boxH;
     }
 
-    float wrapped(ImDrawList *dl, float size, float x0, float y0, float x1, float y1, ImU32 col, const std::string &s, bool noteCut)
+    float wrapped(ImDrawList *dl, float size, float x0, float y0, float x1, float y1, ImU32 col, const std::string &english, bool noteCut)
     {
+        const std::string &s = gametext::tr(english);
         if (s.empty() || x1 <= x0 || y1 <= y0)
             return size;
         ImFont *f = font();
@@ -342,10 +351,11 @@ namespace ui::theme
         return b;
     }
 
-    void helpPanel(ImDrawList *dl, const HelpBox &box, const std::string &title, const std::string &body)
+    void helpPanel(ImDrawList *dl, const HelpBox &box, const std::string &titleEnglish, const std::string &bodyEnglish)
     {
         if (!box.valid)
             return;
+        const std::string &title = gametext::tr(titleEnglish), &body = gametext::tr(bodyEnglish);
         const Palette &p = palette();
         const Metrics &m = metrics();
         panel(dl, box.x0, box.y0, box.x1, box.y1, 0.0f, 0.90f);
@@ -381,30 +391,86 @@ namespace ui::theme
 
     namespace
     {
-        // [sa] a heading as section() draws it: capitals, one by one with a little letter spacing
+        // [sa] a heading as section() draws it: capitals, one character (UTF-8 sequence) at a time with a little letter spacing.
+        // Latin (accents, the Turkish dotted / dotless i) and Cyrillic letters are raised by their code point; a letter without a
+        // capital stays as it is.
         std::string sectionCaps(const std::string &label)
         {
-            std::string up = label;
-            for (char &c : up)
-                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            const bool turkish = gametext::codeInUse() == "tr";
+            std::string up;
+            for (size_t i = 0; i < label.size();)
+            {
+                const unsigned char c = static_cast<unsigned char>(label[i]);
+                if (c < 0x80)
+                {
+                    if (turkish && c == 'i')
+                        up += "\xC4\xB0"; // U+0130 I with dot above
+                    else
+                        up += static_cast<char>(std::toupper(c));
+                    ++i;
+                    continue;
+                }
+                const size_t n = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : 2;
+                unsigned cp = n == 2 ? (c & 0x1Fu) : n == 3 ? (c & 0x0Fu) : (c & 0x07u);
+                for (size_t k = 1; k < n && i + k < label.size(); ++k)
+                    cp = (cp << 6) | (static_cast<unsigned char>(label[i + k]) & 0x3Fu);
+                i += n;
+                if (cp == 0xDF) // sharp s: SS
+                {
+                    up += "SS";
+                    continue;
+                }
+                if (cp == 0x131) // dotless i -> I
+                    cp = 'I';
+                else if ((cp >= 0xE0 && cp <= 0xFE && cp != 0xF7) || (cp >= 0x430 && cp <= 0x44F))
+                    cp -= 0x20;
+                else if (cp == 0xFF)
+                    cp = 0x178;
+                else if (cp >= 0x450 && cp <= 0x45F)
+                    cp -= 0x50;
+                else if (((cp >= 0x100 && cp <= 0x137) || (cp >= 0x14A && cp <= 0x177)) && (cp & 1)) // Latin Extended-A pairs
+                    cp -= 1;
+                else if (((cp >= 0x139 && cp <= 0x148) || (cp >= 0x179 && cp <= 0x17E)) && !(cp & 1))
+                    cp -= 1;
+                if (cp < 0x80)
+                    up += static_cast<char>(cp);
+                else if (cp < 0x800)
+                {
+                    up += static_cast<char>(0xC0 | (cp >> 6));
+                    up += static_cast<char>(0x80 | (cp & 0x3F));
+                }
+                else
+                {
+                    up += static_cast<char>(0xE0 | (cp >> 12));
+                    up += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+                    up += static_cast<char>(0x80 | (cp & 0x3F));
+                }
+            }
             return up;
+        }
+        // one UTF-8 sequence from `at`
+        std::string utf8At(const std::string &s, size_t at)
+        {
+            const unsigned char c = static_cast<unsigned char>(s[at]);
+            const size_t n = c < 0x80 ? 1 : c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : 2;
+            return s.substr(at, n);
         }
         float capsWidth(const std::string &up, float sz)
         {
             float w = 0.0f;
-            for (char c : up)
-            {
-                const char s[2] = {c, 0};
-                w += font()->CalcTextSizeA(sz, FLT_MAX, 0.0f, s).x + sz * 0.06f;
-            }
+            for (size_t i = 0; i < up.size(); i += utf8At(up, i).size())
+                w += font()->CalcTextSizeA(sz, FLT_MAX, 0.0f, utf8At(up, i).c_str()).x + sz * 0.06f;
             return w;
         }
     }
 
-    float sectionWidth(const std::string &label) { return capsWidth(sectionCaps(label), snap(metrics().body * 0.74f)); }
+    std::string capitals(const std::string &s) { return sectionCaps(s); }
 
-    void section(ImDrawList *dl, float x0, float x1, float y0, float y1, const std::string &label)
+    float sectionWidth(const std::string &english) { return capsWidth(sectionCaps(gametext::tr(english)), snap(metrics().body * 0.74f)); }
+
+    void section(ImDrawList *dl, float x0, float x1, float y0, float y1, const std::string &english)
     {
+        const std::string &label = gametext::tr(english);
         const Palette &p = palette();
         const Metrics &m = metrics();
         std::string up = sectionCaps(label);
@@ -416,7 +482,12 @@ namespace ui::theme
             noteClip(label, full, room);
             const float dots = font()->CalcTextSizeA(sz, FLT_MAX, 0.0f, "...").x;
             while (!up.empty() && capsWidth(up, sz) + dots > room)
-                up.pop_back();
+            {
+                size_t last = up.size() - 1; // a whole character
+                while (last > 0 && (static_cast<unsigned char>(up[last]) & 0xC0) == 0x80)
+                    --last;
+                up.resize(last);
+            }
             while (!up.empty() && up.back() == ' ')
                 up.pop_back();
             up += "...";
@@ -425,13 +496,14 @@ namespace ui::theme
         float x = x0;
         const float ty = y1 - sz * 1.35f;
         const float spacing = sz * 0.06f;
-        for (char c : up)
+        for (size_t i = 0; i < up.size();)
         {
-            const char s[2] = {c, 0};
+            const std::string s = utf8At(up, i);
+            i += s.size();
             if (!menufit::fitFullOn() && x > x1 - sz) // SA_MENU_FIT_FULL=0: the letters that do not fit are left out
                 break;
-            dl->AddText(font(), sz, ImVec2(x, ty), p.section, s);
-            x += font()->CalcTextSizeA(sz, FLT_MAX, 0.0f, s).x + spacing;
+            dl->AddText(font(), sz, ImVec2(x, ty), p.section, s.c_str());
+            x += font()->CalcTextSizeA(sz, FLT_MAX, 0.0f, s.c_str()).x + spacing;
         }
         const float ly = std::round((ty + sz * 0.55f) / m.px) * m.px;
         if (x + sz < x1)
@@ -457,13 +529,13 @@ namespace ui::theme
         dl->AddLine(ImVec2(x0, ly), ImVec2(x1, ly), palette().separator, std::max(m.px, 1.0f));
     }
 
-    void scrollbar(ImDrawList *dl, float x, float y0, float y1, float first, float shown, float total)
+    void scrollbar(ImDrawList *dl, float x, float y0, float y1, float first, float shown, float total, float width)
     {
         if (total <= shown || total <= 0.0f || y1 <= y0)
             return;
         const Palette &p = palette();
         const Metrics &m = metrics();
-        const float w = std::max(m.px * 3.0f, snap(m.body * 0.22f));
+        const float w = width > 0.0f ? width : std::max(m.px * 3.0f, snap(m.body * 0.22f)); // `width`: one a finger pulls
         const float h = y1 - y0;
         dl->AddRectFilled(ImVec2(x - w, y0), ImVec2(x, y1), p.track, w * 0.5f);
         const float th = std::max(h * shown / total, w * 3.0f);

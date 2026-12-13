@@ -5,8 +5,11 @@
 
 #include <zlib.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <istream>
 #include <vector>
 
 namespace sa_util
@@ -38,6 +41,42 @@ namespace sa_util
             }
             if (rc == Z_OK && z.avail_in == 0 && z.avail_out != 0)
                 break; // truncated input
+        }
+        inflateEnd(&z);
+        return rc == Z_STREAM_END;
+    }
+
+    // Raw deflate read from `in` (the next `csize` bytes) and handed to `sink(bytes, n)` in pieces, one buffer each way: an entry of
+    // gigabytes never sits in memory (sa_util::zip::StreamInflater). false: short or bad data, more than `usize` bytes, or the sink
+    // said stop.
+    inline bool zlibInflateStream(std::istream &in, uint64_t csize, uint64_t usize, const std::function<bool(const uint8_t *, size_t)> &sink)
+    {
+        z_stream z{};
+        if (inflateInit2(&z, -MAX_WBITS) != Z_OK)
+            return false;
+        std::vector<uint8_t> packed(1 << 18), plain(1 << 20);
+        uint64_t left = csize, produced = 0;
+        int rc = Z_OK;
+        while (rc == Z_OK)
+        {
+            if (z.avail_in == 0)
+            {
+                const size_t n = static_cast<size_t>(std::min<uint64_t>(left, packed.size()));
+                if (n == 0 || !in.read(reinterpret_cast<char *>(packed.data()), static_cast<std::streamsize>(n)))
+                    break; // the data ended before the stream did
+                left -= n;
+                z.next_in = packed.data();
+                z.avail_in = static_cast<uInt>(n);
+            }
+            z.next_out = plain.data();
+            z.avail_out = static_cast<uInt>(plain.size());
+            rc = ::inflate(&z, Z_NO_FLUSH);
+            if (rc != Z_OK && rc != Z_STREAM_END)
+                break;
+            const size_t got = plain.size() - z.avail_out;
+            produced += got;
+            if (produced > usize || (got && !sink(plain.data(), got)))
+                rc = Z_BUF_ERROR;
         }
         inflateEnd(&z);
         return rc == Z_STREAM_END;

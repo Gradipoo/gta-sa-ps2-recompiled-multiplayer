@@ -49,10 +49,12 @@ end
 keys = {}
 function keys.down(name) return game._keydown(name) end
 function keys.on(name, fn)
+  game._noteKey(name)
   local want = string.lower(name)
   return events.on("key", function(k) if string.lower(k) == want then fn(k) end end)
 end
 function keys.onUp(name, fn) -- 0.3: the key was let go (a "key_up" event with the key's name)
+  game._noteKey(name)
   local want = string.lower(name)
   return events.on("key_up", function(k) if string.lower(k) == want then fn(k) end end)
 end

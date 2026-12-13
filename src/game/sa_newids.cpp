@@ -238,6 +238,11 @@ namespace gtasa::newids
         constexpr int kAtomStoreSize = 13980;
         constexpr uint32_t kAtomEntry = 0x20u;
 
+        // damageable and timed objects: 70 and 169 static entries of 36 bytes (docs/MODS_MAPS.md: a pack with more got a guest call to 0)
+        constexpr int kDamStoreSize = 70, kTimedStoreSize = 169;
+        constexpr uint32_t kDamEntry = 0x24u;
+        constexpr int kDamExtra = 512, kTimedExtra = 512;
+
         constexpr int kPedStoreSize = 278;
         constexpr uint32_t kPedEntry = 0x44u;
 
@@ -255,6 +260,8 @@ namespace gtasa::newids
 
         StoreBlock g_vehStore{"vehicle", kVehStoreCount, kVehStoreSize, kVehEntry, kFnVehModelInfoCtor};
         StoreBlock g_atomStore{"object", kAtomStoreCount, kAtomStoreSize, kAtomEntry, kFnAtomCtor};
+        StoreBlock g_damStore{"damageable object", kDamStoreCount, kDamStoreSize, kDamEntry, kFnDamCtor};
+        StoreBlock g_timedStore{"timed object", kTimedStoreCount, kTimedStoreSize, kDamEntry, kFnTimedCtor};
         StoreBlock g_pedStore{"ped", kPedStoreCount, kPedStoreSize, kPedEntry, kFnPedInfoCtor};
 
         int16_t g_donor[kModelSlots]; // model id -> disc vehicle id (0: none); written at publish, read on the game thread
@@ -375,6 +382,15 @@ namespace gtasa::newids
         PS2_GUEST_CC void addVehicleModelHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             addExtraModelCore<kFnAddVehicleModel>(g_vehStore, vehExtraMax(), rdram, ctx, runtime);
+        }
+
+        PS2_GUEST_CC void addDamageModelHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            addExtraModelCore<kFnAddDamageModel>(g_damStore, kDamExtra, rdram, ctx, runtime);
+        }
+        PS2_GUEST_CC void addTimedModelHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            addExtraModelCore<kFnAddTimedModel>(g_timedStore, kTimedExtra, rdram, ctx, runtime);
         }
 
         PS2_GUEST_CC void addPedModelHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -754,6 +770,25 @@ namespace gtasa::newids
 
     StoreUse vehicleStoreUse() { return {g_vehStore.used.load(), carsOn() && enabled() ? vehExtraMax() : 0, g_vehStore.refused.load()}; }
     StoreUse objectStoreUse() { return {g_atomStore.used.load(), mapmods::objectsEnabled() && enabled() ? atomExtraMax() : 0, g_atomStore.refused.load()}; }
+    StoreUse smallStoreUse(SmallStore which) // the damageable and the timed object store (same switches, another block)
+    {
+        const bool timed = which == SmallStore::Timed;
+        const StoreBlock &b = timed ? g_timedStore : g_damStore;
+        return {b.used.load(), mapmods::objectsEnabled() && enabled() ? (timed ? kTimedExtra : kDamExtra) : 0, b.refused.load()};
+    }
+    std::vector<std::string> storeLimitNotes()
+    {
+        std::vector<std::string> out;
+        struct Row { const char *what; StoreUse u; int disc; };
+        const Row rows[] = {{"objects", objectStoreUse(), kAtomStoreSize}, {"damageable objects", smallStoreUse(SmallStore::Damageable), kDamStoreSize},
+                            {"timed objects", smallStoreUse(SmallStore::Timed), kTimedStoreSize}, {"peds", pedStoreUse(), kPedStoreSize},
+                            {"vehicles", vehicleStoreUse(), kVehStoreSize}};
+        for (const Row &r : rows)
+            if (r.u.refused > 0)
+                out.push_back("limit: " + std::to_string(r.u.refused) + " " + r.what + " skipped, no room in the game's model store (" + std::to_string(r.disc) +
+                              " on the disc + " + std::to_string(r.u.cap) + " added by this build); the game goes on without them");
+        return out;
+    }
     StoreUse pedStoreUse() { return {g_pedStore.used.load(), pedsOn() && enabled() ? pedExtraMax() : 0, g_pedStore.refused.load()}; }
 
     namespace
@@ -825,6 +860,8 @@ namespace gtasa::newids
             if (mapmods::objectsEnabled()) // [sa] new objects
             {
                 runtime.replaceFunction(kFnAddAtomicModel, &addAtomicModelHook);
+                runtime.replaceFunction(kFnAddDamageModel, &addDamageModelHook); // [sa] more than 70 damageable / 169 timed objects
+                runtime.replaceFunction(kFnAddTimedModel, &addTimedModelHook);
                 if (sa_env::defaultOn("SA_MAPMODS_COL_BIG")) // [sa] big COLFILE entries
                 {
                     runtime.replaceFunction(kFnFileRead, &colFileReadHook);

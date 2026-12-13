@@ -129,6 +129,22 @@ list(FILTER SA_SOURCES EXCLUDE REGEX "/src/(platform|rhi|render)/")
 list(FILTER SA_SOURCES EXCLUDE REGEX "/src/android/")
 # [ios] src/ios: the iOS app shell, added below for iOS only
 list(FILTER SA_SOURCES EXCLUDE REGEX "/src/ios/")
+# [sa] The in-game menus' languages (src/ui/lang/*.lang, ui/gametext.h) are built into the game as text: every platform (desktop, the
+# .app, Android, iOS) has them with no file to find; a file in <data folder>/lang/ with the same code replaces one. A new file here is
+# one more language (the configure step runs again by itself).
+file(GLOB SA_GAMETEXT_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/ui/lang/*.lang")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SA_GAMETEXT_FILES})
+set(SA_GAMETEXT_BODY "#include \"ui/gametext.h\"\nnamespace ui::gametext\n{\nconst EmbeddedLang kEmbedded[] = {\n")
+set(SA_GAMETEXT_COUNT 0)
+foreach(f ${SA_GAMETEXT_FILES})
+    file(READ "${f}" SA_GAMETEXT_TEXT)
+    string(APPEND SA_GAMETEXT_BODY "{R\"LANGDATA(${SA_GAMETEXT_TEXT})LANGDATA\"},\n")
+    math(EXPR SA_GAMETEXT_COUNT "${SA_GAMETEXT_COUNT} + 1")
+endforeach()
+string(APPEND SA_GAMETEXT_BODY "{\"\"}};\nconst int kEmbeddedCount = ${SA_GAMETEXT_COUNT};\n}\n")
+file(WRITE "${CMAKE_BINARY_DIR}/gametext_data.cpp.tmp" "${SA_GAMETEXT_BODY}")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_BINARY_DIR}/gametext_data.cpp.tmp" "${CMAKE_BINARY_DIR}/gametext_data.cpp")
+list(APPEND SA_SOURCES "${CMAKE_BINARY_DIR}/gametext_data.cpp")
 # VU1 microprograms compiled to C++ by tools/vu1_recomp.py (from the user's ELF; see game/sa/vu1_uploads.txt)
 # (next to the EE code: generated/vu1 for generated/ee)
 get_filename_component(SA_GENERATED_ROOT "${SA_GENERATED_DIR}" DIRECTORY)
@@ -198,6 +214,9 @@ if(ANDROID)
     # driver that crashes can't take the launcher with it. Vulkan through the NDK's headers and dlopen; no SDL.
     add_library(saprobe SHARED src/android/probe/vk_probe.cpp)
     target_link_libraries(saprobe PRIVATE log ${CMAKE_DL_LIBS})
+    # libsa_buildmalloc.so: the compiler's allocator while the app builds the game pack (src/android/build_malloc.c); nothing links it
+    add_library(sa_buildmalloc SHARED src/android/build_malloc.c)
+    target_compile_options(sa_buildmalloc PRIVATE -O2 -fno-builtin-malloc -fno-builtin-calloc -fno-builtin-realloc -fno-builtin-free)
     if(TARGET adrenotools)
         target_link_libraries(saprobe PRIVATE adrenotools)
         target_compile_definitions(saprobe PRIVATE SA_HAVE_ADRENOTOOLS=1)
@@ -217,6 +236,10 @@ add_subdirectory(third_party/PS2Recomp)
 if(TARGET ps2x_tests)
     target_sources(ps2x_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/debug/watch.cpp")
 endif()
+include(src/util/win_utf8.cmake) # [sa] Windows: paths and names in any alphabet
+sa_windows_utf8(ps2EntryRunner)
+sa_windows_utf8(ps2_recomp)
+sa_windows_utf8(ps2_analyzer)
 
 if(SA_BUILD_GAME_RUNNER)
     set_target_properties(ps2EntryRunner PROPERTIES OUTPUT_NAME "sa")
@@ -316,14 +339,22 @@ if(SA_BUILD_GAME_RUNNER)
     target_compile_definitions(ps2EntryRunner PRIVATE "SA_COL_EXTRA=${SA_COL_EXTRA}u")
     set(SA_IPL_EXTRA "0" CACHE STRING "Wide ids: extra IPL slots beyond 256 (tools/relocate_tables.py --shift-ipl)")
     target_compile_definitions(ps2EntryRunner PRIVATE "SA_IPL_EXTRA=${SA_IPL_EXTRA}u")
+    # [sa] A phone build must be given the recompiled code's numbers (tools/table_layout.py: tools/android.py and tools/ios.py
+    # pass them; build.py on a computer). The defaults above are the disc's own tables, which no pack's code reads any more:
+    # 0.1.0 and 0.1.1 shipped like that. sa_wideids.h has the same check for every compiler.
+    if((ANDROID OR IOS) AND SA_ID_EXTRA GREATER 0 AND (SA_MODELINFO_PTRS_BASE STREQUAL "0x007A8780" OR SA_STREAMINFO_BASE STREQUAL "0x007C3C70"))
+        message(FATAL_ERROR "SA_MODELINFO_PTRS_BASE / SA_STREAMINFO_BASE are the disc's own addresses, but the recompiled code "
+                            "has its tables moved: the app would read other memory than its game pack. Build with tools/android.py "
+                            "or tools/ios.py, which pass the numbers of tools/relocate_tables.py (python3 tools/table_layout.py print)")
+    endif()
     # [android] the game as libmain.so: SDL's activity calls SDL_main (src/android/game_main.cpp), which runs main.cpp's
     # main, renamed sa_game_main there (kept out of the unity batches, so the rename stays in it)
     if(ANDROID)
         set_target_properties(ps2EntryRunner PROPERTIES OUTPUT_NAME "main")
-        target_sources(ps2EntryRunner PRIVATE src/android/game_main.cpp src/android/android_log.cpp)
+        target_sources(ps2EntryRunner PRIVATE src/android/game_main.cpp src/android/android_log.cpp src/android/https_android.cpp)
         set_source_files_properties(src/main.cpp TARGET_DIRECTORY ps2EntryRunner PROPERTIES
                                     COMPILE_DEFINITIONS "main=sa_game_main" SKIP_UNITY_BUILD_INCLUSION ON)
-        set_source_files_properties(src/android/game_main.cpp src/android/android_log.cpp TARGET_DIRECTORY ps2EntryRunner
+        set_source_files_properties(src/android/game_main.cpp src/android/android_log.cpp src/android/https_android.cpp TARGET_DIRECTORY ps2EntryRunner
                                     PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON SKIP_PRECOMPILE_HEADERS ON)
         target_link_libraries(ps2EntryRunner PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,SDL3::SDL3-static>" android log)
     endif()
@@ -405,6 +436,16 @@ if(SA_BUILD_GAME_RUNNER)
         target_compile_options(sa_lua PRIVATE -O2 -w)
     endif()
     target_link_libraries(ps2EntryRunner PRIVATE sa_lua)
+    # [sa] rcheevos (RetroAchievements client, MIT; src/game/sa_achievements*, docs/ACHIEVEMENTS.md): linked into the game / the phone's
+    # host library (libmain.so), never into the game pack (ps2GameLibrary). Idle unless the achievements switch is on.
+    add_subdirectory(third_party/rcheevos)
+    target_link_libraries(ps2EntryRunner PRIVATE sa_rcheevos)
+    # [sa] the token store's platform calls (src/game/sa_achievements_store.cpp): the Keychain / CoreFoundation (Apple), DPAPI (Windows)
+    if(APPLE)
+        target_link_libraries(ps2EntryRunner PRIVATE "-framework Security" "-framework CoreFoundation")
+    elseif(WIN32)
+        target_link_libraries(ps2EntryRunner PRIVATE crypt32)
+    endif()
     # [sa] gameplay recording (src/game/sa_record.cpp, docs/RECORDING.md): macOS encodes with AVFoundation (H.264 / AAC)
     if(APPLE AND NOT IOS)
         target_sources(ps2EntryRunner PRIVATE "${CMAKE_SOURCE_DIR}/src/game/sa_record_apple.mm")
@@ -501,6 +542,13 @@ if(SA_SANITIZE AND SA_BUILD_GAME_RUNNER AND NOT MSVC AND NOT ANDROID)
     endforeach()
     set_property(SOURCE ${_sa_san_sources} TARGET_DIRECTORY ps2EntryRunner APPEND PROPERTY COMPILE_OPTIONS ${_sa_san_flags})
     target_link_options(ps2EntryRunner PRIVATE -fsanitize=address)
+endif()
+# [sa] Linux (libstdc++): ps2_vu1.h names size_t, which <array> alone does not declare, and the generated VU1 parts include it
+# first. The header (its text is the pack interface id) and tools/vu1_recomp.py (a recompile stamp input) stay as released, so
+# the generated files get <cstddef> from the compiler line. APPENDed here, after the debug info's COMPILE_OPTIONS above, which
+# would replace it. Nothing changes on the other systems.
+if(SA_VU1_SOURCES AND SA_BUILD_GAME_RUNNER AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set_property(SOURCE ${SA_VU1_SOURCES} TARGET_DIRECTORY ps2EntryRunner APPEND PROPERTY COMPILE_OPTIONS -include cstddef)
 endif()
 # llvm-mingw: the profiler's __try / __except (src/debug/profiler.cpp) need the Microsoft extensions clang-cl has on
 # (here, after the debug info's COMPILE_OPTIONS above, which would replace them)

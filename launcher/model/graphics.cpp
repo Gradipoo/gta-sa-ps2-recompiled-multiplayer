@@ -51,7 +51,7 @@ namespace launcher::graphics
             keys.push_back({kFrameGenKey, std::to_string(choices.framegen)});
         if (choices.reflex >= 0) // [sa] Reflex
             keys.push_back({kReflexKey, std::to_string(choices.reflex)});
-        if (settings::profiles::parseIni(iniText).empty()) // a new sa.ini: the game's first-install mark (profiles.h)
+        if (settings::profiles::needsDefaultsMark(iniText)) // a new sa.ini (empty, or only iso=): the game's first-install mark (profiles.h)
             keys.push_back({"defaults.version", std::to_string(settings::profiles::kDefaultsVersion)});
         return settings::profiles::setKeys(iniText, keys);
     }
@@ -156,11 +156,37 @@ namespace launcher::graphics
         return true;
     }
 
-    std::vector<std::pair<std::string, std::string>> buildEnv(const fs::path &sourceRoot, bool windows)
+    std::vector<std::pair<std::string, std::string>> buildEnv(const fs::path &sourceRoot, bool windows, bool vulkan)
     {
-        if (!windows || !sdkReady(sourceRoot))
+        if (!windows)
             return {};
-        return {{"SA_RHI_VULKAN", "1"}, {"SA_STREAMLINE", "1"}};
+        const bool sdk = sdkReady(sourceRoot);
+        if (!sdk && !vulkan)
+            return {};
+        std::vector<std::pair<std::string, std::string>> env = {{"SA_RHI_VULKAN", "1"}};
+        if (sdk)
+            env.push_back({"SA_STREAMLINE", "1"});
+        return env;
+    }
+
+    bool windowsPreview() { return sa_env::equalsAny("SA_GRAPHICS_PREVIEW", {"windows"}).value_or(false); }
+
+    bool wantsVulkanBuild(const Probe &p) { return p.windows && (p.choices.renderer == kVulkan || p.build.vulkan == 1); }
+
+    int vulkanLoaderPresent()
+    {
+        if (const char *forced = sa_env::nonEmpty("SA_GRAPHICS_VULKAN"))
+            return forced[0] != '0' ? 1 : 0;
+#ifdef _WIN32
+        wchar_t dir[MAX_PATH] = {};
+        const UINT n = GetSystemDirectoryW(dir, MAX_PATH);
+        if (n == 0 || n >= MAX_PATH)
+            return -1;
+        std::error_code ec;
+        return fs::is_regular_file(fs::path(dir) / L"vulkan-1.dll", ec) ? 1 : 0;
+#else
+        return -1;
+#endif
     }
 
     std::vector<std::string> fetchArgs(const std::string &depsPy, const fs::path &gameDir)
@@ -170,10 +196,11 @@ namespace launcher::graphics
     }
 
     Probe readProbe(const fs::path &gameDir, const std::string &exeName, const fs::path &sourceRoot, bool windows,
-                const std::vector<Adapter> &gpus, bool gpusKnown)
+                const std::vector<Adapter> &gpus, bool gpusKnown, int vulkanDriver)
     {
         Probe p;
         p.windows = windows;
+        p.vulkanDriver = vulkanDriver;
         p.build = readBuildInfo(gameDir, exeName);
         std::error_code ec;
         for (const char *dll : kDlssDlls)
@@ -194,7 +221,14 @@ namespace launcher::graphics
         return p.build.dlss == 1 || (p.build.dlss < 0 && p.dllsPresent == kDlssDllCount);
     }
 
-    bool vulkanOffered(const Probe &p) { return p.windows && p.build.vulkan != 0; }
+    Vulkan vulkanState(const Probe &p)
+    {
+        if (!p.windows)
+            return Vulkan::NotHere;
+        if (!p.build.built)
+            return Vulkan::BuildAdds;
+        return p.build.vulkan == 0 ? Vulkan::NeedsBuild : Vulkan::InBuild;
+    }
 
     Status dlssStatus(const Probe &p)
     {

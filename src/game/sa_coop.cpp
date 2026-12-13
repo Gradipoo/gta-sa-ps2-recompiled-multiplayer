@@ -10,6 +10,7 @@
 #include "runtime/ps2_control.h"
 #include "runtime/ps2_memory.h" // PS2_RAM_SIZE
 #include "settings/settings.h"
+#include "ui/gametext.h"
 #include "ui/settings_menu.h"
 #include "util/settings_rows.h"
 
@@ -37,9 +38,6 @@ namespace gtasa::coop
         using ::gtasa::addr::byfile::coop::kPickups; // src/game/sa_addr.h
         constexpr uint32_t kPickupSize = 0x20u, kPickupCount = 620u;
         constexpr uint8_t kPickupTwoPlayer = 21u;
-        // The mission flag: main.scm declares global variable $1636 (byte offset in ScriptSpace 0x6B1FF0) as "on a mission"
-        // (DECLARE_MISSION_FLAG); the two-player markers set it while their own scripts run.
-        constexpr uint32_t kOnMission = ::gtasa::addr::kScriptSpace + 1636u;
         using ::gtasa::addr::kCurrArea; // CGame::currArea: 0 outside
         // Ends the two-player game: removes player 2's ped from the world, deletes it, clears Players[1].m_pPed and puts
         // player 1 back alone (CGameLogic calls it when the second player dies, leaves or is too far away)
@@ -78,7 +76,7 @@ namespace gtasa::coop
         float rf(uint32_t a) { return sa_guest::asFloat(r32(a)); }
         bool inRam(uint32_t a) { return a >= ::gtasa::addr::kGuestRamLow && a < PS2_RAM_SIZE - 0x100u; }
 
-        bool onMission() { return r32(kOnMission) != 0; }
+        using sa_guest::onMission;
         bool p1Pos(float &x, float &y, float &z)
         {
             const uint32_t ped = r32(kPlayersPed);
@@ -276,12 +274,12 @@ namespace gtasa::coop
     {
         const int mode = g_mode.load();
         const int pads = platform::gamepadCount();
-        std::string s = std::string("Controller mode: ") + modeName(mode);
+        const char *how = "";
         if (mode == kAuto)
-            s += pads >= 2 ? " (pad 2 = player 2)" : g_effective.load() == kTwoPlayers ? " (pad = player 2)" : pads == 1 ? (kPhone ? " (pad + touch = player 1)" : " (pad + keyboard = player 1)") : " (no pad)";
+            how = pads >= 2 ? TR_NOOP("pad 2 = player 2") : g_effective.load() == kTwoPlayers ? TR_NOOP("pad = player 2") : pads == 1 ? (kPhone ? TR_NOOP("pad + touch = player 1") : TR_NOOP("pad + keyboard = player 1")) : TR_NOOP("no pad");
         else if (kPhone && mode == kTwoPlayers)
-            s += pads >= 2 ? " (one pad each)" : " (touch = player 1, pad = player 2)";
-        return s;
+            how = pads >= 2 ? TR_NOOP("one pad each") : TR_NOOP("touch = player 1, pad = player 2");
+        return *how ? ui::gametext::tagged("Controller mode: {0} ({1})", {modeName(mode), how}) : ui::gametext::tagged("Controller mode: {0}", {modeName(mode)});
     }
 
     std::string modeShort()
@@ -289,7 +287,7 @@ namespace gtasa::coop
         const int mode = g_mode.load(), pads = platform::gamepadCount();
         if (mode != kAuto)
             return modeName(mode);
-        return pads >= 2 ? "Auto: pad 2 = P2" : g_effective.load() == kTwoPlayers ? "Auto: pad = P2" : pads == 1 ? "Auto: pad = P1" : "Auto";
+        return pads >= 2 ? TR_NOOP("Auto: pad 2 = P2") : g_effective.load() == kTwoPlayers ? TR_NOOP("Auto: pad = P2") : pads == 1 ? TR_NOOP("Auto: pad = P1") : "Auto";
     }
 
     std::string padsText()
@@ -399,7 +397,10 @@ namespace gtasa::coop
                 platform::setGamepadRoles(g_effective.load());
             }
         };
-        s.helpExtra = [] { return "Now: " + modeText() + "; " + statusText() + "."; };
+        s.helpExtra = [] {
+            return ui::gametext::tagged("Now: {0}.", {modeText()}) + " " + ui::gametext::tagged("Pads: {0}.", {padsText()}) + " " +
+                   ui::gametext::tr(playerTwoActive() ? "Player 2 is playing." : "Player 2 is not playing.");
+        };
         settings::add(s);
 
         s = rows.spec("coop.start", "Start co-op now",

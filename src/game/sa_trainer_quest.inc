@@ -570,7 +570,7 @@ namespace quest
                     }
                     g_state = static_cast<int>(St::Running);
                     g_startTick = g_ticks.load();
-                    toast(fmt<256>("Mission started: %s (replay mode: progress is restored afterwards)", titleOf(idx)), true);
+                    toast(gt::tagged("Mission started: {0} (replay mode: progress is restored afterwards)", {std::string(titleOf(idx))}), true);
                     if (reply)
                         reply(fmt<256>("ok started %d %s", idx, titleOf(idx)));
                 },
@@ -702,7 +702,7 @@ namespace quest
                     const BackupResult r = backupCard();
                     toast(backupToast(r), true);
                     return std::string(r.ok ? "ok" : "error");
-                });
+                }, nullptr, false); // [sa] a backup of the saves is no cheat
             };
             rows.push_back(std::move(b));
             for (int i = 0; i < kGroupCount; ++i)
@@ -764,7 +764,7 @@ namespace quest
                 const BackupResult b = backupCard();
                 reply(b.ok ? fmt<256>("ok %s %s", b.reused ? "reused" : "created", b.name.c_str()) : "error " + b.error);
                 return std::string("ok");
-            });
+            }, nullptr, false); // [sa] a backup of the saves is no cheat
             return true;
         }
         if (is("status") || is("hash") || is("var") || is("prereq"))
@@ -784,7 +784,7 @@ namespace quest
                           g.ok ? static_cast<int>(ru32(addr::kScriptSpace + g.onMissionOfs)) : -1, missionScript(), globalsHash(),
                           static_cast<int32_t>(rdu(addr::kPlayerMoney)), 0));
                 return std::string("ok");
-            });
+            }, nullptr, false); // [sa] reads only: no cheat
             return true;
         }
         return reply("error usage: trainer quest list|start N|abort|keep 0/1|status|hash|var OFS|prereq N|backup"), true;

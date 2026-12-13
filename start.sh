@@ -35,17 +35,27 @@ if [ "$(uname)" = "Darwin" ] && ! xcode-select -p >/dev/null 2>&1; then
     xcode-select --install || true
     exit 1
 fi
-python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)' || { echo "Python 3.8 or newer is needed: install python3 with your package manager (for example: sudo apt install python3 git)"; exit 1; }
-# git is only needed for the first build (it downloads the libraries into deps/); an update from the launcher (Settings > Updates)
+python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)' || {
+    echo "Python 3.8 or newer is needed. Install it with your package manager, then run this again. Nothing is installed for you; the command is one of:"
+    echo "    sudo apt install python3 git      (Debian, Ubuntu)"
+    echo "    sudo dnf install python3 git      (Fedora)"
+    echo "    sudo pacman -S --needed python git   (Arch)"
+    exit 1
+}
+# SteamOS (a Steam Deck) comes without a compiler and read-only: no package command works there, so say what does (with a compiler it goes on)
+python3 tools/setup_report.py --check-platform || exit 1
+# git is only needed for the first build of a copy without bundled/ (the macOS and Linux packages carry the libraries); an update from the launcher (Settings > Updates)
 # replaces the source from a tarball and needs no git
-[ -d deps ] || command -v git >/dev/null || echo "[!] git not found: the first build downloads the libraries with it (for example: sudo apt install git)"
+[ -d deps ] || [ -f bundled/contents.json ] || command -v git >/dev/null || echo "[!] git not found: the first build downloads the libraries with it. Install it (sudo apt install git, sudo dnf install git or sudo pacman -S git) and run this again."
 if [ "$PULL" = 1 ]; then
     [ -d .git ] || { echo "This folder is not a git clone, so there is nothing to pull: update it from the launcher (Settings > Updates)."; exit 1; }
     git pull --ff-only
 fi
 echo "--- checking this computer (nothing is changed) ---"
 python3 tools/doctor.py || true
+# a first start downloads and builds: say so before it looks stuck
+python3 tools/setup_report.py --first-start || true
 echo "--- building the launcher ---"
-python3 tools/build.py --launcher
+python3 tools/build.py --launcher || { code=$?; python3 tools/setup_report.py --step "building the launcher" --code "$code" || true; exit "$code"; }
 [ "$LAUNCH" = 1 ] || { echo "Built. Not starting the launcher (--no-launch)."; exit 0; }
 if [ "$(uname)" = "Darwin" ]; then open GTASALauncher.app; else ./GTASALauncher & fi

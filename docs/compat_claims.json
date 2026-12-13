@@ -1,0 +1,192 @@
+{
+ "about": "Proof for status sentences; tools/claims_check.py (merge gate 'claims'). Change a sentence and its proof lapses until it is proven again.",
+ "claims": [
+  {
+   "id": "mod_index.packs:Installer (tools/mods.py, launcher)",
+   "place": "docs/MOD_INDEX.md, row \"Installer (tools/mods.py, launcher)\"",
+   "text_sha": "697d3c8c6138",
+   "status": "works",
+   "proof": "seen in game",
+   "evidence": "python3 tools/launcher_packs_check.py, tools/mods_bigzip_check.py, tools/mods_parity_check.py; the real 2.0.2 zip through GTASALauncher's Mod packs page in a hidden run, both installers (69 mods, 13.9 GB; Cancel in the middle leaves nothing), then hidden runs of the quick build with each result: save loaded, four places with a picture each",
+   "version": "0.1.2",
+   "commit": "62a2cccf23",
+   "date": "2026-12-12"
+  },
+  {
+   "id": "mod_index.packs:Revamped Vehicle Project, Proper Vehicles Retex, ECG vehicle.txd (PC dff / txd)",
+   "place": "docs/MOD_INDEX.md, row \"Revamped Vehicle Project, Proper Vehicles Retex, ECG vehicle.txd (PC dff / txd)\"",
+   "text_sha": "d1ea7950aef6",
+   "status": "works",
+   "proof": "seen in game",
+   "evidence": "hidden run of the quick build (w-anniv), new game, empty data folder, Glen Park; pictures of 8 pack cars in two colours each, and the Infernus beside the disc's (looked at)",
+   "version": "0.1.2",
+   "commit": "d9de366ffd",
+   "date": "2026-12-12"
+  },
+  {
+   "id": "mod_index.packs:Proper Fixes alone",
+   "place": "docs/MOD_INDEX.md, row \"Proper Fixes alone\"",
+   "text_sha": "23ef27da365b",
+   "status": "in part",
+   "proof": "seen in game",
+   "evidence": "hidden run of the quick build, outside test save, all 68 mods of the pack with Proper Fixes on (not alone): '[mapsave] SAVE LOADED', CJ at 2027.8,-1420.5, jumps to Los Santos, San Fierro, Las Venturas and the countryside with a picture each, looked at; the missing models and the texture-only fixes are from the earlier run alone",
+   "version": "0.1.2",
+   "commit": "edce718ec9",
+   "date": "2026-12-12"
+  },
+  {
+   "id": "mod_index.packs:Proper Fixes with Map Improvements, and with Urbanize",
+   "place": "docs/MOD_INDEX.md, row \"Proper Fixes with Map Improvements, and with Urbanize\"",
+   "text_sha": "387787c61a0f",
+   "status": "in part",
+   "proof": "seen in game",
+   "evidence": "the same run as Proper Fixes (Map Improvements on, Urbanize off); with Urbanize: the earlier hidden run of the quick build of 81eb5e6e + w-mapstall, a new game",
+   "version": "0.1.2",
+   "commit": "edce718ec9",
+   "date": "2026-12-12"
+  },
+  {
+   "id": "mod_index.packs:Map Improvements alone (13 parts)",
+   "place": "docs/MOD_INDEX.md, row \"Map Improvements alone (13 parts)\"",
+   "text_sha": "8829ada8f68c",
+   "status": "in part",
+   "proof": "seen in game",
+   "evidence": "hidden run of the quick build of 81eb5e6e + w-mapstall, outside test save, empty data folder, jumps to Los Santos, San Fierro, Las Venturas and the countryside with a picture each, looked at; the save's blocks were read; left-out objects counted from `mods report` of w-mapstall",
+   "version": "0.1.2",
+   "commit": "81eb5e6e",
+   "date": "2026-12-12"
+  },
+  {
+   "id": "mod_index.packs:Urbanize alone",
+   "place": "docs/MOD_INDEX.md, row \"Urbanize alone\"",
+   "text_sha": "62251ab278d4",
+   "status": "in part",
+   "proof": "seen in game",
+   "evidence": "hidden run of the quick build of 81eb5e6e + w-mapstall, outside test save, empty data folder, jumps to Los Santos, San Fierro, Las Venturas and the countryside with a picture each, looked at; the save's blocks were read; same picture as without mods",
+   "version": "0.1.2",
+   "commit": "81eb5e6e",
+   "date": "2026-12-12"
+  },
+  {
+   "id": "mod_index.packs:RoSA Project Evolved (11.7 GB)",
+   "place": "docs/MOD_INDEX.md, row \"RoSA Project Evolved (11.7 GB)\"",
+   "text_sha": "5110877c3c4c",
+   "status": "in part",
+   "proof": "seen in game",
+   "evidence": "hidden runs of the quick build on a 24 GB Mac with the whole pack: 15 minutes, 20 places twice, footprint and texmod mem after each, frame times polled; a second run of 20 places with SA_TEXMOD_DEVICE_MB=2048; pictures of five places looked at (devlog 2026-12-12_rosa)",
+   "version": "0.1.2",
+   "commit": "62a2cccf23",
+   "date": "2026-12-12"
+  },
+  {
+   "id": "mod_index.packs:RoSA Project Evolved alone",
+   "place": "docs/MOD_INDEX.md, row \"RoSA Project Evolved alone\"",
+   "text_sha": "7b9c2da475ce",
+   "status": "in part",
+   "proof": "seen in game",
+   "evidence": "three hidden runs of a quick build on a 24 GB Mac, outside test save ('[mapsave] SAVE LOADED: all 28 blocks read'), only RoSA in the mods folder: the 2021 folder twice, the newer parts once; texture counts from texmod; pictures with and without the textures of Los Santos, San Fierro, Las Venturas and Angel Pine looked at; what gta3.img holds read from its directory (devlog 2026-12-12_launcher-texts)",
+   "version": "0.1.2",
+   "commit": "0abd6b14",
+   "date": "2026-12-12"
+  },
+  {
+   "id": "mod_index.packs:Character, weapon, UI, sound, vegetation parts",
+   "place": "docs/MOD_INDEX.md, row \"Character, weapon, UI, sound, vegetation parts\"",
+   "text_sha": "85ad8207df8d",
+   "status": "in part",
+   "proof": "seen in game",
+   "evidence": "hidden runs of an earlier round (pictures by day and night); not run again since",
+   "version": "0.1.2",
+   "commit": "d9de366ffd",
+   "date": "2026-12-12"
+  },
+  {
+   "id": "mod_index.packs:.asi plug-ins (about 35), .cleo plug-ins",
+   "place": "docs/MOD_INDEX.md, row \".asi plug-ins (about 35), .cleo plug-ins\"",
+   "text_sha": "0ce748ba8d38",
+   "status": "does not",
+   "proof": "read in code",
+   "evidence": "the installer leaves .asi / .cleo / .dll out; there is no PC code loader",
+   "version": "0.1.2",
+   "commit": "d9de366ffd",
+   "date": "2026-12-12"
+  },
+  {
+   "id": "mod_index.packs:CLEO scripts (190 files, 11 mods; 177 are one mod, Urbanize)",
+   "place": "docs/MOD_INDEX.md, row \"CLEO scripts (190 files, 11 mods; 177 are one mod, Urbanize)\"",
+   "text_sha": "fd092d41851b",
+   "status": "in part",
+   "proof": "seen in game",
+   "evidence": "hidden runs of the quick build of b1c9c461, outside test save: the pack's menu script with key and gamepad, pictures before / after looked at; the 10 script mods together and the whole installed pack (without RoSA), `cleo list` read; the Bayside lighthouse light seen in two pictures. The effect of Vinewood Sign, Flying Stuff and Faster Clothes Change was not seen.",
+   "version": "0.1.2",
+   "commit": "b1c9c461",
+   "date": "2026-12-12"
+  },
+  {
+   "id": "readme.platforms:macOS (Apple Silicon)",
+   "place": "README.md, row \"macOS (Apple Silicon)\"",
+   "text_sha": "2c26449a1afb",
+   "status": "works",
+   "proof": "reported by a player",
+   "evidence": "the author plays it daily on a MacBook Pro M5 Pro (README table, docs/MACOS.md); an agent did not re-check it for this record",
+   "version": "0.1.1",
+   "commit": "d3e22c62b4",
+   "date": "2026-12-12"
+  },
+  {
+   "id": "readme.platforms:Windows",
+   "place": "README.md, row \"Windows\"",
+   "text_sha": "9f18e61fc6b5",
+   "status": "works",
+   "proof": "reported by a player",
+   "evidence": "the author's RTX 5090 laptop, Direct3D 11 (README table); Vulkan and DLSS on Windows still need a named tester in tools/release_check.py's list",
+   "version": "0.1.1",
+   "commit": "d3e22c62b4",
+   "date": "2026-12-12"
+  },
+  {
+   "id": "readme.platforms:Android (arm64, Vulkan 1.3)",
+   "place": "README.md, row \"Android (arm64, Vulkan 1.3)\"",
+   "text_sha": "9ff0d9ec523e",
+   "status": "works",
+   "proof": "reported by a player",
+   "evidence": "the author's Snapdragon 8 Elite Gen 5 phone only (README table: 'only Snapdragon tested'); other chips not tested",
+   "version": "0.1.1",
+   "commit": "d3e22c62b4",
+   "date": "2026-12-12"
+  },
+  {
+   "id": "readme.platforms:iPhone and iPad",
+   "place": "README.md, row \"iPhone and iPad\"",
+   "text_sha": "325b7f7f55b9",
+   "status": "works",
+   "proof": "reported by a player",
+   "evidence": "the author's iPad with M4, built and signed by hand on a Mac (README table, docs/IOS.md); not distributed as an app",
+   "version": "0.1.1",
+   "commit": "d3e22c62b4",
+   "date": "2026-12-12"
+  },
+  {
+   "id": "readme.platforms:Linux",
+   "place": "README.md, row \"Linux\"",
+   "text_sha": "32da2e4c57dd",
+   "status": "in part",
+   "proof": "reported by a player",
+   "evidence": "Ubuntu 26.04 under WSL2 only (README table: 'less tested'); not a real Linux desktop",
+   "version": "0.1.1",
+   "commit": "d3e22c62b4",
+   "date": "2026-12-12"
+  },
+  {
+   "id": "readme.platforms:Linux on 64-bit ARM",
+   "place": "README.md, row \"Linux on 64-bit ARM\"",
+   "text_sha": "cd695fd7719f",
+   "status": "in part",
+   "proof": "seen in game",
+   "evidence": "ARM64 AppImage in a Debian 12 ARM64 container on an Apple Silicon Mac, software Vulkan: game built from the disc, hidden run from the outside test save, '[mapsave] SAVE LOADED', CJ on foot, picture looked at (docs/LINUX.md \"ARM64\"); no real ARM64 Linux device",
+   "version": "0.1.2",
+   "commit": "abf1150d15",
+   "date": "2026-12-14"
+  }
+ ]
+}

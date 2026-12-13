@@ -44,22 +44,23 @@ def run(work, env, name, script="", wait=1.5, demo=True):
 
 def demo_checks(work, env):
     base = run(work, env, "base")
-    f, m, p = lh.find_hit(base, "#mods-filter"), lh.find_hit(base, "#mods-more"), lh.find_hit(base, "#pack")
-    check(f is not None and m is not None and p is not None, "the page shows the filter button, the ... button and a pack row")
+    f, m, p = lh.find_hit(base, "#mods-filter"), lh.find_hit(base, "Install files..."), lh.find_hit(base, "#pack")
+    check(f is not None and m is not None and p is not None, "the page shows the filter button, Install files and a pack row")
     if not (f and m and p):
         return
     hits = run(work, env, "filters", lh.tap(*lh.center(f), 0.6))
     check(lh.find_hit(hits, "Done") is not None and lh.find_hit(hits, "Clear filters", enabled=False) is not None, "the filter button opens its panel")
-    hits = run(work, env, "more", lh.tap(*lh.center(m), 0.6))
-    check(all(lh.find_hit(hits, t) for t in ("Install files...", "Install a folder...", "Profile", "Boot log", "Refresh")),
-          "the ... button opens install, profile, boot log, refresh")
+    tabs = all(lh.find_hit(base, x) for x in ("Mods", "Mod packs", "Profile"))
+    check(tabs, "the top has the switch between Mods, Mod packs and Profile")
     opened = run(work, env, "pack", lh.tap(*lh.center(p), 0.6))
     parts = [h for h in lh.find_all(opened, "#row") if h.x > p.x + 8]
     check(len(parts) == 2 and not [h for h in lh.find_all(base, "#row") if h.x > p.x + 8], "a tap on the pack shows its 2 parts, indented")
     over = [h for h in base + opened if h.x < -0.5 or h.x + h.w > WIDTH + 0.5]
     check(not over, f"nothing past the {WIDTH} dp edge" + (f": {[(h.label, h.x, h.w) for h in over[:3]]}" if over else ""))
-    small = [h for h in base if h.label in ("#on", "#pack-on", "#row", "#pack", "#mods-filter", "#mods-more") and 0 < h.y and h.y + h.h < 690 and h.h < 47.5]
+    small = [h for h in base if h.label in ("#on", "#pack-on", "#row", "#pack", "#mods-filter", "Install files...", "#mods-folder") and 0 < h.y and h.y + h.h < 690 and h.h < 47.5]
     check(not small, "rows, switches and the top buttons are 48 dp or more" + (f": {[(h.label, h.h) for h in small[:3]]}" if small else ""))
+    end = run(work, env, "end", lh.join(*[lh.drag_script((180, 650), (180, 150), 0.3 + 1.1 * k) for k in range(4)]), wait=5.5)
+    check(all(lh.find_hit(end, x) for x in ("Enable all", "Disable all", "Boot log", "Mods guide")), "all on / off, the boot log and the guide are under the list")
     # down the list, a mod's page, back: the row where it was
     drag = lh.drag_script((180, 650), (180, 300), 0.3)
     scrolled = run(work, env, "scrolled", drag)

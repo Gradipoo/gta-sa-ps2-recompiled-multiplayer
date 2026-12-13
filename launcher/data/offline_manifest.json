@@ -344,6 +344,28 @@
     "macos"
    ],
    "required": true,
+   "marker": "include/rc_client.h",
+   "kind": "folder",
+   "group": "libs",
+   "needs": "Needed to build the game",
+   "id": "lib-rcheevos",
+   "title": "rcheevos v12.5.0 (RetroAchievements client)",
+   "why": "A library the build needs.",
+   "url": "https://github.com/RetroAchievements/rcheevos/archive/refs/tags/v12.5.0.zip",
+   "filename": "rcheevos-12.5.0.zip",
+   "targetDir": "{root}/deps/rcheevos",
+   "extractSteps": "Unpack it and move the contents of its inner folder here."
+  },
+  {
+   "sha256": "",
+   "size": 0,
+   "approx": false,
+   "platforms": [
+    "windows",
+    "linux",
+    "macos"
+   ],
+   "required": true,
    "marker": "CMakeLists.txt",
    "kind": "folder",
    "group": "libs",
@@ -381,13 +403,14 @@
    "size": 0,
    "approx": false,
    "platforms": [
-    "macos"
+    "macos",
+    "linux-aarch64"
    ],
    "required": true,
    "marker": "sse2neon.h",
    "kind": "folder",
    "group": "libs",
-   "needs": "Needed on macOS",
+   "needs": "Needed to build the game",
    "id": "lib-sse2neon",
    "title": "sse2neon v1.9.1",
    "why": "A library the build needs.",
@@ -559,6 +582,106 @@
     "windows"
    ],
    "required": false
+  },
+  {
+   "sha256": "",
+   "size": 0,
+   "approx": false,
+   "platforms": [
+    "windows"
+   ],
+   "required": false,
+   "marker": "CMakeLists.txt",
+   "kind": "folder",
+   "group": "libs",
+   "needs": "Only for the Vulkan renderer on Windows",
+   "id": "vulkan-windows-headers",
+   "title": "VulkanHeaders vulkan-sdk-1.4.350.1",
+   "why": "Only if you choose Vulkan as the renderer (Settings > Graphics). Direct3D 11 does not need it.",
+   "url": "https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/vulkan-sdk-1.4.350.1.zip",
+   "filename": "Vulkan-Headers-vulkan-sdk-1.4.350.1.zip",
+   "targetDir": "{root}/deps/VulkanHeaders",
+   "extractSteps": "Unpack it and move the contents of its inner folder here."
+  },
+  {
+   "sha256": "",
+   "size": 0,
+   "approx": false,
+   "platforms": [
+    "windows"
+   ],
+   "required": false,
+   "marker": "volk.h",
+   "kind": "folder",
+   "group": "libs",
+   "needs": "Only for the Vulkan renderer on Windows",
+   "id": "vulkan-windows-volk",
+   "title": "volk vulkan-sdk-1.4.350.1",
+   "why": "Only if you choose Vulkan as the renderer (Settings > Graphics). Direct3D 11 does not need it.",
+   "url": "https://github.com/zeux/volk/archive/refs/tags/vulkan-sdk-1.4.350.1.zip",
+   "filename": "volk-vulkan-sdk-1.4.350.1.zip",
+   "targetDir": "{root}/deps/volk",
+   "extractSteps": "Unpack it and move the contents of its inner folder here."
+  },
+  {
+   "sha256": "",
+   "size": 0,
+   "approx": false,
+   "platforms": [
+    "windows"
+   ],
+   "required": false,
+   "marker": "include/vk_mem_alloc.h",
+   "kind": "folder",
+   "group": "libs",
+   "needs": "Only for the Vulkan renderer on Windows",
+   "id": "vulkan-windows-vma",
+   "title": "VulkanMemoryAllocator v3.3.0",
+   "why": "Only if you choose Vulkan as the renderer (Settings > Graphics). Direct3D 11 does not need it.",
+   "url": "https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/archive/refs/tags/v3.3.0.zip",
+   "filename": "VulkanMemoryAllocator-3.3.0.zip",
+   "targetDir": "{root}/deps/VulkanMemoryAllocator",
+   "extractSteps": "Unpack it and move the contents of its inner folder here."
+  },
+  {
+   "sha256": "",
+   "size": 0,
+   "approx": false,
+   "platforms": [
+    "windows"
+   ],
+   "required": false,
+   "marker": "CMakeLists.txt",
+   "kind": "folder",
+   "group": "libs",
+   "needs": "Only for the Vulkan renderer on Windows",
+   "id": "vulkan-windows-glslang",
+   "title": "glslang vulkan-sdk-1.4.350.1",
+   "why": "Only if you choose Vulkan as the renderer (Settings > Graphics). Direct3D 11 does not need it.",
+   "url": "https://github.com/KhronosGroup/glslang/archive/refs/tags/vulkan-sdk-1.4.350.1.zip",
+   "filename": "glslang-vulkan-sdk-1.4.350.1.zip",
+   "targetDir": "{root}/deps/glslang",
+   "extractSteps": "Unpack it and move the contents of its inner folder here."
+  },
+  {
+   "sha256": "",
+   "size": 0,
+   "approx": false,
+   "platforms": [
+    "windows"
+   ],
+   "required": false,
+   "marker": "CMakeLists.txt",
+   "kind": "folder",
+   "group": "libs",
+   "needs": "Only for the Vulkan renderer on Windows",
+   "id": "vulkan-windows-spirv-cross",
+   "title": "spirv_cross vulkan-sdk-1.4.350.1",
+   "why": "Only if you choose Vulkan as the renderer (Settings > Graphics). Direct3D 11 does not need it.",
+   "url": "https://github.com/KhronosGroup/SPIRV-Cross/archive/refs/tags/vulkan-sdk-1.4.350.1.zip",
+   "filename": "SPIRV-Cross-vulkan-sdk-1.4.350.1.zip",
+   "targetDir": "{root}/deps/spirv_cross",
+   "extractSteps": "Unpack it and move the contents of its inner folder here."
   },
   {
    "sha256": "",
@@ -755,6 +878,28 @@
    "why": "A library the build needs.",
    "url": "https://github.com/madler/zlib/archive/51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf.zip",
    "filename": "zlib-51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf.zip",
+   "targetDir": "{android}/deps",
+   "extractSteps": "Unzip it here and keep the folder it makes."
+  },
+  {
+   "sha256": "",
+   "size": 0,
+   "approx": false,
+   "platforms": [
+    "windows",
+    "macos",
+    "linux"
+   ],
+   "required": false,
+   "marker": "rcheevos-1433173220a7/.sa-commit",
+   "kind": "folder",
+   "group": "phone",
+   "needs": "Only for building the Android app",
+   "id": "android-rcheevos",
+   "title": "rcheevos v12.5.0 (Android source)",
+   "why": "A library the build needs.",
+   "url": "https://github.com/RetroAchievements/rcheevos/archive/1433173220a7eaede6a9ed7a18e94117be1821e0.zip",
+   "filename": "rcheevos-1433173220a7eaede6a9ed7a18e94117be1821e0.zip",
    "targetDir": "{android}/deps",
    "extractSteps": "Unzip it here and keep the folder it makes."
   },

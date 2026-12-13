@@ -2,6 +2,7 @@
 // picture, touch mode).
 #include "ui/menu_fit.h"
 
+#include "platform/second_screen.h" // [sa] no game picture there to sit under
 #include "util/env.h"
 #include "util/settings_rows.h"
 
@@ -86,5 +87,5 @@ namespace ui::menufit
         return s;
     }
 
-    Box placeNow(float fs) { return placeFor(screenNow(), fs, sheetOn()); }
+    Box placeNow(float fs) { return placeFor(screenNow(), fs, sheetOn() && !platform::second::inScope()); }
 }

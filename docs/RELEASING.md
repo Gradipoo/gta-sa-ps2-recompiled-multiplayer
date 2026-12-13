@@ -7,8 +7,8 @@ made by the player from their own disc.
 
 Uploading and publishing are manual steps. No script here pushes, tags or uploads anything.
 
-0.1.0 ships the source and the Android APK only (with the FFmpeg and libdwarf sources): no dmg and no Windows or Linux
-launcher folder, so sections 3 and 4 do not apply to it. Players start the launcher with the `Start setup` scripts.
+Since 0.1.2 a release has the files under "What the packages carry" below. The dmg and the launcher folders (sections 3 and 4) are
+possible but not published: players start the launcher with the `Start setup` scripts or the AppImage.
 
 ## What a release contains
 
@@ -17,7 +17,9 @@ launcher folder, so sections 3 and 4 do not apply to it. Players start the launc
 | macOS | `GTASALauncher-<version>.dmg` + `.sha256` | `tools/package_mac.py` | opens the launcher, gives it a disc; the game is built on their Mac |
 | Windows | a folder to zip: `GTASALauncher.exe` + `source/` | `tools/build.py --launcher --bundle-source` | installs Python 3, gives the launcher a disc |
 | Linux | a folder to zip: `GTASALauncher` + `source/` | the same, on Linux | installs the packages the launcher asks for, gives it a disc |
-| Android | `GTASARecompiled-release.apk` (optionally `.aab`) | `tools/android.py build --release` | installs it, makes the game pack from their disc on a computer |
+| Linux, no compiler (Steam Deck) | `GTA-SA-PS2-Recompiled-<version>-Linux-x64.AppImage` + `.sha256` | `tools/package_appimage.py` (below) | gives it a disc; nothing is installed. Not yet tried on a real Deck |
+| Linux on 64-bit ARM, no compiler | `GTA-SA-PS2-Recompiled-<version>-Linux-arm64.AppImage` + `.sha256` | the same, on an ARM64 machine | the same. Not yet tried on a real device |
+| Android | `GTASARecompiled-release.apk` (optionally `.aab`) | `tools/android.py build --release` | installs it, makes the game pack from their disc, on the phone or a computer |
 | iPhone / iPad | none | `tools/ios.py` (docs/IOS.md) | builds it themselves on a Mac with Xcode and their own Apple ID |
 | Source | a git tag | `git tag` | everything above, from a clone |
 
@@ -36,6 +38,26 @@ update check compares against it, the Windows exe's version information), the dm
    (`update::kRepoOwner`, `kRepoName`); change them there if the repository moves.
 4. Publish the GitHub release for the tag (a draft or pre-release is not offered) and list the **checksum of the source
    tarball** in it (next section).
+
+### What the release notes and `NEWS` must carry (the apps read them)
+
+1. **`NEWS`** (repository root, next to `VERSION`): one line `X.Y.Z: one sentence` (8 to 130 characters, because it stands under the name on a phone; no `;`, `"` or backslash)
+   for the version you are releasing. It is the "New in X.Y.Z" line players see once after updating, offline, and it ships with the
+   build (the Android app compiles it in). Change it in the same commit as `VERSION`; `python3 tools/update_check.py` fails when it is
+   for another version.
+2. **The release notes start with a line `New in X.Y.Z: the same sentence`.** It is the banner's sentence (without it the banner
+   shows the first line of the notes).
+3. **Machine-readable lines** (anywhere in the notes; bullets, bold and back quotes are ignored, the key's case does not matter):
+   - `APK: X.Y.Z` the version of the APK attached (its `versionName`). **Always write it when an APK is attached**, also when it is
+     unchanged (`APK: 0.1.0`): the phone offers an update only when this version is newer than the installed app, and says
+     nothing without the line. A release with no APK: leave the line out.
+   - `Pack interface: <id>` the 16 hex characters of `sa_pack_abi.txt` in the runtime build folder of the APK (`tools/phone.py` also reads it from the APK itself) (what the app compares to call a
+     pack old; `pack_abi` of a pack's `pack.json`). With it phones with a pack are told whether it has to be made again; without it
+     nothing is said. With it the update note says "Your game pack still works with this update" when the installed pack has the
+     same interface id, and "has to be made again" when it has not (the commit never matters). `Pack revision: <N>` (optional; the
+     value of `MIN_REVISION` in `tools/pack_content.py` when it was raised) says that packs made with a lower revision no longer
+     work: leave it out when it is 0. State the interface id in every release that attaches an APK, also when it is unchanged.
+   - the checksum line, below.
 
 ### The source checksum (what "Update" in the launcher checks)
 
@@ -82,16 +104,23 @@ Run all of these on the machine that makes the release and fix anything red befo
 | `GTASALauncher --self-test` | the launcher's own checks: repository, tools, disc check, the packaging guard, renderer and fonts offscreen |
 | `python3 tools/launcher_touch_check.py` | the phone layout: a drag scrolls and flicks, a tap opens a tab or a mod, the keyboard makes room, Home's cards fit every size |
 | `python3 tools/launcher_mods_touch_check.py` | the phone's Mods page driven by a scripted finger: install, switch, remove, with results read from disk |
-| `python3 tools/launcher_mods_mobile_check.py` | the phone's Mods page at 360 dp: one search row, the filter / ... panels, packs as group rows (one switch for all parts), 48 dp targets, the list keeps its place after a mod's page |
+| `python3 tools/launcher_mods_mobile_check.py` | the phone's Mods page at 360 dp: the three tabs, one search row, the filter panel, packs as group rows (one switch for all parts), 48 dp targets, the list keeps its place after a mod's page |
+| `python3 tools/playtime_check.py --exe build/sa --iso DISC --data DATA` | one hidden game: the time played is written while it runs and when it ends, never by a test run; the report's own commands answer |
 | `python3 tools/launcher_mod_profiles_check.py` | the desktop Mods page's profile bar clicked in a real run: New, Switch, Undo, Save, Rename, Delete, Export, Import, with results read from disk |
 | `python3 tools/launcher_rotate_check.py` | turning and resizing: portrait, landscape, tablet, fold open and closed; the frame of a change equals the settled picture, nothing is lost |
 | `python3 tools/launcher_render_check.py` | the renderers: the offscreen picture is deterministic at any size; the Vulkan renderer compiles for Android, the Metal one for the iOS SDKs |
 | `python3 tools/launcher_sdl3_check.py` | the SDL3 backend draws the same pictures as the native one, builds without warnings, and the phone files compile for Android and iOS |
 | `python3 tools/pack_status_check.py` | the game pack's status, import and refusals on generated packs (streaming inflater included) |
+| `python3 tools/pack_abi_check.py` | the pack interface id is still the released one: the phones' existing game packs open (also a gate) |
+| `python3 tools/table_layout_check.py` | the app's host code is compiled with the addresses the recompiler moved the game's tables to: the numbers without generated code, `sa_wideids.h`, and the real compile commands of every tree in `build/` (Android runtime and pack, iOS, desktop). Run it after the phone builds |
+| `python3 tools/android_arch_check.py` | every `.so` of the Android build (`build/android/jniLibs`, an `.apk`, a `.sapack`) disassembled with the NDK's `llvm-objdump`: no ARMv8.1+ instruction outside the outline-atomics helpers, so a Snapdragon 662 / 680 runs it (`--self-test` needs no build) |
 | `python3 tools/mods_parity_check.py` | the launcher's C++ mod installer gives the same answers and folder trees as `tools/mods.py` |
 | `python3 tools/saves_native_check.py` | the launcher's C++ saves code: import (raw save, folder, zip, .psu, .max when real samples are at `SA_MAX_SAMPLES`, memory card image), export (the card as a zip or a memory card image, one save as a zip or .psu; the card image is read back by `tools/ps2card_parse.py`), backup and restore on scratch folders; `tools/backup.py` reads the same backups |
 | `python3 tools/saves_launcher_check.py` | the Saves page's import, per-save export and memory card image buttons in the real launcher (a screenshot run) |
 | `python3 tools/mod_install_check.py` | the phone mod installer: zip slip, links, size limits, layouts, enable / disable, remove |
+| `python3 tools/mods_crash_check.py` | both mod installers stopped, failed or cancelled at every step: no mod is lost, nothing half installed stays |
+| `python3 tools/unarc_check.py --fuzz 20000` | the built-in `.7z` / `.rar` reader: every method, what it refuses, the phone's installer, broken archives |
+| `python3 tools/mods_space_check.py` | `.7z` / `.rar` on a full disk (a small disk image on a Mac), names in other alphabets |
 | `python3 tools/ios_launcher_check.py [--run --disc ISO]` | the launcher as the iOS static library builds and exports only its two C entry points; with `--run` it starts in a throwaway simulator, finds the disc and hands over |
 | `python3 tools/android.py launcher-check` | `libsa_launcher.so` compiles and links for arm64 with the NDK |
 | `python3 tools/android.py device-check` / `mods-check` / `touch-check` | the Android device check's verdicts, the mod installer and the touch layout, on the computer's JVM and compiler |
@@ -109,10 +138,10 @@ The mod and touch checks use only scratch folders. Nothing opens a window; the g
 
 ### The merge gates (one command)
 
-`sh tools/hooks/pre-merge-gates.sh` runs the fast, game-free gates in parallel and prints one line per gate (the output of
+`sh tools/hooks/pre-merge-gates.sh --set merge` runs every gate in parallel and prints one line per gate (the output of
 a failing one). `--list` names them; `SA_GATES_SKIP="unittest shaders"` leaves some out, `SA_GATES_ONLY="docs i18n"` runs
 only those. `python3 tools/install_hooks.py <checkout>` installs it as the pre-commit and pre-merge-commit hook. Run it
-before every release step; all ten must pass:
+before every release step; all must pass (without `--set merge` only the fast commit set runs):
 
 | Gate | Command | What it proves |
 |---|---|---|
@@ -140,20 +169,41 @@ ones start the game hidden and need a built game and your own disc.
 | `tools/f2_layout_check.py`, `tools/menu_fit_check.py`, `tools/ui_audit.py` | every setting has a place in the F2 layout; menu rows fit; no clipped text or empty help |
 | `tools/modmgr_meta_check.py`, `modmgr_category_check.py`, `modmgr_detail_check.py`, `modmgr_group_check.py`, `modmgr_verdict_check.py`, `modsettings_check.py`, `modprofiles_check.py`, `mod_meta_check.py` | the mod manager: categories, "what it does" page, pack groups, verdict chips, per-mod settings, profiles (the launcher's C++ model against `tools/mod_profiles.py`) |
 | `tools/mods_phase2_live.py`, `modplaces_live.py`, `modplaces_groups_live.py`, `mods_hotswap_check.py`, `mods_livemove_check.py` | packs, in-game profiles and per-mod settings; the Mod places page; car mods turned on and off while playing |
-| `tools/datafiles_check.py`, `tools/datafiles_live.py`, `tools/cleo_memshim_check.py`, `tools/cleo_memshim_live.py`, `tools/lua_hud_check.py`, `tools/lua_api05_live.py` | PC data files a mod ships, the CLEO memory shim, the Lua HUD and Lua API 0.5 |
+| `tools/mods_txdfile_check.py`, `tools/mods_txdfile_live.py` | a map mod's IDE lines that name a texture dictionary the game has no file for do not stop the boot |
+| `tools/mods_iplfiles_live.py` | map mods that add more IPL files than the game's tables hold do not break its memory |
+| `tools/datafiles_check.py`, `tools/datafiles_live.py`, `tools/cleo_memshim_check.py`, `tools/cleo_memshim_live.py`, `tools/cleo_holds_live.py`, `tools/lua_hud_check.py`, `tools/lua_api05_live.py` | PC data files a mod ships, the CLEO memory shim, the Lua HUD and Lua API 0.5 |
 | `tools/framegen_pace_check.py`, `metalfx_framegen_check.py`, `interp_pair_check.py`, `framegen_check.py`, `motion_check.py`, `jitter_check.py` | frame generation pacing and pairing, MetalFX, the temporal upscaler's motion vectors and jitter sign (`docs/UPSCALING.md`) |
 | `tools/guest_bounds_check.py`, `env_override_check.py`, `env_switch_check.py`, `carlogic_check.py`, `mousecap_check.py` | guest memory bounds never wrap, `env.txt` overrides, the environment rules, car logic, mouse capture |
-| `tools/launcher_disc_check.py`, `launcher_graphics_check.py`, `launcher_media_check.py`, `launcher_mobile_page_check.py`, `launcher_offline_check.py`, `launcher_report_check.py`, `launcher_tasklog_check.py` | the launcher's disc, Graphics, Media, Mobile, Manual setup, Report and task-log pages, headless |
+| `tools/launcher_disc_check.py`, `launcher_graphics_check.py`, `launcher_media_check.py`, `launcher_mobile_page_check.py`, `launcher_offline_check.py`, `launcher_packs_check.py`, `launcher_report_check.py`, `launcher_tasklog_check.py` | the launcher's disc, Graphics, Media, Mobile, Manual setup, Report and task-log pages, headless |
 | `tools/debug_bundle_check.py`, `debug_platform_check.py`, `check_inputs_hash.py`, `android_tools_check.py` | the debug bundle and device report, the game input hash and the doctor's stale answer, the Android tools without a phone |
 | `tools/aimbar_check.py`, `camfeel_check.py`, `dbgoverlay_check.py`, `glyphs_check.py`, `game_rotate_check.py`, `mem_soak.py` | hidden: the aim health bar, the mouse camera's feel, the F3 overlay pages, button prompts, live window rotation, memory plateau |
-| `tools/hudplace_check.py`, `overlaymath_check.py`, `pad_assign_check.py`, `toolkeys_check.py`, `wheel_decode_check.py`, `ped_pose_check.py`, `sfxmod_remap_check.py` | headless: HUD block and minimap corners, the F3 target pick, which controller is player 1 / 2, the tool keys and menu input lock, the mouse wheel decode, PC ped posing, PC to console sound numbering |
-| `tools/perf_check.py`, `upscale_check.py`, `framegen_window_check.py`, `heathaze_check.py`, `weaponwheel_check.py`, `rig_gamethread_check.py`, `toolkeys_live.py`, `touch_menus_live.py`, `unified_menu_live.py` | hidden (`framegen_window_check.py` opens a window): render time against this machine's baseline, every upscaler, windowed frame generation, the heat haze, the weapon wheel, the debug rig on the game thread, the tool keys, touch in the menus, the unified menu |
+| `tools/hudplace_check.py`, `screen2_layout_check.py`, `overlaymath_check.py`, `pad_assign_check.py`, `toolkeys_check.py`, `wheel_decode_check.py`, `ped_pose_check.py`, `sfxmod_remap_check.py` | headless: HUD block and minimap corners, the F3 target pick, which controller is player 1 / 2, the tool keys and menu input lock, the mouse wheel decode, PC ped posing, PC to console sound numbering |
+| `tools/perf_check.py`, `upscale_check.py`, `framegen_window_check.py`, `heathaze_check.py`, `crt_check.py`, `weaponwheel_check.py`, `rig_gamethread_check.py`, `toolkeys_live.py`, `touch_menus_live.py`, `unified_menu_live.py` | hidden (`framegen_window_check.py` opens a window): render time against this machine's baseline, every upscaler, windowed frame generation, the heat haze, the CRT filter, the weapon wheel, the debug rig on the game thread, the tool keys, touch in the menus, the unified menu |
 | `tools/cooling_check.py` | headless: the rules of "30 fps when hot" on Android |
+| `tools/net_check.py`, `tools/net_live_check.py` | multiplayer ([MULTIPLAYER.md](MULTIPLAYER.md)): the first headless (packets, sessions on 127.0.0.1, a bad line), the second with two to four hidden games that must see each other move |
 | `tools/register_split_check.py DIR_A DIR_B` | two trees of generated code register the same functions (after a regeneration) |
 
 Before tagging, also look at the tree itself: `git ls-files` must hold no disc image, executable, generated code, media of
 the game, keystore, package or `.env`; a search of it for tokens, e-mail addresses, absolute home paths and internal
 host names must come back empty (apart from upstream author headers in `third_party/`).
+
+### The final check: `tools/release_check.py`
+
+One command for the final state; it runs everything and **refuses** (exit 1, a clear line per failed check) when:
+the tree is not clean; the game, or the launcher / APK / pack you pass (`--launcher`, `--apk`, `--pack`) was not built from
+this tree (`tools/freshness.py`; a binary with no stamp counts as stale: build it again); the generated code is stale; any
+merge gate (`tools/run_gates.py --set merge`) failed, timed out or was skipped; a live check (hidden game runs with a
+timeout, `LIVE_CHECKS`) failed, timed out or did not run; `VERSION`, `NEWS` and the release notes (`--notes FILE`: first line
+`New in X.Y.Z: <the NEWS sentence>`, and `APK: X.Y.Z` when an APK is attached) disagree. It uploads, pushes and tags nothing.
+
+```sh
+python3 tools/release_check.py --apk build/android/out/GTASARecompiled-release.apk --notes release-notes.md
+```
+
+It writes `build/release_check.json`: commit, date, machine, every check as passed / failed / NOT RUN with its reason, and
+the things only a person can test: Windows Vulkan, Windows DirectX, a real phone, a Steam Deck, a real achievements account.
+A person types the tester's name and the date into `build/release_manual.json` (`--manual-template` shows the format; a program
+never fills it in). Without them an item is **not tested**, and the notes must say so (section 7).
 
 ## 3. macOS
 
@@ -194,6 +244,71 @@ Zip `build/launcher-dist/`. Run `GTASALauncher --self-test` from the unzipped co
 on the copy of the source too). The Windows exe is not code signed here, so SmartScreen will warn; say so in the release
 notes. Do section 7 on each package before it is published.
 
+### The Linux AppImage (Steam Deck and other Linux)
+
+A computer without a compiler (SteamOS: read-only system, no development files) builds the game with the tools the image
+carries ([LINUX.md](LINUX.md) "AppImage"). It is made on an x86-64 Linux machine or container with `patchelf` and
+`squashfs-tools` (Debian: `apt install python3 patchelf squashfs-tools zstd`); the versions and SHA-256 of everything in it are
+pinned in `tools/appimage/lock.json`, so the same inputs give the same image.
+
+```sh
+python3 tools/deps.py fetch /scratch/deps --platform appimage     # the libraries' sources the image carries (needs git)
+python3 tools/package_appimage.py build --deps /scratch/deps
+```
+
+The ARM64 image is made the same way on an ARM64 Linux machine or container (Docker on an Apple Silicon Mac runs one at full
+speed), with that machine's own libraries and lock file, `tools/appimage/lock-aarch64.json`:
+
+```sh
+python3 tools/deps.py fetch /scratch/deps-arm64 --platform appimage-arm64
+python3 tools/package_appimage.py build --deps /scratch/deps-arm64     # ...-Linux-arm64.AppImage
+```
+
+The processor is this machine's unless `--arch x86_64` or `--arch aarch64` says otherwise; `build` cannot compile the launcher for the
+other one, so there it wants `--launcher EXE`. In a container, work in its own file system or a Docker volume: a folder shared from a
+Mac ignores upper and lower case, and the sysroot has header names that differ in nothing else.
+
+It writes `GTA-SA-PS2-Recompiled-<version>-Linux-x64.AppImage` and its `.sha256` into `build/appimage/` and runs the
+packaging guard over the folder first (no disc image, `SLUS_209.46`, generated code or memory card may be in it: the build
+stops). It compiles the launcher with the image's own tools and puts it in (about a minute on a fast PC; `--launcher EXE` takes
+one made that way before). Never publish an image made with `--no-launcher`: its first start compiles the launcher for minutes with
+no window, and a player takes that for a launcher that does not start. **For RecompLauncher the AppImage is the
+only Linux file.** RecompLauncher takes an AppImage first and a Linux tarball when the image can't be unpacked, and expects both
+to be the same folder; `tools/package_recomplauncher.py`'s tarball has no build tools in it, so on a Steam Deck it stops at the
+missing compiler (what players met with 0.1.1's zip). So never upload it as `-Linux-x64`. For players who compile with their
+own tools, upload the source zip as `GTA-SA-PS2-Recompiled-<version>-Linux-source.zip`: RecompLauncher never takes a file with `source` in
+its name. RecompLauncher reads `/recomplauncher.json` from the image (the repository's,
+with the AppImage as the program). `python3 tools/package_appimage.py lock --arch x86_64` makes `tools/appimage/lock.json` again (`--arch aarch64`: `lock-aarch64.json`) from
+the projects' package indexes (newer point releases, a newer snapshot): review the diff, then build and test it
+(`python3 tools/appimage_check.py`, needs Docker). The image has not been tried on a real Steam Deck: section 7 below and
+LINUX.md list what to try.
+
+### What the packages carry
+
+| File | Made by | Size | What its first setup still downloads |
+|---|---|---|---|
+| `...-macOS.zip` | `tools/package_bundle.py macos` | 39 MB | nothing, apart from Apple's Command Line Tools when they are missing |
+| `...-Linux-source.zip` | `tools/package_bundle.py linux` | 27 MB | the distribution's compiler and development packages |
+| the AppImages (x64 and ARM64) | above | about 170 MB each | nothing |
+| the Windows files | `tools/package_recomplauncher.py` | 8 MB | everything: nothing is packed for Windows |
+| the APK, with `SA_PHONE_TOOLS=1` | section 5 | about 75 MB | nothing |
+
+```sh
+python3 tools/package_bundle.py macos             # build/bundle-dist/GTA-SA-PS2-Recompiled-<version>-macOS.zip, from HEAD (--ref for a tag)
+python3 tools/package_bundle.py linux
+python3 tools/bundle_check.py --package build/bundle-dist/GTA-SA-PS2-Recompiled-<version>-macOS.zip     # minutes, no disc needed
+```
+
+The zip is the source plus a folder `bundled/`: CMake, Ninja and the sources of the libraries, one `.tar.xz` each. The build looks there
+first (`tools/bundled.py`) and checks every item against `tools/bundled_lock.json`; what is missing, damaged or of another version
+is downloaded as from a clone. Deleting the folder is always safe. An update from inside the launcher keeps it and
+fetches only the items whose version changed. The check builds the launcher, the shader compilers, FFmpeg and the recompiler from
+the package with every proxy closed, a Git that fails and no CMake or Ninja.
+
+The originals come from the addresses the build itself uses and are kept in `build/bundle-cache/`. After a version of a tool or
+library changed, run `python3 tools/package_bundle.py lock` and commit the lock; the packager refuses an old one. `list` prints what is
+carried and what is not.
+
 ## 5. Android
 
 ```sh
@@ -207,6 +322,18 @@ The first build compiles the NDK libraries and FFmpeg for arm64 (a few minutes o
 later ones only what changed. The build refuses to ship generated code: it scans `libmain.so` and stops if any is in it.
 `build --release` never creates a key and stops when there is none; `--allow-debug-key` signs with the debug key and the
 version name ends in `-debugsigned`: never publish that one.
+
+**With the phone's compiler inside** (nothing to download on the phone, about 46 MB more):
+
+```sh
+python3 tools/phonebuild/pack_tools.py pack           # once, about 5 minutes: build/android/phone-tools/
+python3 tools/phone_tools_check.py                    # the packed file is complete
+SA_PHONE_TOOLS=1 python3 tools/android.py build --release
+```
+
+Termux removes old packages from its server within days, so **keep `build/android/phone-tools/deb/`** (or the folder
+`SA_PHONE_TOOLS_CACHE` names): without it the pinned versions can't be had again. `pack_tools.py lock` pins the current ones instead;
+build a pack on a phone with them before you release. `lgpl-sources/` then also holds libiconv's source: attach all three files.
 
 Everything is pinned (`tools/android_pins.py`: sources by commit, Gradle and FFmpeg by SHA-256; `python3
 tools/android_pins.py --check` compares the tags with the commits). `python3 tools/deps.py fetch DIR --platform android` +
@@ -267,6 +394,7 @@ machine that never built the project, and written down in the release notes as d
    after 7 days. Check an iPad too.
 7. **Rotation** on a phone and a foldable: the launcher turns with the device and keeps its page, scroll and typed text; on
    the iPhone, Play from upright must turn the game to landscape.
-8. **A Windows PC and a Linux PC**: the launcher starts, finds the disc, builds, plays.
+8. **A Windows PC and a Linux PC**: the launcher starts, finds the disc, builds, plays. **A Steam Deck** (and a Linux PC
+   without a compiler) with the AppImage: LINUX.md "What to try on a real Steam Deck".
 9. **The release notes** say what was tested and on which device, and that the game, a disc and any game pack come from
    the player.

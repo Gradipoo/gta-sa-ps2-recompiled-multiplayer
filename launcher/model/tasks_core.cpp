@@ -3,6 +3,7 @@
 // readings of the mods folder. It never builds a command line: that is tasks_tools.cpp (the Python tools), which the
 // phones' launcher does not have.
 #include "tasks.h"
+#include "util/playtime.h"
 #include "util/env.h"
 #include "util/str.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "tasks_internal.h"
@@ -10,11 +11,16 @@
 #include "core/i18n.h"
 #include "documents.h"
 #include "os.h"
+#include "phone_home.h"
+#include "phone_hooks.h"
 #include "system.h"
 #include "modlog.h"
 #include "offline.h"
 #include "readiness.h"
 #include "disc/iso_image.h"
+#include "game/sa_toolkeys_core.h"
+#include "platform/key_name.h"
+#include "settings/profiles.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -99,8 +105,14 @@ namespace launcher
                  TR_NOOP("Choose your disc, then build again.")}},
             {"cpu_unsupported", {TR_NOOP("This processor is too old for the game"),
                  TR_NOOP("The game needs a newer processor (SSE4.2 or Apple Silicon).")}},
+#ifdef __ANDROID__
+            // the phone's own build (the recompiler and the compiler run on the phone): issues #13 and #15, a Cortex-A53 / A73 phone
+            {"illegal_instruction", {TR_NOOP("A program used an instruction this phone's processor doesn't have"),
+                 TR_NOOP("Update the app to the newest version and try again: older versions were built for newer phones only. If it stops the same way, make a report from the Logs page.")}},
+#else
             {"illegal_instruction", {TR_NOOP("A program used an instruction this processor doesn't have"),
                  TR_NOOP("Build again so it matches this computer's processor.")}},
+#endif
             {"python_failed", {TR_NOOP("A tool couldn't run"),
                  TR_NOOP("Python stopped with an error. Open the log.")}},
             {"build_dir_refused", {TR_NOOP("You can't use that folder"),
@@ -128,6 +140,8 @@ namespace launcher
             {"device_no_permissions", {TR_NOOP("This computer may not use the phone"),
                  TR_NOOP("Choose File transfer on the phone, then try again.")}},
             {"stale_generated", {TR_NOOP("The game's code is out of date"),
+                 TR_NOOP("Your game code is out of date. Prepare the game pack again.")}},
+            {"table_layout", {TR_NOOP("The game's code is out of date"), // the game's tables elsewhere than the app has them
                  TR_NOOP("Your game code is out of date. Prepare the game pack again.")}},
             {"no_space", {TR_NOOP("Not enough free space"),
                  TR_NOOP("Free some space on the computer or phone, then try again.")}},
@@ -249,6 +263,11 @@ namespace launcher
             if (gameExit > 128 && gameExit < 128 + 32)
             {
                 const int sig = gameExit - 128;
+#ifdef __ANDROID__
+                // the game on a phone: its code (the app, or a pack made for newer phones) uses an instruction this processor lacks
+                if (sig == 4)
+                    return textIn(translated, TR_NOOP("The game stopped on an instruction this phone's processor doesn't have. Update the app and try again. If it stops the same way, make a report from the Logs page."), {});
+#endif
                 const char *what = sig == 11 ? TR_NOOP("segmentation fault") : sig == 4 ? TR_NOOP("illegal instruction: built for a newer processor?")
                                  : sig == 6  ? TR_NOOP("aborted") : sig == 10 || sig == 7 ? TR_NOOP("bus error") : sig == 8 ? TR_NOOP("arithmetic error")
                                  : sig == 9  ? TR_NOOP("killed: out of memory?") : nullptr;
@@ -328,7 +347,7 @@ namespace launcher
                     break;
                 }
         // a phone's app carries no source and builds nothing: it is the game's own folder (SA_APP_DIR: the iOS app's
-        // Documents, where sa.ini lives) and no tools, so no source is not an error there
+        // Documents, the Android app's private files/, where sa.ini lives) and no tools, so no source is not an error there
         const bool standalone = root.empty() && bundledSource.empty() && !caps().runsTools;
         if (root.empty() && bundledSource.empty() && !standalone)
         {
@@ -342,7 +361,10 @@ namespace launcher
             const char *appDir = std::getenv("SA_APP_DIR");
             paths = sa_home::Paths();
             paths.mode = "legacy"; // sa.ini next to the game, the saves where the game puts them (no data home)
-            paths.build = paths.home = appDir && *appDir ? pathFrom(appDir) : knownFolder(Folder::Documents);
+            const fs::path own = os::kAndroid ? knownFolder(Folder::LocalAppData) : knownFolder(Folder::Documents); // the game's folder (SAActivity: SA_APP_DIR)
+            paths.build = paths.home = appDir && *appDir ? pathFrom(appDir) : own;
+            if (os::kAndroid)
+                phonehome::bringOver(knownFolder(Folder::Documents), paths.build);
         }
         else
             paths = sa_home::resolve(root);
@@ -510,6 +532,26 @@ namespace launcher
         toastTime = now < 0 ? m_now : now;
     }
 
+    void App::finishUpdateCheck(int status, const std::string &body)
+    {
+        updateResult = m_updateAsked == update::Channel::Main
+                           ? update::evaluateMain(status, body, sourceCommit)
+                           : update::evaluate(status, body, update::parseVersion(installedVersionText()), settings.updatePrerelease);
+        updateState = update::afterCheck(updateState, int64_t(std::time(nullptr)), updateResult);
+        updateState.lastChannel = update::channelText(m_updateAsked);
+        if (!keepSettings)
+            update::saveState(gameBuild() / "update_check.json", updateState);
+        updateChecking = false;
+        updateChecked = true;
+        switch (updateResult.outcome)
+        {
+        case update::Outcome::Available: updateStatus = trf("Update available: {0}", {updateResult.release.tag}); break;
+        case update::Outcome::UpToDate: updateStatus = tr("You're up to date"); break;
+        case update::Outcome::NoReleases: updateStatus = tr("No release has been published yet"); break;
+        default: updateStatus = tr("Couldn't check for updates"); break;
+        }
+    }
+
     void App::update(double now)
     {
         m_now = now;
@@ -527,23 +569,15 @@ namespace launcher
                 std::error_code ec;
                 fs::remove(m_updateBody, ec);
                 m_update.reset();
-                updateResult = m_updateAsked == update::Channel::Main
-                                   ? update::evaluateMain(status, body, sourceCommit)
-                                   : update::evaluate(status, body, update::installedVersion(readFile(root / "VERSION")), settings.updatePrerelease);
-                updateState = update::afterCheck(updateState, int64_t(std::time(nullptr)), updateResult);
-                updateState.lastChannel = update::channelText(m_updateAsked);
-                if (!keepSettings)
-                    update::saveState(gameBuild() / "update_check.json", updateState);
-                updateChecking = false;
-                updateChecked = true;
-                switch (updateResult.outcome)
-                {
-                case update::Outcome::Available: updateStatus = trf("Update available: {0}", {updateResult.release.tag}); break;
-                case update::Outcome::UpToDate: updateStatus = tr("You're up to date"); break;
-                case update::Outcome::NoReleases: updateStatus = tr("No release has been published yet"); break;
-                default: updateStatus = tr("Couldn't check for updates"); break;
-                }
+                finishUpdateCheck(status, body);
             }
+        }
+        if (m_phoneGet && m_phoneGet->done)
+        {
+            const int status = m_phoneGet->status;
+            const std::string body = std::move(m_phoneGet->body);
+            m_phoneGet.reset();
+            finishUpdateCheck(status, body);
         }
         if (m_doctor)
         {
@@ -600,7 +634,18 @@ namespace launcher
 
         pollUpdateJob();
 
-        if (task && m_modsJob && m_modsJob->done)
+        const bool modsJobDone = m_modsJob && m_modsJob->done; // read first: its last lines are in the queue by then
+        if (task && m_modsJob)
+        { // the install's numbers, as a tool's `@sa` lines (the thread only queues them)
+            std::vector<std::string> lines;
+            {
+                std::lock_guard<std::mutex> g(m_modsJob->lock);
+                lines.swap(m_modsJob->lines);
+            }
+            for (const std::string &l : lines)
+                handleLine(*task, std::string(kEventPrefix) + l);
+        }
+        if (task && m_modsJob && modsJobDone)
         {
             modsnative::Outcome out = std::move(m_modsJob->outcome);
             m_modsJob.reset(); // joins the thread
@@ -690,6 +735,7 @@ namespace launcher
                 t.total = int(e["total"].num());
                 t.eta = e["eta"].type() == Json::Type::Number ? int(e["eta"].num()) : -1;
                 t.note = e["note"].str();
+                t.progress = e;
             }
             if (e.has("error") && t.errorCode.empty())
             {
@@ -710,6 +756,9 @@ namespace launcher
     {
         t.finished = true;
         t.endTime = m_now;
+        // Cancel came when every mod was in place already: the installer finished its work and said so (tools/mods.py hold_cancel)
+        if (t.kind == "mods" && t.cancelled && t.exitCode == 0 && t.errorCode.empty() && t.result["result"].str() == "ok")
+            t.cancelled = false;
         if (!t.stages.empty() && t.stages.back().end == 0)
             t.stages.back().end = m_now;
         keepAwake(false);
@@ -808,6 +857,26 @@ namespace launcher
         if (t.kind == "mods_list" || t.kind == "mods")
         {
             const bool change = t.kind == "mods";
+            if (change && t.ok() && t.result["command"].str() == "cleanup")
+            { // after a Cancel: the note says what happened; nothing else changes
+                task.reset();
+                return startModsList();
+            }
+            if (change)
+            {
+                modsResult = t.ok() ? t.result : Json();
+                modsErrorCode = t.errorCode;
+                modsCancelled = t.cancelled;
+            }
+            if (t.cancelled && change)
+            { // Cancel: what the install had half done is undone (mods.py cleanup; the tool does it on SIGTERM, Windows cannot)
+                modsError.clear();
+                modsNote = tr("Stopped. What was half installed is removed; your other mods are as they were.");
+                task.reset();
+                if (!nativeMods())
+                    return startModsCommand({"cleanup"}, tr("Cleaning up"));
+                return startModsList();
+            }
             if (t.ok())
             {
                 if (change || modsErrorOfList) // the list read after a failed install must not wipe its reason
@@ -817,9 +886,6 @@ namespace launcher
                 else
                 {
                     modsNote = t.result["message"].str().empty() ? tr("Done. It applies at the next start.") : t.result["message"].str();
-                    queuedArchives.clear();
-                    for (size_t i = 0; i < t.result["queued"].size(); ++i)
-                        queuedArchives += (i ? ", " : "") + t.result["queued"][i].str();
                     modsAsk = t.result["ask_big"].str(); // the others are installed, this one waits for a yes
                 }
             }
@@ -1030,10 +1096,10 @@ namespace launcher
         for (const std::string &a : args)
             command += " " + a;
         const fs::path folder = modsFolder();
-        runNativeJob(kind, title, command, [folder, args] { return modsnative::run(folder, args); });
+        runNativeJob(kind, title, command, [folder, args](const modsnative::Sink *sink) { return modsnative::run(folder, args, sink); });
     }
 
-    void App::runNativeJob(const std::string &kind, const std::string &title, const std::string &command, std::function<modsnative::Outcome()> work)
+    void App::runNativeJob(const std::string &kind, const std::string &title, const std::string &command, std::function<modsnative::Outcome(const modsnative::Sink *)> work)
     {
         if (busy())
             return;
@@ -1044,17 +1110,56 @@ namespace launcher
         openTaskLog(*task, tasklog::homeAsTilde(command), {});
         m_modsJob = std::make_unique<ModsJob>();
         ModsJob *job = m_modsJob.get();
+        job->sink.cancelled = &job->cancel;
+        job->sink.event = [job](const std::string &json) {
+            std::lock_guard<std::mutex> g(job->lock);
+            job->lines.push_back(json);
+        };
         job->thread = std::thread([job, work = std::move(work)] {
-            job->outcome = work();
+            job->outcome = work(&job->sink);
             job->done = true;
             Process::wakeUi();
         });
     }
 
-    // The Mods page's two entry points, on every build. Native (model/mods_native.h) on a phone and with --native-mods;
+    namespace
+    {
+        // an install that has a .7z / .rar in it: only the C++ installer has a reader of its own for those (src/util/unarc.h)
+        bool needsArchiveReader(const std::vector<std::string> &args, const fs::path &mods)
+        {
+            const auto packed = [](const fs::path &p) {
+                const std::string e = sa_util::lowerAscii(pathText(p.extension()));
+                return e == ".7z" || e == ".rar";
+            };
+            if (args.empty() || (args[0] != "install" && args[0] != "install-inbox"))
+                return false;
+            if (args[0] == "install")
+                return std::any_of(args.begin() + 1, args.end(), [&](const std::string &a) { return packed(pathFrom(a)); });
+            std::error_code ec;
+            for (const fs::path &folder : {mods, mods / "_install"})
+                for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+                    if (packed(it->path()))
+                        return true;
+            return false;
+        }
+    }
+
+    // The Mods page's two entry points, on every build. Native (model/mods_native.h) on a phone, with --native-mods and for a .7z / .rar;
     // else tools/mods.py, which a build without tasks_tools.cpp (SA_NO_TOOLS: the phone set) does not have.
     void App::startModsList()
     {
+        // the first read of a run: an install that was cut short (Cancel on Windows ends the process, a crash or the power can too, a
+        // phone closes an app in the background) is undone from its journal before the list is read (tools/mods.py recover,
+        // modinstall::recover; the same `cleanup` that follows a Cancel)
+        static bool looked = false;
+        if (!looked && !busy())
+        {
+            looked = true;
+            std::error_code ec;
+            const fs::path mods = modsFolder();
+            if (fs::exists(mods / ".install-journal.json", ec) || fs::exists(mods / ".staging", ec))
+                return startModsCommand({"cleanup"}, tr("Cleaning up"));
+        }
         if (nativeMods())
             return runModsNative("mods_list", tr("Reading the mods"), {"list"});
 #ifndef SA_NO_TOOLS
@@ -1073,8 +1178,13 @@ namespace launcher
             modsAskArgs.insert(modsAskArgs.begin() + (args.empty() ? 0 : 1), "--big"); // used when the answer is a question
             modsAskTitle = title;
         }
-        if (nativeMods())
-            return runModsNative("mods", title, args);
+        if (nativeMods() || needsArchiveReader(args, modsFolder()))
+        {
+            runModsNative("mods", title, args);
+            if (busy() && !args.empty() && args[0].rfind("install", 0) == 0)
+                keepAwake(true); // gigabytes take minutes: a phone must not go to sleep over them (finishTask ends it)
+            return;
+        }
 #ifndef SA_NO_TOOLS
         std::vector<std::string> argv = {toolPath(root, "mods.py")};
         argv.insert(argv.end(), args.begin(), args.end());
@@ -1098,6 +1208,12 @@ namespace launcher
             m_updateJob->cancel = true;
             if (task->logFile)
                 task->logFile->event("the person asked to stop: the update's work is stopped");
+            return;
+        }
+        if (busy() && !task->process && m_modsJob)
+        { // a phone's install: stops at its next step and undoes what it moved
+            task->cancelled = true;
+            m_modsJob->cancel = true;
             return;
         }
         if (!busy() || !task->process)
@@ -1259,6 +1375,14 @@ namespace launcher
         gameStopAsked = m_now > 0 ? m_now : 1e-3;
         gameKilled = false;
         game->requestClose();
+    }
+
+    bool App::canShowGame() const { return gameRunning && game && game->canShow(); }
+
+    void App::showGame()
+    {
+        if (canShowGame())
+            game->show();
     }
 
     bool App::play(std::string &error)
@@ -1525,6 +1649,14 @@ namespace launcher
                 settings.updateChannel = value == "main" ? "main" : "releases";
             else if (key == "apk")
                 apkPath = value;
+            else if (key == "open_packs")
+            {
+                settings.openPacks.clear();
+                std::istringstream packs(value);
+                for (std::string one; std::getline(packs, one, '|');)
+                    if (!one.empty())
+                        settings.openPacks.push_back(one);
+            }
         }
         applyLanguage();
     }
@@ -1551,7 +1683,11 @@ namespace launcher
         std::error_code ec;
         fs::create_directories(build, ec);
         // launcher.ini keeps every line it does not know (a newer launcher's keys, the player's comments): only ours change
+        std::string packs;
+        for (const std::string &p : settings.openPacks)
+            packs += (packs.empty() ? "" : "|") + p;
         const std::vector<std::pair<std::string, std::string>> mine = {
+            {"open_packs", packs},
             {"after_launch", settings.afterLaunch},
             {"language", settings.language},
             {"theme", settings.theme},
@@ -1598,6 +1734,85 @@ namespace launcher
                     gameLangValue = std::max(0, std::min(5, std::atoi(v.c_str())));
         }
         return gameLangValue;
+    }
+
+    // ---- the game's tool keys (sa.ini controls.tool_keys ...) ---------------------------------------------------------------
+    void App::readToolKeys()
+    {
+        const fs::path ini = profileRoots().settings / "sa.ini";
+        std::error_code ec;
+        const auto stamp = fs::last_write_time(ini, ec);
+        if (toolKeysRead && (keepSettings || (ec ? toolKeysStamp == fs::file_time_type{} : stamp == toolKeysStamp)))
+            return;
+        toolKeysRead = true;
+        toolKeysStamp = ec ? fs::file_time_type{} : stamp;
+        const auto pairs = settings::profiles::parseIni(readFile(ini));
+        bool hasMark = false, onlyDisc = true;
+        int fileVersion = 0;
+        for (const auto &[k, v] : pairs)
+        {
+            if (k == "defaults.version")
+                hasMark = true, fileVersion = std::atoi(v.c_str());
+            else if (k != "iso")
+                onlyDisc = false;
+        }
+        const bool legacy = settings::profiles::legacyFromMark(hasMark, fileVersion, onlyDisc) >= 0;
+        const gtasa::toolkeys::Setup setup = gtasa::toolkeys::setupFromIni(pairs, legacy);
+        char buf[16];
+        for (int i = 0; i < gtasa::toolkeys::kToolCount; ++i)
+            toolKeyTexts[i] = gtasa::toolkeys::setupLabel(setup, static_cast<gtasa::toolkeys::Tool>(i), platform::keyNameOf(setup.key[i], buf));
+        auto keyOf = [&](const char *name, int def) {
+            int v = def;
+            for (const auto &[k, val] : pairs)
+                if (k == name && std::atoi(val.c_str()) > 0 && std::atoi(val.c_str()) < platform::KEY_COUNT)
+                    v = std::atoi(val.c_str());
+            return std::string(platform::keyNameOf(v, buf));
+        };
+        trainerKeyText = keyOf("controls.trainer_key", platform::KEY_F5);
+        menuKeyText = keyOf("controls.menu_key", platform::KEY_F2);
+    }
+
+    std::string App::toolKey(int tool)
+    {
+        readToolKeys();
+        return tool >= 0 && tool < gtasa::toolkeys::kToolCount ? toolKeyTexts[tool] : std::string();
+    }
+
+    std::string App::toolKeyTrainer()
+    {
+        readToolKeys();
+        return trainerKeyText + " > Tools"; // the tab's name in the game
+    }
+
+    std::string App::toolKeyOrTrainer(int tool)
+    {
+        if (caps().touchFirst) // a phone has no such keys: the star at the top of the game's screen, its Tools tab
+            return "Trainer > Tools";
+        const std::string k = toolKey(tool);
+        return k.empty() ? toolKeyTrainer() : k;
+    }
+
+    uint64_t App::playedSeconds()
+    {
+        const auto now = std::chrono::steady_clock::now();
+        if (playedRead.time_since_epoch().count() == 0 || now - playedRead > std::chrono::seconds(5))
+        {
+            playedRead = now;
+            played = sa_util::playtime::storedSeconds(savesFolder());
+        }
+        return played;
+    }
+
+    std::string App::trainerKeyName()
+    {
+        readToolKeys();
+        return trainerKeyText;
+    }
+
+    std::string App::settingsKeyName()
+    {
+        readToolKeys();
+        return menuKeyText;
     }
 
     fs::path App::languagesFolder() const
@@ -1855,7 +2070,7 @@ namespace launcher
         std::vector<std::pair<std::string, std::string>> keys = {{"game.language", std::to_string(value)}};
         // a file without any setting is a new install for the game: it gets its mark too, or the one line below would make
         // it look like an install from before the first-install defaults (settings.cpp)
-        if (settings::profiles::parseIni(text).empty())
+        if (settings::profiles::needsDefaultsMark(text))
             keys.push_back({"defaults.version", std::to_string(settings::profiles::kDefaultsVersion)});
         if (!writeGameIni(settings::profiles::setKeys(text, keys)))
             return false;
@@ -1904,7 +2119,7 @@ namespace launcher
                                                                  {"display.lsfg_flow", std::to_string(c.flow)}};
         if (c.on)
             keys.push_back({"display.frame_interp", "0"}); // one in-between mechanism at a time
-        if (settings::profiles::parseIni(text).empty())
+        if (settings::profiles::needsDefaultsMark(text))
             keys.push_back({"defaults.version", std::to_string(settings::profiles::kDefaultsVersion)});
         return writeGameIni(settings::profiles::setKeys(text, keys));
     }
@@ -1946,12 +2161,15 @@ namespace launcher
         if (gfxAt != std::chrono::steady_clock::time_point{} && now - gfxAt < std::chrono::seconds(3))
             return gfxProbe;
         gfxAt = now;
-        if (!gfxGpusRead && os::kWindows) // DXGI's list of cards: once per run (a few ms; no NVIDIA DLL is loaded)
+        const bool windowsUi = os::kWindows || graphics::windowsPreview(); // the preview: screenshots of the Windows pages elsewhere
+        if (!gfxGpusRead && windowsUi) // DXGI's list of cards: once per run (a few ms; no NVIDIA DLL is loaded)
         {
             gfxGpus = graphics::adapters();
             gfxGpusRead = true;
         }
-        gfxProbe = graphics::readProbe(gameBuild(), gameExe(), root, os::kWindows && caps().spawnsGame, gfxGpus, gfxGpusRead);
+        static const int vulkanDriver = windowsUi ? graphics::vulkanLoaderPresent() : -1; // a file test, once per run
+        gfxProbe = graphics::readProbe(gameBuild(), gameExe(), root, windowsUi && caps().spawnsGame, gfxGpus, gfxGpusRead,
+                                       vulkanDriver);
         gfxProbe.mac = os::kMac && caps().spawnsGame; // [sa] M1
         if (gfxKept)
             gfxProbe.choices = gfxKeptChoices;
@@ -1968,6 +2186,30 @@ namespace launcher
             return true;
         }
         return writeGameIni(graphics::writeChoices(readFile(profileRoots().settings / "sa.ini"), choices));
+    }
+
+    settings::look::IniState App::lookState()
+    {
+        const std::string text = lookKept.empty() ? readFile(profileRoots().settings / "sa.ini") : lookKept;
+        return settings::look::fromIni(text, false, settings::look::envLocked());
+    }
+
+    bool App::setLook(settings::look::Look look)
+    {
+        const fs::path ini = profileRoots().settings / "sa.ini";
+        const std::string text = lookKept.empty() ? readFile(ini) : lookKept;
+        // the card: Windows lists them; elsewhere what the game found when a look was last chosen there
+        graphicsProbe();
+        const bool card = gfxGpus.empty() ? lookState().machine.card
+                                          : std::any_of(gfxGpus.begin(), gfxGpus.end(),
+                                                        [](const graphics::Adapter &a) { return settings::look::separateCard(a.name); });
+        const std::string out = settings::look::writeIni(text, look, card, settings::look::envLocked());
+        if (keepSettings) // screenshots and tests: nothing is written, the choice lasts for this run
+        {
+            lookKept = out;
+            return true;
+        }
+        return writeGameIni(out);
     }
 
     void App::profileAction(const std::string &verb, const std::string &name, const std::string &arg)
@@ -2042,19 +2284,52 @@ namespace launcher
         return v.substr(0, v.find('\n'));
     }
 
-    bool App::updateBanner() const { return update::shouldShowBanner(updateResult, updateState); }
-
-    void App::dismissUpdate()
+    update::Banner App::updateBannerInfo() const
     {
-        updateState.dismissedTag = updateResult.release.tag;
-        if (!keepSettings)
-            update::saveState(gameBuild() / "update_check.json", updateState);
+        if (!caps().hasUpdateCheck || !settings.checkUpdates)
+            return {};
+        return update::bannerFor(updateResult, updateState, update::parseVersion(installedVersionText()), caps().apkUpdates);
+    }
+
+    update::PackAdvice App::updatePackAdvice(const update::Release &release) const
+    {
+        if (!caps().hasPackImport || (packStatus.state != pack::State::Ready && packStatus.state != pack::State::Old))
+            return update::PackAdvice::Unknown;
+        return update::packAdvice(release, packStatus.abi, packStatus.revision);
     }
 
     void App::openUpdatePage() const
     {
-        if (update::pageUrlAllowed(updateResult.release.pageUrl))
-            openUrl(updateResult.release.pageUrl);
+        const update::Banner banner = updateBannerInfo();
+        const std::string &page = banner.show ? banner.release.pageUrl : updateResult.release.pageUrl;
+        if (update::pageUrlAllowed(page))
+            openUrl(page);
+    }
+
+    std::string App::newsSentenceText() const
+    {
+        std::string text = root.empty() ? std::string() : readFile(root / "NEWS");
+#ifdef SA_LAUNCHER_NEWS
+        if (text.empty())
+            text = SA_LAUNCHER_NEWS; // an app without source: the sentence it was built with
+#endif
+        return update::newsSentence(text, update::parseVersion(installedVersionText()));
+    }
+
+    void App::checkNews()
+    {
+        if (keepSettings)
+            return;
+        updateState = update::loadState(gameBuild() / "update_check.json");
+        const std::string installed = installedVersionText();
+        if (update::newsDue(updateState, installed, caps().hasPackImport && packStatus.state != pack::State::None))
+        {
+            newsText = newsSentenceText();
+            newsOpen = !newsText.empty();
+        }
+        if (updateState.lastRun != installed)
+            update::saveState(gameBuild() / "update_check.json", update::afterNews(updateState, installed)); // once: not at the next start
+        updateState.lastRun = installed;
     }
 
     void App::setUpdateChannel(const std::string &channel)
@@ -2103,15 +2378,34 @@ namespace launcher
             return;
         updateState = update::loadState(gameBuild() / "update_check.json");
         const int64_t now = int64_t(std::time(nullptr));
+        const phone::UpdateHooks *phoneGet = phone::updateHooks(); // a phone: the platform's HTTPS, on a thread
         // another channel than the last answer was for (launcher.ini edited, or the setting changed): ask now
         const std::string want = update::channelText(updateChannelValue());
         const bool channelChanged = updateState.lastChannel != want && !(updateState.lastChannel.empty() && want == std::string("releases"));
         if (!manual && !channelChanged && !update::shouldCheck(settings.checkUpdates, now, updateState))
             return;
         m_updateBody = gameBuild() / "update_check.body";
-        m_updateAsked = updateChannelValue();
+        m_updateAsked = phoneGet ? update::Channel::Releases : updateChannelValue(); // a phone offers published releases only
         std::error_code ec;
         fs::remove(m_updateBody, ec);
+        if (phoneGet)
+        {
+            m_phoneGet = std::make_unique<PhoneGet>();
+            PhoneGet *job = m_phoneGet.get();
+            const std::string url = update::url(settings.updatePrerelease);
+            job->thread = std::thread([job, phoneGet, url] {
+                int status = 0;
+                std::string body;
+                if (!phoneGet->get || !phoneGet->get(url, update::kUserAgent, "application/vnd.github+json", status, body))
+                    status = 0, body.clear();
+                job->status = status;
+                job->body = std::move(body);
+                job->done = true;
+            });
+            updateChecking = true;
+            updateStatus.clear();
+            return;
+        }
         // one plain GET, no cookies, no account, a generic User-Agent; a short limit so a dead network costs seconds
         const bool main = m_updateAsked == update::Channel::Main;
         std::vector<std::string> argv = {"curl", "-sS", "-L", "--proto", update::testApiActive() ? "=https,http" : "=https", "--proto-redir",
@@ -2126,7 +2420,7 @@ namespace launcher
         if (!m_update->start(argv, options, error))
         { // no curl: the same as no network
             m_update.reset();
-            updateResult = update::evaluate(0, "", update::installedVersion(readFile(root / "VERSION")), settings.updatePrerelease);
+            updateResult = update::evaluate(0, "", update::parseVersion(installedVersionText()), settings.updatePrerelease);
             updateState = update::afterCheck(updateState, now, updateResult);
             updateState.lastChannel = update::channelText(m_updateAsked);
             updateChecked = true;

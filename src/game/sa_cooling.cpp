@@ -10,6 +10,7 @@
 #include "game/sa_timing.h"
 #include "game/sa_trainer.h" // showToast
 #include "settings/settings.h"
+#include "ui/gametext.h"
 #include "util/clock.h"
 #include "util/settings_rows.h"
 
@@ -38,7 +39,7 @@ namespace gtasa::cooling
         settings::Spec s = settings::Rows{"Display", "Pacing"}.spec(
             kKey, "30 fps when hot", "Holds 30 fps while the phone is very hot, then returns to your frame rate.",
             settings::Type::Toggle, 1, "SA_COOLING");
-        s.helpExtra = [] { return std::string(g_hold.held() ? "Holding 30 fps now." : ""); };
+        s.helpExtra = [] { return std::string(g_hold.held() ? TR_NOOP("Holding 30 fps now.") : ""); };
         settings::add(s);
     }
 

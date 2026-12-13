@@ -3,6 +3,7 @@
 
 #include "platform/platform.h"
 #include "runtime/ps2_control.h"
+#include "ui/gametext.h"
 #include "ui/menu_touch.h"
 #include "ui/overlay_exit.h"
 #include "ui/pad_typer.h"
@@ -223,23 +224,23 @@ namespace ui::textform
         {
             ImGui::PushFont(ui::theme::font(), fs);
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(P.accent));
-            ImGui::TextUnformatted(g_form.title.c_str());
+            ImGui::TextUnformatted(gametext::tr(g_form.title).c_str());
             ImGui::PopStyleColor();
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(P.dim));
             ImGui::PushTextWrapPos(0.0f);
             if (!g_form.note.empty())
-                ImGui::TextUnformatted(g_form.note.c_str());
+                ImGui::TextUnformatted(gametext::tr(g_form.note).c_str());
             if (padMode && nf > 1)
-                ImGui::TextUnformatted("LB / RB (L1 / R1): next field.  Start saves.");
+                ImGui::TextUnformatted(gametext::tr("LB / RB (L1 / R1): next field.  Start saves.").c_str());
             else if (padMode)
-                ImGui::TextUnformatted("Start saves.");
+                ImGui::TextUnformatted(gametext::tr("Start saves.").c_str());
             ImGui::PopTextWrapPos();
             ImGui::PopStyleColor();
             for (int i = 0; i < nf; ++i)
             {
                 const Field &f = g_form.fields[static_cast<size_t>(i)];
                 if (!f.label.empty())
-                    ImGui::TextUnformatted(f.label.c_str());
+                    ImGui::TextUnformatted(gametext::tr(f.label).c_str());
                 ImGui::SetNextItemWidth(-1.0f);
                 const std::string id = "##tf" + std::to_string(i);
                 if ((i == 0 && g_focusFirst) || (padMode && g_refocus && i == g_field))
@@ -256,10 +257,10 @@ namespace ui::textform
             }
             if (!padMode)
             {
-                if (ImGui::Button(g_form.saveLabel.c_str(), ImVec2(std::max(fs * 7.0f, w * 0.3f), btnH)))
+                if (ImGui::Button(gametext::tr(g_form.saveLabel).c_str(), ImVec2(std::max(fs * 7.0f, w * 0.3f), btnH)))
                     save = true;
                 ImGui::SameLine();
-                if (ImGui::Button("Cancel", ImVec2(std::max(fs * 7.0f, w * 0.3f), btnH)))
+                if (ImGui::Button(gametext::tr("Cancel").c_str(), ImVec2(std::max(fs * 7.0f, w * 0.3f), btnH)))
                     cancel = true;
             }
             ImGui::PopFont();

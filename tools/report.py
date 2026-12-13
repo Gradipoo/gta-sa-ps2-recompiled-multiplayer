@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The launcher's report: one zip to attach to a bug report - the game's side (tools/bugreport.py: the newest crash /
-freeze report or F9 bug capture, its run log and the one before, sa.ini, the mods' file list) and everything around
+freeze report or bug capture, its run log and the one before, sa.ini, the mods' file list) and everything around
 it: the newest run logs (their header has the settings that differ from the defaults, the environment, the plugins'
 health, the mods), the game's output as the launcher started it (head and tail; repeated lines counted, not kept), the
 build's logs, the newest 5 task logs of the launcher (logs/launcher/: what each build, setup or install printed), the
@@ -11,7 +11,7 @@ your user name <user>, the disc's path <disc image>, device serials and ids <dev
 
 What goes in can be chosen (the launcher's "Report a problem" panel passes these; the defaults are everything below):
     --no-logs --no-task-logs --no-crash --no-device --no-settings --no-mods     leave a group out
-    --screenshot FILE (repeatable)   a picture (F8 screenshot): put in as it is
+    --screenshot FILE (repeatable)   a picture (a screenshot): put in as it is
     --recording FILE                 one recording (.mp4...) from the recordings folder; --max-recording-mb 200 (a bigger one
                                      is left out and says so: share it by itself)
     --notes FILE                     the person's own words ("What happened?"), scrubbed, as notes.txt
@@ -123,7 +123,7 @@ def system_info():
         ps = ("Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion | ConvertTo-Json -Compress; "
               "(Get-CimInstance Win32_Processor | Select-Object -First 1).Name")
         try:
-            out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True,
+            out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, errors="replace",
                                  timeout=60).stdout.strip().splitlines()
             if out:
                 found = json.loads(out[0])  # one card: an object; several: a list of them
@@ -134,10 +134,10 @@ def system_info():
             pass
     elif tc.IS_MACOS:
         try:
-            info["cpu"] = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True,
+            info["cpu"] = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True, errors="replace",
                                          timeout=30).stdout.strip()
             info["macos"] = platform.mac_ver()[0]
-            out = subprocess.run(["system_profiler", "SPDisplaysDataType"], capture_output=True, text=True,
+            out = subprocess.run(["system_profiler", "SPDisplaysDataType"], capture_output=True, text=True, errors="replace",
                                  timeout=60).stdout
             info["gpus"] = [l.split(":", 1)[1].strip() for l in out.splitlines() if "Chipset Model" in l]
         except (OSError, subprocess.SubprocessError):
@@ -145,13 +145,13 @@ def system_info():
     else:
         try:
             info["gpus"] = subprocess.run(["sh", "-c", "lspci | grep -i -E 'vga|3d|display'"], capture_output=True,
-                                          text=True, timeout=30).stdout.strip()
+                                          text=True, errors="replace", timeout=30).stdout.strip()
         except (OSError, subprocess.SubprocessError):
             pass
     return info
 
 
-IN_IT = ["the newest crash / freeze report or F9 bug capture (crash.txt, log.txt, state.txt, its frames)",
+IN_IT = ["the newest crash / freeze report or bug capture (crash.txt, log.txt, state.txt, its frames)",
          "the newest run logs of the game (logs/game-*.log: settings that differ from the defaults, environment, "
          "plugins, mods, the last run's end)", "sa.ini (without the disc's path) and launcher.ini",
          "the mods' boot logs (mods-boot-logs/: what the launcher told the game to load and what it said, newest 5 starts)",

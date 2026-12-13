@@ -27,6 +27,16 @@ namespace sa_util
         return p;
     }
 
+    // "size@time" of a regular file, "-" when there is none: two stamps differ when the file changed (a poll for an edit)
+    inline std::string statStamp(const std::filesystem::path &p)
+    {
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(p, ec))
+            return "-";
+        return std::to_string(static_cast<long long>(std::filesystem::file_size(p, ec))) + "@" +
+               std::to_string(static_cast<long long>(std::filesystem::last_write_time(p, ec).time_since_epoch().count()));
+    }
+
     // the whole file as bytes; "" when it can't be read
     inline std::string readFile(const std::filesystem::path &path)
     {

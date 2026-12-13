@@ -15,6 +15,8 @@
                                                     belong in the data home)
     python3 tools/sa_paths.py sync-source DIR       copy a source tree (the one inside the launcher's app) to
                                                     <home>/source, where the tools run and the game is compiled from
+    python3 tools/sa_paths.py build-home            the data home under a name compilers can take (Linux, the AppImage):
+                                                    itself, or a link to it when its path has a space in it
 
 The data home (default):
     macOS    ~/Library/Application Support/GTASARecompiled
@@ -45,6 +47,7 @@ import glob
 import json
 import os
 import platform
+import re
 import shutil
 import sys
 import time
@@ -73,7 +76,7 @@ def main_checkout(root=ROOT):
     import subprocess
     try:
         common = subprocess.run(["git", "-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                                capture_output=True, text=True, timeout=10).stdout.strip()
+                                capture_output=True, text=True, errors="replace", timeout=10).stdout.strip()
         if common:
             return os.path.dirname(common)
     except Exception:
@@ -159,6 +162,45 @@ def is_home(path):
     return bool(path) and os.path.isfile(os.path.join(path, MARKER))
 
 
+# what a path may hold for the AppImage's build: its compiler flags name folders of the data home (--sysroot=...), and
+# CMake, make and FFmpeg's configure split those at a space or stop at a quote. Letters of any language are fine
+_PLAIN_PATH = re.compile(r"[\w./+@%,=~-]+")
+
+
+def build_home(home, env=None):
+    """[sa] The data home `home` under a name the AppImage's build can use: `home` itself, or a link to it, always the same
+    one for the same folder. RecompLauncher's default folder is "~/Games/Recomp Library", so this is the usual case there."""
+    import hashlib
+    env = os.environ if env is None else env
+    home = os.path.abspath(home)
+    if _PLAIN_PATH.fullmatch(home):
+        return home
+    xdg = env.get("XDG_DATA_HOME", "")
+    places = [p for p in (xdg if xdg.startswith("/") else "", os.path.expanduser("~/.local/share")) if p]
+    places = [os.path.join(p, LINUX_APP_DIR + "-links") for p in places]
+    places.append("/var/tmp/%s-links-%d" % (LINUX_APP_DIR, os.getuid()))  # a user folder with a space in its own name
+    for place in places:
+        if not _PLAIN_PATH.fullmatch(place):
+            continue
+        try:
+            os.makedirs(place, mode=0o700, exist_ok=True)
+            if os.path.islink(place) or os.stat(place).st_uid != os.getuid():  # /var/tmp is everybody's
+                continue
+            for old in os.listdir(place):  # links to folders that are gone (the game was moved or removed)
+                if os.path.islink(os.path.join(place, old)) and not os.path.exists(os.path.join(place, old)):
+                    os.remove(os.path.join(place, old))
+            link = os.path.join(place, hashlib.sha1(home.encode("utf-8", "surrogateescape")).hexdigest()[:10])
+            os.makedirs(home, exist_ok=True)
+            if not (os.path.islink(link) and os.readlink(link) == home):
+                if os.path.lexists(link):
+                    os.remove(link)
+                os.symlink(home, link)
+            return link
+        except OSError:
+            continue
+    return home
+
+
 def resolve(env=None, root=ROOT):
     """{"mode", "home", "build", "data", "generated", "android", "disc", "source", "why"}: see the module's text.
     mode: env, setting, home (the default place, set up), legacy (the source folder's build/), new (default, not yet
@@ -179,6 +221,8 @@ def resolve(env=None, root=ROOT):
         mode, home, why = "legacy", default, "a git checkout (build/; the launcher uses the data home)"
     else:
         mode, home, why = "new", default, "the default place (new)"
+    if env.get("SA_BUNDLED_TOOLS") and mode != "legacy":
+        home = build_home(home, env)
     out = {"mode": mode, "home": home, "default": default, "why": why, "root": root, "marker": is_home(home)}
     if mode == "legacy":
         out["build"] = legacy_build(root)
@@ -419,6 +463,8 @@ def repo_game_files(root=ROOT, limit=20):
 def sync_source(src, dest=None, log=print):
     """Copy the source tree the launcher carries into <home>/source when it differs (VERSION and file list)."""
     dest = dest or PATHS["source"]
+    if os.environ.get("SA_SYNC_INCREMENTAL") == "1":  # the AppImage (tools/package_appimage.py): see _sync_incremental
+        return _sync_incremental(src, dest, log)
     stamp_src = _source_stamp(src)
     if _read(os.path.join(dest, ".sa-source-stamp")) == stamp_src:
         log("[home] source in %s is current" % dest)
@@ -432,6 +478,57 @@ def sync_source(src, dest=None, log=print):
     with open(os.path.join(dest, ".sa-source-stamp"), "w", encoding="utf-8") as f:
         f.write(stamp_src)
     log("[home] source copied to %s" % dest)
+    return dest
+
+
+def _same_file(a, b):
+    """Same size and same bytes (the AppImage's files all carry one date, so a date says nothing there)."""
+    if os.path.getsize(a) != os.path.getsize(b):
+        return False
+    with open(a, "rb") as x, open(b, "rb") as y:
+        while True:
+            bx, by = x.read(1 << 20), y.read(1 << 20)
+            if bx != by:
+                return False
+            if not bx:
+                return True
+
+
+def _sync_incremental(src, dest, log):
+    """[sa] The AppImage's source into <home>/source: only files whose bytes differ are written, and written with today's
+    date - Ninja rebuilds exactly what an update changed (a file keeping the AppImage's fixed date would look older than the
+    objects built from its old version) - and files an earlier sync wrote and the new version no longer has are removed.
+    Everything else in `dest` (a __pycache__, a launcher built there) is left alone. SA_SYNC_INCREMENTAL=1 turns it on; macOS and Windows do not use it."""
+    stamp = os.path.join(dest, ".sa-source-stamp")
+    wanted_stamp = _read(os.path.join(src, "VERSION")) + "\n" + _read(os.path.join(src, ".sa-appimage-id"))
+    os.makedirs(dest, exist_ok=True)
+    have, changed = set(), 0
+    for d, dirs, names in os.walk(src):
+        dirs[:] = [x for x in dirs if x not in ("__pycache__", ".git")]
+        rel = os.path.relpath(d, src)
+        os.makedirs(os.path.join(dest, rel), exist_ok=True)
+        for n in names:
+            a, b = os.path.join(d, n), os.path.normpath(os.path.join(dest, rel, n))
+            have.add(os.path.normpath(os.path.join(rel, n)))
+            if os.path.isfile(b) and not os.path.islink(b) and _same_file(a, b):
+                continue
+            if os.path.lexists(b):
+                os.remove(b)
+            shutil.copyfile(a, b)
+            shutil.copymode(a, b)
+            changed += 1
+    # what an earlier sync wrote and this version no longer has (a launcher built in `dest` is not in the list: it stays)
+    listing, removed = os.path.join(dest, ".sa-source-files"), 0
+    for old in _read(listing).split("\n"):
+        if old and os.path.normpath(old) not in have and os.path.isfile(os.path.join(dest, old)):
+            os.remove(os.path.join(dest, old))
+            removed += 1
+    with open(listing, "w", encoding="utf-8") as f:
+        f.write("\n".join(sorted(have)))
+    with open(stamp, "w", encoding="utf-8") as f:
+        f.write(wanted_stamp)
+    log("[home] source in %s: %d files written, %d removed" % (dest, changed, removed) if changed or removed
+        else "[home] source in %s is current" % dest)
     return dest
 
 
@@ -450,6 +547,7 @@ _event = progress.event
 
 
 def main(argv=None):
+    progress.utf8_output()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--json", action="store_true")
     sub = ap.add_subparsers(dest="cmd")
@@ -464,6 +562,7 @@ def main(argv=None):
     c.add_argument("--dry-run", action="store_true")
     r = sub.add_parser("repo-check")
     r.add_argument("--json", action="store_true")
+    sub.add_parser("build-home")
     y = sub.add_parser("sync-source")
     y.add_argument("src")
     a = ap.parse_args(argv)
@@ -500,6 +599,8 @@ def main(argv=None):
             for f in found:
                 print("game file inside the source folder: " + f)
             print("%d found (kept out of git by .gitignore; the data home is their place)" % len(found))
+    elif a.cmd == "build-home":
+        print(build_home(PATHS["home"]))
     elif a.cmd == "sync-source":
         sync_source(a.src)
     else:

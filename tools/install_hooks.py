@@ -2,11 +2,17 @@
 """Install the merge gates (tools/hooks/pre-merge-gates.sh) as git hooks of one checkout.
 
     python3 tools/install_hooks.py PATH                  pre-commit + pre-merge-commit hooks of the checkout at PATH
-    python3 tools/install_hooks.py PATH --status         what is installed there
+    python3 tools/install_hooks.py PATH --status         what is installed, in EVERY worktree of that repository: installed / old / missing
+                                                         (exit 1 when any hook is not "installed"; 0 when all are)
     python3 tools/install_hooks.py PATH --uninstall      remove them (a hook that was there before comes back)
     python3 tools/install_hooks.py PATH --worktree-local a linked worktree: hooks for THAT worktree only
     python3 tools/install_hooks.py PATH --shared         a linked worktree: into the common hooks folder anyway
     ... --hooks pre-commit                               only some hooks;  --dry-run: print, change nothing
+
+pre-commit runs the "commit" gate set (fast; the "merge" set when it concludes a merge with conflicts), pre-merge-commit the "merge" set (every gate; tools/run_gates.py). The pre-push
+hook is never touched (the push rules live there). A checkout whose tree has no tools/hooks/pre-merge-gates.sh (an older
+branch) is never blocked: the wrapper says so and lets the commit through; a branch with an older gates script runs what that
+script has.
 
 The hook is a small wrapper: it runs tools/hooks/pre-merge-gates.sh of the checkout being committed (so a branch
 always runs its own gates). A hook that already exists under the same name is kept as <name>.pre-sa-gates and runs
@@ -27,19 +33,21 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cliargs  # noqa: E402
 
 MARK = "sa-gates"
+WRAPPER_VERSION = "v2"  # a wrapper without it is "old" (--status): installed before the commit / merge sets
+NEVER_TOUCH = ("pre-push",)
 BACKUP = ".pre-sa-gates"
 DEFAULT_HOOKS = ("pre-commit", "pre-merge-commit")
 LOCAL_DIR = "hooks-sa-gates"
 
 WRAPPER = """#!/bin/sh
-# {mark}: installed by tools/install_hooks.py; runs the merge gates of the checkout being committed
+# {mark} {version}: installed by tools/install_hooks.py; runs the merge gates of the checkout being committed
 here=$(dirname "$0")
 if [ -x "$here/{name}{backup}" ]; then
     "$here/{name}{backup}" "$@" || exit $?
 fi
 top=$(git rev-parse --show-toplevel) || exit 1
 if [ ! -f "$top/tools/hooks/pre-merge-gates.sh" ]; then
-    echo "{mark}: $top/tools/hooks/pre-merge-gates.sh not found (an older branch): gates skipped"
+    echo "{mark}: $top/tools/hooks/pre-merge-gates.sh not found (an older branch): gates NOT run, nothing blocked"
     exit 0
 fi
 exec sh "$top/tools/hooks/pre-merge-gates.sh" --hook {name}
@@ -103,7 +111,7 @@ def install_into(hooks_dir, names, dry):
             print(("would keep " if dry else "kept ") + "the existing %s as %s%s (it runs first)" % (name, name, BACKUP))
             if not dry:
                 os.replace(p, p + BACKUP)
-        write_exec(p, WRAPPER.format(mark=MARK, name=name, backup=BACKUP), dry)
+        write_exec(p, WRAPPER.format(mark=MARK, version=WRAPPER_VERSION, name=name, backup=BACKUP), dry)
 
 
 def uninstall_from(hooks_dir, names, dry):
@@ -126,14 +134,64 @@ def common_hooks(L):
     return os.path.join(L["common_dir"], "hooks")
 
 
+def hook_state(p, name):
+    """installed (ours, the current wrapper) | old (ours, an older wrapper) | other (somebody else's hook) | missing"""
+    if not os.path.exists(p):
+        return "missing"
+    if not is_ours(p):
+        return "other"
+    try:
+        with open(p, encoding="utf-8", errors="replace") as f:
+            return "installed" if f.read() == WRAPPER.format(mark=MARK, version=WRAPPER_VERSION, name=name, backup=BACKUP) else "old"
+    except OSError:
+        return "old"
+
+
+def worktrees(path):
+    """every worktree of the repository `path` belongs to: [(folder, branch or "(detached)")], the main checkout first"""
+    out, cur = [], None
+    for line in git(path, "worktree", "list", "--porcelain").splitlines() + [""]:
+        if line.startswith("worktree "):
+            cur = [line[9:], "(detached)"]
+        elif line.startswith("branch ") and cur:
+            cur[1] = line[7:].replace("refs/heads/", "")
+        elif not line and cur:
+            if os.path.isdir(cur[0]):
+                out.append(tuple(cur))
+            cur = None
+    return out
+
+
+def status_rows(path, names):
+    """-> [(folder, branch, hooks folder, {hook: state})] for every worktree"""
+    rows = []
+    for folder, branch in worktrees(path):
+        L = layout(folder)
+        rows.append((folder, branch, L["hooks"], {n: hook_state(os.path.join(L["hooks"], n), n) for n in names}))
+    return rows
+
+
 def status(L, names):
-    print("checkout: %s%s" % (L["top"], " (linked worktree)" if L["linked"] else ""))
-    print("git runs hooks from: %s%s" % (L["hooks"], " (core.hooksPath of this worktree)" if L["worktree_hooks_path"] else ""))
-    for name in names:
-        p = os.path.join(L["hooks"], name)
-        what = "gates installed" if is_ours(p) else ("another hook" if os.path.exists(p) else "none")
-        print("  %-17s %s%s" % (name, what, " (+ the earlier hook, run first)" if os.path.exists(p + BACKUP) else ""))
-    return 0
+    """One block per hooks folder (the worktrees of a repository share one unless one has its own core.hooksPath)."""
+    rows = status_rows(L["top"], names)
+    groups = {}
+    for folder, branch, hooks, states in rows:
+        groups.setdefault(hooks, ([], states))[0].append((folder, branch))
+    print("repository of %s: %d worktree(s), %d hooks folder(s)" % (L["top"], len(rows), len(groups)))
+    bad = 0
+    for hooks, (wts, states) in groups.items():
+        bad += sum(1 for v in states.values() if v != "installed")
+        print("  hooks folder %s  (%d worktree%s: %s%s)" % (hooks, len(wts), "" if len(wts) == 1 else "s", wts[0][1],
+                                                          ", ..." if len(wts) > 1 else ""))
+        for n, v in states.items():
+            extra = " (+ the earlier hook, run first)" if os.path.exists(os.path.join(hooks, n + BACKUP)) else ""
+            print("      %-17s %s%s" % (n, v if v == "installed" else v.upper(), extra))
+        print("      %-17s %s (never touched by this tool)" % ("pre-push", "present" if os.path.exists(os.path.join(hooks, "pre-push")) else "none"))
+    if bad:
+        main_top = rows[0][0] if rows else L["top"]
+        print("\nNOT everywhere installed (%d hook(s) old / missing / another hook). Install: python3 tools/install_hooks.py %s"
+              % (bad, main_top))
+    return 1 if bad else 0
 
 
 def main(argv=None):
@@ -147,6 +205,9 @@ def main(argv=None):
                         ("--dry-run", {"action": "store_true"}))
     a = ap.parse_args(argv)
     names = [n for n in a.hooks.split(",") if n]
+    if any(n in NEVER_TOUCH for n in names):
+        print("%s is never touched by this tool (the push rules live in it)" % ", ".join(n for n in names if n in NEVER_TOUCH))
+        return 2
     L = layout(os.path.abspath(a.path))
     if a.status:
         return status(L, names)

@@ -2,6 +2,7 @@
 #include "game/sa_modmgr_detail.h"
 
 #include "game/sa_modmgr_meta.h"
+#include "ui/gametext.h"
 #include "util/str.h"
 
 #include <algorithm>
@@ -281,9 +282,9 @@ namespace gtasa::modmgr::detail
                 case Kind::Lua: item.what = "Lua script"; break;
                 case Kind::Cleo: item.what = "CLEO script"; break;
                 case Kind::PcPlugin:
-                    item.what = isOne(ext, {".asi", ".dll", ".exe", ".cleo"}) ? "Windows code: cannot run on this PS2 version" : "CLEO script data, not installed (a script reads it itself)";
+                    item.what = isOne(ext, {".asi", ".dll", ".exe", ".cleo"}) ? TR_NOOP("Windows code: cannot run on this PS2 version") : TR_NOOP("CLEO script data, not installed (a script reads it itself)");
                     break;
-                default: item.what = f.status == FS::Merged ? "merged with the game's file" : f.target.empty() ? "matches nothing in the game" : "replaces the game's file"; break;
+                default: item.what = f.status == FS::Merged ? TR_NOOP("merged with the game's file") : f.target.empty() ? TR_NOOP("matches nothing in the game") : TR_NOOP("replaces the game's file"); break;
                 }
                 if (k == Kind::Data || k == Kind::Map || k == Kind::Text || k == Kind::Sound || k == Kind::Texture || k == Kind::Animation || k == Kind::Other)
                     item.replaces = replacesText(f.target, "");
@@ -337,10 +338,10 @@ namespace gtasa::modmgr::detail
         return d;
     }
 
-    std::string summaryOf(const ModDetail &d, int maxKinds)
+    std::vector<KindCount> kindCounts(const ModDetail &d, int maxKinds, int &hidden)
     {
-        std::vector<std::string> parts;
-        int hidden = 0;
+        std::vector<KindCount> parts;
+        hidden = 0;
         for (const Group &g : d.groups)
         {
             if (g.kind == Kind::PcPlugin)
@@ -355,8 +356,17 @@ namespace gtasa::modmgr::detail
                 ++hidden;
                 continue;
             }
-            parts.push_back(std::to_string(n) + " " + kindNoun(g.kind, n));
+            parts.push_back({g.kind, n});
         }
+        return parts;
+    }
+
+    std::string summaryOf(const ModDetail &d, int maxKinds)
+    {
+        int hidden = 0;
+        std::vector<std::string> parts;
+        for (const KindCount &k : kindCounts(d, maxKinds, hidden))
+            parts.push_back(std::to_string(k.n) + " " + kindNoun(k.kind, k.n));
         std::string s = joinWords(parts);
         if (hidden)
             s += (s.empty() ? "" : ", ") + std::string("+") + std::to_string(hidden) + " more kinds";

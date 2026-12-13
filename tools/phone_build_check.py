@@ -25,8 +25,12 @@ echo "$@"
 echo "PYTHONHOME=$PYTHONHOME"
 echo 'SA_PACK {"stage": "compile", "done": 1, "total": 2}'
 [ -f "%s" ] && { echo "device_pack: no luck"; exit 1; }
+[ -f "%s" ] && { echo "error: ps2_recomp failed, killed by SIGILL (this phone's processor lacks an instruction the program uses)"; exit 1; }
 while [ $# -gt 1 ]; do [ "$1" = --out ] && echo pack > "$2"; shift; done
 """
+
+
+KIT = [("kit/kit.json", b"{}", 0o644), ("kit/tools/device_pack.py", b"", 0o644)]
 
 
 def tar_bytes(files, links=()):
@@ -55,7 +59,7 @@ def make_fixture(dir_):
     server = os.path.join(dir_, "server")
     os.makedirs(os.path.join(server, "pool"))
     os.makedirs(os.path.join(server, "dists", "stable", "main", "binary-aarch64"))
-    script = (SCRIPT % os.path.join(dir_, "fail")).encode()
+    script = (SCRIPT % (os.path.join(dir_, "fail"), os.path.join(dir_, "sigill"))).encode()
     packages = {
         "clang": (deb(tar_bytes([(USR + "bin/clang-21", b"clang", 0o755), (USR + "bin/other", b"x", 0o755),
                                  (USR + "../../../../../../escape", b"x", 0o644)])), "libx"),
@@ -77,7 +81,14 @@ def make_fixture(dir_):
     with gzip.open(os.path.join(server, "dists", "stable", "main", "binary-aarch64", "Packages.gz"), "wt") as f:
         f.write(index)
     with open(os.path.join(dir_, "kit.tar"), "wb") as f:
-        f.write(tar_bytes([("kit/kit.json", b"{}", 0o644), ("kit/tools/device_pack.py", b"", 0o644)]))
+        f.write(tar_bytes(KIT))
+    # an app that carries the tools (tools/android_phonebuild.py _add_tools), and one whose copy is damaged
+    tools = tar_bytes([("usr/bin/clang-21", b"clang", 0o755), ("usr/bin/lld", b"lld", 0o755), ("usr/lib/libx.so.1", b"library", 0o644),
+                       ("usr/bin/python3.14", script, 0o755), ("SOURCES.txt", b"x", 0o644), ("usr/../../escape", b"x", 0o644)],
+                      [("usr/lib/libx.so", "libx.so.1"), ("usr/lib/out.so", "/etc/hosts")])
+    for name, body in (("kit-carried.tar", tools), ("kit-damaged.tar", tools[:-1] + b"x")):
+        with open(os.path.join(dir_, name), "wb") as f:
+            f.write(tar_bytes(KIT + [("phonetools.sha256", hashlib.sha256(tools).hexdigest().encode(), 0o644), ("phonetools.tar.xz", body, 0o644)]))
 
 
 def main():

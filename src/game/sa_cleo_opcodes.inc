@@ -163,8 +163,6 @@ CLEO_OP(0x0209, "GENERATE_RANDOM_INT_IN_RANGE", "iiI", Game)
 CLEO_OP(0x03A4, "SCRIPT_NAME", "s", Game)
 CLEO_OP(0x0417, "LOAD_AND_LAUNCH_MISSION_INTERNAL", "i", Deny)
 CLEO_OP(0x0459, "TERMINATE_ALL_SCRIPTS_WITH_THIS_NAME", "s", Deny)
-CLEO_OP(0x0871, "SWITCH_START", "*", Deny)                  // switch tables: not supported yet
-CLEO_OP(0x0872, "SWITCH_CONTINUED", "*", Deny)
 // maths
 CLEO_OP(0x04DD, "GET_CHAR_ARMOUR", "cI", Game)
 CLEO_OP(0x0509, "GET_DISTANCE_BETWEEN_COORDS_2D", "ffffF", Game)
@@ -330,6 +328,8 @@ CLEO_OP(0x0AA6, "CALL_METHOD", "nnnn*", Deny)
 CLEO_OP(0x0AA7, "CALL_FUNCTION_RETURN", "nnn*", Deny)
 CLEO_OP(0x0AA8, "CALL_METHOD_RETURN", "nnnn*", Deny)
 CLEO_OP(0x0AA9, "IS_GAME_VERSION_ORIGINAL", "", Host)
+// the game's own command, answered here: true for a PC script (compilers write it for `while true` / `return_true`); SA_CLEO_PC_VERSION
+CLEO_OP(0x0485, "IS_PC_VERSION", "", Host)
 CLEO_OP(0x0AAA, "GET_SCRIPT_STRUCT_NAMED", "sI", Deny)
 CLEO_OP(0x0AAB, "DOES_FILE_EXIST", "s", Host)
 CLEO_OP(0x0AAC, "LOAD_AUDIO_STREAM", "sI", Host)              // mp3 / wav / ogg in the mod folder

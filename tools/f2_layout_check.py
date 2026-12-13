@@ -7,6 +7,7 @@
   - every setting has an entry in the layout table (a new setting needs one line there), each key is listed once;
   - every category is one of the fixed nine; sub-categories other than Advanced hold at most 8 rows; Advanced rows have a group;
   - a category's row labels are unique (two rows named alike are told apart);
+  - every label, help, button and choice is a text the language files can have (tools/i18n_game.py collect());
   - --baseline: an older build's registry: every key it had is still there with the same type, default and range, so a saved
     sa.ini loads the same (the roundtrip of the values is tools/settings_roundtrip.py);
   - --table FILE writes the old -> new table (markdown).
@@ -15,14 +16,20 @@ Exit code 1 on a finding.
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+
+import i18n_game
 
 ALIAS = {"Display": "Display", "Image": "Graphics", "Sound": "Audio", "Game": "Gameplay", "Keyboard & mouse": "Controls",
          "Controllers": "Controls", "Touch controls": "Controls", "Profiles": "Profiles", "Expert": "System", "Recording": "System",
          "Overrides": "System"}  # an old page -> the category that carries its name on
 CATEGORIES = ["Display", "Graphics", "Audio", "Controls", "Gameplay", "Interface", "Language", "Profiles", "System"]
+# the same in every language: names of graphics cards and languages, upscaler names, key combinations
+NAMES_ONLY = {"display.gpu", "ui.language"}
+SAME_EVERYWHERE = re.compile(r"MetalFX|(Ctrl|Alt|Shift)\+")
 
 
 def dump(exe, env_extra=None):
@@ -71,6 +78,13 @@ def main():
         for lab, ks in d.items():
             if len(ks) > 1:
                 bad.append("%s: label %r is used by %s" % (c, lab, ", ".join(ks)))
+    # every text of a row is one the translations know (tools/i18n_game.py collect()); a hidden row is never drawn
+    known = i18n_game.collect()
+    for s in new:
+        texts = [s["label"], s["help"], s["button"], s["lockedNote"], s["f2Category"], s["f2Sub"], s["f2Group"], s["f2Label"]] + [c["label"] for c in s.get("choices") or []]
+        for t in texts:
+            if not s.get("hidden") and s["key"] not in NAMES_ONLY and t and t not in known and i18n_game.text_ok(t, False) and not SAME_EVERYWHERE.match(t):
+                bad.append("%s: the language files cannot have %r (see TABLES in tools/i18n_game.py)" % (s["key"], t))
     now = {s["key"]: s for s in new}
     if a.baseline:
         base = {s["key"]: s for s in dump(a.baseline)}

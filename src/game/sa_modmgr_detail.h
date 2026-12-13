@@ -80,8 +80,16 @@ namespace gtasa::modmgr::detail
     };
     ModDetail buildDetail(const mods::ModDisc::ModReport &mod, const std::vector<mods::ModDisc::Conflict> &conflicts, const Resolver &resolve);
 
-    // "3 vehicles, 1 ped, 2 Lua scripts": the first `maxKinds` kinds, then "+2 more kinds" ("" when the mod changes nothing)
-    std::string summaryOf(const ModDetail &d, int maxKinds = 4);
+    // "3 vehicles, 1 ped, 2 Lua scripts": the first `maxKinds` kinds, then "+2 more kinds" ("" when the mod changes nothing);
+    // kindCounts: the same as numbers, for a screen that says it in another language
+    constexpr int kSummaryKinds = 4;
+    struct KindCount
+    {
+        Kind kind;
+        int n;
+    };
+    std::vector<KindCount> kindCounts(const ModDetail &d, int maxKinds, int &hidden);
+    std::string summaryOf(const ModDetail &d, int maxKinds = kSummaryKinds);
     // Where an asset comes from, in words, from the loader's target ("gta3.img/cadrona.dff", "DATA/HANDLING.CFG",
     // "MODELS/MODADD.IMG/x.dff", "host model drawer"); `modelNote` is "vehicle 527" and the like ("" = none).
     std::string replacesText(const std::string &target, const std::string &modelNote);

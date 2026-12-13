@@ -272,7 +272,7 @@ namespace touch
         // four-point spark (trainer), a pencil (edit)
         void topRow(const Pen &p, const Layout &l, const Schema &s, const Controller &ctl)
         {
-            const float hw = l.topHalfW, hh = l.topHalfH, tr = hh * 1.15f, ta = ctl.hidden() ? 0.7f : 1.0f, y = l.topY;
+            const float hw = l.topHalfW, hh = l.topHalfH, tr = hh * 1.15f, ta = (ctl.hidden() ? 0.7f : 1.0f) * ctl.options().topOpacity, y = l.topY;
             const float th = std::max(p.line, 1.5f * p.dp);
             for (size_t i = 0; i < l.topX.size(); ++i)
             {

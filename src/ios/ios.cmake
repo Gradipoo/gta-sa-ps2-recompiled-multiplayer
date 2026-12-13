@@ -38,6 +38,7 @@ set(_sa_ios_sources
     "${CMAKE_SOURCE_DIR}/src/ios/ios_main.mm"
     "${CMAKE_SOURCE_DIR}/src/ios/ios_app.mm"
     "${CMAKE_SOURCE_DIR}/src/ios/ios_env.mm"
+    "${CMAKE_SOURCE_DIR}/src/ios/ios_https.mm"
     "${CMAKE_SOURCE_DIR}/src/ios/ios_share.mm")
 set(_sa_ios_launcher_kind "shared C++")
 if(SA_IOS_LEGACY_LAUNCHER)

@@ -33,6 +33,13 @@ namespace settings::profiles
     // the first-install defaults. Anything that creates an sa.ini by hand (the launcher's game-language choice) writes it
     // too, or the game would read a file that only holds one key as an old install and hand it the old defaults.
     inline constexpr int kDefaultsVersion = 5; // 5: the tool keys (controls.tool_keys Chord, no plain F10)
+    // [sa] Which defaults an sa.ini gets (settings.cpp load(), the launcher's tool keys): -1 = the current ones (a new install: no mark
+    // and nothing but the disc line; or a file marked kDefaultsVersion or later), else the file's own mark (0: none), and a setting
+    // whose default changed in a later version keeps its old one (Spec::legacyDefault).
+    inline constexpr int legacyFromMark(bool hasMark, int fileVersion, bool onlyDisc)
+    {
+        return (!hasMark && onlyDisc) || fileVersion >= kDefaultsVersion ? -1 : fileVersion;
+    }
     inline constexpr int kFormat = 1;     // the profile file's own format version
     inline constexpr const char *kFormatTag = "sa-recomp-profile";
 
@@ -68,6 +75,17 @@ namespace settings::profiles
     std::string setKeys(const std::string &text, const std::vector<std::pair<std::string, std::string>> &values);
     // every non-comment key = value, in order
     std::vector<std::pair<std::string, std::string>> parseIni(const std::string &text);
+    // [sa] An sa.ini the game counts as a new install (settings.cpp load): no `defaults.version` and no key but this
+    // computer's own `iso=` (the launcher writes the disc there when it is chosen). Whatever writes the FIRST setting into such
+    // a file by hand (the launcher's game-language and renderer choices) must add `defaults.version` with it, or the game would
+    // read the file as an install from before the first-install defaults and hand it the old ones (4:3, 30 fps, 1x ...).
+    bool needsDefaultsMark(const std::string &iniText);
+    // [sa] A setting without a line in an sa.ini of defaults.version `fileVersion` (0: no mark; not a new install) keeps the
+    // default it had before `changedIn` (Spec::legacyDefault, -1: it never changed). settings.cpp load and look.cpp fromIni.
+    inline bool keepsLegacyDefault(int legacyDefault, int changedIn, int fileVersion)
+    {
+        return legacyDefault >= 0 && fileVersion < changedIn;
+    }
 
     // --- migration ---------------------------------------------------------------------------------------------
     struct Step

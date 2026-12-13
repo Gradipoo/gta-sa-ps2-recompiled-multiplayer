@@ -107,11 +107,16 @@ def compile_spirv(glslang, stage, entry, source, workdir, args):
     `-D -V` and the stage: the target environment, binding shifts and -D defines. Raises ShaderError."""
     fd, spv = tempfile.mkstemp(suffix=".spv", dir=workdir)
     os.close(fd)
+    if os.path.dirname(glslang):
+        glslang = os.path.abspath(glslang)  # it runs in another folder
     try:
         # the entry point is called "main" in every module (the device needs no name per shader)
-        cmd = [glslang, "-D", "-V"] + list(args) + ["-S", stage, "-e", "main", "--source-entrypoint", entry, "-o", spv,
-                                                    source]
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        # glslang.exe opens names in the computer's code page: the text comes through the pipe and the result goes to its own folder
+        # (--stdin before -S: it takes the next word for the stage until -S names it)
+        cmd = [glslang, "-D", "-V"] + list(args) + ["--stdin", "-S", stage, "-e", "main", "--source-entrypoint", entry, "-o",
+                                                    os.path.basename(spv)]
+        with open(source, encoding="utf-8") as f:
+            result = subprocess.run(cmd, stdin=f, cwd=os.path.dirname(spv), capture_output=True, text=True, errors="replace")
         if result.returncode != 0:
             raise ShaderError("glslang failed on %s %s" % (source, entry), result.stdout + result.stderr)
         with open(spv, "rb") as f:

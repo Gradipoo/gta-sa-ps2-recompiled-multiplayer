@@ -317,19 +317,20 @@ namespace screens
             for (size_t i = 0; i < acts.size(); ++i)
             {
                 const B &b = acts[i];
-                const float w = ui::buttonWidth(b.label, b.icon);
+                const char32_t icon = ui::buttonWidth(b.label, b.icon) > footer.w ? 0 : b.icon; // a narrow page: the words matter more
+                const float w = std::min(ui::buttonWidth(b.label, icon), footer.w);
                 bool clicked = false;
                 if (twoRows && i > 0)
                 {
                     if (lx > footer.x && lx + w > footer.right())
                         continue; // (more than two rows of them: the rest is on the rail)
-                    clicked = ui::button(b.label, {lx, y1, w, h}, b.style, b.icon, b.enabled);
+                    clicked = ui::button(b.label, {lx, y1, w, h}, b.style, icon, b.enabled);
                     lx += w + gap;
                 }
                 else
                 {
                     rx -= w;
-                    clicked = ui::button(b.label, {rx, twoRows ? y2 : y1, w, h}, b.style, b.icon, b.enabled);
+                    clicked = ui::button(b.label, {rx, twoRows ? y2 : y1, w, h}, b.style, icon, b.enabled);
                     rx -= gap;
                     // Enter does the primary thing (unless the keyboard is walking the controls)
                     if (i == 0 && b.enabled && ui::inputAllowed() && !ui::state.focusVisible && platform::input.key(platform::kKeyEnter))
@@ -455,7 +456,7 @@ namespace screens
             }
             case 2: // the app
             {
-                stepHeader(c, tr("Build the app here, or use a ready-made APK."));
+                stepHeader(c, tr("A ready-made APK from a release skips the build."));
                 statusRow(c.r(), c.y, f.appOk, tr("The app"), c.ws().detail);
                 if (apk["present"].boolean())
                     statusRow(c.r(), c.y, true, tr("Size"), core::sizeText(apk["size"].num()));
@@ -464,7 +465,6 @@ namespace screens
                     if (blockedBy(c.r(), c.y, tr("The Android tools are missing. Set them up first."), tr("Set up the Android tools"), theme::icon::kChevronRight, true, "togo"))
                         go(c, 0);
                 }
-                cardText(c, tr("A ready-made APK from a release skips the build."), theme::kFaint);
                 offer(tr("Build the app"), tr("Build again"), theme::icon::kChip, free && f.toolsOk, [&app] { app.startAndroidBuild(false); });
                 offerSide(tr("Use a ready-made APK"), theme::icon::kOpenFile, free, [&app] { chooseApk(app); });
                 commands = {"python3 tools/android.py build --progress json"};
@@ -480,7 +480,7 @@ namespace screens
                     cardText(c, tr("Versions differ. Prepare the pack or rebuild the app."), theme::kAmber);
                 if (!app.disc.ok)
                 {
-                    if (blockedBy(c.r(), c.y, tr("Choose your disc first. The pack is made from it."), tr("Choose your disc"), theme::icon::kChevronRight, true, "togo"))
+                    if (blockedBy(c.r(), c.y, tr("Choose your disc first."), tr("Choose your disc"), theme::icon::kChevronRight, true, "togo"))
                         go(c, 1);
                 }
                 else if (!f.toolsOk)
@@ -488,7 +488,6 @@ namespace screens
                     if (blockedBy(c.r(), c.y, tr("The Android tools are missing. Set them up first."), tr("Set up the Android tools"), theme::icon::kChevronRight, true, "togo"))
                         go(c, 0);
                 }
-                cardText(c, tr("The pack is made from your disc. Keep it to yourself."), theme::kFaint);
                 offer(f.mismatch ? tr("Prepare the game pack again") : tr("Prepare the game pack"), tr("Prepare the game pack again"), theme::icon::kChip,
                       free && app.disc.ok && f.toolsOk, [&app] { app.startAndroidPack(); });
                 commands = {"python3 tools/android.py pack --recompile-if-needed <your .iso> --progress json"};
@@ -535,7 +534,7 @@ namespace screens
             }
             case 5: // install
             {
-                stepHeader(c, tr("Installs the app and copies the game pack. Saves on the phone stay."));
+                stepHeader(c, tr("Your saves on the phone stay."));
                 const Block block = installBlock(f, app.disc.ok);
                 if (g.confirm == "install" && block.text.empty())
                 {
@@ -551,7 +550,7 @@ namespace screens
                         g.confirm.clear();
                 }
                 statusRow(c.r(), c.y, f.appOk, tr("The app"), f.appOk ? core::leafName(apk["path"].str()) : tr("Build the app or use a ready-made APK."));
-                statusRow(c.r(), c.y, f.packOk && !f.mismatch, tr("Game pack"), f.packOk ? core::leafName(pk["path"].str()) : tr("Not made yet. This takes a while, once."));
+                statusRow(c.r(), c.y, f.packOk && !f.mismatch, tr("Game pack"), f.packOk ? core::leafName(pk["path"].str()) : tr("Not made yet."));
                 statusRow(c.r(), c.y, f.phoneOk, tr("Phone"), f.phoneOk ? f.phoneName : tr("No phone is connected yet."));
                 if (!block.text.empty())
                 {
@@ -732,8 +731,7 @@ namespace screens
             }
             case 5: // your disc
             {
-                stepHeader(c, tr("The disc isn't in the app. Choose it there from Files or a USB drive."));
-                cardText(c, tr("Put your .iso on the device (AirDrop, iCloud Drive or Files). The app asks for it."), theme::kText);
+                stepHeader(c, tr("Put your .iso on the device (AirDrop, iCloud Drive or Files). The app asks for it."));
                 const std::string foldLabel = g.advanced ? tr("Hide") : tr("Copy the disc to the device over the cable (advanced)");
                 const char32_t foldIcon = g.advanced ? theme::icon::kChevronDown : theme::icon::kChevronRight;
                 if (ui::button(foldLabel + "##iosadv", {c.body.x, c.y, ui::buttonWidth(foldLabel, foldIcon), px(theme::tap(34))}, ButtonStyle::Ghost, foldIcon))
@@ -749,7 +747,7 @@ namespace screens
                     const std::uintmax_t onDisk = app.disc.ok ? std::filesystem::file_size(app.iso, ec) : 0;
                     const double discSize = ec || onDisk == 0 ? 4.5 * double(1 << 30) : double(onDisk); // (not readable here: the usual size)
                     notice(c.r(), c.y, theme::kAmber, tr("This takes a while"),
-                           tr("Copies your 4.5 GB disc to the device. If you stop halfway, the game can't read it until you copy it again."));
+                           tr("If you stop halfway, the game can't read the disc until you copy it again."));
                     if (g.confirm == "disc")
                     {
                         cardText(c, trf("Copies your disc ({0}) to the device. It needs that much free space.", {core::sizeText(discSize)}), theme::kText);
@@ -766,7 +764,7 @@ namespace screens
                     else if (inlineButton(c.r(), c.y, tr("Copy disc to device"), ButtonStyle::Secondary, theme::icon::kDisc, free && f.deviceOk && app.disc.ok, "iosdisc"))
                         g.confirm = "disc";
                     if (!app.disc.ok)
-                        cardText(c, tr("Choose your disc first: it is the file that is copied."), theme::kAmber);
+                        cardText(c, tr("Choose your disc first."), theme::kAmber);
                     else if (!f.deviceOk)
                         cardText(c, tr("Connect and choose your iPhone or iPad first."), theme::kAmber);
                     showFold(c, foldTop);
@@ -880,11 +878,14 @@ namespace screens
         arrive();
         const float h = px(theme::tap(36));
         float y = content.y;
+        const std::string label = g.overview ? tr("Step by step") : tr("Overview");
+        const char32_t icon = g.overview ? theme::icon::kChevronRight : theme::icon::kList;
+        const float bw = ui::buttonWidth(label, icon);
         if (!g.overview)
         {
             std::vector<std::string> options = {tr("Android"), tr("iPhone / iPad")};
             int selected = g.platform;
-            if (ui::segmented("#mplatform", {content.x, y, px(300), h}, options, selected) && selected != g.platform)
+            if (ui::segmented("#mplatform", {content.x, y, std::min(px(300), content.w - bw - px(8)), h}, options, selected) && selected != g.platform)
             {
                 g.platform = selected;
                 g.confirm.clear();
@@ -893,9 +894,6 @@ namespace screens
             if (!launcher::os::kMac)
                 ui::label(kFontBody, px(theme::smallText()), {content.x + px(312), y, px(260), h}, theme::kFaint, tr("iPhone / iPad builds need a Mac"));
         }
-        const std::string label = g.overview ? tr("Step by step") : tr("Overview");
-        const char32_t icon = g.overview ? theme::icon::kChevronRight : theme::icon::kList;
-        const float bw = ui::buttonWidth(label, icon);
         if (ui::button(label + "##moverview", {content.right() - bw, y, bw, h}, ButtonStyle::Ghost, icon))
             g.wantOverview = !g.overview;
         return y + h + px(14);
@@ -936,7 +934,6 @@ namespace screens
             const Rect r{area.x + px(26), y, area.w - px(52), 0};
             ui::label(kFontSemibold, px(theme::type(21)), {r.x, y, r.w, px(30)}, theme::kText, tr("You need a Mac with Xcode to build for iOS"));
             y += px(40);
-            para(r, y, tr("The app is built from your disc with Xcode, on a Mac. Don't share it."), theme::kDim, 680);
         }
         else
         {

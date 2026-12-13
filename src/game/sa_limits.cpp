@@ -61,6 +61,7 @@
 #include "ps2_runtime_macros.h"
 #include "runtime/ps2_control.h"
 #include "settings/settings.h"
+#include "ui/gametext.h"
 #include "util/settings_rows.h" // settings::Rows
 
 #include <algorithm>
@@ -571,6 +572,59 @@ namespace gtasa::limits
             ps2GameFunction<kFnTexDictForAll>(rdram, ctx, runtime);
         }
 
+
+        // [sa] The text IPL files a map mod adds (docs/MODS_MAPS.md "More IPL files than the disc has"). The disc's gta.dat names 52 IPL files;
+        // two tables of the loader are made for them and neither is checked:
+        // - MODELS/CINFO.BIN (read by 0x58BFD0) has a list of model / entity patches per IPL file, taken by a running file number ($gp+0x1978).
+        //   A mod's file has number 52 and up: its range is read from memory nobody wrote (from 64 on: behind the array), and the "patches"
+        //   there go through any pointer: Proper Fixes + Urbanize (14 more files) cleared entries of two vtables, "guest fault ... JALR target 0x0".
+        //   Files past the disc's have no patches.
+        // - IplEntityIndexArrays, 40 places (the disc uses 30, one per file with `inst` lines): the 11th such file of the mods was written
+        //   over the data behind it. Places from 40 on are kept here (the game stores the index as 16 bits).
+        // SA_IPL_FILES=0: the game's own code.
+        constexpr uint32_t kDiscIplFiles = 52u, kIplArrayPlaces = 40u;
+        std::vector<uint32_t> g_moreIplArrays; // game thread only
+        uint32_t g_iplFilesSkipped = 0;        // game thread only
+
+        PS2_GUEST_CC void iplFilePatchesHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (ctx->pc == kFnIplFilePatches && rd32(kIplFileNumber) >= kDiscIplFiles)
+            {
+                if (g_iplFilesSkipped++ == 0u)
+                    std::fprintf(stderr, "[sa-limits] IPL files past the disc's %u: no CINFO.BIN patches for them (SA_IPL_FILES)\n", kDiscIplFiles);
+                ctx->pc = GPR_U32(ctx, 31); // a void function
+                return;
+            }
+            ps2GameFunction<kFnIplFilePatches>(rdram, ctx, runtime);
+        }
+
+        // The game's function writes place 39 for us (it allocates the array), then the place gets its own array back.
+        PS2_GUEST_CC void iplArrayNewHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t index = rd32(kIplArrayCount);
+            if (ctx->pc != kFnIplArrayNew || index < kIplArrayPlaces)
+                return ps2GameFunction<kFnIplArrayNew>(rdram, ctx, runtime);
+            constexpr uint32_t last = kIplArrayPlaces - 1u, lastPlace = kIplArrays + 4u * last;
+            const uint32_t kept = rd32(lastPlace);
+            sa_guest::writeIn<uint32_t>(g_ram, kIplArrayCount, last);
+            ps2GameFunction<kFnIplArrayNew>(rdram, ctx, runtime);
+            if (index == kIplArrayPlaces)
+                std::fprintf(stderr, "[sa-limits] more than %u IPL files with placements: the rest of their entity arrays kept outside the game's table (SA_IPL_FILES)\n", kIplArrayPlaces);
+            g_moreIplArrays.resize(index - kIplArrayPlaces); // a new game starts again from 0
+            g_moreIplArrays.push_back(rd32(lastPlace));
+            sa_guest::writeIn<uint32_t>(g_ram, lastPlace, kept);
+            sa_guest::writeIn<uint32_t>(g_ram, kIplArrayCount, index + 1u);
+            SET_GPR_U32(ctx, 2, index);
+        }
+
+        PS2_GUEST_CC void iplArrayGetHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t index = GPR_U32(ctx, 4);
+            if (ctx->pc != kFnIplArrayGet || index < kIplArrayPlaces || index - kIplArrayPlaces >= g_moreIplArrays.size())
+                return ps2GameFunction<kFnIplArrayGet>(rdram, ctx, runtime);
+            SET_GPR_U32(ctx, 2, g_moreIplArrays[index - kIplArrayPlaces]);
+            ctx->pc = GPR_U32(ctx, 31);
+        }
 
         // [sa] fn_003790D8 walks a circular list (head a0, sentinel a0+8, link at +0 of a node, the object 0x40 before the node)
         // calling a1(object, a2) until the callback returns 0 or the walk is back at the sentinel. A list that never gets back
@@ -1116,6 +1170,12 @@ namespace gtasa::limits
             g_listGuard.store(false);
         else
             runtime.replaceFunction(kFnLinkListForAll, &linkListForAllHook);
+        if (sa_env::defaultOn("SA_IPL_FILES"))
+        {
+            runtime.replaceFunction(kFnIplFilePatches, &iplFilePatchesHook);
+            runtime.replaceFunction(kFnIplArrayNew, &iplArrayNewHook);
+            runtime.replaceFunction(kFnIplArrayGet, &iplArrayGetHook);
+        }
         if (sa_env::off("SA_TXD_DEDUPE"))
             g_txdDedupe.store(false);
         else
@@ -1203,8 +1263,8 @@ namespace gtasa::limits
             s.readoutLevel = [c] { return capLevel(static_cast<Cap>(c)); };
             s.helpExtra = [c] {
                 char b[96];
-                std::snprintf(b, sizeof(b), "Most seen this run: %ld%s.", g_capPeak[c].load(), kCaps[c].kb ? " KB" : "");
-                return std::string(b);
+                std::snprintf(b, sizeof(b), "%ld%s", g_capPeak[c].load(), kCaps[c].kb ? " KB" : "");
+                return ui::gametext::tagged("Most seen this run: {0}.", {b});
             };
             settings::add(s);
         }

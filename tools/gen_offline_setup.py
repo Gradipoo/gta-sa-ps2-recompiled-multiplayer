@@ -108,6 +108,15 @@ def pins_problems(entries):
                 want("lib-nlohmann_json", sha256=deps.HASHES["json.tar.xz@%s" % d["tag"]])
         if ffmpeg:
             want("ffmpeg-" + p, url=ffmpeg["url"], filename=ffmpeg["file"])
+    # [sa] the optional Vulkan renderer on Windows (deps.py --vulkan): one windows-only entry for each library it adds
+    plain = {d["name"] for d in deps.declared("windows")[0]}
+    vulkan_ids = {"VulkanHeaders": "headers", "volk": "volk", "VulkanMemoryAllocator": "vma", "glslang": "glslang", "spirv_cross": "spirv-cross"}
+    for d in deps.declared("windows", True)[0]:
+        if d["name"] in plain:
+            continue
+        e = by_id.get("vulkan-windows-" + vulkan_ids.get(d["name"], d["name"].lower()))
+        if not e or e["platforms"] != ["windows"] or e["required"] or not e["url"].endswith("/refs/tags/%s.zip" % d["tag"]):
+            out.append("vulkan-windows-%s: missing, not windows-only and optional, or not the zip of tag %s" % (d["name"].lower(), d["tag"]))
     sdl = [d for d in deps.declared("macos")[0] if d["name"] == "SDL3"][0]
     want("ios-sdl", url="https://github.com/libsdl-org/SDL/archive/refs/tags/%s.zip" % sdl["tag"], filename="SDL-%s.zip" % sdl["tag"])  # tools/ios.py SDL_TAG
     # [sa] the optional NVIDIA Streamline SDK (DLSS): tools/deps.py STREAMLINE

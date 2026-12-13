@@ -8,6 +8,7 @@
 #include "platform/touch/touch.h" // the touch controls' boxes (the moved HUD keeps clear of them)
 
 #include "game/sa_trainer.h"
+#include "render/gs_hud_second.h" // [sa] the HUD on a second screen
 #include "runtime/gs/gs_hw.h"
 #include "runtime/ps2_control.h"
 
@@ -50,7 +51,10 @@ namespace gtasa::hud
         std::atomic<int> g_layout{0};
         std::atomic<bool> g_show{true};
         std::atomic<uint32_t> g_hide{0};
+        std::atomic<bool> g_second{false}; // setSecondScreen
         std::atomic<int> g_log{0};
+        float g_boxes[6][4] = {}; // [sa] the last placement's boxes (blockBoxes), written by frame() on the main thread
+        bool g_boxesMoved = false;
         const bool g_enabled = sa_env::defaultOn("SA_HUD_CLASSIFY");
         // [sa] the two-player HUD rules (SA_HUD_COOP=0: off, the rectangles as before): player 2's block under player 1's
         // cluster, and the "$" of a nine-digit amount of money
@@ -76,6 +80,49 @@ namespace gtasa::hud
         std::atomic<bool> g_cornerEdges{sa_env::defaultOn("SA_HUD_CORNER_EDGES")};
         std::atomic<bool> g_edge[hudplace::kBlocks] = {};
         std::atomic<bool> g_moved{false};
+        // the help box, moved beside a radar in its place (hudplace::Result::help, HUD part 7): what is inside the box drawn last,
+        // for the few frames after it (the box is drawn each frame, before its text)
+        constexpr int kHelpPart = 7;
+        std::atomic<bool> g_helpMoved{false};
+        std::atomic<uint32_t> g_hostFrame{0};
+        uint32_t g_helpFrame = 0;                    // the renderer's thread only (classify), like the next
+        float g_helpBottom = 0.0f;                   // 0: none yet
+        bool inHelpBox(const GSHwDrawInfo &i, float x0, float y0, float x1, float y1)
+        {
+            if (!i.had3d || i.ztst != 1u)
+                return false;
+            const uint32_t now = g_hostFrame.load(std::memory_order_relaxed);
+            if (!i.tme && hudplace::kHelpEdges.match(x0, y0, x1, y1))
+            {
+                g_helpFrame = now;
+                g_helpBottom = y1;
+                return true;
+            }
+            return g_helpBottom > 0.0f && now - g_helpFrame <= 3u && i.program == 0xcb88u && x0 >= 24.0f && x1 <= 240.0f && y0 >= 16.0f && y1 <= g_helpBottom + 4.0f;
+        }
+        // the stats box (hudplace::kStatsEdges): the box and, for the few frames after it, what is inside it. The minimap's map tile
+        // ends it: the minimap is back in the box's place.
+        uint32_t g_statsFrame = 0; // the renderer's thread only (classify), like the next
+        float g_statsTop = 0.0f;   // 0: not open
+        bool inStats(const GSHwDrawInfo &i, float x0, float y0, float x1, float y1)
+        {
+            if (!i.had3d)
+                return false;
+            if (i.ztst != 1u)
+            {
+                if (i.ztst == 2u && i.zFar && i.texW >= 64u && x0 >= 20.0f && x1 <= 192.0f && y0 >= 328.0f && y1 <= 434.0f)
+                    g_statsTop = 0.0f;
+                return false;
+            }
+            const uint32_t now = g_hostFrame.load(std::memory_order_relaxed);
+            if (!i.tme && hudplace::kStatsEdges.match(x0, y0, x1, y1))
+            {
+                g_statsFrame = now;
+                g_statsTop = y0;
+                return true;
+            }
+            return g_statsTop > 0.0f && now - g_statsFrame <= 3u && hudplace::inStatsBox(g_statsTop, x0, y0, x1, y1);
+        }
         std::atomic<float> g_sx{1.0f}, g_sy{1.0f};
         std::string g_placeNote = "moved=0"; // main thread: `hud place`
 
@@ -324,7 +371,12 @@ namespace gtasa::hud
                 return GSHwAnchorSprite;
             }
             uint16_t anchor = GSHwAnchorNone;
-            const uint32_t el = elementOf(info, x0, y0, x1, y1, anchor);
+            uint32_t el = elementOf(info, x0, y0, x1, y1, anchor);
+            if (inStats(info, x0, y0, x1, y1)) // one piece: at the left edge like the minimap, or at its PS2 place when that has moved
+            {
+                el = ElOther;
+                anchor = g_moved.load(std::memory_order_relaxed) ? GSHwAnchorNone : static_cast<uint16_t>(GSHwAnchorLeft | GSHwAnchorBottom);
+            }
             uint32_t hide = g_hide.load(std::memory_order_relaxed);
             if (!g_show.load(std::memory_order_relaxed))
                 hide = ElAll;
@@ -336,6 +388,11 @@ namespace gtasa::hud
             const uint32_t need = el == ElOther ? ElAll : el; // 2D of unknown kind: only the whole-HUD hide takes it
             if (info.had3d && el != ElFull && el != ElNone && (hide & need) == need)
                 return GSHwAnchorHide;
+            if (info.had3d && g_second.load(std::memory_order_relaxed) && (el & (ElRadar | ElWeapon | ElHealth | ElMoney | ElWanted | ElClock)))
+            { // [sa] the second screen's: the renderer keeps it out of the picture
+                gs_hud_second::setPart(el == ElRadar ? gs_hud_second::Radar : gs_hud_second::Cluster);
+                return GSHwAnchorStretch;
+            }
             // [sa] HUD layout: with a block off its PS2 place every block's draws get their corner's anchor and their own HUD part
             // (in-game frames only: the pause menu's map and texts are never moved)
             constexpr uint16_t kParts = GSHwAnchorPartRadar | GSHwAnchorPartCluster;
@@ -349,6 +406,8 @@ namespace gtasa::hud
                 else
                     return blockAnchor(block, edges || g_edge[block].load(std::memory_order_relaxed)); // Keep 4:3 / Stretch: about the middle (the renderer's rule) and its move
             }
+            if (g_helpMoved.load(std::memory_order_relaxed) && inHelpBox(info, x0, y0, x1, y1))
+                return static_cast<uint16_t>((edges ? GSHwAnchorCentre | GSHwAnchorTop : GSHwAnchorCentre) | (kHelpPart << GSHwAnchorPartShift));
             if (!edges)
                 return GSHwAnchorNone; // Keep 4:3 / Stretch: the renderer's rule for the rest
             if (!info.had3d && el != ElFull)
@@ -358,7 +417,7 @@ namespace gtasa::hud
 
         void refresh()
         {
-            const bool need = g_enabled && (g_layout.load() == 2 || g_moved.load() || gtasa::skysprites::enabled() || g_scope.load() || g_sprites.load() || g_hide.load() != 0 || !g_show.load() || g_log.load() > 0);
+            const bool need = g_enabled && (g_layout.load() == 2 || g_moved.load() || gtasa::skysprites::enabled() || g_scope.load() || g_sprites.load() || g_hide.load() != 0 || g_second.load() || !g_show.load() || g_log.load() > 0);
             gsHwSetHudClassifierEx(need ? &classify : nullptr);
         }
 
@@ -372,6 +431,12 @@ namespace gtasa::hud
                         mask |= n.bit;
             return mask;
         }
+    }
+
+    void setSecondScreen(bool on)
+    {
+        g_second = on;
+        refresh();
     }
 
     void setLayoutPreset(int preset) { g_preset = std::clamp(preset, 0, 2); }
@@ -391,12 +456,14 @@ namespace gtasa::hud
 
     void frame()
     {
+        g_hostFrame.fetch_add(1, std::memory_order_relaxed);
         hudplace::Input in;
         int setting[hudplace::kBlocks];
         for (int b = 0; b < hudplace::kBlocks; ++b)
             setting[b] = g_setting[b].load(std::memory_order_relaxed);
         const int preset = g_preset.load(std::memory_order_relaxed);
-        hudplace::resolveCorners(preset, touch::active() || touch::touchPrimary(), setting, in.corner);
+        const bool touchy = touch::active() || touch::touchPrimary(), mobile = hudplace::mobilePreset(preset, touchy);
+        hudplace::resolveCorners(preset, touchy, setting, in.corner);
         if (!g_layoutOn)
             for (int b = 0; b < hudplace::kBlocks; ++b)
                 in.corner[b] = hudplace::ps2Corner(b);
@@ -405,7 +472,11 @@ namespace gtasa::hud
             movedAny = movedAny || in.corner[b] != hudplace::ps2Corner(b);
         in.layout = g_layout.load(std::memory_order_relaxed);
         for (int b = 0; b < hudplace::kBlocks; ++b)
-            in.edge[b] = g_layoutOn && g_cornerEdges.load(std::memory_order_relaxed) && setting[b] != hudplace::FromLayout;
+        {
+            const bool byHand = setting[b] != hudplace::FromLayout, edgeOn = g_cornerEdges.load(std::memory_order_relaxed);
+            in.hand[b] = g_layoutOn && edgeOn && byHand;
+            in.edge[b] = g_layoutOn && (byHand ? edgeOn : mobile); // the Mobile layout is the picture's corners with every HUD position
+        }
         in.sx = g_sx.load(std::memory_order_relaxed);
         in.sy = g_sy.load(std::memory_order_relaxed);
         // the touch controls and the safe area, in the picture's 640x448 units
@@ -432,7 +503,7 @@ namespace gtasa::hud
         bool changed = !placed || in.layout != last.layout || in.sx != last.sx || in.sy != last.sy || !same(in.allowed, last.allowed) ||
                        in.keepOut.size() != last.keepOut.size();
         for (int b = 0; !changed && b < hudplace::kBlocks; ++b)
-            changed = in.corner[b] != last.corner[b] || in.edge[b] != last.edge[b];
+            changed = in.corner[b] != last.corner[b] || in.edge[b] != last.edge[b] || in.hand[b] != last.hand[b];
         for (size_t i = 0; !changed && i < in.keepOut.size(); ++i)
             changed = !same(in.keepOut[i], last.keepOut[i]);
         if (!changed)
@@ -440,6 +511,11 @@ namespace gtasa::hud
         placed = true;
         last = in;
         const hudplace::Result r = hudplace::placeHud(in);
+        for (int b = 0; b < hudplace::kBlocks; ++b)
+        {
+            g_boxes[b][0] = r.part[b].box.l, g_boxes[b][1] = r.part[b].box.t, g_boxes[b][2] = r.part[b].box.r, g_boxes[b][3] = r.part[b].box.b;
+        }
+        g_boxesMoved = r.moved;
         // the parts: 0 the radar, 2..6 the blocks (blockAnchor); 1 (the whole cluster) is not used
         for (int b = 0; b < hudplace::kBlocks; ++b)
         {
@@ -452,6 +528,9 @@ namespace gtasa::hud
             g_corner[b] = in.corner[b];
             g_edge[b] = in.edge[b] && in.layout == 0;
         }
+        const bool helpMoved = r.moved && (r.help.dx != 0.0f || r.help.dy != 0.0f);
+        gsHwSetHudPart(kHelpPart, r.help.cx, r.help.cy, helpMoved ? r.help.dx : 0.0f, helpMoved ? r.help.dy : 0.0f, 1.0f);
+        g_helpMoved = helpMoved;
         if (g_moved.exchange(r.moved) != r.moved)
             refresh();
         static const char *const kNames[] = {"radar", "weapon", "bars", "clock", "money", "wanted"};
@@ -467,6 +546,8 @@ namespace gtasa::hud
                           p.clear ? "" : ":blocked");
             note += buf;
         }
+        std::snprintf(buf, sizeof buf, " help=%.1f,%.1f,%.1f,%.1f", r.help.box.l, r.help.box.t, r.help.box.r, r.help.box.b);
+        note += buf;
         for (const hudplace::Rect &k : in.keepOut) // the touch controls kept clear (P units), for "hud place"
         {
             std::snprintf(buf, sizeof buf, " ko=%.0f,%.0f,%.0f,%.0f", k.l, k.t, k.r, k.b);
@@ -480,6 +561,14 @@ namespace gtasa::hud
     {
         g_layout = layout;
         refresh();
+    }
+
+    bool blockBoxes(float (&box)[6][4])
+    {
+        for (int i = 0; i < 6; ++i)
+            for (int j = 0; j < 4; ++j)
+                box[i][j] = g_boxes[i][j];
+        return g_boxesMoved;
     }
 
     int layout() { return g_layout.load(std::memory_order_relaxed); }

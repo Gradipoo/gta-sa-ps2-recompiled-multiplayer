@@ -4,6 +4,8 @@ recomplauncher.cmd / recomplauncher.sh. Both are windowless and never ask anythi
 
     python3 tools/recomplauncher.py prepare [--game=ISO]    build the game from the disc (tools/prepare.py), printing
                                                             `progress 0.4 Text` lines
+        --vulkan, --dlss    Windows, the ticks of recomplauncher.json's prepare.options: the Vulkan renderer, and NVIDIA
+                            DLSS (with Vulkan; downloads NVIDIA's Streamline SDK, whose licence the tick accepts)
     python3 tools/recomplauncher.py play [--game=ISO]       start the built game and wait for it
 
 ISO: --game, else SA_ISO. Everything is written under RECOMPLAUNCHER_DATA (or --data), in its folder `h`, which is the
@@ -12,6 +14,8 @@ one letter because a Windows build folder has to be short.
 """
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 
@@ -22,7 +26,7 @@ READY = "recomplauncher-ready.txt"  # prepare.done in recomplauncher.json: there
 EXIT_NOT_BUILT = 64                 # exit_codes in recomplauncher.json
 WINDOWS = os.name == "nt"
 # where each stage of tools/prepare.py and tools/build.py sits on the 0..1 line (a download keeps the one before it)
-STAGES = {"home": (0.01, 0.02), "tools": (0.03, 0.04), "build": (0.04, 0.05), "disc": (0.05, 0.06),
+STAGES = {"streamline_download": (0.002, 0.009), "streamline_verify": (0.009, 0.0095), "streamline_unpack": (0.0095, 0.01), "home": (0.01, 0.02), "tools": (0.03, 0.04), "build": (0.04, 0.05), "disc": (0.05, 0.06),
           "recompiler": (0.06, 0.16), "translate": (0.16, 0.24), "vu1": (0.24, 0.25), "overlays": (0.25, 0.27),
           "configure": (0.27, 0.30), "compile": (0.30, 0.90), "link": (0.90, 0.99)}
 
@@ -70,23 +74,16 @@ class Progress:
             say(to, text)
 
 
-def steamos():
-    """SteamOS (a Steam Deck): a read-only system without a compiler, so the build tools cannot be installed the usual way."""
-    try:
-        with open("/etc/os-release", encoding="utf-8", errors="replace") as f:
-            text = f.read()
-    except OSError:
-        return False
-    return any(line.strip().replace('"', "") in ("ID=steamos", "ID_LIKE=steamos") for line in text.splitlines())
-
-
 def reason(code, message, home):
     """The last line the player reads: what to do, without the project launcher's buttons."""
     log = os.path.join(home, "build.log")
     again = "then press Set Up again"
-    if code == "missing_packages" and steamos():
-        return ("SteamOS has no compiler or CMake, so the game cannot be built on it as it is. Build it on another "
-                "computer, or inside a distrobox container that has them (docs/LINUX.md). Build log: %s" % log)
+    sys.path.insert(0, HERE)
+    import toolchain
+    if code == "missing_packages" and toolchain.steamos():
+        return ("SteamOS has no compiler or CMake, so the game cannot be built on it as it is. Use the AppImage "
+                "version of the game, which carries them (tried in Linux containers, not yet on a Deck itself), or build it "
+                "on another computer, or inside a distrobox container that has them (docs/LINUX.md). Build log: %s" % log)
     if code == "missing_packages":
         return ("Build tools are missing. Install the packages listed above (python3 tools/build.py --check-deps shows "
                 "them), %s." % again)
@@ -114,8 +111,89 @@ def run_build(cmd, env, progress):
     return proc.wait()
 
 
-def prepare(iso, home, env):
-    import shutil
+def set_ini(path, values):
+    """`values` into sa.ini, every other line kept. A new file (none, or only iso=) also gets the game's first-install mark, as
+    the launcher's own choices do (src/settings/profiles.cpp needsDefaultsMark), or the game would take it for an old one."""
+    lines = []
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+
+    def key(line):
+        return line.partition("=")[0].strip().lower() if "=" in line else ""
+    values = dict(values)
+    if all(key(ln) in ("", "iso") for ln in lines):
+        with open(os.path.join(ROOT, "src", "settings", "profiles.h"), encoding="utf-8") as f:
+            values["defaults.version"] = re.search(r"kDefaultsVersion = (\d+)", f.read()).group(1)
+    lines = [ln for ln in lines if key(ln) not in values] + ["%s=%s" % kv for kv in values.items()]
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    os.replace(path + ".tmp", path)
+
+
+def graphics_plan(vulkan, dlss, built, chosen):
+    """What the ticks mean for this build: (sa.ini values to write, build Vulkan in, build DLSS in).
+    built: build_info.json of the finished game, None before the first; chosen: sa.ini's display.renderer.
+    A tick is also the choice to start with, but only when its part is new in the game: pressing Set Up again (an update)
+    never undoes what the player picked in the game since. A part the game has stays in it without the tick."""
+    had_vulkan, had_dlss = bool((built or {}).get("rhi_vulkan")), bool((built or {}).get("streamline"))
+    values = {}
+    if dlss and not had_dlss:
+        values = {"display.renderer": "1", "display.upscaler": "10"}
+    elif (vulkan or dlss) and not had_vulkan:
+        values = {"display.renderer": "1"}
+    elif not (vulkan or dlss) and built is None and chosen == "1":  # ticked, stopped before it was built, now without
+        values = {"display.renderer": "0", "display.upscaler": "0"}
+    renderer = values.get("display.renderer", chosen)
+    return values, vulkan or dlss or had_vulkan or renderer == "1", dlss or had_dlss
+
+
+def streamline_sdk(home, env, progress, fetch):
+    """NVIDIA's Streamline SDK in the data folder (an update replaces the source folder, so not there), downloaded when
+    `fetch`: its path, or None."""
+    import deps
+    base = os.path.join(home, "deps-nvidia")
+    sdk = os.path.join(base, "streamline")
+
+    def ready():  # version.txt is written last
+        try:
+            with open(os.path.join(sdk, "version.txt"), encoding="utf-8") as f:
+                version = f.read().split()[0]
+        except (OSError, IndexError):
+            return False
+        return version == deps.STREAMLINE["version"] and all(
+            os.path.isfile(os.path.join(sdk, "bin", "x64", name)) for name in deps.STREAMLINE_GAME_DLLS)
+    if not ready() and fetch:
+        if run_build([sys.executable, "-I", "-X", "utf8", os.path.join(HERE, "deps.py"), "streamline", base], env, progress) == 0:
+            shutil.rmtree(os.path.join(base, "download"), ignore_errors=True)  # 263 MB, unpacked now
+    return sdk if ready() else None
+
+
+def graphics_env(home, env, progress, vulkan, dlss):
+    """The build's environment and sa.ini for the ticks (Windows). False when DLSS was asked for and could not be fetched."""
+    import toolchain
+    try:
+        with open(os.path.join(home, "build_info.json"), encoding="utf-8") as f:
+            built = json.load(f)
+    except (OSError, ValueError):
+        built = None
+    ini = os.path.join(home, "sa.ini")
+    values, with_vulkan, with_dlss = graphics_plan(vulkan, dlss, built, toolchain.ini_value(ini, "display.renderer"))
+    if with_dlss:
+        sdk = streamline_sdk(home, env, progress, fetch=dlss)
+        if not sdk and dlss:
+            return False
+        env["SA_STREAMLINE"] = "1" if sdk else "0"  # files deleted by the player and not ticked again: built without
+        if sdk:
+            env["SA_STREAMLINE_DIR"] = sdk
+    if with_vulkan:
+        env["SA_RHI_VULKAN"] = "1"
+    if values:
+        set_ini(ini, values)
+    return True
+
+
+def prepare(iso, home, env, vulkan=False, dlss=False):
     import sa_disc
     say(0.0, "Checking your disc")
     if not iso or not os.path.isfile(iso):
@@ -129,11 +207,17 @@ def prepare(iso, home, env):
     os.makedirs(home, exist_ok=True)
     if os.path.isfile(ready):  # gone until this run has finished: a cancelled build never looks finished
         os.remove(ready)
-    if not os.path.isdir(os.path.join(ROOT, "deps")) and not shutil.which("git"):
+    import bundled
+    if not os.path.isdir(os.path.join(ROOT, "deps")) and not bundled.present() and not shutil.which("git"):
         print("Git is needed to download the libraries the build uses. Install it from https://git-scm.com, then press "
               "Set Up again.", flush=True)
         return 1
     progress = Progress()
+    env["SA_PROGRESS"] = "json"
+    if WINDOWS and not graphics_env(home, env, progress, vulkan, dlss):
+        print("NVIDIA's DLSS files could not be downloaded (%s). Press Set Up again, or untick NVIDIA DLSS."
+              % ((progress.error or ("", ""))[1] or "no reason given"), flush=True)
+        return 1
     code = run_build([sys.executable, "-I", os.path.join(HERE, "prepare.py"), os.path.abspath(iso), "--progress", "json"],
                      env, progress)
     if code != 0:
@@ -159,6 +243,9 @@ def play(iso, home, env):
         if not os.access(exe, os.X_OK):  # a copy or an unpacker that dropped the executable bit
             os.chmod(exe, os.stat(exe).st_mode | 0o111)
         os.chdir(home)
+        # Steam's overlay: the AppImage's AppRun keeps it from the tools (each would print an error about it); the game gets it
+        if env.get("SA_ORIG_LD_PRELOAD"):
+            env = dict(env, LD_PRELOAD=env["SA_ORIG_LD_PRELOAD"])
         os.execve(exe, argv, env)  # the launcher's "stop" then reaches the game itself
     except OSError as e:
         print("The game is built but could not be started (%s: %s). Its log folder: %s"
@@ -168,8 +255,11 @@ def play(iso, home, env):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    step, options = (argv[0] if argv else ""), {}
+    step, options, ticks = (argv[0] if argv else ""), {}, set()
     for arg in argv[1:]:
+        if arg in ("--vulkan", "--dlss") and step == "prepare":
+            ticks.add(arg)
+            continue
         key, sep, value = arg.partition("=")
         if key not in ("--game", "--data") or not sep:
             sys.exit(__doc__)
@@ -181,6 +271,9 @@ def main(argv=None):
         print("recomplauncher: no data folder (RECOMPLAUNCHER_DATA or --data=DIR)", flush=True)
         return 1
     home = os.path.join(os.path.abspath(data), HOME_NAME)
+    given = os.environ.get("SA_HOME", "")  # the AppImage's AppRun names the same folder through a link without a space
+    if given and os.path.isdir(home) and os.path.realpath(given) == os.path.realpath(home):
+        home = os.path.abspath(given)
     env = dict(os.environ, SA_HOME=home)
     for name in ("SA_BUILD_DIR", "SA_DATA_DIR", "SA_EXE"):  # a developer's overrides would write outside {data}
         env.pop(name, None)
@@ -190,7 +283,9 @@ def main(argv=None):
     if not WINDOWS and " " in env.get("TMPDIR", ""):
         del env["TMPDIR"]
     iso = options.get("--game") or os.environ.get("SA_ISO")
-    return (prepare if step == "prepare" else play)(iso, home, env)
+    if step == "prepare":
+        return prepare(iso, home, env, "--vulkan" in ticks, "--dlss" in ticks)
+    return play(iso, home, env)
 
 
 if __name__ == "__main__":

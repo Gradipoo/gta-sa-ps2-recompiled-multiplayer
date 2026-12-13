@@ -19,7 +19,7 @@ namespace ui::padnav
     void install();
     bool navOn();
     // Main thread, once per host frame (overlay::frame()): reads the pad and the injected acts into the shared tracker.
-    void readFrame();
+    void readFrame(bool padToo = true); // padToo false: the pad is the game's (a menu worked by touch on the second screen)
     // The shared tracker (the last frameBegin's edges). A menu uses edge() / down(), and repeat() for the cursor acts.
     Tracker &tracker();
     // The injected acts held / pressed at the last frameBegin (the F5 menu merges them with the pad mapping's).

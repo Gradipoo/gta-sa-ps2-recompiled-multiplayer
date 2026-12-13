@@ -23,6 +23,8 @@ namespace touch::detail
         Host host;
         GameState game;
         bool haveGame = false;
+        bool trainerButton = true;          // ui.trainer_menu: the top row has the trainer button
+        std::vector<TopButtonSpec> topAll;  // the schema's top row as loaded (the trainer button comes back with it)
         Settings settings;
         // the editor's changes per hand (0 right, 1 left) and screen class id
         using ClassEdits = touch::ClassEdits;

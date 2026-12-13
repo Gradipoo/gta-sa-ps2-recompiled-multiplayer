@@ -20,6 +20,7 @@ from collections import Counter, defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TABLE = os.path.join(HERE, "..", "src", "game", "sa_cleo_opcodes.inc")
+PLUS_TABLE = os.path.join(HERE, "..", "src", "game", "sa_cleo_plus_opcodes.inc")  # CLEO+ / plug-in commands run by sa_cleo_plus.cpp
 
 # operand data types of the SCM encoding: type byte -> bytes that follow
 sys.path.insert(0, HERE)
@@ -224,6 +225,29 @@ def verdict(rep, ops):
     return "RUNS (every command is supported)"
 
 
+def find_arity():
+    """-> (path of an operand table, temp file to delete or None, reason when none). Without --arity the table is made from the
+    game's ELF (build/elf, or SA_ELF) with tools/cleo_arity.py; with neither the survey has missing input."""
+    import subprocess
+    import tempfile
+    elf = os.environ.get("SA_ELF") or ""
+    if not elf:
+        try:
+            import recompile
+            elf = recompile.ELF
+        except Exception:
+            elf = ""
+    if not elf or not os.path.isfile(elf):
+        return None, None, "no operand table (--arity FILE) and no game ELF to make one from (build/elf/SLUS_209.46 or SA_ELF)"
+    fd, tmp = tempfile.mkstemp(prefix="cleo_arity_", suffix=".txt")
+    os.close(fd)
+    r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "cleo_arity.py"), elf, tmp], capture_output=True, text=True)
+    if r.returncode != 0 or os.path.getsize(tmp) < 100:
+        os.remove(tmp)
+        return None, None, "tools/cleo_arity.py failed on %s: %s" % (elf, (r.stderr or r.stdout).strip()[-200:])
+    return tmp, tmp, ""
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("paths", nargs="+")
@@ -231,10 +255,24 @@ def main():
     ap.add_argument("--json", help="write the report as JSON")
     ap.add_argument("--arity", help="operand table of the game's commands (tools/cleo_arity.py ELF OUT): commands not in the "
                     "hand-written table are decoded with it, as the game does at start-up")
+    ap.add_argument("--hand-table-only", action="store_true", help="survey with the hand-written table only (no game's table): "
+                    "every verdict and the totals are then marked INCOMPLETE")
     ap.add_argument("--list", action="store_true", help="print the decoded instructions (by offset)")
     ap.add_argument("--quiet", action="store_true", help="one line per file")
     a = ap.parse_args()
     ops = load_table()
+    ops.update(load_table(PLUS_TABLE))
+    temp = None
+    incomplete = ""
+    if not a.arity and not a.hand_table_only:
+        a.arity, temp, why = find_arity()
+        if not a.arity:
+            print("INCOMPLETE: %s.\nNo verdicts and no totals are printed: a survey without the game's operand table calls "
+                  "commands unknown, and the number it gives is wrong. Give --arity FILE, or --hand-table-only to see the "
+                  "partial result, marked as such." % why)
+            sys.exit(3)
+    elif not a.arity:
+        incomplete = " [INCOMPLETE: hand-written table only]"
     if a.arity:
         for line in open(a.arity):
             p = line.split()
@@ -269,7 +307,7 @@ def main():
             files_using[o].add(f)
         for o, u in r["unknown"].items():
             unknown[o].update(u["operands"])
-        print("%s: %s" % (f, v))
+        print("%s: %s%s" % (f, v, incomplete))
         if a.list:
             for off, o, name, args in sorted(r["listing"], key=lambda x: x[0]):
                 print("   %05X  %04X %-36s %s" % (off, o, name, args if isinstance(args, str) else
@@ -279,7 +317,12 @@ def main():
                   (", %d decode problems (first: %s)" % (len(r["desync"]), r["desync"][0])) if r["desync"] else ""))
             if r["global_reads"]:
                 print("   reads global vars (byte offsets): %s" % sorted(r["global_reads"], key=lambda v: (v is None, v or 0)))
-    print("\n%d files, %d would run completely" % (len(files), runs))
+    if incomplete:
+        print("\n%d files. INCOMPLETE: no totals (the game's operand table was not used; --arity FILE)" % len(files))
+    else:
+        print("\n%d files, %d would run completely" % (len(files), runs))
+    if temp and os.path.exists(temp):
+        os.remove(temp)
     if a.opcodes:
         print("\nopcode  files  uses  class  name")
         for o, c in sorted(total.items(), key=lambda x: (-len(files_using[x[0]]), x[0])):

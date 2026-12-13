@@ -21,7 +21,8 @@ namespace launcher
         bool hasReportPanel = true;   // the "Report a problem" page: every platform (a phone makes the zip in C++ and shares it)
         bool hasPhoneInstall = true;  // the Mobile page: install the app and the pack on a connected phone
         bool spawnsGame = true;       // Play starts the game as a process of its own and the launcher steps aside (minimize / close)
-        bool hasUpdateCheck = true;   // the update banner (a phone's store does that)
+        bool hasUpdateCheck = true;   // the update check and its banner (a phone's app has it through the platform's HTTPS hook; iOS: off)
+        bool apkUpdates = false;      // the update is an APK: the banner is offered only for a release whose notes carry a newer one
         bool nativeMods = false;      // the Mods page runs in C++ (model/mods_native.h) instead of tools/mods.py; a phone has no Python
         bool hasMedia = true;         // the Media page: the game's screenshots, videos and bug captures on this computer (a phone keeps its own gallery)
         bool hasFileManager = true;   // the system has a file manager the launcher can open at a folder (a phone: no "Open folder" buttons)
@@ -34,7 +35,8 @@ namespace launcher
         {
             Caps c;
             c.runsTools = c.hasSetupPipeline = c.hasDiscInstall = c.hasReport = c.hasPhoneInstall = false; // hasBackup stays: the Saves page is native (model/saves_native.h)
-            c.hasUpdateCheck = c.spawnsGame = c.hasMedia = false;
+            c.spawnsGame = c.hasMedia = false;
+            c.apkUpdates = true;
             c.nativeMods = true;
             c.hasPackImport = true;
             c.hasFileManager = false;
@@ -47,6 +49,7 @@ namespace launcher
         {
             Caps c = mobile();
             c.hasPackImport = false;
+            c.hasUpdateCheck = c.apkUpdates = false; // an iPhone app is built by its player: no check yet (the code is the same shape, add the hook)
             return c;
         }
     };

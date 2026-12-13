@@ -201,6 +201,8 @@
         {
             if (g_plOff)
                 return;
+            if (g_pl.neverWanted.load() || g_pl.infArmour.load() || g_pl.regen.load()) // [sa] achievements: a switch that keeps changing the game
+                gtasa::achievements::cheatUsed("trainer switch on");
             const uint32_t ped = playerPed();
             if (!ped)
             {
@@ -255,9 +257,9 @@
             });
         }
         // WARP_CHAR_FROM_CAR_TO_COORD: out of the vehicle at once, 2.5 m to its left (the driver's side), a little above the ground
-        void plEject(ps2control::Reply reply = nullptr)
+        void plEject(ps2control::Reply reply = nullptr, const char *said = "Ejected from the vehicle")
         {
-            post([reply](Game &) {
+            post([reply, said](Game &) {
                 const uint32_t ped = playerPed();
                 uint32_t veh = 0;
                 if (!ped || !inVehicle(ped, veh))
@@ -267,8 +269,8 @@
                     return plReply(reply, "error vehicle has no matrix"), std::string("ok");
                 const float x = rdf(m + 0x30) - 2.5f * rdf(m + 0x00), y = rdf(m + 0x34) - 2.5f * rdf(m + 0x04), z = rdf(m + 0x38) + 0.5f;
                 if (!script::call(kOpWarpFromCar, {Arg::integer(static_cast<int32_t>(h)), Arg::real(x), Arg::real(y), Arg::real(z)},
-                                  [reply](const script::Result &r) {
-                                      plReply(reply, r.ok ? "ok" : "error " + r.error, r.ok ? "Ejected from the vehicle" : "Eject failed");
+                                  [reply, said](const script::Result &r) {
+                                      plReply(reply, r.ok ? "ok" : "error " + r.error, r.ok ? said : "Eject failed");
                                   }))
                     plReply(reply, "error script layer unavailable");
                 return std::string("ok");
@@ -300,7 +302,7 @@
                 const float s = std::min(kPlBoostMax, std::max(0.0f, along) + kPlBoost);
                 for (int i = 0; i < 3; ++i)
                     wrf(veh + 0x44u + 4u * i, f[i] * s);
-                toast(fmt<256>("Speed-up: %.0f km/h", s * 180.0f));
+                toast(gt::tagged("Speed-up: {0} km/h", {fmt<48>("%.0f", s * 180.0f)}));
                 return fmt<256>("ok speed=%.0f", s * 180.0f);
             }, std::move(reply));
         }

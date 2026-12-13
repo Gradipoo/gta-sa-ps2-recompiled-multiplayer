@@ -274,6 +274,11 @@ namespace gtasa::wideids
     constexpr uint32_t kBlockBytes = 0x100000u;                  // the relocated tables' block [base, base + 1 MB) is kept out of the heap
     constexpr bool relocated() { return kModelInfoPtrs != kOriginalModelInfoPtrs || kStreamingInfo != kOriginalStreamingInfo || kCarGenerators != kOriginalCarGenerators || kImageTable != kOriginalImageTable || kObjectDat != kOriginalObjectDat || kCarCols != kOriginalCarCols || kDarkel != kOriginalDarkel || kVisList != kOriginalVisList || kLodList != kOriginalLodList || kInvList != kOriginalInvList || kScratchLod != kOriginalScratchLod || kLoadedVeh != kOriginalLoadedVeh || kCarGrp != kOriginalCarGrp || kCarGrpCnt != kOriginalCarGrpCnt || kPedGrp != kOriginalPedGrp || kPedGrpCnt != kOriginalPedGrpCnt; }
 
+    // [sa] The whole set goes together (tools/relocate_tables.py moves ids and tables in one pass). The phone apps of 0.1.0 / 0.1.1
+    // were compiled with the CMake defaults - ids shifted, tables at the game's own addresses - while their packs use the moved
+    // tables: every host feature read stale memory. tools/table_layout.py gives the numbers and checks a build tree.
+    static_assert(kIdExtra == 0u || (kModelInfoPtrs != kOriginalModelInfoPtrs && kStreamingInfo != kOriginalStreamingInfo),
+                  "SA_ID_EXTRA without the moved tables: this build did not get the recompiled code's table addresses (tools/table_layout.py)");
     static_assert(kCarGenerators != kOriginalCarGenerators || kCarGenCapacity == 400u,
                   "unrelocated CTheCarGenerators::CarGeneratorArray at 0x007BC770 cannot exceed 400 entries");
     static_assert(kCarGenerators == kOriginalCarGenerators ||

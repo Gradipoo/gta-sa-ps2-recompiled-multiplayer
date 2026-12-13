@@ -52,13 +52,13 @@ def java_state():
     home = os.environ.get("JAVA_HOME")
     java = os.path.join(home, "bin", exe_path("java")) if home else shutil.which("java")
     if not java and sys.platform == "darwin" and os.path.isfile("/usr/libexec/java_home"):
-        r = subprocess.run(["/usr/libexec/java_home", "-v", "%d+" % pins.JDK_MAJOR], capture_output=True, text=True)
+        r = subprocess.run(["/usr/libexec/java_home", "-v", "%d+" % pins.JDK_MAJOR], capture_output=True, text=True, errors="replace")
         if r.returncode == 0:
             cand = os.path.join(r.stdout.strip(), "bin", "java")
             java = cand if os.path.isfile(cand) else None
     if not java or not os.path.isfile(java):
         return False, "no Java found"
-    r = subprocess.run([java, "-version"], capture_output=True, text=True)
+    r = subprocess.run([java, "-version"], capture_output=True, text=True, errors="replace")
     text = ((r.stderr or r.stdout).splitlines() or [""])[0]
     m = re.search(r'"(\d+)', text)
     major = int(m.group(1)) if m and not text.split('"')[1].startswith("1.") else 0
@@ -147,7 +147,7 @@ def licences(sdk=None, all_licences=False):
         return {"known": False, "accepted": False, "pending": [], "reason": "the SDK command-line tools are not installed yet"}
     sdk = sdk or android_env.find_sdk()
     cmd = [manager, "--sdk_root=" + sdk, "--licenses"]
-    r = subprocess.run(cmd, input="n\n" * 40, capture_output=True, text=True, timeout=240)
+    r = subprocess.run(cmd, input="n\n" * 40, capture_output=True, text=True, errors="replace", timeout=240)
     out = _strip(r.stdout)
     if "All SDK package licenses accepted" in out:
         return {"known": True, "accepted": True, "pending": []}
@@ -156,7 +156,7 @@ def licences(sdk=None, all_licences=False):
         said = " ".join((out.strip() + "\n" + _strip(r.stderr or "").strip()).split())
         return {"known": False, "accepted": False, "pending": [], "reason": "sdkmanager could not be asked (%s, exit code %d): %s"
                 % (manager, r.returncode, said[-300:] or "it printed nothing")}
-    out = _strip(subprocess.run(cmd, input="y\n" + "n\n" * 40, capture_output=True, text=True, timeout=240).stdout)
+    out = _strip(subprocess.run(cmd, input="y\n" + "n\n" * 40, capture_output=True, text=True, errors="replace", timeout=240).stdout)
     needed = None if all_licences else set(needed_licence_ids(sdk))
     pending = []
     for m in re.finditer(r"License\s+([\w\-]+):\s*\n-{5,}\s*\n(.*?)\n-{5,}\s*\n+\s*Accept\?", out, re.S):
@@ -305,7 +305,7 @@ def setup(accept=False, dry_run=False, all_licences=False):
             for n, package in enumerate(todo):
                 event(stage="sdk_" + package, title="Installing " + package, progress=n, total=len(todo) + 2)
                 print("[setup] sdkmanager %s" % package, flush=True)
-                r = subprocess.run([manager, "--sdk_root=" + sdk, package], input="y\n" * 5, text=True)
+                r = subprocess.run([manager, "--sdk_root=" + sdk, package], input="y\n" * 5, text=True, errors="replace")
                 if r.returncode != 0 or not sdk_package_present(sdk, package):
                     return fail("sdk_package_failed", "sdkmanager could not install %s: run setup again, it continues" % package,
                                 package=package)

@@ -697,7 +697,11 @@ namespace platform
             SetCursor(g_cursors[int(cursor)]);
     }
 
-    void minimize() { ShowWindow(g_hwnd, SW_MINIMIZE); }
+    void minimize()
+    {
+        AllowSetForegroundWindow(ASFW_ANY); // the game, started a moment ago, may take the focus when its window opens
+        ShowWindow(g_hwnd, SW_MINIMIZE);
+    }
     void toggleMaximize() { ShowWindow(g_hwnd, IsZoomed(g_hwnd) ? SW_RESTORE : SW_MAXIMIZE); }
 
     // dup-ok: one platform:: interface function, one implementation per platform backend (only one is linked)

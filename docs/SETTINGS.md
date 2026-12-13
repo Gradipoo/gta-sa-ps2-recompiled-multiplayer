@@ -33,9 +33,9 @@ folded ones too (it asks for a second press).
 | Category | Sub-categories (Advanced holds the rare rows) |
 |---|---|
 | Display | Window (screen mode, picture shape, HUD position, show HUD, when unfocused), Frame rate (V-sync, game frame rate, FPS counter), Upscaling, Frame generation |
-| Graphics | Presets, Quality (render scale, edge smoothing, texture detail, motion blur, Mac colour), Draw distance (with model memory), Lights, Performance, Advanced (video card, model memory growth) |
+| Graphics | Look, Effects (motion blur, heat haze, glow, film grain), Quality (render scale, edge smoothing, texture detail, Mac colour), Filters (CRT filter and its strength), Draw distance (with model memory), Lights, Performance, Advanced (video card, model memory growth) |
 | Audio | Volume, cutscene volume, speaker layout |
-| Controls | Movement keys, Action keys, Vehicle keys, Mouse, Gamepad (controller mode, co-op, button prompts), Players (which controller), Pad buttons, Pad shoulders and D-pad, Touch, Touch camera, Touch layout, Menu keys, Tool keys |
+| Controls | Movement keys, Action keys, Vehicle keys, Turn signal keys, Mouse, Gamepad (controller mode, co-op, button prompts), Players (which controller), Pad buttons, Pad shoulders and D-pad, Touch, Touch camera, Touch layout, Menu keys, Tool keys |
 | Gameplay | Population, Aiming, Vehicles, Advanced (the trainer's frozen weather / clock) |
 | Interface | Menus (size, layout, help panel, touch-friendly menus, trainer beep), Advanced (bottom sheet, tuning categories, old settings layout) |
 | Language | Game language |
@@ -76,6 +76,17 @@ rows. Both make a menu as wide as its rows, with a two-line help. `ui.menu_sheet
 screen held upright the menus are a bottom sheet under the game picture.
 docs/UX_MENUS.md has the layouts and the key map.
 
+## Trainer menu (Interface > Menus)
+
+`ui.trainer_menu` (default on, `SA_TRAINER_MENU=0`): off, the player cannot open the trainer menu (F5 or its rebound key, Insert, the pad chord, the
+touch button), so neither its Mods, CLEO and Tools pages: mods and CLEO scripts are managed from the launcher. F2 and everything else keeps working.
+A pad's chord (Select + Start) opens F2 instead, so a pad can still switch it back on. It takes effect at once, in both directions, and closes an open menu. No-clip and the free camera end; other cheats stay on (docs/TRAINER.md).
+
+## Achievement pop-ups (F2 > Achievements > Account, F5 > Achievements > Account)
+
+`ui.achievement_popups` (default on, `SA_ACH_POPUPS=0`) and `audio.achievement_sound` (default on, `SA_ACH_SOUND=0`): the cards of
+docs/UX_MENUS.md "Achievement pop-ups" and their sound. The two switches are on the Achievements page (F2 first page, F5 tab), Account chip; the keys are saved in sa.ini. The page itself: docs/ACHIEVEMENTS.md "The page and the in-game sign-in".
+
 ## Help panel (Interface > Menus)
 
 `ui.help_panel` (default off since 2026-11-29, `SA_UI_HELP_PANEL=1`; docs/UX_MENUS.md: one place for the help): a card beside the settings menu and the trainer's ABOUT panel that names the highlighted row in full and
@@ -86,14 +97,50 @@ not fit its place is cut with an ellipsis, and the card shows the whole name.
 `python3 tools/ui_audit.py` (hidden runs, several window sizes and Menu sizes) checks that no text is cut and that every row
 has a help text.
 
-## Display presets
+## Look (Graphics > Look)
 
-| Preset | Sets |
-|---|---|
-| Original (PS2) look | every Display / Graphics preset key to the console's value: aspect 4:3, HUD keep 4:3, resolution 1x, MSAA off, bilinear filtering, vertical sync at the platform default (On on a computer) |
-| Balanced look | aspect Match window, HUD Screen edges, resolution 2x, MSAA off, anisotropic 4x, vertical sync at the platform default |
+`Look` is the first row of F2 > Graphics, and the same choice is in the launcher under *Settings > Look* (there it applies at the
+next start). It sets the effects and the detail of the picture in one step:
 
-Screen mode, the frame rate, audio and the controls are not touched by a preset.
+- **PS2**: the console's screen effects and distances.
+- **PC-like**: no screen effects, sharper textures, a longer view. It is not a copy of the PC version (that one has a heat haze
+  too, and its own colours).
+- **My own**: your values. The row shows it by itself as soon as a setting below differs from both looks; choosing it brings your
+  last own values back.
+
+| Setting | PS2 | PC-like | First install (computer / phone) |
+|---|---|---|---|
+| Motion blur | PS2 (as the game) | Off | Off |
+| Heat haze | On | Off | On |
+| Glow | On | Off | On |
+| Film grain | On | Off | On |
+| Texture detail | Bilinear | at least Anisotropic 8x (phones 2x) | Anisotropic 2x / Bilinear |
+| Edge smoothing (MSAA) | Off | at least 4x with a separate graphics card, else as you have it | Off |
+| Detail distance | 100% | at least 125% | 125% / 100% |
+| View distance | 100% | at least 125% | 125% / 100% |
+| Foliage distance | 100% | as you have it | 100% |
+| Light distance | 100% | at least 300% | 300% |
+| Distant lights | Off | as you have them | Off |
+
+"At least": a higher value of your own stays. **Not part of a look**: picture shape, HUD, resolution and upscaling, frame rate,
+V-sync, Mac colour, sound, controls, camera, traffic. So PS2 in a wide window keeps the wide picture. Model memory, the number
+of distant lights and the car features of mods (lights, indicators) are left out too: the first is a memory budget, the second only
+matters with Distant lights on, and the third changes cars, not the picture.
+
+The switch writes the ordinary settings, there is nothing behind them: every row shows what is in force. Your own values are kept in
+`sa.ini` as `look.own` (and `look.card`: whether the last choice was made for a separate graphics card). A setting an environment
+variable holds for this run is neither changed nor judged. Updating changes no look: an existing `sa.ini` shows the look it
+matches, else My own. Two things do change the picture when you update to 0.1.2: **Distant lights** are now off unless you switch
+them on (Graphics > Lights), and above 1x render scale the picture is sharper, because the PS2's colour layer now sits in place. A new install starts with the values of the last column, which is My own; that start is one constant
+(`kDefaultLook`, `src/settings/look.h`). A Performance button (Graphics > Performance) pressed later may change distances and texture
+detail: the last press wins and the row then shows My own. The first start on a phone, which picks a Performance level by itself,
+leaves a look that was already chosen in the launcher alone.
+
+The table and the rules are one file for the game and the launcher (`src/settings/look.cpp`). `python3 tools/look_check.py
+[--exe build/sa]` checks them. Control channel: `setting graphics.look 0|1|2` (My own, PS2, PC-like).
+
+The two older preset buttons (Original (PS2) look, Balanced look) are gone from the menu. `setting presets.authentic` and `setting
+presets.balanced` still do what they did: picture shape, HUD position, render scale, edge smoothing, texture detail and V-sync.
 
 ## Mac colour (Graphics > Quality)
 
@@ -101,9 +148,20 @@ Screen mode, the frame rate, audio and the controls are not touched by a preset.
 
 ## First-install defaults
 
-A new install starts with `Picture shape` Match window, `HUD` Screen edges, `Realistic spawning` off and free aim (`Auto lock-on` Off; On on Android and iOS). On a computer (Windows, macOS, Linux) it also starts with `Game frame rate` Unlimited with V-sync on (the monitor's refresh rate is the limit, no tearing), `Render scale` 2x, `Texture detail` anisotropic 2x, `Detail distance` and `View distance` 125 %, `Game memory` 256 MB on a computer with 8 GB of RAM or more (else 128 MB, which is also what phones and tablets start with; System > Memory and limits; 256 MB gives the heap ~247 MB and Model memory up to +160 MB, 128 MB ~119 MB and +80 MB; the memory is used only when the game fills it), `Raise model memory when needed` on (Model memory stays +24 MB) and `Skip splash videos` on. Edge smoothing, motion blur and the frame counter stay off. A phone or tablet differs only in the graphics set: 1x, bilinear, 100 % distances, V-sync as before, `Game frame rate` 60 fps (not Unlimited: heat), splash videos skipped on Android only.
+A new install starts with `Picture shape` Match window, `HUD` Screen edges, `Realistic spawning` off and free aim (`Auto lock-on` Off; On on Android and iOS). On a computer (Windows, macOS, Linux) it also starts with `Game frame rate` Unlimited with V-sync on (the monitor's refresh rate is the limit, no tearing), `Render scale` chosen for the screen (below), `Texture detail` anisotropic 2x, `Detail distance` and `View distance` 125 %, `Game memory` 256 MB on a computer with 8 GB of RAM or more (else 128 MB, which is also what phones and tablets start with; System > Memory and limits; 256 MB gives the heap ~247 MB and Model memory up to +160 MB, 128 MB ~119 MB and +80 MB; the memory is used only when the game fills it), `Raise model memory when needed` on (Model memory stays +24 MB) and `Skip splash videos` on. Edge smoothing, motion blur and the frame counter stay off. A phone or tablet differs only in the graphics set: 1x, bilinear, 100 % distances, V-sync as before, `Game frame rate` 60 fps (not Unlimited: heat), splash videos skipped on Android only.
 
-A player who already has an sa.ini keeps what the game did before: the first start with an existing file that is older than the current `defaults.version` (3) writes the old values for the settings that were never chosen, and the version line itself (the decision is made once per run, so reloading the settings after a profile load neither hands the old values back over a value changed in the menu nor loses them before the first save). The old values are 4:3, Keep 4:3, realistic spawning on and Auto lock-on (file without a version line), and 30 fps, Game memory 64 MB, 1x, bilinear, 100 % distances, splash videos shown and, on Windows and Linux, V-sync off (file without a version line or with `defaults.version=2`). A sa.ini that exists but is completely empty counts as a new install: nothing in it shows that an older version made it. Choosing a value in the menu works as before; the Original preset sets the console's own values (4:3, Keep 4:3, 1x, MSAA off, bilinear, V-sync at the platform default), the Balanced preset its own list, a page reset the current defaults.
+The first start of a new install on a computer chooses the `Render scale` from the graphics chip and from the window's or its screen's pixels, whichever has more (`startScale`, `src/game/sa_profile_pick.cpp`; one `[profile] first start on ...` line in the log): a 2x picture stretched over a big window looks blurred.
+
+| Graphics chip | Render scale |
+|---|---|
+| A card with 10 GB of its own memory or more | Match window up to 4096x2400, 4x above it |
+| A card with 6 GB or more, Apple M Pro / Max / Ultra | Match window up to 2560x1600, 4x above it |
+| A card with 2 GB or more, another Apple M | Match window up to 1920x1200, 3x above it |
+| A chip in the processor, a Steam Deck, an unknown name | 2x |
+
+It is chosen once and saved like a choice of the player's. A player with an sa.ini keeps theirs, and so do phones and tablets (their own profile pick). Hidden test runs keep 2x (`SA_START_SCALE=1`: choose there too).
+
+A player who already has an sa.ini keeps what the game did before: the first start with an existing file that is older than the current `defaults.version` (3) writes the old values for the settings that were never chosen, and the version line itself (the decision is made once per run, so reloading the settings after a profile load neither hands the old values back over a value changed in the menu nor loses them before the first save). The old values are 4:3, Keep 4:3, realistic spawning on and Auto lock-on (file without a version line), and 30 fps, Game memory 64 MB, 1x, bilinear, 100 % distances, splash videos shown and, on Windows and Linux, V-sync off (file without a version line or with `defaults.version=2`). A sa.ini that exists but is completely empty, or holds only the disc's `iso=` line, counts as a new install: nothing in it shows that an older version made it. Whatever writes a first setting into such a file by hand (the launcher's game language and Renderer choices) writes `defaults.version` with it (`profiles::needsDefaultsMark`), so the choice does not turn the install into an old one. Choosing a value in the menu works as before; the Original preset sets the console's own values (4:3, Keep 4:3, 1x, MSAA off, bilinear, V-sync at the platform default), the Balanced preset its own list, a page reset the current defaults.
 
 ## Aspect ratio and the HUD
 
@@ -117,15 +175,53 @@ In the two-player mode player 2's weapon icon, ammo and health / armour bars sta
 
 The pause menu, loading screens and other pictures without 3D are shown at 4:3 inside the window; the game's own menu switches at once (after three frames of it), so the black box with a line of text the game draws for a frame or two while a teleport or a door loads the scene stays at the game's shape instead of snapping to 4:3 and back (`PS2X_HW_MENU_FRAMES=1`: the switch at the first menu frame, as before).
 
-Above 1x (`Resolution`) the screen effects that copy the picture (the colour grade, the copy into the shown buffer) cover the whole picture up to its top and left edges; before, every copy left the first pixels of the top row and the left column unwritten, which showed as a thin grey or flickering line along the top and the left edge (`PS2X_HW_RT_SNAP=0`: as before).
+Above 1x (`Resolution`) the screen effects that copy the picture (the colour grade, the copy into the shown buffer) cover the whole picture up to its top and left edges; before, every copy left the first pixels of the top row and the left column unwritten, which showed as a thin grey or flickering line along the top and the left edge (`PS2X_HW_RT_SNAP=0`: as before). The game's own full-screen fills (fades to black, the cinematic bars) reach the top and left edge at every Render scale too: a fill whose left or top edge lies within one console pixel of the picture's edge is extended to the real edge (before, a strip of about 2 window pixels at 1080p, 4 at 4K showed the 3D picture beside the bars; text, icons and every other 2D draw are untouched; `PS2X_HW_2D_SNAP=0`: as before). The bottom and right edges are clean too when the picture is drawn smaller than the window and enlarged to it: before, the last half line of the picture was mixed with what lies below it in the frame buffer (black, or an older picture), a dark or flickering line along the bottom (`PS2X_HW_SHOW_CLAMP=0`: as before). The colour grade reaches the last column and row as well; before, it missed the right edge at 2x in 16:9 (`SA_GRADE_EDGE=0`: as before).
 
-## Motion blur (Graphics > Quality)
+## Second screen (Display, only with a second display)
+
+`display.second_screen` (`SA_SECOND_SCREEN_MODE`): 0 Auto (menus and the HUD, on a handheld's own second screen; a TV or a
+monitor is left alone), 1 Off, 2 Menus, 3 Menus and HUD (2 and 3 on any second display). Android with Vulkan. The row is hidden without a
+second display. `SA_SECOND_SCREEN=WxH[@dpi]` pretends there is one (tests). docs/ANDROID.md "A second screen".
+
+## Motion blur (Graphics > Effects)
 
 `Motion blur` (default **Off**): the original game blends the previous picture over each new one, which smears the picture when you drive fast or turn the camera quickly. The PC version has none, so Off is the default. **PS2 (as the game)** draws it as the original does; **Strong** triples its strength. Only that blend changes: the night and sunset colours and the glow around lights are separate effects and look the same in all three. Takes effect at once. Switch: `SA_MOTION_BLUR=0|1|2` for a run; the control command `motionblur [0|1|2]` shows or sets it live.
 
-## Heat haze (Graphics > Quality)
+## Heat haze (Graphics > Effects)
 
 `Heat haze` (default **On**): on hot afternoons (the extra sunny weathers, 10:00 to 19:00, fading in and out over 20 game minutes) the original game makes the whole picture shimmer: 120 squares of it, each copied slightly enlarged over itself and blended in at about a third, drifting up the screen. **On** draws it as the original does; **Off** leaves the picture still, as many PC players set it with a mod. Takes effect at once. The motion blur setting no longer changes it (before, Strong made the squares almost opaque and Off removed the haze). Switch: `SA_HEAT_HAZE=0|1` for a run; the control command `heathaze [0|1]` shows or sets it live.
+
+## Glow (Graphics > Effects)
+
+`Glow` (default **On**): the original game copies each picture at a quarter of its size, keeps the bright part and adds it back
+blown up: lamps, lit windows, the sky's edge and bright walls get a soft light around them. **Off** leaves that step out. The lamps' own light discs (coronas) and the colours of the time of day are other steps and stay. Takes effect at once. Switch:
+`SA_GLOW=0|1` for a run; the control command `screenfx [glow 0|1]` shows or sets it live.
+
+## Film grain (Graphics > Effects)
+
+`Film grain` (default **On**): when it rains the original game lays a fine, changing speckle over the whole picture, stronger in
+heavier rain. **Off** leaves it out; the rain itself stays. The night vision and thermal goggles have a grain of their own, which
+belongs to their picture and is not touched. Takes effect at once. Switch: `SA_FILM_GRAIN=0|1` for a run; the control command
+`screenfx [grain 0|1]`.
+
+The colours of the time of day (the game's colour grade) have no switch: a picture without that step is neither the PS2's nor the PC's. The PS2 draws its second layer half a pixel off, which softens the picture; above 1x that layer is drawn in place, so the detail stays (`SA_GRADE_ALIGN=0`: as the PS2).
+
+## CRT filter (Graphics > Filters)
+
+`CRT filter` (default **Off**) shows the finished game picture, with its HUD, as an old TV would. The menus, the touch controls and
+the FPS text are drawn after it and stay sharp. Screenshots and recordings have it too. A Look does not change it.
+
+| Choice | Shows |
+|---|---|
+| Off | the picture as it is; the filter costs nothing |
+| Scan lines | 224 dark lines, as many as a TV drew for the PS2 at a time; the picture between them stays sharp |
+| Flat TV | scan lines, red / green / blue stripes, colours that run a little to the side, light that spreads around bright places |
+| Curved TV | Flat TV on bent glass, with dark, round corners |
+
+`Filter strength` (0 to 100 %, default 100) sets how strong all of it is; 0 % looks like Off and does not run. It is greyed while the
+filter is Off. The number of lines is the same at every render scale and window size. In a very low window (below about 580 pixels)
+lines and stripes fade out, because they would make wavy patterns. Switches for a run: `SA_CRT_FILTER=0|1|2|3`, `SA_FILTER_STRENGTH=0..100`; the
+control command `crt [time 0|1]` shows the state, and the filter's GPU time after `time 1`. Check: `tools/crt_check.py`.
 
 ## Upscaling (Display > Upscaling)
 
@@ -157,7 +253,7 @@ Switch: `SA_FOLIAGE_DIST` (percent) sets it for a run, `SA_FOLIAGE=0` leaves the
 
 `Light distance` (100-400%, default 300%; 100% = the PS2) is how far street lamps, neon, traffic signals and car lights stay lit as coronas. The PS2 drops a corona once it is further away than its own range (most lamps 100 m, car lights 150 m); within the setting's range the coronas the game would drop are drawn as distant glows instead. The game's 64 corona slots stay for the near lights, as on the PS2.
 
-`Distant lights` (default on): at night, lamps whose lamp post or building the game does not draw at the moment (too far away) glow anyway, out to the view distance, and cars with their lights on that are too far to be drawn show head or tail light glows (by which end faces the camera). The lamps are learned: a model's lights are read while the model is streamed in (they come with the model file) and kept in `cache/lodlights.bin` in the data folder, so a street seen once at any time of day has its far lamps from then on, also in later sessions. Only steady lights are used this way (traffic signals and other flashing lights show only as the game's own coronas, whose state the game knows). Far glows keep a minimum size on screen and fade out towards the far clip; they are depth tested, so buildings and hills hide them.
+`Distant lights` (default **Off** since 0.1.2; seen from above, the far lamps are bright dots with no lamp post under them): when on, at night, lamps whose lamp post or building the game does not draw at the moment (too far away) glow anyway, out to the view distance, and cars with their lights on that are too far to be drawn show head or tail light glows (by which end faces the camera). The lamps are learned: a model's lights are read while the model is streamed in (they come with the model file) and kept in `cache/lodlights.bin` in the data folder, so a street seen once at any time of day has its far lamps from then on, also in later sessions. Only steady lights are used this way (traffic signals and other flashing lights show only as the game's own coronas, whose state the game knows). Far glows keep a minimum size on screen and fade out towards the far clip; they are depth tested, so buildings and hills hide them.
 
 `Distant light count` (32-192, default 128) is the most glows drawn at once, nearest first. Measured in Idlewood at 23:00 (about 250 lamps in range): 128, 160 and 192 glows cost no measurable frame time (11.3 ms of game work per frame, as with the setting off); about 250 made the frame four times slower (44 ms), so the list stops at 192.
 
@@ -166,6 +262,29 @@ Switches: `SA_LIGHT_DIST` (percent), `SA_DISTANT_LIGHTS=0|1`, `SA_DISTANT_LIGHT_
 ## Frame cap and the sky
 
 The PS2 game moves parts of its sky by a fixed amount each frame: the low cloud ring turns by the wind each frame and each star picks a new random brightness each frame. At 30 fps that is the original look; with `Frame cap` at 60, 144 or unlimited it ran 2 to 15 times faster (clouds turning, stars shimmering instead of twinkling). Above 30 fps these steps are now scaled to the frame's time and the stars change brightness once per 30 fps frame of game time, so the sky moves as on the PS2 at any frame cap. The moon, the sky colours and the clock already followed game time. `SA_TIMING_SKY=0` restores the per-frame behaviour; the control command `timing sky [0|1|reset]` switches it live and reports the measured rates.
+
+## Menu language (Interface > Menus)
+
+`Menu language` (`ui.language` in sa.ini, default **As in the launcher**): the language of the game's own menus, notices and hints
+(F2, F5, toasts, hint lines; not the game's text, that is `Game language`). *As in the launcher* follows `language=` of `launcher.ini`
+(the launcher's Language tab; the system's language when it is not set), *English* or another entry fixes it. It changes at once, no
+restart. `SA_MENU_LANG=<code>` forces one for a run (tests, pictures; `auto` for the default). English, Deutsch, Español, Français,
+Português (Brasil) and Türkçe are built in. A missing text shows in English.
+
+The English text in the code is the key: the shared widgets (`ui/theme`, `ui/prompts`, `ui/help_card`, the F2 and F5 menus, the
+toasts) look a text up where they draw or measure it (`ui/gametext.h`), so labels, helps and rows are plain English string
+literals and need no `tr()`. Composed texts with values use `{0}` patterns: `gametext::trf("Render scale: {0}", {v})` for a text
+that is drawn at once, `gametext::tagged(...)` for a toast or notice (it logs and beeps in English, and shows in the menu language).
+Not translated: texts from mods, file names, key names, control channel answers, logs and reports. Code that compares a label compares
+the English one; a search matches both with `gametext::matches(english, needleLower)`.
+
+Add a text: write it as the usual literal in a row, registry or table; `python3 tools/i18n.py extract-game` refreshes
+`src/ui/lang/en.lang` and `python3 tools/i18n.py check-game` lists what a language lacks (it fails on a missing text, a wrong `{0}` /
+`%d` or a line without a tab; the game shows a missing text in English). A text that the extractor cannot see, such as a table of plain
+strings, is listed in `TABLES` of `tools/i18n_game.py`; `tools/f2_layout_check.py` fails when a setting's text is in neither. Add a language: copy `en.lang` to `src/ui/lang/<code>.lang`, set `@code` and
+`@name`, translate (CMake embeds every file in the binary on every platform; a file in `<settings folder>/lang/` replaces or adds one
+without a rebuild). The control command `i18n` (`lang CODE`, `trace on`, `misses`, `tr TEXT`) shows what a screen asked for and
+found no line for.
 
 ## Game language (Language)
 
@@ -278,6 +397,9 @@ Gamepad), so an sa.ini that has one keeps its choice. `Start co-op now` and `End
 trainer's Two players page). The page's title bar shows the mode and what the pads play now. `SA_COOP_UI=0`: no
 connection / marker messages and no Auto (Auto then acts as Shared).
 
+Players over the network (experimental) have environment switches only: `SA_NET_HOST`, `SA_NET_JOIN`, `SA_NET_PLAYERS`, see
+[MULTIPLAYER.md](MULTIPLAYER.md).
+
 `Which controller` (`controls.pad_slot1` .. `controls.pad_slot4`, one row per connected controller: Auto / Player 1 /
 Player 2 / Ignored; `controls.pad_forget` puts them all back to Auto): which controller plays player 1 and player 2 and
 which is never read (a phone's virtual controller). The rows are not sa.ini values themselves (a row is a place in the
@@ -312,7 +434,7 @@ whatever the setting.
 
 ## Reports (Controls > Tool keys, System > Advanced > Reports)
 
-`Report page` (default F10) shows the plugin health table (docs/REPORTING.md). `Switch a plugin off after` (10 / 25 /
+`Report a problem page` (no key on a new install: F5 > Tools; the old default F10 stays in an sa.ini from before `defaults.version` 5) shows the plugin health table (docs/REPORTING.md). `Switch a plugin off after` (10 / 25 /
 100 errors / never; default 25, env `SA_HEALTH_LIMIT`): a plugin that keeps failing (PC models, texture or sound mods,
 CLEO, vehicle features) is switched off for the session instead of taking the game down. `Freeze report after` (off /
 8 / 15 / 30 s; default 8, env `SA_FREEZE_S`): no new frame for that long outside a loading screen writes a report to
@@ -320,7 +442,7 @@ CLEO, vehicle features) is switched off for the session instead of taking the ga
 
 ## Bug capture (Controls > Tool keys, System > Advanced > Bug capture)
 
-`Bug capture` (default F9) saves the frames around the press and the game's state in `captures/` next to `sa.ini`
+`Bug capture` (default F9; pressed as Ctrl+Shift+F9 with *Tool keys* = Chord, the new-install mode) saves the frames around the press and the game's state in `captures/` next to `sa.ini`
 (docs/CONTROLS.md "Bug capture"). `Frames before the press` (off / 6 / 12 / 24; default 12, env `SA_BUGSHOT_BEFORE`):
 the last frames are kept on the video card while playing (a small off-screen draw per frame, well under 0.3 ms); off
 keeps nothing and saves only the frames after the key. `Frames after the press` (12 / 24 / 48; default 24, env

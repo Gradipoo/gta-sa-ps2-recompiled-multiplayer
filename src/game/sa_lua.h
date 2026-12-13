@@ -8,12 +8,27 @@
 // Control commands: `lua list`, `lua reload [MOD]`, `lua log [MOD]`, `lua exec MOD CODE`. SA_LUA=0 turns it all off.
 #pragma once
 
+#include <cstdint>
+#include <string>
+#include <vector>
+
 namespace gtasa::lua
 {
     // After the trainer's hook is installed (it provides the frame callback and the guest job queue).
     void install();
     // Any thread: mods whose Lua script is running now (the F3 Info page).
     int runningCount();
+    // Any thread: the mods whose script was started, and why it stopped if it did ("Does this mod work?", sa_mod_results.h).
+    // luaStatesRevision() changes with the list.
+    struct ModState
+    {
+        std::string mod;
+        bool stopped = false;
+        std::string why;
+        bool operator==(const ModState &o) const { return mod == o.mod && stopped == o.stopped && why == o.why; }
+    };
+    std::vector<ModState> modStates();
+    uint64_t luaStatesRevision();
     // Dear ImGui thread, once per frame: what the scripts drew with hud.text / hud.rect / ui.menu and the free-text messages (sa_lua_hud.cpp).
     void drawScriptHud();
 }

@@ -1,6 +1,7 @@
 // See help_card.h: the help block's "more" tag and the help card (moved here from settings_menu.cpp so F5 shares it).
 #include "ui/help_card.h"
 
+#include "ui/gametext.h"
 #include "ui/list_scroll.h"
 #include "ui/prompts.h"
 #include "ui/theme.h"
@@ -27,8 +28,8 @@ namespace ui::helpcard
     {
         const prompts::Device d = prompts::device();
         if (d == prompts::Device::Keyboard)
-            return tabKey ? "Tab: more" : "click: more";
-        return d == prompts::Device::Touch ? "more \xE2\x80\xBA" : "more"; // U+203A
+            return gametext::tr(tabKey ? "Tab: more" : "click: more");
+        return gametext::tr(d == prompts::Device::Touch ? "more \xE2\x80\xBA" : "more"); // U+203A
     }
 
     Block fitBlock(const std::string &help, float size, float fs, const touchmenu::Rect &well, const touchmenu::Rect &text, bool canCut,
@@ -68,7 +69,7 @@ namespace ui::helpcard
         const float lh = theme::lineAdvance(size);
         c.box = box;
         c.text = {box.x0 + pad * 0.65f, box.y0 + pad * 0.5f + lh * 1.4f, box.x1 - pad * 1.0f, box.y1 - pad * 0.4f - lh * 1.3f};
-        c.textH = theme::font()->CalcTextSizeA(size, FLT_MAX, c.text.x1 - c.text.x0, help.c_str()).y;
+        c.textH = theme::font()->CalcTextSizeA(size, FLT_MAX, c.text.x1 - c.text.x0, gametext::tr(help).c_str()).y;
         return c;
     }
 
@@ -93,14 +94,14 @@ namespace ui::helpcard
             theme::text(dl, size, c.text.x0, c.box.y0 + pad * 0.5f, c.text.x1, P.accentHi, title);
         const list::ListView hv(c.text, textLayout(c), st.scroll);
         dl->PushClipRect(ImVec2(c.text.x0, c.text.y0), ImVec2(c.text.x1 + theme::metrics().px, c.text.y1), true);
-        dl->AddText(theme::font(), size, ImVec2(c.text.x0, hv.itemTop(0)), P.help, help.c_str(), nullptr, c.text.x1 - c.text.x0);
+        dl->AddText(theme::font(), size, ImVec2(c.text.x0, hv.itemTop(0)), P.help, gametext::tr(help).c_str(), nullptr, c.text.x1 - c.text.x0);
         dl->PopClipRect();
         float tf = 0.0f, ts = 0.0f, tt = 0.0f;
         hv.thumb(tf, ts, tt);
         theme::scrollbar(dl, c.box.x1 - pad * 0.45f, c.text.y0, c.text.y1, tf, ts, tt);
         const prompts::Device d = prompts::device();
-        const std::string closeHint = d == prompts::Device::Touch ? "tap to close" : d == prompts::Device::Keyboard ? "click, Tab or Backspace: close" : "close: back";
-        const std::string scrollHint = d == prompts::Device::Touch ? "  \xC2\xB7  drag: scroll" : "  \xC2\xB7  wheel, Up / Down, stick: scroll"; // U+00B7
+        const std::string closeHint = gametext::tr(d == prompts::Device::Touch ? "tap to close" : d == prompts::Device::Keyboard ? "click, Tab or Backspace: close" : "close: back");
+        const std::string scrollHint = "  \xC2\xB7  " + gametext::tr(d == prompts::Device::Touch ? "drag: scroll" : "wheel, Up / Down, stick: scroll"); // U+00B7
         theme::text(dl, size, c.text.x0, c.box.y1 - pad * 0.3f - lh, c.text.x1, P.dim, hv.scrolls() ? closeHint + scrollHint : closeHint);
     }
 

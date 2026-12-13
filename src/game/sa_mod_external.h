@@ -12,12 +12,15 @@
 // staging folder and is noticed. After the run the tree gets the same checks as the libarchive path: entry count, size of one
 // file and of everything, unsafe names refuse the archive, links and special files are dropped, files the game never uses
 // (plug-ins, programs, thumbnails) are not kept. While it runs, the folder is watched: past a limit the tool is killed.
+// listArchive() asks 7-Zip or bsdtar what is in the archive first: the caller checks the names, the sizes and the free space before
+// anything is written, and knows the total for a progress bar.
 // Android and iOS: no tool is run, the message says what to do on a computer.
 #pragma once
 
 #include <algorithm>
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "util/str.h" // lower: the shared string helpers
+#include "util/u8path.h" // u8 / pathOf: a path as UTF-8 text and back
 #include <cctype>
 #include <chrono>
 #include <cstdint>
@@ -62,6 +65,7 @@ namespace gtasa::modext
     {
         size_t maxEntries = 50000;
         uint64_t maxFileBytes = 1024ull * 1024 * 1024;
+        uint64_t maxImgBytes = 0; // an .img; 0: as any file
         uint64_t maxTotalBytes = 6ull * 1024 * 1024 * 1024;
     };
 
@@ -87,29 +91,6 @@ namespace gtasa::modext
     // The error extract() gives when every unpacker found failed on the archive; the launcher keeps such an item in the inbox.
     inline const char *allFailedText() { return "no unpacker on this computer could open it"; }
     inline bool isAllFailedError(const std::string &err) { return err.find(allFailedText()) != std::string::npos; }
-
-    // The one-line fix for this computer.
-    inline const char *fixForThisOs()
-    {
-#if defined(_WIN32)
-        return "install 7-Zip: winget install 7zip.7zip";
-#elif defined(__APPLE__)
-        return "install The Unarchiver: brew install unar";
-#else
-        return "install unar: sudo apt install unar";
-#endif
-    }
-    // `what`: why the built-in unpacker was not enough ("this RAR uses a compression filter ..." / "RAR archives need libarchive").
-    inline std::string noToolMessage(const std::string &what)
-    {
-#if SA_MODEXT_RUNS
-        return what + ", and no other unpacker was found on this computer (looked for unar, 7zz, 7z, 7za, unrar, bsdtar). To fix: " + fixForThisOs() +
-               " (macOS: brew install unar; Windows: winget install 7zip.7zip; Linux: sudo apt install unar), then install the file again. "
-               "Or repack it as a .zip and install that";
-#else
-        return what + ". Unpack it on a computer (7-Zip or The Unarchiver) and repack it as a .zip, then install the .zip here";
-#endif
-    }
 
     // ---- finding the tools ----
     namespace detail
@@ -201,7 +182,12 @@ namespace gtasa::modext
         const std::vector<fs::path> dirs = detail::searchDirs();
         for (const std::string &name : detail::toolNames())
         {
-            for (const fs::path &d : dirs)
+            std::vector<fs::path> where = dirs;
+#if defined(_WIN32) // only the system's own tar reads a .7z (a GNU tar of Git or MSYS may come first in PATH)
+            if (const char *root = name == "tar" ? sa_env::rawValue("SystemRoot") : nullptr)
+                where = {fs::path(root) / "System32"};
+#endif
+            for (const fs::path &d : where)
             {
 #if defined(_WIN32)
                 const fs::path p = d / (name + ".exe");
@@ -222,8 +208,8 @@ namespace gtasa::modext
     // The argument vector (argv[0] included) that unpacks `archive` into `out`. Never goes through a shell.
     inline std::vector<std::string> argvFor(const Tool &t, const fs::path &archive, const fs::path &out)
     {
-        const std::string a = archive.string(), o = out.string();
-        std::vector<std::string> v = {t.path.string()};
+        const std::string a = sa_util::u8(archive), o = sa_util::u8(out);
+        std::vector<std::string> v = {sa_util::u8(t.path)};
         if (t.name == "unar")
             v.insert(v.end(), {"-q", "-D", "-f", "-o", o, a});
         else if (t.name == "unrar")
@@ -233,6 +219,73 @@ namespace gtasa::modext
         else // 7zz / 7z / 7za / 7zr
             v.insert(v.end(), {"x", "-y", "-bso0", "-bsp0", "-aoa", "-o" + o, "--", a});
         return v;
+    }
+
+    // The argument vector that lists `archive` with sizes; empty for a tool that is not asked.
+    inline std::vector<std::string> listArgvFor(const Tool &t, const fs::path &archive)
+    {
+        if (t.name == "7zz" || t.name == "7z" || t.name == "7za")
+            return {sa_util::u8(t.path), "l", "-slt", "-ba", "-sccUTF-8", "--", sa_util::u8(archive)};
+        if (t.name == "bsdtar" || t.name == "tar")
+            return {sa_util::u8(t.path), "-t", "-v", "-f", sa_util::u8(archive)};
+        return {};
+    }
+
+    struct Listed
+    {
+        std::string rel;
+        uint64_t bytes = 0;
+        bool link = false;
+    };
+    // A tool's listing as files (folders are left out); false when a line is not understood (tools/mods.py parse_listing).
+    inline bool parseListing(const std::string &tool, std::istream &in, std::vector<Listed> &out)
+    {
+        auto number = [](const std::string &t) { return !t.empty() && t.find_first_not_of("0123456789") == std::string::npos ? std::strtoull(t.c_str(), nullptr, 10) : 0ull; };
+        std::string line;
+        if (tool == "bsdtar" || tool == "tar")
+        { // "-rw-r--r--  0 0      0        1234 Dec 12 10:10 name"
+            while (std::getline(in, line))
+            {
+                if (!line.empty() && line.back() == '\r')
+                    line.pop_back();
+                std::vector<std::string> word;
+                size_t at = 0;
+                while (word.size() < 8 && at < line.size())
+                {
+                    const size_t from = line.find_first_not_of(' ', at);
+                    at = from == std::string::npos ? line.size() : std::min(line.find(' ', from), line.size());
+                    if (from != std::string::npos)
+                        word.push_back(line.substr(from, at - from));
+                }
+                if (word.size() < 8 || at + 1 >= line.size() || word[4].find_first_not_of("0123456789") != std::string::npos)
+                    return false;
+                if (word[0][0] != 'd')
+                    out.push_back({line.substr(at + 1), number(word[4]), word[0][0] != '-'});
+            }
+            return !out.empty();
+        }
+        std::map<std::string, std::string> entry; // 7-Zip: "Key = value" lines, an empty line after each entry
+        for (bool more = true; more;)
+        {
+            more = static_cast<bool>(std::getline(in, line));
+            if (!more)
+                line.clear();
+            if (!line.empty() && line.back() == '\r')
+                line.pop_back();
+            if (const size_t eq = line.find(" ="); eq != std::string::npos)
+                entry[line.substr(0, eq)] = eq + 3 <= line.size() ? line.substr(eq + 3) : std::string();
+            else if (line.empty() && !entry.empty())
+            {
+                const std::string flags = entry["Attributes"];
+                if (entry["Path"].empty())
+                    return false;
+                if (flags.rfind("D", 0) != 0 && entry["Folder"] != "+")
+                    out.push_back({entry["Path"], number(entry["Size"]),
+                                   flags.find(" l") != std::string::npos || !entry["Symbolic Link"].empty() || !entry["Hard Link"].empty()});
+                entry.clear();
+            }
+        }
+        return !out.empty();
     }
 
     // ---- checks of the unpacked tree ----
@@ -282,7 +335,7 @@ namespace gtasa::modext
             const fs::file_status st = it->symlink_status(e2);
             if (++entries > lim.maxEntries)
                 return "the archive has more than " + std::to_string(lim.maxEntries) + " entries";
-            const std::string rel = fs::relative(it->path(), root, e2).generic_string();
+            const std::string rel = sa_util::u8Generic(fs::relative(it->path(), root, e2));
             std::string clean;
             if (e2 || !safe(rel, clean) || clean != rel)
                 return "unsafe path in the archive (" + rel.substr(0, 60) + "): refused";
@@ -295,8 +348,8 @@ namespace gtasa::modext
                 continue;
             }
             const uint64_t size = static_cast<uint64_t>(it->file_size(e2));
-            if (size > lim.maxFileBytes)
-                return rel + " is larger than " + std::to_string(lim.maxFileBytes >> 20) + " MB";
+            if (const uint64_t most = lim.maxImgBytes && sa_util::lower(sa_util::u8(sa_util::pathOf(rel).extension())) == ".img" ? lim.maxImgBytes : lim.maxFileBytes; size > most)
+                return rel + " is larger than " + std::to_string(most >> 20) + " MB";
             total += size;
             if (total > lim.maxTotalBytes)
                 return "the archive unpacks to more than " + std::to_string(lim.maxTotalBytes >> 20) + " MB: refused";
@@ -389,7 +442,7 @@ namespace gtasa::modext
         si.hStdOutput = hlog;
         si.hStdError = hlog;
         PROCESS_INFORMATION pi{};
-        const BOOL ok = CreateProcessW(fs::path(argv[0]).wstring().c_str(), wcmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+        const BOOL ok = CreateProcessW(sa_util::pathOf(argv[0]).wstring().c_str(), wcmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
         if (hlog != INVALID_HANDLE_VALUE)
             CloseHandle(hlog);
         if (hnul != INVALID_HANDLE_VALUE)
@@ -438,8 +491,19 @@ namespace gtasa::modext
         for (std::string &s : copy)
             args.push_back(s.data());
         args.push_back(nullptr);
+        // names with accents need a UTF-8 locale (an app started from the desktop has none)
+#if defined(__APPLE__)
+        static char locale[] = "LC_ALL=en_US.UTF-8";
+#else
+        static char locale[] = "LC_ALL=C.UTF-8";
+#endif
+        std::vector<char *> env = {locale};
+        for (char **e = environ; e && *e; ++e)
+            if (std::strncmp(*e, "LC_ALL=", 7) != 0)
+                env.push_back(*e);
+        env.push_back(nullptr);
         pid_t pid = 0;
-        const int rc = posix_spawn(&pid, argv[0].c_str(), &fa, nullptr, args.data(), environ);
+        const int rc = posix_spawn(&pid, argv[0].c_str(), &fa, nullptr, args.data(), env.data());
         posix_spawn_file_actions_destroy(&fa);
         if (rc != 0)
             return 1;
@@ -481,28 +545,58 @@ namespace gtasa::modext
 #endif
     }
 
+    // What is in a .7z / .rar, by the first installed tool that can list it; false: none can (always so on a phone).
+    // `scratch`: an existing folder for the tool's output (the install's own; else the system's temp folder).
+    inline bool listArchive(const fs::path &archive, std::vector<Listed> &files, const fs::path &scratch = {})
+    {
+        files.clear();
+        std::error_code ec;
+        const fs::path log = (scratch.empty() ? fs::temp_directory_path(ec) : scratch) / ("sa-list-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".txt");
+        for (const Tool &t : ec ? std::vector<Tool>() : findTools())
+        {
+            const std::vector<std::string> argv = listArgvFor(t, archive);
+            if (argv.empty())
+                continue;
+            const auto start = std::chrono::steady_clock::now();
+            std::string why;
+            const int rc = run(argv, log, {}, Limits(), [&] { return std::chrono::steady_clock::now() - start > std::chrono::seconds(120); }, why);
+            std::ifstream in(log, std::ios::binary);
+            files.clear();
+            const bool ok = rc == 0 && parseListing(t.name, in, files);
+            in.close();
+            fs::remove(log, ec);
+            if (ok)
+                return true;
+        }
+        files.clear();
+        return false;
+    }
+
     // Unpacks `archive` into the empty folder `dest` with the first tool that works, then checks the tree (see the top of this
     // file). `log` is a scratch file the tools' output goes to (outside `dest`; removed at the end). Blocking.
     inline Outcome extract(const fs::path &archive, const fs::path &dest, const Limits &lim, const PathCheck &safe, const Judge &judge,
                            const std::function<void(const std::string &)> &dropped, const std::function<bool()> &cancelled = {},
-                           const std::function<void(const std::string &)> &phase = {})
+                           const std::function<void(const std::string &)> &phase = {}, bool spaceChecked = false)
     {
         Outcome out;
-        const std::vector<Tool> tools = findTools();
+        std::vector<Tool> tools = findTools();
+        if (sa_util::lower(sa_util::u8(archive.extension())) == ".7z") // 7-Zip and bsdtar first; unar is for .rar
+            std::stable_partition(tools.begin(), tools.end(), [](const Tool &t) { return t.name != "unar"; });
         if (tools.empty())
         {
             out.noTool = true;
             return out;
         }
         std::error_code ec;
-        const fs::space_info sp = fs::space(dest, ec);
-        if (!ec && sp.available < (2ull << 30))
+        if (!spaceChecked) // nothing here says what it unpacks to: at least its own size must fit
         {
-            out.error = "the disk is nearly full (under 2 GB free)";
-            return out;
+            const uint64_t size = fs::file_size(archive, ec);
+            out.error = modinstall::spaceProblem(ec ? 0 : size, dest);
+            if (!out.error.empty())
+                return out;
         }
         const fs::path work = dest / ".sa-ext";
-        const fs::path log = dest.parent_path() / (dest.filename().string() + ".extract.log");
+        const fs::path log = dest.parent_path() / sa_util::pathOf(sa_util::u8(dest.filename()) + ".extract.log");
         for (const Tool &t : tools)
         {
             fs::remove_all(work, ec);
@@ -520,6 +614,12 @@ namespace gtasa::modext
             {
                 out.tool = t.name;
                 out.error = why;
+                break;
+            }
+            if (rc != 0 && modinstall::diskIsFull(dest)) // asked now: what it wrote is deleted before the next tool tries
+            {
+                out.tool = t.name;
+                out.error = modinstall::diskFilledText();
                 break;
             }
             // anything the tool put next to the work folder (a "../" name) refuses the archive

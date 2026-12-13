@@ -76,6 +76,13 @@ checks the recognition and the refusals on made-up saves.
 A save is not checked beyond that: the game itself accepts or refuses it when loading. The import button is off while the
 game runs (it keeps the card open).
 
+## Time played
+
+The game adds the time it runs (a phone's game in the background does not count) to `playtime.json` beside the memory cards, about twice a
+minute (`src/game/sa_playtime.cpp`, `src/util/playtime.h`). The launcher shows it on Home and on the Saves page. *Export my saves (zip)*
+takes it along; an import keeps the larger of the two times. Hidden test runs do not count (`SA_PLAYTIME=1`: they do). Each save
+still has the game's own playing time in its statistics.
+
 ## Export
 
 | What | Button | File | Holds | Opens in |

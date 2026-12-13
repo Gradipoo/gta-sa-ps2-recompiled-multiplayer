@@ -290,13 +290,6 @@ namespace screens
             app.abnormalAsk = false;
             openDialog(Dialog::Crashed);
         }
-        else if (shell.dialog == Dialog::None && !app.queuedArchives.empty())
-        {
-            shell.archiveNames = app.queuedArchives;
-            app.queuedArchives.clear();
-            if (theme::touchFirst) // a computer has unpackers of its own
-                openDialog(Dialog::Archive);
-        }
         if (shell.dialog != Dialog::None)
             shell.dialogShown = shell.dialog;
         if (shell.dialog == Dialog::None && shell.dialogT <= 0.001f)
@@ -369,7 +362,7 @@ namespace screens
         {
             const int r = dialogBox(window, t, tr("The game stopped unexpectedly"),
                                     {{app.abnormalReason.empty() ? std::string(tr("It didn't end the usual way.")) : app.abnormalReason, theme::kText},
-                                     {tr("The report has logs and settings, never game files or saves. Nothing is sent for you."), 0}},
+                                     {tr("It has logs and settings, no game files or saves. You send it yourself."), 0}},
                                     {{tr("Make a report"), ButtonStyle::Primary, 1}, {tr("Not now"), ButtonStyle::Ghost, 0}});
             if (r == 1)
             {
@@ -378,16 +371,6 @@ namespace screens
                 else
                     app.startReport(false);
             }
-            if (r >= 0)
-                shell.dialog = Dialog::None;
-            break;
-        }
-        case Dialog::Archive:
-        {
-            const int r = dialogBox(window, t, tr("This may not unpack here"),
-                                    {{trf("{0} is waiting. Phones and tablets can't unpack every .rar or .7z file. The game tries when you press Play.", {shell.archiveNames}), theme::kText},
-                                     {tr("A .zip always works: unpack it on a computer, repack it as a .zip and add that."), 0}},
-                                    {{tr("Got it"), ButtonStyle::Primary, 1}});
             if (r >= 0)
                 shell.dialog = Dialog::None;
             break;

@@ -5,7 +5,7 @@ Start the game hidden with the control channel first:
     PS2X_HIDDEN=1 PS2X_CONTROL=1 PS2X_CONTROL_PORT=50952 SA_DATA_DIR=<a copy of your data> ./sa <iso>
     python3 tools/overlay_exits_live.py --port 50952 [--shots DIR] [--exit]
 
-For each overlay the game declares (`overlay list`: settings, trainer, modbay, report, keymap, touch_editor) it:
+For each overlay the game declares (`overlay list`: settings, trainer, modbay, report, keymap, achievements, touch_editor) it:
   1. opens it and closes it with a tap on its X (the close button's place is `overlay state` xclose=, a synthetic
      `touch down / up` through SDL's finger events);
   2. opens it and presses B (the gamepad's Circle, `overlay press b`) until it is closed: a sub page goes up one level at
@@ -35,6 +35,7 @@ OVERLAYS = {
     "report": (True, 1),
     "debugcap": (True, 1),
     "keymap": (True, 1),
+    "achievements": (True, 1),  # F2 > Achievements / F5 > Achievements; its sign-in box (when open) takes the first Esc / B
     "touch_editor": (False, 1),  # its Done button is the panel's (tools/touch_check.py); here Esc / B / Start
 }
 PORT = 50952

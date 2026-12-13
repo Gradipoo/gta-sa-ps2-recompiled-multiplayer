@@ -1,5 +1,6 @@
 // [sa] See sa_script.h. Addresses: SLUS_209.46 v1.03 (CRunningScript layout and ProcessOneCommand checked in the ELF).
 #include "game/sa_script.h"
+#include "game/sa_achievements_rules.h" // [sa] what counts as a cheat (luaOpcodeExempt)
 #include "game/sa_guest.h" // guest RAM view (inRam / rd32 / load / store)
 #include "util/strfmt.h" // sa_str::fmt
 #include "game/sa_addr.h" // game addresses (SLUS_209.46)
@@ -33,7 +34,8 @@ namespace gtasa::script
         constexpr uint32_t kScratchScript = 0x120, kScratchCode = 0x200, kCodeMax = 0x1E0;
 
         // SCM operand data types (CRunningScript::CollectParameters)
-        enum : uint8_t { kInt32 = 1, kLocal = 3, kFloat = 6, kText8 = 9 };
+        enum : uint8_t { kInt32 = 1, kLocal = 3, kFloat = 6, kText8 = 9, kTextSized = 14 };
+        constexpr size_t kTextMax = 23; // file and texture names (an archive entry's name: 23 letters and the end)
 
         const std::vector<Command> g_table = {
             // models
@@ -247,7 +249,16 @@ namespace gtasa::script
                     p += 4;
                     break;
                 case Arg::Text:
-                    if (a.s.size() > 8) { err = "text label longer than 8 characters"; return 0; }
+                    if (a.s.size() > kTextMax) { err = "text longer than 23 characters"; return 0; }
+                    if (a.s.size() > 7) // an 8-letter label has no end mark, the game reads on behind it: with its length, as the game's scripts do
+                    {
+                        if (!need(2 + static_cast<int>(a.s.size()))) return 0;
+                        w8(p++, kTextSized);
+                        w8(p++, static_cast<uint8_t>(a.s.size()));
+                        for (const char ch : a.s)
+                            w8(p++, static_cast<uint8_t>(ch));
+                        break;
+                    }
                     if (!need(9)) return 0;
                     w8(p++, kText8);
                     for (int k = 0; k < 8; ++k)
@@ -291,6 +302,27 @@ namespace gtasa::script
         return nullptr;
     }
     const std::vector<Command> &table() { return g_table; }
+
+    namespace
+    {
+        // the commands that do not change the game (see changesGame); sorted by id
+        constexpr uint16_t kHarmless[] = {
+            0x00A0, 0x00AA, 0x00BA, 0x00BC, 0x00BF, 0x00DF, 0x0118, 0x0119, 0x015A, 0x015F, 0x0160, 0x0172, 0x0174, 0x01C0, 0x01C1, 0x01C2,
+            0x01C3, 0x01F3, 0x01F5, 0x0226, 0x0227, 0x0247, 0x0248, 0x0249, 0x0256, 0x02A3, 0x02CE, 0x02E3, 0x02EB, 0x038B, 0x03C0,
+            0x03CB, 0x03E5, 0x0373, 0x041A, 0x0441, 0x0470, 0x047A, 0x04C4, 0x04DD, 0x04E4,
+            // SET_PLAYER_CONTROL (0x01B4) and CHANGE_CAR_COLOUR (0x0229) are in the achievements rules table (sa_achievements_rules.h)
+        };
+    }
+    bool changesGame(uint16_t opcode)
+    {
+        const uint16_t id = opcode & 0x7FFF;
+        if (gtasa::ach::rules::luaOpcodeExempt(id)) // the rules table: one place for what counts
+            return false;
+        for (const uint16_t h : kHarmless)
+            if (h == id)
+                return false;
+        return true;
+    }
 
     const char *refusal(uint16_t opcode)
     {
@@ -404,7 +436,7 @@ namespace gtasa::script
             const long v = std::strtol(t.c_str(), &end, 0);
             if (end && *end == 0)
                 return a = Arg::integer(static_cast<int32_t>(v)), true;
-            if (t.size() <= 8 && (std::isalpha(static_cast<unsigned char>(t[0])) || t[0] == '_')) // a bare label (the shell eats quotes)
+            if (t.size() <= kTextMax && (std::isalpha(static_cast<unsigned char>(t[0])) || t[0] == '_')) // a bare label (the shell eats quotes)
                 return a = Arg::text(t), true;
             return false;
         }

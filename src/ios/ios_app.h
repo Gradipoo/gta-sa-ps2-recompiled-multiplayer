@@ -21,6 +21,9 @@ namespace sa_ios
     // Documents/env.txt: one NAME=value a line, set before the game starts (as Android's env.txt).
     void loadEnvFile();
 
+    // The achievements' one HTTPS request through NSURLSession (ios_https.mm): sa_https::setTransport. Sends nothing by itself.
+    void installAchievementsHttps();
+
     // The memory the system lets this process use before it is ended (os_proc_available_memory), in MB; logged at
     // start and shown in the launcher (docs/IOS.md "Memory").
     double availableMemoryMb();

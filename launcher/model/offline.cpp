@@ -233,6 +233,15 @@ namespace launcher::offline
             s.state = markerThere ? State::Done : State::Manual;
             return s;
         }
+        // the macOS and Linux packages carry most of the list (tools/package_bundle.py); the build unpacks and checks it
+        const fs::path carried = dirs.root / "bundled";
+        if (fs::is_regular_file(carried / (item.id + ".tar.xz"), ec) ||
+            (item.kind == "archive" && realFileName(item.filename) && fs::is_regular_file(carried / pathFrom(item.filename), ec)))
+        {
+            s.state = State::Done;
+            s.detail = "it came with this download";
+            return s;
+        }
         if (item.kind == "folder")
         {
             if (markerThere)

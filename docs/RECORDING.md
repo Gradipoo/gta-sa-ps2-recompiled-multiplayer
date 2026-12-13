@@ -1,6 +1,6 @@
 # Recording gameplay video
 
-Press **F12** to start recording, F12 again to stop. The video shows the game window as you see it - the game, the
+Press **Ctrl+Shift+F12** to start recording and again to stop (a new install; an old sa.ini with the Plain F-keys mode uses F12 alone, and *Tool keys* = Off has the Record video row in F5 > Tools). The video shows the game window as you see it - the game, the
 HUD, the pause menu, the settings menu (F2), the trainer and other overlays - and has the game's sound as you hear it
 (music, speech, effects, cutscene and movie sound, CLEO and sound-mod sounds). It is saved as an `.mp4` file (H.264
 video, AAC sound) that plays in any video player, browser or editor and can be uploaded as it is.

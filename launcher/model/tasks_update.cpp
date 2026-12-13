@@ -171,7 +171,7 @@ namespace launcher
             return false;
         }
         std::vector<std::string> argv = python;
-        argv.insert(argv.end(), {"-I", toolPath(root, "update_handoff.py"), "--pid", std::to_string(processId()), "--root", pathText(root), "--exe",
+        argv.insert(argv.end(), {"-I", "-X", "utf8", toolPath(root, "update_handoff.py"), "--pid", std::to_string(processId()), "--root", pathText(root), "--exe",
                                  pathText(launcherTarget()), "--note", pathText(noteFile(*this))});
         static std::unique_ptr<Process> helper; // outlives this launcher on purpose: it waits for it to end
         helper = std::make_unique<Process>();

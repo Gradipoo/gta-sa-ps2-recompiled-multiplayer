@@ -82,6 +82,10 @@ namespace gtasa::newids
     StoreUse vehicleStoreUse();
     StoreUse objectStoreUse();
     StoreUse pedStoreUse();
+    enum class SmallStore { Damageable, Timed }; // disc 70 / 169 entries + the enlarged block
+    StoreUse smallStoreUse(SmallStore which);
+    // [sa] One line per model store that ran out of room (the `mods report` ends with them): what was skipped and the game went on without.
+    std::vector<std::string> storeLimitNotes();
     // the disc vehicle a new vehicle id stands in for (-1: not a new vehicle); game thread, no lock
     int vehicleDonor(int modelId);
     // the ped a trainer id >= kFirstVirtualPed names ("" = none)

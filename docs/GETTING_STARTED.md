@@ -14,18 +14,21 @@ Linux run `./start.sh`. Then:
 4. **Game:** build. The first build translates the game's code on your computer and takes a while. Later builds are
    much shorter. Then press **Play**.
 
-On Windows the game draws with Direct3D 11. DLSS (RTX cards) is optional: **Get DLSS files** in the launcher, then build
-([UPSCALING.md](UPSCALING.md)).
+On Windows step 4 also asks for the **Renderer**: Direct3D 11 (recommended: it works on every PC and is the most tested) or
+Vulkan (needed for DLSS and frame generation; worth a try when Direct3D 11 gives you trouble; a few more downloads and minutes).
+You can change it later in Settings > Graphics, which says "Needs a new build (a few minutes)" when the game has no Vulkan yet.
+If Vulkan cannot start (no driver), the game starts with Direct3D 11 and tells you once. DLSS (RTX cards) is optional: **Get DLSS files**
+in the launcher, then build ([UPSCALING.md](UPSCALING.md)).
 
 If a download fails or you have no connection, the **Manual setup** page lists every file and where to put it
 ([OFFLINE_SETUP.md](OFFLINE_SETUP.md)). Notes for each system: [macOS](MACOS.md), [Linux](LINUX.md).
 
 ## On a phone or tablet
 
-The game's code is built on a computer and moved to the phone as a **game pack**.
+The game's code is built from your disc as a **game pack**: on the phone itself (Android: Setup > Game pack > **Build on this phone**) or on a computer.
 
 1. Install the app on the phone.
-2. Make the game pack with the launcher on your computer (the **Mobile** page).
+2. Make the game pack: on the phone, or with the launcher on your computer (the **Mobile** page) and copy it over.
 3. In the app, choose your disc image and the game pack, then press **Play**.
 
 Keep both devices unlocked while files are copied. Details: [ANDROID.md](ANDROID.md), [IOS.md](IOS.md),

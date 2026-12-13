@@ -75,6 +75,9 @@ namespace ui::list
         // pixels. `region` is usually the window itself. True when it moved something.
         bool drag(touchmenu::Gesture &g, const touchmenu::Rect &region);
         bool drag(touchmenu::Gesture &g) { return drag(g, view_); }
+        // A drag that began on the right edge (`width` wide) of a long list pulls the scroll bar: the whole list in one go. Call it
+        // before drag(): true when the edge has this finger (nothing is left for the content then).
+        bool dragBar(touchmenu::Gesture &g, float width);
         // The mouse wheel over the window: `notches` (positive: later items come into view) of `step` pixels each.
         bool wheel(float notches, float step, float x, float y);
 

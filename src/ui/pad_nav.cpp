@@ -62,11 +62,11 @@ namespace ui::padnav
         return r;
     }
 
-    void readFrame()
+    void readFrame(bool padToo)
     {
         g_injected = g_hold.load() | g_press.exchange(0);
         const double t = sa_clock::nowSeconds();
-        g_tracker.update(held(readPlatform()) | g_injected, t);
+        g_tracker.update(held(padToo ? readPlatform() : Raw()) | g_injected, t);
     }
 
     void feedImGui()

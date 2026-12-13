@@ -4,6 +4,7 @@
 // A pack with one mod is just that mod. The per-part switches stay; the filters work on the parts (a group shows when any part matches).
 #pragma once
 
+#include "game/sa_mod_pack.h"
 #include "game/sa_modmgr_catalog.h"
 #include "game/sa_modmgr_view.h"
 
@@ -15,14 +16,17 @@ namespace gtasa::modmgr::group
 {
     struct Pack
     {
-        std::string key, name;    // key: trimmed, lower case (two spellings of one name are one pack); name: as the first part wrote it
+        std::string key, name;    // key: trimmed, lower case (two spellings of one name are one pack); name: as the first part wrote it (modpack::shownPackName)
         std::vector<int> parts;   // indexes into the cards, in card order
         int on = 0, off = 0;
         int category = 0;         // a meta::Category index: the most common primary category of the parts (a tie goes to the earlier one)
         std::vector<std::string> folders; // the parts' folders
+        modpack::Sets sets;               // which parts came from one folder of the pack
     };
     // The packs of a card list: a pack name used by two or more mods.
     std::vector<Pack> packs(const std::vector<Card> &cards);
+    // A part's name in the open pack: "Bonus - HQ VC Fire", "RoSA Project Evolved - Exterior" (only "Exterior" when the pack is that one set).
+    std::string packPartName(const Card &c, const Pack &p);
     // Which pack (index into `packs`) a card is a part of, -1 when none.
     int packOf(const std::vector<Pack> &packs, int card);
 
@@ -41,7 +45,7 @@ namespace gtasa::modmgr::group
     std::string packSubLine(const Pack &p);
     // The long text: parts and what the group switch does, conflicts split inside / with other mods.
     std::string packHelp(const Pack &p, const Conflicts &c, int matching);
-    // The switch of a group is on when every part is on; flipping it turns all parts on (when any is off) or all off.
+    // The switch of a group is on when any part is on; flipping it turns the pack off, or the parts on that were on (switchWholePack).
     bool groupOn(const Pack &p);
     bool flipTarget(const Pack &p); // the state the group switch sets
 

@@ -21,7 +21,7 @@ class I18nTest(unittest.TestCase):
                 cls.langs[info.get("code", os.path.basename(p))] = (lines, bad)
 
     def test_languages_present(self):
-        self.assertTrue({"de", "es", "fr", "pt-BR", "tr"} <= set(self.langs), sorted(self.langs))
+        self.assertTrue({"de", "es", "fr", "id", "it", "pl", "pt-BR", "ru", "tr"} <= set(self.langs), sorted(self.langs))
 
     def test_no_missing_texts(self):
         for code, (lines, _) in self.langs.items():

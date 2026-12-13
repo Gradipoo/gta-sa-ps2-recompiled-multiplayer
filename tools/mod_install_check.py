@@ -16,8 +16,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import headless  # noqa: E402
 
 ROOT = headless.ROOT
-SOURCES = ["tests/mod_install/mod_install_check.cpp", "src/game/sa_mod_install.cpp"]
-HEADERS = ["src/game/sa_mod_install.h", "src/game/sa_mod_install_zlib.h", "src/game/sa_mod_external.h"]
+SOURCES = ["tests/mod_install/mod_install_check.cpp", "src/game/sa_mod_install.cpp", "src/util/unarc.cpp"]
+HEADERS = ["src/game/sa_mod_install.h", "src/game/sa_mod_install_zlib.h", "src/game/sa_mod_external.h", "src/util/unarc*.h"]
 
 
 def main():
@@ -25,7 +25,7 @@ def main():
     out = os.path.join(ROOT, "build", "mod_install_check")
     exe = headless.build_test("mod_install_check", SOURCES, out_dir=out, deps=HEADERS, flags=headless.FLAGS + ("-Wextra",), libs=["-lz"],
                              label="mod-install-check", fail_hint=" (needs zlib's header and library)")
-    # RAR fixtures (stored, no filters; tools/rar_fixture.py): the external unpacker path of the installer
+    # RAR fixtures (stored, no filters; tools/rar_fixture.py): an installed unpacker and the built-in reader
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import rar_fixture
     env = dict(os.environ)

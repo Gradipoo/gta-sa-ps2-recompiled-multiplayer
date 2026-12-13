@@ -31,6 +31,7 @@ namespace platform
         float g_simX = 0, g_simY = 0;
         float g_simKeyboard = 0;
         bool g_wantText = false, g_wantNext = false;
+        TextKind g_kind = TextKind::Plain, g_kindNext = TextKind::Plain;
         PointerFrame g_last;
 
         void push(const PointerFrame &f)
@@ -93,8 +94,14 @@ namespace platform
 
     void touchSimulate(bool on) { g_sim = on; }
 
-    void wantTextInput(bool want) { g_wantNext = g_wantNext || want; }
+    void wantTextInput(bool want, TextKind kind)
+    {
+        if (want && (!g_wantNext || kind > g_kindNext)) // the more secret kind wins
+            g_kindNext = kind;
+        g_wantNext = g_wantNext || want;
+    }
     bool textInputWanted() { return g_wantText; }
+    TextKind textInputKind() { return g_kind; }
     void setKeyboardHeight(float pixels) { window.keyboardHeight = pixels; }
     void touchSimulateKeyboard(float pixels) { g_simKeyboard = pixels; }
     void setSafeArea(const Insets &pixels) { window.safeArea = pixels; }
@@ -110,7 +117,9 @@ namespace platform
         window.portrait = window.height >= window.width;
         window.sizeClass = sizeClassFor(float(window.width), window.dpiScale);
         g_wantText = g_wantNext;
+        g_kind = g_wantNext ? g_kindNext : TextKind::Plain;
         g_wantNext = false;
+        g_kindNext = TextKind::Plain;
         if (g_simKeyboard > 0)
             window.keyboardHeight = g_wantText ? g_simKeyboard : 0.0f;
 

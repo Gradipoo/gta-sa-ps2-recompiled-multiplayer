@@ -24,6 +24,9 @@
 #include "game/sa_aimbar.h"    // [sa] health bar of the ped under the crosshair in free aim
 #include "game/sa_dbgoverlay.h" // [sa] F3 debug overlay pages
 #include "ui/pad_nav.h"          // [sa] one pad map for every menu
+#include "ui/achievement_card.h" // [sa] achievement pop-ups: settings, control command
+#include "ui/achievements_page.h" // [sa] the Achievements page: control command
+#include "ui/prompts_menus.h"
 #include "game/sa_padchord.h"   // [sa] Select + Start opens the F5 menu
 #include "game/sa_toolkeys.h"   // [sa] one dispatcher for the tool keys (F8 / F9 / F10 / F12 / F3 / F4, plain or Ctrl+Shift)
 #include "game/sa_glyphs.h"    // [sa] button prompts that follow the controller in use
@@ -36,6 +39,7 @@
 #include "game/sa_display.h" // [sa] the 3D view follows the display aspect (Hor+ / Vert+)
 #include "game/sa_motion_blur.h" // [sa] motion blur setting
 #include "game/sa_heat_haze.h" // [sa] heat haze setting
+#include "game/sa_screenfx.h" // [sa] glow and film grain settings
 #include "game/sa_upscale.h"     // [sa] upscaling settings (docs/UPSCALING.md)
 #include "game/sa_foliage.h"   // [sa] foliage distance
 #include "game/sa_waterblocks.h" // [sa] open sea past the game's 70 blocks
@@ -43,6 +47,8 @@
 #include "game/sa_cdfile.h"
 #include "game/sa_rwcheck.h"   // [sa] RenderWare instance guard, `rwguard` command
 #include "game/sa_physguard.h" // [sa] physics sanity guard, `physguard` command
+#include "game/sa_achievements.h" // [sa] RetroAchievements core (off by default), `ach` command
+#include "game/sa_startpress.h" // [sa] the press that starts a mission does not count inside it, `startpress` command
 #include "game/sa_spawnguard.h" // [sa] AddPed ped type / CWorld::Add entity guard, `spawnguard` command
 #include "game/sa_lodlights.h" // [sa] distant lights, corona range, `lodlights` command
 #include "game/sa_jitterrec.h" // [sa] jitter recorder (PS2X_JITTER_REC=0 off): F9 jitter_history.csv
@@ -60,12 +66,16 @@
 #include "game/sa_envpage.h"   // [sa] F2 Overrides page (env.txt)
 #include "platform/env_file.h" // [sa] env.txt read at start
 #include "game/sa_texarena.h"  // [sa] TXD pixel arena in upper EE RAM
+#include "game/sa_mapsave.h"   // [sa] saves with map mods: the disc's buildings and spray tags keep their numbers
 #include "game/sa_mapcol.h"    // [sa] collision slots for the map mods' placements, `mapcol` command
 #include "game/sa_population.h" // [sa] traffic / ped density and spawn distance, `density` command
 #include "game/sa_profile.h" // [sa] performance profiles (phones and tablets)
 #include "game/sa_lsfg.h"    // [sa] Lossless Scaling frame generation (the player's own Lossless.dll)
 #include "game/sa_fntrace.h"   // [sa] SA_FNTRACE debug call counters
+#include "game/sa_playtime.h"  // [sa] the time played
+#include "game/sa_screen2.h"   // [sa] a second display: the menus and the HUD there
 #include "game/sa_hud.h"       // [sa] B2: HUD classifier (screen-edge layout, hiding)
+#include "game/sa_net.h"       // [sa] experimental multiplayer (SA_NET_HOST / SA_NET_JOIN; off without them)
 #include "game/sa_coop.h"      // [sa] two-player mode: Controller mode, prompts, Start co-op now
 #include "game/sa_loading.h"    // [sa] fast loading screens, load time line
 #include "game/sa_timing.h"    // [sa] SA_TIMING frame cap, `timing` command
@@ -86,8 +96,11 @@
 #include "platform/platform.h"
 #include "render/presenter.h"
 #include "rhi/rhi.h"
+#include "settings/look_registry.h"
 #include "settings/settings.h"
 #include "util/settings_rows.h" // settings::Rows: one call per settings row
+#include "util/u8path.h"
+#include "ui/gametext.h"        // [sa] the menus' language (F2 > Interface > Menu language)
 #include "ui/prompts.h"
 #include "ui/settings_menu.h"
 #include "ui/theme.h"
@@ -477,9 +490,7 @@ namespace
             applyAspect();
     }
 
-    // Display / Graphics presets: the settings each one sets (the rest stay as they are). Authentic is their defaults,
-    // except the frame rate: the default is 60 fps with frame-rate independent timing, the
-    // PS2's is 30 with its own timing.
+    // Display / Graphics presets: the settings each one sets (the rest stay as they are, the frame rate too).
     struct Preset
     {
         const char *key;
@@ -494,7 +505,8 @@ namespace
 #else
     constexpr int kVsyncDefault = 1; // [sa] defaults.version 3: On on Windows / Linux too (Unlimited frame rate = the monitor's refresh)
 #endif
-    // Note: "Authentic" / "Balanced" presets keep generic display/graphics keys.
+    // [sa] The two presets have no row any more: Graphics > Look sets the effects, the picture's shape and resolution have their
+    // own rows. Their names still work over the control channel (`setting presets.authentic`, `setting presets.balanced`).
     const Preset kBalanced[] = {{"display.aspect", 0}, {"display.hud", 2}, {"display.scale", 2}, {"display.msaa", 1},
                                 {"display.aniso", 4}, {"display.vsync", kVsyncDefault}};
 
@@ -515,6 +527,19 @@ namespace
             settings::set(p.key, p.value);
         std::fprintf(stderr, "[settings] preset Authentic\n");
         gtasa::trainer::notify("Preset applied: Original (PS2)");
+    }
+
+    // [sa] A computer with a separate graphics card (the PC-like look's edge smoothing): the card the game draws with, or the
+    // fastest one before the renderer runs.
+    bool hasSeparateCard()
+    {
+        static int known = -1; // of the renderer's device
+        if (known >= 0)
+            return known != 0;
+        if (const rhi::Device *d = present::device())
+            return (known = settings::look::separateCard(d->adapterName()) ? 1 : 0) != 0;
+        const std::vector<rhi::Gpu> cards = rhi::listGpus();
+        return !cards.empty() && settings::look::separateCard(cards.front().name);
     }
 
     // Each host frame: the frame-rate counter (Display > Show frame rate) - game frames per second, in the corner the
@@ -570,6 +595,7 @@ namespace
     // with iso=; a setting's sa.ini key stays the same when it moves to another page.
     void registerSettings()
     {
+        ui::gametext::startFrom(sa_util::u8(settingsDirectory()), platform::systemLanguage()); // [sa] before the Menu language row lists them
         using settings::Apply;
         using settings::Type;
         const settings::Rows displayPresets{"Display", "Presets"}, displayScreen{"Display", "Screen"},
@@ -581,10 +607,13 @@ namespace
         const settings::Rows expertDebug{"Expert", "Debug"}, expertDefaults{"Expert", "Defaults"};
         settings::Spec s;
 
+        settings::look::registerRow(hasSeparateCard); // [sa] Graphics > Look
+
         s = displayPresets.spec("presets.authentic", "Original (PS2)",
                                 "The PS2 picture: 4:3, original resolution. Controls and sound stay as they are.",
                                 Type::Action);
         s.button = "Apply";
+        s.hidden = true;
         s.onChange = [](int) { applyAuthentic(); };
         settings::add(s);
 
@@ -592,6 +621,7 @@ namespace
                                 "Widescreen, HUD at the edges, 2x resolution and sharper textures.",
                                 Type::Action);
         s.button = "Apply";
+        s.hidden = true;
         s.onChange = [](int) { applyPreset("Balanced", kBalanced); };
         settings::add(s);
 
@@ -629,13 +659,14 @@ namespace
         s.onChange = [](int) { applyAspect(); };
         settings::add(s);
 
+        gtasa::screen2::registerSettings(); // [sa] Second screen (a row only with a second display)
         displayScreen.toggle("display.hud_show", "Show HUD",
                              "Off hides the HUD, for screenshots and video.",
                              1, "SA_HUD_SHOW", [](int v) { gtasa::hud::setShow(v != 0); });
 
         // [sa] HUD layout (game/sa_hudplace.h): on a phone the touch stick sits where the PS2 draws the radar (bottom left); the
-        // Mobile layout (Auto's choice there) moves it to the top right with the clock / weapon / bars / money / stars beside it,
-        // clear of the touch controls. Each block can also be put in a corner of its own.
+        // Mobile layout (Auto's choice there) has it at the top left and the clock / weapon / bars / money / stars at the top right,
+        // at the picture's edges with every HUD position, clear of the touch controls. Each block can also be put in a corner of its own.
         {
             const settings::Rows displayHud{"Display", "HUD"};
             s = displayHud.spec("display.hud_layout", "HUD layout",
@@ -648,21 +679,21 @@ namespace
                                                            {"Top left", 3},        {"Bottom right", 4}, {"Top centre", 5}};
             struct BlockRow
             {
-                const char *key, *label, *what, *env;
+                const char *key, *label, *help, *env;
                 int block;
             };
             const BlockRow blocks[] = {
-                {"display.radar", "Minimap position", "the radar (minimap)", "SA_RADAR_POS", 0},
-                {"display.hud_weapon", "Weapon position", "the weapon icon and its ammo", "SA_HUD_WEAPON_POS", 1},
-                {"display.hud_bars", "Health bars position", "the health, armour and breath bars", "SA_HUD_BARS_POS", 2},
-                {"display.hud_clock", "Clock position", "the clock", "SA_HUD_CLOCK_POS", 3},
-                {"display.hud_money", "Money position", "the money", "SA_HUD_MONEY_POS", 4},
-                {"display.hud_wanted", "Wanted level position", "the wanted stars", "SA_HUD_WANTED_POS", 5},
+                {"display.radar", TR_NOOP("Minimap position"), TR_NOOP("The corner for the radar (minimap)."), "SA_RADAR_POS", 0},
+                {"display.hud_weapon", TR_NOOP("Weapon position"), TR_NOOP("The corner for the weapon icon and its ammo."), "SA_HUD_WEAPON_POS", 1},
+                {"display.hud_bars", TR_NOOP("Health bars position"), TR_NOOP("The corner for the health, armour and breath bars."), "SA_HUD_BARS_POS", 2},
+                {"display.hud_clock", TR_NOOP("Clock position"), TR_NOOP("The corner for the clock."), "SA_HUD_CLOCK_POS", 3},
+                {"display.hud_money", TR_NOOP("Money position"), TR_NOOP("The corner for the money."), "SA_HUD_MONEY_POS", 4},
+                {"display.hud_wanted", TR_NOOP("Wanted level position"), TR_NOOP("The corner for the wanted stars."), "SA_HUD_WANTED_POS", 5},
             };
             for (const BlockRow &b : blocks)
             {
                 s = displayHud.spec(b.key, b.label,
-                                    std::string("The corner for ") + b.what + ".",
+                                    b.help,
                                     Type::Choice, 0, b.env);
                 s.choices = corners;
                 const int block = b.block;
@@ -805,11 +836,16 @@ namespace
                              });
 
         // SA_FPS_COUNTER: [sa] for hidden test runs
-        displayPacing.choice("display.fps_counter", "Show FPS counter",
-                             "The game's frames per second in a corner of the screen (F3 shows the full performance "
-                             "overlay).",
-                             {{"Off", 0}, {"Top left", 1}, {"Top right", 2}, {"Bottom left", 3}, {"Bottom right", 4}},
-                             0, "SA_FPS_COUNTER");
+        {
+            // the key that opens the overlay is read from the live Tool keys setting (helpExtra), never written here
+            settings::Spec fpsc = displayPacing.spec("display.fps_counter", "Show FPS counter",
+                                           "The game's frames per second in a corner of the screen (the debug overlay shows the full performance "
+                                           "page).",
+                                           Type::Choice, 0, "SA_FPS_COUNTER");
+            fpsc.choices = {{"Off", 0}, {"Top left", 1}, {"Top right", 2}, {"Bottom left", 3}, {"Bottom right", 4}};
+            fpsc.helpExtra = [] { return gtasa::toolkeys::keyHint(gtasa::toolkeys::Tool::DebugOverlay, TR_NOOP("{0} opens the debug overlay.")); };
+            settings::add(fpsc);
+        }
         // [sa] P3: the counter's text size and what it says
         displayPacing.choice("display.fps_counter_size", "FPS counter size", "The size of the frames-per-second counter's text.",
                              {{"Medium", 0}, {"Small", 1}, {"Large", 2}}, 0, "SA_FPS_COUNTER_SIZE");
@@ -880,7 +916,8 @@ namespace
 
         s = imageClarity.spec("display.msaa", "Edge smoothing (MSAA)",
                               "Smooths the edges of the 3D picture. Off is the original. Costs GPU time.",
-                              Type::Choice, 1, "PS2X_HW_MSAA");
+                              Type::Choice);
+        settings::look::setDefaults(s);
         s.choices = {{"Off (original)", 1}, {"2x", 2}, {"4x", 4}, {"8x", 8}};
         s.apply = liveGraphics() ? Apply::Live : Apply::Restart;
         s.onChange = [](int v) {
@@ -894,16 +931,9 @@ namespace
                               Type::Choice);
         s.choices = {{"Bilinear (original)", 0}, {"Anisotropic 2x", 2}, {"Anisotropic 4x", 4}, {"Anisotropic 8x", 8},
                      {"Anisotropic 16x", 16}};
-        // [sa] defaults.version 3: anisotropic 2x on a computer, bilinear on a phone or tablet
-#if defined(__ANDROID__) || defined(SA_IOS)
-        s.defaultValue = 0;
-#else
-        s.defaultValue = 2;
-        s.legacyDefault = 0;
-        s.changedIn = 3;
-#endif
+        // [sa] defaults.version 3: anisotropic 2x on a computer, bilinear on a phone or tablet (settings/look.cpp, the look table)
+        settings::look::setDefaults(s);
         s.apply = liveGraphics() ? Apply::Live : Apply::Restart;
-        s.env = "PS2X_HW_ANISO";
         s.onChange = [](int v) {
             setEnv("PS2X_HW_ANISO", std::to_string(v));
             gsHwSetAnisotropy(v);
@@ -957,6 +987,7 @@ namespace
         s = keyboardMouseMenus.spec("controls.trainer_key", "Trainer menu", "Opens and closes the trainer menu. Insert always does too.",
                                     Type::Key, platform::KEY_F5);
         s.group = "keys";
+        s.helpExtra = [] { return ui::prompts::trainerMenuOn() ? std::string() : std::string(TR_NOOP("The trainer menu is switched off (Interface > Menus), so this key does nothing.")); };
         settings::add(s);
 
         s = keyboardMouseMenus.spec("controls.screenshot_key", "Screenshot",
@@ -966,6 +997,8 @@ namespace
         settings::add(s);
 
         gtasa::trainer::registerSettings(); // [sa] audio.trainer_beep
+        ui::achcard::registerSettings();    // [sa] ui.achievement_popups, audio.achievement_sound (hidden rows)
+        ui::gametext::registerSettings(); // [sa] Interface > Menus > Menu language
         gtasa::hotreload::registerSettings(); // [sa] Gameplay > Mods: mods.hot_reload_world
         gtasa::controls::registerSettings(); // [sa] the key layout, per-action keys and the mouse (same page)
         gtasa::coop::registerSettings(); // [sa] Controllers page: Controller mode (two players), Start / End co-op
@@ -975,6 +1008,8 @@ namespace
         gtasa::drawdist::registerSettings(); // [sa] Image > Distance: detail (LOD) and view distance
         gtasa::motionblur::registerSettings(); // [sa] Image > Effects: motion blur
         gtasa::heathaze::registerSettings(); // [sa] Image > Effects: heat haze
+        gtasa::screenfx::registerSettings(); // [sa] Image > Effects: glow, film grain
+        gtasa::screenfx::registerFilters(); // [sa] Graphics > Filters: the CRT filter
         gtasa::upscale::registerSettings(); // [sa] Image > Upscaling: upscaler, sharpness, render resolution (docs/UPSCALING.md)
         gtasa::foliage::registerSettings(); // [sa] Image > Distance: foliage distance
         gtasa::lodlights::registerSettings(); // [sa] Image > Distance: light distance, distant lights
@@ -994,8 +1029,12 @@ namespace
         sa::vehfeat::registerSettings(); // [sa] Game > Vehicle features; Keyboard & mouse > Turn signals
 
         s = expertDebug.spec("graphics.perf_overlay", "Stats overlay",
-                             "Frame times and counters in the corner (F3 toggles it too; F4 records a CSV).",
+                             "Frame times and counters in the corner.",
                              Type::Toggle, 0, "SA_PERF_OVERLAY");
+        s.helpExtra = [] { // the live keys of the debug overlay and the performance log (Tool keys setting), never fixed ones
+            return gtasa::toolkeys::keyHint(gtasa::toolkeys::Tool::DebugOverlay, TR_NOOP("{0} toggles it too.")) + " " +
+                   gtasa::toolkeys::keyHint(gtasa::toolkeys::Tool::PerfLog, TR_NOOP("{0} records a CSV."));
+        };
         s.onChange = [](int v) { ps2perf::setOverlay(v != 0); };
         s.read = [] { return ps2perf::overlayOn() ? 1 : 0; };
         settings::add(s);
@@ -1133,15 +1172,17 @@ int main(int argc, char *argv[])
         // read from sa.ini next to the exe)
         const char *settingsIni = sa_env::nonEmpty("SA_SETTINGS_INI");
         const fs::path iniPath = settingsIni ? fs::u8path(settingsIni) : settingsDirectory() / "sa.ini";
+        bool newInstall = false;
         { // [sa] versioned settings: a newer build backs the settings up and migrates them first; a missing sa.ini is
           // filled from the default profile (docs/SETTINGS.md). A SA_SETTINGS_INI run and test runs write nothing.
             bool dumping = false;
             for (int i = 1; i < argc; ++i)
                 dumping = dumping || (argv[i] && std::string(argv[i]) == "--dump-settings-json");
             const bool readOnly = dumping || ps2control::hiddenMode() || sa_env::is1("SA_KEEP_SETTINGS") || (settingsIni && *settingsIni);
-            gtasa::profiles::start(iniPath.parent_path(), dataDirectory(), SA_BUILD_VERSION, readOnly);
+            newInstall = gtasa::profiles::start(iniPath.parent_path(), dataDirectory(), SA_BUILD_VERSION, readOnly).firstRun;
         }
         settings::load(iniPath);
+        newInstall = newInstall && !settings::hadOldFile(); // a player from before that record keeps their picture
         // --dump-settings-json [FILE]: the settings registry (this game's, with this run's locks and ranges) and the
         // values sa.ini holds, as JSON on stdout or into FILE, then exit - nothing else starts (no window, no disc).
         // The PC launcher's Game settings sheet reads it (launcher/model/game_settings.cpp): one source for keys,
@@ -1175,7 +1216,24 @@ int main(int argc, char *argv[])
         if (!writeScratch && (ps2control::hiddenMode() || sa_env::is1("SA_KEEP_SETTINGS")))
             settings::keepFile();
         settings::commitMigration(); // [sa] defaults.version 4: sa.ini.bak, the old pinned defaults gone (not in test runs)
+        settings::look::firstStart(newInstall); // [sa] look.h kDefaultLook
+        // [sa] a new install's render scale follows the window and the graphics chip; test runs keep the fixed default (they have no
+        // record of earlier starts: SA_START_SCALE=1 chooses there when the run has no sa.ini)
+        gtasa::profile::noteNewInstall(ps2control::hiddenMode() ? sa_env::is1("SA_START_SCALE") && !fs::exists(iniPath) : newInstall);
         settings::applyAll();
+        // [sa] sa.ini asks for Vulkan on a build without it (the setting is only registered with two renderers built in), or the PC
+        // has no Vulkan driver: the default renderer runs. Said once in the log and, when the game is up, in a toast; the choice stays saved.
+        if (const std::string asked = settings::state("display.renderer"); !asked.empty())
+            present::noteRequestedBackend(std::atoi(asked.c_str()));
+        gtasa::trainer::addFrameCallback([told = false]() mutable {
+            if (told)
+                return;
+            const std::string note = present::fallbackNote();
+            if (note.empty())
+                return;
+            told = true;
+            gtasa::trainer::showToast(note, 12.0f);
+        });
         gtasa::diag::startRunLog();   // [sa] logs/ and crashes/ next to sa.ini, the last run's end, the writer thread
         gtasa::diag::applySafeMode(); // [sa] SA_SAFE=1 / Shift held: the optional plugins' own switches off
         { // the played game above normal priority; SA_PRIORITY=0 normal, -1 below.
@@ -1203,6 +1261,7 @@ int main(int argc, char *argv[])
         std::cout << "[" << game().id << "] data folder: " << data.string() << std::endl;
         { // [sa] the touch controls' layout file (touch_controls.json) there; test runs never write it
             gtasa::touchui::start(data, ps2control::hiddenMode() || sa_env::is1("SA_KEEP_SETTINGS"));
+            gtasa::playtime::countIn(data, ps2control::hiddenMode() || sa_env::is1("SA_KEEP_SETTINGS")); // [sa] playtime.json there
         }
         const fs::path elfPath = data / "cache" / game().elfName;
         std::string error;
@@ -1257,6 +1316,9 @@ int main(int argc, char *argv[])
                                         gtasa::coop::frame(); // [sa] controller prompts, Controller mode Auto
                                         gtasa::glyphs::frame(); // [sa] the device used last (button prompts)
                                         gtasa::touchui::frame(); // [sa] the touch controls follow the controls context
+                                        gtasa::screen2::frame(); // [sa] a second display (one relaxed load without)
+                                        gtasa::playtime::frame(); // [sa] the time played
+                                        gtasa::net::keepAlive(); // [sa] a multiplayer session stays up in the pause menu
                                         gtasa::hud::frame(); // [sa] MINIMAP: the minimap's corner, clear of the touch controls
                                         gtasa::profile::frame(); // [sa] the first start's performance profile (handhelds)
                                         gtasa::lsfg::frame();    // [sa] Lossless.dll chosen / removed, handed to the renderer
@@ -1317,23 +1379,31 @@ int main(int argc, char *argv[])
         ui::padnav::install(); // [sa] the `padnav` command (hidden runs drive every menu with it)
         gtasa::padchord::install(); // [sa] the `padchord` command (the layer itself runs in the pad mapping)
         gtasa::dbgoverlay::install(); // [sa] F3 cycles the debug pages (the perf overlay's F3 hook); `dbg` command
+        gtasa::screen2::install(); // [sa] SA_SECOND_SCREEN, `screen2`
         gtasa::hud::install(); // [sa] B2: SA_HUD_HIDE / SA_HUD_LOG, the "hud" control command
+        ui::achcard::install(); // [sa] the `achcard` control command (demo cards, state)
+        ui::achpage::install(); // [sa] the `achpage` control command (the Achievements page)
         gtasa::coop::install(); // [sa] `coop` / `pad2` commands (two-player mode, a stand-in pad for tests)
+        gtasa::net::install(SA_BUILD_VERSION); // [sa] multiplayer (docs/MULTIPLAYER.md): off unless SA_NET_HOST / SA_NET_JOIN; `net`
         gtasa::fntrace::install(runtime); // [sa] SA_FNTRACE=<list>: debug call counters (off by default)
         gtasa::loading::install(runtime); // [sa] loading screens end when the load is done (SA_LOADSCREEN=0: timed); SA_LOAD_LOG=1
         gtasa::loading::setFastLoadingScreens(settings::value("game.fast_loading") != 0); // sa.ini / SA_LOADSCREEN
         gtasa::newids::install(runtime); // [sa] new models from mods (SA_NEWIDS=0: off); `newids`
+        gtasa::mapsave::install(runtime); // [sa] saves with map mods (SA_MAPSAVE=0: off)
         gtasa::mapcol::install(runtime); // [sa] collision slots for map mods' placements (SA_MAPCOL=0: off); `mapcol`
         gtasa::limits::install(runtime); // [sa] 64 MB heap (SA_RAM_MB=32: the PS2's), pools (SA_LIMITS=0: the PS2's), pool-full reports; `limits`
         gtasa::texarena::install(runtime); // [sa] TXD pixel buffers in upper EE RAM (SA_TEX_ARENA=0: off); `texarena`
         gtasa::cdfile::install(runtime); // [sa] a file not on the disc fails its open instead of the endless disc retry (SA_CD_MISSING_CHECK=0 off)
         gtasa::rwcheck::install(runtime); // [sa] RwObject hand-over guard, dirty frame list guard (SA_RW_SHARED_GUARD=0 / SA_RW_LOOP_GUARD=0 off); `rwguard`
+        gtasa::startpress::install(runtime); // [sa] pool: the Triangle press that starts the match does not quit it (SA_START_PRESS=0 off); `startpress`
         gtasa::physguard::install(runtime); // [sa] speed / position sanity + sector list loop guard (SA_PHYS_GUARD=0 off); `physguard`
+        gtasa::achievements::install(runtime, settingsDirectory() / "achievements", elfPath); // [sa] RetroAchievements, casual only; OFF unless achievements.enabled (settings.ini) or SA_ACHIEVEMENTS=1 (docs/ACHIEVEMENTS.md); `ach`
         gtasa::spawnguard::install(runtime); // [sa] AddPed with a ped type it makes no ped for, CWorld::Add of a non-entity (SA_SPAWN_GUARD=0 off); `spawnguard`
         gtasa::drawdist::install(runtime); // [sa] SA_LOD_DIST / SA_VIEW_DIST percent, SA_DRAWDIST=0 off; `drawdist` command
         gtasa::lodlights::setCacheFile((data / "cache" / "lodlights.bin").string());
         gtasa::motionblur::installCommand(); // [sa] `motionblur` command
         gtasa::heathaze::install(runtime); // [sa] heat haze setting (SA_HEAT_HAZE=0: off); `heathaze` command
+        gtasa::screenfx::install(runtime); // [sa] glow and film grain settings (SA_GLOW=0, SA_FILM_GRAIN=0: off); `screenfx` command
         gtasa::upscale::installUpscaleCommand(); // [sa] `upscale` command (docs/UPSCALING.md)
         gtasa::foliage::install(runtime); // [sa] foliage distance / `foliage` command
         gtasa::waterblocks::install(runtime); // [sa] open sea past the game's 70 blocks (SA_WATER_BLOCKS=0: off); `water`
@@ -1358,7 +1428,7 @@ int main(int argc, char *argv[])
                     continue;
                 ++n;
                 out += "\x1e" + s.key + "\t" + std::to_string(settings::value(s.key)) + "\t" + std::to_string(s.defaultValue) + "\t" +
-                       (settings::overridden(s.key) ? "1" : "0") + "\t" + (s.helpExtra ? s.helpExtra() : std::string());
+                       (settings::overridden(s.key) ? "1" : "0") + "\t" + (s.helpExtra ? ui::gametext::plainText(s.helpExtra()) : std::string());
             }
             reply("ok " + std::to_string(n) + out);
         });
@@ -1428,7 +1498,9 @@ int main(int argc, char *argv[])
         gtasa::startProfiler(runtime);
         gtasa::diag::ready(runtime); // [sa] log header (plugins, mods), report / crashtest / freezetest / runlog, freeze watchdog
         runtime.run();
+        gtasa::net::shutdown(); // [sa] a multiplayer session: goodbye to the others
         gtasa::record::shutdown(); // [sa] a recording in progress: its file finished
+        gtasa::playtime::shutdown(); // [sa] the time played since the last write
 #if defined(PS2X_PGO_GEN)
         __llvm_profile_write_file(); // instrumented build: _Exit skips the atexit handler that writes the profile
 #endif

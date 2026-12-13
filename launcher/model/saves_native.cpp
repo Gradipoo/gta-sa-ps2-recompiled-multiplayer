@@ -6,6 +6,7 @@
 #include "util/bytes.h"
 #include "util/clock.h"
 #include "util/file_io.h"
+#include "util/playtime.h"
 #include "util/str.h"
 #include "util/u8path.h"
 #include "util/zip.h"
@@ -234,6 +235,7 @@ namespace launcher::savesnative
             std::vector<File> files;
             std::vector<std::string> order; // guest names, the source folder's card order when it knows it
             uint64_t total = 0;
+            uint64_t played = 0; // seconds: a zip of ours carries the time played (util/playtime.h)
         };
 
         bool addSourceFile(Source &s, const std::string &rel, std::vector<uint8_t> data, std::string &why)
@@ -321,7 +323,7 @@ namespace launcher::savesnative
             if (!why.empty())
                 return false;
             size_t pos = 0;
-            for (uint32_t i = 0; i < end.entries; ++i)
+            for (uint64_t i = 0; i < end.entries; ++i)
             {
                 sa_util::zip::DirEntry e;
                 if (sa_util::zip::readDirEntry(dir, pos, e) != sa_util::zip::DirRead::Ok)
@@ -339,7 +341,7 @@ namespace launcher::savesnative
                     why = "the zip holds an unsafe path (" + name + ")";
                     return false;
                 }
-                if (e.size > kMaxEntry)
+                if (e.size > kMaxEntry || e.zip64)
                     continue; // too big for any file of a save folder
                 if (e.flags & 1)
                 {
@@ -354,6 +356,11 @@ namespace launcher::savesnative
                 {
                     why = err;
                     return false;
+                }
+                if (!verbatim && name == sa_util::playtime::kFile)
+                {
+                    s.played = sa_util::playtime::secondsIn(std::string(data.begin(), data.end()));
+                    continue;
                 }
                 if (!verbatim && leafName(name) == kOrderFile)
                 {
@@ -978,6 +985,14 @@ namespace launcher::savesnative
                 order.data.insert(order.data.end(), h.begin(), h.end());
             }
             zip.push_back(std::move(order));
+            if (const uint64_t played = sa_util::playtime::storedSeconds(dataDir))
+            {
+                const std::string t = sa_util::playtime::fileText(played);
+                sa_debug::Entry e;
+                e.name = sa_util::playtime::kFile;
+                e.data.assign(t.begin(), t.end());
+                zip.push_back(std::move(e));
+            }
             fs::create_directories(dest.parent_path(), ec);
             std::string error;
             if (!sa_debug::writeZip(u8(dest), zip, deflateEntry, error))
@@ -1299,6 +1314,9 @@ namespace launcher::savesnative
             order.insert(order.end(), fresh.begin(), fresh.end());
             if (!added.empty() || !newSupport.empty())
                 writeOrder(dir, order);
+
+            if (src.played > sa_util::playtime::storedSeconds(dataDir)) // the same player's other device: the larger, never the sum
+                sa_util::playtime::storeSeconds(dataDir, src.played);
 
             std::string message;
             if (added.empty())

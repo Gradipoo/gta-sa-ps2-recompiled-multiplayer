@@ -15,4 +15,9 @@ namespace gtasa::modinstall
     {
         return sa_util::zlibInflate(data, size, true, limit, out);
     }
+    // ... and piece by piece, for an entry of gigabytes (Options::inflateStream)
+    inline bool inflateZlibStream(std::istream &in, uint64_t csize, uint64_t usize, const std::function<bool(const uint8_t *, size_t)> &sink)
+    {
+        return sa_util::zlibInflateStream(in, csize, usize, sink);
+    }
 }

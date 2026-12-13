@@ -48,7 +48,7 @@ listener and the N loudest sounds (default 24), one per `|`:
 - Flags: `FE` frontend sound; `LOUD-FAR` at least 40 m away and less than 6 dB under its own volume; `NOT-AT-ENTITY`
   more than 5 m from the entity it follows; `MISMATCH` the game's final volume differs from `check`.
 
-The F9 bug capture puts `audio3d all` into `state.txt`. `SA_AUDIO_TRACE=1` prints a snapshot to the log every
+The bug capture (Ctrl+Shift+F9; plain F9 in the old Plain F-keys mode) puts `audio3d all` into `state.txt`. `SA_AUDIO_TRACE=1` prints a snapshot to the log every
 `SA_AUDIO_TRACE_EVERY` updates (default 30), only sounds at least `SA_AUDIO_TRACE_MIN_DIST` metres away, and reports
 at once any sound created with, or holding, a volume that is not a number (with the calling address) and any frame
 whose hardware mix holds one; `audio3d trace on [every N] [min D]` / `audio3d trace off` switch the periodic part at

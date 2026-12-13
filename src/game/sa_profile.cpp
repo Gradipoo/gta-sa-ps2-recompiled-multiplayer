@@ -7,7 +7,9 @@
 #include "platform/platform.h"
 #include "render/presenter.h"
 #include "rhi/rhi.h"
+#include "settings/look_registry.h"
 #include "settings/settings.h"
+#include "ui/gametext.h"
 #include "util/settings_rows.h"
 
 #include <cstdio>
@@ -29,10 +31,12 @@ namespace gtasa::profile
 
         Pick devicePick() { return recommend(gpuName(), platform::systemRamMb()); }
 
-        void apply(Level level, const char *why)
+        // `keepLook`: the settings of a look the player picked before the first start (the launcher) stay
+        void apply(Level level, const char *why, bool keepLook = false)
         {
             for (const Value &v : values(level))
-                settings::set(v.key, v.value);
+                if (!keepLook || !settings::look::partOfLook(v.key))
+                    settings::set(v.key, v.value);
             std::fprintf(stderr, "[profile] %s applied (%s)\n", name(level), why);
             gtasa::trainer::notify(std::string("Performance profile: ") + name(level));
         }
@@ -60,7 +64,7 @@ namespace gtasa::profile
             s.onChange = [level](int) { apply(level, "chosen in the menu"); };
             s.helpExtra = [] {
                 const Pick p = devicePick();
-                return std::string(" Now: ") + name(current()) + ". For this device (" + p.reason + "): " + name(p.level) + ".";
+                return ui::gametext::tagged("Now: {0}. For this device ({1}): {2}.", {name(current()), p.reason, name(p.level)});
             };
             settings::add(s);
         }
@@ -97,6 +101,32 @@ namespace gtasa::profile
     }
 #endif
 
+    namespace
+    {
+        bool g_newInstall = false;
+
+        // a computer's first start: the render scale for this window and graphics chip
+        void pickScale()
+        {
+            constexpr const char *kKey = "display.scale";
+            if (!g_newInstall || !settings::state(kKey).empty())
+                return;
+            int w = 0, h = 0;
+            platform::windowSize(w, h);
+            int screenW = 0, screenH = 0;
+            platform::displaySize(screenW, screenH);
+            if (int64_t(screenW) * screenH > int64_t(w) * h)
+                w = screenW, h = screenH;
+            const uint64_t cardMb = present::device()->ownMemoryBytes() >> 20;
+            const int scale = startScale(gpuName(), cardMb, w, h);
+            std::fprintf(stderr, "[profile] first start on %s (own memory %llu MB), %dx%d pixels: render scale %s\n", gpuName().c_str(),
+                         static_cast<unsigned long long>(cardMb), w, h, scale ? (std::to_string(scale) + "x").c_str() : "Match window");
+            settings::set(kKey, scale);
+        }
+    }
+
+    void noteNewInstall(bool newInstall) { g_newInstall = newInstall; }
+
     void registerSettings()
     {
 #if defined(__ANDROID__)
@@ -123,10 +153,12 @@ namespace gtasa::profile
                 apply(l, "SA_PROFILE");
             return;
         }
-        if (!platform::handheld() || !settings::state(kStateKey).empty())
+        if (!platform::handheld())
+            return pickScale();
+        if (!settings::state(kStateKey).empty())
             return;
         const Pick p = devicePick();
-        apply(p.level, ("first start on " + p.reason).c_str());
+        apply(p.level, ("first start on " + p.reason).c_str(), settings::look::chosen());
         settings::setState({{kStateKey, name(p.level)}});
     }
 }

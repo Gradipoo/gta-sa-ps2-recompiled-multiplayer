@@ -13,7 +13,8 @@
 #include "game/sa_imgtxd.h" // [sa] dictionaries inside a mod's .img archive
 #include "game/sa_teximage.h"
 #include "game/sa_trainer.h"
-#include "runtime/gs/gs_hw.h"
+#include "rhi/rhi.h" // cardMemoryBytes
+#include "runtime/gs/gs_hw_host.h"
 #include "runtime/ps2_control.h"
 
 #include <algorithm>
@@ -277,11 +278,19 @@ namespace sa::texmod
             std::string err, format;
             uint32_t w = 0, h = 0;
             uint64_t bytes = 0;
-            std::set<uint64_t> keys; // host keys registered (full + fitted)
+            std::map<uint64_t, uint64_t> keys; // host keys registered (full + fitted) -> their bytes
+            bool has(uint64_t key) const { return keys.count(key) && !gsHwHostTextureLost(key); }
+            void releaseTo(std::vector<uint64_t> &out) const
+            {
+                for (const auto &k : keys)
+                    out.push_back(k.first);
+            }
             int64_t lastUse = 0, decodeMs = 0;
         };
 
+        std::atomic<uint64_t> g_tableGen{0}; // tableGeneration()
         std::mutex g_mutex; // everything below
+        std::map<std::string, std::set<std::string>> g_spare; // mod -> spareImages()
         std::shared_ptr<const Index> g_index;
         std::shared_ptr<const Table> g_table;
         std::map<std::string, uint64_t> g_serialOf; // source identity -> serial
@@ -342,8 +351,10 @@ namespace sa::texmod
         }
         // [sa] What the replacements may take before the warning: a conservative share of what the system gives the app.
         // iOS: 60 % of os_proc_available_memory (the app's own limit); Android: 25 % of the RAM (the app's heap class is
-        // not known here, the system ends apps that use much more than that); desktop: 40 % of the RAM. At least 512 MB.
-        // SA_TEXMOD_DEVICE_MB=N overrides it (tests, or a player who knows better). 0 / no RAM figure: 2048 MB.
+        // not known here, the system ends apps that use much more than that); desktop: 40 % of the RAM, and 6 GB of it are left alone. At least 512 MB.
+        // A graphics card with its own memory holds the textures there: at most 60 % of it (the picture, its effects and the game's
+        // own textures need the rest). SA_TEXMOD_CARD_MB=N stands in for the card's size (tests).
+        // SA_TEXMOD_DEVICE_MB=N overrides it all (tests, or a player who knows better). 0 / no RAM figure: 2048 MB.
         uint64_t deviceLimitBytes(std::string *how = nullptr)
         {
             if (const long long e = sa_env::int64Or("SA_TEXMOD_DEVICE_MB", 0); e > 0)
@@ -365,11 +376,19 @@ namespace sa::texmod
 #if defined(__ANDROID__) || defined(SA_IOS)
                 v = ram / 4, h = "25% of the device's memory";
 #else
+                // a small computer keeps 6 GB for the game itself (about 3 GB) and the system: 8 GB of memory leaves 2 GB, not 3.2
+                constexpr uint64_t kRest = 6ull << 30;
                 v = ram / 10 * 4, h = "40% of the computer's memory";
+                if (const uint64_t left = ram > kRest ? ram - kRest : 0; left < v)
+                    v = left, h = "the computer's memory less 6 GB for the game and the system";
 #endif
                 if (!ram)
                     v = 2048ull << 20, h = "a default (memory size unknown)";
             }
+            const long long cardMb = sa_env::int64Or("SA_TEXMOD_CARD_MB", 0);
+            const uint64_t card = cardMb > 0 ? uint64_t(cardMb) << 20 : rhi::cardMemoryBytes();
+            if (card && card / 10 * 6 < v)
+                v = card / 10 * 6, h = "60% of the graphics card's memory";
             if (how)
                 *how = h;
             return std::max(v, kMin);
@@ -655,7 +674,7 @@ namespace sa::texmod
                         ++it;
                         continue;
                     }
-                    release.insert(release.end(), it->second.keys.begin(), it->second.keys.end());
+                    it->second.releaseTo(release);
                     g_registeredBytes -= std::min(g_registeredBytes, it->second.bytes);
                     it = g_decoded.erase(it);
                 }
@@ -805,8 +824,16 @@ namespace sa::texmod
             }
             table->gs = gs;
             size_t covered = 0;
+            std::vector<bool> used(table->sources.size());
             for (const Rep &r : table->reps)
+            {
                 covered += r.tex.size();
+                used[r.source] = used[r.source] || !r.tex.empty();
+            }
+            std::map<std::string, std::set<std::string>> spare;
+            for (size_t i = 0; i < used.size(); ++i)
+                if (const Source &s = table->sources[i]; !used[i] && s.pcName.empty())
+                    spare[s.mod].insert(lower(s.rel));
             char line[240];
             std::snprintf(line, sizeof(line), "[sa-texmod] table: %zu replacement files/textures, %zu disc textures matched (%zu variants), %zu PC model dictionaries left to the drawer\n",
                           table->sources.size(), covered, table->reps.size(), table->ignoredPc);
@@ -815,6 +842,8 @@ namespace sa::texmod
             {
                 std::lock_guard<std::mutex> lock(g_mutex);
                 g_table = table;
+                g_spare = std::move(spare);
+                ++g_tableGen;
                 g_lastLog = log;
                 g_requests.clear();
                 g_hits.clear(); // counted per id of the old table
@@ -840,13 +869,53 @@ namespace sa::texmod
         std::vector<sa::rwpc::Texture> g_pcCache;
         int64_t g_pcCacheUsed = 0;
 
+        // [sa] FONTSTAR: the wanted stars are the character ']'. The PC game takes it from its second font sheet (a star there), the
+        // console from the first, where a PC sheet has a plain bracket: with a PC font mod the stars were brackets. The star of the
+        // mod's own second sheet goes into that cell (16 columns, rows of 5/64 of the height). Only when the first sheet's glyph is
+        // narrow and the second's is wide, so a sheet made for the console keeps its own. SA_FONT_STAR=0: as before
+        void fontStar(sa::rwpc::Texture &font1, const sa::rwpc::Texture &font2)
+        {
+            static const bool on = sa_env::defaultOn("SA_FONT_STAR");
+            struct Cell
+            {
+                uint32_t x, y, w, h;
+                explicit Cell(const sa::rwpc::Texture &t) : x(t.width * 13 / 16), y(t.height * 15 / 64), w(t.width / 16), h(t.height * 5 / 64) {}
+            };
+            const auto inkWidth = [](const sa::rwpc::Texture &t, const Cell &c) { // of the cell, 0..1
+                uint32_t lo = c.w, hi = 0;
+                for (uint32_t j = 0; j < c.h; ++j)
+                    for (uint32_t i = 0; i < c.w; ++i)
+                        if ((t.rgba[size_t(c.y + j) * t.width + c.x + i] >> 24) > 128)
+                            lo = std::min(lo, i), hi = std::max(hi, i + 1);
+                return hi > lo ? float(hi - lo) / float(c.w) : 0.0f;
+            };
+            for (const sa::rwpc::Texture *t : {static_cast<const sa::rwpc::Texture *>(&font1), &font2})
+                if (!on || t->width < 64 || t->height < 64 || t->rgba.size() != size_t(t->width) * t->height || !t->hasAlpha)
+                    return;
+            const Cell to(font1), from(font2);
+            if (inkWidth(font1, to) > 0.5f || inkWidth(font2, from) < 0.6f)
+                return;
+            for (uint32_t j = 0; j < to.h; ++j)
+                for (uint32_t i = 0; i < to.w; ++i)
+                    font1.rgba[size_t(to.y + j) * font1.width + to.x + i] =
+                        font2.rgba[size_t(from.y + j * from.h / to.h) * font2.width + from.x + i * from.w / to.w];
+        }
+        void fontStar(std::vector<sa::rwpc::Texture> &dictionary)
+        {
+            const auto named = [&](const char *name) {
+                return std::find_if(dictionary.begin(), dictionary.end(), [&](const sa::rwpc::Texture &t) { return t.name == name; });
+            };
+            if (const auto a = named("font1"), b = named("font2"); a != dictionary.end() && b != dictionary.end())
+                fontStar(*a, *b);
+        }
+
         bool decodeSource(const Source &s, teximage::Image &img, std::string &format, std::string &err)
         {
             if (!s.pcName.empty())
             {
                 // [sa] a big dictionary many others share (an archive's la_gene.txd, 44 MB) is asked for in between others: only the
                 // wanted texture is decoded, instead of all of them each time
-                if (s.length && s.bytes > (8ull << 20))
+                if (s.length && s.bytes > (8ull << 20) && s.pcName != "font1") // font1 wants font2 as well (fontStar)
                 {
                     std::vector<uint8_t> bytes;
                     if (!sa::imgtxd::readFileOrRange(s.path, s.offset, s.length, 256ull << 20, bytes))
@@ -876,6 +945,7 @@ namespace sa::texmod
                             err = "not a readable PC texture dictionary";
                         return false;
                     }
+                    fontStar(g_pcCache);
                     g_pcCacheId = id;
                 }
                 g_pcCacheUsed = nowMs();
@@ -968,7 +1038,7 @@ namespace sa::texmod
                 {
                     std::lock_guard<std::mutex> lock(g_mutex);
                     const auto d = g_decoded.find(src.serial);
-                    if (d != g_decoded.end() && (d->second.state == 2 || (d->second.keys.count(rep.fullKey) && d->second.keys.count(rep.fitKey))))
+                    if (d != g_decoded.end() && (d->second.state == 2 || (d->second.has(rep.fullKey) && d->second.has(rep.fitKey))))
                         continue; // failed before, or both variants are there
                 }
                 if (loadedSource != rep.source)
@@ -999,14 +1069,14 @@ namespace sa::texmod
                             }
                     }
                 std::vector<uint64_t> made;
-                uint64_t bytes = 0;
+                std::map<uint64_t, uint64_t> madeBytes;
                 if (ok)
                 {
                     bool haveFull;
                     {
                         std::lock_guard<std::mutex> lock(g_mutex);
                         const auto d = g_decoded.find(src.serial);
-                        haveFull = d != g_decoded.end() && d->second.keys.count(rep.fullKey);
+                        haveFull = d != g_decoded.end() && d->second.has(rep.fullKey);
                     }
                     try
                     {
@@ -1015,8 +1085,8 @@ namespace sa::texmod
                             auto px = toPs2(img.rgba);
                             auto mips = std::make_shared<std::vector<uint32_t>>();
                             gsHwBuildMipChain(*px, img.width, img.height, *mips);
-                            bytes += (px->size() + mips->size()) * 4u;
-                            gsHwRegisterHostTextureMips(rep.fullKey, img.width, img.height, px, mips);
+                            madeBytes[rep.fullKey] = (px->size() + mips->size()) * 4u;
+                            gsHwRegisterHostTextureMips(rep.fullKey, img.width, img.height, px, mips, true);
                             made.push_back(rep.fullKey);
                         }
                         if (rep.fitKey != rep.fullKey)
@@ -1024,8 +1094,8 @@ namespace sa::texmod
                             teximage::Image fit;
                             teximage::resample(img, rep.w, rep.h, fit);
                             auto px = toPs2(fit.rgba);
-                            bytes += px->size() * 4u;
-                            gsHwRegisterHostTexture(rep.fitKey, rep.w, rep.h, px);
+                            madeBytes[rep.fitKey] = px->size() * 4u;
+                            gsHwRegisterHostTextureReloadable(rep.fitKey, rep.w, rep.h, px);
                             made.push_back(rep.fitKey);
                         }
                     }
@@ -1035,7 +1105,7 @@ namespace sa::texmod
                         if (!made.empty())
                             gsHwReleaseHost(made, {});
                         made.clear();
-                        bytes = 0;
+                        madeBytes.clear();
                         ok = false;
                         err = dynamic_cast<const std::bad_alloc *>(&x)
                                   ? "out of memory while preparing it for drawing: the system has no room left (use a smaller pack, or SA_TEXMOD_MAX_DIM=2048)"
@@ -1063,9 +1133,13 @@ namespace sa::texmod
                 d.w = img.width, d.h = img.height;
                 d.format = format;
                 d.decodeMs = ms;
-                d.keys.insert(made.begin(), made.end());
-                d.bytes += bytes;
-                g_registeredBytes += bytes;
+                for (const auto &[key, b] : madeBytes) // a key made again (its GPU copy was lost) is counted once
+                {
+                    uint64_t &held = d.keys[key];
+                    d.bytes += b - held;
+                    g_registeredBytes += b - held;
+                    held = b;
+                }
             }
         }
 
@@ -1120,7 +1194,7 @@ namespace sa::texmod
                     if (int64_t(g_registeredBytes) <= budget * 3 / 4)
                         break;
                     Decoded &d = g_decoded[serial];
-                    release.insert(release.end(), d.keys.begin(), d.keys.end());
+                    d.releaseTo(release);
                     g_registeredBytes -= std::min(g_registeredBytes, d.bytes);
                     ++g_evictions;
                     g_decoded.erase(serial);
@@ -1364,6 +1438,14 @@ namespace sa::texmod
             reply(buf);
         }
     }
+
+    std::set<std::string> spareImages(const std::string &mod)
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        const auto it = g_spare.find(mod);
+        return it == g_spare.end() ? std::set<std::string>() : it->second;
+    }
+    uint64_t tableGeneration() { return g_tableGen.load(); }
 
     void registerFormats()
     {

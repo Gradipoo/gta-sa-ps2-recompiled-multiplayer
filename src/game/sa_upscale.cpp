@@ -15,6 +15,7 @@
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "runtime/ps2_control.h"
 #include "settings/settings.h"
+#include "ui/gametext.h"
 #include "util/settings_rows.h" // settings::Rows
 
 #include <atomic>
@@ -315,7 +316,7 @@ namespace gtasa::upscale
             s.lockedNote = "Needs the Vulkan renderer (Graphics > Renderer) on an NVIDIA card.";
             s.helpExtra = [] {
                 if (settings::value("display.reflex") > 0 && !present::latencyAvailable() && present::device())
-                    return std::string("Not running: Reflex loads when the game starts (restart), and needs an NVIDIA RTX card and the DLSS files.");
+                    return std::string(TR_NOOP("Not running: Reflex loads when the game starts (restart), and needs an NVIDIA RTX card and the DLSS files."));
                 return std::string();
             };
             settings::add(s);
@@ -441,9 +442,9 @@ namespace gtasa::upscale
             fg.helpExtra = [] {
                 const rhi::FrameGenStatus st = present::dlssFrameGenStatus();
                 if (g_frameGen.load() && !st.loaded)
-                    return "Not running: " + (st.why.empty() ? std::string("it starts at the next start of the game") : st.why) + ".";
+                    return ui::gametext::tagged("Not running: {0}.", {st.why.empty() ? std::string(TR_NOOP("it starts at the next start of the game")) : st.why});
                 if (st.loaded && st.maxMultiplier && g_frameGen.load() > st.maxMultiplier)
-                    return "This computer makes up to " + std::to_string(st.maxMultiplier) + "x.";
+                    return ui::gametext::tagged("This computer makes up to {0}x.", {std::to_string(st.maxMultiplier)});
                 if (g_frameGen.load() && bigOutput() && settings::value("display.render_pct") == 100)
                     return std::string(kBigOutputHint);
                 return std::string();

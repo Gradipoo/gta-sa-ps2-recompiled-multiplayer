@@ -69,7 +69,8 @@ namespace gtasa::rwcheck
             uint32_t stride;
         };
         constexpr Pool kPools[] = {
-            {"vehicle", 0x82Cu, 0xA80u}, {"building", 0x830u, 0x38u}, {"object", 0x834u, 0x19Cu}, {"dummy", 0x838u, 0x38u},
+            {"vehicle", 0x82Cu, ::gtasa::addr::kVehicleElementSize}, {"building", 0x830u, ::gtasa::addr::kBuildingElementSize},
+            {"object", 0x834u, ::gtasa::addr::kObjectElementSize}, {"dummy", 0x838u, ::gtasa::addr::kBuildingElementSize},
         };
 
         uint8_t *g_ram = nullptr;

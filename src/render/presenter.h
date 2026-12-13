@@ -48,6 +48,12 @@ namespace present
     void setBackend(int backend); // rhi::Backend
     int backend();                // rhi::Backend init uses (or used)
     bool backendNeedsVulkanWindow(); // platform::WindowDesc::vulkan
+    // [sa] The chosen renderer cannot be used and the default (Direct3D 11 on Windows) runs instead: a build without Vulkan, a
+    // window or a device Vulkan refused (no driver). The line is logged once, kept for the game's toast, and sa.ini is not touched.
+    // vulkanRefused: the caller's Vulkan start failed; true when the default can take over (retry init / the window).
+    bool vulkanRefused(const std::string &why);
+    std::string fallbackNote();                 // "" while the chosen renderer runs
+    void noteRequestedBackend(int backend);     // sa.ini's display.renderer (-1: none), before the window: a one-renderer build says it too
     // The graphics card on a PC with more than one (Graphics > Graphics card; before init): an rhi::Gpu id.
     void setGpu(int id);
 
@@ -55,6 +61,7 @@ namespace present
     bool init(int width, int height);
     void shutdown();
     rhi::Device *device();
+    void drawUi(void *imDrawData); // [sa] an ImDrawData * into the current pass (render/second_screen.cpp)
 
     Picture createPicture(int width, int height, bool linear);
     void updatePicture(const Picture &picture, const void *rgba); // whole picture, rows top-down, tightly packed
@@ -97,7 +104,8 @@ namespace present
                                         float frameAspect = 0.0f);
     // [sa] A Dear ImGui draw list (an ImDrawList*) left out of every capture (screenshots, bug capture, recording) while
     // still drawn in the window: the recording indicator. nullptr: none. Main thread, set each frame it is drawn.
-    void setCaptureHiddenList(const void *drawList);
+    // `slot` 0: the recording indicator; 1: the achievements sign-in box (its password may be shown in clear text; never in a capture).
+    void setCaptureHiddenList(const void *drawList, int slot = 0);
 
     // Where a picture of display aspect `aspect` goes in a width x height target: as large as fits inside the game's
     // frame - the target letterboxed at frameAspect (0: the whole target) - and centred. A 4:3 menu in a 32:9 game on a

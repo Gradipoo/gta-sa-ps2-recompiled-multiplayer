@@ -26,6 +26,8 @@
 //                                              --media-thumbs reads every picture's thumbnail (newest first, then oldest first) and prints the cache's counts (model/thumbs.h)
 //   GTASALauncher --offline-test [--offline-full] [--offline-classify CODE MESSAGE LOG]   the Manual setup page's rows (id, state, folder) and
 //                                              what a failed download is about, without a window (model/offline.h; tools/launcher_offline_check.py)
+//   GTASALauncher --modpacks-test [PATH...] [--downloads FOLDER]   the Mod packs page's recipes and which one each PATH (a .zip or folder) is, without
+//                                              a window (model/mod_packs.h; tools/mod_packs_check.py): "recipe: id badge", "match: id sure|likely|no path", "downloads: path"
 //   ... --out FILE                             the output to a file instead (scripts, CI)
 //   ... --native-mods                          the Mods page in C++ instead of tools/mods.py (SA_LAUNCHER_NATIVE_MODS=1)
 //   ... --caps mobile                          what a phone's launcher has (model/caps.h): no tools, disc / mods / settings /
@@ -40,7 +42,8 @@
 //   ... --shot-at "S;S;..."                    with --screenshot: a picture at each of these seconds (F-000.png...)
 //   ... --keyboard-height N                    dp the soft keyboard covers while a text field has focus (a test's keyboard)
 //   ... --touch-script "d:X,Y@T;m:X,Y@T;u:X,Y@T"   a finger's path in a screenshot run (dp, seconds on its clock);
-//                                              "t:TEXT@T" types TEXT (printable ASCII, no ';') into the field that has the focus
+//                                              "t:TEXT@T" types TEXT (printable ASCII, no ';') into the field that has the focus,
+//                                              "f:PATH@T" drops a file or folder on the window
 //   GTASALauncher --screenshot F.png           the window rendered offscreen and saved (tests, docs; never a window):
 //       [--screen S] [--demo D] [--mobile-fixture F.json]                what is shown (screens/screens.h: setup:disc, home, task, sheet:saves,
 //                                              mods[:cleo|conflicts|inbox|log|selected] (with --demo mods), sheet:logs, sheet:android, sheet:game:display, dialog:quit,
@@ -77,16 +80,19 @@
 #ifdef __ANDROID__
 #include "model/android_bridge.h"
 #endif
+#include "model/achievements.h"
 #include "model/disc_check.h"
 #include "model/disc_icon.h"
 #include "model/documents.h"
 #include "model/game_launcher.h"
 #include "model/pack_status.h"
+#include "model/phone_hooks.h"
 #include "model/mobile_flow.h"
 #include "model/media.h"
 #include "model/offline.h"
 #include "model/thumbs.h"
 #include "model/mods_native.h"
+#include "model/mod_packs.h"
 #include "model/os.h"
 #include "model/release.h"
 #include "model/report_plan.h"
@@ -99,7 +105,9 @@
 #include "render/draw.h"
 #include "render/font.h"
 #include "render/renderer.h"
+#include "screens/file_picker.h"
 #include "screens/screens.h"
+#include "ui/text_field.h"
 #include "ui/theme.h"
 #include "ui/ui.h"
 
@@ -147,9 +155,9 @@ namespace
         struct Step
         {
             double t;
-            char kind; // d(own), m(ove), u(p), t(ext)
+            char kind; // d(own), m(ove), u(p), t(ext), f(ile dropped)
             float x, y;
-            std::string text; // kind t
+            std::string text; // kinds t and f
         };
         std::vector<Step> script;
         size_t scriptAt = 0;
@@ -200,10 +208,10 @@ namespace
         for (const std::string &part : core::splitParts(text, ';'))
         {
             Display::Step s{};
-            if (part.size() > 2 && part.compare(0, 2, "t:") == 0 && part.rfind('@') != std::string::npos && part.rfind('@') >= 2)
+            if (part.size() > 2 && (part.compare(0, 2, "t:") == 0 || part.compare(0, 2, "f:") == 0) && part.rfind('@') != std::string::npos && part.rfind('@') >= 2)
             {
                 const size_t at = part.rfind('@');
-                s.kind = 't';
+                s.kind = part[0];
                 s.text = part.substr(2, at - 2);
                 s.t = std::atof(part.c_str() + at + 1);
                 steps.push_back(s);
@@ -281,11 +289,22 @@ namespace
         while (g_display.scriptAt < g_display.script.size() && g_display.script[g_display.scriptAt].t <= upTo)
         {
             const Display::Step &step = g_display.script[g_display.scriptAt++];
+            if (step.kind == 'f')
+            {
+                in.dropped.push_back(fs::path(step.text));
+                continue;
+            }
             if (step.kind == 't')
             {
                 for (char c : step.text)
                     if (c >= 0x20 && c < 0x7F)
                         in.text.push_back(char32_t(c));
+                    else if (c == '\n')
+                        in.keyPressed[platform::kKeyEnter] = true; // Enter, Tab and Paste (Ctrl+V) as keys, in the text of a "t:" step
+                    else if (c == '\t')
+                        in.keyPressed[platform::kKeyTab] = true;
+                    else if (c == 0x16)
+                        in.ctrl = in.keyPressed['V'] = true;
                 continue;
             }
             in.mouseInside = true;
@@ -509,7 +528,7 @@ namespace
             app.chooseDisc(pathFrom(iso));
         auto tool = [&](const char *name) {
             std::vector<std::string> argv = app.python;
-            argv.insert(argv.end(), {"-I", pathText(app.root / "tools" / name)});
+            argv.insert(argv.end(), {"-I", "-X", "utf8", pathText(app.root / "tools" / name)});
             return argv;
         };
         const auto env = app.homeEnv();
@@ -558,6 +577,34 @@ namespace
                     const of::Failure f = of::classify(args[i + 1], args[i + 2], args[i + 3]);
                     std::printf("offline-classify: blocked=%d entry=%s\n", f.blocked ? 1 : 0, f.entry.c_str());
                 }
+            return 0;
+        }
+        // --modpacks-test: the recipes and what a file is, without a window
+        if (hasArg(args, "--modpacks-test"))
+        {
+            namespace mp = launcher::modpacks;
+            for (const std::string &p : mp::problems())
+                std::printf("recipe-problem: %s\n", p.c_str());
+            for (const mp::Recipe &r : mp::recipes())
+                std::printf("recipe: %s %s\n", r.id.c_str(), mp::recipeBadge(r).c_str());
+            const std::string downloads = argValue(args, "--downloads");
+            for (size_t i = 0; i < args.size(); ++i)
+            {
+                if (args[i].rfind("--", 0) == 0 || args[i] == downloads)
+                    continue;
+                std::vector<std::string> names;
+                int64_t size = 0;
+                const bool readable = mp::packFileNames(pathFrom(args[i]), names, size);
+                for (const mp::Recipe &r : mp::recipes())
+                {
+                    const mp::Match m = readable ? mp::match(r, names, size, args[i]) : mp::Match::No;
+                    std::printf("match: %s %s %s\n", r.id.c_str(), m == mp::Match::Sure ? "sure" : m == mp::Match::Likely ? "likely" : "no", args[i].c_str());
+                }
+            }
+            if (!downloads.empty())
+                for (const mp::Recipe &r : mp::recipes())
+                    for (const auto &f : mp::findInDownloads(pathFrom(downloads), r))
+                        std::printf("downloads: %s %s\n", r.id.c_str(), pathText(f.filename()).c_str());
             return 0;
         }
         // --media-test: the Media page's list, and its Delete, without a window
@@ -803,12 +850,12 @@ namespace
                 std::vector<uint32_t> px;
                 const bool ok = discicon::fromIcn(icn, px);
                 check(ok && px.size() == size_t(discicon::kOutSize) * discicon::kOutSize, "disc icon: a .ico becomes 256 x 256 pixels");
-                auto near = [&](size_t y, uint32_t want) {
+                auto closeTo = [&](size_t y, uint32_t want) {
                     const uint32_t c = px[y * discicon::kOutSize + 100];
                     return (c >> 24) == 255 && std::abs(int(c >> 16 & 255) - int(want >> 16 & 255)) < 8 &&
                            std::abs(int(c & 255) - int(want & 255)) < 8;
                 };
-                check(ok && near(discicon::kOutSize - 1, 0xFFFF0000u) && near(0, 0xFF0000FFu),
+                check(ok && closeTo(discicon::kOutSize - 1, 0xFFFF0000u) && closeTo(0, 0xFF0000FFu),
                       "disc icon: upright (the file's first row is the picture's bottom), 5-bit colour widened to 8");
                 std::vector<uint8_t> bad(icn.begin(), icn.end() - 1);
                 std::vector<uint32_t> none;
@@ -1097,7 +1144,8 @@ namespace
             // they took (it did: the same fixture gave a different picture each run). Single pictures only.
             const Shots &sh = *L.shots;
             const bool single = sh.action.empty() && sh.frames == 0 && sh.every <= 0 && g_display.shotTimes.empty();
-            const bool realTime = L.app && (!L.app->doctorDone || L.app->doctorRunning || (L.app->busy() && L.app->task->process));
+            const bool realTime = L.app && (!L.app->doctorDone || L.app->doctorRunning || (L.app->busy() && L.app->task->process) ||
+                                            achievements::isBusy()); // a sign-in or a list on its way takes real time too
             if (L.realStart <= 0)
                 L.realStart = start;
             if (single && realTime && L.fixedTime >= sh.wait && start - L.realStart < 600) // never forever: 10 min of real time at most
@@ -1193,6 +1241,37 @@ namespace
                (ui::state.wakeAt > 0 && now >= ui::state.wakeAt);
     }
 
+#if defined(__linux__) && !defined(__ANDROID__) && !defined(SA_LAUNCHER_SDL3)
+    // the launcher's own file dialog (screens/file_picker.h): the frames and the sleeping of launcherMain's loop until it closes
+    bool ownPicker(const platform::PickRequest &request, std::filesystem::path &out)
+    {
+        screens::openFilePicker(request);
+        while (screens::filePickerOpen())
+        {
+            platform::pumpEvents();
+            if (platform::window.quitRequested) // stays set: the main loop asks and closes
+                screens::cancelFilePicker();
+            else if (platform::window.minimized || !wantsFrame())
+            {
+                double timeout = 1.0; // a tool's clock, a build's progress behind the dialog
+                if (ui::state.wakeAt > 0 && !platform::window.minimized)
+                    timeout = std::clamp(ui::state.wakeAt - platform::now(), 0.0, timeout);
+                platform::waitForEvents(timeout);
+                g_loop.resumed = true;
+                g_loop.timedWake = !platform::window.minimized;
+            }
+            else
+            {
+                render::rendererWaitForFrame();
+                platform::pumpEvents();
+                runFrame();
+                render::rendererPresent(true);
+            }
+        }
+        return screens::filePickerResult(out);
+    }
+#endif
+
     // frames Win32's modal loops ask for (the window dragged or resized, a file dialog up)
     void modalFrame()
     {
@@ -1271,7 +1350,8 @@ namespace
     int gui(const Shots *shots, bool stats, bool hidden = false, double quitAfter = -1)
     {
         App app;
-        app.keepSettings = shots != nullptr; // a screenshot (its game, its theme) never writes launcher.ini
+        const bool keep = shots && !sa_env::is1("SA_LAUNCHER_SAVE_SETTINGS"); // a check with a data home of its own may write it
+        app.keepSettings = keep; // a screenshot (its game, its theme) never writes launcher.ini
         std::string error;
         if (!app.init(error))
         {
@@ -1282,7 +1362,10 @@ namespace
             return 1;
         }
         if (!shots && !hidden)
+        {
+            app.checkNews();             // "New in X.Y.Z" once after an update (docs/LAUNCHER.md)
             app.startUpdateCheck(false); // at most once a day, in the background, never blocks (docs/LAUNCHER.md)
+        }
         g_loop.app = &app;
         g_loop.shots = shots;
         g_loop.stats = stats;
@@ -1294,7 +1377,7 @@ namespace
             platform::window.dpiScale = shots->scale;
             platform::window.refreshHz = 60;
             platform::window.reducedMotion = false;
-            app.keepSettings = true; // the screenshot's theme and game stay out of launcher.ini
+            app.keepSettings = keep; // the screenshot's theme and game stay out of launcher.ini
             app.settings.theme = shots->theme == "light" ? "light" : "dark";
             if (shots->uiSize > 0)
                 app.settings.uiSize = shots->uiSize;
@@ -1333,6 +1416,9 @@ namespace
         }
         Process::setWakeHook(platform::wake);
         platform::setModalFrame(modalFrame);
+#if defined(__linux__) && !defined(__ANDROID__) && !defined(SA_LAUNCHER_SDL3)
+        platform::setOwnPicker(ownPicker);
+#endif
         ui::state.scale = screens::interfaceScale(app);
         ui::recordHits(shots && !shots->hits.empty());
         applyDisplay();
@@ -1346,6 +1432,14 @@ namespace
             options.clock = shots->clock;
         }
         ui::state.wall = shots ? 0 : platform::now();
+        // Paste in a text field reads the system clipboard (a picture test sets SA_LAUNCHER_TEST_CLIPBOARD: its own text, the real
+        // clipboard is never touched); a picture made without a window never draws a password as text
+        ui::setPasteSource([]() -> std::string {
+            if (const char *t = std::getenv("SA_LAUNCHER_TEST_CLIPBOARD"))
+                return t;
+            return launcher::pasteText();
+        });
+        ui::setSecretsMasked(shots != nullptr);
         screens::init(app, options);
 
         // the first frame is drawn before the window appears: it never flashes empty
@@ -1432,14 +1526,14 @@ namespace
                 }
                 const bool settled = app.doctorDone && !app.doctorRunning && now >= shots->wait && (shots->then.empty() || switched) &&
                                      (shots->fakeTask.empty() || fakeDismissed) && thumbsIdle >= 3 &&
-                                     !(app.busy() && app.task->process); // the sheets' lists (mods.py, backup.py); a demo task has no process
+                                     !(app.busy() && (app.task->process || app.nativeJobRuns())); // the sheets' lists (mods.py, backup.py); a demo task has neither
                 const bool actionDone = shots->action.empty() ? settled : startedAction && !app.busy() && settled;
                 const bool periodic = shots->every > 0 && now - lastShot >= shots->every;
                 if (shots->frames == 0 && (periodic || actionDone))
                 {
                     saveShot(shots->every > 0 && !actionDone ? numbered(shots->path, shotIndex++) : shots->path);
-                    if (!shots->hits.empty())
-                        writeHits(shots->hits);
+                    if (!shots->hits.empty()) // --every: each picture's widgets, F.0000.hits beside F-0000.png
+                        writeHits(shots->every > 0 && !actionDone ? numbered(shots->hits, shotIndex - 1) : shots->hits);
                     if (shots->printState)
                     {
                         std::printf("state: %s\n", screens::state().c_str());
@@ -1454,7 +1548,7 @@ namespace
                 // the model runs on real time (the tools take theirs); keep a modest pace while waiting on them
                 if (!actionDone && app.doctorRunning)
                     platform::sleepFor(0.005);
-                if (app.busy() && app.task->process)
+                if (app.busy() && (app.task->process || app.nativeJobRuns()))
                     platform::sleepFor(0.02);
                 if (now > 3600 * 3)
                     break;
@@ -1524,6 +1618,7 @@ namespace
         }
         const int code = shots && app.task && app.task->finished && !app.task->ok() ? 1 : 0;
         app.task.reset(); // a task cancelled on the way out: its job ends the tree
+        achievements::shutdown(); // pending requests are dropped; a running curl is killed within 50 ms, nothing is waited for
         Process::setWakeHook(nullptr);
         render::fontsShutdown();
         render::rendererShutdown();
@@ -1551,6 +1646,8 @@ int launcherMain(const std::vector<std::string> &argsIn)
     setCaps(Caps::mobile());
     launcher::android::importPushedPack();
 #endif
+    if (const int demo = sa_env::intOr("SA_LAUNCHER_DEVICE_DEMO", -1); demo >= 0 && demo <= 4)
+        launcher::phone::installDemoDevice(demo); // a device check's answer for screenshots (model/phone_hooks.h)
     // --caps NAME (or SA_LAUNCHER_CAPS): the feature set to show, before anything reads it
     {
         std::string name = argValue(args, "--caps");

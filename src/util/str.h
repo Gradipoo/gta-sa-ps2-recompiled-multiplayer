@@ -64,6 +64,23 @@ namespace sa_util
     // part occurs somewhere in s (std::string::find; an empty part is always found)
     inline bool contains(std::string_view s, std::string_view part) { return s.find(part) != std::string_view::npos; }
 
+    // whether s is UTF-8 (ASCII is)
+    inline bool validUtf8(const std::string &s)
+    {
+        size_t i = 0;
+        while (i < s.size())
+        {
+            const unsigned char c = static_cast<unsigned char>(s[i]);
+            size_t n = c < 0x80 ? 0 : (c >> 5) == 6 ? 1 : (c >> 4) == 14 ? 2 : (c >> 3) == 30 ? 3 : 99;
+            if (n == 99 || i + n >= s.size())
+                return false;
+            for (size_t k = 1; k <= n; ++k)
+                if ((static_cast<unsigned char>(s[i + k]) & 0xC0) != 0x80)
+                    return false;
+            i += n + 1;
+        }
+        return true;
+    }
     // a code point appended as UTF-8 (1 to 4 bytes)
     inline void appendUtf8(std::string &out, uint32_t cp)
     {
@@ -204,5 +221,18 @@ namespace sa_util
             if ((static_cast<unsigned char>(s[i]) & 0xC0) != 0x80 && points++ == maxPoints)
                 break;
         return s.substr(0, i);
+    }
+
+    // a folder name from any text: letters of every alphabet, digits and " ._-()+" stay, the rest becomes _ (tools/mods.py clean_name)
+    inline std::string nameCharsOnly(const std::string &s)
+    {
+        const bool utf8 = validUtf8(s);
+        std::string out;
+        for (unsigned char c : s)
+            out += ((c >= 0x80 && utf8) || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                    std::string_view(" ._-()+").find(static_cast<char>(c)) != std::string_view::npos)
+                       ? static_cast<char>(c)
+                       : '_';
+        return out;
     }
 }

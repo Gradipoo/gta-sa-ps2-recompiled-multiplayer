@@ -16,11 +16,12 @@ namespace gtasa::menu
     using Row = trainer::world::Row;
 
     // Mods tab pages
+    // [sa] kModsKey: the page of one key a script asks for (sa_modkeymap_page.h): choose another key, press now, reset; arg: index * 2 + (1 on the Mod keys page).
     // [sa] kModsSettings: the page of one mod's own settings (sa_modsettings.h), built from what the mod declares.
     // [sa] kModsProfiles..kModsSnapshots: the profiles (sets of mods that are on, with their load order), one profile's actions, the snapshots
     // taken before every switch (sa_modprofiles.h). kModsDetail..kModsMyKeys are one mod's own pages (what it does, the things of one kind, its conflicts, its keys); the page
     // argument above the low byte is the kind (detail::Kind) for kModsThings. The mod is the one picked on the first page.
-    enum ModsPage { kModsHome = 0, kModsConflicts, kModsOrder, kModsKeys, kModsGameKeys, kModsDetail, kModsThings, kModsMyConflicts, kModsMyKeys, kModsProfiles, kModsProfile, kModsSnapshots, kModsSettings, kModsPageCount }; // [sa] Keys: sa_modkeys.h
+    enum ModsPage { kModsHome = 0, kModsConflicts, kModsOrder, kModsKeys, kModsGameKeys, kModsDetail, kModsThings, kModsMyConflicts, kModsMyKeys, kModsProfiles, kModsProfile, kModsSnapshots, kModsSettings, kModsKey, kModsPageCount }; // [sa] Keys: sa_modkeys.h
     const char *modsTitle(int page);
     void modsRows(int page, std::vector<Row> &rows);
     // The Mods tab's category chips (the same ones as the Mod Bay card page): All, then the categories some mod belongs to. The chosen

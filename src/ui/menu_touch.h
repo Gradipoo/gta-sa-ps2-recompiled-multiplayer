@@ -136,7 +136,7 @@ namespace ui::touchmenu
     // Mod Bay, green for CLEO). `ImU32` is a 32-bit colour.
     void drawArrow(const Rect &r, bool right, uint32_t accent, bool enabled, bool selected);
     void drawSwitch(const Rect &r, bool on, uint32_t accent, bool locked);
-    void drawGo(const Rect &r, uint32_t accent, const char *label = "Go");
+    void drawGo(const Rect &r, uint32_t accent, const char *label = "Go"); // the label is shown in the menu language
     // The header's back (`back`: shown) and close buttons, square, at the header's left and right; their rects out.
     // headerRects only places them (for the hit test before drawing), headerButtons places and draws them. headerButtons
     // also draws the menu size buttons (A- A+) left of the close button and works them itself (a tap, a click, or L3 / R3 on

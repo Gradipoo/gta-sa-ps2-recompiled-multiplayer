@@ -128,6 +128,11 @@ namespace gtasa::cleo::memshim
             {0x4C0u, 4, kVehHealth, kFloat | kWrite | kVerified, "CVehicle::m_fHealth", 0.0, 10000.0},
             {0x4F8u, 4, 0x500u, kVerified, "CVehicle::m_nDoorLock"},
         };
+        // CObject: the type byte. Console +0x138: CREATE_OBJECT's own code (SLUS_209.46, 0x30D5AC-0x30D5E4) stores 2 there for a script's
+        // object, or 6 when the script keeps it out of the mission cleanup; PC scripts write that 6 at +0x13C. Only 6 may be written.
+        const Field kObj[] = {
+            {0x13Cu, 1, 0x138u, kWrite | kVerified, "CObject::m_nObjectType", 6.0, 6.0},
+        };
         // CMatrix: right / up / at / pos at 16-byte steps on both (pos verified: sa_cleo.cpp entityPos)
         const char *const kMatrixRow[4] = {"CMatrix right", "CMatrix up", "CMatrix at", "CMatrix pos"};
 
@@ -189,6 +194,8 @@ namespace gtasa::cleo::memshim
                 f = findField(kPed, sizeof kPed / sizeof kPed[0], off, n);
             if (!f && p.kind == 'v')
                 f = findField(kVeh, sizeof kVeh / sizeof kVeh[0], off, n);
+            if (!f && p.kind == 'j')
+                f = findField(kObj, sizeof kObj / sizeof kObj[0], off, n);
             if (f)
             {
                 ps2Off = f->ps2 + (off - f->pc);
@@ -336,7 +343,7 @@ namespace gtasa::cleo::memshim
         if (r != Res::Ok)
             return r;
         if (!t.write || !t.field)
-            return what += ": read-only here (writes go only to health / armour / vehicle health / money)", Res::Refused;
+            return what += ": read-only here (writes go only to health / armour / vehicle health / money / an object's type)", Res::Refused;
         if (!t.whole)
             return what += ": a partial write", Res::Refused;
         double v;
@@ -438,6 +445,7 @@ namespace gtasa::cleo::memshim
         std::snprintf(b, sizeof b, " ;; ped PC 0x%X + 0x1C*slot (13 slots: type, state, clip, ammo) -> 0x%X + 0x1C*slot", kPcWeapons, kPs2Weapons);
         out += b;
         rows("vehicle", kVeh, sizeof kVeh / sizeof kVeh[0]);
+        rows("object", kObj, sizeof kObj / sizeof kObj[0]);
         out += " ;; matrix rows right/up/at/pos (+0x00/+0x10/+0x20/+0x30) of an entity matrix read through +0x14 ;; pool structs + flag bytes 1:1";
         return out;
     }

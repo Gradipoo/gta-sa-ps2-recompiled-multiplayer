@@ -20,7 +20,7 @@ namespace launcher
     void App::runSavesNative(const std::string &kind, const std::string &title, const std::vector<std::string> &args)
     {
         const fs::path data = savesFolder();
-        runNativeJob(kind, title, "(in the launcher, no tool) saves " + sa_util::join(args, " "), [data, args] { return savesnative::run(data, args); });
+        runNativeJob(kind, title, "(in the launcher, no tool) saves " + sa_util::join(args, " "), [data, args](const modsnative::Sink *) { return savesnative::run(data, args); });
     }
 
     void App::startSavesImport(const fs::path &source)

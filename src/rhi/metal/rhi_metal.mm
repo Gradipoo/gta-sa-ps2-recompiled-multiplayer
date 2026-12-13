@@ -452,6 +452,17 @@ namespace rhi
                 return gpuId(0x106Bu, static_cast<uint32_t>(r ^ (r >> 32)), 0);
             }
 
+            // [sa] M1: MetalFX frame interpolation on this system and GPU (macOS 26 / iOS 26)
+            static bool interpolationSupported(id<MTLDevice> d)
+            {
+#if SA_HAVE_METALFX && defined(__MAC_26_0)
+                if (@available(macOS 26.0, iOS 26.0, *))
+                    return NSClassFromString(@"MTLFXFrameInterpolatorDescriptor") && [MTLFXFrameInterpolatorDescriptor supportsDevice:d];
+#endif
+                (void)d;
+                return false;
+            }
+
             // [sa] what MetalFX offers on this system and GPU (docs/UPSCALING.md): one line at start-up
             static void logMetalFx(id<MTLDevice> d)
             {
@@ -464,11 +475,7 @@ namespace rhi
                     if (NSClassFromString(@"MTLFXTemporalScalerDescriptor"))
                         temporal = [MTLFXTemporalScalerDescriptor supportsDevice:d];
                 }
-#if defined(__MAC_26_0) // the interpolator's classes are in the macOS 26 SDK only
-                if (@available(macOS 26.0, iOS 26.0, *))
-                    if (NSClassFromString(@"MTLFXFrameInterpolatorDescriptor"))
-                        interp = [MTLFXFrameInterpolatorDescriptor supportsDevice:d];
-#endif
+                interp = interpolationSupported(d); // [sa] the class is only in the macOS 26 SDK: one guarded place asks for it
                 std::fprintf(stderr, "[rhi] metal: MetalFX spatial %s, temporal %s, frame interpolation %s\n", spatial ? "yes" : "no",
                              temporal ? "yes" : "no", interp ? "yes" : "no");
 #else
@@ -476,17 +483,6 @@ namespace rhi
                 (void)spatial, (void)temporal, (void)interp;
                 std::fprintf(stderr, "[rhi] metal: MetalFX not in this build's SDK\n");
 #endif
-            }
-
-            // [sa] M1: MetalFX frame interpolation on this system and GPU (macOS 26 / iOS 26)
-            static bool interpolationSupported(id<MTLDevice> d)
-            {
-#if SA_HAVE_METALFX && defined(__MAC_26_0)
-                if (@available(macOS 26.0, iOS 26.0, *))
-                    return NSClassFromString(@"MTLFXFrameInterpolatorDescriptor") && [MTLFXFrameInterpolatorDescriptor supportsDevice:d];
-#endif
-                (void)d;
-                return false;
             }
 
             void logGpus(NSArray<id<MTLDevice>> *all, id<MTLDevice> used)

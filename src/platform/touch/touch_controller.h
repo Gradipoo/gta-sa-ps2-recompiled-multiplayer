@@ -23,6 +23,7 @@ namespace touch
     {
         Mode mode = Mode::Auto;
         float opacity = 0.65f;
+        float topOpacity = 1.0f; // the top row's
         bool haptics = true;
         bool touchPrimary = false; // a phone / tablet: the top row is always there (no F2 key)
         bool look = true;          // a drag on a free part of the screen turns the camera (contexts with "look")

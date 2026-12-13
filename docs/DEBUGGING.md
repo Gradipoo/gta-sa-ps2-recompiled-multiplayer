@@ -11,7 +11,7 @@ what these files say, so please attach them.
    capture** > **Debug button**. A small bug button appears in the top corner of the touch controls (the left; the right
    when the controls are left-handed), under the weapon button. It is hidden otherwise.
 2. **When the problem is on the screen, tap it.** The same is in the settings: System > Advanced > Bug capture > Debug capture > **Capture now**.
-   (A keyboard has F9; on a computer `debugcap now` over the control channel does the same.)
+   (A keyboard has the bug capture key, Ctrl+Shift+F9 on a new install; on a computer `debugcap now` over the control channel does the same.)
 3. A toast says it is saving; a moment later a window says **Debug capture saved** with the file's name and its size.
    - Phone / iPad: **Share** opens the system's share sheet (messages, mail, Drive, Nearby Share, AirDrop, Files...).
    - Computer: **Show in folder** opens the folder and puts the zip's path on the clipboard.
@@ -75,7 +75,7 @@ in the logs folder; the launcher offers the report (Settings > Device).
 - The log as it happens: `python3 tools/android.py log` (needs USB debugging), or the files `files/logs/game.log`,
   `last_failure.txt` and `device.json` of the app.
 - Environment switches without a computer: a `files/env.txt` in the app's folder (one `NAME=value` a line), for example
-  `SA_GPU_DRIVER_OFF=1` (the system GPU driver whatever is chosen), `SA_VK_PUSH_DESCRIPTOR=0` (the descriptor-set path),
+  `SA_GPU_DRIVER_OFF=1` (the system GPU driver whatever is chosen), `SA_VK_PUSH_DESCRIPTOR=0` (the descriptor-set path), `SA_VK_PUSH_ALL=1` (every push writes every binding, as always done with Intel's Windows driver),
   `SA_PIPE_LOG=1` (log every pipeline made).
 - A custom GPU driver that breaks the game is dropped by the launcher by itself and marked "failed last time"; see
   `docs/ANDROID.md` "Custom GPU driver".
@@ -95,7 +95,7 @@ the project's issue page and a short summary to paste. Nothing is uploaded.
 
 ## On a computer
 
-**F9** is the bug capture (`docs/CONTROLS.md`, `docs/REPORTING.md`); the Debug capture makes the zip of it. For the whole
+The bug capture key (Ctrl+Shift+F9 on a new install, plain F9 in the old Plain F-keys mode) is the bug capture (`docs/CONTROLS.md`, `docs/REPORTING.md`); the Debug capture makes the zip of it. For the whole
 picture (the newest run logs, the build's logs, `doctor`) use the launcher's **Make a report** (`tools/report.py`).
 
 ## For developers
@@ -155,3 +155,12 @@ device opened). `PS2X_AUDIO_REAL=1` opens the real device in a hidden run.
   jobs were running). Baselines belong to one machine and one set of settings: create and update them on a quiet machine,
   after a deliberate change. The driving scene varies most (the car goes where it goes); `--scenes a,b` runs a subset.
 - `python3 tests/soak/test_logic.py` - the slope and tolerance arithmetic of both tools, no game needed.
+
+### Single-frame faults (hidden runs and play, computers)
+
+`SA_FRAMEWATCH=<folder>` (an existing folder) makes the game compare every picture with the one before and the one after it. The log gets
+a line for each frame that differs from both neighbours over a sixth of the view while those agree (a black frame), for each frame that
+lacks a mod model part both neighbours draw, and for each frame with a vertex on the plane through the eye; every 1000 frames the totals,
+with the alpha tests the mod models were drawn with. The first 40 of each kind are written out: three pictures (`.ppm`) and a `.txt` with
+what the frame drew that the one before did not (state, matrices, how much of the view its triangles cover). It reads every picture back:
+a few percent slower. The line says how near and how large the missing parts are; `SA_FRAMEWATCH_ALL=1` watches the disc's own models too. Fires and explosions change the light of the whole view from frame to frame and are counted too: look at the pictures.

@@ -1,0 +1,148 @@
+; CLEO+ commands test (docs/CLEO.md "CLEO+ and plug-in commands"), assembled by tools/cleo_plus_live.py (tools/cleo_asm.py).
+; Results in CLEO shared variables (`cleo shared`), 30 = 4242 when the whole script ran:
+;   0 = int read back from plus.ini (77)    1 = float bits read back (2.5 = 1075838976)    2 = 1 (the string read is checked by tools/cleo_plus_check.py)
+;   3 = switch 20 -> 22       4 = switch 99 -> default 33        5 = switch 120 (12-case table, SWITCH_CONTINUED) -> 120
+;   6 = list size (3)         7 = list value at index 1 (6)
+;   8 = 1 at the player's own place, radius 1 (LOCATE_CHAR_DISTANCE_TO_COORDINATES)    9 = 0 for a place 500 m away
+;  10 = GET_CURRENT_HOUR      11 = the game's own hour (GET_TIME_OF_DAY, same expected)
+;  12 = RANDOM_PERCENT 100 (1)    13 = RANDOM_PERCENT 0 (0)    14 = LOCATE_CAMERA_DISTANCE 1 m around the camera's own place, from GET_ACTIVE_CAMERA_COORDINATES (1)
+;  15 = missing ini key: result unchanged (-5) and the test false (1)
+0002 @+start
+:start
+03A4 'CLEOPLS'
+0AB3 15 -1
+:wait_player
+0001 100
+00D6 0
+0256 0
+004D @wait_player
+0001 1500
+01F5 0 @0
+; ---- ini ----
+0AF1 77 "plus.ini" "Menu" "Speed"
+0AF3 2.5 "plus.ini" "Menu" "Scale"
+0AF5 "hello" "plus.ini" "Other" "Name"
+00D6 0
+0AF0 "plus.ini" "menu" "speed" @1
+004D @fail
+0AB3 0 @1
+00D6 0
+0AF2 "plus.ini" "Menu" "Scale" @2
+004D @fail
+0AB3 1 @2
+0AB3 2 1 ; (reading a string needs a string variable: checked by tools/cleo_plus_check.py)
+; a missing key: the test is false and the variable stays
+0006 @4 -5
+00D6 0
+0AF0 "plus.ini" "Menu" "Nope" @4
+004D @miss_false
+0AB3 15 0
+0002 @after_miss
+:miss_false
+0AB3 15 1
+:after_miss
+; ---- switch ----
+; value 20 of 10 / 20 / 30 -> 22
+0871 20 3 1 @sw_def2 10 @s10 20 @s20 30 @s30 -1 @sw_def2 -1 @sw_def2 -1 @sw_def2 -1 @sw_def2
+:s10
+0AB3 3 11
+0002 @e2
+:s20
+0AB3 3 22
+0002 @e2
+:s30
+0AB3 3 33
+0002 @e2
+:sw_def2
+0AB3 3 -3
+:e2
+0871 99 3 1 @d3 10 @s10b 20 @s10b 30 @s10b -1 @d3 -1 @d3 -1 @d3 -1 @d3
+:s10b
+0AB3 4 -4
+0002 @e3
+:d3
+0AB3 4 33
+:e3
+; 12 cases: the first 7 here, 5 more in SWITCH_CONTINUED; value 120 is the 10th
+0871 120 12 1 @d4 100 @c0 101 @c1 102 @c2 103 @c3 104 @c4 105 @c5 106 @c6
+0872 107 @c7 108 @c8 120 @c9 110 @c10 111 @c11 -1 @d4 -1 @d4 -1 @d4 -1 @d4
+:c0
+:c1
+:c2
+:c3
+:c4
+:c5
+:c6
+:c7
+:c8
+0AB3 5 -9
+0002 @e4
+:c9
+0AB3 5 120
+0002 @e4
+:c10
+:c11
+0AB3 5 -11
+0002 @e4
+:d4
+0AB3 5 -99
+:e4
+; ---- lists ----
+0E72 0 @5
+0E74 @5 5
+0E74 @5 6
+0E74 @5 7
+0E77 @5 @6
+0AB3 6 @6
+0E78 @5 1 @7
+0AB3 7 @7
+0E73 @5
+; ---- distance, hour, random, camera ----
+00A0 @0 @10 @11 @12
+00D6 0
+0EEA @0 @10 @11 @12 1.0
+004D @fail
+0AB3 8 1
+000B @10 500.0
+00D6 0
+0EEA @0 @10 @11 @12 1.0
+004D @far_false
+0AB3 9 1
+0002 @after_far
+:far_false
+0AB3 9 0
+:after_far
+0E40 @13
+0AB3 10 @13
+00BF @14 @15
+0AB3 11 @14
+00D6 0
+0E4D 100
+004D @r0
+0AB3 12 1
+0002 @r1
+:r0
+0AB3 12 0
+:r1
+00D6 0
+0E4D 0
+004D @r2
+0AB3 13 1
+0002 @r3
+:r2
+0AB3 13 0
+:r3
+068D @10 @11 @12
+00D6 0
+0EBE @10 @11 @12 1.0
+004D @cam_false
+0AB3 14 1
+0002 @cam_end
+:cam_false
+0AB3 14 0
+:cam_end
+0AB3 30 4242
+0A93
+:fail
+0AB3 30 -1
+0A93

@@ -47,7 +47,8 @@ namespace gtasa::modmgr
         uint64_t bytes = 0;
         bool folder = false;
         bool failed = false; // an install of it failed: it stays until the player removes it
-        bool gaveUp = false; // [sa] failed on a phone / tablet, remembered: only a .zip of it can be installed
+        bool gaveUp = false; // [sa] failed on a phone / tablet, remembered: not tried again
+        std::string why;     // ... and one line with the reason
     };
     std::vector<InboxEntry> inboxItems(); // waiting items (main thread)
     std::string inboxPath();              // the inbox folder, for the "put files here" line
@@ -65,6 +66,8 @@ namespace gtasa::modmgr
     // that need a restart are noted (the RESTART mark and the "Restart now" row). Returns the sentence for a toast / message
     // ("5 mods switched on: data files apply at the next start").
     std::string setManyEnabled(const std::vector<std::string> &folders, bool on);
+    // The switch of a whole pack (its key, modmgr::meta::packKey): off and on again gives back the parts that were on (sa_mod_pack.h).
+    std::string switchWholePack(const std::string &key, bool on);
     // [sa] A switch written to modmanager.ini by something other than ModDisc::setEnabled (a profile switch, a snapshot restore): the
     // restart answer is taken for `folders` before `write` runs, the loader rescans after it, and the mods that need a restart are noted.
     // Returns how many do.

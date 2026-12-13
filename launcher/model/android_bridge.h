@@ -7,6 +7,7 @@
 //   pack::PackImporter    the game pack read from the picked document's descriptor, streamed
 //   HandoverHooks         Play: the device check, then SAActivity (its own process) with the launch as the Intent's extras
 //   phone::DeviceHooks    the device check, the GPU driver and the last problem, for Settings
+//   phone::UpdateHooks    the update check's one GET (UpdateFetch.java), for the banner on Home
 #pragma once
 
 namespace launcher::android

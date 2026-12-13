@@ -5,8 +5,8 @@ cbuffer Quad : register(b0)
 {
     float4 rect;
     float4 uvRect;   // blit: source texture coordinates (0..1) at the left/top and right/bottom edges
-    float4 color;    // fill: colour 0..1
-    float4 params;   // x: fill depth 0..1, y: blit writes alpha 1 (the displayed picture)
+    float4 color;    // fill: colour 0..1; blit with params.w: the texture coordinates it may sample (min xy, max zw)
+    float4 params;   // x: fill depth 0..1, y: blit writes alpha 1 (the displayed picture), w: blit keeps inside `color`
 };
 
 struct VSOut
@@ -29,7 +29,7 @@ SamplerState sourceSampler : register(s0);
 
 float4 ps_blit(VSOut i) : SV_Target0
 {
-    const float4 t = source.Sample(sourceSampler, i.uv);
+    const float4 t = source.Sample(sourceSampler, params.w > 0.5 ? clamp(i.uv, color.xy, color.zw) : i.uv);
     // params.z > 0: the alpha scaled by it ([stories] the dual world's backdrop fading out in haze; 0: as is)
     return float4(t.rgb, (params.y > 0.5 ? 1.0 : t.a) * (params.z > 0.0 ? params.z : 1.0));
 }

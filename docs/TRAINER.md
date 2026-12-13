@@ -21,12 +21,24 @@ theme, rows, switches, focus, toasts and touch rules.
 | CLEO | scripts on request and running ones, each with a start / stop switch, Reload all scripts, Stop all running scripts | |
 | **More** | | |
 | Settings | All settings (F2), Controls (keys, mouse, pad: rebinding and the pad remap, `SA_CONTROLS_PAGE=0` off), toast messages, trainer beep, panel opacity and size | F2 (rebindable) |
-| Reports | opens the report page | F10 (rebindable) |
+| Reports | opens the report page | no key on a new install (bind one in F2 > Controls > Tool keys; an old sa.ini keeps F10) |
 
 - **F5 / Insert** opens the menu on the tab list with the cursor on the tab you used last (never Mods / CLEO), nothing entered, and closes it.
-  F5 is **the one menu key**: Mods, CLEO, the tuning garage, teleports, Settings (F2) and Reports (F10) are all reachable from it.
-  F6 and F7 are free: they belong to mods. The F2 and F10 keys and their rebinding in F2 > Controls stay as they were,
+  F5 is **the one menu key**: Mods, CLEO, the tuning garage, teleports, Settings (F2) and Reports are all reachable from it.
+  F6 and F7 are free: they belong to mods. The F2 key, the report page's key (if set) and their rebinding in F2 > Controls stay as they were,
   and the rail shows them.
+- **Switching the menu off** (F2 > Interface > Menus > *Trainer menu (F5)*, `ui.trainer_menu`, `SA_TRAINER_MENU=0`; on by default): the
+  menu cannot be opened by the player any more - F5 (or the key you chose), Insert, the pad chord (Select + Start) and the touch screen's
+  trainer button do nothing, the button leaves the top row, and the Mods, CLEO and Tools pages (they live inside the menu) go with it:
+  manage mods and CLEO scripts from the launcher. F2 has no way into the menu either. What keeps working: F2, the report key
+  (the report key, if you set one), the toasts, mod scripts (Lua and CLEO) and their keys, mod settings, vehicle and mod hotkeys, co-op, and
+  Select + R3 (Capture now). Only the menu is switched off, not the trainer's hook (that is `SA_TRAINER=0`, which also stops the scripts,
+  the toasts and everything that runs on the game thread). A menu that is open when you switch it off closes and gives the game its
+  input back. No-clip and the free camera end with it, because only the
+  menu can end them and they take the movement keys. Other cheats already on (god mode ...) stay on: switch the menu back on to
+  change them. The trainer has no
+  hotkeys of its own beyond the menu: no-clip and the free camera take the movement keys only while they are on. The control
+  channel's `trainer ...` commands (tests) still work: they are not player input.
 - Focus: the **tab list has it when you open the menu with F5 / Insert** (`trainer open TAB` goes straight into a page).
   Up / Down (D-pad, wheel) change the tab, Enter / Right / Cross enter it (Reports and Settings > All settings open their windows).
   Inside a page, **Left / D-pad left** on a first page with nothing to adjust, or **Backspace / Esc / Circle**, goes back to the
@@ -126,7 +138,7 @@ kill him.
 `trainer player` shows the state of these options (never wanted, cleared levels, wanted level and chaos points, marker position). `SA_TRAINER_PLAYER=0` hides them (the wanted rows stay): the old behaviour.
 Menus: Player (god mode, no-clip, health, armour, money), Vehicle (spawn list, "Sit in the driver's seat" switch, spawn by model id, Tuning garage, Vehicle tools), Tuning garage (see below), Pedestrians (spawn list, model id), Wanted, Weapons (ammo, list), Teleport (places by region incl. a few interiors, all places, remember / go back to a position), World / Time (clock, freeze), Weather, Misc / Debug (free camera, original cheats, status), Settings (toast messages, panel opacity and size).
 
-A teleport selects the target interior first (0 = outside, so leaving a house or shop by teleport loads the street again; `SA_TRAINER_TP_INTERIOR=0` leaves the interior untouched, the old behaviour).
+A teleport selects the target interior first (0 = outside, so leaving a house or shop by teleport loads the street again; `SA_TRAINER_TP_INTERIOR=0` leaves the interior untouched, the old behaviour). Leaving an interior also turns off the extra colour set the story switches on inside many of them, as walking out would; otherwise the street stays dim and grey (`SA_TRAINER_TP_EXTRACOLOUR=0` keeps the old behaviour). Entering an interior does not set one: the light there is the street's.
 
 The place regions of the Teleport page: Los Santos, San Fierro, Las Venturas, Countryside / desert (Mount Chiliad summit, Sherman Dam, Hunter Quarry,
 Lil' Probe Inn, Big Ear ...), Airports (the four airports, the runways, Verdant Meadows, Area 69), Safehouses (the exteriors), Interiors and the two-player

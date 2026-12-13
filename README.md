@@ -4,6 +4,8 @@
 
 <p align="center"><a href="https://youtu.be/oR_wu3kqYiw"><b>Watch the release video and devlog</b></a></p>
 
+<p align="center"><a href="https://recomplauncher.com/game/gta-sa-ps2-recompiled"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a></p>
+
 > **Bring your own disc.** You need an image of GTA San Andreas for the PS2, **USA, version 1.03** (`SLUS_209.46`).
 > This project ships no disc image, no game code and no game assets, and does not help you get them.
 
@@ -24,6 +26,7 @@ It is an early version. Expect bugs and keep copies of your saves.
 - **Two player mayhem couch co-op** with a second controller, you can configure the controls in **(F2)** settings.
   **Works on Android phones too** (tried with an Xbox and a Switch Pro controller): connect both, press a button on each
   and start from a red two-player marker or **Start co-op now** in the menu ([Two players](docs/CONTROLS.md#two-players)).
+- **RetroAchievements** (casual, off until you sign in), and a **CRT filter** (Graphics > Filters).
 - **One menu (F5):** settings, mods, and a trainer with spawners, teleports, weather and cheats
   ([Trainer](docs/TRAINER.md)).
 - **Your PS2 saves:** import memory card images, .psu and .max files, folders or zips, export one save or the whole card, and export them again ([Saves](docs/SAVES.md)).
@@ -38,34 +41,66 @@ It is an early version. Expect bugs and keep copies of your saves.
 
 ## Get playing
 
-1. Get this folder: `git clone`, or **Code > Download ZIP** and unpack it (on Windows to a short path such as `C:\sa`).
+1. Download the file for your system from the [Releases page](https://github.com/batinium/gta-sa-ps2-recompiled/releases/latest)
+   and unpack it (on Windows to a short path such as `C:\sa`):
+
+   | You have          | Download                                          |
+   | ----------------- | ------------------------------------------------- |
+   | Windows           | `GTA-SA-PS2-Recompiled-<version>-Windows-x64.zip` |
+   | Mac (Apple chip)  | `GTA-SA-PS2-Recompiled-<version>-macOS.zip`       |
+   | Linux, Steam Deck | `GTA-SA-PS2-Recompiled-<version>-Linux-x64.AppImage` |
+   | Linux on 64-bit ARM | `GTA-SA-PS2-Recompiled-<version>-Linux-arm64.AppImage` ([which devices](docs/LINUX.md#arm64)) |
+   | Android           | `GTASARecompiled-release.apk` ([guide](docs/SIDELOAD.md)) |
+   | iPhone / iPad     | the macOS zip, built on a Mac ([guide](docs/SIDELOAD.md)) |
+
+   The AppImage has the build tools inside, so nothing needs installing. The zips hold the same source code (`-Linux-source.zip` is for building with your own compiler and `./start.sh`). If you know git, `git clone` works as well.
 2. Start the launcher:
 
    | System  | Start                              |
    | ------- | ---------------------------------- |
    | Windows | double-click `start-windows.bat`   |
    | macOS   | double-click `Start setup.command` |
-   | Linux   | run `./start.sh`                   |
+   | Linux   | make the AppImage executable, start it ([Steam Deck](docs/LINUX.md#appimage-steam-deck-and-any-linux-without-a-compiler)) |
 
 3. Follow the setup steps (**Folder**, **Disc**, **Build tools**, **Game**): pick where the game goes and your disc image,
    build, then press **Play**.
 
-The first build takes a while and needs an internet connection. The launcher offers to install what is missing.
+The first start builds the game. On Windows, and on Linux with your own compiler, it also downloads what it needs: that
+takes an internet connection and **Git** (the Windows script offers to install it). The Mac zip and the Linux AppImage have them inside; a Mac may still need
+Apple's Command Line Tools. You need about 3 GB of free space, plus about 1 GB more for the compiler Windows downloads, plus your 4.5 GB disc image. The first game build took
+about 6 minutes on an M5 Pro Mac; slower computers take longer. Later starts are much shorter.
 macOS may block `Start setup.command` from a downloaded ZIP: allow it under System Settings > Privacy & Security.
 Windows may show a SmartScreen warning for `start-windows.bat`: **More info > Run anyway**.
 More detail: [Getting started](docs/GETTING_STARTED.md). Phones and tablets:
 [Android and iPhone / iPad](docs/SIDELOAD.md).
-Releases do not contain shipped binaries such as exe or dmg, you need to build them yourselves. Apk is included for convenience but it can be built by using the launcher too.
+Releases contain no built program such as an exe or dmg: you build them yourself. The APK is the only ready-made file;
+you can also build it with the launcher.
+
+## Testing the newest code
+
+For computers only, and only if you want fixes before the next release. The newest code is unfinished and may be broken.
+Back up your saves first (**Saves** page in the launcher).
+
+1. Install the latest release as above and start the launcher once.
+2. Open **Settings > Updates**, set **Updates from** to **Latest main**, press **Check now**, then **Update...**.
+3. Tick **Install without a checksum** (the newest code has none to check against) and press **Update**.
+
+**Go back to the previous version** in the same place restores the program's source; the game itself then needs a rebuild
+(**Update the build** on Home). Do not unzip a newer source zip over an old folder: files removed in the newer version stay behind and can
+break the build. On phones, test versions of the app, when there are any, appear on the Releases page marked as
+pre-release. Install the APK only from there: one signed by somebody else cannot update yours, and uninstalling yours
+deletes your saves.
 
 ## Tested on
 
 | Platform                    | Device                         | Notes                                                          |
 | --------------------------- | ------------------------------ | -------------------------------------------------------------- |
 | macOS (Apple Silicon)       | MacBook Pro, M5 Pro            | by far the most played ([notes](docs/MACOS.md))                |
-| Windows                     | laptop with an RTX 5090        | Direct3D 11; Vulkan comes with the DLSS files                  |
+| Windows                     | laptop with an RTX 5090        | Direct3D 11; Vulkan is a launcher choice (DLSS needs it)       |
 | Android (arm64, Vulkan 1.3) | Snapdragon 8 Elite Gen 5 phone | **only Snapdragon tested** ([notes](docs/ANDROID.md))          |
 | iPhone and iPad             | iPad with M4                   | you build and sign it yourself on a Mac ([notes](docs/IOS.md)) |
 | Linux                       | Ubuntu 26.04 under WSL2        | **less tested** ([notes](docs/LINUX.md))                       |
+| Linux on 64-bit ARM         | containers only                | **no real device tried yet** ([notes](docs/LINUX.md#arm64))    |
 
 ## What to expect
 
@@ -83,12 +118,11 @@ never overwritten. If a mod is packed for Mod Loader and only changes game files
 animations, maps), it usually works as it is.
 
 Drop a `.zip`, `.7z`, `.rar` or folder on the game window, or put it in the mods folder through the launcher
-(recommended), then switch mods on and off in the Mod Manager. It also shows when two mods want the same file. On a computer,
-`.rar` and `.7z` need an unpacking tool installed (7-Zip or unar).
+(recommended), then switch mods on and off in the Mod Manager. It also shows when two mods want the same file.
 
 <p align="center"><img src="docs/images/mods.jpg" alt="The Mods page in the launcher"></p>
 
-- **Phones and tablets: use `.zip` mods.** A `.rar` or `.7z` often cannot be unpacked there; repack it on a computer.
+- A mod in a `.rar` or `.7z` with a password, or split into parts, has to be repacked as a `.zip` first.
 - PC mod support is experimental. Some detailed or damaged cars look wrong, a few car mods draw badly
   broken (black spikes), and `.asi` / `.dll` plugins never run.
 - **CLEO scripts** (`.cs`) mostly work, through a checked compatibility layer ([CLEO](docs/CLEO.md)).
@@ -133,6 +167,8 @@ end)
 | :---------------------------------------------------: | :-----------------------------------------------------------: |
 |    [popup-menu](examples/mods/popup-menu) example     |       [speedometer](examples/mods/speedometer) example        |
 
+Got a big mod pack? [How to install one](docs/MOD_PACKS.md#how-to-install-a-pack), from the launcher's **Mods > Mod packs** page.
+
 Learn from the [example mods](examples/mods), then read the [full API](docs/MODS.md#scripts). Using an AI assistant to
 write a mod? Point it at [this map](docs/AGENT_MODDING.md).
 
@@ -160,6 +196,18 @@ build/sa /path/to/your/sa.iso
 
 Design notes are in [DESIGN](docs/DESIGN.md), changes to the runtime in
 [PS2Recomp patches](docs/PS2RECOMP_PATCHES.md), and everything else in the [documentation index](docs/README.md).
+
+## Contributors
+
+Thank you to everyone who sent a change that is in the project:
+
+- [@aye-yo09](https://github.com/aye-yo09): custom GPU drivers on Android 10 to 12
+  ([#18](https://github.com/batinium/gta-sa-ps2-recompiled/pull/18))
+- [@DeepitMagee](https://github.com/DeepitMagee): building with older macOS SDKs
+  ([#26](https://github.com/batinium/gta-sa-ps2-recompiled/pull/26))
+
+Want to help? Start with [Contributing](CONTRIBUTING.md). Looking for a bigger task: [multiplayer](docs/MULTIPLAYER.md) over the network has a
+first, experimental start (off by default) and a list of what is open.
 
 ## Credits and licence
 

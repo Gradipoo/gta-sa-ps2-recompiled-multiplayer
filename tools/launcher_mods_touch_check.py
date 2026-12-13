@@ -10,6 +10,7 @@ the data home and HOME are scratch folders too (the player's own are never read)
   * "Install all" installs the inbox: both mods are folders in the mods folder, the inbox is empty
   * the switch of the first row turns it off: modmanager.ini says so
   * a folder over 2 GB: the question first, installed after "Install anyway"
+  * a picked .rar is installed, one with a password leaves nothing behind
   * a mod's page, then Remove twice (the first press asks): the folder moves to mods-removed beside the mods folder
 
 Usage:  python3 tools/launcher_mods_touch_check.py [path/to/GTASALauncher]
@@ -25,6 +26,7 @@ import zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gamectl  # noqa: E402  Checks: the ok / FAIL lines
 import launcher_hits as lh  # noqa: E402
+import rar_fixture  # noqa: E402
 
 EXE = lh.launcher_exe()
 check = gamectl.Checks()
@@ -109,17 +111,18 @@ def main():
             run(work, mods, "big-yes", lh.join(ask, yes), 9)
         check(os.path.isfile(os.path.join(mods, "Big Pack", "pack.img")), "big: installed after the yes")
 
-        # a picked .rar: it waits in the inbox and a dialog says a .zip always works
-        rar = os.path.join(work, "Some Mod.rar")
-        with open(rar, "wb") as f:
-            f.write(b"Rar!" + b"x" * 200)
-        # a phone runs no unpacker; this computer build would, and the picture does not wait for it
-        pick = {"SA_LAUNCHER_PICK_FILE": rar, "SA_MODS_EXTERNAL": "0"}
-        more = tap_on(run(work, mods, "rar-look1", "", 1.5), "rar", "#mods-more", 0.6)
-        files = tap_on(run(work, mods, "rar-look2", more, 1.5), "rar", "Install files...", 1.4) if more else ""
-        hits = run(work, mods, "rar-dialog", lh.join(more, files), 3.5, **pick) if files else []
-        check(os.path.isfile(os.path.join(inbox, "Some Mod.rar")), "rar: it waits in the inbox")
-        check(lh.find_hit(hits, "Got it") is not None or lh.find_hit(hits, "Got it##dialog") is not None, "rar: the dialog is up")
+        # a picked .rar: installed with the built-in reader; one with a password says so and nothing is left behind
+        files = tap_on(run(work, mods, "rar-look", "", 1.5), "rar", "Install files...", 1.4)
+        rar, locked = os.path.join(work, "Some Mod.rar"), os.path.join(work, "Locked.rar")
+        for name, data in ((rar, rar_fixture.tiny_car()), (locked, rar_fixture.locked())):
+            with open(name, "wb") as f:
+                f.write(data)
+        if files:
+            run(work, mods, "rar-install", files, 3.5, SA_LAUNCHER_PICK_FILE=rar, SA_MODS_EXTERNAL="0")
+        check(os.path.isfile(os.path.join(mods, "Tiny Car", "car.dff")), "rar: it is installed")
+        if files:
+            run(work, mods, "rar-locked", files, 3.5, SA_LAUNCHER_PICK_FILE=locked, SA_MODS_EXTERNAL="0")
+        check(not os.path.isdir(os.path.join(mods, "Locked")) and not os.listdir(inbox), "rar: the one with a password left nothing behind")
     finally:
         if failures and os.environ.get("SA_KEEP_SCRATCH"):
             print("pictures and hit lists kept in", work)

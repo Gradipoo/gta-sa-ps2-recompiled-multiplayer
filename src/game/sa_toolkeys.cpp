@@ -1,11 +1,15 @@
 // [sa] See sa_toolkeys.h.
 #include "game/sa_toolkeys.h"
 
+#include "game/sa_glyphs.h"
 #include "game/sa_trainer.h"
 #include "platform/platform.h"
+#include "platform/touch/touch.h"
 #include "runtime/ps2_control.h"
 #include "runtime/ps2_perf.h"
 #include "settings/settings.h"
+#include "ui/gametext.h"
+#include "ui/prompts_menus.h"
 #include "ui/settings_menu.h"
 #include "util/settings_rows.h"
 
@@ -48,7 +52,7 @@ namespace gtasa::toolkeys
                 return;
             }
             const std::string text = toolKeysText();
-            gtasa::trainer::showToast(text.empty() ? "Tool keys: off (F5 > Tools only)" : "Tool keys: " + text, 6.0f);
+            gtasa::trainer::showToast(text.empty() ? (ui::prompts::trainerMenuOn() ? "Tool keys: off (F5 > Tools only)" : "Tool keys: off") : "Tool keys: " + text, 6.0f);
         }
     }
 
@@ -73,10 +77,24 @@ namespace gtasa::toolkeys
         return fires(toolMode(), chord(), edge ? mods() : Mods{}, true, edge);
     }
 
+    // [sa] a phone or tablet with no keyboard in use: it has no keys to name (the last device used: sa_glyphs.h)
+    bool keylessScreen() { return touch::touchPrimary() && glyphs::active() != glyphs::Device::Keyboard; }
+
     std::string toolKeyLabel(Tool t)
     {
+        if (keylessScreen())
+            return "";
         const int k = toolKey(t);
         return chordLabel(toolMode(), chord(), k > 0 ? platform::keyName(k) : "");
+    }
+
+    std::string keyHint(Tool t, const char *pattern)
+    {
+        const std::string l = toolKeyLabel(t);
+        if (l.empty() && keylessScreen())
+            return ui::gametext::tr("The trainer menu's Tools tab has it.");
+        return l.empty() ? ui::gametext::tagged("No key now: the trainer menu's Tools tab ({0}) has it.", {platform::keyName(settings::value("controls.trainer_key"))})
+                         : ui::gametext::tagged(pattern, {l});
     }
 
     std::string toolKeysText()
@@ -150,7 +168,7 @@ namespace gtasa::toolkeys
         settings::add(s);
 
         menus.menuKey("controls.dbg_key", toolInfo(Tool::DebugOverlay).label,
-                      "Cycles the debug overlay pages: performance, target, info, boxes (F5 > Tools has the same).",
+                      "Cycles the debug overlay pages: performance, target, info, boxes (the trainer menu's Tools tab has the same).",
                       toolInfo(Tool::DebugOverlay).defaultKey);
         menus.menuKey("controls.perf_key", toolInfo(Tool::PerfLog).label,
                       "Starts and stops the performance log (a CSV of frame times next to sa.ini).", toolInfo(Tool::PerfLog).defaultKey);

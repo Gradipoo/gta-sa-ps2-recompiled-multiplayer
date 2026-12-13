@@ -18,6 +18,21 @@ What is supported:
 Never run: `.asi`, `.dll`, `.exe`, `.cleo` plug-ins (native code for the PC game). A mod that depends on one will install
 without its plug-in part.
 
+## How do I change a mod's keys?
+
+Some mods have their own keys (a menu on F7, a cheat typed in). To see them: **F5 > Mods > the mod > Keys**. To change one:
+
+1. Open the mod's **Keys** page. A key that is also used by the game or another mod says so ("Also used by: Horn").
+2. Select the key and press Enter, then **Choose another key** and press the key you want. Esc cancels. On a pad, hold the buttons you
+   want together and let go.
+3. Done: the mod now reacts to your key, and its old key is free for the game. The mod's files are not changed, and your choice stays when
+   the mod is updated or switched off and on.
+4. No keyboard (pad or phone)? Give the key a pad combination, or open the key and choose **Press F7 now**: the menu closes and the game
+   presses the key for that mod for a moment.
+5. **Reset** on the key (or **Reset all keys of this mod** on the Keys page) brings back the mod's own keys.
+
+More: [MODS.md](MODS.md) "Changing a mod's keys".
+
 **If a mod doesn't work, report it**: open a GitHub issue with the mod's name and link, what you expected and what
 happened, and attach a report (Launcher: Logs > Make a report; the Mods page's Boot log shows what loaded). **Missing
 something a plug-in did** (a speedometer, a GPS, a first-person camera)? Open a GitHub issue to request it as a feature.

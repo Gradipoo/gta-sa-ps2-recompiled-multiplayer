@@ -2,9 +2,11 @@
 //
 // libarchive is NOT linked and not bundled: it is opened with dlopen / LoadLibrary the first time an archive is dropped
 // (macOS ships libarchive.2.dylib; Linux: libarchive.so.13 from the distribution; Windows: archive.dll next to the game, optional).
-// Without it .zip files still install (own extractor in sa_modmgr.cpp) and the other formats get a clear message.
+// Without it .zip files still install (own extractor in sa_modmgr.cpp) and .7z / .rar go to the built-in reader (src/util/unarc.h).
 // Declarations of the few libarchive calls are repeated here (the C API is stable), so no header is needed to build.
 #pragma once
+
+#include "game/sa_mod_limits.h"
 
 #include <atomic>
 #include <cstdint>
@@ -44,7 +46,7 @@ namespace gtasa::modmgr
     {
         struct Limits
         {
-            size_t maxEntries = 50000;
+            size_t maxEntries = modinstall::kMaxFiles;
             uint64_t maxFileBytes = 1024ull * 1024 * 1024;      // one file
             uint64_t maxTotalBytes = 6ull * 1024 * 1024 * 1024; // all files of one archive
         };
@@ -53,6 +55,9 @@ namespace gtasa::modmgr
         // Unpacks the archive into the empty folder `dest`. Skipped on the way (never written): links, devices, absolute or
         // ".." paths (the archive is refused), Windows-only plugin files and folders (counted in `notes`). Returns "" or an error.
         std::string extract(const std::filesystem::path &archive, const std::filesystem::path &dest, const Limits &limits, std::vector<std::string> &notes);
+        // The same for a .7z / .rar with the built-in reader (src/util/unarc.h): a phone's only one, a computer's when libarchive and the
+        // installed unpackers could not open it or are not there.
+        std::string extractPacked(const std::filesystem::path &archive, const std::filesystem::path &dest, const Limits &limits, std::vector<std::string> &notes);
     }
 
     // Windows-only plugin junk that is never extracted: .asi .dll .exe .eml .md .url .lnk, Thumbs.db, "Necessary Plugins" folders ...

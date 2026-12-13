@@ -163,7 +163,7 @@ def game_running():
     name = "sa"
     if not tc.IS_WINDOWS:
         return subprocess.run(["pgrep", "-x", name], capture_output=True).returncode == 0
-    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq %s.exe" % name, "/NH"], capture_output=True, text=True).stdout
+    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq %s.exe" % name, "/NH"], capture_output=True, text=True, errors="replace").stdout
     return name + ".exe" in out.lower()
 
 

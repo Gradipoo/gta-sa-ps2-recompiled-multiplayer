@@ -132,6 +132,34 @@ def main():
         r = result(launcher, "--check-disc", short)
         check(r.get("code") == "truncated" and "1.9 GB of 2.0 GB" in r.get("message", ""), "a smaller disc's own length is used (%s)" % r.get("message", "")[:70])
 
+        # the other formats: each refusal names the tool and the next step; a .bin is told apart by its sectors
+        plain = os.path.join(outside, "plain.bin")
+        make_iso(plain, 40 * SECTOR)
+        r = result(launcher, "--check-disc", plain)
+        check(r.get("code") == "not_iso" and "plain disc image" in r.get("message", "") and "Rename" in r.get("message", ""),
+              "a plain .bin is told to be renamed (%s)" % r.get("message", "")[:60])
+        raw = os.path.join(outside, "raw.bin")  # 2352-byte sectors: sync + header (16 bytes), then the 2048 of data
+        with open(plain, "rb") as f:
+            cooked = f.read()
+        with open(raw, "wb") as f:
+            for i in range(40):
+                f.write(b"\0" * 16 + cooked[i * SECTOR:(i + 1) * SECTOR] + b"\0" * 288)
+        r = result(launcher, "--check-disc", raw)
+        check(r.get("code") == "not_iso" and "raw 2352-byte" in r.get("message", "") and "does not work" in r.get("message", ""),
+              "a raw .bin is told that renaming does not work (%s)" % r.get("message", "")[:60])
+        for name, needle in (("a.cue", "only describes"), ("a.chd", "chdman extractdvd"), ("a.cso", "maxcso --decompress game.cso"),
+                             ("a.zip", "7-Zip"), ("a.nrg", "AnyBurn")):
+            path = os.path.join(outside, name)
+            with open(path, "wb") as f:
+                f.write(b"x" * 100)
+            r = result(launcher, "--check-disc", path)
+            check(r.get("code") == "not_iso" and needle in r.get("message", ""), "%s: the message names the tool or step (%s)" % (name, r.get("message", "")[:60]))
+        junk = os.path.join(outside, "junk.bin")
+        with open(junk, "wb") as f:
+            f.write(b"x" * 100000)
+        r = result(launcher, "--check-disc", junk)
+        check(r.get("code") == "not_iso" and "not a plain disc image" in r.get("message", ""), "a .bin of something else is not told to be renamed")
+
         # deleting: only a .iso inside the folder named
         d = result(launcher, "--delete-disc", full, "--within", home)
         check(d.get("deleted") is False and os.path.exists(full), "a file outside the app's folder is not deleted (%s)" % d.get("error"))

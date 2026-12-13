@@ -146,7 +146,7 @@ class NewFunctionTest(unittest.TestCase):
     def test_lists_new_items_and_fails_on_copies(self):
         with Tree(use_git=True) as t:
             git(t.root, "checkout", "-q", "-b", "feature")
-            t.write("src/game/sa_addr.h", "namespace gtasa::addr {\n    constexpr uint32_t kClockMs = 0x0066B0F0u; // CTimer, doc\n}\n")
+            t.write("src/game/sa_addr.h", "namespace gtasa::addr {\n    constexpr uint32_t kClockMs = 0x0066B0F0u; // CTimer, doc\n    constexpr uint32_t kRamLow = 0x00100000u;\n}\n")
             git(t.root, "add", "-A")
             git(t.root, "commit", "-q", "-m", "addr home")
             base = git(t.root, "rev-parse", "HEAD").strip()
@@ -154,6 +154,8 @@ class NewFunctionTest(unittest.TestCase):
         // copied
         bool inRam(unsigned a, unsigned n) { return a + n > a; }
         constexpr uint32_t kClock = 0x0066B0F0u;
+        constexpr uint32_t kGammaLow = 0x00100000u;
+        constexpr size_t kMostBytes = 1u << 20;
     }
     uint32_t readClock() { return 0x0066B0F0u; }
 }
@@ -166,6 +168,8 @@ class NewFunctionTest(unittest.TestCase):
             self.assertTrue(any("same body" in x for x in by["gtasa::gamma::trim"]["fails"]))
             self.assertTrue(any("src/game/sa_alpha.cpp" in x for x in by["gtasa::gamma::inRam"]["fails"]))
             self.assertTrue(any("kClockMs" in x for x in by["kClock"]["fails"]), by["kClock"])
+            self.assertTrue(any("kRamLow" in x for x in by["kGammaLow"]["fails"]), by["kGammaLow"])
+            self.assertEqual(by["kMostBytes"]["fails"], [], "1 MB is a size, not the address 0x00100000")
             lit = [i for i in r["items"] if i["kind"] == "address"]
             self.assertTrue(lit and any("kClockMs" in x for i in lit for x in i["fails"]), lit)
             self.assertGreaterEqual(r["fails"], 3)
@@ -173,6 +177,20 @@ class NewFunctionTest(unittest.TestCase):
             t.write("src/game/sa_gamma.cpp", COPY_A.replace("        // Trims", "        // dup-ok: the gamma test keeps its own trim\n        // Trims"))
             r = nfc.run(t.root, base, index=ci.load(t.root, cache=False))
             self.assertEqual(r["fails"], 0, r)
+
+    def test_one_note_covers_the_overloads_of_a_name(self):
+        def two(note):
+            return ("namespace gtasa::omega\n{\n" + note + "    int wordsOf(int v)\n    {\n        return v * 7 + 3;\n    }\n" + "\n" * 8 +
+                    "    int wordsOf(char *v)\n    {\n        return v ? v[0] - 1 : 9;\n    }\n}\n")
+        with Tree(use_git=True) as t:
+            git(t.root, "checkout", "-q", "-b", "feature")
+            t.write("src/game/sa_psi.cpp", "namespace gtasa::psi\n{\n    long wordsOf(long a, long b)\n    {\n        return a / b;\n    }\n}\n")
+            git(t.root, "add", "-A")
+            git(t.root, "commit", "-q", "-m", "psi")
+            base = git(t.root, "rev-parse", "HEAD").strip()
+            for note, fails in (("", 2), ("    // dup-ok: one API in both programs\n", 0)):
+                t.write("src/game/sa_omega.cpp", two(note))
+                self.assertEqual(nfc.run(t.root, base, index=ci.load(t.root, cache=False))["fails"], fails, note)
 
     def test_committed_mode_ignores_the_working_tree(self):
         with Tree(use_git=True) as t:
@@ -250,7 +268,7 @@ class InstallHooksTest(unittest.TestCase):
 
 class GateScriptTest(unittest.TestCase):
     def test_list(self):
-        r = subprocess.run(["sh", os.path.join(REPO, "tools", "hooks", "pre-merge-gates.sh"), "--list"], capture_output=True,
+        r = subprocess.run(["sh", os.path.join(REPO, "tools", "hooks", "pre-merge-gates.sh"), "--list", "--set", "merge"], capture_output=True,
                            text=True, cwd=REPO)
         self.assertEqual(r.returncode, 0, r.stderr)
         for g in ("duplicates", "platform_rules", "docs", "offline_setup", "i18n", "unittest", "env_switches", "new_functions",

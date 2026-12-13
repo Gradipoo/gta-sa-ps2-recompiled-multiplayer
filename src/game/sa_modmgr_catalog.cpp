@@ -4,12 +4,13 @@
 
 #include "game/sa_mod_formats.h"
 #include "game/sa_modmgr_meta.h"
-#include "game/sa_modsettings_host.h"
+#include "game/sa_mod_results.h"
 #include "game/sa_trainer_lists.h"
 #include "platform/platform.h"
 #include "util/bytes.h" // be32: the shared byte-buffer reads
 #include "util/png.h"   // the scanline unfilter: shared with the launcher's readPng
 #include "util/str.h"   // lower: the shared string helpers
+#include "util/u8path.h" // u8 / pathOf: a path as UTF-8 text and back
 
 #include <algorithm>
 #include <cctype>
@@ -233,7 +234,7 @@ namespace gtasa::modmgr
             }
             if (f.detail.find("misfit") != std::string::npos)
                 ++misfit;
-            const std::string leaf = fs::path(f.rel).filename().string();
+            const std::string leaf = sa_util::u8(sa_util::pathOf(f.rel).filename());
             const std::string ext = f.ext;
             if (ext == ".dff" || ext == ".txd" || ext == ".col")
             {
@@ -345,10 +346,7 @@ namespace gtasa::modmgr
             c.badge = Badge::Loaded, c.badgeText = "LOADED"; // PC plug-ins that are not used do not count: the mod works without them
         // [sa] verdict chip (sa_modmgr_verdict.h): one plain answer per mod from the loader's own facts, in place of the file-status
         // badge above. SA_MODBAY_VERDICT=0: the old badges.
-        Extras settingsExtra; // [sa] a mod that is only a settings page (an ini mod's options) works without game files
-        if (!m.dir.empty())
-            settingsExtra.settings = static_cast<int>(modsettings::host::of(m.name, m.dir).items.size());
-        c.verdict = judgeMod(m, settingsExtra);
+        c.verdict = results::judge(m);
         if (sa_env::defaultOn("SA_MODBAY_VERDICT"))
         {
             c.badgeText = c.verdict.chip;
@@ -357,8 +355,10 @@ namespace gtasa::modmgr
             case VerdictKind::Works: c.badge = Badge::Loaded; break;
             case VerdictKind::Partly: c.badge = Badge::LoadedWithSkips; break;
             case VerdictKind::NotSupported: c.badge = Badge::Unsupported; break;
-            case VerdictKind::NeedsPermission: c.badge = Badge::Permission; break;
-            case VerdictKind::Check: c.badge = Badge::Check; break;
+            case VerdictKind::NeedsAccess: c.badge = Badge::Permission; break;
+            case VerdictKind::NotTried:
+            case VerdictKind::Replaced:
+            case VerdictKind::NoFiles: c.badge = Badge::Neutral; break;
             case VerdictKind::Off: c.badge = Badge::Off; break;
             }
         }
@@ -420,7 +420,7 @@ namespace gtasa::modmgr
 
         bool readAll(const std::string &path, std::vector<uint8_t> &out, uint64_t limit)
         {
-            std::ifstream in(path, std::ios::binary);
+            std::ifstream in(sa_util::pathOf(path), std::ios::binary);
             if (!in)
                 return false;
             in.seekg(0, std::ios::end);
@@ -443,6 +443,11 @@ namespace gtasa::modmgr
             why = "unreadable or over 24 MB";
             return false;
         }
+        return decodePngBytes(f, out, why);
+    }
+
+    bool decodePngBytes(const std::vector<uint8_t> &f, Thumbnail &out, std::string &why)
+    {
         static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
         if (f.size() < 33 || std::memcmp(f.data(), sig, 8) != 0)
         {

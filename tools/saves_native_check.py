@@ -27,7 +27,7 @@ import ps2max_parse  # noqa: E402
 from sa_paths import ROOT  # noqa: E402
 
 SOURCES = ["tests/saves_native/saves_native_cli.cpp", "launcher/model/saves_native.cpp", "launcher/model/saves_formats.cpp", "launcher/model/mods_native.cpp",
-           "launcher/model/json.cpp", "src/debug/bundle.cpp", "src/debug/scrub.cpp", "src/game/sa_mod_install.cpp"]
+           "launcher/model/json.cpp", "src/debug/bundle.cpp", "src/debug/scrub.cpp", "src/game/sa_mod_install.cpp", "src/util/unarc.cpp"]
 FOLDER = "BASLUS-20946GTA50000"
 SIZE = 202752
 VERSION = 0x641DDC4C  # the word the game checks (PC 1.0 saves: 0x35DA8175)
@@ -302,6 +302,23 @@ def run(exe, work):
     d6 = new_data("d6")
     rc, out = cli(exe, d6, "import", zx)
     check(rc == 0 and len(out.get("imported", [])) == 2 and order(d6) == order(d), "export -> import round trip: %r / %r" % (out, order(d6)))
+    # the time played goes along; an import takes the larger one, never the sum
+    played = os.path.join(d, "playtime.json")
+    with open(played, "w") as f:
+        f.write('{"version": 1, "seconds": 7300}')
+    zp = os.path.join(work, "export-played.zip")
+    cli(exe, d, "export", zp)
+    os.remove(played)
+    d7 = os.path.join(work, "played")
+    for mine, want in ((None, 7300), (100, 7300), (9000, 9000)):
+        os.makedirs(d7, exist_ok=True)
+        if mine is not None:
+            with open(os.path.join(d7, "playtime.json"), "w") as f:
+                f.write('{"version": 1, "seconds": %d}' % mine)
+        rc, out = cli(exe, d7, "import", zp)
+        with open(os.path.join(d7, "playtime.json")) as f:
+            got = json.load(f)["seconds"]
+        check(rc == 0 and got == want, "time played: %r here, 7300 in the zip -> %r" % (mine, got))
     # export into a folder names the file itself
     ed = os.path.join(work, "exports")
     os.makedirs(ed)

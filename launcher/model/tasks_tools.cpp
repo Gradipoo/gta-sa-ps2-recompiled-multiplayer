@@ -156,7 +156,7 @@ namespace launcher
         options.env = homeEnv();
         options.env.push_back({"SA_HOME", pathText(paths.home)});
         std::vector<std::string> argv = python;
-        argv.insert(argv.end(), {"-I", "-B", pathText(bundledSource / "tools" / "sa_paths.py"), "sync-source",
+        argv.insert(argv.end(), {"-I", "-X", "utf8", "-B", pathText(bundledSource / "tools" / "sa_paths.py"), "sync-source",
                                  pathText(bundledSource)});
         std::string ignored;
         if (!sync.start(argv, options, ignored) || sync.wait() != 0)
@@ -187,7 +187,7 @@ namespace launcher
             return;
         }
         std::vector<std::string> argv = python;
-        argv.insert(argv.end(), {"-I", toolPath(root, "doctor.py"), "--json"});
+        argv.insert(argv.end(), {"-I", "-X", "utf8", toolPath(root, "doctor.py"), "--json"});
         if (disc.ok && !iso.empty())
             argv.insert(argv.end(), {"--iso", pathText(iso)});
         Process::Options options;
@@ -216,7 +216,7 @@ namespace launcher
         task->title = title;
         task->startTime = m_now;
         std::vector<std::string> argv = python;
-        argv.push_back("-I");
+        argv.insert(argv.end(), {"-I", "-X", "utf8"}); // UTF-8 whatever the code page (-I ignores PYTHONUTF8)
         argv.insert(argv.end(), args.begin(), args.end());
         Process::Options options;
         options.cwd = root;
@@ -231,10 +231,11 @@ namespace launcher
             if (fs::is_regular_file(glslang, ec))
                 options.env.push_back({"SA_GLSLANG", pathText(glslang)});
         }
-        // [sa] the player fetched NVIDIA's Streamline SDK (Get DLSS files): the build adds the Vulkan renderer and DLSS
-        // (model/graphics.h buildEnv; the default renderer stays D3D11). A value in the launcher's own environment wins.
+        // [sa] the Vulkan renderer joins the build when the player chose it (Setup's Renderer row, Settings > Graphics) or the game
+        // has it already, and with DLSS when the player fetched NVIDIA's Streamline SDK (Get DLSS files): model/graphics.h
+        // buildEnv; Direct3D 11 is in every Windows build and the default. A value in the launcher's own environment wins.
         if (kind == "build")
-            for (const auto &kv : graphics::buildEnv(root, os::kWindows))
+            for (const auto &kv : graphics::buildEnv(root, os::kWindows, graphics::wantsVulkanBuild(graphicsProbe())))
                 if (!sa_env::isSet(kv.first.c_str()))
                     options.env.push_back(kv);
         std::vector<std::string> envKeys;

@@ -40,7 +40,7 @@ namespace gtasa::modmgr::view
     // `report`: the loader's report of the same mod (for a missing requirement), or null.
     std::vector<Mark> marks(const Card &c, const RowStats &stats, const mods::ModDisc::ModReport *report);
     // The row's left-edge colour: what the loader really did; amber when it loses files to another mod; faint when off.
-    Tone stateTone(const Card &c, const RowStats &stats);
+    Tone stateTone(const Card &c);
 
     std::string categoryLine(const Card &c);      // the ONE primary category: "Vehicles"
     std::string alsoLine(const Card &c);          // "also touches: Scripts / CLEO, Audio" ("" when the mod has one kind only)

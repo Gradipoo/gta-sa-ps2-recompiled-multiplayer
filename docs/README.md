@@ -22,7 +22,8 @@
 | [DISC.md](DISC.md) | the one supported disc, how it is checked, what is read from it |
 | [DESIGN.md](DESIGN.md) | how the repository is laid out and the rule for runtime changes |
 | [CONTROLS.md](CONTROLS.md) | keyboard, mouse and gamepad layouts, mouse look, free aim |
-| [SETTINGS.md](SETTINGS.md) | the F2 settings menu, display presets, aspect ratio and HUD |
+| [MULTIPLAYER.md](MULTIPLAYER.md) | experimental, off by default: up to four players over the network, how it is built, and the open tasks for anyone who wants to help |
+| [SETTINGS.md](SETTINGS.md) | the F2 settings menu, the Look choice (PS2 / PC-like / My own), aspect ratio and HUD |
 | [UX_MENUS.md](UX_MENUS.md) | design note for the menu round of 2026-11-29: sizes, rail, keys that open the pages, desktop and phone; what can be switched back |
 | [ENV_OVERRIDES.md](ENV_OVERRIDES.md) | `env.txt`: environment switches without a shell, the F2 page System > Advanced > Overrides, how old `sa.ini` defaults are updated |
 | [PRIVACY.md](PRIVACY.md) | the launcher's update check and the downloads of an update you start, and what they send |
@@ -44,9 +45,9 @@
 | [PERFORMANCE.md](PERFORMANCE.md) | frame rate caps, VU1 compilation and the counters to read |
 | [UPSCALING.md](UPSCALING.md) | upscalers (FSR 1, MetalFX), render resolution, frame generation and the DLSS / FSR 3 plan |
 | [BACKEND_PARITY.md](BACKEND_PARITY.md) | the same frames through Metal, Vulkan and D3D11: `tools/backend_parity.py` draws the same scenes in hidden runs and compares the pictures |
-| [RECORDING.md](RECORDING.md) | recording gameplay (F12) |
+| [RECORDING.md](RECORDING.md) | recording gameplay (Ctrl+Shift+F12) |
 | [DEBUGGING.md](DEBUGGING.md) | for testers: the Debug button, the zip it makes, the device report (GPU, driver, features), sharing from Android, iOS and a computer |
-| [REPORTING.md](REPORTING.md) | reporting a problem: run logs, crash / freeze reports, the plugin health table (F10), safe mode, `tools/bugreport.py` |
+| [REPORTING.md](REPORTING.md) | reporting a problem: run logs, crash / freeze reports, the plugin health table (the report page), safe mode, `tools/bugreport.py` |
 | [PS2RECOMP_PATCHES.md](PS2RECOMP_PATCHES.md) | every change to the runtime, with its switch and why it exists |
 
 Renderers: the two main ones are **Vulkan** (Windows, Linux, Android) and **Metal** (macOS, iOS); each carries its own upscaler and

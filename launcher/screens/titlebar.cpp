@@ -106,6 +106,7 @@ namespace screens
         const Tab all[] = {{TR_NOOP("Play"), theme::icon::kPlay, Sheet::None},
                            {TR_NOOP("Mods"), theme::icon::kList, Sheet::Mods},
                            {TR_NOOP("Saves"), theme::icon::kSave, Sheet::Saves},
+                           {TR_NOOP("Trophies"), theme::icon::kTrophy, Sheet::Achievements}, // the page is "Achievements": a phone's strip needs a short word
                            {TR_NOOP("Logs"), theme::icon::kDocument, Sheet::Logs},
                            {TR_NOOP("Report"), theme::icon::kBug, Sheet::Report}, // a phone has no Logs page: this is its way in
                            {TR_NOOP("Mobile"), theme::icon::kChip, Sheet::Mobile},
@@ -137,7 +138,11 @@ namespace screens
             const Color c = mix(theme::kDim, theme::kPink, w.t);
             const float iconX = side ? pillRect.x + px(20) : r.cx();
             drawIcon(kFontIcons, px(19), iconX, pillRect.cy(), c, t.icon);
-            label(w.t > 0.5f ? kFontSemibold : kFontBody, px(side ? 13.0f : 11.5f),
+            float tabSize = px(side ? 13.0f : 11.5f);
+            if (!side) // a long name (Achievements, a longer language) shrinks a little before it is cut
+                while (tabSize > px(8.0f) && measure(w.t > 0.5f ? kFontSemibold : kFontBody, tabSize, name) > r.w - px(4))
+                    tabSize = std::max(px(8.0f), tabSize - px(0.5f));
+            label(w.t > 0.5f ? kFontSemibold : kFontBody, tabSize,
                   side ? Rect{pillRect.x + px(36), pillRect.y, nameW, pillRect.h} : Rect{r.x + px(2), r.y + px(38), r.w - px(4), px(16)},
                   mix(theme::kDim, theme::kText, w.t), name, side ? ui::Align::Left : ui::Align::Centre);
             if ((t.sheet == Sheet::Logs || t.sheet == Sheet::Report) && app.task && app.task->finished && !app.task->ok() && !app.task->cancelled)
@@ -189,6 +194,7 @@ namespace screens
                             {TR_NOOP("Settings"), theme::icon::kSettings, Sheet::Settings},
                             {TR_NOOP("Saves"), theme::icon::kSave, Sheet::Saves},
                             {TR_NOOP("Media"), theme::icon::kImage, Sheet::Media},
+                            {TR_NOOP("Achievements"), theme::icon::kTrophy, Sheet::Achievements},
                             {TR_NOOP("Mods"), theme::icon::kList, Sheet::Mods}};
         // What fits, from most to least room: every name and the version; every name; icons with Media still named (the
         // page people look for); icons alone; icons alone without the brand's words (a very narrow window: the mark stays).

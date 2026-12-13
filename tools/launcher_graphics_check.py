@@ -9,9 +9,12 @@ no window opens, nothing is downloaded (the network is never touched), no game r
   * Get DLSS files' command, `tools/deps.py streamline --game-dir`, against the archive already in deps-nvidia/download
     (hard-linked into the scratch folder: never downloaded): the 4 DLLs land next to the game, byte for byte the SDK's;
     an archive whose SHA-256 differs is refused (download_failed) and removed. Skipped when that archive is not here.
-  * Windows, with a launcher: the Settings sheet and Setup's build step drawn offscreen (--screenshot) in the states:
-    ready, DLSS not built in, no RTX card; the rows and buttons are there (--hits), a press on "Get DLSS files..." opens
-    the panel with the licence links and "Accept and download" - which is never pressed.
+  * with a launcher (on another OS through SA_GRAPHICS_PREVIEW=windows, which only draws the Windows pages): the Settings
+    sheet and Setup's build step drawn offscreen (--screenshot) in the states: ready, DLSS not built in, no RTX card; the
+    rows and buttons are there (--hits), a press on "Get DLSS files..." opens the panel with the licence links and "Accept
+    and download" - which is never pressed. The Renderer choice (Setup's build step and Settings share one function): in both
+    places; with Vulkan chosen on a build without it the Settings page offers "Build with Vulkan" and Setup does not (its
+    own Build button is there); nothing is offered when the build has it or Direct3D 11 is chosen. Pictures: --keep DIR.
 
 Usage:  python tools/launcher_graphics_check.py [path/to/GTASALauncher.exe] [--keep DIR]
 Exit code 0 when everything holds.
@@ -29,6 +32,8 @@ import headless  # noqa: E402
 import launcher_hits as lh  # noqa: E402
 
 ROOT = headless.ROOT
+EXE = "sa.exe" if os.name == "nt" else "sa"  # the game file the launcher looks for (model/os.h kGameExe)
+PREVIEW = {} if os.name == "nt" else {"SA_GRAPHICS_PREVIEW": "windows"}  # the Windows pages on another OS (screenshots only)
 SOURCES = ["tests/graphics/graphics_check.cpp", "launcher/model/graphics.cpp", "launcher/model/json.cpp",
            "launcher/core/i18n.cpp", "src/settings/profiles.cpp", "src/platform/touch/touch_json.cpp"]
 DLLS = ("sl.interposer.dll", "sl.common.dll", "sl.dlss.dll", "nvngx_dlss.dll")
@@ -98,7 +103,7 @@ def check_fetch(scratch):
 def draw_state(exe, scratch, name, home_files, screen, gpus, size="1100x2600", script=None):
     """One offscreen picture of `screen` with a data home holding `home_files` ({name: text}); returns the hits."""
     run = os.path.join(scratch, "ui-" + name)
-    env = lh.scratch_env(run, SA_GRAPHICS_GPUS=gpus)
+    env = lh.scratch_env(run, SA_GRAPHICS_GPUS=gpus, **PREVIEW)
     home = env["SA_HOME"]
     for n, text in home_files.items():
         with open(os.path.join(home, n), "w", encoding="utf-8") as f:
@@ -112,34 +117,36 @@ def draw_state(exe, scratch, name, home_files, screen, gpus, size="1100x2600", s
     return lh.read_hits(hits) if os.path.isfile(hits) else []
 
 
+def has_renderer(hits):
+    """the Renderer choice's two rows (Setup's build step and Settings share one function)"""
+    return {"#gfx-renderer-d3d11", "#gfx-renderer-vulkan"} <= labels(hits)
+
+
 def labels(hits):
     """the shown labels and the widgets' paths (a segmented control's options sit under its id)"""
     return {lh.shown(h.label) for h in hits} | {h.path for h in hits}
 
 
 def ui(exe, scratch):
-    if os.name != "nt":
-        print("[skip] the Graphics block is Windows only: no pictures here")
-        return
     if not os.path.isfile(exe):
         print("[skip] no launcher at %s: only the model and the fetch ran" % exe)
         return
     rtx = "10de:NVIDIA GeForce RTX 5090 Laptop GPU;8086:Intel(R) Graphics"
     dlls = {d: "MZ" for d in DLLS}
-    ready = dict(dlls, **{"sa.exe": "MZ", "build_info.json": '{"rhi_vulkan": true, "streamline": true}',
+    ready = dict(dlls, **{EXE: "MZ", "build_info.json": '{"rhi_vulkan": true, "streamline": true}',
                           "sa.ini": "defaults.version=4\ndisplay.renderer=1\ndisplay.upscaler=10\n"})
     h = draw_state(exe, scratch, "settings-ready", ready, "sheet:settings", rtx)
     have = labels(h)
-    check({"#gfx-renderer", "#gfx-upscaler"} <= have, "ready: the Renderer and Upscaler rows")
+    check({"#gfx-renderer-d3d11", "#gfx-renderer-vulkan", "#gfx-upscaler"} <= have, "ready: the Renderer and Upscaler rows")
     check("Get DLSS files..." not in have, "ready: no Get button")
     d3d = dict(ready, **{"sa.ini": "defaults.version=4\ndisplay.upscaler=10\n"})
     h = draw_state(exe, scratch, "settings-d3d11", d3d, "sheet:settings", rtx)
     check("Use Vulkan" in labels(h), "DLSS chosen on D3D11: a Use Vulkan button")
-    nobuild = {"sa.exe": "MZ", "build_info.json": '{"rhi_vulkan": true, "streamline": false}', "sa.ini": "defaults.version=4\n"}
+    nobuild = {EXE: "MZ", "build_info.json": '{"rhi_vulkan": true, "streamline": false}', "sa.ini": "defaults.version=4\n"}
     h = draw_state(exe, scratch, "settings-nobuild", nobuild, "sheet:settings", rtx)
     check("DLSS" not in [lh.shown(x.label) for x in h if x.path == "#gfx-upscaler"], "built without SA_STREAMLINE: no DLSS upscaler")
     # DLSS built in, the DLLs not next to the game: Get DLSS files... (with or without the SDK in deps-nvidia/)
-    missing = {"sa.exe": "MZ", "build_info.json": '{"rhi_vulkan": true, "streamline": true}', "sa.ini": "defaults.version=4\n"}
+    missing = {EXE: "MZ", "build_info.json": '{"rhi_vulkan": true, "streamline": true}', "sa.ini": "defaults.version=4\n"}
     h = draw_state(exe, scratch, "settings-missing", missing, "sheet:settings", rtx)
     get = lh.find_hit(h, "Get DLSS files...")
     check(get is not None, "DLSS files missing: Get DLSS files...")
@@ -150,9 +157,25 @@ def ui(exe, scratch):
         check({"Read NVIDIA's DLSS licence", "Read Streamline's licence", "Accept and download (276 MB)",
                "Have the file? Install manually"} <= have, "the panel: both licences, Accept and download, the manual way")
     h = draw_state(exe, scratch, "settings-intel", ready, "sheet:settings", "8086:Intel(R) UHD Graphics 770")
-    check("Get DLSS files..." not in labels(h) and "#gfx-renderer" in labels(h), "no RTX card: the renderer row, no Get button")
+    check("Get DLSS files..." not in labels(h) and has_renderer(h), "no RTX card: the renderer row, no Get button")
     h = draw_state(exe, scratch, "setup-game", missing, "setup:game", rtx, size="1100x1100")
     check("Get DLSS files..." in labels(h), "Setup's build step: the optional DLSS row with Get DLSS files...")
+    check(has_renderer(h), "Setup's build step: the Renderer choice, above the DLSS row")
+    # the Renderer choice: Vulkan chosen on a build without it -> Settings offers the build, Setup leaves it to its own button
+    novk = {EXE: "MZ", "build_info.json": '{"rhi_vulkan": false, "streamline": false}',
+            "sa.ini": "defaults.version=5\ndisplay.renderer=1\n"}
+    h = draw_state(exe, scratch, "settings-novulkan", novk, "sheet:settings", rtx)
+    check(has_renderer(h) and "Build with Vulkan" in labels(h), "Vulkan chosen, build without it: Settings has Build with Vulkan")
+    h = draw_state(exe, scratch, "setup-novulkan", novk, "setup:game", rtx, size="1100x1300")
+    check(has_renderer(h) and "Build with Vulkan" not in labels(h), "... Setup shows the choice, not a second build button")
+    h = draw_state(exe, scratch, "settings-novulkan-d3d11", dict(novk, **{"sa.ini": "defaults.version=5\n"}), "sheet:settings", rtx)
+    check(has_renderer(h) and "Build with Vulkan" not in labels(h), "Direct3D 11 chosen: nothing to build")
+    h = draw_state(exe, scratch, "settings-vulkan-built", dict(novk, **{"build_info.json": '{"rhi_vulkan": true}'}), "sheet:settings", rtx)
+    check("Build with Vulkan" not in labels(h), "Vulkan in the build: nothing to build")
+    h = draw_state(exe, scratch, "setup-first", {"sa.ini": "iso=x\n"}, "setup:game", rtx, size="1100x1300")
+    check(has_renderer(h), "before the first build (no game yet): the Renderer choice is there")
+    h = draw_state(exe, scratch, "settings-nodriver", novk, "sheet:settings", "none", )
+    check(has_renderer(h), "no graphics card at all: the Renderer row still draws")
 
 
 def main():

@@ -2,6 +2,7 @@
 
 #include "core/files.h"
 #include "core/text.h"
+#include "util/u8path.h" // u8 / pathOf: a path as UTF-8 text and back
 
 #include <algorithm>
 #include <cctype>
@@ -89,7 +90,7 @@ namespace launcher::modlog
         o << "Started:   " << core::localTime(now, "%Y-%m-%d %H:%M:%S") << "\n";
         o << "Launcher:  " << launcherVersion << "\n";
         o << "Source:    " << sourceVersion << "\n";
-        o << "Mods dir:  " << modsFolder.string() << "\n";
+        o << "Mods dir:  " << sa_util::u8(modsFolder) << "\n";
         o << "Command:   " << gameCommand << "\n\n";
 
         struct Row
@@ -108,8 +109,8 @@ namespace launcher::modlog
                 flags += " conflicts with " + std::to_string(m["conflicts"].size());
             if (m["wants_script"].boolean())
                 flags += m["allowed"].str().empty() ? " script (not allowed yet)" : " script (allowed)";
-            if (m["unsupported"].num() > 0)
-                flags += " " + std::to_string(int(m["unsupported"].num())) + " unsupported file(s)";
+            if (const std::string chip = m["chip"].str(); !chip.empty() && chip != "works" && chip != "off")
+                flags += " " + chip + " (" + m["why"].str() + ")"; // keys of src/game/sa_mod_status.h
             Row row{m["name"].str(), int(m["priority"].num(50)), flags};
             (m["enabled"].boolean() ? on : off).push_back(row);
         }
@@ -120,7 +121,7 @@ namespace launcher::modlog
             std::error_code lec;
             for (fs::directory_iterator it(modsFolder, lec), end; !lec && it != end; it.increment(lec))
             {
-                const std::string name = it->path().filename().string();
+                const std::string name = sa_util::u8(it->path().filename());
                 if (it->is_directory(lec) && !name.empty() && name[0] != '.' && name[0] != '_')
                     folders.push_back(name);
             }
@@ -176,7 +177,7 @@ namespace launcher::modlog
             }
         }
         std::ostringstream o;
-        o << "\n--- the game's lines about mods, scripts, faults and crashes (" << gameOutput.filename().string() << ") ---\n";
+        o << "\n--- the game's lines about mods, scripts, faults and crashes (" << sa_util::u8(gameOutput.filename()) << ") ---\n";
         std::string last;
         int repeats = 0, shown = 0, skipped = 0;
         auto flush = [&] {
@@ -231,7 +232,7 @@ namespace launcher::modlog
         std::error_code ec;
         for (const auto &e : fs::directory_iterator(dir, ec))
         {
-            const std::string n = e.path().filename().string();
+            const std::string n = sa_util::u8(e.path().filename());
             if (!e.is_regular_file(ec) || n.rfind("boot-", 0) != 0 || e.path().extension() != ".log")
                 continue;
             Entry en;

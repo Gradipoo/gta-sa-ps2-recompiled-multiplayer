@@ -46,7 +46,7 @@ function(sa_shader source entry profile name header)
         endif()
         add_custom_command(
             OUTPUT "${out}"
-            COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_SOURCE_DIR}/tools/hlsl_dxbc.py" --profile ${profile}
+            COMMAND "${Python3_EXECUTABLE}" -I -X utf8 "${CMAKE_SOURCE_DIR}/tools/hlsl_dxbc.py" --profile ${profile}
                     --entry ${entry} --name ${name} --out "${out}" ${defines} ${check} "${src}"
             DEPENDS "${src}" "${CMAKE_SOURCE_DIR}/tools/hlsl_dxbc.py"
             COMMENT "hlsl_dxbc ${source} ${entry}"
@@ -67,7 +67,7 @@ function(sa_shader source entry profile name header)
         endforeach()
         add_custom_command(
             OUTPUT "${out}"
-            COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_SOURCE_DIR}/tools/hlsl_spirv.py" --glslang "${SA_GLSLANG}"
+            COMMAND "${Python3_EXECUTABLE}" -I -X utf8 "${CMAKE_SOURCE_DIR}/tools/hlsl_spirv.py" --glslang "${SA_GLSLANG}"
                     --stage ${stage} --entry ${entry} --name ${name}_spv --out "${out}" ${defines} "${src}"
             DEPENDS "${src}" "${CMAKE_SOURCE_DIR}/tools/hlsl_spirv.py"
             COMMENT "glslang ${source} ${entry}"
@@ -88,7 +88,7 @@ function(sa_shader source entry profile name header)
         endforeach()
         add_custom_command(
             OUTPUT "${out}"
-            COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_SOURCE_DIR}/tools/hlsl_msl.py" --glslang "${SA_GLSLANG}"
+            COMMAND "${Python3_EXECUTABLE}" -I -X utf8 "${CMAKE_SOURCE_DIR}/tools/hlsl_msl.py" --glslang "${SA_GLSLANG}"
                     --spirv-cross "${SA_SPIRV_CROSS}" --stage ${stage} --entry ${entry} --name ${name}_msl --out "${out}"
                     ${defines} "${src}"
             DEPENDS "${src}" "${CMAKE_SOURCE_DIR}/tools/hlsl_msl.py" "${CMAKE_SOURCE_DIR}/tools/hlsl_spirv.py"
@@ -152,14 +152,19 @@ sa_shader(shaders/upscale.hlsl ps_rcas ps_5_0 kUpscaleRcasPS upscale_rcas_ps.h)
 if((SA_STREAMLINE AND WIN32) OR SA_RHI_METAL)
     sa_shader(shaders/upscale.hlsl ps_hud ps_5_0 kUpscaleHudPS upscale_hud_ps.h)
 endif()
+# [sa] the CRT filter (render/crt.cpp)
+sa_shader(shaders/crt.hlsl vs_main vs_5_0 kCrtVS crt_vs.h)
+sa_shader(shaders/crt.hlsl ps_main ps_5_0 kCrtPS crt_ps.h)
 sa_shader(shaders/ui.hlsl vs_main vs_5_0 kUiVS ui_vs.h)
 sa_shader(shaders/ui.hlsl ps_main ps_5_0 kUiPS ui_ps.h)
 
 add_library(sa_render STATIC
     presenter.cpp
+    second_screen.cpp
     gs_shaders.cpp
     upscaler.cpp
     upscale_shaders.cpp
+    crt.cpp
     ui_renderer.cpp
     ${SA_SHADER_HEADERS}
 )
@@ -169,7 +174,7 @@ target_link_libraries(sa_render PUBLIC sa_rhi sa_platform imgui)
 # Every shader above (and the launcher's) for every backend this machine can compile, validated (docs/SHADERS.md):
 # `cmake --build <dir> --target sa_shaders_check`. Not part of `all`; the merge gate "shaders" runs the same.
 add_custom_target(sa_shaders_check
-    COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_SOURCE_DIR}/tools/shaderc.py" --check
+    COMMAND "${Python3_EXECUTABLE}" -I -X utf8 "${CMAKE_SOURCE_DIR}/tools/shaderc.py" --check
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     COMMENT "shaderc --check"
     VERBATIM)

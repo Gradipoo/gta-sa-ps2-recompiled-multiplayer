@@ -58,14 +58,24 @@ namespace gtasa::trainer
     using GuestStepFn = std::function<GuestStep(uint32_t scratch, uint32_t v0, int stage)>;
     bool guestAvailable();                 // the trainer hook is installed (SA_TRAINER=0 turns it off)
     uint8_t *guestRam();                   // guest RAM base, PS2_RAM_SIZE bytes (null when not installed)
-    bool postGuest(GuestStepFn step);      // false: not installed or the queue is full
+    // false: not installed or the queue is full. changesGame: the trainer's own world actions pass true (they lock the achievements
+    // session, docs/ACHIEVEMENTS.md); Lua, CLEO, the mod pages and the other host modules post with the default (not wired yet).
+    bool postGuest(GuestStepFn step, bool changesGame = false);
 
     // [sa] M3 (mod scripts, sa_lua.h): `fn` runs on the game thread once per game frame, before the job queue is drained (jobs it
     // posts run in the same frame). showToast: a toast at the right edge regardless of the trainer's toast setting.
     void addFrameCallback(std::function<void()> fn);
     void showToast(const std::string &text);
     void showToast(const std::string &text, float seconds); // [sa] shown for `seconds` (longer prompts)
+    int modelOfWeapon(int type); // the model a weapon type (eWeaponType) is held with, 0 for none: to request it before it is given
     bool playerReady(); // the player ped exists (in game, not loading)
+    // [sa] Achievement pop-ups (ui/achievement_card.h): a frontend sound of the game's own menu bank through the trainer beep's path
+    // (a game-thread job; not without a player ped); true when it was sent. And: the game's picture is hidden by a full-screen menu,
+    // a loading screen / the title or a fade to black (the pop-ups wait). False without the hook (SA_TRAINER=0).
+    bool playFrontendSound(int event);
+    bool pictureCovered();
+    // The toasts' stack as drawn last frame (screen pixels), false when none is shown.
+    bool toastRect(float &l, float &t, float &r, float &b);
 
     // [sa] An upright entity matrix facing the unit forward vector (fx, fy, 0): writes the right, forward, up rows (0x10 apart)
     // of the CMatrix at `m` through the caller's float writer `wrf(addr, value)`, row by row. The position (+0x30) is untouched.

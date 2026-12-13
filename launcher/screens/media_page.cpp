@@ -5,6 +5,7 @@
 #include "shell.h"
 
 #include "core/i18n.h"
+#include "game/sa_toolkeys_core.h"
 #include "core/png.h"
 #include "model/media.h"
 #include "model/os.h"
@@ -207,10 +208,10 @@ namespace screens
                 const char *label;
                 fs::path path;
             };
-            const Place places[] = {{TR_NOOP("Screenshots (F8)"), g.roots.screenshots},
+            const Place places[] = {{TR_NOOP("Screenshots"), g.roots.screenshots},
                                     {TR_NOOP("Photos (camera)"), g.roots.photos},
-                                    {TR_NOOP("Videos (F12)"), g.roots.recordings},
-                                    {TR_NOOP("Bug captures (F9)"), g.roots.captures}};
+                                    {TR_NOOP("Videos"), g.roots.recordings},
+                                    {TR_NOOP("Bug captures"), g.roots.captures}};
             constexpr size_t kPhotos = 1; // made when it is opened: the game writes it only once a photo is taken
             const float lineH = px(theme::tap(34));
             std::vector<float> widths;
@@ -435,7 +436,7 @@ namespace screens
             ui::card(box);
             drawIcon(kFontIcons, px(24), box.x + px(34), box.cy(), theme::kFaint, theme::icon::kOpenFile);
             ui::paragraph(kFontBody, px(theme::bodyText()), {box.x + px(66), box.y + px(16), box.w - px(82), 0}, theme::kDim,
-                          g.items.empty() ? tr("Nothing yet. In the game, press F8 for a screenshot or F12 for a video.")
+                          g.items.empty() ? trf("Nothing yet. In the game, {0} takes a screenshot and {1} records a video.", {app.toolKeyOrTrainer(int(gtasa::toolkeys::Tool::Screenshot)), app.toolKeyOrTrainer(int(gtasa::toolkeys::Tool::Record))})
                                           : tr("Nothing of this kind yet."));
             y += box.h + px(10);
         }
@@ -513,7 +514,7 @@ namespace screens
             ui::label(kFontBody, px(theme::smallText()), {pic.x + px(12), pic.cy() + px(8), pic.w - px(24), px(20)}, theme::kDim,
                       tr("No pictures yet"), ui::Align::Centre);
             ui::label(kFontBody, px(theme::smallText()), {pic.x, card.bottom() - px(36), pic.w, px(24)}, theme::kFaint,
-                      tr("Ctrl+Shift+F8 in the game takes a screenshot"));
+                      trf("{0} in the game takes a screenshot", {app.toolKeyOrTrainer(int(gtasa::toolkeys::Tool::Screenshot))}));
             gal = Gallery{};
         }
         else
@@ -587,7 +588,7 @@ namespace screens
         }
         if (in.hovered)
             ui::setCursor(platform::Cursor::Hand);
-        ui::tooltip(ui::id("#gallery-tile"), box, tr("Screenshots, photos, videos and bug captures: open the Media page"));
+        ui::tooltip(ui::id("#gallery-tile"), box, tr("Open the Media page"));
         if (w.focus > 0.01f)
             outline(card.inset(-px(3)), withAlpha(theme::kPink, w.focus), px(2), px(theme::kRadius + 3));
         if (in.clicked)

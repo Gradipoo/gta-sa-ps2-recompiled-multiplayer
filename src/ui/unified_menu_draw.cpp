@@ -1,6 +1,7 @@
 // See unified_menu.h.
 #include "ui/unified_menu.h"
 
+#include "ui/gametext.h"
 #include "ui/menu_fit.h" // [sa] fitted width, bottom sheet, help panel switch (docs/UX_MENUS.md)
 #include "platform/platform.h"
 #include "settings/settings.h"
@@ -256,11 +257,11 @@ namespace ui::unified
         const float keysH = keys.empty() ? 0.0f : prompts::linesHeight(prompts::lineCount(keys, sm, keysW), sm);
         const float bodyFs = theme::snap(fs * 0.92f);
         const float wrapW = std::max(1.0f, w - pad * 2.0f);
-        const float titleH = title.empty() ? tfs * 1.2f : font->CalcTextSizeA(tfs, 1e9f, wrapW, title.c_str()).y;
+        const float titleH = title.empty() ? tfs * 1.2f : font->CalcTextSizeA(tfs, 1e9f, wrapW, gametext::tr(title).c_str()).y;
         const float titleStep = titleH + tfs * 0.35f;
         const float headerUsed = headH + fs * 0.5f + titleStep + (value.empty() ? 0.0f : sm * 1.6f);
         const float footerUsed = pad + keysH + (keys.empty() ? 0.0f : fs * 0.5f);
-        const float needBodyH = body.empty() ? 0.0f : font->CalcTextSizeA(bodyFs, 1e9f, wrapW, body.c_str()).y;
+        const float needBodyH = body.empty() ? 0.0f : font->CalcTextSizeA(bodyFs, 1e9f, wrapW, gametext::tr(body).c_str()).y;
         const float maxH = std::max(h, m.y1 - (m.y1 - m.y0) * 0.035f - y0);
         h = std::min(maxH, std::max(h, headerUsed + needBodyH + footerUsed + fs * 0.3f));
         theme::panel(dl, x0, y0, x0 + w, y0 + h, headH, std::max(0.4f, alpha + 0.06f));

@@ -11,6 +11,8 @@
 //     entries, one file's size and the total; nothing is written outside <mods>/.staging until the layout is known, then each
 //     mod folder is moved into place with one rename (a failure undoes the folders already moved); an existing folder is never
 //     overwritten (a second "foo" becomes "foo-2"); the mods folder's own files (modmanager.ini, mods.ini) are never touched.
+//     A .7z / .rar gets the same checks: a phone reads it with the built-in reader (src/util/unarc.h), a computer with an installed
+//     unpacker (sa_mod_external.h) or, without one, the same reader.
 //   - native code refused: .so .dex .apk .jar .dylib .oat ... and any file whose first bytes are an ELF / Mach-O / DEX / Java
 //     class header refuse the install. PC programs and plug-ins (.asi .dll .exe .cleo .bat ...) are not written (skipped,
 //     counted in `notes`), as the game's installer does.
@@ -19,11 +21,14 @@
 //   - a single CLEO script (.cs .csa .csi .cs3 .cs4 .cm) becomes a mod of its own with the script in its cleo/ folder.
 #pragma once
 
+#include "game/sa_mod_external.h" // modext::Listed
 #include "game/sa_mod_limits.h" // the size rules
+#include "util/unarc.h" // the built-in .7z / .rar reader
 
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <istream>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -33,9 +38,9 @@ namespace gtasa::modinstall
 {
     struct Limits
     {
-        size_t maxEntries = 20000;                       // files in one zip / folder
-        uint64_t maxFileBytes = kMaxFileBytes;           // one file
-        uint64_t maxTotalBytes = kMaxTotalBytes;         // everything one install unpacks (a folder: Options::allowBig)
+        size_t maxEntries = kMaxFiles;                   // files in one zip / folder
+        uint64_t maxFileBytes = kMaxFileInstalled;       // one file
+        uint64_t maxTotalBytes = kMaxTotalBytes;         // everything one install unpacks (more: Options::allowBig)
         uint64_t maxImgArchived = kMaxImgArchived;       // an .img out of an archive
         uint64_t maxImgFolder = kMaxImgFolder;           // an .img in a folder
     };
@@ -43,15 +48,47 @@ namespace gtasa::modinstall
     // Raw deflate of `size` bytes into `out` (at most `limit` bytes). The game passes platform::inflate; the Android library
     // and the desktop test pass the zlib one of sa_mod_install_zlib.h.
     using Inflater = std::function<bool(const uint8_t *data, size_t size, size_t limit, std::vector<uint8_t> &out)>;
+    // The same in pieces, for an entry of gigabytes (sa_mod_install_zlib.h, src/util/zip.h StreamInflater). Without one every entry
+    // is unpacked in memory, and none over Limits::maxFileBytes is taken.
+    using StreamInflater = std::function<bool(std::istream &in, uint64_t csize, uint64_t usize, const std::function<bool(const uint8_t *, size_t)> &sink)>;
+
+    // [sa] Where an install is: for a launcher's progress bar (stage: check, space, unpack, sort, finish). Returning false from the
+    // callback is Cancel: the install stops, undoes what it moved and answers "cancelled". Same numbers as tools/mods.py's @sa events.
+    struct Progress
+    {
+        std::string stage;
+        uint64_t bytesDone = 0, bytesTotal = 0;
+        int modsDone = 0, modsTotal = 0;
+        std::string mod; // the part being written or moved
+    };
+    // [sa] What a mod pack's recipe adds (docs/MOD_PACKS.md; tools/mods.py --pack-id --pack-name --pack-version --leave-off --priority)
+    struct PackOptions
+    {
+        std::string id, name, version;
+        std::vector<std::string> leaveOff;                    // parts installed but switched off (new ones only)
+        std::vector<std::pair<std::string, int>> priority;    // PART -> load priority 0-100
+        std::vector<std::string> skip;                        // parts of a PC game folder the player left out: the folder's name holds this
+        std::vector<std::string> replace;                     // mods of other packs with this in their name are set aside when this install brings one
+    };
+    // what a whole PC game folder left out: "models/", 4000 files, the bytes, why
+    struct LeftOut
+    {
+        std::string what;
+        uint64_t files = 0, bytes = 0;
+        std::string why;
+    };
 
     struct Options
     {
         Limits limits;
         bool onePack = false;     // keep a pack (sub folders that each hold mod files) together as one mod
-        bool allowBig = false;    // a folder over maxTotalBytes: the person said yes (else Result::askBig)
+        bool allowBig = false;    // a zip or folder over maxTotalBytes: the person said yes (else Result::askBig)
         bool fromInbox = false;   // `source` is an item of `modsRoot`/_install: a folder is read there, without a copy in between
         std::string sourceName;   // the name the user picked ("cool_car.zip"); default: the source's file name
         Inflater inflate;         // needed for deflated zip entries
+        StreamInflater inflateStream; // ... of any size; null: only in memory
+        std::function<bool(const Progress &)> progress; // null: no progress; false returned: Cancel
+        PackOptions pack;
     };
 
     struct Result
@@ -60,12 +97,32 @@ namespace gtasa::modinstall
         std::string message;            // one or two plain sentences for the user
         std::vector<std::string> mods;  // folder names created under the mods folder
         std::vector<std::string> notes; // what was skipped on the way ("2 PC plugin / program files not installed")
-        bool askBig = false;            // nothing was done: the folder is over the limit, `message` asks; again with allowBig
+        bool askBig = false;            // nothing was done: the zip or folder is over the limit, `message` asks; again with allowBig
+        std::vector<LeftOut> left;      // a whole PC game folder: what was left out
+        std::vector<std::string> leftOff, replaced; // parts switched off at first; older parts of the same pack set aside
+        std::string pack;               // the group name the parts carry (pack=)
     };
+    inline Result failedResult(std::string message)
+    {
+        Result r;
+        r.message = std::move(message);
+        return r;
+    }
 
     // Installs a .zip, a folder or a single mod file into `modsRoot` (created when missing). Blocking (call it off the UI
     // thread); thread-safe for different sources. Never throws.
     Result install(const std::filesystem::path &source, const std::filesystem::path &modsRoot, const Options &options);
+
+    // After an install that was stopped (killed, crashed, the power went). Before all its mods were in place it is undone: the new
+    // ones go, the older parts of the pack come back. Once they were (the journal says "committed") only the rest of the work is done
+    // and no mod is ever removed. The staging folder goes, so never call it while an install runs. The same journal file and rules as
+    // tools/mods.py recover (tools/mods_crash_check.py stops both at every step). True: something was done. `clear` false: a file in
+    // use is in the way, the next call goes on from there.
+    bool recover(const std::filesystem::path &modsRoot, bool &clear);
+    // Moves `from` to <beside the mods folder>/mods-removed/NAME (made now; "NAME-2" when taken), also to another volume. Empty and
+    // `error` when it cannot.
+    std::filesystem::path moveToRemoved(const std::filesystem::path &modsRoot, const std::filesystem::path &from, const std::string &name, std::string &error);
+    std::string removedStamp(); // "20261213-101500": what the folders in mods-removed end with
 
     // What a launcher lists. `summary` is ready to show: "models, data · 12 files · 3.4 MB".
     struct ModEntry
@@ -116,7 +173,9 @@ namespace gtasa::modinstall
     void inboxMarkFailed(const std::filesystem::path &modsRoot, const std::filesystem::path &item, const std::string &reason);
     std::string inboxFailure(const std::filesystem::path &modsRoot, const std::filesystem::path &item); // "": none recorded
     void inboxForget(const std::filesystem::path &modsRoot, const std::string &name);
-    // the installer's message means this device has nothing that can unpack that archive (a RAR filter, no library)
+    // What the built-in .7z / .rar reader's answer means for the person, with what to do about it
+    std::string unpackProblem(const sa_util::unarc::Status &status);
+    // the installer's message means that archive cannot be unpacked here, whole as it is (a password, one part of several, an odd method)
     bool cannotUnpackHere(const std::string &message);
     // one line for the game's toast (about 120 characters at most)
     std::string failureToast(const std::string &name, const std::string &message);
@@ -170,11 +229,16 @@ namespace gtasa::modinstall
         std::function<bool(const std::filesystem::path &)> useful; // a mod file (models, data, scripts ...)
         std::function<bool(const std::filesystem::path &)> image;  // a picture (next to mod files it does not make a folder a mod)
         std::function<bool(const std::string &)> gameTree;         // a lower-case folder name of the game's tree (models, data ...)
+        bool gameFolder = false; // [sa] modloader/ and CLEO/ side by side (a whole PC game folder reduced to its mods): one mod per
+                                 // modloader/ folder, CLEO/ one more and one per script set in it (the set's folder is moved
+                                 // next to CLEO/), priorities from modloader.ini (the in-game installer leaves it off)
     };
     struct LayoutMod
     {
         std::filesystem::path dir; // the folder below staging that becomes the mod
         std::string name, pack, title;
+        int rank = -1;               // modloader.ini's priority for it (0-100), -1: none
+        bool gameFolderPart = false; // came out of a whole PC game folder (its pack= is the file's name unless the recipe names it)
     };
     // The mods in the unpacked tree `staging`: wrapper folders (a single top folder, "GTA San Andreas/", "modloader/") are
     // stripped; a "modloader/" folder holds one mod per sub folder; a folder whose sub folders each hold mod files is a pack,
@@ -182,6 +246,27 @@ namespace gtasa::modinstall
     // folders or loose files make one mod named after the wrapper folder or `fallback`. Empty: no mod files.
     std::vector<LayoutMod> planLayout(const std::filesystem::path &staging, const std::string &fallback, bool onePack, const LayoutRules &rules,
                                       std::string &packNote);
+    // Is this list of relative paths (a zip's entries, a folder's files) a whole PC game folder holding modloader/? (the game's own
+    // folders or an .exe next to it, at the top or one or two wrapper folders down; the rule the installer uses, so a recipe's
+    // "game_folder" recognition agrees with what the install then does)
+    bool isGameFolder(const std::vector<std::string> &relPaths);
+    // What an install would take out of a whole PC game folder (a zip's entries or a folder's files with their sizes): one line per
+    // part of modloader/ (its folder's name) and one for CLEO/, with what it takes on the disk. `fits` false: too big for this device.
+    // Empty when the list is not a PC game folder. For a page that says the size and offers to leave a part out (PackOptions::skip).
+    struct GamePart
+    {
+        std::string name; // "RoSA Project Evolved v1.2", "CLEO"
+        uint64_t files = 0, bytes = 0;
+        bool fits = true;
+    };
+    std::vector<GamePart> gameFolderParts(const std::vector<std::pair<std::string, uint64_t>> &files, bool archived);
+    // What an install of this .zip or folder would write (of a whole PC game folder: its mods only); 0 when it cannot be read. To ask
+    // about a big one (bigQuestion) before any of several sources is installed.
+    uint64_t installBytes(const std::filesystem::path &source);
+    // What is in a .7z / .rar: by an unpacker installed on this computer, else by the built-in reader (src/util/unarc.h). Folders are left
+    // out; the names are as the archive has them. `scratch`: a folder for a tool's output, else the system's. false: nothing can read it,
+    // and `why` says what is wrong with it.
+    bool packedFiles(const std::filesystem::path &archive, std::vector<modext::Listed> &files, const std::filesystem::path &scratch, std::string *why);
     // a folder's entries, sorted (empty when it can't be read)
     std::vector<std::filesystem::path> children(const std::filesystem::path &dir);
     // `key=value` lines appended to the mod folder's mod.ini (pairs with an empty value are left out)
@@ -195,6 +280,10 @@ namespace gtasa::modinstall
     bool isDisc(const std::string &ext);
     bool isData(const std::string &ext);
     bool isAudio(const std::string &ext);
+    // a file that makes a folder a mod (a model, data, a script, an .img ...; not a picture), by its path in an archive
+    bool isModFile(const std::string &rel);
+    // a folder of the game's own tree by its lower-case name ("models", "data"): inside a mod, never a mod of its own
+    bool isGameTreeFolder(const std::string &lowerName);
     // a download site's id taken off the front of a file name: "1294601349_tvr_sagaris", "nJ9zJv3m_Tofas_2007" -> the rest
     std::string withoutSiteId(const std::string &stem);
     // "PC plugin / program", "native code", "system file", "other file type" ... or "" for a file that is written.

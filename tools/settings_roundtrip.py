@@ -48,7 +48,7 @@ PAGES = ["off", "perf", "target", "info", "boxes"]
 # off ("frame generation on: frame interpolation off"). The round trip drives Frame interpolation; Frame generation is covered
 # (chosen in sa.ini, exclusive both ways) by tools/framegen_check.py.
 EXCLUSIVE_LEFT_OUT = {"display.framegen"}
-TRANSIENT = {"debug.overlay_page"}  # never saved or loaded (Spec.transient); driven in its own step
+TRANSIENT = {"debug.overlay_page", "graphics.look"}  # never saved or loaded (Spec.transient); overlay_page is driven in its own step, the look in tools/look_check.py
 DEFAULTS_VERSION = 5  # the mark this build writes (settings::profiles::kDefaultsVersion, src/settings/profiles.h)
 
 

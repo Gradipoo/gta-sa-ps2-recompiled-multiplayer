@@ -13,6 +13,7 @@
 // then reports .cs files as before: not loaded).
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -37,6 +38,27 @@ namespace gtasa::cleo
     std::vector<std::string> runningScripts();
     // [sa] "mod/file: reason" (mod / file lower case) of every script stopped by an error, for the Mods tab. Any thread.
     std::vector<std::string> stoppedScripts();
+    // [sa] every started script of the enabled mods and what became of it ("Does this mod work?", sa_mod_results.h). Any thread;
+    // scriptStatesRevision() changes with the list.
+    struct ScriptState
+    {
+        enum State
+        {
+            Runs,        // running, or it ended by itself / was ended by the player
+            NeedsAccess, // it writes the game's script variables and the mod may not
+            Cannot,      // soon after its start it reached something only the PC game has
+            Stopped      // a fault, or such a command after it had run for a while
+        };
+        std::string mod, rel;
+        State state = Runs;
+        std::string why;
+        bool operator==(const ScriptState &o) const { return mod == o.mod && rel == o.rel && state == o.state && why == o.why; }
+    };
+    std::vector<ScriptState> scriptStates();
+    uint64_t scriptStatesRevision();
     bool menuEnabled(); // the trainer menu's CLEO tab is on (SA_CLEO_MENU is not 0)
+
+    // [sa] names (or ids) of the commands a script file needs that this version does not run, in file order, each once. Any thread.
+    std::vector<std::string> missingCommands(const std::vector<uint8_t> &image);
 
 }

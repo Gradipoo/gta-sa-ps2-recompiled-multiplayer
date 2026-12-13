@@ -48,9 +48,8 @@ namespace gtasa::heathaze
     void registerSettings()
     {
         const settings::Rows imageEffects{"Image", "Effects"}; // util/settings_rows.h
-        imageEffects.choice("graphics.heat_haze", "Heat haze",
-                            "The shimmer on hot afternoons.",
-                            {{"Off", 0}, {"On (as the game)", 1}}, 1, "SA_HEAT_HAZE", [](int v) { setHazeMode(v); });
+        imageEffects.lookRow("graphics.heat_haze", "Heat haze", "The shimmer on hot afternoons.",
+                             {{"Off", 0}, {"On (as the game)", 1}}, [](int v) { setHazeMode(v); });
         setHazeMode(1); // before the settings are applied: the default
     }
 

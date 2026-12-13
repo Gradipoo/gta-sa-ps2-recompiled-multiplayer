@@ -50,6 +50,41 @@ int main()
     expect("", 0, kBalanced); // unknown: the middle
     expect("Some New GPU", 0, kBalanced);
 
+    // the "probably very slow" note: only GPU classes known to be low end, never the memory, software or unknown names
+    auto lowEnd = [](const char *gpu, bool want) {
+        const bool ok = isKnownLowEndGpu(gpu) == want;
+        std::printf("%s low-end %-32s -> %s%s\n", ok ? "ok  " : "FAIL", gpu[0] ? gpu : "(empty)", isKnownLowEndGpu(gpu) ? "yes" : "no",
+                    ok ? "" : ", wrong");
+        g_failed += ok ? 0 : 1;
+    };
+    lowEnd("Mali-G52 MC2", true);       // the reported phone
+    lowEnd("Mali-G52", true);
+    lowEnd("Mali-G31", true);
+    lowEnd("Mali-G57 MC2", true);
+    lowEnd("Adreno (TM) 610", true);
+    lowEnd("Adreno (TM) 619", true);
+    lowEnd("Turnip Adreno (TM) 619", true);
+    lowEnd("Mali-G715", false);
+    lowEnd("Mali-G715-Immortalis MC11", false);
+    lowEnd("Mali-G78 MP24", false);
+    lowEnd("Mali-G77", false);
+    lowEnd("Mali-G68 MC4", false);
+    lowEnd("Mali-T880", false);         // an old Mali: another number, not the G5x
+    lowEnd("Mali-400 MP", false);
+    lowEnd("Mali", false);
+    lowEnd("Adreno (TM) 650", false);
+    lowEnd("Adreno (TM) 640", false);
+    lowEnd("Adreno (TM) 840", false);
+    lowEnd("Adreno", false);
+    lowEnd("PowerVR B-Series BXM-8-256", false); // Battery in recommend, but not a class we call slow
+    lowEnd("SwiftShader Device (Subzero)", false);
+    lowEnd("Apple A15 GPU", false);
+    lowEnd("", false);
+    lowEnd("Some New GPU", false);
+    // a strong GPU with little memory lands on Battery, and is still not "low end"
+    expect("Adreno (TM) 840", 3700, kBattery);
+    lowEnd("Adreno (TM) 840", false);
+
     // every profile sets the same keys (switching leaves nothing of the last one behind), none twice
     std::set<std::string> keys;
     for (const Value &v : values(kBalanced))
@@ -93,6 +128,28 @@ int main()
             std::printf("%s extfg cap %d hide %d -> cap %d touch %d\n", ok ? "ok  " : "FAIL", cap, hide, capGot, touch);
             g_failed += ok ? 0 : 1;
         }
+    // the render scale a new install on a computer starts with (0: Match window)
+    const struct
+    {
+        const char *gpu;
+        uint64_t cardMb;
+        int w, h, want;
+    } starts[] = {
+        {"Apple M5 Pro", 0, 3600, 2260, 4},         {"Apple M5 Pro", 0, 2560, 1600, 0},
+        {"Apple M2", 0, 1920, 1080, 0},             {"Apple M2", 0, 3024, 1964, 3},
+        {"NVIDIA GeForce RTX 4070", 12282, 3840, 2160, 0}, {"NVIDIA GeForce GTX 1060 6GB", 6072, 2560, 1440, 0},
+        {"NVIDIA GeForce RTX 4090", 24564, 7680, 4320, 4}, {"NVIDIA GeForce GTX 1050 Ti", 4018, 3840, 2160, 3},
+        {"NVIDIA GeForce GTX 1050 Ti", 4018, 1920, 1080, 0}, {"Intel(R) UHD Graphics 620", 0, 1920, 1080, 2},
+        {"Intel(R) UHD Graphics 620", 128, 1920, 1080, 2}, {"AMD Custom GPU 0405 (RADV VANGOGH)", 0, 1280, 800, 2},
+        {"AMD Radeon(TM) Graphics", 512, 3840, 2160, 2}, {"", 0, 1920, 1080, 2},
+        {"Apple M5 Pro", 0, 0, 0, 2},
+    };
+    for (const auto &t : starts)
+    {
+        const int got = startScale(t.gpu, t.cardMb, t.w, t.h);
+        std::printf("%s start scale %-36s %5llu MB %dx%d -> %d\n", got == t.want ? "ok  " : "FAIL", t.gpu, static_cast<unsigned long long>(t.cardMb), t.w, t.h, got);
+        g_failed += got == t.want ? 0 : 1;
+    }
     std::printf(g_failed ? "%d failure(s)\n" : "profile check: all passed\n", g_failed);
     return g_failed ? 1 : 0;
 }

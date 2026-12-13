@@ -50,6 +50,7 @@
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "util/atomic_util.h" // [sa] storeZero / atomicMax (the counters of the state line)
 #include "game/sa_drawdist.h"
+#include "game/sa_lodcheck.h" // [sa] `lodcheck`: drawn buildings without ground
 #include "game/sa_hook.h" // [sa] sa_hook::replace
 #include "game/sa_addr.h" // [sa] game addresses (stage 4: the named constants of this file)
 #include "game/sa_guest.h" // guest RAM readers (inSpan / load / store)
@@ -63,6 +64,7 @@
 #include "util/settings_rows.h" // settings::Rows
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
+#include "ui/gametext.h"
 
 #include <algorithm>
 #include <array>
@@ -646,7 +648,7 @@ namespace gtasa::drawdist
             if (!g_loggedBudget && g_gameBudget > 0)
             {
                 g_loggedBudget = true;
-                std::fprintf(stderr, "[sa-drawdist] model memory: %s\n", modelMemoryNote().c_str());
+                std::fprintf(stderr, "[sa-drawdist] model memory: %s\n", ui::gametext::plainText(modelMemoryNote()).c_str());
             }
             return finished;
         }
@@ -961,6 +963,7 @@ namespace gtasa::drawdist
             g_lodMult.store(rdf(kLodDistMult));
             if (g_popOn.load())
                 popFrame();
+            ::gtasa::lodcheck::frame(); // [sa] answers a waiting `lodcheck` from the finished lists
             g_frames.fetch_add(1);
         }
 
@@ -2246,7 +2249,8 @@ namespace gtasa::drawdist
 
     std::string modelMemoryNote()
     {
-        char b[360];
+        char b[360] = "";
+        std::string out;
         const int asked = g_extraMb.load(), cap = ramCapMb();
         const int wanted = std::max(asked, g_autoOn.load() ? g_autoMb.load() : 0);
         const bool running = g_frames.load() > 0 || g_loggedBudget;
@@ -2271,14 +2275,18 @@ namespace gtasa::drawdist
             std::snprintf(b, sizeof b, "Set +%d MB; the game raised it to +%d MB because streaming was memory-bound at this view distance. Budget %.1f MB, %.1f in use.",
                           asked, eff, budget, used);
         else
-            std::snprintf(b, sizeof b, "Using +%d MB. Budget %.1f MB, %.1f in use.", eff, budget, used);
-        std::string out = b;
+        {
+            char total[24], now[24];
+            std::snprintf(total, sizeof total, "%.1f", budget), std::snprintf(now, sizeof now, "%.1f", used);
+            out = ui::gametext::tagged("Using +{0} MB. Budget {1} MB, {2} in use.", {std::to_string(eff), total, now});
+        }
+        out += b;
         if (const double capMb = streamCapMb(); running && capMb > 0.0)
         {
             const int capExtra = static_cast<int>(capMb - g_gameBudget / 1048576.0);
-            char c[160];
-            std::snprintf(c, sizeof c, " The heap holds streaming up to %.1f MB (+%d MB) with %d MB kept free.", capMb, std::max(capExtra, 0), headroomMb());
-            out += c;
+            char most[24];
+            std::snprintf(most, sizeof most, "%.1f", capMb);
+            out += " " + ui::gametext::tagged("The heap holds streaming up to {0} MB (+{1} MB) with {2} MB kept free.", {most, std::to_string(std::max(capExtra, 0)), std::to_string(headroomMb())});
         }
         return out;
     }
@@ -2403,6 +2411,7 @@ namespace gtasa::drawdist
             }
             reply("error no frame within 20 s");
         });
+        ::gtasa::lodcheck::install();
         // streamwhy: what is loaded and why it stays (streamWhy; read on the control thread, works while the game thread is stuck)
         ps2control::addCommand("streamwhy", [](const std::string &, ps2control::Reply reply) { reply(g_ram ? streamWhy() : std::string("error no game yet")); });
         ps2control::addCommand("heapgiveup",[](const std::string &, ps2control::Reply reply) {
@@ -2516,39 +2525,15 @@ namespace gtasa::drawdist
         using settings::Type;
         const std::vector<settings::Choice> choices = settings::distanceSteps("100% (original)");
         const settings::Rows imageDistance{"Image", "Distance"}; // util/settings_rows.h
-        settings::Spec s = imageDistance.spec("graphics.lod_distance", "Detail distance",
-                                              "How far buildings and objects keep full detail. Costs memory.",
-                                              Type::Choice);
-        s.choices = choices;
-#if defined(__ANDROID__) || defined(SA_IOS)
-        s.defaultValue = 100;
-#else
-        s.defaultValue = 125; // [sa] defaults.version 3: a computer starts a little past the PS2 (100 percent)
-        s.legacyDefault = 100;
-        s.changedIn = 3;
-#endif
-        s.env = "SA_LOD_DIST";
-        s.onChange = [](int v) { setLodPercent(v); };
-        settings::add(s);
-
-        s = imageDistance.spec("graphics.view_distance", "View distance",
-                               "How far you can see. Costs frame rate.",
-                               Type::Choice);
-        s.choices = choices;
-#if defined(__ANDROID__) || defined(SA_IOS)
-        s.defaultValue = 100;
-#else
-        s.defaultValue = 125; // [sa] defaults.version 3: a computer starts a little past the PS2 (100 percent)
-        s.legacyDefault = 100;
-        s.changedIn = 3;
-#endif
-        s.env = "SA_VIEW_DIST";
-        s.onChange = [](int v) { setFarPercent(v); };
-        settings::add(s);
+        // [sa] defaults.version 3: a computer starts at 125 percent, a little past the PS2 (settings/look.cpp, the look table)
+        imageDistance.lookRow("graphics.lod_distance", "Detail distance", "How far buildings and objects keep full detail. Costs memory.",
+                              choices, [](int v) { setLodPercent(v); });
+        imageDistance.lookRow("graphics.view_distance", "View distance", "How far you can see. Costs frame rate.",
+                              choices, [](int v) { setFarPercent(v); });
 
         // [sa] default: what the heap has room for (+24 MB with System > Memory and limits > Game memory 64 MB: 8 MB of the 55.3 MB heap stayed
         // free with the budget full, LOD distance 300%, the HD vehicle pack; above +6 MB needs the 64 MB heap)
-        s = imageDistance.spec("graphics.model_memory", "Model memory",
+        settings::Spec s = imageDistance.spec("graphics.model_memory", "Model memory",
                                "Memory for buildings, trees and cars. More means less pop-in.",
                                Type::Choice, limits::defaultExtraModelMemoryMb(), "SA_MODEL_MEM");
         s.choices = {{"Original (PS2)", 0}, {"+2 MB", 2},   {"+4 MB", 4},   {"+6 MB", 6},   {"+8 MB", 8},

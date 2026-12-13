@@ -12,6 +12,8 @@
 // through a pipe, waited for at most a few seconds. Freezes and guest faults are found by the watchdog thread, which
 // writes the whole bundle itself.
 #include "game/sa_diag.h"
+#include "game/sa_screen2.h"
+#include "platform/second_screen.h"
 #include "util/str.h" // sa_util string helpers (trimChars, splitVerb)
 #include "game/sa_addr.h"
 #include "game/sa_guest.h" // [sa] FREEZE: inSpan (the freeze report's stack scan)
@@ -125,7 +127,7 @@ namespace gtasa::diag
         std::string reportWhere()
         {
             const std::string k = toolkeys::toolKeyLabel(toolkeys::Tool::Report);
-            return ui::prompts::reportPageWhere(gtasa::glyphs::active(), k.empty() ? "F5 > Tools" : k);
+            return ui::prompts::reportPageWhere(gtasa::glyphs::active(), k.empty() ? (ui::prompts::trainerMenuOn() ? "F5 > Tools" : "") : k);
         }
 
         constexpr size_t kRingBytes = 4u << 20;      // lines not yet written + the tail for the bundles
@@ -809,7 +811,7 @@ namespace gtasa::diag
 #endif
             for (char **e = env; e && *e; ++e)
                 if (std::strncmp(*e, "SA_", 3) == 0 || std::strncmp(*e, "PS2X_", 5) == 0)
-                    vars.emplace_back(*e);
+                    vars.push_back(sa_env::forReport(*e));
             std::sort(vars.begin(), vars.end());
             std::string s;
             for (const std::string &v : vars)
@@ -901,7 +903,7 @@ namespace gtasa::diag
             h += "gpu: " + (g_gpu.empty() ? std::string("(not known yet)") : g_gpu) + "\n";
             h += "\n" + sa_debug::device::text(); // [sa] the device report: phone, CPU, GPU / driver and its Vulkan table (docs/DEBUGGING.md)
             sa_debug::device::writeJson(u8(g_root / "logs" / "device.json"));
-            h += "\nplugins (report; F10):\n" + health::table();
+            h += "\nplugins (report page):\n" + health::table();
             h += "\nmods:\n" + modsText();
             h += "\n-- log (seconds since the start) ----------------------------------------------\n";
             writeAll(fd, h.data(), h.size());
@@ -1537,7 +1539,7 @@ namespace gtasa::diag
                 if (ImGui::Checkbox("Next start in safe mode (no mods)", &next))
                 {
                     if (next)
-                        std::ofstream(safeNextFile()) << "safe mode for one start (F10 report page)\n";
+                        std::ofstream(safeNextFile()) << "safe mode for one start (report page)\n";
                     else
                         fs::remove(safeNextFile(), ec);
                 }
@@ -2228,6 +2230,7 @@ namespace gtasa::diag
             dl->AddText(font, size, ImVec2((io.DisplaySize.x - t2.x) * 0.5f, io.DisplaySize.y * 0.40f + t1.y + 6.0f * s),
                         IM_COL32(255, 225, 215, 255), line2.c_str());
         }
+        platform::second::Scope there(gtasa::screen2::menusThere()); // [sa] the page on the second screen, when there is one
         drawPage();
     }
 
@@ -2248,7 +2251,7 @@ namespace gtasa::diag
         {
             settings::Spec rk = settings::Rows{"Keyboard & mouse", "Menus"}.spec(
                 "controls.report_key", "Report a problem page",
-                "Opens the report page. Without a key it is in F5 > Tools.",
+                "Opens the report page. Without a key it is on the trainer menu's Tools tab (when that menu is on).",
                 settings::Type::Key, 0);
             rk.group = "keys";
             rk.optional = true;

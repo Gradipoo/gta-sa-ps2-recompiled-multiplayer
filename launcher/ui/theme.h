@@ -291,6 +291,7 @@ namespace theme
         constexpr char32_t kKeyboard = 0xE765; // a keyboard: the game's keys
         constexpr char32_t kSearch = 0xE721;   // a lens: a search field
         constexpr char32_t kFilter = 0xE71C;   // three shortening bars: filters
+        constexpr char32_t kTrophy = 0xE7BE;   // a cup: Achievements
         constexpr char32_t kMore = 0xE712;     // three dots: more actions
     }
 }

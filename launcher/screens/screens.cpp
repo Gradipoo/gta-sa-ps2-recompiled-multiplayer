@@ -3,8 +3,12 @@
 #include "util/env.h"
 #include "shell.h"
 
+#include "file_picker.h"
+#include "mod_packs.h"
+
 #include "core/i18n.h"
 #include "model/os.h"
+#include "model/achievements.h"
 #include "model/offline.h"
 #include "model/system.h"
 #include "platform/platform.h"
@@ -77,6 +81,51 @@ namespace screens
                     "\"body\":\"## What is new\\n- Profiles that survive an update\\n- A quieter menu\"}",
                     update::parseVersion("0.1.0"), false);
                 app.updateStatus = "Update available: v0.2.0";
+                return;
+            }
+            // the phone's banner (run with --caps mobile --touch): a release whose notes carry a newer APK; "update-pack" adds the game
+            // pack line (the app's pack was made for another interface id), "update-pack-keep" the pack that still fits
+            if (demo == "update-phone" || demo == "update-pack" || demo == "update-pack-keep")
+            {
+                const bool pack = demo != "update-phone";
+                app.updateResult = update::evaluate(
+                    200,
+                    std::string("{\"tag_name\":\"v0.2.0\",\"html_url\":\"https://github.com/example/example/releases/tag/v0.2.0\","
+                                "\"body\":\"New in 0.2.0: Mods keep their order after an update, and the touch controls remember their place.\\n"
+                                "APK: 0.2.0\\n") +
+                        (pack ? (demo == "update-pack" ? "Pack interface: ffffffffffffffff\\n" : "Pack interface: 0123456789abcdef\\n") : "") + "\"}",
+                    update::parseVersion("0.1.0"), false);
+                app.updateStatus = "Update available: v0.2.0";
+                if (pack)
+                {
+                    app.packDemo = true;
+                    app.packStatus.state = launcher::pack::State::Ready;
+                    app.packStatus.code = "ok";
+                    app.packStatus.abi = "0123456789abcdef";
+                    app.packStatus.size = 213ull * 1000 * 1000;
+                    app.disc.ok = true;
+                    app.disc.code = "ok";
+                    app.discChecked = true;
+                    app.iso = "GTA_SA.iso";
+                }
+                return;
+            }
+            if (demo == "update-note") // the phone's panel behind the pill
+            {
+                demoTask(app, "update-pack");
+                app.updateNoteOpen = true;
+                return;
+            }
+            if (demo == "news") // "New in X.Y.Z" after an update (and no banner)
+            {
+                app.newsText = "Mods keep their order after an update, and the touch controls remember their place.";
+                app.newsOpen = true;
+                return;
+            }
+            if (demo == "update-news") // both: the banner and the sentence
+            {
+                demoTask(app, "update");
+                demoTask(app, "news");
                 return;
             }
             if (demo == "updatepanel") // the panel an Update button opens, on canned data (nothing is downloaded or run)
@@ -508,8 +557,8 @@ namespace screens
     // a mod to install (mods.py install): the game's installer's rules, into the folder the game reads
     std::vector<platform::FileType> modTypes()
     {
-        return {{tr("Mods (*.zip, *.dff, *.txd, *.ide, *.dat, *.cfg, *.ifp, *.col, *.lua)").c_str(),
-                 "*.zip;*.dff;*.txd;*.ide;*.ipl;*.dat;*.cfg;*.ifp;*.col;*.lua"},
+        return {{tr("Mods (*.zip, *.7z, *.rar, *.dff, *.txd, *.ide, *.dat, *.cfg, *.ifp, *.col, *.lua)").c_str(),
+                 "*.zip;*.7z;*.rar;*.dff;*.txd;*.ide;*.ipl;*.dat;*.cfg;*.ifp;*.col;*.lua"},
                 {tr("All files").c_str(), "*"}};
     }
 
@@ -706,6 +755,7 @@ namespace screens
         shell = Shell();
         shell.app = &app;
         shell.options = options;
+        launcher::achievements::init(app.build / "achievements"); // the account is made on a thread of its own; nothing is sent while the switch is off
         if (!options.demo.empty())
             demoTask(app, options.demo);
         if (!options.screen.empty())
@@ -751,6 +801,12 @@ namespace screens
             offlineDemo(which.size() > 8 ? which.substr(8) : ""); // offline, offline-blocked, offline-phone
             openSheet(Sheet::Offline);
         }
+        else if (kind == "sheet" && which.rfind("achievements", 0) == 0)
+        {
+            if (which.size() > 13) // achievements-signedout, -signedin, -signedin300, -again, -off, -failure ...: canned, nothing sent; plain "achievements" is the live page
+                achievementsDemo(which.substr(13));
+            openSheet(Sheet::Achievements);
+        }
         else if (kind == "sheet" && which.rfind("media", 0) == 0)
         {
             mediaDemo(which.size() > 6 ? which.substr(6) : "");
@@ -781,7 +837,7 @@ namespace screens
             {
                 bool ok = false;
                 app.reportResult = launcher::Json::parse(
-                    "{\"path\": \"~/Library/Application Support/GTASARecompiled/reports/report-20261122-170102.zip\", \"size\": 2831155, \"files\": 14, \"with_saves\": false, \"in_it\": [\"the newest crash / freeze report or F9 bug capture (crash.txt, log.txt, state.txt, its frames)\", \"the newest run logs of the game (settings that differ from the defaults, environment, plugins, mods, the last run's end)\", \"sa.ini (without the disc's path) and launcher.ini\", \"the game's output as the launcher started it (first and last lines)\", \"the build's logs, the newest performance CSV, the checks and the computer\"], \"not_in_it\": [\"your disc image, its executable or any file from it\", \"the recompiled code and the game binary\", \"mod files themselves\", \"your memory card (saves), unless you chose to include it\", \"your user name and home folder (replaced by <user> and ~ in every text)\"]}", &ok);
+                    "{\"path\": \"~/Library/Application Support/GTASARecompiled/reports/report-20261122-170102.zip\", \"size\": 2831155, \"files\": 14, \"with_saves\": false, \"in_it\": [\"the newest crash / freeze report or bug capture (crash.txt, log.txt, state.txt, its frames)\", \"the newest run logs of the game (settings that differ from the defaults, environment, plugins, mods, the last run's end)\", \"sa.ini (without the disc's path) and launcher.ini\", \"the game's output as the launcher started it (first and last lines)\", \"the build's logs, the newest performance CSV, the checks and the computer\"], \"not_in_it\": [\"your disc image, its executable or any file from it\", \"the recompiled code and the game binary\", \"mod files themselves\", \"your memory card (saves), unless you chose to include it\", \"your user name and home folder (replaced by <user> and ~ in every text)\"]}", &ok);
             }
             if (which == "crashed")
                 app.abnormalReason = "The game crashed (report crash-20261122-170044)";
@@ -802,6 +858,18 @@ namespace screens
 
     bool closing() { return shell.quitNow; }
 
+    namespace
+    {
+        std::string achievementsState()
+        {
+            namespace la = launcher::achievements;
+            const la::View v = la::accountView();
+            return std::string(" ach=") + (v.ready ? gtasa::ach::accountStateName(v.state) : "starting") + " fail=" + gtasa::ach::failureName(v.failure) +
+                   " list=" + std::to_string(la::catalogList().entries.size()) + " listfail=" + gtasa::ach::failureName(la::listFailure()) +
+                   " sent=" + std::to_string(la::requestsSent());
+        }
+    }
+
     std::string state()
     {
         const char *sheet = "other";
@@ -818,13 +886,15 @@ namespace screens
         case Sheet::Mobile: sheet = "mobile"; break;
         case Sheet::Media: sheet = "media"; break;
         case Sheet::Offline: sheet = "offline"; break;
+        case Sheet::Achievements: sheet = "achievements"; break;
         default: break;
         }
         const char *mode = shell.mode == Mode::Setup ? "setup" : shell.mode == Mode::Home ? "home" : "task";
         const Shell::Outcome &o = shell.outcome;
         return std::string("sheet=") + sheet + " mode=" + mode + " page=" + std::to_string(shell.pagePos) + " outcome=" +
                (!o.valid ? "none" : o.ok ? "ok" : o.cancelled ? "stopped" : "fail") + " kind=" + (o.valid ? o.kind : "-") +
-               " built=" + (shell.app && shell.app->iosBuilt ? "1" : "0") + " busy=" + (shell.app && shell.app->task ? shell.app->task->kind : "-");
+               " built=" + (shell.app && shell.app->iosBuilt ? "1" : "0") + " busy=" + (shell.app && shell.app->task ? shell.app->task->kind : "-") +
+               achievementsState(); // " ach=signed-in fail=none list=300 sent=3" (no name, no secret)
     }
 
     void runPending()
@@ -863,6 +933,8 @@ namespace screens
             {
                 if (app.busy())
                     toast(trf("Wait for \"{0}\" to finish, then drop the mods again.", {app.task->title}), theme::kAmber);
+                else if (modsShowsPacks())
+                    modpacks::dropped(in.dropped); // the Mod packs page: the drop is the file of the pack's step 2, nothing installs yet
                 else
                     installMods(in.dropped); // every file of the drop, one command
                 break;
@@ -895,8 +967,11 @@ namespace screens
             if (app.buildDirCheck.has("path"))
                 openDialog(Dialog::BuildDir);
         }
-        keyboard(app);
+        if (!filePickerOpen()) // it has the keyboard
+            keyboard(app);
         pollPhoneBuild();
+        launcher::achievements::poll(); // the sign-in and the list's answers, finished on this thread
+        achievementsLeft();             // a page that is left holds no password
         // Home's cards: the card's files and the mods, read once when the checks have answered and nothing runs
         {
             static int listsAsked = 0;
@@ -926,6 +1001,7 @@ namespace screens
             core::cutTop(content, drawTitleBar(window));
             drawGallery(content);
             drawToasts(window);
+            drawFilePicker(window);
             return;
         }
 
@@ -982,7 +1058,10 @@ namespace screens
             ui::popDisabled();
         }
         if (shell.sheet == Sheet::Mods)
-            drawModsPage(content); // a page of its own over the backdrop
+        {
+            render::rect(content, core::withAlpha(theme::kBase, 0.72f)); // grey text stays readable over the sun
+            drawModsPage(content);                         // a page of its own over the backdrop
+        }
         else if (!fullPage(shell.sheet))
             drawMode(shell.mode, content); // the other tabs (drawSheets) are pages over the backdrop too
 
@@ -992,6 +1071,7 @@ namespace screens
             drawTabStrip(window);
         drawDialogs(window);
         drawToasts(window);
+        drawFilePicker(window);
         if (theme::touchFirst && layout.keyboard > px(1))
         {
             // the soft keyboard's place (a phone draws its own over it; a test shows where it would be)

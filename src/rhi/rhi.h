@@ -338,6 +338,9 @@ namespace rhi
         // [sa] PS2X_MEM_STATS: bytes the graphics driver has allocated for this device (Metal: MTLDevice.currentAllocatedSize, which
         // is unified memory and counts in the process footprint); 0 where the backend cannot say
         virtual uint64_t allocatedBytes() const { return 0; }
+        // [sa] the card's own memory in bytes; 0 where the GPU shares the computer's memory (phones, Apple, integrated graphics)
+        // or the backend cannot say. src/game/sa_texmod.cpp limits texture packs by it
+        virtual uint64_t ownMemoryBytes() const { return 0; }
 
         // ---- resources --------------------------------------------------------------------------------------------
         // `data`: initial contents, rows top-down, `rowPitch` bytes apart (0 = tightly packed).
@@ -468,6 +471,24 @@ namespace rhi
         // the surface and make them again from the window. Between frames, main thread. A no-op where the surface lives
         // as long as the window (D3D11, Metal, the null backend, Vulkan off-screen).
         virtual bool recreateSurface() { return true; }
+        // [sa] A second output (a two-screen handheld's other display; docs/ANDROID.md "A second screen"): a texture of ours shown on
+        // another native window (Android: ANativeWindow *, width x height its size). Main thread, between frames (after
+        // present). Nothing exists until it is opened, and it never waits: showSecondOutput skips the picture when the
+        // display has no image free. Lost: the window is gone, close it. Only Vulkan has one.
+        enum class SecondShow : uint8_t
+        {
+            Shown,
+            Skipped,
+            Lost,
+        };
+        virtual bool openSecondOutput(void *nativeWindow, uint32_t width, uint32_t height, std::string &why)
+        {
+            (void)nativeWindow, (void)width, (void)height;
+            why = "this renderer has no second output";
+            return false;
+        }
+        virtual SecondShow showSecondOutput(Texture &picture) { return (void)picture, SecondShow::Lost; }
+        virtual void closeSecondOutput() {}
         // The input snapshot time (steady_clock ns) of the frame about to be presented: a backend that can tell when the
         // GPU finished it reports the input-to-screen delay (Vulkan: PS2X_RHI_STATS). Before present.
         virtual void setFrameInputTime(int64_t) {}
@@ -504,6 +525,8 @@ namespace rhi
     // The device of desc.backend. Null with `error` set when that backend isn't built or no device / swapchain could be
     // made.
     std::unique_ptr<Device> createDevice(const DeviceDesc &desc, std::string &error);
+    // [sa] Device::ownMemoryBytes of the last device made, readable on any thread (0 before the first one)
+    uint64_t cardMemoryBytes();
 
     // The backends (rhi.cpp calls them; each exists only when built).
     std::unique_ptr<Device> createD3D11Device(const DeviceDesc &desc, std::string &error);

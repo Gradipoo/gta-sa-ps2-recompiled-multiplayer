@@ -49,6 +49,9 @@ namespace gtasa::controls
     // the crosshair (sa_aimbar.h) asks. Any thread.
     bool freeAimActive();
 
+    // The last input came from a gamepad or the touch controls, not from the keyboard / mouse.
+    bool padUsedLast();
+
     // [sa] The old (PS2-style) keyboard layout: SA_KEYMAP=legacy / ps2 / 1 (any other non-empty value: the new one), else the
     // controls.keymap setting = 1. The button prompts (sa_glyphs.cpp) ask too. Any thread.
     bool legacyKeymap();

@@ -60,6 +60,9 @@ namespace ui
     bool choiceRow(std::string_view idLabel, Rect r, std::string_view title, std::string_view detail, bool selected,
                    bool enabled = true);
 
+    // the press area of a row that opens and closes what is under it, with its arrow centred on x: true when pressed
+    bool foldRow(std::string_view idLabel, Rect r, float arrowX, bool open);
+
     // ---- surfaces and marks ---------------------------------------------------------------------------------------
     void card(Rect r, Color fill = 0, Color edge = 0); // 0: the theme's surface; edge: a coloured left edge
     float pillWidth(std::string_view text);

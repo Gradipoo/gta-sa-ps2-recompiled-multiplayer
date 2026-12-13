@@ -3,8 +3,11 @@
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
 #include "platform/platform.h"
+#include "render/crt.h" // [sa] docs/SETTINGS.md "CRT filter"
+#include "render/backend_choice.h" // [sa] a renderer the build or the PC cannot use: the default runs and says so once
 #include "render/gs_shaders.h"
 #include "render/ui_renderer.h"
+#include "render/second_screen.h" // [sa] docs/ANDROID.md "A second screen"
 #include "render/upscaler.h" // [sa] docs/UPSCALING.md
 #include "rhi/rhi.h"
 #include "rhi/present_log.h"
@@ -43,7 +46,7 @@ namespace present
         std::unique_ptr<rhi::Texture> g_lumaTarget; // frameLuma
         std::vector<std::unique_ptr<rhi::Texture>> g_kept; // [sa] keep() / readKept(): the bug capture's frames on the GPU
         std::unique_ptr<rhi::Texture> g_grabTarget;  // [sa] grab(): the recording's frames
-        const void *g_captureHidden = nullptr;        // [sa] setCaptureHiddenList
+        const void *g_captureHidden[2] = {nullptr, nullptr}; // [sa] setCaptureHiddenList: slot 0 the recording indicator, slot 1 the sign-in box
         std::vector<uint8_t> g_captureRgba;
 
         // the RGB bytes of the width x height RGBA read back into g_captureRgba
@@ -96,6 +99,10 @@ namespace present
 #endif
         }
 
+        // [sa] the chosen renderer could not be used and the default runs instead: why (empty: nothing refused), and the line said
+        // once (log, the F2 graphics events, a toast in the game). The setting in sa.ini is never changed by it
+        std::string g_refusedWhy, g_fallbackNote;
+
         rhi::Backend chooseBackend()
         {
             rhi::Backend b = rhi::defaultBackend();
@@ -106,11 +113,19 @@ namespace present
             }
             else if (g_backendSetting >= 0)
                 b = static_cast<rhi::Backend>(g_backendSetting);
-            if (!rhi::backendBuilt(b))
+            const rhi::Backend fallback = rhi::defaultBackend();
+            // (g_refusedWhy stays empty on a run forced with SA_RHI: its failure shows instead of hiding behind another renderer)
+            const render::backend_choice::Choice c = render::backend_choice::pickRenderer(b == fallback, rhi::backendBuilt(b), g_refusedWhy,
+                                                                                    rhi::backendName(b), rhi::backendName(fallback));
+            if (c.useDefault)
             {
-                std::fprintf(stderr, "[present] the %s renderer is not part of this build: %s\n", rhi::backendName(b),
-                             rhi::backendName(rhi::defaultBackend()));
-                b = rhi::defaultBackend();
+                if (g_fallbackNote.empty()) // once, however often this is asked
+                {
+                    g_fallbackNote = c.note;
+                    std::fprintf(stderr, "[present] %s\n", c.note.c_str());
+                    rhi::noteGpuEvent("renderer", c.note);
+                }
+                b = fallback;
             }
             return b;
         }
@@ -161,6 +176,40 @@ namespace present
             g_device->draw(4);
             g_device->setTexture(0, nullptr, nullptr);
         }
+
+        // [sa] The CRT filter (render/crt.h), before the target's pass: what it has to read and where it goes. Off: source.texture is
+        // null and nothing runs. An upscaled picture (sharpened and its HUD added as it is drawn) is put together in `slot` first
+        render::crt::Source prepareCrt(const Picture &picture, int srcWidth, int srcHeight, float aspect, int targetWidth, int targetHeight,
+                                       float frameAspect, const render::upscale::Prepared &up, int upX, int upY, render::crt::Slot slot)
+        {
+            render::crt::Source s;
+            if (!render::crt::filterActive() || !picture.texture || srcWidth <= 0 || srcHeight <= 0 || targetWidth <= 0 || targetHeight <= 0 ||
+                aspect <= 0.0f || !render::crt::pipelineReady(*g_device))
+                return s;
+            s.window = slot == render::crt::kWindow;
+            if (!up.texture)
+            {
+                s.texture = picture.texture.get();
+                s.u1 = static_cast<float>(srcWidth) / s.texture->desc().width;
+                s.v1 = static_cast<float>(srcHeight) / s.texture->desc().height;
+                fitRect(aspect, frameAspect, static_cast<float>(targetWidth), static_cast<float>(targetHeight), s.x, s.y, s.w, s.h);
+                return s;
+            }
+            rhi::Texture *whole = render::crt::filterTarget(*g_device, slot, up.width, up.height);
+            if (!whole)
+                return s;
+            rhi::PassDesc pass;
+            pass.color = whole;
+            pass.clearColor = true;
+            pass.name = "crt source";
+            g_device->beginPass(pass);
+            render::upscale::draw(*g_device, up, 0, 0, up.width, up.height);
+            g_device->endPass();
+            s.texture = whole;
+            s.x = static_cast<float>(upX), s.y = static_cast<float>(upY);
+            s.w = static_cast<float>(up.width), s.h = static_cast<float>(up.height);
+            return s;
+        }
     }
 
     namespace
@@ -194,7 +243,7 @@ namespace present
         // with none (Off, or a picture shown at its size) the HUD-less picture is drawn as the window draws the picture
         // (drawPicture) and the HUD pass alone makes the UI (render::upscale::frameGenPlain)
         void frameGenTargets(const render::upscale::Prepared &up, int upX, int upY, int w, int h, const Picture &picture, int srcWidth,
-                             int srcHeight, float aspect, float frameAspect)
+                             int srcHeight, float aspect, float frameAspect, const render::crt::Source &crt)
         {
             // [sa] M1: asked again when the multiplier or the device changes (MetalFX is "loaded" while it is on; DLSS-G once)
             static const rhi::Device *checked = nullptr;
@@ -280,17 +329,50 @@ namespace present
                 drawPicture(hudless, srcWidth, srcHeight, aspect, w, h, frameAspect);
             }
             g_device->endPass();
+            rhi::Texture *hudlessShown = g_fgHudless.get();
+            if (crt.texture) // [sa] the CRT filter: the generator gets the pictures as the window shows them, the HUD on its own from both
+            {
+                render::crt::Source less = crt; // the HUD-less picture above, at its place in the window
+                less.texture = g_fgHudless.get();
+                less.u0 = crt.x / w, less.v0 = crt.y / h, less.u1 = (crt.x + crt.w) / w, less.v1 = (crt.y + crt.h) / h;
+                rhi::Texture *lessOut = render::crt::filterTarget(*g_device, render::crt::kHudless, w, h);
+                rhi::Texture *fullOut = render::crt::filterTarget(*g_device, render::crt::kFull, w, h);
+                if (!lessOut || !fullOut)
+                {
+                    ++g_fgDiag.noTextures;
+                    g_device->frameGenInputs(nullptr);
+                    return;
+                }
+                for (const bool full : {false, true})
+                {
+                    pass.color = full ? fullOut : lessOut;
+                    pass.name = "framegen crt";
+                    g_device->beginPass(pass);
+                    render::crt::draw(*g_device, full ? crt : less, w, h);
+                    g_device->endPass();
+                }
+                hudlessShown = lessOut;
+            }
             pass.color = g_fgUi.get();
             pass.clearRgba[3] = 0.0f; // transparent: 0 where there is no UI
             pass.name = "framegen ui";
             g_device->beginPass(pass);
-            if (up.texture)
+            if (crt.texture)
+            {
+                render::upscale::Prepared shown; // 1:1 in the window: where the two filtered pictures differ
+                shown.hud = render::crt::filterTarget(*g_device, render::crt::kFull, w, h);
+                shown.hudless = hudlessShown;
+                shown.width = shown.hudW = w, shown.height = shown.hudH = h;
+                if (up.texture ? up.hudless != nullptr : plain.hudless != nullptr)
+                    render::upscale::drawHud(*g_device, shown, 0, 0, w, h);
+            }
+            else if (up.texture)
                 render::upscale::drawHud(*g_device, up, upX, upY, w, h);
             else
                 render::upscale::drawHud(*g_device, plain, plainX, plainY, w, h);
             uiRender(ImGui::GetDrawData());
             g_device->endPass();
-            fi.color = g_fgHudless.get();
+            fi.color = hudlessShown;
             fi.hud = g_fgUi.get();
             ++g_fgDiag.ok;
             g_device->frameGenInputs(&fi);
@@ -356,6 +438,27 @@ namespace present
 
     bool backendNeedsVulkanWindow() { return chooseBackend() == rhi::Backend::Vulkan; }
 
+    // [sa] The Vulkan renderer could not start (the window could not be made for it: no Vulkan loader; or the device was
+    // refused): true when another renderer is there to take over, which chooseBackend then answers. SA_RHI=vulkan is not hidden.
+    bool vulkanRefused(const std::string &why)
+    {
+        if (chooseBackend() != rhi::Backend::Vulkan || sa_env::nonEmpty("SA_RHI") || rhi::defaultBackend() == rhi::Backend::Vulkan)
+            return false;
+        if (g_refusedWhy.empty())
+            g_refusedWhy = why.empty() ? "no reason given" : why;
+        return chooseBackend() != rhi::Backend::Vulkan;
+    }
+
+    std::string fallbackNote() { return g_fallbackNote; }
+
+    // [sa] sa.ini asks for a renderer this build does not have, and the setting is not registered (a one-renderer build): say so too
+    void noteRequestedBackend(int backend)
+    {
+        if (backend >= 0)
+            g_backendSetting = backend;
+        (void)chooseBackend();
+    }
+
     bool init(int width, int height)
     {
         rhi::DeviceDesc desc;
@@ -387,6 +490,14 @@ namespace present
         desc.debug = sa_env::isNonEmpty("PS2X_RHI_DEBUG") ? sa_env::nonZero("PS2X_RHI_DEBUG") : sa_env::nonZero("PS2X_D3D_DEBUG");
         std::string error;
         g_device = rhi::createDevice(desc, error);
+        if (!g_device && desc.backend == rhi::Backend::Vulkan && vulkanRefused(error)) // [sa] the default renderer takes over
+        {
+            std::fprintf(stderr, "[present] Vulkan: %s\n", error.c_str());
+            desc.backend = chooseBackend();
+            desc.streamline = false, desc.dlssFrameGen = 0, desc.reflexMode = 0, desc.dlssFrameGenPreload = false;
+            error.clear();
+            g_device = rhi::createDevice(desc, error);
+        }
         if (!g_device)
         {
             std::fprintf(stderr, "[present] %s: %s\n", rhi::backendName(desc.backend), error.c_str());
@@ -441,7 +552,9 @@ namespace present
 
     void shutdown()
     {
+        second::closeOutput(); // [sa]
         render::upscale::shutdown(); // [sa]
+        render::crt::shutdown(); // [sa]
         g_fgHudless.reset(), g_fgUi.reset(); // [sa] P3
         if (g_ui)
             g_ui->shutdown();
@@ -457,6 +570,7 @@ namespace present
     }
 
     rhi::Device *device() { return g_device.get(); }
+    void drawUi(void *imDrawData) { uiRender(static_cast<ImDrawData *>(imDrawData)); }
 
     Picture createPicture(int width, int height, bool linear)
     {
@@ -489,6 +603,7 @@ namespace present
             g_surfaceGeneration = generation;
             g_device->recreateSurface();
         }
+        second::syncOutput(); // [sa] the second display came, went or changed (one relaxed load without)
         if (!g_ui)
             g_device->uiNewFrame();
     }
@@ -562,13 +677,18 @@ namespace present
         render::upscale::Prepared up; // [sa] docs/UPSCALING.md
         int upX = 0, upY = 0;
         prepareUpscale(picture, srcWidth, srcHeight, aspect, static_cast<int>(w), static_cast<int>(h), frameAspect, 0, up, upX, upY);
+        const render::crt::Source crt = prepareCrt(picture, srcWidth, srcHeight, aspect, static_cast<int>(w), static_cast<int>(h), frameAspect, up,
+                                                   upX, upY, render::crt::kWindow); // [sa] the CRT filter; off: nothing
+        if (crt.texture)
+            render::crt::measurePass(*g_device, crt, static_cast<int>(w), static_cast<int>(h));
         frameGenTargets(up, upX, upY, static_cast<int>(w), static_cast<int>(h), picture, srcWidth, srcHeight, aspect,
-                        frameAspect); // [sa] P3 (only with DLSS-G loaded)
+                        frameAspect, crt); // [sa] P3 (only with DLSS-G loaded)
         rhi::PassDesc pass;
         pass.clearColor = true;
         pass.name = "window";
         g_device->beginPass(pass);
-        drawPicture(picture, srcWidth, srcHeight, aspect, static_cast<int>(w), static_cast<int>(h), frameAspect, &up, upX, upY);
+        if (!crt.texture || !render::crt::draw(*g_device, crt, static_cast<int>(w), static_cast<int>(h)))
+            drawPicture(picture, srcWidth, srcHeight, aspect, static_cast<int>(w), static_cast<int>(h), frameAspect, &up, upX, upY);
         uiRender(ImGui::GetDrawData());
         g_device->endPass();
     }
@@ -611,9 +731,11 @@ namespace present
 
     void present()
     {
+        second::drawOutput(); // [sa] the second screen's picture, with this frame's commands; shown after the main one
         presentlog::beginPresent(); // [sa] present timeline (rhi/present_log.h)
         g_device->present(g_presentMode);
         presentlog::endPresent();
+        second::showOutput();
         paceNote('P', 0.0);
     }
 
@@ -682,19 +804,22 @@ namespace present
             render::upscale::Prepared up; // [sa] the capture shows what the window shows (docs/UPSCALING.md)
             int upX = 0, upY = 0;
             prepareUpscale(picture, srcWidth, srcHeight, aspect, width, height, frameAspect, 1, up, upX, upY);
+            const render::crt::Source crt = prepareCrt(picture, srcWidth, srcHeight, aspect, width, height, frameAspect, up, upX, upY,
+                                                       render::crt::kCapture); // [sa]
             rhi::PassDesc pass;
             pass.color = target.get();
             pass.clearColor = true;
             pass.name = name;
             g_device->beginPass(pass);
-            drawPicture(picture, srcWidth, srcHeight, aspect, width, height, frameAspect, &up, upX, upY);
+            if (!crt.texture || !render::crt::draw(*g_device, crt, width, height))
+                drawPicture(picture, srcWidth, srcHeight, aspect, width, height, frameAspect, &up, upX, upY);
             if (ImDrawData *data = ImGui::GetDrawData(); data && data->Valid && data->DisplaySize.x > 0.0f && data->DisplaySize.y > 0.0f)
             {
                 ImDrawData scaled = *data; // the window's UI, stretched to the capture size
                 scaled.FramebufferScale = ImVec2(width / data->DisplaySize.x, height / data->DisplaySize.y);
-                if (g_captureHidden) // [sa] the recording indicator stays out of captures
-                    for (int i = 0; i < scaled.CmdLists.Size; ++i)
-                        if (scaled.CmdLists[i] == g_captureHidden)
+                for (const void *hidden : g_captureHidden) // [sa] the recording indicator and the sign-in box stay out of captures
+                    for (int i = 0; hidden && i < scaled.CmdLists.Size; ++i)
+                        if (scaled.CmdLists[i] == hidden)
                         {
                             scaled.TotalVtxCount -= scaled.CmdLists[i]->VtxBuffer.Size;
                             scaled.TotalIdxCount -= scaled.CmdLists[i]->IdxBuffer.Size;
@@ -726,7 +851,7 @@ namespace present
         return g_device->readTextureAsync(*g_grabTarget, 0, 0, static_cast<uint32_t>(width), static_cast<uint32_t>(height));
     }
 
-    void setCaptureHiddenList(const void *drawList) { g_captureHidden = drawList; }
+    void setCaptureHiddenList(const void *drawList, int slot) { g_captureHidden[slot == 1 ? 1 : 0] = drawList; }
 
     bool readKept(int slot, std::vector<uint8_t> &rgb, int &width, int &height)
     {

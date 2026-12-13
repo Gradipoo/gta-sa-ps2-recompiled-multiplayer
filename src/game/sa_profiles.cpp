@@ -5,6 +5,7 @@
 #include "platform/touch/touch.h"
 #include "runtime/ps2_control.h"
 #include "settings/settings.h"
+#include "ui/gametext.h"
 #include "util/settings_rows.h"
 
 #include <algorithm>
@@ -282,8 +283,12 @@ namespace gtasa::profiles
                   "A backup is made before every update, migration and profile load (the last 10 are kept).", true, [] { act(doRestore("")); });
         settings::setPageNote("Profiles", [] {
             if (!g_ready)
-                return std::string("not available");
-            return g_message.empty() ? P::summary(g_roots) : g_message;
+                return std::string(TR_NOOP("not available"));
+            if (!g_message.empty())
+                return g_message;
+            const std::string active = P::activeName(g_roots), def = P::defaultName(g_roots);
+            return ui::gametext::tagged("Profiles: {0}, backups: {1}", {std::to_string(P::list(g_roots).size()), std::to_string(P::listBackups(g_roots).size())}) +
+                   (active.empty() ? "" : ", " + ui::gametext::tagged("active: {0}", {active})) + (def.empty() ? "" : ", " + ui::gametext::tagged("default: {0}", {def}));
         });
     }
 

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """The open-source libraries the build downloads, bundled so a release builds without git or internet.
 
-    python tools/deps.py list [--platform windows|linux|macos]   what that build fetches (read from the CMake files)
+    python tools/deps.py list [--platform windows|linux|linux-arm64|macos]   what that build fetches (read from the CMake files)
     python tools/deps.py fetch [DIR] [--platform P]        each one into DIR (default deps/): a shallow clone at its
                                          pin without .git, on Windows the FFmpeg archive; DIR/manifest.json records the
                                          pins and the platform
     python tools/deps.py check [DIR] [--platform P]        is DIR complete and at this source's pins? (exit 0 / 1)
+    (list / fetch / check take --vulkan on Windows: the optional Vulkan renderer's libraries too, docs/LAUNCHER.md "Graphics")
     python tools/deps.py streamline [DIR] [--game-dir GAME]  [sa] the optional NVIDIA Streamline SDK (DLSS, Windows) into
                                          DIR (default deps-nvidia/, gitignored): headers, signed DLLs, licences (see
                                          STREAMLINE); --game-dir also copies the 4 DLLs next to GAME's sa.exe (the launcher)
@@ -13,7 +14,7 @@
 libadrenotools - each at a pinned COMMIT, checked - and the Gradle distribution, SHA-256 checked) into DIR/android; with
 SA_DEPS_DIR=DIR the Android build uses it and, with SA_OFFLINE=1 (or `android.py --offline`), never touches the network.
 The platform is this machine's unless given: Linux adds the Vulkan backend's (headers, volk, VMA) and takes FFmpeg from
-the system instead of the prebuilt Windows archive; macOS adds sse2neon and FFmpeg's source release (built by CMake).
+the system instead of the prebuilt Windows archive (on 64-bit ARM, linux-arm64: sse2neon too); macOS adds sse2neon and FFmpeg's source release (built by CMake).
 
 With deps/ in the repository root, toolchain.configure points CMake at it (FETCHCONTENT_SOURCE_DIR_<NAME>, the FFmpeg
 URL, FETCHCONTENT_FULLY_DISCONNECTED): nothing is downloaded. tools/package_mac.py can run `fetch` into a Mac release.
@@ -42,21 +43,35 @@ CMAKE_FILES = [
     "src/platform/CMakeLists.txt",
     "third_party/PS2Recomp/ps2xRecomp/CMakeLists.txt",
     "third_party/PS2Recomp/ps2xAnalyzer/CMakeLists.txt",
+    "third_party/rcheevos/CMakeLists.txt",  # [sa] achievements core (src/game/sa_achievements*)
 ]
 # ... and on Linux the Vulkan backend's too (src/rhi: Vulkan-Headers, volk, VMA)
 CMAKE_FILES_LINUX = CMAKE_FILES + ["src/rhi/CMakeLists.txt"]
 # ... and on macOS sse2neon (Apple Silicon: the SSE code through NEON) and the Metal shaders' compilers (glslang,
 # SPIRV-Cross: tools/shader_tools.py); FFmpeg's source release, built by CMake
 CMAKE_FILES_MACOS = CMAKE_FILES + ["third_party/PS2Recomp/CMakeLists.txt", "tools/shader_tools/CMakeLists.txt"]
-PLATFORMS = ("windows", "linux", "macos", "android")
+# [sa] The optional Vulkan renderer on Windows (docs/LAUNCHER.md "Graphics"): Vulkan-Headers, volk, VMA and the shader compilers'
+# project (glslang, with SPIRV-Cross, which that project builds too). A Windows build without them is the default; `--vulkan`
+# adds them to fetch / check / list so a bundle can build the Vulkan renderer offline.
+CMAKE_FILES_VULKAN = ["src/rhi/CMakeLists.txt", "tools/shader_tools/CMakeLists.txt"]
+# ... and the AppImage (tools/package_appimage.py): Linux's, the shader compilers' (glslang is built on the player's computer
+# from these sources: it is not installed there) and FFmpeg's source release (built static, it is not installed either)
+CMAKE_FILES_APPIMAGE = CMAKE_FILES_LINUX + ["tools/shader_tools/CMakeLists.txt"]
+# ... and both on 64-bit ARM: sse2neon, as on macOS
+CMAKE_FILES_SSE2NEON = ["third_party/PS2Recomp/CMakeLists.txt"]
+PLATFORMS = ("windows", "linux", "linux-arm64", "macos", "android", "appimage", "appimage-arm64")
 
 
 def this_platform():
-    return "windows" if tc.IS_WINDOWS else "macos" if tc.IS_MACOS else "linux"
+    return "windows" if tc.IS_WINDOWS else "macos" if tc.IS_MACOS else "linux-arm64" if tc.linux_arm64() else "linux"
 
 
-def cmake_files(platform):
-    return {"linux": CMAKE_FILES_LINUX, "macos": CMAKE_FILES_MACOS}.get(platform, CMAKE_FILES)
+def cmake_files(platform, vulkan=False):
+    files = {"linux": CMAKE_FILES_LINUX, "linux-arm64": CMAKE_FILES_LINUX + CMAKE_FILES_SSE2NEON, "macos": CMAKE_FILES_MACOS,
+             "appimage": CMAKE_FILES_APPIMAGE, "appimage-arm64": CMAKE_FILES_APPIMAGE + CMAKE_FILES_SSE2NEON}.get(platform, CMAKE_FILES)
+    if vulkan and platform == "windows":
+        files = files + CMAKE_FILES_VULKAN
+    return files
 FFMPEG_CMAKE = "third_party/PS2Recomp/ps2xRuntime/CMakeLists.txt"
 # a release archive instead of the repository where the repository carries far more than the build needs
 ARCHIVES = {
@@ -185,12 +200,12 @@ def verify(path, key):
                 "download_failed")
 
 
-def declared(platform=None):
+def declared(platform=None, vulkan=False):
     """[{name, repo, tag}] of every FetchContent_Declare the platform's build uses, plus the FFmpeg archive's
-    {name, url} (None on Linux: the system's FFmpeg)."""
+    {name, url} (None on Linux: the system's FFmpeg). vulkan: Windows with the Vulkan renderer's libraries too."""
     platform = platform or this_platform()
     deps = {}
-    for rel in cmake_files(platform):
+    for rel in cmake_files(platform, vulkan):
         with open(os.path.join(tc.ROOT, rel), encoding="utf-8") as f:
             text = re.sub(r"#[^\n]*", "", f.read())  # comments may hold parentheses
         for m in re.finditer(r"FetchContent_Declare\(\s*(\w+)([^)]*)\)", text):
@@ -210,7 +225,7 @@ def declared(platform=None):
     tag = re.search(r'set\(FFMPEG_PREBUILT_TAG "([^"]+)"\)', text).group(1)
     url = re.search(r'"(https://[^"]*ffmpeg[^"]*\.zip)"', text).group(1).replace("${FFMPEG_PREBUILT_TAG}", tag)
     ffmpeg = {"name": "ffmpeg", "url": url, "file": url.rsplit("/", 1)[1]} if platform == "windows" else None
-    if platform == "macos":
+    if platform in ("macos", "appimage", "appimage-arm64"):
         version = re.search(r'set\(FFMPEG_SOURCE_VERSION "([^"]+)"\)', text).group(1)
         url = "https://ffmpeg.org/releases/ffmpeg-%s.tar.xz" % version
         ffmpeg = {"name": "ffmpeg", "url": url, "file": url.rsplit("/", 1)[1]}
@@ -238,41 +253,48 @@ def download(url, out):
     os.replace(out + ".part", out)
 
 
-def fetch(out_dir, platform=None):
+def fetch_library(dep, target):
+    """One library at its pin into the folder target: a shallow clone of its tag without .git, or its pinned archive."""
+    archive = ARCHIVES.get(dep["name"].lower())
+    if archive:
+        url = archive.format(tag=dep["tag"])
+        print("[deps] %s %s (%s)" % (dep["name"], dep["tag"], url))
+        tmp = target + ".tar.xz"
+        download(url, tmp)
+        verify(tmp, "%s@%s" % (archive.rsplit("/", 1)[1], dep["tag"]))
+        with tarfile.open(tmp) as t:
+            if hasattr(tarfile, "data_filter"):  # Python 3.12 / backports; macOS' own python3 is 3.9
+                t.extractall(target + ".x", filter="data")  # py-ok: behind hasattr
+            else:
+                t.extractall(target + ".x")
+        os.remove(tmp)
+        inner = os.listdir(target + ".x")  # the archive holds one folder
+        _move(os.path.join(target + ".x", inner[0]) if len(inner) == 1 else target + ".x", target)
+        if os.path.isdir(target + ".x"):
+            _remove_tree(target + ".x")
+        return
+    print("[deps] %s %s (%s)" % (dep["name"], dep["tag"], dep["repo"]))
+    cmd = ["git", "-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1", "--branch", dep["tag"],
+           dep["repo"], target]
+    if subprocess.run(cmd).returncode != 0:
+        tc.fail("git clone of %s %s failed" % (dep["repo"], dep["tag"]), "download_failed")
+    _remove_tree(os.path.join(target, ".git"))
+
+
+def fetch(out_dir, platform=None, vulkan=False):
     platform = platform or this_platform()
-    deps, ffmpeg = declared(platform)
+    deps, ffmpeg = declared(platform, vulkan)
     os.makedirs(out_dir, exist_ok=True)
     manifest = {"platform": platform, "deps": deps, "ffmpeg": ffmpeg}
+    if vulkan:
+        manifest["vulkan"] = True
     for i, dep in enumerate(deps):
         target = os.path.join(out_dir, dep["name"])
         tc.stage("dep_" + dep["name"], "Fetching " + dep["name"])
         tc.event(progress=i, total=len(deps) + 1, eta=None, note=dep["name"])
         if os.path.isdir(target):
             _remove_tree(target)
-        archive = ARCHIVES.get(dep["name"].lower())
-        if archive:
-            url = archive.format(tag=dep["tag"])
-            print("[deps] %s %s (%s)" % (dep["name"], dep["tag"], url))
-            tmp = target + ".tar.xz"
-            download(url, tmp)
-            verify(tmp, "%s@%s" % (archive.rsplit("/", 1)[1], dep["tag"]))
-            with tarfile.open(tmp) as t:
-                if hasattr(tarfile, "data_filter"):  # Python 3.12 / backports; macOS' own python3 is 3.9
-                    t.extractall(target + ".x", filter="data")  # py-ok: behind hasattr
-                else:
-                    t.extractall(target + ".x")
-            os.remove(tmp)
-            inner = os.listdir(target + ".x")  # the archive holds one folder
-            _move(os.path.join(target + ".x", inner[0]) if len(inner) == 1 else target + ".x", target)
-            if os.path.isdir(target + ".x"):
-                _remove_tree(target + ".x")
-            continue
-        print("[deps] %s %s (%s)" % (dep["name"], dep["tag"], dep["repo"]))
-        cmd = ["git", "-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1", "--branch", dep["tag"],
-               dep["repo"], target]
-        if subprocess.run(cmd).returncode != 0:
-            tc.fail("git clone of %s %s failed" % (dep["repo"], dep["tag"]), "download_failed")
-        _remove_tree(os.path.join(target, ".git"))
+        fetch_library(dep, target)
     if ffmpeg:
         tc.stage("dep_ffmpeg", "Fetching FFmpeg")
         print("[deps] ffmpeg (%s)" % ffmpeg["url"])
@@ -284,10 +306,10 @@ def fetch(out_dir, platform=None):
     tc.event(result="ok", dir=os.path.abspath(out_dir))
 
 
-def check(out_dir, platform=None):
-    """Problems with out_dir against this source's pins ([] = complete)."""
+def check(out_dir, platform=None, vulkan=False):
+    """Problems with out_dir against this source's pins ([] = complete). vulkan: the Vulkan renderer's libraries too."""
     platform = platform or this_platform()
-    deps, ffmpeg = declared(platform)
+    deps, ffmpeg = declared(platform, vulkan)
     try:
         with open(os.path.join(out_dir, "manifest.json"), encoding="utf-8") as f:
             manifest = json.load(f)
@@ -306,12 +328,15 @@ def check(out_dir, platform=None):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
+    vulkan_help = "Windows: also the Vulkan renderer's libraries (Vulkan-Headers, volk, VMA, glslang, SPIRV-Cross)"
     p = sub.add_parser("list")
     p.add_argument("--platform", choices=PLATFORMS)
+    p.add_argument("--vulkan", action="store_true", help=vulkan_help)
     for name in ("fetch", "check"):
         p = sub.add_parser(name)
         p.add_argument("dir", nargs="?", default=tc.DEPS_DIR)
         p.add_argument("--platform", choices=PLATFORMS)
+        p.add_argument("--vulkan", action="store_true", help=vulkan_help)
     p = sub.add_parser("streamline")  # [sa] the optional NVIDIA Streamline SDK (DLSS), see STREAMLINE
     p.add_argument("dir", nargs="?", default=STREAMLINE_DIR)
     p.add_argument("--game-dir", help="also copy the 4 DLLs next to the sa.exe in this folder (the launcher's Get DLSS files)")
@@ -339,14 +364,14 @@ def main():
             sys.exit(1 if problems else 0)
         return
     if a.cmd == "list":
-        deps, ffmpeg = declared(a.platform)
+        deps, ffmpeg = declared(a.platform, a.vulkan)
         for d in deps:
             print("%-22s %-28s %s" % (d["name"], d["tag"], d["repo"]))
         print("%-22s %-28s %s" % ("ffmpeg", "", ffmpeg["url"] if ffmpeg else "(the system's)"))
     elif a.cmd == "fetch":
-        fetch(a.dir, a.platform)
+        fetch(a.dir, a.platform, a.vulkan)
     else:
-        problems = check(a.dir, a.platform)
+        problems = check(a.dir, a.platform, a.vulkan)
         for p in problems:
             print("[deps] " + p)
         print("[deps] " + ("complete" if not problems else "incomplete") + ": " + a.dir)

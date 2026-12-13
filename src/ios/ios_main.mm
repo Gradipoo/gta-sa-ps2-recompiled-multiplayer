@@ -33,6 +33,7 @@ int main(int argc, char *argv[])
     std::fprintf(stderr, "[ios] app start; documents %s\n", sa_ios::documentsDir().c_str());
     setenv("SA_APP_DIR", sa_ios::documentsDir().c_str(), 1);
     sa_ios::loadEnvFile();
+    sa_ios::installAchievementsHttps(); // the achievements' HTTPS through NSURLSession (nothing is sent by this)
     setenv("SA_MODS_DIR", sa_ios::modsDir().c_str(), 0); // Documents/mods: the Files app shows it (docs/MODS.md)
     std::fprintf(stderr, "[ios] memory available to the app: %.0f MB; free storage %.1f GB\n", sa_ios::availableMemoryMb(),
                  sa_ios::freeDiskGb());

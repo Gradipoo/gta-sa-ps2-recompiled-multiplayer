@@ -4,6 +4,7 @@
 
 #include "platform/env_file.h"
 #include "settings/settings.h"
+#include "ui/gametext.h"
 #include "util/settings_rows.h"
 
 #include <algorithm>
@@ -164,10 +165,8 @@ namespace gtasa::envpage
             for (const auto &kv : all)
                 if (std::none_of(rows().begin(), rows().end(), [&](const Row &r) { return kv.first == r.name; }))
                     ++other;
-            std::string t = "Changes apply after a restart";
-            if (other)
-                t += "; " + std::to_string(other) + " more line(s) in the file are edited there";
-            return t;
+            return other ? ui::gametext::tagged("Changes apply after a restart; {0} more line(s) in the file are edited there", {std::to_string(other)})
+                         : std::string(TR_NOOP("Changes apply after a restart"));
         });
     }
 }

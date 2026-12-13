@@ -5,6 +5,7 @@
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
 #include "platform/input_router.h"
+#include "platform/second_screen.h" // [sa] a menu on the second screen: its unit, no controls there
 #include "platform/touch/touch_controller.h"
 #include "platform/touch/touch_internal.h"
 
@@ -169,6 +170,8 @@ namespace touch
             s.settings.mode = modeFrom(v.string("mode", modeName(s.settings.mode)));
             s.settings.scale = std::clamp(static_cast<int>(v.number("scale", s.settings.scale)), 70, 140);
             s.settings.opacity = std::clamp(static_cast<int>(v.number("opacity", s.settings.opacity)), 30, 100);
+            s.settings.topScale = std::clamp(static_cast<int>(v.number("top_scale", s.settings.topScale)), 60, 140);
+            s.settings.topOpacity = std::clamp(static_cast<int>(v.number("top_opacity", s.settings.topOpacity)), 20, 100);
             s.settings.leftHanded = v.string("hand", s.settings.leftHanded ? "left" : "right") == "left";
             s.settings.haptics = v.boolean("haptics", s.settings.haptics);
             s.settings.look = v.boolean("look", s.settings.look);
@@ -207,6 +210,8 @@ namespace touch
             v.set("mode", json::Value::makeString(modeName(s.settings.mode)));
             v.set("scale", json::Value::makeNumber(s.settings.scale));
             v.set("opacity", json::Value::makeNumber(s.settings.opacity));
+            v.set("top_scale", json::Value::makeNumber(s.settings.topScale));
+            v.set("top_opacity", json::Value::makeNumber(s.settings.topOpacity));
             v.set("hand", json::Value::makeString(s.settings.leftHanded ? "left" : "right"));
             v.set("haptics", json::Value::makeBool(s.settings.haptics));
             v.set("look", json::Value::makeBool(s.settings.look));
@@ -249,6 +254,7 @@ namespace touch
             sc.h = s.host.h;
             sc.u = s.ppiOverride > 0.0f ? s.ppiOverride / 135.0f : s.host.unit;
             sc.scale = s.settings.scale / 100.0f;
+            sc.topScale = s.settings.topScale / 100.0f;
             sc.insetL = s.host.insetL;
             sc.insetT = s.host.insetT;
             sc.insetR = s.host.insetR;
@@ -284,6 +290,7 @@ namespace touch
             Options o = s.ctl.options();
             o.mode = s.modeOverride >= 0 ? static_cast<Mode>(s.modeOverride) : s.settings.mode;
             o.opacity = s.settings.opacity / 100.0f;
+            o.topOpacity = s.settings.topOpacity / 100.0f;
             o.haptics = s.settings.haptics;
             o.look = s.settings.look;
             o.touchPrimary = s.host.touchPrimary;
@@ -313,6 +320,23 @@ namespace touch
                 s.ctl.setEdits(s.edits[s.settings.leftHanded ? 1 : 0][s.classId]);
             }
             s.ctl.setScreen(sc);
+        }
+
+        // [sa] ui.trainer_menu off: the top row has no trainer button (the others close up); on: the schema's own row again
+        void applyTrainerButton(bool on)
+        {
+            State &s = S();
+            if (!s.schemaLoaded || on == s.trainerButton)
+                return;
+            s.trainerButton = on;
+            if (s.topAll.empty())
+                s.topAll = s.schema.top;
+            s.schema.top.clear();
+            for (const TopButtonSpec &b : s.topAll)
+                if (on || b.action != TopAction::Trainer)
+                    s.schema.top.push_back(b);
+            s.ctl.setSchema(&s.schema);
+            s.offsetsDirty = true;
         }
 
         int gameContextIndex(const Schema &schema, const GameState &g)
@@ -419,6 +443,7 @@ namespace touch
         s.game = g;
         s.haveGame = true;
         ensure();
+        applyTrainerButton(g.trainerMenu);
         updateContext();
     }
 
@@ -504,10 +529,13 @@ namespace touch
         Settings v = in;
         v.scale = std::clamp(v.scale, 70, 140);
         v.opacity = std::clamp(v.opacity, 30, 100);
+        v.topScale = std::clamp(v.topScale, 60, 140);
+        v.topOpacity = std::clamp(v.topOpacity, 20, 100);
         v.lookSens = std::clamp(v.lookSens, 1, 20);
         v.lookSmooth = std::clamp(v.lookSmooth, 0, 10);
         v.style = std::clamp(v.style, 0, 2);
         const bool same = v.mode == s.settings.mode && v.scale == s.settings.scale && v.opacity == s.settings.opacity &&
+                          v.topScale == s.settings.topScale && v.topOpacity == s.settings.topOpacity &&
                           v.leftHanded == s.settings.leftHanded && v.haptics == s.settings.haptics && v.look == s.settings.look &&
                           v.lookSens == s.settings.lookSens && v.lookSmooth == s.settings.lookSmooth &&
                           v.lookInvert == s.settings.lookInvert && v.lookFling == s.settings.lookFling && v.stickFloat == s.settings.stickFloat && v.style == s.settings.style;
@@ -629,8 +657,13 @@ namespace touch
         h = S().host.h;
     }
 
-    float uiUnit() { return S().host.unit > 0.0f ? S().host.unit : 1.0f; }
-    bool touchPrimary() { return S().host.touchPrimary; }
+    float uiUnit()
+    {
+        if (platform::second::inScope()) // [sa] a menu on the second screen
+            return platform::second::outputUiUnit();
+        return S().host.unit > 0.0f ? S().host.unit : 1.0f;
+    }
+    bool touchPrimary() { return platform::second::inScope() || S().host.touchPrimary; }
     void setDebugButton(bool on)
     {
         ensure();
@@ -646,11 +679,19 @@ namespace touch
 
     float topRowBottom()
     {
-        if (!active())
+        if (!active() || platform::second::inScope()) // [sa] the controls are on the other screen
             return 0.0f;
         const State &s = S();
         const Layout &l = s.ctl.layout();
         return s.ctl.topRowShown() && !l.topX.empty() ? l.topY + l.topHalfH * 1.5f : 0.0f;
+    }
+
+    float topRowReserve()
+    {
+        if (!active())
+            return 0.0f;
+        const Layout &l = S().ctl.layout();
+        return !l.topX.empty() ? l.topY + l.topHalfH * 1.5f : 0.0f;
     }
 
     bool hudKeepOut(KeepOut &out)
@@ -672,11 +713,14 @@ namespace touch
         out.safeR = l.screen.w - l.screen.insetR;
         out.safeB = l.screen.h - l.screen.insetB;
         out.boxes.clear();
-        // the controls of every gameplay context (the ones with a stick), whether or not the player hid them for now
-        uint32_t play = 0;
-        for (size_t c = 0; c < s.schema.contexts.size() && c < 32; ++c)
-            if (s.schema.contexts[c].stick)
-                play |= 1u << c;
+        // the controls on the screen while playing now (a context with a stick: on foot, a car, ...; in a menu the last of them),
+        // whether or not the player hid them for now: the look-back button beside R2 is there in a vehicle only, and on foot the HUD
+        // takes that room
+        static int lastPlay = 0;
+        const int ctx = s.ctl.context();
+        if (ctx >= 0 && ctx < static_cast<int>(s.schema.contexts.size()) && s.schema.contexts[ctx].stick)
+            lastPlay = ctx;
+        const uint32_t play = 1u << std::min(lastPlay, 31);
         if (s.ctl.visible() || s.ctl.hidden())
             for (size_t i = 0; i < l.controls.size(); ++i)
                 if (s.schema.controls[i].when & play)

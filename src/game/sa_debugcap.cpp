@@ -22,6 +22,7 @@
 #include "ui/theme.h"
 
 #include "imgui.h"
+#include "ui/gametext.h"
 
 #include <algorithm>
 #include <atomic>
@@ -439,7 +440,7 @@ namespace gtasa::debugcap
         s.button = "Capture now";
         s.helpExtra = [] {
             const std::string zip = lastBundle();
-            return zip.empty() ? std::string() : "Last: " + u8(pathOf(zip).filename());
+            return zip.empty() ? std::string() : ui::gametext::tagged("Last: {0}", {u8(pathOf(zip).filename())});
         };
         s.onChange = [](int) { capture(); };
         settings::add(s);

@@ -54,8 +54,19 @@ namespace gtasa::modmgr::group
                 if (cnt > bestN)
                     best = cat, bestN = cnt;
             p.category = best < 0 ? 0 : best;
+            for (const std::string &f : p.folders)
+                p.sets.add(f);
+            p.name = modpack::shownPackName(p.name, p.folders.front(), p.sets);
         }
         return out;
+    }
+
+    std::string packPartName(const Card &c, const Pack &p)
+    {
+        const std::string set = p.sets.of(c.folder);
+        if (set.empty())
+            return modpack::singleSpaces(c.name);
+        return (p.sets.single() ? "" : modpack::setCaption(set) + " - ") + modpack::shortPartName(c.name, set);
     }
 
     int packOf(const std::vector<Pack> &packs, int card)
@@ -130,7 +141,7 @@ namespace gtasa::modmgr::group
         std::string h = p.name + "\n\nA pack: " + countOf(static_cast<int>(p.parts.size()), "mod", "mods") + " installed together (" + onOffText(p) + ").\n";
         if (matching >= 0 && matching < static_cast<int>(p.parts.size()))
             h += std::to_string(matching) + " of " + std::to_string(p.parts.size()) + " match the filter.\n";
-        h += "\nThe switch turns every part on (or all off when they are all on). Open the group to switch one part, see what it does or change its load order.\n";
+        h += "\nThe switch turns the whole pack off; on again, the parts that were on come back. Open the group to switch one part, see what it does or change its load order.\n";
         if (c.inside || c.outside)
         {
             h += "\nConflicts: ";
@@ -145,7 +156,7 @@ namespace gtasa::modmgr::group
         return h;
     }
 
-    bool groupOn(const Pack &p) { return p.off == 0 && p.on > 0; }
+    bool groupOn(const Pack &p) { return p.on > 0; }
     bool flipTarget(const Pack &p) { return !groupOn(p); }
 
     std::vector<Entry> groupLayout(const std::vector<Card> &cards, const std::vector<Pack> &packs, const std::function<bool(const Card &)> &match,

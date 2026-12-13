@@ -37,14 +37,14 @@ def feel_lines(log, tag):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    gamectl.add_hidden_args(ap, 48316, keep=False)
+    gamectl.add_hidden_args(ap, 48316, keep=False, save="outside")
     ap.add_argument("--rates", default="40,70,110")
     ap.add_argument("--out")
     a = ap.parse_args()
 
     # the scratch folder is kept (the log is read after the run and named in the result line)
     g = gamectl.HiddenGame(a.exe, a.iso, a.data, a.port, env={"PS2X_CAPTURE_SIZE": "960x672", "SA_CAMFEEL_LOG": "1"}, keep=True,
-                           prefix="camfeel_", unset=("SA_MOUSE_SMOOTH", "SA_MOUSE_SMOOTH_MS", "SA_CAM_COLAIM", "SA_CAM_EXACT"),
+                           prefix="camfeel_", save=a.save, unset=("SA_MOUSE_SMOOTH", "SA_MOUSE_SMOOTH_MS", "SA_CAM_COLAIM", "SA_CAM_EXACT"),
                            skip=("mods*", "recordings", "backups"), stop="wait", grace=30.0, quit_timeout=20.0, kept_note=None,
                            timeout=60.0)
     log = g.log_path

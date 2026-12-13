@@ -77,16 +77,28 @@ namespace launcher::graphics
         bool gpusKnown = false;
         std::vector<Adapter> gpus;
         Choices choices;
+        int vulkanDriver = -1; // the PC has a Vulkan loader (vulkan-1.dll): 1 yes, 0 no, -1 not checked (vulkanLoaderPresent)
     };
     // gameDir: the folder of sa.exe and sa.ini; sourceRoot: the tools' root (deps-nvidia/ is there)
     Probe readProbe(const std::filesystem::path &gameDir, const std::string &exeName, const std::filesystem::path &sourceRoot,
-                bool windows, const std::vector<Adapter> &gpus, bool gpusKnown);
+                bool windows, const std::vector<Adapter> &gpus, bool gpusKnown, int vulkanDriver = -1);
+    // SA_GRAPHICS_PREVIEW=windows: the Windows pages (Setup's Renderer / DLSS rows, Settings > Graphics) drawn on another OS, for
+    // screenshots (tools/launcher_graphics_check.py); nothing is built or run differently
+    bool windowsPreview();
+    // Windows: is vulkan-1.dll in the system folder (the loader every Vulkan driver installs; a file test, nothing is loaded)?
+    // SA_GRAPHICS_VULKAN=0|1 replaces the answer (screenshots, tests). Elsewhere -1.
+    int vulkanLoaderPresent();
 
     std::filesystem::path sdkDir(const std::filesystem::path &sourceRoot);        // <root>/deps-nvidia/streamline
     std::filesystem::path licenceFile(const std::filesystem::path &sourceRoot);   // its bin/x64/nvngx_dlss.license.txt
     bool sdkReady(const std::filesystem::path &sourceRoot);
-    // the launcher's build adds DLSS (SA_RHI_VULKAN=1 SA_STREAMLINE=1) when the player fetched the SDK: Windows, sdkReady
-    std::vector<std::pair<std::string, std::string>> buildEnv(const std::filesystem::path &sourceRoot, bool windows);
+    // The Vulkan renderer is part of the next build: the player chose it (Setup's Renderer row, Settings > Graphics), or the game
+    // there already has it (a later choice of Direct3D 11 never drops it silently: D3D11 is in every Windows build anyway)
+    bool wantsVulkanBuild(const Probe &p);
+    // The launcher's build environment (Windows only): SA_RHI_VULKAN=1 when `vulkan` (wantsVulkanBuild) or when the player
+    // fetched the DLSS SDK, and SA_STREAMLINE=1 with that SDK (sdkReady). A Direct3D 11 player without the SDK gets nothing:
+    // no Vulkan libraries to download, no shader compilers to build.
+    std::vector<std::pair<std::string, std::string>> buildEnv(const std::filesystem::path &sourceRoot, bool windows, bool vulkan = false);
     // the task Get DLSS files runs (after python -I): <depsPy> streamline --game-dir <gameDir>
     std::vector<std::string> fetchArgs(const std::string &depsPy, const std::filesystem::path &gameDir);
 
@@ -116,6 +128,14 @@ namespace launcher::graphics
     Status dlssStatus(const Probe &p);
     // the build offers DLSS in the upscaler choice (built in, or not known and the DLLs are there)
     bool dlssBuiltIn(const Probe &p);
-    // the build has the Vulkan renderer (known, or not known: offered, the game falls back to D3D11 when it lacks it)
-    bool vulkanOffered(const Probe &p);
+    // What the Vulkan choice needs here (Settings > Graphics, Setup's Renderer row)
+    enum class Vulkan
+    {
+        NotHere,    // not Windows: no Renderer row
+        InBuild,    // the build has it, or build_info.json does not say (the game starts with D3D11 when it lacks it)
+        NeedsBuild, // a game is built, without Vulkan: a new build adds it ("Needs a new build")
+        BuildAdds,  // no game yet: the first build adds it when chosen
+    };
+    Vulkan vulkanState(const Probe &p);
+    // The build list (Setup, "needs an update") says why when Vulkan is chosen and not built in: tools/doctor.py vulkan_missing
 }

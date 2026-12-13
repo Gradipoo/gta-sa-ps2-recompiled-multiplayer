@@ -194,7 +194,7 @@ namespace gtasa::tuning
 
         void post(std::function<trainer::GuestStep(uint32_t, uint32_t, int)> fn)
         {
-            if (!trainer::postGuest(std::move(fn)))
+            if (!trainer::postGuest(std::move(fn), true)) // true: the garage counts (docs/ACHIEVEMENTS.md "What counts")
                 toast("Tuning: the game is busy, try again");
         }
         trainer::GuestStep finish(std::string m = "ok")

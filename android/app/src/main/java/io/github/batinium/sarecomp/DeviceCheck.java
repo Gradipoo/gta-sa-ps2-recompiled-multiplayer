@@ -331,17 +331,15 @@ final class DeviceCheck {
         if (g.has(PUSH_DESCRIPTOR))
             items.add(new Item(Level.OK, PUSH_DESCRIPTOR, "fast descriptor updates", null));
         else
-            items.add(new Item(Level.WARN, PUSH_DESCRIPTOR, "Your driver lacks " + PUSH_DESCRIPTOR + ": the game uses a slower "
-                    + "fallback (a descriptor set a draw), which has not been tested on a phone yet.",
+            items.add(new Item(Level.WARN, PUSH_DESCRIPTOR, "Your driver lacks " + PUSH_DESCRIPTOR + ": the game uses a slower fallback (a descriptor set a draw); one Mali-G52 phone has run the game with it.",
                     adreno ? "Try a custom GPU driver (Mesa Turnip has it; Device > GPU driver), or install a system update."
                             : "Install a system update: a newer GPU driver may have it."));
         if (!g.features.isEmpty() && !g.feature("dualSrcBlend"))
-            items.add(new Item(Level.WARN, "dualSrcBlend", "Your driver lacks dual-source blending (as every Arm Mali): the game "
+            items.add(new Item(Level.WARN, "dualSrcBlend", "Your driver lacks dual-source blending (as most Arm Mali): the game "
                     + "blends with ordinary factors instead, which differs slightly in stored alpha and has not been tested "
                     + "on a phone yet.", null));
         if (!g.features.isEmpty() && !g.feature("shaderClipDistance"))
-            items.add(new Item(Level.WARN, "shaderClipDistance", "Your driver lacks clip distances (as Arm Mali): the game clips "
-                    + "pixel by pixel instead, which has not been tested on a phone yet.", null));
+            items.add(new Item(Level.WARN, "shaderClipDistance", "Your driver lacks clip distances (as Arm Mali): the game clips pixel by pixel instead (one Mali-G52 phone has run the game this way).", null));
         if (!g.features.isEmpty() && !g.feature("depthClamp"))
             items.add(new Item(Level.WARN, "depthClamp", "Your driver lacks depth clamping: geometry very near or far may be cut "
                     + "off (small differences).", null));
@@ -369,8 +367,9 @@ final class DeviceCheck {
         } else if (fam.equals("software renderer"))
             note = null;
         else
-            note = fam + ": expected to work when every check here is green or yellow; not yet tested on a real phone. "
-                    + "Custom GPU drivers are for Adreno only.";
+            note = fam + (fam.startsWith("Mali") ? ": one Mali-G52 phone has run the game, at about 5 frames per second (a player's report); "
+                    + "no other Mali has been tried. " : ": expected to work when every check here is green or yellow; not yet tested on a "
+                    + "real phone. ") + "Custom GPU drivers are for Adreno only.";
         if (note != null)
             r.items.add(new Item(Level.INFO, "GPU family", note, null));
         if (p.customDriver != null)

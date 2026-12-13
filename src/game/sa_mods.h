@@ -19,6 +19,7 @@
 #include "game/sa_mapmods.h"
 #include "game/sa_newids.h"
 #include "runtime/ps2_disc_image.h"
+#include "util/u8path.h" // u8 / pathOf: a path as UTF-8 text and back
 
 #include <atomic>
 #include <cstdint>
@@ -173,7 +174,7 @@ namespace gtasa::mods
             bool loose = false; // a loose disc file (models/generic/vehicle.txd), not an archive entry
             // [sa] a dictionary inside a mod's .img archive, read in place: `length` bytes of `path` from `offset` (0: the whole file)
             uint64_t offset = 0, length = 0;
-            std::string id() const { return path.string() + (length ? "@" + std::to_string(offset) : std::string()); } // which file / entry it is
+            std::string id() const { return sa_util::u8(path) + (length ? "@" + std::to_string(offset) : std::string()); } // which file / entry it is
         };
         std::unordered_map<std::string, PcFile> pcFiles() const;
         // [sa] disc dictionary -> the mods' PC dictionary that holds its shared textures (`txdp` lines; sa_imgtxd.h), lowercase, no extension

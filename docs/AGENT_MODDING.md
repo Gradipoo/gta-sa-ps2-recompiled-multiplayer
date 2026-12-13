@@ -108,6 +108,6 @@ events, timers and a few state queries (`vehicle.isInAir`, `ped.vehicle`, `playe
 | 9 | **Player and ped tasks**: tasks, animations by name, clothes, relationships, gang and group control | companions, gang mods, animation menus | |
 | 10 | **Sound**: play a file of the mod, 3D positioned sound, radio control | music players, custom sirens, radio mods | |
 | 11 | **Text**: adding text (GXT) entries the game itself shows | any mod with its own messages | 0.4 did the per-mod settings (`settings.*`, a page, `settings.ini`); `fs.write` below `save/` covers any other file; 0.3 free text is drawn by the port, not a game text entry |
-| 12 | **Mission and script state**: read the story's globals and flags safely | cheat menus, mission skippers | the CLEO layer has the PC memory reads stopped on purpose |
+| 12 | **Mission and script state**: read the story's globals and flags safely | cheat menus, mission skippers | the CLEO layer translates a table of PC memory reads and a few writes ([CLEO.md](CLEO.md) "PC memory compatibility"); any other address stops the script on purpose, and with `permissions=cleo_globals` a script may write the main script's globals |
 
-Out of scope on purpose: reading and writing the PC game's memory, calling PC addresses, loading native code.
+Out of scope on purpose: reading and writing the PC game's memory beyond the compatibility table ([CLEO.md](CLEO.md) "PC memory compatibility"), calling PC addresses, loading native code.

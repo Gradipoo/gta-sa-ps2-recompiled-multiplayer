@@ -28,8 +28,7 @@ import java.util.Set;
 final class ModsFolder {
     static final int PICK_TREE = 41;
     private static final String PREFS = "mods_folder", KEY_TREE = "tree", KEY_SEEN = "seen", KEY_DELETE = "delete";
-    private static final int MAX_FILES = 5000;           // one folder copied as a mod
-    private static final long MAX_BYTES = 2048L << 20;   // everything one sync copies
+    private static final int MAX_FILES = 200000;         // one folder copied as a mod: the installer's own number (src/game/sa_mod_limits.h)
     private static boolean syncing;
 
     private ModsFolder() {}
@@ -89,7 +88,7 @@ final class ModsFolder {
             if (target.exists())
                 target = new File(inbox, System.currentTimeMillis() + "-" + n);
             File part = new File(inbox, "." + target.getName() + ".part");
-            if (copyLocal(k, part, new int[] {0}, new long[] {MAX_BYTES}) && part.renameTo(target))
+            if (copyLocal(k, part, new int[] {0}, ModImport.Copy.to(inbox)) && part.renameTo(target))
                 deleteAll(k);
             else
                 deleteAll(part);
@@ -105,7 +104,7 @@ final class ModsFolder {
         return t;
     }
 
-    private static boolean copyLocal(File from, File to, int[] files, long[] budget) {
+    private static boolean copyLocal(File from, File to, int[] files, ModImport.Copy copy) {
         if (from.isDirectory()) {
             if (!to.mkdirs() && !to.isDirectory())
                 return false;
@@ -113,7 +112,7 @@ final class ModsFolder {
             if (kids == null)
                 return false;
             for (File k : kids)
-                if (++files[0] > MAX_FILES || !copyLocal(k, new File(to, k.getName()), files, budget))
+                if (++files[0] > MAX_FILES || !copyLocal(k, new File(to, k.getName()), files, copy))
                     return false;
             return true;
         }
@@ -121,8 +120,7 @@ final class ModsFolder {
             byte[] buf = new byte[1 << 16];
             int n;
             while ((n = in.read(buf)) > 0) {
-                budget[0] -= n;
-                if (budget[0] < 0)
+                if (!copy.take(n))
                     return false;
                 out.write(buf, 0, n);
             }
@@ -239,7 +237,7 @@ final class ModsFolder {
         inbox.mkdirs();
         Set<String> seen = new HashSet<>(p.getStringSet(KEY_SEEN, new HashSet<>()));
         boolean del = p.getBoolean(KEY_DELETE, false);
-        long[] budget = {MAX_BYTES};
+        ModImport.Copy copy = ModImport.Copy.to(inbox);
         String rootId = DocumentsContract.getTreeDocumentId(tree);
         for (Doc d : children(cr, tree, rootId)) {
             if (d.name == null || d.name.startsWith("."))
@@ -255,7 +253,7 @@ final class ModsFolder {
             if (target.exists())
                 target = new File(inbox, System.currentTimeMillis() + "-" + d.name);
             File part = new File(inbox, "." + target.getName() + ".part"); // dot names are not inbox items until renamed
-            boolean ok = d.dir() ? copyDir(cr, tree, d.id, part, new int[] {0}, budget) : copyFile(cr, tree, d.id, part, budget);
+            boolean ok = d.dir() ? copyDir(cr, tree, d.id, part, new int[] {0}, copy) : copyFile(cr, tree, d.id, part, copy);
             if (!ok || !part.renameTo(target)) {
                 deleteAll(part);
                 continue;
@@ -272,7 +270,7 @@ final class ModsFolder {
         }
     }
 
-    private static boolean copyFile(ContentResolver cr, Uri tree, String id, File to, long[] budget) {
+    private static boolean copyFile(ContentResolver cr, Uri tree, String id, File to, ModImport.Copy copy) {
         try (InputStream in = cr.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, id));
              OutputStream out = new FileOutputStream(to)) {
             if (in == null)
@@ -280,8 +278,7 @@ final class ModsFolder {
             byte[] buf = new byte[1 << 16];
             int n;
             while ((n = in.read(buf)) > 0) {
-                budget[0] -= n;
-                if (budget[0] < 0)
+                if (!copy.take(n))
                     return false;
                 out.write(buf, 0, n);
             }
@@ -291,23 +288,23 @@ final class ModsFolder {
         }
     }
 
-    private static boolean copyDir(ContentResolver cr, Uri tree, String id, File to, int[] files, long[] budget) {
+    private static boolean copyDir(ContentResolver cr, Uri tree, String id, File to, int[] files, ModImport.Copy copy) {
         if (!to.mkdirs() && !to.isDirectory())
             return false;
         for (Doc d : children(cr, tree, id)) {
             if (d.name == null || d.name.contains("/") || d.name.equals("..") || ++files[0] > MAX_FILES)
                 return false;
             File f = new File(to, d.name);
-            if (!(d.dir() ? copyDir(cr, tree, d.id, f, files, budget) : copyFile(cr, tree, d.id, f, budget)))
+            if (!(d.dir() ? copyDir(cr, tree, d.id, f, files, copy) : copyFile(cr, tree, d.id, f, copy)))
                 return false;
         }
         return true;
     }
 
-    /** a copy of a whole chosen tree for one install (the launcher's "choose its folder"); false when too big or unreadable */
-    static boolean copyTreeTo(ContentResolver cr, Uri tree, File to) {
+    /** a copy of a whole chosen tree for one install (the launcher's "choose its folder"); false when it does not fit, is unreadable or was cancelled */
+    static boolean copyTreeTo(ContentResolver cr, Uri tree, File to, ModImport.Copy copy) {
         try {
-            return copyDir(cr, tree, DocumentsContract.getTreeDocumentId(tree), to, new int[] {0}, new long[] {MAX_BYTES});
+            return copyDir(cr, tree, DocumentsContract.getTreeDocumentId(tree), to, new int[] {0}, copy);
         } catch (RuntimeException e) {
             return false;
         }

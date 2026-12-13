@@ -414,6 +414,76 @@ elseif(APPLE AND NOT SA_FFMPEG STREQUAL "system")
         add_dependencies(ffmpeg_${_lib} ffmpeg_external)
         target_link_libraries(ffmpeg INTERFACE ffmpeg_${_lib})
     endforeach()
+elseif(UNIX AND NOT APPLE AND SA_FFMPEG STREQUAL "bundled")
+    # [sa] The AppImage (docs/LINUX.md "AppImage", tools/package_appimage.py): the computer has no FFmpeg development files
+    # (a Steam Deck), and a system FFmpeg's library names change between distributions, so FFmpeg is built here like the
+    # macOS build's: the pinned source release (deps/ carries it; -DFFMPEG_SOURCE_URL=<local .tar.xz>), only the MPEG-2
+    # decoder and swscale, static, with the compiler, archiver and sysroot flags this build was given. Set by
+    # tools/toolchain.py (SA_FFMPEG=bundled) when the AppImage's toolchain is in use; any other Linux takes pkg-config's.
+    include(ExternalProject)
+    include(ProcessorCount)
+    ProcessorCount(_ffmpeg_jobs)
+    if(_ffmpeg_jobs EQUAL 0)
+        set(_ffmpeg_jobs 4)
+    endif()
+    set(FFMPEG_SOURCE_VERSION "7.1.2")
+    if(NOT FFMPEG_SOURCE_URL)
+        set(FFMPEG_SOURCE_URL "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_SOURCE_VERSION}.tar.xz")
+    endif()
+    set(FFMPEG_PREFIX_DIR "${CMAKE_BINARY_DIR}/ThirdParty/ffmpeg-prefix")
+    if(FFMPEG_PREFIX_DIR MATCHES " ")  # FFmpeg's configure stops on a space in a path
+        message(FATAL_ERROR "FFmpeg can't be built in a folder with a space in its path (${CMAKE_BINARY_DIR})")
+    endif()
+    set(FFMPEG_INSTALL_DIR "${FFMPEG_PREFIX_DIR}/install")
+    set(FFMPEG_INCLUDE_DIR "${FFMPEG_INSTALL_DIR}/include")
+    set(FFMPEG_LIB_DIR "${FFMPEG_INSTALL_DIR}/lib")
+    file(MAKE_DIRECTORY "${FFMPEG_INCLUDE_DIR}")
+    find_program(PS2X_FFMPEG_NASM nasm)
+    set(_ffmpeg_arch x86_64)
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64") # its NEON code is assembled by clang itself, without NASM
+        set(_ffmpeg_arch aarch64)
+        set(_ffmpeg_asm)
+    elseif(PS2X_FFMPEG_NASM)
+        set(_ffmpeg_asm --x86asmexe=${PS2X_FFMPEG_NASM})
+    else()
+        set(_ffmpeg_asm --disable-x86asm)
+    endif()
+    # [sa] --host-cflags / --host-ldflags: configure also tests a compiler for programs it runs here, without --extra-cflags. It then
+    # looked for the C headers in /usr/include, which SteamOS ships without ("Host compiler lacks C11 support")
+    ExternalProject_Add(ffmpeg_external
+        URL "${FFMPEG_SOURCE_URL}"
+        URL_HASH SHA256=089bc60fb59d6aecc5d994ff530fd0dcb3ee39aa55867849a2bbc4e555f9c304
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        PREFIX "${FFMPEG_PREFIX_DIR}"
+        CONFIGURE_COMMAND <SOURCE_DIR>/configure --prefix=${FFMPEG_INSTALL_DIR} --cc=${CMAKE_C_COMPILER}
+            --ar=${CMAKE_AR} --ranlib=${CMAKE_RANLIB} --nm=${CMAKE_NM} --strip=${CMAKE_STRIP} --arch=${_ffmpeg_arch}
+            --target-os=linux ${_ffmpeg_asm} --enable-static --disable-shared --enable-pic
+            --disable-everything --enable-decoder=mpeg2video --enable-parser=mpegvideo --enable-swscale
+            --disable-avformat --disable-avdevice --disable-avfilter --disable-swresample
+            --disable-programs --disable-doc --disable-network --disable-autodetect --disable-debug
+            "--extra-cflags=${CMAKE_C_FLAGS}" "--extra-ldflags=${CMAKE_C_FLAGS} -fuse-ld=lld"
+            "--host-cflags=${CMAKE_C_FLAGS}" "--host-ldflags=${CMAKE_C_FLAGS} -fuse-ld=lld"
+        BUILD_COMMAND make -j${_ffmpeg_jobs}
+        INSTALL_COMMAND make install
+        BUILD_BYPRODUCTS
+            "${FFMPEG_LIB_DIR}/libavcodec.a"
+            "${FFMPEG_LIB_DIR}/libavutil.a"
+            "${FFMPEG_LIB_DIR}/libswscale.a"
+        LOG_CONFIGURE TRUE
+        LOG_BUILD TRUE
+        LOG_INSTALL TRUE
+        LOG_OUTPUT_ON_FAILURE TRUE
+    )
+    add_library(ffmpeg INTERFACE)
+    foreach(_lib avcodec swscale avutil)  # in link order
+        add_library(ffmpeg_${_lib} STATIC IMPORTED GLOBAL)
+        set_target_properties(ffmpeg_${_lib} PROPERTIES
+            IMPORTED_LOCATION "${FFMPEG_LIB_DIR}/lib${_lib}.a"
+            INTERFACE_INCLUDE_DIRECTORIES "${FFMPEG_INCLUDE_DIR}")
+        add_dependencies(ffmpeg_${_lib} ffmpeg_external)
+        target_link_libraries(ffmpeg INTERFACE ffmpeg_${_lib})
+    endforeach()
+    target_link_libraries(ffmpeg INTERFACE m)
 elseif(WIN32)
     include(ExternalProject)
 
@@ -728,6 +798,7 @@ endif()
 
 target_include_directories(ps2_runtime PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/host_include # [sa] headers outside the game pack's interface id (SA_PACK_ABI)
     ${CMAKE_CURRENT_SOURCE_DIR}/src/lib/Kernel
 )
 

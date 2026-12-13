@@ -2,16 +2,22 @@
 // Game) fills in as they are done; one step at a time below it, large. A step that turns good plays its check, holds
 // a moment, and the next slides in. Any step can be looked at from the rail.
 #include "shell.h"
+#include "model/graphics.h" // windowsPreview
 
 #include "core/i18n.h"
 #include "model/documents.h"
 #include "model/os.h"
 #include "model/phone_build.h"
+#include "model/phone_hooks.h"
 #include "model/system.h"
 #include "platform/platform.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
+#include <future>
+#include <system_error>
 
 namespace fs = std::filesystem;
 
@@ -113,13 +119,45 @@ namespace screens
         void callout(Rect r, float &y, Color color, std::string_view title, std::string_view body)
         {
             const float textW = r.w - px(56);
-            const float h = px(18) + px(22) + ui::paragraphHeight(kFontBody, px(theme::bodyText()), textW, body) + px(16);
+            // a title that does not fit on one line (a long phrase, a longer language, a narrow phone) wraps; one that fits is
+            // drawn as before
+            const float titleSize = px(theme::bodyText());
+            const float titleH = std::max(px(22), ui::paragraphHeight(kFontSemibold, titleSize, textW, title, 1.25f));
+            const float h = px(18) + titleH + ui::paragraphHeight(kFontBody, px(theme::bodyText()), textW, body) + px(16);
             const Rect box{r.x, y, r.w, h};
             rectEx(box, withAlpha(color, 0.08f), withAlpha(color, 0.05f), px(10), withAlpha(color, 0.25f), ui::hairline());
             drawIcon(kFontIcons, px(15), box.x + px(24), box.y + px(28), color, color == theme::kRed ? theme::icon::kCancel : theme::icon::kWarning);
-            ui::label(kFontSemibold, px(theme::bodyText()), {box.x + px(44), box.y + px(16), textW, px(22)}, theme::kText, title);
-            ui::paragraph(kFontBody, px(theme::bodyText()), {box.x + px(44), box.y + px(40), textW, 0}, theme::kDim, body);
+            if (titleH > px(22))
+                ui::paragraph(kFontSemibold, titleSize, {box.x + px(44), box.y + px(16), textW, 0}, theme::kText, title, 1.25f);
+            else
+                ui::label(kFontSemibold, titleSize, {box.x + px(44), box.y + px(16), textW, px(22)}, theme::kText, title);
+            ui::paragraph(kFontBody, px(theme::bodyText()), {box.x + px(44), box.y + px(18) + titleH, textW, 0}, theme::kDim, body);
             y += h + px(12);
+        }
+
+        // A phone that the device check says can't run the game (level 3): why, in the check's own words, and what to do about
+        // it, before anything is downloaded or built. It only warns: the build stays possible (a driver may be about to be
+        // installed), and the note goes when a later check passes (model/phone_hooks.h polls every few seconds).
+        bool deviceBlocked() { return launcher::phone::deviceState().level == 3; }
+
+        void deviceNote(Rect r, float &y)
+        {
+            if (launcher::phone::deviceHooks())
+                ui::wakeAt(ui::state.wall + 4.0); // the next check, with nothing touched
+            const launcher::phone::DeviceState &d = launcher::phone::deviceState();
+            if (!deviceBlocked())
+            {
+                // a phone that passes but has a GPU of a known low-end class (sa_profile_pick.cpp): amber, only a heads-up;
+                // the one run so far was a Mali-G52 at about 5 fps, so it says "probably"
+                if (d.slow)
+                    callout(r, y, theme::kAmber, tr("The game may be very slow on this phone"),
+                            tr("One low-end phone ran it at about 5 frames per second. You can still go on."));
+                return;
+            }
+            std::string body = d.reason.empty() ? std::string(tr("See Settings > Device.")) : d.reason;
+            if (!d.fix.empty())
+                body += " " + d.fix;
+            callout(r, y, theme::kRed, tr("This phone can't run the game as it is"), body);
         }
 
         void checkFailed(App &app, Rect r, float &y)
@@ -383,13 +421,7 @@ namespace screens
             }
             float y = body.y;
             y = header({body.x, y, body.w, 0}, trf("STEP {0} OF {1}", {"3", "4"}), theme::kPink, tr("Build tools"),
-                       launcher::os::kWindows && c["toolchain"].str() == "msvc"
-                           ? tr("The game is built on this computer with free tools. The game itself is never downloaded.")
-                       : launcher::os::kWindows
-                           ? tr("The game is built on this computer with free tools. The game itself is never downloaded.")
-                       : launcher::os::kMac
-                           ? tr("The game is built on this computer with free tools. The game itself is never downloaded.")
-                           : tr("The game is built on this computer with free tools. The game itself is never downloaded."));
+                       tr("Free tools that build the game from your disc."));
             if (!app.doctorDone)
             {
                 checking(body, y);
@@ -435,7 +467,7 @@ namespace screens
             }
             {
                 const std::string manual = tr("Downloads blocked? Install manually");
-                if (ui::button(manual, {body.x, y, ui::buttonWidth(manual, theme::icon::kDownload), px(theme::tap(38))}, ButtonStyle::Ghost, theme::icon::kDownload))
+                if (ui::button(manual, {body.x, y, std::min(body.w, ui::buttonWidth(manual, theme::icon::kDownload)), px(theme::tap(38))}, ButtonStyle::Ghost, theme::icon::kDownload))
                     offlineOpen(app);
                 y += px(theme::tap(38) + 10);
             }
@@ -490,7 +522,7 @@ namespace screens
             // one build: the optimised one (ThinLTO). Developers choose others with tools/build.py --opt (docs/LAUNCHER.md)
             y += px(10);
             y += px(10);
-            if (launcher::os::kWindows && launcher::caps().spawnsGame) // NVIDIA DLSS, optional (graphics_page.cpp)
+            if ((launcher::os::kWindows || launcher::graphics::windowsPreview()) && launcher::caps().spawnsGame) // Renderer, NVIDIA DLSS (graphics_page.cpp)
             {
                 drawDlssSetupRow(app, body, y);
                 y += px(4);
@@ -498,7 +530,7 @@ namespace screens
             if (!current)
             {
                 const std::string manual = tr("Downloads blocked? Install manually");
-                if (ui::button(manual, {body.x, y, ui::buttonWidth(manual, theme::icon::kDownload), px(theme::tap(38))}, ButtonStyle::Ghost, theme::icon::kDownload))
+                if (ui::button(manual, {body.x, y, std::min(body.w, ui::buttonWidth(manual, theme::icon::kDownload)), px(theme::tap(38))}, ButtonStyle::Ghost, theme::icon::kDownload))
                     offlineOpen(app);
                 y += px(theme::tap(38) + 10);
             }
@@ -517,32 +549,42 @@ namespace screens
 
         bool buildDemo() { return shell.options.demo.rfind("build:", 0) == 0; }
         bool canBuild() { return buildDemo() || pb::control() != nullptr; }
+        // the build tools are in the app itself: nothing to download, nothing to say about it
+        bool toolsCarried()
+        {
+            if (buildDemo())
+                return shell.options.demo == "build:carried";
+            const pb::Control *c = pb::control();
+            return c && c->carriesTools && c->carriesTools();
+        }
 
         // --demo build:<state> (screenshots)
         const pb::Status &demoBuild(const std::string &which)
         {
             g_build = {};
-            if (which == "new" || which == "ready")
+            if (which == "new" || which == "ready" || which == "carried")
             {
                 g_build.tools = which == "ready";
                 return g_build;
             }
             const bool tools = which == "download" || which == "unpack" || which == "offline";
             g_build.tools = !tools;
-            g_build.state = which == "stopped" || which == "closed" ? "stopped"
-                            : which == "offline" || which == "space" || which == "failed" ? "failed"
+            g_build.state = which == "stopped" || which == "closed" || which == "limit" ? "stopped"
+                            : which == "offline" || which == "space" || which == "failed" || which == "sigill" ? "failed"
                             : tools ? "tools" : "building";
             g_build.stage = which == "download" || which == "offline" ? "download" : which == "unpack" || which == "link" ? which
-                            : which == "disc" ? "disc" : which == "translate" ? "recompile" : "compile";
+                            : which == "disc" ? "disc" : which == "translate" || which == "sigill" ? "recompile" : "compile";
             if (which == "download" || which == "offline")
                 g_build.done = 31000000, g_build.total = 90500000;
             else if (which == "unpack")
                 g_build.done = 7, g_build.total = 24;
             else if (g_build.stage == "compile")
-                g_build.done = which == "early" ? 12 : 128, g_build.total = 426;
+                g_build.done = which == "early" ? 300 : 3700, g_build.total = 10000, g_build.functions = which == "early" ? 96 : 4320, g_build.functionsTotal = 12290;
             g_build.hot = which == "hot";
-            g_build.code = which == "stopped" ? "user" : which == "offline" ? "network" : which == "space" ? "space" : which == "failed" ? "build" : "";
-            g_build.detail = which == "failed" ? "device_pack: compile failed: u0012 (exit 1)" : "";
+            g_build.held = which == "paused";
+            g_build.code = which == "stopped" ? "user" : which == "limit" ? "limit" : which == "offline" ? "network" : which == "space" ? "space" : which == "failed" ? "build" : which == "sigill" ? "sigill" : "";
+            g_build.detail = which == "failed" ? "device_pack: compile failed: u0012 (exit 1)"
+                             : which == "sigill" ? "ps2_recomp failed, killed by SIGILL (this phone's processor lacks an instruction the program uses)" : "";
             g_build.elapsed = tools ? 40 : 1260;
             g_build.left = which == "run" ? 2300 : -1;
             return g_build;
@@ -573,13 +615,15 @@ namespace screens
             // shows the stage and its percent: android/app/src/main/java/io/github/batinium/sarecomp/BuildService.java)
             std::string request = launcher::pathText(app.iso) + "\n" + tr("Building the game pack") + "\n" +
                                   tr("Game pack built. Open the app.") + "\n" + tr("Game pack build stopped") + "\n" +
-                                  tr("Paused: the phone is hot. It goes on by itself once it cools.");
+                                  tr("Paused: the phone is hot. It goes on by itself once it cools.") + "\n" +
+                                  tr("Android's time limit for background work was reached. Open the app and press Continue.") + "\n" +
+                                  tr("Paused by you. Nothing is lost.");
             for (const char *name : kStageNames)
                 request += "\n" + tr(name);
             pb::control()->start(request);
             // the service takes a moment to appear
             g_build.state = g_build.tools ? "building" : "tools";
-            g_build.stage = g_build.tools ? "disc" : "download";
+            g_build.stage = g_build.tools ? "disc" : toolsCarried() ? "unpack" : "download";
             g_build.done = g_build.total = 0;
             g_build.code.clear();
             g_build.left = -1;
@@ -612,6 +656,8 @@ namespace screens
                 return {};
             if (s.stage == "download")
                 return trf("{0} of {1} MB", {wholeMb(s.done), wholeMb(s.total)});
+            if (s.stage == "compile" && s.functionsTotal > 0)
+                return trf("{0}%", {std::to_string(std::min(100ll, 100 * s.done / s.total))});
             return trf("{0} of {1}", {std::to_string(s.done), std::to_string(s.total)});
         }
 
@@ -641,11 +687,14 @@ namespace screens
         // why it is not going, and what happens next
         std::string buildProblem(const pb::Status &s)
         {
+            if (s.held)
+                return tr("Paused by you. Nothing is lost.");
             if (s.hot)
                 return tr("Paused: the phone is hot. It goes on by itself once it cools.");
             if (s.state == "stopped")
-                return s.code == "user" ? tr("Stopped by you. Continue picks up where it was.")
-                                        : tr("The phone closed the build. Continue picks up where it was.");
+                return s.code == "user"    ? tr("Stopped by you. Continue picks up where it was.")
+                       : s.code == "limit" ? tr("Android's time limit for background work was reached. Open the app and press Continue: it goes on from where it was.")
+                                           : tr("The phone closed the build. Continue picks up where it was.");
             if (s.code == "space")
                 return trf("Not enough space: free {0} GB, then press Continue.", {"2.5"});
             if (s.code == "network")
@@ -654,6 +703,8 @@ namespace screens
                 return tr("The compiler is being updated on the server. Press Continue later.");
             if (s.code == "index" || s.code == "download" || s.code == "unpack")
                 return tr("The build tools did not arrive in one piece. Press Continue to try again.");
+            if (s.code == "sigill")
+                return tr("A program of the build stopped on an instruction this phone's processor doesn't have. Update the app to the newest version, then press Continue. If it stops the same way, make a report from the Logs page.");
             return tr("The build did not finish. Continue tries again from this step.") +
                    (s.detail.empty() ? std::string() : "\n" + s.detail.substr(0, 160));
         }
@@ -662,7 +713,7 @@ namespace screens
         void stageList(const pb::Status &s, Rect body, float &y)
         {
             const int now = pb::stageIndex(s);
-            const bool paused = s.hot || s.state == "stopped" || s.state == "failed";
+            const bool paused = s.hot || s.held || s.state == "stopped" || s.state == "failed";
             const Color mark = s.state == "failed" ? theme::kRed : paused ? theme::kAmber : theme::kPink;
             const float rowH = px(22), w = std::min(body.w, px(420));
             for (int i = 0; i < pb::kStages; ++i, y += rowH)
@@ -687,6 +738,41 @@ namespace screens
             y += px(8);
         }
 
+        // Before the build starts: say plainly when this phone will probably not manage it (numbers from the measured builds,
+        // launcher/model/phone_build.h). Nothing is blocked: the player may free space or close apps and press the button.
+        void resourceNote(Rect body, float &y)
+        {
+            std::error_code ec;
+            const uint64_t freeBytes = pb::control() ? std::filesystem::space(pb::control()->root(), ec).available : 0;
+            const std::string what = pb::preflight(ec ? 0 : freeBytes, pb::meminfoAvailableMb());
+            if (what == "space")
+                stepNote(body, y, trf("Only {0} GB is free here and the build needs about 2.5 GB, so it will probably stop. Free some space first.",
+                                      {std::to_string(freeBytes / 100000000 / 10) + "." + std::to_string(freeBytes / 100000000 % 10)}), theme::kAmber);
+            else if (what == "memory_fail")
+                stepNote(body, y, trf("Only {0} MB of memory is free. The biggest compile of the build needed 640 MB on a phone, so Android will probably stop it. Close other apps first.",
+                                      {std::to_string(pb::meminfoAvailableMb())}), theme::kAmber);
+            else if (what == "memory_slow")
+                stepNote(body, y, trf("Only {0} MB of memory is free, so the build will run one compile at a time and take much longer. Closing other apps helps.",
+                                      {std::to_string(pb::meminfoAvailableMb())}), theme::kAmber);
+        }
+
+        // "Keep going when warm", before and during a build
+        void warmRow(const pb::Status &s, Rect body, float &y)
+        {
+            static bool demoOn = false;
+            bool on = pb::control() ? s.warmOk : demoOn;
+            const Rect line{body.x, y, std::min(body.w, px(420)), px(theme::tap(40))};
+            ui::label(kFontBody, px(theme::bodyText()), {line.x, line.y, line.w - px(60), line.h}, theme::kText, tr("Keep going when warm"));
+            if (ui::toggle("#build-warm", {line.right() - px(44), line.y, px(44), line.h}, on, true))
+            {
+                if (pb::control())
+                    pb::setWarmOk(pb::control()->root(), on);
+                demoOn = on;
+            }
+            y += line.h + px(2);
+            stepNote(body, y, tr("Faster, but the phone gets hotter. Android still slows it down by itself. Out of its case it stays cooler."), theme::kFaint);
+        }
+
         float stepBuild(App &app, Rect body, Rect &footer, bool footerPass)
         {
             const pb::Status &s = buildStatus();
@@ -696,25 +782,35 @@ namespace screens
             {
                 if (running)
                 {
+                    // not while the tools arrive: Stop keeps those too
+                    if (s.state == "building" && footerButton(footer, s.held ? tr("Continue") : tr("Pause"), s.held ? ButtonStyle::Primary : ButtonStyle::Secondary) && pb::control())
+                    {
+                        pb::markHeld(pb::control()->root(), !s.held);
+                        pb::control()->hold();
+                        g_buildRead = -1;
+                    }
                     if (footerButton(footer, tr("Stop"), ButtonStyle::Secondary) && pb::control())
                     {
                         pb::markStopped(pb::control()->root());
                         pb::control()->stop();
                         g_build.state = "stopped";
                         g_build.code = "user";
-                        g_build.hot = false;
+                        g_build.hot = g_build.held = false;
                         g_buildRead = buildClock() + 2;
                     }
                 }
-                else if (footerButton(footer, again ? tr("Continue") : s.tools ? tr("Start building") : tr("Download and build"),
+                else if (footerButton(footer, again ? tr("Continue") : deviceBlocked() ? tr("Build anyway") : s.tools || toolsCarried() ? tr("Start building") : tr("Download and build"),
                                       ButtonStyle::Primary, theme::icon::kDownload, app.disc.ok))
                     startBuild(app);
+                // a pack made on a computer: the same picker as the pack step (the pick lands there, see choosePack)
+                if (!running && footerButton(footer, tr("Choose the pack"), ButtonStyle::Secondary, theme::icon::kOpenFile))
+                    choosePack();
                 if (!running && footerButton(footer, tr("Back"), ButtonStyle::Ghost, 0, true, false))
                     g_buildView = false;
                 return 0;
             }
             float y = header({body.x, body.y, body.w, 0}, trf("STEP {0} OF {1}", {"2", "2"}), theme::kPink, tr("Build on this phone"),
-                             running || again ? std::string() : tr("Your disc stays on the phone. Takes about an hour: keep the charger in."));
+                             running || again ? std::string() : tr("Your disc stays on the phone. About 15 minutes on the fastest phones, an hour or more on older ones: keep the charger in."));
             if (running || again)
             {
                 if (running)
@@ -735,26 +831,32 @@ namespace screens
                                     float(double(s.done) / double(s.total)), theme::kPink, theme::kTeal);
                     y += px(beside ? 24 : 16);
                 }
-                if (s.hot || again)
+                if (s.hot || s.held || again)
                     stepNote(body, y, buildProblem(s), s.state == "failed" ? theme::kRed : theme::kAmber);
                 else
                     stepNote(body, y, stageWhat(s), theme::kText);
+                if (s.stage == "compile" && s.functionsTotal > 0)
+                    stepNote(body, y, trf("{0} of {1} functions built", {std::to_string(s.functions), std::to_string(s.functionsTotal)}));
                 if (const std::string time = timeLine(s); !time.empty())
                     stepNote(body, y, time);
                 if (running)
-                    stepNote(body, y, tr("You can leave the app or turn the screen off."), theme::kFaint);
+                    stepNote(body, y, s.held ? tr("Stop frees the memory too and keeps what is done.") : tr("You can leave the app or turn the screen off. Stop keeps what is done."), theme::kFaint);
                 else if (!app.disc.ok)
                     stepNote(body, y, tr("Choose your disc first."), theme::kAmber);
+                warmRow(s, body, y);
                 y = std::max(y, listEnd);
             }
             else
             {
+                deviceNote(body, y);
                 if (!app.disc.ok)
                     stepNote(body, y, tr("Choose your disc first."), theme::kAmber);
-                if (!s.tools)
+                resourceNote(body, y);
+                if (!s.tools && !toolsCarried())
                     stepNote(body, y, trf("First it downloads the build tools: about {0} MB from {1} (Termux, a free software project). Mobile data may cost money.",
                                           {std::to_string(pb::kAboutDownloadMb), pb::kSourceName}), theme::kText);
-                stepNote(body, y, tr("Rather use a computer? Make the pack there and choose the file."));
+                stepNote(body, y, tr("On a computer it takes minutes: make the pack there and choose the file."));
+                warmRow(s, body, y);
             }
             return y;
         }
@@ -762,6 +864,21 @@ namespace screens
         // ---- the phone's second step: the game pack --------------------------------------------------------------------
         // The game's code is made from the disc on a computer and comes as one file. Like the disc step, a zone that shows
         // what is there and is the button; under it what to do about it.
+        std::future<std::string> g_packSave; // "Save a copy": the name in Downloads, "" when it failed
+
+        void packSaveButton(App &app, Rect &footer)
+        {
+            if (!launcher::pack::canSave() && !app.packDemo)
+                return;
+            const bool busy = g_packSave.valid();
+            if (busy)
+                ui::wakeAt(ui::state.wall + 0.3);
+            if (footerButton(footer, busy ? tr("Saving the copy...") : tr("Save a copy"), ButtonStyle::Secondary, 0, !busy) && !app.packDemo)
+                g_packSave = std::async(std::launch::async, [dir = app.packFolder(), expect = launcher::pack::expected()] {
+                    return launcher::pack::saveCopy(dir, expect);
+                });
+        }
+
         float stepPack(App &app, Rect body, Rect &footer, bool footerPass)
         {
             const launcher::pack::Status &st = app.packStatus;
@@ -778,6 +895,7 @@ namespace screens
                     leaveButton(footer);
                     if (footerButton(footer, tr("Choose another"), ButtonStyle::Secondary))
                         choosePack();
+                    packSaveButton(app, footer);
                 }
                 else if (footerButton(footer, tr("Choose the pack"), ButtonStyle::Primary, theme::icon::kOpenFile))
                     choosePack();
@@ -790,6 +908,7 @@ namespace screens
             float y = body.y;
             y = header({body.x, y, body.w, 0}, trf("STEP {0} OF {1}", {"2", "2"}), theme::kPink, tr("Game pack"),
                        tr("Bring the game pack from your computer and choose it here."));
+            deviceNote(body, y);
 
             using launcher::pack::State;
             const bool none = st.state == State::None;
@@ -828,6 +947,8 @@ namespace screens
             ui::tooltip(ui::id("#packzone"), zone, tr("Choose a game pack"));
             y += zone.h + px(18);
             stepNote(body, y, launcher::pack::help(st), st.ready() ? theme::kFaint : theme::kDim);
+            if (st.ready() && (launcher::pack::canSave() || app.packDemo))
+                stepNote(body, y, tr("Keep a copy for a new phone or a reinstall. It's made from your disc: don't share it online."), theme::kFaint);
             return y;
         }
 
@@ -1006,7 +1127,7 @@ namespace screens
         {
             const bool chosen = app.paths.mode == "setting" || app.paths.mode == "env";
             folderHead(app, body, y, tr("Data folder"), chosen,
-                       tr("Your built game, settings, saves, mods and logs. Your disc stays where it is."));
+                       tr("The built game, settings, saves, mods and logs."));
             float bx = body.x;
             const std::string otherL = tr("Change folder");
             const float w1 = ui::buttonWidth(otherL, theme::icon::kFolder);
@@ -1065,9 +1186,8 @@ namespace screens
         {
             ui::label(kFontSemibold, px(15.5f), {body.x, y, body.w, px(24)}, theme::kText, tr("Source folder"));
             y += px(28);
-            stepNote(body, y, app.homeMode() ? tr("The launcher's scripts and the source code.")
-                                       : tr("The launcher and recompiled code. Move the whole folder to move it."),
-                 theme::kFaint);
+            if (!app.homeMode())
+                stepNote(body, y, tr("The launcher and recompiled code. Move the whole folder to move it."), theme::kFaint);
             y += row({body.x, y, body.w, 0}, tr("Location"), launcher::pathText(app.root));
             if (app.doctor.isObject())
             {
@@ -1117,6 +1237,12 @@ namespace screens
 
     void pollPhoneBuild()
     {
+        if (g_packSave.valid() && g_packSave.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+        {
+            const std::string name = g_packSave.get();
+            toast(name.empty() ? tr("Couldn't save the copy. Free some space and try again.") : trf("Saved in Downloads: {0}", {name}),
+                  name.empty() ? theme::kRed : theme::kTeal);
+        }
         if (!pb::control() || buildStatus().state != "done" || shell.pending)
             return;
         g_build.state.clear();
@@ -1138,6 +1264,22 @@ namespace screens
         };
     }
 
+    std::string phoneBuildLine(bool packReady)
+    {
+        if (!canBuild())
+            return {};
+        const pb::Status &s = buildStatus();
+        if (s.state == "stopped" || s.state == "failed")
+            return packReady ? std::string() : tr("Game pack build stopped");
+        if (s.state != "tools" && s.state != "building")
+            return {};
+        ui::wakeAt(ui::state.wall + 2.0); // the next progress, with nothing touched
+        if (s.held || s.hot)
+            return buildProblem(s);
+        const std::string count = stageCount(s);
+        return tr("Building the game pack") + (count.empty() ? std::string() : ": " + count);
+    }
+
     // The file dialog for the pack, between frames. SA_LAUNCHER_PICK_PACK names the file instead and nothing opens (tests):
     // a screenshot run has no between-frames, so the pick is imported at once; without the variable it never opens a dialog.
     void choosePack()
@@ -1148,6 +1290,9 @@ namespace screens
             source.name = launcher::pathText(picked.filename());
             std::string message;
             const bool ok = shell.app->importPack(source, message);
+            // a pick made from the build screen lands on the pack step, showing that pack's state. A stopped or failed build
+            // is left as it is on disk ("Build on this phone" offers Continue again); nothing restarts.
+            g_buildView = false;
             toast(message, ok ? theme::kTeal : theme::kRed);
         };
         const char *scripted = std::getenv("SA_LAUNCHER_PICK_PACK");

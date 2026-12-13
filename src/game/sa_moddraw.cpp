@@ -27,6 +27,7 @@
 #include "runtime/ps2_chain_observer.h"
 #include "runtime/ps2_control.h"
 #include "runtime/ps2_hle_survey.h"
+#include "util/u8path.h" // u8 / pathOf: a path as UTF-8 text and back
 
 #include <algorithm>
 #include <array>
@@ -499,7 +500,7 @@ namespace sa::moddraw
                 {
                     if (++g_reloadsFailed == 1)
                         std::fprintf(stderr, "[moddraw] a dropped texture could not be read again (%s / %s): its draws stay skipped\n",
-                                     src.file.path.string().c_str(), src.name.c_str());
+                                     sa_util::u8(src.file.path).c_str(), src.name.c_str());
                 }
             }
         }
@@ -750,7 +751,7 @@ namespace sa::moddraw
             std::atomic<uint32_t> demand{0}; // [sa] not-ready marks since it was queued (load order: most wanted per triangle first)
             std::atomic<int64_t> reqMs{0};   // [sa] when it was queued (ready latency)
             const uint32_t made = g_reloadGen.load(); // [sa] the `moddraw reload` count it was made under
-            std::string identity() const { return mod + "|" + file.path.string() + "|" + std::to_string(file.stamp) + "|" + (hasTxd ? txd.id() + "|" + std::to_string(txd.stamp) : "") + "|" + std::to_string(made); }
+            std::string identity() const { return mod + "|" + sa_util::u8(file.path) + "|" + std::to_string(file.stamp) + "|" + (hasTxd ? txd.id() + "|" + std::to_string(txd.stamp) : "") + "|" + std::to_string(made); }
         };
 
         bool isWheel(const std::string &n) { return n == "wheel" || n.rfind("wheel_", 0) == 0; }
@@ -853,6 +854,13 @@ namespace sa::moddraw
         // (exact). SA_MODDRAW_ZTEST=0 / `moddraw ztest off`: the game's TEST_1, as before. `moddraw` ztest_kept_off= counts
         // parts that found the depth test off (exact, GS order).
         std::atomic<bool> g_ztest{true};
+        // [sa] LAMPBAND: ... and with the alpha test the game's cars are drawn with: GEQUAL 64, a pixel under it drawn without depth
+        // (FB_ONLY). The console's car packets do not carry TEST_1, so the part took what the object before it had left: GREATER 8
+        // or no test after a transparent thing or the sky. A lamp's glass (thin alpha) then wrote its depth, and the red lamp behind
+        // it, drawn after it, failed the depth test: the tail lights were gone, you saw the road through the car, for single frames.
+        // SA_MODDRAW_ATEST=0 / `moddraw atest off`: the alpha test found in the register, as before.
+        std::atomic<bool> g_atest{true};
+        constexpr uint64_t kCarAlphaTest = 1ull | (5ull << 1) | (64ull << 4) | (1ull << 12); // ATE, ATST GEQUAL, AREF 64, AFAIL FB_ONLY
         std::atomic<bool> g_noZDebug{false};
         std::string g_noZPart; // g_noZMutex
         std::mutex g_noZMutex;
@@ -895,7 +903,8 @@ namespace sa::moddraw
                     what |= GS::kRestoreZbuf;
                 if (ztest)
                 {
-                    sa::gsreg::writeAD(0x47, (seenTest & 0xFFFFull) | (1ull << 16) | (2ull << 17)); // TEST_1: ZTE, ZTST GEQUAL
+                    const uint64_t kept = g_atest.load(std::memory_order_relaxed) ? (seenTest & 0xC000ull) | kCarAlphaTest : seenTest & 0xFFFFull;
+                    sa::gsreg::writeAD(0x47, kept | (1ull << 16) | (2ull << 17)); // TEST_1: ZTE, ZTST GEQUAL
                     what |= GS::kRestoreTest;
                 }
             }
@@ -2505,7 +2514,7 @@ namespace sa::moddraw
                 const auto bytes = fileBytes(*pf);
                 if (!bytes || !parseTxd(bytes->data(), bytes->size(), ts, err))
                 {
-                    ld.notes.push_back("paintjob " + std::to_string(n) + " (" + pf->path.filename().string() + ") not readable: " + (bytes ? err : "read error"));
+                    ld.notes.push_back("paintjob " + std::to_string(n) + " (" + sa_util::u8(pf->path.filename()) + ") not readable: " + (bytes ? err : "read error"));
                     continue;
                 }
                 std::vector<std::string> names;
@@ -2540,7 +2549,7 @@ namespace sa::moddraw
                 ld.bytes += d->bytes;
                 g_texBytes += d->bytes;
                 ld.paintDicts[n] = d;
-                ld.notes.push_back("paintjob " + std::to_string(n) + " from " + pf->path.filename().string() + ": " + used);
+                ld.notes.push_back("paintjob " + std::to_string(n) + " from " + sa_util::u8(pf->path.filename()) + ": " + used);
             }
         }
 
@@ -3729,6 +3738,7 @@ namespace sa::moddraw
 
         // [sa] which branch of drawPending handed the atomic over (`moddraw trace`)
         const char *g_path = "";
+        extern uint32_t g_chainSerial;
         uint32_t g_procFrame = 0; // [sa] the game frame of the chain being processed (the processing thread; see queuedObserver)
 
         // [sa] Part audit (HD car flicker): per game frame, what happened to every vehicle part on the processing thread -
@@ -4465,6 +4475,15 @@ namespace sa::moddraw
                 kk[83] = 255.0f;
                 kk[84] = std::fmin(255.0f * mc[3] * muzzleK, 255.0f);
                 d.constantCount = 88;
+                static const bool watch = sa_env::isSet("SA_FRAMEWATCH"); // gs_framewatch.h: which chain / frame a draw came from
+                if (watch)
+                {
+                    kk[120] = float(g_chainSerial % 1000000u);
+                    kk[121] = float(g_procFrame % 1000000u);
+                    kk[122] = float(g_dispSerial % 1000000u);
+                    kk[123] = float(g_path[0] + 256 * (g_path[0] ? g_path[1] : 0));
+                    d.constantCount = 124;
+                }
                 const bool blend = (tex && tex->alpha) || mat.color[3] < 255 || muzzleK < 1.0f;
                 const uint64_t prim = 4u | (1u << 3) | (fog ? (1u << 5) : 0u) | (blend ? (1u << 6) : 0u); // TRISTRIP IIP FGE ABE
                 if (gs->submitNative(prim, d))
@@ -5386,6 +5405,26 @@ namespace sa::moddraw
                 drawPlaced(w, againstCar && w.model == g_car.model);
             g_waiting.clear();
         }
+        // [sa] FARWHEELS: the leftovers are drawn when the FIRST part that waits is of an older frame, and then all of them were,
+        // the parts this frame queued too. The parts whose chassis never comes (the wheels of a far car: it draws chassis_vlo
+        // only) so came twice in one frame and not at all in the next: far wheels flickered. Only the older frame's parts are
+        // drawn; this frame's wait on (their chassis, or the next frame). SA_MODDRAW_LEFTOLD=0 / `moddraw leftold off`: all, as before
+        std::atomic<bool> g_leftOld{sa_env::defaultOn("SA_MODDRAW_LEFTOLD")};
+        void flushLeftovers()
+        {
+            if (!g_leftOld.load(std::memory_order_relaxed))
+                return flushWaiting(false);
+            const uint32_t frame = gameFrame();
+            const int64_t now = nowMs();
+            std::vector<Pending> all, keep;
+            all.swap(g_waiting);
+            for (Pending &w : all)
+                if (w.queuedFrame != frame || now - w.queuedMs > 200)
+                    drawPlaced(w, false);
+                else
+                    keep.push_back(std::move(w));
+            g_waiting = std::move(keep);
+        }
 
         // [sa] The game draws some parts of all cars in one run (the wheels of every car near each other, before any of
         // their chassis): parts of several models wait together, each model's drawn when its chassis comes.
@@ -5917,7 +5956,7 @@ namespace sa::moddraw
                     {
                         g_leftoverFlushes.fetch_add(1, std::memory_order_relaxed);
                         g_car.model = nullptr;
-                        flushWaiting(false);
+                        flushLeftovers();
                     }
                 }
                 return;
@@ -6139,6 +6178,7 @@ namespace sa::moddraw
                  {"SA_MODDRAW_ENVDECAL", &g_envDecal}, // [sa] DOORS
                  {"SA_MODDRAW_ZWRITE", &g_zwrite}, // [sa] DOORSEE
                  {"SA_MODDRAW_ZTEST", &g_ztest}, // [sa] WHEELZ
+                 {"SA_MODDRAW_ATEST", &g_atest}, // [sa] LAMPBAND
                  {"SA_MODDRAW_SHARED", &g_shareFix},
                  {"SA_MODDRAW_PED_TOPS", &g_pedTops}, // [sa] PEDTPOSE
                  {"SA_MODDRAW_RECENT", &g_recentOn},
@@ -6241,6 +6281,7 @@ namespace sa::moddraw
             }
             else if (onOff(args, "zwrite", g_zwrite)) {} // [sa] DOORSEE: SA_MODDRAW_ZWRITE
             else if (onOff(args, "ztest", g_ztest)) {} // [sa] WHEELZ: SA_MODDRAW_ZTEST
+            else if (onOff(args, "atest", g_atest)) {} // [sa] LAMPBAND: SA_MODDRAW_ATEST
             else if (args.rfind("nozw ", 0) == 0) // [sa] DOORSEE test: `moddraw nozw NAME|off`
             {
                 std::lock_guard<std::mutex> lock(g_noZMutex);
@@ -6477,6 +6518,7 @@ namespace sa::moddraw
             else if (onOffAny(args, {
                                         {"chainfix", &g_chainFix}, // [sa] SA_MODDRAW_CHAINFIX
                                         {"dupchain", &g_dupChain}, // [sa] SA_MODDRAW_DUPCHAIN (HDCARS6)
+                                        {"leftold", &g_leftOld},   // [sa] SA_MODDRAW_LEFTOLD (FARWHEELS)
                                         {"rearcorona", &g_ownRearCoronas}, // [sa] SA_MODDRAW_REARCORONA (DOUBLELAMPS)
                                         {"hold", &g_hold}, // [sa] SA_MODDRAW_HOLD (CARS8; takes effect at the next mods scan)
                                         {"hotswap", &g_hotSwap}, // [sa] SA_MODDRAW_HOTSWAP (takes effect at the next mods scan)

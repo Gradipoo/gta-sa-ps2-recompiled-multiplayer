@@ -51,10 +51,43 @@ int main()
     CHECK(ps[0].category == static_cast<int>(meta::Category::Vehicles)); // most common part category
     CHECK(gm::onOffText(ps[0]) == "2 on, 1 off");
     CHECK(gm::onOffText(ps[1]) == "all 2 off");
-    CHECK(!gm::groupOn(ps[0]) && gm::flipTarget(ps[0]));  // mixed: the switch turns everything on
+    CHECK(gm::groupOn(ps[0]) && !gm::flipTarget(ps[0]));  // mixed: the switch turns the pack off
     CHECK(!gm::groupOn(ps[1]) && gm::flipTarget(ps[1]));
     CHECK(gm::packOf(ps, 4) == 0 && gm::packOf(ps, 0) == -1 && gm::packOf(ps, 5) == -1 && gm::packOf(ps, 7) == 1);
     CHECK(gm::packSubLine(ps[0]).find("3 parts") == 0 && gm::packSubLine(ps[0]).find("2 on, 1 off") != std::string::npos);
+
+    // names: the set once, the doubled name and spaces gone; one set left of a bigger pack gives the group its name
+    {
+        const std::string tde = "True Definitive Edition";
+        std::vector<Card> t = {mkCard("RoSA Project Evolved v1.2 - RoSA Project Evolved -  Exterior", tde, true, meta::Category::Maps),
+                               mkCard("RoSA Project Evolved v1.2 - RoSA Project Evolved - Interior", tde, true, meta::Category::Maps)};
+        const gm::Pack rosa = gm::packs(t).at(0);
+        CHECK(rosa.name == "RoSA Project Evolved" && rosa.key == "true definitive edition");
+        CHECK(gm::packPartName(t[0], rosa) == "Exterior" && gm::packPartName(t[1], rosa) == "Interior");
+        t.push_back(mkCard("Bonus - HQ VC Fire", tde, true, meta::Category::Audio));
+        t.push_back(mkCard("bonus - HQ VC PCJ", tde, true, meta::Category::Audio));
+        t.push_back(mkCard("ECG - VehicleTXD", tde, true, meta::Category::Vehicles));
+        const gm::Pack all = gm::packs(t).at(0);
+        CHECK(all.name == tde);
+        CHECK(gm::packPartName(t[0], all) == "RoSA Project Evolved - Exterior" && gm::packPartName(t[2], all) == "Bonus - HQ VC Fire");
+        CHECK(gm::packPartName(t[4], all) == "ECG - VehicleTXD"); // alone in its folder: no set
+        t[2].name = "HQ VC Fire"; // the launcher's installer writes the short name into mod.ini
+        CHECK(gm::packPartName(t[2], all) == "Bonus - HQ VC Fire");
+        CHECK(gtasa::modpack::setCaption("Proper Player Retex 3.0") == "Proper Player Retex 3.0" && gtasa::modpack::shortPartName("Bonus - ", "Bonus") == "Bonus -");
+    }
+
+    // off and on again: the parts that were off stay off
+    {
+        gtasa::modpack::LeftOff l;
+        std::vector<gtasa::modpack::PartState> all = {{"A", "p", true}, {"B", "p", true}, {"Urbanize", "p", false}, {"X", "q", true}, {"Y", "q", true}, {"Solo", "", true}};
+        CHECK(!gtasa::modpack::rememberLeftOff(l, all, {"A"}) && !gtasa::modpack::rememberLeftOff(l, all, {"X", "A"}) && l.empty()); // not a whole pack
+        CHECK(gtasa::modpack::rememberLeftOff(l, all, {"a", "B", "Urbanize"}) && l.size() == 1);
+        CHECK(gtasa::modpack::staysOff(l, "p", "URBANIZE") && !gtasa::modpack::staysOff(l, "p", "A") && !gtasa::modpack::staysOff(l, "q", "X"));
+        all[0].on = all[1].on = false;
+        CHECK(!gtasa::modpack::rememberLeftOff(l, all, {"A", "B", "Urbanize"}) && gtasa::modpack::staysOff(l, "p", "Urbanize")); // off already: kept as it was
+        CHECK(gtasa::modpack::parseLeftOff(gtasa::modpack::leftOffText(l)) == l);
+        CHECK(gtasa::modpack::rememberLeftOff(l, all, {"X", "Y", "Solo"}) && l.at("q").empty()); // nothing was off: an empty list
+    }
 
     // tie in categories goes to the earlier category
     {

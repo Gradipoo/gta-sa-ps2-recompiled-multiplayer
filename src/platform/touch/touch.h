@@ -67,6 +67,7 @@ namespace touch
         bool game = false;         // a game runs (false in the graphics test)
         bool settingsMenu = false; // our settings menu is open: only the top row
         bool trainer = false;      // the trainer, Mod Bay or CLEO list is open: only the top row ("panel"; else "menu")
+        bool trainerMenu = true;   // ui.trainer_menu: false takes the trainer button out of the top row
         bool inputBlocked = false; // the game takes no input now (our menus, a cutscene skip prompt...)
         float pictureAspect = 0.0f;     // the game's picture, width / height (0: 4:3); letterboxed in the screen
         float lookRadPerCount = 0.0025f; // what one camera-drag count turns the camera by (the game's mouse look)
@@ -99,6 +100,7 @@ namespace touch
         Mode mode = Mode::Auto;
         int scale = 100;   // % (70..140)
         int opacity = 65;  // % (30..100)
+        int topScale = 100, topOpacity = 100; // % (60..140, 20..100): the row of small buttons at the top, apart from the rest
         bool leftHanded = false;
         bool haptics = true;
         bool look = true;  // drag to look around (a free part of the screen turns the camera)
@@ -167,9 +169,11 @@ namespace touch
     bool touchPrimary();
     // Where the top-centre row ends (UI coordinates; 0 when it is not shown): the menus start below it.
     float topRowBottom();
+    // [sa] The same edge whether the row is shown right now or not (it comes back at a touch): the achievement pop-ups stay below it. 0: no row.
+    float topRowReserve();
     // [sa] MINIMAP: what the game's HUD keeps clear of (UI coordinates): the screen, the game's picture as the layout places
-    // it, the safe area, and a box per control shown in any gameplay context (on foot and the vehicles together, so the HUD
-    // does not jump when the player gets into a car), the top row and the Debug button. False when the overlay is not shown.
+    // it, the safe area, and a box per control shown in the gameplay context of now (on foot or a vehicle; in a menu the
+    // last of them), the top row and the Debug button. False when the overlay is not shown.
     struct KeepOut
     {
         float w = 0.0f, h = 0.0f;

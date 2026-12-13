@@ -6,7 +6,7 @@ turns into. They travel differently on the two systems.
 | | Android | iPhone / iPad |
 |---|---|---|
 | The app | an APK (no game code in it: it can be shared) | built by you on a Mac with Xcode |
-| The game | a game pack made on a computer from your disc | inside the app you build (never shared) |
+| The game | a game pack made from your disc, on the phone itself or on a computer | inside the app you build (never shared) |
 | Cost | none | none (free Apple ID, 7-day limit) or a paid developer membership |
 | Details | `docs/ANDROID.md` | `docs/IOS.md` |
 

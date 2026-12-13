@@ -2,8 +2,9 @@
 // language has no line for it. Languages are text files in launcher/lang/*.lang, built into the launcher; a file in
 // <build>/lang/ with the same code replaces the built-in one (translators try a file without rebuilding).
 //
-// A .lang file: "# comment" lines, "@code es", "@name Espanol" (the language's own name), then one line per text:
+// A .lang file: "# comment" lines, "@code es", "@name Espanol" (the language's own name), optional "@beta 1", then one line per text:
 //     English text<TAB>Translation          (\n, \t and \\ are escapes; {0} {1} stand for values the code puts in)
+// The parser, the pick of a language and the {0} patterns are src/util/langfile.h, shared with the game (src/ui/gametext.h).
 // tools/i18n.py extracts the texts from the code (en.lang is the template) and checks every language against it.
 #pragma once
 
@@ -24,6 +25,7 @@ namespace i18n
     {
         std::string code; // "es", "pt-BR"
         std::string name; // in its own language: "Espanol"
+        bool beta = false; // "@beta 1" in the file: a new translation nobody native has proofread yet (the Language page says so)
     };
 
     // reads the built-in languages and the ones in `extraFolder` (may be empty); picks `wanted`

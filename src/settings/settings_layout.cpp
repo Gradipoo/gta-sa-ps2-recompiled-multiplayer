@@ -34,6 +34,7 @@ namespace settings::layout
             R("display.hud_money", "Display", "HUD"),
             R("display.hud_wanted", "Display", "HUD"),
             R("display.hud_reset", "Display", "HUD"),
+            R("display.second_screen", "Display", "Second screen"), // [sa] with a second display only
             R("display.vsync", "Display", "Frame rate"),
             R("display.frame_cap", "Display", "Frame rate"),
             R("display.low_latency", "Display", "Frame rate"), // [sa] Windows, Vulkan renderer
@@ -57,14 +58,17 @@ namespace settings::layout
             R("lsfg.remove", "Display", "Frame generation"),
 
             // ---- Graphics: how the picture looks and what it costs ----
-            RL("presets.authentic", "Graphics", "Presets", "Original (PS2) look"),
-            RL("presets.balanced", "Graphics", "Presets", "Balanced look"),
+            R("graphics.look", "Graphics", "Look"), // [sa] settings/look.h
+            R("graphics.motion_blur", "Graphics", "Effects"),
+            R("graphics.heat_haze", "Graphics", "Effects"),
+            R("graphics.glow", "Graphics", "Effects"),
+            R("graphics.film_grain", "Graphics", "Effects"),
             R("display.scale", "Graphics", "Quality"),
             R("display.msaa", "Graphics", "Quality"),
             R("display.aniso", "Graphics", "Quality"),
-            R("graphics.motion_blur", "Graphics", "Quality"),
-            R("graphics.heat_haze", "Graphics", "Quality"),
             R("display.colour", "Graphics", "Quality"),
+            R("graphics.crt_filter", "Graphics", "Filters"), // [sa] render/crt.h
+            R("graphics.filter_strength", "Graphics", "Filters"),
             R("graphics.lod_distance", "Graphics", "Draw distance"),
             R("graphics.view_distance", "Graphics", "Draw distance"),
             R("graphics.foliage_distance", "Graphics", "Draw distance"),
@@ -75,6 +79,8 @@ namespace settings::layout
             RL("profile.battery", "Graphics", "Performance", "Performance: battery"),
             RL("profile.balanced", "Graphics", "Performance", "Performance: balanced"),
             RL("profile.high", "Graphics", "Performance", "Performance: high"),
+            RL("presets.authentic", "Graphics", "Presets", "Original (PS2) look"), // [sa] both hidden: only their control names are left
+            RL("presets.balanced", "Graphics", "Presets", "Balanced look"),
             AL("graphics.model_memory_auto", "Graphics", "Memory", "Grow model memory when needed"),
             AL("display.gpu", "Graphics", "Hardware", "Graphics card"),
 
@@ -105,9 +111,9 @@ namespace settings::layout
             R("controls.k_camera", "Controls", "Vehicle keys"),
             R("controls.k_veh_weapon_prev", "Controls", "Vehicle keys"),
             R("controls.k_veh_weapon_next", "Controls", "Vehicle keys"),
-            R("controls.k_signal_left", "Controls", "Vehicle keys"),
-            R("controls.k_signal_right", "Controls", "Vehicle keys"),
-            R("controls.k_hazard", "Controls", "Vehicle keys"),
+            R("controls.k_signal_left", "Controls", "Turn signal keys"),
+            R("controls.k_signal_right", "Controls", "Turn signal keys"),
+            R("controls.k_hazard", "Controls", "Turn signal keys"),
             RL("controls.mouse_look", "Controls", "Mouse", "Mouse look"),
             R("controls.mouse_sens", "Controls", "Mouse"),
             R("controls.mouse_invert_y", "Controls", "Mouse"),
@@ -159,6 +165,8 @@ namespace settings::layout
             R("touch.edit", "Controls", "Touch layout"),
             R("touch.reset", "Controls", "Touch layout"),
             R("touch.layout", "Controls", "Touch layout"),
+            R("touch.top_scale", "Controls", "Touch layout"),
+            R("touch.top_opacity", "Controls", "Touch layout"),
             R("controls.keymap_page", "Controls", "Menu keys"),
             R("controls.menu_key", "Controls", "Menu keys"),
             R("controls.trainer_key", "Controls", "Menu keys"),
@@ -197,9 +205,13 @@ namespace settings::layout
             R("ui.scale", "Interface", "Menus"),
             R("ui.menu_fit", "Interface", "Menus"),
             R("ui.help_panel", "Interface", "Menus"),
+            R("ui.language", "Interface", "Menus"), // [sa] the menus' language (ui/gametext.h)
+            R("ui.trainer_menu", "Interface", "Menus"), // [sa] F5 / Insert / the pad chord / the touch button: the trainer menu on or off
             R("touch.menus", "Interface", "Menus"),
             R("audio.trainer_beep", "Interface", "Menus"),
             A("ui.menu_sheet", "Interface", "Menus"),
+            A("ui.achievement_popups", "Interface", "Menus"), // [sa] hidden for now (docs/UX_MENUS.md "Achievement pop-ups")
+            A("audio.achievement_sound", "Interface", "Menus"), // [sa] hidden for now
             A("ui.tune_chips", "Interface", "Menus"),
 
             // ---- Language ----

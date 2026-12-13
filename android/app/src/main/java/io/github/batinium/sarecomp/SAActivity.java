@@ -58,6 +58,7 @@ public class SAActivity extends SDLActivity {
 
     private ParcelFileDescriptor disc; // open for as long as the game runs: its fd is the game's disc path
     private TouchControls controls;
+    private volatile SecondScreen second; // a two-screen handheld's other display
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Vibrator vibrator;
     private int lastRumble;
@@ -146,6 +147,7 @@ public class SAActivity extends SDLActivity {
             Log.e("sa", "setenv: " + e);
         }
         super.onCreate(state);
+        AchievementsHttp.init(); // the achievements' HTTPS and token sealing (src/android/https_android.cpp); nothing is sent by this
         if (getIntent().getBooleanExtra(EXTRA_QUIT, false)) { // a Stop game that found no game: nothing to show
             finish();
             return;
@@ -160,6 +162,8 @@ public class SAActivity extends SDLActivity {
             controls = new TouchControls(this);
             mLayout.addView(controls, new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             vibrator = getSystemService(Vibrator.class);
+            if (!smokeTest())
+                second = new SecondScreen(this);
             sensors = getSystemService(SensorManager.class);
             hinge = sensors != null ? sensors.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE) : null;
             if (TouchControls.prefs(this).getBoolean("rumble", true))
@@ -246,6 +250,8 @@ public class SAActivity extends SDLActivity {
             vibrator.cancel();
         if (hinge != null)
             sensors.unregisterListener(hingeListener);
+        if (second != null)
+            second.pause(); // before SDL stops the game's loop
         super.onPause();
     }
 
@@ -285,6 +291,8 @@ public class SAActivity extends SDLActivity {
         hideBars();
         if (controls != null)
             controls.readSettings();
+        if (second != null)
+            second.resume();
         if (hinge != null)
             sensors.registerListener(hingeListener, hinge, SensorManager.SENSOR_DELAY_UI);
         sendFold();
@@ -342,8 +350,18 @@ public class SAActivity extends SDLActivity {
         return ShareHelper.share(this, paths, mime, title);
     }
 
+    /** [android] The game wants its window on the second display, or not (src/android/second_screen.cpp) */
+    @SuppressWarnings("unused")
+    public void secondScreen(boolean on) {
+        SecondScreen s = second;
+        if (s != null)
+            s.want(on);
+    }
+
     @Override
     protected void onDestroy() {
+        if (second != null)
+            second.destroy();
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();
         if (disc != null) {

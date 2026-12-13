@@ -28,11 +28,17 @@ Hit = collections.namedtuple("Hit", "path label x y w h on")
 def launcher_exe(argv=None):
     """The launcher a check runs: its first argument that is not a switch, else GTASALauncher.app in the repository root
     (macOS), else GTASALauncher[.exe] there (the path even when it is not built: the caller says so)."""
-    args = [a for a in (sys.argv if argv is None else argv)[1:] if not a.startswith("--")]
+    argv = sys.argv if argv is None else argv
+    args = [a for a in argv[1:] if not a.startswith("--")]
     if args:
-        return args[0]
-    mac = os.path.join(ROOT, "GTASALauncher.app", "Contents", "MacOS", "GTASALauncher")
-    return mac if os.path.isfile(mac) else os.path.join(ROOT, "GTASALauncher.exe" if os.name == "nt" else "GTASALauncher")
+        exe = args[0]
+    else:
+        mac = os.path.join(ROOT, "GTASALauncher.app", "Contents", "MacOS", "GTASALauncher")
+        exe = mac if os.path.isfile(mac) else os.path.join(ROOT, "GTASALauncher.exe" if os.name == "nt" else "GTASALauncher")
+    if os.path.exists(exe):  # one loud line when it is not built from this tree; --strict / SA_FRESH_STRICT=1: stop (tools/freshness.py)
+        import freshness
+        freshness.guard("launcher", exe, strict=True if "--strict" in argv else None)
+    return exe
 
 
 def pop_option(args, name):

@@ -23,7 +23,7 @@ import mod_meta_check  # noqa: E402  (its scratch mods folder)
 
 ROOT = headless.ROOT
 SOURCES = ["tests/modprofiles/modprofiles_cli.cpp", "src/game/sa_modprofiles.cpp", "launcher/model/mod_meta.cpp",
-           "src/game/sa_mod_install.cpp", "src/platform/touch/touch_json.cpp"]
+           "src/game/sa_mod_install.cpp", "src/util/unarc.cpp", "src/platform/touch/touch_json.cpp"]
 DEPS = ["src/game/sa_modprofiles.h", "launcher/model/mod_meta.h", "src/util/*.h", "src/game/sa_mod_install.h", "src/game/sa_modmgr_meta.h"]
 failures = []
 counted = [0]

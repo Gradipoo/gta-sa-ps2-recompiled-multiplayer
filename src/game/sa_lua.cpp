@@ -2,6 +2,8 @@
 #include "game/sa_lua.h"
 #include "util/str.h" // sa_util string helpers (trimChars, splitVerb)
 #include "util/strfmt.h" // sa_str::fmt
+#include "game/sa_modkeymap.h" // [sa] the player's changes to a mod's keys
+#include "game/sa_modkeys.h"
 #include "game/sa_modscript.h" // once, keysForGame (shared with the other script host)
 #include "game/sa_addr.h" // game addresses (SLUS_209.46)
 #include "util/env.h"
@@ -15,6 +17,7 @@
 #include "game/sa_modsettings_host.h" // [sa] 0.4: the `settings` API (per-mod settings page)
 #include "game/sa_mods.h"
 #include "game/sa_modmgr.h"
+#include "game/sa_achievements.h" // [sa] a script that changes the game locks the achievements session
 #include "game/sa_script.h"
 #include "game/sa_trainer.h"
 #include "platform/platform.h"
@@ -26,6 +29,7 @@ extern "C"
 #include "lua.h"
 #include "lualib.h"
 }
+#include "util/u8path.h" // u8 / pathOf: a path as UTF-8 text and back
 
 #include <algorithm>
 #include <atomic>
@@ -110,10 +114,14 @@ namespace gtasa::lua
             int steps = 0;   // resumes this frame
             uint64_t natives = 0, errors = 0;
             std::vector<std::pair<char, int32_t>> tracked; // entities it created (released at unload)
+            modkeymap::Cache keymap; // [sa] the player's key changes for this mod (sa_modkeymap.h)
         };
 
         std::vector<std::shared_ptr<Mod>> g_mods; // game thread only
         std::atomic<int> g_runningCount{0};       // [sa] mods whose script runs (updated each game frame)
+        std::mutex g_stateMutex;
+        std::vector<ModState> g_states; // [sa] modStates(), guarded by g_stateMutex
+        std::atomic<uint64_t> g_stateRev{0};
         uint32_t g_frame = 0;
         bool g_started = false;
 
@@ -238,9 +246,9 @@ namespace gtasa::lua
                 if (!it->is_regular_file(ec))
                     continue;
                 const fs::path &p = it->path();
-                if (lower(p.extension().string()) != ".lua")
+                if (lower(sa_util::u8(p.extension())) != ".lua")
                     continue;
-                const std::string rel = p.lexically_relative(dir).generic_string();
+                const std::string rel = sa_util::u8Generic(p.lexically_relative(dir));
                 if (rel.rfind("save/", 0) == 0)
                     continue;
                 const auto t = fs::last_write_time(p, ec).time_since_epoch().count();
@@ -500,8 +508,27 @@ namespace gtasa::lua
             const int k = keyByName(luaL_checkstring(L, 1));
             if (!k)
                 return luaL_error(L, "keys.down: unknown key '%s'", lua_tostring(L, 1));
+            if (modkeymap::anyChange()) // [sa] the player's key for this ask (one atomic read when nothing is changed)
+            {
+                bool down = false;
+                if (modkeymap::askKey(modOf(L)->keymap, modOf(L)->name, std::string(), true, k, down))
+                {
+                    modkeys::noteLuaKey(modOf(L)->name, k);
+                    lua_pushboolean(L, down);
+                    return 1;
+                }
+            }
+            modkeys::noteLuaKey(modOf(L)->name, k);
             lua_pushboolean(L, keysForGame(k) && ps2control::keyDown(k));
             return 1;
+        }
+
+        // game._noteKey(name): keys.on("F7", ...) names a key (the Mod keys page and the first-use notice; nothing else)
+        int l_noteKey(lua_State *L)
+        {
+            if (const int k = keyByName(luaL_checkstring(L, 1)))
+                modkeys::noteLuaKey(modOf(L)->name, k);
+            return 0;
         }
 
         // game._padDown(name): a pad button of the first pad, "up" "down" "left" "right" "cross" "circle" "square" "triangle" "l1" "r1" "start" "select"
@@ -702,7 +729,7 @@ namespace gtasa::lua
             std::vector<std::string> names;
             std::error_code ec;
             for (fs::directory_iterator it(m->dir / fs::u8path(rel), ec), end; !ec && it != end && names.size() < 500; it.increment(ec))
-                names.push_back(it->path().filename().string() + (it->is_directory(ec) ? "/" : ""));
+                names.push_back(sa_util::u8(it->path().filename()) + (it->is_directory(ec) ? "/" : ""));
             if (ec && names.empty() && !fs::is_directory(m->dir / fs::u8path(rel), ec))
                 return lua_pushnil(L), lua_pushstring(L, "not a folder"), 2;
             std::sort(names.begin(), names.end());
@@ -796,7 +823,7 @@ namespace gtasa::lua
             lua_register(L, "_traceback", l_traceback);
             setFns(L, "os", {{"clock", l_clock}, {"time", l_time}});
             setFns(L, "fs", {{"read", l_fsread}, {"write", l_fswrite}, {"exists", l_fsexists}, {"list", l_fslist}});
-            setFns(L, "game", {{"native", l_native}, {"frame", l_frame}, {"ms", l_ms}, {"_toast", l_toast}, {"_keydown", l_keydown}, {"_padDown", l_padDown}, {"_hud", l_hud}, {"_say", l_say}, {"_weather", l_weather},
+            setFns(L, "game", {{"native", l_native}, {"frame", l_frame}, {"ms", l_ms}, {"_toast", l_toast}, {"_keydown", l_keydown}, {"_noteKey", l_noteKey}, {"_padDown", l_padDown}, {"_hud", l_hud}, {"_say", l_say}, {"_weather", l_weather},
                           {"_vehColours", l_vehColours}, {"_lock", l_lock}, {"_track", l_track}, {"_setReg", l_setReg}, {"_setGet", l_setGet}, {"_setSet", l_setSet}});
             lua_getglobal(L, "game");
             lua_pushlightuserdata(L, &g_frame); // any unique pointer: game.OUT marks an output operand
@@ -945,6 +972,10 @@ namespace gtasa::lua
                 return;
             std::weak_ptr<Mod> w = mp;
             const int id = c.id;
+            // [sa] achievements: the moment a mod's script calls a command that changes the game (not at load, not for the queries,
+            // the camera, the text it prints or the models it streams: script::changesGame). Once per call, any later call is a no-op.
+            if (script::changesGame(c.op) && !script::refusal(c.op))
+                gtasa::achievements::ruleHit("lua-change");
             const bool queued = script::call(c.op, c.args, [w, id](const script::Result &r) {
                 auto m = w.lock();
                 if (!m || m->stopped)
@@ -1185,6 +1216,16 @@ namespace gtasa::lua
                     running += (!m->stopped && m->L) ? 1 : 0;
                 }
                 g_runningCount.store(running, std::memory_order_relaxed);
+                if (g_frame % 30 == 0)
+                {
+                    std::vector<ModState> now;
+                    for (const auto &m : g_mods)
+                        if (m->why != "no scripts/main.lua") // nothing was started: the mod has helper files only
+                            now.push_back({m->name, m->stopped, m->stopped ? m->why.substr(0, m->why.find('\n')) : std::string()});
+                    std::lock_guard<std::mutex> lock(g_stateMutex);
+                    if (!(now == g_states))
+                        g_states = std::move(now), ++g_stateRev;
+                }
             }
 
             // key presses (edges since the last frame)
@@ -1202,6 +1243,7 @@ namespace gtasa::lua
                 g_keyPrev[k] = down;
             }
 
+            const bool remap = modkeymap::anyChange(); // [sa] a rule or a press exists: each mod's key events are translated below
             const std::vector<mset::host::Change> setChanges = mset::host::takeChanges(); // from the Settings page and settings.set
             for (auto &m : g_mods)
             {
@@ -1210,9 +1252,17 @@ namespace gtasa::lua
                 for (const mset::host::Change &c : setChanges)
                     if (c.mod == m->name)
                         dispatchSetting(*m, c);
-                for (int k : pressed)
+                std::vector<int> mine, mineUp; // [sa] what this mod's handlers get: its own keys, as the player changed them
+                const std::vector<int> *pk = &pressed, *rk = &released;
+                if (remap)
+                {
+                    mine = pressed, mineUp = released;
+                    modkeymap::luaEvents(m->keymap, m->name, mine, mineUp);
+                    pk = &mine, rk = &mineUp;
+                }
+                for (int k : *pk)
                     dispatch(*m, "key", platform::keyName(k));
-                for (int k : released)
+                for (int k : *rk)
                     dispatch(*m, "key_up", platform::keyName(k));
                 dispatch(*m, "frame", nullptr);
                 // run every thread that can run (natives that complete in this frame resume them inside the job queue)
@@ -1246,6 +1296,12 @@ namespace gtasa::lua
     } // namespace
 
     int runningCount() { return g_runningCount.load(std::memory_order_relaxed); }
+    std::vector<ModState> modStates()
+    {
+        std::lock_guard<std::mutex> lock(g_stateMutex);
+        return g_states;
+    }
+    uint64_t luaStatesRevision() { return g_stateRev.load(); }
 
     void install()
     {

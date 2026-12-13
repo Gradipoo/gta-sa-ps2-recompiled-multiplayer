@@ -190,6 +190,43 @@ namespace launcher::android
             return failed(e) ? 0 : int(n);
         }
 
+        // ---- "Save a copy" of the game pack: LauncherBridge.savePack(folder, library, sha256, name) -> the name in Downloads ---
+        std::string savePack(const fs::path &packDir, const std::string &library, const std::string &sha256)
+        {
+            JNIEnv *e = env();
+            if (!e || !g_bridge)
+                return {};
+            Frame frame(e);
+            jmethodID m = method(e, "savePack", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+            if (!m)
+                return {};
+            jobject r = e->CallStaticObjectMethod(g_bridge, m, e->NewStringUTF(packDir.c_str()), e->NewStringUTF(library.c_str()),
+                                                  e->NewStringUTF(sha256.c_str()), e->NewStringUTF(pack::kFileName));
+            return failed(e) ? std::string() : text(e, static_cast<jstring>(r));
+        }
+
+        // ---- the update check's GET: LauncherBridge.updateGet(url, userAgent, accept) -> "status\nbody" ("" = no answer) ----------
+        // Called on the check's own thread (SDL attaches it to the VM). The rules are the shared code's; Java only moves bytes.
+        bool updateGet(const std::string &url, const std::string &userAgent, const std::string &accept, int &status, std::string &body)
+        {
+            JNIEnv *e = env();
+            if (!e || !g_bridge)
+                return false;
+            Frame frame(e);
+            jmethodID m = method(e, "updateGet", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+            if (!m)
+                return false;
+            jobject r = e->CallStaticObjectMethod(g_bridge, m, e->NewStringUTF(url.c_str()), e->NewStringUTF(userAgent.c_str()),
+                                                  e->NewStringUTF(accept.c_str()));
+            const std::string answer = failed(e) ? std::string() : text(e, static_cast<jstring>(r));
+            const size_t cut = answer.find('\n');
+            if (cut == std::string::npos)
+                return false;
+            status = std::atoi(answer.substr(0, cut).c_str());
+            body = answer.substr(cut + 1);
+            return status != 0;
+        }
+
         // ---- documents --------------------------------------------------------------------------------------------
         int openDocument(const std::string &uri)
         {
@@ -379,25 +416,36 @@ namespace launcher::android
         hooks.alive = gameAlive;
         hooks.close = [] { callVoid("closeGame"); };
         hooks.kill = [] { callVoid("killGame"); };
+        hooks.show = [] { callVoid("showGame"); };
         setHandoverHooks(std::move(hooks));
 
         phone::DeviceHooks device;
         device.summary = [] { return callText("deviceSummary"); };
         device.level = [] { return callInt("deviceLevel"); };
+        device.gpuName = [] { return callText("deviceGpuName"); };
+        device.blocker = [] { return callText("deviceBlocker"); };
         device.driverLine = [] { return callText("driverLine"); };
         device.check = [] { callAction(0); };
         device.driver = [] { callAction(1); };
         device.problem = [] { callAction(2); };
         phone::setDeviceHooks(std::move(device));
 
+        phone::UpdateHooks updates;
+        updates.get = updateGet;
+        phone::setUpdateHooks(std::move(updates));
+
         share::setHook(shareFiles); // "Report a problem" > Share: the system's sheet
+
+        pack::setSaver(savePack);
 
         phonebuild::Control build;
         build.available = [] { static const bool has = callBool("buildAvailable"); return has; };
+        build.carriesTools = [] { static const bool has = callBool("buildToolsCarried"); return has; };
         build.root = [] { return knownFolder(Folder::LocalAppData) / "phonebuild"; };
         build.running = [] { return callBool("buildRunning"); };
         build.start = [](const std::string &request) { callVoid("buildStart", request); };
         build.stop = [] { callVoid("buildStop"); };
+        build.hold = [] { callVoid("buildHold"); };
         phonebuild::setControl(std::move(build));
     }
 

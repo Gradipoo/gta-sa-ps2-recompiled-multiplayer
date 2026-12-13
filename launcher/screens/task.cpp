@@ -33,7 +33,7 @@ namespace screens
             if (t.kind == "self_update")
                 return tr("Updated. The launcher restarts, then rebuild the game from Home.");
             if (t.kind == "report")
-                return tr("The report is ready. No game files or saves.");
+                return tr("The report is ready.");
             if (t.kind == "android_pack")
                 return tr("The pack is ready. Copy it to your phone and import it in the app. Don't share it.");
             if (t.kind == "restore")

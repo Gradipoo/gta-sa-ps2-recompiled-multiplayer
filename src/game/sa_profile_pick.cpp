@@ -52,13 +52,17 @@ namespace gtasa::profile
             return std::atoi(s.c_str() + at);
         }
 
-        Level gpuLevel(const std::string &name, std::string &family)
+        // `lowEnd` (when given): the GPU is a known low-end class, the one `isKnownLowEndGpu` reports. Narrower than "lands on
+        // Battery" on purpose: Battery also takes low memory, software renderers, PowerVR and Mali of unknown size.
+        Level gpuLevel(const std::string &name, std::string &family, bool *lowEnd = nullptr)
         {
             const std::string n = lower(name);
             if (n.find("adreno") != std::string::npos)
             {
                 const int m = numberAfter(n, "adreno");
                 family = m ? "Adreno " + std::to_string(m) : "Adreno";
+                if (lowEnd)
+                    *lowEnd = m > 0 && m < 620; // 610 / 612 / 619 ...: the entry 6xx; 630 and up are not called slow
                 if (m >= 730)
                     return kHigh; // Snapdragon 8 Gen 2 and newer (740, 750, 830, 840, ...)
                 if (m >= 640 || (m >= 700 && m < 730))
@@ -74,6 +78,10 @@ namespace gtasa::profile
             {
                 const int m = numberAfter(n, "mali");
                 family = m ? "Mali-G" + std::to_string(m) : "Mali";
+                // Mali-G31 / G51 / G52 / G57 (a run: one G52 MC2, about 5 fps): the small Bifrost and early Valhall parts. Needs
+                // the "-g" (the old Mali-T and Mali-4xx names carry other numbers) and not G6x / G7x, which are not called slow.
+                if (lowEnd)
+                    *lowEnd = n.find("mali-g") != std::string::npos && m >= 30 && m < 60;
                 // G710 / G715 / G720 / G925 (3 digits, 7xx and up) and G77 / G78 (2 digits): the big ones
                 if ((m >= 700 && m < 1000) || m == 77 || m == 78)
                     return kBalanced;
@@ -138,6 +146,28 @@ namespace gtasa::profile
             {"display.msaa", 1},                        // off
             {"touch.mode", hideTouch ? 2 : 0},          // Off / Auto: the buttons would be interpolated with the picture
         };
+    }
+
+    bool isKnownLowEndGpu(const std::string &gpuName)
+    {
+        std::string family;
+        bool lowEnd = false;
+        gpuLevel(gpuName, family, &lowEnd);
+        return lowEnd;
+    }
+
+    int startScale(const std::string &gpuName, uint64_t cardMb, int windowW, int windowH)
+    {
+        constexpr int kDefault = 2, kMatchWindow = 0;
+        const std::string n = lower(gpuName);
+        const bool appleM = n.find("apple m") != std::string::npos;
+        const bool appleBig = appleM && (n.find("pro") != std::string::npos || n.find("max") != std::string::npos || n.find("ultra") != std::string::npos);
+        // (a card reports a little less than its name says: 10 GB as 10053, 6 GB as 5957, 2 GB as 1991)
+        const int tier = cardMb >= 9500 ? 3 : appleBig || cardMb >= 5800 ? 2 : appleM || cardMb >= 1900 ? 1 : 0;
+        if (!tier || windowW <= 0 || windowH <= 0)
+            return kDefault;
+        constexpr int64_t kMatchUpTo[] = {0, 1920 * 1200, 2560 * 1600, 4096 * 2400};
+        return int64_t(windowW) * windowH <= kMatchUpTo[tier] ? kMatchWindow : tier == 1 ? 3 : 4;
     }
 
     Pick recommend(const std::string &gpuName, uint64_t ramMb)

@@ -80,7 +80,7 @@ def long_path_message(path, what):
     else:
         head = ("%s's path is %d characters, and the build writes files under it that are about twice as long "
                 "(estimated %d; Windows' classic limit is 260). The game may still build, but if the build stops with "
-                "'path too long', move the folder to a short one such as C:\\sa or C:\\Games\\GTAStories and run again"
+                "'path too long', move the folder to a short one such as C:\\sa or C:\\Games\\SA and run again"
                 % (what, n, deepest))
     return "%s. %s." % (head, state)
 
@@ -98,7 +98,7 @@ def place_warnings(path, what):
         base = os.environ.get(var)
         if base and low.startswith(base.lower().rstrip("\\") + "\\"):
             warn("program_files", "%s is under Program Files, where programs can't write without admin rights: move it, "
-                                  "e.g. to C:\\Games\\GTAStories" % what)
+                                  "e.g. to C:\\sa" % what)
             break
     synced = [os.environ.get(v) for v in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial")]
     if any(s and low.startswith(s.lower().rstrip("\\") + "\\") for s in synced) or any(
@@ -116,7 +116,11 @@ def place_warnings(path, what):
     try:
         path.encode("ascii")
     except UnicodeEncodeError:
-        warn("non_ascii", "%s's path has non-English letters; some build tools don't handle them" % what)
+        warn("non_ascii", "%s's path has letters outside A-Z (accents or another alphabet); some build tools may stop on "
+                          "them. If the build fails, move the folder to a short plain path such as C:\\sa (Windows) or ~/sa" % what)
+    if " " in path:
+        warn("space", "%s's path has a space. That usually works; if a build step fails on it, move the folder to a path "
+                      "without spaces such as C:\\sa (Windows) or ~/sa" % what, "info")
     if not os.access(existing(path), os.W_OK):
         warn("read_only", "%s can't be written to" % what)
     return warnings
@@ -146,9 +150,8 @@ def check_folder():
     inside = sa_paths.repo_game_files(root, limit=5)
     if inside:
         warnings.append({"code": "game_files_in_source", "level": "info",
-                         "message": "%d of your game file(s) are inside the source folder (%s%s). That works. They are "
-                         "safer in the data home, apart from the source, so updating or deleting the source never "
-                         "touches them: \"Move my data\" in Settings copies them there" % (
+                         "message": "%d of your game file(s) are in the source folder (%s%s) and would go with it if you delete it. "
+                         "\"Move my data\" in Settings copies them to the data folder" % (
                              len(inside), tc.show(inside[0]), ", ..." if len(inside) > 1 else "")})
     future = tc.future_files()
     if future:
@@ -185,7 +188,7 @@ def check_cpu():
     name = tc.cpu_name()
     if level is None:
         return {"name": name, "level": "", "ok": False, "code": "cpu_unsupported",
-                "message": "%s has no SSE4.2: the game needs a processor from 2008 or later" % (name or "this processor")}
+                "message": tc.cpu_unsupported_text()}
     forced = bool(os.environ.get("SA_CPU"))
     message = "%s: built for %s" % (name or "processor", tc.CPU_TEXT[level]) + (" (SA_CPU)" if forced else "")
     if level == "SSE4" and not forced:  # the four-lane VU helpers need AVX (ps2_vu1_compiled.h): per lane here
@@ -298,13 +301,17 @@ def check_llvm_mingw():
 
 
 def check_downloads():
+    import bundled as package
+    if package.present():
+        return {"bundled": True, "git": shutil.which("git") or "", "ok": True, "message": "dependencies came with this download (bundled/)"}
     bundled = os.path.isdir(tc.DEPS_DIR)
     git = shutil.which("git")
     ok = bundled or bool(git)
     return {"bundled": bundled, "git": git or "", "ok": ok,
             "message": "dependencies bundled (deps/)" if bundled else "git found: the first build downloads the "
-                       "dependencies" if git else "git not found: the first build needs it to download the dependencies "
-                       "(https://git-scm.com), or use a release, which bundles them"}
+                       "dependencies" if git else "git not found: the first build needs it to download the libraries. Install "
+                       "git (https://git-scm.com) and run this again; a release does not carry them, or put them in deps/ "
+                       "yourself (docs/OFFLINE_SETUP.md)"}
 
 
 def check_disc(given):
@@ -329,6 +336,23 @@ def newest_input():
     """The newest file the game is built from (tc.game_input_files: not docs, tests, the launcher), as (mtime, path)."""
     newest, which = tc.newest_game_input()
     return newest, os.path.join(tc.ROOT, which) if which else ""
+
+
+VULKAN_BUILD_REASON = "the Vulkan renderer you chose is not built in yet"  # launcher/model/graphics.h kVulkanBuildReason
+
+
+def vulkan_missing(info, ini_path, windows=None):
+    """[sa] Windows: the player chose Vulkan (display.renderer=1: Setup's Renderer row, Settings > Graphics) and the game was
+    built without it (build_info.json "rhi_vulkan" false). A build that does not say (an older build_info.json) is not
+    judged. The fix is a new build that adds Vulkan, not a recompile of the game's code."""
+    windows = tc.IS_WINDOWS if windows is None else windows
+    return bool(windows and info and info.get("rhi_vulkan") is False and tc.ini_value(ini_path, "display.renderer") == "1")
+
+
+def dlss_missing(info, windows=None):
+    """Windows: this build was asked for DLSS (SA_STREAMLINE=1: tools/recomplauncher.py --dlss) and the game has none."""
+    windows = tc.IS_WINDOWS if windows is None else windows
+    return bool(windows and info and info.get("streamline") is False and os.environ.get("SA_STREAMLINE", "").strip() == "1")
 
 
 def check_build(cpu_level=None):
@@ -372,6 +396,10 @@ def check_build(cpu_level=None):
         if cpu_level and built_for != cpu_level:
             reasons.append("the game was built for %s processors; this PC's is %s" % (
                 tc.CPU_TEXT.get(built_for, built_for), tc.CPU_TEXT.get(cpu_level, cpu_level)))
+        if vulkan_missing(info, tc.GAME_INI):
+            reasons.append(VULKAN_BUILD_REASON)
+        if dlss_missing(info):
+            reasons.append("the NVIDIA DLSS you chose is not built in yet")
         # with a hash the content decides (a tarball update touches every file); only an older build is judged by mtime
         newest, which = newest_input() if not (info or {}).get("inputs_hash") else (0, "")
         if newest > os.path.getmtime(exe) + 2:
@@ -388,7 +416,7 @@ def not_game_changes(info):
     if not commit or not os.path.exists(os.path.join(tc.ROOT, ".git")):
         return []
     try:
-        out = subprocess.run(["git", "diff", "--name-only", commit], cwd=tc.ROOT, capture_output=True, text=True, timeout=20)
+        out = subprocess.run(["git", "diff", "--name-only", commit], cwd=tc.ROOT, capture_output=True, text=True, errors="replace", timeout=20)
     except (OSError, subprocess.SubprocessError):
         return []
     files = [x for x in out.stdout.splitlines() if x.strip()] if out.returncode == 0 else []
@@ -412,6 +440,26 @@ def check_platform_rules():
             "message": "ok" if not problems else "%d problem(s): python3 tools/check_platform_rules.py" % len(problems)}
 
 
+def check_hooks():
+    """In a git checkout (a developer's): are the merge-gate hooks installed (tools/install_hooks.py --status)? Missing hooks
+    mean a branch can be merged with failing gates and nobody notices."""
+    if not os.path.exists(os.path.join(tc.ROOT, ".git")):
+        return None
+    try:
+        import install_hooks as ih
+        rows = ih.status_rows(tc.ROOT, ih.DEFAULT_HOOKS)
+        here = [r for r in rows if os.path.realpath(r[0]) == os.path.realpath(tc.ROOT)]
+        states = (here or rows)[0][3] if rows else {}
+    except SystemExit as e:  # git failed
+        return {"ok": None, "message": "not checked (%s)" % e}
+    except Exception as e:  # a broken checker must not stop the doctor
+        return {"ok": None, "message": "not checked (%s)" % e}
+    bad = {k: v for k, v in states.items() if v != "installed"}
+    return {"ok": not bad, "states": states,
+            "message": "gate hooks installed" if not bad else "gate hooks %s: python3 tools/install_hooks.py <main checkout> (python3 tools/install_hooks.py . --status)"
+            % ", ".join("%s %s" % (k, v) for k, v in bad.items())}
+
+
 def run(given_iso):
     report = {"root": tc.ROOT, "game": {"id": tc.GAME, "title": tc.GAME_TITLE},
               "python": {"version": sys.version.split()[0], "path": sys.executable,
@@ -429,6 +477,7 @@ def run(given_iso):
     report["disc"] = check_disc(given_iso)
     report["build"] = check_build(report["cpu"]["level"] or None)
     report["platform_rules"] = check_platform_rules()
+    report["hooks"] = check_hooks()
     if not report["cpu"]["ok"]:
         nxt = "cpu"
     elif not report["disc"]["ok"]:
@@ -465,6 +514,8 @@ def show(report):
         print("               - " + note)
     if report.get("platform_rules"):
         line(report["platform_rules"]["ok"], "rules", "platform rules " + report["platform_rules"]["message"])
+    if report.get("hooks"):
+        line(report["hooks"]["ok"], "hooks", report["hooks"]["message"])
     advice = {"cpu": "this processor can't run the game",
               "disc": "choose your disc in the launcher, or run: python tools/build.py --recompile \"your.iso\"",
               "tools": "install what's missing above" + (" (python tools/setup_vs.py)" if tc.IS_WINDOWS and tc.windows_toolchain() == "msvc" else ""),

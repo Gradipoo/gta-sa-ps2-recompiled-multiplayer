@@ -2,7 +2,9 @@
 
 A desk review of the Vulkan path for phone GPUs: Arm Mali / Immortalis, Qualcomm Adreno, Imagination PowerVR and Samsung
 Xclipse (Vulkan), and Apple's GPUs (through Metal, where it applies). It was written from the code; nothing in it has been
-measured on a Mali phone. Treat every item as "likely", not "proven", until the checklist at the end has been run on a
+measured on a Mali phone. (One player has since run the game on a Mali-G52 MC2, driver r49p1, Android 16: it starts and runs at
+about 5 fps, with the push-descriptor and clip-distance fallbacks. Picture quality, the settings used and whether the processor or
+the GPU is the limit are not known; nothing else here was measured.) Treat every item as "likely", not "proven", until the checklist at the end has been run on a
 real device. [ANDROID.md](ANDROID.md) has the install, the device check and the custom driver; this page is about what
 the renderer asks of the GPU.
 

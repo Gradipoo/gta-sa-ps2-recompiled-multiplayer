@@ -81,7 +81,8 @@ namespace gtasa::bugshot
     {
         constexpr size_t kLogLines = 200;
         constexpr size_t kMaxRawBytes = 400u << 20; // the frames of one capture in memory (RGB): fewer frames beyond it
-        using gtasa::addr::kClockHours, gtasa::addr::kClockMinutes, gtasa::addr::kCurrArea; // sa_addr.h
+        using gtasa::addr::kClockHours, gtasa::addr::kClockMinutes, gtasa::addr::kCurrArea, gtasa::addr::kOldWeather, gtasa::addr::kNewWeather,
+            gtasa::addr::kForcedWeather; // sa_addr.h
         constexpr uint32_t kEntityModel = 0x22u; // CEntity: model index (16 bits)
 
         using sa_str::fmt; // printf into a std::string (util/strfmt.h)
@@ -299,6 +300,9 @@ namespace gtasa::bugshot
             };
             s += fmt("clock: %02u:%02u\n", rd32(kClockHours) & 0xFFu, rd32(kClockMinutes) & 0xFFu);
             s += fmt("area (interior): %u\n", rd32(kCurrArea) & 0xFFu);
+            // [sa] the weather in the report: a flicker or a colour that only shows in rain / fog / sandstorm needs it (forced -1 = the game's own)
+            s += fmt("weather: old %d new %d forced %d\n", static_cast<int>(static_cast<int16_t>(rd32(kOldWeather) & 0xFFFFu)),
+                     static_cast<int>(static_cast<int16_t>(rd32(kNewWeather) & 0xFFFFu)), static_cast<int>(static_cast<int16_t>(rd32(kForcedWeather) & 0xFFFFu)));
             return s;
         }
 
@@ -323,7 +327,7 @@ namespace gtasa::bugshot
 #endif
             for (char **e = env; e && *e; ++e)
                 if (std::strncmp(*e, "SA_", 3) == 0 || std::strncmp(*e, "PS2X_", 5) == 0 || std::strncmp(*e, "SDL_", 4) == 0)
-                    vars.emplace_back(*e);
+                    vars.push_back(sa_env::forReport(*e));
             std::sort(vars.begin(), vars.end());
             std::string s;
             for (const std::string &v : vars)
@@ -382,7 +386,7 @@ namespace gtasa::bugshot
         // the commands whose answers go into state.txt (their own help: tools/gamectl.py --help)
         const char *const kStateCommands[] = {"ctx",      "timing",   "limits",    "perf",     "cleo list", "lua list",
                                               "mods list", "density", "drawdist",  "lodlights", "newids",
-                                              "audio3d all", "gsdraws", "timing interp", "presents state", "moddraw", "texmod mem", "mouse capture", "upscale"}; // upscale: real / shown, display Hz, Reflex, guard // timing interp: the frame interpolation pairing counters and the last 64 game frames native draw counts (alternating worlds); gsdraws: the first call starts the per-kind draw table, so the SECOND F9 of a session shows what the GS path still draws (program id, verts per frame); moddraw + texmod mem [sa hdcars]: mod drawer / host texture counters (loaded, tex_mb, host_tex, evictions, not_ready, budget) and the texture-mod memory line at capture time; presents state: the present timeline (rhi/present_log.h): summary of the last 600 presents + the last 120 rows (display intervals, repeats, GPU ms), PS2X_PRESENT_LOG=0 = off; mouse capture [MOUSESTUCK]: whether the mouse was captured at the press and its last capture / release causes (sa_mousecap.h)
+                                              "audio3d all", "gsdraws", "timing interp", "presents state", "moddraw", "texmod mem", "mouse capture", "upscale", "ach report", "screen2 state", "touch"}; // ach report: achievements on / signed in / set loaded / failures, without the user name; screen2 state: the second display; touch: the on-screen controls; upscale: real / shown, display Hz, Reflex, guard // timing interp: the frame interpolation pairing counters and the last 64 game frames native draw counts (alternating worlds); gsdraws: the first call starts the per-kind draw table, so the SECOND F9 of a session shows what the GS path still draws (program id, verts per frame); moddraw + texmod mem [sa hdcars]: mod drawer / host texture counters (loaded, tex_mb, host_tex, evictions, not_ready, budget) and the texture-mod memory line at capture time; presents state: the present timeline (rhi/present_log.h): summary of the last 600 presents + the last 120 rows (display intervals, repeats, GPU ms), PS2X_PRESENT_LOG=0 = off; mouse capture [MOUSESTUCK]: whether the mouse was captured at the press and its last capture / release causes (sa_mousecap.h)
 
         void writeState(const std::shared_ptr<Capture> &c)
         {

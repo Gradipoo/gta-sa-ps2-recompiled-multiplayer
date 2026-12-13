@@ -10,6 +10,7 @@
 #include "game/sa_wideids.h"
 #include "runtime/ps2_control.h"
 #include "runtime/ps2_memory.h"
+#include "util/u8path.h" // pathOf
 
 #include <array>
 #include <atomic>
@@ -60,7 +61,7 @@ namespace sa::carlogic
 
         bool readFile(const std::string &path, std::vector<uint8_t> &out)
         {
-            std::ifstream in(path, std::ios::binary | std::ios::ate);
+            std::ifstream in(sa_util::pathOf(path), std::ios::binary | std::ios::ate);
             if (!in)
                 return false;
             const std::streamsize n = in.tellg();

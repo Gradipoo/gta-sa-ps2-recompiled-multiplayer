@@ -76,6 +76,7 @@ add_custom_command(OUTPUT "${_sa_ui_font_inc}"
 add_library(sa_platform STATIC
     platform_sdl3.cpp
     exit_game.cpp
+    second_screen.cpp
     ui_font.cpp
     "${_sa_ui_font_inc}"
     input_router.cpp
@@ -108,6 +109,7 @@ if(ANDROID)
                                        "${CMAKE_SOURCE_DIR}/src/android/power.cpp"
                                        "${CMAKE_SOURCE_DIR}/src/android/device_status.cpp"
                                        "${CMAKE_SOURCE_DIR}/src/android/share.cpp"
+                                       "${CMAKE_SOURCE_DIR}/src/android/second_screen.cpp"
                                        "${CMAKE_SOURCE_DIR}/src/android/gpu_driver.cpp")
     target_link_libraries(sa_platform PRIVATE android log)
     # Custom GPU drivers on Adreno (src/android/gpu_driver.h): libadrenotools (BSD-2-Clause, THIRD_PARTY_NOTICES.md),

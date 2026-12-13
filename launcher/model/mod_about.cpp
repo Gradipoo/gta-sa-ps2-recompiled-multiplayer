@@ -1,6 +1,7 @@
 #include "model/mod_about.h"
 
 #include "game/sa_modmgr_meta.h"
+#include "util/u8path.h" // u8 / pathOf: a path as UTF-8 text and back
 
 #include <chrono>
 #include <map>
@@ -25,7 +26,7 @@ namespace launcher::modabout
         static const About none;
         if (modFolder.empty())
             return none;
-        const std::string key = modFolder.string();
+        const std::string key = sa_util::u8(modFolder);
         const auto now = std::chrono::steady_clock::now();
         std::lock_guard<std::mutex> lock(g_mutex);
         auto it = g_cache.find(key);

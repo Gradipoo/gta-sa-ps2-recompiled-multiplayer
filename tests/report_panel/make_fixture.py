@@ -95,6 +95,13 @@ def build(dest=None):
                   "[moddraw] model Franklin loaded", "[log] the line above came 12 more times"]
         lines += ["[ee] frame %d ok" % i for i in range(400)]
         write("logs/" + name, "\n".join(lines) + "\n")
+    # RetroAchievements (src/game/sa_achievements_store.h): the token store and the shared settings sit in <home>/achievements; made-up
+    # token and password. Two lines that LEAK them into a run log and a task log stand for a bug: no report may carry either value.
+    write("achievements/token.dat", "PRA1\nFakePlayer\nFAKE0TOKEN7c1d0e\n")
+    write("achievements/settings.ini", "enabled=1\nrefused=0\nuser=FakePlayer\n")
+    write("achievements/badges/00001.png", "not a picture\n")
+    with open(os.path.join(HOME_, "logs", "game-20261124-135002.log"), "a", encoding="utf-8") as leak:
+        leak.write("[sa-ach] (a made-up leak) login body: token=FAKE0TOKEN7c1d0e and \"password\": \"fake-pass-9f3k-not-real\"\n")
     write("logs/device.json", json.dumps({
         "what": "made-up device report", "build": {"version": "0.1.0", "commit": "4c0f1a2b3c"},
         "system": {"os": "Android", "os_version": "15", "manufacturer": "Fakecorp", "model": "FC-1 Pro", "soc": "Fakechip 9000"},

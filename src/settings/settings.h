@@ -89,6 +89,8 @@ namespace settings
         // Key: a second binding of the same action, drawn in this row beside the first (its own Spec, `hidden`).
         std::string partner;
         bool hidden = false; // no row of its own (a partner); still saved, reset with its page
+        std::function<bool()> shown; // [sa] optional: the row is there only while this says so (the second screen's: a display is there)
+        bool rowShown() const { return !hidden && (!shown || shown()); }
         // Action: the button's text, and whether it asks for a second click first.
         std::string button;
         bool confirm = false;
@@ -101,6 +103,9 @@ namespace settings
         // [sa] A value that lives in the menu only (the Profiles page's selected profile): never read from or written to
         // sa.ini, and not part of a page's reset.
         bool transient = false;
+        // [sa] A row that stands for other settings (graphics.look; set `transient` too): its value is worked out from theirs each
+        // time it is asked for, and choosing one calls onChange, which sets them. Nothing is stored and nothing runs at start-up.
+        std::function<int()> derived;
     };
 
     void add(Spec spec);
@@ -123,6 +128,7 @@ namespace settings
     // [sa] Writes the migration now (sa.ini.bak, the version mark, the dropped lines gone) unless keepFile() was called. Main thread,
     // after keepFile() was decided; without it the first change in the menu writes it.
     void commitMigration();
+    bool hadOldFile(); // [sa] after load: the file was from before this build's defaults.version (a new install's is not)
     void keepFile(); // after load: changes last for this run only, sa.ini is never rewritten (hidden test runs)
     void applyAll();
     // [sa] Reads sa.ini again after a settings profile was loaded: every setting goes back to its default first, then the

@@ -130,7 +130,7 @@ namespace platform
             return out;
         std::string head = "[env] " + file.string() + ": " + std::to_string(applied.size()) + " override(s) applied";
         for (const std::string &a : applied)
-            head += " " + a;
+            head += " " + sa_env::forReport(a.c_str()); // not another player's address
         if (!shadowed.empty())
         {
             head += "; the environment wins for";

@@ -4,6 +4,7 @@
 // blocks it replaces (cleanup stage 3, the 239-token settings-registration clone class).
 #pragma once
 
+#include "settings/look.h"
 #include "settings/settings.h"
 
 #include <functional>
@@ -57,6 +58,16 @@ namespace settings
             Spec s = spec(std::move(key), std::move(label), std::move(help), Type::Choice, def, std::move(env));
             s.choices = std::move(choices);
             s.onChange = std::move(onChange);
+            add(std::move(s));
+        }
+
+        // a row the Look choice sets (settings/look.h): its default and its environment variable come from the look table
+        void lookRow(std::string key, std::string label, std::string help, std::vector<Choice> choices, std::function<void(int)> onChange) const
+        {
+            Spec s = spec(std::move(key), std::move(label), std::move(help), choices.empty() ? Type::Toggle : Type::Choice);
+            s.choices = std::move(choices);
+            s.onChange = std::move(onChange);
+            look::setDefaults(s);
             add(std::move(s));
         }
 

@@ -24,7 +24,7 @@ namespace gtasa::modmgr
     // Texture and animation mods are listed as categories but the loader cannot use them yet.
     bool categoryPlanned(Category c);
 
-    enum class Badge { Loaded, LoadedWithSkips, NeedsDrawer, Planned, Unsupported, Overridden, Nothing, Off, Permission, Check };
+    enum class Badge { Loaded, LoadedWithSkips, NeedsDrawer, Planned, Unsupported, Overridden, Nothing, Off, Permission, Neutral };
     struct Replace
     {
         std::string text;    // "Cadrona (vehicle 527): model, textures"
@@ -73,6 +73,7 @@ namespace gtasa::modmgr
         std::vector<uint8_t> rgba;
     };
     bool decodePng(const std::string &path, Thumbnail &out, std::string &why); // downscaled to at most 256 px
+    bool decodePngBytes(const std::vector<uint8_t> &png, Thumbnail &out, std::string &why); // the same from bytes (the achievement badges)
     // Asked for cards without a preview picture, on the main thread, once per card (until invalidateThumbnail). May return false.
     using ThumbnailProvider = std::function<bool(const Card &card, const mods::ModDisc::ModReport &mod, Thumbnail &out)>;
     void registerThumbnailProvider(ThumbnailProvider provider);

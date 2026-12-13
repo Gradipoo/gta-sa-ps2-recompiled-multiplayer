@@ -98,6 +98,16 @@ namespace launcher
         }
     }
 
+    // dup-ok: one definition per platform of the declaration in model/system.h
+    std::string pasteText()
+    {
+        @autoreleasepool
+        {
+            NSString *s = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
+            return s ? std::string([s UTF8String]) : std::string();
+        }
+    }
+
     void openUrl(const std::string &url)
     {
         @autoreleasepool

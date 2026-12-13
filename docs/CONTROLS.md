@@ -26,7 +26,8 @@ old fixed mapping (see the end).
 | B, middle mouse | look behind (R3) | look behind (L2 + R2) | - |
 | H | - | horn (L3) | - |
 | 2 | - | vehicle mission (R3): start / stop taxi, vigilante (police car), paramedic, firefighter and the other vehicle missions | - |
-| X | L1 ("fire when targeting"; also needed for cheat codes) | - | - |
+| X | L1 ("fire when targeting"; also needed for cheat codes) | next drive-by weapon (car, bike; `controls.k_veh_weapon_next`) | - |
+| Z | - | previous drive-by weapon (car, bike; `controls.k_veh_weapon_prev`) | - |
 | V | camera mode (Select) | camera mode (Select) | Select |
 | Arrow keys | D-pad (gang commands, yes / no) | D-pad (radio up / down); aircraft: arrows pitch (left stick Y) | up / down / left / right |
 | Enter | - | - | select (Cross); on the map screen: legend |
@@ -37,7 +38,7 @@ old fixed mapping (see the end).
 
 Every key in the first three groups is rebindable: Settings (F2) > Controls, or `controls.k_<action>=<key code>`
 in `sa.ini` (`forward`, `back`, `left`, `right`, `sprint`, `jump`, `crouch`, `use`, `fire`, `aim`, `l1`, `behind`,
-`look_left`, `look_right`, `handbrake`, `horn`, `submission`, `camera`; 0 = unbound; mouse buttons are codes 400 left, 401 right, 402
+`look_left`, `look_right`, `handbrake`, `horn`, `submission`, `camera`, `veh_weapon_prev`, `veh_weapon_next`; 0 = unbound; mouse buttons are codes 400 left, 401 right, 402
 middle). The game's own
 controller page (pause menu > Controller) shows the same diagrams.
 
@@ -79,7 +80,7 @@ captured again by itself, as soon as no mouse button is held (so nothing fires o
 pause menu it opened has closed; an Esc that opened nothing keeps the cursor free until a click. Off: the old behaviour, a
 click is needed every time; until then the mouse does not turn the camera and the wheel does not change the weapon (the
 "mouse stuck, the wheel works only after one shot" report of 2026-11-28: the cursor hides itself after 2 s, so nothing showed
-that the mouse was free). Diagnostics: the control command `mouse capture` (and every F9 capture's `state.txt`) shows
+that the mouse was free). Diagnostics: the control command `mouse capture` (and every bug capture's `state.txt`) shows
 `want / captured / focused / menu`, the counts of click and automatic captures, `wheel_ignored` (wheel notches while not
 captured) and the last 16 capture / release causes with their age (`menu@-5300ms,auto@-5200ms`). Checks:
 `tools/mousecap_check.py` (the state machine, headless), `tools/weaponwheel_check.py` (hidden: every wheel notch changes the
@@ -423,7 +424,7 @@ pushed past an edge stays at the edge. Changes are saved at once, for the screen
 | F2 | the settings menu | rebindable: F2 > Controls > Menu keys (`controls.menu_key`); also the Settings tab's *All settings* |
 | F5 / Insert (F5 rebindable: F2 > Controls > Menu keys, `controls.trainer_key`) | the trainer menu with the tab list (rail) focused, the cursor on the tab used last; nothing is entered yet. The one menu key: Mods, CLEO, the tuning garage, teleports, Tools and Settings are its tabs | the touch controls' trainer button does the same; a pad: hold Select, press Start (below) |
 | F6, F7 | free: the mods' keys (the port no longer uses them) | the earlier *Direct menu keys* setting is gone |
-| F3 | the debug overlay: each press shows the next page (off, performance, target, info, boxes, off) | phones and pads: F2 > System > Advanced > Debug > Debug overlay (`SA_DBG_PAGE`); see "Debug overlay (F3)" |
+| Ctrl+Shift+F3 | the debug overlay: each press shows the next page (off, performance, target, info, boxes, off) | a new install; plain F3 in the old Plain F-keys mode; phones and pads: F2 > System > Advanced > Debug > Debug overlay (`SA_DBG_PAGE`); see "Debug overlay (Ctrl+Shift+F3)" |
 | F10 | *Report a problem* (the report page) | no key on a new install (F5 > Tools); an sa.ini from before `defaults.version` 5 keeps F10. Bind one: F2 > Controls > Tool keys > Report a problem page (`controls.report_key`; Delete or a right click on the key box clears it) |
 | Numpad | the menus' arrow keys: **8 / 2 / 4 / 6** move, **5** (and Enter) selects, **0** back, **+ / -** the next / previous page or tab | F2 and the F5 menu; `ui/key_repeat.h` |
 
@@ -446,6 +447,11 @@ a *Keys* page (the keys of the tools and menus and the keys mods claim, with the
 Mods' own hotkeys (CLEO / Lua scripts) and the ones that clash with the keys above or with a control binding: F5 > Mods > **Mod keys**
 (docs/MODS.md "Mod keys").
 
+### A mod's own keys
+Some mods listen to keys of their own. F5 > Mods > the mod > **Keys** lists them (all mods: F5 > Mods > Mod keys), marks the ones that are also a game control or
+another mod's key ("Also used by: Horn"), and lets you **choose another key** (or a pad button combination) for any of them, **press** one for the script (pad and phone
+players: it closes the menu and presses the key for a moment) or **reset** it. The game's own keys are not touched. Details: docs/MODS.md "Changing a mod's keys".
+
 ### Opening the menus with a pad
 
 A computer has F2 and F5; a pad did not open any menu before. **Hold Select, then press Start** (View + Menu on an Xbox pad, Create +
@@ -455,7 +461,7 @@ is down. A short press with nothing else (under 0.25 s) is handed to the game wh
 work as before, one tap later); a longer press, or a press with another button, is the layer. Start alone is the game's pause. A menu the
 pad opened owns the whole pad (the game sees a neutral pad, CJ does not run while you browse), and Start that closes it does not
 pause the game behind it. F2 (all settings) is the Tools / Settings tab's *All settings* row. Off: F2 > Controls > Gamepad > *Open the menus
-with the pad* (`controls.pad_menu_chord`, `SA_PAD_CHORD=0`) or F5 > Tools > *Pad menu chord*. Code: `src/game/sa_padchord*`; hidden
+with the pad* (`controls.pad_menu_chord`, `SA_PAD_CHORD=0`) or F5 > Tools > *Pad menu chord*. With *Trainer menu (F5)* switched off (F2 > Interface > Menus, `ui.trainer_menu`) the chord opens F2 instead, so a pad can still reach the settings and switch the trainer back on; F5, Insert and the touch spark do nothing then. Code: `src/game/sa_padchord*`; hidden
 runs: `padchord hold <report bits>` (`tools/menu_deadend_check.py --only chord`). The feel on real hardware (the Select tap's one-tap
 delay, the button names per pad) is judged by playing, not by the checks.
 
@@ -561,10 +567,11 @@ by touch and by a controller, the same way (`src/ui/overlay_exit.h`):
 | Text form (`textform`) | F5 > Mods > a mod > Rename / Edit author and description, Find a mod, Install from a path | Save and Cancel (a pad: Start saves, Select cancels) | erases a character on a pad, else cancels | saves on a pad, else cancels | cancels |
 | Report page (`report`) | F5 > Tools > Report a problem (F10 or its chord when you bound a key) | X | closes | closes | closes |
 | Keyboard map / Controls page (`keymap`) | F2 > Controls > Menu keys > Keyboard map, F5 > Settings > Controls, F5 > Tools > Keyboard map | X | cancels a key wait, else closes (back to F2 / the F5 tab) | closes | closes |
+| Achievements page (`achievements`) | F2 > Achievements, F5 > Achievements (Enter on the tab) | X | closes the sign-in box first (a pad types in it: B erases a letter, Select cancels), else closes (back to F2 / the F5 tab) | closes | closes the box first, else closes |
 | Debug capture window (`debugcap`) | the Debug button after a capture | Close | closes | closes | closes |
 | Layout editor (`touch_editor`) | Edit controls, Controls > Touch layout > Edit layout | Done | leaves | leaves | leaves |
 
-Prompts on top of a screen (the Mod Bay's install path) cancel with Escape, Start or a tap outside the box. The bug capture (F9) shows
+Prompts on top of a screen (the Mod Bay's install path) cancel with Escape, Start or a tap outside the box. The bug capture shows
 a toast, not a screen: nothing to leave. The game's own pause menu is the PS2's: Circle goes back, Start resumes; its map screen
 too. `tools/overlay_exits_check.py` reads the source tree and fails when an overlay is added without a declaration, the shared
 keys and a Back / Close button; `tools/overlay_exits_live.py` opens every declared overlay in a hidden run and closes it by a
@@ -596,12 +603,12 @@ switching Key layout back to Modern PC shows your own bindings again.
 ## Camera photos
 
 The Camera weapon (weapon 43, the film is its ammo) takes a real picture: each time you press the shutter, the game
-saves the frame exactly as the screenshot key (F8) does, as `camera_<date>_<time>.png`, and a "Photo saved" popup follows.
+saves the frame exactly as the screenshot key does (Ctrl+Shift+F8 on a new install), as `camera_<date>_<time>.png`, and a "Photo saved" popup follows.
 The folder is `photos` next to `sa.ini` (the folder `screenshots` lives in); `SA_PHOTO_DIR` moves it. `SA_PHOTO_SAVE=0` turns
-the pictures off. The picture is the whole window as shown (the viewfinder and the HUD are in it, like an F8 shot). The
+the pictures off. The picture is the whole window as shown (the viewfinder and the HUD are in it, like a screenshot). The
 game's own gallery is not touched.
 
-## Bug capture (F9)
+## Bug capture (Ctrl+Shift+F9)
 
 Saw something wrong (a flicker, a missing model, a wrong colour)? Press **Ctrl+Shift+F9** (**F9** with *Tool keys* = Plain F-keys; F5 > Tools has the same *Capture now*). The game keeps running; a moment later a
 popup says `Captured to <folder>`. The folder, `captures/<YYYYmmdd-HHMMSS>/` next to `sa.ini` (`SA_BUGSHOT_DIR`: another
@@ -664,7 +671,7 @@ footer names the key or the settings path for the device in use.
 - **Boxes**: 3D boxes and short labels (name, model id, distance) over the peds (green, grey when dead) and vehicles (orange) near
   the camera, up to 24 of each.
 
-Hidden runs: `dbg f3 [off|perf|target|info|boxes|0-4]` sets the page (no argument = one F3 press), `dbg state` answers with the
+Hidden runs: `dbg f3 [off|perf|target|info|boxes|0-4]` sets the page (no argument = one press of the debug overlay key), `dbg state` answers with the
 text of the page as the last frame drew it, `dbg only ADDR` limits the Target page to one entity. `tools/dbgoverlay_check.py`
 runs it all in a hidden game and saves a picture of each page at 16:9 and at a phone's shape.
 
@@ -705,6 +712,6 @@ Touch controls: `touch` (state: mode, what is shown, context, the pad they send,
 mode for this run), `touch down|move|up|cancel <finger> <target>` (a synthetic touch through SDL's finger events;
 target `@CROSS`, `@STICK+60,0` - UI coordinates from a control's middle -, `@top:pause`, or `fx fy` as fractions of the
 window), `touch edit on|off`, `touch context <on_foot|car|aircraft|menu...>` (what the editor shows), `touch hand
-left|right`, `touch scale <70-140>`, `touch opacity <30-100>`, `touch look on|off|<1-20>` (drag to look around, its
+left|right`, `touch scale <70-140>`, `touch opacity <30-100>` (the top row has its own size and opacity: F2 > Controls > Touch layout, `touch.top_scale` 60-140, `touch.top_opacity` 20-100), `touch look on|off|<1-20>` (drag to look around, its
 speed). Hidden runs read the touch pad although they ignore the physical one; a synthetic touch on no control reaches
 the menus as a finger (`menu state` and `trainer menu` tell what is selected).

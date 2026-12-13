@@ -16,30 +16,16 @@
 #include <vector>
 
 #include "util/str.h" // lowerAscii / trim / appendUtf8: the shared string helpers
+#include "util/u8path.h" // u8 / pathOf: a path as UTF-8 text and back
 
 namespace gtasa::modmgr::meta
 {
     using sa_util::appendUtf8; // a code point appended as UTF-8 (src/util/str.h)
     using sa_util::lowerAscii; // ASCII letters to lower case (src/util/str.h)
+    using sa_util::validUtf8;  // (src/util/str.h)
     // s without the whitespace at both ends (the name launcher/model/mod_about.cpp knows; src/util/str.h trim)
     inline std::string trimmed(const std::string &s) { return sa_util::trim(s); }
 
-    inline bool validUtf8(const std::string &s)
-    {
-        size_t i = 0;
-        while (i < s.size())
-        {
-            const unsigned char c = static_cast<unsigned char>(s[i]);
-            size_t n = c < 0x80 ? 0 : (c >> 5) == 6 ? 1 : (c >> 4) == 14 ? 2 : (c >> 3) == 30 ? 3 : 99;
-            if (n == 99 || i + n >= s.size())
-                return false;
-            for (size_t k = 1; k <= n; ++k)
-                if ((static_cast<unsigned char>(s[i + k]) & 0xC0) != 0x80)
-                    return false;
-            i += n + 1;
-        }
-        return true;
-    }
     // Windows-1252 0x80..0x9F
     inline uint32_t cp1252(unsigned char b)
     {
@@ -241,7 +227,7 @@ namespace gtasa::modmgr::meta
                 std::error_code e2;
                 if (!it->is_regular_file(e2))
                     continue;
-                const int s = readmeScore(it->path().filename().string());
+                const int s = readmeScore(sa_util::u8(it->path().filename()));
                 const auto sz = it->file_size(e2);
                 if (s > 0 && !e2 && sz > 0 && sz <= 2u * 1024 * 1024)
                     cands.push_back({s - penalty, it->path()});
@@ -255,7 +241,7 @@ namespace gtasa::modmgr::meta
                 std::error_code e2;
                 if (it->is_directory(e2))
                 {
-                    const std::string n = lowerAscii(it->path().filename().string());
+                    const std::string n = lowerAscii(sa_util::u8(it->path().filename()));
                     if (n == "data" || n == "models" || n == "cleo" || n == "audio" || n == "text")
                         continue; // game folders: their .txt are data, not a readme
                     scan(it->path(), 15);
@@ -264,7 +250,7 @@ namespace gtasa::modmgr::meta
             }
         }
         std::sort(cands.begin(), cands.end(), [](const Cand &a, const Cand &b) { // the same folder gives the same pick on every file system
-            return a.score != b.score ? a.score > b.score : lowerAscii(a.path.generic_string()) < lowerAscii(b.path.generic_string());
+            return a.score != b.score ? a.score > b.score : lowerAscii(sa_util::u8Generic(a.path)) < lowerAscii(sa_util::u8Generic(b.path));
         });
         for (const Cand &c : cands)
         {
@@ -274,7 +260,7 @@ namespace gtasa::modmgr::meta
             const std::string t = toUtf8(raw);
             if (!looksLikeProse(t))
                 continue;
-            name = c.path.filename().string();
+            name = sa_util::u8(c.path.filename());
             text = t;
             return true;
         }
@@ -443,7 +429,7 @@ namespace gtasa::modmgr::meta
             std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
             if (!out)
             {
-                why = "cannot write " + tmp.string();
+                why = "cannot write " + sa_util::u8(tmp);
                 return false;
             }
             for (const std::string &l : lines)
@@ -478,7 +464,7 @@ namespace gtasa::modmgr::meta
         {
             std::error_code e2;
             if (it->is_regular_file(e2))
-                rels.push_back(lowerAscii(fs::relative(it->path(), dir, e2).generic_string()));
+                rels.push_back(lowerAscii(sa_util::u8Generic(fs::relative(it->path(), dir, e2))));
         }
         std::sort(rels.begin(), rels.end());
         Changes c;
@@ -917,7 +903,7 @@ namespace gtasa::modmgr::meta
             {
                 std::error_code e2;
                 if (it->is_regular_file(e2))
-                    rels.push_back(fs::relative(it->path(), dir, e2).generic_string());
+                    rels.push_back(sa_util::u8Generic(fs::relative(it->path(), dir, e2)));
             }
             std::sort(rels.begin(), rels.end());
             CategoryInfo info = classifyFiles(rels);

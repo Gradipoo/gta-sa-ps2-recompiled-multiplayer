@@ -513,7 +513,7 @@ namespace update
         for (const char *e : exact)
             if (top == e)
                 return true;
-        for (const char *prefix : {"generated", "build_", "slus_", "sles_", "scus_"})
+        for (const char *prefix : {"generated", "build_", "bundled", "slus_", "sles_", "scus_"})
             if (startsWith(top, prefix))
                 return true;
         if (rel == "third_party/parallel-gs" || startsWith(rel, "third_party/parallel-gs/"))

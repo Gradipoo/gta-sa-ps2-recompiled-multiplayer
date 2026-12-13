@@ -23,12 +23,12 @@ namespace gtasa::modmgr
             return f.status == FS::Unsupported &&
                    (f.ext == ".asi" || f.ext == ".dll" || f.ext == ".exe" || f.ext == ".cleo" || startsWith(sa_util::lower(f.rel), "cleo/") || contains(f.detail, "CLEO folder"));
         }
-        bool docOrPicture(const std::string &ext)
-        {
-            static const std::set<std::string> k = {".txt", ".md", ".nfo", ".rtf", ".doc", ".docx", ".pdf", ".url", ".html", ".htm", ".ini", ".json",
-                                                    ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".ico", ".lnk", ".db"};
-            return k.count(ext) != 0;
-        }
+        using sa_util::isOneOf;
+        bool pictureExt(const std::string &ext) { return isOneOf(ext, {".png", ".bmp", ".tga", ".dds", ".jpg", ".jpeg", ".gif"}); }
+        // a file the game could load by its kind: a readme, a settings file or a script's saved state is none
+        bool gameFile(const std::string &ext) { return modstatus::countsForChange("a" + ext); }
+        // a model, collision, animation, map, sound or text file: left out, a player can miss it (a spare texture dictionary or data file is not seen)
+        bool missable(const std::string &ext) { return gameFile(ext) && !isOneOf(ext, {".txd", ".dat", ".cfg"}); }
         // what a file is, for the secondary chips and the "applied" lines
         std::string kindOf(const Disc::FileReport &f)
         {
@@ -110,18 +110,19 @@ namespace gtasa::modmgr
         }
         return "";
     }
-    const char *verdictName(VerdictKind k)
+    void setStatus(Verdict &v, const modstatus::Status &st)
     {
-        switch (k)
+        v.status = st;
+        v.kind = st.chip;
+        v.chip = modstatus::chipText(st.chip);
+        v.headline = modstatus::reasonText(st.why);
+        const std::string values[2] = {std::to_string(st.n), st.name};
+        for (int i = 0; i < 2; ++i)
         {
-        case VerdictKind::Works: return "WORKS";
-        case VerdictKind::Partly: return "PARTLY";
-        case VerdictKind::NotSupported: return "NOT SUPPORTED";
-        case VerdictKind::NeedsPermission: return "NEEDS PERMISSION";
-        case VerdictKind::Check: return "CHECK";
-        case VerdictKind::Off: return "OFF";
+            const std::string mark = "{" + std::to_string(i) + "}";
+            if (const size_t at = v.headline.find(mark); at != std::string::npos)
+                v.headline.replace(at, mark.size(), values[i]);
         }
-        return "";
     }
     std::string whyExamples(const Why &w)
     {
@@ -137,51 +138,95 @@ namespace gtasa::modmgr
 
     Verdict judgeMod(const Disc::ModReport &m, const Extras &ex)
     {
+        using modstatus::Chip;
         Verdict v;
         v.total = static_cast<int>(m.entries.size());
+        if (!m.enabled)
+        {
+            setStatus(v, {Chip::Off, "off", 0, ""});
+            if (!m.reason.empty())
+                v.headline = "This mod is switched off (" + m.reason + ").";
+            return v;
+        }
         Collector col;
         std::map<std::string, std::pair<int, std::vector<std::string>>> appliedBy; // kind -> count, examples
-        int pcOnly = 0, unsupportedHard = 0, unmatched = 0, overridden = 0, harmlessNotes = 0, cleoCount = 0;
-        bool remapped = false, newModels = false, storyScript = false;
+        modstatus::Guess names;                                                    // what the file names alone say
+        std::map<std::string, int> winners;                                        // mods that replace files of this one
+        int missed = 0, spare = 0, pictures = 0, overridden = 0, cleo = 0, lua = 0, others = 0; // others: files in use that are no script and no text
+        std::set<std::string> onRequest; // .csi scripts: the player starts them
+        std::string firstMissed, firstSpare, plugin, archive, firstScript, firstLua;
+        bool remapped = false, newModels = false, storyScript = false, mainRefused = false;
         std::vector<std::string> innerArchives; // judged after the loop: it matters whether anything else applies
-        std::vector<std::string> cleoNames;
+
+        auto keep = [](std::string &first, const std::string &leaf) {
+            if (first.empty())
+                first = leaf;
+        };
+        // a file of the mod the game does not use, filed by what a player would notice
+        auto leftOut = [&](const Disc::FileReport &f, const std::string &leaf, WhyGroup g, const std::string &text) {
+            if (!gameFile(f.ext))
+                return col.add(WhyGroup::Note, true, "readmes, settings and other files that are not the game's: a script reads its own", leaf);
+            if (pictureExt(f.ext))
+            {
+                ++pictures;
+                return col.add(WhyGroup::Note, true, "pictures no texture of the game has the name of", leaf);
+            }
+            if (missable(f.ext))
+                ++missed, keep(firstMissed, leaf);
+            else
+                ++spare, keep(firstSpare, leaf);
+            col.add(g, false, text, leaf);
+        };
 
         for (const Disc::FileReport &f : m.entries)
         {
-            const std::string leaf = leafName(f.rel);
+            const std::string leaf = leafName(f.rel), low = sa_util::lower(leaf);
+            if (f.status != FS::Disabled)
+                names.add(low);
             switch (f.status)
             {
             case FS::Loaded:
+                if (low == "gtadat.txt" || low == "loader.txt") // names the data files to load; not a change of its own
+                {
+                    col.add(WhyGroup::Note, true, "the mod's list of data files", leaf);
+                    continue;
+                }
+                if (pictureExt(f.ext) && ex.spareImages.count(sa_util::lower(f.rel)))
+                {
+                    leftOut(f, leaf, WhyGroup::Note, "");
+                    continue;
+                }
+                break;
             case FS::Merged:
             case FS::Script:
                 break;
             case FS::PcFormat:
                 if (!contains(f.detail, "loaded by"))
                 {
-                    col.add(WhyGroup::LeftOut, false, std::string("PC-format ") + (f.ext == ".txd" ? "textures" : "models") + " the model drawer did not take, so the disc's file stays", leaf);
-                    ++v.leftOut;
+                    leftOut(f, leaf, WhyGroup::LeftOut, std::string("PC-format ") + (f.ext == ".txd" ? "textures" : "models") + " the model drawer did not take, so the disc's file stays");
                     continue;
                 }
                 break;
             case FS::Disabled: continue;
             case FS::Duplicate:
                 col.add(WhyGroup::Note, true, "same file twice in this mod, the last one is used (not a conflict)", leaf);
-                ++harmlessNotes;
                 continue;
-            case FS::Overridden:
-                col.add(WhyGroup::LeftOut, false, "another mod with a higher priority replaces it" + (f.by.empty() ? std::string() : " (" + f.by + ")"), leaf);
-                ++overridden, ++v.leftOut;
+            case FS::Overridden: // load order, not a fault: never lowers the chip
+                col.add(WhyGroup::Note, true, "another mod with a higher priority replaces it" + (f.by.empty() ? std::string() : " (" + f.by + ")"), leaf);
+                ++overridden;
+                ++winners[f.by];
                 continue;
             case FS::Planned:
-                col.add(WhyGroup::LeftOut, false, firstClause(f.detail.empty() ? std::string("a kind of mod the game cannot use yet") : f.detail), leaf);
-                ++v.leftOut;
+                leftOut(f, leaf, WhyGroup::LeftOut, firstClause(f.detail.empty() ? std::string("a kind of mod the game cannot use yet") : f.detail));
                 continue;
             case FS::Unsupported:
                 if (pcPlugin(f))
                 {
-                    ++pcOnly;
                     if (f.ext == ".asi" || f.ext == ".dll" || f.ext == ".exe" || f.ext == ".cleo")
+                    {
+                        keep(plugin, leaf);
                         col.add(WhyGroup::NotSupported, true, "PC plug-ins (.asi / .dll / .exe) are native PC code (Windows): they cannot run on this PS2 version", leaf);
+                    }
                     else
                         col.add(WhyGroup::Note, true, "CLEO script data files: not installed by the loader, a CLEO script reads them itself if it runs", leaf);
                     continue;
@@ -191,24 +236,27 @@ namespace gtasa::modmgr
                     innerArchives.push_back(leaf);
                     continue;
                 }
-                ++unsupportedHard, ++v.leftOut;
-                col.add(WhyGroup::NotSupported, false, firstClause(f.detail.empty() ? std::string("a format the game cannot read") : f.detail), leaf);
+                if (contains(f.detail, ": unpacked into ")) // its files are entries of their own (sa_mods.cpp), used like loose ones
+                {
+                    col.add(WhyGroup::Note, true, "an archive whose files are used one by one, as if they lay in the mod's folder", leaf);
+                    continue;
+                }
+                if (f.ext == ".img")
+                {
+                    ++missed;
+                    keep(archive, leaf);
+                    col.add(WhyGroup::NotSupported, false, firstClause(f.detail.empty() ? std::string("an archive the game cannot read") : f.detail), leaf);
+                    continue;
+                }
+                leftOut(f, leaf, WhyGroup::NotSupported, firstClause(f.detail.empty() ? std::string("a format the game cannot read") : f.detail));
                 continue;
             case FS::Unmatched:
                 if (f.ext == ".ggm" || f.ext == ".tmm") // the same files again, packed for a PC installer tool
                 {
                     col.add(WhyGroup::Note, true, "packages for PC mod installers: not needed, the files themselves are used", leaf);
-                    ++harmlessNotes;
                     continue;
                 }
-                if (docOrPicture(f.ext))
-                {
-                    col.add(WhyGroup::Note, true, "readme, pictures and info files: not game files", leaf);
-                    ++harmlessNotes;
-                    continue;
-                }
-                ++unmatched, ++v.leftOut;
-                col.add(WhyGroup::LeftOut, false, firstClause(f.detail.empty() ? std::string("it matches no file of this game") : f.detail), leaf);
+                leftOut(f, leaf, WhyGroup::LeftOut, firstClause(f.detail.empty() ? std::string("it matches no file of this game") : f.detail));
                 continue;
             case FS::Skipped:
                 if (startsWith(f.detail, "binary IPL with PC model ids"))
@@ -219,121 +267,130 @@ namespace gtasa::modmgr
                 if (startsWith(f.detail, "named in an ignore list") || startsWith(f.detail, "not listed in the mod's gtadat"))
                 {
                     col.add(WhyGroup::Note, true, startsWith(f.detail, "named") ? "named in an ignore list (the mod's or Mod Loader's)" : "not in the mod's own file list; the PC game would not load it either", leaf);
-                    ++harmlessNotes;
                     continue;
                 }
-                col.add(WhyGroup::LeftOut, false, firstClause(f.detail.empty() ? std::string("the loader refused it") : f.detail), leaf);
-                ++v.leftOut;
+                mainRefused = mainRefused || low == "main.scm";
+                leftOut(f, leaf, WhyGroup::LeftOut, firstClause(f.detail.empty() ? std::string("the loader refused it") : f.detail));
                 continue;
             }
-            // applied (Loaded / Merged / Script / a PC model drawn by the host)
-            ++v.applied;
+            // in use (Loaded / Merged / a PC model drawn by the host), or a script: whether it runs is judged below
             const std::string k = kindOf(f);
             auto &slot = appliedBy[k];
             ++slot.first;
             if (slot.second.size() < 3)
                 slot.second.push_back(leaf);
-            if (f.status == FS::Script && startsWith(f.detail, "CLEO script"))
+            if (f.status == FS::Script)
             {
-                ++cleoCount;
-                if (cleoNames.size() < 3)
-                    cleoNames.push_back(leaf);
+                if (startsWith(f.detail, "CLEO script: started on request"))
+                    onRequest.insert(leaf);
+                else if (startsWith(f.detail, "CLEO script"))
+                    ++cleo, keep(firstScript, leaf);
+                else
+                    ++lua, keep(firstLua, leaf);
+                continue;
             }
+            ++v.applied;
+            others += k != "text";
             if (contains(f.detail, "new model entry in MODELS/MODADD.IMG"))
                 newModels = true;
             if (k == "map" && f.status == FS::Merged)
                 remapped = true;
-            const std::string tl = sa_util::lower(f.target);
-            if (tl.size() >= 8 && tl.compare(tl.size() - 8, 8, "main.scm") == 0)
+            if (sa_util::endsWith(sa_util::lower(f.target), "main.scm"))
                 storyScript = true;
             if (contains(f.detail, "misfit"))
             {
                 col.add(WhyGroup::LeftOut, false, "some lines have the wrong column count for the PS2 format and were not applied", leaf);
-                ++v.leftOut;
+                ++missed, keep(firstMissed, leaf);
             }
         }
+        const auto line = [&v](WhyGroup g, int count, const std::string &text, std::vector<std::string> examples, bool harmless) {
+            Why w;
+            w.group = g, w.count = count, w.text = text, w.examples = std::move(examples), w.harmless = harmless;
+            v.why.push_back(std::move(w));
+        };
+
+        // the scripts: what the game saw them do. Several threads of one file count once, by the worst of them
+        std::map<std::string, ScriptFact> byFile;
+        for (const ScriptFact &f : ex.scripts)
+            if (const auto it = byFile.find(f.file); it == byFile.end() || it->second.state < f.state)
+                byFile[f.file] = f;
+        const bool allowed = std::find(m.allowed.begin(), m.allowed.end(), "cleo_globals") != m.allowed.end() || std::find(m.allowed.begin(), m.allowed.end(), "cleo_any") != m.allowed.end();
+        int cannot = 0, stopped = 0, waitsForAccess = 0, running = lua > 0 && ex.lua == Extras::LuaRuns ? lua : 0;
+        std::string badScript;
+        for (const auto &[file, f] : byFile)
+        {
+            onRequest.erase(file);
+            if (f.state == ScriptFact::Runs)
+            {
+                ++running;
+                continue;
+            }
+            if (badScript.empty())
+                badScript = file;
+            if (f.state == ScriptFact::NeedsAccess && !allowed)
+            {
+                if (!waitsForAccess++)
+                    badScript = file;
+            }
+            else if (f.state == ScriptFact::Cannot)
+                ++cannot;
+            else
+                ++stopped;
+            line(f.state == ScriptFact::NeedsAccess && !allowed ? WhyGroup::NeedsOk : WhyGroup::NotSupported, 1,
+                 f.state == ScriptFact::NeedsAccess && !allowed
+                     ? std::string("it stopped because it writes the game's script variables. Allow script access: press A on the mod, or set permissions=cleo_globals in mod.ini")
+                     : "the script stopped: " + f.why,
+                 {file}, false);
+        }
+        if (lua > 0 && ex.lua == Extras::LuaStopped)
+        {
+            ++stopped;
+            if (badScript.empty())
+                badScript = firstLua;
+            line(WhyGroup::NotSupported, 1, "the script stopped: " + ex.luaWhy, {firstLua}, false);
+        }
+        const int bad = cannot + stopped + waitsForAccess;
+        const bool cleoWaits = cleo > 0 && byFile.empty(), luaWaits = lua > 0 && ex.lua == Extras::LuaWaiting;
+        v.applied += cleoWaits ? cleo : running;
 
         // an archive left inside a mod that works is nearly always screenshots or extras; alone, it is the mod itself
         for (const std::string &leaf : innerArchives)
-        {
             if (v.applied > 0)
-            {
                 col.add(WhyGroup::Note, true, "an archive inside the mod is not unpacked (usually pictures or optional extras)", leaf);
-                ++harmlessNotes;
-                continue;
-            }
-            ++unsupportedHard, ++v.leftOut;
-            col.add(WhyGroup::NotSupported, false, "an archive inside the mod, not unpacked: unpack it and install its content", leaf);
-        }
+            else
+                col.add(WhyGroup::NotSupported, false, "an archive inside the mod, not unpacked: unpack it and install its content", leaf);
 
         // applied lines (fixed kind order) and the secondary chips
         for (const char *k : {"models", "sounds", "scripts", "map", "animations", "text", "data"})
             if (auto it = appliedBy.find(k); it != appliedBy.end())
             {
-                Why w;
-                w.group = WhyGroup::Applied, w.count = it->second.first, w.text = appliedText(k), w.examples = it->second.second;
-                v.why.push_back(w);
+                const bool scripts = std::string(k) == "scripts";
                 v.kinds.push_back(k);
+                if (!scripts || cleoWaits || luaWaits || running > 0 || !onRequest.empty())
+                    line(WhyGroup::Applied, scripts && running > 0 ? running : it->second.first,
+                         scripts && running > 0 ? "script files run (CLEO / Lua)" : appliedText(k), it->second.second, false);
             }
 
-        // needs your OK: scripts held until script access is allowed; mods this one needs
-        bool permissionPending = false;
-        for (const std::string &want : m.wants)
-            if (std::find(m.allowed.begin(), m.allowed.end(), want) == m.allowed.end() && std::find(m.allowed.begin(), m.allowed.end(), "cleo_any") == m.allowed.end())
-            {
-                permissionPending = true;
-                Why w;
-                w.group = WhyGroup::NeedsOk, w.count = cleoCount, w.examples = cleoNames;
-                w.text = "its CLEO scripts write the game's script variables (big script packs do). They stay stopped until you allow script access: press A on the mod, or set permissions=cleo_globals in mod.ini";
-                v.why.push_back(w);
-                break;
-            }
         for (const std::string &need : m.missing)
-        {
-            Why w;
-            w.group = WhyGroup::NeedsOk;
-            w.text = "needs the mod \"" + need + "\" (not installed, or switched off)";
-            v.why.push_back(w);
-            ++v.leftOut;
-        }
-
-        // what only the running game knows
-        if (!ex.cleoStopped.empty())
-        {
-            Why w;
-            w.group = WhyGroup::NotSupported, w.count = static_cast<int>(ex.cleoStopped.size());
-            w.text = "these CLEO scripts were stopped: they poke PC memory addresses the PS2 game does not have";
-            for (size_t i = 0; i < ex.cleoStopped.size() && i < 3; ++i)
-                w.examples.push_back(ex.cleoStopped[i].substr(0, ex.cleoStopped[i].find(':')));
-            v.why.push_back(w);
-            v.leftOut += w.count;
-        }
+            line(WhyGroup::NeedsOk, 0, "needs the mod \"" + need + "\" (not installed, or switched off)", {}, false);
         for (const std::string &n : ex.notes)
         {
             if (contains(n, "ids rewritten by model name"))
                 remapped = true;
             else if (contains(n, ": not added"))
             {
-                Why w;
-                w.group = WhyGroup::LeftOut, w.text = n;
-                v.why.push_back(w);
-                ++v.leftOut;
+                line(WhyGroup::LeftOut, 0, n, {}, false);
+                ++missed, keep(firstMissed, n.substr(0, n.find(": not added")));
             }
         }
 
         // information that never lowers the verdict
-        auto note = [&](const char *text) {
-            Why w;
-            w.group = WhyGroup::Note, w.harmless = true, w.text = text;
-            v.why.push_back(w);
-        };
         if (remapped)
-            note("PC map files: model ids are remapped to the PS2 ids by model name");
+            line(WhyGroup::Note, 0, "PC map files: model ids are remapped to the PS2 ids by model name", {}, true);
         if (newModels)
-            note("adds new models (new ids). They go into the archive directory the game reads at start: restart needed");
+            line(WhyGroup::Note, 0, "adds new models (new ids). They go into the archive directory the game reads at start: restart needed", {}, true);
         if (storyScript)
-            note(permissionPending ? "replaces main.scm (a total conversion). Its scripts need your OK first (see above). Old saves may not fit"
-                                   : "replaces main.scm (a total conversion). Old saves may not fit");
+            line(WhyGroup::Note, 0, "replaces main.scm (a total conversion). Old saves may not fit", {}, true);
 
         // the collected lines, in report order
         std::vector<Bucket> rest;
@@ -341,11 +398,7 @@ namespace gtasa::modmgr
             rest.push_back(kv.second);
         std::sort(rest.begin(), rest.end(), [](const Bucket &a, const Bucket &b) { return a.order < b.order; });
         for (const Bucket &b : rest)
-        {
-            Why w;
-            w.group = b.group, w.harmless = b.harmless, w.count = b.count, w.text = b.text, w.examples = b.examples;
-            v.why.push_back(w);
-        }
+            line(b.group, b.count, b.text, b.examples, b.harmless);
         // the page's order: Applied, Needs your OK, Left out, Not supported, Good to know
         std::stable_sort(v.why.begin(), v.why.end(), [](const Why &a, const Why &b) {
             auto rank = [](WhyGroup g) { return g == WhyGroup::Applied ? 0 : g == WhyGroup::NeedsOk ? 1 : g == WhyGroup::LeftOut ? 2 : g == WhyGroup::NotSupported ? 3 : 4; };
@@ -353,76 +406,55 @@ namespace gtasa::modmgr
         });
 
         // ---- the verdict ----
-        if (!m.enabled)
-        {
-            v.kind = VerdictKind::Off;
-            v.chip = "OFF";
-            v.headline = m.reason.empty() ? "This mod is switched off." : "This mod is switched off (" + m.reason + ").";
-            v.kinds.clear();
+        v.leftOut = missed + spare + bad;
+        const auto say = [&v](Chip c, const char *why, int n = 0, const std::string &name = std::string()) {
+            setStatus(v, {c, why, n, name});
             return v;
-        }
+        };
+        if (waitsForAccess)
+            return say(Chip::NeedsAccess, "needs_access", waitsForAccess, badScript);
+        if (cleoWaits || luaWaits)
+            return say(Chip::NotTried, "scripts_wait");
+        if (bad > 0 && running == 0 && others == 0 && onRequest.empty())
+            return cannot == bad ? say(Chip::NotSupported, "scripts_cannot", cannot, badScript) : say(Chip::Partly, "script_late", stopped, badScript);
+        if (bad > 0)
+            return say(Chip::Partly, "scripts_some", bad, badScript);
         if (v.applied == 0)
         {
-            if (overridden > 0 && unsupportedHard == 0 && unmatched == 0 && v.leftOut == overridden)
+            if (!onRequest.empty())
+                return say(Chip::NotTried, "on_request");
+            if (overridden > 0)
             {
-                v.kind = VerdictKind::Check;
-                v.chip = "CHECK";
-                v.headline = "Another mod with higher priority replaces every file of this one. Move it later in the load order.";
+                const auto most = std::max_element(winners.begin(), winners.end(), [](const auto &a, const auto &b) { return a.second < b.second; });
+                return say(Chip::Replaced, "all_replaced", overridden, most->first);
+            }
+            if (ex.settings > 0 && plugin.empty() && missed + spare == 0 && innerArchives.empty())
+                return say(Chip::Works, "settings_only", ex.settings); // examples/mods/settings-for-ini: no game files by design
+            if (pictures > 0 && missed + spare == 0 && plugin.empty() && innerArchives.empty())
+                return say(Chip::NoFiles, "no_files");
+            const modstatus::Status byName = names.status();
+            if (byName.chip != Chip::NotTried)
+            {
+                setStatus(v, byName);
                 return v;
             }
-            if (ex.settings > 0 && unsupportedHard == 0 && unmatched == 0 && pcOnly == 0 && overridden == 0)
-            {
-                // [sa] a settings page for another mod's own ini (examples/mods/settings-for-ini): it has no game files by design
-                v.kind = VerdictKind::Works;
-                v.chip = "SETTINGS ONLY";
-                v.headline = "No game files: this mod is a settings page (" + std::to_string(ex.settings) + (ex.settings == 1 ? " setting" : " settings") + ").";
-                return v;
-            }
-            v.kind = VerdictKind::NotSupported;
-            v.chip = "NOT SUPPORTED";
-            if (pcOnly > 0 && unsupportedHard == 0 && unmatched == 0)
-                v.headline = "Only PC plug-ins (.asi / .dll) in here. They never run on this game.";
-            else if (unmatched > 0 && unsupportedHard == 0)
-            {
-                v.headline = "No file matches this game. Probably made for another game, or it uses PC-only ids.";
-                Why w;
-                w.group = WhyGroup::NotSupported, w.text = "no file or model in the mod matches this game (another game, or PC-only ids)";
-                v.why.push_back(w);
-            }
-            else if (v.total == harmlessNotes)
-                v.headline = "No game files in this mod's folder: only readme or pictures, or an archive that would not open.";
-            else
-                v.headline = "Nothing in this mod can be applied. Reasons below.";
-            return v;
+            return archive.empty() ? say(Chip::NotSupported, "no_match") : say(Chip::NotSupported, "unknown_format", 1, archive);
         }
-        const int partial = v.leftOut;
-        if (permissionPending)
+        if (!archive.empty())
+            return say(Chip::Partly, "archive_left", 1, archive);
+        if (!m.missing.empty())
+            return say(Chip::Partly, "needs_mod", static_cast<int>(m.missing.size()), m.missing.front());
+        if (mainRefused || missed * 20 > v.applied + overridden + missed || spare >= v.applied)
+            return say(Chip::Partly, "files_left", missed + spare, mainRefused ? "main.scm" : missed ? firstMissed : firstSpare);
+        if (!plugin.empty())
+            return say(Chip::Works, "plugin_left", 1, plugin);
+        if (overridden > 0)
         {
-            v.kind = VerdictKind::NeedsPermission;
-            v.chip = "NEEDS PERMISSION";
-            v.headline = "Press A to allow script access so its " + std::to_string(cleoCount) + " CLEO script(s) run. " + std::to_string(v.applied) + " files are already applied" +
-                         (partial ? ", " + std::to_string(partial) + " left out." : ".");
+            const auto most = std::max_element(winners.begin(), winners.end(), [](const auto &a, const auto &b) { return a.second < b.second; });
+            return say(Chip::Works, "some_replaced", overridden, most->first);
         }
-        else if (partial > 0)
-        {
-            v.kind = VerdictKind::Partly;
-            v.chip = "PARTLY: " + std::to_string(partial) + " LEFT OUT";
-            v.headline = std::to_string(v.applied) + (v.applied == 1 ? " file applies, " : " files apply, ") + std::to_string(partial) +
-                         (partial == 1 ? " is left out or does not run (see why below)." : " are left out or do not run (see why below).");
-        }
-        else if (remapped || newModels || storyScript)
-        {
-            v.kind = VerdictKind::Check;
-            v.chip = "CHECK";
-            v.headline = std::to_string(v.applied) + " files apply. " + (storyScript ? "It replaces the story script" : newModels ? "It adds new models" : "Its map ids were remapped") +
-                         ": check it in game.";
-        }
-        else
-        {
-            v.kind = VerdictKind::Works;
-            v.chip = "WORKS";
-            v.headline = "All " + std::to_string(v.applied) + " recognised files are applied" + (pcOnly ? ". Its PC-only / CLEO data files are not installed." : ".");
-        }
-        return v;
+        if (missed + spare > 0)
+            return say(Chip::Works, "few_left", missed + spare, missed ? firstMissed : firstSpare);
+        return say(Chip::Works, "all_used");
     }
 }

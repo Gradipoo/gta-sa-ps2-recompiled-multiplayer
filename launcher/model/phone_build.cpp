@@ -26,6 +26,31 @@
 
 namespace launcher::phonebuild
 {
+    std::string preflight(uint64_t freeBytes, uint64_t availableMb)
+    {
+        if (freeBytes && freeBytes < kNeedFree)
+            return "space";
+        if (availableMb && availableMb < kOneCompileMb)
+            return "memory_fail";
+        if (availableMb && availableMb < kFullSpeedMb)
+            return "memory_slow";
+        return "";
+    }
+
+    uint64_t meminfoAvailableMb()
+    {
+        std::ifstream in("/proc/meminfo");
+        std::string key;
+        uint64_t kb = 0;
+        while (in >> key)
+        {
+            if (key == "MemAvailable:" && in >> kb)
+                return kb / 1024;
+            in.ignore(256, '\n');
+        }
+        return 0;
+    }
+
     namespace fs = std::filesystem;
     using sa_util::readFile;
     using sa_util::startsWith;
@@ -53,6 +78,7 @@ namespace launcher::phonebuild
             std::string code, detail;
             long long start = 0, seen = 0;       // the time spent counts from `start`; `seen` is the last write
             long long baseDone = 0, baseAt = 0;  // where the compile's pace is measured from (0: not yet)
+            long long functions = 0, functionsTotal = 0;
         };
 
         Record readRecord(const fs::path &root)
@@ -74,12 +100,23 @@ namespace launcher::phonebuild
             r.seen = number();
             r.baseDone = number();
             r.baseAt = number();
+            r.functions = number();
+            r.functionsTotal = number();
             return r;
+        }
+
+        // the player's pauses: since when (0: not paused) and the seconds of the earlier ones
+        const char *const kHeld = "paused_by_user", *const kHeldTotal = "paused_seconds", *const kNewPace = "new_pace", *const kWarmOk = "keep_going_warm";
+        long long numberIn(const fs::path &file)
+        {
+            std::ifstream in(file);
+            long long v = 0;
+            return in >> v ? v : 0;
         }
 
         // `start`: given when a run begins, else kept from the last write
         void putStatus(const fs::path &root, const std::string &state, const std::string &stage, long long done = 0, long long total = 0,
-                 const std::string &code = {}, std::string detail = {}, long long start = 0)
+                 const std::string &code = {}, std::string detail = {}, long long start = 0, long long functions = 0, long long functionsTotal = 0)
         {
             std::replace(detail.begin(), detail.end(), '\n', ' ');
             const Record old = readRecord(root);
@@ -89,12 +126,13 @@ namespace launcher::phonebuild
             // a wait for the phone to cool is no part of the pace: measured anew afterwards
             if (stage == "compile" && done > 0 && !fs::exists(root / "work" / "pause", ec))
             {
-                const bool kept = !start && old.stage == "compile" && old.baseAt > 0;
+                // the same after the player's pause
+                const bool kept = !start && old.stage == "compile" && old.baseAt > 0 && !fs::remove(root / kNewPace, ec);
                 baseDone = kept ? old.baseDone : done;
                 baseAt = kept ? old.baseAt : now;
             }
             std::string text = state + "\n" + stage + "\n" + std::to_string(done) + "\n" + std::to_string(total) + "\n" + code + "\n" + detail + "\n";
-            for (long long v : {start ? start : old.start, now, baseDone, baseAt})
+            for (long long v : {start ? start : old.start, now, baseDone, baseAt, functions, functionsTotal})
                 text += std::to_string(v) + "\n";
             replaceFile(root / "status.txt", text);
         }
@@ -406,10 +444,54 @@ namespace launcher::phonebuild
             return best;
         }
 
+        // after unpacking: the three programs are there
+        bool toolsComplete(const fs::path &root)
+        {
+            std::error_code ec;
+            return !numberedTool(root, "clang-").empty() && !numberedTool(root, "python3.").empty() && fs::exists(root / "tools" / "usr" / "bin" / "lld", ec);
+        }
+
         bool toolsThere(const fs::path &root)
         {
             std::error_code ec;
             return fs::exists(root / "tools" / "ok", ec);
+        }
+
+        // The tools a release's app may carry in its kit (tools/phonebuild/pack_tools.py): files of the same packages, already chosen.
+        // False when there are none or they are damaged: then they are downloaded.
+        const char *const kCarried = "phonetools.tar.xz", *const kCarriedSum = "phonetools.sha256";
+
+        bool carriedTools(const Job &job, const Hooks &hooks)
+        {
+            std::error_code ec;
+            const fs::path tools = job.root / "tools", dir = job.root / "carried", packed = dir / kCarried, plain = dir / "tools.tar";
+            fs::remove_all(dir, ec);
+            fs::create_directories(dir, ec);
+            const bool read = untar(job.kit, dir, [](const std::string &name, bool link) { return !link && (name == kCarried || name == kCarriedSum) ? name : std::string(); },
+                                    [](const std::string &) { return std::string(); });
+            bool ok = read && fs::exists(packed, ec);
+            if (ok)
+            {
+                putStatus(job.root, "tools", "unpack", 0, 2);
+                ok = sha256Of(packed) == readFile(dir / kCarriedSum).substr(0, 64) && hooks.unxz(packed, plain);
+                fs::remove(packed, ec);
+            }
+            if (ok)
+            {
+                putStatus(job.root, "tools", "unpack", 1, 2);
+                fs::remove_all(tools, ec);
+                fs::remove_all(job.root / "work", ec); // objects of another compiler
+                ok = untar(plain, tools, [](const std::string &name, bool) { return startsWith(name, "usr/") ? name : std::string(); },
+                           [](const std::string &t) { return startsWith(t, "/") ? std::string() : t; }) &&
+                     toolsComplete(job.root);
+                if (ok)
+                {
+                    replaceFile(tools / "ok", "");
+                    fs::remove_all(job.root / "download", ec); // what an older app had begun to fetch
+                }
+            }
+            fs::remove_all(dir, ec);
+            return ok;
         }
 
         // "" or why not (a status code)
@@ -488,7 +570,7 @@ namespace launcher::phonebuild
                 fs::remove(packed, ec);
                 fs::remove(plain, ec);
             }
-            if (numberedTool(root, "clang-").empty() || numberedTool(root, "python3.").empty() || !fs::exists(tools / "usr" / "bin" / "lld", ec))
+            if (!toolsComplete(root))
                 return "unpack";
             replaceFile(tools / "ok", "");
             fs::remove_all(down, ec);
@@ -501,7 +583,7 @@ namespace launcher::phonebuild
             std::error_code ec;
             for (const char *name : {"kit", "sysroot"})
                 fs::remove_all(job.root / name, ec);
-            if (!untar(job.kit, job.root, [](const std::string &name, bool link) { return link ? std::string() : name; },
+            if (!untar(job.kit, job.root, [](const std::string &name, bool link) { return link || name == kCarried || name == kCarriedSum ? std::string() : name; },
                        [](const std::string &) { return std::string(); }))
                 return false;
             const std::string now = readFile(job.root / "kit" / "kit.json");
@@ -526,7 +608,8 @@ namespace launcher::phonebuild
             bool ok = false;
             const Json e = Json::parse(line.substr(8), &ok);
             if (ok && e["stage"].str() != "done")
-                putStatus(root, "building", e["stage"].str(), (long long)e["done"].num(0), (long long)e["total"].num(0));
+                putStatus(root, "building", e["stage"].str(), (long long)e["done"].num(0), (long long)e["total"].num(0), {}, {}, 0,
+                          (long long)e["functions"].num(0), (long long)e["functions_total"].num(0));
         }
 #endif
 
@@ -559,7 +642,8 @@ namespace launcher::phonebuild
                 argv.push_back(a);
             const std::vector<std::pair<const char *, std::string>> env{
                 {"LD_LIBRARY_PATH", (usr / "lib").string()}, {"PYTHONHOME", usr.string()}, {"PYTHONDONTWRITEBYTECODE", "1"},
-                {"TMPDIR", (root / "tmp").string()},         {"HOME", (root / "tmp").string()}, {"SA_EXEC_LINKER", job.linker}};
+                {"TMPDIR", (root / "tmp").string()},         {"HOME", (root / "tmp").string()}, {"SA_EXEC_LINKER", job.linker},
+                {"SA_BUILD_MALLOC", job.programs + "/libsa_buildmalloc.so"}};
             int out[2];
             if (pipe(out) != 0)
             {
@@ -626,15 +710,19 @@ namespace launcher::phonebuild
         };
         fs::remove(packFile(job.root), ec);
         fs::remove(job.root / "stopped_by_user", ec);
+        fs::remove(job.root / "stopped_by_limit", ec);
         // a continued build adds to the time already spent
         const Record last = readRecord(job.root);
-        const long long spent = last.state != "done" && last.start > 0 ? std::max(0ll, last.seen - last.start) : 0;
+        const long long paused = numberIn(job.root / kHeldTotal);
+        const long long spent = last.state != "done" && last.start > 0 ? std::max(0ll, last.seen - last.start - paused) : 0;
+        for (const char *name : {kHeld, kHeldTotal, kNewPace})
+            fs::remove(job.root / name, ec);
         const bool have = toolsThere(job.root);
         putStatus(job.root, have ? "building" : "tools", have ? "disc" : "download", 0, 0, {}, {}, static_cast<long long>(std::time(nullptr)) - spent);
         const fs::space_info space = fs::space(job.root, ec);
         if (!ec && space.available + (fs::exists(job.root / "work" / "generated", ec) ? kNeedFree / 2 : 0) < kNeedFree)
             return failed("space");
-        if (!toolsThere(job.root))
+        if (!toolsThere(job.root) && !carriedTools(job, hooks))
         {
             const std::string why = getTools(job, hooks);
             if (!why.empty())
@@ -645,7 +733,11 @@ namespace launcher::phonebuild
             return failed("kit");
         std::string detail;
         if (!runBuild(job, detail) || !fs::exists(packFile(job.root), ec))
-            return failed("build", detail);
+        {
+            // a program killed by SIGILL (the recompiler, the compiler): this phone's processor lacks an instruction it uses
+            const bool sigill = detail.find("SIGILL") != std::string::npos || detail.find("illegal instruction") != std::string::npos;
+            return failed(sigill ? "sigill" : "build", detail);
+        }
         putStatus(job.root, "done", "");
         return true;
     }
@@ -660,24 +752,30 @@ namespace launcher::phonebuild
         s.stage = r.stage;
         s.done = r.done;
         s.total = r.total;
+        s.functions = r.functions;
+        s.functionsTotal = r.functionsTotal;
         s.code = r.code;
         s.detail = r.detail;
         s.tools = toolsThere(root);
         std::error_code ec;
+        s.warmOk = fs::exists(root / kWarmOk, ec);
         const bool live = (s.state == "tools" || s.state == "building") && serviceRunning;
         if ((s.state == "tools" || s.state == "building") && !serviceRunning)
         {
             s.state = "stopped";
-            s.code = fs::exists(root / "stopped_by_user", ec) ? "user" : "";
+            // the player's Stop first, then the time limit the build service wrote (BuildService.onTimeout), else the phone
+            s.code = fs::exists(root / "stopped_by_user", ec) ? "user" : fs::exists(root / "stopped_by_limit", ec) ? "limit" : "";
         }
         s.hot = s.state == "building" && fs::exists(root / "work" / "pause", ec);
         if (!now)
             now = static_cast<long long>(std::time(nullptr));
+        const long long since = live ? numberIn(root / kHeld) : 0;
+        s.held = since > 0 && s.state == "building";
         if (r.start > 0)
-            s.elapsed = std::max(0ll, (live ? now : r.seen) - r.start);
-        // a guess only from a tenth of the compile, 20 units and a minute and a half at least
+            s.elapsed = std::max(0ll, (since > 0 ? since : live ? now : r.seen) - r.start - numberIn(root / kHeldTotal));
+        // a guess only from a tenth of the compile and a minute and a half at least
         const long long made = r.done - r.baseDone, span = r.seen - r.baseAt;
-        if (live && !s.hot && r.stage == "compile" && r.baseAt > 0 && span >= 90 && made >= std::max(20ll, r.total / 10))
+        if (live && !s.hot && !s.held && !fs::exists(root / kNewPace, ec) && r.stage == "compile" && r.baseAt > 0 && span >= 90 && made >= std::max(20ll, r.total / 10))
             s.left = std::max(0ll, (r.total - r.done) * span / made - (now - r.seen));
         return s;
     }
@@ -697,12 +795,38 @@ namespace launcher::phonebuild
 
     void markStopped(const fs::path &root) { replaceFile(root / "stopped_by_user", ""); }
 
+    void markHeld(const fs::path &root, bool held, long long now)
+    {
+        std::error_code ec;
+        if (!now)
+            now = static_cast<long long>(std::time(nullptr));
+        const long long since = numberIn(root / kHeld);
+        if (held && !since)
+            replaceFile(root / kHeld, std::to_string(now));
+        else if (!held && since)
+        {
+            replaceFile(root / kHeldTotal, std::to_string(numberIn(root / kHeldTotal) + std::max(0ll, now - since)));
+            replaceFile(root / kNewPace, "");
+            fs::remove(root / kHeld, ec);
+        }
+    }
+
+    void setWarmOk(const fs::path &root, bool on)
+    {
+        std::error_code ec;
+        fs::create_directories(root, ec);
+        if (on)
+            replaceFile(root / kWarmOk, "");
+        else
+            fs::remove(root / kWarmOk, ec);
+    }
+
     void clearWork(const fs::path &root)
     {
         std::error_code ec;
         for (const char *name : {"work", "kit", "sysroot", "tmp"})
             fs::remove_all(root / name, ec);
-        for (const char *name : {"status.txt", "build.log", "stopped_by_user"})
+        for (const char *name : {"status.txt", "build.log", "stopped_by_user", "stopped_by_limit", kHeld, kHeldTotal, kNewPace})
             fs::remove(root / name, ec);
     }
 

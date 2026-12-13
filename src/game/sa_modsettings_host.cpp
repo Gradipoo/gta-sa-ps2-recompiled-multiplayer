@@ -40,13 +40,7 @@ namespace gtasa::modsettings::host
         std::string canon(const std::string &n) { return canonKey(n); }
 
         fs::path settingsIni(const Mod &m) { return m.dir / "settings.ini"; }
-        std::string statSig(const fs::path &p)
-        {
-            std::error_code ec;
-            if (!fs::is_regular_file(p, ec))
-                return "-";
-            return std::to_string(static_cast<long long>(fs::file_size(p, ec))) + "@" + std::to_string(static_cast<long long>(fs::last_write_time(p, ec).time_since_epoch().count()));
-        }
+        std::string statSig(const fs::path &p) { return sa_util::statStamp(p); } // util/file_io.h
         std::vector<Def> everyDef(const Mod &m)
         {
             std::vector<Def> v = m.declared;
@@ -147,7 +141,7 @@ namespace gtasa::modsettings::host
                     const auto v = it->second.values.find(d.key);
                     const int key = v == it->second.values.end() || v->second.empty() ? 0 : modkeys::keyOfName(v->second);
                     if (key)
-                        claims.push_back({name, d.label, key});
+                        claims.push_back({name, d.label, key, d.key});
                 }
             }
             modkeys::setClaims(std::move(claims));

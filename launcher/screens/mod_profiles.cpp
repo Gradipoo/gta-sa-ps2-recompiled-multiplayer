@@ -257,7 +257,7 @@ namespace screens::modprof
         // a button that toggles a choice (the category filter, the profiles, the sheet's categories): 30 dp, wraps at the edge
         bool choiceButton(float x0, float w, float &x, float &y, const std::string &label, bool selected, bool enabled = true)
         {
-            const float bw = ui::buttonWidth(label, 0, px(theme::smallText())) - px(10);
+            const float bw = ui::buttonWidth(label, 0, px(theme::smallText()));
             if (x > x0 && x + bw > x0 + w)
             {
                 x = x0;

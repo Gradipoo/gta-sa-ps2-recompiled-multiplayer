@@ -31,7 +31,7 @@ namespace gtasa::modmgr::view
         case Badge::Nothing: return Tone::Red;
         case Badge::Off: return Tone::Dim;
         case Badge::Permission: return Tone::Amber;
-        case Badge::Check: return Tone::Blue;
+        case Badge::Neutral: return Tone::Dim;
         }
         return Tone::Dim;
     }
@@ -68,7 +68,7 @@ namespace gtasa::modmgr::view
         if (it != stats.end() && c.enabled)
         {
             if (it->second.loses > 0)
-                v.push_back({"CONFLICT " + std::to_string(it->second.loses), Tone::Amber});
+                v.push_back({"CONFLICT " + std::to_string(it->second.loses), Tone::Dim}); // load order, not a fault
             else if (it->second.wins > 0)
                 v.push_back({"WINS " + std::to_string(it->second.wins), Tone::Teal});
         }
@@ -90,15 +90,7 @@ namespace gtasa::modmgr::view
         return v;
     }
 
-    Tone stateTone(const Card &c, const RowStats &stats)
-    {
-        if (!c.enabled)
-            return Tone::Dim;
-        const auto it = stats.find(c.folder);
-        if (c.badge == Badge::Loaded && it != stats.end() && it->second.loses > 0)
-            return Tone::Amber;
-        return badgeTone(c.badge);
-    }
+    Tone stateTone(const Card &c) { return c.enabled ? badgeTone(c.badge) : Tone::Dim; }
 
     std::string categoryLine(const Card &c)
     {

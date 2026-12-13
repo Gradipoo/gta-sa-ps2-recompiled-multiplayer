@@ -89,6 +89,11 @@ public final class DeviceCheckTest {
                 "Mali no push: no custom driver advice for a Mali");
         check(!r.blocksPlay(), "Mali no push: plays");
         check(all(r).contains("Custom GPU drivers are for Adreno only"), "Mali: Adreno-only note");
+        check(all(r).contains("one Mali-G52 phone has run the game, at about 5 frames per second")
+                        && !all(r).contains("not yet tested on a real phone"),
+                "Mali: the note says one G52 ran it, not 'untested'\n" + all(r));
+        check(pd != null && pd.detail.contains("one Mali-G52 phone has run the game with it") && !pd.detail.contains("not been tested"),
+                "Mali no push: the fallback has run once");
 
         // Adreno without push descriptors: the custom driver is suggested
         r = DeviceCheck.evaluate(phone("Adreno (TM) 650", DeviceCheck.VENDOR_QUALCOMM, 1, 3, swap));

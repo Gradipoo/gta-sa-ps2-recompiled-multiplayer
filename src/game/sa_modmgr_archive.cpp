@@ -2,7 +2,9 @@
 #include "game/sa_modmgr_archive.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "game/sa_mod_external.h"
+#include "game/sa_mod_install.h" // unpackProblem
 #include "util/str.h" // lower: the shared string helpers
+#include "util/u8path.h" // u8 / pathOf: a path as UTF-8 text and back
 
 #include <algorithm>
 #include <cctype>
@@ -10,6 +12,7 @@
 #include <cstring>
 #include <fstream>
 #include <map>
+#include <set>
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -88,6 +91,14 @@ namespace gtasa::modmgr
     {
         namespace
         {
+            void skippedNotes(const std::map<std::string, int> &junk, int links, std::vector<std::string> &notes)
+            {
+                for (const auto &kv : junk)
+                    notes.push_back("skipped " + std::to_string(kv.second) + " x " + kv.first + " (never used here)");
+                if (links)
+                    notes.push_back("skipped " + std::to_string(links) + " link / special entries");
+            }
+
             struct la;
             struct le;
             using la_int64 = long long;
@@ -102,6 +113,7 @@ namespace gtasa::modmgr
                 int (*open_filename_w)(la *, const wchar_t *, size_t) = nullptr;
                 int (*next_header)(la *, le **) = nullptr;
                 const char *(*entry_pathname)(le *) = nullptr;
+                const char *(*entry_pathname_utf8)(le *) = nullptr; // the other one answers in the system's code page, or not at all
                 la_int64 (*entry_size)(le *) = nullptr;
                 unsigned (*entry_filetype)(le *) = nullptr;
                 const char *(*entry_hardlink)(le *) = nullptr;
@@ -157,6 +169,7 @@ namespace gtasa::modmgr
 #else
                 ok = ok && sym(lib, "archive_read_open_filename", g_api.open_filename);
 #endif
+                sym(lib, "archive_entry_pathname_utf8", g_api.entry_pathname_utf8);
                 sym(lib, "archive_entry_hardlink", g_api.entry_hardlink);
                 sym(lib, "archive_entry_is_encrypted", g_api.entry_is_encrypted);
                 sym(lib, "archive_read_data_skip", g_api.read_data_skip);
@@ -172,6 +185,108 @@ namespace gtasa::modmgr
             load();
             why = g_api.why;
             return g_api.ok;
+        }
+
+        std::string extractPacked(const fs::path &archivePath, const fs::path &dest, const Limits &lim, std::vector<std::string> &notes)
+        {
+            namespace ua = sa_util::unarc;
+            Progress &pg = progress();
+            ua::Archive a;
+            if (const ua::Status st = a.open(archivePath, {lim.maxEntries, modinstall::kUnpackMemory}); !st.ok())
+                return modinstall::unpackProblem(st);
+            const std::vector<ua::Entry> &entries = a.entries();
+            std::vector<std::string> rels(entries.size()); // "": not written
+            std::map<std::string, int> junk;
+            std::set<std::string> seen;
+            int links = 0;
+            uint64_t total = 0;
+            for (size_t i = 0; i < entries.size(); ++i)
+            {
+                const ua::Entry &e = entries[i];
+                std::string rel;
+                if (e.name.find('\0') != std::string::npos || !safeRelativePath(e.name, rel))
+                {
+                    if (e.folder && (e.name.empty() || e.name == "." || e.name == "./" || e.name == "/"))
+                        continue;
+                    return "unsafe path in the archive (" + e.name.substr(0, 60) + "): refused";
+                }
+                if (e.folder) // created when a file needs it; empty folders are not kept
+                    continue;
+                if (e.link)
+                {
+                    ++links;
+                    continue;
+                }
+                if (const std::string j = junkCategory(rel); !j.empty())
+                {
+                    ++junk[j];
+                    pg.skipped++;
+                    continue;
+                }
+                if (e.size > lim.maxFileBytes)
+                    return rel + " is larger than " + std::to_string(lim.maxFileBytes >> 20) + " MB";
+                if (e.size > lim.maxTotalBytes - total)
+                    return "the archive unpacks to more than " + std::to_string(lim.maxTotalBytes >> 20) + " MB: refused";
+                total += e.size;
+                if (seen.insert(sa_util::lower(rel)).second) // the same name twice: the first one wins
+                    rels[i] = rel;
+            }
+            if (const std::string full = modinstall::spaceProblem(total, dest); !full.empty())
+                return full;
+            pg.total = total;
+            pg.done = 0;
+            std::string why;
+            std::ofstream out;
+            size_t open = ~size_t(0);
+            const auto writeFailed = [&](size_t i) { return modinstall::diskIsFull(dest) ? std::string(modinstall::diskFilledText()) : "cannot write " + rels[i]; };
+            const auto start = [&](size_t i) {
+                if (open != i)
+                {
+                    open = i;
+                    std::error_code ec;
+                    const fs::path target = dest / sa_util::pathOf(rels[i]);
+                    fs::create_directories(target.parent_path(), ec);
+                    out.open(target, std::ios::binary | std::ios::trunc);
+                    if (!out)
+                        why = writeFailed(i);
+                    pg.set("Unpacking", rels[i]);
+                }
+                return why.empty();
+            };
+            const auto goesOn = [&] {
+                if (why.empty() && pg.cancel.load())
+                    why = "cancelled";
+                return why.empty();
+            };
+            ua::Archive::Sink sink;
+            sink.want = [&](size_t i) { return !rels[i].empty(); };
+            sink.busy = goesOn;
+            sink.data = [&](size_t i, const uint8_t *p, size_t n) {
+                if (!start(i))
+                    return false;
+                if (!out.write(reinterpret_cast<const char *>(p), static_cast<std::streamsize>(n)))
+                    why = writeFailed(i);
+                pg.done += n;
+                return goesOn();
+            };
+            sink.done = [&](size_t i) {
+                if (!start(i))
+                    return false;
+                out.close();
+                if (!out)
+                    why = writeFailed(i);
+                out.clear();
+                pg.files++;
+                return goesOn();
+            };
+            const ua::Status st = a.extract(sink);
+            out.close();
+            if (!why.empty())
+                return why;
+            if (!st.ok())
+                return modinstall::unpackProblem(st);
+            skippedNotes(junk, links, notes);
+            return {};
         }
 
         std::string extract(const fs::path &archivePath, const fs::path &dest, const Limits &lim, std::vector<std::string> &notes)
@@ -193,7 +308,7 @@ namespace gtasa::modmgr
 #if defined(_WIN32)
             rc = g_api.open_filename_w(a, archivePath.wstring().c_str(), 1 << 17);
 #else
-            rc = g_api.open_filename(a, archivePath.string().c_str(), 1 << 17);
+            rc = g_api.open_filename(a, sa_util::u8(archivePath).c_str(), 1 << 17);
 #endif
             if (rc < 0)
             {
@@ -230,7 +345,9 @@ namespace gtasa::modmgr
                     result = "the archive has more than " + std::to_string(lim.maxEntries) + " entries";
                     break;
                 }
-                const char *pathname = g_api.entry_pathname(e);
+                const char *pathname = g_api.entry_pathname_utf8 ? g_api.entry_pathname_utf8(e) : nullptr;
+                if (!pathname)
+                    pathname = g_api.entry_pathname(e);
                 std::string name = pathname ? pathname : "";
                 const unsigned type = g_api.entry_filetype(e) & 0170000u;
                 std::string rel;
@@ -278,10 +395,11 @@ namespace gtasa::modmgr
                 }
                 const fs::path target = dest / fs::u8path(rel);
                 fs::create_directories(target.parent_path(), ec);
+                const auto writeFailed = [&] { return modinstall::diskIsFull(dest) ? std::string(modinstall::diskFilledText()) : "cannot write " + rel; };
                 std::ofstream out(target, std::ios::binary);
                 if (!out)
                 {
-                    result = "cannot write " + rel;
+                    result = writeFailed();
                     break;
                 }
                 uint64_t written = 0;
@@ -318,25 +436,25 @@ namespace gtasa::modmgr
                                  std::to_string(lim.maxFileBytes >> 20) + " MB): refused";
                         break;
                     }
-                    out.write(buf.data(), n);
+                    if (!out.write(buf.data(), n))
+                    {
+                        result = writeFailed();
+                        break;
+                    }
                     if (g_api.filter_bytes)
                         pg.done = static_cast<uint64_t>(g_api.filter_bytes(a, -1));
                 }
+                out.close();
+                if (result.empty() && !out)
+                    result = writeFailed();
                 pg.files++;
-                if (result.empty() && (entries % 64) == 0)
-                {
-                    const fs::space_info sp = fs::space(dest, ec);
-                    if (!ec && sp.available < (2ull << 30))
-                        result = "the disk is nearly full (under 2 GB free)";
-                }
+                if (result.empty() && (entries % 64) == 0 && modinstall::diskIsFull(dest))
+                    result = modinstall::diskFilledText();
             }
             g_api.read_free(a);
             if (!result.empty())
                 return result;
-            for (const auto &kv : junk)
-                notes.push_back("skipped " + std::to_string(kv.second) + " x " + kv.first + " (never used here)");
-            if (links)
-                notes.push_back("skipped " + std::to_string(links) + " link / special entries");
+            skippedNotes(junk, links, notes);
             return {};
         }
     }

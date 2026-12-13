@@ -34,6 +34,13 @@ namespace sa_guest
         return v;
     }
 
+    // a mission runs: the main script's ONMISSION variable (the offset the game keeps of it) is not 0
+    inline bool onMission()
+    {
+        const uint32_t ofs = rd32(gtasa::addr::kOnMissionOfsVar);
+        return ofs >= 8u && rd32(gtasa::addr::kScriptSpace + ofs) != 0;
+    }
+
     // the bits of a 32-bit word as a float
     inline float asFloat(uint32_t bits)
     {

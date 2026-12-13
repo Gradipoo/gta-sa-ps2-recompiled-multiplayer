@@ -864,21 +864,21 @@ namespace render
             return width != d.width || height != d.height;
         }
 
-        // VK_SUBOPTIMAL_KHR: Android returns it for as long as the display is rotated against the swapchain's identity
-        // transform (the compositor does the rotating): that is no reason for a new swapchain, only a new extent is
-        bool suboptimalNeedsNewSwapchain()
+        // the surface's own size is not the swapchain's (false when it doesn't say: a lost one shows at the next acquire)
+        bool surfaceHasOtherSize()
         {
-            if (!d.window || d.window->kind != Window::Android)
-                return true;
             VkSurfaceCapabilitiesKHR caps{};
-            if (vk.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(d.gpu, d.surface, &caps) != VK_SUCCESS)
-                return true;
-            if (caps.currentExtent.width == UINT32_MAX)
+            if (vk.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(d.gpu, d.surface, &caps) != VK_SUCCESS || caps.currentExtent.width == UINT32_MAX ||
+                !caps.currentExtent.width || !caps.currentExtent.height)
                 return false;
             const bool swap = d.extentSwapped;
             return int(swap ? caps.currentExtent.height : caps.currentExtent.width) != d.width ||
                    int(swap ? caps.currentExtent.width : caps.currentExtent.height) != d.height;
         }
+
+        // VK_SUBOPTIMAL_KHR: Android returns it for as long as the display is rotated against the swapchain's identity
+        // transform (the compositor does the rotating): that is no reason for a new swapchain, only a new extent is
+        bool suboptimalNeedsNewSwapchain() { return !d.window || d.window->kind != Window::Android || surfaceHasOtherSize(); }
 
         // Android: the activity's window went (background, rotation that remakes the window) or a new one came. The
         // device, the pipeline and the atlas stay; only the surface and what hangs on it
@@ -1364,6 +1364,10 @@ namespace render
         {
             if (!d.surface)
                 return; // Android: the window is gone, nothing to draw into until rendererSetNativeWindow
+            // Android: the window's new size can be here a few frames before the surface has it (a phone turned or unfolded), and no
+            // call reports the surface's later on: a swapchain made in between kept the old size, stretched over the new window
+            if (d.window->kind == Window::Android && d.swapchain && !d.swapchainStale)
+                d.swapchainStale = surfaceHasOtherSize();
             if (!d.swapchain || d.swapchainStale || sizeChanged(width, height))
                 if (!recreateTargets(width, height))
                     return; // no area yet (minimised): nothing to draw into

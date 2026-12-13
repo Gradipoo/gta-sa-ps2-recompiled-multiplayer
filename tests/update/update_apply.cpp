@@ -216,7 +216,7 @@ int main(int argc, char **argv)
     }
 
     // ---- what is protected ----
-    for (const char *p : {"build", "build/sa.ini", "build/release/x.o", "deps/sdl/a.h", ".git", ".git/HEAD", "GTASALauncher", "GTASALauncher.app/Contents/x",
+    for (const char *p : {"build", "build/sa.ini", "build/release/x.o", "deps/sdl/a.h", "bundled/lib-sdl3.tar.xz", ".git", ".git/HEAD", "GTASALauncher", "GTASALauncher.app/Contents/x",
                           "GTASALauncher.exe", "sa.ini", "launcher.ini", "mods/m/x.txt", "game.iso", "deep/dir/disc.ISO", "x/y/pack.sapack", "a/mc0/SLUS.ps2",
                           "third_party/parallel-gs", "third_party/parallel-gs/a.cpp", "generated-sa/x.cpp", "generated/y", "logs/a.log", "crashes/c",
                           "my.keystore", "x/release.jks", "./build/x", "build_launcher/x", "SLUS_209.46", "tools/__pycache__/x.pyc", "screenshots/a.png",

@@ -61,6 +61,9 @@
             int sel = 0, top = 0; // top: the first row in view (for reports); the list itself is scrolled by `scroll` pixels
             float scroll = 0.0f;
             int arg = 0;        // TeleportList: region index, -1 = all places
+            // [sa] keepRow: the highlighted row as it was last drawn (its place, its name, the length of the list)
+            std::string rowLabel;
+            int rowAt = -1, rowCount = 0;
         };
         struct Row
         {
@@ -80,6 +83,24 @@
             bool wholeSub = false;      // [sa] the second line wraps too (it names mods)
             int indent = 0;             // [sa] a part of an open pack: starts this many steps to the right
         };
+        // [sa] Rows that come or go above the highlighted one ("Restart now" after a mod's switch) move the highlight with its row:
+        // else the next press switched the neighbour. Only when the list's length changed and nothing else moved the highlight.
+        void keepRow(Level &l, const std::vector<Row> &rows)
+        {
+            const int n = static_cast<int>(rows.size());
+            if (!l.rowLabel.empty() && l.sel == l.rowAt && n != l.rowCount)
+                for (int d = 0; d < n + l.rowCount; ++d)
+                {
+                    const auto same = [&](int at) { return at >= 0 && at < n && rows[static_cast<size_t>(at)].label == l.rowLabel; };
+                    if (same(l.sel + d) || same(l.sel - d))
+                    {
+                        l.sel += same(l.sel + d) ? d : -d;
+                        break;
+                    }
+                }
+            l.rowAt = l.sel, l.rowCount = n;
+            l.rowLabel = l.sel >= 0 && l.sel < n ? rows[static_cast<size_t>(l.sel)].label : std::string();
+        }
         std::deque<Level> g_stack; // a deque: rows run `enter` callbacks that push() while the frame still holds a Level* (a vector reallocated under it)
         std::atomic<bool> g_takeKeys{false}; // read by the pad mapping (game thread)
         double g_takeUntil = 0.0; // [sa] steady-clock seconds until which the nav keys stay taken after closing: the key that closed it may still be down (frames are no measure: a hidden run draws 350 a second, and the Escape that closed the menu then paused the game behind it)
@@ -259,7 +280,11 @@
         // what a Link tab does (the rail's Enter / a tap on it)
         void activateTab(const std::string &id)
         {
-            (void)id; // no Link tab now (the Reports tab became the Tools page)
+            if (id == "achievements") // [sa] a Link tab: the Achievements page, F5 comes back when it closes
+            {
+                closeMenu();
+                ui::achpage::showAchievementsFromTab("player"); // back to a real page (the Link tab itself has none)
+            }
         }
         void ensureTabs()
         {
@@ -286,6 +311,7 @@
                 [] { return modmgr::available(); });
             add("cleo", "CLEO", "Add-ons", "Script threads of the enabled mods: which run, start and stop them, reload.", "", TabKind::Page,
                 [] { return cleo::menuEnabled(); });
+            add("achievements", "Achievements", "More", "Your RetroAchievements: the list, your progress, sign in or out. Opens its own page.", "", TabKind::Link, nullptr);
             add("tools", "Tools", "More", "Report a problem, capture, screenshot, video, debug overlay, performance log, and the keys that start them.", "", TabKind::Page, nullptr);
             add("settings", "Settings", "More", "The menu's own options, and the full settings menu (F2).", "F2", TabKind::Page, nullptr);
             ui::unified::setTabs(std::move(t));
@@ -513,7 +539,7 @@
                 rows.back().help = "Turns you back into CJ and rebuilds him from his clothes.";
                 const int now = playerSkinNow();
                 rows.push_back(number("Model id", g_mv.rawSkin, 1, 0, 311, [] { changeSkin(g_mv.rawSkin); }));
-                rows.back().value += fmt<256>("  (now %d)", now);
+                rows.back().value = gt::tagged("{0}  (now {1})", {rows.back().value, std::to_string(now)});
                 rows.back().help = "A ped model by its number (0 is CJ). Left / Right change it, Enter makes you that ped. Not in a vehicle.";
                 if (lv.arg == 0)
                     rows.push_back(sub("Mod peds (new ids)", Lv::Skin, 1)), rows.back().help = "The new peds mods add: Enter on one makes you that ped.";
@@ -542,7 +568,7 @@
             case Lv::Teleport:
             {
                 // Top to bottom: where you are, save it, the saved places, the recent ones, the map marker, the regions, then More.
-                rows.push_back(info("You are at", fmt<256>("%.0f  %.0f  %.0f%s", s.pos[0], s.pos[1], s.pos[2], rdu(addr::kCurrArea) & 0xFFu ? "  (inside)" : "")));
+                rows.push_back(info("You are at", fmt<256>("%.0f  %.0f  %.0f", s.pos[0], s.pos[1], s.pos[2]) + (rdu(addr::kCurrArea) & 0xFFu ? "  " + gt::tagged("(inside)", {}) : std::string())));
                 rows.back().help = "Your position on the map (x, y, height). Save this position keeps it.";
                 addWorldRows(rows, worldRowsOf(world::teleportTopRows)); // [sa] Save this position, the saved places, Edit saved places
                 for (const RecentPlace &rp : g_recent)
@@ -573,17 +599,17 @@
                         n += regions[i] == p.region;
                     Row r = sub("", Lv::TeleportList, static_cast<int>(i));
                     r.label = regions[i];
-                    r.value = fmt<64>("%d places", n);
-                    r.help = regions[i] == "Interiors"      ? "Shops, gyms and houses you can step into. The place's interior loads when you arrive."
-                             : regions[i] == "Airports"     ? "The airports of all three cities and the desert."
-                             : regions[i] == "Safehouses"   ? "Your safehouses. Enter on one moves you to its door."
-                             : regions[i] == "Two-player markers" ? "Meeting spots for testing two players."
-                                                            : "The places in " + regions[i] + ". Pick one and Enter moves you there.";
+                    r.value = gt::tagged("{0} places", {std::to_string(n)});
+                    r.help = regions[i] == "Interiors"      ? TR_NOOP("Shops, gyms and houses you can step into. The place's interior loads when you arrive.")
+                             : regions[i] == "Airports"     ? TR_NOOP("The airports of all three cities and the desert.")
+                             : regions[i] == "Safehouses"   ? TR_NOOP("Your safehouses. Enter on one moves you to its door.")
+                             : regions[i] == "Two-player markers" ? TR_NOOP("Meeting spots for testing two players.")
+                                                            : gt::tagged("The places in {0}. Pick one and Enter moves you there.", {regions[i]});
                     rows.push_back(std::move(r));
                 }
                 {
                     Row r = sub("All places", Lv::TeleportList, -1);
-                    r.value = fmt<64>("%zu, A to Z", places::all().size());
+                    r.value = gt::tagged("{0}, A to Z", {std::to_string(places::all().size())});
                     r.help = "Every place of every region in one list, sorted by name.";
                     rows.push_back(std::move(r));
                 }
@@ -620,7 +646,7 @@
                         continue;
                     Row r;
                     r.label = all[i].name;
-                    r.value = lv.arg < 0 ? all[i].region : (all[i].approx ? "approx." : "");
+                    r.value = lv.arg < 0 ? all[i].region : (all[i].approx ? TR_NOOP("approx.") : "");
                     r.item = static_cast<int>(i);
                     rows.push_back(std::move(r));
                 }
@@ -679,7 +705,7 @@
                 rows.push_back(info("Vehicle model", s.veh ? std::to_string(s.vehModel) : "none"));
                 rows.push_back(info("Speed", fmt<256>("%.0f km/h", s.speedKmh)));
                 rows.push_back(info("Clock", fmt<256>("%02d:%02d", s.hh, s.mm)));
-                rows.push_back(info("Two players", coop::modeShort() + (coop::playerTwoActive() ? ", P2 on" : ""))); // [sa]
+                rows.push_back(info("Two players", coop::modeShort() + (coop::playerTwoActive() ? ", " + gt::tagged("P2 on", {}) : ""))); // [sa]
                 break;
             case Lv::Coop: // [sa] two-player mode: start / end without the red marker, the controller mode (sa_coop.h)
             {
@@ -803,7 +829,7 @@
         {
             if (!r.help.empty())
                 return r.help;
-            if (const ui::unified::Entry *e = ui::unified::findEntry(g_nav.tab(), r.label); e && !e->help.empty())
+            if (const ui::unified::Entry *e = ui::unified::findEntry(g_nav.tab(), gt::plainText(r.label)); e && !e->help.empty())
                 return e->help;
             return rowHelp(lv, r);
         }
@@ -915,12 +941,33 @@
         }
         float wrapExtra(const std::string &s, float size, float width) // what the wrapped lines after the first add
         {
-            return std::max(0.0f, std::round(ImGui::GetFont()->CalcTextSizeA(size, 1e9f, width, s.c_str()).y - size));
+            return std::max(0.0f, std::round(ImGui::GetFont()->CalcTextSizeA(size, 1e9f, width, gt::tr(s).c_str()).y - size));
         }
         float nameExtra(const Row &r, const PanelGeo &g) { return r.longName ? wrapExtra(r.label, g.fs, labelWidth(r, g)) : 0.0f; }
+        // a status mark's word in the menus' language; a long one is cut between letters (a translated word has letters of two bytes)
+        std::string markText(const world::Row::Mark &mk)
+        {
+            return ui::achcard::sanitizeText(gt::tr(mk.text), 18);
+        }
+        // [sa] a whole second line wraps left of the status marks (they sit at the end of its first line): the same fit test as the drawing's
+        float subWidth(const Row &r, const PanelGeo &g)
+        {
+            const float lx = labelX(r, g), labelRight = rowRectsIn(r, 0.0f, g.rowH, g, true).labelRight;
+            float mx = std::min(g.x0 + g.w - g.pad * 0.6f - g.pad * 0.9f, labelRight);
+            const float mfs = ui::theme::snap(g.fs * 0.66f);
+            for (size_t mi = r.marks.size(); mi-- > 0;)
+            {
+                const std::string mt = markText(r.marks[mi]);
+                const float bw = ImGui::GetFont()->CalcTextSizeA(mfs, 1e9f, 0.0f, mt.c_str()).x + mfs * 0.9f;
+                if (mx - bw < lx + g.fs * 6.0f)
+                    break;
+                mx -= bw + mfs * 0.4f;
+            }
+            return std::max(g.fs * 4.0f, mx - g.fs * 0.3f - lx);
+        }
         float subExtra(const Row &r, const PanelGeo &g)
         {
-            return r.wholeSub && !r.sub.empty() ? wrapExtra(r.sub, ui::theme::snap(g.fs * 0.82f), labelWidth(r, g)) : 0.0f;
+            return r.wholeSub && !r.sub.empty() ? wrapExtra(r.sub, ui::theme::snap(g.fs * 0.82f), subWidth(r, g)) : 0.0f;
         }
         float rowHt(const Row &r, const PanelGeo &g) { return g.rowH + (r.sub.empty() ? 0.0f : g.subH) + nameExtra(r, g) + subExtra(r, g); }
         const ui::list::Layout &rowLayout(const PanelGeo &g, const std::vector<Row> &rows)
@@ -947,7 +994,7 @@
             ImFont *font = ImGui::GetFont();
             float vw = 0.0f;
             if (!r.value.empty())
-                vw = font->CalcTextSizeA(ui::theme::snap(k == tm::Kind::Value || k == tm::Kind::ValueAction ? g.fs : g.fs * 0.84f), 1e9f, 0.0f, r.value.c_str()).x;
+                vw = font->CalcTextSizeA(ui::theme::snap(k == tm::Kind::Value || k == tm::Kind::ValueAction ? g.fs : g.fs * 0.84f), 1e9f, 0.0f, gt::tr(r.value).c_str()).x;
             if (k == tm::Kind::Value || k == tm::Kind::ValueAction)
                 vw = std::max(vw, g.fs * 3.0f); // the arrows stay put while the number grows
             return tm::layoutRow(k, g.x0 + g.pad * 0.35f, ry, g.x0 + g.w - g.pad * 1.0f, ry + h - 2.0f, g.fs, tm::targetSize(), vw, touch || sel,
@@ -969,14 +1016,14 @@
             {
                 const ui::touchmenu::RowRects rr = rowRects(r, 0.0f, g, true);
                 const float controls = g.w - (rr.labelRight - g.fs * 0.3f);
-                need.add(g.pad + 2.0f + font->CalcTextSizeA(g.fs, 1e9f, 0.0f, r.label.c_str()).x + controls + g.fs * 0.3f);
+                need.add(g.pad + 2.0f + font->CalcTextSizeA(g.fs, 1e9f, 0.0f, gt::tr(r.label).c_str()).x + controls + g.fs * 0.3f);
             }
             if (chipKindOf(lv) == PK_Tune) // [sa] the garage's few chips fit in the page (the long lists' chips scroll sideways)
             {
                 const float cfs = ui::theme::snap(g.fs * 0.84f);
                 float cw = g.pad * 2.0f;
                 for (int c = 0; c < chipCount(PK_Tune); ++c)
-                    cw += std::max(font->CalcTextSizeA(cfs, 1e9f, 0.0f, chipName(PK_Tune, c).c_str()).x + g.fs * 0.9f,
+                    cw += std::max(font->CalcTextSizeA(cfs, 1e9f, 0.0f, gt::trs(chipName(PK_Tune, c)).c_str()).x + g.fs * 0.9f,
                                     ui::touchmenu::touchMode() ? ui::touchmenu::targetSize() : 0.0f) + g.fs * 0.35f;
                 need.add(cw);
             }
@@ -990,9 +1037,7 @@
                     need.add(g.pad * 2.0f + hints + g.fs + font->CalcTextSizeA(sm, 1e9f, 0.0f, cnt.c_str()).x + sm * 0.5f);
             }
             const int ti = ui::unified::tabIndex(g_nav.tab());
-            std::string title = ti >= 0 ? ui::unified::tabs()[static_cast<size_t>(ti)].title : "TRAINER";
-            for (char &c : title)
-                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            const std::string title = ui::theme::capitals(gt::tr(ti >= 0 ? ui::unified::tabs()[static_cast<size_t>(ti)].title : std::string("TRAINER")));
             need.add(font->CalcTextSizeA(ui::theme::snap(g.fs * 1.3f), 1e9f, 0.0f, title.c_str()).x + g.headH * 4.0f + g.fs * 1.4f);
         }
 
@@ -1030,27 +1075,27 @@
                 const int ti = ui::unified::tabIndex(g_nav.tab());
                 if (ti >= 0)
                     headTitle = ui::unified::tabs()[static_cast<size_t>(ti)].title;
-                for (char &c : headTitle)
-                    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                headTitle = ui::theme::capitals(gt::tr(headTitle));
             }
             ui::theme::bold(dl, tfs, hx, tyOf(titleCy, tfs), amber, headTitle.c_str());
             std::string crumb;
             if (g_stack.size() == 1)
             {
                 const int ti = ui::unified::tabIndex(g_nav.tab());
-                crumb = ti >= 0 ? ui::unified::tabs()[static_cast<size_t>(ti)].group : "";
+                crumb = ti >= 0 ? gt::tr(ui::unified::tabs()[static_cast<size_t>(ti)].group) : std::string();
             }
             for (size_t i = 1; i < g_stack.size(); ++i)
             {
                 if (i > 1u)
                     crumb += "  \xE2\x80\xBA  "; // U+203A
-                crumb += levelTitle(g_stack[i]);
+                std::string part = gt::trs(levelTitle(g_stack[i]));
                 if (g_stack[i].id == Lv::TeleportList && g_stack[i].arg >= 0)
                 {
                     const std::vector<std::string> rg = regionNames();
                     if (g_stack[i].arg < static_cast<int>(rg.size()))
-                        crumb = crumb.substr(0, crumb.size() - std::strlen(levelTitle(g_stack[i]))) + rg[static_cast<size_t>(g_stack[i].arg)];
+                        part = gt::tr(rg[static_cast<size_t>(g_stack[i].arg)]);
                 }
+                crumb += part;
             }
             {
                 // the end of a long breadcrumb (the page you are on) stays in view
@@ -1072,7 +1117,7 @@
                 float run = 0.0f;
                 for (int c = 0; c < nChips; ++c)
                 {
-                    cw[static_cast<size_t>(c)] = std::max(font->CalcTextSizeA(cfs, 1e9f, 0.0f, chipName(kind, c).c_str()).x + fs * 0.9f,
+                    cw[static_cast<size_t>(c)] = std::max(font->CalcTextSizeA(cfs, 1e9f, 0.0f, gt::trs(chipName(kind, c)).c_str()).x + fs * 0.9f,
                                                           tm::touchMode() ? tm::targetSize() : 0.0f);
                     cx[static_cast<size_t>(c)] = run;
                     run += cw[static_cast<size_t>(c)] + cgap;
@@ -1103,9 +1148,9 @@
                     {
                         dl->AddRectFilled(ImVec2(l, cy), ImVec2(r2, cy + chH), P.control, chH * 0.5f);
                     }
-                    const float tw = font->CalcTextSizeA(cfs, 1e9f, 0.0f, chipName(kind, c).c_str()).x;
+                    const float tw = font->CalcTextSizeA(cfs, 1e9f, 0.0f, gt::trs(chipName(kind, c)).c_str()).x;
                     dl->AddText(font, cfs, ImVec2(l + (r2 - l - tw) * 0.5f, tyOf(cy + chH * 0.5f, cfs)), on ? ink : text,
-                                chipName(kind, c).c_str());
+                                gt::trs(chipName(kind, c)).c_str());
                 }
                 dl->PopClipRect();
                 if (scrollX > 0.5f) // more chips off the left / right edge
@@ -1149,20 +1194,20 @@
                 const ImU32 labelCol = r.kind == Row::Info ? dim : (sel ? P.textSel : text);
                 const float extra = nameExtra(r, g);
                 if (r.longName)
-                    dl->AddText(font, fs, ImVec2(lx, ty), labelCol, r.label.c_str(), nullptr, labelWidth(r, g));
+                    dl->AddText(font, fs, ImVec2(lx, ty), labelCol, gt::tr(r.label).c_str(), nullptr, labelWidth(r, g));
                 else
                     ui::theme::text(dl, fs, lx, ty, std::max(x0 + pad + 20.0f, right), labelCol, r.label);
                 if (!r.sub.empty())
                 {
                     // the second line: status marks at its end (pills), the category / description line cut with "..." before them
                     const float sfs = ui::theme::snap(fs * 0.82f), sty = tyOf(ry + extra + rowH - 2.0f + g.subH * 0.5f - fs * 0.05f, sfs);
-                    float mx = std::min(rx1 - pad * 0.9f, rr.labelRight); // left of the switch / value
+                    float mx = std::min(rx1 - pad * 0.9f, rowRectsIn(r, 0.0f, g.rowH, g, true).labelRight); // left of the switch / value (laid out as for the selected row, as subWidth() does: selecting moves nothing)
                     for (size_t mi = r.marks.size(); mi-- > 0;)
                     {
                         const world::Row::Mark &mk = r.marks[mi];
                         const ImU32 mc = mk.tone == 1 ? P.accent : mk.tone == 2 ? P.green : mk.tone == 3 ? P.gold : mk.tone == 4 ? P.red : mk.tone == 5 ? rgba(110, 160, 235) : mk.tone == 6 ? rgba(170, 140, 230) : P.faint;
                         const float mfs = ui::theme::snap(fs * 0.66f);
-                        const std::string mt = mk.text.size() > 18 ? mk.text.substr(0, 17) + "." : mk.text;
+                        const std::string mt = markText(mk);
                         const float tw = font->CalcTextSizeA(mfs, 1e9f, 0.0f, mt.c_str()).x, bw = tw + mfs * 0.9f, bh = mfs * 1.35f;
                         if (mx - bw < lx + fs * 6.0f)
                             break; // no room: the rest of the marks are in the description panel
@@ -1173,17 +1218,17 @@
                     }
                     // a description is cut with "..." on purpose (the whole text is in the description panel); names are not
                     if (r.wholeSub)
-                        dl->AddText(font, sfs, ImVec2(lx, sty), dim, r.sub.c_str(), nullptr, labelWidth(r, g));
+                        dl->AddText(font, sfs, ImVec2(lx, sty), dim, gt::tr(r.sub).c_str(), nullptr, subWidth(r, g));
                     else
                     {
                         const std::string subCut = ui::theme::ellipsize(r.sub, sfs, std::max(20.0f, mx - fs * 0.3f - lx));
-                        dl->AddText(font, sfs, ImVec2(lx, sty), dim, subCut.c_str());
+                        dl->AddText(font, sfs, ImVec2(lx, sty), dim, subCut.c_str()); // ellipsize looked the text up
                     }
                 }
             }
             dl->PopClipRect();
             if (rows.empty())
-                dl->AddText(font, fs, ImVec2(x0 + pad, by + rowH * 0.2f), dim, "nothing here");
+                dl->AddText(font, fs, ImVec2(x0 + pad, by + rowH * 0.2f), dim, gt::tr("nothing here").c_str());
             {
                 const ImGuiViewport *vp = ImGui::GetMainViewport();
                 const float W = std::max(1.0f, vp->Size.x), H = std::max(1.0f, vp->Size.y);
@@ -1205,7 +1250,7 @@
                     auto cx = [&](const tm::Rect &q) { return q.empty() ? -1.0f : (q.cx() - vp->Pos.x) / W; };
                     g_panelInfo += fmt<256>(" sel_y=%.4f left=%.4f right=%.4f switch=%.4f go=%.4f label=%.4f on=%d value=%s row=%s|",
                                        (rr.row.cy() - vp->Pos.y) / H, cx(rr.left), cx(rr.right), cx(rr.sw), cx(rr.go), (x0 + pad * 2.0f - vp->Pos.x) / W,
-                                       r.on ? 1 : 0, r.value.empty() ? "-" : r.value.c_str(), r.label.c_str());
+                                       r.on ? 1 : 0, r.value.empty() ? "-" : gt::plainText(r.value).c_str(), gt::plainText(r.label).c_str());
                 }
                 {
                     // [sa] the help well (ui/help_card.h): cut or whole, the card open, its place (tests tap it)
@@ -1215,7 +1260,7 @@
                 }
                 std::string vis = " |rows|"; // the visible rows' labels, last (they hold spaces)
                 for (int i = std::max(0, vFirst); i <= vLast && i < static_cast<int>(rows.size()); ++i)
-                    vis += rows[static_cast<size_t>(i)].label + "|";
+                    vis += gt::plainText(rows[static_cast<size_t>(i)].label) + "|";
                 g_panelInfo += vis;
             }
             // scroll thumb
@@ -1242,14 +1287,14 @@
             }
             if (g_helpCard.open && hblk.cut && g_helpCard.of == helpLine) // [sa] the card over the rows: the row's name, the whole help
                 ui::helpcard::drawCard(dl, helpCardOf(g, helpLine), g_helpCard, sm, pad, fs, helpTitle, helpLine);
-            g_panelHelp = helpLine;
+            g_panelHelp = gt::plainText(helpLine);
             if (g_audit.load())
             {
                 std::string d;
                 for (const Row &q : rows)
                 {
                     const char kc = q.kind == Row::Sub || q.open ? 'S' : q.kind == Row::Toggle ? 'T' : q.kind == Row::Adjust ? 'A' : q.kind == Row::Info ? 'N' : 'I';
-                    d += std::string(1, kc) + "\t" + q.label + "\t" + q.value + "\t" + std::to_string(rowHelp(lv, q).size()) + "\x1e";
+                    d += std::string(1, kc) + "\t" + gt::plainText(q.label) + "\t" + gt::plainText(q.value) + "\t" + std::to_string(gt::plainText(rowHelp(lv, q)).size()) + "\x1e";
                 }
                 g_auditDump = std::move(d);
             }
@@ -1348,7 +1393,7 @@
                     body = helpText(lv, r);
                 }
                 ui::unified::drawHelp(sh.plan, sh.page.y0, sh.page.h, sh.page.fs, title, value, body, keyHints(), g_panelAlpha);
-                g_shellInfo += " help=" + title + "|" + body.substr(0, 60);
+                g_shellInfo += " help=" + gt::plainText(title) + "|" + gt::plainText(body).substr(0, 60);
             }
         }
         // A tap on the rail (or a tap on the page while the rail has the focus). true: the tap was used.
@@ -1482,7 +1527,7 @@
                         g_follow = true;
                         buildRows(*lv, rows, s);
                         n = static_cast<int>(rows.size());
-                        lv->sel = firstRowAfterChip(*lv, rows);
+                        lv->sel = firstRowAfterChip(*lv, rows), lv->rowLabel.clear();
                     }
                 return;
             }
@@ -1528,10 +1573,56 @@
             lv = &g_stack.back(); // a page may have been opened
         }
 
+        // [sa] "Choose another key" (sa_modkeymap.h): while it waits, this frame's keys and pad buttons belong to it, and the menu sees none of them (also the
+        // frame after, so a key still held does not turn into a press for the menu). A tap on another row, the menu closing or a page change cancels it.
+        void captureGlue()
+        {
+            static bool was = false;
+            static size_t depth = 0;
+            static int sel = -1;
+            const bool cap = modkeymap::capturing();
+            if (!cap && !was)
+                return;
+            if (cap)
+            {
+                if (!was)
+                    depth = g_stack.size(), sel = g_stack.back().sel;
+                else if (!g_open || depth != g_stack.size() || sel != g_stack.back().sel)
+                    modkeymap::cancelCapture();
+            }
+            if (modkeymap::capturing())
+            {
+                std::vector<int> pressed;
+                bool held = false;
+                for (int k = 1; k < platform::KEY_MOUSE_LEFT && k < kPadUp; ++k) // keys only: a click on a row is not a key
+                {
+                    if (g_keys.edge(k))
+                        pressed.push_back(k);
+                    held = held || g_keys.now[k];
+                }
+                if (ui::overlay::keys().esc || ui::overlay::keys().back)
+                    pressed.insert(pressed.begin(), platform::KEY_ESCAPE);
+                static const int kPadMap[][2] = {{kPadUp, 0}, {kPadDown, 1}, {kPadLeft, 2}, {kPadRight, 3}, {kPadSouth, 4}, {kPadEast, 5}, {kPadWest, 6},
+                                                 {kPadNorth, 7}, {kPadL1, 8}, {kPadR1, 9}, {kPadStart, 10}, {kPadSelect, 11}}; // = modkeymap::padButtonNames() order
+                uint32_t pad = 0;
+                for (const auto &m : kPadMap)
+                    pad |= g_keys.now[m[0]] ? 1u << m[1] : 0u;
+                modkeymap::captureFrame(pressed, pad, held);
+            }
+            for (int k = 0; k < 512; ++k)
+            {
+                g_keys.prev[k] = g_keys.now[k];
+                if (g_keys.now[k])
+                    g_keys.nextRepeat[k] = g_keys.t + 0.38;
+            }
+            was = cap;
+        }
+
         // Once per host frame while the trainer is installed (draw()). `toggle`: F5 / Insert went down this frame.
         void menuFrame(bool toggleKey)
         {
             g_keys.begin();
+            captureGlue();
             const bool yield = ui::settingsMenuOpen() || gtasa::controls::context() == gtasa::controls::Context::Menu;
             {
                 // [sa] one menu: F5 / Insert open it at the last page (a second press closes)
@@ -1600,8 +1691,8 @@
                     g_takeKeys = true;
                 return;
             }
-            g_takeKeys = true;
-            g_takeUntil = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() + 0.35;
+            g_takeKeys = !ui::overlay::touchOwned(); // [sa] worked by touch on the second screen: the game keeps its input
+            g_takeUntil = !g_takeKeys ? 0.0 : std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() + 0.35;
             if (g_stack.empty())
                 resetStack();
 
@@ -1632,7 +1723,7 @@
                         pos = e + 1;
                         bool found = false;
                         for (size_t i = 0; i < rows.size(); ++i)
-                            if (((rows[i].kind == Row::Sub && rows[i].enter) || rows[i].open) && lower(rows[i].label).rfind(want, 0) == 0)
+                            if (((rows[i].kind == Row::Sub && rows[i].enter) || rows[i].open) && lower(gt::plainText(rows[i].label)).rfind(want, 0) == 0)
                             {
                                 lv->sel = static_cast<int>(i);
                                 if (rows[i].open) // [sa] a mod's row: its page
@@ -1645,7 +1736,7 @@
                         // [sa] no such page here: a category chip of that name (`trainer goto tuning/wheels` picks the Wheels chip)
                         if (const int ck = chipKindOf(*lv); !found && ck >= 0)
                             for (int c = 0; c < chipCount(ck); ++c)
-                                if (lower(chipName(ck, c)).rfind(want, 0) == 0)
+                                if (lower(gt::plainText(chipName(ck, c))).rfind(want, 0) == 0)
                                 {
                                     setChip(ck, c);
                                     lv->top = 0;
@@ -1659,6 +1750,7 @@
                 }
             }
             int n = static_cast<int>(rows.size());
+            keepRow(*lv, rows);
             // the list follows the selection unless a drag scrolled it (g_follow); vr: the rows that fit on the screen
             auto clampSel = [&] {
                 lv->sel = n ? std::clamp(lv->sel, 0, n - 1) : 0;
@@ -1800,7 +1892,7 @@
                     lv->scroll = 0.0f;
                     buildRows(*lv, rows, s);
                     n = static_cast<int>(rows.size());
-                    lv->sel = firstRowAfterChip(*lv, rows);
+                    lv->sel = firstRowAfterChip(*lv, rows), lv->rowLabel.clear();
                     g_follow = true;
                     clampSel();
                 }
@@ -1845,6 +1937,7 @@
             lv = &g_stack.back(); // a submenu may have been pushed / popped
             buildRows(*lv, rows, s);
             n = static_cast<int>(rows.size());
+            keepRow(*lv, rows);
             clampSel();
             drawShell(rows, *lv, n);
         }

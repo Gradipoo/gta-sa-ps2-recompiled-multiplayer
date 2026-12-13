@@ -44,6 +44,13 @@ namespace sa_env
         return v && *v ? v : nullptr;
     }
 
+    // a NAME=value entry of the environment as a log or report may show it: the address of another player's computer stays out
+    inline std::string forReport(const char *entry)
+    {
+        const std::string e = entry;
+        return e.rfind("SA_NET_JOIN=", 0) == 0 || e.rfind("SA_NET_HOST=", 0) == 0 ? e.substr(0, 12) + "(set)" : e;
+    }
+
     // set at all (an empty value counts)
     inline bool isSet(const char *name) { return std::getenv(name) != nullptr; }
 

@@ -3,7 +3,6 @@
 @code en
 @name English
   ·  tap Trust on it	
-"Automatic" keeps what your save already uses.	
 (default)	
 (in use)	
 (not a Windows DLL)	
@@ -15,7 +14,9 @@
 3. Open the app. It asks for your disc: choose the .iso in Files.	
 4. On the phone, tick Always allow and tap Allow.	
 5. Choose Look again. Wireless debugging also works.	
-A .zip always works: unpack it on a computer, repack it as a .zip and add that.	
+A .cue file only describes the disc. Choose the .bin image it names (a plain one can be renamed to .iso), or make an .iso.	
+A .zip, .7z, .rar or folder with mods, or a PC game folder	
+A copy of your settings to keep or share. No saves or personal details in it.	
 A download failed	
 A download was blocked. You can save the file by hand instead.	
 A download was blocked: save the files by hand	
@@ -25,25 +26,35 @@ A library the build needs.
 A name for the mods that are on now	
 A newer build is ready.	
 A newer version of the game (release page)	
+A pack note was left out: 	
 A path is too long	
-A profile is a copy of your settings that you can share. It holds no saves or personal details.	
 A profile name is 1 to 80 characters.	
+A program of the build stopped on an instruction this phone's processor doesn't have. Update the app to the newest version, then press Continue. If it stops the same way, make a report from the Logs page.	
+A program used an instruction this phone's processor doesn't have	
 A program used an instruction this processor doesn't have	
 A ready-made APK from a release skips the build.	
+A save file, .psu, .max, .zip, memory card image or save folder. Your saves are backed up first.	
 A source library couldn't be fetched	
 A task	
 A text file is there: it is replaced	
 A tool couldn't run	
 ABOUT	
+ABOUT ACHIEVEMENTS	
+ACHIEVEMENTS	
 ANDROID	
 ANDROID BUILD TOOLS (ONLY TO BUILD THE PHONE APP)	
 APK (built here)	
 APK (prebuilt)	
 APPEARANCE	
 AT START-UP	
+About 25 to 40% fewer fps.	
+About 300 objects are missing.	
 Accept USB debugging on the phone, then try again.	
 Accept and download ({0} MB)	
 Accept the question on the phone, then look again.	
+Achievements	
+Achievements: sign in again	
+Achievements: signed in as {0}	
 Active	
 Add "C++ Clang tools for Windows" in the Visual Studio Installer.	
 Add NDK 28.2.13676358 and CMake 3.31.5 in Android Studio's SDK Manager.	
@@ -67,6 +78,8 @@ Allow script access
 Allowed	
 Allowing script access for {0}	
 Already building there	
+Already installed: {0}. Switch this on to replace it.	
+Already installed: {0}. This replaces it.	
 Also in the folder: {0}	
 Always dark.	
 Always light.	
@@ -78,7 +91,11 @@ Android app (*.apk)
 Android command-line tools	
 Android needs the app and a game pack made from your disc on this computer.	
 Android phones and tablets	
+Android's time limit for background work was reached. Open the app and press Continue.	
+Android's time limit for background work was reached. Open the app and press Continue: it goes on from where it was.	
 Anims	
+Another mod replaces all its files: {1}. To use this one, let it load later.	
+Another pack	
 Another pack format	
 Another update may be running. Try again later, or use "Install in a terminal".	
 Antivirus or cloud sync often causes this. Build again, or move the folder.	
@@ -88,11 +105,9 @@ App
 Apple's Command Line Tools aren't installed	
 Applies at the next start	
 Applies the next time the game starts.	
-Archives put here are installed when the game starts, or press "{0}".	
+Archives and folders put here are installed when the game starts, or press "{0}".	
 As a .psu file	
 As a zip (the save folder)	
-Asks for script access	
-Attach the zip to your message yourself.	
 Audio	
 Author unknown	
 Automatic	
@@ -103,6 +118,7 @@ BUILD TOOLS FOR ANDROID
 Back	
 Back to how it was before	
 Back to the disc	
+Back to the game	
 Back up now	
 Back up the key	
 Back up the key to	
@@ -112,17 +128,20 @@ Backing up your saves
 Backing up your signing key	
 Because {0}.	
 Best at 60 FPS or more. 3x and 4x need an RTX 50 card.	
+Beta	
+Beta: a new translation that may have mistakes. Found one? Open the issue page and name the text.	
 Boot log	
 Boot logs folder	
 Both have {0} of the same file names. Higher priority wins.	
 Bring the game pack from your computer and choose it here.	
 Bug capture	
-Bug captures (F9)	
+Bug captures	
 Bug captures ({0})	
 Bugs {0}	
 Build again	
 Build again so it matches this computer's processor.	
 Build again to check for DLSS.	
+Build anyway	
 Build folder	
 Build folder changed: {0}	
 Build for iPhone / iPad	
@@ -139,6 +158,7 @@ Build the game again to add DLSS.
 Build the game in Setup first, then come back.	
 Build the release APK	
 Build tools	
+Build with Vulkan	
 Building	
 Building GTA: San Andreas	
 Building for iPhone / iPad	
@@ -151,8 +171,8 @@ Builds much faster, but the game runs a bit slower.
 Builds the Android app.	
 Builds the app from your disc and signs it with your Apple ID.	
 Built from this version ({0}). Press Play.	
-Built from your own disc to run on this computer	
-Built from your own disc to run on this device	
+Built from your disc with Xcode. Don't share it.	
+Built from your own disc	
 Built here: {0}	
 Built just now	
 Built yesterday	
@@ -179,9 +199,11 @@ CONNECT YOUR PHONE
 CUT OFF	
 Can't build there	
 Can't copy: {0}	
-Can't run here	
+Can't open it: {0}	
+Can't reach RetroAchievements. Check your connection.	
 Cancel	
 Cars	
+Cars, characters, weapons, menus, sounds and map fixes.	
 Category	
 Change build folder	
 Change folder	
@@ -193,9 +215,10 @@ Check all
 Check for updates	
 Check now	
 Check the cable and choose File transfer on the phone.	
+Check the file	
+Check the free space	
 Check your computer's clock and time zone, then build again.	
 Check your internet connection and try again.	
-Checked each time the launcher starts.	
 Checked.	
 Checking	
 Checking Xcode, signing and the device	
@@ -211,8 +234,7 @@ Checking this copy...
 Checking your disc.	
 Checking your setup failed	
 Checking...	
-Checks GitHub once a day and sends nothing about you. Nothing is installed.	
-Checks GitHub once a day and sends nothing about you. Updates only install when you press Update.	
+Checks GitHub once a day. Nothing about you is sent.	
 Choose Build for iPhone / iPad first.	
 Choose DLSS as the upscaler to use it.	
 Choose File transfer on the phone, then try again.	
@@ -220,6 +242,7 @@ Choose Lossless.dll...
 Choose Vulkan as the renderer: DLSS runs on Vulkan only.	
 Choose a connected iPhone or iPad instead.	
 Choose a disc image	
+Choose a file...	
 Choose a folder...	
 Choose a game pack	
 Choose a real iPhone or iPad for the app.	
@@ -233,11 +256,14 @@ Choose the .sapack file the launcher made on your computer.
 Choose the APK file	
 Choose the Android app (APK)	
 Choose the data folder	
+Choose the downloaded .zip	
+Choose the file	
 Choose the game pack	
 Choose the game pack first.	
 Choose the pack	
 Choose the phone to use below.	
 Choose the save folder (or the memory card folder)	
+Choose the unpacked pack's folder	
 Choose the whole disc image (.iso), not just SLUS_209.46.	
 Choose where to build the game	
 Choose where to send the report.	
@@ -247,13 +273,13 @@ Choose your Lossless.dll
 Choose your disc	
 Choose your disc again on the Disc step.	
 Choose your disc first.	
-Choose your disc first. The pack is made from it.	
-Choose your disc first: it is the file that is copied.	
 Choose your disc image first	
 Choose your disc, then build again.	
 Choose your own PS2 disc image of GTA: San Andreas (USA, v1.03).	
 Choose your team in Xcode > Settings > Accounts, then check again.	
+Choosing Vulkan needs a new build (a few minutes).	
 Chosen and checked	
+Cleaning up	
 Clear	
 Clear filters	
 Close	
@@ -280,15 +306,15 @@ Connected and allowed: {0}, Android {1}
 Contents	
 Continue	
 Continue setup	
-Convert the .chd to .iso first: chdman extractdvd -i game.chd -o game.iso	
-Convert this {0} image to .iso first. Renaming a .bin to .iso often works.	
+Convert the .chd to .iso on a computer first with chdman (it comes with MAME): chdman extractdvd -i game.chd -o game.iso	
+Convert this {0} image to .iso on a computer first (for example with AnyBurn or ImgBurn).	
 Copied	
 Copied to {0}	
 Copied to {0}.	
+Copied.	
 Copied. Paste it into your bug report.	
 Copied: version, system, GPU and the last error. No names.	
 Copies the disc ({0}) into the data folder ({1} free). The original stays.	
-Copies your 4.5 GB disc to the device. If you stop halfway, the game can't read it until you copy it again.	
 Copies your disc ({0}) to the device. It needs that much free space.	
 Copies {0} of your data to {1} ({2} free). Nothing is deleted.	
 Copy	
@@ -308,6 +334,7 @@ Copy the disc
 Copy the disc now	
 Copy the disc to the data folder	
 Copy the disc to the device over the cable (advanced)	
+Copy the name to search for	
 Copy the path	
 Copy to .iso...	
 Copy to a folder	
@@ -331,6 +358,7 @@ Couldn't open the share sheet. The report is still in its folder.
 Couldn't reach the clipboard.	
 Couldn't read the pack	
 Couldn't save the choice. Is sa.ini read-only?	
+Couldn't save the copy. Free some space and try again.	
 Couldn't start the report.	
 Couldn't store the pack	
 Couldn't write the file to the languages folder.	
@@ -345,9 +373,6 @@ Create the provisioning profile...
 Create your signing key first.	
 Creating the app's provisioning profile	
 Creating your signing key	
-Ctrl+Shift+F8 in the game takes a screenshot	
-D3D11 (default)	
-D3D11 is the default on Windows. DLSS needs Vulkan.	
 DEBUG	
 DEFAULT	
 DEVELOPER MODE	
@@ -363,7 +388,7 @@ Dark
 Data	
 Data folder	
 Debug overlay	
-Decompress this {0} file to .iso first.	
+Decompress this {0} file to .iso on a computer first with maxcso: maxcso --decompress game{0} -o game.iso	
 Delete	
 Delete the old copy	
 Delete the profile {0}? The mods are not changed.	
@@ -382,6 +407,8 @@ Developer Mode is off on the device
 Device	
 Device and system	
 Device check	
+Direct3D 11 (recommended)	
+Direct3D 11: works on every PC.	
 Disable all	
 Disc	
 Disc image (*.iso)	
@@ -389,6 +416,7 @@ Disc verified: {0}
 Dismiss	
 Display name	
 Do it by hand	
+Does not work	
 Doesn't match	
 Done	
 Done here. Continue on the phone.	
@@ -396,15 +424,16 @@ Done in {0}.
 Done in {0}. The game is ready.	
 Done. It applies at the next start.	
 Download and build	
+Download it	
 Download the newest APK to update the app.	
 Download the newest release and install it as you did before. Your saves, mods and settings stay.	
+Download: {0}	
 Downloading the new source	
 Downloading the programs that build the game.	
 Downloads	
 Downloads NVIDIA Streamline {0} ({1} MB) from {2} and copies its DLLs next to the game.	
 Downloads blocked? Install manually	
 Downloads blocked? Save these files in a browser and put them in the folders shown.	
-Downloads failing? Manual setup lists every file you need.	
 Downloads the missing Android build tools into this app's folder. You accept Google's licence first.	
 Drop .zip, .7z, .rar files, folders or mod files here	
 Drop to install	
@@ -412,12 +441,14 @@ Drop to use it
 Drop your .iso here	
 ELF ONLY	
 Each press shows the next page: performance, target, info, boxes	
+Each setting is in the game: F2 > Graphics.	
 Earlier	
 Edit name, category and note	
 Edit {0}	
 Edited by you	
 Empty: the mod's own name	
 Enable all	
+Everything else	
 Everything is ready	
 Experimental. PC plugins (.asi, .dll) don't run.	
 Export	
@@ -439,10 +470,11 @@ Exported {0}
 Exporting a save	
 Exporting your saves	
 Exporting your saves as a memory card image	
-Extract the .iso from this archive first.	
+Extract the .iso from this archive first (7-Zip on Windows, the Archive Utility on a Mac, unzip or 7z on Linux).	
 FFmpeg 7.1 (prebuilt, Windows)	
 FFmpeg 7.1.2 (source, macOS)	
 FRAME GENERATION (LOSSLESS SCALING)	
+Faster, but the phone gets hotter. Android still slows it down by itself. Out of its case it stays cooler.	
 Fastest	
 File found, not checked yet	
 File not found	
@@ -452,8 +484,10 @@ Files
 Files are missing from {0} ({1}). Update the folder or build the launcher again.	
 Filters	
 Fingerprint {0}	
+Finish	
 First it downloads the build tools: about {0} MB from {1} (Termux, a free software project). Mobile data may cost money.	
 Folder	
+Folder above	
 Folder: {0}. Only the name shown here changes.	
 Follows your system (now dark).	
 Follows your system (now light).	
@@ -464,6 +498,7 @@ Free some space (a build needs about 3 GB), then build again.
 Free some space and try again.	
 Free some space on the computer or phone, then try again.	
 Free space	
+Free tools that build the game from your disc.	
 From the readme: {0}	
 From your languages folder	
 GPU driver	
@@ -486,6 +521,7 @@ Game status and a problem report
 Get DLSS files...	
 Get Git	
 Get the newest release by hand if GitHub is blocked.	
+Get the update	
 Getting the DLSS files	
 Getting the DLSS files...	
 Getting the compiler ready.	
@@ -500,13 +536,15 @@ Gradle 8.14.3
 Gradle and the Android tools run on Java 17.	
 Graphics, sound and controls are in the game's pause menu.	
 Graphics, sound and controls are in the game: press F2.	
+HD textures for the whole map.	
 Have the file? Install manually	
 Heads up	
 Help	
 Hide	
 Hide details	
 Hide the readme	
-How a smaller picture is scaled up. DLSS needs a game restart.	
+Home folder	
+How a smaller picture is scaled up.	
 How a smaller picture is scaled up. MetalFX temporal is sharpest.	
 I accept: install	
 IMPORT AND EXPORT	
@@ -516,8 +554,8 @@ IPHONE AND IPAD
 If downloads are blocked, you can save the files by hand.	
 If frame rate drops, set Render resolution to 67 % in the game (F2 > Display).	
 If something fails, make a report from the Logs page.	
+If you stop halfway, the game can't read the disc until you copy it again.	
 Import a PS2 or PC save	
-Import a PS2 or PC save: a save file, .psu or .max file, .zip or memory card image, or a save folder. Your saves are backed up first and never overwritten.	
 Import a save folder	
 Import from the imports folder	
 Import mod names and profiles	
@@ -539,6 +577,7 @@ Inbox
 Inbox folder	
 Include my saves	
 Include pre-releases	
+Include {0}	
 Insert the disc. It's copied to a 4.5 GB .iso.	
 Install	
 Install Apple's Command Line Tools or Xcode, then check again.	
@@ -569,10 +608,11 @@ Install the Command Line Tools
 Install the app and pack on {0}? Your saves stay.	
 Install the app first and open it once, then copy the pack.	
 Install without a checksum	
-Install, inbox, profiles, boot log	
 Installed	
 Installed on the device	
 Installed on the phone. Open the app there.	
+Installed, switched off	
+Installed, {0} of {1} on	
 Installed. Do these once on the device.	
 Installed. Open the app on your phone.	
 Installed. Opening it on the device...	
@@ -587,27 +627,50 @@ Installing {0}
 Installing {0} mods	
 Installs the app and copies the game pack. Saves on the phone stay.	
 Interface	
+It can't be read. Download it again, or choose the unpacked folder.	
 It didn't end the usual way.	
-It may not unpack here. A .zip always works.	
+It does not look like this pack. It will be installed like any other mod.	
+It has logs and settings, no game files or saves. You send it yourself.	
+It is bigger than one install may be.	
+It is still packed: {1}. Unpack it and install what is inside.	
 It needs a 64-bit phone with Android 10 and Vulkan 1.3.	
+It needs another mod that is missing or off: {1}.	
 It returns when the game ends	
 It runs	
 It was moved or deleted. Back up again.	
+It was not installed.	
 It will be about {0}.	
+It works in part. Files the game can't use: {0}, for example {1}.	
+It works in part. Its archive of the whole game's files is left out: {1}.	
+It works in part. Scripts that stopped: {0}, for example {1}.	
+It works. Files left out: {0}, for example {1}.	
+It works. Files that another mod replaces: {0} ({1}).	
+It works. It is only a settings page.	
+It works. Its PC plug-in is left out: {1}.	
+Its mods move to the mods-removed folder. Delete that folder to free the space.	
 Its name, e.g. Português (empty: the slot's name)	
+Its script needs the PC game and can't run here: {1}.	
+Its script ran for a while and then stopped: {1}.	
+Its script stopped. It needs script access: {1}.	
+Its scripts start when you pick them in the CLEO tab.	
+Its scripts start when you play. Load a game to see if they work.	
 Java 17 (Eclipse Temurin JDK)	
 Java, the Android SDK and NDK are installed	
 Joining the pieces into your game pack.	
 KEYS	
 Keep	
 Keep a backup of your key on another drive.	
+Keep a copy for a new phone or a reinstall. It's made from your disc: don't share it online.	
 Keep going	
+Keep going when warm	
 Keep it running	
 Keep the device unlocked and plugged in.	
 Keep the launcher open	
 Keys	
+Keys you changed	
 LIBRARIES THE BUILD COMPILES	
 LOGS	
+LOOK	
 LOSES	
 Language	
 Language added. Choose it above.	
@@ -615,10 +678,11 @@ Languages folder (you can also copy FRENCH.GXT, GERMAN.GXT and so on here):
 Last check	
 Last problem	
 Last report	
+Last updated {0}.	
 Later	
 Latest main	
 Latest main needs the main branch checked out.	
-Less delay from input to picture on an NVIDIA RTX card. Frame generation turns it on by itself. Needs a game restart.	
+Less input delay on an NVIDIA RTX card. Frame generation turns it on by itself.	
 Libraries	
 Light	
 Listing backups	
@@ -628,11 +692,13 @@ Loading...
 Loads later: it wins over the mods before it	
 Loads sooner: the mods after it win over it	
 Location	
+Locked	
 Log copied, without your name or device ids.	
 Logs	
 Logs, screenshots and notes in one zip	
 Look again	
 Look for the phone	
+Look in Downloads	
 Looking for discs	
 Looking for iPhones and iPads	
 Looking for the phone	
@@ -649,6 +715,7 @@ MENUS
 Made	
 Made for another version	
 Made for another version of the app. Prepare it again.	
+Made for newer phones	
 Made from another disc	
 Made from your own disc. Nothing is uploaded.	
 Made once from your disc. It takes a while. Never share it.	
@@ -677,40 +744,52 @@ Missing tools? Run xcode-select --install.
 Missing: {0}	
 Mobile	
 Mod names and profiles (*.json)	
+Mod pack (*.zip, *.7z, *.rar)	
+Mod packs	
+Mod {0} of {1}	
 Models	
 Mods	
-Mods (*.zip, *.dff, *.txd, *.ide, *.dat, *.cfg, *.ifp, *.col, *.lua)	
+Mods (*.zip, *.7z, *.rar, *.dff, *.txd, *.ide, *.dat, *.cfg, *.ifp, *.col, *.lua)	
 Mods folder	
 Mods guide	
 Mods list	
 More than one .gxt file in that folder: choose the file itself.	
 More than one device is connected	
+Motion blur, heat haze, glow and rain grain, as on the PS2.	
 Move my data to the data folder	
 Move the folder to a short path like C:\\Games\\SA.	
 Moves the mod to mods-removed. Nothing is deleted.	
 Moving {0}	
+My own	
 My saves (memory card)	
 NEEDS AN UPDATE	
 NEEDS SCRIPT ACCESS	
 NEW	
+NO GAME FILES	
 NOT AN ISO	
 NOT BUILT YET	
 NOT FOUND	
 NOT SUPPORTED	
+NOT TRIED YET	
 NOT USABLE	
 NVIDIA DLSS (OPTIONAL, RTX GPUS)	
 NVIDIA RTX found	
 NVIDIA Reflex	
 NVIDIA Streamline SDK 2.14.16 (DLSS, optional, Windows)	
+Needed	
 Needed on Linux	
 Needed on Windows	
 Needed on macOS	
 Needed to build the game	
+Needs Lossless.dll from your own copy of Lossless Scaling.	
+Needs a new build (a few minutes)	
 Needs about 1 to 3 GB.	
 Needs an NVIDIA RTX GPU	
 Needs an update	
 Needs installing	
 Needs the Vulkan renderer	
+Needs {0} of memory.	
+New in {0}	
 New profile	
 Newest first. Everything stays on this computer.	
 Next	
@@ -724,20 +803,27 @@ No DVD drive found on this computer.
 No Lossless.dll chosen yet.	
 No San Andreas .iso found yet.	
 No USB? Copy both files to the phone and import the pack in the app.	
+No Vulkan driver was found on this PC. The game starts with Direct3D 11.	
+No account?	
+No achievements to show.	
 No backups yet	
+No blur, haze, glow or grain. Sharper textures and a longer view.	
 No boot logs yet. Each game start writes one.	
 No conflicts. None of your mods replace the same file.	
-No crash, freeze or F9 capture is saved.	
+No crash, freeze or bug capture is saved.	
 No default profile	
 No disc image yet	
 No end recorded	
+No extra lights at night.	
+No file with its name in Downloads.	
+No folders in here.	
 No game pack yet	
 No game run is saved on this device yet.	
 No graphics card was found.	
 No internet. Check it, then press Continue: what arrived is kept.	
 No memory card yet	
 No mod matches your search.	
-No mods yet. Drop a .zip here or press Install files.	
+No mods yet. Drop a .zip / .7z / .rar here or press Install files.	
 No mods yet. Press Install files and choose a .zip.	
 No password prompt could be shown	
 No phone found. Connect it by USB with USB debugging on.	
@@ -745,20 +831,22 @@ No phone found. Connect it with a cable.
 No phone is connected yet.	
 No phone or tablet found	
 No pictures yet	
-No profile yet. Save the current settings to make one.	
+No profile yet.	
 No provisioning profile for this app	
 No recording	
-No recordings yet. F12 in the game records the screen and the sound.	
+No recordings yet. In the game, {0} records the screen and the sound.	
 No release has been published yet	
-No screenshots yet. Press F8 in the game to take one.	
+No screenshots yet. In the game, {0} takes one.	
 No script mods.	
 No signing key yet	
 No text file yet: add one below	
 None chosen.	
 None found. Connect it with a cable.	
+None of its files fit this game. It is for a PC plug-in or another game.	
 None yet	
 None yet.	
 None yet: save the mods that are on now as a profile.	
+None. A mod's keys are changed in the game: F5 > Mods > {0} > Keys.	
 Not a game pack	
 Not an .iso	
 Not available in this mode.	
@@ -770,29 +858,38 @@ Not chosen yet.
 Not enough free space	
 Not enough space: free {0} GB, then press Continue.	
 Not in it:	
+Not installed	
 Not installed from here yet	
-Not installed: this device can't unpack it.	
 Not installed: {0}	
 Not known yet	
+Not made yet.	
 Not made yet. This takes a while, once.	
+Not needed so far	
 Not now	
-Not supported	
+Not signed in.	
 Not the right disc	
+Not tried on this kind of computer yet.	
+Not tried yet	
 Not written yet: {0}	
 Not yet, see above	
 Note	
 Nothing has run in the launcher yet.	
 Nothing has run yet.	
 Nothing here is required on this system	
+Nothing in it is a mod this game can use.	
 Nothing leaves this device unless you send it	
+Nothing locked: everything is unlocked.	
+Nothing of it shows, so it is switched off.	
 Nothing of this kind yet.	
 Nothing the game loads	
 Nothing to build	
+Nothing to choose in this folder.	
 Nothing to open yet: install the app first.	
 Nothing to share: the file is gone.	
+Nothing unlocked yet.	
 Nothing was changed. If it keeps happening, tell us on GitHub.	
 Nothing was changed. The log says why.	
-Nothing yet. In the game, press F8 for a screenshot or F12 for a video.	
+Nothing yet. In the game, {0} takes a screenshot and {1} records a video.	
 Nothing yet. Save in the game and it shows up here.	
 Nothing yet: {0}	
 Now on version {0}. Use "Update the build" on Home.	
@@ -801,10 +898,16 @@ OK
 OLD PACK	
 ON THE CARD	
 Off	
+Off: nothing is sent.	
+Offline. Showing the list from {0}.	
+Offline. The list is not on this device yet.	
 On	
 On + Boost	
+On a computer it takes minutes: make the pack there and choose the file.	
 On the device, trust your Apple ID in Settings > General > VPN & Device Management.	
+On the disk: {0}	
 On the phone, tap Allow for USB debugging, then try again.	
+One low-end phone ran it at about 5 frames per second. You can still go on.	
 One zip with logs, settings and any crash report. No disc or mod files, no user name. You send it yourself.	
 Only GTA: San Andreas PS2 USA v1.03 works.	
 Only for DLSS in the Windows game. NVIDIA's licences are inside the download.	
@@ -813,11 +916,18 @@ Only for building the Android app
 Only for building the Android app (optional)	
 Only for save problems. It holds your progress.	
 Only for save problems: the card holds your progress.	
+Only for the Vulkan renderer on Windows	
 Only for the iPhone / iPad app	
+Only if you choose Vulkan as the renderer (Settings > Graphics). Direct3D 11 does not need it.	
 Only needed if this computer doesn't have it.	
+Only {0} GB is free here and the build needs about 2.5 GB, so it will probably stop. Free some space first.	
 Only {0} MB free: saving may fail.	
+Only {0} MB of memory is free, so the build will run one compile at a time and take much longer. Closing other apps helps.	
+Only {0} MB of memory is free. The biggest compile of the build needed 640 MB on a phone, so Android will probably stop it. Close other apps first.	
+Only {0} is free.	
 Only {0} of {1} frame generation files are there. Download the DLSS files again.	
 Open	
+Open Achievements	
 Open NVIDIA's licence	
 Open Setup	
 Open Xcode and accept its licence, then try again.	
@@ -825,8 +935,10 @@ Open folder
 Open in Explorer	
 Open page	
 Open the Logs page	
+Open the Media page	
 Open the app on the device	
 Open the app on the phone	
+Open the author's page	
 Open the backups folder	
 Open the folder	
 Open the guide	
@@ -835,6 +947,7 @@ Open the log
 Open the log to see what the phone said, then try again.	
 Open the log to see why, or make a report to get help.	
 Open the log to see why. Nothing was changed on an existing key.	
+Open the mod's page	
 Open the page on the phone, install the newest .apk and choose Update. Your data stays.	
 Open the release page	
 Open these logs	
@@ -847,9 +960,14 @@ Optional: get the DLSS files before the build
 Or a new category	
 Or click to choose it, or copy it from a DVD.	
 Or click to choose it.	
+Or drop it on this window.	
 Other	
 Overview	
+PARTLY	
 PC memory	
+PC plug-ins (.asi)	
+PC programs cannot run here	
+PC-like	
 PHOTO	
 PROFILES	
 PS2 disc image (*.iso)	
@@ -857,7 +975,12 @@ Pack
 Pack for another game	
 Pack has no description	
 Packages the build needs are missing	
+Parts that are off	
+Parts to look at	
+Password	
 Path copied	
+Pause	
+Paused by you. Nothing is lost.	
 Paused: the phone is hot. It goes on by itself once it cools.	
 Peds / Skins	
 Peds / skins	
@@ -869,8 +992,10 @@ Photos (camera)
 Photos ({0})	
 Photos {0}	
 Pick another drive if space is tight.	
+Picture shape, resolution and frame rate stay the same.	
 Play	
-Player, vehicles, teleport, mods and more (also Insert)	
+Played {0}	
+Player, vehicles, teleport, mods and more (also Insert; can be turned off in F2)	
 Playing  ·  {0}	
 Plays the game's movies and radio.	
 Prepare game pack	
@@ -888,6 +1013,7 @@ Press again to stop
 Press again: go back (the launcher restarts)	
 Priority {0}	
 Priority {0}  ·  position {1} of {2}	
+Privacy	
 Processor	
 Processor too old	
 Profile	
@@ -896,11 +1022,11 @@ Profile switched ({0} changes).
 Profile {0} deleted	
 Profile {0} saved	
 Profile {0} saved: the mods that are on now	
-Published releases only (the default).	
 Put it in the report	
 Put it in: {0}	
 Put the file here without unpacking it, run python tools/deps.py streamline, then build with DLSS (docs/UPSCALING.md).	
 Put the file in this folder without unpacking it.	
+Put the mods in place	
 Put your .iso on the device (AirDrop, iCloud Drive or Files). The app asks for it.	
 Python 3 wasn't found. Install Apple's Command Line Tools (xcode-select --install).	
 Python 3 wasn't found. Install Python from python.org and tick "Add python.exe to PATH".	
@@ -912,8 +1038,9 @@ Quit the game first: it keeps the memory card open.
 Quit the game to change it.	
 Quit the game to restore a backup.	
 RECORDINGS	
+RENDERER	
+REPLACED	
 REPORT A PROBLEM	
-Rather use a computer? Make the pack there and choose the file.	
 Read NVIDIA's DLSS licence	
 Read Streamline's licence	
 Read the licence	
@@ -928,11 +1055,11 @@ Ready: {0}
 Ready: {0} MB	
 Really delete it? This can't be undone.	
 Really remove it?	
-Rebuilds and updates never touch your saves.	
+Recognised: {0}	
 Recompiler log	
 Recompiling the game failed	
 Record video	
-Recordings (F12)	
+Recordings	
 Reduce motion	
 Refresh	
 Release page	
@@ -941,12 +1068,14 @@ Remembering the device
 Remembering the phone	
 Remove	
 Remove the copy	
+Remove the pack	
 Remove {0}	
 Removing {0}	
 Rename	
 Renamed to {0}	
 Renderer	
 Replace this file with a complete copy, or choose another disc.	
+Replaced: {0} older parts, now in the mods-removed folder.	
 Replaces nothing another mod replaces	
 Replacing the source (your data stays)	
 Report	
@@ -956,7 +1085,8 @@ Report made: {0}
 Report page	
 Report this problem	
 Report zip made: {0}	
-Requested: the game asks you when it starts	
+Reset	
+Reset all keys of this mod	
 Restart it normally, then try again.	
 Restart the phone normally, then look again.	
 Restarting to rebuild the launcher	
@@ -965,9 +1095,13 @@ Restore the latest settings backup
 Restore this backup?	
 Restored {0}	
 Restoring your saves	
+RetroAchievements	
+RetroAchievements did not accept this account.	
+RetroAchievements is having trouble right now. Try again later.	
 Revoke script access	
 Revoking script access for {0}	
 Rewriting the game's PS2 code so this phone can build it.	
+RoSA Project Evolved is by Jéssica Natália (Firefly).	
 Run logs	
 Run xcode-select --install to get Apple's Command Line Tools, then restart the launcher.	
 SCREENSHOT	
@@ -982,11 +1116,15 @@ STEP {0} OF {1}
 STOPPED	
 Same as the system	
 Save	
+Save a copy	
 Save as: {0}  ({1})	
 Save current settings as {0}	
+Save here	
 Save profile	
 Save the disc image as	
 Save the mods that are on	
+Saved in Downloads: {0}	
+Saved with your settings and kept when the mod is updated. The mod's own files are not changed.	
 Saved {0}	
 Saved. It applies the next time the game starts.	
 Saves	
@@ -994,16 +1132,16 @@ Saves and mods
 Saves backed up: {0}	
 Saves restored. The card from before was backed up too.	
 Saves restored. Your previous saves are in a backup too.	
+Saving the copy...	
 Screenshot	
-Screenshots (F8)	
+Screenshots	
 Screenshots ({0})	
-Screenshots, photos, videos and bug captures: open the Media page	
 Script access	
-Script access refused	
 Scripts	
 Scripts / CLEO	
 Search again	
 Search mods	
+See Settings > Device.	
 Set up the Android tools	
 Set up the Android tools (about {0} MB)	
 Set up the Android tools and accept the licences.	
@@ -1035,40 +1173,57 @@ Show the pack
 Show the readme	
 Show the report	
 Shows extra frames between game frames. Lower detail costs less GPU.	
+Sign in	
+Sign in with your RetroAchievements account.	
+Sign out	
+Signed in as {0}.	
+Signed in, but this device could not keep the sign-in safely. Nothing was saved.	
 Signing	
+Signing in...	
 Signing is set up	
 Signing is set up (team {0})	
 Signing isn't set up yet	
 Signing key	
 Size	
 Skip the intro movies	
-Skips the logos and intro video.	
 Slower to build, best for playing.	
 Some files are dated in the future	
 Some of the Android tools are missing	
+Something changed since the last start. Start the game to see if it works.	
 Something went wrong	
 Source folder	
 Source libraries	
 Standard	
 Start again	
 Start building	
+Start the game	
 Started. If it doesn't open, trust your Apple ID in Settings > General > VPN & Device Management.	
 Starting	
+Starting...	
+Status	
 Step by step	
 Stop	
 Stop and close	
 Stop and close?	
+Stop frees the memory too and keeps what is done.	
 Stop game	
 Stop now?	
 Stopped by you. Continue picks up where it was.	
+Stopped. Nothing was installed.	
 Stopped. Start again to pick up where you left off.	
+Stopped. What was half installed is removed; your other mods are as they were.	
 Stopping...	
 Story, no HD	
+Streets and buildings only (2021 version).	
+Streets and buildings show in HD.	
 Summary copied: version, system, last run. No names.	
+Switch the pack off	
+Switch the pack on	
 Switch to it	
 Switch to the profile? {0} mod changes.	
 Switch to the profile? {0} mods change.	
 Switch to {0}	
+Switched off: {0}	
 Switched to {0}	
 System	
 TASK LOGS	
@@ -1080,6 +1235,8 @@ THE REPORT
 Tags	
 Tags (a comma between them)	
 Taken care of	
+Takes {0} and {1} to spare. Only {2} is free.	
+Takes {0}. Free: {1}.	
 Tap a mod to see what it changes.	
 Tap the ones that show the problem.	
 Task logs	
@@ -1107,6 +1264,7 @@ The Android tools are missing. Set them up first.
 The C++ Clang tools are missing	
 The C++ compiler for the Windows game.	
 The Command Line Tools didn't install	
+The Interaction Menu works (backslash key or D-pad down). RadarZoom, Reload Mod, Amazing Screenshot and the tram scripts do not.	
 The USA disc is English only. For other languages, add your own text file.	
 The address is copied.	
 The app	
@@ -1116,7 +1274,6 @@ The app and the pack don't fit together
 The app asks for your disc, so put the .iso in the phone's Downloads first.	
 The app has no folder on the phone yet	
 The app is built	
-The app is built from your disc with Xcode, on a Mac. Don't share it.	
 The app is starting on the phone.	
 The app isn't built yet	
 The build did not finish. Continue tries again from this step.	
@@ -1124,6 +1281,7 @@ The build failed
 The build folder already there will be reused.	
 The build tools are installed.	
 The build tools did not arrive in one piece. Press Continue to try again.	
+The built game, settings, saves, mods and logs.	
 The check didn't finish. Try again.	
 The checks gave no answer.	
 The compiler is being updated on the server. Press Continue later.	
@@ -1137,21 +1295,24 @@ The disc image can't be opened. Choose it again.
 The disc image is gone	
 The disc is copied to the data folder.	
 The disc is on the device.	
-The disc isn't in the app. Choose it there from Files or a USB drive.	
 The download doesn't match its checksum	
 The download failed	
 The download is checked against the release's checksum.	
-The download is checked first, and the previous version is kept so you can go back.	
 The download isn't safe to use. Nothing was changed.	
 The download was refused	
 The drive is full	
+The file holds a path that could write outside the mods folder, so nothing was installed. Get the file again from the author.	
+The file is damaged or cut off (maybe the download did not finish). Download it again and choose it again.	
 The file is gone.	
+The first build adds Vulkan: a few more downloads and a few more minutes.	
 The first build downloads some libraries. Check your connection and try again.	
 The first build takes longest. A stopped build resumes.	
 The folder is open and the file's path is copied.	
 The folder is open.	
 The folder's path is copied.	
 The frames around the press and the game's state	
+The game can become slow or close by itself.	
+The game can't read this kind of file: {1}.	
 The game can't run on this phone	
 The game couldn't read the disc image. Was it moved, or is its drive gone?	
 The game couldn't start graphics or sound.	
@@ -1161,48 +1322,52 @@ The game didn't close normally. It may have hung or been killed.
 The game didn't start.	
 The game found no disc image. Choose your disc again.	
 The game froze (report {0})	
+The game has not loaded this mod yet. Start the game to see if it works.	
 The game hasn't saved anything yet. Play and save first.	
 The game is built again there. Settings and disc come along.	
-The game is built on this computer with free tools. The game itself is never downloaded.	
 The game is running	
 The game is running. Change these after you quit it.	
+The game is running. Change this in the game: F2 > Graphics.	
 The game is running. Changes apply the next time it starts.	
+The game may be very slow on this phone	
 The game needs a newer processor (SSE4.2 or Apple Silicon).	
 The game pack	
 The game pack is ready. Press Play.	
 The game starts with DLSS.	
+The game stopped on an instruction this phone's processor doesn't have. Update the app and try again. If it stops the same way, make a report from the Logs page.	
 The game stopped unexpectedly	
 The game stopped with an error (code {0}). The log has the details.	
+The game uses everything that matters in it.	
 The game was stopped from outside (signal {0}).	
 The game will be built in the new folder. You can then delete {0}	
 The game's code is out of date	
 The game's code isn't ready yet	
 The game's last run	
 The game's options: display, controls, sound	
-The game's own choice (its Menu > Language)	
 The highlighted button (Play, Build...)	
 The iPhone / iPad app is built and signed with Xcode, on a Mac.	
 The iPhone / iPad step failed	
 The iPhone / iPad's log	
 The image is incomplete ({0} of {1}). Copy the whole file again.	
-The inbox	
 The inbox is empty.	
+The install stopped.	
 The key was copied. Keep that copy safe and private: {0}	
 The language of the game's text	
 The launcher and recompiled code. Move the whole folder to move it.	
 The launcher can't open that page.	
 The launcher couldn't restart itself	
-The launcher's scripts and the source code.	
 The licences couldn't be accepted	
+The link is under DOWNLOAD, far down the page.	
+The list comes from RetroAchievements when you open this page.	
+The list of packs is missing.	
 The log of the running task	
 The macOS version of the game is for Apple Silicon Macs (M1 and newer).	
 The names of your mods only, never their files.	
 The new name	
 The new version didn't build, so the previous one is back.	
-The newest 20 logs are kept. Send one when something fails.	
+The newest 20 are kept.	
 The newest commit has no checksum to check against.	
 The newest commit may be unfinished. It's meant for testers.	
-The newest commit of the main branch (for testers)	
 The newest game run	
 The newest launcher task	
 The newest task logs are on the Logs page.	
@@ -1210,7 +1375,6 @@ The newest {0} are shown. Older ones are in the folders above.
 The newest {0} game runs	
 The newest {0} launcher tasks	
 The newest: {0}	
-The next build adds Vulkan.	
 The old version is still in place. Close anything using the folder and try again.	
 The pack can't be used	
 The pack didn't arrive whole	
@@ -1234,34 +1398,42 @@ The phone's log
 The previous version ({0}) is kept beside this one.	
 The readme is long. Only the start is shown.	
 The recording is a separate file.	
-The report has logs and settings, never game files or saves. Nothing is sent for you.	
 The report is gone. Make it again.	
-The report is ready. No game files or saves.	
+The report is ready.	
 The same as pressing A on the mod in the game's mod manager. Applies at the next start.	
 The signing key step failed	
 The source changed since the last build	
 The source couldn't be replaced	
+The switch turns the whole pack off. On again, the mods that were on come back.	
 The task	
 The window as you see it, in Media	
+There are only PC plug-ins in it. They can't run here.	
 There is already a profile with that name.	
 There is no game pack yet	
 There is no game pack yet.	
 There is no release APK yet: build it first.	
 There is nothing to put here on this device.	
+There is only a readme or pictures in it.	
 There's no Desktop folder.	
 These are NVIDIA's files, under NVIDIA's licences. Download only if you accept them.	
+They only run in the PC game.	
+They turn off for the session when you use cheats, the trainer, the tuning garage, a CLEO script, or a data or Lua mod that changes the game.	
 This Mac has an Intel processor	
 This PC has: {0}. FSR 1 works on every card.	
 This app includes its source. Install the new release instead.	
 This build doesn't include DLSS	
 This computer can't build yet	
 This computer can't build yet: {0}	
+This computer has {0}.	
 This computer may not use the phone	
+This copy came from a download: the first update installs the newest main.	
 This copy can't be updated from here	
 This device can't start the game from here yet.	
+This device has {0}.	
 This disc is {0} ({1}). You need the PS2 USA version, v1.03.	
 This file can't be deleted from here.	
 This file isn't in the app's folder, so delete it yourself.	
+This folder can't be opened.	
 This folder is read-only.	
 This git folder is updated with git.	
 This installs Google's Android tools into this app's folder. It means accepting Google's licences.	
@@ -1272,24 +1444,35 @@ This isn't a PS2 game disc (no SYSTEM.CNF).
 This isn't a disc image (.iso) or a PS2 executable.	
 This isn't a readable ISO image ({0}).	
 This isn't the right disc	
-This may not unpack here	
+This mod is switched off.	
 This one is an emulator, not a real phone.	
 This pack is from another version. Prepare it again with a matching launcher.	
+This pack was made for phones with a newer processor than this one, and would crash it. Make it again with this version of the app, then choose it.	
+This pack works with this version of the app: press Play. A newer pack has the latest changes to the game's recompiled code. Making it takes hours on a phone, so do it when it suits you; nothing asks again.	
+This phone can't run the game as it is	
 This phone can't run the game. See Settings > Device.	
 This processor is too old for the game	
 This release has no notes.	
 This release lists no checksum	
 This release lists no checksum, so the download can't be checked.	
 This takes a while	
+This version of the app needs a newer pack. Make it again with this version, then choose it.	
+This version of the game isn't supported by RetroAchievements.	
 This window comes back when the game ends.	
+This {0} file is a plain disc image. Rename it, or a copy, to end in .iso and choose that.	
+This {0} file is not a plain disc image. Convert it to .iso on a computer (for example with bchunk, AnyBurn or ImgBurn), or make an .iso from your disc again.	
+This {0} image has raw 2352-byte sectors, so renaming it does not work. Convert it to .iso on a computer (for example with bchunk, AnyBurn or ImgBurn), or make an .iso from your disc again.	
 Tick "Install without a checksum" to go on anyway.	
+Time played	
 Time so far: {0}	
-To export one save as a zip or a .psu file, use Export on its row below.	
+To install it, have about {0} free: the app copies the file first.	
 To install: {0}	
 To share your build, sign it with your own key. Back the key up and never share it.	
 To update the app, open the address in the phone's browser.	
+Too many tries. Wait a few minutes and try again.	
 Trainer	
 Translate the game	
+Trophies	
 Try "Install packages" again and enter your password.	
 Try again	
 Try again. Check your internet connection and free space.	
@@ -1300,14 +1483,18 @@ Turning every mod on
 Turning off {0}	
 Turning on {0}	
 Turns off animations.	
+Type {0}	
 UI / Textures	
 UP TO DATE	
 UPDATES	
 USA v1.03, verified	
 Undo: {0}	
+Unlock achievements in the game and keep them on your RetroAchievements account.	
 Unlock it and keep it unlocked while installing, then try again.	
 Unlock it and tap Trust on its screen.	
+Unlocked	
 Unofficial, GPL-3.0. Grand Theft Auto belongs to Rockstar Games / Take-Two. No game code or data is included.	
+Unpack and sort	
 Unpack it and move the contents of its inner folder here.	
 Unpacking	
 Unpacking those programs.	
@@ -1320,7 +1507,9 @@ Update Visual Studio
 Update available: {0}	
 Update it (Visual Studio, or Xcode's Command Line Tools).	
 Update it the same way you installed it. Nothing was changed.	
+Update the app to the newest version and try again: older versions were built for newer phones only. If it stops the same way, make a report from the Logs page.	
 Update the build	
+Update the pack	
 Update the selected profile with current settings	
 Update this git folder yourself.	
 Update...	
@@ -1331,6 +1520,7 @@ Updating
 Updating needs the build tools. Install them in Setup first.	
 Updating takes a few minutes: only what changed is rebuilt.	
 Updating with git	
+Updating...	
 Upscaler	
 Use "Install packages" or "Install in a terminal" in Setup.	
 Use "Install the Command Line Tools" in Setup, then check again.	
@@ -1338,21 +1528,23 @@ Use Vulkan
 Use a ready-made APK	
 Use the default	
 Use the selected profile	
+Use this folder	
 Use {0}	
-Uses Lossless.dll from your own copy of Lossless Scaling. Choose it, then turn this on.	
+User name	
 Using {0}	
-V-sync is off while frame generation runs (Vulkan has no V-sync with it). Use a G-Sync or FreeSync display. Turning it on needs a game restart.	
+V-sync is off while it runs: use a G-Sync or FreeSync display.	
 VERIFIED	
 VIDEO	
 Vehicles	
 Version	
 Versions differ. Prepare the pack or rebuild the app.	
-Videos (F12)	
+Videos	
 Videos ({0})	
 Videos {0}	
 View on GitHub	
 Visual Studio has no C++ tools	
 Visual Studio's C++ tools aren't installed	
+Vulkan: for DLSS and frame generation, or when Direct3D 11 gives you trouble.	
 VulkanHeaders vulkan-sdk-1.4.350.1	
 VulkanMemoryAllocator v3.3.0	
 WHAT HAPPENED?	
@@ -1361,18 +1553,24 @@ WHAT'S NEW
 WHEN THE GAME STARTS	
 WHICH PHONE?	
 WINS	
+WORKS	
 Wait a moment and try again.	
 Wait for "{0}" to finish, then drop the mods again.	
 Weapons	
-What F2, F5, F8 ... do in the game	
 What did you do, and what happened?	
-What's new	
+What is sent, and only to retroachievements.org: your user name and password once, to sign in; then a sign-in key (not your password), the game's version, and your unlocks. Nothing is sent while this is off.	
+What the keys do in the game	
+What your save uses (Menu > Language)	
 Where the game goes	
 Wins over {0}	
+Works	
+Works in part	
+Works; a newer pack is available	
 Worth fixing	
 Written from what the mod changes	
 Wrong game version (sha1 {0}). Only an unmodified v1.03 works.	
 Wrong program file (sha1 {0}). Only USA v1.03 works.	
+Wrong user name or password.	
 Xcode	
 Xcode couldn't create the profile	
 Xcode creates the permission to install the app on your device.	
@@ -1385,11 +1583,11 @@ YOUR DATA
 Yes (team {0})	
 Yes, create the profile	
 Yes, install on {0}	
-You can change most of these in the game (F2 > Keyboard & mouse).	
-You can leave the app or turn the screen off.	
+You can change most of these in the game (F2 > Controls).	
+You can go back to the previous version.	
+You can leave the app or turn the screen off. Stop keeps what is done.	
 You can't use that folder	
 You choose it in the app, on the device	
-You choose what goes in: logs, screenshots, a recording, your own words.	
 You have changes in this git folder. Commit them or update with git yourself.	
 You have {0}. Updating rebuilds the launcher. Your disc, saves, mods and settings stay.	
 You haven't accepted Xcode's licence yet	
@@ -1399,7 +1597,6 @@ You need the .iso
 You're up to date	
 Your Apple ID	
 Your Mac	
-Your built game, settings, saves, mods and logs. Your disc stays where it is.	
 Your category	
 Your compiler is too old	
 Your computer	
@@ -1409,15 +1606,22 @@ Your default profile was applied to this install.
 Your disc	
 Your disc has it: never replaced	
 Your disc has this language itself: it is never replaced.	
-Your disc stays on the phone. Takes about an hour: keep the charger in.	
+Your disc stays on the phone. About 15 minutes on the fastest phones, an hour or more on older ones: keep the charger in.	
 Your disc's code is compiled into {0}.	
 Your game and settings are inside the source folder. Copy them to the data folder? Nothing is deleted.	
 Your game code is out of date. Prepare the game pack again.	
-Your game, settings, saves, mods and logs live here.	
+Your game pack has to be made again after this update. That takes hours.	
+Your game pack still works with this update.	
 Your iPhone / iPad	
 Your name, folders and device ids are removed from the text. Check screenshots yourself. Your disc and mod files are never included.	
+Your own graphics settings. Trying a look keeps them.	
 Your phone	
 Your report is ready	
+Your saves on the phone stay.	
+Your sign-in has run out.	
+Your sign-in has run out. Enter your password to sign in again.	
+Your sign-in has run out. Sign in again.	
+Your unlocks count as casual. There is no hardcore mode.	
 Zips here install when the game starts.	
 a European (PAL) release	
 aborted	
@@ -1426,6 +1630,8 @@ about 6 GB
 about {0} left	
 about {0} left in this step	
 adb is missing. It comes with the Android SDK's platform-tools.	
+all off	
+all on	
 an earlier version	
 and {0} more (MANIFEST.txt lists them all)	
 another game	
@@ -1444,6 +1650,7 @@ glslang vulkan-sdk-1.4.350.1
 glslang, built by this project	
 glslang: {0}	
 glslangValidator isn't installed	
+holds too many files for the game	
 iOS builds need a Mac	
 iPhone / iPad	
 iPhone / iPad builds need a Mac	
@@ -1451,7 +1658,7 @@ illegal instruction: built for a newer processor?
 imgui v1.92.7-docking	
 imgui v1.92.7-docking (Android source)	
 installed	
-installs when the game starts	
+just now	
 killed: out of memory?	
 less than a minute left in this step	
 libadrenotools (Android, optional)	
@@ -1464,6 +1671,8 @@ nlohmann/json v3.11.3
 not chosen yet	
 one long step: optimising the whole game	
 rabbitizer 1.14.3	
+rcheevos v12.5.0 (Android source)	
+rcheevos v12.5.0 (RetroAchievements client)	
 ready	
 ready to install	
 sa.ini and launcher.ini, without the disc's path.	
@@ -1474,13 +1683,18 @@ spirv_cross vulkan-sdk-1.4.350.1
 sse2neon v1.9.1	
 sse2neon v1.9.1 (Android source)	
 taking longer than last time	
+the PC game's own files	
+the PC mod loader's own files	
 the build tools are missing	
 toml11 v4.4.0	
+too big to install by itself: press "{0}"	
 under a minute	
 unknown	
 volk vulkan-sdk-1.4.350.1	
 waiting	
 with your memory card	
+with {0}: {1}	
+your choice	
 zlib v1.3.1	
 zlib v1.3.1 (Android source)	
 {0}  ·  iOS {1}	
@@ -1491,44 +1705,62 @@ zlib v1.3.1 (Android source)
 {0} change applies at the next start	
 {0} changes apply at the next start	
 {0} chosen ({1})	
+{0} days ago	
 {0} failed	
 {0} file	
-{0} file: PC plug-ins can't run	
+{0} file the game cannot use	
 {0} files	
-{0} files: PC plug-ins can't run	
+{0} files the game cannot use	
 {0} frames	
 {0} free	
 {0} free on that drive  (a build needs about {1})	
 {0} free on that drive.	
+{0} h ago	
 {0} h {1} min	
 {0} in all	
+{0} in the game takes a screenshot	
 {0} is missing. The copy may be damaged.	
 {0} is ready	
 {0} is still running. Closing stops it, and it can resume later.	
 {0} is the default profile	
-{0} is waiting. Phones and tablets can't unpack every .rar or .7z file. The game tries when you press Play.	
 {0} isn't there. Build the game first.	
 {0} min	
+{0} min ago	
+{0} mod	
+{0} mod installed	
+{0} mods	
+{0} mods installed	
+{0} more on the disk.	
 {0} not installed	
 {0} of 4 NVIDIA DLLs are missing.	
 {0} of {1}	
 {0} of {1} MB	
+{0} of {1} functions built	
 {0} of {1} needed files are in place	
 {0} of {1} on	
 {0} of {1} ready	
 {0} of {1} steps	
+{0} of {1} unlocked, {2} of {3} points, casual	
 {0} on one large file (that's normal)	
+{0} on, {1} off	
 {0} part needs a look	
 {0} parts need a look	
+{0} pts	
 {0} shown	
 {0} so far	
 {0} stopped (exit code {1})	
+{0} thing left out	
 {0} thing to check	
+{0} things left out	
 {0} things to check	
+{0} unlock is waiting to be sent.	
+{0} unlocks are waiting to be sent.	
 {0} waiting in the inbox	
 {0} will replace your memory card. Your current card is backed up first.	
 {0} will stop now. It can resume later.	
-{0} · {1} files. Nothing was uploaded.	
+{0} · {1} files	
+{0}%	
+{0}, {1} points	
 {0}. Attach the zip to your bug report.	
 {0}. Install them below; you'll be asked for your password. Command: {1}	
 {0}. Open Apple's installer below, then check again.	

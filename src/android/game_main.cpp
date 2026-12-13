@@ -13,6 +13,7 @@
 #include "game/sa_diag.h" // noteLogLine
 #include "android/device_status.h"
 #if defined(SA_ANDROID_SPLIT)
+#include "android/https_android.h" // the achievements' HTTPS and token sealing through the app's Java
 #include "android/pack_loader.h"
 #endif
 
@@ -37,7 +38,7 @@ namespace
                 return;
             }
             setenv(name.c_str(), value.c_str(), 1);
-            std::fprintf(stderr, "[android] env.txt: %s=%s\n", name.c_str(), value.c_str());
+            std::fprintf(stderr, "[android] env.txt: %s\n", sa_env::forReport((name + "=" + value).c_str()).c_str()); // without another player's address
         });
     }
 }
@@ -51,6 +52,8 @@ int main(int argc, char *argv[]) // SDL_main.h renames this SDL_main, the symbol
     });
     std::fprintf(stderr, "[android] game start, %d argument(s)%s%s\n", argc - 1, argc > 1 ? ": " : "", argc > 1 ? argv[1] : "");
     loadEnvFile();
+    if (!sa_android_https::installBackends()) // no request is made by this; without it the achievements cannot reach a server
+        std::fprintf(stderr, "[android] achievements: no HTTPS backend (AchievementsHttp.init did not run)\n");
     // no frame shown for a long time: a message with what is known instead of a black screen (device_status.h)
     sa_android::startBlackScreenWatchdog();
 #if defined(SA_ANDROID_SPLIT)

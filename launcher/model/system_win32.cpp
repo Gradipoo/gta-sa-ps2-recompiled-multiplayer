@@ -126,6 +126,22 @@ namespace launcher
         return ok;
     }
 
+    // dup-ok: one definition per platform of the declaration in model/system.h
+    std::string pasteText()
+    {
+        std::string out;
+        if (!OpenClipboard(nullptr))
+            return out;
+        if (HANDLE h = GetClipboardData(CF_UNICODETEXT))
+            if (const wchar_t *w = static_cast<const wchar_t *>(GlobalLock(h)))
+            {
+                out = narrow(std::wstring(w));
+                GlobalUnlock(h);
+            }
+        CloseClipboard();
+        return out;
+    }
+
     void openUrl(const std::string &url)
     {
         ShellExecuteW(nullptr, L"open", widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);

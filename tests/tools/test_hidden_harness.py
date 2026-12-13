@@ -174,6 +174,28 @@ class TestHiddenGame(Base):
         self.assertIn("fake game up", open(log).read())
         self.assertTrue(os.path.isdir(self.data))
 
+    def test_a_port_in_use_is_refused(self):
+        """Another game on the control port: nothing is started, instead of measuring that game."""
+        with socket.socket() as other:
+            other.bind(("127.0.0.1", 0))
+            other.listen(4)
+            out = io.StringIO()
+            with redirect_stdout(out), self.assertRaises(SystemExit) as stop:
+                gamectl.HiddenGame(self.exe, "disc.iso", self.data, other.getsockname()[1], work=os.path.join(self.tmp, "w"))
+        self.assertEqual(stop.exception.code, 2)
+        self.assertIn("is in use", out.getvalue())
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "w", "started.json")))
+
+    def test_a_port_lost_while_starting_is_noticed(self):
+        """The other game came up after the check: this game's log says it has no port, so `ping` was answered by the other one."""
+        with redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit):
+            with gamectl.HiddenGame(self.exe, "disc.iso", self.data, free_port(), work=os.path.join(self.tmp, "w"), grace=0.2) as g:
+                self.assertTrue(g.wait(10.0))
+                with open(g.log_path, "a") as fh:
+                    fh.write("[control] cannot listen on 127.0.0.1:%d (another game running?)\n" % g.port)
+                g.wait(10.0)
+        self.assertIn("another game took control port", out.getvalue())
+
     def test_wait_fails_without_game(self):
         g = gamectl.HiddenGame.__new__(gamectl.HiddenGame)
         g.port = free_port()

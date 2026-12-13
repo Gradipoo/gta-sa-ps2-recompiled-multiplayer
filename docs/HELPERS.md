@@ -54,48 +54,58 @@ search for it: `python3 tools/find_helper.py <words>`; before using a game addre
 - `launcher/core/files.h`: `pathLeaf`
 - `launcher/core/i18n.h`: `trf`, `init`, `select`, `languages`, `current`, `tr`, `fmt`, `trn`
 - `launcher/core/math.h`: `clamp01`, `lerp`, `right`, `bottom`, `cx`, `cy`, `contains`, `inset`, `offset`, `scaled`, `intersect`, `cutLeft`, `cutRight`, `cutTop`, ...
-- `launcher/core/png.h`: `writePng`, `readPng`
+- `launcher/core/png.h`: `writePng`, `readPngBytes`, `readPng`
 - `launcher/core/text.h`: `sizeText`, `localTime`
 - `src/util/atomic_util.h`: `atomicMax`, `storeZero`
-- `src/util/bytes.h`: `le16`, `le32`, `be32`, `putLe16`, `putLe32`, `putLe64`, `putLeF32`, `putBe32`
+- `src/util/bytes.h`: `le16`, `le32`, `le64`, `be32`, `putLe16`, `putLe32`, `putLe64`, `putLeF32`, `putBe32`
 - `src/util/clock.h`: `nowNs`, `nowMs`, `nowMsF`, `nowSeconds`, `localStamp`, `utcStamp`, `isoLocal`
 - `src/util/crc32.h`: `crc32`
 - `src/util/env.h`: `rawValue`, `nonEmpty`, `isSet`, `isNonEmpty`, `strOr`, `firstNonEmpty`, `opt`, `optExact`, `optSet`, `flag`, `flagExact`, `defaultOn`, `off`, `nonZero`, ...
-- `src/util/file_io.h`: `uniqueDir`, `readFile`, `readBytes`, `writeFile`, `readTail`, `writeFileAtomic`
+- `src/util/file_io.h`: `uniqueDir`, `statStamp`, `readFile`, `readBytes`, `writeFile`, `readTail`, `writeFileAtomic`
+- `src/util/https.h`: `perform`, `setTransport`, `hasBackend`, `splitUrl`, `isLoopbackHost`, `urlPermitted`, `wipe`, `errorText`
 - `src/util/json_out.h`: `JsonOut`, `object`, `array`, `end`, `str`, `num`, `i`, `u`, `b`, `hex`, `null`, `raw`, `text`, `open`, ...
 - `src/util/kv.h`: `truthy`, `falsy`, `iniSections`, `splitLine`, `forEachEnvTxtLine`, `setNoCase`
+- `src/util/langfile.h`: `unescape`, `parseLang`, `addCatalog`, `addFolder`, `sortCatalogs`, `lowerCode`, `pickLang`, `fillValues`
 - `src/util/lsfg_store.h`: `lsfgFolder`, `dllPath`, `infoPath`, `lsfgInfo`, `lsfgNameOf`, `install`, `removeCopy`, `lsfgMegabytes`
+- `src/util/md5.h`: `Md5`, `reset`, `update`, `hex`, `transform`, `md5Hex`
 - `src/util/numeric.h`: `halton`, `halfToFloat`
+- `src/util/playtime.h`: `fileText`, `secondsIn`, `storedSeconds`, `storeSeconds`, `countedGap`
 - `src/util/png.h`: `pngChunk`, `pngUnfilterRow`
 - `src/util/sa_home.h`: `env`, `fromUtf8`, `defaultHome`, `readTrimmed`, `isHome`, `legacyPresent`, `homeMode`, `resolve`, `gameHome`
-- `src/util/settings_rows.h`: `distanceSteps`, `spec`, `toggle`, `choice`, `menuKey`
+- `src/util/settings_rows.h`: `distanceSteps`, `spec`, `toggle`, `choice`, `lookRow`, `menuKey`
 - `src/util/sha1.h`: `sha1Hex`
 - `src/util/sha256.h`: `update`, `hex`, `block`, `sha256Hex`
-- `src/util/str.h`: `lower`, `lowerAscii`, `upper`, `trim`, `startsWith`, `endsWith`, `contains`, `appendUtf8`, `join`, `trimChars`, `trimBlank`, `trimEnds`, `splitVerb`, `splitParts`, ...
+- `src/util/spawn.h`: `run`
+- `src/util/str.h`: `lower`, `lowerAscii`, `upper`, `trim`, `startsWith`, `endsWith`, `contains`, `validUtf8`, `appendUtf8`, `join`, `trimChars`, `trimBlank`, `trimEnds`, `splitVerb`, ...
 - `src/util/strfmt.h`: `fmt`
-- `src/util/u8path.h`: `u8`, `pathOf`
+- `src/util/u8path.h`: `u8`, `u8Generic`, `pathOf`
+- `src/util/unarc.h`: `ok`, `open`, `Archive`, `~Archive`, `operator=`, `entries`, `extract`
+- `src/util/unarc_codecs.h`: `init`, `normalize`, `bit`, `direct`, `setProps`, `resetState`, `start`, `ended`, `pending`, `clean`, `finish`, `run`, `Probs`, `read`, ...
+- `src/util/unarc_io.h`: `damaged`, `unsupported`, `Budget`, `take`, `give`, `~Block`, `alloc`, `reset`, `data`, `size`, `open`, `readAt`, `Range`, `read`, ...
+- `src/util/unarc_ppmd.h`: `alloc`, `ready`, `start`, `symbol`, `at`, `g16`, `p16`, `g32`, `p32`, `numStats`, `summFreq`, `addSumm`, `stats`, `suffix`, ...
+- `src/util/unarc_rar.h`: `runRarFilter`, `begin`, `add`, `room`, `flush`, `end`, `have`, `feed`, `emit`, `readRarPre`, `readRarLengths`, `Rar3`, `unpack`, `init`, ...
 - `src/util/update_apply.h`: `sha256File`, `hashFromNotes`, `hashFromSidecar`, `sidecarAsset`, `checkHash`, `tarballUrl`, `downloadUrlAllowed`, `redirectTargetAllowed`, `redirectLocation`, `headerStatus`, `checkTarEntries`, `commitFromRootFolder`, `protectedPath`, `protectedTopLevel`, ...
 - `src/util/update_check.h`: `parseVersion`, `compareVersions`, `installedVersion`, `channelFromText`, `channelText`, `url`, `apiOrigin`, `testApiActive`, `repoSlug`, `mainShaUrl`, `evaluate`, `evaluateMain`, `plainNotes`, `fullNotes`, ...
 - `src/util/vec3.h`: `dist3Sq`, `dist3`
-- `src/util/zip.h`: `findEnd`, `readDirEntry`, `dirReadText`, `readDirectory`, `dataStart`, `openArchive`, `readEntry`
-- `src/util/zlib_util.h`: `zlibInflate`, `zlibDeflateRaw`
+- `src/util/zip.h`: `findEnd`, `readEnd64`, `nameText`, `readDirEntry`, `dirReadText`, `readDirectory`, `dataStart`, `openArchive`, `readEntry`, `copyEntry`
+- `src/util/zlib_util.h`: `zlibInflate`, `zlibInflateStream`, `zlibDeflateRaw`
 - `tools/android_env.py`: `exe`, `local_java_home`, `find_sdk`, `tools_revision`, `usable_sdkmanager`, `sdkmanager`, `apply_env`, `download`, `by_hand`, `jdk_package`, `install_jdk`, `cmdline_tools_package`, `install_sdk_tools`, `status`
 - `tools/build_dir.py`: `norm`, `is_build_folder`, `resolve`, `writable`, `check`, `set_dir`
 - `tools/codeindex.py`: `tokenize`, `norm_token`, `token_code`, `split_name`, `synonyms`, `tags_for`, `scan_c`, `address_literals`, `scan_py`, `text_or_empty`, `scan_file`, `in_scope`, `list_files`, `default_cache`, ...
-- `tools/deps.py`: `this_platform`, `cmake_files`, `streamline`, `install_streamline_dlls`, `verify`, `declared`, `download`, `fetch`, `check`
+- `tools/deps.py`: `this_platform`, `cmake_files`, `streamline`, `install_streamline_dlls`, `verify`, `declared`, `download`, `fetch_library`, `fetch`, `check`
 - `tools/elfio.py`: `elf_segments`, `elf_sections`
 - `tools/filehash.py`: `file_hash`
-- `tools/gamectl.py`: `send`, `send_ok`, `available`, `wait`, `rss_mb`, `footprint_mb`, `add_hidden_args`, `split_argv`, `numbers`, `reply_fields`, `start`, `run`, `perf`, `died`, ...
+- `tools/gamectl.py`: `send`, `send_ok`, `available`, `port_taken`, `wait`, `test_save_dir`, `place_test_save`, `save_verdict`, `rss_mb`, `footprint_mb`, `add_hidden_args`, `split_argv`, `numbers`, `cleo_shared`, ...
 - `tools/guestdb.py`: `find_dir`, `hexa`, `functions`, `containing_function`, `symbols`, `research_files`, `research_symbols`, `memshim`, `memshim_globals`, `reloc`, `wideids`, `table_of`, `relocated_new`, `generated_dir`, ...
 - `tools/headless.py`: `compiler`, `build_test`, `run_cpp_test`, `run_check`
 - `tools/pngio.py`: `chunks`, `png_size`, `unfilter_row`, `png_chunk`, `encode`
-- `tools/progress.py`: `json_progress`, `event`, `stage`, `die`, `game_from_argv`, `apply_game_arg`
+- `tools/progress.py`: `utf8_output`, `json_progress`, `event`, `stage`, `die`, `game_from_argv`, `apply_game_arg`
 - `tools/sa_disc.py`: `read_sectors`, `list_dir`, `walk`, `find`, `read_file`, `check`, `cmd_check`, `cmd_info`, `cmd_ls`, `cmd_extract`, `cmd_elf`
-- `tools/sa_paths.py`: `main_checkout`, `sdl3_source`, `default_home`, `legacy_data_dir`, `legacy_build`, `legacy_present`, `is_home`, `resolve`, `home_mode`, `init_home`, `inside_git_tree`, `set_location`, `reset_location`, `writable_retry`, ...
+- `tools/sa_paths.py`: `main_checkout`, `sdl3_source`, `default_home`, `legacy_data_dir`, `legacy_build`, `legacy_present`, `is_home`, `build_home`, `resolve`, `home_mode`, `init_home`, `inside_git_tree`, `set_location`, `reset_location`, ...
 - `tools/slots.py`: `count`, `acquire`, `status`
-- `tools/toolchain.py`: `read_build_pointer`, `show`, `exe`, `ghidra_home`, `game_exe`, `tool`, `set_json_progress`, `stage`, `fail`, `ini_value`, `find_iso`, `source_version`, `game_input_files`, `game_inputs_hash`, ...
+- `tools/toolchain.py`: `read_build_pointer`, `show`, `exe`, `ghidra_home`, `game_exe`, `tool`, `set_json_progress`, `stage`, `fail`, `remember_error`, `ini_value`, `find_iso`, `source_version`, `game_input_files`, ...
 
-Feature headers in `src/` export their module's API too (204 headers); search them with find_helper.py.
+Feature headers in `src/` export their module's API too (243 headers); search them with find_helper.py.
 
 ## Copied helpers (defined in >= 4 files): use the home, do not add a copy
 
@@ -104,49 +114,51 @@ Feature headers in `src/` export their module's API too (204 headers); search th
 | Helper | Files | Home |
 |---|---|---|
 | `rd32` | 18 | `src/game/sa_guest.h` |
+| `read` | 16 | - |
 | `enabled` | 15 | - |
 | `rdf` | 15 | `src/game/sa_guest.h` |
-| `read` | 15 | - |
+| `fail` | 13 | - |
 | `build` | 12 | - |
-| `fail` | 12 | - |
 | `describe` | 11 | - |
 | `wr32` | 11 | `src/game/sa_guest.h` |
-| `add` | 10 | - |
+| `cmd` | 10 | `tools/gamectl.py` |
 | `wrf` | 10 | `src/game/sa_guest.h` |
-| `cmd` | 9 | `tools/gamectl.py` |
+| `add` | 9 | - |
 | `finish` | 9 | - |
 | `rd8` | 9 | `src/game/sa_guest.h` |
+| `say` | 8 | - |
 | `show` | 8 | - |
 | `tap` | 8 | `tools/gamectl.py` |
+| `decode` | 7 | - |
 | `find` | 7 | - |
 | `hook` | 7 | `src/game/sa_hook.h` |
 | `inRam` | 7 | `src/game/sa_guest.h` |
-| `say` | 7 | - |
 | `sizeText` | 7 | `src/util/str.h` |
 | `compare` | 6 | - |
 | `current` | 6 | - |
-| `decode` | 6 | - |
+| `die` | 6 | `tools/progress.py` |
+| `fields` | 6 | - |
 | `frames` | 6 | `tools/gamectl.py` |
 | `openFile` | 6 | - |
 | `openFolder` | 6 | - |
-| `parse` | 6 | - |
+| `png` | 6 | - |
 | `r32` | 6 | `src/game/sa_guest.h` |
 | `snapshot` | 6 | - |
 | `start` | 6 | - |
+| `systemLanguage` | 6 | - |
 | `text` | 6 | - |
 | `write` | 6 | - |
 | `action` | 5 | - |
-| `die` | 5 | `tools/progress.py` |
 | `endFrame` | 5 | - |
 | `entityPos` | 5 | - |
 | `exePath` | 5 | - |
-| `fields` | 5 | - |
+| `git` | 5 | - |
 | `info` | 5 | - |
 | `knownFolder` | 5 | - |
 | `norm` | 5 | - |
 | `now` | 5 | - |
 | `num` | 5 | - |
-| `png` | 5 | - |
+| `parse` | 5 | - |
 | `readFile` | 5 | `src/util/file_io.h` |
 | `rebuild` | 5 | - |
 | `refresh` | 5 | - |
@@ -154,9 +166,9 @@ Feature headers in `src/` export their module's API too (204 headers); search th
 | `resolve` | 5 | - |
 | `rf` | 5 | - |
 | `stage` | 5 | `tools/progress.py` |
+| `state` | 5 | - |
 | `stateText` | 5 | - |
 | `step` | 5 | - |
-| `systemLanguage` | 5 | - |
 | `toast` | 5 | - |
 | `active` | 4 | - |
 | `advance` | 4 | - |
@@ -169,9 +181,11 @@ Feature headers in `src/` export their module's API too (204 headers); search th
 | `compiler` | 4 | `tools/headless.py` |
 | `configure` | 4 | - |
 | `copyText` | 4 | - |
+| `count` | 4 | - |
 | `create` | 4 | - |
 | `createShortcut` | 4 | - |
 | `deflateRaw` | 4 | - |
+| `expect` | 4 | - |
 | `get` | 4 | - |
 | `hex` | 4 | `src/util/str.h` |
 | `keepAwake` | 4 | - |
@@ -187,9 +201,12 @@ Feature headers in `src/` export their module's API too (204 headers); search th
 | `openTerminal` | 4 | - |
 | `openUrl` | 4 | - |
 | `pageTitle` | 4 | - |
+| `pasteText` | 4 | - |
 | `place` | 4 | - |
 | `probe` | 4 | - |
 | `pumpEvents` | 4 | - |
+| `push` | 4 | - |
+| `put` | 4 | - |
 | `ram` | 4 | `src/game/sa_guest.h` |
 | `rasterize` | 4 | - |
 | `rdF` | 4 | `src/game/sa_guest.h` |
@@ -198,12 +215,13 @@ Feature headers in `src/` export their module's API too (204 headers); search th
 | `rows` | 4 | - |
 | `scan` | 4 | - |
 | `scrub` | 4 | - |
+| `select` | 4 | - |
 | `send` | 4 | `tools/gamectl.py` |
 | `setCursor` | 4 | - |
 | `setEnabled` | 4 | - |
+| `settle` | 4 | - |
 | `shareFiles` | 4 | - |
 | `shot` | 4 | `tools/gamectl.py` |
-| `state` | 4 | - |
 | `sub` | 4 | - |
 | `table` | 4 | - |
 | `target` | 4 | - |

@@ -12,6 +12,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import launcher_hits as lh  # noqa: E402
@@ -65,6 +66,12 @@ def main():
         after = run(work, "after", "", None, 2.5)
         check(lh.find_hit(after, "Export") is not None, "the save's row has Export")
         check(lh.find_hit(after, "Export as a memory card image (.ps2)") is not None, "... and the page has Export as a memory card image")
+        # a compressed .zip of a save: the launcher of every system unpacks it (built without zlib, it refuses)
+        zipped = os.path.join(work, "saves.zip")
+        with zipfile.ZipFile(zipped, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("2  Home Invasion.b", bytes(save[:9] + b"Home Invasion\0\0\0" + save[25:]))
+        run(work, "import_zip", lh.tap(*lh.center(lh.find_hit(after, "Import a PS2 or PC save")), 1.5, hover=True), zipped, 5.0)
+        check(os.path.isfile(os.path.join(card, "2  Home Invasion.b")), "a compressed .zip of a save is imported")
         out = os.path.join(work, "out")
         os.makedirs(out)
         opened = run(work, "formats", lh.tap(*lh.center(lh.find_hit(after, "Export")), 1.5, hover=True), out, 2.8)

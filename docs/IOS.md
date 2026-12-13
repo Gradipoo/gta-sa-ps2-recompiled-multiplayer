@@ -56,6 +56,11 @@ the default and the build to play with. The two keep their own build folders (`d
 and forth recompiles nothing that was built before. The generated code is compiled in many small files of about the same
 size (the function table's registration and the VU1 code are split), so the compile step uses every core to its end.
 
+The app's own code is compiled with the addresses the recompiler moved the game's tables to, read from the `generated-sa/` that goes
+into the app (`tools/table_layout.py`, docs/ANDROID.md "The moved tables"). The build corrects an old CMake cache, checks the real
+compile commands after configuring and stops when they differ. Apps built before this (0.1.0, 0.1.1) looked at the old places: build
+again, nothing has to be recompiled from the disc.
+
 `python3 tools/ios.py build --simulator` builds the same app for the iOS Simulator on this Mac (arm64; ad-hoc signed,
 needs no Apple ID); `python3 tools/ios.py run --simulator` installs it in the booted simulator and starts it. The
 simulator is for the launcher and the app's plumbing; the game needs a disc in the simulated device's app folder.

@@ -5,6 +5,7 @@
 #include "platform/platform.h"
 #include "runtime/ps2_control.h"
 #include "settings/settings.h"
+#include "ui/gametext.h"
 #include "util/settings_rows.h"
 #include "util/str.h" // sa_util string helpers
 
@@ -83,7 +84,7 @@ namespace gtasa::padchoice
         std::string playersSummary()
         {
             const std::vector<platform::GamepadDevice> list = platform::gamepadDevices();
-            std::string p1 = kPhone ? "on-screen controls" : "touch / keyboard", p2 = "none";
+            std::string p1 = kPhone ? TR_NOOP("on-screen controls") : TR_NOOP("touch / keyboard"), p2 = "none";
             int ignored = 0;
             for (const platform::GamepadDevice &d : list)
             {
@@ -93,7 +94,7 @@ namespace gtasa::padchoice
                     p2 = deviceLabel(d);
                 ignored += d.rule == static_cast<int>(padassign::Role::Ignore);
             }
-            return "Player 1: " + p1 + ". Player 2: " + p2 + "." + (ignored ? " Ignored: " + std::to_string(ignored) + "." : "");
+            return ui::gametext::tagged("Player 1: {0}. Player 2: {1}.", {p1, p2}) + (ignored ? " " + ui::gametext::tagged("Ignored: {0}.", {std::to_string(ignored)}) : "");
         }
 
         // `pads` reply: ok n=<devices> choices=<text> | <index> <p1|p2|-> <rule> <id> | ...
@@ -141,8 +142,9 @@ namespace gtasa::padchoice
                 if (i >= static_cast<int>(list.size()))
                     return std::string();
                 const platform::GamepadDevice &d = list[i];
-                return "This one: " + d.id + (d.player ? ", plays player " + std::to_string(d.player) : kPhone ? std::string(", not read (press a button on it)") : std::string(", not read")) +
-                       ". " + playersSummary();
+                return (d.player ? ui::gametext::tagged("This one: {0}, plays player {1}.", {d.id, std::to_string(d.player)})
+                                 : ui::gametext::tagged(kPhone ? "This one: {0}, not read (press a button on it)." : "This one: {0}, not read.", {d.id})) +
+                       " " + playersSummary();
             };
             settings::add(s);
         }

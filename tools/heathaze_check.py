@@ -39,7 +39,7 @@ def mean_change(folder):
 
 def main():
     ap = cliargs.parser(__doc__)
-    gamectl.add_hidden_args(ap, 47712)
+    gamectl.add_hidden_args(ap, 47712, save="outside")
     cliargs.add(ap,
                 ("--ini", "a sa.ini to copy in (e.g. the player's)"),
                 ("--out", "folder for the bursts (default: a temp folder)"))
@@ -47,7 +47,7 @@ def main():
     out = a.out or tempfile.mkdtemp(prefix="heathaze_check_")
     os.makedirs(out, exist_ok=True)
     checks = gamectl.Checks()
-    g = gamectl.HiddenGame(a.exe, a.iso, a.data, a.port, keep=a.keep, prefix="heathaze_", ini=a.ini, stop="kill",
+    g = gamectl.HiddenGame(a.exe, a.iso, a.data, a.port, keep=a.keep, prefix="heathaze_", save=a.save, ini=a.ini, stop="kill",
                            skip=gamectl.SKIP_DATA + ("mods*", "recordings", "captures"), quit_timeout=30.0, timeout=60.0)
     with g:
         g.boot(900.0)

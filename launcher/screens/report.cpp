@@ -7,6 +7,7 @@
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
 #include "core/i18n.h"
+#include "game/sa_toolkeys_core.h"
 #include "core/png.h"
 #include "core/text.h"
 #include "model/report_plan.h"
@@ -384,7 +385,7 @@ namespace screens
             ui::label(kFontSemibold, px(17), {inner.x + px(38), yy, inner.w - px(38), px(26)}, theme::kText, tr("Your report is ready"));
             yy += px(30);
             yy += ui::paragraph(kFontBody, px(theme::bodyText()), {inner.x, yy, inner.w, 0}, theme::kDim, path) + px(6);
-            const std::string line = trf("{0} · {1} files. Nothing was uploaded.", {rp::sizeText(uint64_t(j["size"].num())), std::to_string(int(j["files"].num()))});
+            const std::string line = trf("{0} · {1} files", {rp::sizeText(uint64_t(j["size"].num())), std::to_string(int(j["files"].num()))});
             ui::label(kFontBody, px(theme::smallText()), {inner.x, yy, inner.w, px(22)}, theme::kFaint, line);
             yy += px(32);
             for (size_t i = 0; i < shown; ++i)
@@ -468,7 +469,7 @@ namespace screens
                                                     TR_NOOP("The newest {0} launcher tasks"))
                                 : tr("Nothing has run in the launcher yet."), plan.nTaskLogs > 0);
         checkRow(r, y, "#rp-crash", tr("Crash or freeze report"), plan.crashName.empty() ? "" : rp::sizeText(plan.bCrash), plan.crashes,
-                 plan.crashName.empty() ? tr("No crash, freeze or F9 capture is saved.") : trf("The newest: {0}", {plan.crashName}), !plan.crashName.empty());
+                 plan.crashName.empty() ? tr("No crash, freeze or bug capture is saved.") : trf("The newest: {0}", {plan.crashName}), !plan.crashName.empty());
         checkRow(r, y, "#rp-device", tr("Device and system"), rp::sizeText(plan.bDevice), plan.device,
                  tr("Computer model, system and graphics card. No serial numbers."));
         checkRow(r, y, "#rp-settings", tr("Settings"), rp::sizeText(plan.bSettings), plan.settings,
@@ -482,7 +483,7 @@ namespace screens
         // ---- screenshots ------------------------------------------------------------------------------------------------
         eyebrowRow(r, y, tr("SCREENSHOTS"));
         if (plan.screenshots.empty())
-            para(r, y, tr("No screenshots yet. Press F8 in the game to take one."), theme::kFaint);
+            para(r, y, trf("No screenshots yet. In the game, {0} takes one.", {app.toolKeyOrTrainer(int(gtasa::toolkeys::Tool::Screenshot))}), theme::kFaint);
         else
         {
             para(r, y, tr("Tap the ones that show the problem."), theme::kDim);
@@ -508,7 +509,7 @@ namespace screens
         // ---- recordings ------------------------------------------------------------------------------------------------
         eyebrowRow(r, y, tr("RECORDINGS"));
         if (plan.recordings.empty())
-            para(r, y, tr("No recordings yet. F12 in the game records the screen and the sound."), theme::kFaint);
+            para(r, y, trf("No recordings yet. In the game, {0} records the screen and the sound.", {app.toolKeyOrTrainer(int(gtasa::toolkeys::Tool::Record))}), theme::kFaint);
         else
         {
             para(r, y, tr("Add one only if the problem is easier to see than describe."), theme::kDim);
@@ -565,7 +566,6 @@ namespace screens
 
         // ---- hand it on --------------------------------------------------------------------------------------------------
         eyebrowRow(r, y, tr("SEND IT"));
-        para(r, y, tr("Attach the zip to your message yourself."), theme::kDim);
         {
             const std::string zip = s.made ? s.json["path"].str() : std::string();
             Flow flow(r, y);

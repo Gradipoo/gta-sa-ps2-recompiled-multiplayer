@@ -157,6 +157,20 @@ namespace ui::list
         return *off_ != before;
     }
 
+    bool ListView::dragBar(touchmenu::Gesture &g, float width)
+    {
+        const touchmenu::Rect edge{view_.x1 - width, view_.y0, view_.x1, view_.y1};
+        if (contentH() < viewH() * 3.0f || !edge.contains(g.downX(), g.downY()))
+            return false;
+        if (!g.held())
+        {
+            g.stopFling(); // the bar stays where it was let go
+            return false;
+        }
+        scrollBy(-g.takePixels() * contentH() / viewH()); // the finger down by a tenth of the window: a tenth of the list
+        return true;
+    }
+
     bool ListView::wheel(float notches, float step, float x, float y)
     {
         if (notches == 0.0f || !view_.contains(x, y))

@@ -30,6 +30,7 @@
 #include "ui/settings_menu.h"
 
 #include "imgui.h"
+#include "ui/gametext.h"
 
 #include <algorithm>
 #include <atomic>
@@ -600,10 +601,9 @@ namespace gtasa::record
         std::string liveText()
         {
             if (!g_session)
-                return "Not recording. Folder: " + u8(recordingsDir()) + ".";
+                return ui::gametext::tagged("Not recording. Folder: {0}.", {u8(recordingsDir())});
             const double t = std::chrono::duration<double>(Clock::now() - g_clipStart).count();
-            return fmt("Recording %s, %.1f MB: %s.", clockText(t).c_str(), g_session->bytes.load() / 1048576.0,
-                       g_session->config.path.c_str());
+            return ui::gametext::tagged("Recording {0}, {1} MB: {2}.", {clockText(t), fmt("%.1f", g_session->bytes.load() / 1048576.0), g_session->config.path});
         }
 
         void openFolder()
@@ -718,7 +718,7 @@ namespace gtasa::record
         s = recording.spec("record.open_folder", "Recordings folder",
                            "Shows your recordings. The game never deletes them.",
                            settings::Type::Action);
-        s.helpExtra = [] { return "Now: " + u8(recordingsDir()) + fmt(" (%.1f GB free).", freeGb(recordingsDir())); };
+        s.helpExtra = [] { return ui::gametext::tagged("Now: {0} ({1} GB free).", {u8(recordingsDir()), fmt("%.1f", freeGb(recordingsDir()))}); };
         s.button = "Open folder";
         s.onChange = [](int) { openFolder(); };
         settings::add(s);
@@ -754,7 +754,7 @@ namespace gtasa::record
         s.help = "Recording uses an installed ffmpeg program (libx264 / AAC); the game does not ship one.";
         s.choices = {{"ffmpeg", 0}};
 #endif
-        s.helpExtra = [] { return ffmpegPath().empty() ? std::string("No ffmpeg found.") : "ffmpeg: " + ffmpegPath() + "."; };
+        s.helpExtra = [] { return ffmpegPath().empty() ? std::string(TR_NOOP("No ffmpeg found.")) : "ffmpeg: " + ffmpegPath() + "."; };
         s.defaultValue = 0;
         s.env = "SA_RECORD_ENCODER";
         s.onChange = [](int v) { g_encoder = v; };

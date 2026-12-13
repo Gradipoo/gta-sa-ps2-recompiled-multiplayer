@@ -31,6 +31,15 @@ namespace launcher
 
     bool copyText(const std::string &utf8) { return SDL_SetClipboardText(utf8.c_str()); }
 
+    // dup-ok: one definition per platform of the declaration in model/system.h
+    std::string pasteText()
+    {
+        char *t = SDL_GetClipboardText();
+        std::string out = t ? t : "";
+        SDL_free(t);
+        return out;
+    }
+
     bool createShortcut(const fs::path &, const fs::path &, const fs::path &, const std::string &, std::string &error)
     {
         error = "a phone has no shortcuts to make";

@@ -18,6 +18,8 @@
 //   always loaded). Only when none of that is possible does the call go to the game as it is. Logged (the first 8, then
 //   counted) with the caller, the model, the model's type and 0x6650B0, so the source of the type can be found.
 // - CWorld::Add with an entity that is not a pointer into guest RAM (or not 4-aligned): refused, logged once per caller.
+// - RwFrameForAllObjects(0x33F018) with no frame: nothing to walk, returns at once. The game walks a list at address 0x90 then and
+//   never finishes (a freeze: getting out of an RC vehicle, whose model has no door frame).
 #include "game/sa_spawnguard.h"
 #include "game/sa_addr.h" // game addresses (SLUS_209.46)
 #include "game/sa_diag.h" // plugin health (docs/REPORTING.md)
@@ -40,15 +42,15 @@ namespace gtasa::spawnguard
     namespace
     {
         using namespace ::gtasa::addr::worldrender::spawnguard; // kAllRandomPedsType, kAddPedNoPed
-        using ::gtasa::addr::kFnAddPed, ::gtasa::addr::kFnWorldAdd;
+        using ::gtasa::addr::kFnAddPed, ::gtasa::addr::kFnWorldAdd, ::gtasa::addr::kFnFrameForAllObjects;
         using sa_guest::rd32, sa_guest::inRam;
         constexpr uint32_t kModelInfoPtrs = ::gtasa::wideids::kModelInfoPtrs;
         constexpr uint32_t kModelSlots = ::gtasa::wideids::kModelSlots;
         constexpr uint32_t kMiPedType = 0x28u, kMiClump = 0x1Cu; // CPedModelInfo::m_pedType (AddToPopulation 0x1AA93C), the loaded clump (0x1AADC0)
         constexpr uint32_t kCivMale = 4u, kMale01 = 7u;
 
-        PS2Runtime::RecompiledFunction g_origAddPed = nullptr, g_origWorldAdd = nullptr;
-        std::atomic<uint32_t> g_pedFixed{0}, g_pedLeft{0}, g_addRefused{0};
+        PS2Runtime::RecompiledFunction g_origAddPed = nullptr, g_origWorldAdd = nullptr, g_origForAllObjects = nullptr;
+        std::atomic<uint32_t> g_pedFixed{0}, g_pedLeft{0}, g_addRefused{0}, g_noFrame{0};
         std::atomic<uint32_t> g_lastBadType{0}, g_lastBadCaller{0};
 
         // AddPed's jump table (0x64BDC0) sends these to a constructor; the rest to kAddPedNoPed
@@ -117,6 +119,24 @@ namespace gtasa::spawnguard
             }
             g_origWorldAdd(rdram, ctx, runtime);
         }
+
+        PS2_GUEST_CC void forAllObjectsHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t frame = GPR_U32(ctx, 4);
+            if (!inRam(frame, 0x98u))
+            {
+                const uint32_t ra = GPR_U32(ctx, 31);
+                if (g_noFrame.fetch_add(1) < 8)
+                {
+                    std::fprintf(stderr, "[sa-spawnguard] RwFrameForAllObjects(0x%x) from ra=0x%x: no frame, skipped\n", frame, ra);
+                    gtasa::diag::health::note("spawnguard", sa_str::fmt<128>("RwFrameForAllObjects without a frame from 0x%x", ra));
+                }
+                SET_GPR_U32(ctx, 2, frame);
+                ctx->pc = ra;
+                return;
+            }
+            g_origForAllObjects(rdram, ctx, runtime);
+        }
     }
 
     void install(PS2Runtime &runtime)
@@ -131,14 +151,15 @@ namespace gtasa::spawnguard
             if (!worldOnly)
                 ped = sa_hook::replace(runtime, kFnAddPed, &addPedHook, g_origAddPed, "spawnguard", "spawnguard");
             add = sa_hook::replace(runtime, kFnWorldAdd, &worldAddHook, g_origWorldAdd, "spawnguard", "spawnguard");
+            add = sa_hook::replace(runtime, kFnFrameForAllObjects, &forAllObjectsHook, g_origForAllObjects, "spawnguard", "spawnguard") && add;
         }
         std::fprintf(stderr, "[sa-spawnguard] %s\n",
                      !on ? "off (SA_SPAWN_GUARD=0)" : !(ped && add) ? "on, a hook failed" : worldOnly ? "CWorld::Add check only (SA_SPAWN_GUARD=2)" : "on");
         // spawnguard -> counters
         ps2control::addCommand("spawnguard", [on](const std::string &, ps2control::Reply reply) {
             char buf[200];
-            std::snprintf(buf, sizeof buf, "ok on=%d ped_fixed=%u ped_left=%u add_refused=%u last_type=%d last_caller=0x%x", on ? 1 : 0,
-                          g_pedFixed.load(), g_pedLeft.load(), g_addRefused.load(), static_cast<int>(g_lastBadType.load()),
+            std::snprintf(buf, sizeof buf, "ok on=%d ped_fixed=%u ped_left=%u add_refused=%u no_frame=%u last_type=%d last_caller=0x%x", on ? 1 : 0,
+                          g_pedFixed.load(), g_pedLeft.load(), g_addRefused.load(), g_noFrame.load(), static_cast<int>(g_lastBadType.load()),
                           g_lastBadCaller.load());
             reply(buf);
         });

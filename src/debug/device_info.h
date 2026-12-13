@@ -28,4 +28,6 @@ namespace sa_debug::device
     bool writeJson(const std::string &path);
     // What a test or the launcher can read without parsing: "Samsung SM-S928B, Android 15 (API 35), Exynos 2400"
     std::string oneLine();
+    // The operating system and its version for a User-Agent: "macOS 15.6", "Android 15 (API 35)"; no device name, no serial.
+    std::string osNameVersion();
 }

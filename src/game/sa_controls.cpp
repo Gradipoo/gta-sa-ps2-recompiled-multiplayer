@@ -123,13 +123,7 @@ namespace gtasa::controls
         bool autoLockWanted()
         {
             const int v = settings::value("controls.auto_lock");
-            if (v != 2)
-                return v == 1;
-            const int64_t kbm = std::max(platform::lastKeyboardMouseNs(), g_lastKbmNs.load(std::memory_order_relaxed));
-            const int64_t pad = std::max(platform::lastGamepadUseNs(), g_lastPadNs.load(std::memory_order_relaxed));
-            if (kbm == 0 && pad == 0)
-                return input::virtualPad().on; // nothing used yet: the touch controls are shown = a touch device
-            return pad > kbm;
+            return v != 2 ? v == 1 : padUsedLast();
         }
         // [sa] TOUCHCAM: on foot the touch controls hold the camera where the drag left it, as the captured mouse does on a
         // computer. Without it the game's follow-ped camera (a pad's camera: the right stick at rest) swung the view behind
@@ -251,6 +245,26 @@ namespace gtasa::controls
         std::atomic<int> g_injFrames{0}; // gamectl "mouse": counts per poll for a number of polls (hidden runs)
         std::atomic<float> g_injDx{0.0f}, g_injDy{0.0f};
         std::atomic<uint32_t> g_forceBtns{0}; // gamectl "padhold": report bits held down on top of the keys (hidden runs)
+        // [sa] The mouse (or a camera drag) as the right stick of a script that holds the controls. The pool match strikes the cue
+        // ball with it: the stick's POSITION is the cue, so the moved distance is the tilt, kept while the mouse rests for a moment
+        // and then let go to the middle. No camera sign here: mouse back = stick down. The game's camera ignores the stick then.
+        struct ScriptStick
+        {
+            float x = 0.0f, y = 0.0f;
+            int64_t movedNs = 0;
+            void move(float dx, float dy, int sens, int64_t nowNs)
+            {
+                const float full = 2400.0f / static_cast<float>(sens); // counts from the middle to the edge
+                if (dx != 0.0f || dy != 0.0f)
+                {
+                    x = std::clamp(x + dx / full, -1.0f, 1.0f);
+                    y = std::clamp(y + dy / full, -1.0f, 1.0f);
+                    movedNs = nowNs;
+                }
+                else if (nowNs - movedNs > 700000000)
+                    x = std::fabs(x) < 0.05f ? 0.0f : x * 0.7f, y = std::fabs(y) < 0.05f ? 0.0f : y * 0.7f;
+            }
+        } g_scriptStick; // the mapper's thread
         float g_lookX = 0.0f, g_lookY = 0.0f; // the smoothed stick
         std::atomic<int> g_injHold{0};        // polls the injected mouse still counts as "the mouse is in use" (hidden runs)
         // [sa] CAMFEEL: gamectl "mouse rate <counts/s x> <counts/s y> <ms>": a mouse moving at a constant speed, as the hardware
@@ -1799,6 +1813,21 @@ namespace gtasa::controls
                 dropLook();
                 camLog(0.0f, 0.0f);
             }
+            // [sa] a script holds the controls: the mouse is its right stick (pool: pull back, push forward)
+            if (gameLocked && ctx != Context::Menu && !blocked && !gtasa::tuning::inputActive() && settings::value("controls.mouse_look") != 0)
+            {
+                float dx = 0.0f, dy = 0.0f;
+                if (platform::mouseCaptured())
+                    platform::takeMouseMotion(dx, dy);
+                else
+                    input::takeLook(dx, dy); // the touch controls' camera drag
+                injectRate(dx, dy);
+                g_scriptStick.move(dx, dy, std::clamp(settings::value("controls.mouse_sens"), 1, 20), sa_clock::nowNs());
+                rx = std::fabs(g_scriptStick.x) > std::fabs(rx) ? g_scriptStick.x : rx;
+                ry = std::fabs(g_scriptStick.y) > std::fabs(ry) ? g_scriptStick.y : ry;
+            }
+            else
+                g_scriptStick = {};
             // [sa] A3: aim held on foot with a firearm: no auto lock-on, the mouse aims (the lock is cleared before the game's own
             // ped update of this frame reads the pad)
             const bool freeAimNow = ctx == Context::OnFoot && aimEff && !blocked && freeAimOn();
@@ -1865,6 +1894,14 @@ namespace gtasa::controls
         updates = g_camUpdates.load(std::memory_order_relaxed);
         cut = g_camCut.load(std::memory_order_relaxed);
         cutMouse = g_camCutMine.load(std::memory_order_relaxed);
+    }
+    bool padUsedLast()
+    {
+        const int64_t kbm = std::max(platform::lastKeyboardMouseNs(), g_lastKbmNs.load(std::memory_order_relaxed));
+        const int64_t pad = std::max(platform::lastGamepadUseNs(), g_lastPadNs.load(std::memory_order_relaxed));
+        if (kbm == 0 && pad == 0)
+            return input::virtualPad().on; // nothing used yet: the touch controls are shown = a touch device
+        return pad > kbm;
     }
     bool freeAimActive() { return g_clearLock.load(std::memory_order_relaxed) && g_freeAimFirearm.load(std::memory_order_relaxed); }
     bool legacyKeymap()

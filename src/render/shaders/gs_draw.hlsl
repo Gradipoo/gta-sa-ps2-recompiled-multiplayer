@@ -169,7 +169,13 @@ void nativePosition(float4 S, float4 C, float3 st, inout VSOut o)
     // triangle got a depth too far, and what lies behind it (the pavement on the other side of a wall) won the depth test at
     // some camera angles. The rasteriser clamps per pixel instead (depthClip off for the native draws), as the VU clip does
     const bool behind = nat[31].w > 0.5 && S.w < 0.1;
-    const float q = 1.0 / (behind && abs(S.w) < 1e-6 ? 1e-6 : S.w);
+    // [sa] W0FIX (nat[31].w has a fraction, SA_NATIVE_W0FIX): a vertex ON the plane through the eye (|S.w| < 1e-6) was divided by
+    // +1e-6 whatever the sign of its w, so one just behind it came out on the opposite side of the picture and its triangles
+    // covered the whole view for one frame (a car's wheel beside the camera: 11000 vertices across that plane every frame). The
+    // divisor keeps the sign, and the clip-space position below is the undivided one
+    const bool w0fix = frac(nat[31].w) > 0.1;
+    const float tiny = w0fix && S.w < 0.0 ? -1e-6 : 1e-6;
+    const float q = 1.0 / (behind && abs(S.w) < 1e-6 ? tiny : S.w);
     const float3 s = S.xyz * q;
     const bool nearV = behind || (nat[31].w > 1.5 && s.z * nat[31].z > 1.0);
     // XYZF2 from FTOI4: X / Y in 12.4 fixed point, Z the integer part
@@ -178,6 +184,11 @@ void nativePosition(float4 S, float4 C, float3 st, inout VSOut o)
     const float depth = nearV ? s.z * nat[31].z : min(z * nat[31].z, 1.0);
     const float2 p = (xy + rtOrigin.z) / targetRtFix.xy;
     o.pos = float4((p.x * 2.0 - 1.0) * S.w, (1.0 - p.y * 2.0) * S.w, nearV ? S.z * nat[31].z : depth * S.w, S.w);
+    [flatten] if (behind && w0fix)
+    {
+        const float2 c = (S.xy + (rtOrigin.z - nat[31].xy) * S.w) / targetRtFix.xy; // p * S.w without the division
+        o.pos.xy = float2(c.x * 2.0 - S.w, S.w - c.y * 2.0);
+    }
     o.pos.xy += jitter.xy * S.w; // [sa] temporal upscaler (0 otherwise)
     o.depth = depth;
     setClip(o, float2(C.z + C.w, C.w - C.z)); // the PS2 clip test's near / far planes

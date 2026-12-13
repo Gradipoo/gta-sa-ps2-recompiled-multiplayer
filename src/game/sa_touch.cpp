@@ -5,9 +5,11 @@
 #include "game/sa_debugcap.h"
 #include "game/sa_diag.h"
 #include "game/sa_keymap_view.h"
+#include "ui/achievements_page.h"
 #include "game/sa_controls.h"
 #include "game/sa_modmgr.h"
 #include "game/sa_trainer.h"
+#include "ui/prompts_menus.h"
 #include "platform/platform.h"
 #include "platform/touch/touch.h"
 #include "render/presenter.h"
@@ -114,6 +116,21 @@ namespace gtasa::touchui
         s.max = 100;
         s.format = "%d %%";
         addBound(s, [] { return touch::settings().opacity; }, [](touch::Settings &t, int x) { t.opacity = x; });
+
+        s = controls.spec("touch.top_scale", "Top buttons: size",
+                          "The size of the small buttons at the top (hide, pause, camera, settings, trainer, edit).",
+                          settings::Type::Integer, 100);
+        s.min = 60;
+        s.max = 140;
+        s.format = "%d %%";
+        addBound(s, [] { return touch::settings().topScale; }, [](touch::Settings &t, int x) { t.topScale = x; });
+
+        s = controls.spec("touch.top_opacity", "Top buttons: opacity", "How solid the small buttons at the top are drawn.",
+                          settings::Type::Integer, 100);
+        s.min = 20;
+        s.max = 100;
+        s.format = "%d %%";
+        addBound(s, [] { return touch::settings().topOpacity; }, [](touch::Settings &t, int x) { t.topOpacity = x; });
 
         s = controls.spec("touch.haptics", "Vibrate on press",
                           "A short vibration when a button is pressed (phones and tablets that can).",
@@ -279,7 +296,8 @@ namespace gtasa::touchui
         }
         g.settingsMenu = ui::settingsMenuOpen();
         // the trainer, Mod Bay or CLEO list: their rows take the fingers (no stick / camera drag under them), the menu buttons show
-        g.trainer = trainer::panelOpen() || modmgr::isOpen() || diag::pageOpen() || keymap::view::pageIsOpen(); // [exit] the report page too: its X is a tap
+        g.trainer = trainer::panelOpen() || modmgr::isOpen() || diag::pageOpen() || keymap::view::pageIsOpen() || ui::achpage::pageShown(); // [exit] the report page too: its X is a tap
+        g.trainerMenu = ui::prompts::trainerMenuOn(); // [sa] off: no trainer button in the top row
         g.inputBlocked = ps2control::gameInputBlocked() || debugcap::popupOpen(); // [sa] the Debug capture window takes the fingers
         g.pictureAspect = present::displayAspect(true);
         // the mouse look's radians per count (sa_controls: 0.0005 x Mouse sensitivity): the drag turns by its own setting

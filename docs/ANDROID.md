@@ -25,8 +25,8 @@ below lists what the automated checks cover.
 - **No disc data.** The app asks for your disc image (`.iso`) and reads it in place through Android's document picker;
   nothing is copied out of it into the APK or the repository.
 - For building the pack on the phone (below): the recompiler and analyzer (`libps2recomp.so`, `libps2analyzer.so`,
-  without the Sony SDK symbol table) and `assets/phonebuild/kit.tar` (scripts, headers, the NDK's arm64 sysroot). No
-  compiler: the phone downloads one when asked. `SA_PHONE_BUILD=0` leaves all of it out. No Vita pieces.
+  without the Sony SDK symbol table) and `assets/phonebuild/kit.tar` (scripts, headers, the NDK's arm64 sysroot). The
+  compiler is in it only when the APK was built with `SA_PHONE_TOOLS=1` (below); otherwise the phone downloads one when asked. `SA_PHONE_BUILD=0` leaves all of it out. No Vita pieces.
 
 So the APK itself can be shared. The game pack can't: it is made from your disc, for you.
 
@@ -38,7 +38,7 @@ result is one file, `GTASARecompiled-pack.sapack`:
 | In the file | What it is |
 |---|---|
 | `libsa_game.so` | the recompiled EE code (`generated-sa/ee`), the VU1 microprograms (`generated-sa/vu1`), the `.NM` code overlays (`generated-sa/overlays`) and the pack's entry point (`src/android/pack_entry.cpp`), for arm64 |
-| `pack.json` | format, game, the **interface id** of the runtime it was built against, the SHA-1 of the `SLUS_209.46` it came from, the source version, the library's size and SHA-256 |
+| `pack.json` | format, game, the **interface id** of the runtime it was built against, the SHA-1 of the `SLUS_209.46` it came from, the source version, the library's size and SHA-256, and `arch`: the processor baseline it was built for (`armv8.0`; none = `armv8.2`, see "Compiler") |
 
 Making it, on the computer with your disc:
 
@@ -86,28 +86,145 @@ the phone. A pack refused by the native check stops the game with a message sayi
 
 The **interface id** is a hash of the runtime's headers (`third_party/PS2Recomp/ps2xRuntime/include`) and of
 `pack_abi.h`, made by CMake for both libraries (`sa_pack_abi.txt` in the build tree; the APK has it as
-`BuildConfig.SA_PACK_ABI`, shown under About). The app and the pack must come from the same version of the source:
-after updating it, prepare the pack again.
+`BuildConfig.SA_PACK_ABI`, shown under About). A pack made for another interface id is refused ("prepare it again"). The
+commit and the version never decide: after an update the app keeps playing a pack made by an earlier version as long as the
+interface id (and the other hard checks below) fit.
+
+What a pack is held to, and what it is only told:
+
+- **Refused** (state *old* or *bad*; a pack that cannot work): the format, the game, the interface id (`abi`), the processor
+  baseline (`arch`: an ARMv8.0 phone refuses a pack made for ARMv8.2), the table `layout` (`pack.json` names the guest addresses
+  the recompiler moved the game's tables to, `SA_*_BASE` and the like; another layout than the app's would read other memory; a
+  pack without the field, made before it, is accepted), a `content_rev` below `MIN_REVISION`, the disc executable's SHA-1, the
+  library's size and SHA-256.
+- **Told, once, calmly** (state *ready*, `newer`): the **content id** (`content` in `pack.json`; `tools/pack_content.py`) is not the
+  app's, or the pack has none (0.1.0 and 0.1.1 packs). The pack plays; the Game pack card says "Works; a newer pack is available", Setup > Game pack
+  adds a sentence that a newer one has the latest changes to the recompiled code and takes hours on a phone, and **Build on this
+  phone** (or **Choose another**) makes it when the player wants. Nothing asks at the start.
+- The content id is 16 hex digits over what makes the pack's code: the files `tools/recompile.py` lists as `STAMP_INPUTS` (the
+  recompiler's source, `game/sa` config and function map, the translation scripts; of `recompile.py` itself only the code that
+  makes code, not `why_recompile` and its helpers), `src/android/pack_entry.cpp`, the interface id, `MIN_REVISION`, and the code
+  generation flags that change results (target, `-march` baseline, floating point and aliasing options, the defines of the runtime's
+  headers; not `-O`, LTO, hardening or debug flags). Not the commit, version, a path or a date; whole-line comments, line endings and
+  files outside the list do not count. One function (`pack_content.content_id`) makes it for the computer's pack (`tools/android.py pack`),
+  the app build (`tools/android.py build`, from the runtime's compile command, as the phone's kit takes its flags) and the phone's
+  build (`tools/device_pack.py`, from the kit's copy of the files); `tools/device_pack_check.py` checks all three agree.
+- **`MIN_REVISION`** (`tools/pack_content.py`, default 0) is the one place to say "the app can no longer run a pack made before
+  this change": raise it in the commit that makes the app depend on a change in the pack's code, with a line why. Packs record the
+  number (`content_rev`, none = 0); the release notes can say `Pack revision: N` so the update note says "has to be made again".
+
+**The moved tables.** The recompiler moves some of the game's tables (model infos, streaming info, car generators, colours, render
+lists, groups ...; docs/MODS_IDS.md "Wide ids"), and the app's own code must be compiled with the same addresses and sizes. One
+source gives them: `tools/table_layout.py`. It runs the lines of `tools/recompile.py` that choose the tables (with an empty environment)
+and `tools/relocate_tables.py stamp`, so it needs no generated code and no disc, and a release APK gets the same numbers as a
+computer's build. `tools/android.py` passes them to CMake (an old cache is corrected), reads them back from the real compile commands
+and stops when one file has others; the launcher's `layout` is what those commands say. It also stops when:
+
+- the recompiled code for `android.py pack`, or on the phone, has the tables elsewhere than the app (recompiled with `SA_RELOCATE_*`,
+  `SA_ID_EXTRA` ... set);
+- the standard numbers change while `MIN_REVISION` is 0: packs of 0.1.0 and 0.1.1 carry no layout and would still be accepted.
+
+`python3 tools/table_layout.py print` shows the numbers, `... check [TREE ...]` checks build trees (Android runtime and pack, iOS,
+desktop), `python3 tools/table_layout_check.py` is the test. The apps of 0.1.0 and 0.1.1 did not get the numbers: everything the app
+itself does with those tables (new models and cars from mods, colours in the tuning menu, far models in the game's LOD list, car
+damage and lamps of PC models, script checks) looked at the old, empty places. Their packs are right and keep working.
 
 ## Build the pack on the phone
 
-Setup > Game pack > **Build on this phone**. Needs the disc chosen, about 2.5 GB free, a charger and about an hour.
+Setup > Game pack > **Build on this phone**. Needs the disc chosen, about 2.5 GB free, a charger. About 15 minutes on a very fast phone (Snapdragon 8 Elite Gen 5), several hours on an older one (few phones were measured).
+Before the build starts the screen says plainly when the phone will probably not manage it (`phonebuild::preflight`, amber notes, nothing
+is blocked): less than 2.5 GB free (the build stops at its start with the same limit); less memory available (`MemAvailable`) than the
+heaviest compile needed, 640 MB (measured on the Honor: one VU1 part alone peaked there), so Android will probably end it; or less
+than 2300 MB, the runner's own full-speed budget (a VU1 compile is given 800 MB and 1500 MB is kept spare, `MB_VU1` / `MB_SPARE` in
+`tools/device_pack.py`), where it runs one compile at a time and takes much longer. The measured build used 0.73 GB of work files,
+0.32 GB of tools and at most 2.5 GB of memory for all its compilers together (lowest available 3.8 GB on a phone with 5 GB).
 
-1. The first time, the screen names what will be downloaded (about 90 MB from `packages-cf.termux.dev`) and waits for
+If the device check says the phone can't run the game (for example a GPU driver below Vulkan 1.3), the Game pack step and
+the build screen say so first, in a red note: what the check found and what it suggests (a Turnip driver on Adreno 6xx and
+newer, a system update, or that it is the GPU's limit). The note uses the check's own words (`LauncherBridge.deviceBlocker`),
+so Setup and Settings > Device never disagree. Building is still allowed, because you may be about to install a driver: the
+button reads **Build anyway** instead of **Download and build**. While the check has not answered, or when it says the
+phone is fine or works with a workaround, nothing is shown. The note goes by itself a few seconds after a driver is
+installed and the check passes, with no restart.
+
+A phone that passes the check (green or yellow) but has a GPU of a known low-end class gets an amber note in the same two places:
+*The game may be very slow on this phone*. The class is `gtasa::profile::isKnownLowEndGpu` (`src/game/sa_profile_pick.cpp`,
+the same name table as the profile pick): Adreno 610-619 and Mali-G31 / G51 / G52 / G57, by the GPU's name alone. Memory, software
+renderers, PowerVR, unknown names and every newer GPU (Adreno 620 and up, Mali-G6x / G7x, Immortalis) do not trigger it, and the red
+note wins when both apply. Why: the one phone reported so far, a Mali-G52 MC2, runs the game at about 5 fps, and the check looks at
+features, never at speed. Nothing is blocked and the buttons do not change. Evidence is that one phone, so it says "probably".
+
+0. An APK built with `SA_PHONE_TOOLS=1` has the tools in it: step 1 does not happen, the button is **Start building** and the
+   phone needs no network. The packed file's SHA-256 is checked before it is unpacked; if it is damaged, step 1 follows.
+1. Otherwise: the first time, the screen names what will be downloaded (about 90 MB from `packages-cf.termux.dev`) and waits for
    **Download and build**. The package list comes first and the newest packages it names are fetched (Termux removes old
    files, so nothing is pinned), each checked against the list's SHA-256; clang, lld and libllvm must be one version. An
    interrupted download goes on where it stopped.
 2. A foreground service (`BuildService`, its own process) runs `tools/device_pack.py`: recompile, compile, link, pack.
    It goes on with the app closed or the screen off, waits while Android reports the phone as severely hot, and a stopped
-   build continues with what was already compiled.
+   build continues with what was already compiled. The service holds a wake lock of 10 minutes that the 5 s tick renews, so
+   the phone stays awake for as long as the build runs and the lock lets go by itself if the process dies. From Android 15
+   the system limits a `dataSync` service to about 6 hours in 24 in the background and calls `Service.onTimeout(startId,
+   fgsType)`; the service then stops at once (it writes `stopped_by_limit`; the compilers are its children and go with it),
+   the notification and the screen say that Android's time limit was reached, and **Continue** in the app goes on from the
+   units already compiled. Older Androids never call it.
 3. The next time the launcher is on screen it imports the pack like a chosen file and removes the generated code. The
    tools stay for the next update of the app.
+
+**What the phone compiles.** The VU1 code is 58 MB of C++ and was half of the build. The phone does not compile it as the recompiler
+wrote it: `tools/vu1_lean.py` first writes it out again into fewer, cheaper files (it only moves code, so the generator, its output and
+the packs' inputs hash are untouched; files of another shape are compiled the old way):
+
+- the exact variant, which only `PS2X_VU1_FAST=0` uses, becomes stand-ins that hand over to the interpreter;
+- the 13 casino programs, which share most of their blocks, become 4 functions with the shared blocks in them once;
+- the untimed programs compile at `-O1` without the passes that take longest on huge functions, the fast ones at `-O2` without PRE.
+
+On a Mac with NDK clang 19 all VU1 code took 618 CPU seconds before and 254 after, and the objects went from 59 to 31 MB. On the Honor
+(Snapdragon 8 Elite Gen 5) a whole build, unpacking included, took 25.5 minutes at first, 19 with the allocator below and 13.5 with this
+as well; the first 28 units, all of the heavy ones, were done after 4.5 minutes instead of 17. One run each; a warm phone varies by minutes.
+
+`python3 tools/vu1_lean_check.py` proves that every block of the casino programs comes back unchanged from the merged form. In the game, on the Mac:
+`SA_UNTIMED_VERIFY=1` compared 1.0 million batches in nine scenes, and 4.2 million in seven scenes with `SA_NATIVE_WORLD=0` (without it the
+casino programs hardly run any more): no packet differed. `worker_ms` in both casinos, the Las Venturas strip and Grove Street did not move
+beyond the run-to-run noise. `heavy_vu1` in `tools/device_pack.py` is the old rule, for code `vu1_lean` does not know.
+
+The compile queue keeps every core busy: while the big VU1 files fill the memory budget, a free worker takes the first smaller file
+that still fits (before, it waited).
+
+**The compiler's allocator.** Android's own gives big blocks back to the system and asks for them again at once, and the kernel clears
+every page each time: a third to half of the time of a big VU1 file. `libsa_buildmalloc.so` (`src/android/build_malloc.c`) keeps them. It
+is in the APK, the app names it in `SA_BUILD_MALLOC` and only clang gets it (`LD_PRELOAD`); same output, one file 75 s -> 40 s on the
+Honor. It peaks at 690 MB a file instead of 500, so with less than 800 MB free the build keeps Android's. `build.log` has a line `[compile] <file> <seconds>` for each file.
+
+`build --vu1-o2` (or `SA_PACK_VU1_O1=0`) builds them at `-O2` as before. The computer's build
+(`tools/android.py pack`) is unchanged.
+
+**Progress and heat.** The runner says how much of the work is done (bytes of code, a VU1 file's weighted by its cost: `measure_work`) and
+how many functions, and the launcher shows both. From Android's thermal status *severe* on, no new compile starts until it falls;
+with **Keep going when warm** (the marker `keep_going_warm`, read every 5 seconds) only from *critical* on. Long before that Android lowers
+the processor's clocks: at *moderate* the Honor's two fastest cores ran at 1.0 of 4.6 GHz. An app can't change that.
 
 Android lets an app run downloaded programs only through `/system/bin/linker64`, and its compiler cannot start the
 linker there, so the runner starts both itself. The job is shared C++ (`launcher/model/phone_build.h`,
 `python3 tools/phone_build_check.py`); Java only keeps the phone awake, shows the notification, and does HTTPS and xz.
 If Termux changes its packages in a way the build cannot take, or the server is gone, the computer route above still
 works.
+
+**Pause and Stop.** Pause (`phonebuild::markHeld`, `BuildService.hold`) freezes the build's programs where they are (SIGSTOP), lets the
+phone sleep and does not count as build time; Continue lets them go on, nothing is lost. It keeps their memory, so Android may close a
+paused build: then it is a stopped one. Stop ends the programs and frees the memory; every finished file stays and Continue goes on
+from there, only the few files being compiled start again. While the tools download there is only Stop (what arrived stays).
+
+**Save a copy.** Setup > Game pack has the button when a pack is installed: `PackSaver.java` writes the installed library and its
+`pack.json` as `GTASARecompiled-pack.sapack` into the phone's Downloads (MediaStore, no permission), checks the library's SHA-256 on the
+way and leaves nothing half behind. "Choose another" reads it on a new phone or after a reinstall. The pack is compiled from the
+player's disc: it is for their own phones, and the screen says not to share it online.
+
+**The compiler inside the APK.** `SA_PHONE_TOOLS=1 python3 tools/android.py build ...` adds it: about 46 MB more. The packages
+are Termux's, pinned with their SHA-256 in `tools/phonebuild/tools_lock.json`; `tools/phonebuild/pack_tools.py` takes the files the
+build needs (11 packages of the 25 the phone would fetch) and packs them as `phonetools.tar.xz`, which takes about 5 minutes the first
+time. `python3 tools/phone_tools_check.py` checks the result. An app that already fetched its tools keeps using them. Not yet tried on
+a phone.
 
 ## Which Android versions
 
@@ -150,7 +267,7 @@ python3 tools/android.py apk              # only the Java / packaging step, reus
 python3 tools/android.py launcher-check   # only the launcher's library (libsa_launcher.so) for arm64: no game, no APK
 ```
 
-The app is `build/android/out/GTASARecompiled-debug.apk` (about 8 MB; `libmain.so` about 12 MB unpacked), the pack
+The app is `build/android/out/GTASARecompiled-debug.apk` (about 28 MB; `libmain.so` about 12 MB unpacked), the pack
 `build/android/out/GTASARecompiled-pack.sapack`. Everything built goes to `build/android/` (gitignored):
 `cxx-runtime/` the app's CMake tree (it is configured with an empty folder in place of the generated code, so the
 runtime can't pick any up), `cxx-launcher/` the launcher's (its own small tree: SDL3, FreeType from `deps/`, the
@@ -380,6 +497,46 @@ game's process ends with the activity (`onDestroy`), so the next Play starts cle
 and B / Circle / Start / the system Back key (docs/CONTROLS.md "Leaving a screen"). A cut-off disc image in the app's own folder
 is explained and can be deleted from the launcher (docs/LAUNCHER.md "A cut-off disc image").
 
+## A second screen
+
+Handhelds with two screens (the AYN Thor is what this was made for) and phones with a second display. **Not run on such a
+device yet**: nobody here owns one; what was checked, and how, is below.
+
+- **What it shows.** With no menu open: the game's radar, large, and its weapon, clock, bars, money and stars, over a row of
+  buttons (Trainer menu, Settings, Achievements). Those parts are then gone from the main picture. Help texts, subtitles, mission
+  timers, the crosshair, the pause menu and cutscenes stay on the main screen. A menu (F2, F5, achievements, keyboard map, mods,
+  report) opens on the second screen, sized for it, while the game goes on on the main one; the HUD is in the main
+  picture for as long. There is no big map: the only map picture is the game's own pause menu.
+- **Who has the pad.** A menu opened with the pad or a key has the pad, as always. A menu opened by a finger on the second screen is
+  worked by fingers only and the pad keeps playing; a text field or "press a key" takes the keyboard and pad back to the menu.
+- **Setting.** Display, under its own heading Second screen: Show there (`display.second_screen`): Auto / Off / Menus / Menus and HUD. Auto means menus and HUD, but
+  only on a display smaller than about 8.5 inches, so a TV or monitor keeps showing the phone's picture. The row is there
+  only while a second display is.
+- **Which display.** One of the category for presentations first, else any other public display that is on and is not the
+  game's own. A display that refuses the window is left alone until the displays change. There is no "swap screens": Android
+  gives the window to other displays only, not to the main one; a device whose own menu moves an app between its screens can do
+  that, and the game's window is then the one it was moved to.
+
+How it works: `SecondScreen.java` listens to `DisplayManager` and shows a `Presentation` (never focusable: keys, pad and soft
+keyboard stay with the game) with a `SurfaceView`; `src/android/second_screen.cpp` hands surface, size, density and fingers to
+`src/platform/second_screen.*`; `src/render/second_screen.*` draws a texture of that size, at most 30 times a second (60 with a
+menu), and `src/rhi/vulkan/second_output.inl` copies it into a second swapchain of the same device. That swapchain never waits: it
+uses mailbox or immediate presentation only (a driver with neither gets no second screen), asks for an image with no timeout and leaves
+the picture out when there is none. The HUD parts are drawn again from the game's own draws at the second screen's resolution
+(`src/render/gs_hud_second.h`), the menus are the same Dear ImGui frame seen at another place (`platform::second::Scope`). What goes there:
+`src/game/sa_screen2.*`. A lost surface, a removed display or a paused app closes the swapchain, and the next frame has
+everything on the main screen. Without a second display: one display listener in Java and one flag read a frame.
+
+Trying it without such a device:
+
+1. Any phone: Developer options > Simulate secondary displays > 720p (the overlay window stands for the second screen; whether
+   touches on it arrive depends on the Android version). `tools/android.py log` shows `[screen2]` lines.
+2. A computer: `SA_SECOND_SCREEN=1240x1080@300` starts with a pretend display (no window; its picture: the control command
+   `screen2 shot FILE`). `screen2 plug WxH[@dpi] [tv]`, `unplug`, `touch down|move|up FX FY`, `state` drive it in a running game.
+3. `python3 tools/screen2_check.py --exe build/sa --iso DISC --data DATA [--backend vulkan@moltenvk]`: the whole list in one hidden
+   game; with a Vulkan build (`SA_RHI_VULKAN=1`) also through the real second swapchain on a headless surface.
+   `python3 tools/screen2_layout_check.py`: the layout on seven sizes.
+
 ## Device support
 
 The game draws with Vulkan. What a phone needs, from the renderer (`src/rhi/vulkan/rhi_vulkan.cpp`):
@@ -413,7 +570,7 @@ GPU families. What to expect, not a list of tested devices:
 |---|---|
 | Adreno 6xx, 7xx, 8xx (Qualcomm) | should work with a Vulkan 1.3 driver, system or Mesa Turnip (the same renderer runs the Stories port on an Adreno 840) |
 | Adreno 5xx and older | no Vulkan 1.3 driver: not supported |
-| Mali / Immortalis (Arm), Xclipse (Samsung), PowerVR (Imagination) | should start when the device check is green or yellow (Mali: single-source blend and pixel-shader clipping; none of the three has been run). Custom drivers are Adreno only |
+| Mali / Immortalis (Arm), Xclipse (Samsung), PowerVR (Imagination) | should start when the device check is green or yellow (Mali: single-source blend and pixel-shader clipping). One Mali-G52 MC2 phone (Android 16, driver r49p1, no push descriptor, clip distance or depth clamp, but with dual-source blend) has run the game, at about 5 fps, reported by a player; no other Mali, Xclipse or PowerVR has been tried. Custom drivers are Adreno only |
 | The Android emulator (SwiftShader) | a software renderer: starts (no push descriptors: the fallback), far too slow to play |
 
 ### The device check
@@ -560,8 +717,29 @@ cache folder (`cache/vk_pipelines.bin`, 5 s after the last new pipeline and at e
 so an effect seen once no longer stalls the render thread the next time. A file from another GPU or driver is not used.
 `SA_VK_PIPELINE_CACHE=0` turns it off, `=<file>` puts it elsewhere (also on the desktop, where it is off by default).
 
-**Compiler.** `tools/android.py` builds Release (`-O2`, `-march=armv8.2-a`, every Vulkan 1.3 phone), without LTO by
-default. For measurements: `SA_ANDROID_LTO=THIN`, `SA_ANDROID_OPT=3`, `SA_ANDROID_ARCH=<march>`,
+**Compiler.** `tools/android.py` builds Release (`-O2`, `-march=armv8-a -moutline-atomics`), without LTO by
+default. ARMv8.0 is the baseline because Vulkan 1.3 does not imply ARMv8.2: a Snapdragon 662 or 680 (Cortex-A73 and A53,
+issues #13 and #15) has no LSE atomics and no RDM, and a build for `armv8.2-a` stopped there with SIGILL (the recompiler, the
+game's own libraries). `-moutline-atomics` makes every atomic a call of clang's `__aarch64_*` helper, which uses the LSE
+instruction where the CPU has it (decided once at start from `AT_HWCAP`) and an `ldxr` / `stxr` loop where not, so newer
+phones keep LSE. It covers `libmain.so`, the pack (made on a computer or on the phone: the kit carries the flags), and the
+recompiler and analyzer that ship as `libps2recomp.so` / `libps2analyzer.so`; the launcher, the probe and FFmpeg (which
+picks its dot-product code by `HWCAP` itself) use the NDK's own ARMv8.0 default. `tools/android_arch_check.py` proves it: it
+disassembles every `.so` of the APK (and of a `.apk` / `.sapack`) with the NDK's `llvm-objdump` and fails on an LSE
+instruction outside the helpers, `sqrdmlah`, fp16 arithmetic, `sdot` / `udot`, `ldapr` or a pointer-authentication
+instruction that is not a hint; `--self-test` checks the checker against two tiny programs.
+
+Cost on newer phones (measured on an M-series Mac with one compiler, the helpers supplied by hand because Apple's runtime has
+none): an uncontended `fetch_add` takes 0.98 ns with inline LSE and 0.98 ns through the helper (call, flag test, LSE
+instruction); the game's roughly 1900 atomic sites (reference counts, the frame counters in `ps2perf::closeFrame`, the draw
+submit) become calls and none sits in a loop of the recompiled code, whose pack has no atomic at all. Two A B B A game runs
+at a load average of 14 to 61 were too noisy to show a difference either way.
+
+A pack says which baseline it was built for (`pack.json` `arch`). The app on an ARMv8.0 phone (`AT_HWCAP` without
+`ATOMICS`, `ASIMDRDM` or `CRC32`) calls a pack that is not `armv8.0` old ("Made for newer phones: make it again with this
+version of the app") and does not start it; a pack without `arch` (made before the field) counts as `armv8.2`. A newer phone
+accepts both. The interface id does not change for this: it is a hash of the runtime's headers only, so a pack made by an
+earlier version with the same headers loads on a newer phone as before. For measurements: `SA_ANDROID_LTO=THIN`, `SA_ANDROID_OPT=3`, `SA_ANDROID_ARCH=<march>`,
 `SA_ANDROID_FLAGS="<flags>"` and `SA_ANDROID_TREE=<suffix>` (a build tree of its own, so variants don't rebuild each
 other), for both `build` and `pack`:
 
@@ -746,15 +924,37 @@ beside the saves; without it the game lists the icon files, the data file and th
 When a mod replaces `main.scm` the game keeps its saves on another card (`mc0_scm<fingerprint>`, `src/main.cpp`), so the import
 puts them in `mc0`, where the unmodded game looks.
 
+## Update check
+
+The launcher tells you about a new version on Home. Rules are the shared C++ ones (`src/util/update_check.*`, docs/LAUNCHER.md
+"Update check"); Java only moves the bytes: `UpdateFetch.java` (reached through `LauncherBridge.updateGet` and the hook
+`phone::UpdateHooks`, `launcher/model/phone_hooks.h`) does one HTTPS `GET` of `update::url()` with the generic User-Agent, 4 second
+connect and read limits, a 512 KB cap, https only and no redirect to another host. It runs on a thread of its own, at most once a day
+(a failure again after 6 hours), only while **Settings > Updates > Check for updates** is on. Nothing personal is sent.
+
+- Home shows a small pill, **Update vX.Y.Z**. A press opens a panel with one sentence from the release notes and **Get the update**, which opens the release
+  page (`https://github.com/` only) in the browser. Nothing is downloaded or installed by the app.
+- **Only for a release with a newer APK.** 0.1.1 shipped the 0.1.0 APK, so a version number alone would offer an update that
+  is not one. The phone offers an update only when the release notes carry the line `APK: X.Y.Z` (the version of the attached APK)
+  and it is newer than the installed app; no line, or an older or equal version, shows nothing.
+- **The game pack.** With a pack installed, the panel says whether it has to be made again ("that takes hours"), from the notes' line
+  `Pack interface: <id>` (the id the app compares to call a pack old; `Pack revision: N`, see docs/RELEASING.md). Same id: "still works". No such line: nothing is said.
+- The pill stays until the app is updated (no "Not now"); with no connection it shows the last newer release it saw. iOS has no
+  check (the code is the same; it needs a hook like Android's).
+- **New in X.Y.Z**: once after an update, one sentence from `NEWS`, compiled into the app; in the place of the line under the name, gone at the next start.
+
 ## Not done yet
 
 - A stats overlay. (Portrait play and turning are done; `tools/game_rotate_check.py` checks them on a computer.)
 - Settings profiles: the game's F2 Profiles page works on the phone (shared C++; export / import through `files/profile-exports` and
-  `files/profile-imports` with `adb` or the Files app). The app launcher's own Profiles page and an update banner are not built yet: the
-  check would be one `HttpsURLConnection` GET of the URL from `update::url()` handing status and body to `update::evaluate()`
-  (shared C++, docs/LAUNCHER.md "Update check"), opening the release page with an `ACTION_VIEW` intent; a sideloaded APK needs no store review for that.
+  `files/profile-imports` with `adb` or the Files app). The app launcher's own Profiles page is not built yet.
+- APK download and self-install (the app only opens the release page; see "Update check" below).
 
-- **Pack and app from the same commit** is checked by the launcher: `pack.json` carries `commit`, the launcher library is
-  built with the app's commit (`SA_PACK_COMMIT`, set by `tools/android.py` the way `SA_PACK_ABI` is), and a pack from another
-  commit is called old ("the pack was made from another version; prepare it again", the code `commit`). Packs made before
-  this have no `commit` and stay accepted; so does an app that does not know its commit (a desktop run).
+- **Pack and app** are compared by interface id, table layout, revision and processor (hard), and by content id (soft: "a newer
+  pack is available"); the commit in `pack.json` is only shown. `SA_PACK_CONTENT`, `SA_PACK_LAYOUT` and `SA_PACK_MIN_REVISION` set the
+  app's side for a test on a computer; an app that does not know its content id (a desktop run) calls no pack newer.
+- **Pack and processor** is checked the same way (`arch`, "Compiler" above): an ARMv8.0 phone refuses an `armv8.2` pack (or one
+  with no `arch`), the code `arch`; `SA_PACK_CPU=armv8.0|armv8.2` sets the phone's baseline for a test on a computer.
+- **A program that dies with SIGILL on the phone** (the recompiler, clang) ends the build with its own sentence: update the
+  app, then Continue; the log has "killed by SIGILL". The game's own SIGILL on Android says the same. Neither text sends the player to a pack made
+  on a computer: that helps only when the pack comes from the same version as the app, and the SIGILL is not in the pack.

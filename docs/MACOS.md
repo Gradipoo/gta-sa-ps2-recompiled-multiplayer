@@ -52,6 +52,9 @@ network: `FETCHCONTENT_FULLY_DISCONNECTED`); the archives (FFmpeg, nlohmann/json
 `tools/deps.py`, the git libraries are pinned by tag. `tools/package_mac.py --offline-deps` puts the same kit inside the app's
 source. CMake, Ninja and the shader compilers' sources are still downloaded unless already there.
 
+The release's `-macOS.zip` has all of these in its folder `bundled/`, so a first setup from it needs no network
+([RELEASING.md](RELEASING.md) "What the packages carry").
+
 ## Making the .dmg (release steps)
 
 ```sh

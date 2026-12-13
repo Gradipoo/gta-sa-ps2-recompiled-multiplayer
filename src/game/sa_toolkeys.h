@@ -31,8 +31,13 @@ namespace gtasa::toolkeys
     void startTool(Tool t);
     // The tool has a request waiting (a test reads it; the owner's pressed() takes it).
     bool requestPending(Tool t);
-    // The key as the player presses it ("Ctrl+Shift+F9", "F9", "" when it does nothing now).
+    // A phone or tablet whose player is not at a keyboard: no text names a key there.
+    bool keylessScreen();
+    // The key as the player presses it ("Ctrl+Shift+F9", "F9", "" when it does nothing now, or on a keylessScreen()).
     std::string toolKeyLabel(Tool t);
+    // A sentence for an F2 help text from the LIVE setting: "{0} shows the next page." with the key in it ({0}), or
+    // "The trainer menu's Tools tab (F5) has it." when the tool has no key now (mode Off, or no key bound). Never a fixed key.
+    std::string keyHint(Tool t, const char *pattern);
     // "Ctrl+Shift+F8 screenshot, Ctrl+Shift+F9 bug capture, ..." for the toasts and docs-like texts ("" in Off mode).
     std::string toolKeysText();
 

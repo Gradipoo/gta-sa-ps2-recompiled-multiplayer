@@ -1545,7 +1545,14 @@ bool PS2Runtime::initialize(const char *title)
                 window.width = w, window.height = h;
         }
         window.vulkan = present::backendNeedsVulkanWindow();
-        if (!platform::init(window) || !present::init(window.width, window.height))
+        bool windowMade = platform::init(window);
+        // [sa] no Vulkan loader on this PC: SDL cannot make a Vulkan window. The default renderer (Direct3D 11) takes over once
+        if (!windowMade && window.vulkan && present::vulkanRefused("the window could not be made for Vulkan: no Vulkan driver?"))
+        {
+            window.vulkan = present::backendNeedsVulkanWindow();
+            windowMade = platform::init(window);
+        }
+        if (!windowMade || !present::init(window.width, window.height))
         {
             std::cerr << "Failed to create the window" << std::endl;
             return false;

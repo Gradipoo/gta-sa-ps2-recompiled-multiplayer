@@ -1,6 +1,8 @@
 // See sa_modkeys.h. Scan rules (what is exact, what is a guess): sa_modkeys_scan.h.
 #include "game/sa_modkeys.h"
 
+#include "game/sa_modkeymap.h"
+#include "ui/gametext.h"
 #include "game/sa_modkeys_scan.h"
 #include "game/sa_modsettings_host.h"
 #include "game/sa_mods.h"
@@ -17,6 +19,7 @@
 #include "util/env.h"
 #include "util/file_io.h"
 #include "util/str.h"
+#include "util/u8path.h" // u8 / pathOf: a path as UTF-8 text and back
 
 #include <algorithm>
 #include <filesystem>
@@ -83,6 +86,8 @@ namespace gtasa::modkeys
             int key = 0;
             std::string text;
             bool scanned = false, seen = false;
+            bool changed = false; // the player gave the script another key (sa_modkeymap.h): `key` is the new one, `origKey` what the script asks
+            int origKey = 0;
         };
 
         // ---- the file scan ----
@@ -115,11 +120,11 @@ namespace gtasa::modkeys
                     break;
                 if (!it->is_regular_file(ec))
                     continue;
-                const std::string e = lower(it->path().extension().string());
+                const std::string e = lower(sa_util::u8(it->path().extension()));
                 const bool cleo = cleoFile(e), lua = e == ".lua", isIni = e == ".ini";
                 if (!cleo && !lua && !isIni)
                     continue;
-                const std::string rel = fs::relative(it->path(), m.dir, ec).generic_string();
+                const std::string rel = sa_util::u8Generic(fs::relative(it->path(), m.dir, ec));
                 const std::string lrel = lower(rel);
                 if (lrel.rfind("save/", 0) == 0 || lrel.rfind("_disabled/", 0) == 0 || lrel == "mod.ini" || lrel == "modmanager.ini")
                     continue;
@@ -303,6 +308,26 @@ namespace gtasa::modkeys
                         all.push_back(s);
                 }
             }
+            if (modkeymap::keymapOn()) // [sa] a key the player changed counts as the key it is now (clashes, the keyboard map)
+            {
+                const modkeymap::Doc rules = modkeymap::doc();
+                if (!rules.rules.empty())
+                    for (Use &u : all)
+                    {
+                        const bool word = u.how == How::Cheat, lua = u.how == How::LuaKey;
+                        if (!word && !lua && u.how != How::ScriptKey && u.how != How::PadDigit)
+                            continue;
+                        std::string ask = word ? u.text : std::string(platform::keyName(sameKey(u.key)));
+                        if (word)
+                            for (char &ch : ask)
+                                ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+                        const modkeymap::Rule *r = modkeymap::findRule(rules, u.mod, lua ? std::string() : u.file, word ? modkeymap::Kind::Word : lua ? modkeymap::Kind::Lua : modkeymap::Kind::Key, ask);
+                        if (!r)
+                            continue;
+                        const modkeymap::Target t = modkeymap::targetOf(r->target);
+                        u.changed = true, u.origKey = u.key, u.key = t.key; // a pad combination: no key
+                    }
+            }
             for (Use &u : all)
             {
                 Item it;
@@ -408,7 +433,7 @@ namespace gtasa::modkeys
                     for (int i = 0; i < toolkeys::kToolCount; ++i)
                     {
                         const toolkeys::Tool tool = static_cast<toolkeys::Tool>(i);
-                        if (it.u.key && sameKey(toolkeys::toolKey(tool)) == sameKey(it.u.key))
+                        if (it.u.key && !toolkeys::keylessScreen() && sameKey(toolkeys::toolKey(tool)) == sameKey(it.u.key))
                             t += "\nPlain " + k + " is the mod's. " + toolkeys::toolKeyLabel(tool) + " is the port's " + toolkeys::toolInfo(tool).label +
                                  ": the mod does not see " + k + " while that chord is held.";
                     }
@@ -431,10 +456,12 @@ namespace gtasa::modkeys
         }
         std::string keysText(const View &v)
         {
-            std::string s = std::to_string(v.keys) + (v.keys == 1 ? " key" : " keys");
-            if (v.clashes)
-                s += ", " + std::to_string(v.clashes) + " clash" + (v.clashes == 1 ? "" : "es");
-            return s;
+            const std::string keys = std::to_string(v.keys), clashes = std::to_string(v.clashes);
+            if (!v.clashes) // [sa] patterns, so the menu language can word each count (ui/gametext.h)
+                return ui::gametext::tagged(v.keys == 1 ? "{0} key" : "{0} keys", {keys});
+            if (v.keys == 1)
+                return ui::gametext::tagged(v.clashes == 1 ? "{0} key, {1} clash" : "{0} key, {1} clashes", {keys, clashes});
+            return ui::gametext::tagged(v.clashes == 1 ? "{0} keys, {1} clash" : "{0} keys, {1} clashes", {keys, clashes});
         }
         // the command's line: key;mod;file;how;source;tier[;with]
         std::string itemLine(const View &v, const Item &it)
@@ -485,6 +512,158 @@ namespace gtasa::modkeys
             return;
         g_seen.push_back(std::move(u));
         ++g_seenStamp;
+        modkeymap::noteUse(mod, platform::keyName(vk::toKey(vk))); // [sa] the first time a mod with keys runs: "This mod uses F7. Change it in ..." (once per mod)
+    }
+
+    void noteLuaKey(const std::string &mod, int key)
+    {
+        if (!switchedOn() || key <= 0)
+            return;
+        const uint64_t id = (std::hash<std::string>{}(mod) * 1000003ull) ^ 0x4C75ull ^ static_cast<uint64_t>(key);
+        std::lock_guard<std::mutex> l(g_seenMu);
+        if (!g_seenIds.insert(id).second || g_seen.size() >= 2048)
+            return;
+        Use u;
+        u.mod = mod, u.file = "scripts/main.lua", u.how = How::LuaKey, u.key = key, u.text = platform::keyName(key), u.seen = true;
+        g_seen.push_back(std::move(u));
+        ++g_seenStamp;
+        modkeymap::noteUse(mod, platform::keyName(key));
+    }
+
+    std::vector<ModKey> modKeys(const std::string &mod)
+    {
+        std::vector<ModKey> out;
+        if (!switchedOn())
+            return out;
+        std::lock_guard<std::mutex> l(g_mu);
+        ensureScan();
+        std::vector<Use> all = g_scanned;
+        std::vector<Claim> claims;
+        {
+            std::lock_guard<std::mutex> l2(g_claimMu);
+            claims = g_claims;
+        }
+        {
+            std::lock_guard<std::mutex> l2(g_seenMu);
+            all.insert(all.end(), g_seen.begin(), g_seen.end());
+        }
+        auto wanted = [&](const std::string &m) { return mod.empty() || lower(m) == lower(mod); };
+        auto upperText = [](std::string t) {
+            for (char &ch : t)
+                ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+            return t;
+        };
+        auto add = [&](ModKey k, const Use &u) {
+            auto same = std::find_if(out.begin(), out.end(), [&](const ModKey &o) {
+                return o.type == k.type && o.kind == k.kind && lower(o.mod) == lower(k.mod) && o.file == k.file && o.ask == k.ask && o.settingKey == k.settingKey;
+            });
+            if (same != out.end())
+            {
+                same->seen = same->seen || u.seen;
+                same->scanned = same->scanned || u.scanned;
+                return;
+            }
+            k.seen = u.seen, k.scanned = u.scanned;
+            out.push_back(std::move(k));
+        };
+        std::vector<const Use *> named; // the keys a mod only names (mod.ini, ini): notes for the script's key, or an info row when no script asks
+        for (const Use &u : all)
+        {
+            if (!wanted(u.mod))
+                continue;
+            ModKey k;
+            k.mod = u.mod, k.shownFile = u.file, k.key = sameKey(u.key);
+            switch (u.how)
+            {
+            case How::ScriptKey:
+            case How::PadDigit:
+                if (!u.key)
+                    continue;
+                k.type = ModKey::Type::Script, k.kind = modkeymap::Kind::Key, k.file = u.file, k.ask = platform::keyName(sameKey(u.key)), k.label = k.ask;
+                break;
+            case How::Cheat:
+                k.type = ModKey::Type::Word, k.kind = modkeymap::Kind::Word, k.file = u.file, k.ask = upperText(u.text), k.label = ui::gametext::tagged("Type {0}", {k.ask}), k.key = 0;
+                break;
+            case How::LuaKey:
+                if (!u.key)
+                    continue;
+                k.type = ModKey::Type::Lua, k.kind = modkeymap::Kind::Lua, k.file = "", k.ask = platform::keyName(sameKey(u.key)), k.label = k.ask;
+                break;
+            case How::LuaAny:
+                k.type = ModKey::Type::Info, k.label = ui::gametext::tagged("Any key", {}), k.note = ui::gametext::tagged("the script listens to every key and chooses in its own code", {});
+                break;
+            case How::Dynamic:
+                continue; // shows once the script tests it (a ScriptKey entry)
+            case How::Setting:
+            case How::Declared:
+            case How::Ini: named.push_back(&u); continue;
+            }
+            add(std::move(k), u);
+        }
+        for (const Claim &c : claims)
+            if (wanted(c.mod) && c.key)
+            {
+                ModKey k;
+                k.type = ModKey::Type::Setting, k.mod = c.mod, k.shownFile = "Settings", k.settingKey = c.setting, k.key = sameKey(c.key), k.ask = platform::keyName(sameKey(c.key)),
+                     k.label = c.label, k.seen = true;
+                out.push_back(std::move(k));
+            }
+        for (const Use *u : named)
+        {
+            const int key = sameKey(u->key);
+            bool attached = false;
+            for (ModKey &k : out)
+                if (key && k.key == key && lower(k.mod) == lower(u->mod) && k.type != ModKey::Type::Setting && k.type != ModKey::Type::Info && k.note.empty())
+                {
+                    k.note = u->how == How::Declared ? u->text : "ini setting " + u->text;
+                    attached = true;
+                }
+            if (attached || u->how == How::Setting)
+                continue;
+            ModKey k;
+            k.type = ModKey::Type::Info, k.mod = u->mod, k.key = key, k.shownFile = u->file, k.label = key ? std::string(platform::keyName(key)) : u->text;
+            k.note = u->how == How::Declared ? (u->text.empty() ? "named in mod.ini" : u->text) : "ini setting " + u->text;
+            k.scanned = u->scanned, k.seen = false;
+            out.push_back(std::move(k));
+        }
+        std::stable_sort(out.begin(), out.end(), [](const ModKey &a, const ModKey &b) {
+            if (lower(a.mod) != lower(b.mod))
+                return lower(a.mod) < lower(b.mod);
+            if (a.type != b.type)
+                return a.type < b.type;
+            return a.label < b.label;
+        });
+        return out;
+    }
+
+    Clash clashOf(int key, const std::string &mod)
+    {
+        Clash c;
+        if (!switchedOn() || key <= 0)
+            return c;
+        std::lock_guard<std::mutex> l(g_mu);
+        ensureScan();
+        const View &v = currentView();
+        const int k = sameKey(key);
+        std::vector<std::string> by;
+        for (const Reserved &r : v.res)
+            if (r.key == k)
+            {
+                by.push_back(r.what);
+                c.tier = std::max(c.tier, r.control ? 1 : 2);
+                if (!r.control)
+                    c.tier = 2;
+            }
+        for (const Item &it : v.items)
+            if (it.u.key && sameKey(it.u.key) == k && lower(it.u.mod) != lower(mod) && std::find(by.begin(), by.end(), it.u.mod) == by.end())
+            {
+                by.push_back(it.u.mod);
+                if (c.tier == 0)
+                    c.tier = 3;
+            }
+        c.alsoUsedBy = sa_util::join(by, ", ");
+        c.names = std::move(by);
+        return c;
     }
 
     std::string homeValue()
@@ -496,7 +675,7 @@ namespace gtasa::modkeys
         return g_have ? keysText(currentView()) : std::string();
     }
 
-    void keyRows(std::vector<Row> &rows, int reservedPage)
+    void keyRows(std::vector<Row> &rows, int reservedPage, bool withItems)
     {
         std::lock_guard<std::mutex> l(g_mu);
         ensureScan();
@@ -525,14 +704,16 @@ namespace gtasa::modkeys
         };
         again.help = "Reads the enabled mods' script and ini files again (it also happens by itself when the mods change).";
         rows.push_back(std::move(again));
+        if (!withItems)
+            return;
         if (!g_have && v.items.empty())
         {
             rows.push_back(plainRow("Scanning the mods", "", "Reading the enabled mods' script files on a helper thread."));
             return;
         }
         if (v.items.empty())
-            rows.push_back(plainRow("No mod keys", "", "No enabled mod has a script that tests a key (" + std::to_string(g_files) + " script / ini files read). "
-                                                      "A mod with only PC plug-ins (.asi) has no keys here: that code does not run."));
+            rows.push_back(plainRow("No mod keys", "", ui::gametext::tagged("No enabled mod has a script that tests a key ({0} script / ini files read).", {std::to_string(g_files)}) + " " +
+                                                      ui::gametext::tr("A mod with only PC plug-ins (.asi) has no keys here: that code does not run.")));
         for (const Item &it : v.items)
         {
             Row r = plainRow(useLabel(it.u), "", "", it.u.mod + "  -  " + sa_util::leafName(it.u.file));
@@ -541,7 +722,7 @@ namespace gtasa::modkeys
             else if (it.tier == kControl)
                 r.marks.push_back({"game key", 3}), r.stripe = 3;
             if (!it.others.empty())
-                r.marks.push_back({std::to_string(it.others.size() + 1) + " mods", 6});
+                r.marks.push_back({ui::gametext::tagged("{0} mods", {std::to_string(it.others.size() + 1)}), 6});
             if (it.u.seen)
                 r.marks.push_back({"seen", 1});
             else if (it.u.how == How::ScriptKey || it.u.how == How::Ini)
@@ -566,9 +747,9 @@ namespace gtasa::modkeys
                 if (it.u.key && sameKey(it.u.key) == r.key && std::find(by.begin(), by.end(), it.u.mod) == by.end())
                     by.push_back(it.u.mod);
             Row row = plainRow(platform::keyName(r.key), r.what,
-                              r.what + (r.control ? ": a game control" : ": a key of this port") +
-                                  (r.setting.empty() ? " (fixed)." : " (" + r.setting + ", Settings > Keyboard & mouse).") +
-                                  (by.empty() ? "" : "\n\nAlso used by: " + sa_util::join(by, ", ") + "."));
+                              (r.setting.empty() ? ui::gametext::tagged(r.control ? "{0}: a game control (fixed)." : "{0}: a key of this port (fixed).", {r.what})
+                                                 : ui::gametext::tagged(r.control ? "{0}: a game control ({1}, F2 > Controls)." : "{0}: a key of this port ({1}, F2 > Controls).", {r.what, r.setting})) +
+                                  (by.empty() ? "" : "\n\n" + ui::gametext::tagged("Also used by: {0}.", {sa_util::join(by, ", ")})));
             if (!by.empty())
                 row.stripe = r.control ? 3 : 4;
             rows.push_back(std::move(row));
@@ -580,11 +761,11 @@ namespace gtasa::modkeys
                 const std::string label = toolkeys::toolKeyLabel(static_cast<toolkeys::Tool>(i));
                 if (!label.empty())
                     rows.push_back(plainRow(label, toolkeys::toolInfo(static_cast<toolkeys::Tool>(i)).label,
-                                            std::string(toolkeys::toolInfo(static_cast<toolkeys::Tool>(i)).label) +
-                                                ": a chord of this port. The plain key stays free for mods; a mod does not see it while the chord is held."));
+                                            ui::gametext::tagged("{0}: a chord of this port. The plain key stays free for mods; a mod does not see it while the chord is held.",
+                                                                 {toolkeys::toolInfo(static_cast<toolkeys::Tool>(i)).label})));
             }
         if (const std::string chord = padchord::chordText(); !chord.empty())
-            rows.push_back(plainRow("Pad", "Open the menu", "Pad: " + chord + " opens the F5 menu; Select + R3 is Capture now. The game does not see Select while the chord layer holds it; a mod that reads the pad's Select / Start itself still sees them, so avoid that pair in a mod."));
+            rows.push_back(plainRow("Pad", "Open the menu", ui::gametext::tagged("Pad: {0} opens the F5 menu; Select + R3 is Capture now. The game does not see Select while the chord layer holds it; a mod that reads the pad's Select / Start itself still sees them, so avoid that pair in a mod.", {chord})));
     }
 
     void setClaims(std::vector<Claim> claims)

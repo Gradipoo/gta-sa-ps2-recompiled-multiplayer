@@ -38,6 +38,27 @@ namespace gtasa::mapmods
     // game's store is enlarged by at least this many entries for new objects (follows wideids::kIdExtra + disc gaps; SA_NEWIDS_ATOMS_MAX overrides in sa_newids.cpp)
     constexpr int kExtraAtomicModels = std::max(512, static_cast<int>(::gtasa::wideids::kIdExtra) + 512);
 
+    // [sa] MAPSAVE (docs/MODS_MAPS.md "Saves and map mods"): a save names buildings by their place in the game's pools and spray tags by
+    // their number, both in the order of the text IPL lines. The served IPL files mark the lines the disc does not have, in bits of the
+    // area field the game does not use; src/game/sa_mapsave.cpp takes the marks off when the line is loaded and puts those entities
+    // behind the disc's. SA_MAPSAVE=0: no marks, the old order.
+    bool saveOrderEnabled();
+    constexpr uint32_t kMarkGapShift = 16u, kMarkGapMax = 128u; // bits 16..22: which of SaveOrder::gaps (with kMarkGap)
+    constexpr uint32_t kMarkNew = 1u << 24;     // a line the disc does not have
+    constexpr uint32_t kMarkMoved = 1u << 25;   // the disc's line, moved by the mod (builds up to 0.1.1 placed both)
+    constexpr uint32_t kMarkGap = 1u << 26;     // first line of a file that is not the disc's: the disc's lines are left out here
+    constexpr uint32_t kMarkKeepTag = 1u << 27; // new line whose spray tag still counts (a file that is not the disc's)
+    constexpr uint32_t kMarkAny = 0x0FFF0000u;
+    struct SaveOrder
+    {
+        std::vector<std::vector<int>> gaps; // model ids of the disc's lines a mod's file leaves out, in the disc's order
+        size_t newLines = 0;
+    };
+    // the served text IPL with the marks; `disc`: the disc's file of that name (nullptr: none). Same line count. Pure text.
+    std::vector<uint8_t> markSaveOrder(const std::vector<uint8_t> &served, const std::vector<uint8_t> *disc, SaveOrder &order);
+    void setSaveOrder(SaveOrder order); // once the mods' files are scanned
+    SaveOrder saveOrder();
+
     struct NewModel
     {
         std::string name; // lower case
@@ -65,6 +86,13 @@ namespace gtasa::mapmods
         // mapped dictionary instead (a disc dictionary the host drawer's PC textures replace), so the game needs no slot of its own for
         // it. Returns the text unchanged when nothing matches; `changed` counts the lines.
         std::vector<uint8_t> substituteTxd(const std::vector<uint8_t> &bytes, const std::unordered_map<std::string, std::string> &txdTo, size_t &changed) const;
+        // [sa] dictionaries the game has no file for (docs/MODS_MAPS.md "Dictionary files the game does not have"): a PC mod's `txdp`
+        // line gives a disc dictionary a parent that is only in the mod, in PC format, or its objs / tobj / anim line moves a model to
+        // one. The game makes an empty slot for such a name and asks the disc for it: a read of no sectors that fails for ever ("Error
+        // reading the disc"). Returns the IDE text with the disc's own parent in those txdp lines (no such line when it has none) and the
+        // disc's own dictionary (else `generic`) in those model lines; unchanged when there are none. `hasFile(name)`: an archive the game reads has <name>.txd (names the disc's own IDE
+        // files use are fine too). `missing` gets each such name once per line. Call after every other rewrite of the file. Pure text.
+        std::vector<uint8_t> dropMissingTxds(const std::vector<uint8_t> &bytes, const std::function<bool(const std::string &)> &hasFile, std::map<std::string, size_t> &missing) const;
         // text IPL: `inst` lines with the PS2 id (a binary `bnry` IPL is returned as it is); same line count
         std::vector<uint8_t> rewriteIpl(const std::string &mod, const std::vector<uint8_t> &bytes);
 
@@ -78,6 +106,7 @@ namespace gtasa::mapmods
         static std::vector<uint8_t> alignIplToDisc(const std::vector<uint8_t> &mod, const std::vector<uint8_t> &disc, size_t &kept, size_t &moved);
         static bool iplAlignEnabled();
         static constexpr double kIplAlignMin = 0.5;
+        static constexpr float kIplMovedMax = 10.0f; // m: an unmatched line this near to the disc's is that line, moved (SA_MAPSAVE)
 
         int idOf(const std::string &lowerName) const; // -1: none
         // a texture dictionary name an IDE line of the disc uses
@@ -104,6 +133,8 @@ namespace gtasa::mapmods
             std::string name, txd, mod, sec;
         };
         std::unordered_set<std::string> m_discTxd;
+        std::unordered_map<std::string, std::string> m_discTxdOf; // lower model name -> its disc dictionary
+        std::unordered_map<std::string, std::string> m_discTxdParent; // lower dictionary name -> its parent in the disc's txdp lines
         std::unordered_map<std::string, int> m_disc;  // lower name -> disc id
         std::vector<bool> m_taken;                    // ids the disc uses
         std::vector<Def> m_defs;                      // mod IDE lines in order

@@ -40,6 +40,7 @@ namespace platform
         SDL_Cursor *g_cursors[3] = {};
         Cursor g_cursor = Cursor::Arrow;
         bool g_textOn = false;        // SDL_StartTextInput is in effect
+        TextKind g_textKind = TextKind::Plain; // the kind it was started with
         bool g_screenKeyboard = false; // this device raises a soft keyboard for text input
         bool g_keyboardShown = false;
         float g_lastTapY = 0;         // client pixels: where the finger last landed, the field it focused
@@ -389,6 +390,12 @@ namespace platform
             // fingers stay fingers: no mouse events made of them (and none of the mouse as a finger: touchSimulate does that)
             SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
             SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+#ifdef __ANDROID__
+            // SDL marks the end of each round of events with an event of its own, and on Android every event wakes the wait for
+            // events: SDL_WaitEvent woke itself at once, for ever, and the open launcher kept a whole core busy (SDL 3.4)
+            // (the hint, not SDL_SetEventEnabled: SDL_Init reads the hint and turns the event on again)
+            SDL_SetHint(SDL_HINT_POLL_SENTINEL, "0");
+#endif
             if (!SDL_Init(headless ? SDL_INIT_EVENTS : (SDL_INIT_VIDEO | SDL_INIT_EVENTS)))
             {
                 error = std::string("SDL could not start: ") + SDL_GetError();
@@ -417,15 +424,35 @@ namespace platform
             if (!g_window)
                 return;
             const bool want = g_screenKeyboard ? textInputWanted() : true;
-            if (want == g_textOn)
+            const TextKind kind = g_screenKeyboard && want ? textInputKind() : TextKind::Plain;
+            if (want == g_textOn && (!want || kind == g_textKind))
                 return;
+            if (want && g_textOn)
+                SDL_StopTextInput(g_window); // another field's kind (a name, then a password): the keyboard is set up again
             g_textOn = want;
             if (want)
             {
                 const float d = density();
                 const SDL_Rect area{0, int(g_lastTapY / d) - 24, int(float(window.width) / d), 48};
                 SDL_SetTextInputArea(g_window, &area, 0);
-                SDL_StartTextInput(g_window);
+                g_textKind = kind;
+                if (kind == TextKind::Plain)
+                    SDL_StartTextInput(g_window);
+                else
+                {
+                    // no autocorrect, suggestions or capitals; the system's username / password types (iOS: the content
+                    // types that let its password manager fill them in; Android's input types) - SDL's own mapping
+                    const SDL_PropertiesID props = SDL_CreateProperties();
+                    SDL_SetNumberProperty(props, SDL_PROP_TEXTINPUT_TYPE_NUMBER,
+                                          kind == TextKind::UserName ? SDL_TEXTINPUT_TYPE_TEXT_USERNAME
+                                          : kind == TextKind::Password ? SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_HIDDEN
+                                                                       : SDL_TEXTINPUT_TYPE_TEXT_PASSWORD_VISIBLE);
+                    SDL_SetNumberProperty(props, SDL_PROP_TEXTINPUT_CAPITALIZATION_NUMBER, SDL_CAPITALIZE_NONE);
+                    SDL_SetBooleanProperty(props, SDL_PROP_TEXTINPUT_AUTOCORRECT_BOOLEAN, false);
+                    SDL_SetBooleanProperty(props, SDL_PROP_TEXTINPUT_MULTILINE_BOOLEAN, false);
+                    SDL_StartTextInputWithProperties(g_window, props);
+                    SDL_DestroyProperties(props);
+                }
             }
             else
                 SDL_StopTextInput(g_window);

@@ -3,8 +3,8 @@
 
     python3 tools/package_recomplauncher.py [--out DIR] [--ref HEAD]
 
-Writes GTA-SA-PS2-Recompiled-<VERSION>-Windows-x64.zip and ...-Linux-x64.tar.gz (the same files) into DIR
-(build/recomplauncher-dist). Only what `git archive REF` holds goes in, so nothing uncommitted, ignored or local does;
+Writes GTA-SA-PS2-Recompiled-<VERSION>-Windows-x64.zip, ...-Linux-x64.tar.gz and ...-Linux-arm64.tar.gz (the same
+files) into DIR (build/recomplauncher-dist). Only what `git archive REF` holds goes in, so nothing uncommitted, ignored or local does;
 run it in a clone of the public repository. It stops if a file looks like game data or a package.
 Nothing is uploaded.
 """
@@ -23,6 +23,8 @@ LEFT_OUT = ("internal", ".claude", "docs/media", "docs/trailer", "tools/trailer"
 FORBIDDEN = re.compile(r"(?i)\.(iso|elf|chd|pss|irx|img|sapack|apk|ipa|mp4|ps2|mcd)$|(^|/)(SLUS|SLES|SCUS)_|"
                        r"(^|/)generated[^/]*/|(^|/)(mc0|mc1|sa\.ini)(/|$)")
 NEEDED = ("recomplauncher.json", "recomplauncher.cmd", "recomplauncher.sh", "tools/recomplauncher.py", "VERSION")
+
+LINUX = ("Linux-x64.tar.gz", "Linux-arm64.tar.gz")  # the source builds on either processor; the name says whose entry it is
 
 
 def left_out(name):
@@ -63,12 +65,13 @@ def main(argv=None):
             info.external_attr = (0o100000 | mode) << 16
             info.compress_type = zipfile.ZIP_DEFLATED
             z.writestr(info, data)
-    with tarfile.open(base + "Linux-x64.tar.gz", "w:gz") as t:
-        for name, mode, data in files:
-            info = tarfile.TarInfo(name)
-            info.size, info.mode, info.mtime = len(data), mode, 1577836800
-            t.addfile(info, io.BytesIO(data))
-    for end in ("Windows-x64.zip", "Linux-x64.tar.gz"):
+    for end in LINUX:
+        with tarfile.open(base + end, "w:gz") as t:
+            for name, mode, data in files:
+                info = tarfile.TarInfo(name)
+                info.size, info.mode, info.mtime = len(data), mode, 1577836800
+                t.addfile(info, io.BytesIO(data))
+    for end in ("Windows-x64.zip",) + LINUX:
         print("package: %s (%d files, %.1f MB)" % (base + end, len(files), os.path.getsize(base + end) / (1 << 20)))
 
 

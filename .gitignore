@@ -30,6 +30,8 @@ build_*/
 /crashes/
 /captures/
 /reports/
+# the start scripts' report when setup stops before there is a launcher (tools/setup_report.py)
+/setup-report.txt
 out/
 .vs/
 .vscode/
@@ -86,6 +88,8 @@ perf_*.csv
 
 # release artifacts and the offline sources tools/deps.py fetch writes
 /deps/
+# what a macOS / Linux package carries (tools/package_bundle.py)
+/bundled/
 # [sa] the NVIDIA Streamline SDK (tools/deps.py streamline): never in git
 /deps-nvidia/
 *.dmg

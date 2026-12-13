@@ -71,11 +71,21 @@ missions, the save game or the game's 96 script slots.
 - **Cleanup.** When a script ends or is stopped, what it created and did not delete is marked as no longer needed (as a
   mission's cleanup does): it stays in the world and the game removes it later like its own peds and cars.
   `SA_CLEO_RELEASE=0` keeps it for ever (the old behaviour; a pack that spawns helpers again and again fills the pools).
+- **The player is given back.** A script that is stopped by a fault, by hand, by a reload or because its mod was switched off
+  cannot close its own menu any more. What it still holds is undone for it (`src/game/sa_cleo_holds.h`): menus it opened, locked
+  controls and single buttons, a frozen player, black bars, a faded screen, stopped game time, a camera it moved. Each one is a
+  line in `cleo log` ("gives back what it held of the player"). What another script gave back meanwhile is left alone, and a script
+  that ends by itself (`004E` / `0A93`) keeps what it set, as on the PC. `SA_CLEO_UNDO_HOLDS=0`: off.
+- **A PC script's own version test.** PC compilers write the endless loop `while true` (and `return_true`) as `0485 IS_PC_VERSION`.
+  The console game answers false, so such a script left its main loop in the first frame and fell into whatever comes after it: a
+  menu script opened its menu at once, others stopped with "RETURN without GOSUB". A PC script now gets true; a mobile script (`.csa`)
+  and the game's own scripts get the game's answer. `SA_CLEO_PC_VERSION=0`: the old answer.
 - **Pads.** The console game has pads 0 and 1. A script that reads another pad (CLEO for Android uses pad 3 for its
   touch zones, e.g. the CALL PED scripts of CLEO Pack V2, "2+6") made the game read memory past its pads, so random
   memory could fire all such scripts at once. `IS_BUTTON_PRESSED` on such a pad is now false (logged once per script),
   `GET_PAD_STATE` / `GET_POSITION_OF_ANALOGUE_STICKS` stop the script. `SA_CLEO_PAD_CHECK=0`: off. Pad 3's buttons 1-9 (the Android touch zones) read the digit keys 1-9 here: hold `2` and `6` to fire the CALL PED scripts of
   CLEO Pack V2 ("2+6"); `SA_CLEO_PAD3_KEYS=0`: pad 3 stays false. Those scripts all share the one trigger, so install one at a time
+  **Changing a key:** the player can give any key a script tests (`0AB0`, pad 3's digits, a `0ADC` word) another key or pad buttons, per script, in F5 > Mods > the mod > Keys (docs/MODS.md "Changing a mod's keys"); the script is not edited, this host answers the test with the player's key. A pad-3 zone and a `0AB0` test of the same digit share one change.
   (the CLEO tab has a switch per script): with all 38 on, "2+6" starts every one and the entity cap stops most of them.
 - **Texture dictionaries.** `LOAD_TXD_DICTIONARY` (0390) of a `models\txd\<name>.txd` the disc does not have stops the script
   with a log line: the game's CD file open would wait for the file for ever and the game would hang on its first frame (PC
@@ -104,7 +114,8 @@ an explicit table:
 - `0AE1` / `0AE2` / `0AE3` (random ped / car / object in a sphere, "recursive") walk the console pools with a cursor per
   script: players are skipped, dead peds / wrecked vehicles when asked, the cursor starts over when nothing is left.
 - Writes (`0A8C`) only to whole fields of a short list, with a range check: ped health and armour (0-1000), vehicle health
-  (0-10000), money. Everything else is read-only.
+  (0-10000), money, and an object's type byte (`CObject` +0x13C, console +0x138), where only the value 6 is taken: the game's own
+  object creation stores that 6 for an object a script wants to keep. Everything else is read-only.
 - **Anything else stops the script**, with the address and the reason in `cleo log` (for example `0A8D READ_MEMORY refused:
   read of 0xC378D4 (4 bytes): PC address 0xC378D4 is not in the compatibility table`). Nothing outside the table is read or
   written, and native PC code (`0AA5`-`0AA8`, `0DDE`) is never called.
@@ -155,16 +166,77 @@ CLEO commands run by the host:
 
 Translated by the PC memory compatibility layer (see "PC memory compatibility" above): `0A8C`, `0A8D` (tabled addresses
 only), `0A96`-`0A98`, `0AEA`-`0AEC`, `0AE1`-`0AE3`.
-Refused (the script stops with the reason): PC memory addresses outside that table, script / variable / label pointers
-(`0A9F`, `0AC6`-`0AC9`), PC libraries and native calls (`0AA2`-`0AA8`, `0DDE`), starting game threads (`004F`,
-`00D7`), switch tables (`0871`), `0AB5`. With `SA_CLEO_MEMSHIM=0` the translated commands are refused too (the old behaviour).
+Refused (the script stops with the reason; these are the `Deny` rows of `src/game/sa_cleo_opcodes.inc`):
+
+- PC memory: addresses outside that table (`0A8C`, `0A8D`), script / variable / label pointers and addresses (`0A9F`, `0AAA`,
+  `0AC6`-`0AC9` including allocate / free memory, `0DD0`), `0AE9` POP_FLOAT.
+- PC libraries and native calls: `0AA2`-`0AA8`, `0DDE`.
+- Game threads and missions: `004F`, `00D7`, `0417` (start), `0459` (terminate all scripts of a name); `0053` creates a second player.
+- Not implemented: `0AB5`, `0AB6` (target blip coordinates), `0AB7` / `0AB8` (gear count, current gear), `0AD2`, `0AD4`
+  (SCAN_STRING), `0ADB` (vehicle model name), `0ADD` (spawn vehicle by cheating), `0ADE` (text label string); `01C9` is a
+  placeholder no compiler emits.
+
+With `SA_CLEO_MEMSHIM=0` the translated commands (`0A8C`, `0A8D`, `0A96`-`0A98`, `0AE1`-`0AE3`, `0AEA`-`0AEC`) are refused too (the old behaviour).
+
+### CLEO+ and plug-in commands
+
+Many PC mods need commands that plain CLEO does not have: CLEO+ (`0Dxx` / `0Exx` / `0Fxx`), the ini plug-in (`0AF0`-`0AF5`) and the
+game's own switch tables (`0871`). Those listed here run on the host (`src/game/sa_cleo_plus.cpp`, table
+`src/game/sa_cleo_plus_opcodes.inc`, check `tools/cleo_plus_check.py`, 67 checks over a fake script environment, and the hidden run
+`tools/cleo_plus_live.py` with `tests/cleo/plus.txt`). Behaviour follows the public command lists, not any plug-in's code: names,
+operand order and one-line descriptions from the Sanny Builder Library (`sa.json` of github.com/sannybuilder/library; the repository
+states no licence, so nothing of it is copied or kept here: only ids, names and behaviour, written again) and the CLEO+ readme. Where
+the lists say nothing (what a list does with a repeated value) the choice is written in the table.
+
+| Opcode | Command | Here |
+|---|---|---|
+| 0871, 0872 | SWITCH_START / SWITCH_CONTINUED | the case value picks the label; no match: the default label, or the line after the table; 75 cases at most |
+| 0AF0-0AF5 | read / write int, float, string in an ini file | file inside the mod folder (1 MB); section and key any case; a missing file or key: the test is false and the result is 0 (or ""); a write keeps the other lines |
+| 0E72-0E7D | lists: create, delete, add, remove value / index / range, size, value by index, reset, string entries | per script, 64 lists of 16384 entries at most; removing a value removes every copy; an index outside the list stops the script |
+| 0EEA, 0EEB, 0EE4-0EE9 | LOCATE_xxx_DISTANCE_TO_xxx | true when the 3D distance of the two positions is at most the radius; an entity that is not live is false |
+| 0EBE | LOCATE_CAMERA_DISTANCE_TO_COORDINATES | the camera matrix position |
+| 0E3D | IS_KEY_JUST_PRESSED | true on the first check that sees the key down after a check that saw it up (a script that checks every few seconds sees a held key as new each time) |
+| 0E40 | GET_CURRENT_HOUR | the game clock |
+| 0E1D | IS_ON_MISSION | the main script's ONMISSION variable |
+| 0E4D, 0EBC | RANDOM_PERCENT, random int with a seed | own generator; same seed gives the same value |
+| 0A4A | GET_PC_MOUSE_MOVEMENT | 0, 0: there is no PC mouse look here |
+| 0A4B | IS_PC_USING_JOYPAD | true when a gamepad or the touch controls were used last, false after the keyboard or mouse: many scripts pick their key or their pad button by it |
+| 0EFE | GET_LOADED_LIBRARY | always 0 and false: no PC plug-in (`.asi` / `.dll`) is ever loaded here, and a script that asks for one is told so |
+| 0E25, 0EB7 | IS_ON_CUTSCENE, IS_ON_SCRIPTED_CUTSCENE | **always false**: this version does not read the cutscene state, so a script that waits for a cutscene to end does not wait |
+
+Not here, on purpose, because they need the PC game's memory layout or call PC code: `0AA2`-`0AA8` (libraries, calls by address),
+`0AC6`-`0AC9` (label / variable pointers), `0A9F` (script structure), `0D4E` / `0D38` / `0EE2` / `0EE3` (read struct fields at PC
+offsets), `0E28` (write a struct field), `0EF8` (model info), `0E43`, `0E5B` (dummy positions). A
+script that reaches one stops with one log line, as before. Not here for lack of time or of a verified game address: the render
+object commands (`0E2E`, `0F02`, `0E2F`-`0E37`: drawing a model on a ped's bone), special models (`0F00`, `0F01`), script variables of
+other scripts (`0D2E`, `0D2F`), extended ped / car variables (`0E14`-`0E19`), `0E24`, `0D3A` (collision between points), `0EBA`,
+rain intensity (`0E06`), day / night balance (`0E6C`).
+
+**Before you install: which commands a script needs.** `python3 tools/cleo_opcodes.py FOLDER --library sa.json` lists, per script
+and per mod, the commands the script needs that this build does not have, and the order in which adding them would make the most
+scripts run completely (the game's own operand table is computed from your ELF; the tool says so loudly when it cannot find it,
+because without it every script looks as if it stopped at its first command). `mods report` (and the Mods page) says the same for each
+CLEO script in one line: "Needs commands this version does not have: NAME, NAME (the script stops at the first one it meets)".
 
 ### Commands CLEO 4 has that are not here
 
-An opcode that is not in the table (checked against the table: `0ABD`-`0ABF`, `0AD5`-`0ADA` string files and file seek,
-`0AE4`-`0AE8` directory and file search, `0AED`, `0AF0`-`0B0F`, `0B1E` and up, plus CLEO 4.4 / 5 additions) stops that script
+An opcode that is not in the table (checked against the tables: `0ABD`-`0ABF`, `0AD5`-`0ADA` string files and file seek,
+`0AE4`-`0AE8` directory and file search, `0AED`, `0AF6`-`0B0F`, `0B1E` and up, plus CLEO 4.4 / 5 additions and most CLEO+ commands) stops that script
 with one log line, for example `opcode 0AE4 is a CLEO command this build does not have (...): not supported`. The game keeps
 running and the other scripts too. `tools/cleo_survey.py` lists such commands for a file before you install it.
+
+### Scripts that cannot work here
+
+Seen with the scripts of the 20th Anniversary pack; the reason is the same for any script that does this.
+
+| Script | Why |
+|---|---|
+| Urbanize (177 scripts) | Its root script asks for the mod's own plug-in, `Urbanize (Junior_Djjr).asi`, and calls the plug-in's functions for every model it places; without it the script says so and ends. The other scripts expect to be started by it with a pointer to its variables, and nearly all of them use `0AC6` (a pointer to a label), `0AA5` / `0AA7` (calls into PC code), `0D4E` (a struct at a PC offset) and `0D2F` (GET_SCRIPT_VAR, a variable of another script). Adding the commands without the plug-in would not make a single place appear. |
+| Reload Mod | Loads a PC library (`0AA2`) and calls it. |
+| RadarZoom | Reads and rewrites the PC game's radar code (0x586C9B and others). |
+| Amazing Screenshot | Rewrites PC code (0x53BF8A) and calls Windows libraries. |
+| Clever Trams | Rewrites PC code (0x6F7863) and calls PC functions. |
+| Dynamic Tram Signs | Needs the PC layout of a running script (`0A9F`) and calls PC functions. |
 
 ### Custom missions
 
@@ -200,16 +272,19 @@ hand-written table (no operand lists from the game's code); `SA_CLEO_AUDIO=0`: a
   skipped by guessing their operand count; the guess is printed.
 - `tools/cleo_arity.py ELF OUT.txt` writes the operand table of the game's commands (what the game reads at start-up);
   `tools/cleo_survey.py --arity OUT.txt DIR` then decodes every game command as the game does.
+- `tools/cleo_holds_live.py` runs two self-made scripts (`tests/cleo/menu.txt`, `holds.txt`) in a hidden game: a menu opens only with
+  its key or button and closes again, and a stopped script leaves no menu and no locked player. `--old` runs it with both switches off.
 - `tools/cleo_asm.py SOURCE OUT.cs` assembles a small text listing into bytecode (`--tone x.wav` writes a test sound);
   `tests/cleo/selftest.txt` is a self-test of the layer (results in `cleo shared`), `sandbox*.txt` check the refusals,
   `audio.txt` plays a sound file.
 
 ## Limits
 
-- Custom models a script spawns (special characters, PC `.dff` skins) need PC-model support for peds, which is not there:
-  such a script stops at `023C` with a log line.
+- A special character (`023C`) must be a ped model of the disc or a new ped model that an enabled mod ships (an archive or a
+  loose skinned `.dff`: it gets a console stand-in and the host drawer draws the PC model on it, [MODS_IDS.md](MODS_IDS.md)
+  "Using a new ped"). Any other name stops the script at `023C` with a log line (the check is in `sa_cleo.cpp`).
 - Many PC scripts write the main script's global variables (mission flags and the like): they run only with
   `permissions=cleo_globals`, and the PS2 game's main script may use a global for something else than the PC's.
-- No drawing commands of CLEO plug-ins (CLEO+, SAMPFUNCS ...); `.cm` custom missions run as CLEO threads, not as game missions (see
+- No drawing commands of CLEO plug-ins (CLEO+ render objects, SAMPFUNCS ...); `.cm` custom missions run as CLEO threads, not as game missions (see
   "Custom missions"). 3D audio has distance only, no panning.
 - Scripts are not saved with the game (CLEO's 0A95 is accepted and ignored); they start again after a load.

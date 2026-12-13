@@ -153,7 +153,7 @@ def msl_checker(cache_dir):
     tmp = exe + ".tmp%d" % os.getpid()
     cmd = ["xcrun", "clang", "-fobjc-arc", "-O1", "-o", tmp, MSL_CHECK_SOURCE, "-framework", "Metal", "-framework",
            "Foundation"]
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
     if result.returncode != 0:
         sys.stderr.write(result.stdout + result.stderr)
         return None
@@ -202,7 +202,7 @@ def validate(shader, backend, raw, progs, msl_check, workdir):
         path = os.path.join(workdir, "v.spv")
         with open(path, "wb") as f:
             f.write(raw)
-        r = subprocess.run([progs["spirv_val"], "--target-env", shader.spirv_env, path], capture_output=True, text=True)
+        r = subprocess.run([progs["spirv_val"], "--target-env", shader.spirv_env, path], capture_output=True, text=True, errors="replace")
         os.remove(path)
         return None if r.returncode == 0 else "spirv-val: " + (r.stdout + r.stderr).strip()
     if backend == "msl":
@@ -211,7 +211,7 @@ def validate(shader, backend, raw, progs, msl_check, workdir):
         path = os.path.join(workdir, "v.metal")
         with open(path, "wb") as f:
             f.write(raw)
-        r = subprocess.run([msl_check, path], capture_output=True, text=True)
+        r = subprocess.run([msl_check, path], capture_output=True, text=True, errors="replace")
         os.remove(path)
         if r.returncode == 2:  # no Metal device (a VM, a CI runner): nothing to compile with
             return "unchecked"

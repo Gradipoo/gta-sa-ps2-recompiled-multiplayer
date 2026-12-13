@@ -385,7 +385,7 @@ namespace gtasa::jitterrec
         for (size_t p = 0; (p = csv.find('\n', p)) != std::string::npos && p + 1 < csv.size(); ++p)
             if (csv[p + 1] != '#')
                 csv.insert(p + 1, "# ");
-        csv += "# columns: row, rel_press_ms (host start of the present vs the F9 press), seq, serial (GS display serial), repeat, "
+        csv += "# columns: row, rel_press_ms (host start of the present vs the bug capture press), seq, serial (GS display serial), repeat, "
                "units (refreshes since the previous presentedTime, -1 unknown), present_dt_ms, gpu_ms, commit_to_gpu_end_ms, "
                "game_frame, interp_alpha, step (CTimer, 1.0 = 20 ms), clock_ms, frame_ms (game thread, frame before), game_ms, "
                "render_ms, iop_ms, cam_x/y/z, fwd_x/y/z, up_x/y/z (as shown), yaw_deg, pitch_deg, fov, cam_alpha, cam_beta, cam_mode, "
@@ -430,7 +430,7 @@ namespace gtasa::jitterrec
             if (!snap || !build(*snap, csv, summary, 0))
                 return reply("jitter recorder: nothing recorded yet");
             const int64_t t2 = nowNs();
-            summary += fmt("cost: record() per game frame mean %.2f us, max %.1f us over %llu frames; snapshot %.3f ms (main thread at F9), format %.3f ms (writer thread), csv %zu bytes\n",
+            summary += fmt("cost: record() per game frame mean %.2f us, max %.1f us over %llu frames; snapshot %.3f ms (main thread at the bug capture), format %.3f ms (writer thread), csv %zu bytes\n",
                                 g_frames ? g_recNs / 1e3 / g_frames : 0.0, g_recMaxNs / 1e3, static_cast<unsigned long long>(g_frames), (t1 - t0) / 1e6,
                                 (t2 - t1) / 1e6, csv.size());
             if (args.rfind("dump ", 0) == 0)

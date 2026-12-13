@@ -230,6 +230,38 @@ namespace sa_debug
             return 0;
         }
 
+        // (?i)\b(?:token|password|passwd)\b["']?\s*[:=]\s*["']?[^\s"',;&]+  : the whole field (tools/bugreport.py _SECRET_FIELD)
+        bool wordChar(unsigned char c) { return isAlnum(c) || c == '_'; }
+        size_t matchSecretField(const std::string &t, size_t i)
+        {
+            if (i > 0 && wordChar(static_cast<unsigned char>(t[i - 1])))
+                return 0;
+            size_t k = 0;
+            for (const char *w : {"token", "password", "passwd"})
+                if (startsAtNoCase(t, i, w))
+                {
+                    k = std::char_traits<char>::length(w);
+                    break;
+                }
+            if (!k || (i + k < t.size() && wordChar(static_cast<unsigned char>(t[i + k]))))
+                return 0;
+            size_t p = i + k;
+            auto quote = [&](size_t q) { return q < t.size() && (t[q] == '"' || t[q] == '\'') ? q + 1 : q; };
+            auto skipSpace = [&](size_t q) {
+                while (q < t.size() && isSpace(static_cast<unsigned char>(t[q])))
+                    ++q;
+                return q;
+            };
+            p = skipSpace(quote(p));
+            if (p >= t.size() || (t[p] != ':' && t[p] != '='))
+                return 0;
+            p = quote(skipSpace(p + 1));
+            const size_t from = p;
+            while (p < t.size() && !isSpace(static_cast<unsigned char>(t[p])) && t[p] != '"' && t[p] != '\'' && t[p] != ',' && t[p] != ';' && t[p] != '&')
+                ++p;
+            return p > from ? p - i : 0;
+        }
+
         bool isoLine(const std::string &line)
         {
             size_t a = 0;
@@ -320,7 +352,7 @@ namespace sa_debug
             text = applyRule(text, matchDataApp, "<apk>");
             text = applyRule(text, matchEmail, "<email>");
         }
-        return text;
+        return applyRule(text, matchSecretField, "<secret removed>"); // after everything else, so it also covers the phone's text
     }
 
     std::vector<std::string> isoPathsFromIni(const std::string &text)
@@ -382,7 +414,7 @@ namespace sa_debug
 
     bool allowedName(const std::string &path)
     {
-        static const char *const never[] = {"mc0", "mc1", "cache", "saves", "memcard"};
+        static const char *const never[] = {"mc0", "mc1", "cache", "saves", "memcard", "achievements"};
         static const char *const ext[] = {".iso", ".bin", ".img", ".elf", ".exe", ".dll", ".so", ".dylib", ".mcd", ".ps2", ".sav", ".max", ".psu"};
         size_t i = 0;
         while (i <= path.size())

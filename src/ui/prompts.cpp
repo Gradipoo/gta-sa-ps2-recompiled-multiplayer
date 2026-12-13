@@ -1,6 +1,7 @@
 // [sa] Button prompts, the drawing half (prompts.h).
 #include "ui/prompts.h"
 
+#include "ui/gametext.h"
 #include "ui/menu_touch.h"
 #include "ui/prompts_menus.h"
 #include "ui/theme.h"
@@ -115,7 +116,7 @@ namespace ui::prompts
         }
 
         // an item's width with its label cut to `room` (0: as it is)
-        float widthOf(const Item &it, float size) { return (it.cap.empty() ? 0.0f : capWidth(it, size) + (it.label.empty() ? 0.0f : size * kGap)) + textW(size, it.label); }
+        float widthOf(const Item &it, float size) { return (it.cap.empty() ? 0.0f : capWidth(it, size) + (it.label.empty() ? 0.0f : size * kGap)) + textW(size, gametext::tr(it.label)); }
     }
 
     Device device()
@@ -240,7 +241,7 @@ namespace ui::prompts
                     break;
                 const std::string full = cut.label;
                 cut.label = ui::theme::ellipsize(full, size, maxX - cx - badgeW);
-                ui::theme::noteClip(full, textW(size, full), maxX - cx - badgeW);
+                ui::theme::noteClip(full, textW(size, gametext::tr(full)), maxX - cx - badgeW);
                 w = widthOf(cut, size);
             }
             const float cy1 = cy + lineH * static_cast<float>(line);
@@ -250,7 +251,7 @@ namespace ui::prompts
                 tx += drawBadge(dl, cx, cy1, size, cut) + (cut.label.empty() ? 0.0f : size * kGap);
             }
             if (!cut.label.empty())
-                dl->AddText(fnt(), size, ImVec2(std::round(tx), std::round(cy1 - size * 0.5f - size * 0.04f)), col, cut.label.c_str());
+                dl->AddText(fnt(), size, ImVec2(std::round(tx), std::round(cy1 - size * 0.5f - size * 0.04f)), col, gametext::tr(cut.label).c_str());
             cx += w + size * kSep;
         }
         return lineH * static_cast<float>(line + 1);

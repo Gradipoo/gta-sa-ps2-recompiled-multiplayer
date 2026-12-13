@@ -1,4 +1,5 @@
 // [sa] Tuning garage / Vehicle tools pages of the trainer panel, see sa_trainer_vehicle.h.
+#include "ui/gametext.h"
 #include "ui/theme.h"
 #include "game/sa_trainer_vehicle.h"
 
@@ -150,7 +151,7 @@ namespace gtasa::trainer::vehicle
         const int model = tuning::vehicleModel(veh);
         if (garage && !tuning::active())
         {
-            push(info("Tuning garage", g_why.empty() ? "get in a car" : g_why));
+            push(info("Tuning garage", g_why.empty() ? TR_NOOP("get in a car") : g_why));
             push(info("Sit in a car, then open this page", ""));
             return;
         }
@@ -319,7 +320,7 @@ namespace gtasa::trainer::vehicle
         {
             g_why.clear();
             if (!tuning::begin(&g_why))
-                trainer::notify("Tuning: " + g_why);
+                trainer::notify(ui::gametext::tagged("Tuning: {0}", {g_why}));
         }
         else if (tuningOpen && !tuning::active() && tuning::playerVehicle()) // got into a car with the page open
             tuning::begin(&g_why);

@@ -1,17 +1,30 @@
 #!/usr/bin/env python3
-"""The launcher's translations (launcher/core/i18n.h).
+"""The translations: the launcher's (launcher/core/i18n.h, launcher/lang/*.lang) and the game's in-game menus' (src/ui/gametext.h,
+src/ui/lang/*.lang). One file format (src/util/langfile.h), one tool.
 
   i18n.py extract    rewrite launcher/lang/en.lang: every text the code passes to tr() / trf() / trn() / TR_NOOP()
   i18n.py check      every language file against the code: texts it lacks, texts the code no longer has, {0} {1}
                      placeholders that differ from the English, a line without a tab
   i18n.py check --allow-missing   the same, but texts a language lacks are only listed (the old behaviour)
+  i18n.py check --all             list every missing text (else the first 20 per language); the text's source file is shown
   i18n.py stats      per language: how many texts are translated
+  i18n.py extract-game | check-game | stats-game   the same for the in-game menus (see below)
+  i18n.py check-all  check and check-game (what the normal checks run)
 
 The English text in the code is the key. A language file is "English<TAB>Translation" per line (\\n \\t \\\\ escapes)
 with "@code" and "@name" lines on top. Exit 1 when `check` finds a problem: a text a language lacks (a new tr() text needs
 its translation in every language file; a name or version that stays the same is written twice, "fmt 12.1.0<TAB>fmt 12.1.0"),
-a placeholder that differs, a line without a tab. Unused texts are only listed."""
+a placeholder that differs, a line without a tab. Unused texts are only listed.
+
+The game's texts (src/ui/lang/<code>.lang, en.lang is the template) are looked up where the shared widgets draw them, so most are
+plain string literals in registries and row builders, not tr() calls: extract-game reads tr / trf / trn / tagged / TR_NOOP and the
+registry shapes (settings .spec / .toggle / .choice, .label / .help / .button assignments, choices lists, trainer rows, the entry
+and tab tables, the F2 layout table). A text it cannot see stays English in every language: `i18n misses` (control channel, a
+hidden run with SA_MENU_LANG=<code>) lists what the screen asked for and found no line for. check-game fails on a text a language
+lacks (--allow-missing: only listed), a line without a tab, placeholders ({0}, %d) that differ from the English, a duplicate, a
+language without @code / @name; texts the code no longer has are listed and only fail with --strict."""
 import glob
+import json
 import os
 import re
 import sys
@@ -48,6 +61,7 @@ def decode(literals):
 
 
 def sources():
+    yield os.path.join(ROOT, "src", "game", "sa_mod_status.h")  # the mod chips: the game shows the same texts
     for ext in ("cpp", "mm", "h"):
         for p in glob.glob(os.path.join(LAUNCHER, "**", "*." + ext), recursive=True):
             if os.sep + "lang" + os.sep not in p and not p.endswith("i18n.h"):
@@ -93,6 +107,13 @@ def extract():
                     key = decode(g)
                     if key:
                         found.setdefault(key, os.path.relpath(p, ROOT))
+    for p in sorted(glob.glob(os.path.join(LAUNCHER, "data", "mod_packs", "*.json"))):  # the pack page shows these through tr(variable)
+        with open(p, encoding="utf-8") as f:
+            r = json.load(f)
+        notes = [r.get(k) for k in ("summary", "page_note", "performance_note", "credits")] + [x.get("note") for x in r["parts"]]
+        for key in notes + [x.get(k) for x in r["never_installed"] for k in ("what", "note")]:
+            if key:
+                found.setdefault(key, os.path.relpath(p, ROOT))
     return found
 
 
@@ -138,6 +159,14 @@ def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     cmd = args[0] if args else "check"
     allow_missing = "--allow-missing" in sys.argv[1:]
+    show_all = "--all" in sys.argv[1:]
+    if cmd in ("extract-game", "check-game", "stats-game"):
+        import i18n_game
+        return i18n_game.main(cmd, strict="--strict" in sys.argv[1:], allow_missing=allow_missing)
+    if cmd == "check-all":  # what the normal checks run: the launcher's texts, then the game's
+        import i18n_game
+        sys.argv = [sys.argv[0], "check"] + [a for a in sys.argv[1:] if a.startswith("--") and a != "--strict"]
+        return 1 if main() | i18n_game.main("check-game", strict="--strict" in sys.argv, allow_missing=allow_missing) else 0
     found = extract()
     if cmd == "extract":
         os.makedirs(LANG, exist_ok=True)
@@ -165,10 +194,11 @@ def main():
             print("  line %d has no tab" % n)
         for k in wrong:
             print("  placeholders differ: %r -> %r" % (k, lines[k]))
-        for k in missing[:20]:
+        shown = missing if show_all else missing[:20]
+        for k in shown:
             print("  missing: %r (%s)" % (k, found[k]))
-        if len(missing) > 20:
-            print("  ... and %d more missing" % (len(missing) - 20))
+        if len(shown) < len(missing):
+            print("  ... and %d more missing (--all lists them)" % (len(missing) - len(shown)))
         for k in unused[:10]:
             print("  unused: %r" % k)
         problems += len(bad) + len(wrong) + (0 if allow_missing else len(missing))

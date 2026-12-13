@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 
 namespace gtasa::mapmods
 {
@@ -102,6 +103,28 @@ namespace gtasa::mapmods
                 fn(sec, i, c);
             }
         }
+        // the third field of an IDE line's text := `value` (the spaces around it and a `#` comment stay); false: no such field
+        bool setThirdField(std::string &tx, const std::string &value)
+        {
+            size_t a = tx.find(',');
+            if (a == std::string::npos)
+                return false;
+            a = tx.find(',', a + 1);
+            if (a == std::string::npos)
+                return false;
+            size_t b = tx.find(',', a + 1);
+            const size_t h = tx.find('#');
+            if (b == std::string::npos || (h != std::string::npos && h < b))
+                b = h == std::string::npos ? tx.size() : h;
+            std::string field = tx.substr(a + 1, b - a - 1);
+            const size_t ws = field.find_first_not_of(" \t");
+            const size_t we = field.find_last_not_of(" \t");
+            if (ws == std::string::npos)
+                return false;
+            field = field.substr(0, ws) + value + field.substr(we + 1);
+            tx = tx.substr(0, a + 1) + field + tx.substr(b);
+            return true;
+        }
         std::vector<uint8_t> bytesOf(const std::vector<Line> &lines)
         {
             std::vector<uint8_t> out;
@@ -138,6 +161,12 @@ namespace gtasa::mapmods
         if (m_taken.empty())
             m_taken.assign(::gtasa::wideids::kModelSlots, false);
         eachLine(linesOf(bytes), [&](const std::string &sec, size_t, const std::string &c) {
+            if (sec == "txdp")
+            {
+                if (const auto p = fieldsOf(c); p.size() >= 2)
+                    m_discTxdParent[lower(p[0])] = p[1]; // the last line of a dictionary counts, as in the game
+                return;
+            }
             if (sec != "objs" && sec != "tobj" && sec != "anim" && sec != "cars" && sec != "peds" && sec != "weap" && sec != "hier")
                 return;
             const auto f = fieldsOf(c);
@@ -150,7 +179,10 @@ namespace gtasa::mapmods
             {
                 m_disc.emplace(lower(f[1]), id); // the first id of a name stays
                 if (f.size() >= 3)
+                {
                     m_discTxd.insert(lower(f[2]));
+                    m_discTxdOf.emplace(lower(f[1]), f[2]);
+                }
             }
         });
     }
@@ -305,31 +337,49 @@ namespace gtasa::mapmods
             const auto t = txdTo.find(lower(f[2]));
             if (t == txdTo.end())
                 return;
-            // the third field of the line text (the comment, if any, follows the data)
-            std::string &tx = lines[i].text;
-            size_t a = tx.find(',');
-            if (a == std::string::npos)
+            if (!setThirdField(lines[i].text, t->second))
                 return;
-            a = tx.find(',', a + 1);
-            if (a == std::string::npos)
-                return;
-            size_t b = tx.find(',', a + 1);
-            const size_t h = tx.find('#');
-            if (b == std::string::npos || (h != std::string::npos && h < b))
-                b = h == std::string::npos ? tx.size() : h;
-            std::string field = tx.substr(a + 1, b - a - 1);
-            const size_t ws = field.find_first_not_of(" \t");
-            const size_t we = field.find_last_not_of(" \t");
-            if (ws == std::string::npos)
-                return;
-            field = field.substr(0, ws) + t->second + field.substr(we + 1);
-            tx = tx.substr(0, a + 1) + field + tx.substr(b);
             ++n;
         });
         changed += n;
         if (!n)
             return bytes;
         return bytesOf(lines);
+    }
+
+    std::vector<uint8_t> Remapper::dropMissingTxds(const std::vector<uint8_t> &bytes, const std::function<bool(const std::string &)> &hasFile, std::map<std::string, size_t> &missing) const
+    {
+        std::vector<Line> lines = linesOf(bytes), kept;
+        std::vector<bool> drop(lines.size(), false);
+        bool changed = false;
+        auto isMissing = [&](const std::string &txd) {
+            if (txd.empty() || discHasTxd(txd) || hasFile(txd))
+                return false;
+            ++missing[txd];
+            return changed = true;
+        };
+        eachLine(lines, [&](const std::string &sec, size_t i, const std::string &c) {
+            const auto f = fieldsOf(c);
+            if (sec == "txdp" && f.size() >= 2 && isMissing(lower(f[1])))
+            {
+                // the disc's own parent again (the line may stand in a mod's copy of the disc's txd.ide), else no line
+                const auto own = m_discTxdParent.find(lower(f[0]));
+                drop[i] = own == m_discTxdParent.end();
+                if (!drop[i])
+                    lines[i].text = f[0] + ", " + own->second;
+            }
+            else if (objSection(sec) && f.size() >= 3 && isInt(f[0]) && isMissing(lower(f[2])))
+            {
+                const auto own = m_discTxdOf.find(lower(f[1]));
+                setThirdField(lines[i].text, own != m_discTxdOf.end() ? own->second : "generic");
+            }
+        });
+        if (!changed)
+            return bytes;
+        for (size_t i = 0; i < lines.size(); ++i)
+            if (!drop[i])
+                kept.push_back(std::move(lines[i]));
+        return bytesOf(kept);
     }
 
     std::vector<uint8_t> Remapper::rewriteIpl(const std::string &mod, const std::vector<uint8_t> &bytes)
@@ -491,6 +541,30 @@ namespace gtasa::mapmods
         }
         if (static_cast<double>(matched) < kIplAlignMin * static_cast<double>(disc.size()))
             return modBytes;
+        // [sa] MAPSAVE: a line the mod moved further (up to kIplMovedMax) is still the disc's line. Kept next to the mod's it stood there
+        // twice, and a spray tag counted twice (Proper Fixes lowers a tag in LAn by 0.58 m): the game refused every save (docs/MODS_MAPS.md)
+        if (saveOrderEnabled())
+            for (Inst &d : disc)
+            {
+                if (d.match >= 0 || d.name.empty())
+                    continue;
+                float best = kIplMovedMax * kIplMovedMax;
+                const auto r = byName.equal_range(d.name);
+                for (auto it = r.first; it != r.second; ++it)
+                    if (mod[it->second].match < 0)
+                    {
+                        float q = 0;
+                        for (int k = 0; k < 3; ++k)
+                            q += (mod[it->second].p[k] - d.p[k]) * (mod[it->second].p[k] - d.p[k]);
+                        if (q <= best)
+                        {
+                            best = q;
+                            d.match = static_cast<int>(it->second);
+                        }
+                    }
+                if (d.match >= 0)
+                    mod[static_cast<size_t>(d.match)].match = static_cast<int>(&d - disc.data());
+            }
         // new index of each mod entry: the disc's index when it matched, else after the disc's entries in the mod's order
         std::vector<int> newIndex(mod.size(), -1);
         int next = static_cast<int>(disc.size());
@@ -553,5 +627,82 @@ namespace gtasa::mapmods
                 out.push_back({t, eol});
         }
         return bytesOf(out);
+    }
+
+    bool saveOrderEnabled()
+    {
+        static const bool on = enabled() && sa_env::defaultOn("SA_MAPSAVE");
+        return on;
+    }
+
+    std::vector<uint8_t> markSaveOrder(const std::vector<uint8_t> &served, const std::vector<uint8_t> *disc, SaveOrder &order)
+    {
+        if (served.size() >= 4 && std::memcmp(served.data(), "bnry", 4) == 0)
+            return served;
+        struct Inst
+        {
+            size_t line;
+            std::vector<std::string> f;
+            std::string name() const { return f.size() > 1 ? lower(f[1]) : std::string(); }
+        };
+        auto read = [](const std::vector<Line> &lines) {
+            std::vector<Inst> v;
+            eachLine(lines, [&](const std::string &sec, size_t i, const std::string &c) {
+                if (sec == "inst")
+                    v.push_back({i, fieldsOf(c)});
+            });
+            return v;
+        };
+        std::vector<Line> lines = linesOf(served);
+        const std::vector<Inst> mine = read(lines), old = disc ? read(linesOf(*disc)) : std::vector<Inst>();
+        bool same = mine.size() >= old.size();
+        for (size_t i = 0; same && i < old.size(); ++i)
+            same = mine[i].name() == old[i].name();
+        uint32_t first = 0;
+        if (!same && !mine.empty() && order.gaps.size() < kMarkGapMax) // the file is not the disc's with lines behind: all of its lines are new, the disc's stay free
+        {
+            std::vector<int> ids;
+            for (const Inst &o : old)
+                ids.push_back(o.f.empty() || !isInt(o.f[0]) ? -1 : std::atoi(o.f[0].c_str()));
+            first = kMarkGap | static_cast<uint32_t>(order.gaps.size()) << kMarkGapShift;
+            order.gaps.push_back(std::move(ids));
+        }
+        for (size_t i = 0; i < mine.size(); ++i)
+        {
+            const std::vector<std::string> &f = mine[i].f;
+            uint32_t mark = i == 0 ? first : 0u;
+            if (!same)
+                mark |= kMarkNew | kMarkKeepTag;
+            else if (i >= old.size())
+                mark |= kMarkNew;
+            else if (f.size() >= 6 && old[i].f.size() >= 6)
+                for (size_t k = 3; k < 6; ++k)
+                    if (std::fabs(std::atof(f[k].c_str()) - std::atof(old[i].f[k].c_str())) > 0.5)
+                        mark |= kMarkMoved;
+            if (!mark || f.size() < 6 || !isInt(f[2]))
+                continue;
+            const uint32_t area = static_cast<uint32_t>(std::atoi(f[2].c_str()));
+            if (area >= 1u << kMarkGapShift)
+                continue; // not an area id and flags the game knows
+            order.newLines += (mark & kMarkNew) != 0u;
+            setThirdField(lines[mine[i].line].text, std::to_string(area | mark));
+        }
+        return bytesOf(lines);
+    }
+
+    namespace
+    {
+        std::mutex g_orderMutex;
+        SaveOrder g_order;
+    }
+    void setSaveOrder(SaveOrder order)
+    {
+        std::lock_guard<std::mutex> lock(g_orderMutex);
+        g_order = std::move(order);
+    }
+    SaveOrder saveOrder()
+    {
+        std::lock_guard<std::mutex> lock(g_orderMutex);
+        return g_order;
     }
 }

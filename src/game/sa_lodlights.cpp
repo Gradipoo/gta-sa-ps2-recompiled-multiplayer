@@ -93,7 +93,8 @@ namespace gtasa::lodlights
         constexpr uint32_t kRwPluginOffset = kGp + 0x13ACu;
         constexpr uint32_t kVehPoolPtr = kGp + 0x82Cu, kBuildingPoolPtr = kGp + 0x830u, kObjectPoolPtr = kGp + 0x834u,
                            kDummyPoolPtr = kGp + 0x838u;
-        constexpr uint32_t kVehSize = 0xA80u, kBuildingSize = 0x38u, kObjectSize = 0x19Cu, kDummySize = 0x38u;
+        constexpr uint32_t kVehSize = ::gtasa::addr::kVehicleElementSize, kBuildingSize = ::gtasa::addr::kBuildingElementSize, kObjectSize = ::gtasa::addr::kObjectElementSize,
+                           kDummySize = ::gtasa::addr::kBuildingElementSize;
         constexpr uint32_t kClockHours = kGp + 0x6BCu, kClockMinutes = kGp + 0x6C0u;
         constexpr uint32_t kOurId = 0xF1000000u; // ids of the glows (above any RAM address the game uses as an id)
 
@@ -104,7 +105,7 @@ namespace gtasa::lodlights
                                        g_origVehPre = nullptr;
 
         std::atomic<int> g_distPct{kDefaultLightDistance};
-        std::atomic<bool> g_distant{true};
+        std::atomic<bool> g_distant{false}; // off by default: seen from above the far lamps were bright dots with no lamp post under them
         std::atomic<int> g_max{kDefaultMaxLights};
         // [sa] NIGHTFLICK: a Render pass cut short by an EE checkpoint resumes later and returns into renderHook, which then
         // draws the batches still to come. Before, the hook gave up: they were missing from that frame (about one night frame
@@ -1594,14 +1595,12 @@ namespace gtasa::lodlights
     void registerSettings()
     {
         const settings::Rows imageDistance{"Image", "Distance"}; // util/settings_rows.h
-        imageDistance.choice("graphics.light_distance", "Light distance",
-                             "How far lamps and car lights stay lit.",
-                             {{"100% (original)", 100}, {"150%", 150}, {"200%", 200}, {"300%", 300}, {"400%", 400}},
-                             kDefaultLightDistance, "SA_LIGHT_DIST", [](int v) { setLightDistancePercent(v); });
+        imageDistance.lookRow("graphics.light_distance", "Light distance", "How far lamps and car lights stay lit.",
+                              {{"100% (original)", 100}, {"150%", 150}, {"200%", 200}, {"300%", 300}, {"400%", 400}},
+                              [](int v) { setLightDistancePercent(v); });
 
-        imageDistance.toggle("graphics.distant_lights", "Distant lights",
-                             "Far streets and cars glow at night.",
-                             1, "SA_DISTANT_LIGHTS", [](int v) { setDistantLights(v != 0); });
+        imageDistance.lookRow("graphics.distant_lights", "Distant lights", "Far streets and cars glow at night.", {},
+                              [](int v) { setDistantLights(v != 0); });
 
         imageDistance.choice("graphics.distant_light_count", "Distant light count",
                              "The most far lights drawn at once.",

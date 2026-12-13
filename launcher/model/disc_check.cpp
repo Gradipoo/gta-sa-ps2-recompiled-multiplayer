@@ -59,6 +59,26 @@ namespace launcher
             return "";
         }
 
+        // What a .bin / .img holds, read from its first sectors: 1 = a plain image (2048-byte sectors, the disc's own: renaming
+        // it to .iso works), 2 = raw CD-style sectors of 2352 bytes (renaming does not work), 0 = neither or unreadable. The
+        // volume descriptor "CD001" sits in sector 16, after a 16 or 24 byte header in a raw sector.
+        int imageSectors(const fs::path &path)
+        {
+            std::ifstream in(path, std::ios::binary);
+            auto has = [&in](std::streamoff at) {
+                char id[5] = {};
+                in.clear();
+                in.seekg(at);
+                in.read(id, 5);
+                return in && std::string(id, 5) == "CD001";
+            };
+            if (has(std::streamoff(16) * 2048 + 1))
+                return 1;
+            if (has(std::streamoff(16) * 2352 + 16 + 1) || has(std::streamoff(16) * 2352 + 24 + 1))
+                return 2;
+            return 0;
+        }
+
         // a bare executable: the right file, or another one
         DiscResult checkElf(const fs::path &path)
         {
@@ -85,14 +105,27 @@ namespace launcher
         if (!fs::is_regular_file(path, ec))
             return fail("not_found", trf("File not found: {0}", {pathText(picked)}));
         const std::string ext = core::lowerAscii(document ? fs::path(documents::displayName(picked)).extension().string() : pathText(path.extension()));
-        if (ext == ".bin" || ext == ".cue" || ext == ".img" || ext == ".mdf" || ext == ".nrg")
-            return fail("not_iso", trf("Convert this {0} image to .iso first. Renaming a .bin to .iso often works.", {ext}));
+        if (ext == ".cue")
+            return fail("not_iso", tr("A .cue file only describes the disc. Choose the .bin image it names (a plain one can be renamed to .iso), or make an .iso."));
+        if (ext == ".bin" || ext == ".img")
+        {
+            const int kind = imageSectors(path);
+            if (kind == 1)
+                return fail("not_iso", trf("This {0} file is a plain disc image. Rename it, or a copy, to end in .iso and choose that.", {ext}));
+            if (kind == 2)
+                return fail("not_iso", trf("This {0} image has raw 2352-byte sectors, so renaming it does not work. Convert it to .iso on a computer (for example with bchunk, "
+                                           "AnyBurn or ImgBurn), or make an .iso from your disc again.", {ext}));
+            return fail("not_iso", trf("This {0} file is not a plain disc image. Convert it to .iso on a computer (for example with bchunk, AnyBurn or ImgBurn), "
+                                       "or make an .iso from your disc again.", {ext}));
+        }
+        if (ext == ".mdf" || ext == ".nrg")
+            return fail("not_iso", trf("Convert this {0} image to .iso on a computer first (for example with AnyBurn or ImgBurn).", {ext}));
         if (ext == ".chd")
-            return fail("not_iso", tr("Convert the .chd to .iso first: chdman extractdvd -i game.chd -o game.iso"));
+            return fail("not_iso", tr("Convert the .chd to .iso on a computer first with chdman (it comes with MAME): chdman extractdvd -i game.chd -o game.iso"));
         if (ext == ".cso" || ext == ".zso")
-            return fail("not_iso", trf("Decompress this {0} file to .iso first.", {ext}));
+            return fail("not_iso", trf("Decompress this {0} file to .iso on a computer first with maxcso: maxcso --decompress game{0} -o game.iso", {ext}));
         if (ext == ".zip" || ext == ".7z" || ext == ".rar" || ext == ".gz")
-            return fail("not_iso", tr("Extract the .iso from this archive first."));
+            return fail("not_iso", tr("Extract the .iso from this archive first (7-Zip on Windows, the Archive Utility on a Mac, unzip or 7z on Linux)."));
 
         if (ext != ".iso")
         {

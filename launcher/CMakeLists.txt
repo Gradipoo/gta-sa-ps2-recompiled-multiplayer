@@ -155,7 +155,10 @@ set(SA_LAUNCHER_COMMON
     screens/mobile.cpp
     screens/mods.cpp
     screens/mod_profiles.cpp
+    screens/mod_packs.cpp
+    screens/mod_keys.cpp
     screens/overlays.cpp
+    screens/file_picker.cpp
     screens/gallery.cpp
     screens/report.cpp
     screens/media_page.cpp
@@ -189,18 +192,43 @@ set(SA_LAUNCHER_COMMON
     model/modlog.cpp
     model/tasklog.cpp
     model/mods_native.cpp
+    model/mod_packs.cpp
     model/saves_native.cpp
     model/saves_formats.cpp
     model/save_convert.cpp
     model/tasks_saves.cpp
     model/mod_meta.cpp
     "${SA_ROOT}/src/game/sa_mod_install.cpp"    # the phone installer (plain C++), shared
+    "${SA_ROOT}/src/util/unarc.cpp"             # its .7z / .rar reader
+    "${SA_ROOT}/src/game/sa_profile_pick.cpp"   # which GPUs are low end (Setup's "very slow" note), headless, shared with the game
     "${SA_ROOT}/src/disc/iso_image.cpp"
     "${SA_ROOT}/src/settings/profiles.cpp"      # profiles, backups, migration (shared with the game)
+    "${SA_ROOT}/src/game/sa_modkeymap_core.cpp" # a mod's key changes (modkeys.ini): the one reader / writer, shared with the game
+    "${SA_ROOT}/src/settings/look.cpp"          # the Look choice: its table and rules (shared with the game)
+    "${SA_ROOT}/src/platform/memory.cpp"        # the computer's memory (the Mod packs page says what a big part needs), shared
     "${SA_ROOT}/src/util/update_check.cpp"      # the update check's logic (shared)
     "${SA_ROOT}/src/util/update_apply.cpp"      # what Update does: hash, URLs, protected paths, the swap (shared)
     "${SA_ROOT}/src/platform/touch/touch_json.cpp" # their JSON reader
+    model/achievements.cpp                      # RetroAchievements: the switch, the sign-in, the list (docs/ACHIEVEMENTS.md "The launcher's page")
+    screens/achievements_page.cpp
 )
+# The achievements module, shared with the game (src/game/sa_achievements_*, docs/ACHIEVEMENTS.md): the sign-in, the token store,
+# the network and the read-only list; rcheevos (below) builds and parses its requests. The https function runs the system's curl
+# (a desktop) or the app's own client (Android: src/android/https_android.cpp; iOS: the game's, see below). On iOS the launcher's
+# objects are sealed into the game's app, which has all of this already: the launcher takes the game's copy (its symbols resolve at the
+# app's link; src/ios/ios_https.mm sets the backend there), so nothing of the module is compiled here for it.
+if(NOT IOS)
+    list(APPEND SA_LAUNCHER_COMMON
+        "${SA_ROOT}/src/game/sa_achievements_account.cpp"
+        "${SA_ROOT}/src/game/sa_achievements_catalog.cpp"
+        "${SA_ROOT}/src/game/sa_achievements_core.cpp"
+        "${SA_ROOT}/src/game/sa_achievements_journal.cpp" # read only (the count of unlocks waiting to be sent)   # buildUserAgent and the server types (rc_client itself is never created here)
+        "${SA_ROOT}/src/game/sa_achievements_net.cpp"
+        "${SA_ROOT}/src/game/sa_achievements_store.cpp"
+        "${SA_ROOT}/src/ui/achievement_card_core.cpp"    # sanitizeText: the one sanitiser of website text
+        "${SA_ROOT}/src/util/https.cpp"
+        "${SA_ROOT}/src/util/spawn.cpp")
+endif()
 
 if(WIN32)
     # the shader, compiled at build time into headers (no runtime compiler, shader errors are build errors): Windows'
@@ -209,7 +237,7 @@ if(WIN32)
     foreach(stage vs ps)
         add_custom_command(
             OUTPUT "${SA_LAUNCHER_SHADERS}/ui_${stage}.h"
-            COMMAND "${Python3_EXECUTABLE}" -I "${SA_ROOT}/tools/hlsl_dxbc.py" --profile ${stage}_4_0 --entry ${stage}_main
+            COMMAND "${Python3_EXECUTABLE}" -I -X utf8 "${SA_ROOT}/tools/hlsl_dxbc.py" --profile ${stage}_4_0 --entry ${stage}_main
                     --name g_ui_${stage} --out "${SA_LAUNCHER_SHADERS}/ui_${stage}.h" "${SA_UI_HLSL}"
             DEPENDS "${SA_UI_HLSL}" "${SA_ROOT}/tools/hlsl_dxbc.py"
             COMMENT "hlsl_dxbc ui.hlsl ${stage}_main"
@@ -229,6 +257,8 @@ if(WIN32)
     )
     # the resource compiler doesn't report the files it embeds: a redrawn icon would otherwise not rebuild
     set_source_files_properties(launcher.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/launcher.ico")
+    include("${SA_ROOT}/src/util/win_utf8.cmake") # paths and names in any alphabet
+    sa_windows_utf8(${SA_LAUNCHER})
     target_link_libraries(${SA_LAUNCHER} PRIVATE d3d11 dxgi dwrite dwmapi ole32 shell32 uuid winmm advapi32)
     target_compile_definitions(${SA_LAUNCHER} PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
     if(MINGW)  # mingw-w64's headers default to Windows 7; the Windows SDK's (and the launcher) to Windows 10
@@ -253,7 +283,7 @@ elseif(APPLE)
         endif()
         add_custom_command(
             OUTPUT "${SA_LAUNCHER_SHADERS}/ui_${stage}.msl.h"
-            COMMAND "${Python3_EXECUTABLE}" -I "${SA_ROOT}/tools/hlsl_msl.py" --glslang "${SA_GLSLANG}"
+            COMMAND "${Python3_EXECUTABLE}" -I -X utf8 "${SA_ROOT}/tools/hlsl_msl.py" --glslang "${SA_GLSLANG}"
                     --spirv-cross "${SA_SPIRV_CROSS}" --stage ${_msl_stage} --entry ${stage}_main
                     --name g_ui_${stage}_msl --out "${SA_LAUNCHER_SHADERS}/ui_${stage}.msl.h" "${SA_UI_HLSL}"
             DEPENDS "${SA_UI_HLSL}" "${SA_ROOT}/tools/hlsl_msl.py" "${SA_ROOT}/tools/hlsl_spirv.py"
@@ -269,7 +299,7 @@ elseif(APPLE)
     endif()
     add_custom_command(
         OUTPUT "${SA_ICNS}"
-        COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/make_icon.py" --icns "${SA_ICNS}"
+        COMMAND "${Python3_EXECUTABLE}" -I -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/make_icon.py" --icns "${SA_ICNS}"
         DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/make_icon.py" ${SA_MADE_ICON}
         COMMENT "make_icon.py --icns"
         VERBATIM)
@@ -345,7 +375,83 @@ elseif(ANDROID)
         endif()
         add_custom_command(
             OUTPUT "${SA_LAUNCHER_SHADERS}/ui_${stage}.spv.h"
-            COMMAND "${Python3_EXECUTABLE}" -I "${SA_ROOT}/tools/hlsl_spirv.py" --glslang "${SA_GLSLANG}"
+            COMMAND "${Python3_EXECUTABLE}" -I -X utf8 "${SA_ROOT}/tools/hlsl_spirv.py" --glslang "${SA_GLSLANG}"
+                    --target-env vulkan1.1 --stage ${_glsl_stage} --entry ${stage}_main --name g_ui_${stage}_spv
+                    --out "${SA_LAUNCHER_SHADERS}/ui_${stage}.spv.h" "${SA_UI_HLSL}"
+            DEPENDS "${SA_UI_HLSL}" "${SA_ROOT}/tools/hlsl_spirv.py"
+            COMMENT "glslang ui.hlsl ${stage}_main"
+            VERBATIM)
+    endforeach()
+
+    set(SA_FREETYPE_DIR "" CACHE PATH "FreeType's sources (empty: fetched; tools/android.py passes a clone)")
+    set(SA_FREETYPE_TAG "VER-2-13-3" CACHE STRING "FreeType's tag when fetched")
+    foreach(_ft_off FT_DISABLE_ZLIB FT_DISABLE_BZIP2 FT_DISABLE_PNG FT_DISABLE_HARFBUZZ FT_DISABLE_BROTLI)
+        set(${_ft_off} ON CACHE BOOL "" FORCE)
+    endforeach()
+    set(SKIP_INSTALL_ALL ON CACHE BOOL "" FORCE)
+    if(SA_FREETYPE_DIR)
+        set(FETCHCONTENT_SOURCE_DIR_FREETYPE "${SA_FREETYPE_DIR}")
+    endif()
+    FetchContent_Declare(freetype GIT_REPOSITORY "https://gitlab.freedesktop.org/freetype/freetype.git"
+                         GIT_TAG "${SA_FREETYPE_TAG}" GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(freetype)
+
+    add_library(${SA_LAUNCHER} SHARED
+        ${SA_LAUNCHER_COMMON}
+        platform/platform_sdl3.cpp
+        render/font_freetype.cpp
+        render/vulkan/renderer_vulkan.cpp
+        model/process_posix.cpp
+        model/system_android.cpp
+        model/system_sdl_common.cpp
+        model/android_bridge.cpp
+        model/phone_build_android.cpp # the on-phone pack build's service, JNI end
+        "${SA_LAUNCHER_SHADERS}/ui_vs.spv.h"
+        "${SA_LAUNCHER_SHADERS}/ui_ps.spv.h"
+    )
+    target_include_directories(${SA_LAUNCHER} PRIVATE "${SA_LAUNCHER_SHADERS}")
+    target_link_libraries(${SA_LAUNCHER} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,SDL3::SDL3-static>" freetype android log
+                          ${CMAKE_DL_LIBS})
+    target_compile_definitions(${SA_LAUNCHER} PRIVATE SA_LAUNCHER_SDL3=1 SA_LAUNCHER_NO_FONTCONFIG=1)
+    # the interface id the game pack must have been built against (tools/android.py reads it from the runtime's tree)
+    set(SA_PACK_ABI_VALUE "" CACHE STRING "the pack interface id (sa_pack_abi.txt of the runtime's build)")
+    if(SA_PACK_ABI_VALUE)
+        target_compile_definitions(${SA_LAUNCHER} PRIVATE "SA_PACK_ABI=\"${SA_PACK_ABI_VALUE}\"")
+    endif()
+    # what else a pack is held to (launcher/model/pack_status.h Expect; tools/pack_content.py makes the values, the same way for
+    # the pack): the content id (a different one only says "a newer pack is available"), the table layout, the minimum revision
+    set(SA_PACK_CONTENT_VALUE "" CACHE STRING "the content id of the source the app is built from (tools/pack_content.py)")
+    if(SA_PACK_CONTENT_VALUE)
+        target_compile_definitions(${SA_LAUNCHER} PRIVATE "SA_PACK_CONTENT=\"${SA_PACK_CONTENT_VALUE}\"")
+    endif()
+    set(SA_PACK_LAYOUT_VALUE "" CACHE STRING "the guest addresses of the relocated tables (tools/pack_content.py layout_from_flags: what libmain.so was compiled with)")
+    if(SA_PACK_LAYOUT_VALUE)
+        target_compile_definitions(${SA_LAUNCHER} PRIVATE "SA_PACK_LAYOUT=\"${SA_PACK_LAYOUT_VALUE}\"")
+    endif()
+    set(SA_PACK_MIN_REVISION_VALUE "0" CACHE STRING "the oldest pack content revision the app works with (tools/pack_content.py MIN_REVISION)")
+    target_compile_definitions(${SA_LAUNCHER} PRIVATE "SA_PACK_MIN_REVISION=${SA_PACK_MIN_REVISION_VALUE}")
+    target_compile_options(${SA_LAUNCHER} PRIVATE -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-parameter
+                           -fvisibility=hidden)
+elseif(ANDROID)
+    # Android (docs/ANDROID.md "The launcher"): libsa_launcher.so, loaded by LauncherActivity (SDL's activity; SDL3 is linked
+    # whole, its JNI entry points are only reached from Java). SDL_main is launcherMain (platform_sdl3.cpp). The Vulkan
+    # renderer draws into the activity's ANativeWindow; the NDK has the Vulkan headers and libandroid / liblog, and the loader
+    # is opened at run time. FreeType (no system copy on Android) is built from sources: SA_FREETYPE_DIR, which
+    # tools/android.py clones once, else fetched here. The text is the bundled font (no fontconfig).
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    find_program(SA_GLSLANG NAMES glslangValidator glslang HINTS "$ENV{VULKAN_SDK}/bin")
+    if(NOT SA_GLSLANG)
+        message(FATAL_ERROR "glslangValidator not found (the launcher's shader): set SA_GLSLANG (tools/android.py does)")
+    endif()
+    foreach(stage vs ps)
+        if(stage STREQUAL "vs")
+            set(_glsl_stage vert)
+        else()
+            set(_glsl_stage frag)
+        endif()
+        add_custom_command(
+            OUTPUT "${SA_LAUNCHER_SHADERS}/ui_${stage}.spv.h"
+            COMMAND "${Python3_EXECUTABLE}" -I -X utf8 "${SA_ROOT}/tools/hlsl_spirv.py" --glslang "${SA_GLSLANG}"
                     --target-env vulkan1.1 --stage ${_glsl_stage} --entry ${stage}_main --name g_ui_${stage}_spv
                     --out "${SA_LAUNCHER_SHADERS}/ui_${stage}.spv.h" "${SA_UI_HLSL}"
             DEPENDS "${SA_UI_HLSL}" "${SA_ROOT}/tools/hlsl_spirv.py"
@@ -430,7 +536,7 @@ else()
         endif()
         add_custom_command(
             OUTPUT "${SA_LAUNCHER_SHADERS}/ui_${stage}.spv.h"
-            COMMAND "${Python3_EXECUTABLE}" -I "${SA_ROOT}/tools/hlsl_spirv.py" --glslang "${SA_GLSLANG}"
+            COMMAND "${Python3_EXECUTABLE}" -I -X utf8 "${SA_ROOT}/tools/hlsl_spirv.py" --glslang "${SA_GLSLANG}"
                     --target-env vulkan1.1 --stage ${_glsl_stage} --entry ${stage}_main --name g_ui_${stage}_spv
                     --out "${SA_LAUNCHER_SHADERS}/ui_${stage}.spv.h" "${SA_UI_HLSL}"
             DEPENDS "${SA_UI_HLSL}" "${SA_ROOT}/tools/hlsl_spirv.py"
@@ -441,7 +547,7 @@ else()
     # the X11 window icon, drawn by make_icon.py (Wayland's comes from the .desktop entry: the app id)
     add_custom_command(
         OUTPUT "${SA_LAUNCHER_SHADERS}/launcher_icon.h"
-        COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/make_icon.py" --header "${SA_LAUNCHER_SHADERS}/launcher_icon.h"
+        COMMAND "${Python3_EXECUTABLE}" -I -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/make_icon.py" --header "${SA_LAUNCHER_SHADERS}/launcher_icon.h"
         DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/make_icon.py"
         COMMENT "make_icon.py --header"
         VERBATIM)
@@ -519,7 +625,29 @@ else()
     # small and self-contained: stripped; the C++ runtime linked in, so the binary needs only glibc's version of the
     # system it was built on - not that system's libstdc++
     target_link_options(${SA_LAUNCHER} PRIVATE $<$<CONFIG:Release>:-s> -Wl,--as-needed -static-libstdc++ -static-libgcc)
+    # on 64-bit ARM, Debian's LLVM has no plugin for GNU ld, so a ThinLTO link needs lld (the game is linked with it everywhere)
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+        target_link_options(${SA_LAUNCHER} PRIVATE -fuse-ld=lld)
+    endif()
     set_property(TARGET ${SA_LAUNCHER} PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+endif()
+
+# rcheevos (MIT, third_party/rcheevos): the request builders and parsers of the achievements module (never an rc_client here).
+# One build of it in a tree that also has the game (the iOS app).
+if(NOT IOS)
+    if(NOT TARGET sa_rcheevos)
+        add_subdirectory("${SA_ROOT}/third_party/rcheevos" rcheevos_build)
+    endif()
+    target_link_libraries(${SA_LAUNCHER} PRIVATE sa_rcheevos)
+    if(APPLE)
+        target_link_libraries(${SA_LAUNCHER} PRIVATE "-framework Security" "-framework CoreFoundation") # the token store's Keychain calls
+    elseif(WIN32)
+        target_link_libraries(${SA_LAUNCHER} PRIVATE crypt32) # DPAPI: the sealed token file
+    elseif(ANDROID)
+        # the app's own HTTPS and Keystore through Java (the shim is shared with the game's library; its JNI entry is the launcher's own)
+        target_sources(${SA_LAUNCHER} PRIVATE "${SA_ROOT}/src/android/https_android.cpp")
+        target_compile_definitions(${SA_LAUNCHER} PRIVATE SA_ANDROID_HTTPS_LAUNCHER=1)
+    endif()
 endif()
 
 # the native mods code (model/mods_native.cpp, the phone installer): zip entries are deflated, so zlib (the system's) when
@@ -531,6 +659,21 @@ if(ZLIB_FOUND)
 elseif(ANDROID)
     # the NDK ships libz: a .zip in the inbox must install on the phone, so it is never left out there
     target_link_libraries(${SA_LAUNCHER} PRIVATE z)
+    target_compile_definitions(${SA_LAUNCHER} PRIVATE SA_MODS_ZLIB=1)
+elseif(WIN32)
+    # Windows has no zlib of its own: the game's (the same tag, read from src/platform/CMakeLists.txt), or a zip of saves could not be
+    # imported. Only its static library is built
+    include(FetchContent)
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/../src/platform/CMakeLists.txt" _sa_zlib_cmake)
+    if(NOT _sa_zlib_cmake MATCHES "zlib.git\"[^)]*GIT_TAG \"([^\"]+)\"")
+        message(FATAL_ERROR "src/platform/CMakeLists.txt: no zlib GIT_TAG found")
+    endif()
+    set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(zlib GIT_REPOSITORY "https://github.com/madler/zlib.git" GIT_TAG "${CMAKE_MATCH_1}" GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(zlib)
+    set_target_properties(zlib PROPERTIES EXCLUDE_FROM_ALL TRUE)
+    target_include_directories(${SA_LAUNCHER} PRIVATE "${zlib_SOURCE_DIR}" "${zlib_BINARY_DIR}")
+    target_link_libraries(${SA_LAUNCHER} PRIVATE zlibstatic)
     target_compile_definitions(${SA_LAUNCHER} PRIVATE SA_MODS_ZLIB=1)
 endif()
 # the installer is C++17 code (std::filesystem::u8path); the launcher is C++20, where that is deprecated
@@ -549,6 +692,12 @@ target_compile_definitions(${SA_LAUNCHER} PRIVATE SA_VERSION_MAJOR=${CMAKE_MATCH
                            SA_VERSION_PATCH=${CMAKE_MATCH_3})
 if(ANDROID)
     target_compile_definitions(${SA_LAUNCHER} PRIVATE "SA_LAUNCHER_VERSION=\"${SA_VERSION}\"")
+    # NEWS (next to VERSION): the one sentence "New in X.Y.Z" shows once after an update; an app without source carries it
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SA_ROOT}/NEWS")
+    file(STRINGS "${SA_ROOT}/NEWS" SA_NEWS LIMIT_COUNT 1)
+    string(REPLACE "\\" "\\\\" SA_NEWS "${SA_NEWS}")
+    string(REPLACE "\"" "\\\"" SA_NEWS "${SA_NEWS}")
+    target_compile_definitions(${SA_LAUNCHER} PRIVATE "SA_LAUNCHER_NEWS=\"${SA_NEWS}\"")
 endif()
 # the text from a header: a quoted define on the command line loses its quotes in llvm-windres (llvm-mingw)
 file(CONFIGURE OUTPUT "${SA_LAUNCHER_SHADERS}/launcher_version.h" CONTENT "#define SA_VERSION_TEXT \"${SA_VERSION}\"

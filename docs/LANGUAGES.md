@@ -50,7 +50,7 @@ From the usual layout of the PC packs (to verify with a real pack before buildin
    right letters at those codes. The same byte therefore means different letters in different packs. The text file alone is
    unreadable without its font.
 2. **A replacement font:** `models/fonts.txd` (the PC game's font sheets) and often `fonts.dat` (widths), sometimes `gta_sa.set`
-   or a plug-in. PC `fonts.txd` sheets have a layout of their own and are not the console's.
+   or a plug-in. PC `fonts.txd` sheets have a layout of their own and are not the console's. One cell is corrected: the wanted stars are `]`, a star only in the PC's second sheet, so it is copied into the first (`SA_FONT_STAR=0`: not).
 3. **Plug-ins** for the languages that do not fit 8 bits: Chinese, Japanese and Korean packs use an ASI plug-in that
    treats a lead byte as the first half of a two-byte code and swaps in a large glyph atlas; Arabic needs right-to-left order and
    letter joining as well. These are code for the PC executable and cannot run here.

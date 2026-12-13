@@ -52,6 +52,8 @@ SAMPLES = {
               "from /sdcard/Download/sa.iso,next /sdcard/a)b\n"
               "/data/user/0/io.github.x/files/pack /data/data/io.github.x /data/user/0/ /data/data/\n"
               "base /data/app/~~abc==/io.github.x-xyz==/base.apk; done\n"),
+    # the RetroAchievements secrets (made-up values): a field with a token or a password is cut whole, in either spelling
+    "secrets": 'token=FAKE0TOKEN7c1d0e and "Password": "fake-pass-9f3k" PASSWD:x; the token store (no value) and tokens: none; Token = a&b; mytoken=keep; xpassword=keep\n',
     "email": "mail me at Some.One+tag@example.co.uk, or a@b.c (too short) and x@y.zz; x@.com y@a..com\n",
     "plain": "[rhi] graphics cards: Adreno (TM) 830 [1]; using Adreno (TM) 830\nVulkan 1.3.284 driver 512.800\n",
     "mixed": "~ /Users/sampleuser/a.iso \"/Users/sampleuser/b\" '/home/q/r' content://x/y /sdcard/z a@bc.de\n",

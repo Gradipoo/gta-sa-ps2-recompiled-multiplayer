@@ -65,6 +65,11 @@
 #include "rhi/vulkan/streamline_vk.h"
 #endif
 
+#if defined(__ANDROID__)
+#include <android/native_window.h>
+#include <vulkan/vulkan_android.h> // [sa] second_output.inl: VkAndroidSurfaceCreateInfoKHR
+#endif
+
 #if defined(SA_LSFG) // [android] Lossless Scaling frame generation (framegen.h, framegen_present.inl)
 #include "rhi/vulkan/framegen.h"
 #include "platform/platform.h" // [android] platform::frameGenDll (a DLL added while playing)
@@ -819,6 +824,7 @@ namespace rhi
                         vkDestroyQueryPool(d, slot.pool, nullptr);
                 if (m_span.pool)
                     vkDestroyQueryPool(d, m_span.pool, nullptr);
+                closeSecondOutput(); // [sa]
                 destroySwapchain();
                 if (m_surface)
                     vkDestroySurfaceKHR(m_core->instance, m_surface, nullptr);
@@ -840,6 +846,7 @@ namespace rhi
 
             Backend backend() const override { return Backend::Vulkan; }
             const std::string &adapterName() const override { return m_adapterName; }
+            uint64_t ownMemoryBytes() const override { return m_ownMemory; } // [sa]
 
             // ---- resources ----------------------------------------------------------------------------------------
             // The image and its views, no contents yet (layout undefined). Thread-safe: only device calls and VMA.
@@ -1778,6 +1785,10 @@ namespace rhi
                         m_debugUtils = true;
                 if (m_debugUtils)
                     extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+                if (secondHeadless()) // [sa] tests of the second output without a display (second_output.inl)
+                    for (const char *e : {VK_KHR_SURFACE_EXTENSION_NAME, VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME})
+                        if (std::none_of(extensions.begin(), extensions.end(), [&](const char *o) { return std::strcmp(o, e) == 0; }))
+                            extensions.push_back(e);
 #if defined(SA_STREAMLINE)
                 if (slvk::loaded()) // [sa] what DLSS asks the instance for
                     slvk::instanceExtensions(extensions);
@@ -1927,11 +1938,20 @@ namespace rhi
                                  props.deviceName,
                                  bestScore == 100 ? "" : " (no graphics card can be used: is its Vulkan driver installed?)");
                 m_adapterName = props.deviceName;
+                if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) // [sa] ownMemoryBytes: the largest heap on the card
+                {
+                    VkPhysicalDeviceMemoryProperties mem{};
+                    vkGetPhysicalDeviceMemoryProperties(m_core->physical, &mem);
+                    for (uint32_t i = 0; i < mem.memoryHeapCount; ++i)
+                        if (mem.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
+                            m_ownMemory = std::max<uint64_t>(m_ownMemory, mem.memoryHeaps[i].size);
+                }
                 m_maxAnisotropy = props.limits.maxSamplerAnisotropy;
                 VkPhysicalDeviceDriverProperties driver{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
                 VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
                 p2.pNext = &driver;
                 vkGetPhysicalDeviceProperties2(m_core->physical, &p2);
+                m_driverId = driver.driverID;
                 if (driver.driverName[0])
                     m_adapterName += std::string(" (") + driver.driverName + " " + driver.driverInfo + ")";
 #if defined(__ANDROID__)
@@ -2036,6 +2056,10 @@ namespace rhi
                 m_depthClamp = supported.depthClamp == VK_TRUE && sa_env::defaultOn("SA_VK_DEPTH_CLAMP");
                 f2.features.depthClamp = m_depthClamp;
                 m_pushDescriptors = deviceHas(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME) && sa_env::defaultOn("SA_VK_PUSH_DESCRIPTOR");
+                // Intel's Windows driver (seen with 101.8626) does not keep the bindings a push leaves out: the device was lost at
+                // the first submit and the picture stayed black. Every push writes all of them there (SA_VK_PUSH_ALL=0 / 1: by hand)
+                m_pushAll = m_driverId == VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS ? sa_env::defaultOn("SA_VK_PUSH_ALL")
+                                                                                 : sa_env::nonZero("SA_VK_PUSH_ALL");
                 std::vector<const char *> extensions;
                 if (m_pushDescriptors)
                     extensions.push_back(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
@@ -2056,7 +2080,7 @@ namespace rhi
                     sa_android::noteDegraded(degraded);
 #endif
                 }
-                if (!m_offscreen)
+                if (!m_offscreen || (secondHeadless() && deviceHas(VK_KHR_SWAPCHAIN_EXTENSION_NAME))) // [sa] a hidden run's second output
                     extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
                 // GPU time on the CPU's clock (the input delay, PS2X_RHI_STATS): CLOCK_MONOTONIC is steady_clock on Linux
                 if (statsOn() && deviceHas(VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME))
@@ -3078,7 +3102,7 @@ namespace rhi
                 }
                 if (m_descriptorsDirty)
                 {
-                    if (!m_pushDescriptors)
+                    if (!m_pushDescriptors || m_pushAll)
                         m_pushed.valid = false; // [android] a new set each time: every binding written
                     // only the slots that differ from what this command buffer last pushed (push descriptors keep the
                     // rest); a new command buffer pushes everything
@@ -3888,6 +3912,7 @@ namespace rhi
             uint32_t m_surfaceCheck = 0; // [android] frames since the surface's size was looked at (acquire)
             bool m_calibration = false; // VK_KHR_calibrated_timestamps on (noteInputDelay)
 #include "rhi/vulkan/framegen_present.inl" // [android] LSFG frame generation's members (SA_LSFG; empty without)
+#include "rhi/vulkan/second_output.inl"    // [sa] a second display's swapchain (docs/ANDROID.md "A second screen")
 
             bool deviceHas(const char *name)
             {
@@ -3900,12 +3925,15 @@ namespace rhi
             bool m_debugUtils = false;
             bool m_anisotropy = false;
             std::vector<std::string> m_enabledInstanceExtensions; // [sa] for the device report
+            VkDriverId m_driverId = static_cast<VkDriverId>(0); // whose driver: a workaround for one of them (createDevice)
             bool m_pushDescriptors = true; // [android] VK_KHR_push_descriptor in use (else descriptor sets: allocateSet)
+            bool m_pushAll = false;        // every push writes every binding (a driver that forgets the others)
             bool m_depthClamp = true;      // [android] the depthClamp feature (else depth clipped)
             bool m_dualSrcBlend = true;    // [android] dualSrcBlend enabled (else the GS renderer blends single-source)
             bool m_clipDistance = true;    // [sa] shaderClipDistance enabled (else the NO_CLIP_DISTANCE shaders)
             float m_maxAnisotropy = 1.0f;
             std::string m_adapterName;
+            uint64_t m_ownMemory = 0; // [sa] ownMemoryBytes
             VkDescriptorSetLayout m_setLayout = VK_NULL_HANDLE;
             VkPipelineLayout m_pipelineLayout = VK_NULL_HANDLE;
             VkPipelineCache m_pipelineCache = VK_NULL_HANDLE;

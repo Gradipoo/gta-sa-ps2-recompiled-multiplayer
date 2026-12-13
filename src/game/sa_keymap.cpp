@@ -96,7 +96,7 @@ namespace gtasa::keymap
                 continue;
             Binding b;
             b.key = effectiveKey(s);
-            if (b.key <= 0)
+            if (b.key <= 0 || (s.key == "controls.trainer_key" && !ui::prompts::trainerMenuOn()))
                 continue;
             b.setting = s.key;
             b.what = s.label + (s.hidden ? " (second key)" : "");
@@ -110,7 +110,8 @@ namespace gtasa::keymap
             in.bindings.push_back(std::move(b));
         }
         // fixed keys: the port's menu keys, the debug keys the runtime hard-codes, the game controls with no setting
-        fixed(in, platform::KEY_INSERT, Owner::Menu, "Trainer menu (the hub)");
+        if (ui::prompts::trainerMenuOn())
+            fixed(in, platform::KEY_INSERT, Owner::Menu, "Trainer menu (the hub)");
         fixed(in, platform::KEY_ESCAPE, Owner::Menu, "Pause menu (Start)");
         for (int k : {platform::KEY_UP, platform::KEY_DOWN, platform::KEY_LEFT, platform::KEY_RIGHT})
             fixed(in, k, Owner::Game, "D-pad (gang commands, radio, menus)");

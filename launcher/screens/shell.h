@@ -44,6 +44,7 @@ namespace screens
         Folder,
         Mods,     // the mods page (mods.cpp): a page of its own under the title bar, not a side panel
         Mobile,   // phones: the Android app and game pack (tools/phone.py, tools/android.py), iOS' status
+        Achievements, // RetroAchievements: the switch, the sign-in and the player's list (achievements_page.cpp)
         Offline,  // Manual setup: the downloads an antivirus or proxy can block, done by hand (offline_page.cpp)
         Media,    // what F8 / F12 / F9 saved: screenshots, videos, bug captures (media_page.cpp)
         Report,   // Report a problem: what to include, make the zip, share it (report.cpp)
@@ -70,7 +71,7 @@ namespace screens
     // because it is a step's drill-down, not a destination
     inline bool fullPage(Sheet s)
     {
-        return s == Sheet::Saves || s == Sheet::Settings || s == Sheet::Language || s == Sheet::Logs || s == Sheet::Mobile || s == Sheet::Report || s == Sheet::Media || s == Sheet::Offline;
+        return s == Sheet::Saves || s == Sheet::Settings || s == Sheet::Language || s == Sheet::Logs || s == Sheet::Mobile || s == Sheet::Report || s == Sheet::Media || s == Sheet::Offline || s == Sheet::Achievements;
     }
 
     enum class Dialog
@@ -82,11 +83,10 @@ namespace screens
         BuildDir,
         Report,  // a report was made: what is in it, export / share it
         Crashed, // the game stopped unexpectedly: make a report?
-        Archive, // a phone: a .rar / .7z was added, which may not unpack here
     };
 
     // input layers (ui::beginLayer)
-    constexpr int kLayerSheet = 2, kLayerDialog = 3;
+    constexpr int kLayerSheet = 2, kLayerDialog = 3, kLayerPicker = 4;
 
     enum Step
     {
@@ -127,7 +127,7 @@ namespace screens
         Dialog dialog = Dialog::None, dialogShown = Dialog::None;
         float dialogT = 0;
 
-        std::string restoreName, ripDrive, archiveNames;
+        std::string restoreName, ripDrive;
         std::string exportSave; // the Saves page's row whose export formats are showing ("" none)
         bool showDrives = false;
         bool showLog = false;
@@ -223,6 +223,7 @@ namespace screens
     void openSheet(Sheet sheet);
     void openDialog(Dialog dialog);
     void openSetup(int step);
+    std::string phoneBuildLine(bool packReady); // the home card's line while a pack is built on the phone, "" otherwise
     void toast(const std::string &text, Color color = 0);
 
     // ---- layout helpers --------------------------------------------------------------------------------------------
@@ -261,7 +262,8 @@ namespace screens
     void stopGameButton(App &app, Rect indicator); // "Stop game" beside the playing indicator (home.cpp)
     void sunLogo(float cx, float cy, float r);     // the title bar's mark: a low sun behind a ridge (titlebar.cpp)
     void drawTask(Rect r);
-    void showModsSection(const std::string &which); // --screen mods:cleo|conflicts|inbox|log
+    void showModsSection(const std::string &which); // --screen mods:cleo|conflicts|inbox|packs|log
+    bool modsShowsPacks();                          // the Mods page is on its Mod packs section (a drop chooses the pack file)
     void drawModsPage(Rect r);               // the Mods page (mods.cpp)
     void drawSheets(Rect window);
     void drawDialogs(Rect window);
@@ -282,10 +284,19 @@ namespace screens
     // buttons of the given widths laid in rows that wrap at w (media_page.cpp); returns the height, `out` gets each rectangle
     float flowRects(const std::vector<float> &widths, float x, float y, float w, float lineH, std::vector<Rect> *out);
     float drawOfflineBody(App &app, Rect r); // the Manual setup page (offline_page.cpp)
+    // The Achievements page (achievements_page.cpp): the body; the call every frame that wipes the password once the page is left; the
+    // demo states (--screen sheet:achievements[-demo]); Home's one quiet line (the height it took, 0: none); Settings' switch and link
+    float drawAchievementsBody(App &app, Rect r);
+    void achievementsLeft();
+    void achievementsDemo(const std::string &which);
+    float achievementsHomeLine(Rect r);
+    void drawAchievementsSettings(App &app, Rect r, float &y);
+    void drawLookSettings(App &app, Rect r, float &y); // Settings > Look (every platform; graphics_page.cpp)
     // Settings > Graphics and Setup's optional DLSS row (graphics_page.cpp; Windows only, nothing elsewhere): draw at y, move y
     void drawGraphicsSettings(App &app, Rect r, float &y);
     void drawMacGraphicsSettings(App &app, Rect r, float &y); // [sa] M1: macOS: MetalFX upscaler and frame generation
-    void drawDlssSetupRow(App &app, Rect r, float &y);
+    void drawRendererChoice(App &app, Rect r, float &y, bool setup); // Direct3D 11 / Vulkan: Setup's build step and Settings
+    void drawDlssSetupRow(App &app, Rect r, float &y);              // the Renderer choice, then DLSS (not with an RTX-less PC)
     void offlineOpen(App &app, const std::string &entry = std::string()); // the page, at that entry ("": the top)
     void offlineDemo(const std::string &which); // --screen sheet:offline[-missing|-some|-blocked] (screenshots, tests)
     // Home's gallery tile (media_page.cpp): the newest pictures crossfading, a click opens the Media page. `still`: no fade

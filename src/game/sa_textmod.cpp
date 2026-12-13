@@ -11,6 +11,7 @@
 #include "runtime/ps2_control.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
+#include "util/u8path.h" // u8 / pathOf: a path as UTF-8 text and back
 
 #include <algorithm>
 #include <atomic>
@@ -173,24 +174,6 @@ namespace sa::textmod
         }
 
         // ---- decoders (to code points) ----
-        bool validUtf8(const std::string &s, bool &multi)
-        {
-            multi = false;
-            for (size_t i = 0; i < s.size();)
-            {
-                const unsigned char c = static_cast<unsigned char>(s[i]);
-                const size_t n = c < 0x80 ? 0 : (c >> 5) == 6 ? 1 : (c >> 4) == 14 ? 2 : (c >> 3) == 30 ? 3 : 99;
-                if (n == 99)
-                    return false;
-                for (size_t k = 1; k <= n; ++k)
-                    if (i + k >= s.size() || (static_cast<unsigned char>(s[i + k]) & 0xC0) != 0x80)
-                        return false;
-                if (n)
-                    multi = true;
-                i += n + 1;
-            }
-            return true;
-        }
         std::u32string decodeUtf8(const std::string &s)
         {
             std::u32string o;
@@ -385,8 +368,8 @@ namespace sa::textmod
                 bool bom = s.size() >= 3 && s.compare(0, 3, "\xEF\xBB\xBF") == 0;
                 if (bom)
                     s.erase(0, 3);
-                bool multi = false;
-                if (bom || (validUtf8(s, multi) && multi))
+                const bool multi = std::any_of(s.begin(), s.end(), [](char c) { return static_cast<unsigned char>(c) >= 0x80; });
+                if (bom || (multi && sa_util::validUtf8(s)))
                 {
                     enc = "UTF-8";
                     text = decodeUtf8(s);
@@ -576,7 +559,7 @@ namespace sa::textmod
                 p.error = "empty, unreadable or over 64 MB";
                 return p;
             }
-            const std::string leaf = path.filename().string();
+            const std::string leaf = sa_util::u8(path.filename());
             const std::string ext = lower(leaf.substr(leaf.rfind('.') == std::string::npos ? leaf.size() : leaf.rfind('.')));
             if (ext == ".gxt")
             {
@@ -746,7 +729,7 @@ namespace sa::textmod
                     File file;
                     file.mod = m.name;
                     file.rel = f.rel;
-                    file.p = parseFile(m.dir / fs::path(f.rel), f.rel);
+                    file.p = parseFile(m.dir / sa_util::pathOf(f.rel), f.rel);
                     g_files.push_back(std::move(file));
                 }
             }

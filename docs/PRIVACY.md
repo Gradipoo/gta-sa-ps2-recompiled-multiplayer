@@ -1,19 +1,50 @@
 # Privacy
 
-The game and the launcher run on your device and send nothing about you anywhere. The only requests are the desktop launcher's update check, the downloads of an update you start yourself, and, in the Android app, the build tools you choose to download:
+The game and the launcher run on your device. There is no telemetry. Nothing about you is sent anywhere unless you switch on RetroAchievements or multiplayer. These are all the requests there are:
+
+- **The update check**, which the launcher and the Android app make by themselves, at most once a day. It can be switched off.
+- **The downloads you start**: an update, and the tools and libraries a setup, a build, DLSS or a phone build fetches (the hosts are listed below).
+- **RetroAchievements, only if you switch it on and sign in.** Then your sign-in, the achievements you unlock and that you are playing are sent to your account there.
+- **Multiplayer, only if you switch it on** (experimental, [MULTIPLAYER.md](MULTIPLAYER.md)). The game then talks to the host's address you entered, or listens on the port you chose, and to nobody else. It sends what the others need to show you: position, movement, health, armour, weapon and car, and the game's version. The host sees the guests' IP addresses and the guests the host's. It is not encrypted.
+
+The update check and the downloads are plain downloads: nothing about you, your disc, your saves or your mods goes with them beyond what any download shows, your IP address.
 
 | What | When | Where to | What is sent |
 |---|---|---|---|
 | the update check (launcher only) | at most once a day while the launcher starts; "Check now" on demand | `https://api.github.com/repos/<owner>/<repo>/releases/latest` (GitHub) | a plain `GET`: the URL above, the generic User-Agent `GTASARecompiled-update-check`, `Accept: application/vnd.github+json`. No cookies, no account, no identifier, no version, no machine details. GitHub sees your IP address as any web request shows it |
+| the update check (Android app) | at most once a day while the app starts, only with Settings > Updates > Check for updates on | `https://api.github.com/repos/<owner>/<repo>/releases/latest` | the same plain `GET` through the app's own HTTPS client (4 second limits, https only, no redirect to another host), the generic User-Agent `GTASARecompiled-update-check`, no cookies, no account, no identifier, no installed version. The answer only decides what the banner on Home says; the "Get the update" button opens the release page in your browser. Nothing is downloaded or installed |
 | the update check, "Latest main" channel (opt-in) | the same | `https://api.github.com/repos/<owner>/<repo>/commits/main` | the same plain `GET`, with `Accept: application/vnd.github.sha` (the answer is the newest commit's id) |
 | an update you started (launcher only; the Update button) | only when you press Update | the release's source tarball `https://api.github.com/repos/<owner>/<repo>/tarball/<tag>`, which GitHub forwards to `codeload.github.com`, and the release's `.sha256` file when it has one (`github.com`) | plain `GET`s with the same generic User-Agent, no cookies, no account, no identifier, no version, no machine details. Only these GitHub hosts over https are accepted; anything else is refused |
-| the build tools (Android app only) | only when you press **Download and build** on the Game pack step, after the screen has named the size and the server | `https://packages-cf.termux.dev/apt/termux-main/` (Termux's package server): its package list, then the compiler, linker and Python packages the list names, each checked against the list's SHA-256 | plain `GET`s with the User-Agent `Debian APT-HTTP/1.3` (a package client's; nothing about the app or the phone). No cookies, no account, no identifier. Nothing is uploaded: your disc and the code built from it stay on the phone. The server sees your IP address as any web request shows it |
+| the build tools (Android app only) | only when you press **Download and build** on the Game pack step, after the screen has named the size and the server (an app that carries the tools shows **Start building** and asks for nothing) | `https://packages-cf.termux.dev/apt/termux-main/` (Termux's package server): its package list, then the compiler, linker and Python packages the list names, each checked against the list's SHA-256 | plain `GET`s with the User-Agent `Debian APT-HTTP/1.3` (a package client's; nothing about the app or the phone). No cookies, no account, no identifier. Nothing is uploaded: your disc and the code built from it stay on the phone. The server sees your IP address as any web request shows it |
+| the tools and libraries of a setup or a build (desktop launcher, `tools/deps.py`, `tools/toolchain.py`) | only after you start Setup, a build, Get DLSS files or the Vulkan files (in RecompLauncher: Set Up, and NVIDIA's files only with the NVIDIA DLSS box ticked); the launcher's list of what it would fetch is Setup > Offline / `launcher/model/offline_data.h` | `github.com` (CMake, Ninja, llvm-mingw and the libraries' source archives; NVIDIA's Streamline SDK for DLSS) and the hosts GitHub forwards its downloads to, `*.githubusercontent.com`; `ffmpeg.org` (FFmpeg's source, macOS); on Linux, when the system's clang is too old and you press Install packages, your package manager asks `apt.llvm.org` for LLVM's repository | plain `GET`s and `git clone`s of public files, checked against a SHA-256 the project pins. No cookies, no account, no identifier. Nothing is uploaded |
+| the tools of a phone build (Android: `tools/android.py`, `tools/android_env.py`; iPhone / iPad: `tools/ios.py`) | only after you start the phone build on the Mobile page | `github.com` (the app's libraries), `services.gradle.org` (Gradle), `api.adoptium.net` and `adoptium.net` (Java 17), `dl.google.com` (the Android command-line tools, NDK and SDK packages, and Google's Maven repository for the app's AndroidX libraries), `repo.maven.apache.org` (Maven Central) and `plugins.gradle.org` (Gradle plugins) | plain `GET`s, each download checked against a hash from the host or pinned by the project. Nothing is uploaded: your disc and the code built from it stay on your computer |
+| RetroAchievements (off by default; the launcher and the game) | only after you switch **Achievements** on in the launcher or the game, and sign in with your RetroAchievements account. With the setting off, or without a token, nothing is sent | `https://retroachievements.org/dorequest.php` (the sign-in, the game and its set, the unlock, the "playing" pings), and `https://media.retroachievements.org/` (badge pictures, a plain `GET`). No other host is contacted, and a redirect to another host is refused | **Sign-in:** your user name and password, once, in a `POST`; the answer is a token, which is kept on your disk (never in `sa.ini` or `launcher.ini`; macOS and Linux without a keyring: a file only you can read; Windows: sealed for your Windows user; iOS: the Keychain; Android: the app's private folder) and every later request carries the token, not the password. The password is held in memory only while that request runs, then wiped; it is never written to a log, a report or a file. **The launcher's Achievements page** (the list, when you open the page or press Refresh, not more often than every few minutes): a sign-in by token (your score), the set of the known disc by its hash, and the ids of the achievements you have unlocked (casual); no "playing" ping and no session is started. The answers are kept on your disk for offline viewing (no token in them) and deleted on sign-out. **While you play:** the game's identity hash (a hash of its program file, which only says "this is the known disc"), the unlocks (which achievement, when), a short "playing" line every couple of minutes, and the progress of the set, all signed with your token. **User-Agent:** `GTASARecompiled/<version> (<system and version>)`, plus rcheevos' own part. RetroAchievements sees your IP address as any web request shows it and knows your account. Casual mode only: no hardcore, no leaderboards. An unlock the server has not confirmed yet is kept in a small file on your disk (`achievements/journal.dat`: achievement number, game hash, time, your RetroAchievements name; no token, no password) and sent later; it is deleted when the server has it. Sign out deletes the token. A cheat, the trainer, a CLEO script or a gameplay-data mod switches the unlocks off for that run; nothing about it is sent |
+
+The hosts above, one by one (a check compares this list with the hosts named in the code: `python3 tools/privacy_hosts_check.py`):
+
+<!-- hosts:begin -->
+- `api.github.com`
+- `github.com`
+- `codeload.github.com`
+- `*.githubusercontent.com`
+- `ffmpeg.org`
+- `apt.llvm.org`
+- `services.gradle.org`
+- `api.adoptium.net`
+- `adoptium.net`
+- `dl.google.com`
+- `repo.maven.apache.org`
+- `plugins.gradle.org`
+- `packages-cf.termux.dev`
+- `retroachievements.org`
+- `media.retroachievements.org`
+<!-- hosts:end -->
 
 Turn the check off in the launcher (Settings > Updates > Check for updates) or with `SA_UPDATE_CHECK=0`. The check's answer is only
 read; nothing is downloaded or installed by it. An update downloads and replaces only the project's source (never your disc, saves,
 mods or settings) and only after you press Update; with git installed and a clean clone of the project it runs `git fetch` / `git pull`
 against that clone's own `origin` instead. The "Release page" button opens the page in your browser.
-The game itself (`sa`) makes no network request. The control channel listens on this computer only (a hidden test feature).
+The game itself (`sa`) makes no network request, except the RetroAchievements row above when you have switched it on and signed in, and multiplayer when you have switched that on. The control channel listens on this computer only (a hidden test feature).
 
 **Planned, off by default, not implemented:** a mod catalog browser would fetch one small index file (and, when you press Install, the mod's file) with plain requests; it would stay off until you turn it on, and send nothing about you, your game or your mods. Design: docs/MODS_SUBMIT.md.
 

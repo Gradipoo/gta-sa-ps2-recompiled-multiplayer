@@ -479,6 +479,13 @@ namespace sa_debug::device
         return scrubbed(j.text()) + "\n";
     }
 
+    // [sa] achievements: the system part of the User-Agent, "macOS 15.6" / "Android 15 (API 35)" / "Linux Ubuntu 24.04" ("Windows": no version read yet)
+    std::string osNameVersion()
+    {
+        const System s = system();
+        return s.os + (s.osVersion.empty() ? std::string() : " " + s.osVersion);
+    }
+
     std::string oneLine()
     {
         const System s = system();

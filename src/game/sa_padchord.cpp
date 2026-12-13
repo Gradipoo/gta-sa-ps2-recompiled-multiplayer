@@ -7,6 +7,8 @@
 #include "platform/input_router.h"
 #include "runtime/ps2_control.h"
 #include "settings/settings.h"
+#include "ui/gametext.h"
+#include "ui/prompts_menus.h"
 #include "ui/settings_menu.h"
 #include "util/clock.h" // sa_clock::nowSeconds
 #include "util/settings_rows.h"
@@ -45,7 +47,7 @@ namespace gtasa::padchord
         // a pad the player sees: the chord text is told once when a pad has been used (the glyph layer knows)
         void tellOnce()
         {
-            if (g_told || !isPadDevice(glyphs::active()))
+            if (g_told || !isPadDevice(glyphs::active()) || !ui::prompts::trainerMenuOn())
                 return;
             g_told = true;
             if (const std::string t = chordText(); !t.empty())
@@ -73,11 +75,16 @@ namespace gtasa::padchord
         const bool allowed = !trainer::panelOpen() && !ps2control::gameInputBlocked() && !ui::settingsMenuBlocksInput();
         g_layer.setMasks(chordButton("controls.pad_chord_hold", 0).mask, chordButton("controls.pad_chord_open", 1).mask, 0x0004u);
         const Out o = g_layer.step(btns, sa_clock::nowSeconds(), chordMode(), allowed);
-        if (o.open)
+        if (o.open && ui::prompts::trainerMenuOn())
         {
             g_byChord = true;
             ++g_opens;
             input::request(input::Request::Trainer);
+        }
+        else if (o.open) // [sa] ui.trainer_menu off: the chord opens F2 instead (a pad has no other way to the settings, so none to switch the trainer back on)
+        {
+            ++g_opens;
+            input::request(input::Request::SettingsMenu);
         }
         if (o.capture)
         {
@@ -91,9 +98,13 @@ namespace gtasa::padchord
     void registerSettings()
     {
         const settings::Rows pad{"Controllers", "Menus"};
-        pad.choice("controls.pad_menu_chord", "Open the menus with the pad",
-                   "Hold Select and press Start to open the F5 menu.",
-                   {{"Hold + press", 1}, {"Off", 0}}, 1, "SA_PAD_CHORD");
+        {
+            settings::Spec s = pad.spec("controls.pad_menu_chord", "Open the menus with the pad", "Hold Select and press Start to open the F5 menu.",
+                                        settings::Type::Choice, 1, "SA_PAD_CHORD");
+            s.choices = {{"Hold + press", 1}, {"Off", 0}};
+            s.helpExtra = [] { return ui::prompts::trainerMenuOn() ? std::string() : std::string(TR_NOOP("The trainer menu is switched off (Interface > Menus): the chord opens the settings menu (F2) instead; Select + R3 still captures.")); };
+            settings::add(std::move(s));
+        }
         // in the order of the setting's values (0..7)
         static const char *const kButtonNames[] = {"Select (View, Create, Minus)", "Start (Menu, Options, Plus)", "L3 (left stick click)",
                                                    "R3 (right stick click)",       "L1 (left bumper)",            "R1 (right bumper)",

@@ -30,7 +30,7 @@ MAX_MB = 100
 TEXT_NAMES = ("crash.txt", "log.txt", "state.txt", "frames.txt")
 # never in the zip, whatever a folder holds (disc, programs, saves, caches)
 NEVER_EXT = {".iso", ".bin", ".img", ".elf", ".exe", ".dll", ".so", ".dylib", ".mcd", ".ps2", ".sav", ".max", ".psu"}
-NEVER_DIRS = {"mc0", "mc1", "cache", "saves", "memcard"}
+NEVER_DIRS = {"mc0", "mc1", "cache", "saves", "memcard", "achievements"}  # achievements: the RetroAchievements token store and settings (src/game/sa_achievements_store.h)
 MOD_LIST_MAX = 20000
 
 
@@ -65,6 +65,10 @@ _PHONE_RULES = [
 ]
 
 
+# token=..., "password": "...", passwd=...: the whole field (src/debug/scrub.cpp matchSecretField is the same rule)
+_SECRET_FIELD = re.compile(r"(?i)\b(?:token|password|passwd)\b[\"']?\s*[:=]\s*[\"']?[^\s\"',;&]+")
+
+
 def scrub_text(text, home=None, user=None, iso_paths=()):
     """`text` with the home folder as ~, the user name as <user>, the disc image's path as <disc image>, and the phone's
     file locations, document links and e-mail addresses replaced."""
@@ -81,7 +85,7 @@ def scrub_text(text, home=None, user=None, iso_paths=()):
         text = re.sub(r"(?<![A-Za-z0-9])" + re.escape(user) + r"(?![A-Za-z0-9])", "<user>", text)
     for rx, repl in _PHONE_RULES:
         text = rx.sub(repl, text)
-    return text
+    return _SECRET_FIELD.sub("<secret removed>", text)  # defence in depth: nothing logs a token or a password, but if one did, it is gone here
 
 
 def scrub_ini(text, **kw):

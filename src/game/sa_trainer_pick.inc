@@ -100,7 +100,7 @@
                 const std::vector<std::string> c = vehicle::garageChips();
                 return chip >= 0 && chip < static_cast<int>(c.size()) ? c[static_cast<size_t>(chip)] : "";
             }
-            return chip == kChipAll ? "All" : pkCats(k)[static_cast<size_t>(chip - kChipFirstCat)].name;
+            return chip == kChipAll ? TR_NOOP("All") : pkCats(k)[static_cast<size_t>(chip - kChipFirstCat)].name;
         }
         int currentChip(int k)
         {

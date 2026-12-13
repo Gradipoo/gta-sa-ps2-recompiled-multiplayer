@@ -535,11 +535,11 @@ namespace touch
         const float upL = sc.leftHanded ? w - picR : picL, upR = sc.leftHanded ? w - picL : picR;
         const float barL = std::max(0.0f, upL), barR = std::max(0.0f, w - upR);
 
-        // the top-centre row: its own size (u, not the Size setting); split around a fold down the middle
-        topHalfH = s.topHalfH * u;
-        topHalfW = s.topHalfW * u;
+        // the top-centre row: its own size (u and its own setting, not the Size setting); split around a fold down the middle
+        topHalfH = s.topHalfH * u * sc.topScale;
+        topHalfW = s.topHalfW * u * sc.topScale;
         topY = sc.insetT + s.topTop * u + topHalfH;
-        const float step = 2.0f * topHalfW + s.topGap * u;
+        const float step = 2.0f * topHalfW + s.topGap * u * sc.topScale;
         const size_t nTop = s.top.size();
         topX.assign(nTop, 0.0f);
         const bool foldDown = sc.hasFold() && sc.foldB - sc.foldT > sc.foldR - sc.foldL && sc.foldL < w / 2.0f && sc.foldR > w / 2.0f;

@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
+#include <utility>
 
 namespace update
 {
@@ -80,6 +81,50 @@ namespace update
 
         using sa_util::trim;
 
+        std::string lowerText(std::string s)
+        {
+            for (char &c : s)
+                c = (char)std::tolower((unsigned char)c);
+            return s;
+        }
+
+        // a hex id of at least `minLen` characters, lower case; "" for anything else (the text goes into the banner's logic)
+        std::string idValue(const std::string &v, size_t minLen)
+        {
+            if (v.size() < minLen || v.size() > 64)
+                return "";
+            for (char c : v)
+                if (!std::isxdigit((unsigned char)c))
+                    return "";
+            return lowerText(v);
+        }
+
+        // a whole number of at most 6 digits (a pack's content revision); -1 for anything else
+        int revisionValue(const std::string &v)
+        {
+            if (v.empty() || v.size() > 6)
+                return -1;
+            for (char c : v)
+                if (!std::isdigit((unsigned char)c))
+                    return -1;
+            return std::atoi(v.c_str());
+        }
+
+        // a notes line without its bullet, heading marks, bold and back quotes
+        std::string bareLine(const std::string &line)
+        {
+            std::string t = trim(line);
+            size_t i = 0;
+            while (i < t.size() && (t[i] == '-' || t[i] == '*' || t[i] == '>' || t[i] == '`' || t[i] == '#' || t[i] == '+' || t[i] == ' '))
+                ++i;
+            t = t.substr(i);
+            std::string out;
+            for (char c : t)
+                if (c != '*' && c != '`')
+                    out += c;
+            return trim(out);
+        }
+
         bool fillRelease(const J::Value &v, Release &out)
         {
             if (!v.isObject())
@@ -97,6 +142,10 @@ namespace update
             out.rawNotes = v.string("body");
             out.notes = plainNotes(out.rawNotes);
             out.fullNotes = fullNotes(out.rawNotes);
+            out.headline = headlineFromNotes(out.rawNotes);
+            out.apkVersion = parseVersion(noteValue(out.rawNotes, "APK"));
+            out.packAbi = idValue(noteValue(out.rawNotes, "Pack interface"), 8);
+            out.packRevision = revisionValue(noteValue(out.rawNotes, "Pack revision"));
             if (const J::Value *assets = v.find("assets"); assets && assets->isArray())
                 for (const J::Value &a : assets->arr)
                     if (a.isObject() && !a.string("name").empty() && !a.string("browser_download_url").empty())
@@ -437,6 +486,94 @@ namespace update
         return lines;
     }
 
+    std::string noteValue(const std::string &markdown, const std::string &key)
+    {
+        const std::string want = lowerText(key);
+        std::istringstream in(markdown);
+        std::string line;
+        bool fence = false;
+        while (std::getline(in, line))
+        {
+            if (trim(line).rfind("```", 0) == 0)
+            {
+                fence = !fence;
+                continue;
+            }
+            if (fence)
+                continue;
+            const std::string t = bareLine(line);
+            if (t.size() <= want.size() || lowerText(t.substr(0, want.size())) != want)
+                continue;
+            size_t at = want.size();
+            while (at < t.size() && t[at] == ' ')
+                ++at;
+            if (at >= t.size() || t[at] != ':')
+                continue;
+            std::istringstream words(t.substr(at + 1));
+            std::string value;
+            words >> value;
+            return value;
+        }
+        return "";
+    }
+
+    std::string headlineFromNotes(const std::string &markdown)
+    {
+        const std::string plain = plainNotes(markdown, 1000, std::string::npos);
+        std::istringstream in(plain);
+        std::string line, first;
+        while (std::getline(in, line))
+        {
+            line = trim(line);
+            if (first.empty())
+                first = line;
+            if (lowerText(line.substr(0, 7)) == "new in ")
+            {
+                const size_t colon = line.find(':');
+                const Version v = colon == std::string::npos ? Version{} : parseVersion(line.substr(7, colon - 7));
+                if (v.ok && !trim(line.substr(colon + 1)).empty())
+                {
+                    first = trim(line.substr(colon + 1));
+                    break;
+                }
+            }
+        }
+        if (first.size() > 240)
+        {
+            first.resize(240);
+            first += "...";
+        }
+        return first;
+    }
+
+    bool apkIsNewer(const Release &r, const Version &installed)
+    {
+        return r.apkVersion.ok && installed.ok && compareVersions(r.apkVersion, installed) > 0;
+    }
+
+    PackAdvice packAdvice(const Release &r, const std::string &packAbi, int packRevision)
+    {
+        if (packAbi.empty() || r.packAbi.empty())
+            return PackAdvice::Unknown;
+        if (lowerText(packAbi) != r.packAbi)
+            return PackAdvice::Remake;
+        return r.packRevision > packRevision ? PackAdvice::Remake : PackAdvice::Keep;
+    }
+
+    std::string newsSentence(const std::string &fileText, const Version &installed)
+    {
+        std::istringstream in(fileText);
+        std::string line;
+        std::getline(in, line);
+        line = trim(line);
+        const size_t colon = line.find(':');
+        if (colon == std::string::npos || !installed.ok)
+            return "";
+        const Version v = parseVersion(line.substr(0, colon));
+        const std::string sentence = trim(line.substr(colon + 1));
+        return v.ok && compareVersions(v, installed) == 0 && sentence.size() <= 240 ? sentence : "";
+    }
+
     std::string bannerTitle(const Release &r)
     {
         if (r.fromMain)
@@ -463,8 +600,22 @@ namespace update
         s.lastCheck = (int64_t)v.number("last_check", 0);
         s.retryAfter = (int64_t)v.number("retry_after", 0);
         s.lastTag = v.string("last_tag");
-        s.dismissedTag = v.string("dismissed_tag");
         s.lastChannel = v.string("last_channel");
+        s.lastRun = v.string("last_run");
+        // an old file's "dismissed_tag" is ignored: nothing is dismissed any more
+        Release &k = s.known;
+        k.tag = v.string("known_tag");
+        k.version = parseVersion(k.tag);
+        if (!k.version.ok)
+            k = Release{};
+        else
+        {
+            k.pageUrl = v.string("known_url");
+            k.headline = v.string("known_headline");
+            k.apkVersion = parseVersion(v.string("known_apk"));
+            k.packAbi = idValue(v.string("known_pack_abi"), 8);
+            k.packRevision = revisionValue(v.string("known_pack_revision"));
+        }
         return s;
     }
 
@@ -474,8 +625,18 @@ namespace update
         v.set("last_check", J::Value::makeNumber((double)s.lastCheck));
         v.set("retry_after", J::Value::makeNumber((double)s.retryAfter));
         v.set("last_tag", J::Value::makeString(s.lastTag));
-        v.set("dismissed_tag", J::Value::makeString(s.dismissedTag));
         v.set("last_channel", J::Value::makeString(s.lastChannel));
+        const std::pair<const char *, std::string> more[] = {
+            {"last_run", s.lastRun},
+            {"known_tag", s.known.tag},
+            {"known_url", s.known.pageUrl},
+            {"known_headline", s.known.headline},
+            {"known_apk", s.known.apkVersion.ok ? s.known.apkVersion.text : ""},
+            {"known_pack_abi", s.known.packAbi},
+            {"known_pack_revision", s.known.packRevision >= 0 ? std::to_string(s.known.packRevision) : std::string()},
+        };
+        for (const auto &kv : more)
+            v.set(kv.first, J::Value::makeString(kv.second));
         std::error_code ec;
         if (file.has_parent_path())
             std::filesystem::create_directories(file.parent_path(), ec);
@@ -509,12 +670,54 @@ namespace update
         s.retryAfter = now + (r.outcome == Outcome::NetworkError ? kRetrySeconds : kIntervalSeconds);
         if (r.outcome == Outcome::Available || r.outcome == Outcome::UpToDate)
             s.lastTag = r.release.tag;
+        if (r.outcome == Outcome::Available && !r.release.fromMain)
+        { // what the banner says when there is no connection the next time (only the fields it needs)
+            Release &k = s.known;
+            k = Release{};
+            k.tag = r.release.tag, k.version = r.release.version, k.pageUrl = r.release.pageUrl, k.headline = r.release.headline;
+            k.apkVersion = r.release.apkVersion, k.packAbi = r.release.packAbi, k.packRevision = r.release.packRevision;
+        }
+        else if (r.outcome == Outcome::UpToDate || r.outcome == Outcome::NoReleases || r.release.fromMain)
+            s.known = Release{}; // nothing newer is out (a failed answer keeps what was known)
         return s;
     }
 
-    bool shouldShowBanner(const Result &r, const State &s)
+    Banner bannerFor(const Result &r, const State &s, const Version &installed, bool apkOnly)
     {
-        return r.outcome == Outcome::Available && !r.release.tag.empty() && r.release.tag != s.dismissedTag &&
-               pageUrlAllowed(r.release.pageUrl);
+        Banner b;
+        const Release *rel = nullptr;
+        if (r.outcome == Outcome::Available)
+            rel = &r.release;
+        else if (r.outcome != Outcome::UpToDate && r.outcome != Outcome::NoReleases && !s.known.tag.empty() && s.lastChannel != "main")
+        {
+            rel = &s.known;
+            b.offline = true;
+        }
+        if (!rel || rel->tag.empty() || !pageUrlAllowed(rel->pageUrl))
+            return b;
+        if (!rel->fromMain && (!installed.ok || !rel->version.ok || compareVersions(rel->version, installed) <= 0))
+            return b; // the player has updated: it goes by itself
+        if (apkOnly && !apkIsNewer(*rel, installed))
+            return b;
+        b.show = true;
+        b.release = *rel;
+        return b;
+    }
+
+    bool newsDue(const State &s, const std::string &installedText, bool usedBefore)
+    {
+        const Version now = parseVersion(installedText);
+        if (!now.ok || s.lastRun == installedText)
+            return false;
+        if (s.lastRun.empty())
+            return usedBefore || s.lastCheck != 0; // an install that ran its update check before this field existed has been used; a new one has not
+        const Version before = parseVersion(s.lastRun);
+        return !before.ok || compareVersions(now, before) > 0;
+    }
+
+    State afterNews(State s, const std::string &installedText)
+    {
+        s.lastRun = installedText;
+        return s;
     }
 }

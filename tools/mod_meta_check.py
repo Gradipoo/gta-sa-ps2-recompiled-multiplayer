@@ -27,7 +27,7 @@ import headless  # noqa: E402  (build_test; ROOT)
 
 ROOT = headless.ROOT
 
-SOURCES = ["tests/mod_meta/mod_meta_cli.cpp", "launcher/model/mod_meta.cpp", "src/game/sa_mod_install.cpp",
+SOURCES = ["tests/mod_meta/mod_meta_cli.cpp", "launcher/model/mod_meta.cpp", "src/game/sa_mod_install.cpp", "src/util/unarc.cpp",
            "src/platform/touch/touch_json.cpp"]
 DEPS = ["launcher/model/mod_meta.h", "src/util/*.h", "src/game/sa_mod_install.h", "src/game/sa_modmgr_meta.h",
         "src/platform/touch/touch_json.h"]

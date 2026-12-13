@@ -25,7 +25,7 @@ import progress  # noqa: E402  the launcher's @sa progress lines (event / stage 
 import sa_paths  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PY = [sys.executable, "-I"]
+PY = [sys.executable, "-I", "-X", "utf8"]  # UTF-8 whatever the code page: tools/toolchain.py PY
 
 
 event = progress.event
@@ -92,7 +92,7 @@ def main(argv=None):
         remember_iso(tc.GAME_INI, iso)
 
     stage("tools", "Checking the build tools")
-    doctor = subprocess.run(PY + [os.path.join(HERE, "doctor.py"), "--json", "--iso", iso], capture_output=True, text=True)
+    doctor = subprocess.run(PY + [os.path.join(HERE, "doctor.py"), "--json", "--iso", iso], capture_output=True, text=True, errors="replace")
     try:
         report = json.loads(doctor.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
