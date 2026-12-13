@@ -53,7 +53,7 @@ IS_MACOS = sys.platform == "darwin"
 class Shader:
     """One compiled entry point: what an sa_shader() line says."""
 
-    def __init__(self, source, entry, profile, name, header, defines, spirv_env="vulkan1.3", spirv_name=None,
+    def __init__(self, source, entry, profile, name, header, defines, spirv_env="vulkan1.1", spirv_name=None,
                  msl_name=None, group="render"):
         self.source, self.entry, self.profile, self.name, self.header = source, entry, profile, name, header
         self.defines = list(defines)

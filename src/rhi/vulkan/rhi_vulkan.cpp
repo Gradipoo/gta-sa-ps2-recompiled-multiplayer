@@ -1,4 +1,4 @@
-// Vulkan backend of rhi.h (Vulkan 1.3: dynamic rendering, synchronization2, push descriptors). The only file that
+// Vulkan backend of rhi.h (Vulkan 1.3: dynamic rendering, synchronization2; 1.1 and 1.2 through legacy_vk.h). The only file that
 // includes Vulkan headers. It keeps D3D11's behaviour, which the renderer was written against (rhi_d3d11.cpp):
 //
 // - D3D's Y-up NDC through a negative viewport height; depth 0..1 in both; pixel centres at +0.5 in both.
@@ -44,6 +44,8 @@
 #if defined(__clang__)
 #pragma clang diagnostic pop
 #endif
+
+#include "rhi/vulkan/legacy_vk.h"
 
 #include <algorithm>
 #include <array>
@@ -217,7 +219,7 @@ namespace rhi
             return on;
         }
 
-        bool dynamicDepth()
+        bool dynamicDepthWanted()
         {
             static const bool on = !sa_env::nonZero("PS2X_RHI_STATIC_DEPTH");
             return on;
@@ -388,6 +390,7 @@ namespace rhi
             VkPhysicalDevice physical = VK_NULL_HANDLE;
             VkDevice device = VK_NULL_HANDLE;
             VmaAllocator allocator = VK_NULL_HANDLE;
+            legacy::RenderPasses passes; // below Vulkan 1.3 only (empty otherwise)
             bool alive = false; // the Device object exists: frees go through its frame queues
             uint32_t frame = 0; // the frame slot being recorded
             std::array<std::vector<std::function<void()>>, kFrames> garbage;
@@ -446,6 +449,8 @@ namespace rhi
                     collect(i);
                 for (auto &f : takeOrphans())
                     f();
+                if (device)
+                    passes.destroy(device);
                 if (allocator)
                     vmaDestroyAllocator(allocator);
                 if (device)
@@ -469,6 +474,8 @@ namespace rhi
                 VkImageView sv = sampledView, av = attachmentView;
                 VmaAllocation a = allocation;
                 core->defer([c, img, sv, av, a] {
+                    if (av)
+                        c->passes.dropView(c->device, av);
                     if (sv)
                         vkDestroyImageView(c->device, sv, nullptr);
                     if (av && av != sv)
@@ -663,6 +670,13 @@ namespace rhi
         // The cards as rhi::listGpus lists them: discrete first, then integrated, virtual, others (enumeration order
         // within a kind), software renderers (llvmpipe) and cards older than Vulkan 1.3 left out. `index`: each one's
         // place in vkEnumeratePhysicalDevices. pickDevice numbers its cards the same way, so the ids agree.
+        // the oldest device the backend draws with. [android] the app asks for 1.3 (manifest, DeviceCheck)
+#if defined(__ANDROID__)
+        constexpr uint32_t kMinApi = VK_API_VERSION_1_3;
+#else
+        constexpr uint32_t kMinApi = VK_API_VERSION_1_1;
+#endif
+
         std::vector<Gpu> orderGpus(const std::vector<VkPhysicalDevice> &devices, std::vector<uint32_t> &index)
         {
             auto kind = [](VkPhysicalDeviceType t) {
@@ -675,8 +689,9 @@ namespace rhi
             for (uint32_t i = 0; i < devices.size(); ++i)
             {
                 vkGetPhysicalDeviceProperties(devices[i], &props[i]);
-                if (props[i].deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU && props[i].apiVersion >= VK_API_VERSION_1_3)
-                    order.push_back({kind(props[i].deviceType), i});
+                // 1.3 cards first: an older one is the default only when there is no other
+                if (props[i].deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU && props[i].apiVersion >= kMinApi)
+                    order.push_back({kind(props[i].deviceType) + (props[i].apiVersion >= VK_API_VERSION_1_3 ? 0 : 10), i});
             }
             std::stable_sort(order.begin(), order.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
             std::vector<Gpu> gpus;
@@ -719,11 +734,12 @@ namespace rhi
                     error = "no Vulkan loader (libvulkan.so.1 / vulkan-1.dll): install the GPU's Vulkan driver";
                     return false;
                 }
-                if (!vulkanIs13())
+                if (volkGetInstanceVersion() < kMinApi)
                 {
                     const uint32_t v = volkGetInstanceVersion();
                     error = "the system's Vulkan is " + std::to_string(VK_API_VERSION_MAJOR(v)) + "." +
-                            std::to_string(VK_API_VERSION_MINOR(v)) + "; the game needs Vulkan 1.3";
+                            std::to_string(VK_API_VERSION_MINOR(v)) + "; the game needs Vulkan " +
+                            std::to_string(VK_API_VERSION_MAJOR(kMinApi)) + "." + std::to_string(VK_API_VERSION_MINOR(kMinApi));
                     return false;
                 }
                 m_offscreen = desc.offscreen || !desc.vulkan.createSurface;
@@ -925,7 +941,7 @@ namespace rhi
                 }
                 t->resting = sampled                             ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
                              : (desc.usage & UsageRenderTarget) ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
-                             : (desc.usage & UsageDepth)        ? VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL
+                             : (desc.usage & UsageDepth)        ? depthLayout()
                                                                 : VK_IMAGE_LAYOUT_GENERAL;
                 return t;
             }
@@ -1023,7 +1039,7 @@ namespace rhi
                 outsideRendering();
                 flushAndWait();
                 vkCmdResetQueryPool(m_cmd, m_span.pool, 0, 2);
-                vkCmdWriteTimestamp2(m_cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, m_span.pool, 0);
+                writeTimestamp(m_span.pool, 0);
                 m_span.open = true;
             }
 
@@ -1033,7 +1049,7 @@ namespace rhi
                     return;
                 m_span.open = false;
                 outsideRendering();
-                vkCmdWriteTimestamp2(m_cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, m_span.pool, 1);
+                writeTimestamp(m_span.pool, 1);
                 flushAndWait();
                 uint64_t t[2] = {};
                 if (vkGetQueryPoolResults(m_core->device, m_span.pool, 0, 2, sizeof(t), t, sizeof(uint64_t),
@@ -1340,7 +1356,7 @@ namespace rhi
                 if (m_passToBackbuffer)
                     swapBarrier(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
                 if (m_passDepth)
-                    barrier(m_cmd, *m_passDepth, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+                    barrier(m_cmd, *m_passDepth, depthLayout());
                 // as D3D11's beginPass: textures unbound, viewport and scissor the whole target
                 for (uint32_t i = 0; i < kTextureSlots; ++i)
                 {
@@ -1819,7 +1835,8 @@ namespace rhi
                 VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
                 app.pApplicationName = "San Andreas";
                 app.pEngineName = "gta-stories-recomp";
-                app.apiVersion = VK_API_VERSION_1_3;
+                // SA_VK_LEGACY=1: a 1.1 application, so the validation layer flags anything newer
+                app.apiVersion = sa_env::nonZero("SA_VK_LEGACY") ? VK_API_VERSION_1_1 : VK_API_VERSION_1_3;
                 VkInstanceCreateInfo ci{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
                 ci.pApplicationInfo = &app;
                 ci.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
@@ -1879,7 +1896,7 @@ namespace rhi
                 int best = -1, bestScore = -1;
                 std::string why;
                 std::vector<std::string> lacks(count); // what a device that cannot be used is missing (for the log)
-                std::string others; // devices the setting's list leaves out: software renderers, Vulkan older than 1.3
+                std::string others; // devices the setting's list leaves out: software renderers, Vulkan too old
                 for (uint32_t i = 0; i < count; ++i)
                 {
                     VkPhysicalDeviceProperties props{};
@@ -1902,6 +1919,9 @@ namespace rhi
                                 : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU    ? 2
                                 : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU            ? 0
                                                                                              : 1;
+                    // a 1.3 card before an older one, any card before the software renderer
+                    if (score > 0 && props.apiVersion >= VK_API_VERSION_1_3)
+                        score += 10;
                     if (desc.gpu && ids[i] == desc.gpu)
                         score = 50;
                     if (wanted && *wanted &&
@@ -1935,7 +1955,7 @@ namespace rhi
                              using_.c_str());
                 if (best < 0)
                 {
-                    error = "no GPU with Vulkan 1.3, dynamic rendering and clip distances" + why;
+                    error = "no GPU the game can draw with" + why;
                     return false;
                 }
                 m_core->physical = devices[best];
@@ -1960,7 +1980,8 @@ namespace rhi
                 m_maxAnisotropy = props.limits.maxSamplerAnisotropy;
                 VkPhysicalDeviceDriverProperties driver{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
                 VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
-                p2.pNext = &driver;
+                if (props.apiVersion >= VK_API_VERSION_1_2 || deviceHas(VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME))
+                    p2.pNext = &driver;
                 vkGetPhysicalDeviceProperties2(m_core->physical, &p2);
                 m_driverId = driver.driverID;
                 if (driver.driverName[0])
@@ -1975,9 +1996,10 @@ namespace rhi
 
             bool usable(VkPhysicalDevice device, const VkPhysicalDeviceProperties &props, uint32_t &family, std::string &missing)
             {
-                if (props.apiVersion < VK_API_VERSION_1_3)
+                if (props.apiVersion < kMinApi)
                 {
-                    missing = "Vulkan 1.3";
+                    missing = "Vulkan " + std::to_string(VK_API_VERSION_MAJOR(kMinApi)) + "." +
+                              std::to_string(VK_API_VERSION_MINOR(kMinApi));
                     return false;
                 }
                 uint32_t count = 0;
@@ -1993,25 +2015,9 @@ namespace rhi
                     missing = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
                     return false;
                 }
-                VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
-                VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
-                f2.pNext = &f13;
-                vkGetPhysicalDeviceFeatures2(device, &f2);
                 // depthClamp: optional ([android] some Mali drivers): clipped instead of clamped without it; dualSrcBlend:
                 // optional ([android] Arm Mali has none): the GS renderer blends single-source (gs_hw.cpp toSingleSource);
                 // shaderClipDistance: optional ([sa] Arm Mali has none): the pixel shader clips (gs_draw.hlsl)
-                std::string lacking;
-                const std::pair<bool, const char *> needed[] = {{f13.dynamicRendering != VK_FALSE, "dynamicRendering"},
-                                                                {f13.synchronization2 != VK_FALSE, "synchronization2"},
-                                                                {f13.shaderDemoteToHelperInvocation != VK_FALSE, "shaderDemoteToHelperInvocation"}};
-                for (const auto &[have, name] : needed)
-                    if (!have)
-                        lacking += (lacking.empty() ? "" : ", ") + std::string(name);
-                if (!lacking.empty())
-                {
-                    missing = "the feature(s) " + lacking;
-                    return false;
-                }
                 vkGetPhysicalDeviceQueueFamilyProperties(device, &count, nullptr);
                 std::vector<VkQueueFamilyProperties> families(count);
                 vkGetPhysicalDeviceQueueFamilyProperties(device, &count, families.data());
@@ -2032,6 +2038,18 @@ namespace rhi
                 return false;
             }
 
+            // everything the 1.3 path records
+            static bool modern(VkPhysicalDevice device, const VkPhysicalDeviceProperties &props)
+            {
+                if (props.apiVersion < VK_API_VERSION_1_3)
+                    return false;
+                VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+                VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+                f2.pNext = &f13;
+                vkGetPhysicalDeviceFeatures2(device, &f2);
+                return f13.dynamicRendering && f13.synchronization2;
+            }
+
             bool createDevice(std::string &error)
             {
                 VkPhysicalDeviceFeatures supported{};
@@ -2042,9 +2060,19 @@ namespace rhi
                 qi.queueFamilyIndex = m_queueFamily;
                 qi.queueCount = 1;
                 qi.pQueuePriorities = &priority;
+                VkPhysicalDeviceProperties made{};
+                vkGetPhysicalDeviceProperties(m_core->physical, &made);
+                m_legacy = !modern(m_core->physical, made);
+#if !defined(__ANDROID__)
+                m_legacy = m_legacy || sa_env::nonZero("SA_VK_LEGACY");
+#endif
+                if (m_legacy)
+                    std::fprintf(stderr, "[rhi] Vulkan %u.%u: render passes in place of dynamic rendering%s\n",
+                                 VK_API_VERSION_MAJOR(made.apiVersion), VK_API_VERSION_MINOR(made.apiVersion),
+                                 modern(m_core->physical, made) ? " (SA_VK_LEGACY)" : "");
                 VkPhysicalDeviceVulkan12Features have12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
                 VkPhysicalDeviceFeatures2 have{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
-                have.pNext = &have12;
+                have.pNext = m_legacy ? nullptr : &have12;
                 vkGetPhysicalDeviceFeatures2(m_core->physical, &have);
                 VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
                 f12.hostQueryReset = have12.hostQueryReset; // GPU timing (PS2X_GPU_TIMING)
@@ -2052,9 +2080,8 @@ namespace rhi
                 f13.pNext = &f12;
                 f13.dynamicRendering = VK_TRUE;
                 f13.synchronization2 = VK_TRUE;
-                f13.shaderDemoteToHelperInvocation = VK_TRUE;
                 VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
-                f2.pNext = &f13;
+                f2.pNext = m_legacy ? nullptr : &f13;
                 // [sa] the optional ones only when present (Arm Mali lacks the first two). SA_VK_<name>=0 acts as if the GPU
                 // lacked one, to try its fallback on any device (as SA_VK_PUSH_DESCRIPTOR below)
                 m_dualSrcBlend = supported.dualSrcBlend == VK_TRUE && sa_env::defaultOn("SA_VK_DUAL_SOURCE");
@@ -2108,9 +2135,10 @@ namespace rhi
                         m_calibration = true;
                     }
                 }
-                fgDeviceSetup(f2, f12, extensions); // [android] LSFG: its features, only with SA_LSFG=1
+                if (!m_legacy)
+                    fgDeviceSetup(f2, f12, extensions); // [android] LSFG: its features, only with SA_LSFG=1
 #if defined(SA_STREAMLINE)
-                const bool streamline = slvk::loaded() && slvk::deviceRequirements(m_core->physical, extensions, f12, f13); // [sa] DLSS's
+                const bool streamline = !m_legacy && slvk::loaded() && slvk::deviceRequirements(m_core->physical, extensions, f12, f13); // [sa] DLSS's
 #endif
                 VkDeviceCreateInfo ci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
                 ci.pNext = &f2;
@@ -2203,7 +2231,7 @@ namespace rhi
                     }
                 }
 #endif
-                timerInit(f12.hostQueryReset == VK_TRUE);
+                timerInit(f12.hostQueryReset == VK_TRUE); // (legacy: false, no marker timing)
                 fgDeviceMade(); // [android] LSFG: reads the user's Lossless.dll
 
                 VmaVulkanFunctions fns{};
@@ -2217,7 +2245,7 @@ namespace rhi
                     fns.vkFreeMemory = loggedFreeMemory;
                 }
                 VmaAllocatorCreateInfo ai{};
-                ai.vulkanApiVersion = VK_API_VERSION_1_3;
+                ai.vulkanApiVersion = m_legacy ? VK_API_VERSION_1_1 : VK_API_VERSION_1_3;
                 ai.physicalDevice = m_core->physical;
                 ai.device = m_core->device;
                 ai.instance = m_core->instance;
@@ -2261,6 +2289,7 @@ namespace rhi
                 in.enabledInstanceExtensions = m_enabledInstanceExtensions;
                 for (const char *e : deviceExtensions)
                     in.enabledDeviceExtensions.push_back(e);
+                in.apiVersion = sa_env::nonZero("SA_VK_LEGACY") ? VK_API_VERSION_1_1 : 0;
                 in.choices = {{"push_descriptors", m_pushDescriptors}, {"depth_clamp", m_depthClamp}, {"dual_source_blend", m_dualSrcBlend},
                               {"clip_distance", m_clipDistance},
                               {"anisotropy", m_anisotropy}, {"calibrated_timestamps", m_calibration}, {"offscreen_no_swapchain", m_offscreen}};
@@ -2514,7 +2543,10 @@ namespace rhi
             {
                 VkDevice d = m_core->device;
                 for (VkImageView v : m_swapViews)
+                {
+                    m_core->passes.dropView(d, v);
                     vkDestroyImageView(d, v, nullptr);
+                }
                 for (VkSemaphore s : m_renderDone)
                     vkDestroySemaphore(d, s, nullptr);
                 m_swapViews.clear();
@@ -2853,7 +2885,7 @@ namespace rhi
                 if (m_inPass && &t == m_passColor)
                     return VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
                 if (m_inPass && &t == m_passDepth)
-                    return VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+                    return depthLayout();
                 return t.resting;
             }
 
@@ -2863,7 +2895,10 @@ namespace rhi
             {
                 if (!m_rendering)
                     return;
-                vkCmdEndRendering(m_cmd);
+                if (m_legacy)
+                    vkCmdEndRenderPass(m_cmd);
+                else
+                    vkCmdEndRendering(m_cmd);
                 m_rendering = false;
                 if (suspend)
                     ++m_stats.suspends;
@@ -2908,11 +2943,57 @@ namespace rhi
                 if (m_passColor)
                     barrier(m_cmd, *m_passColor, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
                 if (m_passDepth)
-                    barrier(m_cmd, *m_passDepth, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
-                vkCmdBeginRendering(m_cmd, &ri);
+                    barrier(m_cmd, *m_passDepth, depthLayout());
+                if (!m_legacy)
+                    vkCmdBeginRendering(m_cmd, &ri);
+                else if (!beginRenderPass(ri))
+                    return;
                 m_rendering = true;
                 m_passStarted = true;
                 ++m_stats.passes;
+            }
+
+            // startRendering's attachments as a render pass and framebuffer (legacy_vk.h)
+            bool beginRenderPass(const VkRenderingInfo &ri)
+            {
+                const VkRenderingAttachmentInfo *color = ri.colorAttachmentCount ? ri.pColorAttachments : nullptr;
+                const VkRenderingAttachmentInfo *depth = ri.pDepthAttachment;
+                const VkFormat colorFormat = !color ? VK_FORMAT_UNDEFINED : m_passToBackbuffer ? m_swapFormat : m_passColor->format;
+                const VkFormat depthFormat = depth ? m_passDepth->format : VK_FORMAT_UNDEFINED;
+                const VkSampleCountFlagBits samples = color && !m_passToBackbuffer ? m_passColor->samples
+                                                      : depth                      ? m_passDepth->samples
+                                                                                   : VK_SAMPLE_COUNT_1_BIT;
+                // the whole of the smallest attachment; ri.renderArea may be less (PassDesc::area)
+                VkExtent2D extent{~0u, ~0u};
+                auto fit = [&extent](uint32_t w, uint32_t h) { extent = {std::min(extent.width, w), std::min(extent.height, h)}; };
+                if (color && m_passToBackbuffer)
+                    fit(m_swapExtent.width, m_swapExtent.height);
+                else if (color)
+                    fit(m_passColor->desc().width, m_passColor->desc().height);
+                if (depth)
+                    fit(m_passDepth->desc().width, m_passDepth->desc().height);
+                const VkRenderPass pass = m_core->passes.renderPass(
+                    m_core->device, colorFormat, depthFormat, samples, color && color->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR,
+                    depth && depth->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR);
+                if (!pass)
+                    return false;
+                VkRenderPassBeginInfo bi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+                bi.renderPass = pass;
+                bi.framebuffer = m_core->passes.framebuffer(m_core->device, pass, color ? color->imageView : VK_NULL_HANDLE,
+                                                            depth ? depth->imageView : VK_NULL_HANDLE, extent);
+                if (!bi.framebuffer)
+                    return false;
+                bi.renderArea = ri.renderArea;
+                bi.renderArea.extent.width = std::min(bi.renderArea.extent.width, extent.width);
+                bi.renderArea.extent.height = std::min(bi.renderArea.extent.height, extent.height);
+                VkClearValue clears[2];
+                if (color)
+                    clears[bi.clearValueCount++] = color->clearValue;
+                if (depth)
+                    clears[bi.clearValueCount++] = depth->clearValue;
+                bi.pClearValues = clears;
+                vkCmdBeginRenderPass(m_cmd, &bi, VK_SUBPASS_CONTENTS_INLINE);
+                return true;
             }
 
             void endPassInternal()
@@ -3340,7 +3421,10 @@ namespace rhi
                 ri.pColorAttachmentFormats = &color;
                 ri.depthAttachmentFormat = depth;
                 VkGraphicsPipelineCreateInfo ci{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
-                ci.pNext = &ri;
+                if (m_legacy)
+                    ci.renderPass = m_core->passes.renderPass(m_core->device, color, depth, samples, false, false);
+                else
+                    ci.pNext = &ri;
                 ci.stageCount = 2;
                 ci.pStages = stages;
                 ci.pVertexInputState = &vi;
@@ -3558,6 +3642,7 @@ namespace rhi
                                  : VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
                     return;
                 case VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL:
+                case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL:
                     stage = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
                     access = src ? VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
                                  : VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
@@ -3608,7 +3693,7 @@ namespace rhi
                 VkDependencyInfo di{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
                 di.imageMemoryBarrierCount = 1;
                 di.pImageMemoryBarriers = &b;
-                vkCmdPipelineBarrier2(cmd, &di);
+                pipelineBarrier(cmd, di);
                 ++m_stats.barriers;
             }
 
@@ -3646,7 +3731,7 @@ namespace rhi
                 VkDependencyInfo di{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
                 di.memoryBarrierCount = 1;
                 di.pMemoryBarriers = &b;
-                vkCmdPipelineBarrier2(cmd, &di);
+                pipelineBarrier(cmd, di);
             }
 
             // ---- misc -----------------------------------------------------------------------------------------------
@@ -3734,10 +3819,10 @@ namespace rhi
             uint32_t timestamp()
             {
                 auto &slot = m_timer.slots[m_core->frame];
-                if (!m_recording || slot.used >= m_timer.capacity)
+                if (!m_recording || !slot.pool || slot.used >= m_timer.capacity)
                     return kNoQuery;
                 const uint32_t q = slot.used++;
-                vkCmdWriteTimestamp2(m_cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, slot.pool, q);
+                writeTimestamp(slot.pool, q);
                 return q;
             }
 
@@ -4023,6 +4108,27 @@ namespace rhi
             PassDesc m_pass;
             std::string m_passName;
             VkTexture *m_passColor = nullptr, *m_passDepth = nullptr;
+            // Vulkan below 1.3 (or SA_VK_LEGACY=1): render passes, 1.0 barriers, static depth state
+            bool m_legacy = false;
+            bool dynamicDepth() const { return !m_legacy && dynamicDepthWanted(); }
+            VkImageLayout depthLayout() const
+            {
+                return m_legacy ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+            }
+            void pipelineBarrier(VkCommandBuffer cmd, const VkDependencyInfo &di)
+            {
+                if (m_legacy)
+                    legacy::pipelineBarrier(cmd, di);
+                else
+                    vkCmdPipelineBarrier2(cmd, &di);
+            }
+            void writeTimestamp(VkQueryPool pool, uint32_t query)
+            {
+                if (m_legacy)
+                    vkCmdWriteTimestamp(m_cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pool, query);
+                else
+                    vkCmdWriteTimestamp2(m_cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, pool, query);
+            }
             bool m_passToBackbuffer = false, m_inPass = false, m_passStarted = false, m_passMarker = false;
             uint32_t m_passWidth = 0, m_passHeight = 0;
 
@@ -4099,7 +4205,7 @@ namespace rhi
     std::vector<Gpu> listVulkanGpus()
     {
         // an instance of its own, only to list the cards (before the settings load, so before the device exists)
-        if (loadVulkan() != VK_SUCCESS || !vulkanIs13())
+        if (loadVulkan() != VK_SUCCESS || volkGetInstanceVersion() < kMinApi)
             return {};
         VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
         app.pApplicationName = "San Andreas";

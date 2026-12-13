@@ -171,6 +171,15 @@ add_library(sa_render STATIC
 target_include_directories(sa_render PUBLIC "${CMAKE_SOURCE_DIR}/src" PRIVATE "${SA_SHADER_OUT}")
 target_link_libraries(sa_render PUBLIC sa_rhi sa_platform imgui)
 
+# The Vulkan 1.1 path's headless check (tools/vk_legacy_check.py builds and runs it). Not part of `all`.
+if(SA_RHI_VULKAN AND NOT ANDROID)
+    FetchContent_GetProperties(volk)
+    add_executable(vk_legacy_check EXCLUDE_FROM_ALL "${CMAKE_SOURCE_DIR}/tests/vk_legacy/check.cpp" ${SA_SHADER_HEADERS})
+    target_include_directories(vk_legacy_check PRIVATE "${SA_SHADER_OUT}/spirv" "${volk_SOURCE_DIR}")
+    target_compile_definitions(vk_legacy_check PRIVATE VK_NO_PROTOTYPES)
+    target_link_libraries(vk_legacy_check PRIVATE sa_rhi sa_platform Vulkan::Headers)
+endif()
+
 # Every shader above (and the launcher's) for every backend this machine can compile, validated (docs/SHADERS.md):
 # `cmake --build <dir> --target sa_shaders_check`. Not part of `all`; the merge gate "shaders" runs the same.
 add_custom_target(sa_shaders_check

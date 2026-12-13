@@ -75,7 +75,7 @@ in the logs folder; the launcher offers the report (Settings > Device).
 - The log as it happens: `python3 tools/android.py log` (needs USB debugging), or the files `files/logs/game.log`,
   `last_failure.txt` and `device.json` of the app.
 - Environment switches without a computer: a `files/env.txt` in the app's folder (one `NAME=value` a line), for example
-  `SA_GPU_DRIVER_OFF=1` (the system GPU driver whatever is chosen), `SA_VK_PUSH_DESCRIPTOR=0` (the descriptor-set path), `SA_VK_PUSH_ALL=1` (every push writes every binding, as always done with Intel's Windows driver),
+  `SA_GPU_DRIVER_OFF=1` (the system GPU driver whatever is chosen), `SA_VK_PUSH_DESCRIPTOR=0` (the descriptor-set path), `SA_VK_PUSH_ALL=1` (every push writes every binding, as always done with Intel's Windows driver), `SA_VK_LEGACY=1` (the Vulkan 1.1 path on any GPU),
   `SA_PIPE_LOG=1` (log every pipeline made).
 - A custom GPU driver that breaks the game is dropped by the launcher by itself and marked "failed last time"; see
   `docs/ANDROID.md` "Custom GPU driver".
