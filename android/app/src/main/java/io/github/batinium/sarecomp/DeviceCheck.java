@@ -257,11 +257,11 @@ final class DeviceCheck {
             return r;
         }
 
-        if (p.loaderVersion >= VK_1_3)
-            items.add(new Item(Level.OK, "Vulkan (system)", "Vulkan " + version(p.loaderVersion), null));
-        else
+        if (!custom && p.loaderVersion < VK_1_3) // a custom driver's loader may be older: the GPU driver item decides
             items.add(new Item(Level.FAIL, "Vulkan (system)", "This phone's Vulkan is " + version(p.loaderVersion)
                     + "; the game needs Vulkan 1.3.", "Install a system update (Android 13 or newer normally brings Vulkan 1.3)."));
+        else if (!custom)
+            items.add(new Item(Level.OK, "Vulkan (system)", "Vulkan " + version(p.loaderVersion), null));
 
         List<String> lackInstance = new ArrayList<>();
         for (String e : INSTANCE_REQUIRED)
