@@ -1,0 +1,529 @@
+// [sa] Online co-op over UDP: see sa_net.h.
+#include "game/sa_net.h"
+#include "game/sa_puppet.h"
+
+#include "runtime/ps2_control.h"
+
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+using socket_t = SOCKET;
+static void closeSocket(socket_t s) { closesocket(s); }
+static bool setNonBlocking(socket_t s)
+{
+    u_long on = 1;
+    return ioctlsocket(s, FIONBIO, &on) == 0;
+}
+static const socket_t kNoSocket = INVALID_SOCKET;
+#else
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+using socket_t = int;
+static void closeSocket(socket_t s) { close(s); }
+static bool setNonBlocking(socket_t s) { return fcntl(s, F_SETFL, fcntl(s, F_GETFL, 0) | O_NONBLOCK) == 0; }
+static const socket_t kNoSocket = -1;
+#endif
+
+namespace gtasa::net
+{
+    namespace
+    {
+        using puppet::kClothesDescSize;
+        using Clock = std::chrono::steady_clock;
+
+        constexpr uint32_t kMagic = 0x4F435341u; // "ASCO"
+        constexpr uint8_t kVersion = 1;
+        constexpr int kMaxPlayers = 10;          // the host is player 0
+        constexpr uint16_t kDefaultPort = 7780;
+        constexpr int kTickMs = 33;
+        constexpr int kLookEveryMs = 1000, kHelloEveryMs = 1000, kTimeoutMs = 10000;
+
+        enum Type : uint8_t
+        {
+            kHello = 1,   // client -> host: wants a seat
+            kWelcome = 2, // host -> client: its player id
+            kState = 3,   // a player's state (relayed by the host)
+            kLook = 4,    // a player's look (relayed by the host)
+            kBye = 5,     // leaving (client -> host) or the host closing (host -> clients)
+            kFull = 6,    // host -> client: no seat left
+        };
+
+#pragma pack(push, 1)
+        struct Header
+        {
+            uint32_t magic;
+            uint8_t version, type, id, reserved;
+        };
+        struct StateMsg
+        {
+            Header h;
+            uint32_t seq;
+            float x, y, z, cam, health;
+            int16_t lx, ly, rx, ry;
+            uint16_t buttons;
+            uint8_t inVehicle, reserved;
+            uint32_t lookVersion;
+        };
+        struct LookMsg
+        {
+            Header h;
+            uint32_t lookVersion;
+            uint8_t character, reserved[3];
+            uint8_t clothes[kClothesDescSize];
+        };
+#pragma pack(pop)
+
+        // a player seen over the network (not this machine's)
+        struct Remote
+        {
+            bool active = false;
+            Clock::time_point heard;
+            StateMsg state{};
+            bool hasState = false;
+            LookMsg look{};
+            bool hasLook = false;
+            uint32_t lookApplied = 0;
+            int puppet = -1;          // puppet index once spawned
+            bool spawning = false;
+            sockaddr_in addr{};       // host only: the client's address
+            uint32_t states = 0, looks = 0;
+        };
+
+        std::mutex g_mu;
+        std::atomic<bool> g_run{false};
+        std::thread g_thread;
+        socket_t g_sock = kNoSocket;
+        bool g_host = false;
+        int g_myId = -1;             // client: -1 until welcomed
+        sockaddr_in g_hostAddr{};
+        uint16_t g_port = 0;
+        Remote g_remotes[kMaxPlayers];
+        uint32_t g_sent = 0, g_received = 0, g_relayed = 0, g_bad = 0;
+        std::string g_status = "off";
+
+        uint32_t fnv(const uint8_t *p, size_t n, uint32_t h = 2166136261u)
+        {
+            for (size_t i = 0; i < n; ++i)
+                h = (h ^ p[i]) * 16777619u;
+            return h;
+        }
+        Header header(Type t, int id) { return Header{kMagic, kVersion, t, (uint8_t)id, 0}; }
+        bool sameAddr(const sockaddr_in &a, const sockaddr_in &b) { return a.sin_addr.s_addr == b.sin_addr.s_addr && a.sin_port == b.sin_port; }
+        void sendTo(const void *data, size_t n, const sockaddr_in &to)
+        {
+            if (sendto(g_sock, (const char *)data, (int)n, 0, (const sockaddr *)&to, sizeof to) == (int)n)
+                ++g_sent;
+        }
+
+        // the local look, versioned by its content; fat / muscle counted in steps of 25 so slow stat drift does not rebuild
+        // the others' puppets every second
+        uint32_t lookVersion(const puppet::LocalState &s)
+        {
+            uint8_t c[kClothesDescSize];
+            std::memcpy(c, s.clothes, kClothesDescSize);
+            float fm[2];
+            std::memcpy(fm, c + 0x70, 8);
+            const int32_t q[2] = {(int32_t)(fm[0] / 25.0f), (int32_t)(fm[1] / 25.0f)};
+            std::memcpy(c + 0x70, q, 8);
+            return fnv(c, kClothesDescSize, fnv((const uint8_t *)&s.character, sizeof s.character)) | 1u;
+        }
+
+        // apply what is known about each remote player to its puppet (called from the network thread; the puppet functions
+        // queue game-thread work themselves)
+        void applyRemotes()
+        {
+            for (int id = 0; id < kMaxPlayers; ++id)
+            {
+                Remote &r = g_remotes[id];
+                if (!r.active || !r.hasState || id == g_myId)
+                    continue;
+                const bool stale = Clock::now() - r.heard > std::chrono::milliseconds(1000);
+                if (r.puppet < 0)
+                {
+                    if (!r.spawning)
+                    {
+                        r.spawning = true;
+                        const int pid = id;
+                        puppet::spawnAt(r.state.x, r.state.y, r.state.z + 0.5f, [pid](int index) {
+                            std::lock_guard<std::mutex> lock(g_mu);
+                            g_remotes[pid].spawning = false;
+                            g_remotes[pid].puppet = index;
+                        });
+                    }
+                    continue;
+                }
+                puppet::NetInput in;
+                if (!stale)
+                {
+                    in.lx = r.state.lx, in.ly = r.state.ly, in.rx = r.state.rx, in.ry = r.state.ry;
+                    in.buttons = r.state.buttons;
+                }
+                in.cam = r.state.cam;
+                puppet::setInput(r.puppet, in);
+                if (!r.state.inVehicle)
+                    puppet::setTarget(r.puppet, r.state.x, r.state.y, r.state.z);
+                if (r.hasLook && r.look.lookVersion != r.lookApplied && !r.state.inVehicle)
+                    if (puppet::setLook(r.puppet, r.look.clothes, r.look.character))
+                        r.lookApplied = r.look.lookVersion;
+            }
+        }
+
+        void receive()
+        {
+            uint8_t buf[512];
+            for (;;)
+            {
+                sockaddr_in from{};
+                socklen_t fl = sizeof from;
+                const int n = (int)recvfrom(g_sock, (char *)buf, sizeof buf, 0, (sockaddr *)&from, &fl);
+                if (n <= 0)
+                    return;
+                Header h;
+                if (n < (int)sizeof h)
+                {
+                    ++g_bad;
+                    continue;
+                }
+                std::memcpy(&h, buf, sizeof h);
+                if (h.magic != kMagic || h.version != kVersion)
+                {
+                    ++g_bad;
+                    continue;
+                }
+                ++g_received;
+                if (g_host)
+                {
+                    // which client is this? by address
+                    int cid = -1;
+                    for (int id = 1; id < kMaxPlayers; ++id)
+                        if (g_remotes[id].active && sameAddr(g_remotes[id].addr, from))
+                            cid = id;
+                    if (h.type == kHello)
+                    {
+                        if (cid < 0)
+                            for (int id = 1; id < kMaxPlayers && cid < 0; ++id)
+                                if (!g_remotes[id].active)
+                                {
+                                    cid = id;
+                                    Remote &r = g_remotes[id];
+                                    const int keepPuppet = r.puppet; // a seat's puppet is reused by the next player in it
+                                    r = Remote{};
+                                    r.puppet = keepPuppet;
+                                    r.active = true;
+                                    r.addr = from;
+                                    r.heard = Clock::now();
+                                }
+                        if (cid < 0)
+                        {
+                            const Header full = header(kFull, 0);
+                            sendTo(&full, sizeof full, from);
+                            continue;
+                        }
+                        const Header w = header(kWelcome, cid);
+                        sendTo(&w, sizeof w, from);
+                        continue;
+                    }
+                    if (cid < 0)
+                        continue;
+                    Remote &r = g_remotes[cid];
+                    r.heard = Clock::now();
+                    if (h.type == kBye)
+                    {
+                        r.active = false;
+                        r.hasState = r.hasLook = false;
+                        continue;
+                    }
+                    // a client speaks only for itself; the id is the seat, whatever the packet says
+                    buf[offsetof(Header, id)] = (uint8_t)cid;
+                    if (h.type == kState && n == (int)sizeof(StateMsg))
+                        std::memcpy(&r.state, buf, sizeof(StateMsg)), r.hasState = true, ++r.states;
+                    else if (h.type == kLook && n == (int)sizeof(LookMsg))
+                        std::memcpy(&r.look, buf, sizeof(LookMsg)), r.hasLook = true, ++r.looks;
+                    else
+                        continue;
+                    for (int id = 1; id < kMaxPlayers; ++id)
+                        if (id != cid && g_remotes[id].active)
+                            sendTo(buf, (size_t)n, g_remotes[id].addr), ++g_relayed;
+                    continue;
+                }
+                // client: only the host talks to us
+                if (!sameAddr(from, g_hostAddr))
+                    continue;
+                if (h.type == kWelcome)
+                {
+                    if (g_myId != h.id)
+                        g_myId = h.id, g_status = "joined as player " + std::to_string(g_myId);
+                    continue;
+                }
+                if (h.type == kFull)
+                {
+                    g_status = "the game is full";
+                    continue;
+                }
+                if (h.type == kBye)
+                {
+                    g_status = "the host closed the game";
+                    for (Remote &r : g_remotes)
+                        r.active = false, r.hasState = false;
+                    continue;
+                }
+                if (h.id >= kMaxPlayers || h.id == g_myId)
+                    continue;
+                Remote &r = g_remotes[h.id];
+                r.active = true;
+                r.heard = Clock::now();
+                if (h.type == kState && n == (int)sizeof(StateMsg))
+                    std::memcpy(&r.state, buf, sizeof(StateMsg)), r.hasState = true, ++r.states;
+                else if (h.type == kLook && n == (int)sizeof(LookMsg))
+                    std::memcpy(&r.look, buf, sizeof(LookMsg)), r.hasLook = true, ++r.looks;
+            }
+        }
+
+        void loop()
+        {
+            uint32_t seq = 0;
+            auto lastLook = Clock::now() - std::chrono::seconds(10), lastHello = lastLook;
+            uint32_t lastLookVersion = 0;
+            while (g_run.load())
+            {
+                const auto t0 = Clock::now();
+                {
+                    std::lock_guard<std::mutex> lock(g_mu);
+                    receive();
+                    // timeouts
+                    for (int id = 0; id < kMaxPlayers; ++id)
+                    {
+                        Remote &r = g_remotes[id];
+                        if (r.active && id != g_myId && t0 - r.heard > std::chrono::milliseconds(kTimeoutMs))
+                        {
+                            r.active = false;
+                            r.hasState = r.hasLook = false;
+                            if (r.puppet >= 0)
+                                puppet::setInput(r.puppet, puppet::NetInput{});
+                        }
+                    }
+                    if (!g_host && g_myId < 0 && t0 - lastHello > std::chrono::milliseconds(kHelloEveryMs))
+                    {
+                        const Header hello = header(kHello, 0);
+                        sendTo(&hello, sizeof hello, g_hostAddr);
+                        lastHello = t0;
+                    }
+                    puppet::LocalState me;
+                    if (g_myId >= 0 && puppet::localState(me))
+                    {
+                        StateMsg s{};
+                        s.h = header(kState, g_myId);
+                        s.seq = ++seq;
+                        s.x = me.x, s.y = me.y, s.z = me.z, s.cam = me.in.cam, s.health = me.health;
+                        s.lx = me.in.lx, s.ly = me.in.ly, s.rx = me.in.rx, s.ry = me.in.ry, s.buttons = me.in.buttons;
+                        s.inVehicle = me.inVehicle ? 1 : 0;
+                        s.lookVersion = lookVersion(me);
+                        const bool lookDue = s.lookVersion != lastLookVersion || t0 - lastLook > std::chrono::milliseconds(kLookEveryMs);
+                        LookMsg l{};
+                        if (lookDue)
+                        {
+                            l.h = header(kLook, g_myId);
+                            l.lookVersion = s.lookVersion;
+                            l.character = (uint8_t)me.character;
+                            std::memcpy(l.clothes, me.clothes, kClothesDescSize);
+                            lastLook = t0, lastLookVersion = s.lookVersion;
+                        }
+                        if (g_host)
+                        {
+                            for (int id = 1; id < kMaxPlayers; ++id)
+                                if (g_remotes[id].active)
+                                {
+                                    sendTo(&s, sizeof s, g_remotes[id].addr);
+                                    if (lookDue)
+                                        sendTo(&l, sizeof l, g_remotes[id].addr);
+                                }
+                        }
+                        else
+                        {
+                            sendTo(&s, sizeof s, g_hostAddr);
+                            if (lookDue)
+                                sendTo(&l, sizeof l, g_hostAddr);
+                        }
+                    }
+                    applyRemotes();
+                }
+                std::this_thread::sleep_until(t0 + std::chrono::milliseconds(kTickMs));
+            }
+        }
+
+        void stop()
+        {
+            if (!g_run.load())
+                return;
+            {
+                std::lock_guard<std::mutex> lock(g_mu);
+                const Header bye = header(kBye, g_myId < 0 ? 0 : g_myId);
+                if (g_host)
+                {
+                    for (int id = 1; id < kMaxPlayers; ++id)
+                        if (g_remotes[id].active)
+                            sendTo(&bye, sizeof bye, g_remotes[id].addr);
+                }
+                else
+                    sendTo(&bye, sizeof bye, g_hostAddr);
+            }
+            g_run.store(false);
+            if (g_thread.joinable())
+                g_thread.join();
+            closeSocket(g_sock);
+            g_sock = kNoSocket;
+            std::lock_guard<std::mutex> lock(g_mu);
+            for (Remote &r : g_remotes)
+            {
+                if (r.puppet >= 0)
+                    puppet::setInput(r.puppet, puppet::NetInput{});
+                r.active = r.hasState = r.hasLook = false; // puppets stay (reused on the next game), standing still
+            }
+            g_status = "off";
+        }
+
+        std::string start(bool host, const std::string &address, uint16_t port)
+        {
+            stop();
+#ifdef _WIN32
+            static bool wsa = false;
+            if (!wsa)
+            {
+                WSADATA d;
+                if (WSAStartup(MAKEWORD(2, 2), &d) != 0)
+                    return "error WSAStartup failed";
+                wsa = true;
+            }
+#endif
+            sockaddr_in hostAddr{};
+            if (!host)
+            {
+                addrinfo hints{}, *res = nullptr;
+                hints.ai_family = AF_INET;
+                hints.ai_socktype = SOCK_DGRAM;
+                if (getaddrinfo(address.c_str(), std::to_string(port).c_str(), &hints, &res) != 0 || !res)
+                    return "error cannot resolve " + address;
+                std::memcpy(&hostAddr, res->ai_addr, sizeof hostAddr);
+                freeaddrinfo(res);
+            }
+            socket_t s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+            if (s == kNoSocket)
+                return "error no socket";
+            sockaddr_in bindAddr{};
+            bindAddr.sin_family = AF_INET;
+            bindAddr.sin_addr.s_addr = htonl(INADDR_ANY);
+            bindAddr.sin_port = host ? htons(port) : 0;
+            if (bind(s, (const sockaddr *)&bindAddr, sizeof bindAddr) != 0)
+            {
+                closeSocket(s);
+                return "error cannot use UDP port " + std::to_string(port) + " (in use?)";
+            }
+            setNonBlocking(s);
+            {
+                std::lock_guard<std::mutex> lock(g_mu);
+                g_sock = s;
+                g_host = host;
+                g_hostAddr = hostAddr;
+                g_port = port;
+                g_myId = host ? 0 : -1;
+                g_sent = g_received = g_relayed = g_bad = 0;
+                g_status = host ? "hosting on UDP port " + std::to_string(port) : "joining " + address + ":" + std::to_string(port);
+            }
+            g_run.store(true);
+            g_thread = std::thread(loop);
+            return "ok " + g_status;
+        }
+
+        // "ADDRESS[:PORT]" -> address, port
+        void splitAddress(const std::string &in, std::string &addr, uint16_t &port)
+        {
+            addr = in;
+            port = kDefaultPort;
+            const size_t c = in.rfind(':');
+            if (c != std::string::npos)
+                addr = in.substr(0, c), port = (uint16_t)std::atoi(in.c_str() + c + 1);
+        }
+    }
+
+    void install()
+    {
+        // net host [PORT] [CHARACTER] | net join ADDRESS[:PORT] [CHARACTER] | net leave | net status
+        ps2control::addCommand("net", [](const std::string &args, ps2control::Reply reply) {
+            char verb[16] = {}, a1[128] = {}, a2[32] = {};
+            std::sscanf(args.c_str(), "%15s %127s %31s", verb, a1, a2);
+            const std::string v = verb;
+            if (v == "host" || v == "join")
+            {
+                std::string addr, character;
+                uint16_t port = kDefaultPort;
+                if (v == "host")
+                {
+                    // net host [PORT] [CHARACTER]: a number first is the port
+                    if (a1[0] >= '0' && a1[0] <= '9')
+                        port = (uint16_t)std::atoi(a1), character = a2;
+                    else
+                        character = a1;
+                }
+                else
+                {
+                    if (!a1[0])
+                        return reply("error usage: net join ADDRESS[:PORT] [CHARACTER]");
+                    splitAddress(a1, addr, port);
+                    character = a2;
+                }
+                int ch = -1;
+                if (!character.empty() && (ch = puppet::findCharacter(character)) < 0)
+                {
+                    std::string names;
+                    for (const puppet::Character &c : puppet::characters())
+                        names += std::string(" ") + c.name;
+                    return reply("error unknown character; characters:" + names);
+                }
+                const std::string r = start(v == "host", addr, port);
+                if (r.rfind("ok", 0) == 0 && ch >= 0)
+                    puppet::setSelfCharacter(ch, nullptr);
+                return reply(r);
+            }
+            if (v == "leave")
+            {
+                stop();
+                return reply("ok");
+            }
+            if (v == "status")
+            {
+                std::lock_guard<std::mutex> lock(g_mu);
+                char head[200];
+                std::snprintf(head, sizeof head, "ok %s me=%d sent=%u received=%u relayed=%u bad=%u", g_status.c_str(), g_myId, g_sent, g_received,
+                              g_relayed, g_bad);
+                std::string out = head;
+                for (int id = 0; id < kMaxPlayers; ++id)
+                {
+                    const Remote &r = g_remotes[id];
+                    if (!r.active && r.puppet < 0)
+                        continue;
+                    char row[200];
+                    std::snprintf(row, sizeof row, " | player %d active=%d puppet=%d pos=%.1f,%.1f,%.1f veh=%d states=%u looks=%u character=%d look=%08x applied=%08x", id,
+                                  r.active ? 1 : 0, r.puppet, r.state.x, r.state.y, r.state.z, r.state.inVehicle, r.states, r.looks,
+                                  r.hasLook ? r.look.character : -1, r.hasLook ? r.look.lookVersion : 0u, r.lookApplied);
+                    out += row;
+                }
+                return reply(out);
+            }
+            reply("error usage: net host [PORT] [CHARACTER] | net join ADDRESS[:PORT] [CHARACTER] | net leave | net status");
+        });
+    }
+}
