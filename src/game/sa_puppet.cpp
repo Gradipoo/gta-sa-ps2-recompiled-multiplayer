@@ -939,6 +939,15 @@ namespace gtasa::puppet
         p.tx = x, p.ty = y, p.tz = z, p.hasTarget = true;
     }
 
+    bool isPlayerEntity(uint32_t ent)
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        for (const Puppet &p : g_puppets)
+            if (p.ped == ent || p.carVeh == ent || (ent && vehicleOf(p.ped) == ent))
+                return true;
+        return false;
+    }
+
     void setCar(int index, const NetCar *car, bool driverIsMe, int driverPuppet)
     {
         std::lock_guard<std::mutex> lock(g_mu);

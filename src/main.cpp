@@ -70,6 +70,7 @@
 #include "game/sa_puppet.h"     // [sa] online co-op spike: puppet player peds
 #include "game/sa_net.h"        // [sa] online co-op: host / join over UDP
 #include "game/sa_coopprofile.h" // [sa] online co-op: each player's own saved character
+#include "game/sa_networld.h"   // [sa] online co-op: the shared world (people, traffic, parked cars)
 #include "game/sa_loading.h"    // [sa] fast loading screens, load time line
 #include "game/sa_timing.h"    // [sa] SA_TIMING frame cap, `timing` command
 #include "game/sa_cooling.h"   // [sa] Android: 30 fps while the phone is hot
@@ -1325,6 +1326,7 @@ int main(int argc, char *argv[])
         gtasa::puppet::install(runtime); // [sa] online co-op spike: `puppet` player peds outside CWorld::Players
         gtasa::net::install();           // [sa] online co-op: `net host` / `net join` over UDP
         gtasa::coopprofile::install(runtime); // [sa] online co-op: the co-op profile (<data>/coop/profile.txt)
+        gtasa::networld::install();      // [sa] online co-op: the host's people and cars shown to joiners
         gtasa::fntrace::install(runtime); // [sa] SA_FNTRACE=<list>: debug call counters (off by default)
         gtasa::loading::install(runtime); // [sa] loading screens end when the load is done (SA_LOADSCREEN=0: timed); SA_LOAD_LOG=1
         gtasa::loading::setFastLoadingScreens(settings::value("game.fast_loading") != 0); // sa.ini / SA_LOADSCREEN
