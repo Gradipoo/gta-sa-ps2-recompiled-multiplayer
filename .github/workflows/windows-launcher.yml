@@ -1,0 +1,120 @@
+# The Windows launcher, built on GitHub's Windows machines: GTASALauncher.exe with the source next to it (source/),
+# zipped. The launcher builds the game on the player's own computer from their own disc; nothing from the game is in
+# the zip (tools/build.py refuses to bundle disc files). Also checks that the online co-op code compiles for Windows.
+#
+# Every push and pull request: the zip is an artifact of the run (Actions > the run > Artifacts).
+# A tag v*: the zip is also attached to a draft release of that tag; publishing it stays a manual step (docs/RELEASING.md).
+name: Windows launcher
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-launcher-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # llvm-mingw, CMake and Ninja are downloaded by the build into build/build-tools (pinned, SHA-256 checked)
+      - name: Cache the build tools
+        uses: actions/cache@v4
+        with:
+          path: build/build-tools
+          key: build-tools-windows-${{ hashFiles('tools/toolchain.py') }}
+
+      - name: Version
+        id: version
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Build the launcher and bundle the source
+        env:
+          SA_NO_SLOT: "1"
+        run: python tools/build.py --launcher --bundle-source --no-docs
+
+      - name: Check the bundle
+        run: |
+          $dist = "build/launcher-dist"
+          if (-not (Test-Path "$dist/GTASALauncher.exe")) { throw "no GTASALauncher.exe in $dist" }
+          if (-not (Test-Path "$dist/source/tools/build.py")) { throw "no source/ next to the launcher" }
+          $bad = Get-ChildItem -Recurse $dist -Include *.iso,*.bin,*.cue,*.chd,*.cso,*.elf,*.img,SLUS_*,SLES_*,SCUS_* -File
+          if ($bad) { $bad | ForEach-Object { Write-Error "game data in the bundle: $($_.FullName)" }; throw "game data in the bundle" }
+          if (Test-Path "$dist/source/generated") { throw "generated code in the bundle" }
+          $n = (Get-ChildItem -Recurse -File $dist).Count
+          Write-Host "bundle: $n files"
+
+      # The game itself is built on the player's computer (it needs their disc), so CI cannot link it. The online
+      # co-op files need no generated code: compile them for Windows with the same llvm-mingw the game uses.
+      - name: Online co-op code compiles for Windows
+        run: |
+          $clang = Get-ChildItem build/build-tools -Recurse -Filter clang++.exe | Select-Object -First 1
+          if (-not $clang) { throw "llvm-mingw's clang++ was not found in build/build-tools" }
+          $inc = @("-Isrc", "-Ithird_party/PS2Recomp/ps2xRuntime/include", "-Ithird_party/PS2Recomp/ps2xRuntime/src/lib/Kernel",
+                   "-Ithird_party/PS2Recomp/ps2xIOP/include")
+          $failed = 0
+          foreach ($f in "sa_net", "sa_portmap", "sa_coopprofile", "sa_networld", "sa_puppet") {
+            Write-Host "== src/game/$f.cpp"
+            & $clang.FullName -std=c++20 -fsyntax-only -target x86_64-w64-mingw32 @inc "src/game/$f.cpp"
+            if ($LASTEXITCODE -ne 0) { $failed++ }
+          }
+          if ($failed) { throw "$failed file(s) do not compile for Windows" }
+
+      - name: Zip
+        id: zip
+        run: |
+          $name = "GTASALauncher-windows-${{ steps.version.outputs.version }}"
+          if ("${{ github.ref_type }}" -ne "tag") { $name += "-" + "${{ github.sha }}".Substring(0, 7) }
+          Compress-Archive -Path build/launcher-dist/* -DestinationPath "$name.zip"
+          $hash = (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $name.zip" | Out-File -Encoding ascii "$name.zip.sha256"
+          "name=$name" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.zip.outputs.name }}
+          path: |
+            ${{ steps.zip.outputs.name }}.zip
+            ${{ steps.zip.outputs.name }}.zip.sha256
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Attach to a draft release of the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --title "$TAG" --notes "Windows launcher built by CI. Publish by hand (docs/RELEASING.md)."
+          gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
