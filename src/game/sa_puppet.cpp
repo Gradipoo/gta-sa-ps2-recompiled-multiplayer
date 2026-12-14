@@ -3,12 +3,14 @@
 #include "game/sa_addr.h"
 #include "game/sa_guest.h"
 #include "game/sa_hook.h"
+#include "game/sa_keygen.h"
 #include "game/sa_trainer.h"
 
 #include "ps2_runtime.h"
 #include "runtime/ps2_control.h"
 #include "runtime/ps2_memory.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -42,7 +44,14 @@ namespace gtasa::puppet
         // weapons: 13 CWeapon slots of 0x1C bytes from +0x5E0 (type first), the current slot byte +0x758 (the constructor clears
         // it); CPlayerInfo +0x24: the slot the player chose (read live: CJ given a pistol -> 2 in both)
         constexpr uint32_t kPedWeapons = 0x5E0u, kWeaponSize = 0x1Cu, kPedCurrentSlot = 0x758u, kInfoChosenSlot = 0x24u;
-        constexpr int kWeaponSlots = 13; // CPed::m_nPedType (0 PLAYER1, 1 PLAYER2)
+        constexpr int kWeaponSlots = 13;
+        // CPlayerInfo +8: CPlayerPedData::m_pPedClothesDesc (Players[0]: 0x15AB1E0, the afro test changed its keys [1] and [11])
+        constexpr uint32_t kInfoClothesDesc = 8u, kClothesDescSize = 0x78u;
+        // CClothes::RebuildPlayer(ped, 0): the call 070D BUILD_PLAYER_MODEL makes with CJ (SA_FNTRACE diff of one 070D; it
+        // reads ped->m_pPlayerData->m_pPedClothesDesc, so the puppet's info must be in the Players[1] slot it points at, and it
+        // first overwrites the desc's fat / muscle with CStats float stats 21 / 23, so those are set to the puppet's for the call)
+        constexpr uint32_t kFnRebuildPlayer = 0x004C0EA0u;
+        constexpr uint32_t kStatFat = 0x008021B4u, kStatMuscle = 0x008021BCu; // CStats float array 0x802160 + 4 * id
 
         // a puppet's controller this frame: CControllerState shorts (sticks -128..127, buttons 0 / 255)
         struct Input
@@ -58,11 +67,21 @@ namespace gtasa::puppet
             uint8_t pad[kPadSize] = {};         // its own CPad, swapped into Pads[1] likewise
             Input in;
             uint32_t processed = 0, infoRuns = 0;
+            // the look (spike B): per HAnim node id, a bone-length factor (its offset from its parent) and a thickness factor
+            // (its own matrix rows); applied to the ped's RpHAnimHierarchy after every update
+            uint32_t hier = 0;
+            std::vector<std::pair<int, std::pair<float, float>>> bones; // node id -> (length, thickness)
+            uint32_t scaled = 0;
+            // its clothes (spike B): a CPedClothesDesc of its own (model keys [10], texture keys [18], fat, muscle), copied
+            // from CJ's on the first change. Players[1]'s desc is shared by every puppet, so this is written into it per rebuild
+            uint8_t clothes[kClothesDescSize] = {};
+            bool clothesSet = false;
         };
         std::mutex g_mu;
         std::vector<Puppet> g_puppets;
         uint32_t r32(uint32_t a);
         bool inRam(uint32_t a);
+        float rf(uint32_t a);
 
         uint8_t *g_ram = nullptr;
         PS2Runtime::RecompiledFunction g_origProcess = nullptr, g_origInfo = nullptr;
@@ -196,6 +215,125 @@ namespace gtasa::puppet
             }
         }
 
+
+        // ---- spike B: bone proportions ---------------------------------------------------------------------------------
+        // RpHAnimHierarchy (live, 0xca8f50 for CJ): +0 flags, +4 numNodes, +8 matrix array (world-space RwMatrix, 0x40 each:
+        // right +0, up +0x10, at +0x20, pos +0x30), +0x10 node info (0x10 each: id, index, flags, frame; flags 2 push, 1 pop).
+        // The ped's skinned atomic holds its clump at some +X and its hierarchy at +X+0x40 (found live for CJ and a puppet).
+        constexpr uint32_t kFnHAnimUpdateMatrices = 0x0039D928u; // RpHAnimHierarchyUpdateMatrices(hierarchy) (traced: a0 = each ped's)
+        PS2Runtime::RecompiledFunction g_origHAnim = nullptr;
+        constexpr int kHAnimPush = 2, kHAnimPop = 1;
+        constexpr int kBoneLFoot = 43, kBoneRFoot = 53;
+
+        bool isHierarchy(uint32_t h)
+        {
+            const uint32_t n = r32(h + 4);
+            return inRam(h) && n >= 16 && n <= 64 && inRam(r32(h + 8)) && inRam(r32(h + 0x10));
+        }
+        uint32_t findHierarchy(uint32_t clump)
+        {
+            for (uint32_t a = 0x100000u; a + 0x44 < 0x2000000u; a += 4)
+                if (r32(a) == clump && isHierarchy(r32(a + 0x40)))
+                    return r32(a + 0x40);
+            return 0;
+        }
+
+        void applyBones(uint8_t *rdram, Puppet &p)
+        {
+            const uint32_t h = p.hier, n = r32(h + 4), mats = r32(h + 8), info = r32(h + 0x10);
+            if (n > 64)
+                return;
+            float pos[64][3], out[64][3];
+            int par[64], ids[64];
+            int stack[64], sp = 0, cur = -1;
+            for (uint32_t i = 0; i < n; ++i)
+            {
+                ids[i] = (int)r32(info + i * 0x10u);
+                const int fl = (int)r32(info + i * 0x10u + 8);
+                par[i] = cur;
+                if ((fl & kHAnimPush) && sp < 64)
+                    stack[sp++] = cur;
+                cur = (fl & kHAnimPop) ? (sp > 0 ? stack[--sp] : -1) : (int)i;
+                for (int c = 0; c < 3; ++c)
+                    pos[i][c] = rf(mats + i * 0x40u + 0x30u + 4u * (uint32_t)c);
+            }
+            auto factor = [&](int id, bool thick) {
+                for (auto &b : p.bones)
+                    if (b.first == id)
+                        return thick ? b.second.second : b.second.first;
+                return 1.0f;
+            };
+            float footOld = 1e9f, footNew = 1e9f;
+            for (uint32_t i = 0; i < n; ++i)
+            {
+                const float k = factor(ids[i], false);
+                for (int c = 0; c < 3; ++c)
+                    out[i][c] = par[i] < 0 ? pos[i][c] : out[par[i]][c] + k * (pos[i][c] - pos[par[i]][c]);
+                if (ids[i] == kBoneLFoot || ids[i] == kBoneRFoot)
+                    footOld = std::min(footOld, pos[i][2]), footNew = std::min(footNew, out[i][2]);
+            }
+            // longer or shorter legs: the feet stay where the game put them, the body moves up or down
+            const float dz = footOld < 1e8f ? footOld - footNew : 0.0f;
+            for (uint32_t i = 0; i < n; ++i)
+            {
+                const uint32_t m = mats + i * 0x40u;
+                for (int c = 0; c < 3; ++c)
+                    std::memcpy(rdram + m + 0x30u + 4u * (uint32_t)c, &out[i][c], 4);
+                float z = out[i][2] + dz;
+                std::memcpy(rdram + m + 0x38u, &z, 4);
+                const float t = factor(ids[i], true);
+                if (t != 1.0f)
+                    for (uint32_t r = 0; r < 3; ++r)
+                        for (uint32_t c = 0; c < 3; ++c)
+                        {
+                            const uint32_t a = m + r * 0x10u + 4u * c;
+                            float v;
+                            std::memcpy(&v, rdram + a, 4);
+                            v *= t;
+                            std::memcpy(rdram + a, &v, 4);
+                        }
+            }
+            ++p.scaled;
+        }
+
+        PS2_GUEST_CC void hanimHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t h = GPR_U32(ctx, 4) & sa_guest::kKsegMask;
+            const uint32_t ra = GPR_U32(ctx, 31);
+            g_origHAnim(rdram, ctx, runtime);
+            if (g_checkpointUnwind || ctx->pc != ra)
+                return;
+            std::lock_guard<std::mutex> lock(g_mu);
+            for (Puppet &p : g_puppets)
+                if (p.hier == h && !p.bones.empty())
+                    applyBones(rdram, p);
+        }
+
+        struct Preset
+        {
+            const char *name;
+            std::vector<std::pair<int, std::pair<float, float>>> bones;
+        };
+        // HAnim node ids (SA): 2 spine, 3 spine1, 4 neck, 5 head, 21/31 clavicles, 22/32 upper arms, 23/33 forearms, 24/34
+        // hands, 41/51 thighs, 42/52 calves, 43/53 feet. A node's length factor scales its offset from its parent (calf: thigh
+        // length, foot: shin length, head: neck length).
+        const std::vector<Preset> &presets()
+        {
+            static const std::vector<Preset> p = {
+                {"normal", {}},
+                {"buff", {{21, {1.1f, 1.0f}}, {31, {1.1f, 1.0f}}, {22, {1.0f, 1.25f}}, {32, {1.0f, 1.25f}}, {23, {1.0f, 1.15f}}, {33, {1.0f, 1.15f}}, {3, {1.0f, 1.1f}}}},
+                {"weak", {{22, {1.0f, 0.8f}}, {32, {1.0f, 0.8f}}, {23, {1.0f, 0.8f}}, {33, {1.0f, 0.8f}}, {41, {1.0f, 0.85f}}, {51, {1.0f, 0.85f}}, {42, {1.0f, 0.85f}}, {52, {1.0f, 0.85f}}, {3, {1.0f, 0.9f}}}},
+                {"shortneck", {{4, {0.5f, 1.0f}}, {5, {0.3f, 1.0f}}}},
+                {"giraffe", {{4, {2.5f, 1.0f}}, {5, {2.5f, 1.0f}}}},
+                {"elongated", {{3, {1.25f, 0.9f}}, {4, {1.25f, 0.9f}}, {42, {1.25f, 0.9f}}, {52, {1.25f, 0.9f}}, {43, {1.25f, 1.0f}}, {53, {1.25f, 1.0f}}, {23, {1.2f, 0.9f}}, {33, {1.2f, 0.9f}}}},
+                {"stubby", {{42, {0.7f, 1.1f}}, {52, {0.7f, 1.1f}}, {43, {0.7f, 1.0f}}, {53, {0.7f, 1.0f}}, {23, {0.75f, 1.1f}}, {33, {0.75f, 1.1f}}, {24, {0.8f, 1.0f}}, {34, {0.8f, 1.0f}}}},
+                {"bighead", {{5, {1.0f, 1.5f}}}},
+                {"pinhead", {{5, {1.0f, 0.6f}}}},
+                {"gorilla", {{23, {1.3f, 1.2f}}, {33, {1.3f, 1.2f}}, {24, {1.3f, 1.2f}}, {34, {1.3f, 1.2f}}, {22, {1.0f, 1.25f}}, {32, {1.0f, 1.25f}}, {42, {0.85f, 1.0f}}, {52, {0.85f, 1.0f}}}},
+            };
+            return p;
+        }
+
         // CPlayerPed::ProcessControl: a puppet runs with its own CPlayerInfo in Players[1] and its own pad in Pads[1]
         PS2_GUEST_CC void processHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
@@ -310,6 +448,7 @@ namespace gtasa::puppet
         g_runtime = &runtime;
         sa_hook::replace(runtime, kFnPlayerProcessControl, processHook, g_origProcess, "puppet");
         sa_hook::replace(runtime, kFnPlayerInfoProcess, infoHook, g_origInfo, "puppet");
+        sa_hook::replace(runtime, kFnHAnimUpdateMatrices, hanimHook, g_origHAnim, "puppet");
         // puppet spawn [x y z] | list
         ps2control::addCommand("puppet", [](const std::string &args, ps2control::Reply reply) {
             char verb[16] = {};
@@ -359,6 +498,157 @@ namespace gtasa::puppet
                     out += w;
                 }
                 return reply(out);
+            }
+            // puppet hscan: RpHAnimHierarchy candidates in guest RAM (flags, numNodes 16..64, matrix array, node info), and
+            // any word pointing at each (who owns it) - discovery for the bone-scale layer
+            if (!std::strcmp(verb, "hscan"))
+            {
+                std::string out = "ok";
+                int found = 0;
+                for (uint32_t a = 0x100000u; a + 0x20 < 0x2000000u && found < 40; a += 4)
+                {
+                    const uint32_t n = r32(a + 4), mats = r32(a + 8), info = r32(a + 0x10);
+                    if (n < 16 || n > 64 || !inRam(mats) || (mats & 0xF) || !inRam(info) || r32(a) > 0xFFFF)
+                        continue;
+                    // the first matrix: unit right / up / at rows, w words 0 or 1
+                    const float rx = rf(mats), ry = rf(mats + 4), rz = rf(mats + 8);
+                    const float len = std::sqrt(rx * rx + ry * ry + rz * rz);
+                    if (!(len > 0.95f && len < 1.05f))
+                        continue;
+                    // node info: n entries of 16 bytes (id, index, flags, frame); id of node 0 small
+                    const uint32_t id0 = r32(info), idx0 = r32(info + 4);
+                    if (id0 > 0x1000 || idx0 != 0)
+                        continue;
+                    char row[160];
+                    std::snprintf(row, sizeof row, " | h=%08x flags=%x n=%u mats=%08x info=%08x pos0=%.2f,%.2f,%.2f", a, r32(a), n, mats, info,
+                                  rf(mats + 0x30), rf(mats + 0x34), rf(mats + 0x38));
+                    out += row;
+                    ++found;
+                }
+                return reply(out);
+            }
+            // puppet refs VALUE: guest words equal to VALUE (who points at a structure)
+            if (!std::strcmp(verb, "refs"))
+            {
+                unsigned v = 0;
+                std::sscanf(args.c_str(), "%*s %x", &v);
+                std::string out = "ok";
+                int found = 0;
+                for (uint32_t a = 0x100000u; a + 4 < 0x2000000u && found < 32; a += 4)
+                    if (r32(a) == v)
+                    {
+                        char w[16];
+                        std::snprintf(w, sizeof w, " %08x", a);
+                        out += w;
+                        ++found;
+                    }
+                return reply(out);
+            }
+            // puppet look N PRESET: body proportions (spike B); `puppet look N list` names the presets
+            if (!std::strcmp(verb, "look"))
+            {
+                int idx = -1;
+                char name[32] = {};
+                std::sscanf(args.c_str(), "%*s %d %31s", &idx, name);
+                std::string names;
+                for (const Preset &pr : presets())
+                    names += std::string(" ") + pr.name;
+                const Preset *chosen = nullptr;
+                for (const Preset &pr : presets())
+                    if (!std::strcmp(pr.name, name))
+                        chosen = &pr;
+                if (!chosen)
+                    return reply("ok presets:" + names);
+                uint32_t ped = 0;
+                {
+                    std::lock_guard<std::mutex> lock(g_mu);
+                    if (idx < 0 || idx >= (int)g_puppets.size())
+                        return reply("error no such puppet");
+                    ped = g_puppets[idx].ped;
+                }
+                const uint32_t h = findHierarchy(r32(ped + 0x18u));
+                if (!h)
+                    return reply("error no bone hierarchy found for the puppet's clump");
+                std::lock_guard<std::mutex> lock(g_mu);
+                g_puppets[idx].hier = h;
+                g_puppets[idx].bones = chosen->bones;
+                char out[96];
+                std::snprintf(out, sizeof out, "ok look %s hierarchy=%08x", chosen->name, h);
+                return reply(out);
+            }
+            // puppet clothes N PART MODEL TEXTURE [FAT MUSCLE]: the puppet's own CPedClothesDesc (its player data +4, read live:
+            // model keys [10], texture keys [18], fat, muscle; keys = CKeyGen::GetUppercaseKey), then CClothes::RebuildPlayer on
+            // it with its player info in the player 2 slot. PART: 0 torso, 1 head / hair, 2 legs, 3 shoes ... '-' keeps a key.
+            if (!std::strcmp(verb, "clothes"))
+            {
+                int idx = -1, part = -1;
+                char model[32] = {}, tex[32] = {};
+                float fat = -1.0f, muscle = -1.0f;
+                std::sscanf(args.c_str(), "%*s %d %d %31s %31s %f %f", &idx, &part, model, tex, &fat, &muscle);
+                Puppet *p = nullptr;
+                uint32_t ped = 0, desc = 0;
+                {
+                    std::lock_guard<std::mutex> lock(g_mu);
+                    if (idx < 0 || idx >= (int)g_puppets.size())
+                        return reply("error no such puppet");
+                    p = &g_puppets[idx];
+                    ped = p->ped;
+                    std::memcpy(&desc, p->info + kInfoClothesDesc, 4);
+                }
+                if (!inRam(desc))
+                    return reply("error the puppet has no clothes description");
+                const uint32_t mk = std::strcmp(model, "-") ? gtasa::keygen::uppercaseKey(model) : 0u;
+                const uint32_t tk = std::strcmp(tex, "-") ? gtasa::keygen::uppercaseKey(tex) : 0u;
+                const int pidx = idx;
+                const bool queued = gtasa::trainer::postGuest([=](uint32_t, uint32_t, int stage) {
+                    gtasa::trainer::GuestStep gs;
+                    uint8_t *rd = g_ram;
+                    std::lock_guard<std::mutex> lock(g_mu);
+                    Puppet &q = g_puppets[pidx];
+                    static uint8_t saveInfo[kPlayerInfoSize];
+                    static uint32_t saveStats[2];
+                    if (stage == 0)
+                    {
+                        if (!q.clothesSet)
+                        {
+                            uint32_t cj = 0;
+                            std::memcpy(&cj, rd + ::gtasa::addr::kPlayersPed + kInfoClothesDesc, 4);
+                            if (inRam(cj))
+                                std::memcpy(q.clothes, rd + cj, kClothesDescSize);
+                            q.clothesSet = true;
+                        }
+                        if (part >= 0 && part < 10 && mk)
+                            std::memcpy(q.clothes + 4u * (uint32_t)part, &mk, 4);
+                        if (part >= 0 && part < 18 && tk)
+                            std::memcpy(q.clothes + 0x28u + 4u * (uint32_t)part, &tk, 4);
+                        if (fat >= 0.0f)
+                            std::memcpy(q.clothes + 0x70u, &fat, 4);
+                        if (muscle >= 0.0f)
+                            std::memcpy(q.clothes + 0x74u, &muscle, 4);
+                        std::memcpy(rd + desc, q.clothes, kClothesDescSize);
+                        std::memcpy(saveStats, rd + kStatFat, 4);
+                        std::memcpy(saveStats + 1, rd + kStatMuscle, 4);
+                        std::memcpy(rd + kStatFat, rd + desc + 0x70u, 4);
+                        std::memcpy(rd + kStatMuscle, rd + desc + 0x74u, 4);
+                        std::memcpy(saveInfo, rd + kPlayers1, kPlayerInfoSize);
+                        std::memcpy(rd + kPlayers1, q.info, kPlayerInfoSize);
+                        std::memcpy(rd + kPlayers1, &q.ped, 4);
+                        gs.done = false;
+                        gs.addr = kFnRebuildPlayer;
+                        gs.a[0] = ped, gs.a[1] = 0;
+                        return gs;
+                    }
+                    std::memcpy(q.info, rd + kPlayers1, kPlayerInfoSize);
+                    std::memcpy(rd + kPlayers1, saveInfo, kPlayerInfoSize);
+                    std::memcpy(rd + kStatFat, saveStats, 4);
+                    std::memcpy(rd + kStatMuscle, saveStats + 1, 4);
+                    q.hier = 0; // a new clump: its hierarchy is found again by `look`
+                    reply("ok rebuilt");
+                    return gs;
+                });
+                if (!queued)
+                    reply("error the game is not ready");
+                return;
             }
             // puppet give N WEAPON AMMO: CPed::GiveWeapon, then CPed::SetCurrentWeapon
             if (!std::strcmp(verb, "give"))
