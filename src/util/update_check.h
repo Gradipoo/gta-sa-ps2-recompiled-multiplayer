@@ -19,8 +19,9 @@ namespace update
 {
     // THE one place that names the project's releases. The owner and repository of the public project; the
     // environment variable SA_UPDATE_REPO ("owner/repo") replaces them for a fork or a test.
-    inline constexpr const char *kRepoOwner = "batinium";
-    inline constexpr const char *kRepoName = "gta-sa-ps2-recompiled";
+    // [coop] this fork (online co-op): updates come from its releases, not the upstream project's (which has no co-op)
+    inline constexpr const char *kRepoOwner = "Gradipoo";
+    inline constexpr const char *kRepoName = "gta-sa-ps2-recompiled-multiplayer";
     inline constexpr const char *kUserAgent = "GTASARecompiled-update-check";
     inline constexpr int kTimeoutSeconds = 4;           // the caller's connect + read limit
     inline constexpr int64_t kIntervalSeconds = 24 * 3600; // at most one check per day

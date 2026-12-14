@@ -1,0 +1,685 @@
+// [sa] Online co-op: the shared world (see sa_networld.h).
+#include "game/sa_networld.h"
+#include "game/sa_addr.h"
+#include "game/sa_guest.h"
+#include "game/sa_population.h"
+#include "game/sa_puppet.h"
+#include "game/sa_script.h"
+#include "game/sa_trainer.h"
+
+#include "ps2_runtime.h"
+#include "runtime/ps2_control.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <string>
+
+namespace gtasa::networld
+{
+    namespace
+    {
+        using Clock = std::chrono::steady_clock;
+        using script::Arg;
+        constexpr uint32_t kPedSize = 0x810u, kVehSize = 0xA80u; // pool element sizes
+        constexpr uint32_t kPedFlags = 0x4A4u, kPedInVehicle = 0x100u, kPedVehicle = 0x5CCu, kPedType = 0x5D8u, kPedHealth = 0x580u;
+        constexpr uint32_t kVehDriver = 0x468u, kVehColours = ::gtasa::addr::kVehColours, kVehHealth = 0x4C8u, kPedPlayerData = 0x4B8u;
+        constexpr float kCopyRange = kShareRange + 50.0f; // a joiner shows the host's people and cars this near itself
+        constexpr int kMaxCreating = 2;                    // copies being made at once (each loads its models)
+
+        const uint8_t *ram() { return gtasa::trainer::guestRam(); }
+        uint8_t *wram() { return const_cast<uint8_t *>(ram()); }
+        uint32_t r32(uint32_t a) { return sa_guest::load<uint32_t>(ram(), a, sa_guest::inSpan(a, 4)); }
+        int16_t r16(uint32_t a)
+        {
+            int16_t v = 0;
+            if (ram() && sa_guest::inSpan(a, 2))
+                std::memcpy(&v, ram() + a, 2);
+            return v;
+        }
+        float rf(uint32_t a) { return sa_guest::asFloat(r32(a)); }
+        void wf(uint32_t a, float v)
+        {
+            if (ram() && sa_guest::inSpan(a, 4))
+                std::memcpy(wram() + a, &v, 4);
+        }
+        bool inRam(uint32_t a) { return a >= ::gtasa::addr::kGuestRamLow && a < PS2_RAM_SIZE - 0x100u; }
+        uint32_t vehicleOf(uint32_t ped)
+        {
+            if (!inRam(ped) || !(r32(ped + kPedFlags) & kPedInVehicle))
+                return 0;
+            const uint32_t v = r32(ped + kPedVehicle);
+            return inRam(v) ? v : 0u;
+        }
+        uint32_t posAddr(uint32_t e)
+        {
+            const uint32_t m = r32(e + 0x14u);
+            return inRam(m) ? m + 0x30u : e + 4u;
+        }
+
+        // a pool: its objects, flags and size; walk(fn(entity, handle))
+        template <class Fn> void walk(uint32_t poolPtr, uint32_t size, Fn fn)
+        {
+            const uint32_t pool = r32(poolPtr), objs = r32(pool), flags = r32(pool + 4), n = r32(pool + 8);
+            if (!inRam(pool) || !inRam(objs) || !inRam(flags) || n > 0x1000u)
+                return;
+            for (uint32_t s = 0; s < n; ++s)
+            {
+                const uint8_t f = ram()[flags + s];
+                if (!(f & 0x80u))
+                    fn(objs + s * size, s << 8 | f);
+            }
+        }
+        uint32_t handle(uint32_t poolPtr, uint32_t size, uint32_t ent) // the script handle of an entity; 0: not in the pool
+        {
+            const uint32_t pool = r32(poolPtr), objs = r32(pool), flags = r32(pool + 4), n = r32(pool + 8);
+            if (!inRam(pool) || !objs || ent < objs || (ent - objs) % size)
+                return 0;
+            const uint32_t s = (ent - objs) / size;
+            return s < n && !(ram()[flags + s] & 0x80u) ? (s << 8 | ram()[flags + s]) : 0u;
+        }
+        uint32_t entityOf(uint32_t poolPtr, uint32_t size, uint32_t handle) // 0 when the handle no longer names a live one
+        {
+            const uint32_t pool = r32(poolPtr), objs = r32(pool), flags = r32(pool + 4), n = r32(pool + 8);
+            const uint32_t s = handle >> 8;
+            if (!inRam(pool) || !inRam(flags) || s >= n || ram()[flags + s] != (handle & 0xFFu))
+                return 0;
+            return objs + s * size;
+        }
+        bool isTrain(int model) { return model == 449 || model == 537 || model == 538 || model == 569 || model == 570 || model == 590; }
+
+        // police, ambulance and fire crews and their vehicles: a game keeps (and shares) these even while another's streets
+        // stand in for its own, when they are there for its player (wanted)
+        bool emergencyPed(int m) { return m >= 274 && m <= 288; }
+        bool emergencyCar(int m)
+        {
+            static const int k[] = {596, 597, 598, 599, 523, 427, 490, 528, 601, 432, 433, 470, 416, 407, 544, 497, 430};
+            for (int x : k)
+                if (x == m)
+                    return true;
+            return false;
+        }
+        bool emergency(const Rec &r) { return r.kind == 0 ? emergencyPed(r.model) : emergencyCar(r.model) || emergencyPed(r.driverModel); }
+
+        std::mutex g_mu; // what the network thread and the game thread share
+        bool g_online = false;
+        int g_myId = -1;
+        std::vector<Player> g_others;
+        std::vector<Rec> g_snapshot;
+        struct Heard
+        {
+            Rec rec;
+            int owner;
+            Clock::time_point at;
+        };
+        std::map<uint32_t, Heard> g_heard; // owner << 16 | id
+        Rec g_clock{};
+        bool g_clockNew = false;
+        std::vector<Hit> g_hitsOut, g_hitsIn;
+
+        // ---- game thread ---------------------------------------------------------------------------------------------
+        uint32_t g_frame = 0;
+        struct Copy
+        {
+            int owner = 0;
+            uint16_t id = 0;
+            uint8_t kind = 0;
+            int16_t model = 0;
+            uint32_t handle = 0, driverHandle = 0; // 0 while being made
+            bool making = false, released = false, failed = false;
+            uint32_t taskAt = 0, headingAt = 0, hitAt = 0;
+            float health = -1; // as last written / seen (a drop below it is a hit to report)
+        };
+        std::map<uint32_t, std::shared_ptr<Copy>> g_copies;
+        std::set<uint32_t> g_ours;      // entities that are copies
+        std::set<uint32_t> g_localCars; // cars this game's CJ drove (a player's car: the players' car sync shares them)
+        int g_creating = 0;
+        int g_authority = -1;           // whose streets these are: -1 our own, else that player's id
+        uint32_t g_made = 0, g_removed = 0, g_cleared = 0, g_snaps = 0, g_hitsSent = 0, g_hitsApplied = 0, g_taken = 0;
+
+        int16_t q(float v, float scale) { return (int16_t)std::clamp(std::lround(v * scale), -32767L, 32767L); }
+        uint32_t pedOf(uint32_t h) { return entityOf(::gtasa::addr::kPedPoolPtr, kPedSize, h); }
+        uint32_t carOf(uint32_t h) { return entityOf(::gtasa::addr::kVehPoolPtr, kVehSize, h); }
+        uint32_t entOf(int kind, uint32_t h) { return kind == 1 ? carOf(h) : pedOf(h); }
+        float healthOf(int kind, uint32_t e) { return rf(e + (kind == 1 ? kVehHealth : kPedHealth)); }
+        bool playerIn(uint32_t veh, uint32_t cj, uint32_t p2)
+        {
+            for (uint32_t i = 0; i < 4; ++i)
+            {
+                const uint32_t o = r32(veh + kVehDriver + 4u * i);
+                if (o && (o == cj || o == p2 || puppet::isPlayerEntity(o)))
+                    return true;
+            }
+            return false;
+        }
+        int wantedLevel(uint32_t cj)
+        {
+            const uint32_t pd = r32(cj + kPedPlayerData), w = inRam(pd) ? r32(pd) : 0u;
+            return inRam(w) ? (int)r32(w + 0x2Cu) : 0;
+        }
+
+        // this game's own people and cars near its CJ
+        void collectOwn(uint32_t cj, bool host)
+        {
+            const uint32_t cp = posAddr(cj), p2 = r32(::gtasa::addr::kPlayersPed + 0x1BCu);
+            const float hx = rf(cp), hy = rf(cp + 4), hz = rf(cp + 8);
+            std::vector<std::pair<float, Rec>> found;
+            auto near = [&](uint32_t e, float &d2) {
+                const uint32_t pa = posAddr(e);
+                const float dx = rf(pa) - hx, dy = rf(pa + 4) - hy, dz = rf(pa + 8) - hz;
+                d2 = dx * dx + dy * dy + dz * dz;
+                return d2 < kShareRange * kShareRange;
+            };
+            auto fill = [&](Rec &r, uint32_t e) {
+                const uint32_t m = r32(e + 0x14u), pa = posAddr(e);
+                for (int k = 0; k < 3; ++k)
+                {
+                    r.pos[k] = rf(pa + 4u * (uint32_t)k);
+                    r.move[k] = q(rf(e + 0x44u + 4u * (uint32_t)k), 16384.0f);
+                    r.fwd[k] = inRam(m) ? q(rf(m + 0x10u + 4u * (uint32_t)k), 32767.0f) : 0;
+                    r.up[k] = inRam(m) ? q(rf(m + 0x20u + 4u * (uint32_t)k), 32767.0f) : 0;
+                }
+            };
+            walk(::gtasa::addr::kPedPoolPtr, kPedSize, [&](uint32_t ped, uint32_t h) {
+                float d2;
+                if (ped == cj || ped == p2 || g_ours.count(ped) || vehicleOf(ped) || !near(ped, d2) || puppet::isPlayerEntity(ped))
+                    return;
+                Rec r{};
+                r.id = (uint16_t)h, r.kind = 0, r.pedType = (uint8_t)r32(ped + kPedType);
+                r.model = r16(ped + 0x22u), r.driverModel = -1;
+                r.health = (int16_t)std::clamp(rf(ped + kPedHealth), -1000.0f, 30000.0f);
+                fill(r, ped);
+                found.push_back({d2, r});
+            });
+            walk(::gtasa::addr::kVehPoolPtr, kVehSize, [&](uint32_t veh, uint32_t h) {
+                float d2;
+                const int model = r16(veh + 0x22u);
+                if (isTrain(model) || g_ours.count(veh) || g_localCars.count(veh) || !near(veh, d2) || puppet::isPlayerEntity(veh) || playerIn(veh, cj, p2))
+                    return;
+                const uint32_t drv = r32(veh + kVehDriver);
+                if (drv && g_ours.count(drv))
+                    return;
+                Rec r{};
+                r.id = (uint16_t)h, r.kind = 1, r.model = (int16_t)model;
+                r.driverModel = inRam(drv) ? r16(drv + 0x22u) : (int16_t)-1;
+                r.pedType = inRam(drv) ? (uint8_t)r32(drv + kPedType) : 0;
+                std::memcpy(r.colours, ram() + veh + kVehColours, 2);
+                r.health = (int16_t)std::clamp(rf(veh + kVehHealth), -1000.0f, 30000.0f);
+                fill(r, veh);
+                found.push_back({d2, r});
+            });
+            std::sort(found.begin(), found.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+            if (found.size() > kMaxRecs)
+                found.resize(kMaxRecs);
+            std::lock_guard<std::mutex> lock(g_mu);
+            g_snapshot.clear();
+            if (host) // the time of day and the weather ride along as a record of their own
+            {
+                Rec clock{};
+                clock.id = 0xFFFFu, clock.kind = 2;
+                clock.model = (int16_t)(ram()[::gtasa::addr::kClockHours] * 60 + ram()[::gtasa::addr::kClockMinutes]);
+                clock.driverModel = r16(::gtasa::addr::kOldWeather);
+                clock.fwd[0] = r16(::gtasa::addr::kNewWeather);
+                clock.fwd[1] = r16(::gtasa::addr::kForcedWeather);
+                g_snapshot.push_back(clock);
+            }
+            for (auto &f : found)
+                g_snapshot.push_back(f.second);
+        }
+
+        void deleteCopy(Copy &c)
+        {
+            if (c.released)
+                return;
+            if (c.driverHandle && pedOf(c.driverHandle))
+                script::call(0x009B, {Arg::integer((int32_t)c.driverHandle)}, [](const script::Result &) {});
+            if (c.handle && entOf(c.kind, c.handle))
+                script::call(c.kind == 1 ? 0x00A6 : 0x009B, {Arg::integer((int32_t)c.handle)}, [](const script::Result &) {});
+            ++g_removed;
+        }
+
+        void killPed(uint32_t handle) // health to nothing, and the game's own death
+        {
+            if (const uint32_t e = pedOf(handle))
+                wf(e + kPedHealth, 0.0f);
+            script::call(0x0321, {Arg::integer((int32_t)handle)}, [](const script::Result &) {}); // KILL_CHAR
+        }
+
+        void makeCopy(const Rec &r, std::shared_ptr<Copy> c)
+        {
+            c->making = true;
+            ++g_creating;
+            auto fail = [c](const script::Result &) {
+                c->making = false, c->failed = true;
+                --g_creating;
+            };
+            const float x = r.pos[0], y = r.pos[1], z = r.pos[2];
+            const int model = r.model, dmodel = r.driverModel, ptype = r.pedType ? r.pedType : 4;
+            const bool car = r.kind == 1;
+            const uint8_t c1 = r.colours[0], c2 = r.colours[1];
+            script::call(0x0247, {Arg::integer(model)}, [=](const script::Result &a) {
+                if (!a.ok)
+                    return fail(a);
+                if (car && dmodel >= 0)
+                    script::call(0x0247, {Arg::integer(dmodel)}, [](const script::Result &) {});
+                script::call(0x038B, {}, [=](const script::Result &b) {
+                    if (!b.ok)
+                        return fail(b);
+                    auto made = [=](const script::Result &m) {
+                        if (!m.ok || m.out.empty() || !m.out[0].asInt())
+                            return fail(m);
+                        c->handle = (uint32_t)m.out[0].asInt();
+                        if (const uint32_t ent = entOf(c->kind, c->handle))
+                            g_ours.insert(ent);
+                        ++g_made;
+                        if (!car || dmodel < 0)
+                        {
+                            c->making = false;
+                            --g_creating;
+                            return;
+                        }
+                        script::call(0x0229, {Arg::integer((int32_t)c->handle), Arg::integer(c1), Arg::integer(c2)}, [](const script::Result &) {});
+                        script::call(0x0129, {Arg::integer((int32_t)c->handle), Arg::integer(ptype), Arg::integer(dmodel), Arg::out()},
+                                     [c](const script::Result &d) {
+                                         if (d.ok && !d.out.empty())
+                                             c->driverHandle = (uint32_t)d.out[0].asInt();
+                                         if (const uint32_t de = c->driverHandle ? pedOf(c->driverHandle) : 0u)
+                                             g_ours.insert(de);
+                                         c->making = false;
+                                         --g_creating;
+                                     });
+                    };
+                    if (car)
+                        script::call(0x00A5, {Arg::integer(model), Arg::real(x), Arg::real(y), Arg::real(z), Arg::out()}, made);
+                    else
+                        script::call(0x009A, {Arg::integer(ptype), Arg::integer(model), Arg::real(x), Arg::real(y), Arg::real(z), Arg::out()}, made);
+                });
+            });
+        }
+
+        void sendHit(const Copy &c, float health, bool take)
+        {
+            Hit h{};
+            h.owner = (uint8_t)c.owner, h.kind = c.kind, h.id = c.id;
+            h.health = (int16_t)std::clamp(health, -1000.0f, 30000.0f), h.take = take ? 1 : 0;
+            std::lock_guard<std::mutex> lock(g_mu);
+            if (g_hitsOut.size() < 256)
+                g_hitsOut.push_back(h);
+            ++g_hitsSent;
+        }
+
+        // health both ways: a drop here goes to the owner; the owner's lower health comes here (a kill: the game's death)
+        void syncHealth(Copy &c, uint32_t e, const Rec &r)
+        {
+            const float cur = healthOf(c.kind, e);
+            if (c.health >= 0 && cur < c.health - 0.5f && g_frame >= c.hitAt && cur < r.health)
+            {
+                c.hitAt = g_frame + 5;
+                sendHit(c, cur, false);
+            }
+            if (r.health < cur - 0.5f)
+            {
+                if (c.kind == 0 && r.health <= 0 && cur > 0)
+                    killPed(c.handle);
+                else
+                    wf(e + (c.kind == 1 ? kVehHealth : kPedHealth), (float)r.health);
+            }
+            c.health = healthOf(c.kind, e);
+        }
+
+        // a copy where the owner's one is now (its last position moved on by its speed)
+        void steer(Copy &c, const Heard &h)
+        {
+            const uint32_t e = entOf(c.kind, c.handle);
+            if (!e)
+                return;
+            const Rec &r = h.rec;
+            syncHealth(c, e, r);
+            const float steps = std::min(0.5f, std::chrono::duration<float>(Clock::now() - h.at).count()) * 50.0f;
+            float move[3], target[3], fwd[3], up[3];
+            for (int k = 0; k < 3; ++k)
+                move[k] = r.move[k] / 16384.0f, target[k] = r.pos[k] + move[k] * steps, fwd[k] = r.fwd[k] / 32767.0f, up[k] = r.up[k] / 32767.0f;
+            const uint32_t m = r32(e + 0x14u), pa = posAddr(e);
+            float err[3], d2 = 0;
+            for (int k = 0; k < 3; ++k)
+                err[k] = target[k] - rf(pa + 4u * (uint32_t)k), d2 += err[k] * err[k];
+            if (c.kind == 1)
+            {
+                if (!inRam(m) || rf(e + kVehHealth) <= 0.0f) // a wreck stays where it blew up
+                    return;
+                const float right[3] = {fwd[1] * up[2] - fwd[2] * up[1], fwd[2] * up[0] - fwd[0] * up[2], fwd[0] * up[1] - fwd[1] * up[0]};
+                for (int k = 0; k < 3; ++k)
+                {
+                    wf(m + 4u * (uint32_t)k, right[k]), wf(m + 0x10u + 4u * (uint32_t)k, fwd[k]), wf(m + 0x20u + 4u * (uint32_t)k, up[k]);
+                    wf(e + 0x50u + 4u * (uint32_t)k, 0.0f);
+                }
+                if (d2 > 36.0f)
+                {
+                    for (int k = 0; k < 3; ++k)
+                        wf(m + 0x30u + 4u * (uint32_t)k, target[k]), wf(e + 0x44u + 4u * (uint32_t)k, move[k]);
+                    ++g_snaps;
+                }
+                else
+                    for (int k = 0; k < 3; ++k)
+                        wf(e + 0x44u + 4u * (uint32_t)k, move[k] + err[k] / 12.0f);
+                return;
+            }
+            // a person: dead ones lie where they are; far off: put there; walking or running: told to go a little ahead
+            if (rf(e + kPedHealth) <= 0.0f)
+                return;
+            if (d2 > 16.0f)
+            {
+                for (int k = 0; k < 3; ++k)
+                    wf(pa + 4u * (uint32_t)k, target[k]);
+                ++g_snaps;
+                return;
+            }
+            const float speed = std::sqrt(move[0] * move[0] + move[1] * move[1]) * 50.0f; // m/s
+            if (speed > 0.4f)
+            {
+                if (g_frame >= c.taskAt)
+                {
+                    c.taskAt = g_frame + 10;
+                    const float ahead = 50.0f * 0.8f;
+                    script::call(0x05D3, {Arg::integer((int32_t)c.handle), Arg::real(target[0] + move[0] * ahead), Arg::real(target[1] + move[1] * ahead),
+                                          Arg::real(target[2]), Arg::integer(speed > 3.5f ? 6 : 4), Arg::integer(2000)},
+                                 [](const script::Result &) {});
+                }
+            }
+            else
+            {
+                if (d2 > 0.25f)
+                    for (int k = 0; k < 2; ++k)
+                        wf(pa + 4u * (uint32_t)k, rf(pa + 4u * (uint32_t)k) + 0.1f * err[k]);
+                if (g_frame >= c.headingAt && (fwd[0] || fwd[1]))
+                {
+                    c.headingAt = g_frame + 30;
+                    const float deg = std::atan2(-fwd[0], fwd[1]) * 57.29578f;
+                    script::call(0x0173, {Arg::integer((int32_t)c.handle), Arg::real(deg < 0 ? deg + 360.0f : deg)}, [](const script::Result &) {});
+                }
+            }
+        }
+
+        // while another player's streets stand in for ours: our own people and cars go (a few each pass), except the
+        // police and crews there for our player
+        void clearLocal(uint32_t cj)
+        {
+            int budget = 4;
+            const uint32_t p2 = r32(::gtasa::addr::kPlayersPed + 0x1BCu);
+            const bool wanted = wantedLevel(cj) > 0;
+            walk(::gtasa::addr::kVehPoolPtr, kVehSize, [&](uint32_t veh, uint32_t h) {
+                const int model = r16(veh + 0x22u);
+                if (budget <= 0 || g_ours.count(veh) || g_localCars.count(veh) || puppet::isPlayerEntity(veh) || isTrain(model) || playerIn(veh, cj, p2))
+                    return;
+                const uint32_t drv = r32(veh + kVehDriver);
+                if ((drv && g_ours.count(drv)) || (wanted && (emergencyCar(model) || (inRam(drv) && emergencyPed(r16(drv + 0x22u))))))
+                    return;
+                --budget, ++g_cleared;
+                script::call(0x00A6, {Arg::integer((int32_t)h)}, [](const script::Result &) {});
+            });
+            walk(::gtasa::addr::kPedPoolPtr, kPedSize, [&](uint32_t ped, uint32_t h) {
+                if (budget <= 0 || ped == cj || ped == p2 || g_ours.count(ped) || vehicleOf(ped) || puppet::isPlayerEntity(ped) ||
+                    (wanted && emergencyPed(r16(ped + 0x22u))))
+                    return;
+                --budget, ++g_cleared;
+                script::call(0x009B, {Arg::integer((int32_t)h)}, [](const script::Result &) {});
+            });
+        }
+
+        // what other games did to ours
+        void applyHits(const std::vector<Hit> &hits, uint32_t cj)
+        {
+            const uint32_t p2 = r32(::gtasa::addr::kPlayersPed + 0x1BCu);
+            for (const Hit &h : hits)
+            {
+                const uint32_t e = entOf(h.kind, h.id);
+                if (!e || g_ours.count(e))
+                    continue;
+                ++g_hitsApplied;
+                if (h.take && h.kind == 1)
+                {
+                    if (playerIn(e, cj, p2))
+                        continue;
+                    ++g_taken;
+                    for (uint32_t i = 0; i < 4; ++i) // its people go with it
+                        if (const uint32_t o = r32(e + kVehDriver + 4u * i))
+                            if (const uint32_t oh = handle(::gtasa::addr::kPedPoolPtr, kPedSize, o))
+                                script::call(0x009B, {Arg::integer((int32_t)oh)}, [](const script::Result &) {});
+                    script::call(0x00A6, {Arg::integer((int32_t)h.id)}, [](const script::Result &) {});
+                    continue;
+                }
+                const float cur = healthOf(h.kind, e);
+                if (h.health >= cur)
+                    continue;
+                if (h.kind == 0 && h.health <= 0)
+                    killPed(h.id);
+                else
+                    wf(e + (h.kind == 1 ? kVehHealth : kPedHealth), (float)h.health);
+            }
+        }
+
+        void dropAll()
+        {
+            for (auto &c : g_copies)
+                if (!c.second->making)
+                    deleteCopy(*c.second);
+            g_copies.clear();
+            g_ours.clear();
+        }
+
+        void frame()
+        {
+            ++g_frame;
+            bool online;
+            int myId;
+            std::vector<Player> others;
+            std::vector<Hit> hitsIn;
+            std::map<uint32_t, Heard> heard;
+            Rec clock{};
+            {
+                std::lock_guard<std::mutex> lock(g_mu);
+                online = g_online, myId = g_myId, others = g_others;
+                hitsIn.swap(g_hitsIn);
+                const auto now = Clock::now();
+                for (auto it = g_heard.begin(); it != g_heard.end();)
+                    it = now - it->second.at > std::chrono::milliseconds(1500) ? g_heard.erase(it) : std::next(it);
+                heard = g_heard;
+                if (g_clockNew)
+                    clock = g_clock, g_clockNew = false;
+            }
+            if (!online || myId < 0)
+            {
+                if (g_authority != -1 || !g_copies.empty()) // left the game: the world is this game's own again
+                {
+                    g_authority = -1;
+                    population::setOnlineSuppressed(false);
+                    dropAll();
+                }
+                return;
+            }
+            const uint32_t cj = r32(::gtasa::addr::kPlayersPed);
+            if (!inRam(cj))
+                return;
+            const uint32_t cp = posAddr(cj);
+            const float me[3] = {rf(cp), rf(cp + 4), rf(cp + 8)};
+            if (const uint32_t v = vehicleOf(cj))
+            {
+                if (g_localCars.size() > 16)
+                    g_localCars.clear();
+                if (!g_ours.count(v))
+                    g_localCars.insert(v);
+            }
+            // the host's time of day and weather: one sky for everyone
+            if (clock.kind == 2 && myId != 0)
+            {
+                const int mine = ram()[::gtasa::addr::kClockHours] * 60 + ram()[::gtasa::addr::kClockMinutes];
+                int d = std::abs(mine - clock.model);
+                d = std::min(d, 1440 - d);
+                if (d > 2)
+                    wram()[::gtasa::addr::kClockHours] = (uint8_t)(clock.model / 60), wram()[::gtasa::addr::kClockMinutes] = (uint8_t)(clock.model % 60);
+                const int16_t w[3] = {clock.driverModel, clock.fwd[0], clock.fwd[1]};
+                const uint32_t at[3] = {::gtasa::addr::kOldWeather, ::gtasa::addr::kNewWeather, ::gtasa::addr::kForcedWeather};
+                for (int i = 0; i < 3; ++i)
+                    if (r16(at[i]) != w[i])
+                        std::memcpy(wram() + at[i], &w[i], 2);
+            }
+            // whose streets: the lowest id near us, when lower than ours
+            int authority = -1;
+            for (const Player &p : others)
+            {
+                const float dx = p.x - me[0], dy = p.y - me[1];
+                if (p.id < myId && dx * dx + dy * dy < kShareRange * kShareRange && (authority < 0 || p.id < authority))
+                    authority = p.id;
+            }
+            if (authority != g_authority)
+            {
+                g_authority = authority;
+                population::setOnlineSuppressed(authority >= 0);
+            }
+            if (authority >= 0 && g_frame % 15 == 0)
+                clearLocal(cj);
+            applyHits(hitsIn, cj);
+            if (g_frame % 3 == 0)
+                collectOwn(cj, myId == 0);
+            // which of the others' to show: the streets' owner's all, everyone's police and crews
+            auto wanted = [&](const Heard &h) {
+                if (h.owner != authority && !emergency(h.rec))
+                    return false;
+                const float dx = h.rec.pos[0] - me[0], dy = h.rec.pos[1] - me[1];
+                return dx * dx + dy * dy < kCopyRange * kCopyRange;
+            };
+            for (auto it = g_copies.begin(); it != g_copies.end();)
+            {
+                Copy &c = *it->second;
+                if (c.making)
+                {
+                    ++it;
+                    continue;
+                }
+                const auto h = heard.find(it->first);
+                const bool drop = c.failed || h == heard.end() || h->second.rec.kind != c.kind || h->second.rec.model != c.model || !wanted(h->second);
+                const uint32_t e = c.handle ? entOf(c.kind, c.handle) : 0u;
+                if (!c.released && c.kind == 1 && e && vehicleOf(cj) == e) // got in: ours from now on; the owner removes its own
+                {
+                    c.released = true;
+                    g_ours.erase(e);
+                    if (c.driverHandle)
+                        if (const uint32_t de = pedOf(c.driverHandle))
+                            g_ours.erase(de);
+                    g_localCars.insert(e);
+                    sendHit(c, 0, true);
+                }
+                if (c.released || drop || !e)
+                {
+                    if (e && !c.released)
+                        g_ours.erase(e);
+                    if (!c.released)
+                        deleteCopy(c);
+                    it = g_copies.erase(it);
+                    continue;
+                }
+                steer(c, h->second);
+                ++it;
+            }
+            // new copies, nearest first
+            std::vector<std::pair<float, uint32_t>> todo;
+            for (auto &h : heard)
+                if (!g_copies.count(h.first) && wanted(h.second))
+                {
+                    const float dx = h.second.rec.pos[0] - me[0], dy = h.second.rec.pos[1] - me[1];
+                    todo.push_back({dx * dx + dy * dy, h.first});
+                }
+            std::sort(todo.begin(), todo.end());
+            for (auto &t : todo)
+            {
+                if (g_creating >= kMaxCreating)
+                    break;
+                const Heard &h = heard[t.second];
+                auto c = std::make_shared<Copy>();
+                c->owner = h.owner, c->id = h.rec.id, c->kind = h.rec.kind, c->model = h.rec.model;
+                g_copies[t.second] = c;
+                makeCopy(h.rec, c);
+            }
+        }
+
+        std::string describe()
+        {
+            size_t snap, heard;
+            int myId;
+            {
+                std::lock_guard<std::mutex> lock(g_mu);
+                snap = g_snapshot.size(), heard = g_heard.size(), myId = g_myId;
+            }
+            int peds = 0, cars = 0, making = 0;
+            for (auto &c : g_copies)
+                (c.second->kind ? cars : peds) += c.second->handle ? 1 : 0, making += c.second->making;
+            char buf[400];
+            std::snprintf(buf, sizeof buf,
+                          "ok me=%d streets=%d suppressed=%d shared=%zu heard=%zu copies peds=%d cars=%d making=%d made=%u removed=%u cleared=%u snaps=%u hits sent=%u applied=%u taken=%u",
+                          myId, g_authority, population::onlineSuppressed() ? 1 : 0, snap, heard, peds, cars, making, g_made, g_removed, g_cleared, g_snaps, g_hitsSent,
+                          g_hitsApplied, g_taken);
+            return buf;
+        }
+    }
+
+    void setPlayers(bool online, int myId, const std::vector<Player> &others)
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        g_online = online, g_myId = myId, g_others = others;
+        if (!online)
+            g_heard.clear(), g_snapshot.clear(), g_hitsOut.clear(), g_hitsIn.clear();
+    }
+
+    void snapshot(std::vector<Rec> &out)
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        out = g_snapshot;
+    }
+
+    void received(int owner, const Rec *recs, size_t n)
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        const auto now = Clock::now();
+        for (size_t i = 0; i < n; ++i)
+            if (recs[i].kind == 2)
+            {
+                if (owner == 0)
+                    g_clock = recs[i], g_clockNew = true;
+            }
+            else
+                g_heard[(uint32_t)owner << 16 | recs[i].id] = Heard{recs[i], owner, now};
+    }
+
+    void takeHits(std::vector<Hit> &out)
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        out.swap(g_hitsOut);
+        g_hitsOut.clear();
+    }
+
+    void hitReceived(const Hit &h)
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        if (g_hitsIn.size() < 256)
+            g_hitsIn.push_back(h);
+    }
+
+    void install()
+    {
+        trainer::addFrameCallback(frame);
+        ps2control::addCommand("networld", [](const std::string &, ps2control::Reply reply) {
+            if (!trainer::postGuest([reply](uint32_t, uint32_t, int) { // on the game thread: the copies are its
+                    reply(describe());
+                    return trainer::GuestStep{};
+                }))
+                reply("error the game is not ready");
+        });
+    }
+}

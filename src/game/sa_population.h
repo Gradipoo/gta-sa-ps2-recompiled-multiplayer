@@ -16,6 +16,9 @@ namespace gtasa::population
     void setPedDensityPercent(int percent);
     void setCarDensityPercent(int percent);
     void setSpawnDistancePercent(int percent);
+    // online co-op: while true no traffic, pedestrians or parked cars are made here (a joiner near the host shows the host's)
+    void setOnlineSuppressed(bool on);
+    bool onlineSuppressed();
 
     constexpr int kMinDensity = 25;
     constexpr int kMaxDensity = 300;

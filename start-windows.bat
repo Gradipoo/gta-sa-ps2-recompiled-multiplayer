@@ -19,7 +19,7 @@ set "RC=%errorlevel%"
 if "%RC%"=="0" exit /b 0
 echo.
 echo Setup stopped (exit code %RC%). The lines above say why.
-echo If you report it, include a screenshot or a copy of this window: github.com/batinium/gta-sa-ps2-recompiled/issues
+echo If you report it, include a screenshot or a copy of this window: github.com/Gradipoo/gta-sa-ps2-recompiled-multiplayer/issues
 pause
 exit /b %RC%
 

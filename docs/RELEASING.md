@@ -194,6 +194,14 @@ Zip `build/launcher-dist/`. Run `GTASALauncher --self-test` from the unzipped co
 on the copy of the source too). The Windows exe is not code signed here, so SmartScreen will warn; say so in the release
 notes. Do section 7 on each package before it is published.
 
+**Windows on GitHub Actions.** `.github/workflows/windows-launcher.yml` does the Windows half of this on GitHub's
+Windows machines for every push to `main`, every pull request and every `v*` tag: the same `tools/build.py --launcher
+--bundle-source --no-docs`, a check that the bundle holds the exe, `source/` and no disc files or generated code, a
+Windows compile of the online co-op files (`src/game/sa_net.cpp`, `sa_portmap.cpp`, `sa_coopprofile.cpp`,
+`sa_networld.cpp`, `sa_puppet.cpp`: the game cannot be linked without a disc), then
+`GTASALauncher-windows-<version>.zip` and its `.sha256` as the run's artifact. For a tag it also attaches both to a
+**draft** release of that tag; publishing it, and the self-test and section 7 on a clean machine, stay manual.
+
 ## 5. Android
 
 ```sh

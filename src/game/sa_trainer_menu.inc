@@ -53,7 +53,8 @@
             Coop,   // [sa] two-player mode (sa_coop.h)
             Experimental, // [sa] Experimental page (sa_trainer_quest.inc); arg = quest::Page
             Mods,         // [sa] unified menu: the Mods tab (sa_menu_tabs.cpp); arg = menu::ModsPage
-            Cleo          // [sa] unified menu: the CLEO tab
+            Cleo,         // [sa] unified menu: the CLEO tab
+            Online        // [sa] online co-op: host, join by code, join on this network (sa_net.h)
         };
         struct Level
         {
@@ -163,6 +164,7 @@
             case Lv::Experimental: return quest::pageTitle(l.arg);
             case Lv::Mods: return menu::modsTitle(l.arg);
             case Lv::Cleo: return "CLEO scripts";
+            case Lv::Online: return "Play online";
             }
             return "";
         }
@@ -240,6 +242,7 @@
                    : tab == "world"        ? Lv::World
                    : tab == "teleport"     ? Lv::Teleport
                    : tab == "coop"         ? Lv::Coop
+                   : tab == "online"       ? Lv::Online
                    : tab == "experimental" ? Lv::Experimental
                    : tab == "mods"         ? Lv::Mods
                    : tab == "cleo"         ? Lv::Cleo
@@ -281,6 +284,7 @@
             add("world", "World", "Game", "Time, weather, pedestrians, the free camera, the game's own cheats and the status readout.", "", TabKind::Page, nullptr);
             add("teleport", "Teleport", "Game", "Go to a saved place, a city or interior, or the map marker. Save where you are.", "", TabKind::Page, nullptr);
             add("coop", "Two players", "Game", "A second player on the second controller: start, end and the controller mode.", "", TabKind::Page, nullptr);
+            add("online", "Play online", "Game", "Play with up to 9 friends over the internet: host and share your code, or type a friend's code.", "", TabKind::Page, nullptr);
             add("experimental", "Experimental", "Game", "Risky tools: replay a story mission. A backup of your saves is made first.", "", TabKind::Page, [] { return quest::enabled(); });
             add("mods", "Mods", "Add-ons", "The mods folder: switch mods on and off, install, reload, see conflicts and the load order.", "", TabKind::Page,
                 [] { return modmgr::available(); });
@@ -307,6 +311,26 @@
                     x.key = toolkeys::toolKeyLabel(toolkeys::Tool::Report);
             }
             ui::unified::setTabs(std::move(t));
+        }
+
+        // [sa] Play online: the friend's code being typed (XXXXX-XXXXX)
+        std::string g_netCode;
+        void netCodeType(char c)
+        {
+            if (g_netCode.size() >= 11)
+                return;
+            if (g_netCode.size() == 5)
+                g_netCode += '-';
+            g_netCode += c;
+        }
+        void netCodeStep(int dir)
+        {
+            static const char kAbc[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+            if (g_netCode.empty() || g_netCode.back() == '-')
+                g_netCode += 'A';
+            const char *at = std::strchr(kAbc, g_netCode.back());
+            const int i = at ? (int)(at - kAbc) : 0;
+            g_netCode.back() = kAbc[(i + dir + 32) % 32];
         }
 
         Row sub(const char *label, Lv id, int arg = 0)
@@ -681,6 +705,90 @@
                 rows.push_back(info("Clock", fmt<256>("%02d:%02d", s.hh, s.mm)));
                 rows.push_back(info("Two players", coop::modeShort() + (coop::playerTwoActive() ? ", P2 on" : ""))); // [sa]
                 break;
+            case Lv::Online: // [sa] online co-op (sa_net.h): one button to host, a code to join, games on this network found by themselves
+            {
+                const net::Status st = net::status();
+                if (!st.running)
+                {
+                    const auto &chars = puppet::characters();
+                    const std::string saved = coopprofile::summary();
+                    if (!saved.empty())
+                    {
+                        Row me = info("Your character", saved);
+                        me.help = "Saved on this computer and loaded whoever hosts: your look, money, weapons and skills.";
+                        rows.push_back(std::move(me));
+                    }
+                    Row look = info(saved.empty() ? "Starting look" : "New character's look", chars[(size_t)net::character()].name);
+                    look.kind = Row::Adjust;
+                    look.left = [] { net::setCharacter((net::character() + (int)puppet::characters().size() - 1) % (int)puppet::characters().size()); };
+                    look.right = [] { net::setCharacter((net::character() + 1) % (int)puppet::characters().size()); };
+                    look.enter = look.right;
+                    look.tapApply = false;
+                    look.help = "Your CJ's body, hair and build when the game starts. Barbers, clothes shops, the gym and food change them later as usual.";
+                    if (!saved.empty())
+                    {
+                        Row fresh = action("Start a new character", [] { coopprofile::newCharacter(); toast("Your next online game starts a new character (the old one is kept in the coop folder)", true, 5.0f); });
+                        fresh.help = "Your next online game starts from the look above instead of your saved character. The old one is kept.";
+                        rows.push_back(std::move(look));
+                        rows.push_back(std::move(fresh));
+                    }
+                    else
+                        rows.push_back(std::move(look));
+                    Row hostRow = action("Host a game", [] { toast(net::host().substr(3), true, 5.0f); });
+                    hostRow.help = "Starts a game others can join. Your code appears here in a few seconds; send it to your friends.";
+                    rows.push_back(std::move(hostRow));
+                    Row code = info("Friend's code", g_netCode.empty() ? "type or paste it" : g_netCode);
+                    code.kind = Row::Adjust;
+                    code.tapApply = false;
+                    // controller: Left / Right change the last letter, Enter starts the next one (the keyboard types it)
+                    code.left = [] { netCodeStep(-1); };
+                    code.right = [] { netCodeStep(+1); };
+                    code.enter = [] { if (g_netCode.size() < 11) g_netCode += g_netCode.size() == 5 ? "-A" : "A"; };
+                    code.help = "Type the code your friend sent (letters and numbers, like ABCDE-FGH23). Backspace deletes. With a controller: Left / Right pick the letter, Cross adds the next one.";
+                    rows.push_back(std::move(code));
+                    rows.push_back(action("Paste code", [] {
+                        const char *t = ImGui::GetClipboardText();
+                        g_netCode.clear();
+                        for (const char *c = t ? t : ""; *c && g_netCode.size() < 11; ++c)
+                            if (std::isalnum((unsigned char)*c))
+                            {
+                                if (g_netCode.size() == 5)
+                                    g_netCode += '-';
+                                g_netCode += (char)std::toupper((unsigned char)*c);
+                            }
+                    }));
+                    Row join = action("Join with this code", [] {
+                        const std::string r = net::joinCode(g_netCode);
+                        toast(r.rfind("ok", 0) == 0 ? "Joining..." : r.substr(6), true, 5.0f);
+                    });
+                    rows.push_back(std::move(join));
+                    Row local = action("Join a game on my network", [] { net::joinLocal(); toast("Looking for a game on your network...", true, 4.0f); });
+                    local.help = "For friends in the same house: finds their game without a code.";
+                    rows.push_back(std::move(local));
+                }
+                else
+                {
+                    // a short word on the row; the whole sentence in the description panel
+                    const bool noInternet = st.note.find("router") != std::string::npos && st.code.empty() && st.note.find("opening") == std::string::npos;
+                    Row status = info("Status", st.joined && !st.hosting ? "connected"
+                                                : st.hosting ? (!st.code.empty() ? "open to friends" : noInternet ? "your network only" : "opening the router...")
+                                                             : "looking for the game...");
+                    status.help = st.note;
+                    rows.push_back(std::move(status));
+                    if (st.hosting)
+                    {
+                        rows.push_back(info("Your code", st.code.empty() ? "getting it..." : st.code));
+                        if (!st.code.empty())
+                        {
+                            const std::string c = st.code;
+                            rows.push_back(action("Copy code", [c] { ImGui::SetClipboardText(c.c_str()); toast("Code copied", true); }));
+                        }
+                    }
+                    rows.push_back(info("Players", std::to_string(st.others + (st.joined || st.hosting ? 1 : 0)) + " of 10"));
+                    rows.push_back(action(st.hosting ? "End the game" : "Leave the game", [] { net::leave(); }));
+                }
+                break;
+            }
             case Lv::Coop: // [sa] two-player mode: start / end without the red marker, the controller mode (sa_coop.h)
             {
                 rows.push_back(info("Pads", coop::padsText()));
@@ -1803,6 +1911,22 @@
                     lv->sel = firstRowAfterChip(*lv, rows);
                     g_follow = true;
                     clampSel();
+                }
+            }
+            // [sa] Play online: the keyboard types the friend's code on its row
+            if (lv->id == Lv::Online && n && lv->sel < n && rows[static_cast<size_t>(lv->sel)].label == "Friend's code")
+            {
+                for (int k = platform::KEY_A; k <= platform::KEY_Z; ++k)
+                    if (g_keys.edge(k))
+                        netCodeType((char)('A' + (k - platform::KEY_A)));
+                for (int k = platform::KEY_ZERO; k <= platform::KEY_NINE; ++k)
+                    if (g_keys.edge(k))
+                        netCodeType((char)('0' + (k - platform::KEY_ZERO)));
+                if (g_keys.edge(platform::KEY_BACKSPACE) && !g_netCode.empty())
+                {
+                    g_netCode.pop_back();
+                    if (!g_netCode.empty() && g_netCode.back() == '-')
+                        g_netCode.pop_back();
                 }
             }
             if (n && lv->sel < n)

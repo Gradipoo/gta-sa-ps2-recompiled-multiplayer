@@ -402,8 +402,21 @@ namespace gtasa::population
             applyGen();
             g_origVisCam(rdram, ctx, runtime);
         }
+        std::atomic<bool> g_onlineOff{false};
+        std::atomic<uint32_t> g_onlineSkipped{0};
+        bool skipOnline(R5900Context *ctx) // online co-op joiner: the host's world stands in for this one
+        {
+            if (!g_onlineOff.load(std::memory_order_relaxed))
+                return false;
+            g_onlineSkipped.fetch_add(1, std::memory_order_relaxed);
+            SET_GPR_U32(ctx, 2, 0u);
+            ctx->pc = GPR_U32(ctx, 31);
+            return true;
+        }
         PS2_GUEST_CC void carGenHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
+            if (skipOnline(ctx))
+                return;
             applyGen();
             g_origCarGen(rdram, ctx, runtime);
         }
@@ -412,6 +425,8 @@ namespace gtasa::population
         PS2_GUEST_CC void addPopHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             g_addPopCalls.fetch_add(1, std::memory_order_relaxed);
+            if (skipOnline(ctx))
+                return;
             // fps-independent: one call per 1/30 s of game time; [sa] at a raised ped density (SA_PED_TRIES=0: no) one per 1/30 s / density,
             // at most one per frame: AddToPopulation places at most one ped (or group) per call and most calls place none
             const float pedTries = g_pedTries ? std::max(1.0f, factor(g_pedPct, kMinDensity, kMaxDensity)) : 1.0f;
@@ -480,6 +495,8 @@ namespace gtasa::population
         PS2_GUEST_CC void genCarHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             g_genCarCalls.fetch_add(1, std::memory_order_relaxed);
+            if (skipOnline(ctx))
+                return;
             if (!spawn::timeGate(1))
             {
                 ctx->pc = GPR_U32(ctx, 31);
@@ -678,6 +695,9 @@ namespace gtasa::population
         addDensityCommand();
         addPopwatchCommand();
     }
+
+    void setOnlineSuppressed(bool on) { g_onlineOff.store(on); }
+    bool onlineSuppressed() { return g_onlineOff.load(); }
 
     void registerSettings()
     {

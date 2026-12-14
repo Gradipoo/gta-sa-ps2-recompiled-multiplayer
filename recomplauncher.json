@@ -2,7 +2,7 @@
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
   "name": "GTA San Andreas PS2 Recompiled",
-  "repo": "batinium/gta-sa-ps2-recompiled",
+  "repo": "Gradipoo/gta-sa-ps2-recompiled-multiplayer",
   "inputs": [
     {
       "id": "game",
