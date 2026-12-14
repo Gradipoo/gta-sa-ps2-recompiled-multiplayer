@@ -4,10 +4,11 @@
 #include "game/sa_networld.h"
 #include "game/sa_portmap.h"
 #include "game/sa_puppet.h"
-#include "game/sa_script.h"
+#include "game/sa_trainer.h"
 
 #include "runtime/ps2_control.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -47,10 +48,11 @@ namespace gtasa::net
     namespace
     {
         using puppet::kClothesDescSize;
-        using script::Arg;
         using Clock = std::chrono::steady_clock;
 
         constexpr uint32_t kMagic = 0x4F435341u; // "ASCO"
+        constexpr uint32_t kRadioSettingsSize = 0x38; // the game radio's settings (see "car radio")
+        std::atomic<int> g_radioLead{250};             // ms added to the play time asked for: the radio starts it about this late (net radiolead)
         constexpr uint8_t kVersion = 5; // 2: cars, 3: the shared world, 4: everyone's world, hits, 5: car radio
         constexpr int kMaxPlayers = 10;          // the host is player 0
         constexpr uint16_t kDefaultPort = 7780;
@@ -96,9 +98,10 @@ namespace gtasa::net
             uint8_t colours[4];
             uint8_t driver;   // 1: driving; 0: a passenger of driverId's car
             int8_t driverId;  // passenger: the player driving (-1: someone not playing)
-            int8_t radio;     // driver: the station playing (GET_RADIO_CHANNEL); -1: not known yet
+            uint8_t radioValid; // driver: radio holds the radio's active settings
             uint8_t reserved;
             float rot[9], pos[3], move[3], turn[3], health;
+            uint8_t radio[kRadioSettingsSize]; // the driver's radio: what plays and where (see "car radio")
         };
         struct LookMsg
         {
@@ -120,6 +123,7 @@ namespace gtasa::net
             bool hasLook = false;
             CarMsg car{};
             bool hasCar = false;
+            Clock::time_point carHeard;
             uint32_t lookApplied = 0;
             int puppet = -1;          // puppet index once spawned
             bool spawning = false;
@@ -213,51 +217,139 @@ namespace gtasa::net
             return fnv(c, kClothesDescSize, fnv((const uint8_t *)&s.character, sizeof s.character)) | 1u;
         }
 
-        // apply what is known about each remote player to its puppet (called from the network thread; the puppet functions
-        // queue game-thread work themselves)
-        // [coop] car radio: the driver's station plays in every passenger's game. The station is the game's
-        // (GET_RADIO_CHANNEL 051E / SET_RADIO_CHANNEL 041E, script commands: queued onto the game thread); read 4 times a
-        // second. A passenger whose station differs from the driver's is tuned to it. The game tunes with a short delay
-        // (the station reads the old value until then) and a second SET_RADIO_CHANNEL restarts it, so a station asked for
-        // is not asked again for 3 s unless the driver moves on to another one.
-        std::atomic<int> g_radio{-1};       // this game's station (-1: not read yet)
-        std::atomic<int> g_radioSets{0};    // diagnostics: times a passenger was tuned to the driver's station
-        Clock::time_point g_radioRead{}, g_radioSet{};
-        int g_radioAsked = -1;              // the station last asked for (net thread)
+        // [coop] car radio: every passenger hears what the driver hears: the same station, the same song, at the same point.
+        // The game's radio (CAERadioTrackManager, 0x881940) keeps the settings it plays (active, +0xBC) and the ones a tune
+        // asks for (requested, +0x84), 0x38 bytes each: the queue of 5 track ids, the current and previous track, the play
+        // time in the current track (ms), its length, flags, the station, the bass setting and the track types. A tune
+        // (StartRadio 0x564FC0: this, station, bass, 0) fills the requested settings with a queue it picks and a random
+        // start point; the radio then starts them. The driver's game sends its active settings with the car; a passenger's
+        // game whose station, track or play time (more than 1.5 s off) differs runs StartRadio itself and then replaces
+        // the requested settings with the driver's, the play time moved on by the time since they were read. The queue
+        // comes along, so the next songs match too. StartRadio ignores a tune to the station already playing, so the
+        // active station is cleared for that call. Guest RAM is read and written on the game thread (a frame callback
+        // and a guest call).
+        constexpr uint32_t kRadio = 0x881940;           // CAERadioTrackManager (the one instance)
+        constexpr uint32_t kFnStartRadio = 0x564FC0;    // (this, int8 station, int8 bass, 0)
+        constexpr uint32_t kRadioRequested = 0x84, kRadioActive = 0xBC;
+        constexpr uint32_t kSetCurrent = 0x14, kSetPlayTime = 0x1C, kSetStation = 0x25, kSetBass = 0x26;
+        constexpr int kRadioSlackMs = 1000;             // closer than this: left alone (a restart is a hiccup)
+        constexpr int kRadioTriesPerTrack = 4;          // restarts for one song of the driver's; then it is left as it is
+        constexpr int kRadioRetryMs = 3000;             // after a restart: the radio needs this long to start the track
 
-        void readRadio(Clock::time_point now)
+        struct RadioFollow
         {
-            if (now - g_radioRead < std::chrono::milliseconds(250))
+            bool on = false;
+            uint8_t set[kRadioSettingsSize] = {};
+            Clock::time_point read;                     // when the driver's game read them (approximately: when they arrived)
+        };
+        std::mutex g_radioMu;
+        RadioFollow g_radioFollow;                      // a passenger: the driver's settings (g_radioMu)
+        uint8_t g_radioMine[kRadioSettingsSize] = {};   // this game's active settings, read each frame (g_radioMu)
+        bool g_radioMineValid = false;
+        std::atomic<bool> g_radioBusy{false};
+        Clock::time_point g_radioRestart{};             // game thread
+        std::atomic<int> g_radioSets{0};                // diagnostics: restarts to follow the driver
+        std::atomic<int> g_radioOff{0};                 // diagnostics: last difference in ms when checked
+        bool g_radioLearn = false;                      // game thread: the first check after a restart corrects the lead
+        int64_t g_radioTriesFor = -1;                   // game thread: the driver's station and song the tries are for
+        int g_radioTries = 0;
+
+        int32_t setI32(const uint8_t *set, uint32_t off) { int32_t v; std::memcpy(&v, set + off, 4); return v; }
+
+        void radioFrame()
+        {
+            uint8_t *rd = trainer::guestRam();
+            if (!rd)
                 return;
-            g_radioRead = now;
-            script::call(0x051E, {Arg::out()}, [](const script::Result &r) {
-                if (r.ok && !r.out.empty())
-                    g_radio.store(r.out[0].asInt(), std::memory_order_relaxed);
+            uint8_t mine[kRadioSettingsSize];
+            std::memcpy(mine, rd + kRadio + kRadioActive, kRadioSettingsSize);
+            RadioFollow f;
+            {
+                std::lock_guard<std::mutex> lock(g_radioMu);
+                std::memcpy(g_radioMine, mine, kRadioSettingsSize), g_radioMineValid = true;
+                f = g_radioFollow;
+            }
+            const Clock::time_point now = Clock::now();
+            if (!f.on || g_radioBusy.load() || now - g_radioRestart < std::chrono::milliseconds(kRadioRetryMs))
+                return;
+            const int32_t age = (int32_t)std::chrono::duration_cast<std::chrono::milliseconds>(now - f.read).count();
+            const int32_t want = setI32(f.set, kSetPlayTime) + age, have = setI32(mine, kSetPlayTime);
+            const bool sameTrack = mine[kSetStation] == f.set[kSetStation] && setI32(mine, kSetCurrent) == setI32(f.set, kSetCurrent);
+            g_radioOff.store(sameTrack ? have - want : 999999);
+            if (sameTrack && have < 0)
+                return; // the track has not started yet
+            // The radio starts a track some time after it is asked to (the stream is read from the disc: 0.2 to 1.5 s seen);
+            // the first check after a restart says how late it was, and the next restart asks further on by
+            // (half of it, and not from a reading over 3 s off: the stream may still have been settling)
+            if (sameTrack && g_radioLearn && std::abs(have - want) < 3000)
+                g_radioLead.store(std::clamp(g_radioLead.load() - (have - want) / 2, 0, 4000));
+            g_radioLearn = false;
+            if (sameTrack && std::abs(have - want) <= kRadioSlackMs)
+                return;
+            const int64_t song = ((int64_t)f.set[kSetStation] << 32) | (uint32_t)setI32(f.set, kSetCurrent);
+            if (song != g_radioTriesFor)
+                g_radioTriesFor = song, g_radioTries = 0;
+            if (sameTrack && g_radioTries >= kRadioTriesPerTrack)
+                return; // the same song, a little off: better than another hiccup
+            ++g_radioTries;
+            g_radioRestart = now, g_radioLearn = true;
+            g_radioBusy.store(true);
+            const bool queued = trainer::postGuest([f](uint32_t, uint32_t, int stage) {
+                trainer::GuestStep gs;
+                uint8_t *rd = trainer::guestRam();
+                if (stage == 0)
+                {
+                    const int8_t station = (int8_t)f.set[kSetStation], bass = (int8_t)rd[kRadio + kRadioActive + kSetBass];
+                    rd[kRadio + kRadioActive + kSetStation] = 0xFF; // else a tune to the station playing is ignored
+                    gs.done = false, gs.addr = kFnStartRadio;
+                    gs.a[0] = kRadio, gs.a[1] = (uint32_t)(int32_t)station, gs.a[2] = (uint32_t)(int32_t)bass, gs.a[3] = 0;
+                    return gs;
+                }
+                uint8_t set[kRadioSettingsSize];
+                std::memcpy(set, f.set, kRadioSettingsSize);
+                const int32_t age = (int32_t)std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - f.read).count();
+                const int32_t t = setI32(f.set, kSetPlayTime) + age + g_radioLead.load();
+                std::memcpy(set + kSetPlayTime, &t, 4);
+                std::memcpy(rd + kRadio + kRadioRequested, set, kRadioSettingsSize);
+                g_radioSets.fetch_add(1);
+                g_radioBusy.store(false);
+                return gs;
             });
+            if (!queued)
+                g_radioBusy.store(false);
         }
 
-        // me: a passenger of a car a puppet drives; tune to that player's station
+        // network thread: me a passenger of a car a puppet drives: follow that player's radio
         void followRadio(const puppet::LocalState &me, Clock::time_point now)
         {
-            if (!me.inVehicle || me.car.driver || me.car.driverPuppet < 0)
-                return;
-            for (int id = 0; id < kMaxPlayers; ++id)
-            {
-                const Remote &r = g_remotes[id];
-                if (id == g_myId || !r.active || r.puppet != me.car.driverPuppet || !r.hasCar || !r.car.driver || r.car.radio < 0)
-                    continue;
-                const int want = r.car.radio, have = g_radio.load(std::memory_order_relaxed);
-                if (have < 0 || have == want || (want == g_radioAsked && now - g_radioSet < std::chrono::seconds(3)))
-                    return;
-                g_radioSet = now, g_radioAsked = want;
-                script::call(0x041E, {Arg::integer(want)}, [](const script::Result &r) {
-                    if (r.ok)
-                        g_radioSets.fetch_add(1, std::memory_order_relaxed);
-                });
-                return;
-            }
+            RadioFollow f;
+            if (me.inVehicle && !me.car.driver && me.car.driverPuppet >= 0)
+                for (int id = 0; id < kMaxPlayers; ++id)
+                {
+                    const Remote &r = g_remotes[id];
+                    if (id != g_myId && r.active && r.puppet == me.car.driverPuppet && r.hasCar && r.car.driver && r.car.radioValid
+                        && now - r.carHeard < std::chrono::seconds(2))
+                    {
+                        f.on = true, f.read = r.carHeard;
+                        std::memcpy(f.set, r.car.radio, kRadioSettingsSize);
+                        break;
+                    }
+                }
+            std::lock_guard<std::mutex> lock(g_radioMu);
+            g_radioFollow = f;
         }
 
+        // network thread: the driver's own settings for the car message (false: not read yet)
+        bool myRadio(uint8_t out[kRadioSettingsSize])
+        {
+            std::lock_guard<std::mutex> lock(g_radioMu);
+            if (g_radioMineValid)
+                std::memcpy(out, g_radioMine, kRadioSettingsSize);
+            return g_radioMineValid;
+        }
+
+        // apply what is known about each remote player to its puppet (called from the network thread; the puppet functions
+        // queue game-thread work themselves)
         void applyRemotes()
         {
             for (int id = 0; id < kMaxPlayers; ++id)
@@ -415,7 +507,7 @@ namespace gtasa::net
                     else if (h.type == kLook && n == (int)sizeof(LookMsg))
                         std::memcpy(&r.look, buf, sizeof(LookMsg)), r.hasLook = true, ++r.looks;
                     else if (h.type == kCar && n == (int)sizeof(CarMsg))
-                        std::memcpy(&r.car, buf, sizeof(CarMsg)), r.hasCar = true;
+                        std::memcpy(&r.car, buf, sizeof(CarMsg)), r.hasCar = true, r.carHeard = Clock::now();
                     else
                         continue;
                     for (int id = 1; id < kMaxPlayers; ++id)
@@ -482,7 +574,7 @@ namespace gtasa::net
                 else if (h.type == kLook && n == (int)sizeof(LookMsg))
                     std::memcpy(&r.look, buf, sizeof(LookMsg)), r.hasLook = true, ++r.looks;
                 else if (h.type == kCar && n == (int)sizeof(CarMsg))
-                    std::memcpy(&r.car, buf, sizeof(CarMsg)), r.hasCar = true;
+                    std::memcpy(&r.car, buf, sizeof(CarMsg)), r.hasCar = true, r.carHeard = Clock::now();
             }
         }
 
@@ -577,8 +669,7 @@ namespace gtasa::net
                     puppet::LocalState me;
                     if (g_myId >= 0 && puppet::localState(me))
                     {
-                        if (me.inVehicle)
-                            readRadio(t0), followRadio(me, t0);
+                        followRadio(me, t0);
                         StateMsg s{};
                         s.h = header(kState, g_myId);
                         s.seq = ++seq;
@@ -596,7 +687,7 @@ namespace gtasa::net
                             std::memcpy(car.colours, me.car.colours, 4);
                             car.driver = me.car.driver ? 1 : 0;
                             car.driverId = -1;
-                            car.radio = (int8_t)(me.car.driver ? g_radio.load(std::memory_order_relaxed) : -1);
+                            car.radioValid = me.car.driver && myRadio(car.radio) ? 1 : 0;
                             if (!me.car.driver && me.car.driverPuppet >= 0)
                                 for (int id = 0; id < kMaxPlayers; ++id)
                                     if (id != g_myId && g_remotes[id].active && g_remotes[id].puppet == me.car.driverPuppet)
@@ -832,10 +923,17 @@ namespace gtasa::net
     void install()
     {
         // net host [PORT] [CHARACTER] | net join ADDRESS[:PORT] [CHARACTER] | net leave | net status
+        trainer::addFrameCallback(radioFrame);
         ps2control::addCommand("net", [](const std::string &args, ps2control::Reply reply) {
             char verb[16] = {}, a1[128] = {}, a2[32] = {};
             std::sscanf(args.c_str(), "%15s %127s %31s", verb, a1, a2);
             const std::string v = verb;
+            if (v == "radiolead") // net radiolead MS: added to the play time a passenger asks for (the radio's start delay)
+            {
+                if (a1[0])
+                    g_radioLead.store(std::atoi(a1));
+                return reply("ok radiolead=" + std::to_string(g_radioLead.load()));
+            }
             if (v == "host" || v == "join")
             {
                 std::string addr, character;
@@ -891,10 +989,11 @@ namespace gtasa::net
             if (v == "status")
             {
                 std::lock_guard<std::mutex> lock(g_mu);
-                char head[400];
-                std::snprintf(head, sizeof head, "ok %s me=%d code=%s sent=%u received=%u relayed=%u bad=%u radio=%d tuned=%d note=%s", g_status.c_str(), g_myId,
-                              g_code.empty() ? "-" : g_code.c_str(), g_sent, g_received, g_relayed, g_bad, g_radio.load(),
-                              g_radioSets.load(), g_note.c_str());
+                char head[512];
+                std::snprintf(head, sizeof head, "ok %s me=%d code=%s sent=%u received=%u relayed=%u bad=%u radio=%d,%d,%d tuned=%d off=%d lead=%d note=%s", g_status.c_str(), g_myId,
+                              g_code.empty() ? "-" : g_code.c_str(), g_sent, g_received, g_relayed, g_bad, (int8_t)g_radioMine[kSetStation],
+                              setI32(g_radioMine, kSetCurrent), setI32(g_radioMine, kSetPlayTime), g_radioSets.load(), g_radioOff.load(),
+                              g_radioLead.load(), g_note.c_str());
                 std::string out = head;
                 for (int id = 0; id < kMaxPlayers; ++id)
                 {
@@ -906,8 +1005,9 @@ namespace gtasa::net
                                   r.active ? 1 : 0, r.puppet, r.state.x, r.state.y, r.state.z, r.state.inVehicle, r.states, r.looks,
                                   r.hasLook ? r.look.character : -1, r.hasLook ? r.look.lookVersion : 0u, r.lookApplied);
                     out += row;
-                    if (r.hasCar)
-                        std::snprintf(row, sizeof row, " radio=%d", r.car.radio), out += row;
+                    if (r.hasCar && r.car.radioValid)
+                        std::snprintf(row, sizeof row, " radio=%d,%d,%d", (int8_t)r.car.radio[kSetStation], setI32(r.car.radio, kSetCurrent),
+                                      setI32(r.car.radio, kSetPlayTime)), out += row;
                 }
                 return reply(out);
             }
