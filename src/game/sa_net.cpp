@@ -49,7 +49,7 @@ namespace gtasa::net
         using Clock = std::chrono::steady_clock;
 
         constexpr uint32_t kMagic = 0x4F435341u; // "ASCO"
-        constexpr uint8_t kVersion = 3; // 2: cars, 3: the shared world
+        constexpr uint8_t kVersion = 4; // 2: cars, 3: the shared world, 4: everyone's world, hits
         constexpr int kMaxPlayers = 10;          // the host is player 0
         constexpr uint16_t kDefaultPort = 7780;
         constexpr int kTickMs = 33;
@@ -66,7 +66,8 @@ namespace gtasa::net
             kDiscover = 7, // client -> the local network (broadcast): is a game hosted here?
             kHere = 8,     // host -> client: yes; the body is the host's join code (12 bytes, may be empty)
             kCar = 9,      // a player's vehicle while in one (relayed by the host)
-            kWorld = 10,   // host -> clients: its people and cars near it (u8 count, then networld::Rec each)
+            kWorld = 10,   // a game's own people and cars near it (u8 count, then networld::Rec each; relayed by the host)
+            kHit = 11,     // what a game did to a copy, for the owner (networld::Hit; the host forwards it to the owner)
         };
 
 #pragma pack(push, 1)
@@ -343,6 +344,25 @@ namespace gtasa::net
                     }
                     // a client speaks only for itself; the id is the seat, whatever the packet says
                     buf[offsetof(Header, id)] = (uint8_t)cid;
+                    if (h.type == kHit && n == (int)(sizeof(Header) + sizeof(networld::Hit)))
+                    {
+                        networld::Hit hit;
+                        std::memcpy(&hit, buf + sizeof(Header), sizeof hit);
+                        if (hit.owner == 0)
+                            networld::hitReceived(hit);
+                        else if (hit.owner < kMaxPlayers && g_remotes[hit.owner].active)
+                            sendTo(buf, (size_t)n, g_remotes[hit.owner].addr), ++g_relayed;
+                        continue;
+                    }
+                    if (h.type == kWorld && n >= (int)sizeof(Header) + 1)
+                    {
+                        const size_t cnt = std::min<size_t>(buf[sizeof(Header)], (size_t)(n - (int)sizeof(Header) - 1) / sizeof(networld::Rec));
+                        networld::received(cid, reinterpret_cast<const networld::Rec *>(buf + sizeof(Header) + 1), cnt);
+                        for (int id = 1; id < kMaxPlayers; ++id)
+                            if (id != cid && g_remotes[id].active)
+                                sendTo(buf, (size_t)n, g_remotes[id].addr), ++g_relayed;
+                        continue;
+                    }
                     if (h.type == kState && n == (int)sizeof(StateMsg))
                         std::memcpy(&r.state, buf, sizeof(StateMsg)), r.hasState = true, ++r.states;
                     else if (h.type == kLook && n == (int)sizeof(LookMsg))
@@ -389,10 +409,18 @@ namespace gtasa::net
                         r.active = false, r.hasState = false;
                     continue;
                 }
-                if (h.type == kWorld && n >= (int)sizeof(Header) + 1)
+                if (h.type == kWorld && n >= (int)sizeof(Header) + 1 && h.id < kMaxPlayers && h.id != g_myId)
                 {
                     const size_t cnt = std::min<size_t>(buf[sizeof(Header)], (size_t)(n - (int)sizeof(Header) - 1) / sizeof(networld::Rec));
-                    networld::joinerReceived(reinterpret_cast<const networld::Rec *>(buf + sizeof(Header) + 1), cnt);
+                    networld::received(h.id, reinterpret_cast<const networld::Rec *>(buf + sizeof(Header) + 1), cnt);
+                    continue;
+                }
+                if (h.type == kHit && n == (int)(sizeof(Header) + sizeof(networld::Hit)))
+                {
+                    networld::Hit hit;
+                    std::memcpy(&hit, buf + sizeof(Header), sizeof hit);
+                    if (hit.owner == g_myId)
+                        networld::hitReceived(hit);
                     continue;
                 }
                 if (h.id >= kMaxPlayers || h.id == g_myId)
@@ -403,8 +431,6 @@ namespace gtasa::net
                 if (h.type == kState && n == (int)sizeof(StateMsg))
                 {
                     std::memcpy(&r.state, buf, sizeof(StateMsg)), r.hasState = true, ++r.states;
-                    if (h.id == 0) // the host: the shared world is around it
-                        networld::setHostPosition(r.state.x, r.state.y, r.state.z);
                 }
                 else if (h.type == kLook && n == (int)sizeof(LookMsg))
                     std::memcpy(&r.look, buf, sizeof(LookMsg)), r.hasLook = true, ++r.looks;
@@ -426,23 +452,47 @@ namespace gtasa::net
                 {
                     std::lock_guard<std::mutex> lock(g_mu);
                     receive();
-                    // host: its people and cars, ten times a second, in packets of at most 30
-                    if (g_host && t0 - lastWorld >= std::chrono::milliseconds(100))
+                    // the shared world: who is where, this game's own people and cars ten times a second (packets of at
+                    // most 30), and what it did to the others'
+                    {
+                        std::vector<networld::Player> others;
+                        for (int id = 0; id < kMaxPlayers; ++id)
+                            if (id != g_myId && g_remotes[id].active && g_remotes[id].hasState)
+                                others.push_back({id, g_remotes[id].state.x, g_remotes[id].state.y, g_remotes[id].state.z});
+                        networld::setPlayers(true, g_myId, others);
+                        std::vector<networld::Hit> hits;
+                        networld::takeHits(hits);
+                        for (const networld::Hit &hit : hits)
+                        {
+                            uint8_t pkt[sizeof(Header) + sizeof hit];
+                            const Header hh = header(kHit, g_myId < 0 ? 0 : g_myId);
+                            std::memcpy(pkt, &hh, sizeof hh);
+                            std::memcpy(pkt + sizeof hh, &hit, sizeof hit);
+                            if (!g_host)
+                                sendTo(pkt, sizeof pkt, g_hostAddr);
+                            else if (hit.owner > 0 && hit.owner < kMaxPlayers && g_remotes[hit.owner].active)
+                                sendTo(pkt, sizeof pkt, g_remotes[hit.owner].addr);
+                        }
+                    }
+                    if (g_myId >= 0 && t0 - lastWorld >= std::chrono::milliseconds(100))
                     {
                         lastWorld = t0;
-                        networld::hostSnapshot(world);
+                        networld::snapshot(world);
                         constexpr size_t kPer = 30;
                         uint8_t pkt[sizeof(Header) + 1 + kPer * sizeof(networld::Rec)];
                         for (size_t at = 0; at < world.size(); at += kPer)
                         {
                             const size_t cnt = std::min(kPer, world.size() - at);
-                            const Header wh = header(kWorld, 0);
+                            const Header wh = header(kWorld, g_myId);
                             std::memcpy(pkt, &wh, sizeof wh);
                             pkt[sizeof wh] = (uint8_t)cnt;
                             std::memcpy(pkt + sizeof wh + 1, world.data() + at, cnt * sizeof(networld::Rec));
-                            for (int id = 1; id < kMaxPlayers; ++id)
-                                if (g_remotes[id].active)
-                                    sendTo(pkt, sizeof wh + 1 + cnt * sizeof(networld::Rec), g_remotes[id].addr);
+                            if (!g_host)
+                                sendTo(pkt, sizeof wh + 1 + cnt * sizeof(networld::Rec), g_hostAddr);
+                            else
+                                for (int id = 1; id < kMaxPlayers; ++id)
+                                    if (g_remotes[id].active)
+                                        sendTo(pkt, sizeof wh + 1 + cnt * sizeof(networld::Rec), g_remotes[id].addr);
                         }
                     }
                     // timeouts
@@ -548,7 +598,7 @@ namespace gtasa::net
             if (!g_run.load())
                 return;
             coopprofile::endSession();
-            networld::setRole(false, false);
+            networld::setPlayers(false, -1, {});
             {
                 std::lock_guard<std::mutex> lock(g_mu);
                 const Header bye = header(kBye, g_myId < 0 ? 0 : g_myId);
@@ -632,7 +682,6 @@ namespace gtasa::net
                 g_code.clear();
                 g_note = host ? "opening a port on your router..." : "looking for the game...";
             }
-            networld::setRole(host, !host);
             g_run.store(true);
             g_thread = std::thread(loop);
             if (host)
