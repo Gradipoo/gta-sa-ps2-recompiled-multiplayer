@@ -267,6 +267,8 @@ namespace settings::profiles
                 return true;
         if (k.rfind("window.", 0) == 0) // placement: this computer's screens
             return true;
+        if (k.rfind("net.", 0) == 0) // multiplayer: the player's name, join codes, a friend's address
+            return true;
         for (const char *tail : {"dir", "path", "folder", "iso", "file"})
         {
             const std::string t = tail;

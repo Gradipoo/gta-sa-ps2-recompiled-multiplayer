@@ -1,0 +1,495 @@
+// [sa] See sa_net_crowd.h.
+#include "game/sa_net_crowd.h"
+
+#include "game/sa_net_world.h"
+#include "game/sa_trainer_lists.h"
+#include "net/interp.h"
+#include "util/strfmt.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <functional>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace gtasa::net::crowd
+{
+    namespace
+    {
+        using namespace world;
+        using sa_net::CrowdOne;
+        using sa_net::ModEvent;
+        using sa_net::PlayerState;
+        using sa_str::fmt;
+
+        constexpr float kShareWithin = 80.0f, kShareUntil = 110.0f; // metres between players who have one traffic
+        constexpr float kTellWithin = 170.0f, kShowWithin = 180.0f; // of a car or person from another player / from this one
+        constexpr size_t kTellMost = 2 * sa_net::kCrowdMax;
+        constexpr double kTellEveryMs = 66.0, kForgetMs = 1000.0, kDelayMs = 170.0;
+        constexpr int kMakingMost = 3; // at once
+
+        // a car or person of another game
+        struct Copy
+        {
+            sa_net::Interpolator way{kDelayMs};
+            CrowdOne is; // the newest
+            double heard = 0, nextTry = 0, nextHurt = 0, deadAt = 0;
+            uint32_t seq = 0;
+            int32_t ped = 0, car = 0; // the person, or the one at the wheel
+            bool busy = false, made = false, dead = false;
+            float written = 0, owed = 0; // the health given to it, and what it lost here since the last event
+            Gait gait;
+        };
+        std::unordered_map<uint32_t, Copy> g_copies;     // by owner << 16 | the owner's number
+        std::unordered_map<uint32_t, double> g_gone;     // taken over here: until when the owner's old news of it are ignored
+        struct Adopted
+        {
+            int32_t ped, car;
+            double until;
+        };
+        std::vector<Adopted> g_adopted; // ours now: the game's own care of them begins a little later
+        struct Mine
+        {
+            uint16_t id;
+            uint32_t round;
+        };
+        std::unordered_map<uint32_t, Mine> g_mine; // this game's, by script handle (a car's with the top bit)
+        constexpr uint32_t kCarBit = 0x80000000u;
+        // Cars and people here that stand for another game's. A deleted one stays in the game for a moment after its copy or ghost is
+        // forgotten; told to the others as this game's own in that moment, each of them would copy the copy, and so on.
+        std::unordered_set<int32_t> g_foreignPeds, g_foreignCars;
+        uint32_t g_world = 0, g_round = 0;
+        uint16_t g_nextId = 1;
+        int g_making = 0;
+        size_t g_told = 0;
+        double g_nextTell = 0;
+        std::atomic<bool> g_makesOwn{true};
+
+        bool knownPerson(int model)
+        {
+            static const std::vector<bool> known = [] {
+                std::vector<bool> k(sa_net::kFirstVehicle);
+                for (const auto &i : trainer::lists::peds())
+                    if (i.id > 0 && i.id < sa_net::kFirstVehicle)
+                        k[static_cast<size_t>(i.id)] = true;
+                return k;
+            }();
+            return model > 0 && model < sa_net::kFirstVehicle && known[static_cast<size_t>(model)];
+        }
+        float metresApart(const float x[3], const float y[3]) { return std::hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); }
+
+        // ---- who fills the streets ----
+        void chooseOwner(const Around &at)
+        {
+            static int with = -1; // whose traffic this game shares
+            bool leads[sa_net::kMaxPlayers] = {};
+            const auto where = [&](int p) { return p == at.own ? &at.me : &at.others[p]; };
+            const auto near = [&](int p, int q, float within) { return where(p)->area == where(q)->area && metresApart(where(p)->pos, where(q)->pos) < within; };
+            int now = -1;
+            for (int p = 0; at.connected && p <= at.own; ++p)
+            {
+                if (p != at.own && (!at.seen[p] || at.others[p].flags & PlayerState::Paused)) // a game that stands still makes nobody
+                    continue;
+                leads[p] = true;
+                for (int q = 0; q < p && leads[p]; ++q)
+                    if (leads[q] && near(p, q, p == at.own && q == with ? kShareUntil : kShareWithin))
+                    {
+                        leads[p] = false;
+                        if (p == at.own)
+                            now = q;
+                    }
+            }
+            with = now;
+            g_makesOwn = with < 0;
+        }
+
+        // ---- telling the others ----
+        uint16_t numberFor(uint32_t key)
+        {
+            auto [it, fresh] = g_mine.try_emplace(key, Mine{g_nextId, g_round});
+            if (fresh && ++g_nextId == 0)
+                g_nextId = 1;
+            it->second.round = g_round;
+            return it->second.id;
+        }
+        void describeState(CrowdOne &e, uint32_t entity, float health)
+        {
+            e.health = static_cast<uint16_t>(std::clamp(health, 0.0f, 2000.0f));
+            if (!(health > 0.0f))
+                e.flags |= CrowdOne::Dead;
+            readVec(entity + n::kMoveSpeed, e.vel);
+            for (float &v : e.vel)
+                v = std::clamp(v * kSpeedUnit, -100.0f, 100.0f);
+        }
+        void markForeign(const Around &at)
+        {
+            for (size_t k = 0; k < at.ghostCount; ++k)
+                (k % 2 ? g_foreignCars : g_foreignPeds).insert(at.ghosts[k]);
+            for (const auto &[key, c] : g_copies)
+                g_foreignPeds.insert(c.ped), g_foreignCars.insert(c.car);
+            std::erase_if(g_foreignPeds, [](int32_t h) { return !pedOf(h); });
+            std::erase_if(g_foreignCars, [](int32_t h) { return !carOf(h); });
+        }
+        void tellOthers(const Around &at, std::vector<CrowdOne> &send)
+        {
+            g_nextTell = at.now + kTellEveryMs;
+            ++g_round;
+            const uint32_t me = rd32(a::kPlayersPed), myCar = rd32(me + n::kPedFlags) & n::kPedInVehicle ? rd32(me + n::kPedVehicle) : 0;
+            struct Near
+            {
+                float away;
+                uint32_t entity;
+                int32_t handle;
+                bool car;
+            };
+            std::vector<Near> near;
+            const auto consider = [&](uint32_t entity, int32_t handle, bool car) {
+                if (!sa_guest::inRam(rd32(entity + n::kEntMatrix), 0x40u))
+                    return;
+                float pos[3], best = kTellWithin;
+                entityPosition(entity, pos);
+                for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                    if (p != at.own && at.seen[p] && at.others[p].area == at.me.area)
+                        best = std::min(best, metresApart(pos, at.others[p].pos));
+                if (best < kTellWithin)
+                    near.push_back({best, entity, handle, car});
+            };
+            eachOf(a::kPedPoolPtr, n::kPedPoolStride, [&](uint32_t ped, int32_t h) {
+                if (ped != me && !(rd32(ped + n::kPedFlags) & n::kPedInVehicle) && knownPerson(static_cast<int>(sa_guest::rd16(ped + a::kEntModelIndex))) && !g_foreignPeds.count(h))
+                    consider(ped, h, false);
+            });
+            eachOf(a::kVehPoolPtr, a::kVehPoolStride, [&](uint32_t car, int32_t h) {
+                if (car != myCar && plainVehicle(static_cast<int>(sa_guest::rd16(car + a::kEntModelIndex))) && !g_foreignCars.count(h))
+                    consider(car, h, true);
+            });
+            const size_t count = std::min(near.size(), kTellMost);
+            std::partial_sort(near.begin(), near.begin() + static_cast<std::ptrdiff_t>(count), near.end(), [](const Near &x, const Near &y) { return x.away < y.away; });
+            near.resize(count);
+            for (const Near &w : near)
+            {
+                CrowdOne e;
+                e.id = numberFor(static_cast<uint32_t>(w.handle) | (w.car ? kCarBit : 0));
+                e.model = static_cast<uint16_t>(sa_guest::rd16(w.entity + a::kEntModelIndex));
+                if (w.car)
+                {
+                    e.flags = CrowdOne::Car;
+                    readPose(w.entity, e.pos, e.quat);
+                    e.colour[0] = static_cast<uint8_t>(sa_guest::rd8(w.entity + a::kVehColours)), e.colour[1] = static_cast<uint8_t>(sa_guest::rd8(w.entity + a::kVehColours + 1));
+                    if (const uint32_t d = rd32(w.entity + n::kVehDriver); sa_guest::inRam(d, n::kPedPoolStride) && rdf(d + n::kPedHealth) > 0.0f)
+                        if (const int m = static_cast<int>(sa_guest::rd16(d + a::kEntModelIndex)); knownPerson(m))
+                            e.driver = static_cast<uint16_t>(m);
+                    describeState(e, w.entity, rdf(w.entity + n::kVehHealth));
+                }
+                else
+                {
+                    const float half = facingOf(w.entity) * 0.5f;
+                    entityPosition(w.entity, e.pos);
+                    e.quat[2] = std::sin(half), e.quat[3] = std::cos(half);
+                    describeState(e, w.entity, rdf(w.entity + n::kPedHealth));
+                }
+                send.push_back(e);
+            }
+            g_told = send.size();
+            for (auto it = g_mine.begin(); it != g_mine.end();) // the far ones keep their number for a while
+                it = g_round - it->second.round > 300 ? g_mine.erase(it) : std::next(it);
+        }
+
+        // ---- what the others did to this game's ----
+        void obey(const ModEvent &e, const Around &at)
+        {
+            if (e.count < 1 || e.from >= sa_net::kMaxPlayers || !at.seen[e.from])
+                return;
+            const auto it = std::find_if(g_mine.begin(), g_mine.end(), [&](const auto &m) { return m.second.id == e.value[0]; });
+            if (it == g_mine.end())
+                return;
+            const bool isCar = it->first & kCarBit;
+            const int32_t handle = static_cast<int32_t>(it->first & ~kCarBit);
+            const uint32_t entity = isCar ? carOf(handle) : pedOf(handle), me = rd32(a::kPlayersPed);
+            float pos[3];
+            entityPosition(entity, pos);
+            if (!entity || entity == me || metresApart(pos, at.others[e.from].pos) > 2 * kTellWithin)
+                return;
+            if (e.id == kEventHurt && e.count == 2 && e.value[1] <= 2000)
+            {
+                const float lost = static_cast<float>(e.value[1]);
+                if (isCar)
+                    wrf(entity + n::kVehHealth, std::fmax(0.0f, rdf(entity + n::kVehHealth) - lost));
+                else if (const float now = rdf(entity + n::kPedHealth); now > 0.0f)
+                    run(kCharHealth, {i(handle), i(static_cast<int32_t>(std::fmax(0.0f, now - lost)))});
+            }
+            else if (e.id == kEventTaken && isCar && !(rd32(me + n::kPedFlags) & n::kPedInVehicle && rd32(me + n::kPedVehicle) == entity))
+            {
+                // the other player sits in it now: theirs. Whoever sat in it here goes with it.
+                for (uint32_t s = 0; s < 9; ++s)
+                    if (const int32_t who = scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, rd32(entity + n::kVehDriver + 4 * s)))
+                        run(kDeleteChar, {i(who)});
+                run(kDeleteCar, {i(handle)});
+                g_mine.erase(it);
+            }
+        }
+
+        // ---- the copies ----
+        // false: the game's command list is full (many go at once when a session ends), ask again next frame
+        bool takeOut(Copy &c)
+        {
+            if (pedOf(c.ped) && !tryRun(kDeleteChar, {i(c.ped)}))
+                return false;
+            c.ped = 0;
+            if (carOf(c.car) && !tryRun(kDeleteCar, {i(c.car)}))
+                return false;
+            c.car = 0, c.made = false;
+            return true;
+        }
+        void copyStep(uint32_t key, uint16_t op, std::vector<Arg> args, std::function<void(Copy &, const script::Result &)> next)
+        {
+            const uint32_t world = g_world;
+            ++g_making;
+            g_copies[key].busy = true;
+            const bool queued = script::call(op, std::move(args), [key, op, world, next](const script::Result &r) {
+                if (world != g_world)
+                    return;
+                --g_making;
+                const auto it = g_copies.find(key); // a busy one is never erased
+                if (it == g_copies.end())
+                    return;
+                it->second.busy = false;
+                if (!r.ok)
+                {
+                    it->second.nextTry += 3000.0;
+                    std::fprintf(stderr, "[net] a copy's command %04X: %s\n", op, r.error.c_str());
+                    return;
+                }
+                next(it->second, r);
+            });
+            if (!queued)
+                --g_making, g_copies[key].busy = false;
+        }
+        void makeCopy(uint32_t key, Copy &c, const PlayerState &s, double now)
+        {
+            if (now < c.nextTry || g_making >= kMakingMost || c.is.flags & CrowdOne::Dead)
+                return;
+            c.nextTry = now + 150.0;
+            const CrowdOne e = c.is;
+            run(kRequestModel, {i(e.model)});
+            copyStep(key, kModelLoaded, {i(e.model)}, [key, e, s](Copy &, const script::Result &r) {
+                if (r.cond != 1)
+                    return;
+                if (!(e.flags & CrowdOne::Car))
+                    return copyStep(key, kCreateChar, {i(kPedTypeCivilian), i(e.model), f(s.pos[0]), f(s.pos[1]), f(s.pos[2]), Arg::out()}, [e](Copy &c2, const script::Result &r2) {
+                        c2.ped = r2.out[0].asInt(), c2.made = true, c2.written = 0, c2.gait = {};
+                        run(kModelDone, {i(e.model)});
+                    });
+                copyStep(key, kCreateCar, {i(e.model), f(s.pos[0]), f(s.pos[1]), f(s.pos[2]), Arg::out()}, [e](Copy &c2, const script::Result &r2) {
+                    c2.car = r2.out[0].asInt(), c2.made = true, c2.written = 0;
+                    run(kCarColour, {i(c2.car), i(e.colour[0]), i(e.colour[1])});
+                    run(kModelDone, {i(e.model)});
+                });
+            });
+        }
+        // somebody at the wheel, once the model is there
+        void seatDriver(uint32_t key, Copy &c, double now)
+        {
+            if (!c.is.driver || pedOf(c.ped) || now < c.nextTry || g_making >= kMakingMost)
+                return;
+            c.nextTry = now + 150.0;
+            const int model = c.is.driver;
+            run(kRequestModel, {i(model)});
+            copyStep(key, kModelLoaded, {i(model)}, [key, model](Copy &c2, const script::Result &r) {
+                if (r.cond == 1 && carOf(c2.car))
+                    copyStep(key, kCreateCharInCar, {i(c2.car), i(kPedTypeCivilian), i(model), Arg::out()}, [model](Copy &c3, const script::Result &r2) {
+                        c3.ped = r2.out[0].asInt();
+                        run(kModelDone, {i(model)});
+                    });
+            });
+        }
+        // its owner sits in it: the car that player is shown in is this one
+        bool drivenByOwner(uint32_t key, const Copy &c, const Around &at)
+        {
+            PlayerState s;
+            const size_t k = 2 * (key >> 16) + 1;
+            const uint32_t theirs = c.is.flags & CrowdOne::Car && k < at.ghostCount ? carOf(at.ghosts[k]) : 0;
+            if (!theirs || sa_guest::rd16(theirs + a::kEntModelIndex) != c.is.model || !c.way.sample(at.now, s))
+                return false;
+            float pos[3];
+            entityPosition(theirs, pos);
+            return metresApart(pos, s.pos) < 2.0f; // two cars never stand that close
+        }
+        void showCopy(uint32_t key, Copy &c, const Around &at, std::vector<ModEvent> &out)
+        {
+            PlayerState s;
+            if (c.busy || !c.way.sample(at.now, s))
+                return;
+            const bool isCar = c.is.flags & CrowdOne::Car, dead = c.is.flags & CrowdOne::Dead;
+            const bool near = metresApart(s.pos, at.me.pos) < kShowWithin;
+            const uint32_t entity = isCar ? carOf(c.car) : pedOf(c.ped);
+            if (c.made && (!near || !entity) && !takeOut(c))
+                return;
+            if (!c.made)
+            {
+                c.dead = false;
+                if (near)
+                    makeCopy(key, c, s, at.now);
+                return;
+            }
+            const uint32_t healthAt = entity + (isCar ? n::kVehHealth : n::kPedHealth);
+            const float health = rdf(healthAt);
+            if (c.written > 0 && !c.dead && health < c.written - 0.5f) // hurt here: the owner decides what comes of it
+                c.owed += c.written - std::fmax(0.0f, health);
+            if (c.owed >= 1.0f && at.now >= c.nextHurt)
+            {
+                c.nextHurt = at.now + 200.0;
+                ModEvent e;
+                e.to = static_cast<uint8_t>(key >> 16), e.id = kEventHurt, e.count = 2, e.whole = 3;
+                e.value[0] = key & 0xFFFFu, e.value[1] = static_cast<uint32_t>(std::fmin(2000.0f, c.owed));
+                out.push_back(e);
+                c.owed = 0;
+            }
+            if (dead || (!isCar && !(health > 0.0f)))
+            {
+                if (!c.dead)
+                {
+                    c.dead = true, c.deadAt = at.now;
+                    if (isCar)
+                        run(kExplodeCar, {i(c.car)});
+                    else if (health > 0.0f)
+                        run(kCharHealth, {i(c.ped), i(0)});
+                }
+                else if (!dead && at.now - c.deadAt > 3000.0)
+                    takeOut(c); // its owner says it lives
+                return;         // the game's own fall
+            }
+            c.written = isCar ? std::fmax(kCarHealthFloor, c.is.health) : std::fmax(1.0f, c.is.health);
+            wrf(healthAt, c.written);
+            if (isCar)
+            {
+                placeCar(entity, s.pos, s.vel, s.quat);
+                return seatDriver(key, c, at.now);
+            }
+            const float heading = 2.0f * std::atan2(s.quat[2], s.quat[3]);
+            turnPerson(entity, sa_net::Interpolator::wrapAngle(heading));
+            placeEntity(entity, s.pos, s.vel);
+            c.gait.fit(c.ped, s.pos, s.vel, at.now);
+        }
+
+        // "Enter a car" next to a copy: it is this game's from now on, so the game's own way into it - and the driver's out of it - works
+        void takeOver(const Around &at, std::vector<ModEvent> &out)
+        {
+            const uint32_t me = rd32(a::kPlayersPed);
+            if (!at.enterPressed || rd32(me + n::kPedFlags) & n::kPedInVehicle)
+                return;
+            auto best = g_copies.end();
+            float near = 7.0f;
+            for (auto it = g_copies.begin(); it != g_copies.end(); ++it)
+                if (const uint32_t car = it->second.busy || it->second.dead ? 0 : carOf(it->second.car))
+                {
+                    float pos[3];
+                    entityPosition(car, pos);
+                    if (const float d = metresApart(pos, at.me.pos); d < near)
+                        near = d, best = it;
+                }
+            if (best == g_copies.end())
+                return;
+            ModEvent e;
+            e.to = static_cast<uint8_t>(best->first >> 16), e.id = kEventTaken, e.count = 1, e.whole = 1;
+            e.value[0] = best->first & 0xFFFFu;
+            out.push_back(e);
+            g_foreignPeds.erase(best->second.ped), g_foreignCars.erase(best->second.car);
+            g_adopted.push_back({best->second.ped, best->second.car, at.now + 15000.0});
+            g_gone[best->first] = at.now + 5000.0;
+            g_copies.erase(best);
+        }
+        void releaseAdopted(double now)
+        {
+            for (auto it = g_adopted.begin(); it != g_adopted.end();)
+            {
+                if (now < it->until || (pedOf(it->ped) && !tryRun(kPedDone, {i(it->ped)})))
+                {
+                    ++it;
+                    continue;
+                }
+                it->ped = 0;
+                if (carOf(it->car) && !tryRun(kCarDone, {i(it->car)}))
+                    ++it;
+                else
+                    it = g_adopted.erase(it);
+            }
+        }
+    }
+
+    std::vector<ModEvent> update(const Around &at, const std::vector<sa_net::CrowdPart> &parts, const std::vector<ModEvent> &events, std::vector<CrowdOne> &send)
+    {
+        std::vector<ModEvent> out;
+        chooseOwner(at);
+        markForeign(at); // before anything below forgets one
+        for (const ModEvent &e : events)
+            obey(e, at);
+        for (auto it = g_gone.begin(); it != g_gone.end();)
+            it = at.now > it->second ? g_gone.erase(it) : std::next(it);
+        for (const sa_net::CrowdPart &part : parts)
+            for (const CrowdOne &e : part.all)
+            {
+                const uint32_t key = static_cast<uint32_t>(part.from) << 16 | e.id;
+                if (g_gone.count(key) || !at.connected || part.from == at.own || !(e.flags & CrowdOne::Car ? plainVehicle(e.model) : knownPerson(e.model)) ||
+                    (e.driver && !knownPerson(e.driver)))
+                    continue;
+                Copy &c = g_copies[key];
+                if (c.made && (c.is.model != e.model || (c.is.flags ^ e.flags) & CrowdOne::Car))
+                {
+                    if (c.busy || !takeOut(c))
+                        continue;
+                    c.way.reset();
+                }
+                PlayerState s;
+                s.seq = ++c.seq, s.time = part.time;
+                std::copy(e.pos, e.pos + 3, s.pos), std::copy(e.vel, e.vel + 3, s.vel), std::copy(e.quat, e.quat + 4, s.quat);
+                c.way.push(s, at.now);
+                c.is = e, c.heard = at.now;
+            }
+        if (at.connected)
+            takeOver(at, out);
+        for (auto it = g_copies.begin(); it != g_copies.end();)
+        {
+            Copy &c = it->second;
+            if (!c.busy && (!at.connected || at.now - c.heard > kForgetMs))
+            {
+                it = takeOut(c) ? g_copies.erase(it) : std::next(it);
+                continue;
+            }
+            if (!c.busy && drivenByOwner(it->first, c, at))
+            {
+                if (c.made) // the owner got in: what is still said of it on the street is old. Not made: the owner is getting out.
+                {
+                    const bool removed = takeOut(c);
+                    g_gone[it->first] = at.now + 500.0;
+                    it = removed ? g_copies.erase(it) : std::next(it);
+                    continue;
+                }
+            }
+            else
+                showCopy(it->first, c, at, out);
+            ++it;
+        }
+        releaseAdopted(at.connected ? at.now : 1e300);
+        if (at.connected && at.now >= g_nextTell)
+            tellOthers(at, send);
+        return out;
+    }
+
+    bool makesOwn() { return g_makesOwn.load(std::memory_order_relaxed); }
+    bool copiesLeft() { return !g_copies.empty() || !g_adopted.empty(); }
+    void worldGone()
+    {
+        ++g_world;
+        g_copies.clear(), g_gone.clear(), g_adopted.clear(), g_mine.clear(), g_foreignPeds.clear(), g_foreignCars.clear();
+        g_making = 0, g_told = 0;
+        g_makesOwn = true;
+    }
+    std::string report()
+    {
+        size_t cars = 0, people = 0;
+        for (const auto &[key, c] : g_copies)
+            c.made ? (c.is.flags & CrowdOne::Car ? ++cars : ++people) : 0;
+        return fmt<128>(" streets=%s told=%zu copycars=%zu copypeople=%zu", makesOwn() ? "own" : "shared", g_told, cars, people);
+    }
+}

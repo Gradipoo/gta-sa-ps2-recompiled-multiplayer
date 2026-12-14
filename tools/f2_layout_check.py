@@ -32,6 +32,10 @@ NAMES_ONLY = {"display.gpu", "ui.language"}
 SAME_EVERYWHERE = re.compile(r"MetalFX|(Ctrl|Alt|Shift)\+")
 
 
+# more than 8 rows on purpose: one position row for each of the HUD's eight parts, their shared switch and the reset belong together
+LONGER = {("Display", "HUD"): 10}
+
+
 def dump(exe, env_extra=None):
     with tempfile.TemporaryDirectory() as d:
         ini = os.path.join(d, "sa.ini")
@@ -72,8 +76,9 @@ def main():
         sub.setdefault((s["f2Category"], s["f2Sub"]), []).append(s["key"])
         labels.setdefault(s["f2Category"], {}).setdefault(s["f2Label"] or s["label"], []).append(s["key"])
     for (c, sb), ks in sub.items():
-        if sb != "Advanced" and len(ks) > 8:
-            bad.append("%s > %s holds %d rows (at most 8)" % (c, sb, len(ks)))
+        most = LONGER.get((c, sb), 8)
+        if sb != "Advanced" and len(ks) > most:
+            bad.append("%s > %s holds %d rows (at most %d)" % (c, sb, len(ks), most))
     for c, d in labels.items():
         for lab, ks in d.items():
             if len(ks) > 1:

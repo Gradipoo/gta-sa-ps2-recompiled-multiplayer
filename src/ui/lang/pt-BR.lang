@@ -1995,3 +1995,84 @@ Second screen	Segunda tela
 Show there	Mostrar nela
 What a second display shows. Auto: menus and the HUD, on a handheld's own second screen.	O que uma segunda tela mostra. Auto: menus e HUD, na segunda tela do próprio portátil.
 Menus and HUD	Menus e HUD
+Tutorial text position	Posição dos textos de ajuda
+The corner for the game's help and tutorial texts.	O canto dos textos de ajuda e tutorial do jogo.
+Stats box position	Posição da caixa de estatísticas
+The corner for the stats box (Respect, Stamina, ...).	O canto da caixa de estatísticas (Respeito, Fôlego, ...).
+Address	Endereço
+Another version	Outra versão
+End the game	Encerrar o jogo
+Ends it for everybody. Each player goes on alone.	Encerra para todos. Cada jogador continua sozinho.
+Finish or leave your mission first.	Termine ou saia da sua missão primeiro.
+For a game that is not found by itself: type the address the host sees on this page.	Para um jogo que não aparece sozinho: digite o endereço que o anfitrião vê nesta página.
+Full	Cheio
+Game of {0}	Jogo de {0}
+Games on the same Wi-Fi or cable network show up here by themselves.	Jogos na mesma rede Wi-Fi ou a cabo aparecem aqui sozinhos.
+How many can play, you included.	Quantos podem jogar, contando você.
+How others join	Como os outros entram
+In the same network your game is found by itself. Over the internet a VPN such as Tailscale or ZeroTier puts both in one network.	Na mesma rede seu jogo é encontrado sozinho. Pela internet, uma VPN como Tailscale ou ZeroTier coloca os dois em uma rede.
+In your car	No seu carro
+It ended.	Acabou.
+Join	Entrar
+Join a game	Entrar em um jogo
+Join by address	Entrar pelo endereço
+Join code	Código de entrada
+Joining...	Entrando...
+Joins this game. Your own world stays, the others appear in it.	Entra neste jogo. O seu mundo continua seu, os outros aparecem nele.
+Leave the game	Sair do jogo
+Looking for games in your network...	Procurando jogos na sua rede...
+MULTIPLAYER	MULTIJOGADOR
+Multiplayer	Multijogador
+Multiplayer ended	Multijogador encerrado
+Multiplayer: you are in	Multijogador: você entrou
+No connection to the other game.	Sem conexão com o outro jogo.
+No network	Sem rede
+In another network	Em outra rede
+In your VPN	Na sua VPN
+{0} has other map mods: houses and roads can differ	{0} tem outros mods de mapa: casas e ruas podem ser diferentes
+This device is in more than one network. Friends need the address of the one they are in too, such as your hotspot.	Este aparelho está em mais de uma rede. Seus amigos precisam do endereço da rede em que eles também estão, como o seu ponto de acesso.
+For friends in the same VPN, such as Tailscale. They type it under Join by address: games in a VPN are not found by themselves.	Para amigos na mesma VPN, como o Tailscale. Eles digitam em “Entrar pelo endereço”: jogos em uma VPN não aparecem sozinhos.
+Not in the streets	Não está nas ruas
+Only who has the code can join, and nobody else can read along. Off: everybody in your network can join. Off and on makes a new code.	Só entra quem tem o código, e mais ninguém consegue ler os dados. Desligado: qualquer um na sua rede pode entrar. Desligar e ligar cria um código novo.
+Play with friends in your network: start a game or join one. Opens its own page.	Jogue com amigos na sua rede: abra um jogo ou entre em um. Abre uma página própria.
+Play with up to three friends in your network: start a game for others or join one.	Jogue com até três amigos na sua rede: abra um jogo para os outros ou entre em um.
+Player {0}	Jogador {0}
+Press again	Aperte de novo
+Start a game	Abrir um jogo
+Start the game for others	Abrir o jogo para os outros
+Tell it to the people you play with.	Passe para as pessoas com quem você joga.
+That is no address. It looks like 192.168.1.20	Isso não é um endereço. Ele é assim: 192.168.1.20
+The game is full.	O jogo está cheio.
+The host has switched the trainer off	O anfitrião desligou o trainer
+Trainer and cheats	Trainer e trapaças
+Allowed	Permitido
+Off for everybody	Desligado para todos
+Off: nobody can use the trainer or the game's cheat codes, you included. Mods keep working.	Desligado: ninguém pode usar o trainer nem os códigos do jogo, você também não. Os mods continuam funcionando.
+Players can hurt each other	Jogadores podem se ferir
+On: bullets, fists, explosions and cars hurt the other players. God mode still protects whoever uses it.	Ligado: balas, socos, explosões e carros ferem os outros jogadores. O modo deus ainda protege quem o usa.
+The host chooses this.	O anfitrião escolhe isso.
+Rules	Regras
+{0} got you	{0} pegou você
+You got {0}	Você pegou {0}
+{0} got {1}	{0} pegou {1}
+The host ended the game.	O anfitrião encerrou o jogo.
+The host sees the address and the join code on this page. Leave the code empty when there is none.	O anfitrião vê o endereço e o código de entrada nesta página. Deixe o código vazio se não houver.
+The host sees the address on this page.	O anfitrião vê o endereço nesta página.
+The join code is wrong.	O código de entrada está errado.
+The others see it over your head.	Os outros veem em cima da sua cabeça.
+The others see it over your head. Up to 15 letters.	Os outros veem em cima da sua cabeça. Até 15 letras.
+The radar and the map show the others. Next to a friend's car, the button that enters cars takes you along.	O radar e o mapa mostram os outros. Ao lado do carro de um amigo, o botão de entrar em carros leva você junto.
+The two games are different versions. Both need the same one.	Os dois jogos são de versões diferentes. Os dois precisam da mesma.
+Up to four people in one San Andreas: each on their own computer or phone, with their own disc.	Até quatro pessoas em um só San Andreas: cada uma no seu computador ou celular, com o seu próprio disco.
+You	Você
+You are in. {0} ms. No missions while you play together.	Você entrou. {0} ms. Sem missões enquanto vocês jogam juntos.
+You go on alone in your own world.	Você continua sozinho no seu próprio mundo.
+You keep playing as always. Others can join while your game runs.	Você continua jogando como sempre. Outros podem entrar enquanto o jogo roda.
+Your address	Seu endereço
+Your game is open. {0} of {1} players. No missions while you play together.	Seu jogo está aberto. {0} de {1} jogadores. Sem missões enquanto vocês jogam juntos.
+Your name	Seu nome
+{0} joined	{0} entrou
+{0} left	{0} saiu
+{0} m away	a {0} m
+{0} of {1}	{0} de {1}
+{0} of {1}, with a code	{0} de {1}, com código

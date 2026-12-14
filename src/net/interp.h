@@ -19,6 +19,8 @@ namespace sa_net
         static constexpr float kTeleportMetres = 30.0f; // further apart than this: jump, do not glide
         static constexpr size_t kKeep = 32;
 
+        Interpolator() = default;
+        explicit Interpolator(double delayMs) : m_delay(delayMs) {}
         void reset() { m_buf.clear(), m_haveOffset = false; }
         bool empty() const { return m_buf.empty(); }
 
@@ -49,7 +51,7 @@ namespace sa_net
         {
             if (m_buf.empty())
                 return false;
-            const double t = nowMs - (m_offset + (nowMs - m_offsetAt) * 0.001) - kDelayMs; // on the sender's clock
+            const double t = nowMs - (m_offset + (nowMs - m_offsetAt) * 0.001) - m_delay; // on the sender's clock
             if (t >= m_buf.back().time)
             {
                 out = m_buf.back();
@@ -93,6 +95,7 @@ namespace sa_net
         }
 
         std::deque<PlayerState> m_buf; // by time
+        double m_delay = kDelayMs; // how far in the past it is shown
         double m_offset = 0, m_offsetAt = 0;
         bool m_haveOffset = false;
     };

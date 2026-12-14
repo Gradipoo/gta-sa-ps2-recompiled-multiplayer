@@ -182,6 +182,8 @@ namespace gtasa::trainer::world
         using Arg = script::Arg;
         void runCmds(std::shared_ptr<std::vector<Cmd>> cmds, size_t i, Reply fin)
         {
+            if (i == 0 && trainer::forbidden())
+                return fin("error the host has switched the trainer off");
             if (i >= cmds->size())
                 return fin("ok");
             const uint16_t op = (*cmds)[i].op;
@@ -476,10 +478,13 @@ namespace gtasa::trainer::world
                     g_hooks.setTime(t / 60, t % 60, true);
             }
             const int w = g_lockWeather.load();
-            if (w >= 0 && frame % 10 == 0 && !g_weatherPending.load() &&
+            static uint32_t askedAt = 0;
+            // a request can be thrown away unanswered (the list is full, the host switched the trainer off): asked again after 5 s
+            if (w >= 0 && frame % 10 == 0 && (!g_weatherPending.load() || frame - askedAt > 300u) && !forbidden() &&
                 (rd16s(addr::kForcedWeather) != w || rd16s(addr::kOldWeather) != w || rd16s(addr::kNewWeather) != w))
             {
                 g_weatherPending = true;
+                askedAt = frame;
                 postGuest([w](uint32_t, uint32_t, int stage) {
                     GuestStep gs;
                     if (stage == 0)

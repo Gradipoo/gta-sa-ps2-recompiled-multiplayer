@@ -402,6 +402,52 @@ function timer.after(ms, fn, ...) return addTimer(ms, false, fn, ...) end
 function timer.every(ms, fn, ...) return addTimer(ms, true, fn, ...) end
 function timer.cancel(id) local had = timers[id] ~= nil; timers[id] = nil; return had end
 
+-- multiplayer (0.6): who plays along, and messages between the same mod on every computer ------------------------------
+multiplayer = {}
+function multiplayer.active() return game._mpId() ~= nil end
+function multiplayer.id() return game._mpId() end -- this player's number, 1..4 (nil: not connected)
+function multiplayer.isHost() return game._mpId() == 1 end
+function multiplayer.player(n) return game._mpPlayer(n) end -- a table (docs/MODS.md), nil for nobody
+function multiplayer.players()
+  local l = {}
+  for n = 1, 4 do l[#l + 1] = game._mpPlayer(n) end
+  return l
+end
+function multiplayer.ped(n) local p = game._mpPlayer(n); return p and p.ped end
+function multiplayer.vehicle(n) local p = game._mpPlayer(n); return p and p.vehicle end
+local mpHandlers = {}
+-- host side: a message arrived; a handler gets who sent it, then the numbers
+function _mpNews(id, from, ...)
+  for _, fn in ipairs({table.unpack(mpHandlers[id] or {})}) do thread(fn, from, ...) end
+end
+-- mods with the same channel name hear each other
+function multiplayer.channel(name)
+  assert(type(name) == "string" and name ~= "", "multiplayer.channel(name)")
+  local ch = {}
+  local function id(ev)
+    assert(type(ev) == "string" and ev ~= "", "multiplayer: the event needs a name")
+    return game._mpEventId(name, ev)
+  end
+  function ch.send(ev, ...) return game._mpSend(0, id(ev), ...) end
+  function ch.sendTo(n, ev, ...)
+    assert(math.type(n) == "integer" and n >= 1 and n <= 4, "multiplayer.sendTo(player, name, ...)")
+    return game._mpSend(n, id(ev), ...)
+  end
+  function ch.on(ev, fn)
+    assert(type(fn) == "function", "multiplayer.on(name, function)")
+    local key = id(ev)
+    local l = mpHandlers[key] or {}
+    mpHandlers[key] = l
+    l[#l + 1] = fn
+    return function() for i = #l, 1, -1 do if l[i] == fn then table.remove(l, i) end end end
+  end
+  return ch
+end
+do -- the mod's own channel
+  local own = multiplayer.channel(mod and mod.name or "mod")
+  multiplayer.send, multiplayer.sendTo, multiplayer.on = own.send, own.sendTo, own.on
+end
+
 -- camera (0.3) -------------------------------------------------------------------------------------------------------
 camera = {}
 -- a fixed camera at x, y, z looking at lx, ly, lz (until camera.restore())

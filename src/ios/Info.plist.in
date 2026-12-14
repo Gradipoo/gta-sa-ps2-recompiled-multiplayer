@@ -39,6 +39,8 @@
     <key>GCSupportsControllerUserInteraction</key><true/>
     <key>GCSupportedGameControllers</key>
     <array><dict><key>ProfileName</key><string>ExtendedGamepad</string></dict></array>
+    <!-- [sa] multiplayer (docs/MULTIPLAYER.md): iOS asks before an app may talk to the home network -->
+    <key>NSLocalNetworkUsageDescription</key><string>To play together with people in your network. Only used when you start or join a multiplayer game.</string>
     <key>UIBackgroundModes</key><array/>
     <key>ITSAppUsesNonExemptEncryption</key><false/>
 </dict>

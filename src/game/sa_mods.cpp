@@ -1,6 +1,7 @@
 // [sa] See sa_mods.h and docs/MODS.md.
 #include "game/sa_achievements.h" // [sa] modsChanged (the rules table)
 #include "game/sa_mods.h"
+#include "util/crc32.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "game/sa_wideids.h" // [sa] wide ids: the model id count (15080 + W)
 #include "game/sa_cleo.h"
@@ -2004,6 +2005,7 @@ namespace gtasa::mods
                 for (const mapmods::NewModel &nm : rm.newModels())
                     objectTxds.insert(nm.txd);
                 size_t files = 0;
+                uint32_t mapSum = 0;
                 for (auto &[key, cands] : looseCands)
                 {
                     const bool ide = isMapKey(key, ".IDE"), ipl = isMapKey(key, ".IPL");
@@ -2013,6 +2015,8 @@ namespace gtasa::mods
                     {
                         if (!c.data)
                             continue;
+                        if (ipl)
+                            mapSum += sa_util::crc32(c.data->data(), c.data->size());
                         auto out = std::make_shared<std::vector<uint8_t>>(ide ? rm.rewriteIde(c.mod, *c.data) : rm.rewriteIpl(c.mod, *c.data));
                         if (ipl && mapmods::Remapper::iplAlignEnabled())
                         {
@@ -2045,6 +2049,7 @@ namespace gtasa::mods
                                          std::to_string(rm.iplPlaceholder) + " left out");
                 for (const std::string &n : rm.notes)
                     snap->newNotes.push_back("map mods: " + n);
+                mapmods::setMapSum(mapSum);
                 mapmods::setModIplInstLines(rm.iplLines); // [sa] sa_limits.cpp: ptr node pools for the mods' IPLs
                 snap->placed = rm.placed; // [sa] Mod places page
                 mapRm = std::move(rm);

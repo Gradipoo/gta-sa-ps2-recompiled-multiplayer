@@ -34,8 +34,8 @@ that have no row are edited in the file; the page says how many such lines it ho
 
 `sa.ini` only needs the values that differ from the default, but older builds also wrote values that happened to equal the default
 of their time. When a default changes, such a line would keep the player on the old value without them ever having chosen it.
-Version 4 handles the Game memory setting: a `game.ram_mb=128` from a file made before version 4 is removed, so a computer with 8 GB
-of RAM or more starts with the new 256 MB default (a phone's default is still 128 MB). Any other value (32, 64, 256) is a choice and
+Version 4 handles the Game memory setting: a `game.ram_mb=128` from a file made before version 4 is removed, so the game
+starts with the new 256 MB default. Any other value (32, 64, 256) is a choice and
 stays, as does Model memory.
 
 - Before the file is rewritten, the old one is copied to `sa.ini.bak`, and the game logs which lines it dropped.

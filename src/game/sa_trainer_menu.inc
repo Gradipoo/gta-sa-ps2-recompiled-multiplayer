@@ -285,6 +285,11 @@
                 closeMenu();
                 ui::achpage::showAchievementsFromTab("player"); // back to a real page (the Link tab itself has none)
             }
+            else if (id == "multiplayer")
+            {
+                closeMenu();
+                ui::mppage::showMultiplayerFromTab("player");
+            }
         }
         void ensureTabs()
         {
@@ -311,6 +316,7 @@
                 [] { return modmgr::available(); });
             add("cleo", "CLEO", "Add-ons", "Script threads of the enabled mods: which run, start and stop them, reload.", "", TabKind::Page,
                 [] { return cleo::menuEnabled(); });
+            add("multiplayer", "Multiplayer", "More", "Play with friends in your network: start a game or join one. Opens its own page.", "", TabKind::Link, nullptr);
             add("achievements", "Achievements", "More", "Your RetroAchievements: the list, your progress, sign in or out. Opens its own page.", "", TabKind::Link, nullptr);
             add("tools", "Tools", "More", "Report a problem, capture, screenshot, video, debug overlay, performance log, and the keys that start them.", "", TabKind::Page, nullptr);
             add("settings", "Settings", "More", "The menu's own options, and the full settings menu (F2).", "F2", TabKind::Page, nullptr);

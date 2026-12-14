@@ -243,6 +243,45 @@ int main()
             check(inStatsBox(314, b[0], b[1], b[2], b[3]), "a piece of the stats box stays with it");
         check(!inStatsBox(314, 205, 390, 225, 411) && !inStatsBox(314, 497, 18, 544, 72), "a subtitle's letter and the weapon icon are not in the stats box");
     }
+    {
+        // the help box and the stats box in a corner of the player's choice, with and without touch controls, at 4:3 and 20:9
+        const Rect stick{20, 250, 170, 440}, buttons{470, 220, 630, 440};
+        for (const float sx : {1.0f, 0.6f})
+            for (const bool touch : {false, true})
+                for (int c = BottomLeft; c <= TopCentre; ++c)
+                {
+                    Input in;
+                    in.sx = sx;
+                    if (touch)
+                        in.keepOut = {stick, buttons};
+                    const Result r = placeHud(in);
+                    for (const bool stats : {false, true})
+                    {
+                        std::vector<Rect> keep;
+                        for (int b = stats ? 1 : 0; b < kBlocks; ++b)
+                            keep.push_back(r.part[b].box);
+                        const BoxPlace b = placeBox(in, c, true, stats ? kStatsDrawn : kHelpDrawn, keep);
+                        for (const float h : {30.0f, 93.0f, 300.0f})
+                        {
+                            const Part p = alignBox(b, 21.0f, 21.0f + h, in.sx, in.sy);
+                            const std::string n = std::string(stats ? "stats" : "help") + " corner " + std::to_string(c) + " h " + std::to_string(h);
+                            check(inside(p.box, in.allowed), n + " on the screen " + rectText(p.box));
+                            bool clear = true;
+                            for (const Rect &k : keep)
+                                clear = clear && !overlaps(p.box, k);
+                            check(h > 100.0f || clear, n + " off the blocks " + rectText(p.box));
+                            const float mid = 0.5f * (p.box.l + p.box.r);
+                            check(c == TopCentre || (c == TopLeft || c == BottomLeft ? mid < 400.0f : mid > 240.0f), n + " on its side " + rectText(p.box));
+                            // where the renderer puts the quad's corners: the same box
+                            float px = 0, py = 0;
+                            pivot(c, b.layout, px, py);
+                            const Rect now = squeezed({b.natural.l, 21.0f, b.natural.r, 21.0f + h}, px, py, in.sx, in.sy);
+                            const float cy = py + (p.cy - py) * in.sy, top = cy + (now.t - cy) * p.k + p.dy, left = now.l + p.dx;
+                            check(std::fabs(top - p.box.t) < 0.1f && std::fabs(left - p.box.l) < 0.1f, n + " drawn there " + rectText(p.box));
+                        }
+                    }
+                }
+    }
     std::printf(g_fails ? "FAILED: %d\n" : "all ok\n", g_fails);
     return g_fails ? 1 : 0;
 }

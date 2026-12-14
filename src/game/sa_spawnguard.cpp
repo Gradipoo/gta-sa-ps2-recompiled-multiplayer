@@ -20,6 +20,9 @@
 // - CWorld::Add with an entity that is not a pointer into guest RAM (or not 4-aligned): refused, logged once per caller.
 // - RwFrameForAllObjects(0x33F018) with no frame: nothing to walk, returns at once. The game walks a list at address 0x90 then and
 //   never finishes (a freeze: getting out of an RC vehicle, whose model has no door frame).
+// - A wandering ped looking for somebody to talk to (0x458900) calls a method of each neighbour's active task. A neighbour whose
+//   task is already destroyed has none there ("[guest-branch:missing-target] source=0x458a70 target=0x0", seen once with four
+//   games in one street): it counts as one without a task, which the game skips.
 #include "game/sa_spawnguard.h"
 #include "game/sa_addr.h" // game addresses (SLUS_209.46)
 #include "game/sa_diag.h" // plugin health (docs/REPORTING.md)
@@ -49,8 +52,8 @@ namespace gtasa::spawnguard
         constexpr uint32_t kMiPedType = 0x28u, kMiClump = 0x1Cu; // CPedModelInfo::m_pedType (AddToPopulation 0x1AA93C), the loaded clump (0x1AADC0)
         constexpr uint32_t kCivMale = 4u, kMale01 = 7u;
 
-        PS2Runtime::RecompiledFunction g_origAddPed = nullptr, g_origWorldAdd = nullptr, g_origForAllObjects = nullptr;
-        std::atomic<uint32_t> g_pedFixed{0}, g_pedLeft{0}, g_addRefused{0}, g_noFrame{0};
+        PS2Runtime::RecompiledFunction g_origAddPed = nullptr, g_origWorldAdd = nullptr, g_origForAllObjects = nullptr, g_origActiveTask = nullptr;
+        std::atomic<uint32_t> g_pedFixed{0}, g_pedLeft{0}, g_addRefused{0}, g_noFrame{0}, g_deadTask{0}, g_taskAsked{0};
         std::atomic<uint32_t> g_lastBadType{0}, g_lastBadCaller{0};
 
         // AddPed's jump table (0x64BDC0) sends these to a constructor; the rest to kAddPedNoPed
@@ -137,6 +140,27 @@ namespace gtasa::spawnguard
             }
             g_origForAllObjects(rdram, ctx, runtime);
         }
+
+        PS2_GUEST_CC void activeTaskHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const bool chat = GPR_U32(ctx, 31) == kRaChatNeighbourTask;
+            g_origActiveTask(rdram, ctx, runtime);
+            if (!chat || ctx->pc != kRaChatNeighbourTask)
+                return;
+            const uint32_t task = GPR_U32(ctx, 2);
+            if (!task)
+                return;
+            g_taskAsked.fetch_add(1, std::memory_order_relaxed);
+            const uint32_t table = !(task & 3u) && inRam(task, 4u) ? rd32(task) : 0u;
+            if (table && !(table & 3u) && inRam(table + kTaskTypeMethod, 4u) && runtime->hasFunction(rd32(table + kTaskTypeMethod)))
+                return;
+            if (g_deadTask.fetch_add(1) < 8)
+            {
+                std::fprintf(stderr, "[sa-spawnguard] a neighbour's task 0x%x is destroyed (method table 0x%x): nobody to talk to\n", task, table);
+                gtasa::diag::health::note("spawnguard", "a destroyed task of a neighbour skipped");
+            }
+            SET_GPR_U32(ctx, 2, 0u);
+        }
     }
 
     void install(PS2Runtime &runtime)
@@ -152,14 +176,15 @@ namespace gtasa::spawnguard
                 ped = sa_hook::replace(runtime, kFnAddPed, &addPedHook, g_origAddPed, "spawnguard", "spawnguard");
             add = sa_hook::replace(runtime, kFnWorldAdd, &worldAddHook, g_origWorldAdd, "spawnguard", "spawnguard");
             add = sa_hook::replace(runtime, kFnFrameForAllObjects, &forAllObjectsHook, g_origForAllObjects, "spawnguard", "spawnguard") && add;
+            add = sa_hook::replace(runtime, kFnActiveTask, &activeTaskHook, g_origActiveTask, "spawnguard", "spawnguard") && add;
         }
         std::fprintf(stderr, "[sa-spawnguard] %s\n",
                      !on ? "off (SA_SPAWN_GUARD=0)" : !(ped && add) ? "on, a hook failed" : worldOnly ? "CWorld::Add check only (SA_SPAWN_GUARD=2)" : "on");
         // spawnguard -> counters
         ps2control::addCommand("spawnguard", [on](const std::string &, ps2control::Reply reply) {
-            char buf[200];
-            std::snprintf(buf, sizeof buf, "ok on=%d ped_fixed=%u ped_left=%u add_refused=%u no_frame=%u last_type=%d last_caller=0x%x", on ? 1 : 0,
-                          g_pedFixed.load(), g_pedLeft.load(), g_addRefused.load(), g_noFrame.load(), static_cast<int>(g_lastBadType.load()),
+            char buf[240];
+            std::snprintf(buf, sizeof buf, "ok on=%d ped_fixed=%u ped_left=%u add_refused=%u no_frame=%u task_asked=%u dead_task=%u last_type=%d last_caller=0x%x", on ? 1 : 0,
+                          g_pedFixed.load(), g_pedLeft.load(), g_addRefused.load(), g_noFrame.load(), g_taskAsked.load(), g_deadTask.load(), static_cast<int>(g_lastBadType.load()),
                           g_lastBadCaller.load());
             reply(buf);
         });

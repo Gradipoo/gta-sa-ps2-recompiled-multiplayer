@@ -28,6 +28,9 @@
 // search then never ends. At that call the dictionary is checked; a broken one is logged and replaced by the dictionary the
 // builder is filling, so that one body part gets a copy of an already built texture. SA_TXD_GUARD_TEST=1 takes that path on
 // every such call.
+// Texture search guard (SA_TXD_GUARD=0 off): the search of a model being read (the current dictionary, then its parents) stops at
+// a dictionary that is not one any more: that texture is missing and the log says so. The game's own search never ended there
+// (the freeze in the first mission with Game memory 32 MB, pc 0x346640 ra 0x3016c4).
 // SA_TXD_CHECK=1: before every RwTexDictionaryFindNamedTexture the dictionary's texture list is checked; a broken one (the
 // search would never end) is logged with the streaming state. `txdscan` control command: the same check on every TXD slot.
 #include "game/sa_rwcheck.h"
@@ -340,6 +343,52 @@ namespace gtasa::rwcheck
                          u8(r32(pool + 4u) + static_cast<uint32_t>(slot)), r32(def), r32(def + 4u), r32(info), r32(info + 4u), r32(info + 8u));
         }
 
+        // the last dictionaries the game removed (game thread): a search in a removed one names who removed it, with how many users
+        struct Removed
+        {
+            uint32_t frame = 0, dict = 0;
+            int slot = -1, refs = 0, parent = -1;
+            std::string who;
+        };
+        constexpr uint32_t kRemovedKept = 8192u; // with little memory hundreds go in a minute
+        Removed g_removed[kRemovedKept];
+        uint32_t g_removedN = 0;
+
+        // the last removals of a dictionary (slot -1) or of a slot
+        void reportRemoval(uint32_t dict, int slot = -1)
+        {
+            int lines = 0;
+            const uint32_t kept = std::min(g_removedN, kRemovedKept);
+            for (uint32_t i = 1; i <= kept && lines < 3; ++i)
+                if (const Removed &r = g_removed[(g_removedN - i) % kRemovedKept]; (slot < 0 ? r.dict == dict : r.slot == slot) && ++lines)
+                    std::fprintf(stderr, "[sa-txd]   dictionary %08x was slot %d (users %d, parent %d), removed in frame %u, %u removals ago, by%s\n", r.dict,
+                                 r.slot, r.refs, r.parent, r.frame, i, r.who.c_str());
+            if (!lines)
+                std::fprintf(stderr, "[sa-txd]   %s: not among the last %u dictionaries removed\n", slot < 0 ? "that dictionary" : "that slot", kept);
+        }
+
+        // the slot of the dictionary a search began in, its parent's slot now, and who removed that parent
+        void reportFamily(uint32_t first)
+        {
+            const uint32_t pool = txdPool(), size = r32(pool + 8u);
+            for (uint32_t i = 0; i < size; ++i)
+            {
+                const uint32_t def = r32(pool) + 12u * i;
+                if (r32(def) != first || (u8(r32(pool + 4u) + i) & 0x80u))
+                    continue;
+                const int parent = static_cast<int16_t>(r32(def + 4u) >> 16);
+                txdSlotLine("the search began in", static_cast<int>(i));
+                reportRemoval(0u, static_cast<int>(i));
+                if (parent >= 0)
+                {
+                    txdSlotLine("its parent is", parent);
+                    reportRemoval(0u, parent);
+                }
+                return;
+            }
+            std::fprintf(stderr, "[sa-txd]   the search began in %08x, which has no slot\n", first);
+        }
+
         void reportBadFind(R5900Context *ctx, uint32_t dict, const char *why)
         {
             const uint32_t name = GPR_U32(ctx, 5), sp = GPR_U32(ctx, 29);
@@ -350,6 +399,7 @@ namespace gtasa::rwcheck
                          GPR_U32(ctx, 31), callers(ctx).c_str());
             std::fprintf(stderr, "[sa-txd]   requested %u priority %u big %u loading_all %u; clothes slot in turn %u\n", r32(kNumRequested),
                          r32(kNumPriority), u8(kLoadingBig), u8(kLoadingAll), r32(kClothesTxdNext));
+            reportRemoval(dict);
             for (uint32_t i = 0; i < 4u; ++i)
                 txdSlotLine("clothes", static_cast<int16_t>(r32(kClothesTxdSlots + 2u * i) & 0xFFFFu));
             // the clothes builder keeps the slot it is about to read in its frame
@@ -389,16 +439,63 @@ namespace gtasa::rwcheck
             g_origTexFind(rdram, ctx, runtime);
         }
 
+        // the texture of `dict` called `name` (upper / lower case alike), 0: none. The list was checked (txdProblem).
+        uint32_t findTexture(uint32_t dict, uint32_t name)
+        {
+            const auto up = [](uint8_t c) { return c >= 'a' && c <= 'z' ? static_cast<uint8_t>(c - 32) : c; };
+            for (uint32_t l = r32(dict + 8u); l != dict + 8u; l = r32(l))
+            {
+                uint32_t i = 0;
+                while (i < 32u && up(u8(l + 8u + i)) == up(u8(name + i)) && u8(name + i))
+                    ++i;
+                if (i == 32u || (!u8(l + 8u + i) && !u8(name + i)))
+                    return l - 8u;
+            }
+            return 0u;
+        }
+
+        // the store's find callback(name): the game's code, with each dictionary checked before it is searched
+        PS2Runtime::RecompiledFunction g_origTxdCallback = nullptr;
+        PS2_GUEST_CC void txdCallbackHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (ctx->pc != kFnTxdFindCallback) // resumed inside the game's own code
+                return g_origTxdCallback(rdram, ctx, runtime);
+            const uint32_t name = GPR_U32(ctx, 4), parent = r32(kTxdParentOffset);
+            const uint32_t first = r32(r32(kRwTexDictModule) + kRwTexDictCurrent);
+            uint32_t dict = first, found = 0u;
+            for (int depth = 0; dict && !found && depth < 16; ++depth)
+            {
+                g_txdChecked.fetch_add(1, std::memory_order_relaxed);
+                if (const char *why = txdProblem(dict))
+                {
+                    if (g_txdBad.fetch_add(1) < 12u)
+                    {
+                        std::fprintf(stderr, "[sa-txd] a model's texture is missing: its dictionary (%s) is gone\n", depth ? "a parent" : "its own");
+                        SET_GPR_U32(ctx, 5, name);
+                        reportBadFind(ctx, dict, why);
+                        reportFamily(first);
+                    }
+                    break;
+                }
+                found = findTexture(dict, name);
+                dict = r32(dict + parent);
+            }
+            SET_GPR_U32(ctx, 2, found);
+            ctx->pc = GPR_U32(ctx, 31);
+        }
+
         std::string txdScan()
         {
             const uint32_t pool = txdPool();
             if (!pool)
                 return "error no TXD pool yet";
             const uint32_t base = r32(pool), flags = r32(pool + 4u), size = r32(pool + 8u);
-            uint32_t loaded = 0, bad = 0;
+            uint32_t loaded = 0, bad = 0, negative = 0;
             std::string first;
             for (uint32_t i = 0; i < size && i < ::gtasa::wideids::kTxdSlots; ++i)
             {
+                if (!(u8(flags + i) & 0x80u) && static_cast<int16_t>(r32(base + 12u * i + 4u) & 0xFFFFu) < 0)
+                    ++negative; // more users taken off than were ever added
                 const uint32_t dict = (u8(flags + i) & 0x80u) ? 0u : r32(base + 12u * i);
                 if (!dict)
                     continue;
@@ -407,7 +504,7 @@ namespace gtasa::rwcheck
                     first += " [slot " + std::to_string(i) + ": " + why + "]";
             }
             return "ok loaded=" + std::to_string(loaded) + " bad=" + std::to_string(bad) + " finds_checked=" + std::to_string(g_txdChecked.load()) +
-                   " finds_bad=" + std::to_string(g_txdBad.load()) + first;
+                   " finds_bad=" + std::to_string(g_txdBad.load()) + " below_zero=" + std::to_string(negative) + first;
         }
 
         // "[sa-rwguard] cannot hook 0x..." on a failure (game/sa_hook.h)
@@ -415,6 +512,18 @@ namespace gtasa::rwcheck
         {
             return sa_hook::replace(runtime, addr, fn, orig, "rwguard");
         }
+    }
+
+    void noteTxdRemoved(const R5900Context *ctx)
+    {
+        const uint32_t pool = g_ram ? txdPool() : 0u, slot = GPR_U32(ctx, 4);
+        if (!pool || slot >= r32(pool + 8u))
+            return;
+        const uint32_t def = r32(pool) + 12u * slot, refs = r32(def + 4u);
+        char ra[16];
+        std::snprintf(ra, sizeof(ra), " %x", GPR_U32(ctx, 31));
+        g_removed[g_removedN++ % kRemovedKept] = {r32(kFrameCounter), r32(def), static_cast<int>(slot), static_cast<int16_t>(refs & 0xFFFFu),
+                                          static_cast<int16_t>(refs >> 16), ra + callers(ctx)};
     }
 
     void install(PS2Runtime &runtime)
@@ -436,6 +545,8 @@ namespace gtasa::rwcheck
         g_txdGuardTest = sa_env::is1("SA_TXD_GUARD_TEST");
         if (g_txdCheck || g_txdGuard)
             ok = hook(runtime, kFnTexDictFindNamed, &texFindHook, g_origTexFind) && ok;
+        if (g_txdGuard)
+            ok = hook(runtime, kFnTxdFindCallback, &txdCallbackHook, g_origTxdCallback) && ok;
         ps2control::addCommand("txdscan", [](const std::string &, ps2control::Reply reply) { reply(txdScan()); });
         std::fprintf(stderr, "[sa-rwguard] shared RwObject guard %s, dirty frame list guard %s%s%s\n", g_sharedGuard ? "on" : "off (SA_RW_SHARED_GUARD=0)",
                      g_loopGuard ? "on" : "off (SA_RW_LOOP_GUARD=0)", g_check ? ", dangling RwObject check on (SA_RW_CHECK=1)" : "",

@@ -31,6 +31,9 @@ namespace gtasa::mapmods
     // game's ptr node pools from it (a mod that replaces the city's IPLs puts every LOD and building of an area in the world at once)
     size_t modIplInstLines();
     void setModIplInstLines(size_t n);
+    // a number that stands for the enabled mods' own map placements, the same for the same files in any order; 0: none (multiplayer compares it)
+    uint32_t mapSum();
+    void setMapSum(uint32_t sum);
     // SA_MAPMODS_OBJECTS=0: no new objects (names the disc does not have get no slot, a mod's own IDE / IPL / COL files are not
     // served as new disc files); the id remap of disc names stays on
     bool objectsEnabled();

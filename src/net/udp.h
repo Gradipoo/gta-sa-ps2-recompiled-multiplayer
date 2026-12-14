@@ -21,6 +21,22 @@ namespace sa_net
     // can stop the game for seconds. False: not an address, or port 0.
     bool parseAddress(const std::string &text, bool portOnly, Address &out);
 
+    std::string addressText(const Address &a); // "192.168.1.20:7777"
+    // This computer's own address on its way to the internet, 0 when there is none. Asks the system which way it would send; nothing is sent.
+    uint32_t localAddress();
+    // One of the networks this computer is in: Wi-Fi, a cable, its own hotspot, a VPN such as Tailscale.
+    struct Network
+    {
+        uint32_t ip = 0, mask = 0; // host byte order
+        bool vpn = false;          // a tunnel: a question to everybody in it goes nowhere
+        uint32_t everybody() const { return ip | ~mask; } // the address that reaches all of it
+    };
+    // All of them where somebody else could reach this computer, the one localAddress() gives first, VPNs last. Not: this computer itself, a mobile
+    // connection (nobody gets in there), a network for virtual machines, an address the system made up because no router answered.
+    std::vector<Network> ownNetworks();
+    // sorts out one address for ownNetworks(); `name`: the interface's. False: not one to show
+    bool usableNetwork(const std::string &name, uint32_t ip, uint32_t mask, bool tunnel, Network &out);
+
     class Udp
     {
     public:
@@ -31,8 +47,10 @@ namespace sa_net
 
         bool listen(const Address &at, std::string &why); // the host: anyone may send to it
         bool connect(const Address &to, std::string &why); // a guest: the system drops what does not come from `to`
+        bool allowBroadcast(); // an open socket may send to a whole network
         void close();
         bool isOpen() const { return m_open; }
+        uint32_t ownIp() const; // the address this socket sends from; 0: not decided
         uint16_t port() const { return m_port; } // the port listen() got (0 asked for: the system's choice)
 
         void send(const Address &to, const std::vector<uint8_t> &data, double nowMs);

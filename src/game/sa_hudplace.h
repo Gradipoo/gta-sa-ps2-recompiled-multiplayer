@@ -96,6 +96,9 @@ namespace gtasa::hudplace
     {
         return x0 >= 36.0f && x1 <= 216.0f && y0 >= boxTop - 24.0f && y1 <= 432.0f;
     }
+    // The stats box with its title, as high as it is usually drawn (its place in the layout).
+    constexpr Rect kStatsDrawn{37.0f, 290.0f, 213.0f, 430.0f};
+    constexpr float kStatsTitle = 20.0f; // the title's height above the box's quad
     constexpr Rect kTimers{470.0f, 138.0f, 620.0f, 200.0f};
     constexpr Rect kSubtitles{150.0f, 372.0f, 490.0f, 440.0f};
 
@@ -407,5 +410,76 @@ namespace gtasa::hudplace
             res.help.dy = res.help.box.t - drawn.t;
         }
         return res;
+    }
+
+    // The help box or the stats box put in a corner by the player (display.hud_help, display.hud_stats). Their height is known only
+    // when they are drawn: placeBox() finds the place for the usual height, alignBox() moves the box drawn to it.
+    struct BoxPlace
+    {
+        int corner = FromLayout; // FromLayout: not placed here
+        int layout = 2;          // pivot(): 2 the picture's corner, else the 4:3 area's
+        Rect natural;            // 4:3 units
+        Rect target, allowed;    // P units
+        float k = 1.0f;
+        bool on() const { return corner != FromLayout; }
+    };
+    inline bool bottomCorner(int corner) { return corner == BottomLeft || corner == BottomRight; }
+
+    // `keep`: what the box stays clear of (blocks, the other box). The touch controls (in.keepOut) too when a free place is near.
+    inline BoxPlace placeBox(const Input &in, int corner, bool edges, const Rect &natural, std::vector<Rect> keep)
+    {
+        BoxPlace out;
+        out.corner = corner;
+        out.layout = edges ? 2 : in.layout;
+        out.natural = natural;
+        const Rect whole{0.0f, 0.0f, 640.0f, 448.0f};
+        const Rect frame = out.layout == 0 ? squeezed(whole, 320.0f, 224.0f, in.sx, in.sy) : whole;
+        out.allowed = {std::max(frame.l, in.allowed.l), std::max(frame.t, in.allowed.t), std::min(frame.r, in.allowed.r), std::min(frame.b, in.allowed.b)};
+        if (!out.allowed.valid())
+            out.allowed = frame;
+        float px = 0.0f, py = 0.0f;
+        pivot(corner, out.layout, px, py);
+        const Rect nat = squeezed(natural, px, py, in.sx, in.sy);
+        const float m[4] = {kBox[Radar].l * in.sx, kCluster.t * in.sy, (640.0f - kCluster.r) * in.sx, (448.0f - kBox[Radar].b) * in.sy};
+        const Rect pref = inCorner(corner, frame, nat.w(), nat.h(), m);
+        for (Rect &r : keep)
+            r = r.grown(in.gap);
+        std::vector<Rect> all = keep;
+        all.insert(all.end(), in.keepOut.begin(), in.keepOut.end());
+        Part p = placeGroup(nat, pref, corner, 1.0f, 1.0f, out.allowed, all);
+        constexpr float kNear = 200.0f; // further than this it is no longer the corner asked for
+        if (!in.keepOut.empty() && (!p.clear || std::fabs(p.box.l - pref.l) + std::fabs(p.box.t - pref.t) > kNear))
+            p = placeGroup(nat, pref, corner, 1.0f, 1.0f, out.allowed, keep);
+        out.target = p.box;
+        out.k = p.k;
+        return out;
+    }
+    // The HUD part that puts the box drawn from y0 to y1 (4:3 units) there: its top at the target's top, in a bottom corner its
+    // bottom at the target's bottom; a box higher than usual stays inside the safe area.
+    inline Part alignBox(const BoxPlace &b, float y0, float y1, float sx, float sy)
+    {
+        float px = 0.0f, py = 0.0f;
+        pivot(b.corner, b.layout, px, py);
+        const Rect now = squeezed({b.natural.l, y0, b.natural.r, y1}, px, py, sx, sy);
+        const float h = now.h() * b.k;
+        Part p;
+        p.k = b.k;
+        p.cx = b.natural.l;
+        p.dx = b.target.l - now.l;
+        float top = 0.0f;
+        if (bottomCorner(b.corner))
+        {
+            top = std::max(b.target.b - h, b.allowed.t);
+            p.cy = y1;
+            p.dy = top + h - now.b;
+        }
+        else
+        {
+            top = std::max(std::min(b.target.t, b.allowed.b - h), b.allowed.t);
+            p.cy = y0;
+            p.dy = top - now.t;
+        }
+        p.box = {b.target.l, top, b.target.l + now.w() * b.k, top + h};
+        return p;
     }
 }

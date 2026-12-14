@@ -39,7 +39,6 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gamectl  # noqa: E402
-from doctor import total_ram  # noqa: E402
 
 RS = "\x1e"
 UNSAFE = {"display.window"}  # full screen / windowed: a test run does not touch the window
@@ -53,8 +52,8 @@ DEFAULTS_VERSION = 5  # the mark this build writes (settings::profiles::kDefault
 
 
 def desktop_ram_default():
-    """game.ram_mb on a new desktop install (sa_limits.cpp defaultRamMb): 256 MB with 7.5 GB of RAM or more, else 128."""
-    return 256 if total_ram() >= (7680 << 20) else 128
+    """game.ram_mb on a new install (sa_limits.cpp defaultRamMb): 256 MB on every device."""
+    return 256
 
 
 def registry(exe, ini, env):

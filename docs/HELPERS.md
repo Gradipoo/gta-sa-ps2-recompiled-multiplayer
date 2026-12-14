@@ -60,7 +60,7 @@ search for it: `python3 tools/find_helper.py <words>`; before using a game addre
 - `src/util/bytes.h`: `le16`, `le32`, `le64`, `be32`, `putLe16`, `putLe32`, `putLe64`, `putLeF32`, `putBe32`
 - `src/util/clock.h`: `nowNs`, `nowMs`, `nowMsF`, `nowSeconds`, `localStamp`, `utcStamp`, `isoLocal`
 - `src/util/crc32.h`: `crc32`
-- `src/util/env.h`: `rawValue`, `nonEmpty`, `isSet`, `isNonEmpty`, `strOr`, `firstNonEmpty`, `opt`, `optExact`, `optSet`, `flag`, `flagExact`, `defaultOn`, `off`, `nonZero`, ...
+- `src/util/env.h`: `rawValue`, `nonEmpty`, `forReport`, `isSet`, `isNonEmpty`, `strOr`, `firstNonEmpty`, `opt`, `optExact`, `optSet`, `flag`, `flagExact`, `defaultOn`, `off`, ...
 - `src/util/file_io.h`: `uniqueDir`, `statStamp`, `readFile`, `readBytes`, `writeFile`, `readTail`, `writeFileAtomic`
 - `src/util/https.h`: `perform`, `setTransport`, `hasBackend`, `splitUrl`, `isLoopbackHost`, `urlPermitted`, `wipe`, `errorText`
 - `src/util/json_out.h`: `JsonOut`, `object`, `array`, `end`, `str`, `num`, `i`, `u`, `b`, `hex`, `null`, `raw`, `text`, `open`, ...
@@ -90,6 +90,7 @@ search for it: `python3 tools/find_helper.py <words>`; before using a game addre
 - `src/util/zip.h`: `findEnd`, `readEnd64`, `nameText`, `readDirEntry`, `dirReadText`, `readDirectory`, `dataStart`, `openArchive`, `readEntry`, `copyEntry`
 - `src/util/zlib_util.h`: `zlibInflate`, `zlibInflateStream`, `zlibDeflateRaw`
 - `tools/android_env.py`: `exe`, `local_java_home`, `find_sdk`, `tools_revision`, `usable_sdkmanager`, `sdkmanager`, `apply_env`, `download`, `by_hand`, `jdk_package`, `install_jdk`, `cmdline_tools_package`, `install_sdk_tools`, `status`
+- `tools/app_ids.py`: `release_name`
 - `tools/build_dir.py`: `norm`, `is_build_folder`, `resolve`, `writable`, `check`, `set_dir`
 - `tools/codeindex.py`: `tokenize`, `norm_token`, `token_code`, `split_name`, `synonyms`, `tags_for`, `scan_c`, `address_literals`, `scan_py`, `text_or_empty`, `scan_file`, `in_scope`, `list_files`, `default_cache`, ...
 - `tools/deps.py`: `this_platform`, `cmake_files`, `streamline`, `install_streamline_dlls`, `verify`, `declared`, `download`, `fetch_library`, `fetch`, `check`
@@ -105,7 +106,7 @@ search for it: `python3 tools/find_helper.py <words>`; before using a game addre
 - `tools/slots.py`: `count`, `acquire`, `status`
 - `tools/toolchain.py`: `read_build_pointer`, `show`, `exe`, `ghidra_home`, `game_exe`, `tool`, `set_json_progress`, `stage`, `fail`, `remember_error`, `ini_value`, `find_iso`, `source_version`, `game_input_files`, ...
 
-Feature headers in `src/` export their module's API too (243 headers); search them with find_helper.py.
+Feature headers in `src/` export their module's API too (254 headers); search them with find_helper.py.
 
 ## Copied helpers (defined in >= 4 files): use the home, do not add a copy
 
@@ -212,6 +213,7 @@ Feature headers in `src/` export their module's API too (243 headers); search th
 | `rdF` | 4 | `src/game/sa_guest.h` |
 | `registerFormats` | 4 | - |
 | `revealFile` | 4 | - |
+| `row` | 4 | - |
 | `rows` | 4 | - |
 | `scan` | 4 | - |
 | `scrub` | 4 | - |

@@ -25,7 +25,8 @@
 #include "game/sa_dbgoverlay.h" // [sa] F3 debug overlay pages
 #include "ui/pad_nav.h"          // [sa] one pad map for every menu
 #include "ui/achievement_card.h" // [sa] achievement pop-ups: settings, control command
-#include "ui/achievements_page.h" // [sa] the Achievements page: control command
+#include "ui/achievements_page.h"
+#include "ui/multiplayer_page.h" // [sa] the Achievements page: control command
 #include "ui/prompts_menus.h"
 #include "game/sa_padchord.h"   // [sa] Select + Start opens the F5 menu
 #include "game/sa_toolkeys.h"   // [sa] one dispatcher for the tool keys (F8 / F9 / F10 / F12 / F3 / F4, plain or Ctrl+Shift)
@@ -681,6 +682,7 @@ namespace
             {
                 const char *key, *label, *help, *env;
                 int block;
+                void (*place)(int, int) = gtasa::hud::setBlockCorner;
             };
             const BlockRow blocks[] = {
                 {"display.radar", TR_NOOP("Minimap position"), TR_NOOP("The corner for the radar (minimap)."), "SA_RADAR_POS", 0},
@@ -689,6 +691,8 @@ namespace
                 {"display.hud_clock", TR_NOOP("Clock position"), TR_NOOP("The corner for the clock."), "SA_HUD_CLOCK_POS", 3},
                 {"display.hud_money", TR_NOOP("Money position"), TR_NOOP("The corner for the money."), "SA_HUD_MONEY_POS", 4},
                 {"display.hud_wanted", TR_NOOP("Wanted level position"), TR_NOOP("The corner for the wanted stars."), "SA_HUD_WANTED_POS", 5},
+                {"display.hud_help", TR_NOOP("Tutorial text position"), TR_NOOP("The corner for the game's help and tutorial texts."), "SA_HUD_HELP_POS", 0, gtasa::hud::setBoxCorner},
+                {"display.hud_stats", TR_NOOP("Stats box position"), TR_NOOP("The corner for the stats box (Respect, Stamina, ...)."), "SA_HUD_STATS_POS", 1, gtasa::hud::setBoxCorner},
             };
             for (const BlockRow &b : blocks)
             {
@@ -696,8 +700,7 @@ namespace
                                     b.help,
                                     Type::Choice, 0, b.env);
                 s.choices = corners;
-                const int block = b.block;
-                s.onChange = [block](int v) { gtasa::hud::setBlockCorner(block, v); };
+                s.onChange = [block = b.block, place = b.place](int v) { place(block, v); };
                 settings::add(s);
             }
             displayHud.toggle("display.hud_corner_edges", "Corners at the picture's edges",
@@ -708,7 +711,7 @@ namespace
             s.button = "Reset";
             s.onChange = [](int) {
                 for (const char *k : {"display.hud_layout", "display.radar", "display.hud_weapon", "display.hud_bars", "display.hud_clock",
-                                      "display.hud_money", "display.hud_wanted"})
+                                      "display.hud_money", "display.hud_wanted", "display.hud_help", "display.hud_stats"})
                     settings::set(k, 0);
             };
             settings::add(s);
@@ -1331,6 +1334,7 @@ int main(int argc, char *argv[])
                                         ui::drawSettingsMenu();
                                         ps2control::setGameInputBlocked(ui::settingsMenuBlocksInput());
                                         gtasa::aimbar::frame(ui::settingsMenuBlocksInput()); // [sa] aimed ped's health bar
+                                        gtasa::net::drawNames(); // [sa] multiplayer: the names over the heads
                                         gtasa::dbgoverlay::frame(ui::settingsMenuBlocksInput()); // [sa] F3 pages: target, info, boxes
                                         drawFrameRateCounter();
                                         gtasa::cooling::frame(); // [sa] Android: 30 fps while the phone is hot
@@ -1382,6 +1386,7 @@ int main(int argc, char *argv[])
         gtasa::screen2::install(); // [sa] SA_SECOND_SCREEN, `screen2`
         gtasa::hud::install(); // [sa] B2: SA_HUD_HIDE / SA_HUD_LOG, the "hud" control command
         ui::achcard::install(); // [sa] the `achcard` control command (demo cards, state)
+        ui::mppage::install();  // [sa] the `mppage` control command (the Multiplayer page)
         ui::achpage::install(); // [sa] the `achpage` control command (the Achievements page)
         gtasa::coop::install(); // [sa] `coop` / `pad2` commands (two-player mode, a stand-in pad for tests)
         gtasa::net::install(SA_BUILD_VERSION); // [sa] multiplayer (docs/MULTIPLAYER.md): off unless SA_NET_HOST / SA_NET_JOIN; `net`

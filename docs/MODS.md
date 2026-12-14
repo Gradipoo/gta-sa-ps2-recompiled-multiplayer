@@ -1294,9 +1294,9 @@ chunks. Files: `fs.read(path)` reads a file inside the mod folder (up to 1 MB), 
 the mod's `save/` folder (64 files, 1 MB each), `fs.exists(path)`, `fs.list(dir)`. `require("name")` loads `scripts/name.lua` of the same
 mod (dots are folders), once.
 
-### API (version `game.api` = "0.5")
+### API (version `game.api` = "0.6")
 
-`game.api` holds the version string; a script can test it (`if game.api < "0.5" then ... end`; every version only adds to the one before: 0.4 the `settings` calls and the `on_setting_changed` event, 0.5 the queries and timers marked 0.5 below; nothing changed or was removed). The table below is the whole
+`game.api` holds the version string; a script can test it (`if game.api < "0.5" then ... end`; every version only adds to the one before: 0.4 the `settings` calls and the `on_setting_changed` event, 0.5 the queries and timers marked 0.5 below, 0.6 the `multiplayer` calls; nothing changed or was removed). The table below is the whole
 public API as of this version (checked against `src/game/sa_lua.cpp` and `sa_lua_prelude.inc`); names that begin with an
 underscore (`game._toast`, `game._keydown`, `game._track`) are internal. Functions that run a game command return `nil, message`
 when it fails (a stale handle, an unknown model ...). Not in it yet (route lines, hooks, runtime
@@ -1352,6 +1352,7 @@ model swaps, handling, sprites): the ranked list is in [AGENT_MODDING.md](AGENT_
 | `game.OUT`, `game.api` | the marker for an output operand in `game.native` (needs `native_any`), the API version string |
 | `fs.read(path)`, `fs.write(path, text)`, `fs.exists(path)`, `fs.list([dir])` | files inside the mod folder (`write` only below `save/`), `list` (0.3) gives the sorted names in a folder, a folder's name ends with `/`; see "Sandbox" |
 | `require(name)`, `os.clock()`, `os.time()` | load `scripts/name.lua` of the same mod; the only `os` functions |
+| `multiplayer.*`, events `player_joined`, `player_left`, `multiplayer_started`, `multiplayer_ended` | 0.6: the other players, and messages between games; see [Multiplayer](#multiplayer-06) |
 | `mod.name` | the mod's folder name (`mod` has no other field) |
 
 `game.native` knows the commands listed by `native list` on the control channel (`REQUEST_MODEL`, `CREATE_CAR`,
@@ -1410,6 +1411,46 @@ Read it in Lua with `settings.get("hotkey")` (the key's name) and compare it wit
 
 Examples: `examples/mods/settings-gauge` (mod.ini block + Lua register + `on_setting_changed`), `examples/mods/settings-for-ini` (`settings.json` mapped to a mod's own ini).
 Model and checks: `src/game/sa_modsettings.*` (pure C++, `tools/modsettings_check.py`), the Lua side in `tools/lua_hud_check.py`.
+
+### Multiplayer (0.6)
+
+When people play together ([MULTIPLAYER.md](MULTIPLAYER.md)), a mod can see the other players and talk to the same mod in their games. Mods are not
+sent over the network: everybody installs them. A mod cannot start, join or end a game.
+
+| Call | Does |
+|---|---|
+| `multiplayer.active()` | whether this game is connected |
+| `multiplayer.id()`, `multiplayer.isHost()` | this player's number, 1 to 4 (`nil`: not connected) / whether it is the host, who is always 1 |
+| `multiplayer.players()`, `multiplayer.player(n)` | a list of everybody, yourself included / one player, `nil` for an empty place |
+| `multiplayer.ped(n)`, `multiplayer.vehicle(n)` | the handle of another player's person / car in your world, for the `ped` and `vehicle` calls; `nil` when not shown here |
+| `multiplayer.send(name, ...)` | a message to the same mod in all other games: up to 16 numbers or booleans. `true`, or `nil` and why |
+| `multiplayer.sendTo(n, name, ...)` | the same to one player |
+| `multiplayer.on(name, fn)` | `fn(from, ...)` when such a message arrives. Returns a function that removes the handler |
+| `multiplayer.channel(text)` | `send`, `sendTo` and `on` under a name of your choice, for mods that want to hear each other, or whose folder name may differ |
+| `events.on("player_joined", fn)`, `"player_left"` | `fn(n)`; after joining, you hear it once for everybody who is already there |
+| `events.on("multiplayer_started", fn)`, `"multiplayer_ended"` | connected (`fn(your number)`) / not any more |
+
+A player is a table: `id`, `name`, `me`, `host`, and as soon as it is known `x`, `y`, `z`, `heading` (degrees), `health`, `armour`, `weapon`, `interior`, `dead`,
+`inVehicle`, `shooting`, in a vehicle also `model` and `seat` (0: at the wheel), and `ped` / `vehicle` while shown in your world.
+
+```lua
+-- everybody presses H to wave; the others see who it was
+keys.on("H", function() multiplayer.send("wave") end)
+multiplayer.on("wave", function(from)
+  local p = multiplayer.player(from)
+  if p then hud.toast(p.name .. " waves") end
+end)
+```
+
+- Messages arrive once and in order, also over a bad line. 30 a second at most, 60 at once. `send` does not call your own handlers.
+- Whole numbers travel as 32-bit integers, others as single floats (about 7 digits); booleans arrive as 1 and 0. Text cannot be sent: send a number
+  and keep the texts in the mod.
+- **Let one game decide.** When two games both decide who won, they will disagree. Let the host decide and tell the others, and ask
+  `from == 1` before you believe it: any player can send any message.
+- Check what arrives. A player may run a changed mod: look at the type and the range of every value before you use it.
+- Another player's person is a copy that is moved every frame. Reading it is fine; moving, killing or deleting it does nothing useful.
+
+The example [`multiplayer-tag`](../examples/mods/multiplayer-tag) does all of this.
 
 ### Drawing
 

@@ -568,6 +568,7 @@ by touch and by a controller, the same way (`src/ui/overlay_exit.h`):
 | Report page (`report`) | F5 > Tools > Report a problem (F10 or its chord when you bound a key) | X | closes | closes | closes |
 | Keyboard map / Controls page (`keymap`) | F2 > Controls > Menu keys > Keyboard map, F5 > Settings > Controls, F5 > Tools > Keyboard map | X | cancels a key wait, else closes (back to F2 / the F5 tab) | closes | closes |
 | Achievements page (`achievements`) | F2 > Achievements, F5 > Achievements (Enter on the tab) | X | closes the sign-in box first (a pad types in it: B erases a letter, Select cancels), else closes (back to F2 / the F5 tab) | closes | closes the box first, else closes |
+| Multiplayer page (`multiplayer`) | F2 > Multiplayer, F5 > Link > Multiplayer | X | closes a text box first, then one level up, then closes | closes | the same as B |
 | Debug capture window (`debugcap`) | the Debug button after a capture | Close | closes | closes | closes |
 | Layout editor (`touch_editor`) | Edit controls, Controls > Touch layout > Edit layout | Done | leaves | leaves | leaves |
 

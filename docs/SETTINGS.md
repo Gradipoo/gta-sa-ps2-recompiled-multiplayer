@@ -171,6 +171,8 @@ The 3D view widens with the picture: wider than 4:3 it keeps the 4:3 view's heig
 
 `HUD` decides what the HUD, text and menus do in a picture wider than 4:3: Keep 4:3 (in the middle), Screen edges (each element goes to the screen edge or corner it is near: the radar bottom left, money and clock top right ...; menus stay centred) or Stretch. At 4:3 there is nothing to move, so the row is greyed; choose Match window (or a widescreen ratio) first. A window that is almost 4:3 shows almost no difference. `Corners at the picture's edges` (Display > HUD, default **On**): the corner you choose for the minimap or another block (`Minimap position`, `Weapon position`, `Health bars position`, `Clock position`, `Money position`, `Wanted level position`) is a corner of the whole picture (the safe area on a phone is respected), also while `HUD` is Keep 4:3 and the picture is wider (or narrower) than 4:3: a bottom right minimap sits in the real bottom right corner of a 16:9 or 21:9 window instead of in the corner of the 4:3 area in the middle. Blocks left on `From the layout` stay where the HUD mode puts them; at 4:3 nothing changes; with HUD Screen edges or Stretch the corners were at the picture's edges already. Off: a chosen corner is a corner of the 4:3 area while HUD is Keep 4:3, as before. Switch: `SA_HUD_CORNER_EDGES=0|1` for a run; the control command `hud corneredges [0|1]` sets it live.
 
+`Tutorial text position` and `Stats box position` (Display > HUD, `display.hud_help` / `display.hud_stats`, `SA_HUD_HELP_POS` / `SA_HUD_STATS_POS`, default **From the layout**): the corner, or the top centre, for the game's help box ("Press ... to ...") and for the stats box (Respect, Stamina, ...). The symbols of buttons in a help text move with it. Both keep clear of the minimap, the other HUD blocks and the touch controls, so on a phone `Top left` can be a little below the minimap. Subtitles, and with them the instructions of the driving, flight, boat and bike schools, stay at the bottom. `Reset` puts both back too.
+
 In the two-player mode player 2's weapon icon, ammo and health / armour bars stay under player 1's in the top-right corner (all aspect ratios and HUD modes).
 
 The pause menu, loading screens and other pictures without 3D are shown at 4:3 inside the window; the game's own menu switches at once (after three frames of it), so the black box with a line of text the game draws for a frame or two while a teleport or a door loads the scene stays at the game's shape instead of snapping to 4:3 and back (`PS2X_HW_MENU_FRAMES=1`: the switch at the first menu frame, as before).
@@ -353,11 +355,12 @@ Test runs: `tools/gamectl.py menu PAGE` opens the menu (hidden runs have no keyb
 
 ## Limits (System > Memory and limits)
 
-`Game memory` (32 MB (PS2), 64 MB, 128 MB, 256 MB; default 256 MB on a computer with 8 GB of RAM or more, else 128 MB; applies at the next start): the PS2 has 32 MB of RAM, of which the game's
+`Game memory` (32 MB (PS2), 64 MB, 128 MB, 256 MB; default 256 MB; applies at the next start): the PS2 has 32 MB of RAM, of which the game's
 heap gets 23.3 MB for streamed models, people, cars, objects and AI tasks. In a full city about 1.6-2 MB of it is left
 over. 64 MB gives the heap 32 MB more (55.3 MB); that is what lets `Model memory` go above +6 MB and the pools grow
 without taking model memory. The PS2 development kit had 128 MB, so the game's code has nothing against it; nothing
-else changes (the game still starts the same way, saves are the same).
+else changes (the game still starts the same way, saves are the same). With 32 MB the game makes room for models by itself, as on
+the PS2: nothing is dropped early to keep heap free (`SA_PS2_HEADROOM=1`: the rule before 0.1.2, which left holes in the road).
 
 `Pool limits` (PS2 (original), Raised, High; default Raised, applies at the next start) sizes the game's fixed lists:
 
@@ -384,7 +387,7 @@ says `[sa-limits] <pool> pool full (n of n in use)` with the caller, and a toast
 a `game heap low` line and toast. `tools/gamectl.py limits` lists the RAM, the heap (free, largest block, lowest free
 seen), the model memory in use, and every pool as in use / most seen / size (`limits reset` clears the most-seen counts).
 
-The default is 256 MB on a desktop with 8 GB of RAM or more and 128 MB on a smaller computer or a phone. An sa.ini keeps a stored 32, 64 or 256; one that has no `game.ram_mb` line (the file only stores values that differ from the default, so "128 by default" and "never chosen" look the same) follows the new default: choose 128 MB in System > Memory and limits to keep the smaller heap. If the system cannot give 256 MB (Windows: the commit of the RAM block fails; or under 1.5 GB of memory free) the game starts with 128 MB and logs `[sa-limits] game memory 256 MB: ... using 128 MB`; `SA_RAM_FALLBACK=0` skips that check. The game memory of the run is on the `[sa-limits] game heap` line and in `limits` (`ram=`, `streamcap=`). At 256 MB the heap holds about 202 MB of streamed models (Model memory up to +160 MB, the F2 row and `limits` show it).
+The default is 256 MB on every device, phones included (before 0.1.2: 128 MB on a phone or a computer with less than 8 GB of RAM). An sa.ini keeps a stored 32, 64 or 256; one that has no `game.ram_mb` line (the file only stores values that differ from the default, so "128 by default" and "never chosen" look the same) follows the new default: choose 128 MB in System > Memory and limits to keep the smaller heap. If the system cannot give 256 MB (Windows: the commit of the RAM block fails; or under 1.5 GB of memory free) the game starts with 128 MB and logs `[sa-limits] game memory 256 MB: ... using 128 MB`; `SA_RAM_FALLBACK=0` skips that check. The game memory of the run is on the `[sa-limits] game heap` line and in `limits` (`ram=`, `streamcap=`). At 256 MB the heap holds about 202 MB of streamed models (Model memory up to +160 MB, the F2 row and `limits` show it).
 
 Switches: `SA_RAM_MB=32|64|128|256` (256: the heap grows to ~247 MB and Graphics > Draw distance > Model memory goes up to +160 MB, for big mod sets; the RAM block is 256 MB of address space, committed only when touched; `PS2X_RAM_LAZY=0` allocates it the old way; 128: the heap grows to ~119 MB and Graphics > Draw distance > Model memory goes up to +80 MB; opt-in, restart; the RAM block is 128 MB of address space but only touched pages count), `SA_LIMITS=0|1|2`, `SA_LIMITS_REPORT=0` (no pool-full / heap checks). A build with
 `-DPS2X_EE_RAM_MB=32` has the PS2's RAM size only.
@@ -397,8 +400,8 @@ Gamepad), so an sa.ini that has one keeps its choice. `Start co-op now` and `End
 trainer's Two players page). The page's title bar shows the mode and what the pads play now. `SA_COOP_UI=0`: no
 connection / marker messages and no Auto (Auto then acts as Shared).
 
-Players over the network (experimental) have environment switches only: `SA_NET_HOST`, `SA_NET_JOIN`, `SA_NET_PLAYERS`, see
-[MULTIPLAYER.md](MULTIPLAYER.md).
+Playing over the network has a page of its own, F2 > Multiplayer ([MULTIPLAYER.md](MULTIPLAYER.md)). It remembers your name, the number of
+players, the join code and the last address. Switches without the page: `SA_NET_HOST`, `SA_NET_JOIN`, `SA_NET_CODE`, `SA_NET_PLAYERS`.
 
 `Which controller` (`controls.pad_slot1` .. `controls.pad_slot4`, one row per connected controller: Auto / Player 1 /
 Player 2 / Ignored; `controls.pad_forget` puts them all back to Auto): which controller plays player 1 and player 2 and

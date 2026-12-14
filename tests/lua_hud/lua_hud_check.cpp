@@ -115,6 +115,7 @@ local ret = {} -- canned results per command name: ret.NAME = { values ... } (de
 game.native = function(name, ...) calls[#calls + 1] = { name, ... }; local r = ret[name]; if r then return table.unpack(r) end return true end
 game._toast = function() end
 game._keydown = function(k) return held[k] or false end
+game._noteKey = function() end
 game._padDown = function(k) return pads[k] or false end
 game._hud = function(kind, x, y, w, h, size, round, rgba, flags, text) drawn[#drawn + 1] = { kind, x, y, w, h, size, round, rgba, flags, text }; return true end
 game._say = function(kind, text, ms) said[#said + 1] = { kind, text, ms } end
@@ -123,6 +124,11 @@ game._weather = function() return 7 end
 game._vehColours = function() return 3, 9 end
 game._track = function() end
 game.ms = function() return now end
+local mpId, mpPlayers, mpSent = nil, {}, {}
+game._mpId = function() return mpId end
+game._mpPlayer = function(n) return mpPlayers[n] end
+game._mpEventId = function(ch, ev) return string.lower(ch) .. ":" .. ev end
+game._mpSend = function(to, id, ...) mpSent[#mpSent + 1] = { to, id, ... }; return true end
 wait = function() end
 thread = function(fn, ...) local ok, e = xpcall(fn, _traceback, ...); if not ok then print("thread error: " .. tostring(e)); fails = fails + 1 end end
 _traceback = function(m) return m end
@@ -345,6 +351,37 @@ do
   local ids = 0
   for i = 1, 70 do if timer.after(10, function() end) then ids = ids + 1 end end
   check(ids < 70, "the number of timers is capped")
+end
+
+-- 0.6: multiplayer
+do
+  check(not multiplayer.active() and multiplayer.id() == nil and not multiplayer.isHost() and #multiplayer.players() == 0, "multiplayer: not connected")
+  mpId, mpPlayers = 2, { [1] = { id = 1, name = "Ann", ped = 55 }, [3] = { id = 3, name = "Bob", vehicle = 66 } }
+  check(multiplayer.active() and multiplayer.id() == 2 and not multiplayer.isHost(), "multiplayer: a guest")
+  local l = multiplayer.players()
+  check(#l == 2 and l[1].name == "Ann" and l[2].name == "Bob", "multiplayer.players leaves no hole for a free place")
+  check(multiplayer.ped(1) == 55 and multiplayer.ped(2) == nil and multiplayer.vehicle(3) == 66, "multiplayer.ped / vehicle")
+  multiplayer.send("hit", 1, 2.5)
+  check(last(mpSent)[1] == 0 and last(mpSent)[2] == "t:hit" and last(mpSent)[4] == 2.5, "multiplayer.send goes to everybody under the mod's own name")
+  multiplayer.sendTo(3, "hit", 9)
+  check(last(mpSent)[1] == 3, "multiplayer.sendTo")
+  check(not pcall(multiplayer.sendTo, 0, "hit") and not pcall(multiplayer.sendTo, 5, "hit") and not pcall(multiplayer.send), "a wrong player or no name is an error")
+  local got = {}
+  local off = multiplayer.on("hit", function(from, a, b) got[#got + 1] = { from, a, b } end)
+  _mpNews("t:hit", 3, 7, 8); _mpNews("t:other", 3, 1); _mpNews("x:hit", 3, 1)
+  check(#got == 1 and got[1][1] == 3 and got[1][3] == 8, "multiplayer.on gets its own event only")
+  off(); _mpNews("t:hit", 3, 1)
+  check(#got == 1, "the function on() returns removes the handler")
+  local ch = multiplayer.channel("Shared")
+  ch.on("a", function(from) got[#got + 1] = from end)
+  ch.send("a")
+  check(last(mpSent)[2] == "shared:a", "a channel of another name")
+  _mpNews("shared:a", 4)
+  check(last(got) == 4, "a channel hears its events")
+  local joined
+  events.on("player_joined", function(n) joined = n end)
+  _dispatch("player_joined", 2)
+  check(joined == 2, "player_joined")
 end
 return fails
 )LUA";

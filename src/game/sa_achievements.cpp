@@ -189,6 +189,11 @@ namespace gtasa::achievements
         template <size_t I>
         PS2_GUEST_CC void cheatHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
+            if (trainer::forbidden()) // multiplayer: the host wants no cheats
+            {
+                ctx->pc = getRegU32(ctx, 31);
+                return;
+            }
             g_buttonCheats.fetch_add(1, std::memory_order_relaxed);
             ruleHit("button-cheat");
             g_origCheat[I](rdram, ctx, runtime);

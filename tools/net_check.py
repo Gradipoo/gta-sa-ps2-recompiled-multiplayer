@@ -13,10 +13,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import headless  # noqa: E402
 
-SOURCES = ["tests/net/net_test.cpp", "src/net/session.cpp", "src/net/udp.cpp"]
+SOURCES = ["tests/net/net_test.cpp", "src/net/session.cpp", "src/net/finder.cpp", "src/net/udp.cpp"]
 
 if __name__ == "__main__":
     # the address / undefined behaviour checks: on macOS and Linux every clang and gcc has them
     sanitize = () if os.name == "nt" else ("-fsanitize=address,undefined", "-fno-sanitize-recover=undefined")
     headless.run_check(__doc__, "net_check", SOURCES, deps=["src/net/*.h", "src/util/bytes.h", "src/util/sha256.h"],
-                       flags=headless.FLAGS + ("-Wextra",) + sanitize, libs=("-lws2_32",) if os.name == "nt" else ())
+                       flags=headless.FLAGS + ("-Wextra",) + sanitize, libs=("-lws2_32", "-liphlpapi") if os.name == "nt" else ())

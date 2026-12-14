@@ -88,6 +88,7 @@ Achievements off
 Action keys	
 Actions	
 Add-ons	
+Address	
 Adds in-between frames for smoother motion. The picture lags by up to one frame.	
 Adds model memory when the game runs short.	
 Adds player 2 beside CJ. Not during missions or indoors.	
@@ -126,6 +127,7 @@ Anisotropic 4x
 Anisotropic 8x	
 Another mod replaces all its files: {1}. To use this one, let it load later.	
 Another mod wins it: {0}	
+Another version	
 Any key	
 Applied	
 Applies it now; the previous settings are backed up first.	
@@ -378,7 +380,9 @@ Emergency light bars
 Encoder	
 End	
 End co-op	
+End the game	
 Ends a frozen clock.	
+Ends it for everybody. Each player goes on alone.	
 Ends the game and goes back to the launcher. Settings are saved; the game itself is saved from the pause menu or at a save point.	
 Ends the video and closes the file.	
 English	
@@ -447,6 +451,7 @@ Filter strength
 Filters	
 Find	
 Find a mod...	
+Finish or leave your mission first.	
 Fire / attack	
 Fire when targeting (L1)	
 Fixed memory for mod models, in MB. Applies after a restart.	
@@ -463,6 +468,7 @@ Foggy weather
 Folder	
 Foliage distance	
 Follow me (join your group)	
+For a game that is not found by itself: type the address the host sees on this page.	
 For a pad or a phone: closes this menu, then presses {0} for this script only, for a moment, as if you had pressed it. Nothing else sees it.	
 For motion sickness: the camera turns only when you turn it. Cutscenes are unchanged.	
 Forget	
@@ -493,6 +499,7 @@ French
 From the layout	
 Front bullbar	
 Front bumper	
+Full	
 Full screen	
 Fullest pool	
 GTA San Andreas Recompiled - debug capture	
@@ -507,8 +514,10 @@ Game keys
 Game language	
 Game memory	
 Game memory override	
+Game of {0}	
 Gamepad	
 Gameplay	
+Games on the same Wi-Fi or cable network show up here by themselves.	
 Gangs	
 German	
 Gets CJ out of the car at once.	
@@ -581,6 +590,7 @@ How far the camera turns when you drag.
 How far trees and plants are drawn.	
 How far you can see. Costs frame rate.	
 How fast the camera turns with the mouse.	
+How many can play, you included.	
 How many cars drive around. 100 % is the PS2.	
 How many nitro charges Enter puts in the vehicle's tank. Left / Right change the number.	
 How many people walk around. 100 % is the PS2.	
@@ -588,6 +598,7 @@ How many people, cars and objects fit at once. Saves need the same setting.
 How many threads load mod models. Applies after a restart.	
 How much ammunition a weapon from the list comes with. Left / Right change it.	
 How much the upscaler sharpens the enlarged picture (0 % none). Only with an upscaler on.	
+How others join	
 How see-through the menu panels are.	
 How see-through the trainer panel is (40 to 100 %).	
 How solid the buttons are drawn.	
@@ -607,6 +618,8 @@ In a car: all turn signals on / off.
 In a car: left turn signal on / off (cancels itself after the turn).	
 In a car: right turn signal on / off (cancels itself after the turn).	
 In hand	
+In the same network your game is found by itself. Over the internet a VPN such as Tailscale or ZeroTier puts both in one network.	
+In your car	
 Infinite armour	
 Info	
 Install	
@@ -623,6 +636,7 @@ Interior
 Interiors	
 Invert up / down	
 Invert vertical look	
+It ended.	
 It is still packed: {1}. Unpack it and install what is inside.	
 It needs another mod that is missing or off: {1}.	
 It was deleted or renamed. Go back to the list.	
@@ -640,6 +654,12 @@ Its script ran for a while and then stopped: {1}.
 Its script stopped. It needs script access: {1}.	
 Its scripts start when you pick them in the CLEO tab.	
 Its scripts start when you play. Load a game to see if they work.	
+Join	
+Join a game	
+Join by address	
+Join code	
+Joining...	
+Joins this game. Your own world stays, the others appear in it.	
 Jump	
 Keep 4:3	
 Keep rewards	
@@ -673,6 +693,7 @@ Large
 Last: {0}	
 Launch	
 Layout	
+Leave the game	
 Left / Right change "{0}" (now {1}).	
 Left / Right change "{0}" (now {1}); Enter applies it.	
 Left / Right choose 0 to 6 stars, Enter sets it.	
@@ -712,6 +733,7 @@ Locks or unlocks the vehicle's doors.
 Longer draw lists for busy city areas. Applies after a restart.	
 Look	
 Look behind	
+Looking for games in your network...	
 Loses	
 Lossless Scaling frame generation	
 Lossless.dll	
@@ -720,6 +742,7 @@ Lowriders
 Lua script	
 Lua scripts	
 MERGED	
+MULTIPLAYER	
 Mac colour	
 Mafia & criminals	
 Main category: {0}	
@@ -815,6 +838,9 @@ Moves you to the marker you set on the pause menu map.
 Moves you to the marker you set on the pause menu map. Does nothing without one.	
 Moves, resizes and hides the on-screen buttons: tap one to pick it, drag to move it, pinch to resize it. Done saves.	
 Moving the mouse up looks down.	
+Multiplayer	
+Multiplayer ended	
+Multiplayer: you are in	
 Muscle / Classic	
 Mute	
 My own	
@@ -862,6 +888,7 @@ Nitro now
 No .csi / .cs scripts in the enabled mods. Install a mod with scripts from the Mods tab.	
 No achievements to show: sign in and start a supported game.	
 No conflicts	
+No connection to the other game.	
 No controller here: connect one (each one connected gets a row, in the order they came).	
 No enabled map mod places anything	
 No enabled mod has a script that tests a key ({0} script / ini files read).	
@@ -877,6 +904,12 @@ No keys found
 No mod keys	
 No mods	
 No mods yet	
+No network	
+In another network	
+In your VPN	
+{0} has other map mods: houses and roads can differ	
+This device is in more than one network. Friends need the address of the one they are in too, such as your hotspot.	
+For friends in the same VPN, such as Tailscale. They type it under Join by address: games in a VPN are not found by themselves.	
 No other enabled mod changes the same game files.	
 No parts for this vehicle	
 No police stars while this is on.	
@@ -899,6 +932,7 @@ Not changed:
 Not changed: the script's own key.	
 Not changed: {0}	
 Not in a vehicle	
+Not in the streets	
 Not recording. Folder: {0}.	
 Not running: Reflex loads when the game starts (restart), and needs an NVIDIA RTX card and the DLSS files.	
 Not running: {0}.	
@@ -959,6 +993,7 @@ One line about what happened. It goes into the report; nothing is uploaded.
 One set of pad buttons for every menu.	
 Only the shown text changes. Clear a field to get it back.	
 Only the weapon in hand	
+Only who has the code can join, and nobody else can read along. Off: everybody in your network can join. Off and on makes a new code.	
 Opacity	
 Open	
 Open a key to choose another key (or pad buttons) for it, press it for the script (for a pad or a phone), or reset it. Changes are kept when the mod is updated or switched off and on, and are saved with your settings. The mod's files are not touched.	
@@ -1061,6 +1096,8 @@ Places the enabled mods use: their map areas and what their scripts created. Ent
 Plain F-keys	
 Planes	
 Play as another pedestrian (any ped model, mod peds too) and back to CJ. Not in a vehicle.	
+Play with friends in your network: start a game or join one. Opens its own page.	
+Play with up to three friends in your network: start a game for others or join one.	
 PlayStation	
 Player	
 Player 1	
@@ -1068,6 +1105,7 @@ Player 1: {0}. Player 2: {1}.
 Player 2	
 Player 2 is not playing.	
 Player 2 is playing.	
+Player {0}	
 Players	
 Plays a story mission again. Its progress is not kept.	
 Plays the game's menu sound with each message. The same setting as F2 > Sound.	
@@ -1082,6 +1120,7 @@ Position, heading, health, money, speed, clock.
 Presets	
 Press Enter to continue	
 Press Enter, then press the key you want (Esc cancels). On a pad: hold the buttons you want together and let go. The mod's own key then does nothing for this script, and the old key is free for the game. The mod's files are not changed.	
+Press again	
 Press again to delete it	
 Press again to sign out.	
 Press {0} now	
@@ -1377,9 +1416,11 @@ Start (Menu)
 Start (Menu, Options, Plus)	
 Start / stop	
 Start / stop recording	
+Start a game	
 Start co-op now	
 Start co-op now (player 2 beside CJ)	
 Start saves.	
+Start the game for others	
 Start-up	
 Starts a mission from the story again. Risky: it can change your progress; a backup is made first.	
 Starts a new file after this long.	
@@ -1389,6 +1430,7 @@ Starts and stops video recording.
 Starts the game clock again.	
 Starts the video of the window and the sound; the same row stops it.	
 State	
+Stats box position	
 Stats overlay	
 Status	
 Status: {0}	
@@ -1454,6 +1496,7 @@ Target
 Teleport	
 Teleport here	
 Teleport to the map marker	
+Tell it to the people you play with.	
 Test counter	
 Text (GXT / FXT)	
 Texture	
@@ -1462,6 +1505,7 @@ Texture detail
 Texture dictionary slots	
 Texture file slots in use.	
 Textures	
+That is no address. It looks like 192.168.1.20	
 The HUD layout back to Auto and every block to where the layout puts it.	
 The Mod keys page of the Mods tab shows clashes with the game's own keys.	
 The PS2 layout is on (Key layout above): this action uses the key shown and cannot be rebound; switch Key layout to Modern PC to bind your own.	
@@ -1480,9 +1524,11 @@ The cheat codes of the PS2 game, one entry each.
 The clock: set the hour and minute, freeze it, or let it run.	
 The copy the game keeps in its own folder; shaders found means it can be used.	
 The corner for the clock.	
+The corner for the game's help and tutorial texts.	
 The corner for the health, armour and breath bars.	
 The corner for the money.	
 The corner for the radar (minimap).	
+The corner for the stats box (Respect, Stamina, ...).	
 The corner for the wanted stars.	
 The corner for the weapon icon and its ammo.	
 The default profile refills the settings when sa.ini is missing (a clean reinstall).	
@@ -1496,6 +1542,7 @@ The fullest list of people, cars or objects right now.
 The game can't read this kind of file: {1}.	
 The game downloads nothing.	
 The game has not loaded this mod yet. Start the game to see if it works.	
+The game is full.	
 The game keeps the last 20 sets of switches, so a change can be undone.	
 The game uses everything that matters in it.	
 The game's frames per second in a corner of the screen (the debug overlay shows the full performance page).	
@@ -1504,8 +1551,24 @@ The game's own cheat codes, one Enter each (money, weapons, vehicles, weather ..
 The game's own keys	
 The graphics API the game draws with. D3D11 is the reference on Windows; Vulkan is the one on Linux. Takes effect at the next start: the window's device and everything made on it (the textures, shaders, the picture's targets, this menu) belong to one API.	
 The heap holds streaming up to {0} MB (+{1} MB) with {2} MB kept free.	
+The host has switched the trainer off	
+Trainer and cheats	
+Allowed	
+Off for everybody	
+Off: nobody can use the trainer or the game's cheat codes, you included. Mods keep working.	
+Players can hurt each other	
+On: bullets, fists, explosions and cars hurt the other players. God mode still protects whoever uses it.	
+The host chooses this.	
+Rules	
+{0} got you	
+You got {0}	
+{0} got {1}	
+The host ended the game.	
+The host sees the address and the join code on this page. Leave the code empty when there is none.	
+The host sees the address on this page.	
 The hour the clock is set to. Left / Right change it, Enter applies.	
 The intro movie and the other full-motion videos, relative to the master volume.	
+The join code is wrong.	
 The key on the mod's Settings page.	
 The keys of the tools and menus and the keys mods claim, with the mod that owns each.	
 The keys the enabled mods' scripts ask for.	
@@ -1542,12 +1605,15 @@ The mods folder: switch mods on and off, install, reload, see conflicts and the 
 The most far lights drawn at once.	
 The mouse wheel changes the radio station in a vehicle.	
 The new peds mods add: Enter on one makes you that ped.	
+The others see it over your head.	
+The others see it over your head. Up to 15 letters.	
 The pad button that presses this PS2 button in the game.	
 The people near CJ or the one he aims at: look at them, give them tasks, change their weapons.	
 The places in {0}. Pick one and Enter moves you there.	
 The police never get interested while it is on.	
 The presets of this page. Enter, a tap or Right shows them, Left hides them.	
 The profile the buttons below use. Saves are not part of a profile.	
+The radar and the map show the others. Next to a friend's car, the button that enters cars takes you along.	
 The report page: capture, what happened, a zip to send, the plugin health and the run log.	
 The resolution of the motion search, in % of the picture. Lower is cheaper and less exact.	
 The saved frames are at most this wide (never wider than the window).	
@@ -1563,6 +1629,7 @@ The trainer menu is switched off (Interface > Menus): the chord opens the settin
 The trainer menu's Tools tab has it.	
 The trainer's own options: toasts, beep, panel size and opacity. The game's settings are on F2.	
 The tuning garage shows one category at a time.	
+The two games are different versions. Both need the same one.	
 The vehicle's body colours: pick a colour for each of the colour slots.	
 There are only PC plug-ins in it. They can't run here.	
 There is no mods folder to keep profiles for.	
@@ -1635,6 +1702,7 @@ Turns a vehicle that is on its roof or side back onto its wheels.
 Turns the touch buttons off while applying, so they are not smoothed or stretched with the picture (play with a gamepad; the top row of hide / pause / settings stays).	
 Turns this profile's mods on and every other mod off, in its load order: {0}. Data files apply at the next start.	
 Turns you back into CJ and rebuilds him from his clothes.	
+Tutorial text position	
 Two players	
 Two players (co-op)	
 Two players: pad = player 2	
@@ -1656,6 +1724,7 @@ Unlocked {0}
 Unlocked, waiting to be sent	
 Unstick (clear tasks)	
 Up / Down: scroll   Tab (L1 / R1): filter   Enter (A): sign in or change   Esc (B): close	
+Up to four people in one San Andreas: each on their own computer or phone, with their own disc.	
 Update page	
 Updated {0}.	
 Upscaler	
@@ -1741,10 +1810,17 @@ World list entries for large objects.
 Writes the profile to a file you can copy to another device.	
 Wrong user name or password.	
 Xbox	
+You	
 You are at	
+You are in. {0} ms. No missions while you play together.	
 You changed it: the script asks for {0} and gets {1}.	
+You go on alone in your own world.	
+You keep playing as always. Others can join while your game runs.	
 Your RetroAchievements: the list, your progress, sign in or out, and the pop-up settings. Cheats turn achievements off until the game is started again.	
 Your RetroAchievements: the list, your progress, sign in or out. Opens its own page.	
+Your address	
+Your game is open. {0} of {1} players. No missions while you play together.	
+Your name	
 Your password is sent once, over HTTPS, and never stored.	
 Your position on the map (x, y, height). Save this position keeps it.	
 Your safehouses. Enter on one moves you to its door.	
@@ -1933,12 +2009,15 @@ zip > mods folder > Install all
 {0} in {1}	
 {0} is already "{1}" ({2}).	
 {0} is now {1}	
+{0} joined	
 {0} key	
 {0} key, {1} clash	
 {0} key, {1} clashes	
 {0} keys	
 {0} keys, {1} clash	
 {0} keys, {1} clashes	
+{0} left	
+{0} m away	
 {0} mod	
 {0} mods	
 {0} mods  -  updated {1}	
@@ -1946,9 +2025,11 @@ zip > mods folder > Install all
 {0} mods on.	
 {0} move	
 {0} of its mods are not installed here.	
+{0} of {1}	
 {0} of {1} match	
 {0} of {1} unlocked	
 {0} of {1} unlocked, {2} of {3} points, casual	
+{0} of {1}, with a code	
 {0} off	
 {0} on	
 {0} on, {1} off	

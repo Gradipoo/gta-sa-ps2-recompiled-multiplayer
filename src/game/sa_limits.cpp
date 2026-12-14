@@ -54,6 +54,7 @@
 #include "game/sa_lodlights.h"
 #include "game/sa_mapmods.h"
 #include "game/sa_newids.h"
+#include "game/sa_rwcheck.h" // [sa] noteTxdRemoved
 #include "game/sa_trainer.h"
 #include "platform/memory.h" // [sa] total / free RAM for the 256 MB default and its fallback
 #include "runtime/ps2_write_watch.h" // [sa] usableBytes (Windows commit fallback)
@@ -153,11 +154,8 @@ namespace gtasa::limits
         uint8_t rd8(uint32_t a) { return sa_guest::load<uint8_t>(g_ram, a & sa_guest::kKsegMask, inRam(a & sa_guest::kKsegMask, 1)); }
 
         // [sa] The default Game memory: 256 MB on a computer with 8 GB of RAM or more, else 128 MB (a phone: 128 MB)
-        int defaultRamMb()
-        {
-            const platform::MemoryInfo m = platform::memoryInfo();
-            return !m.phone && m.totalBytes >= (7680ull << 20) && PS2_RAM_SIZE >= 0x10000000u ? 256 : 128; // 7.5 GB: an 8 GB Windows PC reports a little less
-        }
+        // every device, phones too; decideRam() still goes down to 128 where the system cannot give 256
+        int defaultRamMb() { return PS2_RAM_SIZE >= 0x10000000u ? 256 : 128; }
 
         void decideRam()
         {
@@ -447,7 +445,8 @@ namespace gtasa::limits
         // ---- [sa] texture dictionary store guard (see the comment at the top) ----
         std::atomic<bool> g_txdGuard{true}; // SA_TXD_GUARD=0: the game's own code
         std::atomic<int> g_txdUsed{0}, g_txdSize{0};
-        std::atomic<uint32_t> g_txdFullHits{0}, g_txdBadSlot{0}, g_txdBadDict{0}, g_txdDeduped{0};
+        std::atomic<uint32_t> g_txdFullHits{0}, g_txdBadSlot{0}, g_txdBadDict{0}, g_txdDeduped{0}, g_txdKeptRefs{0};
+        std::atomic<bool> g_txdRefs{true}; // SA_TXD_REFS=0: the game's own code
         std::atomic<bool> g_txdDedupe{true}; // SA_TXD_DEDUPE=0: AddTxdSlot always makes a new slot (the game's code)
 
         // CKeyGen::GetKey(name): the game's name hash of a dictionary (lower-cased CRC32 through the game's own table)
@@ -525,6 +524,27 @@ namespace gtasa::limits
             ps2GameFunction<kFnAddTxdSlot>(rdram, ctx, runtime);
         }
 
+        // The game adds a user to a dictionary's parent when the dictionary has loaded, and RemoveTxd takes one off without
+        // looking whether it ever had: a load that failed (no memory) or was cut off between the two halves of a big file took
+        // a user of somebody else's. The parent's count fell below zero, so the next removal of any child deleted it while other
+        // children and models still used it (issue 36). True: nothing is loaded in this slot, there is nothing to remove.
+        bool keepParentUsers(const PoolView &v, int32_t slot, uint32_t ra)
+        {
+            if (v.size <= 0 || slot < 0 || slot >= v.size || (g_ram[(v.flags & 0x1FFFFFFFu) + slot] & 0x80u))
+                return false;
+            const uint32_t def = v.objects + 12u * static_cast<uint32_t>(slot);
+            const int32_t parent = static_cast<int16_t>(rd32(def + 4u) >> 16);
+            const bool empty = rd32(def) == 0u;
+            if (parent < 0 || parent >= v.size || (!empty && ra != kRaRemoveHalfTxd))
+                return false;
+            g_txdKeptRefs.fetch_add(1);
+            if (empty)
+                return true;
+            const uint32_t pdef = v.objects + 12u * static_cast<uint32_t>(parent), word = rd32(pdef + 4u);
+            sa_guest::store<uint32_t>(g_ram, (pdef + 4u) & sa_guest::kKsegMask, true, (word & 0xFFFF0000u) | ((word + 1u) & 0xFFFFu)); // the game's code takes it off again
+            return false;
+        }
+
         // RemoveTxd(slot): a slot outside the store is the pool's neighbour memory, not a dictionary
         PS2_GUEST_CC void removeTxdHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
@@ -546,6 +566,14 @@ namespace gtasa::limits
                     return;
                 }
             }
+            if (ctx->pc == kFnRemoveTxd && g_txdRefs.load(std::memory_order_relaxed) &&
+                keepParentUsers(poolAtGp(kTxdPoolGp), static_cast<int32_t>(GPR_U32(ctx, 4)), GPR_U32(ctx, 31)))
+            {
+                ctx->pc = GPR_U32(ctx, 31);
+                return;
+            }
+            if (ctx->pc == kFnRemoveTxd)
+                gtasa::rwcheck::noteTxdRemoved(ctx); // [sa] a later search in this dictionary names who removed it
             ps2GameFunction<kFnRemoveTxd>(rdram, ctx, runtime);
         }
 
@@ -854,7 +882,8 @@ namespace gtasa::limits
             {
                 std::fprintf(stderr, "[sa-limits] game heap low: %.2f MB free (largest block %.2f MB); the game frees streamed models to make room\n",
                              s.free / 1048576.0, s.largest / 1048576.0);
-                trainer::showToast("Game memory low: lower F2 Graphics > Model memory or System > Memory and limits");
+                if (extraHeapBytes() != 0u) // the PS2-size heap is this full by design: nothing to lower there
+                    trainer::showToast("Game memory low: lower F2 Graphics > Model memory or System > Memory and limits");
                 gtasa::diag::health::note("limits", "game heap low (under 1 MB free)");
             }
             else if (!low && s.free > 2u * 1048576u)
@@ -1039,7 +1068,9 @@ namespace gtasa::limits
             std::snprintf(b, sizeof(b), " txd_slots=%d/%d%s%s%s%s", g_txdUsed.load(), g_txdSize.load(),
                           g_txdDeduped.load() ? (" deduped=" + std::to_string(g_txdDeduped.load())).c_str() : "",
                           g_txdFullHits.load() ? (" FULLx" + std::to_string(g_txdFullHits.load())).c_str() : "",
-                          g_txdBadSlot.load() ? (" bad_remove=" + std::to_string(g_txdBadSlot.load())).c_str() : "",
+                          ((g_txdBadSlot.load() ? " bad_remove=" + std::to_string(g_txdBadSlot.load()) : std::string()) +
+                           (g_txdKeptRefs.load() ? " kept_parent_users=" + std::to_string(g_txdKeptRefs.load()) : std::string()))
+                              .c_str(),
                           g_txdBadDict.load() ? (" bad_dict=" + std::to_string(g_txdBadDict.load())).c_str() : "");
             out += b;
             std::snprintf(b, sizeof(b), " loadedveh=%u/%u", rd32(wideids::kLoadedVehCountAddr), wideids::kLoadedVehCapacity);
@@ -1166,6 +1197,8 @@ namespace gtasa::limits
         }
         if (sa_env::off("SA_TXD_GUARD"))
             g_txdGuard.store(false);
+        if (sa_env::off("SA_TXD_REFS"))
+            g_txdRefs.store(false);
         if (sa_env::off("SA_LIST_GUARD"))
             g_listGuard.store(false);
         else
@@ -1218,13 +1251,12 @@ namespace gtasa::limits
         const settings::Rows gameLimits{"Game", "Limits"}, gameCapacityInUse{"Game", "Capacity in use"}; // util/settings_rows.h
         // [sa] defaults.version 3: 128 MB on every platform (Model memory may grow to +80 MB; the extra memory is only used when
         // the game fills it). An sa.ini from before keeps 64.
-        // [sa] The default is 256 MB on a computer with 8 GB of RAM or more (the heap grows to ~247 MB and Model memory goes up to
-        // +160 MB; the block is lazily committed, so it only costs what the game fills), else 128 MB; a phone stays at 128 MB. The
-        // sa.ini holds only values that differ from the default, so a file that has no game.ram_mb (the old default 128, or never
+        // [sa] The default is 256 MB on every device (the heap grows to ~247 MB and Model memory goes up to +160 MB; the block is
+        // lazily committed, so it only costs what the game fills). The sa.ini holds only values that differ from the default, so a file that has no game.ram_mb (the old default 128, or never
         // chosen) follows the new default; a file with 32 / 64 / 256 keeps it, and so does one from before defaults.version 3 (64).
         // System > Memory and limits > Game memory 128 MB (or SA_RAM_MB=128) is the old behaviour. The run's actual size is logged by decideRam().
         // [sa] defaults.version 4: a file that pins 128 (the old desktop default, written by older builds) follows the new default
-        // (sa.ini.bak keeps it); a 128 chosen in the menu afterwards is kept. Phones default to 128 themselves: no change there.
+        // (sa.ini.bak keeps it); a 128 chosen in the menu afterwards is kept.
         settings::Spec s = gameLimits.spec("game.ram_mb", "Game memory",
                                            "Memory for the game. Raise it for big mod sets.",
                                            settings::Type::Choice, defaultRamMb(), "SA_RAM_MB");

@@ -11,6 +11,9 @@
 #include "game/sa_diag.h" // [sa] plugin health (docs/REPORTING.md)
 #include "game/sa_guest.h" // [sa] rd8 / rd16s of the guest RAM (weather.get, vehicle.colours)
 #include "game/sa_cleo_memshim.h" // [sa] pointerOf: a vehicle handle to its guest address
+#include "game/sa_net.h" // [sa] 0.6: the `multiplayer` calls
+#include "game/sa_net_crowd.h" // kOwnEvents
+#include "util/crc32.h"
 #include "game/sa_lua_hud.h" // [sa] 0.3: what scripts draw (hud.text / hud.rect / ui.menu / free text)
 
 #include "game/sa_modplaces.h"
@@ -789,6 +792,83 @@ namespace gtasa::lua
 #include "game/sa_lua_prelude.inc"
             ;
 
+        // ---- 0.6: multiplayer (game/sa_net.h). Players are 1..4 in a script, 0..3 in the session ----
+        // game._mpId(): this player's number (nil: not connected)
+        int l_mpId(lua_State *L)
+        {
+            const int id = net::ownId();
+            return id < 0 ? lua_pushnil(L) : lua_pushinteger(L, id + 1), 1;
+        }
+        // game._mpPlayer(n): a table, or nil for nobody
+        int l_mpPlayer(lua_State *L)
+        {
+            using State = sa_net::PlayerState;
+            const lua_Integer n = luaL_checkinteger(L, 1);
+            const net::PlayerView &v = net::playerView(n >= 1 && n <= sa_net::kMaxPlayers ? static_cast<int>(n) - 1 : -1);
+            if (!v.here)
+                return lua_pushnil(L), 1;
+            lua_newtable(L);
+            auto num = [&](const char *key, double x) { lua_pushnumber(L, x), lua_setfield(L, -2, key); };
+            auto whole = [&](const char *key, lua_Integer x) { lua_pushinteger(L, x), lua_setfield(L, -2, key); };
+            auto flag = [&](const char *key, bool x) { lua_pushboolean(L, x), lua_setfield(L, -2, key); };
+            whole("id", n), flag("me", v.self), flag("host", n == 1);
+            lua_pushstring(L, v.name.c_str()), lua_setfield(L, -2, "name");
+            if (v.ped)
+                whole("ped", v.ped);
+            if (v.vehicle)
+                whole("vehicle", v.vehicle);
+            if (!v.known)
+                return 1;
+            const State &s = v.state;
+            num("x", s.pos[0]), num("y", s.pos[1]), num("z", s.pos[2]), num("heading", s.heading * (180.0 / 3.14159265358979));
+            whole("health", s.health), whole("armour", s.armour), whole("weapon", s.weapon), whole("interior", s.area);
+            flag("dead", s.flags & State::Dead), flag("inVehicle", s.flags & State::InVehicle), flag("shooting", s.flags & State::Firing);
+            if (s.flags & State::InVehicle)
+                whole("model", s.model), whole("seat", s.seat);
+            return 1;
+        }
+        // game._mpEventId(channel, name): the number both sides know the event by; never one of the game's own
+        int l_mpEventId(lua_State *L)
+        {
+            const std::string text = lower(luaL_checkstring(L, 1)) + ":" + luaL_checkstring(L, 2);
+            const uint32_t id = sa_util::crc32(reinterpret_cast<const uint8_t *>(text.data()), text.size());
+            return lua_pushinteger(L, id < net::crowd::kOwnEvents ? id + net::crowd::kOwnEvents : id), 1;
+        }
+        // game._mpSend(to, id, value, ...): to = 0: everybody else. Numbers and booleans only. true, or nil and why
+        int l_mpSend(lua_State *L)
+        {
+            const lua_Integer to = luaL_checkinteger(L, 1), id = luaL_checkinteger(L, 2);
+            const int count = lua_gettop(L) - 2;
+            auto no = [&](const std::string &why) { return lua_pushnil(L), lua_pushstring(L, why.c_str()), 2; };
+            if (to < 0 || to > sa_net::kMaxPlayers || id < net::crowd::kOwnEvents || id > 0xFFFFFFFFll)
+                return no("no such player");
+            if (count > sa_net::kMaxEventValues)
+                return no(fmt<64>("too many values: %d at most", sa_net::kMaxEventValues));
+            sa_net::ModEvent e;
+            e.to = to ? static_cast<uint8_t>(to - 1) : sa_net::kToAll;
+            e.id = static_cast<uint32_t>(id), e.count = static_cast<uint8_t>(count);
+            for (int i = 0; i < count; ++i)
+            {
+                const int at = i + 3;
+                if (lua_isboolean(L, at) || (lua_isinteger(L, at) && lua_tointeger(L, at) >= INT32_MIN && lua_tointeger(L, at) <= INT32_MAX))
+                {
+                    e.whole = static_cast<uint16_t>(e.whole | 1u << i);
+                    e.value[i] = static_cast<uint32_t>(lua_isboolean(L, at) ? lua_toboolean(L, at) : lua_tointeger(L, at));
+                    continue;
+                }
+                if (lua_type(L, at) != LUA_TNUMBER)
+                    return no("only numbers and booleans can be sent");
+                const float f = static_cast<float>(lua_tonumber(L, at));
+                if (!std::isfinite(f))
+                    return no("a number that is not finite cannot be sent");
+                std::memcpy(&e.value[i], &f, 4);
+            }
+            std::string why;
+            if (!net::sendModEvent(e, why))
+                return no(why);
+            return lua_pushboolean(L, true), 1;
+        }
+
         // a fresh sandboxed state with the API; false + why on failure
         bool openState(Mod &m, std::string &why)
         {
@@ -824,11 +904,12 @@ namespace gtasa::lua
             setFns(L, "os", {{"clock", l_clock}, {"time", l_time}});
             setFns(L, "fs", {{"read", l_fsread}, {"write", l_fswrite}, {"exists", l_fsexists}, {"list", l_fslist}});
             setFns(L, "game", {{"native", l_native}, {"frame", l_frame}, {"ms", l_ms}, {"_toast", l_toast}, {"_keydown", l_keydown}, {"_noteKey", l_noteKey}, {"_padDown", l_padDown}, {"_hud", l_hud}, {"_say", l_say}, {"_weather", l_weather},
-                          {"_vehColours", l_vehColours}, {"_lock", l_lock}, {"_track", l_track}, {"_setReg", l_setReg}, {"_setGet", l_setGet}, {"_setSet", l_setSet}});
+                          {"_vehColours", l_vehColours}, {"_lock", l_lock}, {"_track", l_track}, {"_setReg", l_setReg}, {"_setGet", l_setGet}, {"_setSet", l_setSet},
+                          {"_mpId", l_mpId}, {"_mpPlayer", l_mpPlayer}, {"_mpEventId", l_mpEventId}, {"_mpSend", l_mpSend}});
             lua_getglobal(L, "game");
             lua_pushlightuserdata(L, &g_frame); // any unique pointer: game.OUT marks an output operand
             lua_setfield(L, -2, "OUT");
-            lua_pushstring(L, "0.5");
+            lua_pushstring(L, "0.6");
             lua_setfield(L, -2, "api");
             lua_pop(L, 1);
             lua_newtable(L);
@@ -1178,6 +1259,40 @@ namespace gtasa::lua
             m.running = false;
         }
 
+        // 0.6: somebody came or left, or a mod's message arrived (the prelude's _mpNews hands it to the handlers)
+        void dispatchNews(Mod &m, const net::News &n)
+        {
+            static const char *const kNames[] = {"multiplayer_started", "multiplayer_ended", "player_joined", "player_left", nullptr};
+            if (m.stopped || !m.L)
+                return;
+            lua_State *L = m.L;
+            m.running = true;
+            m.runStart = Clock::now();
+            int args = 2;
+            if (const char *name = kNames[n.kind])
+            {
+                lua_getglobal(L, "_dispatch");
+                lua_pushstring(L, name);
+                n.player >= 0 ? lua_pushinteger(L, n.player + 1) : lua_pushnil(L);
+            }
+            else
+            {
+                lua_getglobal(L, "_mpNews");
+                lua_pushinteger(L, n.event.id);
+                lua_pushinteger(L, n.event.from + 1);
+                for (int i = 0; i < n.event.count; ++i, ++args)
+                    n.event.whole >> i & 1 ? lua_pushinteger(L, static_cast<int32_t>(n.event.value[i])) : lua_pushnumber(L, n.event.real(i));
+            }
+            if (lua_pcall(L, args, 0, 0) != LUA_OK)
+            {
+                logLine(m.name, std::string("dispatch multiplayer: ") + lua_tostring(L, -1));
+                lua_pop(L, 1);
+                if (m.killed)
+                    stopMod(m, "watchdog");
+            }
+            m.running = false;
+        }
+
         std::vector<uint8_t> g_keyPrev; // previous key state by code
 
         // ---- once per game frame (game thread) ----
@@ -1245,10 +1360,13 @@ namespace gtasa::lua
 
             const bool remap = modkeymap::anyChange(); // [sa] a rule or a press exists: each mod's key events are translated below
             const std::vector<mset::host::Change> setChanges = mset::host::takeChanges(); // from the Settings page and settings.set
+            const std::vector<net::News> news = net::takeNews();
             for (auto &m : g_mods)
             {
                 if (m->stopped || !m->L)
                     continue;
+                for (const net::News &n : news)
+                    dispatchNews(*m, n);
                 for (const mset::host::Change &c : setChanges)
                     if (c.mod == m->name)
                         dispatchSetting(*m, c);

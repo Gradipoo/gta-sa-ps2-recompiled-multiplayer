@@ -2,6 +2,7 @@
 #include "game/sa_wideids.h" // [sa] wide ids: the model-info table's address
 #include "game/sa_guest.h" // guest RAM accessors
 #include "game/sa_hook.h" // [sa] sa_hook::tryReplace / replace
+#include "util/clock.h"
 #include "util/strfmt.h" // sa_str::fmt
 #include "util/str.h" // sa_util::lower (the .inc parts)
 #include "util/sha256.h" // the mission backup hash (sa_trainer_quest.inc)
@@ -47,6 +48,7 @@
 #include "settings/settings.h"
 #include "util/settings_rows.h"
 #include "ui/achievements_page.h" // [sa] F5 > Achievements opens the page
+#include "ui/multiplayer_page.h" // [sa] F5 > Multiplayer opens the page
 #include "ui/help_card.h"  // [sa] the help line's "more" and the help card (shared with F2)
 #include "ui/key_repeat.h" // the trainer menu's key tracker (sa_trainer_menu.inc)
 #include "ui/overlay_exit.h"
@@ -231,6 +233,20 @@ namespace gtasa::trainer
         }
         std::mutex g_mutex;
         std::deque<Job> g_jobs;
+        std::atomic<bool> g_forbidden{false}; // setForbidden()
+        const char *const kForbidden = "error the host has switched the trainer off";
+        // an action that may not be: says so once in a while; `reply` gets the reason
+        void refuseAction(const ps2control::Reply &reply)
+        {
+            static std::atomic<double> quiet{0.0};
+            if (const double now = sa_clock::nowMsF(); now >= quiet.load())
+            {
+                quiet = now + 1500.0;
+                toast(TR_NOOP("The host has switched the trainer off"), true);
+            }
+            if (reply)
+                reply(kForbidden);
+        }
 
         void postSteps(StepFn f, ps2control::Reply reply = nullptr, bool changes = true)
         {
@@ -354,11 +370,19 @@ namespace gtasa::trainer
                 }
                 if (!g_run.hasJob)
                 {
-                    std::lock_guard<std::mutex> lock(g_mutex);
+                    std::unique_lock<std::mutex> lock(g_mutex);
                     if (g_jobs.empty())
                         return true;
                     g_run.job = std::move(g_jobs.front());
                     g_jobs.pop_front();
+                    if (g_run.job.changes && g_forbidden.load(std::memory_order_relaxed))
+                    {
+                        const ps2control::Reply reply = std::move(g_run.job.reply);
+                        g_run.job = Job{};
+                        lock.unlock(); // the message's beep is a job too
+                        refuseAction(reply);
+                        continue;
+                    }
                     if (g_run.job.changes) // [sa] achievements: the one place a trainer action reaches the game (docs/ACHIEVEMENTS.md "The session lock")
                         gtasa::achievements::ruleHit("trainer-action");
                     g_run.hasJob = true;
@@ -548,6 +572,7 @@ namespace gtasa::trainer
 
         void noclipTick();
         void setNoclip(bool on);
+        void plForbidden(); // [sa] "never wanted" gives the game its wanted level back
         void plTick(); // [sa] player options, sa_trainer_player.inc
         void rcTick(); // [sa] the player in an RC vehicle, sa_trainer_rc.inc
         void plTeleportMarker(ps2control::Reply reply = nullptr); // [sa] the Teleport page row; defined in sa_trainer_player.inc
@@ -565,7 +590,7 @@ namespace gtasa::trainer
         void godTick(uint32_t ped)
         {
             static const bool proofs = sa_env::defaultOn("SA_TRAINER_GOD_PROOFS");
-            const bool on = ped && g_p.god.load();
+            const bool on = ped && g_p.god.load() && !g_forbidden.load();
             if (g_godPed && (!on || g_godPed != ped))
             {
                 if (g_godPed == ped) // god mode off: CJ's own bits back (a new player ped keeps its own)
@@ -593,7 +618,7 @@ namespace gtasa::trainer
         // event is simply not acted on (nothing of it was applied yet). SA_TRAINER_GOD_KILLS=0: as before (he dies).
         PS2Runtime::RecompiledFunction g_origDeathResponse = nullptr, g_origEventAdd = nullptr;
         std::atomic<uint32_t> g_godKillsSkipped{0};
-        bool godShields(uint32_t ped) { return ped && ped == playerPed() && g_p.god.load(); }
+        bool godShields(uint32_t ped) { return ped && ped == playerPed() && g_p.god.load() && !g_forbidden.load(); }
         void skipCall(R5900Context *ctx)
         {
             setReturnU32(ctx, 0);
@@ -626,7 +651,8 @@ namespace gtasa::trainer
         {
             // [sa] achievements: a switch that keeps changing the game (god mode, no-clip, the frozen clock, never wanted, infinite armour,
             // regeneration; also when sa.ini restored it at start) locks the session. Free camera and the menu itself do not count.
-            if (g_p.god.load() || g_p.noclip.load() || g_p.freezeClock.load()) // the player page's switches lock in plTick
+            const bool allowed = !g_forbidden.load();
+            if (allowed && (g_p.god.load() || g_p.noclip.load() || g_p.freezeClock.load())) // the player page's switches lock in plTick
                 gtasa::achievements::ruleHit("trainer-switch");
             godTick(playerPed());
             if (g_p.noclip.load() && !g_ncPending)
@@ -634,7 +660,7 @@ namespace gtasa::trainer
                 g_ncPending = true;
                 noclipTick();
             }
-            if (g_p.freezeClock.load())
+            if (allowed && g_p.freezeClock.load())
             {
                 wr8(addr::kClockHours, static_cast<uint8_t>(g_p.fh.load()));
                 wr8(addr::kClockMinutes, static_cast<uint8_t>(g_p.fm.load()));
@@ -1775,6 +1801,8 @@ namespace gtasa::trainer
 
         void setFreecam(bool on)
         {
+            if (on && g_forbidden.load())
+                return refuseAction(nullptr);
             if (on)
                 setNoclip(false);
             g_fc.have = false;
@@ -1786,6 +1814,8 @@ namespace gtasa::trainer
 
         void setNoclip(bool on)
         {
+            if (on && g_forbidden.load())
+                return refuseAction(nullptr);
             if (on)
                 g_p.freecam = false;
             g_ncs.have = false;
@@ -2399,6 +2429,17 @@ namespace gtasa::trainer
             return false;
         l = g_toastBox[0], t = g_toastBox[1], r = g_toastBox[2], b = g_toastBox[3];
         return true;
+    }
+    bool forbidden() { return g_forbidden.load(std::memory_order_relaxed); }
+    void setForbidden(bool on)
+    {
+        if (g_forbidden.exchange(on) == on || !on)
+            return;
+        if (g_p.noclip.load())
+            setNoclip(false);
+        if (g_p.freecam.load())
+            setFreecam(false);
+        plForbidden();
     }
     uint8_t *guestRam() { return g_installed ? g_ram : nullptr; }
     bool postGuest(GuestStepFn step, bool changesGame)

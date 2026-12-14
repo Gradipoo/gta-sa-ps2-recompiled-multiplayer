@@ -459,7 +459,7 @@ namespace screens
             {
                 const flow_ns::Key key = flow_ns::keyOf(app.mobileKey, app.mobileDoctor);
                 const std::filesystem::path apkDir = std::filesystem::path(apk["path"].str()).parent_path();
-                const std::filesystem::path releaseApk = apkDir / "GTASARecompiled-release.apk";
+                const std::filesystem::path releaseApk = apkDir / ("GTA-SA-PS2-Recompiled-" + app.installedVersionText() + "-Android-arm64.apk"); // tools/app_ids.py
                 std::error_code ec;
                 const bool haveRelease = !apk["path"].str().empty() && std::filesystem::is_regular_file(releaseApk, ec);
                 para(r, y, tr("To share your build, sign it with your own key. Back the key up and never share it."));

@@ -22,7 +22,7 @@
 | [DISC.md](DISC.md) | the one supported disc, how it is checked, what is read from it |
 | [DESIGN.md](DESIGN.md) | how the repository is laid out and the rule for runtime changes |
 | [CONTROLS.md](CONTROLS.md) | keyboard, mouse and gamepad layouts, mouse look, free aim |
-| [MULTIPLAYER.md](MULTIPLAYER.md) | experimental, off by default: up to four players over the network, how it is built, and the open tasks for anyone who wants to help |
+| [MULTIPLAYER.md](MULTIPLAYER.md) | up to four players over the network: how to play, who can join, how it is built, and the open tasks for anyone who wants to help |
 | [SETTINGS.md](SETTINGS.md) | the F2 settings menu, the Look choice (PS2 / PC-like / My own), aspect ratio and HUD |
 | [UX_MENUS.md](UX_MENUS.md) | design note for the menu round of 2026-11-29: sizes, rail, keys that open the pages, desktop and phone; what can be switched back |
 | [ENV_OVERRIDES.md](ENV_OVERRIDES.md) | `env.txt`: environment switches without a shell, the F2 page System > Advanced > Overrides, how old `sa.ini` defaults are updated |

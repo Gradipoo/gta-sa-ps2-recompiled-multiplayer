@@ -35,6 +35,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace gtasa
@@ -90,6 +91,7 @@ namespace gtasa::controls
         // ---- [sa] A3: direct mouse camera + free aim (guest layout verified live) ----
         using addr::kTheCamera; // CCamera; +0x59 = active cam index (byte), +0x174 + 0x238 * i = CCam[i]
         constexpr uint32_t kCamArray = 0x174u, kCamStride = 0x238u;
+        constexpr uint32_t kCamResetStatics = 0x00Au; // byte: the mode's first update (the camera process starts over and clears it)
         constexpr uint32_t kCamMode = 0x00Cu;        // int16: 4 follow ped, 53 aim weapon
         constexpr uint32_t kCamBeta = 0x0ACu, kCamBetaSpeed = 0x0B0u, kCamAlpha = 0x0BCu, kCamAlphaSpeed = 0x0C0u, kCamFov = 0x0B4u; // radians (FOV: degrees)
         constexpr uint32_t kPedWeaponSlot = 0x758u;  // CPed: active weapon slot (byte)
@@ -900,6 +902,18 @@ namespace gtasa::controls
                 wrf(cam + kCamFov, 70.0f);
         }
 
+        // [sa] AIMRELEASE: the aim camera (53) is let go on foot. With a weapon aimed with the arm alone (the 9mm) and CJ's body more
+        // than 30 degrees off the camera, the game cuts (CamControl 0x2190E8..0x219204, then 0x2198AC: mode 4 and the reset byte) and
+        // Process_FollowPed starts its camera behind CJ (0x20834C). The mouse holds the view, so that was one update's picture from
+        // behind him (too far off for rotateView) and then the held view again: a jerk, the worse the more he faced the camera. The
+        // game has a flag for "keep the angles" in that reset (TheCamera +0x28, read at 0x208328 / 0x2083C8 / 0x2085D8): set for this
+        // one update, the reset starts from the held view. SA_AIM_RELEASE_HOLD=0: the old jump.
+        bool aimReleaseHoldOn()
+        {
+            static const bool on = sa_env::defaultOn("SA_AIM_RELEASE_HOLD");
+            return on;
+        }
+
         PS2_GUEST_CC void camHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const uint32_t cam = getRegU32(ctx, 4);
@@ -948,6 +962,16 @@ namespace gtasa::controls
                         freeB = settling || padWord(kPadRightStickY) != 0;
                     }
                 }
+            }
+            // [sa] AIMRELEASE: this update is the first of the follow camera after the aim camera
+            bool aimReleased = false;
+            if (isActive)
+            {
+                static int16_t lastMode = 0;
+                int16_t m = 0;
+                std::memcpy(&m, g_ram + cam + kCamMode, 2);
+                aimReleased = m == kModeFollowPed && lastMode == 53;
+                lastMode = m;
             }
             float handT = 0.0f; // > 0: the game's view is still turned this part of the way to where the mouse left it
             if (g_ho.on && !mine && camExactOn() && isActive)
@@ -1094,6 +1118,21 @@ namespace gtasa::controls
                     ~Arm() { g_colArmCam = 0; }
                 } arm;
                 g_colAimed = false;
+                // [sa] AIMRELEASE: the flag is put back on every way out (as the deferral above)
+                struct KeepAngles
+                {
+                    uint8_t *flag = nullptr, old = 0;
+                    ~KeepAngles()
+                    {
+                        if (flag)
+                            *flag = old;
+                    }
+                } keep;
+                if (aimReleased && mine && drive && !freeA && !freeB && g_ram[cam + kCamResetStatics] && aimReleaseHoldOn())
+                {
+                    keep.flag = g_ram + kTheCamera + addr::kCamKeepAngles;
+                    keep.old = std::exchange(*keep.flag, uint8_t{1});
+                }
                 if (mine && drive && !g_dl.veh && camExactOn() && g_origCol && !freeA && !freeB)
                 {
                     g_colW[0] = -std::cos(g_dl.wa) * std::cos(g_dl.wb);
@@ -1903,6 +1942,7 @@ namespace gtasa::controls
             return input::virtualPad().on; // nothing used yet: the touch controls are shown = a touch device
         return pad > kbm;
     }
+    bool driveByRunning() { return driveByTaskRunning(); }
     bool freeAimActive() { return g_clearLock.load(std::memory_order_relaxed) && g_freeAimFirearm.load(std::memory_order_relaxed); }
     bool legacyKeymap()
     {

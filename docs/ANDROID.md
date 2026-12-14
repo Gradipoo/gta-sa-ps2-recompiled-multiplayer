@@ -359,8 +359,8 @@ password_store}`; `SA_KEY_HOME` puts the key somewhere else (a second key, tests
 keytool. **Back the key up** (`key-backup`, to a USB stick or a cloud folder you trust): every update must be signed with the
 same key, and a lost key means everyone must uninstall first, which deletes their saves. Without any key `build --release`
 stops and says so; `--allow-debug-key` signs with this machine's debug key instead (version name ends in `-debugsigned`:
-fine to try, not to hand out). The output is `build/android/out/GTASARecompiled-release.apk` (`--aab`: also
-`GTASARecompiled-release.aab`; not needed for sideloading).
+fine to try, not to hand out). The output is `build/android/out/GTA-SA-PS2-Recompiled-<version>-Android-arm64.apk` (`--aab`: also
+`GTA-SA-PS2-Recompiled-<version>-Android-arm64.aab`; not needed for sideloading).
 
 `versionName` is the `VERSION` file and `versionCode` is derived from it (`major * 10000 + minor * 100 + patch`, so 0.1.0
 is 100): a newer source installs over an older one signed with the same key. The application id is set in

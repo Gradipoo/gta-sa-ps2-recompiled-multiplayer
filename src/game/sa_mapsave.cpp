@@ -5,6 +5,7 @@
 #include "game/sa_guest.h"
 #include "game/sa_hook.h"
 #include "game/sa_mapmods.h"
+#include "game/sa_net.h"
 #include "game/sa_wideids.h"
 #include "runtime/ps2_overlay_table.h"
 
@@ -159,8 +160,11 @@ namespace gtasa::mapsave
         // difference). It gets the count of the save here.
         PS2_GUEST_CC void bufWriteHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
-            if (ctx->pc != kFnBufWrite || GPR_U32(ctx, 31) != kRaTagCount)
+            if (ctx->pc != kFnBufWrite || GPR_U32(ctx, 31) != kRaTagCount || !g_bufRead)
+            {
+                ::gtasa::net::beforeSave();
                 return g_bufWrite(rdram, ctx, runtime);
+            }
             g_tagsHere = static_cast<int>(rd32(kTagCount));
             ctx->pc = kFnBufRead;
             g_bufRead(rdram, ctx, runtime);
@@ -238,11 +242,10 @@ namespace gtasa::mapsave
         if (g_loadFailed || std::strcmp(name, "mc.nm") != 0)
             return;
         hookCardOverlay(runtime, kFnLoadFailed, &loadFailedHook, g_loadFailed);
+        hookCardOverlay(runtime, kFnBufWrite, &bufWriteHook, g_bufWrite);
         if (!::gtasa::mapmods::saveOrderEnabled())
             return;
         hookCardOverlay(runtime, kFnBufRead, &bufReadHook, g_bufRead);
-        if (g_bufRead)
-            hookCardOverlay(runtime, kFnBufWrite, &bufWriteHook, g_bufWrite);
         hookCardOverlay(runtime, kFnLoadIplBlock, &loadIplBlockHook, g_loadIplBlock);
     }
 

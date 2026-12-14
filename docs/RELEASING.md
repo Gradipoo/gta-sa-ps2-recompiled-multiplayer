@@ -19,7 +19,7 @@ possible but not published: players start the launcher with the `Start setup` sc
 | Linux | a folder to zip: `GTASALauncher` + `source/` | the same, on Linux | installs the packages the launcher asks for, gives it a disc |
 | Linux, no compiler (Steam Deck) | `GTA-SA-PS2-Recompiled-<version>-Linux-x64.AppImage` + `.sha256` | `tools/package_appimage.py` (below) | gives it a disc; nothing is installed. Not yet tried on a real Deck |
 | Linux on 64-bit ARM, no compiler | `GTA-SA-PS2-Recompiled-<version>-Linux-arm64.AppImage` + `.sha256` | the same, on an ARM64 machine | the same. Not yet tried on a real device |
-| Android | `GTASARecompiled-release.apk` (optionally `.aab`) | `tools/android.py build --release` | installs it, makes the game pack from their disc, on the phone or a computer |
+| Android | `GTA-SA-PS2-Recompiled-<version>-Android-arm64.apk` (optionally `.aab`) | `tools/android.py build --release` | installs it, makes the game pack from their disc, on the phone or a computer |
 | iPhone / iPad | none | `tools/ios.py` (docs/IOS.md) | builds it themselves on a Mac with Xcode and their own Apple ID |
 | Source | a git tag | `git tag` | everything above, from a clone |
 
@@ -197,7 +197,7 @@ timeout, `LIVE_CHECKS`) failed, timed out or did not run; `VERSION`, `NEWS` and 
 `New in X.Y.Z: <the NEWS sentence>`, and `APK: X.Y.Z` when an APK is attached) disagree. It uploads, pushes and tags nothing.
 
 ```sh
-python3 tools/release_check.py --apk build/android/out/GTASARecompiled-release.apk --notes release-notes.md
+python3 tools/release_check.py --apk build/android/out/GTA-SA-PS2-Recompiled-<version>-Android-arm64.apk --notes release-notes.md
 ```
 
 It writes `build/release_check.json`: commit, date, machine, every check as passed / failed / NOT RUN with its reason, and
@@ -315,7 +315,7 @@ carried and what is not.
 python3 tools/android.py doctor                       # everything the build needs; `setup --accept-licenses` installs what is missing
 python3 tools/android.py keygen --auto                # once: the release key, outside the repository, password in the Keychain
 python3 tools/android.py key-backup --to /Volumes/STICK/gta-sa-key     # back it up now (a lost key cannot be replaced)
-python3 tools/android.py build --release [--aab]      # build/android/out/GTASARecompiled-release.apk
+python3 tools/android.py build --release [--aab]      # build/android/out/GTA-SA-PS2-Recompiled-<version>-Android-arm64.apk
 ```
 
 The first build compiles the NDK libraries and FFmpeg for arm64 (a few minutes once the dependencies are fetched);
@@ -342,9 +342,9 @@ tools/android_pins.py --check` compares the tags with the commits). `python3 too
 Check the APK before it goes out (`build-tools` of the SDK):
 
 ```sh
-apksigner verify --print-certs -v build/android/out/GTASARecompiled-release.apk   # signer = the release key, not "Android Debug"
-aapt2 dump badging build/android/out/GTASARecompiled-release.apk | head -3       # versionName without -debugsigned, minSdk 29, targetSdk 35
-zipalign -c -P 16 -v 4 build/android/out/GTASARecompiled-release.apk | tail -1   # alignment
+apksigner verify --print-certs -v build/android/out/GTA-SA-PS2-Recompiled-<version>-Android-arm64.apk   # signer = the release key, not "Android Debug"
+aapt2 dump badging build/android/out/GTA-SA-PS2-Recompiled-<version>-Android-arm64.apk | head -3       # versionName without -debugsigned, minSdk 29, targetSdk 35
+zipalign -c -P 16 -v 4 build/android/out/GTA-SA-PS2-Recompiled-<version>-Android-arm64.apk | tail -1   # alignment
 python3 tools/android.py key-status                    # the certificate SHA-256: publish it next to the APK
 ```
 

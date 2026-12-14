@@ -40,6 +40,8 @@ the launcher looks at what the file is, not at its name.
 Only the game's own files are copied (the saves, `icon.sys`, icons, `GALLERY.DAT`, the folder's data file): a file in the
 source that is none of those is ignored, and a file in a folder of the card that already exists is kept as it is.
 
+A single save comes without the icons. The game makes them when you save the next time, and your imported save stays.
+
 ## PC saves
 
 A PC save (`GTASAsf8.b`, Windows or Mac, version 1.0 US) cannot be imported yet, and the converter says so instead of

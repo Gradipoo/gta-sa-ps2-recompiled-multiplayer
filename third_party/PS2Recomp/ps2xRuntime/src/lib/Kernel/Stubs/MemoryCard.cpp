@@ -918,6 +918,50 @@ namespace ps2_stubs
             return std::fopen(hostPath.string().c_str(), mode);
         }
 
+        // [sa] Saves outlive the game's repair of their folder. When one of the folder's own files (icon.sys, the icons, the data file) is
+        // missing, GTA SA takes the folder for broken: it deletes every file, then the folder, and starts a new one, saves
+        // included. A single save somebody imported has none of those files. So what is deleted right before its folder is put back into it,
+        // except the files the game makes itself. Anything else in between (a listing, an open file) means a real delete.
+        // PS2X_MC_KEEP_SAVES=0: as on a real card.
+        struct McDeletedFile
+        {
+            std::filesystem::path path;
+            std::vector<char> data;
+            std::filesystem::file_time_type time;
+        };
+        std::vector<McDeletedFile> g_mcJustDeleted;
+
+        void rememberMcFileLocked(const std::filesystem::path &path)
+        {
+            static const bool on = [] { const char *e = std::getenv("PS2X_MC_KEEP_SAVES"); return !(e && e[0] == '0'); }();
+            const std::string name = path.filename().string(), ext = path.extension().string();
+            if (!on || name == "icon.sys" || ext == ".icn" || ext == ".ico" || name == path.parent_path().filename().string())
+                return;
+            std::error_code ec;
+            McDeletedFile f{path, {}, std::filesystem::last_write_time(path, ec)};
+            std::ifstream in(path, std::ios::binary);
+            f.data.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            if (!ec && in && f.data.size() <= 8u * 1024u * 1024u) // a whole card
+                g_mcJustDeleted.push_back(std::move(f));
+        }
+
+        void restoreMcFilesLocked(const std::filesystem::path &folder)
+        {
+            for (const McDeletedFile &f : g_mcJustDeleted)
+            {
+                if (f.path.parent_path() != folder)
+                    continue;
+                std::error_code ec;
+                std::filesystem::create_directory(folder, ec);
+                std::ofstream out(f.path, std::ios::binary | std::ios::trunc);
+                out.write(f.data.data(), static_cast<std::streamsize>(f.data.size()));
+                out.close();
+                std::filesystem::last_write_time(f.path, f.time, ec);
+                std::fprintf(stderr, "[MC] %s '%s': the game cleared its save folder\n", out ? "kept" : "could NOT keep", f.path.filename().string().c_str());
+            }
+            g_mcJustDeleted.clear();
+        }
+
         // [gta-recomp] Automatic card backups. The game deletes a slot's file before it writes the new one, and when a
         // write fails it deletes its whole save folder (game-internals.md 10f): a crash or a host error in between loses
         // saves. Before the first change of a burst (a delete, a write to an existing file, a rename, a format) both
@@ -1380,6 +1424,7 @@ namespace ps2_stubs
                             if (!isDir)
                             {
                                 backupMcCardsLocked(); // [gta-recomp]
+                                rememberMcFileLocked(hostPath); // [sa]
                             }
                             if (isDir && !isMcDirEmpty(hostPath))
                             {
@@ -1389,6 +1434,10 @@ namespace ps2_stubs
                                      std::filesystem::remove(hostPath, ec) && !ec)
                             {
                                 updateMcOrderSlot(hostPath, {}); // [gta-recomp] slot freed
+                                if (isDir)
+                                {
+                                    restoreMcFilesLocked(hostPath); // [sa]
+                                }
                                 result = kMcResultSucceed;
                             }
                             else
@@ -1483,6 +1532,7 @@ namespace ps2_stubs
         int32_t result = kMcResultNoEntry;
         {
             std::lock_guard<std::mutex> lock(g_mcStateMutex);
+            g_mcJustDeleted.clear(); // [sa] what was deleted before this was meant to go
             if (isValidMcPortSlot(port, slot))
             {
                 McPortState &state = g_mcPorts[static_cast<size_t>(port)];
@@ -1751,6 +1801,7 @@ namespace ps2_stubs
         int32_t result = kMcResultNoEntry;
         {
             std::lock_guard<std::mutex> lock(g_mcStateMutex);
+            g_mcJustDeleted.clear(); // [sa] what was deleted before this was meant to go
             if (isValidMcPortSlot(port, slot))
             {
                 McPortState &state = g_mcPorts[static_cast<size_t>(port)];

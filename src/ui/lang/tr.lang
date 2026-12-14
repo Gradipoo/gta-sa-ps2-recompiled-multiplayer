@@ -1995,3 +1995,84 @@ Second screen	İkinci ekran
 Show there	Orada göster
 What a second display shows. Auto: menus and the HUD, on a handheld's own second screen.	İkinci bir ekranın gösterdiği. Otomatik: menüler ve HUD, el konsolunun kendi ikinci ekranında.
 Menus and HUD	Menüler ve HUD
+Tutorial text position	Eğitim metni konumu
+The corner for the game's help and tutorial texts.	Oyunun yardım ve eğitim metinlerinin köşesi.
+Stats box position	İstatistik kutusu konumu
+The corner for the stats box (Respect, Stamina, ...).	İstatistik kutusunun köşesi (Saygı, Dayanıklılık, ...).
+Address	Adres
+Another version	Farklı sürüm
+End the game	Oyunu bitir
+Ends it for everybody. Each player goes on alone.	Herkes için biter. Her oyuncu tek başına devam eder.
+Finish or leave your mission first.	Önce görevini bitir ya da bırak.
+For a game that is not found by itself: type the address the host sees on this page.	Kendiliğinden bulunmayan oyun için: oyunu kuranın bu sayfada gördüğü adresi yaz.
+Full	Dolu
+Game of {0}	{0} adlı oyuncunun oyunu
+Games on the same Wi-Fi or cable network show up here by themselves.	Aynı Wi-Fi ya da kablolu ağdaki oyunlar burada kendiliğinden görünür.
+How many can play, you included.	Sen dahil kaç kişi oynayabilir.
+How others join	Diğerleri nasıl katılır
+In the same network your game is found by itself. Over the internet a VPN such as Tailscale or ZeroTier puts both in one network.	Aynı ağda oyunun kendiliğinden bulunur. İnternet üzerinden Tailscale ya da ZeroTier gibi bir VPN ikinizi aynı ağa koyar.
+In your car	Senin arabanda
+It ended.	Bitti.
+Join	Katıl
+Join a game	Bir oyuna katıl
+Join by address	Adresle katıl
+Join code	Katılma kodu
+Joining...	Katılıyor...
+Joins this game. Your own world stays, the others appear in it.	Bu oyuna katılır. Kendi dünyan kalır, diğerleri onun içinde görünür.
+Leave the game	Oyundan ayrıl
+Looking for games in your network...	Ağındaki oyunlar aranıyor...
+MULTIPLAYER	ÇOK OYUNCULU
+Multiplayer	Çok oyunculu
+Multiplayer ended	Çok oyunculu bitti
+Multiplayer: you are in	Çok oyunculu: oyundasın
+No connection to the other game.	Diğer oyunla bağlantı yok.
+No network	Ağ yok
+In another network	Başka bir ağda
+In your VPN	VPN'inde
+{0} has other map mods: houses and roads can differ	{0} başka harita modları kullanıyor: evler ve yollar farklı olabilir
+This device is in more than one network. Friends need the address of the one they are in too, such as your hotspot.	Bu cihaz birden fazla ağda. Arkadaşların, kendilerinin de olduğu ağın adresine ihtiyaç duyar, örneğin senin erişim noktan.
+For friends in the same VPN, such as Tailscale. They type it under Join by address: games in a VPN are not found by themselves.	Tailscale gibi aynı VPN'deki arkadaşlar için. “Adresle katıl” altına yazarlar: VPN'deki oyunlar kendiliğinden bulunmaz.
+Not in the streets	Sokaklarda değil
+Only who has the code can join, and nobody else can read along. Off: everybody in your network can join. Off and on makes a new code.	Yalnızca kodu bilen katılabilir, başka kimse verileri okuyamaz. Kapalı: ağındaki herkes katılabilir. Kapatıp açmak yeni kod üretir.
+Play with friends in your network: start a game or join one. Opens its own page.	Ağındaki arkadaşlarınla oyna: oyun kur ya da birine katıl. Kendi sayfasını açar.
+Play with up to three friends in your network: start a game for others or join one.	Ağındaki en fazla üç arkadaşınla oyna: başkaları için oyun kur ya da birine katıl.
+Player {0}	Oyuncu {0}
+Press again	Tekrar bas
+Start a game	Oyun kur
+Start the game for others	Oyunu diğerlerine aç
+Tell it to the people you play with.	Birlikte oynadığın kişilere söyle.
+That is no address. It looks like 192.168.1.20	Bu bir adres değil. Şuna benzer: 192.168.1.20
+The game is full.	Oyun dolu.
+The host has switched the trainer off	Oyunu kuran trainer'ı kapattı
+Trainer and cheats	Trainer ve hileler
+Allowed	İzinli
+Off for everybody	Herkes için kapalı
+Off: nobody can use the trainer or the game's cheat codes, you included. Mods keep working.	Kapalı: trainer'ı ve oyunun hile kodlarını kimse kullanamaz, sen de. Modlar çalışmaya devam eder.
+Players can hurt each other	Oyuncular birbirine zarar verebilir
+On: bullets, fists, explosions and cars hurt the other players. God mode still protects whoever uses it.	Açık: mermiler, yumruklar, patlamalar ve arabalar diğer oyunculara zarar verir. Ölümsüzlük modu kullananı korumaya devam eder.
+The host chooses this.	Bunu oyunu kuran seçer.
+Rules	Kurallar
+{0} got you	{0} seni öldürdü
+You got {0}	{0} oyuncusunu öldürdün
+{0} got {1}	{0}, {1} oyuncusunu öldürdü
+The host ended the game.	Oyunu kuran oyunu bitirdi.
+The host sees the address and the join code on this page. Leave the code empty when there is none.	Oyunu kuran adresi ve katılma kodunu bu sayfada görür. Kod yoksa boş bırak.
+The host sees the address on this page.	Oyunu kuran adresi bu sayfada görür.
+The join code is wrong.	Katılma kodu yanlış.
+The others see it over your head.	Diğerleri bunu başının üstünde görür.
+The others see it over your head. Up to 15 letters.	Diğerleri bunu başının üstünde görür. En fazla 15 harf.
+The radar and the map show the others. Next to a friend's car, the button that enters cars takes you along.	Radar ve harita diğerlerini gösterir. Bir arkadaşının arabasının yanında araca binme tuşu seni onunla bindirir.
+The two games are different versions. Both need the same one.	İki oyunun sürümü farklı. İkisinde de aynısı olmalı.
+Up to four people in one San Andreas: each on their own computer or phone, with their own disc.	Tek San Andreas'ta dört kişiye kadar: herkes kendi bilgisayarında ya da telefonunda, kendi diskiyle.
+You	Sen
+You are in. {0} ms. No missions while you play together.	Oyundasın. {0} ms. Birlikte oynarken görev yok.
+You go on alone in your own world.	Kendi dünyanda tek başına devam edersin.
+You keep playing as always. Others can join while your game runs.	Her zamanki gibi oynarsın. Oyunun çalışırken başkaları katılabilir.
+Your address	Adresin
+Your game is open. {0} of {1} players. No missions while you play together.	Oyunun açık. {1} oyuncudan {0} kişi. Birlikte oynarken görev yok.
+Your name	Adın
+{0} joined	{0} katıldı
+{0} left	{0} ayrıldı
+{0} m away	{0} m uzakta
+{0} of {1}	{0} / {1}
+{0} of {1}, with a code	{0} / {1}, kodlu

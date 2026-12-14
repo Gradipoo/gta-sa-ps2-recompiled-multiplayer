@@ -142,6 +142,12 @@ namespace gtasa::mapmods
         std::atomic<size_t> g_modIplInst{0};
     }
     size_t modIplInstLines() { return g_modIplInst.load(); }
+    namespace
+    {
+        std::atomic<uint32_t> g_mapSum{0};
+    }
+    uint32_t mapSum() { return g_mapSum.load(); }
+    void setMapSum(uint32_t sum) { g_mapSum = sum; }
     void setModIplInstLines(size_t n) { g_modIplInst.store(n); }
 
     bool enabled()

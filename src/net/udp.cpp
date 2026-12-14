@@ -6,16 +6,20 @@
 #define NOMINMAX
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <iphlpapi.h>
 #else
 #include <arpa/inet.h>
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 
@@ -78,6 +82,107 @@ namespace sa_net
         }
         out = a;
         return true;
+    }
+
+    std::string addressText(const Address &a)
+    {
+        char b[32];
+        std::snprintf(b, sizeof b, "%u.%u.%u.%u:%u", a.ip >> 24, a.ip >> 16 & 255u, a.ip >> 8 & 255u, a.ip & 255u, static_cast<unsigned>(a.port));
+        return b;
+    }
+
+    uint32_t localAddress()
+    {
+        // connecting a UDP socket only picks the way out; the first is an address reserved for documentation, for computers
+        // that reach the internet, the others are the usual home networks without one
+        for (const uint32_t to : {0xCB007101u, 0xC0A80101u, 0x0A000001u, 0xAC100001u})
+        {
+            Udp probe;
+            std::string why;
+            if (!probe.connect({to, 9}, why))
+                continue;
+            if (const uint32_t ip = probe.ownIp(); ip && (ip >> 24) != 127)
+                return ip;
+        }
+        return 0;
+    }
+
+    bool usableNetwork(const std::string &name, uint32_t ip, uint32_t mask, bool tunnel, Network &out)
+    {
+        const auto in = [ip](uint32_t net, int bits) { return (ip ^ net) >> (32 - bits) == 0; };
+        if (!ip || in(0x7F000000u, 8) || in(0xA9FE0000u, 16) || in(0xC0000000u, 29)) // itself, made up, a mobile connection's IPv4 over IPv6
+            return false;
+        for (const char *closed : {"rmnet", "ccmni", "pdp_ip", "wwan", "clat",                                  // mobile: Android, iOS, Linux
+                                   "vEthernet (WSL", "vEthernet (Default Switch", "VirtualBox", "VMware", // networks for virtual machines
+                                   "vboxnet", "vmnet", "virbr", "docker", "br-", "veth"})
+            if (name.find(closed) != std::string::npos)
+                return false;
+        out = {ip, mask, tunnel || in(0x64400000u, 10) || mask == 0xFFFFFFFFu || name.rfind("zt", 0) == 0 || name.rfind("feth", 0) == 0 || name.find("ZeroTier") != std::string::npos}; // Tailscale's range; ZeroTier's names
+        return true;
+    }
+
+    std::vector<Network> ownNetworks()
+    {
+        std::vector<Network> all;
+        const auto add = [&all](const std::string &name, uint32_t ip, uint32_t mask, bool tunnel) {
+            Network n;
+            if (all.size() < 16 && usableNetwork(name, ip, mask, tunnel, n) && std::none_of(all.begin(), all.end(), [&](const Network &o) { return o.ip == n.ip; }))
+                all.push_back(n);
+        };
+#if defined(_WIN32)
+        std::vector<uint8_t> room;
+        ULONG size = 16384, result = ERROR_BUFFER_OVERFLOW;
+        for (int tries = 0; tries < 4 && result == ERROR_BUFFER_OVERFLOW; ++tries)
+        {
+            room.resize(size);
+            result = GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER, nullptr,
+                                          reinterpret_cast<IP_ADAPTER_ADDRESSES *>(room.data()), &size);
+        }
+        if (result == NO_ERROR)
+            for (const IP_ADAPTER_ADDRESSES *a = reinterpret_cast<const IP_ADAPTER_ADDRESSES *>(room.data()); a; a = a->Next)
+            {
+                if (a->OperStatus != IfOperStatusUp || a->IfType == IF_TYPE_WWANPP || a->IfType == IF_TYPE_WWANPP2)
+                    continue;
+                std::string name; // the one Windows shows and the driver's: only their English letters matter here
+                for (const wchar_t *text : {a->FriendlyName, a->Description})
+                    for (name += '|'; text && *text; ++text)
+                        name += *text < 128 ? static_cast<char>(*text) : '?';
+                for (const IP_ADAPTER_UNICAST_ADDRESS *u = a->FirstUnicastAddress; u; u = u->Next)
+                {
+                    const ULONG bits = std::min<ULONG>(32, u->OnLinkPrefixLength);
+                    add(name, ntohl(reinterpret_cast<const sockaddr_in *>(u->Address.lpSockaddr)->sin_addr.s_addr), bits ? 0xFFFFFFFFu << (32 - bits) : 0u,
+                        a->IfType == IF_TYPE_PPP || a->IfType == IF_TYPE_TUNNEL);
+                }
+            }
+#else
+        ifaddrs *first = nullptr;
+        if (::getifaddrs(&first) == 0)
+        {
+            for (const ifaddrs *a = first; a; a = a->ifa_next)
+                if (a->ifa_addr && a->ifa_netmask && a->ifa_addr->sa_family == AF_INET && a->ifa_flags & IFF_UP)
+                    add(a->ifa_name, ntohl(reinterpret_cast<const sockaddr_in *>(a->ifa_addr)->sin_addr.s_addr),
+                        ntohl(reinterpret_cast<const sockaddr_in *>(a->ifa_netmask)->sin_addr.s_addr), a->ifa_flags & IFF_POINTOPOINT);
+            ::freeifaddrs(first);
+        }
+#endif
+        const uint32_t out = localAddress();
+        std::stable_sort(all.begin(), all.end(), [out](const Network &a, const Network &b) { return (a.vpn ? 2 : a.ip != out) < (b.vpn ? 2 : b.ip != out); });
+        return all;
+    }
+
+    uint32_t Udp::ownIp() const
+    {
+        sockaddr_in a{};
+        Length n = sizeof a;
+        if (!m_open || ::getsockname(static_cast<Handle>(m_socket), reinterpret_cast<sockaddr *>(&a), &n) != 0)
+            return 0;
+        return ntohl(a.sin_addr.s_addr);
+    }
+
+    bool Udp::allowBroadcast()
+    {
+        const int on = 1;
+        return m_open && ::setsockopt(static_cast<Handle>(m_socket), SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char *>(&on), sizeof on) == 0;
     }
 
     bool Udp::open(std::string &why)

@@ -37,6 +37,7 @@
 #include "game/sa_guest.h" // guest RAM readers (inSpan / load / store)
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "util/atomic_util.h" // [sa] storeZero / atomicMax (the counters of the state line)
+#include "game/sa_net_crowd.h" // [sa] multiplayer: who fills the streets
 #include "game/sa_diag.h" // [sa] plugin health (docs/REPORTING.md)
 #include "game/sa_popspawn.h"
 #include "game/sa_drawdist.h"
@@ -404,6 +405,12 @@ namespace gtasa::population
         }
         PS2_GUEST_CC void carGenHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
+            if (!net::crowd::makesOwn()) // "out of range": no parked car either
+            {
+                SET_GPR_U32(ctx, 2, 0u);
+                ctx->pc = GPR_U32(ctx, 31);
+                return;
+            }
             applyGen();
             g_origCarGen(rdram, ctx, runtime);
         }
@@ -412,6 +419,12 @@ namespace gtasa::population
         PS2_GUEST_CC void addPopHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             g_addPopCalls.fetch_add(1, std::memory_order_relaxed);
+            if (!net::crowd::makesOwn()) // [sa] multiplayer: another player's game fills the streets here
+            {
+                SET_GPR_U32(ctx, 2, 0u);
+                ctx->pc = GPR_U32(ctx, 31);
+                return;
+            }
             // fps-independent: one call per 1/30 s of game time; [sa] at a raised ped density (SA_PED_TRIES=0: no) one per 1/30 s / density,
             // at most one per frame: AddToPopulation places at most one ped (or group) per call and most calls place none
             const float pedTries = g_pedTries ? std::max(1.0f, factor(g_pedPct, kMinDensity, kMaxDensity)) : 1.0f;
@@ -480,7 +493,7 @@ namespace gtasa::population
         PS2_GUEST_CC void genCarHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             g_genCarCalls.fetch_add(1, std::memory_order_relaxed);
-            if (!spawn::timeGate(1))
+            if (!net::crowd::makesOwn() || !spawn::timeGate(1))
             {
                 ctx->pc = GPR_U32(ctx, 31);
                 return;

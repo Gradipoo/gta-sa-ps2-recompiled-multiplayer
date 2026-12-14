@@ -26,6 +26,8 @@ It is an early version. Expect bugs and keep copies of your saves.
 - **Two player mayhem couch co-op** with a second controller, you can configure the controls in **(F2)** settings.
   **Works on Android phones too** (tried with an Xbox and a Switch Pro controller): connect both, press a button on each
   and start from a red two-player marker or **Start co-op now** in the menu ([Two players](docs/CONTROLS.md#two-players)).
+- **Multiplayer over the network** (new, experimental): up to four people, each on their own device, in the same streets. Ride along in
+  a friend's car and shoot out of the window (**F2 > Multiplayer**, [how it works](docs/MULTIPLAYER.md)).
 - **RetroAchievements** (casual, off until you sign in), and a **CRT filter** (Graphics > Filters).
 - **One menu (F5):** settings, mods, and a trainer with spawners, teleports, weather and cheats
   ([Trainer](docs/TRAINER.md)).
@@ -50,7 +52,7 @@ It is an early version. Expect bugs and keep copies of your saves.
    | Mac (Apple chip)  | `GTA-SA-PS2-Recompiled-<version>-macOS.zip`       |
    | Linux, Steam Deck | `GTA-SA-PS2-Recompiled-<version>-Linux-x64.AppImage` |
    | Linux on 64-bit ARM | `GTA-SA-PS2-Recompiled-<version>-Linux-arm64.AppImage` ([which devices](docs/LINUX.md#arm64)) |
-   | Android           | `GTASARecompiled-release.apk` ([guide](docs/SIDELOAD.md)) |
+   | Android           | `GTA-SA-PS2-Recompiled-<version>-Android-arm64.apk` ([guide](docs/SIDELOAD.md)) |
    | iPhone / iPad     | the macOS zip, built on a Mac ([guide](docs/SIDELOAD.md)) |
 
    The AppImage has the build tools inside, so nothing needs installing. The zips hold the same source code (`-Linux-source.zip` is for building with your own compiler and `./start.sh`). If you know git, `git clone` works as well.
@@ -206,8 +208,8 @@ Thank you to everyone who sent a change that is in the project:
 - [@DeepitMagee](https://github.com/DeepitMagee): building with older macOS SDKs
   ([#26](https://github.com/batinium/gta-sa-ps2-recompiled/pull/26))
 
-Want to help? Start with [Contributing](CONTRIBUTING.md). Looking for a bigger task: [multiplayer](docs/MULTIPLAYER.md) over the network has a
-first, experimental start (off by default) and a list of what is open.
+Want to help? Start with [Contributing](CONTRIBUTING.md). Looking for a bigger task: [multiplayer](docs/MULTIPLAYER.md) over the network is
+new and experimental, open to mods, and has a list of what is missing.
 
 ## Credits and licence
 

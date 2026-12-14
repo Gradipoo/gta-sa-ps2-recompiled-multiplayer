@@ -274,6 +274,27 @@ namespace sa_debug
                 ++b;
             return b < line.size() && line[b] == '=';
         }
+
+        // multiplayer's join codes, the address joined last and the player's name: nobody else's business. New net.* keys are
+        // left out too, until they are named here (tools/bugreport.py _NET_LINE is the same rule)
+        bool privateNetLine(const std::string &line)
+        {
+            size_t a = 0;
+            while (a < line.size() && isSpace(static_cast<unsigned char>(line[a])))
+                ++a;
+            if (!startsAtNoCase(line, a, "net."))
+                return false;
+            for (const char *shown : {"net.players", "net.trainer", "net.hurt"})
+                if (startsAtNoCase(line, a, shown))
+                {
+                    size_t b = a + std::string(shown).size();
+                    while (b < line.size() && isSpace(static_cast<unsigned char>(line[b])))
+                        ++b;
+                    if (b < line.size() && line[b] == '=')
+                        return false;
+                }
+            return true;
+        }
     }
 
     std::vector<std::string> homeSpellings(const std::string &home)
@@ -398,7 +419,7 @@ namespace sa_debug
             std::string line = text.substr(i, end - i);
             if (!line.empty() && line.back() == '\r')
                 line.pop_back(); // str.splitlines drops the \r of \r\n
-            if (!isoLine(line))
+            if (!isoLine(line) && !privateNetLine(line))
             {
                 kept += line;
                 kept += '\n';

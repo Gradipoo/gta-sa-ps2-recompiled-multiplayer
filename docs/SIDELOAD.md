@@ -56,7 +56,7 @@ The numbered steps below are the same thing by hand.
    Protect warns that the app is unrecognised, that is because it is not from the store; choose Install anyway.
 3. **Install it.** Either tap the APK in the phone's Files app, or with a cable and USB debugging on (Settings > About
    phone > tap Build number seven times > Developer options > USB debugging):
-   `adb install -r GTASARecompiled-release.apk` (or `python3 tools/android.py install`, which also takes `--release`).
+   `adb install -r GTA-SA-PS2-Recompiled-<version>-Android-arm64.apk` (or `python3 tools/android.py install`, which also takes `--release`).
    An APK signed with another key cannot replace an installed one: uninstall first (that deletes its saves).
 4. **Make the game pack on a computer**, from your own disc: `python3 tools/android.py pack --recompile-if-needed
    /path/to/sa.iso`. It writes `GTASARecompiled-pack.sapack`. The pack holds code recompiled from your disc: keep it to

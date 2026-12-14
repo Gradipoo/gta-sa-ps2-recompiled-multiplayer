@@ -533,6 +533,13 @@ main screen. Opened with the pad or a key, a menu owns the pad; opened by a fing
 (`ui::overlay::setTouchOwned`), so the game can be played beside it. A new overlay that should be there needs the Scope around its draw
 call and its id in `menuOpen()` (src/game/sa_screen2.cpp).
 
+### The Multiplayer page
+
+`src/ui/multiplayer_page.{h,cpp}`, overlay id `multiplayer`. Entry: F2's first page ("Multiplayer") and the F5 Link tab. Three states: not connected
+(Start a game, the games found in the network, Join by address, Your name), hosting (address, join code, who is here, End the game) and
+joined (who is here, Leave the game). What went wrong stands at the bottom in a full sentence. Typing uses the text form (`textform`). Test command:
+`mppage open|close|state|sel N|go|left|right`; tools/net_play_check.py plays through it.
+
 ### Achievements page (2026-12-12)
 `src/ui/achievements_page.{h,cpp}`, overlay id `achievements`. Entry: F2's first page ("Achievements", Session section; the trainer may be off) and the F5 Link tab "Achievements" (Enter / tap); closing returns to F2 / the F5 Player tab. A window like the keyboard map: header with A- / A+ / X, summary line, one state line (a button next to it for Turn on / Sign in), the cheat rule line, chips All / Locked / Unlocked / Account (Tab or L1 / R1 cycle them), a virtual list (`ui::list::ListView`, uniform rows, touch drag and wheel) and a key hint. On a touch screen the page is compact so the list keeps the room: title, counts and account in one slim header (text at 85 %, buttons at 3/4 of a touch target), small chips that also take taps just around them, full width, no key hint, the cheat rule line on the Account page only. The sign-in box is its own ImGui window at the top of the screen (clear of a phone's keyboard); Esc / B / Start close the box first. Details and the password rules: docs/ACHIEVEMENTS.md.
 

@@ -182,6 +182,12 @@ namespace gtasa::drawdist
                 return h;
             return g_streamCapOn.load() && limits::heapBytes() >= 96u * 1048576u ? 24 : 4;
         }
+        // [sa] The PS2's own heap (Game memory 32 MB) has no headroom to keep: with the game's 13.2 MB of models about 1.6-2 MB stays
+        // free. Keeping 4 MB free there dropped models the game had just loaded, every frame (4257 evictions in 3169 frames, models
+        // 16 s late, holes in the road). So on that heap nothing is dropped for headroom while the stream is within the game's own
+        // budget; the game makes room itself as on the PS2. SA_PS2_HEADROOM=1: the old rule.
+        const bool g_ps2Headroom = sa_env::is1("SA_PS2_HEADROOM");
+        bool withinPs2Budget(uint32_t used);
         std::atomic<uint32_t> g_heapFree{0}, g_heapLargest{0}, g_budgetTarget{0}, g_cappedFrames{0};
         std::atomic<int> g_extraMb{0};     // graphics.model_memory: MB added to the game's streaming budget
         // [sa] Model memory, what is really used: the setting is a request. The effective extra is min(max(setting, auto raise), what the
@@ -212,6 +218,10 @@ namespace gtasa::drawdist
         uint32_t g_written = 0;            // what this wrote last (0: nothing)
         std::atomic<uint32_t> g_budgetNow{0};
         int g_alphaListSize = 1000; // SA_ALPHA_LIST (entries of m_alphaEntityList; 200 = the game's)
+        bool withinPs2Budget(uint32_t used)
+        {
+            return !g_ps2Headroom && limits::extraHeapBytes() == 0u && g_gameBudget > 0u && used <= g_gameBudget;
+        }
         bool g_alphaExtra = true;   // SA_ALPHA_EXTRA=0: keep underwater (100) and list3 (50) at game size
         int g_rwInstancesSize = 8000; // SA_RW_INSTANCES (entries of ms_rwObjectInstances; 0 or 1000 = the game's 1000)
         std::atomic<int> g_alphaUsed{0}, g_maxAlphaUsed{0}, g_alphaCap{kAlphaListGame};
@@ -495,7 +505,7 @@ namespace gtasa::drawdist
             {
                 const bool haveFree = limits::heapFreeNow(heapFree, heapLargest);
                 const bool overBudget = targetBudget > 0 && rd32(kMemUsed) > targetBudget;
-                const bool underHeadroom = haveFree && minFreeBytes > 0 && heapFree < minFreeBytes;
+                const bool underHeadroom = haveFree && minFreeBytes > 0 && heapFree < minFreeBytes && !withinPs2Budget(rd32(kMemUsed));
                 if (!overBudget && !underHeadroom)
                     break;
                 uint32_t v0 = 0;
@@ -509,7 +519,7 @@ namespace gtasa::drawdist
                 }
                 ++evicted;
             }
-            if (allowBehind && g_origBehind && minFreeBytes > 0 &&
+            if (allowBehind && g_origBehind && minFreeBytes > 0 && !withinPs2Budget(rd32(kMemUsed)) &&
                 limits::heapFreeNow(heapFree, heapLargest) && heapFree < minFreeBytes)
                 return ec.call(g_origBehind, kFnDeleteBehindCamera, minFreeBytes - heapFree, rdram, ctx, runtime, nullptr);
             return true;
@@ -537,7 +547,7 @@ namespace gtasa::drawdist
             const bool haveFree = limits::heapFreeNow(heapFree, heapLargest);
             const bool forced = g_pressureForce.load() > 0 && g_pressureForce.fetch_sub(1) > 0;
             const bool over = forced || (budget > 0 && used > budget);
-            const bool low = haveFree && minFree > 0 && heapFree < minFree;
+            const bool low = haveFree && minFree > 0 && heapFree < minFree && !withinPs2Budget(used);
             if (!over && !low)
                 return true;
             const uint32_t n = g_pressureFrames.fetch_add(1) + 1;

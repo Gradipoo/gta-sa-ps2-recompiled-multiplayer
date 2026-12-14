@@ -88,9 +88,13 @@ def scrub_text(text, home=None, user=None, iso_paths=()):
     return _SECRET_FIELD.sub("<secret removed>", text)  # defence in depth: nothing logs a token or a password, but if one did, it is gone here
 
 
+# multiplayer's join codes, addresses and names; new net.* keys too, until named here (src/debug/scrub.cpp privateNetLine)
+_NET_LINE = re.compile(r"\s*net\.(?!(?:players|trainer|hurt)\s*=)", re.IGNORECASE)
+
+
 def scrub_ini(text, **kw):
-    """sa.ini without the disc image's line, scrubbed."""
-    lines = [l for l in text.splitlines() if not re.match(r"\s*iso\s*=", l, re.IGNORECASE)]
+    """sa.ini without the disc image's line and multiplayer's codes, addresses and names, scrubbed."""
+    lines = [l for l in text.splitlines() if not re.match(r"\s*iso\s*=", l, re.IGNORECASE) and not _NET_LINE.match(l)]
     return scrub_text("\n".join(lines) + ("\n" if text.endswith("\n") else ""), **kw)
 
 

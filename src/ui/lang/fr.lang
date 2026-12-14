@@ -1995,3 +1995,84 @@ Second screen	Second écran
 Show there	Y afficher
 What a second display shows. Auto: menus and the HUD, on a handheld's own second screen.	Ce qu'affiche un second écran. Auto : menus et HUD, sur le second écran intégré d'une console portable.
 Menus and HUD	Menus et HUD
+Tutorial text position	Position des textes d'aide
+The corner for the game's help and tutorial texts.	Le coin pour les textes d'aide et de tutoriel du jeu.
+Stats box position	Position du cadre des statistiques
+The corner for the stats box (Respect, Stamina, ...).	Le coin pour le cadre des statistiques (Respect, Endurance, ...).
+Address	Adresse
+Another version	Autre version
+End the game	Terminer la partie
+Ends it for everybody. Each player goes on alone.	La termine pour tout le monde. Chacun continue seul.
+Finish or leave your mission first.	Termine ou quitte d'abord ta mission.
+For a game that is not found by itself: type the address the host sees on this page.	Pour une partie qui n'apparaît pas toute seule : tape l'adresse que l'hôte voit sur cette page.
+Full	Complet
+Game of {0}	Partie de {0}
+Games on the same Wi-Fi or cable network show up here by themselves.	Les parties du même réseau Wi-Fi ou filaire apparaissent ici toutes seules.
+How many can play, you included.	Combien peuvent jouer, toi compris.
+How others join	Comment les autres te rejoignent
+In the same network your game is found by itself. Over the internet a VPN such as Tailscale or ZeroTier puts both in one network.	Sur le même réseau, ta partie est trouvée toute seule. Par internet, un VPN comme Tailscale ou ZeroTier vous met sur un même réseau.
+In your car	Dans ta voiture
+It ended.	C'est terminé.
+Join	Rejoindre
+Join a game	Rejoindre une partie
+Join by address	Rejoindre par adresse
+Join code	Code d'accès
+Joining...	Connexion...
+Joins this game. Your own world stays, the others appear in it.	Rejoint cette partie. Ton monde reste le tien, les autres y apparaissent.
+Leave the game	Quitter la partie
+Looking for games in your network...	Recherche de parties sur ton réseau...
+MULTIPLAYER	MULTIJOUEUR
+Multiplayer	Multijoueur
+Multiplayer ended	Multijoueur terminé
+Multiplayer: you are in	Multijoueur : tu y es
+No connection to the other game.	Pas de connexion avec l'autre partie.
+No network	Pas de réseau
+In another network	Dans un autre réseau
+In your VPN	Dans ton VPN
+{0} has other map mods: houses and roads can differ	{0} a d'autres mods de carte : maisons et rues peuvent différer
+This device is in more than one network. Friends need the address of the one they are in too, such as your hotspot.	Cet appareil est dans plusieurs réseaux. Tes amis ont besoin de l'adresse du réseau où ils sont aussi, par exemple ton partage de connexion.
+For friends in the same VPN, such as Tailscale. They type it under Join by address: games in a VPN are not found by themselves.	Pour les amis dans le même VPN, comme Tailscale. Ils la tapent dans « Rejoindre par adresse » : les parties dans un VPN ne se trouvent pas toutes seules.
+Not in the streets	Pas dans la rue
+Only who has the code can join, and nobody else can read along. Off: everybody in your network can join. Off and on makes a new code.	Seuls ceux qui ont le code peuvent entrer, et personne d'autre ne peut lire les échanges. Désactivé : tout ton réseau peut entrer. Désactiver puis réactiver crée un nouveau code.
+Play with friends in your network: start a game or join one. Opens its own page.	Joue avec des amis sur ton réseau : lance une partie ou rejoins-en une. Ouvre sa propre page.
+Play with up to three friends in your network: start a game for others or join one.	Joue avec jusqu'à trois amis sur ton réseau : lance une partie pour les autres ou rejoins-en une.
+Player {0}	Joueur {0}
+Press again	Appuie encore
+Start a game	Lancer une partie
+Start the game for others	Ouvrir la partie aux autres
+Tell it to the people you play with.	Donne-le aux personnes avec qui tu joues.
+That is no address. It looks like 192.168.1.20	Ce n'est pas une adresse. Elle ressemble à 192.168.1.20
+The game is full.	La partie est complète.
+The host has switched the trainer off	L'hôte a désactivé le trainer
+Trainer and cheats	Trainer et codes de triche
+Allowed	Autorisé
+Off for everybody	Désactivé pour tous
+Off: nobody can use the trainer or the game's cheat codes, you included. Mods keep working.	Désactivé : personne ne peut utiliser le trainer ni les codes de triche du jeu, vous non plus. Les mods continuent de fonctionner.
+Players can hurt each other	Les joueurs peuvent se blesser
+On: bullets, fists, explosions and cars hurt the other players. God mode still protects whoever uses it.	Activé : les balles, les coups, les explosions et les voitures blessent les autres joueurs. Le mode dieu protège toujours celui qui l'utilise.
+The host chooses this.	C'est l'hôte qui choisit.
+Rules	Règles
+{0} got you	{0} vous a eu
+You got {0}	Vous avez eu {0}
+{0} got {1}	{0} a eu {1}
+The host ended the game.	L'hôte a terminé la partie.
+The host sees the address and the join code on this page. Leave the code empty when there is none.	L'hôte voit l'adresse et le code d'accès sur cette page. Laisse le code vide s'il n'y en a pas.
+The host sees the address on this page.	L'hôte voit l'adresse sur cette page.
+The join code is wrong.	Le code d'accès est faux.
+The others see it over your head.	Les autres le voient au-dessus de ta tête.
+The others see it over your head. Up to 15 letters.	Les autres le voient au-dessus de ta tête. 15 lettres au plus.
+The radar and the map show the others. Next to a friend's car, the button that enters cars takes you along.	Le radar et la carte montrent les autres. À côté de la voiture d'un ami, le bouton pour monter en voiture te fait monter avec lui.
+The two games are different versions. Both need the same one.	Les deux jeux ont des versions différentes. Il faut la même des deux côtés.
+Up to four people in one San Andreas: each on their own computer or phone, with their own disc.	Jusqu'à quatre personnes dans un même San Andreas : chacune sur son ordinateur ou son téléphone, avec son propre disque.
+You	Toi
+You are in. {0} ms. No missions while you play together.	Tu y es. {0} ms. Pas de missions tant que vous jouez ensemble.
+You go on alone in your own world.	Tu continues seul dans ton propre monde.
+You keep playing as always. Others can join while your game runs.	Tu joues comme d'habitude. D'autres peuvent te rejoindre pendant la partie.
+Your address	Ton adresse
+Your game is open. {0} of {1} players. No missions while you play together.	Ta partie est ouverte. {0} joueurs sur {1}. Pas de missions tant que vous jouez ensemble.
+Your name	Ton nom
+{0} joined	{0} a rejoint la partie
+{0} left	{0} est parti
+{0} m away	à {0} m
+{0} of {1}	{0} sur {1}
+{0} of {1}, with a code	{0} sur {1}, avec un code

@@ -106,7 +106,7 @@ namespace gtasa::screen2
         // the screens that are drawn there (settings_menu.cpp, sa_trainer.cpp); the others stay on the main one
         bool menuOpen()
         {
-            static const char *const kThere[] = {"settings", "trainer", "modbay", "keymap", "textform", "achievements", "report"};
+            static const char *const kThere[] = {"settings", "trainer", "modbay", "keymap", "textform", "achievements", "multiplayer", "report"};
             for (const ui::overlay::Info &i : ui::overlay::all())
                 for (const char *id : kThere)
                     if (i.id == id && i.isOpen && i.isOpen())
@@ -131,6 +131,7 @@ namespace gtasa::screen2
             if (ui::prompts::trainerMenuOn())
                 b.push_back({TR_NOOP("Trainer menu"), "trainer"});
             b.push_back({TR_NOOP("Settings"), "settings"});
+            b.push_back({TR_NOOP("Multiplayer"), "multiplayer"});
             b.push_back({TR_NOOP("Achievements"), "achievements"});
             return b;
         }

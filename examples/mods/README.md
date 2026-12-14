@@ -1,6 +1,6 @@
 # Example mods
 
-Small Lua mods that use only the public script API (docs/MODS.md "Scripts"). `stunt-timer` needs API 0.5 (`vehicle.isInAir`, timers); `settings-gauge` needs API 0.4; `popup-menu`, `speedometer` and `photo-camera` need API 0.3
+Small Lua mods that use only the public script API (docs/MODS.md "Scripts"). `multiplayer-tag` needs API 0.6 (`multiplayer`); `stunt-timer` needs API 0.5 (`vehicle.isInAir`, timers); `settings-gauge` needs API 0.4; `popup-menu`, `speedometer` and `photo-camera` need API 0.3
 (drawing, `ui.menu`, camera); the others run on 0.2 too. Copy a folder into your mods folder, then
 `mods reload` and `lua reload` (or restart). Each folder has its own README.
 
@@ -11,6 +11,7 @@ Small Lua mods that use only the public script API (docs/MODS.md "Scripts"). `st
 - `saved-spot`: `,` saves your position to a file, `.` teleports back.
 - `speedometer`: a speed gauge (number and bar) drawn on the HUD while driving, km/h or mph.
 - `stunt-timer`: air time of every jump and the best one (API 0.5: `vehicle.isInAir`, `timer.every`, `timer.after`).
+- `multiplayer-tag`: tag for two to four players over the network (API 0.6: `multiplayer.send`, `multiplayer.on`, `player_joined`).
 - `photo-camera`: a fixed camera in front of you (`camera.setFixed`), Keypad 0 on and off.
 - `weapon-loadout`: cycle four weapon sets and give them.
 - `wanted-lock`: hold the wanted level at a fixed value.

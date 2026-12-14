@@ -129,9 +129,19 @@
             if (!script::call(kOpClearWanted, {Arg::integer(0)}, [](const script::Result &) { g_pl.clearBusy = false; }))
                 g_pl.clearBusy = false;
         }
+        void plForbidden()
+        {
+            if (!g_pl.neverWanted.load())
+                return;
+            const int prev = g_pl.prevMax.load();
+            script::call(kOpSetMaxWanted, {Arg::integer(prev > 0 ? prev : 6)}, [](const script::Result &) {});
+            g_pl.maxApplied = false; // the switch stays on: it is applied again when the trainer may work
+        }
         // level 0 clears it; above 0 "never wanted" goes off first (its maximum of 0 would cap the new level)
         void plSetWanted(int level, ps2control::Reply reply = nullptr)
         {
+            if (g_forbidden.load())
+                return refuseAction(reply);
             level = std::clamp(level, 0, 6);
             auto finish = [level, reply](const script::Result &r) {
                 const uint32_t ped = playerPed(), w = ped ? plWanted(ped) : 0u;
@@ -199,7 +209,7 @@
         // ---- health / armour (game thread, every frame) ----
         void plTick()
         {
-            if (g_plOff)
+            if (g_plOff || g_forbidden.load())
                 return;
             if (g_pl.neverWanted.load() || g_pl.infArmour.load() || g_pl.regen.load()) // [sa] achievements: a switch that keeps changing the game
                 gtasa::achievements::cheatUsed("trainer switch on");

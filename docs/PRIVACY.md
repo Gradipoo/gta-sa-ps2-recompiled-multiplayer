@@ -5,7 +5,7 @@ The game and the launcher run on your device. There is no telemetry. Nothing abo
 - **The update check**, which the launcher and the Android app make by themselves, at most once a day. It can be switched off.
 - **The downloads you start**: an update, and the tools and libraries a setup, a build, DLSS or a phone build fetches (the hosts are listed below).
 - **RetroAchievements, only if you switch it on and sign in.** Then your sign-in, the achievements you unlock and that you are playing are sent to your account there.
-- **Multiplayer, only if you switch it on** (experimental, [MULTIPLAYER.md](MULTIPLAYER.md)). The game then talks to the host's address you entered, or listens on the port you chose, and to nobody else. It sends what the others need to show you: position, movement, health, armour, weapon and car, and the game's version. The host sees the guests' IP addresses and the guests the host's. It is not encrypted.
+- **Multiplayer, only if you host or join a game** ([MULTIPLAYER.md](MULTIPLAYER.md)). The players' games talk to the host's directly; there is no server in between. They send what the others need to show you: the name you typed, position, movement, health, armour, weapon and car, the cars and people around you, the game's version, and the numbers a multiplayer mod sends. It is encrypted; the join code decides who gets in. The host sees the guests' IP addresses and the guests the host's. While the Multiplayer page is open the game also asks your home network whether somebody hosts a game (the question holds nothing about you), and a host answers with the name, the game's version and how many play.
 
 The update check and the downloads are plain downloads: nothing about you, your disc, your saves or your mods goes with them beyond what any download shows, your IP address.
 
@@ -44,7 +44,7 @@ Turn the check off in the launcher (Settings > Updates > Check for updates) or w
 read; nothing is downloaded or installed by it. An update downloads and replaces only the project's source (never your disc, saves,
 mods or settings) and only after you press Update; with git installed and a clean clone of the project it runs `git fetch` / `git pull`
 against that clone's own `origin` instead. The "Release page" button opens the page in your browser.
-The game itself (`sa`) makes no network request, except the RetroAchievements row above when you have switched it on and signed in, and multiplayer when you have switched that on. The control channel listens on this computer only (a hidden test feature).
+The game itself (`sa`) makes no network request, except the RetroAchievements row above when you have switched it on and signed in, and multiplayer while you use it. The control channel listens on this computer only (a hidden test feature).
 
 **Planned, off by default, not implemented:** a mod catalog browser would fetch one small index file (and, when you press Install, the mod's file) with plain requests; it would stay off until you turn it on, and send nothing about you, your game or your mods. Design: docs/MODS_SUBMIT.md.
 
@@ -71,7 +71,7 @@ launcher's), and **Copy a short summary** puts one line (version, system, GPU an
 A debug capture (the Debug button, Settings > System > Advanced > Bug capture > Debug capture; `docs/DEBUGGING.md`) makes a zip **on your device** and
 sends nothing: you decide whether to share it, with the system's share sheet or by copying the file. It contains the frames
 around the moment (what was on the screen, HUD and menus included), `state.txt` (position, settings that differ from the
-defaults, the mods' names, the log's end), the game's run log, `sa.ini` without the disc's path, and `device.json`: the
+defaults, the mods' names, the log's end), the game's run log, `sa.ini` without the disc's path and multiplayer's join codes, address and name, and `device.json`: the
 phone's make, model, SoC, Android version, CPU, memory, display, battery level and thermal zone temperatures, and the GPU and
 its driver with what it supports. It never contains the disc image or anything from it, the recompiled code, mod files,
 saves, serial numbers, IMEI, accounts, MAC or IP addresses, or the phone's name. Every text is scrubbed the same way as

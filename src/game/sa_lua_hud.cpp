@@ -50,7 +50,7 @@ namespace gtasa::lua
         Box boxes[3];
         for (int a = 0; a < 3; ++a)
             boxes[a] = boxFor(m.x0, m.y0, m.x1, m.y1, layout, a);
-        ImDrawList *dl = ImGui::GetForegroundDrawList();
+        ImDrawList *dl = ImGui::GetBackgroundDrawList(); // over the game, under our own menus and pages
         ImFont *font = ImGui::GetFont();
 
         // one text: x, y script units; alpha scales the colour (messages fade)

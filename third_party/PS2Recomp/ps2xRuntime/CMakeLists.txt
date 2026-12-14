@@ -704,7 +704,7 @@ endif()
 
 # [gta-recomp] control channel sockets (src/lib/ps2_control.cpp)
 if(WIN32)
-    target_link_libraries(ps2_runtime PRIVATE ws2_32)
+    target_link_libraries(ps2_runtime PRIVATE ws2_32 iphlpapi)
 endif()
 
 file(GLOB_RECURSE KERNEL_SRC_FILES CONFIGURE_DEPENDS

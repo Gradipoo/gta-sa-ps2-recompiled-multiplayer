@@ -240,6 +240,9 @@ namespace gtasa::addr
     // TheCamera.m_fCamShakeForce (float): CCamera::Process adds rand() x (force - age) to the camera position
     // (disassembly 0x21DD68..0x21DE74).
     constexpr uint32_t kCamShakeForce = 0x12Cu;
+    // [sa] AIMRELEASE: TheCamera byte: a follow camera that starts over keeps its angles instead of going behind the player.
+    // Cleared at the start of every CCamera::CamControl (0x214F08), read by Process_FollowPed 0x207ED0 / the vehicle camera 0x209C90.
+    constexpr uint32_t kCamKeepAngles = 0x28u;
     // The CCheat byte "full weapon aiming while driving", and CTaskSimpleGangDriveBy's vtable. guestfn.py: sa_controls.cpp
     // (docs/PS2RECOMP_PATCHES.md drive-by row).
     constexpr uint32_t kDriveByCheat = 0x0088D749u, kDriveByVtbl = 0x0065EC20u;
@@ -380,6 +383,7 @@ namespace gtasa::addr::worldrender // (one namespace for the block: `using names
         constexpr uint32_t kFnFindPlayerPed = 0x00264040u;
         constexpr uint32_t kFnAddTxdSlot = 0x00300D50u; // CTxdStore::AddTxdSlot(name)
         constexpr uint32_t kFnRemoveTxd = 0x003013C0u; // CTxdStore::RemoveTxd(slot)
+        constexpr uint32_t kRaRemoveHalfTxd = 0x002C1BDCu; // RemoveModel: RemoveTxd of a dictionary of which only the first half is read
         constexpr uint32_t kFnTexDictForAll = 0x00346750u; // RwTexDictionaryForAllTextures(dict, callback, data)
         constexpr uint32_t kFnIplFilePatches = 0x0058C800u; // [sa] MODELS/CINFO.BIN's patches for the text IPL just read (entity list)
         constexpr uint32_t kFnIplArrayNew = 0x004DD2B0u; // [sa] IplEntityIndexArrays: a new array for (count) entities -> its index
@@ -553,6 +557,11 @@ namespace gtasa::addr::worldrender
         // AddPed's switch on the ped type: `pedType - 4 < 28` through the jump table 0x64BDC0; types 0..3, 21 and 32+ land on
         // 0x1AC100, which makes no ped and goes on with $s3 = whatever the caller left there. guestfn: inside fn_001ABD60
         constexpr uint32_t kAddPedNoPed = 0x001AC100u;
+        // the active task of a ped's task list (a0 = the intelligence's task manager + 4), 0: none. guestfn: function start, disassembly 2026-12-14
+        constexpr uint32_t kFnActiveTask = 0x0045FA90u;
+        // a wandering ped looking for somebody to talk to (fn_00458900) asks each neighbour's task, skips a 0, then calls the
+        // task's method +0x18 without a check. guestfn: the return address of that first question
+        constexpr uint32_t kRaChatNeighbourTask = 0x00458A54u, kTaskTypeMethod = 0x18u;
     }
     namespace display // was in sa_display.cpp
     {
@@ -727,6 +736,10 @@ namespace gtasa::addr::byfile
         // [sa] texture dictionary check (SA_TXD_CHECK). RwTexDictionaryFindNamedTexture(dict, name): walks the list at
         // dict+8 until the next link is that head again (disassembly of 0x346628), so a null or reused dictionary never ends
         constexpr uint32_t kFnTexDictFindNamed = 0x00346628u;
+        // the store's texture find callback(name) (0x301690): RwTexDictionaryGetCurrent, then each parent dictionary: the word at
+        // dict + *(gp+0xF78). The current dictionary is *(*(gp+0x1078) + 0x824FB0 + 0x10) (0x346718 / 0x346730)
+        constexpr uint32_t kFnTxdFindCallback = 0x00301690u;
+        constexpr uint32_t kTxdParentOffset = kGp + 0xF78u, kRwTexDictModule = kGp + 0x1078u, kRwTexDictCurrent = 0x00824FB0u + 0x10u;
         // return address of the clothes builder's search in the third layer's dictionary (ovl_clothes 0x890d3c; the
         // freeze seen there). s1 = that dictionary, s4 = the dictionary the built textures go into
         constexpr uint32_t kRaClothesLayerFind = 0x00890D44u;
@@ -859,6 +872,12 @@ namespace gtasa::addr::net
     constexpr uint32_t kPedHeading = 0x558u, kPedTargetHeading = 0x55Cu;        // radians
     constexpr uint32_t kPedHealth = 0x580u, kPedArmour = 0x588u, kPedVehicle = 0x5CCu;
     constexpr uint32_t kPedWeapons = 0x5E0u, kWeaponStride = 0x1Cu, kPedWeaponSlot = 0x758u, kWeaponSlots = 13u;
-    constexpr uint32_t kVehHealth = 0x4C8u;
+    constexpr uint32_t kVehHealth = 0x4C8u, kVehDriver = 0x468u, kVehPassengers = 0x46Cu, kVehMaxPassengers = 0x490u; // the passengers: 8 pointers after the driver's
+    constexpr uint32_t kPedCrouched = 0x4000000u;                               // in kPedFlags (the ped's +0x4A7 bit 2, disassembly 0x406584)
+    constexpr uint32_t kWeaponState = 0x4u, kWeaponFiring = 1u;                 // CWeapon::m_nState
+    constexpr uint32_t kWeaponAmmo = 0xCu;
+    constexpr uint32_t kPadL1 = 0x8u, kPadR1 = 0xCu, kPadTriangle = 0x1Eu, kPadCircle = 0x22u; // of CPad::Pads[0] (kPad0): CControllerState's order, 16 bits each
+    // CRadar::ms_RadarTrace (kRadarTrace): a script's blip handle is slot | counter << 16
+    constexpr uint32_t kTraceSize = 0x28u, kTraceCount = 175u, kTracePos = 0x8u, kTraceCounter = 0x14u, kTraceFlags = 0x25u, kTraceInUse = 0x2u;
 }
 // ==== [multiplayer] end =======================================================================================================

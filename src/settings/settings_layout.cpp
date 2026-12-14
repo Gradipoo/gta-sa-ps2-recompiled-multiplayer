@@ -33,6 +33,8 @@ namespace settings::layout
             R("display.hud_clock", "Display", "HUD"),
             R("display.hud_money", "Display", "HUD"),
             R("display.hud_wanted", "Display", "HUD"),
+            R("display.hud_help", "Display", "HUD"),
+            R("display.hud_stats", "Display", "HUD"),
             R("display.hud_reset", "Display", "HUD"),
             R("display.second_screen", "Display", "Second screen"), // [sa] with a second display only
             R("display.vsync", "Display", "Frame rate"),

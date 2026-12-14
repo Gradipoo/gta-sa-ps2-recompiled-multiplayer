@@ -29,6 +29,9 @@ namespace gtasa::hud
     // moved. Any thread.
     void setLayoutPreset(int preset);
     void setBlockCorner(int block, int corner);
+    // display.hud_help / display.hud_stats: the corner of the game's help box (0, tutorial texts) or stats box (1);
+    // hudplace::Corner, 0: where the layout has it. Any thread.
+    void setBoxCorner(int box, int corner);
     // display.hud_corner_edges (SA_HUD_CORNER_EDGES): with HUD Keep 4:3 in a picture that is not 4:3, a corner chosen by hand
     // (not the layout preset's) is a corner of the whole picture; off: of the 4:3 area in the middle.
     void setCornerEdges(bool on);
