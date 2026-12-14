@@ -1818,28 +1818,50 @@ class _GameLink:
             pass
 
 
+def _crash_retry_jobs(attempt):
+    """Ninja's -j for the build's retry `attempt` (1, 2) after a compiler crash: fewer jobs each time, so a PC that is
+    unstable under full load (memory, heat, an overclock) gets through. None: no more tries."""
+    cpus = os.cpu_count() or 4
+    return (max(1, cpus // 2), max(1, cpus // 4))[attempt - 1] if attempt <= 2 else None
+
+
 def cmake_build(env, target, log_name, verbose=False, build_dir=BUILD_DIR, link=None):
     """Builds `target` under a progress line (Ninja's [done/total]); prints errors and link steps (everything with
-    verbose). link=(kind, title): the game's link becomes a stage of its own (_GameLink). False on failure."""
+    verbose). link=(kind, title): the game's link becomes a stage of its own (_GameLink). False on failure.
+    A compiler that crashed (not a compile error) is tried again, up to twice, with fewer jobs: Ninja picks up where
+    it stopped, and such a crash usually does not come back (the same file builds on its own)."""
     log = os.path.join(BUILD, log_name)
     os.makedirs(BUILD, exist_ok=True)
-    cmd = resolve(["cmake", "--build", build_dir, "--target", target], env)
-    with open(log, "w", encoding="utf-8") as f, Progress("[build] " + target) as progress:
-        game_link = _GameLink(progress, build_dir, *link) if link else None
-        if game_link:
-            progress.poll = game_link.poll
-        proc = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
-        for line in proc.stdout:
-            f.write(line)
-            step = _NINJA_STEP.match(line)
-            if step:
-                verb = step.group(3)
-                progress.update(int(step.group(1)), int(step.group(2)),
-                                "linking" if verb == "Linking" else "compiling" if verb == "Building" else "")
-            if verbose or (_INTERESTING.search(line) and "Wdeprecated" not in line):
-                progress.message(line)
-        ok = proc.wait() == 0
-        progress.poll = None
+    attempt = 0
+    while True:
+        jobs = _crash_retry_jobs(attempt) if attempt else None
+        cmd = resolve(["cmake", "--build", build_dir, "--target", target] + (["--parallel", str(jobs)] if jobs else []),
+                      env)
+        with open(log, "a" if attempt else "w", encoding="utf-8") as f, Progress("[build] " + target) as progress:
+            if attempt:
+                f.write("\n[build] the compiler crashed: building again with %d jobs (try %d)\n" % (jobs, attempt + 1))
+            game_link = _GameLink(progress, build_dir, *link) if link else None
+            if game_link:
+                progress.poll = game_link.poll
+            crashed = False  # this try's output only: the log keeps the earlier tries too
+            proc = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+            for line in proc.stdout:
+                f.write(line)
+                crashed = crashed or bool(_COMPILER_CRASH.search(line.lower()))
+                step = _NINJA_STEP.match(line)
+                if step:
+                    verb = step.group(3)
+                    progress.update(int(step.group(1)), int(step.group(2)),
+                                    "linking" if verb == "Linking" else "compiling" if verb == "Building" else "")
+                if verbose or (_INTERESTING.search(line) and "Wdeprecated" not in line):
+                    progress.message(line)
+            ok = proc.wait() == 0
+            progress.poll = None
+        if ok or not crashed or _crash_retry_jobs(attempt + 1) is None:
+            break
+        attempt += 1
+        print("[build] the compiler crashed (not an error in the code): building again with %d jobs, from where it "
+              "stopped" % _crash_retry_jobs(attempt))
     if ok and game_link:
         game_link.finish()
     if ok:
@@ -1847,7 +1869,14 @@ def cmake_build(env, target, log_name, verbose=False, build_dir=BUILD_DIR, link=
     else:
         print(f"[build] {target} failed (full log: {show(log)})")
         code = build_failure(log)
-        if code == "file_dates":
+        if code == "compiler_crashed" and not crashed:
+            code = "build_failed"  # the crash was an earlier try's; this one stopped on something else
+        if code == "compiler_crashed":
+            print("[build] the compiler crashed again, with fewer jobs too. A crash that moves from file to file "
+                  "points at the PC rather than the code: memory or CPU that is unstable under load (an XMP/EXPO or "
+                  "CPU overclock, heat). Build again; if it keeps happening, run the PC at stock settings or test its "
+                  "memory")
+        elif code == "file_dates":
             print("[build] Ninja kept finding files newer than its own: some are dated after the PC's clock. Check the "
                   "clock and time zone, then build again (files in the folder dated in the future are set to now)")
         event(error=code, message=f"building {target} failed", log=show(log).replace(os.sep, "/"))
@@ -1875,6 +1904,9 @@ def ninja_logged(cmd, log, title):
     return ok, progress
 
 
+_COMPILER_CRASH = re.compile(r"failed due to signal|internal compiler error|exception code: 0xc0000005")
+
+
 def build_failure(log):
     """The launcher's name for why a build failed, read from its log."""
     text = tail(log, 400).lower()
@@ -1886,6 +1918,8 @@ def build_failure(log):
         return "file_locked"
     if "out of memory" in text or "bad_alloc" in text or "not enough memory" in text:
         return "out_of_memory"
+    if _COMPILER_CRASH.search(text):
+        return "compiler_crashed"  # clang/gcc died on a signal: not a compile error (cmake_build tries again)
     if "still dirty after" in text:
         return "file_dates"  # Ninja re-running CMake for ever: files dated in the future (fix_future_files)
     return "build_failed"
