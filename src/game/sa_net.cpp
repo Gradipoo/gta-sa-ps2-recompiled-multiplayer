@@ -48,7 +48,7 @@ namespace gtasa::net
         using Clock = std::chrono::steady_clock;
 
         constexpr uint32_t kMagic = 0x4F435341u; // "ASCO"
-        constexpr uint8_t kVersion = 1;
+        constexpr uint8_t kVersion = 2; // 2: cars
         constexpr int kMaxPlayers = 10;          // the host is player 0
         constexpr uint16_t kDefaultPort = 7780;
         constexpr int kTickMs = 33;
@@ -64,6 +64,7 @@ namespace gtasa::net
             kFull = 6,    // host -> client: no seat left
             kDiscover = 7, // client -> the local network (broadcast): is a game hosted here?
             kHere = 8,     // host -> client: yes; the body is the host's join code (12 bytes, may be empty)
+            kCar = 9,      // a player's vehicle while in one (relayed by the host)
         };
 
 #pragma pack(push, 1)
@@ -81,6 +82,16 @@ namespace gtasa::net
             uint16_t buttons;
             uint8_t inVehicle, reserved;
             uint32_t lookVersion;
+        };
+        struct CarMsg
+        {
+            Header h;
+            uint32_t seq;
+            int16_t model;
+            uint8_t colours[4];
+            uint8_t driver;   // 1: driving; 0: a passenger of driverId's car
+            int8_t driverId;  // passenger: the player driving (-1: someone not playing)
+            float rot[9], pos[3], move[3], turn[3], health;
         };
         struct LookMsg
         {
@@ -100,6 +111,8 @@ namespace gtasa::net
             bool hasState = false;
             LookMsg look{};
             bool hasLook = false;
+            CarMsg car{};
+            bool hasCar = false;
             uint32_t lookApplied = 0;
             int puppet = -1;          // puppet index once spawned
             bool spawning = false;
@@ -227,6 +240,25 @@ namespace gtasa::net
                 puppet::setInput(r.puppet, in);
                 if (!r.state.inVehicle)
                     puppet::setTarget(r.puppet, r.state.x, r.state.y, r.state.z);
+                if (r.state.inVehicle && r.hasCar && (int32_t)(r.state.seq - r.car.seq) <= 5)
+                {
+                    puppet::NetCar c;
+                    c.model = r.car.model;
+                    std::memcpy(c.colours, r.car.colours, 4);
+                    c.driver = r.car.driver != 0;
+                    std::memcpy(c.rot, r.car.rot, sizeof c.rot);
+                    std::memcpy(c.pos, r.car.pos, sizeof c.pos);
+                    std::memcpy(c.move, r.car.move, sizeof c.move);
+                    std::memcpy(c.turn, r.car.turn, sizeof c.turn);
+                    c.health = r.car.health;
+                    const int d = r.car.driverId;
+                    const bool mine = !c.driver && d == g_myId;
+                    const int dp = !c.driver && d >= 0 && d < kMaxPlayers && d != g_myId ? g_remotes[d].puppet : -1;
+                    if (c.driver || mine || dp >= 0)
+                        puppet::setCar(r.puppet, &c, mine, dp);
+                }
+                else if (!r.state.inVehicle)
+                    puppet::setCar(r.puppet, nullptr);
                 if (r.hasLook && r.look.lookVersion != r.lookApplied && !r.state.inVehicle)
                     if (puppet::setLook(r.puppet, r.look.clothes, r.look.character))
                         r.lookApplied = r.look.lookVersion;
@@ -313,6 +345,8 @@ namespace gtasa::net
                         std::memcpy(&r.state, buf, sizeof(StateMsg)), r.hasState = true, ++r.states;
                     else if (h.type == kLook && n == (int)sizeof(LookMsg))
                         std::memcpy(&r.look, buf, sizeof(LookMsg)), r.hasLook = true, ++r.looks;
+                    else if (h.type == kCar && n == (int)sizeof(CarMsg))
+                        std::memcpy(&r.car, buf, sizeof(CarMsg)), r.hasCar = true;
                     else
                         continue;
                     for (int id = 1; id < kMaxPlayers; ++id)
@@ -362,6 +396,8 @@ namespace gtasa::net
                     std::memcpy(&r.state, buf, sizeof(StateMsg)), r.hasState = true, ++r.states;
                 else if (h.type == kLook && n == (int)sizeof(LookMsg))
                     std::memcpy(&r.look, buf, sizeof(LookMsg)), r.hasLook = true, ++r.looks;
+                else if (h.type == kCar && n == (int)sizeof(CarMsg))
+                    std::memcpy(&r.car, buf, sizeof(CarMsg)), r.hasCar = true;
             }
         }
 
@@ -420,6 +456,25 @@ namespace gtasa::net
                         s.inVehicle = me.inVehicle ? 1 : 0;
                         s.lookVersion = lookVersion(me);
                         const bool lookDue = s.lookVersion != lastLookVersion || t0 - lastLook > std::chrono::milliseconds(kLookEveryMs);
+                        CarMsg car{};
+                        if (me.inVehicle)
+                        {
+                            car.h = header(kCar, g_myId);
+                            car.seq = s.seq;
+                            car.model = me.car.model;
+                            std::memcpy(car.colours, me.car.colours, 4);
+                            car.driver = me.car.driver ? 1 : 0;
+                            car.driverId = -1;
+                            if (!me.car.driver && me.car.driverPuppet >= 0)
+                                for (int id = 0; id < kMaxPlayers; ++id)
+                                    if (id != g_myId && g_remotes[id].active && g_remotes[id].puppet == me.car.driverPuppet)
+                                        car.driverId = (int8_t)id;
+                            std::memcpy(car.rot, me.car.rot, sizeof car.rot);
+                            std::memcpy(car.pos, me.car.pos, sizeof car.pos);
+                            std::memcpy(car.move, me.car.move, sizeof car.move);
+                            std::memcpy(car.turn, me.car.turn, sizeof car.turn);
+                            car.health = me.car.health;
+                        }
                         LookMsg l{};
                         if (lookDue)
                         {
@@ -435,6 +490,8 @@ namespace gtasa::net
                                 if (g_remotes[id].active)
                                 {
                                     sendTo(&s, sizeof s, g_remotes[id].addr);
+                                    if (me.inVehicle)
+                                        sendTo(&car, sizeof car, g_remotes[id].addr);
                                     if (lookDue)
                                         sendTo(&l, sizeof l, g_remotes[id].addr);
                                 }
@@ -442,6 +499,8 @@ namespace gtasa::net
                         else
                         {
                             sendTo(&s, sizeof s, g_hostAddr);
+                            if (me.inVehicle)
+                                sendTo(&car, sizeof car, g_hostAddr);
                             if (lookDue)
                                 sendTo(&l, sizeof l, g_hostAddr);
                         }

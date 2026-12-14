@@ -35,6 +35,19 @@ namespace gtasa::puppet
         float cam = 0; // the sender's camera heading (radians, atan2 of its forward y / x)
     };
 
+    // a player's vehicle as the network carries it: the driver's game owns it, everyone else's copy follows it
+    struct NetCar
+    {
+        int16_t model = 0;        // vehicle model id
+        uint8_t colours[4] = {};  // CVehicle +0x43C
+        bool driver = true;       // false: a passenger; driverPuppet / driverIsMe say whose car it is
+        int driverPuppet = -1;    // passenger: the puppet driving it on the sender's game (-1: none / not a puppet)
+        float rot[9] = {};        // matrix rows right, forward, up
+        float pos[3] = {};
+        float move[3] = {}, turn[3] = {}; // CPhysical move / turn speed (per 1/50 s)
+        float health = 1000;
+    };
+
     // The local player as the game has it this frame (sampled on the game thread after CPlayerInfo::Process of player 1).
     struct LocalState
     {
@@ -42,6 +55,7 @@ namespace gtasa::puppet
         float x = 0, y = 0, z = 0;
         NetInput in;
         bool inVehicle = false;
+        NetCar car;              // when inVehicle
         float health = 0;
         uint8_t clothes[kClothesDescSize] = {}; // CJ's clothes description with fat / muscle from his stats
         int character = 0;                      // the starting look's index (characters()); its bones are not gameplay state
@@ -66,6 +80,10 @@ namespace gtasa::puppet
     void setTarget(int index, float x, float y, float z); // pull an on-foot puppet toward where its player is
     // the puppet's whole clothes description (fat / muscle at +0x70 / +0x74) and its character's proportions
     bool setLook(int index, const uint8_t clothes[kClothesDescSize], int character);
+    // the puppet's car: null = on foot (it gets out), else a copy of the remote player's vehicle is made the first time
+    // (or the last one it drove is reused), the puppet is put in, and the copy follows the remote one from then on.
+    // A passenger is put in the car of the puppet / local player named by driverIsMe / driverPuppet.
+    void setCar(int index, const NetCar *car, bool driverIsMe = false, int driverPuppet = -1);
     bool setSelfCharacter(int character, std::function<void(bool ok)> done); // the local CJ's starting look
     // the local CJ's saved look (co-op profile): his whole clothes description, fat / muscle (+0x70 / +0x74) into his stats,
     // the character's proportions; rebuilt by the game's clothes builder

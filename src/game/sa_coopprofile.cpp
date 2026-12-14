@@ -36,7 +36,7 @@ namespace gtasa::coopprofile
         const int kIntIds[] = {160, 223, 225, 229, 230};
         constexpr uint32_t kPedWeapons = 0x5E0u, kWeaponSize = 0x1Cu, kWeaponAmmo = 0xCu; // 13 CWeapon slots; total ammo +0xC
         constexpr int kWeaponSlots = 13;
-        constexpr uint32_t kPedVehicle = 0x5CCu;
+        constexpr uint32_t kPedFlags = 0x4A4u; // bit 0x100: in a vehicle
         constexpr int kAutosaveSeconds = 60;
 
         struct Profile
@@ -367,7 +367,7 @@ namespace gtasa::coopprofile
             if (std::chrono::steady_clock::now() - g_lastSave > std::chrono::seconds(kAutosaveSeconds))
             {
                 const uint32_t cj = r32(::gtasa::addr::kPlayersPed);
-                if (inRam(cj) && !r32(cj + kPedVehicle)) // a rebuild-safe moment is not needed for a save; any frame will do
+                if (inRam(cj) && !(r32(cj + kPedFlags) & 0x100u)) // on foot: weapons and look are settled
                     saveNow();
                 else
                     g_lastSave = std::chrono::steady_clock::now() - std::chrono::seconds(kAutosaveSeconds - 5);
