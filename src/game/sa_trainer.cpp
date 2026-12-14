@@ -15,6 +15,7 @@
 #include "game/sa_controls.h"
 #include "game/sa_coop.h" // [sa] Two players page
 #include "game/sa_net.h"    // [sa] Play online page
+#include "game/sa_coopprofile.h" // [sa] Play online page: the saved character
 #include "game/sa_puppet.h" // [sa] Play online page: the starting looks
 #include "game/sa_glyphs.h"
 #include "game/sa_script.h"

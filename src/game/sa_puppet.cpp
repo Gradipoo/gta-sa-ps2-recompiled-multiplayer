@@ -729,6 +729,45 @@ namespace gtasa::puppet
         });
     }
 
+    bool setSelfLook(const uint8_t clothes[kClothesDescSize], int character, std::function<void(bool)> done)
+    {
+        if (character < 0 || character >= (int)characters().size())
+            character = 0;
+        std::vector<uint8_t> c(clothes, clothes + kClothesDescSize);
+        const Character ch = characters()[character];
+        return gtasa::trainer::postGuest([=](uint32_t, uint32_t, int stage) {
+            gtasa::trainer::GuestStep gs;
+            uint8_t *rd = g_ram;
+            const uint32_t cj = r32(::gtasa::addr::kPlayersPed), desc = r32(::gtasa::addr::kPlayersPed + kInfoClothesDesc);
+            if (stage == 0)
+            {
+                if (!inRam(cj) || !inRam(desc) || r32(cj + kPedVehicle))
+                {
+                    if (done)
+                        done(false);
+                    return gs;
+                }
+                std::memcpy(rd + desc, c.data(), kClothesDescSize);
+                std::memcpy(rd + kStatFat, c.data() + 0x70, 4);
+                std::memcpy(rd + kStatMuscle, c.data() + 0x74, 4);
+                gs.done = false;
+                gs.addr = kFnRebuildPlayer;
+                gs.a[0] = cj, gs.a[1] = 0;
+                return gs;
+            }
+            {
+                std::lock_guard<std::mutex> lock(g_mu);
+                const Preset *pr = findPreset(ch.preset);
+                g_selfBones = pr ? pr->bones : Bones{};
+                g_selfClump = 0;
+            }
+            g_selfCharacter.store(character);
+            if (done)
+                done(true);
+            return gs;
+        });
+    }
+
     void install(PS2Runtime &runtime)
     {
         g_ram = runtime.memory().getRDRAM();

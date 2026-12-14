@@ -711,14 +711,29 @@
                 if (!st.running)
                 {
                     const auto &chars = puppet::characters();
-                    Row look = info("Starting look", chars[(size_t)net::character()].name);
+                    const std::string saved = coopprofile::summary();
+                    if (!saved.empty())
+                    {
+                        Row me = info("Your character", saved);
+                        me.help = "Saved on this computer and loaded whoever hosts: your look, money, weapons and skills.";
+                        rows.push_back(std::move(me));
+                    }
+                    Row look = info(saved.empty() ? "Starting look" : "New character's look", chars[(size_t)net::character()].name);
                     look.kind = Row::Adjust;
                     look.left = [] { net::setCharacter((net::character() + (int)puppet::characters().size() - 1) % (int)puppet::characters().size()); };
                     look.right = [] { net::setCharacter((net::character() + 1) % (int)puppet::characters().size()); };
                     look.enter = look.right;
                     look.tapApply = false;
                     look.help = "Your CJ's body, hair and build when the game starts. Barbers, clothes shops, the gym and food change them later as usual.";
-                    rows.push_back(std::move(look));
+                    if (!saved.empty())
+                    {
+                        Row fresh = action("Start a new character", [] { coopprofile::newCharacter(); toast("Your next online game starts a new character (the old one is kept in the coop folder)", true, 5.0f); });
+                        fresh.help = "Your next online game starts from the look above instead of your saved character. The old one is kept.";
+                        rows.push_back(std::move(look));
+                        rows.push_back(std::move(fresh));
+                    }
+                    else
+                        rows.push_back(std::move(look));
                     Row hostRow = action("Host a game", [] { toast(net::host().substr(3), true, 5.0f); });
                     hostRow.help = "Starts a game others can join. Your code appears here in a few seconds; send it to your friends.";
                     rows.push_back(std::move(hostRow));

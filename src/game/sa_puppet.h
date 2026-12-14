@@ -67,4 +67,7 @@ namespace gtasa::puppet
     // the puppet's whole clothes description (fat / muscle at +0x70 / +0x74) and its character's proportions
     bool setLook(int index, const uint8_t clothes[kClothesDescSize], int character);
     bool setSelfCharacter(int character, std::function<void(bool ok)> done); // the local CJ's starting look
+    // the local CJ's saved look (co-op profile): his whole clothes description, fat / muscle (+0x70 / +0x74) into his stats,
+    // the character's proportions; rebuilt by the game's clothes builder
+    bool setSelfLook(const uint8_t clothes[kClothesDescSize], int character, std::function<void(bool ok)> done);
 }

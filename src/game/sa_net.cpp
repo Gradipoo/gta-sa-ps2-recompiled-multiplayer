@@ -1,5 +1,6 @@
 // [sa] Online co-op over UDP: see sa_net.h.
 #include "game/sa_net.h"
+#include "game/sa_coopprofile.h"
 #include "game/sa_portmap.h"
 #include "game/sa_puppet.h"
 
@@ -455,6 +456,7 @@ namespace gtasa::net
         {
             if (!g_run.load())
                 return;
+            coopprofile::endSession();
             {
                 std::lock_guard<std::mutex> lock(g_mu);
                 const Header bye = header(kBye, g_myId < 0 ? 0 : g_myId);
@@ -583,7 +585,7 @@ namespace gtasa::net
         {
             const std::string r = start(host, addr, port);
             if (r.rfind("ok", 0) == 0)
-                puppet::setSelfCharacter(g_character, nullptr);
+                coopprofile::beginSession(host, g_character); // the saved character, or the starting look the first time
             return r;
         }
     }
@@ -685,10 +687,9 @@ namespace gtasa::net
                         names += std::string(" ") + c.name;
                     return reply("error unknown character; characters:" + names);
                 }
-                const std::string r = start(v == "host", addr, port);
-                if (r.rfind("ok", 0) == 0 && ch >= 0)
-                    puppet::setSelfCharacter(ch, nullptr);
-                return reply(r);
+                if (ch >= 0)
+                    setCharacter(ch);
+                return reply(applyCharacterAndStart(v == "host", addr, port));
             }
             if (v == "leave")
             {
