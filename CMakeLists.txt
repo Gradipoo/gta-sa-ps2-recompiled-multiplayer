@@ -233,7 +233,7 @@ if(SA_BUILD_GAME_RUNNER)
     endif()
     target_include_directories(ps2EntryRunner PRIVATE "${CMAKE_SOURCE_DIR}/src")
     if(WIN32)
-        target_link_libraries(ps2EntryRunner PRIVATE ws2_32) # [sa] online co-op sockets (src/game/sa_net.cpp)
+        target_link_libraries(ps2EntryRunner PRIVATE ws2_32 iphlpapi) # [sa] online co-op sockets and router port mapping (sa_net.cpp, sa_portmap.cpp)
     endif()
     # [sa] DLSS (src/rhi/CMakeLists.txt SA_STREAMLINE): NVIDIA's signed DLLs next to sa.exe, loaded only when DLSS is chosen
     if(SA_STREAMLINE_DLLS)

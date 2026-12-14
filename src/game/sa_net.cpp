@@ -1,5 +1,6 @@
 // [sa] Online co-op over UDP: see sa_net.h.
 #include "game/sa_net.h"
+#include "game/sa_portmap.h"
 #include "game/sa_puppet.h"
 
 #include "runtime/ps2_control.h"
@@ -60,6 +61,8 @@ namespace gtasa::net
             kLook = 4,    // a player's look (relayed by the host)
             kBye = 5,     // leaving (client -> host) or the host closing (host -> clients)
             kFull = 6,    // host -> client: no seat left
+            kDiscover = 7, // client -> the local network (broadcast): is a game hosted here?
+            kHere = 8,     // host -> client: yes; the body is the host's join code (12 bytes, may be empty)
         };
 
 #pragma pack(push, 1)
@@ -114,6 +117,53 @@ namespace gtasa::net
         Remote g_remotes[kMaxPlayers];
         uint32_t g_sent = 0, g_received = 0, g_relayed = 0, g_bad = 0;
         std::string g_status = "off";
+        std::string g_code;          // host: the join code once the router opened the port
+        std::string g_note;          // one sentence for the player about the connection
+        std::string g_wantCode;      // client: the code being joined ("" with g_lan: any game on the local network)
+        bool g_lan = false, g_hostKnown = false;
+        std::atomic<uint32_t> g_mapGen{0};
+
+        // join codes: the host's public IPv4 address and port, 48 bits, as 10 letters of an alphabet without 0 O 1 I,
+        // shown as XXXXX-XXXXX. Nothing to look up anywhere: the code is the address.
+        const char kAlphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        std::string encodeCode(uint32_t ipHostOrder, uint16_t port)
+        {
+            uint64_t v = ((uint64_t)ipHostOrder << 16) | port;
+            std::string out(10, 'A');
+            for (int i = 9; i >= 0; --i)
+                out[(size_t)i] = kAlphabet[v & 31u], v >>= 5;
+            return out.substr(0, 5) + "-" + out.substr(5);
+        }
+        // tolerant of case, spaces and dashes, and of 0 / O and 1 / I / L mix-ups
+        bool decodeCode(const std::string &in, uint32_t &ip, uint16_t &port, std::string *norm = nullptr)
+        {
+            uint64_t v = 0;
+            int n = 0;
+            std::string clean;
+            for (char c : in)
+            {
+                if (c == '-' || c == ' ' || c == '\t')
+                    continue;
+                if (c >= 'a' && c <= 'z')
+                    c = (char)(c - 32);
+                if (c == '0' || c == 'O')
+                    c = 'Q';
+                if (c == '1' || c == 'I')
+                    c = 'L';
+                const char *at = std::strchr(kAlphabet, c);
+                if (!at || !c)
+                    return false;
+                v = (v << 5) | (uint64_t)(at - kAlphabet);
+                clean += c;
+                ++n;
+            }
+            if (n != 10)
+                return false;
+            ip = (uint32_t)(v >> 16), port = (uint16_t)(v & 0xFFFF);
+            if (norm)
+                *norm = clean.substr(0, 5) + "-" + clean.substr(5);
+            return ip != 0 && port != 0;
+        }
 
         uint32_t fnv(const uint8_t *p, size_t n, uint32_t h = 2166136261u)
         {
@@ -212,6 +262,15 @@ namespace gtasa::net
                     for (int id = 1; id < kMaxPlayers; ++id)
                         if (g_remotes[id].active && sameAddr(g_remotes[id].addr, from))
                             cid = id;
+                    if (h.type == kDiscover)
+                    {
+                        uint8_t here[sizeof(Header) + 12] = {};
+                        const Header hh = header(kHere, 0);
+                        std::memcpy(here, &hh, sizeof hh);
+                        std::snprintf((char *)here + sizeof hh, 12, "%s", g_code.c_str());
+                        sendTo(here, sizeof here, from);
+                        continue;
+                    }
                     if (h.type == kHello)
                     {
                         if (cid < 0)
@@ -260,13 +319,25 @@ namespace gtasa::net
                             sendTo(buf, (size_t)n, g_remotes[id].addr), ++g_relayed;
                     continue;
                 }
+                // client: a host on the local network answered the discovery; take it when any will do or its code is ours
+                if (h.type == kHere && g_myId < 0 && n >= (int)sizeof(Header) + 12)
+                {
+                    char code[13] = {};
+                    std::memcpy(code, buf + sizeof(Header), 12);
+                    if (g_wantCode.empty() ? g_lan : g_wantCode == code)
+                    {
+                        g_hostAddr = from, g_hostKnown = true;
+                        g_note = "found the game on your network";
+                    }
+                    continue;
+                }
                 // client: only the host talks to us
                 if (!sameAddr(from, g_hostAddr))
                     continue;
                 if (h.type == kWelcome)
                 {
                     if (g_myId != h.id)
-                        g_myId = h.id, g_status = "joined as player " + std::to_string(g_myId);
+                        g_myId = h.id, g_status = "joined as player " + std::to_string(g_myId), g_note = "connected";
                     continue;
                 }
                 if (h.type == kFull)
@@ -298,6 +369,7 @@ namespace gtasa::net
             uint32_t seq = 0;
             auto lastLook = Clock::now() - std::chrono::seconds(10), lastHello = lastLook;
             uint32_t lastLookVersion = 0;
+            int helloTries = 0;
             while (g_run.load())
             {
                 const auto t0 = Clock::now();
@@ -318,9 +390,23 @@ namespace gtasa::net
                     }
                     if (!g_host && g_myId < 0 && t0 - lastHello > std::chrono::milliseconds(kHelloEveryMs))
                     {
-                        const Header hello = header(kHello, 0);
-                        sendTo(&hello, sizeof hello, g_hostAddr);
+                        if (g_hostKnown)
+                        {
+                            const Header hello = header(kHello, 0);
+                            sendTo(&hello, sizeof hello, g_hostAddr);
+                        }
+                        // the same game may be on this network (a friend at home, behind the same router): ask around too
+                        const Header disc = header(kDiscover, 0);
+                        sockaddr_in to{};
+                        to.sin_family = AF_INET;
+                        to.sin_port = htons(kDefaultPort);
+                        to.sin_addr.s_addr = htonl(INADDR_BROADCAST);
+                        sendTo(&disc, sizeof disc, to);
+                        to.sin_addr.s_addr = htonl(INADDR_LOOPBACK); // a second copy on this computer
+                        sendTo(&disc, sizeof disc, to);
                         lastHello = t0;
+                        if (++helloTries == 15 && g_myId < 0)
+                            g_note = g_lan ? "no game found on your network yet" : "no answer from that code yet: check it, or ask the host if their game says the code works";
                     }
                     puppet::LocalState me;
                     if (g_myId >= 0 && puppet::localState(me))
@@ -394,6 +480,10 @@ namespace gtasa::net
                 r.active = r.hasState = r.hasLook = false; // puppets stay (reused on the next game), standing still
             }
             g_status = "off";
+            g_code.clear();
+            g_note.clear();
+            g_mapGen.fetch_add(1);
+            std::thread([] { portmap::closeUdp(); }).detach(); // the router's answer can take a moment
         }
 
         std::string start(bool host, const std::string &address, uint16_t port)
@@ -410,7 +500,7 @@ namespace gtasa::net
             }
 #endif
             sockaddr_in hostAddr{};
-            if (!host)
+            if (!host && !address.empty())
             {
                 addrinfo hints{}, *res = nullptr;
                 hints.ai_family = AF_INET;
@@ -433,6 +523,8 @@ namespace gtasa::net
                 return "error cannot use UDP port " + std::to_string(port) + " (in use?)";
             }
             setNonBlocking(s);
+            const int yes = 1;
+            setsockopt(s, SOL_SOCKET, SO_BROADCAST, (const char *)&yes, sizeof yes);
             {
                 std::lock_guard<std::mutex> lock(g_mu);
                 g_sock = s;
@@ -441,10 +533,35 @@ namespace gtasa::net
                 g_port = port;
                 g_myId = host ? 0 : -1;
                 g_sent = g_received = g_relayed = g_bad = 0;
-                g_status = host ? "hosting on UDP port " + std::to_string(port) : "joining " + address + ":" + std::to_string(port);
+                g_status = host ? "hosting on UDP port " + std::to_string(port) : "joining";
+                g_hostKnown = !host && hostAddr.sin_addr.s_addr != 0;
+                g_code.clear();
+                g_note = host ? "opening a port on your router..." : "looking for the game...";
             }
             g_run.store(true);
             g_thread = std::thread(loop);
+            if (host)
+            {
+                // ask the router for the port in the background (a few seconds); the code appears when it is open
+                const uint32_t gen = g_mapGen.load();
+                std::thread([port, gen] {
+                    portmap::Mapping m;
+                    char err[128] = {};
+                    const bool ok = portmap::openUdp(port, &m, err, sizeof err);
+                    std::lock_guard<std::mutex> lock(g_mu);
+                    if (gen != g_mapGen.load() || !g_run.load())
+                        return;
+                    if (ok)
+                    {
+                        in_addr a{};
+                        inet_pton(AF_INET, m.publicIp, &a);
+                        g_code = encodeCode(ntohl(a.s_addr), m.publicPort);
+                        g_note = std::string("friends can join with your code (router opened the port: ") + m.method + ")";
+                    }
+                    else
+                        g_note = std::string(err) + " Friends on your own network can still join. Over the internet, another player can try hosting, or turn on UPnP in the router.";
+                }).detach();
+            }
             return "ok " + g_status;
         }
 
@@ -457,6 +574,65 @@ namespace gtasa::net
             if (c != std::string::npos)
                 addr = in.substr(0, c), port = (uint16_t)std::atoi(in.c_str() + c + 1);
         }
+    }
+
+    namespace
+    {
+        int g_character = 0;
+        std::string applyCharacterAndStart(bool host, const std::string &addr, uint16_t port)
+        {
+            const std::string r = start(host, addr, port);
+            if (r.rfind("ok", 0) == 0)
+                puppet::setSelfCharacter(g_character, nullptr);
+            return r;
+        }
+    }
+
+    Status status()
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        Status st;
+        st.running = g_run.load();
+        st.hosting = g_host && st.running;
+        st.joined = st.running && g_myId >= 0;
+        st.code = g_code;
+        st.note = g_note;
+        st.myId = g_myId;
+        for (int id = 0; id < kMaxPlayers; ++id)
+            if (g_remotes[id].active && id != g_myId)
+                ++st.others;
+        return st;
+    }
+    std::string host() { return applyCharacterAndStart(true, "", kDefaultPort); }
+    std::string joinCode(const std::string &code)
+    {
+        uint32_t ip = 0;
+        uint16_t port = 0;
+        std::string norm;
+        if (!decodeCode(code, ip, port, &norm))
+            return "error that code is not complete: it has 10 letters and numbers, like ABCDE-FGH23";
+        char addr[32];
+        std::snprintf(addr, sizeof addr, "%u.%u.%u.%u", ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255);
+        {
+            std::lock_guard<std::mutex> lock(g_mu);
+            g_wantCode = norm, g_lan = false;
+        }
+        return applyCharacterAndStart(false, addr, port);
+    }
+    std::string joinLocal()
+    {
+        {
+            std::lock_guard<std::mutex> lock(g_mu);
+            g_wantCode.clear(), g_lan = true;
+        }
+        return applyCharacterAndStart(false, "", kDefaultPort);
+    }
+    void leave() { stop(); }
+    int character() { return g_character; }
+    void setCharacter(int c)
+    {
+        if (c >= 0 && c < (int)puppet::characters().size())
+            g_character = c;
     }
 
     void install()
@@ -480,10 +656,26 @@ namespace gtasa::net
                 }
                 else
                 {
-                    if (!a1[0])
-                        return reply("error usage: net join ADDRESS[:PORT] [CHARACTER]");
+                    if (!a1[0] || !std::strcmp(a1, "local"))
+                    {
+                        if (a2[0] && puppet::findCharacter(a2) >= 0)
+                            setCharacter(puppet::findCharacter(a2));
+                        return reply(joinLocal());
+                    }
+                    uint32_t ip;
+                    uint16_t cp;
+                    if (decodeCode(a1, ip, cp))
+                    {
+                        if (a2[0] && puppet::findCharacter(a2) >= 0)
+                            setCharacter(puppet::findCharacter(a2));
+                        return reply(joinCode(a1));
+                    }
                     splitAddress(a1, addr, port);
                     character = a2;
+                    {
+                        std::lock_guard<std::mutex> lock(g_mu);
+                        g_wantCode.clear(), g_lan = false;
+                    }
                 }
                 int ch = -1;
                 if (!character.empty() && (ch = puppet::findCharacter(character)) < 0)
@@ -506,9 +698,9 @@ namespace gtasa::net
             if (v == "status")
             {
                 std::lock_guard<std::mutex> lock(g_mu);
-                char head[200];
-                std::snprintf(head, sizeof head, "ok %s me=%d sent=%u received=%u relayed=%u bad=%u", g_status.c_str(), g_myId, g_sent, g_received,
-                              g_relayed, g_bad);
+                char head[400];
+                std::snprintf(head, sizeof head, "ok %s me=%d code=%s sent=%u received=%u relayed=%u bad=%u note=%s", g_status.c_str(), g_myId,
+                              g_code.empty() ? "-" : g_code.c_str(), g_sent, g_received, g_relayed, g_bad, g_note.c_str());
                 std::string out = head;
                 for (int id = 0; id < kMaxPlayers; ++id)
                 {
@@ -523,7 +715,7 @@ namespace gtasa::net
                 }
                 return reply(out);
             }
-            reply("error usage: net host [PORT] [CHARACTER] | net join ADDRESS[:PORT] [CHARACTER] | net leave | net status");
+            reply("error usage: net host [PORT] [CHARACTER] | net join CODE|local|ADDRESS[:PORT] [CHARACTER] | net leave | net status");
         });
     }
 }
