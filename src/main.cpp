@@ -66,7 +66,8 @@
 #include "game/sa_lsfg.h"    // [sa] Lossless Scaling frame generation (the player's own Lossless.dll)
 #include "game/sa_fntrace.h"   // [sa] SA_FNTRACE debug call counters
 #include "game/sa_hud.h"       // [sa] B2: HUD classifier (screen-edge layout, hiding)
-#include "game/sa_coop.h"      // [sa] two-player mode: Controller mode, prompts, Start co-op now
+#include "game/sa_coop.h"       // [sa] two-player mode: Controller mode, prompts, Start co-op now
+#include "game/sa_puppet.h"     // [sa] online co-op spike: puppet player peds
 #include "game/sa_loading.h"    // [sa] fast loading screens, load time line
 #include "game/sa_timing.h"    // [sa] SA_TIMING frame cap, `timing` command
 #include "game/sa_cooling.h"   // [sa] Android: 30 fps while the phone is hot
@@ -1319,6 +1320,7 @@ int main(int argc, char *argv[])
         gtasa::dbgoverlay::install(); // [sa] F3 cycles the debug pages (the perf overlay's F3 hook); `dbg` command
         gtasa::hud::install(); // [sa] B2: SA_HUD_HIDE / SA_HUD_LOG, the "hud" control command
         gtasa::coop::install(); // [sa] `coop` / `pad2` commands (two-player mode, a stand-in pad for tests)
+        gtasa::puppet::install(runtime); // [sa] online co-op spike: `puppet` player peds outside CWorld::Players
         gtasa::fntrace::install(runtime); // [sa] SA_FNTRACE=<list>: debug call counters (off by default)
         gtasa::loading::install(runtime); // [sa] loading screens end when the load is done (SA_LOADSCREEN=0: timed); SA_LOAD_LOG=1
         gtasa::loading::setFastLoadingScreens(settings::value("game.fast_loading") != 0); // sa.ini / SA_LOADSCREEN
