@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -58,6 +59,10 @@ namespace gtasa::puppet
         {
             int16_t lx = 0, ly = 0, rx = 0, ry = 0;
             bool cross = false, square = false, circle = false, triangle = false, l1 = false, r1 = false, l2 = false, r2 = false;
+            // the heading (radians, atan2 of its forward y / x) of the camera the stick was pushed against: the remote player's.
+            // The game reads a player's left stick against the local camera, so on foot the stick is turned by the difference.
+            // NaN: no camera sent, the stick is used as it is
+            float cam = std::numeric_limits<float>::quiet_NaN();
         };
 
         struct Puppet
@@ -94,6 +99,16 @@ namespace gtasa::puppet
             std::memcpy(p.pad + kPadStateSize, p.pad, kPadStateSize); // OldState = last NewState
             int16_t st[24] = {};
             st[0] = p.in.lx, st[1] = p.in.ly, st[2] = p.in.rx, st[3] = p.in.ry;
+            if (!std::isnan(p.in.cam) && inRam(p.ped) && !r32(p.ped + kPedVehicle) && (p.in.lx || p.in.ly))
+            {
+                // camera frame (right, forward) is right-handed: v_local = R(remote - local) v_remote, v = (lx, -ly)
+                const float fx = rf(::gtasa::addr::kCameraMatrix + 0x10u), fy = rf(::gtasa::addr::kCameraMatrix + 0x14u);
+                const float d = p.in.cam - std::atan2(fy, fx), c = std::cos(d), sn = std::sin(d);
+                const float vx = p.in.lx, vy = -p.in.ly;
+                const float ox = vx * c - vy * sn, oy = vx * sn + vy * c;
+                st[0] = (int16_t)std::clamp(std::lround(ox), -128L, 127L);
+                st[1] = (int16_t)std::clamp(std::lround(-oy), -128L, 127L);
+            }
             st[4] = p.in.l1 ? 255 : 0, st[5] = p.in.l2 ? 255 : 0, st[6] = p.in.r1 ? 255 : 0, st[7] = p.in.r2 ? 255 : 0;
             st[14] = p.in.square ? 255 : 0, st[15] = p.in.triangle ? 255 : 0, st[16] = p.in.cross ? 255 : 0, st[17] = p.in.circle ? 255 : 0;
             std::memcpy(p.pad, st, kPadStateSize);
@@ -719,10 +734,13 @@ namespace gtasa::puppet
                 in.circle = b.find("circle") != std::string::npos, in.triangle = b.find("triangle") != std::string::npos;
                 in.l1 = b.find("l1") != std::string::npos, in.r1 = b.find("r1") != std::string::npos;
                 in.l2 = b.find("l2") != std::string::npos, in.r2 = b.find("r2") != std::string::npos;
+                const size_t cp = b.find("cam=");
+                if (cp != std::string::npos)
+                    in.cam = std::strtof(b.c_str() + cp + 4, nullptr) * 3.14159265f / 180.0f;
                 g_puppets[idx].in = in;
                 return reply("ok");
             }
-            reply("error usage: puppet spawn [x y z] | list | pad N LX LY RX RY [cross square circle triangle l1 r1 l2 r2]");
+            reply("error usage: puppet spawn [x y z] | list | pad N LX LY RX RY [cross square circle triangle l1 r1 l2 r2] [cam=DEGREES]");
         });
     }
 }
