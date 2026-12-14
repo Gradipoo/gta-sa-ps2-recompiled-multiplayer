@@ -47,7 +47,7 @@ namespace gtasa::puppet
         constexpr uint32_t kPedWeapons = 0x5E0u, kWeaponSize = 0x1Cu, kPedCurrentSlot = 0x758u, kInfoChosenSlot = 0x24u;
         constexpr int kWeaponSlots = 13;
         // CPlayerInfo +8: CPlayerPedData::m_pPedClothesDesc (Players[0]: 0x15AB1E0, the afro test changed its keys [1] and [11])
-        constexpr uint32_t kInfoClothesDesc = 8u, kClothesDescSize = 0x78u;
+        constexpr uint32_t kInfoClothesDesc = 8u;
         // CClothes::RebuildPlayer(ped, 0): the call 070D BUILD_PLAYER_MODEL makes with CJ (SA_FNTRACE diff of one 070D; it
         // reads ped->m_pPlayerData->m_pPedClothesDesc, so the puppet's info must be in the Players[1] slot it points at, and it
         // first overwrites the desc's fat / muscle with CStats float stats 21 / 23, so those are set to the puppet's for the call)
@@ -65,6 +65,8 @@ namespace gtasa::puppet
             float cam = std::numeric_limits<float>::quiet_NaN();
         };
 
+        using Bones = std::vector<std::pair<int, std::pair<float, float>>>; // HAnim node id -> (length, thickness)
+
         struct Puppet
         {
             uint32_t ped = 0;
@@ -74,9 +76,14 @@ namespace gtasa::puppet
             uint32_t processed = 0, infoRuns = 0;
             // the look (spike B): per HAnim node id, a bone-length factor (its offset from its parent) and a thickness factor
             // (its own matrix rows); applied to the ped's RpHAnimHierarchy after every update
-            uint32_t hier = 0;
-            std::vector<std::pair<int, std::pair<float, float>>> bones; // node id -> (length, thickness)
+            // hier is found again whenever the ped's clump changes (a clothes rebuild makes a new one)
+            uint32_t hier = 0, clump = 0, findAt = 0;
+            Bones bones;
             uint32_t scaled = 0;
+            // where the remote player says it is (online co-op): the puppet is pulled there while on foot
+            float tx = 0, ty = 0, tz = 0;
+            bool hasTarget = false;
+            uint32_t snaps = 0;
             // its clothes (spike B): a CPedClothesDesc of its own (model keys [10], texture keys [18], fat, muscle), copied
             // from CJ's on the first change. Players[1]'s desc is shared by every puppet, so this is written into it per rebuild
             uint8_t clothes[kClothesDescSize] = {};
@@ -84,9 +91,13 @@ namespace gtasa::puppet
         };
         std::mutex g_mu;
         std::vector<Puppet> g_puppets;
+        uint32_t g_frame = 0; // local player frames (CPlayerInfo::Process of player 1)
         uint32_t r32(uint32_t a);
         bool inRam(uint32_t a);
         float rf(uint32_t a);
+        void wf(uint32_t a, float v);
+        uint32_t posAddr(uint32_t e);
+        void sampleLocal(uint8_t *rdram);
 
         uint8_t *g_ram = nullptr;
         PS2Runtime::RecompiledFunction g_origProcess = nullptr, g_origInfo = nullptr;
@@ -150,6 +161,8 @@ namespace gtasa::puppet
             g_origInfo(rdram, ctx, runtime);
             if (info != ::gtasa::addr::kPlayersPed || g_checkpointUnwind)
                 return;
+            ++g_frame;
+            sampleLocal(rdram);
             std::lock_guard<std::mutex> lock(g_mu);
             for (Puppet &p : g_puppets)
             {
@@ -253,9 +266,9 @@ namespace gtasa::puppet
             return 0;
         }
 
-        void applyBones(uint8_t *rdram, Puppet &p)
+        void applyBones(uint8_t *rdram, uint32_t h, const Bones &bones)
         {
-            const uint32_t h = p.hier, n = r32(h + 4), mats = r32(h + 8), info = r32(h + 0x10);
+            const uint32_t n = r32(h + 4), mats = r32(h + 8), info = r32(h + 0x10);
             if (n > 64)
                 return;
             float pos[64][3], out[64][3];
@@ -273,7 +286,7 @@ namespace gtasa::puppet
                     pos[i][c] = rf(mats + i * 0x40u + 0x30u + 4u * (uint32_t)c);
             }
             auto factor = [&](int id, bool thick) {
-                for (auto &b : p.bones)
+                for (auto &b : bones)
                     if (b.first == id)
                         return thick ? b.second.second : b.second.first;
                 return 1.0f;
@@ -308,7 +321,21 @@ namespace gtasa::puppet
                             std::memcpy(rdram + a, &v, 4);
                         }
             }
-            ++p.scaled;
+        }
+
+        // CJ's own proportions (the local player's starting look); found again when his clump changes
+        Bones g_selfBones;
+        uint32_t g_selfHier = 0, g_selfClump = 0, g_selfFindAt = 0;
+
+        // the ped's hierarchy, looked up again when its clump changed (at most every 30 frames while not found)
+        void resolveHierarchy(uint32_t ped, uint32_t &clump, uint32_t &hier, uint32_t &findAt)
+        {
+            const uint32_t c = r32(ped + 0x18u);
+            if (c == clump && (hier || g_frame < findAt))
+                return;
+            clump = c;
+            hier = inRam(c) ? findHierarchy(c) : 0;
+            findAt = g_frame + 30;
         }
 
         PS2_GUEST_CC void hanimHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -321,13 +348,15 @@ namespace gtasa::puppet
             std::lock_guard<std::mutex> lock(g_mu);
             for (Puppet &p : g_puppets)
                 if (p.hier == h && !p.bones.empty())
-                    applyBones(rdram, p);
+                    applyBones(rdram, h, p.bones), ++p.scaled;
+            if (h == g_selfHier && !g_selfBones.empty())
+                applyBones(rdram, h, g_selfBones);
         }
 
         struct Preset
         {
             const char *name;
-            std::vector<std::pair<int, std::pair<float, float>>> bones;
+            Bones bones;
         };
         // HAnim node ids (SA): 2 spine, 3 spine1, 4 neck, 5 head, 21/31 clavicles, 22/32 upper arms, 23/33 forearms, 24/34
         // hands, 41/51 thighs, 42/52 calves, 43/53 feet. A node's length factor scales its offset from its parent (calf: thigh
@@ -338,8 +367,8 @@ namespace gtasa::puppet
                 {"normal", {}},
                 {"buff", {{21, {1.1f, 1.0f}}, {31, {1.1f, 1.0f}}, {22, {1.0f, 1.25f}}, {32, {1.0f, 1.25f}}, {23, {1.0f, 1.15f}}, {33, {1.0f, 1.15f}}, {3, {1.0f, 1.1f}}}},
                 {"weak", {{22, {1.0f, 0.8f}}, {32, {1.0f, 0.8f}}, {23, {1.0f, 0.8f}}, {33, {1.0f, 0.8f}}, {41, {1.0f, 0.85f}}, {51, {1.0f, 0.85f}}, {42, {1.0f, 0.85f}}, {52, {1.0f, 0.85f}}, {3, {1.0f, 0.9f}}}},
-                {"shortneck", {{4, {0.5f, 1.0f}}, {5, {0.3f, 1.0f}}}},
-                {"giraffe", {{4, {2.5f, 1.0f}}, {5, {2.5f, 1.0f}}}},
+                {"shortneck", {{4, {0.7f, 1.0f}}, {5, {0.6f, 1.0f}}}},
+                {"giraffe", {{4, {1.7f, 1.0f}}, {5, {1.7f, 1.0f}}}},
                 {"elongated", {{3, {1.25f, 0.9f}}, {4, {1.25f, 0.9f}}, {42, {1.25f, 0.9f}}, {52, {1.25f, 0.9f}}, {43, {1.25f, 1.0f}}, {53, {1.25f, 1.0f}}, {23, {1.2f, 0.9f}}, {33, {1.2f, 0.9f}}}},
                 {"stubby", {{42, {0.7f, 1.1f}}, {52, {0.7f, 1.1f}}, {43, {0.7f, 1.0f}}, {53, {0.7f, 1.0f}}, {23, {0.75f, 1.1f}}, {33, {0.75f, 1.1f}}, {24, {0.8f, 1.0f}}, {34, {0.8f, 1.0f}}}},
                 {"bighead", {{5, {1.0f, 1.5f}}}},
@@ -376,6 +405,21 @@ namespace gtasa::puppet
                 g_unwound.fetch_add(1, std::memory_order_relaxed);
             ++p->processed;
             hookVehicleClass(r32(ped + kPedVehicle));
+            std::lock_guard<std::mutex> lock(g_mu);
+            if (!p->bones.empty())
+                resolveHierarchy(ped, p->clump, p->hier, p->findAt);
+            // on foot, pulled toward where its player is: far off (a teleport, a lost packet run) at once, else a tenth of the
+            // way each frame so the walk animation the input drives stays in step
+            if (p->hasTarget && !r32(ped + kPedVehicle))
+            {
+                const uint32_t pa = posAddr(ped);
+                const float dx = p->tx - rf(pa), dy = p->ty - rf(pa + 4), dz = p->tz - rf(pa + 8);
+                const float d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 > 9.0f)
+                    wf(pa, p->tx), wf(pa + 4, p->ty), wf(pa + 8, p->tz), ++p->snaps;
+                else if (d2 > 0.04f)
+                    wf(pa, rf(pa) + 0.1f * dx), wf(pa + 4, rf(pa + 4) + 0.1f * dy);
+            }
         }
         uint32_t r32(uint32_t a) { return sa_guest::load<uint32_t>(ram(), a, sa_guest::inSpan(a, 4)); }
         float rf(uint32_t a) { return sa_guest::asFloat(r32(a)); }
@@ -394,9 +438,9 @@ namespace gtasa::puppet
             return inRam(m) ? m + 0x30u : e + 4u;
         }
 
-        void spawn(float x, float y, float z, ps2control::Reply reply)
+        bool spawnImpl(float x, float y, float z, std::function<void(int, uint32_t)> done)
         {
-            const bool queued = gtasa::trainer::postGuest([=](uint32_t, uint32_t v0, int stage) {
+            return gtasa::trainer::postGuest([=](uint32_t, uint32_t v0, int stage) {
                 static uint32_t ped = 0;
                 gtasa::trainer::GuestStep gs;
                 switch (stage)
@@ -409,7 +453,7 @@ namespace gtasa::puppet
                 case 1:
                     if (!inRam(v0))
                     {
-                        reply("error the ped pool is full");
+                        done(-1, 0);
                         return gs;
                     }
                     ped = v0;
@@ -445,16 +489,244 @@ namespace gtasa::puppet
                         g_puppets.push_back(q);
                         n = g_puppets.size() - 1;
                     }
-                    char out[96];
-                    std::snprintf(out, sizeof out, "ok puppet %zu ped=%08x", n, ped);
-                    reply(out);
+                    done((int)n, ped);
                     return gs;
                 }
                 }
             });
-            if (!queued)
-                reply("error the game is not ready");
         }
+
+        // CClothes::RebuildPlayer for a puppet: its clothes description (edited by `edit` on the game thread first) in the
+        // Players[1] desc its player data points at, its info in that slot, the fat / muscle stats set to its own for the call
+        bool rebuildPuppet(int idx, std::function<void(uint8_t *clothes)> edit, std::function<void(bool)> done)
+        {
+            return gtasa::trainer::postGuest([=](uint32_t, uint32_t, int stage) {
+                gtasa::trainer::GuestStep gs;
+                uint8_t *rd = g_ram;
+                std::lock_guard<std::mutex> lock(g_mu);
+                static uint8_t saveInfo[kPlayerInfoSize];
+                static uint32_t saveStats[2];
+                if (idx < 0 || idx >= (int)g_puppets.size())
+                {
+                    if (done)
+                        done(false);
+                    return gs;
+                }
+                Puppet &q = g_puppets[idx];
+                uint32_t desc = 0;
+                std::memcpy(&desc, q.info + kInfoClothesDesc, 4);
+                if (stage == 0)
+                {
+                    if (!inRam(desc))
+                    {
+                        if (done)
+                            done(false);
+                        return gs;
+                    }
+                    if (!q.clothesSet)
+                    {
+                        uint32_t cj = 0;
+                        std::memcpy(&cj, rd + ::gtasa::addr::kPlayersPed + kInfoClothesDesc, 4);
+                        if (inRam(cj))
+                            std::memcpy(q.clothes, rd + cj, kClothesDescSize);
+                        q.clothesSet = true;
+                    }
+                    if (edit)
+                        edit(q.clothes);
+                    std::memcpy(rd + desc, q.clothes, kClothesDescSize);
+                    std::memcpy(saveStats, rd + kStatFat, 4);
+                    std::memcpy(saveStats + 1, rd + kStatMuscle, 4);
+                    std::memcpy(rd + kStatFat, rd + desc + 0x70u, 4);
+                    std::memcpy(rd + kStatMuscle, rd + desc + 0x74u, 4);
+                    std::memcpy(saveInfo, rd + kPlayers1, kPlayerInfoSize);
+                    std::memcpy(rd + kPlayers1, q.info, kPlayerInfoSize);
+                    std::memcpy(rd + kPlayers1, &q.ped, 4);
+                    gs.done = false;
+                    gs.addr = kFnRebuildPlayer;
+                    gs.a[0] = q.ped, gs.a[1] = 0;
+                    return gs;
+                }
+                std::memcpy(q.info, rd + kPlayers1, kPlayerInfoSize);
+                std::memcpy(rd + kPlayers1, saveInfo, kPlayerInfoSize);
+                std::memcpy(rd + kStatFat, saveStats, 4);
+                std::memcpy(rd + kStatMuscle, saveStats + 1, 4);
+                q.clump = 0; // a new clump: its hierarchy is looked up again
+                if (done)
+                    done(true);
+                return gs;
+            });
+        }
+
+        const Preset *findPreset(const char *name)
+        {
+            for (const Preset &pr : presets())
+                if (name && !std::strcmp(pr.name, name))
+                    return &pr;
+            return nullptr;
+        }
+
+        std::mutex g_localMu;
+        LocalState g_local;
+        std::atomic<int> g_selfCharacter{0};
+        void sampleLocal(uint8_t *rd)
+        {
+            const uint32_t cj = r32(::gtasa::addr::kPlayersPed);
+            if (!inRam(cj))
+                return;
+            LocalState st;
+            st.valid = true;
+            const uint32_t pa = posAddr(cj);
+            st.x = rf(pa), st.y = rf(pa + 4), st.z = rf(pa + 8);
+            int16_t pad[24];
+            std::memcpy(pad, rd + ::gtasa::addr::kPad0, sizeof pad);
+            st.in.lx = pad[0], st.in.ly = pad[1], st.in.rx = pad[2], st.in.ry = pad[3];
+            const struct { int word; uint16_t bit; } map[] = {{16, kCross}, {14, kSquare}, {17, kCircle}, {15, kTriangle},
+                                                               {4, kL1}, {6, kR1}, {5, kL2}, {7, kR2}};
+            for (auto &m : map)
+                if (pad[m.word] > 0)
+                    st.in.buttons |= m.bit;
+            st.in.cam = std::atan2(rf(::gtasa::addr::kCameraMatrix + 0x14u), rf(::gtasa::addr::kCameraMatrix + 0x10u));
+            st.inVehicle = r32(cj + kPedVehicle) != 0;
+            st.health = rf(cj + 0x580u);
+            const uint32_t desc = r32(::gtasa::addr::kPlayersPed + kInfoClothesDesc);
+            if (inRam(desc))
+                std::memcpy(st.clothes, rd + desc, kClothesDescSize);
+            std::memcpy(st.clothes + 0x70u, rd + kStatFat, 4); // the stats are what the next rebuild uses
+            std::memcpy(st.clothes + 0x74u, rd + kStatMuscle, 4);
+            st.character = g_selfCharacter.load();
+            {
+                std::lock_guard<std::mutex> lock(g_localMu);
+                g_local = st;
+            }
+            std::lock_guard<std::mutex> lock(g_mu);
+            if (!g_selfBones.empty())
+                resolveHierarchy(cj, g_selfClump, g_selfHier, g_selfFindAt);
+        }
+
+    }
+
+    const std::vector<Character> &characters()
+    {
+        // hair pairs from the disc's shopping.dat Haircuts (model, texture): a texture on a model it was not made for
+        // freezes the clothes builder (highfade is a texture of model "head")
+        static const std::vector<Character> c = {
+            {"normal", "normal", nullptr, nullptr, -1.0f, -1.0f},
+            {"buff", "buff", "flattop", "flattop", 50.0f, 900.0f},
+            {"weak", "weak", "head", "bald", 0.0f, 0.0f},
+            {"shortneck", "shortneck", "mohawk", "mohawk", 300.0f, 200.0f},
+            {"giraffe", "giraffe", "highafro", "highafro", 100.0f, 100.0f},
+            {"elongated", "elongated", "jheri", "jhericurl", 0.0f, 300.0f},
+            {"stubby", "stubby", "cornrows", "cornrows", 500.0f, 200.0f},
+            {"bighead", "bighead", "afro", "afro", 200.0f, 200.0f},
+            {"pinhead", "pinhead", "groovecut", "groovecut", 100.0f, 400.0f},
+            {"gorilla", "gorilla", "head", "baldbeard", 400.0f, 1000.0f},
+        };
+        return c;
+    }
+    int findCharacter(const std::string &name)
+    {
+        for (size_t i = 0; i < characters().size(); ++i)
+            if (name == characters()[i].name)
+                return (int)i;
+        return -1;
+    }
+
+    bool localState(LocalState &out)
+    {
+        std::lock_guard<std::mutex> lock(g_localMu);
+        out = g_local;
+        return out.valid;
+    }
+
+    bool spawnAt(float x, float y, float z, std::function<void(int)> done)
+    {
+        return spawnImpl(x, y, z, [done](int n, uint32_t) { done(n); });
+    }
+
+    void setInput(int index, const NetInput &in)
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        if (index < 0 || index >= (int)g_puppets.size())
+            return;
+        Input &i = g_puppets[index].in;
+        i.lx = in.lx, i.ly = in.ly, i.rx = in.rx, i.ry = in.ry;
+        i.cross = in.buttons & kCross, i.square = in.buttons & kSquare, i.circle = in.buttons & kCircle;
+        i.triangle = in.buttons & kTriangle, i.l1 = in.buttons & kL1, i.r1 = in.buttons & kR1;
+        i.l2 = in.buttons & kL2, i.r2 = in.buttons & kR2;
+        i.cam = in.cam;
+    }
+
+    void setTarget(int index, float x, float y, float z)
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        if (index < 0 || index >= (int)g_puppets.size())
+            return;
+        Puppet &p = g_puppets[index];
+        p.tx = x, p.ty = y, p.tz = z, p.hasTarget = true;
+    }
+
+    bool setLook(int index, const uint8_t clothes[kClothesDescSize], int character)
+    {
+        std::vector<uint8_t> c(clothes, clothes + kClothesDescSize);
+        {
+            std::lock_guard<std::mutex> lock(g_mu);
+            if (index < 0 || index >= (int)g_puppets.size())
+                return false;
+            Puppet &p = g_puppets[index];
+            if (character >= 0 && character < (int)characters().size())
+                if (const Preset *pr = findPreset(characters()[character].preset))
+                    if (p.bones != pr->bones)
+                        p.bones = pr->bones, p.clump = 0;
+            if (p.clothesSet && !std::memcmp(p.clothes, clothes, kClothesDescSize))
+                return true;
+        }
+        return rebuildPuppet(index, [c](uint8_t *dst) { std::memcpy(dst, c.data(), kClothesDescSize); }, nullptr);
+    }
+
+    bool setSelfCharacter(int character, std::function<void(bool)> done)
+    {
+        if (character < 0 || character >= (int)characters().size())
+            return false;
+        const Character ch = characters()[character];
+        return gtasa::trainer::postGuest([=](uint32_t, uint32_t, int stage) {
+            gtasa::trainer::GuestStep gs;
+            uint8_t *rd = g_ram;
+            const uint32_t cj = r32(::gtasa::addr::kPlayersPed), desc = r32(::gtasa::addr::kPlayersPed + kInfoClothesDesc);
+            if (stage == 0)
+            {
+                if (!inRam(cj) || !inRam(desc) || r32(cj + kPedVehicle))
+                {
+                    if (done)
+                        done(false);
+                    return gs;
+                }
+                // ordinary game state from here on: a barber, the gym and food change it as they would for CJ
+                if (ch.hairModel && ch.hairTexture)
+                {
+                    const uint32_t mk = gtasa::keygen::uppercaseKey(ch.hairModel), tk = gtasa::keygen::uppercaseKey(ch.hairTexture);
+                    std::memcpy(rd + desc + 4u, &mk, 4);
+                    std::memcpy(rd + desc + 0x28u + 4u, &tk, 4);
+                }
+                if (ch.fat >= 0.0f)
+                    std::memcpy(rd + kStatFat, &ch.fat, 4);
+                if (ch.muscle >= 0.0f)
+                    std::memcpy(rd + kStatMuscle, &ch.muscle, 4);
+                gs.done = false;
+                gs.addr = kFnRebuildPlayer;
+                gs.a[0] = cj, gs.a[1] = 0;
+                return gs;
+            }
+            {
+                std::lock_guard<std::mutex> lock(g_mu);
+                const Preset *pr = findPreset(ch.preset);
+                g_selfBones = pr ? pr->bones : Bones{};
+                g_selfClump = 0;
+            }
+            g_selfCharacter.store(character);
+            if (done)
+                done(true);
+            return gs;
+        });
     }
 
     void install(PS2Runtime &runtime)
@@ -483,7 +755,16 @@ namespace gtasa::puppet
                     if (inRam(m))
                         x += 2.0f * rf(m + 0x10u), y += 2.0f * rf(m + 0x14u);
                 }
-                return spawn(x, y, z, reply);
+                if (!spawnImpl(x, y, z, [reply](int n, uint32_t ped) {
+                        char out[96];
+                        if (n < 0)
+                            std::snprintf(out, sizeof out, "error the ped pool is full");
+                        else
+                            std::snprintf(out, sizeof out, "ok puppet %d ped=%08x", n, ped);
+                        reply(out);
+                    }))
+                    reply("error the game is not ready");
+                return;
             }
             if (!std::strcmp(verb, "list"))
             {
@@ -574,22 +855,12 @@ namespace gtasa::puppet
                         chosen = &pr;
                 if (!chosen)
                     return reply("ok presets:" + names);
-                uint32_t ped = 0;
-                {
-                    std::lock_guard<std::mutex> lock(g_mu);
-                    if (idx < 0 || idx >= (int)g_puppets.size())
-                        return reply("error no such puppet");
-                    ped = g_puppets[idx].ped;
-                }
-                const uint32_t h = findHierarchy(r32(ped + 0x18u));
-                if (!h)
-                    return reply("error no bone hierarchy found for the puppet's clump");
                 std::lock_guard<std::mutex> lock(g_mu);
-                g_puppets[idx].hier = h;
+                if (idx < 0 || idx >= (int)g_puppets.size())
+                    return reply("error no such puppet");
                 g_puppets[idx].bones = chosen->bones;
-                char out[96];
-                std::snprintf(out, sizeof out, "ok look %s hierarchy=%08x", chosen->name, h);
-                return reply(out);
+                g_puppets[idx].clump = 0; // the hierarchy is looked up on its next update
+                return reply(std::string("ok look ") + chosen->name);
             }
             // puppet clothes N PART MODEL TEXTURE [FAT MUSCLE]: the puppet's own CPedClothesDesc (its player data +4, read live:
             // model keys [10], texture keys [18], fat, muscle; keys = CKeyGen::GetUppercaseKey), then CClothes::RebuildPlayer on
@@ -600,68 +871,39 @@ namespace gtasa::puppet
                 char model[32] = {}, tex[32] = {};
                 float fat = -1.0f, muscle = -1.0f;
                 std::sscanf(args.c_str(), "%*s %d %d %31s %31s %f %f", &idx, &part, model, tex, &fat, &muscle);
-                Puppet *p = nullptr;
-                uint32_t ped = 0, desc = 0;
-                {
-                    std::lock_guard<std::mutex> lock(g_mu);
-                    if (idx < 0 || idx >= (int)g_puppets.size())
-                        return reply("error no such puppet");
-                    p = &g_puppets[idx];
-                    ped = p->ped;
-                    std::memcpy(&desc, p->info + kInfoClothesDesc, 4);
-                }
-                if (!inRam(desc))
-                    return reply("error the puppet has no clothes description");
                 const uint32_t mk = std::strcmp(model, "-") ? gtasa::keygen::uppercaseKey(model) : 0u;
                 const uint32_t tk = std::strcmp(tex, "-") ? gtasa::keygen::uppercaseKey(tex) : 0u;
-                const int pidx = idx;
-                const bool queued = gtasa::trainer::postGuest([=](uint32_t, uint32_t, int stage) {
-                    gtasa::trainer::GuestStep gs;
-                    uint8_t *rd = g_ram;
-                    std::lock_guard<std::mutex> lock(g_mu);
-                    Puppet &q = g_puppets[pidx];
-                    static uint8_t saveInfo[kPlayerInfoSize];
-                    static uint32_t saveStats[2];
-                    if (stage == 0)
-                    {
-                        if (!q.clothesSet)
-                        {
-                            uint32_t cj = 0;
-                            std::memcpy(&cj, rd + ::gtasa::addr::kPlayersPed + kInfoClothesDesc, 4);
-                            if (inRam(cj))
-                                std::memcpy(q.clothes, rd + cj, kClothesDescSize);
-                            q.clothesSet = true;
-                        }
+                const bool queued = rebuildPuppet(
+                    idx,
+                    [=](uint8_t *c) {
                         if (part >= 0 && part < 10 && mk)
-                            std::memcpy(q.clothes + 4u * (uint32_t)part, &mk, 4);
+                            std::memcpy(c + 4u * (uint32_t)part, &mk, 4);
                         if (part >= 0 && part < 18 && tk)
-                            std::memcpy(q.clothes + 0x28u + 4u * (uint32_t)part, &tk, 4);
+                            std::memcpy(c + 0x28u + 4u * (uint32_t)part, &tk, 4);
                         if (fat >= 0.0f)
-                            std::memcpy(q.clothes + 0x70u, &fat, 4);
+                            std::memcpy(c + 0x70u, &fat, 4);
                         if (muscle >= 0.0f)
-                            std::memcpy(q.clothes + 0x74u, &muscle, 4);
-                        std::memcpy(rd + desc, q.clothes, kClothesDescSize);
-                        std::memcpy(saveStats, rd + kStatFat, 4);
-                        std::memcpy(saveStats + 1, rd + kStatMuscle, 4);
-                        std::memcpy(rd + kStatFat, rd + desc + 0x70u, 4);
-                        std::memcpy(rd + kStatMuscle, rd + desc + 0x74u, 4);
-                        std::memcpy(saveInfo, rd + kPlayers1, kPlayerInfoSize);
-                        std::memcpy(rd + kPlayers1, q.info, kPlayerInfoSize);
-                        std::memcpy(rd + kPlayers1, &q.ped, 4);
-                        gs.done = false;
-                        gs.addr = kFnRebuildPlayer;
-                        gs.a[0] = ped, gs.a[1] = 0;
-                        return gs;
-                    }
-                    std::memcpy(q.info, rd + kPlayers1, kPlayerInfoSize);
-                    std::memcpy(rd + kPlayers1, saveInfo, kPlayerInfoSize);
-                    std::memcpy(rd + kStatFat, saveStats, 4);
-                    std::memcpy(rd + kStatMuscle, saveStats + 1, 4);
-                    q.hier = 0; // a new clump: its hierarchy is found again by `look`
-                    reply("ok rebuilt");
-                    return gs;
-                });
+                            std::memcpy(c + 0x74u, &muscle, 4);
+                    },
+                    [reply](bool ok) { reply(ok ? "ok rebuilt" : "error no such puppet or no clothes description"); });
                 if (!queued)
+                    reply("error the game is not ready");
+                return;
+            }
+            // puppet self CHARACTER: the local CJ's starting look (proportions, hair, body); `puppet self list` names them
+            if (!std::strcmp(verb, "self"))
+            {
+                char name[32] = {};
+                std::sscanf(args.c_str(), "%*s %31s", name);
+                const int c = findCharacter(name);
+                if (c < 0)
+                {
+                    std::string names;
+                    for (const Character &ch : characters())
+                        names += std::string(" ") + ch.name;
+                    return reply("ok characters:" + names);
+                }
+                if (!setSelfCharacter(c, [reply](bool ok) { reply(ok ? "ok" : "error no player"); }))
                     reply("error the game is not ready");
                 return;
             }
@@ -740,7 +982,7 @@ namespace gtasa::puppet
                 g_puppets[idx].in = in;
                 return reply("ok");
             }
-            reply("error usage: puppet spawn [x y z] | list | pad N LX LY RX RY [cross square circle triangle l1 r1 l2 r2] [cam=DEGREES]");
+            reply("error usage: puppet spawn [x y z] | list | pad N LX LY RX RY [cross square circle triangle l1 r1 l2 r2] [cam=DEGREES] | look N PRESET | clothes N PART MODEL TEXTURE [FAT MUSCLE] | self CHARACTER | give N WEAPON AMMO");
         });
     }
 }
