@@ -123,6 +123,7 @@ Bugs {0}
 Build again	
 Build again so it matches this computer's processor.	
 Build again to check for DLSS.	
+Build again: it picks up where it stopped. If it keeps happening, run the PC without an overclock.	
 Build folder	
 Build folder changed: {0}	
 Build for iPhone / iPad	
@@ -1126,6 +1127,7 @@ The build tools are installed.
 The build tools did not arrive in one piece. Press Continue to try again.	
 The check didn't finish. Try again.	
 The checks gave no answer.	
+The compiler crashed	
 The compiler is being updated on the server. Press Continue later.	
 The computer ran out of memory	
 The copy stopped. Check the cable and retry.	

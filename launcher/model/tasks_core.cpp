@@ -89,6 +89,8 @@ namespace launcher
                  TR_NOOP("Antivirus or cloud sync often causes this. Build again, or move the folder.")}},
             {"out_of_memory", {TR_NOOP("The computer ran out of memory"),
                  TR_NOOP("Close other programs and build again.")}},
+            {"compiler_crashed", {TR_NOOP("The compiler crashed"),
+                 TR_NOOP("Build again: it picks up where it stopped. If it keeps happening, run the PC without an overclock.")}},
             {"file_dates", {TR_NOOP("Some files are dated in the future"),
                  TR_NOOP("Check your computer's clock and time zone, then build again.")}},
             {"build_failed", {TR_NOOP("The build failed"),

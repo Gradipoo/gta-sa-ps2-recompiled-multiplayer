@@ -101,6 +101,9 @@ def reason(code, message, home):
         return "The drive is full. Free at least 10 GB, %s." % again
     if code == "out_of_memory":
         return "The build ran out of memory. Close other programs, %s." % again
+    if code == "compiler_crashed":
+        return ("The compiler crashed (not an error in the code). If it keeps happening, run the PC without an "
+                "overclock, %s." % again)
     if "fail" in (code or ""):
         return "The build did not finish. Its log: %s" % log
     return "%s (build log: %s)" % ((message or "The build did not finish").rstrip("."), log)

@@ -1541,3 +1541,5 @@ NVIDIA Reflex	NVIDIA Reflex
 On + Boost	Ligado + Boost
 Less delay from input to picture on an NVIDIA RTX card. Frame generation turns it on by itself. Needs a game restart.	Menos atraso entre o comando e a imagem em uma placa NVIDIA RTX. A geração de quadros liga isso sozinha. Exige reiniciar o jogo.
 Install anyway	Instalar mesmo assim
+The compiler crashed	O compilador travou
+Build again: it picks up where it stopped. If it keeps happening, run the PC without an overclock.	Compile de novo: continua de onde parou. Se continuar acontecendo, use o PC sem overclock.
