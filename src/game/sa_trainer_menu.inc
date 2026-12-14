@@ -5,7 +5,9 @@
 // opens a submenu / applies / toggles, Left / Right change a value, Backspace goes back one level (from the first level it
 // closes the panel). F5 or Insert opens and closes it. While it is open the game does not
 // see Up, Down, Left, Right, Enter and Backspace (menuTakesKey, asked by the pad mapping); everything else, WASD and the
-// mouse included, still reaches the game, and the mouse stays captured. The panel has no text input: no key is ever captured
+// mouse included, still reaches the game. With ui.menu_locks_input on (the default) the mouse is let go while the panel is open,
+// like F2's: hover selects, a click acts, the wheel scrolls (pointerFrame; sa_controls.cpp menuHasMouse), and the capture comes
+// back by itself when the panel closes. Lock off: the mouse stays captured for the game. The panel has no text input: no key is ever captured
 // except those. Vehicle, pedestrian and weapon lists have category chips (All, then the categories): Left / Right, Tab (next),
 // Shift+Tab (previous), L1 / R1 on a pad or a click on a chip change the category from any row, PageUp / PageDown page the list,
 // Backspace goes back; see sa_trainer_pick.inc. The gamepad (D-pad, South = Enter, East = Back, L1 / R1 = category) and the mouse
