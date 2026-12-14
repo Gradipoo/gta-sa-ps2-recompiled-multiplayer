@@ -4,6 +4,7 @@
 #include "game/sa_networld.h"
 #include "game/sa_portmap.h"
 #include "game/sa_puppet.h"
+#include "game/sa_script.h"
 
 #include "runtime/ps2_control.h"
 
@@ -46,10 +47,11 @@ namespace gtasa::net
     namespace
     {
         using puppet::kClothesDescSize;
+        using script::Arg;
         using Clock = std::chrono::steady_clock;
 
         constexpr uint32_t kMagic = 0x4F435341u; // "ASCO"
-        constexpr uint8_t kVersion = 4; // 2: cars, 3: the shared world, 4: everyone's world, hits
+        constexpr uint8_t kVersion = 5; // 2: cars, 3: the shared world, 4: everyone's world, hits, 5: car radio
         constexpr int kMaxPlayers = 10;          // the host is player 0
         constexpr uint16_t kDefaultPort = 7780;
         constexpr int kTickMs = 33;
@@ -94,6 +96,8 @@ namespace gtasa::net
             uint8_t colours[4];
             uint8_t driver;   // 1: driving; 0: a passenger of driverId's car
             int8_t driverId;  // passenger: the player driving (-1: someone not playing)
+            int8_t radio;     // driver: the station playing (GET_RADIO_CHANNEL); -1: not known yet
+            uint8_t reserved;
             float rot[9], pos[3], move[3], turn[3], health;
         };
         struct LookMsg
@@ -211,6 +215,49 @@ namespace gtasa::net
 
         // apply what is known about each remote player to its puppet (called from the network thread; the puppet functions
         // queue game-thread work themselves)
+        // [coop] car radio: the driver's station plays in every passenger's game. The station is the game's
+        // (GET_RADIO_CHANNEL 051E / SET_RADIO_CHANNEL 041E, script commands: queued onto the game thread); read 4 times a
+        // second. A passenger whose station differs from the driver's is tuned to it. The game tunes with a short delay
+        // (the station reads the old value until then) and a second SET_RADIO_CHANNEL restarts it, so a station asked for
+        // is not asked again for 3 s unless the driver moves on to another one.
+        std::atomic<int> g_radio{-1};       // this game's station (-1: not read yet)
+        std::atomic<int> g_radioSets{0};    // diagnostics: times a passenger was tuned to the driver's station
+        Clock::time_point g_radioRead{}, g_radioSet{};
+        int g_radioAsked = -1;              // the station last asked for (net thread)
+
+        void readRadio(Clock::time_point now)
+        {
+            if (now - g_radioRead < std::chrono::milliseconds(250))
+                return;
+            g_radioRead = now;
+            script::call(0x051E, {Arg::out()}, [](const script::Result &r) {
+                if (r.ok && !r.out.empty())
+                    g_radio.store(r.out[0].asInt(), std::memory_order_relaxed);
+            });
+        }
+
+        // me: a passenger of a car a puppet drives; tune to that player's station
+        void followRadio(const puppet::LocalState &me, Clock::time_point now)
+        {
+            if (!me.inVehicle || me.car.driver || me.car.driverPuppet < 0)
+                return;
+            for (int id = 0; id < kMaxPlayers; ++id)
+            {
+                const Remote &r = g_remotes[id];
+                if (id == g_myId || !r.active || r.puppet != me.car.driverPuppet || !r.hasCar || !r.car.driver || r.car.radio < 0)
+                    continue;
+                const int want = r.car.radio, have = g_radio.load(std::memory_order_relaxed);
+                if (have < 0 || have == want || (want == g_radioAsked && now - g_radioSet < std::chrono::seconds(3)))
+                    return;
+                g_radioSet = now, g_radioAsked = want;
+                script::call(0x041E, {Arg::integer(want)}, [](const script::Result &r) {
+                    if (r.ok)
+                        g_radioSets.fetch_add(1, std::memory_order_relaxed);
+                });
+                return;
+            }
+        }
+
         void applyRemotes()
         {
             for (int id = 0; id < kMaxPlayers; ++id)
@@ -530,6 +577,8 @@ namespace gtasa::net
                     puppet::LocalState me;
                     if (g_myId >= 0 && puppet::localState(me))
                     {
+                        if (me.inVehicle)
+                            readRadio(t0), followRadio(me, t0);
                         StateMsg s{};
                         s.h = header(kState, g_myId);
                         s.seq = ++seq;
@@ -547,6 +596,7 @@ namespace gtasa::net
                             std::memcpy(car.colours, me.car.colours, 4);
                             car.driver = me.car.driver ? 1 : 0;
                             car.driverId = -1;
+                            car.radio = (int8_t)(me.car.driver ? g_radio.load(std::memory_order_relaxed) : -1);
                             if (!me.car.driver && me.car.driverPuppet >= 0)
                                 for (int id = 0; id < kMaxPlayers; ++id)
                                     if (id != g_myId && g_remotes[id].active && g_remotes[id].puppet == me.car.driverPuppet)
@@ -842,8 +892,9 @@ namespace gtasa::net
             {
                 std::lock_guard<std::mutex> lock(g_mu);
                 char head[400];
-                std::snprintf(head, sizeof head, "ok %s me=%d code=%s sent=%u received=%u relayed=%u bad=%u note=%s", g_status.c_str(), g_myId,
-                              g_code.empty() ? "-" : g_code.c_str(), g_sent, g_received, g_relayed, g_bad, g_note.c_str());
+                std::snprintf(head, sizeof head, "ok %s me=%d code=%s sent=%u received=%u relayed=%u bad=%u radio=%d tuned=%d note=%s", g_status.c_str(), g_myId,
+                              g_code.empty() ? "-" : g_code.c_str(), g_sent, g_received, g_relayed, g_bad, g_radio.load(),
+                              g_radioSets.load(), g_note.c_str());
                 std::string out = head;
                 for (int id = 0; id < kMaxPlayers; ++id)
                 {
@@ -855,6 +906,8 @@ namespace gtasa::net
                                   r.active ? 1 : 0, r.puppet, r.state.x, r.state.y, r.state.z, r.state.inVehicle, r.states, r.looks,
                                   r.hasLook ? r.look.character : -1, r.hasLook ? r.look.lookVersion : 0u, r.lookApplied);
                     out += row;
+                    if (r.hasCar)
+                        std::snprintf(row, sizeof row, " radio=%d", r.car.radio), out += row;
                 }
                 return reply(out);
             }
