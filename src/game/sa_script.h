@@ -19,7 +19,7 @@ namespace gtasa::script
         enum Kind { Int, Float, Text, Out } kind = Int;
         int32_t i = 0;
         float f = 0;
-        std::string s; // Text: a label of at most 8 characters
+        std::string s; // Text: a label of at most 8 characters, or a text of 9 to 15 (written as the 16-byte kind)
         static Arg integer(int32_t v) { Arg a; a.kind = Int; a.i = v; return a; }
         static Arg real(float v) { Arg a; a.kind = Float; a.f = v; return a; }
         static Arg text(std::string v) { Arg a; a.kind = Text; a.s = std::move(v); return a; }

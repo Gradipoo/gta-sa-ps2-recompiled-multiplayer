@@ -948,6 +948,14 @@ namespace gtasa::puppet
         return false;
     }
 
+    uint32_t scriptHandle(int index)
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        if (index < 0 || index >= (int)g_puppets.size() || !inRam(g_puppets[(size_t)index].ped))
+            return 0;
+        return pedHandle(g_puppets[(size_t)index].ped);
+    }
+
     void setCar(int index, const NetCar *car, bool driverIsMe, int driverPuppet)
     {
         std::lock_guard<std::mutex> lock(g_mu);

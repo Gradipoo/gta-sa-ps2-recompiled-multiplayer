@@ -18,5 +18,6 @@ Small Lua mods that use only the public script API (docs/MODS.md "Scripts"). `st
 - `ped-escort`: an armed ped that stays near you (moved by script, no AI).
 - `custom-hotkeys`: `keys.on`, modifiers, chords, the `key` event, choosing free keys.
 - `white-infernus`: a data-only mod (no Lua).
+- `trash-talk`: CJ Trash Talk for online co-op (a settings page only: the switch and options of a feature built into the game, [docs/TRASH_TALK.md](../../docs/TRASH_TALK.md)). Off until Enabled is turned on; the host's switch counts.
 - `settings-gauge`: a speed gauge with a settings page (API 0.4: `[settings]` in `mod.ini`, `settings.register`, `settings.get`, `on_setting_changed`).
 - `settings-for-ini`: a settings page for a mod that keeps its options in its own ini (`settings.json` with `file` and `ini_key`).
