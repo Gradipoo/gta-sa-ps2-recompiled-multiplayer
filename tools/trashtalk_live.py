@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""CJ Trash Talk in two hidden games on this computer (a host with the mod on, a joiner without it), in Grove Street.
+"""CJ Trash Talk in two hidden games on this computer (a host with the mod on, a joiner without it), in Pershing Square (busy streets).
 
     python3 -I tools/trashtalk_live.py [--exe build/sa] [--iso DISC] [--data DIR] [--keep]
 
 The host gets a copy of examples/mods/trash-talk with Enabled on and a 20 s fight; the joiner has no mod. Both start a new
-game, the host hosts, the joiner joins on this computer, both stand in Grove Street 3 m apart. Then: taunts back and forth
+game, the host hosts, the joiner joins on this computer, both stand in Pershing Square 3 m apart. Then: taunts back and forth
 (`trashtalk taunt`) until the fight, the fight's crowd, the end, and the host switching it off. Each step prints one line;
 screenshots of both games go to the scratch folder (kept with --keep). Needs your disc and a build. Exits non-zero on a failure.
 Your data folder is only read (copied without saves, mods, recordings)."""
@@ -18,7 +18,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gamectl  # noqa: E402
 import sa_paths  # noqa: E402
 
-GROVE = (2495.0, -1688.0, 14.5)
+# Pershing Square: busy (a full street of people) and away from Grove Street, whose arrival cutscene the opening mission still
+# waits for: teleporting a new game's CJ straight into Grove Street breaks that mission's script and freezes the game
+SPOT = (1479.0, -1672.0, 14.1)
 SKIP = gamectl.SKIP_DATA + ("mc0*", "mc1*", "coop*", "*.sav")
 
 
@@ -58,8 +60,12 @@ def main():
         for g in (host, join):
             if not g.wait(600):
                 sys.exit("a game did not answer")
-            check(g.skip_cutscenes(400), "new game, the player is in the street")
-        x, y, z = GROVE
+            check(g.wait_player(400), "new game, the player is there")
+            for _ in range(10):  # the opening cutscene
+                g.send("press Shift 150")
+                time.sleep(1.5)
+            time.sleep(4)
+        x, y, z = SPOT
         host.send("trainer tp %.1f %.1f %.1f 0" % (x, y, z))
         join.send("trainer tp %.1f %.1f %.1f 0" % (x + 3.0, y, z))
         time.sleep(4)
@@ -94,7 +100,7 @@ def main():
         check(int(field(hs, "managed") or 0) + int(field(js, "managed") or 0) > 0, "bystanders took part")
         for g, name in ((host, "host"), (join, "join")):
             g.send("screenshot " + os.path.join(g.work, "fight_%s.png" % name), 120)
-        print("      networld host: " + host.send("networld")[:200], flush=True)
+        print("      networld host: " + host.send("networld", 60)[:200], flush=True)
         # the end: 20 s fight
         t0 = time.time()
         while time.time() - t0 < 40:
