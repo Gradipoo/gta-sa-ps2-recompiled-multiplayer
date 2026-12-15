@@ -39,8 +39,19 @@ def main():
     ap.add_argument("--iso", default=os.environ.get("SA_ISO", ""))
     ap.add_argument("--data", default=os.path.expanduser("~/Library/Application Support/GTASARecomp/SA"))
     ap.add_argument("--keep", action="store_true")
+    ap.add_argument("--shots", help="a folder: screenshots of both games at every step (taunts, fight, crowd, end) go there")
     a = ap.parse_args()
     failures = []
+
+    shot_n = [0]
+
+    def shots(label):
+        if not a.shots:
+            return
+        os.makedirs(a.shots, exist_ok=True)
+        shot_n[0] += 1
+        for g, name in ((host, "host"), (join, "join")):
+            g.send("screenshot " + os.path.join(os.path.abspath(a.shots), "%02d_%s_%s.png" % (shot_n[0], label, name)), 120)
 
     def check(ok, what):
         print(("ok    " if ok else "FAIL  ") + what, flush=True)
@@ -89,11 +100,15 @@ def main():
             time.sleep(1.6)
             b = brawls(host.send("trashtalk"))
             check(bool(b) and b[0].get("heat") == str(i + 1), "taunt %d: heat %s" % (i + 1, b[0].get("heat") if b else "-"))
+            shots("taunt%d" % (i + 1))
         time.sleep(2)
         hb, jb = brawls(host.send("trashtalk")), brawls(join.send("trashtalk"))
         check(bool(hb) and hb[0].get("phase") == "2", "host: the fight started")
         check(bool(jb) and jb[0].get("phase") == "2" and jb[0].get("members") == hb[0].get("members"), "joiner sees the same fight")
-        time.sleep(6)  # the crowd gathers
+        shots("fight_start")
+        for t in range(3):  # the crowd gathers
+            time.sleep(2)
+            shots("crowd%d" % (t + 1))
         hs, js = host.send("trashtalk"), join.send("trashtalk")
         print("      host  " + hs[:260], flush=True)
         print("      join  " + js[:260], flush=True)
@@ -107,7 +122,12 @@ def main():
             b = brawls(host.send("trashtalk"))
             if b and b[0].get("phase") == "3":
                 break
+            if a.shots and int(time.time() - t0) % 5 == 0:
+                shots("fighting")
             time.sleep(1)
+        shots("result")
+        time.sleep(2)
+        shots("after")
         b = brawls(host.send("trashtalk"))
         check(bool(b) and b[0].get("phase") == "3", "the fight ended: " + (str(b[0]) if b else "-"))
         # switching it off on the host
