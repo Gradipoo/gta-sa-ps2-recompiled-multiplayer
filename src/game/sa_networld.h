@@ -68,4 +68,18 @@ namespace gtasa::networld
     void received(int owner, const Rec *recs, size_t n);   // another game's own
     void takeHits(std::vector<Hit> &out);                  // to send to the owners
     void hitReceived(const Hit &h);                        // for this game's own
+
+    // [sa] People near a point as every game knows them (CJ Trash Talk, sa_trashtalk.h): this game's own (owner = this game's id, id = the
+    // id it shares them by) and the copies of the others' (their owner and id), so a choice made from (owner, id) is the same on every
+    // game. Not the players, their puppets, people in vehicles, the dead, police and crews. Game thread; empty when not online.
+    struct Person
+    {
+        uint32_t handle; // script handle on this game
+        int owner;
+        uint16_t id;
+        bool own;        // this game's own (it moves them); else a copy (its movement follows the owner's)
+        float x, y, z, d2; // where it is, squared distance to the point
+        bool standing;   // hardly moving
+    };
+    void peopleNear(float x, float y, float z, float radius, std::vector<Person> &out);
 }

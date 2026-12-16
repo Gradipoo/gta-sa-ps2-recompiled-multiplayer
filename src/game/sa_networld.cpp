@@ -700,6 +700,48 @@ namespace gtasa::networld
             g_hitsIn.push_back(h);
     }
 
+    void peopleNear(float x, float y, float z, float radius, std::vector<Person> &out)
+    {
+        out.clear();
+        int myId;
+        bool online;
+        {
+            std::lock_guard<std::mutex> lock(g_mu);
+            online = g_online, myId = g_myId;
+        }
+        const uint32_t cj = r32(::gtasa::addr::kPlayersPed);
+        if (!online || myId < 0 || !ram() || !inRam(cj))
+            return;
+        const uint32_t p2 = r32(::gtasa::addr::kPlayersPed + 0x1BCu);
+        std::map<uint32_t, const Copy *> copyOf; // entity -> its copy
+        for (const auto &c : g_copies)
+            if (c.second->kind == 0 && c.second->handle && !c.second->released)
+                if (const uint32_t e = pedOf(c.second->handle))
+                    copyOf[e] = c.second.get();
+        walk(::gtasa::addr::kPedPoolPtr, kPedSize, [&](uint32_t ped, uint32_t h) {
+            if (ped == cj || ped == p2 || vehicleOf(ped) || rf(ped + kPedHealth) <= 0.0f || emergencyPed(r16(ped + 0x22u)) || puppet::isPlayerEntity(ped))
+                return;
+            const uint32_t pa = posAddr(ped);
+            Person p{};
+            p.x = rf(pa), p.y = rf(pa + 4), p.z = rf(pa + 8);
+            const float dx = p.x - x, dy = p.y - y, dz = p.z - z;
+            p.d2 = dx * dx + dy * dy + dz * dz;
+            if (p.d2 > radius * radius)
+                return;
+            const float mx = rf(ped + 0x44u), my = rf(ped + 0x48u);
+            p.standing = mx * mx + my * my < 0.0004f; // under 1 m/s
+            p.handle = h;
+            const auto c = copyOf.find(ped);
+            if (c != copyOf.end())
+                p.owner = c->second->owner, p.id = c->second->id, p.own = false;
+            else if (g_ours.count(ped))
+                return; // a copy's driver
+            else
+                p.owner = myId, p.id = (uint16_t)h, p.own = true;
+            out.push_back(p);
+        });
+    }
+
     void install()
     {
         trainer::addFrameCallback(frame);
