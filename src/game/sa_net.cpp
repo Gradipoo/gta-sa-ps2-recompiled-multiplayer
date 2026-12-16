@@ -484,6 +484,7 @@ namespace gtasa::net
         // its count (a new player took the seat, or rejoined) before we noticed it left, so take it as a new session.
         // Receive side only: the packets already carry seq.
         constexpr int32_t kNewSessionGap = 300;
+        constexpr int kSeatSilentMs = 1000;
         bool acceptSeq(bool have, uint32_t seq, uint32_t last)
         {
             if (!have)
@@ -729,8 +730,19 @@ namespace gtasa::net
                 if (h.id >= kMaxPlayers || h.id == g_myId)
                     return;
                 Remote &r = g_remotes[h.id];
+                // Clients are not told when another client leaves, so a seat reused within the 10 s timeout still looks
+                // active, and the new player's seq starts again from 1. A player sends ~30 states a second, so a seat
+                // silent for over a second that then sends an older seq is a new session, not a late packet.
+                const bool silent = Clock::now() - r.heard > std::chrono::milliseconds(kSeatSilentMs);
                 if (!r.active)
                     r.hasState = r.hasCar = false; // a new player in this seat: forget the last one's seq
+                else if (silent && h.type == kState && n == (int)sizeof(StateMsg))
+                {
+                    uint32_t seq;
+                    std::memcpy(&seq, buf + offsetof(StateMsg, seq), sizeof seq);
+                    if (r.hasState && (int32_t)(seq - r.state.seq) <= 0)
+                        r.hasState = r.hasCar = false;
+                }
                 r.active = true;
                 r.heard = Clock::now();
                 if (h.type == kState && n == (int)sizeof(StateMsg) && !acceptState(r, buf))
