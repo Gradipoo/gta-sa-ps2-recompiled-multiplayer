@@ -248,7 +248,7 @@ namespace gtasa::script
                     break;
                 case Arg::Text:
                 {
-                    // [sa] up to 8 characters: the 8-byte label; 9 to 15 (animation names such as "riot_challenge"): the 16-byte text
+                    // [sa] up to 7 characters: the 8-byte label; 8 to 15 (animation names such as "riot_challenge"): the 16-byte text
                     if (a.s.size() > 15) { err = "text longer than 15 characters"; return 0; }
                     const int width = a.s.size() >= 8 ? 16 : 8; // 8 characters fill the 8-byte text with no end mark: those go out as 16 too
                     if (!need(static_cast<uint32_t>(width) + 1)) return 0;
