@@ -10,6 +10,7 @@ and add --guest 47999 --address THIS_COMPUTER:7795. That game is the guest then.
 
 After every case both games must still run, and the two players must see each other where they are. Exits non-zero when not.
 """
+import math
 import os
 import re
 import struct
@@ -130,8 +131,12 @@ class Pair:
     def board(self):
         """the guest walks up to the host's car and presses the button; True when they sit in it"""
         x, y, z = parse_net(self.host.send("net"))["me"][1:4]
-        self.guest.send("trainer tp %f %f %f" % (x + 2.5, y + 1.0, z + 0.3))
-        time.sleep(2)
+        for _ in range(3):
+            self.guest.send("trainer tp %f %f %f" % (x + 2.5, y + 1.0, z + 0.3))
+            time.sleep(2)
+            here = parse_net(self.guest.send("net"))
+            if here and here["me"] and math.dist(here["me"][1:4], (x, y, z)) < 5:  # so close to a bus it can be pushed away
+                break
         self.guest.send("press F 200")
         return waitFor(lambda: self.how(self.guest) == "ride", 4)
 
@@ -182,6 +187,11 @@ def jack(p):
         p.say(p.how(p.host) == "car" and p.vehicle(p.host) == before, "model %d: the host keeps it" % model)
         p.say(waitFor(lambda: p.sees(p.guest, 0) == "car", 8), "model %d: and the guest still sees the host on it" % model)
         p.say(p.how(p.guest) != "car", "model %d: and the guest did not get onto it" % model)  # it did on the bicycle, and died when that went away
+        picture = re.search(r"\bg0=\d+,(\d+)", p.guest.send("net"))
+        p.guest.send("native 036A 1 %s" % picture.group(1))  # the game's own way onto it, when it was not called off in time
+        time.sleep(3)
+        p.say(p.how(p.guest) == "foot" and float(p.status(p.guest, "hp") or 0) > 50, "model %d: put at the wheel by force, the guest stands beside it again" % model)
+        p.say(p.how(p.host) == "car" and waitFor(lambda: p.sees(p.guest, 0) == "car", 8), "model %d: and the host sits there in both games" % model)
         p.home()
 
 

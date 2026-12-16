@@ -384,8 +384,8 @@ namespace gtasa::net
         {
             if (g.body == Body::Car && g.car)
             {
-                if (g.car == g_rideCar)
-                    getOut();
+                if (const uint32_t ped = ownPed(), in = ped ? vehicleOf(ped) : 0; g.car == g_rideCar || (in && in == carOf(g.car)))
+                    g_rideCar = g.car, getOut();
                 for (Ghost &o : g_ghosts) // whoever rides in it goes first
                     if (o.body == Body::Ride && o.car == g.car)
                         removeGhost(o);
@@ -957,7 +957,16 @@ namespace gtasa::net
         void letBe(double now)
         {
             const uint32_t ped = ownPed();
-            if (!ped || now < g_letBeAgain || vehicleOf(ped))
+            if (const uint32_t in = ped ? vehicleOf(ped) : 0)
+            {
+                // On it all the same: the first time, the game still loads the movement and is not called off. Off again, and the picture made anew
+                if (rd32(in + n::kVehDriver) == ped)
+                    for (Ghost &g : g_ghosts)
+                        if (g.body == Body::Car && !g.busy && carOf(g.car) == in)
+                            return removeGhost(g);
+                return;
+            }
+            if (!ped || now < g_letBeAgain)
                 return;
             uint32_t task = taskOf(ped, n::kEnterAsDriverVtbl);
             if (!task)
