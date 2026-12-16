@@ -33,6 +33,9 @@ namespace gtasa::puppet
         constexpr uint32_t kPlayerPedSize = 0x7E0u;        // sizeof(CPlayerPed) as SetupPlayerPed asks for it
         constexpr uint32_t kFnPlayerPedCtor = 0x001A03D0u; // CPlayerPed::CPlayerPed(this, playerIndex)
         constexpr uint32_t kFnWorldAdd = 0x0027DEA0u;      // CWorld::Add(entity)
+        // the game's reset of a player ped when it brings CJ back after dying (traced: the respawn writes m_nPedState = 1 from here,
+        // called by fn_002A1E10 <- fn_002A0410, the game logic update; PC CPlayerPed::SetInitialState): state, collision, flags
+        constexpr uint32_t kFnPlayerSetInitialState = 0x001A0940u;
         // CPlayerPed::ProcessControl (vtable 0x65BDB0, slot 10 after the two GCC 2 header words)
         constexpr uint32_t kFnPlayerProcessControl = 0x001A0CD0u;
         // CWorld::Players[1] (CPlayerInfo, 0x1BC bytes): the constructor points the ped's player data (+0x4B8) at its +4
@@ -50,6 +53,9 @@ namespace gtasa::puppet
         constexpr uint32_t kVehDriver = 0x468u;  // CVehicle::m_pDriver; passengers follow (+0x46C ...)
         constexpr uint32_t kVehColours = ::gtasa::addr::kVehColours, kVehHealth = 0x4C8u;
         constexpr uint32_t kMoveSpeed = 0x44u; // CPhysical::m_vecMoveSpeed (x, y, z floats)
+        // CPed health / max health / armour (sa_aimbar, sa_cleo_memshim: verified), m_nPedState (+0x568: 1 alive, 0x37 after KILL_CHAR, measured)
+        constexpr uint32_t kPedHealth = 0x580u, kPedMaxHealth = 0x584u, kPedArmour = 0x588u, kPedState = 0x568u;
+        constexpr uint32_t kPedStateIdle = 1u, kPedStateDie = 54u, kPedStateDead = 55u;
         constexpr uint32_t kPedPoolSize = 0x810u, kVehPoolSize = 0xA80u; // pool element sizes (sa_trainer_player.inc)
         constexpr uint32_t kPedType = 0x5D8u;
         // weapons: 13 CWeapon slots of 0x1C bytes from +0x5E0 (type first), the current slot byte +0x758 (the constructor clears
@@ -95,6 +101,10 @@ namespace gtasa::puppet
             bool hasTarget = false;
             uint32_t snaps = 0;
             uint32_t sinks = 0; // frames it had sunk more than 1 m under its target and was lifted back
+            // its player's own health and armour (online co-op), and what was done to follow them
+            float th = 0, ta = 0;
+            bool hasHealth = false;
+            uint32_t killAt = 0, reviveAt = 0, kills = 0, revives = 0;
             // its clothes (spike B): a CPedClothesDesc of its own (model keys [10], texture keys [18], fat, muscle), copied
             // from CJ's on the first change. Players[1]'s desc is shared by every puppet, so this is written into it per rebuild
             uint8_t clothes[kClothesDescSize] = {};
@@ -628,6 +638,58 @@ namespace gtasa::puppet
             return p;
         }
 
+        // back up after dying here: health, then the game's own reset of a player ped on respawn (state, collision, flags)
+        void reviveHere(Puppet &p, uint32_t ped)
+        {
+            wf(ped + kPedHealth, p.th);
+            gtasa::trainer::postGuest([ped](uint32_t, uint32_t, int stage) {
+                gtasa::trainer::GuestStep gs;
+                if (stage == 0 && inRam(ped))
+                {
+                    gs.done = false;
+                    gs.addr = kFnPlayerSetInitialState;
+                    gs.a[0] = ped;
+                }
+                return gs;
+            });
+        }
+
+        // its player's health and armour (online co-op), after its update so the game's own damage here never shows: the owner's
+        // game is the one that counts. Alive there and dead here (a hit, a fall): it gets up again. Dead there: the game's death
+        // (KILL_CHAR), once, and it stays down until its player has health again.
+        void followHealth(Puppet &p, uint32_t ped)
+        {
+            if (!p.hasHealth || !inRam(ped))
+                return;
+            const float cur = rf(ped + kPedHealth);
+            const uint32_t state = r32(ped + kPedState);
+            const bool down = cur <= 0.0f || state == kPedStateDie || state == kPedStateDead;
+            if (p.th > 0.0f)
+            {
+                if (down)
+                {
+                    if (g_frame < p.reviveAt)
+                        return;
+                    p.reviveAt = g_frame + 30; // a second, then again if it did not take
+                    ++p.revives;
+                    reviveHere(p, ped);
+                }
+                if (rf(ped + kPedMaxHealth) < p.th)
+                    wf(ped + kPedMaxHealth, p.th);
+                wf(ped + kPedHealth, p.th), wf(ped + kPedArmour, p.ta);
+                p.killAt = 0;
+                return;
+            }
+            wf(ped + kPedArmour, 0.0f);
+            if (down || g_frame < p.killAt)
+                return;
+            p.killAt = g_frame + 60; // KILL_CHAR runs from the script queue: not again for two seconds
+            ++p.kills;
+            wf(ped + kPedHealth, 0.0f);
+            if (const uint32_t h = pedHandle(ped))
+                gtasa::script::call(0x0321, {gtasa::script::Arg::integer((int32_t)h)}, [](const gtasa::script::Result &) {}); // KILL_CHAR
+        }
+
         // CPlayerPed::ProcessControl: a puppet runs with its own CPlayerInfo in Players[1] and its own pad in Pads[1]
         PS2_GUEST_CC void processHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
@@ -701,6 +763,7 @@ namespace gtasa::puppet
                         wf(pa + 8, p->tz), ++p->sinks;
                 }
             }
+            followHealth(*p, ped);
         }
         uint32_t r32(uint32_t a) { return sa_guest::load<uint32_t>(ram(), a, sa_guest::inSpan(a, 4)); }
         float rf(uint32_t a) { return sa_guest::asFloat(r32(a)); }
@@ -965,7 +1028,7 @@ namespace gtasa::puppet
                             c.driverPuppet = (int)i;
                 }
             }
-            st.health = rf(cj + 0x580u);
+            st.health = rf(cj + kPedHealth), st.armour = rf(cj + kPedArmour);
             const uint32_t desc = r32(::gtasa::addr::kPlayersPed + kInfoClothesDesc);
             if (inRam(desc))
                 std::memcpy(st.clothes, rd + desc, kClothesDescSize);
@@ -1041,6 +1104,17 @@ namespace gtasa::puppet
             return;
         Puppet &p = g_puppets[index];
         p.tx = x, p.ty = y, p.tz = z, p.hasTarget = true;
+    }
+
+    void setHealth(int index, float health, float armour)
+    {
+        if (!std::isfinite(health) || !std::isfinite(armour))
+            return;
+        std::lock_guard<std::mutex> lock(g_mu);
+        if (index < 0 || index >= (int)g_puppets.size())
+            return;
+        Puppet &p = g_puppets[index];
+        p.th = std::clamp(health, 0.0f, 1000.0f), p.ta = std::clamp(armour, 0.0f, 1000.0f), p.hasHealth = true;
     }
 
     bool isPlayerEntity(uint32_t ent)
@@ -1229,6 +1303,9 @@ namespace gtasa::puppet
                     std::snprintf(row, sizeof row, " | %zu ped=%08x pos=%.2f,%.2f,%.2f hp=%.0f veh=%08x processed=%u info=%u unwound=%u cut=%u vehswaps=%u sinks=%u", i, ped, rf(p),
                                   rf(p + 4), rf(p + 8), rf(ped + 0x580u), r32(ped + kPedVehicle), g_puppets[i].processed, g_puppets[i].infoRuns,
                                   g_unwound.load(), g_infoCut.load(), g_vehSwaps.load(), g_puppets[i].sinks);
+                    out += row;
+                    std::snprintf(row, sizeof row, " sync=%.0f/%.0f arm=%.0f state=%u kills=%u revives=%u", g_puppets[i].hasHealth ? g_puppets[i].th : -1.0f, g_puppets[i].ta,
+                                  rf(ped + kPedArmour), r32(ped + kPedState), g_puppets[i].kills, g_puppets[i].revives);
                     out += row;
                     const Puppet &q = g_puppets[i];
                     const uint32_t v = vehicleOf(ped), vm = inRam(v) ? r32(v + 0x14u) : 0u;

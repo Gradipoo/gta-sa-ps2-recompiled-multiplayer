@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
@@ -84,12 +85,14 @@ namespace gtasa::net
         {
             Header h;
             uint32_t seq;
-            float x, y, z, cam, health;
+            float x, y, z, cam, health; // health: the player's own (CPed +0x580); its puppets show it
             int16_t lx, ly, rx, ry;
             uint16_t buttons;
-            uint8_t inVehicle, reserved;
+            uint8_t inVehicle;
+            uint8_t armour; // the player's armour (CPed +0x588, 0..255); was a reserved 0 before health sync: same size, still v5
             uint32_t lookVersion;
         };
+        static_assert(sizeof(StateMsg) == 48, "StateMsg is on the wire: its size is part of protocol v5");
         struct CarMsg
         {
             Header h;
@@ -382,6 +385,7 @@ namespace gtasa::net
                 puppet::setInput(r.puppet, in);
                 if (!r.state.inVehicle)
                     puppet::setTarget(r.puppet, r.state.x, r.state.y, r.state.z);
+                puppet::setHealth(r.puppet, r.state.health, (float)r.state.armour);
                 if (r.state.inVehicle && r.hasCar && (int32_t)(r.state.seq - r.car.seq) <= 5)
                 {
                     puppet::NetCar c;
@@ -674,6 +678,7 @@ namespace gtasa::net
                         s.h = header(kState, g_myId);
                         s.seq = ++seq;
                         s.x = me.x, s.y = me.y, s.z = me.z, s.cam = me.in.cam, s.health = me.health;
+                        s.armour = (uint8_t)std::clamp(std::isfinite(me.armour) ? me.armour : 0.0f, 0.0f, 255.0f);
                         s.lx = me.in.lx, s.ly = me.in.ly, s.rx = me.in.rx, s.ry = me.in.ry, s.buttons = me.in.buttons;
                         s.inVehicle = me.inVehicle ? 1 : 0;
                         s.lookVersion = lookVersion(me);
