@@ -24,6 +24,8 @@
 
 #include "game/sa_bugshot.h"
 #include "game/sa_debugcap.h"
+#include "game/sa_crashup.h" // [sa] crash upload: queued and sent at the next start
+#include "game/sa_net.h"     // [sa] the netcode line of a crash report
 #include "platform/share.h"
 #include "game/sa_glyphs.h"
 #include "game/sa_loading.h"
@@ -224,6 +226,7 @@ namespace gtasa::diag
         // the guest faults the runtime reports in its log, picked up by the watchdog thread
         std::atomic<int> g_faultPending{0};
         char g_faultLine[1024];       // the first unhandled one
+        char g_netLine[96] = "not connected"; // [sa] crash reports: netcode role and players, updated by frame()
         char g_lastFaultLine[1024];   // the last one seen (crash.txt of a signal)
         std::atomic<int> g_faultLock{0};
 
@@ -1104,6 +1107,7 @@ namespace gtasa::diag
                      *SA_BUILD_TYPE ? SA_BUILD_TYPE : "-");
             t += "run log: " + (g_logName.empty() ? std::string("(off)") : u8(g_root / "logs" / g_logName)) + "\n";
             t += "safe mode: " + std::string(safeMode() ? "on" : "off") + "\n";
+            t += std::string("netcode: ") + g_netLine + "\n";
             if (!trigger.empty())
                 t += "\nwhat happened:\n  " + trigger + "\n";
             if (g_runtime)
@@ -1904,6 +1908,7 @@ namespace gtasa::diag
         }
         pruneLogs();
         pruneBundles();
+        crashup::start(); // [sa] the last runs' crash bundles: scrubbed, queued and sent in the background (sa_crashup.h)
         g_logName = "game-" + sa_clock::localStamp("%Y%m%d-%H%M%S") + ".log";
         for (int n = 2; fs::exists(g_root / "logs" / g_logName, ec); ++n)
             g_logName = "game-" + sa_clock::localStamp("%Y%m%d-%H%M%S") + "_" + std::to_string(n) + ".log";
@@ -1980,6 +1985,12 @@ namespace gtasa::diag
             }
         });
         std::thread(watchdogLoop).detach();
+        // [sa] test only (off unless set): SA_CRASH_TEST=<s> crashes the game thread <s> seconds after ready(), like "report crashtest"
+        if (const auto s = sa_env::optInt("SA_CRASH_TEST"); s && *s > 0)
+            std::thread([n = *s] {
+                std::this_thread::sleep_for(std::chrono::seconds(n));
+                g_crashReq = 1;
+            }).detach();
 
         // report [log N | safenext 0|1 | page 0|1 | bundle | error NAME MSG | limit N] -> the health table and run state
         ps2control::addCommand("report", [](const std::string &args, ps2control::Reply reply) {
@@ -2163,6 +2174,15 @@ namespace gtasa::diag
 
     void frame()
     {
+        static int netEvery = 0;
+        if (++netEvery >= 30) // [sa] about twice a second: what a crash report says about the netcode
+        {
+            netEvery = 0;
+            const net::Status st = net::status();
+            std::snprintf(g_netLine, sizeof g_netLine, "%s, %d player(s)",
+                          !st.running ? "not connected" : st.hosting ? "host" : st.joined ? "joiner" : "joining",
+                          st.running ? st.others + 1 : 1);
+        }
         std::vector<std::string> toasts;
         {
             std::lock_guard<std::mutex> lock(g_toastMutex);
@@ -2266,6 +2286,7 @@ namespace gtasa::diag
                     "Save a report if the game stops showing frames for this long.",
                     {{"Off", 0}, {"8 s", 8}, {"15 s", 15}, {"30 s", 30}}, 8, "SA_FREEZE_S",
                     [](int v) { g_freezeS.store(std::max(0, v)); });
+        crashup::registerSettings(); // [sa] Send crash reports (diag.crash_upload)
     }
 
     // ---- the fatal signal (async-signal-safe) ----------------------------------------------------------------
@@ -2331,6 +2352,9 @@ namespace gtasa::diag
         b.put(g_logPathC);
         b.ch('\n');
         b.put(g_headerTop.c_str()); // built at start, never changed after ready()
+        b.put("netcode: ");
+        b.put(g_netLine);
+        b.ch('\n');
         if (g_runtime)
         {
             b.put("\nguest (the EE's last dispatch): pc=");

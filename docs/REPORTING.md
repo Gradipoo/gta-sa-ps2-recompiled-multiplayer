@@ -115,6 +115,12 @@ timing, CLEO / Lua / mods, settings, environment, the plugin table) and, when th
 frames the bug capture kept (`frame_*.png`, `frames.txt`). Freeze and guest-fault reports also list the EE threads
 (status, PC, RA, stack).
 
+The next start sends a short scrubbed copy of each new folder to the project (System > Advanced > Reports > Send crash
+reports, `diag.crash_upload`, `SA_CRASH_UPLOAD=0` turns it off; what is in it: docs/PRIVACY.md). The copy waits in
+`crashes/upload/` until it is sent (3 at most). `SA_CRASH_UPLOAD_URL` sends elsewhere; an endpoint that wants a key gets
+it from `SA_CRASH_UPLOAD_KEY` or a `crash_upload.key` file next to `sa.ini`, never from the build. Test runs:
+`SA_CRASH_TEST=<s>` crashes the game thread `<s>` seconds after the start (off unless set).
+
 The next start says `the last run ended abnormally: <folder>` in the log and as a popup, and offers safe mode (below).
 A run that was killed or lost power is reported the same way, without a folder.
 
