@@ -27,7 +27,6 @@
 #define SA_CRASHUP_POSIX 1
 #include <fcntl.h>
 #include <spawn.h>
-#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 extern char **environ;
@@ -284,7 +283,6 @@ namespace gtasa::crashup
 
         void run(fs::path root, std::string url, std::string key)
         {
-            ::setpriority(PRIO_PROCESS, 0, 10); // best effort; this thread only on Linux
             std::this_thread::sleep_for(std::chrono::seconds(5));
             const fs::path crashes = root / "crashes", queue = crashes / "upload";
             std::error_code ec;
