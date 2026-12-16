@@ -1,7 +1,7 @@
 """Shared paths for the multiplayer harness (tools/mp). Everything is relative to the repository this folder lives in.
 
   repo:  $MP_REPO, else the repository root (two folders up from tools/mp)
-  exe:   $MP_EXE, else REPO/build/sa
+  exe:   $MP_EXE, else REPO/build/sa. An MP_EXE outside this checkout is refused unless MP_EXE_ALLOW_FOREIGN=1
   iso:   $SA_ISO, else iso= in REPO/build/sa.ini, else iso= in REPO/sa.ini
   runs:  $MP_RUNS, else tools/mp/runs (git-ignored)
   ports: $MP_PORT_OFFSET added to every control / net port, so two checkouts can be told apart if ever needed (default 0)
@@ -17,8 +17,27 @@ def repo():
     return os.path.abspath(os.environ.get("MP_REPO") or REPO_ROOT)
 
 
+_exe_printed = False
+
+
 def exe(r=None):
-    return os.environ.get("MP_EXE") or os.path.join(r or repo(), "build", "sa")
+    """The game binary: REPO/build/sa of the checkout this harness lives in, unless MP_EXE names another.
+    An MP_EXE outside that checkout is refused (it once made a worktree's probes silently test another
+    worktree's build), unless MP_EXE_ALLOW_FOREIGN=1. Prints the path once, so every run's output shows it."""
+    global _exe_printed
+    env = os.environ.get("MP_EXE")
+    path = os.path.abspath(env) if env else os.path.join(r or repo(), "build", "sa")
+    if env:
+        root = os.path.realpath(REPO_ROOT)
+        real = os.path.realpath(path)
+        if not (real == root or real.startswith(root + os.sep)) and os.environ.get("MP_EXE_ALLOW_FOREIGN") != "1":
+            raise SystemExit("error: MP_EXE=%s is outside this checkout (%s); unset it to test this checkout's build/sa, "
+                             "or set MP_EXE_ALLOW_FOREIGN=1 to use it on purpose" % (path, root))
+    if not _exe_printed:
+        _exe_printed = True
+        import sys
+        print("exe:", path, "(MP_EXE)" if env else "(this checkout)", flush=True)
+    return path
 
 
 def iso(r=None):
