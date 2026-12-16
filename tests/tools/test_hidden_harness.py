@@ -19,6 +19,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(REPO, "tools"))
 import gamectl  # noqa: E402
+import test_budget  # noqa: E402
+
+test_budget._asked = True  # the stand-in game is no test game: the day's test minutes neither stop these tests nor count them
 import headless  # noqa: E402
 
 # the stand-in game: records argv / cwd / environment in started.json, answers `ping` and `perf`, exits on `quit`

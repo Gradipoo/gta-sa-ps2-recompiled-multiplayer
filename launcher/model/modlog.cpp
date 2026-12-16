@@ -66,6 +66,8 @@ namespace launcher::modlog
         static const char *words[] = {"[mods", "mod ", "mods:", "cleo", "lua", "script", "fault", "crash", "freeze", "hang",
                                       "fatal", "error", "fail", "exception", "signal", "abort", "assert", "watchdog", "[quit]",
                                       "txd", "overflow", "out of memory", "refused", "not found", "missing", "[boot", "[disc"};
+        if (line.find("[diag] earlier") != std::string::npos) // the game repeats an earlier run's crash: not this run's
+            return false;
         const std::string l = core::lowerAscii(line);
         for (const char *w : words)
             if (l.find(w) != std::string::npos)

@@ -67,6 +67,10 @@ namespace gtasa::diag
     // src/debug/crash.cpp, inside the fatal-signal / abort handler: async-signal-safe (no allocation, no locks taken,
     // write(2) only). Writes the crash bundle.
     void onFatalSignal(int sig, const void *hostPc, const void *faultAddress);
+    // [sa] Windows: the same from the exception filter / abort / terminate. Makes crashes/crash-<time>_exception/crash.txt and names it in
+    // the marker; crashLine adds a line (the host stack as it is walked). No allocation, no CRT stream. Elsewhere both do nothing.
+    void onFatalException(const char *what, unsigned long code, const void *hostPc, const void *faultAddress);
+    void crashLine(const char *line);
 
     namespace health
     {

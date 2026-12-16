@@ -7,6 +7,7 @@
 
 #include "game/sa_diag.h" // [sa] the crash report folder (docs/REPORTING.md)
 
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <csignal>
@@ -50,6 +51,18 @@ namespace gtasa
         }
 
 #if defined(_WIN32)
+        // [sa] one line of the report: the crash folder's crash.txt first, then stderr (whose lock another thread may hold)
+        void crashReport(const char *format, ...)
+        {
+            static char line[1024]; // static: a stack overflow leaves little stack
+            va_list args;
+            va_start(args, format);
+            std::vsnprintf(line, sizeof(line), format, args);
+            va_end(args);
+            gtasa::diag::crashLine(line);
+            std::fputs(line, stderr);
+        }
+
         void printStack(CONTEXT *context)
         {
             HANDLE process = GetCurrentProcess();
@@ -81,7 +94,7 @@ namespace gtasa
                 DWORD lineDisp = 0;
                 const bool haveSym = symFromAddr(process, frame.AddrPC.Offset, &disp, sym);
                 const bool haveLine = SymGetLineFromAddr64(process, frame.AddrPC.Offset, &lineDisp, &line);
-                std::fprintf(stderr, "[crash]   #%02d %016llx %s+0x%llx %s:%lu\n", i,
+                crashReport("[crash]   #%02d %016llx %s+0x%llx %s:%lu\n", i,
                              static_cast<unsigned long long>(frame.AddrPC.Offset), haveSym ? sym->Name : "?",
                              static_cast<unsigned long long>(disp), haveLine ? line.FileName : "",
                              haveLine ? line.LineNumber : 0ul);
@@ -113,7 +126,8 @@ namespace gtasa
         void onInvalidParameter(const wchar_t *expression, const wchar_t *function, const wchar_t *file, unsigned int line,
                                 uintptr_t)
         {
-            std::fprintf(stderr, "[crash] CRT invalid parameter (%ls in %ls at %ls:%u)\n", expression ? expression : L"?",
+            gtasa::diag::onFatalException("CRT invalid parameter", 0, nullptr, nullptr); // [sa] crashes/crash-<time>/ first
+            crashReport("[crash] CRT invalid parameter (%ls in %ls at %ls:%u)\n", expression ? expression : L"?",
                          function ? function : L"?", file ? file : L"?", line);
             printStack(nullptr);
             crashExit(3);
@@ -121,8 +135,11 @@ namespace gtasa
 
         LONG WINAPI onUnhandled(EXCEPTION_POINTERS *info)
         {
-            std::fprintf(stderr, "[crash] unhandled exception 0x%08lx at %p\n", info->ExceptionRecord->ExceptionCode,
-                         info->ExceptionRecord->ExceptionAddress);
+            const EXCEPTION_RECORD &e = *info->ExceptionRecord;
+            const bool access = e.ExceptionCode == EXCEPTION_ACCESS_VIOLATION && e.NumberParameters >= 2;
+            gtasa::diag::onFatalException("unhandled exception", e.ExceptionCode, e.ExceptionAddress, // [sa] crashes/crash-<time>/ first
+                                          access ? reinterpret_cast<const void *>(e.ExceptionInformation[1]) : nullptr);
+            crashReport("[crash] unhandled exception 0x%08lx at %p\n", e.ExceptionCode, e.ExceptionAddress);
             printStack(info->ContextRecord);
             return EXCEPTION_CONTINUE_SEARCH;
         }
@@ -239,6 +256,8 @@ namespace gtasa
         {
 #if SA_CRASH_POSIX
             gtasa::diag::onFatalSignal(0, nullptr, nullptr); // [sa] crash report folder
+#elif defined(_WIN32)
+            gtasa::diag::onFatalException("std::terminate", 0, nullptr, nullptr);
 #endif
             std::fprintf(stderr, "[crash] std::terminate");
             if (auto ep = std::current_exception())
@@ -267,6 +286,8 @@ namespace gtasa
         {
 #if SA_CRASH_POSIX
             gtasa::diag::onFatalSignal(SIGABRT, nullptr, nullptr); // [sa] crash report folder
+#elif defined(_WIN32)
+            gtasa::diag::onFatalException("abort()", 0, nullptr, nullptr);
 #endif
             std::fprintf(stderr, "[crash] abort()\n");
 #if defined(_WIN32) || SA_CRASH_POSIX

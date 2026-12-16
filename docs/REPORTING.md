@@ -112,7 +112,8 @@ A folder in `crashes/` is written when:
 
 - the game crashes (SIGSEGV, SIGBUS, SIGILL, SIGFPE, abort, an uncaught C++ exception): `crash.txt` has the signal,
   the host stack, the guest's last PC / RA, the last guest fault the runtime reported and the plugin table. The folder
-  name ends in `_signal`;
+  name ends in `_signal` (Windows: `_exception`, with `crash.txt` alone: the exception, the host stack, the guest's last PC / RA and
+  the log's head);
 - the runtime reports a guest fault: a branch to an address with no code (`[guest-branch:missing-target]`: registers,
   the last calls and the stack slots are in that line), or the game's main thread ending (`[ee] thread 1 -> dormant`);
 - the game thread makes no new game frame for 8 seconds outside a loading screen (System > Advanced > Reports > Freeze report after:
@@ -130,6 +131,9 @@ frames the bug capture kept (`frame_*.png`, `frames.txt`). Freeze and guest-faul
 
 The next start says `the last run ended abnormally: <folder>` in the log and as a popup, and offers safe mode (below).
 A run that was killed or lost power is reported the same way, without a folder.
+
+For three days after a crash or freeze every start also repeats its main lines in the log (`[diag] earlier crash, not this run: ...`, then
+`[diag] earlier: ...`), so a report made after starting the game again still says what happened. `SA_LAST_CRASH=0` turns that off.
 
 ## The plugin health table
 

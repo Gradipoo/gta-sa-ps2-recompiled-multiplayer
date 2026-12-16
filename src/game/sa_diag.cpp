@@ -62,10 +62,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <cwchar>
 #include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -363,6 +365,11 @@ namespace gtasa::diag
         std::string g_headerTop;      // build / platform / environment (startRunLog)
         std::string g_lastRun;        // "" = ended normally (or the first run)
         std::string g_gpu;            // from the renderer's line
+#if defined(_WIN32)
+        wchar_t g_crashesW[1024];     // for the exception filter, like the two above
+        wchar_t g_markerW[1024];
+        HANDLE g_crashFile = INVALID_HANDLE_VALUE;
+#endif
         std::atomic<bool> g_fileWanted{false}, g_headerDone{false}, g_stopWriter{false};
         std::atomic<bool> g_writerBusy{false};
         std::thread g_writer;
@@ -1056,6 +1063,48 @@ namespace gtasa::diag
             for (int i = 0; i < 100 && !done->load(); ++i)
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
             return done->load() ? *result : "  (the scheduler did not answer in 1 s: a thread holds it)\n";
+        }
+
+        // [sa] The newest crash or freeze of the last days, as a few lines of this run's log: a player who starts the game again before
+        // making a report (RecompLauncher sends one session's output) still sends what happened. SA_LAST_CRASH=0: off.
+        void printEarlierCrash()
+        {
+            if (sa_env::off("SA_LAST_CRASH"))
+                return;
+            std::error_code ec;
+            fs::path newest;
+            fs::file_time_type when{};
+            for (const auto &e : fs::directory_iterator(g_root / "crashes", ec))
+            {
+                const fs::path file = e.path() / "crash.txt";
+                std::error_code fileEc;
+                const auto t = fs::last_write_time(file, fileEc);
+                if (fileEc || (!newest.empty() && t <= when))
+                    continue;
+                std::ifstream in(file, std::ios::binary);
+                std::string first;
+                std::getline(in, first);
+                if (first.find(" - report") == std::string::npos) // a report the player asked for is no crash
+                    newest = file, when = t;
+            }
+            if (newest.empty() || fs::file_time_type::clock::now() - when > std::chrono::hours(24 * 3))
+                return;
+            std::fprintf(stderr, "[diag] earlier crash, not this run: %s\n", u8(newest.parent_path().filename()).c_str());
+            static const char *const keep[] = {"GTA SA PS2 recompilation - ", "signal:", "exception:", "host pc:", "thread:", "time", "build:",
+                                               "guest", "  #", "[crash]", "  game thread stopped", "  ["};
+            std::ifstream in(newest, std::ios::binary);
+            std::string l;
+            for (int lines = 0; lines < 30 && std::getline(in, l);)
+            {
+                while (!l.empty() && (l.back() == '\r' || l.back() == ' '))
+                    l.pop_back();
+                if (std::none_of(std::begin(keep), std::end(keep), [&](const char *k) { return l.rfind(k, 0) == 0; }))
+                    continue;
+                if (l.rfind("[crash]", 0) == 0) // the launcher and the tools read that tag as a crash of this run
+                    l.erase(0, 7);
+                std::fprintf(stderr, "[diag] earlier: %.220s\n", l.c_str());
+                ++lines;
+            }
         }
 
         fs::path newCrashDir()
@@ -1904,6 +1953,11 @@ namespace gtasa::diag
             g_lastRun = !crash.empty() ? crash : "no report was written (killed, power cut or a hang); its log: " + (log.empty() ? "?" : log);
             std::fprintf(stderr, "[diag] the last run ended abnormally: %s\n", g_lastRun.c_str());
         }
+#if defined(_WIN32)
+        std::swprintf(g_crashesW, std::size(g_crashesW), L"%ls", (g_root / "crashes").wstring().c_str());
+        std::swprintf(g_markerW, std::size(g_markerW), L"%ls", (g_root / "logs" / ".running").wstring().c_str());
+#endif
+        printEarlierCrash();
         pruneLogs();
         pruneBundles();
         g_logName = "game-" + sa_clock::localStamp("%Y%m%d-%H%M%S") + ".log";
@@ -2480,6 +2534,74 @@ namespace gtasa::diag
             writeAll(g_logFd.load(), m.p, m.n);
 #else
         (void)sig;
+        (void)hostPc;
+        (void)faultAddress;
+#endif
+    }
+
+    void crashLine(const char *line)
+    {
+#if defined(_WIN32)
+        DWORD written = 0;
+        if (g_crashFile != INVALID_HANDLE_VALUE)
+            WriteFile(g_crashFile, line, static_cast<DWORD>(std::strlen(line)), &written, nullptr);
+#else
+        (void)line;
+#endif
+    }
+
+    void onFatalException(const char *what, unsigned long code, const void *hostPc, const void *faultAddress)
+    {
+#if defined(_WIN32)
+        static volatile LONG entered = 0;
+        if (!g_bundleReady.load() || InterlockedExchange(&entered, 1))
+            return;
+        g_crashing = true;
+        SYSTEMTIME t{};
+        GetLocalTime(&t);
+        // static: a stack overflow leaves little stack
+        static wchar_t dir[1100], path[1200];
+        static char text[2048], dirU8[2200];
+        std::swprintf(dir, std::size(dir), L"%ls\\crash-%04u%02u%02u-%02u%02u%02u_exception", g_crashesW, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+        CreateDirectoryW(g_crashesW, nullptr);
+        CreateDirectoryW(dir, nullptr);
+        std::swprintf(path, std::size(path), L"%ls\\crash.txt", dir);
+        g_crashFile = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (g_crashFile == INVALID_HANDLE_VALUE)
+            return;
+        std::snprintf(text, sizeof(text),
+                      "GTA SA PS2 recompilation - crash\nexception: %s 0x%08lx\nhost pc: %p, address: %p\nthread: %lu\n"
+                      "time: %04u-%02u-%02u %02u:%02u:%02u (%lld s after the start)\n",
+                      what, code, hostPc, faultAddress, GetCurrentThreadId(), t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond,
+                      static_cast<long long>(nowMs() / 1000));
+        crashLine(text);
+        if (g_runtime)
+        {
+            std::snprintf(text, sizeof(text), "guest (the EE's last dispatch): pc=0x%08x ra=0x%08x\n", g_runtime->m_debugPc.load(), g_runtime->m_debugRa.load());
+            crashLine(text);
+        }
+        if (g_lastFaultLine[0])
+        {
+            crashLine("last guest fault the runtime reported (registers, call chain):\n  ");
+            crashLine(g_lastFaultLine);
+            crashLine("\n");
+        }
+        // the marker names the folder for the next start
+        WideCharToMultiByte(CP_UTF8, 0, dir, -1, dirU8, sizeof(dirU8), nullptr, nullptr);
+        const HANDLE marker = CreateFileW(g_markerW, FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (marker != INVALID_HANDLE_VALUE)
+        {
+            DWORD written = 0;
+            std::snprintf(text, sizeof(text), "crash=%s\n", dirU8);
+            WriteFile(marker, text, static_cast<DWORD>(std::strlen(text)), &written, nullptr);
+            CloseHandle(marker);
+        }
+        crashLine("\n");
+        crashLine(g_headerTop.c_str()); // built at start, never changed after ready()
+        crashLine("\nhost stack:\n"); // crash.cpp adds it
+#else
+        (void)what;
+        (void)code;
         (void)hostPc;
         (void)faultAddress;
 #endif
