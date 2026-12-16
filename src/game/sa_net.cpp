@@ -461,6 +461,17 @@ namespace gtasa::net
             return on;
         }
 
+        // test only: SA_NET_TEST_DROP_BYE=1 makes a leaving client not send its bye, as if that packet was lost, so the
+        // host still thinks the seat is taken when the player joins again. Off unless set to exactly 1.
+        bool testDropBye()
+        {
+            static const bool on = [] {
+                const char *v = std::getenv("SA_NET_TEST_DROP_BYE");
+                return v && !std::strcmp(v, "1");
+            }();
+            return on;
+        }
+
         // test only: with SA_NET_TEST_REORDER=1, count State packets applied although their seq is older than the
         // last one applied for that player (wraparound-safe). Each is a stale state the puppet is moved to: a snapback.
         // Logs a running count. Does nothing when the switch is off.
@@ -973,7 +984,7 @@ namespace gtasa::net
                         if (g_remotes[id].active)
                             sendTo(&bye, sizeof bye, g_remotes[id].addr);
                 }
-                else
+                else if (!testDropBye())
                     sendTo(&bye, sizeof bye, g_hostAddr);
             }
             g_run.store(false);
