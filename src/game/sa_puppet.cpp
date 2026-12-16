@@ -49,6 +49,7 @@ namespace gtasa::puppet
         constexpr uint32_t kPedFlags = 0x4A4u, kPedInVehicle = 0x100u; // CPed flag word: bInVehicle
         constexpr uint32_t kVehDriver = 0x468u;  // CVehicle::m_pDriver; passengers follow (+0x46C ...)
         constexpr uint32_t kVehColours = ::gtasa::addr::kVehColours, kVehHealth = 0x4C8u;
+        constexpr uint32_t kMoveSpeed = 0x44u; // CPhysical::m_vecMoveSpeed (x, y, z floats)
         constexpr uint32_t kPedPoolSize = 0x810u, kVehPoolSize = 0xA80u; // pool element sizes (sa_trainer_player.inc)
         constexpr uint32_t kPedType = 0x5D8u;
         // weapons: 13 CWeapon slots of 0x1C bytes from +0x5E0 (type first), the current slot byte +0x758 (the constructor clears
@@ -93,6 +94,7 @@ namespace gtasa::puppet
             float tx = 0, ty = 0, tz = 0;
             bool hasTarget = false;
             uint32_t snaps = 0;
+            uint32_t sinks = 0; // frames it had sunk more than 1 m under its target and was lifted back
             // its clothes (spike B): a CPedClothesDesc of its own (model keys [10], texture keys [18], fat, muscle), copied
             // from CJ's on the first change. Players[1]'s desc is shared by every puppet, so this is written into it per rebuild
             uint8_t clothes[kClothesDescSize] = {};
@@ -679,10 +681,25 @@ namespace gtasa::puppet
                 const uint32_t pa = posAddr(ped);
                 const float dx = p->tx - rf(pa), dy = p->ty - rf(pa + 4), dz = p->tz - rf(pa + 8);
                 const float d2 = dx * dx + dy * dy + dz * dz;
+                // where no world collision is loaded near the puppet (its player far off, or this machine in a cutscene) the
+                // game lets it fall: it sinks under its target and its fall speed builds up to terminal. Carried into a snap or
+                // onto ground that streams in later, that speed lands as a lethal fall (fn_001958B0, weapon 54) and the puppet
+                // lies dead while its player is fine. Its height comes from its player: never let it sink under the target,
+                // and a snap starts it at rest.
                 if (d2 > 9.0f)
+                {
                     wf(pa, p->tx), wf(pa + 4, p->ty), wf(pa + 8, p->tz), ++p->snaps;
-                else if (d2 > 0.04f)
-                    wf(pa, rf(pa) + 0.1f * dx), wf(pa + 4, rf(pa + 4) + 0.1f * dy);
+                    wf(ped + kMoveSpeed, 0.0f), wf(ped + kMoveSpeed + 4, 0.0f), wf(ped + kMoveSpeed + 8, 0.0f);
+                }
+                else
+                {
+                    if (d2 > 0.04f)
+                        wf(pa, rf(pa) + 0.1f * dx), wf(pa + 4, rf(pa + 4) + 0.1f * dy);
+                    if (dz > 0.25f && rf(ped + kMoveSpeed + 8) < 0.0f) // under its player: it is not falling, whatever it stands on here
+                        wf(ped + kMoveSpeed + 8, 0.0f);
+                    if (dz > 1.0f)
+                        wf(pa + 8, p->tz), ++p->sinks;
+                }
             }
         }
         uint32_t r32(uint32_t a) { return sa_guest::load<uint32_t>(ram(), a, sa_guest::inSpan(a, 4)); }
@@ -1209,9 +1226,9 @@ namespace gtasa::puppet
                 {
                     const uint32_t ped = g_puppets[i].ped, p = posAddr(ped);
                     char row[320];
-                    std::snprintf(row, sizeof row, " | %zu ped=%08x pos=%.2f,%.2f,%.2f hp=%.0f veh=%08x processed=%u info=%u unwound=%u cut=%u vehswaps=%u", i, ped, rf(p),
+                    std::snprintf(row, sizeof row, " | %zu ped=%08x pos=%.2f,%.2f,%.2f hp=%.0f veh=%08x processed=%u info=%u unwound=%u cut=%u vehswaps=%u sinks=%u", i, ped, rf(p),
                                   rf(p + 4), rf(p + 8), rf(ped + 0x580u), r32(ped + kPedVehicle), g_puppets[i].processed, g_puppets[i].infoRuns,
-                                  g_unwound.load(), g_infoCut.load(), g_vehSwaps.load());
+                                  g_unwound.load(), g_infoCut.load(), g_vehSwaps.load(), g_puppets[i].sinks);
                     out += row;
                     const Puppet &q = g_puppets[i];
                     const uint32_t v = vehicleOf(ped), vm = inRam(v) ? r32(v + 0x14u) : 0u;
