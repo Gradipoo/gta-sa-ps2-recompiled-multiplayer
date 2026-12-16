@@ -277,6 +277,7 @@ namespace gtasa::addr
     constexpr uint32_t kFnFontGetNumberLines = 0x002A6FD0u; // CFont::GetNumberLines(x, y, text) (sa_glyphs.cpp)
     constexpr uint32_t kFnFontProcessString = 0x002A6FF0u;  // the CFont line processor (print, text in a1, x, y) (sa_glyphs.cpp)
     constexpr uint32_t kFnFontGetTextRect = 0x002A7720u;    // CFont::GetTextRect(rect *, x, y, text in a1) (sa_glyphs.cpp)
+    constexpr uint32_t kFontScaleX = 0x007C2314u; // CFont's details of the text drawn next: colour at 0x7C2310, then the scale (x, y). guestfn: .data / .bss; disassembly 2026-12-16 (0x2A66A0)
     constexpr uint32_t kFnFontGetStringWidth = 0x002A78A0u; // CFont::GetStringWidth. CONFIRMED SA_TEXT_PROMPTS_ADDRESSES.md:22
     // ---- end cleanup4 block ----
     // CPhysical proof bits (byte +0x42 of a ped / vehicle / object; the PC layout's physicalFlags bits 18-23): bullet 0x04, fire

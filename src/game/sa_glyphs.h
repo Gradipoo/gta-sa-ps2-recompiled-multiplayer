@@ -5,7 +5,8 @@
 // sprites from the ps2btns dictionary. When the prompts are not PlayStation's, the font's string entry points (PrintString,
 // GetNumberLines, GetTextRect, GetStringWidth, the line processor) get a copy of the string with those tokens written as
 // the active device's names ("(A)", "(LB)", "(Shift)", the player's own key bindings), so the help box, its line breaks
-// and its size are measured on the same text as is drawn. The D-pad keeps its arrows (the arrow keys are the D-pad).
+// and its size are measured on the same text as is drawn. A prompt that is one button alone (the lesson screens of the driving,
+// flying, bike and boat schools) is drawn smaller, and the word right of it moves aside: the name is wider than the symbol. The D-pad keeps its arrows (the arrow keys are the D-pad).
 //
 // Device: the setting controls.prompts (Keyboard & mouse page): Auto (the last used: keyboard / mouse, the gamepad and
 // its maker from SDL, or the on-screen touch controls), PlayStation, Xbox, Nintendo, Keyboard & mouse, Touch controls.

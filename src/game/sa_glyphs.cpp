@@ -297,6 +297,60 @@ namespace gtasa::glyphs
             g_rewritten.fetch_add(1, std::memory_order_relaxed);
         }
 
+        // A prompt that is one button and nothing else ("~X~": the lesson screens of the driving, flying, bike and boat schools) stands
+        // in a gap as wide as the symbol, and its word is a text of its own right of it. A key's name is drawn smaller there, and the
+        // word moves right by what the name takes more. The word can be drawn before the button, so the gap is the one of a frame ago.
+        struct Gap
+        {
+            float x = 0.0f, y = 0.0f, shift = 0.0f;
+            uint64_t frame = 0;
+        };
+        Gap g_gaps[4];
+        uint32_t g_nextGap = 0;
+        std::atomic<uint64_t> g_frame{4};
+        constexpr float kGapWidth = 48.0f, kGapLine = 6.0f, kGapScale = 0.5f; // in the script's 640 x 448 screen
+
+        bool loneButton(const uint8_t *rdram, uint32_t ptr, Button &b)
+        {
+            ptr &= 0x1FFFFFFFu;
+            if (ptr == 0u || ptr + 4u > PS2_RAM_SIZE)
+                return false;
+            const char *s = reinterpret_cast<const char *>(rdram + ptr);
+            return s[0] == '~' && s[1] && s[2] == '~' && !s[3] && tokenButton(s[1], b) && !isDpad(b);
+        }
+
+        PS2_GUEST_CC void printHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const Device d = active();
+            Button b;
+            if (!g_on.load(std::memory_order_relaxed) || d == Device::PlayStation || d == Device::Touch)
+                return g_origPrint(rdram, ctx, runtime);
+            const uint64_t now = g_frame.load(std::memory_order_relaxed);
+            if (!loneButton(rdram, GPR_U32(ctx, 4), b) || name(b, d).empty())
+            {
+                for (const Gap &g : g_gaps)
+                    if (g.frame + 3 >= now && ctx->f[12] > g.x && ctx->f[12] < g.x + kGapWidth && std::fabs(ctx->f[13] - g.y) < kGapLine)
+                    {
+                        ctx->f[12] += g.shift;
+                        break;
+                    }
+                rewriteArg(rdram, ctx, runtime, 4);
+                return g_origPrint(rdram, ctx, runtime);
+            }
+            float scale[2], small[2];
+            std::memcpy(scale, rdram + addr::kFontScaleX, sizeof(scale));
+            small[0] = scale[0] * kGapScale, small[1] = scale[1];
+            const float wide = static_cast<float>(name(b, d).size() + 2) * scale[0] * kGapScale * 20.0f;
+            g_gaps[g_nextGap++ % 4u] = {ctx->f[12], ctx->f[13], std::max(0.0f, wide - 26.0f), now};
+            std::memcpy(rdram + addr::kFontScaleX, small, sizeof(small));
+            rewriteArg(rdram, ctx, runtime, 4);
+            const uint32_t ra = GPR_U32(ctx, 31);
+            g_origPrint(rdram, ctx, runtime); // leaves by a tail jump to the line processor: run on until that is done too
+            if (ctx->pc != ra && !sa_hook::finishGuestCall(ra, rdram, ctx, runtime))
+                return; // cut short: the next text sets its own scale
+            std::memcpy(rdram + addr::kFontScaleX, scale, sizeof(scale));
+        }
+
         template <PS2Runtime::RecompiledFunction *Orig, int Reg>
         PS2_GUEST_CC void fontHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
@@ -397,6 +451,7 @@ namespace gtasa::glyphs
 
     void frame()
     {
+        g_frame.fetch_add(1, std::memory_order_relaxed);
         const float mouse = platform::takeRealMouseActivity(); // every frame: drains what this frame's events added
         // A controller plugged in (or taken out) and a touch screen with no press yet are a device change too: the
         // prompts must not wait for the first button press to stop naming keys. The count is real controllers only
@@ -508,7 +563,7 @@ namespace gtasa::glyphs
             std::fprintf(stderr, "[sa-glyphs] SA_GLYPHS=0: PS2 button symbols\n");
             return;
         }
-        bool ok = sa_hook::replace(runtime, kFnPrintString, &fontHook<&g_origPrint, 4>, g_origPrint, "glyphs");
+        bool ok = sa_hook::replace(runtime, kFnPrintString, &printHook, g_origPrint, "glyphs");
         ok = sa_hook::replace(runtime, kFnGetNumberLines, &fontHook<&g_origLines, 4>, g_origLines, "glyphs") && ok;
         ok = sa_hook::replace(runtime, kFnProcessString, &fontHook<&g_origProcess, 5>, g_origProcess, "glyphs") && ok;
         ok = sa_hook::replace(runtime, kFnGetTextRect, &fontHook<&g_origRect, 5>, g_origRect, "glyphs") && ok;
