@@ -174,6 +174,7 @@ namespace gtasa::puppet
         // CPlayerInfo::Process: after player 1's, each puppet's with its own info and pad in the player 2 slots, on a copy of the
         // context below the stack pointer (as sa_population's line-of-sight test), checkpoints deferred
         std::atomic<uint32_t> g_infoCut{0};
+        std::atomic<uint32_t> g_infoUnfinished{0}, g_infoFinished{0};
         PS2_GUEST_CC void infoHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const uint32_t info = GPR_U32(ctx, 4) & sa_guest::kKsegMask;
@@ -181,6 +182,24 @@ namespace gtasa::puppet
             g_origInfo(rdram, ctx, runtime);
             if (info != ::gtasa::addr::kPlayersPed || g_checkpointUnwind)
                 return;
+            // TREEFLICK (sa_hook::finishGuestCall): player 1's Process can come back here before it has finished (pc inside a
+            // callee, e.g. 0x18DB14 at sp 0x0FFFFCA0) with its frames below entry.sp still live. The puppets' runs below would
+            // overwrite them (its saved ra -> 0, a jump to 0 once the scheduler resumes it: the main thread goes dormant), so it
+            // runs on to its end first; cut short, the scheduler finishes it and the puppets wait for the next frame.
+            const uint32_t entryRa = getRegU32(&entry, 31);
+            if (ctx->pc != entryRa)
+            {
+                const uint32_t n = g_infoUnfinished.fetch_add(1, std::memory_order_relaxed) + 1;
+                std::fprintf(stderr, "[puppet] CPlayerInfo::Process returned unfinished (pc=0x%08x sp=0x%08x, #%u): finishing it before the puppets\n",
+                             ctx->pc, GPR_U32(ctx, 29), n);
+                if (!sa_hook::finishGuestCall(entryRa, rdram, ctx, runtime))
+                {
+                    std::fprintf(stderr, "[puppet] CPlayerInfo::Process finish cut short (pc=0x%08x, #%u): the scheduler finishes it, puppets skip this frame\n", ctx->pc, n);
+                    return;
+                }
+                g_infoFinished.fetch_add(1, std::memory_order_relaxed);
+                std::fprintf(stderr, "[puppet] CPlayerInfo::Process finished (#%u)\n", n);
+            }
             ++g_frame;
             sampleLocal(rdram);
             std::lock_guard<std::mutex> lock(g_mu);
