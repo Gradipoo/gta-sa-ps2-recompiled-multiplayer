@@ -578,7 +578,7 @@ by touch and by a controller, the same way (`src/ui/overlay_exit.h`):
 | Multiplayer page (`multiplayer`) | F2 > Multiplayer, F5 > Link > Multiplayer | X | closes a text box first, then one level up, then closes | closes | the same as B |
 | Saves page (`saves`) | F2 > Saves | X | closes (back to F2) | closes | the same as B |
 | Debug capture window (`debugcap`) | the Debug button after a capture | Close | closes | closes | closes |
-| Layout editor (`touch_editor`) | Edit controls, Controls > Touch layout > Edit layout | Done | leaves | leaves | leaves |
+| Layout editor (`touch_editor`) | Edit layout (Session, at the end of F2's page list; also Controls > Touch layout) | Done | leaves | leaves | leaves |
 
 Prompts on top of a screen (the Mod Bay's install path) cancel with Escape, Start or a tap outside the box. The bug capture shows
 a toast, not a screen: nothing to leave. The game's own pause menu is the PS2's: Circle goes back, Start resumes; its map screen
@@ -586,7 +586,7 @@ too. `tools/overlay_exits_check.py` reads the source tree and fails when an over
 keys and a Back / Close button; `tools/overlay_exits_live.py` opens every declared overlay in a hidden run and closes it by a
 tap on its X, by B, by Start and by Escape (`overlay list|state|open|close|press` on the control channel).
 
-**Leaving the game.** The settings menu's page list ends with a *Game* group: **Edit controls** (the layout editor, one tap
+**Leaving the game.** The settings menu's page list ends with a *Session* group: **Edit layout** (the layout editor, one tap
 away; the same as Controls > Touch layout > Edit layout) and **Exit to launcher** (asks for a second tap). Exit ends the game as a closed
 window does (the run log is finished, settings are already saved; the game's own save is the pause menu's) and then, per platform:
 
@@ -596,8 +596,8 @@ window does (the run log is finished, settings are already saved; the game's own
 | iPhone / iPad | the launcher shares the app's process and cannot be entered twice, so the item reads **Quit the game (reopen the app to return to the launcher)** and closes the app cleanly |
 | Windows / macOS / Linux | the window closes. A launcher that started the game (`SA_LAUNCHER_EXE`, `SA_LAUNCHER_PID` in its environment) that is still running brings its window back by itself when the game ends; one that quit when the game started (*After Play: Close*) is started again. A game started by hand has no launcher: the item reads **Quit the game** |
 
-On the touch controls the top row (hide, the gear, the spark) is always drawn, also while the controls are hidden
-(a little fainter), so the gear is never lost; the first time a touch device plays for a few seconds a toast says *Tap the gear at
+On the touch controls the top row (hide, the gear, the spark) is drawn also while the controls are hidden
+(a little fainter), unless the player switched a button off in the layout editor; the first time a touch device plays for a few seconds a toast says *Tap the gear at
 the top for settings. Edit layout moves the buttons.* (kept in `sa.ini` as `touch.hint_seen`; `SA_TOUCH_HINT=1` shows it again).
 While the layout editor is open the game takes no input, and Escape, B or Start leave it as Done does.
 

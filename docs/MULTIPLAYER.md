@@ -160,9 +160,9 @@ meanwhile. Only the station is the same, not the song or its second: every game 
 **Rules.** The host chooses three things for everybody, before or during the game; the guests see them on the same page:
 
 - *Trainer and cheats*: allowed, or off for everybody, the host included. Off covers the F5 trainer's actions, god mode and the other permanent
-  switches, and the game's own cheat codes. Mods keep working, and a mod can still change the game. (New, not played yet.)
+  switches, and the game's own cheat codes. Mods keep working, and a mod can still change the game.
 - *Players can hurt each other*: off at the start. On, bullets, fists, explosions and cars hurt the other players, and everybody reads who got
-  whom. God mode protects whoever uses it, so a fair fight needs the trainer off. (New, not played yet.)
+  whom. God mode protects whoever uses it, so a fair fight needs the trainer off.
 - *Whole map open*: on at the start. Everybody can go to every city: no roadblocks, and no police because a part of the map is still closed in their own
   story. It is lent, not given: your save and your story stay as they are. If the game ends, or the host turns this off, while you are in a part that is
   closed for you, you read it and have three minutes to drive back before the police come. The roadblocks return once you are home. Three things follow your own
@@ -197,9 +197,9 @@ not see it yet: in their game you look like their own CJ. A skin picked with F5 
 - With the trainer allowed, everybody uses their own: god mode, money and weapons stay their own, a car they make and drive is seen by all, the
   time and the weather are always the host's.
 
-What has been tried: a Windows PC and a Mac in different places, over the internet through Tailscale (about 50 ms); four games on one Mac, also
-over an artificial bad line. Not yet: more than four
-real games (eight have only been tried without the game, `tools/net_check.py`), phones, Linux, a hotspot, a whole evening with real people.
+What has been tried: a Windows PC and a Mac in different places, over the internet through Tailscale (about 50 ms); an Android phone as the host on
+mobile internet with a Windows PC, a race included; four games on one computer, also over an artificial bad line. Reports are
+welcome, most of all from eight people on eight computers.
 
 ## Races
 
@@ -451,7 +451,7 @@ disc (`SLUS_209.46`, v1.03). Look up more with `python3 tools/guestfn.py` and `t
 
 Each can be a pull request of its own; say in an issue which one you take.
 
-1. **Try it on real devices** (small). A computer and a phone, a hotspot, Wi-Fi with losses, hours of play. An iPhone asks every address of its
+1. **Try it on real devices** (small). More kinds of devices, Wi-Fi with losses, eight people, hours of play. An iPhone asks every address of its
    network one by one, because Apple allows no question to all at once; that has not been tried on a device. Some Wi-Fi routers block the
    search; *Join by address* is for those.
 2. **Clothes** (medium). Show the real clothes of a player who plays CJ. Start: `skinOf()` in `sa_net.cpp`.

@@ -124,7 +124,7 @@ The game and the launcher live in one process here, and the game's window and ru
 the game cannot hand the screen back to the launcher. Settings (the gear in the touch controls' top row) > **Game** ends with
 **Quit the game (reopen the app to return to the launcher)**: it asks for a second tap, ends the game as a closed window does (run
 log finished, settings already saved) and the app exits cleanly (`ios_main.mm`, `std::exit`). The next start shows the launcher.
-**Edit controls** is in the same list, one tap from the gear. Every overlay screen has a Back / Close button and B / Circle / Start
+**Edit layout** is in the same list, one tap from the gear. Every overlay screen has a Back / Close button and B / Circle / Start
 (docs/CONTROLS.md "Leaving a screen"), so nothing needs a keyboard.
 
 ## Where the app keeps its files

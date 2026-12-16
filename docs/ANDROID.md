@@ -513,7 +513,7 @@ the Java layout did.
 ### Leaving the game
 
 The settings menu (the gear in the touch controls' top row; or the pause menu's own gear) ends with **Exit to launcher** (a second
-tap confirms) and **Edit controls** just above it. Exit asks the game's loop to end as a closed window does (`platform::exitGame`,
+tap confirms) and **Edit layout** just above it. Exit asks the game's loop to end as a closed window does (`platform::exitGame`,
 `src/platform/exit_game.cpp`); once the run log is closed (the very last step, so the launcher does not report a crash), `SAActivity` (message `0x8002`) starts `LauncherActivity` with `REORDER_TO_FRONT` and finishes; the
 game's process ends with the activity (`onDestroy`), so the next Play starts clean. Every overlay screen has a Back / Close button
 and B / Circle / Start / the system Back key (docs/CONTROLS.md "Leaving a screen"). A cut-off disc image in the app's own folder
