@@ -339,12 +339,14 @@ namespace touch
             s.offsetsDirty = true;
         }
 
+        bool g_scriptMenu = false;
+
         int gameContextIndex(const Schema &schema, const GameState &g)
         {
             const char *id = "on_foot";
             if (g.settingsMenu)
                 id = "settings";
-            else if (g.trainer && schema.context("panel") >= 0)
+            else if ((g.trainer || (g_scriptMenu && g.context != GameContext::Menu)) && schema.context("panel") >= 0)
                 id = "panel"; // our own menus take a finger directly: only the top row
             else if (g.trainer || g.context == GameContext::Menu)
                 id = "menu";
@@ -390,6 +392,7 @@ namespace touch
         bool (*g_scriptFinger)(const Finger &) = nullptr; // [sa] hud.button
     }
     void setScriptFinger(bool (*fn)(const Finger &)) { g_scriptFinger = fn; }
+    void setScriptMenu(bool shown) { g_scriptMenu = shown; }
 
     bool handleFinger(const Finger &f)
     {

@@ -364,23 +364,26 @@ end
 -- buttons (0.7), for fingers; a mouse that is free works too. Call it in every frame, as hud.rect. on_tap runs when it is tapped. opts: id (when two have
 -- the same text), size, colour, fill, line = colour of the edge (false: none), align = "left", anchor, round
 local tapped, hooked = {}, false
+local function tapPlace(id, x, y, w, h, round, flags, fn) -- where a tap runs fn: nothing to see
+  game._hud(2, x, y, w, h, 0, round, 0, flags, id)
+  tapped[id] = fn
+  if not hooked then
+    hooked = true
+    events.on("hud_button", function(which) local f = tapped[which] if f then f() end end)
+  end
+end
 function hud.button(x, y, w, h, label, on_tap, opts)
   opts = opts or {}
   if opts.unseen then label, opts = "", { id = opts.id, anchor = opts.anchor, fill = { 0, 0, 0, 0 }, line = false, round = 0 } end -- only its place
   local size, round, id = opts.size or 18, opts.round or 8, tostring(opts.id or label)
-  hud.rect(x, y, w, h, opts.fill or { 10, 10, 14, 215 }, { round = round, anchor = opts.anchor })
-  if opts.line ~= false then hud.rect(x, y, w, h, opts.line or 0xE8A33D, { round = round, outline = 1.5, anchor = opts.anchor }) end
+  hud.rect(x, y, w, h, opts.fill or { 18, 14, 22, 225 }, { round = round, anchor = opts.anchor })
+  if opts.line ~= false then hud.rect(x, y, w, h, opts.line or 0xFF8A2A, { round = round, outline = 1.5, anchor = opts.anchor }) end
   local left = opts.align == "left"
   hud.text(left and x + 12 or x + w / 2, y + (h - size) / 2, label, size, opts.colour, { align = left and "left" or "center", anchor = opts.anchor, shadow = opts.shadow })
-  game._hud(2, x, y, w, h, 0, round, 0, place(opts, false) & ~3, id)
-  tapped[id] = on_tap
-  if not hooked then
-    hooked = true
-    events.on("hud_button", function(which) local fn = tapped[which] if fn then fn() end end)
-  end
+  tapPlace(id, x, y, w, h, round, place(opts, false) & ~3, on_tap)
 end
 -- how tall and wide a button must be for a finger (9 mm on this screen), and where the row of small touch buttons at the top ends; 0, 0 on a
--- computer without a touch screen. Text on a phone is readable from a quarter of the first
+-- computer without a touch screen; below 0 on a screen that is higher than the HUD's picture. Text on a phone is readable from a quarter of the first
 function hud.finger() return game._finger() end
 function hud.covered(x, y, w, h, anchor) return game._covered(x, y, w, h, ANCHOR[anchor or "center"]) end -- does a touch control lie there
 -- derived events: one background thread looks at the player every 100 ms while a handler for one of them exists ---------
@@ -540,7 +543,7 @@ function vehicle.colours(car) return game._vehColours(car) end
 
 -- ui.menu (0.3): a list menu on the HUD -----------------------------------------------------------------------------
 -- ui.menu(title, items, on_select [, opts]) opens it; returns { close = fn, index = n }. items: strings (or tables with
--- .text). Up / Down (Keypad 8 / 2, the D-pad) move, Enter (Keypad Enter, Cross) picks, Backspace (Circle) cancels. on_select(i,
+-- .text, and .value: shown on the right). Up / Down (Keypad 8 / 2, the D-pad) move, Enter (Keypad Enter, Cross) picks, Backspace (Circle) cancels. on_select(i,
 -- item) runs when picked and the menu closes unless it returns true. opts: on_cancel = fn, x, y, width, rows (10), size
 -- (18), lock = false (do not freeze the player while it is open), on_draw = fn(index, x, y, w, h): draw something for the row that is chosen, in the free
 -- place beside the menu (below it with touch controls); called in every frame. One menu per mod: opening another closes the first.
@@ -566,29 +569,56 @@ local function menuPick(m)
 end
 local function letters(s) return utf8.len(s) or #s end -- of a text, for its width
 local function labelOf(it) return type(it) == "table" and (it.text or tostring(it[1])) or tostring(it) end
--- for fingers: in the middle, every row a button, an X that closes, and arrows when there are too many rows
+-- The look is the one of the game's own menus (F2, F5): its panel, title and chosen row are drawn by them (kinds 4 to 6 of game._hud).
+local TEXT, DIM, VALUE, CONTROL, LINE = 0xF7F2EC, 0xB0A69F, 0xFF8A2A, 0x2A2231, 0x4A3E52
+local function panel(x, y, w, h, head, anchor) game._hud(4, x, y, w, h, head, 0, 0xFFFFFFFF, ANCHOR[anchor] << 2, nil) end
+local function chosen(x, y, w, h, anchor) game._hud(5, x, y, w, h, 0, 0, 0xFFFFFFFF, ANCHOR[anchor] << 2, nil) end
+local function heading(x, y, room, size, text, anchor) game._hud(6, x, y, room, 0, size, 0, 0xFFFFFFFF, ANCHOR[anchor] << 2, text) end
+local function control(id, x, y, w, h, text, size, fn, colour) hud.button(x, y, w, h, text, fn, { id = id, size = size, round = 5, fill = CONTROL, line = LINE, colour = colour or VALUE, shadow = false }) end
+-- for fingers: in the middle; "<" goes back, the X closes, arrows when there are too many rows. A row with `look` is only chosen by a tap:
+-- on_draw shows it on the right, and the button below that picks it
 local function menuTouch(m, finger, top)
-  local n, size, gap = #m.items, math.max(m.size, finger * 0.28), 4
-  local w = math.max(m.width, math.min(400, m.width * size / m.size))
-  local x, y, row = 320 - w / 2, math.max(top + 4, 16), finger + gap
-  local room = math.max(1, (440 - y - row) // row)
+  local n, size, gap = #m.items, math.max(m.size, finger * 0.27), 8
+  local side = false
+  for _, it in ipairs(m.items) do side = side or type(it) == "table" and it.look end
+  local w = side and 624 or math.max(m.width, math.min(460, m.width * size / m.size))
+  local x, y, head, row = 320 - w / 2, top ~= 0 and top + 4 or 16, finger * 0.8, finger * 0.8
+  local long = side and 320 or w - 2 * gap
+  local room = math.max(1, math.floor((444 - y - head - 2 * gap) / row))
   if n > room then room = math.max(1, room - 1) end
   local shown = math.min(room, n)
   if m.index < m.first then m.first = m.index elseif m.index >= m.first + room then m.first = m.index - room + 1 end
-  hud.rect(x - 6, y - 4, w + 12, row * (shown + (n > room and 2 or 1)) + 4, { 10, 10, 14, 215 }, { round = 8 })
-  hud.text(x + 8, y + (finger - size) / 2, m.title, size + 2, 0xE8A33D)
-  hud.button(x + w - finger, y, finger, finger, "X", function() menuClose(m, true) end, { id = m.title .. " close", size = size, line = 0x8A8A8A })
+  local h = head + 2 * gap + row * (shown + (n > room and 1 or 0))
+  if side then h = math.max(h, math.min(444 - y, head + 2 * gap + 190 + row)) end
+  panel(x, y, w, h, head, "center")
+  local from = x + gap + 4
+  if m.parent then
+    control(m.title .. " back", x + 4, y + 4, finger, head - 8, "<", size, function() menuClose(m, true) end)
+    from = x + finger + gap + 4
+  end
+  heading(from, y + (head - size) / 2, x + w - finger - gap - from, size, m.title, "center")
+  control(m.title .. " close", x + w - finger - 4, y + 4, finger, head - 8, "X", size, function() menuClose(m, not m.parent) end)
+  local ly = y + head + gap
   for i = m.first, m.first + shown - 1 do
-    y = y + row
-    hud.button(x, y, w, finger, labelOf(m.items[i]), function() m.index = i menuPick(m) end, { id = m.title .. " row " .. i, size = size, align = "left", line = 0x8A8A8A, fill = { 40, 40, 48, 230 } })
+    local it = m.items[i]
+    if i == m.index then chosen(x + gap, ly, long, row - 2, "center") end
+    hud.text(x + gap + 12, ly + (row - 2 - size) / 2, labelOf(it), size, TEXT, { shadow = false })
+    tapPlace(m.title .. " row " .. i, x + gap, ly, long, row - 2, 4, 0, function() m.index = i if not (type(it) == "table" and it.look) then menuPick(m) end end)
+    if type(it) == "table" and it.value then hud.text(x + gap + long - 10, ly + (row - 2 - size) / 2, it.value, size, VALUE, { align = "right", shadow = false }) end
+    ly = ly + row
   end
   if n > room then
-    y = y + row
     local function turn(by) m.first = math.max(1, math.min(n - room + 1, m.first + by)) m.index = math.max(m.first, math.min(m.first + room - 1, m.index)) end
-    hud.button(x, y, w / 2 - 2, finger, game._tr("Up"), function() turn(-room) end, { id = m.title .. " up", size = size, line = 0x8A8A8A })
-    hud.button(x + w / 2 + 2, y, w / 2 - 2, finger, game._tr("Down"), function() turn(room) end, { id = m.title .. " down", size = size, line = 0x8A8A8A })
+    control(m.title .. " up", x + gap, ly + 2, long / 2 - 2, row - 4, game._tr("Up"), size, function() turn(-room) end)
+    control(m.title .. " down", x + gap + long / 2 + 2, ly + 2, long / 2 - 2, row - 4, game._tr("Down"), size, function() turn(room) end)
   end
-  if m.on_draw then m.on_draw(m.index, x, y + row + 2, w, 440 - y - row - 2) end
+  if side then
+    local it = m.items[m.index]
+    if not (type(it) == "table" and it.look) then return end
+    local sx, sy, sw = x + long + 2 * gap, y + head + gap, w - long - 3 * gap
+    if m.on_draw then m.on_draw(m.index, sx, sy, sw, h - head - 3 * gap - row) end
+    hud.button(sx, y + h - gap - row, sw, row, m.go, function() menuPick(m) end, { id = m.title .. " go", size = size, round = 5, fill = VALUE, line = false, colour = 0x1E0F04, shadow = false })
+  elseif m.on_draw then m.on_draw(m.index, x, y + h + 4, w, 440 - y - h - 4) end
 end
 local function menuDraw(m)
   local finger, top = hud.finger()
@@ -600,23 +630,22 @@ local function menuDraw(m)
   local first = math.max(1, math.min(m.first, math.max(1, n - rows + 1)))
   m.first = first
   local shown = math.min(rows, n)
-  local lineH, pd = size + 6, 10
-  local h = pd * 2 + (size + 8) + shown * lineH + (size - 4) + 4
-  hud.rect(m.x, m.y, m.width, h, {10, 10, 14, 215}, { round = 6, anchor = "left" })
-  hud.rect(m.x, m.y, m.width, h, {232, 163, 61, 255}, { round = 6, outline = 1.5, anchor = "left" })
-  hud.text(m.x + pd, m.y + pd, m.title, size + 2, 0xE8A33D, { anchor = "left" })
-  local y = m.y + pd + size + 8
+  local row, pd, head = size + 9, 12, size + 16
+  local h = head + 6 + shown * row + size + 6
+  panel(m.x, m.y, m.width, h, head, "left")
+  heading(m.x + pd, m.y + (head - size) / 2 - 1, m.width - 2 * pd - (n > shown and 50 or 0), size, m.title, "left")
+  local y = m.y + head + 6
   for i = first, first + shown - 1 do
     local it = m.items[i]
-    local label = labelOf(it)
-    if i == m.index then hud.rect(m.x + 4, y - 1, m.width - 8, lineH, {232, 163, 61, 255}, { round = 3, anchor = "left" }) end
-    hud.text(m.x + pd, y + 2, label, size, i == m.index and 0x14110C or 0xFFFFFF, { anchor = "left", shadow = i ~= m.index, wrap = 0 })
-    y = y + lineH
+    if i == m.index then chosen(m.x + 6, y, m.width - 12, row - 1, "left") end
+    hud.text(m.x + pd + 4, y + 4, labelOf(it), size, TEXT, { anchor = "left", shadow = false, wrap = 0 })
+    if type(it) == "table" and it.value then hud.text(m.x + m.width - pd - 2, y + 4, it.value, size, VALUE, { anchor = "left", align = "right", shadow = false }) end
+    y = y + row
   end
   if n > shown then
-    hud.text(m.x + m.width - pd, m.y + pd, string.format("%d/%d", m.index, n), size - 4, 0xB0B0B0, { anchor = "left", align = "right" })
+    hud.text(m.x + m.width - pd, m.y + (head - size) / 2 + 2, string.format("%d/%d", m.index, n), size - 4, DIM, { anchor = "left", align = "right", shadow = false })
   end
-  hud.text(m.x + pd, y + 2, device == "pad" and "D-pad   " .. pad.label("cross") .. ": " .. game._tr("choose") .. "   " .. pad.label("circle") .. ": " .. game._tr("back") or game._tr("Up/Down  Enter  Back"), size - 4, 0xB0B0B0, { anchor = "left" })
+  hud.text(m.x + pd + 4, y + 3, device == "pad" and "D-pad   " .. pad.label("cross") .. ": " .. game._tr("choose") .. "   " .. pad.label("circle") .. ": " .. game._tr("back") or game._tr("Up/Down  Enter  Back"), size - 4, DIM, { anchor = "left", shadow = false })
   if m.on_draw then m.on_draw(m.index, m.x + m.width + 8, m.y, 632 - m.x - m.width - 8, 440 - m.y) end
 end
 -- one step of the menu for the keys held now (a frame handler calls it; the tests call it directly)
@@ -643,10 +672,10 @@ function ui.menu(title, items, on_select, opts)
   if menu then menuClose(menu, false) end
   local size = opts.size or 18
   local widest = letters(tostring(title)) + 4
-  for _, it in ipairs(items) do widest = math.max(widest, letters(labelOf(it))) end
-  local m = { title = tostring(title), items = items, on_select = on_select, on_cancel = opts.on_cancel, on_draw = opts.on_draw, index = 1, first = 1,
+  for _, it in ipairs(items) do widest = math.max(widest, letters(labelOf(it)) + (type(it) == "table" and it.value and letters(it.value) + 3 or 0)) end
+  local m = { title = tostring(title), items = items, on_select = on_select, on_cancel = opts.on_cancel, on_draw = opts.on_draw, index = 1, first = 1, parent = opts.parent, go = opts.go or game._tr("Start"),
     x = opts.x or 40, y = opts.y or 90, size = size, rows = math.max(1, opts.rows or 10), lock = opts.lock ~= false,
-    width = opts.width or math.max(220, math.min(520, widest * size * 0.55 + 24)), was = {}, rep = {}, armed = true }
+    width = opts.width or math.max(220, math.min(520, widest * size * 0.55 + 36)), was = {}, rep = {}, armed = true }
   m.close = function() menuClose(m, false) end
   for act in pairs(NAV) do if act ~= "pick" and navDown(act) then m.was[act], m.rep[act] = true, math.huge end end -- still held from opening it
   menu = m

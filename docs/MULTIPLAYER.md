@@ -204,7 +204,7 @@ real games (eight have only been tried without the game, `tools/net_check.py`), 
 ## Races
 
 While you are connected, press **R**. With a controller hold **Select** (View, Create, Minus) and press **up** on the D-pad;
-with touch controls tap **Race**. *F2 > Multiplayer > Race each other* opens the same menu. There is nothing to install, and it works with
+with touch controls tap **Race** at the top, or the box with your place and time during a race. *F2 > Multiplayer > Race each other* opens the same menu. There is nothing to install, and it works with
 *Start without mods* too, in free roam and in a story save.
 
 - **Race to my map marker**: put the target on the pause menu's map first. The race goes there along real roads.

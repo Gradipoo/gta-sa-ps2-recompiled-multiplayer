@@ -1521,13 +1521,15 @@ Screen edges, Stretch), keep inside the safe area of a phone, and hide with the 
   argument sets the time). A string of up to 8 capital letters, digits and `_` is taken for a game text key (as in 0.2); use
   `hud.say` for free text that looks like a key. The text is drawn in the port's UI font: Latin letters and digits are safe, other scripts may show as a box.
 - **`ui.menu(title, items, on_select [, opts])`.** Opens a list: Up / Down (Keypad 8 / 2, D-pad) move and wrap, Enter (Keypad
-  Enter, Cross) picks, Backspace (Circle) cancels. `items` are strings. `on_select(index, item)` runs on a pick and the menu closes
+  Enter, Cross) picks, Backspace (Circle) cancels. `items` are strings, or tables with `text` and, shown on the right, `value`. `on_select(index, item)` runs on a pick and the menu closes
   unless the function returns `true`. `opts`: `on_cancel`, `x`, `y` (default 40, 90), `width`, `rows` (shown at once, 10; the
   list scrolls), `size` (18), `lock = false` (by default the player is frozen while the menu is open, so the arrow keys and the
   D-pad do not also move CJ; control is given back on close, reload and stop), `on_draw = fn(index, x, y, w, h)` (0.7: called every frame to draw something
-  for the chosen row in the free place beside the menu, with touch controls below it). It returns `{ close = fn, index = n }`; opening
+  for the chosen row in the free place beside the menu, with touch controls below it), `parent = true` (with touch controls: a `<` that does what Backspace does; the X then
+  closes without `on_cancel`). An item with `look = true` is only chosen by a tap, `on_draw` gets the place on the right of the list, and a button below that (`opts.go`,
+  "Start") picks it. The menu looks like the game's own (F2, F5), and the touch controls go away while it is open. It returns `{ close = fn, index = n }`; opening
   another menu closes the open one. The keys are not the port's (F2, F5 to F12, Insert, Esc stay as they are). A key that is
-  held when the menu opens does not pick. With touch controls (0.7) every row is a button of finger size, with an X to go back and
+  held when the menu opens does not pick. With touch controls (0.7) every row is a button of finger size, with an X to close and
   Up / Down when there are too many rows; your script does nothing for it.
 - **`hud.button(x, y, w, h, label, on_tap [, opts])`** (0.7). A button for fingers, drawn every frame like the rest; `on_tap()` runs when it is tapped, in a
   thread of its own (it may `wait`). The finger is not given to the touch controls or the camera. `opts`: `id` (needed when two buttons have the same

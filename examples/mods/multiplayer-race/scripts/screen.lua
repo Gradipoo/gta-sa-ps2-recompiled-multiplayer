@@ -2,7 +2,8 @@
 local track, words = require("track"), require("words")
 local T, K = words.text, words.key
 local M = {}
-local GOLD, WHITE, GREY = 0xFFC040, 0xFFFFFF, 0xC0C0C0
+local GOLD, WHITE, GREY = 0xFFB45C, 0xF7F2EC, 0xB0A69F -- the colours of the game's own menus
+local function dark(a) return { 18, 14, 22, a } end
 local RIGHT = { align = "right", anchor = "right" }
 local MIDDLE = { align = "center" }
 local PLACE = { K"1st", K"2nd", K"3rd", K"4th", K"5th", K"6th", K"7th", K"8th" }
@@ -45,13 +46,20 @@ local function buttons(where, y, l)
     x = x + b.w + gap
   end
 end
--- the row above the bottom edge, or below the small buttons at the top when the player has put a control there
-local function low(where, l)
+-- The same for what is there while somebody drives: small and at the top, so that the street stays free. What can be touched is larger than what
+-- is seen.
+local function pills(where, y, l)
   if ui.isOpen() then return end
-  local y = 448 - finger - 8
-  if hud.covered(230, y, 180, finger) then y = top + 6 end
-  for _, b in ipairs(l) do b.fill = { 10, 10, 14, 130 } end
-  buttons(where, y, l)
+  local size, h, gap, all = 12 * scale, finger * 0.55, 8, -8
+  for _, b in ipairs(l) do b.w = math.max(finger * 1.2, wide(b[2], size) + 20); all = all + b.w + gap end
+  local x = 320 - all / 2
+  for _, b in ipairs(l) do
+    hud.rect(x, y, b.w, h, dark(190), { round = h / 2 })
+    hud.rect(x, y, b.w, h, { 255, 138, 42, 190 }, { round = h / 2, outline = 1.2 })
+    hud.text(x + b.w / 2, y + (h - size) / 2, b[2], size, WHITE, MIDDLE)
+    hud.button(x - gap / 2, y - 4, b.w + gap, finger * 0.85, "", M.tap[b[1]], { id = where .. " " .. b[1], unseen = true })
+    x = x + b.w + gap
+  end
 end
 
 -- lines: { text, size, colour }, in a dark box in the middle; below them what can be done: { what, word }
@@ -73,7 +81,7 @@ function M.box(where, lines, can)
     w = math.max(w, wide(l[1], l[2]) * 1.12 + 30)
   end
   w = math.min(w, 620)
-  hud.rect(320 - w / 2, y, w, h, { 10, 10, 14, 200 }, { round = 6 })
+  hud.rect(320 - w / 2, y, w, h, dark(215), { round = 6 })
   y = y + 8
   for _, l in ipairs(lines) do
     hud.text(320, y, l[1], l[2], l[3] or WHITE, MIDDLE)
@@ -113,7 +121,31 @@ function M.count(left) -- ms to the start; below zero for a second: GO
   hud.text(320, 150, n > 0 and tostring(n) or T"GO!", 70, GOLD, MIDDLE)
 end
 
--- Where you are: on the right below the money and the stars; with touch controls, which have buttons there, at the top in the middle.
+-- With touch controls: one thin line right below the small buttons at the top. A tap on it opens the menu.
+local function racing_touch(place, rest, last_call, back)
+  local size = 13 * scale
+  local long = wide(place, size) + wide(rest, size) + 46
+  if long > 300 then size = size * 300 / long end -- a small phone, a language with long words
+  local a, b, h = wide(place, size), wide(rest, size), size + 8
+  local w = a + b + 46
+  local x, y = 320 - w / 2, top + 4
+  hud.rect(x, y, w, h, dark(200), { round = h / 2 })
+  hud.text(x + 10 + a, y + 4, place, size, GOLD, { align = "right" })
+  hud.text(x + 18 + a, y + 4, rest, size, WHITE)
+  for i = 0, 2 do hud.rect(x + w - 20, y + h / 2 - 4.5 + i * 3.5, 10, 1.6, 0xFF8A2A) end -- the mark of a menu
+  if not ui.isOpen() then hud.button(x, y - 2, w, finger * 0.8, "", M.tap.menu, { id = "racing menu", unseen = true }) end
+  y = y + h + 5
+  if last_call then
+    local text = T("The race ends in %d s", last_call // 1000)
+    local w2 = wide(text, size) + 24
+    hud.rect(320 - w2 / 2, y, w2, h, dark(200), { round = h / 2 })
+    hud.text(320, y + 4, text, size, GOLD, MIDDLE)
+    y = y + h + 5
+  end
+  if back then pills("racing", y + 4, { { "back", T"Back to checkpoint" } }) end
+end
+
+-- Where you are: on the right below the money and the stars.
 -- hint: whether to say how to get back to the last checkpoint
 local seen, seen_at = 0, 0 -- how much of it is there, 0 to 1: it comes and goes in half a second
 function M.racing(race, order, ms, last_call, hint, now)
@@ -126,59 +158,45 @@ function M.racing(race, order, ms, last_call, hint, now)
   local place = #order > 1 and place_of(mine[1], #order)
   local lap = t.laps > 1 and T("Lap %d / %d", math.min(t.laps, passed // #t.points + 1), t.laps)
   local point = T("Checkpoint %d / %d", passed % #t.points, #t.points)
-  if touch then -- two lines, so that the street stays free
-    l = { { (place and place .. "    " or "") .. track.clock(ms), 20, GOLD }, { (lap and lap .. "    " or "") .. point, 14 } }
-  else
-    if place then l[1] = { place, 26, GOLD } end
-    l[#l + 1] = { track.clock(ms), 20 }
-    if lap then l[#l + 1] = { lap, 15 } end
-    l[#l + 1] = { point, 15 }
-  end
-  if #order > 1 and not touch then
+  if touch then return racing_touch((place and place .. "   " or "") .. track.clock(ms), (lap and lap .. "   " or "") .. point, last_call, hint and ms > 5000) end
+  if place then l[1] = { place, 24, GOLD } end
+  l[#l + 1] = { track.clock(ms), 19 }
+  if lap then l[#l + 1] = { lap, 14 } end
+  l[#l + 1] = { point, 14 }
+  if #order > 1 then
     for i, e in ipairs(order) do
-      l[#l + 1] = { string.format("%d  %s", i, race.name(e.id)) .. (e.p.out and " " .. T"(out)" or ""), 15, e.p == mine[2] and GOLD or WHITE }
+      l[#l + 1] = { string.format("%d  %s", i, race.name(e.id)) .. (e.p.out and " " .. T"(out)" or ""), 14, e.p == mine[2] and GOLD or WHITE }
     end
   end
   local w, h = 130, 10
   for _, e in ipairs(l) do e[2] = e[2] * scale; w = math.max(w, wide(e[1], e[2]) + 20); h = h + e[2] + 3 end
-  local x, y, at, o = 628 - w, 122, 618, RIGHT
-  if touch then x, y, at, o = 320 - w / 2, top + 6, 320, MIDDLE end
-  hud.rect(x, y, w, h, { 10, 10, 14, 170 }, { round = 6, anchor = o.anchor })
+  local y = 122
+  hud.rect(628 - w, y, w, h, dark(150), { round = 6, anchor = "right" })
   y = y + 5
-  for _, e in ipairs(l) do hud.text(at, y, e[1], e[2], e[3] or WHITE, o) y = y + e[2] + 3 end
+  for _, e in ipairs(l) do hud.text(618, y, e[1], e[2], e[3] or WHITE, RIGHT) y = y + e[2] + 3 end
 
-  if last_call then
-    local text = T("The race ends in %d s", last_call // 1000)
-    if touch then -- below the list, in a box of its own: the next checkpoint's red column stands behind it
-      local size = 16 * scale
-      local long = wide(text, size) + 20
-      hud.rect(320 - long / 2, y + 6, long, size + 8, { 10, 10, 14, 170 }, { round = 6 })
-      hud.text(320, y + 9, text, size, GOLD, MIDDLE)
-    else M.box("last call", { { text, 16, GOLD } }) end
-  end
-  if touch then low("racing", hint and { { "menu", T"Race" }, { "back", T"Back to checkpoint" } } or { { "menu", T"Race" } })
-  elseif seen > 0 then -- small, at the bottom edge, between the radar and the names of places
+  if last_call then M.box("last call", { { T("The race ends in %d s", last_call // 1000), 16, GOLD } }) end
+  if seen > 0 then -- small, at the bottom edge, between the radar and the names of places
     local text, size = T("Hold %s: back to the last checkpoint", M.key("yes")), 12 * scale
     size = size * math.min(1, 330 / wide(text, size))
     local long = wide(text, size) + 16
-    hud.rect(320 - long / 2, 444 - size, long, size + 4, { 10, 10, 14, 130 * seen }, { round = 4 })
+    hud.rect(320 - long / 2, 444 - size, long, size + 4, dark(130 * seen), { round = 4 })
     hud.text(320, 445 - size, text, size, { 255, 255, 255, 255 * seen }, MIDDLE)
   end
 end
 
 -- Who is done while the others race: the order on the side, the one who is watched in gold; below, what this player is now, and the buttons.
 function M.after(race, order, who, place, more)
-  local l, w, h, size = {}, 130, 10, 15 * scale
-  if touch then size = math.min(size, 120 / #order) end
-  for i, e in ipairs(order) do
+  local l, w, h, size = {}, 130, 10, (touch and 12 or 14) * scale
+  for i, e in ipairs(order) do if not touch or i <= 3 or e.id == (who or multiplayer.id() or 1) then -- a phone: the first three and the one who matters
     local p = e.p
     local text = string.format("%d  %s  %s", i, race.name(e.id), p.time and track.clock(p.time) or p.out and T"(out)" or string.format("%d / %d", p.passed, track.total(race.track)))
-    l[i] = { text, e.id == who and GOLD or (p.time or p.out) and GREY or WHITE }
+    l[#l + 1] = { text, e.id == who and GOLD or (p.time or p.out) and GREY or WHITE }
     w, h = math.max(w, wide(text, size) + 24), h + size + 3
-  end
+  end end
   local x, y, at, o = 628 - w, 122, 618, RIGHT
-  if touch then x, y, at, o = 320 - w / 2, top + 6, 320, MIDDLE end
-  hud.rect(x, y, w, h, { 10, 10, 14, 170 }, { round = 6, anchor = o.anchor })
+  if touch then x, y, at, o = 320 - w / 2, top + 4, 320, MIDDLE end
+  hud.rect(x, y, w, h, dark(170), { round = 6, anchor = o.anchor })
   y = y + 5
   for _, e in ipairs(l) do hud.text(at, y, e[1], size, e[2], o) y = y + size + 3 end
 
@@ -193,19 +211,19 @@ function M.after(race, order, who, place, more)
     end
     local can = { { "watch", who and T"Drive as spectator" or T"Watch the others" } }
     if out then can[2] = { "no", T"Leave" } end
-    low("after", can)
+    pills("after", top + 4 + h + 10, can)
   else
     if who and more then keys_[1] = (pad.device() == "pad" and "[" .. pad.label("cross") .. "]" or T"[Click]") .. " " .. T"Next" end
     keys_[#keys_ + 1] = watch_key() .. " " .. (who and T"Drive as spectator" or T"Watch the others")
     if out then keys_[#keys_ + 1] = M.key("no") .. " " .. T"Leave" end
   end
-  local big, small, keys_text = 16 * scale, 14 * scale, table.concat(keys_, "     ")
+  local big, small, keys_text = (touch and 13 or 16) * scale, 14 * scale, table.concat(keys_, "     ")
   big = math.min(big, big * 590 / (wide(state, big) * 1.1))
   small = math.min(small, small * 590 / (wide(keys_text, small) * 1.1 + 1))
   local long = math.max(wide(state, big), wide(keys_text, small)) * 1.1 + 30
   local high = big + 10 + (touch and 0 or small + 5)
-  local from = touch and 448 - finger - 16 - high or 432 - high
-  hud.rect(320 - long / 2, from, long, high, { 10, 10, 14, 170 }, { round = 6 })
+  local from = (touch and 444 or 432) - high
+  hud.rect(320 - long / 2, from, long, high, dark(170), { round = 6 })
   hud.text(320, from + 4, state, big, who and GOLD or WHITE, MIDDLE)
   if not touch then hud.text(320, from + big + 8, keys_text, small, WHITE, MIDDLE) end
 end
@@ -226,11 +244,14 @@ function M.editing(points)
   can[#can + 1] = { "menu", T"Save" }
   local title = { points < 0 and T"Drive to the start of your track" or points == 1 and T"Your track: 1 checkpoint" or T("Your track: %d checkpoints", points), 18, GOLD }
   if not touch then return M.box("editing", { title }, can) end
-  M.box("editing", { title })
-  low("editing", can)
+  local size = 13 * scale
+  local w, h = wide(title[1], size) + 24, size + 8
+  hud.rect(320 - w / 2, top + 4, w, h, dark(200), { round = h / 2 })
+  hud.text(320, top + 8, title[1], size, GOLD, MIDDLE)
+  pills("editing", top + 4 + h + 9, can)
 end
 
-function M.free() if touch then low("free", { { "menu", T"Race" } }) end end -- the way into the menu for a finger
+function M.free() if touch then pills("free", top + 5, { { "menu", T"Race" } }) end end -- the way into the menu for a finger
 
 M.look = look -- main.lua: first in every picture
 return M

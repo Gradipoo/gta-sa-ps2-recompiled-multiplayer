@@ -52,6 +52,8 @@ namespace touch
     void cancelAll();
     // [sa] Buttons that a game script draws on the HUD (hud.button): asked before the controls; true: the finger is the script's. Not while
     // a menu of ours is open.
+    // [sa] ui.menu of a script is open: like our own menus it takes fingers directly, so only the top row stays (main thread)
+    void setScriptMenu(bool shown);
     void setScriptFinger(bool (*fn)(const Finger &));
 
     // The game's controls context (game/sa_controls.h Context) and the menus over it, once per host frame.

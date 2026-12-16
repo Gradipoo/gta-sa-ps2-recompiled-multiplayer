@@ -43,7 +43,7 @@ namespace gtasa::luahud
             const bool controls = touch::active() && touch::hudKeepOut(ko);
             g_finger = unit > 0.0f && (controls || touch::touchPrimary()) ? std::min(80.0f, kFingerUnits * touch::uiUnit() / unit) : 0.0f;
             const float row = controls ? touch::topRowReserve() : 0.0f;
-            g_top = row > 0.0f && unit > 0.0f ? std::max(0.0f, (origin.y + row - mid.y) / unit) : 0.0f;
+            g_top = row > 0.0f && unit > 0.0f ? (origin.y + row - mid.y) / unit : 0.0f; // below 0 where the screen is higher than the HUD's picture
             for (touch::KeepOut::Rect &r : ko.boxes)
                 r.l += origin.x, r.r += origin.x, r.t += origin.y, r.b += origin.y;
             std::lock_guard<std::mutex> lock(g_placeMutex);
@@ -94,7 +94,10 @@ namespace gtasa::lua
         using namespace gtasa::luahud;
         static const bool enabled = sa_env::defaultOn("SA_LUA_HUD");
         if (!enabled || !hud::hudShown())
+        {
+            touch::setScriptMenu(false);
             return g_buttons.show({}, 0);
+        }
         const ui::theme::Metrics &m = ui::theme::metrics();
         const int layout = hud::layout();
         Box boxes[3];
@@ -113,6 +116,7 @@ namespace gtasa::lua
                                        true);
         (void)touchTaps;
         std::vector<Buttons::Area> areas;
+        bool menuShown = false;
         ImDrawList *dl = ImGui::GetBackgroundDrawList(); // over the game, under our own menus and pages
         ImFont *font = ImGui::GetFont();
 
@@ -166,6 +170,22 @@ namespace gtasa::lua
                     if (it.round > 0.0f && g_buttons.pressed(it.text)) // round 0: a place without a button to see (unseen)
                         dl->AddRectFilled(ImVec2(areas.back().x0, areas.back().y0), ImVec2(areas.back().x1, areas.back().y1), rgbaOf(255, 255, 255, 0.25f), mapSize(b, it.round));
                 }
+                else if (it.kind == Item::Panel)
+                {
+                    menuShown = true;
+                    ui::theme::panel(dl, mapX(b, it.x), mapY(b, it.y), mapX(b, it.x + it.w), mapY(b, it.y + it.h), mapSize(b, it.size));
+                }
+                else if (it.kind == Item::Selected)
+                    ui::theme::selected(dl, mapX(b, it.x), mapY(b, it.y), mapX(b, it.x + it.w), mapY(b, it.y + it.h));
+                else if (it.kind == Item::Title)
+                {
+                    const std::string title = ui::theme::capitals(it.text);
+                    float px = ui::theme::snap(std::max(6.0f, mapSize(b, it.size)));
+                    const float room = mapX(b, it.x + it.w) - mapX(b, it.x), need = font->CalcTextSizeA(px, FLT_MAX, 0.0f, title.c_str()).x;
+                    if (need > room && room > 0.0f)
+                        px = std::max(6.0f, px * room / need);
+                    ui::theme::bold(dl, px, mapX(b, it.x), mapY(b, it.y), ui::theme::palette().accent, title.c_str());
+                }
                 else if (it.kind == Item::Map)
                 {
                     if (it.map)
@@ -202,6 +222,7 @@ namespace gtasa::lua
                     dl->AddText(font, px, ImVec2(x0 + pad, y0 + pad), rgbaOf(255, 255, 255, a), msg.text.c_str(), nullptr, wrap);
                 }
             });
+        touch::setScriptMenu(menuShown);
         g_buttons.show(std::move(areas), static_cast<uint64_t>(sa_clock::nowMs()));
         mouse();
     }

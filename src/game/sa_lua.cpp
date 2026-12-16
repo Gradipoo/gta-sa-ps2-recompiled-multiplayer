@@ -629,7 +629,7 @@ namespace gtasa::lua
             using namespace luahud;
             Item it;
             const lua_Integer kind = luaL_checkinteger(L, 1);
-            it.kind = kind == 1 ? Item::Rect : kind == 2 ? Item::Tap : Item::Text;
+            it.kind = kind == 1 ? Item::Rect : kind == 2 ? Item::Tap : kind == 4 ? Item::Panel : kind == 5 ? Item::Selected : kind == 6 ? Item::Title : Item::Text;
             auto num = [&](int i, float lo, float hi) { return std::clamp(static_cast<float>(luaL_checknumber(L, i)), lo, hi); };
             it.x = num(2, -4000.0f, 4000.0f), it.y = num(3, -4000.0f, 4000.0f), it.w = num(4, 0.0f, 4000.0f), it.h = num(5, 0.0f, 4000.0f);
             it.size = num(6, 0.0f, 400.0f), it.round = num(7, 0.0f, 400.0f);
@@ -637,7 +637,7 @@ namespace gtasa::lua
             it.r = static_cast<uint8_t>(rgba >> 24), it.g = static_cast<uint8_t>(rgba >> 16), it.b = static_cast<uint8_t>(rgba >> 8), it.a = static_cast<uint8_t>(rgba);
             it.align = static_cast<uint8_t>(std::min<lua_Integer>(2, flags & 3)), it.anchor = static_cast<uint8_t>(std::min<lua_Integer>(2, (flags >> 2) & 3));
             it.shadow = (flags >> 4) & 1;
-            if (it.kind != Item::Rect)
+            if (it.kind == Item::Text || it.kind == Item::Tap || it.kind == Item::Title)
             {
                 size_t len;
                 const char *t = luaL_checklstring(L, 10, &len);

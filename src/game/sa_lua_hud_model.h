@@ -37,7 +37,8 @@ namespace gtasa::luahud
 
     struct Item
     {
-        enum Kind : uint8_t { Text, Rect, Tap, Map } kind = Text; // Tap: nothing to see, the place of a button; text = its name
+        // Tap: nothing to see, the place of a button; text = its name. Panel, Selected, Title: pieces of our own menus (ui/theme.h), for ui.menu
+        enum Kind : uint8_t { Text, Rect, Tap, Map, Panel, Selected, Title } kind = Text;
         float x = 0, y = 0, w = 0, h = 0; // rect size; text: w = wrap width (0 = one line)
         float size = 18.0f;               // text height; rect: outline thickness (0 = filled), in script units
         float round = 0;                  // rect corner radius, script units

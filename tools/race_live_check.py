@@ -290,8 +290,9 @@ def byPhone(p, q):
     tap("Ready-made tracks row %d" % (2 if p.free else 1))
     p.picture("phone_tracks")
     tap("%s row 3" % island)
-    p.picture("phone_track")  # a page with the map of the track, then Start
-    tap("%s row 1" % ("Downtown laps  (1.5 km a lap)" if p.free else "Market laps  (1.1 km a lap)"))
+    check(p.phase() == "free" and p.lua("return ui.isOpen()") == "true", "a tap on a track shows its map, nothing starts")
+    p.picture("phone_track")
+    tap("%s go" % island)
     check(q.until("asked", 5), "by finger: menu, place, track; the guest is asked")
     check(q.lua("return pad.device()") == "pad", "the guest has a controller")
     together(lambda: p.picture("phone_asking"), lambda: q.picture("phone_asked"))

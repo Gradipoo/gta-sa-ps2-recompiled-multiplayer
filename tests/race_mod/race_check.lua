@@ -77,7 +77,7 @@ local function new_game(name, with_mod, x, y)
     _padChord = function(k) return g.pads.select and g.pads[k] or false end, _covered = function() return false end,
     _finger = function() if g.device == "touch" then return 62, 30 end return 0, 0 end, -- a phone
     _keydown = function(k) return g.keys[k] or false end, _padDown = function(k) return g.pads[k] or false end,
-    _hud = function(kind, _, y, _, h, _, _, rgba, _, s) if kind == 1 then g.low = math.max(g.low or 0, y + h) end if kind == 2 then g.buttons[s] = true g.row_text = g.row_text or {} g.row_text[s] = g.texts[#g.texts] elseif kind == 0 then if rgba >> 8 == 0x14110C then g.selected = s end g.texts[#g.texts + 1] = s end return true end,
+    _hud = function(kind, _, y, _, h, _, _, rgba, _, s) if kind == 1 then g.low = math.max(g.low or 0, y + h) end if kind == 2 then g.buttons[s] = true g.row_text = g.row_text or {} g.row_text[s] = g.texts[#g.texts] elseif kind == 5 then g.chosen = true elseif kind == 0 or kind == 6 then if g.chosen then g.selected, g.chosen = s, nil end g.texts[#g.texts + 1] = s end return true end,
     _map = function(_, _, _, _, _, _, _, points) g.map_points = #points return true end,
     _lock = function() end, _track = function() end, _vehColours = function() return 3, 9 end, _weather = function() return 0 end,
     _setGet = function(k) return defaults[k] end, _setSet = function(k, v) defaults[k] = tonumber(v) or v end, _setReg = function() return true end,
@@ -156,7 +156,7 @@ local function tap_row(g, text) -- a row of the menu, by its text
   check(false, g.name .. " sees the row " .. text)
 end
 local function pick(g, ...) -- opens the menu and picks rows by the beginning of their text
-  press(g, "R") -- (the row that is picked is the dark text)
+  press(g, "R") -- (the row that is picked is marked before its text)
   for _, want in ipairs{ ... } do
     run(0.2)
     local tries = 0
@@ -249,7 +249,7 @@ do
   pick(a, "Race to my map marker")
   check(told(a, "finish your mission first") and a.race.phase == "free", "not in a mission")
   a.mission = nil
-  pick(a, "Options", "Laps: 3", "Who has no car", "Elegy")
+  pick(a, "Options", "Laps", "Who has no car", "Elegy")
   check(a.env.settings.get("laps") == 4 and a.env.settings.get("car") == "Elegy", "the options: laps and the car")
   press(a, "Backspace") press(a, "Backspace")
   a.env.settings.set("laps", 3) a.env.settings.set("car", "Sultan")
@@ -634,11 +634,17 @@ do -- a whole race by finger, against one with a controller
   tap(a, "free menu")
   no_keys(a, "the menu")
   tap_row(a, "Ready-made tracks") tap_row(a, "Los Santos")
-  tap(a, "Los Santos close")
-  check(sees(a, "Las Venturas"), "the X goes one menu back")
+  tap(a, "Los Santos back")
+  check(sees(a, "Las Venturas"), "the arrow goes one menu back")
+  tap_row(a, "Los Santos") tap(a, "Los Santos close")
+  check(not a.env.ui.isOpen(), "the X closes them all")
+  tap(a, "free menu") tap_row(a, "Ready-made tracks")
   tap_row(a, "Los Santos") tap_row(a, "Market laps")
   check((a.map_points or 0) > 5 and phases(a, b) == "free free", "a finger sees the track's map before it starts")
-  tap_row(a, "Back") tap_row(a, "Market laps") tap_row(a, "Start")
+  local first = a.map_points
+  tap_row(a, "Grove Street") tap_row(a, "Vinewood")
+  check(a.map_points ~= first and a.env.ui.isOpen(), "another tap: the map of that one")
+  tap_row(a, "Market laps") tap(a, "Los Santos go")
   run(0.4)
   no_keys(a, "asking")
   check(a.buttons["asking yes"] and a.buttons["asking no"] and sees(b, "[SELECT + RIGHT] Join"), "start now and cancel; the other reads the controller's buttons")
@@ -657,9 +663,10 @@ do -- a whole race by finger, against one with a controller
   tap(a, "asked yes")
   check(until_(function() return phases(a, b) == "racing racing" end, 30), "both race: " .. phases(a, b))
   run(2)
-  check(a.buttons["racing menu"] and a.buttons["racing back"] and sees(b, "Hold [SELECT + RIGHT]"), "the way back: a button, or the controller's")
+  check(a.buttons["racing menu"] and not a.buttons["racing back"] and sees(b, "Hold [SELECT + RIGHT]"), "the way back after GO: only said to who has no finger on the screen")
   no_keys(a, "racing")
   a.x = a.x + 300 a.cars[a.car].x = a.x
+  run(6)
   tap(a, "racing back") run(8)
   check(math.abs(a.x - a.race.track.start.x) < 10, "back at the start by finger")
   a.drive, b.drive = 60, 40
@@ -696,7 +703,7 @@ do -- how to get back to the last checkpoint: after GO, then only for somebody w
   a.device = "pad" run(0.1)
   check(sees(a, "Hold [SELECT + RIGHT]: " .. HINT), "the player takes a controller: its buttons")
   a.device = "touch" run(0.1)
-  check(a.buttons["racing back"] and not sees(a, "Hold"), "the controls on the screen: a button")
+  check(a.buttons["racing menu"] and not sees(a, "Hold"), "the controls on the screen: no words about keys")
   a.device = nil a.drive = 20 run(3)
   check(sees(a, "Hold [Y]"), "three and a half seconds after GO: still there")
   run(2.5)

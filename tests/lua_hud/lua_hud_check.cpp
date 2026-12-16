@@ -271,7 +271,7 @@ local function frame() reset(); _dispatch("frame") end
 frame()
 check(#drawn > 0, "the menu draws every frame")
 local labels = {}
-for _, d in ipairs(drawn) do if d[1] == 0 then labels[d[10]] = true end end
+for _, d in ipairs(drawn) do if d[1] == 0 or d[1] == 6 then labels[d[10]] = true end end
 check(labels.one and labels.two and labels.three and labels.Test, "menu text: title and rows")
 held.Down = true; now = now + 20; frame()
 check(m.index == 2, "Down moves")
@@ -341,7 +341,7 @@ do
   drawn = {} frame()
   local a = areas()
   local rows, low = 0, true
-  for id, d in pairs(a) do if id:find(" row ") then rows = rows + 1 end low = low and d[5] >= 62 and d[4] >= 62 and d[3] + d[5] <= 448 and d[3] >= 30 end
+  for id, d in pairs(a) do if id:find(" row ") then rows = rows + 1 end low = low and d[5] >= 41 and d[4] >= 62 and d[3] + d[5] <= 448 and d[3] >= 30 end
   check(rows >= 4 and rows < 25 and low, "touch: " .. rows .. " rows, all on the screen and large enough")
   _dispatch("hud_button", "Long down") drawn = {} frame()
   check(areas()["Long row " .. rows + 1] and not areas()["Long row 1"], "Down: the next rows")
