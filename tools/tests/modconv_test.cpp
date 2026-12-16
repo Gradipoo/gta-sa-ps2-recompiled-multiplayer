@@ -197,6 +197,16 @@ static void testColLimit()
     const auto dropped = limitColEntries(f, 32000);
     CHECK(dropped.size() == 1 && dropped[0] == "big_one", "the big entry is named");
     CHECK(f.size() == 500, "the file is 200 + 300 bytes (%zu)", f.size());
+    {
+        std::vector<uint8_t> pad = f;
+        CHECK(!padColEntry(pad, 2048) && pad == f, "a rest under 2 KB stays");
+        CHECK(padColEntry(pad, 8192) && pad.size() == 8192, "a longer rest is filled");
+        const auto n = colEntryNames(pad);
+        CHECK(n.size() == 3 && n[2] == "sa_padding", "with one entry that ends the file");
+        CHECK(!padColEntry(pad, 8192), "once");
+        std::vector<uint8_t> junk(5000, 1);
+        CHECK(!padColEntry(junk, 8192), "not a collision file: unchanged");
+    }
     const auto names = colEntryNames(f);
     CHECK(names.size() == 2 && names[0] == "small_a" && names[1] == "small_b", "the small ones stay in order");
 }

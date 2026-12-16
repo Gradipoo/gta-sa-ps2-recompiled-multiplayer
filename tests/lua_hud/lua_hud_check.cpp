@@ -145,6 +145,8 @@ map = {} -- 0.7: map.marker, map.road and map.route are the host's
 local ret = {} -- canned results per command name: ret.NAME = { values ... } (default: true)
 game.native = function(name, ...) calls[#calls + 1] = { name, ... }; local r = ret[name]; if r then return table.unpack(r) end return true end
 game._toast = function() end
+local german = {}
+game._tr = function(s) return german[s] or s end
 game._keydown = function(k) return held[k] or false end
 game._noteKey = function() end
 game._padDown = function(k) return pads[k] or false end
@@ -301,6 +303,19 @@ held.Enter = true; now = now + 20; frame(); held.Enter = nil; frame()
 check(n == 1 and ui.isOpen(), "returning true keeps the menu open")
 pads.circle = true; now = now + 20; frame(); pads.circle = nil
 check(not ui.isOpen() and cancelled == true, "Circle / Backspace cancel and call on_cancel")
+do -- the menu's own words are in the language of the game's menus, and its width is counted in letters
+  german = { ["Up/Down  Enter  Back"] = "Hoch/Runter  Enter  Zurück" }
+  local a = ui.menu("Test", { ("a"):rep(30) }, function() end).width
+  local b = ui.menu("Test", { ("ü"):rep(30) }, function() end)
+  check(a == b.width and a > 220, "a row of thirty letters is as wide with two bytes each")
+  drawn = {}
+  _dispatch("frame")
+  local said_it = false
+  for _, d in ipairs(drawn) do said_it = said_it or d[10] == "Hoch/Runter  Enter  Zurück" end
+  check(said_it, "the line below the rows is translated")
+  b.close()
+  german = {}
+end
 -- a second menu replaces the first; a long list scrolls
 local m1 = ui.menu("One", { "a" }, function() end)
 local m2 = ui.menu("Two", { "b" }, function() end, { lock = false })
@@ -443,9 +458,9 @@ do
   check(multiplayer.ped(1) == 55 and multiplayer.ped(2) == nil and multiplayer.vehicle(3) == 66, "multiplayer.ped / vehicle")
   multiplayer.send("hit", 1, 2.5)
   check(last(mpSent)[1] == 0 and last(mpSent)[2] == "t:hit" and last(mpSent)[4] == 2.5, "multiplayer.send goes to everybody under the mod's own name")
-  multiplayer.sendTo(3, "hit", 9)
-  check(last(mpSent)[1] == 3, "multiplayer.sendTo")
-  check(not pcall(multiplayer.sendTo, 0, "hit") and not pcall(multiplayer.sendTo, 5, "hit") and not pcall(multiplayer.send), "a wrong player or no name is an error")
+  multiplayer.sendTo(8, "hit", 9)
+  check(last(mpSent)[1] == 8, "multiplayer.sendTo, up to the eighth player")
+  check(not pcall(multiplayer.sendTo, 0, "hit") and not pcall(multiplayer.sendTo, 9, "hit") and not pcall(multiplayer.send), "a wrong player or no name is an error")
   local got = {}
   local off = multiplayer.on("hit", function(from, a, b) got[#got + 1] = { from, a, b } end)
   _mpNews("t:hit", 3, 7, 8); _mpNews("t:other", 3, 1); _mpNews("x:hit", 3, 1)

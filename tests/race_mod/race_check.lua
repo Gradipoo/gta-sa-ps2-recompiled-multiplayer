@@ -15,7 +15,7 @@ local built_in = false -- as the part of the game (sa_lua_builtin.h), not as a m
 local function new_game(name, with_mod, x, y)
   local g = { name = name, x = x or 0, y = y or 0, z = 10, h = 0, health = 100, area = 0, cars = {}, rings = {}, blips = {}, files = {}, keys = {}, pads = {}, toasts = {}, texts = {},
     control = true, threads = {}, speed = 0, sent = 0, next_ = 1, players_seen = {}, mod = with_mod ~= false }
-  local env = setmetatable({}, { __index = function(_, k) return ({ string = string, table = table, math = math, pairs = pairs, ipairs = ipairs, type = type, tostring = tostring,
+  local env = setmetatable({}, { __index = function(_, k) return ({ string = string, table = table, math = math, utf8 = utf8, pairs = pairs, ipairs = ipairs, type = type, tostring = tostring,
     tonumber = tonumber, assert = assert, error = error, pcall = pcall, xpcall = xpcall, select = select, next = next, setmetatable = setmetatable, coroutine = coroutine })[k] end })
   g.env = env
   local N = {}
@@ -42,6 +42,7 @@ local function new_game(name, with_mod, x, y)
   function N.GET_CAR_HEADING(id) return g.cars[id].h end
   function N.GET_CAR_MODEL(id) return g.cars[id].model end
   function N.IS_CAR_DEAD(id) return g.cars[id].dead or false end
+  function N.GET_CAR_HEALTH(id) return g.cars[id].health or 1000 end
   function N.GET_CAR_SPEED() return g.speed end
   function N.FREEZE_CAR_POSITION(id, on) g.cars[id].frozen = on == 1 return true end
   function N.GET_GROUND_Z_FOR_3D_COORD() return g.no_ground and 0.0 or 10.0 end
@@ -68,28 +69,34 @@ local function new_game(name, with_mod, x, y)
     end }
   env.fs = { read = function(p) return g.files[p] end, write = function(p, s) g.files[p] = s return true end }
   local defaults = { menu = "R", yes = "Y", no = "N", car = "Sultan", laps = 3 }
-  local function me() for i = 1, 4 do if g.line and line[i] == g then return i end end end
-  env.game = { api = "0.7", ms = function() return clock end, frame = function() return clock // 33 end,
+  local function me() for i = 1, 8 do if g.line and line[i] == g then return i end end end
+  env.game = { api = "0.7", language = function() return g.language or "en" end, _tr = function(s) return s end, ms = function() return clock end, frame = function() return clock // 33 end,
     native = function(cmd, ...) coroutine.yield(0) if N[cmd] then return N[cmd](...) end return true end, -- 0: again in this picture, after the others
     _toast = function(s) g.toasts[#g.toasts + 1] = s end, _say = function(_, s) g.toasts[#g.toasts + 1] = s end, _noteKey = function() end,
     _mission = function() return g.mission or false end, _padDevice = function() return g.device or "keyboard" end, _padLabel = function(b) return b == "chord" and "SELECT" or b:upper() end,
     _padChord = function(k) return g.pads.select and g.pads[k] or false end, _covered = function() return false end,
     _finger = function() if g.device == "touch" then return 62, 30 end return 0, 0 end, -- a phone
     _keydown = function(k) return g.keys[k] or false end, _padDown = function(k) return g.pads[k] or false end,
-    _hud = function(kind, _, _, _, _, _, _, rgba, _, s) if kind == 2 then g.buttons[s] = true g.row_text = g.row_text or {} g.row_text[s] = g.texts[#g.texts] elseif kind == 0 then if rgba >> 8 == 0x14110C then g.selected = s end g.texts[#g.texts + 1] = s end return true end,
+    _hud = function(kind, _, y, _, h, _, _, rgba, _, s) if kind == 1 then g.low = math.max(g.low or 0, y + h) end if kind == 2 then g.buttons[s] = true g.row_text = g.row_text or {} g.row_text[s] = g.texts[#g.texts] elseif kind == 0 then if rgba >> 8 == 0x14110C then g.selected = s end g.texts[#g.texts + 1] = s end return true end,
+    _map = function(_, _, _, _, _, _, _, points) g.map_points = #points return true end,
     _lock = function() end, _track = function() end, _vehColours = function() return 3, 9 end, _weather = function() return 0 end,
     _setGet = function(k) return defaults[k] end, _setSet = function(k, v) defaults[k] = tonumber(v) or v end, _setReg = function() return true end,
     _mpId = me,
     _mpPlayer = function(n) local o = g.line and line[n] if not o then return nil end
       return { id = n, me = o == g, host = n == 1, name = o.name, x = o.x, y = o.y, z = o.z, inVehicle = o.car ~= nil, seat = o.seat or 0 } end,
+    _mpGhost = function(on) if on and not g.line then return nil, "not connected" end g.ghost = on return true end, -- the engine's part: sa_net_watch.cpp
+    _mpStreets = function(on) if on and not g.line then return nil, "not connected" end g.empty = on return true end,
+    _mpWatch = function(n) if n then assert(n ~= me() and line[n], "nobody to watch") end g.watched = n return true end,
+    _mpWatching = function() return g.watched end, _mpGetOut = function() return g.keys.F or g.pads.triangle or false, "F" end,
     _mpEventId = function(c, e) return c .. ":" .. e end,
     _mpSend = function(to, id, ...)
       if not g.line then return nil, "not connected" end
       local v = table.pack(...)
       assert(v.n <= 16, "more than 16 numbers")
+      for i = 1, v.n do assert(type(v[i]) == "number", "a message carries numbers, no text") end
       for i = 1, v.n do if math.type(v[i]) == "float" then v[i] = string.unpack("<f", string.pack("<f", v[i])) end end
       g.sent = g.sent + 1
-      for n = 1, 4 do if line[n] and line[n] ~= g and (to == 0 or to == n) then table.insert(line[n].inbox, { clock + LATE * 33, id, me(), v }) end end
+      for n = 1, 8 do if line[n] and line[n] ~= g and (to == 0 or to == n) then table.insert(line[n].inbox, { clock + LATE * 33, id, me(), v }) end end
       return true
     end }
   g.inbox = {}
@@ -105,7 +112,7 @@ end
 local function step()
   clock = clock + 33
   for _, g in ipairs(games) do
-    g.texts, g.buttons = {}, {}
+    g.texts, g.buttons, g.low = {}, {}, nil
     while g.inbox[1] and g.inbox[1][1] <= clock do local m = table.remove(g.inbox, 1) g.env._mpNews(m[2], m[3], table.unpack(m[4], 1, m[4].n)) end
     if g.drive then -- towards the checkpoint that is shown
       local ring = select(2, next(g.rings))
@@ -168,7 +175,7 @@ local function connect(...)
   run(1)
 end
 local function drop(g)
-  local n for i = 1, 4 do if line[i] == g then n = i end end
+  local n for i = 1, 8 do if line[i] == g then n = i end end
   line[n] = nil
   g.line = nil
   g.env._dispatch("multiplayer_ended")
@@ -210,6 +217,11 @@ do
   local x2, y2 = track.grid(t, 2)
   local x3 = track.grid(t, 3)
   check(math.abs(y1 - y2) > 4 and math.abs(x1 - x2) < 0.1 and math.abs(x1 - x3 - 8) < 0.1, "the places at the start: side by side, then behind")
+  local near = math.huge
+  local function place(n) local x, y = track.grid(t, n, 8) return { x = x, y = y } end
+  for i = 2, 8 do for k = 1, i - 1 do near = math.min(near, track.flat(place(i), place(k))) end end
+  local from = t.start.x - place(8).x
+  check(near > 4 and from <= 14.01 and place(1).x - t.start.x < 12, "eight places, none behind the beginning of the road (" .. string.format("%.0f m behind the line, %.0f in front", from, place(1).x - t.start.x) .. ")")
   local back = store.parse(store.write(t))
   check(back and track.sum(back) == track.sum(t) and #back.points == #t.points, "a track survives its file")
   for _, bad in ipairs{ "", "track 1\n", "track 1\nstart 0 0 10 0\npoint 1 2\n", "track 1\nstart 0 0 10 0\npoint 99999 0 10\n", "track 1\nstart 0 0 10 0\npoint nan 0 10\n",
@@ -401,6 +413,38 @@ do
   run(4)
   check(l[1].race.phase == "asking" and l[2].race.phase == "asked" and l[2].race.owner == 1 and l[3].race.phase == "asked", "two races made at the same moment: the one of the lower number counts")
 end
+do -- eight, with and without fingers: everybody is asked, has a place of their own, and the list of results fits on the screen
+  for _, device in ipairs{ "keyboard", "touch" } do
+    fresh()
+    local all = {}
+    for i = 1, 8 do all[i] = new_game("Player" .. i, true, i * 10, 0) all[i].device = device end
+    run(0.3)
+    connect(table.unpack(all))
+    local t = all[8].env.require("track").from_road(all[8].env.map.route(0, 0, nil, 900, 700))
+    t.code = 1
+    all[8].race.propose(t)
+    run(0.5)
+    local asked = 0
+    for i = 1, 7 do asked = asked + (all[i].race.phase == "asked" and 1 or 0) end
+    check(asked == 7 and sees(all[8], "Player1: asked") and sees(all[8], "Player7: asked"), device .. ": the eighth player asks the seven others")
+    for i = 1, 7 do all[i].race.answer(true) end
+    local function every(phase) for _, g in ipairs(all) do if g.race.phase ~= phase then return false end end return true end
+    check(until_(function() return every("countdown") end, 20), "all eight are at the start")
+    local near = math.huge
+    for i = 2, 8 do for k = 1, i - 1 do near = math.min(near, math.sqrt((all[i].x - all[k].x) ^ 2 + (all[i].y - all[k].y) ^ 2)) end end
+    check(near > 4, "each on a place of their own (" .. near // 1 .. " m apart at least)")
+    until_(function() return every("racing") end, 5)
+    for i, g in ipairs(all) do g.drive = 30 + 4 * i end
+    run(6)
+    check(sees(all[8], "1st of 8") and sees(all[1], "8th of 8"), "first and eighth on the way")
+    check(until_(function() for _, g in ipairs(all) do if not g.race.over then return false end end return true end, 150), "all eight finish")
+    run(0.2)
+    local same = true
+    for _, g in ipairs(all) do for i, e in ipairs(g.race.standing(function() end)) do same = same and e.id == 9 - i end end
+    check(same and sees(all[3], "8th   Player1") and sees(all[3], "1st   Player8"), "the same order in all eight games, eight lines")
+    check(all[3].low and all[3].low <= 448, "the list ends above the bottom edge (" .. tostring(all[3].low and all[3].low // 1) .. " of 448)")
+  end
+end
 do -- leaving
   local a, b, c = three()
   pick(b, "Ready-made tracks", "Los Santos", "Grove")
@@ -432,6 +476,89 @@ do -- leaving
   for _, g in ipairs{ b, c } do drop(g) end
   run(5)
   check(b.control and not (b.car and b.cars[b.car].frozen) and phases(a, b, c) == "racing racing racing", "the connection ends in the countdown: nobody stays held")
+end
+do -- three: the first is a ghost and watches, the best placed first, and every way out
+  local function race_of(...)
+    local l = { ... }
+    pick(l[1], "Ready-made tracks", "Los Santos", "Grove")
+    run(0.5)
+    for i = 2, #l do press(l[i], "Y") end
+    until_(function() for _, g in ipairs(l) do if g.race.phase ~= "racing" then return false end end return true end, 12)
+  end
+  local a, b, c = three()
+  race_of(a, b, c)
+  check(a.empty and b.empty and c.empty, "no traffic for those in the race")
+  a.drive, b.drive, c.drive = 80, 20, 25
+  check(not a.ghost and until_(function() return a.race.phase == "finished" end, 100), "Ann is home first")
+  run(0.3)
+  check(a.empty and a.ghost and not b.ghost and not c.ghost and sees(a, "still driving") and not a.watched, "a ghost, and three seconds of results")
+  run(3.5)
+  check(a.watched == 3 and sees(a, "Watching Cid   2nd of 3") and sees(a, "[Click] Next") and sees(a, "[F] Drive as spectator") and sees(a, "1  You  0:") and not sees(a, "still driving"), "then it watches the best placed; the order on the side")
+  press(a, "Left click")
+  check(a.watched == 2, "a click: the next one")
+  a.pads.cross = true run(0.2) a.pads.cross = nil run(0.2)
+  check(a.watched == 3, "Cross: round and round")
+  press(a, "F") run(0.2)
+  check(not a.watched and a.ghost and sees(a, "[F] Watch the others") and sees(a, "2  Cid"), "F: in the own car, with the order on the side")
+  press(a, "Left click")
+  check(not a.watched, "a click there does nothing")
+  press(a, "R")
+  check(told(a, "The others still race") and not a.env.ui.isOpen(), "no new race yet")
+  press(a, "N")
+  check(a.race.phase == "finished" and a.ghost, "and the way out of the list does not make it solid")
+  a.car = nil run(1)
+  check(a.watched == 3, "without a car: it watches")
+  press(a, "F") run(1)
+  check(a.watched == 3 and told(a, "You have no car"), "and stays there")
+  a.stars = 2 run(0.6)
+  check(a.stars == 0, "no police for a ghost")
+  c.drive = 90
+  until_(function() return c.race.phase == "finished" end, 60) run(1)
+  check(a.watched == 2 and c.ghost and not b.ghost, "Cid is home: on to Bob by itself")
+  b.drive = 90
+  until_(function() return b.race.phase == "finished" end, 60) run(0.5)
+  for _, g in ipairs{ a, b, c } do check(not g.ghost and not g.watched and not g.empty and g.race.over and sees(g, "3rd   "), g.name .. ": over for all, no ghost, the list") end
+
+  a.drive, b.drive, c.drive = nil, nil, nil
+  for _, g in ipairs{ a, b, c } do press(g, "N") end
+  race_of(a, b, c)
+  check(a.race.over == nil, "another race: the last one's end does not count")
+  a.drive = 90
+  until_(function() return a.race.phase == "finished" end, 60) run(4)
+  check(a.watched and a.ghost and not a.race.over, "and its first watches again")
+
+  a, b, c = three() -- the ones watched leave
+  race_of(a, b, c)
+  a.drive, b.drive, c.drive = 80, 20, 10
+  until_(function() return a.race.phase == "finished" end, 100) run(4)
+  check(a.watched == 2, "Ann watches Bob")
+  drop(b) run(1)
+  check(a.watched == 3, "Bob leaves the game: on to Cid")
+  pick(c, "Leave the race") run(0.5)
+  check(not a.ghost and not a.watched and a.race.over, "Cid gives up: over")
+
+  a, b, c = three() -- the own connection
+  race_of(a, b, c)
+  a.drive = 80
+  until_(function() return a.race.phase == "finished" end, 100) run(4)
+  drop(a) run(0.5)
+  check(not a.ghost and not a.watched and a.race.over and not a.empty, "the connection ends: no ghost, traffic, the list")
+
+  a, b, c = three() -- who gives up may go
+  race_of(a, b, c)
+  pick(a, "Leave the race") run(0.3)
+  check(a.ghost and sees(a, "You   gave up"), "who gives up is a ghost too")
+  run(4)
+  check(a.watched and sees(a, "[N] Leave"), "and watches")
+  press(a, "N") run(0.3)
+  check(a.race.phase == "free" and not a.ghost and not a.watched and not a.empty, "No: out of it, nothing is left")
+  fresh()
+  local s = new_game("solo") -- alone nothing changes
+  run(0.3)
+  s.marker = { 600, 300 } pick(s, "Race to my map marker")
+  s.drive = 60
+  until_(function() return s.race.phase == "finished" end, 60) run(0.2)
+  check(s.race.over and s.ghost == nil and s.watched == nil and sees(s, "1st   You"), "alone: no ghost, nobody to watch")
 end
 do -- slow loading, and the time limit
   local a, b = three()
@@ -510,6 +637,8 @@ do -- a whole race by finger, against one with a controller
   tap(a, "Los Santos close")
   check(sees(a, "Las Venturas"), "the X goes one menu back")
   tap_row(a, "Los Santos") tap_row(a, "Market laps")
+  check((a.map_points or 0) > 5 and phases(a, b) == "free free", "a finger sees the track's map before it starts")
+  tap_row(a, "Back") tap_row(a, "Market laps") tap_row(a, "Start")
   run(0.4)
   no_keys(a, "asking")
   check(a.buttons["asking yes"] and a.buttons["asking no"] and sees(b, "[SELECT + RIGHT] Join"), "start now and cancel; the other reads the controller's buttons")
@@ -521,7 +650,8 @@ do -- a whole race by finger, against one with a controller
     for _ = 1, 15 do if (b.selected or ""):find(text, 1, true) then break end b.pads.down = true run(0.1) b.pads.down = nil run(0.1) end
     b.pads.cross = true run(0.1) b.pads.cross = nil run(0.3)
   end
-  pad_row("Ready-made") pad_row("Los Santos") pad_row("Market")
+  b.map_points = nil
+  pad_row("Ready-made") check(not b.map_points, "no map beside the list of places") pad_row("Los Santos") check((b.map_points or 0) > 5, "the map of the track that is chosen") pad_row("Market")
   run(0.4)
   no_keys(a, "asked")
   tap(a, "asked yes")
@@ -536,11 +666,17 @@ do -- a whole race by finger, against one with a controller
   check(until_(function() return a.race.phase == "finished" end, 200), "the finish")
   run(0.2)
   no_keys(a, "results")
-  tap(a, "results no")
-  check(a.race.phase == "free", "closed by finger")
+  check(a.ghost and not a.watched, "a ghost from the finish on, first with the list")
+  tap(a, "results no") run(0.6)
+  check(a.race.phase == "finished" and a.watched == 2 and sees(a, "Watching Bob"), "closed by finger: it watches the other")
+  no_keys(a, "watching")
+  tap(a, "after watch") run(0.3)
+  check(not a.watched and a.ghost and sees(a, "You have finished: ghost until the race is over") and a.buttons["after watch"], "by finger back to the own car")
   until_(function() return b.race.phase == "finished" end, 120)
-  chord(b, "left")
-  check(b.race.phase == "free", "closed by controller")
+  run(0.5)
+  check(not a.ghost and not b.ghost and not a.watched and a.race.over and sees(a, "1st   You") and sees(a, "2nd   Bob"), "over for both: no ghost, the list again")
+  chord(b, "left") tap(a, "results no")
+  check(phases(a, b) == "free free", "closed by controller and by finger")
   a.drive, b.drive = nil, nil
   tap(a, "free menu") tap_row(a, "Make a track")
   no_keys(a, "making a track")
@@ -548,6 +684,73 @@ do -- a whole race by finger, against one with a controller
   tap(a, "editing menu") tap_row(a, "Save: from the start")
   check(told(a, "Saved as My track 1"), "a track by finger")
   built_in = false
+end
+
+do -- how to get back to the last checkpoint: after GO, then only for somebody who is stuck; and the names of the buttons in use
+  fresh()
+  local a = new_game("hint") run(0.1)
+  local HINT = "back to the last checkpoint"
+  a.marker = { 600, 900 } pick(a, "Race to my map marker")
+  until_(function() return a.race.phase == "racing" end, 10) run(0.5)
+  check(sees(a, "Hold [Y]: " .. HINT), "after GO: how to get back")
+  a.device = "pad" run(0.1)
+  check(sees(a, "Hold [SELECT + RIGHT]: " .. HINT), "the player takes a controller: its buttons")
+  a.device = "touch" run(0.1)
+  check(a.buttons["racing back"] and not sees(a, "Hold"), "the controls on the screen: a button")
+  a.device = nil a.drive = 20 run(3)
+  check(sees(a, "Hold [Y]"), "three and a half seconds after GO: still there")
+  run(2.5)
+  check(not sees(a, HINT) and a.race.phase == "racing", "six seconds after GO, driving: gone")
+  a.device = "touch" run(0.1)
+  check(a.buttons["racing menu"] and not a.buttons["racing back"], "no button either")
+  a.device, a.drive = nil, nil run(2.5)
+  check(not sees(a, HINT), "standing for two and a half seconds: not yet")
+  run(1.5)
+  check(sees(a, "Hold [Y]"), "for four: there again")
+  a.drive = 20 run(0.8)
+  check(not sees(a, HINT), "driving: gone")
+end
+
+do -- in another language: from the menu to the results no English text, and what the others are sent stays numbers (_mpSend above)
+  local WORDS = {}
+  for _, l in ipairs{ "de", "es", "fr", "pt_BR", "tr" } do WORDS[l] = load(readText(MOD .. "words_" .. l .. ".lua"), l, "t", {})() end
+  for l, w in pairs(WORDS) do
+    fresh()
+    local a, b = new_game("Ann", true, 0, 0), new_game("Bob", true, 50, 50)
+    local english, code = {}, (l:gsub("_", "-"))
+    for text, t in pairs(w) do if t ~= text and not text:find("%%") and #text > 4 then english[text] = true end end
+    a.language = code
+    b.device = "pad"
+    connect(a, b)
+    local found
+    local function look(device)
+      a.device = device run(0.1)
+      for _, s in ipairs(a.texts) do if english[s] then found = s end end
+    end
+    a.drive = nil
+    press(a, "R") look() press(a, "Down") press(a, "Enter") run(0.2) look() press(a, "Enter") run(0.2) look("touch") a.device = nil press(a, "Enter") run(0.3) look() look("touch") look()
+    check(b.race.phase == "asked" and sees(b, "Ann invites you to a race") and sees(b, "Grove Street to the beach") and sees(a, w["Start now"]), l .. ": asked in the own language, read in the other's")
+    b.pads.select = true run(0.1) b.pads.right = true run(0.2) b.pads = {}
+    until_(function() return phases(a, b) == "racing racing" end, 20) run(0.5)
+    look("touch") look() look("pad") look()
+    check(sees(a, (w["Hold %s: back to the last checkpoint"]:format("[Y]"))), l .. ": the way back")
+    a.language = "en" run(0.1)
+    check(sees(a, "Hold [Y]: back"), l .. ": the player changes the language in the race")
+    a.language = code
+    a.drive, b.drive = 60, 45
+    until_(function() return a.race.phase == "finished" end, 120) run(1) look("touch") look()
+    check(sees(a, w["still driving"]) and sees(a, w["1st"] .. "   " .. w["You"]), l .. ": the results")
+    run(4) look("touch") look()
+    check(sees(a, (w["Watching %s"]:format("Bob"))), l .. ": watching")
+    until_(function() return a.race.over end, 120) run(0.3) look()
+    for _, s in ipairs(a.toasts) do if english[s] then found = s end end
+    check(not found, l .. ": no English text" .. (found and ": " .. found or ""))
+  end
+  fresh()
+  local old = new_game("old") -- an older game: no game.language
+  old.env.game.language = nil
+  run(0.1) press(old, "R") run(0.2)
+  check(sees(old, "Ready-made tracks"), "a game without game.language: English")
 end
 
 do -- part of the game: there while connected, gone afterwards

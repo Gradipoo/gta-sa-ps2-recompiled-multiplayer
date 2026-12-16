@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Multiplayer with real games (docs/MULTIPLAYER.md): starts two to four hidden games on this computer, connects them over
+"""Multiplayer with real games (docs/MULTIPLAYER.md): starts two to eight hidden games on this computer, connects them over
 127.0.0.1, moves the players and compares where each really is with where the other games show it.
 
     python3 tools/net_live_check.py --exe build/sa --iso GAME.iso --data EMPTY_FOLDER
@@ -111,7 +111,7 @@ def pair_errors(rows, who, seen_by, body):
 
 def main():
     ap = gamectl.hidden_parser(__doc__, 47720, keep=True, save="outside")
-    ap.add_argument("--players", type=int, default=2, choices=(2, 3, 4))
+    ap.add_argument("--players", type=int, default=2, choices=range(2, 9), metavar="2..8")
     ap.add_argument("--net-port", type=int, default=47790, help="the UDP port of the hosting game, on 127.0.0.1 only")
     ap.add_argument("--link", type=int, nargs=3, metavar=("DELAY", "JITTER", "LOSS"), help="ms, ms, percent")
     ap.add_argument("--shots", help="a folder for pictures")
@@ -121,7 +121,7 @@ def main():
     games = []
     try:
         for i in range(a.players):
-            games.append(gamectl.HiddenGame(a.exe, a.iso, a.data, a.port + i, env={"SA_NET_HOST" if i == 0 else "SA_NET_JOIN": at},
+            games.append(gamectl.HiddenGame(a.exe, a.iso, a.data, a.port + i, env={"SA_NET_HOST" if i == 0 else "SA_NET_JOIN": at, "SA_NET_PLAYERS": str(a.players)},
                                             keep=a.keep, prefix="net_live_%d_" % i, save=a.save))
         boots = [threading.Thread(target=g.boot) for g in games]  # each game's load menu wants its key presses soon
         for b in boots:
@@ -141,7 +141,7 @@ def main():
             for g in games:
                 g.send("net link %d %d %d" % tuple(a.link))
         def go(g, i, gap):  # the host in front, the guests behind it, each a little to the side
-            g.send("trainer tp %.1f %.1f %.1f" % (SPOT[0] - gap * i, SPOT[1] + (0.0, 1.5, -1.5, 3.0)[i] * gap / 4.0, SPOT[2]))
+            g.send("trainer tp %.1f %.1f %.1f" % (SPOT[0] - gap * i, SPOT[1] + (0.0, 1.5, -1.5, 3.0, -3.0, 0.75, -0.75, 2.25)[i] * gap / 4.0, SPOT[2]))
 
         def turn(g, heading):
             g.run("native 0173 1 %.1ff" % heading, "native 0373")  # SET_CHAR_HEADING of this player, SET_CAMERA_BEHIND_PLAYER
@@ -219,7 +219,7 @@ def main():
             turn(g, EAST)
         time.sleep(1)
         for i, g in enumerate(games):
-            g.send("trainer veh %d drive" % (411, 560, 522, 415)[i])
+            g.send("trainer veh %d drive" % (411, 560, 522, 415)[i % 4])
         time.sleep(5)
         pictures("4_in_cars")
         rec = Recorder(games)

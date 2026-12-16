@@ -11,7 +11,7 @@
 //   2 Challenge   host    u32 nonce, u64 cookie, salt[16]
 //   3 Welcome     host    u32 nonce, u32 token, u8 playerId, u8 maxPlayers, u16 0, u64 hostNonce, proof[16]
 //   4 Refuse      host    u32 nonce, u8 reason, 3 x u8 0
-//   5 Ping        both    u32 time (ms, the sender's clock), u8 players (host: bit n = player n is here), 3 x u8 0, 4 x name[16]
+//   5 Ping        both    u32 time (ms, the sender's clock), u8 players (host: bit n = player n is here), 3 x u8 0, 8 x name[16]
 //                         (the host sends everybody's, a guest only its own, in its own place), Clock (the host's), u8 rules (the host's, Rules), 2 x u8 0
 //   6 Pong        both    u32 time (copied from the Ping), 4 x u8 0
 //   7 State       both    PlayerState, see encodeState(); the host passes every guest's on to the other guests
@@ -54,8 +54,9 @@
 namespace sa_net
 {
     constexpr uint32_t kMagic = 0x746E4153u; // "SAnt"
-    constexpr uint16_t kProtocol = 7;
-    constexpr int kMaxPlayers = 4; // player 0 is the host
+    constexpr uint16_t kProtocol = 8;
+    constexpr int kMaxPlayers = 8;   // player 0 is the host. A Ping has one bit for each in a byte; more need a wider mask
+    constexpr int kUsualPlayers = 4; // when the host has not chosen: each one more costs the host's line and everybody's device (docs/MULTIPLAYER.md)
     constexpr size_t kHeaderBytes = 12, kHelloBytes = 64, kStateBytes = kHeaderBytes + 67;
     constexpr size_t kNameBytes = 16;
     constexpr int kMaxEventValues = 16;
@@ -72,7 +73,9 @@ namespace sa_net
     // what a player does; all of it is the sender's own business: nobody else simulates this player
     struct PlayerState
     {
-        enum : uint16_t { Dead = 1, InAir = 2, InVehicle = 4, Aiming = 8, Firing = 16, Crouched = 32, Paused = 64, AllFlags = 127 }; // Paused: their game stands still
+        enum : uint16_t { Dead = 1, InAir = 2, InVehicle = 4, Aiming = 8, Firing = 16, Crouched = 32, Paused = 64, Through = 128, Watching = 256, NoStreets = 512, AllFlags = 1023 }; // Paused: their game stands still;
+        // Through: nothing between this player and the others touches or hurts (they have finished a race), and the others do not see them;
+        // NoStreets: this game makes no traffic and no people now (a race); Watching, only with Through: they are not there, `pos` is what they look at
         uint8_t id = 0;         // which player
         uint32_t seq = 0;       // +1 per State of this player; an older one than the last is dropped
         uint32_t time = 0;      // ms on the sender's clock: only differences mean something
@@ -193,6 +196,10 @@ namespace sa_net
         return 0;
     }
 
+    static_assert(kMaxPlayers <= 8, "Ping's players, Session::players(): a bit for each player in one byte");
+    static_assert(kHeaderBytes + 8 + kMaxPlayers * kNameBytes + 8 + 24 <= kMaxBytes && kHeaderBytes + 8 + kCrowdMax * kCrowdOneBytes + 24 <= kMaxBytes,
+                  "a Ping and a full Crowd, sealed, fit into one datagram");
+
     inline bool nameLetter(char c)
     {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '.' || c == '_' || c == '-';
@@ -253,6 +260,8 @@ namespace sa_net
         for (float v : s.vel)
             if (!inRange(v, -kMaxSpeed, kMaxSpeed))
                 return false;
+        if (s.flags & PlayerState::Watching && (!(s.flags & PlayerState::Through) || s.flags & (PlayerState::InVehicle | PlayerState::Firing | PlayerState::Aiming)))
+            return false;
         if (!inRange(s.aim[0], -3.2f, 3.2f) || !inRange(s.aim[1], -1.6f, 1.6f))
             return false;
         if (!(s.flags & PlayerState::InVehicle))

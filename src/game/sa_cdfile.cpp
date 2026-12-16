@@ -121,11 +121,12 @@ namespace gtasa::cdfile
             return true;
         }
 
-        // a hook whose file name is in register `reg`: returns 0 for a missing file, else runs `orig`
-        void guarded(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, int reg, PS2Runtime::RecompiledFunction orig,
+        // a hook whose file name is in register `reg`: returns 0 for a missing file, else runs `orig` (at once when the scheduler comes
+        // back to the middle of it after a checkpoint: `reg` is not the name any more there)
+        void guarded(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, int reg, uint32_t entry, PS2Runtime::RecompiledFunction orig,
                      const char *what)
         {
-            if (!missing(rdram, ctx, runtime, GPR_U32(ctx, reg), what))
+            if (ctx->pc != entry || !missing(rdram, ctx, runtime, GPR_U32(ctx, reg), what))
                 return orig(rdram, ctx, runtime);
             setReturnU32(ctx, 0u);
             ctx->pc = GPR_U32(ctx, 31);
@@ -134,13 +135,13 @@ namespace gtasa::cdfile
         // the CD file open (name): 0 for a missing file, else the game's open
         PS2_GUEST_CC void openHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
-            guarded(rdram, ctx, runtime, 4, g_origOpen, "the open");
+            guarded(rdram, ctx, runtime, 4, kFnOpen, g_origOpen, "the open");
         }
 
         // CTxdStore::LoadTxd(slot, name): false for a missing file (the game would retry RwStreamOpen without end)
         PS2_GUEST_CC void txdHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
-            guarded(rdram, ctx, runtime, 5, g_origTxd, "CTxdStore::LoadTxd");
+            guarded(rdram, ctx, runtime, 5, kFnTxdLoadByName, g_origTxd, "CTxdStore::LoadTxd");
         }
     }
 

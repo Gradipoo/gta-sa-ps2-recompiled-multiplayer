@@ -12,6 +12,7 @@
 
 #include "net/finder.h"
 #include "net/invite.h"
+#include "net/protocol.h"
 #include "net/reach.h"
 
 #include <string>
@@ -23,7 +24,7 @@ namespace launcher::netplay
     struct Start
     {
         bool host = true;
-        int players = 4; // 2..4, the host included
+        int players = sa_net::kUsualPlayers; // 2..kMaxPlayers, the host included
         std::string code; // "": open to everybody who knows the address
         std::vector<sa_net::Address> at; // join: the host's addresses
         bool withoutMods = false;

@@ -123,6 +123,8 @@ def check_starts(work):
     check(bool(re.fullmatch("[2-9A-HJKMNP-Z]{8}", code)), "a join code is made once and kept in sa.ini (net.code)")
     check(got == {"SA_NET_HOST": "7777", "SA_NET_PLAYERS": "3", "SA_NET_CODE": code, "SA_NET_WAIT": "1", "SA_NET_FREEROAM": "1"}, f"Start and host gives the game {sorted(got or {})}")
     check(r.ini("sa.ini").get("net.players") == "3", "how many play is kept for the game's own page (net.players)")
+    r.click("sheet:multiplayer", ["8", "Start and host"])
+    check((r.game_env() or {}).get("SA_NET_PLAYERS") == "8" and r.ini("sa.ini").get("net.players") == "8", "eight players, the most there can be")
     r.click("home", ["Play"])
     check(r.game_env() == {}, "a normal Play after it carries nothing of it")
     r.click("home", ["Play"], SA_NET_HOST="7777", SA_NET_CODE="ABCD2345", SA_NET_PLAYERS="3", SA_NET_WAIT="1", SA_NET_FREEROAM="1", SA_MODS="0")

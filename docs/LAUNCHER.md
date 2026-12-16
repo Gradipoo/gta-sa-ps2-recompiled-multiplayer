@@ -100,10 +100,10 @@ and ends with `launcher will run commit X`, or `DEPLOY INCOMPLETE` (exit 1) if a
 source or generated code changed since the last build, and the gallery tile (below). Setup, Mods and Saves are in the title bar
 (a computer). A phone or tablet has no title bar: Mods, Saves and Report are tabs, so its Home keeps cards only for the disc and
 the game pack (see "Touch", Layouts); a card along the bottom shows up only when something needs you (Report a
-problem after a bad run, Manual setup after a blocked download). Next to Play sits **Multiplayer** (below, "Multiplayer"), under
-them the game's language and, on a computer, **Keys**. Keys opens a side panel with what the F keys do in the game
-(the keys the player really has, read from the game's `sa.ini` by the game's own rules - `src/game/sa_toolkeys_core.h`: F2 settings, F5 / Insert trainer (Mods and CLEO are its tabs), and the tools: on a new install Ctrl+Shift+F8 screenshot, +F9 bug capture, +F12 record, +F3 debug overlay and no key for the report page; plain F-keys in an old Plain F-keys mode; a tool without a key shows "F5 > Tools". Same in the logs sheet, the Media page and the report page texts. docs/CONTROLS.md "Tool keys"; `--screen sheet:gamekeys`). The language button (a globe with the
-language's own name, or "Game language" for Automatic) opens a side panel: a side panel lists Automatic, English, Français, Deutsch, Italiano and Español (a slot without a text file says so, and a language you added shows under the name you gave it) and writes `game.language`
+problem after a bad run, Manual setup after a blocked download). Next to Play sits **Multiplayer** (below, "Multiplayer") and
+**Discord**, which opens the project's server in the browser. Nothing else belongs there: the game's language is on the **Language** page, **Game keys** (on a computer) and Help are in Settings. Game keys opens a side panel with what the F keys do in the game
+(the keys the player really has, read from the game's `sa.ini` by the game's own rules - `src/game/sa_toolkeys_core.h`: F2 settings, F5 / Insert trainer (Mods and CLEO are its tabs), and the tools: on a new install Ctrl+Shift+F8 screenshot, +F9 bug capture, +F12 record, +F3 debug overlay and no key for the report page; plain F-keys in an old Plain F-keys mode; a tool without a key shows "F5 > Tools". Same in the logs sheet, the Media page and the report page texts. docs/CONTROLS.md "Tool keys"; `--screen sheet:gamekeys`). The button at the top of the Language page (the
+language's own name, or "Automatic") opens a side panel: a side panel lists Automatic, English, Français, Deutsch, Italiano and Español (a slot without a text file says so, and a language you added shows under the name you gave it) and writes `game.language`
 into sa.ini (docs/SETTINGS.md "Game language"). Below the list "Add a language" copies a `.gxt` text file (or the folder with one) into the languages folder as the file of a slot, under a name you give (`python3 tools/launcher_language_check.py` drives it; in a `--screenshot` run the pick comes from `SA_LAUNCHER_PICK_FILE`). It is the game's text, not the launcher's language. Play starts the built game
 with the disc, `SA_HOME` (in the data home) and
 `SA_SKIP_MOVIES` (Settings > At start-up, on by default: the logos and the intro movie are skipped) from Settings (an
@@ -766,7 +766,7 @@ orders for that one start, and the game does the rest ([MULTIPLAYER.md](MULTIPLA
 
 | | The game gets |
 |---|---|
-| Start and host | `SA_NET_HOST=7777`, `SA_NET_PLAYERS=2..4`, `SA_NET_CODE`, `SA_NET_WAIT=1` |
+| Start and host | `SA_NET_HOST=7777`, `SA_NET_PLAYERS=2..8`, `SA_NET_CODE`, `SA_NET_WAIT=1` |
 | Start and join | `SA_NET_JOIN=ADDRESS:PORT[,ADDRESS:PORT...]` in the invite's order, `SA_NET_CODE`, `SA_NET_WAIT=1` |
 | with "Free roam" (the usual choice) | also `SA_NET_FREEROAM=1`. "My story save" leaves it out; the choice is kept in `launcher.ini` (`mp_own_save`) |
 | with "Start without mods" | also `SA_MODS=0`. The switch is kept in `launcher.ini` (`mp_without_mods`) and means nothing to Play |

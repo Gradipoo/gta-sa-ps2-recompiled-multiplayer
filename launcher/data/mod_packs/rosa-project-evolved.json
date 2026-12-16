@@ -19,7 +19,7 @@
     "size_mb_max": null
   },
   "platforms": {
-    "windows": "untested",
+    "windows": "works_in_part",
     "macos": "works_in_part",
     "linux": "untested",
     "android": "limited",
@@ -28,8 +28,8 @@
   "replaces": ["RoSA Project", "RoSA Evolved"],
   "parts": [
     {"match": "Exterior", "main": true, "status": "partly", "priority": 30, "note": "Streets and buildings show in HD."},
-    {"match": "Interior", "main": false, "status": "untested", "priority": 30, "note": null},
-    {"match": "Cutscene", "main": false, "status": "untested", "priority": 30, "note": null},
+    {"match": "Interior", "main": false, "status": "works", "priority": 30, "note": null},
+    {"match": "Cutscene", "main": false, "status": "works", "priority": 30, "note": null},
     {"match": "RoSA", "main": false, "status": "partly", "priority": 30, "note": "Streets and buildings only (2021 version)."}
   ],
   "never_installed": [],

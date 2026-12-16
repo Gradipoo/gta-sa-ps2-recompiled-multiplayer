@@ -32,6 +32,9 @@ namespace gtasa::roads
         // right way round and side alleys only where needed. "" or why there is none.
         std::string route(float ax, float ay, const float *az, float bx, float by, const float *bz, std::vector<Point> &out) const;
 
+        // The streets (no alleys) that may cross a rectangle, each once: x, y, x, y, for a drawn map.
+        std::vector<float> streets(float x0, float y0, float x1, float y1) const;
+
     private:
         struct Link
         {

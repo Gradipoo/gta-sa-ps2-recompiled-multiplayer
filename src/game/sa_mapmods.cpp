@@ -71,10 +71,10 @@ namespace gtasa::mapmods
                     return false;
             return true;
         }
-        // the line without its `#` comment, trimmed
+        // the line without its `#` or `//` comment, trimmed
         std::string codeOf(const std::string &line)
         {
-            const size_t h = line.find('#');
+            const size_t h = std::min(line.find('#'), line.find("//"));
             return trim(h == std::string::npos ? line : line.substr(0, h));
         }
         bool objSection(const std::string &s) { return s == "objs" || s == "tobj" || s == "anim"; }
@@ -88,7 +88,9 @@ namespace gtasa::mapmods
                 const std::string c = codeOf(lines[i].text);
                 if (c.empty())
                     continue;
-                const std::string l = lower(c);
+                // [sa] the section is the line's first word, as the game reads it: "inst // Proper Fixes built by ..." was no section here, so the
+                // file went to the game with the PC's model ids (car park lines of Las Venturas showed as the PS2's hills of those ids)
+                const std::string l = lower(c.substr(0, c.find_first_of(" \t")));
                 if (sec.empty())
                 {
                     if (c.find(',') == std::string::npos)
@@ -113,7 +115,7 @@ namespace gtasa::mapmods
             if (a == std::string::npos)
                 return false;
             size_t b = tx.find(',', a + 1);
-            const size_t h = tx.find('#');
+            const size_t h = std::min(tx.find('#'), tx.find("//"));
             if (b == std::string::npos || (h != std::string::npos && h < b))
                 b = h == std::string::npos ? tx.size() : h;
             std::string field = tx.substr(a + 1, b - a - 1);

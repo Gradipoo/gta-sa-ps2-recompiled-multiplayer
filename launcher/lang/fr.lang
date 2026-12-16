@@ -112,6 +112,7 @@ Choose another	Choisir un autre
 Change folder	Changer de dossier
 Choose another folder for the build.	Choisis un autre dossier pour la compilation.
 Choose how many play	Choisis le nombre de joueurs
+With 5 or more, host on a computer with a fast line: your game sends everything to everybody.	À 5 ou plus, héberge sur un ordinateur avec une connexion rapide : ton jeu envoie tout à tout le monde.
 Choose the APK file	Choisir le fichier APK
 Choose the Android app (APK)	Choisir l'app Android (APK)
 Choose where to build the game	Choisir où compiler le jeu
@@ -282,7 +283,7 @@ Over the internet: the same VPN for all, such as Tailscale.	Par Internet : le m�
 Parts that are off	Parties désactivées
 Parts to look at	Parties à vérifier
 Paste invite	Coller l'invitation
-Play with up to three friends	Joue avec jusqu'à trois amis
+Play with up to seven friends	Joue avec jusqu'à sept amis
 Read NVIDIA's DLSS licence	Lire la licence DLSS de NVIDIA
 Read Streamline's licence	Lire la licence de Streamline
 Ready ({0}, DLSS files present)	Prêt ({0}, fichiers DLSS présents)
@@ -641,7 +642,7 @@ UP TO DATE	À JOUR
 UPDATES	MISES À JOUR
 USA v1.03, verified	USA v1.03, vérifié
 Unlock it and keep it unlocked while installing, then try again.	Déverrouille-le et garde-le déverrouillé pendant l'installation, puis réessaye.
-Up to 4 people. Your game is the host: when you close it, the session ends.	Jusqu'à 4 personnes. Ton jeu est l'hôte : si tu le fermes, la session se termine.
+Up to 8 people. Your game is the host: when you close it, the session ends.	Jusqu'à 8 personnes. Ton jeu est l'hôte : si tu le fermes, la session se termine.
 Update Visual Studio	Mettre à jour Visual Studio
 Update available: {0}	Mise à jour disponible : {0}
 Update it (Visual Studio, or Xcode's Command Line Tools).	Mets-le à jour (Visual Studio, ou les Command Line Tools de Xcode).
@@ -1043,7 +1044,6 @@ Import...	Importer...
 Imported: {0} mods, {1} new and {2} replaced profiles	Importé : {0} mods, {1} profils nouveaux et {2} remplacés
 Java 17 (Eclipse Temurin JDK)	Java 17 (Eclipse Temurin JDK)
 Keep	Garder
-Keys	Touches
 LIBRARIES THE BUILD COMPILES	BIBLIOTHÈQUES COMPILÉES AVEC LE JEU
 MENUS	MENUS
 Manual setup	Configuration manuelle
@@ -1133,7 +1133,9 @@ Videos {0}	Vidéos {0}
 VulkanHeaders vulkan-sdk-1.4.350.1	VulkanHeaders vulkan-sdk-1.4.350.1
 VulkanMemoryAllocator v3.3.0	VulkanMemoryAllocator v3.3.0
 Weapons	Armes
-What the keys do in the game	Ce que font les touches en jeu
+THE GAME	LE JEU
+THE LAUNCHER	LE LANCEUR
+Chat and find people to play with (opens your browser)	Discuter et trouver des joueurs (ouvre ton navigateur)
 Your category	Ta catégorie
 about	environ
 elfio Release_3.12	elfio Release_3.12

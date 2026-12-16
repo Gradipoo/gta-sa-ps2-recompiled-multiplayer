@@ -1,6 +1,6 @@
 # multiplayer-tag
 
-Tag for two to four players, as an example of the `multiplayer` calls (API 0.6, docs/MODS.md "Multiplayer").
+Tag for two to eight players, as an example of the `multiplayer` calls (API 0.6, docs/MODS.md "Multiplayer").
 
 Everybody installs the mod in a folder of the same name. Start a game together (F2 > Multiplayer), then the host presses
 **Keypad 7**. Whoever is "it" passes it on by coming within two and a half metres of somebody else, on foot or by car. The HUD

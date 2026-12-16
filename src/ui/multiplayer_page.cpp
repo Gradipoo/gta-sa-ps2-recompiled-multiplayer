@@ -46,7 +46,7 @@ namespace ui::mppage
         int savedPlayers()
         {
             const int n = std::atoi(settings::state("net.players").c_str());
-            return n >= 2 && n <= sa_net::kMaxPlayers ? n : sa_net::kMaxPlayers;
+            return n >= 2 && n <= sa_net::kMaxPlayers ? n : sa_net::kUsualPlayers;
         }
         // the code for this player's own games: made once, so friends can keep it; "off" when switched off
         std::string savedCode()
@@ -254,8 +254,9 @@ namespace ui::mppage
         {
             r.push_back({Row::Heading, TR_NOOP("Start a game"), "", "", {}, {}});
             const int n = savedPlayers();
-            const auto players = [n](int d) { settings::setState({{"net.players", std::to_string(2 + (n - 2 + d + 3) % 3)}}); };
-            r.push_back({Row::Choice, TR_NOOP("Players"), std::to_string(n), TR_NOOP("How many can play, you included."), [players] { players(1); }, players});
+            constexpr int kChoices = sa_net::kMaxPlayers - 1; // 2 and up
+            const auto players = [n](int d) { settings::setState({{"net.players", std::to_string(2 + (n - 2 + d + kChoices) % kChoices)}}); };
+            r.push_back({Row::Choice, TR_NOOP("Players"), std::to_string(n), TR_NOOP("How many can play, you included. Four is the usual choice. 5 to 8 ask more of the host: a fast line and a strong device."), [players] { players(1); }, players});
             const std::string code = savedCode();
             const auto flip = [code](int) { settings::setState({{"net.code", code.empty() ? sa_net::freshCode() : std::string("off")}}); };
             r.push_back({Row::Choice, TR_NOOP("Join code"), code.empty() ? std::string(TR_NOOP("Off")) : net::shownCode(code),
@@ -361,7 +362,7 @@ namespace ui::mppage
             if (s.planned)
                 return col = P.text, gametext::trs("Multiplayer starts by itself when you are in the game.");
             col = P.dim;
-            return gametext::trs("Up to four people in one San Andreas, each with their own disc. From the moment you host or join, achievements are off until you close the game.");
+            return gametext::trs("Up to eight people in one San Andreas, each with their own disc. From the moment you host or join, achievements are off until you close the game.");
         }
     }
 

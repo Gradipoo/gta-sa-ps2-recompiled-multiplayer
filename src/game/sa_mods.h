@@ -182,6 +182,7 @@ namespace gtasa::mods
         // [sa] The disc's own bytes of a gta3.img entry (as on the ISO, whatever a mod replaced); `otherArchives`: else of an
         // entry of that name in one of the other archives (cutscene.img ...). false = no such entry.
         bool discImgEntry(const std::string &lowerName, std::vector<uint8_t> &out, bool otherArchives = false) const;
+        bool isNewModel(const std::string &lowerName) const; // [sa] a mod's object the disc does not have (discImgEntry gives its stand-in)
         // [sa] CARLOGIC: the logic stand-in DFF served in place of that vehicle entry (sa_carlogic.h); false = the disc's entry is served
         bool logicStandIn(const std::string &lowerName, std::vector<uint8_t> &out) const;
         // [sa] Texture index (sa_texmod.h): the disc's gta3.img entry names ending in `ext` (".txd"), the disc's loose files

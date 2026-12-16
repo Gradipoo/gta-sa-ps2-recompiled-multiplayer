@@ -112,6 +112,7 @@ Choose another	Başka seç
 Change folder	Klasörü değiştir
 Choose another folder for the build.	Derleme için başka bir klasör seç.
 Choose how many play	Kaç kişi oynayacağını seç
+With 5 or more, host on a computer with a fast line: your game sends everything to everybody.	5 veya daha fazla kişiyle oyunu hızlı bağlantılı bir bilgisayarda kur: oyunun her şeyi herkese gönderir.
 Choose the APK file	APK dosyasını seç
 Choose the Android app (APK)	Android uygulamasını (APK) seç
 Choose where to build the game	Oyunun nerede derleneceğini seç
@@ -282,7 +283,7 @@ Over the internet: the same VPN for all, such as Tailscale.	İnternet üzerinden
 Parts that are off	Kapalı parçalar
 Parts to look at	Bakılması gereken parçalar
 Paste invite	Daveti yapıştır
-Play with up to three friends	En fazla üç arkadaşınla oyna
+Play with up to seven friends	En fazla yedi arkadaşınla oyna
 Read NVIDIA's DLSS licence	NVIDIA'nın DLSS lisansını oku
 Read Streamline's licence	Streamline'ın lisansını oku
 Ready ({0}, DLSS files present)	Hazır ({0}, DLSS dosyaları mevcut)
@@ -641,7 +642,7 @@ UP TO DATE	GÜNCEL
 UPDATES	GÜNCELLEMELER
 USA v1.03, verified	USA v1.03, doğrulandı
 Unlock it and keep it unlocked while installing, then try again.	Kilidini aç ve kurulum boyunca açık tut, sonra tekrar dene.
-Up to 4 people. Your game is the host: when you close it, the session ends.	En fazla 4 kişi. Oyunu sen kurarsın: oyununu kapatınca oturum biter.
+Up to 8 people. Your game is the host: when you close it, the session ends.	En fazla 8 kişi. Oyunu sen kurarsın: oyununu kapatınca oturum biter.
 Update Visual Studio	Visual Studio'yu güncelle
 Update available: {0}	Güncelleme var: {0}
 Update it (Visual Studio, or Xcode's Command Line Tools).	Güncelle (Visual Studio ya da Xcode'un Command Line Tools'u).
@@ -809,7 +810,7 @@ The licences couldn't be accepted	Lisanslar kabul edilemedi
 The pack didn't arrive whole	Paket eksiksiz ulaşmadı
 The phone didn't accept that	Telefon bunu kabul etmedi
 The phone isn't in normal mode	Telefon normal şekilde başlatılmadı
-The phone is still connecting	Telefon hâlâ bağlanıyor
+The phone is still connecting	Telefon hala bağlanıyor
 The phone is waiting for you	Telefon seni bekliyor
 The phone tool (adb) isn't installed	Telefon aracı (adb) kurulu değil
 The signing key step failed	İmza anahtarı adımı başarısız oldu
@@ -868,7 +869,7 @@ The path is copied.	Yol kopyalandı.
 Couldn't make the report.	Rapor oluşturulamadı.
 Couldn't make the report: {0}	Rapor oluşturulamadı: {0}
 Couldn't start the report.	Rapor başlatılamadı.
-Couldn't open the share sheet. The report is still in its folder.	Paylaşım sayfası açılamadı. Rapor hâlâ klasöründe.
+Couldn't open the share sheet. The report is still in its folder.	Paylaşım sayfası açılamadı. Rapor hala klasöründe.
 WHAT HAPPENED?	NE OLDU?
 WHAT TO INCLUDE	NELER EKLENECEK
 and {0} more (MANIFEST.txt lists them all)	ve {0} tane daha (MANIFEST.txt hepsini listeler)
@@ -991,7 +992,7 @@ Anything you want to remember about it	Onunla ilgili hatırlamak istediğin her 
 Audio	Ses
 BUG CAPTURE	HATA YAKALAMA
 BUILD TOOLS	DERLEME ARAÇLARI
-Back to how it was before	Önceki hâline dön
+Back to how it was before	Önceki haline dön
 Install manually	Elle kur
 Bug capture	Hata yakalama
 Bug captures ({0})	Hata yakalamaları ({0})
@@ -1043,7 +1044,6 @@ Import...	İçe aktar...
 Imported: {0} mods, {1} new and {2} replaced profiles	İçe aktarıldı: {0} mod, {1} yeni ve {2} değiştirilen profil
 Java 17 (Eclipse Temurin JDK)	Java 17 (Eclipse Temurin JDK)
 Keep	Sakla
-Keys	Tuşlar
 LIBRARIES THE BUILD COMPILES	DERLEMENİN DERLEDİĞİ KİTAPLIKLAR
 MENUS	MENÜLER
 Manual setup	Elle kurulum
@@ -1098,7 +1098,7 @@ Scripts / CLEO	Betikler / CLEO
 Shots {0}	Görüntüler {0}
 Show	Göster
 Show in {0}	Şurada göster: {0}
-Story, no HD	Hikâye, HD yok
+Story, no HD	Hikaye, HD yok
 Switch to it	Buna geç
 Switch to the profile? {0} mod changes.	Profile geçilsin mi? {0} mod değişir.
 Switch to the profile? {0} mods change.	Profile geçilsin mi? {0} mod değişir.
@@ -1133,7 +1133,9 @@ Videos {0}	Videolar {0}
 VulkanHeaders vulkan-sdk-1.4.350.1	VulkanHeaders vulkan-sdk-1.4.350.1
 VulkanMemoryAllocator v3.3.0	VulkanMemoryAllocator v3.3.0
 Weapons	Silahlar
-What the keys do in the game	Tuşlar oyunda ne yapar
+THE GAME	OYUN
+THE LAUNCHER	BAŞLATICI
+Chat and find people to play with (opens your browser)	Sohbet et ve birlikte oynayacak kişiler bul (tarayıcını açar)
 Your category	Kategorin
 about	yaklaşık
 elfio Release_3.12	elfio Release_3.12
@@ -1348,7 +1350,7 @@ Downloads blocked? Save these files in a browser and put them in the folders sho
 To update the app, open the address in the phone's browser.	Güncellemek için adresi telefonun tarayıcısında aç.
 There is nothing to put here on this device.	Bu cihazda buraya koyacak bir şey yok.
 The game is built again there. Settings and disc come along.	Oyun orada yeniden derlenir. Ayarlar ve disk seçimi taşınır.
-{0} is still running. Closing stops it, and it can resume later.	{0} hâlâ çalışıyor. Kapatmak durdurur, sonra sürdürebilirsin.
+{0} is still running. Closing stops it, and it can resume later.	{0} hala çalışıyor. Kapatmak durdurur, sonra sürdürebilirsin.
 {0} will stop now. It can resume later.	{0} şimdi duracak. Sonra sürdürebilirsin.
 Computer model, system and graphics card. No serial numbers.	Model, sistem ve ekran kartı. Seri numarası yok.
 Add one only if the problem is easier to see than describe.	Yalnızca görmek anlatmaktan kolaysa ekle.
@@ -1392,7 +1394,7 @@ You can change most of these in the game (F2 > Controls).	Çoğunu oyunda deği�
 Turns off animations.	Animasyonları kapatır.
 Your game and settings are inside the source folder. Copy them to the data folder? Nothing is deleted.	Oyunun ve ayarların kaynak klasöründe. Veri klasörüne kopyalansın mı? Hiçbir şey silinmez.
 Back up this key and never share it. Without it you can't update your app, and users would lose their saves reinstalling.	Anahtarı yedekle, asla paylaşma. O olmadan güncelleyemezsin ve yeniden kurulum kayıtları siler.
-Unofficial, GPL-3.0. Grand Theft Auto belongs to Rockstar Games / Take-Two. No game code or data is included.	Resmî değil, GPL-3.0. Grand Theft Auto, Rockstar Games / Take-Two'ya aittir. Oyun kodu veya verisi içermez.
+Unofficial, GPL-3.0. Grand Theft Auto belongs to Rockstar Games / Take-Two. No game code or data is included.	Resmi değil, GPL-3.0. Grand Theft Auto, Rockstar Games / Take-Two'ya aittir. Oyun kodu veya verisi içermez.
 Started. If it doesn't open, trust your Apple ID in Settings > General > VPN & Device Management.	Başlatıldı. Açılmazsa Genel > VPN ve Aygıt Yönetimi'nden Apple Kimliğine güven.
 The Android app is built. It has no game code, so you can share it.	Android uygulaması hazır. Oyun kodu içermez, paylaşabilirsin.
 The pack is ready. Copy it to your phone and import it in the app. Don't share it.	Paket hazır. Telefona kopyalayıp uygulamada içe aktar. Paylaşma.
@@ -1708,7 +1710,7 @@ There are only PC plug-ins in it. They can't run here.	İçinde yalnızca PC ekl
 Its script needs the PC game and can't run here: {1}.	Betiğinin PC oyununa ihtiyacı var, burada çalışamaz: {1}.
 None of its files fit this game. It is for a PC plug-in or another game.	Hiçbir dosyası bu oyuna uymuyor. Bir PC eklentisi ya da başka bir oyun için yapılmış.
 The game can't read this kind of file: {1}.	Oyun bu tür dosyaları okuyamıyor: {1}.
-It is still packed: {1}. Unpack it and install what is inside.	Hâlâ sıkıştırılmış: {1}. Arşivi aç ve içindekileri yükle.
+It is still packed: {1}. Unpack it and install what is inside.	Hala sıkıştırılmış: {1}. Arşivi aç ve içindekileri yükle.
 Its script stopped. It needs script access: {1}.	Betiği durdu. Betik erişimi gerekiyor: {1}.
 Another mod replaces all its files: {1}. To use this one, let it load later.	Başka bir mod tüm dosyalarını değiştiriyor: {1}. Bunu kullanmak için daha sonra yüklenmesini sağla.
 There is only a readme or pictures in it.	İçinde yalnızca bir benioku ya da resimler var.

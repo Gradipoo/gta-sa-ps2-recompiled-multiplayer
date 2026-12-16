@@ -356,11 +356,17 @@ end
 function hud.rect(x, y, w, h, colour, opts)
   return game._hud(1, x, y, w, h, (opts and opts.outline) or 0, (opts and opts.round) or 0, rgba(colour), place(opts, false), nil)
 end
+-- hud.map(x, y, w, h, points [, opts]) (0.7): a small map with north up: the streets in grey and over them the way through `points`, a list of
+-- { x =, y = } such as map.route gives; green: the start, red: the end. opts: colour, round, anchor
+function hud.map(x, y, w, h, points, opts)
+  return game._map(x, y, w, h, (opts and opts.round) or 6, rgba(opts and opts.colour or 0xFFC040), place(opts, false), points)
+end
 -- buttons (0.7), for fingers; a mouse that is free works too. Call it in every frame, as hud.rect. on_tap runs when it is tapped. opts: id (when two have
 -- the same text), size, colour, fill, line = colour of the edge (false: none), align = "left", anchor, round
 local tapped, hooked = {}, false
 function hud.button(x, y, w, h, label, on_tap, opts)
   opts = opts or {}
+  if opts.unseen then label, opts = "", { id = opts.id, anchor = opts.anchor, fill = { 0, 0, 0, 0 }, line = false, round = 0 } end -- only its place
   local size, round, id = opts.size or 18, opts.round or 8, tostring(opts.id or label)
   hud.rect(x, y, w, h, opts.fill or { 10, 10, 14, 215 }, { round = round, anchor = opts.anchor })
   if opts.line ~= false then hud.rect(x, y, w, h, opts.line or 0xE8A33D, { round = round, outline = 1.5, anchor = opts.anchor }) end
@@ -459,16 +465,27 @@ function timer.cancel(id) local had = timers[id] ~= nil; timers[id] = nil; retur
 -- multiplayer (0.6): who plays along, and messages between the same mod on every computer ------------------------------
 multiplayer = {}
 function multiplayer.active() return game._mpId() ~= nil end
-function multiplayer.id() return game._mpId() end -- this player's number, 1..4 (nil: not connected)
+function multiplayer.id() return game._mpId() end -- this player's number, 1..8 (nil: not connected)
 function multiplayer.isHost() return game._mpId() == 1 end
 function multiplayer.player(n) return game._mpPlayer(n) end -- a table (docs/MODS.md), nil for nobody
 function multiplayer.players()
   local l = {}
-  for n = 1, 4 do l[#l + 1] = game._mpPlayer(n) end
+  for n = 1, 8 do l[#l + 1] = game._mpPlayer(n) end
   return l
 end
 function multiplayer.ped(n) local p = game._mpPlayer(n); return p and p.ped end
 function multiplayer.vehicle(n) local p = game._mpPlayer(n); return p and p.vehicle end
+-- 0.7: a ghost drives on, but the others do not see it, and nothing between this player and them touches or hurts, until it is taken back, the script ends or the connection
+-- does. Meanwhile the button that gets in and out of cars does nothing in the game.
+function multiplayer.ghost(on) return game._mpGhost(on and true or false) end
+-- 0.7: no traffic, no parked cars and no people on the streets of this game, until it is taken back, the script or the connection ends. Then the game fills
+-- them again as it always does.
+function multiplayer.emptyStreets(on) return game._mpStreets(on and true or false) end
+-- 0.7: the view goes to player n; multiplayer.watch() brings it back. The others do not see a watcher, whose car comes back where it was.
+function multiplayer.watch(n) return game._mpWatch(n) end
+function multiplayer.watching() return game._mpWatching() end -- who is watched; 0: on the way back; nil: nobody
+-- whether the button that gets in and out of cars is held (a ghost's is free for the script), and its key on the keyboard
+function multiplayer.getOut() return game._mpGetOut() end
 local mpHandlers = {}
 -- host side: a message arrived; a handler gets who sent it, then the numbers
 function _mpNews(id, from, ...)
@@ -484,7 +501,7 @@ function multiplayer.channel(name)
   end
   function ch.send(ev, ...) return game._mpSend(0, id(ev), ...) end
   function ch.sendTo(n, ev, ...)
-    assert(math.type(n) == "integer" and n >= 1 and n <= 4, "multiplayer.sendTo(player, name, ...)")
+    assert(math.type(n) == "integer" and n >= 1 and n <= 8, "multiplayer.sendTo(player, name, ...)")
     return game._mpSend(n, id(ev), ...)
   end
   function ch.on(ev, fn)
@@ -525,7 +542,8 @@ function vehicle.colours(car) return game._vehColours(car) end
 -- ui.menu(title, items, on_select [, opts]) opens it; returns { close = fn, index = n }. items: strings (or tables with
 -- .text). Up / Down (Keypad 8 / 2, the D-pad) move, Enter (Keypad Enter, Cross) picks, Backspace (Circle) cancels. on_select(i,
 -- item) runs when picked and the menu closes unless it returns true. opts: on_cancel = fn, x, y, width, rows (10), size
--- (18), lock = false (do not freeze the player while it is open). One menu per mod: opening another closes the first.
+-- (18), lock = false (do not freeze the player while it is open), on_draw = fn(index, x, y, w, h): draw something for the row that is chosen, in the free
+-- place beside the menu (below it with touch controls); called in every frame. One menu per mod: opening another closes the first.
 -- Escape, Tab and F-keys are left to the port.
 ui = {}
 local menu, menuHooked
@@ -546,6 +564,7 @@ local function menuPick(m)
   local keep = m.on_select and m.on_select(m.index, m.items[m.index])
   if not keep then menuClose(m, false) end
 end
+local function letters(s) return utf8.len(s) or #s end -- of a text, for its width
 local function labelOf(it) return type(it) == "table" and (it.text or tostring(it[1])) or tostring(it) end
 -- for fingers: in the middle, every row a button, an X that closes, and arrows when there are too many rows
 local function menuTouch(m, finger, top)
@@ -566,9 +585,10 @@ local function menuTouch(m, finger, top)
   if n > room then
     y = y + row
     local function turn(by) m.first = math.max(1, math.min(n - room + 1, m.first + by)) m.index = math.max(m.first, math.min(m.first + room - 1, m.index)) end
-    hud.button(x, y, w / 2 - 2, finger, "Up", function() turn(-room) end, { id = m.title .. " up", size = size, line = 0x8A8A8A })
-    hud.button(x + w / 2 + 2, y, w / 2 - 2, finger, "Down", function() turn(room) end, { id = m.title .. " down", size = size, line = 0x8A8A8A })
+    hud.button(x, y, w / 2 - 2, finger, game._tr("Up"), function() turn(-room) end, { id = m.title .. " up", size = size, line = 0x8A8A8A })
+    hud.button(x + w / 2 + 2, y, w / 2 - 2, finger, game._tr("Down"), function() turn(room) end, { id = m.title .. " down", size = size, line = 0x8A8A8A })
   end
+  if m.on_draw then m.on_draw(m.index, x, y + row + 2, w, 440 - y - row - 2) end
 end
 local function menuDraw(m)
   local finger, top = hud.finger()
@@ -596,7 +616,8 @@ local function menuDraw(m)
   if n > shown then
     hud.text(m.x + m.width - pd, m.y + pd, string.format("%d/%d", m.index, n), size - 4, 0xB0B0B0, { anchor = "left", align = "right" })
   end
-  hud.text(m.x + pd, y + 2, device == "pad" and "D-pad   " .. pad.label("cross") .. ": choose   " .. pad.label("circle") .. ": back" or "Up/Down  Enter  Back", size - 4, 0xB0B0B0, { anchor = "left" })
+  hud.text(m.x + pd, y + 2, device == "pad" and "D-pad   " .. pad.label("cross") .. ": " .. game._tr("choose") .. "   " .. pad.label("circle") .. ": " .. game._tr("back") or game._tr("Up/Down  Enter  Back"), size - 4, 0xB0B0B0, { anchor = "left" })
+  if m.on_draw then m.on_draw(m.index, m.x + m.width + 8, m.y, 632 - m.x - m.width - 8, 440 - m.y) end
 end
 -- one step of the menu for the keys held now (a frame handler calls it; the tests call it directly)
 function ui._menuStep(m, held, now)
@@ -621,9 +642,9 @@ function ui.menu(title, items, on_select, opts)
   opts = opts or {}
   if menu then menuClose(menu, false) end
   local size = opts.size or 18
-  local widest = #tostring(title) + 4
-  for _, it in ipairs(items) do widest = math.max(widest, #(type(it) == "table" and tostring(it.text or it[1]) or tostring(it))) end
-  local m = { title = tostring(title), items = items, on_select = on_select, on_cancel = opts.on_cancel, index = 1, first = 1,
+  local widest = letters(tostring(title)) + 4
+  for _, it in ipairs(items) do widest = math.max(widest, letters(labelOf(it))) end
+  local m = { title = tostring(title), items = items, on_select = on_select, on_cancel = opts.on_cancel, on_draw = opts.on_draw, index = 1, first = 1,
     x = opts.x or 40, y = opts.y or 90, size = size, rows = math.max(1, opts.rows or 10), lock = opts.lock ~= false,
     width = opts.width or math.max(220, math.min(520, widest * size * 0.55 + 24)), was = {}, rep = {}, armed = true }
   m.close = function() menuClose(m, false) end

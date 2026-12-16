@@ -34,6 +34,7 @@ SKIP = ("sa_fntrace", "sa_cleo_opcodes", "sa_lua_prelude")
 # file -> [(what starts the table or the function: the next { } block is read, {options})]: every literal in it that looks like a text.
 # prefix / suffix: what the code puts around it ("Remap " + "Cross"); only: a pattern the literal must match; plus: texts the code builds.
 TABLES = {
+    "sa_lua.cpp": [(r"int l_tr\(", {"plus": ("Up", "Down", "choose", "back", "Up/Down  Enter  Back")})],  # ui.menu of the scripts (sa_lua_prelude.inc)
     "sa_vehfeat.cpp": [(r"const Row rows\[\] =", {}), (r"const KeyRow keys\[\] =", {})],
     "sa_envpage.cpp": [(r"std::vector<Row> r =", {"not": r".*\.$"}), (r"std::vector<Row> r =", {"only": r".*\.$", "suffix": " Applies after a restart."})],
     "sa_limits.cpp": [(r"constexpr CapInfo kCaps\[kNumCaps\] =", {"not": r"[a-z_]+$"})],

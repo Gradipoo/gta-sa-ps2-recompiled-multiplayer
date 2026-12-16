@@ -150,8 +150,8 @@ namespace gtasa::net::freeroam
                 for (int32_t o = 0; o < sa_net::kMaxPlayers; ++o)
                     if (const PlayerView &v = playerView(o); o != ownId() && v.known && std::hypot(v.state.pos[0] - me.state.pos[0], v.state.pos[1] - me.state.pos[1]) < 1.0f)
                     {
-                        constexpr float kAside[] = {0.0f, 1.6f, -1.6f, 3.2f};
-                        run(a::freeroam::kOpSetCharCoordinates, {i(me.ped), f(me.state.pos[0]), f(me.state.pos[1] + kAside[ownId() & 3]), f(me.state.pos[2] - 1.0f)});
+                        constexpr float kAside[] = {0.0f, 1.6f, -1.6f, 3.2f}; // the fifth and later: a second row
+                        run(a::freeroam::kOpSetCharCoordinates, {i(me.ped), f(me.state.pos[0] + (ownId() > 3 ? 1.8f : 0.0f)), f(me.state.pos[1] + kAside[ownId() & 3]), f(me.state.pos[2] - 1.0f)});
                         break;
                     }
                 return;

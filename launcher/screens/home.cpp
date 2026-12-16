@@ -366,6 +366,8 @@ namespace screens
             return s == ui::Status::Good ? theme::kTeal : s == ui::Status::Failed ? theme::kRed : theme::kAmber;
         }
 
+        constexpr const char *kDiscordInvite = "https://discord.gg/XyWhaePNqQ"; // the project's server; opened in the browser, nothing is sent by the launcher
+
         // A phone's or a tablet's cards: only what the tab strip has no way to (the disc or Setup, the game pack) and, as on a
         // computer, Report a problem while something needs the player. Mods, Saves and Report are tabs. The cards are a
         // column of full-width rows (phone upright: along the bottom, under the name; on its side: beside the name, `beside`)
@@ -555,8 +557,10 @@ namespace screens
         // Multiplayer, beside it: the other way to start
         const std::string multiL = tr("Multiplayer");
         const float multiSize = px(15), multiW = ui::buttonWidth(multiL, theme::icon::kPeople, multiSize);
-        // (a phone held sideways has no height to spare: Play gives up width, so that both stay in one row)
-        const float playW = phoneUpright() ? colW : phoneSideways() ? std::clamp(colW - px(12) - multiW, px(110), px(232)) : px(232);
+        const std::string chatL = "Discord"; // a name: the same in every language
+        const float chatW = ui::buttonWidth(chatL, theme::icon::kOpen, multiSize);
+        // (a phone held sideways has no height to spare: Play gives up width, so that the three stay in one row)
+        const float playW = phoneUpright() ? colW : phoneSideways() ? std::clamp(colW - px(24) - multiW - chatW, px(110), px(232)) : px(232);
         const Rect big{left, y, playW, px(low ? 52 : touch ? 60 : 56)};
         const std::string playL = tr("Play");
         // the big button's label is the other place for Pricedown
@@ -568,51 +572,29 @@ namespace screens
         bool primary = false;
         std::string below;
         Color belowColor = theme::kFaint;
-        // the game's text language, one tap from Play: a button with the language's own name, a panel with the five and Automatic
-        // (sheets.cpp). Beside Play when the column has the room, else under it.
-        // A computer also gets "Keys" there: what F2, F5, F8 ... do in the game, in a side panel (Sheet::GameKeys).
-        const int gameLang = app.gameLanguage();
-        const std::string langLabel = gameLang == 0 ? tr("Game language") : gameLanguageLabel(app, gameLang);
-        const std::string keysLabel = tr("Keys");
-        const bool keys = sheetAvailable(Sheet::GameKeys);
-        const float langOnlyW = ui::buttonWidth(langLabel, theme::icon::kGlobe), langH = px(theme::tap(40));
-        const float keysW = keys ? ui::buttonWidth(keysLabel, theme::icon::kKeyboard) : 0.0f;
-        std::string helpLabel = tr("Help");
-        float helpW = ui::buttonWidth(helpLabel, theme::icon::kHelp);
-        if (langOnlyW + (keys ? px(8) + keysW : 0.0f) + px(8) + helpW > colW) // a narrow column: the mark alone
-        {
-            helpLabel = "##help";
-            helpW = px(theme::tap(40));
-        }
-        const float langW = langOnlyW + (keys ? px(8) + keysW : 0.0f) + px(8) + helpW; // the row's width
-        float langExtra = 0; // the room an extra row takes when the buttons do not fit beside
-        auto langButton = [&](float lx, float ly) {
-            const Rect b{lx, ly, langOnlyW, langH};
-            if (ui::button(langLabel, b, ButtonStyle::Secondary, theme::icon::kGlobe))
-                openSheet(Sheet::GameLanguage);
-            ui::tooltip(ui::id(langLabel), b, tr("The language of the game's text"));
-            float next = b.right() + px(8);
-            if (keys)
-            {
-                const Rect k{next, ly, keysW, langH};
-                if (ui::button(keysLabel, k, ButtonStyle::Secondary, theme::icon::kKeyboard))
-                    openSheet(Sheet::GameKeys);
-                ui::tooltip(ui::id(keysLabel), k, tr("What the keys do in the game"));
-                next = k.right() + px(8);
-            }
-            if (ui::button(helpLabel, {next, ly, helpW, langH}, ButtonStyle::Ghost, theme::icon::kHelp))
-                openHelp("GETTING_STARTED.md");
-        };
+        float extra = 0; // the room the rows under Play take
+        // Home has three buttons on purpose: Play, Multiplayer and Discord. The game's language is on the Language page, the game's
+        // keys and Help are in Settings (sheets.cpp).
         const float colRight = left + colW;
-        // Multiplayer, the other way to start: as tall as Play, narrower and in the dusk's plum, beside it (a phone upright: under
-        // it, and a narrow column with a long word too). Returns where it is. `why`: it cannot be pressed now, and the reason
-        auto multiplayerButton = [&](Rect playB, const std::string &why) {
-            const bool beneath = phoneUpright() || playB.right() + px(12) + multiW > colRight + 1;
-            const Rect b = beneath ? Rect{playB.x, playB.bottom() + px(10), std::max(playB.w, multiW), px(theme::tap(48))} : Rect{playB.right() + px(12), playB.y, multiW, playB.h};
-            if (ui::button(multiL, b, ButtonStyle::Second, theme::icon::kPeople, why.empty(), multiSize))
+        // Multiplayer, the other way to start, and Discord: as tall as Play, narrower, beside it. Where the column is too narrow (a
+        // phone upright) the two go under Play, sharing a row when both fit. Returns the room they take together. `why`: Multiplayer
+        // cannot be pressed now, and the reason
+        auto sideButtons = [&](Rect playB, const std::string &why) {
+            const float gap = px(12), rowGap = px(10);
+            const bool beneath = phoneUpright() || playB.right() + gap + multiW > colRight + 1;
+            const float lineW = std::min(colW, std::max(playB.w, multiW + gap + chatW)), spare = std::max(0.0f, lineW - multiW - gap - chatW);
+            const bool pair = beneath ? lineW >= multiW + gap + chatW : playB.right() + gap + multiW + gap + chatW <= colRight + 1;
+            const Rect m = beneath ? Rect{playB.x, playB.bottom() + rowGap, pair ? multiW + spare * 0.5f : std::max(playB.w, multiW), px(theme::tap(48))}
+                                   : Rect{playB.right() + gap, playB.y, multiW, playB.h};
+            const Rect d = pair ? Rect{m.right() + gap, m.y, beneath ? chatW + spare * 0.5f : chatW, m.h}
+                                : Rect{playB.x, m.bottom() + rowGap, beneath ? m.w : chatW, px(theme::tap(beneath ? 48 : 40))};
+            if (ui::button(multiL, m, ButtonStyle::Second, theme::icon::kPeople, why.empty(), multiSize))
                 openSheet(Sheet::Multiplayer);
-            ui::tooltip(ui::id(multiL), b, why.empty() ? tr("Play with up to three friends") : why);
-            return b;
+            ui::tooltip(ui::id(multiL), m, why.empty() ? tr("Play with up to seven friends") : why);
+            if (ui::button(chatL, d, ButtonStyle::Secondary, theme::icon::kOpen, true, multiSize))
+                launcher::openUrl(kDiscordInvite);
+            ui::tooltip(ui::id(chatL), d, tr("Chat and find people to play with (opens your browser)"));
+            return Rect{playB.x, playB.y, std::max(m.right(), d.right()) - playB.x, std::max(m.bottom(), d.bottom()) - playB.y};
         };
         if (app.gameRunning)
         {
@@ -632,14 +614,14 @@ namespace screens
             // the last answer is on screen; this run's check is still out: nothing to press yet
             const Rect b = fit(playL, theme::icon::kPlay);
             ui::button(playL, b, ButtonStyle::Primary, theme::icon::kPlay, false, heroSize, kFontBrand);
-            const Rect m = multiplayerButton(b, tr("Checking"));
-            const float at = std::max(b.right(), m.y > b.y ? b.right() : m.right());
+            const Rect m = sideButtons(b, tr("Checking"));
+            const float at = m.right();
             if (!phoneUpright())
             {
                 ui::spinner(at + px(26), b.cy(), px(8), theme::kDim, px(2));
                 ui::label(kFontBody, px(theme::bodyText()), {at + px(44), b.y, px(200), b.h}, theme::kDim, tr("Checking"));
             }
-            langExtra = m.bottom() - b.bottom();
+            extra = m.bottom() - b.bottom();
             below = app.doctorCached ? buildSummary(app) : "";
         }
         else if (app.doctorFailed())
@@ -660,7 +642,7 @@ namespace screens
             primary = ui::button(playL, playB, ButtonStyle::Primary, theme::icon::kPlay, true, heroSize, kFontBrand);
             if (primary || (platform::input.key(platform::kKeyEnter) && !ui::state.focusVisible && ui::inputAllowed()))
                 play(app);
-            const float pairH = multiplayerButton(playB, {}).bottom() - playB.y;
+            const float pairH = sideButtons(playB, {}).bottom() - playB.y;
             // the update says it is new with a badge; why, in its tooltip
             y += pairH + px(14);
             const std::string kUpdate = tr("Update the build");
@@ -673,13 +655,6 @@ namespace screens
             if (!why.empty())
                 why[0] = char(std::toupper(static_cast<unsigned char>(why[0])));
             ui::tooltip(ui::id(kUpdate), update, why.empty() ? tr("A newer build is ready.") : trf("{0}: updating rebuilds the game.", {why}));
-            if (update.right() + px(12) + langW <= colRight)
-                langButton(update.right() + px(12), update.y + (update.h - langH) / 2);
-            else
-            {
-                langButton(left, update.bottom() + px(10));
-                langExtra = langH + px(10);
-            }
             y += px(theme::tap(40)) - big.h; // the lines under it follow the smaller button
             below = buildSummary(app);
             if (const auto [have, want] = app.missingFix(); want)
@@ -694,9 +669,7 @@ namespace screens
             primary = ui::button(playL, playB, ButtonStyle::Primary, theme::icon::kPlay, true, heroSize, kFontBrand);
             if (primary || (platform::input.key(platform::kKeyEnter) && !ui::state.focusVisible && ui::inputAllowed()))
                 play(app);
-            const float pairBottom = multiplayerButton(playB, {}).bottom();
-            langButton(left, pairBottom + px(10));
-            langExtra = pairBottom - playB.bottom() + langH + px(10);
+            extra = sideButtons(playB, {}).bottom() - playB.bottom();
             below = launcher::caps().runsTools ? buildSummary(app) : discLine(app);
             if (!launcher::caps().runsTools) // a phone: what is worth knowing before Play (model/readiness.h)
                 if (const launcher::readiness::Verdict &v = phoneReadiness(app); !v.line.empty())
@@ -713,14 +686,14 @@ namespace screens
             if (ui::button(contL, fit(contL, theme::icon::kChevronRight), ButtonStyle::Primary, theme::icon::kChevronRight, true, heroSize, kFontBrand))
                 openSetup(-1);
             const Rect contB = fit(contL, theme::icon::kChevronRight);
-            langExtra = multiplayerButton(contB, next == "pack" ? tr("Add the game pack first") : tr("Finish the setup first")).bottom() - contB.bottom();
+            extra = sideButtons(contB, next == "pack" ? tr("Add the game pack first") : tr("Finish the setup first")).bottom() - contB.bottom();
             if (next == "pack") // a phone with its disc and no usable game pack: what is wrong with it
             {
                 below = launcher::pack::line(app.packStatus);
                 belowColor = packStatus(app) == ui::Status::Failed ? theme::kRed : theme::kAmber;
             }
         }
-        y += big.h + px(low ? 8 : 16) + langExtra;
+        y += big.h + px(low ? 8 : 16) + extra;
         // (a phone held sideways: left out when it would be cut by the tabs; the disc's and the pack's cards say the same)
         if (!below.empty() && (!low || y + px(20) <= r.bottom()))
         {

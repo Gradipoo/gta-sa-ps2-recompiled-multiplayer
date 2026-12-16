@@ -7,15 +7,17 @@
 -- Whoever proposed the race decides who starts and when. After that nobody decides for anybody: every game measures its own player and
 -- tells the others at each checkpoint, so a race goes on when its maker leaves.
 -- What comes from another game is checked: is it about this race, is this player in it, is it their turn, is the number possible.
-local track = require("track")
+local track, words = require("track"), require("words")
+local T, K = words.text, words.key -- only for this player's screen: a message to the others is numbers, never a text
 local M = { phase = "free", people = {}, has = {} }
 
 local CHANNEL = multiplayer.channel("multiplayer-race 1") -- the 1 is the version of these messages, not of the mod
 local ASK, START, LOST, LAST = 25000, 15000, 60000, 120000 -- ms: to answer; to get to the start; nothing heard from the maker; for the others after the winner
 M.COUNT = 3000
+M.MOST = 8 -- players
 local FASTEST = 120 -- metres a second: nobody is faster over a whole race
 local GAVE_UP, TOO_LATE, GONE = 1, 2, 3
-M.OUT = { [GAVE_UP] = "gave up", [TOO_LATE] = "too late", [GONE] = "left" }
+M.OUT = { [GAVE_UP] = K"gave up", [TOO_LATE] = K"too late", [GONE] = K"left" }
 M.TO_MARKER = 0 -- what a track is called in a message: 0, the number of a ready-made one, or OWN + the maker's number
 M.OWN = 100
 
@@ -23,13 +25,13 @@ local function int(v, low, high) return math.type(v) == "integer" and v >= low a
 local function me() return multiplayer.id() or 1 end
 local function say(text) hud.toast(text) end
 function M.name(n)
-  if n == me() then return "You" end
+  if n == me() then return T"You" end
   local p = multiplayer.player(n)
-  return p and p.name ~= "" and p.name or M.people[n] and M.people[n].name or "Player " .. n
+  return p and p.name ~= "" and p.name or M.people[n] and M.people[n].name or T("Player %d", n)
 end
 
 local function reset()
-  M.phase, M.owner, M.id, M.track, M.people, M.goAt, M.first, M.until_, M.parts, M.gone = "free", nil, nil, nil, {}, nil, nil, nil, nil, nil
+  M.phase, M.owner, M.id, M.track, M.people, M.goAt, M.first, M.until_, M.parts, M.gone, M.over = "free", nil, nil, nil, {}, nil, nil, nil, nil, nil, nil
 end
 local function stop(why)
   if why then say(why) end
@@ -60,7 +62,7 @@ end
 
 local function lineup()
   local l = {}
-  for n = 1, 4 do
+  for n = 1, M.MOST do
     if M.people[n] and not M.people[n].waiting then l[#l + 1] = n; M.people[n].slot = #l else M.people[n] = nil end
   end
   CHANNEL.send("lineup", M.id, table.unpack(l))
@@ -73,7 +75,7 @@ function M.propose(t)
   add(me())
   local l = multiplayer.active() and others() or {}
   if #l == 0 then
-    if multiplayer.active() and #multiplayer.players() > 1 then say("Nobody else has the race mod: you drive alone") end
+    if multiplayer.active() and #multiplayer.players() > 1 then say(T"Nobody else has the race mod: you drive alone") end
     return lineup()
   end
   for _, n in ipairs(l) do add(n); M.people[n].waiting = true end
@@ -84,7 +86,7 @@ function M.start_now() if M.phase == "asking" then lineup() end end
 
 function M.cancel() -- for everybody
   if mine() then CHANNEL.send("stop", M.id) end
-  stop("The race is off")
+  stop(T"The race is off")
 end
 
 -- ---- everybody ----
@@ -101,9 +103,12 @@ function M.give_up(why)
   if M.phase == "racing" and M.people[me()] then
     M.people[me()].out, M.phase = why or GAVE_UP, "finished"
   else
-    stop("You are not in the race any more")
+    stop(T"You are not in the race any more")
   end
 end
+
+-- has finished while others still race: part of it until it is over for all
+function M.bound() return M.phase == "finished" and not M.over and multiplayer.active() and M.people[me()] ~= nil and not M.people[me()].out end
 
 function M.in_place() -- main.lua: the car stands at the start
   if M.phase ~= "placing" then return end
@@ -136,14 +141,14 @@ function M.tick(now) -- often
   elseif M.phase == "asked" then
     if now > M.until_ then M.answer(false) end
   elseif M.phase == "joined" then
-    if now > M.until_ then stop("The race did not start") end
+    if now > M.until_ then stop(T"The race did not start") end
   elseif M.phase == "placing" or M.phase == "ready" then
     if mine() and not M.gone then
       local all = true
       for _, p in pairs(M.people) do all = all and (p.ready or p.out ~= nil) end
       if all or (now > M.until_ and M.phase == "ready") then CHANNEL.send("go", M.id); go(now) end
     elseif not mine() and now > M.until_ + LOST then
-      stop("The race did not start")
+      stop(T"The race did not start")
     end
   elseif M.phase == "countdown" then
     if now >= M.goAt then M.phase = "racing" end
@@ -199,7 +204,7 @@ end)
 CHANNEL.on("invite", function(from, id, count, laps, sum, code, x, y, z, h)
   if not int(id, 1, 2000000000) or not int(count, 1, track.MAX_POINTS) or not int(sum, 0, 2147483647) or not int(code, 0, 999) then return end
   if M.phase == "asking" and from < me() then M.cancel() end -- both asked at once: the lower number's race is the one
-  if M.phase ~= "free" and not (M.phase == "finished") then
+  if M.phase ~= "free" and (M.phase ~= "finished" or M.bound()) then
     if M.phase ~= "asking" then CHANNEL.sendTo(from, "answer", id, 0) end
     return
   end
@@ -224,21 +229,21 @@ end)
 on("answer", function(from, yes)
   local p = mine() and M.phase == "asking" and M.people[from]
   if not p or not p.waiting then return end
-  if yes == 1 then p.waiting = nil else M.people[from] = nil; say(M.name(from) .. " does not join") end
+  if yes == 1 then p.waiting = nil else M.people[from] = nil; say(T("%s does not join", M.name(from))) end
 end)
 
 from_maker("lineup", function(...)
   if M.phase ~= "asked" and M.phase ~= "joined" then return end
   local l, seen = { ... }, {}
-  for _, n in ipairs(l) do if not int(n, 1, 4) or seen[n] then return end seen[n] = true end
-  if not seen[me()] or M.phase == "asked" then return stop("The race began without you") end
+  for _, n in ipairs(l) do if not int(n, 1, M.MOST) or seen[n] then return end seen[n] = true end
+  if not seen[me()] or M.phase == "asked" then return stop(T"The race began without you") end
   for i, n in ipairs(l) do add(n); M.people[n].slot = i end
   M.phase, M.until_ = "placing", game.ms() + START
 end)
 on("ready", function(from) if mine() and M.people[from] then M.people[from].ready = true end end)
 from_maker("go", function() if (M.phase == "placing" or M.phase == "ready") and not M.gone then go(game.ms()) end end)
 from_maker("stop", function()
-  if M.phase ~= "finished" then stop(M.name(M.owner) .. " stopped the race") end
+  if M.phase ~= "finished" then stop(T("%s stopped the race", M.name(M.owner))) end
 end)
 
 on("passed", function(from, n, ms)
@@ -249,13 +254,13 @@ on("passed", function(from, n, ms)
   local last = n == track.total(M.track)
   if last and ms < M.track.length * M.track.laps / FASTEST * 1000 then return end
   p.passed, p.ms = n, ms
-  if last then p.time, M.first = ms, M.first or now; say(M.name(from) .. " finished: " .. track.clock(ms)) end
+  if last then p.time, M.first = ms, M.first or now; say(T("%s finished: %s", M.name(from), track.clock(ms))) end
 end)
 on("out", function(from, why)
   local p = M.people[from]
   if not p or from == me() or done(p) then return end
   if M.phase == "asking" then M.people[from] = nil else p.out = M.OUT[why] and why or GAVE_UP end
-  say(M.name(from) .. " is out: " .. M.OUT[p.out or GAVE_UP])
+  say(T("%s is out: %s", M.name(from), T(M.OUT[p.out or GAVE_UP])))
 end)
 
 function M.hello() if multiplayer.active() then CHANNEL.send("hi", 1) end end
@@ -264,12 +269,12 @@ function M.left(n)
   if M.parts and M.parts.from == n then M.parts = nil end
   if M.phase == "free" then return end
   local before = M.phase == "asked" or M.phase == "joined" or (M.phase == "placing" or M.phase == "ready") and not M.gone
-  if n == M.owner and before then return stop("Whoever made the race has left") end
+  if n == M.owner and before then return stop(T"Whoever made the race has left") end
   local p = M.people[n]
   if not p then return end
   if M.phase == "asking" then M.people[n] = nil elseif not done(p) then p.out = GONE end
 end
--- this player's number changed: 1 without a connection, 1 to 4 with one
+-- this player's number changed: 1 without a connection, 1 to 8 with one
 local function renumber(old, new)
   M.people[old], M.people[new] = M.people[new], M.people[old]
   if M.owner == old then M.owner = new elseif M.owner == new then M.owner = old end
@@ -278,10 +283,10 @@ function M.connected(own) if M.phase ~= "free" then renumber(1, own) end end
 function M.disconnected(own) -- `own`: the number until now
   M.has, M.parts = {}, nil
   if M.phase == "free" then return end
-  if M.phase ~= "countdown" and M.phase ~= "racing" and M.phase ~= "finished" then return stop("The connection ended: no race") end
+  if M.phase ~= "countdown" and M.phase ~= "racing" and M.phase ~= "finished" then return stop(T"The connection ended: no race") end
   for n, p in pairs(M.people) do if n ~= own and not done(p) then p.out = GONE end end
   renumber(own, 1)
-  if M.phase == "racing" then say("The connection ended: you go on alone") end
+  if M.phase == "racing" then say(T"The connection ended: you go on alone") end
 end
 
 return M

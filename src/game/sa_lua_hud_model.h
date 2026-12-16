@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -26,9 +27,17 @@ namespace gtasa::luahud
     enum Align : uint8_t { AlignLeft = 0, AlignCentre = 1, AlignRight = 2 };
     enum Layout : int { KeepPicture = 0, Stretch = 1, ScreenEdges = 2 }; // display.hud, as gtasa::hud::setLayout
 
+    // A drawn map (hud.map): streets and one way along them, in metres of the world (x east, y north).
+    struct MapPicture
+    {
+        std::vector<float> streets; // x, y, x, y of each piece
+        std::vector<float> way;     // x, y of each point
+        float x0 = 0, y0 = 0, x1 = 0, y1 = 0; // what the way covers
+    };
+
     struct Item
     {
-        enum Kind : uint8_t { Text, Rect, Tap } kind = Text; // Tap: nothing to see, the place of a button; text = its name
+        enum Kind : uint8_t { Text, Rect, Tap, Map } kind = Text; // Tap: nothing to see, the place of a button; text = its name
         float x = 0, y = 0, w = 0, h = 0; // rect size; text: w = wrap width (0 = one line)
         float size = 18.0f;               // text height; rect: outline thickness (0 = filled), in script units
         float round = 0;                  // rect corner radius, script units
@@ -36,6 +45,7 @@ namespace gtasa::luahud
         uint8_t align = AlignLeft, anchor = AnchorCentre;
         bool shadow = true;
         std::string text;
+        std::shared_ptr<const MapPicture> map;
     };
 
     // The buttons of scripts (hud.button): where they were drawn, and which finger or mouse is on one. A button is tapped when it goes down

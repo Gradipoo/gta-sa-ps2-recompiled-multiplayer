@@ -185,9 +185,39 @@ namespace gtasa::net::touch
         return true;
     }
 
-    void pass(Passing &p, uint32_t entity, double now)
+    bool inMe(uint32_t entity, bool person)
     {
-        bool on = now < p.until;
+        const uint32_t mine = g_car ? g_car : g_me;
+        if (!mine || !entity)
+            return false;
+        struct Box // on the ground: the middle, the axes, half as wide and half as long
+        {
+            float at[3], side[2], ahead[2], wide, far;
+        };
+        const auto boxOf = [](uint32_t e, bool body) {
+            Box b;
+            float quat[4], r[3][3];
+            readPose(e, b.at, quat);
+            quatToMatrix(quat, r);
+            const float length = std::fmax(0.1f, std::hypot(r[1][0], r[1][1]));
+            b.ahead[0] = r[1][0] / length, b.ahead[1] = r[1][1] / length, b.side[0] = b.ahead[1], b.side[1] = -b.ahead[0];
+            b.wide = body ? 0.3f : 1.25f, b.far = body ? 0.3f : 3.0f;
+            return b;
+        };
+        const Box x = boxOf(entity, person), y = boxOf(mine, !g_car);
+        const float d[2] = {y.at[0] - x.at[0], y.at[1] - x.at[1]};
+        if (std::fabs(x.at[2] - y.at[2]) > 1.8f)
+            return false;
+        const auto reach = [](const Box &b, const float axis[2]) { return b.wide * std::fabs(b.side[0] * axis[0] + b.side[1] * axis[1]) + b.far * std::fabs(b.ahead[0] * axis[0] + b.ahead[1] * axis[1]); };
+        for (const float *axis : {x.side, x.ahead, y.side, y.ahead}) // apart when a line fits between them
+            if (std::fabs(d[0] * axis[0] + d[1] * axis[1]) > reach(x, axis) + reach(y, axis))
+                return false;
+        return true;
+    }
+
+    void pass(Passing &p, uint32_t entity, double now, bool through)
+    {
+        bool on = through || now < p.until;
         if (!on && p.on && now < p.until + 2000.0) // still inside this player's car or person: apart first
         {
             float at[3], quat[4], mine[3], r[3][3];

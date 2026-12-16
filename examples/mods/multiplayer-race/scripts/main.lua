@@ -1,24 +1,26 @@
--- multiplayer-race: street races for one to four players. README.md says how to play and which file does what.
+-- multiplayer-race: street races for one to eight players. README.md says how to play and which file does what.
 if game.api < "0.7" then hud.toast("multiplayer-race needs a newer version of the game") return end
 
 local track, ready, store = require("track"), require("tracks"), require("store")
 local race, stage, screen = require("race"), require("stage"), require("screen")
-local editor, menu = require("editor"), require("menu")
+local editor, menu, watch, words = require("editor"), require("menu"), require("watch"), require("words")
+local T, K = words.text, words.key
 
 local REACH, HOLD = 12, 800 -- metres around a checkpoint that count; ms to hold the key for "back to the last checkpoint"
 
 -- ---- which race ----
 local function propose(t, why)
-  if not t then return hud.toast("No race: " .. why) end
+  if not t then return hud.toast(T("No race: %s", T(why))) end
   why = track.wrong(t) or stage.busy()
-  if why then return hud.toast("No race: " .. why) end
+  if why then return hud.toast(T("No race: %s", T(why))) end
   race.propose(t)
 end
 
+local WHY = { K"no road leads there", K"no streets are known" } -- what map.route answers
 local go = {}
 function go.marker()
   local mx, my = map.marker()
-  if not mx then return hud.help("First put a marker on the map: pause the game, open the map, and choose the target.") end
+  if not mx then return hud.help(T"First put a marker on the map: pause the game, open the map, and choose the target.") end
   local x, y, z = player.position()
   local road, why = map.route(x, y, z, mx, my)
   if not road then return propose(nil, why) end
@@ -27,14 +29,21 @@ function go.marker()
   if t then t.code = race.TO_MARKER end
   propose(t, why)
 end
-function go.ready(n)
-  local via, road, why = ready[n], {}, nil
-  for i = 2, #via do
-    local a, b, part = via[i - 1], via[i], nil
-    part, why = map.route(a[1], a[2], nil, b[1], b[2])
-    if not part then return propose(nil, why) end
+local roads = {} -- of the ready-made tracks, once asked for
+function go.road(n)
+  local via, road = ready[n], {}
+  for i = 2, roads[n] and 0 or #via do
+    local a, b = via[i - 1], via[i]
+    local part, why = map.route(a[1], a[2], nil, b[1], b[2])
+    if not part then return nil, why end
     table.move(part, i == 2 and 1 or 2, #part, #road + 1, road)
   end
+  roads[n] = roads[n] or road
+  return roads[n]
+end
+function go.ready(n)
+  local via, road, why = ready[n], go.road(n)
+  if not road then return propose(nil, why) end
   local t
   t, why = track.from_road(road, via.closed)
   if t then t.code, t.laps = n, via.closed and settings.get("laps") or 1 end
@@ -47,11 +56,11 @@ end
 
 local function title() -- of the race this player is in
   local code, owner = race.track.code, race.owner
-  if code == race.TO_MARKER then return "Race to the map marker" end
-  if ready[code] then return ready[code].name end
-  if code <= race.OWN then return "A new track" end
-  if owner == (multiplayer.id() or 1) then return race.track.name or "My track " .. code - race.OWN end
-  return race.name(owner) .. "'s track " .. code - race.OWN
+  if code == race.TO_MARKER then return T"Race to the map marker" end
+  if ready[code] then return T(ready[code].name) end
+  if code <= race.OWN then return T"A new track" end
+  if owner == (multiplayer.id() or 1) then return store.title(race.track) end
+  return T("%s: track %d", race.name(owner), code - race.OWN)
 end
 
 -- ---- back to the last checkpoint ----
@@ -74,19 +83,20 @@ local function press(what)
   local phase = race.phase
   if what == "menu" then
     if mod.close and not multiplayer.active() and phase == "finished" then return end -- (see mod.close below)
-    if phase == "asked" then return hud.toast("Answer the invitation first") end
+    if phase == "asked" then return hud.toast(T"Answer the invitation first") end
+    if race.bound() then return hud.toast(T"The others still race") end
     if phase ~= "placing" and phase ~= "ready" and phase ~= "countdown" then menu.main(go) end
   elseif phase == "asked" then
     local why = what == "yes" and stage.busy()
-    if why then return hud.toast("You cannot join: " .. why) end
-    if what == "yes" and editor.on then return hud.toast("Save your track first: " .. screen.press("menu", "Save")) end
+    if why then return hud.toast(T("You cannot join: %s", T(why))) end
+    if what == "yes" and editor.on then return hud.toast(screen.how("menu", K"Save your track first: press %s", K"Save your track first: tap %s", K"Save")) end
     race.answer(what == "yes")
   elseif phase == "asking" then
     if what == "yes" then race.start_now() else race.cancel() end
   elseif phase == "joined" then
     if what == "no" then race.give_up() end
   elseif phase == "finished" then
-    if what == "no" then race.leave() end
+    if what == "no" then if race.bound() then watch.skip() else race.leave() end end
   elseif phase == "free" and editor.on then
     if what == "yes" then editor.add() else editor.undo() end
   end
@@ -99,6 +109,7 @@ events.on("key", function(k)
 end)
 for _, what in ipairs(KEYS) do screen.tap[what] = function() press(what) end end
 screen.tap.back = function() back() end
+screen.tap.watch, screen.tap.next_one = watch.switch, watch.next
 events.on("race_menu", function() press("menu") end) -- F2 > Multiplayer > Race each other
 local PAD = { menu = "up", yes = "right", no = "left" } -- with Select held (pad.chord): those do nothing else in the game
 local function buttons(now)
@@ -127,8 +138,9 @@ function enter.placing()
     for _ in pairs(race.people) do all = all + 1 end
     local x, y, z, h = track.grid(race.track, race.people[multiplayer.id() or 1].slot, all)
     local ready_made = ready[race.track.code]
+    for _ = 1, 80 do if multiplayer.watching() == nil then break end wait(100) end -- the view is still on its way back from somebody else
     local why = stage.busy() -- since the answer they may have died, or gone in somewhere
-    if why then hud.toast("You cannot race: " .. why) end
+    if why then hud.toast(T("You cannot race: %s", T(why))) end
     local ok = not why and stage.place(x, y, z, h, true, ready_made and ready_made.car)
     moving = false
     if race.id ~= id then stage.let_go() elseif ok then race.in_place() else race.give_up() end
@@ -144,7 +156,7 @@ function enter.finished()
   local p = race.people[multiplayer.id() or 1]
   if p and p.time and race.track.code ~= race.TO_MARKER then
     local old = store.best(race.track)
-    if store.note(race.track, p.time) then best = "Your best time here" elseif old then best = "Your best time here: " .. track.clock(old) end
+    if store.note(race.track, p.time) then best = T"Your best time here" elseif old then best = T("Your best time here: %s", track.clock(old)) end
   end
   stage.sound(stage.GO)
 end
@@ -195,12 +207,13 @@ thread(function() -- the one loop that moves things on
     local now = game.ms()
     buttons(now)
     race.tick(now)
+    watch.tick(now)
     if race.phase ~= before then
       local f = enter[race.phase]
       if f then f() end
       before = race.phase
     end
-    if race.phase == "countdown" or race.phase == "racing" then no_police(now) end
+    if race.phase == "countdown" or race.phase == "racing" or watch.on then no_police(now) end
     if race.phase == "racing" then drive(now) end
     if race.phase == "countdown" then
       local n = math.ceil((race.goAt - now) / 1000)
@@ -233,21 +246,24 @@ events.on("frame", function()
     if editor.on then screen.editing(editor.count()) elseif multiplayer.active() or not mod.close then screen.free() end
   elseif phase == "asked" then screen.asked(race, title(), race.time_left(now))
   elseif phase == "asking" then screen.asking(race, title(), race.time_left(now))
-  elseif phase == "joined" then screen.waiting("You are in. The race starts soon ...", { { "no", "Leave" } })
-  elseif phase == "placing" or phase == "ready" then screen.waiting("To the start ...")
+  elseif phase == "joined" then screen.waiting(T"You are in. The race starts soon ...", { { "no", T"Leave" } })
+  elseif phase == "placing" or phase == "ready" then screen.waiting(T"To the start ...")
   elseif phase == "countdown" then screen.count(race.goAt - now)
   elseif phase == "racing" then
     local ms = now - race.goAt
     if ms < 1000 then screen.count(-ms) end
-    screen.racing(race, race.standing(where), ms, race.last_call(now), ms < 8000 and ms > 1000 or slow and now - slow > 3000)
+    screen.racing(race, race.standing(where), ms, race.last_call(now), ms < 5000 or slow ~= nil and now - slow > 3000, now)
   elseif not ui.isOpen() then
-    screen.results(race, title(), race.standing(where), best, race.over)
+    local order = race.standing(where)
+    if watch.list(now) then return screen.results(race, title(), order, best, race.over, race.bound()) end
+    local who, place = watch.who()
+    screen.after(race, order, who, place, #watch.racers() > 1)
   end
 end)
 
 -- ---- people come and go ----
 local own = multiplayer.id()
-local function tell() timer.after(4000, function() if multiplayer.active() and race.phase == "free" then hud.toast((screen.press("menu", "Race"):gsub("^%l", string.upper)) .. " for races") end end) end
+local function tell() timer.after(4000, function() if multiplayer.active() and race.phase == "free" then hud.toast(screen.how("menu", K"Press %s for races", K"Tap %s for races", K"Race")) end end) end
 events.on("multiplayer_started", function(n) race.connected(n); own = n; race.hello(); tell() end)
 events.on("multiplayer_ended", function() race.disconnected(own or 1); own = nil end)
 events.on("player_joined", function() race.hello() end)

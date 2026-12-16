@@ -746,6 +746,7 @@ namespace sa::moddraw
             std::atomic<int> lastProg{-1};
             std::atomic<int> state{0}; // 0 not loaded, 1 queued / loading, 2 ready, 3 failed
             std::atomic<uint32_t> key{0}; // [sa] car identity: the game's model key of `name` (set when a registry is made)
+            std::atomic<bool> noTex{false}; // [sa] state 3 because no mod has its textures (tried again when the mods change)
             std::shared_ptr<Loaded> loaded; // std::atomic_load / store
             std::atomic<int64_t> lastUse{0};
             std::atomic<uint32_t> demand{0}; // [sa] not-ready marks since it was queued (load order: most wanted per triangle first)
@@ -2440,6 +2441,23 @@ namespace sa::moddraw
                     else
                         still += (still.empty() ? "" : ", ") + n;
                 }
+                // [sa] a map object whose textures are only the PC game's own (a mod that brings the model alone, Proper Fixes): walls and
+                // floors were drawn in plain colours. The disc has the object with its textures, so the disc's is drawn. A new object
+                // (no model of its name on the disc) is drawn as it is. SA_MODDRAW_WORLD_NOTEX=1: plain colours, as before
+                // [sa] the same for any model but a car that comes without a dictionary: the cutscene people of Mobile Hands (Big Smoke all
+                // in grey), the furniture and pictures of Proper Fixes that are drawn by the object programs
+                static const bool plain = sa_env::nonZero("SA_MODDRAW_WORLD_NOTEX");
+                std::vector<uint8_t> disc;
+                ModDisc *mods = gtasa::mods::current();
+                const bool alone = !m.hasTxd && m.chassisGeom < 0 && mods && !mods->isNewModel(m.name + ".dff");
+                if (!still.empty() && (m.world || alone) && !plain && mods && mods->discImgEntry(m.name + ".dff", disc, true))
+                {
+                    std::fprintf(stderr, "[moddraw] %s (%s): the disc's object is drawn, the mod has no textures for its own: %s\n", m.name.c_str(), m.mod.c_str(),
+                                 still.c_str());
+                    m.noTex = true;
+                    m.state = 3;
+                    return;
+                }
                 if (!still.empty())
                     ld->notes.push_back("textures in no dictionary (drawn untextured): " + still);
             }
@@ -2758,6 +2776,8 @@ namespace sa::moddraw
                     {
                         m = it->second;
                         ++reused;
+                        if (m->noTex.exchange(false))
+                            m->state = 0; // another mod may bring the textures now
                     }
                 }
                 if (!m)

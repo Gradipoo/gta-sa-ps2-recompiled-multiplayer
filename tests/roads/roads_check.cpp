@@ -92,6 +92,7 @@ namespace
         check(net.nearest(55, 1, &high, p, heading) && isAt(p, 55, 4) && p.z > 29, "with a height: the bridge");
         check(net.nearest(40, -40, nullptr, p, heading) && isAt(p, 40, 0) && net.nearest(40, -70, nullptr, p, heading) && isAt(p, 40, -60), "the street rather than the alley in front of it");
         std::vector<Point> way;
+        check(net.streets(-10, -10, 210, 110).size() == 4 * 6 && net.streets(400, 400, 700, 700).size() == 4, "the streets of a drawn map: each once, no alley, no river, only those near");
         check(net.route(10, 2, nullptr, 180, 3, nullptr, way).empty() && way.size() == 3 && isAt(way[0], 10, 0) && isAt(way[1], 100, 0) && isAt(way[2], 180, 0), "the way over an area's border");
         check(net.route(180, 0, nullptr, 0, 10, nullptr, way).empty() && way.size() == 5 && isAt(way[2], 100, 100) && isAt(way[3], 0, 100), "back: round the block, not up the one-way street");
         check(net.route(20, 0, nullptr, 60, 0, nullptr, way).empty() && way.size() == 2, "both on one street: straight on");

@@ -6,6 +6,7 @@
 #include "game/sa_newids.h"
 #include "game/sa_drawdist.h"
 #include "game/sa_diag.h" // [sa] plugin health (docs/REPORTING.md)
+#include "game/sa_hook.h"
 
 #include "game/game_functions.h"
 #include "game/sa_mapmods.h"
@@ -351,6 +352,11 @@ namespace gtasa::newids
         template <uint32_t OrigFn>
         PS2_GUEST_CC void addExtraModelCore(StoreBlock &s, int maxExtra, uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
+            // [sa] the guest calls here run to their end: an EE checkpoint inside the game's function came back to this hook at the resume, with $ra
+            // inside that function, and addAtomicModelHook sent the game there a second time: its frame was taken off the stack twice, the
+            // object lines went on with a wrong stack and the main thread ended in gta.dat (some starts with a map mod: the game hung
+            // on the full loading bar)
+            sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
             const int count = static_cast<int>(le32(rdram + s.countAddr));
             if (count < s.staticCap)
             {
@@ -426,6 +432,7 @@ namespace gtasa::newids
         // 0x290420 as the loader does it): the loader then fills it.
         PS2_GUEST_CC void addAtomicModelHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
+            sa_hook::CheckpointDefer defer(&runtime->eeScheduler()); // as in addExtraModelCore
             const uint32_t id = GPR_U32(ctx, 4) & 0xFFFFu, ra = GPR_U32(ctx, 31);
             addExtraModelCore<kFnAddAtomicModel>(g_atomStore, atomExtraMax(), rdram, ctx, runtime);
             const uint32_t mi = GPR_U32(ctx, 2);

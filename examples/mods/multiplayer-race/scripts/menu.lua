@@ -1,84 +1,102 @@
 -- The menus. ui.menu gives the player back the control when it closes, so what a row does runs a moment later.
 local ready, store, editor, race, stage = require("tracks"), require("store"), require("editor"), require("race"), require("stage")
+local track, T = require("track"), require("words").text
 local M = {}
 local open
 
-local function show(title, rows, back) -- rows: { text, function }
+-- rows: { text, function, way }; way: a function that gives the points of a track, for the small map beside the menu
+local function show(title, rows, back)
   local items = {}
   for i, r in ipairs(rows) do items[i] = r[1] end
-  open = ui.menu(title, items, function(i) timer.after(60, rows[i][2]) end, { on_cancel = back and function() timer.after(60, back) end, size = 17 })
+  local function draw(i, x, y, w, h)
+    local way = rows[i] and rows[i][3] and rows[i][3]()
+    local side = math.min(w, h, 230)
+    if way and side >= 90 then hud.map(x + (pad.device() == "touch" and (w - side) / 2 or 0), y, side, side, way, { anchor = pad.device() ~= "touch" and "left" or nil }) end
+  end
+  open = ui.menu(title, items, function(i) timer.after(60, rows[i][2]) end, { on_cancel = back and function() timer.after(60, back) end, size = 17, on_draw = draw })
+end
+-- a track in a list. Keys and a controller show its map while it is chosen; a finger chooses nothing before it taps, so it gets a page with the map first
+local function row(text, start, way, back)
+  return { text, function()
+    if pad.device() ~= "touch" then return start() end
+    show(text, { { T"Start", start, way }, { T"Back", back, way } }, back)
+  end, way }
 end
 function M.close() if open and ui.isOpen() then open.close() end open = nil end
 
--- go: what main.lua does with a choice: marker(), ready(n), own(track)
+-- go: what main.lua does with a choice: marker(), ready(n), own(track); road(n): the way of a ready-made track
 function M.main(go)
   if ui.isOpen() then return end
   local main = function() M.main(go) end
 
   if editor.on then
-    local rows = { { "Go on", function() end } }
-    if editor.can_go_round() then rows[#rows + 1] = { "Save: it goes round, in laps", function() editor.save(true) end } end
-    if editor.can_save() then rows[#rows + 1] = { "Save: from the start to the last checkpoint", function() editor.save(false) end } end
-    rows[#rows + 1] = { "Throw it away", editor.close }
-    return show("Make a track", rows)
+    local rows = { { T"Go on", function() end } }
+    if editor.can_go_round() then rows[#rows + 1] = { T"Save: it goes round, in laps", function() editor.save(true) end } end
+    if editor.can_save() then rows[#rows + 1] = { T"Save: from the start to the last checkpoint", function() editor.save(false) end } end
+    rows[#rows + 1] = { T"Throw it away", editor.close }
+    return show(T"Make a track", rows)
   end
 
   if race.phase ~= "free" and race.phase ~= "finished" then
-    local rows = { { "Go on", function() end } }
-    if race.phase == "racing" then rows[#rows + 1] = { "Back to the last checkpoint", go.back } end
-    rows[#rows + 1] = { "Leave the race", function() race.give_up() end }
-    if race.owner == (multiplayer.id() or 1) and multiplayer.active() then rows[#rows + 1] = { "Stop the race for everybody", race.cancel } end
-    return show("Race", rows)
+    local rows = { { T"Go on", function() end } }
+    if race.phase == "racing" then rows[#rows + 1] = { T"Back to the last checkpoint", go.back } end
+    rows[#rows + 1] = { T"Leave the race", function() race.give_up() end }
+    if race.owner == (multiplayer.id() or 1) and multiplayer.active() then rows[#rows + 1] = { T"Stop the race for everybody", race.cancel } end
+    return show(T"Race", rows)
   end
 
   local function clear()
     local rows = {}
     for _, t in ipairs(store.all()) do
-      rows[#rows + 1] = { t.name, function() store.clear(t.number) hud.toast(t.name .. " is deleted") end }
+      rows[#rows + 1] = { store.title(t), function() store.clear(t.number) hud.toast(T("%s is deleted", store.title(t))) end }
     end
-    show("Delete which track?", rows, main)
+    show(T"Delete which track?", rows, main)
   end
-  local tracks
-  local function tracks_in(place)
+  local tracks, tracks_in
+  function tracks_in(place)
     local rows = {}
     for n, t in ipairs(ready) do
-      if t.place == place then rows[#rows + 1] = { t.name .. "  (" .. t.long .. ")", function() go.ready(n) end } end
+      if t.place == place then
+        rows[#rows + 1] = row(T(t.name) .. "  (" .. (t.closed and T("%s a lap", t.long) or t.long) .. ")", function() go.ready(n) end, function() return (go.road(n)) end, function() tracks_in(place) end)
+      end
     end
-    show(place, rows, tracks)
+    show(T(place), rows, tracks)
   end
   function tracks()
     local rows = {}
-    for i, place in ipairs(ready.places) do rows[i] = { place, function() tracks_in(place) end } end
-    show("Ready-made tracks", rows, main)
+    for i, place in ipairs(ready.places) do rows[i] = { T(place), function() tracks_in(place) end } end
+    show(T"Ready-made tracks", rows, main)
   end
   local options
   local function choose_car()
     local rows = {}
     for i, name in ipairs(stage.CARS) do rows[i] = { name, function() settings.set("car", name) options() end } end
-    show("Who has no car gets", rows, options)
+    show(T"Who has no car gets", rows, options)
   end
   function options()
-    show("Options", {
-      { "Laps: " .. settings.get("laps"), function() settings.set("laps", settings.get("laps") % 9 + 1) options() end },
-      { "Who has no car gets: " .. settings.get("car"), choose_car },
-      { "Back", main },
+    show(T"Options", {
+      { T("Laps: %d", settings.get("laps")), function() settings.set("laps", settings.get("laps") % 9 + 1) options() end },
+      { T("Who has no car gets: %s", settings.get("car")), choose_car },
+      { T"Back", main },
     }, main)
   end
-  local function own()
+  local own
+  function own()
     local rows = {}
     for _, t in ipairs(store.all()) do
-      rows[#rows + 1] = { string.format("%s  (%.1f km%s)", t.name, t.length / 1000, t.closed and " a lap" or ""), function() go.own(t) end }
+      local way = { t.start, table.unpack(t.points) }
+      rows[#rows + 1] = row(store.title(t) .. "  (" .. (t.closed and T("%s a lap", track.km(t.length)) or track.km(t.length)) .. ")", function() go.own(t) end, function() return way end, own)
     end
-    if #rows == 0 then return hud.toast("No tracks yet: choose Make a track") end
-    rows[#rows + 1] = { "Delete a track ...", clear }
-    show("My tracks", rows, main)
+    if #rows == 0 then return hud.toast(T("No tracks yet: choose %s", T"Make a track")) end
+    rows[#rows + 1] = { T"Delete a track ...", clear }
+    show(T"My tracks", rows, main)
   end
-  show("Race", {
-    { "Race to my map marker", go.marker },
-    { "Ready-made tracks", tracks },
-    { "My tracks", own },
-    { "Make a track", function() editor.begin() end },
-    { "Options", options },
+  show(T"Race", {
+    { T"Race to my map marker", go.marker },
+    { T"Ready-made tracks", tracks },
+    { T"My tracks", own },
+    { T"Make a track", function() editor.begin() end },
+    { T"Options", options },
   })
 end
 

@@ -23,6 +23,7 @@ namespace sa_net
         static constexpr double kExtrapolateMs = 250.0; // how long a player goes on without news
         static constexpr float kTeleportMetres = 30.0f; // further apart than this: jump, do not glide
         static constexpr size_t kKeep = 48;
+        static constexpr int32_t kAnewBelow = 300; // States: five seconds, no datagram is that late
 
         Interpolator() = default;
         explicit Interpolator(double fixedMs) : m_delay(fixedMs), m_fixed(true) {}
@@ -41,9 +42,12 @@ namespace sa_net
             if (!m_buf.empty())
             {
                 const int32_t dSeq = static_cast<int32_t>(s.seq - m_buf.back().seq), dTime = static_cast<int32_t>(s.time - m_buf.back().time);
-                if (dSeq <= 0)
+                // Somebody who leaves and is back at once counts from one again, and this game may never have heard of it. Said later
+                // with a lower number, or far below: a new start. (Their old place stood until the count had caught up, up to minutes.)
+                const bool anew = dSeq < 0 && (dTime > 0 || dSeq < -kAnewBelow);
+                if (dSeq <= 0 && !anew)
                     return false;
-                if (dTime <= 0 || dTime > 10000) // the sender's clock was set anew, or a long silence: start over
+                if (anew || dTime <= 0 || dTime > 10000) // the sender's clock was set anew, or a long silence: start over
                     reset();
                 else if (dSeq == 1)
                     gap = dTime;

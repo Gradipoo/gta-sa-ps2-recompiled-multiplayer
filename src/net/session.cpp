@@ -2,7 +2,10 @@
 #include "net/session.h"
 
 #include "util/sha256.h"
+#include "util/vec3.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <iterator>
 
@@ -16,9 +19,10 @@ namespace sa_net
         constexpr double kAsleepMs = 2000.0;      // no poll for this long: the device slept
         constexpr double kCookieMs = 10000.0;     // a cookie is good for one to two of these
         constexpr int kReadsPerPoll = 512;        // a flood cannot hold up the frame
-        constexpr double kGuestPerSecond = 400.0, kStrangerPerSecond = 40.0; // datagrams a guest / all strangers together may send
+        constexpr double kGuestPerSecond = 500.0, kStrangerPerSecond = 80.0; // datagrams a guest / all strangers together may send: seven guests at once ask twice a second each, and check beside it
 
-        constexpr size_t kEventsWaiting = 512, kEventWindow = 32, kCrowdsWaiting = 64;
+        constexpr size_t kEventsWaiting = 512, kEventWindow = 32, kCrowdsWaiting = 16 * kMaxPlayers;
+        constexpr size_t kAroundBytes = 28; // UDP and IP put this much around every datagram
         // An event that is not confirmed goes out again after so long, the first time before any answer can be here: what is lost (a shot,
         // a crash) would be seen too late otherwise.
         constexpr double kEventAgainMs[] = {35.0, 70.0, 140.0, 200.0};
@@ -190,8 +194,9 @@ namespace sa_net
     void Session::send(const Address &to, Message m, uint32_t token, double now)
     {
         m.token = token;
-        m_udp.send(to, encodeMessage(m), now);
-        ++m_count.sent;
+        const std::vector<uint8_t> d = encodeMessage(m);
+        m_udp.send(to, d, now);
+        ++m_count.sent, m_count.sentBytes += d.size() + kAroundBytes;
     }
 
     void Session::sendTo(int partner, Message m, double now)
@@ -199,8 +204,9 @@ namespace sa_net
         const bool host = m_phase == Phase::Hosting;
         Line &l = host ? m_guests[partner].line : m_line;
         m.token = host ? m_guests[partner].token : m_token;
-        m_udp.send(host ? m_guests[partner].at : m_host, seal::sealUp(l.out, ++l.sent, encodeMessage(m), kHeaderBytes), now);
-        ++m_count.sent;
+        const std::vector<uint8_t> d = seal::sealUp(l.out, ++l.sent, encodeMessage(m), kHeaderBytes);
+        m_udp.send(host ? m_guests[partner].at : m_host, d, now);
+        ++m_count.sent, m_count.sentBytes += d.size() + kAroundBytes;
     }
 
     Key Session::derive(const char *what, const Message &m) const
@@ -330,19 +336,48 @@ namespace sa_net
     {
         if (m_phase != Phase::Hosting && m_phase != Phase::Joined)
             return;
+        Message m;
+        m.type = Type::Crowd;
+        m.crowd.from = static_cast<uint8_t>(m_id), m.crowd.time = static_cast<uint32_t>(std::fmod(now, 4294967296.0));
+        if (m_phase == Phase::Hosting)
+        {
+            m.crowd.all = all;
+            return passCrowd(m.crowd, 0, now);
+        }
         for (size_t at = 0; at < all.size(); at += kCrowdMax)
         {
-            Message m;
-            m.type = Type::Crowd;
-            m.crowd.from = static_cast<uint8_t>(m_id), m.crowd.time = static_cast<uint32_t>(std::fmod(now, 4294967296.0));
             m.crowd.all.assign(all.begin() + static_cast<std::ptrdiff_t>(at), all.begin() + static_cast<std::ptrdiff_t>(std::min(all.size(), at + kCrowdMax)));
-            if (m_phase == Phase::Joined)
-                sendTo(0, m, now);
-            else
-                for (int i = 1; i < kMaxPlayers; ++i)
-                    if (m_guests[i].here)
-                        sendTo(i, m, now);
+            sendTo(0, m, now);
         }
+    }
+    void Session::passCrowd(const CrowdPart &c, int from, double now)
+    {
+        Message m;
+        m.type = Type::Crowd;
+        m.crowd.from = c.from, m.crowd.time = c.time;
+        for (int i = 1; i < kMaxPlayers; ++i)
+        {
+            if (i == from || !m_guests[i].here)
+                continue;
+            const Remote &to = m_remotes[i];
+            m.crowd.all.clear();
+            for (const CrowdOne &e : c.all)
+            {
+                if (to.heard > 0 && sa_util::dist3(e.pos, to.at) > kCrowdMetres) // where a guest is that has sent no State yet is not known
+                    continue;
+                m.crowd.all.push_back(e);
+                if (m.crowd.all.size() == kCrowdMax)
+                    sendTo(i, m, now), m.crowd.all.clear();
+            }
+            if (!m.crowd.all.empty())
+                sendTo(i, m, now);
+        }
+    }
+    void Session::passState(const Message &m, int from, double now)
+    {
+        for (int i = 1; i < kMaxPlayers; ++i)
+            if (i != from && m_guests[i].here && (m.state.seq % kFarEvery == 0 || !(m_remotes[i].heard > 0 && sa_util::dist3(m.state.pos, m_remotes[i].at) > kFarMetres)))
+                sendTo(i, m, now);
     }
     bool Session::takeCrowd(CrowdPart &out)
     {
@@ -402,6 +437,7 @@ namespace sa_net
     void Session::takeState(const PlayerState &s, double now)
     {
         m_remotes[s.id].heard = now;
+        std::copy(s.pos, s.pos + 3, m_remotes[s.id].at);
         m_remotes[s.id].motion.push(s, now);
     }
 
@@ -517,15 +553,11 @@ namespace sa_net
             }
             g.heard = now;
             takeState(m.state, now);
-            for (int i = 1; i < kMaxPlayers; ++i)
-                if (i != seat && m_guests[i].here)
-                    sendTo(i, m, now);
+            passState(m, seat, now);
         }
         else if (m.type == Type::Crowd && m.crowd.from == seat)
         {
-            for (int i = 1; i < kMaxPlayers; ++i)
-                if (i != seat && m_guests[i].here)
-                    sendTo(i, m, now);
+            passCrowd(m.crowd, seat, now);
             if (m_crowd.size() < kCrowdsWaiting)
                 m_crowd.push_back(m.crowd);
         }
@@ -739,7 +771,7 @@ namespace sa_net
             m.state.seq = ++m_seq;
             m.state.time = clock;
             if (validState(m.state)) // nobody would take it
-                toAll(m);
+                m_phase == Phase::Hosting ? passState(m, 0, now) : sendTo(0, m, now);
         }
         m_udp.flush(now);
     }

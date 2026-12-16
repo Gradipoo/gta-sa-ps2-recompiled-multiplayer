@@ -1,6 +1,6 @@
 # Multiplayer
 
-Up to four people in one San Andreas, each with their own copy of the game on their own computer or phone. One starts a game, the
+Up to eight people in one San Andreas (the host chooses; four unless it asks for more), each with their own copy of the game on their own computer or phone. One starts a game, the
 others join. You see each other in the same streets, drive, ride in each other's cars and shoot out of them. It is new and
 experimental: expect rough edges, and please report them.
 
@@ -30,8 +30,27 @@ In a running game, load a save or start a new game first, then open **Settings >
 - **By hand:** the host's page shows the addresses too: *Your address* for the same network, *In another network* for a hotspot your phone or
   computer has opened, *In your VPN* for Tailscale, ZeroTier and the like. The friend types one under *Join by address*, with the code.
 - **Your name** is made up at first, such as `pickle16`. Change it on the same page.
-- **Over the internet:** use a VPN that puts you in one network, such as Tailscale or ZeroTier, and send the invite. (Passing UDP port
-  7777 on in the host's router works too, but opens the port to everybody. Keep the join code on then.)
+- **Over the internet:** use a VPN that puts you in one network, such as Tailscale or ZeroTier, and send the invite.
+  [More ways, and a game that stays open](#over-the-internet-and-a-game-that-stays-open).
+
+### Over the internet, and a game that stays open
+
+| Way | How |
+|---|---|
+| **A VPN** (the easy one, and the one we have tried) | everybody installs Tailscale or ZeroTier and joins the same network. Then the invite works as at home |
+| **An open port** (not tried by us) | pass UDP port 7777 on to the host's computer in the router. Friends use *Join by address* with your public address and `:7777`, and the code. You don't need a fixed address: if yours changes, send the new one. Another port outside works too: let the router pass, for example, 40000 on to 7777, and friends type `:40000`. The port is open to everybody: keep the join code on. It cannot work with a provider that gives several customers one address (CGNAT), and mostly not over mobile data |
+
+There is no server program. **The host's game is the server**, so a small server is a computer at home that runs the game and hosts: it needs the game built from a disc,
+its player takes one of the places, and when that game closes, the session is over for everybody. Who joins again later finds it under the same address and code.
+
+The host's line carries everything, and with more players it needs much more upload. With all players close together, measured without the game's other work:
+
+| Players | Upload of the host |
+|---|---|
+| 2 | up to 0.3 Mbit/s |
+| 4 | up to 1.2 Mbit/s |
+| 6 | up to 2.6 Mbit/s |
+| 8 | up to 4.5 Mbit/s |
 
 ### Free roam
 
@@ -46,7 +65,10 @@ your friend when you join. All cities are open.
 
 Good to know:
 
-- Your system may ask whether the game may accept connections or use the local network. Multiplayer needs a yes.
+- Your system may ask whether the game may accept connections or use the local network. Multiplayer needs a yes. When Windows blocks the game, the launcher and
+  F2 > Multiplayer say so and open Windows' page for it.
+- When somebody dies or is arrested, the cars in the street around the others may vanish and fill up again: near each other you share one traffic, and the game clears it
+  when it moves a player to the hospital or the police station.
 - Your save stays yours. Money, weapons and progress are your own, and nothing of the others gets into your save.
 - **Saving.** In free roam: at any save disk. With a story save the disks are away while you are connected, as during a mission: leave the game
   first (F2 > Multiplayer), save, and join again.
@@ -176,7 +198,8 @@ not see it yet: in their game you look like their own CJ. A skin picked with F5 
   time and the weather are always the host's.
 
 What has been tried: a Windows PC and a Mac in different places, over the internet through Tailscale (about 50 ms); four games on one Mac, also
-over an artificial bad line. Not yet: phones, Linux, a hotspot, a whole evening with real people.
+over an artificial bad line. Not yet: more than four
+real games (eight have only been tried without the game, `tools/net_check.py`), phones, Linux, a hotspot, a whole evening with real people.
 
 ## Races
 
@@ -185,11 +208,28 @@ with touch controls tap **Race**. *F2 > Multiplayer > Race each other* opens the
 *Start without mods* too, in free roam and in a story save.
 
 - **Race to my map marker**: put the target on the pause menu's map first. The race goes there along real roads.
-- **Ready-made tracks**: ten, at least three in each part of the map: short streets, hills, the country, laps, and Mount Chiliad by bike.
+- **Ready-made tracks**: ten, each with a small map to look at first, each with a small map before you choose it, at least three in each part of the map: short streets, hills, the country, laps, and Mount Chiliad by bike.
 - **Make a track**: drive, press Y for each checkpoint, N to take one back, R to save (or the same buttons as below). Yours are under *My tracks*.
 
 The others are asked: **Y** joins, **N** does not (controller: Select + right, Select + left; touch: buttons). Everybody who joins is brought to the start, with their own car or a new one, and after
 3, 2, 1 you drive through the red columns. Hold Y (Select + right) for a second when you are stuck, or tap *Back to checkpoint*: back to the last checkpoint. At the end everybody sees the times.
+
+**The streets are empty** for everybody in a race, until it is over for all: no traffic, no parked cars, nobody on foot. Then they fill again.
+
+**Who has finished is a ghost** until the race is over for everybody: nobody who still races sees, hears or can touch them, and they go through the others' cars. Ghosts do not see each other either. A ghost cannot get out of the car. After three seconds of results the view goes to the best placed player who
+still races:
+
+| | Keyboard and mouse | Controller | Touch |
+|---|---|---|---|
+| watch the next one | left click | Cross (A) | tap the screen |
+| your own car, and back to watching | F | Triangle (Y) | *Drive as spectator*, *Watch the others* |
+
+The order and the times stay on the side. While you watch, your car is out of the world; when the race is over, or the connection ends, you and your car
+are back where you last stood on the road. If your car is wrecked or lost as a ghost, you watch. Who gives up is a ghost too, and N (Select + left, *Leave*) ends that.
+With two players the first one home watches the other; alone nothing changes.
+
+The races speak the language of the game's menus (F2 > Interface > Menu language); everybody sees their own.
+
 Nobody can race during a mission, and while nobody is connected there are no races and R does nothing.
 
 Your tracks, best times and options are in the folder `races` of the data folder. The keys can be changed there too: a file `settings.ini` with lines like
@@ -238,7 +278,7 @@ texts, the collision of a replaced model, the settings of a mod, and mods change
 | the host | `SA_NET_HOST=7777` (a free port; `SA_NET_HOST=192.168.1.20:7777` listens on that address only) |
 | everybody else | `SA_NET_JOIN=192.168.1.20:7777`, or up to four addresses with commas: each is asked for a few seconds, the one that answers is kept |
 | both | `SA_NET_CODE=ABCD2345`: the join code. Without it the game is open to everybody who knows the address |
-| the host | `SA_NET_PLAYERS=2` to `4` |
+| the host | `SA_NET_PLAYERS=2` to `8`, 4 without it |
 | both | `SA_NET_WAIT=1`: start when the player stands in the world, not at once. The launcher sets it |
 | both | `SA_NET_FREEROAM=1`: free roam, with or without the switches above. Unset or 0: the game starts as always |
 | both | `SA_MODS=0`: this start without any mods, also without the languages you added |
@@ -276,6 +316,10 @@ physics. Its owner's game gets the push as an event, does the same, and your cop
 generators pause. Each car and person belongs to the game that made it; about 15 times a second that game sends the ones near the other
 player, who shows copies about 110 ms late on a good line. Up to 56 are sent, the nearest first. Beyond 110 m both make their own again; what is
 already there stays visible to the other player up to about 180 m.
+
+With five players or more a game holds at most about 100 people and 90 cars, its own and the copies together (`kMostPeople`, `kMostCars` in
+`sa_net_crowd.cpp`). Right after several people joined at one place each of them still has a crowd of their own, and nobody needs eight crowds in
+one street: the nearest are shown, and the farthest copy goes when one waits more than 25 m nearer. Up to four players this limit does not exist.
 
 - You shoot a copy: your game tells the owner how much it lost, and the owner decides what happens.
 - You get into a copy: it becomes your game's own car, and the old owner removes its one.
@@ -335,7 +379,7 @@ leaves it alone. When its owner leaves or goes far away, the copies go too; when
 
 ### The protocol in short
 
-Version 7. UDP, one message per datagram, little endian, nothing longer than 1200 bytes.
+Version 8 (a `Ping` names eight players instead of four). UDP, one message per datagram, little endian, nothing longer than 1200 bytes.
 
 1. The guest sends `Hello` with the protocol number and the game's version.
 2. The host answers `Challenge`: a cookie made from the guest's address and a secret, and a random salt. It remembers nothing, so forged
@@ -354,6 +398,23 @@ Version 7. UDP, one message per datagram, little endian, nothing longer than 120
 | `Leave` | at the end | three times, as nobody confirms it. 10 seconds of silence: the host frees the seat, the guest starts again at step 1, for five minutes |
 
 A `State` with everything around it is about 131 bytes, so a player sends about 8 kB/s (4 kB/s before protocol 7). The streets add up to 35 kB/s for each player who is connected.
+
+Guests talk to the host only, which passes everything on, so its upload grows with the square of the players. Measured by
+`tools/net_check.py` with everybody close together, the 28 bytes of UDP and IP around each datagram included; the street is one of 40 cars
+and people that the host looks after:
+
+| players | upload of the host | with the street |
+|---|---|---|
+| 2 | 8 kB/s | 33 kB/s (0.3 Mbit/s) |
+| 3 | 32 kB/s | 82 kB/s (0.7 Mbit/s) |
+| 4 | 72 kB/s | 146 kB/s (1.2 Mbit/s) |
+| 5 | 127 kB/s | 227 kB/s (1.8 Mbit/s) |
+| 6 | 198 kB/s | 323 kB/s (2.6 Mbit/s) |
+| 7 | 285 kB/s | 434 kB/s (3.5 Mbit/s) |
+| 8 | 387 kB/s | 566 kB/s (4.5 Mbit/s) |
+
+More than one player with a street of their own near the others adds to that. Less is sent to a guest who is far away: every fourth `State`
+of a player more than 300 m off (only the dot on the map is seen of them), and no cars and people more than 250 m off.
 
 ### Rules for what comes in
 
@@ -382,7 +443,9 @@ disc (`SLUS_209.46`, v1.03). Look up more with `python3 tools/guestfn.py` and `t
 | the second player must stay close | `0x2A0410`: a message at 85 m, the end of co-op at 100 m | a reason not to build on the couch co-op player |
 | one camera | `0x6FE530` | the world is loaded around one place: fine here, as everybody has their own game |
 | one interior at a time | `CGame::currArea`, `0x66B868` | players in different interiors cannot be shown to each other |
-| room for people and cars | pools at `0x66B918` and `0x66B91C`, 140 each by default, up to 220 | the shared cars and people have to fit in |
+| room for people and cars | pools at `0x66B918` and `0x66B91C`, 140 each by default, up to 220 | the shared cars and people have to fit in: copies leave 9 cars and 12 people free, and with little room only the near ones are made (`roomcars`, `roompeople` in `net`) |
+| who points at whom | `CReferences`, 2250 places, its free list at `0x66BFBC` | every pointer to a person or car is registered there, so that it is cleared when that one is deleted. A person alone takes up to 17 places for the people around him and 17 for the cars. With about 110 people in one street it was full, the game said nothing, and it stopped at a deleted person. It has 14250 places now (`references=used/most/size` in `limits`) |
+| what people notice | the pool of events, `$gp+0x844` | one event for everybody in the street takes a place per person; the game does not look whether there was one. 2800 places (400 before), enough for a full list of each of 140 people |
 
 ## Open tasks
 

@@ -252,6 +252,7 @@ Choose another	Pilih yang lain
 Choose another Lossless.dll...	Pilih Lossless.dll lain...
 Choose another folder for the build.	Pilih folder lain untuk build.
 Choose how many play	Pilih berapa yang bermain
+With 5 or more, host on a computer with a fast line: your game sends everything to everybody.	Dengan 5 orang atau lebih, jadilah host di komputer dengan koneksi cepat: game-mu mengirim semuanya ke semua orang.
 Choose one of the four slots.	Pilih salah satu dari empat slot.
 Choose the .sapack file the launcher made on your computer.	Pilih file .sapack yang dibuat launcher di komputermu.
 Choose the APK file	Pilih file APK
@@ -659,7 +660,6 @@ Keep going	Lanjutkan
 Keep it running	Biarkan tetap berjalan
 Keep the device unlocked and plugged in.	Biarkan perangkat tidak terkunci dan tercolok.
 Keep the launcher open	Biarkan launcher tetap terbuka
-Keys	Tombol
 Keys you changed	Tombol yang kamu ubah
 LIBRARIES THE BUILD COMPILES	PUSTAKA YANG DIKOMPILASI BUILD
 LOGS	LOG
@@ -987,7 +987,7 @@ Photos {0}	Foto {0}
 Pick another drive if space is tight.	Pilih drive lain jika ruangnya sempit.
 Picture shape, resolution and frame rate stay the same.	Bentuk gambar, resolusi, dan frame rate tetap sama.
 Play	Main
-Play with up to three friends	Main bersama hingga tiga teman
+Play with up to seven friends	Main bersama hingga tujuh teman
 Player, vehicles, teleport, mods and more (also Insert; can be turned off in F2)	Pemain, kendaraan, teleport, mod, dan lainnya (juga Insert; bisa dimatikan di F2)
 Playing  ·  {0}	Bermain  ·  {0}
 Plays the game's movies and radio.	Memutar film dan radio game.
@@ -1494,7 +1494,7 @@ Unplug the phone, plug it in again and retry.	Cabut ponsel, colokkan lagi, dan c
 Unplug the phone, unlock it and plug it in again.	Cabut ponsel, buka kuncinya, dan colokkan lagi.
 Unzip it here and keep the folder it makes.	Ekstrak di sini dan simpan folder yang dihasilkan.
 Unzip it here. Then download https://github.com/bylaws/linkernsbypass/archive/aa3975893d83ef1bc84c321ec60c65fbf1287887.zip and put its contents in lib/linkernsbypass inside the new folder.	Ekstrak di sini. Lalu unduh https://github.com/bylaws/linkernsbypass/archive/aa3975893d83ef1bc84c321ec60c65fbf1287887.zip dan taruh isinya di lib/linkernsbypass di dalam folder baru.
-Up to 4 people. Your game is the host: when you close it, the session ends.	Hingga 4 orang. Game-mu adalah host: saat kamu menutupnya, sesi berakhir.
+Up to 8 people. Your game is the host: when you close it, the session ends.	Hingga 8 orang. Game-mu adalah host: saat kamu menutupnya, sesi berakhir.
 Update	Perbarui
 Update Visual Studio	Perbarui Visual Studio
 Update available: {0}	Pembaruan tersedia: {0}
@@ -1551,7 +1551,9 @@ Wait for "{0}" to finish, then drop the mods again.	Tunggu "{0}" selesai, lalu t
 Weapons	Senjata
 What did you do, and what happened?	Apa yang kamu lakukan, dan apa yang terjadi?
 What is sent, and only to retroachievements.org: your user name and password once, to sign in; then a sign-in key (not your password), the game's version, and your unlocks. Nothing is sent while this is off.	Yang dikirim, dan hanya ke retroachievements.org: nama pengguna dan kata sandi satu kali untuk masuk; lalu kunci masuk (bukan kata sandi), versi game, dan pencapaian yang terbuka. Selama ini mati, tidak ada yang dikirim.
-What the keys do in the game	Fungsi tombol di dalam game
+THE GAME	GAME
+THE LAUNCHER	LAUNCHER
+Chat and find people to play with (opens your browser)	Ngobrol dan cari teman bermain (membuka browser kamu)
 What your save uses (Menu > Language)	Sesuai save kamu (Menu > Bahasa)
 Where the game goes	Tempat game disimpan
 Wins over {0}	Menang atas {0}

@@ -10,6 +10,7 @@
 #include "game/sa_padlock.h" // [sa] ui.menu_locks_input
 #include "game/sa_mousecap.h" // [sa] MOUSESTUCK: the capture's state machine
 #include "game/sa_trainer.h"
+#include "game/sa_net_watch.h" // [sa] multiplayer: the buttons of who watches
 #include "game/sa_hotreload.h" // [sa] data mods read again while playing
 #include "game/sa_tuning.h" // [sa] tuning garage camera input // [sa] G2: the trainer installs from here (keeps src/main.cpp untouched)
 
@@ -1960,6 +1961,14 @@ namespace gtasa::controls
                 lx = ly = rx = ry = 0.0f;
             }
             btns &= static_cast<uint16_t>(~g_forceBtns.load(std::memory_order_relaxed));
+            gtasa::net::watch::noteGetOut(!(btns & PAD_TRIANGLE));
+            if (gtasa::net::watch::holdsPad()) // [sa] multiplayer: another player is watched, the buttons are the script's
+            {
+                btns |= static_cast<uint16_t>(~PAD_START);
+                lx = ly = rx = ry = 0.0f;
+            }
+            else if (gtasa::net::watch::takesGetOut()) // who has finished a race: that button is for watching
+                btns |= PAD_TRIANGLE;
             // [sa] the boot movies: the player skips on Cross only (the logos too: the first press ends them and the
             // intro starts); Start and Enter press Cross for it
             if (gtasa::bootMovieActive())

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Multiplayer for a long time: four hidden games that do random things on a bad line (docs/MULTIPLAYER.md).
+"""Multiplayer for a long time: four (two to eight) hidden games that do random things on a bad line (docs/MULTIPLAYER.md).
 
-    python3 tools/net_soak_check.py --exe build/sa --iso GAME.iso --data EMPTY_FOLDER [--minutes 20] [--seed 1] [--link 40 30 3]
+    python3 tools/net_soak_check.py --exe build/sa --iso GAME.iso --data EMPTY_FOLDER [--minutes 20] [--players 4] [--seed 1] [--link 40 30 3]
 
 Players walk, drive, fly, ride along, shoot, die, blow up, go into houses, open the pause menu, leave and come back. After every round
-they stand still for a moment, and then every game must still run, hold all four players and show each of them where they are. The seed
+they stand still for a moment, and then every game must still run, hold all players and show each of them where they are. The seed
 is printed: the same one does the same things. Exits non-zero when something was wrong.
 """
 import math
@@ -30,12 +30,12 @@ KEYS = ("W", "W", "W", "A", "D", "S", "Space", "Shift", "Ctrl")
 def main():
     ap = gamectl.hidden_parser(__doc__, 47900, keep=True, save="outside")
     ap.add_argument("--minutes", type=float, default=20)
-    ap.add_argument("--players", type=int, default=4)
+    ap.add_argument("--players", type=int, default=4, choices=range(2, 9), metavar="2..8")
     ap.add_argument("--seed", type=int, default=int(time.time()) % 100000)
     ap.add_argument("--link", nargs=3, default=("40", "30", "3"), metavar=("DELAY", "JITTER", "LOSS"))
     a = ap.parse_args()
     rnd, n = random.Random(a.seed), a.players
-    games = [gamectl.HiddenGame(a.exe, a.iso, a.data, a.port + i, keep=a.keep, prefix="soak_%d_" % i, save=a.save, env={"SA_CTRL_LOG": "1"}) for i in range(n)]
+    games = [gamectl.HiddenGame(a.exe, a.iso, a.data, a.port + i, keep=a.keep, prefix="soak_%d_" % i, save=a.save, env={"SA_CTRL_LOG": "1", "SA_NET_PLAYERS": str(n)}) for i in range(n)]
     wrong, did = [], {}
     hands = Pair(games[:2], None)  # its questions work for any of the games
 
@@ -176,7 +176,8 @@ def main():
             if not look():
                 break
             print("     round %d, %s MB, copies %s, %d wrong" % (rounds, "/".join("%.0f" % (gamectl.footprint_mb(g.proc.pid) or 0) for g in games),
-                                                             "/".join(field(g, "copycars") + "+" + field(g, "copypeople") for g in games), len(wrong)), flush=True)
+                                                             "/".join(field(g, "copycars") + "+" + field(g, "copypeople") for g in games), len(wrong)) +
+                  ", room %s" % "/".join(field(g, "roomcars") + "+" + field(g, "roompeople") for g in games), flush=True)
     finally:
         for g in games:
             g.close()

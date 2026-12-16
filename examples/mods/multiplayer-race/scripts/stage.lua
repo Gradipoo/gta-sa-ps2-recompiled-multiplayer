@@ -1,5 +1,6 @@
 -- Everything that touches the world: getting a car to its place, the checkpoints, the dots on the map, the sounds.
-local track = require("track")
+local track, words = require("track"), require("words")
+local T, K = words.text, words.key
 local M = {}
 
 M.CARS = { "Sultan", "Infernus", "Elegy", "Banshee", "Comet", "Buffalo", "Sanchez", "NRG-500" } -- as in mod.ini
@@ -28,9 +29,9 @@ end
 
 -- why this player cannot be brought to a race now, or nil
 function M.busy()
-  if not player.isPlaying() or player.health() == 0 then return "not now" end
-  if player.interior() ~= 0 then return "leave the building first" end
-  if player.onMission() then return "finish your mission first" end
+  if not player.isPlaying() or player.health() == 0 then return K"not now" end
+  if player.interior() ~= 0 then return K"leave the building first" end
+  if player.onMission() then return K"finish your mission first" end
 end
 
 -- Puts this player at a place, in their own car or a new one, and waits until the street there is loaded. Called from a thread.
@@ -64,7 +65,7 @@ function M.place(x, y, z, h, hold, suits)
   if not car then
     local why
     car, why = world.spawnVehicle(M.model or CARS[suits or settings.get("car")] or 560, x, y, z, h)
-    if not car then player.setControl(true) hud.toast("No car: " .. tostring(why)) return false end
+    if not car then player.setControl(true) log("no car: " .. tostring(why)) hud.toast(T"No race: there is no car for you") return false end
     if M.model and M.paint[1] then vehicle.setColours(car, M.paint[1], M.paint[2]) end
     vehicle.enter(car)
     world.releaseVehicle(car) -- the game may take it away once nobody needs it

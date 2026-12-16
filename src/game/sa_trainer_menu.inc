@@ -53,7 +53,8 @@
             Coop,   // [sa] two-player mode (sa_coop.h)
             Experimental, // [sa] Experimental page (sa_trainer_quest.inc); arg = quest::Page
             Mods,         // [sa] unified menu: the Mods tab (sa_menu_tabs.cpp); arg = menu::ModsPage
-            Cleo          // [sa] unified menu: the CLEO tab
+            Cleo,         // [sa] unified menu: the CLEO tab
+            Link          // [sa] a tab that opens a page of its own (Multiplayer; arg 1: Achievements): one row that does it
         };
         struct Level
         {
@@ -177,13 +178,14 @@
             case Lv::Misc: return "Misc / Debug";
             case Lv::Cheats: return "Cheats";
             case Lv::Status: return "Status";
-            case Lv::Coop: return "Two players";
+            case Lv::Coop: return "Local 2 players";
             case Lv::Settings: return "Settings";
             case Lv::Ext: return world::pageTitle(l.arg & 0xFF);
             case Lv::Tuning: return vehicle::pageTitle(l.arg);
             case Lv::Experimental: return quest::pageTitle(l.arg);
             case Lv::Mods: return menu::modsTitle(l.arg);
             case Lv::Cleo: return "CLEO scripts";
+            case Lv::Link: return l.arg == 1 ? "Achievements" : "Multiplayer";
             }
             return "";
         }
@@ -266,8 +268,9 @@
                    : tab == "cleo"         ? Lv::Cleo
                    : tab == "settings"     ? Lv::Settings
                    : tab == "tools"        ? Lv::Root
+                   : tab == "multiplayer" || tab == "achievements" ? Lv::Link
                                            : Lv::Player;
-            l.arg = l.id == Lv::Experimental ? static_cast<int>(quest::kHome) : 0;
+            l.arg = l.id == Lv::Experimental ? static_cast<int>(quest::kHome) : tab == "achievements" ? 1 : 0;
             l.sel = firstItemRow(l.id);
             return l;
         }
@@ -310,7 +313,7 @@
             add("weapons", "Weapons", "Game", "Give yourself any weapon with the ammunition you choose.", "", TabKind::Page, nullptr);
             add("world", "World", "Game", "Time, weather, pedestrians, the free camera, the game's own cheats and the status readout.", "", TabKind::Page, nullptr);
             add("teleport", "Teleport", "Game", "Go to a saved place, a city or interior, or the map marker. Save where you are.", "", TabKind::Page, nullptr);
-            add("coop", "Two players", "Game", "A second player on the second controller: start, end and the controller mode.", "", TabKind::Page, nullptr);
+            add("coop", "Local 2 players", "Game", "Two players on this screen, the second with a controller: start, end and the controller mode. For friends on other devices: Multiplayer.", "", TabKind::Page, nullptr);
             add("experimental", "Experimental", "Game", "Risky tools: replay a story mission. A backup of your saves is made first.", "", TabKind::Page, [] { return quest::enabled(); });
             add("mods", "Mods", "Add-ons", "The mods folder: switch mods on and off, install, reload, see conflicts and the load order.", "", TabKind::Page,
                 [] { return modmgr::available(); });
@@ -483,6 +486,15 @@
                 std::vector<world::Row> tr;
                 menu::toolsRows(tr);
                 addWorldRows(rows, std::move(tr), Lv::Mods);
+                break;
+            }
+            case Lv::Link:
+            {
+                Row r;
+                r.kind = Row::Sub;
+                r.label = levelTitle(lv);
+                r.enter = [id = std::string(lv.arg == 1 ? "achievements" : "multiplayer")] { activateTab(id); };
+                rows.push_back(std::move(r));
                 break;
             }
             case Lv::Player:

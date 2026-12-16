@@ -6,6 +6,7 @@
 #include "util/strfmt.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdio>
 #include <functional>
@@ -27,6 +28,16 @@ namespace gtasa::net::crowd
         constexpr size_t kTellMost = 2 * sa_net::kCrowdMax;
         constexpr double kTellEveryMs = 66.0, kForgetMs = 1000.0;
         constexpr int kMakingMost = 3; // at once
+        // A pool that is full ends the game, and several players who are near but each have a traffic of their own fill it. Copies leave some
+        // slots free for the other players and what this player makes, a few less than the game's generators do (sa_population.cpp), so they get in
+        // beside a full street of this game's own. With less than kAmple left above that only the nearer ones are made.
+        constexpr int kFreePeople = 12, kFreeCars = 9, kAmple = 30;
+        constexpr float kShowLeast = 60.0f;
+        // With five players or more there is also a limit on all people and cars of this game together: in the first seconds after joining up to
+        // eight crowds stand in one street. The nearest copies have the room; up to four players never need this.
+        constexpr int kManyPlayers = 5, kMostPeople = 100, kMostCars = 90;
+        constexpr float kNearerBy = 25.0f; // metres a waiting one has to be nearer than the farthest copy to take its place
+        int g_roomPeople = 0, g_roomCars = 0; // as of this frame, less what was begun since
 
         // a car or person of another game
         struct Copy
@@ -64,7 +75,8 @@ namespace gtasa::net::crowd
         int g_making = 0;
         size_t g_told = 0;
         double g_nextTell = 0;
-        std::atomic<bool> g_makesOwn{true};
+        std::atomic<bool> g_makesOwn{true}, g_empty{false};
+        std::array<int32_t, 8> g_drove{}; // the cars this player drove last: theirs, also when they got out
 
         // ---- who fills the streets ----
         void chooseOwner(const Around &at)
@@ -76,7 +88,7 @@ namespace gtasa::net::crowd
             int now = -1;
             for (int p = 0; at.connected && p <= at.own; ++p)
             {
-                if (p != at.own && (!at.seen[p] || at.others[p].flags & PlayerState::Paused)) // a game that stands still makes nobody
+                if (p != at.own && (!at.seen[p] || at.others[p].flags & (PlayerState::Paused | PlayerState::NoStreets))) // a game that stands still makes nobody, nor does one in a race
                     continue;
                 leads[p] = true;
                 for (int q = 0; q < p && leads[p]; ++q)
@@ -88,7 +100,43 @@ namespace gtasa::net::crowd
                     }
             }
             with = now;
-            g_makesOwn = with < 0;
+            g_makesOwn = with < 0 && !g_empty;
+        }
+        // a race: what the game made for the streets goes. Not what a script or a mission made, no player's car, nothing of another game
+        void sweep(double now)
+        {
+            const uint32_t me = rd32(a::kPlayersPed), mine = vehicleOf(me);
+            if (mine && rd32(mine + n::kVehDriver) == me)
+                if (const int32_t h = scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, mine); g_drove[0] != h)
+                {
+                    const auto at = std::find(g_drove.begin(), g_drove.end() - 1, h);
+                    std::rotate(g_drove.begin(), at, at + 1);
+                    g_drove[0] = h;
+                }
+            static double next = 0;
+            if (!g_empty || (now < next && next < now + 1000.0))
+                return;
+            next = now + 100.0;
+            int room = 12; // commands at once
+            eachOf(a::kVehPoolPtr, a::kVehPoolStride, [&](uint32_t car, int32_t h) {
+                if (room <= 0 || car == mine || std::find(g_drove.begin(), g_drove.end(), h) != g_drove.end() || g_foreignCars.count(h) || !plainVehicle(static_cast<int>(sa_guest::rd16(car + a::kEntModelIndex))))
+                    return;
+                if (const uint8_t by = sa_guest::rd8(car + a::kVehMadeBy); by != 1 && by != 3)
+                    return;
+                int32_t inside[9] = {};
+                for (uint32_t s = 0; s < 9; ++s)
+                    if (const uint32_t who = rd32(car + n::kVehDriver + 4 * s); sa_guest::inRam(who, n::kPedPoolStride))
+                        if (inside[s] = scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, who); who == me || g_foreignPeds.count(inside[s]) || sa_guest::rd8(who + a::kPedMadeBy) != 1)
+                            return;
+                for (const int32_t who : inside)
+                    if (who && !tryRun(kDeleteChar, {i(who)}))
+                        return void(room = 0);
+                room -= tryRun(kDeleteCar, {i(h)}) ? 2 : room;
+            });
+            eachOf(a::kPedPoolPtr, n::kPedPoolStride, [&](uint32_t ped, int32_t h) {
+                if (room > 0 && ped != me && !vehicleOf(ped) && !g_foreignPeds.count(h) && sa_guest::rd8(ped + a::kPedMadeBy) == 1)
+                    room -= tryRun(kDeleteChar, {i(h)}) ? 1 : room;
+            });
         }
 
         // ---- telling the others ----
@@ -267,12 +315,45 @@ namespace gtasa::net::crowd
             if (!queued)
                 --g_making, g_copies[key].busy = false;
         }
+        // how many more copies may be made; below 0: too many are there
+        int roomIn(uint32_t poolPtr, int keepFree, int most, bool many)
+        {
+            const uint32_t pool = rd32(poolPtr), flags = rd32(pool + 4), size = std::min(rd32(pool + 8), 2000u);
+            int n = 0;
+            for (uint32_t s = 0; s < size; ++s)
+                n += sa_guest::rd8(flags + s) >> 7 & 1;
+            return many ? std::min(n - keepFree, most - (static_cast<int>(size) - n)) : n - keepFree;
+        }
+        // many players and no room: the farthest copy goes when there are too many, or for one that waits much nearer
+        void giveWay(const Around &at, bool cars)
+        {
+            Copy *far = nullptr;
+            float farthest = 0, nearest = kShowWithin;
+            for (auto &[key, c] : g_copies)
+            {
+                const bool isCar = c.is.flags & CrowdOne::Car;
+                const float away = metresApart(c.is.pos, at.me.pos);
+                if (c.made && !c.busy && !c.dead && isCar == cars && away > farthest)
+                    far = &c, farthest = away;
+                else if (!c.made && !(c.is.flags & CrowdOne::Dead) && (isCar == cars || (isCar && c.is.driver)))
+                    nearest = std::min(nearest, away);
+            }
+            if (far && ((cars ? g_roomCars : g_roomPeople) < 0 || nearest + kNearerBy < farthest) && takeOut(*far))
+                far->nextTry = at.now + 1000.0;
+        }
+        // how near a car or person has to be for a new copy of it; 0: none is made
+        float reachFor(const CrowdOne &e)
+        {
+            const int room = e.flags & CrowdOne::Car ? (e.driver ? std::min(g_roomCars, g_roomPeople) : g_roomCars) : g_roomPeople;
+            return room <= 0 ? 0.0f : room >= kAmple ? kShowWithin : kShowLeast + (kShowWithin - kShowLeast) * static_cast<float>(room) / kAmple;
+        }
         void makeCopy(uint32_t key, Copy &c, const PlayerState &s, double now)
         {
             if (now < c.nextTry || g_making >= kMakingMost || c.is.flags & CrowdOne::Dead)
                 return;
             c.nextTry = now + 150.0;
             const CrowdOne e = c.is;
+            --(e.flags & CrowdOne::Car ? g_roomCars : g_roomPeople);
             run(kRequestModel, {i(e.model)});
             copyStep(key, kModelLoaded, {i(e.model)}, [key, e, s](Copy &, const script::Result &r) {
                 if (r.cond != 1)
@@ -292,9 +373,10 @@ namespace gtasa::net::crowd
         // somebody at the wheel, once the model is there
         void seatDriver(uint32_t key, Copy &c, double now)
         {
-            if (!c.is.driver || pedOf(c.ped) || now < c.nextTry || g_making >= kMakingMost)
+            if (!c.is.driver || pedOf(c.ped) || now < c.nextTry || g_making >= kMakingMost || g_roomPeople <= 0)
                 return;
             c.nextTry = now + 150.0;
+            --g_roomPeople;
             const int model = c.is.driver;
             run(kRequestModel, {i(model)});
             copyStep(key, kModelLoaded, {i(model)}, [key, model](Copy &c2, const script::Result &r) {
@@ -330,7 +412,7 @@ namespace gtasa::net::crowd
             if (!c.made)
             {
                 c.dead = false;
-                if (near)
+                if (near && metresApart(s.pos, at.me.pos) < reachFor(c.is))
                     makeCopy(key, c, s, at.now);
                 return;
             }
@@ -433,6 +515,7 @@ namespace gtasa::net::crowd
         std::vector<ModEvent> out;
         chooseOwner(at);
         markForeign(at); // before anything below forgets one
+        sweep(at.now);
         for (const ModEvent &e : events)
             obey(e, at);
         for (auto it = g_gone.begin(); it != g_gone.end();)
@@ -441,7 +524,7 @@ namespace gtasa::net::crowd
             for (const CrowdOne &e : part.all)
             {
                 const uint32_t key = static_cast<uint32_t>(part.from) << 16 | e.id;
-                if (g_gone.count(key) || !at.connected || part.from == at.own || !(e.flags & CrowdOne::Car ? plainVehicle(e.model) : knownPerson(e.model)) ||
+                if (g_empty || g_gone.count(key) || !at.connected || part.from == at.own || !(e.flags & CrowdOne::Car ? plainVehicle(e.model) : knownPerson(e.model)) ||
                     (e.driver && !knownPerson(e.driver)))
                     continue;
                 Copy &c = g_copies[key];
@@ -459,10 +542,23 @@ namespace gtasa::net::crowd
             }
         if (at.connected)
             takeOver(at, out);
+        if (!g_copies.empty())
+        {
+            const bool many = 1 + std::count(at.seen, at.seen + sa_net::kMaxPlayers, true) >= kManyPlayers;
+            g_roomPeople = roomIn(a::kPedPoolPtr, kFreePeople, kMostPeople, many), g_roomCars = roomIn(a::kVehPoolPtr, kFreeCars, kMostCars, many);
+            static double nextWay = 0;
+            if (many && at.connected && (at.now >= nextWay || at.now + 1000.0 < nextWay)) // one of each at a time: the game deletes it in a later frame
+            {
+                nextWay = at.now + 150.0;
+                for (const bool cars : {false, true})
+                    if ((cars ? g_roomCars : g_roomPeople) <= 0)
+                        giveWay(at, cars);
+            }
+        }
         for (auto it = g_copies.begin(); it != g_copies.end();)
         {
             Copy &c = it->second;
-            if (!c.busy && (!at.connected || at.now - c.heard > kForgetMs))
+            if (!c.busy && (g_empty || !at.connected || at.now - c.heard > kForgetMs))
             {
                 it = takeOut(c) ? g_copies.erase(it) : std::next(it);
                 continue;
@@ -487,6 +583,8 @@ namespace gtasa::net::crowd
         return out;
     }
 
+    void emptyStreets(bool on) { g_empty = on; }
+    bool emptied() { return g_empty; }
     bool makesOwn() { return g_makesOwn.load(std::memory_order_relaxed); }
     bool copiesLeft() { return !g_copies.empty() || !g_adopted.empty(); }
     bool sharedName(uint32_t entity, int own, uint32_t &which)
@@ -524,6 +622,6 @@ namespace gtasa::net::crowd
         size_t cars = 0, people = 0;
         for (const auto &[key, c] : g_copies)
             c.made ? (c.is.flags & CrowdOne::Car ? ++cars : ++people) : 0;
-        return fmt<128>(" streets=%s told=%zu copycars=%zu copypeople=%zu", makesOwn() ? "own" : "shared", g_told, cars, people);
+        return fmt<192>(" streets=%s told=%zu copycars=%zu copypeople=%zu roomcars=%d roompeople=%d", makesOwn() ? "own" : "shared", g_told, cars, people, g_roomCars, g_roomPeople);
     }
 }

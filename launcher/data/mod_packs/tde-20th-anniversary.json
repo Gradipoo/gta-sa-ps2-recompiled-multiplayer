@@ -19,7 +19,7 @@
     "size_mb_max": null
   },
   "platforms": {
-    "windows": "untested",
+    "windows": "works_in_part",
     "macos": "works_in_part",
     "linux": "untested",
     "android": "limited",

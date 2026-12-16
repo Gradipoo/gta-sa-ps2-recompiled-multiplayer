@@ -174,7 +174,7 @@ ones start the game hidden and need a built game and your own disc.
 | `tools/mods_txdfile_check.py`, `tools/mods_txdfile_live.py` | a map mod's IDE lines that name a texture dictionary the game has no file for do not stop the boot |
 | `tools/mods_iplfiles_live.py` | map mods that add more IPL files than the game's tables hold do not break its memory |
 | `tools/datafiles_check.py`, `tools/datafiles_live.py`, `tools/cleo_memshim_check.py`, `tools/cleo_memshim_live.py`, `tools/cleo_holds_live.py`, `tools/lua_hud_check.py`, `tools/lua_api05_live.py` | PC data files a mod ships, the CLEO memory shim, the Lua HUD and Lua API 0.5 |
-| `tools/roads_check.py`, `tools/race_mod_check.py`, `tools/race_live_check.py` | the road map of the Lua API 0.7; the races without a game (up to four made-up players); the same in one or two hidden games |
+| `tools/roads_check.py`, `tools/race_mod_check.py`, `tools/race_live_check.py` | the road map of the Lua API 0.7; the races without a game (up to eight made-up players); the same in one or two hidden games |
 | `tools/framegen_pace_check.py`, `metalfx_framegen_check.py`, `interp_pair_check.py`, `framegen_check.py`, `motion_check.py`, `jitter_check.py` | frame generation pacing and pairing, MetalFX, the temporal upscaler's motion vectors and jitter sign (`docs/UPSCALING.md`) |
 | `tools/guest_bounds_check.py`, `env_override_check.py`, `env_switch_check.py`, `carlogic_check.py`, `mousecap_check.py` | guest memory bounds never wrap, `env.txt` overrides, the environment rules, car logic, mouse capture |
 | `tools/launcher_disc_check.py`, `launcher_graphics_check.py`, `launcher_media_check.py`, `launcher_mobile_page_check.py`, `launcher_multiplayer_check.py`, `launcher_offline_check.py`, `launcher_packs_check.py`, `launcher_report_check.py`, `launcher_tasklog_check.py` | the launcher's disc, Graphics, Media, Mobile, Manual setup, Report and task-log pages, headless |
@@ -186,7 +186,7 @@ ones start the game hidden and need a built game and your own disc.
 | `tools/perf_check.py`, `upscale_check.py`, `framegen_window_check.py`, `heathaze_check.py`, `crt_check.py`, `weaponwheel_check.py`, `rig_gamethread_check.py`, `toolkeys_live.py`, `touch_menus_live.py`, `unified_menu_live.py` | hidden (`framegen_window_check.py` opens a window): render time against this machine's baseline, every upscaler, windowed frame generation, the heat haze, the CRT filter, the weapon wheel, the debug rig on the game thread, the tool keys, touch in the menus, the unified menu |
 | `tools/cooling_check.py` | headless: the rules of "30 fps when hot" on Android |
 | `tools/engine_tick_check.py` | headless: the engine sounds' 30-a-second step at every frame rate |
-| `tools/net_check.py`, `tools/net_live_check.py` | multiplayer ([MULTIPLAYER.md](MULTIPLAYER.md)): the first headless (packets, sessions on 127.0.0.1, a bad line), the second with two to four hidden games that must see each other move |
+| `tools/net_check.py`, `tools/net_live_check.py` | multiplayer ([MULTIPLAYER.md](MULTIPLAYER.md)): the first headless (packets, sessions on 127.0.0.1, a bad line), the second with two to eight hidden games that must see each other move |
 | `tools/register_split_check.py DIR_A DIR_B` | two trees of generated code register the same functions (after a regeneration) |
 
 Before tagging, also look at the tree itself: `git ls-files` must hold no disc image, executable, generated code, media of

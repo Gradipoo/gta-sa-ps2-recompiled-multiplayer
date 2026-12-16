@@ -1,6 +1,7 @@
 -- The player's own tracks and best times, in the mod's save/ folder. A track is a small text file (save/track1.txt ...), so it can be
 -- given to a friend, and a line "name Harbour run" in it gives it a name.
-local track = require("track")
+local track, words = require("track"), require("words")
+local T, K = words.text, words.key
 local M = { PLACES = 20 }
 
 local function path(n) return "save/track" .. n .. ".txt" end
@@ -12,7 +13,7 @@ function M.write(t)
 end
 
 function M.parse(text) -- a track, or nil and why
-  if not text:find("^track 1%s") then return nil, "not a track" end
+  if not text:find("^track 1%s") then return nil, K"not a track" end
   local t = { points = {}, laps = 1 }
   for line in text:gmatch("[^\r\n]+") do
     local word, rest = line:match("^(%a+)%s+(.-)%s*$")
@@ -33,9 +34,10 @@ function M.load(n)
   if not text or text == "" then return nil end -- an empty file is a place that was cleared
   local t, why = M.parse(text)
   if not t then log("track " .. n .. ": " .. why) return nil end
-  t.number, t.name = n, t.name or "My track " .. n
+  t.number = n
   return t
 end
+function M.title(t) return t.name or T("My track %d", t.number) end
 
 function M.all()
   local l = {}
@@ -48,11 +50,11 @@ function M.save(t) -- the number it got, or nil and why
     local there = fs.read(path(n))
     if not there or there == "" then
       local ok, why = fs.write(path(n), M.write(t))
-      if not ok then return nil, why end
+      if not ok then log("a track was not saved: " .. tostring(why)) return nil, K"the file could not be written" end
       return n
     end
   end
-  return nil, "all " .. M.PLACES .. " places are taken"
+  return nil, T("all %d places are taken", M.PLACES)
 end
 
 function M.clear(n) return fs.write(path(n), "") end

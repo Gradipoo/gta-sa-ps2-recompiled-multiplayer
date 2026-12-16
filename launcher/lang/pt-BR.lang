@@ -112,6 +112,7 @@ Choose another	Escolher outro
 Change folder	Mudar pasta
 Choose another folder for the build.	Escolha outra pasta para o build.
 Choose how many play	Escolha quantos jogam
+With 5 or more, host on a computer with a fast line: your game sends everything to everybody.	Com 5 ou mais, use um computador com conexão rápida: seu jogo envia tudo para todos.
 Choose the APK file	Escolher o arquivo APK
 Choose the Android app (APK)	Escolher o app Android (APK)
 Choose where to build the game	Escolha onde compilar o jogo
@@ -282,7 +283,7 @@ Over the internet: the same VPN for all, such as Tailscale.	Pela internet: a mes
 Parts that are off	Partes desativadas
 Parts to look at	Partes para conferir
 Paste invite	Colar convite
-Play with up to three friends	Jogue com até três amigos
+Play with up to seven friends	Jogue com até sete amigos
 Read NVIDIA's DLSS licence	Ler a licença do DLSS da NVIDIA
 Read Streamline's licence	Ler a licença do Streamline
 Ready ({0}, DLSS files present)	Pronto ({0}, arquivos do DLSS presentes)
@@ -641,7 +642,7 @@ UP TO DATE	ATUALIZADO
 UPDATES	ATUALIZAÇÕES
 USA v1.03, verified	EUA v1.03, verificado
 Unlock it and keep it unlocked while installing, then try again.	Desbloqueie e deixe desbloqueado durante a instalação. Depois tente de novo.
-Up to 4 people. Your game is the host: when you close it, the session ends.	Até 4 pessoas. Seu jogo é o anfitrião: quando você o fecha, a sessão termina.
+Up to 8 people. Your game is the host: when you close it, the session ends.	Até 8 pessoas. Seu jogo é o anfitrião: quando você o fecha, a sessão termina.
 Update Visual Studio	Atualizar o Visual Studio
 Update available: {0}	Atualização disponível: {0}
 Update it (Visual Studio, or Xcode's Command Line Tools).	Atualize (Visual Studio ou as Command Line Tools do Xcode).
@@ -1043,7 +1044,6 @@ Import...	Importar...
 Imported: {0} mods, {1} new and {2} replaced profiles	Importado: {0} mods, {1} perfis novos e {2} substituídos
 Java 17 (Eclipse Temurin JDK)	Java 17 (Eclipse Temurin JDK)
 Keep	Manter
-Keys	Teclas
 LIBRARIES THE BUILD COMPILES	BIBLIOTECAS QUE O BUILD COMPILA
 MENUS	MENUS
 Manual setup	Configuração manual
@@ -1133,7 +1133,9 @@ Videos {0}	Vídeos {0}
 VulkanHeaders vulkan-sdk-1.4.350.1	VulkanHeaders vulkan-sdk-1.4.350.1
 VulkanMemoryAllocator v3.3.0	VulkanMemoryAllocator v3.3.0
 Weapons	Armas
-What the keys do in the game	O que as teclas fazem no jogo
+THE GAME	O JOGO
+THE LAUNCHER	O LAUNCHER
+Chat and find people to play with (opens your browser)	Converse e encontre pessoas para jogar (abre o navegador)
 Your category	Sua categoria
 about	cerca de
 elfio Release_3.12	elfio Release_3.12

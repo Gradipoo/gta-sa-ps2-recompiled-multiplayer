@@ -64,7 +64,9 @@ A replay can leave side effects. A backup is made first.	Uma repetição pode de
 A sample form for the exit audit.	Um formulário de exemplo para a auditoria de saída.
 A script of the mod asks whether this key is down.	Um script do mod verifica se esta tecla está apertada.
 A script of the mod waits for this word to be typed, like a cheat code. A key can fire it instead.	Um script do mod espera esta palavra ser digitada, como um cheat. Uma tecla pode fazer isso no lugar.
-A second player on the second controller: start, end and the controller mode.	Um segundo jogador no segundo controle: início, fim e o modo do controle.
+Down	Baixo
+Local 2 players	2 jogadores locais
+Two players on this screen, the second with a controller: start, end and the controller mode. For friends on other devices: Multiplayer.	Dois jogadores nesta tela, o segundo com um controle: iniciar, encerrar e o modo dos controles. Para amigos em outros aparelhos: Multijogador.
 A short game sound when an achievement is unlocked.	Um som curto do jogo quando uma conquista é desbloqueada.
 A short sound for each menu move and action.	Um som curto a cada movimento e ação no menu.
 A short sound when a menu action is done.	Um som curto quando uma ação do menu termina.
@@ -1452,7 +1454,9 @@ Unlocked	Desbloqueadas
 Unlocked {0}	Desbloqueadas {0}
 Unlocked, waiting to be sent	Desbloqueada, esperando envio
 Unstick (clear tasks)	Destravar (limpar tarefas)
+Up	Cima
 Up / Down: scroll   Tab (L1 / R1): filter   Enter (A): sign in or change   Esc (B): close	Cima / Baixo: rolar   Tab (L1 / R1): filtro   Enter (A): entrar ou mudar   Esc (B): fechar
+Up/Down  Enter  Back	Cima/Baixo  Enter  Voltar
 Update page	Página de atualização
 Updated {0}.	Atualizado: {0}.
 Upscaler	Upscaler
@@ -2009,7 +2013,7 @@ For a game that is not found by itself: type the address the host sees on this p
 Full	Cheio
 Game of {0}	Jogo de {0}
 Games on the same Wi-Fi or cable network show up here by themselves.	Jogos na mesma rede Wi-Fi ou a cabo aparecem aqui sozinhos.
-How many can play, you included.	Quantos podem jogar, contando você.
+How many can play, you included. Four is the usual choice. 5 to 8 ask more of the host: a fast line and a strong device.	Quantos podem jogar, contando você. O normal são quatro. De 5 a 8 exigem mais do anfitrião: uma conexão rápida e um aparelho potente.
 How others join	Como os outros entram
 In the same network your game is found by itself. Over the internet a VPN such as Tailscale or ZeroTier puts both in one network.	Na mesma rede seu jogo é encontrado sozinho. Pela internet, uma VPN como Tailscale ou ZeroTier coloca os dois em uma rede.
 In your car	No seu carro
@@ -2047,7 +2051,7 @@ The host has version {0}, you have {1}. Both need the same one.	O anfitrião tem
 The invite is copied. Paste it into a message to your friends.	O convite foi copiado. Cole em uma mensagem para seus amigos.
 The share menu does not open. Copy the invite instead.	O menu de compartilhar não abre. Copie o convite.
 Try again: Settings > Multiplayer	Tente de novo: Configurações > Multijogador
-Up to four people in one San Andreas, each with their own disc. From the moment you host or join, achievements are off until you close the game.	Até quatro pessoas em um só San Andreas, cada uma com o seu disco. Ao abrir ou entrar em um jogo, as conquistas ficam desligadas até você fechar o jogo.
+Up to eight people in one San Andreas, each with their own disc. From the moment you host or join, achievements are off until you close the game.	Até oito pessoas em um só San Andreas, cada uma com o seu disco. Ao abrir ou entrar em um jogo, as conquistas ficam desligadas até você fechar o jogo.
 You have not copied an invite yet. Copy the host's whole message, then press this again.	Você ainda não copiou um convite. Copie a mensagem inteira do anfitrião e aperte aqui de novo.
 Your addresses and the join code in one message. Send it to your friends: they press Paste invite.	Seus endereços e o código de entrada em uma mensagem. Envie aos seus amigos: eles apertam Colar convite.
 Your game is open, but its address is another one now. Send a new invite: Settings > Multiplayer	Seu jogo está aberto, mas o endereço agora é outro. Envie um novo convite: Configurações > Multijogador
@@ -2063,7 +2067,7 @@ For friends in the same VPN, such as Tailscale. They type it under Join by addre
 Not in the streets	Não está nas ruas
 Only who has the code can join, and nobody else can read along. Off: everybody in your network can join. Off and on makes a new code.	Só entra quem tem o código, e mais ninguém consegue ler os dados. Desligado: qualquer um na sua rede pode entrar. Desligar e ligar cria um código novo.
 Play with friends in your network: start a game or join one. Opens its own page.	Jogue com amigos na sua rede: abra um jogo ou entre em um. Abre uma página própria.
-Play with up to three friends in your network: start a game for others or join one.	Jogue com até três amigos na sua rede: abra um jogo para os outros ou entre em um.
+Play with up to seven friends in your network: start a game for others or join one.	Jogue com até sete amigos na sua rede: abra um jogo para os outros ou entre em um.
 Player {0}	Jogador {0}
 Press again	Aperte de novo
 Start a game	Abrir um jogo

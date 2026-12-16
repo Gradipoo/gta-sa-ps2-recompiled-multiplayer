@@ -22,7 +22,7 @@ namespace gtasa::net::boom
 
     namespace
     {
-        constexpr size_t kMostCopies = 8; // of one player at a time: the game has room for 32 in all
+        constexpr size_t kMostCopies = 8, kAllCopies = 24; // of one player at a time, and of all together: the game has room for 32, the rest is this player's own
         constexpr float kFromHand = 25.0f, kMostAway = 400.0f, kHearWithin = 300.0f;
         constexpr double kPathEveryMs = 100.0, kAgainMs = 5000.0, kWaitMs = 3000.0, kSilentMs = 17000.0;
 
@@ -440,6 +440,8 @@ namespace gtasa::net::boom
         for (uint32_t k = 0; k < n::kProjectileCount; ++k) // nobody is left to blow it up, or they loaded another game and it is gone there
             if (isCopy(k) && (!from[g_slots[k].from].here || now - g_slots[k].heard > kSilentMs))
                 end(k);
+        const size_t throwers = static_cast<size_t>(std::count_if(from, from + sa_net::kMaxPlayers, [](const Thrower &t) { return t.here; }));
+        const size_t most = std::min(kMostCopies, kAllCopies / std::max<size_t>(throwers, 1)); // three for each of seven
         for (const ModEvent &e : events)
         {
             const Say say = static_cast<Say>(e.id - crowd::kEventThrown);
@@ -459,7 +461,7 @@ namespace gtasa::net::boom
                 for (uint32_t k = 0; k < n::kProjectileCount; ++k)
                     has += isCopy(k) && g_slots[k].from == e.from;
                 if (who.ped && away < (t.what == kSatchel ? kMostAway : kFromHand) && near < kHearWithin && !over(e.from, t.number) &&
-                    has < kMostCopies && g_throws[e.from].take(now, 8, 4))
+                    has < most && g_throws[e.from].take(now, 8, 4))
                     launch(e.from, who.ped, t, now);
                 continue;
             }

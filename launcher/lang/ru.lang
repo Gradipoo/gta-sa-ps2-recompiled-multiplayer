@@ -252,6 +252,7 @@ Choose another	Выбрать другое
 Choose another Lossless.dll...	Выбрать другой Lossless.dll...
 Choose another folder for the build.	Выберите другую папку для сборки.
 Choose how many play	Выберите число игроков
+With 5 or more, host on a computer with a fast line: your game sends everything to everybody.	Если вас 5 или больше, создавайте игру на компьютере с быстрым каналом: ваша игра отправляет всё всем.
 Choose one of the four slots.	Выберите один из четырёх слотов.
 Choose the .sapack file the launcher made on your computer.	Выберите файл .sapack, который лаунчер создал на вашем компьютере.
 Choose the APK file	Выберите файл APK
@@ -659,7 +660,6 @@ Keep going	Продолжить
 Keep it running	Оставить запущенным
 Keep the device unlocked and plugged in.	Не блокируйте устройство и держите его на зарядке.
 Keep the launcher open	Оставить лаунчер открытым
-Keys	Клавиши
 Keys you changed	Изменённые клавиши
 LIBRARIES THE BUILD COMPILES	БИБЛИОТЕКИ, КОТОРЫЕ СОБИРАЕТ СБОРКА
 LOGS	ЖУРНАЛЫ
@@ -987,7 +987,7 @@ Photos {0}	Фото {0}
 Pick another drive if space is tight.	Если места мало, выберите другой диск.
 Picture shape, resolution and frame rate stay the same.	Формат изображения, разрешение и частота кадров не меняются.
 Play	Играть
-Play with up to three friends	Игра с друзьями: до трёх человек
+Play with up to seven friends	Игра с друзьями: до семи человек
 Player, vehicles, teleport, mods and more (also Insert; can be turned off in F2)	Игрок, транспорт, телепорт, моды и многое другое (также Insert; можно отключить в F2)
 Playing  ·  {0}	Играет  ·  {0}
 Plays the game's movies and radio.	Воспроизводит ролики и радио игры.
@@ -1494,7 +1494,7 @@ Unplug the phone, plug it in again and retry.	Отключите телефон,
 Unplug the phone, unlock it and plug it in again.	Отключите телефон, разблокируйте его и подключите снова.
 Unzip it here and keep the folder it makes.	Распакуйте его здесь и сохраните созданную папку.
 Unzip it here. Then download https://github.com/bylaws/linkernsbypass/archive/aa3975893d83ef1bc84c321ec60c65fbf1287887.zip and put its contents in lib/linkernsbypass inside the new folder.	Распакуйте его здесь. Затем загрузите https://github.com/bylaws/linkernsbypass/archive/aa3975893d83ef1bc84c321ec60c65fbf1287887.zip и положите его содержимое в lib/linkernsbypass внутри новой папки.
-Up to 4 people. Your game is the host: when you close it, the session ends.	До 4 человек. Ваша игра — хост: когда вы её закроете, сеанс закончится.
+Up to 8 people. Your game is the host: when you close it, the session ends.	До 8 человек. Ваша игра — хост: когда вы её закроете, сеанс закончится.
 Update	Обновить
 Update Visual Studio	Обновить Visual Studio
 Update available: {0}	Доступно обновление: {0}
@@ -1551,7 +1551,9 @@ Wait for "{0}" to finish, then drop the mods again.	Дождитесь заве�
 Weapons	Оружие
 What did you do, and what happened?	Что вы делали и что произошло?
 What is sent, and only to retroachievements.org: your user name and password once, to sign in; then a sign-in key (not your password), the game's version, and your unlocks. Nothing is sent while this is off.	Что отправляется, и только на retroachievements.org: один раз имя пользователя и пароль для входа; затем ключ входа (не пароль), версия игры и полученные достижения. Пока это выключено, ничего не отправляется.
-What the keys do in the game	Что делают клавиши в игре
+THE GAME	ИГРА
+THE LAUNCHER	ЛАУНЧЕР
+Chat and find people to play with (opens your browser)	Общение и поиск игроков (откроется браузер)
 What your save uses (Menu > Language)	Как в сохранении (Меню > Язык)
 Where the game goes	Куда попадает игра
 Wins over {0}	Побеждает: {0}

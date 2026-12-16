@@ -252,6 +252,7 @@ Choose another	Scegline un altro
 Choose another Lossless.dll...	Scegli un altro Lossless.dll...
 Choose another folder for the build.	Scegli un'altra cartella per la build.
 Choose how many play	Scegli in quanti giocate
+With 5 or more, host on a computer with a fast line: your game sends everything to everybody.	In 5 o più, ospita da un computer con una connessione veloce: il tuo gioco invia tutto a tutti.
 Choose one of the four slots.	Scegli uno dei quattro slot.
 Choose the .sapack file the launcher made on your computer.	Scegli il file .sapack che il launcher ha creato sul tuo computer.
 Choose the APK file	Scegli il file APK
@@ -659,7 +660,6 @@ Keep going	Vai avanti
 Keep it running	Lascialo in esecuzione
 Keep the device unlocked and plugged in.	Tieni il dispositivo sbloccato e collegato.
 Keep the launcher open	Tieni aperto il launcher
-Keys	Tasti
 Keys you changed	Tasti che hai cambiato
 LIBRARIES THE BUILD COMPILES	LIBRERIE CHE LA BUILD COMPILA
 LOGS	REGISTRI
@@ -987,7 +987,7 @@ Photos {0}	Foto {0}
 Pick another drive if space is tight.	Se lo spazio è poco, scegli un altro disco.
 Picture shape, resolution and frame rate stay the same.	Formato dell'immagine, risoluzione e frame rate restano uguali.
 Play	Gioca
-Play with up to three friends	Gioca con fino a tre amici
+Play with up to seven friends	Gioca con fino a sette amici
 Player, vehicles, teleport, mods and more (also Insert; can be turned off in F2)	Giocatore, veicoli, teletrasporto, mod e altro (anche Insert; si può disattivare in F2)
 Playing  ·  {0}	In gioco  ·  {0}
 Plays the game's movies and radio.	Riproduce i filmati e la radio del gioco.
@@ -1494,7 +1494,7 @@ Unplug the phone, plug it in again and retry.	Scollega il telefono, ricollegalo 
 Unplug the phone, unlock it and plug it in again.	Scollega il telefono, sbloccalo e ricollegalo.
 Unzip it here and keep the folder it makes.	Decomprimilo qui e tieni la cartella che crea.
 Unzip it here. Then download https://github.com/bylaws/linkernsbypass/archive/aa3975893d83ef1bc84c321ec60c65fbf1287887.zip and put its contents in lib/linkernsbypass inside the new folder.	Decomprimilo qui. Poi scarica https://github.com/bylaws/linkernsbypass/archive/aa3975893d83ef1bc84c321ec60c65fbf1287887.zip e metti il suo contenuto in lib/linkernsbypass dentro la nuova cartella.
-Up to 4 people. Your game is the host: when you close it, the session ends.	Fino a 4 persone. Il tuo gioco ospita gli altri: se lo chiudi, la sessione finisce.
+Up to 8 people. Your game is the host: when you close it, the session ends.	Fino a 8 persone. Il tuo gioco ospita gli altri: se lo chiudi, la sessione finisce.
 Update	Aggiorna
 Update Visual Studio	Aggiorna Visual Studio
 Update available: {0}	Aggiornamento disponibile: {0}
@@ -1551,7 +1551,9 @@ Wait for "{0}" to finish, then drop the mods again.	Aspetta che «{0}» finisca,
 Weapons	Armi
 What did you do, and what happened?	Cosa hai fatto, e cosa è successo?
 What is sent, and only to retroachievements.org: your user name and password once, to sign in; then a sign-in key (not your password), the game's version, and your unlocks. Nothing is sent while this is off.	Cosa viene inviato, e solo a retroachievements.org: una volta il nome utente e la password, per accedere; poi una chiave di accesso (non la password), la versione del gioco e gli obiettivi sbloccati. Finché è disattivato non viene inviato nulla.
-What the keys do in the game	Cosa fanno i tasti nel gioco
+THE GAME	IL GIOCO
+THE LAUNCHER	IL LAUNCHER
+Chat and find people to play with (opens your browser)	Chatta e trova persone con cui giocare (apre il browser)
 What your save uses (Menu > Language)	Quella del salvataggio (Menu > Lingua)
 Where the game goes	Dove va il gioco
 Wins over {0}	Vince su {0}

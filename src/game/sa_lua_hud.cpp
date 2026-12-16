@@ -134,6 +134,28 @@ namespace gtasa::lua
             return ts;
         };
 
+        // a way and the streets around it, as large as they fit; north is up
+        const auto drawMap = [&](const MapPicture &map, ImVec2 p0, ImVec2 p1, float round, float unit, ImU32 colour) {
+            dl->AddRectFilled(p0, p1, rgbaOf(10, 10, 14, 0.84f), round);
+            const float edge = unit * 14.0f, scale = std::min((p1.x - p0.x - 2 * edge) / std::max(50.0f, map.x1 - map.x0), (p1.y - p0.y - 2 * edge) / std::max(50.0f, map.y1 - map.y0));
+            const auto at = [&](const float *w) {
+                return ImVec2((p0.x + p1.x) * 0.5f + (w[0] - (map.x0 + map.x1) * 0.5f) * scale, (p0.y + p1.y) * 0.5f - (w[1] - (map.y0 + map.y1) * 0.5f) * scale);
+            };
+            if (scale <= 0.0f || map.way.size() < 4)
+                return;
+            dl->PushClipRect(p0, p1, true);
+            for (size_t i = 0; i + 3 < map.streets.size(); i += 4)
+                dl->AddLine(at(&map.streets[i]), at(&map.streets[i + 2]), rgbaOf(150, 150, 160, 0.55f), std::max(1.0f, unit * 1.4f));
+            std::vector<ImVec2> line;
+            for (size_t i = 0; i + 1 < map.way.size(); i += 2)
+                line.push_back(at(&map.way[i]));
+            dl->AddPolyline(line.data(), static_cast<int>(line.size()), rgbaOf(0, 0, 0, 0.8f), 0, unit * 6.0f);
+            dl->AddPolyline(line.data(), static_cast<int>(line.size()), colour, 0, unit * 3.5f);
+            const auto dot = [&](ImVec2 c, ImU32 col) { dl->AddCircleFilled(c, unit * 6.0f, rgbaOf(0, 0, 0, 0.9f)), dl->AddCircleFilled(c, unit * 4.5f, col); };
+            dot(line.back(), rgbaOf(232, 70, 60, 1.0f)), dot(line.front(), rgbaOf(110, 210, 110, 1.0f)); // the finish, and over it the start: a lap has both in one place
+            dl->PopClipRect();
+        };
+
         g_model.forEach(
             g_frame.load(std::memory_order_relaxed), static_cast<uint64_t>(sa_clock::nowMs()),
             [&](const Item &it) {
@@ -141,8 +163,13 @@ namespace gtasa::lua
                 if (it.kind == Item::Tap)
                 {
                     areas.push_back({it.text, mapX(b, it.x), mapY(b, it.y), mapX(b, it.x + it.w), mapY(b, it.y + it.h)});
-                    if (g_buttons.pressed(it.text))
+                    if (it.round > 0.0f && g_buttons.pressed(it.text)) // round 0: a place without a button to see (unseen)
                         dl->AddRectFilled(ImVec2(areas.back().x0, areas.back().y0), ImVec2(areas.back().x1, areas.back().y1), rgbaOf(255, 255, 255, 0.25f), mapSize(b, it.round));
+                }
+                else if (it.kind == Item::Map)
+                {
+                    if (it.map)
+                        drawMap(*it.map, ImVec2(mapX(b, it.x), mapY(b, it.y)), ImVec2(mapX(b, it.x + it.w), mapY(b, it.y + it.h)), mapSize(b, it.round), mapSize(b, 1.0f), rgbaOf(it.r, it.g, it.b, it.a / 255.0f));
                 }
                 else if (it.kind == Item::Rect)
                 {

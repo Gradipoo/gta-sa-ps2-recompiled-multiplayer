@@ -128,8 +128,8 @@ namespace settings::layout
             R("controls.pad_chord_open", "Controls", "Gamepad"),
             R("ui.pad_nav", "Controls", "Gamepad"),             // [sa] one pad map for every menu
             R("controls.prompts", "Controls", "Gamepad"),
-            R("coop.start", "Controls", "Gamepad"),
-            R("coop.end", "Controls", "Gamepad"),
+            R("coop.start", "Controls", "Local 2 players"),
+            R("coop.end", "Controls", "Local 2 players"),
             R("controls.pad_slot1", "Controls", "Players"), // [sa] PADASSIGN: which controller plays which player
             R("controls.pad_slot2", "Controls", "Players"),
             R("controls.pad_slot3", "Controls", "Players"),

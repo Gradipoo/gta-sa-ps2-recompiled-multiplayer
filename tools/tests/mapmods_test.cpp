@@ -4,6 +4,7 @@
 #include "../../src/game/sa_mapmods.h"
 
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -16,8 +17,27 @@ static std::vector<uint8_t> rd(const fs::path &p)
     return {std::istreambuf_iterator<char>(f), {}};
 }
 
+// no arguments: a section line with a comment behind it ("inst // built by ...") is a section: the mod's ids become the PS2's
+static int sectionComment()
+{
+    auto b = [](const char *s) { return std::vector<uint8_t>(s, s + std::strlen(s)); };
+    gtasa::mapmods::Remapper r;
+    r.addDiscIde(b("objs\n12742, cs_landbit, cs_town, 200, 0\n700, tree, trees, 200, 0\nend\n"));
+    const auto ide = b("objs // new things\n12742, carspaces, road, 120, 4 // paint\nend\n");
+    r.addModIde("m", ide);
+    r.assign(15080, [](const std::string &, const std::string &) { return false; }); // no model: its placements are left out
+    const auto out = r.rewriteIpl("m", b("inst // Built by somebody, and friends\n12742, carspaces, 0, 1, 2, 3, 0, 0, 0, 1, -1 //here\n"
+                                         "615, tree, 0, 4, 5, 6, 0, 0, 0, 1, -1\nend\n"));
+    const std::string text(out.begin(), out.end());
+    const bool ok = text.find("carspaces") == std::string::npos && text.find("700, tree") != std::string::npos && r.rewriteIde("m", ide).size() < ide.size();
+    std::printf("%s\n%s", ok ? "section with a comment: ok" : "section with a comment: FAILED", ok ? "" : text.c_str());
+    return ok ? 0 : 1;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 1)
+        return sectionComment();
     if (argc < 4)
         return 2;
     gtasa::mapmods::Remapper r;

@@ -66,7 +66,6 @@ A replay can leave side effects. A backup is made first.
 A sample form for the exit audit.	
 A script of the mod asks whether this key is down.	
 A script of the mod waits for this word to be typed, like a cheat code. A key can fire it instead.	
-A second player on the second controller: start, end and the controller mode.	
 A short game sound when an achievement is unlocked.	
 A short sound for each menu move and action.	
 A short sound when a menu action is done.	
@@ -376,6 +375,7 @@ Distant lights
 Do things to the pedestrian closest to you or the one you aim at: heal, freeze, kill, follow me.	
 Doors locked	
 Doubles the shown frames with MetalFX. Best at 45 fps or more.	
+Down	
 Drag an empty part of the screen to turn the camera.	
 Drag to look around	
 Draw distance	
@@ -616,7 +616,7 @@ How far the camera turns when you drag.
 How far trees and plants are drawn.	
 How far you can see. Costs frame rate.	
 How fast the camera turns with the mouse.	
-How many can play, you included.	
+How many can play, you included. Four is the usual choice. 5 to 8 ask more of the host: a fast line and a strong device.	
 How many cars drive around. 100 % is the PS2.	
 How many nitro charges Enter puts in the vehicle's tank. Left / Right change the number.	
 How many people walk around. 100 % is the PS2.	
@@ -759,6 +759,7 @@ Load selected profile
 Loader threads	
 Loading it loses what you did since your last save.	
 Loading screens end as soon as the game is ready.	
+Local 2 players	
 Lock the weather	
 Lock to	
 Locked {0}	
@@ -1150,7 +1151,7 @@ Plain F-keys
 Planes	
 Play as another pedestrian (any ped model, mod peds too) and back to CJ. Not in a vehicle.	
 Play with friends in your network: start a game or join one. Opens its own page.	
-Play with up to three friends in your network: start a game for others or join one.	
+Play with up to seven friends in your network: start a game for others or join one.	
 PlayStation	
 Played {0}, clock {1}.	
 Player	
@@ -1720,6 +1721,7 @@ There is only a readme or pictures in it.
 These features can change or	
 They install as separate mods, but show as ONE pack in F5 > Mods: one row, one switch for all of them, and each part keeps its own switch. Name the pack. Cancel installs them without a pack.	
 Things	
+This car is full	
 This computer makes up to {0}x.	
 This device does not let the game use the local network, so friends at home get no answer.	
 This device does not let the game use the local network.	
@@ -1797,6 +1799,7 @@ Turns you back into CJ and rebuilds him from his clothes.
 Tutorial text position	
 Two players	
 Two players (co-op)	
+Two players on this screen, the second with a controller: start, end and the controller mode. For friends on other devices: Multiplayer.	
 Two players: pad = player 2	
 Two-player markers	
 Type the path of a mod archive or folder.	
@@ -1815,8 +1818,10 @@ Unlocked
 Unlocked {0}	
 Unlocked, waiting to be sent	
 Unstick (clear tasks)	
+Up	
 Up / Down: scroll   Tab (L1 / R1): filter   Enter (A): sign in or change   Esc (B): close	
-Up to four people in one San Andreas, each with their own disc. From the moment you host or join, achievements are off until you close the game.	
+Up to eight people in one San Andreas, each with their own disc. From the moment you host or join, achievements are off until you close the game.	
+Up/Down  Enter  Back	
 Update page	
 Updated {0}.	
 Upscaler	
@@ -2121,7 +2126,6 @@ zip > mods folder > Install all
 {0} differ from the defaults.	
 {0} got you	
 {0} got {1}	
-This car is full	
 {0} has other map mods: houses and roads can differ	
 {0} has other mods: houses, roads, cars and scripts can differ	
 {0} has other script or car mods: things can differ	

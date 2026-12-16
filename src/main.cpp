@@ -1340,10 +1340,10 @@ int main(int argc, char *argv[])
                                         gtasa::debugcap::frame(); // [sa] the Debug button, its zip and window
                                         gtasa::record::frame(); // [sa] record key, indicator
                                         followWindowAspect();
+                                        gtasa::net::drawNames(); // [sa] multiplayer: the names over the heads, before what scripts draw (the races' lists) so that they lie behind it
                                         ui::drawSettingsMenu();
                                         ps2control::setGameInputBlocked(ui::settingsMenuBlocksInput());
                                         gtasa::aimbar::frame(ui::settingsMenuBlocksInput()); // [sa] aimed ped's health bar
-                                        gtasa::net::drawNames(); // [sa] multiplayer: the names over the heads
                                         gtasa::dbgoverlay::frame(ui::settingsMenuBlocksInput()); // [sa] F3 pages: target, info, boxes
                                         drawFrameRateCounter();
                                         gtasa::cooling::frame(); // [sa] Android: 30 fps while the phone is hot

@@ -14,7 +14,7 @@ theme, rows, switches, focus, toasts and touch rules.
 | Weapons | ammo, ammo set, weapon list | |
 | World | Weather, Pedestrians, People (nearest / aimed), Camera / cheats / debug (free camera, original cheats, status, screen fading), the clock, Clear the area | |
 | Teleport | your position, save here, saved places, recent places, the map marker, places by region, all places, Mod places, mark / return to a spot | |
-| Two players | pads, start / end co-op, controller mode, two-player markers | |
+| Local 2 players | pads, start / end co-op, controller mode, two-player markers | |
 | Experimental | Missions (replay mode); only when `SA_TRAINER_EXPERIMENTAL` is not 0 | |
 | **Add-ons** | | |
 | Mods | every mod with a switch and what it changes (counts by kind); Enter opens the mod's page (what it replaces, who wins, keys, Rename); Find, Install all, Install from a path, Rescan, Open the mods folder, Conflicts, Load order, Card view (the full-page Mod Bay) | |

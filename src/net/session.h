@@ -22,7 +22,7 @@ namespace sa_net
 
     struct Counters
     {
-        uint64_t sent = 0, received = 0, bad = 0, strange = 0, limited = 0; // bad: not a valid message; strange: no such guest / token
+        uint64_t sent = 0, received = 0, bad = 0, strange = 0, limited = 0, sentBytes = 0; // sentBytes: with the 28 of UDP and IP; bad: not a valid message; strange: no such guest / token
     };
 
     class Session
@@ -30,6 +30,10 @@ namespace sa_net
     public:
         // how often a State leaves (ms), how long a silent partner stays (ms)
         static constexpr double kStateEveryMs = 1000.0 / 60.0, kTimeoutMs = 10000.0;
+        // What the host passes on to a guest. Further away than kFarMetres nobody is drawn, only their dot on the map: every kFarEvery-th State
+        // is enough. A car or person of the streets is shown up to 180 m away: beyond kCrowdMetres it is left out.
+        static constexpr float kFarMetres = 300.0f, kCrowdMetres = 250.0f;
+        static constexpr uint32_t kFarEvery = 4;
         // a guest: how long one address is asked before the next, and how long it looks for a game or for a host that has vanished
         static constexpr double kTryMs = 4000.0, kLookMs = 5.0 * 60.0 * 1000.0;
 
@@ -119,6 +123,7 @@ namespace sa_net
         {
             Interpolator motion;
             double heard = 0;
+            float at[3] = {}; // where the newest State has it, once `heard`
         };
 
         void readAll(double now);
@@ -127,6 +132,9 @@ namespace sa_net
         void guestMessage(const Message &m, double now);
         void takeState(const PlayerState &s, double now);
         void dropGuest(int seat, Reason r, double now);
+        // host: to every guest but `from` (0: this player's own), less for those who are far away from it
+        void passState(const Message &m, int from, double now);
+        void passCrowd(const CrowdPart &c, int from, double now);
         void end(const std::string &why);
         void start();
         void forgetOthers();          // everything that belongs to one connection
@@ -157,7 +165,7 @@ namespace sa_net
         Phase m_phase = Phase::Off;
         std::string m_why;
         uint32_t m_gameVersion;
-        int m_id = -1, m_maxPlayers = kMaxPlayers;
+        int m_id = -1, m_maxPlayers = kUsualPlayers;
         Address m_host;
         std::vector<Address> m_to; // a guest: the addresses to ask, m_host is the one at m_at
         size_t m_at = 0;

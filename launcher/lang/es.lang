@@ -110,6 +110,7 @@ Choose another	Elegir otra
 Change folder	Cambiar carpeta
 Choose another folder for the build.	Elige otra carpeta para la compilación.
 Choose how many play	Elige cuántos juegan
+With 5 or more, host on a computer with a fast line: your game sends everything to everybody.	Con 5 o más, usa un ordenador con una conexión rápida: tu juego lo envía todo a todos.
 Choose the APK file	Elige el archivo APK
 Choose the Android app (APK)	Elige la app de Android (APK)
 Choose where to build the game	Elige dónde compilar el juego
@@ -280,7 +281,7 @@ Over the internet: the same VPN for all, such as Tailscale.	Por internet: la mis
 Parts that are off	Partes desactivadas
 Parts to look at	Partes por revisar
 Paste invite	Pegar invitación
-Play with up to three friends	Juega con hasta tres amigos
+Play with up to seven friends	Juega con hasta siete amigos
 Read NVIDIA's DLSS licence	Leer la licencia de DLSS de NVIDIA
 Read Streamline's licence	Leer la licencia de Streamline
 Ready ({0}, DLSS files present)	Listo ({0}, archivos de DLSS presentes)
@@ -635,7 +636,7 @@ UP TO DATE	AL DÍA
 UPDATES	ACTUALIZACIONES
 USA v1.03, verified	USA v1.03, verificado
 Unlock it and keep it unlocked while installing, then try again.	Desbloquéalo y mantenlo desbloqueado durante la instalación; luego inténtalo de nuevo.
-Up to 4 people. Your game is the host: when you close it, the session ends.	Hasta 4 personas. Tu juego es el anfitrión: si lo cierras, la sesión termina.
+Up to 8 people. Your game is the host: when you close it, the session ends.	Hasta 8 personas. Tu juego es el anfitrión: si lo cierras, la sesión termina.
 Update Visual Studio	Actualizar Visual Studio
 Update available: {0}	Actualización disponible: {0}
 Update it (Visual Studio, or Xcode's Command Line Tools).	Actualízalo (Visual Studio, o las Command Line Tools de Xcode).
@@ -1043,7 +1044,6 @@ Import...	Importar...
 Imported: {0} mods, {1} new and {2} replaced profiles	Importado: {0} mods, {1} perfiles nuevos y {2} reemplazados
 Java 17 (Eclipse Temurin JDK)	Java 17 (Eclipse Temurin JDK)
 Keep	Conservar
-Keys	Teclas
 LIBRARIES THE BUILD COMPILES	BIBLIOTECAS QUE SE COMPILAN
 MENUS	MENÚS
 Manual setup	Configuración manual
@@ -1133,7 +1133,9 @@ Videos {0}	Videos {0}
 VulkanHeaders vulkan-sdk-1.4.350.1	VulkanHeaders vulkan-sdk-1.4.350.1
 VulkanMemoryAllocator v3.3.0	VulkanMemoryAllocator v3.3.0
 Weapons	Armas
-What the keys do in the game	Qué hacen las teclas en el juego
+THE GAME	EL JUEGO
+THE LAUNCHER	EL LAUNCHER
+Chat and find people to play with (opens your browser)	Chatea y encuentra con quién jugar (abre tu navegador)
 Your category	Tu categoría
 about	unos
 elfio Release_3.12	elfio Release_3.12

@@ -21,6 +21,7 @@
 
 #include "game/sa_controls.h"
 #include "game/sa_coop.h" // [sa] Two players page
+#include "game/sa_net_watch.h" // [sa] multiplayer: the camera of who watches
 #include "game/sa_glyphs.h"
 #include "game/sa_script.h"
 #include "game/sa_lua.h"
@@ -233,6 +234,7 @@ namespace gtasa::trainer
         }
         std::mutex g_mutex;
         std::deque<Job> g_jobs;
+        constexpr size_t kMostJobs = 192; // a frame runs them all. Seven other players who appear at once ask for some ninety (sa_net.cpp); what does not fit is lost
         std::atomic<bool> g_forbidden{false}; // setForbidden()
         const char *const kForbidden = "error the host has switched the trainer off";
         // an action that may not be: says so once in a while; `reply` gets the reason
@@ -251,7 +253,7 @@ namespace gtasa::trainer
         void postSteps(StepFn f, ps2control::Reply reply = nullptr, bool changes = true)
         {
             std::lock_guard<std::mutex> lock(g_mutex);
-            if (g_jobs.size() < 64)
+            if (g_jobs.size() < kMostJobs)
                 g_jobs.push_back({std::move(f), std::move(reply), false, changes});
             else if (reply)
                 reply("error trainer queue full");
@@ -510,6 +512,14 @@ namespace gtasa::trainer
             if (!g_p.freecam.load())
             {
                 g_fc.have = false;
+                if (float src[3], front[3], up[3]; !g_checkpointUnwind && cam == addr::kTheCamera + kCamArray + kCamStride * rd8(addr::kTheCamera + 0x59u) &&
+                                                   gtasa::net::watch::camera(src, front, up)) // [sa] multiplayer: another player is watched
+                    for (int i = 0; i < 3; ++i)
+                    {
+                        wrf(cam + kCamSource + 4u * i, src[i]);
+                        wrf(cam + kCamFront + 4u * i, front[i]);
+                        wrf(cam + kCamUp + 4u * i, up[i]);
+                    }
                 // [sa] tuning garage: its orbit camera replaces the active camera's view the same way (sa_tuning.h)
                 if (gtasa::tuning::inputActive() && !g_checkpointUnwind &&
                     cam == addr::kTheCamera + kCamArray + kCamStride * rd8(addr::kTheCamera + 0x59u))
@@ -2465,7 +2475,7 @@ namespace gtasa::trainer
             return false;
         {
             std::lock_guard<std::mutex> lock(g_mutex);
-            if (g_jobs.size() >= 64)
+            if (g_jobs.size() >= kMostJobs)
                 return false;
         }
         postSteps([step = std::move(step)](Game &g, uint32_t v0, int stage) {

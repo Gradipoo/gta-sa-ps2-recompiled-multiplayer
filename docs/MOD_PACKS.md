@@ -5,7 +5,7 @@ pack is a **recipe**: one small JSON file in [`launcher/data/mod_packs/`](../lau
 
 | Pack | Its page | Size on the disk | Memory (RAM) |
 |---|---|---|---|
-| RoSA Project Evolved: HD textures for the whole map | [MixMods](https://www.mixmods.com.br/2023/07/rosa-project-evolved-remaster-texturas-hd/) | 8 to 12 GB, depending on the version | 16 GB |
+| RoSA Project Evolved: HD textures for the whole map | [MixMods](https://www.mixmods.com.br/2023/07/rosa-project-evolved-remaster-texturas-hd/) | 8 to 14 GB, depending on the version | 16 GB |
 | True Definitive Edition (20th Anniversary): cars, characters, weapons, menus, sounds, map fixes | [the author's page](https://gist.github.com/Lethality5001/07b3c2ab2e955db2e5dfeb1c9e7a91d6) (the link is under DOWNLOAD, far down) | 3 GB, with RoSA 14 GB | 8 GB, with RoSA 16 GB |
 
 Keep 1 GB of the disk free on top of that, and room for the download itself. With less memory the game keeps fewer HD textures at a
@@ -51,7 +51,8 @@ password, one part of several, a damaged download). You can always unpack it you
 | It can't be read | The download did not finish: download it again |
 | Can't open it | The line says why. Download it again, or unpack it yourself and choose the folder |
 | PARTLY for a part of RoSA (in the mods menu) | Normal: its textures are used, some of its models are not. Version 0.1.1 says NOT SUPPORTED and does not show RoSA's textures: update the game |
-| The game is slow or closes with RoSA on | Switch RoSA off |
+| The game is slow with RoSA on | Switch RoSA off. It takes 10 GB of memory and more; a computer with a lot of memory gives it more |
+| The True Definitive Edition closes the game in a casino or a house, shows rocks over Las Venturas, or stops at the full loading bar | Faults of the game before it knew these parts of Proper Fixes; RoSA has no part in them, so switching it off does not help. Update the game |
 
 ## What the launcher does
 

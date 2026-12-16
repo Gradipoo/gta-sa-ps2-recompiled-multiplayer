@@ -327,8 +327,8 @@ The in-game F2 row only lists the five slot names (it does not read `names.ini`)
 the system's document picker, like a mod or the disc. The tables of the community pack in docs/MODS_COMPAT.md were used to check
 this: each is an ordinary `american.gxt`-style table, installed in the slot of its own language.
 
-The launcher shows the same setting: a button with a globe next to Play (the language's own name: English, Français,
-Deutsch, Italiano, Español; "Game language" for Auto) opens a panel with the five and Automatic. It writes `game.language`
+The launcher shows the same setting: a button on its Language page (the language's own name: English, Français,
+Deutsch, Italiano, Español; "Automatic" for Auto) opens a panel with the five and Automatic. It writes `game.language`
 into the data home's sa.ini (a new install gets the file's `defaults.version` mark with it), so the F2 row, the launcher and a
 settings profile always agree; it is disabled while the game runs. The launcher's own language (Language tab) is a separate
 choice and the two never follow each other. A "follow the launcher" entry would only map German, French and Spanish
@@ -374,7 +374,7 @@ the PS2: nothing is dropped early to keep heap free (`SA_PS2_HEADROOM=1`: the ru
 | collision models | 10150 | 14000 | 20000 |
 | pointer nodes (single / double) | 60000 / 2800 | 90000 / 6000 | 140000 / 12000 |
 | entry info nodes | 500 | 1200 | 2500 |
-| AI tasks / events | 450 / 200 | 1000 / 400 | 2000 / 800 |
+| AI tasks / events | 450 / 200 | 2000 / 2800 | 3200 / 4300 |
 | routes (point / patrol / node), task allocators | 64 / 32 / 64, 16 | x2 | x4 |
 
 The disc's own map already fills 97% of the collision models and up to 90% of the pointer nodes and buildings, so a mod
@@ -403,7 +403,7 @@ takes all of it out. What they do: [SAVES.md](SAVES.md#quick-saves-and-autosaves
 `Controller mode` (`controls.pad_roles`, env `SA_PAD_ROLES`): 3 Auto (default), 0 Shared, 1 Two players, 2 Swapped; what
 each does is in docs/CONTROLS.md "Two players". The values 0-2 are the old "Gamepad plays" setting's (Controls >
 Gamepad), so an sa.ini that has one keeps its choice. `Start co-op now` and `End co-op` are buttons (the same as the
-trainer's Two players page). The page's title bar shows the mode and what the pads play now. `SA_COOP_UI=0`: no
+trainer's Local 2 players page). The page's title bar shows the mode and what the pads play now. `SA_COOP_UI=0`: no
 connection / marker messages and no Auto (Auto then acts as Shared).
 
 Playing over the network has a page of its own, F2 > Multiplayer ([MULTIPLAYER.md](MULTIPLAYER.md)). It remembers your name, the number of

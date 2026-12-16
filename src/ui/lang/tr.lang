@@ -2,7 +2,7 @@
 @code tr
 @name Türkçe
 (folder {0})	(klasör {0})
-(inside)	(iç mekân)
+(inside)	(iç mekan)
 (none running)	(çalışan yok)
 (none)	(yok)
 * applies at the next start	* bir sonraki açılışta uygulanır
@@ -48,7 +48,7 @@ A backup is made before every update, migration and profile load (the last 10 ar
 A card when an achievement unlocks, progress moves, you sign in or cheats turn achievements off.	Bir başarım açılınca, ilerleyince, giriş yapınca ya da hileler başarımları kapatınca bir kart gösterir.
 A key on the mod's Settings page.	Modun Ayarlar sayfasındaki bir tuş.
 A list of what the game says now: position, health, money, wanted level, vehicle, speed, clock.	Oyunun şimdi söylediklerinin listesi: konum, can, para, arananlık, araç, hız, saat.
-A mod shop for the car you sit in: parts, paint, wheels, with an orbit camera. Needs a car.	Bindiğin araç için mod dükkânı: parça, boya, jant; yörünge kamerasıyla. Araç gerekir.
+A mod shop for the car you sit in: parts, paint, wheels, with an orbit camera. Needs a car.	Bindiğin araç için mod dükkanı: parça, boya, jant; yörünge kamerasıyla. Araç gerekir.
 A mod with only PC plug-ins (.asi) has no keys here: that code does not run.	Yalnızca PC eklentisi (.asi) olan bir modun burada tuşu olmaz: o kod çalışmaz.
 A ped model by its number (0 is CJ). Left / Right change it, Enter makes you that ped. Not in a vehicle.	Numarasıyla bir ped modeli (0 CJ'dir). Sol / Sağ değiştirir, Enter seni o ped yapar. Araçta değil.
 A picture of the keyboard: every key tinted by its owner (controls, menus, tools, mods) and which are free.	Klavyenin resmi: her tuş sahibinin rengine boyalı (kontroller, menüler, araçlar, modlar) ve hangileri boş.
@@ -62,7 +62,9 @@ A replay can leave side effects. A backup is made first.	Bir tekrar yan etki bı
 A sample form for the exit audit.	Çıkış denetimi için örnek bir form.
 A script of the mod asks whether this key is down.	Modun bir betiği bu tuşun basılı olup olmadığına bakar.
 A script of the mod waits for this word to be typed, like a cheat code. A key can fire it instead.	Modun bir betiği, hile kodu gibi bu kelimenin yazılmasını bekler. Bunu bir tuş da yapabilir.
-A second player on the second controller: start, end and the controller mode.	İkinci kolda ikinci oyuncu: başlat, bitir ve kol modu.
+Down	Aşağı
+Local 2 players	Yerel 2 oyuncu
+Two players on this screen, the second with a controller: start, end and the controller mode. For friends on other devices: Multiplayer.	Bu ekranda iki oyuncu, ikincisi kolla: başlat, bitir ve kol modu. Başka cihazlardaki arkadaşlar için: Çok oyunculu.
 A short game sound when an achievement is unlocked.	Bir başarım açılınca kısa bir oyun sesi.
 A short sound for each menu move and action.	Her menü hareketi ve eylemi için kısa bir ses.
 A short sound when a menu action is done.	Bir menü eylemi bitince kısa bir ses.
@@ -83,7 +85,7 @@ Action keys	Eylem tuşları
 Add-ons	Eklentiler
 Adds in-between frames for smoother motion. The picture lags by up to one frame.	Daha akıcı hareket için ara kareler ekler. Görüntü en çok bir kare geriden gelir.
 Adds model memory when the game runs short.	Oyun belleği yetmediğinde model belleği ekler.
-Adds player 2 beside CJ. Not during missions or indoors.	CJ'nin yanına 2. oyuncuyu ekler. Görevlerde ve iç mekânlarda olmaz.
+Adds player 2 beside CJ. Not during missions or indoors.	CJ'nin yanına 2. oyuncuyu ekler. Görevlerde ve iç mekanlarda olmaz.
 Adds the amount above to your money.	Yukarıdaki miktarı paranın üstüne ekler.
 Adds the amount to your money.	Miktarı paranın üstüne ekler.
 Aim	Nişan
@@ -467,7 +469,7 @@ Gives your vehicle a burst of speed forwards.	Aracına ileri doğru hız patlama
 Glow	Parıltı
 Go	Git
 Go there	Oraya git
-Go to a saved place, a city or interior, or the map marker. Save where you are.	Kayıtlı bir yere, bir şehre ya da iç mekâna ya da harita işaretine git. Bulunduğun yeri kaydet.
+Go to a saved place, a city or interior, or the map marker. Save where you are.	Kayıtlı bir yere, bir şehre ya da iç mekana ya da harita işaretine git. Bulunduğun yeri kaydet.
 Go to a two-player marker	İki oyunculu bir işarete git
 Go to one of the mod's placements in this area. The ground below is found before you are let go.	Modun bu alandaki yerleştirmelerinden birine git. Bırakılmadan önce alttaki zemin bulunur.
 Go to where the script created it (it may have moved since).	Betiğin oluşturduğu yere git (sonradan hareket etmiş olabilir).
@@ -567,8 +569,8 @@ Installs the mods waiting in the mods folder.	Mod klasöründe bekleyen modları
 Instant speed-up	Anında hızlanma
 Instant stop	Anında dur
 Interface	Arayüz
-Interior	İç mekân
-Interiors	İç mekânlar
+Interior	İç mekan
+Interiors	İç mekanlar
 Invert up / down	Yukarı / aşağıyı ters çevir
 Invert vertical look	Dikey bakışı ters çevir
 Italian	İtalyanca
@@ -953,7 +955,7 @@ Player 2	Oyuncu 2
 Player 2 is not playing.	Oyuncu 2 oynamıyor.
 Player 2 is playing.	Oyuncu 2 oynuyor.
 Players	Oyuncular
-Plays a story mission again. Its progress is not kept.	Bir hikâye görevini yeniden oynatır. İlerlemesi tutulmaz.
+Plays a story mission again. Its progress is not kept.	Bir hikaye görevini yeniden oynatır. İlerlemesi tutulmaz.
 Plays the game's menu sound with each message. The same setting as F2 > Sound.	Her mesajda oyunun menü sesini çalar. F2 > Ses ile aynı ayar.
 Police & military	Polis ve asker
 Police, ambulance and fire PC models flash their light bars while the siren is on.	Polis, ambulans ve itfaiye PC modelleri siren açıkken tepe lambalarını yakıp söndürür.
@@ -1097,7 +1099,7 @@ Right-handed	Sağlak
 Right-handed: the stick on the left, the buttons on the right. Left-handed: mirrored.	Sağlak: çubuk solda, düğmeler sağda. Solak: aynalı.
 Right: open the mod's page	Sağ: modun sayfasını aç
 Risky tools that can change your save. A backup is made first.	Kaydını bozabilecek riskli araçlar. Önce yedek alınır.
-Risky tools: replay a story mission. A backup of your saves is made first.	Riskli araçlar: bir hikâye görevini tekrar oyna. Önce kayıtlarının yedeği alınır.
+Risky tools: replay a story mission. A backup of your saves is made first.	Riskli araçlar: bir hikaye görevini tekrar oyna. Önce kayıtlarının yedeği alınır.
 Roof	Tavan
 Roomy	Ferah
 Running	Çalışıyor
@@ -1163,7 +1165,7 @@ Share the last debug capture	Son hata ayıklama yakalamasını paylaş
 Shared	Ortak
 Shared object dictionary	Ortak nesne sözlüğü
 Shared: keyboard + pad = player 1	Ortak: klavye + kol = oyuncu 1
-Shops, gyms and houses you can step into. The place's interior loads when you arrive.	Girebileceğin dükkânlar, spor salonları ve evler. Vardığında iç mekân yüklenir.
+Shops, gyms and houses you can step into. The place's interior loads when you arrive.	Girebileceğin dükkanlar, spor salonları ve evler. Vardığında iç mekan yüklenir.
 Shotguns	Pompalı tüfekler
 Show	Göster
 Show FPS counter	FPS sayacını göster
@@ -1236,7 +1238,7 @@ Start co-op now	Ortak oyunu şimdi başlat
 Start co-op now (player 2 beside CJ)	Ortak oyunu şimdi başlat (oyuncu 2 CJ'nin yanında)
 Start saves.	Start kaydeder.
 Start-up	Açılış
-Starts a mission from the story again. Risky: it can change your progress; a backup is made first.	Hikâyeden bir görevi yeniden başlatır. Riskli: ilerlemeni değiştirebilir; önce yedek alınır.
+Starts a mission from the story again. Risky: it can change your progress; a backup is made first.	Hikayeden bir görevi yeniden başlatır. Riskli: ilerlemeni değiştirebilir; önce yedek alınır.
 Starts a new file after this long.	Bu süreden sonra yeni bir dosya başlar.
 Starts and stops the performance log (a CSV of frame times next to sa.ini).	Performans günlüğünü başlatır ve durdurur (sa.ini'nin yanında kare sürelerinin CSV'si).
 Starts and stops the performance log (a CSV of frame times).	Performans günlüğünü başlatır ve durdurur (kare sürelerinin CSV'si).
@@ -1470,7 +1472,9 @@ Unlocked	Açılan
 Unlocked {0}	Açılan {0}
 Unlocked, waiting to be sent	Açıldı, gönderilmeyi bekliyor
 Unstick (clear tasks)	Kurtar (görevleri temizle)
+Up	Yukarı
 Up / Down: scroll   Tab (L1 / R1): filter   Enter (A): sign in or change   Esc (B): close	Yukarı / Aşağı: kaydır   Tab (L1 / R1): süz   Enter (A): giriş yap ya da değiştir   Esc (B): kapat
+Up/Down  Enter  Back	Yukarı/Aşağı  Enter  Geri
 Update page	Güncelleme sayfası
 Updated {0}.	Güncellendi: {0}.
 Upscaler	Ölçekleyici
@@ -1709,7 +1713,7 @@ fitted	takılı
 flag differs	bayrak farklı
 sRGB	sRGB
 saved	kayıtlı
-saved, inside	kayıtlı, iç mekân
+saved, inside	kayıtlı, iç mekan
 timecyc (prelit)	timecyc (prelit)
 touch / keyboard	dokunmatik / klavye
 touch = player 1, pad = player 2	dokunmatik = oyuncu 1, kol = oyuncu 2
@@ -1983,7 +1987,7 @@ There are only PC plug-ins in it. They can't run here.	İçinde yalnızca PC ekl
 Its script needs the PC game and can't run here: {1}.	Betiğinin PC oyununa ihtiyacı var, burada çalışamaz: {1}.
 None of its files fit this game. It is for a PC plug-in or another game.	Hiçbir dosyası bu oyuna uymuyor. Bir PC eklentisi ya da başka bir oyun için yapılmış.
 The game can't read this kind of file: {1}.	Oyun bu tür dosyaları okuyamıyor: {1}.
-It is still packed: {1}. Unpack it and install what is inside.	Hâlâ sıkıştırılmış: {1}. Arşivi aç ve içindekileri yükle.
+It is still packed: {1}. Unpack it and install what is inside.	Hala sıkıştırılmış: {1}. Arşivi aç ve içindekileri yükle.
 Its script stopped. It needs script access: {1}.	Betiği durdu. Betik erişimi gerekiyor: {1}.
 Another mod replaces all its files: {1}. To use this one, let it load later.	Başka bir mod tüm dosyalarını değiştiriyor: {1}. Bunu kullanmak için daha sonra yüklenmesini sağla.
 There is only a readme or pictures in it.	İçinde yalnızca bir benioku ya da resimler var.
@@ -2009,7 +2013,7 @@ For a game that is not found by itself: type the address the host sees on this p
 Full	Dolu
 Game of {0}	{0} adlı oyuncunun oyunu
 Games on the same Wi-Fi or cable network show up here by themselves.	Aynı Wi-Fi ya da kablolu ağdaki oyunlar burada kendiliğinden görünür.
-How many can play, you included.	Sen dahil kaç kişi oynayabilir.
+How many can play, you included. Four is the usual choice. 5 to 8 ask more of the host: a fast line and a strong device.	Sen dahil kaç kişi oynayabilir. Olağan seçim dörttür. 5 ila 8 kişi, oyunu kurandan daha fazlasını ister: hızlı bir bağlantı ve güçlü bir cihaz.
 How others join	Diğerleri nasıl katılır
 In the same network your game is found by itself. Over the internet a VPN such as Tailscale or ZeroTier puts both in one network.	Aynı ağda oyunun kendiliğinden bulunur. İnternet üzerinden Tailscale ya da ZeroTier gibi bir VPN ikinizi aynı ağa koyar.
 In your car	Senin arabanda
@@ -2028,7 +2032,7 @@ Multiplayer ended	Çok oyunculu bitti
 Multiplayer: you are in	Çok oyunculu: oyundasın
 Whole map open	Tüm harita açık
 On: everybody can go to every city while you play together, without roadblocks and police. Nobody's own game or save changes.	Açık: birlikte oynarken herkes barikat ve polis olmadan her şehre gidebilir. Kimsenin kendi oyunu ya da kaydı değişmez.
-This part of the map is still closed in your own game. Drive back: the police come in 3 minutes.	Haritanın bu bölümü kendi oyununda hâlâ kapalı. Geri dön: polis 3 dakika sonra gelir.
+This part of the map is still closed in your own game. Drive back: the police come in 3 minutes.	Haritanın bu bölümü kendi oyununda hala kapalı. Geri dön: polis 3 dakika sonra gelir.
 Connection lost, looking for the host...	Bağlantı koptu, oyunu kuran aranıyor...
 Copy invite	Daveti kopyala
 Paste invite	Daveti yapıştır
@@ -2047,7 +2051,7 @@ The host has version {0}, you have {1}. Both need the same one.	Oyunu kuranda s�
 The invite is copied. Paste it into a message to your friends.	Davet kopyalandı. Arkadaşlarına bir mesaja yapıştır.
 The share menu does not open. Copy the invite instead.	Paylaşma menüsü açılmıyor. Onun yerine daveti kopyala.
 Try again: Settings > Multiplayer	Tekrar dene: Ayarlar > Çok oyunculu
-Up to four people in one San Andreas, each with their own disc. From the moment you host or join, achievements are off until you close the game.	Tek San Andreas'ta dört kişiye kadar, herkes kendi diskiyle. Oyun kurduğun ya da katıldığın andan oyunu kapatana kadar başarımlar kapalıdır.
+Up to eight people in one San Andreas, each with their own disc. From the moment you host or join, achievements are off until you close the game.	Tek San Andreas'ta sekiz kişiye kadar, herkes kendi diskiyle. Oyun kurduğun ya da katıldığın andan oyunu kapatana kadar başarımlar kapalıdır.
 You have not copied an invite yet. Copy the host's whole message, then press this again.	Henüz bir davet kopyalamadın. Oyunu kuranın mesajının tamamını kopyala, sonra buna tekrar bas.
 Your addresses and the join code in one message. Send it to your friends: they press Paste invite.	Adreslerin ve katılma kodu tek mesajda. Arkadaşlarına gönder: onlar Daveti yapıştır'a basar.
 Your game is open, but its address is another one now. Send a new invite: Settings > Multiplayer	Oyunun açık ama adresi değişti. Yeni bir davet gönder: Ayarlar > Çok oyunculu
@@ -2063,7 +2067,7 @@ For friends in the same VPN, such as Tailscale. They type it under Join by addre
 Not in the streets	Sokaklarda değil
 Only who has the code can join, and nobody else can read along. Off: everybody in your network can join. Off and on makes a new code.	Yalnızca kodu bilen katılabilir, başka kimse verileri okuyamaz. Kapalı: ağındaki herkes katılabilir. Kapatıp açmak yeni kod üretir.
 Play with friends in your network: start a game or join one. Opens its own page.	Ağındaki arkadaşlarınla oyna: oyun kur ya da birine katıl. Kendi sayfasını açar.
-Play with up to three friends in your network: start a game for others or join one.	Ağındaki en fazla üç arkadaşınla oyna: başkaları için oyun kur ya da birine katıl.
+Play with up to seven friends in your network: start a game for others or join one.	Ağındaki en fazla yedi arkadaşınla oyna: başkaları için oyun kur ya da birine katıl.
 Player {0}	Oyuncu {0}
 Press again	Tekrar bas
 Start a game	Oyun kur

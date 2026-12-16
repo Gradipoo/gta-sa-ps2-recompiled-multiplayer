@@ -126,9 +126,10 @@ namespace gtasa::mods
                 while (!word.empty() && (word.back() == '\r' || word.back() == ' ' || word.back() == '\t'))
                     word.pop_back();
                 bool keep = true;
-                if (!inst && lower(word) == "inst")
+                const std::string first = lower(word.substr(0, word.find_first_of(" \t#"))); // "inst // built by ..." is a section line too
+                if (!inst && first == "inst")
                     inst = true;
-                else if (inst && lower(word) == "end")
+                else if (inst && first == "end")
                     inst = false;
                 else if (inst && !word.empty() && std::isdigit(static_cast<unsigned char>(word[0])))
                 {
@@ -1695,6 +1696,20 @@ namespace gtasa::mods
                         }
                     }
                 }
+                if (ext == ".col" && isImg && !sa_env::off("SA_MODS_COL") && !sa_env::off("SA_MODS_COLPAD")) // [sa] no rest of 2 KB or more: padColEntry
+                {
+                    uint32_t cap = 0;
+                    if (side >= 0)
+                        cap = m_side[size_t(side)].entries[size_t(m_side[size_t(side)].byName.at(lleaf))].sectors;
+                    else if (const auto at = m_imgByName.find(lleaf); at != m_imgByName.end())
+                        cap = m_img[size_t(at->second)].sectors;
+                    auto padded = std::make_shared<std::vector<uint8_t>>(*data);
+                    if (conv::padColEntry(*padded, static_cast<size_t>(std::max(cap, sectorsOf(data->size()))) * kSector))
+                    {
+                        logOut += "col " + name + "/" + rel + " filled up to the disc entry's " + std::to_string(cap) + " sectors\n";
+                        data = std::move(padded);
+                    }
+                }
                 File f{name, file, std::move(data), whole};
                 if (side >= 0) // [sa] laid over the entry in place: it cannot grow (these archives are not moved)
                 {
@@ -3251,6 +3266,12 @@ namespace gtasa::mods
         const ImgEntry &e = m_img[static_cast<size_t>(it->second)];
         out.resize(static_cast<size_t>(e.sectors) * kSector);
         return m_iso.readBytes((static_cast<uint64_t>(m_arch[0].realLba) + e.off) * kSector, out.size(), out.data());
+    }
+
+    bool ModDisc::isNewModel(const std::string &lowerName) const // [sa]
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        return m_snap && m_snap->standIn.count(lowerName) != 0;
     }
 
     bool ModDisc::logicStandIn(const std::string &lowerName, std::vector<uint8_t> &out) const // [sa] CARLOGIC

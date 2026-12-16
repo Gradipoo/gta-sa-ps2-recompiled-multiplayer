@@ -1,5 +1,6 @@
 -- "Make a track": drive, and drop a checkpoint with a key.
-local track, store, screen = require("track"), require("store"), require("screen")
+local track, store, screen, words = require("track"), require("store"), require("screen"), require("words")
+local T, K = words.text, words.key
 local M = { on = false }
 local NEAR, ROUND = 15, 80 -- metres: closer than this to the last one is a slip; a last checkpoint this near to the start can be a lap
 
@@ -21,7 +22,7 @@ function M.add()
   local x, y, z
   if car then x, y, z = vehicle.position(car) else x, y, z = player.position() end
   if not x then return end
-  if player.interior() ~= 0 then return hud.toast("A track must be outdoors") end
+  if player.interior() ~= 0 then return hud.toast(T"A track must be outdoors") end
   local p = { x = x, y = y, z = world.groundZ(x, y, z + 1) }
   if p.z == 0 or math.abs(p.z - z) > 5 then p.z = z - 1 end
   if not start then
@@ -29,8 +30,8 @@ function M.add()
     start = p
     return dot(p, 0x60FF60)
   end
-  if track.flat(points[#points] or start, p) < NEAR then return hud.toast("Too close to the last one") end
-  if #points >= track.MAX_POINTS - 1 then return hud.toast("That is enough: " .. screen.press("menu", "Save") .. " to save") end
+  if track.flat(points[#points] or start, p) < NEAR then return hud.toast(T"Too close to the last one") end
+  if #points >= track.MAX_POINTS - 1 then return hud.toast(screen.how("menu", K"That is enough: press %s to save", K"That is enough: tap %s", K"Save")) end
   points[#points + 1] = p
   dot(p, 0xFFC040)
 end
@@ -49,11 +50,11 @@ function M.save(round)
     points[#points + 1] = { x = start.x, y = start.y, z = start.z }
   end
   local why = track.wrong(t)
-  if why then return hud.toast("Not saved: " .. why) end
+  if why then return hud.toast(T("Not saved: %s", T(why))) end
   local n
   n, why = store.save(t)
-  if not n then return hud.toast("Not saved: " .. why) end
-  hud.toast("Saved as My track " .. n)
+  if not n then return hud.toast(T("Not saved: %s", T(why))) end
+  hud.toast(T("Saved as My track %d", n))
   M.close()
   return n
 end

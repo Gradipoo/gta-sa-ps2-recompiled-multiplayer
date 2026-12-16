@@ -23,6 +23,10 @@
 // (operator new in the CPed constructor), not pool slots. Saves taken with more peds / cars than the PS2 holds need
 // the same setting to load them.
 //
+// Events: each person's list takes up to 16 (CEventGroup::Add 0x3ED8xx copies an event into it and never asks whether there was room for the
+// copy: JALR to 0 at 0x3EDA10), and about 3 more are kept while he reacts. Something a whole street notices makes one each: with 100 people
+// the 400 there were ran out. The raised sizes hold 19 for everybody the ped pool holds.
+//
 // Reports: CPool::New returns NULL when a pool is full and most callers do not check (the constructor then writes
 // at address 0: a script that creates its 141st car killed the game thread a few frames later through a vtable read
 // from address 0). Each pool class's operator new (`lw $a0, pool; j CPool::New`, e.g. vehicles 0x167B80, peds
@@ -31,6 +35,12 @@
 // all pools are counted (high-water marks, a "full" line for the others) and every 60 the heap's free list is walked
 // (free MB, largest block; a line and a toast below 1 MB). `limits` (control channel): RAM, heap, budget, every pool
 // as used / peak / size; `limits reset` clears the peaks.
+//
+// References (CReferences, 0x2EB760): whoever keeps a pointer to a person, car or object registers it, and deleting the entity clears
+// all of them. There are 2250 places, made for 74 people. Each person alone registers up to 17 people and 17 cars around him, so about 110
+// people close together use them all up, and then RegisterReference returns without registering: the pointer outlives its entity. The
+// next reader takes a freed person's tasks (JALR to 0 at 0x461d10: the person another one had just bumped into). With raised pools the
+// list gets kMoreRefs places more, cut from the end of the game's heap (SA_LIMITS_REFS=0: the 2250 of the PS2).
 //
 // Texture dictionary store (CTxdStore, pool at $gp+0xF64, 3610 slots; streaming ids 0x3AE8.. so it cannot simply grow): the
 // disc already uses 3604 of them, and every texture dictionary a mod adds to the archives (MODADD.IMG: one console stand-in
@@ -117,8 +127,8 @@ namespace gtasa::limits
             {"objects", 0x834u, kPoolCtor[6], {250, 600, 1200}, kPoolAlloc[6]},
             {"dummies", 0x838u, kPoolCtor[7], {2300, 4000, 6000}, kPoolAlloc[7]},
             {"col models", 0x83Cu, kPoolCtor[8], {10150, 14000, 20000}, kPoolAlloc[8]},
-            {"tasks", 0x840u, kPoolCtor[9], {450, 1000, 2000}, kPoolAlloc[9]},
-            {"events", 0x844u, kPoolCtor[10], {200, 400, 800}, kPoolAlloc[10]},
+            {"tasks", 0x840u, kPoolCtor[9], {450, 2000, 3200}, kPoolAlloc[9]},
+            {"events", 0x844u, kPoolCtor[10], {200, 2800, 4300}, kPoolAlloc[10]},
             {"point routes", 0x848u, kPoolCtor[11], {64, 128, 256}, kPoolAlloc[11]},
             {"patrol routes", 0x84Cu, kPoolCtor[12], {32, 64, 128}, kPoolAlloc[12]},
             {"node routes", 0x850u, kPoolCtor[13], {64, 128, 256}, kPoolAlloc[13]},
@@ -148,6 +158,11 @@ namespace gtasa::limits
 
         std::mutex g_replyMutex;
         std::vector<std::pair<ps2control::Reply, std::string>> g_pendingReplies; // (reply, args) answered on the game thread (a consistent heap walk)
+
+        constexpr uint32_t kMoreRefs = 12000u; // 220 people x (34 around them + what holds them) and the rest, with room to spare
+        std::atomic<uint32_t> g_refsBlock{0};  // the extra places in guest RAM, 0: none
+        std::atomic<int> g_refsSize{0}, g_refsUsed{0}, g_refsPeak{0};
+        std::atomic<uint32_t> g_refsFullHits{0};
 
         bool inRam(uint32_t a, uint32_t n) { return a + n <= PS2_RAM_SIZE && a + n >= a; }
         uint32_t rd32(uint32_t a) { return sa_guest::load<uint32_t>(g_ram, a & sa_guest::kKsegMask, inRam(a & sa_guest::kKsegMask, 4)); }
@@ -229,7 +244,15 @@ namespace gtasa::limits
                     gtasa::diag::health::error("limits", "heap malloc failed");
                 }
                 else
-                    SET_GPR_U32(ctx, 6, kPs2HeapSize + extraHeapBytes());
+                {
+                    uint32_t size = kPs2HeapSize + extraHeapBytes();
+                    if (level() > 0 && sa_env::defaultOn("SA_LIMITS_REFS"))
+                    {
+                        size -= kMoreRefs * kRefBytes;
+                        g_refsBlock.store(GPR_U32(ctx, 5) + size);
+                    }
+                    SET_GPR_U32(ctx, 6, size);
+                }
             }
             const uint32_t ptr = GPR_U32(ctx, 5), size = GPR_U32(ctx, 6);
             ps2GameFunction<kFnHeapInit>(rdram, ctx, runtime);
@@ -240,6 +263,43 @@ namespace gtasa::limits
                 std::fprintf(stderr, "[sa-limits] game heap 0x%08x-0x%08x (%.1f MB, EE RAM %d MB)\n", ptr, ptr + size,
                              size / 1048576.0, g_ramMb.load());
             }
+        }
+
+        // ---- references ----
+        PS2_GUEST_CC void refsInitHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            ps2GameFunction<kFnRefsInit>(rdram, ctx, runtime);
+            const uint32_t block = g_refsBlock.load() & sa_guest::kKsegMask, first = rd32(kRefsFree);
+            g_refsSize.store(static_cast<int>(kRefsPlaces));
+            if (!block || !first || !inRam(block, kMoreRefs * kRefBytes))
+                return;
+            for (uint32_t k = 0; k < kMoreRefs; ++k) // in front of the game's own places
+            {
+                const uint32_t at = block + k * kRefBytes;
+                sa_guest::store<uint32_t>(g_ram, at, true, k + 1 < kMoreRefs ? at + kRefBytes : first);
+                sa_guest::store<uint32_t>(g_ram, at + 4u, true, 0u);
+            }
+            sa_guest::store<uint32_t>(g_ram, kRefsFree, true, block);
+            g_refsSize.store(static_cast<int>(kRefsPlaces + kMoreRefs));
+        }
+        void pollRefs()
+        {
+            const int size = g_refsSize.load();
+            int free = 0;
+            for (uint32_t at = rd32(kRefsFree); at && free < size; at = rd32(at))
+                ++free;
+            g_refsUsed.store(size - free);
+            g_refsPeak.store(std::max(g_refsPeak.load(), size - free));
+        }
+        // every frame: the game says nothing when there is no place left
+        void watchRefs()
+        {
+            if (g_refsSize.load() == 0 || rd32(kRefsFree) != 0u || g_refsFullHits.fetch_add(1) != 0u)
+                return;
+            g_refsPeak.store(g_refsSize.load());
+            std::fprintf(stderr, "[sa-limits] references full (%d): pointers to deleted people and cars are no longer cleared, the game may stop\n", g_refsSize.load());
+            std::fflush(stderr);
+            gtasa::diag::health::error("limits", "references full: too many people and cars close together");
         }
 
         // ---- pools ----
@@ -1073,6 +1133,9 @@ namespace gtasa::limits
                               .c_str(),
                           g_txdBadDict.load() ? (" bad_dict=" + std::to_string(g_txdBadDict.load())).c_str() : "");
             out += b;
+            std::snprintf(b, sizeof(b), " references=%d/%d/%d%s", g_refsUsed.load(), g_refsPeak.load(), g_refsSize.load(),
+                          g_refsFullHits.load() ? (" FULLx" + std::to_string(g_refsFullHits.load())).c_str() : "");
+            out += b;
             std::snprintf(b, sizeof(b), " loadedveh=%u/%u", rd32(wideids::kLoadedVehCountAddr), wideids::kLoadedVehCapacity);
             out += b;
             std::snprintf(b, sizeof(b), " cargrp=%ux%u pedgrp=%ux%u",
@@ -1093,8 +1156,9 @@ namespace gtasa::limits
         void frame()
         {
             const uint64_t f = g_frames.fetch_add(1) + 1;
+            watchRefs();
             if (f % 30u == 0u)
-                pollPools();
+                pollPools(), pollRefs();
             if (g_capsOn)
                 pollCaps(f % 30u == 1u); // after the pools were counted in the frame before
             if (f % 60u == 0u)
@@ -1106,7 +1170,7 @@ namespace gtasa::limits
             }
             if (!replies.empty())
             {
-                pollPools();
+                pollPools(), pollRefs();
                 pollHeap();
                 if (g_capsOn)
                     pollCaps(true);
@@ -1222,6 +1286,7 @@ namespace gtasa::limits
             hookPoolNews(runtime, std::make_integer_sequence<int, kNumPools>{});
             trainer::addFrameCallback(&frame);
         }
+        runtime.replaceFunction(kFnRefsInit, &refsInitHook);
         std::fprintf(stderr, "[sa-limits] EE RAM %d MB (SA_RAM_MB), pools %s (SA_LIMITS=%d): peds %d, vehicles %d, objects %d, buildings %d\n",
                      g_ramMb.load(), level() == 0 ? "as on the PS2" : level() == 1 ? "raised" : "high", level(),
                      kPools[kPedPool].size[level()], kPools[kVehPool].size[level()], kPools[kObjPool].size[level()], kPools[5].size[level()]);
@@ -1238,6 +1303,7 @@ namespace gtasa::limits
                 for (int c = 0; c < kNumCaps; ++c)
                     g_capPeak[c].store(0);
                 g_heapMinFree.store(0xFFFFFFFFu);
+                g_refsPeak.store(0), g_refsFullHits.store(0);
             }
             if (!trainer::guestAvailable() || g_frames.load() == 0)
                 return reply(args == "ids" ? std::string("error no game frame yet") : statusText()); // no game frame yet: the last numbers

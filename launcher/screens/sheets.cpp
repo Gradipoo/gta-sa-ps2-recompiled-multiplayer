@@ -759,10 +759,17 @@ namespace screens
         }
 
         // ---- Settings: the launcher's own options -------------------------------------------------------------------
-        // ---- Language: the launcher's own language, a sheet of its own -----------------------------------------------
+        // ---- Language: the way to the game's language, then the launcher's own -----------------------------------------------
         float language(App &app, Rect r)
         {
             float y = r.y;
+            eyebrowRow(r, y, tr("THE GAME"));
+            const int game = app.gameLanguage();
+            para(r, y, tr("The language of the game's text"), theme::kFaint);
+            if (action(r, y, (game == 0 ? tr("Automatic") : gameLanguageLabel(app, game)) + "##gamelang", ButtonStyle::Secondary, theme::icon::kGlobe))
+                openSheet(Sheet::GameLanguage);
+            divider(r, y);
+            eyebrowRow(r, y, tr("THE LAUNCHER"));
             std::vector<i18n::Language> options = {{"system", tr("Same as the system"), false}};
             bool anyBeta = false;
             for (const i18n::Language &l : i18n::languages())
@@ -802,7 +809,7 @@ namespace screens
             return y;
         }
 
-        // ---- Game language: the language of the game's own text (sa.ini game.language), beside Play ------------------------
+        // ---- Game language: the language of the game's own text (sa.ini game.language), from the Language page ------------------------
         // What the "Add a language" part keeps between frames: the file picked, the name typed, the slot chosen
         namespace fs = std::filesystem;
         struct LanguagePick
@@ -1119,15 +1126,20 @@ namespace screens
                 std::vector<ui::RowButton> links;
                 if (theme::touchFirst) // the bottom tab strip has no room for a Language tab: it opens from here
                     links.push_back({tr("Language"), ButtonStyle::Ghost, theme::icon::kGlobe});
+                const bool keys = sheetAvailable(Sheet::GameKeys); // a computer: what F2, F5, F8 ... do in the game
+                if (keys)
+                    links.push_back({tr("Game keys"), ButtonStyle::Ghost, theme::icon::kKeyboard});
                 links.push_back({tr("Help"), ButtonStyle::Ghost, theme::icon::kHelp});
                 links.push_back({tr("Mods guide"), ButtonStyle::Ghost, theme::icon::kHelp});
                 const int hit = ui::buttonRow(r, y, links, theme::tap(34));
-                const int lang = theme::touchFirst ? 1 : 0;
+                const int first = theme::touchFirst ? 1 : 0, help = first + (keys ? 1 : 0);
                 if (theme::touchFirst && hit == 0)
                     openSheet(Sheet::Language);
-                else if (hit == lang)
+                else if (keys && hit == first)
+                    openSheet(Sheet::GameKeys);
+                else if (hit == help)
                     openHelp("GETTING_STARTED.md");
-                else if (hit == lang + 1)
+                else if (hit == help + 1)
                     openHelp("MODS_GUIDE.md");
                 divider(r, y);
             }

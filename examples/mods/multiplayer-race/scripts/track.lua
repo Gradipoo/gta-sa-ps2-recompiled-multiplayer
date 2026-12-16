@@ -1,6 +1,7 @@
 -- What a track is, and the sums about it. No game calls in here.
 -- A track: start = { x, y, z, h } (h: degrees), points = a list of { x, y, z } to pass in order, the last one is the finish; laps;
 -- name; length in metres of one lap.
+local K = require("words").key -- what is said about a track that cannot be used; who shows it translates it
 local M = { MAX_POINTS = 60, MAX_LAPS = 9 }
 
 local GRID = 14    -- metres from the beginning of a road to the start line: room for the second row behind it
@@ -36,12 +37,12 @@ end
 function M.wrong(t)
   local function number(v, low, high) return type(v) == "number" and v >= low and v <= high end -- false for nan too
   local function place(p) return type(p) == "table" and number(p.x, -3500, 3500) and number(p.y, -3500, 3500) and number(p.z, -100, 1500) end
-  if not place(t.start) or not number(t.start.h, 0, 360) then return "no start line" end
-  if type(t.points) ~= "table" or #t.points < 1 then return "no checkpoints" end
-  if #t.points > M.MAX_POINTS then return "too many checkpoints" end
-  for _, p in ipairs(t.points) do if not place(p) then return "a checkpoint is off the map" end end
-  if math.type(t.laps) ~= "integer" or t.laps < 1 or t.laps > M.MAX_LAPS then return "laps: 1 to " .. M.MAX_LAPS end
-  if M.measure(t).length < 50 then return "it is too short" end
+  if not place(t.start) or not number(t.start.h, 0, 360) then return K"no start line" end
+  if type(t.points) ~= "table" or #t.points < 1 then return K"no checkpoints" end
+  if #t.points > M.MAX_POINTS then return K"too many checkpoints" end
+  for _, p in ipairs(t.points) do if not place(p) then return K"a checkpoint is off the map" end end
+  if math.type(t.laps) ~= "integer" or t.laps < 1 or t.laps > M.MAX_LAPS then return K"the number of laps is wrong" end
+  if M.measure(t).length < 50 then return K"it is too short" end
 end
 
 -- what is d metres along a road, asked in any order; and how long the road is. round: past the end it goes on at the beginning
@@ -96,7 +97,7 @@ end
 -- checkpoints along a road (a list of points close together, as map.route gives it): one behind every corner, and on long
 -- straights one now and then. closed: it goes round and ends where it began.
 function M.from_road(road, closed)
-  if #road < 2 or select(2, along(road)) < 80 then return nil, "it is too close" end
+  if #road < 2 or select(2, along(road)) < 80 then return nil, K"it is too close" end
   road = from_a_straight(road, closed)
   local place, long = along(road)
   local function spot(d) return (place(d)) end
@@ -125,11 +126,12 @@ function M.from_road(road, closed)
   return M.measure{ start = start, points = points, laps = 1, closed = closed or nil }
 end
 
--- the place of number `n` of `all` at the start: two in a row, the next row 8 m behind; alone in the middle of the street
+-- the place of number `n` of `all` at the start: two in a row, the next row 8 m behind; alone in the middle of the street.
+-- From five on the first rows stand in front of the line, so that the last one is not behind the beginning of the road.
 function M.grid(t, n, all)
   local h = math.rad(t.start.h)
   local fx, fy = -math.sin(h), math.cos(h)
-  local side, back = n % 2 == 1 and -2.2 or 2.2, (n - 1) // 2 * 8
+  local side, back = n % 2 == 1 and -2.2 or 2.2, (n - 1) // 2 * 8 - math.max(0, ((all or n) - 1) // 2 * 8 - GRID)
   if all == 1 then side = 0 end
   return t.start.x - fx * back + fy * side, t.start.y - fy * back - fx * side, t.start.z, t.start.h
 end

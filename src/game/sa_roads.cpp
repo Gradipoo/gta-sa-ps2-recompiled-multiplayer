@@ -132,6 +132,24 @@ namespace gtasa::roads
         return best < std::numeric_limits<float>::max();
     }
 
+    std::vector<float> Network::streets(float x0, float y0, float x1, float y1) const
+    {
+        std::vector<float> out;
+        for (uint32_t i = 0; i < m_nodes.size(); ++i)
+            for (uint32_t l = m_nodes[i].first; l < m_nodes[i].first + m_nodes[i].count; ++l)
+            {
+                const uint32_t o = m_links[l].to;
+                const Point &a = m_nodes[i].at, &b = m_nodes[o].at;
+                if (m_links[l].side || std::max(a.x, b.x) < x0 || std::min(a.x, b.x) > x1 || std::max(a.y, b.y) < y0 || std::min(a.y, b.y) > y1)
+                    continue;
+                const auto back = m_links.begin() + m_nodes[o].first;
+                if (o < i && std::any_of(back, back + m_nodes[o].count, [&](const Link &k) { return k.to == i && !k.side; }))
+                    continue; // drawn from the other end
+                out.insert(out.end(), {a.x, a.y, b.x, b.y});
+            }
+        return out;
+    }
+
     bool Network::nearest(float x, float y, const float *z, Point &out, float &heading) const
     {
         Place p;

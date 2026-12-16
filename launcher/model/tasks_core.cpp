@@ -19,6 +19,7 @@
 #include "readiness.h"
 #include "disc/iso_image.h"
 #include "game/sa_toolkeys_core.h"
+#include "net/protocol.h"
 #include "platform/key_name.h"
 #include "settings/profiles.h"
 
@@ -2102,7 +2103,7 @@ namespace launcher
             if (k == "net.code")
                 c.code = v;
             else if (k == "net.players")
-                c.players = std::clamp(std::atoi(v.c_str()), 2, 4);
+                c.players = std::clamp(std::atoi(v.c_str()), 2, int(sa_net::kMaxPlayers));
             else if (k == "net.address")
                 c.address = v;
             else if (k == "net.joincode")

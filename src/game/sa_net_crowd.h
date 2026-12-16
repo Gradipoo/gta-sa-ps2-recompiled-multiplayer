@@ -43,6 +43,8 @@ namespace gtasa::net::crowd
     // One frame: takes what arrived, shows it; `send`: this game's cars and people when it is time for them. Returns the events to send.
     std::vector<sa_net::ModEvent> update(const Around &at, const std::vector<sa_net::CrowdPart> &parts, const std::vector<sa_net::ModEvent> &events,
                                          std::vector<sa_net::CrowdOne> &send);
+    void emptyStreets(bool on); // no traffic and nobody on foot here, ours or copies, until it is switched off (a race): what is there goes, nothing new comes
+    bool emptied();
     bool makesOwn();      // false: another player's game fills the streets here
     bool copiesLeft();          // copies are still in the world or being made
     // a car or person of the streets, ours or a copy: the player who looks after it << 16 | that player's number for it; false: none of them

@@ -14,6 +14,7 @@
 #include "game/sa_cleo_memshim.h" // [sa] pointerOf: a vehicle handle to its guest address
 #include "game/sa_net.h" // [sa] 0.6: the `multiplayer` calls
 #include "game/sa_net_crowd.h" // kOwnEvents
+#include "game/sa_net_watch.h" // [sa] 0.7: multiplayer.ghost, multiplayer.watch
 #include "util/bytes.h"
 #include "util/crc32.h"
 #include "game/sa_glyphs.h" // 0.7: pad.label
@@ -21,6 +22,7 @@
 
 #include "game/sa_padchord.h" // 0.7: pad.chord
 #include "platform/touch/touch.h"
+#include "ui/gametext.h" // 0.7: game.language
 #include "game/sa_mapmenu.h" // [sa] 0.7: map.marker
 #include "game/sa_radar.h"   // 0.7: the scripts' blips and a save
 #include "game/sa_roads.h"   // 0.7: map.road, map.route
@@ -220,6 +222,7 @@ namespace gtasa::lua
                 m["alt"] = platform::KEY_LEFT_ALT;
                 m["return"] = platform::KEY_ENTER;
                 m["esc"] = platform::KEY_ESCAPE;
+                m["left click"] = platform::KEY_MOUSE_LEFT; // 0.7: keys.down only, there is no "key" event for it
                 return m;
             }();
             auto it = byName.find(lower(name));
@@ -573,6 +576,10 @@ namespace gtasa::lua
             return 1;
         }
 
+        // game.language(): the code of the language the in-game menus use now ("en", "de", "pt-BR"). game._tr(text): a text of the prelude's own in it
+        int l_language(lua_State *L) { return lua_pushstring(L, ui::gametext::codeNow().c_str()), 1; }
+        int l_tr(lua_State *L) { return lua_pushstring(L, ui::gametext::trs(luaL_checkstring(L, 1)).c_str()), 1; }
+
         // pad.device(): "touch" while the on-screen controls are there, else what was used last: "pad" or "keyboard"
         int l_padDevice(lua_State *L)
         {
@@ -788,6 +795,45 @@ namespace gtasa::lua
             return 1;
         }
 
+        // game._map(x, y, w, h, round, rgba, flags, points): a drawn map of the way through `points` on the HUD this frame (hud.map)
+        int l_map(lua_State *L)
+        {
+            using namespace luahud;
+            constexpr lua_Integer kMostPoints = 4000;
+            luaL_checktype(L, 8, LUA_TTABLE);
+            const lua_Integer n = std::min<lua_Integer>(kMostPoints, luaL_len(L, 8));
+            std::vector<float> way;
+            for (lua_Integer i = 1; i <= n; ++i)
+            {
+                lua_geti(L, 8, i);
+                luaL_argcheck(L, lua_istable(L, -1), 8, "a list of { x =, y = }");
+                lua_getfield(L, -1, "x"), lua_getfield(L, -2, "y");
+                way.push_back(mapNumber(L, -2)), way.push_back(mapNumber(L, -1));
+                lua_pop(L, 3);
+            }
+            if (way.size() < 4)
+                return lua_pushboolean(L, 0), 1;
+            static std::shared_ptr<const MapPicture> last; // the same one is asked for in every frame
+            if (!last || last->way != way)
+            {
+                auto p = std::make_shared<MapPicture>();
+                p->x0 = p->x1 = way[0], p->y0 = p->y1 = way[1];
+                for (size_t i = 0; i < way.size(); i += 2)
+                    p->x0 = std::min(p->x0, way[i]), p->x1 = std::max(p->x1, way[i]), p->y0 = std::min(p->y0, way[i + 1]), p->y1 = std::max(p->y1, way[i + 1]);
+                const float around = std::max({200.0f, p->x1 - p->x0, p->y1 - p->y0}); // the picture may be wider than the way
+                p->streets = roadNetwork().streets(p->x0 - around, p->y0 - around, p->x1 + around, p->y1 + around);
+                p->way = std::move(way), last = std::move(p);
+            }
+            Item it;
+            it.kind = Item::Map, it.map = last;
+            auto num = [&](int i, float lo, float hi) { return std::clamp(static_cast<float>(luaL_checknumber(L, i)), lo, hi); };
+            it.x = num(1, -4000.0f, 4000.0f), it.y = num(2, -4000.0f, 4000.0f), it.w = num(3, 0.0f, 4000.0f), it.h = num(4, 0.0f, 4000.0f), it.round = num(5, 0.0f, 400.0f);
+            const lua_Integer rgba = luaL_checkinteger(L, 6);
+            it.r = static_cast<uint8_t>(rgba >> 24), it.g = static_cast<uint8_t>(rgba >> 16), it.b = static_cast<uint8_t>(rgba >> 8), it.a = static_cast<uint8_t>(rgba);
+            it.anchor = static_cast<uint8_t>(std::min<lua_Integer>(2, (luaL_checkinteger(L, 7) >> 2) & 3));
+            return lua_pushboolean(L, scriptHudModel().submit(modOf(L)->name, g_frame, std::move(it))), 1;
+        }
+
         int l_frame(lua_State *L) { return lua_pushinteger(L, g_frame), 1; }
         int l_ms(lua_State *L) { return lua_pushinteger(L, static_cast<lua_Integer>(nowMs())), 1; }
         int l_clock(lua_State *L) { return lua_pushnumber(L, static_cast<lua_Number>(nowMs()) / 1000.0), 1; }
@@ -954,7 +1000,8 @@ namespace gtasa::lua
 #include "game/sa_lua_prelude.inc"
             ;
 
-        // ---- 0.6: multiplayer (game/sa_net.h). Players are 1..4 in a script, 0..3 in the session ----
+        // ---- 0.6: multiplayer (game/sa_net.h). Players are 1..8 in a script, 0..7 in the session ----
+        static_assert(sa_net::kMaxPlayers == 8, "sa_lua_prelude.inc counts to 8: multiplayer.players() and sendTo()");
         // game._mpId(): this player's number (nil: not connected)
         int l_mpId(lua_State *L)
         {
@@ -984,6 +1031,7 @@ namespace gtasa::lua
             const State &s = v.state;
             num("x", s.pos[0]), num("y", s.pos[1]), num("z", s.pos[2]), num("heading", s.heading * (180.0 / 3.14159265358979));
             whole("health", s.health), whole("armour", s.armour), whole("weapon", s.weapon), whole("interior", s.area);
+            flag("ghost", s.flags & State::Through), flag("watching", s.flags & State::Watching);
             flag("dead", s.flags & State::Dead), flag("inVehicle", s.flags & State::InVehicle), flag("shooting", s.flags & State::Firing);
             if (s.flags & State::InVehicle)
                 whole("model", s.model), whole("seat", s.seat);
@@ -1031,6 +1079,40 @@ namespace gtasa::lua
             return lua_pushboolean(L, true), 1;
         }
 
+        // game._mpGhost(on): nothing between this player and the others; game._mpStreets(empty): no traffic and no people in this game
+        template <void (*Switch)(const std::string &, bool)>
+        int l_mpSwitch(lua_State *L)
+        {
+            const bool on = lua_toboolean(L, 1);
+            if (on && !net::connected())
+                return lua_pushnil(L), lua_pushstring(L, "not connected"), 2;
+            return Switch(modOf(L)->name, on), lua_pushboolean(L, true), 1;
+        }
+        // game._mpWatch(n or nil): the view goes to player n, or back. true, or nil and why
+        int l_mpWatch(lua_State *L)
+        {
+            if (lua_isnoneornil(L, 1))
+                return net::watch::look(modOf(L)->name, -1), lua_pushboolean(L, true), 1;
+            const lua_Integer n = luaL_checkinteger(L, 1);
+            const net::PlayerView &v = net::playerView(n >= 1 && n <= sa_net::kMaxPlayers ? static_cast<int>(n) - 1 : -1);
+            if (!v.here || v.self || !v.known || v.state.flags & sa_net::PlayerState::Watching)
+                return lua_pushnil(L), lua_pushstring(L, "that player cannot be watched"), 2;
+            return net::watch::look(modOf(L)->name, static_cast<int>(n) - 1), lua_pushboolean(L, true), 1;
+        }
+        // game._mpWatching(): the player watched, 0 on the way back, nil: nobody
+        int l_mpWatching(lua_State *L)
+        {
+            const int p = net::watch::watched();
+            return p < -1 ? lua_pushnil(L) : lua_pushinteger(L, p + 1), 1;
+        }
+
+        // game._mpGetOut(): whether the button that gets in and out of cars is held, also while a ghost's game does not get it; its name on the keyboard
+        int l_mpGetOut(lua_State *L)
+        {
+            lua_pushboolean(L, net::watch::getOutDown());
+            return lua_pushstring(L, glyphs::name(glyphs::Button::Triangle, glyphs::Device::Keyboard).c_str()), 2;
+        }
+
         // mod.close(): the built-in script is done (the connection ended and no race goes on)
         int l_close(lua_State *L) { return modOf(L)->close = true, 0; }
 
@@ -1068,9 +1150,9 @@ namespace gtasa::lua
             lua_register(L, "_traceback", l_traceback);
             setFns(L, "os", {{"clock", l_clock}, {"time", l_time}});
             setFns(L, "fs", {{"read", l_fsread}, {"write", l_fswrite}, {"exists", l_fsexists}, {"list", l_fslist}});
-            setFns(L, "game", {{"native", l_native}, {"frame", l_frame}, {"ms", l_ms}, {"_toast", l_toast}, {"_keydown", l_keydown}, {"_noteKey", l_noteKey}, {"_padDown", l_padDown}, {"_hud", l_hud}, {"_say", l_say}, {"_weather", l_weather},
+            setFns(L, "game", {{"native", l_native}, {"frame", l_frame}, {"ms", l_ms}, {"_toast", l_toast}, {"_keydown", l_keydown}, {"_noteKey", l_noteKey}, {"_padDown", l_padDown}, {"language", l_language}, {"_tr", l_tr}, {"_hud", l_hud}, {"_map", l_map}, {"_say", l_say}, {"_weather", l_weather},
                           {"_vehColours", l_vehColours}, {"_lock", l_lock}, {"_track", l_track}, {"_setReg", l_setReg}, {"_setGet", l_setGet}, {"_setSet", l_setSet},
-                          {"_mpId", l_mpId}, {"_mpPlayer", l_mpPlayer}, {"_mpEventId", l_mpEventId}, {"_mpSend", l_mpSend}, {"_mission", l_mission}, {"_padDevice", l_padDevice}, {"_padChord", l_padChord}, {"_finger", l_finger}, {"_covered", l_covered}, {"_padLabel", l_padLabel}});
+                          {"_mpId", l_mpId}, {"_mpPlayer", l_mpPlayer}, {"_mpEventId", l_mpEventId}, {"_mpSend", l_mpSend}, {"_mpGhost", l_mpSwitch<&net::watch::ghost>}, {"_mpStreets", l_mpSwitch<&net::watch::streets>}, {"_mpWatch", l_mpWatch}, {"_mpWatching", l_mpWatching}, {"_mpGetOut", l_mpGetOut}, {"_mission", l_mission}, {"_padDevice", l_padDevice}, {"_padChord", l_padChord}, {"_finger", l_finger}, {"_covered", l_covered}, {"_padLabel", l_padLabel}});
             setFns(L, "map", {{"marker", l_marker}, {"road", l_road}, {"route", l_route}});
             lua_getglobal(L, "game");
             lua_pushlightuserdata(L, &g_frame); // any unique pointer: game.OUT marks an output operand
@@ -1104,6 +1186,7 @@ namespace gtasa::lua
             m.stopped = true;
             m.why = why;
             luahud::scriptHudModel().drop(m.name);
+            net::watch::letGo(m.name);
             if (m.controlLocked)
                 script::call(0x01B4, {script::Arg::integer(0), script::Arg::integer(1)}, [](const script::Result &) {}); // SET_PLAYER_CONTROL on
             m.controlLocked = false;
@@ -1281,6 +1364,7 @@ namespace gtasa::lua
             m->controlLocked = false;
             m->stopped = true;
             luahud::scriptHudModel().drop(m->name);
+            net::watch::letGo(m->name);
         }
 
         std::shared_ptr<Mod> load(const std::string &name, const fs::path &dir, bool builtin = false)

@@ -865,6 +865,10 @@ as Mod Loader replaces them):
   (`lamppost3.txd`, used by the drawer only), then in any PC dictionary of the mods, e.g. one named after the object's disc
   dictionary (`dynsigns.txd`, which also replaces that dictionary's textures on the disc models by name). Alpha textures and
   materials with alpha are drawn blended; the game's alpha test for the object's material stays as the game set it.
+  When no mod has one of the textures (a mod that brings the model alone and counts on the PC game's own textures), the
+  disc's object is drawn with the disc's textures; the log says `the disc's object is drawn` and names the textures.
+  `SA_MODDRAW_WORLD_NOTEX=1` draws the mod's model in plain colours instead. A new object (no such name on the disc) is
+  always drawn as it is.
 - Level of detail: the low-detail models of the map (`lod*`) are models of their own; a PC `lod*.dff` replaces the distant
   model, otherwise the disc's low-detail model is drawn at a distance.
 - `worldobj off` / `on` switches between the PC and the disc objects while playing; `SA_MODDRAW_WORLD=0` leaves every map
@@ -1359,6 +1363,7 @@ model swaps, handling, sprites): the ranked list is in [AGENT_MODDING.md](AGENT_
 | `map.addBlip(x, y, z [, colour [, size]])`, `map.removeBlip(h)` | 0.7: a dot on the radar and the map, `colour` as `0xRRGGBB`, size 1 to 4 (3) |
 | `world.addCheckpoint(x, y, z [, radius [, nx, ny, nz]])`, `world.removeCheckpoint(h)` | 0.7: the red column of the game's races, with an arrow to the next one at nx, ny, nz; without it a finish. It is only drawn: whether somebody drives through is for the script to see |
 | `player.onMission()` | 0.7: whether a mission or a side job runs. Multiplayer itself keeps missions away; that does not count |
+| `game.language()` | 0.7: the language the in-game menus use now, as a code: `"en"`, `"de"`, `"es"`, `"fr"`, `"pt-BR"`, `"tr"`, or one the player added. Ask when you draw: it can change at any time. The texts are yours to translate; `examples/mods/multiplayer-race/scripts/words.lua` is a small way to do it |
 | `pad.device()`, `pad.label(button)` | 0.7: what the player uses now: `"keyboard"`, `"pad"` or `"touch"` / what a button is called on the controller in use (`"L1"`, `"LB"`; `"chord"`: the button to hold for `pad.chord`), for your texts |
 | `pad.chord(button)` | 0.7: whether `"up"` `"down"` `"left"` `"right"` of the D-pad is held together with Select (or the button the player chose for the menu chord). While a script asks in every frame, the game does not get the two, so nothing else happens: L1 would aim, and the D-pad alone changes the radio |
 | `hud.button(x, y, w, h, label, on_tap [, opts])` | 0.7: a button to tap, drawn for this frame as `hud.rect`; a free mouse works too. See "Drawing" |
@@ -1432,18 +1437,23 @@ sent over the network: everybody installs them. A mod cannot start, join or end 
 | Call | Does |
 |---|---|
 | `multiplayer.active()` | whether this game is connected |
-| `multiplayer.id()`, `multiplayer.isHost()` | this player's number, 1 to 4 (`nil`: not connected) / whether it is the host, who is always 1 |
+| `multiplayer.id()`, `multiplayer.isHost()` | this player's number, 1 to 8 (`nil`: not connected) / whether it is the host, who is always 1 |
 | `multiplayer.players()`, `multiplayer.player(n)` | a list of everybody, yourself included / one player, `nil` for an empty place |
 | `multiplayer.ped(n)`, `multiplayer.vehicle(n)` | the handle of another player's person / car in your world, for the `ped` and `vehicle` calls; `nil` when not shown here |
 | `multiplayer.send(name, ...)` | a message to the same mod in all other games: up to 16 numbers or booleans. `true`, or `nil` and why |
 | `multiplayer.sendTo(n, name, ...)` | the same to one player |
 | `multiplayer.on(name, fn)` | `fn(from, ...)` when such a message arrives. Returns a function that removes the handler |
 | `multiplayer.channel(text)` | `send`, `sendTo` and `on` under a name of your choice, for mods that want to hear each other, or whose folder name may differ |
+| `multiplayer.ghost(on)` | 0.7: nobody else sees this player (no car, person, name or dot), and nothing between them touches or hurts; `false`: there again, solid, for two who stand in each other once they are apart. Meanwhile the player cannot get out of the car. Ends with the script or the connection |
+| `multiplayer.emptyStreets(on)` | 0.7: no traffic, parked cars or people in this player's game; other players keep theirs. Vehicles of players, scripts and missions stay. `false`: the game fills the streets again as before. Ends with the script or the connection |
+| `multiplayer.watch(n)`, `multiplayer.watch()` | 0.7: the view follows player `n` / comes back. The others do not see a watcher; the game gets no buttons. `true`, or `nil` and why. It comes back by itself when the script or the connection ends, or `n` is gone for 5 s |
+| `multiplayer.watching()` | 0.7: who is watched; 0: on the way back; `nil`: nobody |
+| `multiplayer.getOut()` | 0.7: whether the button that gets in and out of cars is held (free for your script while a ghost), and its key on the keyboard |
 | `events.on("player_joined", fn)`, `"player_left"` | `fn(n)`; after joining, you hear it once for everybody who is already there |
 | `events.on("multiplayer_started", fn)`, `"multiplayer_ended"` | connected (`fn(your number)`) / not any more |
 
 A player is a table: `id`, `name`, `me`, `host`, and as soon as it is known `x`, `y`, `z`, `heading` (degrees), `health`, `armour`, `weapon`, `interior`, `dead`,
-`inVehicle`, `shooting`, in a vehicle also `model` and `seat` (0: at the wheel), and `ped` / `vehicle` while shown in your world.
+`inVehicle`, `shooting`, `ghost`, `watching` (0.7; a watcher's place is above the one watched), in a vehicle also `model` and `seat` (0: at the wheel), and `ped` / `vehicle` while shown in your world.
 
 ```lua
 -- everybody presses H to wave; the others see who it was
@@ -1501,6 +1511,8 @@ Screen edges, Stretch), keep inside the safe area of a phone, and hide with the 
   `shadow = false` (a dark shadow is on by default). Text is cut at 240 bytes.
 - `hud.rect(x, y, w, h [, colour [, opts]])`: filled. `opts`: `outline = thickness` (an outline only), `round` (corner
   radius), `anchor`.
+- `hud.map(x, y, w, h, points [, opts])` (0.7): a small map with north up, as large as the way fits: the streets in grey, over them the way through `points`, a list
+  of `{ x =, y = }` (2 to 4000) such as `map.route` gives. Green is the start, red the end. `opts`: `colour`, `round`, `anchor`.
 - **Every frame.** What a script draws stays on the screen for its frame only: call the drawing functions from an
   `events.on("frame", fn)` handler (one that does not `wait`) each frame. A mod that stops drawing shows nothing after three
   frames, and a stopped or reloaded mod shows nothing. A mod can submit 256 pieces per frame.
@@ -1512,7 +1524,8 @@ Screen edges, Stretch), keep inside the safe area of a phone, and hide with the 
   Enter, Cross) picks, Backspace (Circle) cancels. `items` are strings. `on_select(index, item)` runs on a pick and the menu closes
   unless the function returns `true`. `opts`: `on_cancel`, `x`, `y` (default 40, 90), `width`, `rows` (shown at once, 10; the
   list scrolls), `size` (18), `lock = false` (by default the player is frozen while the menu is open, so the arrow keys and the
-  D-pad do not also move CJ; control is given back on close, reload and stop). It returns `{ close = fn, index = n }`; opening
+  D-pad do not also move CJ; control is given back on close, reload and stop), `on_draw = fn(index, x, y, w, h)` (0.7: called every frame to draw something
+  for the chosen row in the free place beside the menu, with touch controls below it). It returns `{ close = fn, index = n }`; opening
   another menu closes the open one. The keys are not the port's (F2, F5 to F12, Insert, Esc stay as they are). A key that is
   held when the menu opens does not pick. With touch controls (0.7) every row is a button of finger size, with an X to go back and
   Up / Down when there are too many rows; your script does nothing for it.

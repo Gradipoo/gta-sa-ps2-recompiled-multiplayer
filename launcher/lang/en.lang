@@ -120,6 +120,7 @@ Asking...
 Audio	
 Author unknown	
 Automatic	
+Autosave	
 BACKUPS	
 BUG CAPTURE	
 BUILD TOOLS	
@@ -413,6 +414,7 @@ Delete this capture and everything in its folder? This can't be undone.
 Delete this file	
 Delete this file, then copy the whole disc image again.	
 Delete this photo? This can't be undone.	
+Delete this save?	
 Delete this screenshot? This can't be undone.	
 Delete this video? This can't be undone.	
 Deleted {0}	
@@ -698,7 +700,6 @@ Keep going when warm
 Keep it running	
 Keep the device unlocked and plugged in.	
 Keep the launcher open	
-Keys	
 Keys you changed	
 LIBRARIES THE BUILD COMPILES	
 LOGS	
@@ -1046,7 +1047,7 @@ Pick another drive if space is tight.
 Picture shape, resolution and frame rate stay the same.	
 Play	
 Play anyway	
-Play with up to three friends	
+Play with up to seven friends	
 Played {0}	
 Player, vehicles, teleport, mods and more (also Insert; can be turned off in F2)	
 Playing  ·  {0}	
@@ -1085,8 +1086,10 @@ Python 3 wasn't found. Install Apple's Command Line Tools (xcode-select --instal
 Python 3 wasn't found. Install Python from python.org and tick "Add python.exe to PATH".	
 Python 3 wasn't found. Install your distribution's python3 package (Python 3.8 or newer).	
 Python stopped with an error. Open the log.	
+QUICK SAVES AND AUTOSAVES	
 Quick	
 Quick build	
+Quick save	
 Quit the game first: it keeps the memory card open.	
 Quit the game to change it.	
 Quit the game to restore a backup.	
@@ -1494,6 +1497,7 @@ This Mac has an Intel processor
 This PC has: {0}. FSR 1 works on every card.	
 This app includes its source. Install the new release instead.	
 This build doesn't include DLSS	
+This can't be undone.	
 This computer can't build yet	
 This computer can't build yet: {0}	
 This computer has {0}.	
@@ -1578,7 +1582,7 @@ Unplug the phone, unlock it and plug it in again.
 Until then you can play with the old one.	
 Unzip it here and keep the folder it makes.	
 Unzip it here. Then download https://github.com/bylaws/linkernsbypass/archive/aa3975893d83ef1bc84c321ec60c65fbf1287887.zip and put its contents in lib/linkernsbypass inside the new folder.	
-Up to 4 people. Your game is the host: when you close it, the session ends.	
+Up to 8 people. Your game is the host: when you close it, the session ends.	
 Update	
 Update Visual Studio	
 Update available: {0}	
@@ -1636,12 +1640,15 @@ Wait for "{0}" to finish, then drop the mods again.
 Weapons	
 What did you do, and what happened?	
 What is sent, and only to retroachievements.org: your user name and password once, to sign in; then a sign-in key (not your password), the game's version, and your unlocks. Nothing is sent while this is off.	
-What the keys do in the game	
+THE GAME	
+THE LAUNCHER	
+Chat and find people to play with (opens your browser)	
 What your save uses (Menu > Language)	
 Where the game goes	
 Windows' firewall blocks the game, so friends cannot reach you. Find the game in the list there and tick it for private and public networks.	
 Windows, Mac and iPhone ask the host once whether to allow the game. It needs a yes.	
 Wins over {0}	
+With 5 or more, host on a computer with a fast line: your game sends everything to everybody.	
 With a VPN or from another network: paste your friend's invite.	
 Works	
 Works in part	
@@ -1866,8 +1873,3 @@ zlib v1.3.1 (Android source)
 {0}h {1}m	
 {0}m {1}s	
 {0}s	
-Delete this save?	
-This can't be undone.	
-QUICK SAVES AND AUTOSAVES	
-Autosave	
-Quick save	

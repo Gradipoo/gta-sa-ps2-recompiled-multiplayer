@@ -435,6 +435,23 @@ namespace gtasa::mods::conv
             data = std::move(out);
         return dropped;
     }
+    bool padColEntry(std::vector<uint8_t> &data, size_t region)
+    {
+        size_t end = 0;
+        forEachColEntry(data, 8, [&](size_t p, uint64_t total) { end = p + static_cast<size_t>(total); });
+        constexpr size_t kRestAllowed = 0x800; // the game's own test: a rest under 2 KB is padding
+        if (end == 0 || region < data.size() || region - end < kRestAllowed)
+            return false;
+        data.resize(end);
+        data.resize(region, 0);
+        uint8_t *e = data.data() + end;
+        std::memcpy(e, "COL2", 4);
+        const uint32_t size = static_cast<uint32_t>(region - end - 8);
+        std::memcpy(e + 4, &size, 4);
+        std::memcpy(e + 8, "sa_padding", 10);
+        e[30] = e[31] = 0xFF; // model id: none
+        return true;
+    }
     std::vector<std::string> colEntryNames(const std::vector<uint8_t> &data)
     {
         std::vector<std::string> names;

@@ -94,7 +94,8 @@ def reloc_base(root, table="ptrs"):
 def cmake_game_defines(build_dir, game, root):
     """The CMake values a build tree needs for generated code in `root`, only those its cache lacks."""
     want = {"SA_GAME": game, "SA_GENERATED_DIR": os.path.join(root, "ee").replace(os.sep, "/")}
-    default = {"SA_GAME": "sa", "SA_GENERATED_DIR": os.path.join(GENERATED, "ee").replace(os.sep, "/")}
+    # CMakeLists.txt's own default, beside the source: in a player's data folder GENERATED is elsewhere and has to be passed
+    default = {"SA_GAME": "sa", "SA_GENERATED_DIR": os.path.join(tc.ROOT, "generated", "ee").replace(os.sep, "/")}
     want["SA_MODELINFO_PTRS_BASE"] = reloc_base(root)  # [sa] wide ids: the relocation pass's table address (tools/relocate_tables.py)
     default["SA_MODELINFO_PTRS_BASE"] = "0x007A8780"
     want["SA_STREAMINFO_BASE"] = reloc_base(root, "stream")

@@ -97,7 +97,7 @@ static void packets()
     for (uint32_t pick = 0; pick < 100000; ++pick)
         named = named && !randomName(pick * 43691u).empty() && playerNameFrom(randomName(pick * 43691u)) == randomName(pick * 43691u);
     check(named, "a name made up for a player is a valid one");
-    const uint8_t known[16] = {0x53, 0x41, 0x6E, 0x74, 7, 0, 7, 0, 0x78, 0x56, 0x34, 0x12, 0, 0, 22, 0};
+    const uint8_t known[16] = {0x53, 0x41, 0x6E, 0x74, kProtocol, 0, 7, 0, 0x78, 0x56, 0x34, 0x12, 0, 0, 22, 0};
     check(std::equal(known, known + 16, d.begin()), "the byte order is little endian on this computer too");
 
     auto refused = [](PlayerState x) {
@@ -116,7 +116,7 @@ static void packets()
         }
     check(ok, "NaN, infinity and far-off positions, speeds and headings: refused");
     PlayerState x = driver();
-    x.id = 4, ok = refused(x);
+    x.id = kMaxPlayers, ok = refused(x);
     x = driver(), x.weapon = 47, ok = ok && refused(x);
     x = driver(), x.radio = kRadioOff, ok = ok && !refused(x);
     for (int radio = kRadioOff + 1; radio < 256; ++radio)
@@ -129,6 +129,11 @@ static void packets()
     x.flags = PlayerState::InVehicle, ok = ok && refused(x);
     x = driver(), x.seat = 1, x.ride = 0, ok = ok && refused(x); // in its own car as a passenger
     x = driver(), x.aim[0] = 9, ok = ok && !refused(x);          // the aim is cut to its range before it leaves
+    x = driver(), x.flags |= PlayerState::Through, ok = ok && !refused(x); // has finished a race and drives on
+    x.flags |= PlayerState::Watching, ok = ok && refused(x);               // who watches has no car
+    x.flags = PlayerState::Watching, ok = ok && refused(x);                // and is never solid
+    x.flags = PlayerState::Watching | PlayerState::Through, ok = ok && !refused(x);
+    x.flags |= PlayerState::Firing, ok = ok && refused(x);
     check(ok, "player, weapon and vehicle numbers, flags and rotations outside the game's: refused");
 
     // anything at all: never a crash (the build has the address and undefined behaviour checks on where the compiler has them), and
@@ -358,6 +363,22 @@ static void interpolation()
     check(o.pos[0] == 500.0f, "a teleport jumps, it does not glide");
     p.sample(5000, o);
     check(o.pos[0] == 500.0f && o.vel[0] == 0.0f, "no news: it stays where it was");
+
+    // a player who left and came back before this game heard of it counts from one again (the long run with 8 games, 2026-12-16)
+    Interpolator q(100);
+    for (int k = 1; k <= 100; ++k)
+        a.seq = static_cast<uint32_t>(k), a.time = static_cast<uint32_t>(k * 16), q.push(a, k * 16);
+    PlayerState c = walker(900, 0);
+    c.seq = 1, c.time = 2600;
+    check(q.push(c, 2600) && q.sample(2701, o) && o.pos[0] == 900.0f, "left and back at once: the new place, not the old one");
+    check(!q.push(c, 2610), "the same State twice is dropped");
+    a.seq = 99, a.time = 99 * 16, q.push(a, 2616); // an old one that was long on its way
+    c.seq = 2, c.time = 2632;
+    check(q.push(c, 2632) && q.sample(2733, o) && o.pos[0] == 900.0f, "and a late one from before does not bring the old place back");
+    for (int k = 101; k <= 2000; ++k)
+        a.seq = static_cast<uint32_t>(k + 2000), a.time = 3000u + static_cast<uint32_t>(k * 16), q.push(a, 3000 + k * 16);
+    c.seq = 1, c.time = 5; // its program was started anew: another clock
+    check(q.push(c, 40000) && q.sample(40101, o) && o.pos[0] == 900.0f, "the same after its game was started anew");
 }
 
 // sessions on one made-up clock
@@ -383,6 +404,15 @@ struct World
         }
     }
 };
+
+// cars next to the players of a World
+static std::vector<CrowdOne> street(size_t n)
+{
+    std::vector<CrowdOne> cars(n);
+    for (size_t i = 0; i < n; ++i)
+        cars[i].id = static_cast<uint16_t>(i), cars[i].flags = CrowdOne::Car, cars[i].model = 420, cars[i].pos[0] = static_cast<float>(i), cars[i].pos[1] = -1666.0f;
+    return cars;
+}
 
 static void sessions()
 {
@@ -453,9 +483,7 @@ static void sessions()
     check(found, "and finds the host with its name and how many play");
     find.stop();
 
-    std::vector<CrowdOne> cars(40);
-    for (size_t i = 0; i < cars.size(); ++i)
-        cars[i].id = static_cast<uint16_t>(i), cars[i].flags = CrowdOne::Car, cars[i].model = 420, cars[i].pos[0] = static_cast<float>(i);
+    std::vector<CrowdOne> cars = street(40);
     w.s[1]->sendCrowd(cars, w.now);
     w.run(200);
     size_t arrived = 0;
@@ -571,6 +599,148 @@ static void sessions()
     std::printf("       50-70 ms each way, 5 %% lost: %.2f m off on average, %.2f m at most, at 5 m/s\n", sum / n, worst);
     // 70 ms each way, waiting for a frame at both ends: just over 200 ms is right; two frames more for a busy computer
     check(sum / n < 1.0 && worst < 1.5 && bg.pingMs() > 90 && bg.pingMs() < 240, "a bad line: close, and the ping is measured");
+}
+
+// as many as there can be
+static void eight()
+{
+    std::printf("eight players\n");
+    World w;
+    std::string why;
+    Session &h = w.add();
+    h.host({0x7F000001u, 0}, kMaxPlayers, "ABCD2345", why);
+    h.setName("Player0");
+    w.host = {0x7F000001u, h.port()};
+    // the host's upload, measured: everybody together, then with one street of 40 cars and people, which the host looks after
+    const auto upload = [&](bool cars) {
+        const uint64_t before = h.counters().sentBytes;
+        const double from = w.now;
+        for (int tick = 0; w.now < from + 2000; ++tick)
+        {
+            if (cars && tick % 4 == 0)
+                h.sendCrowd(street(40), w.now);
+            w.run(1000.0 / 60.0);
+            for (const auto &s : w.s)
+                for (CrowdPart c; s->takeCrowd(c);)
+                    ;
+        }
+        return static_cast<double>(h.counters().sentBytes - before) / (w.now - from);
+    };
+    double most = 0;
+    for (int i = 1; i < kMaxPlayers; ++i)
+    {
+        w.add().join(w.host, "ABCD2345", why);
+        w.s.back()->setName("Player" + std::to_string(i));
+        w.run(1200);
+        const double alone = upload(false);
+        most = upload(true);
+        std::printf("       %d players: the host sends %.0f kB/s, with a street of 40 %.0f kB/s (%.1f Mbit/s)\n", i + 1, alone, most, most * 8 / 1000);
+    }
+    w.run(1200);
+    const auto all = [&](unsigned who) {
+        for (int i = 0; i < kMaxPlayers; ++i)
+            for (int k = 0; k < kMaxPlayers; ++k)
+            {
+                PlayerState p;
+                if (!(who >> i & 1))
+                    continue;
+                if (w.s[static_cast<size_t>(i)]->players() != who || w.s[static_cast<size_t>(i)]->id() != i)
+                    return false;
+                if (i != k && w.s[static_cast<size_t>(i)]->remote(k, w.now, p) != ((who >> k & 1) != 0))
+                    return false;
+                if (i != k && who >> k & 1 && (std::fabs(k * 10.0 + 5.0 * (w.now - 100000) / 1000.0 - p.pos[0]) > 0.8 || w.s[static_cast<size_t>(i)]->name(k) != "Player" + std::to_string(k)))
+                    return false;
+            }
+        return true;
+    };
+    check(all(0xFF), "eight are in: each knows the seven others, their names and where they are");
+    check(h.counters().limited == 0 && most < 700, "nobody runs into a limit, and the host's upload stays below 700 kB/s");
+    Session ninth(1);
+    ninth.join(w.host, "ABCD2345", why);
+    for (int i = 0; i < 40; ++i)
+        ninth.poll(w.now, nullptr), w.run(1000.0 / 60.0);
+    check(ninth.phase() == Phase::Ended && ninth.why() == reasonLine(Reason::Full) && all(0xFF), "a ninth is refused: the game is full");
+
+    // a word from the last to one, and to all
+    ModEvent e;
+    e.id = 0x1234, e.count = 1, e.whole = 1, e.value[0] = 7, e.to = 6;
+    bool said = w.s[7]->sendEvent(e);
+    e.to = kToAll, e.value[0] = 8;
+    said = said && w.s[7]->sendEvent(e);
+    w.run(300);
+    int heard = 0;
+    for (size_t i = 0; i < 7; ++i)
+        for (ModEvent g; w.s[i]->takeEvent(g);)
+            heard += g.from == 7 && (g.value[0] == 8 || (g.value[0] == 7 && i == 6)) ? 1 : 100;
+    check(said && heard == 8, "player 8 tells one, then all: each hears what is for them");
+
+    w.s[4]->leave();
+    w.run(300);
+    check(all(0xEF), "the fifth leaves: gone everywhere, the others stay");
+    w.run(3100);
+    w.s[4]->join(w.host, "ABCD2345", why);
+    w.run(1500);
+    check(all(0xFF), "and is back on the free seat");
+
+    // the host crashes: all seven look for it at once
+    w.s[0] = std::make_unique<Session>(1);
+    w.run(Session::kTimeoutMs + 2000);
+    w.s[0]->host(w.host, kMaxPlayers, "ABCD2345", why);
+    w.run(6000);
+    bool back = w.s[0]->players() == 0xFF && w.s[0]->counters().limited == 0;
+    for (const auto &s : w.s)
+        back = back && s->players() == 0xFF;
+    check(back, "the host crashes and starts again: all seven are back");
+}
+
+// what the host passes on to a guest who is far away
+static void farAway()
+{
+    std::printf("far apart\n");
+    Session h(1), a(1), b(1);
+    std::string why;
+    h.host({0x7F000001u, 0}, 3, "", why);
+    const Address at{0x7F000001u, h.port()};
+    a.join(at, "", why);
+    double now = 100000;
+    float away = 2000.0f; // b from the two others
+    const auto run = [&](double ms) {
+        for (const double end = now + ms; now < end; now += 1000.0 / 60.0)
+        {
+            const double t = (now - 100000) / 1000.0;
+            PlayerState p[3] = {walker(static_cast<float>(5 * t), 5), walker(static_cast<float>(5 * t) + 10, 5), walker(static_cast<float>(5 * t) + away, 5)};
+            h.poll(now, &p[0]), a.poll(now, &p[1]), b.poll(now, &p[2]);
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
+    };
+    run(1000);
+    b.join(at, "", why);
+    run(1500);
+    const auto received = [&](Session &s) {
+        const uint64_t before = s.counters().received;
+        run(1000);
+        return static_cast<int>(s.counters().received - before);
+    };
+    const int far = received(b), near = received(a);
+    PlayerState p;
+    const double off = b.remote(0, now, p) ? std::fabs(5 * (now - 100000) / 1000.0 - p.pos[0]) : 1e9;
+    std::printf("       a second brings the far one %d datagrams, the near one %d; the far one sees the host %.2f m off\n", far, near, off);
+    check(far < 40 && near > 70 && off < 0.8, "2 km away: a quarter of the States, and the dot on the map is right all the same");
+    h.sendCrowd(street(40), now), a.sendCrowd(street(40), now);
+    run(200);
+    size_t has[2] = {0, 0};
+    for (CrowdPart c; b.takeCrowd(c);)
+        has[1] += c.all.size();
+    for (CrowdPart c; a.takeCrowd(c);)
+        has[0] += c.all.size();
+    check(has[0] == 40 && has[1] == 0, "the streets are only for who is near");
+    away = 20.0f;
+    run(500);
+    h.sendCrowd(street(40), now), a.sendCrowd(street(40), now);
+    run(200);
+    for (CrowdPart c; b.takeCrowd(c);)
+        has[1] += c.all.size();
+    check(has[1] == 80 && received(b) > 110, "near again: everything, at the full rate");
 }
 
 // a host that is gone, and several addresses to ask
@@ -882,7 +1052,7 @@ static void thrownThings()
     }
     check(refused, "no place, speed or turn that is not a sensible number");
     check(!unpackThing(Say::Thrown, word(thrown, 0, 1u << 8 | 22), u) && !unpackThing(Say::Thrown, word(thrown, 0, kRocket), u) && !unpackThing(Say::Boom, word(boom, 0, 1u << 8 | (kLastKind + 1)), u) &&
-              !unpackThing(Say::Stuck, word(stuck, 0, 1u << 8 | 4), u) && !unpackThing(Say::Stuck, word(stuck, 1, 4u << 16 | 1), u) && !unpackThing(Say::Stuck, with(stuck, 2, 30), u),
+              !unpackThing(Say::Stuck, word(stuck, 0, 1u << 8 | 4), u) && !unpackThing(Say::Stuck, word(stuck, 1, static_cast<uint32_t>(kMaxPlayers) << 16 | 1), u) && !unpackThing(Say::Stuck, with(stuck, 2, 30), u),
           "no other weapon, kind, player, and nothing that sticks far from its car");
     check(!unpackThing(Say::Thrown, boom, u) && !unpackThing(Say::Boom, thrown, u) && !unpackThing(Say::Gone, boom, u) && !unpackThing(Say::Stuck, thrown, u), "one kind of message is never read as another");
     uint32_t seed = 12345;
@@ -915,6 +1085,8 @@ int main()
     addresses();
     interpolation();
     sessions();
+    eight();
+    farAway();
     lostHost();
     reachRules();
     reachLive();

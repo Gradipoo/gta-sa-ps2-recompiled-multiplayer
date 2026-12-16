@@ -2,7 +2,7 @@
 
 <p align="center"><img src="docs/images/cover.jpg" alt="GTA San Andreas PS2 Recompiled: Windows, Mac, Linux, iOS, Android and mod support"></p>
 
-<p align="center"><a href="https://youtu.be/oR_wu3kqYiw"><b>Watch the release video and devlog</b></a></p>
+<p align="center"><a href="https://batinium.github.io/gta-sa-ps2-recompiled/"><b>Website</b></a> · <a href="https://discord.gg/XyWhaePNqQ"><b>Discord</b></a> · <a href="https://youtu.be/oR_wu3kqYiw"><b>Release video and devlog</b></a></p>
 
 <p align="center"><a href="https://recomplauncher.com/game/gta-sa-ps2-recompiled"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a></p>
 
@@ -25,12 +25,14 @@ It is an early version. Expect bugs and keep copies of your saves.
   **Get DLSS files** step in the launcher and a build), LSFG for Android (needs your own copy of Lossless Scaling), NVIDIA Reflex on RTX cards. What works depends on your GPU ([Upscaling](docs/UPSCALING.md)).
 - **Two player mayhem couch co-op** with a second controller, you can configure the controls in **(F2)** settings.
   **Works on Android phones too** (tried with an Xbox and a Switch Pro controller): connect both, press a button on each
-  and start from a red two-player marker or **Start co-op now** in the menu ([Two players](docs/CONTROLS.md#two-players)).
-- **Multiplayer over the network** (new, experimental): up to four people, each on their own device, in the same streets. Ride along in
-  a friend's car and shoot out of the window (**F2 > Multiplayer**, [how it works](docs/MULTIPLAYER.md)).
+  and start from a red two-player marker or with **F5 > Local 2 players > Start co-op now** ([Two players](docs/CONTROLS.md#two-players)).
+- **Multiplayer over the network** (new, experimental): up to eight people, each on their own device, in the same streets. Ride along in
+  a friend's car, shoot out of the window, or race on ten tracks, to your map marker or on a track you make (the launcher's **Multiplayer** button or
+  **F2 > Multiplayer**, [how it works](docs/MULTIPLAYER.md)).
 - **RetroAchievements** (casual, off until you sign in), and a **CRT filter** (Graphics > Filters).
 - **One menu (F5):** settings, mods, and a trainer with spawners, teleports, weather and cheats
   ([Trainer](docs/TRAINER.md)).
+- **Quick saves and autosaves:** F6, or Select + L3 on a pad. Your eight saves are never touched ([Saves](docs/SAVES.md#quick-saves-and-autosaves)).
 - **Your PS2 saves:** import memory card images, .psu and .max files, folders or zips, export one save or the whole card, and export them again ([Saves](docs/SAVES.md)).
 
 | ![The F5 menu](docs/images/menu.jpg) | ![Shooting from a car](docs/images/driveby.jpg) |
@@ -180,6 +182,7 @@ write a mod? Point it at [this map](docs/AGENT_MODDING.md).
   [issue](https://github.com/batinium/gta-sa-ps2-recompiled/issues/new/choose) ([Reporting](docs/REPORTING.md)).
 - **Questions, ideas, your mods, how it runs on your device:**
   [Discussions](https://github.com/batinium/gta-sa-ps2-recompiled/discussions).
+- **Chat, find players for multiplayer, help each other:** [Discord](https://discord.gg/XyWhaePNqQ). Bugs go to GitHub, they get lost in a chat.
 - Never attach or ask for disc images, game files or builds made from them.
 
 ## Under the hood

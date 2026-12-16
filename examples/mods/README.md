@@ -11,8 +11,8 @@ Small Lua mods that use only the public script API (docs/MODS.md "Scripts"). `mu
 - `saved-spot`: `,` saves your position to a file, `.` teleports back.
 - `speedometer`: a speed gauge (number and bar) drawn on the HUD while driving, km/h or mph.
 - `stunt-timer`: air time of every jump and the best one (API 0.5: `vehicle.isInAir`, `timer.every`, `timer.after`).
-- `multiplayer-tag`: tag for two to four players over the network (API 0.6: `multiplayer.send`, `multiplayer.on`, `player_joined`).
-- `multiplayer-race`: the races that are built into multiplayer, as a mod to read and change; nobody has to install it. Street races for one to four players: to the map marker, on ready-made tracks or your own (API 0.7: `map.route`, `map.addBlip`, `world.addCheckpoint`).
+- `multiplayer-tag`: tag for two to eight players over the network (API 0.6: `multiplayer.send`, `multiplayer.on`, `player_joined`).
+- `multiplayer-race`: the races that are built into multiplayer, as a mod to read and change; nobody has to install it. Street races for one to eight players: to the map marker, on ready-made tracks or your own (API 0.7: `map.route`, `map.addBlip`, `world.addCheckpoint`).
 - `photo-camera`: a fixed camera in front of you (`camera.setFixed`), Keypad 0 on and off.
 - `weapon-loadout`: cycle four weapon sets and give them.
 - `wanted-lock`: hold the wanted level at a fixed value.

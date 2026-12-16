@@ -119,6 +119,12 @@ island (24 slots loaded at the spawn, 79 at the island, 21 back in Los Santos) a
 whole island raised the model memory setting by 8 MB (`drawdist` message) on a 128 MB game. `SA_MAPCOL=0` = the old behaviour, `mapcol`
 (control command) lists the groups and which are held.
 
+A mod's version of one of those files is served in the disc file's place and is often shorter (the shadow meshes are left out). The
+loader reads zeros behind the last entry: 2 KB of them or more mean "not loaded yet" to it, so it read the file again every frame, with new
+memory for every model each time, until the game's memory was full (Proper Fixes' `gen_int5_2` and `int_veg_1`, about 15 s after a casino's
+door). The rest is now filled with one entry that belongs to no model (`SA_MODS_COLPAD=0`: zeros, as before), and a model that is read again
+gives its old data back first (`SA_COL_RELOAD_FREE=0`: as before). `drawdist` shows `colparse=read/over old data/on`.
+
 ## A mod IPL that replaces a disc IPL keeps the disc's order
 
 The disc's stream IPLs name a building's LOD by its index in the area's text IPL (`LAE.IPL` ...). A PC copy of that file (a retexture such as
@@ -174,6 +180,8 @@ The log says what became of every save: `[mapsave] SAVE LOADED: all 28 blocks re
 | `SA_MAPSAVE=0` | the mods' lines mix with the disc's in the game's tables (a save can be refused, or hide other buildings) |
 | `SA_MAPMODS_BNRY=1` | serve a mod's binary stream IPLs over the disc's (PC ids: wrong models) |
 | `SA_MAPCOL=0` | no extra collision slots near a map mod's placements (the old behaviour: models whose collision file is far away have none) |
+| `SA_MODS_COLPAD=0` | a shorter collision file of a mod is followed by zeros (the game can read it for ever and fill its memory) |
+| `SA_COL_RELOAD_FREE=0` | a model's old collision data stays in memory when its file is read again |
 | `SA_LIMITS_MODS=0` | no extra ptr node pool size for the mods' IPL lines |
 | `SA_MAPMODS_OBJECT_DONOR=dff[:txd]` | the disc model that stands in for PC objects (default `kmb_ramp`, then four others) |
 

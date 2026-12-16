@@ -238,6 +238,15 @@ namespace sa_net
         ::fcntl(s, F_SETFL, ::fcntl(s, F_GETFL, 0) | O_NONBLOCK);
         ::fcntl(s, F_SETFD, FD_CLOEXEC); // "Restart now" starts a new process: the port must not go with it
 #endif
+        // A host of eight gets some 300 kB a second and sends more: Windows keeps 64 kB, gone in a fifth of a second of loading. Refused: as it was.
+        for (const int which : {SO_RCVBUF, SO_SNDBUF})
+        {
+            const int bytes = 512 * 1024;
+            int has = 0;
+            Length n = sizeof has;
+            if (::getsockopt(s, SOL_SOCKET, which, reinterpret_cast<char *>(&has), &n) != 0 || has < bytes) // a Mac has more from the start
+                (void)::setsockopt(s, SOL_SOCKET, which, reinterpret_cast<const char *>(&bytes), sizeof bytes);
+        }
         m_socket = static_cast<intptr_t>(s);
         m_open = true, m_trouble = Trouble::None;
         return true;

@@ -188,6 +188,12 @@ namespace gtasa::net::world
         wrf(ped + n::kPedHeading, heading);
         wrf(ped + n::kPedTargetHeading, heading);
     }
+    // the car this person sits in, 0: none
+    inline uint32_t vehicleOf(uint32_t ped)
+    {
+        const uint32_t car = rd32(ped + n::kPedFlags) & n::kPedInVehicle ? rd32(ped + n::kPedVehicle) : 0;
+        return sa_guest::inRam(car, a::kVehPoolStride) && sa_guest::inRam(rd32(car + n::kEntMatrix), 0x40u) ? car : 0;
+    }
     inline void placeCar(uint32_t car, const float pos[3], const float vel[3], const float quat[4])
     {
         float r[3][3];

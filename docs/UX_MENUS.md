@@ -258,7 +258,7 @@ buttons the hub uses). Off: the hub leaves what it does not use (Square, L2 / R2
 as before.
 
 Reachable from F5: Player, Vehicle (spawn, **Tuning garage**, vehicle tools), Weapons,
-World, **Teleport**, Two players, Experimental, **Mods** (a switch and a what-it-changes line per mod, Enter opens the mod's page, install, conflicts, load order, Mod Bay (card view)), **CLEO**,
+World, **Teleport**, Local 2 players, Experimental, **Mods** (a switch and a what-it-changes line per mod, Enter opens the mod's page, install, conflicts, load order, Mod Bay (card view)), **CLEO**,
 **Tools** (see below), **Settings** (the trainer's options, *Controls (keys, mouse, pad)* = the remap page, and *All settings* = F2 with Display, Controls, Sound ...). The F2
 menu itself keeps its key: it is the one menu the game's own pause menu does not replace.
 

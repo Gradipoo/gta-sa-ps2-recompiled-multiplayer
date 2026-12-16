@@ -180,6 +180,11 @@ namespace ui::gametext
 
     const std::vector<Language> &languages() { return g_languages; }
     const std::string &codeInUse() { return g_current; }
+    std::string codeNow()
+    {
+        std::lock_guard<std::mutex> lock(g_mx);
+        return g_current;
+    }
     bool english() { return g_active == nullptr; }
     unsigned generation() { return g_generation; }
 

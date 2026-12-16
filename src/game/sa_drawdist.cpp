@@ -491,6 +491,49 @@ namespace gtasa::drawdist
             ctx->pc = ret; // return to the caller (RemoveModel)
         }
 
+        // [sa] A model that stands in two collision files (a mod's copy of an interior file next to the disc's, props in two packs):
+        // CFileLoader::LoadCollisionFile 0x3C78A0 reads it into the model's CColModel again and stores the new pointer over the old one, so
+        // the data of the first file is lost, and RemoveCol only frees the models whose slot is the file's own. With the True Definitive
+        // Edition inside the Four Dragons Casino this was 57 MB of lost blocks (heap tag 0xC) in 10 s, then 133 MB and a full heap. Now the
+        // old data is freed first, as CColStore::RemoveCol does. SA_COL_RELOAD_FREE=0: the old way.
+        const bool g_colReloadFree = sa_env::defaultOn("SA_COL_RELOAD_FREE");
+        PS2Runtime::RecompiledFunction g_origColParse2 = nullptr, g_origColParse1 = nullptr;
+        EntryCall g_ecColParse2{::gtasa::addr::worldrender::drawdist::kFnColFileParse2}, g_ecColParse1{::gtasa::addr::worldrender::drawdist::kFnColFileParse1};
+        std::atomic<uint32_t> g_colParsed{0}, g_colReloaded{0};
+        uint32_t g_colSlotParsed[::gtasa::wideids::kColSlots] = {}, g_colSlotReloaded[::gtasa::wideids::kColSlots] = {}; // models read per file (`streamwhy`)
+        // false: cut short, the hook returns at once
+        bool freeOldCollision(EntryCall &ec, int colReg, uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const bool again = ec.resumed(ctx);
+            const uint32_t ra = GPR_U32(ctx, 31);
+            if (ra != kRaColFileParse2 && ra != kRaColFileParse1) // only a collision file of the map; cars have their own loader
+                return true;
+            const uint32_t col = GPR_U32(ctx, colReg);
+            const uint32_t slot = GPR_U32(ctx, 22); // LoadCollisionFile keeps it in $s6
+            if (!again)
+            {
+                g_colParsed.fetch_add(1, std::memory_order_relaxed);
+                if (slot < ::gtasa::wideids::kColSlots)
+                    ++g_colSlotParsed[slot];
+            }
+            if (!inRam(col, 0x30) || !rd32(col + 0x2Cu))
+                return true;
+            g_colReloaded.fetch_add(1, std::memory_order_relaxed);
+            if (slot < ::gtasa::wideids::kColSlots)
+                ++g_colSlotReloaded[slot];
+            return !g_colReloadFree || !g_fnColRemoveVolumes || ec.call(g_fnColRemoveVolumes, kFnColRemoveVolumes, col, rdram, ctx, runtime, nullptr);
+        }
+        PS2_GUEST_CC void colParse2Hook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (freeOldCollision(g_ecColParse2, 6, rdram, ctx, runtime))
+                g_origColParse2(rdram, ctx, runtime);
+        }
+        PS2_GUEST_CC void colParse1Hook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (freeOldCollision(g_ecColParse1, 5, rdram, ctx, runtime))
+                g_origColParse1(rdram, ctx, runtime);
+        }
+
         // false: a call was cut short (ec.call): the hook returns at once
         bool evictForHeadroom(EntryCall &ec, uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime,
                               uint32_t targetBudget, uint32_t minFreeBytes, int maxEvict, bool allowBehind, uint32_t &evicted, bool *lruEmpty = nullptr)
@@ -1609,6 +1652,9 @@ namespace gtasa::drawdist
             auto idOf = [&](uint32_t node) { return node >= kStreamInfo ? (node - kStreamInfo) / 12u : 0xFFFFFFFFu; };
             const uint32_t sId = idOf(startNode), eId = idOf(endNode);
             line("memUsed=%.2fMB avail=%.2fMB start=0x%x(id %u) end=0x%x(id %u)", rd32(kMemUsed) / 1048576.0, rd32(kMemAvailable) / 1048576.0, startNode, sId, endNode, eId);
+            for (uint32_t s = 0; s < kColSlots; ++s) // collision files read: models parsed / read over data that was still there
+                if (g_colSlotReloaded[s] || g_colSlotParsed[s] > 400u)
+                    line("col slot %u: models read %u, over old data %u", s, g_colSlotParsed[s], g_colSlotReloaded[s]);
             std::vector<uint8_t> seen(kStreamIds, 0); // bit 1: on the next walk, bit 2: on the prev walk
             for (int dir = 0; dir < 2; ++dir)
             {
@@ -2393,6 +2439,7 @@ namespace gtasa::drawdist
                         hook(runtime, kFnRemoveModel, &removeModelHook, g_origRemoveModel) &&
                         (!g_colRemoveOn || ((g_fnColRemoveVolumes = runtime.lookupFunction(kFnColRemoveVolumes)) != nullptr &&
                                             hook(runtime, kFnColStoreRemoveCol, &removeColHook, g_origRemoveCol))) &&
+                        hook(runtime, kFnColFileParse2, &colParse2Hook, g_origColParse2) && hook(runtime, kFnColFileParse1, &colParse1Hook, g_origColParse1) &&
                         hook(runtime, kFnRequestModel, &requestModelHook, g_origRequestModel) &&
                         ((g_alphaListSize == kAlphaListGame && !g_alphaExtra) || hook(runtime, kFnLinkListInit, &listInitHook, g_origListInit)) &&
                         (g_rwInstancesSize == kRwInstancesGame || hook(runtime, kFnOperatorNewArray, &newArrayHook, g_origNewArray));
@@ -2471,8 +2518,9 @@ namespace gtasa::drawdist
                           g_resVeh.load(), g_pendVeh.load(), g_resPed.load(), g_pendPed.load(), g_resMdl.load(), g_pendMdl.load(), g_resTxd.load(), g_pendTxd.load());
             // [sa] eviction calls made by the hooks (EntryCall): all / cut short by an EE checkpoint and resumed / cut short and dropped (SA_EVICT_RESUME=0)
             const size_t n4 = std::strlen(buf);
-            std::snprintf(buf + n4, sizeof(buf) - n4, " evict_calls=%u evict_cut=%u evict_dropped=%u evict_thrown=%u resume=%d colremove=%u/%u/%d pressure=%u/%u/%d", g_evictCalls.load(), g_evictCut.load(),
+            std::snprintf(buf + n4, sizeof(buf) - n4, " evict_calls=%u evict_cut=%u evict_dropped=%u evict_thrown=%u resume=%d colremove=%u/%u/%d colparse=%u/%u/%d pressure=%u/%u/%d", g_evictCalls.load(), g_evictCut.load(),
                           g_evictDropped.load(), g_evictThrown.load(), g_evictResume ? 1 : 0, g_colRemoveCalls.load(), g_colFreed.load(), g_colRemoveOn ? 1 : 0,
+                          g_colParsed.load(), g_colReloaded.load(), g_colReloadFree ? 1 : 0,
                           g_pressureFrames.load(), g_pressureBehind.load(), g_pressureOn.load() ? 1 : 0);
             reply(buf);
         });

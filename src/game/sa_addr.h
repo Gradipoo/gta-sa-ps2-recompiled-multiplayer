@@ -194,6 +194,15 @@ namespace gtasa::addr
     // CWorld::Players[0].m_pPed (CPlayerInfo array, stride 0x1BC): the player's CPed *, null while loading. CONFIRMED
     // SA_TRAINER_ADDRESSES.md:27-28, VERIFIED sa_cleo_memshim.cpp (PC 0xB7CD98).
     constexpr uint32_t kPlayersPed = 0x007095D0u;
+    // Who made a person / a vehicle, u8: 1 the game for the streets, 2 a script; a vehicle also 3: a parked one. Source: live 2026-12-16 (a car and a person of a
+    // script before and after MARK_..._AS_NO_LONGER_NEEDED: 2, then 1; the traffic: 1).
+    constexpr uint32_t kPedMadeBy = 0x4BCu, kVehMadeBy = 0x4ACu;
+    // CPlayerInfo: for how many ms the player's vehicle has been in the air; the game pays for a stunt by it. Source: live 2026-12-16 (runtime observation, car
+    // held 25 m up): counts ms, 0 as soon as it stands.
+    constexpr uint32_t kPlayerAirMs = kPlayersPed + 0x12Cu;
+    // float[3], where that flight began; the way from there to the landing is what it pays for. Source: live 2026-12-16 (RAM searched for the place of a car that was
+    // moved twice while in the air). float[3] before it: where the vehicle is now.
+    constexpr uint32_t kPlayerAirFrom = 0x006B3460u;
     // TheCamera (CCamera). CONFIRMED SA_CAMERA_AIM_ADDRESSES.md:17 (CCamera::Process is passed a0 = this).
     constexpr uint32_t kTheCamera = 0x006FE530u;
     // TheCamera.LODDistMultiplier (float). guestfn.py: named kLodDistMult in sa_camtrace / sa_drawdist / sa_foliage.
@@ -371,6 +380,8 @@ namespace gtasa::addr::worldrender // (one namespace for the block: `using names
         constexpr uint32_t kLoadedListStart = kGp + 0xD08u, kLoadedListEnd = kGp + 0xD0Cu;
         constexpr uint32_t kFnColStoreRemoveCol = 0x0039F3F0u; // CColStore::RemoveCol(slot): its only caller is CStreaming::RemoveModel 0x2C1840 (guestfn; disassembly)
         constexpr uint32_t kFnColRemoveVolumes = 0x0012C2C0u; // CColModel::RemoveCollisionVolumes(col): frees +0x2C, clears it (disassembly; RemoveCol's callee)
+        constexpr uint32_t kFnColFileParse2 = 0x003C7B20u, kFnColFileParse1 = 0x003C7D70u; // LoadCollisionModel of a COL2 ($a2 = CColModel) / COL1 ($a1) entry (disassembly; guestfn)
+        constexpr uint32_t kRaColFileParse2 = 0x003C7A88u, kRaColFileParse1 = 0x003C7AA0u; // their return addresses in CFileLoader::LoadCollisionFile 0x3C78A0 (disassembly)
         constexpr uint32_t kColPoolPtr = kGp + 0x1224u; // CColStore pool: +0 objects (0x2C B: +0x22/+0x24 s16 model id range), +4 flags; CColStore::RemoveCol 0x39F3F0
         constexpr uint32_t kTxdPoolPtr = kGp + 0xF64u; // CTxdStore pool: +0 objects (12 B: refs s16 at +4), +4 flags (0x80 free); CTxdStore::GetNumRefs 0x301600
         constexpr uint32_t kFnLinkListInit = 0x00292980u; // CLinkList<AlphaObjectInfo>::Init(list, n): new[] of n 20-byte links
@@ -386,6 +397,11 @@ namespace gtasa::addr::worldrender // (one namespace for the block: `using names
         using namespace world;
         constexpr uint32_t kFnMalloc = 0x0054D7E0u; // newlib malloc
         constexpr uint32_t kFnHeapInit = 0x0010CD50u; // CMemoryHeap::Init(heap, ptr, size, small)
+        // CReferences: who points at which entity, so that the pointers are cleared when it is deleted. Read in the disassembly and checked in
+        // the memory of games that had stopped (2026-12-16): 2250 places of 8 bytes {next, address of the pointer}
+        constexpr uint32_t kFnRefsInit = 0x002EB760u;  // CReferences::Init: links the places into the free list
+        constexpr uint32_t kRefsFree = kGp + 0xECCu;   // the free list's first; 0: 0x2EB8E0 (RegisterReference) returns without a word
+        constexpr uint32_t kRefsPlaces = 2250u, kRefBytes = 8u;
         constexpr uint32_t kRaHeapMalloc = 0x00100288u; // the two calls in CMemoryMgr::Init (0x100250)
         constexpr uint32_t kRaHeapInit = 0x001002A0u;
         constexpr uint32_t kPs2HeapSize = 0x01755700u; // 0x2000000 - 0x8AA900

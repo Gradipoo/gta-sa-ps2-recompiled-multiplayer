@@ -8,6 +8,8 @@ game: tools/race_mod_check.py). `save` and --mod run the example folder examples
     python3 tools/race_live_check.py two    --exe ... (two games that race each other; the guest with SA_MODS=0; nothing is left afterwards)
     python3 tools/race_live_check.py keys   --exe ... (two games, one lap, driven to the finish by key presses only)
     python3 tools/race_live_check.py phone  --exe ... (one with fingers on the touch controls, one with a controller, in a phone's shape)
+    python3 tools/race_live_check.py words  --exe ... (pictures of every screen in German and Turkish, on a computer and on a phone, with eight names)
+    python3 tools/race_live_check.py ghosts --exe ... (who is home first: a ghost, watching, and each way out; ghosts4: four games)
 
 Except for `keys` the races are driven by a small script that slides the car from checkpoint to checkpoint. Exits non-zero when a check fails.
 """
@@ -21,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gamectl  # noqa: E402
 from make_test_save import save_through_pad  # noqa: E402
 from net_freeroam_check import CODE, PORT, in_world  # noqa: E402
+from net_harm_check import Shooter, UZI  # noqa: E402
 from net_phone_check import Controller, Fingers  # noqa: E402
 from net_play_check import together, waitFor  # noqa: E402
 
@@ -228,7 +231,7 @@ def byKeys(p, q):
     together(lambda: p.picture("keys_results"), lambda: q.picture("keys_results"))
 
 
-BACK, CROSS = 0x10, 0x1
+BACK, CROSS, TRIANGLE = 0x10, 0x1, 0x8
 PAD = {"up": 0x400, "down": 0x800, "left": 0x1000, "right": 0x2000}
 
 
@@ -287,6 +290,8 @@ def byPhone(p, q):
     tap("Ready-made tracks row %d" % (2 if p.free else 1))
     p.picture("phone_tracks")
     tap("%s row 3" % island)
+    p.picture("phone_track")  # a page with the map of the track, then Start
+    tap("%s row 1" % ("Downtown laps  (1.5 km a lap)" if p.free else "Market laps  (1.1 km a lap)"))
     check(q.until("asked", 5), "by finger: menu, place, track; the guest is asked")
     check(q.lua("return pad.device()") == "pad", "the guest has a controller")
     together(lambda: p.picture("phone_asking"), lambda: q.picture("phone_asked"))
@@ -322,6 +327,13 @@ def byPhone(p, q):
     check(waitFor(lambda: p.phase() == q.phase() == "racing", 50), "both race")
     time.sleep(2)
     together(lambda: p.picture("phone_racing"), lambda: q.picture("phone_racing"))
+    keys = "return require('screen').key('yes')"
+    by_pad = q.lua(keys)
+    q.press("Left Shift")  # the same player, another device: the words follow
+    by_key = q.lua("return pad.device(), require('screen').key('yes')")
+    q.picture("phone_racing_keyboard")
+    hold(PAD["down"])
+    check(by_key == "keyboard [Y]" and q.lua(keys) == by_pad != "[Y]", "the key on a keyboard, the buttons on a controller, changed in the race: %s, %s" % (by_key, by_pad))
     p.g.send("touch down 2 @CROSS")  # drive a little
     q.g.send("pad2 hold 1")
     far = ("local r, t = require('race'), require('track') local x, y = player.position() local me = r.people[multiplayer.id()] "
@@ -501,9 +513,443 @@ def two(p, q):
         check("no running mod" in o.lua("return 1") and not os.path.exists(os.path.join(o.g.data, "mods", NAME)), "%s: no trace, and no mod was installed" % o.name)
         check(os.path.isfile(os.path.join(o.g.data, "races", "save", "best.txt")), "%s: the best time is in the races folder" % o.name)
 
+PAID = "return player.money()"
+PEOPLE, PERSON_SIZE, VEHICLES, VEHICLE_SIZE = 0x66B918, 0x810, 0x66B91C, 0xA80  # the pools (game/sa_addr.h kPedPoolPtr, kVehPoolPtr)
+GHOST = "return multiplayer.watching() or -1"
+
+
+EIGHT = ("local r = require('race') for n, name in pairs({[3]='Maximilian_07',[4]='Ayse',[5]='xX_SweetRider_Xx',[6]='Jo',[7]='Francisca',[8]='GroveStreet4Life'}) do "
+         "r.people[n] = r.people[n] or { passed = 0, ms = 0, name = name } end")
+HOME = "thread(function() local r = require('race') while r.phase == 'racing' and not r.passed() do wait(30) end end)"
+
+
+def words(p, q):
+    """Every screen of a race in German and Turkish: the host at a computer, the guest on a phone; who is home first changes."""
+    p.g.send("touch screen 1280 720")
+    q.g.send("touch screen 2400 1080 400")
+    q.g.send("touch on")
+    connect_two(p, q)
+    both = lambda name: together(lambda: p.picture(name), lambda: q.picture(name))
+    for lang, first in (("de", p), ("tr", q), ("de", q), ("tr", p)):
+        for o in (p, q):
+            o.g.send("i18n lang %s" % lang)
+            check(o.lua("return game.language()") == lang, "%s: the menus speak %s" % (o.name, lang))
+            check(waitFor(lambda: o.lua("return require('stage').busy() == nil") == "true", 60), "%s can race" % o.name)
+        tag = "%s_%s" % (lang, "pc_first" if first is p else "phone_first")
+        time.sleep(1)
+        menu = lambda o: o.lua("require('screen').tap.menu()")
+        if first is p:
+            together(lambda: menu(p), lambda: menu(q))
+            time.sleep(1)
+            both(tag + "_menu")
+            q.lua("require('menu').close()")
+            p.press("Down", "Enter", "Enter")
+            p.picture(tag + "_tracks")
+            time.sleep(1)  # (a press in the moment of a large picture can get lost)
+            p.press("Enter")
+            maker, other = p, q
+        else:
+            q.lua("require('menu').close()")
+            q.lua("require('race').propose((function() local t = require('track') local w = require('tracks')[4] local road = map.route(w[1][1], w[1][2], nil, w[2][1], w[2][2]) local x = t.from_road(road) x.code = 4 return x end)())")
+            maker, other = q, p
+        check(other.until("asked", 5), "asked")
+        time.sleep(0.6)
+        both(tag + "_asked")
+        other.lua("require('screen').tap.yes()")
+        check(waitFor(lambda: p.phase() == q.phase() == "countdown", 40), "at the start")
+        both(tag + "_countdown")
+        check(waitFor(lambda: p.phase() == q.phase() == "racing", 8), "GO")
+        for o in (p, q):
+            o.lua(EIGHT)
+        time.sleep(1.2)
+        both(tag + "_racing")
+        if first is p:
+            for shape in ("960 720", "2560 1080"):
+                p.g.send("touch screen " + shape)
+                time.sleep(0.7)
+                p.picture("%s_racing_%s" % (tag, shape.replace(" ", "x")))
+            p.g.send("touch screen 1280 720")
+        for o in (p, q):
+            o.lua("require('race').first = game.ms() - 60000")
+        time.sleep(0.5)
+        both(tag + "_last_call")
+        time.sleep(24)  # (faster than 120 m/s is not believed)
+        first.lua(HOME)
+        check(first.until("finished", 10), "%s is home" % first.name)
+        time.sleep(0.6)
+        first.picture(tag + "_results")
+        time.sleep(5)
+        both(tag + "_watching")
+        first.lua("require('watch').switch()")
+        time.sleep(1.5)
+        first.picture(tag + "_own_car")
+        for o in (p, q):
+            o.lua("local r = require('race') for n = 3, 8 do if n < 6 then r.people[n].time = 60000 + n * 1234 else r.people[n].out = n - 5 end end")
+        last = q if first is p else p
+        last.lua(HOME)
+        check(waitFor(lambda: p.lua("return require('race').over ~= nil") == q.lua("return require('race').over ~= nil") == "true", 60), "over")
+        time.sleep(1)
+        both(tag + "_results_all")
+        for o in (p, q):
+            o.lua("require('race').leave()")
+
+
+def watchOf(o):
+    """What the engine says: phase, who, ghost; what touches and is drawn (the person, the car)."""
+    r = o.g.send("net")
+    at = r.find(" watch=")
+    if at < 0:
+        return None
+    f = r[at:].split()
+    return [int(v) for v in f[0][6:].split(",")] + [int(v) for v in f[1][5:].split(",")]
+
+
+def at(o):
+    """The player's place, also when no script runs."""
+    def words(a, n):
+        return struct.unpack("<%dI" % n, bytes.fromhex(o.g.send("peek 0x%x %d" % (a, 4 * n)).split()[1]))
+    ped = words(0x7095D0, 1)[0]
+    o.flags = [words(ped + 0x1C, 1)[0] & 0x81]
+    car = words(ped + 0x5CC, 1)[0]
+    if 0x100000 < car < 0xA000000:
+        o.flags.append(words(car + 0x1C, 1)[0] & 0x81)
+    matrix = words(ped + 0x14, 1)[0]
+    return struct.unpack("<3f", bytes.fromhex(o.g.send("peek 0x%x 12" % (matrix + 0x30)).split()[1]))
+
+
+def inWorld(o):
+    """How many cars and people are in this player's game, and how many of them the game made for the streets (kVehMadeBy, kPedMadeBy)."""
+    def words(a, n):
+        return struct.unpack("<%dI" % n, bytes.fromhex(o.g.send("peek 0x%x %d" % (a, 4 * n)).split()[1]))
+    out = []
+    own = words(words(0x7095D0, 1)[0] + 0x5CC, 1)[0]  # (the player's car is one of the game's too)
+    for pool, stride, by in ((VEHICLES, VEHICLE_SIZE, 0x4AC), (PEOPLE, PERSON_SIZE, 0x4BC)):
+        first, flags, size = words(words(pool, 1)[0], 3)
+        used = [k for k, f in enumerate(bytes.fromhex(o.g.send("peek 0x%x %d" % (flags, size)).split()[1])) if not f & 0x80]
+        used = [first + k * stride for k in used]
+        made = [int(o.g.send("peek 0x%x 1" % (e + by)).split()[1], 16) if e != own else 0 for e in used]
+        out += [len(used), sum(m in (1, 3) for m in made)]
+    return out
+
+
+def streets(o, empty, what, seconds=20):
+    """The streets of this player's game are empty, or the game fills them."""
+    now = []
+
+    def right():
+        now[:] = inWorld(o)
+        return now[1] + now[3] == 0 if empty else now[0] + now[2] >= 13  # (more than four players and their cars; of players near each other one game makes the traffic, the others copy it)
+    check(waitFor(right, seconds), "%s: %s has %s: %d cars (%d of the streets), %d people (%d)" % (what, o.name, "empty streets" if empty else "traffic", *now))
+
+
+def whole(o, what, seconds=12):
+    """Nothing is left of watching: not away, seen, solid, the buttons work, the camera is the game's, on the ground."""
+    ok = waitFor(lambda: (watchOf(o) or [0])[0] == 0, seconds)
+    time.sleep(1.5)
+    w = watchOf(o)
+    if w is None:  # no session any more: what the world says
+        at(o)
+        w = [0, -2, 0] + [(f & 1) + (f >> 7) * 2 for f in (o.flags + [0x81])[:2]]
+    if there(o):
+        z = o.lua("local x, y, z = player.position() return z - (world.groundZ(x, y, z + 1) or 0)")
+        free = o.lua("return player.isPlaying()")
+    else:
+        z, free = "0", "true"  # (the races have ended themselves)
+    check(ok and w[2] == 0 and (w[3], w[4]) in ((3, -1), (2, 3)) and -0.5 < float(z) < 3 and free == "true", "%s: %s is whole again: %s, %s m above the ground" % (what, o.name, w, z))
+    here = at(o)
+    o.g.send("key W down")
+    time.sleep(2.5)
+    o.g.send("key W up")
+    far = sum(abs(u - v) for u, v in zip(here[:2], at(o)[:2]))
+    check(far > 1.0, "%s: %s moves by key again (%.1f m)" % (what, o.name, far))
+
+
+def raceAll(people, maker=0):
+    for o in people:
+        waitFor(lambda: o.phase() == "free", 40)
+    people[maker].press("R", "Down", "Enter", "Enter", "Enter")
+    for i, o in enumerate(people):
+        if i != maker:
+            check(o.until("asked", 8), "%s is asked" % o.name)
+            o.press("Y")
+    return check(waitFor(lambda: all(o.phase() == "racing" for o in people), 60), "all race: " + " ".join(o.phase() for o in people))
+
+
+HOP = ("SLIDING = true; thread(function() local r, t = require('race'), require('track'); while SLIDING do local n = (r.people[multiplayer.id() or 1] or {}).passed; "
+       "local p = r.phase == 'racing' and n and t.point(r.track, n + 1); local c = player.vehicle(); if p and c then vehicle.setPosition(c, p.x, p.y, p.z + 1.2) end wait(1300) end end)")
+
+
+def finish(o, seconds=200):
+    o.lua(HOP)  # from checkpoint to checkpoint: the way between them is tried elsewhere
+    ok = o.until("finished", seconds)
+    o.lua("SLIDING = false")
+    return check(ok, "%s finishes" % o.name)
+
+
+SLOW = ("SLIDING = true; thread(function() local r, t = require('race'), require('track'); while SLIDING do local n = (r.people[multiplayer.id() or 1] or {}).passed; "
+        "local p = r.phase == 'racing' and n and t.point(r.track, n + 1); local c = player.vehicle(); if p and c then local x, y, z = vehicle.position(c); "
+        "local d = math.max(0.01, t.flat({x=x,y=y}, p)); if d > 30 then local s = 0.8 / d; vehicle.setPosition(c, x + (p.x-x)*s, y + (p.y-y)*s, z + (p.z+1.2-z)*s) end end wait(100) end end)")
+
+
+BEHIND = ("local p = multiplayer.player(2) local c, h = player.vehicle(), math.rad(p.heading) vehicle.setPosition(c, p.x + math.sin(h) * 9, p.y - math.cos(h) * 9, p.z + 0.3) "
+          "vehicle.setHeading(c, p.heading) vehicle.repair(c) vehicle.setHealth(c, 1000)")
+
+
+def shootAt(o, at, number):
+    """What three seconds of bullets from `o`, put beside `at`, cost: the car and the person together."""
+    health = "return vehicle.health(player.vehicle()) + player.health()"
+    o.lua("local p = multiplayer.player(%d) local h = math.rad(p.heading) local c = player.vehicle() "
+          "vehicle.setPosition(c, p.x - math.cos(h) * 7, p.y - math.sin(h) * 7, p.z + 0.3) vehicle.setHeading(c, p.heading)" % (2 - number))
+    time.sleep(2.5)
+    o.g.send("trainer weapon %d 9000" % UZI)
+    time.sleep(1)
+    x, y, z = [float(v) for v in at.lua("return vehicle.position(player.vehicle())").split()]
+    gun = Shooter(o.g, number)
+    gun.start("shots_%s_%d" % (o.name, int(time.time())))
+    before = float(at.lua(health))
+    good = gun.onto((x, y, z))
+    gun.hold(3.0)
+    o.picture("shooting")
+    rows = gun.stop()
+    cost = before - float(at.lua(health))
+    n = len([1 for k in rows if "shot%d" % number in k])
+    print("    %s shoots at %s: on it %s, %d rows with bullets, cost %.0f" % (o.name, at.name, good, n, cost))
+    return cost if good and n else None
+
+
+def ghosts(*people):
+    """Two or more: the first home is a ghost, watches, switches, drives through the others; then each way out."""
+    a, rest = people[0], people[1:]
+    a.g.send("net host 127.0.0.1:7791")
+    for o in rest:
+        o.g.send("net join 127.0.0.1:7791")
+    check(waitFor(lambda: all(o.lua("local n = 0 for _ in pairs(require('race').has) do n = n + 1 end return n") == str(len(people) - 1) for o in people), 60), "connected")
+    a.g.send("net rules 2")
+    time.sleep(8)
+    for o in people:
+        streets(o, False, "before")
+    if len(people) == 2:  # one who does not race but stands there keeps their traffic
+        b = rest[0]
+        a.press("R", "Down", "Enter", "Enter", "Enter")
+        b.until("asked", 8)
+        b.press("N")
+        check(a.until("racing", 60), "the host races, the guest does not")
+        x, y, z = at(a)
+        b.lua("player.teleport(%f, %f, %f)" % (x + 12, y + 6, z + 0.5))
+        time.sleep(12)
+        streets(a, True, "a guest beside the race")
+        streets(b, False, "a guest beside the race")
+        together(*[lambda o=o: o.picture("beside") for o in people])
+        a.lua("require('race').leave()")
+        time.sleep(10)
+        streets(a, False, "left the race")
+    raceAll(people)
+    time.sleep(1)
+    for o in people:
+        streets(o, True, "the race")
+    if len(people) == 2:
+        check((shootAt(a, rest[0], 0) or 0) > 20, "two who race do hurt each other")
+        rest[0].lua("vehicle.repair(player.vehicle()) vehicle.setHealth(player.vehicle(), 1000) player.setHealth(100)")
+    for o in rest:
+        o.lua(SLOW)
+    finish(a)
+    time.sleep(0.7)
+    w = watchOf(a)
+    check(w[0] == 0 and w[2] == 1, "home: a ghost at once, still in the own car: %s" % w)
+    a.picture("ghost_results")
+    time.sleep(1)
+    for o in rest:
+        now = inWorld(o)
+        check(o.lua("return multiplayer.vehicle(1) or 0") == "0" and now[0] <= len(rest) and now[2] <= len(rest), "home: gone for %s: %d cars, %d people" % (o.name, now[0], now[2]))
+    paid = a.lua(PAID)
+    check(waitFor(lambda: (watchOf(a) or [0])[0] == 1, 8), "after three seconds: watching")
+    time.sleep(3)
+    w = watchOf(a)
+    check(w[1] >= 1 and w[3] == 0 and w[4] in (0, -1), "the own car and person: not drawn, touch nothing: %s" % w)
+    together(*[lambda o=o: o.picture("watching") for o in people])
+    still = "local v = player.vehicle() return v and vehicle.speed(v) or 0, player.health(), player.wanted()"
+    for _ in range(4):
+        print("    the watcher:", a.lua(still), a.lua("local x, y, z = player.position() return x, y, z"), a.lua(GHOST))
+        time.sleep(1)
+    for o in rest:
+        check(" w0=3" in o.g.send("net") and o.lua("return multiplayer.vehicle(1) or 0") == "0", "%s has no car of the watcher" % o.name)
+    # who is next: mouse, controller, finger
+    seen = [a.lua(GHOST)]
+    a.g.send("press MouseLeft 150")
+    time.sleep(1)
+    seen.append(a.lua(GHOST))
+    a.picture("watch_mouse")
+    c = Controller(a.g)
+    time.sleep(0.5)
+    c.press(CROSS)
+    time.sleep(1)
+    seen.append(a.lua(GHOST))
+    a.picture("watch_pad")
+    c.press(TRIANGLE)
+    check(waitFor(lambda: watchOf(a)[0] == 0, 10), "Triangle: back in the own car")
+    time.sleep(1)
+    check(a.lua("return player.vehicle() ~= nil") == "true", "and still inside it")
+    a.picture("ghost_drives_pad")
+    time.sleep(2)
+    check(a.lua(PAID) == paid, "no pay for a flight: $%s, $%s before" % (a.lua(PAID), paid))
+    a.lua(BEHIND)
+    time.sleep(2)
+    check(a.lua("return multiplayer.vehicle(2) or 0") != "0", "the ghost sees the racer")
+    for o in rest:
+        check(o.lua("return multiplayer.vehicle(1) or 0") == "0" and " w0=1" in o.g.send("net"), "%s does not see the ghost that drives along" % o.name)
+        streets(o, True, "a ghost drives along")
+    streets(a, True, "a ghost drives along")
+    together(*[lambda o=o: o.picture("along") for o in people])
+    c.press(TRIANGLE)
+    check(waitFor(lambda: watchOf(a)[0] == 1, 10), "Triangle: watching again")
+    paid = a.lua(PAID)  # (being put behind the racer may count as a jump)
+    time.sleep(2)
+    c.press(TRIANGLE)
+    waitFor(lambda: watchOf(a)[0] == 0, 10)
+    time.sleep(3)
+    check(a.lua(PAID) == paid, "no pay for a flight: $%s" % a.lua(PAID))
+    c.press(TRIANGLE)
+    a.g.send("pad2 off")
+    a.g.send("touch on")
+    a.g.send("glyphs sim touch")
+    time.sleep(1.5)
+    before = a.lua(GHOST)
+    a.g.send("touch down 1 0.5 0.4")
+    time.sleep(0.1)
+    a.g.send("touch up 1 0.5 0.4")
+    time.sleep(1)
+    seen += [before, a.lua(GHOST)]
+    a.picture("watch_touch")
+    button = a.g.send("lua button after watch")
+    check(button.startswith("ok"), "the button Drive as spectator: " + button)
+    a.g.send("touch down 1 " + button[3:])
+    time.sleep(0.1)
+    a.g.send("touch up 1 " + button[3:])
+    check(waitFor(lambda: watchOf(a)[0] == 0, 10), "by finger back in the own car")
+    a.g.send("touch off")
+    a.g.send("glyphs sim off")
+    print("    watched:", seen)
+    if len(people) > 2:
+        check(seen[0] != seen[1] != seen[2] and seen[3] != seen[4], "click, Cross and a tap each show the next one")
+    else:
+        check(set(seen) == {"2"}, "two players: the other one")
+    # through a racer, shots
+    b = rest[0]
+    b.lua("SLIDING = false")
+    time.sleep(1.5)
+    if len(people) == 2:
+        check(shootAt(a, b, 0) == 0, "the ghost's bullets do nothing to the racer")
+        check(shootAt(b, a, 1) == 0, "the racer's bullets do nothing to the ghost")
+    for side in (0, 1):  # the ghost goes through the racer's car; both games look at the racer
+        was = b.lua("local v = player.vehicle() return vehicle.health(v), player.health(), vehicle.position(v)").split()
+        a.lua("thread(function() local c = player.vehicle() local p = multiplayer.player(2) for i = -20, 20 do vehicle.setPosition(c, p.x + i * %s, p.y + i * %s, p.z + 0.3) wait(60) if i == 0 then wait(700) end end "
+              "vehicle.repair(c) vehicle.setHealth(c, 1000) end)"
+              % (("0.3", "0") if side == 0 else ("0", "0.3")))
+        time.sleep(1.9)
+        together(lambda: a.picture("through_%d" % side), lambda: b.picture("through_%d" % side))
+        time.sleep(3)
+        now = b.lua("local v = player.vehicle() return vehicle.health(v), player.health(), vehicle.position(v)").split()
+        moved = sum(abs(float(p) - float(q)) for p, q in zip(was[2:4], now[2:4]))
+        check(was[:2] == now[:2] and moved < 0.5, "through the racer: health %s -> %s, moved %.2f m" % (was[:2], now[:2], moved))
+    a.lua(BEHIND)
+    time.sleep(1.5)
+    a.lua(BEHIND)  # (out of the house the last way through ended in)
+    time.sleep(1.5)
+    a.press("F")
+    check(waitFor(lambda: watchOf(a)[0] == 1, 10), "F: watching")
+    # out 1: the race is over for all
+    together(*[lambda o=o: finish(o) for o in rest])
+    check(waitFor(lambda: all(o.lua("return require('race').over ~= nil") == "true" for o in people), 15), "over for all")
+    for _ in range(12):
+        print("    back:", a.g.send("net").split(" watch=")[1].split(" w1=")[0], ["%.1f" % v for v in at(a)])
+        time.sleep(0.3)
+    together(*[lambda o=o: o.picture("over") for o in people])
+    a.lua("HERE = {vehicle.position(player.vehicle())}")
+    a.lua("local p = multiplayer.player(2) local c, h = player.vehicle(), math.rad(p.heading) if c then vehicle.setPosition(c, p.x - math.sin(h) * 14, p.y + math.cos(h) * 14, p.z + 3.5) vehicle.freeze(c, true) end")
+    b.lua("game.native('SET_CAMERA_BEHIND_PLAYER')")  # the host's name behind the guest's list
+    check(waitFor(lambda: all(o.lua("return multiplayer.vehicle(%d) or 0" % (2 if o is a else 1)) != "0" for o in (a, b)), 10), "over: they see one another again")
+    time.sleep(1.5)
+    together(*[lambda o=o: o.picture("over_names") for o in people])
+    check(a.lua("return player.vehicle() ~= nil") == "true", "in the own car")
+    a.lua("vehicle.setPosition(player.vehicle(), HERE[1], HERE[2], HERE[3] + 0.3) vehicle.freeze(player.vehicle(), false)")
+    time.sleep(1)
+    for o in people:
+        streets(o, False, "over", 40)
+        whole(o, "the race is over")
+        o.press("N")
+        check(o.phase() == "free", "N closes the list")
+
+    def again(what, out, who=a, last=False):
+        if not last:
+            for o in people:
+                waitFor(lambda: o.lua("return require('stage').busy() == nil") == "true", 60)
+        raceAll(people)
+        finish(a)
+        check(waitFor(lambda: (watchOf(a) or [0])[0] == 1, 12), what + ": watching before")
+        time.sleep(1.5)
+        out()
+        whole(who, what)
+
+    def backToFree():
+        for o in people:
+            if o.phase() == "racing":
+                o.lua("require('race').give_up()")
+        waitFor(lambda: all(o.phase() in ("finished", "free") for o in people), 10)
+        time.sleep(1)
+        for o in people:
+            o.lua("require('race').leave()")
+        time.sleep(1)
+    again("gives up the watching (leaves the race)", lambda: a.lua("require('race').leave()"))
+    backToFree()
+    again("the racer gives up", lambda: [o.lua("require('race').give_up()") for o in rest])
+    backToFree()
+    # (a mission cannot begin while connected: sa_net.cpp lockMissions)
+    raceAll(people)  # death while watching: the hospital, then whole
+    finish(a)
+    waitFor(lambda: (watchOf(a) or [0])[0] == 1, 12)
+    time.sleep(1)
+    a.lua("player.setHealth(0)")
+    check(waitFor(lambda: (watchOf(a) or [1])[0] == 0, 5), "death: nothing is held")
+    a.picture("death")
+    for o in rest:
+        o.lua("require('race').give_up()")
+    check(waitFor(lambda: a.lua("return player.isPlaying() and player.health() > 0") == "true", 60), "out of the hospital")
+    whole(a, "death", 20)
+    backToFree()
+    if os.path.isdir(os.path.join(a.g.data, "mods", NAME)):  # (the built-in script cannot be loaded again)
+        again("the mod is loaded again", lambda: print("   ", a.g.send("lua reload %s" % NAME)))
+        backToFree()
+        for o in people:
+            o.lua("require('race').hello()")
+    for o in people:
+        check(waitFor(lambda: there(o) and o.lua("local n = 0 for _ in pairs(require('race').has) do n = n + 1 end return n") == str(len(people) - 1), 15), "%s: the races are there" % o.name)
+    # the racer's game leaves, then the watcher's own
+    if len(people) > 2:
+        raceAll(people)
+        finish(a)
+        check(waitFor(lambda: (watchOf(a) or [0])[0] == 1, 12), "watching")
+        gone = int(a.lua(GHOST))
+        people[gone - 1].g.send("net leave")
+        check(waitFor(lambda: a.lua(GHOST) not in (str(gone), "0", "-1"), 15), "the one watched leaves the game: on to %s" % a.lua(GHOST))
+        people[gone - 1].lua("require('race').leave()")
+        a.g.send("net leave")
+    else:
+        raceAll(people)
+        finish(b)
+        check(waitFor(lambda: (watchOf(b) or [0])[0] == 1, 12), "the guest watches the host")
+        time.sleep(1)
+        a.g.close()
+        a.dead = True
+        b.picture("host_gone")
+        check(waitFor(lambda: (watchOf(b) or [0])[0] == 0, 90), "the host's game is gone")
+        whole(b, "the host's game is gone", 90)
+        streets(b, False, "the connection is lost", 40)
+        return
+    whole(a, "the watcher leaves the game")
+
 
 def main():
-    what = sys.argv.pop(1) if len(sys.argv) > 1 and sys.argv[1] in ("alone", "tracks", "save", "two", "keys", "phone") else "alone"
+    what = sys.argv.pop(1) if len(sys.argv) > 1 and sys.argv[1] in ("alone", "tracks", "save", "two", "keys", "phone", "ghosts", "ghosts4", "words") else "alone"
     ap = gamectl.hidden_parser(__doc__, 47830, keep=True, save="outside")
     ap.add_argument("--shots", help="a folder for pictures")
     ap.add_argument("--free", action="store_true", help="phone, keys: both games started into free roam as the launcher does, and a race in San Fierro")
@@ -512,8 +958,8 @@ def main():
     a = ap.parse_args()
     mods = [MOD] if a.mod or what == "save" else None
     both = {"SA_NET_FREEROAM": "1", "SA_NET_WAIT": "1", "SA_NET_CODE": CODE}
-    start = [dict(both, SA_NET_HOST=str(PORT), SA_NET_PLAYERS="2"), dict(both, SA_NET_JOIN="127.0.0.1:%d" % PORT)] if a.free else [{}, {}]
-    games = [gamectl.HiddenGame(a.exe, a.iso, a.data, a.port + i, keep=a.keep, prefix="race_%d_" % i, save=None if a.free else a.save, mods=mods, env=dict(start[i], **({"SA_MODS": "0"} if i else {}))) for i in range(2 if what in ("two", "keys", "phone") else 1)]
+    start = [dict(both, SA_NET_HOST=str(PORT), SA_NET_PLAYERS="2"), dict(both, SA_NET_JOIN="127.0.0.1:%d" % PORT)] if a.free else [{}] * 4
+    games = [gamectl.HiddenGame(a.exe, a.iso, a.data, a.port + i, keep=a.keep, prefix="race_%d_" % i, save=None if a.free else a.save, mods=mods, env=dict(start[i], **({"SA_MODS": "0"} if i else {}))) for i in range(4 if what == "ghosts4" else 2 if what in ("two", "keys", "phone", "ghosts", "words") else 1)]
     try:
         if a.free:
             together(*[g.wait for g in games])
@@ -522,12 +968,13 @@ def main():
             together(*[g.boot for g in games])
         for g in games:
             g.run("trainer weather 1", "trainer time 12 0")
-        people = [Player(g, n, a.shots) for g, n in zip(games, ("host", "guest"))]
+        people = [Player(g, n, a.shots) for g, n in zip(games, ("host", "guest", "third", "fourth"))]
         for p in people:
             p.only, p.free = a.track, a.free
-        {"alone": alone, "tracks": tracks, "save": save, "two": two, "keys": byKeys, "phone": byPhone}[what](*people)
+        {"alone": alone, "tracks": tracks, "save": save, "two": two, "keys": byKeys, "phone": byPhone, "words": words, "ghosts": ghosts, "ghosts4": ghosts}[what](*people)
         for p in people:
-            p.clean()
+            if not getattr(p, "dead", False):
+                p.clean()
     finally:
         for g in games:
             g.close()

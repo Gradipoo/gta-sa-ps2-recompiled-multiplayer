@@ -218,11 +218,11 @@ On a PC the keyboard is one device and a gamepad another. **F2 > Controls > Game
 | Two players | keyboard and mouse = player 1, the pad = player 2 | the same (the second pad is not used) |
 | Swapped | - | pad 2 (+ keyboard) = player 1, pad 1 = player 2 |
 
-The current mode is shown in the title bar of the Controls category and on the trainer's Two
+The current mode is shown in the title bar of the Controls category and on the trainer's Local 2
 players page. When a gamepad is plugged in, a message says once what it plays and how to start two players; standing in
 a marker, a message says which controller to press.
 
-**Start co-op now** (F2 > Controls > Gamepad, or F5 > Two players) creates player 2 two metres to CJ's right with the game's own
+**Start co-op now** (F2 > Controls > Local 2 players, or F5 > Local 2 players) creates player 2 two metres to CJ's right with the game's own
 script command (CREATE_PLAYER), without going to a marker; **End co-op** removes player 2 the way the game does when the
 second player leaves. Start needs a gamepad, refuses during a mission and inside interiors. Ending a marker's
 two-player game this way shows the game's "mission failed" text (the marker's script ends). Player 2 made by Start is
@@ -304,6 +304,7 @@ keyboard|playstation|xbox|nintendo|touch` (what Auto saw last), `glyphs text <de
   L3, R3, L1, R1, L2, R2); the pad tells the chord with the names of the pad in use.
 - **Races** (while connected, [MULTIPLAYER.md](MULTIPLAYER.md#races)): the same held button and the D-pad: up opens the race menu, right is yes (held: back to the
   last checkpoint), left is no. The game does not get the D-pad then: no radio, no gang commands, no camera change.
+  Finished before the others: a left click, Cross or a tap shows the next player who still races, the key that gets in and out of cars (F, Triangle) changes between them and your own car.
 
 ## Touch controls
 

@@ -335,7 +335,7 @@ namespace ui
                      TR_NOOP("Your RetroAchievements: the list, your progress, sign in or out, and the pop-up settings. Cheats turn achievements off until the game is started again."),
                      [] { ui::achpage::showAchievements(true); }),
             pageSpec("game.multiplayer_page", TR_NOOP("Multiplayer"),
-                     TR_NOOP("Play with up to three friends in your network: start a game for others or join one."),
+                     TR_NOOP("Play with up to seven friends in your network: start a game for others or join one."),
                      [] { ui::mppage::showMultiplayer(true); }),
             pageSpec("game.saves_page", TR_NOOP("Saves"),
                      TR_NOOP("Save where you stand, load a quick save or an autosave, and choose when the game saves by itself."),

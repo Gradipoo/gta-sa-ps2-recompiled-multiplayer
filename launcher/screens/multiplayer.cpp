@@ -32,7 +32,7 @@ namespace screens
         {
             int tab = 0; // 0 host, 1 join
             // host
-            int players = 4;
+            int players = sa_net::kUsualPlayers;
             std::string code; // "": asked for none (sa.ini net.code = off)
             std::vector<sa_net::Address> own;
             double ownAt = -100;
@@ -166,16 +166,21 @@ namespace screens
 
         void hostSteps(App &app, Rect r, float &y)
         {
-            para(r, y, tr("Up to 4 people. Your game is the host: when you close it, the session ends."), theme::kDim, 0, 14);
+            para(r, y, tr("Up to 8 people. Your game is the host: when you close it, the session ends."), theme::kDim, 0, 14);
 
             Rect in = stepHead(r, y, 1, tr("Choose how many play"));
+            std::vector<std::string> counts;
+            for (int n = 2; n <= sa_net::kMaxPlayers; ++n)
+                counts.push_back(std::to_string(n));
             int pick = g.players - 2;
-            if (ui::segmented("#mp-players", {in.x, y, std::min(in.w, px(220)), px(theme::tap(34))}, {"2", "3", "4"}, pick))
+            if (ui::segmented("#mp-players", {in.x, y, std::min(in.w, px(340)), px(theme::tap(34))}, counts, pick))
             {
                 g.players = pick + 2;
                 app.setGameKeys({{"net.players", std::to_string(g.players)}});
             }
-            y += px(theme::tap(34) + 18);
+            y += px(theme::tap(34) + (g.players > sa_net::kUsualPlayers ? 8 : 18));
+            if (g.players > sa_net::kUsualPlayers)
+                para(in, y, tr("With 5 or more, host on a computer with a fast line: your game sends everything to everybody."), theme::kFaint, 0, 18);
 
             in = stepHead(r, y, 2, tr("Send your friends the invite"));
             if (g.own.empty())
