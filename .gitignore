@@ -105,3 +105,6 @@ perf_*.csv
 
 # [sa] data that is kept on the maintainer machine only (e.g. the Sony symbol table for ps2xAnalyzer, docs/ANALYZER_SYMBOLS.md)
 /internal/local-data/
+
+# [sa] multiplayer harness output (tools/mp)
+/tools/mp/runs/

@@ -56,7 +56,7 @@ namespace gtasa::puppet
         NetInput in;
         bool inVehicle = false;
         NetCar car;              // when inVehicle
-        float health = 0;
+        float health = 0, armour = 0;
         uint8_t clothes[kClothesDescSize] = {}; // CJ's clothes description with fat / muscle from his stats
         int character = 0;                      // the starting look's index (characters()); its bones are not gameplay state
     };
@@ -78,6 +78,10 @@ namespace gtasa::puppet
     bool spawnAt(float x, float y, float z, std::function<void(int index)> done); // done on the game thread; -1: failed
     void setInput(int index, const NetInput &in);
     void setTarget(int index, float x, float y, float z); // pull an on-foot puppet toward where its player is
+    // the remote player's own health and armour: the puppet shows them (its own damage here is overwritten). Health > 0 keeps
+    // it alive (one that died here, from a hit or a fall, gets back up); <= 0 kills it the game's way, and it stays down
+    // until its player has health again (respawned).
+    void setHealth(int index, float health, float armour);
     // the puppet's whole clothes description (fat / muscle at +0x70 / +0x74) and its character's proportions
     bool setLook(int index, const uint8_t clothes[kClothesDescSize], int character);
     // the puppet's car: null = on foot (it gets out), else a copy of the remote player's vehicle is made the first time

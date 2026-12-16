@@ -4,9 +4,11 @@
 #include "../core/iop_kernel.h"
 #include "../core/iop_memory.h"
 #include "ps2x/iop/iop_host.h"
+#include "ps2x/iop/cdread_history.h"
 #include "ps2x/iop/ps2_path.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <array>
 #include <cctype>
 #include <cstring>
@@ -708,8 +710,42 @@ namespace ps2x::iop::detail
                 return true;
             }
             const uint64_t byteCount64 = static_cast<uint64_t>(sectors) * kSectorSize;
+            // [sa] GSC-9 (boot freeze 12/15: 61,920 "read request failed" lines, the disc-streaming module retrying one refused
+            // read forever): say why sceCdRead refused and with which arguments. Rate-limited: a new reason/arguments line once
+            // per distinct request, repeats reported at 10, 100, 1000 ...; at most 40 lines in all. The first refusal also dumps
+            // the last 16 reads the game asked CDSTREAM for.
+            static unsigned long fails = 0, repeats = 0, lines = 0;
+            static uint32_t lastLsn = 0xFFFFFFFFu, lastSectors = 0, lastDst = 0;
+            static const char *lastWhy = nullptr;
+            auto diag = [&](const char *why) {
+                ++fails;
+                const bool same = lastWhy != nullptr && std::strcmp(lastWhy, why) == 0 && lastLsn == lsn && lastSectors == sectors && lastDst == destination;
+                if (same)
+                {
+                    ++repeats;
+                    unsigned long r = repeats;
+                    while (r >= 10u && r % 10u == 0u)
+                        r /= 10u;
+                    if (repeats >= 10u && r == 1u && lines < 40u)
+                    {
+                        ++lines;
+                        std::fprintf(stderr, "[cdread] sceCdRead refused again %lu times: %s lsn=%u sectors=%u dst=%08x\n", repeats, why, lsn, sectors, destination);
+                    }
+                    return;
+                }
+                repeats = 0;
+                lastWhy = why, lastLsn = lsn, lastSectors = sectors, lastDst = destination;
+                if (lines < 40u)
+                {
+                    ++lines;
+                    std::fprintf(stderr, "[cdread] sceCdRead refused #%lu: %s lsn=%u sectors=%u dst=%08x\n", fails, why, lsn, sectors, destination);
+                }
+                if (fails == 1u)
+                    std::fprintf(stderr, "%s\n", ps2x::iop::cdread::streamReadHistory().c_str());
+            };
             if (byteCount64 > IopMemory::RamSize || !memory.ownsRamRange(destination, static_cast<size_t>(byteCount64)))
             {
+                diag("bad-destination");
                 lastError = kCdvdErrorRead;
                 return false;
             }
@@ -749,6 +785,7 @@ namespace ps2x::iop::detail
 
             if (!read || !memory.writeRam(destination, bytes.data(), bytes.size()))
             {
+                diag(read ? "writeRam-failed" : "disc-read-failed");
                 lastError = kCdvdErrorRead;
                 return false;
             }
@@ -796,5 +833,50 @@ namespace ps2x::iop::detail
     std::optional<IopCdvd::CompletionCallback> IopCdvd::takeCompletionCallback() noexcept
     {
         return m_impl->takeCompletionCallback();
+    }
+}
+
+// [sa] GSC-9: the CDSTREAM read history (include/ps2x/iop/cdread_history.h)
+#include <cstdio>
+#include <mutex>
+
+namespace ps2x::iop::cdread
+{
+    namespace
+    {
+        struct StreamRead
+        {
+            uint32_t channel = 0, dest = 0, lsn = 0, seq = 0;
+            int32_t size = 0;
+        };
+        constexpr uint32_t kRing = 16u;
+        std::mutex g_mutex;
+        StreamRead g_ring[kRing];
+        uint32_t g_count = 0;
+    }
+
+    void noteStreamRead(uint32_t channel, uint32_t dest, uint32_t lsn, int32_t size)
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_ring[g_count % kRing] = StreamRead{channel, dest, lsn, g_count, size};
+        ++g_count;
+    }
+
+    std::string streamReadHistory()
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        std::string out = "[cdread] the last CDSTREAM reads the game asked for (oldest first, " + std::to_string(g_count) + " so far):";
+        const uint32_t n = g_count < kRing ? g_count : kRing;
+        char buf[128];
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            const StreamRead &r = g_ring[(g_count - n + i) % kRing];
+            std::snprintf(buf, sizeof buf, "\n[cdread]   #%u channel=%u dest=%08x lsn=%u size=%d (%s)", r.seq, r.channel, r.dest, r.lsn, r.size,
+                          r.size < 0 ? "bytes" : "sectors");
+            out += buf;
+        }
+        if (n == 0u)
+            out += "\n[cdread]   (none recorded)";
+        return out;
     }
 }
