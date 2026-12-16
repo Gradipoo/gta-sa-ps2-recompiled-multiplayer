@@ -90,6 +90,8 @@ namespace gtasa::puppet
     void setCar(int index, const NetCar *car, bool driverIsMe = false, int driverPuppet = -1);
     // a puppet, a puppet's car copy, or a car a puppet sits in (game thread; the shared world leaves these out)
     bool isPlayerEntity(uint32_t ent);
+    // [sa] the puppet's ped as a script handle (pool slot << 8 | flags), 0 when there is none (game thread: reads the ped pool)
+    uint32_t scriptHandle(int index);
     bool setSelfCharacter(int character, std::function<void(bool ok)> done); // the local CJ's starting look
     // the local CJ's saved look (co-op profile): his whole clothes description, fat / muscle (+0x70 / +0x74) into his stats,
     // the character's proportions; rebuilt by the game's clothes builder

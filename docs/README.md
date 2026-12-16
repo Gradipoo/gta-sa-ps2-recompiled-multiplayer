@@ -38,6 +38,7 @@
 | [MODS_PORTING.md](MODS_PORTING.md) | porting a PC mod: what comes over as it is, what is rewritten (ASI / DLL ideas become Lua), what cannot come along |
 | [MODS_SUBMIT.md](MODS_SUBMIT.md) | sharing a mod through a community catalog: the manifest ([mod-catalog/manifest.schema.json](mod-catalog/manifest.schema.json), [example](mod-catalog/example.manifest.json)), the submission rules and checks; the catalog is a design, not built yet |
 | [AGENT_MODDING.md](AGENT_MODDING.md) | for an AI assistant or a person in a hurry: which kind of mod needs what, the commands (`tools/mods.py`, `mods report`, `lua exec`), the rules for a mod and a pull request, the host calls PC mods still lack |
+| [TRASH_TALK.md](TRASH_TALK.md) | CJ Trash Talk, a co-op mod: taunts, escalation, a fistfight with the street watching; the host's switch, what off means, the new co-op message type 12 |
 | [CLEO.md](CLEO.md) | PC CLEO scripts (.cs) in mods: how they run, what is supported, the safety checks |
 | [AUDIO.md](AUDIO.md) | 3D sound: where the game hears from, distance attenuation, the `audio3d` report |
 | [SHADERS.md](SHADERS.md) | how shaders are written once (HLSL) and compiled for D3D11, Vulkan and Metal; adding one; the shader check |

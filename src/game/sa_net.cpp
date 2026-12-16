@@ -5,6 +5,7 @@
 #include "game/sa_portmap.h"
 #include "game/sa_puppet.h"
 #include "game/sa_trainer.h"
+#include "game/sa_trashtalk.h"
 
 #include "runtime/ps2_control.h"
 
@@ -74,6 +75,10 @@ namespace gtasa::net
             kCar = 9,      // a player's vehicle while in one (relayed by the host)
             kWorld = 10,   // a game's own people and cars near it (u8 count, then networld::Rec each; relayed by the host)
             kHit = 11,     // what a game did to a copy, for the owner (networld::Hit; the host forwards it to the owner)
+            // [sa] CJ Trash Talk (sa_trashtalk.h): a joiner's taunt for the host, the host's taunts and status for everyone. New in
+            // 0.4 without a version change: a game that does not know it drops it (the host does not relay unknown types), and the
+            // host sends it only while its Trash Talk mod is on.
+            kTalk = 12,
         };
 
 #pragma pack(push, 1)
@@ -498,6 +503,11 @@ namespace gtasa::net
                             sendTo(buf, (size_t)n, g_remotes[hit.owner].addr), ++g_relayed;
                         continue;
                     }
+                    if (h.type == kTalk) // for the host's referee; not relayed (the host sends what came of it)
+                    {
+                        trashtalk::netReceived(cid, buf + sizeof(Header), (size_t)n - sizeof(Header));
+                        continue;
+                    }
                     if (h.type == kWorld && n >= (int)sizeof(Header) + 1)
                     {
                         const size_t cnt = std::min<size_t>(buf[sizeof(Header)], (size_t)(n - (int)sizeof(Header) - 1) / sizeof(networld::Rec));
@@ -567,6 +577,12 @@ namespace gtasa::net
                         networld::hitReceived(hit);
                     continue;
                 }
+                if (h.type == kTalk)
+                {
+                    if (h.id == 0)
+                        trashtalk::netReceived(0, buf + sizeof(Header), (size_t)n - sizeof(Header));
+                    continue;
+                }
                 if (h.id >= kMaxPlayers || h.id == g_myId)
                     continue;
                 Remote &r = g_remotes[h.id];
@@ -581,6 +597,38 @@ namespace gtasa::net
                 else if (h.type == kCar && n == (int)sizeof(CarMsg))
                     std::memcpy(&r.car, buf, sizeof(CarMsg)), r.hasCar = true, r.carHeard = Clock::now();
             }
+        }
+
+        // [sa] CJ Trash Talk: who is where for it, and what it has to send (g_mu held)
+        void trashTalk()
+        {
+            trashtalk::NetPlayer tp[kMaxPlayers];
+            puppet::LocalState me;
+            if (g_myId >= 0 && g_myId < kMaxPlayers && puppet::localState(me))
+                tp[g_myId] = {true, me.inVehicle, me.x, me.y, me.z, me.health, me.in.buttons, -1};
+            const auto now = Clock::now();
+            for (int id = 0; id < kMaxPlayers; ++id)
+            {
+                const Remote &r = g_remotes[id];
+                if (id != g_myId && r.active && r.hasState && now - r.heard < std::chrono::milliseconds(2000))
+                    tp[id] = {true, r.state.inVehicle != 0, r.state.x, r.state.y, r.state.z, r.state.health, r.state.buttons, r.puppet};
+            }
+            std::vector<trashtalk::Packet> toHost, toAll;
+            trashtalk::netTick(true, g_host, g_myId, tp, toHost, toAll);
+            uint8_t pkt[512];
+            const Header th = header(kTalk, g_myId < 0 ? 0 : g_myId);
+            std::memcpy(pkt, &th, sizeof th);
+            for (const trashtalk::Packet &p : toHost)
+                if (!g_host && p.size() <= sizeof pkt - sizeof th)
+                    std::memcpy(pkt + sizeof th, p.data(), p.size()), sendTo(pkt, sizeof th + p.size(), g_hostAddr);
+            for (const trashtalk::Packet &p : toAll)
+                if (g_host && p.size() <= sizeof pkt - sizeof th)
+                {
+                    std::memcpy(pkt + sizeof th, p.data(), p.size());
+                    for (int id = 1; id < kMaxPlayers; ++id)
+                        if (g_remotes[id].active)
+                            sendTo(pkt, sizeof th + p.size(), g_remotes[id].addr);
+                }
         }
 
         void loop()
@@ -735,6 +783,7 @@ namespace gtasa::net
                         }
                     }
                     applyRemotes();
+                    trashTalk();
                 }
                 std::this_thread::sleep_until(t0 + std::chrono::milliseconds(kTickMs));
             }
@@ -746,6 +795,11 @@ namespace gtasa::net
                 return;
             coopprofile::endSession();
             networld::setPlayers(false, -1, {});
+            {
+                const trashtalk::NetPlayer none[kMaxPlayers] = {};
+                std::vector<trashtalk::Packet> a, b;
+                trashtalk::netTick(false, false, -1, none, a, b);
+            }
             {
                 std::lock_guard<std::mutex> lock(g_mu);
                 const Header bye = header(kBye, g_myId < 0 ? 0 : g_myId);
