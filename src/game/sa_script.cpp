@@ -33,7 +33,7 @@ namespace gtasa::script
         constexpr uint32_t kScratchScript = 0x120, kScratchCode = 0x200, kCodeMax = 0x1E0;
 
         // SCM operand data types (CRunningScript::CollectParameters)
-        enum : uint8_t { kInt32 = 1, kLocal = 3, kFloat = 6, kText8 = 9 };
+        enum : uint8_t { kInt32 = 1, kLocal = 3, kFloat = 6, kText8 = 9, kText16 = 0x0F }; // 0x0F: a 16-byte text (animation names)
 
         const std::vector<Command> g_table = {
             // models
@@ -247,13 +247,17 @@ namespace gtasa::script
                     p += 4;
                     break;
                 case Arg::Text:
-                    if (a.s.size() > 8) { err = "text label longer than 8 characters"; return 0; }
-                    if (!need(9)) return 0;
-                    w8(p++, kText8);
-                    for (int k = 0; k < 8; ++k)
+                {
+                    // [sa] up to 8 characters: the 8-byte label; 9 to 15 (animation names such as "riot_challenge"): the 16-byte text
+                    if (a.s.size() > 15) { err = "text longer than 15 characters"; return 0; }
+                    const int width = a.s.size() > 8 ? 16 : 8;
+                    if (!need(static_cast<uint32_t>(width) + 1)) return 0;
+                    w8(p++, width == 16 ? kText16 : kText8);
+                    for (int k = 0; k < width; ++k)
                         w8(p + k, k < static_cast<int>(a.s.size()) ? static_cast<uint8_t>(a.s[k]) : 0);
-                    p += 8;
+                    p += static_cast<uint32_t>(width);
                     break;
+                }
                 case Arg::Out:
                     if (locals >= kMaxLocals) { err = "too many output operands (max 32)"; return 0; }
                     if (!need(3)) return 0;

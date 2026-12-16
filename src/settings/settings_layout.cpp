@@ -189,6 +189,9 @@ namespace settings::layout
             R("vehicles.light_glow", "Gameplay", "Vehicles"),
             R("vehicles.fog_lights", "Gameplay", "Vehicles"),
             R("mods.hot_reload_world", "Gameplay", "Mods"), // [sa] data mods are read again while playing
+            R("coop.emotes", "Gameplay", "Online co-op"), // [sa] emotes NPCs react to (sa_emotes.h)
+            R("coop.emote_menu_key", "Gameplay", "Online co-op"),
+            R("coop.emote_talk_key", "Gameplay", "Online co-op"),
             A("trainer.lock_weather", "Gameplay", "Trainer state"),
             A("trainer.lock_time", "Gameplay", "Trainer state"),
             A("trainer.no_fade", "Gameplay", "Trainer state"),

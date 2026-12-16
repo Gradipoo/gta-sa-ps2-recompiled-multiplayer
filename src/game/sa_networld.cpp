@@ -643,6 +643,13 @@ namespace gtasa::networld
         out = g_snapshot;
     }
 
+    uint32_t copyHandle(int owner, uint16_t id)
+    {
+        const auto it = g_copies.find((uint32_t)owner << 16 | id);
+        return it != g_copies.end() && it->second->kind == 0 && !it->second->released ? it->second->handle : 0u;
+    }
+    bool isCopy(uint32_t ent) { return g_ours.count(ent) != 0; }
+
     void received(int owner, const Rec *recs, size_t n)
     {
         std::lock_guard<std::mutex> lock(g_mu);

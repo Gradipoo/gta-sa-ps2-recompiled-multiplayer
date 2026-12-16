@@ -68,6 +68,7 @@
 #include "game/sa_hud.h"       // [sa] B2: HUD classifier (screen-edge layout, hiding)
 #include "game/sa_coop.h"       // [sa] two-player mode: Controller mode, prompts, Start co-op now
 #include "game/sa_puppet.h"     // [sa] online co-op spike: puppet player peds
+#include "game/sa_emotes.h"     // [sa] online co-op mod: emotes NPCs react to (coop.emotes, off by default)
 #include "game/sa_net.h"        // [sa] online co-op: host / join over UDP
 #include "game/sa_coopprofile.h" // [sa] online co-op: each player's own saved character
 #include "game/sa_networld.h"   // [sa] online co-op: the shared world (people, traffic, parked cars)
@@ -993,6 +994,7 @@ namespace
         gtasa::envpage::registerSettings(envFilePath()); // [sa] Overrides page: env.txt
         gtasa::limits::registerSettings(); // [sa] Game > Limits: EE RAM for the heap (game.ram_mb), pool sizes (game.limits)
         gtasa::population::registerSettings(); // [sa] Game > Population: traffic / ped density, spawn distance
+        gtasa::emotes::registerSettings(); // [sa] Gameplay > Online co-op: emotes NPCs react to (off by default)
         gtasa::profile::registerSettings(); // [sa] Display > Performance profile (phones: picked at the first start)
         gtasa::lsfg::registerSettings(); // [sa] Display > Frame generation: Lossless Scaling's (the player's own Lossless.dll)
         sa::vehfeat::registerSettings(); // [sa] Game > Vehicle features; Keyboard & mouse > Turn signals
@@ -1324,6 +1326,7 @@ int main(int argc, char *argv[])
         gtasa::hud::install(); // [sa] B2: SA_HUD_HIDE / SA_HUD_LOG, the "hud" control command
         gtasa::coop::install(); // [sa] `coop` / `pad2` commands (two-player mode, a stand-in pad for tests)
         gtasa::puppet::install(runtime); // [sa] online co-op spike: `puppet` player peds outside CWorld::Players
+        gtasa::emotes::install();        // [sa] online co-op mod: emotes NPCs react to (`emotes`; off unless coop.emotes)
         gtasa::net::install();           // [sa] online co-op: `net host` / `net join` over UDP
         gtasa::coopprofile::install(runtime); // [sa] online co-op: the co-op profile (<data>/coop/profile.txt)
         gtasa::networld::install();      // [sa] online co-op: the host's people and cars shown to joiners
