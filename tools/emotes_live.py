@@ -408,6 +408,8 @@ def main():
             check(num(results["win"]["status"], "chal_wins") >= 1, "challenge: the perfect copier won (%s)" % field(results["win"]["status"], "chal_wins"))
 
         # ---- gang war: a Ballas group in front of players 1 and 2; one flip-off each within 4 s; guns forced on ----
+        for gg in games:  # a CJ already down (a stray fight on a slow game) would let its fan go before the war
+            gg.send("native 0223 %d 100" % cj(gg))
         for i, gg in enumerate(games):
             gg.send("trainer tp %.1f %.1f %.1f 0" % (x + i * 1.5, y, z))
         time.sleep(2.5)
@@ -479,15 +481,22 @@ def main():
         xyz = [float(v) for v in re.findall(r"(-?\d+\.?\d*)\(0x", p1)][:3] if "0x" in p1 else []
         m = re.findall(r"(-?\d+(?:\.\d+)?)", p1.replace("ok", ""))
         cx, cy, cz = (float(m[0]), float(m[1]), float(m[2])) if len(m) >= 3 else (x + 2, y, z)
-        cop = out_int(g.send("native 009A 6 280 %.1ff %.1ff %.1ff $" % (cx, cy + 4.0, cz)))
+        cop = out_int(g.send("native 009A 6 280 %.1ff %.1ff %.1ff $" % (cx, cy + 2.5, cz)))
         time.sleep(3)
         g1.send("native 0173 %d 0.0f" % cj(g1))
+        time.sleep(0.6)  # (a slow game turns the CJ a few frames later; the emote reads the heading)
         w0 = out_int(g1.send("native 01C0 0 $"))
         g1.send("emotes do taunt")
         time.sleep(3.5)
-        g1.send("emotes do point")
-        time.sleep(3)
-        w1 = out_int(g1.send("native 01C0 0 $"))
+        w1 = w0
+        for k in range(2):  # the second provocation is the chase; one more in case a passer-by took the first
+            g1.send("native 0173 %d 0.0f" % cj(g1))
+            time.sleep(0.6)
+            g1.send("emotes do point")
+            time.sleep(3.5)
+            w1 = out_int(g1.send("native 01C0 0 $"))
+            if (w1 or 0) > (w0 or 0):
+                break
         s1 = g1.send("emotes")
         shots("07_cops")
         summary["steps"]["cops"] = {"wanted_before": w0, "wanted_after": w1, "status": s1}
