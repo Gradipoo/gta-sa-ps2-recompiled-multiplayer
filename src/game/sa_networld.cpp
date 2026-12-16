@@ -144,6 +144,9 @@ namespace gtasa::networld
         int g_authority = -1;           // whose streets these are: -1 our own, else that player's id
         uint32_t g_made = 0, g_removed = 0, g_cleared = 0, g_snaps = 0, g_hitsSent = 0, g_hitsApplied = 0, g_taken = 0;
 
+        std::set<uint32_t> g_held; // [sa] emotes: copies (owner << 16 | id) the shared world leaves where they are (setHold)
+        bool held(int owner, uint16_t id) { return !g_held.empty() && g_held.count((uint32_t)owner << 16 | id); }
+
         int16_t q(float v, float scale) { return (int16_t)std::clamp(std::lround(v * scale), -32767L, 32767L); }
         uint32_t pedOf(uint32_t h) { return entityOf(::gtasa::addr::kPedPoolPtr, kPedSize, h); }
         uint32_t carOf(uint32_t h) { return entityOf(::gtasa::addr::kVehPoolPtr, kVehSize, h); }
@@ -342,6 +345,8 @@ namespace gtasa::networld
                 return;
             const Rec &r = h.rec;
             syncHealth(c, e, r);
+            if (c.kind == 0 && held(c.owner, c.id)) // [sa] emotes: a copy in a gang war fights here; health still goes both ways
+                return;
             const float steps = std::min(0.5f, std::chrono::duration<float>(Clock::now() - h.at).count()) * 50.0f;
             float move[3], target[3], fwd[3], up[3];
             for (int k = 0; k < 3; ++k)
@@ -649,6 +654,23 @@ namespace gtasa::networld
         return it != g_copies.end() && it->second->kind == 0 && !it->second->released ? it->second->handle : 0u;
     }
     bool isCopy(uint32_t ent) { return g_ours.count(ent) != 0; }
+    bool copyKey(uint32_t handle, int &owner, uint16_t &id)
+    {
+        for (const auto &c : g_copies)
+            if (c.second->kind == 0 && !c.second->released && c.second->handle == handle)
+            {
+                owner = c.second->owner, id = c.second->id;
+                return true;
+            }
+        return false;
+    }
+    void setHold(int owner, uint16_t id, bool on)
+    {
+        if (on)
+            g_held.insert((uint32_t)owner << 16 | id);
+        else
+            g_held.erase((uint32_t)owner << 16 | id);
+    }
 
     void received(int owner, const Rec *recs, size_t n)
     {

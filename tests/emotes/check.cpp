@@ -1,7 +1,9 @@
-// [sa] Emotes NPCs react to: headless check of the rules (src/game/sa_emotes_core.h). python3 tools/emotes_check.py
+// [sa] Emotes NPCs react to: headless check of the parts without the game (src/game/sa_emotes_core.h): the rules, the beat,
+// the crew slots, the dance challenge, the gang war's targets and guns, the wire. python3 tools/emotes_check.py
 #include "game/sa_emotes_core.h"
 
 #include <cstdio>
+#include <set>
 #include <string>
 
 using namespace gtasa::emotes;
@@ -14,6 +16,7 @@ static void check(bool ok, const std::string &what)
         ++g_fail;
 }
 
+// heading 0: facing +x (the rules' radians)
 static Event ev(int player, Emote e, int64_t ms, float x = 0, float y = 0, uint32_t seed = 1234, bool car = false)
 {
     Event v;
@@ -40,230 +43,309 @@ static const Decision *find(const std::vector<Decision> &ds, uint16_t id)
             return &d;
     return nullptr;
 }
+static std::string n(int v) { return std::to_string(v); }
 
 int main()
 {
-    check(sizeof(EmoteMsg) == 28 && sizeof(TalkMsg) == 8 && sizeof(ReactRec) == 6 && sizeof(ReactHead) == 8, "wire sizes");
-    check(kindOf(6, 280) == kCop && kindOf(8, 105) == kGang && kindOf(5, 10) == kCivFemale && kindOf(4, 7) == kCivMale && kindOf(18, 274) == kOther, "ped kinds");
+    check(sizeof(EmoteMsg) == 28 && sizeof(TalkMsg) == 8 && sizeof(ReactRec) == 6 && sizeof(ReactHead) == 8 && sizeof(DanceMsg) == 16 && sizeof(CrewMsg) == 44 &&
+              sizeof(ChallengeMsg) == 20 && sizeof(WarHead) == 20 && sizeof(WarRec) == 4 && sizeof(ConfigMsg) == 16,
+          "wire sizes");
+    check(kindOf(6, 280) == kCop && kindOf(8, 105) == kGang && kindOf(5, 10) == kCivFemale && kindOf(4, 7) == kCivMale && kindOf(18, 274) == kOther &&
+              kindOf(21, 77) == kBum && kindOf(17, 28) == kOther,
+          "ped kinds (bums their own, dealers left alone)");
     for (int e = 1; e < kEmoteCount; ++e)
         check(def(e).name && variantCount(e) >= 1, std::string("emote table: ") + def(e).name);
+    for (int e = kRaise; e < kCrewEnd; ++e)
+        check(isCrew(e) && crewSpec(e).maxPlayers >= 2 && crewSpec(e).range > 0, std::string("crew emote: ") + crewName(e));
+
+    // ---- the beat ----
+    {
+        check(beatAt(1000, 1000) == 0 && beatAt(1000, 1599) == 0 && beatAt(1000, 1600) == 1 && beatAt(1000, 999) == -1 && beatAt(1000, 400) == -1 && beatAt(1000, 399) == -2,
+              "beat numbers");
+        check(nextBeatMs(1000, 1000) == 1600 && nextBeatMs(1000, 1599) == 1600 && nextBeatMs(1000, 500) == 1000, "the next beat");
+        check(offBeatMs(1000, 1650) == 50 && offBeatMs(1000, 2150) == -50 && offBeatMs(1000, 1000) == 0, "how far off the beat");
+        check(stickMove(0, 0) == mGroove && stickMove(10, -20) == mGroove && stickMove(0, -128) == mUp && stickMove(0, 127) == mDown && stickMove(-128, 30) == mLeft &&
+                  stickMove(127, -60) == mRight,
+              "the stick picks the move");
+        check(std::string(moveAnim(mUp, 0).name) == "DAN_Up_A" && std::string(moveAnim(mClap, 0).block) == "DANCING" && moveAnim(mGroove, 1).name != moveAnim(mGroove, 2).name,
+              "move animations (a groove per CJ)");
+    }
+
+    // ---- crew slots ----
+    {
+        const Slot s0 = crewSlot(kCrewLine, 0, 3), s1 = crewSlot(kCrewLine, 1, 3), s2 = crewSlot(kCrewLine, 2, 3), s3 = crewSlot(kCrewLine, 3, 5);
+        check(s0.right == 0 && s0.forward == 0, "slot 0 is the starter");
+        check(s1.forward < 0 && s2.forward < 0 && s1.right * s2.right < 0 && s3.forward < s1.forward, "Crew line: a V behind the starter");
+        std::set<std::pair<int, int>> spots;
+        bool ring = true;
+        for (int i = 0; i < 6; ++i)
+        {
+            const Slot s = crewSlot(kRaise, i, 6);
+            spots.insert({(int)std::lround(s.right * 10), (int)std::lround(s.forward * 10)});
+            ring &= std::fabs(std::sqrt(s.right * s.right + (s.forward - 1.2f) * (s.forward - 1.2f)) - 1.2f) < 0.01f;
+        }
+        check(spots.size() == 6 && ring, "Raise 'em up: six apart on a ring round the middle");
+        check(crewSlot(kHandshake, 1, 2).forward > 0.5f && crewSlot(kHandshake, 1, 2).turn == 180.0f && crewSpec(kHandshake).pair, "Handshake: face to face");
+        check(crewSlot(kHype, 1, 2).right > 0.3f && crewSlot(kHype, 1, 2).right < 1.0f, "Hype buddies: shoulder to shoulder");
+    }
+
+    // ---- the dance challenge ----
+    {
+        check(challengeLen(0) == 4 && challengeLen(2) == 6 && challengeTotal() == 15, "4, 5, 6 moves");
+        check(roundStartBeat(0) == 2 && roundStartBeat(1) == 2 + 9 && challengeBeats() == 2 + 9 + 11 + 13, "rounds on the beat");
+        check(challengeWon(9) && !challengeWon(8), "60 % of the moves wins");
+        bool range = true, varied = false;
+        for (int i = 0; i < 6; ++i)
+        {
+            const Move m = challengeMove(777, 1, i);
+            range &= m >= mUp && m <= mRight;
+            varied |= m != challengeMove(777, 1, 0);
+        }
+        check(range && varied && challengeMove(777, 1, 3) == challengeMove(777, 1, 3), "the person's moves: steps, from the seed");
+        int bum = 0, cop = 0, grove = 0, rival = 0, civ = 0;
+        for (uint32_t seed = 0; seed < 1000; ++seed)
+        {
+            bum += Rules::accepts(kBum, -1, seed, 0x30);
+            cop += Rules::accepts(kCop, -1, seed, 0x30);
+            grove += Rules::accepts(kGang, kGrove, seed, 0x30);
+            rival += Rules::accepts(kGang, 7, seed, 0x30);
+            civ += Rules::accepts(kCivMale, -1, seed, 0x30);
+        }
+        check(bum == 1000 && cop == 0 && grove > 850 && grove < 950 && rival > 640 && rival < 760 && civ > 340 && civ < 460,
+              "accepts: bums always, Grove " + n(grove / 10) + " %, rivals " + n(rival / 10) + " %, civilians " + n(civ / 10) + " %, cops never");
+        // a rival gang member close to a dancer sometimes steps up himself
+        int steps = 0;
+        for (uint32_t seed = 1; seed <= 200; ++seed)
+        {
+            Rules r;
+            std::vector<Decision> ds;
+            Calls calls;
+            r.onEmote(ev(0, kDance, 1000, 0, 0, seed * 977u), {ped(0x80, kGang, 2, 0, 7)}, ds, calls);
+            steps += calls.challengePed == 0x80 && calls.challengePlayer == 0;
+        }
+        check(steps > 25 && steps < 80, "a rival steps up to challenge about 1 in 4 (" + n(steps) + " of 200)");
+    }
+
+    // ---- gang wars: targets and guns ----
+    {
+        std::vector<uint32_t> members;
+        for (uint16_t i = 0; i < 7; ++i)
+            members.push_back(pedKey(0, (uint16_t)(0x100 + i * 3)));
+        const std::vector<int> t = warTargets(99, members, {0, 2});
+        int a = 0, b = 0;
+        for (int p : t)
+            a += p == 0, b += p == 2;
+        check(a + b == 7 && std::abs(a - b) <= 1, "war targets: spread evenly over the CJs (" + n(a) + " / " + n(b) + ")");
+        check(warTargets(99, members, {0, 2}) == t, "war targets: the same on every game");
+        int guns = 0, never = 0, always = 0;
+        for (uint32_t seed = 0; seed < 1000; ++seed)
+            guns += warGuns(mix(seed, 5), 35), never += warGuns(seed, 0), always += warGuns(seed, 100);
+        check(guns > 300 && guns < 400 && never == 0 && always == 1000, "guns in " + n(guns / 10) + " % of wars at 35 %, never at 0, always at 100");
+    }
 
     // a crowd of 30 civilians around the dancers, spread 2..18 m out
     std::vector<PedView> crowd;
     for (int i = 0; i < 30; ++i)
         crowd.push_back(ped((uint16_t)(0x100 + i), i % 2 ? kCivFemale : kCivMale, 2.0f + (float)(i % 9) * 2.0f, (float)(i % 5) - 2.0f));
 
-    // stacking: one dancer draws glances, three draw a crowd
+    // ---- the dance: who joins, by ped type and the number of dancers ----
     {
+        auto joined = [&](int dancers, int crowdSetting) {
+            int j = 0, any = 0;
+            for (uint32_t seed = 1; seed <= 20; ++seed)
+            {
+                Rules r;
+                r.cfg.crowd = crowdSetting;
+                std::vector<Decision> ds;
+                Calls calls;
+                r.onEmote(ev(0, kDance, 1000, 0, 0, seed * 131u), crowd, ds, calls, dancers);
+                j += countOf(ds, rJoinDance);
+                for (const Decision &d : ds)
+                    any += d.reaction != rGlance;
+            }
+            return std::make_pair(j, any);
+        };
+        const auto one = joined(1, 2), three = joined(3, 2), small = joined(3, 1), off = joined(3, 0);
+        check(one.first > 0 && three.first > one.first, "more dancers, more people join (" + n(one.first) + " -> " + n(three.first) + " in 20 dances)");
+        check(three.second <= 20 * 12 && small.second <= 20 * 5 && off.second == 0, "the crowd setting caps who takes part (rowdy " + n(three.second) + ", small " + n(small.second) + ", off 0)");
         Rules r;
         std::vector<Decision> ds;
-        r.onEmote(ev(0, kDance, 1000), crowd, ds);
-        const int one = (int)ds.size();
-        check(countOf(ds, rGather) + countOf(ds, rCheer) + countOf(ds, rFilm) + countOf(ds, rJoinDance) == 0, "1 dancer: no crowd yet");
-        check(one > 0 && countOf(ds, rGlance) == one, "1 dancer: a few glance (" + std::to_string(one) + ")");
+        Calls calls;
+        r.onEmote(ev(0, kDance, 1000), {ped(0x10, kBum, 3, 0), ped(0x11, kCop, 4, 0), ped(0x12, kOther, 3, 1)}, ds, calls);
+        const Decision *bum = find(ds, 0x10), *cop = find(ds, 0x11);
+        check(bum && bum->reaction == rJoinDance && !find(ds, 0x12), "a bum always dances along; a medic ignores it");
+        check(!cop || cop->reaction == rWatch, "a cop only watches");
+        int grove = 0, rivalJoin = 0;
+        for (uint32_t seed = 1; seed <= 200; ++seed)
+        {
+            Rules g;
+            g.onEmote(ev(0, kDance, 1000, 0, 0, seed * 7u), {ped(0x20, kGang, 8, 0, kGrove), ped(0x21, kGang, 9, 2, 9)}, ds, calls);
+            const Decision *gd = find(ds, 0x20), *rd = find(ds, 0x21);
+            grove += gd && gd->reaction == rJoinDance;
+            rivalJoin += rd && rd->reaction == rJoinDance;
+        }
+        check(grove > 70 && grove < 130 && rivalJoin == 0, "Grove join about half the time (" + n(grove) + " of 200), rivals never");
+    }
+
+    // ---- a gang group: one flip-off an insult, two a fistfight, three a war ----
+    {
+        // three Ballas in front of the CJ (who faces +x), a Vagos, a civilian
+        const std::vector<PedView> g = {ped(0x700, kGang, 5, 0, 7), ped(0x701, kGang, 6, 2, 7), ped(0x702, kGang, 7, -2, 7), ped(0x703, kGang, 6, 4, 9), ped(0x704, kCivMale, 6, -6)};
+        Rules r;
+        std::vector<Decision> ds;
+        Calls calls;
+        r.onEmote(ev(0, kTaunt, 1000), g, ds, calls);
+        check(countOf(ds, rInsult) == 3 && !calls.war && (!find(ds, 0x703) || find(ds, 0x703)->reaction != rInsult), "flip-off 1: the group insults back (the Vagos not)");
+        r.onEmote(ev(0, kTaunt, 6000), g, ds, calls);
+        check(countOf(ds, rBrawl) == 3 && !calls.war, "flip-off 2 within 20 s: a fistfight with the group");
         Rules r3;
-        r3.onEmote(ev(0, kDance, 1000), crowd, ds);
-        r3.onEmote(ev(1, kDance, 4000, 1, 0, 99), crowd, ds); // past the cooldown of the first
-        r3.onEmote(ev(2, kDance, 7000, 0, 1, 777), crowd, ds);
-        const int crowdNow = countOf(ds, rGather) + countOf(ds, rCheer) + countOf(ds, rFilm) + countOf(ds, rJoinDance);
-        check(r3.stackAt(kDance, 0, 0, kRangeCrowd, 7000) == 3, "3 dancers stack to 3");
-        check(crowdNow > one && crowdNow >= 10, "3 dancers: a crowd (" + std::to_string(crowdNow) + " cheer, film, dance, gather)");
-        check(countOf(ds, rFilm) >= 1, "3 dancers: someone films");
-        // the same player dancing three times is still a stack of 1
-        Rules rs;
-        rs.onEmote(ev(0, kDance, 1000), crowd, ds);
-        rs.onEmote(ev(0, kDance, 4000), crowd, ds);
-        rs.onEmote(ev(0, kDance, 7000), crowd, ds);
-        check(rs.stackAt(kDance, 0, 0, kRangeCrowd, 7000) == 1 && countOf(ds, rGather) == 0, "one CJ spamming dance does not stack");
-        // old emotes fall out of the stack
-        check(r3.stackAt(kDance, 0, 0, kRangeCrowd, 7000 + kStackMs + 1) == 0, "the stack forgets after 8 s");
-    }
-
-    // gang escalation: three CJs taunting the same gang member start a brawl, and his homies join
-    {
-        Rules r;
-        // one Families member close, two more of his a little further (not a group in front of the CJs), a Vagos
-        std::vector<PedView> gang = {ped(0x200, kGang, 3, 0, 8), ped(0x201, kGang, 14, 3, 8), ped(0x202, kGang, 14, -3, 8), ped(0x203, kGang, 8, 0, 9), ped(0x204, kCivMale, 30, 30)};
-        std::vector<Decision> ds;
-        r.onEmote(ev(0, kTaunt, 1000), gang, ds);
-        const Decision *d = find(ds, 0x200);
-        check(d && d->reaction == rAngry, "taunt 1: the nearest gang member in front gets angry");
-        r.onEmote(ev(1, kTaunt, 4000, 0, 0, 55), gang, ds);
-        d = find(ds, 0x200);
-        check(d && d->reaction == rAngry, "taunt 2 (another CJ): angry");
-        r.onEmote(ev(2, kTaunt, 7000, 0, 0, 77), gang, ds);
-        d = find(ds, 0x200);
-        check(d && d->reaction == rBrawl && d->player == 2 && d->escalation, "taunt 3 (a third CJ): brawl, at the last taunter");
-        check(countOf(ds, rBrawl) == 1 + kBrawlHelpers, "his gang joins (" + std::to_string(countOf(ds, rBrawl)) + " brawling)");
-        const Decision *other = find(ds, 0x203);
-        check(!other || other->reaction != rBrawl, "another gang does not join");
-        // one CJ taunting four times also starts it
-        Rules r1;
-        for (int i = 0; i < 4; ++i)
-            r1.onEmote(ev(0, kTaunt, 1000 + i * 3000, 0, 0, 10 + i), gang, ds);
-        d = find(ds, 0x200);
-        check(d && d->reaction == rBrawl, "one CJ taunting 4 times: brawl");
-        // a brawler does not start another brawl while brawling; after it ends it can
-        r1.onEmote(ev(1, kTaunt, 14000), gang, ds);
-        d = find(ds, 0x200);
-        check(!d || d->reaction != rBrawl, "no second brawl while brawling");
-    }
-
-    // gang war: two CJs flipping off a group of three Families: the whole gang near comes for them, split between the two
-    {
-        Rules r;
-        std::vector<PedView> g = {ped(0x700, kGang, 3, 0, 8), ped(0x701, kGang, 4, 2, 8), ped(0x702, kGang, 5, -2, 8), ped(0x703, kGang, 18, 0, 8),
-                                  ped(0x704, kGang, 4, 4, 9), ped(0x705, kCivMale, 6, 0)};
-        std::vector<Decision> ds;
-        r.onEmote(ev(0, kTaunt, 1000), g, ds);
-        check(countOf(ds, rGangWar) == 0, "flipping off a group once: no war yet");
-        r.onEmote(ev(1, kTaunt, 3000, 0, 0, 91), g, ds);
-        check(countOf(ds, rGangWar) == 4, "a second CJ flips them off: gang war, all 4 Families near (" + std::to_string(countOf(ds, rGangWar)) + ")");
-        bool both = false, none9 = !find(ds, 0x704) || find(ds, 0x704)->reaction != rGangWar;
-        int at0 = 0, at1 = 0;
-        for (const Decision &d : ds)
-            if (d.reaction == rGangWar)
-                at0 += d.player == 0, at1 += d.player == 1;
-        both = at0 > 0 && at1 > 0;
-        check(both && none9, "the war goes after both CJs, the Vagos stay out");
-        Rules r2; // two members are not a group
-        std::vector<PedView> two = {ped(0x710, kGang, 3, 0, 8), ped(0x711, kGang, 4, 2, 8)};
-        r2.onEmote(ev(0, kTaunt, 1000), two, ds);
-        r2.onEmote(ev(1, kTaunt, 3000), two, ds);
-        check(countOf(ds, rGangWar) == 0, "two gang members: no war");
-        Rules r3; // one CJ, three times
         for (int i = 0; i < 3; ++i)
-            r3.onEmote(ev(0, kTaunt, 1000 + i * 3000, 0, 0, 7 + i), g, ds);
-        check(countOf(ds, rGangWar) == 4, "one CJ flipping off a group 3 times: war");
+            r3.onEmote(ev(0, kTaunt, 1000 + i * 6000, 0, 0, 7 + i), g, ds, calls);
+        check(calls.war && calls.warGang == 7 && calls.warGroup.size() == 3 && calls.warPlayers == std::vector<int>{0}, "flip-off 3: war on that CJ");
+        // the fistfight brought them up close, beside the CJ: the third flip-off still counts
+        Rules rc;
+        rc.onEmote(ev(0, kTaunt, 1000), g, ds, calls);
+        rc.onEmote(ev(0, kTaunt, 6000), g, ds, calls);
+        const std::vector<PedView> close = {ped(0x700, kGang, 0.5f, 1.0f, 7), ped(0x701, kGang, -0.8f, -0.5f, 7), ped(0x702, kGang, 1.0f, -1.2f, 7)};
+        rc.onEmote(ev(0, kTaunt, 11000), close, ds, calls);
+        check(calls.war && calls.warGroup.size() == 3, "flip-off 3 at the group fighting you up close: war");
+        // two CJs within 4 s: war at once
+        Rules t;
+        t.onEmote(ev(0, kTaunt, 1000), g, ds, calls);
+        t.onEmote(ev(1, kTaunt, 3500, 0, 1, 55), g, ds, calls);
+        check(calls.war && calls.warPlayers == std::vector<int>({0, 1}), "two CJs flip them off together: war at once, on both");
+        Rules late;
+        late.onEmote(ev(0, kTaunt, 1000), g, ds, calls);
+        late.onEmote(ev(1, kTaunt, 6000, 0, 1, 55), g, ds, calls);
+        check(!calls.war && countOf(ds, rBrawl) == 3, "5 s apart: not together (the second step: a fistfight)");
+        // behind the CJ: no group
+        Rules b;
+        Event back = ev(0, kTaunt, 1000);
+        back.heading = 3.14159f;
+        b.onEmote(back, g, ds, calls);
+        check(countOf(ds, rInsult) == 0, "a group behind the CJ is not flipped off");
+        // Grove works the same
+        std::vector<PedView> grove = g;
+        for (auto &p : grove)
+            if (p.gang == 7)
+                p.gang = kGrove;
+        Rules gr;
+        for (int i = 0; i < 3; ++i)
+            gr.onEmote(ev(0, kTaunt, 1000 + i * 6000, 0, 0, 7 + i), grove, ds, calls);
+        check(calls.war && calls.warGang == kGrove, "Grove goes to war the same way");
+        // the host's setting
+        Rules ins, brawl;
+        ins.cfg.gangWar = 0, brawl.cfg.gangWar = 1;
+        for (int i = 0; i < 3; ++i)
+        {
+            ins.onEmote(ev(0, kTaunt, 1000 + i * 6000, 0, 0, 7 + i), g, ds, calls);
+            check(!calls.war && countOf(ds, rInsult) == 3, "setting Insults: flip-off " + n(i + 1) + " stays an insult");
+        }
+        for (int i = 0; i < 3; ++i)
+            brawl.onEmote(ev(0, kTaunt, 1000 + i * 6000, 0, 0, 7 + i), g, ds, calls);
+        check(!calls.war && countOf(ds, rBrawl) == 3, "setting Brawl only: the third flip-off stays a fistfight");
+        // Raise 'em up with guns at a group: war at once
+        Rules ra;
+        Event raise = ev(0, kRaise, 1000);
+        raise.armed = true;
+        ra.onEmote(raise, g, ds, calls);
+        check(calls.war && calls.warGang == 7, "Raise 'em up with guns at a gang group: war");
+        // a lone gang member: squares up, then a fistfight
+        Rules lone;
+        lone.onEmote(ev(0, kTaunt, 1000), {ped(0x900, kGang, 3, 0, 9)}, ds, calls);
+        check(ds.size() == 1 && ds[0].reaction == rAngry, "a lone gang member squares up");
+        lone.onEmote(ev(1, kTaunt, 5000), {ped(0x900, kGang, 3, 0, 9)}, ds, calls);
+        check(ds.size() == 1 && ds[0].reaction == rBrawl && ds[0].player == 1, "again within 20 s: a fistfight");
+        // dancing in a rival group's face for 10 s counts as a step
+        Rules f;
+        int64_t t0 = 1000;
+        bool stepped = false;
+        for (int i = 0; i <= 11; ++i)
+        {
+            Event d = ev(2, kDance, t0 + i * 1000);
+            f.danceFace(d, {ped(0x600, kGang, 3, 0, 7), ped(0x601, kGang, 4, 1, 7)}, ds, calls);
+            stepped |= countOf(ds, rInsult) == 2;
+            if (i < 9)
+                check(ds.empty(), "dancing in their face " + n(i) + " s: nothing yet");
+        }
+        check(stepped, "dancing in a rival group's face for 10 s: they insult back (a step of heat)");
     }
 
-    // dance-off: a ped steps up, the CJ dances three more times, a verdict; stopping loses
+    // ---- Raise 'em up: Grove chant, civilians shocked with guns ----
     {
-        int started = 0, wins = 0, losses = 0;
-        for (uint32_t seed = 1; seed <= 60; ++seed)
+        int shocked = 0, fled = 0, chant = 0;
+        for (uint32_t seed = 1; seed <= 50; ++seed)
         {
             Rules r;
-            std::vector<PedView> p = {ped(0x800, kCivMale, 2, 0), ped(0x801, kCivFemale, 15, 0)};
             std::vector<Decision> ds;
-            r.onEmote(ev(0, kDance, 1000, 0, 0, seed * 977u), p, ds);
-            const Decision *d = find(ds, 0x800);
-            if (!d || d->reaction != rDanceOff)
-                continue;
-            ++started;
-            uint16_t pid = 0;
-            int rounds = -1;
-            bool ok = r.duelOf(0, pid, rounds) && pid == 0x800 && rounds == 0;
-            for (int k = 1; k <= kDuelRounds && ok; ++k)
-            {
-                r.onEmote(ev(0, kDance, 1000 + k * 3000, 0, 0, seed * 31u + k), p, ds);
-                d = find(ds, 0x800);
-                if (k < kDuelRounds)
-                    ok = d && d->reaction == rDanceOff && d->variant == k;
-                else
-                    ok = d && (d->reaction == rDanceWin || d->reaction == rDanceLose), wins += d && d->reaction == rDanceLose, losses += d && d->reaction == rDanceWin;
-            }
-            if (!ok)
-                check(false, "dance-off rounds go 0, 1, 2, verdict (seed " + std::to_string(seed) + ")");
-            check(!r.duelOf(0, pid, rounds), "dance-off over");
+            Calls calls;
+            Event e = ev(0, kRaise, 1000, 0, 0, seed * 3u);
+            e.armed = true;
+            e.heading = 3.14159f; // away from them: no group in front
+            r.onEmote(e, {ped(0x40, kCivMale, 8, 0), ped(0x41, kGang, 6, 3, kGrove)}, ds, calls);
+            const Decision *c = find(ds, 0x40), *g = find(ds, 0x41);
+            shocked += c && c->reaction == rShocked, fled += c && c->reaction == rFlee, chant += g && g->reaction == rChant;
         }
-        check(started >= 10 && started <= 45, "a dancer gets challenged sometimes (" + std::to_string(started) + " of 60)");
-        check(wins > 0 && losses > 0, "alone, the CJ wins some and loses some (" + std::to_string(wins) + " / " + std::to_string(losses) + ")");
-        // stopping: the next dance after 10 s loses
-        Rules r;
-        std::vector<PedView> p = {ped(0x900, kGang, 2, 0, 8)};
-        std::vector<Decision> ds;
-        uint32_t seed = 1;
-        for (; seed < 200; ++seed)
-        {
-            Rules t;
-            t.onEmote(ev(0, kDance, 1000, 0, 0, seed), p, ds);
-            if (find(ds, 0x900))
-                break;
-        }
-        r.onEmote(ev(0, kDance, 1000, 0, 0, seed), p, ds);
-        r.onEmote(ev(0, kDance, 1000 + kDuelTimeoutMs + 500, 0, 0, 5), p, ds);
-        const Decision *d = find(ds, 0x900);
-        check(d && d->reaction == rDanceWin, "stopped dancing for 10 s: the ped wins");
-        // friends dancing along win it
-        Rules rf;
-        rf.onEmote(ev(0, kDance, 1000, 0, 0, seed), p, ds);
-        for (int k = 1; k <= kDuelRounds; ++k)
-        {
-            rf.onEmote(ev(1, kDance, 1000 + k * 3000 - 500, 1, 0, 400 + k), p, ds); // a friend dances alongside
-            rf.onEmote(ev(0, kDance, 1000 + k * 3000, 0, 0, 500 + k), p, ds);
-        }
-        d = find(ds, 0x900);
-        check(d && d->reaction == rDanceLose, "with a friend dancing along the CJ wins the dance-off");
+        check(chant == 50 && shocked + fled == 50 && fled > 3 && fled < 20, "Raise 'em up with guns: Grove chant, civilians shocked, about 1 in 5 run (" + n(fled) + " of 50)");
     }
 
-    // cops: warn, then chase
+    // ---- cops: warn, then chase ----
     {
         Rules r;
         std::vector<PedView> cop = {ped(0x300, kCop, 5, 0)};
         std::vector<Decision> ds;
-        r.onEmote(ev(1, kTaunt, 1000), cop, ds);
-        check(ds.size() == 1 && ds[0].reaction == rCopWarn, "taunt in front of a cop: a warning");
-        r.onEmote(ev(1, kPointLaugh, 5000), cop, ds);
+        Calls calls;
+        r.onEmote(ev(1, kTaunt, 1000), cop, ds, calls);
+        check(ds.size() == 1 && ds[0].reaction == rCopWarn, "flip-off in front of a cop: a warning");
+        r.onEmote(ev(1, kPointLaugh, 5000), cop, ds, calls);
         check(ds.size() == 1 && ds[0].reaction == rCopChase && ds[0].player == 1, "again within 30 s: chase");
-        r.onEmote(ev(1, kTaunt, 9000), cop, ds);
+        r.onEmote(ev(1, kTaunt, 9000), cop, ds, calls);
         check(ds.size() == 1 && ds[0].reaction == rCopWarn, "after a chase the count starts over");
-        Rules r2;
-        r2.onEmote(ev(1, kTaunt, 1000), cop, ds);
-        r2.onEmote(ev(1, kTaunt, 1000 + kCopMemoryMs + 1000), cop, ds);
-        check(ds.size() == 1 && ds[0].reaction == rCopWarn, "after 30 s: a warning again");
         Rules r3;
-        r3.onEmote(ev(0, kSurrender, 1000), cop, ds);
-        r3.onEmote(ev(1, kSurrender, 4000), cop, ds);
-        r3.onEmote(ev(2, kSurrender, 7000), cop, ds);
+        r3.onEmote(ev(0, kSurrender, 1000), cop, ds, calls);
+        r3.onEmote(ev(1, kSurrender, 4000), cop, ds, calls);
+        r3.onEmote(ev(2, kSurrender, 7000), cop, ds, calls);
         check(ds.size() == 1 && ds[0].reaction == rCopArrest && ds[0].variant == 3, "3 CJs surrender to a cop: he is surrounded");
     }
 
-    // fake punch: the people close in front flinch, not the ones far away
+    // ---- fake punch, cooldown, talk ----
     {
         Rules r;
         std::vector<PedView> p = {ped(0x400, kCivMale, 1.5f, 0), ped(0x401, kCivFemale, 2.5f, 0.5f), ped(0x402, kCivMale, 10, 0)};
         std::vector<Decision> ds;
-        r.onEmote(ev(0, kFakePunch, 1000), p, ds);
+        Calls calls;
+        r.onEmote(ev(0, kFakePunch, 1000), p, ds, calls);
         check(countOf(ds, rFlinch) == 2 && !find(ds, 0x402), "fake punch: the two close flinch");
-        r.onEmote(ev(0, kFakePunch, 1000, 0, 0, 5, true), p, ds);
+        r.onEmote(ev(0, kFakePunch, 1000, 0, 0, 5, true), p, ds, calls);
         check(ds.empty(), "fake punch from a car: nothing");
-    }
-
-    // cooldown: a ped reacts at most every 2.5 s
-    {
-        Rules r;
-        std::vector<PedView> p = {ped(0x500, kCivMale, 3, 0)};
-        std::vector<Decision> ds;
+        Rules c;
         int reacted = 0;
         for (int i = 0; i < 20; ++i)
         {
-            r.onEmote(ev(i % 3, kWave, 1000 + i * 200, 0, 0, (uint32_t)i * 31), p, ds);
+            c.onEmote(ev(i % 3, kWave, 1000 + i * 200, 0, 0, (uint32_t)i * 31), {ped(0x500, kCivMale, 3, 0)}, ds, calls);
             reacted += (int)ds.size();
         }
-        check(reacted <= 2, "wave spam (20 in 4 s): the ped reacts at most twice (" + std::to_string(reacted) + ")");
-    }
-
-    // talk: an answer now and then, never from far away
-    {
-        Rules r;
-        std::vector<PedView> p = {ped(0x600, kCivMale, 3, 0), ped(0x601, kCivFemale, 4, 1), ped(0x602, kCivMale, 30, 0)};
+        check(reacted <= 2, "wave spam (20 in 4 s): the ped reacts at most twice (" + n(reacted) + ")");
+        Rules t;
+        std::vector<PedView> tp = {ped(0x600, kCivMale, 3, 0), ped(0x601, kCivFemale, 4, 1), ped(0x602, kCivMale, 30, 0)};
         int answers = 0, far = 0;
         for (int i = 0; i < 40; ++i)
         {
             Decision d;
-            if (r.talkTick(0, 0, 0, mix((uint32_t)i, 0), 1000 + i * 4000, p, d))
-                ++answers, far += d.ped == 0x602, check(d.reaction == rTalkBack, "talk answer is a talk-back");
+            if (t.talkTick(0, 0, 0, mix((uint32_t)i, 0), 1000 + i * 4000, tp, d))
+                ++answers, far += d.ped == 0x602;
         }
-        check(answers >= 4 && answers <= 30 && far == 0, "talk: " + std::to_string(answers) + " answers in 40 ticks, none from 30 m");
+        check(answers >= 4 && answers <= 30 && far == 0, "talk: " + n(answers) + " answers in 40 ticks, none from 30 m");
     }
 
-    // the same event and peds give the same decisions (every owner game is deterministic)
+    // ---- the same event and peds give the same decisions (every owner game is deterministic) ----
     {
         Rules a, b;
         std::vector<Decision> da, db;
-        a.onEmote(ev(0, kCheer, 1000, 0, 0, 4242), crowd, da);
-        b.onEmote(ev(0, kCheer, 1000, 0, 0, 4242), crowd, db);
-        bool same = da.size() == db.size();
+        Calls ca, cb;
+        a.onEmote(ev(0, kDance, 1000, 0, 0, 4242), crowd, da, ca, 2);
+        b.onEmote(ev(0, kDance, 1000, 0, 0, 4242), crowd, db, cb, 2);
+        bool same = da.size() == db.size() && !da.empty();
         for (size_t i = 0; same && i < da.size(); ++i)
             same = da[i].ped == db[i].ped && da[i].reaction == db[i].reaction && da[i].variant == db[i].variant;
         check(same, "deterministic");

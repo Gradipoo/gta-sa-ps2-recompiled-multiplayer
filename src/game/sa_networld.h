@@ -48,9 +48,12 @@ namespace gtasa::networld
     constexpr size_t kMaxRecs = 64;
 
     // [sa] Emotes (sa_emotes.h): this game's copy of another game's person, by the owner and the id it shares it by (its script
-    // handle here, 0: none); and whether a ped entity is a copy. Game thread.
+    // handle here, 0: none); whether a ped entity is a copy; which person a copy's handle is; and a hold: a copy the shared
+    // world stops moving (its health still goes both ways) while the emotes mod has it fight here. Game thread.
     uint32_t copyHandle(int owner, uint16_t id);
     bool isCopy(uint32_t ent);
+    bool copyKey(uint32_t handle, int &owner, uint16_t &id);
+    void setHold(int owner, uint16_t id, bool on);
 
     void install(); // main thread, after trainer::install
 

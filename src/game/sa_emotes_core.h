@@ -1,9 +1,10 @@
 // [sa] Emotes NPCs react to, the part without the game (header-only; tests/emotes/check.cpp, python3 tools/emotes_check.py).
 //
-// The wire format of the co-op message type 13 (sa_net.cpp), the emote table, and the rules a ped's owner uses to pick its
-// reaction: per ped, from the emote, the ped's kind, the distance, and how many different CJs did the same kind of thing near
-// it lately (stacking and escalation). The game side (animations, speech, tasks, the menu) is sa_emotes.cpp; the design and
-// why the owner decides: docs/mods/emotes.md.
+// The wire format of the co-op message type 13 (sa_net.cpp), the emote and move tables, the beat, the crew slots, the dance
+// challenge's moves and verdict, the gang war's targets and weapons, and the rules a ped's owner uses to pick its reaction:
+// per ped, from the emote, the ped's kind, the distance, and how many different CJs did the same kind of thing near it lately.
+// The game side (animations, speech, tasks, the menu) is sa_emotes.cpp; the design and why the owner decides:
+// docs/mods/emotes.md.
 #pragma once
 
 #include <algorithm>
@@ -23,16 +24,23 @@ namespace gtasa::emotes
     enum Emote : uint8_t
     {
         kNone = 0,
-        kDance = 1,
+        kDance = 1, // freestyle: a loop the move stick drives (see Move), not a one-shot
         kSurrender = 2,
         kWave = 3,
-        kTaunt = 4,
+        kTaunt = 4, // the flip-off
         kPointLaugh = 5,
         kFakePunch = 6,
         kCheer = 7,
         kEmoteCount = 8,
         kTalk = 9, // not in the menu: the talk toggle (its own key)
+        // crew emotes (two or more CJs: invite, join, lock)
+        kRaise = 10,    // Raise 'em up: a huddle, arms (and guns) up, then a step forward together
+        kCrewLine = 11, // a V behind the starter, everyone on the starter's moves
+        kHype = 12,     // Hype buddies: shoulder to shoulder, bob and pump a fist
+        kHandshake = 13,
+        kCrewEnd = 14,
     };
+    inline bool isCrew(int e) { return e >= kRaise && e < kCrewEnd; }
 
     struct Anim
     {
@@ -47,7 +55,7 @@ namespace gtasa::emotes
         constexpr int kInsultMale = 110, kInsultFemale = 111, kArrest = 13, kChaseFoot = 43, kCriminalPlead = 69, kCarSingalong = 41;
         constexpr int kAgreeBad = 161, kAgreeGood = 162, kAnsNo = 163, kDismiss = 164, kGreetFem = 165, kGreetMale = 166;
         constexpr int kQuestion = 169, kStateBad = 170, kStateGood = 171, kRunFromFight = 178, kShocked = 181, kSurrounded = 207;
-        constexpr int kDriveThroughTaunt = 254, kBoxingCheer = 321, kPainPanic = 347;
+        constexpr int kGangbang = 252, kDriveThroughTaunt = 254, kGloat = 258, kBoxingCheer = 321, kPainPanic = 347;
     }
 
     struct EmoteDef
@@ -65,10 +73,10 @@ namespace gtasa::emotes
     {
         static const EmoteDef k[] = {
             {"-", {}, false, 0, -1, -1, false, false},
-            {"Dance", {{"dnce_M_a", "DANCING"}, {"dnce_M_b", "DANCING"}, {"dnce_M_d", "DANCING"}, {"DAN_Loop_A", "DANCING"}}, true, 6000, -1, say::kCarSingalong, true, false},
+            {"Dance", {{"dance_loop", "DANCING"}}, true, 0, -1, say::kCarSingalong, true, false},
             {"Surrender", {{"handsup", "ped"}}, false, 4000, say::kCriminalPlead, -1, false, false},
             {"Wave", {{"wave_loop", "ON_LOOKERS"}}, true, 2600, say::kHiMale, say::kHiMale, true, false},
-            {"Taunt", {{"riot_fuku", "RIOT"}, {"fucku", "ped"}, {"riot_challenge", "RIOT"}}, false, 2500, say::kInsultMale, say::kDriveThroughTaunt, true, true},
+            {"Flip off", {{"riot_fuku", "RIOT"}, {"fucku", "ped"}}, false, 2500, say::kInsultMale, say::kDriveThroughTaunt, true, true},
             {"Point and laugh", {{"point_loop", "ON_LOOKERS"}, {"Laugh_01", "RAPPING"}}, false, 2600, say::kInsultMale, say::kInsultMale, true, true},
             {"Fake punch", {{"FightA_1", "ped"}}, false, 900, say::kFight, -1, false, true},
             {"Cheer", {{"riot_chant", "RIOT"}, {"riot_shout", "RIOT"}, {"Pointup_shout", "ON_LOOKERS"}}, false, 3000, say::kBoxingCheer, say::kBoxingCheer, true, false},
@@ -82,6 +90,11 @@ namespace gtasa::emotes
             ++n;
         return std::max(1, n);
     }
+    inline const char *crewName(int e)
+    {
+        static const char *const k[] = {"Raise 'em up", "Crew line", "Hype buddies", "Handshake"};
+        return isCrew(e) ? k[e - kRaise] : "-";
+    }
     // the talk gestures: the gang-talk partial (upper-body) animations, played as a secondary task over walking
     constexpr Anim kTalkAnims[] = {{"prtial_gngtlkA", "GANGS"}, {"prtial_gngtlkB", "GANGS"}, {"prtial_gngtlkC", "GANGS"}, {"prtial_gngtlkD", "GANGS"},
                                    {"prtial_gngtlkE", "GANGS"}, {"prtial_gngtlkF", "GANGS"}, {"prtial_gngtlkG", "GANGS"}, {"prtial_gngtlkH", "GANGS"}};
@@ -90,35 +103,163 @@ namespace gtasa::emotes
     constexpr int kTalkLineCount = 7;
     constexpr int kTalkGestureMs = 3200, kTalkLineMs = 3600;
 
+    // ---- the dance: moves and the beat -------------------------------------------------------------------------------------
+    // The move stick picks the move while dancing (released: the groove); the emote key again claps. The four directions are
+    // the steps of the game's own dance minigame (DANCING block).
+    enum Move : uint8_t { mGroove = 0, mUp = 1, mDown = 2, mLeft = 3, mRight = 4, mClap = 5, mMoveCount = 6 };
+    constexpr Anim kGrooves[] = {{"dnce_M_a", "DANCING"}, {"dnce_M_b", "DANCING"}, {"dnce_M_c", "DANCING"},
+                                 {"dnce_M_d", "DANCING"}, {"dnce_M_e", "DANCING"}, {"dance_loop", "DANCING"}};
+    constexpr int kGrooveCount = 6;
+    inline Anim moveAnim(int move, int who)
+    {
+        switch (move)
+        {
+        case mUp: return {"DAN_Up_A", "DANCING"};
+        case mDown: return {"DAN_Down_A", "DANCING"};
+        case mLeft: return {"DAN_Left_A", "DANCING"};
+        case mRight: return {"DAN_Right_A", "DANCING"};
+        case mClap: return {"bd_clap", "DANCING"};
+        default: return kGrooves[(unsigned)who % kGrooveCount];
+        }
+    }
+    inline const char *moveArrow(int move)
+    {
+        static const char *const k[] = {"o", "^", "v", "<", ">", "*"};
+        return move >= 0 && move < mMoveCount ? k[move] : "?";
+    }
+    // the stick (the pad's left stick, -128..127; y negative is up) as a move: past half, the nearer axis
+    inline Move stickMove(int sx, int sy)
+    {
+        if (std::abs(sx) < 64 && std::abs(sy) < 64)
+            return mGroove;
+        if (std::abs(sx) > std::abs(sy))
+            return sx < 0 ? mLeft : mRight;
+        return sy < 0 ? mUp : mDown;
+    }
+    constexpr int kBeatMs = 600;            // 100 beats a minute
+    constexpr float kRangeBeatLock = 10.0f; // a CJ who starts dancing this near a dancer joins their beat
+    // the beat number at `now` for a beat that started at `anchor` (all in this game's ms), and when the next one falls
+    inline int64_t beatAt(int64_t anchor, int64_t now) { return now < anchor ? -1 - (anchor - now - 1) / kBeatMs : (now - anchor) / kBeatMs; }
+    inline int64_t nextBeatMs(int64_t anchor, int64_t now) { return anchor + (beatAt(anchor, now) + 1) * kBeatMs; }
+    // how far `t` is from the nearest beat (signed ms; negative: early)
+    inline int offBeatMs(int64_t anchor, int64_t t)
+    {
+        const int64_t b = beatAt(anchor, t), a = anchor + b * kBeatMs, n = a + kBeatMs;
+        return (int)(t - a <= n - t ? t - a : t - n);
+    }
+
+    // ---- crew emotes: who stands where -------------------------------------------------------------------------------------
+    constexpr int kCrewMax = 10;
+    constexpr int kCrewInviteMs = 5000, kCrewStartDelayMs = 600, kCrewSilenceMs = 3000, kCrewDropMs = 2000;
+    constexpr int kCrewLineBeats = 16; // 8 counts of two beats
+    struct CrewSpec
+    {
+        int minPlayers, maxPlayers;
+        float range;   // invitees this near the starter
+        float leaveAt; // a member this far from their slot has left
+        bool pair;
+    };
+    inline CrewSpec crewSpec(int e)
+    {
+        switch (e)
+        {
+        case kRaise: return {2, 10, 6.0f, 10.0f, false};
+        case kCrewLine: return {2, 6, 8.0f, 10.0f, false};
+        case kHype: return {2, 2, 2.5f, 3.0f, true};
+        case kHandshake: return {2, 2, 2.5f, 3.0f, true};
+        default: return {2, 2, 0.0f, 0.0f, true};
+        }
+    }
+    // A member's slot, in the starter's frame (metres to the right, metres forward), and the heading to face (degrees added to
+    // the starter's). Slot 0 is the starter.
+    struct Slot
+    {
+        float right, forward, turn;
+    };
+    inline Slot crewSlot(int e, int index, int count)
+    {
+        if (index <= 0)
+            return {0, 0, 0};
+        switch (e)
+        {
+        case kRaise:
+        {
+            // a ring of radius 1.2 around a point 1.2 m ahead of the starter, everyone facing in; the starter closes it
+            const float a = 3.14159265f * (1.5f + 2.0f * (float)index / (float)std::max(2, count)); // the starter sits at 270° (behind the middle)
+            return {1.2f * std::cos(a), 1.2f + 1.2f * std::sin(a), 0.0f};
+        }
+        case kCrewLine:
+        {
+            const int row = (index + 1) / 2;
+            const float side = (index % 2) ? -1.0f : 1.0f;
+            return {side * 1.5f * (float)row, -1.5f * (float)row, 0.0f};
+        }
+        case kHype: return {0.6f, 0.0f, 0.0f};
+        case kHandshake: return {0.0f, 1.0f, 180.0f};
+        default: return {0, 0, 0};
+        }
+    }
+
+    // ---- dance challenges with people: call and response ---------------------------------------------------------------
+    constexpr int kChallengeRounds = 3;
+    constexpr int kHitWindowMs = 150; // a copied move counts this near its beat
+    constexpr float kRangeChallenge = 4.0f;
+    constexpr int kChallengeFaceMs = 2000; // dance facing someone this long: the challenge prompt
+    constexpr int kFanMs = 60000, kMaxFans = 3;
+    inline int challengeLen(int round) { return 4 + round; } // 4, 5, 6 moves
+    inline int challengeTotal()
+    {
+        int n = 0;
+        for (int r = 0; r < kChallengeRounds; ++r)
+            n += challengeLen(r);
+        return n;
+    }
+    // the person's i-th move of a round: one of the four steps, from the owner's seed
+    inline Move challengeMove(uint32_t seed, int round, int i);
+    // beats of one round: the person's moves, then as many for the CJ, then one beat of rest
+    inline int roundBeats(int round) { return 2 * challengeLen(round) + 1; }
+    inline int roundStartBeat(int round)
+    {
+        int b = 2; // two beats to get ready
+        for (int r = 0; r < round; ++r)
+            b += roundBeats(r);
+        return b;
+    }
+    inline int challengeBeats() { return roundStartBeat(kChallengeRounds); }
+    // the CJ wins with 60 % of the moves copied on the beat
+    inline bool challengeWon(int score) { return score * 10 >= challengeTotal() * 6; }
+
     // ---- the reactions ---------------------------------------------------------------------------------------------------
     enum Reaction : uint8_t
     {
         rNone = 0,
         rGlance,    // turn and look
-        rWatch,     // stop, turn, watch for a while
+        rWatch,     // stop, turn, watch for a while (a cop: a few seconds, then walks on)
         rRate,      // watch and rate the dancing (DANCE_IMPR_*)
-        rCheer,     // cheer along
-        rJoinDance, // dance along
+        rCheer,     // cheer along (a gang member: gang talk and a cheer)
+        rJoinDance, // dance along (variant: the groove)
         rFilm,      // hold up a camera at the player
         rGather,    // walk over to the crowd, then cheer (the owner moves it)
         rLaugh,     // point and laugh
         rInsult,    // insult back
         rFlee,      // run off (the owner moves it)
         rAngry,     // a gang member squares up
-        rBrawl,     // attacks the player (the owner moves it)
+        rBrawl,     // a fistfight with the CJ (the owner moves it)
         rCopWarn,   // a cop warns
         rCopChase,  // a cop gives chase: the player gets a wanted level (the player's own game)
         rCopArrest, // a cop orders a surrendering CJ down
         rFlinch,    // dodges a fake punch
         rWaveBack,  // waves back
         rTalkBack,  // turns, gestures and answers
-        rDanceOff,  // a dance-off: steps up to the dancing CJ and dances back (variant: the round)
-        rDanceWin,  // the dance-off is over and the ped won: laughs at the CJ's moves
-        rDanceLose, // the dance-off is over and the CJ won: the ped gives it up (a gang member is sore about it)
-        rGangWar,   // a gang war: the whole group goes for the CJs who flipped them off (the owner moves them)
+        rRefuse,    // turns down a dance challenge (a wave-off)
+        rRing,      // stands in the ring of a dance challenge (variant: 0 the CJ's side, 1 the person's)
+        rGloat,     // won a dance challenge: gloats at the CJ
+        rFan,       // lost a dance challenge: sore for a moment, then the CJ's fan (follows them for a minute)
+        rShocked,   // Raise 'em up with guns: shocked
+        rChant,     // a Grove member joins a Raise 'em up chant
         rReactionCount
     };
-    inline bool movesPed(Reaction r) { return r == rGather || r == rFlee || r == rBrawl || r == rGangWar; }
+    inline bool movesPed(Reaction r) { return r == rGather || r == rFlee || r == rBrawl || r == rFan; }
     inline int reactionMs(Reaction r)
     {
         switch (r)
@@ -128,28 +269,37 @@ namespace gtasa::emotes
         case rCheer: case rJoinDance: case rFilm: case rGather: return 8000;
         case rFlee: return 12000;
         case rBrawl: return 20000;
-        case rGangWar: return 30000;
-        case rDanceOff: return 7000;
-        case rDanceWin: case rDanceLose: return 4000;
+        case rRing: return 30000; // let go by the challenge's end
+        case rFan: return kFanMs;
+        case rGloat: return 4000;
         case rTalkBack: return 3500;
         case rFlinch: return 1500;
+        case rChant: return 6000;
         default: return 3500;
         }
     }
 
     // the ped's kind, from its ped type (CPed +0x5D8) and model
-    enum Kind : uint8_t { kCivMale = 0, kCivFemale = 1, kGang = 2, kCop = 3, kOther = 4 };
+    enum Kind : uint8_t { kCivMale = 0, kCivFemale = 1, kGang = 2, kCop = 3, kOther = 4, kBum = 5 };
+    constexpr int kGrove = 8; // the Grove Street Families' ped type (GANG2)
     inline Kind kindOf(int pedType, int model)
     {
         if (pedType == 6 || (model >= 280 && model <= 288))
             return kCop;
         if (pedType >= 7 && pedType <= 16)
             return kGang;
+        if (pedType == 21)
+            return kBum;
         if (pedType == 5 || pedType == 22)
             return kCivFemale;
-        if (pedType == 4 || pedType == 20 || pedType == 21 || pedType == 17)
+        if (pedType == 4 || pedType == 20)
             return kCivMale;
-        return kOther; // medics, firemen, mission peds: left alone
+        return kOther; // dealers, medics, firemen, mission peds: left alone
+    }
+    inline const char *gangName(int pedType)
+    {
+        static const char *const k[] = {"Ballas", "Grove", "Vagos", "Rifa", "Da Nang", "Mafia", "Triads", "Aztecas", "Gang", "Gang"};
+        return pedType >= 7 && pedType <= 16 ? k[pedType - 7] : "Gang";
     }
 
     // ---- what every game picks the same way --------------------------------------------------------------------------
@@ -159,9 +309,46 @@ namespace gtasa::emotes
         h ^= h >> 16, h *= 0x85EBCA6Bu, h ^= h >> 13, h *= 0xC2B2AE35u, h ^= h >> 16;
         return h;
     }
+    inline Move challengeMove(uint32_t seed, int round, int i) { return (Move)(1 + mix(seed, (uint32_t)(round * 16 + i)) % 4u); }
+    // a person's key on every game: the owner's id and the owner's id for the ped
+    inline uint32_t pedKey(int owner, uint16_t id) { return (uint32_t)owner << 16 | id; }
+
+    // ---- the host's settings (every game plays by the host's) ----------------------------------------------------------
+    struct Config
+    {
+        bool dance = true, crew = true, challenges = true;
+        int gangWar = 2;    // 0 off, 1 brawls only, 2 wars
+        int gunChance = 35; // % of wars the gang has guns
+        bool biggerWar = false, fansFight = true;
+        int crowd = 2; // 0 off, 1 small, 2 rowdy
+        int crowdMax() const { return crowd <= 0 ? 0 : crowd == 1 ? 5 : 12; }
+    };
+
+    // ---- gang wars: who goes after whom, and with what --------------------------------------------------------------------
+    constexpr int kWarMs = 120000, kWarRosterEveryMs = 500, kWarMaxMembers = 24;
+    constexpr float kRangeWarCall = 80.0f;  // members of the gang this near join the war
+    constexpr float kRangeWarFlee = 30.0f;  // bystanders this near run
+    constexpr int kWarGun = 22, kWarGunModel = 346; // the pistol
+    inline bool warGuns(uint32_t seed, int chance) { return (int)(mix(seed, 0x6A11u) % 100u) < chance; }
+    // Spread the members evenly over the CJs in the war, the same on every game: members in (seed, key) order take the CJs in
+    // turn. `players` is sorted; returns the player for each member, in the members' order.
+    inline std::vector<int> warTargets(uint32_t seed, const std::vector<uint32_t> &members, const std::vector<int> &players)
+    {
+        std::vector<int> out(members.size(), -1);
+        if (players.empty())
+            return out;
+        std::vector<std::pair<uint32_t, size_t>> order;
+        for (size_t i = 0; i < members.size(); ++i)
+            order.push_back({mix(seed, members[i]), i});
+        std::sort(order.begin(), order.end());
+        for (size_t k = 0; k < order.size(); ++k)
+            out[order[k].second] = players[(k + seed % players.size()) % players.size()];
+        return out;
+    }
 
     // ---- the wire: the body of a co-op message of type 13 (after its 8-byte header) --------------------------------------
-    enum Sub : uint8_t { kSubEmote = 1, kSubTalk = 2, kSubReact = 3 };
+    // The first byte names the kind; a game that does not know a kind (or gets one of the wrong size) drops it.
+    enum Sub : uint8_t { kSubEmote = 1, kSubTalk = 2, kSubReact = 3, kSubDance = 4, kSubCrew = 5, kSubChallenge = 6, kSubWar = 7, kSubConfig = 8 };
 #pragma pack(push, 1)
     struct EmoteMsg
     {
@@ -188,8 +375,66 @@ namespace gtasa::emotes
         uint8_t count, reserved[2];
         uint32_t seq;
     };
+    // the dancer's game: a dance starts, its move changes (on a beat), it stops; again every second while it lasts
+    struct DanceMsg
+    {
+        uint8_t sub;   // kSubDance
+        uint8_t on, move, crewLead; // crewLead: the starter of the Crew line this dancer leads (+1; 0: none)
+        uint32_t seq;
+        uint32_t sinceAnchor; // ms from the beat's start to the sending (as int32: negative for a beat that starts soon)
+        uint32_t danceNo;     // the dancer's dance count (the people pick once per dance)
+    };
+    enum CrewKind : uint8_t { cInvite = 1, cJoin = 2, cStart = 3, cLeave = 4, cState = 5, cEnd = 6, cTight = 7 };
+    struct CrewMsg
+    {
+        uint8_t sub; // kSubCrew
+        uint8_t kind, emote, starter;
+        uint32_t seq;
+        uint32_t crewId;   // the starter's (starter << 24 | count)
+        uint8_t count, leader, armed, reserved;
+        uint8_t roster[kCrewMax]; // players, slot order (255: free)
+        uint16_t delayMs;
+        float x, y, z, heading; // the starter's spot and heading (degrees)
+    };
+    enum ChallengeKind : uint8_t { hAsk = 1, hAnswer = 2, hStart = 3, hScore = 4, hResult = 5, hTagIn = 6, hDancer = 7 };
+    struct ChallengeMsg
+    {
+        uint8_t sub; // kSubChallenge
+        uint8_t kind, owner, dancer;
+        uint32_t seq;
+        uint16_t ped;      // the owner's id for the person
+        uint8_t round, value; // hAnswer: 1 accept; hScore: the round's score; hResult: 1 the CJ won
+        uint32_t seed;
+        uint32_t sinceStart; // hStart, hDancer: ms from the challenge's beat 0 to the sending
+    };
+    enum WarKind : uint8_t { wStart = 1, wRoster = 2, wEnd = 3, wDown = 4, wCops = 5 };
+    struct WarHead
+    {
+        uint8_t sub; // kSubWar
+        uint8_t kind, gang, guns;
+        uint32_t seq;
+        uint32_t warId; // owner << 24 | the owner's war count
+        uint32_t seed;
+        uint8_t owner, count, scoreCj, scoreGang;
+    };
+    struct WarRec
+    {
+        uint16_t ped;
+        uint8_t target; // a player (255: none)
+        uint8_t flags;  // 1 still in, 2 a fan (fights with `target`), 4 the gang's reinforcement
+    };
+    struct ConfigMsg
+    {
+        uint8_t sub; // kSubConfig
+        uint8_t dance, crew, challenges;
+        uint32_t seq;
+        uint8_t gangWar, gunChance, biggerWar, fansFight, crowd, reserved[3];
+    };
 #pragma pack(pop)
     static_assert(sizeof(EmoteMsg) == 28 && sizeof(TalkMsg) == 8 && sizeof(ReactRec) == 6 && sizeof(ReactHead) == 8, "wire sizes");
+    static_assert(sizeof(DanceMsg) == 16 && sizeof(CrewMsg) == 44 && sizeof(ChallengeMsg) == 20 && sizeof(WarHead) == 20 && sizeof(WarRec) == 4 &&
+                      sizeof(ConfigMsg) == 16,
+                  "wire sizes");
     constexpr int kMaxReactPerMsg = 12;
 
     // ---- the owner's rules -----------------------------------------------------------------------------------------------
@@ -198,7 +443,7 @@ namespace gtasa::emotes
     {
         int player = -1;
         Emote emote = kNone;
-        bool inCar = false;
+        bool inCar = false, armed = false; // armed: Raise 'em up with a gun out
         float x = 0, y = 0, z = 0, heading = 0;
         uint32_t seed = 0;
         int64_t ms = 0;
@@ -220,6 +465,16 @@ namespace gtasa::emotes
         uint8_t variant = 0;
         bool escalation = false; // a brawl or a chase: goes through even when the ped reacted a moment ago
     };
+    // what the rules ask the game for besides reactions
+    struct Calls
+    {
+        bool war = false;          // start a gang war (this game owns the group)
+        int warGang = -1;
+        std::vector<int> warPlayers; // the CJs who flipped them off (sorted)
+        std::vector<uint16_t> warGroup;
+        uint16_t challengePed = 0; // a rival gang member challenges a dancer (0: none)
+        int challengePlayer = -1;
+    };
 
     constexpr float kRangeCrowd = 20.0f;   // dance, cheer: people this near take notice
     constexpr float kRangeWave = 15.0f;
@@ -228,23 +483,31 @@ namespace gtasa::emotes
     constexpr float kRangeCop = 20.0f;
     constexpr float kRangeTalk = 6.0f;
     constexpr int kStackMs = 8000;         // emotes this recent count for the stack
-    constexpr int kHeatMs = 15000;         // provocations this recent count for a ped's heat
+    constexpr int kHeatMs = 20000;         // flip-offs this recent count for a group's (or a ped's) heat
+    constexpr int kGroupEmoteMs = 4000;    // two CJs flipping off the same group this close together: war at once
     constexpr int kCopMemoryMs = 30000;    // a second provocation in front of a cop this soon: chase
     constexpr int kPedCooldownMs = 2500;
-    constexpr int kBrawlDistinct = 3, kBrawlTotal = 4; // provokers / provocations at one gang member that start a brawl
-    constexpr int kBrawlHelpers = 2;                   // more of his gang that join in
-    constexpr float kRangeDuel = 5.0f;     // a dance-off: a ped this near a dancing CJ may challenge them
-    constexpr int kDuelRounds = 3;         // the CJ's dances after the challenge; then the verdict
-    constexpr int kDuelTimeoutMs = 10000;  // a CJ who stops dancing this long has lost (the ped walks off laughing)
-    constexpr float kRangeGroup = 12.0f;   // a gang group: members of one gang this near the CJ who flips them off
-    constexpr int kWarGroup = 3;           // members it takes to be a group
-    constexpr int kWarDistinct = 2, kWarTotal = 3; // CJs / taunts at one group within kHeatMs that start a gang war
-    constexpr float kRangeWar = 25.0f;     // the gang's members this near join the war
-    constexpr int kWarMax = 8;
+    constexpr float kRangeGroupFront = 15.0f; // a gang group: in a 60° cone in front of the CJ, this near
+    constexpr float kRangeGroupClose = 3.0f; // a gang member this close counts as in front (he is in your face: a fistfight)
+    constexpr float kRangeGroupSpread = 6.0f; // ... members of one gang this near the nearest one
+    constexpr int kGroupMin = 2;
+    constexpr float kRangeDanceFace = 5.0f; // dancing in a rival group's face ...
+    constexpr int kDanceFaceMs = 10000;     // ... this long: one step of heat
 
     inline float dist2(float ax, float ay, float bx, float by) { return (ax - bx) * (ax - bx) + (ay - by) * (ay - by); }
     inline bool provoke(Emote e) { return e == kTaunt || e == kPointLaugh || e == kFakePunch; }
     inline int family(Emote e) { return provoke(e) ? 100 : (int)e; } // the stack counts the same family
+    // (x, y) lies in the 60° cone in front of a CJ at (ex, ey) facing `heading` (radians), within `range`
+    inline bool inFront(float ex, float ey, float heading, float x, float y, float range, float halfDeg = 30.0f)
+    {
+        const float d2 = dist2(x, y, ex, ey);
+        if (d2 > range * range)
+            return false;
+        if (d2 < 0.25f)
+            return true;
+        const float d = std::sqrt(d2), c = ((x - ex) * std::cos(heading) + (y - ey) * std::sin(heading)) / d;
+        return c >= std::cos(halfDeg * 0.0174533f);
+    }
 
     // The owner's memory: recent emotes (everyone's) and, per ped, its heat and the cops' warnings.
     class Rules
@@ -253,12 +516,15 @@ namespace gtasa::emotes
         struct PedMem
         {
             int64_t lastMs = -100000;          // last reaction
-            std::deque<std::pair<int, int64_t>> provokes; // (player, ms)
+            std::deque<std::pair<int, int64_t>> flips; // (player, ms) flip-offs at it (or its group)
             int64_t copWarned[kMaxPlayers] = {}; // ms of the last warning to a player (0: none)
-            bool brawling = false;
+            bool busy = false;                 // brawling, at war, in a challenge, a fan: the ordinary reactions skip it
+            bool brawling = false;             // busy with a fistfight (its group can still be flipped off up to a war)
         };
 
-        void clear() { events_.clear(), peds_.clear(), duels_.clear(), gangProv_.clear(); }
+        Config cfg;
+
+        void clear() { events_.clear(), peds_.clear(), face_.clear(); }
         const std::deque<Event> &events() const { return events_; }
         PedMem *mem(uint16_t ped)
         {
@@ -266,33 +532,60 @@ namespace gtasa::emotes
             return it == peds_.end() ? nullptr : &it->second;
         }
         size_t pedCount() const { return peds_.size(); }
+        void setBusy(uint16_t ped, bool on, int64_t now)
+        {
+            PedMem &m = peds_[ped];
+            m.busy = on, m.lastMs = now;
+            if (!on)
+                m.brawling = false;
+        }
+        bool busy(uint16_t ped) const
+        {
+            auto it = peds_.find(ped);
+            return it != peds_.end() && it->second.busy;
+        }
+        // busy with something other than a fistfight (a war, a challenge, a fan)
+        bool engaged(uint16_t ped) const
+        {
+            auto it = peds_.find(ped);
+            return it != peds_.end() && it->second.busy && !it->second.brawling;
+        }
 
-        // distinct players who did this emote's family within `range` of (x, y) in the last kStackMs (incl. ones on foot only
-        // for full-body emotes)
+        // distinct players who did this emote's family within `range` of (x, y) in the last kStackMs
         int stackAt(Emote e, float x, float y, float range, int64_t now) const
         {
             uint16_t seen = 0;
             for (const Event &ev : events_)
                 if (now - ev.ms <= kStackMs && family(ev.emote) == family(e) && dist2(ev.x, ev.y, x, y) <= range * range && ev.player >= 0 && ev.player < 16)
                     seen |= (uint16_t)(1u << ev.player);
-            int n = 0;
-            for (; seen; seen &= (uint16_t)(seen - 1))
-                ++n;
-            return n;
+            return popcount(seen);
         }
 
         // A new emote: remember it, and decide the reactions of this game's own peds `peds` (any order). The results are what
-        // this game plays on its peds and sends to the others.
-        void onEmote(const Event &ev, const std::vector<PedView> &peds, std::vector<Decision> &out)
+        // this game plays on its peds and sends to the others; `calls`: a war to start, a challenge a person makes.
+        // `dancers`: how many CJs dance near (ev.x, ev.y) now (for a dance).
+        int lastHeat = 0, lastHeatGroup = 0; // the last flip-off at a group: its step, the group's size, the CJs in it (status, tests)
+        uint32_t lastHeatWho = 0;
+        void onEmote(const Event &ev, const std::vector<PedView> &peds, std::vector<Decision> &out, Calls &calls, int dancers = 1)
         {
             out.clear();
+            calls = Calls{};
             events_.push_back(ev);
             while (!events_.empty() && (ev.ms - events_.front().ms > kHeatMs || events_.size() > 256))
                 events_.pop_front();
             prune(ev.ms);
-            if (ev.emote == kNone || ev.emote == kTalk || ev.emote >= kEmoteCount)
+            if (ev.emote == kNone || ev.emote == kTalk || (ev.emote >= kEmoteCount && ev.emote != kRaise && ev.emote != kCrewLine))
                 return;
-            const int stack = stackAt(ev.emote, ev.x, ev.y, kRangeCrowd, ev.ms);
+            const int stack = ev.emote == kDance ? std::max(dancers, 1) : stackAt(ev.emote, ev.x, ev.y, kRangeCrowd, ev.ms);
+            // nearest first: the crowd cap keeps the nearest
+            std::vector<size_t> order(peds.size());
+            for (size_t i = 0; i < order.size(); ++i)
+                order[i] = i;
+            std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return dist2(peds[a].x, peds[a].y, ev.x, ev.y) < dist2(peds[b].x, peds[b].y, ev.x, ev.y); });
+            std::vector<uint16_t> taken;
+            // a flip-off (or Raise 'em up with guns) at a gang group in front: the group's heat, up to a war
+            if ((ev.emote == kTaunt || (ev.emote == kRaise && ev.armed)) && !ev.inCar)
+                groupHeat(ev, peds, out, calls, taken);
             // the target of a provocation: the nearest ped in front (else the nearest) within range
             int target = -1;
             if (provoke(ev.emote))
@@ -315,69 +608,49 @@ namespace gtasa::emotes
                         best = score, target = (int)i;
                 }
             }
-            // the events of their own first: a dance-off, a gang war (the peds in them sit out the ordinary reactions)
-            std::vector<uint16_t> taken;
-            if (ev.emote == kDance && !ev.inCar)
-                danceOff(ev, peds, stack, out, taken);
-            if (ev.emote == kTaunt && !ev.inCar && target >= 0 && peds[(size_t)target].kind == kGang)
-                gangWar(ev, peds, peds[(size_t)target].gang, out, taken);
-            int brawlGang = -1;
-            uint16_t brawlPed = 0;
-            for (size_t i = 0; i < peds.size(); ++i)
+            const int cap = (ev.emote == kDance || ev.emote == kCheer || ev.emote == kCrewLine) ? cfg.crowdMax() : 1000;
+            int crowd = 0;
+            for (size_t i : order)
             {
                 if (std::find(taken.begin(), taken.end(), peds[i].id) != taken.end())
                     continue;
-                Decision d = decide(ev, peds[i], stack, (int)i == target);
+                Decision d = decide(ev, peds[i], stack, (int)i == target, calls);
                 if (d.reaction == rNone)
+                    continue;
+                if (d.reaction != rGlance && cap < 1000 && crowd++ >= cap)
                     continue;
                 if (d.reaction == rRate || d.reaction == rCopArrest)
                     d.variant = (uint8_t)std::min(stack, 3); // how good the dancing looks / how many have their hands up
-                if (d.reaction == rBrawl)
-                    brawlGang = peds[i].gang, brawlPed = peds[i].id;
                 out.push_back(d);
             }
-            // his homies join the brawl
-            if (brawlGang >= 0)
+        }
+
+        // Dancing in a rival gang group's face: called now and then for a CJ who dances; kDanceFaceMs in front of one counts
+        // as a flip-off (one step of the group's heat).
+        void danceFace(const Event &ev, const std::vector<PedView> &peds, std::vector<Decision> &out, Calls &calls)
+        {
+            out.clear();
+            calls = Calls{};
+            if (ev.player < 0 || ev.player >= kMaxPlayers)
+                return;
+            bool facing = false;
+            for (const PedView &p : peds)
+                facing |= p.kind == kGang && p.gang != kGrove && !engaged(p.id) && inFront(ev.x, ev.y, ev.heading, p.x, p.y, kRangeDanceFace, 45.0f);
+            int64_t &since = face_[ev.player];
+            if (!facing)
             {
-                int helpers = 0;
-                const PedView *bp = nullptr;
-                for (const PedView &p : peds)
-                    if (p.id == brawlPed)
-                        bp = &p;
-                for (const PedView &p : peds)
-                {
-                    if (helpers >= kBrawlHelpers || !bp || p.id == brawlPed || p.kind != kGang || p.gang != brawlGang || dist2(p.x, p.y, bp->x, bp->y) > 15.0f * 15.0f)
-                        continue;
-                    PedMem &m = peds_[p.id];
-                    if (m.brawling)
-                        continue;
-                    auto it = std::find_if(out.begin(), out.end(), [&](const Decision &d) { return d.ped == p.id; });
-                    Decision d{p.id, rBrawl, ev.player, 0, true};
-                    if (it != out.end())
-                        *it = d;
-                    else
-                        out.push_back(d);
-                    m.brawling = true, m.lastMs = ev.ms;
-                    ++helpers;
-                }
+                since = 0;
+                return;
             }
-        }
-
-        // the dance-off a player is in (the challenger's id, the rounds danced), for the status; false: none
-        bool duelOf(int player, uint16_t &ped, int &rounds) const
-        {
-            auto it = duels_.find(player);
-            if (it == duels_.end())
-                return false;
-            ped = it->second.ped, rounds = it->second.rounds;
-            return true;
-        }
-
-        // A reaction ended (the game side lets the ped go): it can brawl again later.
-        void ended(uint16_t ped)
-        {
-            if (PedMem *m = mem(ped))
-                m->brawling = false;
+            if (!since)
+                since = ev.ms;
+            if (ev.ms - since < kDanceFaceMs)
+                return;
+            since = 0;
+            Event f = ev;
+            f.emote = kTaunt;
+            std::vector<uint16_t> taken;
+            groupHeat(f, peds, out, calls, taken);
         }
 
         // Talk: while a player talks, every few seconds one of this game's peds near them may answer.
@@ -391,7 +664,7 @@ namespace gtasa::emotes
                 if (p.kind == kOther || d2 > bestD)
                     continue;
                 auto it = peds_.find(p.id);
-                if (it != peds_.end() && (now - it->second.lastMs < 6000 || it->second.brawling))
+                if (it != peds_.end() && (now - it->second.lastMs < 6000 || it->second.busy))
                     continue;
                 best = &p, bestD = d2;
             }
@@ -407,22 +680,122 @@ namespace gtasa::emotes
             return true;
         }
 
+        // A dance challenge asked of a person: accepted? (bums always, Grove 90 %, rival gangs 70 %, civilians 40 %, cops never)
+        static bool accepts(Kind k, int gang, uint32_t seed, uint16_t id)
+        {
+            const uint32_t r = mix(seed, id ^ 0xACCEu) % 100u;
+            switch (k)
+            {
+            case kBum: return true;
+            case kGang: return r < (gang == kGrove ? 90u : 70u);
+            case kCivMale: case kCivFemale: return r < 40u;
+            default: return false;
+            }
+        }
+
     private:
+        static int popcount(uint32_t v)
+        {
+            int n = 0;
+            for (; v; v &= v - 1)
+                ++n;
+            return n;
+        }
         void prune(int64_t now)
         {
             for (auto it = peds_.begin(); it != peds_.end();)
             {
                 PedMem &m = it->second;
-                while (!m.provokes.empty() && now - m.provokes.front().second > kHeatMs)
-                    m.provokes.pop_front();
-                if (m.provokes.empty() && !m.brawling && now - m.lastMs > 60000)
+                while (!m.flips.empty() && now - m.flips.front().second > kHeatMs)
+                    m.flips.pop_front();
+                if (m.flips.empty() && !m.busy && now - m.lastMs > 60000)
                     it = peds_.erase(it);
                 else
                     ++it;
             }
         }
 
-        Decision decide(const Event &ev, const PedView &p, int stack, bool isTarget)
+        // The gang group in front of the CJ: the nearest gang member on foot in the 60° cone within kRangeGroupFront, and the
+        // members of his gang within kRangeGroupSpread of him. Two or more make a group: each flip-off is a step of its heat
+        // (1: an insult back, 2: a fistfight with the group, 3: war); a second CJ flipping off the same group within
+        // kGroupEmoteMs, or Raise 'em up with guns, starts the war at once.
+        void groupHeat(const Event &ev, const std::vector<PedView> &peds, std::vector<Decision> &out, Calls &calls, std::vector<uint16_t> &taken)
+        {
+            const PedView *lead = nullptr;
+            float best = 1e9f;
+            for (const PedView &p : peds)
+                if (p.kind == kGang && !engaged(p.id) &&
+                    (inFront(ev.x, ev.y, ev.heading, p.x, p.y, kRangeGroupFront) || dist2(p.x, p.y, ev.x, ev.y) <= kRangeGroupClose * kRangeGroupClose))
+                {
+                    const float d2 = dist2(p.x, p.y, ev.x, ev.y);
+                    if (d2 < best)
+                        best = d2, lead = &p;
+                }
+            if (!lead)
+                return;
+            std::vector<const PedView *> group;
+            for (const PedView &p : peds)
+                if (p.kind == kGang && p.gang == lead->gang && !engaged(p.id) && dist2(p.x, p.y, lead->x, lead->y) <= kRangeGroupSpread * kRangeGroupSpread)
+                    group.push_back(&p);
+            if ((int)group.size() < kGroupMin)
+                return; // one: an ordinary provocation (decide())
+            bool together = ev.emote == kRaise;
+            int steps = 0;
+            uint32_t who = 0;
+            for (const PedView *p : group)
+            {
+                PedMem &m = peds_[p->id];
+                for (const auto &f : m.flips)
+                {
+                    if (f.first != ev.player && ev.ms - f.second <= kGroupEmoteMs)
+                        together = true;
+                    if (f.first >= 0 && f.first < 32)
+                        who |= 1u << f.first;
+                }
+                m.flips.push_back({ev.player, ev.ms});
+                steps = std::max(steps, (int)m.flips.size());
+            }
+            if (ev.player >= 0 && ev.player < 32)
+                who |= 1u << ev.player;
+            int level = together ? 3 : std::min(steps, 3);
+            lastHeat = level, lastHeatWho = who, lastHeatGroup = (int)group.size();
+            if (cfg.gangWar <= 0)
+                level = 1;
+            else if (cfg.gangWar == 1)
+                level = std::min(level, 2);
+            for (const PedView *p : group)
+                taken.push_back(p->id);
+            if (level >= 3)
+            {
+                calls.war = true, calls.warGang = lead->gang;
+                for (int i = 0; i < 32; ++i)
+                    if (who & (1u << i))
+                        calls.warPlayers.push_back(i);
+                for (const PedView *p : group)
+                {
+                    calls.warGroup.push_back(p->id);
+                    peds_[p->id].flips.clear();
+                }
+                return;
+            }
+            for (const PedView *p : group)
+            {
+                PedMem &m = peds_[p->id];
+                const uint8_t v = (uint8_t)(mix(ev.seed, p->id) % 8u);
+                if (level == 2)
+                {
+                    m.busy = m.brawling = true, m.lastMs = ev.ms;
+                    out.push_back({p->id, rBrawl, ev.player, v, true});
+                }
+                else
+                {
+                    m.lastMs = ev.ms;
+                    out.push_back({p->id, rInsult, ev.player, v, true});
+                }
+            }
+        }
+
+        Decision decide(const Event &ev, const PedView &p, int stack, bool isTarget, Calls &calls)
         {
             Decision d{p.id, rNone, ev.player, 0, false};
             if (p.kind == kOther)
@@ -433,12 +806,14 @@ namespace gtasa::emotes
             PedMem &m = peds_[p.id];
             const bool cooling = ev.ms - m.lastMs < kPedCooldownMs;
             auto take = [&](Reaction re, bool esc = false) {
-                if ((cooling || m.brawling) && !esc)
+                if ((cooling || m.busy) && !esc)
                     return d;
+                if (m.busy)
+                    return d; // a brawl, a war, a challenge, a fan: busy whatever comes
                 d.reaction = re, d.escalation = esc;
                 m.lastMs = ev.ms;
                 if (re == rBrawl)
-                    m.brawling = true;
+                    m.busy = m.brawling = true;
                 return d;
             };
             const Emote e = ev.emote;
@@ -458,47 +833,69 @@ namespace gtasa::emotes
                 }
                 if (e == kSurrender && dd <= kRangeCop)
                     return take(rCopArrest);
-                if ((e == kDance || e == kCheer) && dd <= kRangeCrowd && r < 25)
+                if ((e == kDance || e == kCrewLine) && dd <= kRangeCrowd && !ev.inCar)
+                    return r < 60 ? take(rWatch) : d; // watch for a bit, then walk on
+                if (e == kCheer && dd <= kRangeCrowd && r < 25)
                     return take(rGlance);
                 return d;
             }
             switch (e)
             {
             case kDance:
+            case kCrewLine:
+            {
+                if (ev.inCar)
+                    return dd < 10.0f && r < 30 ? take(rGlance) : d;
+                if (dd > kRangeCrowd)
+                    return d;
+                const int crew = e == kCrewLine ? stack + 1 : stack; // a crew draws a bigger crowd
+                if (p.kind == kBum)
+                {
+                    d.variant = (uint8_t)((ev.player + 1 + d.variant % 4) % kGrooveCount); // always joins, on another groove
+                    return take(rJoinDance);
+                }
+                if (p.kind == kGang && p.gang == kGrove)
+                    return take(r < 50 ? rJoinDance : rCheer);
+                if (p.kind == kGang)
+                {
+                    // a rival: points and laughs; one close by may step up and challenge the dancer
+                    if (e == kDance && cfg.challenges && dd <= kRangeChallenge + 1.0f && !calls.challengePed && mix(ev.seed, p.id ^ 0xC4A1u) % 4u == 0)
+                    {
+                        calls.challengePed = p.id, calls.challengePlayer = ev.player;
+                        return d;
+                    }
+                    return r < 60 ? take(rLaugh) : take(rGlance);
+                }
+                const uint32_t join = crew >= 3 ? 35u : crew == 2 ? 20u : 10u;
+                if (r < join)
+                    return take(rJoinDance);
+                if (r < join + 12)
+                    return take(rFilm);
+                if (r < join + 40)
+                    return take(crew >= 2 ? rRate : rWatch);
+                if (r < join + 60)
+                    return take(rCheer); // claps along
+                return dd < 15.0f ? take(rGlance) : d;
+            }
             case kCheer:
             {
                 if (dd > kRangeCrowd || ev.inCar)
-                    return e == kDance && ev.inCar && dd < 10.0f && r < 30 ? take(rGlance) : d;
-                if (p.kind == kGang)
-                {
-                    if (e == kDance && stack >= 3)
-                        return take(r < 70 ? rJoinDance : rCheer);
-                    if (e == kDance && stack == 2)
-                        return take(r < 40 ? rJoinDance : rWatch);
-                    return r < 30 ? take(rGlance) : d;
-                }
-                if (stack >= 3)
-                {
-                    if (e == kCheer)
-                        return take(r < 80 ? (dd > 8.0f ? rGather : rCheer) : rFilm);
-                    if (r < 15)
-                        return take(rFilm);
-                    if (r < 60)
-                        return take(dd > 8.0f ? rGather : rCheer);
-                    if (r < 85)
-                        return take(rJoinDance);
-                    return take(rRate);
-                }
-                if (stack == 2)
-                {
-                    if (r < 50)
-                        return take(e == kDance ? rRate : rCheer);
-                    if (r < 70)
-                        return take(e == kDance ? rCheer : rWatch);
                     return d;
-                }
-                return r < (e == kDance ? 40u : 30u) && dd < 15.0f ? take(rGlance) : d;
+                if (p.kind == kGang)
+                    return r < 30 ? take(rGlance) : d;
+                if (stack >= 3)
+                    return take(r < 80 ? (dd > 8.0f ? rGather : rCheer) : rFilm);
+                if (stack == 2)
+                    return r < 50 ? take(rCheer) : r < 70 ? take(rWatch) : d;
+                return r < 30u && dd < 15.0f ? take(rGlance) : d;
             }
+            case kRaise:
+                // a huddle: Grove members near join the chant; with guns out, civilians are shocked and some run
+                if (p.kind == kGang && p.gang == kGrove && dd <= 15.0f)
+                    return take(rChant);
+                if (ev.armed && (p.kind == kCivMale || p.kind == kCivFemale || p.kind == kBum) && dd <= 20.0f)
+                    return take(r < 20 ? rFlee : rShocked);
+                return dd <= 12.0f && r < 40 ? take(rWatch) : d;
             case kWave:
                 if (dd > kRangeWave)
                     return d;
@@ -522,7 +919,7 @@ namespace gtasa::emotes
                 {
                     // everyone close in front flinches; a gang member also counts it
                     if (p.kind == kGang && isTarget)
-                        return provoked(ev, p, m, take, r);
+                        return provoked(ev, m, take, r);
                     return take(rFlinch);
                 }
                 if (dd > range)
@@ -530,7 +927,7 @@ namespace gtasa::emotes
                 if (p.kind == kGang)
                 {
                     if (isTarget)
-                        return provoked(ev, p, m, take, r);
+                        return provoked(ev, m, take, r);
                     return r < 35 ? take(rGlance) : d; // his homies glare
                 }
                 if (!isTarget)
@@ -546,137 +943,22 @@ namespace gtasa::emotes
             }
         }
 
-        template <class Take> Decision provoked(const Event &ev, const PedView &, PedMem &m, Take &take, uint32_t r)
+        // a lone gang member provoked: squares up; a second time within kHeatMs (anyone's): a fistfight
+        template <class Take> Decision provoked(const Event &ev, PedMem &m, Take &take, uint32_t r)
         {
-            m.provokes.push_back({ev.player, ev.ms});
-            uint16_t who = 0;
-            for (const auto &pv : m.provokes)
-                if (pv.first >= 0 && pv.first < 16)
-                    who |= (uint16_t)(1u << pv.first);
-            int distinct = 0;
-            for (; who; who &= (uint16_t)(who - 1))
-                ++distinct;
-            if (!m.brawling && (distinct >= kBrawlDistinct || (int)m.provokes.size() >= kBrawlTotal))
+            m.flips.push_back({ev.player, ev.ms});
+            if (cfg.gangWar >= 1 && m.flips.size() >= 2)
             {
-                m.provokes.clear();
+                m.flips.clear();
                 return take(rBrawl, true);
             }
             if (ev.emote == kFakePunch)
                 return take(r < 60 ? rFlinch : rAngry);
-            return take(rAngry);
-        }
-
-        // ---- the dance-off: a ped steps up to a dancing CJ and dances back, round by round; then the verdict ----
-        struct Duel
-        {
-            uint16_t ped = 0;
-            int rounds = 0;
-            int64_t lastMs = 0;
-        };
-        void danceOff(const Event &ev, const std::vector<PedView> &peds, int stack, std::vector<Decision> &out, std::vector<uint16_t> &taken)
-        {
-            auto pedAt = [&](uint16_t id) -> const PedView * {
-                for (const PedView &p : peds)
-                    if (p.id == id)
-                        return &p;
-                return nullptr;
-            };
-            auto it = duels_.find(ev.player);
-            if (it != duels_.end())
-            {
-                Duel &du = it->second;
-                const PedView *p = pedAt(du.ped);
-                const bool lapsed = ev.ms - du.lastMs > kDuelTimeoutMs;
-                if (!p || dist2(p->x, p->y, ev.x, ev.y) > 4.0f * kRangeDuel * kRangeDuel)
-                {
-                    duels_.erase(it); // the challenger is gone (or this game no longer owns it)
-                    return;
-                }
-                PedMem &m = peds_[du.ped];
-                m.lastMs = ev.ms;
-                taken.push_back(du.ped);
-                if (lapsed)
-                {
-                    out.push_back({du.ped, rDanceWin, ev.player, 0, true}); // they stopped dancing for too long: the ped won
-                    duels_.erase(it);
-                    return;
-                }
-                du.lastMs = ev.ms;
-                if (++du.rounds < kDuelRounds)
-                {
-                    out.push_back({du.ped, rDanceOff, ev.player, (uint8_t)du.rounds, true});
-                    return;
-                }
-                // the verdict: friends dancing along win it for the CJ; alone it is a coin toss
-                const bool cjWins = stack >= 2 || mix(ev.seed, du.ped ^ 0xD00Du) % 100u < 50u;
-                out.push_back({du.ped, cjWins ? rDanceLose : rDanceWin, ev.player, (uint8_t)std::min(stack, 3), true});
-                if (cjWins && p->kind == kGang)
-                    m.provokes.push_back({ev.player, ev.ms}); // a sore loser: it counts toward a brawl
-                duels_.erase(it);
-                return;
-            }
-            // a new challenge: the nearest civilian or gang member close by, not busy, not in another dance-off
-            const PedView *best = nullptr;
-            float bestD = kRangeDuel * kRangeDuel;
-            for (const PedView &p : peds)
-            {
-                const float d2 = dist2(p.x, p.y, ev.x, ev.y);
-                if ((p.kind != kCivMale && p.kind != kCivFemale && p.kind != kGang) || d2 > bestD)
-                    continue;
-                bool dueling = false;
-                for (const auto &d : duels_)
-                    dueling |= d.second.ped == p.id;
-                const PedMem *pm = mem(p.id);
-                if (dueling || (pm && (pm->brawling || ev.ms - pm->lastMs < kPedCooldownMs)))
-                    continue;
-                best = &p, bestD = d2;
-            }
-            if (!best || mix(ev.seed, best->id ^ 0xDA7Cu) % 100u >= (best->kind == kGang ? 70u : 45u))
-                return;
-            duels_[ev.player] = Duel{best->id, 0, ev.ms};
-            peds_[best->id].lastMs = ev.ms;
-            taken.push_back(best->id);
-            out.push_back({best->id, rDanceOff, ev.player, 0, true});
-        }
-
-        // ---- a gang war: CJs flipping off a group of one gang; the whole group comes for them ----
-        void gangWar(const Event &ev, const std::vector<PedView> &peds, int gang, std::vector<Decision> &out, std::vector<uint16_t> &taken)
-        {
-            int group = 0;
-            for (const PedView &p : peds)
-                group += p.kind == kGang && p.gang == gang && dist2(p.x, p.y, ev.x, ev.y) <= kRangeGroup * kRangeGroup;
-            if (group < kWarGroup)
-                return; // one or two: an ordinary taunt
-            auto &prov = gangProv_[gang];
-            prov.push_back({ev.player, ev.ms});
-            while (!prov.empty() && ev.ms - prov.front().second > kHeatMs)
-                prov.pop_front();
-            std::vector<int> who;
-            for (const auto &pv : prov)
-                if (std::find(who.begin(), who.end(), pv.first) == who.end())
-                    who.push_back(pv.first);
-            if ((int)who.size() < kWarDistinct && (int)prov.size() < kWarTotal)
-                return;
-            prov.clear();
-            // the gang's members near, nearest first, each after one of the CJs who flipped them off
-            std::vector<std::pair<float, const PedView *>> near;
-            for (const PedView &p : peds)
-                if (p.kind == kGang && p.gang == gang && dist2(p.x, p.y, ev.x, ev.y) <= kRangeWar * kRangeWar)
-                    near.push_back({dist2(p.x, p.y, ev.x, ev.y), &p});
-            std::sort(near.begin(), near.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
-            for (size_t i = 0; i < near.size() && (int)i < kWarMax; ++i)
-            {
-                const PedView &p = *near[i].second;
-                PedMem &m = peds_[p.id];
-                m.brawling = true, m.lastMs = ev.ms, m.provokes.clear();
-                taken.push_back(p.id);
-                out.push_back({p.id, rGangWar, who[i % who.size()], (uint8_t)std::min<size_t>(near.size(), 255), true});
-            }
+            return take(rAngry, true);
         }
 
         std::deque<Event> events_;
         std::map<uint16_t, PedMem> peds_;
-        std::map<int, Duel> duels_;                                // by player
-        std::map<int, std::deque<std::pair<int, int64_t>>> gangProv_; // by gang (ped type): (player, ms) taunts at the group
+        std::map<int, int64_t> face_; // per player: dancing in a rival group's face since (ms; 0: not)
     };
 }

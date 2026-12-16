@@ -189,9 +189,17 @@ namespace settings::layout
             R("vehicles.light_glow", "Gameplay", "Vehicles"),
             R("vehicles.fog_lights", "Gameplay", "Vehicles"),
             R("mods.hot_reload_world", "Gameplay", "Mods"), // [sa] data mods are read again while playing
-            R("coop.emotes", "Gameplay", "Online co-op"), // [sa] emotes NPCs react to (sa_emotes.h)
-            R("coop.emote_menu_key", "Gameplay", "Online co-op"),
-            R("coop.emote_talk_key", "Gameplay", "Online co-op"),
+            R("coop.emotes", "Gameplay", "Emotes"), // [sa] emotes NPCs react to (sa_emotes.h)
+            R("coop.emote_menu_key", "Gameplay", "Emotes"),
+            R("coop.emote_talk_key", "Gameplay", "Emotes"),
+            R("coop.emote_dance", "Gameplay", "Emotes"),
+            R("coop.emote_crew", "Gameplay", "Emotes"),
+            R("coop.emote_challenges", "Gameplay", "Emotes"),
+            R("coop.emote_crowd", "Gameplay", "Emotes"),
+            R("coop.emote_gang_war", "Gameplay", "Emote gang wars"),
+            R("coop.emote_war_gun_chance", "Gameplay", "Emote gang wars"),
+            R("coop.emote_bigger_war", "Gameplay", "Emote gang wars"),
+            R("coop.emote_fans_fight", "Gameplay", "Emote gang wars"),
             A("trainer.lock_weather", "Gameplay", "Trainer state"),
             A("trainer.lock_time", "Gameplay", "Trainer state"),
             A("trainer.no_fade", "Gameplay", "Trainer state"),

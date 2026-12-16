@@ -1,4 +1,9 @@
 // [sa] Emotes NPCs react to: see sa_emotes.h (rules: sa_emotes_core.h; for players: docs/mods/emotes.md).
+//
+// This file: the shared parts (the network inbox, the game-thread job queue, peds, animation blocks, reactions, the menu, the
+// frame) and the one-shot emotes. The freestyle dance and its beat (sa_emotes_dance.inc), the crew emotes
+// (sa_emotes_crew.inc), the dance challenges and fans (sa_emotes_challenge.inc) and the gang wars (sa_emotes_war.inc) are
+// included below, inside the same anonymous namespace.
 #include "game/sa_emotes.h"
 #include "game/sa_emotes_core.h"
 
@@ -40,24 +45,28 @@ namespace gtasa::emotes
         using Clock = std::chrono::steady_clock;
         using script::Arg;
 
-        // script commands (the game's own; the ones Trash Talk uses, and 0x0A1A / 0x05E2 / 0x010E / 0x0611 checked in a hidden run)
-        constexpr uint16_t kOpRequestModel = 0x0247, kOpHasModelLoaded = 0x0248, kOpReleaseModel = 0x0249;
-        constexpr uint16_t kOpSetHeading = 0x0173, kOpGiveWeapon = 0x01B2, kOpSetCurrentWeapon = 0x01B9;
+        // script commands (the game's own; the ones Trash Talk uses, and the rest checked in a hidden run)
+        constexpr uint16_t kOpCreateChar = 0x009A, kOpSetCoords = 0x00A1, kOpAlterWantedNoDrop = 0x010E, kOpSetHeading = 0x0173;
+        constexpr uint16_t kOpGiveWeapon = 0x01B2, kOpSetCurrentWeapon = 0x01B9, kOpNoLongerNeeded = 0x01C2;
+        constexpr uint16_t kOpRequestModel = 0x0247, kOpHasModelLoaded = 0x0248, kOpReleaseModel = 0x0249, kOpCurrentWeapon = 0x0470;
         constexpr uint16_t kOpRequestAnim = 0x04ED, kOpHasAnimLoaded = 0x04EE, kOpRemoveAnim = 0x04EF, kOpRemoveWeapon = 0x0555;
         constexpr uint16_t kOpGoStraight = 0x05D3, kOpFleePoint = 0x05DC, kOpKillCharOnFoot = 0x05E2, kOpPlayAnim = 0x0605;
-        constexpr uint16_t kOpAimAtChar = 0x0635, kOpClearTasks = 0x0687, kOpSay = 0x0947, kOpPlayAnimSecondary = 0x0A1A;
-        constexpr uint16_t kOpAlterWantedNoDrop = 0x010E;
+        constexpr uint16_t kOpAimAtChar = 0x0635, kOpClearTasks = 0x0687, kOpSetRelationship = 0x077A, kOpClearRelationship = 0x077B;
+        constexpr uint16_t kOpFollowFootsteps = 0x0850, kOpSay = 0x0947, kOpPlayAnimSecondary = 0x0A1A;
         constexpr int kCameraWeapon = 43, kCameraModel = 367;
         constexpr uint32_t kPedSize = 0x810u, kPedFlags = 0x4A4u, kPedInVehicle = 0x100u, kPedHealth = 0x580u, kPedType = 0x5D8u, kPedPlayerData = 0x4B8u;
-        const char *const kBlocks[] = {"DANCING", "RIOT", "ON_LOOKERS", "GANGS", "RAPPING"};
-        constexpr int kBlockCount = 5;
-        constexpr int kEmoteRepeats = 3, kReactRepeats = 2, kTalkEveryMs = 2000;
+        // CPad::Pads[0] NewState words (CControllerState): the left stick and the buttons that end a dance or a crew emote
+        constexpr uint32_t kPadLeftX = 0x00u, kPadLeftY = 0x02u, kPadR1 = 0x0Cu, kPadSquare = 0x1Cu, kPadTriangle = 0x1Eu, kPadCross = 0x20u, kPadCircle = 0x22u;
+        const char *const kBlocks[] = {"DANCING", "RIOT", "ON_LOOKERS", "GANGS", "RAPPING", "LOWRIDER"};
+        constexpr int kBlockCount = 6;
+        constexpr int kBlockKeepMs = 30000; // a block nobody used this long goes
+        constexpr int kEmoteRepeats = 3, kReactRepeats = 2, kTalkEveryMs = 2000, kConfigEveryMs = 2000;
         constexpr float kPedScanRange = 26.0f;
         constexpr const char *kHudName = "emotes";
 
         int64_t msNow() { return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count(); }
 
-        // ---- the switch -----------------------------------------------------------------------------------------------
+        // ---- the switch and the settings ------------------------------------------------------------------------------
         std::atomic<bool> g_on{false};
         std::atomic<int> g_force{-1}; // `emotes force`: 1 on, 0 off, -1 the setting
         std::atomic<int> g_menuKey{platform::KEY_G}, g_talkKey{platform::KEY_N};
@@ -67,6 +76,19 @@ namespace gtasa::emotes
             g_on.store(f >= 0 ? f == 1 : settings::value("coop.emotes") != 0);
             g_menuKey.store(settings::value("coop.emote_menu_key"));
             g_talkKey.store(settings::value("coop.emote_talk_key"));
+        }
+        Config localConfig()
+        {
+            Config c;
+            c.dance = settings::value("coop.emote_dance") != 0;
+            c.crew = settings::value("coop.emote_crew") != 0;
+            c.challenges = settings::value("coop.emote_challenges") != 0;
+            c.gangWar = std::clamp(settings::value("coop.emote_gang_war"), 0, 2);
+            c.gunChance = std::clamp(settings::value("coop.emote_war_gun_chance"), 0, 100);
+            c.biggerWar = settings::value("coop.emote_bigger_war") != 0;
+            c.fansFight = settings::value("coop.emote_fans_fight") != 0;
+            c.crowd = std::clamp(settings::value("coop.emote_crowd"), 0, 2);
+            return c;
         }
 
         // ---- what the network thread and the game thread share ------------------------------------------------------
@@ -80,6 +102,12 @@ namespace gtasa::emotes
             int owner;
             ReactRec rec;
         };
+        struct Raw // a body of the newer kinds (dance, crew, challenge, war, config), parsed on the game thread
+        {
+            int from;
+            Packet p;
+            int64_t at;
+        };
         struct Shared
         {
             bool online = false, host = false;
@@ -87,16 +115,20 @@ namespace gtasa::emotes
             NetPlayer players[kMaxPlayers];
             std::deque<In> events;          // emotes heard (others')
             std::deque<ReactIn> reacts;     // reactions heard (other owners')
+            std::deque<Raw> raw;
             bool talking[kMaxPlayers] = {}; // who talks (others')
             int64_t talkHeard[kMaxPlayers] = {};
             uint32_t emoteSeq[kMaxPlayers] = {}, talkSeq[kMaxPlayers] = {}, reactSeq[kMaxPlayers] = {};
+            std::deque<uint32_t> rawSeqs[kMaxPlayers]; // the newer kinds: seqs seen lately (a repeat is dropped)
             // to send
             std::deque<std::pair<Packet, int>> out; // body, times still to send
             bool talkMine = false;
-            int64_t talkSentAt = 0;
+            int64_t talkSentAt = 0, configSentAt = 0;
             uint32_t mySeq = 0;
-            uint32_t heardEmotes = 0, heardReacts = 0, sentEmotes = 0, sentReacts = 0;
+            uint32_t heardEmotes = 0, heardReacts = 0, sentEmotes = 0, sentReacts = 0, heardRaw = 0, sentRaw = 0;
             int64_t tickAt = 0; // the network layer's last tick (it stops ticking when the game is left)
+            Config hostCfg;     // the host: what it sends; a joiner: what it heard
+            int64_t hostCfgAt = 0;
         };
         std::mutex g_mu;
         Shared g_s;
@@ -104,7 +136,7 @@ namespace gtasa::emotes
         template <class T> Packet bytes(const T &v) { return Packet((const uint8_t *)&v, (const uint8_t *)&v + sizeof v); }
         void queueOut(Packet p, int times)
         {
-            if (g_s.out.size() < 64)
+            if (g_s.out.size() < 96)
                 g_s.out.push_back({std::move(p), times});
         }
         // a seq from a sender is new: newer, or much lower (they started again)
@@ -116,6 +148,13 @@ namespace gtasa::emotes
                 return true;
             }
             return false;
+        }
+        ConfigMsg configMsg(const Config &c)
+        {
+            ConfigMsg m{};
+            m.sub = kSubConfig, m.dance = c.dance, m.crew = c.crew, m.challenges = c.challenges;
+            m.gangWar = (uint8_t)c.gangWar, m.gunChance = (uint8_t)c.gunChance, m.biggerWar = c.biggerWar, m.fansFight = c.fansFight, m.crowd = (uint8_t)c.crowd;
+            return m;
         }
     }
 
@@ -138,8 +177,26 @@ namespace gtasa::emotes
             const TalkMsg t{kSubTalk, 1, {0, 0}, ++g_s.mySeq};
             queueOut(bytes(t), 1);
         }
+        if (host && now - g_s.configSentAt >= kConfigEveryMs) // the host's settings count for everyone
+        {
+            g_s.configSentAt = now;
+            ConfigMsg c = configMsg(g_s.hostCfg);
+            c.seq = ++g_s.mySeq;
+            queueOut(bytes(c), 1);
+        }
         for (auto &p : g_s.out)
+        {
             out.push_back(p.first), --p.second;
+            // a dance body holds the anchor until it leaves: "ms into the beat" is worked out now, as it is sent, so the
+            // time it waited here does not shift the beat on the other screens
+            if (p.first.size() == sizeof(DanceMsg) && p.first[0] == kSubDance)
+            {
+                DanceMsg m;
+                std::memcpy(&m, p.first.data(), sizeof m);
+                m.sinceAnchor = (uint32_t)now - m.sinceAnchor;
+                std::memcpy(out.back().data(), &m, sizeof m);
+            }
+        }
         while (!g_s.out.empty() && g_s.out.front().second <= 0)
             g_s.out.pop_front();
     }
@@ -186,6 +243,36 @@ namespace gtasa::emotes
             }
             ++g_s.heardReacts;
         }
+        else if (body[0] >= kSubDance && body[0] <= kSubConfig && n >= 8)
+        {
+            const size_t want = body[0] == kSubDance ? sizeof(DanceMsg) : body[0] == kSubCrew ? sizeof(CrewMsg) : body[0] == kSubChallenge ? sizeof(ChallengeMsg)
+                                : body[0] == kSubConfig                                                       ? sizeof(ConfigMsg)
+                                                                                                              : sizeof(WarHead);
+            if (body[0] == kSubWar ? (n < want || (n - want) % sizeof(WarRec)) : n != want)
+                return;
+            uint32_t seq;
+            std::memcpy(&seq, body + 4, 4);
+            auto &seen = g_s.rawSeqs[from];
+            if (std::find(seen.begin(), seen.end(), seq) != seen.end())
+                return;
+            seen.push_back(seq);
+            if (seen.size() > 128)
+                seen.pop_front();
+            if (body[0] == kSubConfig)
+            {
+                ConfigMsg m;
+                std::memcpy(&m, body, sizeof m);
+                Config c;
+                c.dance = m.dance, c.crew = m.crew, c.challenges = m.challenges, c.gangWar = std::min<int>(m.gangWar, 2), c.gunChance = std::min<int>(m.gunChance, 100);
+                c.biggerWar = m.biggerWar, c.fansFight = m.fansFight, c.crowd = std::min<int>(m.crowd, 2);
+                if (!g_s.host)
+                    g_s.hostCfg = c, g_s.hostCfgAt = msNow();
+                return;
+            }
+            if (g_s.raw.size() < 256)
+                g_s.raw.push_back({from, Packet(body, body + n), msNow()});
+            ++g_s.heardRaw;
+        }
     }
 
     namespace
@@ -200,7 +287,7 @@ namespace gtasa::emotes
             int64_t notBefore;
         };
         std::deque<Job> g_jobs;
-        constexpr size_t kJobsPerFrame = 8, kMaxJobs = 200;
+        constexpr size_t kJobsPerFrame = 10, kMaxJobs = 300;
 
         bool pedLive(uint32_t h) { return h && script::liveHandle(::gtasa::addr::kPedPoolPtr, h); }
         void job(uint16_t op, std::vector<Arg> args, uint32_t ped, std::function<void(const script::Result &)> done = nullptr, int delayMs = 0)
@@ -232,6 +319,12 @@ namespace gtasa::emotes
                     break; // the game's queue is full: the rest wait
             }
         }
+        // the jobs of a ped that are still waiting (a newer animation replaces them)
+        void dropJobsOf(uint32_t ped)
+        {
+            for (auto it = g_jobs.begin(); it != g_jobs.end();)
+                it = it->ped == ped && it->notBefore > 0 && (it->op == kOpPlayAnim || it->op == kOpPlayAnimSecondary) ? g_jobs.erase(it) : it + 1;
+        }
 
         // ---- peds ------------------------------------------------------------------------------------------------------
         uint32_t pedEntity(uint32_t h)
@@ -252,6 +345,18 @@ namespace gtasa::emotes
             const uint32_t slot = (ent - objs) / kPedSize;
             return slot < n && !(ram[flags + slot] & 0x80u) ? (slot << 8 | ram[flags + slot]) : 0u;
         }
+        // free slots in the ped pool
+        int pedPoolFree()
+        {
+            const uint8_t *ram = trainer::guestRam();
+            const uint32_t pool = sa_guest::rd32(::gtasa::addr::kPedPoolPtr), flags = sa_guest::rd32(pool + 4), n = sa_guest::rd32(pool + 8);
+            if (!ram || !sa_guest::inRam(flags, 1) || n > 0x1000u)
+                return 0;
+            int free = 0;
+            for (uint32_t i = 0; i < n; ++i)
+                free += (ram[flags + i] & 0x80u) != 0;
+            return free;
+        }
         bool pedPos(uint32_t ent, float (&p)[3])
         {
             if (!sa_guest::inRam(ent, kPedSize))
@@ -261,11 +366,12 @@ namespace gtasa::emotes
                 p[k] = sa_guest::rdf(at + 4u * (uint32_t)k);
             return true;
         }
-        float pedHeading(uint32_t ent)
+        float pedHeading(uint32_t ent) // radians, atan2(forward y, forward x)
         {
             const uint32_t m = sa_guest::rd32(ent + 0x14u);
             return sa_guest::inRam(m, 0x40) ? std::atan2(sa_guest::rdf(m + 0x14u), sa_guest::rdf(m + 0x10u)) : 0.0f;
         }
+        float healthOf(uint32_t ent) { return sa_guest::inRam(ent, kPedSize) ? sa_guest::rdf(ent + kPedHealth) : 0.0f; }
         bool inVehicle(uint32_t ent) { return sa_guest::inRam(ent, kPedSize) && (sa_guest::rd32(ent + kPedFlags) & kPedInVehicle); }
         uint32_t myCj() { return sa_guest::rd32(::gtasa::addr::kPlayersPed); }
         Kind kindOfEnt(uint32_t ent) { return kindOf((int)sa_guest::rd32(ent + kPedType), sa_guest::rd16s(ent + 0x22u)); }
@@ -274,17 +380,44 @@ namespace gtasa::emotes
             const uint32_t cj = myCj(), pd = sa_guest::rd32(cj + kPedPlayerData), w = sa_guest::inRam(pd, 4) ? sa_guest::rd32(pd) : 0u;
             return sa_guest::inRam(w, 0x30) ? (int)sa_guest::rd32(w + 0x2Cu) : 0;
         }
+        int16_t padWord(uint32_t off)
+        {
+            const uint8_t *ram = trainer::guestRam();
+            int16_t v = 0;
+            if (ram)
+                std::memcpy(&v, ram + ::gtasa::addr::kPad0 + off, 2);
+            return v;
+        }
+        // this game's ONMISSION flag (main.scm's variable; its offset is read from the script image)
+        bool onMission()
+        {
+            const uint32_t ofs = sa_guest::rd32(::gtasa::addr::kOnMissionOfsVar);
+            return ofs > 8 && ofs < 0x20000 && sa_guest::rd32(::gtasa::addr::kScriptSpace + ofs) != 0;
+        }
+        // degrees (the game's heading: 0 north, counter-clockwise) to the radians the rules use (atan2 of the forward vector)
+        float headingRad(float deg) { return (deg + 90.0f) * 0.0174533f; }
+        float headingDeg(float rad)
+        {
+            float d = rad * 57.29578f - 90.0f;
+            while (d < 0)
+                d += 360.0f;
+            while (d >= 360.0f)
+                d -= 360.0f;
+            return d;
+        }
 
         struct Snapshot
         {
-            bool online = false;
+            bool online = false, host = false;
             int myId = -1;
             NetPlayer players[kMaxPlayers];
             std::deque<In> events;
             std::deque<ReactIn> reacts;
+            std::deque<Raw> raw;
             bool talking[kMaxPlayers] = {};
         };
         int ownerId(const Snapshot &s) { return s.online ? s.myId : 0; }
+        bool playerHere(const Snapshot &s, int id) { return id == ownerId(s) || (s.online && id >= 0 && id < kMaxPlayers && s.players[id].active); }
 
         // the ped (script handle) of a player on this game: this game's CJ or their puppet
         uint32_t playerPed(const Snapshot &s, int id)
@@ -293,11 +426,29 @@ namespace gtasa::emotes
                 return 0;
             if (id == ownerId(s))
                 return pedHandle(myCj());
-            return s.online && s.players[id].puppet >= 0 ? puppet::scriptHandle(s.players[id].puppet) : 0u;
+            return s.online && s.players[id].active && s.players[id].puppet >= 0 ? puppet::scriptHandle(s.players[id].puppet) : 0u;
+        }
+        // where a player is (their ped here, else what the network layer heard)
+        bool playerPos(const Snapshot &s, int id, float (&p)[3])
+        {
+            if (const uint32_t e = pedEntity(playerPed(s, id)); e && pedPos(e, p))
+                return true;
+            if (s.online && id >= 0 && id < kMaxPlayers && s.players[id].active)
+            {
+                p[0] = s.players[id].x, p[1] = s.players[id].y, p[2] = s.players[id].z;
+                return true;
+            }
+            return false;
+        }
+        bool playerInCar(const Snapshot &s, int id)
+        {
+            if (id == ownerId(s))
+                return inVehicle(myCj());
+            return s.online && id >= 0 && id < kMaxPlayers && s.players[id].inVehicle;
         }
 
         // this game's own people near a point: not the players, puppets, copies of another game's, people in cars, the dead
-        void ownPeds(float x, float y, std::vector<PedView> &out)
+        void ownPeds(float x, float y, std::vector<PedView> &out, float range = kPedScanRange)
         {
             out.clear();
             const uint8_t *ram = trainer::guestRam();
@@ -314,7 +465,7 @@ namespace gtasa::emotes
                 if (ent == cj || ent == p2 || inVehicle(ent) || sa_guest::rdf(ent + kPedHealth) <= 0.0f || puppet::isPlayerEntity(ent) || networld::isCopy(ent))
                     continue;
                 float p[3];
-                if (!pedPos(ent, p) || dist2(p[0], p[1], x, y) > kPedScanRange * kPedScanRange)
+                if (!pedPos(ent, p) || dist2(p[0], p[1], x, y) > range * range)
                     continue;
                 PedView v;
                 v.handle = slot << 8 | f;
@@ -325,54 +476,98 @@ namespace gtasa::emotes
                 out.push_back(v);
             }
         }
-
-        // ---- animation blocks and the camera model ---------------------------------------------------------------------
-        bool g_blockAsked = false, g_blockLoaded[kBlockCount] = {}, g_cameraLoaded = false;
-        int64_t g_blockCheckAt = 0, g_lastNeedMs = 0;
-        void wantBlocks(int64_t now)
+        // this game's handle of its own ped by the id it shares it by (0: gone)
+        uint32_t ownHandle(uint16_t id)
         {
-            g_lastNeedMs = now;
-            if (!g_blockAsked)
-            {
-                g_blockAsked = true;
-                for (const char *b : kBlocks)
-                    job(kOpRequestAnim, {Arg::text(b)}, 0);
-                job(kOpRequestModel, {Arg::integer(kCameraModel)}, 0);
-            }
-            if (now < g_blockCheckAt)
-                return;
-            g_blockCheckAt = now + 500;
-            for (int i = 0; i < kBlockCount; ++i)
-                if (!g_blockLoaded[i])
-                    job(kOpHasAnimLoaded, {Arg::text(kBlocks[i])}, 0, [i](const script::Result &r) { g_blockLoaded[i] = r.ok && r.cond == 1; });
-            if (!g_cameraLoaded)
-                job(kOpHasModelLoaded, {Arg::integer(kCameraModel)}, 0, [](const script::Result &r) { g_cameraLoaded = r.ok && r.cond == 1; });
+            const uint8_t *ram = trainer::guestRam();
+            const uint32_t pool = sa_guest::rd32(::gtasa::addr::kPedPoolPtr), flags = sa_guest::rd32(pool + 4), n = sa_guest::rd32(pool + 8);
+            if (!ram || !sa_guest::inRam(flags, 1) || n > 0x1000u)
+                return 0;
+            for (uint32_t slot = 0; slot < n; ++slot)
+                if (!(ram[flags + slot] & 0x80u) && (uint16_t)(slot << 8 | ram[flags + slot]) == id)
+                    return slot << 8 | ram[flags + slot];
+            return 0;
         }
-        void releaseBlocks()
+        // a person on this game by its owner and id: this game's own, or its copy of another game's
+        uint32_t personHandle(const Snapshot &s, int owner, uint16_t id)
         {
-            if (!g_blockAsked)
-                return;
-            g_blockAsked = false;
+            if (owner == ownerId(s))
+                return ownHandle(id);
+            return networld::copyHandle(owner, id);
+        }
+
+        // ---- animation blocks and the camera model: asked for when an animation needs one, let go when unused -----------
+        struct Block
+        {
+            bool asked = false, loaded = false;
+            int64_t lastNeed = 0, checkAt = 0;
+        };
+        Block g_blocks[kBlockCount];
+        bool g_cameraAsked = false, g_cameraLoaded = false;
+        int64_t g_cameraNeed = 0, g_cameraCheckAt = 0;
+        int blockIndex(const char *block)
+        {
             for (int i = 0; i < kBlockCount; ++i)
-                job(kOpRemoveAnim, {Arg::text(kBlocks[i])}, 0), g_blockLoaded[i] = false;
-            job(kOpReleaseModel, {Arg::integer(kCameraModel)}, 0);
-            g_cameraLoaded = false;
+                if (!std::strcmp(block, kBlocks[i]))
+                    return i;
+            return -1;
+        }
+        void wantBlock(int i, int64_t now)
+        {
+            if (i < 0)
+                return;
+            Block &b = g_blocks[i];
+            b.lastNeed = now;
+            if (!b.asked)
+                b.asked = true, job(kOpRequestAnim, {Arg::text(kBlocks[i])}, 0);
+            if (!b.loaded && now >= b.checkAt)
+            {
+                b.checkAt = now + 300;
+                job(kOpHasAnimLoaded, {Arg::text(kBlocks[i])}, 0, [i](const script::Result &r) { g_blocks[i].loaded = g_blocks[i].asked && r.ok && r.cond == 1; });
+            }
+        }
+        void wantBlock(const char *block, int64_t now) { wantBlock(blockIndex(block), now); }
+        void wantCamera(int64_t now)
+        {
+            g_cameraNeed = now;
+            if (!g_cameraAsked)
+                g_cameraAsked = true, job(kOpRequestModel, {Arg::integer(kCameraModel)}, 0);
+            if (!g_cameraLoaded && now >= g_cameraCheckAt)
+                g_cameraCheckAt = now + 500, job(kOpHasModelLoaded, {Arg::integer(kCameraModel)}, 0, [](const script::Result &r) { g_cameraLoaded = g_cameraAsked && r.ok && r.cond == 1; });
+        }
+        void releaseBlocks(int64_t now, bool all)
+        {
+            for (int i = 0; i < kBlockCount; ++i)
+                if (g_blocks[i].asked && (all || now - g_blocks[i].lastNeed > kBlockKeepMs))
+                {
+                    job(kOpRemoveAnim, {Arg::text(kBlocks[i])}, 0);
+                    g_blocks[i] = Block{};
+                }
+            if (g_cameraAsked && (all || now - g_cameraNeed > kBlockKeepMs))
+                job(kOpReleaseModel, {Arg::integer(kCameraModel)}, 0), g_cameraAsked = g_cameraLoaded = false;
         }
         bool blockReady(const char *block)
         {
             if (!std::strcmp(block, "ped"))
                 return true;
-            for (int i = 0; i < kBlockCount; ++i)
-                if (!std::strcmp(block, kBlocks[i]))
-                    return g_blockLoaded[i];
-            return false;
+            const int i = blockIndex(block);
+            return i >= 0 && g_blocks[i].loaded;
         }
 
         uint32_t g_anims = 0, g_lines = 0;
-        // an animation of the game's on a ped (a block not loaded yet: a stand-in from the always-loaded "ped" block)
-        void playAnim(uint32_t ped, const Anim &a, bool loop, int ms, int delayMs = 0)
+        // an animation of the game's on a ped (a block not loaded yet: asked for, and a stand-in from the always-loaded "ped"
+        // block meanwhile)
+        void playAnim(uint32_t ped, const Anim &a, bool loop, int ms, int delayMs = 0, const Anim *standIn = nullptr)
         {
-            const Anim use = blockReady(a.block) ? a : Anim{loop ? "IDLE_chat" : "endchat_03", "ped"};
+            const int64_t now = msNow();
+            wantBlock(a.block, now);
+            Anim use = a;
+            if (!blockReady(a.block))
+            {
+                use = standIn ? *standIn : Anim{loop ? "IDLE_chat" : "endchat_03", "ped"};
+                if (!blockReady(use.block))
+                    use = Anim{loop ? "IDLE_chat" : "endchat_03", "ped"};
+            }
             ++g_anims;
             job(kOpPlayAnim, {Arg::integer((int32_t)ped), Arg::text(use.name), Arg::text(!std::strcmp(use.block, "ped") ? "PED" : use.block), Arg::real(4.0f),
                               Arg::integer(loop ? 1 : 0), Arg::integer(0), Arg::integer(0), Arg::integer(0), Arg::integer(ms)},
@@ -381,6 +576,7 @@ namespace gtasa::emotes
         // a partial (upper-body) animation over whatever the ped does: walking, jogging
         void playPartial(uint32_t ped, const Anim &a, int ms)
         {
+            wantBlock(a.block, msNow());
             if (!blockReady(a.block))
                 return;
             ++g_anims;
@@ -401,26 +597,26 @@ namespace gtasa::emotes
                 },
                 delayMs);
         }
-        void faceTo(uint32_t ped, float fromX, float fromY, float tx, float ty)
+        void faceTo(uint32_t ped, float fromX, float fromY, float tx, float ty, int delayMs = 0)
         {
             float deg = std::atan2(-(tx - fromX), ty - fromY) * 57.29578f;
             if (deg < 0)
                 deg += 360.0f;
-            job(kOpSetHeading, {Arg::integer((int32_t)ped), Arg::real(deg)}, ped);
+            job(kOpSetHeading, {Arg::integer((int32_t)ped), Arg::real(deg)}, ped, nullptr, delayMs);
         }
+        void clearTasks(uint32_t ped, int delayMs = 0) { job(kOpClearTasks, {Arg::integer((int32_t)ped)}, ped, nullptr, delayMs); }
 
-        // ---- the emotes on a CJ (this game's own or a puppet) ----------------------------------------------------------
-        void playEmote(uint32_t ped, Emote e, int variant, bool car)
+        // ---- sending ---------------------------------------------------------------------------------------------------
+        // A body of the newer kinds to every other game (its seq, at byte 4, set here); offline: nothing.
+        void sendBody(const Snapshot &s, Packet p, int times)
         {
-            const EmoteDef &d = def(e);
-            if (car)
-                return sayLine(ped, d.sayCar, -1);
-            const Anim &a = d.anims[variant % variantCount(e)];
-            if (a.name)
-                playAnim(ped, a, d.loop, d.ms);
-            if (e == kPointLaugh) // point, then laugh
-                playAnim(ped, d.anims[1], false, 1800, 1400);
-            sayLine(ped, d.sayFoot, e == kSurrender ? -1 : say::kInsultMale, e == kDance ? -1 : 150);
+            if (!s.online || p.size() < 8)
+                return;
+            std::lock_guard<std::mutex> lock(g_mu);
+            const uint32_t seq = ++g_s.mySeq;
+            std::memcpy(p.data() + 4, &seq, 4);
+            queueOut(std::move(p), times);
+            ++g_s.sentRaw;
         }
 
         // ---- reactions -----------------------------------------------------------------------------------------------
@@ -432,11 +628,12 @@ namespace gtasa::emotes
             int owner = -1;
             uint16_t id = 0;   // the owner's id
             int64_t until = 0, nextAt = 0;
+            int step = 0;
         };
         std::map<uint32_t, Managed> g_managed; // ped handle (this game's) -> what it does
-        uint32_t g_reactions = 0, g_wanted = 0, g_punchHits = 0;
-        int64_t g_warToastAt = 0;
+        uint32_t g_reactions = 0, g_wanted = 0;
         Rules g_rules;
+        Config g_cfg; // the settings every game plays by: the host's
         std::vector<Decision> g_toSend;    // this game's decisions, to send
         int64_t g_talkTickAt[kMaxPlayers] = {};
 
@@ -444,17 +641,22 @@ namespace gtasa::emotes
         {
             if (!pedLive(h))
                 return;
+            dropJobsOf(h);
             if (m.camera)
                 job(kOpRemoveWeapon, {Arg::integer((int32_t)h), Arg::integer(kCameraWeapon)}, h);
             if (m.reaction != rFlee && m.reaction != rTalkBack)
-                job(kOpClearTasks, {Arg::integer((int32_t)h)}, h); // back to what it was doing (a copy: the owner's movement again)
+                clearTasks(h); // back to what it was doing (a copy: the owner's movement again)
             if (m.own)
-                g_rules.ended(m.id);
+                g_rules.setBusy(m.id, false, msNow());
         }
 
         const Anim kWatch = {"lkup_loop", "ON_LOOKERS"}, kPointAnim = {"lkup_point", "ON_LOOKERS"}, kLaugh = {"Laugh_01", "RAPPING"};
         const Anim kAngry = {"riot_angry", "RIOT"}, kInsultAnim = {"fucku", "ped"}, kFlinch = {"EV_step", "ped"}, kWaveAnim = {"wave_loop", "ON_LOOKERS"};
-        const Anim kPunch = {"FightA_1", "ped"};
+        const Anim kPointShout = {"Pointup_shout", "ON_LOOKERS"}, kChallengeAnim = {"riot_challenge", "RIOT"}, kClap = {"bd_clap", "DANCING"};
+        const Anim kShove = {"FightA_2", "ped"}, kBeckon = {"endchat_03", "ped"}, kGangTalk = {"prtial_gngtlkA", "GANGS"};
+
+        bool dancing(const Snapshot &s, int player); // sa_emotes_dance.inc
+        bool inWar(uint32_t h);                      // sa_emotes_war.inc: this game's version of a gang war's member
 
         // what a reaction looks and sounds like on a ped of this game (own: this game moves it too)
         void apply(const Snapshot &s, uint32_t h, bool own, int owner, const Decision &d)
@@ -474,8 +676,11 @@ namespace gtasa::emotes
             Managed &m = g_managed[h];
             if (m.reaction != rNone && m.reaction != d.reaction && m.camera) // a filmer that does something else: the camera goes
                 job(kOpRemoveWeapon, {Arg::integer((int32_t)h), Arg::integer(kCameraWeapon)}, h), m.camera = false;
-            m.reaction = d.reaction, m.own = own, m.player = d.player, m.owner = owner, m.id = d.ped;
+            dropJobsOf(h);
+            m.reaction = d.reaction, m.own = own, m.player = d.player, m.owner = owner, m.id = d.ped, m.step = 0;
             m.until = now + reactionMs(d.reaction), m.nextAt = now + 1500;
+            if (own && (d.reaction == rBrawl || d.reaction == rFan || d.reaction == rRing))
+                g_rules.setBusy(d.ped, true, now);
             ++g_reactions;
             if (d.reaction != rFlee && tent)
                 faceTo(h, at[0], at[1], tp[0], tp[1]);
@@ -487,9 +692,11 @@ namespace gtasa::emotes
                     playAnim(h, kWatch, false, 1800);
                 break;
             case rWatch:
-                playAnim(h, kWatch, true, 6000);
+                playAnim(h, kWatch, true, kind == kCop ? 3500 : 6000);
                 if (kind == kGang)
                     sayLine(h, say::kEyeingPlayer, -1, 400);
+                if (kind == kCop)
+                    m.until = now + 4000; // a few seconds, then he walks on
                 break;
             case rRate:
             {
@@ -499,15 +706,21 @@ namespace gtasa::emotes
                 break;
             }
             case rCheer:
-                playAnim(h, def(kCheer).anims[v % variantCount(kCheer)], true, 7000);
+                if (kind == kGang)
+                    playPartial(h, kGangTalk, 3000), playAnim(h, def(kCheer).anims[v % variantCount(kCheer)], true, 6000, 1500);
+                else if (v % 2)
+                    playAnim(h, kClap, true, 7000, 0, &kWatch);
+                else
+                    playAnim(h, def(kCheer).anims[v % variantCount(kCheer)], true, 7000);
                 sayLine(h, say::kBoxingCheer, say::kGangbangYes, 300 + 150 * (v % 5));
                 break;
             case rJoinDance:
-                playAnim(h, def(kDance).anims[v % variantCount(kDance)], true, 8000, 200 * (v % 4));
+                playAnim(h, kGrooves[v % kGrooveCount], true, 60000, 200 * (v % 4));
                 if (kind == kGang && v % 2)
                     sayLine(h, say::kGangbangYes, -1, 600);
                 break;
             case rFilm:
+                wantCamera(now);
                 if (g_cameraLoaded && target)
                 {
                     job(kOpGiveWeapon, {Arg::integer((int32_t)h), Arg::integer(kCameraWeapon), Arg::integer(1)}, h);
@@ -521,7 +734,7 @@ namespace gtasa::emotes
             case rGather:
             {
                 // a spot around the player, the same on every game (the owner walks it there; a copy follows)
-                const float ang = (float)(mix(d.ped, (uint32_t)d.player) % 360u) * 0.0174533f, dist = 4.0f + (float)(v % 4);
+                const float ang = (float)(mix(d.ped, (uint32_t)d.player) % 360u) * 0.0174533f, dist = 3.0f + (float)(v % 4);
                 const float sx = tp[0] + std::cos(ang) * dist, sy = tp[1] + std::sin(ang) * dist;
                 if (own)
                     job(kOpGoStraight, {Arg::integer((int32_t)h), Arg::real(sx), Arg::real(sy), Arg::real(tp[2]), Arg::integer(4), Arg::integer(6000)}, h);
@@ -529,15 +742,25 @@ namespace gtasa::emotes
                 break;
             }
             case rLaugh:
-                playAnim(h, kLaugh, false, 2500);
-                if (v % 2)
+                if (kind == kGang)
+                    playAnim(h, kPointShout, false, 2000), playAnim(h, kLaugh, false, 2500, 1800);
+                else
+                    playAnim(h, kLaugh, false, 2500);
+                if (v % 2 || kind == kGang)
                     sayLine(h, fem ? say::kInsultFemale : say::kInsultMale, say::kShocked, 500);
                 break;
             case rInsult:
-                playAnim(h, v % 2 ? kInsultAnim : kAngry, false, 2500);
-                sayLine(h, fem ? say::kInsultFemale : say::kInsultMale, say::kInsultMale, 200);
+                playAnim(h, kind == kGang ? kPointShout : (v % 2 ? kInsultAnim : kAngry), false, 2500);
+                sayLine(h, fem ? say::kInsultFemale : say::kInsultMale, say::kInsultMale, 200 + 150 * (v % 4));
                 break;
             case rFlee:
+            case rShocked:
+                if (d.reaction == rShocked)
+                {
+                    playAnim(h, kWatch, false, 2500);
+                    sayLine(h, say::kShocked, say::kPainPanic, 100 + 100 * (v % 4));
+                    break;
+                }
                 if (own)
                     job(kOpFleePoint, {Arg::integer((int32_t)h), Arg::real(tp[0]), Arg::real(tp[1]), Arg::real(tp[2]), Arg::real(40.0f), Arg::integer(10000)}, h);
                 sayLine(h, v % 2 ? say::kPainPanic : say::kShocked, say::kShocked);
@@ -547,39 +770,11 @@ namespace gtasa::emotes
                 sayLine(h, say::kEyeingThreat, say::kInsultMale, 200);
                 break;
             case rBrawl:
-            case rGangWar:
+                // walk up and shove, then a fistfight (the owner's ped fights; a copy shoves and squares up)
+                playAnim(h, kShove, false, 900, 600);
                 if (own && target)
-                    job(kOpKillCharOnFoot, {Arg::integer((int32_t)h), Arg::integer((int32_t)target)}, h);
-                sayLine(h, d.reaction == rGangWar && v % 2 ? say::kEyeingThreat : say::kFight, say::kInsultMale, 100 + 250 * (v % 3));
-                if (d.reaction == rGangWar && d.player == ownerId(s) && now - g_warToastAt > 8000)
-                {
-                    g_warToastAt = now;
-                    trainer::showToast("GANG WAR! You flipped off the wrong crew.", 4.0f);
-                }
-                break;
-            case rDanceOff:
-                // a challenger steps up and dances back; round 0 is the challenge itself
-                playAnim(h, def(kDance).anims[(v + d.ped) % variantCount(kDance)], true, 6000, 400);
-                if (v == 0)
-                {
-                    sayLine(h, kind == kGang ? say::kGangbangYes : say::kDanceLow, say::kEyeingPlayer, 200);
-                    if (d.player == ownerId(s))
-                        trainer::showToast(sa_str::fmt<96>("DANCE-OFF! Someone steps up. Keep dancing: %d more rounds.", kDuelRounds), 4.0f);
-                }
-                else if (d.player == ownerId(s))
-                    trainer::showToast(sa_str::fmt<48>("Dance-off: round %d of %d", v, kDuelRounds));
-                break;
-            case rDanceWin:
-                playAnim(h, kLaugh, false, 2500);
-                sayLine(h, say::kDanceNot, fem ? say::kInsultFemale : say::kInsultMale, 200);
-                if (d.player == ownerId(s))
-                    trainer::showToast("You lost the dance-off. They are laughing at you.", 4.0f);
-                break;
-            case rDanceLose:
-                playAnim(h, kind == kGang ? kAngry : def(kCheer).anims[v % variantCount(kCheer)], false, 3000);
-                sayLine(h, kind == kGang ? say::kEyeingThreat : say::kDanceHigh, say::kDanceHigh, 200);
-                if (d.player == ownerId(s))
-                    trainer::showToast((v >= 2 ? std::string("Your crew carried it: ") : std::string()) + "You won the dance-off!", 4.0f);
+                    job(kOpKillCharOnFoot, {Arg::integer((int32_t)h), Arg::integer((int32_t)target)}, h, nullptr, 1500);
+                sayLine(h, say::kFight, say::kInsultMale, 100 + 250 * (v % 3));
                 break;
             case rCopWarn:
                 playAnim(h, kPointAnim, false, 2500);
@@ -616,26 +811,53 @@ namespace gtasa::emotes
                 sayLine(h, line, say::kChat, 400);
                 break;
             }
+            case rRefuse:
+                playAnim(h, kBeckon, false, 1500);
+                sayLine(h, say::kDismiss, say::kAnsNo, 200);
+                break;
+            case rRing:
+                playAnim(h, v & 1 ? kClap : kWatch, true, 30000, 150 * (v % 5), &kWatch);
+                break;
+            case rGloat:
+                playAnim(h, kChallengeAnim, false, 2500);
+                playAnim(h, kLaugh, false, 2000, 2400);
+                sayLine(h, say::kGloat, fem ? say::kInsultFemale : say::kInsultMale, 200);
+                if (d.player == ownerId(s))
+                    trainer::showToast("You lost the dance challenge. Everyone is laughing.", 4.0f);
+                break;
+            case rFan:
+                playAnim(h, kAngry, false, 2000);
+                sayLine(h, say::kDanceHigh, say::kGangbangYes, 300);
+                m.nextAt = now + 2200; // then follows (managedFrame)
+                if (d.player == ownerId(s))
+                    trainer::showToast("You won! They're your fan now: they follow you for a minute.", 4.0f);
+                break;
+            case rChant:
+                playAnim(h, def(kCheer).anims[0], true, 5000, 200 * (v % 4));
+                sayLine(h, say::kGangbangYes, say::kBoxingCheer, 300);
+                break;
             default:
                 break;
             }
         }
 
-        // a few times a second: reactions that run on (a gathering crowd cheers once there; a brawling copy throws punches at
-        // its target when close; this game's CJ takes the punches a copy lands); the ones that are over are let go
+        // a few times a second: reactions that run on (a gathering crowd cheers once there; dancers and watchers stay while
+        // their dancer dances; a fan follows); the ones that are over are let go
         void managedFrame(const Snapshot &s, int64_t now)
         {
-            const uint32_t cj = myCj();
-            float me[3] = {0, 0, 0};
-            pedPos(cj, me);
             for (auto it = g_managed.begin(); it != g_managed.end();)
             {
                 const uint32_t h = it->first;
                 Managed &m = it->second;
-                if (!pedLive(h))
+                if (inWar(h)) // a fan fighting in a gang war: the war's (it follows again after)
+                {
+                    ++it;
+                    continue;
+                }
+                if (!pedLive(h) || healthOf(pedEntity(h)) <= 0.0f)
                 {
                     if (m.own)
-                        g_rules.ended(m.id);
+                        g_rules.setBusy(m.id, false, now);
                     it = g_managed.erase(it);
                     continue;
                 }
@@ -643,9 +865,14 @@ namespace gtasa::emotes
                 float tp[3] = {0, 0, 0}, at[3] = {0, 0, 0};
                 const bool haveTarget = tent && pedPos(tent, tp);
                 pedPos(ent, at);
+                const bool danceCrowd = m.reaction == rJoinDance || m.reaction == rWatch || m.reaction == rRate || m.reaction == rCheer || m.reaction == rFilm;
+                if (danceCrowd && dancing(s, m.player))
+                    m.until = std::max(m.until, now + 1500); // stays while their dancer dances
                 bool over = now >= m.until;
-                if ((m.reaction == rBrawl || m.reaction == rGangWar) && (!haveTarget || dist2(at[0], at[1], tp[0], tp[1]) > 35.0f * 35.0f || sa_guest::rdf(tent + kPedHealth) <= 0.0f))
+                if (m.reaction == rBrawl && (!haveTarget || dist2(at[0], at[1], tp[0], tp[1]) > 35.0f * 35.0f || healthOf(tent) <= 0.0f))
                     over = true; // its target is far away or down
+                if (m.reaction == rFan && (!haveTarget || healthOf(tent) <= 0.0f))
+                    over = true;
                 if (over)
                 {
                     letGo(h, m);
@@ -662,30 +889,60 @@ namespace gtasa::emotes
                         sayLine(h, say::kBoxingCheer, say::kGangbangYes, 200 * (m.id % 4));
                         m.reaction = rCheer, m.nextAt = m.until;
                     }
-                    else if ((m.reaction == rBrawl || m.reaction == rGangWar) && !m.own && haveTarget && dist2(at[0], at[1], tp[0], tp[1]) < 1.6f * 1.6f)
+                    else if (m.reaction == rFan && haveTarget)
                     {
-                        // a copy throws a punch at its target; this game's own CJ feels it (the owner's real ped hits the puppet)
-                        faceTo(h, at[0], at[1], tp[0], tp[1]);
-                        playAnim(h, kPunch, false, 800);
-                        if (target == pedHandle(cj) && !inVehicle(cj))
+                        // a fan follows their CJ (the owner's ped; a copy goes where it goes), and dances when they dance
+                        m.nextAt = now + 1500;
+                        if (dancing(s, m.player))
                         {
-                            const float hp = sa_guest::rdf(cj + kPedHealth);
-                            if (hp > 10.0f)
-                                sa_guest::writeIn(const_cast<uint8_t *>(trainer::guestRam()), cj + kPedHealth, hp - 4.0f), ++g_punchHits;
+                            if (m.step != 1)
+                                playAnim(h, kGrooves[(m.id + 3) % kGrooveCount], true, 60000), m.step = 1;
                         }
+                        else if (m.own && (m.step != 2 || dist2(at[0], at[1], tp[0], tp[1]) > 8.0f * 8.0f))
+                        {
+                            if (m.step == 1)
+                                clearTasks(h);
+                            job(kOpFollowFootsteps, {Arg::integer((int32_t)h), Arg::integer((int32_t)target)}, h);
+                            m.step = 2, m.nextAt = now + 5000;
+                        }
+                        else if (!m.own && m.step == 1)
+                            clearTasks(h), m.step = 0;
                     }
+                    else if (m.reaction == rJoinDance && m.step++ % 8 == 7)
+                        playAnim(h, kGrooves[(m.id + m.step) % kGrooveCount], true, 60000); // a new groove now and then
                 }
                 ++it;
             }
         }
+        // the dancer stopped: the people dancing or watching for them go back to what they did
+        void releaseDanceCrowd(int player)
+        {
+            for (auto it = g_managed.begin(); it != g_managed.end();)
+            {
+                const Managed &m = it->second;
+                if (m.player == player && (m.reaction == rJoinDance || m.reaction == rWatch || m.reaction == rRate || m.reaction == rCheer || m.reaction == rFilm))
+                {
+                    letGo(it->first, m);
+                    it = g_managed.erase(it);
+                }
+                else
+                    ++it;
+            }
+        }
+        int fansOf(int player, bool ownOnly)
+        {
+            int n = 0;
+            for (const auto &m : g_managed)
+                n += m.second.reaction == rFan && m.second.player == player && (!ownOnly || m.second.own);
+            return n;
+        }
 
         // ---- deciding for this game's own peds, and sending it -------------------------------------------------------
-        void decideAndApply(const Snapshot &s, const Event &ev)
+        void startWar(const Snapshot &s, const Calls &calls, float x, float y, int64_t now); // sa_emotes_war.inc
+        void personChallenges(const Snapshot &s, uint16_t ped, int player, int64_t now);    // sa_emotes_challenge.inc
+
+        void applyDecisions(const Snapshot &s, const std::vector<PedView> &peds, const std::vector<Decision> &ds)
         {
-            std::vector<PedView> peds;
-            ownPeds(ev.x, ev.y, peds);
-            std::vector<Decision> ds;
-            g_rules.onEmote(ev, peds, ds);
             for (const Decision &d : ds)
             {
                 for (const PedView &p : peds)
@@ -693,6 +950,24 @@ namespace gtasa::emotes
                         apply(s, p.handle, true, ownerId(s), d);
                 g_toSend.push_back(d);
             }
+        }
+        void handleCalls(const Snapshot &s, const Calls &calls, const Event &ev, int64_t now)
+        {
+            if (calls.war)
+                startWar(s, calls, ev.x, ev.y, now);
+            if (calls.challengePed && g_cfg.challenges)
+                personChallenges(s, calls.challengePed, calls.challengePlayer, now);
+        }
+        void decideAndApply(const Snapshot &s, const Event &ev, int dancers = 1)
+        {
+            std::vector<PedView> peds;
+            ownPeds(ev.x, ev.y, peds);
+            std::vector<Decision> ds;
+            Calls calls;
+            g_rules.cfg = g_cfg;
+            g_rules.onEmote(ev, peds, ds, calls, dancers);
+            applyDecisions(s, peds, ds);
+            handleCalls(s, calls, ev, ev.ms);
         }
         void sendDecisions(const Snapshot &s)
         {
@@ -721,31 +996,119 @@ namespace gtasa::emotes
             }
             g_toSend.clear();
         }
+        // one reaction of this game's own ped, played here and sent
+        void react(const Snapshot &s, uint32_t h, Reaction r, int player, uint8_t variant)
+        {
+            const Decision d{(uint16_t)h, r, player, variant, true};
+            apply(s, h, true, ownerId(s), d);
+            g_toSend.push_back(d);
+        }
 
-        // ---- this game's player --------------------------------------------------------------------------------------
-        bool g_menuOpen = false, g_talk = false, g_keyWas[16] = {};
+        // ---- this game's player: the input, the menu, the prompt ----------------------------------------------------
+        bool g_menuOpen = false, g_crewMenu = false, g_talk = false, g_keyWas[24] = {};
         int64_t g_menuUntil = 0, g_talkGestureAt = 0, g_talkLineAt = 0, g_remoteTalkAt[kMaxPlayers] = {}, g_remoteLineAt[kMaxPlayers] = {};
-        int g_last = kDance, g_talkStep = 0;
+        int g_last = kWave, g_talkStep = 0;
         uint32_t g_fired = 0, g_menuOpens = 0;
         std::atomic<int> g_testDo{0}, g_testTalk{-1};
+        float g_lastHealth = -1;
+        bool g_hit = false; // this game's CJ was hurt this frame
+        const char *g_lastLeave = "-"; // why this game's CJ last stopped dancing or left a crew (status, tests)
+        const char *leaveWhy(bool car, bool hit, bool dead, bool mission)
+        {
+            return car ? "car" : hit ? "hit" : dead ? "dead" : mission ? "mission" : "buttons";
+        }
+
+        // the prompt (top left): one line the player can act on with the emote key
+        std::string g_prompt;
+        int64_t g_promptUntil = 0;
+        void showHud(const std::string &t, int ms)
+        {
+            luahud::scriptHudModel().say(kHudName, luahud::Message::Help, t, (uint64_t)sa_clock::nowMs(), ms);
+        }
+        void clearHud() { luahud::scriptHudModel().clearMessages(kHudName); }
+        void setPrompt(const std::string &t, int64_t until)
+        {
+            if (t != g_prompt || until > g_promptUntil + 500)
+                showHud(t, (int)std::max<int64_t>(500, until - msNow()));
+            g_prompt = t, g_promptUntil = until;
+        }
+        void clearPrompt()
+        {
+            if (!g_prompt.empty())
+                clearHud();
+            g_prompt.clear(), g_promptUntil = 0;
+        }
 
         void showMenu(bool car)
         {
-            std::string t = "Emotes (G again: repeat)\n";
-            for (int e = 1; e < kEmoteCount; ++e)
+            std::string t;
+            if (g_crewMenu)
             {
-                if (car && (!def(e).inCar || e == 2))
-                    continue;
-                t += sa_str::fmt<64>("%d  %s\n", e, def(e).name);
+                t = "Crew emotes (with other players near)\n";
+                for (int e = kRaise; e < kCrewEnd; ++e)
+                    t += sa_str::fmt<64>("%d  %s\n", e - kRaise + 1, crewName(e));
             }
-            t += std::string(platform::keyName(g_talkKey.load())) + "  Talk " + (g_talk ? "(on)" : "(off)");
-            luahud::scriptHudModel().say(kHudName, luahud::Message::Help, t, (uint64_t)sa_clock::nowMs(), 4000);
+            else
+            {
+                t = "Emotes (G again: repeat)\n";
+                for (int e = 1; e < kEmoteCount; ++e)
+                {
+                    if (car && (!def(e).inCar || e == 2))
+                        continue;
+                    t += sa_str::fmt<64>("%d  %s%s\n", e, def(e).name, e == kDance && !car ? " (stick: moves)" : "");
+                }
+                if (!car)
+                    t += "8  Crew emotes...\n";
+                t += std::string(platform::keyName(g_talkKey.load())) + "  Talk " + (g_talk ? "(on)" : "(off)");
+            }
+            showHud(t, 4000);
         }
         void closeMenu()
         {
             if (g_menuOpen)
-                luahud::scriptHudModel().clearMessages(kHudName);
-            g_menuOpen = false;
+                clearHud();
+            g_menuOpen = false, g_crewMenu = false;
+            g_prompt.clear();
+        }
+
+        bool edge(int slot, int key)
+        {
+            const bool down = key > 0 && ps2control::keyDown(key) && modscript::keysForGame(key);
+            const bool was = g_keyWas[slot];
+            g_keyWas[slot] = down;
+            return down && !was;
+        }
+    }
+}
+
+// the features: each in its own file, inside this anonymous namespace (they use the parts above)
+namespace gtasa::emotes
+{
+    namespace
+    {
+#include "game/sa_emotes_dance.inc"
+#include "game/sa_emotes_crew.inc"
+#include "game/sa_emotes_challenge.inc"
+#include "game/sa_emotes_war.inc"
+    }
+}
+
+namespace gtasa::emotes
+{
+    namespace
+    {
+        // ---- one-shot emotes ------------------------------------------------------------------------------------------
+        void playEmote(uint32_t ped, Emote e, int variant, bool car)
+        {
+            const EmoteDef &d = def(e);
+            if (car)
+                return sayLine(ped, d.sayCar, -1);
+            const Anim &a = d.anims[variant % variantCount(e)];
+            if (a.name)
+                playAnim(ped, a, d.loop, d.ms);
+            if (e == kPointLaugh) // point, then laugh
+                playAnim(ped, d.anims[1], false, 1800, 1400);
+            sayLine(ped, d.sayFoot, e == kSurrender ? -1 : say::kInsultMale, 150);
         }
 
         void fire(Snapshot &s, Emote e, int64_t now)
@@ -760,11 +1123,19 @@ namespace gtasa::emotes
                 trainer::showToast(std::string(def(e).name) + " needs you on foot.");
                 return;
             }
+            if (onMission() && !car && e == kDance)
+            {
+                trainer::showToast("Not during a mission.");
+                return;
+            }
             g_last = e;
+            if (e == kDance && !car)
+                return startDance(s, now); // the freestyle (sa_emotes_dance.inc)
+            if (g_dance.on)
+                stopDance(s, now, false);
             ++g_fired;
             const uint32_t seed = mix((uint32_t)now, (uint32_t)(ownerId(s) + 1) * 7919u + g_fired);
             const int variant = (int)(seed % 7u);
-            wantBlocks(now);
             playEmote(h, e, variant, car);
             Event ev;
             ev.player = ownerId(s), ev.emote = e, ev.inCar = car, ev.x = p[0], ev.y = p[1], ev.z = p[2], ev.heading = pedHeading(cj);
@@ -795,29 +1166,32 @@ namespace gtasa::emotes
             }
         }
 
-        bool edge(int slot, int key)
-        {
-            const bool down = key > 0 && ps2control::keyDown(key) && modscript::keysForGame(key);
-            const bool was = g_keyWas[slot];
-            g_keyWas[slot] = down;
-            return down && !was;
-        }
-
         void input(Snapshot &s, int64_t now)
         {
             const bool car = inVehicle(myCj());
+            if (g_testKey.exchange(0)) // tests: the emote key
+            {
+                if (!promptKey(s, now) && g_dance.on)
+                    clap(now);
+            }
             if (edge(0, g_menuKey.load()))
             {
-                if (g_menuOpen && now < g_menuUntil)
+                // the emote key: a prompt first (join a crew, challenge, tag in), then the dance's clap, then the list
+                if (promptKey(s, now))
+                    closeMenu();
+                else if (g_dance.on)
+                    clap(now);
+                else if (g_menuOpen && now < g_menuUntil && !g_crewMenu)
                 {
                     closeMenu();
                     fire(s, (Emote)g_last, now);
                 }
                 else
                 {
-                    g_menuOpen = true, g_menuUntil = now + 4000, ++g_menuOpens;
+                    g_menuOpen = true, g_crewMenu = false, g_menuUntil = now + 4000, ++g_menuOpens;
                     showMenu(car);
-                    wantBlocks(now); // ready by the time a number is pressed
+                    for (const char *b : {"RIOT", "ON_LOOKERS", "RAPPING", "DANCING"}) // ready by the time a number is pressed
+                        wantBlock(b, now);
                 }
             }
             if (g_menuOpen)
@@ -825,18 +1199,34 @@ namespace gtasa::emotes
                 if (now >= g_menuUntil)
                     closeMenu();
                 else
-                    for (int e = 1; e < kEmoteCount; ++e)
-                        if (edge(1 + e, platform::KEY_ZERO + e) && !(car && e == 2))
+                    for (int e = 1; e <= 9; ++e)
+                        if (edge(1 + e, platform::KEY_ZERO + e))
                         {
-                            closeMenu();
-                            fire(s, (Emote)e, now);
+                            if (g_crewMenu)
+                            {
+                                if (e <= kCrewEnd - kRaise)
+                                {
+                                    closeMenu();
+                                    startCrew(s, kRaise + e - 1, now);
+                                }
+                            }
+                            else if (e == 8 && !car)
+                            {
+                                g_crewMenu = true, g_menuUntil = now + 4000;
+                                showMenu(car);
+                            }
+                            else if (e < kEmoteCount && !(car && e == 2))
+                            {
+                                closeMenu();
+                                fire(s, (Emote)e, now);
+                            }
                             break;
                         }
             }
             else
-                for (int e = 1; e < kEmoteCount; ++e) // keep the edges current
+                for (int e = 1; e <= 9; ++e) // keep the edges current
                     edge(1 + e, platform::KEY_ZERO + e);
-            if (edge(10, g_talkKey.load()))
+            if (edge(12, g_talkKey.load()))
                 setTalk(s, !g_talk);
         }
 
@@ -844,12 +1234,10 @@ namespace gtasa::emotes
         void talkFrame(Snapshot &s, int64_t now)
         {
             const uint32_t cj = myCj(), h = pedHandle(cj);
-            if (g_talk && inVehicle(cj))
+            if (g_talk && (inVehicle(cj) || g_dance.on))
                 setTalk(s, false);
-            bool anyone = g_talk;
             if (g_talk && h)
             {
-                wantBlocks(now);
                 if (now >= g_talkGestureAt)
                     g_talkGestureAt = now + kTalkGestureMs, playPartial(h, kTalkAnims[(g_talkStep * 3) % kTalkAnimCount], kTalkGestureMs + 400);
                 if (now >= g_talkLineAt)
@@ -861,14 +1249,13 @@ namespace gtasa::emotes
                 const bool talking = mine ? g_talk : (s.online && s.talking[id] && s.players[id].active && !s.players[id].inVehicle);
                 if (!talking)
                     continue;
-                anyone = true;
                 const uint32_t ph = playerPed(s, id), pe = pedEntity(ph);
                 float pp[3];
                 if (!pe || !pedPos(pe, pp))
                     continue;
                 if (!mine)
                 {
-                    wantBlocks(now);
+                    wantBlock("GANGS", now);
                     if (now >= g_remoteTalkAt[id])
                         g_remoteTalkAt[id] = now + kTalkGestureMs, playPartial(ph, kTalkAnims[(id + now / kTalkGestureMs) % kTalkAnimCount], kTalkGestureMs + 400);
                     if (now >= g_remoteLineAt[id])
@@ -890,24 +1277,51 @@ namespace gtasa::emotes
                     }
                 }
             }
-            (void)anyone;
         }
 
-        void cleanupAll()
+        // a body of the newer kinds, from another game (or this one's own, delivered here too)
+        void dispatch(Snapshot &s, int from, const Packet &p, int64_t at)
         {
+            switch (p[0])
+            {
+            case kSubDance: if (p.size() == sizeof(DanceMsg)) { DanceMsg m; std::memcpy(&m, p.data(), sizeof m); onDance(s, from, m, at); } break;
+            case kSubCrew: if (p.size() == sizeof(CrewMsg)) { CrewMsg m; std::memcpy(&m, p.data(), sizeof m); onCrew(s, from, m, at); } break;
+            case kSubChallenge: if (p.size() == sizeof(ChallengeMsg)) { ChallengeMsg m; std::memcpy(&m, p.data(), sizeof m); onChallenge(s, from, m, at); } break;
+            case kSubWar:
+                if (p.size() >= sizeof(WarHead))
+                {
+                    WarHead h;
+                    std::memcpy(&h, p.data(), sizeof h);
+                    std::vector<WarRec> recs((p.size() - sizeof h) / sizeof(WarRec));
+                    if (!recs.empty())
+                        std::memcpy(recs.data(), p.data() + sizeof h, recs.size() * sizeof(WarRec));
+                    onWar(s, from, h, recs, at);
+                }
+                break;
+            default: break;
+            }
+        }
+
+        void cleanupAll(Snapshot &s, int64_t now)
+        {
+            stopDance(s, now, true);
+            leaveCrew(s, now, true);
+            endChallenges(s, now);
+            endWars(s, now);
             for (const auto &m : g_managed)
                 letGo(m.first, m.second);
             g_managed.clear();
             g_rules.clear();
             g_toSend.clear();
             closeMenu();
+            clearPrompt();
             g_talk = false;
-            releaseBlocks();
+            releaseBlocks(now, true);
         }
 
-        bool g_wasActive = false;
+        bool g_wasActive = false, g_wasMission = false;
         uint32_t g_frame = 0;
-        int64_t g_managedAt = 0;
+        int64_t g_managedAt = 0, g_slowAt = 0;
 
         void frame()
         {
@@ -918,47 +1332,78 @@ namespace gtasa::emotes
             const bool safe = trainer::playerReady() && sa_overlays::activeName() != "cutscene.nm" && !trainer::locksGame();
             if (!on || !safe)
             {
-                if (g_wasActive && !on) // switched off: let everything go
+                if (g_wasActive && !on) // switched off: let everything go (once the game is safe to touch)
                 {
-                    cleanupAll();
+                    if (safe)
+                    {
+                        Snapshot s;
+                        cleanupAll(s, msNow());
+                        drainJobs();
+                    }
                     std::lock_guard<std::mutex> lock(g_mu);
-                    g_s.events.clear(), g_s.reacts.clear(), g_s.talkMine = false, g_s.out.clear();
+                    g_s.events.clear(), g_s.reacts.clear(), g_s.raw.clear(), g_s.talkMine = false, g_s.out.clear();
                 }
                 if (!on)
                     g_wasActive = false;
                 if (on && !safe)
-                    closeMenu();
+                    closeMenu(), clearPrompt();
                 if (!g_jobs.empty() && (on ? safe : true))
                     drainJobs();
                 return;
             }
             g_wasActive = true;
             Snapshot s;
+            const int64_t now = msNow();
             {
                 std::lock_guard<std::mutex> lock(g_mu);
-                s.online = g_s.online && msNow() - g_s.tickAt < 1000, s.myId = s.online ? g_s.myId : -1;
+                s.online = g_s.online && now - g_s.tickAt < 1000, s.myId = s.online ? g_s.myId : -1, s.host = s.online && g_s.host;
                 std::copy(std::begin(g_s.players), std::end(g_s.players), s.players);
                 s.events.swap(g_s.events);
                 s.reacts.swap(g_s.reacts);
-                const int64_t now = msNow();
+                s.raw.swap(g_s.raw);
                 for (int i = 0; i < kMaxPlayers; ++i)
                 {
                     if (g_s.talking[i] && now - g_s.talkHeard[i] > 3 * kTalkEveryMs)
                         g_s.talking[i] = false; // its talk messages stopped
                     s.talking[i] = g_s.talking[i];
                 }
+                // the settings: the host's for a joiner that heard them lately, else this game's own
+                const Config mine = (g_frame % 30 == 1 || g_frame < 3) ? localConfig() : g_cfg;
+                if (s.online && !s.host && now - g_s.hostCfgAt < 10000)
+                    g_cfg = g_s.hostCfg;
+                else
+                    g_cfg = mine, g_s.hostCfg = mine;
             }
-            const int64_t now = msNow();
+            g_rules.cfg = g_cfg;
+            // this game's CJ hurt this frame (ends a dance or a crew emote)
+            const float hp = healthOf(myCj());
+            g_hit = g_lastHealth >= 0 && hp < g_lastHealth - 0.5f;
+            g_lastHealth = hp;
+            // a mission started here: this game's CJ leaves what it is in, and this game's wars end
+            const bool mission = onMission();
+            if (mission && !g_wasMission)
+            {
+                stopDance(s, now, false);
+                leaveCrew(s, now, false);
+                forfeitChallenges(s, now);
+                endOwnWars(s, now, false);
+            }
+            g_wasMission = mission;
+
             input(s, now);
             if (const int e = g_testDo.exchange(0); e > 0)
-                fire(s, (Emote)e, now);
+            {
+                if (isCrew(e))
+                    startCrew(s, e, now);
+                else
+                    fire(s, (Emote)e, now);
+            }
             if (const int t = g_testTalk.exchange(-1); t >= 0)
                 setTalk(s, t == 1);
             // the others' emotes: played on their puppets, and this game's people react
             for (In &in : s.events)
             {
                 in.ev.ms = now;
-                wantBlocks(now);
                 if (const uint32_t ph = playerPed(s, in.from))
                     playEmote(ph, in.ev.emote, (int)(in.ev.seed >> 24), in.ev.inCar || inVehicle(pedEntity(ph)));
                 decideAndApply(s, in.ev);
@@ -969,47 +1414,53 @@ namespace gtasa::emotes
                 if (r.rec.reaction == rNone || r.rec.reaction >= rReactionCount)
                     continue;
                 const uint32_t h = networld::copyHandle(r.owner, r.rec.ped);
-                if (!h || !pedLive(h))
+                if (!h || !pedLive(h) || inWar(h))
                     continue;
-                wantBlocks(now);
                 Decision d{r.rec.ped, (Reaction)r.rec.reaction, (int)r.rec.player, r.rec.variant, false};
                 apply(s, h, false, r.owner, d);
             }
+            for (const Raw &r : s.raw)
+                dispatch(s, r.from, r.p, r.at);
+            crewFrame(s, now); // first: "emotes stop" in a crew leaves the crew (a Crew line's leader dances too)
+            danceFrame(s, now);
+            g_testStop.store(0); // "emotes stop" with nothing to stop does nothing later
+            challengeFrame(s, now);
+            warFrame(s, now);
             talkFrame(s, now);
             if (now >= g_managedAt)
                 g_managedAt = now + 250, managedFrame(s, now);
+            if (g_prompt.size() && now >= g_promptUntil)
+                clearPrompt();
             sendDecisions(s);
-            if (g_blockAsked && g_managed.empty() && !g_talk && now - g_lastNeedMs > 60000)
-                releaseBlocks();
+            if (now >= g_slowAt)
+                g_slowAt = now + 2000, releaseBlocks(now, false);
             drainJobs();
         }
 
         std::string statusText()
         {
             std::lock_guard<std::mutex> lock(g_mu);
-            std::string out = sa_str::fmt<512>(
-                "ok on=%d force=%d online=%d me=%d talk=%d fired=%u menu_opens=%u sent_emotes=%u heard_emotes=%u sent_reacts=%u heard_reacts=%u reactions=%u "
-                "managed=%zu rules_peds=%zu anims=%u lines=%u wanted=%u punch_hits=%u jobs=%zu blocks=%d%d%d%d%d camera=%d",
+            std::string out = sa_str::fmt<640>(
+                "ok on=%d force=%d online=%d me=%d talk=%d fired=%u menu_opens=%u sent_emotes=%u heard_emotes=%u sent_reacts=%u heard_reacts=%u "
+                "sent_raw=%u heard_raw=%u reactions=%u managed=%zu rules_peds=%zu anims=%u lines=%u wanted=%u jobs=%zu blocks=%d%d%d%d%d%d camera=%d "
+                "mission=%d cfg=%d%d%d:%d:%d:%d%d:%d",
                 g_on.load() ? 1 : 0, g_force.load(), g_s.online ? 1 : 0, g_s.myId, g_talk ? 1 : 0, g_fired, g_menuOpens, g_s.sentEmotes, g_s.heardEmotes,
-                g_s.sentReacts, g_s.heardReacts, g_reactions, g_managed.size(), g_rules.pedCount(), g_anims, g_lines, g_wanted, g_punchHits, g_jobs.size(),
-                g_blockLoaded[0], g_blockLoaded[1], g_blockLoaded[2], g_blockLoaded[3], g_blockLoaded[4], g_cameraLoaded ? 1 : 0);
+                g_s.sentReacts, g_s.heardReacts, g_s.sentRaw, g_s.heardRaw, g_reactions, g_managed.size(), g_rules.pedCount(), g_anims, g_lines, g_wanted,
+                g_jobs.size(), g_blocks[0].loaded, g_blocks[1].loaded, g_blocks[2].loaded, g_blocks[3].loaded, g_blocks[4].loaded, g_blocks[5].loaded,
+                g_cameraLoaded ? 1 : 0, onMission() ? 1 : 0, g_cfg.dance, g_cfg.crew, g_cfg.challenges, g_cfg.gangWar, g_cfg.gunChance, g_cfg.biggerWar,
+                g_cfg.fansFight, g_cfg.crowd);
             for (int i = 0; i < kMaxPlayers; ++i)
                 if (g_s.talking[i])
                     out += sa_str::fmt<32>(" talking=%d", i);
-            for (int i = 0; i < kMaxPlayers; ++i)
-            {
-                uint16_t ped;
-                int rounds;
-                if (g_rules.duelOf(i, ped, rounds))
-                    out += sa_str::fmt<48>(" duel=%d:%04x:%d", i, ped, rounds);
-            }
+            out += danceStatus() + crewStatus() + challengeStatus() + warStatus();
             return out;
         }
         std::string pedsText()
         {
             static const char *names[] = {"-", "glance", "watch", "rate", "cheer", "dance", "film", "gather", "laugh", "insult", "flee",
-                                          "angry", "brawl", "copwarn", "copchase", "arrest", "flinch", "waveback", "talkback",
-                                          "danceoff", "dancewin", "dancelose", "gangwar"};
+                                          "angry", "brawl", "copwarn", "copchase", "arrest", "flinch", "waveback", "talkback", "refuse",
+                                          "ring", "gloat", "fan", "shocked", "chant"};
+            static_assert(sizeof(names) / sizeof(names[0]) == rReactionCount, "a name for every reaction");
             std::string out = sa_str::fmt<64>("ok %zu", g_managed.size());
             const int64_t now = msNow();
             for (const auto &m : g_managed)
@@ -1017,30 +1468,61 @@ namespace gtasa::emotes
                                        m.second.own ? "own" : "copy", m.second.owner, m.second.id, m.second.player, (int)(m.second.until - now));
             return out;
         }
+        // this game's own people near its CJ, as the rules see them (tests)
+        std::string nearText()
+        {
+            float me[3];
+            if (!pedPos(myCj(), me))
+                return "error no CJ";
+            std::vector<PedView> peds;
+            ownPeds(me[0], me[1], peds);
+            std::string out = sa_str::fmt<32>("ok %zu", peds.size());
+            for (const PedView &p : peds)
+                out += sa_str::fmt<96>(" | %04x kind=%d gang=%d dist=%.1f busy=%d", p.handle, (int)p.kind, p.gang, std::sqrt(dist2(p.x, p.y, me[0], me[1])),
+                                       g_rules.busy(p.id) ? 1 : 0);
+            return out;
+        }
     }
 
     void registerSettings()
     {
-        const settings::Rows rows{"Gameplay", "Online co-op"};
+        const settings::Rows rows{"Gameplay", "Emotes"};
         rows.toggle("coop.emotes", "Emotes NPCs react to",
-                    "Quick emotes (dance, wave, taunt, talk...) that people around react to, shared with your co-op friends. G opens the list, N talks.", 0,
+                    "Quick emotes (dance, wave, flip off, talk, crew emotes...) that people around react to, shared with your co-op friends. G opens the list, N talks.", 0,
                     "SA_EMOTES");
         for (int i = 0; i < 2; ++i)
         {
             settings::Spec s = rows.spec(i ? "coop.emote_talk_key" : "coop.emote_menu_key", i ? "Talk on / off" : "Emote list",
-                                         i ? "Emotes: CJ chats with his hands while he walks, until you press it again." : "Emotes: opens the list; a number key fires one, this key again repeats the last.",
+                                         i ? "Emotes: CJ chats with his hands while he walks, until you press it again."
+                                           : "Emotes: opens the list; a number key fires one, this key again repeats the last; it also joins a crew emote, "
+                                             "challenges someone to a dance and claps while dancing.",
                                          settings::Type::Key, i ? platform::KEY_N : platform::KEY_G);
             s.optional = true;
             settings::add(s);
         }
+        rows.toggle("coop.emote_dance", "Freestyle dance", "Emotes: Dance starts a loop the move stick drives; CJs dancing near each other keep one beat. (The host's setting counts.)", 1);
+        rows.toggle("coop.emote_crew", "Crew emotes", "Emotes: Raise 'em up, Crew line, Hype buddies and Handshake with other players near. (The host's setting counts.)", 1);
+        rows.toggle("coop.emote_challenges", "Dance challenges", "Emotes: challenge people to a call-and-response dance; win and they become your fan. (The host's setting counts.)", 1);
+        rows.choice("coop.emote_crowd", "Crowd", "Emotes: how many people react to a dance. (The host's setting counts.)", {{"Off", 0}, {"Small", 1}, {"Rowdy", 2}}, 2);
+        const settings::Rows war{"Gameplay", "Emote gang wars"};
+        war.choice("coop.emote_gang_war", "Flipping off a gang",
+                   "Emotes: how far flipping off a gang group can go: insults only, a fistfight, or a gang war (two players flipping them off together start it "
+                   "at once). Grove counts like any gang. Nothing is saved: no territory. (The host's setting counts.)",
+                   {{"Insults", 0}, {"Brawl only", 1}, {"War", 2}}, 2);
+        std::vector<settings::Choice> pct;
+        for (int p = 0; p <= 100; p += 5)
+            pct.push_back({std::to_string(p) + "%", p});
+        war.choice("coop.emote_war_gun_chance", "Wars with guns", "Emotes: the chance a gang war's gang has pistols; otherwise fists only. (The host's setting counts.)", pct, 35);
+        war.toggle("coop.emote_bigger_war", "Bigger wars", "Emotes: up to two waves of three more gang members join a war (only when the game has room). (The host's setting counts.)", 0);
+        war.toggle("coop.emote_fans_fight", "Fans fight", "Emotes: fans you won in a dance challenge fight beside you in a gang war. (The host's setting counts.)", 1);
     }
 
     void install()
     {
         trainer::addFrameCallback(frame);
         ps2control::addCommand("emotes", [](const std::string &args, ps2control::Reply reply) {
-            char verb[16] = {}, a1[24] = {};
-            std::sscanf(args.c_str(), "%15s %23s", verb, a1);
+            char verb[16] = {}, a1[24] = {}, a2[24] = {};
+            std::sscanf(args.c_str(), "%15s %23s %23s", verb, a1, a2);
             const std::string v = verb, a = a1;
             if (v == "force") // tests: on / off whatever the setting, auto: the setting again
             {
@@ -1048,50 +1530,75 @@ namespace gtasa::emotes
                 readSettings();
                 return reply(sa_str::fmt<32>("ok force=%d on=%d", g_force.load(), g_on.load() ? 1 : 0));
             }
-            if (v == "do") // emotes do NAME|N: as if picked from the list
+            if (v == "do" || v == "crew") // emotes do NAME|N: as if picked from the list; emotes crew raise|line|hype|shake
             {
-                int e = std::atoi(a1);
+                int e = v == "do" ? std::atoi(a1) : 0;
+                std::string w = a;
+                for (char &c : w)
+                    c = (char)std::tolower((unsigned char)c);
+                if (v == "crew")
+                    e = w == "raise" ? kRaise : w == "line" ? kCrewLine : w == "hype" ? kHype : w == "shake" || w == "handshake" ? kHandshake : 0;
                 for (int i = 1; i < kEmoteCount && e <= 0; ++i)
                 {
-                    std::string n = def(i).name, w = a;
+                    std::string n = def(i).name;
                     for (char &c : n)
                         c = (char)std::tolower((unsigned char)c);
-                    for (char &c : w)
-                        c = (char)std::tolower((unsigned char)c);
-                    if (!w.empty() && n.compare(0, w.size(), w) == 0)
+                    if (!w.empty() && (n.compare(0, w.size(), w) == 0 || (w == "taunt" && i == kTaunt)))
                         e = i;
                 }
-                if (e <= 0 || e >= kEmoteCount)
-                    return reply("error usage: emotes do dance|surrender|wave|taunt|point|punch|cheer|1..7");
+                if (e <= 0 || (e >= kEmoteCount && !isCrew(e)))
+                    return reply("error usage: emotes do dance|surrender|wave|flip|point|punch|cheer|1..7 | emotes crew raise|line|hype|shake");
                 if (!g_on.load())
                     return reply("error the mod is off (coop.emotes, or emotes force on)");
                 g_testDo.store(e);
-                return reply(sa_str::fmt<64>("ok %s", def(e).name));
+                return reply(sa_str::fmt<64>("ok %s", isCrew(e) ? crewName(e) : def(e).name));
             }
             if (v == "talk")
             {
                 g_testTalk.store(a == "off" ? 0 : 1);
                 return reply("ok");
             }
-            if (v == "peds")
+            if (v == "key") // as if the emote key was pressed (join, challenge, tag in, clap)
             {
-                if (!trainer::postGuest([reply](uint32_t, uint32_t, int) {
-                        reply(pedsText());
+                g_testKey.store(1);
+                return reply("ok");
+            }
+            if (v == "stick") // a dance move as if the stick were held (up|down|left|right|none|off: the real stick again)
+            {
+                g_testStick.store(a == "up" ? mUp : a == "down" ? mDown : a == "left" ? mLeft : a == "right" ? mRight : a == "none" ? mGroove : -1);
+                return reply("ok");
+            }
+            if (v == "stop") // stop dancing / leave the crew emote (as sprinting would)
+            {
+                g_testStop.store(1);
+                return reply("ok");
+            }
+            if (v == "copy") // dance challenges judged here: perfect|miss|off (tests: as if the moves were copied on the beat, or not)
+            {
+                g_testCopy.store(a == "perfect" ? 1 : a == "miss" ? 0 : -1);
+                return reply("ok");
+            }
+            if (v == "guns") // the next war this game starts: with guns|fists|auto
+            {
+                g_testGuns.store(a == "on" || a == "guns" ? 1 : a == "off" || a == "fists" ? 0 : -1);
+                return reply("ok");
+            }
+            if (v == "warend") // tests: end the wars this game owns
+            {
+                g_testWarEnd.store(1);
+                return reply("ok");
+            }
+            if (v == "peds" || v == "near" || v.empty() || v == "status")
+            {
+                if (!trainer::postGuest([reply, v](uint32_t, uint32_t, int) { // the rules and the reacting peds are the game thread's
+                        reply(v == "peds" ? pedsText() : v == "near" ? nearText() : statusText());
                         return trainer::GuestStep{};
                     }))
                     reply("error the game is not ready");
                 return;
             }
-            if (v.empty() || v == "status")
-            {
-                if (!trainer::postGuest([reply](uint32_t, uint32_t, int) { // the rules and the reacting peds are the game thread's
-                        reply(statusText());
-                        return trainer::GuestStep{};
-                    }))
-                    reply("error the game is not ready");
-                return;
-            }
-            reply("error usage: emotes [status] | do NAME|N | talk on|off | force on|off|auto | peds");
+            reply("error usage: emotes [status] | do NAME|N | crew raise|line|hype|shake | key | stick up|down|left|right|none|off | stop | talk on|off | "
+                  "copy perfect|miss|off | guns on|off|auto | warend | force on|off|auto | peds | near");
         });
     }
 }

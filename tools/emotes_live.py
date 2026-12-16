@@ -7,16 +7,18 @@ Each game gets a fresh data folder (no saves), starts a new game, skips the intr
 others; the host hosts on --net-port, the others join on 127.0.0.1. With --mod on the games run with SA_EMOTES=1 (the
 setting's override); with --mod off the setting is left at its default (off) and every emote command must be refused.
 Steps (each prints one line, the timings are the same with the mod on and off so the fps compare):
-  anims     the game has each emote's animation (played on the CJ, IS_CHAR_PLAYING_ANIM), and talk plays over walking
-  idle      fps, connected, nobody emoting
-  spam      every player fires an emote every 0.4 s for 20 s near the people there (fps during it)
-  together  all players dance at once, three times: a crowd; then cheer; the owner's reactions show on the others' copies
-  brawl     a gang member next to the host: three players taunt him: he and his homies fight
-  gangwar   a group of four gang members: two players flip them off: gang war
-  danceoff  a gang member next to the host: the host dances until challenged, three rounds, a verdict
-  cops      a cop: player 1 taunts twice: a warning, then player 1 is wanted
-  chase     player 1 wanted (2 stars) keeps emoting; player 2 drives a car and emotes from it
-  talk      everyone talks while walking; a few people answer
+  anims      the game has each animation the mod plays (played on the CJ, IS_CHAR_PLAYING_ANIM)
+  idle       fps, connected, nobody emoting
+  spam       every player fires an emote every 0.4 s for 20 s near the people there (fps during it)
+  dance      everyone dances: one beat on every screen; player 1's stick moves show everywhere; people watch and join
+  crew       Raise 'em up with everyone; Crew line (the leader walks off: the next one leads); Handshake; Hype buddies with one
+             walking off (left hanging)
+  challenge  a person in front of the host: a dance challenge lost (gloat), then one won (a fan)
+  war        two players flip off a Ballas group: a gang war at once, on both, with guns (forced), the fan fighting; then one
+             player flips off a Vagos group three times: insult, fistfight, war
+  cops       a cop: player 2 taunts twice: a warning, then player 2 is wanted
+  chase      player 2 wanted (2 stars) keeps emoting; the last player drives a car and emotes from it
+  talk       everyone talks while walking; a few people answer
 Writes summary.json into the run folder. Exit code 0 = pass."""
 import argparse
 import json
@@ -32,11 +34,14 @@ import sa_paths  # noqa: E402
 
 SPOT = (1479.0, -1672.0, 14.1)  # Pershing Square: away from Grove Street (the opening mission waits for its arrival there)
 LOOKS = ["buff", "stubby", "giraffe", "bighead", "weak", "pinhead", "gorilla", "elongated", "shortneck", "normal"]
-ANIMS = [("dnce_M_a", "DANCING"), ("dnce_M_b", "DANCING"), ("dnce_M_d", "DANCING"), ("DAN_Loop_A", "DANCING"), ("handsup", "PED"),
-         ("wave_loop", "ON_LOOKERS"), ("riot_fuku", "RIOT"), ("fucku", "PED"), ("riot_challenge", "RIOT"), ("point_loop", "ON_LOOKERS"),
-         ("Laugh_01", "RAPPING"), ("FightA_1", "PED"), ("riot_chant", "RIOT"), ("riot_shout", "RIOT"), ("Pointup_shout", "ON_LOOKERS"),
-         ("lkup_loop", "ON_LOOKERS"), ("lkup_point", "ON_LOOKERS"), ("riot_angry", "RIOT"), ("EV_step", "PED")]
-BLOCKS = ["DANCING", "RIOT", "ON_LOOKERS", "GANGS", "RAPPING"]
+ANIMS = [("dance_loop", "DANCING"), ("dnce_M_a", "DANCING"), ("dnce_M_b", "DANCING"), ("dnce_M_c", "DANCING"), ("dnce_M_d", "DANCING"),
+         ("dnce_M_e", "DANCING"), ("DAN_Up_A", "DANCING"), ("DAN_Down_A", "DANCING"), ("DAN_Left_A", "DANCING"), ("DAN_Right_A", "DANCING"),
+         ("bd_clap", "DANCING"), ("RAP_B_Loop", "LOWRIDER"), ("hndshkca", "GANGS"), ("hndshkcb", "GANGS"), ("prtial_gngtlkA", "GANGS"),
+         ("handsup", "PED"), ("wave_loop", "ON_LOOKERS"), ("riot_fuku", "RIOT"), ("fucku", "PED"), ("riot_challenge", "RIOT"),
+         ("point_loop", "ON_LOOKERS"), ("Laugh_01", "RAPPING"), ("FightA_1", "PED"), ("FightA_2", "PED"), ("riot_chant", "RIOT"),
+         ("riot_shout", "RIOT"), ("riot_punches", "RIOT"), ("Pointup_shout", "ON_LOOKERS"), ("lkup_loop", "ON_LOOKERS"),
+         ("lkup_point", "ON_LOOKERS"), ("riot_angry", "RIOT"), ("EV_step", "PED"), ("endchat_03", "PED"), ("IDLE_chat", "PED")]
+BLOCKS = ["DANCING", "RIOT", "ON_LOOKERS", "GANGS", "RAPPING", "LOWRIDER"]
 
 
 def field(reply, name):
@@ -55,6 +60,14 @@ def num(reply, name, default=0.0):
 def out_int(reply):
     m = re.match(r"ok (?:cond=\d )?(-?\d+)", reply or "")
     return int(m.group(1)) if m else None
+
+
+def dancers(reply):
+    """emotes status -> {player: (move, anchor ms)} for every dancer that game sees"""
+    out = {}
+    for m in re.finditer(r"\bdancer=(\d+):(\d+):(-?\d+):(\d+)", reply or ""):
+        out[int(m.group(1))] = (int(m.group(2)), int(m.group(3)))
+    return out
 
 
 def peds(reply):
@@ -77,6 +90,7 @@ def main():
     ap.add_argument("--base-port", type=int, default=47900)
     ap.add_argument("--net-port", type=int, default=7790)
     ap.add_argument("--shots", action="store_true", help="screenshots of every game at each step")
+    ap.add_argument("--quick", action="store_true", help="skip the animation and spam steps (to try the new features faster)")
     a = ap.parse_args()
     if not a.iso:
         for p in (os.path.join(sa_paths.ROOT, "build", "sa.ini"),):
@@ -171,7 +185,7 @@ def main():
         shots("01_connected")
 
         # anims: each emote's animation exists in the game (played on the host's CJ)
-        if on:
+        if on and not a.quick:
             g = games[0]
             h = cj(g)
             for b in BLOCKS:
@@ -192,7 +206,7 @@ def main():
 
         # spam: every player, an emote every 0.4 s for 20 s
         def spam(i, g):
-            for k in range(50):
+            for k in range(0 if a.quick else 50):
                 g.send("emotes do %d" % (1 + (k + i) % 7), 10)
                 time.sleep(0.4)
         th = threading.Thread(target=lambda: each(spam), daemon=True)
@@ -201,7 +215,9 @@ def main():
         th.join()
         sts = [g.send("emotes") for g in games]
         summary["steps"]["spam_status"] = sts
-        if on:
+        if on and a.quick:
+            pass
+        elif on:
             check(all(num(s, "fired") >= 40 for s in sts), "spam: every game fired its emotes (%s)" % [field(s, "fired") for s in sts])
             check(all(num(s, "heard_emotes") >= 30 * (a.n - 1) * 0.8 for s in sts),
                   "spam: every game heard the others' (%s)" % [field(s, "heard_emotes") for s in sts])
@@ -210,110 +226,251 @@ def main():
             check(all(num(s, "fired") == 0 and num(s, "heard_emotes") == 0 and num(s, "anims") == 0 for s in sts), "mod off: nothing fired, heard or played")
             check(all(g.send("emotes do dance").startswith("error") for g in games), "mod off: emotes refused")
         time.sleep(8)
-
-        # together: all dance at once, three rounds, then cheer
-        for rnd in range(3):
-            for g in games:
-                g.send("emotes do dance")
-            time.sleep(2.7)
-        time.sleep(1.5)
-        ps = [peds(g.send("emotes peds", 20)) for g in games]
-        shots("02_dance_crowd")
+        # the spam taunted any cops there: clear the wanted levels so nobody is shot at while dancing
         for g in games:
-            g.send("emotes do cheer")
+            g.send("native 010D 0 0")
         time.sleep(2)
-        shots("03_cheer")
-        summary["steps"]["together_peds"] = ps
+
+        # ---- the freestyle dance: everyone dances, one beat; the stick changes the move on every screen ----
+        x, y, z = SPOT
+        for g in games:
+            g.send("emotes stop")
+        time.sleep(1)
+        for g in games:
+            g.send("emotes do dance")
+            time.sleep(1.3)
+        time.sleep(2)
+        sts = [g.send("emotes") for g in games]
+        views = [dancers(s) for s in sts]
+        summary["steps"]["dance_views"] = views
+        if on:
+            all_seen = all(len(v) == a.n for v in views)
+            check(all_seen, "dance: every game sees all %d dancing (%s)" % (a.n, [sorted(v) for v in views]))
+            anchors = [v.get(i, (0, 0))[1] for v in views for i in range(a.n)]
+            beats = [((t - anchors[0]) % 600) for t in anchors if t]
+            spread = max(min(b, 600 - b) for b in beats) if beats else 9999
+            summary["steps"]["beat_spread_ms"] = spread
+            check(all_seen and spread <= 120, "dance: one beat for all, on every screen (largest offset %d ms)" % spread)
+        games[0].send("emotes stick up")
+        time.sleep(1.6)
+        sts = [g.send("emotes") for g in games]
+        moves = [dancers(s).get(0, (None, 0))[0] for s in sts]
+        if on:
+            check(all(m == 1 for m in moves), "dance: player 1's stick up shows on every screen (move %s)" % moves)
+        games[0].send("emotes stick left")
+        time.sleep(1.4)
+        games[0].send("emotes key")  # a clap
+        time.sleep(1.4)
+        games[0].send("emotes stick off")
+        ps = [peds(g.send("emotes peds", 20)) for g in games]
+        shots("02_dance")
+        summary["steps"]["dance_peds"] = ps
         if on:
             own = [p for lst in ps for p in lst if p["kind"] == "own"]
-            crowd = [p for p in own if p["reaction"] in ("cheer", "dance", "film", "gather", "rate")]
-            check(len(crowd) >= 3, "%d CJs dancing: a crowd (%d cheer/dance/film/gather/rate of %d reacting)" % (a.n, len(crowd), len(own)))
-            # the same on every screen: each owner's reaction shows on the others' copies of that ped
+            crowd = [p for p in own if p["reaction"] in ("dance", "cheer", "watch", "rate", "film")]
+            check(len(crowd) >= 2, "%d CJs dancing: people watch and join (%d of %d reacting)" % (a.n, len(crowd), len(own)))
             copies = {(p["owner"], p["id"]): p["reaction"] for lst in ps for p in lst if p["kind"] == "copy"}
             pairs = [(p, copies.get((p["owner"], p["id"]))) for p in own if (p["owner"], p["id"]) in copies]
-            same = sum(1 for p, r in pairs if r == p["reaction"] or (p["reaction"] in ("gather", "cheer") and r in ("gather", "cheer")))
+            same = sum(1 for p, r in pairs if r == p["reaction"])
             summary["steps"]["mirror"] = {"own": len(own), "with_copy": len(pairs), "same": same}
-            check(not pairs or same >= 0.8 * len(pairs), "the others' copies react the same (%d of %d owner reactions seen elsewhere, %d the same)" % (len(pairs), len(own), same))
-        time.sleep(8)
-
-        # brawl: a gang member (Grove Street Families, ped type 8, model 105) 3 m in front of the host
-        g = games[0]
-        g.send("native 0247 105")
-        g.send("native 038B")
-        x, y, z = SPOT
-        gang = [out_int(g.send("native 009A 8 105 %.1ff %.1ff %.1ff $" % (x + 1.0 + k * 1.2, y + 3.5, z))) for k in range(3)]
+            check(not pairs or same >= 0.8 * len(pairs), "the others' copies react the same (%d of %d seen elsewhere, %d the same)" % (len(pairs), len(own), same))
+        fps("dance", 6)
+        for g in games:
+            g.send("emotes stop")
         time.sleep(3)
-        for i, gg in enumerate(games[:3]):
-            gg.send("native 0173 %d 0.0f" % cj(gg))  # face north, towards them
-        time.sleep(0.5)
-        for rnd in range(max(3, 4 - a.n + 3)):
-            for i, gg in enumerate(games[:3]):
-                gg.send("emotes do taunt")
-                time.sleep(2.8)
-        time.sleep(1.5)
-        hp = peds(g.send("emotes peds", 20))
-        shots("04_brawl")
-        brawlers = [p for p in hp if p["reaction"] == "brawl"]
-        summary["steps"]["brawl_peds"] = hp
         if on:
-            check(len(brawlers) >= 2, "three CJs taunting a gang member: a brawl (%d brawling)" % len(brawlers))
-            others = [peds(gg.send("emotes peds", 20)) for gg in games[1:]]
-            check(any(p["reaction"] == "brawl" and p["kind"] == "copy" for lst in others for p in lst), "the brawl shows on the others' copies")
-        time.sleep(6)
-        for h in gang:
-            if h:
-                g.send("native 009B %d" % h)
-        time.sleep(2)
+            sts = [g.send("emotes") for g in games]
+            check(all(not dancers(s) for s in sts), "dance: everyone stopped, on every screen")
 
-        # gang war: a group of four Families in front of the host; two players flip them off
-        group = [out_int(g.send("native 009A 8 105 %.1ff %.1ff %.1ff $" % (x - 1.5 + k * 1.3, y + 4.5 + (k % 2), z))) for k in range(4)]
+        # ---- crew emotes ----
+        g = games[0]
+        for i, gg in enumerate(games):
+            gg.send("trainer tp %.1f %.1f %.1f 0" % (x + (i % 3) * 1.5, y - 1.0 - (i // 3) * 1.5, z))
+        time.sleep(2.5)
+        g.send("emotes crew raise")
+        time.sleep(0.8)
+        for gg in games[1:]:
+            gg.send("emotes key")
+        time.sleep(5.8)
+        sts = [gg.send("emotes") for gg in games]
+        shots("03_raise")
+        crews = [field(s, "crew") for s in sts]
+        summary["steps"]["raise"] = crews
+        if on:
+            roster = (crews[0] or "").split(":")[-1].split(",")
+            check(all(c and c.split(":")[1] == "10" for c in crews) and len(roster) == a.n,
+                  "Raise 'em up: everyone joined, every screen has the crew (%s)" % crews)
+        time.sleep(7)
+        if on:
+            check(not field(g.send("emotes"), "crew"), "Raise 'em up: over")
+        # Crew line, then the leader walks off: the lowest id left takes over (3+ players)
+        g.send("emotes crew line")
+        time.sleep(0.8)
+        for gg in games[1:]:
+            gg.send("emotes key")
+        time.sleep(5.6)
+        g.send("emotes stick right")
+        time.sleep(2)
+        shots("04_crewline")
+        line_st = [gg.send("emotes") for gg in games]
+        summary["steps"]["crew_line_status"] = line_st
+        line = [field(st, "crew") for st in line_st]
+        g.send("emotes stick off")
+        summary["steps"]["crew_line"] = line
+        if on:
+            check(all(c and c.split(":")[1] == "11" for c in line), "Crew line: on every screen (%s)" % line)
+            check(all(0 in dancers(gg.send("emotes")) for gg in games), "Crew line: the leader dances on every screen")
+        if a.n >= 3:
+            g.send("emotes stop")
+            time.sleep(1.5)
+            after = [field(gg.send("emotes"), "crew") for gg in games[1:]]
+            summary["steps"]["crew_line_after"] = after
+            if on:
+                check(all(c and c.split(":")[3] == "1" for c in after), "Crew line: the leader left, player 2 leads (%s)" % after)
+        time.sleep(9)
+        for gg in games:
+            gg.send("emotes stop")
+        # Handshake, then one walks off mid-shake: the other is left hanging
+        g1 = games[1]
+        g.send("trainer tp %.1f %.1f %.1f 0" % (x, y, z))
+        g1.send("trainer tp %.1f %.1f %.1f 180" % (x, y + 1.2, z))
+        time.sleep(2.5)
+        g.send("native 0173 %d 0.0f" % cj(g))
+        g1.send("native 0173 %d 180.0f" % cj(g1))
+        time.sleep(0.5)
+        g.send("emotes crew shake")
+        time.sleep(0.8)
+        g1.send("emotes key")
+        time.sleep(1.4)
+        shake_st = [gg.send("emotes") for gg in games]
+        summary["steps"]["handshake_status"] = shake_st
+        shake = [field(st, "crew") for st in shake_st]
+        shots("05_handshake")
+        summary["steps"]["handshake"] = shake
+        if on:
+            check(all(c and c.split(":")[1] == "13" for c in shake), "Handshake: a pair on every screen (%s)" % shake)
+        time.sleep(4)
+        g.send("emotes crew hype")
+        time.sleep(0.8)
+        g1.send("emotes key")
+        time.sleep(5.8)
+        g1.send("emotes stop")
+        time.sleep(1.5)
+        hang = [num(gg.send("emotes"), "hanging") for gg in games]
+        summary["steps"]["hanging"] = hang
+        if on:
+            check(all(h >= 1 for h in hang), "Hype buddies: one walks off, the other is left hanging on every screen (%s)" % hang)
         time.sleep(3)
+        for gg in games:
+            gg.send("emotes stop")
+
+        # ---- a dance challenge: a person in front of the host; perfect copies win a fan, missed copies a gloat ----
+        def spawn(gg, ptype, model, px, py):
+            gg.send("native 0247 %d" % model)
+            gg.send("native 038B")
+            return out_int(gg.send("native 009A %d %d %.1ff %.1ff %.1ff $" % (ptype, model, px, py, z)))
+        for i, gg in enumerate(games):
+            gg.send("trainer tp %.1f %.1f %.1f 0" % (x + i * 6.0, y, z))
+        time.sleep(2.5)
+        results = {}
+        fan_handle = None
+        for label, copy in (("miss", "miss"), ("win", "perfect")):
+            person = spawn(g, 21, 105, x, y + 2.5)  # a bum (ped type 21): always takes the challenge
+            time.sleep(1.5)
+            g.send("native 0173 %d 0.0f" % cj(g))
+            g.send("emotes copy %s" % copy)
+            g.send("emotes do dance")
+            time.sleep(3.2)
+            g.send("emotes key")  # the prompt: challenge them
+            time.sleep(4)
+            mid = [field(gg.send("emotes"), "challenge") for gg in games]
+            t = time.time()
+            while time.time() - t < 30 and num(g.send("emotes"), "chal_results") < (1 if label == "miss" else 2):
+                time.sleep(1)
+            st = g.send("emotes")
+            hp = peds(g.send("emotes peds", 20))
+            mine = [p for p in hp if person is not None and int(p["handle"], 16) == person]
+            results[label] = {"person": person, "mid": mid, "status": st, "person_reaction": mine}
+            shots("06_challenge_" + label)
+            if on:
+                check(all(m for m in mid), "challenge (%s): running on every screen (%s)" % (label, mid))
+                want = "gloat" if label == "miss" else "fan"
+                check(any(p["reaction"] == want for p in mine), "challenge (%s): the person %ss (%s)" % (label, want, [p["reaction"] for p in mine]))
+            g.send("emotes stop")
+            g.send("emotes copy off")
+            if label == "miss" and person:
+                g.send("native 009B %d" % person)
+            else:
+                fan_handle = person
+            time.sleep(2)
+        summary["steps"]["challenge"] = results
+        if on:
+            check(num(results["win"]["status"], "chal_wins") >= 1, "challenge: the perfect copier won (%s)" % field(results["win"]["status"], "chal_wins"))
+
+        # ---- gang war: a Ballas group in front of players 1 and 2; one flip-off each within 4 s; guns forced on ----
+        for i, gg in enumerate(games):
+            gg.send("trainer tp %.1f %.1f %.1f 0" % (x + i * 1.5, y, z))
+        time.sleep(2.5)
+        group = [spawn(g, 7, 102, x - 1.5 + k * 1.5, y + 6.0 + (k % 2)) for k in range(3)]
+        summary["steps"]["war_spawned"] = group
+        time.sleep(2)
         for gg in games[:2]:
             gg.send("native 0173 %d 0.0f" % cj(gg))
         time.sleep(0.5)
-        games[0].send("emotes do taunt")
+        g.send("emotes guns on")
+        games[0].send("emotes do flip")
         time.sleep(1.5)
-        games[1].send("emotes do taunt")
-        time.sleep(2)
-        hp = peds(g.send("emotes peds", 20))
-        shots("05_gangwar")
-        war = [p for p in hp if p["reaction"] == "gangwar"]
-        summary["steps"]["gangwar_peds"] = hp
+        games[1].send("emotes do flip")
+        time.sleep(3)
+        sts = [gg.send("emotes") for gg in games]
+        wars = [field(s, "war") for s in sts]
+        wts = [field(s, "wt") for s in sts]
+        shots("07_war")
+        summary["steps"]["war"] = {"wars": wars, "targets": wts}
         if on:
-            check(len(war) >= 3, "two CJs flip off a group of four: gang war (%d in it, after players %s)" % (len(war), sorted({p["player"] for p in war})))
-            others = [peds(gg.send("emotes peds", 20)) for gg in games[1:]]
-            check(any(p["reaction"] == "gangwar" and p["kind"] == "copy" for lst in others for p in lst), "the gang war shows on the others' copies")
-        time.sleep(6)
+            check(all(wars), "gang war: on every screen (%s)" % wars)
+            w0 = (wars[0] or "0:0:0:0:0:0:0:0").split(":")
+            check(len(w0) >= 9 and int(w0[4]) >= 3 and w0[3] == "1", "gang war: the group is in it, with guns (%s)" % wars[0])
+            targets = set(t.split(">")[1].rstrip("f") for t in (wts[0] or "").split(",") if ">" in t)
+            check({"0", "1"} <= targets, "gang war: the members go after both CJs (%s)" % wts[0])
+            check(any(":" in (w or "") and int(w.split(":")[5]) >= 1 for w in wars[:1]), "gang war: the fan fights beside its CJ (%s)" % wars[0])
+            check(all(int(w.split(":")[7]) >= 1 for w in wars[1:] if w), "gang war: the others hold their copies in the fight (%s)" % wars[1:])
+            check(all(int(w.split(":")[6]) >= 1 for w in wars if w), "gang war: pistols on every screen (%s)" % wars)
+        fps("war", 8)
+        g.send("emotes warend")
+        time.sleep(2)
+        sts = [gg.send("emotes") for gg in games]
+        summary["steps"]["war_end"] = sts
+        if on:
+            check(all(not field(s, "war") and field(s, "war_score") for s in sts), "gang war: over on every screen, with a score (%s)" % [field(s, "war_score") for s in sts])
+        g.send("emotes guns auto")
+        for h in group + [fan_handle]:
+            if h:
+                g.send("native 009B %d" % h)
+        time.sleep(2)
+        # escalation: one CJ flips off a Vagos group three times (an insult, a fistfight, a war)
+        group = [spawn(g, 9, 108, x - 1.0 + k * 1.5, y + 6.0) for k in range(3)]
+        time.sleep(2)
+        steps = []
+        for k in range(3):
+            g.send("native 0173 %d 0.0f" % cj(g))
+            g.send("emotes do flip")
+            time.sleep(2.5)
+            hp = peds(g.send("emotes peds", 20))
+            mine = sorted(set(p["reaction"] for p in hp if group and int(p["handle"], 16) in group))
+            steps.append({"reactions": mine, "war": field(g.send("emotes"), "war")})
+            time.sleep(3)
+        summary["steps"]["escalation"] = steps
+        if on:
+            check("insult" in steps[0]["reactions"] and not steps[0]["war"], "flip-off 1 at a group: insults (%s)" % steps[0])
+            check("brawl" in steps[1]["reactions"] and not steps[1]["war"], "flip-off 2: a fistfight (%s)" % steps[1])
+            check(bool(steps[2]["war"]), "flip-off 3: war (%s)" % steps[2])
+        g.send("emotes warend")
+        time.sleep(1)
         for h in group:
             if h:
                 g.send("native 009B %d" % h)
         time.sleep(2)
-
-        # dance-off: a gang member right next to the host; the host dances until challenged, then three rounds
-        dancer = out_int(g.send("native 009A 8 105 %.1ff %.1ff %.1ff $" % (x + 1.0, y + 2.0, z)))
-        time.sleep(3)
-        g.send("native 0173 %d 0.0f" % cj(g))
-        duel = None
-        for k in range(8):
-            g.send("emotes do dance")
-            time.sleep(3)
-            duel = field(g.send("emotes"), "duel")
-            if duel:
-                break
-        shots("06_danceoff")
-        verdict = None
-        if duel:
-            for k in range(3):
-                g.send("emotes do dance")
-                time.sleep(3)
-            hp = peds(g.send("emotes peds", 20))
-            verdict = [p["reaction"] for p in hp if p["reaction"] in ("dancewin", "dancelose")]
-        summary["steps"]["danceoff"] = {"duel": duel, "verdict": verdict}
-        if on:
-            check(bool(duel) and bool(verdict), "dance-off: challenged (%s), then a verdict %s" % (duel, verdict))
-        if dancer:
-            g.send("native 009B %d" % dancer)
-
         # cops: a cop next to player 1; two taunts within 30 s: warning, then wanted
         g1 = games[1]
         g.send("native 0247 280")

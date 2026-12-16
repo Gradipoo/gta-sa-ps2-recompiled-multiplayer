@@ -1,71 +1,132 @@
 # Emotes NPCs react to (online co-op mod)
 
-Friends goof around: every CJ can dance, wave, grab his crotch at a gang, point and laugh, put his hands up, throw a fake
-punch, cheer, or chat while he walks. The street reacts to it, it stacks up when several CJs do the same thing, and every
-player sees the same thing on their own screen.
+Friends goof around: every CJ can freestyle dance with the stick, wave, flip off a gang, point and laugh, put his hands up,
+throw a fake punch, cheer, or chat while he walks; two or more CJs can do crew emotes together (Raise 'em up, Crew line, Hype
+buddies, Handshake). The street reacts to it, it stacks up when several CJs do the same thing, people can be challenged to a
+dance, and flipping off a gang group can end in a gang war. Every player sees the same thing on their own screen.
 
-The mod is **off by default**. Turn it on in the settings file (`sa.ini`): `coop.emotes=1`, or F2 > Gameplay > Online co-op >
+The mod is **off by default**. Turn it on in the settings file (`sa.ini`): `coop.emotes=1`, or F2 > Gameplay > Emotes >
 *Emotes NPCs react to*. Each player turns it on for themselves (it works offline too). Off, the game is exactly as on main:
 no key is read, nothing is sent, messages of the mod that arrive are dropped, no ped is touched.
 
-Code: `src/game/sa_emotes.cpp` (the game side), `src/game/sa_emotes_core.h` (the rules and the wire format, no game code;
-`python3 tools/emotes_check.py` tests them headless).
+Code: `src/game/sa_emotes.cpp` (the game side: shared parts, one-shot emotes, the menu), `sa_emotes_dance.inc` (the freestyle
+dance and its beat), `sa_emotes_crew.inc` (crew emotes), `sa_emotes_challenge.inc` (dance challenges, fans),
+`sa_emotes_war.inc` (gang wars), `src/game/sa_emotes_core.h` (the rules, the beat, slots, seeds and the wire format, no game
+code; `python3 tools/emotes_check.py` tests them headless).
 
 ## Playing
 
-| Key (F2 > Gameplay > Online co-op) | Does |
+| Key (F2 > Gameplay > Emotes) | Does |
 |---|---|
-| **G** (`coop.emote_menu_key`) | opens the emote list in the top-left corner; a number key fires one, G again repeats the last one, the list closes by itself after 4 s |
+| **G** (`coop.emote_menu_key`) | opens the emote list in the top-left corner; a number key fires one, G again repeats the last one, the list closes by itself after 4 s. G also answers the prompt shown there (join a crew emote, challenge someone, tag in) and claps while dancing |
 | **N** (`coop.emote_talk_key`) | talk on / off: CJ chats with his hands and mouth while he walks or jogs, until N again |
 
 | # | Emote | On foot | In a car |
 |---|---|---|---|
-| 1 | Dance | one of the club dances (DANCING block), 6 s; next to someone it can start a dance-off (below) | sings along to the radio |
+| 1 | Dance | the freestyle (below) | sings along to the radio |
 | 2 | Surrender | hands up, "don't shoot" | - (2 is the vehicle mission key in a car) |
 | 3 | Wave | wave, "hey" | "hey" |
-| 4 | Taunt | the crotch grab / the finger / "come on then", and an insult | the drive-by taunt line |
+| 4 | Flip off | the finger / riot taunt, and an insult | the drive-by taunt line |
 | 5 | Point and laugh | point, laugh, insult | insult |
 | 6 | Fake punch | a jab that stops short | - |
 | 7 | Cheer | riot cheer, boxing-crowd shout | cheer |
+| 8 | Crew emotes... | the crew list: 1 Raise 'em up, 2 Crew line, 3 Hype buddies, 4 Handshake | - |
 | N | Talk | upper-body chat gestures (the gang-talk partial animations) layered over walking, and street-chat lines every few seconds | - |
 
-Moving cancels a full-body emote (dance, surrender, cheer...) the way any animation of the game is cancelled. Talk is a partial
-(upper-body) animation, so the legs keep walking or jogging.
+### The freestyle dance
 
-## How the street reacts
+Dance starts a loop. While dancing, the **move stick picks the move**: released, the groove (one of the club dances, a different
+one per CJ); up, down, left, right, the four steps of the game's own dance minigame (DANCING block); G claps. Every change falls
+on the **next beat** (100 a minute). The first CJ to dance sets the beat, and any CJ who starts dancing within 10 m of a dancer
+joins that beat, so three or four friends change moves together without practising. Sprint, jump, aim, attack, getting into a
+car or getting hurt ends the dance.
 
-Every reaction is the game's own animations and speech. Who reacts and how depends on the emote, the ped (civilian man /
-woman, gang member, cop), the distance, and on **how many different CJs** did the same kind of thing near that ped lately:
+### Crew emotes (two or more CJs)
+
+Invite, join, lock: pick one from the crew list, your CJ waves the others over, and CJs in range get "Player 1 wants to Raise
+'em up: press G to join" for 5 seconds (for a pair only the CJ you face gets it). Then your game locks who is in and where each
+one stands; every game walks (or snaps) its own CJ to its slot, and everyone starts at the same moment.
+
+| Emote | Players | What it looks like |
+|---|---|---|
+| Raise 'em up | 2 to 10, within 6 m | a huddle, arms (and whatever they hold, guns included) pumped overhead for four beats, then all step forward together |
+| Crew line | 2 to 6, within 8 m | the starter in front, the others in a V behind; everyone does the starter's dance moves (the starter's stick) on the same beat for 16 beats; a member who presses the same direction on the beat gets a "Tight!" |
+| Hype buddies | 2, within 2.5 m | shoulder to shoulder, bobbing and pumping a fist (RAP_B_Loop), a cheer |
+| Handshake | 2, facing within 2.5 m | the game's two-person gang handshake, each CJ his half |
+
+Leaving (the stick past half, sprint, jump, aim, attack, a car, a hit, walking off the slot) ends a pair at once and leaves the
+other one **hanging**: arm still out, a head shake and an insult. A crew goes on with two or more; if the leader of a Crew
+line leaves, the lowest player id still in takes over the moves. A crew whose leader's game goes quiet for 3 s ends.
+
+Raise 'em up with a gun out: civilians within 20 m are shocked and about one in five runs; Grove members within 15 m join the
+chant; aimed at a rival gang group it starts a gang war at once (below). A Crew line draws a bigger crowd than a dance.
+
+### Dance challenges
+
+Dance facing someone within 4 m for 2 seconds and the prompt offers a challenge on G (a rival gang member may also step up to
+a dancing CJ by himself, about one in four). They take it or not by type: bums always, Grove 90 %, rival gangs 70 %, civilians
+40 %, cops never (a wave-off). **Call and response**, three rounds on your beat: they dance 4, then 5, then 6 steps (shown top
+left as they go), then you copy them with the stick, each within 150 ms of its beat. Copy 60 % of the 15 and you win: they
+become your **fan** for a minute (they follow you, dance when you dance, and fight beside you in a gang war; at most three per
+CJ). Lose and they gloat while the crowd points and laughs. Between rounds another CJ within 3 m can press G to **tag in** for
+the next round. The people around stand in a ring, split between the two sides the same way on every screen, and at the end
+walk over to the winner.
+
+### How the street reacts
+
+Every reaction is the game's own animations and speech. Who reacts and how depends on the emote, the ped (civilian, bum, gang
+member, Grove or rival, cop), the distance, and on **how many different CJs** did the same kind of thing near that ped lately:
 
 | Emote | 1 CJ | 2 CJs | 3+ CJs |
 |---|---|---|---|
-| Dance | a few glance | people stop, watch and rate it ("you call that dancing?"), gang members may join in | a crowd: people walk over, cheer, film it with a camera, dance along; gang members dance |
-| Cheer | a glance | some cheer along | the crowd cheers |
+| Dance | civilians stop and watch, some clap or film, about 10 % join | about 20 % join, people rate it ("you call that dancing?") | about 35 % join |
+| (by type) | Grove: gang talk and cheers, half of them dance along; rival gangs point and laugh and insult (dancing in their face 10 s counts as a flip-off); cops watch a few seconds, then walk on; bums always dance along, on another groove; dealers, medics, firemen ignore it | | |
+| Cheer | a glance | some cheer along | the crowd cheers, walks over, films |
 | Wave | some wave back, "hi" | | |
-| Taunt at a gang group | | two CJs flipping off three or more of one gang: a gang war (below) | |
-| Taunt / point and laugh / fake punch (provocations) | the target insults you, laughs along or runs off; a gang member gets angry | a gang member squares up, his homies glare | a gang member provoked by 3 CJs (or 4 times) starts a brawl: he and up to 2 of his gang attack the last one who provoked them |
+| Flip off a gang **group** | one flip-off: they turn, point and insult back; two within 20 s: they walk up, shove, and it is a fistfight with the group; three: **gang war** | two CJs flipping off the same group within 4 s: **war at once** | |
+| Flip off / point and laugh / fake punch at one ped | the target insults you, laughs along or runs off; a lone gang member squares up, a second time within 20 s he fights | | |
 | Fake punch | people in front of you flinch and dodge | | |
-| Surrender | people laugh at you or stare; gang members point and laugh; a cop orders you down ("you're under arrest") | | 3 CJs with their hands up: the cop says he is surrounded |
-| Talk | now and then a ped near you turns to you, gestures back and answers (greeting, agreeing, "no", "how are you") | | |
+| Surrender | people laugh at you or stare; gang members point and laugh; a cop orders you down | | 3 CJs with their hands up: the cop says he is surrounded |
+| Talk | now and then a ped near you turns to you, gestures back and answers | | |
 
-**Dance-offs.** Dance (1) right next to someone (within 5 m) and they may step up to challenge you: a gang member
-usually takes it, a civilian about half the time. They dance back every time you dance; dance three more times to finish it.
-The verdict: with a friend's CJ dancing along you win it, alone it is a coin toss. The loser gets laughed at ("you call that
-dancing?"); a gang member who loses is sore about it, and that counts toward a brawl. Stop dancing for 10 s and you lose.
-One dance-off per CJ at a time; every player sees it (the challenger is a ped like any other: its owner runs the dance-off).
+The crowd around a dance is at most 12 people (the host's *Crowd* setting: Off, Small 5, Rowdy 12), all of them people already
+there: nothing is spawned. A ped reacts at most every 2.5 s, except that an escalation always goes through.
 
-**Gang wars.** Flipping off (Taunt, 4) a single gang member works up to a brawl as above. Flipping off a **group** (three or
-more of one gang within 12 m of you) is worse: when two different CJs do it within 15 s, or one CJ three times, it is a
-gang war. Every member of that gang within 25 m (up to 8) comes for the CJs who flipped them off, shared out between them,
-with whatever weapons they carry; it lasts up to 30 s per ped, or until their target is far away or down. Another gang
-standing next to them stays out of it.
+Cops: the first provocation in front of a cop gets a warning. The second one by the same CJ within 30 s and the cop gives chase:
+that CJ gets a wanted level (one star; one more, up to three, if he is already wanted).
 
-Cops: the first provocation in front of a cop gets a warning (he turns, eyes you, says so). The second one by the same CJ
-within 30 s and the cop gives chase: that CJ gets a wanted level (one star; one more, up to three, if he is already wanted).
+### Gang wars
 
-Reactions last a few seconds; then the ped goes back to what it was doing (runners keep running, brawlers fight up to 20 s
-or until their target is far away or down). A ped reacts at most every 2.5 s, except that an escalation (brawl, chase) always
-goes through.
+A **group** is two or more on-foot members of one gang within 6 m of each other, the nearest of them in a 60° cone in front of
+the CJ within 15 m. **Grove works like any other gang.** When the war starts, the group and every member of that gang the
+owning game has within 80 m come for the CJs who flipped them off, shared out evenly between them (the same split on every
+screen). **Fists by default; in 35 % of wars the gang has pistols** (the host's *Wars with guns* setting; one roll per war, so
+every screen agrees). Your **fans** from dance challenges fight beside you, each going after the nearest gang member. A CJ who
+punches a member joins the war. Bystanders within 30 m run.
+
+It ends when every member is down or ran off, every CJ in it is down or far off (over 100 m, or 60 m in a car), after two
+minutes, when a mission starts on the owning game, or when a CJ in it reaches four stars (the cops took over: the gang runs).
+Then everyone gets the score line ("Grove 7, Ballas 4"), the pistols are taken back, and the copies snap back into place.
+**Nothing is saved**: no territory, no respect, no stats. With the host's *Bigger wars* on, up to two waves of three more
+members join (only when the ped pool has room).
+
+## Settings
+
+All in F2 > Gameplay > Emotes / Emote gang wars, saved in `sa.ini`. The on/off switch and the keys are each player's own;
+**the rest are the host's**: the host sends them every 2 s and every game plays by them.
+
+| Key | Default | |
+|---|---|---|
+| `coop.emotes` | off | the whole mod (env `SA_EMOTES`) |
+| `coop.emote_menu_key`, `coop.emote_talk_key` | G, N | |
+| `coop.emote_dance` | on | the freestyle dance and its beat |
+| `coop.emote_crew` | on | the four crew emotes |
+| `coop.emote_challenges` | on | dance challenges |
+| `coop.emote_crowd` | Rowdy | Off, Small, Rowdy |
+| `coop.emote_gang_war` | War | how far flipping off a group can go: Insults, Brawl only, War |
+| `coop.emote_war_gun_chance` | 35 % | 0 to 100 in steps of 5 |
+| `coop.emote_bigger_war` | off | two waves of three reinforcements |
+| `coop.emote_fans_fight` | on | fans fight beside their CJ |
 
 ## Design: three takes
 
@@ -78,56 +139,87 @@ the ped type and state of copies it only sees second-hand.
 **Take B - every game runs the reactions itself from the same seed.** Each emote goes to everyone with a seed; each game picks
 the reactions of the peds it sees from (seed, ped). No reaction messages at all. But the games do not see the same peds: copies
 exist only within 200 m, appear late, stand a little elsewhere, and the "nearest ped" or "peds within 12 m" differ by a metre
-from game to game. Movement (flee, walk over, brawl) can only be done by the game that owns the ped anyway (a copy that walks on
-its own is pulled back by the owner's position). Small differences would add up to different crowds on different screens.
+from game to game. Movement (flee, walk over, brawl) can only be done by the game that owns the ped anyway. Small differences
+would add up to different crowds on different screens.
 
-**Take C - the ped's owner decides (chosen).** Every emote goes to every game (the host relays it). Each game decides the
-reactions of **its own** peds only, the ones it already moves and shares in the shared world, and sends what it decided as
-a small reaction message: "my ped 0x1A07 cheers at player 2". Every other game plays the same animation and line on its copy of
-that ped; movement (fleeing, gathering, brawling) comes along by itself because the owner moves the real ped and the shared
-world copies its position. The escalation counters live with the owner too, per ped, fed by every player's emotes.
+**Take C - the owner decides (chosen).** Every emote goes to every game (the host relays it). Each game decides the reactions
+of **its own** peds only, the ones it already moves and shares in the shared world, and sends what it decided as a small
+reaction message: "my ped 0x1A07 cheers at player 2". Every other game plays the same animation and line on its copy of that
+ped; movement comes along by itself because the owner moves the real ped and the shared world copies its position. The same
+rule runs the newer features: **a CJ's own game** decides about its CJ (the dance moves and the beat, the crew roster it
+starts, the judging of its challenge presses), and **a ped's owner** decides about the ped (accepting a challenge and its moves,
+a fan, a war's roster and targets). Seeds make every pick the same everywhere: a lost packet repeats the same choice.
 
 Why C: it is the shared world's own rule (whoever owns a ped moves it), so a reaction can never fight the world sync. Every ped
-has exactly one decider, so there is nothing to disagree about; it is as consistent as A without the extra hop, and it scales
-with players because the deciding is spread over the games that own streets. And it is the funniest robust one: the crowd that
-forms around three dancing CJs is real peds walking over on the owner's game, and everyone sees them walk over. The cost is one
-message per reaction (a few bytes, sent twice), well under the shared world's own traffic.
+and every CJ has exactly one decider, so there is nothing to disagree about; it is as consistent as A without the extra hop, it
+scales with players because the deciding is spread over the games, and the dancer's own game judging the dance challenge means
+lag never costs a point. And it is the funniest robust one: the crowd that forms around three dancing CJs is real peds walking
+over on the owner's game, and everyone sees them walk over.
 
-What is not exact: which recording of a line plays (the game picks one of several on each machine) and the exact frame an
-animation starts (network latency, 30-100 ms). A brawling ped on a game that does not own it is a copy that follows the
-owner's position and throws punches at its target when it is close; the punches a CJ takes are counted by that CJ's own game.
+**Gang wars, same orders on every screen.** The shared world's copy of a ped carries position, speed, health and type, but no
+weapon, task or animation. So the owner of the group decides who fights whom, and every game gives that order to its own
+version of each member: clear tasks, hate the player, kill-on-foot the target (the real CJ on the target's own game, the
+target's puppet elsewhere), a pistol when the war rolled guns. A copy in the war is put on **hold** (one line in the shared
+world's `steer()`: it skips the movement, the health sync keeps running), so the fight is not pulled back to the owner's
+positions, and a kill on any screen is a kill on all of them. Each CJ is hurt only by the attackers on their own screen, as
+everything else in co-op. The game's own territory war was rejected: it changes territory, which the save keeps.
+
+What is not exact: which recording of a line plays, the exact frame an animation starts (network latency, 30-100 ms), and the
+positions of fighting gang members during a war (each game's AI runs its own attack; they snap back after).
 
 ## Wire format
 
-One new co-op message type, **13** (`kEmote` in `sa_net.cpp`; type 12 is Trash Talk's). The protocol version stays 5: every
+One new co-op message type, **13** (`kEmoteType` in `sa_net.cpp`; type 12 is Trash Talk's). The protocol version stays 5: every
 existing message is unchanged, and a game that does not know type 13 drops it (an older host does not relay unknown types, so
-with an older host emotes simply stay local). Bodies (`sa_emotes_core.h`):
+with an older host emotes simply stay local). The first byte of a body names its kind; a game that does not know a kind, or
+gets one of the wrong size, drops it. Bodies (`sa_emotes_core.h`), each with a sequence number (repeats are dropped):
 
 | Body | Sent by | Holds |
 |---|---|---|
-| emote | the CJ's game, 3 times (deduplicated by sequence number) | emote, variant, in a car or not, position and facing, a seed |
-| talk | the CJ's game, on a change and every 2 s while talking | talk on / off |
+| emote | the CJ's game, 3 times | emote, variant, in a car or not, position and facing, a seed |
+| talk | the CJ's game, on a change and every 2 s while talking | on / off |
 | react | a ped's owner, twice | up to 12 reactions: ped id (as the shared world shares it), reaction, the player it is about, variant |
+| dance | the dancer's game: start, each move change, stop, and a heartbeat every second | on, move, ms into the beat, the dance's number, the Crew line it leads |
+| crew | the starter's game (invite, start, a state twice a second, end); a joiner (join); a member (leave) | kind, emote, crew id, roster in slot order, leader, gun out, the starter's spot and heading, start delay |
+| challenge | the dancer's game (ask, start, round scores, tag-in); the person's owner (answer, result) | kind, owner, dancer, ped id, round, value, seed, ms into the challenge |
+| war | the group's owner (start, the roster twice a second, end with the score); a CJ's game (down, four stars) | kind, war id, seed, gang, guns, scores, then per member: ped id, target, flags (in, fan, reinforcement) |
+| config | the host, every 2 s | the host's settings |
 
 A game with the mod off sends none of these and ignores them.
 
 ## Safety
 
-- No save data, no co-op profile, nothing written to disk.
-- Nothing is spawned: reactions use the peds that are there (looked up in the ped pool right before each script command). The
-  camera for filming is a weapon given to a ped and taken back.
-- Animation blocks (DANCING, RIOT, ON_LOOKERS, GANGS, RAPPING) and the camera model are streamed like any script's and released
-  a minute after the last emote. Nothing loads a code overlay and nothing changes clothes; the mod does nothing at all while a
-  cutscene's overlay is loaded, while the game is paused or the player is not in the game.
-- Hooks in shared code are kept small: two lines in the network layer's receive and one in its loop, two lookups in the shared
-  world (`copyHandle`, `isCopy`), the settings rows. `puppet::scriptHandle` and the 16-byte animation-name operand of
-  `sa_script.cpp` are the same lines as on the Trash Talk branch, so the two branches merge without a conflict there.
+- No save data, no co-op profile, nothing written to disk. A war changes no territory.
+- Reactions, crowds, challenges and wars use the peds that are there (looked up in the ped pool right before each script
+  command). The only peds made are the *Bigger wars* reinforcements (off by default; only with 10 free ped slots; handed back to
+  the game afterwards). The camera for filming and the war pistols are weapons given to a ped and taken back.
+- Animation blocks (DANCING, RIOT, ON_LOOKERS, GANGS, RAPPING, LOWRIDER), the camera and the pistol model are streamed like any
+  script's, each when something needs it, and released 30 s after their last use. Nothing loads a code overlay and nothing
+  changes clothes; the mod does nothing at all while a cutscene's overlay is loaded, while the game is paused or the player is
+  not in the game. Nothing new starts during a mission; a mission starting ends what this game's CJ is in and the wars this
+  game runs.
+- Hooks in shared code are kept small: two lines in the network layer's receive and one in its loop, four lookups in the shared
+  world (`copyHandle`, `isCopy`, `copyKey`, `setHold`) and one line in its `steer()`, the settings rows. `puppet::scriptHandle`
+  and the 16-byte animation-name operand of `sa_script.cpp` are the same lines as on the Trash Talk branch, plus one fix there:
+  a name of exactly 8 characters ("dnce_M_a", "Laugh_01", "FightA_1") also goes as the 16-byte text, because the 8-byte label
+  has no terminator and the animation commands misread it.
+
+## Fit with Trash Talk
+
+Trash Talk is CJ against CJ, refereed by the host; this mod is CJs with the street, decided by each ped's owner. They use
+different message types (12 and 13) and different keys (T; G and N). Not done yet, for after both are merged: a flip-off aimed
+at a CJ counting as a Trash Talk taunt, and skipping the peds Trash Talk has pulled into its crowd (until then a ped can be in
+both).
 
 ## Testing
 
-- `python3 tools/emotes_check.py`: the rules (stacking, escalation, brawl, gang war, dance-off rounds and verdicts, cops), the
-  picks every game makes alike, the wire.
-- Control channel: `emotes` (status, with `duel=PLAYER:PED:ROUND` for each dance-off), `emotes do NAME|NUMBER`, `emotes talk on|off`, `emotes force on|off|auto`, `emotes peds`
-  (the peds reacting now).
-- `python3 -I tools/emotes_live.py -n 3|4`: hidden games on this computer: connect, all players emote near the same peds, spam,
-  emote mid-chase and in a car, fps with the mod on and off. Results are in the pull request.
+- `python3 tools/emotes_check.py`: the rules (stacking, crowd sizes by type and setting, group heat up to a war, the settings,
+  Raise 'em up with guns, cops), the beat, the crew slots, the challenge's moves, acceptance and verdict, the war's targets and
+  guns, the picks every game makes alike, the wire sizes.
+- Control channel: `emotes` (status: dancers with their beat, crews, challenges, wars), `emotes do NAME|NUMBER`,
+  `emotes crew raise|line|hype|shake`, `emotes key` (the G key), `emotes stick up|down|left|right|none|off`, `emotes stop`,
+  `emotes copy perfect|miss|off` (a challenge judged as if copied), `emotes guns on|off|auto` (the next war),
+  `emotes warend`, `emotes talk on|off`, `emotes force on|off|auto`, `emotes peds`, `emotes near`.
+- `python3 -I tools/emotes_live.py -n 3|4 [--mod off]`: hidden games on this computer: connect, spam, the dance and its beat,
+  the crew emotes, a challenge lost and won, a gang war with guns and a fan, the escalation, cops, emotes mid-chase and in a
+  car, talk, fps with the mod on and off. Results are in the pull request.
