@@ -623,7 +623,7 @@ namespace gtasa::net
                         for (int id = 1; id < kMaxPlayers && emotes::enabled(); ++id)
                             if (id != cid && g_remotes[id].active)
                                 sendTo(buf, (size_t)n, g_remotes[id].addr), ++g_relayed;
-                        continue;
+                        return;
                     }
                     if (h.type == kHit && n == (int)(sizeof(Header) + sizeof(networld::Hit)))
                     {
@@ -638,7 +638,7 @@ namespace gtasa::net
                     if (h.type == kTalk) // for the host's referee; not relayed (the host sends what came of it)
                     {
                         trashtalk::netReceived(cid, buf + sizeof(Header), (size_t)n - sizeof(Header));
-                        continue;
+                        return;
                     }
                     if (h.type == kWorld && n >= (int)sizeof(Header) + 1)
                     {
@@ -705,7 +705,7 @@ namespace gtasa::net
                 if (h.type == kEmoteType) // [sa] Emotes
                 {
                     emotes::netReceived(h.id, buf + sizeof(Header), (size_t)n - sizeof(Header));
-                    continue;
+                    return;
                 }
                 if (h.type == kWorld && n >= (int)sizeof(Header) + 1 && h.id < kMaxPlayers && h.id != g_myId)
                 {
@@ -725,7 +725,7 @@ namespace gtasa::net
                 {
                     if (h.id == 0)
                         trashtalk::netReceived(0, buf + sizeof(Header), (size_t)n - sizeof(Header));
-                    continue;
+                    return;
                 }
                 if (h.id >= kMaxPlayers || h.id == g_myId)
                     return;

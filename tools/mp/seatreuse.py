@@ -8,6 +8,7 @@ After each rejoin the mover is moved along the road by the probe, and the host a
   - the seat's states count grows (states are not dropped as stale)
   - their view of the seat (net status) and its puppet follow the mover (within FOLLOW m at the end)
   - no "stale state applied" lines in any log
+DROPBYE=1 runs the same rounds with the mover's bye dropped (SA_NET_TEST_DROP_BYE=1), to check the host.
 Exit 0 pass / 1 fail / 2 harness error."""
 import math, os, re, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -24,7 +25,12 @@ SPEED, MOVE_S = 6.0, 8.0
 FOLLOW = 6.0
 MIN_STATES = 30  # hidden games run ~20 fps, so ~8 s gives ~60 states; a frozen seat gets a handful at most
 
-run = os.path.join(paths.runs(), time.strftime("%Y%m%d-%H%M%S") + "-seatreuse")
+# DROPBYE=1: SA_NET_TEST_DROP_BYE=1, the mover's bye never reaches the host, so the host still holds the seat's old
+# seq when the mover joins again (under 300 in both rounds). Checks the host side of the same seat reuse.
+DROPBYE = os.environ.get("DROPBYE") == "1"
+if DROPBYE:
+    os.environ["SA_NET_TEST_DROP_BYE"] = "1"
+run = os.path.join(paths.runs(), time.strftime("%Y%m%d-%H%M%S") + "-seatreuse" + ("-dropbye" if DROPBYE else ""))
 os.makedirs(run)
 
 def mk(i):
@@ -83,6 +89,7 @@ try:
     print("host:", host.send("net host %d buff" % NET, 20), flush=True); time.sleep(3)
     print("mover join:", mv.send("net join 127.0.0.1:%d stubby" % NET, 20), flush=True); time.sleep(3)
     print("observer join:", ob.send("net join 127.0.0.1:%d giraffe" % NET, 20), flush=True); time.sleep(12)
+    print("drop bye:", DROPBYE, flush=True)
     rc = 0
     mh = handle(mv)
     for tag, stay in (("SHORT", 4.0), ("LONG", 14.0)):
