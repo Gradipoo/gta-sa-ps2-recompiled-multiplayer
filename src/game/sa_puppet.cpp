@@ -4,6 +4,8 @@
 #include "game/sa_guest.h"
 #include "game/sa_hook.h"
 #include "game/sa_keygen.h"
+#include "game/sa_lookgate.h"
+#include "game/sa_overlays.h"
 #include "game/sa_script.h"
 #include "game/sa_trainer.h"
 
@@ -746,6 +748,66 @@ namespace gtasa::puppet
             });
         }
 
+        // FREEZEA (sa_lookgate.h): no CClothes::RebuildPlayer while a cutscene has CUTSCENE.NM loaded. Each look job asks when it would
+        // call the game; one that may not run ends there, kept here (the latest per player) until drainLooks posts it again.
+        std::mutex g_lookMu;
+        sa_lookgate::Pending g_heldLooks;
+        std::atomic<uint32_t> g_looksHeld{0};
+        bool rebuildMayRunNow()
+        {
+            const bool menuUp = inRam(::gtasa::addr::kMenuActive) && g_ram[::gtasa::addr::kMenuActive] != 0;
+            return sa_lookgate::rebuildMayRun(sa_overlays::activeName(), menuUp);
+        }
+        // key: -1 the local CJ's look, -2 its character, else the puppet's ped; done runs when the look is finally applied (or with
+        // false when a newer one for the same key replaces it)
+        void holdLook(int64_t key, std::function<void()> again, std::function<void(bool)> done, const char *what)
+        {
+            std::function<void()> cancel;
+            if (done)
+                cancel = [done] { done(false); };
+            std::function<void()> replaced;
+            size_t waiting = 0;
+            {
+                std::lock_guard<std::mutex> lock(g_lookMu);
+                replaced = g_heldLooks.put(key, std::move(again), std::move(cancel));
+                waiting = g_heldLooks.size();
+            }
+            if (replaced)
+                replaced();
+            std::fprintf(stderr, "[puppet] %s held back while %s is loaded (%zu waiting, #%u)\n", what, sa_overlays::activeName().c_str(), waiting,
+                         g_looksHeld.fetch_add(1, std::memory_order_relaxed) + 1);
+        }
+        // a trainer frame callback (game thread, before the job queue): the held-back looks posted again once a rebuild may run
+        void drainLooks()
+        {
+            std::vector<std::function<void()>> again;
+            {
+                std::lock_guard<std::mutex> lock(g_lookMu);
+                if (g_heldLooks.empty() || !rebuildMayRunNow())
+                    return;
+                again = g_heldLooks.take();
+            }
+            std::fprintf(stderr, "[puppet] %zu held-back look(s) posted again\n", again.size());
+            for (auto &f : again)
+                f();
+        }
+
+        bool rebuildPuppet(int idx, std::function<void(uint8_t *clothes)> edit, std::function<void(bool)> done);
+        // a held-back puppet look, by ped (indices move when a puppet leaves); its clothes are already in Puppet::clothes
+        void repostPuppet(uint32_t ped, std::function<void(bool)> done)
+        {
+            int idx = -1;
+            {
+                std::lock_guard<std::mutex> lock(g_mu);
+                for (size_t i = 0; i < g_puppets.size(); ++i)
+                    if (g_puppets[i].ped == ped)
+                        idx = (int)i;
+            }
+            if (idx < 0 || !rebuildPuppet(idx, nullptr, done))
+                if (done)
+                    done(false);
+        }
+
         // CClothes::RebuildPlayer for a puppet: its clothes description (edited by `edit` on the game thread first) in the
         // Players[1] desc its player data points at, its info in that slot, the fat / muscle stats set to its own for the call
         bool rebuildPuppet(int idx, std::function<void(uint8_t *clothes)> edit, std::function<void(bool)> done)
@@ -783,6 +845,12 @@ namespace gtasa::puppet
                     }
                     if (edit)
                         edit(q.clothes);
+                    if (!rebuildMayRunNow())
+                    {
+                        const uint32_t ped = q.ped;
+                        holdLook(ped, [ped, done] { repostPuppet(ped, done); }, done, "puppet look");
+                        return gs;
+                    }
                     std::memcpy(rd + desc, q.clothes, kClothesDescSize);
                     std::memcpy(saveStats, rd + kStatFat, 4);
                     std::memcpy(saveStats + 1, rd + kStatMuscle, 4);
@@ -998,6 +1066,11 @@ namespace gtasa::puppet
                         done(false);
                     return gs;
                 }
+                if (!rebuildMayRunNow())
+                {
+                    holdLook(-2, [character, done] { setSelfCharacter(character, done); }, done, "own character");
+                    return gs;
+                }
                 // ordinary game state from here on: a barber, the gym and food change it as they would for CJ
                 if (ch.hairModel && ch.hairTexture)
                 {
@@ -1045,6 +1118,11 @@ namespace gtasa::puppet
                         done(false);
                     return gs;
                 }
+                if (!rebuildMayRunNow())
+                {
+                    holdLook(-1, [c, character, done] { setSelfLook(c.data(), character, done); }, done, "own look");
+                    return gs;
+                }
                 std::memcpy(rd + desc, c.data(), kClothesDescSize);
                 std::memcpy(rd + kStatFat, c.data() + 0x70, 4);
                 std::memcpy(rd + kStatMuscle, c.data() + 0x74, 4);
@@ -1073,6 +1151,7 @@ namespace gtasa::puppet
         sa_hook::replace(runtime, kFnPlayerProcessControl, processHook, g_origProcess, "puppet");
         sa_hook::replace(runtime, kFnPlayerInfoProcess, infoHook, g_origInfo, "puppet");
         sa_hook::replace(runtime, kFnHAnimUpdateMatrices, hanimHook, g_origHAnim, "puppet");
+        gtasa::trainer::addFrameCallback(drainLooks); // FREEZEA: held-back looks
         // puppet spawn [x y z] | list
         ps2control::addCommand("puppet", [](const std::string &args, ps2control::Reply reply) {
             char verb[16] = {};
