@@ -1,3 +1,4 @@
+#include "ps2x/iop/cdread_history.h" // GSC-9 stream read history
 // [sa] Draw distance and LOD distance control (SLUS_209.46 v1.03).
 //
 // How the game decides what to draw (CRenderer, found in the ELF; $gp = 0x66B0F0):
@@ -1207,6 +1208,7 @@ namespace gtasa::drawdist
             const int32_t size = static_cast<int32_t>(GPR_U32(ctx, 7));
             const uint32_t bytes = size < 0 ? static_cast<uint32_t>(-size) : static_cast<uint32_t>(size) * 2048u;
             g_reads[g_readAt++ % kReadN] = {GPR_U32(ctx, 5), bytes, GPR_U32(ctx, 6), g_frameNo};
+            ps2x::iop::cdread::noteStreamRead(GPR_U32(ctx, 4), GPR_U32(ctx, 5), GPR_U32(ctx, 6), size); // GSC-9 history for a refused sceCdRead
             g_origStreamRead(rdram, ctx, runtime);
         }
         void evCovering(uint32_t addr)
