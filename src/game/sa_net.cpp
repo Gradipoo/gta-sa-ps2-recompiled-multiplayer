@@ -449,8 +449,73 @@ namespace gtasa::net
             }
         }
 
+        // test only: SA_NET_TEST_REORDER=1 holds back every 10th incoming State packet and delivers it after the
+        // next 8 State packets, the way a network can deliver one packet late, after newer ones. Off unless set to
+        // exactly 1; players never set it.
+        bool testReorder()
+        {
+            static const bool on = [] {
+                const char *v = std::getenv("SA_NET_TEST_REORDER");
+                return v && !std::strcmp(v, "1");
+            }();
+            return on;
+        }
+
+        // test only: with SA_NET_TEST_REORDER=1, count State packets applied although their seq is older than the
+        // last one applied for that player (wraparound-safe). Each is a stale state the puppet is moved to: a snapback.
+        // Logs a running count. Does nothing when the switch is off.
+        void noteStaleState(const Remote &r, const uint8_t *buf, int id)
+        {
+            if (!testReorder() || !r.hasState)
+                return;
+            uint32_t seq;
+            std::memcpy(&seq, buf + offsetof(StateMsg, seq), sizeof seq);
+            if ((int32_t)(seq - r.state.seq) < 0)
+            {
+                static uint32_t stale = 0;
+                std::fprintf(stderr, "[sa-net] test: stale state applied player=%d seq=%u last=%u stale_applied=%u\n", id, seq,
+                             r.state.seq, ++stale);
+            }
+        }
+
+        // Out-of-order State/Car packets: UDP can deliver an older packet after newer ones, and applying it moves the
+        // puppet back (rubber-banding). Keep a packet only if its seq is newer than the last one applied for that
+        // player (wraparound-safe signed difference). A seq more than kNewSessionGap behind means the sender restarted
+        // its count (a new player took the seat, or rejoined) before we noticed it left, so take it as a new session.
+        // Receive side only: the packets already carry seq.
+        constexpr int32_t kNewSessionGap = 300;
+        bool acceptSeq(bool have, uint32_t seq, uint32_t last)
+        {
+            if (!have)
+                return true;
+            const int32_t d = (int32_t)(seq - last);
+            return d > 0 || d < -kNewSessionGap;
+        }
+        bool acceptState(const Remote &r, const uint8_t *buf)
+        {
+            uint32_t seq;
+            std::memcpy(&seq, buf + offsetof(StateMsg, seq), sizeof seq);
+            return acceptSeq(r.hasState, seq, r.state.seq);
+        }
+        bool acceptCar(const Remote &r, const uint8_t *buf)
+        {
+            uint32_t seq;
+            std::memcpy(&seq, buf + offsetof(CarMsg, seq), sizeof seq);
+            return acceptSeq(r.hasCar, seq, r.car.seq);
+        }
+
+        void receiveOne(uint8_t *buf, int n, const sockaddr_in &from);
+
         void receive()
         {
+            struct Held
+            {
+                bool has = false;
+                int n = 0, later = 0, seen = 0;
+                uint8_t buf[1500];
+                sockaddr_in from{};
+            };
+            static Held held;
             uint8_t buf[1500];
             for (;;)
             {
@@ -459,17 +524,43 @@ namespace gtasa::net
                 const int n = (int)recvfrom(g_sock, (char *)buf, sizeof buf, 0, (sockaddr *)&from, &fl);
                 if (n <= 0)
                     return;
+                if (testReorder() && n >= (int)sizeof(Header) && buf[5] == kState)
+                {
+                    ++held.seen;
+                    if (!held.has && held.seen % 10 == 0)
+                    {
+                        held.has = true, held.n = n, held.later = 0, held.from = from;
+                        std::fprintf(stderr, "[sa-net] test: held state packet seen=%d\n", held.seen);
+                        std::memcpy(held.buf, buf, (size_t)n);
+                        continue;
+                    }
+                    receiveOne(buf, n, from);
+                    if (held.has && ++held.later >= 8)
+                    {
+                        held.has = false;
+                        std::fprintf(stderr, "[sa-net] test: released held state packet\n");
+                        receiveOne(held.buf, held.n, held.from); // the old packet, after 8 newer ones
+                    }
+                    continue;
+                }
+                receiveOne(buf, n, from);
+            }
+        }
+
+        void receiveOne(uint8_t *buf, int n, const sockaddr_in &from)
+        {
+            {
                 Header h;
                 if (n < (int)sizeof h)
                 {
                     ++g_bad;
-                    continue;
+                    return;
                 }
                 std::memcpy(&h, buf, sizeof h);
                 if (h.magic != kMagic || h.version != kVersion)
                 {
                     ++g_bad;
-                    continue;
+                    return;
                 }
                 ++g_received;
                 if (g_host)
@@ -486,7 +577,7 @@ namespace gtasa::net
                         std::memcpy(here, &hh, sizeof hh);
                         std::snprintf((char *)here + sizeof hh, 12, "%s", g_code.c_str());
                         sendTo(here, sizeof here, from);
-                        continue;
+                        return;
                     }
                     if (h.type == kHello)
                     {
@@ -507,21 +598,21 @@ namespace gtasa::net
                         {
                             const Header full = header(kFull, 0);
                             sendTo(&full, sizeof full, from);
-                            continue;
+                            return;
                         }
                         const Header w = header(kWelcome, cid);
                         sendTo(&w, sizeof w, from);
-                        continue;
+                        return;
                     }
                     if (cid < 0)
-                        continue;
+                        return;
                     Remote &r = g_remotes[cid];
                     r.heard = Clock::now();
                     if (h.type == kBye)
                     {
                         r.active = false;
-                        r.hasState = r.hasLook = false;
-                        continue;
+                        r.hasState = r.hasLook = r.hasCar = false;
+                        return;
                     }
                     // a client speaks only for itself; the id is the seat, whatever the packet says
                     buf[offsetof(Header, id)] = (uint8_t)cid;
@@ -541,7 +632,7 @@ namespace gtasa::net
                             networld::hitReceived(hit);
                         else if (hit.owner < kMaxPlayers && g_remotes[hit.owner].active)
                             sendTo(buf, (size_t)n, g_remotes[hit.owner].addr), ++g_relayed;
-                        continue;
+                        return;
                     }
                     if (h.type == kTalk) // for the host's referee; not relayed (the host sends what came of it)
                     {
@@ -555,20 +646,27 @@ namespace gtasa::net
                         for (int id = 1; id < kMaxPlayers; ++id)
                             if (id != cid && g_remotes[id].active)
                                 sendTo(buf, (size_t)n, g_remotes[id].addr), ++g_relayed;
-                        continue;
+                        return;
                     }
+                    if (h.type == kState && n == (int)sizeof(StateMsg) && !acceptState(r, buf))
+                        return; // older than what we have: do not apply, and do not pass it on
+                    if (h.type == kCar && n == (int)sizeof(CarMsg) && !acceptCar(r, buf))
+                        return;
                     if (h.type == kState && n == (int)sizeof(StateMsg))
+                    {
+                        noteStaleState(r, buf, cid);
                         std::memcpy(&r.state, buf, sizeof(StateMsg)), r.hasState = true, ++r.states;
+                    }
                     else if (h.type == kLook && n == (int)sizeof(LookMsg))
                         std::memcpy(&r.look, buf, sizeof(LookMsg)), r.hasLook = true, ++r.looks;
                     else if (h.type == kCar && n == (int)sizeof(CarMsg))
                         std::memcpy(&r.car, buf, sizeof(CarMsg)), r.hasCar = true, r.carHeard = Clock::now();
                     else
-                        continue;
+                        return;
                     for (int id = 1; id < kMaxPlayers; ++id)
                         if (id != cid && g_remotes[id].active)
                             sendTo(buf, (size_t)n, g_remotes[id].addr), ++g_relayed;
-                    continue;
+                    return;
                 }
                 // client: a host on the local network answered the discovery; take it when any will do or its code is ours
                 if (h.type == kHere && g_myId < 0 && n >= (int)sizeof(Header) + 12)
@@ -580,28 +678,28 @@ namespace gtasa::net
                         g_hostAddr = from, g_hostKnown = true;
                         g_note = "found the game on your network";
                     }
-                    continue;
+                    return;
                 }
                 // client: only the host talks to us
                 if (!sameAddr(from, g_hostAddr))
-                    continue;
+                    return;
                 if (h.type == kWelcome)
                 {
                     if (g_myId != h.id)
                         g_myId = h.id, g_status = "joined as player " + std::to_string(g_myId), g_note = "connected";
-                    continue;
+                    return;
                 }
                 if (h.type == kFull)
                 {
                     g_status = "the game is full";
-                    continue;
+                    return;
                 }
                 if (h.type == kBye)
                 {
                     g_status = "the host closed the game";
                     for (Remote &r : g_remotes)
-                        r.active = false, r.hasState = false;
-                    continue;
+                        r.active = false, r.hasState = r.hasCar = false;
+                    return;
                 }
                 if (h.type == kEmoteType) // [sa] Emotes
                 {
@@ -612,7 +710,7 @@ namespace gtasa::net
                 {
                     const size_t cnt = std::min<size_t>(buf[sizeof(Header)], (size_t)(n - (int)sizeof(Header) - 1) / sizeof(networld::Rec));
                     networld::received(h.id, reinterpret_cast<const networld::Rec *>(buf + sizeof(Header) + 1), cnt);
-                    continue;
+                    return;
                 }
                 if (h.type == kHit && n == (int)(sizeof(Header) + sizeof(networld::Hit)))
                 {
@@ -620,7 +718,7 @@ namespace gtasa::net
                     std::memcpy(&hit, buf + sizeof(Header), sizeof hit);
                     if (hit.owner == g_myId)
                         networld::hitReceived(hit);
-                    continue;
+                    return;
                 }
                 if (h.type == kTalk)
                 {
@@ -629,12 +727,19 @@ namespace gtasa::net
                     continue;
                 }
                 if (h.id >= kMaxPlayers || h.id == g_myId)
-                    continue;
+                    return;
                 Remote &r = g_remotes[h.id];
+                if (!r.active)
+                    r.hasState = r.hasCar = false; // a new player in this seat: forget the last one's seq
                 r.active = true;
                 r.heard = Clock::now();
+                if (h.type == kState && n == (int)sizeof(StateMsg) && !acceptState(r, buf))
+                    return;
+                if (h.type == kCar && n == (int)sizeof(CarMsg) && !acceptCar(r, buf))
+                    return;
                 if (h.type == kState && n == (int)sizeof(StateMsg))
                 {
+                    noteStaleState(r, buf, h.id);
                     std::memcpy(&r.state, buf, sizeof(StateMsg)), r.hasState = true, ++r.states;
                 }
                 else if (h.type == kLook && n == (int)sizeof(LookMsg))
@@ -739,7 +844,7 @@ namespace gtasa::net
                         if (r.active && id != g_myId && t0 - r.heard > std::chrono::milliseconds(kTimeoutMs))
                         {
                             r.active = false;
-                            r.hasState = r.hasLook = false;
+                            r.hasState = r.hasLook = r.hasCar = false;
                             if (r.puppet >= 0)
                                 puppet::setInput(r.puppet, puppet::NetInput{});
                         }
@@ -869,7 +974,7 @@ namespace gtasa::net
             {
                 if (r.puppet >= 0)
                     puppet::setInput(r.puppet, puppet::NetInput{});
-                r.active = r.hasState = r.hasLook = false; // puppets stay (reused on the next game), standing still
+                r.active = r.hasState = r.hasLook = r.hasCar = false; // puppets stay (reused on the next game), standing still
             }
             g_status = "off";
             g_code.clear();
