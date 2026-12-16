@@ -1,6 +1,7 @@
 // [sa] Online co-op over UDP: see sa_net.h.
 #include "game/sa_net.h"
 #include "game/sa_coopprofile.h"
+#include "game/sa_emotes.h"
 #include "game/sa_networld.h"
 #include "game/sa_portmap.h"
 #include "game/sa_puppet.h"
@@ -417,6 +418,37 @@ namespace gtasa::net
             }
         }
 
+        // [sa] Emotes NPCs react to (sa_emotes.h): co-op message type 13, new without a version change (a game that does not know it
+        // drops it; the host relays it only while its own mod is on). g_mu held.
+        constexpr uint8_t kEmoteType = 13;
+        void emotesTick()
+        {
+            emotes::NetPlayer ep[kMaxPlayers];
+            for (int id = 0; id < kMaxPlayers; ++id)
+            {
+                const Remote &r = g_remotes[id];
+                if (id != g_myId && r.active && r.hasState)
+                    ep[id] = {true, r.state.inVehicle != 0, r.state.x, r.state.y, r.state.z, r.puppet};
+            }
+            std::vector<emotes::Packet> out;
+            emotes::netTick(true, g_host, g_myId, ep, out);
+            uint8_t pkt[512];
+            const Header eh = header((Type)kEmoteType, g_myId < 0 ? 0 : g_myId);
+            std::memcpy(pkt, &eh, sizeof eh);
+            for (const emotes::Packet &p : out)
+            {
+                if (p.size() > sizeof pkt - sizeof eh)
+                    continue;
+                std::memcpy(pkt + sizeof eh, p.data(), p.size());
+                if (!g_host)
+                    sendTo(pkt, sizeof eh + p.size(), g_hostAddr);
+                else
+                    for (int id = 1; id < kMaxPlayers; ++id)
+                        if (g_remotes[id].active)
+                            sendTo(pkt, sizeof eh + p.size(), g_remotes[id].addr);
+            }
+        }
+
         void receive()
         {
             uint8_t buf[1500];
@@ -493,6 +525,14 @@ namespace gtasa::net
                     }
                     // a client speaks only for itself; the id is the seat, whatever the packet says
                     buf[offsetof(Header, id)] = (uint8_t)cid;
+                    if (h.type == kEmoteType) // [sa] Emotes (sa_emotes.h): for this game, and on to the others while the mod is on here
+                    {
+                        emotes::netReceived(cid, buf + sizeof(Header), (size_t)n - sizeof(Header));
+                        for (int id = 1; id < kMaxPlayers && emotes::enabled(); ++id)
+                            if (id != cid && g_remotes[id].active)
+                                sendTo(buf, (size_t)n, g_remotes[id].addr), ++g_relayed;
+                        continue;
+                    }
                     if (h.type == kHit && n == (int)(sizeof(Header) + sizeof(networld::Hit)))
                     {
                         networld::Hit hit;
@@ -561,6 +601,11 @@ namespace gtasa::net
                     g_status = "the host closed the game";
                     for (Remote &r : g_remotes)
                         r.active = false, r.hasState = false;
+                    continue;
+                }
+                if (h.type == kEmoteType) // [sa] Emotes
+                {
+                    emotes::netReceived(h.id, buf + sizeof(Header), (size_t)n - sizeof(Header));
                     continue;
                 }
                 if (h.type == kWorld && n >= (int)sizeof(Header) + 1 && h.id < kMaxPlayers && h.id != g_myId)
@@ -699,6 +744,8 @@ namespace gtasa::net
                                 puppet::setInput(r.puppet, puppet::NetInput{});
                         }
                     }
+                    if (g_myId >= 0)
+                        emotesTick();
                     if (!g_host && g_myId < 0 && t0 - lastHello > std::chrono::milliseconds(kHelloEveryMs))
                     {
                         if (g_hostKnown)
