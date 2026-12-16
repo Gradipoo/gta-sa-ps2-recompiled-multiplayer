@@ -1449,7 +1449,7 @@ Turn on	Aç
 Turn signals	Sinyaller
 Turn signals, on PC car models from mods only.	Sinyaller, yalnızca modlardan gelen PC araba modellerinde.
 Turns a vehicle that is on its roof or side back onto its wheels.	Tavan ya da yan üstüne yatmış aracı tekerlekleri üstüne çevirir.
-Turns the touch buttons off while applying, so they are not smoothed or stretched with the picture (play with a gamepad; the top row of hide / pause / settings stays).	Uygularken dokunmatik düğmeleri kapatır, böylece görüntüyle yumuşatılmaz ya da gerilmez (oyun koluyla oyna; gizle / duraklat / ayarlar üst satırı kalır).
+Turns the touch buttons off while applying, so they are not smoothed or stretched with the picture (play with a gamepad; the top row of hide / settings / trainer stays).	Uygularken dokunmatik düğmeleri kapatır, böylece görüntüyle yumuşatılmaz ya da gerilmez (oyun koluyla oyna; gizle / ayarlar / trainer üst satırı kalır).
 Turns this profile's mods on and every other mod off, in its load order: {0}. Data files apply at the next start.	Bu profilin modlarını açar, diğerlerini kapatır; yükleme sırası: {0}. Veri dosyaları sonraki başlatmada uygulanır.
 Turns you back into CJ and rebuilds him from his clothes.	Seni tekrar CJ yapar ve onu kıyafetlerinden yeniden kurar.
 Two players	İki oyuncu

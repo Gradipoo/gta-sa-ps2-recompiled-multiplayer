@@ -198,7 +198,13 @@ namespace touch
             // a trigger (L2 / R2) has a second, inner line along its top: the PS2's deeper trigger
             if (gl == Glyph::L2 || gl == Glyph::R2 || gl == Glyph::L2R2)
                 p.seg(ImVec2(x - hw * 0.55f, y - hh * 0.62f), ImVec2(x + hw * 0.55f, y - hh * 0.62f), rgb, a * 0.5f, t, p.line);
-            p.word(controlGlyphName(gl), x, y + hh * 0.04f, hw * 1.45f, hh * 1.05f, p.c(std::min(1.0f, a + 0.3f), rgb));
+            const ImU32 ink = p.c(std::min(1.0f, a + 0.3f), rgb);
+            if (gl == Glyph::Start) // the marks on the PS2's own buttons: a right-pointing triangle, a flat bar
+                p.dl->AddTriangleFilled(ImVec2(x - hh * 0.36f, y - hh * 0.44f), ImVec2(x + hh * 0.46f, y), ImVec2(x - hh * 0.36f, y + hh * 0.44f), ink);
+            else if (gl == Glyph::Select)
+                p.dl->AddRectFilled(ImVec2(x - hh * 0.52f, y - hh * 0.2f), ImVec2(x + hh * 0.52f, y + hh * 0.2f), ink, hh * 0.15f);
+            else
+                p.word(controlGlyphName(gl), x, y + hh * 0.04f, hw * 1.45f, hh * 1.05f, ink);
         }
 
         void stick(const Pen &p, const ControlSpec &c, const Placed &k, const Controller &ctl, float t)
@@ -267,21 +273,22 @@ namespace touch
             p.poly(outline, 12, true, kNeonDpad, a, held ? std::max(t, 0.5f) : 0.0f, std::max(p.line * 1.2f, r * 0.045f));
         }
 
-        // the top row: small glass pills with a neon outline, each with our own glyph - three dots (hide / show), the
-        // Start mark (pause: a right-pointing triangle), the Select mark (camera: a flat bar), a gear (settings), a
-        // four-point spark (trainer), a pencil (edit)
+        // the top row: small glass pills with a neon outline, each with our own glyph - three dots (hide / show), a gear
+        // (settings), a four-point spark (trainer)
         void topRow(const Pen &p, const Layout &l, const Schema &s, const Controller &ctl)
         {
-            const float hw = l.topHalfW, hh = l.topHalfH, tr = hh * 1.15f, ta = (ctl.hidden() ? 0.7f : 1.0f) * ctl.options().topOpacity, y = l.topY;
             const float th = std::max(p.line, 1.5f * p.dp);
-            for (size_t i = 0; i < l.topX.size(); ++i)
+            for (size_t i = 0; i < l.tops.size(); ++i)
             {
-                const float x = l.topX[i], t = i < 16 ? g_top[i] : 0.0f;
+                if (!l.topShown(static_cast<int>(i), ctl.editing() ? -1 : ctl.context()))
+                    continue;
+                const float hw = l.tops[i].halfW(), hh = l.tops[i].halfH(), tr = hh * 1.15f, x = l.tops[i].cx, y = l.tops[i].cy;
+                const float ta = (l.topsOff[i] ? 0.3f : ctl.hidden() ? 0.7f : 1.0f) * ctl.options().topOpacity;
+                const float t = i < 16 ? g_top[i] : 0.0f;
                 const std::string &id = s.top[i].id;
                 const uint32_t rgb = id == "hide"       ? kNeonL1
                                      : id == "settings" ? kNeonL2
                                      : id == "trainer"  ? kNeonR1
-                                     : id == "edit"     ? kNeonR2
                                                         : kNeonWhite;
                 p.dl->AddRectFilled(ImVec2(x - hw, y - hh), ImVec2(x + hw, y + hh), p.c(0.5f * ta, kBody), hh);
                 if (t > 0.01f)
@@ -295,10 +302,6 @@ namespace touch
                     if (ctl.hidden())
                         p.dl->AddLine(ImVec2(x - hw * 0.6f, y + hh * 0.55f), ImVec2(x + hw * 0.6f, y - hh * 0.55f), p.c(0.85f, kNeonWhite), th);
                 }
-                else if (id == "pause") // Start
-                    p.dl->AddTriangleFilled(ImVec2(x - tr * 0.3f, y - tr * 0.36f), ImVec2(x + tr * 0.38f, y), ImVec2(x - tr * 0.3f, y + tr * 0.36f), inkc);
-                else if (id == "camera") // Select
-                    p.dl->AddRectFilled(ImVec2(x - tr * 0.42f, y - tr * 0.15f), ImVec2(x + tr * 0.42f, y + tr * 0.15f), inkc, tr * 0.15f);
                 else if (id == "settings")
                 {
                     p.dl->AddCircle(ImVec2(x, y), tr * 0.3f, inkc, 20, th);
@@ -307,15 +310,6 @@ namespace touch
                         const float a = k * kPi / 4.0f, ca = std::cos(a), sa = std::sin(a);
                         p.dl->AddLine(ImVec2(x + ca * tr * 0.36f, y + sa * tr * 0.36f), ImVec2(x + ca * tr * 0.52f, y + sa * tr * 0.52f), inkc, th * 1.2f);
                     }
-                }
-                else if (id == "edit")
-                {
-                    // a pencil: a slanted body, its tip and a short line under it
-                    const ImVec2 a(x + tr * 0.36f, y - tr * 0.36f), b(x - tr * 0.22f, y + tr * 0.22f);
-                    p.dl->AddLine(a, b, inkc, th * 2.2f);
-                    p.dl->AddTriangleFilled(ImVec2(b.x - tr * 0.2f, b.y + tr * 0.2f), ImVec2(b.x - tr * 0.02f, b.y - tr * 0.1f),
-                                            ImVec2(b.x + tr * 0.1f, b.y + tr * 0.02f), inkc);
-                    p.dl->AddLine(ImVec2(x - tr * 0.1f, y + tr * 0.42f), ImVec2(x + tr * 0.4f, y + tr * 0.42f), inkc, th);
                 }
                 else if (id == "trainer")
                 {
@@ -525,12 +519,11 @@ namespace touch
         p.dp = dp;
         p.line = std::max(1.5f, 1.4f * dp);
         p.style = std::clamp(s.settings.style, 0, 2);
-        animate(ctl, l.controls.size(), l.topX.size());
-        if (ctl.topRowShown())
-        {
+        animate(ctl, l.controls.size(), l.tops.size());
+        if (ctl.topRowShown() || ctl.editing())
             topRow(p, l, s.schema, ctl);
+        if (ctl.topRowShown())
             debugButton(p, ctl);
-        }
         const int ctx = ctl.context();
         if (ctl.visible() && !ctl.hidden())
         {
@@ -541,6 +534,7 @@ namespace touch
                 const ControlSpec &c = s.schema.controls[i];
                 const Placed &k = l.controls[i];
                 const float t = g_press[i];
+                p.opacity = ctl.options().opacity * (l.off[i] ? 0.3f : 1.0f); // off: only the editor gets here
                 switch (c.shape)
                 {
                 case Shape::Stick: stick(p, c, k, ctl, t); break;
@@ -567,17 +561,15 @@ namespace touch
         if (l.screen.hasFold())
             fg->AddRectFilled(ImVec2(l.screen.foldL, l.screen.foldT), ImVec2(l.screen.foldR, l.screen.foldB), e.c(0.18f, kGold));
         // the selection: its frame, its name and size
-        const int sel = ctl.editControl(), g = ctl.editGroup();
-        if (sel >= 0 || g >= 0)
         {
-            const Box b = ctl.editWhole() || sel < 0 ? l.groupBox(g, 1u << ctx) : l.controlBox(sel);
+            const Box b = ctl.editBox();
             if (b.valid)
             {
                 const float m = 5.0f * u;
                 fg->AddRect(ImVec2(b.l - m, b.t - m), ImVec2(b.r + m, b.b + m), e.c(0.95f, kGold), 8.0f * u, 0, e.line * 1.4f);
                 char text[96];
-                std::snprintf(text, sizeof text, "%s  %d %%", ctl.editWhole() || sel < 0 ? s.schema.groups[g].name.c_str() : s.schema.controls[sel].id.c_str(),
-                              static_cast<int>(std::lround(ctl.selectionSize() * 100.0f)));
+                std::snprintf(text, sizeof text, "%s  %d %%%s", ctl.editName().c_str(), static_cast<int>(std::lround(ctl.selectionSize() * 100.0f)),
+                              ctl.selectionOff() ? "  off" : "");
                 const float fs = 13.0f * u, ty = b.t - m - fs * 0.8f;
                 e.word(text, (b.l + b.r) * 0.5f, ty > fs ? ty : b.b + m + fs * 0.8f, 400.0f * u, fs, e.c(1.0f, kGold));
             }

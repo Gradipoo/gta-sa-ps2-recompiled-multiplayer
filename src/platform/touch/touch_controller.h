@@ -115,6 +115,14 @@ namespace touch
         void select(int control); // as a tap on it
         // The selection's size (1 = as laid out): set, or scaled by a factor (both clamped to 0.5..2).
         float selectionSize() const;
+        // The picked control is past the schema's controls: a top button (the index after them), -1 else.
+        int editTop() const { return m_schema && m_editControl >= static_cast<int>(m_schema->controls.size()) ? m_editControl - static_cast<int>(m_schema->controls.size()) : -1; }
+        bool editsGroup() const { return m_editControl < 0 || (m_editWhole && m_editGroup >= 0); } // what a change goes to
+        Box editBox() const;         // the selection's place (not valid: nothing picked)
+        std::string editName() const;
+        // The picked button switched off or on. False: refused, Start and the gear cannot both go (nothing would open a menu).
+        bool selectionOff() const;
+        bool toggleSelection();
         void setSelectionSize(float size);
         void resetSelection();       // the selection back home, at its laid-out size
         bool takeOffsetsChanged();   // the edits changed (a drag or pinch ended, a size step): to save
@@ -137,7 +145,8 @@ namespace touch
         void releaseControls();
         bool editDown(int slot, float x, float y);
         void normalizeOffsets();
-        Adjust &selected();
+        Adjust &selected(Edits &e);
+        Adjust &selected() { return selected(m_edits); }
         int lookFingers() const;
 
         const Schema *m_schema = nullptr;

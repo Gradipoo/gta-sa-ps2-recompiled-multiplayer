@@ -276,7 +276,7 @@ Settings (F2) > Controls > Gamepad > Button prompts, environment `SA_PROMPTS` (0
 | PlayStation | the PS2 symbols, as on the console |
 | Xbox | `(A)` `(B)` `(X)` `(Y)` for Cross / Circle / Square / Triangle, `(LB)` `(RB)` `(LT)` `(RT)` for L1 / R1 / L2 / R2, `(LS)` `(RS)` for L3 / R3 |
 | Nintendo | by position, as SDL maps a Nintendo pad: `(B)` Cross, `(A)` Circle, `(Y)` Square, `(X)` Triangle, `(L)` `(R)` `(ZL)` `(ZR)`, `(LS)` `(RS)` |
-| Touch controls | the PS2 symbols, unchanged: the on-screen buttons are drawn as those symbols (coloured face rings, L1 / R1 tabs), so a prompt names what the player sees. Our own menus call Start / Select `Pause` / `Camera` (the top row) |
+| Touch controls | the PS2 symbols, unchanged: the on-screen buttons are drawn as those symbols (coloured face rings, L1 / R1 tabs), so a prompt names what the player sees. Our own menus call Start / Select `Pause` / `Camera` |
 | Keyboard & mouse | the key that presses that button right now: your own bindings (this page), for what CJ is doing (on foot, in a vehicle, in a menu), e.g. `(Shift)` for Cross on foot, `(W)` in a car, `(Enter)` in the pause menu; "left analog stick" reads as your movement keys and "right analog stick" as "mouse". A button with no key in that context keeps its PS2 symbol |
 
 The D-pad arrows stay as they are (the arrow keys are the D-pad on the keyboard). In the pause menu, whose prompts sit
@@ -326,19 +326,20 @@ shows the PS2 button it presses, never a word (the job is listed here, in the bu
 | Top corners | weapon previous (L2), action (L1); weapon next (R2) | look left (L2), action (L1); look right (R2), mission (R3), look behind (L2 + R2) |
 | By the stick | crouch (L3) | horn (L3) |
 | Under the stick | D-pad: gang commands, yes / no | D-pad: the radio |
+| At the bottom, on both sides of the middle | Select (the camera) beside the D-pad, Start (the pause menu) beside the corner buttons | the same |
 
 There are no pedals (layout version 3): a vehicle is driven with the PS2's buttons as on the console. Every control is
 drawn as its PS2 button in a neon style, as vector shapes (no pictures): the face buttons as a ring in their symbol's
 colour with the symbol inside (a green triangle, a red circle, a blue cross, a pink square), the shoulder buttons as
 rounded tabs marked L1 / L2 / R1 / R2 (a trigger, L2 / R2, has a second line along its top; L2 + R2 for look behind),
 L3 / R3 as discs with their mark, the D-pad as a cross with four arrows, Start (pause, a right-pointing triangle) and
-Select (camera, a flat bar) in the top row; every button has its own colour (L1 cyan, L2 violet, R1 lime, R2 yellow).
+Select (camera, a flat bar) as small pills; every button has its own colour (L1 cyan, L2 violet, R1 lime, R2 yellow).
 
-In the pause menu, the trainer (with its Mods and CLEO tabs) and the Mod Bay only the D-pad and the four face buttons are shown, with
+In the pause menu, the trainer (with its Mods and CLEO tabs) and the Mod Bay only the D-pad, the four face buttons, Start and Select are shown, with
 their PS2 symbols, and a drag never turns the camera or starts the stick; while the settings menu is open only the top
 row. A touch that lands on no control (in a menu, say) goes to the menus (below). A finger can slide from one button to its neighbour (Square to Cross, Gas to Brake), several fingers work at
 once, and AIM lets go by itself when CJ gets into a vehicle or a menu opens. The top-centre row: hide / show the
-controls, pause (Start while held), camera (Select), the settings menu (the gear) and the trainer (the spark).
+controls, the settings menu (the gear) and the trainer (the spark).
 
 **How they look.** Every control is drawn as anti-aliased vector shapes at the screen's own pixel density, in a scalable
 font (a system sans where there is one), with the PlayStation symbols as drawn paths; a control is the same physical
@@ -411,14 +412,17 @@ runs never write it.
 **The layout editor** (*Edit layout*, by touch alone; a mouse works too): tap a control to pick it (a gold frame shows
 the selection and its size), drag to move it, pinch with two fingers to resize it. Its panel (finger-sized buttons; a
 tap acts when let go on the button it went down on): the buttons shown (On foot, Car, Bike, Boat, Air, Menus), *This button* (the default: every control moves and resizes on its own) / *Whole
-group* (a drag and a resize change the control's whole group), - / + for the selection's size (50-200 %), *Reset this*, every
+group* (a drag and a resize change the control's whole group), - / + for the selection's size (50-200 %), *Switch off* / *Switch on* (the picked button is not drawn and takes no touch;
+the editor keeps it, faint), *Reset this*, every
 control's *Size* and *Opacity*, *Snap* (moves in steps of 8 units, about 1.5 mm, sizes in 5 % steps; the grid
 shows while dragging), the named layouts (< > to choose, *Load*, *Save*, *Rename*, *Delete*, *Reset all* for this screen class: the presets
 **Default**, **Left-handed**, **Compact** (80 %), **Large** (125 %), then your eight slots, **Custom 1-8** until you name
 them; *Save* on a preset fills the first free slot, *Rename* opens a text field with the on-screen keyboard (20 letters),
 *Delete* asks for a second tap) and *Done*; *Move panel* puts
 it in the middle, at the top or at the bottom. Nothing can be dragged off the screen or onto a fold: a group or a control
-pushed past an edge stays at the edge. Changes are saved at once, for the screen class in use.
+pushed past an edge stays at the edge. Changes are saved at once, for the screen class in use. The small buttons at the top
+(hide, settings, trainer) are picked, moved, resized and switched off the same way. Moved away from the top they are not drawn
+over the settings and trainer menus. Start and settings cannot both be switched off: one of them has to open a menu.
 
 ### Menu keys
 
@@ -533,8 +537,7 @@ change nothing, an arrow steps once, the switch toggles, a drag scrolls without 
 an action needs its second tap, the header buttons, Mod Bay / CLEO opened from the trainer, and the camera drag on / off
 (and never under an open menu).
 
-**Edit layout**: drag any button to move its group (stick with Crouch / Horn, D-pad, left shoulder, right shoulder,
-action buttons, aim / look back); the toolbar shows the on-foot, vehicle, aircraft or menu buttons, sets size, opacity,
+**Edit layout**: drag any button to move it, or *Whole group* to move it with its neighbours; the toolbar shows the on-foot, vehicle, aircraft or menu buttons, sets size, opacity,
 hand and vibration, resets, and Done saves. Groups stay inside the screen's safe area. On a computer the mouse drags too.
 
 **Layout**: sizes are physical (a unit of about 1/135 inch from the screen's density), so a button is the same size under
@@ -593,7 +596,7 @@ window does (the run log is finished, settings are already saved; the game's own
 | iPhone / iPad | the launcher shares the app's process and cannot be entered twice, so the item reads **Quit the game (reopen the app to return to the launcher)** and closes the app cleanly |
 | Windows / macOS / Linux | the window closes. A launcher that started the game (`SA_LAUNCHER_EXE`, `SA_LAUNCHER_PID` in its environment) that is still running brings its window back by itself when the game ends; one that quit when the game started (*After Play: Close*) is started again. A game started by hand has no launcher: the item reads **Quit the game** |
 
-On the touch controls the top row (hide, pause, camera, the gear, the spark) is always drawn, also while the controls are hidden
+On the touch controls the top row (hide, the gear, the spark) is always drawn, also while the controls are hidden
 (a little fainter), so the gear is never lost; the first time a touch device plays for a few seconds a toast says *Tap the gear at
 the top for settings. Edit layout moves the buttons.* (kept in `sa.ini` as `touch.hint_seen`; `SA_TOUCH_HINT=1` shows it again).
 While the layout editor is open the game takes no input, and Escape, B or Start leave it as Done does.
@@ -716,7 +719,7 @@ state, whether the drive-by task runs, camera mode, radio wheel steps) and
 
 Touch controls: `touch` (state: mode, what is shown, context, the pad they send, layout size), `touch on|off|auto` (the
 mode for this run), `touch down|move|up|cancel <finger> <target>` (a synthetic touch through SDL's finger events;
-target `@CROSS`, `@STICK+60,0` - UI coordinates from a control's middle -, `@top:pause`, or `fx fy` as fractions of the
+target `@CROSS`, `@STICK+60,0` - UI coordinates from a control's middle -, `@top:settings`, or `fx fy` as fractions of the
 window), `touch edit on|off`, `touch context <on_foot|car|aircraft|menu...>` (what the editor shows), `touch hand
 left|right`, `touch scale <70-140>`, `touch opacity <30-100>` (the top row has its own size and opacity: F2 > Controls > Touch layout, `touch.top_scale` 60-140, `touch.top_opacity` 20-100), `touch look on|off|<1-20>` (drag to look around, its
 speed). Hidden runs read the touch pad although they ignore the physical one; a synthetic touch on no control reaches

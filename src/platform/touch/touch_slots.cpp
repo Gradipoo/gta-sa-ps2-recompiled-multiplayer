@@ -97,8 +97,9 @@ namespace touch
         Edits e;
         e.fit(schema);
         auto read = [](const json::Value &a, Adjust &out) {
-            if (!a.isArray() || a.arr.size() != 3)
+            if (!a.isArray() || a.arr.size() < 3 || a.arr.size() > 4) // the fourth, when there: 1 = switched off
                 return;
+            out.off = a.arr.size() == 4 && a.arr[3].num != 0.0;
             out.dx = static_cast<float>(a.arr[0].num);
             out.dy = static_cast<float>(a.arr[1].num);
             out.size = std::clamp(static_cast<float>(a.arr[2].num), 0.5f, 2.0f);
@@ -107,6 +108,10 @@ namespace touch
             for (const auto &kv : g->obj)
                 if (const int i = schema.group(kv.first); i >= 0)
                     read(kv.second, e.groups[i]);
+        if (const json::Value *t = v.find("top"))
+            for (const auto &kv : t->obj)
+                if (const int i = schema.topButton(kv.first); i >= 0)
+                    read(kv.second, e.tops[i]);
         if (const json::Value *c = v.find("controls"))
             for (const auto &kv : c->obj)
             {
@@ -127,18 +132,25 @@ namespace touch
             v.arr.push_back(json::Value::makeNumber(std::round(a.dx * 100.0f) / 100.0f));
             v.arr.push_back(json::Value::makeNumber(std::round(a.dy * 100.0f) / 100.0f));
             v.arr.push_back(json::Value::makeNumber(std::round(a.size * 100.0f) / 100.0f));
+            if (a.off)
+                v.arr.push_back(json::Value::makeNumber(1));
             return v;
         };
-        json::Value groups = json::Value::makeObject(), controls = json::Value::makeObject();
+        json::Value groups = json::Value::makeObject(), controls = json::Value::makeObject(), tops = json::Value::makeObject();
         for (size_t g = 0; g < e.groups.size() && g < schema.groups.size(); ++g)
             if (!e.groups[g].isDefault())
                 groups.set(schema.groups[g].id, adj(e.groups[g]));
         for (size_t c = 0; c < e.controls.size() && c < schema.controls.size(); ++c)
             if (!e.controls[c].isDefault())
                 controls.set(schema.controls[c].id, adj(e.controls[c]));
+        for (size_t t = 0; t < e.tops.size() && t < schema.top.size(); ++t)
+            if (!e.tops[t].isDefault())
+                tops.set(schema.top[t].id, adj(e.tops[t]));
         json::Value v = json::Value::makeObject();
         v.set("groups", groups);
         v.set("controls", controls);
+        if (!tops.obj.empty())
+            v.set("top", tops);
         return v;
     }
 

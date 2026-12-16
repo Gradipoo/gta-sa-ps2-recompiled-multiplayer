@@ -81,7 +81,7 @@ namespace gtasa::profile
                     {{"30 fps", 30}, {"60 fps", 60}}, 30);
         rows.toggle("extfg.hide_touch", "Hide the on-screen controls",
                     "Turns the touch buttons off while applying, so they are not smoothed or stretched with the picture "
-                    "(play with a gamepad; the top row of hide / pause / settings stays).",
+                    "(play with a gamepad; the top row of hide / settings / trainer stays).",
                     0);
         settings::Spec s = rows.spec("extfg.apply", "External frame generation / scaling",
                                      "Sets the game up for a frame generation or upscaling app you installed yourself (Lossless "

@@ -24,7 +24,6 @@ namespace touch::detail
         GameState game;
         bool haveGame = false;
         bool trainerButton = true;          // ui.trainer_menu: the top row has the trainer button
-        std::vector<TopButtonSpec> topAll;  // the schema's top row as loaded (the trainer button comes back with it)
         Settings settings;
         // the editor's changes per hand (0 right, 1 left) and screen class id
         using ClassEdits = touch::ClassEdits;
@@ -62,6 +61,7 @@ namespace touch::detail
     void applyPendingImport();
     void renameCommit(); // the name field's text becomes the shown slot's name (touch.cpp)
     void layoutPanel(); // the editor's panel for this frame (touch.cpp)
+    void panelAction(PanelAct a, int arg); // as a tap on that button of the panel
     void prepareFont(); // the controls' font, between frames (touch_overlay.cpp)
     bool panelFinger(const Finger &f); // a finger on the editor's panel (true: the panel's)
 }

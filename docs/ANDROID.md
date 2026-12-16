@@ -855,8 +855,8 @@ game does for it:
   60, your choice in "Frame rate for the app"), V-sync on (frames wait for the panel, so frame times are even and no finished
   frame is thrown away), the game's own Frame interpolation off, the Upscaler off, Render resolution 100 %, Render scale
   1x (the original's resolution: the cheapest input), edge smoothing off. "Hide the on-screen controls" also turns the touch
-  buttons off so they are not stretched or smoothed with the picture (play with a gamepad; the top row of hide / pause /
-  settings stays). The Performance profile buttons set the frame rate and scale again if you want to go back.
+  buttons off so they are not stretched or smoothed with the picture (play with a gamepad; the top row of hide / settings /
+  trainer stays). The Performance profile buttons set the frame rate and scale again if you want to go back.
 
 Recommended: 30 fps in, the app's 2x (60) out, on a phone that cannot hold 60 anyway (see "Speed on phones": the game is
 bound by its render worker, 20-40 fps in the heavy scenes). A steady 30 is easier on the app than a cap the phone misses.

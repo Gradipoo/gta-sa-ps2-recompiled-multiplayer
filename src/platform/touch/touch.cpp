@@ -255,6 +255,7 @@ namespace touch
             sc.u = s.ppiOverride > 0.0f ? s.ppiOverride / 135.0f : s.host.unit;
             sc.scale = s.settings.scale / 100.0f;
             sc.topScale = s.settings.topScale / 100.0f;
+            sc.noTrainer = !s.trainerButton;
             sc.insetL = s.host.insetL;
             sc.insetT = s.host.insetT;
             sc.insetR = s.host.insetR;
@@ -320,23 +321,6 @@ namespace touch
                 s.ctl.setEdits(s.edits[s.settings.leftHanded ? 1 : 0][s.classId]);
             }
             s.ctl.setScreen(sc);
-        }
-
-        // [sa] ui.trainer_menu off: the top row has no trainer button (the others close up); on: the schema's own row again
-        void applyTrainerButton(bool on)
-        {
-            State &s = S();
-            if (!s.schemaLoaded || on == s.trainerButton)
-                return;
-            s.trainerButton = on;
-            if (s.topAll.empty())
-                s.topAll = s.schema.top;
-            s.schema.top.clear();
-            for (const TopButtonSpec &b : s.topAll)
-                if (on || b.action != TopAction::Trainer)
-                    s.schema.top.push_back(b);
-            s.ctl.setSchema(&s.schema);
-            s.offsetsDirty = true;
         }
 
         bool g_scriptMenu = false;
@@ -455,7 +439,11 @@ namespace touch
         s.game = g;
         s.haveGame = true;
         ensure();
-        applyTrainerButton(g.trainerMenu);
+        if (s.trainerButton != g.trainerMenu) // [sa] ui.trainer_menu off: the top row has no trainer button, the others close up
+        {
+            s.trainerButton = g.trainerMenu;
+            applySettings();
+        }
         updateContext();
     }
 
@@ -656,10 +644,10 @@ namespace touch
         const State &s = S();
         const int i = s.schema.topButton(id);
         const Layout &l = s.ctl.layout();
-        if (i < 0 || i >= static_cast<int>(l.topX.size()))
+        if (i < 0 || i >= static_cast<int>(l.tops.size()) || !l.topShown(i, -1))
             return false;
-        x = l.topX[i];
-        y = l.topY;
+        x = l.tops[i].cx;
+        y = l.tops[i].cy;
         return true;
     }
 
@@ -696,16 +684,14 @@ namespace touch
         if (!active() || platform::second::inScope()) // [sa] the controls are on the other screen
             return 0.0f;
         const State &s = S();
-        const Layout &l = s.ctl.layout();
-        return s.ctl.topRowShown() && !l.topX.empty() ? l.topY + l.topHalfH * 1.5f : 0.0f;
+        return s.ctl.topRowShown() ? s.ctl.layout().topRowBottom() : 0.0f;
     }
 
     float topRowReserve()
     {
         if (!active())
             return 0.0f;
-        const Layout &l = S().ctl.layout();
-        return !l.topX.empty() ? l.topY + l.topHalfH * 1.5f : 0.0f;
+        return S().ctl.layout().topRowBottom();
     }
 
     bool hudKeepOut(KeepOut &out)
@@ -737,14 +723,18 @@ namespace touch
         const uint32_t play = 1u << std::min(lastPlay, 31);
         if (s.ctl.visible() || s.ctl.hidden())
             for (size_t i = 0; i < l.controls.size(); ++i)
-                if (s.schema.controls[i].when & play)
+                if ((s.schema.controls[i].when & play) && !l.off[i])
                 {
                     const Box b = l.controlBox(static_cast<int>(i));
                     out.boxes.push_back({b.l, b.t, b.r, b.b});
                 }
         if (s.ctl.topRowShown())
-            for (const float x : l.topX)
-                out.boxes.push_back({x - l.topHalfW, l.topY - l.topHalfH, x + l.topHalfW, l.topY + l.topHalfH});
+            for (size_t i = 0; i < l.tops.size(); ++i)
+                if (l.topShown(static_cast<int>(i), -1))
+                {
+                    const Box b = l.controlBox(static_cast<int>(l.controls.size() + i));
+                    out.boxes.push_back({b.l, b.t, b.r, b.b});
+                }
         float dx = 0.0f, dy = 0.0f, dr = 0.0f;
         if (s.ctl.debugButton(dx, dy, dr))
             out.boxes.push_back({dx - dr, dy - dr, dx + dr, dy + dr});
@@ -976,11 +966,13 @@ namespace touch
             return false;
         if (verb == "select")
         {
-            const int i = s.schema.control(arg);
-            if (i < 0)
+            const int i = s.schema.control(arg), top = s.schema.topButton(arg);
+            if (i < 0 && top < 0)
                 return false;
-            s.ctl.select(i);
+            s.ctl.select(i >= 0 ? i : static_cast<int>(s.schema.controls.size()) + top);
         }
+        else if (verb == "onoff")
+            detail::panelAction(PanelAct::OnOff, 0);
         else if (verb == "whole")
             s.ctl.setEditWhole(arg != "off");
         else if (verb == "size")
@@ -1046,9 +1038,10 @@ namespace touch
                 }
             const int cls = s.ctl.layout().screenClass;
             m.screenClass = cls >= 0 ? s.schema.classes[cls].name : "this screen";
-            const int sel = s.ctl.editControl();
             m.whole = s.ctl.editWhole();
-            m.selection = sel < 0 ? "" : m.whole ? s.schema.groups[s.schema.controls[sel].group].name : s.schema.controls[sel].id;
+            m.selection = s.ctl.editName();
+            m.one = s.ctl.editControl() >= 0;
+            m.selectionOff = s.ctl.selectionOff();
             m.selectionSize = static_cast<int>(std::lround(s.ctl.selectionSize() * 100.0f));
             m.size = s.settings.scale;
             m.opacity = s.settings.opacity;
@@ -1064,8 +1057,7 @@ namespace touch
             const float u = s.ppiOverride > 0.0f ? s.ppiOverride / 135.0f : s.host.unit;
             s.panel.layout(m, s.host.w, s.host.h, u, s.host.insetT, s.host.insetB);
             // the panel in the middle over the selection: at the top or the bottom instead, wherever it covers it less
-            const Layout &l = s.ctl.layout();
-            const Box b = sel < 0 ? Box{} : m.whole ? l.groupBox(s.schema.controls[sel].group, 1u << s.ctl.context()) : l.controlBox(sel);
+            const Box b = s.ctl.editBox();
             auto covers = [&](const EditorPanel &p) {
                 const float ix = std::min(p.frame.x1, b.r) - std::max(p.frame.x0, b.l), iy = std::min(p.frame.y1, b.b) - std::max(p.frame.y0, b.t);
                 return ix > 0.0f && iy > 0.0f ? ix * iy : 0.0f;
@@ -1127,6 +1119,12 @@ namespace touch
             case PanelAct::SizeDown: s.ctl.setSelectionSize(s.ctl.selectionSize() - 0.05f); break;
             case PanelAct::SizeUp: s.ctl.setSelectionSize(s.ctl.selectionSize() + 0.05f); break;
             case PanelAct::ResetThis: s.ctl.resetSelection(); break;
+            case PanelAct::OnOff:
+                if (!s.ctl.toggleSelection())
+                    panelStatus("Start or Settings must stay: they open the menus");
+                else if (s.ctl.selectionOff())
+                    panelStatus("Off. It stays faint here, so you can switch it on again");
+                break;
             case PanelAct::AllSizeDown: st.scale -= 5; setSettings(st); break;
             case PanelAct::AllSizeUp: st.scale += 5; setSettings(st); break;
             case PanelAct::OpacityDown: st.opacity -= 5; setSettings(st); break;

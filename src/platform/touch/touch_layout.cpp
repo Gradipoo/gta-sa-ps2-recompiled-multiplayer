@@ -163,16 +163,15 @@ namespace touch
     {
         groups.resize(s.groups.size());
         controls.resize(s.controls.size());
+        tops.resize(s.top.size());
     }
 
     bool Edits::empty() const
     {
-        for (const Adjust &a : groups)
-            if (!a.isDefault())
-                return false;
-        for (const Adjust &a : controls)
-            if (!a.isDefault())
-                return false;
+        for (const std::vector<Adjust> *l : {&groups, &controls, &tops})
+            for (const Adjust &a : *l)
+                if (!a.isDefault())
+                    return false;
         return true;
     }
 
@@ -540,20 +539,36 @@ namespace touch
         topHalfW = s.topHalfW * u * sc.topScale;
         topY = sc.insetT + s.topTop * u + topHalfH;
         const float step = 2.0f * topHalfW + s.topGap * u * sc.topScale;
-        const size_t nTop = s.top.size();
-        topX.assign(nTop, 0.0f);
+        tops.assign(s.top.size(), Placed{});
+        off.assign(s.controls.size(), false);
+        topsOff.assign(s.top.size(), false);
+        for (size_t i = 0; i < off.size(); ++i)
+            off[i] = edits.controls[i].off;
+        const auto noButton = [&](size_t i) { return sc.noTrainer && s.top[i].action == TopAction::Trainer; };
+        size_t nTop = 0, at = 0;
+        for (size_t i = 0; i < tops.size(); ++i)
+            nTop += !noButton(i);
         const bool foldDown = sc.hasFold() && sc.foldB - sc.foldT > sc.foldR - sc.foldL && sc.foldL < w / 2.0f && sc.foldR > w / 2.0f;
-        for (size_t i = 0; i < nTop; ++i)
+        for (size_t i = 0; i < tops.size(); ++i)
         {
-            float x = w / 2.0f + (static_cast<float>(i) - (static_cast<float>(nTop) - 1.0f) / 2.0f) * step;
+            Placed &k = tops[i];
+            const Adjust &a = edits.tops[i];
+            topsOff[i] = a.off || noButton(i);
+            k.shape = Shape::Pill;
+            k.r = topHalfW * std::clamp(a.size, 0.5f, 2.0f);
+            if (noButton(i))
+                continue;
+            float x = w / 2.0f + (static_cast<float>(at) - (static_cast<float>(nTop) - 1.0f) / 2.0f) * step;
             if (foldDown) // the first half left of the fold, the rest right of it
             {
                 const size_t leftN = (nTop + 1) / 2;
                 const float gap = (sc.foldR - sc.foldL) / 2.0f + s.hingeMargin * u;
-                x = i < leftN ? w / 2.0f - gap - topHalfW - static_cast<float>(leftN - 1 - i) * step
-                              : w / 2.0f + gap + topHalfW + static_cast<float>(i - leftN) * step;
+                x = at < leftN ? w / 2.0f - gap - topHalfW - static_cast<float>(leftN - 1 - at) * step
+                               : w / 2.0f + gap + topHalfW + static_cast<float>(at - leftN) * step;
             }
-            topX[i] = x;
+            ++at;
+            k.cx = std::clamp(x + a.dx * d, sc.insetL + k.halfW(), std::max(sc.insetL + k.halfW(), w - sc.insetR - k.halfW()));
+            k.cy = std::clamp(topY + a.dy * d, sc.insetT + k.halfH(), std::max(sc.insetT + k.halfH(), h - sc.insetB - k.halfH()));
         }
 
         controls.assign(s.controls.size(), Placed{});
@@ -627,7 +642,7 @@ namespace touch
             else if (py.ref == "picture_top")
                 k.cy = picT + oy;
             else if (py.ref == "picture_bottom")
-                k.cy = picB + oy;
+                k.cy = std::min(picB, safeB - 286.0f * d) + oy; // a picture that reaches far down: still above the stick and the face buttons
             else
                 k.cy = h / 2.0f + oy;
             if (c.cluster.empty() || i == 0 || s.controls[i - 1].cluster != c.cluster)
@@ -790,9 +805,9 @@ namespace touch
         }
     }
 
-    Box Layout::controlBox(int i) const
+    Box Layout::controlBox(int i) const // past the controls: the top buttons
     {
-        const Placed &k = controls[i];
+        const Placed &k = i < static_cast<int>(controls.size()) ? controls[i] : tops[i - controls.size()];
         return Box{k.cx - k.halfW(), k.cy - k.halfH(), k.cx + k.halfW(), k.cy + k.halfH(), true};
     }
 
@@ -825,20 +840,19 @@ namespace touch
 
     bool Layout::shownIn(int i, int ctx) const
     {
-        return schema && ctx >= 0 && ctx < 32 && (schema->controls[i].when >> ctx & 1u);
+        return schema && ctx >= 0 && ctx < 32 && (schema->controls[i].when >> ctx & 1u) && (showOff || !off[i]);
     }
 
     int Layout::hit(float x, float y, int ctx) const
     {
         int best = -1;
         float bestD = FLT_MAX;
-        const float grow = slop();
         for (size_t i = 0; i < controls.size(); ++i)
         {
             const Placed &k = controls[i];
             if (!shownIn(static_cast<int>(i), ctx) || k.shape == Shape::Stick)
                 continue;
-            if (!contains(static_cast<int>(i), x, y, grow))
+            if (!contains(static_cast<int>(i), x, y, grow(k)))
                 continue;
             const float nx = (x - k.cx) / k.halfW(), ny = (y - k.cy) / k.halfH();
             const float dd = nx * nx + ny * ny;
@@ -851,10 +865,27 @@ namespace touch
         return best;
     }
 
-    int Layout::topHit(float x, float y) const
+    bool Layout::topShown(int i, int ctx) const
     {
-        for (size_t i = 0; i < topX.size(); ++i)
-            if (std::fabs(x - topX[i]) <= topHalfW * 1.2f && std::fabs(y - topY) <= topHalfH * 1.5f)
+        if (!schema || (topsOff[i] && (!showOff || tops[i].cx <= 0.0f)))
+            return false;
+        const bool ours = ctx >= 0 && (schema->contexts[ctx].id == "settings" || schema->contexts[ctx].id == "panel");
+        return !ours || tops[i].cy <= topY + topHalfH;
+    }
+
+    float Layout::topRowBottom() const
+    {
+        float b = 0.0f;
+        for (size_t i = 0; i < tops.size(); ++i)
+            if (topShown(static_cast<int>(i), -1) && tops[i].cy <= topY + topHalfH)
+                b = std::max(b, tops[i].cy + tops[i].halfH() + topHalfH * 0.5f);
+        return b;
+    }
+
+    int Layout::topHit(float x, float y, int ctx) const
+    {
+        for (size_t i = 0; i < tops.size(); ++i)
+            if (topShown(static_cast<int>(i), ctx) && std::fabs(x - tops[i].cx) <= tops[i].halfW() * 1.2f && std::fabs(y - tops[i].cy) <= tops[i].halfH() * 1.5f)
                 return static_cast<int>(i);
         return -1;
     }

@@ -53,7 +53,7 @@ namespace gtasa::touchui
             settings::add(std::move(s));
         }
 
-        // "@CROSS", "@CROSS+10,-5" (UI coordinates), "@top:pause" or "0.25 0.8" (fractions of the window) -> fractions
+        // "@CROSS", "@CROSS+10,-5" (UI coordinates), "@top:settings" or "0.25 0.8" (fractions of the window) -> fractions
         bool target(std::istringstream &in, float &fx, float &fy)
         {
             std::string a;
@@ -313,7 +313,7 @@ namespace gtasa::touchui
         // touch                              state: mode, shown, context, the pad it sends, layout size
         // touch on|off|auto                  the mode for this run (not saved)
         // touch down|move|up|cancel <finger> <target>   a synthetic touch through SDL (SDL_EVENT_FINGER_*)
-        //     target: "@CROSS", "@STICK+60,0" (UI coordinates from the control's middle), "@top:pause", or "fx fy" (0..1)
+        //     target: "@CROSS", "@STICK+60,0" (UI coordinates from the control's middle), "@top:settings", or "fx fy" (0..1)
         // touch edit on|off                  the layout editor
         // touch context <id>                 the context the editor shows (on_foot, car, aircraft, menu...)
         // touch hand left|right, touch scale <70..140>, touch opacity <30..100>   (saved unless a test run)
@@ -439,7 +439,7 @@ namespace gtasa::touchui
                 touch::setFoldOverride(v == "v" ? 1 : v == "h" ? 2 : v == "off" ? 0 : -1, angle);
                 return reply("ok " + touch::state());
             }
-            if (verb == "select" || verb == "whole" || verb == "size" || verb == "snap" || verb == "reset")
+            if (verb == "select" || verb == "whole" || verb == "size" || verb == "snap" || verb == "reset" || verb == "onoff")
             {
                 std::string v;
                 in >> v;

@@ -49,7 +49,7 @@ namespace
 
     // fold: 0 none, 1 down the middle (vertical), 2 across (horizontal)
     void screenCheck(const Schema &s, const std::string &name, float w, float h, float u, float scale, const float inset[4],
-                     bool left, const Edits &edits, int fold = 0, bool pictureTop = false)
+                     bool left, const Edits &edits, int fold = 0, bool pictureTop = false, float pictureAspect = 3.0f / 4.0f)
     {
         Layout t;
         Screen sc;
@@ -69,7 +69,7 @@ namespace
             sc.picL = 0.0f;
             sc.picR = w;
             sc.picT = 0.0f;
-            sc.picB = std::min(h, w * 3.0f / 4.0f);
+            sc.picB = std::min(h, w * pictureAspect);
         }
         t.compute(s, sc, edits);
         char head[200];
@@ -95,12 +95,12 @@ namespace
                 disc.shape = Shape::Disc;
                 check(!overlap(t.controls[i], disc, 0.0f), where + ": the Debug button clear of " + s.controls[i].id);
             }
-            for (size_t i = 0; i < t.topX.size(); ++i)
-                check(std::fabs(t.debugX - t.topX[i]) > r + t.topHalfW || std::fabs(t.debugY - t.topY) > r + t.topHalfH,
+            for (size_t i = 0; i < t.tops.size(); ++i)
+                check(std::fabs(t.debugX - t.tops[i].cx) > r + t.topHalfW || std::fabs(t.debugY - t.topY) > r + t.topHalfH,
                       where + ": the Debug button clear of top button " + s.top[i].id);
         }
-        for (size_t i = 0; i < t.topX.size(); ++i)
-            check(!onFold(t.topX[i] - t.topHalfW, t.topY - t.topHalfH, t.topX[i] + t.topHalfW, t.topY + t.topHalfH),
+        for (size_t i = 0; i < t.tops.size(); ++i)
+            check(!onFold(t.tops[i].cx - t.topHalfW, t.topY - t.topHalfH, t.tops[i].cx + t.topHalfW, t.topY + t.topHalfH),
                   where + ": top button " + s.top[i].id + " off the fold");
         // nothing moves when the player gets into a vehicle: the car's face buttons, R1 and R3 are where the on-foot ones are
         {
@@ -115,7 +115,7 @@ namespace
                       where + ": " + pr[1] + " sits where " + pr[0] + " does");
             }
         }
-        const float rowL = t.topX.front() - t.topHalfW * 1.2f, rowR = t.topX.back() + t.topHalfW * 1.2f, rowB = t.topY + t.topHalfH * 1.5f;
+        const float rowL = t.tops.front().cx - t.topHalfW * 1.2f, rowR = t.tops.back().cx + t.topHalfW * 1.2f, rowB = t.topY + t.topHalfH * 1.5f;
         for (size_t ctx = 0; ctx < s.contexts.size(); ++ctx)
         {
             const std::string in = where + " " + s.contexts[ctx].id;
@@ -138,7 +138,7 @@ namespace
                 const ScreenClassSpec *cl = t.screenClass >= 0 ? &s.classes[t.screenClass] : nullptr;
                 if (scale >= 1.0f && !(cl && (cl->maxShortIn > 0.0f || cl->fitWidth > 0.0f)) && a.shape != Shape::Stick) // not the classes made to squeeze
                 {
-                    const float mm = 2.0f * (std::min(a.halfW(), a.halfH()) + t.slop()) / (u * 135.0f) * 25.4f;
+                    const float mm = 2.0f * (std::min(a.halfW(), a.halfH()) + t.grow(a)) / (u * 135.0f) * 25.4f;
                     check(mm >= 9.0f, in + ": " + an + " touch target " + std::to_string(mm) + " mm");
                 }
                 for (size_t j = i + 1; j < t.controls.size(); ++j)
@@ -165,7 +165,7 @@ namespace
                     const int got = t.hit(px, py, static_cast<int>(ctx));
                     check(got == static_cast<int>(i), in + ": the drawn edge of " + an + " (" + std::to_string(p) + ") hits it, not " +
                                                           (got < 0 ? std::string("nothing") : s.controls[got].id));
-                    const float grow = t.slop() + 2.0f;
+                    const float grow = t.grow(a) + 2.0f;
                     float ox, oy;
                     if (a.round())
                     {
@@ -183,8 +183,8 @@ namespace
                 }
             }
         }
-        for (size_t i = 0; i < t.topX.size(); ++i)
-            check(t.topHit(t.topX[i], t.topY) == static_cast<int>(i), where + ": top button " + s.top[i].id);
+        for (size_t i = 0; i < t.tops.size(); ++i)
+            check(t.topHit(t.tops[i].cx, t.topY) == static_cast<int>(i), where + ": top button " + s.top[i].id);
     }
 
     // ---- the state machine ----
@@ -209,6 +209,14 @@ namespace
         }
         const Placed &at(const char *id) const { return c.layout().controls[s.control(id)]; }
         uint32_t buttons() const { return c.pad().buttons; }
+        uint32_t tapBits(const char *id) // a finger on the control and off again: what was held
+        {
+            const Placed k = at(id);
+            c.down(9, k.cx, k.cy);
+            const uint32_t held = buttons();
+            c.up(9, k.cx, k.cy);
+            return held;
+        }
     };
 
     void machineChecks(const Schema &s)
@@ -311,25 +319,67 @@ namespace
             check(!r.c.down(12, cross.cx, cross.cy), "settings menu open: Cross is not there");
         }
         {
-            // the top row: pause holds Start, settings / trainer are taps
+            // every button can be moved, resized and switched off in the editor, the small ones at the top too
             Rig r(s);
             const Layout &l = r.c.layout();
-            const int pause = s.topButton("pause"), set = s.topButton("settings"), hide = s.topButton("hide");
-            r.c.down(1, l.topX[pause], l.topY);
-            check(r.buttons() == BIT_START, "pause held: Start");
-            r.c.up(1, l.topX[pause], l.topY);
-            r.c.down(2, l.topX[set], l.topY);
-            r.c.up(2, l.topX[set], l.topY);
+            const int gear = s.topButton("settings"), trainer = s.topButton("trainer"), hide = s.topButton("hide"), cross = s.control("CROSS"), start = s.control("START");
+            const int first = static_cast<int>(s.controls.size());
+            const Placed home = l.tops[gear];
+            r.c.setEditing(true);
+            r.c.down(1, home.cx, home.cy);
+            check(r.c.editTop() == gear && r.c.editName() == "Settings", "editor: a tap picks the gear");
+            r.c.move(1, home.cx + 80.0f, home.cy + 300.0f);
+            r.c.up(1, home.cx + 80.0f, home.cy + 300.0f);
+            check(l.tops[gear].cy > home.cy + 200.0f && l.tops[trainer].cy == l.topY, "editor: the gear is dragged, the others stay");
+            r.c.setSelectionSize(1.5f);
+            check(std::fabs(l.tops[gear].r - home.r * 1.5f) < 0.1f, "editor: the gear is larger");
+            r.c.select(first + trainer);
+            check(r.c.toggleSelection() && r.c.selectionOff() && l.topShown(trainer, -1), "editor: the trainer button off, still there to pick");
+            r.c.select(cross);
+            check(r.c.toggleSelection(), "editor: Cross off");
+            const Edits made = r.c.edits();
+            check(readEdits(writeEdits(made, s), s) == made, "saved and read again: the same");
+            r.c.setEditing(false);
+            check(!l.topShown(trainer, -1) && l.topHit(l.tops[trainer].cx, l.tops[trainer].cy) < 0, "off: no trainer button");
+            r.c.down(2, r.at("CROSS").cx, r.at("CROSS").cy);
+            check(!(r.buttons() & BIT_CROSS), "off: Cross is not pressed");
+            r.c.up(2, 0, 0);
+            r.c.takeActions();
+            r.c.down(3, l.tops[gear].cx, l.tops[gear].cy);
+            r.c.up(3, l.tops[gear].cx, l.tops[gear].cy);
+            const std::vector<TopAction> a = r.c.takeActions();
+            check(a.size() == 1 && a[0] == TopAction::SettingsMenu, "the gear works where it was moved to");
+            check(l.topShown(gear, s.context("on_foot")) && !l.topShown(gear, s.context("settings")), "moved away from the top: not over our own menus");
+            r.c.setEditing(true);
+            r.c.select(start);
+            check(r.c.toggleSelection(), "editor: Start off");
+            r.c.select(first + gear);
+            check(!r.c.toggleSelection() && !r.c.selectionOff(), "editor: without Start the gear stays");
+            r.c.select(first + hide);
+            check(r.c.toggleSelection(), "editor: the hide button off");
+            r.c.select(first + gear);
+            r.c.resetSelection();
+            check(std::fabs(l.tops[gear].cx - home.cx) < 0.1f && std::fabs(l.tops[gear].cy - home.cy) < 0.1f, "editor: the gear back home");
+        }
+        {
+            // Start and Select are controls; settings / trainer in the top row are taps
+            Rig r(s);
+            const Layout &l = r.c.layout();
+            const int set = s.topButton("settings"), hide = s.topButton("hide");
+            check(r.tapBits("START") == BIT_START, "Start");
+            check(r.tapBits("SELECT") == BIT_SELECT, "Select");
+            r.c.down(2, l.tops[set].cx, l.topY);
+            r.c.up(2, l.tops[set].cx, l.topY);
             const std::vector<TopAction> a = r.c.takeActions();
             check(a.size() == 1 && a[0] == TopAction::SettingsMenu, "the gear: the settings menu");
-            r.c.down(3, l.topX[hide], l.topY);
-            r.c.up(3, l.topX[hide], l.topY);
+            r.c.down(3, l.tops[hide].cx, l.topY);
+            r.c.up(3, l.tops[hide].cx, l.topY);
             const Placed &cross = r.at("CROSS");
             check(!r.c.down(4, cross.cx, cross.cy) && r.c.hidden(), "hidden: Cross takes no touch");
             r.c.up(4, 0, 0);
             // a real gamepad in Auto: the controls go, the top row stays (a phone has no F2 key)
-            r.c.down(5, l.topX[hide], l.topY);
-            r.c.up(5, l.topX[hide], l.topY);
+            r.c.down(5, l.tops[hide].cx, l.topY);
+            r.c.up(5, l.tops[hide].cx, l.topY);
             r.c.setRealGamepad(true);
             check(!r.c.visible() && r.c.topRowShown() && !r.c.pad().on, "a real gamepad: the controls hide in Auto");
         }
@@ -1024,6 +1074,8 @@ int main(int argc, char **argv)
                 for (bool left : {false, true})
                 {
                     screenCheck(s, sc.name, sc.w, sc.h, sc.u, size, none, left, zero, 0, sc.pictureTop);
+                    if (sc.pictureTop) // and a picture that fills most of it: L1 / L2 were drawn on the stick
+                        screenCheck(s, std::string(sc.name) + ", tall picture", sc.w, sc.h, sc.u, size, none, left, zero, 0, true, 1.7f);
                     if (square) // an unfolded foldable: its fold either way (book posture, tabletop)
                     {
                         screenCheck(s, sc.name, sc.w, sc.h, sc.u, size, none, left, zero, 1, sc.pictureTop);

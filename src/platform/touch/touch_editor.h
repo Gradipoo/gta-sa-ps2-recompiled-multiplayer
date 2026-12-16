@@ -17,6 +17,7 @@ namespace touch
         SizeDown,    // the selection's size
         SizeUp,
         ResetThis,   // the selection back home
+        OnOff,       // the picked button switched off or on again
         AllSizeDown, // the Size setting (every control)
         AllSizeUp,
         OpacityDown,
@@ -74,6 +75,8 @@ namespace touch
         std::string selection;             // "" = nothing selected
         bool whole = true;
         int selectionSize = 100;           // %
+        bool selectionOff = false;         // switched off: the button offers to switch it on
+        bool one = false;                  // one button is picked (also while its whole group moves)
         int size = 100, opacity = 65;      // %
         bool snap = true;
         std::string layout;                // the named layout shown

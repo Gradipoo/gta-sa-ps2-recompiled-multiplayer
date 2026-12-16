@@ -102,6 +102,7 @@ namespace touch
         sel.items.push_back(icon(PanelAct::SizeDown, PanelIcon::Minus, any));
         sel.items.push_back(text(std::to_string(m.selectionSize) + " %", textWidth("200 %") + pad));
         sel.items.push_back(icon(PanelAct::SizeUp, PanelIcon::Plus, any));
+        sel.items.push_back(button(PanelAct::OnOff, m.selectionOff ? "Switch on" : "Switch off", 0, m.selectionOff, m.one));
         sel.items.push_back(button(PanelAct::ResetThis, "Reset this", 0, false, any));
         rows.push_back(sel);
 

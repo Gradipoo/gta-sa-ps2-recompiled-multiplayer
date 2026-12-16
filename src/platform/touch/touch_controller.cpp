@@ -192,7 +192,7 @@ namespace touch
                 return true;
             }
         }
-        const int top = topRowShown() ? m_layout.topHit(x, y) : -1;
+        const int top = topRowShown() ? m_layout.topHit(x, y, m_ctx) : -1;
         if (top >= 0)
         {
             m_hold[s] = HOLD_TOP;
@@ -436,7 +436,7 @@ namespace touch
                 if (m_topFinger[t] == s)
                 {
                     m_topFinger[t] = -1;
-                    if (m_layout.topHit(x, y) != static_cast<int>(t))
+                    if (m_layout.topHit(x, y, m_ctx) != static_cast<int>(t))
                         continue; // slid off: no tap
                     const TopAction a = m_schema->top[t].action;
                     if (a == TopAction::ToggleControls)
@@ -630,31 +630,80 @@ namespace touch
             return;
         releaseAll();
         m_editing = on;
+        m_layout.showOff = on;
         m_editGroup = m_editControl = -1;
         m_pinchA = m_pinchB = -1;
         m_editDragging = false;
     }
 
-    Adjust &Controller::selected()
+    Adjust &Controller::selected(Edits &e)
     {
-        if (m_editWhole || m_editControl < 0)
-            return m_edits.groups[std::max(0, m_editGroup)];
-        return m_edits.controls[m_editControl];
+        if (editsGroup())
+            return e.groups[std::max(0, m_editGroup)];
+        const int top = editTop();
+        return top >= 0 ? e.tops[top] : e.controls[m_editControl];
     }
 
     void Controller::select(int control)
     {
-        if (!m_schema || control < 0 || control >= static_cast<int>(m_schema->controls.size()))
+        if (!m_schema || control < 0 || control >= static_cast<int>(m_schema->controls.size() + m_schema->top.size()))
             return selectNone();
         m_editControl = control;
-        m_editGroup = m_schema->controls[control].group;
+        m_editGroup = editTop() >= 0 ? -1 : m_schema->controls[control].group;
     }
 
     float Controller::selectionSize() const
     {
+        return m_editGroup < 0 && m_editControl < 0 ? 1.0f : const_cast<Controller *>(this)->selected().size;
+    }
+
+    Box Controller::editBox() const
+    {
         if (m_editGroup < 0 && m_editControl < 0)
-            return 1.0f;
-        return m_editWhole || m_editControl < 0 ? m_edits.groups[m_editGroup].size : m_edits.controls[m_editControl].size;
+            return Box{};
+        return editsGroup() ? m_layout.groupBox(m_editGroup, 1u << m_ctx) : m_layout.controlBox(m_editControl);
+    }
+
+    std::string Controller::editName() const
+    {
+        if (m_editGroup < 0 && m_editControl < 0)
+            return "";
+        if (editsGroup())
+            return m_schema->groups[m_editGroup].name;
+        const int top = editTop();
+        if (top < 0)
+            return m_schema->controls[m_editControl].id;
+        switch (m_schema->top[top].action)
+        {
+        case TopAction::ToggleControls: return "Hide buttons";
+        case TopAction::SettingsMenu: return "Settings";
+        case TopAction::Trainer: return "Trainer";
+        default: return m_schema->top[top].id;
+        }
+    }
+
+    bool Controller::selectionOff() const
+    {
+        if (m_editControl < 0)
+            return false;
+        const int top = editTop();
+        return top >= 0 ? m_edits.tops[top].off : m_edits.controls[m_editControl].off;
+    }
+
+    bool Controller::toggleSelection()
+    {
+        if (m_editControl < 0)
+            return false;
+        const int top = editTop(), start = m_schema->control("START"), gear = m_schema->topButton("settings");
+        const bool off = !selectionOff();
+        if (off && start >= 0 && gear >= 0 && ((top == gear && m_edits.controls[start].off) || (m_editControl == start && m_edits.tops[gear].off)))
+            return false;
+        (top >= 0 ? m_edits.tops[top] : m_edits.controls[m_editControl]).off = off;
+        if (off && top >= 0 && m_schema->top[top].action == TopAction::ToggleControls)
+            m_shown = true; // hidden controls could not come back
+        relayout();
+        m_offsetsChanged = true;
+        return true;
     }
 
     void Controller::setSelectionSize(float size)
@@ -693,7 +742,8 @@ namespace touch
                     m_editDragging = false;
                     return true;
                 }
-        int i = m_layout.hit(x, y, m_ctx);
+        const int top = m_layout.topHit(x, y);
+        int i = top >= 0 ? static_cast<int>(m_schema->controls.size()) + top : m_layout.hit(x, y, m_ctx);
         if (i < 0)
             for (size_t k = 0; k < m_layout.controls.size(); ++k) // the stick's resting place
             {
@@ -703,8 +753,7 @@ namespace touch
             }
         if (i < 0)
             return false;
-        m_editGroup = m_schema->controls[i].group;
-        m_editControl = i;
+        select(i);
         m_hold[s] = HOLD_EDIT;
         m_lastX[s] = x;
         m_lastY[s] = y;
@@ -723,12 +772,12 @@ namespace touch
             return;
         Adjust &a = selected();
         Edits homeEdits = m_edits;
-        Adjust &h = m_editWhole || m_editControl < 0 ? homeEdits.groups[m_editGroup] : homeEdits.controls[m_editControl];
+        Adjust &h = selected(homeEdits);
         h.dx = h.dy = 0.0f;
         Layout home;
         home.compute(*m_schema, m_screen, homeEdits);
         Box ab, bb;
-        if (m_editWhole || m_editControl < 0)
+        if (editsGroup())
         {
             ab = home.groupBox(m_editGroup, 0);
             bb = m_layout.groupBox(m_editGroup, 0);

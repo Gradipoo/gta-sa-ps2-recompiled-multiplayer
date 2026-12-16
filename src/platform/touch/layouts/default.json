@@ -44,7 +44,7 @@
   ],
   "screen_classes": [
     {"id": "upright", "name": "Upright", "max_aspect": 0.8, "fit_width": 400, "controls": {
-       "WEAPON_PREV": {"y": ["picture_bottom", 34]}, "LOOK_LEFT": {"y": ["picture_bottom", 34]}, "ACTION": {"y": ["picture_bottom", 34]}, "WEAPON_NEXT": {"y": ["picture_bottom", 34]}, "LOOK_RIGHT": {"y": ["picture_bottom", 34]}, "LOOK_BACK_CAR": {"y": ["picture_bottom", 34]}}},
+       "WEAPON_PREV": {"y": ["picture_bottom", 34]}, "LOOK_LEFT": {"y": ["picture_bottom", 34]}, "ACTION": {"y": ["picture_bottom", 34]}, "WEAPON_NEXT": {"y": ["picture_bottom", 34]}, "LOOK_RIGHT": {"y": ["picture_bottom", 34]}, "LOOK_BACK_CAR": {"y": ["picture_bottom", 34]}, "START": {"size": 13, "x": ["right", -133], "y": ["bottom", -64]}}},
     {"id": "tiny", "name": "Small screen", "max_short_in": 2.2, "fit_height": 380, "controls": {"LOOK_BACK_CAR": {"x": ["right", -91]}}},
     {"id": "square", "name": "Unfolded / square", "max_aspect": 1.25},
     {"id": "tablet", "name": "Tablet", "max_aspect": 1.62},
@@ -63,11 +63,8 @@
     "half_w": 13, "half_h": 8.5, "top": 6, "gap": 8,
     "buttons": [
       {"id": "hide", "action": "toggle_controls"},
-      {"id": "pause", "hold": "START"},
-      {"id": "camera", "hold": "SELECT"},
       {"id": "settings", "action": "settings_menu"},
-      {"id": "trainer", "action": "trainer"},
-      {"id": "edit", "action": "edit_layout"}
+      {"id": "trainer", "action": "trainer"}
     ]
   },
   "controls": [
@@ -79,6 +76,12 @@
      "label": "HORN", "x": ["STICK", 59.4], "y": ["STICK", 59.4]},
     {"id": "DPAD", "shape": "dpad", "size": 40, "buttons": ["UP", "DOWN", "LEFT", "RIGHT"], "when": ["on_foot", "vehicle", "menu"],
      "side": "left", "group": "dpad", "labels": {"vehicle": "RADIO"}, "x": ["STICK", -16.8], "y": ["bottom", -40], "half": true},
+
+    // Select and Start low on both sides of the middle, as on a controller; the middle itself is free for the game's texts
+    {"id": "SELECT", "shape": "pill", "size": 17, "buttons": ["SELECT"], "when": ["on_foot", "vehicle", "menu"], "side": "left", "group": "dpad",
+     "label": "CAMERA", "x": ["DPAD", 65], "y": ["bottom", -20]},
+    {"id": "START", "shape": "pill", "size": 17, "buttons": ["START"], "when": ["on_foot", "vehicle", "menu"], "side": "right", "group": "corner",
+     "label": "PAUSE", "x": ["right", -173], "y": ["bottom", -20]},
 
     {"id": "WEAPON_PREV", "shape": "pill", "size": 27, "buttons": ["L2"], "when": ["on_foot", "menu"], "side": "left", "group": "left_top",
      "label": "WEAPON", "labels": {"menu": "ZOOM IN"}, "arrow": "left", "x": ["left", 27], "y": ["top", 16.74]},

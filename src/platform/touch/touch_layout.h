@@ -151,7 +151,7 @@ namespace touch
     {
         std::string id;
         TopAction action = TopAction::None;
-        uint32_t hold = 0; // PadBit held while touched (pause = Start, camera = Select)
+        uint32_t hold = 0; // PadBit held while touched (none in our own layout)
     };
 
     struct Defaults
@@ -188,20 +188,21 @@ namespace touch
         int classFor(float w, float h, float u) const;
     };
 
-    // The player's change to a group or a control: moved by (dx, dy) units, sized by `size` (1 = as laid out).
+    // The player's change to a group or a control: moved by (dx, dy) units, sized by `size` (1 = as laid out), switched off.
     struct Adjust
     {
         float dx = 0.0f, dy = 0.0f, size = 1.0f;
-        bool isDefault() const { return dx == 0.0f && dy == 0.0f && size == 1.0f; }
-        bool operator==(const Adjust &o) const { return dx == o.dx && dy == o.dy && size == o.size; }
+        bool off = false; // a control the player does not want: not drawn, takes no touch (the editor shows it faint)
+        bool isDefault() const { return dx == 0.0f && dy == 0.0f && size == 1.0f && !off; }
+        bool operator==(const Adjust &o) const { return dx == o.dx && dy == o.dy && size == o.size && off == o.off; }
     };
-    // The layout editor's changes on one screen class: one Adjust per group and per control (as the schema's lists).
+    // The layout editor's changes on one screen class: one Adjust per group, control and top button (as the schema's lists).
     struct Edits
     {
-        std::vector<Adjust> groups, controls;
+        std::vector<Adjust> groups, controls, tops;
         void fit(const Schema &s); // sized for `s` (missing ones as laid out)
         bool empty() const;
-        bool operator==(const Edits &o) const { return groups == o.groups && controls == o.controls; }
+        bool operator==(const Edits &o) const { return groups == o.groups && controls == o.controls && tops == o.tops; }
     };
 
     // The layout compiled into the game (layouts/default.json).
@@ -225,12 +226,13 @@ namespace touch
         // [sa] TOUCHGAP switch back (SA_TOUCH_OLD_INSETS=1): fitted to the whole screen, and a phone's edge margin added to
         // the inset (now: fitted to the height the insets leave, each edge the larger of inset + margin and edgeMargin)
         bool oldInsets = false;
+        bool noTrainer = false; // [sa] ui.trainer_menu off: the top row has no trainer button, the others close up
         bool operator==(const Screen &o) const
         {
             return w == o.w && h == o.h && u == o.u && scale == o.scale && topScale == o.topScale && insetL == o.insetL && insetT == o.insetT && insetR == o.insetR &&
                    insetB == o.insetB && leftHanded == o.leftHanded && picL == o.picL && picT == o.picT && picR == o.picR &&
                    picB == o.picB && foldL == o.foldL && foldT == o.foldT && foldR == o.foldR && foldB == o.foldB &&
-                   screenClass == o.screenClass && touch == o.touch && cornerR == o.cornerR && oldInsets == o.oldInsets;
+                   screenClass == o.screenClass && touch == o.touch && cornerR == o.cornerR && oldInsets == o.oldInsets && noTrainer == o.noTrainer;
         }
         bool hasFold() const { return foldR > foldL && foldB > foldT; }
     };
@@ -263,8 +265,10 @@ namespace touch
         float safeL = 0.0f, safeT = 0.0f, safeR = 0.0f, safeB = 0.0f;
         float picL = 0.0f, picT = 0.0f, picR = 0.0f, picB = 0.0f; // the picture as laid out around
         int screenClass = -1;         // the class used
-        std::vector<float> topX;
-        float topY = 0.0f, topHalfW = 0.0f, topHalfH = 0.0f;
+        std::vector<Placed> tops;     // as schema->top: the small buttons, in their row at the top unless the player moved them
+        float topY = 0.0f, topHalfW = 0.0f, topHalfH = 0.0f; // the row: its middle, a button's size
+        std::vector<bool> off, topsOff; // switched off by the player; topsOff: the trainer's too without the trainer menu
+        bool showOff = false;         // the editor: what is switched off can still be picked
         // [sa] The Debug button (touch.h setDebugButton): a disc in the top-left corner just below the weapon / look pill
         float debugX = 0.0f, debugY = 0.0f, debugR = 0.0f;
 
@@ -276,13 +280,18 @@ namespace touch
         Box groupBox(int group, uint32_t mask) const;
         Box controlBox(int i) const;
         float slop() const { return schema ? schema->slop * d : 7.0f; }
+        // how far around its shape a control takes a finger: the slop, more for a small one (a target is 9 mm or larger)
+        float grow(const Placed &k) const { return std::max(slop(), 25.6f * d - std::min(k.halfW(), k.halfH())); }
         // (x, y) on a control's drawn shape, grown by `grow` on every side.
         bool contains(int i, float x, float y, float grow) const;
         // The control (not the stick) a touch at (x, y) presses in context `ctx`, or -1: on its shape or within the slop;
         // of two, the one whose middle is nearer relative to its size.
         int hit(float x, float y, int ctx) const;
         // The top-row button at (x, y), or -1 (its touch area a little larger than its drawing).
-        int topHit(float x, float y) const;
+        int topHit(float x, float y, int ctx = -1) const;
+        // Whether a top button is there in context `ctx` (-1: any). In our own menus only where it covers none of them: at the top.
+        bool topShown(int i, int ctx) const;
+        float topRowBottom() const; // where the buttons still at the top end; 0: none is there
         // A D-pad control's directions at (x, y): none in its middle, two at the diagonals.
         uint32_t dpadBits(int i, float x, float y) const;
         bool shownIn(int i, int ctx) const;
