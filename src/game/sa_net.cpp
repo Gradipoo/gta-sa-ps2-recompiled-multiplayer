@@ -12,6 +12,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
@@ -834,6 +835,17 @@ namespace gtasa::net
             {
                 // ask the router for the port in the background (a few seconds); the code appears when it is open
                 const uint32_t gen = g_mapGen.load();
+                // test only: SA_NET_NO_PORTMAP=1 (the multiplayer harness sets it) hosts without asking the router to open the
+                // port (UPnP, NAT-PMP, PCP). Off unless set, so players' hosting is unchanged; friends on the same machine or
+                // network join by address as before.
+                const char *noPortmap = std::getenv("SA_NET_NO_PORTMAP");
+                if (noPortmap && noPortmap[0] == '1' && noPortmap[1] == '\0')
+                {
+                    std::lock_guard<std::mutex> lock(g_mu);
+                    g_note = "router port mapping skipped (SA_NET_NO_PORTMAP=1, test only)";
+                    std::fprintf(stderr, "[sa-net] router port mapping skipped (SA_NET_NO_PORTMAP=1)\n");
+                }
+                else
                 std::thread([port, gen] {
                     portmap::Mapping m;
                     char err[128] = {};
