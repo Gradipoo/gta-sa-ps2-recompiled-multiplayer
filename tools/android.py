@@ -211,7 +211,7 @@ def launcher_library(t, abi, tree=None, content="", layout=""):
         "SA_FREETYPE_DIR": freetype_sources(),
         "SA_PACK_ABI_VALUE": abi,
         "SA_PACK_CONTENT_VALUE": content, "SA_PACK_LAYOUT_VALUE": layout,
-        "SA_PACK_MIN_REVISION_VALUE": str(pack_content.MIN_REVISION),
+        "SA_PACK_MIN_REVISION_VALUE": str(pack_content.MIN_REVISION), "SA_PACK_REVISION_VALUE": str(pack_content.PACK_REVISION),
         "Python3_EXECUTABLE": sys.executable,
     }
     os.makedirs(tree, exist_ok=True)
@@ -284,6 +284,8 @@ def cmake_defines(t, generated, extra=None, tree="", tables=None):
 
 
 def configure(t, tree, defines, log=None):
+    import source_times
+    source_times.date_files()  # an updated source: only what changed is compiled
     cmd = [t["cmake"], "-S", ROOT, "-B", tree, "-G", "Ninja"] + ["-D%s=%s" % (k, v.replace(os.sep, "/")) for k, v in defines.items()]
     if log is None:
         run(cmd)
@@ -553,7 +555,7 @@ def pack(t, generated_arg, recompile_iso, iso, out, allow_stale=False):
         "generated_inputs": stamp.get("inputs", ""),
         # what the pack's code is made of (pack_content.py), from the flags this pack was compiled with, and where its tables sit
         "content": pack_content.content_id(ROOT, pack_abi(tree), device_pack.codegen_flags(pack_entry_command(tree))),
-        "content_rev": pack_content.MIN_REVISION,
+        "content_rev": pack_content.made_with(),
         "layout": pack_content.layout_from_json(os.path.join(root, "relocate_tables.json"))})
     shutil.rmtree(os.path.dirname(lib), ignore_errors=True)
     print("Pack: %s (%.1f MB; the library %.1f MB), interface %s, %s" % (out, os.path.getsize(out) / 1e6, info["size"] / 1e6,

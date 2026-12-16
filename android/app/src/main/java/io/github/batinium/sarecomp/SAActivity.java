@@ -350,6 +350,12 @@ public class SAActivity extends SDLActivity {
         return ShareHelper.share(this, paths, mime, title);
     }
 
+    /** [android] The same for a short text: a multiplayer invite (platform::shareText) */
+    @SuppressWarnings("unused")
+    public boolean shareText(String text, String title) {
+        return ShareHelper.shareText(this, text, title);
+    }
+
     /** [android] The game wants its window on the second display, or not (src/android/second_screen.cpp) */
     @SuppressWarnings("unused")
     public void secondScreen(boolean on) {

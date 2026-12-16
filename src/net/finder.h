@@ -19,13 +19,17 @@ namespace sa_net
         double heard = 0;
     };
 
+    // kDefaultPort, or SA_NET_FIND_PORT: tests beside a real game keep away from its port
+    uint16_t searchPort();
+
     class Finder
     {
     public:
         static constexpr double kAskEveryMs = 1000.0, kForgetMs = 3500.0;
         static constexpr size_t kMaxGames = 16;
 
-        explicit Finder(uint32_t gameVersion) : m_gameVersion(gameVersion) {}
+        explicit Finder(uint32_t gameVersion) : Finder(gameVersion, searchPort()) {}
+        Finder(uint32_t gameVersion, uint16_t firstPort) : m_gameVersion(gameVersion), m_firstPort(firstPort) {}
         bool start(); // false: no network
         void stop();
         bool looking() const { return m_udp.isOpen(); }
@@ -37,6 +41,7 @@ namespace sa_net
         void ask(double nowMs);
 
         uint32_t m_gameVersion, m_nonce = 0;
+        uint16_t m_firstPort;
         Udp m_udp;
         double m_nextAsk = 0;
         std::vector<Network> m_own; // asked of the system with every question

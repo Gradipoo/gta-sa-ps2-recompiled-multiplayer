@@ -18,7 +18,11 @@ APK (built here)	APK (burada derlendi)
 APK (prebuilt)	APK (hazır)
 APPEARANCE	GÖRÜNÜM
 Accept and download ({0} MB)	Kabul et ve indir ({0} MB)
+Achievements are off until you close the game.	Oyunu kapatana kadar başarımlar kapalıdır.
 Add the Clang tools	Clang araçlarını ekle
+Add the game pack first	Önce oyun paketini ekle
+Address and code are complete.	Adres ve kod tamam.
+Address {0}, but no code. That works only if your friend plays without one.	Adres {0}, ama kod yok. Bu yalnızca arkadaşın kodsuz oynuyorsa çalışır.
 All	Tümü
 All files	Tüm dosyalar
 All mods	Tüm modlar
@@ -107,6 +111,7 @@ Choose a disc image	Bir disk imajı seç
 Choose another	Başka seç
 Change folder	Klasörü değiştir
 Choose another folder for the build.	Derleme için başka bir klasör seç.
+Choose how many play	Kaç kişi oynayacağını seç
 Choose the APK file	APK dosyasını seç
 Choose the Android app (APK)	Android uygulamasını (APK) seç
 Choose where to build the game	Oyunun nerede derleneceğini seç
@@ -137,6 +142,7 @@ Copied. Paste it into your bug report.	Kopyalandı. Hata raporuna yapıştır.
 Copy	Kopyala
 Copy disc to device	Diski cihaza kopyala
 Copy from a DVD drive	DVD sürücüsünden kopyala
+Copy invite	Daveti kopyala
 Copy log	Günlüğü kopyala
 Copy now	Şimdi kopyala
 Copy path	Yolu kopyala
@@ -157,6 +163,7 @@ Couldn't copy the game's source into {0}. Is the drive full?	Oyunun kaynağı {0
 Couldn't copy: no clipboard.	Kopyalanamadı: pano yok.
 Couldn't do that: {0}	Yapılamadı: {0}
 Couldn't export: {0}	Dışa aktarılamadı: {0}
+Couldn't open the share menu. Copy the invite instead.	Paylaşma menüsü açılamadı. Onun yerine daveti kopyala.
 Couldn't reach the clipboard.	Panoya ulaşılamadı.
 Couldn't write {0}. Is the folder read-only?	{0} yazılamadı. Klasör salt okunur mu?
 Crash reports	Çökme raporları
@@ -194,6 +201,7 @@ Drop your .iso here	.iso dosyanı buraya bırak
 ELF ONLY	SADECE ELF
 Earlier	Daha önce
 Enable all	Hepsini aç
+Everybody needs the same version of the game.	Herkese oyunun aynı sürümü gerekir.
 Everything is ready	Her şey hazır
 Export / share	Dışa aktar / paylaş
 Export as one file	Tek dosya olarak dışa aktar
@@ -210,12 +218,14 @@ File not found	Dosya bulunamadı
 File not found: {0}	Dosya bulunamadı: {0}
 Files	Dosyalar
 Fingerprint {0}	Parmak izi {0}
+Finish the setup first	Önce kurulumu bitir
 Folder	Klasör
 Folder above	Üst klasör
 Follows your system (now dark).	Sistemi izler (şu an koyu).
 Follows your system (now light).	Sistemi izler (şu an açık).
 Free some space (a build needs about 3 GB), then build again.	Biraz yer aç (derleme yaklaşık 3 GB ister), sonra tekrar derle.
 Free space	Boş yer
+Friends can join as soon as your save is loaded.	Kaydın yüklenince arkadaşların katılabilir.
 GPU not checked	GPU kontrol edilmedi
 GRAPHICS	GRAFİK
 Game	Oyun
@@ -229,6 +239,8 @@ Have the file? Install manually	Dosya sende mi? Elle kur
 Heads up	Bilgi
 Hide details	Ayrıntıları gizle
 Home folder	Ev klasörü
+Host	Oyun kur
+How it works	Nasıl çalışır
 I accept: install	Kabul ediyorum: kur
 IN PROGRESS	DEVAM EDİYOR
 IPHONE AND IPAD	IPHONE VE IPAD
@@ -244,20 +256,33 @@ In the game: trainer	Oyunda: trainer
 Inbox	Gelen kutusu
 Include my saves	Kayıtlarımı ekle
 Include pre-releases	Ön sürümleri dahil et
+Invite copied. Send it to your friends.	Davet kopyalandı. Arkadaşlarına gönder.
+Invites you sent before stop working	Daha önce gönderdiğin davetler geçersiz olur
+Join	Katıl
+Load your save	Kaydını yükle
+Mods stay on your computer and are not sent. Looks are fine. For scripts, maps and cars everybody should have the same ones.	Modlar bilgisayarında kalır ve gönderilmez. Görünüm modları sorun olmaz. Betikler, haritalar ve arabalar herkeste aynı olmalı.
+Multiplayer	Çok oyunculu
 NVIDIA DLSS (OPTIONAL, RTX GPUS)	NVIDIA DLSS (İSTEĞE BAĞLI, RTX GPU'LAR)
 NVIDIA RTX found	NVIDIA RTX bulundu
 NVIDIA Streamline SDK 2.14.16 (DLSS, optional, Windows)	NVIDIA Streamline SDK 2.14.16 (DLSS, isteğe bağlı, Windows)
 Needs an NVIDIA RTX GPU	Bir NVIDIA RTX GPU gerekir
 Needs the Vulkan renderer	Vulkan oluşturucusu gerekir
+New code	Yeni kod
 New in {0}	{0} sürümündeki yenilikler
+No address yet. It looks like 192.168.1.20, with the code after it.	Henüz adres yok. 192.168.1.20 gibi görünür, ardından kod gelir.
 No folders in here.	Burada klasör yok.
 No graphics card was found.	Ekran kartı bulunamadı.
+No network found. Connect to one and the invite appears here.	Ağ bulunamadı. Bir ağa bağlan, davet burada görünür.
 Nothing to choose in this folder.	Bu klasörde seçilecek bir şey yok.
 Off	Kapalı
 Open NVIDIA's licence	NVIDIA'nın lisansını aç
 Optional: get the DLSS files before the build	İsteğe bağlı: DLSS dosyalarını derlemeden önce al
+Or type the address and the code.	Ya da adresi ve kodu yaz.
+Over the internet: the same VPN for all, such as Tailscale.	İnternet üzerinden: herkeste aynı VPN, örneğin Tailscale.
 Parts that are off	Kapalı parçalar
 Parts to look at	Bakılması gereken parçalar
+Paste invite	Daveti yapıştır
+Play with up to three friends	En fazla üç arkadaşınla oyna
 Read NVIDIA's DLSS licence	NVIDIA'nın DLSS lisansını oku
 Read Streamline's licence	Streamline'ın lisansını oku
 Ready ({0}, DLSS files present)	Hazır ({0}, DLSS dosyaları mevcut)
@@ -476,6 +501,7 @@ Script access	Betik erişimi
 Scripts	Betikler
 Search again	Tekrar ara
 Search mods	Mod ara
+Send your friends the invite	Daveti arkadaşlarına gönder
 Set up the Android tools	Android araçlarını kur
 Set up the Android tools (about {0} MB)	Android araçlarını kur (yaklaşık {0} MB)
 Setting up the Android tools	Android araçları kuruluyor
@@ -484,6 +510,7 @@ Settings	Ayarlar
 Setup	Kurulum
 Shader compiler	Shader derleyici
 Share your APK	APK'nı paylaş
+Share...	Paylaş...
 Show details	Ayrıntıları göster
 Show in Explorer	Gezgin'de göster
 Show in Finder	Finder'da göster
@@ -501,7 +528,17 @@ Some of the Android tools are missing	Bazı Android araçları eksik
 Something went wrong	Bir şeyler ters gitti
 Source folder	Kaynak klasörü
 Standard	Standart
+Start	Başlat
 Start again	Tekrar başlat
+Start and host	Başlat ve kur
+Start and join	Başlat ve katıl
+Start without mods	Modsuz başlat
+Free roam	Serbest dolaşma
+My story save	Kendi kaydım
+Friends can join a few seconds later.	Arkadaşların birkaç saniye sonra katılabilir.
+You play in your own save. Missions wait until you leave the others.	Kendi kaydında oynarsın. Görevler, diğerlerinden ayrılana kadar bekler.
+Straight into San Andreas with the whole map open. No save needed, no missions. It has its own saves.	Doğrudan San Andreas'a, tüm harita açık. Kayıt gerekmez, görev yok. Kendi kayıtları vardır.
+Start, then load your save	Başlat, sonra kaydını yükle
 Starting	Başlatılıyor
 Stop	Durdur
 Stop and close	Durdur ve kapat
@@ -573,6 +610,7 @@ The report is gone. Make it again.	Rapor kayıp. Tekrar hazırla.
 The source changed since the last build	Kaynak son derlemeden beri değişti
 The switch turns the whole pack off. On again, the mods that were on come back.	Anahtar paketin tamamını kapatır. Yeniden açınca, açık olan modlar geri gelir.
 The task	Görev
+There is no invite in what you copied. Copy your friend's whole message and try again.	Kopyaladığın metinde davet yok. Arkadaşının mesajının tamamını kopyalayıp yeniden dene.
 There is no release APK yet: build it first.	Henüz sürüm APK'sı yok: önce derle.
 There's no Desktop folder.	Masaüstü klasörü yok.
 This Mac has an Intel processor	Bu Mac'te Intel işlemci var
@@ -603,6 +641,7 @@ UP TO DATE	GÜNCEL
 UPDATES	GÜNCELLEMELER
 USA v1.03, verified	USA v1.03, doğrulandı
 Unlock it and keep it unlocked while installing, then try again.	Kilidini aç ve kurulum boyunca açık tut, sonra tekrar dene.
+Up to 4 people. Your game is the host: when you close it, the session ends.	En fazla 4 kişi. Oyunu sen kurarsın: oyununu kapatınca oturum biter.
 Update Visual Studio	Visual Studio'yu güncelle
 Update available: {0}	Güncelleme var: {0}
 Update it (Visual Studio, or Xcode's Command Line Tools).	Güncelle (Visual Studio ya da Xcode'un Command Line Tools'u).
@@ -636,6 +675,7 @@ Yes, create the profile	Evet, profili oluştur
 Yes, install on {0}	Evet, {0} cihazına kur
 You can't use that folder	O klasörü kullanamazsın
 You haven't accepted Xcode's licence yet	Xcode lisansını henüz kabul etmedin
+You join your friend automatically.	Arkadaşına kendiliğinden katılırsın.
 You need a Mac with Xcode to build for iOS	iOS için derlemek için Xcode'lu bir Mac gerekir
 You need the .iso	Bu .iso dosyası gerekli
 You're up to date	Güncelsin
@@ -643,6 +683,7 @@ Your compiler is too old	Derleyicin çok eski
 Your data was copied to {0}. Nothing was deleted.	Verilerin {0} konumuna kopyalandı. Hiçbir şey silinmedi.
 Your default profile was applied to this install.	Varsayılan profilin bu kuruluma uygulandı.
 Your disc	Diskin
+Your friend has version {0}, you have {1}. You both need the same one.	Arkadaşında {0} sürümü var, sende {1}. İkinize de aynısı gerek.
 Your game pack has to be made again after this update. That takes hours.	Bu güncellemeden sonra oyun paketin yeniden hazırlanmalı. Bu saatler sürer.
 Your game pack still works with this update.	Oyun paketin bu güncellemeyle çalışmaya devam eder.
 Your report is ready	Raporun hazır
@@ -1774,3 +1815,59 @@ The Interaction Menu works (backslash key or D-pad down). RadarZoom, Reload Mod,
 Streets and buildings only (2021 version).	Yalnızca sokaklar ve binalar (2021 sürümü).
 About 25 to 40% fewer fps.	Yaklaşık %25-40 daha az fps.
 RoSA Project Evolved is by Jéssica Natália (Firefly).	RoSA Project Evolved: Jéssica Natália (Firefly).
+Windows' firewall blocks the game, so friends cannot reach you. Find the game in the list there and tick it for private and public networks.	Windows güvenlik duvarı oyunu engelliyor, arkadaşların sana ulaşamıyor. Oradaki listede oyunu bul, özel ve ortak ağlar için işaretle.
+Open Windows' firewall page	Windows güvenlik duvarı sayfasını aç
+If your device asks whether to allow the game in your network, say yes. Friends cannot join without it.	Cihazın oyuna ağında izin verilsin mi diye sorarsa evet de. Yoksa arkadaşların katılamaz.
+Asking...	Soruluyor...
+Check connection	Bağlantıyı dene
+Open the settings	Ayarları aç
+Reached, {0} ms. You can join.	Ulaşıldı, {0} ms. Katılabilirsin.
+Reached, but the game asks for a join code. Ask your friend for the whole invite.	Ulaşıldı, ama oyun katılma kodu istiyor. Arkadaşından davetin tamamını iste.
+Reached, but the game is full.	Ulaşıldı, ama oyun dolu.
+Reached, but your friend has another version. You both need the same one.	Ulaşıldı, ama arkadaşında başka bir sürüm var. İkinizde de aynısı olmalı.
+Your friend's device answers, but no game is open to others there.	Arkadaşının cihazı yanıt veriyor, ama orada başkalarına açık bir oyun yok.
+Something on this device stops the game from sending, such as a firewall or a security app.	Bu cihazdaki bir şey oyunun veri göndermesini engelliyor, örneğin bir güvenlik duvarı ya da güvenlik uygulaması.
+This device does not let the game use the local network.	Bu cihaz oyunun yerel ağı kullanmasına izin vermiyor.
+This device has no network.	Bu cihazda ağ bağlantısı yok.
+This device only has mobile data. Join your friend's Wi-Fi, or use the same VPN.	Bu cihazda yalnızca mobil veri var. Arkadaşının Wi-Fi ağına bağlan ya da aynı VPN'i kullanın.
+Your friend's address is in a VPN such as Tailscale, and none is on here.	Arkadaşının adresi Tailscale gibi bir VPN'de, burada ise açık bir VPN yok.
+No device has your friend's address in this network now.	Şu anda bu ağda arkadaşının adresine sahip bir cihaz yok.
+You seem to be in another network than your friend.	Arkadaşından farklı bir ağdasın gibi görünüyor.
+No answer from your friend's game.	Arkadaşının oyunundan yanıt yok.
+Is your friend in the game now, past the loading screen? On a phone it has to stay in front.	Arkadaşın şu anda oyunda mı, yükleme ekranını geçti mi? Telefonda oyun önde kalmalı.
+Your friend's Windows, Mac or iPhone asks once whether to allow the game. It needs a yes.	Arkadaşının Windows'u, Mac'i ya da iPhone'u oyuna izin verilsin mi diye bir kez sorar. Yanıt evet olmalı.
+Are you both in the same Wi-Fi? Guest Wi-Fi often keeps devices apart.	İkiniz de aynı Wi-Fi ağında mısınız? Misafir Wi-Fi çoğu zaman cihazları birbirinden ayırır.
+Tailscale or another VPN has to be on for both.	Tailscale ya da başka bir VPN ikinizde de açık olmalı.
+The VPN on this device can be in the way. Switch it off and try again.	Bu cihazdaki VPN engel olabilir. Kapatıp yeniden dene.
+Addresses change. Ask your friend for a new invite.	Adresler değişir. Arkadaşından yeni bir davet iste.
+Settings > Privacy & Security > Local Network: switch this app on.	Ayarlar > Gizlilik ve Güvenlik > Yerel Ağ: bu uygulamayı aç.
+Games in your network	Ağındaki oyunlar
+{0} of {1} players	{0} / {1} oyuncu
+Another version than yours	Seninkinden başka sürüm
+full	dolu
+It does not answer any more	Artık yanıt vermiyor
+with a code	kodlu
+Join code	Katılma kodu
+Ask your friend for the join code. It is in the invite too.	Arkadaşından katılma kodunu iste. Davette de yazar.
+Looking for games in your network...	Ağındaki oyunlar aranıyor...
+None yet. The host's game has to be running, in the same Wi-Fi. Guest Wi-Fi and firewalls can hide it.	Henüz yok. Kuranın oyunu açık ve aynı Wi-Fi ağında olmalı. Misafir Wi-Fi ve güvenlik duvarları onu gizleyebilir.
+Windows, Mac and iPhone ask the host once whether to allow the game. It needs a yes.	Windows, Mac ve iPhone, oyunu kurana bir kez izin verilsin mi diye sorar. Yanıt evet olmalı.
+Choose a game, or paste the invite	Bir oyun seç ya da daveti yapıştır
+With a VPN or from another network: paste your friend's invite.	VPN ile ya da başka bir ağdan: arkadaşının davetini yapıştır.
+Build now	Şimdi derle
+Build the game once more?	Oyun bir kez daha derlensin mi?
+Has to be made once more	Bir kez daha hazırlanmalı
+Make it now	Şimdi oluştur
+Make the game pack once more?	Oyun paketi bir kez daha hazırlansın mı?
+Only what changed is built. Until then you can play the old one.	Yalnızca değişenler derlenir. O zamana kadar eskisiyle oynayabilirsin.
+Play anyway	Yine de oyna
+The game has to be built once more: {0}.	Oyun bir kez daha derlenmeli: {0}.
+The game pack has to be made once more: {0}.	Oyun paketi bir kez daha hazırlanmalı: {0}.
+Until then you can play with the old one.	O zamana kadar eskisiyle oynayabilirsin.
+this version fixes a fault in the game's code	bu sürüm oyunun kodundaki bir hatayı düzeltiyor
+this version fixes a freeze at the casino doors	bu sürüm kumarhane kapılarındaki donmayı düzeltiyor
+Delete this save?	Bu kayıt silinsin mi?
+This can't be undone.	Bu geri alınamaz.
+QUICK SAVES AND AUTOSAVES	HIZLI VE OTOMATİK KAYITLAR
+Autosave	Otomatik kayıt
+Quick save	Hızlı kayıt

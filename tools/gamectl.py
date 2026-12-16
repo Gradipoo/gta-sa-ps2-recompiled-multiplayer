@@ -344,6 +344,8 @@ class HiddenGame:
         if port_taken(self.port):
             print("error: control port %d is in use (another game?); nothing started. Pass another --port." % self.port, flush=True)
             sys.exit(2)
+        import test_budget
+        test_budget.allow(self.exe)
         copy_exe = self.copy_exe and os.name != "nt"  # Windows runs the exe in place (its DLLs sit next to it)
         game = os.path.join(self.work, "game") if copy_exe else self.exe
         if copy_exe and not os.path.exists(game):

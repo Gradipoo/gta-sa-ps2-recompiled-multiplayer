@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -50,6 +51,7 @@ namespace screens
         Report,   // Report a problem: what to include, make the zip, share it (report.cpp)
         GameLanguage, // the game's text language (sa.ini game.language), a side panel opened from the button beside Play
         GameKeys,     // the keys that work in the game (F2 settings, F5 trainer ...), a side panel opened from the button beside Play
+        Multiplayer,  // host or join a game (multiplayer.cpp), a side panel opened from the button beside Play
     };
 
     // The game's text languages by their sa.ini value (1..5), in their own names: the disc's five tables. 0 (Auto) has no
@@ -78,11 +80,13 @@ namespace screens
     {
         None,
         Restore,
+        DeleteSave, // a quick save or autosave
         Quit,
         CancelTask,
         BuildDir,
         Report,  // a report was made: what is in it, export / share it
         Crashed, // the game stopped unexpectedly: make a report?
+        MakeAgain, // Play, but the build or pack was made before a fix: make it once more?
     };
 
     // input layers (ui::beginLayer)
@@ -127,7 +131,9 @@ namespace screens
         Dialog dialog = Dialog::None, dialogShown = Dialog::None;
         float dialogT = 0;
 
+        std::optional<launcher::netplay::Start> playNet; // what Dialog::MakeAgain's "Play anyway" starts (empty: plain Play)
         std::string restoreName, ripDrive;
+        std::string deleteSave; // the quick save the delete dialog is about: its file
         std::string exportSave; // the Saves page's row whose export formats are showing ("" none)
         bool showDrives = false;
         bool showLog = false;
@@ -213,10 +219,11 @@ namespace screens
     void chooseModFolder();
     void installMod(const std::filesystem::path &path);
     void installMods(const std::vector<std::filesystem::path> &paths); // files dropped on the Mods page: one command
-    void play(App &app);
+    void play(App &app, const launcher::netplay::Start *net = nullptr); // net: the Multiplayer panel's start
     // a page of the project's docs/ on its public repository, in the browser (kit.cpp)
     void openHelp(const char *page);
     void pollPhoneBuild();                   // a pack built on the phone is imported when it is done (setup.cpp)
+    void makeAgain(App &app);                // a build (a pack, on a phone) once more, from Dialog::MakeAgain (setup.cpp)
     void choosePack();                       // the file dialog for a .sapack (setup.cpp); a scripted pick under SA_LAUNCHER_PICK_PACK
     void applyPackDemo(App &app);            // --demo pack:none|ok|old|bad: the status and a verified disc, no files read
     ui::Status packStatus(const App &app);   // the pack step's badge: Good / Warning (old) / Failed / Missing
@@ -249,6 +256,8 @@ namespace screens
     // a translucent card over the backdrop that lifts when hovered (Home's cards, the gallery tile); the lifted box.
     // fill / fillLow: the surface's opacity at the top and the bottom
     Rect glassPanel(Rect r, float hover, float fill, float fillLow);
+    // a switch with its label, and a line under it; `label` and `detail` are already translated. True: it was changed
+    bool optionRow(Rect r, float &y, const char *id, std::string_view label, bool &value, std::string_view detail = std::string_view());
     // a folder from the system's dialog, then `then` with it (between frames: shell.pending)
     void pickFolder(const std::string &title, const std::filesystem::path &start, std::function<void(const std::filesystem::path &)> then);
 
@@ -283,6 +292,10 @@ namespace screens
     float drawMediaBody(App &app, Rect r); // the Media page (media_page.cpp)
     // buttons of the given widths laid in rows that wrap at w (media_page.cpp); returns the height, `out` gets each rectangle
     float flowRects(const std::vector<float> &widths, float x, float y, float w, float lineH, std::vector<Rect> *out);
+    // the Multiplayer panel (multiplayer.cpp): its content, what it reads when it opens, its --screen states
+    float drawMultiplayerBody(App &app, Rect r);
+    void multiplayerOpened(App &app);
+    void multiplayerDemo(App &app, const std::string &which);
     float drawOfflineBody(App &app, Rect r); // the Manual setup page (offline_page.cpp)
     // The Achievements page (achievements_page.cpp): the body; the call every frame that wipes the password once the page is left; the
     // demo states (--screen sheet:achievements[-demo]); Home's one quiet line (the height it took, 0: none); Settings' switch and link

@@ -18,7 +18,11 @@ APK (built here)	APK (hier gebaut)
 APK (prebuilt)	APK (fertig)
 APPEARANCE	AUSSEHEN
 Accept and download ({0} MB)	Akzeptieren und herunterladen ({0} MB)
+Achievements are off until you close the game.	Erfolge sind aus, bis du das Spiel schließt.
 Add the Clang tools	Clang-Tools hinzufügen
+Add the game pack first	Füge zuerst das Spielpaket hinzu
+Address and code are complete.	Adresse und Code sind vollständig.
+Address {0}, but no code. That works only if your friend plays without one.	Adresse {0}, aber kein Code. Das klappt nur, wenn dein Freund ohne Code spielt.
 All	Alle
 All files	Alle Dateien
 All mods	Alle Mods
@@ -107,6 +111,7 @@ Choose a disc image	Disc-Image wählen
 Choose another	Anderes wählen
 Change folder	Ordner ändern
 Choose another folder for the build.	Wähle einen anderen Ordner für den Build.
+Choose how many play	Wähle, wie viele mitspielen
 Choose the APK file	APK-Datei wählen
 Choose the Android app (APK)	Android-App (APK) wählen
 Choose where to build the game	Wähle, wo das Spiel gebaut wird
@@ -137,6 +142,7 @@ Copied. Paste it into your bug report.	Kopiert. Füge es in deinen Fehlerbericht
 Copy	Kopieren
 Copy disc to device	Disc aufs Gerät kopieren
 Copy from a DVD drive	Von DVD-Laufwerk kopieren
+Copy invite	Einladung kopieren
 Copy log	Log kopieren
 Copy now	Jetzt kopieren
 Copy path	Pfad kopieren
@@ -157,6 +163,7 @@ Couldn't copy the game's source into {0}. Is the drive full?	Der Quellcode des S
 Couldn't copy: no clipboard.	Kopieren nicht möglich: keine Zwischenablage.
 Couldn't do that: {0}	Das ging nicht: {0}
 Couldn't export: {0}	Export nicht möglich: {0}
+Couldn't open the share menu. Copy the invite instead.	Das Teilen-Menü ließ sich nicht öffnen. Kopiere stattdessen die Einladung.
 Couldn't reach the clipboard.	Zwischenablage nicht erreichbar.
 Couldn't write {0}. Is the folder read-only?	{0} konnte nicht geschrieben werden. Ist der Ordner schreibgeschützt?
 Crash reports	Absturzberichte
@@ -194,6 +201,7 @@ Drop your .iso here	Zieh deine .iso hierher
 ELF ONLY	NUR ELF
 Earlier	Früher
 Enable all	Alle einschalten
+Everybody needs the same version of the game.	Alle brauchen dieselbe Version des Spiels.
 Everything is ready	Alles bereit
 Export / share	Exportieren / teilen
 Export as one file	Als eine Datei exportieren
@@ -210,12 +218,14 @@ File not found	Datei nicht gefunden
 File not found: {0}	Datei nicht gefunden: {0}
 Files	Dateien
 Fingerprint {0}	Fingerabdruck {0}
+Finish the setup first	Schließe zuerst die Einrichtung ab
 Folder	Ordner
 Folder above	Ordner darüber
 Follows your system (now dark).	Folgt deinem System (gerade dunkel).
 Follows your system (now light).	Folgt deinem System (gerade hell).
 Free some space (a build needs about 3 GB), then build again.	Schaffe etwas Platz (ein Build braucht etwa 3 GB) und bau nochmal.
 Free space	Freier Platz
+Friends can join as soon as your save is loaded.	Freunde können beitreten, sobald dein Spielstand geladen ist.
 GPU not checked	GPU nicht geprüft
 GRAPHICS	GRAFIK
 Game	Spiel
@@ -229,6 +239,8 @@ Have the file? Install manually	Hast du die Datei? Manuell installieren
 Heads up	Hinweis
 Hide details	Details ausblenden
 Home folder	Persönlicher Ordner
+Host	Hosten
+How it works	So funktioniert es
 I accept: install	Ich akzeptiere: installieren
 IN PROGRESS	LÄUFT
 IPHONE AND IPAD	IPHONE UND IPAD
@@ -244,20 +256,33 @@ In the game: trainer	Im Spiel: Trainer
 Inbox	Inbox
 Include my saves	Spielstände mitnehmen
 Include pre-releases	Vorab-Versionen einschließen
+Invite copied. Send it to your friends.	Einladung kopiert. Schick sie deinen Freunden.
+Invites you sent before stop working	Bereits verschickte Einladungen gelten dann nicht mehr
+Join	Beitreten
+Load your save	Lade deinen Spielstand
+Mods stay on your computer and are not sent. Looks are fine. For scripts, maps and cars everybody should have the same ones.	Mods bleiben auf deinem Computer und werden nicht verschickt. Optik ist kein Problem. Skripte, Karten und Autos sollten bei allen gleich sein.
+Multiplayer	Mehrspieler
 NVIDIA DLSS (OPTIONAL, RTX GPUS)	NVIDIA DLSS (OPTIONAL, RTX-GPUS)
 NVIDIA RTX found	NVIDIA RTX gefunden
 NVIDIA Streamline SDK 2.14.16 (DLSS, optional, Windows)	NVIDIA Streamline SDK 2.14.16 (DLSS, optional, Windows)
 Needs an NVIDIA RTX GPU	Braucht eine NVIDIA-RTX-GPU
 Needs the Vulkan renderer	Braucht den Vulkan-Renderer
+New code	Neuer Code
 New in {0}	Neu in {0}
+No address yet. It looks like 192.168.1.20, with the code after it.	Noch keine Adresse. Sie sieht aus wie 192.168.1.20, dahinter der Code.
 No folders in here.	Hier sind keine Ordner.
 No graphics card was found.	Keine Grafikkarte gefunden.
+No network found. Connect to one and the invite appears here.	Kein Netzwerk gefunden. Verbinde dich, dann erscheint die Einladung hier.
 Nothing to choose in this folder.	In diesem Ordner gibt es nichts zum Auswählen.
 Off	Aus
 Open NVIDIA's licence	NVIDIAs Lizenz öffnen
 Optional: get the DLSS files before the build	Optional: hol die DLSS-Dateien vor dem Build
+Or type the address and the code.	Oder gib Adresse und Code ein.
+Over the internet: the same VPN for all, such as Tailscale.	Übers Internet: für alle dasselbe VPN, etwa Tailscale.
 Parts that are off	Ausgeschaltete Teile
 Parts to look at	Teile, die du ansehen solltest
+Paste invite	Einladung einfügen
+Play with up to three friends	Spiele mit bis zu drei Freunden
 Read NVIDIA's DLSS licence	NVIDIAs DLSS-Lizenz lesen
 Read Streamline's licence	Streamlines Lizenz lesen
 Ready ({0}, DLSS files present)	Bereit ({0}, DLSS-Dateien vorhanden)
@@ -476,6 +501,7 @@ Script access	Skript-Zugriff
 Scripts	Skripte
 Search again	Nochmal suchen
 Search mods	Mods suchen
+Send your friends the invite	Schick deinen Freunden die Einladung
 Set up the Android tools	Android-Werkzeuge einrichten
 Set up the Android tools (about {0} MB)	Android-Werkzeuge einrichten (etwa {0} MB)
 Setting up the Android tools	Android-Werkzeuge werden eingerichtet
@@ -484,6 +510,7 @@ Settings	Einstellungen
 Setup	Setup
 Shader compiler	Shader-Compiler
 Share your APK	Deine APK teilen
+Share...	Teilen...
 Show details	Details anzeigen
 Show in Explorer	Im Explorer zeigen
 Show in Finder	Im Finder zeigen
@@ -501,7 +528,17 @@ Some of the Android tools are missing	Einige Android-Werkzeuge fehlen
 Something went wrong	Etwas ist schiefgegangen
 Source folder	Quellordner
 Standard	Standard
+Start	Starten
 Start again	Nochmal starten
+Start and host	Starten und hosten
+Start and join	Starten und beitreten
+Start without mods	Ohne Mods starten
+Free roam	Freies Spiel
+My story save	Mein Spielstand
+Friends can join a few seconds later.	Freunde können ein paar Sekunden später beitreten.
+You play in your own save. Missions wait until you leave the others.	Du spielst in deinem eigenen Spielstand. Missionen warten, bis du die anderen verlässt.
+Straight into San Andreas with the whole map open. No save needed, no missions. It has its own saves.	Direkt nach San Andreas, die ganze Karte ist offen. Ohne Spielstand, ohne Missionen. Hat eigene Spielstände.
+Start, then load your save	Starte und lade deinen Spielstand
 Starting	Starte
 Stop	Stopp
 Stop and close	Stoppen und schließen
@@ -573,6 +610,7 @@ The report is gone. Make it again.	Der Bericht ist weg. Erstell ihn nochmal.
 The source changed since the last build	Die Quelle hat sich seit dem letzten Build geändert
 The switch turns the whole pack off. On again, the mods that were on come back.	Der Schalter schaltet das ganze Paket aus. Beim Einschalten kommen die Mods zurück, die an waren.
 The task	Die Aufgabe
+There is no invite in what you copied. Copy your friend's whole message and try again.	In dem, was du kopiert hast, ist keine Einladung. Kopiere die ganze Nachricht deines Freundes und versuch es noch mal.
 There is no release APK yet: build it first.	Es gibt noch keine Release-APK: bau sie zuerst.
 There's no Desktop folder.	Es gibt keinen Desktop-Ordner.
 This Mac has an Intel processor	Dieser Mac hat einen Intel-Prozessor
@@ -603,6 +641,7 @@ UP TO DATE	AKTUELL
 UPDATES	UPDATES
 USA v1.03, verified	USA v1.03, geprüft
 Unlock it and keep it unlocked while installing, then try again.	Entsperre es und lass es während der Installation entsperrt, dann versuch es nochmal.
+Up to 4 people. Your game is the host: when you close it, the session ends.	Bis zu 4 Personen. Dein Spiel ist der Host: Schließt du es, endet die Sitzung.
 Update Visual Studio	Visual Studio aktualisieren
 Update available: {0}	Update verfügbar: {0}
 Update it (Visual Studio, or Xcode's Command Line Tools).	Aktualisiere es (Visual Studio oder die Command Line Tools von Xcode).
@@ -636,6 +675,7 @@ Yes, create the profile	Ja, Profil erstellen
 Yes, install on {0}	Ja, auf {0} installieren
 You can't use that folder	Diesen Ordner kannst du nicht nutzen
 You haven't accepted Xcode's licence yet	Du hast die Lizenz von Xcode noch nicht akzeptiert
+You join your friend automatically.	Du trittst deinem Freund automatisch bei.
 You need a Mac with Xcode to build for iOS	Zum Bauen für iOS brauchst du einen Mac mit Xcode
 You need the .iso	Du brauchst die .iso
 You're up to date	Du bist auf dem neuesten Stand
@@ -643,6 +683,7 @@ Your compiler is too old	Dein Compiler ist zu alt
 Your data was copied to {0}. Nothing was deleted.	Deine Daten wurden nach {0} kopiert. Nichts wurde gelöscht.
 Your default profile was applied to this install.	Dein Standardprofil wurde auf diese Installation angewendet.
 Your disc	Deine Disc
+Your friend has version {0}, you have {1}. You both need the same one.	Dein Freund hat Version {0}, du hast {1}. Ihr braucht beide dieselbe.
 Your game pack has to be made again after this update. That takes hours.	Dein Spielpaket muss nach diesem Update neu erstellt werden. Das dauert Stunden.
 Your game pack still works with this update.	Dein Spielpaket funktioniert weiterhin mit diesem Update.
 Your report is ready	Dein Bericht ist fertig
@@ -1774,3 +1815,59 @@ The Interaction Menu works (backslash key or D-pad down). RadarZoom, Reload Mod,
 Streets and buildings only (2021 version).	Nur Straßen und Gebäude (Version 2021).
 About 25 to 40% fewer fps.	Etwa 25 bis 40 % weniger FPS.
 RoSA Project Evolved is by Jéssica Natália (Firefly).	RoSA Project Evolved ist von Jéssica Natália (Firefly).
+Windows' firewall blocks the game, so friends cannot reach you. Find the game in the list there and tick it for private and public networks.	Die Windows-Firewall blockiert das Spiel, deine Freunde erreichen dich nicht. Such das Spiel dort in der Liste und setze die Haken für private und öffentliche Netzwerke.
+Open Windows' firewall page	Firewall-Seite von Windows öffnen
+If your device asks whether to allow the game in your network, say yes. Friends cannot join without it.	Wenn dein Gerät fragt, ob das Spiel in dein Netzwerk darf, sag ja. Sonst können Freunde nicht beitreten.
+Asking...	Frage nach...
+Check connection	Verbindung prüfen
+Open the settings	Einstellungen öffnen
+Reached, {0} ms. You can join.	Erreicht, {0} ms. Du kannst beitreten.
+Reached, but the game asks for a join code. Ask your friend for the whole invite.	Erreicht, aber das Spiel verlangt einen Code. Lass dir die ganze Einladung schicken.
+Reached, but the game is full.	Erreicht, aber das Spiel ist voll.
+Reached, but your friend has another version. You both need the same one.	Erreicht, aber dein Freund hat eine andere Version. Ihr braucht beide dieselbe.
+Your friend's device answers, but no game is open to others there.	Das Gerät deines Freundes antwortet, aber dort ist kein Spiel für andere offen.
+Something on this device stops the game from sending, such as a firewall or a security app.	Etwas auf diesem Gerät hindert das Spiel am Senden, zum Beispiel eine Firewall oder eine Sicherheits-App.
+This device does not let the game use the local network.	Dieses Gerät lässt das Spiel nicht ins lokale Netzwerk.
+This device has no network.	Dieses Gerät hat kein Netzwerk.
+This device only has mobile data. Join your friend's Wi-Fi, or use the same VPN.	Dieses Gerät hat nur mobile Daten. Geh ins WLAN deines Freundes oder nutzt dasselbe VPN.
+Your friend's address is in a VPN such as Tailscale, and none is on here.	Die Adresse deines Freundes gehört zu einem VPN wie Tailscale, und hier ist keins an.
+No device has your friend's address in this network now.	In diesem Netzwerk hat gerade kein Gerät die Adresse deines Freundes.
+You seem to be in another network than your friend.	Du scheinst in einem anderen Netzwerk zu sein als dein Freund.
+No answer from your friend's game.	Keine Antwort vom Spiel deines Freundes.
+Is your friend in the game now, past the loading screen? On a phone it has to stay in front.	Ist dein Freund jetzt im Spiel, hinter dem Ladebildschirm? Auf einem Handy muss es vorne bleiben.
+Your friend's Windows, Mac or iPhone asks once whether to allow the game. It needs a yes.	Windows, Mac oder iPhone deines Freundes fragt einmal, ob das Spiel darf. Die Antwort muss Ja sein.
+Are you both in the same Wi-Fi? Guest Wi-Fi often keeps devices apart.	Seid ihr beide im selben WLAN? Ein Gäste-WLAN trennt die Geräte oft.
+Tailscale or another VPN has to be on for both.	Tailscale oder ein anderes VPN muss bei beiden an sein.
+The VPN on this device can be in the way. Switch it off and try again.	Das VPN auf diesem Gerät kann stören. Schalte es aus und versuch es noch einmal.
+Addresses change. Ask your friend for a new invite.	Adressen ändern sich. Bitte deinen Freund um eine neue Einladung.
+Settings > Privacy & Security > Local Network: switch this app on.	Einstellungen > Datenschutz & Sicherheit > Lokales Netzwerk: diese App einschalten.
+Games in your network	Spiele in deinem Netz
+{0} of {1} players	{0} von {1} Spielern
+Another version than yours	Andere Version als deine
+full	voll
+It does not answer any more	Antwortet nicht mehr
+with a code	mit Code
+Join code	Beitrittscode
+Ask your friend for the join code. It is in the invite too.	Frag deinen Freund nach dem Beitrittscode. Er steht auch in der Einladung.
+Looking for games in your network...	Suche Spiele in deinem Netz...
+None yet. The host's game has to be running, in the same Wi-Fi. Guest Wi-Fi and firewalls can hide it.	Noch keine. Das Spiel des Hosts muss laufen, im selben WLAN. Gäste-WLAN und Firewalls können es verstecken.
+Windows, Mac and iPhone ask the host once whether to allow the game. It needs a yes.	Windows, Mac und iPhone fragen den Host einmal, ob das Spiel darf. Die Antwort muss Ja sein.
+Choose a game, or paste the invite	Wähle ein Spiel oder füge die Einladung ein
+With a VPN or from another network: paste your friend's invite.	Mit VPN oder aus einem anderen Netz: füge die Einladung deines Freundes ein.
+Build now	Jetzt bauen
+Build the game once more?	Spiel noch einmal bauen?
+Has to be made once more	Muss noch einmal erstellt werden
+Make it now	Jetzt erstellen
+Make the game pack once more?	Spielpaket noch einmal erstellen?
+Only what changed is built. Until then you can play the old one.	Es wird nur gebaut, was sich geändert hat. Bis dahin kannst du das alte spielen.
+Play anyway	Trotzdem spielen
+The game has to be built once more: {0}.	Das Spiel muss noch einmal gebaut werden: {0}.
+The game pack has to be made once more: {0}.	Das Spielpaket muss noch einmal erstellt werden: {0}.
+Until then you can play with the old one.	Bis dahin kannst du mit dem alten spielen.
+this version fixes a fault in the game's code	diese Version behebt einen Fehler im Code des Spiels
+this version fixes a freeze at the casino doors	diese Version behebt ein Einfrieren an den Casinotüren
+Delete this save?	Diesen Spielstand löschen?
+This can't be undone.	Das lässt sich nicht rückgängig machen.
+QUICK SAVES AND AUTOSAVES	SCHNELL- UND AUTOSPEICHERSTÄNDE
+Autosave	Automatisch gespeichert
+Quick save	Schnell gespeichert

@@ -28,7 +28,7 @@ LIT = re.compile(r'L?"((?:[^"\\]|\\.)*)"')
 
 # where texts live (everything under src/ that builds a menu, a toast, a registry)
 SCAN_DIRS = ["src/ui", "src/game", "src/settings", "src/platform/touch", "src/util/settings_rows.h"]
-SCAN_FILES = ["src/main.cpp"]
+SCAN_FILES = ["src/main.cpp", "src/net/reach.cpp"]
 SKIP = ("sa_fntrace", "sa_cleo_opcodes", "sa_lua_prelude")
 
 # file -> [(what starts the table or the function: the next { } block is read, {options})]: every literal in it that looks like a text.

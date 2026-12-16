@@ -1,5 +1,6 @@
 // [sa] See sa_lua.h and docs/MODS.md "Scripts".
 #include "game/sa_lua.h"
+#include "game/sa_lua_builtin.h"
 #include "util/str.h" // sa_util string helpers (trimChars, splitVerb)
 #include "util/strfmt.h" // sa_str::fmt
 #include "game/sa_modkeymap.h" // [sa] the player's changes to a mod's keys
@@ -13,9 +14,16 @@
 #include "game/sa_cleo_memshim.h" // [sa] pointerOf: a vehicle handle to its guest address
 #include "game/sa_net.h" // [sa] 0.6: the `multiplayer` calls
 #include "game/sa_net_crowd.h" // kOwnEvents
+#include "util/bytes.h"
 #include "util/crc32.h"
+#include "game/sa_glyphs.h" // 0.7: pad.label
 #include "game/sa_lua_hud.h" // [sa] 0.3: what scripts draw (hud.text / hud.rect / ui.menu / free text)
 
+#include "game/sa_padchord.h" // 0.7: pad.chord
+#include "platform/touch/touch.h"
+#include "game/sa_mapmenu.h" // [sa] 0.7: map.marker
+#include "game/sa_radar.h"   // 0.7: the scripts' blips and a save
+#include "game/sa_roads.h"   // 0.7: map.road, map.route
 #include "game/sa_modplaces.h"
 #include "game/sa_modsettings_host.h" // [sa] 0.4: the `settings` API (per-mod settings page)
 #include "game/sa_mods.h"
@@ -24,6 +32,7 @@
 #include "game/sa_script.h"
 #include "game/sa_trainer.h"
 #include "platform/platform.h"
+#include "runtime/ps2_disc_image.h"
 #include "runtime/ps2_control.h"
 
 extern "C"
@@ -116,8 +125,9 @@ namespace gtasa::lua
             std::string sig; // .lua files (paths, sizes, times) at load: hot reload when it changes
             int steps = 0;   // resumes this frame
             uint64_t natives = 0, errors = 0;
-            std::vector<std::pair<char, int32_t>> tracked; // entities it created (released at unload)
+            std::vector<std::pair<char, int32_t>> tracked; // entities it created (released at unload; 0.7: 'b' blips, 'p' checkpoints are taken away)
             modkeymap::Cache keymap; // [sa] the player's key changes for this mod (sa_modkeymap.h)
+            bool builtin = false, close = false; // the game's own races (sa_lua_builtin.h), not a mod of the player / it is done: unload it
         };
 
         std::vector<std::shared_ptr<Mod>> g_mods; // game thread only
@@ -127,6 +137,9 @@ namespace gtasa::lua
         std::atomic<uint64_t> g_stateRev{0};
         uint32_t g_frame = 0;
         bool g_started = false;
+        std::atomic<bool> g_racesHere{false}, g_raceMenu{false}; // the races run / their menu was asked for (the Multiplayer page)
+        fs::path g_racesDir; // the built-in races keep their tracks, best times and settings here
+        constexpr const char *kRaces = "multiplayer-race";
 
         std::mutex g_logMutex;
         std::unordered_map<std::string, std::deque<std::string>> g_logs; // mod -> last lines
@@ -238,6 +251,16 @@ namespace gtasa::lua
                 return false;
             out.assign(static_cast<size_t>(size), '\0');
             return static_cast<bool>(in.read(out.data(), static_cast<std::streamsize>(size)));
+        }
+        // scripts/<name> of a mod, or the built-in one's
+        bool readScript(const Mod &m, const std::string &name, std::string &out)
+        {
+            if (!m.builtin)
+                return readFile(m.dir / "scripts" / fs::u8path(name), out);
+            for (const BuiltinFile *f = kRaceFiles; f->name; ++f)
+                if (name == f->name)
+                    return out = f->text, true;
+            return false;
         }
         std::string signature(const fs::path &dir)
         {
@@ -521,7 +544,8 @@ namespace gtasa::lua
                     return 1;
                 }
             }
-            modkeys::noteLuaKey(modOf(L)->name, k);
+            if (!modOf(L)->builtin) // the game's own: no "this mod uses R"
+                modkeys::noteLuaKey(modOf(L)->name, k);
             lua_pushboolean(L, keysForGame(k) && ps2control::keyDown(k));
             return 1;
         }
@@ -549,13 +573,56 @@ namespace gtasa::lua
             return 1;
         }
 
-        // game._hud(kind, x, y, w, h, size, round, rgba, flags, text): one thing on the HUD this frame (kind 0 text, 1 rect;
+        // pad.device(): "touch" while the on-screen controls are there, else what was used last: "pad" or "keyboard"
+        int l_padDevice(lua_State *L)
+        {
+            const glyphs::Device d = glyphs::active();
+            return lua_pushstring(L, touch::active() || d == glyphs::Device::Touch ? "touch" : d == glyphs::Device::Keyboard ? "keyboard" : "pad"), 1;
+        }
+        // pad.chord("up"): that D-pad button while the first button of the menu chord (Select) is held; the game does not get either
+        int l_padChord(lua_State *L)
+        {
+            static const std::unordered_map<std::string, uint16_t> byName = {{"up", 0x10}, {"right", 0x20}, {"down", 0x40}, {"left", 0x80}}; // the report's bits
+            const auto it = byName.find(lower(luaL_checkstring(L, 1)));
+            if (it == byName.end())
+                return luaL_error(L, "pad.chord: up, down, left or right, not '%s'", lua_tostring(L, 1));
+            return lua_pushboolean(L, (padchord::heldWithDpad() & it->second) != 0 && keysForGame(0)), 1;
+        }
+        // pad.label("l1"): what that button is called on the controller in use ("L1", "LB", "D-pad up"); "chord": the one to hold for pad.chord
+        int l_padLabel(lua_State *L)
+        {
+            using B = glyphs::Button;
+            static const std::unordered_map<std::string, B> byName = {{"up", B::Up}, {"down", B::Down}, {"left", B::Left}, {"right", B::Right}, {"cross", B::Cross}, {"circle", B::Circle},
+                                                                      {"square", B::Square}, {"triangle", B::Triangle}, {"l1", B::L1}, {"r1", B::R1}, {"start", B::Start}, {"select", B::Select}};
+            const std::string name = lower(luaL_checkstring(L, 1));
+            if (name == "chord")
+                return lua_pushstring(L, padchord::holdLabel().c_str()), 1;
+            const auto it = byName.find(name);
+            if (it == byName.end())
+                return luaL_error(L, "pad.label: unknown button '%s'", lua_tostring(L, 1));
+            const glyphs::Device d = glyphs::active();
+            return lua_pushstring(L, glyphs::name(it->second, d == glyphs::Device::Keyboard ? glyphs::Device::PlayStation : d).c_str()), 1;
+        }
+        // game._mission(): a mission or a side job runs. While connected the game's switch for it is also ours (no new missions): not meant
+        int l_mission(lua_State *L) { return lua_pushboolean(L, sa_guest::onMission() && !net::missionsHeld()), 1; }
+
+        // game._finger(): what a finger needs, and where the touch controls' top row ends, in the HUD's units (0, 0 without a touch screen)
+        int l_finger(lua_State *L) { return lua_pushnumber(L, luahud::fingerSize()), lua_pushnumber(L, luahud::topRowEnd()), 2; }
+        // game._covered(x, y, w, h, anchor): does a touch control lie there
+        int l_covered(lua_State *L)
+        {
+            auto num = [&](int i) { return static_cast<float>(luaL_checknumber(L, i)); };
+            return lua_pushboolean(L, luahud::underControls(num(1), num(2), num(3), num(4), static_cast<int>(luaL_optinteger(L, 5, 0)))), 1;
+        }
+
+        // game._hud(kind, x, y, w, h, size, round, rgba, flags, text): one thing on the HUD this frame (kind 0 text, 1 rect, 2 a button's place: text = its name;
         // flags: align | anchor << 2 | shadow << 4). Units: the 640 x 448 space (sa_lua_hud_model.h).
         int l_hud(lua_State *L)
         {
             using namespace luahud;
             Item it;
-            it.kind = luaL_checkinteger(L, 1) == 1 ? Item::Rect : Item::Text;
+            const lua_Integer kind = luaL_checkinteger(L, 1);
+            it.kind = kind == 1 ? Item::Rect : kind == 2 ? Item::Tap : Item::Text;
             auto num = [&](int i, float lo, float hi) { return std::clamp(static_cast<float>(luaL_checknumber(L, i)), lo, hi); };
             it.x = num(2, -4000.0f, 4000.0f), it.y = num(3, -4000.0f, 4000.0f), it.w = num(4, 0.0f, 4000.0f), it.h = num(5, 0.0f, 4000.0f);
             it.size = num(6, 0.0f, 400.0f), it.round = num(7, 0.0f, 400.0f);
@@ -563,7 +630,7 @@ namespace gtasa::lua
             it.r = static_cast<uint8_t>(rgba >> 24), it.g = static_cast<uint8_t>(rgba >> 16), it.b = static_cast<uint8_t>(rgba >> 8), it.a = static_cast<uint8_t>(rgba);
             it.align = static_cast<uint8_t>(std::min<lua_Integer>(2, flags & 3)), it.anchor = static_cast<uint8_t>(std::min<lua_Integer>(2, (flags >> 2) & 3));
             it.shadow = (flags >> 4) & 1;
-            if (it.kind == Item::Text)
+            if (it.kind != Item::Rect)
             {
                 size_t len;
                 const char *t = luaL_checklstring(L, 10, &len);
@@ -616,13 +683,109 @@ namespace gtasa::lua
             return 0;
         }
 
+        // game._track(kind, handle [, false: it is gone])
         int l_track(lua_State *L)
         {
             Mod *m = modOf(L);
             const char *kind = luaL_checkstring(L, 1);
+            if (lua_isboolean(L, 3) && !lua_toboolean(L, 3))
+            {
+                const auto it = std::find(m->tracked.begin(), m->tracked.end(), std::make_pair(kind[0], static_cast<int32_t>(luaL_checkinteger(L, 2))));
+                if (it != m->tracked.end())
+                    m->tracked.erase(it);
+                return 0;
+            }
             if (m->tracked.size() < 4096)
                 m->tracked.emplace_back(kind[0], static_cast<int32_t>(luaL_checkinteger(L, 2)));
             return 0;
+        }
+
+        // ---- 0.7: the map ----
+        // map.marker(): x, y of the marker the player put on the pause menu's map, or nil
+        int l_marker(lua_State *L)
+        {
+            float x = 0, y = 0;
+            if (!mapmenu::waypoint(trainer::guestRam(), x, y))
+                return lua_pushnil(L), 1;
+            return lua_pushnumber(L, x), lua_pushnumber(L, y), 2;
+        }
+        // without the mods folder (SA_MODS=0): where the files of the disc's MODELS/GTA3.IMG are: name -> the place on the disc, bytes
+        std::unordered_map<std::string, std::pair<uint64_t, size_t>> plainArchive()
+        {
+            std::unordered_map<std::string, std::pair<uint64_t, size_t>> files;
+            constexpr uint64_t kSector = 2048;
+            const IPS2DiscImage *disc = mods::current() ? nullptr : ps2_disc::image();
+            uint32_t lsn = 0, size = 0;
+            bool folder = false;
+            uint8_t head[8] = {};
+            if (!disc || !disc->findFile("MODELS/GTA3.IMG", lsn, size, folder) || folder || !disc->readBytes(lsn * kSector, sizeof head, head) || std::memcmp(head, "VER2", 4) != 0)
+                return files;
+            std::vector<uint8_t> list(32 * size_t(std::min(sa_util::le32(head + 4), 100000u)));
+            if (!disc->readBytes(lsn * kSector + sizeof head, list.size(), list.data()))
+                return files;
+            for (size_t at = 0; at < list.size(); at += 32) // sector, sectors, 24 letters of the name
+            {
+                const char *name = reinterpret_cast<const char *>(&list[at + 8]);
+                files[lower(std::string(name, strnlen(name, 24)))] = {(lsn + uint64_t(sa_util::le32(&list[at]))) * kSector, sa_util::le16(&list[at + 4]) * size_t(kSector)};
+            }
+            return files;
+        }
+        const roads::Network &roadNetwork()
+        {
+            static const roads::Network net = [] {
+                roads::Network r;
+                const uint64_t t0 = nowMs();
+                r.load([plain = plainArchive()](int area, std::vector<uint8_t> &out) {
+                    const std::string name = "nodes" + std::to_string(area) + ".dat";
+                    if (auto *disc = mods::current())
+                        return disc->discImgEntry(name, out);
+                    const auto it = plain.find(name);
+                    if (it == plain.end())
+                        return false;
+                    out.resize(it->second.second);
+                    return ps2_disc::image()->readBytes(it->second.first, out.size(), out.data());
+                });
+                std::fprintf(stderr, "[sa-lua] the disc's road network: %s, %llu ms\n", r.empty() ? "not found" : "read", static_cast<unsigned long long>(nowMs() - t0));
+                return r;
+            }();
+            return net;
+        }
+        // a coordinate of a script: finite and not far off the map
+        float mapNumber(lua_State *L, int i)
+        {
+            const double v = luaL_checknumber(L, i);
+            luaL_argcheck(L, std::isfinite(v) && std::fabs(v) < 10000.0, i, "not a place on the map");
+            return static_cast<float>(v);
+        }
+        // map.road(x, y [, z]): the nearest point on a street: x, y, z, heading; or nil
+        int l_road(lua_State *L)
+        {
+            const float x = mapNumber(L, 1), y = mapNumber(L, 2), z = lua_isnoneornil(L, 3) ? 0.0f : mapNumber(L, 3);
+            roads::Point p;
+            float heading = 0;
+            if (!roadNetwork().nearest(x, y, lua_isnoneornil(L, 3) ? nullptr : &z, p, heading))
+                return lua_pushnil(L), 1;
+            return lua_pushnumber(L, p.x), lua_pushnumber(L, p.y), lua_pushnumber(L, p.z), lua_pushnumber(L, heading), 4;
+        }
+        // map.route(x1, y1, z1 | nil, x2, y2 [, z2]): a list of { x =, y =, z = } along the streets; or nil and why
+        int l_route(lua_State *L)
+        {
+            const bool az = !lua_isnil(L, 3), bz = !lua_isnoneornil(L, 6);
+            const float x1 = mapNumber(L, 1), y1 = mapNumber(L, 2), z1 = az ? mapNumber(L, 3) : 0.0f;
+            const float x2 = mapNumber(L, 4), y2 = mapNumber(L, 5), z2 = bz ? mapNumber(L, 6) : 0.0f;
+            std::vector<roads::Point> way;
+            if (const std::string why = roadNetwork().route(x1, y1, az ? &z1 : nullptr, x2, y2, bz ? &z2 : nullptr, way); !why.empty())
+                return lua_pushnil(L), lua_pushstring(L, why.c_str()), 2;
+            lua_createtable(L, static_cast<int>(way.size()), 0);
+            for (size_t i = 0; i < way.size(); ++i)
+            {
+                lua_createtable(L, 0, 3);
+                lua_pushnumber(L, way[i].x), lua_setfield(L, -2, "x");
+                lua_pushnumber(L, way[i].y), lua_setfield(L, -2, "y");
+                lua_pushnumber(L, way[i].z), lua_setfield(L, -2, "z");
+                lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+            }
+            return 1;
         }
 
         int l_frame(lua_State *L) { return lua_pushinteger(L, g_frame), 1; }
@@ -679,8 +842,7 @@ namespace gtasa::lua
                 return 1;
             lua_pop(L, 1);
             std::string text;
-            const fs::path p = m->dir / "scripts" / fs::u8path(name + ".lua");
-            if (!readFile(p, text))
+            if (!readScript(*m, name + ".lua", text))
                 return luaL_error(L, "require: scripts/%s.lua not found", name.c_str());
             if (luaL_loadbufferx(L, text.data(), text.size(), ("@" + m->name + "/scripts/" + name + ".lua").c_str(), "t") != LUA_OK)
                 return lua_error(L);
@@ -869,6 +1031,9 @@ namespace gtasa::lua
             return lua_pushboolean(L, true), 1;
         }
 
+        // mod.close(): the built-in script is done (the connection ended and no race goes on)
+        int l_close(lua_State *L) { return modOf(L)->close = true, 0; }
+
         // a fresh sandboxed state with the API; false + why on failure
         bool openState(Mod &m, std::string &why)
         {
@@ -905,16 +1070,19 @@ namespace gtasa::lua
             setFns(L, "fs", {{"read", l_fsread}, {"write", l_fswrite}, {"exists", l_fsexists}, {"list", l_fslist}});
             setFns(L, "game", {{"native", l_native}, {"frame", l_frame}, {"ms", l_ms}, {"_toast", l_toast}, {"_keydown", l_keydown}, {"_noteKey", l_noteKey}, {"_padDown", l_padDown}, {"_hud", l_hud}, {"_say", l_say}, {"_weather", l_weather},
                           {"_vehColours", l_vehColours}, {"_lock", l_lock}, {"_track", l_track}, {"_setReg", l_setReg}, {"_setGet", l_setGet}, {"_setSet", l_setSet},
-                          {"_mpId", l_mpId}, {"_mpPlayer", l_mpPlayer}, {"_mpEventId", l_mpEventId}, {"_mpSend", l_mpSend}});
+                          {"_mpId", l_mpId}, {"_mpPlayer", l_mpPlayer}, {"_mpEventId", l_mpEventId}, {"_mpSend", l_mpSend}, {"_mission", l_mission}, {"_padDevice", l_padDevice}, {"_padChord", l_padChord}, {"_finger", l_finger}, {"_covered", l_covered}, {"_padLabel", l_padLabel}});
+            setFns(L, "map", {{"marker", l_marker}, {"road", l_road}, {"route", l_route}});
             lua_getglobal(L, "game");
             lua_pushlightuserdata(L, &g_frame); // any unique pointer: game.OUT marks an output operand
             lua_setfield(L, -2, "OUT");
-            lua_pushstring(L, "0.6");
+            lua_pushstring(L, "0.7");
             lua_setfield(L, -2, "api");
             lua_pop(L, 1);
             lua_newtable(L);
             lua_pushstring(L, m.name.c_str());
             lua_setfield(L, -2, "name");
+            if (m.builtin) // mod.close: only the built-in script has it
+                lua_pushcfunction(L, l_close), lua_setfield(L, -2, "close");
             lua_setglobal(L, "mod");
             m.running = true;
             m.runStart = Clock::now();
@@ -1103,7 +1271,7 @@ namespace gtasa::lua
             // entities it created are handed back to the game (not deleted): stale handles are refused by the bridge
             for (const auto &[kind, h] : m->tracked)
             {
-                const auto *cmd = commandByName(kind == 'v' ? "MARK_CAR_AS_NO_LONGER_NEEDED" : "MARK_CHAR_AS_NO_LONGER_NEEDED");
+                const auto *cmd = commandByName(kind == 'v' ? "MARK_CAR_AS_NO_LONGER_NEEDED" : kind == 'b' ? "REMOVE_BLIP" : kind == 'p' ? "DELETE_CHECKPOINT" : "MARK_CHAR_AS_NO_LONGER_NEEDED");
                 if (cmd)
                     script::call(cmd->id, {script::Arg::integer(h)}, [](const script::Result &) {});
             }
@@ -1115,14 +1283,17 @@ namespace gtasa::lua
             luahud::scriptHudModel().drop(m->name);
         }
 
-        std::shared_ptr<Mod> load(const std::string &name, const fs::path &dir)
+        std::shared_ptr<Mod> load(const std::string &name, const fs::path &dir, bool builtin = false)
         {
             auto m = std::make_shared<Mod>();
             m->name = name;
             m->dir = dir;
-            m->sig = signature(dir);
+            m->builtin = builtin;
+            m->sig = builtin ? std::string() : signature(dir);
             for (const std::string &line : [&] {
                      std::vector<std::string> v;
+                     if (builtin)
+                         return v;
                      std::ifstream in(dir / "mod.ini");
                      std::string l;
                      while (std::getline(in, l))
@@ -1132,8 +1303,7 @@ namespace gtasa::lua
                 if (line.rfind("permissions", 0) == 0 && line.find("native_any") != std::string::npos)
                     m->anyNative = true;
             std::string text, why;
-            const fs::path main = dir / "scripts" / "main.lua";
-            if (!readFile(main, text))
+            if (!readScript(*m, "main.lua", text))
             {
                 m->stopped = true;
                 m->why = "no scripts/main.lua";
@@ -1144,6 +1314,9 @@ namespace gtasa::lua
                 stopMod(*m, why);
                 return m;
             }
+            if (std::string ini; builtin && readScript(*m, "mod.ini", ini))
+                for (const mset::Def &d : mset::fromIniText(ini, mset::host::canonKey).defs)
+                    (void)mset::host::registerLua(name, dir, d, why);
             if (luaL_loadbufferx(m->L, text.data(), text.size(), ("@" + name + "/scripts/main.lua").c_str(), "t") != LUA_OK)
             {
                 stopMod(*m, lua_tostring(m->L, -1));
@@ -1170,6 +1343,36 @@ namespace gtasa::lua
             return out;
         }
 
+        // a copy of examples/mods/multiplayer-race, whatever its folder is called
+        bool isRaces(const std::string &name, const fs::path &dir)
+        {
+            std::error_code ec;
+            return lower(name) == kRaces || (fs::is_regular_file(dir / "scripts" / "race.lua", ec) && fs::is_regular_file(dir / "scripts" / "tracks.lua", ec));
+        }
+
+        // The races start with the connection and end with it, or a little later when somebody drives on alone (mod.close). Every frame: one
+        // question while nothing is connected, no Lua state, no file.
+        void tickRaces()
+        {
+            const auto it = std::find_if(g_mods.begin(), g_mods.end(), [](const auto &m) { return m->builtin; });
+            const bool connected = net::connected();
+            if (it != g_mods.end())
+            {
+                if ((*it)->close || (!connected && (*it)->stopped))
+                    unload(*it), g_mods.erase(it);
+                return;
+            }
+            static bool looked = false; // once a connection: does the player have a copy
+            if (!connected || looked)
+            {
+                looked = connected;
+                return;
+            }
+            looked = true;
+            if (std::none_of(g_mods.begin(), g_mods.end(), [](const auto &m) { return isRaces(m->name, m->dir); }))
+                g_mods.push_back(load(kRaces, g_racesDir, true));
+        }
+
         void reloadAll(const std::string &only, std::string *report)
         {
             const auto want = scriptMods();
@@ -1189,6 +1392,9 @@ namespace gtasa::lua
                 if (report)
                     *report += " " + name;
             }
+            for (auto &p : g_mods) // the built-in races go on, unless the player has the example folder: then that one runs
+                if (p->builtin && p->L && std::none_of(want.begin(), want.end(), [](const auto &w) { return isRaces(w.first, w.second); }))
+                    next.push_back(p);
             for (auto &p : g_mods)
                 if (std::none_of(next.begin(), next.end(), [&](const auto &q) { return q == p; }) && p->L)
                     unload(p);
@@ -1199,6 +1405,8 @@ namespace gtasa::lua
         {
             for (auto &m : g_mods)
             {
+                if (m->builtin)
+                    continue;
                 const std::string sig = signature(m->dir);
                 if (sig == m->sig)
                     continue;
@@ -1293,6 +1501,16 @@ namespace gtasa::lua
             m.running = false;
         }
 
+        bool g_blipsHidden = false; // a save was written: the mods' blips were taken out of it
+        void showBlips(bool on)
+        {
+            for (const auto &m : g_mods)
+                for (const auto &[kind, h] : m->tracked)
+                    if (const uint32_t t = kind == 'b' ? radar::traceByHandle(h) : 0)
+                        radar::showTrace(t, on);
+            g_blipsHidden = !on;
+        }
+
         std::vector<uint8_t> g_keyPrev; // previous key state by code
 
         // ---- once per game frame (game thread) ----
@@ -1300,6 +1518,8 @@ namespace gtasa::lua
         {
             ++g_frame;
             luahud::setFrame(g_frame);
+            if (g_blipsHidden)
+                showBlips(true);
             {
                 std::deque<std::function<void()>> ctl;
                 {
@@ -1321,6 +1541,7 @@ namespace gtasa::lua
                 g_started = true;
                 reloadAll({}, nullptr);
             }
+            tickRaces();
             if (g_frame % kReloadCheckFrames == 0)
                 checkHotReload();
             {
@@ -1328,14 +1549,14 @@ namespace gtasa::lua
                 for (auto &m : g_mods)
                 {
                     m->steps = 0;
-                    running += (!m->stopped && m->L) ? 1 : 0;
+                    running += (!m->stopped && m->L && !m->builtin) ? 1 : 0;
                 }
                 g_runningCount.store(running, std::memory_order_relaxed);
                 if (g_frame % 30 == 0)
                 {
                     std::vector<ModState> now;
                     for (const auto &m : g_mods)
-                        if (m->why != "no scripts/main.lua") // nothing was started: the mod has helper files only
+                        if (!m->builtin && m->why != "no scripts/main.lua") // nothing was started: the mod has helper files only
                             now.push_back({m->name, m->stopped, m->stopped ? m->why.substr(0, m->why.find('\n')) : std::string()});
                     std::lock_guard<std::mutex> lock(g_stateMutex);
                     if (!(now == g_states))
@@ -1343,6 +1564,8 @@ namespace gtasa::lua
                 }
             }
 
+            if (g_mods.empty())
+                return (void)net::takeNews(); // nobody listens
             // key presses (edges since the last frame)
             std::vector<int> pressed, released; // [sa] 0.3: released = the "key_up" event
             const auto &codes = keyCodes();
@@ -1361,12 +1584,20 @@ namespace gtasa::lua
             const bool remap = modkeymap::anyChange(); // [sa] a rule or a press exists: each mod's key events are translated below
             const std::vector<mset::host::Change> setChanges = mset::host::takeChanges(); // from the Settings page and settings.set
             const std::vector<net::News> news = net::takeNews();
+            const bool raceMenu = g_raceMenu.exchange(false);
+            bool races = false;
             for (auto &m : g_mods)
             {
                 if (m->stopped || !m->L)
                     continue;
                 for (const net::News &n : news)
                     dispatchNews(*m, n);
+                if (net::connected() && isRaces(m->name, m->dir))
+                {
+                    races = true;
+                    if (raceMenu)
+                        dispatch(*m, "race_menu", nullptr);
+                }
                 for (const mset::host::Change &c : setChanges)
                     if (c.mod == m->name)
                         dispatchSetting(*m, c);
@@ -1382,6 +1613,8 @@ namespace gtasa::lua
                     dispatch(*m, "key", platform::keyName(k));
                 for (int k : *rk)
                     dispatch(*m, "key_up", platform::keyName(k));
+                for (const std::string &button : luahud::scriptButtons().take(m->name))
+                    dispatch(*m, "hud_button", button.c_str());
                 dispatch(*m, "frame", nullptr);
                 // run every thread that can run (natives that complete in this frame resume them inside the job queue)
                 std::vector<Co *> run;
@@ -1408,11 +1641,20 @@ namespace gtasa::lua
                         ++it;
                 }
             }
+            g_racesHere = races;
         }
 
         using modscript::once; // answer once, from the game thread or the timer (sa_modscript.h)
     } // namespace
 
+    void hideBlipsForSave()
+    {
+        if (!g_blipsHidden)
+            showBlips(false);
+    }
+    bool racesHere() { return g_racesHere.load(std::memory_order_relaxed); }
+    void openRaceMenu() { g_raceMenu = true; }
+    void setRacesFolder(const fs::path &dir) { g_racesDir = dir; }
     int runningCount() { return g_runningCount.load(std::memory_order_relaxed); }
     std::vector<ModState> modStates()
     {
@@ -1426,7 +1668,7 @@ namespace gtasa::lua
         diag::health::add("lua", "Lua mod scripts (SA_LUA=0: off)", sa_env::defaultOn("SA_LUA"));
         if (sa_env::off("SA_LUA"))
             return;
-        if (!trainer::guestAvailable() || !mods::current())
+        if (!trainer::guestAvailable()) // (without the mods folder, SA_MODS=0, the races are still there)
             return;
         if (sa_env::isSet("SA_LUA_WATCHDOG_MS"))
             g_watchdogMs = static_cast<uint32_t>(std::max(10, sa_env::intOr("SA_LUA_WATCHDOG_MS", 0)));
@@ -1445,6 +1687,15 @@ namespace gtasa::lua
                         for (const std::string &l : lines)
                             out += " ;; " + mod + ": " + l;
                 return reply(out);
+            }
+            if (verb == "button") // the middle of a script's button (hud.button, by its id), as `touch down` takes it, and for how many ms it is there
+            {
+                float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+                uint64_t since = 0;
+                touch::screenSize(w, h);
+                return reply(w > 0.0f && h > 0.0f && luahud::scriptButtons().middle(rest, x, y, &since)
+                                 ? fmt<96>("ok %.5f %.5f %llu", x / w, y / h, static_cast<unsigned long long>(static_cast<uint64_t>(sa_clock::nowMs()) - since))
+                                 : "error no such button");
             }
             auto r = once(reply, 8000);
             if (verb == "list")
@@ -1486,7 +1737,7 @@ namespace gtasa::lua
                     resume(m, c);
                 });
             }
-            r("error usage: lua list | reload [MOD] | log [MOD] | exec MOD CODE");
+            r("error usage: lua list | reload [MOD] | log [MOD] | button ID | exec MOD CODE");
         });
     }
 }

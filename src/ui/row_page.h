@@ -1,0 +1,65 @@
+// [sa] An overlay screen made of rows: a title, one or two lines that say how things are, a list (headings, plain lines, buttons,
+// choices), and the help of the picked row at the bottom (the Multiplayer and the Saves page). Esc, B / Circle and Start close it, the
+// header's X too. Arrows, pad and touch work the rows as in F2. Control channel, for hidden runs: `<command> open|close|state|sel N|go|
+// left|right|places` (state lists the rows; places: where a finger finds the ones that can be seen, 0..1 of the window).
+#pragma once
+
+#include "ui/menu_touch.h"
+
+#include "imgui.h"
+
+#include <atomic>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace ui::rowpage
+{
+    struct Row
+    {
+        enum Kind { Heading, Info, Action, Choice } kind;
+        std::string label, value, help;
+        std::function<void()> go;       // Enter, a tap
+        std::function<void(int)> turn; // left / right
+        bool good = false;              // the value in green
+    };
+    struct Content
+    {
+        std::vector<Row> rows; // never empty
+        std::string head;      // under the title, in the player's language
+        ImU32 headColour = 0;
+        std::string state; // first words of the `state` answer, for the checks
+    };
+    // a word the page's own command answers (verb, the rest, reply): true when it did
+    using Extra = std::function<bool(const std::string &, const std::string &, const std::function<void(const std::string &)> &)>;
+
+    class Page
+    {
+    public:
+        Page(const char *name, const char *command, const char *title) : m_name(name), m_command(command), m_title(title) {}
+
+        void install(Extra extra = {}); // before the control channel starts
+        bool shown() const { return m_open.load(); } // it has the keyboard, the pad and the mouse: the game gets no input
+        void show(bool fromSettingsMenu);             // true: closing goes back to F2's first page
+        void showFromTab(const std::string &tab);     // F5: closing opens that tab again
+        void leave();
+        void leaveToGame() { m_fromMenu = false, m_backTab.clear(), leave(); } // no menu comes back
+        // Main thread, once per host frame. `make` gives the rows, once per shown frame; true: the page has just opened.
+        void draw(const std::function<Content(bool)> &make);
+        // a line in the place of the head until the next press: why the last press did nothing (an English text; "" takes it away)
+        void say(const std::string &text, bool good = false) { m_notice = text, m_noticeGood = good; }
+
+    private:
+        const char *m_name, *m_command, *m_title;
+        std::atomic<bool> m_open{false};
+        bool m_fromMenu = false, m_wasOpen = false, m_noticeGood = false;
+        std::string m_backTab, m_notice;
+        int m_sel = 0;
+        float m_off = 0.0f;
+        touchmenu::Gesture m_gesture;
+        std::atomic<int> m_cmdOpen{0}, m_cmdSel{-1}, m_cmdGo{0}; // the control channel's requests, taken by the next frame
+        std::mutex m_stateMu;
+        std::string m_state = "closed", m_places = "closed";
+    };
+}

@@ -914,6 +914,62 @@ namespace gtasa::controls
             return on;
         }
 
+        // The free aim out of a vehicle is let go: the game glides from the aim's camera to the one behind the vehicle for more than a second,
+        // in a straight line from a place that stays where it was in the world. At speed the vehicle drives away from it: the view went far
+        // back and came in again; and from in front of the vehicle the line goes right through it. The start travels with the vehicle, and
+        // round it to the side where the new camera is.
+        void carryAimGlide(uint32_t cam)
+        {
+            static bool gliding = false, aimed = false;
+            static int16_t last = 0;
+            static uint32_t of = 0;
+            static float was[3] = {}, off[4][3] = {}, wrote[4][3] = {}, way = 0.0f; // the four points as seen from the vehicle; as last put here; how far round, radians
+            int16_t mode = 0;
+            std::memcpy(&mode, g_ram + cam + kCamMode, 2);
+            uint32_t ped = 0, veh = 0, mat = 0, began = 0, takes = 0, now = 0;
+            float at[3] = {}, eye[2] = {};
+            const bool in = rd32(kPlayersPed, ped) && inRam(ped, 0x800) && rd32(ped + kPedVehicle, veh) && inRam(veh, 0x100) && rd32(veh + 0x14u, mat) && inRam(mat, 0x40) &&
+                            rdf(mat + 0x30u, at[0]) && rdf(mat + 0x34u, at[1]) && rdf(mat + 0x38u, at[2]);
+            if (last == kModeAimFromCar && mode != last)
+            {
+                gliding = in && veh == of && vehicleCamMode(mode);
+                aimed = false, way = 0.0f;
+                std::memset(wrote, 0, sizeof wrote);
+            }
+            else if (!in || !vehicleCamMode(mode))
+                gliding = false;
+            if (gliding && rd32(addr::kCamGlideBegan, began) && rd32(addr::kCamGlideMs, takes) && rd32(addr::kTimerMs, now))
+            {
+                const float step = std::hypot(at[0] - was[0], at[1] - was[1], at[2] - was[2]);
+                if (now - began > takes || step > 20.0f) // over, or put somewhere else
+                    gliding = false;
+                else
+                {
+                    if (wrote[0][0] != 0.0f && rdf(cam + 0x19Cu, eye[0]) && rdf(cam + 0x1A0u, eye[1])) // the new camera, once it has been worked out
+                    {
+                        const float round = wrapPi(std::atan2(eye[1] - at[1], eye[0] - at[0]) - std::atan2(off[0][1], off[0][0]));
+                        way = aimed ? way + wrapPi(round - way) : round; // always the same way round
+                        aimed = true;
+                    }
+                    const float a = way * std::min(1.0f, 1.6f * static_cast<float>(now - began) / static_cast<float>(std::max(takes, 1u)));
+                    for (uint32_t p = 0; p < 4; ++p)
+                    {
+                        float is[3] = {};
+                        for (uint32_t k = 0; k < 3; ++k)
+                            rdf(addr::kCamGlideFrom[p] + 4u * k, is[k]);
+                        if (std::memcmp(is, wrote[p], sizeof is) != 0) // the game has just set it, some update after the switch
+                            for (uint32_t k = 0; k < 3; ++k)
+                                off[p][k] = is[k] - was[k];
+                        const float to[3] = {at[0] + off[p][0] * std::cos(a) - off[p][1] * std::sin(a), at[1] + off[p][0] * std::sin(a) + off[p][1] * std::cos(a), at[2] + off[p][2]};
+                        for (uint32_t k = 0; k < 3; ++k)
+                            wrf(addr::kCamGlideFrom[p] + 4u * k, wrote[p][k] = to[k]);
+                    }
+                }
+            }
+            last = mode, of = in ? veh : 0;
+            std::copy(at, at + 3, was);
+        }
+
         PS2_GUEST_CC void camHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const uint32_t cam = getRegU32(ctx, 4);
@@ -922,6 +978,8 @@ namespace gtasa::controls
                 std::fprintf(stderr, "[lock] cam-pre %08x\n", lockNow());
             const uint8_t active = g_ram ? g_ram[kTheCamera + 0x59u] : 0xFF;
             const bool isActive = active <= 2 && cam == kTheCamera + kCamArray + kCamStride * active;
+            if (isActive)
+                carryAimGlide(cam);
             bool mine = g_dl.live > 0 && isActive;
             // [sa] STEADYCAM: holds the follow camera when neither mouse nor touch does
             bool steady = false, synth = false, freeA = false, freeB = false;
@@ -1001,7 +1059,8 @@ namespace gtasa::controls
                 if (!drive)
                 {
                     g_dl.valid = false;
-                    g_carRetPending = false; // [sa] CARAIM2: only the first vehicle-camera update after the aim takes it
+                    if (mode != kModeAimFromCar) // a passenger's aim camera stays for some frames after the button
+                        g_carRetPending = false; // [sa] CARAIM2: only the first vehicle-camera update after the aim takes it
                     g_dl.px = g_dl.py = 0.0f; // [sa] counts that no camera took are dropped, not kept for the next mode that takes the mouse
                     smoothDrop();
                 }
@@ -1942,6 +2001,7 @@ namespace gtasa::controls
             return input::virtualPad().on; // nothing used yet: the touch controls are shown = a touch device
         return pad > kbm;
     }
+    bool driveByHeld() { return g_dbState.load(std::memory_order_relaxed) != 0; }
     bool driveByRunning() { return driveByTaskRunning(); }
     bool freeAimActive() { return g_clearLock.load(std::memory_order_relaxed) && g_freeAimFirearm.load(std::memory_order_relaxed); }
     bool legacyKeymap()

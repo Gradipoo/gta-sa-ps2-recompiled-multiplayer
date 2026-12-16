@@ -55,8 +55,8 @@ update check compares against it, the Windows exe's version information), the dm
      pack old; `pack_abi` of a pack's `pack.json`). With it phones with a pack are told whether it has to be made again; without it
      nothing is said. With it the update note says "Your game pack still works with this update" when the installed pack has the
      same interface id, and "has to be made again" when it has not (the commit never matters). `Pack revision: <N>` (optional; the
-     value of `MIN_REVISION` in `tools/pack_content.py` when it was raised) says that packs made with a lower revision no longer
-     work: leave it out when it is 0. State the interface id in every release that attaches an APK, also when it is unchanged.
+     higher of `MIN_REVISION` and `PACK_REVISION` in `tools/pack_content.py`) says that packs made with a lower revision have to be
+     made again: leave it out when it is 0. State the interface id in every release that attaches an APK, also when it is unchanged.
    - the checksum line, below.
 
 ### The source checksum (what "Update" in the launcher checks)
@@ -99,6 +99,7 @@ Run all of these on the machine that makes the release and fix anything red befo
 |---|---|
 | `python3 tools/check_docs.py` | every relative Markdown link and every `path/file.ext` mention in the docs points at something that exists |
 | `python3 tools/check_platform_rules.py` | the platform rules (`docs/PLATFORM_RULES.md`): gameplay stays in `src/`, platform folders stay thin shims |
+| `python3 tools/generated_command_check.py` (after a Mac build) | the converted code's compile command has nothing new in it since the last release: else every player's update compiles the whole game again |
 | `python3 tools/deploy_check.py` | `tools/deploy.py` (build folder into `build/play_release`, `.prev_` copies, `build_info.json` always copied, the exe the launcher runs per `launcher_state.json` updated and verified by sha1) on fake folders |
 | `python3 tools/doctor.py` | this machine can build the game (compiler, CMake, disk space, Python); also runs the platform rules |
 | `GTASALauncher --self-test` | the launcher's own checks: repository, tools, disc check, the packaging guard, renderer and fonts offscreen |
@@ -164,6 +165,7 @@ ones start the game hidden and need a built game and your own disc.
 | Command | What it proves |
 |---|---|
 | `tools/hotreload_check.py` (headless), `tools/hotreload_live.py` (hidden) | data mods (handling, weapon, ped stats) are read again while playing; which file kinds reload live |
+| `tools/quicksave_check.py` (headless), `tools/quicksave_live.py` (hidden) | quick saves and autosaves: files, refusals, loads at many places, ended while saving |
 | `tools/pad_nav_check.py`, `tools/keymap_check.py`, `tools/modkeys_check.py`, `tools/modkeys_live.py` | the one pad navigation layer, the keyboard map's rules, the keys a mod claims in `mod.ini` |
 | `tools/menu_deadend_check.py`, `tools/overlay_exits_check.py`, `tools/overlay_exits_live.py`, `tools/menu_ux_live.py` | no menu page without a way out by touch or controller; menu layouts at desktop and phone sizes (only `overlay_exits_check.py` runs without a game: the others talk to a running hidden one) |
 | `tools/f2_layout_check.py`, `tools/menu_fit_check.py`, `tools/ui_audit.py` | every setting has a place in the F2 layout; menu rows fit; no clipped text or empty help |
@@ -172,14 +174,18 @@ ones start the game hidden and need a built game and your own disc.
 | `tools/mods_txdfile_check.py`, `tools/mods_txdfile_live.py` | a map mod's IDE lines that name a texture dictionary the game has no file for do not stop the boot |
 | `tools/mods_iplfiles_live.py` | map mods that add more IPL files than the game's tables hold do not break its memory |
 | `tools/datafiles_check.py`, `tools/datafiles_live.py`, `tools/cleo_memshim_check.py`, `tools/cleo_memshim_live.py`, `tools/cleo_holds_live.py`, `tools/lua_hud_check.py`, `tools/lua_api05_live.py` | PC data files a mod ships, the CLEO memory shim, the Lua HUD and Lua API 0.5 |
+| `tools/roads_check.py`, `tools/race_mod_check.py`, `tools/race_live_check.py` | the road map of the Lua API 0.7; the races without a game (up to four made-up players); the same in one or two hidden games |
 | `tools/framegen_pace_check.py`, `metalfx_framegen_check.py`, `interp_pair_check.py`, `framegen_check.py`, `motion_check.py`, `jitter_check.py` | frame generation pacing and pairing, MetalFX, the temporal upscaler's motion vectors and jitter sign (`docs/UPSCALING.md`) |
 | `tools/guest_bounds_check.py`, `env_override_check.py`, `env_switch_check.py`, `carlogic_check.py`, `mousecap_check.py` | guest memory bounds never wrap, `env.txt` overrides, the environment rules, car logic, mouse capture |
-| `tools/launcher_disc_check.py`, `launcher_graphics_check.py`, `launcher_media_check.py`, `launcher_mobile_page_check.py`, `launcher_offline_check.py`, `launcher_packs_check.py`, `launcher_report_check.py`, `launcher_tasklog_check.py` | the launcher's disc, Graphics, Media, Mobile, Manual setup, Report and task-log pages, headless |
+| `tools/launcher_disc_check.py`, `launcher_graphics_check.py`, `launcher_media_check.py`, `launcher_mobile_page_check.py`, `launcher_multiplayer_check.py`, `launcher_offline_check.py`, `launcher_packs_check.py`, `launcher_report_check.py`, `launcher_tasklog_check.py` | the launcher's disc, Graphics, Media, Mobile, Manual setup, Report and task-log pages, headless |
 | `tools/debug_bundle_check.py`, `debug_platform_check.py`, `check_inputs_hash.py`, `android_tools_check.py` | the debug bundle and device report, the game input hash and the doctor's stale answer, the Android tools without a phone |
 | `tools/aimbar_check.py`, `camfeel_check.py`, `dbgoverlay_check.py`, `glyphs_check.py`, `game_rotate_check.py`, `mem_soak.py` | hidden: the aim health bar, the mouse camera's feel, the F3 overlay pages, button prompts, live window rotation, memory plateau |
+| `tools/interior_check.py`, `interior_walls_check.py` | hidden: in and out of the casinos, clubs, bars and the motel, the pedestrian cheats; no wall missing inside at 16:9, 21:9 and 32:9 (our drawing against the PS2's) |
+| `tools/dress_check.py` | hidden: every haircut, piece of clothing and tattoo put on CJ after casino, bar and cheats, with jumps across the map between; his model keeps its mark "stay in memory" |
 | `tools/hudplace_check.py`, `screen2_layout_check.py`, `overlaymath_check.py`, `pad_assign_check.py`, `toolkeys_check.py`, `wheel_decode_check.py`, `ped_pose_check.py`, `sfxmod_remap_check.py` | headless: HUD block and minimap corners, the F3 target pick, which controller is player 1 / 2, the tool keys and menu input lock, the mouse wheel decode, PC ped posing, PC to console sound numbering |
 | `tools/perf_check.py`, `upscale_check.py`, `framegen_window_check.py`, `heathaze_check.py`, `crt_check.py`, `weaponwheel_check.py`, `rig_gamethread_check.py`, `toolkeys_live.py`, `touch_menus_live.py`, `unified_menu_live.py` | hidden (`framegen_window_check.py` opens a window): render time against this machine's baseline, every upscaler, windowed frame generation, the heat haze, the CRT filter, the weapon wheel, the debug rig on the game thread, the tool keys, touch in the menus, the unified menu |
 | `tools/cooling_check.py` | headless: the rules of "30 fps when hot" on Android |
+| `tools/engine_tick_check.py` | headless: the engine sounds' 30-a-second step at every frame rate |
 | `tools/net_check.py`, `tools/net_live_check.py` | multiplayer ([MULTIPLAYER.md](MULTIPLAYER.md)): the first headless (packets, sessions on 127.0.0.1, a bad line), the second with two to four hidden games that must see each other move |
 | `tools/register_split_check.py DIR_A DIR_B` | two trees of generated code register the same functions (after a regeneration) |
 
@@ -243,6 +249,10 @@ python3 tools/build.py --launcher --bundle-source --no-docs   # build/launcher-d
 Zip `build/launcher-dist/`. Run `GTASALauncher --self-test` from the unzipped copy first (it checks the packaging guard
 on the copy of the source too). The Windows exe is not code signed here, so SmartScreen will warn; say so in the release
 notes. Do section 7 on each package before it is published.
+
+**The races of multiplayer** are compiled into the game from `examples/mods/multiplayer-race`, so every package that carries the source must hold that folder (no
+other example): `tools/build.py` `not_needed()` decides it for the dmg, the launcher folders and the AppImage. The build stops without it, and
+`tools/release_check.py` refuses a game, an APK or a Mac launcher that lacks the races (`races_in_*`).
 
 ### The Linux AppImage (Steam Deck and other Linux)
 

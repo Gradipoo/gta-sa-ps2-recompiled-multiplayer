@@ -25,6 +25,11 @@ namespace gtasa::timing
     void setFrameCap(int fps);
     int frameCap();
 
+    // [sa] Main thread, every host frame: no more pictures than anybody can see. Minimised, the game runs at 60 fps at most (nothing
+    // waits for the display there, V-sync or not: an unlimited game ran as fast as the computer can); in the pause menu without V-sync
+    // at the display's refresh rate at most. A lower cap stays. SA_IDLE_CAP=0: no such limit, as before; hidden test runs have none.
+    void limitUnseenFrames();
+
     // Game frames (CTimer updates) per second over the last second of host time: the real frame rate, whatever the
     // VBlank rate (any thread).
     double gameFps();
@@ -49,6 +54,11 @@ namespace gtasa::timing
     // (sa_timing_idlecam.cpp). SA_TIMING_IDLECAM=0: as is. `timing idlecam [0|1|reset]`: switch live / the numbers
     void installIdleCamFix(PS2Runtime &runtime);
     std::string idleCamCommand(const std::string &args);
+
+    // Called by install: the engine sounds of cars and bikes chosen 30 times a game second below the 30 fps step
+    // (sa_timing_engine.cpp). SA_TIMING_ENGINE=0: as is. `timing engine [0|1|reset]`: switch live / the numbers
+    void installEngineSoundFix(PS2Runtime &runtime);
+    std::string engineSoundCommand(const std::string &args);
 
     // Called by install: the script camera's timed moves (0936 / 0920 vector move / track, FOV lerp) computed on the game
     // clock rebased to the move's start, so a long-played save (clock past float's exact range) still moves the camera

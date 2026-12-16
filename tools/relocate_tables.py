@@ -117,7 +117,6 @@ LOADEDVEH_BOUND_PCS = {
     0x2CCA44,  # fn_002CC800
     0x2CCC5C,  # fn_002CC800
     0x2CEF24,  # fn_002CE690
-    0x2CF014,  # fn_002CE690
     0x2CF0BC,  # fn_002CF050
     0x2CF6E4,  # fn_002CF280
     0x2CF96C,  # fn_002CF710
@@ -127,6 +126,21 @@ LOADEDVEH_BOUND_PCS = {
 # recompiler folded the access into the literal FAST_READ32(0x7FE6B0u), which the relocation of the addiu does not reach.
 LOADEDVEH_FOLDED_PCS = {
     0x2CEACC,  # fn_002CE690 (`lw $a0, 0x0($s0)`, slot 0)
+}
+# The list holds the loaded PEDESTRIAN models (RemoveModel clears a slot for model type 7). Two functions fill it from something that
+# has 8 entries whatever the list's size is, so their loops must not simply run to the new capacity:
+# - 0x2CF280(const int models[8]): the doors of the bars, strip clubs and casinos (0x4BD550), the pedestrian cheats (0x59EFA0..0x59FA20) and
+#   0x2CF0D0 swap the list for their own models (-1: keep the slot, -2: empty it). In 0.1.0 and 0.1.1 its loop read 56 words of the stack
+#   behind the table as model numbers: the list of requests broke and the game stood still at the door of the Four Dragons (issue #40).
+#   Slots past the table are emptied, as the whole list is swapped on the PS2, or kept when the table ends in "keep". A number that is no
+#   model is "keep" too: the cheat at 0x59F410 has only 7 numbers on the disc, its 8th is whatever the stack held. That was often 0 = CJ:
+#   the next swap then took the "stay in memory" mark off CJ's own model and textures, and when the memory was full they were removed while
+#   he was being dressed (a cheat, the barber, a wardrobe): the game stopped.
+# - 0x2CE690, the people of a house (case 2): the fill loop at 0x2CF014 keeps its 8 (not in LOADEDVEH_BOUND_PCS); the loop that empties runs on.
+LOADEDVEH_CODE_PCS = {
+    0x2CF2A8: "{ constexpr uint32_t ps2AccessPc = 0x2cf2a8u; const uint32_t slot = GPR_U32(ctx, 18), at = GPR_U32(ctx, 17); "
+              "const int32_t model = (int32_t)READ32(slot < 8u ? at : at - 4u * (slot - 7u)); "
+              "SET_GPR_S32(ctx, 4, slot >= 8u ? (model == -1 ? -1 : -2) : model != 0 && model < 15080 ? model : -1); }",  # `lw $a0, 0x0($s1)`
 }
 LOADEDVEH_MASK_PCS = {
     0x2CF070,  # fn_002CF050 (`andi $v0, $a1, 0x7` -> cap - 1)
@@ -616,6 +630,7 @@ def check(root, tables=None, col_extra=0, txd_extra=0):
         bound_checks.append((LOADEDVEH_MASK_PCS, None, "7 loadedveh mask"))
         bound_checks.append((LOADEDVEH_WRAP_PCS, None, "-8 loadedveh wrap"))
         bound_checks.append((LOADEDVEH_FOLDED_PCS, None, "folded loadedveh slot 0 literal"))
+        bound_checks.append((set(LOADEDVEH_CODE_PCS), None, "loadedveh table of 8"))
     if "cargrp" in tables and CARGRP_RELOC_MEMBERS != 23:
         bound_checks.append((CARGRP_BOUND_PCS, "ovl_init.cpp", "23 cargrp bound"))
         bound_checks.append((CARGRP_STRIDE_PCS, "ovl_init.cpp", "46 cargrp stride"))
@@ -918,25 +933,35 @@ def _replace_pc_lines(path, lines, pcs_map, line_ok, why, ops_ok=None):
     return patched, problems
 
 
-def _apply_carmods_wide(root):
-    """Route CVehicleModelInfo::m_anUpgrades (+0x86) writes in LoadCarMods and script reads through saCarmods{Write,Read}Upgrade."""
+def _apply_code_pcs(root, pcs_of, line_ok, why):
+    """_replace_pc_lines over every file; `pcs_of`(file name) is that file's {pc: C++ statement}."""
     patched = 0
     problems = []
     for path in files(root):
-        bn = os.path.basename(path)
-        pcs_map = CARMODS_WRITE_PCS if bn == "ovl_fileload.cpp" else (CARMODS_READ_PCS if not bn.startswith("ovl_") else {})
+        pcs_map = pcs_of(os.path.basename(path))
         if not pcs_map:
             continue
         with open(path, errors="replace") as fh:
             lines = fh.read().split("\n")
-        n, pr = _replace_pc_lines(path, lines, pcs_map, lambda ln: "WRITE16(" in ln or "READ16(" in ln,
-                                  "carmods access line not found once")
+        n, pr = _replace_pc_lines(path, lines, pcs_map, line_ok, why)
         patched += n
         problems += pr
         if n:
             with open(path, "w") as fh:
                 fh.write("\n".join(lines))
     return patched, problems
+
+
+def _apply_carmods_wide(root):
+    """Route CVehicleModelInfo::m_anUpgrades (+0x86) writes in LoadCarMods and script reads through saCarmods{Write,Read}Upgrade."""
+    return _apply_code_pcs(root, lambda bn: CARMODS_WRITE_PCS if bn == "ovl_fileload.cpp" else {} if bn.startswith("ovl_") else CARMODS_READ_PCS,
+                           lambda ln: "WRITE16(" in ln or "READ16(" in ln, "carmods access line not found once")
+
+
+def _apply_loadedveh_tables(root):
+    """LOADEDVEH_CODE_PCS: a caller's table of 8 stays 8 long"""
+    return _apply_code_pcs(root, lambda bn: {} if bn.startswith("ovl_") else LOADEDVEH_CODE_PCS,
+                           lambda ln: "SET_GPR_" in ln, "loadedveh: register write not found once")
 
 
 def _apply_folded_pcs(root, pcs, old_addr, new_addr):
@@ -1043,7 +1068,9 @@ def main():
             print("[relocate] loadedveh bounds (8 -> %d): %d/%d/%d site(s)" % (LOADEDVEH_RELOC_CAP, lvn, lmn, lwn))
             lfn, lfp = _apply_folded_pcs(root, LOADEDVEH_FOLDED_PCS, TABLES["loadedveh"][0], bases["loadedveh"])
             print("[relocate] loadedveh folded literals: %d site(s)" % lfn)
-            pr = pr + lvp + lmp + lwp + lfp
+            lcn, lcp = _apply_loadedveh_tables(root)
+            print("[relocate] loadedveh tables of 8: %d site(s)" % lcn)
+            pr = pr + lvp + lmp + lwp + lfp + lcp
         if "cargrp" in bases and CARGRP_RELOC_MEMBERS != 23:
             cbn, csn, cfn, cmn, cpr = _apply_cargrp_wide(root, CARGRP_RELOC_MEMBERS, bases["cargrp"])
             print("[relocate] cargrp wide (23 -> 63 members, stride 46 -> %d): %d/%d/%d/%d site(s)" % (CARGRP_RELOC_MEMBERS * 2, cbn, csn, cfn, cmn))

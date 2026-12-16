@@ -469,6 +469,11 @@ def sync_source(src, dest=None, log=print):
     if _read(os.path.join(dest, ".sa-source-stamp")) == stamp_src:
         log("[home] source in %s is current" % dest)
         return dest
+    try:  # the old source's times, before they are gone: the next build then compiles only what is different
+        import source_times
+        source_times.remember(dest, PATHS["build"])
+    except Exception as e:  # the copy below must happen whatever is wrong with an old build
+        log("[home] the old source's times are not known (%s): everything is compiled once" % e)
     for d, dirs, names in os.walk(src):
         dirs[:] = [x for x in dirs if x not in ("__pycache__", ".git")]
         rel = os.path.relpath(d, src)

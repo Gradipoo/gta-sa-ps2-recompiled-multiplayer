@@ -26,7 +26,7 @@ sys.path.insert(0, TOOLS)
 # what the launcher is built from (launcher/ is its own CMake project; it includes the header-only src/util)
 LAUNCHER_INPUTS = ["launcher", "src/util", "VERSION"]
 # what the Android app is built from: the game's own inputs plus the app's
-APK_INPUTS = ["CMakeLists.txt", "VERSION", "src", "game", "third_party", "android", "tools/android.py"]
+APK_INPUTS = ["CMakeLists.txt", "VERSION", "src", "game", "third_party", "android", "tools/android.py", "examples/mods/multiplayer-race"]
 _SKIP_NAMES = {"__pycache__", ".git", ".DS_Store"}
 _SKIP_EXT = (".md", ".pyc", ".orig", ".rej")
 

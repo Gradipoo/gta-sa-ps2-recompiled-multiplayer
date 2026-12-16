@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import toolchain as tc  # noqa: E402
 
-CARDS = ("mc0", "mc1")
+CARDS = ("mc0", "mc1", "mc0_freeroam")  # the last: multiplayer's free roam (docs/SAVES.md)
 MANIFEST = "backup.json"
 
 
@@ -201,9 +201,10 @@ def restore(name, force=False):
         if card_entries():
             safety = create("before-restore-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S"), quiet=True)
             print("[backup] the card as it was: " + safety)
-        for card in CARDS:
-            shutil.rmtree(os.path.join(data_dir(), card), ignore_errors=True)
         entries = manifest["entries"]
+        for card in CARDS:  # a backup without free roam's card (an older one) leaves that card alone
+            if card != "mc0_freeroam" or any(e["path"] == card for e in entries):
+                shutil.rmtree(os.path.join(data_dir(), card), ignore_errors=True)
         for e in entries:  # creation order: folders and files come back in the order they were made
             target = os.path.join(data_dir(), *e["path"].split("/"))
             if not os.path.abspath(target).startswith(os.path.abspath(data_dir()) + os.sep):

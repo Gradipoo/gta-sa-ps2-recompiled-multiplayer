@@ -32,6 +32,7 @@ import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import headless  # noqa: E402
+import pack_content  # noqa: E402
 import launcher_hits  # noqa: E402  launcher_exe: the launcher a check drives
 
 ROOT = headless.ROOT
@@ -62,11 +63,11 @@ def build(out_dir):
     return exe
 
 
-def run(exe, *args, abi=ABI, content="", layout="", minrev=0, cpu=""):
+def run(exe, *args, abi=ABI, content="", layout="", minrev=0, cpu="", rev=0):
     """The app's expectations, as the environment gives them (launcher/model/pack_status.cpp expected())."""
     p = subprocess.run([exe, *args], capture_output=True, text=True,
                        env=dict(os.environ, SA_PACK_ABI=abi, SA_PACK_CONTENT=content, SA_PACK_LAYOUT=layout,
-                                SA_PACK_MIN_REVISION=str(minrev), SA_PACK_CPU=cpu))
+                                SA_PACK_MIN_REVISION=str(minrev), SA_PACK_REVISION=str(rev), SA_PACK_CPU=cpu))
     if p.returncode or not p.stdout.strip():
         return {"state": "crash", "code": p.stderr.strip()[:200], "ok": False, "line": "", "size": 0, "verified": False}
     return json.loads(p.stdout.strip().splitlines()[-1])
@@ -135,15 +136,15 @@ def launcher_flow(work, packs):
             return hashlib.sha256(f.read()).hexdigest()
 
     seen = {}
-    demos = ("none", "ok", "newer", "old", "bad")
+    demos = ("none", "ok", "newer", "fix", "old", "bad")
     for demo in demos:
         for screen in ("home", "setup:pack"):
             for vp in ("390x844",):
                 h = shot("%s_%s" % (screen.replace(":", "_"), demo), screen, "pack:" + demo)
                 check(h is not None, "hidden screenshot: %s --demo pack:%s at %s" % (screen, demo, vp))
                 seen[(screen, demo)] = h
-    check(len({seen[("home", d)] for d in demos}) == 5, "Home differs for the five pack states")
-    check(len({seen[("setup:pack", d)] for d in demos}) == 5, "the pack step differs for the five pack states")
+    check(len({seen[("home", d)] for d in demos}) == 6, "Home differs for the six pack states")
+    check(len({seen[("setup:pack", d)] for d in demos}) == 6, "the pack step differs for the six pack states")
 
     # a finger on the primary button (the pack step's footer, 390x844: x 195, y 646 dp) imports the scripted pick
     good = make_pack(os.path.join(packs, "flow.sapack"), library(2 * 1024 * 1024, 9), deflate=True)
@@ -283,6 +284,22 @@ def main():
               "the app asks for revision 1: a pack with none is refused (revision): \"%s\"" % r["help"])
         check(run(exe, "verify", rev1, content=CONTENT, minrev=1)["ok"], "...a pack made with revision 1 is accepted")
         check(run(exe, "verify", good, content=CONTENT)["ok"], "the default floor is 0: nothing is refused for its revision")
+        # what an update promises: a pack of 0.1.0 / 0.1.1 (no content, layout, revision or arch in it: built for ARMv8.2, as the phone that made it) with
+        # this version's own numbers
+        old = info_for(lib4)
+        old.update(source="0.1.1", version="0.1.1", commit="")
+        r = run(exe, "verify", make_pack(os.path.join(packs, "released.sapack"), lib4, old), content=CONTENT, cpu="armv8.2",
+                layout="SA_ID_EXTRA=5900", minrev=pack_content.MIN_REVISION, rev=pack_content.PACK_REVISION)
+        check(r["ok"] and r["state"] == "ready" and r["code"] == "unknown", "a pack made by 0.1.1 is accepted by this version, and nobody asks for a new one: \"%s\"" % r["line"])
+        # a fix every player should have (PACK_REVISION): the old pack plays and is told plainly what it lacks; no refusal
+        r = run(exe, "verify", good, content=CONTENT, rev=1)
+        check(r["ok"] and r["state"] == "ready" and r["code"] == "fix" and r["line"] == "Has to be made once more"
+              and "freeze at the casino doors" in r["help"] and "you can play with the old one" in r["help"],
+              "a pack from before fix 1: still ready, and says \"%s\"" % r["help"])
+        check(run(exe, "verify", rev1, content=CONTENT, rev=1)["code"] == "ok", "...a pack made with fix 1: nothing to say")
+        r = run(exe, "verify", rev1, content=CONTENT, rev=2)
+        check(r["code"] == "fix" and "casino" not in r["help"], "...against fix 2 it names only what it lacks")
+        check(not run(exe, "verify", good, abi="ffff", content=CONTENT, rev=1)["ok"], "...and a pack that cannot work stays refused")
         # the table layout: a pack whose tables sit elsewhere would read other memory
         LAY = "SA_CARGEN_BASE=167247872,SA_ID_EXTRA=5900"
         for name, lay, want in (("same", LAY, True), ("other", "SA_CARGEN_BASE=8111984,SA_ID_EXTRA=5900", False),

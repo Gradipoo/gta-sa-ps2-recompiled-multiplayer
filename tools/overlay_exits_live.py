@@ -37,6 +37,7 @@ OVERLAYS = {
     "keymap": (True, 1),
     "achievements": (True, 1),  # F2 > Achievements / F5 > Achievements; its sign-in box (when open) takes the first Esc / B
     "multiplayer": (True, 2),  # F2 > Multiplayer: a list of games is one level down
+    "saves": (True, 1),  # F2 > Saves
     "touch_editor": (False, 1),  # its Done button is the panel's (tools/touch_check.py); here Esc / B / Start
 }
 PORT = 50952

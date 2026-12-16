@@ -7,6 +7,7 @@
 #include "core/i18n.h"
 #include "model/documents.h"
 #include "model/os.h"
+#include "model/fixes.h"
 #include "model/phone_build.h"
 #include "model/phone_hooks.h"
 #include "model/system.h"
@@ -18,6 +19,7 @@
 #include <filesystem>
 #include <future>
 #include <system_error>
+#include <utility>
 
 namespace fs = std::filesystem;
 
@@ -511,6 +513,8 @@ namespace screens
                 stepNote(body, y, trf("Built from this version ({0}). Press Play.", {buildSummary(app)}), theme::kText);
             else if (built)
             {
+                if (const auto [have, want] = app.missingFix(); want)
+                    stepNote(body, y, trf("The game has to be built once more: {0}.", {launcher::fixes::lacking(have, want)}), theme::kAmber);
                 for (size_t i = 0; i < b["reasons"].size(); ++i)
                     stepNote(body, y, "\xE2\x80\xA2  " + b["reasons"][i].str());
                 stepNote(body, y, tr("Updating takes a few minutes: only what changed is rebuilt."), theme::kText);
@@ -946,7 +950,7 @@ namespace screens
                 choosePack();
             ui::tooltip(ui::id("#packzone"), zone, tr("Choose a game pack"));
             y += zone.h + px(18);
-            stepNote(body, y, launcher::pack::help(st), st.ready() ? theme::kFaint : theme::kDim);
+            stepNote(body, y, launcher::pack::help(st), st.fixWanted ? theme::kAmber : st.ready() ? theme::kFaint : theme::kDim);
             if (st.ready() && (launcher::pack::canSave() || app.packDemo))
                 stepNote(body, y, tr("Keep a copy for a new phone or a reinstall. It's made from your disc: don't share it online."), theme::kFaint);
             return y;
@@ -1228,7 +1232,7 @@ namespace screens
         using launcher::pack::State;
         switch (app.packStatus.state)
         {
-        case State::Ready: return ui::Status::Good;
+        case State::Ready: return app.packStatus.fixWanted ? ui::Status::Warning : ui::Status::Good;
         case State::Old: return ui::Status::Warning;
         case State::Bad: return ui::Status::Failed;
         default: return ui::Status::Missing;
@@ -1243,7 +1247,16 @@ namespace screens
             toast(name.empty() ? tr("Couldn't save the copy. Free some space and try again.") : trf("Saved in Downloads: {0}", {name}),
                   name.empty() ? theme::kRed : theme::kTeal);
         }
-        if (!pb::control() || buildStatus().state != "done" || shell.pending)
+        if (!pb::control())
+            return;
+        if (static bool looked = false; !std::exchange(looked, true)) // once a start: the kept build files go before the phone is full
+        {
+            std::error_code ec;
+            const fs::space_info space = fs::space(pb::control()->root(), ec);
+            if (!ec)
+                pb::dropKeptWhenShort(pb::control()->root(), space.available);
+        }
+        if (buildStatus().state != "done" || shell.pending)
             return;
         g_build.state.clear();
         shell.pending = [] {
@@ -1280,6 +1293,15 @@ namespace screens
         return tr("Building the game pack") + (count.empty() ? std::string() : ": " + count);
     }
 
+    void makeAgain(App &app)
+    {
+        openSetup(launcher::caps().hasPackImport ? kStepPack : int(kStepGame));
+        if (launcher::caps().hasPackImport)
+            g_buildView = canBuild(); // the screen says what it needs and has the button; without the tools: how to make it on a computer
+        else if (!app.busy() && app.disc.ok && app.doctorDone && !app.doctorCached && !app.doctorFailed())
+            app.startBuild();
+    }
+
     // The file dialog for the pack, between frames. SA_LAUNCHER_PICK_PACK names the file instead and nothing opens (tests):
     // a screenshot run has no between-frames, so the pick is imported at once; without the variable it never opens a dialog.
     void choosePack()
@@ -1314,14 +1336,15 @@ namespace screens
         };
     }
 
-    // --demo pack:none|ok|old|bad (screenshots): the pack's status as given and the disc as verified, so Home and Setup show
+    // --demo pack:none|ok|newer|fix|old|bad (screenshots): the pack's status as given and the disc as verified, so Home and Setup show
     // what a phone with that pack shows. Nothing is read from disk.
     void applyPackDemo(App &app)
     {
         if (app.packDemo || shell.options.demo.rfind("pack:", 0) != 0)
             return;
         launcher::pack::Status status;
-        if (!launcher::pack::demoStatus(shell.options.demo.substr(5), status))
+        const std::string which = shell.options.demo.substr(5);
+        if (!launcher::pack::demoStatus(which, status))
             return;
         app.packStatus = status;
         app.packDemo = true;

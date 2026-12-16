@@ -31,6 +31,15 @@ MIN_REVISION is THE place to say "a pack made before this change can no longer w
 needed. Raise it, in the commit that makes the app depend on a change in the pack's code (a fix the app relies on), and
 say why in the comment below. Packs record the number they were made with (`content_rev`; none = 0) and the app refuses
 a pack with a lower one with "make it again". The number is in the content id too.
+
+REVISION numbers the fixes in the converted code that every player should have. Raise it by one in the commit that changes the
+converted code and give the number its sentence in launcher/model/fixes.h. A pack and a build on a computer record the number
+they were made with (`content_rev`; `revision` of recompile_stamp.json and build_info.json). A computer is held to it: after the
+update the launcher names the fix and asks for the build, also when the player only presses Play.
+
+PACK_REVISION is THE number that decides about phones: a pack made with a lower one still plays, but the app says "The game pack
+has to be made once more", why, and asks before Play, once. 0 = no pack has to be made again. Set it to a fix's number only when
+the app cannot help an old pack itself (a pack costs a phone an hour); at most REVISION.
 """
 import ast
 import hashlib
@@ -43,16 +52,32 @@ import re
 # available". History: (none yet)
 MIN_REVISION = 0
 
+# The fixes in the converted code (above), each with its sentence in launcher/model/fixes.h. History:
+#   1  the casino doors (Four Dragons): tools/relocate_tables.py LOADEDVEH_CODE_PCS
+REVISION = 1
+
+# The fix a phone's pack has to have, or the player is asked to make it again (above). 0: none.
+# (Fix 1: the app guards an old pack itself, src/game/sa_newids.cpp SA_PEDLIST_GUARD.)
+PACK_REVISION = 0
+
 DEFAULT_MARCH = "armv8-a"  # the -march of every Android native library and pack: ARMv8.0, with -moutline-atomics (LSE where there)
 RECOMPILE = "tools/recompile.py"
 GLUE = ("src/android/pack_entry.cpp",)
 # recompile.py's functions that only decide whether generated code is out of date: not what makes the code
-STALENESS = ("why_recompile", "newest_input", "inputs_hash", "read_stamp", "write_stamp", "stamp_inputs")
+# and the ones that start programs, say what happens or tell the app's build where the tables are
+STALENESS = ("why_recompile", "generated_files", "inputs_hash", "read_stamp", "write_stamp", "stamp_inputs", "step", "generated_root",
+             "reloc_base", "cmake_game_defines", "for_recompiler", "toml_paths", "run_logged", "main")
+NOT_CODE = ("third_party/PS2Recomp/ps2xRecomp/tools/",)  # Ghidra scripts: the analysis, long done (game/sa holds its result)
 SOURCE_EXT = (".cpp", ".h", ".hpp", ".inl", ".txt", ".cmake", ".toml", ".csv", ".py", ".java")
 HASH_COMMENT_EXT = (".py", ".toml", ".cmake", ".txt")
 # flags that change speed or size, not what the code computes: left out of the id
 SPEED_FLAGS = ("-O", "-flto", "-fdata-sections", "-ffunction-sections", "-funwind-tables", "-fstack-protector",
                "-fno-stack-protector", "-D_FORTIFY_SOURCE", "-DNDEBUG", "-fPIC", "-g", "-DANDROID", "-Dps2")
+
+
+def made_with():
+    """The number what is converted now carries (pack.json `content_rev`, `revision` of recompile_stamp.json)."""
+    return max(MIN_REVISION, REVISION)
 
 
 def arch_name(march):
@@ -124,7 +149,25 @@ def content_files(root):
             for name in names:
                 if name.endswith(SOURCE_EXT) and not name.startswith("."):
                     found.add(os.path.relpath(os.path.join(d, name), root).replace(os.sep, "/"))
-    return sorted(found)
+    return sorted(f for f in found if not f.startswith(NOT_CODE))
+
+
+def _files_digest(root, files):
+    out = []
+    for rel in files:
+        path = os.path.join(root, rel)
+        if os.path.isfile(path):
+            out.append("%s %s\n" % (rel, hashlib.sha1(_normalised(path, rel).encode()).hexdigest()))
+        else:
+            out.append("%s missing\n" % rel)
+    return "".join(out)
+
+
+def converter_id(root):
+    """What the converted code is made with (40 hex digits): the files above without the pack's glue. tools/recompile.py's stamp
+    has it: the disc is read and converted again only when this changes, not for a comment, a line ending, a date, a path or a
+    script that only starts the programs."""
+    return hashlib.sha1(("converter 2\n" + _files_digest(root, [f for f in content_files(root) if f not in GLUE])).encode()).hexdigest()
 
 
 def content_id(root, abi, flags):
@@ -132,12 +175,7 @@ def content_id(root, abi, flags):
     (device_pack.codegen_flags of the runtime's compile command)."""
     h = hashlib.sha1()
     h.update(("abi %s\nrevision %d\nflags %s\n" % (abi, MIN_REVISION, " ".join(canonical_flags(flags)))).encode())
-    for rel in content_files(root):
-        path = os.path.join(root, rel)
-        if os.path.isfile(path):
-            h.update(("%s %s\n" % (rel, hashlib.sha1(_normalised(path, rel).encode()).hexdigest())).encode())
-        else:
-            h.update(("%s missing\n" % rel).encode())
+    h.update(_files_digest(root, content_files(root)).encode())
     return h.hexdigest()[:16]
 
 

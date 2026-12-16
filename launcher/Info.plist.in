@@ -36,6 +36,8 @@
 	<true/>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>To play together with people in your network. Only used when you start, look for or join a multiplayer game.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>The launcher opens Terminal to run an install command when you ask it to.</string>
 </dict>

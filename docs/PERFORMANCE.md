@@ -102,6 +102,47 @@ while running). Encoder timestamps and command-buffer times are wall spans: with
 Instruments' Metal System Trace (`xcrun xctrace record --template 'Metal System Trace' --attach <pid>`) gives the process's
 own GPU intervals.
 
+## 4K and high Render scales: the tall targets
+
+SA's 2D draws leave the GS scissor open (2048 rows), so the frame, the shown copy and the depth buffer were 2048 rows tall for a picture
+of 448. At Render scale 8x that is 6827x16384 texels each. What it cost:
+
+- 4 times the memory of every target and of every copy of one, and Direct3D 11 resolves a multisampled target whole.
+- With motion blur Off (the default) the renderer still copied the whole frame target into a history of past pictures every frame.
+
+Since 0.1.2 a picture target has 512 rows, or 560 to 896 where 512 is not a whole number of texels (Match window; `rowsDrawn` in `gs_hw.cpp`; `PS2X_HW_TARGET_ROWS=0` = as before, `targetrows 0|1` compares the two
+live on one frame), copies move the drawn part only, and no history is kept without motion blur. LTO builds, Windows, Direct3D 11, no frame
+cap, 5 s a case, before -> after:
+
+| Case | fps | 1 % low | Video memory |
+|---|---|---|---|
+| RTX 5090 Laptop (95 W), 3840x2160, square in Los Santos, Match window | 109 -> 107 | 93 -> 92 | 2.1 -> 1.6 GB |
+| the same, 8x | 79 -> 112 | 58 -> 78 | 3.7 -> 2.2 GB |
+| the same, 8x + MSAA 4x | 84 -> 96 | 70 -> 71 | 6.6 -> 3.1 GB |
+| the same card, Mount Chiliad, 8x | 74 -> 133 | 48 -> 108 | 3.6 -> 2.2 GB |
+| Intel Graphics (Core Ultra 9 275HX), 2560x1600, downtown, 2x | 80 -> 80 | 56 -> 51 | |
+| the same, 3x | 65 -> 97 | 18 -> 54 | |
+| the same, Match window | 53 -> 65 | 16 -> 42 | |
+| the same, 4x | 35 -> 48 | 11 -> 44 | |
+
+Below the point where the graphics card is the limit nothing changes: up to 6x that laptop waits for the game thread (90-100 % of a core),
+and the traffic in the street moves the rate by 10-20 % between two runs.
+
+What heats a computer is the frame rate, not only the Render scale: the same street at 4K took 221 % of a processor core without a limit,
+140 % at 60 fps and 88 % at 30 fps. Minimised, the game now runs at 60 fps at most, and the pause menu without V-sync at the display's
+refresh rate (it ran at 320-365 fps): `limitUnseenFrames` in `sa_timing.cpp`, `SA_IDLE_CAP=0` = as before.
+
+Settings to start from:
+
+| Computer | Render scale | Edge smoothing | Game frame rate | View distance |
+|---|---|---|---|---|
+| Graphics in the processor | 2x (3x if it stays smooth) | Off | 60 | 100 % |
+| A card with 4-8 GB | Match window, at 4K 4x | Off or 2x | 60, or Match display | 100-125 % |
+| A card with 10 GB or more | Match window or 6x | 4x | Match display | 125 % |
+
+8x is for screenshots and strong cards: on a 4K screen it is drawn at 3 times the screen's pixels and takes 1.6 times the power of
+Match window. `View distance` costs the processor, not the graphics card: 300 % halved the frame rate (about 85 to 43 fps).
+
 ## Above 100 fps: code written for the PS2's step floor
 
 The game measures each frame and moves everything by a step (1.0 = 20 ms) that the PS2 never let fall below 0.5

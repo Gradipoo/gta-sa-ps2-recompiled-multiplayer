@@ -3,7 +3,7 @@
 //   pack_status_cli verify FILE                    a .sapack, checked and not installed
 //   pack_status_cli import FILE PACK_DIR           the portable importer
 //   pack_status_cli import-fd FILE PACK_DIR        the same through a descriptor the way a picker hands one over
-// The app's expectations are SA_PACK_ABI / SA_PACK_CONTENT / SA_PACK_LAYOUT / SA_PACK_MIN_REVISION / SA_PACK_CPU from the environment; prints one line of JSON.
+// The app's expectations are SA_PACK_ABI / SA_PACK_CONTENT / SA_PACK_LAYOUT / SA_PACK_MIN_REVISION / SA_PACK_REVISION / SA_PACK_CPU from the environment; prints one line of JSON.
 #include "model/pack_status.h"
 
 #include "core/i18n.h"

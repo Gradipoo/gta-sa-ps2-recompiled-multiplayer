@@ -73,6 +73,7 @@ namespace gtasa::trainer
     void showToast(const std::string &text, float seconds); // [sa] shown for `seconds` (longer prompts)
     int modelOfWeapon(int type); // the model a weapon type (eWeaponType) is held with, 0 for none: to request it before it is given
     bool playerReady(); // the player ped exists (in game, not loading)
+    bool missionReplay(); // a story mission is replayed (Experimental > Missions): the script's state is put back after it
     // [sa] Achievement pop-ups (ui/achievement_card.h): a frontend sound of the game's own menu bank through the trainer beep's path
     // (a game-thread job; not without a player ped); true when it was sent. And: the game's picture is hidden by a full-screen menu,
     // a loading screen / the title or a fade to black (the pop-ups wait). False without the hook (SA_TRAINER=0).

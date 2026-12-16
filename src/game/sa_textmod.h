@@ -28,4 +28,6 @@ namespace sa::textmod
     // The mods' text for a key (MAIN, then any table), as UTF-8 for the host's own text (CLEO's 0ACA ... commands show keys
     // of .fxt files). false = no mod has that key.
     bool lookup(const std::string &key, std::string &utf8);
+    // the console font's bytes (what CText::Get answers, a save's title) -> UTF-8 for the host's own text
+    std::string gameToUtf8(const std::string &s);
 }

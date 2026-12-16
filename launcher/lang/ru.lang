@@ -52,6 +52,7 @@ Accept USB debugging on the phone, then try again.	Разрешите отлад
 Accept and download ({0} MB)	Принять и загрузить ({0} МБ)
 Accept the question on the phone, then look again.	Подтвердите запрос на телефоне и нажмите «Искать снова».
 Achievements	Достижения
+Achievements are off until you close the game.	Достижения отключены, пока вы не закроете игру.
 Achievements: sign in again	Достижения: войдите снова
 Achievements: signed in as {0}	Достижения: вы вошли как {0}
 Active	Активно
@@ -62,10 +63,13 @@ Add a language: choose its .gxt text file	Добавить язык: выбер�
 Add a language: choose the folder with its text file	Добавить язык: выберите папку с его текстовым файлом
 Add one only if the problem is easier to see than describe.	Добавляйте, только если проблему проще показать, чем описать.
 Add the Clang tools	Добавить инструменты Clang
+Add the game pack first	Сначала добавьте пакет игры
 Add the language	Добавить язык
 Add your Apple ID in Xcode > Settings > Accounts, then check again.	Добавьте свой Apple ID в Xcode > Settings > Accounts и проверьте снова.
 Add your Apple ID in Xcode. With a free one, the app stops after 7 days.	Добавьте свой Apple ID в Xcode. С бесплатным приложение перестаёт работать через 7 дней.
 Add your own .gxt translation to a spare slot. Pick the slot that has your accents.	Добавьте свой перевод .gxt в свободный слот. Выберите слот с нужными вам буквами.
+Address and code are complete.	Адрес и код указаны полностью.
+Address {0}, but no code. That works only if your friend plays without one.	Адрес {0}, но без кода. Это сработает, только если друг играет без кода.
 Adds a frame between two game frames. Needs macOS 26; best at 45 FPS or more.	Добавляет кадр между двумя кадрами игры. Нужна macOS 26; лучше при 45 FPS и выше.
 After the install	После установки
 All	Все
@@ -247,6 +251,7 @@ Choose a text file...	Выбрать текстовый файл...
 Choose another	Выбрать другое
 Choose another Lossless.dll...	Выбрать другой Lossless.dll...
 Choose another folder for the build.	Выберите другую папку для сборки.
+Choose how many play	Выберите число игроков
 Choose one of the four slots.	Выберите один из четырёх слотов.
 Choose the .sapack file the launcher made on your computer.	Выберите файл .sapack, который лаунчер создал на вашем компьютере.
 Choose the APK file	Выберите файл APK
@@ -319,6 +324,7 @@ Copy address	Копировать адрес
 Copy disc to device	Копировать диск на устройство
 Copy folder path	Копировать путь к папке
 Copy from a DVD drive	Копировать с DVD-привода
+Copy invite	Копировать приглашение
 Copy log	Копировать журнал
 Copy now	Копировать сейчас
 Copy path	Копировать путь
@@ -350,6 +356,7 @@ Couldn't go back: {0}	Не удалось откатить: {0}
 Couldn't make the report.	Не удалось создать отчёт.
 Couldn't make the report. See the task log.	Не удалось создать отчёт. Смотрите журнал задачи.
 Couldn't make the report: {0}	Не удалось создать отчёт: {0}
+Couldn't open the share menu. Copy the invite instead.	Не удалось открыть меню «Поделиться». Скопируйте приглашение.
 Couldn't open the share sheet. The report is still in its folder.	Не удалось открыть окно «Поделиться». Отчёт остался в своей папке.
 Couldn't reach the clipboard.	Нет доступа к буферу обмена.
 Couldn't read the pack	Не удалось прочитать пакет
@@ -443,6 +450,7 @@ Edit {0}	Изменить {0}
 Edited by you	Изменено вами
 Empty: the mod's own name	Пусто: собственное название мода
 Enable all	Включить все
+Everybody needs the same version of the game.	Всем нужна одна и та же версия игры.
 Everything else	Всё остальное
 Everything is ready	Всё готово
 Experimental. PC plugins (.asi, .dll) don't run.	Экспериментально. Плагины для ПК (.asi, .dll) не работают.
@@ -479,6 +487,7 @@ Files are missing from {0} ({1}). Update the folder or build the launcher again.
 Filters	Фильтры
 Fingerprint {0}	Отпечаток {0}
 Finish	Завершение
+Finish the setup first	Сначала завершите настройку
 First it downloads the build tools: about {0} MB from {1} (Termux, a free software project). Mobile data may cost money.	Сначала загружаются инструменты сборки: около {0} МБ с {1} (Termux, свободный проект). Мобильный интернет может быть платным.
 Folder	Папка
 Folder above	На папку выше
@@ -493,6 +502,7 @@ Free some space and try again.	Освободите место и повтори
 Free some space on the computer or phone, then try again.	Освободите место на компьютере или телефоне и повторите.
 Free space	Свободное место
 Free tools that build the game from your disc.	Бесплатные инструменты, которые собирают игру с вашего диска.
+Friends can join as soon as your save is loaded.	Друзья смогут войти, как только загрузится ваше сохранение.
 From the readme: {0}	Из readme: {0}
 From your languages folder	Из вашей папки языков
 GPU driver	Драйвер видеокарты
@@ -538,8 +548,10 @@ Hide	Скрыть
 Hide details	Скрыть подробности
 Hide the readme	Скрыть readme
 Home folder	Домашняя папка
+Host	Создать
 How a smaller picture is scaled up.	Как увеличивается уменьшенная картинка.
 How a smaller picture is scaled up. MetalFX temporal is sharpest.	Как увеличивается меньшая картинка. Самый чёткий: MetalFX temporal.
+How it works	Как это работает
 I accept: install	Принимаю: установить
 IMPORT AND EXPORT	ИМПОРТ И ЭКСПОРТ
 IN PROGRESS	ВЫПОЛНЯЕТСЯ
@@ -621,6 +633,8 @@ Installing {0}	Установка {0}
 Installing {0} mods	Установка модов: {0}
 Installs the app and copies the game pack. Saves on the phone stay.	Устанавливает приложение и копирует пакет игры. Сохранения на телефоне останутся.
 Interface	Интерфейс
+Invite copied. Send it to your friends.	Приглашение скопировано. Отправьте его друзьям.
+Invites you sent before stop working	Отправленные раньше приглашения перестанут работать
 It can't be read. Download it again, or choose the unpacked folder.	Файл не читается. Скачайте его снова или выберите распакованную папку.
 It didn't end the usual way.	Завершилось не как обычно.
 It does not look like this pack. It will be installed like any other mod.	Это не похоже на этот пакет. Он будет установлен как обычный мод.
@@ -636,6 +650,7 @@ Its mods move to the mods-removed folder. Delete that folder to free the space.	
 Its name, e.g. Português (empty: the slot's name)	Его название, например Português (пусто: название слота)
 Java 17 (Eclipse Temurin JDK)	Java 17 (Eclipse Temurin JDK)
 Java, the Android SDK and NDK are installed	Java, Android SDK и NDK установлены
+Join	Войти
 Joining the pieces into your game pack.	Склеиваем части в ваш пакет игры.
 KEYS	КЛАВИШИ
 Keep	Оставить
@@ -665,6 +680,7 @@ Libraries	Библиотеки
 Light	Светлая
 Listing backups	Просмотр копий
 Load order	Порядок загрузки
+Load your save	Загрузите сохранение
 Loaded {0}. Your old settings are backed up.	Загружено: {0}. Ваши прежние настройки сохранены в копии.
 Loading...	Загрузка...
 Loads later: it wins over the mods before it	Загружается позже: побеждает моды перед собой
@@ -731,6 +747,7 @@ Mods (*.zip, *.7z, *.rar, *.dff, *.txd, *.ide, *.dat, *.cfg, *.ifp, *.col, *.lua
 Mods folder	Папка модов
 Mods guide	Гид по модам
 Mods list	Список модов
+Mods stay on your computer and are not sent. Looks are fine. For scripts, maps and cars everybody should have the same ones.	Моды остаются на вашем компьютере и никуда не отправляются. Моды внешнего вида не мешают. Скрипты, карты и машины лучше иметь одинаковые у всех.
 More than one .gxt file in that folder: choose the file itself.	В этой папке больше одного файла .gxt: выберите сам файл.
 More than one device is connected	Подключено несколько устройств
 Motion blur, heat haze, glow and rain grain, as on the PS2.	Размытие в движении, марево, свечение и зернистость дождя, как на PS2.
@@ -738,6 +755,7 @@ Move my data to the data folder	Перенести мои данные в пап
 Move the folder to a short path like C:\\Games\\SA.	Перенесите папку в короткий путь, например C:\\Games\\SA.
 Moves the mod to mods-removed. Nothing is deleted.	Переносит мод в mods-removed. Ничего не удаляется.
 Moving {0}	Перенос: {0}
+Multiplayer	Сетевая игра
 My own	Свой
 My saves (memory card)	Мои сохранения (карта памяти)
 NEEDS AN UPDATE	НУЖНО ОБНОВЛЕНИЕ
@@ -764,6 +782,7 @@ Needs an update	Нужно обновление
 Needs installing	Нужно установить
 Needs the Vulkan renderer	Нужен рендерер Vulkan
 Needs {0} of memory.	Нужно {0} памяти.
+New code	Новый код
 New in {0}	Новое в {0}
 New profile	Новый профиль
 Newest first. Everything stays on this computer.	Сначала новые. Всё остаётся на этом компьютере.
@@ -781,6 +800,7 @@ No USB? Copy both files to the phone and import the pack in the app.	Нет USB?
 No Vulkan driver was found on this PC. The game starts with Direct3D 11.	На этом ПК нет драйвера Vulkan. Игра запустится с Direct3D 11.
 No account?	Нет учётной записи?
 No achievements to show.	Нет достижений для показа.
+No address yet. It looks like 192.168.1.20, with the code after it.	Адреса пока нет. Он выглядит как 192.168.1.20, а после него код.
 No backups yet	Копий пока нет
 No blur, haze, glow or grain. Sharper textures and a longer view.	Без размытия, марева, свечения и зерна. Чётче текстуры и дальше обзор.
 No boot logs yet. Each game start writes one.	Журналов запуска пока нет. Каждый запуск игры создаёт один.
@@ -799,6 +819,7 @@ No memory card yet	Карты памяти пока нет
 No mod matches your search.	Моды по запросу не найдены.
 No mods yet. Drop a .zip / .7z / .rar here or press Install files.	Модов пока нет. Перетащите сюда .zip / .7z / .rar или нажмите «Установить файлы».
 No mods yet. Press Install files and choose a .zip.	Модов пока нет. Нажмите «Установить файлы» и выберите .zip.
+No network found. Connect to one and the invite appears here.	Сеть не найдена. Подключитесь к сети, и приглашение появится здесь.
 No password prompt could be shown	Не удалось показать запрос пароля
 No phone found. Connect it by USB with USB debugging on.	Телефон не найден. Подключите его по USB с включённой отладкой по USB.
 No phone found. Connect it with a cable.	Телефон не найден. Подключите его кабелем.
@@ -933,7 +954,9 @@ Or a new category	Или новая категория
 Or click to choose it, or copy it from a DVD.	Или нажмите, чтобы выбрать, или скопируйте с DVD.
 Or click to choose it.	Или нажмите, чтобы выбрать.
 Or drop it on this window.	Или перетащите его в это окно.
+Or type the address and the code.	Или введите адрес и код.
 Other	Другое
+Over the internet: the same VPN for all, such as Tailscale.	Через интернет: один VPN для всех, например Tailscale.
 Overview	Обзор
 PC memory	Память ПК
 PC plug-ins (.asi)	Плагины для ПК (.asi)
@@ -949,6 +972,7 @@ Packages the build needs are missing	Не хватает пакетов, нуж�
 Parts that are off	Выключенные части
 Parts to look at	Части, которые стоит проверить
 Password	Пароль
+Paste invite	Вставить приглашение
 Path copied	Путь скопирован
 Paused: the phone is hot. It goes on by itself once it cools.	Пауза: телефон горячий. Продолжится само, когда остынет.
 Peds / Skins	Пешеходы / Скины
@@ -963,6 +987,7 @@ Photos {0}	Фото {0}
 Pick another drive if space is tight.	Если места мало, выберите другой диск.
 Picture shape, resolution and frame rate stay the same.	Формат изображения, разрешение и частота кадров не меняются.
 Play	Играть
+Play with up to three friends	Игра с друзьями: до трёх человек
 Player, vehicles, teleport, mods and more (also Insert; can be turned off in F2)	Игрок, транспорт, телепорт, моды и многое другое (также Insert; можно отключить в F2)
 Playing  ·  {0}	Играет  ·  {0}
 Plays the game's movies and radio.	Воспроизводит ролики и радио игры.
@@ -1105,6 +1130,7 @@ Scripts / CLEO	Скрипты / CLEO
 Search again	Искать снова
 Search mods	Искать моды
 See Settings > Device.	См. Настройки > Устройство.
+Send your friends the invite	Отправьте друзьям приглашение
 Set up the Android tools	Настроить инструменты Android
 Set up the Android tools (about {0} MB)	Настроить Android (около {0} МБ)
 Set up the Android tools and accept the licences.	Настройте инструменты Android и примите лицензии.
@@ -1119,6 +1145,7 @@ Shader compiler	Компилятор шейдеров
 Share	Поделиться
 Share it by itself, next to the report	Поделиться отдельно, рядом с отчётом
 Share your APK	Поделиться своим APK
+Share...	Поделиться...
 Shots {0}	Скрины {0}
 Show	Показать
 Show details	Показать подробности
@@ -1156,9 +1183,19 @@ Something went wrong	Что-то пошло не так
 Source folder	Папка исходников
 Source libraries	Библиотеки исходников
 Standard	Стандартно
+Start	Запустите игру
 Start again	Начать заново
+Start and host	Запустить как хост
+Start and join	Запустить и войти
 Start building	Начать сборку
 Start the game	Запустить игру
+Start without mods	Запустить без модов
+Free roam	Свободная игра
+My story save	Моё сохранение
+Friends can join a few seconds later.	Друзья смогут подключиться через несколько секунд.
+You play in your own save. Missions wait until you leave the others.	Вы играете в своём сохранении. Миссии ждут, пока вы не выйдете из общей игры.
+Straight into San Andreas with the whole map open. No save needed, no missions. It has its own saves.	Сразу в Сан-Андреас, вся карта открыта. Сохранение не нужно, миссий нет. У этого режима свои сохранения.
+Start, then load your save	Запустите игру и загрузите сохранение
 Started. If it doesn't open, trust your Apple ID in Settings > General > VPN & Device Management.	Запущено. Если не открылось, доверьте свой Apple ID в Настройки > Основные > VPN и управление устройством.
 Starting	Запуск
 Starting...	Запуск...
@@ -1364,6 +1401,7 @@ The window as you see it, in Media	Окно таким, каким вы его �
 There is already a profile with that name.	Профиль с таким именем уже есть.
 There is no game pack yet	Пакета игры пока нет
 There is no game pack yet.	Пакета игры пока нет.
+There is no invite in what you copied. Copy your friend's whole message and try again.	В скопированном нет приглашения. Скопируйте сообщение друга целиком и попробуйте снова.
 There is no release APK yet: build it first.	Релизного APK пока нет: сначала соберите его.
 There is nothing to put here on this device.	На этом устройстве сюда нечего класть.
 There's no Desktop folder.	Папки «Рабочий стол» нет.
@@ -1456,6 +1494,7 @@ Unplug the phone, plug it in again and retry.	Отключите телефон,
 Unplug the phone, unlock it and plug it in again.	Отключите телефон, разблокируйте его и подключите снова.
 Unzip it here and keep the folder it makes.	Распакуйте его здесь и сохраните созданную папку.
 Unzip it here. Then download https://github.com/bylaws/linkernsbypass/archive/aa3975893d83ef1bc84c321ec60c65fbf1287887.zip and put its contents in lib/linkernsbypass inside the new folder.	Распакуйте его здесь. Затем загрузите https://github.com/bylaws/linkernsbypass/archive/aa3975893d83ef1bc84c321ec60c65fbf1287887.zip и положите его содержимое в lib/linkernsbypass внутри новой папки.
+Up to 4 people. Your game is the host: when you close it, the session ends.	До 4 человек. Ваша игра — хост: когда вы её закроете, сеанс закончится.
 Update	Обновить
 Update Visual Studio	Обновить Visual Studio
 Update available: {0}	Доступно обновление: {0}
@@ -1543,6 +1582,7 @@ You choose it in the app, on the device	Вы выбираете его в при
 You have changes in this git folder. Commit them or update with git yourself.	В этой папке git есть изменения. Закоммитьте их или обновитесь через git сами.
 You have {0}. Updating rebuilds the launcher. Your disc, saves, mods and settings stay.	У вас {0}. Обновление пересоберёт лаунчер. Диск, сохранения, моды и настройки останутся.
 You haven't accepted Xcode's licence yet	Вы ещё не приняли лицензию Xcode
+You join your friend automatically.	Вы подключитесь к другу автоматически.
 You may need to trust your certificate on the device. The last step shows how.	Возможно, придётся доверять сертификату на устройстве. Как, показано на последнем шаге.
 You need a Mac with Xcode to build for iOS	Для сборки под iOS нужен Mac с Xcode
 You need the .iso	Нужен .iso
@@ -1560,6 +1600,7 @@ Your disc has it: never replaced	Есть на вашем диске: не за�
 Your disc has this language itself: it is never replaced.	На вашем диске есть этот язык: он не заменяется.
 Your disc stays on the phone. About 15 minutes on the fastest phones, an hour or more on older ones: keep the charger in.	Диск остаётся на телефоне. Около 15 минут на самых быстрых телефонах, час и больше на старых: держите телефон на зарядке.
 Your disc's code is compiled into {0}.	Код вашего диска скомпилирован в {0}.
+Your friend has version {0}, you have {1}. You both need the same one.	У друга версия {0}, у вас {1}. Нужна одинаковая.
 Your game and settings are inside the source folder. Copy them to the data folder? Nothing is deleted.	Ваша игра и настройки лежат в папке исходников. Скопировать их в папку данных? Ничего не удаляется.
 Your game code is out of date. Prepare the game pack again.	Код вашей игры устарел. Подготовьте пакет игры снова.
 Your game pack has to be made again after this update. That takes hours.	После этого обновления пакет игры нужно создать заново. Это займёт часы.
@@ -1775,3 +1816,59 @@ The Interaction Menu works (backslash key or D-pad down). RadarZoom, Reload Mod,
 Streets and buildings only (2021 version).	Только улицы и здания (версия 2021).
 About 25 to 40% fewer fps.	Примерно на 25–40% меньше кадров в секунду.
 RoSA Project Evolved is by Jéssica Natália (Firefly).	Автор RoSA Project Evolved: Jéssica Natália (Firefly).
+Windows' firewall blocks the game, so friends cannot reach you. Find the game in the list there and tick it for private and public networks.	Брандмауэр Windows блокирует игру, и друзья не могут к вам подключиться. Найдите игру в списке и отметьте её для частных и общественных сетей.
+Open Windows' firewall page	Открыть страницу брандмауэра Windows
+If your device asks whether to allow the game in your network, say yes. Friends cannot join without it.	Если устройство спросит, разрешить ли игре доступ к сети, ответьте «да». Иначе друзья не смогут присоединиться.
+Asking...	Проверяем...
+Check connection	Проверить связь
+Open the settings	Открыть настройки
+Reached, {0} ms. You can join.	Связь есть, {0} мс. Можно присоединяться.
+Reached, but the game asks for a join code. Ask your friend for the whole invite.	Связь есть, но игра требует код. Попросите у друга приглашение целиком.
+Reached, but the game is full.	Связь есть, но в игре нет мест.
+Reached, but your friend has another version. You both need the same one.	Связь есть, но у друга другая версия. Нужна одинаковая у обоих.
+Your friend's device answers, but no game is open to others there.	Устройство друга отвечает, но открытой для других игры там нет.
+Something on this device stops the game from sending, such as a firewall or a security app.	Что-то на этом устройстве не даёт игре отправлять данные, например брандмауэр или приложение защиты.
+This device does not let the game use the local network.	Это устройство не разрешает игре доступ к локальной сети.
+This device has no network.	На этом устройстве нет сети.
+This device only has mobile data. Join your friend's Wi-Fi, or use the same VPN.	На этом устройстве только мобильный интернет. Подключитесь к Wi-Fi друга или используйте один VPN.
+Your friend's address is in a VPN such as Tailscale, and none is on here.	Адрес друга относится к VPN, например Tailscale, а здесь VPN не включён.
+No device has your friend's address in this network now.	Сейчас ни у одного устройства в этой сети нет адреса друга.
+You seem to be in another network than your friend.	Похоже, вы и ваш друг в разных сетях.
+No answer from your friend's game.	Игра друга не отвечает.
+Is your friend in the game now, past the loading screen? On a phone it has to stay in front.	Друг уже в игре, экран загрузки прошёл? На телефоне игра должна оставаться на экране.
+Your friend's Windows, Mac or iPhone asks once whether to allow the game. It needs a yes.	Windows, Mac или iPhone друга один раз спрашивает, разрешить ли игру. Ответ должен быть «да».
+Are you both in the same Wi-Fi? Guest Wi-Fi often keeps devices apart.	Вы в одной сети Wi-Fi? Гостевой Wi-Fi часто отделяет устройства друг от друга.
+Tailscale or another VPN has to be on for both.	Tailscale или другой VPN должен быть включён у обоих.
+The VPN on this device can be in the way. Switch it off and try again.	VPN на этом устройстве может мешать. Выключите его и попробуйте ещё раз.
+Addresses change. Ask your friend for a new invite.	Адреса меняются. Попросите у друга новое приглашение.
+Settings > Privacy & Security > Local Network: switch this app on.	Настройки > Конфиденциальность и безопасность > Локальная сеть: включите это приложение.
+Games in your network	Игры в вашей сети
+{0} of {1} players	Игроков: {0} из {1}
+Another version than yours	Версия не такая, как у вас
+full	мест нет
+It does not answer any more	Больше не отвечает
+with a code	с кодом
+Join code	Код входа
+Ask your friend for the join code. It is in the invite too.	Попросите у друга код входа. Он есть и в приглашении.
+Looking for games in your network...	Ищем игры в вашей сети...
+None yet. The host's game has to be running, in the same Wi-Fi. Guest Wi-Fi and firewalls can hide it.	Пока ничего. Игра хоста должна быть запущена, в той же сети Wi-Fi. Гостевой Wi-Fi и брандмауэры могут её скрыть.
+Windows, Mac and iPhone ask the host once whether to allow the game. It needs a yes.	Windows, Mac и iPhone один раз спрашивают хоста, разрешить ли игру. Ответ должен быть «да».
+Choose a game, or paste the invite	Выберите игру или вставьте приглашение
+With a VPN or from another network: paste your friend's invite.	Через VPN или из другой сети: вставьте приглашение друга.
+Build now	Собрать сейчас
+Build the game once more?	Собрать игру ещё раз?
+Has to be made once more	Нужно создать ещё раз
+Make it now	Создать сейчас
+Make the game pack once more?	Создать пакет игры ещё раз?
+Only what changed is built. Until then you can play the old one.	Собирается только то, что изменилось. До этого можно играть в старую сборку.
+Play anyway	Всё равно играть
+The game has to be built once more: {0}.	Игру нужно собрать ещё раз: {0}.
+The game pack has to be made once more: {0}.	Пакет игры нужно создать ещё раз: {0}.
+Until then you can play with the old one.	До этого можно играть со старым.
+this version fixes a fault in the game's code	эта версия исправляет ошибку в коде игры
+this version fixes a freeze at the casino doors	эта версия исправляет зависание у дверей казино
+Delete this save?	Удалить это сохранение?
+This can't be undone.	Это нельзя отменить.
+QUICK SAVES AND AUTOSAVES	БЫСТРЫЕ И АВТОМАТИЧЕСКИЕ СОХРАНЕНИЯ
+Autosave	Автосохранение
+Quick save	Быстрое сохранение

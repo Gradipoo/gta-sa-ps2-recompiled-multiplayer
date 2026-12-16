@@ -45,6 +45,9 @@ namespace launcher::pack
         // THE place to say a pack made before some change no longer works with this app: tools/pack_content.py MIN_REVISION
         // (SA_PACK_MIN_REVISION). A pack's `content_rev` below it is refused ("revision"); default 0: never.
         int minRevision = 0;
+        // the fix a pack has to have (tools/pack_content.py PACK_REVISION, SA_PACK_REVISION; 0 = none): a pack with a lower
+        // `content_rev` still plays, but Status::fixWanted is set and the player is told what it lacks (launcher/model/fixes.h)
+        int revision = 0;
         std::string elfSha1 = "f5f1965481d93dc1ff9d25a09ccc3fab0bede3bf";     // src/disc/sa_disc_id.h
         std::string library = "libsa_game.so";                                // kLibraryName
         std::string appVersion;                                               // VERSION's first line, for the text only
@@ -75,7 +78,7 @@ namespace launcher::pack
     };
 
     // The answer of every check here. `code` says why, for the code and the tests; the player's text is line() / help().
-    //   none, ok, newer (ready, but another content id: a newer pack can be made), unknown (ready, the pack names no content
+    //   none, ok, fix (ready, but made before a fix every player should have), newer (ready, but another content id: a newer pack can be made), unknown (ready, the pack names no content
     //   id: made by 0.1.0 / 0.1.1), abi, revision, layout, arch (built for a newer processor than this phone's), no_info, format, game, elf, library, no_library, not_elf, size, damaged, not_pack, unreadable,
     //   no_inflate, no_space, store
     struct Status
@@ -92,6 +95,7 @@ namespace launcher::pack
         int64_t made = 0;       // when it was made (seconds since 1970), 0 = unknown
         bool verified = false;  // the library's SHA-256 was read and matched
         bool newer = false;     // Ready, but made from other content than this app's (or none named): works, a newer one can be made
+        int fixWanted = 0;      // Ready, but it lacks a fix: the app's `revision` (the pack's own is `revision`); 0 = nothing is missing
         bool ready() const { return state == State::Ready; }
     };
 
@@ -169,6 +173,6 @@ namespace launcher::pack
     std::string reason(const Status &status);
 
     // ---- a pack for tests and screenshots ---------------------------------------------------------------------------
-    // The status a screenshot shows for `--demo pack:none|ok|newer|old|bad` (no files read); false for any other word
+    // The status a screenshot shows for `--demo pack:none|ok|newer|fix|old|bad` (no files read); false for any other word
     bool demoStatus(const std::string &word, Status &out);
 }

@@ -7,6 +7,7 @@
 #include "util/clock.h"
 #include "util/file_io.h"
 #include "util/playtime.h"
+#include "util/quicksave_file.h"
 #include "util/str.h"
 #include "util/u8path.h"
 #include "util/zip.h"
@@ -713,6 +714,8 @@ namespace launcher::savesnative
 
         // ---- list / backup / restore (tools/backup.py's format) -----------------------------------------------------------
         fs::path backupFolder(const fs::path &dataDir) { return dataDir / "backups"; }
+        constexpr const char *kCards[] = {"mc0", "mc1", "mc0_freeroam"}; // the last: multiplayer's free roam (docs/SAVES.md)
+        bool onCard(const std::string &rel, const std::string &card) { return rel.rfind(card + "/", 0) == 0; }
 
         struct CardEntry
         {
@@ -726,7 +729,7 @@ namespace launcher::savesnative
         {
             std::vector<CardEntry> out;
             std::error_code ec;
-            for (const char *card : {"mc0", "mc1"})
+            for (const char *card : kCards)
             {
                 const fs::path base = dataDir / card;
                 if (!fs::is_directory(base, ec))
@@ -931,12 +934,13 @@ namespace launcher::savesnative
                     return b;
                 safety = "before-restore";
             }
-            // everything checked before the card is touched: only mc0 / mc1 paths, no way out of the data folder
+            // everything checked before the card is touched: only the cards' paths, no way out of the data folder
             for (const File &f : src.files)
-                if (f.rel != kManifest && (!isSafeRelPath(f.rel) || (f.rel.rfind("mc0/", 0) != 0 && f.rel.rfind("mc1/", 0) != 0)))
+                if (f.rel != kManifest && (!isSafeRelPath(f.rel) || std::none_of(std::begin(kCards), std::end(kCards), [&](const char *card) { return onCard(f.rel, card); })))
                     return savesFailure("bad_backup", "that backup holds a file outside the memory card (" + f.rel + ")");
-            for (const char *card : {"mc0", "mc1"})
-                fs::remove_all(dataDir / card, ec);
+            for (const char *card : kCards) // a backup without free roam's card (an older one) leaves that card alone
+                if (card != std::string("mc0_freeroam") || std::any_of(src.files.begin(), src.files.end(), [&](const File &f) { return onCard(f.rel, card); }))
+                    fs::remove_all(dataDir / card, ec);
             for (const File &f : src.files)
             {
                 if (f.rel == kManifest)
@@ -953,12 +957,55 @@ namespace launcher::savesnative
             return o;
         }
 
+        // ---- quick saves and autosaves in an export and an import (docs/SAVES.md) ------------------------------------------------
+        namespace quick = sa_util::quicksave;
+        fs::path storyQuickSaves(const fs::path &dataDir) { return dataDir / "mc0" / quick::kFolder; }
+        std::string counted(size_t n, const char *one, const char *many) { return std::to_string(n) + (n == 1 ? one : many); }
+
+        struct QuickFile
+        {
+            std::string bytes;
+            quick::Info info;
+        };
+        // one of ours: the game's bytes with our lines behind them (without those it is an ordinary save for a slot)
+        bool asQuickSave(const File &f, QuickFile &q)
+        {
+            q.bytes.assign(f.data.begin(), f.data.end());
+            return q.bytes.size() > quick::kSaveSize && q.bytes.compare(quick::kSaveSize, std::strlen(quick::kMark), quick::kMark) == 0 && quick::readSaveInfo(q.bytes, q.info);
+        }
+        // Adds the newest of each kind beside those that are there; nothing is overwritten or taken away. The number added, -1: one could not be written.
+        int addQuickSaves(const fs::path &folder, std::vector<QuickFile> &found, int &there)
+        {
+            std::stable_sort(found.begin(), found.end(), [](const QuickFile &a, const QuickFile &b) { return a.info.time > b.info.time; });
+            std::set<std::string> have;
+            for (const quick::Info &i : quick::listSaves(folder))
+                if (std::string b; sa_util::readFile(i.path, b))
+                    have.insert(std::move(b));
+            std::map<quick::Kind, int> taken;
+            int added = 0;
+            for (QuickFile &q : found)
+            {
+                if (++taken[q.info.kind] > quick::kKeep)
+                    continue;
+                if (!have.insert(q.bytes).second)
+                {
+                    ++there;
+                    continue;
+                }
+                if (!writeWhole(quick::freshSavePath(folder, q.info), std::vector<uint8_t>(q.bytes.begin(), q.bytes.end())))
+                    return -1;
+                ++added;
+            }
+            return added;
+        }
+
         // ---- export -----------------------------------------------------------------------------------------------------------
         Outcome exportSaves(const fs::path &dataDir, const fs::path &destIn)
         {
             const fs::path dir = cardFolder(dataDir);
             std::error_code ec;
-            if (!fs::is_directory(dir, ec) || cardFileNames(dir).empty())
+            const std::vector<quick::Info> quicks = quick::listSaves(storyQuickSaves(dataDir));
+            if (quicks.empty() && (!fs::is_directory(dir, ec) || cardFileNames(dir).empty()))
                 return savesFailure("no_card", "there are no saves to export yet: save in the game first");
             fs::path dest = destIn;
             if (fs::is_directory(dest, ec) || dest.empty())
@@ -985,6 +1032,15 @@ namespace launcher::savesnative
                 order.data.insert(order.data.end(), h.begin(), h.end());
             }
             zip.push_back(std::move(order));
+            for (const quick::Info &q : quicks)
+            {
+                sa_debug::Entry e;
+                e.name = std::string(quick::kFolder) + "/" + u8(q.path.filename());
+                std::string why;
+                if (!readLimited(q.path, kMaxEntry, e.data, why))
+                    return savesFailure("export_failed", why);
+                zip.push_back(std::move(e));
+            }
             if (const uint64_t played = sa_util::playtime::storedSeconds(dataDir))
             {
                 const std::string t = sa_util::playtime::fileText(played);
@@ -999,8 +1055,8 @@ namespace launcher::savesnative
                 return savesFailure("export_failed", error);
             Outcome o;
             o.ok = true;
-            o.json = "{\"result\": \"ok\", \"path\": " + jsonQuote(u8(dest)) + ", \"saves\": " + std::to_string(saves) + ", \"message\": " +
-                     jsonQuote("Exported " + std::to_string(saves) + (saves == 1 ? " save" : " saves") + " to " + u8(dest.filename())) + "}";
+            o.json = "{\"result\": \"ok\", \"path\": " + jsonQuote(u8(dest)) + ", \"saves\": " + std::to_string(saves) + ", \"quick\": " + std::to_string(quicks.size()) + ", \"message\": " +
+                     jsonQuote("Exported " + counted(static_cast<size_t>(saves), " save", " saves") + (quicks.empty() ? "" : " and " + counted(quicks.size(), " quick save or autosave", " quick saves and autosaves")) + " to " + u8(dest.filename())) + "}";
             return o;
         }
 
@@ -1105,6 +1161,23 @@ namespace launcher::savesnative
             return exportDone(dest, 1, "the save " + name.substr(0, name.size() - (endsB(name) ? 2 : 0)));
         }
 
+        // A quick save or autosave (docs/SAVES.md) as the game's own save file, which every import takes: the lines of ours behind it stay out.
+        Outcome exportQuickSave(const fs::path &dataDir, const std::string &name, const fs::path &destIn)
+        {
+            std::string bytes, why;
+            quick::Info info;
+            if (!isSafeRelPath(name) || name.find('/') != std::string::npos || !sa_util::readFile(storyQuickSaves(dataDir) / pathOf(name), bytes))
+                return savesFailure("no_save", "that save is gone");
+            if (!quick::readSaveInfo(bytes, info))
+                return savesFailure("export_failed", quick::saveProblem(bytes));
+            const fs::path dest = exportTarget(destIn, std::string("GTASA-") + (info.kind == quick::Kind::Auto ? "autosave" : "quick-save") + sa_clock::localStamp("-%Y%m%d-%H%M%S", info.time), ".b");
+            std::error_code ec;
+            fs::create_directories(dest.parent_path(), ec);
+            if (!writeWhole(dest, std::vector<uint8_t>(bytes.begin(), bytes.begin() + quick::kSaveSize)))
+                return savesFailure("export_failed", "can't write " + u8(dest));
+            return exportDone(dest, 1, "the save " + info.title);
+        }
+
         // The card as a PS2 memory card image (8 MB, PCSX2's raw form) with the game's folder on it.
         Outcome exportCardImage(const fs::path &dataDir, const fs::path &destIn)
         {
@@ -1186,8 +1259,15 @@ namespace launcher::savesnative
             std::vector<std::string> rejected;
             std::vector<const File *> support;
             std::set<std::string> otherFolders;
+            std::vector<QuickFile> quicks;
             for (const File &f : src.files)
             {
+                if (QuickFile q; asQuickSave(f, q))
+                {
+                    if (("/" + f.rel).find("/mc0_freeroam/") == std::string::npos) // free roam's own stay out of the story's
+                        quicks.push_back(std::move(q));
+                    continue;
+                }
                 const std::string name = leafName(f.rel), folder = leafName(parentOf(f.rel));
                 if (!folder.empty() && !isSaveFolderName(folder) && src.kind == "memory card")
                     continue;
@@ -1207,7 +1287,7 @@ namespace launcher::savesnative
                 else if (isSupportFile(name) && (folder.empty() || isSaveFolderName(folder)))
                     support.push_back(&f);
             }
-            if (saves.empty())
+            if (saves.empty() && quicks.empty())
             {
                 std::string msg = "No PS2 save found in that " + src.kind + ".";
                 if (!rejected.empty())
@@ -1232,6 +1312,11 @@ namespace launcher::savesnative
                 if (!b.ok)
                     return savesFailure("backup_failed", "can't back up your saves first (" + b.errorMessage + "); nothing was imported");
             }
+
+            int quickThere = 0;
+            const int quickAdded = addQuickSaves(storyQuickSaves(dataDir), quicks, quickThere); // they need no slot: first, also when the card is full
+            if (quickAdded < 0)
+                return savesFailure("import_failed", "can't write a quick save into the memory card's folder");
 
             // slots in use, and what is there already (the same bytes are not added twice)
             std::set<int> used;
@@ -1265,7 +1350,7 @@ namespace launcher::savesnative
                         slot = s;
                 if (!slot)
                 {
-                    return savesFailure("slots_full", "All " + std::to_string(kMaxSlots) + " save slots are in use; nothing more was imported" +
+                    return savesFailure("slots_full", "All " + std::to_string(kMaxSlots) + " save slots are in use; " + (quickAdded ? counted(static_cast<size_t>(quickAdded), " quick save or autosave was imported, ", " quick saves and autosaves were imported, ") : std::string()) + "nothing more was imported" +
                                                      (backupName.empty() ? "" : " (your saves were backed up first as " + backupName + ")"));
                 }
                 used.insert(slot);
@@ -1320,13 +1405,18 @@ namespace launcher::savesnative
 
             std::string message;
             if (added.empty())
-                message = skipped.empty() ? "Nothing new to import." : "That save is already on the card.";
+                message = quickAdded ? "" : skipped.empty() && !quickThere ? "Nothing new to import." : "That save is already on the card.";
             else
             {
                 message = "Imported " + std::to_string(added.size()) + (added.size() == 1 ? " save: " : " saves: ");
                 for (size_t i = 0; i < added.size(); ++i)
                     message += (i ? ", " : "") + added[i].substr(0, added[i].size() - 2);
                 message += ".";
+            }
+            if (quickAdded)
+                message += (message.empty() ? "Imported " : " Also ") + counted(static_cast<size_t>(quickAdded), " quick save or autosave.", " quick saves and autosaves.");
+            if (!added.empty() || quickAdded)
+            {
                 if (!skipped.empty())
                     message += " " + std::to_string(skipped.size()) + " already there.";
                 if (!rejected.empty())
@@ -1336,7 +1426,7 @@ namespace launcher::savesnative
             }
             Outcome o;
             o.ok = true;
-            o.json = "{\"result\": \"ok\", \"message\": " + jsonQuote(message) + ", \"imported\": " + jsonList(added) + ", \"skipped\": " +
+            o.json = "{\"result\": \"ok\", \"message\": " + jsonQuote(message) + ", \"imported\": " + jsonList(added) + ", \"quick\": " + std::to_string(quickAdded) + ", \"skipped\": " +
                      jsonList(skipped) + ", \"rejected\": " + jsonList(rejected) + ", \"backup\": " + jsonQuote(backupName) + ", \"kind\": " +
                      jsonQuote(src.kind) + "}";
             return o;
@@ -1362,6 +1452,8 @@ namespace launcher::savesnative
                 return exportSaves(dataDir, pathOf(args[1]));
             if (cmd == "export-save" && args.size() > 3) // NAME DEST FORMAT (zip | psu)
                 return exportOneSave(dataDir, args[1], pathOf(args[2]), args[3]);
+            if (cmd == "export-quick" && args.size() > 2) // FILE DEST
+                return exportQuickSave(dataDir, args[1], pathOf(args[2]));
             if (cmd == "export-card" && args.size() > 1)
                 return exportCardImage(dataDir, pathOf(args[1]));
             return savesFailure("usage", "unknown command " + cmd);

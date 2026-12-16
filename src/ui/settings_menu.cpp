@@ -18,6 +18,7 @@
 #include "ui/achievement_card.h" // [sa] achievement pop-ups
 #include "ui/achievements_page.h"
 #include "ui/multiplayer_page.h" // [sa] the Achievements page (F2's first page opens it)
+#include "ui/saves_page.h"
 #include "ui/gametext.h" // [sa] the menus' language: texts are looked up where they are measured / drawn
 #include "ui/help_card.h" // [sa] the help block's "more" and the help card (shared with F5)
 #include "ui/key_repeat.h" // the key tracker's edges and auto-repeat
@@ -31,6 +32,7 @@
 #include "ui/theme.h"
 
 #include "platform/second_screen.h" // [sa] the menus on a second screen
+#include "game/sa_quicksave.h"
 #include "game/sa_screen2.h"
 #include "game/sa_achievements.h" // [sa] hostFrame: idles the client while the whole game is halted
 #include "game/sa_modmgr.h" // [sa] the mod manager card page draws from here too
@@ -327,7 +329,7 @@ namespace ui
             e.onChange = [open](int) { open(); };
             return e;
         }
-        // the rows "Achievements" (there with the trainer off too) and "Multiplayer"
+        // the rows "Achievements" (there with the trainer off too), "Multiplayer" and "Saves"
         const settings::Spec kPageRows[] = {
             pageSpec("game.achievements_page", TR_NOOP("Achievements"),
                      TR_NOOP("Your RetroAchievements: the list, your progress, sign in or out, and the pop-up settings. Cheats turn achievements off until the game is started again."),
@@ -335,6 +337,9 @@ namespace ui
             pageSpec("game.multiplayer_page", TR_NOOP("Multiplayer"),
                      TR_NOOP("Play with up to three friends in your network: start a game for others or join one."),
                      [] { ui::mppage::showMultiplayer(true); }),
+            pageSpec("game.saves_page", TR_NOOP("Saves"),
+                     TR_NOOP("Save where you stand, load a quick save or an autosave, and choose when the game saves by itself."),
+                     [] { ui::savespage::showSaves(true); }),
         };
         const settings::Spec &exitSpec()
         {
@@ -472,8 +477,10 @@ namespace ui
                 h.kind = MRow::Header;
                 h.label = "Session";
                 rows.push_back(std::move(h));
-                for (const settings::Spec *q : {&kPageRows[1], &kPageRows[0], &editLayoutSpec(), &exitSpec()})
+                for (const settings::Spec *q : {&kPageRows[2], &kPageRows[1], &kPageRows[0], &editLayoutSpec(), &exitSpec()})
                 {
+                    if (q == &kPageRows[2] && !gtasa::quicksave::inUse())
+                        continue;
                     if (q == &editLayoutSpec() && !theme::metrics().touchDevice)
                         continue; // a computer reaches the editor from the Touch controls page
                     MRow r;
@@ -1130,7 +1137,7 @@ namespace ui
         return out;
     }
 
-    bool settingsMenuBlocksInput() { return !ui::overlay::touchOwned() && (g_open || g_releaseWait || gtasa::modmgr::blocksInput() || ui::textform::blocksKeys() || gtasa::diag::pageOpen() || gtasa::keymap::view::pageIsOpen() || ui::achpage::pageShown() || ui::mppage::multiplayerShown() || ui::overlay::holdsInput() || touch::editing()); } // [sa] + the report page; [exit] + the keys of a close, held; [sa] not a menu worked by touch on the second screen
+    bool settingsMenuBlocksInput() { return !ui::overlay::touchOwned() && (g_open || g_releaseWait || gtasa::modmgr::blocksInput() || ui::textform::blocksKeys() || gtasa::diag::pageOpen() || gtasa::keymap::view::pageIsOpen() || ui::achpage::pageShown() || ui::mppage::multiplayerShown() || ui::savespage::savesShown() || ui::overlay::holdsInput() || touch::editing()); } // [sa] + the report page; [exit] + the keys of a close, held; [sa] not a menu worked by touch on the second screen
     bool settingsMenuWaitingForKey() { return (g_open && !g_capturing.empty()) || ui::achpage::typing(); } // [sa] + typing in the Achievements sign-in box
 
     namespace
@@ -1178,6 +1185,7 @@ namespace ui
             gtasa::keymap::view::draw(); // [sa] F2 > Keyboard & mouse > Keyboard map
             ui::achpage::draw();         // [sa] the Achievements page (F2's first page, F5 > Achievements)
             ui::mppage::draw();          // [sa] the Multiplayer page (F2's first page, F5 > Multiplayer)
+            ui::savespage::draw();       // [sa] the Saves page (F2's first page)
         }
         gtasa::diag::frame(); // [sa] F10 report page, report toasts, plugins switched off after errors
         platform::second::Scope there(gtasa::screen2::menusThere()); // [sa] the settings menu

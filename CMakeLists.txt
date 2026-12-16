@@ -145,6 +145,25 @@ string(APPEND SA_GAMETEXT_BODY "{\"\"}};\nconst int kEmbeddedCount = ${SA_GAMETE
 file(WRITE "${CMAKE_BINARY_DIR}/gametext_data.cpp.tmp" "${SA_GAMETEXT_BODY}")
 execute_process(COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_BINARY_DIR}/gametext_data.cpp.tmp" "${CMAKE_BINARY_DIR}/gametext_data.cpp")
 list(APPEND SA_SOURCES "${CMAKE_BINARY_DIR}/gametext_data.cpp")
+# [sa] The races of multiplayer: the example mod examples/mods/multiplayer-race is built into the game as text, like the languages, so every
+# platform has it with nothing to install (game/sa_lua.cpp runs it while this game is connected).
+file(GLOB SA_RACE_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/examples/mods/multiplayer-race/scripts/*.lua")
+list(LENGTH SA_RACE_FILES SA_RACE_COUNT)
+if(SA_RACE_COUNT EQUAL 0)
+    message(FATAL_ERROR "examples/mods/multiplayer-race is missing: the game's races are built from it")
+endif()
+list(APPEND SA_RACE_FILES "${CMAKE_SOURCE_DIR}/examples/mods/multiplayer-race/mod.ini")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SA_RACE_FILES})
+set(SA_RACE_BODY "#include \"game/sa_lua_builtin.h\"\nnamespace gtasa::lua\n{\nconst BuiltinFile kRaceFiles[] = {\n")
+foreach(f ${SA_RACE_FILES})
+    file(READ "${f}" SA_RACE_TEXT)
+    get_filename_component(SA_RACE_NAME "${f}" NAME)
+    string(APPEND SA_RACE_BODY "{\"${SA_RACE_NAME}\", R\"RACEDATA(${SA_RACE_TEXT})RACEDATA\"},\n")
+endforeach()
+string(APPEND SA_RACE_BODY "{nullptr, nullptr}};\n}\n")
+file(WRITE "${CMAKE_BINARY_DIR}/race_data.cpp.tmp" "${SA_RACE_BODY}")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_BINARY_DIR}/race_data.cpp.tmp" "${CMAKE_BINARY_DIR}/race_data.cpp")
+list(APPEND SA_SOURCES "${CMAKE_BINARY_DIR}/race_data.cpp")
 # VU1 microprograms compiled to C++ by tools/vu1_recomp.py (from the user's ELF; see game/sa/vu1_uploads.txt)
 # (next to the EE code: generated/vu1 for generated/ee)
 get_filename_component(SA_GENERATED_ROOT "${SA_GENERATED_DIR}" DIRECTORY)
@@ -439,7 +458,7 @@ if(SA_BUILD_GAME_RUNNER)
     # [sa] rcheevos (RetroAchievements client, MIT; src/game/sa_achievements*, docs/ACHIEVEMENTS.md): linked into the game / the phone's
     # host library (libmain.so), never into the game pack (ps2GameLibrary). Idle unless the achievements switch is on.
     add_subdirectory(third_party/rcheevos)
-    target_link_libraries(ps2EntryRunner PRIVATE sa_rcheevos)
+    target_link_libraries(ps2EntryRunner PRIVATE sa_rcheevos) # its headers: _sa_own below
     # [sa] the token store's platform calls (src/game/sa_achievements_store.cpp): the Keychain / CoreFoundation (Apple), DPAPI (Windows)
     if(APPLE)
         target_link_libraries(ps2EntryRunner PRIVATE "-framework Security" "-framework CoreFoundation")
@@ -470,6 +489,19 @@ if(SA_BUILD_GAME_RUNNER)
     set_source_files_properties(${SA_SOURCES} "${CMAKE_SOURCE_DIR}/src/main.cpp"
         TARGET_DIRECTORY ps2EntryRunner
         PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE SKIP_PRECOMPILE_HEADERS TRUE)
+    # [sa] The converted code is in the same target, and Ninja compiles a file again when its command is another one: an include
+    # folder, definition or option added to the TARGET makes every player's next update compile the whole game again (20 minutes to
+    # hours). What only our own sources need goes to them alone, here. tools/generated_command_check.py compares the converted code's
+    # command with the last release's.
+    set(_sa_own "${CMAKE_SOURCE_DIR}/src/main.cpp")
+    foreach(_sa_source ${SA_SOURCES})
+        string(FIND "${_sa_source}" "${SA_GENERATED_ROOT}/" _sa_at)
+        if(NOT _sa_at EQUAL 0)
+            list(APPEND _sa_own "${_sa_source}")
+        endif()
+    endforeach()
+    set_property(SOURCE ${_sa_own} TARGET_DIRECTORY ps2EntryRunner APPEND PROPERTY INCLUDE_DIRECTORIES
+                 "${CMAKE_SOURCE_DIR}/third_party/PS2Recomp/ps2xRuntime/host_include" "$<TARGET_PROPERTY:sa_rcheevos,SA_HEADERS>")
 else()
     message(STATUS "No generated code in ${SA_GENERATED_DIR}: building tools only. Run python tools/build.py --recompile.")
 endif()

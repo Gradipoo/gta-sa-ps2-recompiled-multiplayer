@@ -197,6 +197,27 @@ namespace gtasa::newids
                 clampLoadedVehTo8(rdram);
         }
 
+        // 0x2CF280(const int models[8]) walks the whole list, but its callers hand over 8 numbers. Code translated by 0.1.0 / 0.1.1 read 56
+        // more from the stack behind them and requested those as models: the game stood still at the door of the Four Dragons (#40).
+        // tools/relocate_tables.py (LOADEDVEH_CODE_PCS) has the rule for the slots past the table; a phone's game pack made before
+        // that still has the old loop, so it gets a table as long as the list here. SA_PEDLIST_GUARD=0: off.
+        PS2_GUEST_CC void pedListSwapHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            constexpr uint32_t kTable = wideids::kLoadedVeh + wideids::kLoadedVehCapacity * wideids::kLoadedVehStride; // free up to the car groups
+            static_assert(wideids::kLoadedVehCapacity <= 8u || kTable + wideids::kLoadedVehCapacity * 4u <= wideids::kCarGrpRelocBase);
+            const uint32_t models = GPR_U32(ctx, 4) & PS2_RAM_MASK;
+            const int32_t last = static_cast<int32_t>(le32(rdram + models + 4u * 7u));
+            for (uint32_t i = 0; i < wideids::kLoadedVehCapacity; ++i)
+            {
+                int32_t model = i < 8u ? static_cast<int32_t>(le32(rdram + models + 4u * i)) : (last == -1 ? -1 : -2);
+                if (model == 0 || model >= 15080) // the cheat at 0x59F410 has only 7 numbers on the disc: the 8th is whatever the stack held (0 = CJ)
+                    model = -1;
+                std::memcpy(rdram + kTable + 4u * i, &model, 4u);
+            }
+            SET_GPR_S32(ctx, 4, static_cast<int32_t>(kTable));
+            ps2GameFunction<kFnPedListSwap>(rdram, ctx, runtime);
+        }
+
         // CStreaming::AddImageToList(name, notPlayerImg) 0x2BFB20: the archive's start sector comes from the game's own file table
         // (0x679560, filled at boot for the disc's files, looked up by 0x112210), not from a disc search: a new archive got sector 0
         // and its models were read from the start of the disc. The mods layer knows where it is.
@@ -887,6 +908,8 @@ namespace gtasa::newids
             if constexpr (wideids::kLoadedVehCapacity > 8u)
             {
                 initLoadedVehTail(g_ram);
+                if (wideids::kLoadedVeh != wideids::kOriginalLoadedVeh && sa_env::defaultOn("SA_PEDLIST_GUARD"))
+                    runtime.replaceFunction(kFnPedListSwap, &pedListSwapHook);
                 if (!loadedVehWideOn())
                 {
                     runtime.replaceFunction(kFnLoadedVehAdd1, &loadedVehClampHook<kFnLoadedVehAdd1>);

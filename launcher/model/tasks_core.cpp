@@ -907,6 +907,7 @@ namespace launcher
         {
             backups = t.result["backups"];
             saves = t.result["saves"];
+            quickSaves = sa_util::quicksave::listSaves(quickSavesFolder());
         }
         if (t.kind == "rip_list" && t.ok())
             drives = t.result["drives"];
@@ -1385,7 +1386,7 @@ namespace launcher
             game->show();
     }
 
-    bool App::play(std::string &error)
+    bool App::play(std::string &error, const netplay::Start *net)
     {
         if (gameRunning)
             return true;
@@ -1469,6 +1470,9 @@ namespace launcher
             launch.env.push_back({"SA_LAUNCHER_PID", std::to_string(getpid())});
 #endif
         }
+        if (net) // the Multiplayer page's start: this one only (model/netplay.h)
+            for (const auto &kv : netplay::startEnv(*net))
+                launch.env.push_back(kv);
         launch.outputFile = gameLog;
         game = std::move(starter);
         if (!game->start(launch, error))
@@ -1604,6 +1608,15 @@ namespace launcher
         return knownFolder(Folder::LocalAppData) / "GTASARecomp" / "SA";
     }
 
+    std::pair<int, int> App::missingFix() const
+    {
+        if (caps().hasPackImport)
+            return {packStatus.revision, packStatus.ready() ? packStatus.fixWanted : 0};
+        const Json &b = doctor["build"];
+        const int have = int(b["revision"].num(0)), want = int(b["revision_wanted"].num(0));
+        return {have, caps().runsTools && doctorDone && b["built"].boolean() && have < want ? want : 0};
+    }
+
     std::string App::next() const
     {
         if (!disc.ok)
@@ -1637,6 +1650,12 @@ namespace launcher
                 settings.uiSize = std::clamp(std::atoi(value.c_str()), 70, 150);
             else if (key == "language")
                 settings.language = value.empty() ? "system" : value;
+            else if (key == "mp_own_save")
+                settings.mpOwnSave = value == "1";
+            else if (key == "mp_without_mods")
+                settings.mpWithoutMods = value == "1";
+            else if (key == "played_without_fix")
+                settings.playedWithoutFix = std::atoi(value.c_str());
             else if (key == "reduce_motion")
                 settings.reduceMotion = value == "1";
             else if (key == "skip_intro")
@@ -1692,6 +1711,9 @@ namespace launcher
             {"language", settings.language},
             {"theme", settings.theme},
             {"ui_size", std::to_string(settings.uiSize)},
+            {"mp_own_save", settings.mpOwnSave ? "1" : "0"},
+            {"mp_without_mods", settings.mpWithoutMods ? "1" : "0"},
+            {"played_without_fix", std::to_string(settings.playedWithoutFix)},
             {"reduce_motion", settings.reduceMotion ? "1" : "0"},
             {"skip_intro", settings.skipIntro ? "1" : "0"},
             {"check_updates", settings.checkUpdates ? "1" : "0"},
@@ -2065,17 +2087,45 @@ namespace launcher
             gameLangValue = value;
             return true;
         }
-        const fs::path ini = profileRoots().settings / "sa.ini";
-        std::string text = readFile(ini);
-        std::vector<std::pair<std::string, std::string>> keys = {{"game.language", std::to_string(value)}};
-        // a file without any setting is a new install for the game: it gets its mark too, or the one line below would make
-        // it look like an install from before the first-install defaults (settings.cpp)
-        if (settings::profiles::needsDefaultsMark(text))
-            keys.push_back({"defaults.version", std::to_string(settings::profiles::kDefaultsVersion)});
-        if (!writeGameIni(settings::profiles::setKeys(text, keys)))
+        if (!writeGameKeys({{"game.language", std::to_string(value)}}))
             return false;
         gameLangRead = false;
         return true;
+    }
+
+    // ---- the game's multiplayer settings (sa.ini net.*) ------------------------------------------------------------------------
+    App::NetChoice App::netChoice() const
+    {
+        NetChoice c;
+        for (const auto &[k, v] : settings::profiles::parseIni(readFile(profileRoots().settings / "sa.ini")))
+        {
+            if (k == "net.code")
+                c.code = v;
+            else if (k == "net.players")
+                c.players = std::clamp(std::atoi(v.c_str()), 2, 4);
+            else if (k == "net.address")
+                c.address = v;
+            else if (k == "net.joincode")
+                c.joinCode = v;
+        }
+        return c;
+    }
+
+    bool App::setGameKeys(const std::vector<std::pair<std::string, std::string>> &keys)
+    {
+        if (gameRunning)
+            return false;
+        return keepSettings || writeGameKeys(keys); // (screenshots and tests write nothing)
+    }
+
+    bool App::writeGameKeys(std::vector<std::pair<std::string, std::string>> keys)
+    {
+        const std::string text = readFile(profileRoots().settings / "sa.ini");
+        // a file without any setting is a new install for the game: it gets its mark too, or the lines below would make
+        // it look like an install from before the first-install defaults (settings.cpp)
+        if (settings::profiles::needsDefaultsMark(text))
+            keys.push_back({"defaults.version", std::to_string(settings::profiles::kDefaultsVersion)});
+        return writeGameIni(settings::profiles::setKeys(text, keys));
     }
 
     bool App::writeGameIni(const std::string &text)

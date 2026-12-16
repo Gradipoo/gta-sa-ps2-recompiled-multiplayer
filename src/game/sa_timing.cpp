@@ -61,6 +61,7 @@
 #include "runtime/ps2_perf.h"
 #include "runtime/ps2_present.h"
 #include "render/presenter.h"
+#include "settings/settings.h"
 #include "rhi/present_log.h"
 
 #include <algorithm>
@@ -134,6 +135,7 @@ namespace gtasa::timing
         bool g_host30 = false;     // SA_TIMING_PACE=host: host pacing at a cap of 30 too
         std::atomic<int> g_cap{30};
         std::atomic<bool> g_rwSet{false}; // the game has set the flip limit (RenderWare is up)
+        std::atomic<int> g_idleFps{0};    // limitUnseenFrames: the highest rate just now (0: no limit)
         std::atomic<int64_t> g_appliedMilli{-1}; // the pacing applyPresentRate set up last (fps x 1000, -1 = VBlank)
 
         // step statistics since the last `timing reset` (game thread writes, control thread reads)
@@ -250,7 +252,9 @@ namespace gtasa::timing
         double effectiveFps()
         {
             const int cap = g_cap.load(std::memory_order_relaxed);
-            return cap == kCapUnlimited ? maxFps() : std::min<double>(cap, maxFps());
+            const double fps = cap == kCapUnlimited ? maxFps() : std::min<double>(cap, maxFps());
+            const int idle = g_idleFps.load(std::memory_order_relaxed);
+            return idle > 0 ? std::min<double>(fps, idle) : fps;
         }
         uint8_t flipLimit()
         {
@@ -1069,6 +1073,22 @@ namespace gtasa::timing
 
     int frameCap() { return g_cap.load(std::memory_order_relaxed); }
 
+    void limitUnseenFrames()
+    {
+        static const bool on = sa_env::defaultOn("SA_IDLE_CAP") && !platform::windowHidden();
+        if (!on || !g_ram)
+            return;
+        enum { Seen, Menu, Minimised };
+        static int last = Seen;
+        const int now = platform::windowMinimized() ? Minimised
+                        : g_ram[addr::kMenuActive] && settings::value("display.vsync") != 1 ? Menu : Seen;
+        if (now == last)
+            return;
+        last = now;
+        g_idleFps.store(now == Minimised ? 60 : now == Menu ? std::max(60, static_cast<int>(std::lround(platform::displayRefreshHz()))) : 0,
+                        std::memory_order_relaxed);
+    }
+
     void install(PS2Runtime &runtime)
     {
         g_runtime = &runtime;
@@ -1182,6 +1202,7 @@ namespace gtasa::timing
         installPhysicsFixes(runtime);
         installSkyFixes(runtime);
         installIdleCamFix(runtime);
+        installEngineSoundFix(runtime);
         installScriptCamFix(runtime);
         installTimeCycleFix(runtime);
         g_appliedMilli.store(-2, std::memory_order_relaxed); // apply once now
@@ -1252,6 +1273,8 @@ namespace gtasa::timing
                 return reply(skyCommand(args.size() > 4 ? args.substr(4) : std::string()));
             if (args == "idlecam" || args.rfind("idlecam ", 0) == 0)
                 return reply(idleCamCommand(args.size() > 8 ? args.substr(8) : std::string()));
+            if (args == "engine" || args.rfind("engine ", 0) == 0)
+                return reply(engineSoundCommand(args.size() > 7 ? args.substr(7) : std::string()));
             if (args == "scriptcam" || args.rfind("scriptcam ", 0) == 0)
                 return reply(scriptCamCommand(args.size() > 10 ? args.substr(10) : std::string()));
             if (args == "timecyc" || args.rfind("timecyc ", 0) == 0)

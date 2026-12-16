@@ -596,7 +596,10 @@ namespace sa::hleworld
             float k[64] = {};
             const float *clipZW = vu1win::windowFromData(c.vuData, k).clipZW;
             // the output loops' cull: the strip triangle ending at vertex i gets ADC when the screen-space winding of (i-2, i-1, i) is
-            // positive for even i, negative for odd i (det of the homogeneous x, y, w rows = w0 w1 w2 * the screen area)
+            // positive for even i, negative for odd i (det of the homogeneous x, y, w rows = w0 w1 w2 * the screen area). The clip loop
+            // cuts at the near plane first, so every corner it looks at has w > 0: there the sign of det itself is the winding. Turned
+            // round for a corner behind the camera as well, walls and floors reaching past the camera went missing (issue #39, the
+            // Jefferson Motel)
             if (s_cullSign != 0)
             {
                 static thread_local std::vector<float> hv;
@@ -610,7 +613,7 @@ namespace sa::hleworld
                 {
                     const float *a = &hv[(i - 2) * 3], *bb = &hv[(i - 1) * 3], *cc = &hv[i * 3];
                     float det = vu1win::stripDet(a, bb, cc);
-                    if (a[2] * bb[2] * cc[2] < 0.0f)
+                    if (!b.clipLoop && a[2] * bb[2] * cc[2] < 0.0f)
                         det = -det;
                     bool culled = (i & 1u) == 0u ? (det > 0.0f) : (det < 0.0f);
                     if (s_cullSign < 0)

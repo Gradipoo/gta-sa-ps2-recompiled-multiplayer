@@ -16,6 +16,7 @@ namespace ui
     {
         Primary,   // the hot pink gradient: the one thing to do next
         Secondary, // a raised control
+        Second,    // beside a Primary and as tall: the other way to start (Multiplayer), in the dusk's plum
         Ghost,     // text until hovered
         Danger,
     };

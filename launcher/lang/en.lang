@@ -53,6 +53,7 @@ Accept USB debugging on the phone, then try again.
 Accept and download ({0} MB)	
 Accept the question on the phone, then look again.	
 Achievements	
+Achievements are off until you close the game.	
 Achievements: sign in again	
 Achievements: signed in as {0}	
 Active	
@@ -63,10 +64,14 @@ Add a language: choose its .gxt text file
 Add a language: choose the folder with its text file	
 Add one only if the problem is easier to see than describe.	
 Add the Clang tools	
+Add the game pack first	
 Add the language	
 Add your Apple ID in Xcode > Settings > Accounts, then check again.	
 Add your Apple ID in Xcode. With a free one, the app stops after 7 days.	
 Add your own .gxt translation to a spare slot. Pick the slot that has your accents.	
+Address and code are complete.	
+Address {0}, but no code. That works only if your friend plays without one.	
+Addresses change. Ask your friend for a new invite.	
 Adds a frame between two game frames. Needs macOS 26; best at 45 FPS or more.	
 After the install	
 All	
@@ -98,6 +103,7 @@ Another mod replaces all its files: {1}. To use this one, let it load later.
 Another pack	
 Another pack format	
 Another update may be running. Try again later, or use "Install in a terminal".	
+Another version than yours	
 Antivirus or cloud sync often causes this. Build again, or move the folder.	
 Anyone who wants to update while GitHub is blocked	
 Anything you want to remember about it	
@@ -106,8 +112,11 @@ Apple's Command Line Tools aren't installed
 Applies at the next start	
 Applies the next time the game starts.	
 Archives and folders put here are installed when the game starts, or press "{0}".	
+Are you both in the same Wi-Fi? Guest Wi-Fi often keeps devices apart.	
 As a .psu file	
 As a zip (the save folder)	
+Ask your friend for the join code. It is in the invite too.	
+Asking...	
 Audio	
 Author unknown	
 Automatic	
@@ -149,6 +158,7 @@ Build here
 Build here?	
 Build information	
 Build log	
+Build now	
 Build on this phone	
 Build the app	
 Build the app here, or use a ready-made APK.	
@@ -156,6 +166,7 @@ Build the app or use a ready-made APK.
 Build the game	
 Build the game again to add DLSS.	
 Build the game in Setup first, then come back.	
+Build the game once more?	
 Build the release APK	
 Build tools	
 Build with Vulkan	
@@ -212,6 +223,7 @@ Changing the data folder
 Check	
 Check again	
 Check all	
+Check connection	
 Check for updates	
 Check now	
 Check the cable and choose File transfer on the phone.	
@@ -245,12 +257,14 @@ Choose a disc image
 Choose a file...	
 Choose a folder...	
 Choose a game pack	
+Choose a game, or paste the invite	
 Choose a real iPhone or iPad for the app.	
 Choose a save, a .psu file, a zip or a memory card image	
 Choose a text file...	
 Choose another	
 Choose another Lossless.dll...	
 Choose another folder for the build.	
+Choose how many play	
 Choose one of the four slots.	
 Choose the .sapack file the launcher made on your computer.	
 Choose the APK file	
@@ -323,6 +337,7 @@ Copy address
 Copy disc to device	
 Copy folder path	
 Copy from a DVD drive	
+Copy invite	
 Copy log	
 Copy now	
 Copy path	
@@ -354,6 +369,7 @@ Couldn't go back: {0}
 Couldn't make the report.	
 Couldn't make the report. See the task log.	
 Couldn't make the report: {0}	
+Couldn't open the share menu. Copy the invite instead.	
 Couldn't open the share sheet. The report is still in its folder.	
 Couldn't reach the clipboard.	
 Couldn't read the pack	
@@ -448,6 +464,7 @@ Edit {0}
 Edited by you	
 Empty: the mod's own name	
 Enable all	
+Everybody needs the same version of the game.	
 Everything else	
 Everything is ready	
 Experimental. PC plugins (.asi, .dll) don't run.	
@@ -485,6 +502,7 @@ Files are missing from {0} ({1}). Update the folder or build the launcher again.
 Filters	
 Fingerprint {0}	
 Finish	
+Finish the setup first	
 First it downloads the build tools: about {0} MB from {1} (Termux, a free software project). Mobile data may cost money.	
 Folder	
 Folder above	
@@ -494,11 +512,14 @@ Follows your system (now light).
 For testers: the newest code, which may be unfinished.	
 Frame generation	
 Free	
+Free roam	
 Free some space (a build needs about 3 GB), then build again.	
 Free some space and try again.	
 Free some space on the computer or phone, then try again.	
 Free space	
 Free tools that build the game from your disc.	
+Friends can join a few seconds later.	
+Friends can join as soon as your save is loaded.	
 From the readme: {0}	
 From your languages folder	
 GPU driver	
@@ -518,6 +539,7 @@ Game pack build stopped
 Game pack built. Open the app.	
 Game pack imported	
 Game status and a problem report	
+Games in your network	
 Get DLSS files...	
 Get Git	
 Get the newest release by hand if GitHub is blocked.	
@@ -537,6 +559,7 @@ Gradle and the Android tools run on Java 17.
 Graphics, sound and controls are in the game's pause menu.	
 Graphics, sound and controls are in the game: press F2.	
 HD textures for the whole map.	
+Has to be made once more	
 Have the file? Install manually	
 Heads up	
 Help	
@@ -544,8 +567,10 @@ Hide
 Hide details	
 Hide the readme	
 Home folder	
+Host	
 How a smaller picture is scaled up.	
 How a smaller picture is scaled up. MetalFX temporal is sharpest.	
+How it works	
 I accept: install	
 IMPORT AND EXPORT	
 IN PROGRESS	
@@ -555,6 +580,7 @@ If downloads are blocked, you can save the files by hand.
 If frame rate drops, set Render resolution to 67 % in the game (F2 > Display).	
 If something fails, make a report from the Logs page.	
 If you stop halfway, the game can't read the disc until you copy it again.	
+If your device asks whether to allow the game in your network, say yes. Friends cannot join without it.	
 Import a PS2 or PC save	
 Import a save folder	
 Import from the imports folder	
@@ -627,8 +653,12 @@ Installing {0}
 Installing {0} mods	
 Installs the app and copies the game pack. Saves on the phone stay.	
 Interface	
+Invite copied. Send it to your friends.	
+Invites you sent before stop working	
+Is your friend in the game now, past the loading screen? On a phone it has to stay in front.	
 It can't be read. Download it again, or choose the unpacked folder.	
 It didn't end the usual way.	
+It does not answer any more	
 It does not look like this pack. It will be installed like any other mod.	
 It has logs and settings, no game files or saves. You send it yourself.	
 It is bigger than one install may be.	
@@ -656,6 +686,8 @@ Its scripts start when you pick them in the CLEO tab.
 Its scripts start when you play. Load a game to see if they work.	
 Java 17 (Eclipse Temurin JDK)	
 Java, the Android SDK and NDK are installed	
+Join	
+Join code	
 Joining the pieces into your game pack.	
 KEYS	
 Keep	
@@ -687,6 +719,7 @@ Libraries
 Light	
 Listing backups	
 Load order	
+Load your save	
 Loaded {0}. Your old settings are backed up.	
 Loading...	
 Loads later: it wins over the mods before it	
@@ -700,6 +733,7 @@ Look again
 Look for the phone	
 Look in Downloads	
 Looking for discs	
+Looking for games in your network...	
 Looking for iPhones and iPads	
 Looking for the phone	
 Looking for your signing key	
@@ -721,8 +755,10 @@ Made from your own disc. Nothing is uploaded.
 Made once from your disc. It takes a while. Never share it.	
 Make a report	
 Make it again	
+Make it now	
 Make it the default	
 Make the app and the game pack first, using the main button.	
+Make the game pack once more?	
 Make the pack	
 Make the pack on a computer (Mobile > Prepare game pack), copy the .sapack file here and choose it.	
 Make the report	
@@ -753,6 +789,7 @@ Mods (*.zip, *.7z, *.rar, *.dff, *.txd, *.ide, *.dat, *.cfg, *.ifp, *.col, *.lua
 Mods folder	
 Mods guide	
 Mods list	
+Mods stay on your computer and are not sent. Looks are fine. For scripts, maps and cars everybody should have the same ones.	
 More than one .gxt file in that folder: choose the file itself.	
 More than one device is connected	
 Motion blur, heat haze, glow and rain grain, as on the PS2.	
@@ -760,8 +797,10 @@ Move my data to the data folder
 Move the folder to a short path like C:\\Games\\SA.	
 Moves the mod to mods-removed. Nothing is deleted.	
 Moving {0}	
+Multiplayer	
 My own	
 My saves (memory card)	
+My story save	
 NEEDS AN UPDATE	
 NEEDS SCRIPT ACCESS	
 NEW	
@@ -789,6 +828,7 @@ Needs an update
 Needs installing	
 Needs the Vulkan renderer	
 Needs {0} of memory.	
+New code	
 New in {0}	
 New profile	
 Newest first. Everything stays on this computer.	
@@ -806,12 +846,15 @@ No USB? Copy both files to the phone and import the pack in the app.
 No Vulkan driver was found on this PC. The game starts with Direct3D 11.	
 No account?	
 No achievements to show.	
+No address yet. It looks like 192.168.1.20, with the code after it.	
+No answer from your friend's game.	
 No backups yet	
 No blur, haze, glow or grain. Sharper textures and a longer view.	
 No boot logs yet. Each game start writes one.	
 No conflicts. None of your mods replace the same file.	
 No crash, freeze or bug capture is saved.	
 No default profile	
+No device has your friend's address in this network now.	
 No disc image yet	
 No end recorded	
 No extra lights at night.	
@@ -825,6 +868,7 @@ No memory card yet
 No mod matches your search.	
 No mods yet. Drop a .zip / .7z / .rar here or press Install files.	
 No mods yet. Press Install files and choose a .zip.	
+No network found. Connect to one and the invite appears here.	
 No password prompt could be shown	
 No phone found. Connect it by USB with USB debugging on.	
 No phone found. Connect it with a cable.	
@@ -845,6 +889,7 @@ None found. Connect it with a cable.
 None of its files fit this game. It is for a PC plug-in or another game.	
 None yet	
 None yet.	
+None yet. The host's game has to be running, in the same Wi-Fi. Guest Wi-Fi and firewalls can hide it.	
 None yet: save the mods that are on now as a profile.	
 None. A mod's keys are changed in the game: F5 > Mods > {0} > Keys.	
 Not a game pack	
@@ -920,6 +965,7 @@ Only for the Vulkan renderer on Windows
 Only for the iPhone / iPad app	
 Only if you choose Vulkan as the renderer (Settings > Graphics). Direct3D 11 does not need it.	
 Only needed if this computer doesn't have it.	
+Only what changed is built. Until then you can play the old one.	
 Only {0} GB is free here and the build needs about 2.5 GB, so it will probably stop. Free some space first.	
 Only {0} MB free: saving may fail.	
 Only {0} MB of memory is free, so the build will run one compile at a time and take much longer. Closing other apps helps.	
@@ -930,6 +976,7 @@ Open
 Open Achievements	
 Open NVIDIA's licence	
 Open Setup	
+Open Windows' firewall page	
 Open Xcode and accept its licence, then try again.	
 Open folder	
 Open in Explorer	
@@ -950,6 +997,7 @@ Open the log to see why. Nothing was changed on an existing key.
 Open the mod's page	
 Open the page on the phone, install the newest .apk and choose Update. Your data stays.	
 Open the release page	
+Open the settings	
 Open these logs	
 Opening the app on the phone	
 Opening the game on the device	
@@ -961,7 +1009,9 @@ Or a new category
 Or click to choose it, or copy it from a DVD.	
 Or click to choose it.	
 Or drop it on this window.	
+Or type the address and the code.	
 Other	
+Over the internet: the same VPN for all, such as Tailscale.	
 Overview	
 PARTLY	
 PC memory	
@@ -978,6 +1028,7 @@ Packages the build needs are missing
 Parts that are off	
 Parts to look at	
 Password	
+Paste invite	
 Path copied	
 Pause	
 Paused by you. Nothing is lost.	
@@ -994,6 +1045,8 @@ Photos {0}
 Pick another drive if space is tight.	
 Picture shape, resolution and frame rate stay the same.	
 Play	
+Play anyway	
+Play with up to three friends	
 Played {0}	
 Player, vehicles, teleport, mods and more (also Insert; can be turned off in F2)	
 Playing  ·  {0}	
@@ -1041,6 +1094,10 @@ RECORDINGS
 RENDERER	
 REPLACED	
 REPORT A PROBLEM	
+Reached, but the game asks for a join code. Ask your friend for the whole invite.	
+Reached, but the game is full.	
+Reached, but your friend has another version. You both need the same one.	
+Reached, {0} ms. You can join.	
 Read NVIDIA's DLSS licence	
 Read Streamline's licence	
 Read the licence	
@@ -1142,6 +1199,7 @@ Scripts / CLEO
 Search again	
 Search mods	
 See Settings > Device.	
+Send your friends the invite	
 Set up the Android tools	
 Set up the Android tools (about {0} MB)	
 Set up the Android tools and accept the licences.	
@@ -1150,12 +1208,14 @@ Set up the Android tools on the Mobile page.
 Setting up the Android tools	
 Setting up the build failed	
 Settings	
+Settings > Privacy & Security > Local Network: switch this app on.	
 Setup	
 Several devices are connected. Choose one.	
 Shader compiler	
 Share	
 Share it by itself, next to the report	
 Share your APK	
+Share...	
 Shots {0}	
 Show	
 Show details	
@@ -1190,13 +1250,19 @@ Slower to build, best for playing.
 Some files are dated in the future	
 Some of the Android tools are missing	
 Something changed since the last start. Start the game to see if it works.	
+Something on this device stops the game from sending, such as a firewall or a security app.	
 Something went wrong	
 Source folder	
 Source libraries	
 Standard	
+Start	
 Start again	
+Start and host	
+Start and join	
 Start building	
 Start the game	
+Start without mods	
+Start, then load your save	
 Started. If it doesn't open, trust your Apple ID in Settings > General > VPN & Device Management.	
 Starting	
 Starting...	
@@ -1214,6 +1280,7 @@ Stopped. Start again to pick up where you left off.
 Stopped. What was half installed is removed; your other mods are as they were.	
 Stopping...	
 Story, no HD	
+Straight into San Andreas with the whole map open. No save needed, no missions. It has its own saves.	
 Streets and buildings only (2021 version).	
 Streets and buildings show in HD.	
 Summary copied: version, system, last run. No names.	
@@ -1234,6 +1301,7 @@ THE PHONE
 THE REPORT	
 Tags	
 Tags (a comma between them)	
+Tailscale or another VPN has to be on for both.	
 Taken care of	
 Takes {0} and {1} to spare. Only {2} is free.	
 Takes {0}. Free: {1}.	
@@ -1266,6 +1334,7 @@ The C++ compiler for the Windows game.
 The Command Line Tools didn't install	
 The Interaction Menu works (backslash key or D-pad down). RadarZoom, Reload Mod, Amazing Screenshot and the tram scripts do not.	
 The USA disc is English only. For other languages, add your own text file.	
+The VPN on this device can be in the way. Switch it off and try again.	
 The address is copied.	
 The app	
 The app and the pack are from the same version.	
@@ -1323,6 +1392,7 @@ The game didn't start.
 The game found no disc image. Choose your disc again.	
 The game froze (report {0})	
 The game has not loaded this mod yet. Start the game to see if it works.	
+The game has to be built once more: {0}.	
 The game hasn't saved anything yet. Play and save first.	
 The game is built again there. Settings and disc come along.	
 The game is running	
@@ -1332,6 +1402,7 @@ The game is running. Changes apply the next time it starts.
 The game may be very slow on this phone	
 The game needs a newer processor (SSE4.2 or Apple Silicon).	
 The game pack	
+The game pack has to be made once more: {0}.	
 The game pack is ready. Press Play.	
 The game starts with DLSS.	
 The game stopped on an instruction this phone's processor doesn't have. Update the app and try again. If it stops the same way, make a report from the Logs page.	
@@ -1411,6 +1482,7 @@ There are only PC plug-ins in it. They can't run here.
 There is already a profile with that name.	
 There is no game pack yet	
 There is no game pack yet.	
+There is no invite in what you copied. Copy your friend's whole message and try again.	
 There is no release APK yet: build it first.	
 There is nothing to put here on this device.	
 There is only a readme or pictures in it.	
@@ -1429,7 +1501,10 @@ This computer may not use the phone
 This copy came from a download: the first update installs the newest main.	
 This copy can't be updated from here	
 This device can't start the game from here yet.	
+This device does not let the game use the local network.	
+This device has no network.	
 This device has {0}.	
+This device only has mobile data. Join your friend's Wi-Fi, or use the same VPN.	
 This disc is {0} ({1}). You need the PS2 USA version, v1.03.	
 This file can't be deleted from here.	
 This file isn't in the app's folder, so delete it yourself.	
@@ -1500,8 +1575,10 @@ Unpacking
 Unpacking those programs.	
 Unplug the phone, plug it in again and retry.	
 Unplug the phone, unlock it and plug it in again.	
+Until then you can play with the old one.	
 Unzip it here and keep the folder it makes.	
 Unzip it here. Then download https://github.com/bylaws/linkernsbypass/archive/aa3975893d83ef1bc84c321ec60c65fbf1287887.zip and put its contents in lib/linkernsbypass inside the new folder.	
+Up to 4 people. Your game is the host: when you close it, the session ends.	
 Update	
 Update Visual Studio	
 Update available: {0}	
@@ -1562,7 +1639,10 @@ What is sent, and only to retroachievements.org: your user name and password onc
 What the keys do in the game	
 What your save uses (Menu > Language)	
 Where the game goes	
+Windows' firewall blocks the game, so friends cannot reach you. Find the game in the list there and tick it for private and public networks.	
+Windows, Mac and iPhone ask the host once whether to allow the game. It needs a yes.	
 Wins over {0}	
+With a VPN or from another network: paste your friend's invite.	
 Works	
 Works in part	
 Works; a newer pack is available	
@@ -1591,9 +1671,12 @@ You choose it in the app, on the device
 You have changes in this git folder. Commit them or update with git yourself.	
 You have {0}. Updating rebuilds the launcher. Your disc, saves, mods and settings stay.	
 You haven't accepted Xcode's licence yet	
+You join your friend automatically.	
 You may need to trust your certificate on the device. The last step shows how.	
 You need a Mac with Xcode to build for iOS	
 You need the .iso	
+You play in your own save. Missions wait until you leave the others.	
+You seem to be in another network than your friend.	
 You're up to date	
 Your Apple ID	
 Your Mac	
@@ -1608,6 +1691,10 @@ Your disc has it: never replaced
 Your disc has this language itself: it is never replaced.	
 Your disc stays on the phone. About 15 minutes on the fastest phones, an hour or more on older ones: keep the charger in.	
 Your disc's code is compiled into {0}.	
+Your friend has version {0}, you have {1}. You both need the same one.	
+Your friend's Windows, Mac or iPhone asks once whether to allow the game. It needs a yes.	
+Your friend's address is in a VPN such as Tailscale, and none is on here.	
+Your friend's device answers, but no game is open to others there.	
 Your game and settings are inside the source folder. Copy them to the data folder? Nothing is deleted.	
 Your game code is out of date. Prepare the game pack again.	
 Your game pack has to be made again after this update. That takes hours.	
@@ -1643,6 +1730,7 @@ elfio Release_3.12
 fmt 12.1.0	
 found automatically	
 freetype VER-2-13-3 (Android source)	
+full	
 git couldn't update this copy	
 glen-park, night	
 glslang is built at the first Android build	
@@ -1686,12 +1774,15 @@ taking longer than last time
 the PC game's own files	
 the PC mod loader's own files	
 the build tools are missing	
+this version fixes a fault in the game's code	
+this version fixes a freeze at the casino doors	
 toml11 v4.4.0	
 too big to install by itself: press "{0}"	
 under a minute	
 unknown	
 volk vulkan-sdk-1.4.350.1	
 waiting	
+with a code	
 with your memory card	
 with {0}: {1}	
 your choice	
@@ -1738,6 +1829,7 @@ zlib v1.3.1 (Android source)
 {0} of {1} functions built	
 {0} of {1} needed files are in place	
 {0} of {1} on	
+{0} of {1} players	
 {0} of {1} ready	
 {0} of {1} steps	
 {0} of {1} unlocked, {2} of {3} points, casual	
@@ -1774,3 +1866,8 @@ zlib v1.3.1 (Android source)
 {0}h {1}m	
 {0}m {1}s	
 {0}s	
+Delete this save?	
+This can't be undone.	
+QUICK SAVES AND AUTOSAVES	
+Autosave	
+Quick save	

@@ -1657,6 +1657,20 @@ namespace gtasa::trainer
             const uint32_t ped = playerPed();
             return ped ? static_cast<int>(rd16(ped + 0x22)) : -1;
         }
+        // CJ's clothes, fat or muscles changed while another skin is worn: the game would build CJ into that skin's model, which stays a
+        // body lying in the air until the game is started again. Left out; going back to CJ builds him with whatever he wears by then.
+        // SA_TRAINER_SKIN_CLOTHES=0: as the game does it.
+        PS2Runtime::RecompiledFunction g_origRebuildPlayer = nullptr;
+        PS2_GUEST_CC void rebuildPlayerHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t ped = getRegU32(ctx, 4);
+            if (ctx->pc == addr::byfile::rwcheck::kFnRebuildPlayer && ped && ped == playerPed() && itemName(lists::peds(), rd16(ped + 0x22)) && rd16(ped + 0x22) != 0)
+            {
+                ctx->pc = getRegU32(ctx, 31);
+                return;
+            }
+            g_origRebuildPlayer(rdram, ctx, runtime);
+        }
         void changeSkin(int model, ps2control::Reply reply = nullptr)
         {
             using gtasa::script::Arg;
@@ -1988,6 +2002,8 @@ namespace gtasa::trainer
         if (!sa_hook::tryReplace(runtime, addr::kFnFrontendAudioEvent, &frontendHook, g_origFrontend))
             std::fprintf(stderr, "[sa-trainer] cannot hook the frontend audio event; trainer beep off\n");
         sa_hook::tryReplace(runtime, addr::kFnFrontendAudioThunk, &frontendThunkHook, g_origFrontendThunk);
+        if (sa_env::defaultOn("SA_TRAINER_SKIN_CLOTHES"))
+            sa_hook::replace(runtime, addr::byfile::rwcheck::kFnRebuildPlayer, &rebuildPlayerHook, g_origRebuildPlayer, "trainer");
         if (sa_env::defaultOn("SA_TRAINER_GOD_KILLS") && (!sa_hook::tryReplace(runtime, addr::kFnDeathEventResponse, &deathResponseHook, g_origDeathResponse) ||
                                                           !sa_hook::tryReplace(runtime, addr::kFnEventGroupAdd, &eventAddHook, g_origEventAdd)))
             std::fprintf(stderr, "[sa-trainer] cannot hook the death response / event add; god mode does not stop vehicle-explosion and script kills\n");
@@ -2410,6 +2426,7 @@ namespace gtasa::trainer
     void showToast(const std::string &text, float seconds) { toast(text, true, seconds); }
     int modelOfWeapon(int type) { return weaponModel(type); }
     bool playerReady() { return g_installed && playerPed() != 0; }
+    bool missionReplay() { return quest::active(); }
     bool playFrontendSound(int event)
     {
         if (!g_installed || !g_origFrontend || playerPed() == 0)

@@ -54,11 +54,12 @@
 namespace sa_net
 {
     constexpr uint32_t kMagic = 0x746E4153u; // "SAnt"
-    constexpr uint16_t kProtocol = 4;
+    constexpr uint16_t kProtocol = 7;
     constexpr int kMaxPlayers = 4; // player 0 is the host
-    constexpr size_t kHeaderBytes = 12, kHelloBytes = 64, kStateBytes = kHeaderBytes + 64;
+    constexpr size_t kHeaderBytes = 12, kHelloBytes = 64, kStateBytes = kHeaderBytes + 67;
     constexpr size_t kNameBytes = 16;
     constexpr int kMaxEventValues = 16;
+    constexpr uint32_t kAnyOrderBelow = 256; // events with a lower number are the game's own: they do not wait for a lost one before them
     constexpr uint8_t kToAll = 255;
     constexpr uint16_t kDefaultPort = 7777; // the host takes the first free one of kPorts from here; a Look asks all of them
     constexpr int kPorts = 4;
@@ -79,6 +80,7 @@ namespace sa_net
         uint8_t area = 0;       // the interior (0: outside); two players see each other only in the same one
         uint8_t weapon = 0;     // the game's weapon type, 0..46 (0: fist)
         uint8_t health = 0, armour = 0;
+        uint16_t skin = 0;      // who the player plays: a person's model of the disc (0: CJ)
         float pos[3] = {};      // metres
         float vel[3] = {};      // metres per second
         float heading = 0;      // radians, -pi..pi, 0 = north
@@ -88,6 +90,8 @@ namespace sa_net
         uint8_t colour[2] = {};
         uint8_t seat = 0;       // 0 = driver, 1..8: a passenger in the car of player `ride`; pos, model ... are that car's then
         uint8_t ride = 0;       // meaningful with seat > 0 only
+        uint8_t radio = 0;      // a driver's: the station, 1 to 11, kRadioOff; 0: nothing to share
+        uint8_t taken = 0;      // a driver's: bit n = the game's own people sit in passenger seat n + 1
         float aim[2] = {};      // where it points a weapon: radians, 0 = north, and up
         float quat[4] = {0, 0, 0, 1}; // x, y, z, w; length 1
     };
@@ -115,7 +119,7 @@ namespace sa_net
     };
     constexpr uint8_t kLastWeather = 22;
     // what the host has chosen for everybody
-    enum Rules : uint8_t { NoTrainer = 1, PlayersHurt = 2, AllRules = 3 };
+    enum Rules : uint8_t { NoTrainer = 1, PlayersHurt = 2, WholeMap = 4, AllRules = 7 };
 
     // A car or person of the game's own around the player who looks after it (src/game/sa_net_crowd.h)
     struct CrowdOne
@@ -165,6 +169,7 @@ namespace sa_net
     constexpr float kMaxXY = 20000.0f, kMinZ = -1000.0f, kMaxZ = 5000.0f, kMaxSpeed = 400.0f, kPi = 3.14159265f;
     constexpr uint16_t kFirstVehicle = 400, kLastVehicle = 611;
     constexpr uint8_t kLastWeapon = 46;
+    constexpr uint8_t kRadioOff = 12;
 
     // the datagram length of a type; 0: no such type
     inline size_t messageBytes(Type t)
@@ -241,7 +246,7 @@ namespace sa_net
     // every field of a State that the game may act on is in its range
     inline bool validState(const PlayerState &s)
     {
-        if (s.id >= kMaxPlayers || (s.flags & ~PlayerState::AllFlags) || s.weapon > kLastWeapon || !inRange(s.heading, -3.2f, 3.2f))
+        if (s.id >= kMaxPlayers || (s.flags & ~PlayerState::AllFlags) || s.weapon > kLastWeapon || s.radio > kRadioOff || s.skin >= kFirstVehicle || !inRange(s.heading, -3.2f, 3.2f))
             return false;
         if (!inRange(s.pos[0], -kMaxXY, kMaxXY) || !inRange(s.pos[1], -kMaxXY, kMaxXY) || !inRange(s.pos[2], kMinZ, kMaxZ))
             return false;
@@ -293,7 +298,7 @@ namespace sa_net
             for (int i = 0; i < 4; ++i)
                 q[i] = static_cast<float>(static_cast<int16_t>(sa_util::le16(p + 2 * i))) / 32767.0f;
         }
-        // the 64 bytes of a State after the header
+        // the 67 bytes of a State after the header
         inline void encodeState(std::vector<uint8_t> &o, const PlayerState &s)
         {
             o.push_back(s.id), o.push_back(s.area), o.push_back(s.weapon), o.push_back(s.seat);
@@ -309,10 +314,12 @@ namespace sa_net
             sa_util::putLe16(o, s.model);
             sa_util::putLe16(o, s.carHealth);
             o.push_back(s.colour[0]), o.push_back(s.colour[1]);
-            o.push_back(s.ride), o.push_back(0);
+            o.push_back(s.ride), o.push_back(s.radio);
             putQuat(o, s.quat); // 16 bits each: 32767 = 1.0
             for (float a : s.aim) // 10000 = 1 radian
                 sa_util::putLe16(o, static_cast<uint16_t>(static_cast<int16_t>(std::lround(std::fmax(-3.2f, std::fmin(3.2f, a)) * 10000.0f))));
+            sa_util::putLe16(o, s.skin);
+            o.push_back(s.taken);
         }
         inline void decodeState(const uint8_t *p, PlayerState &s)
         {
@@ -323,10 +330,11 @@ namespace sa_net
                 s.pos[i] = leF32(p + 16 + 4 * i), s.vel[i] = leF32(p + 28 + 4 * i);
             s.heading = leF32(p + 40);
             s.model = sa_util::le16(p + 44), s.carHealth = sa_util::le16(p + 46);
-            s.colour[0] = p[48], s.colour[1] = p[49], s.ride = p[50];
+            s.colour[0] = p[48], s.colour[1] = p[49], s.ride = p[50], s.radio = p[51];
             for (int i = 0; i < 2; ++i)
                 s.aim[i] = static_cast<float>(static_cast<int16_t>(sa_util::le16(p + 60 + 2 * i))) / 10000.0f;
             getQuat(p + 52, s.quat);
+            s.skin = sa_util::le16(p + 64), s.taken = p[66];
         }
         // a Crowd after the header: u8 from, u8 count, u16 0, u32 time, then for each: u16 id, u8 flags, u8 0, u16 model, u16 driver,
         // u8 colours[2], u16 health, f32 pos[3], i16 vel[3] (50 = 1 m/s), i16 quat[4]

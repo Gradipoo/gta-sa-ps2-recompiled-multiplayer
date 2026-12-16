@@ -90,6 +90,8 @@ def main():
         sys.exit(0 if tc.check_linux_deps(env) else 1)
     if a.install_deps:
         sys.exit(install_deps(env))
+    import source_times
+    source_times.date_files()  # an updated source: what changed is compiled, the rest not
     if a.launcher:  # its own CMake project: no generated code, no disc
         if a.bundle_source:
             os.environ["SA_NEUTRAL_ICON"] = "1"  # tools/make_icon.py: a package to hand on carries nothing from the disc
@@ -166,7 +168,8 @@ def write_build_info(iso, game="sa", gen=None):
     import recompile
     gen = gen or recompile.generated_root(game)
     stamp = recompile.read_stamp(gen) or {}
-    info = {"source": tc.source_version(), "inputs_hash": tc.game_inputs_hash(), "generated_inputs": stamp.get("inputs", ""), "opt": built_opt(),
+    info = {"source": tc.source_version(), "inputs_hash": tc.game_inputs_hash(), "generated_inputs": stamp.get("inputs", ""),
+            "generated_revision": int(stamp.get("revision") or 0), "opt": built_opt(),
             "cpu": tc.cached_value(tc.BUILD_DIR, "PS2X_CPU") or "AVX2", "iso": iso or "", "time": int(time.time()),
             "game": game, "generated": gen}
     # [sa] what the launcher's Graphics block offers (launcher/model/graphics.h): the Vulkan renderer next to D3D11 and
@@ -252,6 +255,13 @@ def build_launcher(env, verbose):
 NEVER_IN_BUNDLE = (".iso", ".bin", ".cue", ".chd", ".cso", ".elf", ".img", ".mcd", ".ps2")
 
 
+def not_needed(rel):
+    """Whether a file of the source is left out of a package that builds the game (bundle_source, tools/package_appimage.py): the tests
+    and the example mods, which carry game-like file names. Not the one example that is part of the game."""
+    low = rel.lower()
+    return low.startswith(("examples/", "tests/")) and not low.startswith(tc.RACES_SOURCE + "/")
+
+
 def source_files():
     """The files of this source: git's list when this is a clone (nothing ignored can come along: no disc, no
     generated code, no build output), else the tree without build*/ generated*/ .git and what a package adds
@@ -313,7 +323,7 @@ def bundle_source(docs=True):
     count = size = 0
     for rel in source_files():
         low = rel.lower()
-        if low.startswith(("examples/", "tests/")):  # not needed to build; example mods carry game-like file names
+        if not_needed(rel):
             continue
         # private to the development checkout: the same folders the public tree leaves out
         if low.startswith(("internal/", ".claude/", "docs/media/", "docs/trailer/", "tools/trailer/")) or                 rel == "docs/HELPERS.md":

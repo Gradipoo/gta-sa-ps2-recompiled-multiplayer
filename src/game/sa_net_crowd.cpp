@@ -2,7 +2,6 @@
 #include "game/sa_net_crowd.h"
 
 #include "game/sa_net_world.h"
-#include "game/sa_trainer_lists.h"
 #include "net/interp.h"
 #include "util/strfmt.h"
 
@@ -26,13 +25,13 @@ namespace gtasa::net::crowd
         constexpr float kShareWithin = 80.0f, kShareUntil = 110.0f; // metres between players who have one traffic
         constexpr float kTellWithin = 170.0f, kShowWithin = 180.0f; // of a car or person from another player / from this one
         constexpr size_t kTellMost = 2 * sa_net::kCrowdMax;
-        constexpr double kTellEveryMs = 66.0, kForgetMs = 1000.0, kDelayMs = 170.0;
+        constexpr double kTellEveryMs = 66.0, kForgetMs = 1000.0;
         constexpr int kMakingMost = 3; // at once
 
         // a car or person of another game
         struct Copy
         {
-            sa_net::Interpolator way{kDelayMs};
+            sa_net::Interpolator way;
             CrowdOne is; // the newest
             double heard = 0, nextTry = 0, nextHurt = 0, deadAt = 0;
             uint32_t seq = 0;
@@ -40,6 +39,7 @@ namespace gtasa::net::crowd
             bool busy = false, made = false, dead = false;
             float written = 0, owed = 0; // the health given to it, and what it lost here since the last event
             Gait gait;
+            touch::Soft soft;
         };
         std::unordered_map<uint32_t, Copy> g_copies;     // by owner << 16 | the owner's number
         std::unordered_map<uint32_t, double> g_gone;     // taken over here: until when the owner's old news of it are ignored
@@ -65,19 +65,6 @@ namespace gtasa::net::crowd
         size_t g_told = 0;
         double g_nextTell = 0;
         std::atomic<bool> g_makesOwn{true};
-
-        bool knownPerson(int model)
-        {
-            static const std::vector<bool> known = [] {
-                std::vector<bool> k(sa_net::kFirstVehicle);
-                for (const auto &i : trainer::lists::peds())
-                    if (i.id > 0 && i.id < sa_net::kFirstVehicle)
-                        k[static_cast<size_t>(i.id)] = true;
-                return k;
-            }();
-            return model > 0 && model < sa_net::kFirstVehicle && known[static_cast<size_t>(model)];
-        }
-        float metresApart(const float x[3], const float y[3]) { return std::hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); }
 
         // ---- who fills the streets ----
         void chooseOwner(const Around &at)
@@ -115,8 +102,11 @@ namespace gtasa::net::crowd
         }
         void describeState(CrowdOne &e, uint32_t entity, float health)
         {
-            e.health = static_cast<uint16_t>(std::clamp(health, 0.0f, 2000.0f));
-            if (!(health > 0.0f))
+            // a car without health burns for some seconds before it blows up: the copies wait for that
+            const uint8_t kind = sa_guest::rd8(entity + n::kEntType);
+            const bool isCar = (kind & n::kEntTypeMask) == n::kEntVehicle, dead = isCar ? (kind & n::kEntStateMask) == n::kEntWrecked : !(health > 0.0f);
+            e.health = static_cast<uint16_t>(std::clamp(health, isCar && !dead ? 1.0f : 0.0f, 2000.0f));
+            if (dead)
                 e.flags |= CrowdOne::Dead;
             readVec(entity + n::kMoveSpeed, e.vel);
             for (float &v : e.vel)
@@ -210,13 +200,25 @@ namespace gtasa::net::crowd
             entityPosition(entity, pos);
             if (!entity || entity == me || metresApart(pos, at.others[e.from].pos) > 2 * kTellWithin)
                 return;
-            if (e.id == kEventHurt && e.count == 2 && e.value[1] <= 2000)
+            if (touch::Push push; e.id == kEventPush)
+            {
+                if (isCar && touch::readPush(e, push) && touch::give(entity, push, false, at.now))
+                    at.passing[e.from].until = at.now + kPassMs;
+            }
+            else if (e.id == kEventHurt && e.count == 2 && e.value[1] <= kCarGone)
             {
                 const float lost = static_cast<float>(e.value[1]);
-                if (isCar)
-                    wrf(entity + n::kVehHealth, std::fmax(0.0f, rdf(entity + n::kVehHealth) - lost));
-                else if (const float now = rdf(entity + n::kPedHealth); now > 0.0f)
-                    run(kCharHealth, {i(handle), i(static_cast<int32_t>(std::fmax(0.0f, now - lost)))});
+                const float had = rdf(entity + (isCar ? n::kVehHealth : n::kPedHealth));
+                if (!(had > 0.0f))
+                    return;
+                if (isCar && e.value[1] >= kCarGone)
+                    run(kExplodeCar, {i(handle)});
+                else if (isCar) // not to 0, which says "blown up": it burns first, and the copies blow up when it does
+                    wrf(entity + n::kVehHealth, std::fmax(1.0f, had - lost));
+                else if (had - lost >= 1.0f)
+                    run(kCharHealth, {i(handle), i(static_cast<int32_t>(had - lost))});
+                else
+                    killPerson(handle);
             }
             else if (e.id == kEventTaken && isCar && !(rd32(me + n::kPedFlags) & n::kPedInVehicle && rd32(me + n::kPedVehicle) == entity))
             {
@@ -304,7 +306,7 @@ namespace gtasa::net::crowd
             });
         }
         // its owner sits in it: the car that player is shown in is this one
-        bool drivenByOwner(uint32_t key, const Copy &c, const Around &at)
+        bool drivenByOwner(uint32_t key, Copy &c, const Around &at)
         {
             PlayerState s;
             const size_t k = 2 * (key >> 16) + 1;
@@ -335,13 +337,13 @@ namespace gtasa::net::crowd
             const uint32_t healthAt = entity + (isCar ? n::kVehHealth : n::kPedHealth);
             const float health = rdf(healthAt);
             if (c.written > 0 && !c.dead && health < c.written - 0.5f) // hurt here: the owner decides what comes of it
-                c.owed += c.written - std::fmax(0.0f, health);
+                c.owed += isCar && !(health > 0.0f) ? static_cast<float>(kCarGone) : c.written - std::fmax(0.0f, health); // blown up here at once
             if (c.owed >= 1.0f && at.now >= c.nextHurt)
             {
                 c.nextHurt = at.now + 200.0;
                 ModEvent e;
                 e.to = static_cast<uint8_t>(key >> 16), e.id = kEventHurt, e.count = 2, e.whole = 3;
-                e.value[0] = key & 0xFFFFu, e.value[1] = static_cast<uint32_t>(std::fmin(2000.0f, c.owed));
+                e.value[0] = key & 0xFFFFu, e.value[1] = static_cast<uint32_t>(std::fmin(static_cast<float>(kCarGone), c.owed));
                 out.push_back(e);
                 c.owed = 0;
             }
@@ -353,7 +355,7 @@ namespace gtasa::net::crowd
                     if (isCar)
                         run(kExplodeCar, {i(c.car)});
                     else if (health > 0.0f)
-                        run(kCharHealth, {i(c.ped), i(0)});
+                        killPerson(c.ped);
                 }
                 else if (!dead && at.now - c.deadAt > 3000.0)
                     takeOut(c); // its owner says it lives
@@ -361,14 +363,23 @@ namespace gtasa::net::crowd
             }
             c.written = isCar ? std::fmax(kCarHealthFloor, c.is.health) : std::fmax(1.0f, c.is.health);
             wrf(healthAt, c.written);
+            touch::Push push;
+            bool told = false;
+            const uint8_t owner = static_cast<uint8_t>(key >> 16);
+            const bool loose = touch::guide(c.soft, entity, s, at.now, at.answerMs[owner] + c.way.delay() + kTellEveryMs + 50.0, !isCar, push, told);
+            if (told && isCar)
+                out.push_back(touch::message(owner, key & 0xFFFFu, push));
             if (isCar)
             {
-                placeCar(entity, s.pos, s.vel, s.quat);
+                if (!loose)
+                    placeCar(entity, s.pos, s.vel, s.quat), touch::wasPlaced(c.soft, entity);
                 return seatDriver(key, c, at.now);
             }
+            if (loose)
+                return;
             const float heading = 2.0f * std::atan2(s.quat[2], s.quat[3]);
             turnPerson(entity, sa_net::Interpolator::wrapAngle(heading));
-            placeEntity(entity, s.pos, s.vel);
+            placeEntity(entity, s.pos, s.vel), touch::wasPlaced(c.soft, entity);
             c.gait.fit(c.ped, s.pos, s.vel, at.now);
         }
 
@@ -478,6 +489,29 @@ namespace gtasa::net::crowd
 
     bool makesOwn() { return g_makesOwn.load(std::memory_order_relaxed); }
     bool copiesLeft() { return !g_copies.empty() || !g_adopted.empty(); }
+    bool sharedName(uint32_t entity, int own, uint32_t &which)
+    {
+        for (const auto &[key, c] : g_copies)
+            if (c.made && entity == (c.is.flags & CrowdOne::Car ? carOf(c.car) : pedOf(c.ped)))
+                return which = key, true;
+        const int32_t car = scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, entity), ped = car ? 0 : scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, entity);
+        if ((!car && !ped) || g_foreignCars.count(car) || g_foreignPeds.count(ped))
+            return false;
+        which = static_cast<uint32_t>(own) << 16 | numberFor(static_cast<uint32_t>(car ? car : ped) | (car ? kCarBit : 0));
+        return true;
+    }
+    uint32_t entityNamed(uint32_t which, int own)
+    {
+        if (static_cast<int>(which >> 16) != own)
+        {
+            const auto it = g_copies.find(which);
+            return it == g_copies.end() || !it->second.made ? 0 : it->second.is.flags & CrowdOne::Car ? carOf(it->second.car) : pedOf(it->second.ped);
+        }
+        for (const auto &[key, m] : g_mine)
+            if (m.id == (which & 0xFFFFu))
+                return key & kCarBit ? carOf(static_cast<int32_t>(key & ~kCarBit)) : pedOf(static_cast<int32_t>(key));
+        return 0;
+    }
     void worldGone()
     {
         ++g_world;

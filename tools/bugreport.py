@@ -113,7 +113,7 @@ def iso_paths_from(text):
 def allowed(path):
     """False for anything that must never be in a report (disc, programs, saves, caches)."""
     parts = {p.lower() for p in re.split(r"[\\/]", path)}
-    if parts & NEVER_DIRS:
+    if parts & NEVER_DIRS or any(p.startswith("mc0_") for p in parts):  # mc0_*: free roam's card, a mod script's
         return False
     return os.path.splitext(path)[1].lower() not in NEVER_EXT
 

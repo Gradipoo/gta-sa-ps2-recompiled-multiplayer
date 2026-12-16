@@ -5,6 +5,7 @@
 #include "game/sa_hotreload_kinds.h"
 #include "game/sa_limits.h"
 #include "game/sa_mods.h"
+#include "game/sa_overlay_swap.h"
 #include "game/sa_overlays.h"
 #include "game/sa_trainer.h"
 #include "runtime/ps2_control.h"
@@ -34,82 +35,9 @@ namespace gtasa::hotreload
         using sa_str::fmt;
         using Clock = std::chrono::steady_clock;
 
-        // ---- the overlay laid over its place for one call ----
-        struct Swap
-        {
-            std::vector<uint8_t> saved;   // [kOverlayBase, kOverlayEnd) as it was
-            std::string overlayName;      // the overlay the game had active ("" none)
-            bool in = false;
-        };
-        std::vector<uint8_t> g_initNm; // INIT.NM as on the disc
-        Swap g_swap;
+        OverlaySwap g_swap; // INIT.NM laid over its place for one call
         Clock::time_point g_swapAt;
         bool g_inFlight = false;
-
-        bool loadInitNm(std::string &why)
-        {
-            if (!g_initNm.empty())
-                return true;
-            auto *mods = gtasa::mods::current();
-            if (!mods || !mods->discLooseFile("INIT.NM", g_initNm) || g_initNm.size() < 0x100)
-            {
-                g_initNm.clear();
-                why = "INIT.NM could not be read from the disc";
-                return false;
-            }
-            uint32_t base = 0, tsz = 0, dsz = 0, bsz = 0;
-            std::memcpy(&base, g_initNm.data() + 8, 4);
-            std::memcpy(&tsz, g_initNm.data() + 12, 4);
-            std::memcpy(&dsz, g_initNm.data() + 16, 4);
-            std::memcpy(&bsz, g_initNm.data() + 20, 4);
-            const uint64_t end = uint64_t(base) + 0x40u + tsz + dsz + bsz;
-            if (base != hr::kOverlayBase || end > hr::kOverlayEnd || g_initNm.size() < 0x40u + tsz + dsz)
-            {
-                g_initNm.clear();
-                why = "INIT.NM is not the overlay this build knows";
-                return false;
-            }
-            return true;
-        }
-
-        bool swapIn(std::string &why)
-        {
-            uint8_t *ram = gtasa::trainer::guestRam();
-            if (!ram || !loadInitNm(why))
-            {
-                if (why.empty())
-                    why = "the game is not running";
-                return false;
-            }
-            uint32_t tsz = 0, dsz = 0, bsz = 0;
-            std::memcpy(&tsz, g_initNm.data() + 12, 4);
-            std::memcpy(&dsz, g_initNm.data() + 16, 4);
-            std::memcpy(&bsz, g_initNm.data() + 20, 4);
-            g_swap.saved.assign(ram + hr::kOverlayBase, ram + hr::kOverlayEnd);
-            g_swap.overlayName = sa_overlays::activeName();
-            const size_t fileBytes = 0x40u + tsz + dsz; // file offset i is guest address kOverlayBase + i
-            std::memcpy(ram + hr::kOverlayBase, g_initNm.data(), fileBytes);
-            std::memset(ram + hr::kOverlayBase + fileBytes, 0, bsz);
-            sa_overlays::setActiveByName("init.nm");
-            g_swap.in = true;
-            g_swapAt = Clock::now();
-            return true;
-        }
-
-        void swapOut()
-        {
-            if (!g_swap.in)
-                return;
-            uint8_t *ram = gtasa::trainer::guestRam();
-            if (ram && g_swap.saved.size() == hr::kOverlayEnd - hr::kOverlayBase)
-                std::memcpy(ram + hr::kOverlayBase, g_swap.saved.data(), g_swap.saved.size());
-            if (g_swap.overlayName.empty())
-                sa_overlays::setActiveId(0);
-            else
-                sa_overlays::setActiveByName(g_swap.overlayName.c_str());
-            g_swap.in = false;
-            g_swap.saved.clear();
-        }
 
         // ---- what a loader changed in guest memory (the stack the call used and the overlay's own place left out) ----
         std::vector<uint8_t> g_before;
@@ -240,7 +168,7 @@ namespace gtasa::hotreload
                     c->note = patchKnownFile(c->kind); // and the game's own table of known files
                     if (c->diff)
                         ramBefore();
-                    if (!swapIn(why))
+                    if (!g_swap.in("init.nm", why))
                     {
                         g_inFlight = false;
                         c->done(false, why);
@@ -248,6 +176,7 @@ namespace gtasa::hotreload
                         s.msg = "error " + why;
                         return s;
                     }
+                    g_swapAt = Clock::now();
                     s.done = false;
                     s.addr = c->kind.fn;
                     s.a[0] = c->kind.arg;
@@ -256,7 +185,7 @@ namespace gtasa::hotreload
                 std::string extra;
                 if (c->diff)
                     extra = diffReport(scratch);
-                swapOut();
+                g_swap.out();
                 g_inFlight = false;
                 const long ms = static_cast<long>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - c->t0).count());
                 uint32_t heapFree = 0, heapLargest = 0;
@@ -312,11 +241,11 @@ namespace gtasa::hotreload
             auto *mods = gtasa::mods::current();
             if (!mods || !gtasa::trainer::guestAvailable())
                 return;
-            if (g_inFlight && g_swap.in && Clock::now() - g_swapAt > std::chrono::seconds(25))
+            if (g_inFlight && g_swap.active() && Clock::now() - g_swapAt > std::chrono::seconds(25))
             {
                 // the safety net: a loader that never came back. Put the overlay place right, stop reloading for this run, and let
                 // every data file ask for a restart.
-                swapOut();
+                g_swap.out();
                 g_inFlight = false;
                 disableForRun("a data file did not reload in time");
                 std::fprintf(stderr, "[sa-hotreload] a loader did not return in 25 s: live reload is off for this run\n");

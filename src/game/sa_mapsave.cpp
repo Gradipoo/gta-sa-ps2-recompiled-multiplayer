@@ -5,7 +5,10 @@
 #include "game/sa_guest.h"
 #include "game/sa_hook.h"
 #include "game/sa_mapmods.h"
+#include "game/sa_lua.h"
 #include "game/sa_net.h"
+#include "game/sa_net_map.h"
+#include "game/sa_net_freeroam.h"
 #include "game/sa_wideids.h"
 #include "runtime/ps2_overlay_table.h"
 
@@ -163,6 +166,9 @@ namespace gtasa::mapsave
             if (ctx->pc != kFnBufWrite || GPR_U32(ctx, 31) != kRaTagCount || !g_bufRead)
             {
                 ::gtasa::net::beforeSave();
+                if (ctx->pc == kFnBufWrite && GPR_U32(ctx, 31) == kRaIplByte && ::gtasa::net::wholemap::standsInSave(GPR_U32(ctx, 16)))
+                    sa_guest::writeIn(rdram, GPR_U32(ctx, 4), uint8_t{1});
+                ::gtasa::lua::hideBlipsForSave();
                 return g_bufWrite(rdram, ctx, runtime);
             }
             g_tagsHere = static_cast<int>(rd32(kTagCount));
@@ -225,7 +231,11 @@ namespace gtasa::mapsave
         PS2_GUEST_CC void saveLoadedHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             if (ctx->pc == kFnSaveLoaded)
+            {
                 std::fprintf(stderr, "\n[mapsave] SAVE LOADED: all 28 blocks read\n");
+                ::gtasa::net::wholemap::otherWorld();
+                ::gtasa::net::freeroam::saveLoaded();
+            }
             g_saveLoaded(rdram, ctx, runtime);
         }
 

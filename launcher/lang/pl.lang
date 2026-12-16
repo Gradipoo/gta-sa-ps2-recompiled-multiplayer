@@ -52,6 +52,7 @@ Accept USB debugging on the phone, then try again.	Zaakceptuj debugowanie USB na
 Accept and download ({0} MB)	Zaakceptuj i pobierz ({0} MB)
 Accept the question on the phone, then look again.	Zaakceptuj pytanie na telefonie i sprawdź ponownie.
 Achievements	Osiągnięcia
+Achievements are off until you close the game.	Osiągnięcia są wyłączone, dopóki nie zamkniesz gry.
 Achievements: sign in again	Osiągnięcia: zaloguj się ponownie
 Achievements: signed in as {0}	Osiągnięcia: zalogowano jako {0}
 Active	Aktywny
@@ -62,10 +63,13 @@ Add a language: choose its .gxt text file	Dodaj język: wybierz jego plik teksto
 Add a language: choose the folder with its text file	Dodaj język: wybierz folder z jego plikiem tekstowym
 Add one only if the problem is easier to see than describe.	Dodaj go tylko wtedy, gdy problem łatwiej pokazać niż opisać.
 Add the Clang tools	Dodaj narzędzia Clang
+Add the game pack first	Najpierw dodaj pakiet gry
 Add the language	Dodaj język
 Add your Apple ID in Xcode > Settings > Accounts, then check again.	Dodaj swoje Apple ID w Xcode > Settings > Accounts i sprawdź ponownie.
 Add your Apple ID in Xcode. With a free one, the app stops after 7 days.	Dodaj swoje Apple ID w Xcode. Z darmowym aplikacja przestaje działać po 7 dniach.
 Add your own .gxt translation to a spare slot. Pick the slot that has your accents.	Dodaj własne tłumaczenie .gxt do wolnego miejsca. Wybierz miejsce, które obsługuje twoje znaki.
+Address and code are complete.	Adres i kod są kompletne.
+Address {0}, but no code. That works only if your friend plays without one.	Adres {0}, ale bez kodu. Zadziała tylko wtedy, gdy znajomy gra bez kodu.
 Adds a frame between two game frames. Needs macOS 26; best at 45 FPS or more.	Dodaje klatkę między dwiema klatkami gry. Wymaga macOS 26; najlepiej od 45 FPS.
 After the install	Po instalacji
 All	Wszystkie
@@ -247,6 +251,7 @@ Choose a text file...	Wybierz plik tekstowy...
 Choose another	Wybierz inny
 Choose another Lossless.dll...	Wybierz inny Lossless.dll...
 Choose another folder for the build.	Wybierz inny folder na kompilację.
+Choose how many play	Wybierz, ile osób gra
 Choose one of the four slots.	Wybierz jedno z czterech miejsc.
 Choose the .sapack file the launcher made on your computer.	Wybierz plik .sapack, który launcher zrobił na twoim komputerze.
 Choose the APK file	Wybierz plik APK
@@ -319,6 +324,7 @@ Copy address	Kopiuj adres
 Copy disc to device	Kopiuj płytę na urządzenie
 Copy folder path	Kopiuj ścieżkę folderu
 Copy from a DVD drive	Kopiuj z napędu DVD
+Copy invite	Kopiuj zaproszenie
 Copy log	Kopiuj log
 Copy now	Kopiuj teraz
 Copy path	Kopiuj ścieżkę
@@ -350,6 +356,7 @@ Couldn't go back: {0}	Nie udało się wrócić: {0}
 Couldn't make the report.	Nie udało się zrobić raportu.
 Couldn't make the report. See the task log.	Nie udało się zrobić raportu. Zobacz log zadania.
 Couldn't make the report: {0}	Nie udało się zrobić raportu: {0}
+Couldn't open the share menu. Copy the invite instead.	Nie udało się otworzyć menu udostępniania. Skopiuj zaproszenie.
 Couldn't open the share sheet. The report is still in its folder.	Nie udało się otworzyć okna udostępniania. Raport nadal jest w swoim folderze.
 Couldn't reach the clipboard.	Nie udało się użyć schowka.
 Couldn't read the pack	Nie udało się odczytać pakietu
@@ -443,6 +450,7 @@ Edit {0}	Edytuj {0}
 Edited by you	Edytowane przez ciebie
 Empty: the mod's own name	Puste: nazwa samego moda
 Enable all	Włącz wszystkie
+Everybody needs the same version of the game.	Wszyscy potrzebują tej samej wersji gry.
 Everything else	Cała reszta
 Everything is ready	Wszystko gotowe
 Experimental. PC plugins (.asi, .dll) don't run.	Eksperymentalne. Wtyczki PC (.asi, .dll) nie działają.
@@ -479,6 +487,7 @@ Files are missing from {0} ({1}). Update the folder or build the launcher again.
 Filters	Filtry
 Fingerprint {0}	Odcisk {0}
 Finish	Kończenie
+Finish the setup first	Najpierw dokończ konfigurację
 First it downloads the build tools: about {0} MB from {1} (Termux, a free software project). Mobile data may cost money.	Najpierw pobiera narzędzia budowania: około {0} MB z {1} (Termux, projekt wolnego oprogramowania). Dane mobilne mogą kosztować.
 Folder	Folder
 Folder above	Folder wyżej
@@ -493,6 +502,7 @@ Free some space and try again.	Zwolnij trochę miejsca i spróbuj ponownie.
 Free some space on the computer or phone, then try again.	Zwolnij trochę miejsca na komputerze lub telefonie i spróbuj ponownie.
 Free space	Wolne miejsce
 Free tools that build the game from your disc.	Darmowe narzędzia, które budują grę z twojej płyty.
+Friends can join as soon as your save is loaded.	Znajomi mogą dołączyć, gdy tylko wczyta się twój zapis.
 From the readme: {0}	Z pliku readme: {0}
 From your languages folder	Z twojego folderu języków
 GPU driver	Sterownik GPU
@@ -538,8 +548,10 @@ Hide	Ukryj
 Hide details	Ukryj szczegóły
 Hide the readme	Ukryj readme
 Home folder	Folder domowy
+Host	Hostuj
 How a smaller picture is scaled up.	Jak powiększany jest mniejszy obraz.
 How a smaller picture is scaled up. MetalFX temporal is sharpest.	Jak mniejszy obraz jest powiększany. MetalFX temporal jest najostrzejszy.
+How it works	Jak to działa
 I accept: install	Akceptuję: zainstaluj
 IMPORT AND EXPORT	IMPORT I EKSPORT
 IN PROGRESS	W TOKU
@@ -621,6 +633,8 @@ Installing {0}	Instalowanie: {0}
 Installing {0} mods	Instalowanie modów: {0}
 Installs the app and copies the game pack. Saves on the phone stay.	Instaluje aplikację i kopiuje pakiet gry. Zapisy na telefonie zostają.
 Interface	Interfejs
+Invite copied. Send it to your friends.	Zaproszenie skopiowane. Wyślij je znajomym.
+Invites you sent before stop working	Wysłane wcześniej zaproszenia przestaną działać
 It can't be read. Download it again, or choose the unpacked folder.	Nie da się odczytać. Pobierz ponownie albo wybierz rozpakowany folder.
 It didn't end the usual way.	Nie zakończyło się normalnie.
 It does not look like this pack. It will be installed like any other mod.	To nie wygląda na ten pakiet. Zostanie zainstalowane jak każdy inny mod.
@@ -636,6 +650,7 @@ Its mods move to the mods-removed folder. Delete that folder to free the space.	
 Its name, e.g. Português (empty: the slot's name)	Jego nazwa, np. Português (puste: nazwa miejsca)
 Java 17 (Eclipse Temurin JDK)	Java 17 (Eclipse Temurin JDK)
 Java, the Android SDK and NDK are installed	Java, Android SDK i NDK są zainstalowane
+Join	Dołącz
 Joining the pieces into your game pack.	Składanie kawałków w twój pakiet gry.
 KEYS	KLAWISZE
 Keep	Zachowaj
@@ -665,6 +680,7 @@ Libraries	Biblioteki
 Light	Jasny
 Listing backups	Wyszukiwanie kopii zapasowych
 Load order	Kolejność ładowania
+Load your save	Wczytaj swój zapis
 Loaded {0}. Your old settings are backed up.	Wczytano {0}. Twoje stare ustawienia mają kopię zapasową.
 Loading...	Wczytywanie...
 Loads later: it wins over the mods before it	Ładuje się później: wygrywa z modami przed nim
@@ -731,6 +747,7 @@ Mods (*.zip, *.7z, *.rar, *.dff, *.txd, *.ide, *.dat, *.cfg, *.ifp, *.col, *.lua
 Mods folder	Folder modów
 Mods guide	Poradnik modów
 Mods list	Lista modów
+Mods stay on your computer and are not sent. Looks are fine. For scripts, maps and cars everybody should have the same ones.	Mody zostają na twoim komputerze i nie są wysyłane. Zmiany wyglądu nie szkodzą. Skrypty, mapy i samochody wszyscy powinni mieć te same.
 More than one .gxt file in that folder: choose the file itself.	W tym folderze jest więcej niż jeden plik .gxt: wybierz sam plik.
 More than one device is connected	Podłączono więcej niż jedno urządzenie
 Motion blur, heat haze, glow and rain grain, as on the PS2.	Rozmycie ruchu, drganie gorącego powietrza, poświata i ziarno deszczu, jak na PS2.
@@ -738,6 +755,7 @@ Move my data to the data folder	Przenieś moje dane do folderu danych
 Move the folder to a short path like C:\\Games\\SA.	Przenieś folder do krótkiej ścieżki, np. C:\\Games\\SA.
 Moves the mod to mods-removed. Nothing is deleted.	Przenosi mod do mods-removed. Nic nie jest usuwane.
 Moving {0}	Przenoszenie: {0}
+Multiplayer	Gra wieloosobowa
 My own	Własny
 My saves (memory card)	Moje zapisy (karta pamięci)
 NEEDS AN UPDATE	WYMAGA AKTUALIZACJI
@@ -764,6 +782,7 @@ Needs an update	Wymaga aktualizacji
 Needs installing	Wymaga instalacji
 Needs the Vulkan renderer	Wymaga renderera Vulkan
 Needs {0} of memory.	Wymaga {0} pamięci.
+New code	Nowy kod
 New in {0}	Nowe w {0}
 New profile	Nowy profil
 Newest first. Everything stays on this computer.	Najnowsze na górze. Wszystko zostaje na tym komputerze.
@@ -781,6 +800,7 @@ No USB? Copy both files to the phone and import the pack in the app.	Bez USB? Sk
 No Vulkan driver was found on this PC. The game starts with Direct3D 11.	Na tym PC nie znaleziono sterownika Vulkan. Gra uruchomi się z Direct3D 11.
 No account?	Nie masz konta?
 No achievements to show.	Brak osiągnięć do pokazania.
+No address yet. It looks like 192.168.1.20, with the code after it.	Jeszcze nie ma adresu. Wygląda jak 192.168.1.20, a po nim kod.
 No backups yet	Brak kopii zapasowych
 No blur, haze, glow or grain. Sharper textures and a longer view.	Bez rozmycia, drgania powietrza, poświaty i ziarna. Ostrzejsze tekstury i dalszy widok.
 No boot logs yet. Each game start writes one.	Brak logów startu. Każdy start gry zapisuje jeden.
@@ -799,6 +819,7 @@ No memory card yet	Brak karty pamięci
 No mod matches your search.	Żaden mod nie pasuje do wyszukiwania.
 No mods yet. Drop a .zip / .7z / .rar here or press Install files.	Brak modów. Upuść tutaj plik .zip / .7z / .rar albo naciśnij Zainstaluj pliki.
 No mods yet. Press Install files and choose a .zip.	Brak modów. Naciśnij Zainstaluj pliki i wybierz plik .zip.
+No network found. Connect to one and the invite appears here.	Nie znaleziono sieci. Połącz się z siecią, a zaproszenie pojawi się tutaj.
 No password prompt could be shown	Nie udało się pokazać okna z hasłem
 No phone found. Connect it by USB with USB debugging on.	Nie znaleziono telefonu. Podłącz go przez USB z włączonym debugowaniem USB.
 No phone found. Connect it with a cable.	Nie znaleziono telefonu. Podłącz go kablem.
@@ -933,7 +954,9 @@ Or a new category	Albo nowa kategoria
 Or click to choose it, or copy it from a DVD.	Albo kliknij, aby go wybrać, albo skopiuj go z DVD.
 Or click to choose it.	Albo kliknij, aby go wybrać.
 Or drop it on this window.	Albo upuść go na to okno.
+Or type the address and the code.	Albo wpisz adres i kod.
 Other	Inne
+Over the internet: the same VPN for all, such as Tailscale.	Przez internet: ten sam VPN dla wszystkich, np. Tailscale.
 Overview	Przegląd
 PC memory	Pamięć PC
 PC plug-ins (.asi)	Wtyczki PC (.asi)
@@ -949,6 +972,7 @@ Packages the build needs are missing	Brakuje pakietów potrzebnych do kompilacji
 Parts that are off	Wyłączone części
 Parts to look at	Części do sprawdzenia
 Password	Hasło
+Paste invite	Wklej zaproszenie
 Path copied	Ścieżka skopiowana
 Paused: the phone is hot. It goes on by itself once it cools.	Wstrzymano: telefon jest gorący. Ruszy sam, gdy ostygnie.
 Peds / Skins	Postacie / Skórki
@@ -963,6 +987,7 @@ Photos {0}	Zdjęcia {0}
 Pick another drive if space is tight.	Wybierz inny dysk, jeśli brakuje miejsca.
 Picture shape, resolution and frame rate stay the same.	Kształt obrazu, rozdzielczość i liczba klatek bez zmian.
 Play	Graj
+Play with up to three friends	Graj z maksymalnie trojgiem znajomych
 Player, vehicles, teleport, mods and more (also Insert; can be turned off in F2)	Gracz, pojazdy, teleport, mody i więcej (także Insert; można wyłączyć w F2)
 Playing  ·  {0}	Grasz  ·  {0}
 Plays the game's movies and radio.	Odtwarza filmy i radio gry.
@@ -1105,6 +1130,7 @@ Scripts / CLEO	Skrypty / CLEO
 Search again	Szukaj ponownie
 Search mods	Szukaj modów
 See Settings > Device.	Zobacz Ustawienia > Urządzenie.
+Send your friends the invite	Wyślij znajomym zaproszenie
 Set up the Android tools	Skonfiguruj narzędzia Androida
 Set up the Android tools (about {0} MB)	Skonfiguruj Androida (ok. {0} MB)
 Set up the Android tools and accept the licences.	Skonfiguruj narzędzia Androida i zaakceptuj licencje.
@@ -1119,6 +1145,7 @@ Shader compiler	Kompilator shaderów
 Share	Udostępnij
 Share it by itself, next to the report	Udostępnij osobno, obok raportu
 Share your APK	Udostępnij swój APK
+Share...	Udostępnij...
 Shots {0}	Zrzuty {0}
 Show	Pokaż
 Show details	Pokaż szczegóły
@@ -1156,9 +1183,19 @@ Something went wrong	Coś poszło nie tak
 Source folder	Folder źródła
 Source libraries	Biblioteki źródłowe
 Standard	Standardowa
+Start	Uruchom
 Start again	Zacznij od nowa
+Start and host	Uruchom jako host
+Start and join	Uruchom i dołącz
 Start building	Zacznij budować
 Start the game	Uruchom grę
+Start without mods	Uruchom bez modów
+Free roam	Wolna gra
+My story save	Mój zapis
+Friends can join a few seconds later.	Znajomi mogą dołączyć kilka sekund później.
+You play in your own save. Missions wait until you leave the others.	Grasz na własnym zapisie. Misje czekają, aż opuścisz pozostałych.
+Straight into San Andreas with the whole map open. No save needed, no missions. It has its own saves.	Prosto do San Andreas z całą mapą otwartą. Bez zapisu i bez misji. Ma własne zapisy.
+Start, then load your save	Uruchom i wczytaj swój zapis
 Started. If it doesn't open, trust your Apple ID in Settings > General > VPN & Device Management.	Uruchomiono. Jeśli się nie otworzy, zaufaj swojemu Apple ID w Ustawieniach > Ogólne > VPN i zarządzanie urządzeniem.
 Starting	Uruchamianie
 Starting...	Uruchamianie...
@@ -1364,6 +1401,7 @@ The window as you see it, in Media	Okno takie, jak je widzisz, w Media
 There is already a profile with that name.	Profil o tej nazwie już istnieje.
 There is no game pack yet	Nie ma jeszcze pakietu gry
 There is no game pack yet.	Nie ma jeszcze pakietu gry.
+There is no invite in what you copied. Copy your friend's whole message and try again.	W tym, co skopiowano, nie ma zaproszenia. Skopiuj całą wiadomość od znajomego i spróbuj ponownie.
 There is no release APK yet: build it first.	Nie ma jeszcze APK wydania: najpierw go zbuduj.
 There is nothing to put here on this device.	Nie ma tu nic do umieszczenia na tym urządzeniu.
 There's no Desktop folder.	Nie ma folderu Pulpit.
@@ -1456,6 +1494,7 @@ Unplug the phone, plug it in again and retry.	Odłącz telefon, podłącz go pon
 Unplug the phone, unlock it and plug it in again.	Odłącz telefon, odblokuj go i podłącz ponownie.
 Unzip it here and keep the folder it makes.	Rozpakuj go tutaj i zachowaj folder, który powstanie.
 Unzip it here. Then download https://github.com/bylaws/linkernsbypass/archive/aa3975893d83ef1bc84c321ec60c65fbf1287887.zip and put its contents in lib/linkernsbypass inside the new folder.	Rozpakuj go tutaj. Potem pobierz https://github.com/bylaws/linkernsbypass/archive/aa3975893d83ef1bc84c321ec60c65fbf1287887.zip i umieść jego zawartość w lib/linkernsbypass wewnątrz nowego folderu.
+Up to 4 people. Your game is the host: when you close it, the session ends.	Do 4 osób. Twoja gra jest hostem: gdy ją zamkniesz, sesja się kończy.
 Update	Aktualizuj
 Update Visual Studio	Zaktualizuj Visual Studio
 Update available: {0}	Dostępna aktualizacja: {0}
@@ -1543,6 +1582,7 @@ You choose it in the app, on the device	Wybierasz ją w aplikacji, na urządzeni
 You have changes in this git folder. Commit them or update with git yourself.	W tym folderze git są zmiany. Zrób commit albo zaktualizuj przez git samodzielnie.
 You have {0}. Updating rebuilds the launcher. Your disc, saves, mods and settings stay.	Masz wersję {0}. Aktualizacja przebudowuje launcher. Twoja płyta, zapisy, mody i ustawienia zostają.
 You haven't accepted Xcode's licence yet	Nie zaakceptowano jeszcze licencji Xcode
+You join your friend automatically.	Dołączysz do znajomego automatycznie.
 You may need to trust your certificate on the device. The last step shows how.	Na urządzeniu może trzeba będzie zaufać twojemu certyfikatowi. Ostatni krok pokazuje, jak.
 You need a Mac with Xcode to build for iOS	Do budowania na iOS potrzebny jest Mac z Xcode
 You need the .iso	Potrzebny jest plik .iso
@@ -1560,6 +1600,7 @@ Your disc has it: never replaced	Twoja płyta go ma: nigdy nie jest zastępowany
 Your disc has this language itself: it is never replaced.	Twoja płyta sama ma ten język: nigdy nie jest zastępowany.
 Your disc stays on the phone. About 15 minutes on the fastest phones, an hour or more on older ones: keep the charger in.	Twoja płyta zostaje na telefonie. Około 15 minut na najszybszych telefonach, godzina lub więcej na starszych: nie odłączaj ładowarki.
 Your disc's code is compiled into {0}.	Kod z twojej płyty jest kompilowany do {0}.
+Your friend has version {0}, you have {1}. You both need the same one.	Znajomy ma wersję {0}, a ty {1}. Potrzebna jest ta sama.
 Your game and settings are inside the source folder. Copy them to the data folder? Nothing is deleted.	Twoja gra i ustawienia są w folderze źródła. Skopiować je do folderu danych? Nic nie jest usuwane.
 Your game code is out of date. Prepare the game pack again.	Kod twojej gry jest nieaktualny. Przygotuj pakiet gry ponownie.
 Your game pack has to be made again after this update. That takes hours.	Po tej aktualizacji pakiet gry trzeba zrobić od nowa. To trwa godziny.
@@ -1775,3 +1816,59 @@ The Interaction Menu works (backslash key or D-pad down). RadarZoom, Reload Mod,
 Streets and buildings only (2021 version).	Tylko ulice i budynki (wersja 2021).
 About 25 to 40% fewer fps.	Około 25–40% mniej kl./s.
 RoSA Project Evolved is by Jéssica Natália (Firefly).	Autor RoSA Project Evolved: Jéssica Natália (Firefly).
+Windows' firewall blocks the game, so friends cannot reach you. Find the game in the list there and tick it for private and public networks.	Zapora Windows blokuje grę, więc znajomi nie mogą się z tobą połączyć. Znajdź grę na liście i zaznacz ją dla sieci prywatnych i publicznych.
+Open Windows' firewall page	Otwórz stronę zapory Windows
+If your device asks whether to allow the game in your network, say yes. Friends cannot join without it.	Jeśli urządzenie zapyta, czy zezwolić grze na dostęp do sieci, odpowiedz tak. Bez tego znajomi nie dołączą.
+Asking...	Pytam...
+Check connection	Sprawdź połączenie
+Open the settings	Otwórz ustawienia
+Reached, {0} ms. You can join.	Jest połączenie, {0} ms. Możesz dołączyć.
+Reached, but the game asks for a join code. Ask your friend for the whole invite.	Jest połączenie, ale gra wymaga kodu. Poproś znajomego o całe zaproszenie.
+Reached, but the game is full.	Jest połączenie, ale gra jest pełna.
+Reached, but your friend has another version. You both need the same one.	Jest połączenie, ale znajomy ma inną wersję. Obie strony potrzebują tej samej.
+Your friend's device answers, but no game is open to others there.	Urządzenie znajomego odpowiada, ale nie ma tam gry otwartej dla innych.
+Something on this device stops the game from sending, such as a firewall or a security app.	Coś na tym urządzeniu nie pozwala grze wysyłać danych, na przykład zapora lub aplikacja ochronna.
+This device does not let the game use the local network.	To urządzenie nie pozwala grze korzystać z sieci lokalnej.
+This device has no network.	To urządzenie nie ma sieci.
+This device only has mobile data. Join your friend's Wi-Fi, or use the same VPN.	To urządzenie ma tylko dane komórkowe. Połącz się z Wi-Fi znajomego albo użyjcie tego samego VPN.
+Your friend's address is in a VPN such as Tailscale, and none is on here.	Adres znajomego należy do VPN, takiego jak Tailscale, a tutaj żaden nie jest włączony.
+No device has your friend's address in this network now.	Żadne urządzenie w tej sieci nie ma teraz adresu znajomego.
+You seem to be in another network than your friend.	Wygląda na to, że jesteś w innej sieci niż znajomy.
+No answer from your friend's game.	Brak odpowiedzi od gry znajomego.
+Is your friend in the game now, past the loading screen? On a phone it has to stay in front.	Czy znajomy jest już w grze, za ekranem ładowania? Na telefonie gra musi pozostać na wierzchu.
+Your friend's Windows, Mac or iPhone asks once whether to allow the game. It needs a yes.	Windows, Mac lub iPhone znajomego pyta raz, czy zezwolić grze. Odpowiedź musi brzmieć tak.
+Are you both in the same Wi-Fi? Guest Wi-Fi often keeps devices apart.	Czy jesteście w tym samym Wi-Fi? Wi-Fi dla gości często oddziela urządzenia od siebie.
+Tailscale or another VPN has to be on for both.	Tailscale lub inny VPN musi być włączony po obu stronach.
+The VPN on this device can be in the way. Switch it off and try again.	VPN na tym urządzeniu może przeszkadzać. Wyłącz go i spróbuj ponownie.
+Addresses change. Ask your friend for a new invite.	Adresy się zmieniają. Poproś znajomego o nowe zaproszenie.
+Settings > Privacy & Security > Local Network: switch this app on.	Ustawienia > Prywatność i ochrona > Sieć lokalna: włącz tę aplikację.
+Games in your network	Gry w twojej sieci
+{0} of {1} players	Gracze: {0} z {1}
+Another version than yours	Inna wersja niż twoja
+full	pełna
+It does not answer any more	Już nie odpowiada
+with a code	z kodem
+Join code	Kod dołączenia
+Ask your friend for the join code. It is in the invite too.	Poproś znajomego o kod dołączenia. Jest też w zaproszeniu.
+Looking for games in your network...	Szukam gier w twojej sieci...
+None yet. The host's game has to be running, in the same Wi-Fi. Guest Wi-Fi and firewalls can hide it.	Jeszcze żadnej. Gra hosta musi działać, w tym samym Wi-Fi. Wi-Fi dla gości i zapory mogą ją ukryć.
+Windows, Mac and iPhone ask the host once whether to allow the game. It needs a yes.	Windows, Mac i iPhone pytają hosta raz, czy zezwolić grze. Odpowiedź musi brzmieć tak.
+Choose a game, or paste the invite	Wybierz grę albo wklej zaproszenie
+With a VPN or from another network: paste your friend's invite.	Przez VPN lub z innej sieci: wklej zaproszenie od znajomego.
+Build now	Zbuduj teraz
+Build the game once more?	Zbudować grę jeszcze raz?
+Has to be made once more	Trzeba zrobić jeszcze raz
+Make it now	Zrób teraz
+Make the game pack once more?	Zrobić pakiet gry jeszcze raz?
+Only what changed is built. Until then you can play the old one.	Budowane jest tylko to, co się zmieniło. Do tego czasu możesz grać w starą wersję.
+Play anyway	Graj mimo to
+The game has to be built once more: {0}.	Grę trzeba zbudować jeszcze raz: {0}.
+The game pack has to be made once more: {0}.	Pakiet gry trzeba zrobić jeszcze raz: {0}.
+Until then you can play with the old one.	Do tego czasu możesz grać ze starym.
+this version fixes a fault in the game's code	ta wersja naprawia błąd w kodzie gry
+this version fixes a freeze at the casino doors	ta wersja naprawia zawieszanie się gry przy drzwiach kasyn
+Delete this save?	Usunąć ten zapis?
+This can't be undone.	Tego nie można cofnąć.
+QUICK SAVES AND AUTOSAVES	SZYBKIE I AUTOMATYCZNE ZAPISY
+Autosave	Autozapis
+Quick save	Szybki zapis

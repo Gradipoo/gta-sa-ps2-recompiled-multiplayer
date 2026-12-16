@@ -300,8 +300,10 @@ keyboard|playstation|xbox|nintendo|touch` (what Auto saw last), `glyphs text <de
   (Cross ... R2) saying which button of your pad presses it (Default = the same one, *Nothing* = none). It applies to the real gamepad
   in the game and in the menus that read the PS2 report (F5 menu, pause menu); the on-screen touch controls keep their own meaning.
 - **Opening the F5 menu (trainer) with the pad**: hold one button, press another (default hold Select / View, press Start / Menu;
-  Select + R3 is Capture now). Both buttons are rows on the same page (*Menu chord: hold*, *Menu chord: then press*: Select, Start,
+  Select + R3 is Capture now, Select + L3 a quick save). Both buttons are rows on the same page (*Menu chord: hold*, *Menu chord: then press*: Select, Start,
   L3, R3, L1, R1, L2, R2); the pad tells the chord with the names of the pad in use.
+- **Races** (while connected, [MULTIPLAYER.md](MULTIPLAYER.md#races)): the same held button and the D-pad: up opens the race menu, right is yes (held: back to the
+  last checkpoint), left is no. The game does not get the D-pad then: no radio, no gang commands, no camera change.
 
 ## Touch controls
 
@@ -423,7 +425,8 @@ pushed past an edge stays at the edge. Changes are saved at once, for the screen
 |---|---|---|
 | F2 | the settings menu | rebindable: F2 > Controls > Menu keys (`controls.menu_key`); also the Settings tab's *All settings* |
 | F5 / Insert (F5 rebindable: F2 > Controls > Menu keys, `controls.trainer_key`) | the trainer menu with the tab list (rail) focused, the cursor on the tab used last; nothing is entered yet. The one menu key: Mods, CLEO, the tuning garage, teleports, Tools and Settings are its tabs | the touch controls' trainer button does the same; a pad: hold Select, press Start (below) |
-| F6, F7 | free: the mods' keys (the port no longer uses them) | the earlier *Direct menu keys* setting is gone |
+| F6 | quick save ([SAVES.md](SAVES.md#quick-saves-and-autosaves)) | rebindable, or cleared to give the key to a mod: F2 > Controls > Menu keys (`controls.quicksave_key`); a pad: hold Select, press L3; touch: the gear > Saves > Quick save now |
+| F7 | quick load: press it twice within 4 seconds | `controls.quickload_key`, the same page; a pad or a finger: F2 > Saves |
 | Ctrl+Shift+F3 | the debug overlay: each press shows the next page (off, performance, target, info, boxes, off) | a new install; plain F3 in the old Plain F-keys mode; phones and pads: F2 > System > Advanced > Debug > Debug overlay (`SA_DBG_PAGE`); see "Debug overlay (Ctrl+Shift+F3)" |
 | F10 | *Report a problem* (the report page) | no key on a new install (F5 > Tools); an sa.ini from before `defaults.version` 5 keeps F10. Bind one: F2 > Controls > Tool keys > Report a problem page (`controls.report_key`; Delete or a right click on the key box clears it) |
 | Numpad | the menus' arrow keys: **8 / 2 / 4 / 6** move, **5** (and Enter) selects, **0** back, **+ / -** the next / previous page or tab | F2 and the F5 menu; `ui/key_repeat.h` |
@@ -569,6 +572,7 @@ by touch and by a controller, the same way (`src/ui/overlay_exit.h`):
 | Keyboard map / Controls page (`keymap`) | F2 > Controls > Menu keys > Keyboard map, F5 > Settings > Controls, F5 > Tools > Keyboard map | X | cancels a key wait, else closes (back to F2 / the F5 tab) | closes | closes |
 | Achievements page (`achievements`) | F2 > Achievements, F5 > Achievements (Enter on the tab) | X | closes the sign-in box first (a pad types in it: B erases a letter, Select cancels), else closes (back to F2 / the F5 tab) | closes | closes the box first, else closes |
 | Multiplayer page (`multiplayer`) | F2 > Multiplayer, F5 > Link > Multiplayer | X | closes a text box first, then one level up, then closes | closes | the same as B |
+| Saves page (`saves`) | F2 > Saves | X | closes (back to F2) | closes | the same as B |
 | Debug capture window (`debugcap`) | the Debug button after a capture | Close | closes | closes | closes |
 | Layout editor (`touch_editor`) | Edit controls, Controls > Touch layout > Edit layout | Done | leaves | leaves | leaves |
 

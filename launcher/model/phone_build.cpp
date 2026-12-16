@@ -577,7 +577,8 @@ namespace launcher::phonebuild
             return {};
         }
 
-        // the app's headers, scripts and sysroot; objects made against another version of them are dropped
+        // the app's headers, scripts and sysroot. Objects made against another version of them may stay: device_pack.py takes an
+        // object only when all it was made from has the same content
         bool unpackKit(const Job &job)
         {
             std::error_code ec;
@@ -586,17 +587,7 @@ namespace launcher::phonebuild
             if (!untar(job.kit, job.root, [](const std::string &name, bool link) { return link || name == kCarried || name == kCarriedSum ? std::string() : name; },
                        [](const std::string &) { return std::string(); }))
                 return false;
-            const std::string now = readFile(job.root / "kit" / "kit.json");
-            if (now.empty())
-                return false;
-            if (readFile(job.root / "work" / "kit.json") != now)
-            {
-                fs::remove_all(job.root / "work" / "obj", ec);
-                fs::remove(job.root / "work" / "pch.hxx.pch.ok", ec);
-                fs::create_directories(job.root / "work", ec);
-                replaceFile(job.root / "work" / "kit.json", now);
-            }
-            return true;
+            return !readFile(job.root / "kit" / "kit.json").empty();
         }
 
 #ifndef _WIN32 // only runBuild below reads them
@@ -623,6 +614,7 @@ namespace launcher::phonebuild
             std::error_code ec;
             const fs::path root = job.root, usr = root / "tools" / "usr", work = root / "work";
             fs::create_directories(root / "tmp", ec);
+            fs::create_directories(work, ec);
             fs::remove(work / "pause", ec);
             const std::string clang = numberedTool(root, "clang-"), python = numberedTool(root, "python3.");
             const std::string through = job.linker.empty() ? std::string() : job.linker + " ";
@@ -640,6 +632,8 @@ namespace launcher::phonebuild
                                              " --sysroot=" + (root / "sysroot").string() + " -B" + (usr / "bin").string(),
                                          std::string("--lld"), through + (usr / "bin" / "lld").string() + " -flavor gnu"})
                 argv.push_back(a);
+            argv.insert(argv.end(), {"--kept", keptFile(root).string()});
+            argv.insert(argv.end(), {"--keep", std::to_string(kKeepReserve)});
             const std::vector<std::pair<const char *, std::string>> env{
                 {"LD_LIBRARY_PATH", (usr / "lib").string()}, {"PYTHONHOME", usr.string()}, {"PYTHONDONTWRITEBYTECODE", "1"},
                 {"TMPDIR", (root / "tmp").string()},         {"HOME", (root / "tmp").string()}, {"SA_EXEC_LINKER", job.linker},
@@ -719,7 +713,12 @@ namespace launcher::phonebuild
             fs::remove(job.root / name, ec);
         const bool have = toolsThere(job.root);
         putStatus(job.root, have ? "building" : "tools", have ? "disc" : "download", 0, 0, {}, {}, static_cast<long long>(std::time(nullptr)) - spent);
-        const fs::space_info space = fs::space(job.root, ec);
+        fs::space_info space = fs::space(job.root, ec);
+        if (!ec && space.available < kNeedFree && keptSize(job.root)) // the build's own room comes first
+        {
+            deleteKept(job.root);
+            space = fs::space(job.root, ec);
+        }
         if (!ec && space.available + (fs::exists(job.root / "work" / "generated", ec) ? kNeedFree / 2 : 0) < kNeedFree)
             return failed("space");
         if (!toolsThere(job.root) && !carriedTools(job, hooks))
@@ -821,11 +820,35 @@ namespace launcher::phonebuild
             fs::remove(root / kWarmOk, ec);
     }
 
+    fs::path keptFile(const fs::path &root) { return root / "keep" / "build.zip"; }
+
+    uint64_t keptSize(const fs::path &root)
+    {
+        std::error_code ec;
+        const uint64_t size = fs::file_size(keptFile(root), ec);
+        return ec ? 0 : size;
+    }
+
+    void deleteKept(const fs::path &root)
+    {
+        std::error_code ec;
+        fs::remove_all(root / "keep", ec);
+    }
+
+    bool dropKeptWhenShort(const fs::path &root, uint64_t freeBytes)
+    {
+        if (!freeBytes || freeBytes >= kKeepReserve / 3 || !keptSize(root))
+            return false;
+        deleteKept(root);
+        return true;
+    }
+
     void clearWork(const fs::path &root)
     {
         std::error_code ec;
         for (const char *name : {"work", "kit", "sysroot", "tmp"})
             fs::remove_all(root / name, ec);
+        fs::remove(keptFile(root).string() + ".part", ec); // a build that was stopped while it kept its files
         for (const char *name : {"status.txt", "build.log", "stopped_by_user", "stopped_by_limit", kHeld, kHeldTotal, kNewPace})
             fs::remove(root / name, ec);
     }

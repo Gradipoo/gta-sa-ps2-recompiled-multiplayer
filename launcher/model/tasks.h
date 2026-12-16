@@ -4,6 +4,7 @@
 // `@sa {...}` events (tools/toolchain.py) that become a Task's stages, progress, error and result.
 #pragma once
 
+#include "util/quicksave_file.h"
 #include "util/lsfg_store.h"
 
 #include <chrono>
@@ -14,6 +15,7 @@
 #include "graphics.h"
 #include "json.h"
 #include "mods_native.h"
+#include "netplay.h"
 #include "pack_status.h"
 #include "process.h"
 #include "tasklog.h"
@@ -82,6 +84,9 @@ namespace launcher
         std::string language = "system";      // system (the OS's), or a code from launcher/lang (core/i18n.h)
         std::string theme = "system";         // system (the OS's appearance), light, dark
         int uiSize = 100;                     // "Interface size", percent (theme::kUiSizes)
+        bool mpOwnSave = false;               // the Multiplayer page: the player's story save instead of free roam
+        bool mpWithoutMods = false;           // the Multiplayer page's "Start without mods": its own starts only, never Play
+        int playedWithoutFix = 0;             // "Play anyway" was pressed for a build or pack without this fix (model/fixes.h): not asked again
         bool skipIntro = true;                // Play sets SA_SKIP_MOVIES: the Rockstar logos and the intro movie are skipped
         bool checkUpdates = true;             // once a day, a plain GET of the latest release (docs/LAUNCHER.md, Update check)
         bool updatePrerelease = false;        // also offer pre-releases
@@ -154,6 +159,8 @@ namespace launcher
         void startSavesImport(const std::filesystem::path &source);
         void startSavesExport(const std::filesystem::path &zip = {});
         void startSavesExportOne(const std::string &save, const std::string &format, const std::filesystem::path &dest = {});
+        void startSavesExportQuick(const std::string &file, const std::filesystem::path &dest = {}); // a quick save or autosave
+        void deleteQuickSave(const std::string &file);
         void startSavesExportCard(const std::filesystem::path &dest = {});
         std::string savesNote, savesError;
         bool nativeSaves() const;
@@ -187,6 +194,7 @@ namespace launcher
         void cancelTask();
         void dismissTask() { if (task && task->finished) task.reset(); }
         Json backups, drives;
+        std::vector<sa_util::quicksave::Info> quickSaves; // the quick saves and autosaves, newest first
         Json saves; // the game's files on the card (backup.py list: saves)
         std::string reportPath; // the last report (report.py): its zip
 
@@ -318,7 +326,8 @@ namespace launcher
         std::filesystem::path taskLogsFolder() const { return logsFolder() / "launcher"; } // every task's output (model/tasklog.h)
         // the last lines of a task's log for the clipboard: from its file, else what the screen holds; scrubbed
         std::string taskLogForCopy(const Task &t) const;
-        bool play(std::string &error);
+        // `net`: the Multiplayer page's start (model/netplay.h); Play has none, and its game never hosts or joins by itself
+        bool play(std::string &error, const netplay::Start *net = nullptr);
         std::string gameExitText() const;
 
         Settings settings;
@@ -333,6 +342,15 @@ namespace launcher
         // 5 Spanish; the game's own F2 setting, src/game/sa_language.h). Read from the file again when it changed.
         int gameLanguage();
         bool setGameLanguage(int value); // false: the file could not be written
+        // The game's own multiplayer settings in sa.ini (src/ui/multiplayer_page.cpp has the same ones): the host's join code ("off": none
+        // is asked for), how many play, and the last address and code joined with.
+        struct NetChoice
+        {
+            std::string code, address, joinCode;
+            int players = 4;
+        };
+        NetChoice netChoice() const;
+        bool setGameKeys(const std::vector<std::pair<std::string, std::string>> &keys); // false: not written (also while the game runs: it would overwrite them)
         // The keys of the game's tools as the player presses them, read from the game's sa.ini by the game's own rules
         // (src/game/sa_toolkeys_core.h setupFromIni: controls.tool_keys, tool_chord, the per-tool keys; a new install = Chord
         // Ctrl+Shift, an sa.ini from before defaults.version 5 = plain F-keys). `tool` is a gtasa::toolkeys::Tool as int
@@ -401,6 +419,7 @@ namespace launcher
         std::string lookKept; // keepSettings: the sa.ini text of this run's choice (nothing written)
         bool gfxKept = false; // keepSettings: the choice of this run (nothing written)
         graphics::Choices gfxKeptChoices;
+        bool writeGameKeys(std::vector<std::pair<std::string, std::string>> keys); // ... with these lines changed
         bool writeGameIni(const std::string &text); // the game's sa.ini replaced (a temporary file, then a rename)
 
         // The update check (src/util/update_check.h): at most once a day, never blocks; the banner offers the release page
@@ -457,8 +476,12 @@ namespace launcher
         void say(const std::string &text, double now = -1);
 
         bool shortcut(std::string &error);
+        std::filesystem::path quickSavesFolder() const;
         std::filesystem::path savesFolder() const; // the game's data folder (the memory card, mods, backups)
         std::string next() const; // doctor's "next" with the launcher's own disc check over it; "recheck" when it failed
+        // what is built (the pack, on a phone) was converted before a fix every player should have: {its number, the number wanted};
+        // second 0 = nothing is missing (model/fixes.h)
+        std::pair<int, int> missingFix() const;
 
     private:
         std::unique_ptr<Process> m_doctor;

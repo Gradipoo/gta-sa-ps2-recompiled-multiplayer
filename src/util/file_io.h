@@ -40,6 +40,9 @@ namespace sa_util
     // the whole file as bytes; "" when it can't be read
     inline std::string readFile(const std::filesystem::path &path)
     {
+        // Linux opens a folder like a file and the first read throws (the .git folder of a clone, issue 38)
+        if (std::error_code ec; std::filesystem::is_directory(path, ec))
+            return {};
         std::ifstream in(path, std::ios::binary);
         return std::string(std::istreambuf_iterator<char>(in), {});
     }
@@ -47,6 +50,8 @@ namespace sa_util
     // the whole file into `out` as bytes; false (out untouched) when it can't be opened
     inline bool readFile(const std::filesystem::path &path, std::string &out)
     {
+        if (std::error_code ec; std::filesystem::is_directory(path, ec))
+            return false;
         std::ifstream in(path, std::ios::binary);
         if (!in)
             return false;
@@ -57,6 +62,8 @@ namespace sa_util
     // the whole file as a byte vector; empty when it can't be read
     inline std::vector<uint8_t> readBytes(const std::filesystem::path &path)
     {
+        if (std::error_code ec; std::filesystem::is_directory(path, ec))
+            return {};
         std::ifstream in(path, std::ios::binary);
         return std::vector<uint8_t>(std::istreambuf_iterator<char>(in), {});
     }

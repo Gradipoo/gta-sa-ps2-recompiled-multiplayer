@@ -28,14 +28,18 @@ def check(ok, what):
         failures.append(what)
 
 
-# stands for the compiler: writes the -o file and notes the unit it compiled; a source with "boom" in it fails
-FAKE = """import sys
+# stands for the compiler: writes the -o file and the -MF list (the source and what it includes) and notes the unit it compiled; a
+# source with "boom" in it fails
+FAKE = r"""import sys
 a = sys.argv[2:]
 src, out = a[a.index("-c") + 1], a[a.index("-o") + 1]
 if "boom" in open(src).read():
     sys.exit("boom")
-open(out, "w").write("obj")
-open(sys.argv[1], "a").write(src + "\\n")
+text = open(src).read()
+read = [src] + [x.split('"')[1] for x in text.splitlines() if x.startswith("#include")]
+open(a[a.index("-MF") + 1], "w").write(out + ": " + " \\\n ".join(read) + "\n")
+open(out, "w").write("obj " + "".join(open(x).read() for x in read))
+open(sys.argv[1], "a").write(src + "\n")
 """
 
 
@@ -98,6 +102,16 @@ def content_checks(work):
         check(pc.content_id(one, "abi", flags) != base, "a raised MIN_REVISION: another id")
     finally:
         pc.MIN_REVISION = saved
+    with open(os.path.join(dp.ROOT, "launcher", "model", "fixes.h"), encoding="utf-8") as f:
+        texts = f.read()
+    check(all("case %d:" % n in texts for n in range(1, pc.REVISION + 1)), "every fix up to REVISION %d has its sentence in launcher/model/fixes.h" % pc.REVISION)
+    with open(os.path.join(dp.ROOT, "tools", "relocate_tables.py"), encoding="utf-8") as f:
+        casino = "LOADEDVEH_CODE_PCS" in f.read()
+    check(not casino or pc.REVISION >= 1, "the casino doors' change is in tools/relocate_tables.py: tools/pack_content.py REVISION has to be 1 (or more)")
+    check(0 <= pc.PACK_REVISION <= pc.REVISION, "PACK_REVISION (%d: what a phone's pack is asked for) is none of the fixes or one of them" % pc.PACK_REVISION)
+    check(pc.made_with() >= max(pc.REVISION, pc.MIN_REVISION), "what is made now carries the newest number")
+    converter = pc.converter_id(dp.ROOT)
+    check(pc.converter_id(one) == converter == pc.converter_id(two), "the converter's id: the same for a copy elsewhere, with CRLF and junk")
     # what is in it
     for rel, old, new, why in (
             ("third_party/PS2Recomp/ps2xRecomp/src/lib/code_generator.cpp", "\n", "\nint x = 1;\n", "the recompiler's source"),
@@ -105,21 +119,24 @@ def content_checks(work):
             ("game/sa/functions.csv", "\n", "\nextra,0x1\n", "the function map"),
             ("src/android/pack_entry.cpp", "sa_pack_info", "sa_pack_info2", "the pack's own glue"),
             ("tools/relocate_tables.py", "\n", "\nX_CHANGED = 1\n", "a translation script"),
-            ("tools/recompile.py", "def step(", "def step2(", "recompile.py's own code")):
+            ("tools/recompile.py", "def recompile(", "def recompile2(", "recompile.py's own code")):
         tree = os.path.join(work, "edit_" + os.path.basename(rel))
         source_tree(tree)
         edit(tree, rel, old, new)
         check(pc.content_id(tree, "abi", flags) != base, "changing %s changes the id" % why)
+        check((pc.converter_id(tree) != converter) == (rel not in pc.GLUE), "...and the disc is converted again: %s" % ("no" if rel in pc.GLUE else "yes"))
     # what is not in it
     for rel, old, new, why in (
             ("tools/recompile.py", 'return "no generated code yet"', 'return "nothing generated"', "recompile.py's out-of-date logic (why_recompile)"),
             ("tools/recompile.py", "    return list(STAMP_INPUTS)", "    return list(STAMP_INPUTS)  # same", "an inline comment in recompile.py's helpers"),
             ("tools/relocate_tables.py", "\n", "\n# only a comment line\n", "a comment line in a script"),
+            ("tools/recompile.py", "def step(title", "def step(heading", "a function of recompile.py that only says what happens"),
+            ("third_party/PS2Recomp/ps2xRecomp/CMakeLists.txt", "\n", "\n# only a comment\n", "a comment in the recompiler's CMakeLists.txt"),
             ("src/android/pack_entry.cpp", "\n", "\n// only a comment line\n", "a comment line in the glue")):
         tree = os.path.join(work, "same_" + os.path.basename(rel) + str(len(why)))
         source_tree(tree)
         edit(tree, rel, old, new)
-        check(pc.content_id(tree, "abi", flags) == base, "not changing the id: %s" % why)
+        check(pc.content_id(tree, "abi", flags) == base and pc.converter_id(tree) == converter, "not changing the id, no new conversion: %s" % why)
     # the staleness helper really drops only those functions
     body = "def a():\n    return 1\n\ndef why_recompile(x):\n    '''doc'''\n\n    return x\n\n\ndef b():\n    return 2\n"
     check(pc._without_defs(body, pc.STALENESS) == "def a():\n    return 1\n\ndef b():\n    return 2\n", "the staleness functions are cut out, the others stay")
@@ -145,7 +162,7 @@ def content_checks(work):
     shutil.copytree(kit, phone_kit)
     out = subprocess.run([sys.executable, "-I", "-c", probe, phone_kit], capture_output=True, text=True, cwd=work)
     check(out.stdout.strip() == base, "the phone's copy of the kit, elsewhere, gives the same id (%s %s)" % (out.stdout.strip(), out.stderr.strip()[-200:]))
-    check(kit_json["content_rev"] == pc.MIN_REVISION, "the kit says the content revision")
+    check(kit_json["content_rev"] == pc.made_with(), "the kit says the content revision")
     # the layout id: the tables' numbers of a generated tree, and the app's own -D numbers, in one form
     reloc = os.path.join(work, "relocate_tables.json")
     json.dump({"tables": {"cargen": {"old_base": 1, "new_base": 167247872, "capacity": 1000}, "cargrp": {"new_base": 167673856, "capacity": 64, "members": 64},
@@ -157,6 +174,95 @@ def content_checks(work):
                       "-DSA_CARGRP_MEMBERS=64u -DSA_CARMODS_SLOTS=64u -DSA_ID_EXTRA=5900u -DSA_OTHER=1u -DSA_GAME=sa")
     check(pc.layout_from_flags(cmd) == layout, "the app's compile definitions give the same layout")
     check(pc.layout_from_json(os.path.join(work, "none.json")) == "", "no relocation file: no layout (nothing is checked)")
+
+
+def kept_checks(work, gen, w, units, base, pch, compiled):
+    """What counts as still right is the content of what went into an object, never a date; and the file a build leaves for the next."""
+    build = lambda units=units, pch=pch, kept=None, compiler="", include=(): dp.compile_all(
+        units, base, pch, w, 4, 4000, dp.Objects(w, compiler, include, kept))
+    for d, _, names in os.walk(gen):
+        for name in names:
+            os.utime(os.path.join(d, name), (1577836800 + len(name), 1577836800))
+    build()
+    check(compiled() == 0, "other dates, the same content: nothing is compiled")
+    build(compiler="another clang")
+    check(compiled() == len(units), "another compiler: everything")
+    build(compiler="another clang", pch=(pch[0], "another header"))
+    check(compiled() == sum("pch" in u.flags for u in units), "a changed precompiled header: the units that use it")
+    build()
+    check(compiled() == len(units), "...and back: an object is never taken for what another compiler or header made")
+    header = os.path.join(gen, "inc", "h.h")
+    put(header, "one")
+    target = os.path.join(gen, "overlays", "ovl_mc.cpp")
+    put(target, '#include "%s"\n' % header)
+    include = (os.path.join(gen, "first"), os.path.join(gen, "inc"))
+    build(include=include)
+    n, _ = compiled(), put(header, "two")
+    build(include=include)
+    check(compiled() == 1, "a header changed: the one unit that read it (%d before)" % n)
+    put(os.path.join(gen, "first", "h.h"), "before it")
+    build(include=include)
+    check(compiled() == 1, "a new header of the same name in an earlier folder: compiled again")
+    build(include=include)
+    check(compiled() == 0, "...once")
+    put(target)
+    build()
+    compiled()
+
+    # broken states a stopped program can leave
+    obj = os.path.join(w, "obj")
+    open(os.path.join(obj, "u0000.o"), "w").write("half")
+    open(os.path.join(obj, "u0001.json"), "w").write('{"command": ')
+    os.remove(os.path.join(obj, "u0002.json"))
+    build()
+    check(compiled() == 3, "half an object, half a description, none: those three again")
+
+    # the kept file
+    shutil.rmtree(os.path.join(w, "generated"), ignore_errors=True)
+    shutil.copytree(gen, os.path.join(w, "generated"))
+    kept = os.path.join(work, "kept", "build.zip")
+    size = dp.keep(kept, w, units, 0)
+    check(size > 0 and os.listdir(os.path.dirname(kept)) == ["build.zip"], "a finished build leaves one file (%d bytes)" % size)
+
+    def again(what, want, **how):
+        shutil.rmtree(obj, ignore_errors=True)
+        build(kept=kept, **how)
+        n = compiled()
+        check(n == want, "cleared work folder, kept file: %s (%d compiled)" % (what, n))
+
+    again("nothing changed, nothing compiled", 0)
+    put(os.path.join(gen, "ee", "fn_0040.cpp"), "changed")
+    again("one changed file, its unit", 1)
+    put(os.path.join(gen, "ee", "fn_0040.cpp"))
+    again("another compiler, everything", len(units), compiler="another clang")
+    good = open(kept, "rb").read()
+    for what, data in (("cut off", good[:len(good) // 2]), ("empty", b""), ("a byte changed", good[:200] + bytes([good[200] ^ 255]) + good[201:])):
+        open(kept, "wb").write(data)
+        shutil.rmtree(obj, ignore_errors=True)
+        build(kept=kept)
+        n = compiled()
+        check(n == len(units) if what != "a byte changed" else n <= len(units), "a kept file that is %s: compiled instead (%d)" % (what, n))
+        check(all(open(os.path.join(obj, u.name + ".o")).read().startswith("obj ") for u in units), "...and every object is whole")
+    check(dp.keep(kept, w, units, 1 << 62) == 0 and not os.listdir(os.path.dirname(kept)), "too little space: nothing is kept, not the old file either")
+
+    # the converted code out of it: only what this version's converter made
+    import recompile
+    converted = os.path.join(w, "generated")
+    recompile.write_stamp("sa", converted)
+    dp.keep(kept, w, units, 0)
+    before = recompile.generated_files(converted)
+    shutil.rmtree(converted)
+    dp.restore_generated(kept, converted)
+    check(recompile.generated_files(converted) == before and os.path.isfile(os.path.join(converted, "recompile_stamp.json")), "the converted code comes back whole")
+    shutil.rmtree(converted)
+    real = recompile.inputs_hash
+    try:
+        recompile.inputs_hash = lambda game="sa": "another converter"
+        dp.restore_generated(kept, converted)
+        check(not os.path.exists(converted), "a changed converter: the kept converted code is left alone, the disc is converted")
+    finally:
+        recompile.inputs_hash = real
+    check(dp.depfile_paths("a.o: /x/b\\ c.cpp \\\n  /y/d.h\n") == ["/x/b c.cpp", "/y/d.h"], "a compiler's list of files is read")
 
 
 def main():
@@ -198,8 +304,8 @@ def main():
         check(all(u.work > 0 for u in units), "every unit has a share of the work")
 
         put(os.path.join(work, "fake.py"), FAKE)
-        log, pch = os.path.join(work, "compiled.txt"), os.path.join(w, "pch")
-        put(pch)
+        log, pch = os.path.join(work, "compiled.txt"), (os.path.join(w, "pch"), "what is in it")
+        put(pch[0])
         base = [sys.executable, os.path.join(work, "fake.py"), log]
 
         def compiled():
@@ -222,6 +328,7 @@ def main():
         put(os.path.join(gen, "ee", "fn_0000.cpp"), "changed")
         dp.compile_all(units, base, pch, w, 4, 4000)
         check(compiled() == 2, "a lost object and a changed source: those two units only")
+        kept_checks(work, gen, w, units, base, pch, compiled)
 
         shutil.rmtree(os.path.join(w, "obj"))
         put(os.path.join(w, "pause"))

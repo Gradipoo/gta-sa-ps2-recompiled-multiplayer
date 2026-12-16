@@ -10,7 +10,9 @@
         recompiles the disc (the same tools as the computer's), compiles the generated code with `--cxx` and links
         libsa_game.so against the app's libmain.so. Run the kit's copy.
 
-A stopped build goes on where it was: each compiled unit is kept with a hash of its command and inputs. While a file
+A stopped build goes on where it was: each compiled unit is kept with the checksums of its command, the compiler and every
+file it read (Objects). With --kept FILE --keep BYTES a finished build leaves them packed for the next one, which then converts
+the disc only when the converter changed and compiles only what is different. While a file
 named `pause` is in the work folder no new compile starts (the app writes it when the phone is hot). Progress is
 printed as lines `SA_PACK {json}`. Everything made from the disc stays in the work folder and the output.
 The idea and the unit batching follow the GTA Stories port's phone build (PhoneBuild.java), GPL-3.0 as this repository.
@@ -31,6 +33,9 @@ import sys
 import threading
 import time
 import zipfile
+import zlib
+
+from filehash import file_hash
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -139,7 +144,7 @@ def make_kit(out, runtime_tree, sse2neon=None):
     flags = codegen_flags(command)
     info = {"abi": abi, "commit": src.get("commit") or "", "version": src.get("version") or "", "flags": flags,
             "arch": flags_arch(flags),  # the pack made on the phone says which phones it runs on
-            "content": pack_content.content_id(ROOT, abi, flags), "content_rev": pack_content.MIN_REVISION,
+            "content": pack_content.content_id(ROOT, abi, flags), "content_rev": pack_content.made_with(),
             "layout": pack_content.layout_from_flags(shlex.split(command))}  # where this app's own code expects the game's tables
     with open(os.path.join(out, "kit.json"), "w", encoding="utf-8") as f:
         json.dump(info, f, indent=1)
@@ -153,12 +158,144 @@ class Unit:
         self.name, self.source, self.flags, self.inputs, self.mb = name, source, flags, inputs, mb
         self.work = self.functions = 0  # for the progress (measure_work)
 
-    def key(self, command):
-        h = hashlib.sha1(json.dumps(command).encode())
-        for path in self.inputs:
-            st = os.stat(path)
-            h.update(("%s %d %d\n" % (path, st.st_size, st.st_mtime_ns)).encode())
-        return h.hexdigest()
+
+def file_sha(path):
+    """A file's SHA-1, "" when it is not there."""
+    try:
+        return file_hash(path, "sha1")
+    except OSError:
+        return ""
+
+
+def compiler_id(cxx):
+    """What the compiler is, by content: its own words and the checksums of its program and of the LLVM libraries it loads.
+    An object is only as good as the compiler that made it, whatever the version number says."""
+    h = hashlib.sha1(subprocess.run(cxx + ["--version"], capture_output=True).stdout)
+    # (not /system/bin/linker64, which starts it on a phone: a system update makes no other compiler)
+    programs = [shutil.which(a) or "" for a in cxx if not a.startswith("-") and not os.path.basename(a).startswith("linker")]
+    for d in filter(None, os.environ.get("LD_LIBRARY_PATH", "").split(os.pathsep)):
+        programs += sorted(glob.glob(os.path.join(glob.escape(d), "libclang*.so*")) + glob.glob(os.path.join(glob.escape(d), "libLLVM*.so*")))
+    for real in sorted({os.path.realpath(p) for p in programs if p}):
+        h.update(("%s\n" % file_sha(real)).encode())
+    return h.hexdigest()
+
+
+class Objects:
+    """The compiled objects and why each may be used again. Next to obj/X.o lies obj/X.json: the checksum of the command (with the
+    compiler's), of every file the compiler read for it (its own list, -MD) and of the object itself. An object counts only while
+    all of them are what they were: never a date, so neither a stopped clean-up, a new compiler nor an update can leave a wrong one.
+    `include`: the folders where a new file could come before one that was read (the names seen there count too).
+
+    `kept`: the file a finished build may leave (keep below); objects missing in obj/ are taken from it by the same rule."""
+
+    def __init__(self, work, compiler="", include=(), kept=None):
+        self.obj, self.compiler, self.sums, self.lock = os.path.join(work, "obj"), compiler, {}, threading.Lock()
+        os.makedirs(self.obj, exist_ok=True)
+        self.places = {}
+        for base in include:
+            for d, _, names in os.walk(base):
+                for name in names:
+                    self.places.setdefault(name, []).append(d)
+        self.zip, self.members = None, frozenset()
+        if kept and os.path.isfile(kept):
+            try:
+                self.zip = zipfile.ZipFile(kept)
+                self.members = frozenset(self.zip.namelist())
+            except (OSError, zipfile.BadZipFile):
+                pass
+
+    def close(self):
+        if self.zip:
+            self.zip.close()
+        self.zip, self.members = None, frozenset()
+
+    def path(self, name, end=".o"):
+        return os.path.join(self.obj, name + end)
+
+    def sum(self, path):
+        with self.lock:
+            have = self.sums.get(path)
+        if have is None:
+            have = file_sha(path)
+            with self.lock:
+                self.sums[path] = have
+        return have
+
+    def where(self, deps):
+        """In which of the include folders the names of `deps` are found, as one checksum."""
+        names = sorted({os.path.basename(p) for p in deps})
+        return hashlib.sha1(json.dumps([[n, sorted(self.places[n])] for n in names if n in self.places]).encode()).hexdigest()
+
+    def command(self, command):
+        return hashlib.sha1(json.dumps([self.compiler, command]).encode()).hexdigest()
+
+    def same(self, record, command):
+        return record.get("command") == self.command(command) and bool(record.get("object")) and bool(record.get("deps")) and \
+            all(self.sum(p) == s for p, s in record["deps"].items()) and record.get("where") == self.where(record["deps"])
+
+    def read(self, name):
+        try:
+            with open(self.path(name, ".json"), encoding="utf-8") as f:
+                record = json.load(f)
+            return record if isinstance(record, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def current(self, name, command):
+        """obj/NAME.o is what `command` would make now (taken from the kept file when that has it)."""
+        out = self.path(name)
+        record = self.read(name)
+        if record and self.same(record, command) and file_sha(out) == record["object"]:
+            return True
+        if not {"obj/" + name + ".o", "obj/" + name + ".json"} <= self.members:
+            return False
+        try:
+            with self.lock:
+                record = json.loads(self.zip.read("obj/" + name + ".json"))
+            if not self.same(record, command):
+                return False
+            with self.lock:
+                data = self.zip.read("obj/" + name + ".o")
+        except (OSError, ValueError, AttributeError, zipfile.BadZipFile, zlib.error):
+            return False
+        if hashlib.sha1(data).hexdigest() != record["object"]:
+            return False
+        self.forget(name)
+        with open(out, "wb") as f:
+            f.write(data)
+        self.write(name, record)
+        return True
+
+    def forget(self, name):
+        """Before obj/NAME.o is written: what is written about it counts no more."""
+        for end in (".json", ".ok"):  # .ok: 0.1.1's
+            if os.path.exists(self.path(name, end)):
+                os.remove(self.path(name, end))
+
+    def write(self, name, record):
+        with open(self.path(name, ".json") + ".part", "w", encoding="utf-8") as f:
+            json.dump(record, f)
+        os.replace(self.path(name, ".json") + ".part", self.path(name, ".json"))
+
+    def made(self, name, command, out, skip=()):
+        """`command` has just made `out`. Without the compiler's list of files it is used once and never again."""
+        listing = self.path(name, ".d")
+        try:
+            with open(listing, encoding="utf-8") as f:
+                deps = depfile_paths(f.read())
+            os.remove(listing)
+        except OSError:
+            return
+        deps = {p: self.sum(p) for p in deps if p not in skip}
+        self.write(name, {"command": self.command(command), "deps": deps, "where": self.where(deps), "object": file_sha(out)})
+
+
+def depfile_paths(text):
+    """The files a compiler's -MD list names ("out.o: a.cpp b\\ c.h \\")."""
+    text = text.replace("\\\n", " ")
+    text = text[text.index(": ") + 2:] if ": " in text else ""
+    words = re.findall(r"(?:\\.|[^\s\\])+", text)
+    return [re.sub(r"\\([ #\\])", r"\1", w).replace("$$", "$") for w in words]
 
 
 def write_if_changed(path, text):
@@ -272,17 +409,43 @@ def compiler_env(memory_mb=None):
     return dict(os.environ, LD_PRELOAD=library)
 
 
-def compile_all(units, base, pch, work, jobs, memory_mb):
+def compile_all(units, base, pch, work, jobs, memory_mb, objects=None, make_pch=None):
     """Compiles what is not done, at most `jobs` at once and within `memory_mb` (one unit always runs). A free worker takes
-    the first unit, in the order given, that fits the memory left: while the big ones fill it, small ones use the other cores."""
-    obj = os.path.join(work, "obj")
-    os.makedirs(obj, exist_ok=True)
+    the first unit, in the order given, that fits the memory left: while the big ones fill it, small ones use the other cores.
+    `pch`: (the precompiled header's file, the checksum of what went into it); `make_pch` makes the file, when a unit needs it."""
+    objects = objects or Objects(work)
     done, used, cond = [0, 0], [0], threading.Condition()
     measure_work(units)
     work_total, functions_total = sum(u.work for u in units), sum(u.functions for u in units)
-    waiting = list(units)
     env = compiler_env(memory_mb)
     failed = []
+    pch_file, pch_content = pch
+
+    def command_of(unit):
+        extra = [a for a in unit.flags if a != "pch"]
+        if "pch" in unit.flags:
+            extra += ["-include-pch", pch_file]
+        return base + extra + ["-MD", "-MF", objects.path(unit.name, ".d"), "-c", unit.source, "-o", objects.path(unit.name)]
+
+    def key_of(unit):
+        return command_of(unit) + ([pch_content] if "pch" in unit.flags else [])
+
+    def finished(unit):
+        done[0] += unit.work
+        done[1] += unit.functions
+
+    # what is there first: the progress starts behind it
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+        there = list(pool.map(lambda u: objects.current(u.name, key_of(u)), units))
+    waiting = [u for u, ok in zip(units, there) if not ok]
+    for unit, ok in zip(units, there):
+        if ok:
+            finished(unit)
+    print("[compile] %d of %d files are there from before" % (len(units) - len(waiting), len(units)), flush=True)
+    say(stage="compile", done=done[0] * POINTS // work_total, total=POINTS, functions=done[1], functions_total=functions_total,
+        to_compile=len(waiting))
+    if make_pch and any("pch" in u.flags for u in waiting):
+        make_pch()
 
     def take():
         """The next unit (its memory taken), or None when there is nothing left or a unit failed."""
@@ -298,27 +461,14 @@ def compile_all(units, base, pch, work, jobs, memory_mb):
                 cond.wait(2.0)
 
     def compile_one(unit):
-        extra = [a for a in unit.flags if a != "pch"]
-        if "pch" in unit.flags:
-            extra += ["-include-pch", pch]
-        out = os.path.join(obj, unit.name + ".o")
-        command = base + extra + ["-c", unit.source, "-o", out]
-        key = unit.key(command + ([str(os.stat(pch).st_mtime_ns)] if "pch" in unit.flags else []))
-        mark = os.path.join(obj, unit.name + ".ok")
-        try:
-            with open(mark, encoding="ascii") as f:
-                if f.read() == key and os.path.isfile(out):
-                    return
-        except OSError:
-            pass
+        objects.forget(unit.name)
         started = time.time()
-        r = subprocess.run(command, capture_output=True, text=True, errors="replace", env=env)
+        r = subprocess.run(command_of(unit), capture_output=True, text=True, errors="replace", env=env)
         if r.returncode:
             import toolchain as tc
             failed.append("%s (%s): %s" % (unit.name, tc.describe_exit(r.returncode), r.stderr[-3000:]))
             return
-        with open(mark, "w", encoding="ascii") as f:
-            f.write(key)
+        objects.made(unit.name, key_of(unit), objects.path(unit.name), skip=(pch_file,))
         print("[compile] %s %.1f s" % (unit.name, time.time() - started), flush=True)
 
     def worker():
@@ -334,8 +484,7 @@ def compile_all(units, base, pch, work, jobs, memory_mb):
             finally:
                 with cond:
                     used[0] -= unit.mb
-                    done[0] += unit.work
-                    done[1] += unit.functions
+                    finished(unit)
                     say(stage="compile", done=done[0] * POINTS // work_total, total=POINTS, functions=done[1], functions_total=functions_total)
                     cond.notify_all()
 
@@ -344,7 +493,65 @@ def compile_all(units, base, pch, work, jobs, memory_mb):
             future.result()
     if failed:
         raise SystemExit("device_pack: compile failed: " + failed[0])
-    return [os.path.join(obj, unit.name + ".o") for unit in units]
+    return [objects.path(unit.name) for unit in units]
+
+
+# ---- what stays for the next build ---------------------------------------------------------------------------------------
+
+def generated_parts(generated):
+    """The converted code as (path in the kept file, path here), its stamp last."""
+    out = []
+    for d, _, names in os.walk(generated):
+        rel = os.path.relpath(d, generated).replace(os.sep, "/")
+        out += [("generated/" + (rel + "/" if rel != "." else "") + n, os.path.join(d, n)) for n in sorted(names)]
+    return sorted(out, key=lambda p: (p[0] == "generated/recompile_stamp.json", p[0]))
+
+
+def keep(path, work, units, reserve):
+    """Leaves the converted code and the objects for the next build in one packed file, `path`, when `reserve` bytes of the
+    phone's storage are free after the work folder is cleared. Its size, or 0 (then no such file is there: an older one would
+    only hold what this build replaced). A file that is half written has another name."""
+    part = path + ".part"
+    members = generated_parts(os.path.join(work, "generated")) + \
+        [("obj/%s%s" % (u.name, end), os.path.join(work, "obj", u.name + end)) for u in units for end in (".json", ".o")]
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        members = [(n, p) for n, p in members if os.path.isfile(p)]
+        with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, compresslevel=1, strict_timestamps=False) as z:
+            for name, source in members:
+                z.write(source, name)
+        replaced = os.path.getsize(path) if os.path.exists(path) else 0
+        free = shutil.disk_usage(os.path.dirname(path)).free + replaced + sum(os.path.getsize(p) for _, p in members)
+        if free < reserve:
+            raise OSError("%d MB would be free, %d are asked for" % (free // 1000000, reserve // 1000000))
+        os.replace(part, path)
+        return os.path.getsize(path)
+    except (OSError, ValueError, zipfile.BadZipFile) as e:
+        print("device_pack: nothing is kept for the next build: %s" % e, flush=True)
+        for old in (part, path):
+            if os.path.exists(old):
+                os.remove(old)
+        return 0
+
+
+def restore_generated(kept, generated):
+    """The converted code out of the kept file, its stamp last (tools/recompile.py then says whether it is current). Only when
+    this version's converter made it: else the disc is converted anyway."""
+    import recompile
+    try:
+        with zipfile.ZipFile(kept) as z:
+            stamp = json.loads(z.read("generated/recompile_stamp.json"))
+            if stamp.get("inputs") != recompile.inputs_hash() or int(stamp.get("revision") or 0) < pack_content.made_with():
+                return
+            shutil.rmtree(generated, ignore_errors=True)
+            for name in (n for n in z.namelist() if n.startswith("generated/") and ".." not in n.split("/")):
+                to = os.path.join(generated, *name.split("/")[1:])
+                os.makedirs(os.path.dirname(to), exist_ok=True)
+                with z.open(name) as source, open(to, "wb") as f:
+                    shutil.copyfileobj(source, f, 1 << 20)
+    except (OSError, ValueError, KeyError, AttributeError, zipfile.BadZipFile, zlib.error) as e:
+        print("device_pack: the kept converted code is not used: %s" % e, flush=True)
+        shutil.rmtree(generated, ignore_errors=True)
 
 
 def link_args(driver_output):
@@ -392,6 +599,8 @@ def build_pack(a):
     if not disc.get("ok"):
         raise SystemExit("device_pack: " + str(disc.get("message")))
     generated = os.path.join(work, "generated")
+    if a.kept and os.path.isfile(a.kept) and recompile.why_recompile("sa", generated):
+        restore_generated(a.kept, generated)
     if recompile.why_recompile("sa", generated):
         say(stage="recompile")
         # the recompiler and analyzer are the app's own programs, where the tools look for built ones
@@ -414,33 +623,62 @@ def build_pack(a):
     if a.builtins:
         place_builtins(cxx, a.builtins)
     include = [os.path.join(ROOT, "sse2neon"), os.path.join(generated, "ee")] + [os.path.join(ROOT, p) for p in KIT_INCLUDES]
-    base = cxx + kit["flags"] + ['-DSA_PACK_ABI="%s"' % kit["abi"], "-Dps2GameLibrary_EXPORTS", "-fPIC"]
+    base = cxx + kit["flags"] + ["-Dps2GameLibrary_EXPORTS", "-fPIC"] + ["-I" + p for p in include]
     source = (kit["version"] or "dev") + (" (%s)" % kit["commit"][:10] if kit["commit"] else "")
-    base += ['-DSA_PACK_SOURCE="%s"' % source] + ["-I" + p for p in include]
 
     say(stage="headers")
+    objects = Objects(work, compiler_id(cxx), include, a.kept)
     header = os.path.join(work, "pch.hxx")
     write_if_changed(header, "".join('#include "%s"\n' % h for h in PCH_HEADERS))
     pch = header + ".pch"
-    key_unit = Unit("pch", header, [], [os.path.join(generated, "ee", h) for h in PCH_HEADERS[2:4]] + [header])
-    pch_command = base + ["-x", "c++-header", header, "-o", pch]
-    key, mark = key_unit.key(pch_command), pch + ".ok"
-    if not (os.path.isfile(pch) and os.path.isfile(mark) and open(mark, encoding="ascii").read() == key):
+    pch_command = base + ["-x", "c++-header", header, "-MD", "-MF", objects.path("pch", ".d"), "-o", pch]
+
+    def make_pch():
+        """clang takes the file only while the headers have the dates it saw: made again when one has another."""
+        record = objects.read("pch")
+        dates = [os.stat(p).st_mtime_ns if os.path.exists(p) else 0 for p in sorted(record.get("deps", {}))]
+        if record and objects.same(record, pch_command) and record.get("dates") == dates and file_sha(pch) == record["object"]:
+            return
+        objects.forget("pch")
         subprocess.run(pch_command, check=True, env=compiler_env())
-        with open(mark, "w", encoding="ascii") as f:
-            f.write(key)
+        objects.made("pch", pch_command, pch)
+        record = objects.read("pch")
+        if not record:
+            raise SystemExit("device_pack: the compiler did not say which headers it read")
+        objects.write("pch", dict(record, dates=[os.stat(p).st_mtime_ns for p in sorted(record["deps"])]))
+
+    def pch_record():
+        """What went into the precompiled header, without making it: from the last build, or the kept file's."""
+        record = objects.read("pch")
+        if not record and "obj/pch.json" in objects.members:
+            try:
+                record = json.loads(objects.zip.read("obj/pch.json"))
+            except (OSError, ValueError, zipfile.BadZipFile, zlib.error):
+                record = {}
+        return record if record and objects.same(record, pch_command) else {}
+
+    record = pch_record()
+    if not record:
+        make_pch()
+        record = objects.read("pch")
+    # the units depend on what the header holds, not on the file (clang writes dates into it)
+    pch_content = hashlib.sha1(json.dumps([record["command"], sorted(record["deps"].items()), record["where"]]).encode()).hexdigest()
 
     units = plan_units(generated, work, ROOT, disc["sha1"],
                        light_vu1=not a.vu1_o2 and os.environ.get("SA_PACK_VU1_O1") != "0")
+    for unit in units:  # the version and the interface id are in the pack's own entry, so only that file is new with every version
+        if unit.name == "pack_entry":
+            unit.flags = unit.flags + ['-DSA_PACK_ABI="%s"' % kit["abi"], '-DSA_PACK_SOURCE="%s"' % source]
     free = a.memory or (available_mb() or 8000) - MB_SPARE
     jobs = a.jobs or max(1, min(os.cpu_count() or 4, free // MB_UNIT))
     say(stage="compile", done=0, total=POINTS, units=len(units), jobs=jobs, memory_mb=free)
-    objects = compile_all(units, base, pch, work, jobs, free)
+    compiled = compile_all(units, base, (pch, pch_content), work, jobs, free, objects, make_pch)
+    objects.close()
 
     say(stage="link")
     library = os.path.join(work, PACK_LIBRARY)
     response = os.path.join(work, "objects.rsp")
-    write_if_changed(response, "".join('"%s"\n' % o for o in objects))
+    write_if_changed(response, "".join('"%s"\n' % o for o in compiled))
     target = [f for f in kit["flags"] if f.startswith("--target")]
     # libc++ is named here: Termux's clang would otherwise ask for libc++_shared, which the app does not load
     link_library(cxx, target + ["-shared", "-nostdlib++", "-fuse-ld=lld", "-Wl,-soname," + PACK_LIBRARY,
@@ -453,9 +691,14 @@ def build_pack(a):
     info = write_pack(library, os.path.abspath(a.out),
                       {"abi": kit["abi"], "elf_sha1": disc["sha1"], "source": source, "commit": kit["commit"],
                        "version": kit["version"], "arch": kit.get("arch") or flags_arch(kit["flags"]), "generated_inputs": stamp.get("inputs", ""),
-                       "content": content, "content_rev": pack_content.MIN_REVISION,
+                       "content": content, "content_rev": pack_content.made_with(),
                        "layout": layout})
-    say(stage="done", out=os.path.abspath(a.out), size=info["size"], seconds=int(time.time() - started))
+    kept = 0
+    if a.kept and a.keep >= 0:
+        begun = time.time()
+        kept = keep(os.path.abspath(a.kept), work, units + [Unit("pch", header, [], [])], a.keep)
+        print("[keep] %.1f MB in %.1f s" % (kept / 1e6, time.time() - begun), flush=True)
+    say(stage="done", out=os.path.abspath(a.out), size=info["size"], seconds=int(time.time() - started), kept=kept)
 
 
 def main():
@@ -470,6 +713,9 @@ def main():
         b.add_argument(name, required=True)
     b.add_argument("--lld", help="start the linker with this command instead of letting clang do it")
     b.add_argument("--builtins", help="folder with clang's Android runtime library, for a clang without it")
+    b.add_argument("--kept", help="the file an earlier build left (--keep): what is still right in it is not made again")
+    b.add_argument("--keep", type=int, default=-1, metavar="BYTES",
+                   help="leave such a file when this much storage is free afterwards (default: no)")
     b.add_argument("--vu1-o2", action="store_true", help="compile the heavy VU1 files at -O2 too (as before; same as SA_PACK_VU1_O1=0)")
     b.add_argument("--jobs", type=int, default=0)
     b.add_argument("--memory", type=int, default=0, help="MB the compiles may use together")

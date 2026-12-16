@@ -50,6 +50,9 @@ namespace touch
     bool handleFinger(const Finger &f);
     // Every finger let go (the app went to the background, the window lost the focus): nothing stays held.
     void cancelAll();
+    // [sa] Buttons that a game script draws on the HUD (hud.button): asked before the controls; true: the finger is the script's. Not while
+    // a menu of ours is open.
+    void setScriptFinger(bool (*fn)(const Finger &));
 
     // The game's controls context (game/sa_controls.h Context) and the menus over it, once per host frame.
     enum class GameContext

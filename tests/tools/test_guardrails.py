@@ -360,9 +360,13 @@ class ReleaseCheckTest(unittest.TestCase):
         make_tree(self.root)
         self.exe = stamp_game(self.root)
         put(self.root, ".gitignore", "build/\nout/\n")
+        self.race = "examples/mods/multiplayer-race/scripts/race.lua"
+        put(self.root, self.race, "-- a race\nlocal line = 'of the races'\n")
         git(self.root, "add", "-A")
         git(self.root, "commit", "-q", "-m", "ignore")
         self.exe = stamp_game(self.root)
+        with open(self.exe, "a") as f:  # the races are part of the program
+            f.write(slurp(os.path.join(self.root, self.race)))
         self.out = os.path.join(self.root, "build", "release_check.json")
         self.notes = os.path.join(self.root, "out", "notes.md")
         os.makedirs(os.path.dirname(self.notes), exist_ok=True)
@@ -386,6 +390,28 @@ class ReleaseCheckTest(unittest.TestCase):
 
     def status(self, report, name):
         return next(c["status"] for c in report["checks"] if c["name"] == name)
+
+    def test_a_package_without_the_races_is_refused(self):
+        self.assertEqual(self.status(self.go()[1], "races_in_game"), "passed")
+        with open(self.exe, "w") as f:
+            f.write("a game without them")
+        code, rep, _ = self.go()
+        self.assertEqual((code, self.status(rep, "races_in_game")), (1, rc.FAIL))
+        app = os.path.join(self.root, "out", "GTASALauncher.app")
+        source = os.path.join(app, "Contents", "Resources", "source")
+        os.makedirs(source)
+        report = rc.Report()
+        with redirect_stdout(io.StringIO()):
+            rc.check_races(self.root, report, "launcher", app)
+            put(source, self.race, "-- a race\n")
+            rc.check_races(self.root, report, "launcher", app)
+        self.assertEqual([c["status"] for c in report.checks], [rc.FAIL, rc.PASS])
+
+    def test_the_source_in_a_package_holds_the_races_and_no_other_example(self):
+        import build
+        self.assertFalse(build.not_needed("examples/mods/multiplayer-race/mod.ini"))
+        self.assertTrue(build.not_needed("examples/mods/multiplayer-tag/mod.ini"))
+        self.assertTrue(build.not_needed("tests/race_mod/race_check.lua"))
 
     def test_a_good_state_passes_and_the_report_names_what_only_a_person_can_test(self):
         code, rep, out = self.go()
@@ -480,7 +506,7 @@ class ReleaseCheckTest(unittest.TestCase):
         self.assertEqual(self.go()[0], 1)
         with open(self.notes, "w") as f:
             f.write("New in 0.2.0: The new thing works.\n")  # an APK without its line
-        apk = put(self.root, "build/out/a.apk", "apk")
+        apk = put(self.root, "build/out/a.apk", "apk " + slurp(os.path.join(self.root, self.race)))
         fr.record_stamp(apk + ".build_info.json", "apk", self.root, fr.APK_INPUTS)
         code, rep, _o = self.go(apk=apk)
         self.assertEqual((code, self.status(rep, "apk_line")), (1, "failed"))

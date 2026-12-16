@@ -23,6 +23,17 @@ namespace screens
         y += ui::paragraph(kFontBody, px(theme::bodyText()), {r.x, y, w, 0}, color, text) + px(gap);
     }
 
+    bool optionRow(Rect r, float &y, const char *id, std::string_view label, bool &value, std::string_view detail)
+    {
+        const Rect line{r.x, y, r.w, px(theme::tap(30))};
+        ui::label(kFontBody, px(theme::bodyText()), {line.x, line.y, line.w - px(60), line.h}, theme::kText, label);
+        const bool changed = ui::toggle(id, {line.right() - px(44), line.y, px(44), line.h}, value);
+        y += px(theme::tap(30) + 4);
+        if (!detail.empty())
+            para(r, y, detail, theme::kFaint);
+        return changed;
+    }
+
     void divider(Rect r, float &y)
     {
         y += px(10);

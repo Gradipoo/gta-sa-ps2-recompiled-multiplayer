@@ -2,6 +2,7 @@
 #include "game/sa_padchord.h"
 
 #include "game/sa_glyphs.h"
+#include "game/sa_quicksave.h"
 #include "game/sa_toolkeys.h"
 #include "game/sa_trainer.h"
 #include "platform/input_router.h"
@@ -25,8 +26,10 @@ namespace gtasa::padchord
         Layer g_layer;
         std::atomic<uint32_t> g_sim{0}; // report bits held by `padchord hold` (hidden runs)
         std::atomic<bool> g_byChord{false};
-        std::atomic<int> g_opens{0}, g_captures{0};
+        std::atomic<int> g_opens{0}, g_captures{0}, g_saves{0};
         bool g_told = false;
+        uint16_t g_dpad = 0; // game thread: heldWithDpad
+        double g_dpadAsked = 0.0;
 
         // [sa] PADCHORD2: the choices of the two chord buttons (controls.pad_chord_hold / _open): index -> PS2 report mask / glyph
         struct ChordButton { uint16_t mask; glyphs::Button glyph; };
@@ -68,13 +71,26 @@ namespace gtasa::padchord
                glyphs::name(chordButton("controls.pad_chord_open", 1).glyph, d);
     }
 
+    uint16_t heldWithDpad()
+    {
+        g_dpadAsked = sa_clock::nowSeconds();
+        return g_dpad;
+    }
+    std::string holdLabel()
+    {
+        const glyphs::Device d = glyphs::active();
+        return glyphs::name(chordButton("controls.pad_chord_hold", 0).glyph, isPadDevice(d) ? d : glyphs::Device::Xbox);
+    }
+
     void apply(uint16_t &btns)
     {
         btns = static_cast<uint16_t>(btns & ~static_cast<uint16_t>(g_sim.load()));
         // no layer while a menu has the pad: the F5 menu (its own Select), F2 / the pages (they block the game's input)
         const bool allowed = !trainer::panelOpen() && !ps2control::gameInputBlocked() && !ui::settingsMenuBlocksInput();
         g_layer.setMasks(chordButton("controls.pad_chord_hold", 0).mask, chordButton("controls.pad_chord_open", 1).mask, 0x0004u);
+        g_layer.setDpad(g_dpadAsked > 0.0 && sa_clock::nowSeconds() - g_dpadAsked < 0.5);
         const Out o = g_layer.step(btns, sa_clock::nowSeconds(), chordMode(), allowed);
+        g_dpad = o.dpad;
         if (o.open && ui::prompts::trainerMenuOn())
         {
             g_byChord = true;
@@ -91,6 +107,11 @@ namespace gtasa::padchord
             ++g_captures;
             toolkeys::startTool(toolkeys::Tool::BugCapture);
         }
+        if (o.save && quicksave::inUse())
+        {
+            ++g_saves;
+            quicksave::save();
+        }
         if (chordMode() != Mode::Off)
             tellOnce();
     }
@@ -99,7 +120,7 @@ namespace gtasa::padchord
     {
         const settings::Rows pad{"Controllers", "Menus"};
         {
-            settings::Spec s = pad.spec("controls.pad_menu_chord", "Open the menus with the pad", "Hold Select and press Start to open the F5 menu.",
+            settings::Spec s = pad.spec("controls.pad_menu_chord", "Open the menus with the pad", "Hold Select and press Start to open the F5 menu. Select and L3 make a quick save.",
                                         settings::Type::Choice, 1, "SA_PAD_CHORD");
             s.choices = {{"Hold + press", 1}, {"Off", 0}};
             s.helpExtra = [] { return ui::prompts::trainerMenuOn() ? std::string() : std::string(TR_NOOP("The trainer menu is switched off (Interface > Menus): the chord opens the settings menu (F2) instead; Select + R3 still captures.")); };
@@ -134,7 +155,7 @@ namespace gtasa::padchord
                 return reply("ok");
             }
             char b[160];
-            std::snprintf(b, sizeof b, "ok mode=%d opens=%d captures=%d bychord=%d text=%s", static_cast<int>(chordMode()), g_opens.load(), g_captures.load(),
+            std::snprintf(b, sizeof b, "ok mode=%d opens=%d captures=%d saves=%d bychord=%d text=%s", static_cast<int>(chordMode()), g_opens.load(), g_captures.load(), g_saves.load(),
                           g_byChord.load() ? 1 : 0, chordText().c_str());
             reply(b);
         });

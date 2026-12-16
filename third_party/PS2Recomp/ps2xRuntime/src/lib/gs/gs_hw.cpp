@@ -3898,6 +3898,23 @@ namespace
             return nullptr;
         }
 
+        // [sa] `from` (rt's texture, or its resolved copy) into `to`, a texture of the same size: only the part drawn into (Rt::extW /
+        // extH; the rest is clear) and what an earlier copy left in `to`. The result is the whole target's copy, without moving the rows
+        // below the picture (a 640x2048 target for a 640x448 picture). PS2X_HW_PASS_AREA=0: the whole target, as before
+        struct HeldArea
+        {
+            uint32_t w = 0, h = 0; // texels of the last copy's drawn part; 0: new, its contents unknown
+        };
+        void copyDrawn(rhi::Texture &to, HeldArea &held, rhi::Texture &from, const Rt &rt)
+        {
+            const uint32_t fw = from.desc().width, fh = from.desc().height;
+            const bool whole = !passArea() || !held.w || !rt.extW || !rt.extH;
+            m_dev.copyTexture(to, 0, 0, from, 0, 0, whole ? fw : std::min(fw, std::max(held.w, rt.extW)),
+                              whole ? fh : std::min(fh, std::max(held.h, rt.extH)));
+            held.w = passArea() && rt.extW ? rt.extW : fw;
+            held.h = passArea() && rt.extH ? rt.extH : fh;
+        }
+
         // color null + depth: depth only. bx, by: the draw's bound in the colour target's texels (~0u: anywhere)
         void bindPass(rhi::Texture *color, rhi::Texture *depth, uint32_t bx = ~0u, uint32_t by = ~0u, Rt *rt = nullptr)
         {
@@ -4098,6 +4115,39 @@ namespace
             rt = std::move(grown);
         }
 
+        // [sa] The rows a draw needs of a picture target (640 wide). SA's 2D draws leave the scissor open (2048 rows), which made the
+        // frame, the shown copy and the depth buffer 2048 rows tall for a picture of 448: 4.5 times the memory, and D3D11 resolves
+        // a multisampled target whole (8x with 4x MSAA: 9.5 GB). A draw that starts inside the picture and hangs out below it (a sprite
+        // near the camera) needs the picture's rows only: nothing shows or reads the rest. One that lies wholly below gets the scissor's
+        // rows, as before, at once: growing in steps would clear the depth buffer each time (depthFor).
+        // PS2X_HW_TARGET_ROWS=0: always the scissor's rows; `targetrows 0` the same from now on (targets only grow: 1 needs new ones)
+        uint32_t rowsDrawn(const HwState &s, const HwVertex *v, uint32_t count) const
+        {
+            static std::atomic<bool> on{[] {
+                ps2control::addCommand("targetrows", [](const std::string &args, ps2control::Reply reply) {
+                    if (!args.empty())
+                        on = args[0] != '0';
+                    reply(std::string("ok ") + (on ? "1" : "0"));
+                });
+                return sa_env::defaultOn("PS2X_HW_TARGET_ROWS");
+            }()};
+            const uint32_t rows = s.scy1 + 1u;
+            if (!on || rows <= 512u || s.fbw != 10u || !v || !count)
+                return rows;
+            float top = v[0].y;
+            for (uint32_t i = 1; i < count; ++i)
+                top = std::min(top, v[i].y);
+            if (top >= 448.0f)
+                return rows;
+            // 512 is what every target has (rtFor). At a Render scale that is not whole (Match window) the texture's height is rounded, and
+            // the picture is stretched by that: 5/4, 3/2 or 2 pictures of rows, the first that is whole in texels, keep it exact
+            const float scale = scaleFor(s.fbp, s.fbw).y;
+            for (const uint32_t r : {512u, 560u, 672u})
+                if (std::fabs(r * scale - std::round(r * scale)) < 0.01f)
+                    return r;
+            return 896u;
+        }
+
         Rt &rtFor(uint32_t fbp, uint32_t fbw, uint32_t minH)
         {
             Rt &rt = m_rts[fbp];
@@ -4167,7 +4217,9 @@ namespace
 
         void clear(const ClearCmd &cl)
         {
-            Rt &rt = rtFor(cl.s.fbp, cl.s.fbw, cl.s.scy1 + 1u);
+            HwVertex top{};
+            top.y = cl.s.scy0;
+            Rt &rt = rtFor(cl.s.fbp, cl.s.fbw, rowsDrawn(cl.s, &top, 1u));
             rt.dirty = true;
             const std::array<float, 4> rgba = {(cl.rgba & 0xFF) / 255.0f, ((cl.rgba >> 8) & 0xFF) / 255.0f, ((cl.rgba >> 16) & 0xFF) / 255.0f,
                                                ((cl.rgba >> 24) & 0xFF) / 255.0f};
@@ -4724,7 +4776,10 @@ namespace
                 const char *e = std::getenv("PS2X_HW_BLUR_HISTORY");
                 return !(e && e[0] == '0');
             }();
-            return on && !g_reducedPostFx.load(std::memory_order_relaxed); // gsHwSetReducedPostFx: as before
+            // [sa] motion blur Off (gsHwSetMotionBlurMode(0)): its blend is not drawn, so nothing reads the kept pictures. Each was a
+            // copy of the whole frame target every frame (4K: 150 MB, 4.5 times the picture's rows), in up to 24 textures of that size
+            return on && g_motionBlurMode.load(std::memory_order_relaxed) != 0 &&
+                   !g_reducedPostFx.load(std::memory_order_relaxed); // gsHwSetReducedPostFx: as before
         }
         static constexpr int64_t kPs2FrameNs = 33366667; // NTSC: two fields of 59.94 Hz
         // the motion blur's strength above 30 fps or 1x, over the game's (nativeFrameCopy)
@@ -4743,11 +4798,14 @@ namespace
             std::unique_ptr<rhi::Texture> tex;
             int64_t ns = 0; // when the frame that finished this picture was built; 0: free
             Scale scale;
+            HeldArea held; // [sa] copyDrawn
         };
 
         // the frame target's finished picture (frame `src`, built at m_blurLastNs) kept, at the copy into the shown buffer
         void blurHistoryKeep(const Frame &f, Rt &src, uint32_t srcFbp, uint32_t shownFbp)
         {
+            if (!blurHistoryOn())
+                m_blurHistory.clear(); // [sa] switched off while playing: the pictures' memory goes back
             if (!blurHistoryOn() || f.builtNs <= 0 || m_replaying) // [sa] a frame drawn again (interpolation) is not kept
                 return;
             const int64_t pictureNs = m_blurLastNs;
@@ -4775,6 +4833,7 @@ namespace
             {
                 endPass();
                 slot->tex = m_dev.createTexture({d.width, d.height, rhi::Format::RGBA8, rhi::UsageSampled, "gs blur history"});
+                slot->held = {};
                 if (!slot->tex)
                 {
                     slot->ns = 0;
@@ -4782,7 +4841,7 @@ namespace
                 }
             }
             endPass();
-            m_dev.copyTexture(*slot->tex, 0, 0, from, 0, 0, d.width, d.height);
+            copyDrawn(*slot->tex, slot->held, from, src);
             slot->ns = pictureNs;
             slot->scale = src.scale;
         }
@@ -4870,7 +4929,7 @@ namespace
                 g_mbDrawn.fetch_add(1, std::memory_order_relaxed);
             const bool decal = s.tfx == 1u && s.tcc;
             const bool plain = !s.abe && !s.ate && !s.fge && decal && (!s.zte || (s.ztst == 1u && s.zmsk));
-            Rt &dst = rtFor(s.fbp, s.fbw, s.scy1 + 1u);
+            Rt &dst = rtFor(s.fbp, s.fbw, rowsDrawn(s, v, d->count));
             hudOnDraw(s);
             if (plain)
                 blurHistoryKeep(f, src->second, s.rtFbp, s.fbp); // [gta-recomp] the finished picture, for the motion blur
@@ -5238,7 +5297,8 @@ namespace
             {
                 if (depthOn && s.fbw == 10u) // [gta-recomp] msaa3dOnly
                     noteMsaa3d(s.fbp);
-                Rt &rt = rtFor(s.fbp, s.fbw, s.scy1 + 1u);
+                const bool cpuVertices = !native && m_curFrame && vertices == m_vb.get() && first + count <= m_curFrame->vertices.size();
+                Rt &rt = rtFor(s.fbp, s.fbw, rowsDrawn(s, cpuVertices ? m_curFrame->vertices.data() + first : nullptr, count));
                 Depth *depth = nullptr;
                 if (depthOn)
                 {
@@ -5282,7 +5342,7 @@ namespace
                         {
                             tex = &readable(it->second); // multisampled: a resolved copy, not the bound target
                             if (s.rtFbp == s.fbp && it->second.samples <= 1u)
-                                tex = feedbackCopy(*tex);
+                                tex = feedbackCopy(*tex, it->second);
                         }
                     }
                 }
@@ -5640,12 +5700,15 @@ namespace
         }
 
         // a draw that samples its own target reads a copy (D3D cannot sample a bound render target)
-        rhi::Texture *feedbackCopy(rhi::Texture &target)
+        rhi::Texture *feedbackCopy(rhi::Texture &target, const Rt &rt)
         {
             const rhi::TextureDesc &td = target.desc();
             if (!m_feedback || m_feedback->desc().width != td.width || m_feedback->desc().height != td.height)
+            {
                 m_feedback = m_dev.createTexture({td.width, td.height, rhi::Format::RGBA8, rhi::UsageSampled, "gs feedback copy"});
-            m_dev.copyTexture(*m_feedback, 0, 0, target, 0, 0, td.width, td.height);
+                m_feedbackHeld = {};
+            }
+            copyDrawn(*m_feedback, m_feedbackHeld, target, rt);
             if (m_feedbackReported++ == 0)
                 std::fprintf(stderr, "[gs-hw] a draw samples its own render target: reading a copy\n");
             return m_feedback.get();
@@ -5760,6 +5823,7 @@ namespace
         std::vector<uint64_t> m_deferTex, m_deferMesh;
         NativeDrawCmd m_lerped;
         std::unique_ptr<rhi::Texture> m_display, m_feedback;
+        HeldArea m_feedbackHeld; // [sa] copyDrawn
         std::unordered_map<uint32_t, HudLayer> m_hud; // [gta-recomp] native HUD layer per frame buffer
         // [gta-recomp] Per frame buffer, the shape (wide or 4:3) of the frame that last drew into it; a plain copy carries
         // it along like the HUD layer. VCS shows the previous frame (its finished picture is copied into the displayed

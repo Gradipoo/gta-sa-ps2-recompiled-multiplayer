@@ -1,6 +1,7 @@
 #include "pack_status.h"
 
 #include "core/i18n.h"
+#include "fixes.h"
 #include "json.h"
 #include "util/env.h" // environment switches: the one parser
 
@@ -243,10 +244,14 @@ namespace launcher::pack
 #ifdef SA_PACK_MIN_REVISION
             g_expect.minRevision = SA_PACK_MIN_REVISION;
 #endif
+#ifdef SA_PACK_REVISION
+            g_expect.revision = SA_PACK_REVISION;
+#endif
             g_expect.abi = sa_env::strOr("SA_PACK_ABI", g_expect.abi);
             g_expect.content = sa_env::strOr("SA_PACK_CONTENT", g_expect.content);
             g_expect.layout = sa_env::strOr("SA_PACK_LAYOUT", g_expect.layout);
             g_expect.minRevision = sa_env::intOr("SA_PACK_MIN_REVISION", g_expect.minRevision);
+            g_expect.revision = sa_env::intOr("SA_PACK_REVISION", g_expect.revision);
             g_expect.cpu = cpuBaseline();
             g_expectSet = true;
         }
@@ -336,6 +341,8 @@ namespace launcher::pack
             s.state = State::Ready, s.code = "ok";
             if (!expect.content.empty() && s.content != expect.content)
                 s.newer = true, s.code = s.content.empty() ? "unknown" : "newer";
+            if (s.revision < expect.revision) // it plays, but lacks a fix every player should have
+                s.fixWanted = expect.revision, s.code = "fix";
         }
         return s;
     }
@@ -543,6 +550,8 @@ namespace launcher::pack
         {
         case State::None: return tr("No game pack yet");
         case State::Ready:
+            if (s.fixWanted)
+                return tr("Has to be made once more");
             if (s.newer)
                 return tr("Works; a newer pack is available");
             return trf("Ready: {0} MB", {std::to_string(long(s.size / 1000000 + (s.size % 1000000 >= 500000 ? 1 : 0)))});
@@ -576,6 +585,8 @@ namespace launcher::pack
         case State::None:
             return tr("Make the pack on a computer (Mobile > Prepare game pack), copy the .sapack file here and choose it.");
         case State::Ready:
+            if (s.fixWanted)
+                return trf("The game pack has to be made once more: {0}.", {fixes::lacking(s.revision, s.fixWanted)}) + " " + tr("Until then you can play with the old one.");
             if (s.newer)
                 return tr("This pack works with this version of the app: press Play. A newer pack has the latest changes to the game's recompiled code. Making it takes hours on a phone, so do it when it suits you; nothing asks again.");
             return tr("The game pack is ready. Press Play.");
@@ -602,7 +613,8 @@ namespace launcher::pack
         switch (s.state)
         {
         case State::None: return "no pack imported";
-        case State::Ready: return s.code == "newer"     ? "ok; the pack works, a newer one (other content id) can be made"
+        case State::Ready: return s.code == "fix" ? "ok; the pack works, but it was made before a fix (content_rev " + std::to_string(s.revision) + ", the app has " + std::to_string(s.fixWanted) + "): make it again"
+                         : s.code == "newer"     ? "ok; the pack works, a newer one (other content id) can be made"
                          : s.code == "unknown" ? "ok; the pack works, it names no content id (made by 0.1.0 / 0.1.1): a newer one can be made"
                                                : "ok";
         case State::Old: return s.code == "revision" ? "the app needs a pack with a newer content revision than this one's: make it again with this version"
@@ -649,6 +661,13 @@ namespace launcher::pack
             out.source = "0.1.0";
             out.newer = true;
             out.verified = true;
+            return true;
+        }
+        if (word == "fix") // plays, but made before the casino doors were fixed
+        {
+            demoStatus("newer", out);
+            out.code = "fix";
+            out.fixWanted = 1;
             return true;
         }
         if (word == "old")

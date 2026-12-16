@@ -229,8 +229,8 @@ fed by the theme's safe area and the presenter's picture rectangle; touches go t
 |---|---|---|
 | F2 | settings | settings (also F5 > Settings > All settings) |
 | F5 / Insert | trainer, tab list | **the hub**: every page below is a tab or a row of it |
-| F6 | trainer at Mods | free (F5 > Mods) |
-| F7 | trainer at CLEO | free (F5 > CLEO) |
+| F6 | trainer at Mods | quick save (F5 > Mods has the mods) |
+| F7 | trainer at CLEO | quick load, pressed twice (F5 > CLEO has the scripts) |
 | F10 | report page | **no key on a new install**: *Report a problem* is F5 > Tools (an sa.ini from before `defaults.version` 5 keeps F10). Bind a key in F2 > Controls > Tool keys > Report a problem page (`controls.report_key`; Delete or a right click on the key box = no key) |
 | F3 / F4 / F8 / F9 / F12 | debug overlay / CSV / screenshot / bug capture / video | **Ctrl+Shift+F3 / F4 / F8 / F9 / F12** on a new install (*Tool keys* = Chord); the plain F-keys are free for mods. An sa.ini from before `defaults.version` 5 keeps the plain keys (`controls.tool_keys` = 2, `SA_TOOL_KEYS=2` brings them back) |
 | Esc / F2 / F5 / Insert | pause, settings, hub | the port's: never handed to a mod script |
@@ -428,7 +428,7 @@ Display    Window | Frame rate | Upscaling | Frame generation
 Graphics   Look | Effects | Quality | Draw distance | Lights | Performance | Advanced
 Audio      Volume
 Controls   Movement keys | Action keys | Vehicle keys | Turn signal keys | Mouse | Gamepad | Players | Pad buttons | Pad shoulders and D-pad | Touch | Touch camera | Touch layout | Menu keys | Tool keys | Advanced
-Gameplay   Population | Aiming | Vehicles | Advanced
+Gameplay   Population | Aiming | Vehicles | Saving | Advanced
 Interface  Menus | Advanced
 Language   Game language
 Profiles   Profiles | Advanced
@@ -536,9 +536,18 @@ call and its id in `menuOpen()` (src/game/sa_screen2.cpp).
 ### The Multiplayer page
 
 `src/ui/multiplayer_page.{h,cpp}`, overlay id `multiplayer`. Entry: F2's first page ("Multiplayer") and the F5 Link tab. Three states: not connected
-(Start a game, the games found in the network, Join by address, Your name), hosting (address, join code, who is here, End the game) and
-joined (who is here, Leave the game). What went wrong stands at the bottom in a full sentence. Typing uses the text form (`textform`). Test command:
+(Start a game, the games found in the network, Join by address, Check connection, Your name), hosting (can friends reach you, address, join code, who is here, End the game) and
+joined (who is here, Leave the game). What went wrong stands at the bottom in a full sentence. A guest without an answer for ten
+seconds reads the reason and what to check (`src/net/reach.h`). Typing uses the text form (`textform`). Test command:
 `mppage open|close|state|sel N|go|left|right`; tools/net_play_check.py plays through it.
+
+### The Saves page
+`src/ui/saves_page.{h,cpp}`, overlay id `saves`. Entry: F2's first page ("Saves", Session section, above Multiplayer). Not in F5: the trainer can be
+off, and a host can forbid it. Rows: Quick save now; the quick saves and autosaves, newest first (a first press asks, a second loads);
+when the game saves by itself. A red line on top says why a save is not possible now. Test command: `savespage open|close|state|sel N|go|left|right`.
+
+Saves and Multiplayer are drawn by one page, `src/ui/row_page.{h,cpp}` (`ui::rowpage::Page`): rows with a value and a help line, for pad, keys,
+mouse and finger. A new page of plain rows takes it and only says what its rows are.
 
 ### Achievements page (2026-12-12)
 `src/ui/achievements_page.{h,cpp}`, overlay id `achievements`. Entry: F2's first page ("Achievements", Session section; the trainer may be off) and the F5 Link tab "Achievements" (Enter / tap); closing returns to F2 / the F5 Player tab. A window like the keyboard map: header with A- / A+ / X, summary line, one state line (a button next to it for Turn on / Sign in), the cheat rule line, chips All / Locked / Unlocked / Account (Tab or L1 / R1 cycle them), a virtual list (`ui::list::ListView`, uniform rows, touch drag and wheel) and a key hint. On a touch screen the page is compact so the list keeps the room: title, counts and account in one slim header (text at 85 %, buttons at 3/4 of a touch target), small chips that also take taps just around them, full width, no key hint, the cheat rule line on the Account page only. The sign-in box is its own ImGui window at the top of the screen (clear of a phone's keyboard); Esc / B / Start close the box first. Details and the password rules: docs/ACHIEVEMENTS.md.

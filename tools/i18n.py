@@ -62,6 +62,7 @@ def decode(literals):
 
 def sources():
     yield os.path.join(ROOT, "src", "game", "sa_mod_status.h")  # the mod chips: the game shows the same texts
+    yield os.path.join(ROOT, "src", "net", "reach.cpp")  # "Check connection": the game shows the same texts
     for ext in ("cpp", "mm", "h"):
         for p in glob.glob(os.path.join(LAUNCHER, "**", "*." + ext), recursive=True):
             if os.sep + "lang" + os.sep not in p and not p.endswith("i18n.h"):

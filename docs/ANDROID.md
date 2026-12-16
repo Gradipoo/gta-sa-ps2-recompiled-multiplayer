@@ -112,6 +112,14 @@ What a pack is held to, and what it is only told:
 - **`MIN_REVISION`** (`tools/pack_content.py`, default 0) is the one place to say "the app can no longer run a pack made before
   this change": raise it in the commit that makes the app depend on a change in the pack's code, with a line why. Packs record the
   number (`content_rev`, none = 0); the release notes can say `Pack revision: N` so the update note says "has to be made again".
+- **Asked for, once, and still playable** (state *ready*, `fixWanted`): a `content_rev` below **`PACK_REVISION`** (same file, default 0 =
+  no pack is asked for). It is for a fix in the converted code that the app cannot give an old pack itself. Home and the Game pack card
+  say "Has to be made once more" in amber, with the reason (`launcher/model/fixes.h`, one sentence a number), and the first Play asks:
+  **Make it now** or **Play anyway** (not asked again for that number: `played_without_fix` in `launcher.ini`).
+- `REVISION` (same file) counts the fixes in the converted code. A computer's build is held to it: `recompile_stamp.json` and
+  `build_info.json` say which one a build has, and below it the launcher asks for the build after the update, also from Play, and
+  RecompLauncher shows its set-up again. A commit that changes the converted code to fix something raises it and adds the
+  sentence; `PACK_REVISION` follows only when packs need it too. `tools/device_pack_check.py` checks both.
 
 **The moved tables.** The recompiler moves some of the game's tables (model infos, streaming info, car generators, colours, render
 lists, groups ...; docs/MODS_IDS.md "Wide ids"), and the app's own code must be compiled with the same addresses and sizes. One
@@ -169,7 +177,21 @@ features, never at speed. Nothing is blocked and the buttons do not change. Evid
    the notification and the screen say that Android's time limit was reached, and **Continue** in the app goes on from the
    units already compiled. Older Androids never call it.
 3. The next time the launcher is on screen it imports the pack like a chosen file and removes the generated code. The
-   tools stay for the next update of the app.
+   tools stay for the next update of the app, and the build files (below).
+
+**Build files for faster updates.** Always, with nothing to set: a finished build leaves one packed
+file, `phonebuild/keep/build.zip`: the converted code, every object, and beside each object the checksums of the compile command, the
+compiler (its program and libraries), each file the compiler read (its own `-MD` list), and the object itself. The next build takes the
+converted code when the converter is the same (`pack_content.converter_id`) and an object only when all its checksums are still right;
+dates count nowhere, so a stopped clean-up, an updated compiler, another kit or a damaged file costs time and never gives a wrong pack
+(`device_pack.Objects`). The app's version and the interface id are only in the pack's small entry file, so a new version alone compiles
+that one and links.
+Measured with the same runner on a Mac (4 jobs, NDK clang 19; not on a phone): the work folder's 660 MB of converted code and objects
+become 113 MB, written in 3 to 10 s. A whole build took 10 to 19 min (how busy the Mac was); the one after the casino fix (the disc converted again, 2 files of
+converted code different) compiled 2 of 420 files and took 1 min 43 s, and its library is
+byte for byte the one a whole build makes; one with the converter unchanged took 13 s.
+Nothing is kept when less than 3 GB would stay free, and the file goes by itself when a build would miss its 2.5 GB or less than 1 GB
+is free at a start of the app. It is never in a backup or a report.
 
 **What the phone compiles.** The VU1 code is 58 MB of C++ and was half of the build. The phone does not compile it as the recompiler
 wrote it: `tools/vu1_lean.py` first writes it out again into fewer, cheaper files (it only moves code, so the generator, its output and

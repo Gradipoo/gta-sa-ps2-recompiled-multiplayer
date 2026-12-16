@@ -28,7 +28,7 @@
 30 fps (PS2)	30 fps (PS2)
 30 fps and PS2 detail. Cool and long on battery.	30 FPS ve PS2 ayrıntısı. Serin çalışır, pil uzun gider.
 30 fps at twice the resolution, light texture filtering, a little more traffic.	İki kat çözünürlükte 30 FPS, hafif doku filtreleme, biraz daha çok trafik.
-30 fps is the PS2's rate. Higher is smoother and needs a faster computer.	30 fps PS2'nin hızıdır. Yükseği daha akıcıdır, daha hızlı bilgisayar ister.
+30 fps is the PS2's rate. Higher is smoother but works the computer harder: a laptop that gets hot stays cooler at 60 fps.	30 fps PS2'nin hızıdır. Yükseği daha akıcıdır ama bilgisayarı daha çok yorar: ısınan bir dizüstü 60 fps'te daha serin kalır.
 30 fps when hot	30 fps (ısınınca)
 32 MB (PS2)	32 MB (PS2)
 4. Restart if the game asks.	4. Oyun isterse yeniden başlat.
@@ -505,7 +505,7 @@ High	Yüksek
 Higher quality makes bigger files.	Daha yüksek kalite daha büyük dosya demektir.
 Hold	Basılı tut
 Hold + press	Basılı tut + bas
-Hold Select and press Start to open the F5 menu.	F5 menüsünü açmak için Select'e basılı tut ve Start'a bas.
+Hold Select and press Start to open the F5 menu. Select and L3 make a quick save.	F5 menüsünü açmak için Select'e basılı tut ve Start'a bas. Select ve L3 hızlı kayıt yapar.
 Hold the aim button, or press once to aim and again to stop.	Nişan düğmesine basılı tut, ya da bir kez basıp nişan al, tekrar basıp bırak.
 Holding 30 fps now.	Şu an 30 FPS'te tutuyor.
 Holds 30 fps while the phone is very hot, then returns to your frame rate.	Telefon çok sıcakken 30 fps'te tutar, sonra kare hızına döner.
@@ -1967,6 +1967,7 @@ NOT TRIED YET	HENÜZ DENENMEDİ
 PARTLY	KISMEN
 NEEDS SCRIPT ACCESS	BETİK ERİŞİMİ GEREKİYOR
 REPLACED	YERİNİ BAŞKASI ALDI
+Race each other	Yarışın
 NO GAME FILES	OYUN DOSYASI YOK
 The game uses everything that matters in it.	Oyun, içindeki önemli her şeyi kullanıyor.
 It works. Files left out: {0}, for example {1}.	Çalışıyor. Dışarıda kalan dosyalar: {0}, örneğin {1}.
@@ -2025,6 +2026,33 @@ MULTIPLAYER	ÇOK OYUNCULU
 Multiplayer	Çok oyunculu
 Multiplayer ended	Çok oyunculu bitti
 Multiplayer: you are in	Çok oyunculu: oyundasın
+Whole map open	Tüm harita açık
+On: everybody can go to every city while you play together, without roadblocks and police. Nobody's own game or save changes.	Açık: birlikte oynarken herkes barikat ve polis olmadan her şehre gidebilir. Kimsenin kendi oyunu ya da kaydı değişmez.
+This part of the map is still closed in your own game. Drive back: the police come in 3 minutes.	Haritanın bu bölümü kendi oyununda hâlâ kapalı. Geri dön: polis 3 dakika sonra gelir.
+Connection lost, looking for the host...	Bağlantı koptu, oyunu kuran aranıyor...
+Copy invite	Daveti kopyala
+Paste invite	Daveti yapıştır
+Share invite	Daveti paylaş
+Copy the host's message first. This reads the address and the code out of it and joins.	Önce oyunu kuranın mesajını kopyala. Adres ve kod oradan okunur ve oyuna katılırsın.
+Finish your mission: multiplayer starts after it	Görevini bitir: çok oyunculu ondan sonra başlar
+Free roam has its own saves. Save in a house, such as CJ's in Grove Street, and go on from there next time.	Serbest dolaşmanın kendi kayıtları var. Bir evde, örneğin CJ'in Grove Street'teki evinde kaydet ve bir dahaki sefere oradan devam et.
+Multiplayer starts by itself when you are in the game.	Oyuna girdiğinde çok oyunculu kendiliğinden başlar.
+Multiplayer: looking for your friend's game...	Çok oyunculu: arkadaşının oyunu aranıyor...
+Multiplayer: your game is open	Çok oyunculu: oyunun açık
+No multiplayer	Çok oyunculu yok
+Nobody answers there. Is the host's game open?	Orada kimse yanıt vermiyor. Kuranın oyunu açık mı?
+Sends the same message with an app of your phone.	Aynı mesajı telefonundaki bir uygulamayla gönderir.
+The host did not come back.	Oyunu kuran geri gelmedi.
+The host has version {0}, you have {1}. Both need the same one.	Oyunu kuranda sürüm {0}, sende {1} var. İkinizde de aynısı olmalı.
+The invite is copied. Paste it into a message to your friends.	Davet kopyalandı. Arkadaşlarına bir mesaja yapıştır.
+The share menu does not open. Copy the invite instead.	Paylaşma menüsü açılmıyor. Onun yerine daveti kopyala.
+Try again: Settings > Multiplayer	Tekrar dene: Ayarlar > Çok oyunculu
+Up to four people in one San Andreas, each with their own disc. From the moment you host or join, achievements are off until you close the game.	Tek San Andreas'ta dört kişiye kadar, herkes kendi diskiyle. Oyun kurduğun ya da katıldığın andan oyunu kapatana kadar başarımlar kapalıdır.
+You have not copied an invite yet. Copy the host's whole message, then press this again.	Henüz bir davet kopyalamadın. Oyunu kuranın mesajının tamamını kopyala, sonra buna tekrar bas.
+Your addresses and the join code in one message. Send it to your friends: they press Paste invite.	Adreslerin ve katılma kodu tek mesajda. Arkadaşlarına gönder: onlar Daveti yapıştır'a basar.
+Your game is open, but its address is another one now. Send a new invite: Settings > Multiplayer	Oyunun açık ama adresi değişti. Yeni bir davet gönder: Ayarlar > Çok oyunculu
+{0} has other mods: houses, roads, cars and scripts can differ	{0} başka modlar kullanıyor: evler, yollar, arabalar ve betikler farklı olabilir
+{0} has other script or car mods: things can differ	{0} başka betik ya da araba modları kullanıyor: bazı şeyler farklı olabilir
 No connection to the other game.	Diğer oyunla bağlantı yok.
 No network	Ağ yok
 In another network	Başka bir ağda
@@ -2050,11 +2078,13 @@ Off for everybody	Herkes için kapalı
 Off: nobody can use the trainer or the game's cheat codes, you included. Mods keep working.	Kapalı: trainer'ı ve oyunun hile kodlarını kimse kullanamaz, sen de. Modlar çalışmaya devam eder.
 Players can hurt each other	Oyuncular birbirine zarar verebilir
 On: bullets, fists, explosions and cars hurt the other players. God mode still protects whoever uses it.	Açık: mermiler, yumruklar, patlamalar ve arabalar diğer oyunculara zarar verir. Ölümsüzlük modu kullananı korumaya devam eder.
+Opens the race menu: ready-made tracks, your map marker, or a track of your own. The others get an invitation.	Yarış menüsünü açar: hazır parkurlar, haritadaki işaretin ya da kendi parkurun. Diğerlerine davet gider.
 The host chooses this.	Bunu oyunu kuran seçer.
 Rules	Kurallar
 {0} got you	{0} seni öldürdü
 You got {0}	{0} oyuncusunu öldürdün
 {0} got {1}	{0}, {1} oyuncusunu öldürdü
+This car is full	Bu araba dolu
 The host ended the game.	Oyunu kuran oyunu bitirdi.
 The host sees the address and the join code on this page. Leave the code empty when there is none.	Oyunu kuran adresi ve katılma kodunu bu sayfada görür. Kod yoksa boş bırak.
 The host sees the address on this page.	Oyunu kuran adresi bu sayfada görür.
@@ -2063,7 +2093,6 @@ The others see it over your head.	Diğerleri bunu başının üstünde görür.
 The others see it over your head. Up to 15 letters.	Diğerleri bunu başının üstünde görür. En fazla 15 harf.
 The radar and the map show the others. Next to a friend's car, the button that enters cars takes you along.	Radar ve harita diğerlerini gösterir. Bir arkadaşının arabasının yanında araca binme tuşu seni onunla bindirir.
 The two games are different versions. Both need the same one.	İki oyunun sürümü farklı. İkisinde de aynısı olmalı.
-Up to four people in one San Andreas: each on their own computer or phone, with their own disc.	Tek San Andreas'ta dört kişiye kadar: herkes kendi bilgisayarında ya da telefonunda, kendi diskiyle.
 You	Sen
 You are in. {0} ms. No missions while you play together.	Oyundasın. {0} ms. Birlikte oynarken görev yok.
 You go on alone in your own world.	Kendi dünyanda tek başına devam edersin.
@@ -2076,3 +2105,93 @@ Your name	Adın
 {0} m away	{0} m uzakta
 {0} of {1}	{0} / {1}
 {0} of {1}, with a code	{0} / {1}, kodlu
+Open Windows' firewall page	Windows güvenlik duvarı sayfasını aç
+Asking...	Soruluyor...
+Check connection	Bağlantıyı dene
+Open the settings	Ayarları aç
+Reached, {0} ms. You can join.	Ulaşıldı, {0} ms. Katılabilirsin.
+Reached, but the game asks for a join code. Ask your friend for the whole invite.	Ulaşıldı, ama oyun katılma kodu istiyor. Arkadaşından davetin tamamını iste.
+Reached, but the game is full.	Ulaşıldı, ama oyun dolu.
+Reached, but your friend has another version. You both need the same one.	Ulaşıldı, ama arkadaşında başka bir sürüm var. İkinizde de aynısı olmalı.
+Your friend's device answers, but no game is open to others there.	Arkadaşının cihazı yanıt veriyor, ama orada başkalarına açık bir oyun yok.
+Something on this device stops the game from sending, such as a firewall or a security app.	Bu cihazdaki bir şey oyunun veri göndermesini engelliyor, örneğin bir güvenlik duvarı ya da güvenlik uygulaması.
+This device does not let the game use the local network.	Bu cihaz oyunun yerel ağı kullanmasına izin vermiyor.
+This device has no network.	Bu cihazda ağ bağlantısı yok.
+This device only has mobile data. Join your friend's Wi-Fi, or use the same VPN.	Bu cihazda yalnızca mobil veri var. Arkadaşının Wi-Fi ağına bağlan ya da aynı VPN'i kullanın.
+Your friend's address is in a VPN such as Tailscale, and none is on here.	Arkadaşının adresi Tailscale gibi bir VPN'de, burada ise açık bir VPN yok.
+No device has your friend's address in this network now.	Şu anda bu ağda arkadaşının adresine sahip bir cihaz yok.
+You seem to be in another network than your friend.	Arkadaşından farklı bir ağdasın gibi görünüyor.
+No answer from your friend's game.	Arkadaşının oyunundan yanıt yok.
+Is your friend in the game now, past the loading screen? On a phone it has to stay in front.	Arkadaşın şu anda oyunda mı, yükleme ekranını geçti mi? Telefonda oyun önde kalmalı.
+Your friend's Windows, Mac or iPhone asks once whether to allow the game. It needs a yes.	Arkadaşının Windows'u, Mac'i ya da iPhone'u oyuna izin verilsin mi diye bir kez sorar. Yanıt evet olmalı.
+Are you both in the same Wi-Fi? Guest Wi-Fi often keeps devices apart.	İkiniz de aynı Wi-Fi ağında mısınız? Misafir Wi-Fi çoğu zaman cihazları birbirinden ayırır.
+Tailscale or another VPN has to be on for both.	Tailscale ya da başka bir VPN ikinizde de açık olmalı.
+The VPN on this device can be in the way. Switch it off and try again.	Bu cihazdaki VPN engel olabilir. Kapatıp yeniden dene.
+Addresses change. Ask your friend for a new invite.	Adresler değişir. Arkadaşından yeni bir davet iste.
+Settings > Privacy & Security > Local Network: switch this app on.	Ayarlar > Gizlilik ve Güvenlik > Yerel Ağ: bu uygulamayı aç.
+What to check: Settings > Multiplayer	Neye bakmalı: Ayarlar > Çok oyunculu
+It keeps trying.	Denemeye devam ediyor.
+Switch the game on under Privacy & Security > Local Network.	Gizlilik ve Güvenlik > Yerel Ağ altında oyunu aç.
+Reached, {0} ms	Ulaşıldı, {0} ms
+Reached	Ulaşıldı
+Not reached	Ulaşılamadı
+Asks the game of your last invite or address whether it can be reached. You do not join.	Son davetindeki ya da adresindeki oyuna ulaşılıp ulaşılamadığını sorar. Oyuna katılmazsın.
+Can friends reach you?	Arkadaşların sana ulaşabiliyor mu?
+Find this game in the list there and tick it for private and public networks. The game changes nothing itself.	Oradaki listede bu oyunu bul, özel ve ortak ağlar için işaretle. Oyun kendisi hiçbir şeyi değiştirmez.
+No, the game is not allowed	Hayır, oyunun izni yok
+This device does not let the game use the local network, so friends at home get no answer.	Bu cihaz oyunun yerel ağı kullanmasına izin vermiyor, evdeki arkadaşların yanıt alamaz.
+Yes	Evet
+Another device has got through to your game.	Başka bir cihaz oyununa ulaştı.
+Connect to a network first.	Önce bir ağa bağlan.
+Only mobile data	Yalnızca mobil veri
+Nobody gets in over mobile data. Join a Wi-Fi, open a hotspot for your friends, or use the same VPN, such as Tailscale.	Mobil veri üzerinden kimse giremez. Bir Wi-Fi ağına bağlan, arkadaşların için hotspot aç ya da Tailscale gibi aynı VPN'i kullanın.
+No, Windows blocks the game	Hayır, Windows oyunu engelliyor
+Windows blocks one network	Windows bir ağı engelliyor
+Windows' firewall keeps friends out. It does so when its question was answered with Cancel.	Windows güvenlik duvarı arkadaşlarını içeri almıyor. Sorusu İptal ile yanıtlandığında böyle olur.
+Not allowed yet	Henüz izin yok
+Windows asks once whether to allow the game. The question can be behind the game's window. Press Allow.	Windows oyuna izin verilsin mi diye bir kez sorar. Soru oyun penceresinin arkasında kalabilir. İzin ver'e bas.
+Nobody has asked yet	Henüz kimse sormadı
+It says Yes when a friend's device gets through. If a friend tries and it stays like this: the same Wi-Fi for both, no guest Wi-Fi, or the same VPN.	Bir arkadaşının cihazı ulaştığında Evet yazar. Arkadaşın dener ve böyle kalırsa: ikiniz için aynı Wi-Fi, misafir Wi-Fi olmasın ya da aynı VPN.
+What to check	Neye bakmalı
+You can't save right now.	Şu an kaydedemezsin.
+You can't save during a mission.	Görev sırasında kaydedemezsin.
+You can't save during a gang war.	Çete savaşı sırasında kaydedemezsin.
+Get out of the vehicle first.	Önce araçtan in.
+You can't save in the air or in water.	Havada veya suda kaydedemezsin.
+Go outside first.	Önce dışarı çık.
+Not saved: the file could not be written.	Kaydedilmedi: dosya yazılamadı.
+Autosaved	Otomatik kaydedildi
+Quick save made	Hızlı kayıt yapıldı
+The save is damaged.	Kayıt bozuk.
+Leave the multiplayer game first.	Önce çok oyunculu oyundan çık.
+You can't load right now.	Şu an yükleyemezsin.
+There is a newer autosave ({0}): menu, Saves.	Daha yeni bir otomatik kayıt var ({0}): menü, Kayıtlar.
+There is a newer quick save ({0}): menu, Saves.	Daha yeni bir hızlı kayıt var ({0}): menü, Kayıtlar.
+Press again to load the quick save of {0}. What you did since is lost.	{0} hızlı kaydını yüklemek için tekrar bas. O zamandan beri yaptıkların kaybolur.
+There is no quick save yet.	Henüz hızlı kayıt yok.
+Autosave	Otomatik kayıt
+Saves by itself while you play, at a moment when that is safe. The three newest are kept, beside your own saves.	Sen oynarken, güvenli bir anda kendiliğinden kaydeder. En yeni üçü, kendi kayıtlarının yanında tutulur.
+Every 5 minutes	5 dakikada bir
+Every 10 minutes	10 dakikada bir
+Every 15 minutes	15 dakikada bir
+Autosave after a mission	Görevden sonra kaydet
+Also saves after each mission you finish.	Bitirdiğin her görevden sonra da kaydeder.
+Quick save	Hızlı kayıt
+Saves where you stand, beside your own saves.	Bulunduğun yerde, kendi kayıtlarının yanına kaydeder.
+Quick load	Hızlı yükle
+Press it twice: loads the newest quick save.	İki kez bas: en yeni hızlı kaydı yükler.
+Saving	Kaydetme
+SAVES	KAYITLAR
+Saves	Kayıtlar
+Played {0}, clock {1}.	Oynanan {0}, saat {1}.
+Last mission: {0}.	Son görev: {0}.
+Press again to load	Yüklemek için tekrar bas
+Loading it loses what you did since your last save.	Yüklersen son kaydından beri yaptıkların kaybolur.
+Quick saves and autosaves are kept beside your eight saves and never replace one of them.	Hızlı ve otomatik kayıtlar sekiz kaydının yanında durur, hiçbirinin yerine geçmez.
+Quick save now	Şimdi hızlı kaydet
+Saves where you stand. The three newest quick saves are kept.	Bulunduğun yerde kaydeder. En yeni üç hızlı kayıt tutulur.
+No quick save or autosave yet	Henüz hızlı veya otomatik kayıt yok
+Your own saves are in the pause menu, as always.	Kendi kayıtların her zamanki gibi duraklatma menüsünde.
+Save where you stand, load a quick save or an autosave, and choose when the game saves by itself.	Bulunduğun yerde kaydet, hızlı veya otomatik bir kaydı yükle ve oyunun ne zaman kendiliğinden kaydedeceğini seç.
+Before the mission	Görevden önce
+To try the mission again: menu, Saves, Before the mission.	Görevi tekrar denemek için: menü, Kayıtlar, Görevden önce.

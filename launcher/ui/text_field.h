@@ -28,6 +28,7 @@ namespace ui
         bool secret = false;
         bool reveal = false;
         float rightRoom = 0; // pixels kept free at the right edge for a button laid over the field (the show button)
+        bool wholePaste = false; // a paste replaces the text with all of the clipboard, line breaks as spaces (a message with the answer in it)
     };
     FieldEvent textFieldEx(std::string_view idLabel, Rect r, std::string &text, std::string_view placeholder, size_t maxBytes, const FieldOptions &options);
     // Where Paste (Ctrl / Cmd + V) reads the text from (the launcher sets the OS clipboard); a test sets its own.

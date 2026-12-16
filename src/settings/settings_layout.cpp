@@ -172,6 +172,8 @@ namespace settings::layout
             R("controls.keymap_page", "Controls", "Menu keys"),
             R("controls.menu_key", "Controls", "Menu keys"),
             R("controls.trainer_key", "Controls", "Menu keys"),
+            R("controls.quicksave_key", "Controls", "Menu keys"),
+            R("controls.quickload_key", "Controls", "Menu keys"),
             R("controls.screenshot_key", "Controls", "Tool keys"),
             R("controls.record_key", "Controls", "Tool keys"),
             R("controls.bugshot_key", "Controls", "Tool keys"),
@@ -183,6 +185,8 @@ namespace settings::layout
             A("ui.menu_locks_input", "Controls", "Menus"),
 
             // ---- Gameplay ----
+            R("save.auto", "Gameplay", "Saving"),
+            R("save.mission", "Gameplay", "Saving"),
             R("game.traffic_density", "Gameplay", "Population"),
             R("game.ped_density", "Gameplay", "Population"),
             R("game.spawn_distance", "Gameplay", "Population"),

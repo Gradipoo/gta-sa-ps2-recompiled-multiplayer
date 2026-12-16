@@ -523,7 +523,7 @@ namespace update
             std::istringstream parts(rel);
             std::string part;
             while (std::getline(parts, part, '/'))
-                if (part == "sa.ini" || part == "launcher.ini" || part == "mc0" || part == "mc1" || part == ".git" || part == "__pycache__")
+                if (part == "sa.ini" || part == "launcher.ini" || part == "mc0" || part == "mc1" || part.rfind("mc0_", 0) == 0 || part == ".git" || part == "__pycache__")
                     return true;
         }
         const std::string name = rel.substr(rel.rfind('/') == std::string::npos ? 0 : rel.rfind('/') + 1);

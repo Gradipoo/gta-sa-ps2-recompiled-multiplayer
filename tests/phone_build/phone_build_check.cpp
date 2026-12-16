@@ -138,6 +138,26 @@ int main(int argc, char **argv)
     s = pb::buildState(job.root, false);
     check(s.state.empty() && s.tools && !fs::exists(job.root / "work", ec), "after the import the work goes, the tools stay");
 
+    // the build files a finished build leaves for the next one
+    const fs::path kept = pb::keptFile(job.root);
+    auto given = [&](const char *what) { return sa_util::readFile(job.root / "build.log").find(what) != std::string::npos; };
+    check(pb::run(job, hooks) && given("--kept ") && given("--keep 3000000000"), "a build is asked to leave its files for the next one, with room to spare");
+    check(pb::keptSize(job.root) > 0, "... and they are there");
+    sa_util::writeFile(kept.string() + ".part", std::string("half"));
+    pb::clearWork(job.root);
+    check(pb::keptSize(job.root) > 0 && !fs::exists(kept.string() + ".part", ec) && !fs::exists(job.root / "work", ec),
+          "... they outlive the clean-up after the import, a half-written one does not");
+    check(pb::run(job, hooks) && given(("--kept " + kept.string()).c_str()), "the next build is given them");
+    fs::create_directories(job.root / "work" / "obj", ec);
+    sa_util::writeFile(job.root / "work" / "obj" / "u0000.o", std::string("object"));
+    check(pb::run(job, hooks) && fs::exists(job.root / "work" / "obj" / "u0000.o", ec),
+          "a stopped build goes on with its objects whatever kit the app has: device_pack.py judges each by its content");
+    pb::deleteKept(job.root);
+    check(!pb::keptSize(job.root) && !fs::exists(job.root / "keep", ec), "deleted: gone");
+    check(pb::run(job, hooks) && pb::keptSize(job.root) > 0, "... and the next build leaves them again");
+    check(!pb::dropKeptWhenShort(job.root, 0) && !pb::dropKeptWhenShort(job.root, 5000000000ull) && pb::keptSize(job.root) > 0, "enough space, or not known: they stay");
+    check(pb::dropKeptWhenShort(job.root, 900000000ull) && !pb::keptSize(job.root) && !pb::dropKeptWhenShort(job.root, 900000000ull),
+          "the phone runs full: they go, once");
     std::ofstream(job.root / "status.txt") << "building\ncompile\n3\n10\n\n\n";
     check(pb::buildState(job.root, true).state == "building" && pb::buildState(job.root, true).done == 3, "progress is read");
     check(pb::buildState(job.root, false).state == "stopped", "a build whose service is gone is a stopped one");

@@ -2,17 +2,20 @@
 #include "net/finder.h"
 
 #include "net/protocol.h"
+#include "util/env.h"
 
 #include <algorithm>
 #include <random>
 
 namespace sa_net
 {
+    uint16_t searchPort() { return static_cast<uint16_t>(sa_env::intClamped("SA_NET_FIND_PORT", kDefaultPort, 1, 65535 - kPorts)); }
+
     bool Finder::start()
     {
         stop();
         std::string why;
-        if (!m_udp.listen({0, 0}, why))
+        if (!m_udp.anyPort(why))
             return false;
         m_udp.allowBroadcast();
         m_nonce = std::random_device{}();
@@ -52,7 +55,7 @@ namespace sa_net
         }
         for (const uint32_t ip : to)
             for (int p = 0; p < kPorts; ++p)
-                m_udp.send({ip, static_cast<uint16_t>(kDefaultPort + p)}, d, now);
+                m_udp.send({ip, static_cast<uint16_t>(m_firstPort + p)}, d, now);
         for (const Address &a : m_extra)
             m_udp.send(a, d, now);
     }

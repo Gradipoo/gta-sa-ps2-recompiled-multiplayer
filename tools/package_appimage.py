@@ -628,7 +628,7 @@ def source_epoch(ref):
 NEVER_EXT = (".iso", ".bin", ".cue", ".chd", ".cso", ".elf", ".img", ".mcd", ".ps2", ".irx", ".pss", ".vag", ".sapack")
 # folders the game's own data or code would sit in: anywhere in the project's source and the toolchain (a library's sources
 # under deps/ may have a folder called generated/ - rabbitizer's include/generated - and test files: only the file rules apply there)
-NEVER_DIR = re.compile(r"(^|/)(generated[^/]*|mc0|mc1|gamefiles|overlays_recomp|save_shots)$", re.I)
+NEVER_DIR = re.compile(r"(^|/)(generated[^/]*|mc0(_[^/]*)?|mc1|gamefiles|overlays_recomp|save_shots)$", re.I)
 NEVER_NAME = re.compile(r"^(slus_|sles_|scus_|slpm_|slps_|system\.cnf|ioprp)", re.I)
 SOURCE = "usr/share/gta-sa-recompiled/source"
 
@@ -840,7 +840,7 @@ def make_appimage(a):
             shutil.rmtree(work, ignore_errors=True)
 
 
-SOURCE_LEFT_OUT = ("examples/", "tests/", "internal/", ".claude/", "docs/media/", "docs/trailer/", "tools/trailer/", "android/")
+SOURCE_LEFT_OUT = ("internal/", ".claude/", "docs/media/", "docs/trailer/", "tools/trailer/", "android/")
 
 
 def copy_source(sa_build, ref, dest, deps, source_dir=None):
@@ -864,7 +864,7 @@ def copy_source(sa_build, ref, dest, deps, source_dir=None):
                     members.append((m.name, 0o755 if m.mode & 0o111 else 0o644, t.extractfile(m).read()))
     for name, mode, data in members:
         low = name.lower()
-        if low.startswith(SOURCE_LEFT_OUT) or name == "docs/HELPERS.md":
+        if sa_build.not_needed(name) or low.startswith(SOURCE_LEFT_OUT) or name == "docs/HELPERS.md":
             continue
         if low.endswith(sa_build.NEVER_IN_BUNDLE) or os.path.basename(name).upper().startswith(("SLUS_", "SLES_", "SCUS_")):
             die("refusing to package %s (game data)" % name)

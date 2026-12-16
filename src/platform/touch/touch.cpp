@@ -385,6 +385,12 @@ namespace touch
         detail::prepareFont();
     }
 
+    namespace
+    {
+        bool (*g_scriptFinger)(const Finger &) = nullptr; // [sa] hud.button
+    }
+    void setScriptFinger(bool (*fn)(const Finger &)) { g_scriptFinger = fn; }
+
     bool handleFinger(const Finger &f)
     {
         if (!g_enabled.load(std::memory_order_relaxed))
@@ -406,6 +412,9 @@ namespace touch
                 return true;
             }
         }
+        if (g_scriptFinger && !s.ctl.ownsFinger(f.id) && !s.ctl.editing() &&
+            (f.phase != Phase::Down || !(s.game.settingsMenu || s.game.trainer || s.game.inputBlocked)) && g_scriptFinger(f))
+            return true;
         switch (f.phase)
         {
         case Phase::Down:
@@ -661,6 +670,8 @@ namespace touch
     {
         if (platform::second::inScope()) // [sa] a menu on the second screen
             return platform::second::outputUiUnit();
+        if (S().ppiOverride > 0.0f) // tests: another screen
+            return S().ppiOverride / 135.0f;
         return S().host.unit > 0.0f ? S().host.unit : 1.0f;
     }
     bool touchPrimary() { return platform::second::inScope() || S().host.touchPrimary; }

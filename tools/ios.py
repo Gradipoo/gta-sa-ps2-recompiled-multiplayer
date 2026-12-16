@@ -451,6 +451,8 @@ def tree_dir(simulator):
 
 
 def configure(simulator, generated, bundle):
+    import source_times
+    source_times.date_files()  # an updated source: only what changed is compiled
     tree = tree_dir(simulator)
     shaders = shader_programs()
     defines = {

@@ -26,7 +26,9 @@ add_library(sa_rcheevos STATIC
     "${rcheevos_SOURCE_DIR}/src/rc_util.c"
     "${rcheevos_SOURCE_DIR}/src/rc_version.c"
     "${rcheevos_SOURCE_DIR}/src/rhash/md5.c")
-target_include_directories(sa_rcheevos PUBLIC "${rcheevos_SOURCE_DIR}/include")
+# [sa] not PUBLIC: the game's target also compiles the converted code, whose command must stay (the parent's CMakeLists.txt, _sa_own)
+target_include_directories(sa_rcheevos PRIVATE "${rcheevos_SOURCE_DIR}/include")
+set_target_properties(sa_rcheevos PROPERTIES SA_HEADERS "${rcheevos_SOURCE_DIR}/include")
 target_include_directories(sa_rcheevos PRIVATE "${rcheevos_SOURCE_DIR}/src" "${rcheevos_SOURCE_DIR}/src/rcheevos"
                            "${rcheevos_SOURCE_DIR}/src/rapi" "${rcheevos_SOURCE_DIR}/src/rhash")
 set_target_properties(sa_rcheevos PROPERTIES C_STANDARD 99 POSITION_INDEPENDENT_CODE ON)

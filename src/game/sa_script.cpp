@@ -118,6 +118,19 @@ namespace gtasa::script
             {0x0160, "POINT_CAMERA_AT_POINT", "fffi"},
             {0x015A, "RESTORE_CAMERA", ""},
             {0x02EB, "RESTORE_CAMERA_JUMPCUT", ""},
+            // [sa] Lua 0.7: blips, race checkpoints, sounds, getting a car to a place (opcode numbers as on PC; tools/race_live_check.py runs them)
+            {0x018A, "ADD_BLIP_FOR_COORD", "fffo"},
+            {0x0164, "REMOVE_BLIP", "i"},
+            {0x0165, "CHANGE_BLIP_COLOUR", "ii"},
+            {0x0168, "CHANGE_BLIP_SCALE", "ii"},
+            {0x018B, "CHANGE_BLIP_DISPLAY", "ii"},
+            {0x06D5, "CREATE_CHECKPOINT", "ifffffffo"},
+            {0x06D6, "DELETE_CHECKPOINT", "i"},
+            {0x097A, "REPORT_MISSION_AUDIO_EVENT_AT_POSITION", "fffi"},
+            {0x0519, "FREEZE_CAR_POSITION", "vi"},
+            {0x0A30, "FIX_CAR", "v"},
+            {0x0362, "WARP_CHAR_FROM_CAR_TO_COORD", "cfff"},
+            {0x077E, "GET_AREA_VISIBLE", "o"},
         };
 
         // Refused commands: they yield, jump, spawn or end scripts, or start a mission; the scratch script is not a real thread.
@@ -307,9 +320,10 @@ namespace gtasa::script
     {
         // the commands that do not change the game (see changesGame); sorted by id
         constexpr uint16_t kHarmless[] = {
-            0x00A0, 0x00AA, 0x00BA, 0x00BC, 0x00BF, 0x00DF, 0x0118, 0x0119, 0x015A, 0x015F, 0x0160, 0x0172, 0x0174, 0x01C0, 0x01C1, 0x01C2,
+            0x00A0, 0x00AA, 0x00BA, 0x00BC, 0x00BF, 0x00DF, 0x0118, 0x0119, 0x015A, 0x015F, 0x0160, 0x0164, 0x0165, 0x0168, 0x0172, 0x0174, 0x018A, 0x018B, 0x01C0, 0x01C1, 0x01C2,
             0x01C3, 0x01F3, 0x01F5, 0x0226, 0x0227, 0x0247, 0x0248, 0x0249, 0x0256, 0x02A3, 0x02CE, 0x02E3, 0x02EB, 0x038B, 0x03C0,
             0x03CB, 0x03E5, 0x0373, 0x041A, 0x0441, 0x0470, 0x047A, 0x04C4, 0x04DD, 0x04E4,
+            0x06D5, 0x06D6, 0x077E, 0x097A,
             // SET_PLAYER_CONTROL (0x01B4) and CHANGE_CAR_COLOUR (0x0229) are in the achievements rules table (sa_achievements_rules.h)
         };
     }

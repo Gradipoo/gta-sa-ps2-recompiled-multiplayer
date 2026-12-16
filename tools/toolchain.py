@@ -204,7 +204,8 @@ def source_version():
 # flags. Docs, tests, the launcher, the other tools, README files and git data are not in it: changing them never
 # makes the game out of date. src/android and src/ios belong to the phone builds only (the desktop game does not
 # compile them; the Android pack has its own record, tools/android.py).
-GAME_INPUT_PATHS = ["CMakeLists.txt", "VERSION", "src", "game", "third_party", "tools/build.py", "tools/toolchain.py"]
+RACES_SOURCE = "examples/mods/multiplayer-race"  # the example mod that is built into the game (CMakeLists.txt, race_data.cpp)
+GAME_INPUT_PATHS = ["CMakeLists.txt", "VERSION", "src", "game", "third_party", "tools/build.py", "tools/toolchain.py", RACES_SOURCE]
 GAME_INPUT_SKIP_DIRS = ("src/android", "src/ios")
 _INPUT_SKIP_NAMES = {"__pycache__", ".git", ".DS_Store"}
 _INPUT_SKIP_EXT = (".md", ".pyc", ".orig", ".rej")

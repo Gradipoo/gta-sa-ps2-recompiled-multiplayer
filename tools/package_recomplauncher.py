@@ -21,7 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # what the development tree has and the public one does not
 LEFT_OUT = ("internal", ".claude", "docs/media", "docs/trailer", "tools/trailer", "docs/HELPERS.md")
 FORBIDDEN = re.compile(r"(?i)\.(iso|elf|chd|pss|irx|img|sapack|apk|ipa|mp4|ps2|mcd)$|(^|/)(SLUS|SLES|SCUS)_|"
-                       r"(^|/)generated[^/]*/|(^|/)(mc0|mc1|sa\.ini)(/|$)")
+                       r"(^|/)generated[^/]*/|(^|/)(mc0|mc0_[^/]*|mc1|sa\.ini)(/|$)")
 NEEDED = ("recomplauncher.json", "recomplauncher.cmd", "recomplauncher.sh", "tools/recomplauncher.py", "VERSION")
 
 LINUX = ("Linux-x64.tar.gz", "Linux-arm64.tar.gz")  # the source builds on either processor; the name says whose entry it is

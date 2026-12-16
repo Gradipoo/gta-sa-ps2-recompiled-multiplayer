@@ -9,6 +9,7 @@
 #include "game/sa_hook.h" // [sa] sa_hook::replace
 #include "game/sa_limits.h"
 #include "game/sa_mapsave.h"
+#include "game/sa_quicksave.h"
 #include "game/sa_overlays.h"
 #include "game_overrides.h"
 #include "ps2_runtime.h"
@@ -90,6 +91,7 @@ namespace
         sa_overlays::setActiveByName(name);
         noteActiveOverlay(name);
         gtasa::mapsave::overlayLoaded(*runtime, name); // [sa] the memory card code's hooks (sa_mapsave.h)
+        gtasa::quicksave::cardOverlayLoaded(*runtime, name);
         std::fprintf(stderr, "[sa-overlay] load %s\n", name);
         ps2GameFunction<kLoadOverlay>(rdram, ctx, runtime);
     }

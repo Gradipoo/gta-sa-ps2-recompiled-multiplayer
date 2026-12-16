@@ -25,6 +25,9 @@ namespace launcher::phonebuild
     constexpr int kAboutDownloadMb = 90;          // what the player is told before the first request
     constexpr uint64_t kMaxDownload = 220000000;  // far more than that: not fetched
     constexpr uint64_t kNeedFree = 2500000000ull; // tools, generated code, objects and the pack
+    // What a finished build may leave for the next one: the converted code and the objects, packed (tools/device_pack.py
+    // --keep), about 115 MB. Always, unless less than kKeepReserve would stay free: nothing for the player to decide.
+    constexpr uint64_t kKeepReserve = 3000000000ull;
     // Memory, from the measured builds (docs/ANDROID.md "What the build needs"): the heaviest compile (a VU1 part) peaked at
     // 640 MB on a phone. tools/device_pack.py gives such a compile 800 MB and keeps 1500 MB spare (MB_VU1, MB_SPARE): with
     // less memory available than that it runs one compile at a time. Below the peak itself nothing can finish.
@@ -104,7 +107,14 @@ namespace launcher::phonebuild
     // reads the marker, also while it runs). Android slows the processor down by itself either way.
     void setWarmOk(const std::filesystem::path &root, bool on);
     std::filesystem::path packFile(const std::filesystem::path &root);
-    // after the pack was imported: the generated code and objects go, the tools stay
+    // The build files a finished build leaves for the next one (always, room permitting). A build
+    // reads what is kept by content only (device_pack.py Objects), so an old, damaged or foreign file costs time, never a wrong pack.
+    std::filesystem::path keptFile(const std::filesystem::path &root);
+    uint64_t keptSize(const std::filesystem::path &root); // 0: nothing is kept
+    void deleteKept(const std::filesystem::path &root);
+    // the storage runs short (freeBytes, 0 = unknown): the kept file goes before the game or a build misses the room. True when it went
+    bool dropKeptWhenShort(const std::filesystem::path &root, uint64_t freeBytes);
+    // after the pack was imported: the generated code and objects go, the tools stay (and the kept file)
     void clearWork(const std::filesystem::path &root);
 
     // what only the platform's app can do, for the screen; none set: the launcher offers no on-phone build

@@ -16,6 +16,20 @@ import java.util.ArrayList;
 final class ShareHelper {
     private ShareHelper() {}
 
+    /** Opens the share sheet for a short text. Any thread. */
+    static boolean shareText(Activity a, String text, String title) {
+        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, title).putExtra(Intent.EXTRA_TEXT, text);
+        final Intent chooser = Intent.createChooser(send, title);
+        a.runOnUiThread(() -> {
+            try {
+                a.startActivity(chooser);
+            } catch (RuntimeException e) {
+                Log.w("sa", "share: " + e);
+            }
+        });
+        return true;
+    }
+
     /**
      * Opens the share sheet for `paths` (files under files/share or files/captures). Any thread. Returns the files that were
      * offered: 0 when none could be (not shareable, no activity yet), the sheet is then not shown.

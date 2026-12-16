@@ -103,6 +103,7 @@ namespace platform
     void *nativeWindow(); // HWND on Windows, null elsewhere
 
     bool windowHidden(); // made with WindowDesc::hidden (or hidden by setWindowShown)
+    bool windowMinimized(); // [sa] main thread; false for a hidden window
     // [stories] the window is a child of the one-process host's frame (stories.exe, platform/stories_child.h)
     bool hosted();
     // [dualworld] Main thread: the window hidden, or shown and raised to the front with the keyboard focus - at x, y

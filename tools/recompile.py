@@ -25,6 +25,7 @@ import progress  # noqa: E402
 
 if __name__ == "__main__":
     progress.apply_game_arg()  # --game NAME -> SA_TOOLS_GAME before toolchain reads it
+import pack_content  # noqa: E402
 import toolchain as tc  # noqa: E402
 
 ELF_NAME = "SLUS_209.46"
@@ -45,7 +46,6 @@ STAMP_INPUTS = [
     "tools/recompile.py",
     "tools/vu1_recomp.py",
     "tools/sa_overlays.py",
-    "tools/sync_generated.py",
     "tools/relocate_tables.py",
     "tools/make_config.py",
 ]
@@ -207,16 +207,22 @@ def stamp_inputs(game="sa"):
 
 
 def inputs_hash(game="sa"):
-    """SHA-1 over the contents of STAMP_INPUTS (line endings normalised: a checkout with CRLF is the same source)."""
+    """What decides about the converted code, as one number (pack_content.converter_id: STAMP_INPUTS without comments, line
+    endings and the code that only starts the programs)."""
+    _ = game
+    return pack_content.converter_id(tc.ROOT)
+
+
+def generated_files(root):
+    """One number for which files the generated code has and how long each is: a stamp belongs to the files it was written for."""
     h = hashlib.sha1()
-    for rel in stamp_inputs(game):
-        path = os.path.join(tc.ROOT, rel)
-        files = [path] if os.path.isfile(path) else sorted(
-            os.path.join(d, f) for d, _, names in os.walk(path) for f in names if "__pycache__" not in d)
-        for f in files:
-            h.update(os.path.relpath(f, tc.ROOT).replace(os.sep, "/").encode())
-            with open(f, "rb") as fh:
-                h.update(fh.read().replace(b"\r\n", b"\n"))
+    for part in ("ee", "vu1", "overlays"):
+        try:
+            with os.scandir(os.path.join(root, part)) as found:
+                for name, size in sorted((e.name, e.stat().st_size) for e in found):
+                    h.update(("%s/%s %d\n" % (part, name, size)).encode())
+        except OSError:
+            pass
     return h.hexdigest()
 
 
@@ -241,36 +247,19 @@ def why_recompile(game="sa", root=None):
         return "the generated code has no stamp (made before stamps existed)"
     if stamp.get("game", "sa") != game:
         return "the generated code is %s's, not %s's" % (stamp.get("game", "sa"), game)
+    if int(stamp.get("revision") or 0) < pack_content.made_with():
+        return "this version has a fix in the converted code that this build lacks"
     if stamp.get("inputs") != inputs_hash(game):
         return "the recompiler, its config or the function map changed (game/sa)"
-    # The stamp can be refreshed without regenerating (the hash is content only): in a clone the files' times tell. Not in
-    # an unpacked source (a release zip, RecompLauncher, the launcher's update): unpacking gives every file the archive's
-    # time, newer than the player's generated code, and a matching hash would still mean a whole recompile from the disc.
-    in_clone = os.path.exists(os.path.join(tc.ROOT, ".git"))
-    newer = in_clone and newest_input(game, os.path.getmtime(os.path.join(root, "ee", "register_functions.cpp")))
-    if newer:
-        return "the generated code is older than %s (the recompiler's config changed after it was made)" % newer
-    return None
-
-
-def newest_input(game, than):
-    """The first STAMP_INPUTS file (relative path) changed more than 2 s after `than` (a time), else None."""
-    for rel in stamp_inputs(game):
-        path = os.path.join(tc.ROOT, rel)
-        files = [path] if os.path.isfile(path) else sorted(
-            os.path.join(d, f) for d, _, names in os.walk(path) for f in names if "__pycache__" not in d)
-        for f in files:
-            try:
-                if os.path.getmtime(f) > than + 2:
-                    return os.path.relpath(f, tc.ROOT).replace(os.sep, "/")
-            except OSError:
-                pass
+    if stamp.get("files") != generated_files(root):
+        return "the generated code is not the one its stamp was written for"
     return None
 
 
 def write_stamp(game="sa", root=GENERATED):
     os.makedirs(root, exist_ok=True)
-    info = {"inputs": inputs_hash(game), "source": tc.source_version(), "time": int(time.time()), "game": game}
+    info = {"inputs": inputs_hash(game), "files": generated_files(root), "source": tc.source_version(), "time": int(time.time()), "game": game,
+            "revision": pack_content.made_with()}  # the fixes in this converted code (pack_content.REVISION)
     with open(os.path.join(root, "recompile_stamp.json"), "w", encoding="utf-8") as f:
         json.dump(info, f, indent=1)
 
@@ -365,27 +354,35 @@ def recompile(iso, env=None, verbose=False, game="sa", out_dir=None):
     if reloc:
         step("relocating id tables (tools/relocate_tables.py; tables=%s, shifts=(%d,%d,%d,%d))" % (reloc_tables, id_extra, txd_extra, col_extra, ipl_extra))
         subprocess.run(tc.PY + [tc.tool("relocate_tables.py"), "apply", fresh, "--no-stamp", "--tables", reloc_tables] + shift_args, cwd=tc.ROOT, check=True)
-    subprocess.run(tc.PY + [tc.tool("sync_generated.py"), fresh, os.path.join(out_dir, "ee")], cwd=tc.ROOT, check=True)
-
+    # Everything is made in scratch folders first and put in place at the end, only the files that differ: the compile after it is
+    # for those alone, and a conversion that was stopped leaves the old code as it was.
     uploads = os.path.join(tc.ROOT, "game", "sa", "vu1_uploads.txt")
+    fresh_vu1 = os.path.join(tc.BUILD, "generated_fresh_vu1")
+    shutil.rmtree(fresh_vu1, ignore_errors=True)
     if os.path.isfile(uploads):
         step("compiling VU1 microcode", "vu1")
-        dest = os.path.join(out_dir, "vu1", "vu1_compiled.cpp")
-        os.makedirs(os.path.dirname(dest), exist_ok=True)
-        subprocess.run(tc.PY + [tc.tool("vu1_recomp.py"), ELF, dest, uploads], cwd=tc.ROOT, check=True)
+        os.makedirs(fresh_vu1)
+        subprocess.run(tc.PY + [tc.tool("vu1_recomp.py"), ELF, os.path.join(fresh_vu1, "vu1_compiled.cpp"), uploads], cwd=tc.ROOT, check=True)
 
     step("compiling SA .NM overlays", "overlays")
-    subprocess.run(tc.PY + [tc.tool("sa_overlays.py"), iso, os.path.join(out_dir, "overlays")],
-                   cwd=tc.ROOT, check=True)
+    fresh_overlays = os.path.join(tc.BUILD, "generated_fresh_overlays")
+    shutil.rmtree(fresh_overlays, ignore_errors=True)
+    subprocess.run(tc.PY + [tc.tool("sa_overlays.py"), iso, fresh_overlays], cwd=tc.ROOT, check=True)
+    if reloc:
+        subprocess.run(tc.PY + [tc.tool("relocate_tables.py"), "apply", fresh_overlays, "--no-stamp", "--tables", reloc_tables] + shift_args, cwd=tc.ROOT, check=True)
+
+    try:
+        os.remove(os.path.join(out_dir, "recompile_stamp.json"))  # from here to the new stamp the folder is half old, half new
+    except OSError:
+        pass
+    for made, part in ((fresh, "ee"), (fresh_vu1, "vu1"), (fresh_overlays, "overlays")):
+        if os.path.isdir(made):
+            subprocess.run(tc.PY + [tc.tool("sync_generated.py"), made, os.path.join(out_dir, part)], cwd=tc.ROOT, check=True)
     stamp_file = os.path.join(out_dir, "relocate_tables.json")
     if reloc:
-        subprocess.run(tc.PY + [tc.tool("relocate_tables.py"), "apply", os.path.join(out_dir, "overlays"), "--no-stamp", "--tables", reloc_tables] + shift_args, cwd=tc.ROOT, check=True)
         subprocess.run(tc.PY + [tc.tool("relocate_tables.py"), "stamp", out_dir, "--tables", reloc_tables] + shift_args, cwd=tc.ROOT, check=True)
     elif os.path.exists(stamp_file):
         os.remove(stamp_file)
-    # unchanged output files keep their old time: without this, an input edit that changes no output (a comment) counts as
-    # "out of date" for ever (why_recompile compares this file's time with the inputs')
-    os.utime(os.path.join(out_dir, "ee", "register_functions.cpp"))
     write_stamp(game, out_dir)
     step("done: " + out_dir)
     return out_dir

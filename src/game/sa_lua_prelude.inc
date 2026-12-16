@@ -83,6 +83,11 @@ function settings.set(key, value) return game._setSet(key, settext(value)) end -
 -- pad (0.3): the first controller, "up" "down" "left" "right" "cross" "circle" "square" "triangle" "l1" "r1" "start" "select"
 pad = {}
 function pad.down(name) return game._padDown(name) end
+function pad.device() return game._padDevice() end -- 0.7: "keyboard", "pad" or "touch": what the player uses now
+function pad.label(name) return game._padLabel(name) end -- 0.7: what the button is called on the pad in use: "L1", "LB"; "chord": see pad.chord
+-- 0.7: Select (or the button the player chose for the menu chord) held, and "up" "down" "left" "right" on the D-pad. While a script asks every
+-- frame, the game does not get the D-pad with Select, so nothing else happens
+function pad.chord(name) return game._padChord(name) end
 
 -- helpers ------------------------------------------------------------------------------------------------------------
 function game.asfloat(i) return (string.unpack("<f", string.pack("<i4", i))) end
@@ -123,6 +128,8 @@ function player.setWanted(n)
   if n and n > 0 then return native("ALTER_WANTED_LEVEL", 0, int(n)) end
   return true
 end
+function player.onMission() return game._mission() end -- 0.7: a mission or a side job runs
+function player.interior() return (native("GET_AREA_VISIBLE")) end -- 0.7: 0 outdoors
 function player.setControl(on) return native("SET_PLAYER_CONTROL", 0, on and 1 or 0) end
 function player.armour() return (native("GET_CHAR_ARMOUR", player.ped())) end
 function player.weapon() return (native("GET_CURRENT_CHAR_WEAPON", player.ped())) end
@@ -219,6 +226,30 @@ function world.releaseVehicle(car) return native("MARK_CAR_AS_NO_LONGER_NEEDED",
 function world.releasePed(ped) return native("MARK_CHAR_AS_NO_LONGER_NEEDED", ped) end
 function world.explosion(x, y, z, kind) return native("CREATE_EXPLOSION", x, y, z, int(kind or 0)) end
 
+-- 0.7: a race checkpoint of the game. nx, ny, nz: where the next one is (its arrow points there); without them it is a finish.
+-- Only to look at: ask for the distance yourself.
+function world.addCheckpoint(x, y, z, radius, nx, ny, nz)
+  local h, e = native("CREATE_CHECKPOINT", nx and 0 or 1, x, y, z, nx or x, ny or y, nz or z, (radius or 6) + 0.0)
+  if not h then return nil, e end
+  game._track("p", h)
+  return h
+end
+function world.removeCheckpoint(h) game._track("p", h, false); return native("DELETE_CHECKPOINT", h) end
+
+-- the map (0.7; map.marker, map.road and map.route are the host's) ----------------------------------------------------
+-- a dot on the radar and the map. colour 0xRRGGBB, size 1 to 4 (3)
+function map.addBlip(x, y, z, colour, size)
+  local h, e = native("ADD_BLIP_FOR_COORD", x, y, z)
+  if not h then return nil, e end
+  game._track("b", h)
+  colour = int(colour or 0xFFFFFF) & 0xFFFFFF
+  native("CHANGE_BLIP_COLOUR", h, string.unpack("<i4", string.pack("<I4", colour << 8 | 0xFF)))
+  native("CHANGE_BLIP_DISPLAY", h, 2) -- the radar and the map, no marker in the street
+  native("CHANGE_BLIP_SCALE", h, int(size or 3))
+  return h
+end
+function map.removeBlip(h) game._track("b", h, false); return native("REMOVE_BLIP", h) end
+
 -- vehicles -----------------------------------------------------------------------------------------------------------
 vehicle = {}
 function vehicle.position(car) return native("GET_CAR_COORDINATES", car) end
@@ -230,6 +261,8 @@ function vehicle.setColours(car, a, b) return native("CHANGE_CAR_COLOUR", car, i
 function vehicle.enter(car) return native("WARP_CHAR_INTO_CAR", player.ped(), car) end
 function vehicle.health(car) return (native("GET_CAR_HEALTH", car)) end
 function vehicle.setHealth(car, v) return native("SET_CAR_HEALTH", car, int(v)) end
+function vehicle.repair(car) return native("FIX_CAR", car) end -- 0.7: as new
+function vehicle.freeze(car, on) return native("FREEZE_CAR_POSITION", car, on and 1 or 0) end -- 0.7: held where it is / let go
 function vehicle.model(car) return (native("GET_CAR_MODEL", car)) end
 function vehicle.isDead(car) return (native("IS_CAR_DEAD", car)) end
 function vehicle.playerIsIn(car) local p = player.vehicle(); return p ~= nil and p == car end
@@ -323,6 +356,27 @@ end
 function hud.rect(x, y, w, h, colour, opts)
   return game._hud(1, x, y, w, h, (opts and opts.outline) or 0, (opts and opts.round) or 0, rgba(colour), place(opts, false), nil)
 end
+-- buttons (0.7), for fingers; a mouse that is free works too. Call it in every frame, as hud.rect. on_tap runs when it is tapped. opts: id (when two have
+-- the same text), size, colour, fill, line = colour of the edge (false: none), align = "left", anchor, round
+local tapped, hooked = {}, false
+function hud.button(x, y, w, h, label, on_tap, opts)
+  opts = opts or {}
+  local size, round, id = opts.size or 18, opts.round or 8, tostring(opts.id or label)
+  hud.rect(x, y, w, h, opts.fill or { 10, 10, 14, 215 }, { round = round, anchor = opts.anchor })
+  if opts.line ~= false then hud.rect(x, y, w, h, opts.line or 0xE8A33D, { round = round, outline = 1.5, anchor = opts.anchor }) end
+  local left = opts.align == "left"
+  hud.text(left and x + 12 or x + w / 2, y + (h - size) / 2, label, size, opts.colour, { align = left and "left" or "center", anchor = opts.anchor, shadow = opts.shadow })
+  game._hud(2, x, y, w, h, 0, round, 0, place(opts, false) & ~3, id)
+  tapped[id] = on_tap
+  if not hooked then
+    hooked = true
+    events.on("hud_button", function(which) local fn = tapped[which] if fn then fn() end end)
+  end
+end
+-- how tall and wide a button must be for a finger (9 mm on this screen), and where the row of small touch buttons at the top ends; 0, 0 on a
+-- computer without a touch screen. Text on a phone is readable from a quarter of the first
+function hud.finger() return game._finger() end
+function hud.covered(x, y, w, h, anchor) return game._covered(x, y, w, h, ANCHOR[anchor or "center"]) end -- does a touch control lie there
 -- derived events: one background thread looks at the player every 100 ms while a handler for one of them exists ---------
 local watching = false
 function startWatcher()
@@ -487,8 +541,40 @@ local function menuClose(m, cancelled)
   if m.lock then game._lock(false); player.setControl(true) end
   if cancelled and m.on_cancel then m.on_cancel() end
 end
+local function menuPick(m)
+  if menu ~= m or #m.items == 0 then return end
+  local keep = m.on_select and m.on_select(m.index, m.items[m.index])
+  if not keep then menuClose(m, false) end
+end
+local function labelOf(it) return type(it) == "table" and (it.text or tostring(it[1])) or tostring(it) end
+-- for fingers: in the middle, every row a button, an X that closes, and arrows when there are too many rows
+local function menuTouch(m, finger, top)
+  local n, size, gap = #m.items, math.max(m.size, finger * 0.28), 4
+  local w = math.max(m.width, math.min(400, m.width * size / m.size))
+  local x, y, row = 320 - w / 2, math.max(top + 4, 16), finger + gap
+  local room = math.max(1, (440 - y - row) // row)
+  if n > room then room = math.max(1, room - 1) end
+  local shown = math.min(room, n)
+  if m.index < m.first then m.first = m.index elseif m.index >= m.first + room then m.first = m.index - room + 1 end
+  hud.rect(x - 6, y - 4, w + 12, row * (shown + (n > room and 2 or 1)) + 4, { 10, 10, 14, 215 }, { round = 8 })
+  hud.text(x + 8, y + (finger - size) / 2, m.title, size + 2, 0xE8A33D)
+  hud.button(x + w - finger, y, finger, finger, "X", function() menuClose(m, true) end, { id = m.title .. " close", size = size, line = 0x8A8A8A })
+  for i = m.first, m.first + shown - 1 do
+    y = y + row
+    hud.button(x, y, w, finger, labelOf(m.items[i]), function() m.index = i menuPick(m) end, { id = m.title .. " row " .. i, size = size, align = "left", line = 0x8A8A8A, fill = { 40, 40, 48, 230 } })
+  end
+  if n > room then
+    y = y + row
+    local function turn(by) m.first = math.max(1, math.min(n - room + 1, m.first + by)) m.index = math.max(m.first, math.min(m.first + room - 1, m.index)) end
+    hud.button(x, y, w / 2 - 2, finger, "Up", function() turn(-room) end, { id = m.title .. " up", size = size, line = 0x8A8A8A })
+    hud.button(x + w / 2 + 2, y, w / 2 - 2, finger, "Down", function() turn(room) end, { id = m.title .. " down", size = size, line = 0x8A8A8A })
+  end
+end
 local function menuDraw(m)
-  local n, rows, size = #m.items, m.rows, m.size
+  local finger, top = hud.finger()
+  local device = pad.device()
+  if finger > 0 and device == "touch" then return menuTouch(m, finger, top) end
+  local n, rows, size = #m.items, m.rows, math.max(m.size, finger * 0.28) -- (a phone with a controller)
   if m.index < m.first then m.first = m.index end -- the window of rows shown follows the selection
   if m.index >= m.first + rows then m.first = m.index - rows + 1 end
   local first = math.max(1, math.min(m.first, math.max(1, n - rows + 1)))
@@ -502,7 +588,7 @@ local function menuDraw(m)
   local y = m.y + pd + size + 8
   for i = first, first + shown - 1 do
     local it = m.items[i]
-    local label = type(it) == "table" and (it.text or tostring(it[1])) or tostring(it)
+    local label = labelOf(it)
     if i == m.index then hud.rect(m.x + 4, y - 1, m.width - 8, lineH, {232, 163, 61, 255}, { round = 3, anchor = "left" }) end
     hud.text(m.x + pd, y + 2, label, size, i == m.index and 0x14110C or 0xFFFFFF, { anchor = "left", shadow = i ~= m.index, wrap = 0 })
     y = y + lineH
@@ -510,7 +596,7 @@ local function menuDraw(m)
   if n > shown then
     hud.text(m.x + m.width - pd, m.y + pd, string.format("%d/%d", m.index, n), size - 4, 0xB0B0B0, { anchor = "left", align = "right" })
   end
-  hud.text(m.x + pd, y + 2, "Up/Down  Enter  Back", size - 4, 0xB0B0B0, { anchor = "left" })
+  hud.text(m.x + pd, y + 2, device == "pad" and "D-pad   " .. pad.label("cross") .. ": choose   " .. pad.label("circle") .. ": back" or "Up/Down  Enter  Back", size - 4, 0xB0B0B0, { anchor = "left" })
 end
 -- one step of the menu for the keys held now (a frame handler calls it; the tests call it directly)
 function ui._menuStep(m, held, now)
@@ -525,10 +611,7 @@ function ui._menuStep(m, held, now)
       if act == "up" then m.index = m.index - 1; if m.index < 1 then m.index = #m.items end
       elseif act == "down" then m.index = m.index + 1; if m.index > #m.items then m.index = 1 end
       elseif act == "pick" then
-        if #m.items == 0 then return end
-        local keep = m.on_select and m.on_select(m.index, m.items[m.index])
-        if not keep then menuClose(m, false) end
-        return
+        return menuPick(m)
       elseif act == "back" then menuClose(m, true); return end
     end
   end
@@ -544,6 +627,7 @@ function ui.menu(title, items, on_select, opts)
     x = opts.x or 40, y = opts.y or 90, size = size, rows = math.max(1, opts.rows or 10), lock = opts.lock ~= false,
     width = opts.width or math.max(220, math.min(520, widest * size * 0.55 + 24)), was = {}, rep = {}, armed = true }
   m.close = function() menuClose(m, false) end
+  for act in pairs(NAV) do if act ~= "pick" and navDown(act) then m.was[act], m.rep[act] = true, math.huge end end -- still held from opening it
   menu = m
   if m.lock then game._lock(true); player.setControl(false) end
   if not menuHooked then

@@ -1294,12 +1294,12 @@ chunks. Files: `fs.read(path)` reads a file inside the mod folder (up to 1 MB), 
 the mod's `save/` folder (64 files, 1 MB each), `fs.exists(path)`, `fs.list(dir)`. `require("name")` loads `scripts/name.lua` of the same
 mod (dots are folders), once.
 
-### API (version `game.api` = "0.6")
+### API (version `game.api` = "0.7")
 
-`game.api` holds the version string; a script can test it (`if game.api < "0.5" then ... end`; every version only adds to the one before: 0.4 the `settings` calls and the `on_setting_changed` event, 0.5 the queries and timers marked 0.5 below, 0.6 the `multiplayer` calls; nothing changed or was removed). The table below is the whole
+`game.api` holds the version string; a script can test it (`if game.api < "0.5" then ... end`; every version only adds to the one before: 0.4 the `settings` calls and the `on_setting_changed` event, 0.5 the queries and timers marked 0.5 below, 0.6 the `multiplayer` calls, 0.7 the map: marker, roads, blips, checkpoints; nothing changed or was removed). The table below is the whole
 public API as of this version (checked against `src/game/sa_lua.cpp` and `sa_lua_prelude.inc`); names that begin with an
 underscore (`game._toast`, `game._keydown`, `game._track`) are internal. Functions that run a game command return `nil, message`
-when it fails (a stale handle, an unknown model ...). Not in it yet (route lines, hooks, runtime
+when it fails (a stale handle, an unknown model ...). Not in it yet (a route line on the radar, hooks, runtime
 model swaps, handling, sprites): the ranked list is in [AGENT_MODDING.md](AGENT_MODDING.md#host-calls-pc-mods-need-that-are-missing).
 
 | Call | Does |
@@ -1353,10 +1353,22 @@ model swaps, handling, sprites): the ranked list is in [AGENT_MODDING.md](AGENT_
 | `fs.read(path)`, `fs.write(path, text)`, `fs.exists(path)`, `fs.list([dir])` | files inside the mod folder (`write` only below `save/`), `list` (0.3) gives the sorted names in a folder, a folder's name ends with `/`; see "Sandbox" |
 | `require(name)`, `os.clock()`, `os.time()` | load `scripts/name.lua` of the same mod; the only `os` functions |
 | `multiplayer.*`, events `player_joined`, `player_left`, `multiplayer_started`, `multiplayer_ended` | 0.6: the other players, and messages between games; see [Multiplayer](#multiplayer-06) |
+| `map.marker()` | 0.7: x, y of the target the player has put on the pause menu's map, `nil` without one |
+| `map.road(x, y [, z])` | 0.7: the nearest place on a street, anywhere on the map: x, y, z and the heading of the street in degrees. An alley or a driveway only when no street is near. `z` picks a level where streets cross above each other |
+| `map.route(x1, y1, z1, x2, y2 [, z2])` | 0.7: the way by car between two places: a list of `{ x =, y =, z = }`, a few metres to about 60 m apart, or `nil` and why. Any `z` may be `nil`. It keeps to the direction of one-way streets where it can. See "Roads and checkpoints" |
+| `map.addBlip(x, y, z [, colour [, size]])`, `map.removeBlip(h)` | 0.7: a dot on the radar and the map, `colour` as `0xRRGGBB`, size 1 to 4 (3) |
+| `world.addCheckpoint(x, y, z [, radius [, nx, ny, nz]])`, `world.removeCheckpoint(h)` | 0.7: the red column of the game's races, with an arrow to the next one at nx, ny, nz; without it a finish. It is only drawn: whether somebody drives through is for the script to see |
+| `player.onMission()` | 0.7: whether a mission or a side job runs. Multiplayer itself keeps missions away; that does not count |
+| `pad.device()`, `pad.label(button)` | 0.7: what the player uses now: `"keyboard"`, `"pad"` or `"touch"` / what a button is called on the controller in use (`"L1"`, `"LB"`; `"chord"`: the button to hold for `pad.chord`), for your texts |
+| `pad.chord(button)` | 0.7: whether `"up"` `"down"` `"left"` `"right"` of the D-pad is held together with Select (or the button the player chose for the menu chord). While a script asks in every frame, the game does not get the two, so nothing else happens: L1 would aim, and the D-pad alone changes the radio |
+| `hud.button(x, y, w, h, label, on_tap [, opts])` | 0.7: a button to tap, drawn for this frame as `hud.rect`; a free mouse works too. See "Drawing" |
+| `hud.finger()`, `hud.covered(x, y, w, h [, anchor])` | 0.7: how large a button must be for a finger (9 mm on this screen) and where the touch controls' top row ends, both in HUD units (0, 0 without a touch screen) / whether a touch control lies in that place |
+| `player.interior()` | 0.7: 0 outside, else the number of the interior |
+| `vehicle.freeze(h, on)`, `vehicle.repair(h)` | 0.7: hold a vehicle where it is / like new |
 | `mod.name` | the mod's folder name (`mod` has no other field) |
 
 `game.native` knows the commands listed by `native list` on the control channel (`REQUEST_MODEL`, `CREATE_CAR`,
-`GET_CHAR_COORDINATES`, `SET_WEATHER`, `PRINT_HELP` ... 70 at the time of writing). Their operands are checked, and ped / vehicle handles
+`GET_CHAR_COORDINATES`, `SET_WEATHER`, `PRINT_HELP` ... 93 at the time of writing). Their operands are checked, and ped / vehicle handles
 are checked against the game's pools before the command runs. A mod whose `mod.ini` says `permissions=native_any` may
 also pass a numeric opcode outside that list (`game.native(0x01C0, ...)`, `game.OUT` marks an output operand); such
 commands are not checked and a wrong operand can crash the game, so this is meant for development.
@@ -1450,7 +1462,28 @@ end)
 - Check what arrives. A player may run a changed mod: look at the type and the range of every value before you use it.
 - Another player's person is a copy that is moved every frame. Reading it is fine; moving, killing or deleting it does nothing useful.
 
-The example [`multiplayer-tag`](../examples/mods/multiplayer-tag) does all of this.
+The example [`multiplayer-tag`](../examples/mods/multiplayer-tag) does all of this in a few lines;
+[`multiplayer-race`](../examples/mods/multiplayer-race) is a whole game: invitations, a start together, data that is too long for one message, results. The game has
+it built in and runs it while somebody is connected, also without mods; a copy of the folder in your mods folder runs instead of it. It is never in the list of mods.
+
+### Roads and checkpoints (0.7)
+
+```lua
+-- a dot on every corner of the way to the map marker
+keys.on("G", function()
+  local x, y = map.marker()
+  if not x then return hud.toast("Put a marker on the map first") end
+  local px, py, pz = player.position()
+  local way, why = map.route(px, py, pz, x, y)
+  if not way then return hud.toast(why) end
+  for i = 1, #way, 5 do map.addBlip(way[i].x, way[i].y, way[i].z, 0x40C0FF, 2) end
+end)
+```
+
+- The roads come from the game's own map for traffic, read once from the disc. They work everywhere, also far from the player.
+- Blips and checkpoints go away with the script that made them, and are never written into a saved game. The game has room for a limited number on the map
+  (its own ones too): when it is full you get `nil` and why.
+- `map.marker`, `map.road` and `map.route` are no game commands: they do not let other threads run.
 
 ### Drawing
 
@@ -1481,7 +1514,20 @@ Screen edges, Stretch), keep inside the safe area of a phone, and hide with the 
   list scrolls), `size` (18), `lock = false` (by default the player is frozen while the menu is open, so the arrow keys and the
   D-pad do not also move CJ; control is given back on close, reload and stop). It returns `{ close = fn, index = n }`; opening
   another menu closes the open one. The keys are not the port's (F2, F5 to F12, Insert, Esc stay as they are). A key that is
-  held when the menu opens does not pick.
+  held when the menu opens does not pick. With touch controls (0.7) every row is a button of finger size, with an X to go back and
+  Up / Down when there are too many rows; your script does nothing for it.
+- **`hud.button(x, y, w, h, label, on_tap [, opts])`** (0.7). A button for fingers, drawn every frame like the rest; `on_tap()` runs when it is tapped, in a
+  thread of its own (it may `wait`). The finger is not given to the touch controls or the camera. `opts`: `id` (needed when two buttons have the same
+  label), `size`, `colour`, `fill`, `line` (the colour of the edge, `false`: none), `align = "left"`, `round`, `anchor`. A button that has only just
+  appeared cannot be tapped for 0.3 s. Draw buttons when `pad.device() == "touch"`; with the keyboard or a controller name the key instead:
+
+```lua
+events.on("frame", function()
+  local finger, top = hud.finger() -- 9 mm on this screen; below the small buttons at the top
+  if pad.device() == "touch" then hud.button(320 - 60, top + 6, 120, finger, "Start", go)
+  else hud.text(320, 40, pad.device() == "pad" and pad.label("chord") .. " + " .. pad.label("up") .. ": start" or "G: start", 16, nil, { align = "center" }) end
+end)
+```
 
 ```lua
 -- speed readout, drawn every frame
@@ -1497,7 +1543,8 @@ Not there: sprites and images (a texture from the mod folder), text width measur
 `SA_LUA_HUD=0` draws nothing from scripts.
 
 Checks of the Lua API: `python3 tools/lua_hud_check.py` (the prelude in a plain Lua state, no game: drawing, menus, timers, queries; also compiles every example mod) and
-`python3 tools/lua_api05_live.py --exe ... --iso ... --data ...` (one hidden run: the 0.5 queries and timers against the real game).
+`python3 tools/lua_api05_live.py --exe ... --iso ... --data ...` (one hidden run: the 0.5 queries and timers against the real game). The roads:
+`python3 tools/roads_check.py` (no game). The map calls in the real game, with the race mod: `python3 tools/race_live_check.py`.
 
 ## Commands
 

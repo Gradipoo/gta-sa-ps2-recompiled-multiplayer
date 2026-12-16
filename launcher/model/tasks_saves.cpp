@@ -60,6 +60,20 @@ namespace launcher
         startSavesExportJob(tr("Exporting a save"), {"export-save", save, "{dest}", format}, dest);
     }
 
+    fs::path App::quickSavesFolder() const { return savesFolder() / "mc0" / sa_util::quicksave::kFolder; }
+
+    void App::startSavesExportQuick(const std::string &file, const fs::path &dest)
+    {
+        startSavesExportJob(tr("Exporting a save"), {"export-quick", file, "{dest}"}, dest);
+    }
+
+    void App::deleteQuickSave(const std::string &file)
+    {
+        std::error_code ec;
+        fs::remove(quickSavesFolder() / sa_util::pathOf(file), ec);
+        quickSaves = sa_util::quicksave::listSaves(quickSavesFolder());
+    }
+
     void App::startSavesExportCard(const fs::path &dest)
     {
         startSavesExportJob(tr("Exporting your saves as a memory card image"), {"export-card", "{dest}"}, dest);

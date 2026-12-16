@@ -8,66 +8,192 @@ Couch co-op (two controllers, one screen) is a different thing: [Two players](CO
 
 ## Play
 
-Everybody needs the same version of the game. Load a save or start a new game first, then open **F2 > Multiplayer**.
+Everybody needs the same version of the game. The short way is the **Multiplayer** button in the launcher, beside Play:
 
-- **To host:** *Start a game*, choose how many can play, press *Start the game for others*. The page shows your addresses and an
-  eight-letter **join code**. Tell your friends the code, and the address that fits: *Your address* for the same Wi-Fi or cable network, *In
-  another network* for a hotspot your phone or computer has opened, *In your VPN* for Tailscale, ZeroTier and the like.
-- **To join:** games on the same Wi-Fi or cable network are listed by themselves. Choose one and type the code. *Join by
-  address* is for a game that is not listed.
+- **To host:** choose how many play, press *Copy invite* (on a Mac also *Share...*) and send it to your friends, press *Start and host*.
+- **To join:** copy your friend's whole message, press *Paste invite*, then *Start and join*. You join by yourself.
+
+Above the steps you choose the world you play in, each player for himself:
+
+- **Free roam** (the usual choice) puts you into San Andreas at once. [More below](#free-roam).
+- **My story save** loads your own save, with your own progress. Missions wait until you leave the others. A new game has to get through its
+  first mission before others can join.
+
+*Start without mods* leaves your mods out of that one start. Nothing is uninstalled, and Play has them again.
+
+In a running game, load a save or start a new game first, then open **Settings > Multiplayer** (F2, or the gear on a touch screen).
+
+- **To host:** *Start a game*, choose how many can play, press *Start the game for others*. Then press **Copy invite** and send the message to
+  your friends (*Share invite* on a phone). It holds your addresses, the eight-letter **join code** and the game's version.
+- **To join:** copy the host's whole message and press **Paste invite**. The game tries every address in it until one answers. Games on the
+  same Wi-Fi or cable network are also listed by themselves: choose one and type the code.
+- **By hand:** the host's page shows the addresses too: *Your address* for the same network, *In another network* for a hotspot your phone or
+  computer has opened, *In your VPN* for Tailscale, ZeroTier and the like. The friend types one under *Join by address*, with the code.
 - **Your name** is made up at first, such as `pickle16`. Change it on the same page.
-- **Over the internet:** use a VPN that puts you in one network, such as Tailscale or ZeroTier, and join by address. (Passing UDP port
+- **Over the internet:** use a VPN that puts you in one network, such as Tailscale or ZeroTier, and send the invite. (Passing UDP port
   7777 on in the host's router works too, but opens the port to everybody. Keep the join code on then.)
+
+### Free roam
+
+No menu, no opening mission, no save needed: a few seconds after the start you stand in Grove Street with some money and two guns, or beside
+your friend when you join. All cities are open.
+
+- **What is there:** traffic, gangs, police, shops, gyms, garages, pickups, houses to buy and to save in, and the side jobs: taxi, vigilante,
+  paramedic, firefighter, shooting ranges, races of mods.
+- **What is not:** the story. There are no mission markers, no calls and no cutscenes.
+- **It has its own saves.** Save in a house, such as CJ's in Grove Street. The next free roam goes on from there, with the same clothes, money
+  and cars in the garage, with or without friends. Your story saves are never read or changed, and the story never sees a free roam save.
 
 Good to know:
 
 - Your system may ask whether the game may accept connections or use the local network. Multiplayer needs a yes.
-- Your save stays yours. Money, weapons and progress are your own, and nothing of the others gets into your save. You can save while
-  you play together.
-- Missions cannot be started while you are connected, and you have to finish or leave one before you host or join.
-- Achievements are off from the moment you host or join until you close the game.
+- Your save stays yours. Money, weapons and progress are your own, and nothing of the others gets into your save.
+- **Saving.** In free roam: at any save disk. With a story save the disks are away while you are connected, as during a mission: leave the game
+  first (F2 > Multiplayer), save, and join again.
+- In a story save missions cannot be started while you are connected, and you have to finish or leave one before you host or join.
+- Achievements are off from the moment you host or join until you close the game. The page says so before you press anything.
+- A game that does not answer is asked again for five minutes, so a friend may join before the host is ready.
+
+### It does not connect
+
+After ten seconds without an answer the game says why, as far as it can know, and what to check (F2 > Multiplayer). It goes on asking meanwhile. **Check connection**,
+on the launcher's Join page and in F2 > Multiplayer, asks your friend's game once and says *Reached, 12 ms* or the reason. You do not join by it.
+
+1. **The host's game has to run**, past the loading screen, on a phone in front.
+2. **The host's system has to allow it.** Windows, Mac and iPhone ask once whether the game may be reached or use the local network.
+   - Windows, after a No: *Allow an app through Windows Firewall*, find the game, tick private and public. The host's page says when Windows blocks the game and
+     opens that page.
+   - Mac: System Settings > Privacy & Security > Local Network. iPhone: Settings > Apps > the game > Local Network.
+3. **The same network.** Both in the same Wi-Fi; guest Wi-Fi often keeps devices apart. In different homes: the same VPN, such as Tailscale, on for everybody.
+4. **The same version of the game**, and a fresh invite: addresses change.
+
+Nothing here changes a setting of your system; the buttons only open its pages. What each system lets the game know:
+
+| | It can tell | It cannot tell |
+|---|---|---|
+| Windows | no network; its own firewall blocks the game, or has not asked yet | another firewall or security app, a router |
+| Mac, iPhone | no network; only mobile data (iPhone); that the local network is refused: Apple has no question for that, so the game goes by how sending fails | a refusal that fails in another way; then it reads *No answer* |
+| Linux | no network; a firewall that refuses sending | a firewall on the way in |
+| Android | no network; only mobile data | a router that keeps devices apart |
+
+Nobody can tell from outside why a device stays silent. *Nobody has asked yet* on the host's page means just that; *Yes* means a question from another device has arrived.
+
+### A new game, or friends who are not equally far
+
+Without a save, free roam is the easy way. A brand-new story game works too. Nothing starts during the opening and the first mission: *Finish your mission: multiplayer starts
+after it*. It starts by itself two seconds after the mission has ended, also when you have failed it. (By hand, the page asks you to finish or leave the mission.)
+
+Somebody who has just begun can play with somebody who has finished the story. Everybody keeps their own story, and nobody's moves on
+while you are connected. The only thing the host opens for everybody is the map, with the rule *Whole map open*.
+
+### When the host's game closes or crashes
+
+The host's game is the server. When the host ends the game or closes it, it ends for everybody, and each player goes on alone.
+
+When it **crashes**, or the line is cut, the guests do not have to do anything:
+
+1. After 10 seconds of silence the guests read *Connection lost, looking for the host...* They keep playing. The other players and their cars
+   are gone meanwhile, and missions can be started.
+2. The host starts the game again, loads the save and presses *Start the game for others*. The join code and the port are the same as before.
+3. The guests are back by themselves. Who has started a mission comes back after it.
+
+The guests look for five minutes (a mission does not count), then they read that the host did not come back. A new code, or a seat somebody
+else has taken, ends it at once. The streets start anew, and everybody has what their own game has: nothing is kept for the others.
+
+### On a phone, or with a controller
+
+Nothing needs a keyboard. On a touch screen the gear at the top opens the settings; every row of the page is one tap, the cross closes it. *Paste
+invite* joins without typing. To type an address or a code, tap the field: the form stays in the upper half, above the phone's keyboard. With a controller
+you pick letters with the D-pad.
+
+**Another app in front**, for instance to send the invite: the page is as you left it when you come back. Your game goes on only as long as the phone
+lets it run in the background, which can be a few seconds. If you host, your friends stay in for that time. After that they read *Connection lost,
+looking for the host...*, look for up to five minutes, and are back by themselves soon after you return. If you are the guest, your game finds the host
+again by itself. For a long evening a computer is the better host.
 
 ### What you share
 
 | Shared | Everybody has their own |
 |---|---|
 | the other players: walking, running, jumping, crouching, aiming and shooting, their weapon, their car with its colours | the police and the wanted level |
-| names over their heads, dots on the radar and the map | money, weapons, health, clothes, progress |
+| names over their heads, dots on the radar and the map, names on the zoomed map | money, weapons, health, clothes, progress |
 | the host's time of day and weather | pickups, parked cars of missions, garages |
 | traffic and pedestrians, while you are within about 80 m of each other | traffic and pedestrians, when you are further apart |
 
 **Riding along.** Stand next to a friend's car and press the button that enters cars. Press it again to get out. You have to be on foot: in a
 car of your own the button gets you out of that one first. A car takes as many friends as it has seats; bicycles, tanks and toy cars take none.
+When every seat is taken you read *This car is full* and stay where you are. Two who want the last seat at the same moment: one gets it.
 With a pistol, a Micro
 SMG or another small gun in your hand, the fire button or the look left / right buttons lean you out of the window; aim with the camera.
 
-**How far apart?** As far as you like: the whole map. Beyond 200 m you do not see each other in the world any more, only on the map.
+**The radio.** Everybody in a car hears the driver's station. The driver changes it or switches it off, the passengers' radio buttons do nothing
+meanwhile. Only the station is the same, not the song or its second: every game plays its own copy of the station. When you are out of the car, your own radio is as before.
+
+**How far apart?** As far as you like: the whole map. Beyond 200 m you do not see each other in the world any more, only on the map. Open it in the pause menu and zoom in: everybody has a dot in their colour with the name beside it. The colour goes with the player number and is the same in every game.
 
 **The pause menu** stops only your own game. The others see you stand there, and your car keeps the friends who ride along.
 
 **A car that blows up** blows up for everybody, and whoever sits in it dies.
 
-**Rules.** The host chooses two things for everybody, before or during the game; the guests see them on the same page:
+**Rules.** The host chooses three things for everybody, before or during the game; the guests see them on the same page:
 
 - *Trainer and cheats*: allowed, or off for everybody, the host included. Off covers the F5 trainer's actions, god mode and the other permanent
   switches, and the game's own cheat codes. Mods keep working, and a mod can still change the game. (New, not played yet.)
 - *Players can hurt each other*: off at the start. On, bullets, fists, explosions and cars hurt the other players, and everybody reads who got
   whom. God mode protects whoever uses it, so a fair fight needs the trainer off. (New, not played yet.)
+- *Whole map open*: on at the start. Everybody can go to every city: no roadblocks, and no police because a part of the map is still closed in their own
+  story. It is lent, not given: your save and your story stay as they are. If the game ends, or the host turns this off, while you are in a part that is
+  closed for you, you read it and have three minutes to drive back before the police come. The roadblocks return once you are home. Three things follow your own
+  story all the time: where trains stop, which flights are sold, and who drives on the Gant Bridge.
 
-**Interiors.** You see each other when both are in the same one.
+**Skins.** Everybody sees you as the person you play in your own game: CJ, or the pedestrian you picked under F5 > Player > Skin. A person who
+comes from a mod is shown as CJ, as the others may not have that mod.
+
+**Shops, houses and other interiors.** You see each other when both are in the same one, and each goes out alone. A door that your own
+story has not opened stays closed for you, also when your friend can go in. In free roam nothing rests. In a story save multiplayer counts as a
+mission for the game, so some things wait until you leave:
+
+| In a story save, while you are connected | |
+|---|---|
+| barber, clothes, tattoos, wardrobe, Ammu-Nation, restaurants, garages for painting and tuning | work, once your own story has opened them |
+| houses | go in and out; the save disks are away |
+| side jobs (taxi, vigilante and the others), buying houses and businesses, gyms, flying, driving, boat and bike school, stadium events, street races, pool, arcade games, basketball, betting shops, girlfriends | closed |
+| casinos, clubs, bars | go in; not everything in them works (not tried) |
+| rooms that only appear in missions | closed, as always |
+
+What you do to CJ is yours and stays: hair, clothes, tattoos, muscles and fat are still there after you leave, and in your next save. The others do
+not see it yet: in their game you look like their own CJ. A skin picked with F5 they do see.
 
 ### Not there yet
 
 - Missions together, and the host's progress for everybody.
-- The others' real clothes: players 1 to 4 are CJ and three gang members.
+- The others' real clothes: whoever plays CJ looks like your own CJ. Pick a skin to look different (F5 > Player > Skin).
 - Swimming and climbing (they glide), steering wheels, opening doors, visible damage, trains.
 - Chat.
-- Grenades, rockets and fire thrown by another player.
+- Tear gas and Molotovs against another player: they see the cloud and the flames, which do nothing to them or to the persons of their game.
+- The others' flamethrower, fire extinguisher and spray can, and the weapons of tanks, helicopters and planes: each player sees only their own.
 - With the trainer allowed, everybody uses their own: god mode, money and weapons stay their own, a car they make and drive is seen by all, the
   time and the weather are always the host's.
 
 What has been tried: a Windows PC and a Mac in different places, over the internet through Tailscale (about 50 ms); four games on one Mac, also
 over an artificial bad line. Not yet: phones, Linux, a hotspot, a whole evening with real people.
+
+## Races
+
+While you are connected, press **R**. With a controller hold **Select** (View, Create, Minus) and press **up** on the D-pad;
+with touch controls tap **Race**. *F2 > Multiplayer > Race each other* opens the same menu. There is nothing to install, and it works with
+*Start without mods* too, in free roam and in a story save.
+
+- **Race to my map marker**: put the target on the pause menu's map first. The race goes there along real roads.
+- **Ready-made tracks**: ten, at least three in each part of the map: short streets, hills, the country, laps, and Mount Chiliad by bike.
+- **Make a track**: drive, press Y for each checkpoint, N to take one back, R to save (or the same buttons as below). Yours are under *My tracks*.
+
+The others are asked: **Y** joins, **N** does not (controller: Select + right, Select + left; touch: buttons). Everybody who joins is brought to the start, with their own car or a new one, and after
+3, 2, 1 you drive through the red columns. Hold Y (Select + right) for a second when you are stuck, or tap *Back to checkpoint*: back to the last checkpoint. At the end everybody sees the times.
+Nobody can race during a mission, and while nobody is connected there are no races and R does nothing.
+
+Your tracks, best times and options are in the folder `races` of the data folder. The keys can be changed there too: a file `settings.ini` with lines like
+`menu = T`, `yes = Y`, `no = N`. What each file of the races does: [its README](../examples/mods/multiplayer-race/README.md).
 
 ## Who can join, who can read it
 
@@ -88,9 +214,14 @@ No encryption makes a game safe from a mistake in its own code. Play with people
 ## For modders
 
 Mods see the other players and can talk to the same mod in the other games: the `multiplayer` calls, [MODS.md](MODS.md#multiplayer-06). The example is
-[`multiplayer-tag`](../examples/mods/multiplayer-tag), a game of tag in about 60 lines.
+[`multiplayer-tag`](../examples/mods/multiplayer-tag), a game of tag in about 60 lines, and
+[`multiplayer-race`](../examples/mods/multiplayer-race), street races with invitations, a countdown and results. That one is built into the game (see "Races"); the folder is for reading and changing.
 
-Mods are never sent over the network, and none is switched off. Everybody installs their own; the same ones for everybody is best.
+Mods are never sent over the network, and none is switched off. Everybody installs their own; the same ones for everybody is best. When
+somebody joins, the two games compare two checksums, and both players read one notice when their mods differ: one is for the houses and roads
+(map placements), one for scripts (Lua and CLEO) and for the game data a mod changes (handling, vehicles, weapons, people, traffic, water, the main script). No name
+and no file of a mod is sent. Not compared, as no notice would be worth it or it cannot be told cheaply: models, textures, sounds, colours and
+texts, the collision of a replaced model, the settings of a mod, and mods changed while you are connected.
 
 | Mod | When the others do not have it |
 |---|---|
@@ -98,16 +229,23 @@ Mods are never sent over the network, and none is switched off. Everybody instal
 | a vehicle in place of one of the game's | each sees their own version |
 | a vehicle added with a new number | they see the game's vehicle it is made from |
 | houses and roads | you may stand in a wall that only they have. Both get a message when the map mods differ |
-| scripts | work for the one who has them. The time and the weather are always the host's |
+| scripts | work for the one who has them. The time and the weather are always the host's. Both get a message when they differ |
 
 ## Without the page
 
 | Who | Switch |
 |---|---|
 | the host | `SA_NET_HOST=7777` (a free port; `SA_NET_HOST=192.168.1.20:7777` listens on that address only) |
-| everybody else | `SA_NET_JOIN=192.168.1.20:7777` |
+| everybody else | `SA_NET_JOIN=192.168.1.20:7777`, or up to four addresses with commas: each is asked for a few seconds, the one that answers is kept |
 | both | `SA_NET_CODE=ABCD2345`: the join code. Without it the game is open to everybody who knows the address |
 | the host | `SA_NET_PLAYERS=2` to `4` |
+| both | `SA_NET_WAIT=1`: start when the player stands in the world, not at once. The launcher sets it |
+| both | `SA_NET_FREEROAM=1`: free roam, with or without the switches above. Unset or 0: the game starts as always |
+| both | `SA_MODS=0`: this start without any mods, also without the languages you added |
+
+With `SA_NET_WAIT=1` the game waits until the last save is loaded (the game does that by itself) or a new game has begun, and no mission runs;
+it says what it waits for, and then hosts or joins once. Leaving the game later does not start it again. If the port is taken, the host gets one of the next three and reads
+that the invite has to be sent again. A guest asks for five minutes; without `SA_NET_WAIT` it asks until you leave.
 
 Put the lines into `env.txt` next to `sa.ini` ([how](ENV_OVERRIDES.md)), or set them in a shell. Two copies on one computer, each with a data
 folder of its own:
@@ -117,19 +255,26 @@ SA_HOME=/tmp/player1 SA_NET_HOST=127.0.0.1:7777 build/sa /path/to/your/sa.iso
 SA_HOME=/tmp/player2 SA_NET_JOIN=127.0.0.1:7777 build/sa /path/to/your/sa.iso
 ```
 
+`SA_NET_FIND_PORT=27777` looks for games at that port and the next three instead of 7777 to 7780, for tests beside a real game.
+
 ## How it is built
 
 **Every device runs the whole game, and every person or car is simulated by exactly one device.** There is no server that runs the
 world. Sending only button presses, as old strategy games do, cannot work here: the frame rate is free, the streaming depends on the disc and
 the memory, and the game's random numbers depend on both. After a minute two games would show two different cities.
 
-**Players.** Your game decides everything about you and tells the others 30 times a second. In their games you are a *ghost*: an ordinary
-pedestrian made with the game's own script commands, told to walk, run, aim or stand so that the game animates it, and put where you were a
-tenth of a second ago every frame. That tenth is what makes the movement smooth: there is nearly always a newer position to move towards.
+**Players.** Your game decides everything about you and tells the others 60 times a second. In their games you are a *ghost*: an ordinary
+pedestrian made with the game's own script commands, told to walk, run, aim or stand so that the game animates it, and put every frame where you were
+a moment ago. That moment makes the movement smooth: there is nearly always a newer position to move towards. It is as long as the line needs
+(`src/net/interp.h`): about 30 ms plus half of how late the last States came. When the line gets worse it grows a little at a time, and shrinks again.
+
+**Shots and crashes** do not wait for that. Every bullet is an event with the place where it ended, and the ghost fires exactly that one
+(`sa_net_shots.cpp`); whom it hit is for the shooter's game to say. A car or person you drive into moves in your game at once, by the game's own
+physics. Its owner's game gets the push as an event, does the same, and your copy is led back to what the owner says (`sa_net_touch.cpp`).
 
 **The streets.** Two players within 80 m share one traffic. The one with the lower number makes new cars and people, the other's
 generators pause. Each car and person belongs to the game that made it; about 15 times a second that game sends the ones near the other
-player, who shows copies 170 ms late. Up to 56 are sent, the nearest first. Beyond 110 m both make their own again; what is
+player, who shows copies about 110 ms late on a good line. Up to 56 are sent, the nearest first. Beyond 110 m both make their own again; what is
 already there stays visible to the other player up to about 180 m.
 
 - You shoot a copy: your game tells the owner how much it lost, and the owner decides what happens.
@@ -137,9 +282,23 @@ already there stays visible to the other player up to about 180 m.
 - A copy is never told on as one's own, also not in the moment it is being removed: with four players the others would copy the copy.
 
 **Passengers.** A passenger is put into a seat of the driver's ghost car with the game's own command, so doors, camera and radio behave. Leaning out
-and shooting is what the game's own drive-by missions use.
+and shooting is what the game's own drive-by missions use. Every game decides by what the others say which seats are free: the riders name their seat, the driver those
+in which the game's own people sit. When more say they sit there than the car has seats (two pressed at once), the one with the highest number gets out
+after 0.4 s. The game's own way to a door of another player's car is called off whenever it begins: it would pull the driver's picture out.
 
-**Missions** are held back by the game's own "a mission is running" flag. It is taken back, with the dots on the map, right before a save
+**The radio** (`sa_net_radio.cpp`). The driver's `State` has the station, in the game's own numbers: 1 to 11, 12 off, 0 nothing to share (a police car, a bicycle). A
+passenger's game tunes its radio with the game's own command when it plays another one, and never otherwise, so a song does not start over.
+
+**The whole map.** The game counts which parts are open in stat 181. `sa_net_map.cpp` never changes it: it skips the function that sends the police to a
+closed part, and removes the two groups of roadblocks with the script's own command. Each player's own game decides when they come back, and
+while they are away a save still says that they stand there.
+
+**Free roam** (`src/game/sa_net_freeroam.cpp`) is the disc's own new game. When the main script starts, the one command that launches the
+opening mission is changed in memory into a wait of one frame, found by the bytes around it. Everything the script sets up before and after it
+stays; the story's scripts are started by the opening mission, so they never run, and nothing has to be blocked. A mod's `main.scm` with
+another start begins with its own opening. The card folder is `mc0_freeroam` (with such a mod `mc0_freeroam_scm...`). Control command: `freeroam`.
+
+**Missions** are held back (in a story save) by the game's own "a mission is running" flag. It is taken back, with the dots on the map, right before a save
 is written, so a save made while you play together is like any other.
 
 Guests talk to the host only; the host passes their states on.
@@ -150,18 +309,33 @@ Guests talk to the host only; the host passes their states on.
 | [`src/net/seal.h`](../src/net/seal.h) | the encryption |
 | [`src/net/interp.h`](../src/net/interp.h) | turns the states that arrive into a smooth path: carried on for up to 250 ms when nothing comes, a jump when two states are over 30 m apart |
 | [`src/net/udp.h`](../src/net/udp.h), `udp.cpp` | the UDP socket (Windows, macOS, Linux, Android, iOS) and the artificial bad line for tests |
-| [`src/net/session.h`](../src/net/session.h), `session.cpp` | host, join, seats, keep-alive, timeouts, limits, messages that always arrive. Knows nothing about the game |
+| [`src/net/session.h`](../src/net/session.h), `session.cpp` | host, join, seats, keep-alive, timeouts, looking for a lost host, limits, messages that always arrive. Knows nothing about the game |
+| [`src/net/invite.h`](../src/net/invite.h) | the invite's text, written and read; the launcher uses the same |
 | [`src/net/finder.h`](../src/net/finder.h), `finder.cpp` | looks for games in the home network while the page is open |
 | [`src/game/sa_net.h`](../src/game/sa_net.h), `sa_net.cpp` | the game's side: you, the ghosts, riding along, names, dots, time, weather, the `net` command |
 | [`src/game/sa_net_crowd.h`](../src/game/sa_net_crowd.h), `sa_net_crowd.cpp` | the shared streets |
+| [`src/game/sa_net_radio.h`](../src/game/sa_net_radio.h), `sa_net_radio.cpp` | the driver's station for everybody in the car |
+| [`src/game/sa_net_map.h`](../src/game/sa_net_map.h), `sa_net_map.cpp` | the rule *Whole map open*: no police and no roadblocks in closed parts |
 | [`src/ui/multiplayer_page.h`](../src/ui/multiplayer_page.h), `multiplayer_page.cpp` | the page |
 
 There is no extra thread. The session is served once a frame on the game's thread, and from the window's loop while the game
 stands (pause menu, loading). With multiplayer off that is one read of a flag per frame, and no socket exists.
 
+### Thrown and fired things
+
+Rockets, heat seekers, grenades, tear gas, Molotovs and satchels (`src/game/sa_net_boom.cpp`, the messages in `src/net/things.h`). The game of whoever throws one has the
+real thing. It tells the others where it starts and how fast, and they fly a copy of it. A copy never explodes by itself: the thrower's game says when and where, and
+this message is repeated until it has arrived. The explosion shown in the other games has its picture, its sound and its fire, but hurts and pushes nothing. What it costs is
+worked out in the thrower's game alone, by the rules that bullets follow, so players are hurt only when the host lets them hurt each other.
+Tear gas and the fire of a Molotov are the exception: everybody sees them, but they hurt only the thrower and the persons of the thrower's game, also when players may
+hurt each other. Tear gas leaves persons made by a script alone, and that is what the copies of players are; why the fire spares them has not been found out.
+
+A satchel also says what it sticks to, and again every five seconds for whoever comes later. In the other games it is not a satchel for the game, so their detonator
+leaves it alone. When its owner leaves or goes far away, the copies go too; when the owner loads another game, after 17 seconds.
+
 ### The protocol in short
 
-Version 4. UDP, one message per datagram, little endian, nothing longer than 1200 bytes.
+Version 7. UDP, one message per datagram, little endian, nothing longer than 1200 bytes.
 
 1. The guest sends `Hello` with the protocol number and the game's version.
 2. The host answers `Challenge`: a cookie made from the guest's address and a secret, and a random salt. It remembers nothing, so forged
@@ -173,13 +347,13 @@ Version 4. UDP, one message per datagram, little endian, nothing longer than 120
 
 | Message | How often | What |
 |---|---|---|
-| `State` | 30 a second | where a player is and what they do |
+| `State` | 60 a second | where a player is and what they do |
 | `Crowd` | 15 a second, when streets are shared | cars and people near the other player |
 | `Ping`, `Pong` | once a second | the names, the host's clock and weather, the delay |
-| `Event`, `EventAck` | when something happens | numbered and repeated until confirmed: damage, a taken car, a mod's message |
-| `Leave` | at the end | 10 seconds of silence end a connection too |
+| `Event`, `EventAck` | when something happens | numbered and repeated until confirmed, the first time after 35 ms: shots, pushes, damage, thrown things and their explosions, a taken car, a mod's message. The game's own do not wait for a lost one before them |
+| `Leave` | at the end | three times, as nobody confirms it. 10 seconds of silence: the host frees the seat, the guest starts again at step 1, for five minutes |
 
-A `State` with everything around it is about 130 bytes, so a player sends about 4 kB/s. The streets add up to 35 kB/s for each player who is connected.
+A `State` with everything around it is about 131 bytes, so a player sends about 8 kB/s (4 kB/s before protocol 7). The streets add up to 35 kB/s for each player who is connected.
 
 ### Rules for what comes in
 
@@ -192,7 +366,7 @@ A datagram is hostile until every byte has been checked. Please keep it that way
 - Nothing that arrives is an address, a script, a command or a file name. The only text is a player's name: 15 letters, digits, spaces and
   `. _ -`, drawn and nothing else.
 - A packet never sets a player's health. It can report a hit, which counts only when the host lets players hurt each other. A mod gets numbers, and only for events it asked for.
-- The log names player numbers, never addresses. Problem reports show that `SA_NET_HOST` / `SA_NET_JOIN` are set, not their
+- The log names player numbers, never addresses. Problem reports show that `SA_NET_HOST`, `SA_NET_JOIN` and `SA_NET_CODE` are set, not their
   values, and leave out the join codes, the address and the name that `sa.ini` keeps (`net.*`). Settings profiles leave out all of `net.*`.
 
 ## Limits of the game's code
@@ -217,7 +391,7 @@ Each can be a pull request of its own; say in an issue which one you take.
 1. **Try it on real devices** (small). A computer and a phone, a hotspot, Wi-Fi with losses, hours of play. An iPhone asks every address of its
    network one by one, because Apple allows no question to all at once; that has not been tried on a device. Some Wi-Fi routers block the
    search; *Join by address* is for those.
-2. **Clothes** (medium). Show the player's real clothes instead of a fixed body. Start: `kBodies` in `sa_net.cpp`.
+2. **Clothes** (medium). Show the real clothes of a player who plays CJ. Start: `skinOf()` in `sa_net.cpp`.
 3. **Swim, climb, fight** (medium). More flags in `State`, the matching tasks in `animateGhost()`.
 4. **Better cars** (medium). Steering, doors, visible damage.
 5. **Hurting each other** (small). It works like this: `hurtGhost()` in `sa_net.cpp` sees what a friend's copy lost, asks the game whether this player
@@ -228,6 +402,7 @@ Each can be a pull request of its own; say in an issue which one you take.
    touched. No files over the network: a checked list of values.
 9. **Missions** (very large). Only the host's script runs; guests are extra people in it. Start with one simple mission and a list of which
    commands ask for "the player".
+10. **Android, when the app targets version 37** (small). From then on the local network needs the permission `ACCESS_LOCAL_NETWORK`; today's target does not.
 
 ## Tests
 
@@ -237,7 +412,14 @@ python3 tools/net_check.py          # seconds, no game: packets, broken packets,
 # real games without a window; they need your disc and a build
 python3 tools/net_echo_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER
 python3 tools/net_play_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER --shots PICTURES
+python3 tools/net_reach_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER --shots PICTURES
+python3 tools/net_wait_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER
+python3 tools/net_phone_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER --shots PICTURES
+python3 tools/net_freeroam_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER --minutes 10
 python3 tools/net_hard_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER
+python3 tools/net_feel_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER --link 25 5 1
+python3 tools/net_seats_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER --link 25 5 1
+python3 tools/net_boom_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER --link 25 5 1
 python3 tools/net_soak_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER --minutes 20
 python3 tools/net_live_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER --link 50 20 5
 ```
@@ -247,17 +429,44 @@ python3 tools/net_live_check.py --exe build/sa --iso /path/to/your/sa.iso --data
 `net_play_check.py` does what players do: host on the page, find the game, a wrong code, the right one, time and weather, the streets, a ride, a
 drive-by, far apart and back, a third player.
 
+`net_reach_check.py` is the guest whom nobody answers: a port that swallows everything and then opens, *Check connection* with a host that is there, full, of another
+version, silent or gone, and a wrong code. It stays away from port 7777, so it can run beside a real game.
+
 `net_hard_check.py` tries what goes wrong easily: vehicles without a seat for a friend, two players at the same car, boats, aircraft, swimming, an
-explosion, deaths, the pause menu, loading a save, houses, a host who stops, a line that is cut. It also works with a game on another computer (its first lines say how).
+explosion, deaths, the pause menu, loading a save, houses, a shop, a part of the map that is closed in the guest's story, a host who stops, a line that is cut. It also works with a game on another computer (its first lines say how).
+
+`net_feel_check.py` measures how it feels, from both games' notes of every frame (`net trace FILE`): where a passenger's bullets go, how soon a car or person
+that is hit moves, the camera after the free aim, and how long everything a player does takes to the other screen.
+
+`net_harm_check.py` counts what a passenger's bullets cost a car, a person and another player, bullet by bullet, in the game each of them belongs to;
+the driver's own bullets, with and without a session, are the measure.
+
+`net_boom_check.py` uses rockets, heat seekers, grenades, tear gas, Molotovs and satchels, on the empty runway, between cars and persons of both players and against
+the other player: the thing and its explosion must be there once in each game, at the same place, and cost everybody their health once (tear gas and the fire of a Molotov:
+only the thrower's side, see above). A satchel rides on the
+other player's car, and only its owner's detonator may blow it up.
+
+`net_seats_check.py` has more friends than seats, with three games: a full car at each door, the last seat for two at once, whoever gets out or leaves the
+game, a seat that one of the game's own people has. And the radio: the passengers have the driver's station, and nothing starts over when nothing changes.
+
+`net_pile_check.py` stands the host's car against parked ones, a wall and on a slope: untouched it must not move, and after the guest has driven into it,
+from each side, it must soon lie still at the same place in both games. Whoever dies while a car knocks them over must be dead in both games at once.
 
 `net_soak_check.py` lets four games do random things on a bad line and asks after every round whether all still run and everybody is seen where they are.
 
+`net_wait_check.py` starts a host and a guest the way the launcher does (`SA_NET_WAIT`), copies and pastes the invite, kills the host's game, starts it
+again and waits for the guest to come back. `--new-game` checks that nothing starts before the first mission is over.
+`--free-roam` mixes free roam and story saves, and makes sure that a start without multiplayer is as it always was.
+
+`net_phone_check.py` goes through the page without a keyboard: the host is a window in a phone's shape that only fingers touch, the guest has only a
+controller. Then the host's game stands still, as when another app is in front, and is put to sleep.
+
 `net_live_check.py` measures how exact the movement is. `--link DELAY JITTER LOSS` makes every datagram 50 to 70 ms late and loses 5 %. It prints
 how far each ghost is from the path the player took (0.03 m or less on average on a quiet computer) and from where the player is now: what
-the 100 ms and the way cost, about 0.6 m for somebody running and 3 m for a car at 30 m/s. Run it on a computer that is not busy.
+the way and the moment that keeps it smooth cost. Run it on a computer that is not busy.
 
-In a running game with the control channel, the command `net` shows the session and everybody's position, and `net link 50 20 5` makes the
-line bad.
+In a running game with the control channel, the command `net` shows the session and everybody's position, `net map` what is open, `net link 50 20 5` makes the
+line bad, and `net away 20` leaves the session alone for 20 seconds, as a phone does with another app in front.
 
 ## A pull request needs
 

@@ -35,6 +35,21 @@ namespace sa_net
         bool tooLong() { return WSAGetLastError() == WSAEMSGSIZE; }
         // "nobody listens there" of an earlier send: not this datagram's fault, the next may be fine
         bool portUnreachable() { return WSAGetLastError() == WSAECONNRESET; }
+        Trouble trouble()
+        {
+            switch (WSAGetLastError())
+            {
+            case WSAECONNRESET:
+            case WSAECONNREFUSED: return Trouble::Closed;
+            case WSAEACCES: return Trouble::NotAllowed;
+            case WSAEHOSTUNREACH: return Trouble::NoWay;
+            case WSAEHOSTDOWN: return Trouble::HostDown;
+            case WSAENETUNREACH:
+            case WSAENETDOWN:
+            case WSAEADDRNOTAVAIL: return Trouble::NoNetwork;
+            default: return Trouble::None;
+            }
+        }
 #else
         using Handle = int;
         using Length = socklen_t;
@@ -42,6 +57,21 @@ namespace sa_net
         std::string socketError() { return std::strerror(errno); }
         bool tooLong() { return false; } // recvfrom cuts it and gives the buffer's length
         bool portUnreachable() { return errno == ECONNREFUSED || errno == EINTR; }
+        Trouble trouble()
+        {
+            switch (errno)
+            {
+            case ECONNREFUSED: return Trouble::Closed;
+            case EPERM:
+            case EACCES: return Trouble::NotAllowed;
+            case EHOSTUNREACH: return Trouble::NoWay;
+            case EHOSTDOWN: return Trouble::HostDown;
+            case ENETUNREACH:
+            case ENETDOWN:
+            case EADDRNOTAVAIL: return Trouble::NoNetwork;
+            default: return Trouble::None;
+            }
+        }
 #endif
         sockaddr_in toSystem(const Address &a)
         {
@@ -209,7 +239,7 @@ namespace sa_net
         ::fcntl(s, F_SETFD, FD_CLOEXEC); // "Restart now" starts a new process: the port must not go with it
 #endif
         m_socket = static_cast<intptr_t>(s);
-        m_open = true;
+        m_open = true, m_trouble = Trouble::None;
         return true;
     }
 
@@ -227,7 +257,16 @@ namespace sa_net
             return false;
         }
         m_port = ntohs(a.sin_port);
+        m_at = {at.ip, m_port};
         return true;
+    }
+
+    bool Udp::anyPort(std::string &why) { return open(why); }
+
+    bool Udp::renew()
+    {
+        std::string why;
+        return m_at.port && listen(Address(m_at), why);
     }
 
     bool Udp::connect(const Address &to, std::string &why)
@@ -238,7 +277,9 @@ namespace sa_net
         if (::connect(static_cast<Handle>(m_socket), reinterpret_cast<const sockaddr *>(&a), sizeof a) != 0)
         {
             why = socketError();
+            const Trouble t = trouble();
             close();
+            m_trouble = t;
             return false;
         }
         m_peer = to;
@@ -264,13 +305,17 @@ namespace sa_net
     {
         // a full buffer or an unreachable host drops the datagram: the protocol lives with lost ones
         const auto *p = reinterpret_cast<const char *>(data.data());
+        bool sent;
         if (m_connected)
-            (void)::send(static_cast<Handle>(m_socket), p, static_cast<int>(data.size()), 0);
+            sent = ::send(static_cast<Handle>(m_socket), p, static_cast<int>(data.size()), 0) >= 0;
         else
         {
             const sockaddr_in a = toSystem(to);
-            (void)::sendto(static_cast<Handle>(m_socket), p, static_cast<int>(data.size()), 0, reinterpret_cast<const sockaddr *>(&a), sizeof a);
+            sent = ::sendto(static_cast<Handle>(m_socket), p, static_cast<int>(data.size()), 0, reinterpret_cast<const sockaddr *>(&a), sizeof a) >= 0;
         }
+        if (!sent)
+            if (const Trouble t = trouble(); t != Trouble::None)
+                m_trouble = t;
     }
 
     void Udp::send(const Address &to, const std::vector<uint8_t> &data, double nowMs)
@@ -317,6 +362,8 @@ namespace sa_net
                                         reinterpret_cast<sockaddr *>(&a), &n);
             if (got < 0)
             {
+                if (const Trouble t = trouble(); t != Trouble::None)
+                    m_trouble = t;
                 if (portUnreachable())
                     continue;
                 if (!tooLong())

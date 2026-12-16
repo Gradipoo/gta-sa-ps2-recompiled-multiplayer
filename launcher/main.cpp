@@ -92,6 +92,7 @@
 #include "model/offline.h"
 #include "model/thumbs.h"
 #include "model/mods_native.h"
+#include "model/netplay.h"
 #include "model/mod_packs.h"
 #include "model/os.h"
 #include "model/release.h"
@@ -1631,6 +1632,7 @@ namespace
 int launcherMain(const std::vector<std::string> &argsIn)
 {
     std::vector<std::string> args = argsIn;
+    launcher::netplay::dropInherited(); // a game that brought the launcher back: its multiplayer orders were for that start
     // The build tools queue behind each other through tools/slots.py (a rule for machines that several people or jobs
     // share). A player's own launcher never waits for it: every tool it starts inherits this.
 #ifdef _WIN32

@@ -44,7 +44,7 @@ def press(g, key, wait=1.5):
 
 def save_through_pad(g, shots=None):
     """The save screen: Return (save game), Down + Return (slot 1; the cursor starts on Cancel), Down + Return (YES; the cursor
-    starts on NO), then F until the game is back (the 'Save Successful' / 'Save failed' screen: its message is in the after_yes picture)."""
+    starts on NO), then Return until the game is back (the 'Save Successful' / 'Save failed' screen: its message is in the after_yes picture)."""
     g.send("native 03D8")
     time.sleep(3)
     press(g, "Return", 3)
@@ -65,10 +65,10 @@ def save_through_pad(g, shots=None):
     press(g, "Return", 6)
     if shots:
         g.send("screenshot " + os.path.join(shots, "after_yes.png"), 120)
-    for _ in range(6):  # "Save Successful. Select OK to continue.": Triangle (F) backs out, as the screen says
+    for _ in range(6):  # "Save Successful. Select OK to continue.": Return, as the screen says
         if " foot " in " %s " % g.send("ctx"):
             return True
-        press(g, "F")
+        press(g, "Return")
     return " foot " in " %s " % g.send("ctx")
 
 

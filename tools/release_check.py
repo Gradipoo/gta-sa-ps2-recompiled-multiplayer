@@ -9,6 +9,7 @@ It runs every check (it does not stop at the first) and REFUSES when:
   * the working tree is not clean (modified or untracked files);
   * the game, or the launcher / APK / pack it is given, was not built from this tree (tools/freshness.py: the stamp next to the
     binary; a binary without a stamp counts as stale);
+  * the game, the APK or the Mac launcher's source does not hold the races (examples/mods/multiplayer-race is part of the game);
   * the generated code is out of date (tools/recompile.py why_recompile);
   * any merge gate failed, timed out or was skipped (tools/run_gates.py --set merge; no skip is accepted here);
   * a live check (LIVE_CHECKS: hidden game runs, each with a timeout) failed, timed out or did not run;
@@ -38,6 +39,7 @@ import freshness  # noqa: E402
 import run_gates  # noqa: E402
 
 ROOT = freshness.ROOT
+RACES_SOURCE = "examples/mods/multiplayer-race"
 
 # the live checks: hidden game runs. name, command ({py}), timeout in seconds. They get SA_FRESH_STRICT=1 (a stale binary stops them).
 LIVE_CHECKS = [
@@ -94,6 +96,46 @@ def check_binary(root, rep, kind, path, name, optional_when_absent):
     r = freshness.check(kind, path, root)
     rep.add(name, PASS if r["status"] == "current" else FAIL, r["detail"], path=r.get("path"))
     return r
+
+
+def race_lines(root):
+    """One line of each Lua file of the races that are part of the game (examples/mods/multiplayer-race): what every package must hold."""
+    folder = os.path.join(root, *RACES_SOURCE.split("/"), "scripts")
+    out = {}
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        with open(os.path.join(folder, name), "rb") as f:
+            out[name] = max(f.read().splitlines(), key=len)
+    return out
+
+
+def check_races(root, rep, what, path):
+    """The races are in the program itself (game, app), and their files in the source that the launcher builds the game from."""
+    name, lines = "races_in_" + what, race_lines(root)
+    if not path:
+        return
+    missing = set(lines)
+    if os.path.isdir(path):  # the Mac launcher: GTASALauncher.app
+        source = os.path.join(path, "Contents", "Resources", "source")
+        if not os.path.isdir(source):
+            return rep.add(name, NOT_RUN, "the launcher holds no source (built without --bundle-source)", optional=True)
+        missing -= {n for n in lines if os.path.isfile(os.path.join(source, *RACES_SOURCE.split("/"), "scripts", n))}
+    else:
+        try:
+            if zipfile.is_zipfile(path):
+                with zipfile.ZipFile(path) as z:
+                    parts = [z.read(n) for n in z.namelist() if n.endswith(".so") or n.endswith("/sa")]
+            else:
+                with open(path, "rb") as f:
+                    parts = [f.read()]
+        except (OSError, zipfile.BadZipFile) as e:
+            return rep.add(name, FAIL, "cannot read %s (%s)" % (path, e))
+        missing -= {n for n, line in lines.items() if any(line in p for p in parts)}
+    if not lines:
+        rep.add(name, FAIL, "%s is missing" % RACES_SOURCE)
+    elif missing:
+        rep.add(name, FAIL, "not in it: " + ", ".join(sorted(missing)))
+    else:
+        rep.add(name, PASS, "all %d files of the races" % len(lines))
 
 
 def check_pack(root, rep, path):
@@ -251,6 +293,9 @@ def run(root, a, gates=None, live=None, generated=None):
     check_binary(root, rep, "launcher", a.launcher, "launcher_fresh", True)
     check_binary(root, rep, "apk", a.apk, "apk_fresh", True)
     check_pack(root, rep, a.pack)
+    check_races(root, rep, "game", game and game.get("path"))
+    check_races(root, rep, "apk", a.apk)
+    check_races(root, rep, "launcher", a.launcher if a.launcher and os.path.isdir(a.launcher) else None)
     (generated or check_generated)(root, rep)
     check_gates(root, rep, gates)
     version = check_versions(root, rep, a.notes)

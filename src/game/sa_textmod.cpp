@@ -151,28 +151,6 @@ namespace sa::textmod
                 st.lostCp.insert(c);
         }
 
-        // the console font's bytes -> UTF-8 (the host's toasts and the control channel)
-        std::string gameToUtf8(const std::string &s)
-        {
-            std::string o;
-            for (unsigned char b : s)
-            {
-                char32_t c = b;
-                if (b >= 0x80 && b <= kHiEnd)
-                    c = kHi[b - 0x80];
-                else if (b > kHiEnd)
-                    c = '?';
-                if (c < 0x80)
-                    o += static_cast<char>(c);
-                else
-                {
-                    o += static_cast<char>(0xC0 | (c >> 6));
-                    o += static_cast<char>(0x80 | (c & 0x3F));
-                }
-            }
-            return o;
-        }
-
         // ---- decoders (to code points) ----
         std::u32string decodeUtf8(const std::string &s)
         {
@@ -929,6 +907,27 @@ namespace sa::textmod
             }
             reply(status());
         }
+    }
+
+    std::string gameToUtf8(const std::string &s)
+    {
+        std::string o;
+        for (unsigned char b : s)
+        {
+            char32_t c = b;
+            if (b >= 0x80 && b <= kHiEnd)
+                c = kHi[b - 0x80];
+            else if (b > kHiEnd)
+                c = '?';
+            if (c < 0x80)
+                o += static_cast<char>(c);
+            else
+            {
+                o += static_cast<char>(0xC0 | (c >> 6));
+                o += static_cast<char>(0x80 | (c & 0x3F));
+            }
+        }
+        return o;
     }
 
     bool lookup(const std::string &key, std::string &utf8)

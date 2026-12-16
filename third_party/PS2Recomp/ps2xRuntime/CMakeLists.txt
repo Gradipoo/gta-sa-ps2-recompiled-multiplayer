@@ -798,9 +798,11 @@ endif()
 
 target_include_directories(ps2_runtime PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/host_include # [sa] headers outside the game pack's interface id (SA_PACK_ABI)
     ${CMAKE_CURRENT_SOURCE_DIR}/src/lib/Kernel
 )
+# [sa] headers outside the game pack's interface id (SA_PACK_ABI); PRIVATE: in the converted code's command a new folder means
+# compiling all of it again (the parent's CMakeLists.txt, _sa_own, gives it to the sources that use it)
+target_include_directories(ps2_runtime PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/host_include)
 
 target_link_libraries(ps2_runtime PUBLIC ps2_host_backend ffmpeg ps2_iop)
 target_link_libraries(ps2EntryRunner

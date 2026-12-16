@@ -73,6 +73,18 @@ namespace screens
                 app.gameStart = ui::state.wall - 754;
                 return;
             }
+            if (demo == "playable") // Home with Play ready and a disc taken as checked: a test's stand-in for the game can be started
+            {
+                app.disc.ok = true;
+                app.disc.code = "ok";
+                app.discChecked = true;
+                app.iso = "GTA_SA.iso";
+                bool ok = false;
+                app.doctor = launcher::Json::parse("{}", &ok); // not "Checking": a script's clicks come before the real answer does
+                app.doctorDone = true;
+                app.doctorCached = false;
+                return;
+            }
             if (demo == "update") // the update banner, from canned release JSON (no network)
             {
                 app.updateResult = update::evaluate(
@@ -605,13 +617,19 @@ namespace screens
         };
     }
 
-    void play(App &app)
+    void play(App &app, const launcher::netplay::Start *net)
     {
+        if (const int fix = app.missingFix().second; fix > app.settings.playedWithoutFix && !app.gameRunning)
+        {
+            shell.playNet = net ? std::optional(*net) : std::nullopt;
+            openDialog(Dialog::MakeAgain); // once: "Play anyway" is remembered
+            return;
+        }
         shell.setupOpen = false;
         shell.pinnedStep = -1;
         app.dismissTask();
         std::string error;
-        if (!app.play(error))
+        if (!app.play(error, net))
         {
             toast(error, theme::kRed);
             return;
@@ -653,6 +671,8 @@ namespace screens
         shell.sheet = sheet;
         if (sheet == Sheet::Saves)
             shell.backupsAsked = false; // the list again
+        if (sheet == Sheet::Multiplayer)
+            multiplayerOpened(*shell.app);
         if (sheet == Sheet::Mods)
             shell.modsAsked = false; // the list again
     }
@@ -812,6 +832,11 @@ namespace screens
             mediaDemo(which.size() > 6 ? which.substr(6) : "");
             openSheet(Sheet::Media);
         }
+        else if (kind == "sheet" && which.rfind("multiplayer", 0) == 0)
+        {
+            multiplayerDemo(app, which.size() > 12 ? which.substr(12) : ""); // multiplayer (host), -join, -pasted, -version, -typing: made-up addresses
+            g_forcedMode = int(Mode::Home);
+        }
         else if (kind == "sheet")
             openSheet(which == "saves" ? Sheet::Saves : which == "settings" ? Sheet::Settings
                       : which == "language"                ? Sheet::Language
@@ -842,7 +867,7 @@ namespace screens
             if (which == "crashed")
                 app.abnormalReason = "The game crashed (report crash-20261122-170044)";
             openDialog(which == "restore" ? Dialog::Restore : which == "quit" ? Dialog::Quit : which == "report" ? Dialog::Report
-                       : which == "crashed" ? Dialog::Crashed : Dialog::CancelTask);
+                       : which == "crashed" ? Dialog::Crashed : which == "again" ? Dialog::MakeAgain : Dialog::CancelTask);
         }
         else if (kind == "gallery")
             g_forcedMode = 100;
@@ -881,6 +906,7 @@ namespace screens
         case Sheet::Language: sheet = "language"; break;
         case Sheet::GameLanguage: sheet = "gamelanguage"; break;
         case Sheet::GameKeys: sheet = "gamekeys"; break;
+        case Sheet::Multiplayer: sheet = "multiplayer"; break;
         case Sheet::Logs: sheet = "logs"; break;
         case Sheet::Mods: sheet = "mods"; break;
         case Sheet::Mobile: sheet = "mobile"; break;

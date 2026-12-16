@@ -182,6 +182,14 @@ namespace ui
             rectEx(box, mix(theme::kSurfaceHi, theme::kSurfaceTop, w.hover), mix(theme::kSurfaceHi, theme::kSurfaceTop, w.hover * 0.6f),
                    radius, theme::ink(0.07f + 0.06f * w.hover), hairline());
             break;
+        case ButtonStyle::Second:
+        {
+            const Color top = mix(theme::kSecond, theme::kSecondHi, w.hover);
+            shadow(box.offset(0, px(4)), theme::shade(0.35f + 0.15f * w.hover), px(12), radius);
+            rectEx(box, top, theme::kSecond, radius, withAlpha(theme::kSecondLine, 0.45f + 0.35f * w.hover), hairline());
+            textColor = theme::kSecondText;
+            break;
+        }
         case ButtonStyle::Ghost:
             rect(box, theme::ink(0.07f * w.hover + 0.04f * w.press), radius);
             textColor = mix(theme::kDim, theme::kText, w.hover);

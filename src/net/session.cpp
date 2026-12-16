@@ -4,6 +4,7 @@
 #include "util/sha256.h"
 
 #include <cstdlib>
+#include <iterator>
 
 namespace sa_net
 {
@@ -11,12 +12,16 @@ namespace sa_net
     {
         constexpr double kHelloEveryMs = 500.0, kPingEveryMs = 1000.0;
         constexpr double kSeatRestMs = 3000.0;    // a seat stays empty this long after a player left: the others hear of it in between
+        constexpr double kOwnSeatMs = Session::kTimeoutMs + kSeatRestMs + 5000.0; // so long the host may still hold the seat of a guest who lost the line
+        constexpr double kAsleepMs = 2000.0;      // no poll for this long: the device slept
         constexpr double kCookieMs = 10000.0;     // a cookie is good for one to two of these
         constexpr int kReadsPerPoll = 512;        // a flood cannot hold up the frame
-        constexpr double kGuestPerSecond = 300.0, kStrangerPerSecond = 40.0; // datagrams a guest / all strangers together may send
+        constexpr double kGuestPerSecond = 400.0, kStrangerPerSecond = 40.0; // datagrams a guest / all strangers together may send
 
-        constexpr size_t kEventsWaiting = 512, kEventWindow = 8, kCrowdsWaiting = 64;
-        constexpr double kEventAgainMs = 200.0;
+        constexpr size_t kEventsWaiting = 512, kEventWindow = 32, kCrowdsWaiting = 64;
+        // An event that is not confirmed goes out again after so long, the first time before any answer can be here: what is lost (a shot,
+        // a crash) would be seen too late otherwise.
+        constexpr double kEventAgainMs[] = {35.0, 70.0, 140.0, 200.0};
         constexpr int kStretchRounds = 20000; // some ten milliseconds, once per session
 
         // a token bucket with one second's worth of room; false: too many
@@ -61,28 +66,33 @@ namespace sa_net
         return t;
     }
 
-    void Session::start()
+    void Session::forgetOthers()
     {
-        m_why.clear();
         m_id = -1;
-        m_token = 0, m_seq = 0, m_cookie = 0, m_present = 0;
-        m_haveKey = false;
+        m_token = 0, m_seq = 0, m_present = 0;
         m_line = {};
         m_clock = {};
         m_rules = 0;
         m_crowd.clear(), m_events.clear();
         m_links = {};
         std::memset(m_names, 0, sizeof m_names);
+        m_pingMs = -1;
+        for (Remote &r : m_remotes)
+            r = {};
+    }
+    void Session::start()
+    {
+        m_why.clear();
+        forgetOthers();
+        m_cookie = 0, m_haveKey = false;
+        m_lost = m_hold = m_asked = m_cannotAnswer = false, m_refusal = Reason::None;
         m_nonce = randomToken();
         m_heard = m_nextHello = m_nextState = m_nextPing = 0;
-        m_pingMs = -1;
         m_strangerAllowance = m_strangerAt = 0;
         m_count = {};
         for (uint64_t &s : m_secret)
             s = (static_cast<uint64_t>(m_random()) << 32) | m_random();
         m_guests = {};
-        for (Remote &r : m_remotes)
-            r = {};
     }
 
     bool Session::host(const Address &at, int maxPlayers, const std::string &code, std::string &why)
@@ -101,16 +111,53 @@ namespace sa_net
         return true;
     }
 
-    bool Session::join(const Address &to, const std::string &code, std::string &why)
+    bool Session::join(const std::vector<Address> &to, const std::string &code, std::string &why, double forMs)
     {
         leave();
         start();
-        if (!m_udp.connect(to, why))
+        bool open = false;
+        for (size_t i = 0; i < to.size() && !open; ++i) // a computer without a VPN has no way to the host's address in one
+            open = m_udp.connect(to[i], why);
+        if (!open)
             return m_why = why, false;
         m_code = cleanCode(code);
         m_phase = Phase::Joining;
-        m_host = to;
+        m_to = to, m_at = to.size() - 1; // the first poll goes to the first one
+        m_lookMs = forMs, m_lookUntil = m_tryUntil = 0;
         return true;
+    }
+    void Session::greet(double now)
+    {
+        m_host = m_to[m_at];
+        std::string why;
+        m_udp.connect(m_host, why); // it cannot now (no network at the moment): tried again with the next greeting
+        m_nonce = randomToken(), m_cookie = 0;
+        m_haveKey = false; // a host that was started again has another salt
+        m_nextHello = now, m_tryUntil = now + kTryMs;
+    }
+    void Session::tryNext(double now)
+    {
+        if (m_at + 1 >= m_to.size() && m_refusal != Reason::None)
+            return end(reasonLine(m_refusal));
+        m_at = (m_at + 1) % m_to.size();
+        greet(now);
+    }
+    void Session::refused(Reason r, double now)
+    {
+        if (m_lost && r == Reason::Full && now - m_lostAt < kOwnSeatMs)
+            return; // the host may not know yet that this player is gone: it asks again
+        m_refusal = r;
+        tryNext(now); // another address of the list may be the right one
+    }
+    void Session::lineLost(double now)
+    {
+        forgetOthers();
+        m_phase = Phase::Joining;
+        m_lost = true, m_lostAt = now;
+        m_lookMs = kLookMs, m_lookUntil = 0;
+        m_refusal = Reason::None;
+        m_to = {m_host}, m_at = 0;
+        greet(now);
     }
 
     void Session::end(const std::string &why)
@@ -132,9 +179,10 @@ namespace sa_net
         if (m_phase == Phase::Joined)
             sendTo(0, m, m_now);
         else if (m_phase == Phase::Hosting)
-            for (int i = 1; i < kMaxPlayers; ++i)
-                if (m_guests[i].here)
-                    sendTo(i, m, m_now);
+            for (int again = 0; again < 3; ++again) // nobody confirms it, and who misses it looks for this host for minutes
+                for (int i = 1; i < kMaxPlayers; ++i)
+                    if (m_guests[i].here)
+                        sendTo(i, m, m_now);
         end("");
         m_phase = Phase::Off;
     }
@@ -182,7 +230,7 @@ namespace sa_net
     {
         if (l.out.size() >= kEventsWaiting)
             return false;
-        l.out.push_back(e);
+        l.out.push_back({e});
         return true;
     }
     bool Session::sendEvent(ModEvent e)
@@ -193,12 +241,17 @@ namespace sa_net
         if (!validEvent(e) || (e.to != kToAll && !(players() >> e.to & 1)))
             return false;
         if (m_phase == Phase::Joined)
-            return queueEvent(m_links[0], e);
+            return queueEvent(m_links[0], e) && (atOnce(0, e), true);
         bool all = true;
         for (int i = 1; i < kMaxPlayers; ++i)
             if (m_guests[i].here && (e.to == kToAll || e.to == i))
-                all = queueEvent(m_links[i], e) && all;
+                all = queueEvent(m_links[i], e) && (atOnce(i, e), all);
         return all;
+    }
+    double Session::answerMs(int player) const
+    {
+        const double own = m_links[m_phase == Phase::Joined ? 0 : std::clamp(player, 0, kMaxPlayers - 1)].wayMs;
+        return (own < 0 ? 80.0 : std::min(own, 400.0)) * (m_phase == Phase::Joined && player != 0 ? 2.0 : 1.0); // another guest's go through the host
     }
     bool Session::takeEvent(ModEvent &out)
     {
@@ -213,17 +266,32 @@ namespace sa_net
         if (m.type == Type::EventAck)
         {
             const uint32_t done = m.seq - l.first;
-            if (done == 0 || done > l.sent)
+            if (done == 0 || done > std::min(l.out.size(), kEventWindow))
                 return;
+            if (const Waiting &w = l.out[done - 1]; w.tries == 1) // sent twice: which one is answered is not known
+                l.wayMs = l.wayMs < 0 ? m_now - w.left : l.wayMs + (m_now - w.left - l.wayMs) * 0.25;
             l.out.erase(l.out.begin(), l.out.begin() + static_cast<std::ptrdiff_t>(done));
-            l.first = m.seq, l.sent -= done, l.again = m_now + kEventAgainMs;
+            l.first = m.seq;
             return;
         }
         l.ack = true; // also for one that came twice: the first answer was lost
-        if (m.seq != l.expect || m_events.size() >= kEventsWaiting) // full: not confirmed, it comes again
+        const uint32_t ahead = m.seq - l.expect;
+        if (ahead >= kEventWindow || m_events.size() >= kEventsWaiting || l.early.count(m.seq)) // full: not confirmed, it comes again
             return;
-        ++l.expect;
-        const ModEvent &e = m.event;
+        // One before it is missing. The game's own (a shot, a push) do not wait for it, they would be late; a mod's keep their order.
+        const bool now = ahead == 0 || m.event.id < kAnyOrderBelow;
+        if (now)
+            deliver(m.event, seat);
+        l.early.emplace(m.seq, now ? std::nullopt : std::optional<ModEvent>(m.event));
+        for (auto it = l.early.find(l.expect); it != l.early.end(); it = l.early.find(++l.expect))
+        {
+            if (it->second)
+                deliver(*it->second, seat);
+            l.early.erase(it);
+        }
+    }
+    void Session::deliver(const ModEvent &e, int seat)
+    {
         if (seat ? e.from != seat : e.from == m_id)
             return;
         if (e.to == kToAll || e.to == m_id)
@@ -243,14 +311,16 @@ namespace sa_net
             sendTo(partner, m, now);
             l.ack = false;
         }
-        if (l.sent && now >= l.again)
-            l.sent = 0; // no answer: all of them again
-        if (l.sent < std::min(l.out.size(), kEventWindow))
-            l.again = now + kEventAgainMs;
-        for (; l.sent < std::min(l.out.size(), kEventWindow); ++l.sent)
+        for (size_t k = 0; k < std::min(l.out.size(), kEventWindow); ++k)
         {
+            Waiting &w = l.out[k];
+            if (now < w.again)
+                continue;
+            if (w.tries == 0)
+                w.left = now;
+            w.again = now + kEventAgainMs[std::min<size_t>(static_cast<size_t>(w.tries++), std::size(kEventAgainMs) - 1)];
             Message m;
-            m.type = Type::Event, m.seq = l.first + static_cast<uint32_t>(l.sent), m.event = l.out[l.sent];
+            m.type = Type::Event, m.seq = l.first + static_cast<uint32_t>(k), m.event = w.event;
             sendTo(partner, m, now);
         }
     }
@@ -307,7 +377,7 @@ namespace sa_net
         return mask;
     }
 
-    bool Session::remote(int player, double nowMs, PlayerState &out) const
+    bool Session::remote(int player, double nowMs, PlayerState &out)
     {
         if (player < 0 || player >= kMaxPlayers || player == m_id || !(players() >> player & 1) || nowMs - m_remotes[player].heard > kTimeoutMs)
             return false;
@@ -411,12 +481,23 @@ namespace sa_net
         send(from, a, 0, now);
     }
 
+    void Session::strangerAsks(const Address &from, const Message &m, double now)
+    {
+        if (!m_asked && from.ip >> 24 != 127) // once true, the system is not asked again
+        {
+            const std::vector<Network> own = ownNetworks();
+            m_asked = std::none_of(own.begin(), own.end(), [&](const Network &n) { return n.ip == from.ip; });
+        }
+        (void)m_udp.takeTrouble();
+        m.type == Type::Hello ? hello(from, m, now) : answerLook(from, m, now);
+        const Trouble t = m_udp.takeTrouble();
+        m_cannotAnswer = t == Trouble::NotAllowed || t == Trouble::NoWay;
+    }
+
     void Session::hostMessage(const Address &from, const Message &m, double now)
     {
-        if (m.type == Type::Hello)
-            return hello(from, m, now);
-        if (m.type == Type::Look)
-            return answerLook(from, m, now);
+        if (m.type == Type::Hello || m.type == Type::Look)
+            return strangerAsks(from, m, now);
         int seat = 0;
         for (int i = 1; i < kMaxPlayers; ++i)
             if (m_guests[i].here && m_guests[i].at == from && m_guests[i].token == m.token)
@@ -478,11 +559,12 @@ namespace sa_net
                     std::memcpy(m_salt.data(), m.salt, m_salt.size());
                     m_key = seal::stretch(m_code, m_salt.data(), m_salt.size(), kStretchRounds);
                     m_haveKey = true;
+                    m_tryUntil = now + kTryMs; // somebody is there
                 }
                 m_cookie = m.cookie, m_nextHello = now;
             }
             else if (m.type == Type::Refuse)
-                end(reasonLine(m.reason));
+                refused(m.reason, now);
             else if (m.type == Type::Welcome)
             {
                 // the host proves that it knows the code too
@@ -493,6 +575,7 @@ namespace sa_net
                 m_token = m.newToken, m_id = m.playerId, m_maxPlayers = m.maxPlayers;
                 m_heard = now;
                 m_phase = Phase::Joined;
+                m_lost = false;
             }
             return;
         }
@@ -524,7 +607,7 @@ namespace sa_net
         else if (m.type == Type::Pong)
             m_pingMs = std::fmod(now, 4294967296.0) - m.time;
         else if (m.type == Type::Leave)
-            end(reasonLine(m.reason));
+            m.reason == Reason::Timeout ? lineLost(now) : end(reasonLine(m.reason)); // Timeout: the host heard nothing of us
     }
 
     void Session::readAll(double now)
@@ -574,7 +657,7 @@ namespace sa_net
                 send(from, a, 0, now);
             }
             else if (d == Decoded::OtherProtocol && m_phase == Phase::Joining && m.type == Type::Refuse && m.nonce == m_nonce)
-                end(reasonLine(Reason::OtherProtocol));
+                refused(Reason::OtherProtocol, now);
             else if (d != Decoded::Ok)
                 ++m_count.bad;
             else if (m_phase == Phase::Hosting)
@@ -586,11 +669,25 @@ namespace sa_net
 
     void Session::poll(double now, const PlayerState *local)
     {
+        const double passed = now - m_now;
+        if (m_phase == Phase::Hosting && (m_renew || (m_now > 0 && passed > kTimeoutMs))) // its guests are looking for it, at the same port
+            m_renew = !m_udp.renew();
         m_now = now;
+        readAll(now);
+        if (m_phase == Phase::Joining)
+        {
+            if (m_lookMs > 0 && m_lookUntil <= 0)
+                m_lookUntil = now + m_lookMs;
+            else if (m_hold || passed > kAsleepMs)
+                m_lookUntil += passed, m_tryUntil += passed;
+            if (m_lookMs > 0 && now > m_lookUntil)
+                return end(m_refusal != Reason::None ? reasonLine(m_refusal) : m_lost ? kHostStaysAway : kNobodyAnswers);
+            if (!m_hold && now >= m_tryUntil)
+                tryNext(now);
+        }
         if (!m_udp.isOpen())
             return;
-        readAll(now);
-        if (m_phase == Phase::Joining && due(m_nextHello, kHelloEveryMs, now))
+        if (m_phase == Phase::Joining && !m_hold && due(m_nextHello, kHelloEveryMs, now))
         {
             Message m;
             m.type = Type::Hello;
@@ -601,7 +698,7 @@ namespace sa_net
             m_cookie = 0; // an answer that got lost: the next Hello asks for a fresh one
         }
         if (m_phase == Phase::Joined && now - m_heard > kTimeoutMs)
-            end(reasonLine(Reason::Timeout));
+            return lineLost(now);
         if (m_phase == Phase::Hosting)
             for (int i = 1; i < kMaxPlayers; ++i)
                 if (m_guests[i].here && now - m_guests[i].heard > kTimeoutMs)

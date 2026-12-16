@@ -44,11 +44,14 @@ namespace sa_env
         return v && *v ? v : nullptr;
     }
 
-    // a NAME=value entry of the environment as a log or report may show it: the address of another player's computer stays out
+    // a NAME=value entry of the environment as a log or report may show it: the address of another player's computer and the join code stay out
     inline std::string forReport(const char *entry)
     {
         const std::string e = entry;
-        return e.rfind("SA_NET_JOIN=", 0) == 0 || e.rfind("SA_NET_HOST=", 0) == 0 ? e.substr(0, 12) + "(set)" : e;
+        for (const char *hidden : {"SA_NET_JOIN=", "SA_NET_HOST=", "SA_NET_CODE="})
+            if (e.rfind(hidden, 0) == 0)
+                return hidden + std::string("(set)");
+        return e;
     }
 
     // set at all (an empty value counts)

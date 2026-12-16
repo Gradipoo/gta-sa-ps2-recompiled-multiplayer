@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace gtasa::luahud
@@ -27,7 +28,7 @@ namespace gtasa::luahud
 
     struct Item
     {
-        enum Kind : uint8_t { Text, Rect } kind = Text;
+        enum Kind : uint8_t { Text, Rect, Tap } kind = Text; // Tap: nothing to see, the place of a button; text = its name
         float x = 0, y = 0, w = 0, h = 0; // rect size; text: w = wrap width (0 = one line)
         float size = 18.0f;               // text height; rect: outline thickness (0 = filled), in script units
         float round = 0;                  // rect corner radius, script units
@@ -35,6 +36,98 @@ namespace gtasa::luahud
         uint8_t align = AlignLeft, anchor = AnchorCentre;
         bool shadow = true;
         std::string text;
+    };
+
+    // The buttons of scripts (hud.button): where they were drawn, and which finger or mouse is on one. A button is tapped when it goes down
+    // and up on it. What has only just appeared cannot be tapped yet: that finger was meant for what stood there before.
+    class Buttons
+    {
+    public:
+        struct Area
+        {
+            std::string id; // mod, kSep, name
+            float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+            uint64_t sinceMs = 0;
+            bool holds(float x, float y) const { return x >= x0 && x < x1 && y >= y0 && y < y1; }
+        };
+        static constexpr char kSep = '\x1f';
+        static constexpr uint64_t kNewMs = 300;
+        static constexpr size_t kMaxTaps = 16;
+
+        // Draw thread, each picture: what is there now.
+        void show(std::vector<Area> &&now, uint64_t nowMs)
+        {
+            std::lock_guard<std::mutex> lock(m_);
+            for (Area &a : now)
+            {
+                const auto old = std::find_if(areas_.begin(), areas_.end(), [&](const Area &o) { return o.id == a.id; });
+                a.sinceMs = old == areas_.end() ? nowMs : old->sinceMs;
+            }
+            areas_ = std::move(now);
+        }
+        // True: the finger is on a button, nobody else gets it until it is up.
+        bool down(uint64_t finger, float x, float y, uint64_t nowMs)
+        {
+            std::lock_guard<std::mutex> lock(m_);
+            for (auto a = areas_.rbegin(); a != areas_.rend(); ++a) // the last drawn is on top
+                if (a->holds(x, y))
+                {
+                    held_.push_back({finger, nowMs - a->sinceMs < kNewMs ? std::string() : a->id});
+                    return true;
+                }
+            return false;
+        }
+        bool owns(uint64_t finger) { return anyHeld([&](const auto &h) { return h.first == finger; }); }
+        bool up(uint64_t finger, float x, float y, bool cancelled)
+        {
+            std::lock_guard<std::mutex> lock(m_);
+            const auto h = std::find_if(held_.begin(), held_.end(), [&](const auto &f) { return f.first == finger; });
+            if (h == held_.end())
+                return false;
+            if (!cancelled && !h->second.empty() && taps_.size() < kMaxTaps &&
+                std::any_of(areas_.begin(), areas_.end(), [&](const Area &a) { return a.id == h->second && a.holds(x, y); }))
+                taps_.push_back(h->second);
+            held_.erase(h);
+            return true;
+        }
+        bool pressed(const std::string &id) { return anyHeld([&](const auto &h) { return h.second == id; }); }
+        // Game thread: the names of this mod's buttons that were tapped since the last call.
+        std::vector<std::string> take(const std::string &mod)
+        {
+            std::vector<std::string> out;
+            std::lock_guard<std::mutex> lock(m_);
+            for (auto it = taps_.begin(); it != taps_.end();)
+                if (it->size() > mod.size() && it->compare(0, mod.size(), mod) == 0 && (*it)[mod.size()] == kSep)
+                    out.push_back(it->substr(mod.size() + 1)), it = taps_.erase(it);
+                else
+                    ++it;
+            return out;
+        }
+        // The middle of a button and since when it is there without a break, for tests: false when it is not there.
+        bool middle(const std::string &name, float &x, float &y, uint64_t *sinceMs = nullptr)
+        {
+            std::lock_guard<std::mutex> lock(m_);
+            for (const Area &a : areas_)
+                if (a.id.size() > name.size() && a.id[a.id.size() - name.size() - 1] == kSep && a.id.compare(a.id.size() - name.size(), name.size(), name) == 0)
+                {
+                    if (sinceMs)
+                        *sinceMs = a.sinceMs;
+                    return x = (a.x0 + a.x1) * 0.5f, y = (a.y0 + a.y1) * 0.5f, true;
+                }
+            return false;
+        }
+
+    private:
+        template <class F>
+        bool anyHeld(F &&is)
+        {
+            std::lock_guard<std::mutex> lock(m_);
+            return std::any_of(held_.begin(), held_.end(), is);
+        }
+        std::mutex m_;
+        std::vector<Area> areas_;
+        std::vector<std::pair<uint64_t, std::string>> held_; // finger, the button it went down on
+        std::vector<std::string> taps_;
     };
 
     // A message of hud.print / hud.big / hud.help with free text.
@@ -83,11 +176,15 @@ namespace gtasa::luahud
                 return false;
             if (frame != b->tag)
             {
+                b->done.swap(b->items); // complete now: what pictures show while this frame's is still being submitted
+                b->doneTag = b->tag;
                 b->tag = frame;
                 b->items.clear();
             }
             if (b->items.size() >= kMaxItems)
                 return false;
+            if (item.kind == Item::Tap)
+                item.text = mod + Buttons::kSep + item.text;
             b->items.push_back(std::move(item));
             return true;
         }
@@ -128,8 +225,12 @@ namespace gtasa::luahud
             std::lock_guard<std::mutex> lock(m_);
             for (Bucket &b : buckets_)
             {
-                if (now - b.tag <= kStaleFrames) // unsigned: a frame counter that restarted shows nothing for a moment, not for ever
-                    for (const Item &it : b.items)
+                // The script may be in the middle of this frame's drawing: then the frame before, or pieces would be missing in some pictures
+                // (and a button that is missing for one picture counts as new, see Buttons). Unsigned: a frame counter that restarted shows
+                // nothing for a moment, not for ever.
+                const bool before = now == b.tag && !b.done.empty() && now - b.doneTag <= kStaleFrames;
+                if (before || now - b.tag <= kStaleFrames)
+                    for (const Item &it : before ? b.done : b.items)
                         fi(it);
                 b.msgs.erase(std::remove_if(b.msgs.begin(), b.msgs.end(), [&](const Message &m) { return nowMs - m.bornMs > m.ms; }), b.msgs.end());
                 for (const Message &m : b.msgs)
@@ -154,8 +255,8 @@ namespace gtasa::luahud
         struct Bucket
         {
             std::string mod;
-            uint32_t tag = 0;
-            std::vector<Item> items;
+            uint32_t tag = 0, doneTag = 0;
+            std::vector<Item> items, done; // submitted in frame tag (maybe not all yet) / in the one before it
             std::vector<Message> msgs;
         };
         Bucket *find(const std::string &mod)
@@ -171,7 +272,8 @@ namespace gtasa::luahud
                 return b;
             if (buckets_.size() >= kMaxMods)
                 return nullptr;
-            buckets_.push_back({mod, 0, {}, {}});
+            buckets_.emplace_back();
+            buckets_.back().mod = mod;
             return &buckets_.back();
         }
         std::mutex m_;

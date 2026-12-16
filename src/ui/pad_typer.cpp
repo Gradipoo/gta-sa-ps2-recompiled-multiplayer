@@ -72,7 +72,7 @@ namespace ui::padtype
         return platform::gamepadConnected() && d != ui::prompts::Device::Keyboard && d != ui::prompts::Device::Touch;
     }
 
-    void draw(const Typer &typer, ImDrawList *dl, ImFont *font, float fs, float x, float yBottom, float w, bool pathPrompt)
+    float draw(const Typer &typer, ImDrawList *dl, ImFont *font, float fs, float x, float yBottom, float w, bool pathPrompt)
     {
         const ui::theme::Palette &P = ui::theme::palette();
         const std::vector<ui::prompts::Item> items = ui::prompts::items(ui::prompts::padTypeHints(pathPrompt));
@@ -102,5 +102,6 @@ namespace ui::padtype
             dl->AddText(font, fs * 1.1f, ImVec2(cx + (cw - 2.0f - ts.x) * 0.5f, y + fs * 0.5f + (rowH - ts.y) * 0.5f), sel ? P.onAccent : P.text, ch);
         }
         ui::prompts::draw(dl, x + fs * 0.5f, y + fs * 0.5f + rowH + fs * 0.3f + hs * 0.75f, x + w - fs * 0.5f, hs, items, P.dim, 2);
+        return y;
     }
 }

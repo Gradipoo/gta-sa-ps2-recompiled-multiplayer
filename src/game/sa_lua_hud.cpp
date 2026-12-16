@@ -5,6 +5,9 @@
 
 #include "game/sa_hud.h"
 #include "game/sa_lua.h"
+#include "platform/platform.h"
+#include "platform/touch/touch.h"
+#include "runtime/ps2_control.h"
 #include "ui/theme.h"
 #include "util/clock.h"
 #include "util/env.h"
@@ -14,6 +17,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cfloat>
+#include <iterator>
+#include <mutex>
 
 namespace gtasa::luahud
 {
@@ -21,6 +26,41 @@ namespace gtasa::luahud
     {
         std::atomic<uint32_t> g_frame{0};
         Model g_model;
+        Buttons g_buttons;
+        std::atomic<float> g_finger{0.0f}, g_top{0.0f};
+        std::mutex g_placeMutex;
+        Box g_boxes[3];                             // where the HUD was drawn last
+        std::vector<touch::KeepOut::Rect> g_controls; // and the touch controls, in the same coordinates
+        constexpr float kFingerUnits = 9.0f / 25.4f * 135.0f; // 9 mm in the touch controls' units (touch::uiUnit)
+        constexpr uint64_t kMouse = 1ull << 60;               // the mouse as a finger of Buttons
+
+        // how large a finger is on this screen, and what is taken
+        void noteScreen(const Box (&boxes)[3], const ImVec2 &origin)
+        {
+            const Box &mid = boxes[AnchorCentre];
+            const float unit = mid.h / kH;
+            touch::KeepOut ko;
+            const bool controls = touch::active() && touch::hudKeepOut(ko);
+            g_finger = unit > 0.0f && (controls || touch::touchPrimary()) ? std::min(80.0f, kFingerUnits * touch::uiUnit() / unit) : 0.0f;
+            const float row = controls ? touch::topRowReserve() : 0.0f;
+            g_top = row > 0.0f && unit > 0.0f ? std::max(0.0f, (origin.y + row - mid.y) / unit) : 0.0f;
+            for (touch::KeepOut::Rect &r : ko.boxes)
+                r.l += origin.x, r.r += origin.x, r.t += origin.y, r.b += origin.y;
+            std::lock_guard<std::mutex> lock(g_placeMutex);
+            std::copy(std::begin(boxes), std::end(boxes), g_boxes);
+            g_controls = std::move(ko.boxes);
+        }
+        // the mouse taps the buttons too, while the game does not use it to look around
+        void mouse()
+        {
+            const ImGuiIO &io = ImGui::GetIO();
+            if (io.MouseSource == ImGuiMouseSource_TouchScreen || ps2control::hiddenMode())
+                return;
+            if (io.MouseClicked[0] && !platform::mouseCaptured() && !ps2control::gameInputBlocked())
+                g_buttons.down(kMouse, io.MousePos.x, io.MousePos.y, static_cast<uint64_t>(sa_clock::nowMs()));
+            else if (io.MouseReleased[0])
+                g_buttons.up(kMouse, io.MousePos.x, io.MousePos.y, false);
+        }
 
         ImU32 rgbaOf(uint8_t r, uint8_t g, uint8_t b, float alpha)
         {
@@ -34,6 +74,16 @@ namespace gtasa::luahud
     } // namespace
 
     Model &scriptHudModel() { return g_model; }
+    Buttons &scriptButtons() { return g_buttons; }
+    float fingerSize() { return g_finger.load(std::memory_order_relaxed); }
+    float topRowEnd() { return g_top.load(std::memory_order_relaxed); }
+    bool underControls(float x, float y, float w, float h, int anchor)
+    {
+        std::lock_guard<std::mutex> lock(g_placeMutex);
+        const Box &b = g_boxes[std::clamp(anchor, 0, 2)];
+        const float x0 = mapX(b, x), x1 = mapX(b, x + w), y0 = mapY(b, y), y1 = mapY(b, y + h);
+        return std::any_of(g_controls.begin(), g_controls.end(), [&](const auto &r) { return x0 < r.r && x1 > r.l && y0 < r.b && y1 > r.t; });
+    }
     void setFrame(uint32_t frame) { g_frame.store(frame, std::memory_order_relaxed); }
 } // namespace gtasa::luahud
 
@@ -44,12 +94,25 @@ namespace gtasa::lua
         using namespace gtasa::luahud;
         static const bool enabled = sa_env::defaultOn("SA_LUA_HUD");
         if (!enabled || !hud::hudShown())
-            return;
+            return g_buttons.show({}, 0);
         const ui::theme::Metrics &m = ui::theme::metrics();
         const int layout = hud::layout();
         Box boxes[3];
         for (int a = 0; a < 3; ++a)
             boxes[a] = boxFor(m.x0, m.y0, m.x1, m.y1, layout, a);
+        noteScreen(boxes, ImGui::GetMainViewport()->Pos);
+        static const bool touchTaps = (touch::setScriptFinger([](const touch::Finger &f) { // a finger on a script's button is not for the controls or the camera
+                                           const uint64_t now = static_cast<uint64_t>(sa_clock::nowMs());
+                                           const ImVec2 at = ImGui::GetMainViewport()->Pos;
+                                           if (f.phase == touch::Phase::Down)
+                                               return g_buttons.down(f.id, at.x + f.x, at.y + f.y, now);
+                                           if (f.phase == touch::Phase::Move)
+                                               return g_buttons.owns(f.id);
+                                           return g_buttons.up(f.id, at.x + f.x, at.y + f.y, f.phase == touch::Phase::Cancel);
+                                       }),
+                                       true);
+        (void)touchTaps;
+        std::vector<Buttons::Area> areas;
         ImDrawList *dl = ImGui::GetBackgroundDrawList(); // over the game, under our own menus and pages
         ImFont *font = ImGui::GetFont();
 
@@ -75,7 +138,13 @@ namespace gtasa::lua
             g_frame.load(std::memory_order_relaxed), static_cast<uint64_t>(sa_clock::nowMs()),
             [&](const Item &it) {
                 const Box &b = boxes[it.anchor > 2 ? 0 : it.anchor];
-                if (it.kind == Item::Rect)
+                if (it.kind == Item::Tap)
+                {
+                    areas.push_back({it.text, mapX(b, it.x), mapY(b, it.y), mapX(b, it.x + it.w), mapY(b, it.y + it.h)});
+                    if (g_buttons.pressed(it.text))
+                        dl->AddRectFilled(ImVec2(areas.back().x0, areas.back().y0), ImVec2(areas.back().x1, areas.back().y1), rgbaOf(255, 255, 255, 0.25f), mapSize(b, it.round));
+                }
+                else if (it.kind == Item::Rect)
                 {
                     const ImVec2 p0(mapX(b, it.x), mapY(b, it.y)), p1(mapX(b, it.x + it.w), mapY(b, it.y + it.h));
                     const float r = mapSize(b, it.round);
@@ -106,5 +175,7 @@ namespace gtasa::lua
                     dl->AddText(font, px, ImVec2(x0 + pad, y0 + pad), rgbaOf(255, 255, 255, a), msg.text.c_str(), nullptr, wrap);
                 }
             });
+        g_buttons.show(std::move(areas), static_cast<uint64_t>(sa_clock::nowMs()));
+        mouse();
     }
 } // namespace gtasa::lua

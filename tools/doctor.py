@@ -356,6 +356,7 @@ def dlss_missing(info, windows=None):
 
 
 def check_build(cpu_level=None):
+    import pack_content
     import recompile
     source = tc.source_version()
     inputs_hash = tc.game_inputs_hash()
@@ -406,6 +407,8 @@ def check_build(cpu_level=None):
             reasons.append("newer source files than the game (%s)" % tc.show(which))
     return {"exe": tc.show(exe), "built": os.path.isfile(exe), "info": info, "source": source,
             "recompile": why_recompile or "", "current": not reasons, "reasons": reasons,
+            # the fixes in the converted code (pack_content.REVISION): the launcher says what an older build lacks and asks before Play
+            "revision": int((info or {}).get("generated_revision") or 0), "revision_wanted": pack_content.made_with(),
             "notes": [] if reasons else not_game_changes(info)}
 
 

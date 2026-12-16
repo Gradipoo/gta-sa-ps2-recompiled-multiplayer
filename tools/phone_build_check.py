@@ -19,14 +19,21 @@ import headless  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 USR = "./data/data/com.termux/files/usr/"
-# stands for Python: shows what it was given, fails when asked to, else writes the pack
+# stands for Python: shows what it was given, fails when asked to, else writes the pack (and the file to keep, when asked for).
+# What device_pack.py itself does with that file: tools/device_pack_check.py
 SCRIPT = """#!/bin/sh
 echo "$@"
 echo "PYTHONHOME=$PYTHONHOME"
 echo 'SA_PACK {"stage": "compile", "done": 1, "total": 2}'
 [ -f "%s" ] && { echo "device_pack: no luck"; exit 1; }
 [ -f "%s" ] && { echo "error: ps2_recomp failed, killed by SIGILL (this phone's processor lacks an instruction the program uses)"; exit 1; }
-while [ $# -gt 1 ]; do [ "$1" = --out ] && echo pack > "$2"; shift; done
+while [ $# -gt 1 ]; do
+  [ "$1" = --out ] && echo pack > "$2"
+  [ "$1" = --kept ] && kept="$2"
+  [ "$1" = --keep ] && mkdir -p "${kept%%/*}" && echo "build files" > "$kept"
+  shift
+done
+exit 0
 """
 
 

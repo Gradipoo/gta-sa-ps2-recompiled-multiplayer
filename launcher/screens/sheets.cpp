@@ -540,6 +540,50 @@ namespace screens
                 shell.pending = std::move(work);
         }
 
+        // The quick saves and autosaves (docs/SAVES.md): files beside the game's eight, each can be taken out or deleted here
+        void quickSaveRows(App &app, const Rect &r, float &y, bool free)
+        {
+            if (app.quickSaves.empty())
+                return;
+            eyebrowRow(r, y, tr("QUICK SAVES AND AUTOSAVES"));
+            const std::string exportLabel = tr("Export"), deleteLabel = tr("Delete");
+            const float ew = ui::buttonWidth(exportLabel, theme::icon::kSave), dw = ui::buttonWidth(deleteLabel), bh = px(theme::tap(36));
+            for (size_t i = 0; i < app.quickSaves.size(); ++i)
+            {
+                const sa_util::quicksave::Info &save = app.quickSaves[i];
+                const std::string file = launcher::pathText(save.path.filename());
+                const Rect item{r.x - px(10), y, r.w + px(20), px(50)};
+                ui::pushId(3000 + int(i));
+                rect(item, theme::ink(ui::mouseOver(item) ? 0.035f : 0.0f), px(10));
+                drawIcon(kFontIcons, px(15), item.x + px(26), item.cy(), theme::kTeal, theme::icon::kSave);
+                const float textW = item.w - px(76) - ew - dw;
+                const std::string kind = save.kind == sa_util::quicksave::Kind::Auto ? tr("Autosave") : tr("Quick save"), dot = "  \xC2\xB7  ";
+                ui::label(kFontSemibold, px(theme::bodyText()), {item.x + px(48), item.y + px(5), textW, px(22)}, theme::kText, kind + (save.place.empty() ? "" : dot + save.place));
+                ui::label(kFontBody, px(theme::smallText()), {item.x + px(48), item.y + px(26), textW, px(20)}, theme::kFaint,
+                          launcher::report::whenText(double(save.time)) + (save.title.empty() ? "" : dot + save.title));
+                if (ui::button(exportLabel, {item.right() - ew - dw - px(16), item.cy() - bh / 2, ew, bh}, ButtonStyle::Ghost, theme::icon::kSave, free))
+                {
+                    if (launcher::share::isSheet())
+                        app.startSavesExportQuick(file);
+                    else
+                        savesDialog([&app, file] {
+                            std::filesystem::path picked;
+                            if (savesPickInTest(picked) || platform::openFolderDialog(picked, tr("Export the save to").c_str(), launcher::knownFolder(launcher::Folder::Documents)))
+                                app.startSavesExportQuick(file, picked);
+                        });
+                }
+                if (ui::button(deleteLabel, {item.right() - dw - px(10), item.cy() - bh / 2, dw, bh}, ButtonStyle::Ghost, 0, free))
+                {
+                    shell.deleteSave = file;
+                    openDialog(Dialog::DeleteSave);
+                }
+                ui::popId();
+                y += item.h + px(4);
+            }
+            y += px(4);
+            divider(r, y);
+        }
+
         // ---- Saves: the memory card (tools/backup.py) ------------------------------------------------------------
         float saves(App &app, Rect r)
         {
@@ -583,7 +627,7 @@ namespace screens
                                                                               launcher::knownFolder(launcher::Folder::Documents)))
                         app.startSavesImport(picked);
                 });
-            if (action(r, y, tr("Export my saves (zip)"), ButtonStyle::Ghost, theme::icon::kSave, free && app.saves.size() > 0))
+            if (action(r, y, tr("Export my saves (zip)"), ButtonStyle::Ghost, theme::icon::kSave, free && (app.saves.size() > 0 || !app.quickSaves.empty())))
             {
                 if (launcher::share::isSheet())
                     app.startSavesExport(); // a phone: the share sheet
@@ -672,6 +716,8 @@ namespace screens
             y += px(4);
             divider(r, y);
 
+            quickSaveRows(app, r, y, free);
+
             eyebrowRow(r, y, tr("BACKUPS"));
             if (app.busy() && (app.task->kind == "backup_list" || app.task->kind == "backup"))
             {
@@ -713,18 +759,6 @@ namespace screens
         }
 
         // ---- Settings: the launcher's own options -------------------------------------------------------------------
-        // `label` and `detail` are already translated
-        bool toggleRow(Rect r, float &y, const char *id, std::string_view label, bool &value, std::string_view detail = {})
-        {
-            const Rect line{r.x, y, r.w, px(theme::tap(30))};
-            ui::label(kFontBody, px(theme::bodyText()), {line.x, line.y, line.w - px(60), line.h}, theme::kText, label);
-            const bool changed = ui::toggle(id, {line.right() - px(44), line.y, px(44), line.h}, value);
-            y += px(theme::tap(30) + 4);
-            if (!detail.empty())
-                para(r, y, detail, theme::kFaint);
-            return changed;
-        }
-
         // ---- Language: the launcher's own language, a sheet of its own -----------------------------------------------
         float language(App &app, Rect r)
         {
@@ -1119,7 +1153,7 @@ namespace screens
 
             drawAchievementsSettings(app, r, y);
             eyebrowRow(r, y, tr("AT START-UP"));
-            changed |= toggleRow(r, y, "#skip-intro", tr("Skip the intro movies"), app.settings.skipIntro);
+            changed |= optionRow(r, y, "#skip-intro", tr("Skip the intro movies"), app.settings.skipIntro);
             divider(r, y);
 
             if (const launcher::phone::DeviceHooks *device = launcher::phone::deviceHooks()) // a phone: what its GPU can do
@@ -1269,7 +1303,7 @@ namespace screens
                                          : (selected == 1 ? tr("Always light.") : tr("Always dark.")),
                      theme::kFaint);
                 bool reduce = reduceMotion(app);
-                if (toggleRow(r, y, "#reduce-motion", tr("Reduce motion"), reduce,
+                if (optionRow(r, y, "#reduce-motion", tr("Reduce motion"), reduce,
                               tr("Turns off animations.")))
                 {
                     app.settings.reduceMotion = reduce;
@@ -1283,7 +1317,7 @@ namespace screens
                 {
                     const bool canApply = launcher::caps().runsTools;
                     para(r, y, tr("Checks GitHub once a day. Nothing about you is sent."), theme::kFaint);
-                    changed |= toggleRow(r, y, "#check-updates", tr("Check for updates"), app.settings.checkUpdates);
+                    changed |= optionRow(r, y, "#check-updates", tr("Check for updates"), app.settings.checkUpdates);
                     if (canApply)
                     {
                         // which newest thing is offered: the published releases, or the newest commit of the main branch
@@ -1297,7 +1331,7 @@ namespace screens
                             para(r, y, tr("For testers: the newest code, which may be unfinished."), theme::kAmber);
                     }
                     if (app.settings.updateChannel != "main")
-                        changed |= toggleRow(r, y, "#update-pre", tr("Include pre-releases"), app.settings.updatePrerelease);
+                        changed |= optionRow(r, y, "#update-pre", tr("Include pre-releases"), app.settings.updatePrerelease);
                     y += row({r.x, y, r.w, 0}, tr("Installed"), app.installedVersionText().empty() ? tr("unknown") : app.installedVersionText());
                     if (!app.sourceCommit.empty())
                         y += row({r.x, y, r.w, 0}, tr("Commit"), app.sourceCommit.substr(0, 7));
@@ -1587,7 +1621,7 @@ namespace screens
             }
             else
             {
-                toggleRow(r, y, "#report-saves", tr("Include my saves"), app.reportWithSaves,
+                optionRow(r, y, "#report-saves", tr("Include my saves"), app.reportWithSaves,
                           tr("Only for save problems: the card holds your progress."));
                 if (action(r, y, app.busy() && app.task->kind == "report" ? tr("Making the report...") : tr("Make a report"), ButtonStyle::Primary,
                            theme::icon::kBug, !app.busy()))
@@ -1718,6 +1752,7 @@ namespace screens
         case Sheet::Logs: title = TR_NOOP("Logs"); break;
         case Sheet::GameLanguage: title = TR_NOOP("Game language"); break;
         case Sheet::GameKeys: title = TR_NOOP("Game keys"); break;
+        case Sheet::Multiplayer: title = TR_NOOP("Multiplayer"); break;
         case Sheet::Folder: title = TR_NOOP("Build folder"); break;
         case Sheet::Mobile: title = TR_NOOP("Mobile"); break;
         case Sheet::Media: title = TR_NOOP("Media"); break;
@@ -1777,6 +1812,7 @@ namespace screens
         case Sheet::Folder: bottom = folder(app, content); break;
         case Sheet::GameLanguage: bottom = gameLanguage(app, content); break;
         case Sheet::GameKeys: bottom = gameKeys(app, content); break;
+        case Sheet::Multiplayer: bottom = drawMultiplayerBody(app, content); break;
         case Sheet::Mobile:
         {
             const float top = drawMobileHeader(content);

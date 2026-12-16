@@ -66,6 +66,7 @@ __pycache__/
 
 # memory cards and settings = user data: never commit
 mc0/
+mc0_*/
 mc1/
 *.mcd
 *.ps2

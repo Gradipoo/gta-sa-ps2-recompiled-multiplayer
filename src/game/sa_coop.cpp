@@ -511,7 +511,7 @@ namespace gtasa::coop
                           r32(kCurrArea), markers().size(), any ? d : -1.0f, m.x, m.y, m.z, atMarker() ? 1 : 0, keyboardDrivesPlayer1() ? 1 : 0);
             reply(out);
         });
-        // pad2 on [NAME] | off | hold HEXBUTTONS | stick LX LY: a stand-in gamepad (hidden runs see no real one). Buttons are
+        // pad2 on [NAME] | off | hold HEXBUTTONS | stick LX LY [RX RY]: a stand-in gamepad (hidden runs see no real one). Buttons are
         // platform::GamepadButton bits: 1 South, 2 East, 4 West, 8 North, 0x10 Back, 0x20 Start, ...
         padchoice::install(); // [sa] PADASSIGN: `pads`
         ps2control::addCommand("pad2", [](const std::string &args, ps2control::Reply reply) {
@@ -543,11 +543,11 @@ namespace gtasa::coop
             }
             else if (!std::strcmp(verb, "stick"))
             {
-                std::sscanf(rest, "%f %f", &axes[platform::AXIS_LEFT_X], &axes[platform::AXIS_LEFT_Y]);
+                std::sscanf(rest, "%f %f %f %f", &axes[platform::AXIS_LEFT_X], &axes[platform::AXIS_LEFT_Y], &axes[platform::AXIS_RIGHT_X], &axes[platform::AXIS_RIGHT_Y]);
                 platform::setTestGamepad(true, name, buttons, axes);
             }
             else
-                return reply("error usage: pad2 on [NAME] | off | hold HEXBUTTONS | stick LX LY");
+                return reply("error usage: pad2 on [NAME] | off | hold HEXBUTTONS | stick LX LY [RX RY]");
             reply("ok");
         });
     }

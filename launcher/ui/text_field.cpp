@@ -19,11 +19,17 @@ namespace ui
         bool g_maskSecrets = false;
 
         // what a paste may bring: the first line, no control characters, no more than fits
-        void takePaste(std::string &text, size_t maxBytes, bool secret)
+        void takePaste(std::string &text, size_t maxBytes, bool secret, bool whole)
         {
             if (!g_paste)
                 return;
             std::string clip = g_paste();
+            if (whole)
+            {
+                for (char &c : clip)
+                    c = c == '\r' || c == '\n' ? ' ' : c;
+                text.clear();
+            }
             const size_t nl = clip.find_first_of("\r\n");
             if (nl != std::string::npos)
                 clip.resize(nl);
@@ -160,8 +166,8 @@ namespace ui
             if (paste)
             {
                 const size_t was = text.size();
-                takePaste(text, maxBytes, opt.secret);
-                if (text.size() != was)
+                takePaste(text, maxBytes, opt.secret, opt.wholePaste);
+                if (text.size() != was || opt.wholePaste)
                     event = FieldEvent::Changed;
             }
             if (in.key(platform::kKeyEnter))

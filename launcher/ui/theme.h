@@ -31,6 +31,7 @@ namespace theme
         Color pinkHi; // its gradients' lighter end
         Color onPink; // text and marks on pink
         Color teal, amber, red;
+        Color second, secondHi, secondLine, secondText; // the button beside the primary (Multiplayer)
         // what is laid over surfaces at an alpha: hover tints, hairlines, dividers (its own alpha scales them)
         Color ink;
         Color shadow; // its alpha scales every shadow
@@ -61,6 +62,10 @@ namespace theme
         .teal = rgb(0x4CC27A),
         .amber = rgb(0xF2D04B),
         .red = rgb(0xF0605A),
+        .second = rgb(0x4A2450),
+        .secondHi = rgb(0x5C2E63),
+        .secondLine = rgb(0xC98BD0),
+        .secondText = rgb(0xF9ECF8),
         .ink = rgb(0xFFFFFF),
         .shadow = rgb(0x000000),
         .scrim = rgb(0x07050A, 185),
@@ -83,7 +88,7 @@ namespace theme
         .contrail = rgb(0xFFD8B0),
     };
 
-    inline constexpr Palette kLightPalette{
+    inline constexpr Palette kLightPalette{ // dup-ok: the same fields as the dark palette with other colours
         .night = rgb(0xFBF4EA),
         .base = rgb(0xFFFFFF),
         .surface = rgb(0xFFFFFF),
@@ -98,6 +103,10 @@ namespace theme
         .teal = rgb(0x1F8F4E),
         .amber = rgb(0xB08A00),
         .red = rgb(0xCC2F2F),
+        .second = rgb(0x70426F),
+        .secondHi = rgb(0x82507F),
+        .secondLine = rgb(0x55305A),
+        .secondText = rgb(0xFFFFFF),
         .ink = rgb(0x3A2010, 200),
         .shadow = rgb(0x7A3A10, 80),
         .scrim = rgb(0xFBF4EA, 160), // light: the content behind washes out
@@ -109,7 +118,7 @@ namespace theme
         .logFill = rgb(0xFFFBF6),
         .well = rgb(0xFFFFFF),
         .wellBottom = rgb(0xFFF9F1),
-        .wellGlow = rgb(0xFFEBD2),
+        .wellGlow = rgb(0xFFEBD2), // dup-ok: the same fields as the dark palette with other colours
         .wellGlowBottom = rgb(0xFFDDB6),
         .sky = rgb(0xFFDDB8),
         .sea = rgb(0xF3D8C0),
@@ -187,6 +196,10 @@ namespace theme
     inline Color &kTeal = current.teal;
     inline Color &kAmber = current.amber;
     inline Color &kRed = current.red;
+    inline Color &kSecond = current.second;
+    inline Color &kSecondHi = current.secondHi;
+    inline Color &kSecondLine = current.secondLine;
+    inline Color &kSecondText = current.secondText;
     inline Color &kScrim = current.scrim;
     inline Color &kErrorFill = current.errorFill;
     inline Color &kDoneFill = current.doneFill;
@@ -292,6 +305,9 @@ namespace theme
         constexpr char32_t kSearch = 0xE721;   // a lens: a search field
         constexpr char32_t kFilter = 0xE71C;   // three shortening bars: filters
         constexpr char32_t kTrophy = 0xE7BE;   // a cup: Achievements
+        constexpr char32_t kPeople = 0xE716;   // two people: Multiplayer
+        constexpr char32_t kShare = 0xE72D;    // an arrow out of a box: the system's share menu
+        constexpr char32_t kCopy = 0xE8C8;     // two pages
         constexpr char32_t kMore = 0xE712;     // three dots: more actions
     }
 }

@@ -230,11 +230,27 @@ def prepare(iso, home, env, vulkan=False, dlss=False):
     return 0
 
 
+def fix_missing(home):
+    """The built game was converted before a fix every player should have (tools/pack_content.py REVISION)."""
+    import pack_content
+    try:
+        with open(os.path.join(home, "build_info.json"), encoding="utf-8") as f:
+            return int(json.load(f).get("generated_revision") or 0) < pack_content.made_with()
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def play(iso, home, env):
     exe = os.path.join(home, "sa.exe" if WINDOWS else "sa")
     if not os.path.isfile(exe):
         print("The game isn't built yet: press Set Up again.", flush=True)
         return EXIT_NOT_BUILT
+    if fix_missing(home):  # it plays, but RecompLauncher shows Set Up again: without its "done" file the game counts as not prepared
+        print("This version fixes the game's converted code: press Set Up once to get it. Until then the old build plays.", flush=True)
+        try:
+            os.remove(os.path.join(home, READY))
+        except OSError:
+            pass
     argv = [exe] + ([os.path.abspath(iso)] if iso else [])  # without it the game reads iso= in sa.ini
     sys.stdout.flush()
     try:

@@ -2,6 +2,7 @@
 #include "game/sa_toolkeys.h"
 
 #include "game/sa_glyphs.h"
+#include "game/sa_quicksave.h"
 #include "game/sa_trainer.h"
 #include "platform/platform.h"
 #include "platform/touch/touch.h"
@@ -111,7 +112,7 @@ namespace gtasa::toolkeys
 
     bool hiddenFromMods(int k)
     {
-        if (portKey(k, settings::value("controls.menu_key"), settings::value("controls.trainer_key")))
+        if (portKey(k, settings::value("controls.menu_key"), settings::value("controls.trainer_key")) || quicksave::ownsKey(k))
             return true;
         int keys[kToolCount];
         const size_t n = toolKeys(keys);
@@ -120,7 +121,7 @@ namespace gtasa::toolkeys
 
     bool isPortSetting(const std::string &settingKey)
     {
-        if (settingKey == "controls.menu_key" || settingKey == "controls.trainer_key")
+        if (settingKey == "controls.menu_key" || settingKey == "controls.trainer_key" || settingKey == "controls.quicksave_key" || settingKey == "controls.quickload_key")
             return true;
         for (int i = 0; i < kToolCount; ++i)
             if (settingKey == toolInfo(static_cast<Tool>(i)).setting)
@@ -136,6 +137,9 @@ namespace gtasa::toolkeys
         if (const int tk = settings::value("controls.trainer_key"); tk > 0)
             r.push_back({tk, "Trainer menu", "controls.trainer_key", false});
         r.push_back({platform::KEY_INSERT, "Trainer menu", "", false});
+        for (const auto &[what, setting] : {std::pair{"Quick save", "controls.quicksave_key"}, std::pair{"Quick load", "controls.quickload_key"}})
+            if (const int k = settings::value(setting); k > 0 && quicksave::inUse())
+                r.push_back({k, what, setting, false});
         r.push_back({platform::KEY_ESCAPE, "Pause menu", "", true});
         if (toolMode() == Mode::Plain) // a plain tool key is the port's; a chord is not a key a mod script can bind
             for (int i = 0; i < kToolCount; ++i)

@@ -108,6 +108,14 @@ namespace sa_guest
             std::memcpy(ram + a, &v, 2);
     }
 
+    // write a byte into the live guest RAM (nothing: no RAM, outside it)
+    inline void wr8(uint32_t a, uint8_t v)
+    {
+        uint8_t *ram = gtasa::trainer::guestRam();
+        if (ram && inRam(a, 1))
+            ram[a] = v;
+    }
+
     // write a float into the live guest RAM (wr32's rules)
     inline void wrf(uint32_t a, float f)
     {

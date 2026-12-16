@@ -37,6 +37,17 @@ namespace sa_net
     // sorts out one address for ownNetworks(); `name`: the interface's. False: not one to show
     bool usableNetwork(const std::string &name, uint32_t ip, uint32_t mask, bool tunnel, Network &out);
 
+    // What the system said about a datagram that did not go out, or came back; what it means for a player: net/reach.h
+    enum class Trouble : uint8_t
+    {
+        None,
+        Closed,     // the other device answers that nothing listens at that port
+        NotAllowed, // this program may not send: a firewall or a security app here, a permission of the system
+        NoWay,      // "no route to host"
+        HostDown,   // no device has that address
+        NoNetwork,  // no network to send into
+    };
+
     class Udp
     {
     public:
@@ -47,7 +58,9 @@ namespace sa_net
 
         bool listen(const Address &at, std::string &why); // the host: anyone may send to it
         bool connect(const Address &to, std::string &why); // a guest: the system drops what does not come from `to`
+        bool anyPort(std::string &why); // to ask many: the system gives it a port with the first datagram. Not listening, so no firewall has a question about it
         bool allowBroadcast(); // an open socket may send to a whole network
+        bool renew(); // a listening socket, made again on the same port: a phone may take it away while another app is in front
         void close();
         bool isOpen() const { return m_open; }
         uint32_t ownIp() const; // the address this socket sends from; 0: not decided
@@ -56,6 +69,7 @@ namespace sa_net
         void send(const Address &to, const std::vector<uint8_t> &data, double nowMs);
         // the next datagram that has arrived; its length (one longer than `size` comes as size + 1: the caller drops it), -1: none
         int receive(uint8_t *buf, size_t size, Address &from);
+        Trouble takeTrouble() { const Trouble t = m_trouble; return m_trouble = Trouble::None, t; } // the last one since it was asked
         void flush(double nowMs); // sends what a test's delay held back
 
         // tests: every datagram sent is lost with `lossPercent`, the others leave delayMs + 0..jitterMs later
@@ -73,8 +87,10 @@ namespace sa_net
         };
         intptr_t m_socket = -1;
         bool m_open = false, m_connected = false;
+        Trouble m_trouble = Trouble::None;
         Address m_peer;
         uint16_t m_port = 0;
+        Address m_at; // what listen() was asked for
         int m_delay = 0, m_jitter = 0, m_loss = 0;
         std::vector<Held> m_held;
         std::minstd_rand m_rand{12345};

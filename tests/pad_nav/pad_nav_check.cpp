@@ -209,6 +209,64 @@ static void testChord()
         CHECK(b & kSelect); // no tap after a combination
     }
     {
+        // a script has asked for Select + D-pad (pad.chord): the game sees neither, until both are up; the D-pad alone stays the game's
+        for (const Mode mode : {Mode::BackStart, Mode::Off})
+        {
+            Layer l;
+            l.setDpad(true);
+            const uint16_t up = static_cast<uint16_t>(~0x0010u);
+            uint16_t b = up;
+            Out o = l.step(b, 0.9, mode, true);
+            CHECK(o.dpad == 0 && b == up);
+            b = none;
+            l.step(b, 0.95, mode, true);
+            b = sel;
+            l.step(b, 1.0, mode, true);
+            b = static_cast<uint16_t>(sel & up);
+            o = l.step(b, 1.1, mode, true);
+            CHECK(o.dpad == 0x0010u && b == none && !o.open);
+            b = up; // Select let go first
+            o = l.step(b, 1.15, mode, true);
+            CHECK(o.dpad == 0 && b == none);
+            b = none;
+            l.step(b, 1.2, mode, true);
+            CHECK(b == none); // no tap of Select
+            b = up;
+            l.step(b, 1.3, mode, true);
+            CHECK(b == up);
+            b = sel; // a tap of Select is still one
+            l.step(b, 1.4, mode, true);
+            b = none;
+            l.step(b, 1.5, mode, true);
+            CHECK((b & kSelect) == 0);
+        }
+        Layer l; // nobody asked: as ever
+        uint16_t b = static_cast<uint16_t>(sel & ~0x0010u);
+        CHECK(l.step(b, 1.0, Mode::BackStart, true).dpad == 0 && (b & 0x0010u) == 0);
+    }
+    {
+        // Select + L3 = quick save, once; L3 never reaches the game, also when it is let go last; alone it is the game's
+        Layer l;
+        const auto l3 = static_cast<uint16_t>(~kL3), both = static_cast<uint16_t>(sel & l3);
+        uint16_t b = sel;
+        l.step(b, 1.0, Mode::BackStart, true);
+        b = both;
+        Out o = l.step(b, 1.1, Mode::BackStart, true);
+        CHECK(o.save && !o.open && !o.capture && (b & kL3));
+        b = both;
+        CHECK(!l.step(b, 1.2, Mode::BackStart, true).save);
+        b = l3;
+        l.step(b, 1.3, Mode::BackStart, true);
+        CHECK((b & kL3) && (b & kSelect));
+        b = none;
+        l.step(b, 1.4, Mode::BackStart, true);
+        b = l3;
+        CHECK(!l.step(b, 1.5, Mode::BackStart, true).save && !(b & kL3));
+        l.setMasks(kL3, kStart, kR3); // L3 chosen as the button to hold: no quick save on it
+        b = l3;
+        CHECK(!l.step(b, 1.6, Mode::BackStart, true).save);
+    }
+    {
         // off, or a menu owns the pad: untouched
         Layer l;
         uint16_t b = static_cast<uint16_t>(sel & st);

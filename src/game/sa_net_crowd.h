@@ -7,6 +7,7 @@
 // Game thread, called by sa_net.cpp once a frame; makesOwn() from the game's own population code (sa_population.cpp).
 #pragma once
 
+#include "game/sa_net_touch.h"
 #include "net/protocol.h"
 
 #include <cstddef>
@@ -16,10 +17,14 @@
 
 namespace gtasa::net::crowd
 {
-    constexpr uint32_t kOwnEvents = 256; // event numbers below this are the game's own, a mod cannot send or see them
-    enum : uint32_t { kEventHurt = 1, kEventTaken = 2, kEventMap = 3, kEventHit = 4, kEventKilled = 5 }; // value 0: the owner's number for it (hurt: value 1 how much); map: mapmods::mapSum();
+    constexpr uint32_t kOwnEvents = sa_net::kAnyOrderBelow; // event numbers below this are the game's own, a mod cannot send or see them
+    enum : uint32_t { kEventHurt = 1, kEventTaken = 2, kEventMap = 3, kEventHit = 4, kEventKilled = 5, kEventShot = 6, kEventPush = 7, kEventThrown = 8, kEventBoom = 9, kEventPath = 10, kEventStuck = 11, kEventGone = 12 }; // value 0: the owner's number for it (hurt: value 1 how much); map: mapmods::mapSum(), value 1 the other mods' (modSum() in sa_net.cpp);
     // hit: this player's own body lost value 0 and their car value 1 (kCarGone: it blew up); killed: to all, by player value 0
-    constexpr uint32_t kCarGone = 5000;
+    // push: value 0 the owner's number for a car or kPlayersCar, then the twelve floats of a touch::Push
+    // thrown, boom, path, stuck, gone: in the order of sa_net::things::Say (src/net/things.h)
+    // shot: to all, the weapon and the three floats of where the bullet ended
+    constexpr double kPassMs = 400.0; // so long the copy of a player who pushed something touches nothing: it does it again otherwise
+    constexpr uint32_t kCarGone = 5000, kPlayersCar = 0xFFFFFFFFu;
 
     struct Around
     {
@@ -30,6 +35,8 @@ namespace gtasa::net::crowd
         const sa_net::PlayerState *others; // per player
         const int32_t *ghosts;             // the script handles of the people and cars that stand for players
         size_t ghostCount;
+        touch::Passing *passing;           // per player: their copy here
+        const double *answerMs;            // per player
         bool enterPressed;                 // the "enter a car" button went down
         double now;
     };
@@ -38,6 +45,9 @@ namespace gtasa::net::crowd
                                          std::vector<sa_net::CrowdOne> &send);
     bool makesOwn();      // false: another player's game fills the streets here
     bool copiesLeft();          // copies are still in the world or being made
+    // a car or person of the streets, ours or a copy: the player who looks after it << 16 | that player's number for it; false: none of them
+    bool sharedName(uint32_t entity, int own, uint32_t &which);
+    uint32_t entityNamed(uint32_t which, int own); // its address here, 0: not (yet) there
     void worldGone();        // the world they stood in is gone
     std::string report(); // for `net`: " streets=own|shared mine=N copies=N"
 }

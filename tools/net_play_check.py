@@ -53,6 +53,17 @@ def row(g, label):
     return m.group(1).strip() if m else ""
 
 
+def shotsArguments(doc, port):
+    """a check's arguments with --shots FOLDER (made here), and its list of results"""
+    ap = gamectl.hidden_parser(doc, port, keep=True, save="outside")
+    ap.add_argument("--shots", help="a folder for pictures")
+    a = ap.parse_args()
+    a.shots = a.shots and os.path.abspath(a.shots)
+    if a.shots:
+        os.makedirs(a.shots, exist_ok=True)
+    return a, gamectl.Checks()
+
+
 def together(*calls):
     ts = [threading.Thread(target=c) for c in calls]
     for t in ts:
@@ -128,6 +139,7 @@ def main():
         picture("5_street")
 
         # ---- riding along ----
+        host.send("trainer neverwanted 1")  # the new car may touch a policeman: the ride would end in an arrest
         host.send("trainer veh 567 drive")
         check(waitFor(lambda: place(host)[0] == "car"), "the host drives")
         x, y, z = place(host)[1:4]
@@ -146,6 +158,7 @@ def main():
         time.sleep(1)
         h, g = place(host), place(guest)
         check(math.dist(h[1:4], g[1:4]) < 6.0 and math.dist(h[1:4], (x, y, z)) > 15.0, "the ride goes along: %.1f m apart after %.0f m" % (math.dist(h[1:4], g[1:4]), math.dist(h[1:4], (x, y, z))))
+        host.send("trainer neverwanted 0")
         guest.send("trainer weapon 28 500")
         time.sleep(1)
         guest.send("key Ctrl down")

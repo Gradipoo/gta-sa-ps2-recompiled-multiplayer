@@ -3,6 +3,7 @@
 #include "shell.h"
 
 #include "core/i18n.h"
+#include "model/fixes.h"
 #include "model/os.h"
 #include "model/system.h"
 #include "platform/platform.h"
@@ -325,6 +326,16 @@ namespace screens
                 shell.dialog = Dialog::None;
             break;
         }
+        case Dialog::DeleteSave:
+        {
+            const int r = dialogBox(window, t, tr("Delete this save?"), {{tr("This can't be undone."), 0}},
+                                    {{tr("Delete"), ButtonStyle::Danger, 1}, {tr("Cancel"), ButtonStyle::Ghost, 0}});
+            if (r == 1)
+                app.deleteQuickSave(shell.deleteSave);
+            if (r >= 0)
+                shell.dialog = Dialog::None;
+            break;
+        }
         case Dialog::Quit:
         {
             const std::string what = app.task ? app.task->title : std::string(tr("A task"));
@@ -373,6 +384,29 @@ namespace screens
             }
             if (r >= 0)
                 shell.dialog = Dialog::None;
+            break;
+        }
+        case Dialog::MakeAgain:
+        {
+            auto [have, want] = app.missingFix();
+            if (!want) // a screenshot
+                have = 0, want = 1;
+            const bool pack = launcher::caps().hasPackImport;
+            const std::string why = launcher::fixes::lacking(have, want);
+            const int r = dialogBox(window, t, pack ? tr("Make the game pack once more?") : tr("Build the game once more?"),
+                                    {{pack ? trf("The game pack has to be made once more: {0}.", {why}) : trf("The game has to be built once more: {0}.", {why}), theme::kText},
+                                     {pack ? tr("Until then you can play with the old one.") : tr("Only what changed is built. Until then you can play the old one."), 0}},
+                                    {{pack ? tr("Make it now") : tr("Build now"), ButtonStyle::Primary, 1}, {tr("Play anyway"), ButtonStyle::Ghost, 0}});
+            if (r >= 0)
+                shell.dialog = Dialog::None;
+            if (r == 1)
+                makeAgain(app);
+            else if (r == 0)
+            {
+                app.settings.playedWithoutFix = want;
+                app.saveSettings();
+                play(app, shell.playNet ? &*shell.playNet : nullptr);
+            }
             break;
         }
         default:

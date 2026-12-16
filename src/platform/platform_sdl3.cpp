@@ -894,6 +894,7 @@ namespace platform
     }
 
     bool windowHidden() { return g_hiddenWindow; }
+    bool windowMinimized() { return g_window && !g_hiddenWindow && (SDL_GetWindowFlags(g_window) & SDL_WINDOW_MINIMIZED) != 0; }
     bool hosted() { return false; }
 
 #if defined(_WIN32)

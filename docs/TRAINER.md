@@ -111,6 +111,8 @@ it; 0 is CJ), **Mod peds (new ids)** (the new peds mods add, by name) and the st
 Pedestrians page (Enter on one). The game's own script commands do it (REQUEST_MODEL, LOAD_ALL_MODELS_NOW, SET_PLAYER_MODEL, and
 BUILD_PLAYER_MODEL for CJ), so streaming and the animation group follow. Not in a vehicle: the menu says "Get out of the vehicle
 first". Control channel: `trainer skin ID | NAME | cj` (`trainer skin` alone says the current model). `SA_TRAINER_SKIN=0` removes the page.
+New clothes, a haircut, fat or muscles show once you are CJ again (`SA_TRAINER_SKIN_CLOTHES=0`: the game's own way, which breaks the skin's
+model). In multiplayer the others see the skin you picked.
 
 ### Player options
 

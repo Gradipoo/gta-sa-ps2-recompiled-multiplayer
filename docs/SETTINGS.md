@@ -392,6 +392,12 @@ The default is 256 MB on every device, phones included (before 0.1.2: 128 MB on 
 Switches: `SA_RAM_MB=32|64|128|256` (256: the heap grows to ~247 MB and Graphics > Draw distance > Model memory goes up to +160 MB, for big mod sets; the RAM block is 256 MB of address space, committed only when touched; `PS2X_RAM_LAZY=0` allocates it the old way; 128: the heap grows to ~119 MB and Graphics > Draw distance > Model memory goes up to +80 MB; opt-in, restart; the RAM block is 128 MB of address space but only touched pages count), `SA_LIMITS=0|1|2`, `SA_LIMITS_REPORT=0` (no pool-full / heap checks). A build with
 `-DPS2X_EE_RAM_MB=32` has the PS2's RAM size only.
 
+## Quick saves and autosaves
+
+F2 > Saves, and Gameplay > Saving: `Autosave` (`save.auto`, env `SA_AUTOSAVE`: 0 off, 5, 10, 15 minutes of play; 10) and `Autosave after a
+mission` (`save.mission`, env `SA_AUTOSAVE_MISSION`; on). A hidden test run makes no autosave unless one of the two is set. `SA_QUICKSAVE=0`
+takes all of it out. What they do: [SAVES.md](SAVES.md#quick-saves-and-autosaves).
+
 ## Controllers (two players)
 
 `Controller mode` (`controls.pad_roles`, env `SA_PAD_ROLES`): 3 Auto (default), 0 Shared, 1 Two players, 2 Swapped; what
@@ -401,7 +407,7 @@ trainer's Two players page). The page's title bar shows the mode and what the pa
 connection / marker messages and no Auto (Auto then acts as Shared).
 
 Playing over the network has a page of its own, F2 > Multiplayer ([MULTIPLAYER.md](MULTIPLAYER.md)). It remembers your name, the number of
-players, the join code and the last address. Switches without the page: `SA_NET_HOST`, `SA_NET_JOIN`, `SA_NET_CODE`, `SA_NET_PLAYERS`.
+players, the join code and the last address. Switches without the page: `SA_NET_HOST`, `SA_NET_JOIN`, `SA_NET_CODE`, `SA_NET_PLAYERS`, `SA_NET_WAIT`, `SA_NET_FREEROAM`.
 
 `Which controller` (`controls.pad_slot1` .. `controls.pad_slot4`, one row per connected controller: Auto / Player 1 /
 Player 2 / Ignored; `controls.pad_forget` puts them all back to Auto): which controller plays player 1 and player 2 and

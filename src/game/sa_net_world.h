@@ -5,6 +5,7 @@
 #include "game/sa_addr.h"
 #include "game/sa_guest.h"
 #include "game/sa_script.h"
+#include "game/sa_trainer_lists.h"
 #include "net/interp.h"
 #include "net/protocol.h"
 
@@ -24,7 +25,9 @@ namespace gtasa::net::world
 
     constexpr float kSpeedUnit = 50.0f;        // the game's speeds are metres per 1/50 s
     constexpr float kCarHealthFloor = 400.0f;  // below 250 the game sets a car on fire; only the game it belongs to may decide that
+    constexpr float kBodiesMeet = 0.45f, kBodiesApart = 0.85f; // two people who stand next to each other are about 0.7 m apart
     constexpr int kPedTypeCivilian = 4;
+    constexpr int kReactsToNothing = 65542;    // the decision maker the disc's missions give to people who must not mind what happens
 
     // the script commands used; opcode numbers as on PC, the operands checked in hidden runs
     enum : uint16_t
@@ -34,8 +37,8 @@ namespace gtasa::net::world
         kCreateCar = 0x00A5, kDeleteCar = 0x00A6, kCarColour = 0x0229, kCarProofs = 0x02AC, kLockDoors = 0x020A,
         kRequestModel = 0x0247, kModelLoaded = 0x0248, kModelDone = 0x0249,
         kWarpPassenger = 0x0430, kWarpOut = 0x0362, kSetTime = 0x00C0, kBlipForCoord = 0x018A, kRemoveBlip = 0x0164, kBlipColour = 0x0165,
-        kBlipDisplay = 0x018B, kPedDone = 0x01C2, kCarDone = 0x01C3, kDriveBy = 0x0713, kShootAt = 0x0668, kCrouch = 0x04EB, kSetHeading = 0x0173, kExplodeCar = 0x020B, kClearTasks = 0x0687,
-        kCharHurtBy = 0x051A, kCarHurtBy = 0x051C, kCharHurtForget = 0x054E, kCarHurtForget = 0x054F, kHeadShots = 0x0446, kDamageChar = 0x0851,
+        kBlipDisplay = 0x018B, kPedDone = 0x01C2, kCarDone = 0x01C3, kDriveBy = 0x0713, kAimAt = 0x0667, kShootAt = 0x0668, kCrouch = 0x04EB, kSetHeading = 0x0173, kExplodeCar = 0x020B, kClearTasks = 0x0687,
+        kCharHurtBy = 0x051A, kCarHurtBy = 0x051C, kCharHurtForget = 0x054E, kCarHurtForget = 0x054F, kHeadShots = 0x0446, kDamageChar = 0x0851, kCharCollision = 0x0619, kBehaviour = 0x060B, kAccuracy = 0x02E2, kSetRadio = 0x041E,
     };
 
     // the address of a live person's / vehicle's data; 0 when the handle is gone
@@ -49,6 +52,15 @@ namespace gtasa::net::world
     }
     inline uint32_t pedOf(int32_t handle) { return entityOf(a::kPedPoolPtr, n::kPedPoolStride, handle); }
     inline uint32_t carOf(int32_t handle) { return entityOf(a::kVehPoolPtr, a::kVehPoolStride, handle); }
+    // the running task of a person with this vtable; 0: none
+    inline uint32_t taskOf(uint32_t ped, uint32_t vtable)
+    {
+        const uint32_t intel = ped ? rd32(ped + a::kPedIntelligence) : 0;
+        for (uint32_t k = 0; intel && k < n::kIntelTaskCount; ++k)
+            if (const uint32_t t = rd32(intel + n::kIntelTasks + 4 * k); sa_guest::inRam(t, 0x44u) && rd32(t) == vtable)
+                return t;
+        return 0;
+    }
     // fn(address, script handle) for everything that lives in a pool
     template <class Fn>
     void eachOf(uint32_t poolPtr, uint32_t stride, Fn fn)
@@ -73,6 +85,7 @@ namespace gtasa::net::world
         for (uint32_t i = 0; i < 3; ++i)
             out[i] = rdf(at + 4 * i);
     }
+    inline float metresApart(const float x[3], const float y[3]) { return std::hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); }
     inline void writeVec(uint32_t at, const float v[3], float scale = 1.0f)
     {
         for (uint32_t i = 0; i < 3; ++i)
@@ -119,12 +132,28 @@ namespace gtasa::net::world
         return model >= sa_net::kFirstVehicle && model <= sa_net::kLastVehicle;
     }
 
+    // a pedestrian of the disc, who every player's game has (not the slots the story's characters are loaded into)
+    inline bool knownPerson(int model)
+    {
+        static const std::vector<bool> known = [] {
+            std::vector<bool> k(sa_net::kFirstVehicle);
+            for (const auto &i : trainer::lists::peds())
+                if (i.id > 0 && i.id < sa_net::kFirstVehicle && (i.id < 290 || i.id > 299))
+                    k[static_cast<size_t>(i.id)] = true;
+            return k;
+        }();
+        return model > 0 && model < sa_net::kFirstVehicle && known[static_cast<size_t>(model)];
+    }
+
     inline Arg i(int32_t v) { return Arg::integer(v); }
     inline Arg f(float v) { return Arg::real(v); }
     // one script command whose answer nobody needs
     // false: the game's command list is full, nothing was asked
     inline bool tryRun(uint16_t op, std::vector<Arg> args) { return script::call(op, std::move(args), [](const script::Result &) {}); }
     inline void run(uint16_t op, std::vector<Arg> args) { tryRun(op, std::move(args)); }
+
+    // SET_CHAR_HEALTH 0 only queues the death as an event: somebody whom a car has just knocked over lived on until back on their feet (1.8 s)
+    inline void killPerson(int32_t ped) { run(kDamageChar, {i(ped), i(5000), i(0)}); }
 
     // a person's or car's rotation and place, read and written
     inline void readPose(uint32_t entity, float pos[3], float quat[4])

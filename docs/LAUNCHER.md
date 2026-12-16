@@ -100,8 +100,8 @@ and ends with `launcher will run commit X`, or `DEPLOY INCOMPLETE` (exit 1) if a
 source or generated code changed since the last build, and the gallery tile (below). Setup, Mods and Saves are in the title bar
 (a computer). A phone or tablet has no title bar: Mods, Saves and Report are tabs, so its Home keeps cards only for the disc and
 the game pack (see "Touch", Layouts); a card along the bottom shows up only when something needs you (Report a
-problem after a bad run, Manual setup after a blocked download). Next to Play sit the game's language and, on a computer, **Keys**
-(both under Play when the column is narrow, as on a phone held upright). Keys opens a side panel with what the F keys do in the game
+problem after a bad run, Manual setup after a blocked download). Next to Play sits **Multiplayer** (below, "Multiplayer"), under
+them the game's language and, on a computer, **Keys**. Keys opens a side panel with what the F keys do in the game
 (the keys the player really has, read from the game's `sa.ini` by the game's own rules - `src/game/sa_toolkeys_core.h`: F2 settings, F5 / Insert trainer (Mods and CLEO are its tabs), and the tools: on a new install Ctrl+Shift+F8 screenshot, +F9 bug capture, +F12 record, +F3 debug overlay and no key for the report page; plain F-keys in an old Plain F-keys mode; a tool without a key shows "F5 > Tools". Same in the logs sheet, the Media page and the report page texts. docs/CONTROLS.md "Tool keys"; `--screen sheet:gamekeys`). The language button (a globe with the
 language's own name, or "Game language" for Automatic) opens a side panel: a side panel lists Automatic, English, Français, Deutsch, Italiano and Español (a slot without a text file says so, and a language you added shows under the name you gave it) and writes `game.language`
 into sa.ini (docs/SETTINGS.md "Game language"). Below the list "Add a language" copies a `.gxt` text file (or the folder with one) into the languages folder as the file of a slot, under a name you give (`python3 tools/launcher_language_check.py` drives it; in a `--screenshot` run the pick comes from `SA_LAUNCHER_PICK_FILE`). It is the game's text, not the launcher's language. Play starts the built game
@@ -758,6 +758,38 @@ The desktop's behaviour is unchanged (the same process, environment and log). Th
 On a phone, Play also refuses while the game pack is not ready.
 
 
+## Multiplayer
+
+The **Multiplayer** button beside Play (under it on a phone held upright) opens a side panel (`screens/multiplayer.cpp`, what it starts:
+`model/netplay.h`) with two choices, **Host** and **Join**, in three steps each. The launcher opens no port: it starts the game with
+orders for that one start, and the game does the rest ([MULTIPLAYER.md](MULTIPLAYER.md)).
+
+| | The game gets |
+|---|---|
+| Start and host | `SA_NET_HOST=7777`, `SA_NET_PLAYERS=2..4`, `SA_NET_CODE`, `SA_NET_WAIT=1` |
+| Start and join | `SA_NET_JOIN=ADDRESS:PORT[,ADDRESS:PORT...]` in the invite's order, `SA_NET_CODE`, `SA_NET_WAIT=1` |
+| with "Free roam" (the usual choice) | also `SA_NET_FREEROAM=1`. "My story save" leaves it out; the choice is kept in `launcher.ini` (`mp_own_save`) |
+| with "Start without mods" | also `SA_MODS=0`. The switch is kept in `launcher.ini` (`mp_without_mods`) and means nothing to Play |
+
+- Play never carries any of it. A launcher that the game brought back has the game's environment, so `netplay::dropInherited()` removes these
+  variables first thing.
+- The invite is the game's own text (`src/net/invite.h`): version, this computer's addresses (home network first, VPN last), the code. Code, number of
+  players and the last address are the game's settings in `sa.ini` (`net.code`, `net.players`, `net.address`, `net.joincode`), so the launcher and F2 >
+  Multiplayer show the same. They are not written while the game runs.
+- **Paste invite** takes the message with anything around it; `192.168.1.20 ABCD2345` can be typed. The panel says when the invite comes from another version.
+- **Share...** (macOS, `model/text_share.h`) opens the system's share menu with the invite as plain text. AirDrop takes no plain text, so there it goes as a
+  small file, deleted when it is sent. Windows and Linux have no such menu, and a phone's share hook takes files only: *Copy invite* there.
+- Addresses are private. They are drawn here and go into the invite, never into a log. Every `--screenshot` shows made-up ones.
+
+- **Join** lists the games in the home network while it is open (`netplay::lookForGames()`, the game's own `src/net/finder.h` in a thread). A full game or one of another
+  version is shown and cannot be chosen; a chosen one asks only for its code. A VPN and other networks need the invite.
+- **Check connection** (`src/net/reach.h`) asks the invite's addresses once, only when pressed. What a player reads: [MULTIPLAYER.md](MULTIPLAYER.md#it-does-not-connect).
+- **Host** on Windows reads the firewall's rules for the game (`src/net/firewall.h`), without admin rights, and never writes any. The button opens Windows' own page.
+
+Pictures: `--screen sheet:multiplayer`, `-join`, `-pasted`, `-version`, `-typing`, `-found`, `-chosen`, `-nobody`; `SA_LAUNCHER_TEST_REACH=N` and `SA_LAUNCHER_TEST_FIREWALL=N` set
+the state of the check and the firewall. A picture sends nothing, unless `SA_NET_FIND_PORT` is set. `python3 tools/launcher_multiplayer_check.py` clicks through the panel with a
+stand-in for the game (`SA_LAUNCHER_TEST_COPY`, `SA_LAUNCHER_TEST_SHARE`: files that get what would be copied or shared).
+
 ## In an app (iOS)
 
 `cmake -DCMAKE_SYSTEM_NAME=iOS -DLAUNCHER_BACKEND=sdl3 -DLAUNCHER_PHONE_SET=ON` (from `launcher/`, or through the game's CMake in
@@ -980,6 +1012,15 @@ without a network by `tools/update_check.py` and end to end by `tools/update_job
 6. *Afterwards*: `<install>.prev` stays. Settings > Updates names it and offers **Go back to the previous version** (press
    twice; the launcher restarts and rebuilds itself from the old source) and **Delete the old copy**. The next update replaces it.
 
+**What an update builds again.** Only what is different. The disc is converted again when the converter itself changed
+(`pack_content.converter_id`: the recompiler's source, `game/sa`, the translation scripts; not comments, line endings, dates, paths or
+scripts that only start programs) or the version has a fix in the converted code (`REVISION`, docs/ANDROID.md), and only the converted
+files that came out different are replaced. Ninja goes by dates, and unpacking an update changes them all, so before a build
+`tools/source_times.py` gives each source file whose content is the same its old time back and each changed one today's
+(`build/source_times.json`). The first update from 0.1.1 has no such list: the released source's checksums
+(`tools/released_sources.txt`) stand in for it; where those don't fit either (0.1.0, a changed source) everything is built once. Ninja also compiles a file again when its command changed, so what only our own sources need (an include folder, a definition) is
+never given to the whole target `ps2EntryRunner` (`_sa_own` in `CMakeLists.txt`, `tools/generated_command_check.py`). Git clones and the AppImage (its own rule, `tools/sa_paths.py`) are left alone.
+
 A staging folder or `.prev` is always a sibling of the install (the same drive, so the moves are renames), never inside it.
 Cancel stops curl, tar or git and puts everything back.
 
@@ -1096,7 +1137,7 @@ These print into the terminal; the window never opens (except for no argument).
 | `GTASALauncher --migrate [--dry-run]` | copy the data of a clone set up before the data home into it |
 | `GTASALauncher --phone` | `tools/phone.py status`: Android tools, APK and pack (interface ids), phones |
 | `GTASALauncher --play [--iso X] [--stop-after S]` | starts the game and waits for it |
-| `GTASALauncher --screenshot F.png [--screen S] [--demo D] [--theme light\|dark]` | renders the window offscreen into a PNG (docs, tests; screens: `setup:disc`, `home`, `task`, `sheet:mods`, `sheet:saves`, `sheet:settings`, `sheet:logs, mods[:cleo|conflicts|inbox|log]`, `sheet:mobile`, `dialog:report`, `dialog:crashed`, `gallery`...) |
+| `GTASALauncher --screenshot F.png [--screen S] [--demo D] [--theme light\|dark]` | renders the window offscreen into a PNG (docs, tests; screens: `setup:disc`, `home`, `task`, `sheet:mods`, `sheet:saves`, `sheet:settings`, `sheet:logs, mods[:cleo|conflicts|inbox|log]`, `sheet:mobile`, `sheet:multiplayer`, `dialog:report`, `dialog:crashed`, `gallery`...) |
 | `GTASALauncher --native-mods ...` | the Mods page without Python (`SA_LAUNCHER_NATIVE_MODS=1` too): see "Capabilities" |
 | `GTASALauncher --mobile-fixture F.json` / `--mobile-flow F.json` | the Mobile page's answers from a file (a screenshot) / the guided flow and both platforms' steps worked out as JSON: see "Mobile"; `--state` and `--fake-task SCRIPT [--fake-kind K]` (a screenshot run) say where the window is and show a page coming back from a task |
 | `GTASALauncher --caps mobile ...` | any of the above with the phone's feature set (`desktop` by default; `SA_LAUNCHER_CAPS` too): see "Capabilities" |

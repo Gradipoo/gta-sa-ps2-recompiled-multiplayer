@@ -206,6 +206,20 @@ float nativeFog(float4 fog, float w)
     return floor(trunc(f * 16.0) / 16.0) / 255.0;
 }
 
+// [sa] issue #39: the batches of the clip loop (their clip rows are not the plain (0, 0, 0, 1)) have triangles with a corner behind
+// the camera. Such a corner lands on the other side of the picture, so a colour blended across the picture ran the wrong way
+// there: the walls beside the camera went black or too bright, the wider the picture the more. Colour and fog go out divided by
+// w, as the texture coordinates do, and the pixel shader takes the w out again. Its mark is colFlat.x - 2 (a colour is never < 0)
+void clippedColour(inout VSOut o)
+{
+    if (o.stq.z != 0.0 && (any(nat[11] != 0.0) || any(nat[12] != 0.0) || any(nat[13] != 0.0)))
+    {
+        o.col *= o.stq.z; // 1 / w: the world's third texture coordinate is 1
+        o.fog *= o.stq.z;
+        o.colFlat.x -= 2.0;
+    }
+}
+
 struct WorldIn
 {
     float3 pos : POSITION;  // VU ITOF0 of the unpacked V3-16 position
@@ -226,7 +240,7 @@ VSOut nativeWorld(WorldIn i)
     o.fog = nativeFog(nat[10], S.w);
     return o;
 }
-VSOut vs_world(WorldIn i) { return nativeWorld(i); } // [sa] the body is shared with the motion variant below (an entry point cannot be called)
+VSOut vs_world(WorldIn i) { VSOut o = nativeWorld(i); clippedColour(o); return o; } // [sa] the body is shared with the motion variant below (an entry point cannot be called)
 
 // [sa] Prelit world from a PERSISTENT GPU mesh (SA_WORLD_GPU_MESH, sa_hle_world.cpp / gs_hw.cpp worldMesh): the triangle list of
 // one VU1 batch (static ADC drops applied once when the mesh is made), uploaded once. The day / night blend (d806: night +
@@ -263,7 +277,7 @@ VSOut nativeWorldMesh(WorldMeshIn i)
     o.fog = nativeFog(nat[10], S.w);
     return o;
 }
-VSOut vs_world_mesh(WorldMeshIn i) { return nativeWorldMesh(i); } // [sa] the body is shared with the motion variant below (an entry point cannot be called)
+VSOut vs_world_mesh(WorldMeshIn i) { VSOut o = nativeWorldMesh(i); clippedColour(o); return o; } // [sa] the body is shared with the motion variant below (an entry point cannot be called)
 
 struct LitIn
 {
@@ -601,7 +615,15 @@ PSOut ps_main(PSIn i)
 #if SHADER_DEPTH
     o.depth = i.depth;
 #endif
-    const float4 vc = floor((linearIipFgeAte.y == 1 ? i.col : i.colFlat) * 255.0 + 0.5);
+    float4 shaded = i.col, flatCol = i.colFlat;
+    float fog = i.fog;
+    if (flatCol.x < -0.5) // [sa] clippedColour
+    {
+        shaded = saturate(shaded / i.stq.z);
+        fog = saturate(fog / i.stq.z);
+        flatCol.x += 2.0;
+    }
+    const float4 vc = floor((linearIipFgeAte.y == 1 ? shaded : flatCol) * 255.0 + 0.5);
     float4 c = vc;
 #if SAMPLE_MODE != 1
     if (tmeTfxTccFst.x == 1)
@@ -619,7 +641,7 @@ PSOut ps_main(PSIn i)
     c = clamp(floor(c), 0.0, 255.0);
     if (linearIipFgeAte.z == 1)
     {
-        const float f = floor(i.fog * 255.0 + 0.5);
+        const float f = floor(fog * 255.0 + 0.5);
         c.rgb = floor((c.rgb * f + fogColor.rgb * (255.0 - f)) / 255.0);
     }
     bool passed = true;

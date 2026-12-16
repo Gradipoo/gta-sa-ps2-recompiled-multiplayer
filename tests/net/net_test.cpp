@@ -1,7 +1,11 @@
 // [sa] Multiplayer without the game (docs/MULTIPLAYER.md): the packets (round trip, every cut-off length, changed and random bytes),
 // addresses, the interpolation, and whole sessions over 127.0.0.1 with a made-up clock. Run by tools/net_check.py.
 #include "net/finder.h"
+#include "net/firewall.h"
+#include "net/invite.h"
+#include "net/reach.h"
 #include "net/session.h"
+#include "net/things.h"
 
 #include <cstdio>
 #include <limits>
@@ -32,7 +36,7 @@ static PlayerState driver()
 {
     PlayerState s = walker(100.0f, 20.0f);
     s.flags = PlayerState::InVehicle;
-    s.model = 411, s.carHealth = 987, s.colour[0] = 3, s.colour[1] = 126;
+    s.radio = 7, s.taken = 5, s.skin = 288, s.model = 411, s.carHealth = 987, s.colour[0] = 3, s.colour[1] = 126;
     s.quat[0] = 0.0f, s.quat[1] = 0.1f, s.quat[2] = 0.7f, s.quat[3] = std::sqrt(1.0f - 0.5f);
     return s;
 }
@@ -86,14 +90,14 @@ static void packets()
     const PlayerState s = driver();
     const std::vector<uint8_t> d = encodeMessage(stateMessage(s));
     decodeMessage(d.data(), d.size(), r);
-    check(r.token == 0x12345678u && r.state.model == 411 && r.state.carHealth == 987 && r.state.pos[1] == s.pos[1] && r.state.vel[0] == 20.0f &&
+    check(r.token == 0x12345678u && r.state.skin == 288 && r.state.radio == 7 && r.state.taken == 5 && r.state.model == 411 && r.state.carHealth == 987 && r.state.pos[1] == s.pos[1] && r.state.vel[0] == 20.0f &&
               r.state.colour[1] == 126 && std::fabs(r.state.quat[2] - 0.7f) < 1e-4f,
           "a State's fields survive");
     bool named = true;
     for (uint32_t pick = 0; pick < 100000; ++pick)
         named = named && !randomName(pick * 43691u).empty() && playerNameFrom(randomName(pick * 43691u)) == randomName(pick * 43691u);
     check(named, "a name made up for a player is a valid one");
-    const uint8_t known[16] = {0x53, 0x41, 0x6E, 0x74, 4, 0, 7, 0, 0x78, 0x56, 0x34, 0x12, 0, 0, 22, 0};
+    const uint8_t known[16] = {0x53, 0x41, 0x6E, 0x74, 7, 0, 7, 0, 0x78, 0x56, 0x34, 0x12, 0, 0, 22, 0};
     check(std::equal(known, known + 16, d.begin()), "the byte order is little endian on this computer too");
 
     auto refused = [](PlayerState x) {
@@ -114,6 +118,9 @@ static void packets()
     PlayerState x = driver();
     x.id = 4, ok = refused(x);
     x = driver(), x.weapon = 47, ok = ok && refused(x);
+    x = driver(), x.radio = kRadioOff, ok = ok && !refused(x);
+    for (int radio = kRadioOff + 1; radio < 256; ++radio)
+        x.radio = static_cast<uint8_t>(radio), ok = ok && refused(x);
     x = driver(), x.model = 399, ok = ok && refused(x);
     x = driver(), x.model = 612, ok = ok && refused(x);
     x = driver(), x.flags = 0x4000 | PlayerState::InVehicle, ok = ok && refused(x);
@@ -233,6 +240,21 @@ static void addresses()
         ok = ok && !parseAddress(t, false, a);
     check(ok && !parseAddress(":7777", true, a), "what is no address is refused");
 
+    Invite in, back;
+    in.at = {{0xC0A80114u, 7777}, {0x64656667u, 7778}}, in.code = "ABCD2345", in.version = "0.1.2";
+    const std::string text = inviteText(in);
+    const auto same = [&] { return back.at == in.at && back.code == in.code && back.version == in.version; };
+    check(parseInvite(text, back) && same(), "an invite comes back as it was sent");
+    std::string line = "[21:04] pickle: \"" + text + "\" :)";
+    std::replace(line.begin(), line.end(), '\n', ' ');
+    check(parseInvite(line, back) && same(), "also out of a chat, in one line");
+    check(parseInvite("192.168.1.20", back) && back.at.size() == 1 && back.at[0].port == 7777 && back.code.empty(), "an address alone is an invite too");
+    check(!parseInvite("", back) && !parseInvite("see you at 21:00, code red", back) && !parseInvite(std::string(5000, '.'), back), "other text is none");
+    check(parseInvite("1.1.1.1 1.1.1.1 1.1.1.2 1.1.1.3 1.1.1.4 1.1.1.5 code: " + std::string(90, 'x'), back) && back.at.size() == kInviteAddresses && back.code.size() == 32,
+          "a long one is cut off");
+    const std::string code = freshCode();
+    check(code.size() == 8 && cleanCode(code) == code && code.find_first_of("0O1IL") == std::string::npos && freshCode() != code, "a new code: eight letters nobody mixes up");
+
     Network n;
     check(usableNetwork("en0", 0xC0A80114u, 0xFFFFFF00u, false, n) && !n.vpn && n.everybody() == 0xC0A801FFu, "a home network: shown, and all of it can be asked");
     check(usableNetwork("bridge100", 0xAC140A01u, 0xFFFFFFF0u, false, n) && !n.vpn && n.everybody() == 0xAC140A0Fu, "an iPhone's hotspot: its own small network is asked");
@@ -290,7 +312,40 @@ static void interpolation()
     std::printf("       behind by at most %.2f m at 7 m/s, the largest step %.2f m (even: 0.12 m)\n", worst, jump);
     check(worst < 1.2 && jump < 0.3, "a runner over a bad line stays close and does not jump");
 
-    Interpolator p;
+    // a home line, 4 ms, that is 100 ms late for 5 s of every 15: close when it is quiet, and even when it changes
+    {
+        Interpolator h;
+        double quiet = 0, uneven = 0, before = -1, step = -1, most = 0;
+        struct On { double at; PlayerState s; };
+        std::vector<On> line;
+        for (int k = 1; k <= 60 * 45; ++k)
+        {
+            const double sent = k * 1000.0 / 60.0;
+            PlayerState s = walker(static_cast<float>(sent / 100.0), 10.0f);
+            s.seq = static_cast<uint32_t>(k), s.time = static_cast<uint32_t>(sent);
+            line.push_back({sent + 4 + rnd() % 4 + (std::fmod(sent, 15000) > 10000 ? 100 : 0), s});
+        }
+        size_t next = 0;
+        for (double now = 0; now < 44000; now += 1000.0 / 60.0)
+        {
+            while (next < line.size() && line[next].at <= now)
+                h.push(line[next++].s, now);
+            PlayerState s;
+            if (now < 1000 || !h.sample(now, s))
+                continue;
+            const double phase = std::fmod(now, 15000), behind = now - s.pos[0] * 100.0;
+            if (phase > 6000 && phase < 10000)
+                quiet = std::max(quiet, behind);
+            most = std::max(most, behind);
+            if (before >= 0)
+                step = s.pos[0] - before, uneven = std::max(uneven, std::fabs(step - 10.0 / 60.0));
+            before = s.pos[0];
+        }
+        std::printf("       bursts: behind by %.0f ms when quiet, %.0f ms at most; a step differs by at most %.3f m from 0.167 m\n", quiet, most, uneven);
+        check(quiet < 60 && most < 220 && uneven < 0.08, "a line with bursts: shown late only while they last, and without jerks");
+    }
+
+    Interpolator p(100);
     PlayerState a = walker(0, 0), b = walker(1, 0), o;
     a.seq = 1, a.time = 0, a.heading = 3.1f, b.seq = 2, b.time = 100, b.heading = -3.1f;
     p.push(a, 0), p.push(b, 100);
@@ -311,13 +366,16 @@ struct World
     double now = 100000;
     std::vector<std::unique_ptr<Session>> s;
     Address host;
+    int asleep = -1; // nobody polls this one: a phone with another app in front
     Session &add(uint32_t version = 1) { return s.push_back(std::make_unique<Session>(version)), *s.back(); }
-    void run(double ms, bool still = false)
+    void run(double ms, bool still = false, double step = 1000.0 / 60.0)
     {
-        for (const double end = now + ms; now < end; now += 1000.0 / 60.0)
+        for (const double end = now + ms; now < end; now += step)
         {
             for (size_t i = 0; i < s.size(); ++i)
             {
+                if (static_cast<int>(i) == asleep)
+                    continue;
                 PlayerState p = walker(static_cast<float>(i) * 10.0f + (still ? 0.0f : 5.0f * static_cast<float>((now - 100000) / 1000.0)), still ? 0.0f : 5.0f);
                 s[i]->poll(now, &p);
             }
@@ -361,7 +419,7 @@ static void sessions()
             worst = std::max(worst, std::fabs(k * 10.0 + 5.0 * (w.now - 100000) / 1000.0 - p.pos[0]));
         }
     std::printf("       furthest off: %.2f m at 5 m/s\n", worst);
-    check(seen && worst < 0.8, "each sees the three others where they are (100 ms late)");
+    check(seen && worst < 0.8, "each sees the three others where they are");
     Session &late = w.add();
     late.join(w.host, "abcd 2345", why);
     w.run(500);
@@ -377,14 +435,14 @@ static void sessions()
     check(guess.phase() == Phase::Ended && guess.why() == reasonLine(Reason::WrongCode), "a wrong join code: refused");
 
     h.setName("Carl  Johnson!"), w.s[2]->setName("Ryder");
-    h.setClock({1, 21, 15, 8, 1}), h.setRules(NoTrainer | PlayersHurt);
+    h.setClock({1, 21, 15, 8, 1}), h.setRules(AllRules);
     w.run(2500);
     check(w.s[1]->name(0) == "Carl Johnson" && w.s[1]->name(2) == "Ryder" && h.name(2) == "Ryder" && h.name(1).empty() && w.s[2]->name(2) == "Ryder",
           "names reach everybody, without letters that are not allowed");
     check(w.s[3]->clock().set && w.s[3]->clock().hour == 21 && w.s[3]->clock().weather == 8, "so do the host's time and weather");
-    check(w.s[3]->rules() == (NoTrainer | PlayersHurt) && w.s[1]->rules() == w.s[3]->rules(), "and what the host has chosen for everybody");
+    check(w.s[3]->rules() == (NoTrainer | PlayersHurt | WholeMap) && w.s[1]->rules() == w.s[3]->rules(), "and what the host has chosen for everybody");
 
-    Finder find(1);
+    Finder find(1, 27777);
     find.alsoAsk(w.host);
     check(find.start(), "the search for games starts");
     for (int i = 0; i < 100; ++i)
@@ -437,6 +495,7 @@ static void sessions()
             worst = std::max(worst, std::fabs(k * 10.0 + 5.0 * (w.now - 100000) / 1000.0 - p.pos[0]));
         else
             worst = 1e9;
+    std::printf("       under the flood: %.2f m off, %llu not read, players %x\n", worst, static_cast<unsigned long long>(h.counters().limited), h.players());
     check(h.players() == 15 && worst < 0.8 && h.counters().limited > 0, "2000 datagrams of a stranger: nobody notices, most are not even read");
 
     w.s[3] = std::make_unique<Session>(1); // a crash: no goodbye
@@ -475,6 +534,29 @@ static void sessions()
         b.run(1000.0 / 60.0);
     }
     check(inOrder && put[0] == 200 && put[1] == 200 && next[0] == 200 && next[1] == 200, "200 messages of a mod each way: all arrive, once, in order");
+    // the game's own (a shot, a push): each once, and a lost one does not hold up the next
+    std::vector<double> took;
+    std::vector<double> left(200);
+    std::vector<int> times(200);
+    for (int i = 0; i < 1800; ++i)
+    {
+        if (i < 1200 && i % 6 == 0)
+        {
+            ModEvent e;
+            e.id = 6, e.count = 1, e.whole = 1, e.value[0] = static_cast<uint32_t>(i / 6);
+            left[static_cast<size_t>(i / 6)] = b.now;
+            bg.sendEvent(e);
+        }
+        for (ModEvent g; bh.takeEvent(g);)
+            if (g.id == 6 && g.value[0] < 200)
+                ++times[g.value[0]], took.push_back(b.now - left[g.value[0]]);
+        b.run(1000.0 / 60.0);
+    }
+    std::sort(took.begin(), took.end());
+    check(took.size() == 200 && std::all_of(times.begin(), times.end(), [](int t) { return t == 1; }), "200 of the game's own over the same line: each arrives once");
+    if (took.size() == 200)
+        std::printf("       after %.0f ms in the middle, %.0f ms for 19 of 20, %.0f ms at most\n", took[100], took[190], took[199]);
+    check(took.size() == 200 && took[190] < 160.0 && took[199] < 400.0, "a lost one comes soon again and holds up nobody");
     double sum = 0;
     int n = 0;
     worst = 0;
@@ -491,6 +573,341 @@ static void sessions()
     check(sum / n < 1.0 && worst < 1.5 && bg.pingMs() > 90 && bg.pingMs() < 240, "a bad line: close, and the ping is measured");
 }
 
+// a host that is gone, and several addresses to ask
+static void lostHost()
+{
+    std::printf("a host that vanishes\n");
+    World w;
+    std::string why;
+    w.add().host({0x7F000001u, 0}, 4, "ABCD2345", why);
+    w.host = {0x7F000001u, w.s[0]->port()};
+    Session &a = w.add(), &b = w.add();
+    a.join(w.host, "ABCD2345", why), b.join(w.host, "ABCD2345", why);
+    w.run(1500);
+    check(a.phase() == Phase::Joined && b.phase() == Phase::Joined, "two guests are in");
+    const auto crash = [&] { w.s[0] = std::make_unique<Session>(1); }; // no goodbye
+    const auto back = [&](const char *code) { return w.s[0]->host(w.host, 4, code, why); };
+
+    crash();
+    w.run(Session::kTimeoutMs - 2000);
+    check(a.phase() == Phase::Joined, "silent for 8 seconds: still in");
+    w.run(3000);
+    PlayerState p;
+    check(a.lost() && b.lost() && a.id() == -1 && a.players() == 0 && !a.remote(0, w.now, p) && !a.remote(2, w.now, p) && a.rules() == 0 && a.name(0).empty(),
+          "after 10 they look for it, and nobody is left of the old session");
+    w.run(60000, false, 100);
+    check(a.lost() && b.lost(), "a minute later they still do");
+    check(back("ABCD2345"), "the host starts again at the same port");
+    w.run(6000);
+    check(a.phase() == Phase::Joined && b.phase() == Phase::Joined && a.id() != b.id() && a.players() == 7 && a.remote(0, w.now, p) && a.remote(b.id(), w.now, p) &&
+              w.s[0]->remote(a.id(), w.now, p),
+          "with the same code: everybody is together again by themselves");
+    ModEvent e;
+    e.id = 0x1234, e.count = 1, e.whole = 1, e.value[0] = 7, e.to = 0;
+    ModEvent g;
+    check(a.sendEvent(e) && (w.run(300), w.s[0]->takeEvent(g)) && g.value[0] == 7, "and messages arrive as before");
+
+    // a mission in between: the guest asks nobody, and the time does not count
+    crash();
+    w.run(Session::kTimeoutMs + 1000);
+    a.hold(true);
+    back("ABCD2345");
+    w.run(2.0 * Session::kLookMs, false, 100);
+    check(a.lost() && b.phase() == Phase::Joined, "a guest on a mission stays away, however long it takes");
+    a.hold(false);
+    w.run(6000);
+    check(a.phase() == Phase::Joined, "and comes back after it");
+
+    // a phone with another app in front: its game sleeps, and goes on as if nothing had been
+    w.asleep = 0;
+    w.run(3.0 * Session::kTimeoutMs, false, 100);
+    check(a.lost() && b.lost() && w.s[0]->phase() == Phase::Hosting, "the host's phone sleeps for 30 s: the guests look for it");
+    w.asleep = -1;
+    w.run(8000);
+    check(a.phase() == Phase::Joined && b.phase() == Phase::Joined && w.s[0]->phase() == Phase::Hosting && w.s[0]->port() == w.host.port, "it wakes up: all are together again");
+    w.asleep = 1;
+    w.run(3.0 * Session::kTimeoutMs, false, 100);
+    check(b.phase() == Phase::Joined && w.s[0]->players() == (1 | 1 << b.id()), "a guest's phone sleeps: the host lets it go, the others play on");
+    w.asleep = -1;
+    w.run(8000);
+    check(a.phase() == Phase::Joined, "it wakes up and is back by itself");
+
+    crash();
+    w.run(Session::kTimeoutMs + 1000);
+    back("WXYZ2345");
+    w.run(6000);
+    check(a.phase() == Phase::Ended && a.why() == reasonLine(Reason::WrongCode), "a host with another code: it ends, and says why");
+
+    back("ABCD2345");
+    a.join(w.host, "ABCD2345", why), b.join(w.host, "ABCD2345", why);
+    w.run(1500);
+    b.leave();
+    w.s[0]->leave();
+    w.run(500);
+    check(a.phase() == Phase::Ended && a.why() == reasonLine(Reason::Bye) && b.phase() == Phase::Off, "a host that says goodbye, a guest that leaves: nobody looks for anybody");
+
+    back("ABCD2345");
+    a.join(w.host, "ABCD2345", why);
+    w.run(1500);
+    a.setTestLink(0, 0, 100); // only the way to the host is cut
+    w.run(Session::kTimeoutMs + 1000);
+    const bool cut = a.lost();
+    a.setTestLink(0, 0, 0);
+    w.run(6000);
+    check(cut && a.phase() == Phase::Joined, "the host drops a guest it cannot hear: that one comes back too");
+
+    // two seats: the host still holds the old one when the guest asks again
+    World two;
+    two.add().host({0x7F000001u, 0}, 2, "", why);
+    two.host = {0x7F000001u, two.s[0]->port()};
+    Session &one = two.add();
+    one.join(two.host, "", why);
+    two.run(1000);
+    two.s[0]->setTestLink(0, 0, 100); // only the way to the guest is cut
+    two.run(Session::kTimeoutMs + 500);
+    const bool gone = one.lost();
+    two.s[0]->setTestLink(0, 0, 0);
+    two.run(500);
+    const bool waits = one.lost();
+    two.run(Session::kTimeoutMs + 5000);
+    check(gone && waits && one.phase() == Phase::Joined, "a full game whose last seat is this guest's own: it waits for the seat");
+
+    crash();
+    w.run(Session::kTimeoutMs + 1000 + Session::kLookMs - 5000, false, 100);
+    check(a.lost(), "a host that never returns: after nearly five minutes the guest still looks");
+    w.run(10000, false, 100);
+    check(a.phase() == Phase::Ended && a.why() == kHostStaysAway, "then it gives up with a plain message");
+
+    // an invite's addresses: nobody at the first, a stranger's game at the second
+    World l;
+    Udp silent;
+    silent.listen({0x7F000001u, 0}, why);
+    const Address nobody{0x7F000001u, silent.port()};
+    l.add().host({0x7F000001u, 0}, 2, "SOMEBODY", why);
+    l.add().host({0x7F000001u, 0}, 2, "ABCD2345", why);
+    const Address stranger{0x7F000001u, l.s[0]->port()}, friends{0x7F000001u, l.s[1]->port()};
+    Session &c = l.add();
+    check(c.join({nobody, stranger, friends}, "ABCD2345", why, Session::kLookMs), "a list of three addresses");
+    l.run(1000);
+    check(c.phase() == Phase::Joining && !c.lost(), "the first is asked for a few seconds");
+    l.run(5000);
+    check(c.phase() == Phase::Joined && l.s[1]->players() == 3 && l.s[0]->players() == 1, "the one that answers with the right code is kept");
+    c.join({stranger, nobody}, "ABCD2345", why, Session::kLookMs);
+    l.run(6000);
+    check(c.phase() == Phase::Ended && c.why() == reasonLine(Reason::WrongCode), "refused and nobody else there: the refusal is what the player reads");
+    c.join({nobody, {0x7F000001u, 9}}, "", why, Session::kLookMs);
+    l.run(Session::kLookMs - 5000, false, 100);
+    const bool looks = c.phase() == Phase::Joining;
+    l.run(10000, false, 100);
+    check(looks && c.phase() == Phase::Ended && c.why() == kNobodyAnswers, "nobody anywhere: five minutes, then it says so");
+}
+
+// ---- "Check connection" ----
+static const uint32_t kHome = 0xC0A80114u, kHomeMask = 0xFFFFFF00u; // 192.168.1.20
+static Reach reachOf(std::vector<Asked> all, std::vector<Network> own, bool online = true, bool apple = false)
+{
+    return judgeReach(all, own, online, apple, true).what;
+}
+static void reachRules()
+{
+    std::printf("check connection: what is known\n");
+    const Network wifi{kHome, kHomeMask, false}, tailscale{0x64656667u, 0xFFFFFFFFu, true}, otherVpn{0x0A080002u, 0xFFFFFF00u, true};
+    const auto at = [](uint32_t ip) { Asked a; a.at = {ip, 7777}, a.sent = true; return a; };
+    const Asked home = at(0xC0A80132u), away = at(0xC0A80032u), vpn = at(0x64656601u), web = at(0xCB007109u);
+    const auto with = [](Asked a, auto change) { change(a); return a; };
+    const auto closed = [](Asked &a) { a.heard = Reach::NoGame; };
+    const auto nobody = [](Asked &a) { a.nobody = true; };
+    check(reachOf({home}, {wifi}) == Reach::Silence && reachOf({vpn}, {wifi, tailscale}) == Reach::Silence && reachOf({web}, {wifi}) == Reach::Silence, "silence at home, in the VPN, on the internet: no claim about why");
+    check(reachOf({with(home, nobody)}, {wifi}) == Reach::NoDevice, "no device has the address");
+    check(reachOf({with(home, nobody), vpn}, {wifi, tailscale}) == Reach::Silence, "but with a VPN both are in it is only silence");
+    check(reachOf({away}, {wifi}) == Reach::OtherNetwork && reachOf({away, vpn}, {wifi}) == Reach::OtherNetwork, "an address of another home network");
+    check(reachOf({away}, {wifi, otherVpn}) == Reach::Silence, "not said when a VPN here may lead there");
+    check(reachOf({vpn}, {wifi}) == Reach::NoVpn, "a Tailscale address, and no VPN here");
+    check(reachOf({home}, {}, false) == Reach::NoNetwork && reachOf({home}, {}, true) == Reach::MobileOnly, "no network, only mobile data");
+    check(reachOf({web}, {}, true) == Reach::Silence, "an internet address can be reached over mobile data");
+    check(reachOf({with(home, closed), vpn}, {wifi, tailscale}) == Reach::NoGame, "the device answers that nobody listens");
+    const Asked noWay = with(home, [](Asked &a) { a.sent = false, a.first = Trouble::NoWay; });
+    check(reachOf({noWay}, {wifi}, true, true) == Reach::NoPermission && reachOf({noWay}, {wifi}) == Reach::Silence, "no way from the first datagram on: the permission of an Apple device, only there");
+    check(reachOf({with(noWay, [](Asked &a) { a.sent = true; })}, {wifi}, true, true) == Reach::Silence, "allowed while the check ran: no such claim");
+    check(reachOf({with(home, [](Asked &a) { a.sent = false, a.first = Trouble::NotAllowed; })}, {wifi}) == Reach::NotAllowed, "sending is refused by something on this device");
+    const Asked full = with(home, [](Asked &a) { a.heard = Reach::Full, a.ms = 3; }), yes = with(vpn, [](Asked &a) { a.heard = Reach::Yes, a.ms = 40; });
+    const ReachResult r = judgeReach({full, yes}, {wifi, tailscale}, true, false, true);
+    check(r.what == Reach::Yes && r.ms == 40, "two answers: the game one can join counts");
+    bool texts = true;
+    for (int k = 1; k <= static_cast<int>(Reach::Silence); ++k)
+        texts = texts && *reachLine(static_cast<Reach>(k)) && reachTips({static_cast<Reach>(k), 0, true, true, false}).size() <= 4;
+    check(texts && reachTips({Reach::Silence, 0, true, false, false}).size() == 3, "every answer has a sentence, silence three things to check");
+}
+
+static constexpr uint32_t kVersion = 1; // World::add's
+static ReachResult askWith(World &w, std::vector<Address> to, uint32_t version, bool code = true)
+{
+    ReachCheck c;
+    c.start(to, version, code);
+    while (!c.done())
+        w.run(5), std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    return c.result();
+}
+static void reachLive()
+{
+    std::printf("check connection: over 127.0.0.1\n");
+    World w;
+    std::string why;
+    Session &h = w.add();
+    h.host({0x7F000001u, 0}, 2, "ABCD2345", why);
+    const Address at{0x7F000001u, h.port()};
+    ReachResult r = askWith(w, {at}, kVersion);
+    check(r.what == Reach::Yes && r.ms >= 1 && r.ms < 500, "a game answers: reached, with a time");
+    check(askWith(w, {at}, kVersion, false).what == Reach::NeedsCode, "no code in the invite, and the game asks for one");
+    check(askWith(w, {at}, kVersion + 1).what == Reach::OtherVersion, "a game of another version");
+    check(h.players() == 1 && h.counters().bad == 0, "nobody took a seat, nothing strange arrived");
+    check(!h.asked(), "a question from this computer itself is not a friend's");
+    Session &g = w.add();
+    g.join(at, "ABCD2345", why);
+    w.run(1500);
+    check(g.phase() == Phase::Joined && askWith(w, {at}, kVersion).what == Reach::Full, "a full game");
+    h.leave();
+
+    uint32_t closed = at.port; // nobody listens there any more
+    r = askWith(w, {{0x7F000001u, static_cast<uint16_t>(closed)}}, kVersion);
+    check(r.what == Reach::NoGame, "a closed port: the device is there, no game is");
+
+    // a firewall: datagrams arrive and nobody hears of them. Then it opens, and the guest gets in by itself.
+    Udp wall;
+    wall.listen({0x7F000001u, 0}, why);
+    const Address blocked{0x7F000001u, wall.port()};
+    Session &late = w.add(), &host = w.add();
+    late.join(std::vector<Address>{blocked}, "ABCD2345", why, Session::kLookMs);
+    const auto begin = std::chrono::steady_clock::now();
+    r = askWith(w, {blocked}, kVersion);
+    const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
+    check(r.what == Reach::Silence && took > 5 && took < 8, "a port that swallows everything: silence, after six seconds");
+    int asks = 0;
+    size_t bytes = 0;
+    Address from;
+    for (uint8_t buf[kMaxBytes]; true;)
+    {
+        const int n = wall.receive(buf, sizeof buf, from);
+        if (n < 0)
+            break;
+        bytes = std::max(bytes, static_cast<size_t>(n)), ++asks;
+    }
+    check(bytes == kHelloBytes && messageBytes(Type::Here) < kHelloBytes && messageBytes(Type::Refuse) < kHelloBytes && messageBytes(Type::Challenge) < kHelloBytes, "no answer is larger than its question");
+    check(late.phase() == Phase::Joining && asks > 12, "the guest goes on asking meanwhile");
+    wall.close();
+    check(host.host(blocked, 2, "ABCD2345", why), "the port opens");
+    w.run(6000);
+    check(late.phase() == Phase::Joined, "and the guest is in by itself");
+    check(askWith(w, {{0x7F000001u, static_cast<uint16_t>(closed)}, blocked}, kVersion).what == Reach::Full, "several addresses: one of them has the game");
+
+    // a host of another protocol: it knows our Hello, not our Look
+    Udp old;
+    old.listen({0x7F000001u, 0}, why);
+    ReachCheck c;
+    c.start({{0x7F000001u, old.port()}}, kVersion, true);
+    while (!c.done())
+    {
+        uint8_t buf[kMaxBytes];
+        const int n = old.receive(buf, sizeof buf, from);
+        if (n == static_cast<int>(kHelloBytes) && buf[6] == static_cast<uint8_t>(Type::Hello))
+        {
+            Message a;
+            a.type = Type::Refuse, a.nonce = sa_util::le32(buf + kHeaderBytes), a.reason = Reason::OtherProtocol;
+            std::vector<uint8_t> d = encodeMessage(a);
+            d[4] = 99;
+            old.send(from, d, 0);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(c.result().what == Reach::OtherVersion, "a host of another protocol: another version");
+    c.start({blocked}, kVersion, true);
+    const auto t = std::chrono::steady_clock::now();
+    c.stop();
+    check(std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count() < 0.5 && c.result().what == Reach::Asking, "a check can be dropped at once");
+}
+
+static void firewallRules()
+{
+    std::printf("the firewall of Windows\n");
+    const std::string game = "C:\\Games\\SA\\sa.exe";
+    const FirewallProfile priv{2}, pub{4};
+    const auto rule = [&](bool allow, int profiles, std::string ports = "*", int protocol = 17) { return FirewallRule{allow, "c:\\games\\sa\\SA.EXE", protocol, ports, profiles}; };
+    const auto is = [&](std::vector<FirewallRule> r, std::vector<FirewallProfile> p) { return judgeFirewall(r, p, game, 7777); };
+    check(is({}, {priv}) == Firewall::NotAsked && is({}, {}) == Firewall::Unknown, "no rule: Windows has not asked yet");
+    check(is({rule(true, 6)}, {priv}) == Firewall::Open && is({rule(true, 2)}, {pub}) == Firewall::NotAsked, "a rule that allows, in the network that is in use");
+    check(is({rule(false, 6)}, {priv}) == Firewall::Blocked && is({rule(true, 6), rule(false, 6)}, {priv}) == Firewall::Blocked, "a block wins over a permission");
+    check(is({rule(true, 2), rule(false, 4)}, {priv, pub}) == Firewall::Partly, "blocked in one of two networks");
+    check(is({rule(false, 6, "*", 6)}, {priv}) == Firewall::NotAsked, "a rule for TCP is not ours");
+    check(is({FirewallRule{false, "C:\\other.exe", 17, "*", 7}}, {priv}) == Firewall::NotAsked, "nor one for another program");
+    check(is({FirewallRule{true, "", 17, "5000,7000-8000", 7}}, {priv}) == Firewall::Open && is({FirewallRule{true, "", 17, "*", 7}}, {priv}) == Firewall::NotAsked, "a port opened by hand; a Store app's rule without a name");
+    check(is({rule(false, 6)}, {{2, false}}) == Firewall::Open && is({rule(true, 6)}, {{2, true, true}}) == Firewall::Blocked, "switched off; \"block everything\"");
+#if !defined(_WIN32)
+    check(readFirewall("", 7777) == Firewall::Unknown && !openFirewallPage(), "other systems say nothing");
+#endif
+}
+
+static void thrownThings()
+{
+    using namespace sa_net::things;
+    std::printf("thrown things\n");
+    Thing t;
+    t.number = 0xFFFFFF, t.what = kRocket;
+    t.at[0] = 1490, t.at[1] = -2493, t.at[2] = 14, t.speed[1] = 60;
+    Thing u;
+    const ModEvent thrown = packThing(Say::Thrown, t);
+    check(validEvent([&] { ModEvent e = thrown; e.from = 1; return e; }()) && unpackThing(Say::Thrown, thrown, u) && u.number == t.number && u.what == kRocket && u.at[1] == t.at[1] && u.speed[1] == 60,
+          "a rocket arrives as it left");
+    Thing on = t;
+    on.what = static_cast<uint32_t>(Stuck::Crowd), on.which = 2u << 16 | 77, on.at[0] = 1, on.at[1] = -2, on.at[2] = 0.5f;
+    on.turn[0] = on.turn[3] = 0, on.turn[1] = 0.6f, on.turn[2] = 0.8f;
+    const ModEvent stuck = packThing(Say::Stuck, on);
+    check(unpackThing(Say::Stuck, stuck, u) && u.which == on.which && u.at[1] == -2 && u.turn[2] == 0.8f, "so does what a satchel sticks to");
+    t.what = kLastKind;
+    const ModEvent boom = packThing(Say::Boom, t);
+    const ModEvent gone = packThing(Say::Gone, t);
+    check(unpackThing(Say::Boom, boom, u) && u.at[0] == 1490 && unpackThing(Say::Gone, gone, u) && u.number == t.number, "an explosion, and the end of a thing");
+
+    const auto with = [](ModEvent e, int i, float v) { std::memcpy(&e.value[i], &v, 4); return e; };
+    const auto word = [](ModEvent e, int i, uint32_t v) { e.value[i] = v; return e; };
+    const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
+    bool refused = true;
+    for (const float bad : {nan, inf, -inf, 1e9f})
+    {
+        for (int i = 1; i < 7; ++i)
+            refused = refused && !unpackThing(Say::Thrown, with(thrown, i, bad), u);
+        for (int i = 1; i < 4; ++i)
+            refused = refused && !unpackThing(Say::Boom, with(boom, i, bad), u);
+        for (int i = 2; i < 9; ++i)
+            refused = refused && !unpackThing(Say::Stuck, with(stuck, i, bad), u);
+    }
+    check(refused, "no place, speed or turn that is not a sensible number");
+    check(!unpackThing(Say::Thrown, word(thrown, 0, 1u << 8 | 22), u) && !unpackThing(Say::Thrown, word(thrown, 0, kRocket), u) && !unpackThing(Say::Boom, word(boom, 0, 1u << 8 | (kLastKind + 1)), u) &&
+              !unpackThing(Say::Stuck, word(stuck, 0, 1u << 8 | 4), u) && !unpackThing(Say::Stuck, word(stuck, 1, 4u << 16 | 1), u) && !unpackThing(Say::Stuck, with(stuck, 2, 30), u),
+          "no other weapon, kind, player, and nothing that sticks far from its car");
+    check(!unpackThing(Say::Thrown, boom, u) && !unpackThing(Say::Boom, thrown, u) && !unpackThing(Say::Gone, boom, u) && !unpackThing(Say::Stuck, thrown, u), "one kind of message is never read as another");
+    uint32_t seed = 12345;
+    size_t read = 0;
+    for (int n = 0; n < 200000; ++n)
+    {
+        ModEvent e;
+        seed = seed * 1664525u + 1013904223u;
+        e.count = static_cast<uint8_t>(seed >> 28), e.whole = static_cast<uint16_t>(seed >> 24 & 3);
+        for (uint32_t &v : e.value)
+            seed = seed * 1664525u + 1013904223u, v = seed ^ seed >> 13;
+        for (int s = 0; s < 5; ++s)
+            if (unpackThing(static_cast<Say>(s), e, u))
+                for (const float v : {u.at[0], u.at[1], u.at[2], u.speed[0], u.speed[1], u.speed[2]})
+                    read += !(std::fabs(v) <= kMaxXY);
+    }
+    check(read == 0, "random numbers never give a place outside the world");
+
+    Budget b;
+    int taken = 0;
+    for (int ms = 0; ms < 10000; ++ms)
+        taken += b.take(ms, 8, 4);
+    check(taken >= 44 && taken <= 48, "a game that throws a thousand things a second gets 8 at once and 4 a second");
+}
+
 int main()
 {
     packets();
@@ -498,6 +915,11 @@ int main()
     addresses();
     interpolation();
     sessions();
+    lostHost();
+    reachRules();
+    reachLive();
+    firewallRules();
+    thrownThings();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

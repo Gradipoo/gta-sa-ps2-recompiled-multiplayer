@@ -30,7 +30,7 @@
 30 fps (PS2)	30 fps (PS2)
 30 fps and PS2 detail. Cool and long on battery.	30 FPS e detalhe de PS2. Esquenta pouco e poupa bateria.
 30 fps at twice the resolution, light texture filtering, a little more traffic.	30 FPS com o dobro da resolução, filtro de texturas leve, um pouco mais de trânsito.
-30 fps is the PS2's rate. Higher is smoother and needs a faster computer.	30 fps é a taxa do PS2. Mais é mais suave e pede um computador mais rápido.
+30 fps is the PS2's rate. Higher is smoother but works the computer harder: a laptop that gets hot stays cooler at 60 fps.	30 fps é a taxa do PS2. Mais é mais suave, mas o computador trabalha mais: um notebook que esquenta fica mais frio a 60 fps.
 30 fps when hot	30 fps com calor
 32 MB (PS2)	32 MB (PS2)
 4. Restart if the game asks.	4. Reinicie se o jogo pedir.
@@ -503,7 +503,7 @@ High	Alta
 Higher quality makes bigger files.	Qualidade maior gera arquivos maiores.
 Hold	Segurar
 Hold + press	Segurar + apertar
-Hold Select and press Start to open the F5 menu.	Segure Select e aperte Start para abrir o menu F5.
+Hold Select and press Start to open the F5 menu. Select and L3 make a quick save.	Segure Select e aperte Start para abrir o menu F5. Select e L3 fazem um save rápido.
 Hold the aim button, or press once to aim and again to stop.	Segure o botão de mira, ou aperte uma vez para mirar e de novo para parar.
 Holding 30 fps now.	Mantendo 30 FPS agora.
 Holds 30 fps while the phone is very hot, then returns to your frame rate.	Mantém 30 fps enquanto o celular está muito quente e depois volta à sua taxa de quadros.
@@ -1967,6 +1967,7 @@ NOT TRIED YET	AINDA NÃO TESTADO
 PARTLY	EM PARTE
 NEEDS SCRIPT ACCESS	PRECISA DE ACESSO AOS SCRIPTS
 REPLACED	SUBSTITUÍDO
+Race each other	Apostar corrida
 NO GAME FILES	SEM ARQUIVOS DO JOGO
 The game uses everything that matters in it.	O jogo usa tudo o que importa nele.
 It works. Files left out: {0}, for example {1}.	Funciona. Arquivos deixados de fora: {0}, por exemplo {1}.
@@ -2025,6 +2026,33 @@ MULTIPLAYER	MULTIJOGADOR
 Multiplayer	Multijogador
 Multiplayer ended	Multijogador encerrado
 Multiplayer: you are in	Multijogador: você entrou
+Whole map open	Mapa inteiro aberto
+On: everybody can go to every city while you play together, without roadblocks and police. Nobody's own game or save changes.	Ligado: enquanto vocês jogam juntos, todos podem ir a qualquer cidade, sem bloqueios nem polícia. O jogo e o save de cada um não mudam.
+This part of the map is still closed in your own game. Drive back: the police come in 3 minutes.	Esta parte do mapa ainda está fechada no seu jogo. Volte: a polícia chega em 3 minutos.
+Connection lost, looking for the host...	Conexão perdida, procurando o anfitrião...
+Copy invite	Copiar convite
+Paste invite	Colar convite
+Share invite	Compartilhar convite
+Copy the host's message first. This reads the address and the code out of it and joins.	Copie primeiro a mensagem do anfitrião. O endereço e o código são lidos dela, e você entra.
+Finish your mission: multiplayer starts after it	Termine sua missão: o multijogador começa depois
+Free roam has its own saves. Save in a house, such as CJ's in Grove Street, and go on from there next time.	O modo livre tem seus próprios jogos salvos. Salve em uma casa, como a do CJ na Grove Street, e continue de lá na próxima vez.
+Multiplayer starts by itself when you are in the game.	O multijogador começa sozinho quando você estiver no jogo.
+Multiplayer: looking for your friend's game...	Multijogador: procurando o jogo do seu amigo...
+Multiplayer: your game is open	Multijogador: seu jogo está aberto
+No multiplayer	Sem multijogador
+Nobody answers there. Is the host's game open?	Ninguém responde lá. O jogo do anfitrião está aberto?
+Sends the same message with an app of your phone.	Envia a mesma mensagem com um app do seu celular.
+The host did not come back.	O anfitrião não voltou.
+The host has version {0}, you have {1}. Both need the same one.	O anfitrião tem a versão {0}, você tem a {1}. Os dois precisam da mesma.
+The invite is copied. Paste it into a message to your friends.	O convite foi copiado. Cole em uma mensagem para seus amigos.
+The share menu does not open. Copy the invite instead.	O menu de compartilhar não abre. Copie o convite.
+Try again: Settings > Multiplayer	Tente de novo: Configurações > Multijogador
+Up to four people in one San Andreas, each with their own disc. From the moment you host or join, achievements are off until you close the game.	Até quatro pessoas em um só San Andreas, cada uma com o seu disco. Ao abrir ou entrar em um jogo, as conquistas ficam desligadas até você fechar o jogo.
+You have not copied an invite yet. Copy the host's whole message, then press this again.	Você ainda não copiou um convite. Copie a mensagem inteira do anfitrião e aperte aqui de novo.
+Your addresses and the join code in one message. Send it to your friends: they press Paste invite.	Seus endereços e o código de entrada em uma mensagem. Envie aos seus amigos: eles apertam Colar convite.
+Your game is open, but its address is another one now. Send a new invite: Settings > Multiplayer	Seu jogo está aberto, mas o endereço agora é outro. Envie um novo convite: Configurações > Multijogador
+{0} has other mods: houses, roads, cars and scripts can differ	{0} tem outros mods: casas, ruas, carros e scripts podem ser diferentes
+{0} has other script or car mods: things can differ	{0} tem outros mods de scripts ou carros: algumas coisas podem ser diferentes
 No connection to the other game.	Sem conexão com o outro jogo.
 No network	Sem rede
 In another network	Em outra rede
@@ -2050,11 +2078,13 @@ Off for everybody	Desligado para todos
 Off: nobody can use the trainer or the game's cheat codes, you included. Mods keep working.	Desligado: ninguém pode usar o trainer nem os códigos do jogo, você também não. Os mods continuam funcionando.
 Players can hurt each other	Jogadores podem se ferir
 On: bullets, fists, explosions and cars hurt the other players. God mode still protects whoever uses it.	Ligado: balas, socos, explosões e carros ferem os outros jogadores. O modo deus ainda protege quem o usa.
+Opens the race menu: ready-made tracks, your map marker, or a track of your own. The others get an invitation.	Abre o menu de corridas: pistas prontas, sua marca no mapa ou uma pista sua. Os outros recebem um convite.
 The host chooses this.	O anfitrião escolhe isso.
 Rules	Regras
 {0} got you	{0} pegou você
 You got {0}	Você pegou {0}
 {0} got {1}	{0} pegou {1}
+This car is full	Este carro está cheio
 The host ended the game.	O anfitrião encerrou o jogo.
 The host sees the address and the join code on this page. Leave the code empty when there is none.	O anfitrião vê o endereço e o código de entrada nesta página. Deixe o código vazio se não houver.
 The host sees the address on this page.	O anfitrião vê o endereço nesta página.
@@ -2063,7 +2093,6 @@ The others see it over your head.	Os outros veem em cima da sua cabeça.
 The others see it over your head. Up to 15 letters.	Os outros veem em cima da sua cabeça. Até 15 letras.
 The radar and the map show the others. Next to a friend's car, the button that enters cars takes you along.	O radar e o mapa mostram os outros. Ao lado do carro de um amigo, o botão de entrar em carros leva você junto.
 The two games are different versions. Both need the same one.	Os dois jogos são de versões diferentes. Os dois precisam da mesma.
-Up to four people in one San Andreas: each on their own computer or phone, with their own disc.	Até quatro pessoas em um só San Andreas: cada uma no seu computador ou celular, com o seu próprio disco.
 You	Você
 You are in. {0} ms. No missions while you play together.	Você entrou. {0} ms. Sem missões enquanto vocês jogam juntos.
 You go on alone in your own world.	Você continua sozinho no seu próprio mundo.
@@ -2076,3 +2105,93 @@ Your name	Seu nome
 {0} m away	a {0} m
 {0} of {1}	{0} de {1}
 {0} of {1}, with a code	{0} de {1}, com código
+Open Windows' firewall page	Abrir a página do firewall do Windows
+Asking...	Perguntando...
+Check connection	Testar conexão
+Open the settings	Abrir os ajustes
+Reached, {0} ms. You can join.	Conectou, {0} ms. Você pode entrar.
+Reached, but the game asks for a join code. Ask your friend for the whole invite.	Conectou, mas o jogo pede um código. Peça o convite inteiro ao seu amigo.
+Reached, but the game is full.	Conectou, mas o jogo está cheio.
+Reached, but your friend has another version. You both need the same one.	Conectou, mas seu amigo tem outra versão. Vocês dois precisam da mesma.
+Your friend's device answers, but no game is open to others there.	O dispositivo do seu amigo responde, mas não há nenhum jogo aberto para outros lá.
+Something on this device stops the game from sending, such as a firewall or a security app.	Algo neste dispositivo impede o jogo de enviar dados, como um firewall ou um app de segurança.
+This device does not let the game use the local network.	Este dispositivo não deixa o jogo usar a rede local.
+This device has no network.	Este dispositivo está sem rede.
+This device only has mobile data. Join your friend's Wi-Fi, or use the same VPN.	Este dispositivo só tem dados móveis. Entre no Wi-Fi do seu amigo ou usem a mesma VPN.
+Your friend's address is in a VPN such as Tailscale, and none is on here.	O endereço do seu amigo é de uma VPN como o Tailscale, e nenhuma está ligada aqui.
+No device has your friend's address in this network now.	Nenhum dispositivo tem o endereço do seu amigo nesta rede agora.
+You seem to be in another network than your friend.	Parece que você está em outra rede, diferente da do seu amigo.
+No answer from your friend's game.	O jogo do seu amigo não responde.
+Is your friend in the game now, past the loading screen? On a phone it has to stay in front.	Seu amigo já está no jogo, depois da tela de carregamento? No celular, o jogo precisa ficar em primeiro plano.
+Your friend's Windows, Mac or iPhone asks once whether to allow the game. It needs a yes.	O Windows, Mac ou iPhone do seu amigo pergunta uma vez se permite o jogo. A resposta precisa ser sim.
+Are you both in the same Wi-Fi? Guest Wi-Fi often keeps devices apart.	Vocês dois estão no mesmo Wi-Fi? O Wi-Fi de visitantes costuma separar os dispositivos.
+Tailscale or another VPN has to be on for both.	O Tailscale ou outra VPN precisa estar ligado nos dois.
+The VPN on this device can be in the way. Switch it off and try again.	A VPN deste dispositivo pode atrapalhar. Desligue e tente de novo.
+Addresses change. Ask your friend for a new invite.	Os endereços mudam. Peça um convite novo ao seu amigo.
+Settings > Privacy & Security > Local Network: switch this app on.	Ajustes > Privacidade e Segurança > Rede Local: ative este app.
+What to check: Settings > Multiplayer	O que verificar: Configurações > Multijogador
+It keeps trying.	O jogo continua tentando.
+Switch the game on under Privacy & Security > Local Network.	Ative o jogo em Privacidade e Segurança > Rede Local.
+Reached, {0} ms	Conectou, {0} ms
+Reached	Conectou
+Not reached	Não conectou
+Asks the game of your last invite or address whether it can be reached. You do not join.	Pergunta ao jogo do seu último convite ou endereço se dá para conectar. Você não entra.
+Can friends reach you?	Seus amigos conseguem chegar até você?
+Find this game in the list there and tick it for private and public networks. The game changes nothing itself.	Encontre este jogo na lista e marque-o para redes privadas e públicas. O jogo não muda nada sozinho.
+No, the game is not allowed	Não, o jogo não tem permissão
+This device does not let the game use the local network, so friends at home get no answer.	Este dispositivo não deixa o jogo usar a rede local, então os amigos em casa ficam sem resposta.
+Yes	Sim
+Another device has got through to your game.	Outro dispositivo conseguiu chegar ao seu jogo.
+Connect to a network first.	Conecte-se a uma rede primeiro.
+Only mobile data	Só dados móveis
+Nobody gets in over mobile data. Join a Wi-Fi, open a hotspot for your friends, or use the same VPN, such as Tailscale.	Ninguém entra pelos dados móveis. Entre em um Wi-Fi, abra um ponto de acesso para seus amigos ou usem a mesma VPN, como o Tailscale.
+No, Windows blocks the game	Não, o Windows bloqueia o jogo
+Windows blocks one network	O Windows bloqueia uma rede
+Windows' firewall keeps friends out. It does so when its question was answered with Cancel.	O firewall do Windows não deixa seus amigos entrarem. Isso acontece quando a pergunta dele foi respondida com Cancelar.
+Not allowed yet	Ainda sem permissão
+Windows asks once whether to allow the game. The question can be behind the game's window. Press Allow.	O Windows pergunta uma vez se permite o jogo. A pergunta pode estar atrás da janela do jogo. Aperte Permitir.
+Nobody has asked yet	Ninguém perguntou ainda
+It says Yes when a friend's device gets through. If a friend tries and it stays like this: the same Wi-Fi for both, no guest Wi-Fi, or the same VPN.	Aparece Sim quando o dispositivo de um amigo consegue chegar. Se um amigo tenta e continua assim: o mesmo Wi-Fi para os dois, sem Wi-Fi de visitantes, ou a mesma VPN.
+What to check	O que verificar
+You can't save right now.	Não dá para salvar agora.
+You can't save during a mission.	Não dá para salvar durante uma missão.
+You can't save during a gang war.	Não dá para salvar durante uma guerra de gangues.
+Get out of the vehicle first.	Saia do veículo primeiro.
+You can't save in the air or in water.	Não dá para salvar no ar ou na água.
+Go outside first.	Vá para fora primeiro.
+Not saved: the file could not be written.	Não foi salvo: não deu para gravar o arquivo.
+Autosaved	Salvo automaticamente
+Quick save made	Save rápido feito
+The save is damaged.	O save está danificado.
+Leave the multiplayer game first.	Saia da partida multijogador primeiro.
+You can't load right now.	Não dá para carregar agora.
+There is a newer autosave ({0}): menu, Saves.	Há um save automático mais novo ({0}): menu, Saves.
+There is a newer quick save ({0}): menu, Saves.	Há um save rápido mais novo ({0}): menu, Saves.
+Press again to load the quick save of {0}. What you did since is lost.	Aperte de novo para carregar o save rápido das {0}. O que você fez desde então se perde.
+There is no quick save yet.	Ainda não há save rápido.
+Autosave	Save automático
+Saves by itself while you play, at a moment when that is safe. The three newest are kept, beside your own saves.	Salva sozinho enquanto você joga, num momento seguro. Os três mais novos ficam guardados, ao lado dos seus saves.
+Every 5 minutes	A cada 5 minutos
+Every 10 minutes	A cada 10 minutos
+Every 15 minutes	A cada 15 minutos
+Autosave after a mission	Salvar após uma missão
+Also saves after each mission you finish.	Também salva depois de cada missão concluída.
+Quick save	Save rápido
+Saves where you stand, beside your own saves.	Salva onde você está, ao lado dos seus saves.
+Quick load	Carregar rápido
+Press it twice: loads the newest quick save.	Aperte duas vezes: carrega o save rápido mais novo.
+Saving	Salvamento
+SAVES	SAVES
+Saves	Saves
+Played {0}, clock {1}.	Jogado {0}, relógio {1}.
+Last mission: {0}.	Última missão: {0}.
+Press again to load	Aperte de novo para carregar
+Loading it loses what you did since your last save.	Ao carregar, você perde o que fez desde o último save.
+Quick saves and autosaves are kept beside your eight saves and never replace one of them.	Os saves rápidos e automáticos ficam ao lado dos seus oito saves e nunca substituem um deles.
+Quick save now	Save rápido agora
+Saves where you stand. The three newest quick saves are kept.	Salva onde você está. Os três saves rápidos mais novos ficam guardados.
+No quick save or autosave yet	Ainda não há save rápido nem automático
+Your own saves are in the pause menu, as always.	Seus saves estão no menu de pausa, como sempre.
+Save where you stand, load a quick save or an autosave, and choose when the game saves by itself.	Salve onde você está, carregue um save rápido ou automático e escolha quando o jogo salva sozinho.
+Before the mission	Antes da missão
+To try the mission again: menu, Saves, Before the mission.	Para tentar a missão de novo: menu, Saves, Antes da missão.

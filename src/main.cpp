@@ -27,6 +27,7 @@
 #include "ui/achievement_card.h" // [sa] achievement pop-ups: settings, control command
 #include "ui/achievements_page.h"
 #include "ui/multiplayer_page.h" // [sa] the Achievements page: control command
+#include "ui/saves_page.h"
 #include "ui/prompts_menus.h"
 #include "game/sa_padchord.h"   // [sa] Select + Start opens the F5 menu
 #include "game/sa_toolkeys.h"   // [sa] one dispatcher for the tool keys (F8 / F9 / F10 / F12 / F3 / F4, plain or Ctrl+Shift)
@@ -68,6 +69,7 @@
 #include "platform/env_file.h" // [sa] env.txt read at start
 #include "game/sa_texarena.h"  // [sa] TXD pixel arena in upper EE RAM
 #include "game/sa_mapsave.h"   // [sa] saves with map mods: the disc's buildings and spray tags keep their numbers
+#include "game/sa_quicksave.h" // [sa] quick save, quick load, autosave
 #include "game/sa_mapcol.h"    // [sa] collision slots for the map mods' placements, `mapcol` command
 #include "game/sa_population.h" // [sa] traffic / ped density and spawn distance, `density` command
 #include "game/sa_profile.h" // [sa] performance profiles (phones and tablets)
@@ -77,12 +79,14 @@
 #include "game/sa_screen2.h"   // [sa] a second display: the menus and the HUD there
 #include "game/sa_hud.h"       // [sa] B2: HUD classifier (screen-edge layout, hiding)
 #include "game/sa_net.h"       // [sa] experimental multiplayer (SA_NET_HOST / SA_NET_JOIN; off without them)
+#include "game/sa_net_freeroam.h"
 #include "game/sa_coop.h"      // [sa] two-player mode: Controller mode, prompts, Start co-op now
 #include "game/sa_loading.h"    // [sa] fast loading screens, load time line
 #include "game/sa_timing.h"    // [sa] SA_TIMING frame cap, `timing` command
 #include "game/sa_cooling.h"   // [sa] Android: 30 fps while the phone is hot
 #include "game/sa_trainer.h"   // [sa] notify(): the menu's toast popups
 #include "game/sa_hotreload.h" // [sa] Gameplay > Mods: mods.hot_reload_world
+#include "game/sa_lua.h"       // [sa] the folder of the built-in races
 #include "game/sa_mods.h"      // [sa] mods folder: files that replace disc files by name
 #include "game/sa_modmgr.h"
 #include "game/sa_vehfeat.h"   // [sa] vehicle features of host-drawn PC cars
@@ -550,6 +554,7 @@ namespace
     // CTimer updates: the game's real frames (game/sa_timing.cpp).
     void drawFrameRateCounter()
     {
+        gtasa::timing::limitUnseenFrames();
         gtasa::upscale::frameGenWatch(); // [sa] M1: frame generation the GPU cannot afford is turned off with a message
         const int corner = settings::value("display.fps_counter");
         if (corner == 0)
@@ -806,7 +811,7 @@ namespace
 
         // [sa] game/sa_timing.cpp
         s = displayPacing.spec("display.frame_cap", "Game frame rate",
-                               "30 fps is the PS2's rate. Higher is smoother and needs a faster computer.",
+                               "30 fps is the PS2's rate. Higher is smoother but works the computer harder: a laptop that gets hot stays cooler at 60 fps.",
                                Type::Choice);
         // [sa] P3: 90 / 165 / 180 and Match display (a stable value of its own, gtasa::timing::kCapMatchDisplay) added
         s.choices = {{"30 fps (PS2)", 30}, {"60 fps", 60}, {"90 fps", 90}, {"120 fps", 120}, {"144 fps", 144}, {"165 fps", 165},
@@ -1021,6 +1026,7 @@ namespace
         gtasa::keymap::view::registerSettings(); // [sa] Keyboard & mouse > Menus > Keyboard map (SA_KEYMAP_PAGE=0: none)
         gtasa::diag::registerSettings(); // [sa] Menus > Report page key, Expert > Reports
         gtasa::record::registerSettings(); // [sa] Menus > Record video key, the Recording page
+        gtasa::quicksave::registerSettings(); // [sa] Gameplay > Saving: autosave; Menus > the quick save / load keys
         gtasa::toolkeys::registerSettings(); // [sa] Menus > Tool keys, Tool keys chord, the debug overlay / performance log keys
         ui::padnav::registerSettings(); // [sa] Controllers > Menus > Pad menu buttons (one pad map for every menu)
         gtasa::padchord::registerSettings(); // [sa] Controllers > Menus > Open the menus with the pad (Select + Start)
@@ -1292,14 +1298,16 @@ int main(int argc, char *argv[])
         // [sa] A mod that replaces main.scm needs its own memory card folder: the PS2 game's saves hold script state (instruction
         // pointers, thread tables) of the disc's script, and loading one under another main.scm runs garbage (a guest fault).
         // mc0 stays untouched; the card is mc0_scm<fingerprint>. SA_MODS_SCM_CARD=0: one card for every script.
+        // [sa] A multiplayer free roam has saves of its own in the same way (sa_net_freeroam.h): mc0_freeroam.
         const std::string cardName = [&]() -> std::string {
+            const std::string card = gtasa::net::freeroam::cardPrefix();
             if (!mods || sa_env::off("SA_MODS_SCM_CARD"))
-                return "mc0";
+                return card;
             const std::string tag = mods->looseFingerprint("DATA/SCRIPT/MAIN.SCM");
             if (tag.empty())
-                return "mc0";
-            std::cerr << "[sa-mods] main.scm replaced by a mod: saves go to " << "mc0_scm" << tag << " (the disc's script keeps mc0)" << std::endl;
-            return "mc0_scm" + tag;
+                return card;
+            std::cerr << "[sa-mods] main.scm replaced by a mod: saves go to " << card << "_scm" << tag << " (the disc's script keeps " << card << ")" << std::endl;
+            return card + "_scm" + tag;
         }();
 
         // the card in our data folder from the start: the runtime's default (the working directory) left empty mc0 / mc1
@@ -1327,6 +1335,7 @@ int main(int argc, char *argv[])
                                         gtasa::lsfg::frame();    // [sa] Lossless.dll chosen / removed, handed to the renderer
                                         screenshotKey();
                                         gtasa::photo::frame(settingsDirectory()); // [sa] the Camera weapon's shutter saves a photo
+                                        gtasa::quicksave::frame(); // [sa] the quick save / load keys
                                         gtasa::bugshot::frame(); // [sa] bug capture key, its toast
                                         gtasa::debugcap::frame(); // [sa] the Debug button, its zip and window
                                         gtasa::record::frame(); // [sa] record key, indicator
@@ -1364,6 +1373,7 @@ int main(int argc, char *argv[])
         gtasa::rig::install(runtime); // control-channel automation commands (debug/rig.h)
         gtasa::bugshot::install(); // [sa] bug capture frames (frame hook) and the `bugshot` command
         gtasa::debugcap::install(); // [sa] the `debugcap` command
+        gtasa::lua::setRacesFolder(data / "races"); // [sa] the built-in races of multiplayer
         gtasa::record::install(data); // [sa] gameplay recording (frame hook, audio tap) and the `record` command
         gtasa::controls::install(runtime); // [sa] pad mapping by context; ctx / pad / mouse commands
         gtasa::profiles::install(); // [sa] `profile` command
@@ -1389,12 +1399,15 @@ int main(int argc, char *argv[])
         ui::mppage::install();  // [sa] the `mppage` control command (the Multiplayer page)
         ui::achpage::install(); // [sa] the `achpage` control command (the Achievements page)
         gtasa::coop::install(); // [sa] `coop` / `pad2` commands (two-player mode, a stand-in pad for tests)
-        gtasa::net::install(SA_BUILD_VERSION); // [sa] multiplayer (docs/MULTIPLAYER.md): off unless SA_NET_HOST / SA_NET_JOIN; `net`
+        gtasa::net::install(runtime, SA_BUILD_VERSION); // [sa] multiplayer (docs/MULTIPLAYER.md): off unless SA_NET_HOST / SA_NET_JOIN; `net`
+        gtasa::net::freeroam::install(runtime); // [sa] SA_NET_FREEROAM=1: a new game without the opening mission; `freeroam`
         gtasa::fntrace::install(runtime); // [sa] SA_FNTRACE=<list>: debug call counters (off by default)
         gtasa::loading::install(runtime); // [sa] loading screens end when the load is done (SA_LOADSCREEN=0: timed); SA_LOAD_LOG=1
         gtasa::loading::setFastLoadingScreens(settings::value("game.fast_loading") != 0); // sa.ini / SA_LOADSCREEN
         gtasa::newids::install(runtime); // [sa] new models from mods (SA_NEWIDS=0: off); `newids`
         gtasa::mapsave::install(runtime); // [sa] saves with map mods (SA_MAPSAVE=0: off)
+        gtasa::quicksave::install(runtime); // [sa] quick save, quick load, autosave (SA_QUICKSAVE=0: off); `quicksave`
+        ui::savespage::install(); // [sa] the `savespage` control command (the Saves page)
         gtasa::mapcol::install(runtime); // [sa] collision slots for map mods' placements (SA_MAPCOL=0: off); `mapcol`
         gtasa::limits::install(runtime); // [sa] 64 MB heap (SA_RAM_MB=32: the PS2's), pools (SA_LIMITS=0: the PS2's), pool-full reports; `limits`
         gtasa::texarena::install(runtime); // [sa] TXD pixel buffers in upper EE RAM (SA_TEX_ARENA=0: off); `texarena`

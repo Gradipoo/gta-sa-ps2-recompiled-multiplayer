@@ -284,7 +284,7 @@ namespace sa_debug
                 ++a;
             if (!startsAtNoCase(line, a, "net."))
                 return false;
-            for (const char *shown : {"net.players", "net.trainer", "net.hurt"})
+            for (const char *shown : {"net.players", "net.trainer", "net.hurt", "net.map"})
                 if (startsAtNoCase(line, a, shown))
                 {
                     size_t b = a + std::string(shown).size();
@@ -449,6 +449,8 @@ namespace sa_debug
             for (const char *n : never)
                 if (part == n)
                     return false;
+            if (part.rfind("mc0_", 0) == 0) // the other cards: free roam's, a mod script's
+                return false;
             i = e + 1;
         }
         const size_t slash = path.find_last_of("/\\");

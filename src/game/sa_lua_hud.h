@@ -9,4 +9,12 @@ namespace gtasa::luahud
     Model &scriptHudModel();
     // Game thread, once per frame: the frame number submissions are compared with.
     void setFrame(uint32_t frame);
+
+    Buttons &scriptButtons();
+    // In script units, as the last picture had them (any thread): what a finger needs (9 mm; 0: no touch screen is in use), and where the
+    // touch controls' top row ends (0: none).
+    float fingerSize();
+    float topRowEnd();
+    // Whether a place of the HUD lies under one of the touch controls.
+    bool underControls(float x, float y, float w, float h, int anchor);
 }

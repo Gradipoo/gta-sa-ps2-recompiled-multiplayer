@@ -52,4 +52,32 @@ namespace sa_android
         env->DeleteLocalRef(activity);
         return offered;
     }
+
+    // The sheet for a short text (SAActivity.openShareSheet); false: it could not be opened. Any thread.
+    bool openTextSheet(const std::string &text, const char *title)
+    {
+        JNIEnv *env = static_cast<JNIEnv *>(SDL_GetAndroidJNIEnv());
+        jobject activity = static_cast<jobject>(SDL_GetAndroidActivity());
+        if (!env || !activity)
+            return false;
+        bool shown = false;
+        jclass cls = env->GetObjectClass(activity);
+        if (jmethodID method = cls ? env->GetMethodID(cls, "openShareSheet", "(Ljava/lang/String;Ljava/lang/String;)Z") : nullptr)
+        {
+            jstring s = env->NewStringUTF(text.c_str()), t = env->NewStringUTF(title ? title : "");
+            shown = env->CallBooleanMethod(activity, method, s, t) == JNI_TRUE;
+            env->DeleteLocalRef(s);
+            env->DeleteLocalRef(t);
+        }
+        if (env->ExceptionCheck())
+        {
+            env->ExceptionDescribe();
+            env->ExceptionClear();
+            shown = false;
+        }
+        if (cls)
+            env->DeleteLocalRef(cls);
+        env->DeleteLocalRef(activity);
+        return shown;
+    }
 }

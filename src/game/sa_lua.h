@@ -9,6 +9,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -16,8 +17,15 @@ namespace gtasa::lua
 {
     // After the trainer's hook is installed (it provides the frame callback and the guest job queue).
     void install();
+    // Game thread, before the game writes a save: the scripts' blips are not in it (sa_mapsave.cpp); back with the next frame.
+    void hideBlipsForSave();
     // Any thread: mods whose Lua script is running now (the F3 Info page).
     int runningCount();
+    // Before install(): where the built-in races (sa_lua_builtin.h) keep the player's tracks and times: <data folder>/races.
+    void setRacesFolder(const std::filesystem::path &dir);
+    // Any thread: whether the races run now (the built-in ones or the player's copy of the example), and their menu opened with the next frame.
+    bool racesHere();
+    void openRaceMenu();
     // Any thread: the mods whose script was started, and why it stopped if it did ("Does this mod work?", sa_mod_results.h).
     // luaStatesRevision() changes with the list.
     struct ModState

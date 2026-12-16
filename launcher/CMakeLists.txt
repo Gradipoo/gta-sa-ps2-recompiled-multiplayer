@@ -164,6 +164,7 @@ set(SA_LAUNCHER_COMMON
     screens/media_page.cpp
     screens/offline_page.cpp
     screens/graphics_page.cpp
+    screens/multiplayer.cpp
     model/media.cpp
     model/offline.cpp
     model/thumbs.cpp
@@ -182,6 +183,7 @@ set(SA_LAUNCHER_COMMON
     model/readiness.cpp
     model/mobile_flow.cpp
     model/game_launcher.cpp
+    model/netplay.cpp
     model/process.cpp
     model/disc_check.cpp
     model/disc_icon.cpp
@@ -202,6 +204,10 @@ set(SA_LAUNCHER_COMMON
     "${SA_ROOT}/src/util/unarc.cpp"             # its .7z / .rar reader
     "${SA_ROOT}/src/game/sa_profile_pick.cpp"   # which GPUs are low end (Setup's "very slow" note), headless, shared with the game
     "${SA_ROOT}/src/disc/iso_image.cpp"
+    "${SA_ROOT}/src/net/udp.cpp"                # this computer's own addresses for the invite; the launcher opens no port
+    "${SA_ROOT}/src/net/reach.cpp"              # "Check connection": asks a friend's game whether it can be reached (shared with the game)
+    "${SA_ROOT}/src/net/finder.cpp"             # the games in the home network, as the game's own page finds them
+    "${SA_ROOT}/src/net/firewall.cpp"           # Windows: whether its firewall lets friends in to the game; only reads
     "${SA_ROOT}/src/settings/profiles.cpp"      # profiles, backups, migration (shared with the game)
     "${SA_ROOT}/src/game/sa_modkeymap_core.cpp" # a mod's key changes (modkeys.ini): the one reader / writer, shared with the game
     "${SA_ROOT}/src/settings/look.cpp"          # the Look choice: its table and rules (shared with the game)
@@ -259,7 +265,7 @@ if(WIN32)
     set_source_files_properties(launcher.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/launcher.ico")
     include("${SA_ROOT}/src/util/win_utf8.cmake") # paths and names in any alphabet
     sa_windows_utf8(${SA_LAUNCHER})
-    target_link_libraries(${SA_LAUNCHER} PRIVATE d3d11 dxgi dwrite dwmapi ole32 shell32 uuid winmm advapi32)
+    target_link_libraries(${SA_LAUNCHER} PRIVATE d3d11 dxgi dwrite dwmapi ole32 shell32 uuid oleaut32 winmm advapi32 ws2_32 iphlpapi)
     target_compile_definitions(${SA_LAUNCHER} PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
     if(MINGW)  # mingw-w64's headers default to Windows 7; the Windows SDK's (and the launcher) to Windows 10
         target_compile_definitions(${SA_LAUNCHER} PRIVATE _WIN32_WINNT=0x0A00 WINVER=0x0A00)
@@ -331,7 +337,7 @@ elseif(APPLE)
         target_compile_definitions(${SA_LAUNCHER} PRIVATE SA_LAUNCHER_LIBRARY=1)
         target_compile_options(${SA_LAUNCHER} PRIVATE -fno-lto) # the sealed object below is a plain relocatable object
     else()
-        list(APPEND _vcs_objcxx model/system_macos.mm)
+        list(APPEND _vcs_objcxx model/system_macos.mm model/text_share_macos.mm)
         add_executable(${SA_LAUNCHER} MACOSX_BUNDLE
             ${SA_LAUNCHER_COMMON}
             ${_vcs_objcxx}
@@ -430,6 +436,8 @@ elseif(ANDROID)
     endif()
     set(SA_PACK_MIN_REVISION_VALUE "0" CACHE STRING "the oldest pack content revision the app works with (tools/pack_content.py MIN_REVISION)")
     target_compile_definitions(${SA_LAUNCHER} PRIVATE "SA_PACK_MIN_REVISION=${SA_PACK_MIN_REVISION_VALUE}")
+    set(SA_PACK_REVISION_VALUE "0" CACHE STRING "the fix a pack has to have, or the player is asked to make it again (tools/pack_content.py PACK_REVISION)")
+    target_compile_definitions(${SA_LAUNCHER} PRIVATE "SA_PACK_REVISION=${SA_PACK_REVISION_VALUE}")
     target_compile_options(${SA_LAUNCHER} PRIVATE -Wall -Wextra -Wno-missing-field-initializers -Wno-unused-parameter
                            -fvisibility=hidden)
 elseif(ANDROID)
@@ -639,6 +647,7 @@ if(NOT IOS)
         add_subdirectory("${SA_ROOT}/third_party/rcheevos" rcheevos_build)
     endif()
     target_link_libraries(${SA_LAUNCHER} PRIVATE sa_rcheevos)
+    target_include_directories(${SA_LAUNCHER} PRIVATE "$<TARGET_PROPERTY:sa_rcheevos,SA_HEADERS>")
     if(APPLE)
         target_link_libraries(${SA_LAUNCHER} PRIVATE "-framework Security" "-framework CoreFoundation") # the token store's Keychain calls
     elseif(WIN32)

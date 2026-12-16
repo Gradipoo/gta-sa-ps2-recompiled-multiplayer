@@ -9,7 +9,7 @@
 
 Two numbers for every pair. "path": how far the copy is from the way the player really took (where it was when it was sent): bad
 interpolation or a wrong position. "now": how far it is from where the player is at that moment; that grows with the speed and the
-delay (100 ms of interpolation and the way between the computers), so it is only measured. Both games use this computer's
+delay (about 40 ms of interpolation and the way between the computers), so it is only measured. Both games use this computer's
 clock. Exits non-zero when a check fails.
 """
 import bisect

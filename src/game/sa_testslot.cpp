@@ -1,6 +1,6 @@
 // [sa] Test slots: hidden runs (PS2X_HIDDEN=1) are the agents' and the tools' way to test; many at once make the
 // machine unusable (load 90+ with five parallel survey games). A hidden run therefore waits for one of SA_GAME_SLOTS
-// (default 2) flock slots in /tmp/sa_slots before it starts, runs at a lower priority, and frees the slot when it exits
+// (default 4) flock slots in /tmp/sa_slots before it starts, runs at a lower priority, and frees the slot when it exits
 // (the OS drops the lock even for a killed process). Same slot files as tools/slots.py. PS2X_NO_SLOT=1 skips it.
 #if !defined(_WIN32) && !defined(__ANDROID__)
 #include <cstdio>
@@ -17,43 +17,6 @@
 
 namespace
 {
-    // [sa] Test budget (soft): counts the hidden runs started from one checkout and day in /tmp/sa_slots/runs.<hash>.<day>
-    // and warns loudly past SA_TEST_BUDGET (default 8), so an agent that keeps re-testing sees it and stops to report.
-    // It never refuses a run (harnesses start several per test). SA_TEST_BUDGET=0 turns the note off.
-    void countRun(const std::string &dir)
-    {
-        int budget = 8;
-        if (const auto e = sa_env::optInt("SA_TEST_BUDGET"))
-            budget = *e;
-        if (budget <= 0)
-            return;
-        char cwd[1024] = {};
-        if (!getcwd(cwd, sizeof cwd))
-            return;
-        const std::time_t now = std::time(nullptr);
-        std::tm tmv{};
-        localtime_r(&now, &tmv);
-        const std::string key = std::to_string(std::hash<std::string>{}(std::string(cwd))) + "." + std::to_string(tmv.tm_yday);
-        const int fd = open((dir + "/runs." + key).c_str(), O_RDWR | O_CREAT, 0666);
-        if (fd < 0)
-            return;
-        if (flock(fd, LOCK_EX) == 0)
-        {
-            char buf[32] = {};
-            const ssize_t got = pread(fd, buf, sizeof buf - 1, 0);
-            const int n = (got > 0 ? std::atoi(buf) : 0) + 1;
-            const int len = std::snprintf(buf, sizeof buf, "%d\n", n);
-            if (ftruncate(fd, 0) == 0 && len > 0)
-                (void)!pwrite(fd, buf, static_cast<size_t>(len), 0);
-            if (n > budget)
-                std::fprintf(stderr,
-                             "[slots] TEST BUDGET: hidden run %d today from %s (budget %d, SA_TEST_BUDGET). Stop, report what you have, "
-                             "and say why more runs are needed.\n",
-                             n, cwd, budget);
-        }
-        close(fd);
-    }
-
     __attribute__((constructor)) void takeTestSlot()
     {
         if (!sa_env::flagExact("PS2X_HIDDEN", false) || sa_env::flagExact("PS2X_NO_SLOT", false))
@@ -64,7 +27,6 @@ namespace
         const char *dir = sa_env::nonEmpty("SA_SLOT_DIR");
         const std::string d = dir ? dir : "/tmp/sa_slots";
         mkdir(d.c_str(), 0777);
-        countRun(d);
         const std::time_t start = std::time(nullptr);
         std::time_t lastNote = 0;
         for (;;)

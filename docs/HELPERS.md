@@ -71,6 +71,7 @@ search for it: `python3 tools/find_helper.py <words>`; before using a game addre
 - `src/util/numeric.h`: `halton`, `halfToFloat`
 - `src/util/playtime.h`: `fileText`, `secondsIn`, `storedSeconds`, `storeSeconds`, `countedGap`
 - `src/util/png.h`: `pngChunk`, `pngUnfilterRow`
+- `src/util/quicksave_file.h`: `kindWord`, `saveProblem`, `lineOf`, `trailer`, `readSaveInfo`, `listSaves`, `storeSave`
 - `src/util/sa_home.h`: `env`, `fromUtf8`, `defaultHome`, `readTrimmed`, `isHome`, `legacyPresent`, `homeMode`, `resolve`, `gameHome`
 - `src/util/settings_rows.h`: `distanceSteps`, `spec`, `toggle`, `choice`, `lookRow`, `menuKey`
 - `src/util/sha1.h`: `sha1Hex`
@@ -106,7 +107,7 @@ search for it: `python3 tools/find_helper.py <words>`; before using a game addre
 - `tools/slots.py`: `count`, `acquire`, `status`
 - `tools/toolchain.py`: `read_build_pointer`, `show`, `exe`, `ghidra_home`, `game_exe`, `tool`, `set_json_progress`, `stage`, `fail`, `remember_error`, `ini_value`, `find_iso`, `source_version`, `game_input_files`, ...
 
-Feature headers in `src/` export their module's API too (254 headers); search them with find_helper.py.
+Feature headers in `src/` export their module's API too (264 headers); search them with find_helper.py.
 
 ## Copied helpers (defined in >= 4 files): use the home, do not add a copy
 
@@ -146,6 +147,7 @@ Feature headers in `src/` export their module's API too (254 headers); search th
 | `r32` | 6 | `src/game/sa_guest.h` |
 | `snapshot` | 6 | - |
 | `start` | 6 | - |
+| `state` | 6 | - |
 | `systemLanguage` | 6 | - |
 | `text` | 6 | - |
 | `write` | 6 | - |
@@ -153,6 +155,7 @@ Feature headers in `src/` export their module's API too (254 headers); search th
 | `endFrame` | 5 | - |
 | `entityPos` | 5 | - |
 | `exePath` | 5 | - |
+| `expect` | 5 | - |
 | `git` | 5 | - |
 | `info` | 5 | - |
 | `knownFolder` | 5 | - |
@@ -160,6 +163,8 @@ Feature headers in `src/` export their module's API too (254 headers); search th
 | `now` | 5 | - |
 | `num` | 5 | - |
 | `parse` | 5 | - |
+| `place` | 5 | - |
+| `put` | 5 | - |
 | `readFile` | 5 | `src/util/file_io.h` |
 | `rebuild` | 5 | - |
 | `refresh` | 5 | - |
@@ -167,7 +172,6 @@ Feature headers in `src/` export their module's API too (254 headers); search th
 | `resolve` | 5 | - |
 | `rf` | 5 | - |
 | `stage` | 5 | `tools/progress.py` |
-| `state` | 5 | - |
 | `stateText` | 5 | - |
 | `step` | 5 | - |
 | `toast` | 5 | - |
@@ -186,13 +190,13 @@ Feature headers in `src/` export their module's API too (254 headers); search th
 | `create` | 4 | - |
 | `createShortcut` | 4 | - |
 | `deflateRaw` | 4 | - |
-| `expect` | 4 | - |
 | `get` | 4 | - |
 | `hex` | 4 | `src/util/str.h` |
 | `keepAwake` | 4 | - |
 | `kindName` | 4 | - |
 | `list` | 4 | - |
 | `listing` | 4 | - |
+| `log` | 4 | - |
 | `lower` | 4 | `src/util/str.h` |
 | `make_data` | 4 | - |
 | `metrics` | 4 | - |
@@ -203,11 +207,10 @@ Feature headers in `src/` export their module's API too (254 headers); search th
 | `openUrl` | 4 | - |
 | `pageTitle` | 4 | - |
 | `pasteText` | 4 | - |
-| `place` | 4 | - |
+| `press` | 4 | - |
 | `probe` | 4 | - |
 | `pumpEvents` | 4 | - |
 | `push` | 4 | - |
-| `put` | 4 | - |
 | `ram` | 4 | `src/game/sa_guest.h` |
 | `rasterize` | 4 | - |
 | `rdF` | 4 | `src/game/sa_guest.h` |
