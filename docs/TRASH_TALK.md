@@ -8,8 +8,9 @@ host switches the mod on.
 ## Playing
 
 1. The host copies `examples/mods/trash-talk` into their mods folder (`<data folder>/mods/trash-talk`, see [MODS.md](MODS.md#where)),
-   opens F5 > Mods > CJ Trash Talk > Settings and turns **Enabled** on. Friends who join need nothing: the host's switch and
-   settings count for the whole game, the way the host's time and weather do.
+   opens F5 > Mods > CJ Trash Talk > Settings and turns **Enabled** on (or the CJ Trash Talk switch on the Play online page).
+   Friends who join need nothing: the host's switch and settings count for the whole game, the way the host's time and
+   weather do, friends already playing included ([the co-op mods list](mods/wingman.md#the-host-switches-the-co-op-mods-for-everyone)).
 2. Walk up to another CJ (both on foot, within 8 m) and press **T** (Settings > Taunt key). Your CJ throws a gesture and a line
    of the game's own speech (the "I don't like your hair / clothes / smell / car" lines, insults, fight talk) at the nearest CJ.
 3. They press T to fire back. Each comeback turns the heat up by 1; the same CJ taunting again and again does not. A third CJ

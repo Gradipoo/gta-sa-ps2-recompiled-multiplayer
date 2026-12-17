@@ -3,6 +3,7 @@
 #include "game/sa_trashtalk_core.h"
 
 #include "game/sa_addr.h"
+#include "game/sa_coopmods.h"
 #include "game/sa_guest.h"
 #include "game/sa_modscript.h"
 #include "game/sa_mods.h"
@@ -90,6 +91,31 @@ namespace gtasa::trashtalk
             std::lock_guard<std::mutex> lock(g_setMu);
             g_localOn = g_force >= 0 ? g_force == 1 : on;
             g_localParams = p, g_key = key;
+            coopmods::setLocal(coopmods::kTrashTalk, g_localOn); // [sa] the Play online page's list (the host's counts for everyone)
+        }
+        // [sa] the Play online page's toggle: the mod's Enabled setting, when the mod folder is enabled in the Mod Manager
+        bool flipEnabled(bool want, std::string &why)
+        {
+            if (mods::ModDisc *md = mods::current())
+                for (const auto &e : md->enabledMods())
+                    if (sa_util::lowerAscii(e.name) == kModName)
+                    {
+                        (void)modsettings::host::of(e.name, e.dir);
+                        const bool ok = modsettings::host::setValue(e.name, "enabled", want ? "on" : "off", why);
+                        if (ok)
+                            readTalkSettings();
+                        return ok;
+                    }
+            why = "install the trash-talk mod folder first (F5 > Mods)";
+            return false;
+        }
+        bool installed()
+        {
+            if (mods::ModDisc *md = mods::current())
+                for (const auto &e : md->enabledMods())
+                    if (sa_util::lowerAscii(e.name) == kModName)
+                        return true;
+            return false;
         }
 
         // ---- what the network thread and the game thread share ------------------------------------------------------
@@ -891,9 +917,18 @@ namespace gtasa::trashtalk
         }
     }
 
+    // [sa] Wingman (sa_wingman.h): a slap adds a heat step, the same request the taunt key sends (game thread)
+    void requestTaunt(int to)
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        if (to >= 0 && to < kMaxPlayers && g_s.online && g_s.hostOn && g_s.requests.size() < 4)
+            g_s.requests.push_back(to);
+    }
+
     void install()
     {
         trainer::addFrameCallback(frame);
+        coopmods::registerSwitch(coopmods::kTrashTalk, flipEnabled, installed);
         ps2control::addCommand("trashtalk", [](const std::string &args, ps2control::Reply reply) {
             char verb[16] = {}, a1[16] = {};
             std::sscanf(args.c_str(), "%15s %15s", verb, a1);

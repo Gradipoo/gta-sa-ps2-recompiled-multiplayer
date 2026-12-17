@@ -20,6 +20,10 @@ namespace gtasa::trashtalk
 {
     void install(); // main thread, after net::install and networld::install
 
+    // [sa] Wingman (sa_wingman.h): ask the host's referee for a taunt of this game's CJ at player `to`, exactly as the taunt key does
+    // (nothing when the session has Trash Talk off). Game thread.
+    void requestTaunt(int to);
+
     // a co-op player as the network layer knows them this tick (index = player id; this game's own included)
     struct NetPlayer
     {

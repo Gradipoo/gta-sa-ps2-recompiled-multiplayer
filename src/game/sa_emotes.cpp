@@ -8,6 +8,7 @@
 #include "game/sa_emotes_core.h"
 
 #include "game/sa_addr.h"
+#include "game/sa_coopmods.h"
 #include "game/sa_guest.h"
 #include "game/sa_lua_hud.h"
 #include "game/sa_modscript.h"
@@ -73,7 +74,11 @@ namespace gtasa::emotes
         void readSettings()
         {
             const int f = g_force.load();
-            g_on.store(f >= 0 ? f == 1 : settings::value("coop.emotes") != 0);
+            // [sa] the host switches the co-op mods for everyone (sa_coopmods.h): a joiner runs Emotes when the host has it on; offline,
+            // the host, and a joiner of an older host: this game's own switch (as before)
+            const bool mine = settings::value("coop.emotes") != 0;
+            coopmods::setLocal(coopmods::kEmotes, f >= 0 ? f == 1 : mine);
+            g_on.store(f >= 0 ? f == 1 : coopmods::on(coopmods::kEmotes, mine));
             g_menuKey.store(settings::value("coop.emote_menu_key"));
             g_talkKey.store(settings::value("coop.emote_talk_key"));
         }
@@ -132,6 +137,7 @@ namespace gtasa::emotes
         };
         std::mutex g_mu;
         Shared g_s;
+        std::vector<Event> g_provokes; // [sa] Wingman's (provoke()), for the game thread (g_mu)
 
         template <class T> Packet bytes(const T &v) { return Packet((const uint8_t *)&v, (const uint8_t *)&v + sizeof v); }
         void queueOut(Packet p, int times)
@@ -958,8 +964,11 @@ namespace gtasa::emotes
             if (calls.challengePed && g_cfg.challenges)
                 personChallenges(s, calls.challengePed, calls.challengePlayer, now);
         }
+        EmoteListener g_listener; // [sa] Wingman: the cheers and point-and-laughs it counts as backup and heckles
         void decideAndApply(const Snapshot &s, const Event &ev, int dancers = 1)
         {
+            if (g_listener && (ev.emote == kCheer || ev.emote == kPointLaugh) && !ev.inCar)
+                g_listener(ev.player, (int)ev.emote, ev.x, ev.y, ev.heading);
             std::vector<PedView> peds;
             ownPeds(ev.x, ev.y, peds);
             std::vector<Decision> ds;
@@ -1421,6 +1430,16 @@ namespace gtasa::emotes
             }
             for (const Raw &r : s.raw)
                 dispatch(s, r.from, r.p, r.at);
+            // [sa] Wingman's provocations (a slap by a gang member, a cop waving a pair off): decided like a flip-off for this game's people
+            {
+                std::vector<Event> pv;
+                {
+                    std::lock_guard<std::mutex> lock(g_mu);
+                    pv.swap(g_provokes);
+                }
+                for (Event &ev : pv)
+                    ev.ms = now, decideAndApply(s, ev);
+            }
             crewFrame(s, now); // first: "emotes stop" in a crew leaves the crew (a Crew line's leader dances too)
             danceFrame(s, now);
             g_testStop.store(0); // "emotes stop" with nothing to stop does nothing later
@@ -1484,6 +1503,22 @@ namespace gtasa::emotes
         }
     }
 
+    // [sa] Wingman's ties (sa_emotes.h)
+    int fanCount(int player) { return g_on.load() ? fansOf(player, false) : 0; }
+    void setListener(EmoteListener fn) { g_listener = std::move(fn); }
+    bool provoke(int player, float x, float y, float z, float heading)
+    {
+        if (!g_on.load() || player < 0 || player >= kMaxPlayers)
+            return false;
+        Event ev;
+        ev.player = player, ev.emote = kTaunt, ev.x = x, ev.y = y, ev.z = z, ev.heading = heading;
+        ev.seed = mix((uint32_t)msNow(), (uint32_t)player * 7919u + 0x5A1Au);
+        std::lock_guard<std::mutex> lock(g_mu);
+        if (g_provokes.size() < 8)
+            g_provokes.push_back(ev);
+        return true;
+    }
+
     void registerSettings()
     {
         const settings::Rows rows{"Gameplay", "Emotes"};
@@ -1520,6 +1555,9 @@ namespace gtasa::emotes
     void install()
     {
         trainer::addFrameCallback(frame);
+        coopmods::registerSwitch( // [sa] the Play online page's toggle (the host's switch counts for everyone)
+            coopmods::kEmotes, [](bool on, std::string &why) { return settings::set("coop.emotes", on ? 1 : 0) || (why = "the setting refused it", false); },
+            [] { return true; });
         ps2control::addCommand("emotes", [](const std::string &args, ps2control::Reply reply) {
             char verb[16] = {}, a1[24] = {}, a2[24] = {};
             std::sscanf(args.c_str(), "%15s %23s %23s", verb, a1, a2);

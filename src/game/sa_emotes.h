@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace gtasa::emotes
@@ -16,7 +17,15 @@ namespace gtasa::emotes
     void registerSettings(); // coop.emotes, coop.emote_menu_key, coop.emote_talk_key (with the other add()s)
     void install();          // main thread, after trainer::install: the frame callback and the `emotes` command
 
-    bool enabled(); // the mod is on for this game (any thread)
+    bool enabled(); // the mod is on for this game (any thread): online, the host's switch (sa_coopmods.h)
+
+    // [sa] Wingman's ties (sa_wingman.h), game thread; each does nothing while this mod is off.
+    int fanCount(int player); // the fans of that CJ this game sees (dance challenge fans)
+    using EmoteListener = std::function<void(int player, int emote, float x, float y, float heading)>;
+    void setListener(EmoteListener fn); // every cheer (7) and point-and-laugh (5) on foot, anyone's, as this game sees it
+    // a flip-off by `player` at (x, y), facing `heading` (radians), decided for this game's own people: a gang group's heat, a cop's
+    // warning then chase. false: the mod is off here.
+    bool provoke(int player, float x, float y, float z, float heading);
 
     // ---- the network layer (sa_net.cpp, its thread, its lock held) ----
     struct NetPlayer

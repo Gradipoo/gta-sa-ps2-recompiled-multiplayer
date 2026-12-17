@@ -6,8 +6,11 @@ buddies, Handshake). The street reacts to it, it stacks up when several CJs do t
 dance, and flipping off a gang group can end in a gang war. Every player sees the same thing on their own screen.
 
 The mod is **off by default**. Turn it on in the settings file (`sa.ini`): `coop.emotes=1`, or F2 > Gameplay > Emotes >
-*Emotes NPCs react to*. Each player turns it on for themselves (it works offline too). Off, the game is exactly as on main:
-no key is read, nothing is sent, messages of the mod that arrive are dropped, no ped is touched.
+*Emotes NPCs react to*, or the Emotes switch on the Play online page. Offline it is your own switch. **Online, the host's
+switch counts for everyone** ([the co-op mods list](wingman.md#the-host-switches-the-co-op-mods-for-everyone)): a joiner
+runs the mod exactly when the host has it on, and a change on the host reaches players already in the game within about a
+second. (A joiner of an older host that sends no list keeps its own switch.) Off, the game is exactly as on main: no key is
+read, nothing is sent, messages of the mod that arrive are dropped, no ped is touched.
 
 Code: `src/game/sa_emotes.cpp` (the game side: shared parts, one-shot emotes, the menu), `sa_emotes_dance.inc` (the freestyle
 dance and its beat), `sa_emotes_crew.inc` (crew emotes), `sa_emotes_challenge.inc` (dance challenges, fans),
@@ -112,12 +115,12 @@ members join (only when the ped pool has room).
 
 ## Settings
 
-All in F2 > Gameplay > Emotes / Emote gang wars, saved in `sa.ini`. The on/off switch and the keys are each player's own;
-**the rest are the host's**: the host sends them every 2 s and every game plays by them.
+All in F2 > Gameplay > Emotes / Emote gang wars, saved in `sa.ini`. The keys are each player's own; **the rest are the
+host's**: the on/off switch through the co-op mods list (once a second), the others every 2 s, and every game plays by them.
 
 | Key | Default | |
 |---|---|---|
-| `coop.emotes` | off | the whole mod (env `SA_EMOTES`) |
+| `coop.emotes` | off | the whole mod (env `SA_EMOTES`); online, the host's counts for everyone |
 | `coop.emote_menu_key`, `coop.emote_talk_key` | G, N | |
 | `coop.emote_dance` | on | the freestyle dance and its beat |
 | `coop.emote_crew` | on | the four crew emotes |
