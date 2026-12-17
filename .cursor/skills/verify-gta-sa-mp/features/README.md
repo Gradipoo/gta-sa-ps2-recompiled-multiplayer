@@ -39,3 +39,4 @@ Each feature file starts with an H1 title and one paragraph. It then uses exactl
 - [Health, death and revive](./health-death.md) covers health shown for other players, dying, and respawning.
 - [Car death](./car-death.md) covers a player dying inside a car.
 - [Overlay and stream visibility](./overlay-visibility.md) covers player and character looks staying loaded when overlays swap.
+- [Story save untouched by co-op](./story-save.md) covers co-op sessions never changing a player's story save.
