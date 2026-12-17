@@ -163,8 +163,13 @@ def main():
             if not g.wait(900) or not g.wait_player(900):
                 raise SystemExit("game %d did not start" % i)
             g.skip_cutscenes(240)
+            g.settle_intro()
             time.sleep(3)
         each(boot)
+        intro = [g.send("hotreload overlay", 30).split()[1:2] for g in games]
+        summary["steps"]["overlays"] = intro
+        if not check(all(o != ["cutscene.nm"] for o in intro), "every game left its intro cutscene (%s)" % intro):
+            raise SystemExit("a game is stuck in its intro cutscene: the rest would only fail for that")
         for i, g in enumerate(games):
             g.send("trainer tp %.1f %.1f %.1f 0" % (SPOT[0] + (i % 2) * 2.0, SPOT[1] + (i // 2) * 2.0, SPOT[2]))
         time.sleep(4)
