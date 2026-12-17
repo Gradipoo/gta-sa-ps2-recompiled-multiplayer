@@ -137,6 +137,9 @@ def main():
     spawned = []
 
     def spawn(ptype, model, px, py):
+        # the model must be loaded first: CREATE_CHAR with a model that is not in memory corrupts the game's heap
+        games[0].send("native 0247 %d" % model)  # REQUEST_MODEL
+        games[0].send("native 038B")  # LOAD_ALL_MODELS_NOW
         h = out_int(games[0].send("native 009A %d %d %.1ff %.1ff %.1ff $" % (ptype, model, px, py, SPOT[2])))
         if h:
             spawned.append(h)
