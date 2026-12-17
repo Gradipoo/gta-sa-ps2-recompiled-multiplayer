@@ -106,6 +106,8 @@ try:
         time.sleep(2)
         pid = find_id(host, mv)
         print(tag, "seat after rejoin:", pid, flush=True)
+        print(tag, "host status after rejoin:", host.send("net status", 20), flush=True)
+        print(tag, "obs status after rejoin:", ob.send("net status", 20), flush=True)
         if pid is None:
             fails.append("%s: host does not see the mover after rejoin" % tag)
             continue
