@@ -390,7 +390,11 @@ namespace gtasa::net
                 }
                 in.cam = r.state.cam;
                 puppet::setInput(r.puppet, in);
-                if (!r.state.inVehicle)
+                // a passenger whose driver is no player (a story mission's ride, an AI ped's car) gets no seat here: its puppet
+                // follows on foot instead of standing where it got in (GSC-14e)
+                const bool aiRide = r.state.inVehicle && r.hasCar && r.car.driver == 0 &&
+                                    !(r.car.driverId == g_myId || (r.car.driverId >= 0 && r.car.driverId < kMaxPlayers && g_remotes[r.car.driverId].active && g_remotes[r.car.driverId].puppet >= 0));
+                if (!r.state.inVehicle || aiRide)
                     puppet::setTarget(r.puppet, r.state.x, r.state.y, r.state.z);
                 puppet::setHealth(r.puppet, r.state.health, (float)r.state.armour);
                 if (r.state.inVehicle && r.hasCar && (int32_t)(r.state.seq - r.car.seq) <= 5)
@@ -410,7 +414,7 @@ namespace gtasa::net
                     if (c.driver || mine || dp >= 0)
                         puppet::setCar(r.puppet, &c, mine, dp);
                 }
-                else if (!r.state.inVehicle)
+                else if (!r.state.inVehicle || aiRide)
                     puppet::setCar(r.puppet, nullptr);
                 if (r.hasLook && r.look.lookVersion != r.lookApplied && !r.state.inVehicle)
                     if (puppet::setLook(r.puppet, r.look.clothes, r.look.character))

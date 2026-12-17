@@ -163,18 +163,30 @@ def in_car(g):
     r = (g.send("ctx", 5) or "").split()
     return len(r) > 1 and r[1] in ("car", "bike", "boat", "aircraft")
 
+def where_all(tag):
+    if os.environ.get("CHAOS_PUPLOG") != "1":
+        return
+    for o in joined:
+        log(tag, "c%d own" % o, own_pos(games[o]), "ctx", (games[o].send("ctx", 20) or "").replace(chr(10), " ")[:120])
+        if os.environ.get("CHAOS_SHOTS") == "1":
+            games[o].send("screenshot " + os.path.join(run, "%s-c%d.png" % (tag.replace(" ", "_"), o)), 20)
+
 def s_vehicles():
     bad = []
     d = games[1]
     for model in VEHICLES:
+        where_all("model %d start" % model)
         tp(d, GX, GY - 10, GZ)
         time.sleep(1)
+        where_all("model %d after tp" % model)
         car, r = spawn_car(d, model, GX + 6, GY - 10, GZ + 1)
+        where_all("model %d after spawn" % model)
         if not car:
             bad.append("model %d: create failed: %s" % (model, r.strip()[:80]))
             continue
         nat(d, "036A %s %d" % (handle(d), car))
         time.sleep(3)
+        where_all("model %d after drive-in" % model)
         x, y = GX + 6, GY - 10
         z = GZ + 1 + (25 if model in (487, 593) else 0)
         for k in range(60):
@@ -190,6 +202,9 @@ def s_vehicles():
         c = check("veh%d" % model, slack=12)
         pp = {o: [p["veh"] for p in puppets(games[o]).values()] for o in joined if o != 1}
         log("model", model, "car", car, "puppet vehs", pp, "check", c or "ok")
+        if os.environ.get("CHAOS_PUPLOG") == "1":
+            for o in joined:
+                log("model", model, "c%d own" % o, own_pos(games[o]), "ctx", (games[o].send("ctx", 20) or "").replace(chr(10), " ")[:300])
         bad += ["model %d: %s" % (model, b) for b in c]
         hold = float(os.environ.get("CHAOS_HOLD", "0"))
         if hold:
@@ -365,6 +380,40 @@ def s_passquit():
     return bad
 s_passquit.skip = ()
 
+def s_aipass():
+    """a player rides as a passenger in a car an AI ped drives (story missions do this: Sweet drives CJ): the others must
+    still see that player where the car is"""
+    d = games[1]
+    tp(d, GX, GY - 10, GZ)
+    nat(d, "0247 7")
+    car, r = spawn_car(d, 400, GX + 4, GY - 10, GZ + 0.5)
+    if not car:
+        return ["aipass: create failed %s" % r.strip()[:80]]
+    nat(d, "0430 %s %d 0" % (handle(d), car))
+    rr = nat(d, "0129 %d 4 7 $" % car, 20)
+    drv = first_int(rr)
+    log("aipass 0129 reply", rr.strip()[:120])
+    if not drv:
+        nat(d, "00A6 %d" % car)
+        return ["aipass: no AI driver: %s" % rr.strip()[:80]]
+    time.sleep(3)
+    log("aipass driver", drv, "c1 ctx", (d.send("ctx", 5) or "").strip())
+    bad = [] if in_car(d) else ["aipass: c1 never got in as a passenger"]
+    for k in range(60):
+        nat(d, "00AB %d %.2ff %.2ff %.2ff" % (car, GX + 4 + k * 0.8, GY - 10, GZ + 0.5), 5)
+        time.sleep(0.1)
+    time.sleep(3)
+    c = check("aipass", slack=12)
+    pp = {o: [p["veh"] for p in puppets(games[o]).values()] for o in joined if o != 1}
+    log("aipass puppet vehs", pp, "check", c or "ok")
+    bad += c
+    nat(d, "0362 %s %.2ff %.2ff %.2ff" % (handle(d), GX, GY - 4, GZ))
+    time.sleep(3)
+    nat(d, "00A6 %d" % car)
+    time.sleep(2)
+    return bad
+s_aipass.skip = ()
+
 def s_tpstorm():
     """every game teleports its CJ in short hops around the others, many times (the F5 trainer's teleport is the same call)"""
     bad = []
@@ -427,7 +476,7 @@ try:
         fails += ["baseline: " + b for b in base]
     rc = 0
     order = {"vehicles": s_vehicles, "door": s_door, "chase": s_chase, "interior": s_interior, "menu": s_menu,
-             "emotes": s_emotes, "alldie": s_alldie, "passquit": s_passquit, "pedclear": s_pedclear, "tpstorm": s_tpstorm}
+             "emotes": s_emotes, "alldie": s_alldie, "passquit": s_passquit, "pedclear": s_pedclear, "tpstorm": s_tpstorm, "aipass": s_aipass}
     for name in SCEN:
         if name in order:
             if not all(alive(g) for g in games if g.proc is not None):
