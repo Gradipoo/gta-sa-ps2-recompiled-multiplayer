@@ -1140,7 +1140,9 @@ namespace gtasa::wingman
 
         // ---- this game's player: the key -------------------------------------------------------------------------------
         int g_facedTest = -1;
-        std::string g_faceInfo = "-"; // diagnostics: the last player the key looked at (distance, how square in front)
+        std::string g_faceInfo = "-";
+        int g_facedNow = -1;           // g_mu: the last periodic look, for the status
+        std::string g_facedShown = "-", g_keyFace = "-"; // diagnostics: the last player the key looked at (distance, how square in front)
         int facedPlayer()
         {
             if (g_facedTest >= 0)
@@ -1150,6 +1152,7 @@ namespace gtasa::wingman
             if (!posOf(cj, me))
                 return -1;
             const float head = facingRad(cj);
+            g_faceInfo.clear();
             int best = -1;
             float bestD = kRangePair * kRangePair;
             for (int i = 0; i < kMaxPlayers; ++i)
@@ -1159,7 +1162,8 @@ namespace gtasa::wingman
                     continue;
                 const float dd = d2(p[0], p[1], me[0], me[1]);
                 const float dx = p[0] - me[0], dy = p[1] - me[1], d = std::sqrt(std::max(dd, 1e-4f));
-                g_faceInfo = sa_str::fmt<64>("p%d:%.1fm:%.2f", i, d, (dx * std::cos(head) + dy * std::sin(head)) / d); // the last one looked at
+                if (g_faceInfo.size() < 120)
+                    g_faceInfo += sa_str::fmt<40>("%sp%d:%.1fm:%.2f", g_faceInfo.empty() ? "" : ",", i, d, (dx * std::cos(head) + dy * std::sin(head)) / d);
                 if (dd < bestD && (dd < 0.25f || (dx * std::cos(head) + dy * std::sin(head)) / d >= std::cos(35.0f * 0.0174533f)))
                     bestD = dd, best = i;
             }
@@ -1196,6 +1200,10 @@ namespace gtasa::wingman
             if (mine())
                 return void(g_keyWhy = "busy");
             const int other = facedPlayer();
+            {
+                std::lock_guard<std::mutex> lock(g_mu);
+                g_keyFace = g_faceInfo.empty() ? "-" : g_faceInfo;
+            }
             if (other < 0)
             {
                 g_keyWhy = "nobody_faced";
@@ -1582,6 +1590,12 @@ namespace gtasa::wingman
             }
             if (g_inviteFor && now >= g_inviteUntil)
                 g_inviteFor = 0;
+            if (g_frame % 10 == 0 && !mine()) // diagnostics: who the key would pick now (a test waits for it before pressing)
+            {
+                const int f = facedPlayer();
+                std::lock_guard<std::mutex> lock(g_mu);
+                g_facedNow = f, g_facedShown = g_faceInfo.empty() ? "-" : g_faceInfo;
+            }
             const int stick = stickDir(pad(kPadLeftX), pad(kPadLeftY));
             const bool stickNew = stick != g_lastStick;
             g_lastStick = stick;
@@ -1600,11 +1614,11 @@ namespace gtasa::wingman
                 overlayNow = "-";
             {
                 std::lock_guard<std::mutex> lock(g_mu);
-                out = sa_str::fmt<640>("ok on=%d force=%d online=%d me=%d sent=%u heard=%u invites=%u started=%u results=%u slaps=%u kos=%u heat_asks=%u helps=%u "
-                                       "last_total=%d last_end=%d why=%s anims=%u lines=%u jobs=%zu fans=%zu cfg=%d%d:%d:%d mission=%d overlay=%s keys=%u:%s:%s rx=%u rx_dropped=%u unsafe=%u:%s inbox_dropped=%u",
+                out = sa_str::fmt<1024>("ok on=%d force=%d online=%d me=%d sent=%u heard=%u invites=%u started=%u results=%u slaps=%u kos=%u heat_asks=%u helps=%u "
+                                       "last_total=%d last_end=%d why=%s anims=%u lines=%u jobs=%zu fans=%zu cfg=%d%d:%d:%d mission=%d overlay=%s keys=%u:%s:%s faced=%d:%s rx=%u rx_dropped=%u unsafe=%u:%s inbox_dropped=%u",
                                        g_on.load() ? 1 : 0, g_force.load(), g_s.online ? 1 : 0, g_s.myId, g_s.sent, g_s.heard, g_invites, g_started, g_results, g_slaps,
                                        g_kos, g_heatAsks, g_helps, g_lastTotal, g_lastEnding, g_lastWhy, g_anims, g_lines, g_jobs.size(), g_fans.size(), g_cfg.slaps,
-                                       g_cfg.heat, g_cfg.damage, g_cfg.killPct, missionOn() ? 1 : 0, overlayNow.c_str(), g_keyEdges, g_keyWhy, g_faceInfo.c_str(), g_rxRaw.load(), g_rxDropped.load(), g_unsafeFrames,
+                                       g_cfg.heat, g_cfg.damage, g_cfg.killPct, missionOn() ? 1 : 0, overlayNow.c_str(), g_keyEdges, g_keyWhy, g_keyFace.c_str(), g_facedNow, g_facedShown.c_str(), g_rxRaw.load(), g_rxDropped.load(), g_unsafeFrames,
                                        g_unsafeWhy, g_inboxDropped);
             }
             for (const auto &kv : g_combos)

@@ -289,6 +289,10 @@ def main():
         time.sleep(1.5)
         spawn(21, 105, x, y + 2.2)
         time.sleep(2.5)
+        games[0].send("native 0173 %d 0.0f" % cj(games[0]))  # the host's CJ turns north, to player 2 (the teleport's heading may not hold)
+        faced = wait_for(lambda: field(games[0].send("wingman"), "faced").startswith("1:"), 15, 0.5)
+        summary["steps"]["keys_faced"] = games[0].send("wingman")
+        check(faced, "keys: the host's CJ faces player 2 (%s)" % field(summary["steps"]["keys_faced"], "faced"))
         games[0].send("press Y 400")
         time.sleep(1.0)
         summary["steps"]["keys_invite"] = [g.send("wingman") for g in games]  # every game's view, kept even when it fails
@@ -474,6 +478,7 @@ def main():
         summary["steps"]["leave"] = sts
         check(field(sts[0], "why") == "left" and all(not any(c.get("phase") in ("4", "5") for c in combos(s)) for s in sts),
               "leave: the wingman is left hanging, the combo is over on every screen (%s)" % [field(s, "why") for s in sts])
+        time.sleep(4.0)  # what the leave queued (the person laughs, then is let go 2.5 s on) plays out before the person goes
         clear_people()
 
         # ---- hostoff: the host turns Wingman off mid-combo ----
