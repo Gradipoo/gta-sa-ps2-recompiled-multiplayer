@@ -11,11 +11,11 @@ Couch co-op (two controllers, one screen) is a different thing: [Two players](CO
 Everybody needs the same version of the game. The short way is the **Multiplayer** button in the launcher, beside Play:
 
 - **To host:** press *Host a game*, then *Copy invite* (on a Mac also *Share...*) and send it to your friends, then *Start and host*. The game
-  starts and waits for them.
+  starts and waits for them. The round arrow beside the copy button makes a new code; the old one opens nothing any more.
 - **To join:** press *Join a game*. A game in your network is in the list by itself: choose it and type the code. Or copy your friend's whole
   message and press *Paste*. Then *Start and join*. You join by yourself.
 
-Everything else is under *More options*: how many can play, *New code*, and the world you play in, each player for himself:
+Everything else is under *More options*: how many can play, and the world you play in, each player for himself:
 
 - **Free roam** (the usual choice) puts you into San Andreas at once. [More below](#free-roam).
 - **My story save** loads your own save, with your own progress. Missions wait until you leave the others. A new game has to get through its
@@ -84,7 +84,8 @@ own risk, so only with people you trust.
 **Do you pass on a router port?** Choose *Friends with my code*. With *Only this network* the game answers nobody from the internet; the page tells you when it has kept somebody out.
 
 **When it says that your networks do not allow a direct connection:** both routers hide you behind a port that changes for every partner, or one does and the other lets nothing in. Common
-with mobile data, some providers, hotels, offices. Use Tailscale on both devices, or let the other one host. It uses IPv4 only.
+with mobile data, some providers, hotels, offices. A VPN or a security app that works as one (Kaspersky on Android does) causes it too: pause it and join
+again. Otherwise use the same Wi-Fi, Tailscale on both devices, or let the other one host. It uses IPv4 only.
 
 How the server works, what it stores, and how to run your own: [server/meeting](../server/meeting/README.md).
 
@@ -111,7 +112,7 @@ The host decides, on the same page, with or without the internet:
 - **Lock the game**: nobody new. Who has been in comes back, for instance after a crash.
 - **Ask me before somebody joins**: on at the start. A message over the game says who wants in, for two minutes; a tap on it opens the page, otherwise go to Settings > Multiplayer and answer
   there. No button answers it by accident. Who has been in this game comes back without asking.
-- **New code**: the old one opens nothing any more, who is in stays.
+- **New code** (under the code, or under *Copy invite*): the old one opens nothing any more, who is in stays.
 
 A block goes by a key that each installation makes for itself and proves, not by the name. Every host sees another key, so two hosts cannot compare their guests, and the meeting
 point sees none. The address counts only for the next ten minutes, as whole homes and mobile providers share one. Who installs the game anew has a new key: then a new code is the
@@ -430,7 +431,7 @@ two find a shorter way and the test proves nothing. Switch Tailscale off on A to
 | 5 | A: press B's name, *Kick* | B is gone | *The host has removed you from the game.* |
 | 6 | Change the roles: B hosts, A joins | | |
 
-**When the networks do not allow it**, step 3 shows within about twenty seconds *Your two networks do not allow a direct connection. Tailscale on both devices is the way.* on B, and A reads
+**When the networks do not allow it**, step 3 shows within about twenty seconds *No direct connection between your two networks. A VPN or a security app such as Kaspersky can cause this: pause it and join again. Otherwise use the same Wi-Fi, or Tailscale on both devices.* on B, and A reads
 nothing. That is the right answer for such a pair, not a fault. Do step 6 and try another provider's line before you look for one. With Tailscale on for both, A's invite then works.
 
 | B reads | It means |

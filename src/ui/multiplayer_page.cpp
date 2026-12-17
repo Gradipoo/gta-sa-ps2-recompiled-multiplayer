@@ -191,7 +191,7 @@ namespace ui::mppage
             case sa_net::Meeting::NoGame: return TR_NOOP("No game with this code is open now. A code runs out after an hour: ask your friend for the new one.");
             case sa_net::Meeting::Waiting: return TR_NOOP("Waiting for your friend's game...");
             case sa_net::Meeting::Trying: return TR_NOOP("Connecting to your friend's game...");
-            case sa_net::Meeting::NoWay: return TR_NOOP("Your two networks do not allow a direct connection. Tailscale on both devices is the way.");
+            case sa_net::Meeting::NoWay: return TR_NOOP("No direct connection between your two networks. A VPN or a security app such as Kaspersky can cause this: pause it and join again. Otherwise use the same Wi-Fi, or Tailscale on both devices.");
             case sa_net::Meeting::OtherVersion: return TR_NOOP("The two games are different versions. Both need the same one.");
             default: return nullptr;
             }
@@ -369,6 +369,15 @@ namespace ui::mppage
                 tipRows(r, c);
             }
         }
+        void newCodeRow(std::vector<Row> &r)
+        {
+            r.push_back({Row::Action, TR_NOOP("New code"), "", TR_NOOP("The old code opens nothing any more. Who is in stays. Send the new one to your friends."),
+                         [] {
+                             const std::string why = net::newCode(net::makeOwnCode());
+                             sayBelow(why.empty() ? TR_NOOP("The code is a new one now.") : why, why.empty());
+                         },
+                         {}});
+        }
         // a host: whether friends get through to this device, as far as it can tell
         void reachableRows(std::vector<Row> &r, const net::Status &s, bool friendsIn)
         {
@@ -383,7 +392,7 @@ namespace ui::mppage
                 if (const int left = net::ownCodeLeft(); !s.code.empty() && left >= 0)
                     r.back().note = gametext::trf("good for {0} min", {std::to_string(std::max(1, (left + 59) / 60))});
                 if (!s.code.empty())
-                    shareRows(r);
+                    newCodeRow(r), shareRows(r);
             }
             const char *const label = TR_NOOP("Can friends reach you?");
             const auto windows = [&r] {
@@ -568,6 +577,8 @@ namespace ui::mppage
                 r.push_back({Row::Heading, TR_NOOP("How others join"), "", "", {}, {}});
                 reachableRows(r, s, others > 0);
                 r.push_back({Row::Action, TR_NOOP("Copy invite"), "", TR_NOOP("Your addresses and the join code in one message. Send it to your friends: they press Paste invite."), inviteToClipboard, {}});
+                if (!net::friendsOnline() && !s.code.empty()) // else it stands under the code
+                    newCodeRow(r);
                 if (platform::shareIsSheet())
                     r.push_back({Row::Action, TR_NOOP("Share invite"), "", TR_NOOP("Sends the same message with an app of your phone."), shareInvite, {}});
                 const char *const help = TR_NOOP("In the same network your game is found by itself. Over the internet a VPN such as Tailscale or ZeroTier puts both in one network.");
@@ -585,13 +596,6 @@ namespace ui::mppage
                 const auto lock = [on = s.locked](int) { net::lockGame(!on); };
                 r.push_back({Row::Choice, TR_NOOP("Lock the game"), s.locked ? TR_NOOP("On") : TR_NOOP("Off"), TR_NOOP("On: nobody new gets in. Who has been in this game can come back."), [lock] { lock(1); }, lock});
                 askRow(r);
-                if (!s.code.empty())
-                    r.push_back({Row::Action, TR_NOOP("New code"), "", TR_NOOP("The old code opens nothing any more. Who is in stays. Send the new one to your friends."),
-                                 [] {
-                                     const std::string why = net::newCode(net::makeOwnCode());
-                                     sayBelow(why.empty() ? TR_NOOP("The code is a new one now.") : why, why.empty());
-                                 },
-                                 {}});
                 blockedRow(r);
             }
             if (s.phase == sa_net::Phase::Hosting)

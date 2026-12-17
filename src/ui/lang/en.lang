@@ -2067,7 +2067,7 @@ Your password is sent once, over HTTPS, and never stored.
 Your position on the map (x, y, height). Save this position keeps it.	
 Your safehouses. Enter on one moves you to its door.	
 Your sign-in has run out. Sign in again.	
-Your two networks do not allow a direct connection. Tailscale on both devices is the way.	
+No direct connection between your two networks. A VPN or a security app such as Kaspersky can cause this: pause it and join again. Otherwise use the same Wi-Fi, or Tailscale on both devices.	
 Z / X and Shift + wheel switch drive-by weapons.	
 a mod's new vehicle	
 active	

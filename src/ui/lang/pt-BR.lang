@@ -2271,7 +2271,7 @@ Who can find this game?	Quem pode achar este jogo?
 Who may join	Quem pode entrar
 You and this player see each other's network address. Is it really your friend? The four signs behind the name stay the same for one player.	Você e este jogador veem o endereço de rede um do outro. É mesmo seu amigo? Os quatro sinais depois do nome não mudam para um mesmo jogador.
 Your Wi-Fi, and a VPN such as Tailscale. Nobody else gets an answer. For friends in other homes choose Friends with my code.	Seu Wi-Fi e uma VPN como o Tailscale. Mais ninguém recebe resposta. Para amigos em outras casas, escolha Amigos com meu código.
-Your two networks do not allow a direct connection. Tailscale on both devices is the way.	As duas redes não permitem uma conexão direta. A solução é o Tailscale nos dois aparelhos.
+No direct connection between your two networks. A VPN or a security app such as Kaspersky can cause this: pause it and join again. Otherwise use the same Wi-Fi, or Tailscale on both devices.	Não há conexão direta entre as duas redes. Uma VPN ou um app de segurança como o Kaspersky pode ser a causa: pause-o e entre de novo. Se não der, usem o mesmo Wi-Fi ou o Tailscale nos dois aparelhos.
 {0} wants to join. Say yes or no below.	{0} quer entrar. Diga sim ou não abaixo.
 Press to copy it. A friend types it under Join with a code, or in the launcher under Multiplayer, Join.	Pressione para copiar. Seu amigo o digita em Entrar com um código, ou no launcher em Multijogador, Entrar.
 The code is copied. Send it to your friends.	O código foi copiado. Mande aos seus amigos.

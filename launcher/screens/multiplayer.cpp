@@ -394,12 +394,6 @@ namespace screens
             y += px(6);
             if (host)
             {
-                const std::string fresh = tr("New code");
-                const Rect b{r.x, y, std::min(r.w, ui::buttonWidth(fresh)), px(theme::tap(34))};
-                if (ui::button(fresh, b, ButtonStyle::Secondary))
-                    renewCode(app);
-                y += b.h + px(6);
-                para(r, y, tr("Invites you sent before stop working"), theme::kDim, 0, 12);
                 if (!g.online && !g.own.empty())
                 {
                     std::string at;
@@ -671,9 +665,9 @@ namespace screens
             const bool share = launcher::kTextShare && !theme::touchFirst; // (a phone's layout on a Mac: a test)
             const std::string copyL = g.online ? tr("Copy the code") : tr("Copy invite"), shareL = tr("Share...") + "##mp";
             const float pad = px(g.low ? 10 : 14), gap = px(8), h = px(theme::tap(g.low ? 34 : 38)), in = r.w - pad * 2;
-            const float cw = std::min(in, ui::buttonWidth(copyL, theme::icon::kCopy)), sw = share ? ui::buttonWidth(shareL, theme::icon::kShare) : 0;
-            const bool stacked = share && cw + gap + sw > in;
-            const float buttonsW = !share || stacked ? cw : cw + gap + sw;
+            const float cw = std::min(in - gap - h, ui::buttonWidth(copyL, theme::icon::kCopy)), first = cw + gap + h, sw = share ? ui::buttonWidth(shareL, theme::icon::kShare) : 0;
+            const bool stacked = share && first + gap + sw > in;
+            const float buttonsW = !share || stacked ? first : first + gap + sw;
             float size = px(g.code.empty() ? 20 : g.low ? 24 : 30);
             const float need = measure(kFontSemibold, size, shown), beside = std::floor(size * std::min(1.0f, (in - px(16) - buttonsW) / need));
             const bool line = g.low && beside >= px(17);
@@ -690,9 +684,17 @@ namespace screens
             const float bx = line ? box.right() - pad - buttonsW : box.cx() - buttonsW * 0.5f, by = line ? box.cy() - buttonsH * 0.5f : box.y + pad + textH + space;
             if (ui::button(copyL, {bx, by, cw, h}, ButtonStyle::Secondary, theme::icon::kCopy))
                 mpCopyInvite(text);
+            const Rect again{bx + cw + gap, by, h, h}; // a new code, beside what copies it
+            rectEx(again, theme::kSurfaceHi, theme::kSurfaceHi, px(theme::kRadiusSmall + 2), theme::ink(0.07f), ui::hairline());
+            if (ui::iconButton(tr("New code"), theme::icon::kRefresh, again, tr("New code")))
+            {
+                renewCode(app);
+                if (!app.gameRunning) // (a game that runs keeps its own)
+                    toast(tr("The code is a new one now. Send it to your friends."));
+            }
             if (share)
             {
-                const Rect b = stacked ? Rect{box.cx() - sw * 0.5f, by + h + gap, sw, h} : Rect{bx + cw + gap, by, sw, h};
+                const Rect b = stacked ? Rect{box.cx() - sw * 0.5f, by + h + gap, sw, h} : Rect{bx + first + gap, by, sw, h};
                 if (ui::button(shareL, b, ButtonStyle::Secondary, theme::icon::kShare))
                 {
                     const auto open = [text, b] {

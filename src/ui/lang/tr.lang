@@ -2271,7 +2271,7 @@ Who can find this game?	Bu oyunu kim bulabilir?
 Who may join	Kim katılabilir
 You and this player see each other's network address. Is it really your friend? The four signs behind the name stay the same for one player.	Sen ve bu oyuncu birbirinizin ağ adresini görürsünüz. Gerçekten arkadaşın mı? Adın arkasındaki dört işaret bir oyuncu için hep aynı kalır.
 Your Wi-Fi, and a VPN such as Tailscale. Nobody else gets an answer. For friends in other homes choose Friends with my code.	Wi-Fi ağın ve Tailscale gibi bir VPN. Başka kimse yanıt almaz. Başka evlerdeki arkadaşların için Kodumu bilen arkadaşlar'ı seç.
-Your two networks do not allow a direct connection. Tailscale on both devices is the way.	İki ağınız doğrudan bağlantıya izin vermiyor. Çözüm, iki cihazda da Tailscale.
+No direct connection between your two networks. A VPN or a security app such as Kaspersky can cause this: pause it and join again. Otherwise use the same Wi-Fi, or Tailscale on both devices.	İki ağınız arasında doğrudan bağlantı kurulamıyor. Nedeni bir VPN ya da Kaspersky gibi bir güvenlik uygulaması olabilir: duraklat ve yeniden katıl. Olmazsa aynı Wi-Fi'ı ya da iki cihazda da Tailscale kullanın.
 {0} wants to join. Say yes or no below.	{0} katılmak istiyor. Aşağıda evet ya da hayır de.
 Press to copy it. A friend types it under Join with a code, or in the launcher under Multiplayer, Join.	Kopyalamak için bas. Arkadaşın onu Kodla katıl altında ya da başlatıcıda Çok oyunculu, Katıl altında yazar.
 The code is copied. Send it to your friends.	Kod kopyalandı. Arkadaşlarına gönder.

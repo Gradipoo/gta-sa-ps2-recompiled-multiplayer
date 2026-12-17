@@ -149,7 +149,7 @@ def check_starts(work):
     check(r.ini("launcher.ini").get("mp_own_save") == "1", "and is remembered")
     r.click("sheet:multiplayer-host", ["#mp-more", "Free roam", "Start and host"])
     check((r.game_env() or {}).get("SA_NET_FREEROAM") == "1", "Free roam again")
-    r.click("sheet:multiplayer-host", ["#mp-more", "New code"])
+    r.click("sheet:multiplayer-host", ["New code"])
     check(r.ini("sa.ini").get("net.code") not in ("", None, code), "New code makes another one")
 
     r = Run(work, "open")
