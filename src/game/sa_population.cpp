@@ -364,6 +364,16 @@ namespace gtasa::population
                 std::lock_guard<std::mutex> lock(g_whoMu);
                 ++g_who[GPR_U32(ctx, 31)];
             }
+            static const bool removeLog = sa_env::optInt("SA_PUPPET_REMOVELOG").value_or(0) == 1;
+            if (removeLog && !g_checkpointUnwind)
+            {
+                // a CPlayerPed (the local CJ's vtable): CJ, player 2 or an online puppet; lock-free (callers may hold puppet locks)
+                const uint32_t ent = GPR_U32(ctx, 4) & 0x1FFFFFFFu;
+                const uint32_t cj = sa_guest::load<uint32_t>(rdram, ::gtasa::addr::kPlayersPed, true);
+                if (ent && cj && ent < 0x2000000u && cj < 0x2000000u &&
+                    sa_guest::load<uint32_t>(rdram, ent, true) == sa_guest::load<uint32_t>(rdram, cj, true))
+                    std::fprintf(stderr, "[puppet] CWorld::Remove of a player ped %08x (cj %08x) by ra %06x\n", ent, cj, GPR_U32(ctx, 31));
+            }
             g_origWorldRemove(rdram, ctx, runtime);
         }
 
