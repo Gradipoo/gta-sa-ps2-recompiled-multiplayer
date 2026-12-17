@@ -1,31 +1,32 @@
 # Privacy
 
-The game and the launcher run on your device and send nothing about you anywhere. The only requests are the desktop launcher's update check, the downloads of an update you start yourself, the crash reports (below; on by default, one switch turns them off) and, in the Android app, the build tools you choose to download:
+The game and the launcher run on your device and send nothing about you anywhere. The only requests are the desktop launcher's update check, the downloads of an update you start yourself, and, in the Android app, the build tools you choose to download:
 
 | What | When | Where to | What is sent |
 |---|---|---|---|
 | the update check (launcher only) | at most once a day while the launcher starts; "Check now" on demand | `https://api.github.com/repos/<owner>/<repo>/releases/latest` (GitHub) | a plain `GET`: the URL above, the generic User-Agent `GTASARecompiled-update-check`, `Accept: application/vnd.github+json`. No cookies, no account, no identifier, no version, no machine details. GitHub sees your IP address as any web request shows it |
 | the update check, "Latest main" channel (opt-in) | the same | `https://api.github.com/repos/<owner>/<repo>/commits/main` | the same plain `GET`, with `Accept: application/vnd.github.sha` (the answer is the newest commit's id) |
 | an update you started (launcher only; the Update button) | only when you press Update | the release's source tarball `https://api.github.com/repos/<owner>/<repo>/tarball/<tag>`, which GitHub forwards to `codeload.github.com`, and the release's `.sha256` file when it has one (`github.com`) | plain `GET`s with the same generic User-Agent, no cookies, no account, no identifier, no version, no machine details. Only these GitHub hosts over https are accepted; anything else is refused |
-| a crash report (the game, macOS and desktop Linux) | only after a crash: once, at the next start, in the background, 8 s at most | the project's crash endpoint (`SA_CRASH_UPLOAD_URL`; a build sets its default) | one JSON `POST` with the User-Agent `GTASARecompiled-crash-report`: the build's version and commit, the system (macOS / Linux version, CPU), the crash's time (UTC), what happened (the signal), the host stack (program offsets), the guest's last PC, whether you were hosting or had joined and how many players there were, and the run log's last 200 lines. Scrubbed first like every report (your user name `<user>`, home folder `~`, the disc's path), and also IP addresses `<ip>` and join codes `<code>`. Never: your name, saves, the disc or anything from it, settings, mods, screenshots. The server sees your IP address as any web request shows it |
 | the build tools (Android app only) | only when you press **Download and build** on the Game pack step, after the screen has named the size and the server | `https://packages-cf.termux.dev/apt/termux-main/` (Termux's package server): its package list, then the compiler, linker and Python packages the list names, each checked against the list's SHA-256 | plain `GET`s with the User-Agent `Debian APT-HTTP/1.3` (a package client's; nothing about the app or the phone). No cookies, no account, no identifier. Nothing is uploaded: your disc and the code built from it stay on the phone. The server sees your IP address as any web request shows it |
 
 Turn the check off in the launcher (Settings > Updates > Check for updates) or with `SA_UPDATE_CHECK=0`. The check's answer is only
 read; nothing is downloaded or installed by it. An update downloads and replaces only the project's source (never your disc, saves,
 mods or settings) and only after you press Update; with git installed and a clean clone of the project it runs `git fetch` / `git pull`
 against that clone's own `origin` instead. The "Release page" button opens the page in your browser.
-The game itself (`sa`) makes no network request apart from the crash reports and the multiplayer connection you start. The control channel listens on this computer only (a hidden test feature).
+The game itself (`sa`) makes no network request. The control channel listens on this computer only (a hidden test feature).
 
-## Crash reports
+## Crash logs
 
-After a crash the game writes its report folder in `crashes/` next to `sa.ini` as always (docs/REPORTING.md). At the next
-start, a background thread makes a short scrubbed copy of each new one in `crashes/upload/` (you can read it there),
-sends it, and deletes the copy once the server took it. At most 3 copies wait; an older one is dropped. Sending never
-holds up the start, joining or play, and a failed send is tried again at the next start. Your crash folders stay on
-your disk.
+Nothing about a crash is sent anywhere. After a crash the game writes its report folder in `crashes/` next to `sa.ini`
+(`crashes/crash-<time>_signal/`, docs/REPORTING.md) and asks: **The game crashed. A crash log was saved. Open its folder?**
+The folder gets `crash-log.txt`, a copy of the crash report and the run log's last 200 lines, scrubbed like every report
+(your user name `<user>`, home folder `~`, the disc's path) and also IP addresses `<ip>` and join codes `<code>`,
+so it can be pasted or sent if you choose to. Yes opens the folder in your file browser (Finder, File Explorer) with that file
+selected where the system can; No closes the question. If the question could not be shown after the crash, the next start asks
+once. Hidden test runs never show it.
 
-Turn it off: System > Advanced > Reports > Send crash reports, or `diag.crash_upload=0` in `sa.ini`, or
-`SA_CRASH_UPLOAD=0`. Off means nothing is queued or sent. Hidden test runs never send unless `SA_CRASH_UPLOAD_HIDDEN=1`.
+Turn the question off: System > Advanced > Reports > Ask to open the crash log after a crash, or `diag.crash_prompt=0` in
+`sa.ini`, or `SA_CRASH_PROMPT=0`. The log is still written.
 
 **Planned, off by default, not implemented:** a mod catalog browser would fetch one small index file (and, when you press Install, the mod's file) with plain requests; it would stay off until you turn it on, and send nothing about you, your game or your mods. Design: docs/MODS_SUBMIT.md.
 

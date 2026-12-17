@@ -1,4 +1,4 @@
-// [sa] Crash upload: see sa_crashup.h.
+// [sa] Crash prompt: see sa_crashup.h.
 #include "game/sa_crashup.h"
 #include "game/sa_diag.h"
 #include "debug/scrub.h"
@@ -10,25 +10,32 @@
 
 #include <algorithm>
 #include <atomic>
-#include <chrono>
-#include <cstring>
 #include <cstdio>
-#include <ctime>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <random>
 #include <regex>
-#include <sstream>
 #include <string>
-#include <thread>
 #include <vector>
 
-#if !defined(_WIN32) && !defined(__ANDROID__) && !defined(SA_IOS)
-#define SA_CRASHUP_POSIX 1
+#if defined(_WIN32)
+#define SA_CP_WIN 1
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <shellapi.h>
 #include <fcntl.h>
+#include <io.h>
+#elif (defined(__APPLE__) || defined(__linux__)) && !defined(__ANDROID__) && !defined(SA_IOS)
+#define SA_CP_POSIX 1
+#include <fcntl.h>
+#include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 extern char **environ;
 #endif
 
@@ -38,18 +45,16 @@ extern char **environ;
 #ifndef SA_BUILD_COMMIT
 #define SA_BUILD_COMMIT ""
 #endif
-#ifndef SA_CRASH_UPLOAD_DEFAULT_URL
-#define SA_CRASH_UPLOAD_DEFAULT_URL ""
-#endif
 
 namespace fs = std::filesystem;
 
-namespace gtasa::crashup
+namespace gtasa::crashprompt
 {
     namespace
     {
         std::atomic<bool> g_on{true};
-        constexpr size_t kLogLines = 200, kKeepPending = 3;
+        constexpr const char *kHelperArg = "--crash-prompt-helper";
+        constexpr const char *kMarker = ".crash-prompt";
 
         std::string readFile(const fs::path &p, size_t cap = 4u << 20)
         {
@@ -63,55 +68,39 @@ namespace gtasa::crashup
             return s;
         }
 
-        std::string esc(const std::string &s)
+        // crash-log.txt: crash.txt, then the last 200 lines of log.txt, scrubbed
+        bool writeScrubbedLog(const fs::path &dir)
         {
-            std::string o;
-            o.reserve(s.size() + 16);
-            for (unsigned char c : s)
+            const std::string crash = readFile(dir / "crash.txt");
+            if (crash.empty())
+                return false;
+            std::string log = readFile(dir / "log.txt");
+            size_t lines = 0, from = log.size();
+            while (from > 0 && lines <= 200)
             {
-                switch (c)
-                {
-                case '"': o += "\\\""; break;
-                case '\\': o += "\\\\"; break;
-                case '\n': o += "\\n"; break;
-                case '\r': break;
-                case '\t': o += "\\t"; break;
-                default:
-                    if (c < 0x20)
-                    {
-                        char b[8];
-                        std::snprintf(b, sizeof b, "\\u%04x", c);
-                        o += b;
-                    }
-                    else
-                        o += static_cast<char>(c);
-                }
+                --from;
+                if (log[from] == '\n' && from + 1 != log.size())
+                    ++lines;
             }
-            return o;
+            if (from > 0)
+                ++from;
+            sa_debug::ScrubRules rules = sa_debug::rulesFromEnvironment();
+            std::string iso;
+            {
+                const fs::path ini = dir.parent_path().parent_path() / "sa.ini";
+                rules.isoPaths = sa_debug::isoPathsFromIni(readFile(ini, 1u << 20));
+            }
+            std::string t = scrubNet(sa_debug::scrub(crash, rules));
+            t += "\n---- the run log's last 200 lines ----\n";
+            t += scrubNet(sa_debug::scrub(log.substr(from), rules));
+            std::ofstream out(dir / "crash-log.txt", std::ios::binary);
+            out << t;
+            return out.good();
         }
 
-        std::vector<std::string> lines(const std::string &t)
+        void marker(const fs::path &dir, const char *what)
         {
-            std::vector<std::string> v;
-            std::string l;
-            std::istringstream in(t);
-            while (std::getline(in, l))
-                v.push_back(l);
-            return v;
-        }
-
-        std::string after(const std::string &l, const char *prefix)
-        {
-            const size_t n = std::strlen(prefix);
-            return l.compare(0, n, prefix) == 0 ? l.substr(n) : std::string();
-        }
-
-        std::string randomId()
-        {
-            std::random_device rd;
-            char b[17];
-            std::snprintf(b, sizeof b, "%08x%08x", rd(), rd());
-            return b;
+            std::ofstream(dir / kMarker, std::ios::app) << what << "\n";
         }
     }
 
@@ -126,243 +115,363 @@ namespace gtasa::crashup
         return std::regex_replace(s, code, "<code>");
     }
 
-    std::string reportJson(const std::string &bundle, const std::string &timeUtc, const std::string &crashTxt,
-                           const std::string &logTxt, size_t logLines)
-    {
-        std::string kind, what, build, platform, net, guest, stack;
-        bool inStack = false, inWhat = false;
-        for (const std::string &l : lines(crashTxt))
-        {
-            if (kind.empty() && l.rfind("GTA SA PS2 recompilation - ", 0) == 0)
-                kind = l.substr(27);
-            else if (l.rfind("signal: ", 0) == 0)
-                what = l.substr(8);
-            else if (l.rfind("build: ", 0) == 0 && build.empty())
-                build = l.substr(7);
-            else if (l.rfind("platform: ", 0) == 0)
-                platform = l.substr(10);
-            else if (l.rfind("netcode: ", 0) == 0)
-                net = l.substr(9);
-            else if (l.rfind("guest", 0) == 0 && guest.empty())
-                guest = l;
-            if (inWhat)
-            {
-                if (!l.empty())
-                    what += (what.empty() ? "" : " ") + l.substr(l.find_first_not_of(' ') == std::string::npos ? 0 : l.find_first_not_of(' '));
-                inWhat = false;
-            }
-            if (l == "what happened:")
-                inWhat = true;
-            if (l.rfind("host stack", 0) == 0)
-                inStack = true;
-            else if (inStack)
-            {
-                if (l.empty())
-                    inStack = false;
-                else
-                    stack += l + "\n";
-            }
-        }
-        std::vector<std::string> log = lines(logTxt);
-        const size_t from = log.size() > logLines ? log.size() - logLines : 0;
-        std::string tail;
-        for (size_t i = from; i < log.size(); ++i)
-            tail += log[i] + "\n";
-        std::string j = "{";
-        j += "\"type\":\"gta_sa_crash\",\"schema\":1";
-        j += ",\"id\":\"" + esc(randomId()) + "\"";
-        j += ",\"bundle\":\"" + esc(bundle) + "\"";
-        j += ",\"kind\":\"" + esc(kind) + "\"";
-        j += ",\"time_utc\":\"" + esc(timeUtc) + "\"";
-        j += ",\"build\":{\"version\":\"" + esc(SA_BUILD_VERSION) + "\",\"commit\":\"" + esc(SA_BUILD_COMMIT) +
-             "\",\"crashed_build\":\"" + esc(build) + "\"}";
-        j += ",\"os\":\"" + esc(platform) + "\"";
-        j += ",\"what\":\"" + esc(what) + "\"";
-        j += ",\"netcode\":\"" + esc(net.empty() ? "unknown" : net) + "\"";
-        j += ",\"guest\":\"" + esc(guest) + "\"";
-        j += ",\"stack\":\"" + esc(stack) + "\"";
-        j += ",\"log_tail\":\"" + esc(tail) + "\"";
-        j += "}";
-        return j;
-    }
-
     void registerSettings()
     {
         const settings::Rows rows{"Expert", "Reports"};
-        rows.toggle("diag.crash_upload", "Send crash reports",
-                    "After a crash, send a short report at the next start (no names, folders or addresses; docs/PRIVACY.md).", 1,
-                    "SA_CRASH_UPLOAD", [](int v) { g_on.store(v != 0); });
+        rows.toggle("diag.crash_prompt", "Ask to open the crash log after a crash",
+                    "After a crash, ask whether to open the folder with the crash log. Nothing is sent anywhere (docs/PRIVACY.md).",
+                    1, "SA_CRASH_PROMPT", [](int v) { g_on.store(v != 0); });
     }
 
-#if SA_CRASHUP_POSIX
+#if SA_CP_POSIX || SA_CP_WIN
     namespace
     {
-        // one POST through curl: the URL and the key go in on stdin (-K -), never on the command line. -> HTTP status, 0: none
-        int post(const std::string &url, const std::string &key, const fs::path &body)
+        const char kText[] = "The game crashed. A crash log was saved.\n\nOpen its folder?";
+        const char kTitle[] = "GTA San Andreas";
+
+        // shows the prompt; true: open the folder
+        bool askOpen(const fs::path &dir);
+        void openFolder(const fs::path &dir, const fs::path &file);
+
+        // one crash folder: scrubbed log, then the prompt (or the marker in a hidden run)
+        void handleCrash(const fs::path &dir, bool hidden, bool dry)
         {
-            int in[2], out[2];
-            if (::pipe(in) != 0)
-                return 0;
-            if (::pipe(out) != 0)
+            if (!fs::exists(dir / "crash.txt"))
+                return;
+            const bool wrote = writeScrubbedLog(dir);
+            if (hidden)
             {
-                ::close(in[0]), ::close(in[1]);
-                return 0;
+                marker(dir, wrote ? "prompt skipped (hidden test run); crash-log.txt written"
+                                  : "prompt skipped (hidden test run); no crash.txt");
+                return;
             }
-            posix_spawn_file_actions_t fa;
-            posix_spawn_file_actions_init(&fa);
-            posix_spawn_file_actions_adddup2(&fa, in[0], 0);
-            posix_spawn_file_actions_adddup2(&fa, out[1], 1);
-            posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
-            posix_spawn_file_actions_addclose(&fa, in[1]);
-            posix_spawn_file_actions_addclose(&fa, out[0]);
-            const std::string data = "@" + sa_util::u8(body);
-            std::vector<std::string> args = {"curl", "-sS", "--max-time", "8", "--connect-timeout", "4", "-o", "/dev/null",
-                                             "-w", "%{http_code}", "-X", "POST", "-H", "Content-Type: application/json",
-                                             "-A", "GTASARecompiled-crash-report", "--data-binary", data, "-K", "-"};
-            std::vector<char *> argv;
-            for (std::string &a : args)
-                argv.push_back(a.data());
-            argv.push_back(nullptr);
+            if (dry)
+            {
+                marker(dir, "prompt skipped (SA_CRASH_PROMPT_DRY=1)");
+                return;
+            }
+            marker(dir, "prompt shown");
+            if (askOpen(dir))
+            {
+                marker(dir, "open folder chosen");
+                openFolder(dir, dir / (wrote ? "crash-log.txt" : "crash.txt"));
+            }
+            else
+                marker(dir, "closed");
+        }
+    }
+#endif
+
+#if SA_CP_POSIX
+    namespace
+    {
+        int g_pipe = -1;          // the game's end: the crash handler writes the folder here
+        char g_self[4096];
+
+        std::string selfPath()
+        {
+#if defined(__APPLE__)
+            uint32_t n = sizeof g_self;
+            if (_NSGetExecutablePath(g_self, &n) == 0)
+                return g_self;
+            return {};
+#else
+            const ssize_t n = ::readlink("/proc/self/exe", g_self, sizeof g_self - 1);
+            if (n <= 0)
+                return {};
+            g_self[n] = 0;
+            return g_self;
+#endif
+        }
+
+        bool askOpen(const fs::path &)
+        {
+#if defined(__APPLE__)
+            const char *script = "button returned of (display dialog \"The game crashed. A crash log was saved.\" & return & return & "
+                                 "\"Open its folder?\" buttons {\"No\", \"Yes\"} default button \"Yes\" with title \"GTA San Andreas\" "
+                                 "with icon caution giving up after 600)";
+            FILE *p = ::popen((std::string("/usr/bin/osascript -e '") + script + "' 2>/dev/null").c_str(), "r");
+            if (!p)
+                return false;
+            char buf[64] = {};
+            const char *got = std::fgets(buf, sizeof buf, p);
+            ::pclose(p);
+            return got && std::strncmp(buf, "Yes", 3) == 0;
+#else
+            for (const char *tool : {"zenity", "kdialog"})
+            {
+                std::string cmd = tool;
+                if (cmd == "zenity")
+                    cmd = "zenity --question --title 'GTA San Andreas' --text 'The game crashed. A crash log was saved.\n\nOpen its folder?'"
+                          " --ok-label 'Yes' --cancel-label 'No' >/dev/null 2>&1";
+                else
+                    cmd = "kdialog --title 'GTA San Andreas' --yesno 'The game crashed. A crash log was saved.\n\nOpen its folder?' >/dev/null 2>&1";
+                const int rc = std::system(("command -v " + std::string(tool) + " >/dev/null 2>&1 && " + cmd).c_str());
+                if (rc == 0)
+                    return true;
+                if (rc != -1 && WIFEXITED(rc) && WEXITSTATUS(rc) == 1)
+                    return false; // answered No
+            }
+            return false;
+#endif
+        }
+
+        void openFolder(const fs::path &dir, const fs::path &file)
+        {
             pid_t pid = 0;
-            const int rc = posix_spawnp(&pid, "curl", &fa, nullptr, argv.data(), environ);
-            posix_spawn_file_actions_destroy(&fa);
-            ::close(in[0]);
-            ::close(out[1]);
-            if (rc != 0)
-            {
-                ::close(in[1]);
-                ::close(out[0]);
-                return 0;
-            }
-            auto q = [](const std::string &v) {
-                std::string o = "\"";
-                for (char c : v)
-                    if (c == '"' || c == '\\')
-                        o += '\\', o += c;
-                    else if (c != '\n' && c != '\r')
-                        o += c;
-                return o + "\"";
-            };
-            std::string cfg = "url = " + q(url) + "\n";
-            if (!key.empty())
-                cfg += "header = " + q("Authorization: Bearer " + key) + "\nheader = " + q("X-Automation-Key: " + key) + "\n";
-            const char *p = cfg.data();
-            size_t left = cfg.size();
-            while (left > 0)
-            {
-                const ssize_t w = ::write(in[1], p, left);
-                if (w <= 0)
-                    break;
-                p += w, left -= static_cast<size_t>(w);
-            }
-            ::close(in[1]);
-            std::string status;
-            char buf[64];
-            for (ssize_t n; (n = ::read(out[0], buf, sizeof buf)) > 0;)
-                status.append(buf, static_cast<size_t>(n));
-            ::close(out[0]);
-            int st = 0;
-            ::waitpid(pid, &st, 0);
-            return std::atoi(status.c_str());
+#if defined(__APPLE__)
+            std::string f = sa_util::u8(file), d = sa_util::u8(dir);
+            char *argv[] = {const_cast<char *>("open"), const_cast<char *>("-R"), f.data(), nullptr};
+            char *argv2[] = {const_cast<char *>("open"), d.data(), nullptr};
+            if (posix_spawnp(&pid, "open", nullptr, nullptr, fs::exists(file) ? argv : argv2, environ) == 0)
+                ::waitpid(pid, nullptr, 0);
+#else
+            std::string d = sa_util::u8(dir);
+            char *argv[] = {const_cast<char *>("xdg-open"), d.data(), nullptr};
+            if (posix_spawnp(&pid, "xdg-open", nullptr, nullptr, argv, environ) == 0)
+                ::waitpid(pid, nullptr, 0);
+#endif
         }
 
-        std::string utcOf(const fs::path &p)
+        // crash folders from crashes (only the signal handler's, *_signal) not asked about yet
+        std::vector<fs::path> unasked(const fs::path &crashes, bool markOnly)
         {
+            std::vector<fs::path> out;
             std::error_code ec;
-            const auto ft = fs::last_write_time(p, ec);
-            std::time_t t = std::time(nullptr);
-            if (!ec)
-                t = std::chrono::system_clock::to_time_t(std::chrono::time_point_cast<std::chrono::system_clock::duration>(
-                    ft - fs::file_time_type::clock::now() + std::chrono::system_clock::now()));
-            std::tm u{};
-            gmtime_r(&t, &u);
-            char b[32];
-            std::strftime(b, sizeof b, "%Y-%m-%dT%H:%M:%SZ", &u);
-            return b;
-        }
-
-        void run(fs::path root, std::string url, std::string key)
-        {
-            std::this_thread::sleep_for(std::chrono::seconds(5));
-            const fs::path crashes = root / "crashes", queue = crashes / "upload";
-            std::error_code ec;
-            fs::create_directories(queue, ec);
-            sa_debug::ScrubRules rules = sa_debug::rulesFromEnvironment();
-            rules.isoPaths = sa_debug::isoPathsFromIni(readFile(settings::iniPath(), 1u << 20));
-            int queued = 0;
             for (const auto &e : fs::directory_iterator(crashes, ec))
             {
                 const std::string name = e.path().filename().string();
-                if (!e.is_directory() || name.rfind("crash-", 0) != 0 || fs::exists(e.path() / ".upload-queued", ec))
+                if (!e.is_directory() || name.rfind("crash-", 0) != 0 || name.size() < 7 || name.compare(name.size() - 7, 7, "_signal") != 0 ||
+                    !fs::exists(e.path() / "crash.txt", ec))
                     continue;
-                const std::string crashTxt = scrubNet(sa_debug::scrub(readFile(e.path() / "crash.txt"), rules));
-                const std::string logTxt = scrubNet(sa_debug::scrub(readFile(e.path() / "log.txt"), rules));
-                const fs::path tmp = queue / (name + ".json.tmp");
-                std::ofstream(tmp, std::ios::binary) << reportJson(name, utcOf(e.path() / "crash.txt"), crashTxt, logTxt, kLogLines);
-                fs::rename(tmp, queue / (name + ".json"), ec);
-                std::ofstream(e.path() / ".upload-queued") << "1\n";
-                ++queued;
-            }
-            std::vector<fs::path> pending;
-            for (const auto &e : fs::directory_iterator(queue, ec))
-                if (e.path().extension() == ".json")
-                    pending.push_back(e.path());
-            std::sort(pending.begin(), pending.end(), [](const fs::path &a, const fs::path &b) { return a.filename() > b.filename(); });
-            while (pending.size() > kKeepPending)
-            {
-                fs::remove(pending.back(), ec);
-                pending.pop_back();
-            }
-            if (pending.empty())
-                return;
-            if (url.empty())
-            {
-                std::fprintf(stderr, "[crashup] %zu crash report(s) waiting; no endpoint set (SA_CRASH_UPLOAD_URL)\n", pending.size());
-                return;
-            }
-            int sent = 0;
-            for (const fs::path &p : pending)
-            {
-                const int status = post(url, key, p);
-                if (status >= 200 && status < 300)
-                {
-                    fs::remove(p, ec);
-                    ++sent;
+                if (fs::exists(e.path() / kMarker, ec))
                     continue;
-                }
-                std::fprintf(stderr, "[crashup] upload of %s: %s; kept for the next start\n", p.filename().string().c_str(),
-                             status == 0 ? "no answer" : (status == 401 || status == 403) ? "refused (the endpoint wants a key)"
-                                                                                          : ("HTTP " + std::to_string(status)).c_str());
-                break;
+                if (markOnly)
+                    marker(e.path(), "seen");
+                else
+                    out.push_back(e.path());
             }
-            std::fprintf(stderr, "[crashup] %d new crash report(s) queued, %d sent, %zu waiting\n", queued, sent,
-                         pending.size() - static_cast<size_t>(sent));
+            std::sort(out.begin(), out.end());
+            return out;
         }
+    }
+
+    // the helper of the crashed run asks; if it could not run, this launch asks once per crash
+        void fallback(const fs::path &crashes, bool hidden)
+        {
+            for (const fs::path &d : unasked(crashes, false))
+                handleCrash(d, hidden, sa_env::is1("SA_CRASH_PROMPT_DRY"));
+        }
+
+    int runHelperIfAsked(int argc, char **argv)
+    {
+        if (argc < 4 || std::strcmp(argv[1], kHelperArg) != 0)
+            return -1;
+        const int fd = std::atoi(argv[2]);
+        const bool hidden = std::strcmp(argv[3], "hidden") == 0;
+        const bool dry = std::strcmp(argv[3], "dry") == 0;
+        ::signal(SIGPIPE, SIG_IGN);
+        std::string msg;
+        char buf[1024];
+        for (ssize_t n; (n = ::read(fd, buf, sizeof buf)) > 0;)
+            msg.append(buf, static_cast<size_t>(n));
+        // "go\n<folder>\n": nothing when the game ended normally (it closed the pipe without writing)
+        if (msg.rfind("go\n", 0) != 0)
+            return 0;
+        std::string dir = msg.substr(3);
+        while (!dir.empty() && (dir.back() == '\n' || dir.back() == '\r'))
+            dir.pop_back();
+        if (dir.empty())
+            return 0;
+        handleCrash(sa_util::pathOf(dir), hidden, dry);
+        return 0;
     }
 
     void start()
     {
-        if (!g_on.load() || sa_env::off("SA_CRASH_UPLOAD"))
+        if (!g_on.load() || sa_env::off("SA_CRASH_PROMPT"))
             return;
-        if (ps2control::hiddenMode() && !sa_env::is1("SA_CRASH_UPLOAD_HIDDEN"))
+        const bool hidden = ps2control::hiddenMode();
+        const fs::path root = sa_util::pathOf(diag::reportsRoot());
+        const fs::path crashes = root / "crashes";
+        std::error_code ec;
+        fs::create_directories(crashes, ec);
+        const std::string self = selfPath();
+        int p[2];
+        if (!self.empty() && ::pipe(p) == 0)
+        {
+            posix_spawn_file_actions_t fa;
+            posix_spawn_file_actions_init(&fa);
+            posix_spawn_file_actions_adddup2(&fa, p[0], 3);
+            posix_spawnattr_t at;
+            posix_spawnattr_init(&at);
+            posix_spawnattr_setflags(&at, POSIX_SPAWN_SETPGROUP); // its own group: not hit by a Ctrl+C to the game
+            posix_spawnattr_setpgroup(&at, 0);
+            const std::string fdText = "3";
+            const std::string mode = hidden ? "hidden" : sa_env::is1("SA_CRASH_PROMPT_DRY") ? "dry" : "show";
+            char *args[] = {const_cast<char *>(self.c_str()), const_cast<char *>(kHelperArg), const_cast<char *>(fdText.c_str()),
+                            const_cast<char *>(mode.c_str()), nullptr};
+            pid_t pid = 0;
+            const int rc = posix_spawn(&pid, self.c_str(), &fa, &at, args, environ);
+            posix_spawn_file_actions_destroy(&fa);
+            posix_spawnattr_destroy(&at);
+            ::close(p[0]);
+            if (rc == 0)
+            {
+                ::fcntl(p[1], F_SETFD, FD_CLOEXEC);
+                g_pipe = p[1];
+                fallback(crashes, hidden);
+                return;
+            }
+            ::close(p[1]);
+        }
+        // no helper: ask now, at this launch, once per crash of an earlier run
+        fallback(crashes, hidden);
+    }
+
+    void onCrash()
+    {
+        if (g_pipe < 0)
+            return;
+        char msg[1200];
+        size_t n = 0;
+        std::memcpy(msg, "go\n", 3);
+        n = 3;
+        for (const char *q = gtasa::diag::lastCrashDir(); *q && n < sizeof msg - 1; ++q)
+            msg[n++] = *q;
+        msg[n++] = '\n';
+        const ssize_t w = ::write(g_pipe, msg, n);
+        (void)w;
+        ::close(g_pipe);
+        g_pipe = -1;
+    }
+#elif SA_CP_WIN
+    namespace
+    {
+        HANDLE g_pipe = nullptr; // the helper's stdin; the crash filter writes the folder here
+        std::wstring g_helperDir;
+
+        bool askOpen(const fs::path &)
+        {
+            return MessageBoxA(nullptr, kText, kTitle, MB_YESNO | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND) == IDYES;
+        }
+
+        void openFolder(const fs::path &, const fs::path &file)
+        {
+            const std::wstring args = L"/select,\"" + file.wstring() + L"\"";
+            ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+        }
+
+        std::wstring wide(const std::string &s)
+        {
+            const int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
+            std::wstring w(n > 0 ? n - 1 : 0, L'\0');
+            if (n > 0)
+                MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, w.data(), n);
+            return w;
+        }
+
+        void putFile(const fs::path &p, const std::string &text)
+        {
+            HANDLE h = CreateFileW(p.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (h == INVALID_HANDLE_VALUE)
+                return;
+            DWORD w = 0;
+            WriteFile(h, text.data(), static_cast<DWORD>(text.size()), &w, nullptr);
+            CloseHandle(h);
+        }
+    }
+
+    int runHelperIfAsked(int argc, char **argv)
+    {
+        if (argc < 4 || std::strcmp(argv[1], kHelperArg) != 0)
+            return -1;
+        const bool hidden = std::strcmp(argv[3], "hidden") == 0;
+        const bool dry = std::strcmp(argv[3], "dry") == 0;
+        const HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+        std::string msg;
+        char buf[1024];
+        DWORD n = 0;
+        while (in && ReadFile(in, buf, sizeof buf, &n, nullptr) && n > 0)
+            msg.append(buf, n);
+        if (msg.rfind("go\n", 0) != 0)
+            return 0;
+        std::string dir = msg.substr(3);
+        while (!dir.empty() && (dir.back() == '\n' || dir.back() == '\r'))
+            dir.pop_back();
+        if (dir.empty())
+            return 0;
+        handleCrash(sa_util::pathOf(dir), hidden, dry);
+        return 0;
+    }
+
+    // Windows wrote no crash folder before (its crash handler only printed the stack). The unhandled-exception filter
+    // calls this: crashes/crash-<time>_signal/ with crash.txt (exception, address, stack) and log.txt (the run log's end,
+    // when there is one), then the helper is told, as on macOS.
+    void onCrash()
+    {
+        static volatile LONG entered = 0;
+        if (InterlockedIncrement(&entered) > 1)
             return;
         const fs::path root = sa_util::pathOf(diag::reportsRoot());
-        std::string url = SA_CRASH_UPLOAD_DEFAULT_URL;
-        if (const char *u = sa_env::nonEmpty("SA_CRASH_UPLOAD_URL"))
-            url = u;
-        std::string key;
-        if (const char *k = sa_env::nonEmpty("SA_CRASH_UPLOAD_KEY"))
-            key = k;
-        else
+        if (root.empty())
+            return;
+        SYSTEMTIME st;
+        GetLocalTime(&st);
+        wchar_t name[64];
+        swprintf(name, 64, L"crash-%04u%02u%02u-%02u%02u%02u_signal", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+        const fs::path crashes = root / "crashes";
+        CreateDirectoryW(crashes.c_str(), nullptr);
+        const fs::path dir = crashes / name;
+        CreateDirectoryW(dir.c_str(), nullptr);
+        std::string t = "GTA SA PS2 recompilation - crash\nsignal: unhandled exception\n";
+        t += "build: version " SA_BUILD_VERSION ", commit " SA_BUILD_COMMIT "\nplatform: Windows\n\nhost stack: see the [crash] lines of the log\n";
+        putFile(dir / "crash.txt", t);
+        // the run log's end, if the run log exists (Windows has none yet: log.txt stays empty)
+        std::error_code ec;
+        fs::path newest;
+        fs::file_time_type best{};
+        for (const auto &e : fs::directory_iterator(root / "logs", ec))
+            if (e.path().extension() == ".log" && (newest.empty() || e.last_write_time(ec) > best))
+                newest = e.path(), best = e.last_write_time(ec);
+        std::string log = newest.empty() ? std::string() : readFile(newest);
+        if (log.size() > 64 * 1024)
+            log = log.substr(log.size() - 64 * 1024);
+        putFile(dir / "log.txt", log);
+
+        wchar_t self[MAX_PATH];
+        if (!GetModuleFileNameW(nullptr, self, MAX_PATH))
+            return;
+        SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
+        HANDLE rd = nullptr, wr = nullptr;
+        if (!CreatePipe(&rd, &wr, &sa, 0))
+            return;
+        SetHandleInformation(wr, HANDLE_FLAG_INHERIT, 0);
+        STARTUPINFOW si{};
+        si.cb = sizeof si;
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdInput = rd;
+        si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+        si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+        const bool hidden = ps2control::hiddenMode();
+        std::wstring cmd = L"\"" + std::wstring(self) + L"\" --crash-prompt-helper 0 " + (hidden ? L"hidden" : L"show");
+        PROCESS_INFORMATION pi{};
+        if (CreateProcessW(self, cmd.data(), nullptr, nullptr, TRUE, DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, nullptr, nullptr, &si, &pi))
         {
-            std::ifstream in(root / "crash_upload.key");
-            std::getline(in, key);
-            while (!key.empty() && (key.back() == '\r' || key.back() == ' '))
-                key.pop_back();
+            std::string msg = "go\n" + sa_util::u8(dir) + "\n";
+            DWORD w = 0;
+            WriteFile(wr, msg.data(), static_cast<DWORD>(msg.size()), &w, nullptr);
+            CloseHandle(pi.hProcess);
+            CloseHandle(pi.hThread);
         }
-        std::thread(run, root, url, key).detach();
+        CloseHandle(wr);
+        CloseHandle(rd);
     }
-#else
+
     void start() {}
+#else
+    int runHelperIfAsked(int, char **) { return -1; }
+    void start() {}
+    void onCrash() {}
 #endif
 }
