@@ -1,6 +1,6 @@
 ---
 name: verify-gta-sa-mp
-description: Drive and prove the GTA San Andreas PS2-recompiled multiplayer fork with the repo's hidden multi-client harness in tools/mp (join, cutscene join, puppet sync, health/death, car death, overlay visibility). Use before merging a multiplayer change, when reproducing a friend's bug, or for the weekly sweep.
+description: Drive and prove the GTA San Andreas PS2-recompiled multiplayer fork with the repo's hidden multi-client harness in tools/mp (join, cutscene join, puppet sync, health/death, car death, overlay visibility, story save). Use before merging a multiplayer change, when reproducing a friend's bug, or for the weekly sweep.
 ---
 
 # Verify GTA SA multiplayer
@@ -17,7 +17,7 @@ Feature recipes: [features/README.md](features/README.md).
 - **MAC_BUSY.lock**: before any build or harness run, check `~/Documents/projects/gta-sa-mp-harness/MAC_BUSY.lock`. If it
   exists and is not yours, wait. Create it (`echo "<task> (who) $(date)" > ~/Documents/projects/gta-sa-mp-harness/MAC_BUSY.lock`)
   while you work and delete it when done, only if it is yours. Also run
-  `pgrep -fl 'mp.py|loop.sh|lookdrain|farprobe|cardead|hp0probe|deadstate|ovlcheck'` and never run two harnesses at once.
+  `pgrep -fl 'mp.py|loop.sh|lookdrain|farprobe|cardead|hp0probe|deadstate|ovlcheck|savecheck'` and never run two harnesses at once.
 - **Client counts**: never make a 2-client run the multiplayer sweep; aim for 3-4 (`mp.py -n 3` / `-n 4`). While Sean is
   on the Mac, at most 3 instances (`-n 3`), everything under `taskpolicy -b`, and no fps measurements before 3 PM PT.
   The targeted probes (lookdrain, farprobe, cardead, deadstate, hp0probe) start 2 games by design; fine as a targeted
@@ -70,6 +70,7 @@ taskpolicy -b python3 tools/mp/farprobe.py        # ~1 km trips, 25 m drop, heal
 taskpolicy -b python3 tools/mp/cardead.py         # joiner dies in a car
 taskpolicy -b python3 tools/mp/deadstate.py       # host screenshots while the joiner is dead
 taskpolicy -b python3 tools/mp/ovlcheck.py        # each clothes rebuild loads clothes.nm and unloads it again (1 game)
+taskpolicy -b python3 tools/mp/savecheck.py --mutate-demo   # co-op never changes the story save: autosave, online save, crashes, rejoin (3 games)
 ```
 
 Exit codes: 0 pass, 1 assertion failure, 2 harness error (a 2 is usually the script or setup, not the game; read the
