@@ -1858,10 +1858,10 @@ namespace gtasa::controls
     }
 
     Context context() { return static_cast<Context>(g_context.load(std::memory_order_relaxed)); }
-    // [sa] A menu that wants the mouse: the settings menu, the game's pause menu, and the F5 trainer menu while it locks the
-    // game's controls (ui.menu_locks_input, default on). The capture is let go so the cursor can hover, click and scroll its
-    // rows; it comes back by itself when the menu closes (sa_mousecap.h). Lock off: the trainer leaves the mouse to the game.
-    static bool menuHasMouse() { return ps2control::gameInputBlocked() || context() == Context::Menu || gtasa::trainer::locksGame(); }
+    // [sa] A menu that wants the mouse: the settings menu, the game's pause menu, and the F5 trainer menu while it is open
+    // (like F2, whatever ui.menu_locks_input says). The capture is let go so the cursor can hover, click and scroll its rows;
+    // it comes back by itself when the menu closes (sa_mousecap.h).
+    static bool menuHasMouse() { return ps2control::gameInputBlocked() || context() == Context::Menu || gtasa::trainer::panelOpen(); }
 
     int mouseLookState() { return g_camState.load(std::memory_order_relaxed); }
     void setTouchDragLook(bool on) { g_touchDragLook.store(on, std::memory_order_relaxed); }
