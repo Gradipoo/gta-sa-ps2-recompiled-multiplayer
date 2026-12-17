@@ -442,6 +442,27 @@ def s_enter1():
     return [] if any(" car " in v + " " for v in out.values()) else ["enter1: no input got CJ into the car: %s" % out]
 s_enter1.skip = ()
 
+def s_int2():
+    """two players inside CJ's house (interior 3): does each see the other? screenshots + positions (step 5 diagnosis)"""
+    a, b = games[1], games[2]
+    for g, (x, y) in ((a, (2495.98, -1692.08)), (b, (2495.98, -1695.0))):
+        h = handle(g)
+        nat(g, "04BB 3"); nat(g, "0860 %s 3" % h)
+        tp(g, x, y, 1014.74)
+    time.sleep(3)
+    nat(b, "0173 %s 0.0f" % handle(b))     # c2 faces north, toward c1
+    nat(a, "0173 %s 180.0f" % handle(a))   # c1 faces south, toward c2
+    time.sleep(8)
+    for i, g in ((1, a), (2, b)):
+        g.send("screenshot " + os.path.join(run, "int2-c%d.png" % i), 20)
+        log("int2 c%d own" % i, own_pos(g), "puppets", (g.send("puppet list", 20) or "").replace(chr(10), " ")[:400])
+    for g in (a, b):
+        h = handle(g); nat(g, "04BB 0"); nat(g, "0860 %s 0" % h)
+    tp(a, GX + 2, GY, GZ); tp(b, GX + 4, GY, GZ)
+    time.sleep(6)
+    return []
+s_int2.skip = (1, 2)
+
 def s_tpstorm():
     """every game teleports its CJ in short hops around the others, many times (the F5 trainer's teleport is the same call)"""
     bad = []
@@ -504,7 +525,7 @@ try:
         fails += ["baseline: " + b for b in base]
     rc = 0
     order = {"vehicles": s_vehicles, "door": s_door, "chase": s_chase, "interior": s_interior, "menu": s_menu,
-             "emotes": s_emotes, "alldie": s_alldie, "passquit": s_passquit, "pedclear": s_pedclear, "tpstorm": s_tpstorm, "aipass": s_aipass, "enter1": s_enter1}
+             "emotes": s_emotes, "alldie": s_alldie, "passquit": s_passquit, "pedclear": s_pedclear, "tpstorm": s_tpstorm, "aipass": s_aipass, "enter1": s_enter1, "int2": s_int2}
     for name in SCEN:
         if name in order:
             if not all(alive(g) for g in games if g.proc is not None):
