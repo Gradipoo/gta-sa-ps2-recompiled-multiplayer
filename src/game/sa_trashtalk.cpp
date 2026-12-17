@@ -155,7 +155,7 @@ namespace gtasa::trashtalk
         }
     }
 
-    void netTick(bool online, bool host, int myId, const NetPlayer (&players)[10], std::vector<Packet> &toHost, std::vector<Packet> &toAll)
+    void netTick(bool online, bool host, int myId, const NetPlayer (&players)[kMaxPlayers], std::vector<Packet> &toHost, std::vector<Packet> &toAll)
     {
         bool localOn;
         Params localParams;

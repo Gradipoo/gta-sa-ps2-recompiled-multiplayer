@@ -67,9 +67,9 @@ int main()
         expect(ref.taunt(1, 2, now += 1300, pl, t) && t.heat == 4 && ref.brawls()[0].phase == kFight, "fight with three");
         expect(bitCount(ref.brawls()[0].members) == 3, "three fighters");
         expect(ref.taunt(3, 0, now += 100, pl, t) && bitCount(ref.brawls()[0].members) == 4, "a fourth jumps in");
-        pl[9].active = true, pl[9].onFoot = true, pl[9].x = 100, pl[9].health = 100;
-        expect(!ref.taunt(9, 0, now += 100, pl, t), "too far to jump in");
-        expect(!ref.hype(9, now, pl, t), "too far to hype");
+        pl[7].active = true, pl[7].onFoot = true, pl[7].x = 100, pl[7].health = 100;
+        expect(!ref.taunt(7, 0, now += 100, pl, t), "too far to jump in");
+        expect(!ref.hype(7, now, pl, t), "too far to hype");
         // a CJ at the ringside who does not join: hypes the crowd, up to the top, and it calms down again
         seat(pl, 5, 15, 0);
         expect(!ref.taunt(5, 0, now, pl, t), "outside the ring: no jumping in");
@@ -111,9 +111,9 @@ int main()
         pl[1].onFoot = false;
         expect(!ref.taunt(0, 1, now, pl, t), "not someone in a car");
         pl[1].onFoot = true;
-        for (int i = 0; i < 8; i += 2)
+        for (int i = 0; i < 6; i += 2)
             expect(ref.taunt(i, i + 1, now, pl, t), "a brawl per pair");
-        expect(!ref.taunt(8, 9, now, pl, t), "four brawls at most");
+        expect(ref.taunt(6, 7, now, pl, t) && (int)ref.brawls().size() == kMaxBrawls, "four brawls fill all 8 seats");
         ref.update(now + kTalkTimeoutMs + 1, pl);
         expect(ref.brawls()[0].phase == kOver && ref.brawls()[0].reason == kFizzled && ref.brawls()[0].winner == -1, "fizzled");
     }

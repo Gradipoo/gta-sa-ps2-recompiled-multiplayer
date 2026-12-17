@@ -31,7 +31,7 @@ namespace gtasa::trashtalk
     using Packet = std::vector<uint8_t>; // the body of a co-op message of type 12 (after the header)
 
     // Network thread, every tick (sa_net.cpp). toHost: to send to the host (a joiner); toAll: to send to every joiner (the host).
-    void netTick(bool online, bool host, int myId, const NetPlayer (&players)[10], std::vector<Packet> &toHost, std::vector<Packet> &toAll);
+    void netTick(bool online, bool host, int myId, const NetPlayer (&players)[8] /* kMaxPlayers in the core header and sa_net.cpp */, std::vector<Packet> &toHost, std::vector<Packet> &toAll);
     // Network thread: a message of type 12 from player `from` (the host only hears joiners; a joiner only the host)
     void netReceived(int from, const uint8_t *body, size_t n);
 }

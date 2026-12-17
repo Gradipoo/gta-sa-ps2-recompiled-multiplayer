@@ -160,7 +160,7 @@ namespace gtasa::emotes
 
     bool enabled() { return g_on.load(); }
 
-    void netTick(bool online, bool host, int myId, const NetPlayer (&players)[10], std::vector<Packet> &out)
+    void netTick(bool online, bool host, int myId, const NetPlayer (&players)[kMaxPlayers], std::vector<Packet> &out)
     {
         std::lock_guard<std::mutex> lock(g_mu);
         g_s.online = online && myId >= 0, g_s.host = host, g_s.myId = myId, g_s.tickAt = msNow();

@@ -18,7 +18,7 @@
 
 namespace gtasa::emotes
 {
-    constexpr int kMaxPlayers = 10; // the co-op seats (sa_net.cpp)
+    constexpr int kMaxPlayers = 8; // the co-op seats (sa_net.cpp)
 
     // ---- the emotes ------------------------------------------------------------------------------------------------------
     enum Emote : uint8_t

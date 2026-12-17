@@ -57,8 +57,8 @@ namespace gtasa::net
         constexpr uint32_t kMagic = 0x4F435341u; // "ASCO"
         constexpr uint32_t kRadioSettingsSize = 0x38; // the game radio's settings (see "car radio")
         std::atomic<int> g_radioLead{250};             // ms added to the play time asked for: the radio starts it about this late (net radiolead)
-        constexpr uint8_t kVersion = 5; // 2: cars, 3: the shared world, 4: everyone's world, hits, 5: car radio
-        constexpr int kMaxPlayers = 10;          // the host is player 0
+        constexpr uint8_t kVersion = 6; // 2: cars, 3: the shared world, 4: everyone's world, hits, 5: car radio, 6: 8 seats (was 10)
+        constexpr int kMaxPlayers = 8;           // the host is player 0 (was 10 before protocol v6)
         constexpr uint16_t kDefaultPort = 7780;
         constexpr int kTickMs = 33;
         constexpr int kLookEveryMs = 1000, kHelloEveryMs = 1000, kTimeoutMs = 10000;
@@ -96,10 +96,10 @@ namespace gtasa::net
             int16_t lx, ly, rx, ry;
             uint16_t buttons;
             uint8_t inVehicle;
-            uint8_t armour; // the player's armour (CPed +0x588, 0..255); was a reserved 0 before health sync: same size, still v5
+            uint8_t armour; // the player's armour (CPed +0x588, 0..255); was a reserved 0 before health sync: same size since v5
             uint32_t lookVersion;
         };
-        static_assert(sizeof(StateMsg) == 48, "StateMsg is on the wire: its size is part of protocol v5");
+        static_assert(sizeof(StateMsg) == 48, "StateMsg is on the wire: its size is part of the protocol (v5 and v6)");
         struct CarMsg
         {
             Header h;
@@ -697,6 +697,8 @@ namespace gtasa::net
                     return;
                 if (h.type == kWelcome)
                 {
+                    if (h.id >= kMaxPlayers) // a seat this build has no room for (the arrays are kMaxPlayers long)
+                        return;
                     if (g_myId != h.id)
                         g_myId = h.id, g_status = "joined as player " + std::to_string(g_myId), g_note = "connected";
                     return;

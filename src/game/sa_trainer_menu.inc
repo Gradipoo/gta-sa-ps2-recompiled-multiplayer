@@ -284,7 +284,7 @@
             add("world", "World", "Game", "Time, weather, pedestrians, the free camera, the game's own cheats and the status readout.", "", TabKind::Page, nullptr);
             add("teleport", "Teleport", "Game", "Go to a saved place, a city or interior, or the map marker. Save where you are.", "", TabKind::Page, nullptr);
             add("coop", "Two players", "Game", "A second player on the second controller: start, end and the controller mode.", "", TabKind::Page, nullptr);
-            add("online", "Play online", "Game", "Play with up to 9 friends over the internet: host and share your code, or type a friend's code.", "", TabKind::Page, nullptr);
+            add("online", "Play online", "Game", "Play with up to 7 friends over the internet: host and share your code, or type a friend's code.", "", TabKind::Page, nullptr);
             add("experimental", "Experimental", "Game", "Risky tools: replay a story mission. A backup of your saves is made first.", "", TabKind::Page, [] { return quest::enabled(); });
             add("mods", "Mods", "Add-ons", "The mods folder: switch mods on and off, install, reload, see conflicts and the load order.", "", TabKind::Page,
                 [] { return modmgr::available(); });

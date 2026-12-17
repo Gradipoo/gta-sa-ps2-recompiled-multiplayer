@@ -39,7 +39,7 @@ def iso_from_ini(repo):
 
 def parse_args():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("-n", type=int, default=3, help="number of clients incl. the host (2..10; the machine has 4 game slots)")
+    ap.add_argument("-n", type=int, default=3, help="number of clients incl. the host (2..8; the machine has 4 game slots)")
     ap.add_argument("--repo", default=None, help="repository root (default: the repo this script is in, or $MP_REPO)")
     ap.add_argument("--exe", help="game binary (default REPO/build/sa)")
     ap.add_argument("--iso", help="disc image (default iso= of REPO/build/sa.ini)")
@@ -173,6 +173,9 @@ def main():
             print("error: %s not found: %s" % (what, p))
             return 2
     n = a.n
+    if not 2 <= n <= 8:
+        print("error: -n must be 2..8 (co-op has 8 seats)")
+        return 2
     x0, y0, z0 = (float(v) for v in a.pos.split(","))
     run = os.path.join(a.out, time.strftime("%Y%m%d-%H%M%S") + "-n%d" % n)
     os.makedirs(run)
