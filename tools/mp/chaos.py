@@ -18,6 +18,7 @@ N = int(os.environ.get("CHAOS_N", "4"))
 FOLLOW = float(os.environ.get("CHAOS_FOLLOW", "8"))
 ALL = "vehicles,door,chase,interior,menu,emotes,alldie,passquit"
 SCEN = [s for s in os.environ.get("SCEN", ALL).split(",") if s]
+RC_MODELS = (441, 464, 465, 501, 564, 594)
 VEHICLES = [int(v) for v in os.environ.get("CHAOS_VEH", "522,487,593,432,452,449,441,539").split(",")]
 if "emotes" in SCEN:
     os.environ["SA_EMOTES"] = "1"
@@ -199,7 +200,9 @@ def s_vehicles():
         nc = new_crashes()
         if nc:
             bad += ["model %d: %s" % (model, x) for x in nc]
-        c = check("veh%d" % model, slack=12)
+        # an RC car is driven from where its driver stands (its puppet stays there on foot) while GET_CHAR_COORDINATES gives
+        # the RC car: the driver is left out of the follow check for the RC models
+        c = check("veh%d" % model, skip=(1,) if model in RC_MODELS else (), slack=12)
         pp = {o: [p["veh"] for p in puppets(games[o]).values()] for o in joined if o != 1}
         log("model", model, "car", car, "puppet vehs", pp, "check", c or "ok")
         if os.environ.get("CHAOS_PUPLOG") == "1":
