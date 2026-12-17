@@ -222,6 +222,44 @@ namespace gtasa::puppet
                          vehicleOf(r32(::gtasa::addr::kPlayersPed)));
         }
 
+        // SA_PUPPET_REMOVELOG: every game function that stores the entity flag byte 0x1D, wrapped to name the one that sets a
+        // puppet's bRemoveFromWorld (GSC-14d diagnosis)
+        std::atomic<uint32_t> g_watchPed[4] = {};
+        constexpr uint32_t kFlagWriters[] = {0x148c70u, 0x154790u, 0x1958b0u, 0x19d2c0u, 0x1b0970u, 0x1b0be0u, 0x1b4770u, 0x1b5290u, 0x1f6280u, 0x1f6e70u, 0x1f8ad0u, 0x1f9dd0u, 0x21aa20u, 0x222820u, 0x22d7b0u, 0x22dba0u, 0x231360u, 0x2325f0u, 0x24e110u, 0x24e320u, 0x25d530u, 0x26fff0u, 0x271130u, 0x271260u, 0x271e10u, 0x273d10u, 0x2922b0u, 0x295c40u, 0x2968b0u, 0x296900u, 0x2a1e10u, 0x2d9390u, 0x2d9740u, 0x2d9d50u, 0x2dc080u, 0x2dc100u, 0x2de580u, 0x2dff10u, 0x2e0810u, 0x2e0a30u, 0x2e0c10u, 0x303fd0u, 0x313390u, 0x32b9e0u, 0x32fe20u, 0x3b68d0u, 0x3bb520u, 0x3c4260u, 0x3c43a0u, 0x3c4500u, 0x3c4610u, 0x3c9ec0u, 0x3da710u, 0x3ee790u, 0x41b910u, 0x41baa0u, 0x41d030u, 0x41d280u, 0x41d7b0u, 0x41ed50u, 0x4227f0u, 0x422ad0u, 0x42e820u, 0x42ea50u, 0x42ed70u, 0x42f350u, 0x4318d0u, 0x4383a0u, 0x4395b0u, 0x43eef0u, 0x46d860u, 0x472690u, 0x4727a0u, 0x472900u, 0x472a50u, 0x4d0f90u, 0x4d9820u, 0x501690u, 0x525710u, 0x55fc60u, 0x55fed0u, 0x5603e0u, 0x560810u, 0x5616c0u, 0x5640a0u, 0x564480u};
+        PS2Runtime::RecompiledFunction g_flagOrig[sizeof(kFlagWriters) / sizeof(kFlagWriters[0])] = {};
+        PS2_GUEST_CC void flagWriterHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t fn = ctx->pc, ra = GPR_U32(ctx, 31);
+            PS2Runtime::RecompiledFunction orig = nullptr;
+            for (size_t i = 0; i < sizeof(kFlagWriters) / sizeof(kFlagWriters[0]); ++i)
+                if (kFlagWriters[i] == fn)
+                    orig = g_flagOrig[i];
+            if (!orig)
+                return;
+            uint32_t peds[4];
+            bool before[4];
+            for (int i = 0; i < 4; ++i)
+            {
+                peds[i] = g_watchPed[i].load(std::memory_order_relaxed);
+                before[i] = peds[i] && (rdram[(peds[i] + 0x1Du) & sa_guest::kKsegMask] & 0x08u);
+            }
+            const uint32_t a0 = GPR_U32(ctx, 4);
+            orig(rdram, ctx, runtime);
+            for (int i = 0; i < 4; ++i)
+                if (peds[i] && !before[i] && (rdram[(peds[i] + 0x1Du) & sa_guest::kKsegMask] & 0x08u))
+                    std::fprintf(stderr, "[puppet] bRemoveFromWorld set on puppet %08x inside fn 0x%06x (ra 0x%06x, a0 %08x, cj veh %08x)"  "\n",
+                                 peds[i], fn, ra, a0, vehicleOf(r32(::gtasa::addr::kPlayersPed)));
+        }
+        void hookFlagWriters(PS2Runtime &runtime)
+        {
+            if (!std::getenv("SA_PUPPET_REMOVELOG"))
+                return;
+            int n = 0;
+            for (size_t i = 0; i < sizeof(kFlagWriters) / sizeof(kFlagWriters[0]); ++i)
+                n += sa_hook::tryReplace(runtime, kFlagWriters[i], flagWriterHook, g_flagOrig[i]) ? 1 : 0;
+            std::fprintf(stderr, "[puppet] SA_PUPPET_REMOVELOG: %d flag writers wrapped"  "\n", n);
+        }
+
         // CPlayerInfo::Process: after player 1's, each puppet's with its own info and pad in the player 2 slots, on a copy of the
         // context below the stack pointer (as sa_population's line-of-sight test), checkpoints deferred
         std::atomic<uint32_t> g_infoCut{0};
@@ -254,6 +292,8 @@ namespace gtasa::puppet
             ++g_frame;
             sampleLocal(rdram);
             std::lock_guard<std::mutex> lock(g_mu);
+            for (size_t i = 0; i < 4; ++i)
+                g_watchPed[i].store(i < g_puppets.size() ? g_puppets[i].ped : 0u, std::memory_order_relaxed);
             for (Puppet &p : g_puppets)
             {
                 rmWatch(rdram, p.ped, "before its CPlayerInfo::Process");
@@ -1317,6 +1357,7 @@ namespace gtasa::puppet
         sa_hook::replace(runtime, kFnPlayerProcessControl, processHook, g_origProcess, "puppet");
         sa_hook::replace(runtime, kFnPlayerInfoProcess, infoHook, g_origInfo, "puppet");
         sa_hook::replace(runtime, kFnHAnimUpdateMatrices, hanimHook, g_origHAnim, "puppet");
+        hookFlagWriters(runtime);
         gtasa::trainer::addFrameCallback(drainLooks); // FREEZEA: held-back looks
         // puppet spawn [x y z] | list
         ps2control::addCommand("puppet", [](const std::string &args, ps2control::Reply reply) {
