@@ -14,7 +14,7 @@
 
 namespace gtasa::trashtalk
 {
-    constexpr int kMaxPlayers = 10;     // the co-op seats (sa_net.cpp)
+    constexpr int kMaxPlayers = 8;      // the co-op seats (sa_net.cpp)
     constexpr int kMaxBrawls = 4;
 
     // ---- the wire: the body of a co-op message of type 12 (after its 8-byte header) --------------------------------------
@@ -393,7 +393,7 @@ namespace gtasa::trashtalk
 
     private:
         std::vector<Brawl> m_brawls;
-        int64_t m_lastTaunt[kMaxPlayers] = {-100000, -100000, -100000, -100000, -100000, -100000, -100000, -100000, -100000, -100000};
+        int64_t m_lastTaunt[kMaxPlayers] = {-100000, -100000, -100000, -100000, -100000, -100000, -100000, -100000};
         uint16_t m_nextId = 0;
         uint32_t m_seq = 0, m_rand = 0x2545F491u;
 

@@ -1,4 +1,4 @@
-// [sa] Online co-op (phase 2 of the online co-op plan): up to 10 players over UDP, one of them hosting.
+// [sa] Online co-op (phase 2 of the online co-op plan): up to 8 players over UDP, one of them hosting.
 //
 // Every player plays their own CJ on their own machine; the others appear there as puppets (sa_puppet.h). Each machine
 // sends its CJ's state about 30 times a second: position, controller, camera heading, health, and a look version; the
