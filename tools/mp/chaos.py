@@ -153,6 +153,16 @@ def scen(name, fn):
     for b in bad:
         fails.append("%s: %s" % (name, b))
 
+def triangle(g, ms=400):
+    """the enter / exit button: held on the pad report (press F did not reach the on-foot controls in hidden runs)"""
+    g.send("padhold 1000", 5)
+    time.sleep(ms / 1000.0)
+    g.send("padhold 0", 5)
+
+def in_car(g):
+    r = (g.send("ctx", 5) or "").split()
+    return len(r) > 1 and r[1] in ("car", "bike", "boat", "aircraft")
+
 def s_vehicles():
     bad = []
     d = games[1]
@@ -218,18 +228,25 @@ def s_door():
         tp(games[i], GX + 4 + dx, GY - 20, GZ)
     time.sleep(2)
     for i in (2, 3):
-        games[i].send("press F 300", 5)
+        triangle(games[i])
     time.sleep(8)
     ctx = {i: (games[i].send("ctx", 5) or "").strip() for i in (2, 3)}
     log("door ctx", ctx)
+    inside = [i for i in (2, 3) if in_car(games[i])]
+    bad = []
+    if not inside:
+        bad.append("door race: nobody got into the car (enter never happened)")
     # and a puppet-car door race: c1 drives it, c2 and c3 press F next to it at once
     nat(d, "036A %s %d" % (handle(d), car)) if "car" not in ctx.get(2, "") and "car" not in ctx.get(3, "") else None
     time.sleep(2)
     for i in (2, 3):
-        games[i].send("press F 300", 5)
+        triangle(games[i])
     time.sleep(8)
     log("door ctx 2", {i: (games[i].send("ctx", 5) or "").strip() for i in (1, 2, 3)})
-    return []
+    for i in (2, 3):  # everyone out again, so the check compares people on foot
+        if in_car(games[i]):
+            triangle(games[i]); time.sleep(4)
+    return bad
 
 def s_chase():
     d = games[1]
@@ -330,9 +347,10 @@ def s_passquit():
     pos = own_pos(d)
     tp(p, pos[0] + 2, pos[1], pos[2]) if pos else None
     time.sleep(2)
-    p.send("press F 300", 5)
+    triangle(p)
     time.sleep(6)
     log("passenger ctx", (p.send("ctx", 5) or "").strip())
+    bad = [] if in_car(p) else ["passquit: the passenger never got in (rideAlong did not seat c2)"]
     for k in range(40):
         nat(d, "00AB %d %.2ff %.2ff %.2ff" % (car, GX + 4 + k * 0.5, GY - 10, GZ + 0.5), 5)
         time.sleep(0.1)
@@ -342,7 +360,6 @@ def s_passquit():
     time.sleep(15)
     st = {o: [(s["id"], s["active"]) for s in seats(games[o])] for o in joined}
     log("after passenger quit, seats", st)
-    bad = []
     games.remove(p)
     games.insert(2, type("Dead", (), {"proc": None, "stop": lambda self: None})())
     return bad

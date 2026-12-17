@@ -363,9 +363,12 @@ class HiddenGame:
             return False
         t0 = time.time()
         while time.time() - t0 < limit:
-            if self.in_cutscene() is False:
-                return True
-            self.send("press Shift 150")
+            try:
+                if self.in_cutscene() is False:
+                    return True
+                self.send("press Shift 150", 100.0)
+            except (OSError, TimeoutError):  # a slow frame (background QoS, loading) is not a dead game: ask again
+                continue
             time.sleep(2.0)
         return False
 
