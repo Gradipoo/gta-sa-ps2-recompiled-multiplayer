@@ -236,32 +236,33 @@ def s_vehicles():
 
 def s_door():
     d = games[1]
+    racers = (2, 3) if len(games) >= 4 else (0, 2)  # max 3 games before 3 PM: the host races too
     tp(d, GX, GY - 20, GZ)
     car, r = spawn_car(d, 560, GX + 4, GY - 20, GZ + 0.5)
     if not car:
         return ["door: create failed %s" % r.strip()[:80]]
     time.sleep(2)
     # c2 and c3 both stand at the driver door and press Triangle in the same frame window
-    for i, dx in ((2, -1.2), (3, -1.6)):
+    for i, dx in zip(racers, (-1.2, -1.6)):
         tp(games[i], GX + 4 + dx, GY - 20, GZ)
     time.sleep(2)
-    for i in (2, 3):
+    for i in racers:
         triangle(games[i])
     time.sleep(8)
-    ctx = {i: (games[i].send("ctx", 5) or "").strip() for i in (2, 3)}
+    ctx = {i: (games[i].send("ctx", 5) or "").strip() for i in racers}
     log("door ctx", ctx)
-    inside = [i for i in (2, 3) if in_car(games[i])]
+    inside = [i for i in racers if in_car(games[i])]
     bad = []
     if not inside:
         bad.append("door race: nobody got into the car (enter never happened)")
     # and a puppet-car door race: c1 drives it, c2 and c3 press F next to it at once
-    nat(d, "036A %s %d" % (handle(d), car)) if "car" not in ctx.get(2, "") and "car" not in ctx.get(3, "") else None
+    nat(d, "036A %s %d" % (handle(d), car)) if "car" not in ctx.get(racers[0], "") and "car" not in ctx.get(racers[1], "") else None
     time.sleep(2)
-    for i in (2, 3):
+    for i in racers:
         triangle(games[i])
     time.sleep(8)
-    log("door ctx 2", {i: (games[i].send("ctx", 5) or "").strip() for i in (1, 2, 3)})
-    for i in (2, 3):  # everyone out again, so the check compares people on foot
+    log("door ctx 2", {i: (games[i].send("ctx", 5) or "").strip() for i in (1,) + racers})
+    for i in racers:  # everyone out again, so the check compares people on foot
         if in_car(games[i]):
             triangle(games[i]); time.sleep(4)
     return bad
