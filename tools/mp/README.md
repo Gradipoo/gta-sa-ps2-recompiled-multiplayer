@@ -13,7 +13,7 @@ SA_ISO, or iso= in REPO/build/sa.ini (or REPO/sa.ini). No disc path is stored he
     python3 tools/mp/farprobe.py                 # far trips, 25 m drop, health sync and dead-state checks
     python3 tools/mp/cardead.py                  # a player dying in a car
     python3 tools/mp/deadstate.py                # screenshots of the host while the joiner is dead
-    python3 tools/mp/ovlcheck.py                 # overlay residency around look rebuilds
+    python3 tools/mp/ovlcheck.py                 # clothes rebuilds load clothes.nm and unload it again
 
 Overrides: --repo / MP_REPO (another checkout), MP_EXE or FAR_EXE (another binary; an MP_EXE outside this checkout is refused unless MP_EXE_ALLOW_FOREIGN=1), MP_RUNS (output folder),
 MP_PORT_OFFSET (added to every port below). Exit codes: 0 pass, 1 assertion failure, 2 harness error.
@@ -29,7 +29,7 @@ MP_PORT_OFFSET (added to every port below). Exit codes: 0 pass, 1 assertion fail
 - farprobe.py: puppet stays alive and at its player's height after ~1 km trips and a 25 m drop; the host's puppet shows the
   joiner's real health; when the joiner dies the puppet stays dead (ped state 54/55) until the joiner respawns.
 - cardead.py, deadstate.py: death in a car, and what the other player sees while someone is dead.
-- ovlcheck.py: which overlay is resident when looks are rebuilt.
+- ovlcheck.py: each clothes rebuild the probe triggers logs a clothes.nm load and leaves no overlay loaded.
 
 ## Ports
 Control ports (one per client): mp.py 47800+, lookdrain 47960+, hp0probe 47970+, farprobe 47990+, deadstate 48400+,

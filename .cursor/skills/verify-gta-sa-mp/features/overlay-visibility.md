@@ -25,5 +25,5 @@ Preconditions:
 
 ## Gotchas
 
-- `ovlcheck.py` starts 1 game; it checks overlay residency, not multiplayer visibility.
+- `ovlcheck.py` starts 1 game; it checks that each clothes rebuild loads clothes.nm and unloads it again, not multiplayer visibility. Between rebuilds the overlay name is "" (normal). `--drop-trigger "puppet clothes"` and `--expect-overlay nosuch.nm` must each FAIL.
 - Not run in the GSC-2 sweep; its first run from the repo copy is still to be done.
