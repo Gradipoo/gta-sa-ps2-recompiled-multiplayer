@@ -1329,6 +1329,9 @@ namespace gtasa::puppet
                     std::snprintf(row, sizeof row, " sync=%.0f/%.0f arm=%.0f state=%u kills=%u revives=%u", g_puppets[i].hasHealth ? g_puppets[i].th : -1.0f, g_puppets[i].ta,
                                   rf(ped + kPedArmour), r32(ped + kPedState), g_puppets[i].kills, g_puppets[i].revives);
                     out += row;
+                    // where the position comes from: the matrix (+0x14) or, without one, the placement (+0x4); entity flags (+0x1C)
+                    std::snprintf(row, sizeof row, " mat=%08x place=%.1f,%.1f,%.1f eflags=%08x", r32(ped + 0x14u), rf(ped + 4u), rf(ped + 8u), rf(ped + 12u), r32(ped + 0x1Cu));
+                    out += row;
                     const Puppet &q = g_puppets[i];
                     const uint32_t v = vehicleOf(ped), vm = inRam(v) ? r32(v + 0x14u) : 0u;
                     std::snprintf(row, sizeof row, " rides=%u want=%d model=%d boards=%u snaps=%u out=%u carpos=%.1f,%.1f,%.1f driver=%d", g_rides.load(), q.wantCar ? 1 : 0, q.car.model, q.boards,
