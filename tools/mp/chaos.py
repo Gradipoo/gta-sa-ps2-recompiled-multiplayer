@@ -187,6 +187,8 @@ def s_vehicles():
             nc = new_crashes()
             log("model", model, "after hold, crashes:", nc or "none")
             bad += ["model %d (in car, before exit): %s" % (model, x) for x in nc]
+        if os.environ.get("CHAOS_PUPLOG") == "1":
+            log("model", model, "driver puppet list before exit:", (d.send("puppet list", 20) or "").replace(chr(10), " ")[:900])
         log("model", model, "exit")
         nat(d, "0362 %s %.2ff %.2ff %.2ff" % (handle(d), GX, GY - 4, GZ))  # out of the car
         if hold:
@@ -195,8 +197,13 @@ def s_vehicles():
             log("model", model, "after exit, crashes:", nc or "none")
             bad += ["model %d (after exit): %s" % (model, x) for x in nc]
         time.sleep(2)
-        nat(d, "00A6 %d" % car)  # delete car
+        if os.environ.get("CHAOS_PUPLOG") == "1":
+            log("model", model, "driver puppet list after exit:", (d.send("puppet list", 20) or "").replace(chr(10), " ")[:900])
+        if os.environ.get("CHAOS_NODELETE") != "1":
+            nat(d, "00A6 %d" % car)  # delete car
         time.sleep(2)
+        if os.environ.get("CHAOS_PUPLOG") == "1":
+            log("model", model, "driver puppet list after delete:", (d.send("puppet list", 20) or "").replace(chr(10), " ")[:900])
     return bad
 
 def s_door():

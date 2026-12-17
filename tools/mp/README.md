@@ -43,3 +43,4 @@ unchanged: the switch is off unless set.
 - Never run two harnesses at once: also check with pgrep -fl 'mp.py|loop.sh|lookdrain|farprobe|cardead'.
 - When Sean may be using the Mac, run at background priority: taskpolicy -b tools/mp/loop.sh 16. Full priority only while he is
   away (3 PM to 3 AM PT), since 3-4 game instances make the fanless Mac lag.
+- chaos.py: what real players do (vehicle types incl. RC cars, all die, interiors, pause, emotes, passenger quit, mid-chase join) with 3-4 games; see .cursor/skills/verify-gta-sa-mp/features/player-chaos.md

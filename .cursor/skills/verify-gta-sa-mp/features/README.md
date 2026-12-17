@@ -40,3 +40,4 @@ Each feature file starts with an H1 title and one paragraph. It then uses exactl
 - [Car death](./car-death.md) covers a player dying inside a car.
 - [Overlay and stream visibility](./overlay-visibility.md) covers player and character looks staying loaded when overlays swap.
 - [Story save untouched by co-op](./story-save.md) covers co-op sessions never changing a player's story save.
+- [Player chaos](./player-chaos.md) covers vehicle types and RC cars, everyone dying at once, interiors, pause, emote spam, passenger quits and mid-chase joins (chaos.py).
