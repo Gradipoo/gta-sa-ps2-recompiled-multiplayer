@@ -303,6 +303,7 @@ namespace gtasa::crashprompt
             posix_spawn_file_actions_t fa;
             posix_spawn_file_actions_init(&fa);
             posix_spawn_file_actions_adddup2(&fa, p[0], 3);
+            posix_spawn_file_actions_addclose(&fa, p[1]); // else the helper keeps the write end and never sees the end of the pipe
             posix_spawnattr_t at;
             posix_spawnattr_init(&at);
             posix_spawnattr_setflags(&at, POSIX_SPAWN_SETPGROUP); // its own group: not hit by a Ctrl+C to the game
@@ -311,8 +312,19 @@ namespace gtasa::crashprompt
             const std::string mode = hidden ? "hidden" : sa_env::is1("SA_CRASH_PROMPT_DRY") ? "dry" : "show";
             char *args[] = {const_cast<char *>(self.c_str()), const_cast<char *>(kHelperArg), const_cast<char *>(fdText.c_str()),
                             const_cast<char *>(mode.c_str()), nullptr};
+            // the helper is not a game: hidden runs' game slots (sa_testslot) are not for it, or 3 clients + helpers
+            // fill every slot and the next client waits forever
+            std::vector<std::string> envStore;
+            for (char **e = environ; e && *e; ++e)
+                if (std::strncmp(*e, "PS2X_NO_SLOT=", 13) != 0)
+                    envStore.push_back(*e);
+            envStore.push_back("PS2X_NO_SLOT=1");
+            std::vector<char *> henv;
+            for (std::string &e : envStore)
+                henv.push_back(e.data());
+            henv.push_back(nullptr);
             pid_t pid = 0;
-            const int rc = posix_spawn(&pid, self.c_str(), &fa, &at, args, environ);
+            const int rc = posix_spawn(&pid, self.c_str(), &fa, &at, args, henv.data());
             posix_spawn_file_actions_destroy(&fa);
             posix_spawnattr_destroy(&at);
             ::close(p[0]);

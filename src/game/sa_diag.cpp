@@ -24,7 +24,7 @@
 
 #include "game/sa_bugshot.h"
 #include "game/sa_debugcap.h"
-#include "game/sa_crashup.h" // [sa] crash upload: queued and sent at the next start
+#include "game/sa_crashup.h" // [sa] the crash prompt (docs/REPORTING.md)
 #include "game/sa_net.h"     // [sa] the netcode line of a crash report
 #include "platform/share.h"
 #include "game/sa_glyphs.h"
@@ -1908,7 +1908,7 @@ namespace gtasa::diag
         }
         pruneLogs();
         pruneBundles();
-        crashprompt::start(); // [sa] the last runs' crash bundles: scrubbed, queued and sent in the background (sa_crashup.h)
+        crashprompt::start(); // [sa] the last runs' crash bundles: start the crash prompt helper (sa_crashup.h)
         g_logName = "game-" + sa_clock::localStamp("%Y%m%d-%H%M%S") + ".log";
         for (int n = 2; fs::exists(g_root / "logs" / g_logName, ec); ++n)
             g_logName = "game-" + sa_clock::localStamp("%Y%m%d-%H%M%S") + "_" + std::to_string(n) + ".log";
@@ -2286,7 +2286,7 @@ namespace gtasa::diag
                     "Save a report if the game stops showing frames for this long.",
                     {{"Off", 0}, {"8 s", 8}, {"15 s", 15}, {"30 s", 30}}, 8, "SA_FREEZE_S",
                     [](int v) { g_freezeS.store(std::max(0, v)); });
-        crashprompt::registerSettings(); // [sa] Send crash reports (diag.crash_upload)
+        crashprompt::registerSettings(); // [sa] the crash prompt setting (diag.crash_prompt)
     }
 
     // ---- the fatal signal (async-signal-safe) ----------------------------------------------------------------
