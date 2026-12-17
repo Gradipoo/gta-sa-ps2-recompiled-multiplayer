@@ -69,7 +69,7 @@ taskpolicy -b python3 tools/mp/hp0probe.py [--late]
 taskpolicy -b python3 tools/mp/farprobe.py        # ~1 km trips, 25 m drop, health sync, death/respawn sequence
 taskpolicy -b python3 tools/mp/cardead.py         # joiner dies in a car
 taskpolicy -b python3 tools/mp/deadstate.py       # host screenshots while the joiner is dead
-taskpolicy -b python3 tools/mp/ovlcheck.py        # resident overlay kept across clothes rebuilds (1 game)
+taskpolicy -b python3 tools/mp/ovlcheck.py        # each clothes rebuild loads clothes.nm and unloads it again (1 game)
 ```
 
 Exit codes: 0 pass, 1 assertion failure, 2 harness error (a 2 is usually the script or setup, not the game; read the
