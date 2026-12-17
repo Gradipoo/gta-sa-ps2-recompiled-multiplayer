@@ -349,11 +349,15 @@ def main():
         check(all(f == 2 for f in fans), "perfect: two fans of player 2 on every screen (%s)" % fans)
         # the fans follow the star: player 2 goes 12 m off, the host's fans (the person and the friend) come after him
         games[1].send("trainer tp %.1f %.1f %.1f 0" % (SPOT[0], SPOT[1] - 12.0, SPOT[2]))
-        time.sleep(10)
         near = []
-        for h in spawned:
-            p = where(host, h)
-            near.append(round(((p[0] - SPOT[0]) ** 2 + (p[1] - SPOT[1] + 12.0) ** 2) ** 0.5, 1) if p else None)
+
+        def fans_near():  # walking 12 m takes game time: a slow computer's frames give seconds of it, so wait up to 40 s
+            near[:] = []
+            for h in spawned:
+                p = where(host, h)
+                near.append(round(((p[0] - SPOT[0]) ** 2 + (p[1] - SPOT[1] + 12.0) ** 2) ** 0.5, 1) if p else None)
+            return all(d is not None and d < 6.0 for d in near)
+        wait_for(fans_near, 40, 2)
         summary["steps"]["fans_distance"] = near
         check(all(d is not None and d < 6.0 for d in near), "perfect: the fans followed the star 12 m off (now %s m from him)" % near)
         clear_people()

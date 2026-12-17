@@ -1140,6 +1140,7 @@ namespace gtasa::wingman
 
         // ---- this game's player: the key -------------------------------------------------------------------------------
         int g_facedTest = -1;
+        std::string g_faceInfo = "-"; // diagnostics: the last player the key looked at (distance, how square in front)
         int facedPlayer()
         {
             if (g_facedTest >= 0)
@@ -1158,39 +1159,46 @@ namespace gtasa::wingman
                     continue;
                 const float dd = d2(p[0], p[1], me[0], me[1]);
                 const float dx = p[0] - me[0], dy = p[1] - me[1], d = std::sqrt(std::max(dd, 1e-4f));
+                g_faceInfo = sa_str::fmt<64>("p%d:%.1fm:%.2f", i, d, (dx * std::cos(head) + dy * std::sin(head)) / d); // the last one looked at
                 if (dd < bestD && (dd < 0.25f || (dx * std::cos(head) + dy * std::sin(head)) / d >= std::cos(35.0f * 0.0174533f)))
                     bestD = dd, best = i;
             }
             return best;
         }
+        uint32_t g_keyEdges = 0;    // diagnostics: key presses seen, and what the last one did
+        const char *g_keyWhy = "-";
         void keyPressed(int64_t now)
         {
+            ++g_keyEdges, g_keyWhy = "invite";
             if (!g_snap.online)
             {
+                g_keyWhy = "offline";
                 trainer::showToast("Wingman needs another CJ: play online.", 3.0f);
                 return;
             }
             if (inCar(cjEntity()))
-                return;
+                return void(g_keyWhy = "car");
             if (missionOn())
             {
+                g_keyWhy = "mission";
                 trainer::showToast("Not during a mission.", 2.5f);
                 return;
             }
             if (g_inviteFor && now < g_inviteUntil)
             {
                 auto it = g_combos.find(g_inviteFor);
-                g_inviteFor = 0;
+                g_inviteFor = 0, g_keyWhy = "join";
                 hudClear();
                 if (it != g_combos.end() && it->second.phase == pInvited && here(it->second.wingman))
                     send(msgOf(it->second, wJoin));
                 return;
             }
             if (mine())
-                return;
+                return void(g_keyWhy = "busy");
             const int other = facedPlayer();
             if (other < 0)
             {
+                g_keyWhy = "nobody_faced";
                 trainer::showToast("Face another CJ (within 3 m) to be his wingman.", 3.0f);
                 return;
             }
@@ -1499,6 +1507,8 @@ namespace gtasa::wingman
             ++g_frame;
             if (g_frame % 30 == 1)
                 readModSettings();
+            else if (g_force.load() < 0) // the host's switch every frame: 30 frames can be seconds on a slow computer
+                g_on.store(coopmods::on(coopmods::kWingman, false));
             const bool on = g_on.load();
             const bool safe = trainer::playerReady() && sa_overlays::activeName() != "cutscene.nm" && !trainer::locksGame();
             const int64_t now = msNow();
@@ -1590,11 +1600,11 @@ namespace gtasa::wingman
                 overlayNow = "-";
             {
                 std::lock_guard<std::mutex> lock(g_mu);
-                out = sa_str::fmt<512>("ok on=%d force=%d online=%d me=%d sent=%u heard=%u invites=%u started=%u results=%u slaps=%u kos=%u heat_asks=%u helps=%u "
-                                       "last_total=%d last_end=%d why=%s anims=%u lines=%u jobs=%zu fans=%zu cfg=%d%d:%d:%d mission=%d overlay=%s rx=%u rx_dropped=%u unsafe=%u:%s inbox_dropped=%u",
+                out = sa_str::fmt<640>("ok on=%d force=%d online=%d me=%d sent=%u heard=%u invites=%u started=%u results=%u slaps=%u kos=%u heat_asks=%u helps=%u "
+                                       "last_total=%d last_end=%d why=%s anims=%u lines=%u jobs=%zu fans=%zu cfg=%d%d:%d:%d mission=%d overlay=%s keys=%u:%s:%s rx=%u rx_dropped=%u unsafe=%u:%s inbox_dropped=%u",
                                        g_on.load() ? 1 : 0, g_force.load(), g_s.online ? 1 : 0, g_s.myId, g_s.sent, g_s.heard, g_invites, g_started, g_results, g_slaps,
                                        g_kos, g_heatAsks, g_helps, g_lastTotal, g_lastEnding, g_lastWhy, g_anims, g_lines, g_jobs.size(), g_fans.size(), g_cfg.slaps,
-                                       g_cfg.heat, g_cfg.damage, g_cfg.killPct, missionOn() ? 1 : 0, overlayNow.c_str(), g_rxRaw.load(), g_rxDropped.load(), g_unsafeFrames,
+                                       g_cfg.heat, g_cfg.damage, g_cfg.killPct, missionOn() ? 1 : 0, overlayNow.c_str(), g_keyEdges, g_keyWhy, g_faceInfo.c_str(), g_rxRaw.load(), g_rxDropped.load(), g_unsafeFrames,
                                        g_unsafeWhy, g_inboxDropped);
             }
             for (const auto &kv : g_combos)
