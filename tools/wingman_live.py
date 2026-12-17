@@ -185,8 +185,23 @@ def main():
             if not g.wait(900) or not g.wait_player(900):
                 raise SystemExit("game %d did not start" % i)
             g.skip_cutscenes(240)
+            # the screenshot test above can miss a cutscene (a slow frame, a dark scene): the game's own word is the overlay it has
+            # loaded; a game still in its intro sits Wingman (and Emotes) out for the whole run, so skip until it is gone
+            end = time.time() + 240
+            while time.time() < end:
+                try:
+                    if field(g.send("wingman", 30), "overlay") != "cutscene.nm":
+                        break
+                    g.send("press Shift 400", 30)
+                except (OSError, TimeoutError):
+                    pass
+                time.sleep(2.0)
             time.sleep(3)
         each(boot)
+        intro = [field(g.send("wingman", 30), "overlay") for g in games]
+        summary["steps"]["overlays"] = intro
+        if not check(all(o != "cutscene.nm" for o in intro), "every game left its intro cutscene (%s)" % intro):
+            raise SystemExit("a game is stuck in its intro cutscene: the rest would only fail for that")
         for i, g in enumerate(games):
             g.send("trainer tp %.1f %.1f %.1f 0" % (SPOT[0] + (i % 3) * 2.0, SPOT[1] - 4.0 - (i // 3) * 2.0, SPOT[2]))
         time.sleep(3)
@@ -269,11 +284,11 @@ def main():
         time.sleep(1.5)
         spawn(21, 105, x, y + 2.2)
         time.sleep(2.5)
-        games[0].send("press Y 150")
+        games[0].send("press Y 400")
         time.sleep(1.0)
         summary["steps"]["keys_invite"] = [g.send("wingman") for g in games]  # every game's view, kept even when it fails
         check(any(c.get("phase") == "1" for c in combos(games[1].send("wingman"))), "keys: Y facing player 2 invites him")
-        games[1].send("press Y 150")
+        games[1].send("press Y 400")
         t_run = None
         end = time.time() + 4
         while time.time() < end and t_run is None:

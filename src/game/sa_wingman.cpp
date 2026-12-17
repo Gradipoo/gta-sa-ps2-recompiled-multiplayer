@@ -1585,13 +1585,16 @@ namespace gtasa::wingman
         std::string statusText()
         {
             std::string out;
+            std::string overlayNow = sa_overlays::activeName(); // cutscene.nm: the mod sits out (a test waits until no game has it)
+            if (overlayNow.empty())
+                overlayNow = "-";
             {
                 std::lock_guard<std::mutex> lock(g_mu);
                 out = sa_str::fmt<512>("ok on=%d force=%d online=%d me=%d sent=%u heard=%u invites=%u started=%u results=%u slaps=%u kos=%u heat_asks=%u helps=%u "
-                                       "last_total=%d last_end=%d why=%s anims=%u lines=%u jobs=%zu fans=%zu cfg=%d%d:%d:%d mission=%d rx=%u rx_dropped=%u unsafe=%u:%s inbox_dropped=%u",
+                                       "last_total=%d last_end=%d why=%s anims=%u lines=%u jobs=%zu fans=%zu cfg=%d%d:%d:%d mission=%d overlay=%s rx=%u rx_dropped=%u unsafe=%u:%s inbox_dropped=%u",
                                        g_on.load() ? 1 : 0, g_force.load(), g_s.online ? 1 : 0, g_s.myId, g_s.sent, g_s.heard, g_invites, g_started, g_results, g_slaps,
                                        g_kos, g_heatAsks, g_helps, g_lastTotal, g_lastEnding, g_lastWhy, g_anims, g_lines, g_jobs.size(), g_fans.size(), g_cfg.slaps,
-                                       g_cfg.heat, g_cfg.damage, g_cfg.killPct, missionOn() ? 1 : 0, g_rxRaw.load(), g_rxDropped.load(), g_unsafeFrames,
+                                       g_cfg.heat, g_cfg.damage, g_cfg.killPct, missionOn() ? 1 : 0, overlayNow.c_str(), g_rxRaw.load(), g_rxDropped.load(), g_unsafeFrames,
                                        g_unsafeWhy, g_inboxDropped);
             }
             for (const auto &kv : g_combos)
