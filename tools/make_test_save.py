@@ -118,6 +118,9 @@ def make_saves(a):
                 g.send("trainer time 12 0 freeze")
                 g.send("trainer weather 1")
                 time.sleep(10)
+                t0 = time.time()  # the hospital's hints hold CJ for 24 s after his first death: a save made meanwhile goes on with them at every load
+                while time.time() - t0 < 60 and "why=[]" not in g.send("quicksave"):
+                    time.sleep(1)
                 st = status(g)
                 area = g.area()
                 print(name, "before the save:", st, "area", area, "mission", mission(g), flush=True)

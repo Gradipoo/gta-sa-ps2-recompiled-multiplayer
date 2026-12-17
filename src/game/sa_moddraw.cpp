@@ -24,7 +24,7 @@
 #include "runtime/gs/gs_backend.h"
 #include "runtime/gs/gs_frontend.h"
 #include "runtime/gs/gs_hw.h"
-#include "runtime/ps2_chain_observer.h"
+#include "runtime/ps2_chain_async.h"
 #include "runtime/ps2_control.h"
 #include "runtime/ps2_hle_survey.h"
 #include "util/u8path.h" // u8 / pathOf: a path as UTF-8 text and back
@@ -65,6 +65,7 @@ namespace sa::moddraw
         unsigned long long ull(const std::atomic<T> &a) { return (unsigned long long)a.load(); }
 
         uint8_t *g_ram = nullptr;
+        bool g_installed = false; // the chain hooks (game thread)
         std::atomic<bool> g_enabled{true};
         std::atomic<uint64_t> g_rearCoronasDropped{0}; // [sa] DOUBLELAMPS: counted in ownsRearLamps' callers ownsRearLamps
         std::atomic<bool> g_ownRearCoronas{sa_env::defaultOn("SA_MODDRAW_REARCORONA")}; // [sa] DOUBLELAMPS: SA_MODDRAW_REARCORONA=0 / `moddraw rearcorona off`: the game's rear coronas stay with a PC model's lamps
@@ -2572,9 +2573,8 @@ namespace sa::moddraw
         }
 
         // the texture of the car's paintjob for a material texture, or null (the car has none, or this dictionary has none)
-        const TexRef *paintTexture(const Loaded &ld, const uint8_t *ram, uint32_t veh, const std::string &matTex)
+        const TexRef *paintTexture(const Loaded &ld, int pj, const std::string &matTex)
         {
-            const int pj = sa::paintjobs::indexOf(ram, veh);
             if (pj <= 0)
                 return nullptr;
             const auto d = ld.paint.find(pj);
@@ -3054,18 +3054,18 @@ namespace sa::moddraw
         // them apart). The chain names the mesh packet by its guest address (the REF target); that address belongs to exactly
         // one loaded model. Read from the game: the vehicle model infos (table 0x7A8780, +0 vtable, +4 model key, +0x1C clump)
         // -> atomic list -> RpGeometry (+0x18 of the atomic) -> its mesh table (+0x60: count, then pointers to one record per
-        // mesh; record +0x0C the geometry, +0x20 the packet's address). The index (packet address -> model key) is made again
-        // at most every 100 ms (5 ms when an address is not found), so a model streamed in is known at its first draw. A mark
+        // mesh; record +0x0C the geometry, +0x20 the packet's address). The index (packet address -> model key) belongs to a
+        // chain's KickView: looked over on the game thread when the chain is queued, so every packet in it is known. A mark
         // then names the OWNER's slot: its own PC part, nothing (the console part) when the owner has no PC model, never
         // another car's part. SA_MODDRAW_CARID=0 / `moddraw carid off`: the first slot of the signature, as before.
         std::atomic<bool> g_carId{sa_env::defaultOn("SA_MODDRAW_CARID")};
         constexpr uint32_t kModelInfoTable = ::gtasa::wideids::kModelInfoPtrs, kMaxModelIds = 20000u;
-        struct PacketOwn
+        struct OwnIndex // never changed once made (the walk's and the processing thread read it)
         {
-            uint32_t key, geom, rec; // the model's key, the RpGeometry, the mesh record (to check the entry is still true)
+            std::unordered_map<uint32_t, uint32_t> packets; // packet address -> the key of the vehicle model it belongs to
+            std::unordered_map<uint32_t, int> idOf;         // vehicle model key -> model id
+            std::unordered_map<int, uint32_t> keyOf;        // the other way round
         };
-        std::unordered_map<uint32_t, PacketOwn> g_packetOwn; // (g_cacheMutex)
-        int64_t g_geomOwnMs = -100000;
         std::atomic<uint64_t> g_idResolved{0}, g_idNoPc{0}, g_idUnresolved{0}, g_idMismatch{0}, g_idRebuilds{0}, g_idChanged{0};
         std::atomic<uint64_t> g_idChecked{0};
         std::atomic<uint64_t> g_wrongModel{0}; // parts drawn for a car whose model is not the part's (the vehicle found by its matrix)
@@ -3078,76 +3078,239 @@ namespace sa::moddraw
             return v;
         }
         bool heapPtr(uint32_t p) { return p >= ::gtasa::addr::kGuestRamLow && p < PS2_RAM_SIZE && !(p & 3u); }
-        std::unordered_map<uint32_t, int> g_keyId; // [sa] vehicle model key -> model id (built with g_packetOwn, under g_cacheMutex)
-        void rebuildPacketOwn()
+        struct OwnMesh
         {
-            g_packetOwn.clear();
-            g_keyId.clear();
+            uint32_t packet, geom, rec; // the packet, the RpGeometry, the mesh record (to check the entry is still true)
+            bool operator==(const OwnMesh &) const = default;
+        };
+        struct OwnModel
+        {
+            uint32_t id = 0, info = 0, key = 0, clump = 0;
+            std::vector<OwnMesh> meshes;
+        };
+        std::vector<OwnModel> vehicleInfos() // every vehicle model info, its meshes not read yet
+        {
+            std::vector<OwnModel> out;
             for (uint32_t id = 0; id < kMaxModelIds; ++id)
+                if (const uint32_t info = ramU32(kModelInfoTable + 4u * id); heapPtr(info) && ramU32(info) == kVehInfoVtbl)
+                    out.push_back({id, info, 0u, 0u, {}});
+            return out;
+        }
+        void readMeshes(OwnModel &m)
+        {
+            m.key = ramU32(m.info + 4u);
+            m.clump = ramU32(m.info + 0x1Cu);
+            m.meshes.clear();
+            if (!heapPtr(m.clump) || (ramU32(m.clump) & 0xFFu) != 2u)
+                return;
+            const uint32_t head = m.clump + 8u;
+            uint32_t link = ramU32(head);
+            for (int n = 0; n < 128 && heapPtr(link) && link != head; ++n)
             {
-                const uint32_t info = ramU32(kModelInfoTable + 4u * id);
-                if (!heapPtr(info) || ramU32(info) != kVehInfoVtbl)
+                const uint32_t geom = ramU32(link - 0x40u + 0x18u);
+                link = ramU32(link);
+                if (!heapPtr(geom))
                     continue;
-                const uint32_t key = ramU32(info + 4u), clump = ramU32(info + 0x1Cu);
-                g_keyId[key] = int(id);
-                if (!heapPtr(clump) || (ramU32(clump) & 0xFFu) != 2u)
+                const uint32_t table = ramU32(geom + 0x60u);
+                if (!heapPtr(table))
                     continue;
-                const uint32_t head = clump + 8u;
-                uint32_t link = ramU32(head);
-                for (int n = 0; n < 128 && heapPtr(link) && link != head; ++n)
+                const uint32_t count = ramU32(table);
+                for (uint32_t i = 1; i <= count && i <= 64; ++i)
                 {
-                    const uint32_t geom = ramU32(link - 0x40u + 0x18u);
-                    link = ramU32(link);
-                    if (!heapPtr(geom))
-                        continue;
-                    const uint32_t table = ramU32(geom + 0x60u);
-                    if (!heapPtr(table))
-                        continue;
-                    const uint32_t count = ramU32(table);
-                    for (uint32_t i = 1; i <= count && i <= 64; ++i)
-                    {
-                        const uint32_t rec = ramU32(table + 4u * i);
-                        if (!heapPtr(rec) || ramU32(rec + 0xCu) != geom)
-                            continue;
-                        const uint32_t packet = ramU32(rec + 0x20u);
-                        if (heapPtr(packet))
-                            g_packetOwn[packet & ~0xFu] = {key, geom, rec};
-                    }
+                    const uint32_t rec = ramU32(table + 4u * i);
+                    if (heapPtr(rec) && ramU32(rec + 0xCu) == geom)
+                        m.meshes.push_back({ramU32(rec + 0x20u), geom, rec}); // (the packet may come later: at the first draw)
                 }
             }
-            g_idRebuilds.fetch_add(1, std::memory_order_relaxed);
         }
-        // [sa] the model id of the vehicle model with this key, -1 when not known (the index is made when the tag observer asks)
+        // what readMeshes found is still so; a loaded model whose clump lists other meshes meanwhile: readMeshes in turn (ownNow)
+        bool meshesCurrent(const OwnModel &m)
+        {
+            if (ramU32(m.info + 4u) != m.key || ramU32(m.info + 0x1Cu) != m.clump)
+                return false;
+            for (const OwnMesh &o : m.meshes)
+                if (ramU32(o.rec + 0xCu) != o.geom || ramU32(o.rec + 0x20u) != o.packet)
+                    return false;
+            return true;
+        }
+        std::shared_ptr<const OwnIndex> makeIndex(const std::vector<OwnModel> &models)
+        {
+            auto ix = std::make_shared<OwnIndex>();
+            for (const OwnModel &m : models)
+            {
+                ix->idOf[m.key] = int(m.id);
+                ix->keyOf[int(m.id)] = m.key;
+                for (const OwnMesh &o : m.meshes)
+                    if (heapPtr(o.packet))
+                        ix->packets[o.packet & ~0xFu] = m.key;
+            }
+            g_idRebuilds.fetch_add(1, std::memory_order_relaxed);
+            return ix;
+        }
+        // game thread: the index as of now, made again only when something in it changed
+        std::shared_ptr<const OwnIndex> ownNow()
+        {
+            static std::vector<OwnModel> models;
+            static std::shared_ptr<const OwnIndex> index;
+            static int64_t infosMs = -100000;
+            static size_t turn = 0;
+            bool changed = !index;
+            if (const int64_t now = nowMs(); now - infosMs >= 1000) // the infos themselves: made once, when the game starts
+            {
+                infosMs = now;
+                std::vector<OwnModel> infos = vehicleInfos();
+                if (!std::equal(infos.begin(), infos.end(), models.begin(), models.end(),
+                                [](const OwnModel &a, const OwnModel &b) { return a.id == b.id && a.info == b.info; }))
+                {
+                    models = std::move(infos);
+                    changed = true;
+                }
+            }
+            for (size_t i = 0; i < models.size(); ++i)
+                if (changed || !meshesCurrent(models[i]))
+                {
+                    readMeshes(models[i]);
+                    index.reset();
+                }
+            if (!models.empty()) // one model in full
+            {
+                OwnModel &m = models[++turn % models.size()];
+                const std::vector<OwnMesh> before = m.meshes;
+                readMeshes(m);
+                if (m.meshes != before)
+                    index.reset();
+            }
+            if (!index)
+                index = makeIndex(models);
+            return index;
+        }
+        // PS2X_CHAIN_ASYNC=verify: the same read from the game's structures from scratch
+        std::shared_ptr<const OwnIndex> ownFromScratch()
+        {
+            std::vector<OwnModel> models = vehicleInfos();
+            for (OwnModel &m : models)
+                readMeshes(m);
+            return makeIndex(models);
+        }
+
+        // ---- [sa] what the walk and the drawer know of the game ---------------------------------------------------------
+        // The walk runs on its own thread while the game goes on, and the drawing later still. Neither reads the game's live
+        // structures: all they need is in the chain's KickView, made on the game thread and never changed. The packets a chain refers to are the exception: the game keeps them
+        // until the chain's DMA has ended, which is when the walk has.
+        // The game fills a packet buffer while it draws and queues it when it is full or, the usual case, when the next frame
+        // begins to draw: by then that frame's simulation has moved everything. So a view holds the vehicles and the packets'
+        // owners twice: as they were when a frame had been drawn (frameDrawn, before the simulation) and as they are when the
+        // chain is queued. A car is looked for in both: the matrix it was drawn with fits one of them.
+        struct GameState
+        {
+            std::shared_ptr<const OwnIndex> own, ownCheck; // (ownCheck: verify)
+            std::shared_ptr<const vehfeat::Frame> cars;
+        };
+        struct KickView
+        {
+            uint32_t frame = 0; // CTimer's frame counter
+            std::shared_ptr<Registry> reg;
+            bool active = false; // PC models to draw: the rest is set
+            bool hide = false, world = false, peds = false, carId = false;
+            GameState drawn, queued;
+            bool rest = false; // the first chain since a frame was drawn: the rest of that frame
+            // a model's state as this chain's walk first saw it (a load may end meanwhile): one chain draws a car's parts all from
+            // the PC model or none. Only the walk uses it (verify: its two walks, one after the other)
+            mutable std::unordered_map<const Model *, int> states;
+        };
+        uint32_t guestFrame();
+        std::atomic<uint64_t> g_views{0}, g_viewNs{0}, g_viewNsMax{0}, g_viewsQueued{0};
+        bool modelsInUse(const std::shared_ptr<Registry> &reg) { return g_enabled.load(std::memory_order_relaxed) && g_ram && reg && !reg->slots.empty(); }
+        GameState gameState() // game thread
+        {
+            const int64_t from = sa_clock::nowNs();
+            GameState g;
+            g.own = ownNow();
+            g.cars = vehfeat::vehicleFrame(g_ram);
+            const uint64_t ns = uint64_t(sa_clock::nowNs() - from);
+            g_views.fetch_add(1, std::memory_order_relaxed);
+            g_viewNs.fetch_add(ns, std::memory_order_relaxed);
+            g_viewNsMax = std::max(g_viewNsMax.load(), ns);
+            static const bool check = sa_env::firstIs("PS2X_CHAIN_ASYNC", 'v');
+            if (check)
+                g.ownCheck = ownFromScratch();
+            return g;
+        }
+        struct
+        {
+            GameState state;
+            uint32_t frame = 0;
+            bool queued = true; // a chain was queued since: the frame's rest is on its way
+        } g_drawn; // game thread: the frame drawn last
+        ps2chain::KickRecord makeView() // game thread
+        {
+            auto v = std::make_shared<KickView>();
+            v->reg = current();
+            v->active = modelsInUse(v->reg);
+            v->rest = !g_drawn.queued;
+            v->frame = v->rest ? g_drawn.frame : guestFrame();
+            g_drawn.queued = true;
+            if (!v->active)
+                return v;
+            v->hide = g_hide.load(std::memory_order_relaxed);
+            v->world = g_world.load(std::memory_order_relaxed);
+            v->peds = g_peds.load(std::memory_order_relaxed);
+            v->carId = g_carId.load(std::memory_order_relaxed);
+            v->drawn = g_drawn.state;
+            v->queued = gameState();
+            static const bool one = sa_env::is1("SA_MODDRAW_ONEVIEW"); // a test of the tests: the state at the queue only
+            if (one)
+                v->drawn = GameState{};
+            return v;
+        }
+        std::unordered_map<uint32_t, ps2chain::KickRecord> g_queuedViews; // game thread: chains waiting in the DMA queue, by first tag
+        uint32_t tagKey(uint32_t firstTag) { return firstTag & PS2_RAM_MASK; }
+        ps2chain::KickRecord viewForKick(uint32_t firstTag) // game thread, ps2chain::setKickRecordSource
+        {
+            const auto it = g_queuedViews.find(tagKey(firstTag));
+            if (it == g_queuedViews.end())
+                return makeView();
+            ps2chain::KickRecord v = std::move(it->second);
+            g_queuedViews.erase(it);
+            return v;
+        }
+        const KickView *walkedView() { return static_cast<const KickView *>(ps2chain::kickRecord().get()); } // the thread that walks
+        std::shared_ptr<const KickView> g_procView; // processing thread: of the chain being processed
+
+        // the key of the vehicle model the packet at `a` belongs to; 0: not known
+        // (a model loaded into the place of another between the two states: the one whose mesh it is, `expected`, else the state
+        // the chain was most likely drawn in)
+        uint32_t ownerKeyOf(const KickView &v, uint32_t a, uint32_t expected)
+        {
+            uint32_t found = 0u;
+            for (const GameState *g : {v.rest ? &v.drawn : &v.queued, v.rest ? &v.queued : &v.drawn})
+            {
+                const OwnIndex *ix = ps2chain::referenceWalk() && g->ownCheck ? g->ownCheck.get() : g->own.get();
+                if (!ix)
+                    continue;
+                if (const auto it = ix->packets.find(a); it != ix->packets.end())
+                {
+                    if (it->second == expected)
+                        return expected;
+                    if (!found)
+                        found = it->second;
+                }
+            }
+            return found;
+        }
+        // processing thread: the model id of the vehicle model with this key, -1 when not known; the key of a model id, 0
+        const OwnIndex *procIndex() { return g_procView ? g_procView->queued.own.get() : nullptr; }
         int modelIdOfKey(uint32_t key)
         {
-            std::lock_guard<std::mutex> lock(g_cacheMutex);
-            const auto it = g_keyId.find(key);
-            return it == g_keyId.end() ? -1 : it->second;
+            const OwnIndex *ix = procIndex();
+            const auto it = ix ? ix->idOf.find(key) : decltype(ix->idOf.end()){};
+            return !ix || it == ix->idOf.end() ? -1 : it->second;
         }
-        // the key of the vehicle model the packet at `a` belongs to; 0: not known (under g_cacheMutex)
-        uint32_t ownerKeyOf(uint32_t a)
+        uint32_t keyOfModelId(int id)
         {
-            auto find = [&]() -> uint32_t {
-                const auto it = g_packetOwn.find(a);
-                if (it == g_packetOwn.end())
-                    return 0u;
-                const PacketOwn &o = it->second; // still the same record (a model freed since the index was made)
-                return ramU32(o.rec + 0xCu) == o.geom && (ramU32(o.rec + 0x20u) & ~0xFu) == a ? o.key : 0u;
-            };
-            const int64_t now = nowMs();
-            if (now - g_geomOwnMs >= 100)
-            {
-                rebuildPacketOwn();
-                g_geomOwnMs = now;
-            }
-            uint32_t k = find();
-            if (!k && (now - g_geomOwnMs >= 5 || g_packetOwn.find(a) != g_packetOwn.end()))
-            {
-                rebuildPacketOwn();
-                g_geomOwnMs = now;
-                k = find();
-            }
-            return k;
+            const OwnIndex *ix = procIndex();
+            const auto it = ix ? ix->keyOf.find(id) : decltype(ix->keyOf.end()){};
+            return !ix || it == ix->keyOf.end() ? 0u : it->second;
         }
         // [sa] HDCARS5: `moddraw idstats [clear]`: unresolved / mismatched console meshes by model, part and owner
         std::map<std::string, uint64_t> g_idStats; // (g_idStatMutex)
@@ -3180,16 +3343,13 @@ namespace sa::moddraw
         std::atomic<uint64_t> g_idResigned{0}, g_idResignNone{0}, g_idHidden{0};
         constexpr int kIdHide = -2; // identifySlot: hide the console mesh (tagObserver marks it with no slot)
         // the slot of the OWNER of the packet at `a` for the console mesh slot `slot` is; -1: the console part stays; kIdHide
-        int identifySlot(const Registry &reg, uint32_t a, int slot, bool again = false)
+        int identifySlot(const KickView &view, uint32_t a, int slot, bool again = false)
         {
+            const Registry &reg = *view.reg;
             const Slot &b = reg.slots[size_t(slot)];
             if (b.model->world || b.ped || b.model->chassisGeom < 0)
                 return slot;
-            uint32_t key;
-            {
-                std::lock_guard<std::mutex> lock(g_cacheMutex);
-                key = ownerKeyOf(a);
-            }
+            const uint32_t key = ownerKeyOf(view, a, b.model->key.load(std::memory_order_relaxed));
             static const bool idLog = sa_env::isSet("SA_MODDRAW_IDLOG");
             static std::atomic<int> idLogged{0};
             auto logFail = [&](const char *why) {
@@ -3241,7 +3401,7 @@ namespace sa::moddraw
                     out = -1;
                     return true;
                 }
-                out = identifySlot(reg, a, ns, true);
+                out = identifySlot(view, a, ns, true);
                 return true;
             };
             if (!key)
@@ -3303,13 +3463,21 @@ namespace sa::moddraw
             return best;
         }
 
+        // [sa] whether tagObserver can mark anything (else the walker leaves it out, and may run beside the game)
+        bool observerActive()
+        {
+            const KickView *view = walkedView();
+            return view && view->active;
+        }
+
         uint32_t tagObserver(uint32_t, uint32_t id, uint32_t target, uint32_t, uint32_t, uint64_t, uint32_t, bool)
         {
-            if (id != 5u || !g_enabled.load(std::memory_order_relaxed) || !g_ram)
+            if (id != 5u)
                 return 0u;
-            const std::shared_ptr<Registry> reg = current();
-            if (!reg || reg->slots.empty())
+            const KickView *const view = walkedView(); // [sa] the game's state, the switches: from there only
+            if (!view || !view->active)
                 return 0u;
+            const std::shared_ptr<Registry> &reg = view->reg;
             const uint32_t a = target & (PS2_RAM_MASK & ~0xFu);
             if (a + 32u > PS2_RAM_SIZE)
                 return 0u;
@@ -3373,16 +3541,20 @@ namespace sa::moddraw
                     g_cache[a] = e;
                 }
             }
-            if (slot >= 0 && g_carId.load(std::memory_order_relaxed))
-                slot = identifySlot(*reg, a, slot); // [sa] the owner's own part, or the console part
+            if (slot >= 0 && view->carId)
+                slot = identifySlot(*view, a, slot); // [sa] the owner's own part, or the console part
             if (slot == kIdHide) // [sa] HDCARS5 idhide: no slot = markHandler draws nothing, the console mesh is skipped
                 return ps2chain::kReplaceWithMark | ps2chain::kSkipWithMark | (reg->parity << kSlotBits) | kMaxSlots;
             if (slot < 0)
                 return 0u;
             const Slot &s = reg->slots[size_t(slot)];
-            if (s.model->world && !g_world.load(std::memory_order_relaxed))
+            if (s.model->world && !view->world)
                 return 0u; // [sa] `worldobj off` / SA_MODDRAW_WORLD=0: the console's map object (the PC one not even loaded)
-            if (s.model->state.load(std::memory_order_acquire) != 2)
+            constexpr int kConsolePed = 8; // pedFallback
+            const auto [seen, first] = view->states.try_emplace(s.model, 0);
+            if (first)
+                seen->second = s.model->state.load(std::memory_order_acquire) | (s.model->pedFallback.load(std::memory_order_relaxed) ? kConsolePed : 0);
+            if ((seen->second & ~kConsolePed) != 2)
             {
                 // the PC model is not loaded yet: the console model is drawn meanwhile (its parts hidden too, or none)
                 if (s.model->state.load(std::memory_order_relaxed) == 0)
@@ -3397,11 +3569,11 @@ namespace sa::moddraw
                 }
                 return 0u;
             }
-            if (s.hide && !g_hide.load(std::memory_order_relaxed))
+            if (s.hide && !view->hide)
                 return 0u;
             if (s.model->world)
                 g_worldMarked.fetch_add(1, std::memory_order_relaxed);
-            if (s.ped && (!g_peds.load(std::memory_order_relaxed) || s.model->pedFallback.load(std::memory_order_relaxed)))
+            if (s.ped && (!view->peds || (seen->second & kConsolePed)))
                 return 0u; // the console ped
             g_marked.fetch_add(1, std::memory_order_relaxed);
             return ps2chain::kReplaceWithMark | ps2chain::kSkipWithMark | (reg->parity << kSlotBits) | (static_cast<uint32_t>(slot) & kMaxSlots);
@@ -4097,8 +4269,7 @@ namespace sa::moddraw
             if (g_drawCar && g_drawCar->model >= 400 && !m.world && !m.ped.active)
             {
                 // [sa] car identity check: the part's model against the model of the vehicle (found by its matrix) it is drawn for
-                const uint32_t info = ramU32(kModelInfoTable + 4u * uint32_t(g_drawCar->model));
-                const uint32_t ck = info >= ::gtasa::addr::kGuestRamLow ? ramU32(info + 4u) : 0u;
+                const uint32_t ck = keyOfModelId(g_drawCar->model);
                 if (ck)
                 {
                     g_idChecked.fetch_add(1, std::memory_order_relaxed);
@@ -4432,7 +4603,7 @@ namespace sa::moddraw
                         tex = &it->second;
                 // [sa] paintjobs: the car's "remap" texture is its PC paintjob dictionary's when the car has that paintjob
                 if (car && !ld->paint.empty() && !mat.texture.empty())
-                    if (const TexRef *pt = paintTexture(*ld, g_ram, car->addr, mat.texture))
+                    if (const TexRef *pt = paintTexture(*ld, car->paintjob, mat.texture))
                         tex = pt;
                 // [sa] vehicle features: a lit lamp (emissive: its colour whatever the lighting; the "lights on" texture)
                 float lampCol[3];
@@ -4633,7 +4804,7 @@ namespace sa::moddraw
                 {
                     char cb[96];
                     std::snprintf(cb, sizeof(cb), " car=%d%s", g_drawCar ? int(g_drawCar->model) : -1,
-                                  g_drawCar && g_drawCar->model >= 400 && m.key.load() != ramU32(ramU32(kModelInfoTable + 4u * uint32_t(g_drawCar->model)) + 4u) ? " WRONGMODEL" : "");
+                                  g_drawCar && g_drawCar->model >= 400 && m.key.load() != keyOfModelId(g_drawCar->model) ? " WRONGMODEL" : "");
                     std::strncat(t, cb, sizeof(t) - std::strlen(t) - 1);
                 }
                 {
@@ -5217,17 +5388,16 @@ namespace sa::moddraw
             return f;
         }
         // the processing thread runs behind the game's: the frame counter read there is not the frame being drawn. The
-        // frame a chain belongs to is the counter when it was kicked (the queued observer, on the game thread), told at
-        // the start of its processing
+        // frame a chain belongs to is the one of its KickView (the queued observer), told at the start of its processing
         std::mutex g_chainFrameMutex;
-        std::unordered_map<const void *, uint32_t> g_chainFrame;
+        std::unordered_map<const void *, ps2chain::KickRecord> g_chainFrame;
         uint32_t gameFrame() { return g_procFrame; }
         void queuedObserver(const void *key, uint32_t)
         {
             std::lock_guard<std::mutex> lock(g_chainFrameMutex);
             if (g_chainFrame.size() > 4096u)
                 g_chainFrame.clear();
-            g_chainFrame[key] = guestFrame();
+            g_chainFrame[key] = ps2chain::kickRecord(); // [sa]
         }
         std::atomic<bool> g_recentOn{true};
         std::atomic<uint64_t> g_recentPlaced{0};
@@ -5601,7 +5771,7 @@ namespace sa::moddraw
                     for (int j = 0; j < 3; ++j)
                         wrow[j] = w[0] * cols[j][0] + w[1] * cols[j][1] + w[2] * cols[j][2];
                     wrow[3] = w[0] * Ci.pos[0] + w[1] * Ci.pos[1] + w[2] * Ci.pos[2] + w[3];
-                    g_car.hasState = vehfeat::carFor(g_ram, wrow, g_car.state, g_carModelCheck ? modelIdOfKey(m->key.load(std::memory_order_relaxed)) : -1);
+                    g_car.hasState = vehfeat::carFor(g_procView ? g_procView->drawn.cars.get() : nullptr, g_procView ? g_procView->queued.cars.get() : nullptr, wrow, g_car.state, g_carModelCheck ? modelIdOfKey(m->key.load(std::memory_order_relaxed)) : -1);
                 }
                 g_drawCar = g_car.hasState ? &g_car.state : nullptr;
                 if (g_car.hasState)
@@ -5815,10 +5985,12 @@ namespace sa::moddraw
 
         uint32_t markHandler(PS2Memory &mem, uint32_t imm, const uint8_t *, uint32_t)
         {
-            std::shared_ptr<Registry> reg;
+            const uint32_t parity = (imm >> kSlotBits) & 1u;
+            std::shared_ptr<Registry> reg = g_procView ? g_procView->reg : nullptr; // [sa] the one this chain was marked with
+            if (!reg || (reg->parity & 1u) != parity)
             {
                 std::lock_guard<std::mutex> lock(g_regsMutex);
-                reg = g_regs[(imm >> kSlotBits) & 1u];
+                reg = g_regs[parity];
             }
             const uint32_t slot = imm & kMaxSlots;
             if (!reg || slot >= reg->slots.size())
@@ -5989,7 +6161,11 @@ namespace sa::moddraw
                 found = it != g_chainFrame.end();
                 if (it != g_chainFrame.end())
                 {
-                    g_procFrame = it->second;
+                    if (const auto view = std::static_pointer_cast<const KickView>(it->second)) // [sa]
+                    {
+                        g_procFrame = view->frame;
+                        g_procView = view;
+                    }
                     g_chainFrame.erase(it);
                 }
             }
@@ -6027,6 +6203,28 @@ namespace sa::moddraw
                     requestRebuild();
                 }
             }
+        }
+    }
+
+    void frameDrawn()
+    {
+        if (!g_installed)
+            return;
+        g_drawn.state = modelsInUse(current()) ? gameState() : GameState{};
+        g_drawn.frame = guestFrame();
+        g_drawn.queued = false;
+    }
+
+    void chainQueued(uint32_t firstTag)
+    {
+        if (!g_installed)
+            return;
+        if (g_queuedViews.size() > 64u) // (never: the queue's chains are kicked)
+            g_queuedViews.clear();
+        if (const auto [it, added] = g_queuedViews.try_emplace(tagKey(firstTag)); added)
+        {
+            it->second = makeView();
+            g_viewsQueued.fetch_add(1, std::memory_order_relaxed);
         }
     }
 
@@ -6252,7 +6450,10 @@ namespace sa::moddraw
         ps2chain::setMarkHandler(&markHandler);
         ps2chain::setDirectHandler(&directHandler); // [sa] part audit: display frames
         ps2chain::addChainObservers(&queuedObserver, &processingObserver);
-        ps2chain::setAsyncWithObserver(true);    // the observer only reads guest memory and its own cache
+        ps2chain::setObserverActive(&observerActive);
+        ps2chain::setKickRecordSource(&viewForKick);
+        ps2chain::setAsyncWithObserver(true);    // tagObserver reads the game's state in the chain's KickView only
+        g_installed = true;
         ps2chain::setChainImagesWithObserver(true); // never inside a marked packet (the walker's rule)
         // moddraw [on|off|colours|models|env on|off|F|hide on|off|trace N]
         ps2control::addCommand("moddraw", [](const std::string &args, ps2control::Reply reply) {
@@ -6699,6 +6900,9 @@ namespace sa::moddraw
                               ull(g_idResigned), ull(g_idResignNone), g_idHide ? "on" : "off",
                               ull(g_idHidden));
                 out += ib; // [sa] HDCARS5
+                std::snprintf(ib, sizeof(ib), " kick_views=%llu (%llu at the queue) view_us=%.1f view_us_max=%.1f", ull(g_views), ull(g_viewsQueued),
+                              g_views ? double(g_viewNs) / 1000.0 / double(g_views) : 0.0, double(g_viewNsMax) / 1000.0);
+                out += ib;
                 std::snprintf(ib, sizeof(ib), " cachedata=%s cache_data_miss=%llu", g_cacheData ? "on" : "off", ull(g_cacheDataMiss));
                 out += ib; // [sa] BOATLAND
                 std::snprintf(ib, sizeof(ib), " paintmem=%s paint_missing=%llu paint_filled=%llu", g_paintMem ? "on" : "off",

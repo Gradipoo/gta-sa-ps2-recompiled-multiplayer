@@ -2180,6 +2180,13 @@ Every 10 minutes	A cada 10 minutos
 Every 15 minutes	A cada 15 minutos
 Autosave after a mission	Salvar após uma missão
 Also saves after each mission you finish.	Também salva depois de cada missão concluída.
+Save before a mission	Salvar antes de uma missão
+Mission failed	Missão fracassada
+Go back to before it and try again?	Voltar para antes dela e tentar de novo?
+Try again	Tentar de novo
+No	Não
+Saves when you come near a mission letter on the map. If the mission fails, you can go back and try again. Only the newest is kept.	Salva quando você chega perto de uma letra de missão no mapa. Se a missão falhar, você pode voltar e tentar de novo. Só o mais novo é mantido.
+Press again to go back to before the mission. What you did since is lost.	Aperte de novo para voltar para antes da missão. O que você fez desde então se perde.
 Quick save	Save rápido
 Saves where you stand, beside your own saves.	Salva onde você está, ao lado dos seus saves.
 Quick load	Carregar rápido
@@ -2198,4 +2205,5 @@ No quick save or autosave yet	Ainda não há save rápido nem automático
 Your own saves are in the pause menu, as always.	Seus saves estão no menu de pausa, como sempre.
 Save where you stand, load a quick save or an autosave, and choose when the game saves by itself.	Salve onde você está, carregue um save rápido ou automático e escolha quando o jogo salva sozinho.
 Before the mission	Antes da missão
-To try the mission again: menu, Saves, Before the mission.	Para tentar a missão de novo: menu, Saves, Antes da missão.
+Flying: Arrow down goes up, Arrow up goes down.	Voo: seta para baixo sobe, seta para cima desce.
+Helicopter: Arrow up tilts it forward, Arrow down back.	Helicóptero: seta para cima inclina para a frente, seta para baixo para trás.

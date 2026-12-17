@@ -115,6 +115,10 @@ namespace gtasa::keymap
         fixed(in, platform::KEY_ESCAPE, Owner::Menu, "Pause menu (Start)");
         for (int k : {platform::KEY_UP, platform::KEY_DOWN, platform::KEY_LEFT, platform::KEY_RIGHT})
             fixed(in, k, Owner::Game, "D-pad (gang commands, radio, menus)");
+        for (int k : {platform::KEY_UP, platform::KEY_KP_8})
+            fixed(in, k, Owner::Game, "Flying: nose down (helicopter: forward); bike: lean forward");
+        for (int k : {platform::KEY_DOWN, platform::KEY_KP_2})
+            fixed(in, k, Owner::Game, "Flying: nose up (helicopter: back); bike: lean back (wheelie)");
         fixed(in, platform::KEY_ENTER, Owner::Game, "Select in menus (Alt + Enter: full screen)");
         fixed(in, platform::KEY_BACKSPACE, Owner::Game, "Back in menus");
         fixed(in, platform::KEY_LEFT_CONTROL, Owner::Game, "Fire / attack (the same as the Fire key)");

@@ -479,6 +479,8 @@ def configure(simulator, generated, bundle):
     import table_layout
     tables = os.path.dirname(generated)
     defines.update(table_layout.cmake_table_defines(tree, tables))
+    import fast_functions
+    fast_functions.make_fast(tables)
     log = os.path.join(OUT, os.path.basename(tree) + "-configure.log")
     tools = programs()
     defines["CMAKE_MAKE_PROGRAM"] = tools["ninja"]

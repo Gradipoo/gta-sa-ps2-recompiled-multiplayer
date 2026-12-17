@@ -793,8 +793,13 @@ namespace rhi
                 size = std::min(size, b.desc().size);
                 if (b.desc().dynamic)
                 {
-                    std::memcpy(b.shadow.data(), data, size);
-                    placeBuffer(b, size);
+                    if (b.desc().everyFrame) // [sa] straight into the frame's memory
+                        placeBytes(b, data, size, std::max<size_t>(size, 4u));
+                    else
+                    {
+                        std::memcpy(b.shadow.data(), data, size);
+                        placeBuffer(b, size);
+                    }
                     m_uploadBytes += size;
                     markBufferRebind(&b);
                     return;
@@ -2353,16 +2358,21 @@ namespace rhi
                 return static_cast<uint8_t *>([c.buffer contents]);
             }
 
-            void placeBuffer(MtlBuffer &b, size_t size)
+            void placeBytes(MtlBuffer &b, const void *data, size_t size, size_t room)
             {
                 id<MTLBuffer> buf;
                 size_t offset;
-                // constant buffers whole (the shader may read past what was written), others what was written
-                const size_t bytes = b.desc().usage == BufferUsage::Constant ? b.shadow.size() : std::max<size_t>(size, 4u);
-                std::memcpy(ringAlloc(bytes, buf, offset), b.shadow.data(), std::min(bytes, b.shadow.size()));
+                std::memcpy(ringAlloc(room, buf, offset), data, size);
                 b.placed = buf;
                 b.placedOffset = offset;
                 b.placedFrame = m_frameSerial;
+            }
+
+            void placeBuffer(MtlBuffer &b, size_t size)
+            {
+                // constant buffers whole (the shader may read past what was written), others what was written
+                const size_t bytes = b.desc().usage == BufferUsage::Constant ? b.shadow.size() : std::max<size_t>(size, 4u);
+                placeBytes(b, b.shadow.data(), std::min(bytes, b.shadow.size()), bytes);
             }
 
             void resolveBuffer(MtlBuffer &b, __strong id<MTLBuffer> &buf, size_t &offset)

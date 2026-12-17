@@ -331,7 +331,7 @@ void ps2AudioInit()
 
 double ps2AudioProducedAheadMs()
 {
-    const uint64_t pushed = g_producedTotal.load(std::memory_order_relaxed);
+    const uint64_t pushed = g_producedTotal.load(std::memory_order_acquire); // [sa] with it g_firstPush: the IOP thread asks
     if (!pushed)
         return 0.0;
     const double wallMs = std::chrono::duration<double, std::milli>(ps2x::hostNow() - g_firstPush).count();
@@ -342,7 +342,7 @@ void ps2AudioPush(const int16_t *stereo, uint32_t frames)
 {
     if (!g_producedTotal.load(std::memory_order_relaxed))
         g_firstPush = ps2x::hostNow();
-    g_producedTotal.fetch_add(frames, std::memory_order_relaxed);
+    g_producedTotal.fetch_add(frames, std::memory_order_release);
     static const char *dumpPath = std::getenv("PS2X_AUDIO_DUMP");
     {
         std::lock_guard<std::mutex> dl(g_dumpMutex); // [sa] was unguarded: a control command starts / stops the dump too

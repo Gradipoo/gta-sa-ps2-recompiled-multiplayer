@@ -39,6 +39,34 @@
 //   only after a long frame happened to pass 0.1 (M4 0.75 m/s at 60). Corrected: while the stick asks for movement
 //   (its target is past 0.1 and the command is still rising toward it), the reset keeps the command, so it reaches 0.1
 //   after the same 29 ms of game time as at 30 fps and the walk speed is the 30 fps one. SA_TIMING_PHYS_AIMWALK=0: off.
+// - Burnout (gas and brake held at a standstill: the car's +0x8C6, a bike's +0x7F8; the schools' "The 360"): the rear
+//   slides freely, a turn force with the steering turns the vehicle and the front wheels hold it. Three parts ran per
+//   FRAME: the car's turn force (0x15CCC0, call at 0x15CEB4; the bike's has the step in it), the wheels' grip below
+//   its limit, which takes contact speed / wheels out per frame (0x169010 cars, 0x169940 bikes), and the turn speed's
+//   damping, x 0.99 per frame (0x24DD30, every physical). Above 30 fps the car's push grew past what the front wheels
+//   hold (their limit follows the step): it slid forward, and at 0.01 speed units (0.5 m/s) the game ends the burnout
+//   (gas - brake = 0) until the car has slowed down again: it turned in bursts. The bike's push was right but the other
+//   two held it back more often, so it turned slowly. Corrected, only in a burnout: the car's turn force x step /
+//   kRefStep, the wheels see the contact speed (and the two speeds it is compared with) x step / kRefStep, the damping
+//   is 0.99 per kRefStep. Turning speed at 30 / 62 / 91 / 125 / 250 fps in deg/s: car 411 61 / 45 / 75 / 112 / 175 with
+//   the burnout cut 11 to 18 times in 8 s, now 61 / 59 / 58 / 58 / 57 without a cut; bike 581 77 / 52 / 39 / 30 / 15,
+//   now 77 / 73 / 71 / 70 / 69. SA_TIMING_PHYS_BURNOUT=0: off.
+// - A car that starts (script commands 02E3 GET_CAR_SPEED and 01C1 IS_CAR_STOPPED): the schools' lessons begin counting
+//   when the player's vehicle is faster than 0.1 m/s with the gas held, and "The 180" and others end when it is stopped
+//   in a later frame. "Stopped" is up to 0.01 speed units = 0.5 m/s (0x30B1F0). At 30 fps the first frame's push is past
+//   both; at small steps the speed is between the two for some frames and the lesson ended at once with 0 %. Corrected:
+//   the speed of the player's vehicle reads as 0 until it is past the "stopped" limit by half (a longer frame after a
+//   short one raises that limit). In the disc's script no other read of a player's vehicle compares with a value that
+//   low. "The 180" by car at cap 120 ended after 10 ms at 0.15 m/s; now it starts at 0.78 (30 fps: 0.50) and goes on.
+//   SA_TIMING_PHYS_CARSTART=0: off.
+// - Planes (the toys of Zero's missions too): the same x 0.99 a FRAME of the turn speed (0x24DD30). In the air
+//   little else slows a nose going up or down, so at 120 fps the arrow keys / the stick pitched less and the nose came to
+//   rest sooner. Corrected: 0.99 per kRefStep. The RC Baron, pitch key held for 1 s, 3 s after the press
+//   (30 / 60 / 120 fps): 76 / 68 / 55 degrees before, 76 / 78 / 78 now;
+//   a full-size Stuntplane still noses up about a sixth further at 120 fps (it was a quarter less).
+// - Lift of planes and helicopters (CVehicle::FlyingControl 0x16C9F0): it follows the fall speed it sees, and that is the speed right after the frame's
+//   gravity (0.008 x step), so a helicopter nobody steers sinks by that much less at 30 fps: 0.1 m/s, 0.5 at 60, 0.6 at 120.
+//   Corrected: it sees the fall speed a 30 fps frame's gravity would have left. SA_TIMING_PHYS_FLY=0: both off.
 // SA_TIMING_PHYS=0: all off.
 #include "game/sa_timing.h"
 #include "game/sa_addr.h" // game addresses (SLUS_209.46)
@@ -47,6 +75,7 @@
 
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
+#include "runtime/ee_scheduler.h"
 #include "runtime/ps2_memory.h"
 
 #include <algorithm>
@@ -74,9 +103,11 @@ namespace gtasa::timing
         uint8_t *g_ram = nullptr;
         PS2Runtime::RecompiledFunction g_origDrive = nullptr, g_origMoveForce = nullptr, g_origPowf = nullptr, g_origTurnForce = nullptr;
         PS2Runtime::RecompiledFunction g_origGunMoveCmd = nullptr, g_origGunMoveAnim = nullptr;
-        bool g_drive = true, g_jump = true, g_clamp = true, g_boat = true, g_reverse = true, g_aimWalk = true;
+        PS2Runtime::RecompiledFunction g_origCarWheel = nullptr, g_origBikeWheel = nullptr, g_origAirResistance = nullptr, g_origStoreParams = nullptr, g_origFlying = nullptr;
+        bool g_drive = true, g_jump = true, g_clamp = true, g_boat = true, g_reverse = true, g_aimWalk = true, g_burnout = true, g_carStart = true, g_fly = true;
         uint32_t g_reverseCount = 0; // frames reverseFromStop scaled (diagnostics: `timing phys`)
         uint32_t g_aimWalkKept = 0;  // move commands aimWalkAnim kept (diagnostics: `timing phys`)
+        uint32_t g_burnoutWheels = 0, g_carStartHeld = 0; // wheel steps scaled, speeds read as 0 (diagnostics: `timing phys`)
 
         // [sa] bugs3: sa_guest::inRam (was `a >= kGuestRamLow && a + 4 <= PS2_RAM_SIZE`, which wraps for a >= 0xFFFFFFFC)
         float rdF(uint32_t a) { return sa_guest::load<float>(g_ram, a, sa_guest::inRam(a, 4)); }
@@ -290,22 +321,142 @@ namespace gtasa::timing
             g_origPowf(rdram, ctx, runtime);
         }
 
-        // ApplyTurnForce: 0x171840's force scaled with max(step, 0.5)
+        // a guest vector times k for one call, put back after it
+        struct ScaledVector
+        {
+            uint32_t at;
+            float v[3];
+            ScaledVector(uint32_t guest, float k) : at(guest & PS2_RAM_MASK)
+            {
+                for (int i = 0; i < 3; ++i)
+                {
+                    v[i] = rdF(at + 4u * i);
+                    wrF(at + 4u * i, v[i] * k);
+                }
+            }
+            ~ScaledVector()
+            {
+                for (int i = 0; i < 3; ++i)
+                    wrF(at + 4u * i, v[i]);
+            }
+            ScaledVector(const ScaledVector &) = delete;
+            ScaledVector &operator=(const ScaledVector &) = delete;
+        };
+
+        // ApplyTurnForce: 0x171840's force scaled with max(step, 0.5); a car's burnout turn, which has no step in it
         PS2_GUEST_CC void turnForce(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const float s = step();
-            if (!g_clamp || GPR_U32(ctx, 31) != addr::kTurnForceRa || !(s > 0.0f) || s >= kFloor)
+            const uint32_t ra = GPR_U32(ctx, 31);
+            float k = 1.0f;
+            if (g_clamp && ra == addr::kTurnForceRa && s > 0.0f && s < kFloor)
+                k = s / kFloor;
+            else if (g_burnout && ra == addr::kCarBurnoutTurnRa && s > 0.0f && s < kRefStep * 0.999f)
+                k = s / kRefStep;
+            if (k == 1.0f)
                 return g_origTurnForce(rdram, ctx, runtime);
-            const uint32_t force = GPR_U32(ctx, 5) & PS2_RAM_MASK;
-            float v[3];
-            for (int i = 0; i < 3; ++i)
-            {
-                v[i] = rdF(force + 4u * i);
-                wrF(force + 4u * i, v[i] * s / kFloor);
-            }
+            const ScaledVector force(GPR_U32(ctx, 5), k);
             g_origTurnForce(rdram, ctx, runtime);
-            for (int i = 0; i < 3; ++i)
-                wrF(force + 4u * i, v[i]);
+        }
+
+        // 0x169010 / 0x169940 (vehicle, forward, right, contact speed *, ...): one wheel's grip; a burnout's contact speed
+        // is scaled to the step (see the top of the file)
+        constexpr uint32_t kCarBurnout = 0x8C6u, kBikeBurnout = 0x7F8u; // u16: gas and brake at a standstill this frame
+        bool burnoutAt(uint32_t vehicle, uint32_t flag, float s)
+        {
+            return g_burnout && s > 0.0f && s < kRefStep * 0.999f && sa_guest::inRam(vehicle, flag + 2u) &&
+                   (g_ram[vehicle + flag] | g_ram[vehicle + flag + 1u]) != 0u;
+        }
+        void burnoutWheel(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, PS2Runtime::RecompiledFunction orig, uint32_t flag)
+        {
+            const float s = step();
+            if (!burnoutAt(GPR_U32(ctx, 4) & PS2_RAM_MASK, flag, s))
+                return orig(rdram, ctx, runtime);
+            ++g_burnoutWheels;
+            // the two speeds the grip compares the contact speed with are scaled the same for the call: a locked wheel
+            // counts as sliding (less grip in the next frame) at the speed it does at 30 fps
+            const float k = s / kRefStep, locked = rdF(addr::kWheelLockedSpeed), slip = rdF(addr::kWheelSlipSpeed);
+            wrF(addr::kWheelLockedSpeed, locked * k);
+            wrF(addr::kWheelSlipSpeed, slip * k);
+            {
+                const ScaledVector contactSpeed(GPR_U32(ctx, 7), k);
+                orig(rdram, ctx, runtime);
+            }
+            wrF(addr::kWheelLockedSpeed, locked);
+            wrF(addr::kWheelSlipSpeed, slip);
+        }
+        // 0x24DD30 (physical): its turn speed x 0.99 per call becomes 0.99 per 30 fps frame for a vehicle in a burnout and a plane
+        // (a helicopter's nose and roll come out alike without it: with it they swing a fifth further at 120 fps than at 30). +0x36 & 7: entity type, 2 = vehicle; +0x5D0: vehicle type, 0 car, 3 helicopter, 4 plane, 9 bike; +0x50: turn speed
+        // (things that are not vehicles and have much air resistance take the function's other branch, with the step in it)
+        PS2_GUEST_CC void airResistance(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            constexpr uint32_t kEntType = 0x36u, kVehType = 0x5D0u, kTurnSpeed = 0x50u;
+            constexpr float kTurnKeep = 0.99f;
+            const uint32_t v = GPR_U32(ctx, 4) & PS2_RAM_MASK;
+            g_origAirResistance(rdram, ctx, runtime);
+            if (!sa_guest::inRam(v, kVehType + 4u) || (rdram[v + kEntType] & 7u) != 2u)
+                return;
+            const uint32_t type = rdram[v + kVehType];
+            const float s = step();
+            const bool flies = g_fly && type == 4u && s > 0.0f && s < kRefStep * 0.999f;
+            if (!flies && ((type != 0u && type != 9u) || !burnoutAt(v, type == 9u ? kBikeBurnout : kCarBurnout, s)))
+                return;
+            const float k = std::pow(kTurnKeep, s / kRefStep - 1.0f);
+            for (uint32_t i = 0; i < 3u; ++i)
+                wrF(v + kTurnSpeed + 4u * i, rdF(v + kTurnSpeed + 4u * i) * k);
+        }
+        // 0x16C9F0 (vehicle, kind of flight): the fall speed (+0x4C) as a 30 fps frame's gravity leaves it, for the call
+        PS2_GUEST_CC void flyingControl(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            constexpr uint32_t kFallSpeed = 0x4Cu;
+            const uint32_t v = GPR_U32(ctx, 4) & PS2_RAM_MASK;
+            const float s = step();
+            if (!g_fly || !(s > 0.0f) || s >= kRefStep * 0.999f || !sa_guest::inRam(v, kFallSpeed + 4u))
+                return g_origFlying(rdram, ctx, runtime);
+            // put back on every way out; no checkpoint in between (it would leave the call half done)
+            struct Seen
+            {
+                EeScheduler &scheduler;
+                uint32_t at;
+                float less;
+                ~Seen()
+                {
+                    wrF(at, rdF(at) + less);
+                    scheduler.resumeCheckpoints();
+                }
+            } seen{runtime->eeScheduler(), v + kFallSpeed, kGravity * (kRefStep - s)};
+            seen.scheduler.deferCheckpoints();
+            wrF(seen.at, rdF(seen.at) - seen.less);
+            g_origFlying(rdram, ctx, runtime);
+        }
+        PS2_GUEST_CC void carWheel(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            burnoutWheel(rdram, ctx, runtime, g_origCarWheel, kCarBurnout);
+        }
+        PS2_GUEST_CC void bikeWheel(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            burnoutWheel(rdram, ctx, runtime, g_origBikeWheel, kBikeBurnout);
+        }
+
+        // StoreParameters from GET_CAR_SPEED ($s1 = the vehicle, the value in ScriptParams[0]): see the top of the file.
+        // +0xD4: the distance moved in the last frame (0x30B1F0 compares it with 0.01 x step); +0x36 >> 3: the status,
+        // 0 = driven by the player
+        constexpr uint32_t kVehMoved = 0xD4u, kVehStatus = 0x36u;
+        constexpr float kStoppedSpeed = 0.01f, kStartMargin = 1.5f;
+        PS2_GUEST_CC void storeParams(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (GPR_U32(ctx, 31) == addr::kCarSpeedStoreRa && g_carStart)
+            {
+                const uint32_t vehicle = GPR_U32(ctx, 17) & PS2_RAM_MASK;
+                const float s = step();
+                if (s > 0.0f && s < kRefStep * 0.999f && sa_guest::inRam(vehicle, kVehMoved + 4u) &&
+                    (rdram[vehicle + kVehStatus] >> 3) == 0u && rdF(vehicle + kVehMoved) <= kStoppedSpeed * kStartMargin * s)
+                {
+                    wrF(addr::byfile::cleo_arity::kParams, 0.0f);
+                    ++g_carStartHeld;
+                }
+            }
+            g_origStoreParams(rdram, ctx, runtime);
         }
 
         // Moving while aiming (see the top of the file). The use-gun task: +0x0A move command set this frame (byte),
@@ -385,12 +536,19 @@ namespace gtasa::timing
                 g_reverse = on != 0;
             else if (!std::strcmp(name, "aimwalk"))
                 g_aimWalk = on != 0;
+            else if (!std::strcmp(name, "burnout"))
+                g_burnout = on != 0;
+            else if (!std::strcmp(name, "carstart"))
+                g_carStart = on != 0;
+            else if (!std::strcmp(name, "fly"))
+                g_fly = on != 0;
             else if (!std::strcmp(name, "all"))
-                g_drive = g_jump = g_clamp = g_boat = g_reverse = g_aimWalk = on != 0;
+                g_drive = g_jump = g_clamp = g_boat = g_reverse = g_aimWalk = g_burnout = g_carStart = g_fly = on != 0;
         }
-        char buf[200];
-        std::snprintf(buf, sizeof buf, "ok drive=%d jump=%d clamp=%d boat=%d reverse=%d reversed=%u aimwalk=%d kept=%u", g_drive ? 1 : 0,
-                      g_jump ? 1 : 0, g_clamp ? 1 : 0, g_boat ? 1 : 0, g_reverse ? 1 : 0, g_reverseCount, g_aimWalk ? 1 : 0, g_aimWalkKept);
+        char buf[280];
+        std::snprintf(buf, sizeof buf, "ok drive=%d jump=%d clamp=%d boat=%d reverse=%d reversed=%u aimwalk=%d kept=%u burnout=%d wheels=%u carstart=%d held=%u fly=%d", g_drive ? 1 : 0,
+                      g_jump ? 1 : 0, g_clamp ? 1 : 0, g_boat ? 1 : 0, g_reverse ? 1 : 0, g_reverseCount, g_aimWalk ? 1 : 0, g_aimWalkKept,
+                      g_burnout ? 1 : 0, g_burnoutWheels, g_carStart ? 1 : 0, g_carStartHeld, g_fly ? 1 : 0);
         return buf;
     }
 
@@ -408,6 +566,14 @@ namespace gtasa::timing
         g_boat = !sa_env::off("SA_TIMING_PHYS_BOAT");
         g_reverse = !sa_env::off("SA_TIMING_PHYS_REVERSE");
         g_aimWalk = sa_env::defaultOn("SA_TIMING_PHYS_AIMWALK");
+        g_burnout = sa_env::defaultOn("SA_TIMING_PHYS_BURNOUT");
+        g_carStart = sa_env::defaultOn("SA_TIMING_PHYS_CARSTART");
+        g_fly = sa_env::defaultOn("SA_TIMING_PHYS_FLY");
+        hookIfFound(runtime, addr::kFnWheelForces, g_origCarWheel, &carWheel);
+        hookIfFound(runtime, addr::kFnBikeWheelForces, g_origBikeWheel, &bikeWheel);
+        hookIfFound(runtime, addr::kFnAirResistance, g_origAirResistance, &airResistance);
+        hookIfFound(runtime, addr::kFnFlyingControl, g_origFlying, &flyingControl);
+        hookIfFound(runtime, addr::byfile::cleo_arity::kStore, g_origStoreParams, &storeParams);
         hookIfFound(runtime, addr::kFnPowf, g_origPowf, &powf);
         hookIfFound(runtime, addr::kFnApplyTurnForce, g_origTurnForce, &turnForce);
         hookIfFound(runtime, addr::kFnDriveAccel, g_origDrive, &driveAccel);
@@ -417,9 +583,10 @@ namespace gtasa::timing
             hookIfFound(runtime, addr::kFnGunSetMoveAnim, g_origGunMoveAnim, &aimWalkAnim);
         if (!g_origGunMoveAnim)
             g_aimWalk = false;
-        std::fprintf(stderr, "[timing] frame-rate physics fixes below the 30 fps step: drive inertia %s, jump %s, step clamps %s, boat lift %s, bike reverse %s, aim-walk start %s\n",
+        std::fprintf(stderr, "[timing] frame-rate physics fixes below the 30 fps step: drive inertia %s, jump %s, step clamps %s, boat lift %s, bike reverse %s, aim-walk start %s, burnout %s, car start %s, flying %s\n",
                      g_drive && g_origDrive ? "on" : "off", g_jump && g_origMoveForce ? "on" : "off",
                      g_clamp && g_origPowf && g_origTurnForce ? "on" : "off", g_boat && g_origMoveForce ? "on" : "off",
-                     g_reverse && g_origDrive ? "on" : "off", g_aimWalk ? "on" : "off");
+                     g_reverse && g_origDrive ? "on" : "off", g_aimWalk ? "on" : "off",
+                     g_burnout && g_origCarWheel && g_origBikeWheel && g_origAirResistance && g_origTurnForce ? "on" : "off", g_carStart && g_origStoreParams ? "on" : "off", g_fly && g_origAirResistance && g_origFlying ? "on" : "off");
     }
 }

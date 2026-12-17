@@ -21,7 +21,7 @@
         constexpr int kPlSpriteWaypoint = 41;
         // script commands
         constexpr uint16_t kOpAlterWanted = 0x010D, kOpClearWanted = 0x0110, kOpSetMaxWanted = 0x01F0, kOpGetMaxWanted = 0x050F;
-        constexpr uint16_t kOpWarpIntoCar = 0x036A, kOpWarpAsPassenger = 0x0430, kOpWarpFromCar = 0x0362;
+        constexpr uint16_t kOpWarpIntoCar = 0x036A, kOpWarpAsPassenger = 0x0430; // kOpWarpFromCar: sa_trainer.cpp
         constexpr uint16_t kOpGroundZ = 0x02CE; // kOpClearTasksNow: sa_trainer.cpp
 
         struct PlayerOpts

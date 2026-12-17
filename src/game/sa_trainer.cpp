@@ -50,6 +50,7 @@
 #include "util/settings_rows.h"
 #include "ui/achievements_page.h" // [sa] F5 > Achievements opens the page
 #include "ui/multiplayer_page.h" // [sa] F5 > Multiplayer opens the page
+#include "ui/saves_page.h" // [sa] F5 > Saves opens the page
 #include "ui/help_card.h"  // [sa] the help line's "more" and the help card (shared with F2)
 #include "ui/key_repeat.h" // the trainer menu's key tracker (sa_trainer_menu.inc)
 #include "ui/overlay_exit.h"
@@ -985,7 +986,9 @@ namespace gtasa::trainer
             h.probeBusy = true;
             const uint32_t seq = h.seq;
             const float x = h.x, y = h.y, z = h.z;
-            const bool queued = script::call(kOpTpGroundZ, {script::Arg::real(x), script::Arg::real(y), script::Arg::real(z + 3.0f), script::Arg::out()},
+            // inside a building 3 m up is the floor above: CJ came back on top of the room (Johnson house)
+            const float from = z + (rdu(addr::kCurrArea) ? 0.5f : 3.0f);
+            const bool queued = script::call(kOpTpGroundZ, {script::Arg::real(x), script::Arg::real(y), script::Arg::real(from), script::Arg::out()},
                                              [seq, x, y, z](const script::Result &r) {
                 TpHold &hh = g_tpHold;
                 if (!hh.active || hh.seq != seq)
@@ -1157,6 +1160,7 @@ namespace gtasa::trainer
         }
         uint32_t plPedHandle(uint32_t ped); // sa_trainer_player.inc
         constexpr uint16_t kOpClearTasksNow = 0x0792; // CLEAR_CHAR_TASKS_IMMEDIATELY
+        constexpr uint16_t kOpWarpFromCar = 0x0362; // WARP_CHAR_FROM_CAR_TO_COORD
         void spawnVehicleSteps(int model, ps2control::Reply reply, bool drive);
 
         // [sa] drive = true: afterwards the player is warped into the driver's seat (the game's own CTaskSimpleCarSetPedInAsDriver::ProcessPed
@@ -2009,6 +2013,7 @@ namespace gtasa::trainer
         g_installed = true;
         plInit();
         g_driveIn = settings::state("trainer.drive_in") != "0"; // a missing key means on
+        questInstall(runtime); // [sa] Experimental > Missions
         if (!sa_hook::tryReplace(runtime, addr::kFnFrontendAudioEvent, &frontendHook, g_origFrontend))
             std::fprintf(stderr, "[sa-trainer] cannot hook the frontend audio event; trainer beep off\n");
         sa_hook::tryReplace(runtime, addr::kFnFrontendAudioThunk, &frontendThunkHook, g_origFrontendThunk);
@@ -2431,6 +2436,7 @@ namespace gtasa::trainer
     }
 
     bool guestAvailable() { return g_installed; }
+    uint32_t heldOnMission() { return quest::g_heldOnMission.load(std::memory_order_relaxed); }
     void addFrameCallback(std::function<void()> fn) { g_frameCallbacks.push_back(std::move(fn)); }
     void showToast(const std::string &text) { toast(text, true); }
     void showToast(const std::string &text, float seconds) { toast(text, true, seconds); }
@@ -2508,7 +2514,7 @@ namespace gtasa::trainer
         menuFrame(toggle || ins);
     }
 
-    void notify(const std::string &text) { toast(text); }
+    void notify(const std::string &text, float seconds) { toast(text, false, seconds > 0.0f ? seconds : kToastSeconds); }
 
     bool openTab(const std::string &tab)
     {

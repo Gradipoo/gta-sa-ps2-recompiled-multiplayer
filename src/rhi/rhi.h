@@ -53,6 +53,7 @@ namespace rhi
     public:
         virtual ~Texture() = default;
         const TextureDesc &desc() const { return m_desc; }
+        uint8_t minAlpha = 0; // [sa] no texel's alpha is below it, as far as its maker knows (0: not looked at)
 
     protected:
         TextureDesc m_desc;
@@ -83,6 +84,7 @@ namespace rhi
         BufferUsage usage = BufferUsage::Vertex;
         bool dynamic = true; // rewritten by the CPU (whole buffer per update)
         const char *name = nullptr;
+        bool everyFrame = false; // [sa] vertices / indices written in every frame that draws them: no copy is kept for later frames
     };
 
     class Buffer
@@ -90,6 +92,7 @@ namespace rhi
     public:
         virtual ~Buffer() = default;
         const BufferDesc &desc() const { return m_desc; }
+        uint8_t minAlpha = 0; // [sa] a mesh: no vertex colour's alpha is below it (0: not looked at)
 
     protected:
         BufferDesc m_desc;
@@ -303,6 +306,9 @@ namespace rhi
     // where it is built (Windows), else Vulkan; software renderers left out. Empty when none can be listed.
     std::vector<Gpu> listGpus();
 
+    // [sa] Direct3D 11: a pass's draws handed over together (PS2X_D3D11_BATCH). Live, from the next frame on: -1 as started, 0, 1
+    inline std::atomic<int> d3dBatching{-1};
+
     struct DeviceDesc
     {
         Backend backend = defaultBackend();
@@ -341,6 +347,8 @@ namespace rhi
         // [sa] the card's own memory in bytes; 0 where the GPU shares the computer's memory (phones, Apple, integrated graphics)
         // or the backend cannot say. src/game/sa_texmod.cpp limits texture packs by it
         virtual uint64_t ownMemoryBytes() const { return 0; }
+        // [sa] the GPU sits in the processor and shares its power
+        virtual bool sharesProcessor() const { return ownMemoryBytes() == 0u; }
 
         // ---- resources --------------------------------------------------------------------------------------------
         // `data`: initial contents, rows top-down, `rowPitch` bytes apart (0 = tightly packed).

@@ -25,7 +25,7 @@ theme, rows, switches, focus, toasts and touch rules.
 
 - **F5 / Insert** opens the menu on the tab list with the cursor on the tab you used last (never Mods / CLEO), nothing entered, and closes it.
   F5 is **the one menu key**: Mods, CLEO, the tuning garage, teleports, Settings (F2) and Reports are all reachable from it.
-  F6 and F7 are free: they belong to mods. The F2 key, the report page's key (if set) and their rebinding in F2 > Controls stay as they were,
+  F6 and F7 are quick save and quick load ([SAVES.md](SAVES.md#quick-saves-and-autosaves)). The F2 key, the report page's key (if set) and their rebinding in F2 > Controls stay as they were,
   and the rail shows them.
 - **Switching the menu off** (F2 > Interface > Menus > *Trainer menu (F5)*, `ui.trainer_menu`, `SA_TRAINER_MENU=0`; on by default): the
   menu cannot be opened by the player any more - F5 (or the key you chose), Insert, the pad chord (Select + Start) and the touch screen's
@@ -155,7 +155,7 @@ Trainer beep: every toast (trainer action or F2 setting change) also plays the g
 
 The "Sit in the driver's seat" switch is on by default; the choice is kept in `sa.ini` (`trainer.drive_in`, a missing key means on).
 
-Switches: `SA_TRAINER_EXPERIMENTAL=0` (no Experimental page), `SA_TRAINER_FREECAM=0`, `SA_TRAINER_TOASTS=0`, `SA_TRAINER_DRIVE_IN=0`, `SA_TRAINER_DRIVE_CLEAR=0` (spawn into the seat without ending what CJ was doing), `SA_TRAINER_DRIVE_CAM=0` (no camera restore after swapping vehicles; fixes the camera staying on a bicycle / bike), `SA_TRAINER_BEEP=0`.
+Switches: `SA_TRAINER_EXPERIMENTAL=0` (no Experimental page), `SA_TRAINER_QUEST_PLACE=0` (a mission starts where you stand), `SA_TRAINER_FREECAM=0`, `SA_TRAINER_TOASTS=0`, `SA_TRAINER_DRIVE_IN=0`, `SA_TRAINER_DRIVE_CLEAR=0` (spawn into the seat without ending what CJ was doing), `SA_TRAINER_DRIVE_CAM=0` (no camera restore after swapping vehicles; fixes the camera staying on a bicycle / bike), `SA_TRAINER_BEEP=0`.
 
 Spawning a vehicle with the driver switch on while already driving another one moves the player into the new vehicle (`SA_TRAINER_DRIVE_SWAP=0` keeps the old behaviour: the player stays in the old one).
 
@@ -209,7 +209,8 @@ Lists the story missions by the game's own titles (Los Santos, Badlands, San Fie
 | Backup | the memory card folder is copied to `<data>/backups/trainer-missions/<date>-<time>-<hash8>/` (toast shows the name). If the card is byte-identical (SHA-256) to an existing backup, that one is reused ("Backup unchanged, reused ..."): ten starts from one save make one backup. At most the newest 5 distinct backups (and 512 MB in total) are kept, oldest deleted first |
 | Snapshot | the main script's global variable block (story flow, mission counters, unlocks, triggers), the player's money, health, armour, wanted level, weapons, position and interior |
 | Save block | while a trainer mission runs or its state is being put back, the memory card refuses writes (open for writing, mkdir, delete, rename): saving from the pause menu or a safehouse fails with the game's own error and a toast explains why. Reading (loading) is not affected |
-| Restore | when the mission thread ends (passed, failed, died) or on **Abort mission & restore**: the global variables go back, so progression, counters and triggers are as before; money, health, armour, weapons and the position come back too. "Keep rewards" keeps money and weapons; "Return to my position after" can be switched off. Abort ends the mission thread the way the script does (cleanup of the entities it created, then the thread ends) |
+| Restore | when the mission thread ends (passed, failed, died) or on **Abort mission & restore**: the global variables go back, so progression, counters and triggers are as before; money, health, armour, weapons and the position come back too. "Keep rewards" keeps money and weapons; "Return to my position after" can be switched off. Abort takes a running cutscene down and sends the mission to its own cleanup, as after a death (remote control, counters on the screen, the entities it created), then the thread ends |
+| Start place | the player is taken to the mission's own marker first (out of the vehicle, the map and its ground loaded; indoors for the few markers that are inside), then the mission starts there. The place is read from the mission's trigger in the loaded script, for every story mission. "High Stakes, Low-rider" also needs the player in a lowrider: you get a Blade. "Return to my position after" brings you back to where you were. A mission without a known marker (Courier) starts where you stand. A city the story has not opened yet gives no wanted level while the mission runs. `SA_TRAINER_QUEST_PLACE=0`: every mission does |
 | Hint | each mission's own trigger in the main script (`IF $flow == N` before 0417) is read from the loaded script; when your save's flag differs, the row says "flag differs" and the first Enter only warns, the second starts it anyway |
 
 **Replay vs advance.** Only replay mode exists. "Advance story (marks as passed)" is not offered: keeping what a mission wrote, for a mission that is out of order in your save, leaves story flags no real playthrough can reach (triggers that never fire, cutscenes that never play); there is no safe way to do that on the user's only save. Copy the save first if you want to experiment by hand.

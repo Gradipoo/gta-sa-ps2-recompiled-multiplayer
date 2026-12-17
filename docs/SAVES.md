@@ -23,11 +23,17 @@ player never reads it, and free roam never reads `mc0/`. A backup holds both; th
 
 Beside your eight saves the game keeps files of its own in `mc0/quicksaves/`: the three newest **quick saves** (F6, Select + L3 on a pad, or
 F2 > Saves) and the three newest **autosaves** (every 10 minutes of play and after a mission you finish; Gameplay > Saving). They never use or
-replace one of the eight, and the game's own load screen does not show them. They are in F2 > Saves, newest first, with the place, the date,
+replace one of the eight, and the game's own load screen does not show them. They are in F2 > Saves (also F5 > Saves), newest first, with the place, the date,
 the last mission and the time played; press one twice to load it. F7 twice loads the newest quick save. The launcher's Saves page lists them too:
 **Export** gives a plain save file that the import takes, **Delete** asks first. A backup and *Export my saves (zip)* hold them all; importing that
 zip (or a memory card folder) puts the three newest of each kind beside those that are there, in none of the eight slots. A single exported one,
 a .psu and a memory card image go the game's own way: they know only the eight slots.
+
+**Try a mission again.** When you come within 30 m of a mission letter on the map, the game quietly keeps one more save, *Before the mission*
+(Gameplay > Saving > Save before a mission; on). If the mission then fails, a small card asks once CJ is free again: tap or click *Try again*, press D-pad
+right, or F7. It goes by itself after 10 seconds; the save stays in F2 > Saves, and F7 twice still loads it. You are back near the letter with the weapons, health and money you had, without the car you came in. The next letter you come near
+replaces it, so load it before you drive back. Missions without a letter (phone calls, schools, side jobs) have no such save, and after some
+long drives the game offers to skip them the second time: that offer is not in the save from before.
 
 At the start the game still loads the newest of *your* saves. When a quick save or autosave is newer, a line says so; nothing is loaded instead.
 
@@ -43,7 +49,8 @@ pass and heals CJ; a quick save does neither.
 **How.** The game's save function (0x88D900) runs on its own, without the save screen: about a millisecond between two frames. What it would
 write to the card is taken instead and written by another thread: a new file, complete, then given its name, and only then the oldest goes.
 A crash or a full disk costs that one save and no other. The file is the 202,752 bytes the game wrote, unchanged, with a few lines of text behind
-them (`src/util/quicksave_file.h`). A load sets what the pause menu's *Load* sets and hands the game the file's bytes. Achievements: these are the
+them (`src/util/quicksave_file.h`). A load sets what the pause menu's *Load* sets and hands the game the file's bytes. It works in the middle of a mission or its
+cutscene too; only while the picture is black it is refused, and one asked for while a cutscene still loads its people waits for them. Achievements: these are the
 game's own saves, and only casual mode exists here, which allows them.
 
 ## What can be imported

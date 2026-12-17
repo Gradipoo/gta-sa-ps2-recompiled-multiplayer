@@ -2,6 +2,7 @@
 // (read off the game's own controller page) and the key table in docs/CONTROLS.md.
 #include "game/sa_controls.h"
 #include "game/sa_hook.h" // [sa] sa_hook::tryReplace / replace
+#include "ui/ask_card.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "game/sa_addr.h"
 
@@ -171,13 +172,49 @@ namespace gtasa::controls
         // (SA_CAR_RECENTER_MS, control command `carcam <ms>`; 0 = it stays until the mouse look is interrupted)
         std::atomic<int> g_carRecenterMs{sa_env::intClamped("SA_CAR_RECENTER_MS", 2000, 0, 60000)};
 
+        // [sa] the vehicle the player steers by remote control (Zero's missions), 0 without one: the game gives the pad to it while CJ
+        // stands or sits somewhere, so keys, touch buttons and camera go by it. SA_REMOTE_KEYS=0: as before (the on-foot keys)
+        uint32_t remoteVehicle()
+        {
+            static const bool on = sa_env::defaultOn("SA_REMOTE_KEYS");
+            uint32_t veh = 0;
+            return on && rd32(addr::kPlayerRemoteVeh, veh) && veh && inRam(veh, 0x700) ? veh : 0u;
+        }
+
+        // The remote vehicle is the toy plane with the machine guns (RC Baron), and it moves: the fire key is L1, which fires them, and
+        // not Circle, which stops the guns and blows the plane up. At rest it is Circle: "Press (Left mouse) to self-destruct".
+        bool remoteBaronFlies()
+        {
+            constexpr uint16_t kRcBaron = 464;
+            constexpr float kMoving = 2.0f / 50.0f; // 2 m/s
+            const uint32_t veh = remoteVehicle();
+            if (!veh)
+                return false;
+            uint16_t model = 0;
+            float v[3];
+            std::memcpy(&model, g_ram + veh + addr::kEntModelIndex, 2);
+            std::memcpy(v, g_ram + veh + addr::net::kMoveSpeed, sizeof v);
+            return model == kRcBaron && v[0] * v[0] + v[1] * v[1] + v[2] * v[2] > kMoving * kMoving;
+        }
+
+        // The player's car has been off the ground for a moment (a kerb is not a jump).
+        bool carInAir()
+        {
+            constexpr uint32_t kJumpMs = 200;
+            uint32_t ms = 0;
+            return rd32(addr::kPlayerAirMs, ms) && ms > kJumpMs && ms < 60000u;
+        }
+
         Context readContext()
         {
             uint32_t ped = 0, flags = 0, veh = 0, sub = 0;
             if (g_ram && inRam(kMenuActive, 1) && g_ram[kMenuActive] != 0)
                 return Context::Menu;
-            if (!rd32(kPlayersPed, ped) || !inRam(ped, 0x600) || !rd32(ped + kPedFlags, flags) || !(flags & 0x100u) ||
-                !rd32(ped + kPedVehicle, veh) || !inRam(veh, 0x700) || !rd32(veh + kVehSubClass, sub))
+            veh = remoteVehicle();
+            if (!veh && (!rd32(kPlayersPed, ped) || !inRam(ped, 0x600) || !rd32(ped + kPedFlags, flags) || !(flags & 0x100u) ||
+                         !rd32(ped + kPedVehicle, veh) || !inRam(veh, 0x700)))
+                return Context::OnFoot;
+            if (!rd32(veh + kVehSubClass, sub))
                 return Context::OnFoot;
             switch (sub & 0xFFu)
             {
@@ -473,10 +510,19 @@ namespace gtasa::controls
         // [sa] the photo camera (weapon 43: mode 46, measured with `mlook`) and the heat-seeking rocket launcher (weapon 36: mode 51)
         // are first-person aim cameras too. SA_FPAIM_CAMERA=0: the mouse does nothing there (the old behaviour)
         constexpr int16_t kModePhotoCamera = 46, kModeRocketHs = 51;
+        // [sa] the gun of a CJ who is fixed to something (04F4: the minigun on Zero's roof in "Air Raid", out of vans and helicopters): mode
+        // 45. Its angles are the gun's, and the game keeps them inside the script's arc, so they are read back after the update and not
+        // put past it. SA_FPAIM_ATTACHED=0: the mouse does nothing there (the old behaviour), only the sticks aim
+        constexpr int16_t kModeAttachedGun = 45;
+        bool attachedGunMode(int16_t m)
+        {
+            static const bool on = sa_env::defaultOn("SA_FPAIM_ATTACHED");
+            return on && m == kModeAttachedGun;
+        }
         bool firstPersonAimMode(int16_t m)
         {
             static const bool more = sa_env::defaultOn("SA_FPAIM_CAMERA");
-            return m == kModeSniper || m == kModeRocket || m == kModeFirstPerson || (more && (m == kModePhotoCamera || m == kModeRocketHs));
+            return m == kModeSniper || m == kModeRocket || m == kModeFirstPerson || attachedGunMode(m) || (more && (m == kModePhotoCamera || m == kModeRocketHs));
         }
         std::atomic<int> g_fpAimCmd{-1}; // "fpaim 0|1" control command: overrides SA_FPAIM_MOUSE at run time
         bool fpAimMouseOn()
@@ -558,7 +604,8 @@ namespace gtasa::controls
         void stringPitch(uint32_t cam, float w, const float *alpha = nullptr)
         {
             uint32_t ped = 0, veh = 0, mat = 0;
-            if (!rd32(kPlayersPed, ped) || !rd32(ped + kPedVehicle, veh) || !inRam(veh, 0x100))
+            veh = remoteVehicle();
+            if (!veh && (!rd32(kPlayersPed, ped) || !rd32(ped + kPedVehicle, veh) || !inRam(veh, 0x100)))
                 return;
             float c[3];
             if (rd32(veh + 0x14u, mat) && mat && inRam(mat, 0x40))
@@ -929,7 +976,8 @@ namespace gtasa::controls
             std::memcpy(&mode, g_ram + cam + kCamMode, 2);
             uint32_t ped = 0, veh = 0, mat = 0, began = 0, takes = 0, now = 0;
             float at[3] = {}, eye[2] = {};
-            const bool in = rd32(kPlayersPed, ped) && inRam(ped, 0x800) && rd32(ped + kPedVehicle, veh) && inRam(veh, 0x100) && rd32(veh + 0x14u, mat) && inRam(mat, 0x40) &&
+            veh = remoteVehicle();
+            const bool in = (veh || (rd32(kPlayersPed, ped) && inRam(ped, 0x800) && rd32(ped + kPedVehicle, veh) && inRam(veh, 0x100))) && rd32(veh + 0x14u, mat) && inRam(mat, 0x40) &&
                             rdf(mat + 0x30u, at[0]) && rdf(mat + 0x34u, at[1]) && rdf(mat + 0x38u, at[2]);
             if (last == kModeAimFromCar && mode != last)
             {
@@ -974,7 +1022,7 @@ namespace gtasa::controls
         PS2_GUEST_CC void camHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const uint32_t cam = getRegU32(ctx, 4);
-            const bool log = sa_env::isSet("SA_CTRL_LOG");
+            static const bool log = sa_env::isSet("SA_CTRL_LOG");
             if (log && sa_env::isSet("SA_CTRL_LOCKLOG"))
                 std::fprintf(stderr, "[lock] cam-pre %08x\n", lockNow());
             const uint8_t active = g_ram ? g_ram[kTheCamera + 0x59u] : 0xFF;
@@ -1193,7 +1241,7 @@ namespace gtasa::controls
                     keep.flag = g_ram + kTheCamera + addr::kCamKeepAngles;
                     keep.old = std::exchange(*keep.flag, uint8_t{1});
                 }
-                if (mine && drive && !g_dl.veh && camExactOn() && g_origCol && !freeA && !freeB)
+                if (mine && drive && !g_dl.veh && !attachedGunMode(mode) && camExactOn() && g_origCol && !freeA && !freeB)
                 {
                     g_colW[0] = -std::cos(g_dl.wa) * std::cos(g_dl.wb);
                     g_colW[1] = -std::sin(g_dl.wa) * std::cos(g_dl.wb);
@@ -1227,7 +1275,13 @@ namespace gtasa::controls
                 if (g_dl.live > 0)
                     --g_dl.live;
                 float a, b, fz = 0.0f, sz = 0.0f;
-                if (drive && !g_checkpointUnwind && rdf(cam + kCamAlpha, a) && rdf(cam + kCamBeta, b) && camExactOn())
+                if (drive && !g_checkpointUnwind && attachedGunMode(mode) && rdf(cam + kCamAlpha, a) && rdf(cam + kCamBeta, b))
+                {
+                    g_dl.alpha = g_dl.outAlpha = a; // what the game's limits left of it
+                    g_dl.beta = g_dl.outBeta = b;
+                    g_dl.bias = g_dl.biasA = 0.0f;
+                }
+                else if (drive && !g_checkpointUnwind && rdf(cam + kCamAlpha, a) && rdf(cam + kCamBeta, b) && camExactOn())
                 {
                     // the game's result turned onto the wanted view; no feedback needed (bias / biasA stay 0)
                     float wb = g_dl.veh && !vehiclePitchOn() ? b : g_dl.wb;
@@ -1632,6 +1686,7 @@ namespace gtasa::controls
                 return false;
             applyPadMap(btns); // [sa] PADMAP, before the chord layer and the menus read the pad
             gtasa::padchord::apply(btns); // [sa] the pad's menu chord (Select + Start), before any menu reads the pad
+            ui::askcard::takePad(btns); // [sa] a question over the game: D-pad right / left answer it
             gtasa::trainer::padFilter(btns, lx, ly, rx, ry); // [sa] the F5 menu takes the D-pad / Cross / Circle / Triangle / L1 / R1 / Start while it is open (all of the pad with ui.menu_locks_input)
             const bool blocked = padlock::inputLocked(ps2control::gameInputBlocked(), gtasa::trainer::locksGame()); // [sa] + the F5 menu's lock (keys, mouse look)
             const Context ctx = readContext();
@@ -1701,7 +1756,7 @@ namespace gtasa::controls
             const bool lookIJKL[4] = {key(platform::KEY_J), key(platform::KEY_L), key(platform::KEY_I), key(platform::KEY_K)};
 
             bool radioNext = false, radioPrev = false;
-            const bool carOrBike = ctx == Context::Car || ctx == Context::Bike;
+            const bool carOrBike = (ctx == Context::Car || ctx == Context::Bike) && !remoteVehicle(); // a toy car has no drive-by
             // [sa] AIMPAD: L1 held in a car / on a bike is the aim button of a gamepad and of the touch controls' AIM button (the
             // mouse's right button has no pad twin otherwise): the free drive-by, the right stick / the camera drag turns the aim; the
             // game's own L1 is held back while it runs (L1 itself fires the old fixed drive-by). With the aim held the D-pad's left /
@@ -1725,7 +1780,7 @@ namespace gtasa::controls
                               (carWeaponWheel && wheelDown) || (vehCycle && a[A_VEHW_PREV]) || (padWeapon && padDl && !padPrevL));
             padPrevL = padDl, padPrevR = padDr;
             radioWheel(ctx != Context::OnFoot && ctx != Context::Menu && !carWeaponWheel, wheelUp, wheelDown, radioNext, radioPrev);
-            const bool driveByAim = driveBy((ctx == Context::Car || ctx == Context::Bike) && (a[A_AIM] || padAim) && !blocked &&
+            const bool driveByAim = driveBy(carOrBike && (a[A_AIM] || padAim) && !blocked &&
                                             driveByOptionOn() && driveByWeaponKind() != 0);
 
             // the touch controls' pad in hidden test runs (synthetic touches: the `touch` command). Those runs ignore the
@@ -1788,16 +1843,19 @@ namespace gtasa::controls
                 press(a[A_HORN], PAD_L3);
                 press(a[A_SUBMISSION], PAD_R3);   // taxi / vigilante / paramedic / firefighter ...
                 press(a[A_USE], PAD_TRIANGLE);    // exit
-                press(a[A_FIRE] || ctrl, PAD_CIRCLE);
-                press(a[A_AIM] && !driveByAim, PAD_L1); // held for the mouse drive-by: the game's L1 stays up
+                const bool toyGuns = (a[A_FIRE] || ctrl) && remoteBaronFlies();
+                press((a[A_FIRE] || ctrl) && !toyGuns, PAD_CIRCLE);
+                press((a[A_AIM] && !driveByAim) || toyGuns, PAD_L1); // held for the mouse drive-by: the game's L1 stays up
                 press(a[A_LOOKL] || a[A_BEHIND] || mmb, PAD_L2);
                 press(a[A_LOOKR] || a[A_BEHIND] || mmb, PAD_R2);
                 press(a[A_CAMERA], PAD_SELECT);
                 press(radioNext, PAD_UP); // the wheel: radio station (debounced, radioWheel)
                 press(radioPrev, PAD_DOWN);
-                if (ctx == Context::Aircraft)
-                    ly = axis(ly, up, down); // pitch: the arrows
-                else
+                // [sa] the left stick's up and down: an aircraft's nose, the weight of who rides a bike (wheelie, stoppie), a car's nose in the
+                // air. The arrows, and the PC game's keys (keypad 8 / 2). A car on its wheels keeps the radio on the arrows; the wheel has it always
+                const bool arrowsTilt = ctx == Context::Aircraft || ctx == Context::Bike || (ctx == Context::Car && carInAir());
+                ly = axis(ly, (arrowsTilt && up) || key(platform::KEY_KP_8), (arrowsTilt && down) || key(platform::KEY_KP_2));
+                if (!arrowsTilt)
                 {
                     press(up, PAD_UP); // next radio station
                     press(down, PAD_DOWN); // previous radio station
@@ -2002,6 +2060,16 @@ namespace gtasa::controls
         cut = g_camCut.load(std::memory_order_relaxed);
         cutMouse = g_camCutMine.load(std::memory_order_relaxed);
     }
+    bool heldByScene() { return controlsDisabledByGame(); }
+    uint32_t flying(bool &helicopter, bool &remote)
+    {
+        uint32_t veh = remoteVehicle(), ped = 0, type = 0;
+        remote = veh != 0;
+        if (context() != Context::Aircraft || (!veh && (!rd32(kPlayersPed, ped) || !rd32(ped + kPedVehicle, veh))) || !rd32(veh + kVehSubClass, type))
+            return 0;
+        helicopter = (type & 0xFFu) == 3u || (type & 0xFFu) == 7u;
+        return veh;
+    }
     bool padUsedLast()
     {
         const int64_t kbm = std::max(platform::lastKeyboardMouseNs(), g_lastKbmNs.load(std::memory_order_relaxed));
@@ -2015,7 +2083,8 @@ namespace gtasa::controls
     bool freeAimActive() { return g_clearLock.load(std::memory_order_relaxed) && g_freeAimFirearm.load(std::memory_order_relaxed); }
     bool legacyKeymap()
     {
-        if (const auto v = sa_env::equalsAny("SA_KEYMAP", {"legacy", "ps2", "1"}))
+        static const auto v = sa_env::equalsAny("SA_KEYMAP", {"legacy", "ps2", "1"}); // asked many times a frame
+        if (v)
             return *v;
         return settings::value("controls.keymap") == 1;
     }

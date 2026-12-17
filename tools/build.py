@@ -11,8 +11,10 @@
     python tools/build.py --launcher            build the launcher (GTASALauncher.app / GTASALauncher[.exe] in the
                                                 repository root; no disc, no generated code)
     python tools/build.py --check-deps          Linux: list the missing packages and the command that installs them
-    python tools/build.py --opt none|lto|pgo    optimisation of the game, kept until changed: lto (default; ThinLTO),
-                                                none (= --quick), pgo (ThinLTO + profile-guided)
+    python tools/build.py --opt none|lto|pgo    optimisation of the game, kept until changed: lto (default; ThinLTO with the
+                                                profile that comes with the source), none (= --quick), pgo (ThinLTO with a
+                                                profile trained here: --train; docs/PERFORMANCE.md)
+    python tools/build.py --no-profile          ThinLTO without any profile (also SA_PGO=0), kept until --opt lto
     python tools/build.py [--game sa] [--generated DIR] [--recompile ISO] [--quick]
 
 The optimisation is kept in the CMake cache: after --quick every build stays quick until `--opt lto`. Switching
@@ -59,7 +61,8 @@ def main():
                     help="with --bundle-source: leave the documentation out of the package (it is in the repository)")
     ap.add_argument("--opt", choices=("none", "lto", "pgo"), help="optimisation of the game (kept until changed)")
     ap.add_argument("--quick", action="store_true", help="same as --opt none: fast rebuilds, slower game")
-    ap.add_argument("--train", action="store_true", help="with --opt pgo: train a new profile first")
+    ap.add_argument("--train", action="store_true", help="with --opt pgo: train a new profile first (about 25 minutes)")
+    ap.add_argument("--no-profile", action="store_true", help="ThinLTO without the profile that comes with the source")
     ap.add_argument("--check-deps", action="store_true", help="Linux: check the build dependencies and stop")
     ap.add_argument("--install-deps", action="store_true",
                     help="Linux: install the missing packages (pkexec: the desktop's password prompt) and stop")
@@ -78,6 +81,10 @@ def main():
         if a.opt not in (None, "none"):
             ap.error("--quick is --opt none; it can't be combined with --opt " + a.opt)
         a.opt = "none"
+    if a.no_profile:
+        if a.opt not in (None, "lto"):
+            ap.error("--no-profile is for --opt lto")
+        a.opt = "lto"
     if a.recompile is not None and a.recompile_if_needed is not None:
         ap.error("--recompile and --recompile-if-needed: one or the other")
 
@@ -131,15 +138,21 @@ def main():
     defines = None
     if a.opt == "none":
         defines = {"PS2X_LTO": "OFF", "PS2X_PGO": ""}
-    elif a.opt == "lto":
-        defines = {"PS2X_LTO": "THIN", "PS2X_PGO": ""}
+    elif a.opt == "lto" or (a.opt is None and follows_shipped_profile()):
+        import pgo_profile
+        # OFF: switched off by hand, kept; "" : no profile that fits (an older source, an older compiler)
+        profile = "OFF" if a.no_profile else pgo_profile.shipped(env) if a.target == "ps2EntryRunner" else ""
+        if a.opt == "lto" or profile != (tc.cached_value(tc.BUILD_DIR, "PS2X_PGO") or ""):
+            defines = {"PS2X_LTO": "THIN", "PS2X_PGO": profile}
     elif a.opt == "pgo":
         if a.train or not os.path.isfile(PROFDATA):
-            train(env, a.verbose)
+            train(env, a.verbose, a.game, gen, a.recompile or a.recompile_if_needed)
         defines = {"PS2X_LTO": "THIN", "PS2X_PGO": PROFDATA.replace(os.sep, "/")}
     game_defines = recompile.cmake_game_defines(tc.BUILD_DIR, a.game, gen)
     if game_defines:
         defines = dict(defines or {}, **game_defines)
+    import fast_functions
+    fast_functions.make_fast(gen)  # second versions of the busiest functions, from the generated code as it is now
     tc.configure(env, force=a.reconfigure or configured_without_game(gen), defines=defines)
     print(f"[build] building {a.target}")
     tc.stage("compile", "Compiling the game" if a.target == "ps2EntryRunner" else "Building " + a.target)
@@ -468,8 +481,7 @@ def game_link_stage():
     lto = tc.cached_value(tc.BUILD_DIR, "PS2X_LTO") or "OFF"
     if lto.upper() not in ("THIN", "FULL"):
         return None
-    pgo = tc.cached_value(tc.BUILD_DIR, "PS2X_PGO") or ""
-    if pgo and pgo != "GEN":
+    if (tc.cached_value(tc.BUILD_DIR, "PS2X_PGO") or "") not in NO_PROFILE:
         return "pgo", "Linking and optimising the game (ThinLTO + profile)"
     return lto.lower(), "Linking and optimising the game (%s)" % ("ThinLTO" if lto.upper() == "THIN" else "LTO")
 
@@ -487,7 +499,7 @@ def built_opt():
         return "optimisation unknown"
     cpu = tc.cached_value(tc.BUILD_DIR, "PS2X_CPU") or "AVX2"
     cpu = "" if cpu == "AVX2" else ", for %s CPUs" % cpu
-    if cache.get("PS2X_PGO") and cache["PS2X_PGO"] != "GEN":
+    if cache.get("PS2X_PGO", "") not in NO_PROFILE and cache.get("PS2X_LTO") == "THIN":
         return "optimised: ThinLTO + profile-guided" + cpu
     if cache.get("PS2X_LTO") == "THIN":
         return "optimised: ThinLTO" + cpu
@@ -501,29 +513,37 @@ PROFDATA = os.path.join(PGO_DIR, "sa.profdata")
 PGO_BUILD = os.path.join(tc.BUILD, "pgo-gen")
 
 
-def train(env, verbose):
-    """Instrumented build (build/pgo-gen), training runs, build/pgo/sa.profdata."""
-    import glob
-    import shutil
-    tc.configure(env, build_dir=PGO_BUILD, defines={"PS2X_LTO": "OFF", "PS2X_PGO": "GEN"})
+NO_PROFILE = ("", "OFF", "GEN")  # values of PS2X_PGO that are not a profile
+
+
+def follows_shipped_profile():
+    """Without --opt a tree keeps its choice: one that is new or built with ThinLTO takes the profile of the source (a new one after an
+    update); a quick build, a profile trained here and --no-profile stay."""
+    pgo = tc.cached_value(tc.BUILD_DIR, "PS2X_PGO") or ""
+    return (tc.cached_value(tc.BUILD_DIR, "PS2X_LTO") or "THIN").upper() == "THIN" and \
+        (pgo == "" or os.path.basename(pgo).startswith("shipped-"))
+
+
+def train(env, verbose, game="sa", gen=None, iso=None):
+    """Instrumented build (build/pgo-gen), the training tour (tools/pgo_train.py), build/pgo/sa.profdata."""
+    import recompile
+    import tempfile
+    defines = dict(recompile.cmake_game_defines(PGO_BUILD, game, gen) or {}, PS2X_LTO="OFF", PS2X_PGO="GEN")
+    tc.configure(env, build_dir=PGO_BUILD, defines=defines)
     print("[build] building the instrumented game (build/pgo-gen)")
     if not tc.cmake_build(env, "ps2EntryRunner", "build_pgo_gen.log", verbose, build_dir=PGO_BUILD):
         sys.exit(1)
-    raw = os.path.join(PGO_DIR, "raw")
-    shutil.rmtree(raw, ignore_errors=True)
-    os.makedirs(raw)
-    run_env = dict(os.environ)
-    run_env["SA_EXE"] = tc.game_exe(PGO_BUILD)
-    run_env["LLVM_PROFILE_FILE"] = os.path.join(raw, "sa-%p.profraw")
-    for cmd in ([tool("bench.py"), "--name", "pgo-train"], [tool("scenes.py"), "capture", os.path.join(PGO_DIR, "scenes")]):
-        print("[build] training: " + " ".join(os.path.basename(c) if i == 0 else c for i, c in enumerate(cmd)))
-        subprocess.call([sys.executable] + cmd, env=run_env)
-    profiles = glob.glob(os.path.join(raw, "*.profraw"))
-    if not profiles:
-        tc.fail("training wrote no profiles (build/pgo/raw)")
-    profdata = tc.llvm_profdata(env)
-    subprocess.check_call([profdata, "merge", "-o", PROFDATA] + profiles, env=env)
-    print("[build] profile: " + tc.show(PROFDATA) + " from %d runs" % len(profiles))
+    raw = os.path.join(PGO_DIR, "sa.profraw")
+    if os.path.isfile(raw):
+        os.remove(raw)
+    with tempfile.TemporaryDirectory(prefix="sa_pgo_data_") as data:  # never the player's own saves
+        code = subprocess.call([sys.executable, tool("pgo_train.py"), "--exe", tc.game_exe(PGO_BUILD), "--iso", tc.find_iso(iso or None),
+                                "--data", data, "--out", raw])
+    if code != 0 or not os.path.isfile(raw):
+        tc.fail("the training run wrote no profile (build/pgo/sa.profraw)")
+    subprocess.check_call([tc.llvm_profdata(env), "merge", "-o", PROFDATA, raw], env=env)
+    os.remove(raw)
+    print("[build] profile: " + tc.show(PROFDATA) + " (tools/pgo_profile.py --pack puts it into the source)")
 
 
 def tool(name):

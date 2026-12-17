@@ -53,6 +53,8 @@ namespace gtasa::controls
 
     // The last input came from a gamepad or the touch controls, not from the keyboard / mouse.
     bool padUsedLast();
+    bool heldByScene(); // the game has switched the controls off (a scripted scene)
+    uint32_t flying(bool &helicopter, bool &remote); // the aircraft the player flies, by remote control too; 0: none
 
     // [sa] The old (PS2-style) keyboard layout: SA_KEYMAP=legacy / ps2 / 1 (any other non-empty value: the new one), else the
     // controls.keymap setting = 1. The button prompts (sa_glyphs.cpp) ask too. Any thread.

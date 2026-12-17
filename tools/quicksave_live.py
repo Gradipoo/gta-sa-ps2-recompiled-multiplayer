@@ -3,11 +3,14 @@
 states, changes everything, loads, and compares what came back, the second time by the game's own blocks: a save made right after
 the load holds the same weapons, garages, markers and scripts as the one that was loaded.
 
-    python3 tools/quicksave_live.py [--only places,refuse,play,auto,kill,off] [--minutes 2] [--every 20] [hidden-run options]
+    python3 tools/quicksave_live.py [--only places,refuse,play,before,moments,auto,kill,off] [--minutes 2] [--every 20] [hidden-run options]
 
   places  14 places and states, each saved, left and loaded again
   refuse  the moments a save is refused, with the reason the player gets
   play    after a load: a mission starts at its marker, a pickup is taken, a normal save of the game works
+  before  the save made near a mission letter, offered after the mission failed, taken with a tap, the pad and a key
+  moments a load in the middle of something: a mission's scene from its first moment to 8 s in, a skipped one, a fade, a shop, the gym,
+          a phone call. After each CJ is free on the street; and then the mission's scene still plays to its end
   auto    --minutes of autosaves every --every seconds while a car drives about: files kept, the longest frame with and without
   kill    the process is ended in the middle of saving, several times: every file left is whole, the next start works
   off     SA_QUICKSAVE=0: no command, no folder
@@ -67,6 +70,7 @@ class Game(gamectl.HiddenGame):
 
     def quick_load(self, settle=4.0):
         self.send("quicksave load")
+        self.until("last=[loading]", 5)  # not the answer of the load before
         ok = self.until("last=[loaded]", 60) and self.until("fade=0 ", 30)
         time.sleep(settle)
         return ok
@@ -145,18 +149,24 @@ def walk_to_house(g):
     g.send("native 0173 1 180.0f")
     time.sleep(0.4)
     g.run("key W down")
-    time.sleep(6)
-    g.run("key W up")
-    return g.until("mission=1", 15)
+    end = time.time() + 20
+    while time.time() < end and "mission=1" not in g.state():
+        time.sleep(0.05)
+    g.run("key W up")  # at once, so that the caller's delay counts from the mission's start
+    return "mission=1" in g.state()
 
 
 def skip_scene(g):
-    """to the moment CJ can be moved in the opening mission"""
-    for _ in range(30):
-        if g.in_cutscene() is False and "controls=0000 fade=0 " in g.state():
+    """to the moment CJ can be moved in the opening mission, its two scenes over"""
+    free = 0
+    for _ in range(60):
+        state = g.state()
+        free = free + 1 if "controls=0000 fade=0 mission=1 scene=0 " in state else 0
+        if free == 3:
             return True
-        g.send("press Shift 150")
-        time.sleep(3)
+        if not free:
+            g.send("press Shift 150")
+        time.sleep(1.5)
     return False
 
 
@@ -204,7 +214,7 @@ def play_on(g, a):
     check(g.quick_load(), "loaded again")
     # a finished mission as the script does it: its name is registered as the last one passed, then its script ends (here: CJ dies)
     g.send("quicksave every 100000")
-    check(walk_to_house(g) and skip_scene(g), "a mission runs")
+    check(walk_to_house(g) and skip_scene(g), "a mission runs: " + g.state()[:200])
     g.send("trainer health 0")
     check(g.until("why=[]", 90), "the mission failed")
     time.sleep(10)
@@ -222,6 +232,115 @@ def play_on(g, a):
     check(ok, "the game's own save screen opens and closes after a quick load")
     print("       files it wrote: %r" % [f for f in new if new[f] != old.get(f)])
     check(g.quick_load(), "a quick load after the game's own save screen")
+
+
+def scene_plays(g, seconds=2.0):
+    """the controls stay taken while the scene plays: one that lost them has lost its camera too and never ends"""
+    end = time.time() + seconds
+    while time.time() < end:
+        state = g.state()
+        if "scene=2 " not in state or not int(re.search(r"controls=(\w+)", state)[1], 16) & 0x20:
+            return False
+        time.sleep(0.2)
+    return True
+
+
+def before(g, a):
+    """the save before a mission: made near the letter, offered after a failure, taken with a tap, the pad and a key"""
+    g.send("trainer tp 2430 -1600 14")  # (out of the letter's 60 m)
+    time.sleep(6)
+    for f in g.files():
+        os.remove(os.path.join(g.folder(), f))
+    g.send("trainer tp 2488 -1666 14")
+    check(g.until("last=[ok", 20), "a save near the letter: " + g.state()[:160])
+    time.sleep(2)
+    mine = [f for f in g.files() if f.startswith("mission")]
+    check(len(mine) == 1 and len(g.files()) == 1, "one save, before the mission: %r" % g.files())
+    here = g.player()
+    check(walk_to_house(g) and skip_scene(g), "the mission runs")
+    g.send("trainer health 0")
+    check(g.until("why=[]", 90), "it failed, CJ is free")
+    away = g.player()
+    time.sleep(2)
+    check([f for f in g.files() if f.startswith("mission")] == mine, "the save is still the one from before: %r" % g.files())
+    ask = g.send("askcard")
+    check("up=1" in ask, "the card asks: " + ask)
+    g.send("touch on")
+    at = re.search(r"yes=([\d.]+),([\d.]+)", ask)
+    g.send("touch down 7 %s %s" % at.groups())
+    time.sleep(0.2)
+    g.send("touch up 7 %s %s" % at.groups())
+    check(g.until("last=[loaded", 60), "a tap on Try again loads it: " + g.state()[:160])
+    g.until("why=[]", 30)
+    time.sleep(2)
+    back = g.player()
+    print("       before %r, after the failure %r, loaded %r" % (here, away, back))
+    check(near(back["pos"], here["pos"], 40.0), "CJ is back near the letter")
+    check(back.get("money") == here.get("money"), "with his money")
+    g.send("touch auto")
+    for how, down, up in (("D-pad right", "padchord hold 20", "padchord hold 0"), ("F7", "key F7 down", "key F7 up"), ("D-pad left", "padchord hold 80", "padchord hold 0")):
+        check(walk_to_house(g) and skip_scene(g), "the mission starts again")
+        g.send("trainer health 0")
+        g.until("why=[]", 90)
+        time.sleep(1)
+        g.send(down)
+        time.sleep(0.2)
+        g.send(up)
+        time.sleep(1)
+        if how == "D-pad left":
+            check("up=0" in g.send("askcard") and "last=[ok" in g.state() or "last=[loaded" in g.state() and not near(g.player()["pos"], here["pos"], 40.0), how + ": no")
+        else:
+            check(g.until("fade=255", 20) and g.until("why=[]", 60) and near(g.player()["pos"], here["pos"], 40.0), how + " goes back")
+            time.sleep(2)
+            g.send("trainer tp 2430 -1600 14")
+            time.sleep(4)
+            g.send("trainer tp 2488 -1666 14")
+            time.sleep(4)
+
+
+def moments(g, a):
+    g.send("trainer neverwanted 1")
+    g.send("trainer tp 2488 -1666 14")
+    time.sleep(6)
+    here = g.player()["pos"]
+    check(len(g.quick_save()) > SIZE, "saved in Grove Street: " + g.state()[:230])
+
+    def back(name, begun):
+        was = " ".join(re.findall(r"(?:area|controls|fade|mission|scene)=\w+", g.state()))
+        end = time.time() + 30  # a load is refused while the picture is black: again until it is taken
+        while time.time() < end:
+            g.send("quicksave load")
+            if g.until("last=[loading]", 1):
+                break
+            was += ", refused"
+        ok = g.until("last=[loaded]", 60) and g.until("fade=0 ", 30)
+        time.sleep(1.5)
+        state = g.state()
+        free = "area=0 " in state and "controls=0000 fade=0 mission=0 scene=0 why=[]" in state
+        check(begun and ok and free and near(g.player()["pos"], here), "a load %s (%s): CJ is free on the street%s" % (name, was, "" if begun and free else ": " + state[:330]))
+
+    for delay in (0.0, 0.3, 0.7, 1.5, 3.0, 3.0, 5.0, 8.0):
+        begun = walk_to_house(g)
+        time.sleep(delay)
+        back("%.1f s into the mission's scene" % delay, begun)
+    for delay in (0.1, 0.6, 1.5):
+        begun = walk_to_house(g)
+        time.sleep(2.5)
+        g.send("press Shift 150")
+        time.sleep(delay)
+        back("%.1f s after the scene is skipped" % delay, begun)
+    check(walk_to_house(g) and scene_plays(g), "the mission's scene plays after all of them: " + g.state()[:230])
+    back("in it", True)
+    g.send("native 016A 2000 0")  # DO_FADE
+    back("in a fade to black", g.until("fade=1", 3))
+    for name, place in (("in a shop", "-25.9 -185.9 1004 17"), ("in the gym", "772.1 -3.0 1001 5")):
+        g.send("trainer tp " + place)
+        time.sleep(5)
+        back(name, "area=0 " not in g.state())
+    g.send("native 0729 1 1")  # TASK_USE_MOBILE_PHONE
+    time.sleep(2)
+    back("in a phone call", True)
+    check(walk_to_house(g) and scene_plays(g) and skip_scene(g), "the mission starts, its scenes play and end, CJ is free in it: " + g.state()[:230])
 
 
 def frame_gaps(path, since):
@@ -301,12 +420,12 @@ def off(g, a):
     check(not os.path.isdir(g.folder()), "no folder")
 
 
-RUNS = {"places": places, "refuse": refuse, "play": play_on, "auto": auto, "kill": kill, "off": off}
+RUNS = {"places": places, "refuse": refuse, "play": play_on, "before": before, "moments": moments, "auto": auto, "kill": kill, "off": off}
 
 
 def main():
     ap = gamectl.hidden_parser(__doc__, 47931, keep=True, save="outside")
-    ap.add_argument("--only", default="places,refuse,play,auto,kill,off")
+    ap.add_argument("--only", default="places,refuse,play,before,moments,auto,kill,off")
     ap.add_argument("--minutes", type=float, default=2.0)
     ap.add_argument("--every", type=float, default=20.0)
     a = ap.parse_args()
@@ -317,6 +436,8 @@ def main():
             env["SA_QUICKSAVE"] = "0"
         if name == "play":
             env["SA_AUTOSAVE_MISSION"] = "1"
+        if name == "before":
+            env["SA_AUTOSAVE_BEFORE"] = "1"
         if name == "auto":
             env["SA_PACE_LOG"] = "pace.csv"
         with Game(a.exe, a.iso, a.data, a.port, prefix="quicksave_live_", save=a.save, env=env, keep=a.keep) as g:

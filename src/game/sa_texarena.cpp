@@ -157,7 +157,7 @@ namespace gtasa::texarena
 
     uint32_t arenaBase()
     {
-        uint32_t base = streamDiscountEnabled() ? 0x0A000000u : 0x0C000000u; // 96 MB vs 64 MB
+        static const uint32_t base = streamDiscountEnabled() ? 0x0A000000u : 0x0C000000u; // 96 MB vs 64 MB; read once: the allocator's hooks ask all the time
         return base;
     }
 

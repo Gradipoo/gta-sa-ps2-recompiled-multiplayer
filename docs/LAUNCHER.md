@@ -55,7 +55,7 @@ Every command-line form is in "Command line" at the end.
    Tools; Linux asks for your password for the packages), then `tools/build.py --recompile-if-needed <iso> --opt lto`
    extracts the executable and the code overlays from your disc, recompiles them to `generated-sa/` (with the VU1
    microcode) when the generated code is not current, and compiles and links the game with ThinLTO. There is one build
-   type, the optimised one (developers: `tools/build.py --opt none|pgo`, PGO needs `--train`). The first build takes
+   type, the optimised one, with the profile that comes with the source (docs/PERFORMANCE.md "Profile-guided optimisation"). The first build takes
    longer than later ones (about 6 minutes on an M5 Pro Mac); later ones only compile what changed, and a stopped build continues where it stopped.
 
 **Task** takes the window while the build runs: a percentage, a bar, the time so far and an estimate, the stages as a
@@ -1152,7 +1152,7 @@ These print into the terminal; the window never opens (except for no argument).
 - The launcher has been run on macOS, Windows, Linux, Android, iPhone and iPad; the Mac has had the most testing.
 - Automated: `--self-test` and offscreen screenshots of every screen on a Mac; compile and link checks for the phones
   (`tools/android.py launcher-check`, `tools/ios_launcher_check.py`).
-- PGO builds are not offered in the launcher (they need a training run of the game: `tools/build.py --opt pgo --train`).
+- The launcher's build uses the profile in the source. Training an own one is for developers (`tools/build.py --opt pgo --train`).
 - Packaging: `--bundle-source` makes an app that needs no clone (macOS checked: a copy moved elsewhere passes
   `--self-test` with its source in a scratch data home); `tools/package_mac.py` makes the .dmg (signed with a Developer ID when one is given, ad hoc otherwise; notarization is
   written but has not been run); no self-update from the phone set (an APK update is a later task, see "Update check"). Dropping a disc onto the Dock icon is not supported (the window takes

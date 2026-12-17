@@ -30,7 +30,7 @@ SHOTS = None
 TAB_ROW = {  # a row each tab must show
     "player": "God mode", "vehicle": "Spawn a vehicle", "weapons": "Ammo", "world": "Weather", "teleport": "All places",
     "coop": "Player 2", "experimental": "Missions", "mods": "Rescan the mods folder", "cleo": "Reload all scripts",
-    "multiplayer": "Multiplayer", "achievements": "Achievements",  # a page of their own: never another tab's rows
+    "multiplayer": "Multiplayer", "achievements": "Achievements", "saves": "Saves",  # a page of their own: never another tab's rows
     "tools": "Report a problem", "settings": "All settings (F2)",
 }
 

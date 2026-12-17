@@ -28,7 +28,7 @@ namespace sa_util::quicksave
     inline constexpr uint32_t kGameVersion = 0x641DDC4Cu;        // SLUS-20946 v1.03, the header's version word
     inline constexpr int kKeep = 3;                              // files kept of each kind (of those before a mission: one)
 
-    enum class Kind { Quick, Auto, Mission }; // Mission: made next to a mission's marker (SA_MISSION_RETRY=1)
+    enum class Kind { Quick, Auto, Mission }; // Mission: made next to a mission's letter (save.before)
     inline const char *kindWord(Kind k) { return k == Kind::Quick ? "quick" : k == Kind::Auto ? "auto" : "mission"; }
 
     struct Info

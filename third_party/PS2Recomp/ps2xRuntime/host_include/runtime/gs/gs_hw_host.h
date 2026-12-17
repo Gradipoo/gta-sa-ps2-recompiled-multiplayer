@@ -3,7 +3,14 @@
 // players have made. What the recompiled code does not see goes here (tools/pack_abi_check.py).
 #pragma once
 
+#include "runtime/gs/gs_backend.h"
 #include "runtime/gs/gs_hw.h"
+
+// GSNativeDraw::worldResidency of a transient strip drawn with indices: `vertices` are the vertices once each, then drawCount 16-bit
+// indices in the same block, filled up to a whole vertex (vertexCount counts both). A VU strip with gaps names each vertex about
+// three times: three times the bytes through every queue and into the GPU's buffer, and as many runs of the vertex program.
+inline constexpr uint8_t kGsIndexedStrip = 4u;
+inline constexpr uint32_t gsIndexRows(uint32_t indices, uint32_t stride) { return (indices * 2u + stride - 1u) / stride; }
 
 // The five-argument gsHwRegisterHostTextureMips with `reloadable` (a texture replacement whose owner can read its file again): the CPU
 // copy is dropped once the GPU has the texture, so it is held once, not twice (SA_HOST_TEX_DROP=0 keeps it). Any thread.
@@ -12,3 +19,5 @@ void gsHwRegisterHostTextureMips(uint64_t key, uint32_t width, uint32_t height, 
 // True: the GPU's copy went too (the anisotropy was changed): the renderer asked for the replacement again and it must be registered
 // again. Any thread.
 bool gsHwHostTextureLost(uint64_t key);
+// The game's frame rate is limited to 60 or less: one of the things that choose between one and two passes a draw (PS2X_HW_ONE_PASS). Any thread.
+void gsHwFewFrames(bool few);

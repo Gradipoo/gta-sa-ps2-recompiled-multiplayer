@@ -29,12 +29,24 @@ old fixed mapping (see the end).
 | X | L1 ("fire when targeting"; also needed for cheat codes) | next drive-by weapon (car, bike; `controls.k_veh_weapon_next`) | - |
 | Z | - | previous drive-by weapon (car, bike; `controls.k_veh_weapon_prev`) | - |
 | V | camera mode (Select) | camera mode (Select) | Select |
-| Arrow keys | D-pad (gang commands, yes / no) | D-pad (radio up / down); aircraft: arrows pitch (left stick Y) | up / down / left / right |
+| Arrow keys | D-pad (gang commands, yes / no) | cars: D-pad (radio up / down), in a jump the left stick Y; aircraft and bikes: left stick Y (pitch, wheelie / stoppie), as keypad 8 / 2 in every vehicle; the radio is on the wheel too | up / down / left / right |
 | Enter | - | - | select (Cross); on the map screen: legend |
 | Esc | Start (pause) | Start | Start (close the pause menu) |
 | Backspace | - | - | back (Triangle) |
 | I J K L | camera as a stick (keyboard only) | same | - |
 | Alt + Enter | full screen | | |
+
+**Flying.** Plane: W thrust, S brake, Arrow down (or keypad 2) pulls the nose up, Arrow up (keypad 8) pushes it down, A / D roll, Q / E rudder. Helicopter: W up, S
+down, the arrows tilt forward and back, A / D tilt to the sides, Q / E turn. Pad: Cross, Square, the left stick, L2 / R2. The same keys and the
+aircraft touch buttons steer a **remote-controlled** vehicle (Zero's missions, such as Supply Lines), although CJ himself stands beside it;
+`SA_REMOTE_KEYS=0` goes back to the on-foot keys there. The toy plane's guns are L1: right mouse as the game says, and left mouse too while it moves. At rest left
+mouse is Circle, the game's self-destruct.
+The throttle help of "Supply Lines" also says how to climb; other toy planes, and your first planes and helicopters, show it as a message at the right.
+**Tilting a bike or a car.** Arrow down (keypad 2) leans back for a wheelie, Arrow up (keypad 8) leans forward for a stoppie; in a jump the same keys tip a
+car's nose. On the ground a car's Arrow up / down stay the radio. The flying, driving and bike schools name these keys in their lessons ("hold (Arrow
+down)" instead of "pull back on the left analog stick").
+A gun that CJ is fixed to (the minigun on the roof in "Air Raid") is aimed with the mouse or a drag on the touch screen (`SA_FPAIM_ATTACHED=0`: only
+with the sticks).
 
 Every key in the first three groups is rebindable: Settings (F2) > Controls, or `controls.k_<action>=<key code>`
 in `sa.ini` (`forward`, `back`, `left`, `right`, `sprint`, `jump`, `crouch`, `use`, `fire`, `aim`, `l1`, `behind`,
@@ -576,7 +588,7 @@ by touch and by a controller, the same way (`src/ui/overlay_exit.h`):
 | Keyboard map / Controls page (`keymap`) | F2 > Controls > Menu keys > Keyboard map, F5 > Settings > Controls, F5 > Tools > Keyboard map | X | cancels a key wait, else closes (back to F2 / the F5 tab) | closes | closes |
 | Achievements page (`achievements`) | F2 > Achievements, F5 > Achievements (Enter on the tab) | X | closes the sign-in box first (a pad types in it: B erases a letter, Select cancels), else closes (back to F2 / the F5 tab) | closes | closes the box first, else closes |
 | Multiplayer page (`multiplayer`) | F2 > Multiplayer, F5 > Link > Multiplayer | X | closes a text box first, then one level up, then closes | closes | the same as B |
-| Saves page (`saves`) | F2 > Saves | X | closes (back to F2) | closes | the same as B |
+| Saves page (`saves`) | F2 > Saves, F5 > Saves (Enter on the tab) | X | closes (back to F2) | closes | the same as B |
 | Debug capture window (`debugcap`) | the Debug button after a capture | Close | closes | closes | closes |
 | Layout editor (`touch_editor`) | Edit layout (Session, at the end of F2's page list; also Controls > Touch layout) | Done | leaves | leaves | leaves |
 

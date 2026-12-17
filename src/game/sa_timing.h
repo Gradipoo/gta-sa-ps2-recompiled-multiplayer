@@ -66,6 +66,11 @@ namespace gtasa::timing
     void installScriptCamFix(PS2Runtime &runtime);
     std::string scriptCamCommand(const std::string &args);
 
+    // Called by install: what the mission scripts count per frame (Supply Lines' fuel, meters, fades, doors, the arcade games,
+    // the gym) counted as at 30 fps (sa_timing_scripts.cpp). SA_TIMING_SCRIPTS=0: as is. `timing scripts [0|1|reset]`
+    void installScriptsFix(PS2Runtime &runtime);
+    std::string scriptsCommand(const std::string &args);
+
     // Called by install: CTimeCycle::Update with the PS2's rounding and one-level hysteresis (sa_timecyc.cpp).
     // SA_TIMECYC=0: as is, 1: rounding only, 2: hysteresis only.  `timing timecyc [0..3]`: switch live
     void installTimeCycleFix(PS2Runtime &runtime);

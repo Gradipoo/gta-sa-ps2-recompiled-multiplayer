@@ -7,8 +7,8 @@
 | [LAUNCHER.md](LAUNCHER.md) | the launcher app on every platform: disc check, build with progress, mods, settings, saves, logs; touch, turning and resizing, the SDL3 and native backends, the phone's game pack, the command line |
 | [MOBILE_LAUNCHER_SDL.md](MOBILE_LAUNCHER_SDL.md) | one launcher for desktop and phones on SDL3: the original proposal and where each item stands now |
 | [MACOS.md](MACOS.md) | the Mac: requirements (Apple Silicon, macOS 14.5), first run, Gatekeeper, offline libraries, making the dmg |
-| [LINUX.md](LINUX.md) | Linux: requirements, dependency check, build and run |
-| [ANDROID.md](ANDROID.md) | the Android build: APK, launcher, touch controls, install on a phone |
+| [LINUX.md](LINUX.md) | Linux: the AppImage (Steam Deck, 64-bit ARM), requirements, dependency check, build and run |
+| [ANDROID.md](ANDROID.md) | the Android build: APK, launcher, touch controls, install on a phone, a second screen |
 | [MOBILE_GPU.md](MOBILE_GPU.md) | review of the Vulkan renderer for phone GPUs (Mali, Adreno, PowerVR): risks, what to test first |
 | [OFFLINE_SETUP.md](OFFLINE_SETUP.md) | when an antivirus or proxy blocks a download: every file the build fetches, its address, checksum and folder, to save by hand (generated from the launcher's Manual setup list) |
 | [SIDELOAD.md](SIDELOAD.md) | getting the game onto an Android phone (APK + game pack) or an iPhone / iPad (build it yourself with Xcode), step by step |
@@ -16,20 +16,22 @@
 | [RELEASING.md](RELEASING.md) | for maintainers: version bump, packaging for each platform, signing, the checks to run, what a person must verify on a clean machine |
 | [PLATFORM_RULES.md](PLATFORM_RULES.md) | where code lives so every platform gets a feature the same day, and the checks that keep it so |
 | [HELPERS.md](HELPERS.md) | generated: where shared helpers live, and the helpers that are still copied around |
-| [SAVES.md](SAVES.md) | importing and exporting PS2 saves on every platform |
+| [SAVES.md](SAVES.md) | quick saves, autosaves, trying a failed mission again; importing and exporting PS2 saves on every platform |
+| [ACHIEVEMENTS.md](ACHIEVEMENTS.md) | RetroAchievements: signing in, what counts, offline, how it is built |
 | [ICON.md](ICON.md) | the app icon made from your own disc |
 | [ANALYZER_SYMBOLS.md](ANALYZER_SYMBOLS.md) | the optional symbol table of the analyzer (not shipped) |
 | [DISC.md](DISC.md) | the one supported disc, how it is checked, what is read from it |
 | [DESIGN.md](DESIGN.md) | how the repository is laid out and the rule for runtime changes |
 | [CONTROLS.md](CONTROLS.md) | keyboard, mouse and gamepad layouts, mouse look, free aim |
 | [MULTIPLAYER.md](MULTIPLAYER.md) | up to eight players over the network: how to play, who can join, how it is built, and the open tasks for anyone who wants to help |
-| [SETTINGS.md](SETTINGS.md) | the F2 settings menu, the Look choice (PS2 / PC-like / My own), aspect ratio and HUD |
+| [SETTINGS.md](SETTINGS.md) | the F2 settings menu, the Look choice (PS2 / PC-like / My own), the CRT filter, aspect ratio and HUD |
 | [UX_MENUS.md](UX_MENUS.md) | design note for the menu round of 2026-11-29: sizes, rail, keys that open the pages, desktop and phone; what can be switched back |
 | [ENV_OVERRIDES.md](ENV_OVERRIDES.md) | `env.txt`: environment switches without a shell, the F2 page System > Advanced > Overrides, how old `sa.ini` defaults are updated |
 | [PRIVACY.md](PRIVACY.md) | the launcher's update check and the downloads of an update you start, and what they send |
 | [TRAINER.md](TRAINER.md) | the F5 trainer, teleport places and interiors, free camera, script commands |
 | [LANGUAGES.md](LANGUAGES.md) | design note: showing fan translations (other alphabets, CJK, Arabic) given the console game's 8-bit text and font; limits, what packs ship, a staged plan |
 | [MODS_QUICKSTART.md](MODS_QUICKSTART.md) | one page: how to install a mod (zip in the mods folder, press Install), where the folder is, common problems |
+| [MOD_PACKS.md](MOD_PACKS.md) | installing a whole mod pack from the launcher, what is left out, the recipe format |
 | [MODS.md](MODS.md) | the mods folder, Mod Manager (F5 > Mods), merge rules, Lua scripts and their API |
 | [MODS_COMPAT.md](MODS_COMPAT.md) | which mods are known to work, and what to expect from the ones that do not |
 | [MOD_INDEX.md](MOD_INDEX.md) | one row per mod folder and download of one user's collection: what it is, category, author, recomp status, known conflicts and duplicates |

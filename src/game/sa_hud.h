@@ -8,16 +8,19 @@
 // The classifier is only installed while one of these is on; SA_HUD_CLASSIFY=0 switches the whole thing off (the renderer
 // then keeps its far-plane / ZTST heuristic as before B2). Environment: SA_HUD_HIDE=radar,weapon,health,money,wanted,
 // clock,text,crosshair,all (list), SA_HUD_LOG=n (log the next n classified primitives), SA_HUD_COOP=0 (player 2's HUD block
-// of the two-player mode and the "$" of large amounts of money not taken into the top-right cluster, as before). Control
+// of the two-player mode and the "$" of large amounts of money not taken into the top-right cluster, as before), SA_HUD_SCRIPT=0
+// (the mission script's texts and sprites sorted by place too, see sa_hudscript.h). Control
 // channel: "hud ...".
 #pragma once
 
 #include <cstdint>
 
+class PS2Runtime;
+
 namespace gtasa::hud
 {
     // Main thread, at start: the environment, the "hud" control command.
-    void install();
+    void install(PS2Runtime &runtime);
     // display.hud: 0 keep 4:3, 1 stretch, 2 screen edges.
     void setLayout(int layout);
     // display.hud_show: 0 hides the whole in-game HUD.

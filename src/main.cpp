@@ -24,6 +24,7 @@
 #include "game/sa_aimbar.h"    // [sa] health bar of the ped under the crosshair in free aim
 #include "game/sa_dbgoverlay.h" // [sa] F3 debug overlay pages
 #include "ui/pad_nav.h"          // [sa] one pad map for every menu
+#include "ui/ask_card.h" // [sa] a question over the game
 #include "ui/achievement_card.h" // [sa] achievement pop-ups: settings, control command
 #include "ui/achievements_page.h"
 #include "ui/multiplayer_page.h" // [sa] the Achievements page: control command
@@ -46,11 +47,13 @@
 #include "game/sa_foliage.h"   // [sa] foliage distance
 #include "game/sa_waterblocks.h" // [sa] open sea past the game's 70 blocks
 #include "game/sa_drawdist.h"  // [sa] draw / LOD distance settings, `drawdist` command
+#include "game/sa_ee_native.h" // [sa] faster ways to run some game functions
 #include "game/sa_cdfile.h"
 #include "game/sa_rwcheck.h"   // [sa] RenderWare instance guard, `rwguard` command
 #include "game/sa_physguard.h" // [sa] physics sanity guard, `physguard` command
 #include "game/sa_achievements.h" // [sa] RetroAchievements core (off by default), `ach` command
 #include "game/sa_startpress.h" // [sa] the press that starts a mission does not count inside it, `startpress` command
+#include "game/sa_scriptguard.h" // [sa] a script command on an object that does not exist is skipped, `scriptguard` command
 #include "game/sa_spawnguard.h" // [sa] AddPed ped type / CWorld::Add entity guard, `spawnguard` command
 #include "game/sa_lodlights.h" // [sa] distant lights, corona range, `lodlights` command
 #include "game/sa_jitterrec.h" // [sa] jitter recorder (PS2X_JITTER_REC=0 off): F9 jitter_history.csv
@@ -1370,6 +1373,7 @@ int main(int argc, char *argv[])
         paths.mcRoot = data / cardName;
         PS2Runtime::setIoPaths(paths);
 
+        gtasa::eenative::install(runtime); // [sa] faster ways to run some game functions (SA_SELF_CALLS, SA_MTX_NATIVE, SA_COL_NATIVE = 0: off); before every other hook
         gtasa::rig::install(runtime); // control-channel automation commands (debug/rig.h)
         gtasa::bugshot::install(); // [sa] bug capture frames (frame hook) and the `bugshot` command
         gtasa::debugcap::install(); // [sa] the `debugcap` command
@@ -1394,8 +1398,9 @@ int main(int argc, char *argv[])
         gtasa::padchord::install(); // [sa] the `padchord` command (the layer itself runs in the pad mapping)
         gtasa::dbgoverlay::install(); // [sa] F3 cycles the debug pages (the perf overlay's F3 hook); `dbg` command
         gtasa::screen2::install(); // [sa] SA_SECOND_SCREEN, `screen2`
-        gtasa::hud::install(); // [sa] B2: SA_HUD_HIDE / SA_HUD_LOG, the "hud" control command
+        gtasa::hud::install(runtime); // [sa] B2: SA_HUD_HIDE / SA_HUD_LOG, the "hud" control command
         ui::achcard::install(); // [sa] the `achcard` control command (demo cards, state)
+        ui::askcard::install(); // [sa] the `askcard` control command, its fingers
         ui::mppage::install();  // [sa] the `mppage` control command (the Multiplayer page)
         ui::achpage::install(); // [sa] the `achpage` control command (the Achievements page)
         gtasa::coop::install(); // [sa] `coop` / `pad2` commands (two-player mode, a stand-in pad for tests)
@@ -1416,6 +1421,7 @@ int main(int argc, char *argv[])
         gtasa::startpress::install(runtime); // [sa] pool: the Triangle press that starts the match does not quit it (SA_START_PRESS=0 off); `startpress`
         gtasa::physguard::install(runtime); // [sa] speed / position sanity + sector list loop guard (SA_PHYS_GUARD=0 off); `physguard`
         gtasa::achievements::install(runtime, settingsDirectory() / "achievements", elfPath); // [sa] RetroAchievements, casual only; OFF unless achievements.enabled (settings.ini) or SA_ACHIEVEMENTS=1 (docs/ACHIEVEMENTS.md); `ach`
+        gtasa::scriptguard::install(runtime); // [sa] a script command that calls through a missing object is skipped (SA_SCRIPT_GUARD=0 off); `scriptguard`; before timing::install, whose hook on the same object lookup calls this one
         gtasa::spawnguard::install(runtime); // [sa] AddPed with a ped type it makes no ped for, CWorld::Add of a non-entity (SA_SPAWN_GUARD=0 off); `spawnguard`
         gtasa::drawdist::install(runtime); // [sa] SA_LOD_DIST / SA_VIEW_DIST percent, SA_DRAWDIST=0 off; `drawdist` command
         gtasa::lodlights::setCacheFile((data / "cache" / "lodlights.bin").string());

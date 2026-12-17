@@ -55,6 +55,9 @@
 #include "ps2_runtime_macros.h"
 #include "runtime/ee_scheduler.h"
 #include "runtime/gs/gs_hw.h"
+#include "runtime/gs/gs_hw_host.h" // gsHwFewFrames
+#include "runtime/ps2_chain_async.h" // asynchronous chain walk
+#include "game/sa_moddraw.h" // chainQueued
 #include "runtime/ps2_control.h"
 #include "runtime/ps2_memory.h"
 #include "runtime/ps2_overlay_table.h"
@@ -343,18 +346,68 @@ namespace gtasa::timing
             }
         }
 
+        // [sa] The VIF1 chains in the DMA queue that are not kicked yet. One may wait for the chain before it while the game goes
+        // on, so what the PC model drawer needs to know of the game is noted as soon as a chain is there.
+        void noteQueuedChains(const uint8_t *rdram)
+        {
+            const auto word = [&](uint32_t a) {
+                uint32_t v;
+                std::memcpy(&v, rdram + (a & PS2_RAM_MASK & ~3u), 4);
+                return v;
+            };
+            uint32_t at = word(addr::kDmaQueueRead);
+            const uint32_t end = word(addr::kDmaQueueWrite);
+            for (int n = 0; at != end && n < 4096; ++n) // (the processor's own loop, 0x34D144)
+            {
+                const uint32_t kind = word(at), address = word(at + 4u);
+                if ((kind & 0xFFu) == 0x7Fu) // the queue goes on at `address`
+                {
+                    at = address;
+                    continue;
+                }
+                const bool both = (kind & 0xFFu) == 0x21u; // a VIF1 chain and the GIF channel's, two entries
+                if (both || ((kind & 0xFFu) == 1u && (kind & 0x300u)))
+                    sa::moddraw::chainQueued(address);
+                at += both ? 16u : 8u;
+            }
+        }
+
         // 0x34D028, the DMA queue processor: it may have stopped at a flip
         PS2_GUEST_CC void dmaQueue(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
+            noteQueuedChains(rdram);
             g_origQueue(rdram, ctx, runtime);
             raiseFlip();
+        }
+
+        // [sa] The asynchronous chain walk (ps2_chain_async.h; PS2X_CHAIN_ASYNC): the DMA of a kicked chain ends when its walk
+        // does, and the game goes on until then. Where the game would wait for that DMA anyway, or sleep while its flip still
+        // needs it, the walk in flight is waited for and the chains kicked until then are walked at once.
+        bool g_dmaBeforeSleep = false;       // timerUpdate: sent back to the scheduler, the pacing wait comes next
+        bool g_inFlush = false;              // packetFlush has not come back (it may have been unwound at a checkpoint) ...
+        uint8_t g_flushHalf = 0;             // ... and waits as long as this half is the one being filled
+        bool walkChainNow() { return g_dmaBeforeSleep || (g_inFlush && g_ram && g_ram[addr::kPacketHalf] == g_flushHalf); }
+        // the walk in flight completed: its DMAC handler runs at the next checkpoint. False: none in flight.
+        bool finishChainDma(uint8_t *rdram, PS2Runtime *runtime)
+        {
+            if (!ps2chain::asyncWalkPending())
+                return false;
+            ps2chain::finishAsyncWalk();
+            runtime->drainCompletedDmacHandlers(rdram);
+            return true;
         }
 
         // 0x34DC80, packet buffer flush: it waits for the other buffer, which waits for a pending flip
         PS2_GUEST_CC void packetFlush(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             raiseFlip();
+            finishChainDma(rdram, runtime); // (it spins on the DMA queue otherwise, the emulated clock running ahead)
+            g_flushHalf = rdram[addr::kPacketHalf];
+            g_inFlush = true;
             g_origFlush(rdram, ctx, runtime);
+            noteQueuedChains(rdram); // [sa] the queue processor was not called for it when a chain is on its way
+            if (!g_checkpointUnwind)
+                g_inFlush = false;
         }
 
         void noteFrame(uint64_t now)
@@ -460,11 +513,24 @@ namespace gtasa::timing
             g_frameStampNs = pred;
         }
 
+        uint64_t g_paceDeadline = 0; // paceFrame's deadline (ns, host clock; 0 = none): when the last frame was let go
+
+        // [sa] whether paceFrame would wait now (game thread, host pacing)
+        bool paceWouldWait()
+        {
+            if (g_fixedMs.load(std::memory_order_relaxed) > 0)
+                return false;
+            const int ticks = ps2HostTickState();
+            if (ticks >= 0)
+                return ticks == 0 || (g_evenOn.load(std::memory_order_relaxed) && g_even.k > 1);
+            return g_paceDeadline && g_paceDeadline + static_cast<uint64_t>(1e9 / effectiveFps()) > hostNs();
+        }
+
         // Host pacing, at the start of each game frame: wait for the cap's deadline (or the main loop's tick), then bring
         // the emulated clock up to real time.
         void paceFrame(PS2Runtime *runtime)
         {
-            static uint64_t deadline = 0;
+            uint64_t &deadline = g_paceDeadline;
             if (static_cast<int64_t>(effectiveFps() * 1000.0) != g_appliedMilli.load(std::memory_order_relaxed))
                 applyPresentRate();
             const int64_t entry = static_cast<int64_t>(hostNs());
@@ -679,6 +745,19 @@ namespace gtasa::timing
         PS2_GUEST_CC void timerUpdate(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const bool host = hostPaced();
+            sa::moddraw::frameDrawn(); // [sa] the cars where they were drawn, before the simulation moves them
+            // [sa] The frame just finished is flipped (and goes to the renderer) when its chain's DMA has ended. About to sleep:
+            // first let that happen - back to the scheduler, which runs the DMAC handler and the flip, then comes here again.
+            // Not about to sleep (the game sets the pace): on with the next frame, the DMA ends beside it.
+            if (host && ps2chain::asyncWalkPending() && paceWouldWait())
+            {
+                g_dmaBeforeSleep = true;
+                finishChainDma(rdram, runtime);
+                ctx->pc = addr::kFnTimerUpdate;
+                g_checkpointUnwind = true;
+                return;
+            }
+            g_dmaBeforeSleep = false;
             // [sa] NVIDIA Reflex / PCL, on the game thread (docs/UPSCALING.md "Frame generation, the way shipping games do it"): the previous
             // frame's simulation ends here, before the pacing wait; slReflexSleep and the next simulation start come right after it,
             // before the pad is read. No-ops without Reflex (SA_REFLEX_THREADS=0: the present thread does it all, as before)
@@ -1069,6 +1148,7 @@ namespace gtasa::timing
         if (g_ram && g_rwSet.load(std::memory_order_relaxed))
             g_ram[addr::kFlipVBlanks] = flipLimit();
         applyPresentRate();
+        gsHwFewFrames(fps != kCapUnlimited && fps <= 60);
     }
 
     int frameCap() { return g_cap.load(std::memory_order_relaxed); }
@@ -1166,6 +1246,13 @@ namespace gtasa::timing
         }
         if (pacing)
         {
+            // [sa] the VIF1 chains of RenderWare's DMA queue walked beside the game (see packetFlush, timerUpdate)
+            ps2chain::setAsyncDoneHook([](void *user, uint64_t serial) {
+                static_cast<PS2Runtime *>(user)->postEeEvent({EeEventType::Dmac, 0u, serial});
+            }, &runtime);
+            ps2chain::setWalkNowPredicate(&walkChainNow);
+            ps2chain::addAsyncKickPc(addr::kPcDmaKickChain);
+            ps2chain::addAsyncKickPc(addr::kPcDmaKickChain2);
             runtime.replaceFunction(addr::kFnTimerStep, &timerStep);
             runtime.replaceFunction(addr::kFnFlipHandler, &flipHandler);
             runtime.replaceFunction(addr::kFnDmaQueue, &dmaQueue);
@@ -1203,6 +1290,7 @@ namespace gtasa::timing
         installSkyFixes(runtime);
         installIdleCamFix(runtime);
         installEngineSoundFix(runtime);
+        installScriptsFix(runtime);
         installScriptCamFix(runtime);
         installTimeCycleFix(runtime);
         g_appliedMilli.store(-2, std::memory_order_relaxed); // apply once now
@@ -1275,6 +1363,8 @@ namespace gtasa::timing
                 return reply(idleCamCommand(args.size() > 8 ? args.substr(8) : std::string()));
             if (args == "engine" || args.rfind("engine ", 0) == 0)
                 return reply(engineSoundCommand(args.size() > 7 ? args.substr(7) : std::string()));
+            if (args == "scripts" || args.rfind("scripts ", 0) == 0)
+                return reply(scriptsCommand(args.size() > 8 ? args.substr(8) : std::string()));
             if (args == "scriptcam" || args.rfind("scriptcam ", 0) == 0)
                 return reply(scriptCamCommand(args.size() > 10 ? args.substr(10) : std::string()));
             if (args == "timecyc" || args.rfind("timecyc ", 0) == 0)

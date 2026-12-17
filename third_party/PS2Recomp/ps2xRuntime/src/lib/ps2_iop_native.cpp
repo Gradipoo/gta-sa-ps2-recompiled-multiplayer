@@ -167,6 +167,8 @@ namespace ps2_iop_native
             clock(eeCycles);
     }
 
+    bool hasClock() { return g_clock.load(std::memory_order_relaxed) != nullptr; } // [sa]
+
     uint64_t eeCycles() { return g_eeCycles.load(std::memory_order_relaxed); }
 
     bool recording()

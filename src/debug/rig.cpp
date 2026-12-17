@@ -6,6 +6,8 @@
 #include "runtime/gs/gs_hw.h" // gsdraws
 #include "runtime/gs/gs_frontend.h" // gsZbufReport (gsdraws)
 #include "game/sa_hle_untimed.h" // untimed
+#include "runtime/ps2_vu1_fast.h" // untimed fast
+#include "game/sa_hle_world.h" // hle worldkey
 #include "game/sa_hle_vehicles.h" // gsdraws / hle vehicles: vehicle path reasons
 #include "rhi/rhi.h"           // perfab
 #include "util/strfmt.h"
@@ -371,9 +373,11 @@ namespace gtasa::rig
             const auto w = words(args);
             if (w.size() == 2 && w[0] == "drop") // untimed drop NAME|off: diagnostics, the program's GS packets are not sent
                 sa::hleuntimed::setDrop(w[1] == "off" ? nullptr : w[1].c_str());
+            else if (w.size() == 2 && w[0] == "fast") // untimed fast 0|1|2: the programs' faster versions off / on / both compared
+                g_vu1FastMode = std::atoi(w[1].c_str());
             else if (!w.empty())
                 sa::hleuntimed::setEnabled(std::atoi(w[0].c_str()));
-            reply(std::string("ok ") + (sa::hleuntimed::enabled() ? "on" : "off"));
+            reply(std::string("ok ") + (sa::hleuntimed::enabled() ? "on" : "off") + " fast " + std::to_string(g_vu1FastMode));
         });
         // gsdraws [reset] -> ok <the draws still made from GS primitives, by kind, per frame since the last reset>
         // (gsHwDrawSourceReport; lines joined by " ;; "). The first call starts the table.
@@ -405,6 +409,17 @@ namespace gtasa::rig
                 reply("ok");
                 return;
             }
+            if (w.size() == 2 && (w[0] == "vehclip" || w[0] == "vehsimd" || w[0] == "vehstrip" || w[0] == "vehindex" || w[0] == "worldkey")) // the native car / ped path's switches (sa_hle_vehicles.h)
+            {
+                const int v = w[1] == "env" ? -1 : std::atoi(w[1].c_str());
+                w[0] == "vehclip"    ? sa::hlevehicles::setVehicleClip(v)
+                : w[0] == "vehstrip" ? sa::hlevehicles::setStripMode(v)
+                : w[0] == "vehindex" ? sa::hlevehicles::setIndexedStrips(v)
+                : w[0] == "worldkey" ? sa::hleworld::setQuickKey(v)
+                                     : sa::hlevehicles::setShadeMode(v);
+                reply("ok");
+                return;
+            }
             if (w.size() == 2 && w[0] == "zbuf2") // hle zbuf2 <hex>: ZBUF_2 written at the next car mesh (tests)
             {
                 sa::hlevehicles::pokeZbuf2(std::strtoull(w[1].c_str(), nullptr, 16));
@@ -413,7 +428,7 @@ namespace gtasa::rig
             }
             if (w.empty() || w[0] != "vehicles")
             {
-                reply("error usage: hle vehicles [reset] | hle ctx2 0|1|env | hle zbuf2 <hex>");
+                reply("error usage: hle vehicles [reset] | hle ctx2 0|1|env | hle zbuf2 <hex> | hle vehclip 0|1|env | hle vehsimd|vehstrip|vehindex|worldkey 0|1|2|env");
                 return;
             }
             std::string r = sa::hlevehicles::pathReport(w.size() > 1 && w[1] == "reset");

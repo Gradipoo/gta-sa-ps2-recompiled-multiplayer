@@ -3,7 +3,7 @@
 // A quick save is the game's own save: its save function (MC.NM) runs at a safe moment between two frames and what it writes to the
 // memory card is taken here and kept as a file of our own (util/quicksave_file.h). Nothing in the game changes by it: the clock, the
 // health and the wanted level that a house's save touches are changed by the menu around that function, not by it. A load is the
-// game's own load (what the pause menu asks for), with the card's bytes coming from the file. Settings: save.auto, save.mission.
+// game's own load (what the pause menu asks for), with the card's bytes coming from the file. Settings: save.auto, save.mission, save.before.
 // SA_QUICKSAVE=0: off. Control command `quicksave`.
 #pragma once
 

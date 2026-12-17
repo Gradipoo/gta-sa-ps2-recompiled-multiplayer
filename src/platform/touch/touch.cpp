@@ -373,9 +373,10 @@ namespace touch
 
     namespace
     {
-        bool (*g_scriptFinger)(const Finger &) = nullptr; // [sa] hud.button
+        bool (*g_scriptFinger)(const Finger &) = nullptr, (*g_cardFinger)(const Finger &) = nullptr; // [sa] hud.button; the question card
     }
     void setScriptFinger(bool (*fn)(const Finger &)) { g_scriptFinger = fn; }
+    void setCardFinger(bool (*fn)(const Finger &)) { g_cardFinger = fn; }
     void setScriptMenu(bool shown) { g_scriptMenu = shown; }
 
     bool handleFinger(const Finger &f)
@@ -399,8 +400,8 @@ namespace touch
                 return true;
             }
         }
-        if (g_scriptFinger && !s.ctl.ownsFinger(f.id) && !s.ctl.editing() &&
-            (f.phase != Phase::Down || !(s.game.settingsMenu || s.game.trainer || s.game.inputBlocked)) && g_scriptFinger(f))
+        if (!s.ctl.ownsFinger(f.id) && !s.ctl.editing() && (f.phase != Phase::Down || !(s.game.settingsMenu || s.game.trainer || s.game.inputBlocked)) &&
+            ((g_cardFinger && g_cardFinger(f)) || (g_scriptFinger && g_scriptFinger(f))))
             return true;
         switch (f.phase)
         {

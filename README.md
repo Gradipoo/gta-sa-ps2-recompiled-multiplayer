@@ -30,9 +30,11 @@ It is an early version. Expect bugs and keep copies of your saves.
   a friend's car, shoot out of the window, or race on ten tracks, to your map marker or on a track you make (the launcher's **Multiplayer** button or
   **F2 > Multiplayer**, [how it works](docs/MULTIPLAYER.md)).
 - **RetroAchievements** (casual, off until you sign in), and a **CRT filter** (Graphics > Filters).
+- **Mod packs:** the launcher installs whole packs such as True Definitive Edition and RoSA ([Mod packs](docs/MOD_PACKS.md)).
+- **Two-screen handhelds** such as the AYN Thor (experimental): map, HUD and menus on the second screen.
 - **One menu (F5):** settings, mods, and a trainer with spawners, teleports, weather and cheats
   ([Trainer](docs/TRAINER.md)).
-- **Quick saves and autosaves:** F6, or Select + L3 on a pad. Your eight saves are never touched ([Saves](docs/SAVES.md#quick-saves-and-autosaves)).
+- **Quick saves and autosaves:** F6, or Select + L3 on a pad; F7 twice loads. The game also saves by itself every 10 minutes, after a mission and near a mission letter, so you can try a failed mission again. Your eight saves are never touched ([Saves](docs/SAVES.md#quick-saves-and-autosaves)).
 - **Your PS2 saves:** import memory card images, .psu and .max files, folders or zips, export one save or the whole card, and export them again ([Saves](docs/SAVES.md)).
 
 | ![The F5 menu](docs/images/menu.jpg) | ![Shooting from a car](docs/images/driveby.jpg) |
@@ -101,10 +103,10 @@ deletes your saves.
 | --------------------------- | ------------------------------ | -------------------------------------------------------------- |
 | macOS (Apple Silicon)       | MacBook Pro, M5 Pro            | by far the most played ([notes](docs/MACOS.md))                |
 | Windows                     | laptop with an RTX 5090        | Direct3D 11; Vulkan is a launcher choice (DLSS needs it)       |
-| Android (arm64, Vulkan 1.3) | Snapdragon 8 Elite Gen 5 phone | **only Snapdragon tested** ([notes](docs/ANDROID.md))          |
+| Android (arm64, Vulkan 1.3) | Snapdragon 8 Elite Gen 5 phone | played on Snapdragon ([notes](docs/ANDROID.md))                 |
 | iPhone and iPad             | iPad with M4                   | you build and sign it yourself on a Mac ([notes](docs/IOS.md)) |
-| Linux                       | Ubuntu 26.04 under WSL2        | **less tested** ([notes](docs/LINUX.md))                       |
-| Linux on 64-bit ARM         | containers only                | **no real device tried yet** ([notes](docs/LINUX.md#arm64))    |
+| Linux                       | Ubuntu 26.04 under WSL2        | automatic tests ([notes](docs/LINUX.md))                       |
+| Linux on 64-bit ARM         | ARM64 containers               | automatic tests ([notes](docs/LINUX.md#arm64))                 |
 
 ## What to expect
 
@@ -113,7 +115,7 @@ deletes your saves.
 - The picture differs a little from the console in places (colour, some lights, rain). I tried to stick as much as possible. Report any difference.
 - Frame generation costs a lot of GPU time. Phones and tablets can switch it off by themselves.
 - On phones, speed depends strongly on the chip and driver.
-- Busy places such as downtown can run below 60 fps, also on a fast PC.
+- Busy places such as downtown can run below 60 fps on phones and older computers.
 
 ## Mods
 
@@ -151,12 +153,12 @@ none of their code. They are not complete copies.
 
 ## Make your own mods in Lua
 
-Put a `scripts/main.lua` in a mod folder. This one spawns a sports car in front of you when you press F7:
+Put a `scripts/main.lua` in a mod folder. This one spawns a sports car in front of you when you press F1:
 
 ```lua
 hud.toast("my mod loaded")
 
-keys.on("F7", function()
+keys.on("F1", function()
   local car, err = world.spawnVehicle(411)
   if not car then hud.toast("failed: " .. err) end
 end)

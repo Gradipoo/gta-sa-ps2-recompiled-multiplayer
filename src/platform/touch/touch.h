@@ -52,6 +52,7 @@ namespace touch
     void cancelAll();
     // [sa] Buttons that a game script draws on the HUD (hud.button): asked before the controls; true: the finger is the script's. Not while
     // a menu of ours is open.
+    void setCardFinger(bool (*fn)(const Finger &)); // [sa] the same for our own question card (ui/ask_card.h), asked first
     // [sa] ui.menu of a script is open: like our own menus it takes fingers directly, so only the top row stays (main thread)
     void setScriptMenu(bool shown);
     void setScriptFinger(bool (*fn)(const Finger &));

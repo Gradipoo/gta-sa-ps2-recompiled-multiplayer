@@ -1,8 +1,8 @@
--- speedometer (API 0.3): a gauge at the bottom right of the picture while you drive. F7 on/off, F4 km/h <-> mph.
+-- speedometer (API 0.3): a gauge at the bottom right of the picture while you drive. F10 on/off, F4 km/h <-> mph.
 local on, mph = true, false
 local MAX = 220 -- km/h at the end of the bar
 
-keys.on("F7", function() on = not on; hud.toast(on and "speedometer on" or "speedometer off") end)
+keys.on("F10", function() on = not on; hud.toast(on and "speedometer on" or "speedometer off") end)
 keys.on("F4", function() mph = not mph; hud.toast(mph and "mph" or "km/h") end)
 
 local speed = 0 -- smoothed km/h

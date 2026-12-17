@@ -18,6 +18,7 @@
 #include "runtime/ps2_control.h"
 #include "runtime/ps2_overlay_table.h"
 #include "settings/settings.h"
+#include "ui/ask_card.h"
 #include "ui/gametext.h"
 #include "ui/settings_menu.h"
 #include "util/clock.h"
@@ -177,7 +178,8 @@ namespace gtasa::quicksave
         OverlaySwap g_card;
         std::atomic<bool> g_askSave{false}, g_force{false}; // force: a check asks what a save at an unsafe moment does
         bool g_busy = false, g_due = false; // due: an autosave waits for a safe moment
-        bool g_retry = false;                // SA_MISSION_RETRY=1
+        double g_beforeAt = 0.0;             // when the save before a mission was made, 0: none in this run
+        std::atomic<bool> g_retryOffer{false}; // that mission failed: Quick load takes the save before it too
         double g_dueAt = 0.0;                // the one after a mission, 0: none
         double g_lastMs = 0.0;
         std::string g_last = "none";
@@ -209,7 +211,7 @@ namespace gtasa::quicksave
             g_writer.t = std::thread([save = std::move(save), info]() mutable {
                 const std::string why = files::storeSave(quickFolder(), save, info);
                 logSave(why.empty() ? "saved " + sa_util::u8(info.path.filename()) : "not saved: " + why);
-                if (why.empty() && info.kind == Kind::Mission)
+                if (why.empty() && info.kind == Kind::Mission) // silent: it is made at every visit
                     return filesChanged();
                 trainer::showToast(!why.empty() ? TR_NOOP("Not saved: the file could not be written.") : info.kind == Kind::Auto ? TR_NOOP("Autosaved") : TR_NOOP("Quick save made"));
                 filesChanged();
@@ -330,25 +332,53 @@ namespace gtasa::quicksave
         std::atomic<double> g_every{0.0}; // seconds, from the control command (checks); 0: the setting
         double autoSeconds() { return g_every > 0.0 ? g_every.load() : hiddenDefault("save.auto") ? 0.0 : settings::value("save.auto") * 60.0; }
         bool afterMission() { return settings::value("save.mission") != 0 && !hiddenDefault("save.mission"); }
+        bool beforeMission() { return settings::value("save.before") != 0 && !hiddenDefault("save.before"); }
         constexpr double kAfterMissionSeconds = 6.0; // the "mission passed" text and its music come first
 
+        constexpr double kBeforeSeconds = 300.0;         // a mission that starts this soon after the save near its letter is the one it is for
+        bool g_visited = false;                          // saved for this visit to a letter
+        void askAgain()
+        {
+            ui::askcard::Ask ask;
+            ask.title = TR_NOOP("Mission failed"), ask.text = TR_NOOP("Go back to before it and try again?");
+            ask.yes = TR_NOOP("Try again"), ask.no = TR_NOOP("No");
+            ask.key = settings::value(kLoadKey);
+            ask.onYes = [] {
+                g_retryOffer = false;
+                for (const Info &i : quickSaves())
+                    if (i.kind == Kind::Mission)
+                        return load(i.path);
+            };
+            ui::askcard::showCard(std::move(ask));
+        }
         void watchMissions()
         {
-            static bool running = false;
+            static bool running = false, hasBefore = false; // hasBefore: there is a save from right before the one that runs
+            static double tellUntil = 0.0;                  // a mission failed: say how to try again, once CJ is free
             static uint64_t passed = 0; // the last mission passed, when this one began
             const uint64_t now = rd32(kLastMission) | uint64_t(rd32(kLastMission + 4)) << 32;
             const bool runs = missionRuns();
             if (runs && !running)
-                passed = now;
+            {
+                ui::askcard::hideCard();
+                passed = now, tellUntil = 0.0, g_retryOffer = false;
+                hasBefore = g_beforeAt > 0.0 && sa_clock::nowSeconds() - g_beforeAt < kBeforeSeconds;
+            }
             else if (!runs && running && now != passed && afterMission())
                 g_dueAt = sa_clock::nowSeconds() + kAfterMissionSeconds;
-            else if (!runs && running && now == passed && g_retry)
-                trainer::showToast(TR_NOOP("To try the mission again: menu, Saves, Before the mission."), 8.0f);
+            else if (!runs && running && now == passed && hasBefore && beforeMission())
+                tellUntil = sa_clock::nowSeconds() + 90.0, g_retryOffer = true, g_visited = true; // (no new save over it while he is still there)
             running = runs;
+            if (tellUntil > 0.0 && !*unsafeNow()) // after the hospital or the police station
+            {
+                if (sa_clock::nowSeconds() < tellUntil)
+                    askAgain();
+                tellUntil = 0.0;
+            }
         }
 
-        // SA_MISSION_RETRY=1 (a trial, off): a silent save when the player comes near the letter of
-        // somebody who gives missions, one of them kept, and after a mission that failed a line that says where it is.
+        // save.before: a silent save when the player comes near the letter of somebody who gives missions, one of them kept;
+        // after a mission that failed a line says how to load it.
         float missionLetter(const float *pos) // how far the nearest one on the radar is
         {
             constexpr uint8_t kLetters[] = {8, 12, 13, 15, 16, 23, 24, 25, 28, 34, 37, 38, 40, 42, 43, 44, 46, 47}; // eRadarSprite: the contacts
@@ -362,16 +392,15 @@ namespace gtasa::quicksave
             }
             return best;
         }
-        void retryTick()
+        void beforeTick()
         {
             constexpr float kNear = 30.0f, kAway = 60.0f;
-            static bool saved = false; // for this visit
             const uint32_t at = rd32(pedNow() + a::net::kEntMatrix) + a::net::kMatrixPos;
             const float pos[2] = {sa_guest::rdf(at), sa_guest::rdf(at + 4)}, far = missionLetter(pos);
             if (far > kAway)
-                saved = false;
-            else if (far < kNear && !saved && !*unsafeNow())
-                saved = true, startSave(Kind::Mission);
+                g_visited = false;
+            else if (far < kNear && !g_visited && !*unsafeNow())
+                g_visited = true, g_beforeAt = sa_clock::nowSeconds(), startSave(Kind::Mission);
         }
         void autosaveTick()
         {
@@ -389,8 +418,8 @@ namespace gtasa::quicksave
                 calm = t;
             if (g_due && t - calm > 1.0)
                 startSave(Kind::Auto);
-            else if (g_retry)
-                retryTick();
+            else if (beforeMission())
+                beforeTick();
         }
 
         // ---- loading ----
@@ -480,6 +509,7 @@ namespace gtasa::quicksave
                 return;
             }
             std::optional<std::filesystem::path> file;
+            if (rd32(a::kCutsceneLoadStatus) != 1) // a scene that still loads its people: the game takes down only one that is complete (0x27DD9C), so the load waits for that
             {
                 std::lock_guard<std::mutex> l(g_loadMu);
                 file.swap(g_askLoad);
@@ -494,8 +524,8 @@ namespace gtasa::quicksave
             std::string names;
             missionRuns(&names);
             const uint32_t ped = pedNow();
-            return fmt<512>("ok flags=%08x vehicle=%d busy=%d played=%.0f last=[%s] area=%u gangwar=%u controls=%04x fade=%u mission=%d why=[%s] scripts=", rd32(ped + a::net::kPedFlags), rd32(ped + a::net::kPedFlags) & a::net::kPedInVehicle ? rd8(rd32(ped + a::net::kPedVehicle) + kVehType) : -1, g_busy, g_played, g_last.c_str(), rd32(a::kCurrArea),
-                            rd32(kGangWarState), sa_guest::rd16(a::kPad0DisableControls), rd8(a::kFadeValue), sa_guest::onMission(), unsafeNow()) + names;
+            return fmt<512>("ok flags=%08x vehicle=%d busy=%d played=%.0f last=[%s] area=%u gangwar=%u controls=%04x fade=%u mission=%d scene=%u why=[%s] scripts=", rd32(ped + a::net::kPedFlags), rd32(ped + a::net::kPedFlags) & a::net::kPedInVehicle ? rd8(rd32(ped + a::net::kPedVehicle) + kVehType) : -1, g_busy, g_played, g_last.c_str(), rd32(a::kCurrArea),
+                            rd32(kGangWarState), sa_guest::rd16(a::kPad0DisableControls), rd8(a::kFadeValue), sa_guest::onMission(), rd32(a::kCutsceneLoadStatus), unsafeNow()) + names;
         }
     }
 
@@ -511,11 +541,14 @@ namespace gtasa::quicksave
         static double until = 0.0;
         for (const Info &i : quickSaves())
         {
-            if (i.kind != Kind::Quick)
+            const bool before = i.kind == Kind::Mission;
+            if (i.kind != Kind::Quick && !(before && g_retryOffer)) // the newest quick save; after a failed mission also the save before it
                 continue;
             if (asked == i.path && sa_clock::nowSeconds() < until)
-                return asked.clear(), load(i.path);
+                return asked.clear(), g_retryOffer = false, load(i.path);
             asked = i.path, until = sa_clock::nowSeconds() + kAskSeconds;
+            if (before)
+                return trainer::showToast(TR_NOOP("Press again to go back to before the mission. What you did since is lost."), static_cast<float>(kAskSeconds));
             return trainer::showToast(ui::gametext::tagged("Press again to load the quick save of {0}. What you did since is lost.", {sa_clock::localStamp("%H:%M", i.time)}), static_cast<float>(kAskSeconds));
         }
         trainer::showToast(TR_NOOP("There is no quick save yet."));
@@ -537,6 +570,7 @@ namespace gtasa::quicksave
         saving.choice("save.auto", TR_NOOP("Autosave"), TR_NOOP("Saves by itself while you play, at a moment when that is safe. The three newest are kept, beside your own saves."),
                       {{TR_NOOP("Off"), 0}, {TR_NOOP("Every 5 minutes"), 5}, {TR_NOOP("Every 10 minutes"), 10}, {TR_NOOP("Every 15 minutes"), 15}}, 10, "SA_AUTOSAVE");
         saving.toggle("save.mission", TR_NOOP("Autosave after a mission"), TR_NOOP("Also saves after each mission you finish."), 1, "SA_AUTOSAVE_MISSION");
+        saving.toggle("save.before", TR_NOOP("Save before a mission"), TR_NOOP("Saves when you come near a mission letter on the map. If the mission fails, you can go back and try again. Only the newest is kept."), 1, "SA_AUTOSAVE_BEFORE");
         const settings::Rows keys{"Keyboard & mouse", "Menus"};
         keys.menuKey(kSaveKey, TR_NOOP("Quick save"), TR_NOOP("Saves where you stand, beside your own saves."), platform::KEY_F6);
         keys.menuKey(kLoadKey, TR_NOOP("Quick load"), TR_NOOP("Press it twice: loads the newest quick save."), platform::KEY_F7);
@@ -558,7 +592,7 @@ namespace gtasa::quicksave
         };
         if (pressed(kSaveKey))
             save();
-        else if (pressed(kLoadKey))
+        else if (pressed(kLoadKey) && !ui::askcard::answerYes())
             loadNewest();
     }
 
@@ -586,7 +620,6 @@ namespace gtasa::quicksave
         if (!g_on)
             return;
         g_runtime = &runtime;
-        g_retry = sa_env::is1("SA_MISSION_RETRY");
         trainer::addFrameCallback(&tick);
         ps2control::addCommand("quicksave", [](const std::string &args, ps2control::Reply reply) {
             if (args == "save")

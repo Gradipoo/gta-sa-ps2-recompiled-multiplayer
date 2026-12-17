@@ -12,7 +12,7 @@ Jefferson, standing / walking; at the PS2's 30 fps cadence.
   batch); `[vu1] program ... ran past one slice` lines in the log name such programs.
   The detailed water program itself runs natively by default (section "Water" below); the slices matter for it only with
   `SA_WATER_NATIVE=0`.
-- `PS2X_CHAIN_ASYNC` is off by default (see docs/PS2RECOMP_PATCHES.md).
+- The frame's draw lists are read on a thread of their own (`PS2X_CHAIN_ASYNC`, section "Draw lists read beside the game").
 - Counters from `gamectl.py perf`: `game_fps`, `frame_ms`, `worker_ms` (render worker), `gs_ms`.
 
 Frame rates above 30: Settings (F2) > Display > Frame rate > Game frame rate offers 60 / 120 / 144 / 240 / unlimited, paced on the host clock (the game measures its frames, so the speed stays the same). The game's own CPU work grows with the rate, so the limit is the machine; frames are not interpolated, and boats, helicopters, particles and water have not been checked at high rates.
@@ -264,6 +264,33 @@ scale 1, frame cap unlimited, machine load 3-5; the legs of one side agree withi
 the render worker is the longer thread (interiors, water, the strip); in a street the game thread is (3-5 ms against 1.3-2 ms
 for the worker), so there the gain is headroom, which matters most on the phone / iPad cores.
 
+### The fast versions
+
+An untimed program can be entered at any instruction pair, so every pair loads its registers from memory, clamps them, stores the
+result and counts a cycle. `tools/vu1_fast.py` reads the program words back out of the generated `vu1_compiled.cpp` and writes each
+program once more as one function with the VU registers in host registers. The latencies of Q and of the clip / MAC flags are
+worked out when the code is written, a value that is clamped already is not clamped again, the random number steps between two reads of R are one
+step, and MAC flags exist only where an instruction can see them. `tools/fast_functions.py` runs it, so a build makes the files
+(`generated-sa/fast/vu1_fast_*.cpp`) by itself; nothing is recompiled from the disc. `SA_UNTIMED_FAST=0`, live `untimed fast 0`: the
+untimed versions as before. `SA_UNTIMED_FAST=verify`, live `untimed fast 2`: both run, and the GS packets, the data memory, all registers and the time
+are compared.
+
+How they are compiled (`CMakeLists.txt`, `tools/device_pack.py`): the VU1 programs were half of the whole compile. The fast versions are built at
+`-O2` without loop rotation of big headers, load / scalar PRE and the machine scheduler, 2.3 times quicker and just as fast (19 programs in
+five places, `SA_UNTIMED_STAT=1`: 1.001 of the time before). The untimed and the exact ones behind them, which only `SA_UNTIMED_FAST=0` and
+`PS2X_VU1_FAST=0` run, at `-O1`. None of them takes part in link-time optimisation. On an M-series Mac: 2,225 to 940 CPU seconds, the link 128 to 39 s.
+
+One batch from a memory dump, untimed / fast: `sa_post` 26.5 / 8.2 us, `sa_matfx` 32.5 / 9.9, `sa_ce54` 5.7 / 1.4, `sa_lit` 2.7 / 0.9,
+the grass program `sa_unk` about a third.
+
+The generator also notes which words of a program can run from its start (`used_words`). The building programs of the Strip come in ever new
+images, because the code memory behind the program keeps pieces of whatever was loaded before: 12 of the 13 `sa_cas_*` images are three
+programs, and a tour found five more images of the third. An image that is not in the list is now matched by the words that can run
+(`vu1UsedWordsMatch`; `SA_UNTIMED_USED=0`: whole images only), without a new line in `vu1_uploads.txt` and a recompile.
+
+The comparison found one slip in the untimed versions: they keep 16 flag results and drop the oldest when no instruction reads them, so a program
+can leave an older clip result in the clip flags than the VU1 does. No GS packet depends on it; the fast versions do it right.
+
 ## VU0 collision programs and the CLEO folder check (game thread)
 
 Measured with the LTO build, frame cap unlimited, full HD vehicle pack, CLEO scripts and sound mods installed, on foot
@@ -318,6 +345,182 @@ median of 12 readings at each place, two runs of each setting in alternation (`S
 - Single readings vary by 20-30% (traffic, streaming); the LS downtown and farm gains held in both runs, Grove Street
   in one. What is left on the game thread is the next profile's: the VIF1 chain walk at the kick (`writeIORegister`:
   `memcpy`, the write-watch fold, ~10-14%) and the IOP / SPU2 emulation (~5%).
+
+## Draw lists read beside the game
+
+RenderWare kicks its packet buffer as VIF1 DMA chains. The runtime follows the tags, copies the data (several MB a frame) and
+checks which textures changed. That ran on the game thread; now a thread of its own does it while the game goes on.
+
+- The rule: the DMA ends when the walk has read the last byte, as on the hardware. Until then the channel reads as busy and
+  the DMAC interrupt does not come, so the game keeps its textures, models and packet buffer until the walk is done with them.
+- Walked at the kick as before: every DMA that RenderWare's queue (0x34D028) does not start, chains kicked while the game
+  waits for the packet buffer or is about to sleep for the frame cap.
+- PC models (car or ped mods): the walk marks the packets they replace, the drawer adds lamps, turn signals, steering and
+  paint. Both need to know the game's vehicles and which model a packet belongs to. They read it from a record the game thread
+  makes for each chain (`KickView`, `src/game/sa_moddraw.cpp`), never from the running game. It holds the state twice: when the
+  frame had been drawn, and when its last packet buffer was queued - by then the next frame's simulation has moved the cars.
+- `PS2X_CHAIN_ASYNC=0`: off. `=nomodels`: at the kick while PC models are in use. `PS2X_CHAIN_ASYNC_LOG=1`: the kicks, every 5 s.
+- Proof: `tools/chain_async_check.py` (`PS2X_CHAIN_ASYNC=verify`) walks each chain at the kick and again beside the game, and
+  compares the bytes, textures from the image store included. `--delay` starts the second walk late, as long as the PS2's DMA would take. `--env PS2X_CHAIN_ASYNC_EARLY=1`
+  ends the DMA at the kick, as the first version did: the game then refills the packet buffer under the walk, on any street
+  (177 of 8,582 chains damaged, one of 5.7 MB read as 28 KB). The check must fail then.
+  `--only models --mods DIR`: PC cars and peds; the marks are compared too, and each car's matrix with the vehicle it was taken for.
+- The write watch (Windows) asks only about the memory blocks with textures in them: 138,482 chains compared, none differed; Las Vegas
+  strip 87 to 100 fps on a Core Ultra 9, 72 to 80 on a Ryzen 7 8840U. `PS2X_WRITE_WATCH_RANGES=0`: all of the memory at every kick.
+
+Not built: the next game tick beside the drawing pass ("build draw lists" on another thread). The drawing pass is guest code
+that reads the live world: it walks the visible entities, writes into them (visibility flags, distances, animation matrices,
+the streaming's "last drawn" list) and shares the scratchpad, the allocator and RenderWare's global state with the tick. Two
+guest threads at once would need a copy of all that for each frame. What is safe to move is work after the packet is written.
+
+## The game thread's own waste
+
+`SA_PROFILE=5 SA_PROFILE_STACKS=stacks.txt` writes whole call stacks of the game thread (Windows, macOS);
+`python3 tools/profile_tree.py stacks.txt --exe <the executable>` prints the frame by subsystem, inclusive and self. Quick
+build, Mac, downtown San Fierro and Los Santos, people and traffic at default, share of the game thread:
+
+| Subsystem | Share | Subsystem | Share |
+|---|---|---|---|
+| IOP emulation (sound) | 15-17% | the game's side of the sound | 2% |
+| DMA kick: the frame's list to the renderer | 13% | animation blending | 4% |
+| collision tests (physics around them: 1%) | 12-15% | HUD and 2D | 3% |
+| visibility and the render list | 7% | effects, see-through entities, rest of the scene | 6-7% |
+| drawing entities | 6-7% | model matrices | 2% |
+| people | 6-7% | population, streaming, scripts, camera | 5% |
+| vehicles | 3-4% | scheduler | **7-9% before, 0.8% after** |
+
+- The scheduler's share was our own. A function that calls itself is recompiled with the inner call as a goto, so the inner
+  return left the C++ function with the guest's pc inside it; a call through a member function pointer ends in a jump that was
+  handed to the scheduler. Both unwound every generated caller up to the scheduler, which resumed them one by one: 3.1-3.7
+  million returns in 5 s (`PS2X_SCHED_STAT=1`), each with three locks and a clock read, twice. Now the function goes on in place
+  (`SA_SELF_CALLS`, `PS2X_TAIL_CALLS`) and the check returns early when nothing is due (`PS2X_SCHED_QUIET`): ~19,000 returns
+  in 5 s. Clock reads went from 3-4% of the thread to 1.5%. Each switch set to `0` brings the old way back.
+- The sphere against a list of triangles (`SA_COL_NATIVE`, 8% -> 6% of the thread) tests four planes at a time and runs the VU0
+  program only for triangles within reach. The matrix product (`SA_MTX_NATIVE`, 1.1-1.5% -> 0.6%) keeps its values in registers.
+  `SA_EE_VERIFY=1` runs both versions and compares every register and the memory written: no difference in 600,000 lists
+  (19 million triangles) and 58 million products.
+- These are shares of samples. Frame rates of paired runs on a busy machine varied more than the gain, so none are given.
+- Not moved to helper threads: animation blending reads its key frames through the one scratchpad and its DMA channel and
+  works in the one set of VU0 registers; the visibility scan writes scan marks into the entities and appends to the shared
+  render lists. Neither is independent as it stands.
+
+### Guest registers in host registers
+
+The recompiler loads and stores the game's registers in memory for every instruction, and a function that calls through a pointer can be
+entered at any instruction, so nothing survives from one instruction to the next. `tools/fast_functions.py` reads that generated code for
+the functions in `tools/fast_functions.txt` (468, about 45% of the game thread's samples) and writes a second version with the registers
+as local variables: loaded at the entry, stored before every call, return and scheduler stop. The order of memory accesses, calls and
+scheduler charges is the same. Every build does this by itself; the result is `generated-sa/fast/`.
+
+- `SA_FAST_FUNCS=0`: the first versions. `SA_FAST_SKIP=0x1239e0,0x102930`: leave some out.
+- `fastfuncs on|off` on the control channel changes between them while the game runs. Measure this way, in turns at one spot: two
+  separate runs on a busy computer differed by 25-47%, which was the computer's other work. In turns (quick build, Mac, 14 pairs a
+  place) a frame without them takes longer by, mean and standard error: San Fierro 5.0 +- 2.4%, Los Santos 7.9 +- 3.5%, Las Venturas
+  3.7 +- 2.9%, a casino 4.0 +- 2.4%. 53 of the 468 are under a hook and stay on in both, so their share is not in these numbers.
+- The check: `SA_FAST_VERIFY_BUILD=1 python3 tools/build.py --quick`, then run with `SA_EE_VERIFY=1`. The first version runs and every
+  load, store, call (with all registers) and scheduler stop is written down; the second version runs against that list. On foot, in a
+  fight, in a car, on a motorcycle, in a boat and a plane, in a shop and a casino, at night and in rain: 634 million runs of 461
+  functions, 19 billion loads, stores and calls, no difference. One constant changed on purpose in a checked copy was reported at once.
+- The VU0 programs' rounding mode is set once for a list of triangles, not for each program. The programs' plain sums are scalar
+  now; `PS2X_VU0_VERIFY=1` against the interpreter: 10.8 million spheres and 2.2 million segments, no difference.
+
+### What a native version leaves behind
+
+More pieces are C++ as a whole (`src/game/sa_ee_native.cpp`, `sa_ee_scene.cpp`). Their numbers are the game's, made with the same
+operations in the same order; what they do not keep is the work in between.
+
+| Switch (`0` = the game's code) | Live: `natives .. on/off` | What |
+|---|---|---|
+| `SA_COL_TOUCH` | `touch` | the sphere against the triangles within reach: the whole VU0 program, four triangles at a time. The program itself runs only for a triangle that is touched or too close to call |
+| `SA_FRAMES_NATIVE` | `frames` | RenderWare's frame hierarchy (0x344090 and the two walks below it) in one pass, without a guest call per bone and per product |
+| `SA_VISIBLE_NATIVE` | `visible` | is an entity in view (0x231500), is it behind an occluder (0x3B4640), a point from an entity's space to the world (0x110310, 0x25F980) |
+| `SA_PACKETS_NATIVE` | `packets` | room for the next packet of the list the game draws with (0x34E878), asked for every texture, matrix and light. The game builds the list in half of the scratchpad and lets DMA channel 8 copy a full half out; each of those went through six slow register accesses, and now is a plain copy. 5-9 -> 1-4% of the frame in the cities, 2 -> 0.5% in a casino |
+
+- Registers: after these functions a caller reads only the result (`$v0`) and what a function has to keep. That was checked over every
+  call in the game's code: nothing reads another temporary register before writing it. Of VU0, programs read one register an earlier
+  one left, `vf3` (a sphere that is outside all three edges of a triangle), so `vf3` is always what the game would have left. Temporary
+  registers, the other VU0 registers and the stack below `$sp` may differ and are left out of the comparison; everything else is in it.
+- DMA channel 8's address and length registers keep what its last real transfer left: the game writes them before every transfer and
+  reads only whether one is running. A buffer that is full goes to the game's code, as do lists of an unusual kind.
+- The check: `tools/ee_verify_check.py` (a game with `SA_EE_VERIFY=1 PS2X_IOP_RPC_ASYNC=0` through 11 scenes). Every call compares the registers and the bytes written; from time to time, and for
+  the frames each time, all of main memory and the scratchpad are compared. With the sound driver's calls on their own thread (the
+  default) its replies arrive in the middle of a check and show up as differences at 0x875EC0 .. 0x876990, also for pieces that write nothing.
+  On foot, in a fight, in a car, on a motorcycle, in a boat and a plane, in a shop and a casino, at night and in rain, no other
+  difference: 500,000 sphere lists (17 million triangles), 28 million points, 5 million view tests, 1.8 million occluder tests, 3,400
+  frame hierarchies, 1.5 million packet requests. It did report a square root that was off by its last bit in the first version of the sphere test.
+- What that comparison cannot show: the game's own result stays, so a wrong byte outside the compared range is never drawn. The packet
+  code once passed it with the GS tag in the wrong word (fades and 2D lost, the frame rate down to 40%). Since then the range starts at
+  that tag, the calls compared with all of memory are picked at random (the first one due always was the same call of the pattern), and
+  the tool plays a second game without the comparison, where the draw counts have to be the same with the C++ versions on and off.
+- Speed (quick build, Mac, other programs running): with `natives time on` every call takes one of the two versions at random and is
+  timed, so both meet the same load; `natives` prints the averages. The game's -> native, as a share of the frame, all pieces together:
+  San Fierro 11 -> 7%, Los Santos 8 -> 4.5%, driving there 13 -> 8%, Las Venturas 19 -> 11%, a casino 19 -> 9%. Per call: the
+  sphere list takes a third of the time, in view 55-60%, behind an occluder 20-80%, the frames 70-80%, a point by matrix 90%.
+  Frame rates in turns (`natives all on|off`, 10 pairs a place), mean and standard error: casino +9.7 +- 1.6%, Las Venturas +4.9 +- 1.5%,
+  San Fierro +15 +- 7%, Los Santos +9 +- 7%, driving +8 +- 6%. One piece alone is below that noise.
+- The clock of the performance counters (`PhaseScope`, once per DMA kick) reads the counter register on ARM64 instead of asking the
+  system, 1.4% of the thread on the Mac. `PS2X_PERF_CLOCK=0`: as before.
+- Left to the game's code: an entity whose middle is behind an occluder (its model's corners are tested next), a matrix product with a
+  number only the PS2 has, and a triangle where a product in the edge test is nearly zero but not zero.
+- Not done: the pair test of two collision models (0x1239E0, 3,300 instructions that keep their state on the stack and in the
+  scratchpad) and the sector scan around the tests above (0x2725E0, 0x271260, 0x271E10: mostly calls through the entities' own
+  functions). Both already run with their registers in host registers. The
+  rest of drawing an entity (materials, textures, lights, matrices) is spread over some 40 functions, none above 1% of the thread, and
+  streaming is 1.4% altogether.
+
+### The converted code's own machine code
+
+What the compiler made of the busiest functions (Windows, clang 23) showed two things that every converted function pays for:
+
+- A general register is 128 bits, nearly every instruction writes its low 64, and the next one read it through a 128-bit load. The
+  processor cannot hand a fresh 8-byte store to a 16-byte load: the load waits until the store is in the cache. In 3 MB of code 295 of
+  1,617 such loads followed the store directly or closely, and the value was mostly an address.
+- A call to another function looked its target up in the function table and called through the pointer, so the compiler knew no
+  callee: nothing inlined, nothing placed near its caller.
+
+`runtime/ps2_guest_fast.h` changes what the converted code's macros expand to: registers are read at the width that is used, and a
+call with a known address compares the table's entry with that address's own function and calls it directly. A hook in the table, the
+slow path, the cycles charged and the checks after a call are as before. `cmake -DSA_GUEST_FAST=OFF` brings the old code back. The header is the
+last one in the converted code's precompiled header; the phones' game packs are compiled without it.
+
+`tools/guest_fast_check.py` compiles the same converted functions both ways and runs them on made-up registers and memory: registers,
+stores, calls and memory of 2,800 functions were the same.
+
+## Profile-guided optimisation
+
+The game is compiled with a profile: how often each branch and each call of the converted code and of our own ran in a tour of the game. The
+compiler lays the code out so that what runs is together, inlines where it pays and leaves the rest small.
+
+- The profile comes with the source, `game/profile/sa.profdata.z`. `tools/build.py` uses it in every ThinLTO build: nobody has to
+  train one. Inside are the functions' names (`fn_<address>`, or ours), a hash of their shape and counters: no code, no data and no
+  text of the disc. `python3 tools/pgo_profile.py --show` lists it. A converted function that never ran in the tour is in it with zeros:
+  it is compiled small and placed apart.
+- Off: `python3 tools/build.py --no-profile` (kept until `--opt lto`), or `SA_PGO=0` for one build. A compiler that cannot read the
+  file builds without it and says so.
+- One profile serves Windows, macOS and Linux, trained with clang 21 and read by clang 19 and newer: the names and hashes come from the source, not from the
+  machine. Built with clang-cl (`SA_TOOLCHAIN=msvc`) our C++ functions have other names and are compiled as without a profile. Phones and
+  tablets do not use it.
+- A function whose branches changed since the training is compiled as without a profile; the others keep theirs. Train again after a
+  change of the recompiler, of the converted code's macros (`ps2_guest_fast.h`, `ps2_runtime_macros.h`) or of
+  `tools/fast_functions.py`: those change the shape of every function. A change in one of our own files costs that function's
+  share only, so once a release is enough. `python3 tools/pgo_profile.py --fits` after a build compares.
+- A new profile is a new compile command: the next update compiles the whole game again. Put one in with a release that does so anyway.
+
+To train: `python3 tools/build.py --opt pgo --train /path/to/sa.iso` builds an instrumented game and runs `tools/pgo_train.py` (12
+minutes, hidden and silent, with a test save and never yours): busy streets of the three cities and the country on foot, in a car and on
+a motorcycle, rain at night, a shooting with the police, interiors, a helicopter, a boat, the pause menu, missions. Then `python3
+tools/pgo_profile.py --pack build/pgo/sa.profdata`, with an llvm-profdata of clang 21 or older.
+
+Game logic a frame (`game_ms`, Windows, Core Ultra 9 275HX, separate runs in turns, 2 of each; with default crowds at an equal number of
+draws, because each run meets other traffic):
+
+| | without both | `ps2_guest_fast.h` | and the profile |
+|---|---|---|---|
+| streets with people and cars (San Fierro, Las Venturas, Los Santos) | 6.82 ms | 6.44 ms (-6%) | 5.87 ms (-14%) |
+| the same places with nobody on them | 4.01 ms | 3.72 ms (-7%) | 3.40 ms (-15%) |
+
+Those runs had a profile without the functions that never ran; with them in it the program is 182 MB (190 without them, 167 without both
+changes). The build takes as long as without a profile: 13 and a half minutes for everything on that computer, beside other work.
 
 ## Phones and tablets
 
@@ -535,3 +738,134 @@ difference between two shots of the same mode in every scene (countryside 1.1 / 
 at 300 % against 2.2 / 6.2 %; night_grove 0.3 / 0.1 %; downtown_day 2.9 / 2.4 % against 2.3 / 4.2 %; casino 0.2 / 1.6 %; water_pier
 0.3 / 0.9 %: moving pedestrians, dealers and the fps counter). The full `tools/native_survey.py` list (34 scenes) ran to the end without
 a crash (misses 0, 7520 meshes resident).
+
+## The sound processor on its own thread
+
+The emulated IOP (the PS2's second processor: sound driver, streaming) and its SPU2 mixer used to run on the game thread,
+a little at every checkpoint. They now have a thread of their own (`PS2X_IOP_THREAD=0`: as before). It follows the host
+clock, makes at most 30 ms of sound ahead and goes on mixing while the game thread is held up, so a long frame no longer
+empties the audio buffer. What the IOP sends back reaches the game's memory at the same checkpoints as before.
+
+Most of the cost was not the mixing but the game's calls to the sound driver: several per frame, each 0.15 ms of
+interpreted driver code. The game does not wait for them (on the console they run on the IOP while it goes on) and asks
+for their state before it reads the answer, so they run on the IOP's thread as well (`PS2X_IOP_RPC_ASYNC=0`: on the game
+thread). When the game asks too early it waits for the rest, or runs the call itself if it has not started. All other
+calls still answer at once: they run on the game thread between two slices of 0.25 ms of IOP time.
+
+`PS2X_IOP_STATS=1` prints a line every 5 s in both modes: the IOP's own time ("busy", without the calls), the game thread's
+time in calls and in asking for their state, how many calls it gave away, how often and how long it waited. A hidden test
+(Mac, quick build): 360-790 ms of every 5 s before, under 20 ms now. In `gamectl.py perf`, `iop_ms` is the game thread's share only.
+
+The processor itself runs plain instructions, those that touch only registers and RAM, in one go up to the next thing that is due
+(`IopCpuCore::runPlain`); it looked for interrupts, imports and finished transfers after every single one. `PS2X_IOP_PLAIN=0`: one by
+one, as before. `=verify`: both ways, compared, with a line in the log every 262,144 runs. `python3 tools/build.py --iop-tests` compares
+them on made-up programs. The thread wakes every 2 ms instead of every 1 ms; a request of the game wakes it at once.
+
+## Windows' power saving
+
+Windows may run the threads of a program that is not in front at a lower speed. `SA_HIGH_QOS=1` asks it not to. It is off: measured on a
+GPD Win Mini (hidden window, 120 fps cap, 6 rounds in turns in two cities) neither the whole process nor each thread at high speed
+differed from Windows' own choice by more than the noise (-1.5 to +4.5 fps, +- 2 to 6). What decides there is the 12 W the whole
+chip may use: the clock falls to about 75 % while a busy street is drawn. Compare processor time only at the same clock.
+
+## VU1 packets recorded whole, and other work on the render worker and the GS stage
+
+Two threads behind the game thread have to fit into a frame as well: the render worker (VIF1 chain, VU1 programs and their native
+versions) and the GS stage (GIF packets to draws). What was taken out of them (2026-12-16):
+
+- **PATH1 packets recorded whole** (`GS::processGIFPacket`, `submitPackedKick`, `HwBackend::recordPacked`). The front end took the
+  VU1 programs' packets register by register, and for every triangle it copied the GS state, built the draw state and compared it
+  with the last one. A PACKED tag of ST, RGBAQ and XYZF2 is now recorded at once, one state for the packet. The tree and grass
+  program is what counts: it sends ST, RGBAQ, XYZF2 and then three times ST, XYZF2 in one loop (nine registers), 14,000 to 70,000
+  vertices a frame. `PS2X_HW_PATH1_PACKED=0`, live `path1packed 0|1`; `PS2X_HW_PACKED_VERIFY=1` records every packet both ways.
+- **Lighting of cars and people with vector instructions** (`shadeBatch`, sa_hle_vehicles.cpp): four lights at once, the bytes the same as
+  the scalar code's. `SA_NATIVE_VEHICLES_SIMD=0|verify`, live `hle vehsimd 0|1|2`.
+- **Cut cars drawn natively**: a car at the picture's edge or close to the camera ran the program's clip loop on the CPU; the GPU
+  cuts it now. `SA_NATIVE_VEHICLES_CLIP=0` (live `hle vehclip 0`): as before. The outline is the same, but the shine on a cut
+  panel differs by up to about 8 of 255, because the program rounds its colours again at the cut.
+- **Palettes copied by rows** (`LoadClutFromRect`), `PS2X_GS_CLUT_ROWS=0`; **plain UNPACKs written directly** (`unpackBlend`),
+  `PS2X_VIF_UNPACK_PLAIN=0`. Both have a verify mode (`PS2X_HW_CLUT_VERIFY=1`, `PS2X_VIF_UNPACK_FAST=verify`).
+- **Draw pipelines made ahead** (`warmPipelines`): a driver compiles a pipeline when something is first drawn with it. The 46 the
+  game used on a tour of the map are drawn once, with a triangle without area, in the first frames. `PS2X_HW_WARM_PIPELINES=0`.
+
+- **PATH3 packets from the chain's own buffer** (`flushMaskedPath3Packets`, ps2_memory.cpp): the game sends its textures over PATH3 behind a
+  mask, about 3 MB a frame in a city. Each packet was copied out of its chain, into the GIF arbiter and to the GS stage; now the last
+  copy is the only one. `PS2X_GIF_PATH3_IN_PLACE=0`; `=verify` compares every packet with a copy made the old way.
+- **Strips and the back-face test of people without a branch per triangle** (sa_hle_vehicles.cpp): which triangles are culled cannot be
+  predicted. `SA_NATIVE_VEHICLES_STRIP=0|verify`, live `hle vehstrip 0|1|2`.
+- **A cheaper content key for world batches** (sa_hle_world.cpp): two wide products a vertex instead of ten narrow ones.
+  `SA_WORLD_QUICK_KEY=0|verify`, live `hle worldkey 0|1|2`.
+
+`worker_ms` and `gs_ms` no longer contain the time a thread waits for the next one (the worker for a full or undrained GS stage, the GS
+stage for the frame queue), so they cannot be compared with numbers from before.
+
+Paired on / off in one run, fixed camera, default crowds, 24 legs of 0.8 s, quick build, Apple M-series (mean of the differences and its
+standard error):
+
+| place | `path1packed`: gs_ms off / on | difference | `vehclip` (off by default): worker_ms off / on | difference |
+|---|---|---|---|---|
+| LV strip, night | 4.18 / 3.98 | -0.20 +-0.06 | 5.21 / 4.98 | -0.23 +-0.16 |
+| countryside, day | 2.73 / 2.03 | -0.70 +-0.03 | 2.68 / 2.72 | +0.04 +-0.02 |
+| Idlewood, night | 2.77 / 2.41 | -0.36 +-0.06 | 3.12 / 2.72 | -0.40 +-0.16 |
+| San Fierro, day | 3.96 / 2.93 | -1.02 +-0.04 | 5.05 / 5.12 | +0.07 +-0.09 |
+
+`vehsimd`: worker_ms -0.24 +-0.09 (strip), -0.05 +-0.02 (countryside), -0.09 +-0.03 (Idlewood), -0.13 +-0.03 (San Fierro). The palette and UNPACK
+changes and the pipelines have no paired timing.
+
+The fast untimed versions, the strips and the world key together (2026-12-17, `untimed fast`, `hle vehstrip`, `hle worldkey`; same method, 12 pairs of
+1.1 s, other work on the machine), worker_ms off / on:
+
+| place | off | on | difference |
+|---|---|---|---|
+| LV strip, night | 3.68 | 2.88 | -0.80 +-0.07 |
+| LV strip, further north, night | 4.53 | 3.17 | -1.36 +-0.08 |
+| San Fierro, day | 3.13 | 1.92 | -1.22 +-0.09 |
+| countryside, day | 4.88 | 2.69 | -2.19 +-0.04 |
+
+Alone on the strip: the fast versions -0.59 +-0.07, the strips -0.58 +-0.11, the world key -0.03 +-0.07 (no measurable gain). PATH3 without copies and
+the programs recognised by their used words are switches read at the start, so they have no paired timing. In front of the Four Dragons casino,
+where the interpreter ran two images of a building program, two runs of one build gave 3.3 ms with all switches off and 1.8 with all on.
+
+## Fewer calls per draw
+
+A city frame has about 3,000 draws. What each of them cost on the render worker, the GS stage, the main thread and in the driver (2026-12-17):
+
+- **One pass where no pixel can fail the alpha test** (`everyPixelPasses`, gs_hw.cpp). The game leaves the alpha test on for the world, the cars and the
+  people, with "failing pixels: colour, no depth", so each of them was drawn twice: the passing pixels, then the failing ones. The smallest alpha of the
+  texture and of the vertex colours says when nothing can fail; then the second pass is left out. Trees, fences and fading objects keep both.
+  Off by itself in one case: Windows, a GPU that sits in the processor, and a game frame rate above 60. Paired, 2026-12-17: at 60 fps it saves a GPD Win
+  Mini power (Las Venturas 9.8 -> 7.9 W), but at 120 the city fell from 103 to 98 fps, as Windows lowers the clock when there is less to do. A laptop
+  with a card of its own gains (no limit, Las Venturas 158 -> 179 fps, San Fierro 205 -> 224).
+  `PS2X_HW_ONE_PASS=0`, `=1` (always), `=verify` (the left-out pass is drawn in white), live `gsonepass 0|1|2`.
+- **The batches of one mesh are one draw** (`joinStrip`, gs_hw.cpp). A car or a person comes in VU1 batches of 20 to 80 vertices with the same state and
+  constants. The next strip goes on at the end of the last one. Not with frame interpolation or motion vectors (they pair the batches), and not where a draw
+  takes two passes. `SA_JOIN_STRIPS=0`, live `gsjoin 0|1`.
+- **Strips with indices** (`submitStrip`, sa_hle_vehicles.cpp). A strip with gaps names each vertex about three times; the vertices now go through the queues once,
+  with 16-bit indices behind them. `SA_INDEXED_STRIPS=0|verify`, live `hle vehindex 0|1|2`.
+- **Direct3D 11: a pass's draws handed over together** (rhi_d3d11.cpp). Every state was set before every draw, and each change of the constants was a
+  `Map(DISCARD)`. The draws wait until something else needs the device; then one `Map` writes all their constants into a ring, and only state that differs is
+  set. Needs Direct3D 11.1 (Windows 8). `PS2X_D3D11_BATCH=0`, live `d3dbatch 0|1`. Vulkan and Metal already worked this way.
+- The frame's vertex buffers are written straight into the upload memory on Vulkan and Metal (`BufferDesc::everyFrame`), not through a copy.
+
+The four switches off / on in turns in one run, Windows PC, cap 90, 2560 x 1600, 10 pairs, processor ms a frame:
+
+| place | all threads | main thread | driver thread | render worker | GS stage |
+|---|---|---|---|---|---|
+| LV strip | 30.98 / 26.60 (-4.38 +-0.54) | 4.05 / 2.52 | 3.08 / 0.80 | 6.19 / 5.87 | 6.29 / 6.23 |
+| San Fierro | 23.28 / 19.99 (-3.28 +-0.59) | 2.75 / 1.61 | 2.09 / 0.49 | 4.42 / 4.24 | 4.49 / 4.46 |
+
+On a GPD Win Mini (Ryzen 7 8840U) look at watts, not at milliseconds: with less to do the chip clocks lower, and every thread then takes more ms for the
+same work (Windows' clock counter keeps saying 99 %). Strip, cap 60: 11.3 W / 8.9 W for the whole chip (-2.33 +-0.36, 8 pairs). Without a cap
+the frame rate stays about the same there at 1.6 W less when nothing else runs, and is higher when the chip is at its power limit.
+
+Tried and taken out: palettes kept between loads (correct in 3.5 million loads, but GS stage -0.13 +-0.10 ms in the Strip, +0.13 +-0.11 in San Fierro).
+
+## Frame pacing under a cap
+
+With a cap the game thread starts a frame so early that it is ready at its present. How early used to be a share of the frame time; a
+frame that came a little late then waited for the next present, and a busy street at a 60 fps cap showed 30 for a moment. Now the lead is
+what building a frame took lately (the worst case, fading) plus 1.5 ms, and a late frame is shown as soon as it is there. On a GPD Win
+Mini 2025, middle of Las Venturas, cap 60: 54 fps with drops to 30 before, 60 with a lowest second of 60 after.
+
+Windows' best timer wakes about half a millisecond late, so the last 0.5 ms are spun; a longer spin costs processor time that a handheld
+needs for the game.

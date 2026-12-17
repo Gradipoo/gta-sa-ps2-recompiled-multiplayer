@@ -1,0 +1,30 @@
+// [sa] A small question over the running game: a title, a line, one or two answers, gone by itself after some seconds. Nothing stops and
+// no menu opens. Answers: a tap or a click on a button, D-pad right (yes) / left (no) as the game's own conversations have them, or one
+// key for yes. While it is up those two pad buttons, that key and a finger that starts on a button are the card's, not the game's.
+// Control command `askcard`: its state, its buttons' places, `askcard demo` (tools/quicksave_live.py).
+#pragma once
+
+#include "platform/touch/touch.h"
+
+#include <cstdint>
+#include <functional>
+#include <string>
+
+namespace ui::askcard
+{
+    struct Ask
+    {
+        std::string title, text, yes, no; // English texts (ui/gametext.h), looked up where they are drawn
+        int key = 0;                      // the key for yes, 0: none. Its owner asks answerYes() when it is pressed
+        double seconds = 10.0;
+        std::function<void()> onYes;      // main thread
+    };
+
+    void showCard(Ask ask);  // any thread; replaces the one that is up
+    void hideCard();         // any thread
+    bool answerYes();    // main thread: false when no card is up
+    void takePad(uint16_t &btns); // game thread, each pad poll: the report, active low
+    bool cardFinger(const touch::Finger &f); // main thread; true: it is the card's
+    void install();
+    void draw();         // main thread, inside the Dear ImGui frame; nothing is done while no card is up
+}

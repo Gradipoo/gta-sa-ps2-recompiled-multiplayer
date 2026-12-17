@@ -25,6 +25,7 @@
 //   rawValue / nonEmpty / strOr / firstNonEmpty   the text itself (paths, names, file toggles)
 #pragma once
 
+#include <atomic>
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -188,6 +189,43 @@ namespace sa_env
             return std::atof(v);
         return std::nullopt;
     }
+
+    // The switch of a faster version that can be compared with the plain one: 0 = off ("0..."), 2 = both, compared ("v...",
+    // verify), otherwise 1. Read at the first use; set() (a control command) counts instead, set(-1) goes back to the environment.
+    // prefer() says on or off for a switch that neither the environment nor set() decides
+    class CompareSwitch
+    {
+      public:
+        explicit constexpr CompareSwitch(const char *name) : m_name(name) {}
+        int mode()
+        {
+            const int m = m_mode.load(std::memory_order_relaxed);
+            return m >= 0 ? m : set(-1);
+        }
+        int set(int mode)
+        {
+            m_fixed.store(mode >= 0, std::memory_order_relaxed);
+            if (mode < 0)
+            {
+                const char *e = std::getenv(m_name);
+                mode = !e || !*e ? m_preferred.load(std::memory_order_relaxed) : *e == '0' ? 0 : *e == 'v' ? 2 : 1;
+            }
+            mode = mode > 2 ? 2 : mode;
+            m_mode.store(mode, std::memory_order_relaxed);
+            return mode;
+        }
+        void prefer(bool on)
+        {
+            m_preferred.store(on ? 1 : 0, std::memory_order_relaxed);
+            if (!m_fixed.load(std::memory_order_relaxed))
+                set(-1);
+        }
+
+      private:
+        const char *m_name;
+        std::atomic<int> m_mode{-1}, m_preferred{1};
+        std::atomic<bool> m_fixed{false};
+    };
 
     // the value is set and its first character is c (firstIs(n, '1') == is1(n))
     inline bool firstIs(const char *name, char c)

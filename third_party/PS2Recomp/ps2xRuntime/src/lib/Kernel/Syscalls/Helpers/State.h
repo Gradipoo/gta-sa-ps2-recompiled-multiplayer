@@ -162,6 +162,9 @@ struct RpcServerState
 struct RpcClientState
 {
     bool busy = false;
+    bool onIop = false;  // [sa] given to the IOP thread, not done
+    bool polled = false; // [sa] the game asks sceSifCheckStatRpc about it: it can wait for a call's end
+    bool known = false;  // [sa] its server has answered before
     uint32_t last_rpc = 0;
     uint32_t sid = 0;
 };

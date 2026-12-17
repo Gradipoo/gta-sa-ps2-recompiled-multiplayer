@@ -4,6 +4,7 @@
 // pages written and protects them again in one call (Linux 6.7+; docs/LINUX.md). Unprivileged processes get
 // userfaultfd with UFFD_USER_MODE_ONLY, enough here. Where any of it is missing: not watched, as before.
 #include "runtime/ps2_write_watch.h"
+#include "runtime/ps2_write_watch_ranges.h" // [sa]
 
 #include <algorithm>
 #include <chrono>
@@ -55,10 +56,13 @@ namespace ps2writewatch
         std::vector<uint32_t> g_generation;
         std::vector<void *> g_written; // GetWriteWatch's output, kept
 
+        Ranges g_ranges; // [sa] the blocks that hold a chain's textures (beginKick / touch)
+
         void publishGenerations() // [gta-recomp] the header's inline generation() / unchangedSince() read these
         {
             g_generations = g_generation.empty() ? nullptr : g_generation.data();
             g_generationPages = static_cast<uint32_t>(g_generation.size());
+            g_ranges.configure(g_generationPages); // [sa]
         }
 #if defined(PS2X_LINUX_WRITE_WATCH)
         int g_uffd = -1, g_pagemap = -1;
@@ -116,13 +120,13 @@ namespace ps2writewatch
         }
 
         // the pages written since the last scan, protected again; their generations bumped. -1: the scan failed
-        long scanLinux()
+        long scanLinux(size_t offset, size_t bytes)
         {
             pm_scan_arg arg{};
             arg.size = sizeof(arg);
             arg.flags = PM_SCAN_WP_MATCHING | PM_SCAN_CHECK_WPASYNC;
-            arg.start = reinterpret_cast<uint64_t>(g_base);
-            arg.end = arg.start + g_bytes;
+            arg.start = reinterpret_cast<uint64_t>(g_base) + offset;
+            arg.end = arg.start + bytes;
             arg.vec = reinterpret_cast<uint64_t>(g_regions.data());
             arg.vec_len = g_regions.size();
             arg.category_mask = PAGE_IS_WRITTEN;
@@ -303,48 +307,96 @@ namespace ps2writewatch
 
     bool enabled() { return g_base != nullptr; }
 
+    namespace
+    {
+        // the pages written in [offset, offset + bytes) since they were last asked for get a new generation; how many
+        uint32_t scanRange(size_t offset, size_t bytes)
+        {
+            if (!g_base || offset >= g_bytes)
+                return 0u;
+            bytes = std::min(bytes, g_bytes - offset);
+#if defined(_WIN32)
+            ULONG_PTR count = static_cast<ULONG_PTR>(g_written.size());
+            DWORD granularity = 0;
+            if (GetWriteWatch(WRITE_WATCH_FLAG_RESET, g_base + offset, bytes, g_written.data(), &count, &granularity) != 0)
+            {
+                // [sa] not known which pages were written: all of them count as written (was: none, silently)
+                for (size_t page = offset >> kPageShift; page < (offset + bytes) >> kPageShift && page < g_generation.size(); ++page)
+                    ++g_generation[page];
+                static int reported = 0;
+                if (reported++ < 4)
+                    std::fprintf(stderr, "[write-watch] GetWriteWatch failed (%lu) at +0x%zx, 0x%zx bytes\n", GetLastError(), offset, bytes);
+                return 0u;
+            }
+            for (ULONG_PTR i = 0; i < count; ++i)
+            {
+                const size_t page = static_cast<size_t>(static_cast<uint8_t *>(g_written[i]) - g_base) >> kPageShift;
+                if (page < g_generation.size())
+                    ++g_generation[page];
+            }
+            return static_cast<uint32_t>(count);
+#elif defined(PS2X_LINUX_WRITE_WATCH)
+            const long count = scanLinux(offset, bytes);
+            if (count < 0)
+            {
+                // a failed scan could miss writes: every page counts as written from here on (nothing is skipped wrongly)
+                std::fprintf(stderr, "[write-watch] PAGEMAP_SCAN failed (%s): watching stops\n", std::strerror(errno));
+                for (uint32_t &g : g_generation)
+                    ++g;
+                // [gta-recomp] and the header's inline view off: unchangedSince() false from here on, as before it was
+                // inline (it tested g_base)
+                g_generations = nullptr;
+                g_generationPages = 0;
+                closeLinux();
+                g_base = nullptr; // enabled() false; the memory stays (release() frees it as plain memory below)
+                return 0u;
+            }
+            return static_cast<uint32_t>(count);
+#else
+            return 0u;
+#endif
+        }
+
+        // [sa] only the blocks with a chain's textures asked about (138,482 chains compared on Windows, none differed).
+        // PS2X_WRITE_WATCH_RANGES=0: all of guest RAM at every kick, as before.
+        bool rangesWanted()
+        {
+            static const bool on = [] {
+                const char *e = std::getenv("PS2X_WRITE_WATCH_RANGES");
+                return !(e && e[0] == '0');
+            }();
+            return on;
+        }
+    }
+
     uint32_t fold()
     {
-#if defined(_WIN32)
         if (!g_base)
             return 0u;
         const auto start = ps2x::hostNow();
-        ULONG_PTR count = static_cast<ULONG_PTR>(g_written.size());
-        DWORD granularity = 0;
-        if (GetWriteWatch(WRITE_WATCH_FLAG_RESET, g_base, g_bytes, g_written.data(), &count, &granularity) != 0)
-            return 0u;
-        for (ULONG_PTR i = 0; i < count; ++i)
-        {
-            const size_t page = static_cast<size_t>(static_cast<uint8_t *>(g_written[i]) - g_base) >> kPageShift;
-            if (page < g_generation.size())
-                ++g_generation[page];
-        }
+        const uint32_t count = scanRange(0u, g_bytes);
         noteFold(count, start);
-        return static_cast<uint32_t>(count);
-#elif defined(PS2X_LINUX_WRITE_WATCH)
+        return count;
+    }
+
+    void beginKick() // [sa]
+    {
         if (!g_base)
-            return 0u;
-        const auto start = ps2x::hostNow();
-        const long count = scanLinux();
-        if (count < 0)
-        {
-            // a failed scan could miss writes: every page counts as written from here on (nothing is skipped wrongly)
-            std::fprintf(stderr, "[write-watch] PAGEMAP_SCAN failed (%s): watching stops\n", std::strerror(errno));
-            for (uint32_t &g : g_generation)
-                ++g;
-            // [gta-recomp] and the header's inline view off: unchangedSince() false from here on, as before it was
-            // inline (it tested g_base)
-            g_generations = nullptr;
-            g_generationPages = 0;
-            closeLinux();
-            g_base = nullptr; // enabled() false; the memory stays (release() frees it as plain memory below)
-            return 0u;
-        }
-        noteFold(static_cast<uint64_t>(count), start);
-        return static_cast<uint32_t>(count);
-#else
-        return 0u;
-#endif
+            return;
+        if (rangesWanted())
+            g_ranges.beginKick();
+        else
+            fold();
+    }
+
+    void touch(uint32_t firstPage, uint32_t pages) // [sa]
+    {
+        if (!g_base || !rangesWanted())
+            return;
+        g_ranges.touch(firstPage, pages, g_generation, [](uint32_t from, uint32_t count) {
+            const auto start = ps2x::hostNow();
+            noteFold(scanRange(size_t(from) << kPageShift, size_t(count) << kPageShift), start);
+        });
     }
 
     const uint32_t *g_generations = nullptr; // [gta-recomp] the header's inline view of g_generation (publishGenerations)

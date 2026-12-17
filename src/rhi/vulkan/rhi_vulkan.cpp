@@ -1216,6 +1216,17 @@ namespace rhi
                 size = std::min(size, b.desc().size);
                 if (!data || !size)
                     return;
+                if (b.desc().dynamic && b.desc().everyFrame && !fullCopy()) // [sa] straight into the frame's memory
+                {
+                    const Slice s = ringAlloc(std::max<size_t>(size, 4));
+                    std::memcpy(s.data, data, size);
+                    b.sliceBuffer = s.buffer;
+                    b.sliceOffset = s.offset;
+                    b.sliceFrame = m_frameSerial;
+                    if (&b == m_vertexBuffer || &b == m_indexBuffer)
+                        m_buffersDirty = true;
+                    return;
+                }
                 if (b.desc().dynamic)
                 {
                     // WRITE_DISCARD: the rest of the buffer is undefined in D3D; ours keeps the old bytes. A vertex / index

@@ -11,7 +11,7 @@ newer one is available (launcher/model/pack_status.cpp).
         - the recompiler's source, its config and function map, the translation scripts: the files tools/recompile.py
           lists as STAMP_INPUTS (the same list that says when generated code is out of date), read from the tree's own
           recompile.py; of recompile.py itself only the code that makes code (not why_recompile and its helpers)
-        - the pack's own C++ glue, src/android/pack_entry.cpp
+        - the pack's own C++ glue, src/android/pack_entry.cpp, and what writes the second versions of busy functions
         - the interface id
         - the code generation flags that change results (canonical_flags): target, baseline (-march), floating point
           and aliasing options, the defines of the runtime headers; not the optimisation level, link-time optimisation,
@@ -62,7 +62,7 @@ PACK_REVISION = 0
 
 DEFAULT_MARCH = "armv8-a"  # the -march of every Android native library and pack: ARMv8.0, with -moutline-atomics (LSE where there)
 RECOMPILE = "tools/recompile.py"
-GLUE = ("src/android/pack_entry.cpp",)
+GLUE = ("src/android/pack_entry.cpp", "tools/fast_functions.py", "tools/fast_functions.txt", "tools/vu1_fast.py")
 # recompile.py's functions that only decide whether generated code is out of date: not what makes the code
 # and the ones that start programs, say what happens or tell the app's build where the tables are
 STALENESS = ("why_recompile", "generated_files", "inputs_hash", "read_stamp", "write_stamp", "stamp_inputs", "step", "generated_root",

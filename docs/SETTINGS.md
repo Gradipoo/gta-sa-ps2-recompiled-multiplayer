@@ -394,8 +394,9 @@ Switches: `SA_RAM_MB=32|64|128|256` (256: the heap grows to ~247 MB and Graphics
 
 ## Quick saves and autosaves
 
-F2 > Saves, and Gameplay > Saving: `Autosave` (`save.auto`, env `SA_AUTOSAVE`: 0 off, 5, 10, 15 minutes of play; 10) and `Autosave after a
-mission` (`save.mission`, env `SA_AUTOSAVE_MISSION`; on). A hidden test run makes no autosave unless one of the two is set. `SA_QUICKSAVE=0`
+F2 > Saves, and Gameplay > Saving: `Autosave` (`save.auto`, env `SA_AUTOSAVE`: 0 off, 5, 10, 15 minutes of play; 10), `Autosave after a
+mission` (`save.mission`, env `SA_AUTOSAVE_MISSION`; on) and `Save before a mission` (`save.before`, env `SA_AUTOSAVE_BEFORE`; on). A hidden
+test run makes none of these unless its setting is given. `SA_QUICKSAVE=0`
 takes all of it out. What they do: [SAVES.md](SAVES.md#quick-saves-and-autosaves).
 
 ## Controllers (two players)

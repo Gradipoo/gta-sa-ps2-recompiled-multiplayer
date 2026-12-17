@@ -49,9 +49,9 @@ MB_UNIT, MB_VU1, MB_SPARE = 500, 800, 1500  # memory of a compile, of a VU1 part
 PCH_HEADERS = ("ps2_runtime_macros.h", "ps2_runtime.h", "ps2_recompiled_functions.h", "ps2_recompiled_stubs.h",
                "ps2_syscalls.h", "ps2_stubs.h")
 KIT_SCRIPTS = ("device_pack", "pack_content", "recompile", "sa_disc", "sa_overlays", "relocate_tables", "sync_generated", "vu1_recomp",
-               "find_functions", "make_config")
+               "find_functions", "make_config", "fast_functions", "vu1_fast")
 KIT_INCLUDES = ("src", "third_party/PS2Recomp/ps2xRuntime/include", "third_party/PS2Recomp/ps2xRuntime/src/lib/Kernel",
-                "third_party/PS2Recomp/ps2xIOP/include")
+                "third_party/PS2Recomp/ps2xIOP/include", "third_party/PS2Recomp/ps2xRuntime/host_include")
 
 
 def say(**event):
@@ -136,7 +136,7 @@ def make_kit(out, runtime_tree, sse2neon=None):
             for name in files:
                 if name.endswith((".h", ".hpp", ".inl")):
                     copy(os.path.relpath(os.path.join(d, name), ROOT))
-    for rel in ("src/android/pack_entry.cpp", "VERSION"):
+    for rel in ("src/android/pack_entry.cpp", "VERSION", "tools/fast_functions.txt"):
         copy(rel)
     os.makedirs(os.path.join(out, "sse2neon"), exist_ok=True)
     shutil.copy2(os.path.join(sse2neon, "sse2neon.h"), os.path.join(out, "sse2neon", "sse2neon.h"))
@@ -332,6 +332,11 @@ def heavy_vu1(path):
     return bool(VU1_UNTIMED.search(text)) and not VU1_COMPILED.search(text)
 
 
+# The fast VU1 programs (vu1_fast_*.cpp): the same speed (docs/PERFORMANCE.md) for under half the compile time
+FAST_VU1_FLAGS = ["-O2", "-fno-unroll-loops"] + [a for o in ("rotation-max-header-size=0", "enable-misched=false", "enable-load-pre=false",
+                                                             "enable-pre=false") for a in ("-mllvm", "-" + o)]
+
+
 def plan_units(generated, work, kit, elf_sha1, batch=BATCH, light_vu1=True):
     """The compile units, the slowest first: VU1 parts, then the overlays and tables, then the game's code in batches.
     With `light_vu1` the VU1 code is arranged for a short compile (vu1_lean.py)."""
@@ -345,7 +350,7 @@ def plan_units(generated, work, kit, elf_sha1, batch=BATCH, light_vu1=True):
     units = []
     if light_vu1:  # the same code in other files, under half the work (vu1_lean.py); [] when it can't read them
         import vu1_lean
-        lean = vu1_lean.write_lean(os.path.join(generated, "vu1"), os.path.join(work, "vu1"), write_if_changed)
+        lean = vu1_lean.write_lean(os.path.join(generated, "vu1"), os.path.join(work, "vu1"), write_if_changed, vu1_lean.fast_programs(generated))
         units += [Unit(os.path.basename(p)[:-4], p, ["-I" + os.path.join(generated, "vu1")] + flags, [p], MB_VU1) for p, flags in lean]
         if lean:
             vu1 = [p for p in vu1 if "_part" not in p]
@@ -353,6 +358,11 @@ def plan_units(generated, work, kit, elf_sha1, batch=BATCH, light_vu1=True):
         light = light_vu1 and heavy_vu1(p)
         units.append(Unit(os.path.basename(p)[:-4], p, ["-O1"] if light else [], [p],
                           MB_VU1 if "_part" in p else MB_UNIT))
+    # the fast versions of the VU1 programs and of the busiest functions (fast_functions.py)
+    for p in sorted(glob.glob(os.path.join(glob.escape(generated), "fast", "vu1_fast_*.cpp"))):
+        units.append(Unit(os.path.basename(p)[:-4], p, FAST_VU1_FLAGS if light_vu1 else [], [p], MB_VU1 if "_part" in p else MB_UNIT))
+    for p in sorted(glob.glob(os.path.join(glob.escape(generated), "fast", "fast_*.cpp"))):
+        units.append(Unit(os.path.basename(p)[:-4], p, [], [p], MB_UNIT))
     for p in overlays:
         extra = ["-Dsa_overlays=sa_overlays_pack"] if p.endswith("sa_overlay_registry.cpp") else []
         units.append(Unit(os.path.basename(p)[:-4], p, extra, [p]))
@@ -664,6 +674,8 @@ def build_pack(a):
     # the units depend on what the header holds, not on the file (clang writes dates into it)
     pch_content = hashlib.sha1(json.dumps([record["command"], sorted(record["deps"].items()), record["where"]]).encode()).hexdigest()
 
+    import fast_functions
+    fast_functions.make_fast(generated)
     units = plan_units(generated, work, ROOT, disc["sha1"],
                        light_vu1=not a.vu1_o2 and os.environ.get("SA_PACK_VU1_O1") != "0")
     for unit in units:  # the version and the interface id are in the pack's own entry, so only that file is new with every version

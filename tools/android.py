@@ -323,6 +323,9 @@ def native(t, generated, mode):
     gen = generated if mode == "personal" else os.path.join(OUT, "no-generated")
     tables = os.path.dirname(generated) if mode == "personal" else None  # the game inside: its own code's numbers
     defines = cmake_defines(t, gen, extra, tree, tables)
+    if tables:
+        import fast_functions
+        fast_functions.make_fast(tables)
     configure(t, tree, defines)
     if mode == "runtime" or (tables and table_layout.generated_layout(tables)):
         layout_or_die(table_layout.require_tree, tree, table_layout.generated_layout(tables) if tables else layout_or_die(table_layout.app_layout))
@@ -535,6 +538,8 @@ def pack(t, generated_arg, recompile_iso, iso, out, allow_stale=False):
     stage("configure", "Setting up the Android build of the pack")
     tree = os.path.join(OUT, "cxx-pack" + os.environ.get("SA_ANDROID_TREE", ""))  # SA_ANDROID_TREE: a variant's own tree
     os.makedirs(tree, exist_ok=True)
+    import fast_functions
+    fast_functions.make_fast(os.path.dirname(generated))
     configure(t, tree, cmake_defines(t, generated, {"SA_ANDROID_PERSONAL": "OFF", "SA_PACK_ELF_SHA1": sha1,
                                                     "SA_PACK_SOURCE": source}, tree),
               log=os.path.join(OUT, "pack_configure.log"))

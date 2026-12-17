@@ -193,6 +193,11 @@ byte for byte the one a whole build makes; one with the converter unchanged took
 Nothing is kept when less than 3 GB would stay free, and the file goes by itself when a build would miss its 2.5 GB or less than 1 GB
 is free at a start of the app. It is never in a backup or a report.
 
+**The faster second versions** (docs/PERFORMANCE.md) of the busiest functions and of the VU1 programs are in every pack, also in one the phone
+builds itself. There the untimed versions of the VU1 programs, which they replace, are left out: a stand-in hands the program to the VU1 should
+a fast one ever give up (none did in 24 million runs). Only the water's stays, the game runs its first instructions itself. Compile work on a
+Mac with NDK clang 19: 835 CPU seconds without any second version, 959 with all of them.
+
 **What the phone compiles.** The VU1 code is 58 MB of C++ and was half of the build. The phone does not compile it as the recompiler
 wrote it: `tools/vu1_lean.py` first writes it out again into fewer, cheaper files (it only moves code, so the generator, its output and
 the packs' inputs hash are untouched; files of another shape are compiled the old way):

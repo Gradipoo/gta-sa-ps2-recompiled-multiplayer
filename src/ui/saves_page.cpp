@@ -89,12 +89,14 @@ namespace ui::savespage
             c.rows.push_back({Row::Heading, TR_NOOP("Autosave"), "", "", {}, {}});
             c.rows.push_back(valueRow("save.auto"));
             c.rows.push_back(valueRow("save.mission"));
+            c.rows.push_back(valueRow("save.before"));
             return c;
         }
     }
 
     bool savesShown() { return g_page.shown(); }
     void showSaves(bool fromSettingsMenu) { g_page.show(fromSettingsMenu); }
+    void showSavesFromTab(const std::string &tab) { g_page.showFromTab(tab); }
     void install()
     {
         if (qs::inUse())

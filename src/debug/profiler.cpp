@@ -95,6 +95,60 @@ namespace gtasa
                 }
         }
 
+        // SA_PROFILE_STACKS=<file>: every sample's whole call stack, appended per report window as "window <seconds> total
+        // <samples>" then "<samples> <outermost>;...;<innermost>" lines. A generated function is 0x<guest address>, a host
+        // function its name, or @<module offset> when it has none here. tools/profile_tree.py reads it: inclusive time per
+        // function and the frame split by game subsystem.
+        constexpr int kMaxStack = 96;
+        using StackCounts = std::map<std::vector<uintptr_t>, uint64_t>; // return addresses, innermost first -> samples
+
+        const char *stacksFile()
+        {
+            static const char *path = sa_env::rawValue("SA_PROFILE_STACKS");
+            return path && *path ? path : nullptr;
+        }
+
+        template <class Name> // Name: std::string(uintptr_t pc)
+        void writeStacks(StackCounts &stacks, uint64_t total, double seconds, Name name)
+        {
+            if (stacks.empty())
+                return;
+            std::unordered_map<uintptr_t, std::string> names;
+            std::map<std::string, uint64_t> folded;
+            for (const auto &[frames, count] : stacks)
+            {
+                std::string line;
+                for (size_t i = frames.size(); i-- > 0;)
+                {
+                    auto it = names.find(frames[i]);
+                    if (it == names.end())
+                    {
+                        std::string n = name(frames[i]);
+                        std::replace(n.begin(), n.end(), ';', ':');
+                        it = names.emplace(frames[i], std::move(n)).first;
+                    }
+                    line += (line.empty() ? "" : ";") + it->second;
+                }
+                folded[line] += count;
+            }
+            if (FILE *f = std::fopen(stacksFile(), "a"))
+            {
+                std::fprintf(f, "window %.1f total %llu\n", seconds, static_cast<unsigned long long>(total));
+                for (const auto &[line, count] : folded)
+                    std::fprintf(f, "%llu %s\n", static_cast<unsigned long long>(count), line.c_str());
+                std::fclose(f);
+            }
+            stacks.clear();
+        }
+
+        // generated functions are named FUN_<address> or fn_<ADDRESS>_0x<address> (the recompiler's two styles)
+        bool generatedName(const char *name)
+        {
+            return std::strncmp(name, "FUN_", 4) == 0 || std::strstr(name, "::FUN_") != nullptr || std::strncmp(name, "fn_", 3) == 0 ||
+                   std::strncmp(name, "fast_", 5) == 0 || // tools/fast_functions.py
+                   std::strstr(name, "::fn_") != nullptr;
+        }
+
         // a report window's host part: the 30 hottest host functions by name
         void reportHost(const std::unordered_map<std::string, uint64_t> &byName, uint64_t total)
         {
@@ -272,7 +326,7 @@ namespace gtasa
                 DWORD64 displacement = 0;
                 GeneratedInfo info;
                 const bool known = symFromAddr(GetCurrentProcess(), host, &displacement, sym) != 0;
-                info.generated = !known || std::strncmp(sym->Name, "FUN_", 4) == 0 || std::strstr(sym->Name, "::FUN_") != nullptr;
+                info.generated = !known || generatedName(sym->Name);
                 if (known && sym->Size && displacement == 0)
                     info.size = sym->Size;
                 return generatedCache.emplace(host, info).first->second;
@@ -302,6 +356,8 @@ namespace gtasa
                 return symFromAddr(GetCurrentProcess(), addr, &displacement, sym) ? std::string(sym->Name) : std::string("?");
             };
             std::map<std::vector<uintptr_t>, uint64_t> stacks; // frames (innermost first) -> samples
+            StackCounts wholeStacks;                           // SA_PROFILE_STACKS
+            const auto startTime = std::chrono::steady_clock::now();
             std::unordered_map<uint32_t, uint64_t> hits;    // guest function -> samples
             std::unordered_map<uintptr_t, uint64_t> other;  // non-generated host RIP (page) -> samples
             uint64_t total = 0;
@@ -346,8 +402,10 @@ namespace gtasa
                         continue;
                     uint32_t sampleChain = 0; // (SA_PROFILE_SPIKES with SA_PROFILE_CALLERS: its call chain, 1-based)
                     CONTEXT c{};
-                    c.ContextFlags = callersOf.empty() ? CONTEXT_CONTROL : CONTEXT_FULL;
+                    c.ContextFlags = callersOf.empty() && !stacksFile() ? CONTEXT_CONTROL : CONTEXT_FULL;
                     const bool got = GetThreadContext(h, &c) != 0;
+                    uintptr_t whole[kMaxStack];
+                    const int wholeCount = got && stacksFile() ? unwindFrames(c, whole, kMaxStack) : 0;
                     const uintptr_t rip = c.Rip;
                     auto it = std::upper_bound(map.begin(), map.end(), rip,
                                                [](uintptr_t v, const HostFn &f) { return v < f.host; });
@@ -405,6 +463,13 @@ namespace gtasa
                     if (!got)
                         continue;
                     ++total;
+                    if (stacksFile())
+                    {
+                        std::vector<uintptr_t> frames{rip};
+                        for (int i = 0; i < wholeCount; ++i)
+                            frames.push_back(whole[i] - 1); // a return address: the call before it
+                        ++wholeStacks[frames];
+                    }
                     // Generated functions are at most a few hundred KB of host code each.
                     // (not past the last one: whatever the linker placed after it - e.g. compiled VU1 code - was
                     // counted as that function before)
@@ -447,6 +512,16 @@ namespace gtasa
                     continue;
                 lastReport = now;
                 reportGuest(hits, total, now);
+                writeStacks(wholeStacks, total, std::chrono::duration<double>(now - startTime).count(), [&](uintptr_t pc) {
+                    auto f = std::upper_bound(map.begin(), map.end(), pc, [](uintptr_t v, const HostFn &fn) { return v < fn.host; });
+                    if (f != map.begin() && withinGenerated(std::prev(f)->host, pc))
+                    {
+                        char guest[16];
+                        std::snprintf(guest, sizeof(guest), "0x%08x", std::prev(f)->guest);
+                        return std::string(guest);
+                    }
+                    return symbolName(pc);
+                });
                 // Resolve non-generated samples to host symbols (needs the PDB; see SA_RUNTIME_DEBUG_INFO).
                 std::unordered_map<std::string, uint64_t> byName;
                 for (const auto &[rip, count] : other)
@@ -576,10 +651,12 @@ namespace gtasa
         }
 #endif
 
-        // one sample of a thread's PC; false when the thread is gone
-        bool samplePc(SampledThread thread, uintptr_t &pc, bool &got)
+        // one sample of a thread's PC; false when the thread is gone. With `stack` (macOS, SA_PROFILE_STACKS): its return
+        // addresses too, innermost first, by the frame pointer chain every arm64 macOS function keeps
+        bool samplePc(SampledThread thread, uintptr_t &pc, bool &got, uintptr_t *stack = nullptr, int *depth = nullptr)
         {
             got = false;
+            (void)stack, (void)depth;
 #if defined(__APPLE__)
             if (thread_suspend(thread) != KERN_SUCCESS)
                 return false;
@@ -589,6 +666,24 @@ namespace gtasa
             {
                 pc = static_cast<uintptr_t>(arm_thread_state64_get_pc(state));
                 got = true;
+                if (stack)
+                {
+                    // nothing here may allocate or lock: the thread is suspended and may hold the allocator
+                    uintptr_t fp = arm_thread_state64_get_fp(state), low = arm_thread_state64_get_sp(state);
+                    int n = 0;
+                    stack[n++] = arm_thread_state64_get_lr(state); // a leaf's caller; the caller drops it when stale
+                    while (n < kMaxStack && fp >= low && fp - low < (64u << 20) && (fp & 7u) == 0u)
+                    {
+                        const uintptr_t *frame = reinterpret_cast<const uintptr_t *>(fp);
+                        const uintptr_t next = frame[0], ret = frame[1] & 0x0000FFFFFFFFFFFFull;
+                        if (!ret)
+                            break;
+                        stack[n++] = ret;
+                        low = fp + 16;
+                        fp = next;
+                    }
+                    *depth = n;
+                }
             }
             thread_resume(thread);
             return true;
@@ -768,7 +863,7 @@ namespace gtasa
                     // generated functions are exported (-rdynamic): one dladdr cannot name is a hook (an anonymous
                     // namespace's replaceFunction target) - counting it as generated with a 1 MB window charged the host
                     // code after it to the hooked guest function (FUN_003298D8's 5%, PERFORMANCE.md 28)
-                    info.generated = known && name.find("FUN_") != std::string::npos;
+                    info.generated = known && generatedName(name.c_str());
                     if (known && size && start == host)
                         info.size = size;
 #if defined(__APPLE__)
@@ -800,6 +895,12 @@ namespace gtasa
             std::unordered_map<uint32_t, uint64_t> hits;   // guest function -> samples
             std::unordered_map<uintptr_t, uint64_t> other; // host RIP -> samples
             uint64_t total = 0;
+            StackCounts wholeStacks; // SA_PROFILE_STACKS
+#if !defined(__APPLE__)
+            if (stacksFile())
+                std::fprintf(stderr, "[profile] SA_PROFILE_STACKS: Windows and macOS only (Linux: perf record -g)\n");
+#endif
+            const auto startTime = std::chrono::steady_clock::now();
             auto lastReport = std::chrono::steady_clock::now(), lastLook = std::chrono::steady_clock::time_point{};
             struct Timed
             {
@@ -825,7 +926,9 @@ namespace gtasa
                 {
                     uintptr_t rip = 0;
                     bool got = false;
-                    if (!samplePc(threads[ti].first, rip, got))
+                    uintptr_t raw[kMaxStack];
+                    int depth = 0;
+                    if (!samplePc(threads[ti].first, rip, got, stacksFile() ? raw : nullptr, &depth))
                     {
                         threads.clear(); // gone: looked for again
                         break;
@@ -833,6 +936,20 @@ namespace gtasa
                     if (!got)
                         continue;
                     ++total;
+                    if (depth > 0)
+                    {
+                        // the link register is the caller only in a leaf (or before the prologue saved it): not when it points
+                        // into the sampled function itself (left by a call it made) or repeats the first saved return
+                        std::vector<uintptr_t> frames{rip};
+                        Dl_info here{}, link{};
+                        const uintptr_t lr = raw[0] & 0x0000FFFFFFFFFFFFull;
+                        const bool known = dladdr(reinterpret_cast<void *>(rip), &here) && dladdr(reinterpret_cast<void *>(lr - 1), &link);
+                        if (known && here.dli_saddr != link.dli_saddr && (depth < 2 || raw[1] != lr))
+                            frames.push_back(lr - 1);
+                        for (int i = 1; i < depth; ++i)
+                            frames.push_back(raw[i] - 1); // a return address: the call before it
+                        ++wholeStacks[frames];
+                    }
                     auto it = std::upper_bound(map.begin(), map.end(), rip, [](uintptr_t v, const HostFn &f) { return v < f.host; });
                     const bool generated = it != map.begin() && it != map.end() && withinGenerated(std::prev(it)->host, rip);
                     if (generated)
@@ -870,6 +987,21 @@ namespace gtasa
                     continue;
                 lastReport = now;
                 reportGuest(hits, total, now);
+                writeStacks(wholeStacks, total, std::chrono::duration<double>(now - startTime).count(), [&](uintptr_t pc) {
+                    // the executable's own functions by offset: dladdr only knows the exported ones and would name the
+                    // nearest of them (tools/profile_tree.py asks nm); a library's by name
+                    char text[24];
+                    Dl_info info{};
+                    static Dl_info self{};
+                    if (!self.dli_fbase)
+                        dladdr(reinterpret_cast<const void *>(&stacksFile), &self);
+                    if (dladdr(reinterpret_cast<void *>(pc), &info) && info.dli_fbase == self.dli_fbase)
+                    {
+                        std::snprintf(text, sizeof(text), "@%llx", static_cast<unsigned long long>(pc - reinterpret_cast<uintptr_t>(info.dli_fbase)));
+                        return std::string(text);
+                    }
+                    return symbolName(pc);
+                });
                 std::unordered_map<std::string, uint64_t> byName;
                 for (const auto &[rip, count] : other)
                     byName[symbolName(rip)] += count;

@@ -2770,6 +2770,29 @@ namespace gtasa::cleo
     // following jumps / GOSUBs / CLEO calls / switch tables (the same walk as tools/cleo_opcodes.py). A command is "missing" when it
     // is not in the tables, is refused (and not run by the PC-memory shim), or is a CLEO-range id nobody knows; the walk of a path
     // ends there when its operands cannot be read. Names come from sa_cleo_plus_names.inc, otherwise the id.
+    uint32_t commandBytes(const std::vector<uint8_t> &code)
+    {
+        if (code.size() < 2)
+            return 0;
+        const uint16_t id = static_cast<uint16_t>((code[0] | code[1] << 8) & 0x7FFF);
+        bool special = false;
+        const Op *op = derivedOp(id, special);
+        std::vector<Opd> operands;
+        uint32_t len = 0;
+        std::string err;
+        return op && decodeAt(code, 0, *op, operands, len, err) ? len : 0u;
+    }
+
+    bool commandsKnown() { return g_cmdsReady; }
+    const char *blindObjectKinds(uint16_t id)
+    {
+        const auto c = g_cmds.find(id);
+        if (c == g_cmds.end() || c->second.special || c->second.error || c->second.cond || c->second.nullSafe ||
+            c->second.kinds.find_first_of("cvj") == std::string::npos)
+            return nullptr;
+        return c->second.kinds.c_str();
+    }
+
     std::vector<std::string> missingCommands(const std::vector<uint8_t> &image)
     {
         static const std::unordered_map<uint16_t, const char *> names = {

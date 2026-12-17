@@ -3,6 +3,7 @@
 #include "game/sa_addr.h" // TheCamera / Players[1] addresses
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "util/str.h" // splitParts
+#include "game/sa_hudscript.h" // the script's own texts and sprites: never an element
 #include "game/sa_skysprites.h"
 #include "game/sa_hudplace.h" // [sa] MINIMAP: where a moved radar and the top-right block go
 #include "platform/touch/touch.h" // the touch controls' boxes (the moved HUD keeps clear of them)
@@ -407,7 +408,17 @@ namespace gtasa::hud
             }
             uint16_t anchor = GSHwAnchorNone;
             uint32_t el = elementOf(info, x0, y0, x1, y1, anchor);
-            const bool stats = inStats(info, x0, y0, x1, y1);
+            // [sa] a text, sprite or rectangle of the mission script is part of one picture, its timer and counters are one block at the
+            // right: never sorted by place
+            const bool isText = info.program == 0xcb88u;
+            const hudscript::Owner owner = el != ElNone && el != ElFull ? hudscript::ownerOf(xy, count, isText) : hudscript::Owner::None;
+            const bool script = owner != hudscript::Owner::None;
+            if (script)
+            {
+                el = isText ? ElText : ElOther;
+                anchor = owner == hudscript::Owner::Counter ? GSHwAnchorRight : GSHwAnchorNone;
+            }
+            const bool stats = !script && inStats(info, x0, y0, x1, y1);
             if (stats) // one piece: at the left edge like the minimap, or at its PS2 place when that has moved
             {
                 el = ElOther;
@@ -450,9 +461,9 @@ namespace gtasa::hud
                 anchor &= static_cast<uint16_t>(~GSHwAnchorPartCluster); // part 1 is the stats box's now (the blocks are at home here)
             }
             const uint16_t helpAnchor = g_boxAnchor[HelpText].load(std::memory_order_relaxed);
-            if (helpAnchor != 0 && inHelpBox(info, x0, y0, x1, y1))
+            if (!script && helpAnchor != 0 && inHelpBox(info, x0, y0, x1, y1))
                 return helpAnchor;
-            if (helpAnchor == 0 && g_helpMoved.load(std::memory_order_relaxed) && inHelpBox(info, x0, y0, x1, y1))
+            if (!script && helpAnchor == 0 && g_helpMoved.load(std::memory_order_relaxed) && inHelpBox(info, x0, y0, x1, y1))
                 return static_cast<uint16_t>((edges ? GSHwAnchorCentre | GSHwAnchorTop : GSHwAnchorCentre) | (kHelpPart << GSHwAnchorPartShift));
             if (!edges)
                 return GSHwAnchorNone; // Keep 4:3 / Stretch: the renderer's rule for the rest
@@ -679,8 +690,9 @@ namespace gtasa::hud
         refresh();
     }
 
-    void install()
+    void install(PS2Runtime &runtime)
     {
+        hudscript::install(runtime);
         g_hide = parseList(sa_env::rawValue("SA_HUD_HIDE"));
         if (const auto v = sa_env::optSet("SA_HUD_COOP"))
             g_coop = *v;
@@ -730,6 +742,11 @@ namespace gtasa::hud
             if (!std::strcmp(verb, "corneredges")) // hud corneredges 0|1: corners chosen by hand at the picture's edges in Keep 4:3 (A/B)
             {
                 g_cornerEdges = std::atoi(arg) != 0;
+                return reply("ok");
+            }
+            if (!std::strcmp(verb, "script")) // hud script 0|1: the script's texts, sprites and counters each in one piece (A/B)
+            {
+                hudscript::keepWhole(std::atoi(arg) != 0);
                 return reply("ok");
             }
             if (!std::strcmp(verb, "place")) // hud place: where the minimap and the top-right block are (640x448 units of the picture)

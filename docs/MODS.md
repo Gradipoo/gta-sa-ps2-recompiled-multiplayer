@@ -367,8 +367,8 @@ from the current settings, so a rebound F8 shows its new key), with the mods tha
 The page is ordinary rows of the menu: Compact layout, the bottom sheet on an upright phone, one help line per row.
 
 **Which keys are yours.** On a new install the port's tools are **Ctrl+Shift** chords (*Tool keys* = Chord: Ctrl+Shift+F3 / F4 / F8 / F9 / F12,
-and no key at all for the report page), so the plain **F1, F3, F4, F6 - F12** are the mods'. The port keeps **Esc, F2 (settings), F5 and
-Insert** (the hub): those four are never handed to a CLEO or Lua script (`0AB0`, `keys.down`, `keys.on` read them as not pressed), in
+and no key at all for the report page), so the plain **F1, F3, F4, F8 - F12** are the mods'. The port keeps **Esc, F2 (settings), F5 and
+Insert** (the hub), **F6** (quick save) and **F7** (quick load; both can be moved or cleared in F2 > Controls > Menu keys): those are never handed to a CLEO or Lua script (`0AB0`, `keys.down`, `keys.on` read them as not pressed), in
 every mode, and while a tool's chord is held (Ctrl+Shift+F9) a script does not see F9 either, so a mod on plain F9 and the bug capture
 never fire together. With *Tool keys* = Plain F-keys (an sa.ini from before `defaults.version` 5, `SA_TOOL_KEYS=2`) the tool keys are the
 port's again and both react, as before; Off frees them all. The page and the control command `modkeys reserved` read this one table
@@ -1269,7 +1269,7 @@ own Lua state. Scripts run on the game's own thread, between game frames, so eve
 -- scripts/main.lua
 hud.toast("my mod loaded")
 
-keys.on("F7", function()
+keys.on("F1", function()
   local car, err = world.spawnVehicle(411)        -- in front of the player
   if not car then hud.toast("failed: " .. err) end
 end)

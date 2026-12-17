@@ -137,6 +137,7 @@ Back up your signing key now. Without it, your app can't be updated.
 Backing up your saves	
 Backing up your signing key	
 Because {0}.	
+Before a mission	
 Best at 60 FPS or more. 3x and 4x need an RTX 50 card.	
 Beta	
 Beta: a new translation that may have mistakes. Found one? Open the issue page and name the text.	
@@ -221,6 +222,7 @@ Change build folder
 Change folder	
 Changing the build folder	
 Changing the data folder	
+Chat and find people to play with (opens your browser)	
 Check	
 Check again	
 Check all	
@@ -494,7 +496,6 @@ FFmpeg 7.1 (prebuilt, Windows)
 FFmpeg 7.1.2 (source, macOS)	
 FRAME GENERATION (LOSSLESS SCALING)	
 Faster, but the phone gets hotter. Android still slows it down by itself. Out of its case it stays cooler.	
-Fastest	
 File found, not checked yet	
 File not found	
 File not found: {0}	
@@ -1257,7 +1258,6 @@ Something on this device stops the game from sending, such as a firewall or a se
 Something went wrong	
 Source folder	
 Source libraries	
-Standard	
 Start	
 Start again	
 Start and host	
@@ -1298,8 +1298,10 @@ Switched to {0}
 System	
 TASK LOGS	
 THE APP	
+THE GAME	
 THE GAME PACK	
 THE GAME'S SETTINGS	
+THE LAUNCHER	
 THE PHONE	
 THE REPORT	
 Tags	
@@ -1640,9 +1642,6 @@ Wait for "{0}" to finish, then drop the mods again.
 Weapons	
 What did you do, and what happened?	
 What is sent, and only to retroachievements.org: your user name and password once, to sign in; then a sign-in key (not your password), the game's version, and your unlocks. Nothing is sent while this is off.	
-THE GAME	
-THE LAUNCHER	
-Chat and find people to play with (opens your browser)	
 What your save uses (Menu > Language)	
 Where the game goes	
 Windows' firewall blocks the game, so friends cannot reach you. Find the game in the list there and tick it for private and public networks.	

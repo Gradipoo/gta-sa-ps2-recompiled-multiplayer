@@ -74,16 +74,16 @@ def main():
             dd = cmd("drawdist")
             gs = cmd("gsdraws").replace("ok ", "", 1).split(" ;; ")
             cmd("gsdraws reset")
-            g = lambda k, t: (re.search(k + r"=([^ ]+)", t) or [0, None])[1]
+            field = lambda k, t: (re.search(k + r"=([^ ]+)", t) or [0, None])[1]
             try:
                 slices = open(work + "/game.log", errors="ignore").read().count("ran past one slice")
             except Exception:
                 slices = -1
             row = {"t": round(time.time() - t0), "place": place, "game_fps": perf.get("game_fps"), "game_ms": perf.get("game_ms"),
                    "worker_ms": perf.get("worker_ms"), "gs_ms": perf.get("gs_ms"), "gs_verts": perf.get("gs_verts"),
-                   "gs_draws": perf.get("gs_draws"), "draws": perf.get("draws"), "heap_free": g("free", lim), "largest": g("largest", lim),
-                   "blocks": g("blocks", lim), "stream": g("stream", lim), "makespace": g("makespace", dd), "thrash": g("thrash", dd),
-                   "capped": g("capped", dd), "lru": g("lru", dd), "ptr_single": g("ptr_nodes_\\(single\\)", lim),
+                   "gs_draws": perf.get("gs_draws"), "draws": perf.get("draws"), "heap_free": field("free", lim), "largest": field("largest", lim),
+                   "blocks": field("blocks", lim), "stream": field("stream", lim), "makespace": field("makespace", dd), "thrash": field("thrash", dd),
+                   "capped": field("capped", dd), "lru": field("lru", dd), "ptr_single": field("ptr_nodes_\\(single\\)", lim),
                    "slices": slices, "top": top(gs), "limits": lim[:700], "drawdist": dd[:500]}
             f.write(json.dumps(row) + "\n")
             f.flush()

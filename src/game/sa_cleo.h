@@ -61,4 +61,12 @@ namespace gtasa::cleo
     // [sa] names (or ids) of the commands a script file needs that this version does not run, in file order, each once. Any thread.
     std::vector<std::string> missingCommands(const std::vector<uint8_t> &image);
 
+    // [sa] bytes of the game command at the start of `code` (id and operands), 0 when not known (CLEO off, a command that reads its
+    // operands itself). Game thread (sa_scriptguard.cpp).
+    uint32_t commandBytes(const std::vector<uint8_t> &code);
+    // [sa] the operand kinds (CommandInfo::kinds) of a command that takes a ped / vehicle / object, does not look whether it is there and
+    // is no question; nullptr for every other command. Valid for good once commandsKnown(). Game thread.
+    const char *blindObjectKinds(uint16_t id);
+    bool commandsKnown();
+
 }

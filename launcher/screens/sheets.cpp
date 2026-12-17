@@ -557,7 +557,7 @@ namespace screens
                 rect(item, theme::ink(ui::mouseOver(item) ? 0.035f : 0.0f), px(10));
                 drawIcon(kFontIcons, px(15), item.x + px(26), item.cy(), theme::kTeal, theme::icon::kSave);
                 const float textW = item.w - px(76) - ew - dw;
-                const std::string kind = save.kind == sa_util::quicksave::Kind::Auto ? tr("Autosave") : tr("Quick save"), dot = "  \xC2\xB7  ";
+                const std::string kind = save.kind == sa_util::quicksave::Kind::Auto ? tr("Autosave") : save.kind == sa_util::quicksave::Kind::Mission ? tr("Before a mission") : tr("Quick save"), dot = "  \xC2\xB7  ";
                 ui::label(kFontSemibold, px(theme::bodyText()), {item.x + px(48), item.y + px(5), textW, px(22)}, theme::kText, kind + (save.place.empty() ? "" : dot + save.place));
                 ui::label(kFontBody, px(theme::smallText()), {item.x + px(48), item.y + px(26), textW, px(20)}, theme::kFaint,
                           launcher::report::whenText(double(save.time)) + (save.title.empty() ? "" : dot + save.title));

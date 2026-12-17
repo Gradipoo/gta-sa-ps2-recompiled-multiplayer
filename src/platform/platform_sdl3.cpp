@@ -729,6 +729,25 @@ namespace platform
         return out;
     }
 
+#if defined(_WIN32)
+    extern "C" __declspec(dllimport) void *__stdcall GetCurrentProcess();
+    extern "C" __declspec(dllimport) int __stdcall SetProcessInformation(void *process, int what, void *data, unsigned long bytes);
+
+    // [sa] SA_HIGH_QOS=1: Windows never runs the game's threads at its power-saving speed. Off: Windows decides, and gives a game in front
+    // the full speed anyway; measured on a handheld, hidden, there was no difference (docs/PERFORMANCE.md "Windows' power saving").
+    void askHighQos()
+    {
+        if (!sa_env::flag("SA_HIGH_QOS", false))
+            return;
+        struct
+        {
+            unsigned long version = 1, controlMask = 1 /* execution speed */, stateMask = 0 /* not throttled */;
+        } state;
+        const bool ok = SetProcessInformation(GetCurrentProcess(), 4 /* ProcessPowerThrottling */, &state, sizeof(state)) != 0;
+        std::fprintf(stderr, "[platform] full speed asked of Windows (SA_HIGH_QOS): %s\n", ok ? "ok" : "refused");
+    }
+#endif
+
     bool init(const WindowDesc &desc)
     {
         // [stories] PS2X_HEADLESS=1: the game behind in the one-process host on Android (src/android/stories_host.cpp;
@@ -763,6 +782,10 @@ namespace platform
         }
         if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
             std::fprintf(stderr, "[platform] no audio: %s\n", SDL_GetError());
+
+#if defined(_WIN32)
+        askHighQos();
+#endif
 
         // created hidden, placed, then shown: no flash at the default place
         SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN | (desc.vulkan ? SDL_WINDOW_VULKAN : 0);
@@ -2094,6 +2117,22 @@ namespace platform
         {
 #if defined(__ANDROID__)
             sleepNs(ns); // [android] power: one sleep, no spin
+#elif defined(_WIN32) || defined(__linux__)
+            // [sa] one sleep to shortly before the time and a spin of the rest. SDL_DelayPrecise (SA_PRECISE_SLEEP=1) sleeps 1 ms at a time and spins
+            // for the worst oversleep it has seen: a third of a core on a handheld at a 60 cap
+            static const bool sdl = sa_env::flag("SA_PRECISE_SLEEP", false);
+            if (sdl)
+                return SDL_DelayPrecise(ns);
+#if defined(_WIN32)
+            constexpr uint64_t kSpinNs = 500000u; // its best timer wakes 0.5 ms late; a longer spin cost a tenth of a core at 120 fps
+#else
+            constexpr uint64_t kSpinNs = 300000u;
+#endif
+            const uint64_t until = SDL_GetTicksNS() + ns;
+            if (ns > kSpinNs)
+                SDL_DelayNS(ns - kSpinNs);
+            while (SDL_GetTicksNS() < until)
+                SDL_CPUPauseInstruction();
 #else
             SDL_DelayPrecise(ns);
 #endif

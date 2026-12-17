@@ -1,6 +1,8 @@
 // The 30-a-second step of the engine sounds (src/game/sa_timing_engine_core.h): how often it is due at every frame rate,
-// and what that does to the game's wait of 10 frames after a gear change. Run: python3 tools/engine_tick_check.py
+// and what that does to the game's wait of 10 frames after a gear change; what a script's constant per frame adds up to
+// at every frame rate (src/game/sa_timing_scripts_core.h). Run: python3 tools/engine_tick_check.py
 #include "game/sa_timing_engine_core.h"
+#include "game/sa_timing_scripts_core.h"
 
 #include <cmath>
 #include <cstdio>
@@ -50,6 +52,23 @@ int main()
             runs += gear.due(static_cast<uint32_t>(frame++), fraction) ? 1 : 0;
         expect(1000.0 * frame / fps > 280.0, "the wait after a gear change is the PS2's third of a second", fps);
     }
+    namespace scripts = gtasa::timing::scripts;
+    for (const int fps : {30, 60, 120, 144, 240})
+    {
+        const float r = 30.0f / fps;
+        double fuel = 360000.0, keep = 1.0, way = 1.0;
+        for (int f = 0; f < fps; ++f)
+        {
+            fuel -= scripts::perFrame(scripts::kRate, 45.0f, r);
+            keep *= scripts::perFrame(scripts::kKeep, 0.9f, r);
+            way -= way * scripts::perFrame(scripts::kEase, 0.2f, r);
+        }
+        expect(std::abs(fuel - (360000.0 - 45.0 * 30)) < 0.1, "Supply Lines: 1350 of fuel a second", fps);
+        expect(std::abs(keep - std::pow(0.9, 30)) < 1e-4, "a damped value after a second", fps);
+        expect(std::abs(way - std::pow(0.8, 30)) < 1e-4, "an eased value after a second", fps);
+    }
+    expect(scripts::perFrame(scripts::kRate, 45.0f, 1.0f) == 45.0f && scripts::perFrame(scripts::kKeep, 0.9f, 1.0f) == 0.9f,
+           "the script's own constants", 30);
     std::printf(g_failed ? "%d failed\n" : "engine tick: all passed\n", g_failed);
     return g_failed ? 1 : 0;
 }

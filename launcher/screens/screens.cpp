@@ -493,10 +493,6 @@ namespace screens
     std::string buildSummary(const App &app)
     {
         const launcher::Json &info = app.doctor["build"]["info"];
-        std::string opt = info["opt"].str();
-        opt = opt.substr(0, opt.find(" - "));
-        const std::string kind = opt == "lto" || opt.rfind("ThinLTO", 0) == 0 ? tr("Standard") : opt == "none" ? tr("Quick build")
-                                 : opt == "pgo" || opt.find("PGO") != std::string::npos ? tr("Fastest") : opt;
         std::string out;
         if (const double t = info["time"].num(); t > 0)
         {
@@ -507,10 +503,9 @@ namespace screens
                   : ago < 86400 ? trn("Built {0} hour ago", "Built {0} hours ago", long(ago / 3600))
                   : days == 1 ? tr("Built yesterday") : trn("Built {0} day ago", "Built {0} days ago", days);
         }
-        if (!kind.empty())
-            out += (out.empty() ? "" : "  \xC2\xB7  ") + kind;
-        if (const std::string cpu = info["cpu"].str(); !cpu.empty())
-            out += "  \xC2\xB7  " + cpu;
+        // how it was optimised, and for which processor, says nothing to a player (they are in the report); only a developer's quick build is worth a word
+        if (const std::string opt = info["opt"].str(); opt == "none" || opt.rfind("quick build", 0) == 0)
+            out += (out.empty() ? "" : "  \xC2\xB7  ") + std::string(tr("Quick build"));
         return out;
     }
 

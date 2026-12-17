@@ -46,8 +46,8 @@ public:
                 if (n.transient)
                 {
                     const uint32_t stride = n.kind == GSNativeDraw::VcsLit ? 48u : 32u;
-                    if (size_t(n.transientOffset) + size_t(stride) * n.drawCount <= f.nativeBytes.size())
-                        d.box = boxOf(f.nativeBytes.data() + n.transientOffset, stride, n.drawCount);
+                    if (size_t(n.transientOffset) + size_t(stride) * n.vertexCount <= f.nativeBytes.size())
+                        d.box = boxOf(f.nativeBytes.data() + n.transientOffset, stride, n.vertexCount);
                 }
                 else if (auto it = m_boxes.find(n.meshKey); it != m_boxes.end())
                     d.box = it->second;

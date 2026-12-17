@@ -204,7 +204,7 @@ namespace screens
     bool takesOver(const launcher::Task &t); // a task that takes the window (Task mode)
     std::string duration(double seconds);
     std::string gigabytes(double bytes);
-    std::string buildSummary(const App &app); // "Standard · built 2 days ago"
+    std::string buildSummary(const App &app); // "Built 2 days ago"
     bool sheetAvailable(Sheet sheet); // the caps (model/caps.h) leave some sheets out
     bool canPlay(const App &app);
     bool reduceMotion(const App &app); // the launcher's setting (off until set)

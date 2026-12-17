@@ -6,7 +6,9 @@ well under half the time:
                            program to the interpreter (what the real one does too when it can't run)
   - fast   `vu1c_pN_cM_t`  unchanged
   - untimed `vu1u_*`       unchanged, apart from the casino images (`vu1u_sa_cas_*`): they are near copies of each other, so
-                           the alike ones become one function with the image's number, the code they share in it once
+                           the alike ones become one function with the image's number, the code they share in it once.
+                           Where the pack has the program's fast version (tools/vu1_fast.py): a function that gives up, for
+                           which the game hands the program to the VU1 from then on (the fast ones leave nothing to it)
 
 merge_images() only moves code: every block of the generated code ends in its own jump, so a block that is the same in several images
 is written once, and a jump into a block that differs goes to the image's own. split_images() is the way back, for the check.
@@ -27,6 +29,7 @@ GROUP_MAX = 5      # images in one function: its compile time and memory grow wi
 FILE_BYTES = 1_100_000
 # Flags after the kit's own. Both only leave out work that brings nothing on this code (measured, docs/ANDROID.md).
 FAST_FLAGS = ["-mllvm", "-enable-load-pre=false", "-mllvm", "-enable-pre=false"]
+KEPT = {"sa_water"}  # src/game/sa_hle_water.cpp runs the start of this one itself
 UNTIMED_FLAGS = ["-O1", "-fno-unroll-loops", "-mllvm", "-rotation-max-header-size=0", "-mllvm", "-enable-misched=false"]
 
 
@@ -158,14 +161,26 @@ def split_images(text, count):
     return images
 
 
-def write_lean(folder, out, write_if_changed):
+def fast_programs(generated):
+    """The untimed programs that have a fast version in <generated>/fast (tools/vu1_fast.py)."""
+    try:
+        with open(os.path.join(generated, "fast", "vu1_fast_table.cpp"), encoding="utf-8") as f:
+            return set(re.findall(r'^    \{"(\w+)", code_\1, ', f.read(), re.M))
+    except OSError:
+        return set()
+
+
+def write_lean(folder, out, write_if_changed, replaced=()):
     """Writes the arranged files into `out`: [(path, extra flags)], the slowest first; [] when the generated files have
-    another shape (they are compiled as they are then)."""
+    another shape (they are compiled as they are then). `replaced`: the untimed programs whose fast version the pack has."""
     all_functions = vu1_functions(folder)
     if not all_functions:
         return []
     exact = [n for n, _ in all_functions if n.startswith("vu1c_") and not n.endswith("_t")]
     fast = [t for n, t in all_functions if n.startswith("vu1c_") and n.endswith("_t")]
+    gone = {"vu1u_" + p for p in replaced if p not in KEPT}
+    left_out = [n for n, _ in all_functions if n in gone]
+    all_functions = [(n, t) for n, t in all_functions if n not in gone]
     casino = [(n, t) for n, t in all_functions if n.startswith("vu1u_sa_cas_")]
     untimed = [t for n, t in all_functions if n.startswith("vu1u_") and not n.startswith("vu1u_sa_cas_")]
     try:
@@ -192,5 +207,7 @@ def write_lean(folder, out, write_if_changed):
         if part:
             add("%s%02d" % (name, k), part, flags)
     add("vu1_exact", ["Vu1CompiledResult %s(VU1Interpreter &, uint64_t, uint64_t &) { return Vu1CompiledResult::Continue; }\n" % n
-                      for n in exact], [])
+                      for n in exact] +
+        ["Vu1UntimedResult %s(Vu1UntimedState &vu, uint32_t startPc, uint64_t)\n{\n    vu.errorPc = startPc;\n    return Vu1UntimedResult::Error;\n}\n" % n
+         for n in left_out], [])
     return files

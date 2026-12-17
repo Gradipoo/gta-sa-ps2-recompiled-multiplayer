@@ -71,7 +71,7 @@ search for it: `python3 tools/find_helper.py <words>`; before using a game addre
 - `src/util/numeric.h`: `halton`, `halfToFloat`
 - `src/util/playtime.h`: `fileText`, `secondsIn`, `storedSeconds`, `storeSeconds`, `countedGap`
 - `src/util/png.h`: `pngChunk`, `pngUnfilterRow`
-- `src/util/quicksave_file.h`: `kindWord`, `saveProblem`, `lineOf`, `trailer`, `readSaveInfo`, `listSaves`, `storeSave`
+- `src/util/quicksave_file.h`: `kindWord`, `saveProblem`, `lineOf`, `trailer`, `readSaveInfo`, `listSaves`, `freshSavePath`, `storeSave`
 - `src/util/sa_home.h`: `env`, `fromUtf8`, `defaultHome`, `readTrimmed`, `isHome`, `legacyPresent`, `homeMode`, `resolve`, `gameHome`
 - `src/util/settings_rows.h`: `distanceSteps`, `spec`, `toggle`, `choice`, `lookRow`, `menuKey`
 - `src/util/sha1.h`: `sha1Hex`
@@ -107,7 +107,7 @@ search for it: `python3 tools/find_helper.py <words>`; before using a game addre
 - `tools/slots.py`: `count`, `acquire`, `status`
 - `tools/toolchain.py`: `read_build_pointer`, `show`, `exe`, `ghidra_home`, `game_exe`, `tool`, `set_json_progress`, `stage`, `fail`, `remember_error`, `ini_value`, `find_iso`, `source_version`, `game_input_files`, ...
 
-Feature headers in `src/` export their module's API too (264 headers); search them with find_helper.py.
+Feature headers in `src/` export their module's API too (278 headers); search them with find_helper.py.
 
 ## Copied helpers (defined in >= 4 files): use the home, do not add a copy
 
@@ -116,7 +116,7 @@ Feature headers in `src/` export their module's API too (264 headers); search th
 | Helper | Files | Home |
 |---|---|---|
 | `rd32` | 18 | `src/game/sa_guest.h` |
-| `read` | 16 | - |
+| `read` | 17 | - |
 | `enabled` | 15 | - |
 | `rdf` | 15 | `src/game/sa_guest.h` |
 | `fail` | 13 | - |
@@ -124,9 +124,9 @@ Feature headers in `src/` export their module's API too (264 headers); search th
 | `describe` | 11 | - |
 | `wr32` | 11 | `src/game/sa_guest.h` |
 | `cmd` | 10 | `tools/gamectl.py` |
+| `finish` | 10 | - |
 | `wrf` | 10 | `src/game/sa_guest.h` |
 | `add` | 9 | - |
-| `finish` | 9 | - |
 | `rd8` | 9 | `src/game/sa_guest.h` |
 | `say` | 8 | - |
 | `show` | 8 | - |
@@ -136,6 +136,7 @@ Feature headers in `src/` export their module's API too (264 headers); search th
 | `hook` | 7 | `src/game/sa_hook.h` |
 | `inRam` | 7 | `src/game/sa_guest.h` |
 | `sizeText` | 7 | `src/util/str.h` |
+| `action` | 6 | - |
 | `compare` | 6 | - |
 | `current` | 6 | - |
 | `die` | 6 | `tools/progress.py` |
@@ -144,6 +145,7 @@ Feature headers in `src/` export their module's API too (264 headers); search th
 | `openFile` | 6 | - |
 | `openFolder` | 6 | - |
 | `png` | 6 | - |
+| `put` | 6 | - |
 | `r32` | 6 | `src/game/sa_guest.h` |
 | `snapshot` | 6 | - |
 | `start` | 6 | - |
@@ -151,7 +153,6 @@ Feature headers in `src/` export their module's API too (264 headers); search th
 | `systemLanguage` | 6 | - |
 | `text` | 6 | - |
 | `write` | 6 | - |
-| `action` | 5 | - |
 | `endFrame` | 5 | - |
 | `entityPos` | 5 | - |
 | `exePath` | 5 | - |
@@ -164,7 +165,7 @@ Feature headers in `src/` export their module's API too (264 headers); search th
 | `num` | 5 | - |
 | `parse` | 5 | - |
 | `place` | 5 | - |
-| `put` | 5 | - |
+| `ram` | 5 | `src/game/sa_guest.h` |
 | `readFile` | 5 | `src/util/file_io.h` |
 | `rebuild` | 5 | - |
 | `refresh` | 5 | - |
@@ -190,6 +191,7 @@ Feature headers in `src/` export their module's API too (264 headers); search th
 | `create` | 4 | - |
 | `createShortcut` | 4 | - |
 | `deflateRaw` | 4 | - |
+| `finger` | 4 | - |
 | `get` | 4 | - |
 | `hex` | 4 | `src/util/str.h` |
 | `keepAwake` | 4 | - |
@@ -205,15 +207,16 @@ Feature headers in `src/` export their module's API too (264 headers); search th
 | `oneLine` | 4 | - |
 | `openTerminal` | 4 | - |
 | `openUrl` | 4 | - |
+| `operand` | 4 | - |
 | `pageTitle` | 4 | - |
 | `pasteText` | 4 | - |
 | `press` | 4 | - |
 | `probe` | 4 | - |
 | `pumpEvents` | 4 | - |
 | `push` | 4 | - |
-| `ram` | 4 | `src/game/sa_guest.h` |
 | `rasterize` | 4 | - |
 | `rdF` | 4 | `src/game/sa_guest.h` |
+| `refusal` | 4 | - |
 | `registerFormats` | 4 | - |
 | `revealFile` | 4 | - |
 | `row` | 4 | - |
@@ -234,6 +237,7 @@ Feature headers in `src/` export their module's API too (264 headers); search th
 | `u32` | 4 | - |
 | `w32` | 4 | - |
 | `waitForProcessExit` | 4 | - |
+| `words` | 4 | - |
 | `workerMain` | 4 | - |
 | `writeState` | 4 | - |
 | `write_header` | 4 | - |

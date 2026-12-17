@@ -185,7 +185,7 @@
             case Lv::Experimental: return quest::pageTitle(l.arg);
             case Lv::Mods: return menu::modsTitle(l.arg);
             case Lv::Cleo: return "CLEO scripts";
-            case Lv::Link: return l.arg == 1 ? "Achievements" : "Multiplayer";
+            case Lv::Link: return l.arg == 1 ? "Achievements" : l.arg == 2 ? "Saves" : "Multiplayer";
             }
             return "";
         }
@@ -268,9 +268,9 @@
                    : tab == "cleo"         ? Lv::Cleo
                    : tab == "settings"     ? Lv::Settings
                    : tab == "tools"        ? Lv::Root
-                   : tab == "multiplayer" || tab == "achievements" ? Lv::Link
+                   : tab == "multiplayer" || tab == "achievements" || tab == "saves" ? Lv::Link
                                            : Lv::Player;
-            l.arg = l.id == Lv::Experimental ? static_cast<int>(quest::kHome) : tab == "achievements" ? 1 : 0;
+            l.arg = l.id == Lv::Experimental ? static_cast<int>(quest::kHome) : tab == "achievements" ? 1 : tab == "saves" ? 2 : 0;
             l.sel = firstItemRow(l.id);
             return l;
         }
@@ -292,6 +292,11 @@
             {
                 closeMenu();
                 ui::mppage::showMultiplayerFromTab("player");
+            }
+            else if (id == "saves")
+            {
+                closeMenu();
+                ui::savespage::showSavesFromTab("player");
             }
         }
         void ensureTabs()
@@ -319,6 +324,7 @@
                 [] { return modmgr::available(); });
             add("cleo", "CLEO", "Add-ons", "Script threads of the enabled mods: which run, start and stop them, reload.", "", TabKind::Page,
                 [] { return cleo::menuEnabled(); });
+            add("saves", "Saves", "More", "Save where you stand, load a quick save or an autosave, and choose when the game saves by itself.", "", TabKind::Link, nullptr);
             add("multiplayer", "Multiplayer", "More", "Play with friends in your network: start a game or join one. Opens its own page.", "", TabKind::Link, nullptr);
             add("achievements", "Achievements", "More", "Your RetroAchievements: the list, your progress, sign in or out. Opens its own page.", "", TabKind::Link, nullptr);
             add("tools", "Tools", "More", "Report a problem, capture, screenshot, video, debug overlay, performance log, and the keys that start them.", "", TabKind::Page, nullptr);
@@ -493,7 +499,7 @@
                 Row r;
                 r.kind = Row::Sub;
                 r.label = levelTitle(lv);
-                r.enter = [id = std::string(lv.arg == 1 ? "achievements" : "multiplayer")] { activateTab(id); };
+                r.enter = [id = std::string(lv.arg == 1 ? "achievements" : lv.arg == 2 ? "saves" : "multiplayer")] { activateTab(id); };
                 rows.push_back(std::move(r));
                 break;
             }

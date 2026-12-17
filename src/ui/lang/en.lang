@@ -483,6 +483,7 @@ Fling
 Floating stick	
 Fly through the world: movement keys fly, Shift is faster, no collisions. Turn it off to land.	
 Fly through walls and ground. Switch off to drop down.	
+Flying: Arrow down goes up, Arrow up goes down.	
 Fog lamps (where a PC model has them) come on with the headlights.	
 Fog lights	
 Foggy (SF)	
@@ -555,6 +556,7 @@ Gives the weather back to the game.
 Gives your vehicle a burst of speed forwards.	
 Glow	
 Go	
+Go back to before it and try again?	
 Go outside first.	
 Go there	
 Go to a saved place, a city or interior, or the map marker. Save where you are.	
@@ -588,6 +590,7 @@ Health set: {0}
 Health, armour, money, the wanted level, no-clip and other things about CJ.	
 Heat haze	
 Heavy	
+Helicopter: Arrow up tilts it forward, Arrow down back.	
 Helicopters	
 Help panel	
 Hide	
@@ -822,6 +825,7 @@ Minimap position
 Minute	
 Misc	
 Misc / Debug	
+Mission failed	
 Mission started: {0} (replay mode: progress is restored afterwards)	
 Missions (replay mode)	
 Missions (replay)	
@@ -923,6 +927,7 @@ Nitro
 Nitro charges	
 Nitro charges (Enter gives)	
 Nitro now	
+No	
 No .csi / .cs scripts in the enabled mods. Install a mod with scripts from the Mods tab.	
 No achievements to show: sign in and start a supported game.	
 No answer from your friend's game.	
@@ -1178,6 +1183,7 @@ Press Enter to continue
 Press Enter, then press the key you want (Esc cancels). On a pad: hold the buttons you want together and let go. The mod's own key then does nothing for this script, and the old key is free for the game. The mod's files are not changed.	
 Press again	
 Press again to delete it	
+Press again to go back to before the mission. What you did since is lost.	
 Press again to load	
 Press again to load the quick save of {0}. What you did since is lost.	
 Press again to sign out.	
@@ -1352,6 +1358,7 @@ Save
 Save a debug capture	
 Save a report if the game stops showing frames for this long.	
 Save as new profile	
+Save before a mission	
 Save profile	
 Save the mods that are on as a new profile...	
 Save the mods that are on into it	
@@ -1368,6 +1375,7 @@ Saves screenshots and game state for a bug report.
 Saves screenshots, the log and device info as one zip.	
 Saves the picture as shown, without this menu, to the screenshots folder.	
 Saves what is on screen (menus and overlays included) as a PNG in screenshots/.	
+Saves when you come near a mission letter on the map. If the mission fails, you can go back and try again. Only the newest is kept.	
 Saves where you stand (or drive) as a new place. It is added to the list just below.	
 Saves where you stand as a new place, listed just below.	
 Saves where you stand, beside your own saves.	
@@ -1751,7 +1759,6 @@ Thrown
 Throws CJ out of the vehicle he is in.	
 Time set: {0}:{1}	
 Time, weather, pedestrians, the free camera, the game's own cheats and the status readout.	
-To try the mission again: menu, Saves, Before the mission.	
 Toast messages	
 Toggle	
 Too many tries. Wait a few minutes and try again.	
@@ -1780,6 +1787,7 @@ Trains / Trams
 Triangle (Y)	
 Triangle: get into a vehicle nearby, get out, and the other "use item" prompts.	
 Trucks / Heavy	
+Try again	
 Try again: Settings > Multiplayer	
 Tuning categories	
 Tuning garage	

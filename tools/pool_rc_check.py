@@ -27,15 +27,6 @@ def game_int(g, address):
     return struct.unpack("<i", bytes.fromhex(g.send("peek 0x%x 4" % address).split()[1]))[0]
 
 
-def until(test, limit):
-    end = time.time() + limit
-    while time.time() < end:
-        if test():
-            return True
-        time.sleep(0.1)
-    return False
-
-
 def pool(a, ok):
     with gamectl.HiddenGame(a.exe, a.iso, a.data, a.port, prefix="pool_check_", save="outside") as g:
         g.boot()
@@ -51,15 +42,15 @@ def pool(a, ok):
         time.sleep(3)
         ok(on_mission() and stage() == BET, "pool: the match stays open after the press that starts it")
         g.send("press Shift 200")
-        ok(until(lambda: stage() == AIM, 15), "pool: bet accepted, aiming")
+        ok(gamectl.until(lambda: stage() == AIM, 15), "pool: bet accepted, aiming")
         time.sleep(1)
         g.send("press Shift 200")
-        ok(until(lambda: stage() == STRIKE, 10), "pool: ready to strike")
+        ok(gamectl.until(lambda: stage() == STRIKE, 10), "pool: ready to strike")
         time.sleep(2)
         g.send("mouse rate 0 1000 500")
         time.sleep(0.6)
         g.send("mouse rate 0 -4000 300")
-        ok(until(lambda: stage() > STRIKE, 8), "pool: the mouse strikes the cue ball")
+        ok(gamectl.until(lambda: stage() > STRIKE, 8), "pool: the mouse strikes the cue ball")
         time.sleep(10)
         ok(on_mission() and game_int(g, MISSION_LOCALS + 4 * QUIT) == 0, "pool: the match goes on after the shot")
     with gamectl.HiddenGame(a.exe, a.iso, a.data, a.port, prefix="pool_check_", save="outside") as g:
@@ -73,7 +64,7 @@ def pool(a, ok):
         g.send("press F 300")
         time.sleep(3)
         g.send("press F 300")
-        ok(until(lambda: game_int(g, SCRIPT_SPACE + ON_MISSION) == 0, 8), "pool: a second press quits from the bet")
+        ok(gamectl.until(lambda: game_int(g, SCRIPT_SPACE + ON_MISSION) == 0, 8), "pool: a second press quits from the bet")
 
 
 def rc(a, ok):
@@ -86,7 +77,7 @@ def rc(a, ok):
             ped = int(g.send("ctx").split()[2], 16)
             ok(game_int(g, ped + DONT_DRAW) & 2, "RC %d: CJ is not drawn while driving" % model)
             g.send("press F 300")
-            ok(until(lambda: g.send("ctx").split()[1] == "foot", 5), "RC %d: the get-out button lets him out" % model)
+            ok(gamectl.until(lambda: g.send("ctx").split()[1] == "foot", 5), "RC %d: the get-out button lets him out" % model)
             time.sleep(10)  # the freeze was reported after 8 s without a game frame
             with open(g.log_path, encoding="utf-8", errors="replace") as f:
                 stopped = "game thread stopped" in f.read()

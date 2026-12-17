@@ -147,13 +147,13 @@
   {
    "id": "readme.platforms:Android (arm64, Vulkan 1.3)",
    "place": "README.md, row \"Android (arm64, Vulkan 1.3)\"",
-   "text_sha": "9ff0d9ec523e",
+   "text_sha": "0736d30cdd5b",
    "status": "works",
    "proof": "reported by a player",
-   "evidence": "the author's Snapdragon 8 Elite Gen 5 phone only (README table: 'only Snapdragon tested'); other chips not tested",
-   "version": "0.1.1",
-   "commit": "d3e22c62b4",
-   "date": "2026-12-12"
+   "evidence": "the author's Snapdragon 8 Elite Gen 5 phone; the row says which chip and nothing about others",
+   "version": "0.1.2",
+   "commit": "db83073d",
+   "date": "2026-12-17"
   },
   {
    "id": "readme.platforms:iPhone and iPad",
@@ -169,24 +169,24 @@
   {
    "id": "readme.platforms:Linux",
    "place": "README.md, row \"Linux\"",
-   "text_sha": "32da2e4c57dd",
+   "text_sha": "7122f7625810",
    "status": "in part",
    "proof": "reported by a player",
-   "evidence": "Ubuntu 26.04 under WSL2 only (README table: 'less tested'); not a real Linux desktop",
-   "version": "0.1.1",
-   "commit": "d3e22c62b4",
-   "date": "2026-12-12"
+   "evidence": "Ubuntu 26.04 under WSL2 and bare containers (tools/appimage_check.py: Arch, Debian 12): builds from the disc, hidden runs, save loads (docs/LINUX.md, internal reports); the author, 2026-12-17: tested automatically",
+   "version": "0.1.2",
+   "commit": "db83073d",
+   "date": "2026-12-17"
   },
   {
    "id": "readme.platforms:Linux on 64-bit ARM",
    "place": "README.md, row \"Linux on 64-bit ARM\"",
-   "text_sha": "cd695fd7719f",
+   "text_sha": "82344266475d",
    "status": "in part",
    "proof": "seen in game",
-   "evidence": "ARM64 AppImage in a Debian 12 ARM64 container on an Apple Silicon Mac, software Vulkan: game built from the disc, hidden run from the outside test save, '[mapsave] SAVE LOADED', CJ on foot, picture looked at (docs/LINUX.md \"ARM64\"); no real ARM64 Linux device",
+   "evidence": "ARM64 AppImage in a Debian 12 ARM64 container on an Apple Silicon Mac, software Vulkan: game built from the disc, hidden run from the outside test save, '[mapsave] SAVE LOADED', picture looked at (docs/LINUX.md \"ARM64\"); the author, 2026-12-17: tested automatically",
    "version": "0.1.2",
-   "commit": "abf1150d15",
-   "date": "2026-12-14"
+   "commit": "db83073d",
+   "date": "2026-12-17"
   }
  ]
 }

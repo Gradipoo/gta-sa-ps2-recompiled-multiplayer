@@ -2180,6 +2180,13 @@ Every 10 minutes	Toutes les 10 minutes
 Every 15 minutes	Toutes les 15 minutes
 Autosave after a mission	Sauvegarder après une mission
 Also saves after each mission you finish.	Sauvegarde aussi après chaque mission réussie.
+Save before a mission	Sauvegarder avant une mission
+Mission failed	Mission échouée
+Go back to before it and try again?	Revenir avant la mission et réessayer ?
+Try again	Réessayer
+No	Non
+Saves when you come near a mission letter on the map. If the mission fails, you can go back and try again. Only the newest is kept.	Sauvegarde quand tu approches d'une lettre de mission sur la carte. Si la mission échoue, tu peux revenir et réessayer. Seule la plus récente est gardée.
+Press again to go back to before the mission. What you did since is lost.	Appuie encore pour revenir avant la mission. Ce que tu as fait depuis est perdu.
 Quick save	Sauvegarde rapide
 Saves where you stand, beside your own saves.	Sauvegarde là où tu es, à côté de tes sauvegardes.
 Quick load	Chargement rapide
@@ -2198,4 +2205,5 @@ No quick save or autosave yet	Pas encore de sauvegarde rapide ou auto
 Your own saves are in the pause menu, as always.	Tes sauvegardes sont dans le menu pause, comme toujours.
 Save where you stand, load a quick save or an autosave, and choose when the game saves by itself.	Sauvegarde là où tu es, charge une sauvegarde rapide ou auto et choisis quand le jeu sauvegarde tout seul.
 Before the mission	Avant la mission
-To try the mission again: menu, Saves, Before the mission.	Pour réessayer la mission : menu, Sauvegardes, Avant la mission.
+Flying: Arrow down goes up, Arrow up goes down.	Vol : flèche bas pour monter, flèche haut pour descendre.
+Helicopter: Arrow up tilts it forward, Arrow down back.	Hélicoptère : flèche haut l'incline en avant, flèche bas en arrière.

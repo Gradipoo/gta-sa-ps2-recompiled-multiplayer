@@ -16,6 +16,7 @@
 // The game keeps running (and drawing) behind the panel; it only stops receiving input while the panel is open.
 #include "ui/settings_menu.h"
 #include "ui/achievement_card.h" // [sa] achievement pop-ups
+#include "ui/ask_card.h"         // [sa] a question over the game
 #include "ui/achievements_page.h"
 #include "ui/multiplayer_page.h" // [sa] the Achievements page (F2's first page opens it)
 #include "ui/saves_page.h"
@@ -1179,6 +1180,7 @@ namespace ui
         gtasa::lua::drawScriptHud(); // [sa] Lua mods: text, boxes and menus a script draws (sa_lua_hud.cpp)
         gtasa::trainer::draw(); // [sa] G2: F5 trainer (own window, own key); a hidden run draws it only when opened
         gtasa::achievements::hostFrame(); // [sa] achievements: idle only while the whole game is halted (one atomic load while off)
+        ui::askcard::draw();    // [sa] a question over the game
         ui::achcard::draw();    // [sa] achievement pop-ups (after the toasts: they keep clear of them); nothing while the list is empty
         {
             platform::second::Scope there(gtasa::screen2::menusThere());

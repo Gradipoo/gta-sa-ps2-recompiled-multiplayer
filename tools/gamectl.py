@@ -237,6 +237,16 @@ class Checks:
         return ok
 
 
+def until(test, limit):
+    """asks test() ten times a second: True once it is true, False after `limit` seconds"""
+    end = time.time() + limit
+    while time.time() < end:
+        if test():
+            return True
+        time.sleep(0.1)
+    return False
+
+
 def hidden_parser(doc, port, keep=False, save=None):
     """An ArgumentParser with the hidden-run options (add_hidden_args) and the tool's docstring as its description; the tool adds its own."""
     import argparse
@@ -451,10 +461,39 @@ class HiddenGame:
                     self.check_area()
                     if self.save_state() == "refused":
                         print("WARNING: the game refused the save and started a new game (see [mapsave] in the run's log)", flush=True)
+                    self.end_hospital_tour()
                     return True
             except (OSError, TimeoutError):
                 pass
             time.sleep(2.0)
+        return False
+
+    def end_hospital_tour(self):
+        """The test save "outside" was made while the script HELP showed the hospital's three hints (3 x 8 s of WAIT). A load goes on with
+        it, and up to 24 s later it gives the controls and the camera back, whatever runs then: a mission's scene that has begun meanwhile
+        loses its camera and never ends. Here its waits are cut short until it is through. True when no tour runs (any more)."""
+        seen, scripts, kinds = 0x006B1FF0 + 0x1DC, 0x0066B508, (b"help\0", b"HELP\0")  # the script's "tour seen" variable (read in MAIN.SCM), kActiveScripts
+        sign = 0x006B1FF0 + 0xA74  # the pickup that starts the tour: 0 until the save's variables are in (a fast computer answers "on foot" before)
+        word = lambda data, at=0: int.from_bytes(data[at:at + 4], "little")  # noqa: E731
+        try:
+            peek = lambda at, n: bytes.fromhex(self.send("peek 0x%x %d" % (at, n), 60.0).split()[1])  # noqa: E731
+            for _ in range(120):
+                if not word(peek(sign, 4)):
+                    time.sleep(0.5)
+                    continue
+                at = word(peek(scripts, 4))
+                while at:
+                    s = peek(at, 0xE0)
+                    if s[8:13] in kinds:
+                        break
+                    at = word(s)
+                # its position (+0x14) in the part that shows the hints, 0x6C90B8 to 0x6C9110 / 0x6C9178 to 0x6C91D0 of this version
+                if word(peek(seen, 4)) or not at or not 0x6C90B8 <= word(s, 0x14) < 0x6C91D0:
+                    return True
+                self.send("poke 0x%x 00000000" % (at + 0xCC), 60.0)  # when it goes on
+                time.sleep(0.1)
+        except (OSError, TimeoutError, ValueError, IndexError):  # a build without these commands
+            pass
         return False
 
     def save_state(self):
@@ -505,7 +544,10 @@ class HiddenGame:
                 return None
             from PIL import Image
             img = Image.open(path).convert("L")
-        except (OSError, TimeoutError, ImportError):
+        except ImportError:
+            print("in_cutscene: Pillow is not installed for this Python, so no cutscene is ever seen to end", file=sys.stderr, flush=True)
+            return None
+        except (OSError, TimeoutError):
             return None
         w, h = img.size
         band = max(1, h // 10)

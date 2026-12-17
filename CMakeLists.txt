@@ -195,6 +195,42 @@ if(EXISTS "${_sa_overlay_registry}")
         list(APPEND SA_SOURCES ${_sa_overlay_sources})
     endif()
 endif()
+# [sa] Second versions of the busiest functions, registers kept in host registers (generated-sa/fast/*.cpp, tools/fast_functions.py)
+# and of the untimed VU1 programs (vu1_fast_*.cpp, tools/vu1_fast.py)
+file(GLOB _sa_fast_sources CONFIGURE_DEPENDS "${SA_GENERATED_ROOT}/fast/fast_*.cpp" "${SA_GENERATED_ROOT}/fast/vu1_fast_*.cpp")
+if(_sa_fast_sources)
+    if(SA_SPLIT)
+        list(APPEND SA_PACK_SOURCES ${_sa_fast_sources})
+    else()
+        list(APPEND SA_SOURCES ${_sa_fast_sources})
+    endif()
+endif()
+
+# [sa] Faster register access and direct calls in the converted code (ps2xRuntime/host_include/runtime/ps2_guest_fast.h): which function
+# runs at each address, from the converted code's own header; the second version (above) where there is one. Not on phones: the game
+# pack's code stays what it is (tools/pack_content.py).
+option(SA_GUEST_FAST "The converted code with its own register access and direct calls (OFF: as the headers have them)" ON)
+set(PS2X_RUNNER_PCH_LAST "" CACHE INTERNAL "")
+if(SA_GUEST_FAST AND SA_BUILD_GAME_RUNNER AND NOT ANDROID AND NOT IOS AND
+   EXISTS "${SA_GENERATED_DIR}/ps2_recompiled_functions.h")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SA_GENERATED_DIR}/ps2_recompiled_functions.h")
+    file(STRINGS "${SA_GENERATED_DIR}/ps2_recompiled_functions.h" _sa_functions REGEX "void [A-Za-z0-9_]+_0x[0-9a-f]+\\(")
+    list(TRANSFORM _sa_functions REPLACE "^.*void ([A-Za-z0-9_]+_0x([0-9a-f]+))[(].*$" "PS2_GUEST_FUNCTION(0x\\2u, \\1)")
+    list(JOIN _sa_functions "\n" _sa_functions)
+    set(_sa_second "")
+    if(_sa_fast_sources AND EXISTS "${SA_GENERATED_ROOT}/fast/fast_table.cpp")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SA_GENERATED_ROOT}/fast/fast_table.cpp")
+        file(STRINGS "${SA_GENERATED_ROOT}/fast/fast_table.cpp" _sa_second REGEX "void fast_[0-9A-F]+\\(")
+        list(TRANSFORM _sa_second REPLACE "^.*void fast_([0-9A-F]+)[(].*$" "PS2_GUEST_SECOND(0x\\1u, fast_\\1)")
+        list(JOIN _sa_second "\n" _sa_second)
+    endif()
+    set(_sa_guest_fast "${CMAKE_BINARY_DIR}/guest_fast/ps2_guest_fast_pch.h")
+    file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/guest_fast/ps2_guest_functions.inc" CONTENT "${_sa_functions}\n${_sa_second}\n" @ONLY)
+    file(CONFIGURE OUTPUT "${_sa_guest_fast}" CONTENT
+         "#pragma once\n#define PS2_GUEST_FUNCTIONS \"${CMAKE_BINARY_DIR}/guest_fast/ps2_guest_functions.inc\"
+#include \"${CMAKE_SOURCE_DIR}/third_party/PS2Recomp/ps2xRuntime/host_include/runtime/ps2_guest_fast.h\"\n" @ONLY)
+    set(PS2X_RUNNER_PCH_LAST "${_sa_guest_fast}" CACHE INTERNAL "")
+endif()
 
 if(SA_SPLIT)
     # libmain.so: no generated code (an empty runner folder); the pack: the EE code, VU1, overlays and its entry point
@@ -402,7 +438,11 @@ if(SA_BUILD_GAME_RUNNER)
                               "SA_PACK_SOURCE=\"${SA_PACK_SOURCE}\"")
             # VU1 and the overlays out of the unity batches, as in the single-library build
             set(_sa_pack_own ${_sa_overlay_sources})
-            list(APPEND _sa_pack_own ${SA_VU1_SOURCES})
+            list(APPEND _sa_pack_own ${SA_VU1_SOURCES} ${_sa_fast_sources})
+            if(_sa_fast_sources)
+                set_property(SOURCE ${_sa_fast_sources} TARGET_DIRECTORY ps2GameLibrary APPEND PROPERTY INCLUDE_DIRECTORIES
+                             "${CMAKE_SOURCE_DIR}/third_party/PS2Recomp/ps2xRuntime/host_include")
+            endif()
             if(_sa_pack_own)
                 set_source_files_properties(${_sa_pack_own} TARGET_DIRECTORY ps2GameLibrary PROPERTIES
                                             SKIP_UNITY_BUILD_INCLUSION ON SKIP_PRECOMPILE_HEADERS ON)
@@ -494,6 +534,13 @@ if(SA_BUILD_GAME_RUNNER)
     # hours). What only our own sources need goes to them alone, here. tools/generated_command_check.py compares the converted code's
     # command with the last release's.
     set(_sa_own "${CMAKE_SOURCE_DIR}/src/main.cpp")
+    if(_sa_fast_sources AND NOT SA_SPLIT)
+        list(APPEND _sa_own ${_sa_fast_sources})
+        if(PS2X_RUNNER_PCH_LAST)
+            set_property(SOURCE ${_sa_fast_sources} TARGET_DIRECTORY ps2EntryRunner APPEND PROPERTY COMPILE_DEFINITIONS
+                         "PS2_GUEST_FAST_HEADER=\"${PS2X_RUNNER_PCH_LAST}\"")
+        endif()
+    endif()
     foreach(_sa_source ${SA_SOURCES})
         string(FIND "${_sa_source}" "${SA_GENERATED_ROOT}/" _sa_at)
         if(NOT _sa_at EQUAL 0)
@@ -574,6 +621,50 @@ if(SA_SANITIZE AND SA_BUILD_GAME_RUNNER AND NOT MSVC AND NOT ANDROID)
     endforeach()
     set_property(SOURCE ${_sa_san_sources} TARGET_DIRECTORY ps2EntryRunner APPEND PROPERTY COMPILE_OPTIONS ${_sa_san_flags})
     target_link_options(ps2EntryRunner PRIVATE -fsanitize=address)
+endif()
+# [sa] the instrumented build (tools/build.py --opt pgo --train) leaves the compiled VU1 programs out: they run on the render worker, each
+# takes minutes to compile with counters, and the training run would crawl
+if(SA_VU1_SOURCES AND SA_BUILD_GAME_RUNNER AND PS2X_PGO STREQUAL "GEN")
+    set_property(SOURCE ${SA_VU1_SOURCES} TARGET_DIRECTORY ps2EntryRunner APPEND PROPERTY COMPILE_OPTIONS -fno-profile-instr-generate)
+endif()
+# [sa] The VU1 programs were half of the whole compile. What the game runs is their fast version (vu1_fast_part*.cpp): the same speed without
+# the passes that take most of the time. The untimed versions (vu1u_*, behind it: SA_UNTIMED_FAST=0) and the exact ones (PS2X_VU1_FAST=0) are
+# only compiled lightly. All of them outside link-time optimisation: one big function each, the linker would do the work again. The rest of
+# the parts (vu1c_*_t, what runs on the VU1) stays as it was. tools/device_pack.py has the same flags for the phone.
+if(SA_VU1_SOURCES AND _sa_fast_sources AND SA_BUILD_GAME_RUNNER AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    set(_sa_vu1_light "-fno-lto" "-fno-unroll-loops")
+    set(_sa_vu1_fast "")
+    # LLVM's own switches come and go with its versions (clang 23 has no -enable-pre): each only where this compiler takes it
+    include(CheckCXXSourceCompiles)
+    foreach(_switch rotation-max-header-size=0 enable-misched=false enable-load-pre=false enable-pre=false)
+        string(MAKE_C_IDENTIFIER "SA_LLVM_${_switch}" _known)
+        set(CMAKE_REQUIRED_FLAGS "-mllvm -${_switch}")
+        set(CMAKE_REQUIRED_QUIET ON)
+        check_cxx_source_compiles("int main() { return 0; }" ${_known})
+        unset(CMAKE_REQUIRED_FLAGS)
+        unset(CMAKE_REQUIRED_QUIET)
+        if(${_known} AND _switch MATCHES "pre=")
+            list(APPEND _sa_vu1_fast -mllvm "-${_switch}")
+        elseif(${_known})
+            list(APPEND _sa_vu1_light -mllvm "-${_switch}")
+        endif()
+    endforeach()
+    set(_sa_vu1_target ps2EntryRunner)
+    if(SA_SPLIT)
+        set(_sa_vu1_target ps2GameLibrary)
+    endif()
+    foreach(_part IN LISTS _sa_vu1_parts)
+        file(STRINGS "${_part}" _sa_timed REGEX "^Vu1CompiledResult vu1c_[a-z0-9_]+_t[(]" LIMIT_COUNT 1)
+        if(NOT _sa_timed)
+            set_property(SOURCE "${_part}" TARGET_DIRECTORY ${_sa_vu1_target} APPEND PROPERTY COMPILE_OPTIONS "-O1" ${_sa_vu1_light})
+        endif()
+    endforeach()
+    foreach(_part IN LISTS _sa_fast_sources)
+        if(_part MATCHES "/vu1_fast_part[0-9]+[.]cpp$")
+            set_property(SOURCE "${_part}" TARGET_DIRECTORY ${_sa_vu1_target} APPEND PROPERTY COMPILE_OPTIONS
+                         "-O2" ${_sa_vu1_light} ${_sa_vu1_fast})
+        endif()
+    endforeach()
 endif()
 # [sa] Linux (libstdc++): ps2_vu1.h names size_t, which <array> alone does not declare, and the generated VU1 parts include it
 # first. The header (its text is the pack interface id) and tools/vu1_recomp.py (a recompile stamp input) stay as released, so

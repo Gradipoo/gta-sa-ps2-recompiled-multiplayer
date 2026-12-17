@@ -230,15 +230,14 @@ namespace ps2x::iop::detail
             host.log(level, text);
         }
 
+        bool interruptTaken(const CpuState &cpu) const
+        {
+            return (cpu.cop0[12] & 3u) == 1u && memory.interruptControl() != 0u && (memory.interruptStatus() & memory.interruptMask()) != 0u;
+        }
+
         bool checkInterrupt(CpuState &cpu)
         {
-            const uint32_t status = cpu.cop0[12];
-            if ((status & 1u) == 0u)
-                return false;
-            if ((status & 0x2u) != 0u)
-                return false;
-            const bool pending = memory.interruptControl() != 0u && (memory.interruptStatus() & memory.interruptMask()) != 0u;
-            if (!pending)
+            if (!interruptTaken(cpu))
                 return false;
             cpu.cop0[13] |= 0x400u;
             cpuCore.raiseException(cpu, 0u, cpu.pc, false);
@@ -415,6 +414,77 @@ namespace ps2x::iop::detail
             return running;
         }
 
+        // [sa] PS2X_IOP_PLAIN: unset / 1 = instructions that only touch registers and RAM run in one go (IopCpuCore::runPlain), up to the
+        // next thing that is due; 0 = one by one, as before; verify = both ways, compared (registers, and what each store left)
+        enum class PlainMode
+        {
+            Off,
+            On,
+            Verify,
+        };
+        const PlainMode plainMode = [] {
+            const char *e = std::getenv("PS2X_IOP_PLAIN");
+            return !e || !*e ? PlainMode::On : *e == '0' ? PlainMode::Off : *e == 'v' ? PlainMode::Verify : PlainMode::On;
+        }();
+
+        // The loop of runCpu looks at what is pending after every instruction: the cycle up to which that finds nothing
+        [[nodiscard]] uint64_t nothingDueBefore() const
+        {
+            uint64_t due = UINT64_MAX;
+            if (!servicingDmaInterrupts)
+                for (const auto &[irq, cycle] : pendingDmaInterrupts)
+                    due = std::min(due, cycle);
+            if (!servicingGuestCallbacks && !pendingGuestCallbacks.empty())
+                due = std::min(due, pendingGuestCallbacks.begin()->first);
+            return due;
+        }
+
+        // Leaves the instruction at which something may be due, and whatever is not plain, to step()
+        void runPlain(CpuState &cpu, uint64_t budget)
+        {
+            if (interruptTaken(cpu))
+                return;
+            const uint64_t due = nothingDueBefore();
+            if (due <= totalCycles + 1u)
+                return;
+            const uint32_t limit = static_cast<uint32_t>(std::min<uint64_t>(std::min(budget, due - totalCycles - 1u), 1u << 20));
+            uint32_t done = 0u;
+            if (plainMode == PlainMode::Verify)
+                done = runPlainBothWays(cpu, limit);
+            else
+                done = cpuCore.runPlain(cpu, limit);
+            totalInstructions += done;
+            totalCycles += done;
+        }
+
+        uint32_t runPlainBothWays(CpuState &cpu, uint32_t limit)
+        {
+            static uint64_t runs = 0, instructions = 0, differ = 0;
+            std::vector<IopCpuCore::OldBytes> stores;
+            CpuState plain = cpu;
+            const uint32_t done = cpuCore.runPlain(plain, limit, &stores);
+            std::vector<uint32_t> left(stores.size());
+            for (size_t i = 0; i < stores.size(); ++i)
+                left[i] = memory.read32(stores[i].address);
+            for (size_t i = stores.size(); i-- > 0;)
+                memory.write32(stores[i].address, stores[i].value);
+            for (uint32_t i = 0; i < done; ++i)
+                (void)cpuCore.executeInstruction(cpu);
+            bool same = cpu.gpr == plain.gpr && cpu.hi == plain.hi && cpu.lo == plain.lo && cpu.pc == plain.pc && cpu.cop0 == plain.cop0 &&
+                        cpu.pendingLoad == plain.pendingLoad && cpu.branchPending == plain.branchPending && cpu.branchTarget == plain.branchTarget &&
+                        cpu.stopped == plain.stopped && cpu.yielded == plain.yielded && cpu.exception == plain.exception &&
+                        (!cpu.pendingLoad || (cpu.pendingLoadReg == plain.pendingLoadReg && cpu.pendingLoadValue == plain.pendingLoadValue));
+            for (size_t i = 0; i < stores.size(); ++i)
+                same = same && memory.read32(stores[i].address) == left[i];
+            if (!same && ++differ <= 10u)
+                std::fprintf(stderr, "[iop] plain run differs: %u instructions up to 0x%08x (0x%08x)\n", done, cpu.pc, plain.pc);
+            instructions += done;
+            if ((++runs & 0x3FFFFu) == 0u)
+                std::fprintf(stderr, "[iop] plain runs: %llu compared, %llu instructions, %llu differ\n", static_cast<unsigned long long>(runs),
+                             static_cast<unsigned long long>(instructions), static_cast<unsigned long long>(differ));
+            return done;
+        }
+
         uint32_t runCpu(CpuState &cpu, uint32_t instructionBudget)
         {
             CpuState *previous = activeCpu;
@@ -422,6 +492,10 @@ namespace ps2x::iop::detail
             const uint64_t start = totalInstructions;
             while (!cpu.stopped && !cpu.yielded && totalInstructions - start < instructionBudget)
             {
+                if (plainMode != PlainMode::Off)
+                    runPlain(cpu, instructionBudget - (totalInstructions - start));
+                if (totalInstructions - start >= instructionBudget)
+                    break;
                 if (!step(cpu))
                     break;
                 if (!servicingDmaInterrupts && !pendingDmaInterrupts.empty())
@@ -694,6 +768,7 @@ namespace ps2x::iop::detail
             ModuleLoadResult result{true, -1, -1};
             const IopImageLoadResult loaded = IopModuleLoader::load(image, memory, moduleCursor);
             moduleCursor = loaded.nextModuleCursor;
+            imports.forgetDecoded(); // [sa]
             if (!loaded)
             {
                 if (loaded.error == IopImageLoadError::InvalidElf)

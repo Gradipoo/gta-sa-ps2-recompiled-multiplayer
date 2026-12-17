@@ -19,7 +19,7 @@ namespace gtasa::trainer
     // Main thread, once per host frame inside the Dear ImGui frame: F5 toggles, draws the window when open.
     void draw();
     // [sa] A toast at the right edge (the same popups the trainer's actions show); the F2 settings menu uses it for its changes.
-    void notify(const std::string &text);
+    void notify(const std::string &text, float seconds = 0.0f);
     // [sa] The trainer menu: opens it at a tab ("mods", "cleo", "player" ...) from the next frame. Any thread.
     bool openTab(const std::string &tab);
     // [sa] Multiplayer: the host has switched the trainer off for everybody. Its actions, its permanent switches (god mode, never wanted, the
@@ -61,6 +61,7 @@ namespace gtasa::trainer
     };
     using GuestStepFn = std::function<GuestStep(uint32_t scratch, uint32_t v0, int stage)>;
     bool guestAvailable();                 // the trainer hook is installed (SA_TRAINER=0 turns it off)
+    uint32_t heldOnMission();              // the address of the script variable ONMISSION while it must stay 1 (a trainer mission is taken back), else 0
     uint8_t *guestRam();                   // guest RAM base, PS2_RAM_SIZE bytes (null when not installed)
     // false: not installed or the queue is full. changesGame: the trainer's own world actions pass true (they lock the achievements
     // session, docs/ACHIEVEMENTS.md); Lua, CLEO, the mod pages and the other host modules post with the default (not wired yet).

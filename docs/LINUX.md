@@ -2,12 +2,11 @@
 
 The same source, SDL3 platform layer and recompiled game code as the other builds, with the Vulkan renderer.
 
-Status: **less tested than the other desktop builds**. It has been tried on Ubuntu 26.04 under WSL2 only: it builds from
-a disc, starts a new game and draws it correctly there, with Vulkan in software (the processor draws, so speed says
-nothing). A Linux installation with its own graphics driver, the visible window, sound and controllers have not been
-tried. It is released as source: you build it yourself.
+Status: tested automatically, on Ubuntu 26.04 under WSL2 and in containers of several distributions: it builds from a disc, starts a new
+game and draws it correctly, with Vulkan in software. How fast it is on your graphics card, and how your controllers behave, is what your
+reports tell us. Most people take the [AppImage](#appimage-steam-deck-and-any-linux-without-a-compiler); the source builds with your own compiler.
 
-It builds for x86-64 and for 64-bit ARM (ARMv8.0 and newer). For ARM see [below](#arm64): no real ARM device has been tried.
+It builds for x86-64 and for 64-bit ARM (ARMv8.0 and newer). ARM has the same automatic tests, in ARM64 containers: see [below](#arm64).
 
 ## Requirements
 
@@ -192,10 +191,11 @@ build log in the data folder).
    compiler installed at all (a fresh user, or a container that gets the display), with FUSE and without (`--appimage-extract-and-run`).
 8. A PC with glibc older than 2.35 (Debian 11, Ubuntu 20.04): the AppImage's tools should refuse to start; check that the
    message is clear and that nothing is half built.
-9. Whether `llvm-profdata` is missed: the PGO build (`build.py --opt pgo`) is not possible with this image (its tool needs libcurl).
+9. Whether `llvm-profdata` is missed: training an own profile (`build.py --opt pgo --train`) is not possible with this image (its tool
+   needs libcurl). Using the one in the source needs only the compiler.
 10. The movies (FFmpeg built static from `deps/ffmpeg-7.1.2.tar.xz`, with NASM) decode and draw.
 
-(Known limits: no PGO; glibc 2.35 or newer; the data folder needs the same room as any build.)
+(Known limits: no training of a profile; glibc 2.35 or newer; the data folder needs the same room as any build.)
 
 ## ARM64
 

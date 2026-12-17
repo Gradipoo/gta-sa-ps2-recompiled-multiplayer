@@ -1081,7 +1081,8 @@ namespace spawn
             const bool narrow = inView(p, site == kSitePedRemove ? 1.0f : 3.5f, 0.0f, d); // the game's own planes
             ++g_validate[site == kSitePedRemove ? 1 : 0][gameAnswer ? 1 : 0][narrow ? 1 : 0];
             static int dbg = 0;
-            if (sa_env::isSet("SA_POPWATCH_DEBUG") && (gameAnswer ? 1 : 0) != (narrow ? 1 : 0) && dbg < 60)
+            static const bool debug = sa_env::isSet("SA_POPWATCH_DEBUG");
+            if (debug && (gameAnswer ? 1 : 0) != (narrow ? 1 : 0) && dbg < 60)
             {
                 ++dbg;
                 float r[3], cx, cy, cz;

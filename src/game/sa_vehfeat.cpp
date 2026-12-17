@@ -19,6 +19,7 @@
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "game/sa_diag.h" // [sa] plugin health (docs/REPORTING.md)
 
+#include "game/sa_paintjobs.h"
 #include "game/sa_trainer.h"
 #include "platform/platform.h"
 #include "runtime/ps2_control.h"
@@ -54,7 +55,7 @@ namespace sa::vehfeat
 
         int64_t nowUs() { return sa_clock::nowNs() / 1000; } // util/clock.h (steady_clock ns, truncated to us as before)
 
-        // ---- guest reads (the processing thread reads while the game runs: words only, values checked) --------------
+        // ---- guest reads (game thread: vehicleFrame) -----------------------------------------------------------------
         const uint8_t *g_ram = nullptr;
         using sa_guest::inRamMasked; // the bound of reads at a & PS2_RAM_MASK: sa_guest.h
         uint32_t ru32(uint32_t a)
@@ -73,7 +74,7 @@ namespace sa::vehfeat
         }
         uint8_t ru8(uint32_t a) { return inRamMasked(a, 1) ? g_ram[a & PS2_RAM_MASK] : 0; }
 
-        // ---- the vehicle pool, once a frame --------------------------------------------------------------------
+        // ---- the vehicle pool, once a chain (vehicleFrame) -----------------------------------------------------
         struct Snap
         {
             uint32_t addr = 0;
@@ -83,11 +84,20 @@ namespace sa::vehfeat
             uint8_t gear = 0, type = 0, flags[8] = {};
             uint32_t driver = 0, lights = 0;
             bool taxi = false;
+            int signal = 0, paintjob = 0; // Ind::mode; paintjobs::indexOf
         };
-        std::vector<Snap> g_snaps;
-        float g_camF[3] = {0, 1, 0}, g_camP[3] = {0, 0, 0};
-        uint32_t g_player = 0;
-        int64_t g_snapUs = 0;
+    }
+    struct Frame
+    {
+        std::vector<Snap> cars;
+        float camF[3] = {0, 1, 0}, camP[3] = {0, 0, 0};
+        uint32_t player = 0;
+        int64_t us = 0;
+        uint64_t number = 0; // which capture
+    };
+    namespace
+    {
+        int64_t g_signalsUs = 0; // game thread: when the turn signals were last looked after
 
         // turn signals: per vehicle (auto for traffic), the player's from the keys / the command
         struct Ind
@@ -105,6 +115,21 @@ namespace sa::vehfeat
 
         // diagnostics
         std::atomic<uint64_t> g_asked{0}, g_matched{0}, g_missed{0}, g_modelRejects{0};
+        // [sa] The proof that a chain's vehicles are those it was drawn from: a car whose matrix in another Frame is the one
+        // it was drawn with, and not in its own chain's (the last kRecent frames are kept for this with SA_VEHFEAT_FRAMECHECK=1). A part
+        // that leans on its own (a bike, the suspension) is off in every frame and is not counted. [offset + kRecent / 2]
+        constexpr int kRecent = 8;
+        constexpr double kExactAxis = 0.002, kExactDepth = 0.02; // of the same frame
+        const std::vector<Snap> kNone;
+        std::mutex g_recentMutex;
+        std::shared_ptr<const Frame> g_recentFrames[kRecent];
+        std::atomic<uint64_t> g_offFrame{0}, g_inexact{0}, g_offBy[kRecent]{};
+        std::atomic<float> g_worstAxis{0.0f}, g_worstDepth{0.0f};
+        bool frameCheck()
+        {
+            static const bool on = sa_env::is1("SA_VEHFEAT_FRAMECHECK");
+            return on;
+        }
         std::mutex g_diagMutex;
         std::string g_lastMatch = "none";
         std::unordered_map<uint32_t, std::pair<int64_t, Car>> g_recent; // `vehfeat cars`: what the drawer got lately
@@ -135,70 +160,20 @@ namespace sa::vehfeat
             }
         }
 
-        void refresh()
+        // turn signals of the cars seen; the player's signal goes off when he leaves the car
+        void stepSignals(const Frame &f, int64_t now)
         {
-            const int64_t now = nowUs();
-            if (now - g_snapUs < 8000)
-                return;
-            g_snapUs = now;
-            g_snaps.clear();
-            for (int i = 0; i < 3; ++i)
-            {
-                g_camF[i] = rf(kCamMatrix + 0x10u + 4u * i);
-                g_camP[i] = rf(kCamMatrix + 0x30u + 4u * i);
-            }
-            g_player = ru32(kPlayerPed);
-            const uint32_t pool = ru32(kVehPoolPtr);
-            if (!inRamMasked(pool, 20))
-                return;
-            const uint32_t objs = ru32(pool), map = ru32(pool + 4);
-            const int32_t size = static_cast<int32_t>(ru32(pool + 8));
-            if (size <= 0 || size > 4096 || !inRamMasked(objs, uint32_t(size) * kVehSize) || !inRamMasked(map, uint32_t(size)))
-                return;
-            for (int32_t i = 0; i < size; ++i)
-            {
-                if (ru8(map + uint32_t(i)) & 0x80u)
-                    continue;
-                const uint32_t v = objs + uint32_t(i) * kVehSize;
-                const uint32_t mat = ru32(v + 0x14u);
-                if (!inRamMasked(mat, 0x40))
-                    continue;
-                Snap s;
-                s.addr = v;
-                s.model = static_cast<int16_t>(ru32(v + 0x20u) >> 16);
-                for (int k = 0; k < 3; ++k)
-                {
-                    s.R[k] = rf(mat + 4u * k);
-                    s.F[k] = rf(mat + 0x10u + 4u * k);
-                    s.U[k] = rf(mat + 0x20u + 4u * k);
-                    s.P[k] = rf(mat + 0x30u + 4u * k);
-                    s.vel[k] = rf(v + 0x44u + 4u * k);
-                }
-                for (int k = 0; k < 8; ++k)
-                    s.flags[k] = ru8(v + kFlags + uint32_t(k));
-                s.driver = ru32(v + kDriver);
-                s.steer = rf(v + kSteer);
-                s.gas = rf(v + kGas);
-                s.brake = rf(v + kBrake);
-                s.gear = ru8(v + kGear);
-                s.type = ru8(v + kType);
-                const bool automobile = s.type <= 4 || s.type == 7 || s.type == 8 || s.type == 11;
-                s.lights = automobile ? ru32(v + kDamageLights) : 0u;
-                s.taxi = automobile && (ru8(v + kAutoFlags) & 1u) != 0;
-                g_snaps.push_back(s);
-            }
             pollKeys();
-            // turn signals of the cars seen; the player's signal goes off when he leaves the car
             bool playerDriving = false;
-            for (const Snap &s : g_snaps)
-                playerDriving |= s.driver && s.driver == g_player;
+            for (const Snap &s : f.cars)
+                playerDriving |= s.driver && s.driver == f.player;
             if (!playerDriving)
                 g_playerMode = 0;
-            for (const Snap &s : g_snaps)
+            for (const Snap &s : f.cars)
             {
                 Ind &in = g_ind[s.addr];
                 in.seen = now;
-                const bool player = s.driver && s.driver == g_player;
+                const bool player = s.driver && s.driver == f.player;
                 const float st = s.steer;
                 if (player)
                 {
@@ -256,15 +231,80 @@ namespace sa::vehfeat
                     it = now - it->second.seen > 5000000 ? g_ind.erase(it) : std::next(it);
         }
 
+        void readVehicles(Frame &out)
+        {
+            for (int i = 0; i < 3; ++i)
+            {
+                out.camF[i] = rf(kCamMatrix + 0x10u + 4u * i);
+                out.camP[i] = rf(kCamMatrix + 0x30u + 4u * i);
+            }
+            out.player = ru32(kPlayerPed);
+            const uint32_t pool = ru32(kVehPoolPtr);
+            if (!inRamMasked(pool, 20))
+                return;
+            const uint32_t objs = ru32(pool), map = ru32(pool + 4);
+            const int32_t size = static_cast<int32_t>(ru32(pool + 8));
+            if (size <= 0 || size > 4096 || !inRamMasked(objs, uint32_t(size) * kVehSize) || !inRamMasked(map, uint32_t(size)))
+                return;
+            for (int32_t i = 0; i < size; ++i)
+            {
+                if (ru8(map + uint32_t(i)) & 0x80u)
+                    continue;
+                const uint32_t v = objs + uint32_t(i) * kVehSize;
+                const uint32_t mat = ru32(v + 0x14u);
+                if (!inRamMasked(mat, 0x40))
+                    continue;
+                Snap s;
+                s.addr = v;
+                s.model = static_cast<int16_t>(ru32(v + 0x20u) >> 16);
+                for (int k = 0; k < 3; ++k)
+                {
+                    s.R[k] = rf(mat + 4u * k);
+                    s.F[k] = rf(mat + 0x10u + 4u * k);
+                    s.U[k] = rf(mat + 0x20u + 4u * k);
+                    s.P[k] = rf(mat + 0x30u + 4u * k);
+                    s.vel[k] = rf(v + 0x44u + 4u * k);
+                }
+                for (int k = 0; k < 8; ++k)
+                    s.flags[k] = ru8(v + kFlags + uint32_t(k));
+                s.driver = ru32(v + kDriver);
+                s.steer = rf(v + kSteer);
+                s.gas = rf(v + kGas);
+                s.brake = rf(v + kBrake);
+                s.gear = ru8(v + kGear);
+                s.type = ru8(v + kType);
+                const bool automobile = s.type <= 4 || s.type == 7 || s.type == 8 || s.type == 11;
+                s.lights = automobile ? ru32(v + kDamageLights) : 0u;
+                s.taxi = automobile && (ru8(v + kAutoFlags) & 1u) != 0;
+                s.paintjob = sa::paintjobs::indexOf(g_ram, v);
+                out.cars.push_back(s);
+            }
+        }
+
+        // the turn signals' state machine (every 8 ms at most), and each car's signal
+        void signals(Frame &out)
+        {
+            const int64_t now = out.us;
+            const bool due = now - g_signalsUs >= 8000;
+            if (due)
+            {
+                g_signalsUs = now;
+                stepSignals(out, now);
+            }
+            for (Snap &s : out.cars)
+                if (const auto it = g_ind.find(s.addr); it != g_ind.end())
+                    s.signal = it->second.mode;
+        }
         float dot3(const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 
-        void fill(const Snap &s, Car &out)
+        void fill(const Frame &f, const Snap &s, Car &out)
         {
-            const int64_t now = nowUs();
+            const int64_t now = f.us; // (one time for all parts of the car)
             out.addr = s.addr;
             out.model = s.model;
             out.steer = s.steer;
-            out.player = s.driver && s.driver == g_player;
+            out.player = s.driver && s.driver == f.player;
+            out.paintjob = s.paintjob;
             const float fwdSpeed = dot3(s.vel, s.F) * 50.0f; // m/s along the car
             const bool handbrake = (s.flags[0] & 0x20u) != 0;
             out.brake = s.brake > 0.1f || (handbrake && s.driver);
@@ -277,10 +317,10 @@ namespace sa::vehfeat
             out.sirenTime = static_cast<float>(double(now % 100000000) / 1e6);
             out.blinkLeft = out.blinkRight = false;
             out.signal = 0;
-            if (auto it = g_ind.find(s.addr); it != g_ind.end() && it->second.mode)
+            if (s.signal)
             {
                 const bool lit = (now % 700000) < 380000;
-                const int m = it->second.mode;
+                const int m = s.signal;
                 out.signal = m;
                 out.blinkLeft = lit && (m == 1 || m == 3);
                 out.blinkRight = lit && (m == 2 || m == 3);
@@ -292,14 +332,63 @@ namespace sa::vehfeat
 
     uint64_t modelRejects() { return g_modelRejects.load(); }
 
-    bool carFor(const uint8_t *ram, const double wrow[4], Car &out, int wantModel)
+    std::shared_ptr<const Frame> vehicleFrame(const uint8_t *ram)
+    {
+        if (!g_master || !ram)
+            return nullptr;
+        g_ram = ram;
+        auto f = std::make_shared<Frame>();
+        f->us = nowUs();
+        readVehicles(*f);
+        signals(*f);
+        static uint64_t number = 0;
+        f->number = ++number;
+        if (frameCheck())
+        {
+            std::lock_guard<std::mutex> lock(g_recentMutex);
+            g_recentFrames[number % kRecent] = f;
+        }
+        return f;
+    }
+
+    namespace
+    {
+        struct MatchError
+        {
+            double axis, depth, at; // at: the vehicle's depth in the frame
+        };
+        MatchError matchError(const Frame &f, const Snap &s, const double a[3], double d)
+        {
+            const float rel[3] = {s.P[0] - f.camP[0], s.P[1] - f.camP[1], s.P[2] - f.camP[2]};
+            const double pd = dot3(f.camF, rel);
+            return {std::fabs(a[0] - dot3(f.camF, s.R)) + std::fabs(a[1] - dot3(f.camF, s.F)) + std::fabs(a[2] - dot3(f.camF, s.U)), std::fabs(d - pd), pd};
+        }
+        void noteInexact(const Frame &own, const Snap &car, const double a[3], double d, double score)
+        {
+            ++g_inexact;
+            int64_t offset = 0;
+            std::lock_guard<std::mutex> lock(g_recentMutex);
+            for (const auto &f : g_recentFrames)
+                for (const Snap &s : f ? f->cars : kNone)
+                    if (s.addr == car.addr)
+                        if (const MatchError e = matchError(*f, s, a, d); e.axis <= kExactAxis && e.depth <= kExactDepth && e.axis * 10.0 + e.depth < score)
+                        {
+                            score = e.axis * 10.0 + e.depth;
+                            offset = int64_t(f->number) - int64_t(own.number);
+                        }
+            if (offset == 0)
+                return;
+            ++g_offFrame;
+            ++g_offBy[std::clamp<int64_t>(offset + kRecent / 2, 0, kRecent - 1)];
+        }
+    }
+
+    bool carFor(const Frame *drawn, const Frame *queued, const double wrow[4], Car &out, int wantModel)
     {
         static const bool modelCheck = sa_env::defaultOn("SA_VEHFEAT_MODELCHECK");
-        if (!g_master || !ram)
+        if (!g_master || (!drawn && !queued))
             return false;
-        g_ram = ram;
         ++g_asked;
-        refresh();
         const double k = std::sqrt(wrow[0] * wrow[0] + wrow[1] * wrow[1] + wrow[2] * wrow[2]);
         if (!(k > 1e-6) || !std::isfinite(wrow[3]))
         {
@@ -308,37 +397,41 @@ namespace sa::vehfeat
         }
         const double a[3] = {wrow[0] / k, wrow[1] / k, wrow[2] / k}, d = wrow[3] / k;
         const Snap *best = nullptr;
+        const Frame *from = nullptr;
         double bestScore = 1e30, bestAxis = 0, bestDepth = 0;
-        for (const Snap &s : g_snaps)
-        {
-            const float rel[3] = {s.P[0] - g_camP[0], s.P[1] - g_camP[1], s.P[2] - g_camP[2]};
-            const double pa[3] = {dot3(g_camF, s.R), dot3(g_camF, s.F), dot3(g_camF, s.U)}, pd = dot3(g_camF, rel);
-            const double axis = std::fabs(a[0] - pa[0]) + std::fabs(a[1] - pa[1]) + std::fabs(a[2] - pa[2]);
-            const double depth = std::fabs(d - pd);
-            const double speed = std::sqrt(dot3(s.vel, s.vel)) * 50.0;
-            if (axis > 0.15 || depth > 2.0 + 0.05 * std::fabs(pd) + 0.1 * speed)
-                continue;
-            if (modelCheck && wantModel >= 0 && s.model != wantModel)
+        for (const Frame *f : {drawn, queued})
+            for (const Snap &s : f ? f->cars : kNone)
             {
-                g_modelRejects.fetch_add(1, std::memory_order_relaxed);
-                continue; // [sa] a vehicle of another model at about the same place
+                const auto [axis, depth, pd] = matchError(*f, s, a, d);
+                const double speed = std::sqrt(dot3(s.vel, s.vel)) * 50.0;
+                if (axis > 0.15 || depth > 2.0 + 0.05 * std::fabs(pd) + 0.1 * speed)
+                    continue;
+                if (modelCheck && wantModel >= 0 && s.model != wantModel)
+                {
+                    g_modelRejects.fetch_add(1, std::memory_order_relaxed);
+                    continue; // [sa] a vehicle of another model at about the same place
+                }
+                const double score = axis * 10.0 + depth;
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    best = &s;
+                    from = f;
+                    bestAxis = axis;
+                    bestDepth = depth;
+                }
             }
-            const double score = axis * 10.0 + depth;
-            if (score < bestScore)
-            {
-                bestScore = score;
-                best = &s;
-                bestAxis = axis;
-                bestDepth = depth;
-            }
-        }
         if (!best)
         {
             ++g_missed;
             return false;
         }
         ++g_matched;
-        fill(*best, out);
+        fill(*from, *best, out);
+        if (frameCheck() && (bestAxis > kExactAxis || bestDepth > kExactDepth))
+            noteInexact(*from, *best, a, d, bestScore);
+        g_worstAxis = std::max(g_worstAxis.load(), float(bestAxis));
+        g_worstDepth = std::max(g_worstDepth.load(), float(bestDepth));
         {
             std::lock_guard<std::mutex> lock(g_diagMutex);
             if (g_recent.size() < 256 || g_recent.count(out.addr))
@@ -405,7 +498,7 @@ namespace sa::vehfeat
             g_master = false;
         gtasa::diag::health::add("vehfeat", "PC car lamps, turn signals, steering wheel (SA_VEHFEAT=0: off)", g_master,
                                  [] { g_master = false; });
-        // vehfeat [status | cars | FEATURE on|off | ind left|right|hazard|off]
+        // vehfeat [status | clear | cars | FEATURE on|off | ind left|right|hazard|off]
         ps2control::addCommand("vehfeat", [](const std::string &args, ps2control::Reply reply) {
             for (int f = 0; f < F_COUNT; ++f)
             {
@@ -415,6 +508,14 @@ namespace sa::vehfeat
                     g_on[f] = args == n + " on";
                     return reply("ok");
                 }
+            }
+            if (args == "clear") // the counters, for a test
+            {
+                g_asked = g_matched = g_missed = g_modelRejects = g_offFrame = g_inexact = 0;
+                for (auto &n : g_offBy)
+                    n = 0;
+                g_worstAxis = g_worstDepth = 0.0f;
+                return reply("ok");
             }
             if (args.rfind("ind ", 0) == 0)
             {
@@ -455,6 +556,11 @@ namespace sa::vehfeat
             std::snprintf(b, sizeof(b), " asked=%llu matched=%llu missed=%llu player_signal=%d", (unsigned long long)g_asked.load(),
                           (unsigned long long)g_matched.load(), (unsigned long long)g_missed.load(), g_playerMode.load());
             out += b;
+            std::snprintf(b, sizeof(b), " off_frame=%llu inexact=%llu worst_axis=%.4f worst_depth=%.3f", (unsigned long long)g_offFrame.load(), (unsigned long long)g_inexact.load(), g_worstAxis.load(), g_worstDepth.load());
+            out += b;
+            for (int i = 0; i < kRecent; ++i)
+                if (g_offBy[i])
+                    out += " by" + std::to_string(i - kRecent / 2) + "=" + std::to_string(g_offBy[i].load());
             {
                 std::lock_guard<std::mutex> lock(g_diagMutex);
                 out += " ;; " + g_lastMatch;

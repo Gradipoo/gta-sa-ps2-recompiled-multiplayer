@@ -618,6 +618,8 @@ add_library(ps2_runtime STATIC
     src/lib/gs/gs_frontend.cpp
     src/lib/gs/gs_cpu_backend.cpp
     src/lib/ps2_iop_host.cpp
+    src/lib/ps2_fast_functions.cpp
+    src/lib/vu/ps2_vu1_fast.cpp
     src/lib/ps2_memory.cpp
     src/lib/ps2_pad.cpp
     src/lib/ps2_rom_device.cpp
@@ -781,9 +783,15 @@ if(PS2X_ENABLE_RUNNER_PCH)
     list(APPEND PS2X_RUNNER_PCH_HEADERS
         "${CMAKE_CURRENT_SOURCE_DIR}/include/ps2_syscalls.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/include/ps2_stubs.h"
+        ${PS2X_RUNNER_PCH_LAST} # [sa] the parent's own header for the generated code (runtime/ps2_guest_fast.h)
     )
 
     target_precompile_headers(ps2EntryRunner PRIVATE ${PS2X_RUNNER_PCH_HEADERS})
+    # [sa] CMake dates the list of precompiled headers as the CMakeLists.txt: Ninja does not see that a header was added to it. A
+    # definition is in the compile command, so the precompiled header is made again when this changes.
+    if(PS2X_RUNNER_PCH_LAST)
+        target_compile_definitions(ps2EntryRunner PRIVATE PS2X_RUNNER_PCH_LAST=1)
+    endif()
 endif()
 
 if(PS2X_DEFAULT_BOOT_ELF_DEFINE)

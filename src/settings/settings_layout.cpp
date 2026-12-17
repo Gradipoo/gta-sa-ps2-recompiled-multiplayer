@@ -187,6 +187,7 @@ namespace settings::layout
             // ---- Gameplay ----
             R("save.auto", "Gameplay", "Saving"),
             R("save.mission", "Gameplay", "Saving"),
+            R("save.before", "Gameplay", "Saving"),
             R("game.traffic_density", "Gameplay", "Population"),
             R("game.ped_density", "Gameplay", "Population"),
             R("game.spawn_distance", "Gameplay", "Population"),

@@ -1,5 +1,8 @@
+#include "runtime/ps2_missing_target.h" // [sa] host_include: setMissingTargetHook
 #include "runtime/ps2_render_worker.h" // [gta-recomp]
+#include "runtime/ps2_frame_input.h"
 #include "runtime/ps2_present.h" // [gta-recomp]
+#include "runtime/ps2_chain_async.h" // [sa] asynchronous chain walk
 #include "runtime/ps2_iop_native.h" // [gta-recomp]
 #include "ps2_runtime.h"
 #include "runtime/gs/gs_gpu.h"
@@ -612,7 +615,7 @@ namespace
     // [sa] ps2PushGameFrameStamp: game thread only
     struct GameStamp
     {
-        int64_t stampNs = 0, startNs = 0;
+        int64_t stampNs = 0, startNs = 0, inputNs = 0; // inputNs: the input snapshot at the frame's start
     };
     GameStamp g_stamps[2];
     int g_stampCount = 0;
@@ -632,12 +635,16 @@ namespace
             ps2_render_worker::runOnGsStage([hw, regs, stamp] {
                 if (stamp.stampNs)
                     hw->setFrameStamp(stamp.stampNs, stamp.startNs);
+                gsHwSetFrameInput(stamp.inputNs);
                 hw->endFrame(regs.v);
             }, true);
         }, true);
     }
 }
 
+// [sa] Main thread: the frame lead came while a frame was still on its way and started nothing. The host frame's start ticks then, as without
+// a lead (before, that host frame had no tick: every second frame lost at a 60 cap). PS2X_LEAD_RETRY=0: as before.
+static bool g_leadDropped = false;
 static uint32_t g_lastFramesTaken = 0; // [gta-recomp] PS2X_HOST_SPIKES (main thread)
 uint32_t ps2LastFramesTaken() { return g_lastFramesTaken; }
 
@@ -672,6 +679,8 @@ void ps2HostTick(bool lead, bool paced)
     // calls), one otherwise - the low-delay case of section 19 unchanged. PS2X_HOST_TICK_BACKLOG=1 / 2: always that many.
     // [sa] The threshold was two host frames: a build between one and two (SA at a 60 cap on a PC) can also keep two on
     // their way at a tick, so ticks were dropped and the game waited for the next one (44-46 fps where it makes 52-57).
+    // [sa] And over 0.6 of a host frame: at a 120 cap a PC builds a frame in 7-8 of the 8.3 ms, so a small delay of any thread left two
+    // on their way: 0.5-13 ticks a second dropped, each a 16.7 ms frame (LS 115 fps, 234 without a cap; now 120 and no such frame).
     static const long forcedBacklog = []
     {
         const char *e = std::getenv("PS2X_HOST_TICK_BACKLOG");
@@ -688,7 +697,7 @@ void ps2HostTick(bool lead, bool paced)
         g_hostPeriodNs.store(periodNs, std::memory_order_relaxed); // [sa] ps2HostFramePeriodNs
     }
     const uint64_t backlog = forcedBacklog ? static_cast<uint64_t>(forcedBacklog)
-                                           : (periodNs > 0 && gsHwFrameBuildNs() > periodNs ? 2u : 1u);
+                                           : (periodNs > 0 && gsHwFrameBuildNs() * 5 > periodNs * 3 ? 2u : 1u);
     // [gta-recomp] PS2X_TICK_LOG=1: every 5 s, the ticks released / dropped for a backlog (lead, frame start) / deferred
     // to the take, and the game frames that waited for one (ps2WaitHostTick) - a pacing quantisation shows as dropped
     // frame-start ticks with game frames waiting
@@ -698,8 +707,10 @@ void ps2HostTick(bool lead, bool paced)
     {
         std::lock_guard<std::mutex> lock(g_tickMutex);
         const uint64_t allowed = lead ? 0u : backlog;
+        g_leadDropped = false;
         if (!releaseTickLocked(allowed))
         {
+            g_leadDropped = lead;
             g_deferredTick = (lead || paced) ? -1 : static_cast<int>(allowed);
             if (tickLog)
                 ++(lead ? droppedLead : paced ? droppedStart : deferred);
@@ -751,6 +762,18 @@ bool ps2WaitHostTick()
     return true;
 }
 
+int ps2HostTickState() // [sa] ps2_chain_async.h
+{
+    static const bool allowed = [] {
+        const char *e = std::getenv("PS2X_HOST_PACED");
+        return !(e && e[0] == '0');
+    }();
+    if (!allowed || !g_hostPaced.load(std::memory_order_relaxed))
+        return -1;
+    std::lock_guard<std::mutex> lock(g_tickMutex);
+    return g_hostTick != g_tickTaken ? 1 : 0;
+}
+
 void ps2SetHostPacedFrames(bool on) { g_hostPaced.store(on, std::memory_order_relaxed); }
 
 void ps2PresentGameFrame()
@@ -775,7 +798,7 @@ void ps2PushGameFrameStamp(int64_t stampNs, int64_t startNs)
         g_stamps[0] = g_stamps[1];
         g_stampCount = 1;
     }
-    g_stamps[g_stampCount++] = {stampNs, startNs};
+    g_stamps[g_stampCount++] = {stampNs, startNs, platform::inputSnapshotNs()};
 }
 
 int64_t ps2LastGameFrameEndNs() { return g_lastGameFrameNs.load(std::memory_order_relaxed); } // [sa jrec]
@@ -1041,6 +1064,8 @@ PS2Runtime::~PS2Runtime()
     try
     {
         requestStop();
+        ps2chain::stopAsyncWalks(); // [sa] it reads guest memory and posts to the scheduler
+        m_iopHost->stopThread(); // [sa]
         m_iopSubsystem.reset();
         m_iopHost.reset();
 #if defined(PLATFORM_VITA)
@@ -1087,6 +1112,7 @@ ps2x::iop::ModuleLoadResult PS2Runtime::loadIopModule(std::string_view path, con
 {
     if (!ps2_iop_native::emulatedIop()) // [gta-recomp] no emulated IOP: the module "loads" and is never run
         return {true, nextNativeModuleId(), 0};
+    const PS2IopHostAdapter::Access access(*m_iopHost); // [sa]
     auto scope = m_iopHost->enterCall(nullptr, m_memory.getRDRAM());
     return m_iopSubsystem->loadModule(path, arguments, argumentSize);
 }
@@ -1095,6 +1121,7 @@ ps2x::iop::ModuleLoadResult PS2Runtime::loadIopModuleBuffer(uint32_t guestAddres
 {
     if (!ps2_iop_native::emulatedIop()) // [gta-recomp]
         return {true, nextNativeModuleId(), 0};
+    const PS2IopHostAdapter::Access access(*m_iopHost); // [sa]
     auto scope = m_iopHost->enterCall(nullptr, m_memory.getRDRAM());
     return m_iopSubsystem->loadModuleBuffer(guestAddress, arguments, argumentSize);
 }
@@ -1107,6 +1134,7 @@ bool PS2Runtime::stopIopModule(int32_t moduleId, int32_t *result)
             *result = 0;
         return true;
     }
+    const PS2IopHostAdapter::Access access(*m_iopHost); // [sa]
     auto scope = m_iopHost->enterCall(nullptr, m_memory.getRDRAM());
     return m_iopSubsystem->stopModule(moduleId, result);
 }
@@ -1120,7 +1148,10 @@ bool PS2Runtime::canBindIopRpc(uint32_t sid) const noexcept
 {
     if (ps2_iop_native::hasServer(sid)) // [gta-recomp] native servers (runtime/ps2_iop_native.h)
         return true;
-    return ps2_iop_native::emulatedIop() && m_iopSubsystem->canBindRpc(sid);
+    if (!ps2_iop_native::emulatedIop())
+        return false;
+    const PS2IopHostAdapter::Access access(*m_iopHost); // [sa]
+    return m_iopSubsystem->canBindRpc(sid);
 }
 
 ps2x::iop::RpcResult PS2Runtime::handleIopRpc(uint8_t *rdram, R5900Context *ctx, ps2x::iop::RpcRequest request)
@@ -1143,6 +1174,7 @@ ps2x::iop::RpcResult PS2Runtime::handleIopRpc(uint8_t *rdram, R5900Context *ctx,
                              request.sid, request.function);
             return {};
         }
+        const PS2IopHostAdapter::Access access(*m_iopHost, true); // [sa]
         auto scope = m_iopHost->enterCall(ctx, rdram);
         request.callToken = scope.token();
         return m_iopSubsystem->handleRpc(request);
@@ -1155,6 +1187,7 @@ ps2x::iop::RpcResult PS2Runtime::handleIopRpc(uint8_t *rdram, R5900Context *ctx,
 
 void PS2Runtime::notifyIopSifTransfer(uint8_t *rdram, const ps2x::iop::SifTransfer &transfer)
 {
+    const PS2IopHostAdapter::Access access(*m_iopHost); // [sa]
     auto scope = m_iopHost->enterCall(nullptr, rdram);
     m_iopSubsystem->onSifTransfer(transfer);
 }
@@ -1170,6 +1203,20 @@ void PS2Runtime::advanceIopEeCycles(uint64_t eeCycles) noexcept
         return;
     uint64_t cycles = m_iopPendingEeCycles;
     m_iopPendingEeCycles = 0u;
+
+    // [sa] The IOP and the SPU2 on their own thread (ps2_iop_host.h): the game thread only says how far it is and takes
+    // in what the IOP sent. PS2X_IOP_THREAD=0: they run here, as before - also with PS2X_IOP_REALTIME=0 / PS2X_IOP_CAP=0
+    // (IOP time from the EE's cycles alone needs the EE's thread) and with a native sound driver's clock.
+    static const bool ownThread = []
+    {
+        const auto off = [](const char *name) { const char *v = std::getenv(name); return v && v[0] == '0'; };
+        return !off("PS2X_IOP_THREAD") && !off("PS2X_IOP_REALTIME") && !off("PS2X_IOP_CAP");
+    }();
+    if (ownThread && ps2_iop_native::emulatedIop() && !ps2_iop_native::hasClock())
+    {
+        m_iopHost->feedThread(*m_iopSubsystem, cycles);
+        return;
+    }
 
     // [gta-recomp] Keep IOP time (and so the SPU2 sample clock) up with the wall clock. On hardware the IOP and SPU2
     // run in real time however slowly the EE game loop goes; here IOP time is derived from accounted EE cycles, so
@@ -1216,41 +1263,65 @@ void PS2Runtime::advanceIopEeCycles(uint64_t eeCycles) noexcept
     if (cap && ps2AudioProducedAheadMs() > 30.0)
         return;
     if (ps2_iop_native::emulatedIop())
-        m_iopSubsystem->runEeCycles(cycles);
+    {
+        const PS2IopHostAdapter::Access access(*m_iopHost); // [sa] free unless a native clock was set after the thread started
+        if (!PS2IopHostAdapter::statsOn())
+            m_iopSubsystem->runEeCycles(cycles);
+        else
+        {
+            const auto t0 = ps2x::hostNow();
+            m_iopSubsystem->runEeCycles(cycles);
+            m_iopHost->noteInlineRun(std::chrono::duration_cast<std::chrono::nanoseconds>(ps2x::hostNow() - t0).count());
+        }
+    }
 }
 
 void PS2Runtime::resetIop()
 {
+    const PS2IopHostAdapter::Access access(*m_iopHost); // [sa]
     m_iopSubsystem->reset();
 }
 
 ps2x::iop::DebugSnapshot PS2Runtime::iopDebugSnapshot() const
 {
-    return m_iopSubsystem->debugSnapshot();
+    if (!m_iopHost->tryAccess(50)) // [sa] any thread; a hang report must not hang on the IOP
+    {
+        ps2x::iop::DebugSnapshot busy;
+        busy.diagnostics.emplace_back("the IOP is busy (no snapshot within 50 ms)");
+        return busy;
+    }
+    ps2x::iop::DebugSnapshot snapshot = m_iopSubsystem->debugSnapshot();
+    m_iopHost->endTryAccess();
+    return snapshot;
 }
 
 uint32_t PS2Runtime::allocateIopMemory(uint32_t size, uint32_t alignment)
 {
+    const PS2IopHostAdapter::Access access(*m_iopHost); // [sa]
     return m_iopSubsystem ? m_iopSubsystem->allocateMemory(size, alignment) : 0u;
 }
 
 bool PS2Runtime::freeIopMemory(uint32_t address)
 {
+    const PS2IopHostAdapter::Access access(*m_iopHost); // [sa]
     return m_iopSubsystem && m_iopSubsystem->freeMemory(address);
 }
 
 bool PS2Runtime::readIopMemory(uint32_t address, void *destination, size_t size) const
 {
+    const PS2IopHostAdapter::Access access(*m_iopHost); // [sa]
     return m_iopSubsystem && m_iopSubsystem->readMemory(address, destination, size);
 }
 
 bool PS2Runtime::writeIopMemory(uint32_t address, const void *source, size_t size)
 {
+    const PS2IopHostAdapter::Access access(*m_iopHost); // [sa]
     return m_iopSubsystem && m_iopSubsystem->writeMemory(address, source, size);
 }
 
 bool PS2Runtime::zeroIopMemory(uint32_t address, size_t size)
 {
+    const PS2IopHostAdapter::Access access(*m_iopHost); // [sa]
     return m_iopSubsystem && m_iopSubsystem->zeroMemory(address, size);
 }
 
@@ -1868,7 +1939,7 @@ bool PS2Runtime::loadELF(const std::string &elfPath)
         return false;
     }
 
-    m_iopSubsystem->reset();
+    resetIop(); // [sa] under the IOP's lock
 
     ps2_game_overrides::applyMatching(*this,
                                       elfPath,
@@ -2023,6 +2094,25 @@ bool PS2Runtime::replaceFunction(uint32_t address, RecompiledFunction func)
     }
     g_ps2RecompiledFunctionTable[slot] = func;
     return true;
+}
+
+// [sa] Another version of the recompiled function at `address` takes its place in the table, also where it can be resumed (the slots up
+// to `end` that hold the same function), as if it had been generated: hooks and ps2OriginalFunction find it. `before`: the version that
+// has to be there (nullptr: whatever is, before the first hook). Returns the version it took the place of, nullptr: nothing changed.
+PS2Runtime::RecompiledFunction ps2SetGeneratedFunction(uint32_t address, uint32_t end, PS2Runtime::RecompiledFunction fn,
+                                                       PS2Runtime::RecompiledFunction before)
+{
+    uint32_t slot = 0u, last = 0u;
+    if (!generatedFunctionTableSlot(address, slot) || !generatedFunctionTableSlot(end - 4u, last))
+        return nullptr;
+    if (!before)
+        before = g_ps2RecompiledFunctionTable[slot];
+    if (!before || g_ps2RecompiledFunctionTable[slot] != before) // under a hook, which calls the version it found
+        return nullptr;
+    for (uint32_t at = slot; at <= last; ++at)
+        if (g_ps2RecompiledFunctionTable[at] == before)
+            g_ps2RecompiledFunctionTable[at] = fn;
+    return before;
 }
 
 PS2Runtime::RecompiledFunction ps2OriginalFunction(uint32_t address)
@@ -2306,6 +2396,35 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
     }
 }
 
+namespace
+{
+    ps2x::MissingTargetHook g_missingTargetHook = nullptr; // [sa] runtime/ps2_missing_target.h
+}
+
+void ps2x::setMissingTargetHook(MissingTargetHook hook)
+{
+    g_missingTargetHook = hook;
+}
+
+// [sa] dispatchGuestBranchSlow: tail calls run in place. PS2X_TAIL_CALLS=0: left to the scheduler, as before. EE thread only.
+namespace
+{
+    const bool g_runTailCalls = []
+    {
+        const char *e = std::getenv("PS2X_TAIL_CALLS");
+        return !(e && e[0] == '0');
+    }();
+    constexpr int kMaxTailDepth = 32;
+    int g_tailDepth = 0;
+    struct TailDepth // undone on every way out (a dispatcher transfer is an exception)
+    {
+        TailDepth() { ++g_tailDepth; }
+        ~TailDepth() { --g_tailDepth; }
+        TailDepth(const TailDepth &) = delete;
+        TailDepth &operator=(const TailDepth &) = delete;
+    };
+}
+
 bool PS2Runtime::dispatchGuestBranchSlow(uint8_t *rdram,
                                      R5900Context *ctx,
                                      uint32_t targetPc,
@@ -2330,7 +2449,21 @@ bool PS2Runtime::dispatchGuestBranchSlow(uint8_t *rdram,
     {
         if (!hasFunction(targetPc))
         {
+            if (g_missingTargetHook && g_missingTargetHook(rdram, ctx, targetPc, sourcePc)) // [sa]
+                return false;
             reportMissingFunction(rdram, ctx, targetPc, sourcePc, kind, debugName);
+        }
+        // [sa] A jump out of the function (a tail call, the `jr` of a call through a member function pointer): run the target here.
+        // It returns to the jumping function's caller by guest address, which is where the generated caller goes on. Leaving it to
+        // the scheduler, as before, unwound every generated caller up to the top and resumed them one by one: ~350 such jumps a
+        // frame cost thousands of scheduler rounds. Deeper than kMaxTailDepth (jumps that chain without returning): as before.
+        else if ((kind == GuestBranchKind::DirectJump || kind == GuestBranchKind::IndirectJump) && g_runTailCalls &&
+                 g_tailDepth < kMaxTailDepth && !isStopRequested())
+        {
+            TailDepth depth;
+            ctx->pc = targetPc;
+            lookupFunction(targetPc)(rdram, ctx, this);
+            return false; // the pc says where the guest is: at the caller, or wherever a checkpoint stopped it
         }
 
         ctx->pc = targetPc;
@@ -2339,6 +2472,8 @@ bool PS2Runtime::dispatchGuestBranchSlow(uint8_t *rdram,
 
     if (!hasFunction(targetPc))
     {
+        if (g_missingTargetHook && g_missingTargetHook(rdram, ctx, targetPc, sourcePc)) // [sa]
+            return false;
         reportMissingFunction(rdram, ctx, targetPc, sourcePc, kind, debugName);
 
         const MissingFunctionPolicy policy = missingFunctionPolicy();
@@ -3318,6 +3453,21 @@ void PS2Runtime::storeSlow32(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, 
             m_memory.postIORegisterStore(vaddr & 0x1FFFFFFFu, value);
             return;
         }
+    // [sa] a VIF1 kick of the game's own DMA queue may be walked beside the game (ps2_chain_async.h addAsyncKickPc)
+    struct Deferrable
+    {
+        bool on;
+        explicit Deferrable(bool o) : on(o)
+        {
+            if (on)
+                ps2chain::setKickDeferrable(true);
+        }
+        ~Deferrable()
+        {
+            if (on)
+                ps2chain::setKickDeferrable(false);
+        }
+    } deferrable((vaddr & 0x1FFFFFFFu) == 0x10009000u && ps2chain::asyncKickPc(ctx->pc));
     try
     {
         m_memory.write32(vaddr, value);
@@ -3683,7 +3833,11 @@ void PS2Runtime::run()
         platform::pumpEvents(); // [gta-recomp]
         // [gta-recomp] host-paced game frames start on fresh input (ps2_present.h): here, unless the frame lead started
         // this one already, early enough to be ready now (below)
-        if (!platform::frameLeadRan())
+        static const bool leadRetry = [] {
+            const char *e = std::getenv("PS2X_LEAD_RETRY");
+            return !(e && e[0] == '0');
+        }();
+        if (!platform::frameLeadRan() || (leadRetry && g_leadDropped))
             ps2HostTick(false, platform::frameSlept());
         spikeT[0] = SpikeClock::now();
         present::beginFrame();
@@ -4011,6 +4165,7 @@ void PS2Runtime::run()
     {
         gameThread.join();
     }
+    m_iopHost->stopThread(); // [sa] nobody feeds it any more
     ps2_render_worker::shutdown(); // [gta-recomp] what the game posted runs, then the worker ends
 
     if (m_debugUiInitialized && m_debugUiShutdownCallback)

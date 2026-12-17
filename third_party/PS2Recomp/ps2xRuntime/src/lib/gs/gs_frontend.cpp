@@ -4,6 +4,8 @@
 #include "runtime/gs/gs_cpu_backend.h"
 #include "runtime/gs/gs_hw.h"            // [gta-recomp] the upload source handed to the GS stage
 #include "runtime/ps2_render_worker.h"   // [gta-recomp] the GS stage
+#include "runtime/ps2_control.h"         // [sa] path1packed
+#include "util/env.h"
 #include "ps2_log.h"
 #include "runtime/ps2_memory.h"
 #include <atomic>
@@ -273,8 +275,9 @@ namespace
             break;
         case kGsNative:
         {
-            GSNativeDraw draw;
-            std::memcpy(&draw, payload, sizeof(draw));
+            // [sa] read where it is: the record is this thread's until the handler returns, and rows of 64 bytes
+            static_assert(alignof(GSNativeDraw) <= 64u);
+            GSNativeDraw &draw = *reinterpret_cast<GSNativeDraw *>(const_cast<uint8_t *>(payload));
             draw.vertices = c.a ? payload + sizeof(GSNativeDraw) : nullptr;
             gs.submitNative(c.b, draw);
             break;
@@ -919,6 +922,34 @@ namespace
     thread_local uint32_t t_frontPacketBytes = 0;
 }
 
+// [sa] PS2X_HW_PATH1_PACKED=0, or `path1packed 0` while running: PATH1's packets through the front end, as before
+static std::atomic<bool> &path1Packed()
+{
+    static std::atomic<bool> on{[] {
+        ps2control::addCommand("path1packed", [](const std::string &args, ps2control::Reply reply) {
+            if (!args.empty())
+                path1Packed().store(args[0] != '0');
+            reply(path1Packed().load() ? "ok 1" : "ok 0");
+        });
+        return sa_env::defaultOn("PS2X_HW_PATH1_PACKED");
+    }()};
+    return on;
+}
+
+// [sa] A PACKED tag of RGBAQ (1), ST (2) and XYZF2 (4) only, in any order, that draws
+static bool packedVertexRegs(uint64_t regs, uint32_t nreg)
+{
+    bool vertex = false;
+    for (uint32_t r = 0; r < nreg; ++r)
+    {
+        const uint32_t reg = static_cast<uint32_t>(regs >> (r * 4u)) & 0xFu;
+        if (reg != 1u && reg != 2u && reg != 4u)
+            return false;
+        vertex = vertex || reg == 4u;
+    }
+    return vertex;
+}
+
 void GS::processGIFPacket(const uint8_t *data, uint32_t sizeBytes)
 {
     if (ps2_render_worker::gsStage() && data && sizeBytes >= 16u && toGsStage(kGsGif, data, sizeBytes, 0u, 0u)) // [gta-recomp]
@@ -999,6 +1030,18 @@ void GS::processGIFPacket(const uint8_t *data, uint32_t sizeBytes)
         uint8_t regs[16];
         for (uint32_t i = 0; i < nreg; ++i)
             regs[i] = static_cast<uint8_t>((tagHi >> (i * 4)) & 0xF);
+
+        // [sa] The VU1 programs' 3D packets (PATH1: vertices under a tag with its PRIM), recorded a whole tag at a time like
+        // PATH2's: per triangle the front end copied the GS state and built the draw state again, most of the GS stage's
+        // time in front of grass (docs/PERFORMANCE.md "VU1 packets recorded whole"). Cars and peds send ST / RGBAQ / XYZF2 per
+        // vertex; the grass, the text and the MatFX program several vertices per loop, with the colour once (packedVertexRegs)
+        if (flg == GIF_FMT_PACKED && pre && (g_currentGifPath & 3u) == 1u && path1Packed().load(std::memory_order_relaxed) &&
+            (nreg == 3u || packedVertexRegs(tagHi, nreg)) && offset + nloop * nreg * 16u <= sizeBytes &&
+            submitPackedKick(data + offset - 16u, 16u + nloop * nreg * 16u))
+        {
+            offset += nloop * nreg * 16u;
+            continue;
+        }
 
         if (flg == GIF_FMT_PACKED)
         {
@@ -1201,6 +1244,58 @@ bool GS::submitPackedKick(const uint8_t *data, uint32_t sizeBytes) // [gta-recom
             vx.fog = xyz2 ? m_curFog : static_cast<uint8_t>((xHi >> 36) & 0xFF);
             kicks[i] = ((xHi >> 47) & 1u) ? 0u : 1u;
         }
+    }
+    // [sa] the same registers in another order or number (the grass: ST, RGBAQ, XYZF2, then ST, XYZF2 three times; the text: one
+    // colour for six vertices): each vertex takes the values as they stand, as writeRegisterPacked does it
+    else if (flg == GIF_FMT_PACKED && pre && nreg != 0u && packedVertexRegs(tagHi, nreg) && sizeBytes == 16u + nloop * nreg * 16u &&
+             isTriangles((tagLo >> 47) & 0x7FFu))
+    {
+        prim = (tagLo >> 47) & 0x7FFu;
+        const uint8_t *p = data + 16u;
+        for (uint32_t i = 0; i < nloop; ++i)
+            for (uint32_t k = 0; k < nreg; ++k, p += 16)
+            {
+                const uint64_t lo = loadLE64(p), hi = loadLE64(p + 8);
+                switch ((tagHi >> (k * 4u)) & 0xFu)
+                {
+                case 1u:
+                    r = static_cast<uint8_t>(lo & 0xFF);
+                    g = static_cast<uint8_t>((lo >> 32) & 0xFF);
+                    b = static_cast<uint8_t>(hi & 0xFF);
+                    a = static_cast<uint8_t>((hi >> 32) & 0xFF);
+                    break;
+                case 2u:
+                {
+                    const uint32_t sBits = static_cast<uint32_t>(lo), tBits = static_cast<uint32_t>(lo >> 32), qBits = static_cast<uint32_t>(hi);
+                    std::memcpy(&s, &sBits, 4);
+                    std::memcpy(&t, &tBits, 4);
+                    std::memcpy(&q, &qBits, 4);
+                    if (q == 0.0f)
+                        q = 1.0f;
+                    break;
+                }
+                default:
+                {
+                    GSVertex vx{};
+                    vx.x = static_cast<float>(static_cast<uint16_t>(lo & 0xFFFF)) / 16.0f;
+                    vx.y = static_cast<float>(static_cast<uint16_t>((lo >> 32) & 0xFFFF)) / 16.0f;
+                    vx.z = static_cast<float>(static_cast<uint32_t>((hi >> 4) & 0xFFFFFF));
+                    vx.r = r;
+                    vx.g = g;
+                    vx.b = b;
+                    vx.a = a;
+                    vx.q = q;
+                    vx.s = s;
+                    vx.t = t;
+                    vx.u = u;
+                    vx.v = v;
+                    vx.fog = static_cast<uint8_t>((hi >> 36) & 0xFF);
+                    vertices.push_back(vx);
+                    kicks.push_back(((hi >> 47) & 1u) ? 0u : 1u);
+                    break;
+                }
+                }
+            }
     }
     // A+D: PRIM, then vertices as register writes - RGBAQ / ST / UV, then XYZ2 (kick) or XYZ3 (no kick); the game's own
     // full-screen effect strips (PATH2). Any other register: the front end takes the packet. FULLY_NATIVE.md 5e

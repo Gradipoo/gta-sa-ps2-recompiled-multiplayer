@@ -25,6 +25,10 @@ namespace sa::moddraw
     void registerFormats();
     // after gtasa::mods::install: loads the PC models the mods folder holds and, when there are any, installs the chain hooks
     void install(PS2Runtime &runtime);
+    // game thread: the game has drawn a frame and is about to move on (CTimer::Update)
+    void frameDrawn();
+    // game thread: a chain entered the game's DMA queue (its first tag). What the drawer needs to know of the game is noted now
+    void chainQueued(unsigned int firstTag);
     // the processing thread, at every MSCAL the HLE hooks see: draws an atomic still waiting for its last mesh
     void flushPending();
     // any thread: a PC car model (by the game's model key) that is loaded and has rear lamps of its own; the game's rear

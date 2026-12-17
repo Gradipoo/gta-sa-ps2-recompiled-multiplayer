@@ -1,9 +1,12 @@
 // [sa] See sa_glyphs.h.
 #include "game/sa_glyphs.h"
+#include "util/clock.h" // sa_clock::nowMs
 #include "util/str.h" // sa_util string helpers (trimChars, splitVerb)
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
 #include "game/sa_controls.h"
+#include "game/sa_trainer.h" // notify
+#include "ui/gametext.h" // tr
 #include "platform/input_router.h" // the touch controls' share of the pad (frame)
 #include "platform/platform.h"
 #include "platform/touch/touch.h"   // the on-screen controls (Device::Touch: pressCount, touchPrimary)
@@ -53,6 +56,7 @@ namespace gtasa::glyphs
         std::atomic<bool> g_simPad{false}; // glyphs sim pad: one frame of "a gamepad button" (tests; hidden runs have no pad)
         std::atomic<int> g_last{static_cast<int>(Device::Keyboard)};         // Auto: the device used last
         std::atomic<uint64_t> g_rewritten{0}, g_seen{0};                     // `glyphs` statistics
+        std::atomic<int64_t> g_climbSaid{-1}; // ms, the last time the game's throttle help named the pitch keys too (rewrite, flyHint)
         uint32_t g_ring = 0;                                                 // guest address of the slots (game thread)
         uint32_t g_next = 0;
         bool g_ringFailed = false;
@@ -158,8 +162,8 @@ namespace gtasa::glyphs
             case Button::L3: return bound("horn");
             case Button::R3: return bound("submission");
             case Button::Select: return bound("camera");
-            case Button::Up: return ctx == Context::Aircraft ? platform::KEY_WHEEL_UP : platform::KEY_UP; // the arrows pitch
-            case Button::Down: return ctx == Context::Aircraft ? platform::KEY_WHEEL_DOWN : platform::KEY_DOWN;
+            case Button::Up: return ctx == Context::Aircraft || ctx == Context::Bike ? platform::KEY_WHEEL_UP : platform::KEY_UP; // the arrows pitch
+            case Button::Down: return ctx == Context::Aircraft || ctx == Context::Bike ? platform::KEY_WHEEL_DOWN : platform::KEY_DOWN;
             default: return 0;
             }
         }
@@ -205,9 +209,18 @@ namespace gtasa::glyphs
 
         bool isDpad(Button b) { return b == Button::Up || b == Button::Down || b == Button::Left || b == Button::Right; }
 
+        // In the air, on a bike and in a car the left stick's up and down are the arrow keys (sa_controls.cpp, arrowsTilt).
+        bool tiltsWithArrows()
+        {
+            const controls::Context c = controls::context();
+            return c == controls::Context::Aircraft || c == controls::Context::Bike || c == controls::Context::Car;
+        }
+
         // The keyboard's words for the sticks: the movement keys, the mouse.
         std::string moveKeys()
         {
+            if (!controls::legacyKeymap() && tiltsWithArrows() && bound("left") && bound("right")) // W / S is the throttle
+                return std::string("arrow Up/Down and ") + platform::keyName(bound("left")) + "/" + platform::keyName(bound("right")) + " keys";
             std::string s;
             for (const char *a : {"forward", "left", "back", "right"})
             {
@@ -230,6 +243,44 @@ namespace gtasa::glyphs
                 any = true;
             }
             return any;
+        }
+
+        // [sa] The lessons of the schools say where to push the left stick ("pull back on the left analog stick to lift the nose"). With the
+        // keys' names alone that read "pull back on the W/A/S/D keys", and S is the brake: each direction becomes its own key.
+        void nameStickDirections(std::string &s)
+        {
+            if (controls::legacyKeymap() || s.find("analog stick") == std::string::npos)
+                return;
+            const bool arrows = tiltsWithArrows();
+            auto key = [](const char *action) { const int k = bound(action); return k ? "(" + std::string(platform::keyName(k)) + ")" : std::string(); };
+            const std::string back = arrows ? "(Arrow down)" : key("back"), ahead = arrows ? "(Arrow up)" : key("forward"), left = key("left"), right = key("right");
+            if (back.empty() || ahead.empty() || left.empty() || right.empty())
+                return;
+            struct Phrase
+            {
+                const char *said; // the first letter is also tried as a capital
+                std::string key;
+            };
+            const Phrase phrases[] = {
+                {"hold the left analog stick diagonally down and left", "hold " + back + " and " + left},
+                {"hold the left analog stick diagonally down and right", "hold " + back + " and " + right},
+                {"hold the left analog stick diagonally up and either left or right", "hold " + ahead + " and " + left + " or " + right},
+                {"pull back quickly and hold the left analog stick", "quickly press and hold " + back},
+                {"pull back on the left analog stick", "hold " + back},
+                {"push and hold the left analog stick directly left", "hold " + left},
+                {"push the left analog stick directly left quickly and hold", "quickly press and hold " + left},
+                {"push and hold the left analog stick forward", "hold " + ahead},
+                {"push the left analog stick forward", "hold " + ahead},
+                {"push forward on the left analog stick", "hold " + ahead},
+            };
+            for (const Phrase &p : phrases)
+            {
+                std::string said = p.said, to = p.key;
+                replacePhrase(s, said.c_str(), to);
+                said[0] = static_cast<char>(said[0] - 'a' + 'A');
+                to[0] = static_cast<char>(to[0] - 'a' + 'A');
+                replacePhrase(s, said.c_str(), to);
+            }
         }
 
         // Quick test (game thread, every font call): any token the rewrite would change.
@@ -299,15 +350,16 @@ namespace gtasa::glyphs
 
         // A prompt that is one button and nothing else ("~X~": the lesson screens of the driving, flying, bike and boat schools) stands
         // in a gap as wide as the symbol, and its word is a text of its own right of it. A key's name is drawn smaller there, and the
-        // word moves right by what the name takes more. The word can be drawn before the button, so the gap is the one of a frame ago.
+        // word moves right by what the name takes more. The word can be drawn before the button, so the gap is the one of a frame ago:
+        // by the clock, since the host's frames run ahead of the game's without a frame cap (the word then stood on the name).
         struct Gap
         {
             float x = 0.0f, y = 0.0f, shift = 0.0f;
-            uint64_t frame = 0;
+            int64_t ms = 0; // when it was drawn
         };
         Gap g_gaps[4];
         uint32_t g_nextGap = 0;
-        std::atomic<uint64_t> g_frame{4};
+        constexpr int64_t kGapMs = 250;
         constexpr float kGapWidth = 48.0f, kGapLine = 6.0f, kGapScale = 0.5f; // in the script's 640 x 448 screen
 
         bool loneButton(const uint8_t *rdram, uint32_t ptr, Button &b)
@@ -325,11 +377,11 @@ namespace gtasa::glyphs
             Button b;
             if (!g_on.load(std::memory_order_relaxed) || d == Device::PlayStation || d == Device::Touch)
                 return g_origPrint(rdram, ctx, runtime);
-            const uint64_t now = g_frame.load(std::memory_order_relaxed);
+            const int64_t now = sa_clock::nowMs();
             if (!loneButton(rdram, GPR_U32(ctx, 4), b) || name(b, d).empty())
             {
                 for (const Gap &g : g_gaps)
-                    if (g.frame + 3 >= now && ctx->f[12] > g.x && ctx->f[12] < g.x + kGapWidth && std::fabs(ctx->f[13] - g.y) < kGapLine)
+                    if (g.ms && now - g.ms <= kGapMs && ctx->f[12] > g.x && ctx->f[12] < g.x + kGapWidth && std::fabs(ctx->f[13] - g.y) < kGapLine)
                     {
                         ctx->f[12] += g.shift;
                         break;
@@ -430,11 +482,21 @@ namespace gtasa::glyphs
         }
         if (d == Device::Keyboard)
         {
+            nameStickDirections(out);
             const std::string move = moveKeys();
             replacePhrase(out, "left analog stick", move);
             replacePhrase(out, "Left analog stick", move);
             replacePhrase(out, "right analog stick", "mouse");
             replacePhrase(out, "Right analog stick", "Mouse");
+            // [sa] "Supply Lines" explains throttle, rudder and guns, never how to climb: its throttle help (the only one that names
+            // Cross and Square to who flies a toy plane) says it too. English like the keys above: the game's font has no other letters for sure
+            bool heli = false, remote = false;
+            if (text.find("~x~") != std::string::npos && text.find("~q~") != std::string::npos && !controls::legacyKeymap() &&
+                controls::flying(heli, remote) && remote && !heli)
+            {
+                out += " Press (Arrow down) to climb, (Arrow up) to dive.";
+                g_climbSaid.store(sa_clock::nowMs());
+            }
         }
         return out;
     }
@@ -449,9 +511,45 @@ namespace gtasa::glyphs
             SetAuto, "SA_PROMPTS");
     }
 
+    // [sa] The arrow keys are not what a keyboard player tries first to climb, and the game seldom says it. "Supply Lines" explains the
+    // throttle, the rudder and the guns only: rewrite() adds it to that help. Every other toy plane a mission hands over ("Beefy Baron"
+    // has no help at all) gets it as a message at the right edge for eight seconds, and so do the first plane and the first helicopter
+    // of a start, in the first three starts with one (sa.ini's state). "New Model Army" explains its helicopter itself. A hidden run
+    // only with SA_FLY_HINT=1.
+    static void flyHint()
+    {
+        static uint32_t last = 0; // the aircraft of the last frame
+        static int64_t since = 0;
+        static bool toldIt = false, told[2] = {}; // this aircraft; plane, helicopter
+        bool heli = false, remote = false;
+        const uint32_t veh = controls::flying(heli, remote);
+        const int64_t now = sa_clock::nowMs();
+        if (veh != last)
+            toldIt = false;
+        if (!veh || veh != last || active() != Device::Keyboard || controls::legacyKeymap() || controls::heldByScene() || ps2control::gameInputBlocked())
+        {
+            last = veh;
+            since = now;
+            return;
+        }
+        const int64_t kSettleMs = remote ? 5000 : 1500; // remote: the mission's own help comes first
+        constexpr float kSeconds = 8.0f;
+        if (now - since < kSettleMs || toldIt || (remote && g_climbSaid.load() >= since) || (remote ? heli : told[heli]))
+            return;
+        const bool forced = sa_env::is1("SA_FLY_HINT");
+        const char *const state = heli ? "controls.fly_hint_heli" : "controls.fly_hint";
+        const int seen = std::atoi(settings::state(state).c_str());
+        toldIt = told[heli] = true;
+        if (!forced && (ps2control::hiddenMode() || (!remote && seen >= 3)))
+            return;
+        trainer::notify(heli ? ui::gametext::tr("Helicopter: Arrow up tilts it forward, Arrow down back.") : ui::gametext::tr("Flying: Arrow down goes up, Arrow up goes down."), kSeconds);
+        if (!forced && seen < 3)
+            settings::setState({{state, std::to_string(seen + 1)}});
+    }
+
     void frame()
     {
-        g_frame.fetch_add(1, std::memory_order_relaxed);
+        flyHint();
         const float mouse = platform::takeRealMouseActivity(); // every frame: drains what this frame's events added
         // A controller plugged in (or taken out) and a touch screen with no press yet are a device change too: the
         // prompts must not wait for the first button press to stop naming keys. The count is real controllers only

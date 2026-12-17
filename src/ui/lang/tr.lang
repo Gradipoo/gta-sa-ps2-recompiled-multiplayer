@@ -2180,6 +2180,13 @@ Every 10 minutes	10 dakikada bir
 Every 15 minutes	15 dakikada bir
 Autosave after a mission	Görevden sonra kaydet
 Also saves after each mission you finish.	Bitirdiğin her görevden sonra da kaydeder.
+Save before a mission	Görevden önce kaydet
+Mission failed	Görev başarısız
+Go back to before it and try again?	Görevden önceye dönüp tekrar deneyelim mi?
+Try again	Tekrar dene
+No	Hayır
+Saves when you come near a mission letter on the map. If the mission fails, you can go back and try again. Only the newest is kept.	Haritadaki bir görev harfine yaklaştığında kaydeder. Görev başarısız olursa geri dönüp tekrar deneyebilirsin. Yalnızca en yenisi saklanır.
+Press again to go back to before the mission. What you did since is lost.	Görevden önceye dönmek için tekrar bas. O zamandan beri yaptıkların kaybolur.
 Quick save	Hızlı kayıt
 Saves where you stand, beside your own saves.	Bulunduğun yerde, kendi kayıtlarının yanına kaydeder.
 Quick load	Hızlı yükle
@@ -2198,4 +2205,5 @@ No quick save or autosave yet	Henüz hızlı veya otomatik kayıt yok
 Your own saves are in the pause menu, as always.	Kendi kayıtların her zamanki gibi duraklatma menüsünde.
 Save where you stand, load a quick save or an autosave, and choose when the game saves by itself.	Bulunduğun yerde kaydet, hızlı veya otomatik bir kaydı yükle ve oyunun ne zaman kendiliğinden kaydedeceğini seç.
 Before the mission	Görevden önce
-To try the mission again: menu, Saves, Before the mission.	Görevi tekrar denemek için: menü, Kayıtlar, Görevden önce.
+Flying: Arrow down goes up, Arrow up goes down.	Uçuş: Aşağı ok yükseltir, yukarı ok alçaltır.
+Helicopter: Arrow up tilts it forward, Arrow down back.	Helikopter: Yukarı ok öne, aşağı ok geriye yatırır.
