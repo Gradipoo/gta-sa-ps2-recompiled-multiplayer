@@ -39,7 +39,7 @@ taskpolicy -b python3 tools/build.py      # incremental; writes build/sa
 ```
 
 A fresh worktree has no `build/` and no `build/sa.ini`. Either build there, or reuse a binary built from the same commit
-in another worktree with `MP_EXE=<other worktree>/build/sa`, and point at the disc image with
+in another worktree with `MP_EXE=<other worktree>/build/sa` (add `MP_EXE_ALLOW_FOREIGN=1`: an `MP_EXE` outside the checkout the harness runs from is refused otherwise), and point at the disc image with
 `SA_ISO="$(sed -n 's/^iso=//p' <other worktree>/build/sa.ini)"` (never write that path into the repo). Each client gets a
 fresh data dir under its run folder, so there is no save or seed state to prepare.
 

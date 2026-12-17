@@ -15,7 +15,7 @@ SA_ISO, or iso= in REPO/build/sa.ini (or REPO/sa.ini). No disc path is stored he
     python3 tools/mp/deadstate.py                # screenshots of the host while the joiner is dead
     python3 tools/mp/ovlcheck.py                 # overlay residency around look rebuilds
 
-Overrides: --repo / MP_REPO (another checkout), MP_EXE or FAR_EXE (another binary), MP_RUNS (output folder),
+Overrides: --repo / MP_REPO (another checkout), MP_EXE or FAR_EXE (another binary; an MP_EXE outside this checkout is refused unless MP_EXE_ALLOW_FOREIGN=1), MP_RUNS (output folder),
 MP_PORT_OFFSET (added to every port below). Exit codes: 0 pass, 1 assertion failure, 2 harness error.
 
 ## What each check catches
