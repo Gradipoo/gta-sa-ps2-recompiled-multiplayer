@@ -314,7 +314,7 @@ def main():
                 if delay > 0:
                     time.sleep(delay)
                 g.send("key %s down" % key)
-                time.sleep(0.3)
+                time.sleep(0.45)  # a frame can be 250 ms on a slow computer: held long enough for one to see it
                 g.send("key %s up" % key)
             for r in range(3):
                 hold_at(games[0], r * 4 + 0)

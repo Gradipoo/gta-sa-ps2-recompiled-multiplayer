@@ -530,6 +530,7 @@ namespace gtasa::wingman
             // this game's judging (the wingman's calls / the star's answers)
             bool judged[kRounds] = {};
             int64_t pressAt[kRounds] = {};
+            int pressSlackMs[kRounds] = {}; // how long the frame before the press was: the stick moved somewhere in it
             uint8_t pressDir[kRounds] = {};
             // the owner's
             bool roundSent[kRounds] = {}, resultSent = false, bonusChecked = false;
@@ -1223,6 +1224,7 @@ namespace gtasa::wingman
         int g_lastStick = dNone;
 
         // this game's CJ's press for its part (wingman: calls; star: answers): the first new stick direction near the beat
+        int g_frameGapMs = 0; // the time since the frame before this one (at most 250 ms: a hitch is no excuse)
         void judge(Combo &c, int64_t now, int stick, bool stickNew)
         {
             const bool wing = c.wingman == g_snap.myId;
@@ -1258,11 +1260,14 @@ namespace gtasa::wingman
                     continue;
                 }
                 if (test == -1 && stickNew && stick != dNone && now <= t + kPressToMs && !c.pressDir[r])
-                    c.pressDir[r] = (uint8_t)stick, c.pressAt[r] = now;
+                    c.pressDir[r] = (uint8_t)stick, c.pressAt[r] = now, c.pressSlackMs[r] = g_frameGapMs;
                 if (c.pressDir[r] || now > t + kPressToMs)
                 {
                     c.judged[r] = true;
-                    const int off = c.pressDir[r] ? (int)(c.pressAt[r] - t) : 0;
+                    int off = c.pressDir[r] ? (int)(c.pressAt[r] - t) : 0;
+                    // a slow frame: the stick moved some time since the last one, so a late-looking press may have been on the beat
+                    if (off > 0)
+                        off = std::max(0, off - c.pressSlackMs[r]);
                     m.dir = c.pressDir[r], m.value = c.pressDir[r] && onBeat(off) ? 1 : 0, m.offMs = (int16_t)std::clamp(off, -32000, 32000);
                     send(m);
                 }
@@ -1513,6 +1518,12 @@ namespace gtasa::wingman
         void frame()
         {
             ++g_frame;
+            {
+                static int64_t last = 0;
+                const int64_t t = msNow();
+                g_frameGapMs = last ? (int)std::clamp<int64_t>(t - last, 0, 250) : 0;
+                last = t;
+            }
             if (g_frame % 30 == 1)
                 readModSettings();
             else if (g_force.load() < 0) // the host's switch every frame: 30 frames can be seconds on a slow computer
