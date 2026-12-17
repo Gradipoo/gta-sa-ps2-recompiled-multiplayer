@@ -19,7 +19,7 @@ struct Crew
     float x = 0, y = 0, z = 0, heading = 0; // the starter's spot; heading in the game's degrees
     bool armed = false;
     int64_t inviteUntil = 0, startAt = 0, endAt = 0, heardAt = 0, stateAt = 0;
-    bool played = false, checked = false, mine = false;
+    bool played = false, checked = false, mine = false, arrived = false; // arrived: this game's CJ has stood on its slot once
     int playedMove[kCrewMax];
     int64_t playedBeat[kCrewMax];
 };
@@ -524,7 +524,10 @@ void crewFrame(Snapshot &s, int64_t now)
             const bool buttons = padWord(kPadCross) || padWord(kPadSquare) || padWord(kPadR1) || padWord(kPadCircle) || padWord(kPadTriangle);
             (void)p, (void)x, (void)y, (void)deg;
             const int64_t settle = std::max<int64_t>(c.startAt + kCrewDropMs, g_partLate == id ? g_walkUntil + 500 : 0);
-            const bool far = !walking && c.emote != kRaise && ((now > settle && off > crewSpec(c.emote).leaveAt) || (now > settle && !c.checked && off > 3.0f));
+            if (off <= crewSpec(c.emote).leaveAt)
+                c.arrived = true;
+            // walking off the slot counts once the CJ has stood on it: on a slow computer the walk there can outlast the settling time
+            const bool far = !walking && c.emote != kRaise && now > settle && ((c.arrived && off > crewSpec(c.emote).leaveAt) || (!c.checked && off > 3.0f));
             if (now > settle)
                 c.checked = true;
             if (inVehicle(cj) || g_hit || stick || buttons || far || healthOf(cj) <= 0.0f || onMission())

@@ -950,6 +950,8 @@ namespace gtasa::trashtalk
             {
                 std::lock_guard<std::mutex> lock(g_setMu);
                 g_force = a == "on" ? 1 : a == "off" ? 0 : -1;
+                if (g_force >= 0) // at once: the settings are read again only every 60 frames (seconds on a slow computer)
+                    g_localOn = g_force == 1;
                 return reply(sa_str::fmt<32>("ok force=%d", g_force));
             }
             if (v == "punch")

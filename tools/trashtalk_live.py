@@ -134,7 +134,7 @@ def main():
         host.send("trashtalk force off")
         time.sleep(4)
         js = join.send("trashtalk")
-        check(field(js, "session") == "0" and field(js, "managed") == "0", "host off: the joiner lets go too")
+        check(field(js, "session") == "0" and field(js, "managed") == "0", "host off: the joiner lets go too (%s)" % js[:160])
         for g in (host, join):
             check(g.proc.poll() is None and g.send("ping").startswith("ok"), "still running")
         if a.keep:
