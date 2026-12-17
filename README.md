@@ -9,6 +9,12 @@
 > **Bring your own disc.** You need an image of GTA San Andreas for the PS2, **USA, version 1.03** (`SLUS_209.46`).
 > This project ships no disc image, no game code and no game assets, and does not help you get them.
 
+> [!TIP]
+> **New in 0.1.2:** play with friends online (up to 8 players: free roam, deathmatch, races), Steam Deck and Linux in one
+> AppImage, CRT filter, RetroAchievements, one-click mod packs, quick saves and autosave, more fps and 63 bug fixes.
+> [See what's new](https://github.com/batinium/gta-sa-ps2-recompiled/releases/tag/v0.1.2) ·
+> [Download](https://github.com/batinium/gta-sa-ps2-recompiled/releases/latest)
+
 ## What is this?
 
 The PlayStation 2 version of San Andreas, turned into a native program. It is not an emulator: a tool on your computer
@@ -211,20 +217,6 @@ build/sa /path/to/your/sa.iso
 Design notes are in [DESIGN](docs/DESIGN.md), changes to the runtime in
 [PS2Recomp patches](docs/PS2RECOMP_PATCHES.md), and everything else in the [documentation index](docs/README.md).
 
-## Contributors
-
-Thank you to everyone who sent a change that is in the project:
-
-- [@aye-yo09](https://github.com/aye-yo09): custom GPU drivers on Android 10 to 12
-  ([#18](https://github.com/batinium/gta-sa-ps2-recompiled/pull/18))
-- [@DeepitMagee](https://github.com/DeepitMagee): building with older macOS SDKs
-  ([#26](https://github.com/batinium/gta-sa-ps2-recompiled/pull/26))
-- [@Renkoto](https://github.com/Renkoto): building and playing on FreeBSD
-  ([#27](https://github.com/batinium/gta-sa-ps2-recompiled/pull/27))
-
-Want to help? Start with [Contributing](CONTRIBUTING.md). Looking for a bigger task: [multiplayer](docs/MULTIPLAYER.md) over the network is
-new and experimental, open to mods, and has a list of what is missing.
-
 ## Credits and licence
 
 - **[PS2Recomp](https://github.com/ran-j/PS2Recomp)** by ran-j, and the `hctp` branch it was extended on: the
@@ -238,3 +230,17 @@ new and experimental, open to mods, and has a list of what is missing.
 
 Licensed under **GPL-3.0** ([LICENSE](LICENSE)). "Grand Theft Auto" and "San Andreas" belong to Rockstar Games and
 Take-Two Interactive. This project is not affiliated with or endorsed by them and ships no game content.
+
+## Contributors
+
+Thank you to everyone who sent a change that is in the project:
+
+- [@aye-yo09](https://github.com/aye-yo09): custom GPU drivers on Android 10 to 12
+  ([#18](https://github.com/batinium/gta-sa-ps2-recompiled/pull/18))
+- [@DeepitMagee](https://github.com/DeepitMagee): building with older macOS SDKs
+  ([#26](https://github.com/batinium/gta-sa-ps2-recompiled/pull/26))
+- [@Renkoto](https://github.com/Renkoto): building and playing on FreeBSD
+  ([#27](https://github.com/batinium/gta-sa-ps2-recompiled/pull/27))
+
+Want to help? Start with [Contributing](CONTRIBUTING.md). Looking for a bigger task: [multiplayer](docs/MULTIPLAYER.md) over the network is
+new and experimental, open to mods, and has a list of what is missing.
