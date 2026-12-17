@@ -187,12 +187,17 @@ def main():
             g.skip_cutscenes(240)
             # the screenshot test above can miss a cutscene (a slow frame, a dark scene): the game's own word is the overlay it has
             # loaded; a game still in its intro sits Wingman (and Emotes) out for the whole run, so skip until it is gone
-            end = time.time() + 240
+            # (a new game loads it more than once, the intro being a later load: it must stay gone for 25 s running)
+            end, calm = time.time() + 300, None
             while time.time() < end:
                 try:
-                    if field(g.send("wingman", 30), "overlay") != "cutscene.nm":
+                    if field(g.send("wingman", 30), "overlay") == "cutscene.nm":
+                        calm = None
+                        g.send("press Shift 400", 30)
+                    elif calm is None:
+                        calm = time.time()
+                    elif time.time() - calm >= 25:
                         break
-                    g.send("press Shift 400", 30)
                 except (OSError, TimeoutError):
                     pass
                 time.sleep(2.0)
