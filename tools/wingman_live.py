@@ -293,8 +293,12 @@ def main():
         faced = wait_for(lambda: field(games[0].send("wingman"), "faced").startswith("1:"), 15, 0.5)
         summary["steps"]["keys_faced"] = games[0].send("wingman")
         check(faced, "keys: the host's CJ faces player 2 (%s)" % field(summary["steps"]["keys_faced"], "faced"))
-        games[0].send("press Y 400")
-        time.sleep(1.0)
+        for attempt in range(3):  # a press is seen by a frame; on a computer this slow one can be missed: press again until it is
+            games[0].send("press Y 400")
+            time.sleep(1.0)
+            if not field(games[0].send("wingman"), "keys").startswith("0:"):
+                break
+            log("note: the host's game did not see Y (attempt %d)" % (attempt + 1))
         summary["steps"]["keys_invite"] = [g.send("wingman") for g in games]  # every game's view, kept even when it fails
         check(any(c.get("phase") == "1" for c in combos(games[1].send("wingman"))), "keys: Y facing player 2 invites him")
         games[1].send("press Y 400")

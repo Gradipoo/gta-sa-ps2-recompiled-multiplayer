@@ -53,14 +53,14 @@ namespace gtasa::wingman
 
         // script commands (the game's own; the same ones the emotes mod and Trash Talk use)
         constexpr uint16_t kOpSetCoords = 0x00A1, kOpSetHeading = 0x0173, kOpSetHealth = 0x0223;
-        constexpr uint16_t kOpRequestAnim = 0x04ED, kOpHasAnimLoaded = 0x04EE, kOpRemoveAnim = 0x04EF;
+        constexpr uint16_t kOpRequestAnim = 0x04ED, kOpHasAnimLoaded = 0x04EE;
         constexpr uint16_t kOpGoStraight = 0x05D3, kOpPlayAnim = 0x0605, kOpClearTasks = 0x0687, kOpFollowFootsteps = 0x0850;
         constexpr uint16_t kOpSay = 0x0947, kOpPlayAnimSecondary = 0x0A1A;
         constexpr uint32_t kPedSize = 0x810u, kPedFlags = 0x4A4u, kPedInVehicle = 0x100u, kPedHealth = 0x580u, kPedType = 0x5D8u;
         // CPad::Pads[0] NewState words: the left stick and the buttons that end a combo (sprint, aim, attack, use)
         constexpr uint32_t kPadLeftX = 0x00u, kPadLeftY = 0x02u, kPadR1 = 0x0Cu, kPadCross = 0x20u, kPadCircle = 0x22u, kPadTriangle = 0x1Eu;
         const char *const kBlocks[] = {"ON_LOOKERS", "DANCING", "GANGS", "RIOT", "RAPPING"};
-        constexpr int kBlockCount = 5, kBlockKeepMs = 30000;
+        constexpr int kBlockCount = 5;
 
         const Anim kListen = {"lkup_loop", "ON_LOOKERS", false}, kLaugh = {"Laugh_01", "RAPPING", false}, kClap = {"bd_clap", "DANCING", false};
         const Anim kShake = {"endchat_03", "ped", false}, kCheer = {"riot_angry", "RIOT", false}, kSlapAnim = {"FightA_1", "ped", false};
@@ -434,13 +434,9 @@ namespace gtasa::wingman
             }
             return b.loaded;
         }
-        void freeBlocks(bool all)
-        {
-            const int64_t now = msNow();
-            for (int i = 0; i < kBlockCount; ++i)
-                if (g_blocks[i].asked && (all || now - g_blocks[i].lastNeed > kBlockKeepMs))
-                    queueJob(kOpRemoveAnim, {Arg::text(kBlocks[i])}, 0), g_blocks[i] = Block{};
-        }
+        // Every block here is one Emotes and CJ Trash Talk use too, and the three ask through the same script: a REMOVE from one
+        // drops the block under the others (and their peds' animations). Wingman asks once and never removes; they are small.
+        void freeBlocks(bool) {}
         void preload()
         {
             for (const char *b : kBlocks)

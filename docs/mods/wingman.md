@@ -130,8 +130,8 @@ reaction); help (backup or heckle); result (total, ending, the friend); leave; e
 
 - Nothing is saved, nothing is spawned: the person and the friend are people already there.
 - Off (or the mod folder removed, or the host's game without it), the game sends nothing new and does nothing different.
-- Animation blocks (ON_LOOKERS, DANCING, GANGS, RIOT, RAPPING) are streamed when a combo starts and released 30 s after
-  their last use. Nothing loads a code overlay or changes clothes; nothing starts during a mission or while a cutscene's
+- Animation blocks (ON_LOOKERS, DANCING, GANGS, RIOT, RAPPING) are streamed when a combo starts and stay loaded: Emotes and
+  CJ Trash Talk use the same blocks through the same script, so a release by Wingman would pull them from under their people. Nothing loads a code overlay or changes clothes; nothing starts during a mission or while a cutscene's
   overlay is loaded, and a running combo there ends.
 
 ## Testing
