@@ -105,13 +105,27 @@ try:
         mv.send("native 00A1 %s %.2ff %.2ff %.2ff" % (mh, RX0, RY, RZ), 10)
         time.sleep(2)
         pid = find_id(host, mv)
+        if DROPBYE and pid is not None:
+            # with the bye lost the host keeps the old seat active and gives the rejoining mover a new seat, so the old
+            # puppet stands where the mover is for up to the 10 s timeout. The live seat is the matching one whose
+            # states count is lowest (it started again from 0).
+            wp = own_pos(mv)
+            cands = []
+            for m in re.finditer(r"\| player (\d+) active=1 puppet=(-?\d+) pos=(-?[\d.]+),(-?[\d.]+)", host.send("net status", 20) or ""):
+                i = int(m.group(1))
+                if i != 0 and wp and math.hypot(float(m.group(3)) - wp[0], float(m.group(4)) - wp[1]) < 1.5:
+                    s = seat(host, i)
+                    if s:
+                        cands.append((s["states"], i))
+            if cands:
+                pid = min(cands)[1]
         print(tag, "seat after rejoin:", pid, flush=True)
         print(tag, "host status after rejoin:", host.send("net status", 20), flush=True)
         print(tag, "obs status after rejoin:", ob.send("net status", 20), flush=True)
         if pid is None:
             fails.append("%s: host does not see the mover after rejoin" % tag)
             continue
-        if pid_before is not None and pid != pid_before:
+        if pid_before is not None and pid != pid_before and not DROPBYE:
             fails.append("%s: mover came back in seat %d, not %d" % (tag, pid, pid_before))
         before = {n: seat(g, pid) for n, g in (("host", host), ("obs", ob))}
         start = own_pos(mv)
