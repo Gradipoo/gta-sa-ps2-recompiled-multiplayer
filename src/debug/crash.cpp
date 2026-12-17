@@ -20,13 +20,16 @@
 #include <windows.h>
 #include <dbghelp.h>
 #include "win_symbols.h"
-#elif defined(__linux__) || defined(__APPLE__)
+#elif defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
 #include <dlfcn.h>
 #include <unistd.h>
 #include "backtrace_compat.h" // backtrace(): <execinfo.h>, or the unwinder below Android API 33
 #if defined(__APPLE__)
 #include <pthread.h>
 #include <sys/ucontext.h> // <ucontext.h> wants _XOPEN_SOURCE on macOS
+#elif defined(__FreeBSD__)
+#include <pthread_np.h>
+#include <ucontext.h>
 #else
 #include <ucontext.h>
 #include <sys/syscall.h>
@@ -172,6 +175,8 @@ namespace gtasa
                         break;
                 std::fprintf(stderr, "[crash] file and line: atos -o %s -l 0x%llx", m,
                              static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(base.dli_fbase)));
+#elif defined(__FreeBSD__)
+                std::fprintf(stderr, "[crash] file and line: addr2line -f -C -e %s", m); // in base
 #else
                 std::fprintf(stderr, "[crash] file and line: llvm-symbolizer -e %s", m);
 #endif
@@ -206,6 +211,8 @@ namespace gtasa
             void *pc = uc && uc->uc_mcontext ? reinterpret_cast<void *>(uc->uc_mcontext->__ss.__pc) : nullptr;
 #elif defined(__APPLE__)
             void *pc = uc && uc->uc_mcontext ? reinterpret_cast<void *>(uc->uc_mcontext->__ss.__rip) : nullptr;
+#elif defined(__FreeBSD__)
+            void *pc = uc ? reinterpret_cast<void *>(uc->uc_mcontext.mc_rip) : nullptr;
 #elif defined(__aarch64__) // [android] Linux on arm64 (Android): the program counter is mcontext.pc
             void *pc = uc ? reinterpret_cast<void *>(uc->uc_mcontext.pc) : nullptr;
 #else
@@ -220,6 +227,8 @@ namespace gtasa
             uint64_t tid = 0;
             pthread_threadid_np(nullptr, &tid);
             std::fprintf(stderr, " (thread %llu)\n", static_cast<unsigned long long>(tid));
+#elif defined(__FreeBSD__)
+            std::fprintf(stderr, " (thread %d)\n", pthread_getthreadid_np());
 #else
             std::fprintf(stderr, " (thread %ld)\n", static_cast<long>(syscall(SYS_gettid)));
 #endif

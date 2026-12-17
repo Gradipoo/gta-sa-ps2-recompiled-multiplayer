@@ -6,6 +6,7 @@
 #include "system_posix.h"
 
 #include "platform/linux/dbus.h"
+#include "util/exe_path.h"
 
 #include <cctype>
 #include <cerrno>
@@ -20,6 +21,12 @@
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#if defined(__FreeBSD__)
+#include <csignal>
+#include <sys/proc.h>
+#include <sys/sysctl.h>
+#include <sys/user.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -144,9 +151,7 @@ namespace launcher
 
     fs::path exePath()
     {
-        std::error_code ec;
-        fs::path p = fs::read_symlink("/proc/self/exe", ec);
-        return ec ? fs::path() : p;
+        return sa_util::selfExePath();
     }
 
     fs::path knownFolder(Folder which)
@@ -286,6 +291,17 @@ namespace launcher
     void waitForProcessExit(unsigned long pid, double seconds)
     {
         // not our child: polled. A zombie (ended, its parent not reaping it yet) counts as gone
+#if defined(__FreeBSD__)
+        int mib[] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, static_cast<int>(pid)};
+        for (double waited = 0; waited < seconds; waited += 0.05)
+        {
+            kinfo_proc info{};
+            size_t size = sizeof(info);
+            if (::sysctl(mib, 4, &info, &size, nullptr, 0) != 0 || size == 0 || info.ki_stat == SZOMB)
+                return;
+            ::usleep(50 * 1000);
+        }
+#else
         const std::string stat = "/proc/" + std::to_string(pid) + "/stat";
         for (double waited = 0; waited < seconds; waited += 0.05)
         {
@@ -298,5 +314,6 @@ namespace launcher
                 return;
             ::usleep(50 * 1000);
         }
+#endif
     }
 }

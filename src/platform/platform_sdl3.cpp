@@ -2,6 +2,9 @@
 #include "platform/platform.h"
 #include "util/clock.h" // sa_clock: the one steady clock
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
+#if !defined(_WIN32) && !defined(__APPLE__)
+#include "util/exe_path.h"
+#endif
 #include "platform/ui_font.h"
 #include "platform/pad_assign.h" // [sa] PADASSIGN: which controller plays which player
 #include "platform/wheel_decode.h" // [sa] wheel events -> notches (Shift + wheel on macOS, touchpad swipes)
@@ -1261,12 +1264,7 @@ namespace platform
                 exe = buf;
         }
 #else
-        {
-            char buf[4096];
-            const ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
-            if (n > 0)
-                exe.assign(buf, static_cast<size_t>(n));
-        }
+        exe = sa_util::selfExePath();
 #endif
         if (exe.empty())
             return false;

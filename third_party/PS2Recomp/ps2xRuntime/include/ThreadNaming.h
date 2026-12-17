@@ -24,6 +24,9 @@ extern "C"
 }
 #elif defined(__APPLE__) || defined(__linux__)
 #include <pthread.h>
+#elif defined(__FreeBSD__)
+#include <pthread.h>
+#include <pthread_np.h>
 #endif
 
 namespace ThreadNaming
@@ -48,6 +51,8 @@ namespace ThreadNaming
 
 #elif defined(__linux__)
         pthread_setname_np(pthread_self(), name.data());
+#elif defined(__FreeBSD__)
+        pthread_set_name_np(pthread_self(), name.data());
 #endif
     }
 }

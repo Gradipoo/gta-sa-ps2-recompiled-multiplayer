@@ -187,7 +187,7 @@ def unzip(path, dest):
                 shutil.copyfileobj(src, out)
 
 
-EXTERNAL_NAMES = ("unar", "7zz", "7z", "7za", "unrar", "bsdtar") + (("tar",) if sys.platform in ("darwin", "win32") else ())
+EXTERNAL_NAMES = ("unar", "7zz", "7z", "7za", "unrar", "bsdtar") + (("tar",) if sys.platform.startswith(("darwin", "win32", "freebsd")) else ())
 
 
 def external_tools():
@@ -239,7 +239,8 @@ def tree_size(folder):
 
 
 def no_unpacker_hint():
-    fix = {"win32": "winget install 7zip.7zip", "darwin": "brew install unar"}.get(sys.platform, "sudo apt install unar")
+    fix = {"win32": "winget install 7zip.7zip", "darwin": "brew install unar"}.get(
+        sys.platform, "sudo pkg install unar" if sys.platform.startswith("freebsd") else "sudo apt install unar")
     return ("no unpacker for it was found on this computer (looked for unar, 7zz, 7z, 7za, unrar, bsdtar). To open it here: %s "
             "(macOS: brew install unar; Windows: winget install 7zip.7zip; Linux: sudo apt install unar), or repack it as a .zip" % fix)
 

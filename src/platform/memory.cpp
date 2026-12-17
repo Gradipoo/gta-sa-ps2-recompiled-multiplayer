@@ -4,6 +4,12 @@
 #include <algorithm>
 #include <cstdio>
 
+#if defined(__FreeBSD__)
+#include <sys/types.h>
+#include <sys/sysctl.h>
+#include <sys/user.h>
+#include <unistd.h>
+#endif
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
 #include <mach/mach.h>
@@ -56,6 +62,23 @@ namespace platform
             m.availableBytes = static_cast<uint64_t>(st.ullAvailPhys);
         }
         // processBytes: GetProcessMemoryInfo (psapi) when a Windows build needs it
+#elif defined(__FreeBSD__)
+        const long page = sysconf(_SC_PAGE_SIZE), pages = sysconf(_SC_PHYS_PAGES);
+        if (page > 0 && pages > 0)
+            m.totalBytes = uint64_t(pages) * uint64_t(page);
+        unsigned inactive = 0, unused = 0;
+        size_t n = sizeof(inactive);
+        if (page > 0 && sysctlbyname("vm.stats.vm.v_inactive_count", &inactive, &n, nullptr, 0) == 0)
+        {
+            n = sizeof(unused);
+            if (sysctlbyname("vm.stats.vm.v_free_count", &unused, &n, nullptr, 0) == 0)
+                m.availableBytes = (uint64_t(unused) + uint64_t(inactive)) * uint64_t(page);
+        }
+        kinfo_proc kp{};
+        n = sizeof(kp);
+        const int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()};
+        if (page > 0 && sysctl(mib, 4, &kp, &n, nullptr, 0) == 0)
+            m.processBytes = uint64_t(kp.ki_rssize) * uint64_t(page);
 #else
         const long page = sysconf(_SC_PAGE_SIZE);
         const long pages = sysconf(_SC_PHYS_PAGES), avail = sysconf(_SC_AVPHYS_PAGES);
