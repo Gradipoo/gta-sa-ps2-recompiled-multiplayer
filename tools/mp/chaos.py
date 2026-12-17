@@ -149,6 +149,10 @@ def scen(name, fn):
         extra = ["%s raised %s: %s" % (name, type(e).__name__, e)]
     time.sleep(3)
     bad = extra + ["new crash report: " + c for c in new_crashes()] + check(name, skip=getattr(fn, "skip", ()))
+    for o in joined:  # GSC-14d: a puppet the game thinks is a random ped gets swept and freed (puppet list: by=2)
+        if o < len(games) and getattr(games[o], "proc", None) is not None and alive(games[o]):
+            bys = re.findall(r"\bby=(\d+)", games[o].send("puppet list", 20) or "")
+            bad += ["c%d has a puppet created-by %s (want 2)" % (o, b) for b in bys if b != "2"]
     results[name] = bad
     log("scenario", name, "PASS" if not bad else "ISSUES: " + " | ".join(bad))
     for b in bad:
@@ -418,6 +422,26 @@ def s_aipass():
     return bad
 s_aipass.skip = ()
 
+def s_enter1():
+    """one game, no one else: which input gets CJ into a car next to him in a hidden run (harness self-test)"""
+    d = games[1]
+    out = {}
+    for name, how in (("padhold400", lambda: triangle(d, 400)), ("padhold1500", lambda: triangle(d, 1500)),
+                      ("pressF", lambda: d.send("press F 300", 10)), ("pressEnter", lambda: d.send("press Return 300", 10))):
+        tp(d, GX, GY - 20, GZ)
+        car, r = spawn_car(d, 560, GX + 2.2, GY - 20, GZ + 0.5)
+        time.sleep(2)
+        how()
+        time.sleep(6)
+        out[name] = (d.send("ctx", 5) or "").strip()
+        if in_car(d):
+            nat(d, "0362 %s %.2ff %.2ff %.2ff" % (handle(d), GX, GY - 4, GZ)); time.sleep(2)
+        nat(d, "00A6 %d" % car) if car else None
+        time.sleep(1)
+    log("enter1", out)
+    return [] if any(" car " in v + " " for v in out.values()) else ["enter1: no input got CJ into the car: %s" % out]
+s_enter1.skip = ()
+
 def s_tpstorm():
     """every game teleports its CJ in short hops around the others, many times (the F5 trainer's teleport is the same call)"""
     bad = []
@@ -480,7 +504,7 @@ try:
         fails += ["baseline: " + b for b in base]
     rc = 0
     order = {"vehicles": s_vehicles, "door": s_door, "chase": s_chase, "interior": s_interior, "menu": s_menu,
-             "emotes": s_emotes, "alldie": s_alldie, "passquit": s_passquit, "pedclear": s_pedclear, "tpstorm": s_tpstorm, "aipass": s_aipass}
+             "emotes": s_emotes, "alldie": s_alldie, "passquit": s_passquit, "pedclear": s_pedclear, "tpstorm": s_tpstorm, "aipass": s_aipass, "enter1": s_enter1}
     for name in SCEN:
         if name in order:
             if not all(alive(g) for g in games if g.proc is not None):
