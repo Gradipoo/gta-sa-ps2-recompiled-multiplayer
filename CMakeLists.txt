@@ -399,6 +399,8 @@ if(SA_BUILD_GAME_RUNNER)
     set_property(SOURCE "${CMAKE_SOURCE_DIR}/src/game/sa_bugshot.cpp" "${CMAKE_SOURCE_DIR}/src/game/sa_diag.cpp" "${CMAKE_SOURCE_DIR}/src/main.cpp" TARGET_DIRECTORY ps2EntryRunner APPEND PROPERTY
                  COMPILE_DEFINITIONS "SA_BUILD_VERSION=\"${_sa_version}\"" "SA_BUILD_COMMIT=\"${_sa_commit}\""
                  "SA_BUILD_TYPE=\"${CMAKE_BUILD_TYPE}\"")
+    set_property(SOURCE "${CMAKE_SOURCE_DIR}/src/game/sa_crashup.cpp" TARGET_DIRECTORY ps2EntryRunner APPEND PROPERTY
+                 COMPILE_DEFINITIONS "SA_BUILD_VERSION=\"${_sa_version}\"" "SA_BUILD_COMMIT=\"${_sa_commit}\"")
     target_link_libraries(ps2EntryRunner PRIVATE sa_host) # main.cpp: settings menu (Dear ImGui), presenter aspect
     # [sa] Lua 5.4 core for mod scripts (src/game/sa_lua.cpp, docs/MODS.md); third_party/lua holds only what is built here
     file(GLOB _sa_lua_sources CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/third_party/lua/*.c")

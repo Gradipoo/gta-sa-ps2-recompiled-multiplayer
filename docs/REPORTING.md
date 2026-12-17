@@ -115,6 +115,12 @@ timing, CLEO / Lua / mods, settings, environment, the plugin table) and, when th
 frames the bug capture kept (`frame_*.png`, `frames.txt`). Freeze and guest-fault reports also list the EE threads
 (status, PC, RA, stack).
 
+After a crash the game asks **The game crashed. A crash log was saved. Open its folder?** Yes opens the folder in your file
+browser, with `crash-log.txt` selected where it can (a scrubbed copy of `crash.txt` and the log, meant to be pasted or sent
+if you want to report it). Nothing is sent anywhere (docs/PRIVACY.md). Off: System > Advanced > Reports > Ask to open the crash
+log after a crash, `diag.crash_prompt=0`, `SA_CRASH_PROMPT=0`. Test runs: `SA_CRASH_TEST=<s>` crashes the game thread
+`<s>` seconds after the start (off unless set); hidden runs show no question and write what it did in `.crash-prompt`.
+
 The next start says `the last run ended abnormally: <folder>` in the log and as a popup, and offers safe mode (below).
 A run that was killed or lost power is reported the same way, without a folder.
 

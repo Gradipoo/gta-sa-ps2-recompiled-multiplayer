@@ -316,7 +316,8 @@ whatever the setting.
 100 errors / never; default 25, env `SA_HEALTH_LIMIT`): a plugin that keeps failing (PC models, texture or sound mods,
 CLEO, vehicle features) is switched off for the session instead of taking the game down. `Freeze report after` (off /
 8 / 15 / 30 s; default 8, env `SA_FREEZE_S`): no new frame for that long outside a loading screen writes a report to
-`crashes/`. Run log and safe mode have environment switches only (`SA_RUNLOG=0`, `SA_SAFE=1`).
+`crashes/`. `Ask to open the crash log after a crash` (on / off; default on, env `SA_CRASH_PROMPT`, `diag.crash_prompt`): after a crash,
+ask whether to open the folder with the crash log; nothing is sent (docs/PRIVACY.md). Run log and safe mode have environment switches only (`SA_RUNLOG=0`, `SA_SAFE=1`).
 
 ## Bug capture (Controls > Tool keys, System > Advanced > Bug capture)
 

@@ -14,6 +14,7 @@
 #include "runtime/ps2_perf.h"
 
 #include "debug/crash.h"
+#include "game/sa_crashup.h" // [sa] crash prompt helper
 #include "debug/profiler.h"
 #include "debug/rig.h"
 #include "debug/watchdog.h"
@@ -1122,6 +1123,8 @@ int main(int argc, char *argv[])
     gtasa::diag::installSink(); // [sa] every log line also into the run log's ring (SA_RUNLOG=0: off)
     for (const std::string &line : envReport.logLines(envFile))
         std::fprintf(stderr, "%s\n", line.c_str());
+    if (const int helper = gtasa::crashprompt::runHelperIfAsked(argc, argv); helper >= 0)
+        return helper; // [sa] the crash prompt helper, not the game (sa_crashup.h)
     gtasa::installCrashHandlers();
     gtasa::bugshot::installLog(); // [sa] stderr's last lines for the bug capture
     try

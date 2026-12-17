@@ -67,6 +67,8 @@ namespace gtasa::diag
     // src/debug/crash.cpp, inside the fatal-signal / abort handler: async-signal-safe (no allocation, no locks taken,
     // write(2) only). Writes the crash bundle.
     void onFatalSignal(int sig, const void *hostPc, const void *faultAddress);
+    // [sa] the folder the signal handler wrote ("" before one): the crash prompt helper is told it
+    const char *lastCrashDir();
 
     namespace health
     {
