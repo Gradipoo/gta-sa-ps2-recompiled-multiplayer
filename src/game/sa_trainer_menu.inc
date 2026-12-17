@@ -1492,8 +1492,17 @@
             }
         }
         // A tap on the rail (or a tap on the page while the rail has the focus). true: the tap was used.
-        bool railPointer(Level *lv, int n)
+        // [sa] The mouse's hover selects a rail entry while the rail has the focus (the first screen F5 opens on), like F2's
+        // hover: Up / Down's selection, without entering it; a click then enters it.
+        bool railPointer(Level *lv, int n, const ui::touchmenu::Pointer &p)
         {
+            if (!p.touch && p.moved && g_nav.railFocus() && !g_gesture.dragging())
+            {
+                const Shell hs = shellGeo(*lv, n);
+                if (hs.plan.showRail)
+                    if (const int ti = ui::unified::railHit(hs.rail, p.x, p.y); ti >= 0)
+                        g_nav.select(ui::unified::tabs()[static_cast<size_t>(ti)].id);
+            }
             if (!g_gesture.tapped())
                 return false;
             const Shell sh = shellGeo(*lv, n);
@@ -1561,7 +1570,7 @@
             // the page's X or a row lands on nothing.
             const PanelGeo g = panelGeo(*lv, n);
             const bool backShown = g_stack.size() > 1 || narrowToRail();
-            if (railPointer(lv, n)) // [sa] a tap on the rail changes the tab
+            if (railPointer(lv, n, p)) // [sa] a tap on the rail changes the tab; the mouse's hover selects on it
                 return;
             auto inPanel = [&](float x, float y) { return x >= g.x0 && x < g.x0 + g.w && y >= g.y0 && y < g.y0 + g.h; };
             auto rowAt = [&](float x, float y) {
