@@ -129,6 +129,15 @@ namespace gtasa::puppet
         void sampleLocal(uint8_t *rdram);
         void followCar(Puppet &p, uint32_t veh);
         uint32_t vehicleOf(uint32_t ped); // the vehicle the ped is in now; 0 on foot
+        // the RC models (RC Bandit, Baron, Raider, Goblin, Tiger, Cam): driven by remote control in the game, never left on foot
+        bool isRcVehicle(uint32_t veh)
+        {
+            switch ((int16_t)(r32(veh + 0x22u) & 0xFFFFu))
+            {
+            case 441: case 464: case 465: case 501: case 564: case 594: return true;
+            default: return false;
+            }
+        }
 
         uint8_t *g_ram = nullptr;
         PS2Runtime::RecompiledFunction g_origProcess = nullptr, g_origInfo = nullptr;
@@ -152,7 +161,10 @@ namespace gtasa::puppet
                 st[1] = (int16_t)std::clamp(std::lround(-oy), -128L, 127L);
             }
             st[4] = p.in.l1 ? 255 : 0, st[5] = p.in.l2 ? 255 : 0, st[6] = p.in.r1 ? 255 : 0, st[7] = p.in.r2 ? 255 : 0;
-            const bool triangle = !p.wantCar && vehicleOf(p.ped) != 0;
+            // RC cars are never left by the triangle: the game's own leave-car task never ends for one (every other game hung
+            // when a player got out of an RC Bandit), so a puppet in one is warped out instead (processHook)
+            const uint32_t pv = vehicleOf(p.ped);
+            const bool triangle = !p.wantCar && pv != 0 && !isRcVehicle(pv);
             st[14] = p.in.square ? 255 : 0, st[15] = triangle ? 255 : 0, st[16] = p.in.cross ? 255 : 0, st[17] = p.in.circle ? 255 : 0;
             std::memcpy(p.pad, st, kPadStateSize);
             p.pad[0x6E] = 0; // DisablePlayerControls
@@ -726,7 +738,9 @@ namespace gtasa::puppet
                     board((int)(p - g_puppets.data()));
                 if (!p->wantCar && v)
                 {
-                    if (!p->outSince)
+                    if (isRcVehicle(v) && (!p->outSince || p->outSince <= g_frame))
+                        warpOut(*p); // no triangle for an RC car (fillPad): out at once
+                    else if (!p->outSince)
                         p->outSince = g_frame;
                     else if (g_frame > p->outSince + 90) // three seconds of the triangle did not get it out
                         warpOut(*p);

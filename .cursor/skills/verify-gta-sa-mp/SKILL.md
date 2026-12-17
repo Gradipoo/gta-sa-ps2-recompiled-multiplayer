@@ -71,6 +71,7 @@ taskpolicy -b python3 tools/mp/cardead.py         # joiner dies in a car
 taskpolicy -b python3 tools/mp/deadstate.py       # host screenshots while the joiner is dead
 taskpolicy -b python3 tools/mp/ovlcheck.py        # each clothes rebuild loads clothes.nm and unloads it again (1 game)
 taskpolicy -b python3 tools/mp/savecheck.py --mutate-demo   # co-op never changes the story save: autosave, online save, crashes, rejoin (3 games)
+taskpolicy -b python3 tools/mp/chaos.py                    # real-player chaos: vehicle types / RC cars, all die, interiors, pause, emotes (4 games; CHAOS_N=3 while Sean is on)
 ```
 
 Exit codes: 0 pass, 1 assertion failure, 2 harness error (a 2 is usually the script or setup, not the game; read the
