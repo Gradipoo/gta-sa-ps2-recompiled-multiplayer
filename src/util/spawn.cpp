@@ -112,6 +112,69 @@ namespace sa_spawn
         CloseHandle(outR);
         return out;
     }
+
+    bool Fed::start(const std::vector<std::string> &args, const std::string &log)
+    {
+        finish();
+        auto wide = [](const std::string &s) { return std::filesystem::u8path(s).wstring(); };
+        std::wstring cmd;
+        for (const std::string &a : args)
+            cmd += (cmd.empty() ? L"\"" : L" \"") + wide(a) + L"\"";
+        SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
+        HANDLE inR = nullptr, inW = nullptr;
+        if (!CreatePipe(&inR, &inW, nullptr, 1u << 20))
+            return false;
+        SetHandleInformation(inR, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        const HANDLE out = CreateFileW(wide(log).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdInput = inR;
+        si.hStdOutput = out;
+        si.hStdError = out;
+        PROCESS_INFORMATION pi{};
+        const BOOL ok = CreateProcessW(wide(args[0]).c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+        CloseHandle(inR);
+        if (out != INVALID_HANDLE_VALUE)
+            CloseHandle(out);
+        if (!ok)
+        {
+            CloseHandle(inW);
+            return false;
+        }
+        CloseHandle(pi.hThread);
+        m_process = reinterpret_cast<intptr_t>(pi.hProcess);
+        m_input = reinterpret_cast<intptr_t>(inW);
+        return true;
+    }
+
+    bool Fed::write(const void *data, size_t size)
+    {
+        const char *p = static_cast<const char *>(data);
+        while (m_process && size > 0)
+        {
+            DWORD wrote = 0;
+            if (!WriteFile(reinterpret_cast<HANDLE>(m_input), p, static_cast<DWORD>(std::min<size_t>(size, 1u << 20)), &wrote, nullptr) || !wrote)
+                return false;
+            p += wrote;
+            size -= wrote;
+        }
+        return m_process != 0;
+    }
+
+    int Fed::finish()
+    {
+        if (!m_process)
+            return -1;
+        CloseHandle(reinterpret_cast<HANDLE>(m_input));
+        const HANDLE process = reinterpret_cast<HANDLE>(m_process);
+        m_process = 0;
+        DWORD code = 1;
+        WaitForSingleObject(process, INFINITE);
+        GetExitCodeProcess(process, &code);
+        CloseHandle(process);
+        return static_cast<int>(code);
+    }
     #else
     Output run(const std::vector<std::string> &args, const std::string &stdinText, size_t maxOut, int timeoutSeconds, const std::atomic<bool> *cancel)
     {
@@ -191,6 +254,69 @@ namespace sa_spawn
         while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
         out.exitCode = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
         return out;
+    }
+
+    bool Fed::start(const std::vector<std::string> &args, const std::string &log)
+    {
+        finish();
+        static std::once_flag once;
+        std::call_once(once, [] { std::signal(SIGPIPE, SIG_IGN); }); // a program that ended early: an error from write, not the end of the game
+        int in[2] = {-1, -1};
+        if (pipe(in) != 0)
+            return false;
+        for (int fd : in)
+            fcntl(fd, F_SETFD, FD_CLOEXEC);
+        posix_spawn_file_actions_t fa;
+        posix_spawn_file_actions_init(&fa);
+        posix_spawn_file_actions_adddup2(&fa, in[0], 0);
+        posix_spawn_file_actions_addopen(&fa, 1, log.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        posix_spawn_file_actions_adddup2(&fa, 1, 2);
+        std::vector<char *> argv;
+        for (const std::string &a : args)
+            argv.push_back(const_cast<char *>(a.c_str()));
+        argv.push_back(nullptr);
+        pid_t pid = 0;
+        const int rc = posix_spawn(&pid, args[0].c_str(), &fa, nullptr, argv.data(), environ);
+        posix_spawn_file_actions_destroy(&fa);
+        close(in[0]);
+        if (rc != 0)
+        {
+            close(in[1]);
+            return false;
+        }
+        m_process = pid;
+        m_input = in[1];
+        return true;
+    }
+
+    bool Fed::write(const void *data, size_t size)
+    {
+        const char *p = static_cast<const char *>(data);
+        while (m_process && size > 0)
+        {
+            const ssize_t n = ::write(static_cast<int>(m_input), p, size);
+            if (n < 0 && errno == EINTR)
+                continue;
+            if (n <= 0)
+                return false;
+            p += n;
+            size -= static_cast<size_t>(n);
+        }
+        return m_process != 0;
+    }
+
+    int Fed::finish()
+    {
+        if (!m_process)
+            return -1;
+        close(static_cast<int>(m_input));
+        const pid_t pid = static_cast<pid_t>(m_process);
+        m_process = 0;
+        int status = 0;
+        while (waitpid(pid, &status, 0) < 0)
+            if (errno != EINTR)
+                return -1;
+        return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
     }
     #endif
 }

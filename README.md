@@ -2,7 +2,7 @@
 
 <p align="center"><img src="docs/images/cover.jpg" alt="GTA San Andreas PS2 Recompiled: Windows, Mac, Linux, iOS, Android and mod support"></p>
 
-<p align="center"><a href="https://batinium.github.io/gta-sa-ps2-recompiled/"><b>Website</b></a> · <a href="https://discord.gg/XyWhaePNqQ"><b>Discord</b></a> · <a href="https://youtu.be/oR_wu3kqYiw"><b>Release video and devlog</b></a></p>
+<p align="center"><a href="https://batinium.github.io/gta-sa-ps2-recompiled/"><b>Website</b></a> · <a href="https://batinium.github.io/gta-sa-ps2-recompiled/discord.html"><b>Discord</b></a> · <a href="https://youtu.be/oR_wu3kqYiw"><b>Release video and devlog</b></a></p>
 
 <p align="center"><a href="https://recomplauncher.com/game/gta-sa-ps2-recompiled"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a></p>
 
@@ -18,6 +18,8 @@ It is an early version. Expect bugs and keep copies of your saves.
 
 ## What it adds
 
+The short version; [the list of all features](docs/FEATURES.md) has everything with its menu and version.
+
 - **Mouse and keyboard** with direct mouse look and free aim, also from vehicles. Gamepads can be remapped, phones get
   touch controls ([Controls](docs/CONTROLS.md)).
 - **A better picture:** widescreen up to 32:9, more than 30 fps, higher resolution and longer draw distance.
@@ -26,9 +28,12 @@ It is an early version. Expect bugs and keep copies of your saves.
 - **Two player mayhem couch co-op** with a second controller, you can configure the controls in **(F2)** settings.
   **Works on Android phones too** (tried with an Xbox and a Switch Pro controller): connect both, press a button on each
   and start from a red two-player marker or with **F5 > Local 2 players > Start co-op now** ([Two players](docs/CONTROLS.md#two-players)).
-- **Multiplayer over the network** (new, experimental): up to eight people, each on their own device, in the same streets. Ride along in
-  a friend's car, shoot out of the window, or race on ten tracks, to your map marker or on a track you make (the launcher's **Multiplayer** button or
-  **F2 > Multiplayer**, [how it works](docs/MULTIPLAYER.md)).
+- **Multiplayer over the network** (new, experimental): up to eight people, each on their own device, in the same streets. One hosts and
+  sends a code, the others type it: no account, no router settings. Ride along in
+  a friend's car, shoot out of the window, race on ten tracks, fight a deathmatch or play capture the flag. You can
+  [make your own modes](docs/MULTIPLAYER_MODES.md) too (the launcher's **Multiplayer** button or
+  **F2 > Multiplayer**, [how it works](docs/MULTIPLAYER.md)). The small server that helps friends in different homes find each other is
+  [in here too](server/meeting/README.md).
 - **RetroAchievements** (casual, off until you sign in), and a **CRT filter** (Graphics > Filters).
 - **Mod packs:** the launcher installs whole packs such as True Definitive Edition and RoSA ([Mod packs](docs/MOD_PACKS.md)).
 - **Two-screen handhelds** such as the AYN Thor (experimental): map, HUD and menus on the second screen.
@@ -108,6 +113,8 @@ deletes your saves.
 | Linux                       | Ubuntu 26.04 under WSL2        | automatic tests ([notes](docs/LINUX.md))                       |
 | Linux on 64-bit ARM         | ARM64 containers               | automatic tests ([notes](docs/LINUX.md#arm64))                 |
 
+FreeBSD (64-bit PC) is a contributor's port: no files to download, you build it from the source ([notes](docs/FREEBSD.md)).
+
 ## What to expect
 
 - Only the USA 1.03 disc works.
@@ -184,7 +191,7 @@ write a mod? Point it at [this map](docs/AGENT_MODDING.md).
   [issue](https://github.com/batinium/gta-sa-ps2-recompiled/issues/new/choose) ([Reporting](docs/REPORTING.md)).
 - **Questions, ideas, your mods, how it runs on your device:**
   [Discussions](https://github.com/batinium/gta-sa-ps2-recompiled/discussions).
-- **Chat, find players for multiplayer, help each other:** [Discord](https://discord.gg/XyWhaePNqQ). Bugs go to GitHub, they get lost in a chat.
+- **Chat, find players for multiplayer, help each other:** [Discord](https://batinium.github.io/gta-sa-ps2-recompiled/discord.html). Bugs go to GitHub, they get lost in a chat.
 - Never attach or ask for disc images, game files or builds made from them.
 
 ## Under the hood
@@ -212,6 +219,8 @@ Thank you to everyone who sent a change that is in the project:
   ([#18](https://github.com/batinium/gta-sa-ps2-recompiled/pull/18))
 - [@DeepitMagee](https://github.com/DeepitMagee): building with older macOS SDKs
   ([#26](https://github.com/batinium/gta-sa-ps2-recompiled/pull/26))
+- [@Renkoto](https://github.com/Renkoto): building and playing on FreeBSD
+  ([#27](https://github.com/batinium/gta-sa-ps2-recompiled/pull/27))
 
 Want to help? Start with [Contributing](CONTRIBUTING.md). Looking for a bigger task: [multiplayer](docs/MULTIPLAYER.md) over the network is
 new and experimental, open to mods, and has a list of what is missing.

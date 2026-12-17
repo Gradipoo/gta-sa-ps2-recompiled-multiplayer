@@ -8,6 +8,7 @@
 #include "net/interp.h"
 #include "net/protocol.h"
 #include "net/udp.h"
+#include "net/vote.h"
 
 #include <array>
 #include <deque>
@@ -44,6 +45,14 @@ namespace sa_net
         // `to`: the host's addresses, asked in turn and again from the first until one answers. `forMs`: how long at most, 0: for ever
         bool join(const std::vector<Address> &to, const std::string &code, std::string &why, double forMs = 0.0);
         bool join(const Address &to, const std::string &code, std::string &why) { return join(std::vector<Address>{to}, code, why); }
+        // The same through a meeting point (net/meet.h): one socket for every way to the host, all of them asked at once. The ways come
+        // later, with addWay(); until then it waits.
+        bool joinOpen(const std::string &code, std::string &why, double forMs = 0.0);
+        bool open() const { return m_openJoin; }
+        void addWay(const Address &a);
+        // What is no message of ours and looks like STUN (net/meet.h) comes and goes through the game's socket, or the routers would learn nothing from it
+        void sendAside(const Address &to, const std::vector<uint8_t> &data, double now) { m_udp.send(to, data, now); }
+        bool takeAside(Address &from, std::vector<uint8_t> &data);
         void leave(); // tells the others and closes the socket; the State of everyone is forgotten
 
         // once a frame: reads what arrived, answers, sends what is due. `local`: this player now, null while there is none (a menu, a
@@ -58,7 +67,7 @@ namespace sa_net
         const std::string &why() const { return m_why; } // the last reason a session ended or could not start
         int id() const { return m_id; }                  // this player's number (host 0), -1 while not in
         int maxPlayers() const { return m_maxPlayers; }
-        uint16_t port() const { return m_udp.port(); }
+        uint16_t port() const { return m_udp.port() ? m_udp.port() : m_udp.ownPort(); }
         const std::vector<Address> &asks() const { return m_to; } // a guest: the addresses it asks
         bool hasCode() const { return !m_code.empty(); }
         // a host: another device's question has come through since it started; and whether the last answer could not leave (no permission)
@@ -66,6 +75,7 @@ namespace sa_net
         bool cannotAnswer() const { return m_cannotAnswer; }
         uint8_t players() const; // bit n: player n is here (this one too)
         double pingMs() const { return m_pingMs; } // a guest's way to the host and back, -1: not known
+        double quietMs(int player) const; // since this side heard of another player; -1: never yet
         double answerMs(int player) const; // how long an event to this player and its answer take, about
         const Counters &counters() const { return m_count; }
         // another player as it is now (interpolated); false: not here, or nothing heard of it yet
@@ -83,9 +93,57 @@ namespace sa_net
         const Clock &clock() const { return m_clock; }
         void setRules(uint8_t r) { m_rules = r; } // the host's: Rules
         uint8_t rules() const { return m_rules; }
+
+        // ---- who may play ----
+        // this install's secret: a guest's key for a host is made from it. Never sent, never shown
+        void setSecret(const Key &k) { m_install = k; }
+        struct Visitor
+        {
+            uint64_t who = 0; // a number made from the player's key: the same in every session with this host
+            std::string name;
+        };
+        // the host's. Who has been in this session before passes `locked` and `askFirst`
+        bool locked() const { return m_locked; }
+        void setGuard(bool locked, bool askFirst) { m_locked = locked, m_askFirst = askFirst; }
+        void setBlocked(const std::vector<uint64_t> &who)
+        {
+            if (who.size() < m_blocked.size())
+                m_blockedIps.clear(); // somebody is let in again: not by the key alone
+            m_blocked = who;
+        }
+        void setNearOnly(bool on) { m_nearOnly = on; } // answers only its own networks: home, a VPN. What else arrives is dropped unread
+        bool keptOut() const { return m_keptOut; }     // ... and that has happened
+        std::vector<Visitor> asking() const;           // they wait for the host's yes
+        bool somebodyComes() const { return !asking().empty() || (m_letInAt > 0 && m_now - m_letInAt < 10000.0); } // ... or have just got it
+        void decide(uint64_t who, bool yes);
+        Visitor visitor(int player) const; // host: who sits there
+        void kick(int player, bool block) { sendOut(player, block ? Reason::Blocked : Reason::Kicked); } // block: also nobody new from that address for ten minutes, no longer, as a home or a mobile provider has one address for many. Remembering `who` is the caller's
+        // ---- a vote to kick, for every player; the host counts (net/vote.h) ----
+        struct Vote
+        {
+            uint32_t id = 0; // 0: none runs
+            int by = -1, target = -1;
+            std::string byName, targetName;
+            double until = 0;
+            bool said = false; // this player has answered, or started it
+        };
+        const Vote &vote() const { return m_vote; }
+        struct VoteNews
+        {
+            enum What { Runs, Kicked, Stays, Refused } what = Runs;
+            Vote vote;                                   // not for Refused
+            Ballot::Answer why = Ballot::Answer::Ok; // Refused: only who wanted to start one hears it
+        };
+        void startVote(int target);
+        void sayVote(bool yes);
+        bool takeVoteNews(VoteNews &out);
+        bool changeCode(const std::string &code); // who is in stays; everybody else needs the new one, also who was in before
+        bool waitsForYes() const { return m_phase == Phase::Joining && m_waitsForYes; } // a guest
+        bool playsFrom(const Address &a) const; // host: a guest with this address is in
         // the cars and people this player looks after, to everybody: as often as the caller likes, split into datagrams here
         void sendCrowd(const std::vector<CrowdOne> &all, double nowMs);
         bool takeCrowd(CrowdPart &out); // the next part that arrived
+        void setTestGate(const Address &gate) { m_udp.setTestGate(gate); }
         void setTestLink(int delayMs, int jitterMs, int lossPercent) { m_udp.setTestLink(delayMs, jitterMs, lossPercent); }
 
     private:
@@ -100,7 +158,8 @@ namespace sa_net
             bool here = false;
             Address at;
             uint32_t token = 0, nonce = 0;
-            double heard = 0, freeAt = 0, allowance = 0, allowedAt = 0;
+            Visitor visitor;
+            double heard = 0, freeAt = 0, allowance = 0, allowedAt = 0, crowds = 0, crowdsAt = 0;
             Line line;
             Message welcome; // sent again when it got lost
         };
@@ -141,6 +200,8 @@ namespace sa_net
         void greet(double now);       // Joining: a new greeting to m_to[m_at]
         void tryNext(double now);     // the next address
         void refused(Reason r, double now);
+        bool admits(const Address &from, const Visitor &v, double now, Reason &no); // host
+        bool isNear(uint32_t ip) const;
         void lineLost(double now);
         static bool queueEvent(Link &l, const ModEvent &e);
         void serveLink(int partner, double now);
@@ -152,9 +213,13 @@ namespace sa_net
         void deliver(const ModEvent &e, int seat);
         void eventMessage(Link &l, const Message &m, int seat); // seat: the guest it came from, 0: the host
         void strangerAsks(const Address &from, const Message &m, double now);
+        void sendOut(int player, Reason why);
         void answerLook(const Address &from, const Message &m, double now);
         // what the session key and the proofs are made of
-        Key derive(const char *what, const Message &m) const;
+        Key derive(const char *what, const Message &m) const { return derive(m_key, what, m); }
+        static Key derive(const Key &k, const char *what, const Message &m);
+        void useCode(const std::string &code);
+        uint64_t hostIdPad() const; // what the host's number in a Challenge is covered with
         void makeLine(Line &l, const Message &welcome, bool host) const;
         void send(const Address &to, Message m, uint32_t token, double now); // readable: the handshake and the search
         void sendTo(int partner, Message m, double now);                     // encrypted: to a seat (host), or 0: to the host
@@ -172,10 +237,45 @@ namespace sa_net
         double m_lookMs = 0, m_lookUntil = 0, m_tryUntil = 0, m_lostAt = 0; // m_lookUntil 0: not started, or for ever
         Reason m_refusal = Reason::None; // what an address of the list has answered
         bool m_lost = false, m_hold = false;
+        bool m_openJoin = false, m_waitsForYes = false;
+        std::deque<std::pair<Address, std::vector<uint8_t>>> m_aside;
+        Key m_install{};
+        // host: who may play
+        struct Knock
+        {
+            Visitor visitor;
+            double heard = 0;
+        };
+        struct No
+        {
+            double until = 0;
+            Reason reason = Reason::None;
+        };
+        bool m_locked = false, m_askFirst = false, m_nearOnly = false, m_keptOut = false;
+        std::vector<Network> m_nets;
+        std::vector<uint64_t> m_blocked, m_known; // m_known: has been in, or was given a yes
+        std::map<uint32_t, double> m_blockedIps; // until when
+        std::vector<Knock> m_knocks;
+        double m_letInAt = 0;
+        std::map<uint64_t, No> m_no;
+        void ballotPlayers(Ballot::Players &who) const;
+        void voteStart(int by, int target);
+        void voteWord(const ModEvent &e);
+        void sendVote(int seat, const VoteWord &v);
+        void voteRuns(uint32_t id, int target, int by, double seconds);
+        void voteOver(uint32_t id, Ballot::End how);
+        void voteRefused(Ballot::Answer why) { m_voteNews.push_back({VoteNews::Refused, {}, why}); }
+        void serveVote(double now);
+        Ballot m_ballot; // host
+        Vote m_vote;
+        uint32_t m_voteSeen = 0; // guest: the last one that is over. Its "runs" may come after its "over"
+        std::deque<VoteNews> m_voteNews;
         bool m_asked = false, m_cannotAnswer = false;
         uint32_t m_token = 0, m_nonce = 0, m_seq = 0;
-        uint64_t m_cookie = 0;
+        uint64_t m_cookie = 0, m_hostId = 0;
         std::string m_code;
+        std::vector<std::string> m_oldCodes;
+        std::vector<Key> m_oldKeys; // host: of its last codes. They open nothing, but who has one reads that it has run out
         Key m_key{};                   // made from the code and m_salt
         std::array<uint8_t, 16> m_salt{};
         bool m_haveKey = false;
@@ -199,6 +299,8 @@ namespace sa_net
     };
 
     const char *reasonLine(Reason r);
+    std::string visitorTag(uint64_t who); // "#4F2A": tells two people with one name apart
     inline constexpr const char *kNobodyAnswers = "Nobody answers there. Is the host's game open?";
+    inline constexpr const char *kNoAnswerYet = "The host has not said yes. Try again later.";
     inline constexpr const char *kHostStaysAway = "The host did not come back.";
 }

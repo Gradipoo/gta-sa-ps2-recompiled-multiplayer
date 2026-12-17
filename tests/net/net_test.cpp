@@ -29,7 +29,7 @@ static PlayerState walker(float x, float speed)
     s.pos[0] = x, s.pos[1] = -1666.0f, s.pos[2] = 13.5f;
     s.vel[0] = speed;
     s.heading = -1.5f;
-    s.weapon = 22, s.health = 100, s.armour = 50;
+    s.weapon = 22, s.health = 100, s.armour = 50, s.fullHealth = 176;
     return s;
 }
 static PlayerState driver()
@@ -90,7 +90,7 @@ static void packets()
     const PlayerState s = driver();
     const std::vector<uint8_t> d = encodeMessage(stateMessage(s));
     decodeMessage(d.data(), d.size(), r);
-    check(r.token == 0x12345678u && r.state.skin == 288 && r.state.radio == 7 && r.state.taken == 5 && r.state.model == 411 && r.state.carHealth == 987 && r.state.pos[1] == s.pos[1] && r.state.vel[0] == 20.0f &&
+    check(r.token == 0x12345678u && r.state.skin == 288 && r.state.radio == 7 && r.state.taken == 5 && r.state.model == 411 && r.state.carHealth == 987 && r.state.health == 100 && r.state.armour == 50 && r.state.fullHealth == 176 && r.state.pos[1] == s.pos[1] && r.state.vel[0] == 20.0f &&
               r.state.colour[1] == 126 && std::fabs(r.state.quat[2] - 0.7f) < 1e-4f,
           "a State's fields survive");
     bool named = true;
@@ -257,6 +257,9 @@ static void addresses()
     check(!parseInvite("", back) && !parseInvite("see you at 21:00, code red", back) && !parseInvite(std::string(5000, '.'), back), "other text is none");
     check(parseInvite("1.1.1.1 1.1.1.1 1.1.1.2 1.1.1.3 1.1.1.4 1.1.1.5 code: " + std::string(90, 'x'), back) && back.at.size() == kInviteAddresses && back.code.size() == 32,
           "a long one is cut off");
+    constexpr int64_t now = 1800000000, minute = 60;
+    check(codeSecondsLeft(now - 18 * minute, now) == 42 * minute && codeSecondsLeft(now - 59 * minute, now) == minute && !codeSecondsLeft(now - 60 * minute, now), "a code for the internet is good for an hour");
+    check(!codeSecondsLeft(0, now) && !codeSecondsLeft(now + 300 * minute, now) && !codeSecondsLeft(INT64_MIN, now) && codeSecondsLeft(now + 60, now) == kCodeSeconds, "no time, or one that lies ahead: run out; a clock that was set back a little is fine");
     const std::string code = freshCode();
     check(code.size() == 8 && cleanCode(code) == code && code.find_first_of("0O1IL") == std::string::npos && freshCode() != code, "a new code: eight letters nobody mixes up");
 
@@ -490,6 +493,36 @@ static void sessions()
     for (CrowdPart c; w.s[3]->takeCrowd(c);)
         arrived += c.from == 1 ? c.all.size() : 0;
     check(arrived == 40, "40 cars around one guest arrive at another");
+
+    size_t parts = 0;
+    for (int i = 0; i < 120; ++i)
+    {
+        for (int k = 0; k < 5; ++k)
+            w.s[1]->sendCrowd(street(40), w.now);
+        w.run(1000.0 / 60.0);
+        for (CrowdPart c; w.s[3]->takeCrowd(c);)
+            parts += c.from == 1;
+    }
+    check(parts > 60 && parts < 250 && h.players() == 15 && w.s[1]->phase() == Phase::Joined, "a changed game floods the streets: what it may send a second goes on, no more");
+
+    // two answers to strangers: the same salt and the same covered number, or codes could be tried out at home
+    bool asked = true;
+    std::array<std::array<uint8_t, 24>, 2> said{};
+    for (size_t i = 0; i < 2; ++i)
+    {
+        Udp ask;
+        Message hello;
+        hello.type = Type::Hello, hello.nonce = 11 + static_cast<uint32_t>(i), hello.gameVersion = 1;
+        ask.connect(w.host, why), ask.send({}, encodeMessage(hello), w.now);
+        w.run(100);
+        uint8_t buf[256];
+        Address from;
+        Message c;
+        const int n = ask.receive(buf, sizeof buf, from);
+        asked = asked && n > 0 && decodeMessage(buf, static_cast<size_t>(n), c) == Decoded::Ok && c.type == Type::Challenge;
+        std::memcpy(said[i].data(), &c.hostId, 8), std::memcpy(said[i].data() + 8, c.salt, sizeof c.salt);
+    }
+    check(asked && said[0] == said[1], "every stranger gets the same answer: two of them do not help to find the code");
 
     w.s[1]->leave();
     w.run(200);
@@ -1055,6 +1088,30 @@ static void thrownThings()
               !unpackThing(Say::Stuck, word(stuck, 0, 1u << 8 | 4), u) && !unpackThing(Say::Stuck, word(stuck, 1, static_cast<uint32_t>(kMaxPlayers) << 16 | 1), u) && !unpackThing(Say::Stuck, with(stuck, 2, 30), u),
           "no other weapon, kind, player, and nothing that sticks far from its car");
     check(!unpackThing(Say::Thrown, boom, u) && !unpackThing(Say::Boom, thrown, u) && !unpackThing(Say::Gone, boom, u) && !unpackThing(Say::Stuck, thrown, u), "one kind of message is never read as another");
+    const float push[12] = {0.2f, -0.9f, 0, 12, -3, 0.5f, 40, 1, 0, 0.01f, 0, 2};
+    bool fair = fairPush(push, 12);
+    for (const float bad : {nan, inf, 3e38f, -3e38f, 1001.0f})
+        for (size_t i = 0; i < 12; ++i)
+        {
+            float v[12];
+            std::copy(push, push + 12, v), v[i] = bad;
+            fair = fair && !fairPush(v, 12);
+        }
+    check(fair, "no push with a number that makes a car's speed none");
+    ModelsWanted w;
+    std::vector<int> back;
+    const auto giveBack = [&back](int m) { return back.push_back(m), true; };
+    bool few = true;
+    for (int m = 400; m < 600; ++m)
+        few = w.want(m) == (m < 400 + static_cast<int>(ModelsWanted::kMost)) && few;
+    w.done(400);
+    for (int f = 0; f < ModelsWanted::kKeepFrames; ++f)
+        w.want(401), w.frame(giveBack);
+    few = few && back.empty() && !w.has(400) && w.has(402);
+    w.frame([](int) { return false; });
+    few = few && w.has(402);
+    w.frame(giveBack);
+    check(few && w.size() == 1 && w.has(401) && back.size() == ModelsWanted::kMost - 2, "a changed game asks for every model of the disc: few at a time, and those nobody takes are given back");
     uint32_t seed = 12345;
     size_t read = 0;
     for (int n = 0; n < 200000; ++n)
@@ -1078,13 +1135,254 @@ static void thrownThings()
     check(taken >= 44 && taken <= 48, "a game that throws a thousand things a second gets 8 at once and 4 a second");
 }
 
-int main()
+// the rules alone: no network, the clock is a number
+static void voteRules()
 {
+    std::printf("vote to kick: the rules\n");
+    using A = Ballot::Answer;
+    using E = Ballot::End;
+    const Ballot::Players three = {1, 2, 3}, four = {1, 2, 3, 4}, five = {1, 2, 3, 4, 5}, two = {1, 2};
+    {
+        Ballot b;
+        check(b.start(1, 0, two, 0) == A::NotHim && b.start(0, 1, two, 0) == A::TooFew, "two players: no vote, and never about the host");
+        check(b.start(1, 1, three, 0) == A::NotHim && b.start(1, 5, three, 0) == A::NotHim && b.start(-1, 1, three, 0) == A::NotHim && b.start(1, 99, three, 0) == A::NotHim, "not about oneself, an empty seat or a number that is none");
+    }
+    {
+        Ballot b;
+        check(b.start(1, 2, three, 0) == A::Ok && b.look(three, 0) == E::None, "three players: the one who starts it is not enough");
+        check(!b.say(2, b.running(), false, three) && !b.say(0, b.running() + 1, true, three) && !b.say(1, b.running(), true, three), "the one it is about has no vote, another vote's answer and a second one do not count");
+        check(b.start(0, 2, three, 10) == A::Running, "one vote at a time");
+        check(b.say(0, b.running(), true, three) && b.look(three, 20) == E::Kicked && !b.running(), "both others: kicked");
+    }
+    {
+        Ballot b;
+        b.start(1, 2, four, 0);
+        check(b.say(3, b.running(), false, four) && b.look(four, 10) == E::None && b.say(0, b.running(), true, four) && b.look(four, 20) == E::Kicked, "four players: two of three");
+    }
+    {
+        Ballot b;
+        b.start(1, 2, five, 0);
+        check(b.say(0, b.running(), true, five) && b.look(five, 10) == E::None, "five players: two of four is half, not more");
+        check(b.look(five, kVoteMs + 1) == E::Stays, "no answer is a no");
+        check(b.start(1, 3, five, kVoteMs + 2) == A::TooSoon && b.start(0, 2, five, kVoteMs + 2) == A::Spared, "not again at once: the same starter, the same player");
+        check(b.start(1, 3, five, kVoteAgainMs + 1) == A::Ok, "after two minutes the starter may again");
+        b.say(0, b.running(), false, five), b.say(2, b.running(), false, five);
+        check(b.look(five, kVoteAgainMs + 2) == E::Stays, "it ends at once when it cannot succeed any more");
+        check(b.start(0, 2, five, kVoteMs + kVoteTargetMs + 2) == A::Ok, "after five minutes the player may be voted on again");
+    }
+    {
+        Ballot b;
+        b.start(1, 2, four, 0);
+        const Ballot::Players other = {1, 2, 3, 9}, gone = {1, 2, 0, 4}, small = {1, 2, 3};
+        check(!b.say(3, b.running(), true, other), "who sits down later in a voter's seat has no vote");
+        check(b.look(small, 5) == E::None && b.say(0, b.running(), false, small) && b.look(small, 6) == E::Stays, "a voter who leaves makes it no easier");
+        b.start(0, 1, four, 10);
+        const Ballot::Players left = {1, 0, 3, 4};
+        check(b.look(left, 11) == E::Stays && !b.running() && b.start(3, 2, gone, 12) == A::NotHim, "the one it is about has left: over");
+    }
+    std::mt19937 rnd(5);
+    int good = 0, bad = 0;
+    for (int n = 0; n < 200000; ++n)
+    {
+        ModEvent e;
+        e.from = static_cast<uint8_t>(rnd() % 10), e.id = kEventVote, e.count = static_cast<uint8_t>(rnd() % 8 ? 5 : rnd() % 17), e.whole = static_cast<uint16_t>(rnd() % 8 ? 31 : rnd());
+        for (int i = 0; i < 5; ++i)
+            e.value[i] = rnd() % 4 ? rnd() % 9 : rnd();
+        const bool host = rnd() & 1;
+        VoteWord v;
+        if (!readVote(e, host, v))
+            continue;
+        ++good;
+        const bool about = v.kind == VoteWord::Start ? v.a > 0 && v.a < kMaxPlayers : v.kind == VoteWord::Runs ? v.b > 0 && v.b < kMaxPlayers && v.c < kMaxPlayers && v.d <= 30 : true;
+        bad += !about || host != (e.from != 0) || host != (v.kind == VoteWord::Start || v.kind == VoteWord::Say);
+    }
+    check(good > 100 && bad == 0, "200000 thrown words: only what that side may say, with seats that exist");
+}
+
+static void voteLive()
+{
+    std::printf("vote to kick: over the network\n");
+    World w;
+    std::string why;
+    Session &h = w.add();
+    h.host({0x7F000001u, 0}, 8, "ABCD2345", why);
+    w.host = {0x7F000001u, h.port()};
+    const auto guest = [&](uint8_t n, const char *name) -> Session & {
+        Session &g = w.add();
+        Key k{};
+        k[0] = n;
+        g.setSecret(k), g.setName(name), g.join(w.host, "ABCD2345", why);
+        w.run(700);
+        return g;
+    };
+    const auto news = [](Session &s, Session::VoteNews::What what) {
+        bool found = false;
+        for (Session::VoteNews n; s.takeVoteNews(n);)
+            found = found || n.what == what;
+        return found;
+    };
+    using News = Session::VoteNews;
+    Session &a = guest(2, "CJ"), &b = guest(3, "Ryder");
+    a.startVote(0), w.run(300);
+    check(!h.vote().id && h.phase() == Phase::Hosting, "nobody votes the host out");
+    a.startVote(b.id()), w.run(300);
+    check(h.vote().id && h.vote().byName == "CJ" && h.vote().targetName == "Ryder" && a.vote().said && b.vote().target == b.id() && news(h, News::Runs) && news(b, News::Runs), "everybody is told, also the one it is about");
+    b.sayVote(false), w.run(300);
+    check(h.vote().id != 0, "whose word does not count");
+    h.sayVote(false), w.run(300);
+    check(!h.vote().id && !a.vote().id && !b.vote().id && b.phase() == Phase::Joined && news(a, News::Stays), "a no: the player stays, everybody reads it");
+    a.startVote(b.id()), w.run(300);
+    check(!h.vote().id && news(a, News::Refused), "not again at once: the starter reads why");
+    w.run(301000, true, 100);
+    ModEvent forged = voteEvent(0, {VoteWord::Say, 2, 1});
+    check(!a.sendEvent(forged), "a mod cannot send a vote");
+    a.startVote(b.id()), w.run(300), h.sayVote(true), w.run(500);
+    check(b.phase() == Phase::Ended && b.why() == reasonLine(Reason::VotedOut) && a.phase() == Phase::Joined && news(a, News::Kicked), "enough yes: out, and it reads why");
+    w.run(61000, true, 100);
+    Session &b2 = guest(3, "Other");
+    check(b2.phase() == Phase::Ended && b2.why() == reasonLine(Reason::VotedOut), "a minute later, under another name: not yet");
+    w.run(245000, true, 100);
+    Session &b3 = guest(3, "Ryder");
+    check(b3.phase() == Phase::Joined, "after five minutes it is in again");
+}
+
+static void whoMayPlay()
+{
+    std::printf("who may play\n");
+    World w;
+    std::string why;
+    Session &h = w.add();
+    h.host({0x7F000001u, 0}, 8, "ABCD2345", why);
+    w.host = {0x7F000001u, h.port()};
+    const auto secret = [](uint8_t n) {
+        Key k{};
+        k[0] = n;
+        return k;
+    };
+    h.setSecret(secret(1));
+    const auto guest = [&](uint8_t n, const char *name) -> Session & {
+        Session &g = w.add();
+        g.setSecret(secret(n)), g.setName(name), g.join(w.host, "ABCD2345", why);
+        w.run(700);
+        return g;
+    };
+    const auto seatOf = [&](const Session &g) { return g.id(); };
+    Session &a = guest(2, "CJ"), &b = guest(3, "CJ");
+    const uint64_t whoA = h.visitor(seatOf(a)).who, whoB = h.visitor(seatOf(b)).who;
+    check(whoA && whoB && whoA != whoB && visitorTag(whoA) != visitorTag(whoB) && h.visitor(seatOf(a)).name == "CJ" && h.visitor(seatOf(b)).name == "CJ", "two guests with one name are told apart");
+    h.kick(seatOf(a), false);
+    w.run(300);
+    check(a.phase() == Phase::Ended && a.why() == reasonLine(Reason::Kicked) && b.phase() == Phase::Joined && h.players() == 5, "kicked: out, and it reads why; the other with the same name stays");
+    Session &a2 = guest(2, "Innocent");
+    check(a2.phase() == Phase::Ended && a2.why() == reasonLine(Reason::Kicked), "not back at once");
+    w.run(61000);
+    Session &a3 = guest(2, "Innocent");
+    check(a3.phase() == Phase::Joined && h.visitor(seatOf(a3)).who == whoA, "later it may come again, and the host knows it under another name");
+    h.kick(seatOf(a3), true);
+    w.run(20000);
+    Session &a4 = guest(2, "Ryder");
+    check(a4.phase() == Phase::Ended && a4.why() == reasonLine(Reason::Blocked), "blocked: it stays out, whatever its name is");
+    Session &fresh = guest(4, "Ryder");
+    check(fresh.phase() == Phase::Ended && fresh.why() == reasonLine(Reason::Blocked), "a new key from the same address: not for ten minutes");
+    b.leave(), w.run(300), b.join(w.host, "ABCD2345", why), w.run(4000);
+    check(b.phase() == Phase::Joined, "somebody from that address who was in before: yes");
+    w.run(600000, true, 200);
+    Session &fresh2 = guest(4, "Ryder"), &a5 = guest(2, "Ryder");
+    check(fresh2.phase() == Phase::Joined && a5.phase() == Phase::Ended, "ten minutes later only the blocked player is out");
+    h.setBlocked({});
+    Session &a6 = guest(2, "CJ");
+    check(a6.phase() == Phase::Joined, "unblocked: in again");
+
+    h.setGuard(true, false);
+    Session &c = guest(5, "Sweet");
+    check(c.phase() == Phase::Ended && c.why() == reasonLine(Reason::Locked), "locked: nobody new");
+    a6.leave(), w.run(300), a6.join(w.host, "ABCD2345", why), w.run(4000);
+    check(a6.phase() == Phase::Joined, "locked: who was in comes back");
+    h.setGuard(false, true);
+    Session &d = guest(6, "Kendl");
+    w.run(3000);
+    const std::vector<Session::Visitor> asks = h.asking();
+    check(d.phase() == Phase::Joining && d.waitsForYes() && asks.size() == 1 && asks[0].name == "Kendl" && !(h.players() >> 7 & 1), "the host is asked, the guest waits and has no seat");
+    w.run(20000);
+    h.decide(h.asking().at(0).who, true);
+    const bool comes = h.asking().empty() && h.somebodyComes();
+    w.run(1500);
+    check(d.phase() == Phase::Joined && h.asking().empty(), "after the yes it is in");
+    w.run(10000);
+    check(comes && !h.somebodyComes(), "between the yes and the game it counts as on the way (the code waits for it)");
+    Session &e = guest(7, "Smoke");
+    h.decide(h.asking().at(0).who, false);
+    w.run(1500);
+    check(e.phase() == Phase::Ended && e.why() == reasonLine(Reason::Declined), "after a no it reads that");
+    Session &gone = guest(8, "Cesar");
+    const bool knocked = h.asking().size() == 1;
+    gone.leave(), w.run(6000);
+    check(knocked && h.asking().empty(), "who gives up is not asked about any more");
+    h.setGuard(false, false);
+
+    Session &other = w.add();
+    other.setSecret(secret(99));
+    other.host({0x7F000001u, 0}, 8, "ABCD2345", why);
+    Session &f = w.add();
+    f.setSecret(secret(3)), f.setName("CJ"), f.join(Address{0x7F000001u, other.port()}, "ABCD2345", why);
+    w.run(700);
+    check(f.phase() == Phase::Joined && other.visitor(f.id()).who != whoB, "another host sees another number for the same player");
+    other.kick(f.id(), false), f.leave();
+
+    const uint8_t before = h.players();
+    h.changeCode("WXYZ6789");
+    w.run(1000);
+    Session &n = guest(9, "Late");
+    check(h.players() == before && n.phase() == Phase::Ended && n.why() == reasonLine(Reason::CodeOver), "a new code: who is in stays, the old code opens nothing, and its owner reads that it has run out");
+    n.join(w.host, "MNPQ2345", why), w.run(700);
+    check(n.phase() == Phase::Ended && n.why() == reasonLine(Reason::WrongCode), "who guesses hears nothing of that");
+    n.join(w.host, "WXYZ6789", why), w.run(700);
+    check(n.phase() == Phase::Joined, "the new one does");
+
+    check(!h.keptOut(), "nobody from outside has been here");
+}
+
+// a guest without a game, for a check with real ones (tools/net_meet_live_check.py): `guest ADDRESS CODE NAME VERSION [SEAT]`. With SEAT it asks
+// for a vote about that player once it is in. It prints why it ends
+static int guestAlone(int argc, char **argv)
+{
+    Address host;
+    std::string why;
+    if (argc < 6 || !parseAddress(argv[2], false, host))
+        return 2;
+    Session s(static_cast<uint32_t>(std::stoul(argv[5])));
+    Key k{};
+    k[0] = static_cast<uint8_t>(argv[4][0]);
+    s.setSecret(k), s.setName(argv[4]);
+    if (!s.join(host, argv[3], why))
+        return 2;
+    const auto start = std::chrono::steady_clock::now();
+    double in = 0;
+    for (double now = 0; now < 120000 && s.phase() != Phase::Ended; std::this_thread::sleep_for(std::chrono::milliseconds(16)))
+    {
+        now = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        s.poll(now + 1000, nullptr);
+        if (argc > 6 && s.phase() == Phase::Joined && in == 0)
+            in = now;
+        if (in > 0 && now > in + 2000)
+            s.startVote(std::atoi(argv[6])), in = -1;
+    }
+    std::printf("%s\n", s.why().c_str());
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc > 1 && std::string(argv[1]) == "guest")
+        return guestAlone(argc, argv);
     packets();
     sealing();
     addresses();
     interpolation();
     sessions();
+    voteRules();
+    voteLive();
+    whoMayPlay();
     eight();
     farAway();
     lostHost();

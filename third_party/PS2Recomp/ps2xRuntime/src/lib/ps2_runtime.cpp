@@ -1,6 +1,7 @@
 #include "runtime/ps2_missing_target.h" // [sa] host_include: setMissingTargetHook
 #include "runtime/ps2_render_worker.h" // [gta-recomp]
 #include "runtime/ps2_frame_input.h"
+#include "runtime/ps2_frame_stamp.h"
 #include "runtime/ps2_present.h" // [gta-recomp]
 #include "runtime/ps2_chain_async.h" // [sa] asynchronous chain walk
 #include "runtime/ps2_iop_native.h" // [gta-recomp]
@@ -617,12 +618,15 @@ namespace
     {
         int64_t stampNs = 0, startNs = 0, inputNs = 0; // inputNs: the input snapshot at the frame's start
     };
-    GameStamp g_stamps[2];
+    constexpr int kStampsKept = 4; // the frame that starts, and what still waits for its flip (two at most in RenderWare's queue)
+    GameStamp g_stamps[kStampsKept];
     int g_stampCount = 0;
+    std::atomic<uint64_t> g_stampCounts[3]; // frames ended by a flip with a time, without one, and by a VBlank because the game took too long
+    int64_t g_flippedStampNs = 0; // ps2NoteVBlankFlip
     std::atomic<int64_t> g_hostPeriodNs{0};
 
     // the display registers as they are now; the frame ends after the GS work posted before it
-    void postFrameEnd(GSHwBackendHandle *hw, PS2Memory &memory, GameStamp stamp = {})
+    void postFrameEnd(GSHwBackendHandle *hw, PS2Memory &memory, GameStamp stamp = {}, int64_t vblankStampNs = 0)
     {
         struct Regs
         {
@@ -631,11 +635,12 @@ namespace
         std::memcpy(regs.v, &memory.gs(), sizeof(regs.v));
         ps2perf::PhaseScope renderTime(ps2perf::Phase::Render); // waiting for the worker counts as render time
         g_framesPosted.fetch_add(1, std::memory_order_relaxed);
-        ps2_render_worker::post([hw, regs, stamp] {
-            ps2_render_worker::runOnGsStage([hw, regs, stamp] {
+        ps2_render_worker::post([hw, regs, stamp, vblankStampNs] {
+            ps2_render_worker::runOnGsStage([hw, regs, stamp, vblankStampNs] {
                 if (stamp.stampNs)
                     hw->setFrameStamp(stamp.stampNs, stamp.startNs);
                 gsHwSetFrameInput(stamp.inputNs);
+                gsHwSetVBlankStamp(vblankStampNs);
                 hw->endFrame(regs.v);
             }, true);
         }, true);
@@ -776,27 +781,48 @@ int ps2HostTickState() // [sa] ps2_chain_async.h
 
 void ps2SetHostPacedFrames(bool on) { g_hostPaced.store(on, std::memory_order_relaxed); }
 
+uint64_t ps2FrameStampCount(int which) { return g_stampCounts[which].load(std::memory_order_relaxed); } // [sa] ps2_frame_stamp.h
+
+static GameStamp takeStamp()
+{
+    GameStamp stamp;
+    if (g_stampCount > 0)
+    {
+        stamp = g_stamps[0];
+        std::copy(g_stamps + 1, g_stamps + g_stampCount, g_stamps);
+        --g_stampCount;
+    }
+    return stamp;
+}
+
+void ps2NoteVBlankFlip() { g_flippedStampNs = takeStamp().stampNs; } // [sa] ps2_frame_stamp.h
+
 void ps2PresentGameFrame()
 {
     if (!g_presentHw || !g_presentMemory || !g_presentOnGameFrames.load(std::memory_order_relaxed))
         return;
     g_lastGameFrameNs.store(presentNowNs(), std::memory_order_relaxed);
-    GameStamp stamp; // [sa] the oldest frame start not yet presented
-    if (g_stampCount > 0)
-    {
-        stamp = g_stamps[0];
-        g_stamps[0] = g_stamps[1];
-        --g_stampCount;
-    }
+    const GameStamp stamp = takeStamp(); // [sa] the oldest frame start not yet presented
+    ++g_stampCounts[stamp.stampNs > 0 ? 0 : 1];
     postFrameEnd(g_presentHw, *g_presentMemory, stamp);
+}
+
+void ps2KeepFrameStamps(int waiting) // [sa] ps2_frame_stamp.h
+{
+    waiting = waiting < 0 ? std::min(g_stampCount, 1) : std::min(waiting, kStampsKept - 1);
+    GameStamp kept[kStampsKept];
+    const int n = std::min(waiting, g_stampCount);
+    std::copy(g_stamps + g_stampCount - n, g_stamps + g_stampCount, kept + waiting - n); // too few: the oldest have none
+    std::copy(kept, kept + waiting, g_stamps);
+    g_stampCount = waiting;
 }
 
 void ps2PushGameFrameStamp(int64_t stampNs, int64_t startNs)
 {
-    if (g_stampCount == 2) // a frame start with no flip (loading): the oldest dropped
+    if (g_stampCount == kStampsKept) // frame starts with no flip (loading): the oldest dropped
     {
-        g_stamps[0] = g_stamps[1];
-        g_stampCount = 1;
+        std::copy(g_stamps + 1, g_stamps + kStampsKept, g_stamps);
+        --g_stampCount;
     }
     g_stamps[g_stampCount++] = {stampNs, startNs, platform::inputSnapshotNs()};
 }
@@ -882,7 +908,10 @@ void PS2Runtime::presentGpuVBlank(uint64_t vsyncTick)
     }();
     if (m_hw && !(g_presentOnGameFrames.load(std::memory_order_relaxed) &&
                   presentNowNs() - g_lastGameFrameNs.load(std::memory_order_relaxed) < s_fallbackNs))
-        postFrameEnd(m_hw, m_memory);
+    {
+        ++g_stampCounts[2];
+        postFrameEnd(m_hw, m_memory, {}, g_presentOnGameFrames.load(std::memory_order_relaxed) ? 0 : g_flippedStampNs);
+    }
     if (!m_gpu)
         return;
     uint64_t regs[GSGpuRenderer::kPrivRegCount];

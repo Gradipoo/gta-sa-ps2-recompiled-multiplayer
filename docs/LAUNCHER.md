@@ -761,13 +761,17 @@ On a phone, Play also refuses while the game pack is not ready.
 ## Multiplayer
 
 The **Multiplayer** button beside Play (under it on a phone held upright) opens a side panel (`screens/multiplayer.cpp`, what it starts:
-`model/netplay.h`) with two choices, **Host** and **Join**, in three steps each. The launcher opens no port: it starts the game with
+`model/netplay.h`). It asks one thing at a time: **Host a game** or **Join a game**, and a host then where the friends are: **In the same place** (the
+same network, a VPN counts) or **Somewhere else** (the internet). The second question, and everything else about the internet, is there only with a
+[meeting point](MULTIPLAYER.md#join-with-the-code-alone). It is asked once (`net.who`); *Change* asks again. The page's one main button stays at the bottom, beside
+the page in a low, wide window; *More options* and *It does not connect?* are folded. Escape goes one page back. The launcher opens no port: it starts the game with
 orders for that one start, and the game does the rest ([MULTIPLAYER.md](MULTIPLAYER.md)).
 
 | | The game gets |
 |---|---|
 | Start and host | `SA_NET_HOST=7777`, `SA_NET_PLAYERS=2..8`, `SA_NET_CODE`, `SA_NET_WAIT=1` |
 | Start and join | `SA_NET_JOIN=ADDRESS:PORT[,ADDRESS:PORT...]` in the invite's order, `SA_NET_CODE`, `SA_NET_WAIT=1` |
+| Start and join with a code alone | `SA_NET_JOIN=meet`, `SA_NET_CODE`, `SA_NET_WAIT=1`: the game shows whose game it is and asks. Only when there is a [meeting point](MULTIPLAYER.md#join-with-the-code-alone) |
 | with "Free roam" (the usual choice) | also `SA_NET_FREEROAM=1`. "My story save" leaves it out; the choice is kept in `launcher.ini` (`mp_own_save`) |
 | with "Start without mods" | also `SA_MODS=0`. The switch is kept in `launcher.ini` (`mp_without_mods`) and means nothing to Play |
 
@@ -775,18 +779,27 @@ orders for that one start, and the game does the rest ([MULTIPLAYER.md](MULTIPLA
   variables first thing.
 - The invite is the game's own text (`src/net/invite.h`): version, this computer's addresses (home network first, VPN last), the code. Code, number of
   players and the last address are the game's settings in `sa.ini` (`net.code`, `net.players`, `net.address`, `net.joincode`), so the launcher and F2 >
-  Multiplayer show the same. They are not written while the game runs.
-- **Paste invite** takes the message with anything around it; `192.168.1.20 ABCD2345` can be typed. The panel says when the invite comes from another version.
+  Multiplayer show the same. They are not written while the game runs. A code for the internet is renewed after an hour (`net.codetime`; `codeSecondsLeft()` in
+  `src/net/invite.h`), also on a page that stays open: what it shows is what the game gets.
+- The join page has one field for whatever the friend sent. **Paste** takes the message with anything around it; `192.168.1.20 ABCD2345` can be typed, and a
+  code alone: twelve letters are for the internet, eight for a game in the list above (the only one that asks for a code is chosen by itself). The line under the field
+  says what was understood, and when the invite comes from another version.
+- **Internet addresses:** the orange notice (`trustNotice`) is on the internet host's page, under a code of twelve letters on the join page, and on the page that comes once
+  before the first game over the internet (`net.online=1` when it was read).
+- **The dot** under that notice on the host's and the join page (`serverLine`, `netplay::askServer`): *Online play is ready*, *Checking...* or *The server does not answer*, always
+  with the words. One GET of the meeting point's `/`, only while such a page is open, at most once a minute; *Try again* asks at once. Red stops nothing: the start button stays on.
+  In a low window the host's page has the dot in its head, above the code.
 - **Share...** (macOS, `model/text_share.h`) opens the system's share menu with the invite as plain text. AirDrop takes no plain text, so there it goes as a
   small file, deleted when it is sent. Windows and Linux have no such menu, and a phone's share hook takes files only: *Copy invite* there.
 - Addresses are private. They are drawn here and go into the invite, never into a log. Every `--screenshot` shows made-up ones.
 
 - **Join** lists the games in the home network while it is open (`netplay::lookForGames()`, the game's own `src/net/finder.h` in a thread). A full game or one of another
   version is shown and cannot be chosen; a chosen one asks only for its code. A VPN and other networks need the invite.
-- **Check connection** (`src/net/reach.h`) asks the invite's addresses once, only when pressed. What a player reads: [MULTIPLAYER.md](MULTIPLAYER.md#it-does-not-connect).
+- **Check connection** (`src/net/reach.h`) (under *It does not connect?*) asks the invite's addresses once, only when pressed. What a player reads: [MULTIPLAYER.md](MULTIPLAYER.md#it-does-not-connect).
 - **Host** on Windows reads the firewall's rules for the game (`src/net/firewall.h`), without admin rights, and never writes any. The button opens Windows' own page.
 
-Pictures: `--screen sheet:multiplayer`, `-join`, `-pasted`, `-version`, `-typing`, `-found`, `-chosen`, `-nobody`; `SA_LAUNCHER_TEST_REACH=N` and `SA_LAUNCHER_TEST_FIREWALL=N` set
+Pictures: `--screen sheet:multiplayer` (the first question), `-where`, `-agree`, `-host`, `-online`, `-more`, `-trouble`, `-join`, `-pasted`, `-version`, `-typing`, `-code`, `-near`, `-found`, `-chosen`, `-nobody`
+(the internet's pages need `SA_NET_MEET=https://meet.example.com`; a picture asks only a stand-in at `http://127.0.0.1:PORT`, `SA_LAUNCHER_TEST_SERVER=0..2` sets the dot); `SA_LAUNCHER_TEST_REACH=N` and `SA_LAUNCHER_TEST_FIREWALL=N` set
 the state of the check and the firewall. A picture sends nothing, unless `SA_NET_FIND_PORT` is set. `python3 tools/launcher_multiplayer_check.py` clicks through the panel with a
 stand-in for the game (`SA_LAUNCHER_TEST_COPY`, `SA_LAUNCHER_TEST_SHARE`: files that get what would be copied or shared).
 

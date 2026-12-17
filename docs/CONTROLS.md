@@ -104,7 +104,7 @@ the game's auto lock-on is switched off for pistols, SMGs, shotguns, assault rif
 launchers never locked), so the mouse aims; the lock-on search itself finds nothing, so no target marker shows, not even
 for a frame (`SA_LOCK_SEARCH=1`: the older clear-after-the-fact). Fists and thrown weapons keep their lock-on.
 
-**Health bar on the aimed ped** (Settings > Gameplay > Aiming > Health bar on aimed ped, `controls.aim_health_bar`, env `SA_AIM_HEALTHBAR=0|1`, On for a new install, Off for an existing sa.ini until chosen): the game only marks a lock-on target, so with free aim there was no feedback on who is hit. While the aim button is held on foot with a firearm and the game holds no lock, the ped nearest to the line through the crosshair (a thin cone that widens with distance, the nearest one in front, alive, within the weapon's range) gets a bar over its head in the look of the HUD's own health bar (armour above it when it has some). Mod peds work the same: the health comes from the ped itself. The hidden-run command `aimbar` reports the target (model, name, source, health, armour, distance), the displayed fraction and whether the bar is visible. Line of sight through walls is not tested.
+**Health bar on the aimed ped** (Settings > Gameplay > Aiming > Health bar on aimed ped, `controls.aim_health_bar`, env `SA_AIM_HEALTHBAR=0|1`, On for a new install, Off for an existing sa.ini until chosen): the game only marks a lock-on target, so with free aim there was no feedback on who is hit. While the aim button is held on foot with a firearm and the game holds no lock, the ped nearest to the line through the crosshair (a thin cone that widens with distance, the nearest one in front, alive, within the weapon's range) gets a bar over its head in the look of the HUD's own health bar (armour above it when it has some). Mod peds work the same: the health comes from the ped itself. In multiplayer the bar over another player shows what that player's own game says, relative to their full health; the colour of the game's lock-on marker over them follows it too. The hidden-run command `aimbar` reports the target (model, name, source, health, armour, distance), the displayed fraction and whether the bar is visible. Line of sight through walls is not tested.
 
 **Auto lock-on** (Settings > Gameplay > Aiming > Auto lock-on, `controls.auto_lock`, env `SA_AUTO_LOCK=0|1|2`) chooses
 between that free aim and the game's lock-on. **Off**: the free aim above, the mouse aims. **On**: the game's own PS2 lock-on
@@ -316,7 +316,7 @@ keyboard|playstation|xbox|nintendo|touch` (what Auto saw last), `glyphs text <de
   L3, R3, L1, R1, L2, R2); the pad tells the chord with the names of the pad in use.
 - **Races** (while connected, [MULTIPLAYER.md](MULTIPLAYER.md#races)): the same held button and the D-pad: up opens the race menu, right is yes (held: back to the
   last checkpoint), left is no. The game does not get the D-pad then: no radio, no gang commands, no camera change.
-  Finished before the others: a left click, Cross or a tap shows the next player who still races, the key that gets in and out of cars (F, Triangle) changes between them and your own car.
+  Finished before the others: a left click, Cross or a tap shows the next player who still races, the key that gets in and out of cars (F, Triangle) changes between them and your car. While the others are asked, up changes the car for everybody.
 
 ## Touch controls
 

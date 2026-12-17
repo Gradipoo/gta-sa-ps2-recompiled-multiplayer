@@ -1296,11 +1296,11 @@ and peds it spawned are handed back to the game) and started again. A new mod fo
 `math`, `utf8`, `coroutine`, `os.clock`, `os.time`. Not available: `io`, `os` (otherwise), `package`, `debug`, binary
 chunks. Files: `fs.read(path)` reads a file inside the mod folder (up to 1 MB), `fs.write(path, text)` writes only below
 the mod's `save/` folder (64 files, 1 MB each), `fs.exists(path)`, `fs.list(dir)`. `require("name")` loads `scripts/name.lua` of the same
-mod (dots are folders), once.
+mod (dots are folders), once; `require("lib/mode")` and the other files of `modes/lib` come with the game.
 
-### API (version `game.api` = "0.7")
+### API (version `game.api` = "0.8")
 
-`game.api` holds the version string; a script can test it (`if game.api < "0.5" then ... end`; every version only adds to the one before: 0.4 the `settings` calls and the `on_setting_changed` event, 0.5 the queries and timers marked 0.5 below, 0.6 the `multiplayer` calls, 0.7 the map: marker, roads, blips, checkpoints; nothing changed or was removed). The table below is the whole
+`game.api` holds the version string; a script can test it (`if game.api < "0.5" then ... end`; every version only adds to the one before: 0.4 the `settings` calls and the `on_setting_changed` event, 0.5 the queries and timers marked 0.5 below, 0.6 the `multiplayer` calls, 0.7 the map: marker, roads, blips, checkpoints, 0.8 the calls for multiplayer modes; nothing changed or was removed). The table below is the whole
 public API as of this version (checked against `src/game/sa_lua.cpp` and `sa_lua_prelude.inc`); names that begin with an
 underscore (`game._toast`, `game._keydown`, `game._track`) are internal. Functions that run a game command return `nil, message`
 when it fails (a stale handle, an unknown model ...). Not in it yet (a route line on the radar, hooks, runtime
@@ -1367,6 +1367,8 @@ model swaps, handling, sprites): the ranked list is in [AGENT_MODDING.md](AGENT_
 | `pad.device()`, `pad.label(button)` | 0.7: what the player uses now: `"keyboard"`, `"pad"` or `"touch"` / what a button is called on the controller in use (`"L1"`, `"LB"`; `"chord"`: the button to hold for `pad.chord`), for your texts |
 | `pad.chord(button)` | 0.7: whether `"up"` `"down"` `"left"` `"right"` of the D-pad is held together with Select (or the button the player chose for the menu chord). While a script asks in every frame, the game does not get the two, so nothing else happens: L1 would aim, and the D-pad alone changes the radio |
 | `hud.button(x, y, w, h, label, on_tap [, opts])` | 0.7: a button to tap, drawn for this frame as `hud.rect`; a free mouse works too. See "Drawing" |
+| `hud.mark(x, y, z, text [, colour [, opts]])` | 0.8: a sign at a place in the world (metres) for this frame: a small triangle above it, or with `opts = { flag = true }` a flag; below it the text and the distance. Seen through walls; nothing while the place is behind the camera |
+| `hud.tint(colour)`, `hud.tapAnywhere(on_tap [, id])` | 0.7: a colour over the whole picture of the game for this frame / a tap anywhere on it. See "Drawing" |
 | `hud.finger()`, `hud.covered(x, y, w, h [, anchor])` | 0.7: how large a button must be for a finger (9 mm on this screen) and where the touch controls' top row ends, both in HUD units (0, 0 without a touch screen) / whether a touch control lies in that place |
 | `player.interior()` | 0.7: 0 outside, else the number of the interior |
 | `vehicle.freeze(h, on)`, `vehicle.repair(h)` | 0.7: hold a vehicle where it is / like new |
@@ -1448,11 +1450,20 @@ sent over the network: everybody installs them. A mod cannot start, join or end 
 | `multiplayer.emptyStreets(on)` | 0.7: no traffic, parked cars or people in this player's game; other players keep theirs. Vehicles of players, scripts and missions stay. `false`: the game fills the streets again as before. Ends with the script or the connection |
 | `multiplayer.watch(n)`, `multiplayer.watch()` | 0.7: the view follows player `n` / comes back. The others do not see a watcher; the game gets no buttons. `true`, or `nil` and why. It comes back by itself when the script or the connection ends, or `n` is gone for 5 s |
 | `multiplayer.watching()` | 0.7: who is watched; 0: on the way back; `nil`: nobody |
+| `multiplayer.fight({ n, ... } [, { m, ... }])`, `multiplayer.fight()` | 0.7: this player is in a fight with players `n` (an empty list: with nobody yet) / it ends. Two who both list each other can hurt each other whatever the host's rule says; `m`: those who are protected now (grey name with a shield, nothing this player does touches them); nothing else hurts this player. They have 100 health and no armour; trainer, cheats and saving are off. At the end health and armour are as before. Ends with the script, and when another game is loaded; not with the connection. `true`, or `nil` and why |
+| `multiplayer.fighting()` | 0.7: whether it is on |
+| `multiplayer.fallen()` | 0.7: in a fight: the number of the player who has beaten this one, 0: not known, `nil`: still up. Nobody dies: no hospital, no bill, no weapon lost. The others see them dead until `revive` |
+| `multiplayer.revive(ms)` | 0.7: up again with 100 health; for `ms` nobody can hurt them, or until they shoot, throw or hit somebody. Weapons and the place are up to your script |
+| `multiplayer.protected()` | 0.7: ms left of that, 0: none |
 | `multiplayer.getOut()` | 0.7: whether the button that gets in and out of cars is held (free for your script while a ghost), and its key on the keyboard |
+| `multiplayer.begin()`, `multiplayer.done()` | 0.8: one game at a time. A script whose game begins takes the place: `true`, or `nil` and the name of the mod whose game goes on / gives it back. Ends with the script |
+| `multiplayer.current()` | 0.8: the name of the mod whose game goes on (the races and fights: `"multiplayer-race"`), `nil`: nobody's |
+| `multiplayer.setColour(n [, colour])` | 0.8: the colour of player `n`'s name and dot on this screen, a team's for example; without one their own again. Ends with the script |
+| `multiplayer.key(what)` | 0.8: the key the player chose for `"menu"`, `"yes"` and `"no"` in races: every game uses the same three |
 | `events.on("player_joined", fn)`, `"player_left"` | `fn(n)`; after joining, you hear it once for everybody who is already there |
 | `events.on("multiplayer_started", fn)`, `"multiplayer_ended"` | connected (`fn(your number)`) / not any more |
 
-A player is a table: `id`, `name`, `me`, `host`, and as soon as it is known `x`, `y`, `z`, `heading` (degrees), `health`, `armour`, `weapon`, `interior`, `dead`,
+A player is a table: `id`, `name`, `me`, `host`, `colour` (0.7: 0xRRGGBB, of the name and the dot), and as soon as it is known `x`, `y`, `z`, `heading` (degrees), `health`, `armour`, `weapon`, `interior`, `dead`,
 `inVehicle`, `shooting`, `ghost`, `watching` (0.7; a watcher's place is above the one watched), in a vehicle also `model` and `seat` (0: at the wheel), and `ped` / `vehicle` while shown in your world.
 
 ```lua
@@ -1475,6 +1486,10 @@ end)
 The example [`multiplayer-tag`](../examples/mods/multiplayer-tag) does all of this in a few lines;
 [`multiplayer-race`](../examples/mods/multiplayer-race) is a whole game: invitations, a start together, data that is too long for one message, results. The game has
 it built in and runs it while somebody is connected, also without mods; a copy of the folder in your mods folder runs instead of it. It is never in the list of mods.
+
+**A multiplayer mode** (0.8) is a mod with a line such as `players=2-8` in its `mod.ini`: *F2 > Multiplayer* lists it, and its script gets the event `mode_menu` when somebody picks it.
+`mod.mode` holds its number and checksum, `min` and `max`. `require("lib/mode")` gives every mod the library in `modes/lib`: invitation, teams, points, results. How to make one, and how to get it into
+the game: [Make a multiplayer mode](MULTIPLAYER_MODES.md).
 
 ### Roads and checkpoints (0.7)
 
@@ -1511,6 +1526,8 @@ Screen edges, Stretch), keep inside the safe area of a phone, and hide with the 
   `shadow = false` (a dark shadow is on by default). Text is cut at 240 bytes.
 - `hud.rect(x, y, w, h [, colour [, opts]])`: filled. `opts`: `outline = thickness` (an outline only), `round` (corner
   radius), `anchor`.
+- `hud.tint(colour)` (0.7): a colour over the whole picture of the game: been hit, a fade. Give it an alpha (`{200, 20, 10, 70}`). A large `hud.rect` is not the same: it
+  counts from the HUD's 4:3 box, which keeps inside the safe area and on an upright phone stands lower than the picture.
 - `hud.map(x, y, w, h, points [, opts])` (0.7): a small map with north up, as large as the way fits: the streets in grey, over them the way through `points`, a list
   of `{ x =, y = }` (2 to 4000) such as `map.route` gives. Green is the start, red the end. `opts`: `colour`, `round`, `anchor`.
 - **Every frame.** What a script draws stays on the screen for its frame only: call the drawing functions from an
@@ -1534,7 +1551,7 @@ Screen edges, Stretch), keep inside the safe area of a phone, and hide with the 
 - **`hud.button(x, y, w, h, label, on_tap [, opts])`** (0.7). A button for fingers, drawn every frame like the rest; `on_tap()` runs when it is tapped, in a
   thread of its own (it may `wait`). The finger is not given to the touch controls or the camera. `opts`: `id` (needed when two buttons have the same
   label), `size`, `colour`, `fill`, `line` (the colour of the edge, `false`: none), `align = "left"`, `round`, `anchor`. A button that has only just
-  appeared cannot be tapped for 0.3 s. Draw buttons when `pad.device() == "touch"`; with the keyboard or a controller name the key instead:
+  appeared cannot be tapped for 0.3 s. `hud.tapAnywhere(on_tap [, id])` (0.7) is the whole picture as a button with nothing to see; buttons drawn after it go first. Draw buttons when `pad.device() == "touch"`; with the keyboard or a controller name the key instead:
 
 ```lua
 events.on("frame", function()

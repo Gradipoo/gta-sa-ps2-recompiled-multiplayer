@@ -811,6 +811,9 @@ target_include_directories(ps2_runtime PUBLIC
 # [sa] headers outside the game pack's interface id (SA_PACK_ABI); PRIVATE: in the converted code's command a new folder means
 # compiling all of it again (the parent's CMakeLists.txt, _sa_own, gives it to the sources that use it)
 target_include_directories(ps2_runtime PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/host_include)
+if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
+    target_include_directories(ps2_runtime BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/host_include/freebsd) # ThreadNaming.h
+endif()
 
 target_link_libraries(ps2_runtime PUBLIC ps2_host_backend ffmpeg ps2_iop)
 target_link_libraries(ps2EntryRunner

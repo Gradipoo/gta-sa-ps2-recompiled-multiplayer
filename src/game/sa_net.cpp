@@ -13,9 +13,12 @@
 #include "game/sa_controls.h"
 #include "game/sa_mapmods.h"
 #include "game/sa_mods.h"
+#include "game/sa_hook.h"
 #include "game/sa_net_boom.h"
 #include "game/sa_net_crowd.h"
+#include "game/sa_net_legs.h"
 #include "game/sa_net_map.h"
+#include "game/sa_net_fight.h"
 #include "game/sa_net_freeroam.h"
 #include "game/sa_net_radio.h"
 #include "game/sa_net_shots.h"
@@ -26,12 +29,17 @@
 #include "game/sa_overlaysync.h"
 #include "game/sa_radar.h"
 #include "game/sa_trainer.h"
+#include "game/sa_wideids.h"
 #include "net/finder.h"
 #include "net/invite.h"
+#include "ui/ask_card.h"
+#include "net/meet_address.h"
 #include "render/presenter.h"
+#include "runtime/gs/gs_hw.h"
 #include "runtime/ps2_control.h"
 #include "settings/settings.h"
 #include "ui/gametext.h"
+#include "ui/multiplayer_page.h"
 #include "ui/theme.h"
 #include "util/clock.h"
 #include "util/crc32.h"
@@ -43,8 +51,10 @@
 #include "imgui.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
+#include <ctime>
 #include <cstdio>
 #include <functional>
 #include <memory>
@@ -52,6 +62,7 @@
 #include <numeric>
 #include <random>
 #include <thread>
+#include <utility>
 
 namespace gtasa::net
 {
@@ -61,12 +72,21 @@ namespace gtasa::net
         using sa_net::PlayerState;
         using sa_str::fmt;
 
+        constexpr float kOverHead = 0.42f; // metres from the head's joint to the name
         constexpr float kShowWithin = 200.0f, kHideBeyond = 230.0f; // metres: further away this game has no ground loaded
         // each player's colour, red, green, blue: the name over the head and the mark on the map (the game's own list has a green that the map's
         // parks swallow and no purple; a number past the list is a colour itself). White, green, purple, yellow, light blue, orange, red, blue: no two
         // are closer than 41 in CIE Lab
         constexpr uint8_t kPlayerColours[][3] = {{240, 240, 240}, {122, 206, 110}, {196, 140, 232}, {240, 214, 96}, {70, 215, 240}, {255, 145, 30}, {235, 60, 70}, {60, 110, 255}};
         static_assert(std::size(kPlayerColours) == sa_net::kMaxPlayers, "a colour for everybody");
+        std::atomic<int32_t> g_teamColour[sa_net::kMaxPlayers]{}; // setNameColour: 0xRRGGBB + 1, 0: the player's own
+        std::array<uint8_t, 3> colourOf(int p)
+        {
+            const size_t k = static_cast<size_t>(p) % std::size(kPlayerColours);
+            if (const int32_t t = g_teamColour[k].load(std::memory_order_relaxed))
+                return {static_cast<uint8_t>((t - 1) >> 16), static_cast<uint8_t>((t - 1) >> 8), static_cast<uint8_t>(t - 1)};
+            return {kPlayerColours[k][0], kPlayerColours[k][1], kPlayerColours[k][2]};
+        }
         using shots::kFirstGun, shots::kLastGun;
         constexpr float kAimAhead = 22.0f; // metres: the game drops a drive-by at something beyond the weapon's range
         constexpr float kRideWithin = 6.0f; // metres from the car's middle
@@ -85,6 +105,7 @@ namespace gtasa::net
             double nextTry = 0, nextShot = 0, armAgain = 0, aimNext = 0, aimAgain = 0;
             bool aims = false; // it holds the gun up, or leans out with it
             float shotAt[2] = {};                // the aim of the last shooting task
+            legs::Stride stride;                 // its steps with the gun up
             double firedAt = 0;
             bool leaning = false;
             float facing = 9.0f; // the way its picture shows (9: not known)
@@ -107,6 +128,7 @@ namespace gtasa::net
         {
             int32_t handle = -1;
             bool busy = false;
+            uint32_t colour = 0; // as the game has it
         };
 
         std::mutex g_mutex; // the session, the finder and the copies below: the game thread, the main thread and the control command
@@ -128,6 +150,25 @@ namespace gtasa::net
         std::atomic<bool> g_waiting{false};
         std::atomic<double> g_lastGameFrame{0.0}; // while it waits
         std::unique_ptr<sa_net::Session> g_session;
+        sa_net::Meet g_meet;           // g_mutex
+        bool g_meetAsked = false;      // g_mutex: started from outside (SA_NET_JOIN=meet): the page opens when the game is found
+        sa_net::Meeting g_meetEnd = sa_net::Meeting::Off; // g_mutex: NoWay when a guest's search ended like that
+        std::atomic<bool> g_meetOn{false};
+        std::string g_lookedUp; // g_mutex: the code of the guest's search
+        void serveMeeting(double now);
+        void tellVotes();
+        void serveCode(double now);
+        void tellAsking();
+        void tellWaiting();
+        struct Condition // how another player really is: the health of their copy here is not theirs (hurtGhost)
+        {
+            uint32_t ped = 0; // the copy, 0: none
+            float health = 0, full = 0, armour = 0;
+        };
+        std::mutex g_conditionMutex; // held for a moment only: the overlays ask for every person they look at
+        Condition g_conditions[sa_net::kMaxPlayers];
+        const char *g_voteNote = ""; // with g_mutex
+        double g_voteNoteUntil = 0;
         std::unique_ptr<sa_net::Finder> g_finder;
         sa_net::ReachCheck g_reach; // main thread, as the three below: the page's check, or the one for a guest who finds nobody
         sa_net::ReachResult g_noWay;
@@ -135,6 +176,7 @@ namespace gtasa::net
         std::atomic<int> g_joins{0}; // counts the sessions a guest has begun
         double g_lastLook = 0; // when the page last asked for the games
         std::string g_code;    // the host's
+        std::string g_hostName;     // a guest: whose game, "": not known
         sa_net::Address g_hostAt; // the host's: the one address it listens on, or ip 0 for every network
         sa_net::Phase g_lastPhase = sa_net::Phase::Off;
         uint8_t g_lastPlayers = 0;
@@ -147,7 +189,7 @@ namespace gtasa::net
             bool on = false;
             uint32_t entity = 0; // the person, or the car it sits in
             float at[3] = {}, up = 0, away = 0;
-            bool riding = false;
+            bool riding = false, foot = false;
         };
         Tag g_tags[sa_net::kMaxPlayers];
         bool g_tagNames = true;
@@ -156,6 +198,7 @@ namespace gtasa::net
         std::vector<sa_net::ModEvent> g_pushes; // to send this frame
         double g_answerMs[sa_net::kMaxPlayers] = {}, g_lateMs[sa_net::kMaxPlayers] = {}; // there and back; how far in the past they are shown
         Ghost g_ghosts[sa_net::kMaxPlayers];
+        sa_net::things::Budget g_shotsOf[sa_net::kMaxPlayers], g_noticesOf[sa_net::kMaxPlayers]; // a changed game sends any number of them
         Blip g_blips[sa_net::kMaxPlayers];
         PlayerView g_views[sa_net::kMaxPlayers];
         uint32_t g_world = 0; // +1 when a game ends or another is loaded: what is asked for before is not ours any more
@@ -220,6 +263,7 @@ namespace gtasa::net
                 s.skin = static_cast<uint16_t>(skin); // a mod's new person: the others may not have it, they see CJ
             s.health = static_cast<uint8_t>(std::fmax(0.0f, std::fmin(255.0f, std::ceil(health))));
             s.armour = static_cast<uint8_t>(std::fmax(0.0f, std::fmin(255.0f, armour)));
+            s.fullHealth = static_cast<uint8_t>(std::fmax(0.0f, std::fmin(255.0f, rdf(ped + n::kPedMaxHealth))));
             const uint32_t flags = rd32(ped + n::kPedFlags), slot = static_cast<uint32_t>(sa_guest::rd8(ped + n::kPedWeaponSlot));
             const uint32_t held = ped + n::kPedWeapons + slot * n::kWeaponStride;
             const uint32_t weapon = slot < n::kWeaponSlots ? rd32(held) : 0;
@@ -407,7 +451,11 @@ namespace gtasa::net
             run(kCharProofs, {i(ped), i(1), i(1), i(1), i(1), i(1)});
             run(kBehaviour, {i(ped), i(kReactsToNothing)}); // else it runs on the spot, away from shots and fire
             run(kAccuracy, {i(ped), i(100)}); // its bullets end where the player's did
-            run(kModelDone, {i(skin)});
+            // What a hit costs is measured on this copy (hurtGhost), so every skin has CJ's line of pedstats.dat: with its own one a bullet cost 2.5
+            // times as much (a gang member) and up to 7.5 times (an old woman)
+            if (const uint32_t at = trainer::skinKeepsStats() ? pedOf(ped) : 0, stats = rd32(n::kStatsPtr); at && stats)
+                sa_guest::wr32(at + n::kPedStats, stats), wrf(at + n::kPedTurnRate, rdf(stats + n::kStatsTurnRate));
+            modelUsed(skin);
         }
         void makeGhost(int p, Ghost &g, const PlayerState &s, int32_t rideIn, double now)
         {
@@ -416,9 +464,8 @@ namespace gtasa::net
                 return;
             g.nextTry = now + 100.0;
             const int body = skinOf(s);
-            run(kRequestModel, {i(body)});
-            if (car && !rideIn)
-                run(kRequestModel, {i(s.model)});
+            if (!askForModel(body) || (car && !rideIn && !askForModel(s.model)))
+                return;
             // "is it loaded" is the command's condition; not yet: the next try asks again
             makeStep(p, kModelLoaded, {i(body)}, [p, s, car, body, rideIn](Ghost &, const script::Result &r) {
                 if (r.cond != 1)
@@ -448,7 +495,7 @@ namespace gtasa::net
                         run(kCarProofs, {i(g3.car), i(1), i(1), i(1), i(1), i(1)});
                         run(kLockDoors, {i(g3.car), i(2)});
                         run(kCarColour, {i(g3.car), i(s.colour[0]), i(s.colour[1])});
-                        run(kModelDone, {i(s.model)});
+                        modelUsed(s.model);
                         makeStep(p, kCreateCharInCar, {i(g3.car), i(kPedTypeCivilian), i(body), Arg::out()},
                              [body](Ghost &g4, const script::Result &r4) { made(g4, r4.out[0].asInt(), Body::Car, body); });
                     });
@@ -491,8 +538,8 @@ namespace gtasa::net
                 g.weapon = 0;
                 return run(kSetWeapon, {i(g.ped), i(0)});
             }
-            if (g.weaponWanted != want)
-                run(kRequestModel, {i(model)});
+            if (!(g.weaponWanted == want && g_modelsWanted.has(model) ? g_modelsWanted.want(model) : askForModel(model)))
+                return;
             g.weaponWanted = want;
             makeStep(p, kModelLoaded, {i(model)}, [want, model](Ghost &g2, const script::Result &r) {
                 if (r.cond != 1)
@@ -500,7 +547,7 @@ namespace gtasa::net
                 g2.weapon = want;
                 run(kGiveWeapon, {i(g2.ped), i(want), i(30000)});
                 run(kSetWeapon, {i(g2.ped), i(want)});
-                run(kModelDone, {i(model)});
+                modelUsed(model);
             });
         }
 
@@ -517,14 +564,21 @@ namespace gtasa::net
                 g.thin = thin, run(kCharCollision, {i(g.ped), i(!thin)});
         }
 
+        // where a person aims, a little way off
+        void aimPoint(uint32_t ped, const PlayerState &s, float point[3])
+        {
+            float at[3];
+            entityPosition(ped, at);
+            const float flat = std::cos(s.aim[1]) * kAimAhead;
+            point[0] = at[0] - std::sin(s.aim[0]) * flat, point[1] = at[1] + std::cos(s.aim[0]) * flat, point[2] = at[2] + 0.6f + std::sin(s.aim[1]) * kAimAhead;
+        }
         // The shots are seen and heard here, whom they hit is for the shooter's own game to say (sa_net_shots.h).
         void shootGhost(Ghost &g, const PlayerState &s, Body body, double now)
         {
             const bool gun = g.weapon >= kFirstGun && g.weapon <= kLastGun, fires = gun && s.flags & PlayerState::Firing;
             const uint32_t ped = pedOf(g.ped);
-            float at[3];
-            entityPosition(ped, at);
-            const float flat = std::cos(s.aim[1]) * kAimAhead, point[3] = {at[0] - std::sin(s.aim[0]) * flat, at[1] + std::cos(s.aim[0]) * flat, at[2] + 0.6f + std::sin(s.aim[1]) * kAimAhead};
+            float point[3];
+            aimPoint(ped, s, point);
             if (body == Body::Foot)
             {
                 const bool turned = std::fabs(sa_net::Interpolator::wrapAngle(s.aim[0] - g.shotAt[0])) + std::fabs(s.aim[1] - g.shotAt[1]) > 0.3f;
@@ -578,6 +632,32 @@ namespace gtasa::net
 
         std::string playerName(int p);
 
+        // for playerCondition(), once a frame
+        void noteConditions(const bool (&seen)[sa_net::kMaxPlayers], const PlayerState (&others)[sa_net::kMaxPlayers])
+        {
+            std::lock_guard<std::mutex> lock(g_conditionMutex);
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+            {
+                const PlayerState &s = others[p];
+                g_conditions[p] = {seen[p] ? pedOf(g_ghosts[p].ped) : 0, s.flags & PlayerState::Dead ? 0.0f : static_cast<float>(s.health),
+                                   s.fullHealth ? static_cast<float>(s.fullHealth) : fight::kFullHealth, static_cast<float>(s.armour)};
+            }
+        }
+
+        // the marker over a locked target: green to red by its health, which for another player is not their copy's
+        PS2Runtime::RecompiledFunction g_markTarget = nullptr;
+        PS2_GUEST_CC void markTargetHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            float health = 0, full = 0, armour = 0;
+            if (const uint32_t by = GPR_U32(ctx, 17); GPR_U32(ctx, 31) == n::kMarkedByPlayer && sa_guest::inRam(by, n::kPedPoolStride) && playerCondition(rd32(by + n::kPedLockTarget), health, full, armour))
+            {
+                const float left = std::clamp(health / full, 0.0f, 1.0f);
+                SET_GPR_U32(ctx, 6, health > 0.0f ? static_cast<uint32_t>(255.0f * (1.0f - left)) : 0u); // black: dead, as the game has it
+                SET_GPR_U32(ctx, 7, static_cast<uint32_t>(255.0f * left));
+            }
+            g_markTarget(rdram, ctx, runtime);
+        }
+
         // ---- players who hurt each other ----
         // Who shoots, hits or runs over a friend's copy does it in this game: the copy stands open to it and gets back its health every frame;
         // what was missing is told to the friend's own game, which decides what it costs (takeHit). Only what this player did counts: the
@@ -600,6 +680,7 @@ namespace gtasa::net
                     if (r.cond != 1)
                         return;
                     run(part ? kCarHurtForget : kCharHurtForget, {i(it)});
+                    fight::attacked(); // also with fists
                     sa_net::ModEvent e;
                     e.to = static_cast<uint8_t>(p), e.id = crowd::kEventHit, e.count = 2, e.whole = 3;
                     e.value[part] = amount;
@@ -612,7 +693,7 @@ namespace gtasa::net
         // before its health is written again; false: it lies dead here although its player lives, nothing is written meanwhile
         bool hurtGhost(int p, Ghost &g, Body body, uint32_t ped, uint32_t car, double now)
         {
-            const bool open = g_rules & sa_net::PlayersHurt && !g.through;
+            const bool open = (fight::fighting() ? fight::against(p) && !fight::shielded(p) : (g_rules & sa_net::PlayersHurt) != 0) && !g.through;
             if (g.open != open)
             {
                 const int safe = open ? 0 : 1;
@@ -660,14 +741,17 @@ namespace gtasa::net
         void takeHit(const sa_net::ModEvent &e, const PlayerState &me, const PlayerState &from, double now)
         {
             const uint32_t ped = ownPed();
-            if (!(g_rules & sa_net::PlayersHurt) || g_ghosts[e.from].through || !ped || e.count != 2 || e.whole != 3 || from.area != me.area || !(rdf(ped + n::kPedHealth) > 0.0f) ||
+            const bool fights = fight::fighting(); // then only with those who fight too, and whatever the host's rule says
+            if (!(fights ? fight::against(e.from) : (g_rules & sa_net::PlayersHurt) != 0) || g_ghosts[e.from].through || !ped || e.count != 2 || e.whole != 3 || from.area != me.area || !(rdf(ped + n::kPedHealth) > 0.0f) ||
                 std::hypot(from.pos[0] - me.pos[0], from.pos[1] - me.pos[1], from.pos[2] - me.pos[2]) > 300.0f)
                 return;
             const uint32_t body = std::min(e.value[0], 1000u), metal = std::min(e.value[1], crowd::kCarGone);
-            if ((sa_guest::rd8(ped + a::kPhysProofs) & a::kPhysProofsAll) == a::kPhysProofsAll) // god mode, or the game protects the player now
+            if (fights && !fight::countHit(e.from, metal >= crowd::kCarGone ? 1000u : body, now) && !metal) // the fight keeps the health itself
+                return;
+            if (!fights && (sa_guest::rd8(ped + a::kPhysProofs) & a::kPhysProofsAll) == a::kPhysProofsAll) // god mode, or the game protects the player now
                 return;
             g_hitBy = e.from, g_hitAt = now;
-            if (body)
+            if (body && !fights)
                 run(kDamageChar, {i(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ped)), i(static_cast<int32_t>(body)), i(1)}); // 1: the armour first
             const uint32_t car = metal ? vehicleOf(ped) : 0;
             if (!car || me.seat) // a passenger's car is the driver's business
@@ -850,6 +934,14 @@ namespace gtasa::net
             if (const bool low = s->flags & PlayerState::Crouched; low != g.crouched)
                 g.crouched = low, run(kCrouch, {i(g.ped), i(low)});
             animateGhost(g, *s, now);
+            if (g.aims && !(s->flags & (PlayerState::Crouched | PlayerState::InAir)))
+            {
+                float point[3];
+                aimPoint(ped, *s, point);
+                legs::stepWithGun(p, ped, s->vel, s->heading, point, g.stride);
+            }
+            else
+                legs::gunDown(ped, g.stride);
         }
 
         // ---- riding along ----
@@ -1071,14 +1163,16 @@ namespace gtasa::net
                     if (!r.ok)
                         return;
                     g_blips[p].handle = r.out[0].asInt();
-                    const uint8_t *c = kPlayerColours[p];
-                    run(kBlipColour, {i(g_blips[p].handle), i(static_cast<int32_t>(uint32_t{c[0]} << 24 | uint32_t{c[1]} << 16 | uint32_t{c[2]} << 8 | 0xFFu))});
+                    g_blips[p].colour = playerColour(p);
+                    run(kBlipColour, {i(g_blips[p].handle), i(static_cast<int32_t>(g_blips[p].colour << 8 | 0xFFu))});
                     run(kBlipDisplay, {i(g_blips[p].handle), i(2)}); // on the radar, no marker in the street
                 });
                 if (!queued)
                     b.busy = false;
                 return;
             }
+            if (b.colour != playerColour(p))
+                b.colour = playerColour(p), run(kBlipColour, {i(b.handle), i(static_cast<int32_t>(b.colour << 8 | 0xFFu))});
             writeVec(trace + n::kTracePos, s->pos);
             showBlip(trace, s->area == me.area);
         }
@@ -1191,6 +1285,10 @@ namespace gtasa::net
             const uint32_t ped = ownPed();
             if (g_session && g_session->id() >= 0)
                 t += doing(g_session->id(), ped, ped ? vehicleOf(ped) : 0);
+            if (g_trace) // everybody's animations, as this game has them
+                for (int p = 0; g_session && p < sa_net::kMaxPlayers; ++p)
+                    if (const uint32_t who = p == g_session->id() ? ped : pedOf(g_ghosts[p].ped))
+                        t += " anims" + std::to_string(p) + "=" + legs::animations(who);
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 if (seen[p])
                     t += doing(p, pedOf(g_ghosts[p].ped), g_ghosts[p].body == Body::Foot ? 0 : carOf(g_ghosts[p].car));
@@ -1327,7 +1425,8 @@ namespace gtasa::net
                     netLog(fmt<256>("player %d %s", p, came ? "is here" : "has left"));
                     g_welcome[p] = came ? sa_clock::nowMsF() + 3000.0 : 0.0;
                     if (!came)
-                        trainer::showToast(ui::gametext::trf("{0} left", {g_views[p].name.empty() ? playerName(p) : g_views[p].name}));
+                        if (!ui::mppage::multiplayerShown()) // (its list says so, and a notice would cover values)
+                            trainer::showToast(ui::gametext::trf("{0} left", {g_views[p].name.empty() ? playerName(p) : g_views[p].name}));
                     addNews(came ? News::Joined : News::Left, p);
                     if (came)
                     {
@@ -1342,9 +1441,18 @@ namespace gtasa::net
                 if (g_welcome[p] && (!g_session->name(p).empty() || sa_clock::nowMsF() > g_welcome[p]))
                 {
                     g_welcome[p] = 0.0;
-                    if (in && players >> p & 1)
+                    if (in && players >> p & 1 && !ui::mppage::multiplayerShown())
                         trainer::showToast(ui::gametext::trf("{0} joined", {playerName(p)}));
                 }
+        }
+
+        // how high a vehicle is above its middle; the people on a bike, in an open car or behind a low roof count as well
+        float roofOf(uint32_t car)
+        {
+            const uint32_t model = car ? sa_guest::rd16(car + a::kEntModelIndex) : 0, info = model < wideids::kModelSlots ? rd32(wideids::kModelInfoPtrs + 4u * model) : 0;
+            const uint32_t box = sa_guest::inRam(info, 0x20) ? rd32(info + 0x14u) : 0; // its collision model: the box's corners at 0 and +0xC
+            const float top = sa_guest::inRam(box, 0x18) ? rdf(box + 0x14u) : 0.0f;
+            return std::isfinite(top) ? std::clamp(top, 1.15f, 6.0f) : 1.15f;
         }
 
         // game thread, once a frame
@@ -1360,6 +1468,7 @@ namespace gtasa::net
             if (!here && g_hadPlayer)
                 forgetWorld();
             g_hadPlayer = here;
+            fight::frame(ownPed(), g_world);
 
             const double now = sa_clock::nowMsF();
             g_lastFrame = g_lastLoop = now;
@@ -1367,6 +1476,7 @@ namespace gtasa::net
             bool seen[sa_net::kMaxPlayers] = {}, busy = false, enter = false;
             const bool sendable = localPlayer(me);
             watch::markOwn(me);
+            fight::markFallen(me);
             int own = -1;
             bool in = false;
             uint8_t players = 0;
@@ -1383,10 +1493,17 @@ namespace gtasa::net
                     e.id = crowd::kEventShot, e.count = 4, e.whole = 1, e.value[0] = b.weapon;
                     std::memcpy(&e.value[1], b.to, sizeof b.to);
                     g_session->sendEvent(e);
+                    fight::attacked();
                 }
                 for (const sa_net::ModEvent &e : boom::newsOfOwn(ownPed(), stuckNames(), now))
+                {
                     g_session->sendEvent(e);
+                    if (e.id == crowd::kEventThrown)
+                        fight::attacked();
+                }
                 g_session->poll(now, sendable ? &me : nullptr);
+                serveMeeting(now);
+                tellVotes(), serveCode(now), tellAsking(), tellWaiting();
                 g_lastMe = me, g_lastMeGood = sendable;
                 logChanges();
                 own = g_session->id();
@@ -1407,7 +1524,10 @@ namespace gtasa::net
                     parts.push_back(std::move(c));
                 for (sa_net::ModEvent e; g_session->takeEvent(e);)
                     if (e.id == crowd::kEventMap)
-                        compareMods(e);
+                    {
+                        if (g_noticesOf[e.from].take(now, 4, 0.5))
+                            compareMods(e);
+                    }
                     else if (e.id == crowd::kEventHit)
                         hits.push_back(e);
                     else if (e.id == crowd::kEventShot)
@@ -1416,7 +1536,7 @@ namespace gtasa::net
                         thrown.push_back(e);
                     else if (e.id == crowd::kEventKilled)
                     {
-                        if (e.count == 1 && e.value[0] < static_cast<uint32_t>(sa_net::kMaxPlayers))
+                        if (e.count == 1 && e.value[0] < static_cast<uint32_t>(sa_net::kMaxPlayers) && g_noticesOf[e.from].take(now, 4, 0.5))
                         {
                             const int by = static_cast<int>(e.value[0]);
                             trainer::showToast(by == own ? ui::gametext::trf("You got {0}", {playerName(e.from)})
@@ -1430,7 +1550,7 @@ namespace gtasa::net
                     else
                         addNews(News::Event, e.from, e);
             }
-            trainer::setForbidden(g_rules & sa_net::NoTrainer);
+            trainer::setForbidden(g_rules & sa_net::NoTrainer || fight::fighting());
             wholemap::frame(g_mapOpen && (g_missionLock || !sa_guest::onMission()), here, now); // looking for the host, a mission may run: it wants its own map
             if (here)
             {
@@ -1460,7 +1580,7 @@ namespace gtasa::net
                 {
                     const Ghost &g = g_ghosts[e.from];
                     const shots::Fired b{static_cast<uint8_t>(std::min(e.value[0], 255u)), {e.real(1), e.real(2), e.real(3)}};
-                    if (e.count == 4 && e.whole == 1 && g.ped && !g.busy && !g.dead && g.body != Body::None && std::hypot(b.to[0] - g.drawn[0], b.to[1] - g.drawn[1], b.to[2] - g.drawn[2]) < 500.0f)
+                    if (e.count == 4 && e.whole == 1 && shots::isGun(e.value[0]) && g_shotsOf[e.from].take(now, 30, 40) && g.ped && !g.busy && !g.dead && g.body != Body::None && std::hypot(b.to[0] - g.drawn[0], b.to[1] - g.drawn[1], b.to[2] - g.drawn[2]) < 500.0f)
                         shots::fireCopy(g.ped, b, g.body != Body::Foot);
                 }
                 {
@@ -1484,7 +1604,7 @@ namespace gtasa::net
                     const bool free = sendable && me.area == 0 && me.health > 0 && !g_rideCar && (g_missionLock || !sa_guest::onMission() || freeroam::noStory());
                     watch::frame({in, free, seen, others, shown, g_world, now});
                 }
-                lockMissions(in && !freeroam::noStory());
+                lockMissions(in && (!freeroam::noStory() || fight::fighting())); // a fight: the save disks of free roam are away as well
                 if (in)
                     shareClock(own == 0, now);
             }
@@ -1503,6 +1623,7 @@ namespace gtasa::net
                     v.vehicle = ped ? scriptHandleOf(a::kVehPoolPtr, a::kVehPoolStride, vehicleOf(ped)) : 0;
                 }
             }
+            noteConditions(seen, others);
             std::vector<sa_net::CrowdOne> mine;
             if (here)
             {
@@ -1514,6 +1635,7 @@ namespace gtasa::net
                     passing[p] = g_ghosts[p].passing;
                 crowd::Around around{own, in, me, seen, others, taken, sizeof taken / sizeof *taken, passing, g_answerMs, enter, now};
                 events = crowd::update(around, parts, events, mine);
+                g_modelsWanted.frame([](int model) { return tryRun(kModelDone, {i(model)}); });
                 for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                     g_ghosts[p].passing = passing[p];
                 events.insert(events.end(), g_pushes.begin(), g_pushes.end());
@@ -1538,7 +1660,8 @@ namespace gtasa::net
                 t.riding = g.body == Body::Ride ? g.car == carOfPlayer(own, own) : g_rideCar && g.car == g_rideCar;
                 t.entity = g.body == Body::Foot ? pedOf(g.ped) : carOf(g.car);
                 t.on = t.entity != 0 && !(g.body == Body::Ride && t.riding);
-                t.up = g.body == Body::Foot ? 1.1f : g.body == Body::Ride ? 2.1f : 1.6f;
+                t.foot = g.body == Body::Foot;
+                t.up = t.foot ? 1.1f : roofOf(t.entity) + (g.body == Body::Ride ? 0.95f : 0.45f);
                 for (int k = 0; k < 3; ++k)
                     t.at[k] = g.drawn[k];
             }
@@ -1546,7 +1669,7 @@ namespace gtasa::net
             if (g_trace)
                 std::fprintf(g_trace, "%s\n", g_report.c_str());
             const sa_net::Phase phase = g_session->phase();
-            if (!busy && !watch::away() && !crowd::copiesLeft() && !boom::anyCopies() && (phase == sa_net::Phase::Off || phase == sa_net::Phase::Ended))
+            if (!busy && !watch::away() && !fight::fighting() && !crowd::copiesLeft() && !g_modelsWanted.size() && !boom::anyCopies() && (phase == sa_net::Phase::Off || phase == sa_net::Phase::Ended))
             {
                 boom::forgetThings();
                 g_on = false; // the ghosts are gone: back to one atomic read a frame
@@ -1556,9 +1679,16 @@ namespace gtasa::net
         }
 
         // what this player chose for the games they host
+        // Hidden test runs play with each other without anybody at the page: the trainer is allowed and nobody is asked, as long as nothing else is saved
+        bool openForTests() { return ps2control::hiddenMode() && sa_env::is1("SA_NET_OPEN"); }
+        bool hostChose(const char *key, bool usual)
+        {
+            const std::string v = settings::state(key);
+            return v.empty() ? usual : v == "1";
+        }
         uint8_t savedRules()
         {
-            return static_cast<uint8_t>((settings::state("net.trainer") == "0" ? sa_net::NoTrainer : 0) | (settings::state("net.hurt") == "1" ? sa_net::PlayersHurt : 0) |
+            return static_cast<uint8_t>((hostChose("net.trainer", openForTests()) ? 0 : sa_net::NoTrainer) | (settings::state("net.hurt") == "1" ? sa_net::PlayersHurt : 0) |
                                         (settings::state("net.map") == "0" ? 0 : sa_net::WholeMap));
         }
         // A phone with another app in front: both loops of the game stand, but the system lets the program run on for a while. This
@@ -1581,12 +1711,163 @@ namespace gtasa::net
             }).detach();
         }
 
-        // "" or why not; any thread. A guest's `where`: one address or several (an invite's); `forMs`: how long it asks them, 0: for ever
+        // ---- the host's door ----
+        sa_net::Key installSecret() // made once, never leaves this device
+        {
+            std::string hex = settings::state("net.key");
+            if (hex.size() != 64)
+            {
+                std::random_device random;
+                hex.clear();
+                for (int i = 0; i < 8; ++i)
+                    hex += fmt<16>("%08x", static_cast<unsigned>(random()));
+                settings::setState({{"net.key", hex}});
+            }
+            sa_util::Sha256 s;
+            s.update(reinterpret_cast<const uint8_t *>(hex.data()), hex.size());
+            return sa_net::seal::digest(s);
+        }
+        // "9f02...:CJ,17aa...:Ryder": who it is and the name at that time (a name has no , or :)
+        std::vector<sa_net::Session::Visitor> savedBlocked()
+        {
+            std::vector<sa_net::Session::Visitor> all;
+            for (const std::string &one : sa_util::split(settings::state("net.blocked"), ','))
+                if (const size_t eq = one.find(':'); eq == 16)
+                    all.push_back({std::strtoull(one.substr(0, 16).c_str(), nullptr, 16), sa_net::playerNameFrom(one.substr(17))});
+            return all;
+        }
+        void saveBlocked(const std::vector<sa_net::Session::Visitor> &all)
+        {
+            constexpr size_t kMost = 100; // the oldest go
+            std::string t;
+            for (size_t i = all.size() > kMost ? all.size() - kMost : 0; i < all.size(); ++i)
+                t += (t.empty() ? "" : ",") + fmt<32>("%016llx:", static_cast<unsigned long long>(all[i].who)) + all[i].name;
+            settings::setState({{"net.blocked", t}});
+        }
+        void applyBlocked() // g_mutex is held
+        {
+            std::vector<uint64_t> who;
+            for (const auto &v : savedBlocked())
+                who.push_back(v.who);
+            g_session->setBlocked(who);
+        }
+
+        // ---- the meeting point ----
+        sa_net::Meet::Setup meetSetup()
+        {
+            sa_net::Meet::Setup s;
+            s.url = sa_net::meetAddress();
+            s.loopback = s.url.rfind("http://", 0) == 0; // a test's server, on this computer
+            for (const std::string &t : sa_util::split(s.loopback ? sa_env::strOr("SA_NET_STUN") : std::string(), ','))
+                if (sa_net::Address a; sa_net::parseAddress(t, false, a))
+                    s.stun.push_back(a);
+            return s;
+        }
+        // g_mutex is held. A host whose friends may come over the internet opens its room; anybody else has none.
+        void openRoom()
+        {
+            const bool online = friendsOnline();
+            g_session->setNearOnly(meetKnown() && !online);
+            g_meetOn = online && g_meet.start(true, g_code, g_gameVersion, meetSetup());
+            if (!g_meetOn)
+                g_meet.stop();
+        }
+        // g_mutex is held, a host
+        void useCode(const std::string &code)
+        {
+            g_session->changeCode(code);
+            g_code = sa_net::cleanCode(code);
+            openRoom();
+        }
+        // g_mutex is held. A code for the internet runs out after an hour (net/invite.h): a host makes the next one. Who is in stays, everybody else
+        // needs the new one.
+        void serveCode(double now)
+        {
+            static double next = 0, since = 0; // since: it has run out, but somebody is just coming in
+            if (now < next || g_session->phase() != sa_net::Phase::Hosting)
+                return;
+            next = now + 1000.0;
+            if (ownCodeLeft() != 0 || sa_net::cleanCode(settings::state("net.code")) != g_code)
+                return void(since = 0);
+            constexpr double kWaitMs = 600000.0; // not for ever: somebody could knock all the time
+            if (!since)
+                since = now;
+            if ((g_meet.busy() || g_session->somebodyComes()) && now - since < kWaitMs)
+                return;
+            since = 0;
+            useCode(makeOwnCode());
+            trainer::showToast(ui::gametext::trf("New join code: {0}. The old one has run out.", {shownCode(g_code)}), 10.0f);
+        }
+        // g_mutex is held. A host: somebody wants in. The card only leads to the question, so no press by accident lets a stranger in
+        void tellAsking()
+        {
+            static std::vector<uint64_t> shown;
+            static bool up = false;
+            std::vector<uint64_t> who;
+            std::string name;
+            if (g_session->phase() == sa_net::Phase::Hosting)
+                for (const sa_net::Session::Visitor &v : g_session->asking())
+                    who.push_back(v.who), name = v.name;
+            const bool seen = ui::mppage::multiplayerShown(); // the page has the question on top
+            const bool same = who == shown;
+            const bool more = std::any_of(who.begin(), who.end(), [](uint64_t w) { return std::find(shown.begin(), shown.end(), w) == shown.end(); });
+            shown = who;
+            if (seen || who.empty())
+            {
+                if (std::exchange(up, false))
+                    ui::askcard::hideCard();
+                return;
+            }
+            if (up && !more && (same || !ui::askcard::cardUp())) // it is there, or has run out. Not up: the page was closed without an answer
+                return;
+            ui::askcard::Ask ask;
+            ask.title = who.size() == 1 ? ui::gametext::trf("{0} wants to join your game", {name}) : ui::gametext::trf("{0} players want to join your game", {std::to_string(who.size())});
+            ask.text = TR_NOOP("Answer: Settings > Multiplayer"), ask.textTouch = TR_NOOP("Tap here to answer");
+            ask.leads = true, ask.seconds = 120.0;
+            ask.onYes = [] { ui::mppage::showMultiplayer(false); };
+            ui::askcard::showCard(std::move(ask));
+            up = true;
+            if (more)
+                trainer::playFrontendSound(1); // the trainer's "on"
+        }
+        // g_mutex is held. A guest whom the host has to let in
+        void tellWaiting()
+        {
+            static bool up = false;
+            const bool waits = g_session->waitsForYes() && !ui::mppage::multiplayerShown(); // the page says it too
+            if (waits == up)
+                return;
+            up = waits;
+            if (!waits)
+                return ui::askcard::hideCard();
+            ui::askcard::Ask ask; // it stays until the host has answered: the question often comes while this game still loads
+            ask.title = waitingLine(g_hostName);
+            ask.text = TR_NOOP("To give up: Settings > Multiplayer"), ask.textTouch = TR_NOOP("Tap here to give up");
+            ask.leads = true, ask.seconds = 3600.0;
+            ask.onYes = [] { ui::mppage::showMultiplayer(false); };
+            ui::askcard::showCard(std::move(ask));
+        }
+        // g_mutex is held; after the session's own poll
+        void serveMeeting(double now)
+        {
+            if (!g_meetOn.load(std::memory_order_relaxed))
+                return;
+            sa_net::MeetCard own;
+            own.name = g_session->name(0), own.maxPlayers = g_session->maxPlayers(), own.locked = g_session->locked();
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                own.players += g_session->players() >> p & 1;
+            g_meet.poll(*g_session, now, own);
+            if (g_meet.accepted() && g_session->phase() == sa_net::Phase::Ended)
+                g_meetEnd = g_meet.state() == sa_net::Meeting::NoWay ? sa_net::Meeting::NoWay : sa_net::Meeting::Off, g_meet.stop(), g_meetOn = false;
+        }
+
+        // "" or why not; any thread. A guest's `where`: one address or several (an invite's), or "meet": the game lookUpCode() has found; `forMs`: how long it asks them, 0: for ever
         std::string startSession(bool host, const std::string &where, int players, const std::string &typedCode, double forMs = 0.0)
         {
             sa_net::Address at;
             sa_net::Invite in;
-            if (host ? !sa_net::parseAddress(where, true, at) : !sa_net::parseInvite(where, in))
+            const bool meet = !host && where == "meet";
+            if (host ? !sa_net::parseAddress(where, true, at) : !meet && !sa_net::parseInvite(where, in))
                 return "That is no address. It looks like 192.168.1.20";
             const std::string &code = typedCode.empty() ? in.code : typedCode;
             if (!trainer::guestAvailable())
@@ -1599,15 +1880,26 @@ namespace gtasa::net
             if (!g_session)
                 g_session = std::make_unique<sa_net::Session>(g_gameVersion);
             std::string why;
-            if (!(host ? g_session->host(at, players, code, why) : g_session->join(in.at, code, why, forMs)))
+            g_session->setSecret(installSecret());
+            if (!meet)
+                g_meet.stop(), g_meetOn = false;
+            g_meetEnd = sa_net::Meeting::Off;
+            if (!(host ? g_session->host(at, players, code, why) : meet ? g_session->joinOpen(code, why, forMs) : g_session->join(in.at, code, why, forMs)))
                 return why;
+            g_hostName = meet ? g_meet.card().name : std::string();
+            if (meet)
+                g_meet.accept();
+            else if (g_finder && !host)
+                for (const sa_net::FoundGame &f : g_finder->games())
+                    if (in.at.size() == 1 && f.at == in.at[0])
+                        g_hostName = f.name;
             g_session->setName(ownName());
             g_code = host ? sa_net::cleanCode(code) : std::string();
             g_hostAt = {at.ip, host ? g_session->port() : uint16_t{0}};
             // a game others take part in is not the one the achievements were made for
             achievements::cheatUsed("multiplayer");
             if (host)
-                g_session->setRules(savedRules());
+                g_session->setRules(savedRules()), g_session->setGuard(false, askFirst()), applyBlocked(), openRoom();
             g_lastPhase = g_session->phase();
             g_lastPlayers = 0;
             std::fill(std::begin(g_welcome), std::end(g_welcome), 0.0);
@@ -1635,6 +1927,17 @@ namespace gtasa::net
                     break;
             }
             return why;
+        }
+
+        // The launcher's "join with the code": the player is asked on the Multiplayer page, which opens when the game is found
+        void lookUpPlanned(const std::string &code)
+        {
+            const std::string why = lookUpCode(code);
+            if (!why.empty())
+                return trainer::showToast(ui::gametext::trs("No multiplayer") + ": " + ui::gametext::trs(why) + " " + ui::gametext::trs("Try again: Settings > Multiplayer"), 10.0f);
+            trainer::showToast(ui::gametext::trs("Multiplayer: looking for your friend's game..."), 6.0f);
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_meetAsked = true;
         }
 
         // SA_NET_WAIT: hosts or joins once, when the player has stood in the world for a moment; until then a notice says what it waits for
@@ -1667,6 +1970,8 @@ namespace gtasa::net
                 return;
             g_waiting = false;
             const Planned p = std::move(g_planned);
+            if (!p.host && p.where == "meet")
+                return lookUpPlanned(p.code);
             sa_net::Address asked;
             std::string why;
             if (p.host)
@@ -1696,7 +2001,7 @@ namespace gtasa::net
             std::vector<sa_net::Address> to;
             bool code = false, lost = false;
             if (g_on.load(std::memory_order_relaxed))
-                if (std::lock_guard<std::mutex> lock(g_mutex); g_session && g_session->phase() == sa_net::Phase::Joining)
+                if (std::lock_guard<std::mutex> lock(g_mutex); g_session && g_session->phase() == sa_net::Phase::Joining && !g_session->open())
                     to = g_session->asks(), code = g_session->hasCode(), lost = g_session->lost();
             const int now_of = to.empty() ? 0 : g_joins * 2 + lost;
             if (now_of != of)
@@ -1735,6 +2040,7 @@ namespace gtasa::net
             if (g_session->phase() == sa_net::Phase::Hosting || g_session->phase() == sa_net::Phase::Joined)
                 addNews(News::Ended, -1);
             g_session->leave();
+            g_meet.stop(), g_meetOn = false, g_meetEnd = sa_net::Meeting::Off;
             g_lastPhase = sa_net::Phase::Off;
             g_lastPlayers = 0;
             std::fill(std::begin(g_welcome), std::end(g_welcome), 0.0);
@@ -1755,6 +2061,30 @@ namespace gtasa::net
             }
             if (verb == "leave")
                 return endSession(), reply("ok");
+            if (verb == "look")
+            {
+                const std::string why = lookUpCode(rest);
+                return reply(why.empty() ? "ok" : "error " + why);
+            }
+            if (verb == "yes")
+            {
+                const std::string why = joinFound();
+                return reply(why.empty() ? "ok" : "error " + why);
+            }
+            if (verb == "who")
+                return chooseFriendsOnline(rest == "code"), reply("ok");
+            if (verb == "guard" || verb == "kick" || verb == "let")
+            {
+                std::string one, two;
+                sa_util::splitVerb(rest, one, two);
+                if (verb == "guard")
+                    lockGame(one == "1"), setAskFirst(two == "1");
+                else if (verb == "let")
+                    answerVisitor(std::strtoull(one.c_str(), nullptr, 16), two == "1");
+                else
+                    kickPlayer(std::atoi(one.c_str()), 0, two == "block");
+                return reply("ok");
+            }
             if (verb == "rules") // tests, this run only: 1 no trainer, 2 players hurt each other, 4 whole map open
             {
                 std::lock_guard<std::mutex> lock(g_mutex);
@@ -1763,6 +2093,8 @@ namespace gtasa::net
                 g_session->setRules(static_cast<uint8_t>(std::atoi(rest.c_str()) & sa_net::AllRules));
                 return reply("ok");
             }
+            if (verb == "codeage") // tests: the saved code is so many seconds old
+                return settings::setState({{"net.codetime", std::to_string(std::time(nullptr) - std::atoi(rest.c_str()))}}), reply("ok");
             if (verb == "map")
                 return reply(wholemap::report());
             if (verb == "away") // tests: what a phone does when another app comes to the front
@@ -1798,17 +2130,22 @@ namespace gtasa::net
                 return reply("ok");
             }
             if (!verb.empty())
-                return reply("error usage: net [host [ADDRESS:]PORT | join ADDRESS:PORT | leave | ride [SEAT] | out | rules 0..7 | map | away SECONDS | link DELAY_MS JITTER_MS LOSS_PERCENT | trace FILE]");
+                return reply("error usage: net [host [ADDRESS:]PORT | join ADDRESS:PORT | leave | look CODE | yes | who near|code | guard LOCKED ASK | kick N [block] | let WHO 0|1 | ride [SEAT] | out | rules 0..7 | map | away SECONDS | link DELAY_MS JITTER_MS LOSS_PERCENT | trace FILE]");
+            static const char *const kMeeting[] = {"off", "asking", "open", "silent", "nogame", "found", "waiting", "trying", "noway", "otherversion"};
+            std::string meeting = fmt<96>(" meet=%s requests=%d card=%d/%d", kMeeting[static_cast<int>(g_meetOn ? g_meet.state() : g_meetEnd)], g_meet.requests(), g_meet.card().players, g_meet.card().maxPlayers);
+            if (g_session)
+                for (const auto &v : g_session->asking())
+                    meeting += fmt<96>(" asks=%016llx:%s", static_cast<unsigned long long>(v.who), v.name.c_str());
             if (!g_session || !g_on)
-                return reply("ok off" + (g_session && !g_session->why().empty() ? " (" + g_session->why() + ")" : std::string()));
+                return reply("ok off" + meeting + (g_session && !g_session->why().empty() ? " (" + g_session->why() + ")" : std::string()));
             static const char *const kPhase[] = {"off", "hosting", "joining", "joined", "ended"};
             const char *const phase = g_session->lost() ? "looking" : kPhase[static_cast<int>(g_session->phase())];
             const sa_net::Counters &c = g_session->counters();
-            reply(fmt<512>("ok %s id=%d players=%u ping=%.0f sent=%llu received=%llu bad=%llu strange=%llu limited=%llu sentkb=%llu", phase,
+            reply(fmt<512>("ok %s id=%d players=%u ping=%.0f sent=%llu received=%llu bad=%llu strange=%llu limited=%llu sentkb=%llu version=%u", phase,
                            g_session->id(), g_session->players(), g_session->pingMs(), static_cast<unsigned long long>(c.sent),
                            static_cast<unsigned long long>(c.received), static_cast<unsigned long long>(c.bad), static_cast<unsigned long long>(c.strange),
-                           static_cast<unsigned long long>(c.limited), static_cast<unsigned long long>(c.sentBytes / 1000)) +
-                  g_report);
+                           static_cast<unsigned long long>(c.limited), static_cast<unsigned long long>(c.sentBytes / 1000), g_gameVersion) +
+                  meeting + g_report);
         }
     }
 
@@ -1818,6 +2155,8 @@ namespace gtasa::net
         shots::install(runtime);
         boom::install(runtime);
         radio::install(runtime);
+        legs::install(runtime);
+        sa_hook::replace(runtime, n::kFnMarkTarget, &markTargetHook, g_markTarget, "net");
         g_version = version;
         g_gameVersion = sa_util::crc32(reinterpret_cast<const uint8_t *>(version.data()), version.size());
         trainer::addFrameCallback(frame);
@@ -1826,7 +2165,7 @@ namespace gtasa::net
         if (!host && !join)
             return;
         const int players = chosenPlayers();
-        if (!(host && join) && sa_env::is1("SA_NET_WAIT"))
+        if (!(host && join) && (sa_env::is1("SA_NET_WAIT") || (join && std::string(join) == "meet")))
         {
             g_planned = {host != nullptr, host ? host : join, sa_env::strOr("SA_NET_CODE"), players};
             g_waiting = true;
@@ -1840,6 +2179,31 @@ namespace gtasa::net
 
     namespace
     {
+        // g_mutex is held. A vote to kick: a short message in the game, the answer is on the page (no key could be hit by accident)
+        void tellVotes()
+        {
+            sa_net::Session::VoteNews n;
+            while (g_session->takeVoteNews(n))
+            {
+                using News = sa_net::Session::VoteNews;
+                const int own = g_session->id();
+                if (n.what == News::Refused)
+                {
+                    static const char *const kWhy[] = {"", TR_NOOP("Another vote runs now."), TR_NOOP("A vote needs at least three players."), TR_NOOP("This player cannot be voted on."),
+                                                       TR_NOOP("You can start a vote every two minutes."), TR_NOOP("There was a vote about this player. Wait five minutes.")};
+                    static_assert(std::size(kWhy) == static_cast<size_t>(sa_net::Ballot::Answer::Count), "one line per answer");
+                    g_voteNote = kWhy[static_cast<size_t>(n.why)], g_voteNoteUntil = sa_clock::nowMsF() + 10000.0;
+                }
+                else if (n.what == News::Kicked)
+                    trainer::showToast(ui::gametext::trf("The players voted to kick {0}", {n.vote.targetName}));
+                else if (n.what == News::Stays)
+                    trainer::showToast(n.vote.target == own ? ui::gametext::trs("The vote is over: you stay") : ui::gametext::trf("The vote is over: {0} stays", {n.vote.targetName}));
+                else if (n.vote.by != own && !ui::mppage::multiplayerShown())
+                    trainer::showToast(n.vote.target == own ? ui::gametext::trs("The others vote whether to kick you")
+                                                            : ui::gametext::trf("{0} wants to kick {1}.", {n.vote.byName, n.vote.targetName}) + " " + ui::gametext::trs("Answer: Settings > Multiplayer"),
+                                       8.0f);
+            }
+        }
         // g_mutex is held. The pause menu: the others go on seeing this player, and their car keeps the friends who ride along.
         void pollStanding(double now, bool here)
         {
@@ -1847,6 +2211,8 @@ namespace gtasa::net
             std::fill(std::begin(still.vel), std::end(still.vel), 0.0f);
             still.flags = static_cast<uint16_t>((still.flags & ~(PlayerState::Firing | PlayerState::Aiming)) | PlayerState::Paused);
             g_session->poll(now, here && g_lastMeGood ? &still : nullptr);
+            serveMeeting(now);
+            tellVotes(), serveCode(now), tellAsking(), tellWaiting();
         }
     }
 
@@ -1861,6 +2227,18 @@ namespace gtasa::net
         if (g_waiting.load(std::memory_order_relaxed))
             startWhenReady(now);
         watchJoining(now);
+        if (g_meetOn.load(std::memory_order_relaxed))
+        {
+            std::unique_lock<std::mutex> lock(g_mutex);
+            if (!g_on.load(std::memory_order_relaxed))
+                serveMeeting(now); // a guest who only looks whose game it is
+            if (g_meetAsked && (g_meet.state() == sa_net::Meeting::Found || g_meet.state() == sa_net::Meeting::NoGame || g_meet.state() == sa_net::Meeting::Silent || g_meet.state() == sa_net::Meeting::OtherVersion))
+            {
+                g_meetAsked = false;
+                lock.unlock();
+                ui::mppage::showMultiplayer(false);
+            }
+        }
         if (!g_on.load(std::memory_order_relaxed) || now - g_lastFrame < kIdleMs)
             return;
         std::lock_guard<std::mutex> lock(g_mutex);
@@ -1888,12 +2266,16 @@ namespace gtasa::net
 
     void shutdown()
     {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        g_on = false;
-        g_finder.reset();
-        g_reach.stop();
-        if (g_session)
-            g_session->leave();
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_on = g_meetOn = false;
+            g_finder.reset();
+            g_reach.stop();
+            if (g_session)
+                g_session->leave();
+            g_meet.stop();
+        }
+        g_meet.waitGone(1500.0); // the room at the meeting point goes too; if not, it runs out by itself
     }
 
     // ---- the page ----
@@ -1923,8 +2305,16 @@ namespace gtasa::net
             return s;
         s.phase = g_session->phase(), s.lost = g_session->lost();
         s.id = g_session->id(), s.maxPlayers = g_session->maxPlayers(), s.ping = g_session->pingMs();
-        s.why = g_session->why(), s.code = g_code;
+        s.why = g_session->why(), s.code = g_code, s.hostName = g_hostName;
+        s.meeting = g_meetOn ? g_meet.state() : g_meetEnd, s.card = g_meet.card();
+        s.locked = g_session->locked(), s.keptOut = g_session->keptOut(), s.waitsForYes = g_session->waitsForYes();
+        if (s.phase == sa_net::Phase::Hosting)
+            s.asking = g_session->asking();
         s.rules = g_session->rules();
+        if (const double now = sa_clock::nowMsF(); g_session->vote().id)
+            s.vote = g_session->vote(), s.voteLeft = static_cast<int>(std::max(0.0, s.vote.until - now) / 1000.0 + 0.5);
+        else if (now < g_voteNoteUntil)
+            s.voteNote = g_voteNote;
         if (s.phase == sa_net::Phase::Hosting)
         {
             ownAddresses(s);
@@ -1943,6 +2333,13 @@ namespace gtasa::net
                 if (g_tags[p].away > 0.0f)
                     s.people[p].away = g_tags[p].away;
                 s.people[p].riding = g_tags[p].riding;
+                s.people[p].who = g_session->visitor(p).who;
+                if (const double quiet = g_session->quietMs(p); p != s.id && quiet >= 0)
+                {
+                    if (p == 0 && s.ping >= 0)
+                        s.people[p].ping = static_cast<int>(s.ping + 0.5);
+                    s.people[p].line = quiet > 3000.0 ? Person::Silent : quiet > 1000.0 || s.people[p].ping > 150 ? Person::Slow : Person::Good;
+                }
             }
         return s;
     }
@@ -2006,6 +2403,135 @@ namespace gtasa::net
     }
     const std::string &thisVersion() { return g_version; }
     void leaveGame() { endSession(); }
+
+    bool meetKnown()
+    {
+        static const bool known = !sa_net::meetAddress().empty();
+        return known;
+    }
+    bool friendsOnline() { return meetKnown() && settings::state("net.who") == "code"; }
+    void chooseFriendsOnline(bool on)
+    {
+        settings::setState({{"net.who", on ? "code" : "near"}});
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (g_session && g_session->phase() == sa_net::Phase::Hosting)
+            openRoom();
+    }
+    bool onlineExplained() { return settings::state("net.online") == "1"; }
+    void rememberExplained() { settings::setState({{"net.online", "1"}}); }
+    std::string lookUpCode(const std::string &code)
+    {
+        if (!sa_net::Meet::fits(code))
+            return "That code is too short. A code for the internet has twelve letters.";
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (g_on)
+            return "Leave the game you are in first.";
+        if (!g_session)
+            g_session = std::make_unique<sa_net::Session>(g_gameVersion);
+        g_lookedUp = sa_net::cleanCode(code), g_meetEnd = sa_net::Meeting::Off;
+        g_meetOn = g_meet.start(false, code, g_gameVersion, meetSetup());
+        return g_meetOn ? "" : "There is no meeting point in this version.";
+    }
+    std::string joinFound()
+    {
+        std::string code;
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            if (!g_meetOn || g_meet.state() != sa_net::Meeting::Found)
+                return "It ended.";
+            code = g_lookedUp;
+        }
+        return startSession(false, "meet", 0, code, sa_net::Session::kLookMs);
+    }
+    void forgetLookUp()
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (!g_on)
+            g_meet.stop(), g_meetOn = false, g_meetEnd = sa_net::Meeting::Off;
+    }
+
+    bool askFirst() { return hostChose("net.ask", !openForTests()); }
+    void setAskFirst(bool on)
+    {
+        settings::setState({{"net.ask", on ? "1" : "0"}});
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (g_session)
+            g_session->setGuard(g_session->locked(), on);
+    }
+    void lockGame(bool on)
+    {
+        const bool ask = askFirst();
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (g_session)
+            g_session->setGuard(on, ask);
+    }
+    void answerVisitor(uint64_t who, bool yes)
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (g_session)
+            g_session->decide(who, yes);
+    }
+    void startVote(int player, const std::string &name)
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (g_session && g_session->players() >> player & 1 && playerName(player) == name)
+            g_voteNoteUntil = 0, g_session->startVote(player);
+    }
+    void sayVote(uint32_t vote, bool yes)
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (g_session && g_session->vote().id == vote)
+            g_session->sayVote(yes);
+    }
+    void kickPlayer(int player, uint64_t who, bool block)
+    {
+        sa_net::Session::Visitor v;
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            if (!g_session || !(v = g_session->visitor(player)).who || (who && v.who != who))
+                return;
+            g_session->kick(player, block);
+        }
+        if (!block)
+            return;
+        std::vector<sa_net::Session::Visitor> all = savedBlocked();
+        all.push_back(v);
+        saveBlocked(all);
+    }
+    std::string newCode(const std::string &code)
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (!g_session || g_session->phase() != sa_net::Phase::Hosting)
+            return "It ended.";
+        useCode(code);
+        return {};
+    }
+    std::string makeOwnCode()
+    {
+        const std::string c = sa_net::freshCode(friendsOnline() ? sa_net::kOpenCodeLetters : 8);
+        settings::setState({{"net.code", c}, {"net.codetime", std::to_string(std::time(nullptr))}});
+        return c;
+    }
+    int ownCodeLeft()
+    {
+        if (!friendsOnline() || sa_net::cleanCode(settings::state("net.code")).size() < sa_net::kOpenCodeLetters)
+            return -1;
+        return static_cast<int>(sa_net::codeSecondsLeft(std::strtoll(settings::state("net.codetime").c_str(), nullptr, 10), std::time(nullptr)));
+    }
+    std::string waitingLine(const std::string &host)
+    {
+        return host.empty() ? ui::gametext::trs("Waiting for the host to let you in.") : ui::gametext::trf("Waiting for {0} to let you in.", {host});
+    }
+    std::vector<sa_net::Session::Visitor> blockedPlayers() { return savedBlocked(); }
+    void unblock(uint64_t who)
+    {
+        std::vector<sa_net::Session::Visitor> all = savedBlocked();
+        all.erase(std::remove_if(all.begin(), all.end(), [who](const auto &v) { return v.who == who; }), all.end());
+        saveBlocked(all);
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (g_session)
+            applyBlocked();
+    }
     std::vector<Found> foundGames()
     {
         const double now = sa_clock::nowMsF();
@@ -2021,7 +2547,10 @@ namespace gtasa::net
             out.push_back({sa_net::addressText(g.at), g.name, g.players, g.maxPlayers, g.sameVersion, g.code});
         return out;
     }
-    std::string shownCode(const std::string &code) { return code.size() == 8 ? code.substr(0, 4) + "-" + code.substr(4) : code; }
+    std::string shownCode(const std::string &code)
+    {
+        return sa_net::codeText(code);
+    }
 
     namespace
     {
@@ -2064,7 +2593,7 @@ namespace gtasa::net
             const float px = w / 640.0f, py = h / 448.0f, size = ui::theme::snap(m.small * 1.8f), scale = rdf(mm::kMapZoom) / 3000.0f;
             const auto wide = [&](const std::string &s) { return font->CalcTextSizeA(size, 1e9f, 0.0f, s.c_str()).x; };
             const auto write = [&](float x, float y, const Mark &k, float size) {
-                const uint8_t *c = kPlayerColours[k.player];
+                const auto c = colourOf(k.player);
                 const ImVec2 to(ui::theme::snap(vp->Pos.x + x), ui::theme::snap(vp->Pos.y + y));
                 for (const ImVec2 d : {ImVec2(-1, 0), ImVec2(1, 0), ImVec2(0, -1), ImVec2(0, 1), ImVec2(1, 1)})
                     dl->AddText(font, size, ImVec2(to.x + d.x * 1.5f * m.px, to.y + d.y * 1.5f * m.px), IM_COL32(0, 0, 0, 235), k.name.c_str());
@@ -2072,7 +2601,7 @@ namespace gtasa::net
             };
             const float dot = std::fmax(3.0f, size * 0.27f);
             const auto point = [&](float x, float y, const Mark &k) {
-                const uint8_t *c = kPlayerColours[k.player];
+                const auto c = colourOf(k.player);
                 const ImVec2 at(vp->Pos.x + x, vp->Pos.y + y);
                 dl->AddCircleFilled(at, dot + 2.0f * m.px, IM_COL32(0, 0, 0, 255), 24);
                 dl->AddCircleFilled(at, dot, IM_COL32(c[0], c[1], c[2], 255), 24);
@@ -2126,10 +2655,43 @@ namespace gtasa::net
         }
     }
 
+    namespace
+    {
+        // Frame generation shows a picture between two real ones, with the people halfway: the names go there as well
+        struct NamePlace
+        {
+            int64_t shown = 0; // the picture's game time
+            ImVec2 now, before;
+        };
+        struct NameLetters
+        {
+            int first, last; // of the background list's corners
+            ImVec2 back;
+        };
+        NamePlace g_namePlaces[sa_net::kMaxPlayers]; // main thread
+        std::vector<NameLetters> g_nameLetters;
+        ImDrawList *g_nameList = nullptr; // where they are: after the frame's end ImGui has no current list to ask for
+        int g_nameFrame = -1;
+        void namesBetween(bool between)
+        {
+            ImDrawList *dl = g_nameList;
+            if (g_nameLetters.empty() || !dl || g_nameFrame != ImGui::GetFrameCount())
+                return;
+            for (const NameLetters &n : g_nameLetters)
+                for (int v = n.first; v < std::min(n.last, dl->VtxBuffer.Size); ++v)
+                {
+                    ImVec2 &at = dl->VtxBuffer[v].pos;
+                    at = between ? ImVec2(at.x + n.back.x, at.y + n.back.y) : ImVec2(at.x - n.back.x, at.y - n.back.y);
+                }
+        }
+    }
+
     void drawNames()
     {
+        g_nameLetters.clear();
         if (!g_on.load(std::memory_order_relaxed))
             return;
+        present::setUiBetweenPictures(namesBetween);
         drawMapNames();
         if (sa_clock::nowMsF() - g_lastFrame > 250.0)
             return;
@@ -2149,6 +2711,11 @@ namespace gtasa::net
         if (!view.ok || w < 8.0f)
             return;
         const ui::theme::Metrics &m = ui::theme::metrics();
+        ImFont *font = ui::theme::font();
+        ImDrawList *dl = ImGui::GetBackgroundDrawList();
+        g_nameList = dl, g_nameFrame = ImGui::GetFrameCount();
+        const float written = ui::theme::snap(m.small * 1.43f); // one size for all, scaled below: no new letters and no steps while somebody comes closer
+        const ImVec2 corner(vp->Pos.x + 8.0f, vp->Pos.y + 8.0f);
         std::vector<ImVec4> used; // left, top, right, bottom of the names written so far
         for (int p = 0; p < sa_net::kMaxPlayers; ++p)
         {
@@ -2156,33 +2723,97 @@ namespace gtasa::net
             if (!t.on)
                 continue;
             float at[3], sx = 0, sy = 0;
-            if (!overlaysync::shownPosition(t.entity, at))
-                std::copy(t.at, t.at + 3, at);
-            at[2] += t.up;
+            if (t.foot && overlaysync::shownHead(t.entity, at))
+                at[2] += kOverHead;
+            else if (overlaysync::shownPosition(t.entity, at))
+                at[2] += t.up;
+            else
+                std::copy(t.at, t.at + 3, at), at[2] += t.up;
             if (!camview::project(view, at, sx, sy) || sx < -0.1f || sx > 1.1f || sy < -0.1f || sy > 1.1f)
                 continue;
-            const uint8_t *c = kPlayerColours[p];
-            const float fade = std::clamp((kShowWithin - t.away) / 60.0f, 0.35f, 1.0f);
-            const float size = ui::theme::snap(m.small * 1.3f * std::clamp(1.15f - t.away / 200.0f, 0.8f, 1.1f));
-            const std::string text = t.away > 15.0f ? names[p] + fmt<32>("  %.0f m", t.away) : names[p];
-            const float tw = ui::theme::font()->CalcTextSizeA(size, 1e9f, 0.0f, text.c_str()).x;
-            ImVec2 to(ui::theme::snap(vp->Pos.x + x0 + sx * w - tw * 0.5f), ui::theme::snap(vp->Pos.y + y0 + sy * h - size));
+            const auto c = colourOf(p);
+            const bool guarded = fight::shielded(p); // grey, blinking, with a shield
+            const float fade = std::clamp((kShowWithin - t.away) / 60.0f, 0.35f, 1.0f) * (guarded && std::fmod(sa_clock::nowMsF(), 400.0) > 250.0 ? 0.45f : 1.0f);
+            const float scale = m.small * 1.3f * std::clamp(1.15f - t.away / 200.0f, 0.8f, 1.1f) / written, size = written * scale;
+            const auto wide = [&](const std::string &text) { return font->CalcTextSizeA(written, 1e9f, 0.0f, text.c_str()).x * scale; };
+            // the distance comes slowly from 15 m on, and takes the same room whatever its digits are: the name does not hop
+            const std::string far = fmt<32>("  %.0f m", t.away);
+            std::string room = far;
+            std::replace_if(room.begin(), room.end(), [](char d) { return d >= '0' && d <= '9'; }, '0');
+            const float shows = std::clamp((t.away - 15.0f) / 3.0f, 0.0f, 1.0f), nameWide = wide(names[p]), tw = nameWide + shows * wide(room);
+            ImVec2 to(vp->Pos.x + x0 + sx * w - tw * 0.5f, vp->Pos.y + y0 + sy * h - size);
             for (size_t again = 0; again < used.size(); ++again) // who stands together or rides in one car: one name above the other, the lowest number at the bottom
                 for (const ImVec4 &u : used)
                     if (to.x < u.z && to.x + tw > u.x && to.y < u.w - size * 0.2f && to.y + size * 0.8f > u.y)
-                        to.y = ui::theme::snap(u.y - size);
+                        to.y = u.y - size;
             used.push_back(ImVec4(to.x, to.y, to.x + tw, to.y + size));
-            ImDrawList *dl = ImGui::GetBackgroundDrawList();
-            dl->AddText(ui::theme::font(), size, ImVec2(to.x + m.px, to.y + m.px), ui::theme::withAlpha(IM_COL32(0, 0, 0, 220), fade), text.c_str());
-            dl->AddText(ui::theme::font(), size, to, ui::theme::withAlpha(IM_COL32(c[0], c[1], c[2], 255), fade), text.c_str());
+            NamePlace &place = g_namePlaces[p];
+            if (const int64_t shown = gsHwShownStampNs(); shown != place.shown)
+            {
+                const bool next = shown > place.shown && shown - place.shown < 250000000ll && std::hypot(to.x - place.now.x, to.y - place.now.y) < 0.2f * w;
+                place = {shown, to, next ? place.now : to};
+            }
+            const int letters = dl->VtxBuffer.Size;
+            // Text is put on whole pixels: a name that moves would shake. Written in the corner, then its letters are moved to the exact place.
+            const auto write = [&](const std::string &text, float x, float alpha) {
+                const int first = dl->VtxBuffer.Size;
+                for (const ImVec2 d : {ImVec2(-1, 0), ImVec2(1, 0), ImVec2(0, -1), ImVec2(0, 1), ImVec2(1.4f, 1.4f), ImVec2(0, 0)})
+                {
+                    const bool own = d.x == 0.0f && d.y == 0.0f;
+                    const int copy = dl->VtxBuffer.Size;
+                    dl->AddText(font, written, corner, ui::theme::withAlpha(own ? guarded ? IM_COL32(200, 200, 205, 255) : IM_COL32(c[0], c[1], c[2], 255) : IM_COL32(0, 0, 0, 150), alpha), text.c_str());
+                    for (int v = copy; v < dl->VtxBuffer.Size; ++v)
+                        dl->VtxBuffer[v].pos.x += d.x * m.px, dl->VtxBuffer[v].pos.y += d.y * m.px;
+                }
+                for (int v = first; v < dl->VtxBuffer.Size; ++v)
+                {
+                    ImVec2 &at = dl->VtxBuffer[v].pos;
+                    at = ImVec2(x + (at.x - corner.x) * scale, to.y + (at.y - corner.y) * scale);
+                }
+            };
+            write(names[p], to.x, fade);
+            if (guarded)
+            {
+                const ImVec2 s(to.x - size * 0.95f, to.y + size * 0.1f);
+                const float wide2 = size * 0.7f, high = size * 0.85f;
+                for (const bool back : {true, false})
+                {
+                    const float o = back ? 1.5f * m.px : 0.0f;
+                    const ImVec2 edge[] = {{s.x - o, s.y + high * 0.12f - o}, {s.x + wide2 * 0.5f, s.y - o}, {s.x + wide2 + o, s.y + high * 0.12f - o}, {s.x + wide2 + o, s.y + high * 0.55f}, {s.x + wide2 * 0.5f, s.y + high + o}, {s.x - o, s.y + high * 0.55f}};
+                    dl->AddConvexPolyFilled(edge, static_cast<int>(std::size(edge)), ui::theme::withAlpha(back ? IM_COL32(0, 0, 0, 170) : IM_COL32(235, 235, 240, 255), fade));
+                }
+            }
+            if (shows > 0.0f)
+                write(far, to.x + nameWide, fade * shows);
+            g_nameLetters.push_back({letters, dl->VtxBuffer.Size, ImVec2((place.before.x - to.x) * 0.5f, (place.before.y - to.y) * 0.5f)});
         }
     }
 
+    bool playerCondition(uint32_t ped, float &health, float &full, float &armour)
+    {
+        if (!ped || !g_on.load(std::memory_order_relaxed))
+            return false;
+        std::lock_guard<std::mutex> lock(g_conditionMutex);
+        for (const Condition &c : g_conditions)
+            if (c.ped == ped)
+                return health = c.health, full = c.full, armour = c.armour, true;
+        return false;
+    }
     // ---- mods ----
     const PlayerView &playerView(int player)
     {
         static const PlayerView none;
         return player >= 0 && player < sa_net::kMaxPlayers ? g_views[player] : none;
+    }
+    uint32_t playerColour(int player)
+    {
+        const auto c = colourOf(player);
+        return static_cast<uint32_t>(c[0]) << 16 | static_cast<uint32_t>(c[1]) << 8 | c[2];
+    }
+    void setNameColour(int player, int32_t rgb)
+    {
+        if (player >= 0 && player < sa_net::kMaxPlayers)
+            g_teamColour[player] = rgb < 0 ? 0 : (rgb & ((1 << 24) - 1)) + 1;
     }
     bool connected() { return ownId() >= 0; }
     bool missionsHeld() { return g_missionLock; }

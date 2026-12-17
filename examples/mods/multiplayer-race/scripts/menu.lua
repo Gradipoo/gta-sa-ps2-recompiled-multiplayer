@@ -1,29 +1,25 @@
--- The menus. ui.menu gives the player back the control when it closes, so what a row does runs a moment later.
-local ready, store, editor, race, stage = require("tracks"), require("store"), require("editor"), require("race"), require("stage")
+-- The menus of the races (how a menu is shown: modes/lib/menu.lua).
+local ready, store, editor, race, cars = require("tracks"), require("store"), require("editor"), require("race"), require("cars")
 local track, T = require("track"), require("words").text
-local M = {}
-local open
+local M = require("lib/menu")
+local show, option = M.show, M.option
 
--- rows: { text, function, way, value }; way: a function that gives the points of a track, for the small map beside the menu. A finger's tap
--- shows that map; the button below it starts. value: on the right
-local function show(title, rows, back)
-  local items = {}
-  for i, r in ipairs(rows) do items[i] = { text = r[1], value = r[4], look = r[3] ~= nil } end
-  local function draw(i, x, y, w, h)
-    local way = rows[i] and rows[i][3] and rows[i][3]()
-    if not way then return end
-    if pad.device() == "touch" then return hud.map(x, y, w, h, way) end
-    local side = math.min(w, h, 230)
-    if side >= 90 then hud.map(x, y, side, side, way, { anchor = "left" }) end
+-- The car for everybody: first the kinds, then their cars. now: the name of the one it is; choose(name, model)
+function M.cars(now, choose, back)
+  local function kinds()
+    local rows = {}
+    for i, kind in ipairs(cars.KINDS) do
+      local list, here = {}, nil
+      for k, car in ipairs(kind) do
+        list[k] = { car[1], function() choose(car[1], car[2]) end, nil, car[1] == now and "*" or nil }
+        if car[1] == now then here = now end
+      end
+      rows[i] = { T(kind.name), function() show(T(kind.name), list, kinds) end, nil, here }
+    end
+    show(T"The car for everybody", rows, back)
   end
-  open = ui.menu(title, items, function(i) timer.after(60, rows[i][2]) end, { on_cancel = back and function() timer.after(60, back) end, parent = back ~= nil, go = T"Start", size = 17, on_draw = draw })
+  kinds()
 end
-local function pair(text) -- "Laps: 3" as a word and its value, in every language
-  local word, value = text:match("^(.-)[%s\u{A0}]*:%s*(.+)$")
-  return word or text, value
-end
-local function option(text, what) local word, value = pair(text) return { word, what, nil, value } end
-function M.close() if open and ui.isOpen() then open.close() end open = nil end
 
 -- go: what main.lua does with a choice: marker(), ready(n), own(track); road(n): the way of a ready-made track
 function M.main(go)
@@ -69,15 +65,11 @@ function M.main(go)
     show(T"Ready-made tracks", rows, main)
   end
   local options
-  local function choose_car()
-    local rows = {}
-    for i, name in ipairs(stage.CARS) do rows[i] = { name, function() settings.set("car", name) options() end } end
-    show(T"Who has no car gets", rows, options)
-  end
+  local function choose_car() M.cars(settings.get("car"), function(name) settings.set("car", name) options() end, options) end
   function options()
     show(T"Options", {
       option(T("Laps: %d", settings.get("laps")), function() settings.set("laps", settings.get("laps") % 9 + 1) options() end),
-      option(T("Who has no car gets: %s", settings.get("car")), choose_car),
+      option(T("Car for everybody: %s", settings.get("car")), choose_car),
       { T"Back", main },
     }, main)
   end
@@ -98,7 +90,7 @@ function M.main(go)
     { T"My tracks", own },
     { T"Make a track", function() editor.begin() end },
     { T"Options", options },
+    { T"Fight each other", go.fight, nil, ">" },
   })
 end
-
 return M

@@ -2,6 +2,7 @@
 #include "game/sa_net_watch.h"
 
 #include "game/sa_net_crowd.h"
+#include "game/sa_net_fight.h"
 #include "game/sa_net_world.h"
 #include "util/clock.h"
 #include "util/strfmt.h"
@@ -250,6 +251,7 @@ namespace gtasa::net::watch
             crowd::emptyStreets(false);
         if (g_mod == mod)
             g_ghost = false, g_want = -1;
+        fight::endOf(mod);
     }
     bool away() { return g_phase != Phase::Off; }
     bool ghosting() { return g_ghost || away(); }

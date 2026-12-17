@@ -84,6 +84,26 @@ namespace
         check(*quick::saveProblem(s), "a PC save is refused");
     }
 
+    void ownSlots(const fs::path &card)
+    {
+        const fs::path folder = card / quick::kSlotFolder;
+        sa_test::writeFile(folder / "3  Old one.b", madeUpSave());
+        sa_test::writeFile(folder / "4  Other.b", madeUpSave());
+        sa_test::writeFile(folder / "5  Half.b", "BLOCK");
+        sa_test::writeFile(folder / "icon.sys", "x");
+        auto all = quick::listSlots(folder);
+        check(!all[2].path.empty() && !all[3].path.empty() && all[4].path.empty() && all[0].path.empty(), "the saves are found by their slot, a broken one is not");
+        check(all[2].heading < 0.0f && all[2].time > std::time(nullptr) - 60 && all[2].time <= std::time(nullptr) + 2, "with the time the file was written, and without a direction");
+        quick::Info i;
+        check(quick::storeSlot(folder, madeUpSave(), 3, i).empty() && fs::exists(i.path), "a save goes into a slot");
+        int in3 = 0;
+        for (const auto &e : fs::directory_iterator(folder))
+            in3 += quick::saveSlotOf(e.path().filename().string()) == 3;
+        check(in3 == 1 && fs::file_size(i.path) == quick::kSaveSize && fs::exists(folder / "4  Other.b") && fs::exists(folder / "icon.sys"), "one save in it, the game's bytes only, and nothing else is touched");
+        check(!quick::storeSlot(folder, "BLOCK", 3, i).empty() && fs::exists(quick::listSlots(folder)[2].path), "half a save replaces nothing");
+        check(!quick::storeSlot(folder, madeUpSave(), 9, i).empty() && !quick::saveSlotOf("9  x.b") && !quick::saveSlotOf("12 x.b"), "there are eight slots");
+    }
+
     void cannotWrite(const fs::path &folder)
     {
         sa_test::writeFile(folder / "file", "x"); // a file where the folder should be
@@ -97,6 +117,7 @@ int main(int argc, char **argv)
     const fs::path folder = fs::path(argc > 1 ? argv[1] : ".") / "quicksaves";
     files(folder);
     refusals();
+    ownSlots(folder.parent_path());
     cannotWrite(folder);
     std::printf("quicksave: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;

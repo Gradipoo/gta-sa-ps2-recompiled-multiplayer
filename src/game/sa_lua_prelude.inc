@@ -356,6 +356,12 @@ end
 function hud.rect(x, y, w, h, colour, opts)
   return game._hud(1, x, y, w, h, (opts and opts.outline) or 0, (opts and opts.round) or 0, rgba(colour), place(opts, false), nil)
 end
+-- hud.tint(colour) (0.7): a colour over the whole picture of the game, wherever that is on the screen: been hit, a fade. {r, g, b, a}: a lets it through
+local WHOLE = 32
+function hud.tint(colour) return game._hud(1, 0, 0, hud.width, hud.height, 0, 0, rgba(colour), WHOLE, nil) end
+-- hud.mark(x, y, z, text [, colour [, opts]]) (0.8): a sign at a place in the world, in every frame as the rest: a small triangle that points down at it, or
+-- opts.flag = true: a flag, with the text and the distance below. It shows through walls, and not when the place is behind the camera
+function hud.mark(x, y, z, text, colour, opts) return game._sign(x, y, z, tostring(text or ""), rgba(colour), opts and opts.flag and 1 or 0) end
 -- hud.map(x, y, w, h, points [, opts]) (0.7): a small map with north up: the streets in grey and over them the way through `points`, a list of
 -- { x =, y = } such as map.route gives; green: the start, red: the end. opts: colour, round, anchor
 function hud.map(x, y, w, h, points, opts)
@@ -382,6 +388,8 @@ function hud.button(x, y, w, h, label, on_tap, opts)
   hud.text(left and x + 12 or x + w / 2, y + (h - size) / 2, label, size, opts.colour, { align = left and "left" or "center", anchor = opts.anchor, shadow = opts.shadow })
   tapPlace(id, x, y, w, h, round, place(opts, false) & ~3, on_tap)
 end
+-- a tap anywhere on the picture (0.7), in every frame as hud.button; what is drawn after it goes first
+function hud.tapAnywhere(on_tap, id) tapPlace(tostring(id or "anywhere"), 0, 0, hud.width, hud.height, 0, WHOLE, on_tap) end
 -- how tall and wide a button must be for a finger (9 mm on this screen), and where the row of small touch buttons at the top ends; 0, 0 on a
 -- computer without a touch screen; below 0 on a screen that is higher than the HUD's picture. Text on a phone is readable from a quarter of the first
 function hud.finger() return game._finger() end
@@ -489,6 +497,39 @@ function multiplayer.watch(n) return game._mpWatch(n) end
 function multiplayer.watching() return game._mpWatching() end -- who is watched; 0: on the way back; nil: nobody
 -- whether the button that gets in and out of cars is held (a ghost's is free for the script), and its key on the keyboard
 function multiplayer.getOut() return game._mpGetOut() end
+-- 0.7: a fight with these players (a list of numbers, also an empty one): they and this player can hurt each other whatever the host's rule says, and nothing else hurts this
+-- player. The trainer, the cheats and saving are off. Without a list it ends, and health and armour are as before. Also when the script ends or another game is loaded.
+-- `protected`: those of them who cannot be hurt for a moment (a shield at the name; nothing this player does touches them)
+local function playerBits(list)
+  local mask = 0
+  for _, n in ipairs(list) do
+    assert(math.type(n) == "integer" and n >= 1 and n <= 8, "multiplayer.fight({ players }, { players })")
+    mask = mask | 1 << (n - 1)
+  end
+  return mask
+end
+function multiplayer.fight(list, protected)
+  if not list then return game._mpFight() end
+  return game._mpFight(playerBits(list), playerBits(protected or {}))
+end
+function multiplayer.fighting() return game._mpFighting() end
+-- who has beaten this player in the fight, 0: not known, nil: still up. Fallen, they lie there (nobody dies, there is no hospital) until multiplayer.revive
+function multiplayer.fallen() return game._mpFallen() end
+-- up again with 100 health; for the first `safe` ms nobody can hurt them
+function multiplayer.revive(safe) return game._mpRevive(safe or 0) end
+-- how many ms of that are left; 0 as soon as they shoot, throw or hit somebody themselves
+function multiplayer.protected() return game._mpProtected() end
+-- 0.8: one game at a time. A script whose game begins (an invitation counts) takes the place: true, or nil and the name of the mod whose game goes on. It gives it
+-- back with done(), and when the script ends. current(): the name of the mod that has it, nil: nobody
+function multiplayer.begin() return game._mpBegin() end
+function multiplayer.done() return game._mpDone() end
+function multiplayer.current() return game._mpCurrent() end
+-- 0.8: the colour of player n's name and dot, on this screen only (0xRRGGBB): a team's. Without a colour it is the player's own again; also when the script ends
+function multiplayer.setColour(n, colour)
+  assert(math.type(n) == "integer" and n >= 1 and n <= 8, "multiplayer.setColour(player [, 0xRRGGBB])")
+  return game._mpColour(n, colour and int(colour) & 0xFFFFFF or -1)
+end
+function multiplayer.key(what) return game._mpKey(what) end -- 0.8: the keys of the races, for every game: "menu", "yes", "no"
 local mpHandlers = {}
 -- host side: a message arrived; a handler gets who sent it, then the numbers
 function _mpNews(id, from, ...)

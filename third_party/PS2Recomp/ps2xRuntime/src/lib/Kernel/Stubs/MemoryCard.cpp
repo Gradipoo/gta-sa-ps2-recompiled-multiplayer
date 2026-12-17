@@ -18,8 +18,8 @@
 #elif defined(__linux__)
 #include <fcntl.h>    // AT_FDCWD
 #include <sys/stat.h> // statx: the birth time
-#elif defined(__APPLE__)
-#include <sys/stat.h> // st_birthtimespec (APFS keeps a creation time)
+#elif defined(__APPLE__) || defined(__FreeBSD__)
+#include <sys/stat.h> // st_birthtimespec (APFS, UFS2 and ZFS keep a creation time)
 #endif
 
 namespace ps2_stubs
@@ -401,7 +401,7 @@ namespace ps2_stubs
                 const statx_timestamp &t = (st.stx_mask & STATX_BTIME) ? st.stx_btime : st.stx_mtime;
                 return static_cast<uint64_t>(t.tv_sec) * 1000000000ull + t.tv_nsec;
             }
-#elif defined(__APPLE__)
+#elif defined(__APPLE__) || defined(__FreeBSD__)
             struct stat st{};
             if (stat(entry.path().c_str(), &st) == 0)
             {
@@ -1016,7 +1016,7 @@ namespace ps2_stubs
                 const double b = (st.stx_mask & STATX_BTIME) ? static_cast<double>(st.stx_btime.tv_sec) + st.stx_btime.tv_nsec / 1e9 : m;
                 return {b, m};
             }
-#elif defined(__APPLE__)
+#elif defined(__APPLE__) || defined(__FreeBSD__)
             struct stat st{};
             if (stat(path.c_str(), &st) == 0)
             {

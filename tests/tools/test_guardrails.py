@@ -132,8 +132,8 @@ class GateRunnerTest(unittest.TestCase):
 
     def test_the_tables_keep_the_commit_set_and_add_the_merge_gates(self):
         names = [g[0] for g in rg.select(rg.GATES, "commit")]
-        self.assertEqual(names, ["duplicates", "platform_rules", "docs", "offline_setup", "i18n", "old_python",
-                                 "env_switches", "shaders", "privacy_hosts", "pack_abi", "tool_key_texts"])
+        self.assertEqual(names, ["duplicates", "platform_rules", "docs", "offline_setup", "features", "i18n",
+                                 "old_python", "env_switches", "shaders", "privacy_hosts", "pack_abi", "tool_key_texts"])
         merge = [g[0] for g in rg.select(rg.GATES, "merge")]
         for n in names + ["unittest", "new_functions", "f2_layout", "pack_status", "device_pack", "mods_gamefolder", "mods_parity", "modkeys", "claims"]:
             self.assertIn(n, merge)
@@ -412,6 +412,19 @@ class ReleaseCheckTest(unittest.TestCase):
         self.assertFalse(build.not_needed("examples/mods/multiplayer-race/mod.ini"))
         self.assertTrue(build.not_needed("examples/mods/multiplayer-tag/mod.ini"))
         self.assertTrue(build.not_needed("tests/race_mod/race_check.lua"))
+        self.assertFalse(build.not_needed("modes/lib/mode.lua"))
+
+    def test_a_package_without_a_mode_is_refused(self):
+        put(self.root, "modes/lib/mode.lua", "-- shared by the modes\n")
+        put(self.root, "modes/tag/scripts/main.lua", "-- a game of tag\n")
+        put(self.root, "modes/template/scripts/main.lua", "-- only to copy\n")
+        report = rc.Report()
+        with redirect_stdout(io.StringIO()):
+            rc.check_races(self.root, report, "game", self.exe)
+            with open(self.exe, "a") as f:
+                f.write("-- shared by the modes\n-- a game of tag\n")
+            rc.check_races(self.root, report, "game", self.exe)
+        self.assertEqual([c["status"] for c in report.checks], [rc.FAIL, rc.PASS])
 
     def test_a_good_state_passes_and_the_report_names_what_only_a_person_can_test(self):
         code, rep, out = self.go()

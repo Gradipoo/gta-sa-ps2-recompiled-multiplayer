@@ -10,6 +10,7 @@ game: tools/race_mod_check.py). `save` and --mod run the example folder examples
     python3 tools/race_live_check.py phone  --exe ... (one with fingers on the touch controls, one with a controller, in a phone's shape)
     python3 tools/race_live_check.py words  --exe ... (pictures of every screen in German and Turkish, on a computer and on a phone, with eight names)
     python3 tools/race_live_check.py ghosts --exe ... (who is home first: a ghost, watching, and each way out; ghosts4: four games)
+    python3 tools/race_live_check.py own    --exe ... (the same car for three: the default, a change, the mountain's bike, a wreck; afterwards everybody's own car and place)
 
 Except for `keys` the races are driven by a small script that slides the car from checkpoint to checkpoint. Exits non-zero when a check fails.
 """
@@ -31,6 +32,7 @@ MOD = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 
 NAME = os.path.basename(MOD)
 MAP_ACTIVE = 0x6FF9C4
 RADAR = 0x701F00
+LINE = "127.0.0.1:7791"  # the games' own connection (--line)
 check = gamectl.Checks()
 # slides the car along the race at about 45 m/s, a little above the street
 SLIDE = ("SLIDING = true; thread(function() local r, t = require('race'), require('track'); while SLIDING do local n = (r.people[multiplayer.id() or 1] or {}).passed; "
@@ -39,11 +41,13 @@ SLIDE = ("SLIDING = true; thread(function() local r, t = require('race'), requir
 
 
 class Player:
+    script = NAME  # whose Lua state lua() asks
+
     def __init__(self, g, name, shots):
-        self.g, self.name, self.shots = g, name, shots
+        self.g, self.name, self.shots, self.drawn = g, name, shots, 0
 
     def lua(self, code):
-        r = self.g.send("lua exec %s %s" % (NAME, code))
+        r = self.g.send("lua exec %s %s" % (self.script, code))
         return r[3:] if r.startswith("ok ") else r
 
     def phase(self):
@@ -53,6 +57,7 @@ class Player:
         return waitFor(lambda: self.phase() == phase, seconds)
 
     def press(self, *keys):
+        time.sleep(max(0, self.drawn + 1 - time.time()))  # (a press in the moment of a large picture can get lost)
         for k in keys:
             self.g.send("press %s 150" % k)
             time.sleep(0.6)
@@ -61,6 +66,7 @@ class Player:
         if self.shots:
             os.makedirs(self.shots, exist_ok=True)
             self.g.send("screenshot %s" % os.path.join(os.path.abspath(self.shots), "%s_%s.png" % (name, self.name)))
+            self.drawn = time.time()
 
     def log(self):
         with open(self.g.log_path, errors="replace") as fh:
@@ -99,7 +105,7 @@ def there(p):
 def connect_alone(p):
     """A host without guests: the races are there."""
     if not there(p):
-        print("   ", p.g.send("net host 127.0.0.1:7791"))
+        print("   ", p.g.send("net host " + LINE))
         check(waitFor(lambda: there(p), 20), "hosting: the races are there")
 
 
@@ -109,7 +115,7 @@ def alone(p):
         fh.write("laps = 5\n")
     connect_alone(p)
     check(p.lua("return settings.get('laps'), settings.get('menu')") == "5 R", "the options: settings.ini in the races folder")
-    check(p.lua("return game.api") == "0.7", "API 0.7")
+    check(p.lua("return game.api") == "0.8", "API 0.8")
     print("   map.road:", p.lua("local x, y, z = player.position() return x, y, z, map.road(x, y, z)"))
     check(p.lua("return map.marker()") in ("nil", ""), "no marker yet")
     x, y = [float(v) for v in p.lua("return player.position()").split()[:2]]
@@ -275,14 +281,11 @@ def byPhone(p, q):
     waitFor(lambda: p.lua("return pad.device()") == "touch", 5)
     time.sleep(3)
     p.picture("phone_free")
-    ages = [int((p.g.send("lua button free menu").split() + ["0"] * 4)[3]) for _ in range(40)]
-    check(ages[0] > 1000 and ages == sorted(ages), "the button is there without a break: %d to %d ms" % (ages[0], ages[-1]))
+    check(p.g.send("lua button free menu").startswith("err"), "no button of the races on the screen while nobody races")
     p.g.send("mppage open")  # F2 > Multiplayer has a line for it
     time.sleep(1)
     p.picture("phone_page")
     check(Fingers(p.g).row("Race each other") and waitFor(lambda: p.lua("return ui.isOpen()") == "true", 5), "by finger from the Multiplayer page: the race menu")
-    tap("Race close")
-    tap("free menu")
     p.picture("phone_menu")
     tap("Race row 2")
     p.picture("phone_places")
@@ -366,7 +369,10 @@ def byPhone(p, q):
     chord("left")
     check(p.phase() == q.phase() == "free", "the results closed by finger and by controller")
     waitFor(lambda: p.lua("return require('stage').busy() == nil") == "true", 60)
-    tap("free menu")
+    p.g.send("mppage open")
+    time.sleep(1)
+    Fingers(p.g).row("Race each other")
+    waitFor(lambda: p.lua("return ui.isOpen()") == "true", 5)
     tap("Race row 4")
     tap("editing yes")
     p.picture("phone_editor")
@@ -408,7 +414,8 @@ def tracks(p):
                 off.append((k, g))
         check(not off, "track %d: the street is at the height of every checkpoint %s" % (n, off or ""))
         p.lua("require('race').leave()")
-        time.sleep(1)
+        time.sleep(0.5)
+        home(p)
 
 
 def save(p):
@@ -445,8 +452,8 @@ TIMES = "local r = require('race') return r.people[1].time, r.people[2].time"
 
 def connect_two(p, q):
     if not p.free:
-        p.g.send("net host 127.0.0.1:7791")
-        q.g.send("net join 127.0.0.1:7791")
+        p.g.send("net host " + LINE)
+        q.g.send("net join " + LINE)
     check(waitFor(lambda: p.lua("return require('race').has[2]") == "true" and q.lua("return require('race').has[1]") == "true", 30), "connected, and each knows that the other has the races")
 
 
@@ -665,9 +672,165 @@ def whole(o, what, seconds=12):
     check(far > 1.0, "%s: %s moves by key again (%.1f m)" % (what, o.name, far))
 
 
+def home(o, seconds=60):
+    """The race is over for this player, and they are back at their own place."""
+    return waitFor(lambda: o.phase() == "free" and o.lua("return not require('stage').kept() and require('stage').busy() == nil") == "true", seconds)
+
+
+def kinds(o):
+    """The model of every car that is in this player's game."""
+    def words(a, n):
+        return struct.unpack("<%dI" % n, bytes.fromhex(o.g.send("peek 0x%x %d" % (a, 4 * n)).split()[1]))
+    first, flags, size = words(words(VEHICLES, 1)[0], 3)
+    used = [k for k, f in enumerate(bytes.fromhex(o.g.send("peek 0x%x %d" % (flags, size)).split()[1])) if not f & 0x80]
+    return [struct.unpack("<H", bytes.fromhex(o.g.send("peek 0x%x 2" % (first + k * VEHICLE_SIZE + 0x22)).split()[1]))[0] for k in used]
+
+
+MINE = ("return thread(function() local x, y, z = map.road(%f, %f, 13) player.teleport(x, y, z + 1) wait(1500) OWN = world.spawnVehicle(%d, x, y, world.groundZ(x, y, z + 3) + 1, 30) "
+        "vehicle.setColours(OWN, 3, 3) vehicle.enter(OWN) world.releaseVehicle(OWN) vehicle.setHealth(OWN, 870) end) and 1")
+PLACE = "local x, y, z = player.position() return x, y, z"
+TUNED = ("return thread(function() local n = game.native for _, p in ipairs{1010, 1079} do n('REQUEST_VEHICLE_MOD', p) repeat wait(50) until n('HAS_VEHICLE_MOD_LOADED', p) n('ADD_VEHICLE_MOD', OWN, p) end "
+         "n('GIVE_VEHICLE_PAINTJOB', OWN, 1) end) and 1")
+LOOK = ("local l = {vehicle.colours(OWN)} l[3] = game.native('GET_CURRENT_VEHICLE_PAINTJOB', OWN) for s = 0, 16 do local p = game.native('GET_CURRENT_CAR_MOD', OWN, s) if p ~= -1 then l[#l + 1] = s .. ':' .. tostring(p) end end "
+        "return table.unpack(l)")
+STATE = "return vehicle.model(OWN), vehicle.health(OWN), vehicle.position(OWN)"
+
+
+def far(a, b):
+    return sum((float(u) - float(v)) ** 2 for u, v in zip(a, b)) ** 0.5
+
+
+def own(*people):
+    """Everybody drives the same; the host has a car, the guest has got out of his, the third is on foot; and it is all there afterwards."""
+    p, q, r = people
+    p.g.send("net host " + LINE)
+    for o in (q, r):
+        o.g.send("net join " + LINE)
+    check(waitFor(lambda: all(o.lua("local n = 0 for _ in pairs(require('race').has) do n = n + 1 end return n") == "2" for o in people), 60), "connected")
+    x, y, z = [float(v) for v in p.lua(PLACE).split()]
+    print("    the host:", x, y, z, p.lua(MINE % (x, y, 562)))
+    print("    the guest:", q.lua(MINE % (x + 60, y, 475)))
+    r.lua("player.teleport(%f, %f, %f)" % (x + 4, y + 4, z + 0.5))
+    time.sleep(6)
+    p.lua(TUNED)
+    time.sleep(1.5)
+    tuned = p.lua(LOOK)
+    check(" 1 " in tuned and ":1010" in tuned and ":1079" in tuned, "the host's car has nitro, wheels and a paint job: " + tuned)
+    q.lua("local x, y, z = player.position() game.native('WARP_CHAR_FROM_CAR_TO_COORD', player.ped(), x + 3, y, z)")
+    time.sleep(3)
+    before = {o: (o.lua(PLACE).split(), o.lua(STATE).split() if o is not r else None) for o in people}
+    for o in people:
+        print("   ", o.name, before[o], sorted(kinds(o)))
+        o.picture("own_before")
+    check(p.lua("return player.vehicle() == OWN") == "true" and q.lua("return player.vehicle()") in ("nil", ""), "the host in his car, the guest beside his")
+    models = lambda who=people: [o.lua("return vehicle.model(player.vehicle())") for o in who]
+    three = lambda f: together(*[lambda o=o: f(o) for o in people])
+
+    p.press("R", "Down", "Enter", "Enter", "Enter")
+    check(q.until("asked", 5) and r.until("asked", 5), "asked")
+    three(lambda o: o.picture("own_default"))
+    check([o.lua("return require('race').car") for o in people] == ["560"] * 3, "a car is set, the same for all")
+    q.press("Y")
+    p.press("R", "Down", "Down")
+    p.picture("own_kinds")
+    p.press("Enter", "Down")
+    p.picture("own_cars")
+    p.press("Enter")
+    time.sleep(0.4)
+    three(lambda o: o.picture("own_changed"))
+    check([o.lua("return require('race').car") for o in people] == ["603"] * 3, "changed to a Phoenix before the start, all know it")
+    r.press("Y")
+    check(waitFor(lambda: all(o.phase() == "countdown" for o in people), 60), "all at the start: " + " ".join(o.phase() for o in people))
+    check(models() == ["603"] * 3, "three times the same car: %s" % models())
+    three(lambda o: o.picture("own_start"))
+    for o in (p, q):
+        s = o.lua(STATE).split()
+        check(s[0] == before[o][1][0] and float(s[4]) > 800, "%s: the own car waits: %s" % (o.name, s))
+    for o in people:
+        k = kinds(o)
+        check(k.count(603) == 3 and k.count(562) == (o is p) and k.count(475) == (o is q), "%s: three of the race's car, nobody's own but the own one: %s" % (o.name, sorted(k)))
+    waitFor(lambda: all(o.phase() == "racing" for o in people), 8)
+    time.sleep(1)
+    # a wreck, with its driver
+    p.lua("local t = require('track').point(require('race').track, 1) vehicle.setPosition(player.vehicle(), t.x, t.y, t.z + 1)")  # (away from the others)
+    time.sleep(1.5)
+    p.lua("local x, y, z = player.position() for _ = 1, 4 do world.explosion(x, y, z, 2) wait(200) end player.setHealth(0)")
+    q.press("Y")
+    q.g.send("press Y 1300")
+    time.sleep(3)
+    check(models((q,)) == ["603"], "held Yes: the same car")
+    check(waitFor(lambda: p.lua("return player.isPlaying() and player.health() > 0 and player.vehicle() ~= nil") == "true", 60) and p.phase() == "racing", "after a wreck and the hospital: on with the race")
+    time.sleep(3)
+    check(models((p,)) == ["603"] and waitFor(lambda: kinds(p).count(603) == 1 + int(p.lua("local n = 0 for i = 2, 3 do n = n + (multiplayer.vehicle(i) and 1 or 0) end return n")), 10), "in the same car again, the wreck is gone: %s" % sorted(kinds(p)))
+    p.picture("own_after_wreck")
+    # the third leaves in the middle
+    r.lua("require('race').give_up()")
+    time.sleep(1)
+    r.press("N")
+    r.picture("own_way_back")
+    check(home(r) and far(r.lua(PLACE).split(), before[r][0]) < 2.5 and r.lua("return player.vehicle()") in ("nil", ""), "the third leaves: on foot where they were (%s)" % r.lua(PLACE))
+    for o in (p, q):
+        finish(o)
+    check(waitFor(lambda: p.lua("return require('race').over ~= nil") == q.lua("return require('race').over ~= nil") == "true", 60), "over")
+    together(*[lambda o=o: o.press("N") for o in (p, q)])
+
+    def back(o, what):
+        check(home(o), "%s: %s is back" % (what, o.name))
+        if o is p and "bike" not in what:  # (the hospital has cleared his away: it is one like it)
+            p.lua("OWN = player.vehicle()")
+            check(p.lua(LOOK) == tuned, "with all that was done to it: " + p.lua(LOOK))
+        time.sleep(2)
+        place, car = o.lua(PLACE).split(), o.lua(STATE).split()
+        check(far(place, before[o][0]) < 2.5, "%s: %s at the old place: %s" % (what, o.name, place))
+        check(car[0] == before[o][1][0] and far(car[2:], before[o][1][2:]) < 2.5 and abs(float(car[1]) - float(before[o][1][1])) < 30, "%s: the same car where it was, as it was: %s" % (what, car))
+        check((o.lua("return player.vehicle() == OWN") == "true") == (o is p), "%s: %s" % (what, "in it" if o is p else "beside it"))
+        k = kinds(o)
+        check(k.count(603) + k.count(468) == 0 and k.count(int(car[0] if car[0].isdigit() else 0)) == 1, "%s: nothing is left of the race, nothing is there twice: %s" % (what, sorted(k)))
+        check(o.lua("return player.isPlaying()") == "true", "can play")
+    for o in (p, q):
+        back(o, "after the race")
+    three(lambda o: o.picture("own_after"))
+    here = at(p)
+    p.g.send("key W down")
+    time.sleep(2)
+    p.g.send("key W up")
+    check(far(here, at(p)) > 3, "and it drives: %.1f m" % far(here, at(p)))
+    # the mountain, by bike; the guest leaves the game in the middle
+    time.sleep(2)
+    p.lua("vehicle.setPosition(OWN, %s, %s, %s) vehicle.setHeading(OWN, 30)" % tuple(before[p][1][2:]))
+    r.lua("player.teleport(%s + 3, %s, %s)" % tuple(before[p][1][2:]))  # the third gets in beside the host, and does not race
+    time.sleep(3)
+    print("    the third rides along:", r.g.send("net ride 0"))
+    rides = waitFor(lambda: " me=ride" in r.g.send("net"), 12)
+    p.press("R", "Down", "Enter", "Down", "Enter", "Down", "Enter")
+    check(q.until("asked", 5), "asked")
+    three(lambda o: o.picture("own_mountain"))
+    r.press("N")
+    q.press("Y")
+    check(waitFor(lambda: p.phase() == q.phase() == "racing", 60), "down the mountain")
+    check(models((p, q)) == ["468"] * 2, "by bike")
+    if check(rides, "the third was in the host's car"):
+        h = r.lua("local x, y, z = player.position() return player.vehicle() or 0, player.health(), z - world.groundZ(x, y, z + 1), x, y").split()
+        check(h[0] == "0" and int(h[1]) > 90 and abs(float(h[2])) < 3 and far(h[3:], before[p][0]) < 12, "which has gone: they stand where it was: %s" % h)
+        r.picture("own_passenger")
+    time.sleep(2)
+    together(lambda: p.picture("own_bikes"), lambda: q.picture("own_bikes"))
+    where = [float(v) for v in before[q][0]]
+    q.g.send("net leave")
+    time.sleep(2)
+    check(q.phase() == "racing", "the guest's connection ends: on alone")
+    q.lua("require('race').leave()")
+    check(waitFor(lambda: not there(q), 40) and far(at(q), where) < 2.5, "then back at the own place, and the races are gone: %s" % (at(q),))
+    time.sleep(1)
+    check(kinds(q).count(475) == 1 and not kinds(q).count(468), "with the own car: %s" % sorted(kinds(q)))
+    q.picture("own_alone")
+    p.lua("require('race').leave()")
+    back(p, "the bike race left")
+
+
 def raceAll(people, maker=0):
     for o in people:
-        waitFor(lambda: o.phase() == "free", 40)
+        home(o)
     people[maker].press("R", "Down", "Enter", "Enter", "Enter")
     for i, o in enumerate(people):
         if i != maker:
@@ -721,9 +884,9 @@ def shootAt(o, at, number):
 def ghosts(*people):
     """Two or more: the first home is a ghost, watches, switches, drives through the others; then each way out."""
     a, rest = people[0], people[1:]
-    a.g.send("net host 127.0.0.1:7791")
+    a.g.send("net host " + LINE)
     for o in rest:
-        o.g.send("net join 127.0.0.1:7791")
+        o.g.send("net join " + LINE)
     check(waitFor(lambda: all(o.lua("local n = 0 for _ in pairs(require('race').has) do n = n + 1 end return n") == str(len(people) - 1) for o in people), 60), "connected")
     a.g.send("net rules 2")
     time.sleep(8)
@@ -950,17 +1113,19 @@ def ghosts(*people):
 
 
 def main():
-    what = sys.argv.pop(1) if len(sys.argv) > 1 and sys.argv[1] in ("alone", "tracks", "save", "two", "keys", "phone", "ghosts", "ghosts4", "words") else "alone"
+    what = sys.argv.pop(1) if len(sys.argv) > 1 and sys.argv[1] in ("alone", "tracks", "save", "two", "keys", "phone", "ghosts", "ghosts4", "words", "own") else "alone"
     ap = gamectl.hidden_parser(__doc__, 47830, keep=True, save="outside")
     ap.add_argument("--shots", help="a folder for pictures")
     ap.add_argument("--free", action="store_true", help="phone, keys: both games started into free roam as the launcher does, and a race in San Fierro")
     ap.add_argument("--track", type=int, help="tracks: only this one")
     ap.add_argument("--mod", action="store_true", help="the example folder as a mod, not the races in the game")
+    ap.add_argument("--line", default=LINE, help="address and port of the games' connection")
     a = ap.parse_args()
+    globals()["LINE"] = a.line
     mods = [MOD] if a.mod or what == "save" else None
     both = {"SA_NET_FREEROAM": "1", "SA_NET_WAIT": "1", "SA_NET_CODE": CODE}
     start = [dict(both, SA_NET_HOST=str(PORT), SA_NET_PLAYERS="2"), dict(both, SA_NET_JOIN="127.0.0.1:%d" % PORT)] if a.free else [{}] * 4
-    games = [gamectl.HiddenGame(a.exe, a.iso, a.data, a.port + i, keep=a.keep, prefix="race_%d_" % i, save=None if a.free else a.save, mods=mods, env=dict(start[i], **({"SA_MODS": "0"} if i else {}))) for i in range(4 if what == "ghosts4" else 2 if what in ("two", "keys", "phone", "ghosts", "words") else 1)]
+    games = [gamectl.HiddenGame(a.exe, a.iso, a.data, a.port + i, keep=a.keep, prefix="race_%d_" % i, save=None if a.free else a.save, mods=mods, env=dict(start[i], **({"SA_MODS": "0"} if i else {}))) for i in range(4 if what == "ghosts4" else 3 if what == "own" else 2 if what in ("two", "keys", "phone", "ghosts", "words") else 1)]
     try:
         if a.free:
             together(*[g.wait for g in games])
@@ -972,7 +1137,7 @@ def main():
         people = [Player(g, n, a.shots) for g, n in zip(games, ("host", "guest", "third", "fourth"))]
         for p in people:
             p.only, p.free = a.track, a.free
-        {"alone": alone, "tracks": tracks, "save": save, "two": two, "keys": byKeys, "phone": byPhone, "words": words, "ghosts": ghosts, "ghosts4": ghosts}[what](*people)
+        {"alone": alone, "tracks": tracks, "save": save, "two": two, "keys": byKeys, "phone": byPhone, "words": words, "ghosts": ghosts, "ghosts4": ghosts, "own": own}[what](*people)
         for p in people:
             if not getattr(p, "dead", False):
                 p.clean()

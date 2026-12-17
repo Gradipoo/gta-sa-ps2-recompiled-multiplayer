@@ -10,10 +10,12 @@ Couch co-op (two controllers, one screen) is a different thing: [Two players](CO
 
 Everybody needs the same version of the game. The short way is the **Multiplayer** button in the launcher, beside Play:
 
-- **To host:** choose how many play, press *Copy invite* (on a Mac also *Share...*) and send it to your friends, press *Start and host*.
-- **To join:** copy your friend's whole message, press *Paste invite*, then *Start and join*. You join by yourself.
+- **To host:** press *Host a game*, then *Copy invite* (on a Mac also *Share...*) and send it to your friends, then *Start and host*. The game
+  starts and waits for them.
+- **To join:** press *Join a game*. A game in your network is in the list by itself: choose it and type the code. Or copy your friend's whole
+  message and press *Paste*. Then *Start and join*. You join by yourself.
 
-Above the steps you choose the world you play in, each player for himself:
+Everything else is under *More options*: how many can play, *New code*, and the world you play in, each player for himself:
 
 - **Free roam** (the usual choice) puts you into San Andreas at once. [More below](#free-roam).
 - **My story save** loads your own save, with your own progress. Missions wait until you leave the others. A new game has to get through its
@@ -30,7 +32,7 @@ In a running game, load a save or start a new game first, then open **Settings >
 - **By hand:** the host's page shows the addresses too: *Your address* for the same network, *In another network* for a hotspot your phone or
   computer has opened, *In your VPN* for Tailscale, ZeroTier and the like. The friend types one under *Join by address*, with the code.
 - **Your name** is made up at first, such as `pickle16`. Change it on the same page.
-- **Over the internet:** use a VPN that puts you in one network, such as Tailscale or ZeroTier, and send the invite.
+- **Over the internet:** [the code alone](#join-with-the-code-alone), or a VPN that puts you in one network, such as Tailscale or ZeroTier, and the invite.
   [More ways, and a game that stays open](#over-the-internet-and-a-game-that-stays-open).
 
 ### Over the internet, and a game that stays open
@@ -40,7 +42,7 @@ In a running game, load a save or start a new game first, then open **Settings >
 | **A VPN** (the easy one, and the one we have tried) | everybody installs Tailscale or ZeroTier and joins the same network. Then the invite works as at home |
 | **An open port** (not tried by us) | pass UDP port 7777 on to the host's computer in the router. Friends use *Join by address* with your public address and `:7777`, and the code. You don't need a fixed address: if yours changes, send the new one. Another port outside works too: let the router pass, for example, 40000 on to 7777, and friends type `:40000`. The port is open to everybody: keep the join code on. It cannot work with a provider that gives several customers one address (CGNAT), and mostly not over mobile data |
 
-There is no server program. **The host's game is the server**, so a small server is a computer at home that runs the game and hosts: it needs the game built from a disc,
+There is no server program to play on. **The host's game is the server**, so a small server is a computer at home that runs the game and hosts: it needs the game built from a disc,
 its player takes one of the places, and when that game closes, the session is over for everybody. Who joins again later finds it under the same address and code.
 
 The host's line carries everything, and with more players it needs much more upload. With all players close together, measured without the game's other work:
@@ -51,6 +53,69 @@ The host's line carries everything, and with more players it needs much more upl
 | 4 | up to 1.2 Mbit/s |
 | 6 | up to 2.6 Mbit/s |
 | 8 | up to 4.5 Mbit/s |
+
+### Join with the code alone
+
+Two homes cannot find each other by themselves. A very small server, the *meeting point*, tells each game where the other one is; then they talk directly. With it
+the Multiplayer page has one more choice, **Who can find this game?**
+
+| | Who gets in | What goes out |
+|---|---|---|
+| **Only this network** (the usual) | your Wi-Fi, a hotspot, a VPN such as Tailscale. Nobody else gets an answer, even with an open router port | nothing to anybody else |
+| **Friends with my code** | anybody who has your code, from anywhere | the meeting point is asked while you host |
+
+In the launcher the same choice is *Host a game*, then **In the same place** or **Somewhere else**; the friend types the code under *Join a game*.
+
+The code is good for an hour; the page shows how long still. Then the game makes a new one by itself, also when you start anew with one that is older. Nobody who plays notices. Who
+comes later, or left and comes back, needs the new one: the host reads it once on the screen and finds it on the page, to copy or share. While somebody is on the way in or waits for
+your yes the code does not change. The short code for your own network does not run out.
+
+The friend presses **Join with a code**, types the twelve letters, reads whose game it is and how many play, and presses *Join*. Invites, addresses and
+games in your network work as before, also while the meeting point is down.
+
+**What to know.** You and whoever joins see each other's internet address: every direct connection works that way, and before the first time the game says so.
+An address can tell the town and the provider, not the name or the street. Somebody who has it can send junk to it, which can slow your line; with most
+providers you get a new one by switching the router off for a while. So give the code only to people you trust. To stop, end the game or press *New code*. A VPN shows the others
+only its own addresses.
+
+**No promises.** The meeting point is a free hobby service without any guarantee: it can be slow, full or switched off at any time. We do not know, check or moderate who plays with whom. You play with others at your
+own risk, so only with people you trust.
+
+**Do you pass on a router port?** Choose *Friends with my code*. With *Only this network* the game answers nobody from the internet; the page tells you when it has kept somebody out.
+
+**When it says that your networks do not allow a direct connection:** both routers hide you behind a port that changes for every partner, or one does and the other lets nothing in. Common
+with mobile data, some providers, hotels, offices. Use Tailscale on both devices, or let the other one host. It uses IPv4 only.
+
+How the server works, what it stores, and how to run your own: [server/meeting](../server/meeting/README.md).
+
+### What the others can see
+
+| Who | Sees |
+|---|---|
+| **the players in your game** | the name you typed, where you are and what you do, your car, weapon and clothes, the sign behind your name (the host). Your network address: the host sees each guest's, a guest the host's; over the internet that is your internet address |
+| **who has your code and has not joined** | your name, how many play, the version. Not your address: that comes with *Join* |
+| **somebody in your Wi-Fi, while you host** | the same, with the address of your device in that Wi-Fi |
+| **the meeting point** | your internet address, as every website you open does. Not your code, name or game ([in detail](../server/meeting/README.md#in-short)) |
+| **anybody else** | nothing |
+
+### Who may join
+
+The host decides, on the same page, with or without the internet:
+
+- **The dot** before a name is the connection: green good, yellow slow, red no answer for some seconds. The words beside it say the same.
+- **Press a player** in the list: *Kick* (out now, may come back after a minute) or *Block* (out, and never again into your games). The host sees a sign such as `#4F2A` behind each name, so that two
+  players with the same name are told apart.
+- **Vote to kick**: any player presses another one and asks the rest. Everybody else gets a message and answers on this page, within 30 seconds. More than half must say yes, not counting the player it is about: with
+  three players both others, with four two of three. No answer is a no. Who is voted out can come back after five minutes. The host's game counts the votes, and the host cannot be voted out. One vote at a time; a player
+  can start one every two minutes, and after a failed vote the same player is left alone for five.
+- **Lock the game**: nobody new. Who has been in comes back, for instance after a crash.
+- **Ask me before somebody joins**: on at the start. A message over the game says who wants in, for two minutes; a tap on it opens the page, otherwise go to Settings > Multiplayer and answer
+  there. No button answers it by accident. Who has been in this game comes back without asking.
+- **New code**: the old one opens nothing any more, who is in stays.
+
+A block goes by a key that each installation makes for itself and proves, not by the name. Every host sees another key, so two hosts cannot compare their guests, and the meeting
+point sees none. The address counts only for the next ten minutes, as whole homes and mobile providers share one. Who installs the game anew has a new key: then a new code is the
+way. The list stays on your device, and *Blocked players* undoes a block.
 
 ### Free roam
 
@@ -71,7 +136,7 @@ Good to know:
   when it moves a player to the hospital or the police station.
 - Your save stays yours. Money, weapons and progress are your own, and nothing of the others gets into your save.
 - **Saving.** In free roam: at any save disk. With a story save the disks are away while you are connected, as during a mission: leave the game
-  first (F2 > Multiplayer), save, and join again.
+  first (F2 > Multiplayer), save, and join again. Quick save, quick load and autosave are off while you are connected, in both.
 - In a story save missions cannot be started while you are connected, and you have to finish or leave one before you host or join.
 - Achievements are off from the moment you host or join until you close the game. The page says so before you press anything.
 - A game that does not answer is asked again for five minutes, so a friend may join before the host is ready.
@@ -159,7 +224,7 @@ meanwhile. Only the station is the same, not the song or its second: every game 
 
 **Rules.** The host chooses three things for everybody, before or during the game; the guests see them on the same page:
 
-- *Trainer and cheats*: allowed, or off for everybody, the host included. Off covers the F5 trainer's actions, god mode and the other permanent
+- *Trainer and cheats*: off for everybody at the start, the host included, or allowed. Off covers the F5 trainer's actions, god mode and the other permanent
   switches, and the game's own cheat codes. Mods keep working, and a mod can still change the game.
 - *Players can hurt each other*: off at the start. On, bullets, fists, explosions and cars hurt the other players, and everybody reads who got
   whom. God mode protects whoever uses it, so a fair fight needs the trainer off.
@@ -204,15 +269,24 @@ welcome, most of all from eight people on eight computers.
 ## Races
 
 While you are connected, press **R**. With a controller hold **Select** (View, Create, Minus) and press **up** on the D-pad;
-with touch controls tap **Race** at the top, or the box with your place and time during a race. *F2 > Multiplayer > Race each other* opens the same menu. There is nothing to install, and it works with
-*Start without mods* too, in free roam and in a story save.
+with touch controls tap the line with your place and time during a race (**Leave**).
+*F2 > Multiplayer > Race each other* opens the same menu. There is nothing to install, and it works with *Start without mods* too, in free roam and in a story save.
 
 - **Race to my map marker**: put the target on the pause menu's map first. The race goes there along real roads.
-- **Ready-made tracks**: ten, each with a small map to look at first, each with a small map before you choose it, at least three in each part of the map: short streets, hills, the country, laps, and Mount Chiliad by bike.
+- **Ready-made tracks**: ten, each with a small map before you choose it, at least three in each part of the map: short streets, hills, the country, laps, and Mount Chiliad by bike.
 - **Make a track**: drive, press Y for each checkpoint, N to take one back, R to save (or the same buttons as below). Yours are under *My tracks*.
 
-The others are asked: **Y** joins, **N** does not (controller: Select + right, Select + left; touch: buttons). Everybody who joins is brought to the start, with their own car or a new one, and after
+The others are asked: **Y** joins, **N** does not (controller: Select + right, Select + left; touch: buttons). Everybody who joins is brought to the start, and after
 3, 2, 1 you drive through the red columns. Hold Y (Select + right) for a second when you are stuck, or tap *Back to checkpoint*: back to the last checkpoint. At the end everybody sees the times.
+
+**Everybody drives the same car**, new and in a colour like your dot on the map. It is a Sultan (a Sanchez down Mount Chiliad), so nobody has to choose anything. Whoever
+makes the race can change it for all while the others are asked: **R** (Select + up, or the button *Change the car*), then one of 25 cars and bikes: fast, sport, muscle,
+off-road, bikes, fun. The others see the car in the invitation, and a change at once. The race waits while you choose, and once everybody has answered there are five seconds
+left for it; Y starts at once. Your choice is there again next time (not on Mount Chiliad), and *Options* in the race menu has it too.
+After a wreck, or back at a checkpoint, it is the same car again. When the race is over for you, you are back where you were before it, and so is your own car, as it was.
+
+All have the same car, but not always the same handling: a mod that changes how a car drives or looks does so only for the player who has it. Cars that a mod adds are not in the
+list. A player with the first version of the races (an older copy as a mod) still joins, but drives their own car.
 
 **The streets are empty** for everybody in a race, until it is over for all: no traffic, no parked cars, nobody on foot. Then they fill again.
 
@@ -222,7 +296,7 @@ still races:
 | | Keyboard and mouse | Controller | Touch |
 |---|---|---|---|
 | watch the next one | left click | Cross (A) | tap the screen |
-| your own car, and back to watching | F | Triangle (Y) | *Drive as spectator*, *Watch the others* |
+| your car, and back to watching | F | Triangle (Y) | *Drive as spectator*, *Watch the others* |
 
 The order and the times stay on the side. While you watch, your car is out of the world; when the race is over, or the connection ends, you and your car
 are back where you last stood on the road. If your car is wrecked or lost as a ghost, you watch. Who gives up is a ghost too, and N (Select + left, *Leave*) ends that.
@@ -235,12 +309,50 @@ Nobody can race during a mission, and while nobody is connected there are no rac
 Your tracks, best times and options are in the folder `races` of the data folder. The keys can be changed there too: a file `settings.ini` with lines like
 `menu = T`, `yes = Y`, `no = N`. What each file of the races does: [its README](../examples/mods/multiplayer-race/README.md).
 
+## Fights
+
+A small deathmatch, for two to eight. *F2 > Multiplayer > Fight each other* opens its menu, and so does the last row of the race menu (**R**, Select + up).
+Nothing to install, as with the races.
+
+- **Until**: first to 5, 10 or 20 kills, or 5 or 10 minutes.
+- **Weapons**: pistols, mixed, heavy, or fists. Everybody gets the same, with full health and no armour.
+- **Place**: here, where you stand, or one of three ready places: the docks of Los Santos, the docks of San Fierro, the small town Dillimore.
+- **Ask the others**: whoever starts the fight chooses, it need not be the host. The others join with **Y** or say no with **N** (the same buttons as for the races).
+
+Everybody is brought there, two or three players 40 to 60 m from each other, more of them further apart, with fists closer. After 3, 2, 1 it begins. Who gets somebody gets a point; going down
+without somebody else's doing costs nothing. Who is down is back after three seconds with all weapons, 35 to 60 m from the nearest opponent and out of their sight where that is possible. For two
+seconds nobody can hurt them, or until they shoot: they read *Protected*, the others see their name grey and blinking with a shield. There is no hospital and no bill. The list on the right shows who
+has how many.
+
+- Those who fight can hurt each other whatever the host's rule says, and nobody else can hurt them or be hurt by them. Afterwards the rules are as before.
+- Falls, fire and your own grenades do not hurt in a fight. The trainer, god mode and cheat codes are off, there is no police, and your streets are empty.
+- **What you had comes back**: weapons, bullets, money, health, place, car. At the end, when you leave, and when the connection ends. The game cannot be saved meanwhile, so if you close the game or it
+  crashes, your last save is as it was.
+- Who comes into the game later, or said no, can still join: *Join a fight that goes on*. They begin with no points.
+- Somebody leaving does not end it, not even the one who started it. When the host ends the multiplayer game, the fight is over too.
+
+At the end everybody sees the table; **Y** asks all for another round. Not during a mission, and not inside a building.
+
+## Other games
+
+Below *Race each other* and *Fight each other* the page lists every other game that is built in, with how many can play it; a few are on the page, the rest behind *More games*.
+Whoever starts one chooses in its menu and asks the others. They join with **Y** or say no with **N**, by tap on a phone. One game at a time: while a race, a fight or another game goes on, no
+second one begins for the same player. You get your place, car, weapons, money and health back afterwards. Who comes later can still join. If the one who started it leaves, it goes on.
+
+Everybody needs the same version of a game. If not, both players read it in a sentence, and the others play without them.
+
+- **Capture the flag**: two teams, two bases, a flag each. Touch the other team's flag, bring it to your base while your own flag is there. First to 3 points (or 1, 5), or 10 minutes (5, 15).
+  Where you stand, or in Los Santos, San Fierro or Las Venturas. Everybody is on foot. All rules: [`modes/capture-the-flag`](../modes/capture-the-flag/README.md).
+
+You can make such a game yourself, and good ones come with the next version: [Make a multiplayer mode](MULTIPLAYER_MODES.md).
+
 ## Who can join, who can read it
 
 - **With the join code** (the default) only people who have it get in, and everything after the first greeting is encrypted. Somebody
   on the same Wi-Fi sees that you play, not what, and cannot change or repeat anything.
   Without the code they can still read that a game is there: the host's name, how many play, and how large each message is. Somebody who
   recorded your session and learns the code later can read the recording, so do not post the code.
+- **A host knows a player again** by a key made for that host alone ([more](#who-may-join)). It is sent encrypted.
 - **With the code off**, anybody who can reach your computer can join while a seat is free, and somebody on the same network can read along.
 - **The people you let in** can do what a player can: run into you, take a car from your street, cheat with their own money and health. They
   cannot reach your files, your save, your mods or anything else on your computer. No message can carry a command, a file name or a script;
@@ -255,7 +367,10 @@ No encryption makes a game safe from a mistake in its own code. Play with people
 
 Mods see the other players and can talk to the same mod in the other games: the `multiplayer` calls, [MODS.md](MODS.md#multiplayer-06). The example is
 [`multiplayer-tag`](../examples/mods/multiplayer-tag), a game of tag in about 60 lines, and
-[`multiplayer-race`](../examples/mods/multiplayer-race), street races with invitations, a countdown and results. That one is built into the game (see "Races"); the folder is for reading and changing.
+[`multiplayer-race`](../examples/mods/multiplayer-race), street races with invitations, a countdown and results. That one is built into the game, with the fights (see "Races", "Fights"); the folder is for reading and changing.
+
+A whole game for several players is easier: the library in [`modes/lib`](../modes/lib) brings the invitation, teams, points, results and everything around them. See
+[Make a multiplayer mode](MULTIPLAYER_MODES.md).
 
 Mods are never sent over the network, and none is switched off. Everybody installs their own; the same ones for everybody is best. When
 somebody joins, the two games compare two checksums, and both players read one notice when their mods differ: one is for the houses and roads
@@ -279,6 +394,8 @@ texts, the collision of a replaced model, the settings of a mod, and mods change
 | everybody else | `SA_NET_JOIN=192.168.1.20:7777`, or up to four addresses with commas: each is asked for a few seconds, the one that answers is kept |
 | both | `SA_NET_CODE=ABCD2345`: the join code. Without it the game is open to everybody who knows the address |
 | the host | `SA_NET_PLAYERS=2` to `8`, 4 without it |
+| both | `SA_NET_MEET=https://...`: the meeting point ([Join with the code alone](#join-with-the-code-alone)), `0`: none. `SA_NET_JOIN=meet` with `SA_NET_CODE` looks the code up there and asks on the Multiplayer page |
+| host | `SA_NET_OPEN=1`: hidden test runs only: trainer allowed, nobody is asked before somebody joins, unless `sa.ini` says otherwise. `tools/gamectl.py` sets it |
 | both | `SA_NET_WAIT=1`: start when the player stands in the world, not at once. The launcher sets it |
 | both | `SA_NET_FREEROAM=1`: free roam, with or without the switches above. Unset or 0: the game starts as always |
 | both | `SA_MODS=0`: this start without any mods, also without the languages you added |
@@ -297,6 +414,31 @@ SA_HOME=/tmp/player2 SA_NET_JOIN=127.0.0.1:7777 build/sa /path/to/your/sa.iso
 
 `SA_NET_FIND_PORT=27777` looks for games at that port and the next three instead of 7777 to 7780, for tests beside a real game.
 
+## Test: two real networks
+
+What one computer cannot show. Both need the same build, with the meeting point's address in it (or `SA_NET_MEET=https://...` in both `env.txt`).
+
+**A** is a computer at home. **B** is a phone on mobile data, or a laptop on the hotspot of a phone that has Wi-Fi off. On B, Wi-Fi to your home and Tailscale are **off**, or the
+two find a shorter way and the test proves nothing. Switch Tailscale off on A too.
+
+| | Do | A reads | B reads |
+|---|---|---|---|
+| 1 | A hosts: *Who can find this game?* > *Friends with my code*, *Continue* the first time | *Friends in other homes: Can join with the code*, within a few seconds | |
+| 2 | B: *Join with a code*, the twelve letters | nothing | *Do you want to join this game?*, A's name, 1 of 4 |
+| 3 | B: *Join*. A: let B in | within some ten seconds "... wants to join your game"; after the yes B with its sign in the list | *Connecting to your friend's game...*, *Waiting for ... to let you in*, then *You are in* and the ping |
+| 4 | Play for five minutes: drive together, shoot, a minute in the pause menu | B moves smoothly | the same |
+| 5 | A: press B's name, *Kick* | B is gone | *The host has removed you from the game.* |
+| 6 | Change the roles: B hosts, A joins | | |
+
+**When the networks do not allow it**, step 3 shows within about twenty seconds *Your two networks do not allow a direct connection. Tailscale on both devices is the way.* on B, and A reads
+nothing. That is the right answer for such a pair, not a fault. Do step 6 and try another provider's line before you look for one. With Tailscale on for both, A's invite then works.
+
+| B reads | It means |
+|---|---|
+| *The meeting point does not answer* | the server is down, the address is wrong, or this network blocks `workers.dev`: open the address in a browser on B, it says `meeting point: ok` |
+| *No game with this code is open now* | A is not at step 1, the code is mistyped, or older than an hour |
+| *The two games are different versions* | not the same build |
+
 ## How it is built
 
 **Every device runs the whole game, and every person or car is simulated by exactly one device.** There is no server that runs the
@@ -307,6 +449,10 @@ the memory, and the game's random numbers depend on both. After a minute two gam
 pedestrian made with the game's own script commands, told to walk, run, aim or stand so that the game animates it, and put every frame where you were
 a moment ago. That moment makes the movement smooth: there is nearly always a newer position to move towards. It is as long as the line needs
 (`src/net/interp.h`): about 30 ms plus half of how late the last States came. When the line gets worse it grows a little at a time, and shrinks again.
+
+The game's own task for a person who aims or fires stands still. So while a ghost holds a gun up, its legs are told every frame how the player moves
+(`sa_net_legs.cpp`): with a rifle or an MP5 the steps forward, back and to the side that the game has for the player, with a pistol or a small SMG the
+ordinary walk and run, and steps only to the side and back.
 
 **Shots and crashes** do not wait for that. Every bullet is an event with the place where it ended, and the ghost fires exactly that one
 (`sa_net_shots.cpp`); whom it hit is for the shooter's game to say. A car or person you drive into moves in your game at once, by the game's own
@@ -354,10 +500,13 @@ Guests talk to the host only; the host passes their states on.
 | [`src/net/interp.h`](../src/net/interp.h) | turns the states that arrive into a smooth path: carried on for up to 250 ms when nothing comes, a jump when two states are over 30 m apart |
 | [`src/net/udp.h`](../src/net/udp.h), `udp.cpp` | the UDP socket (Windows, macOS, Linux, Android, iOS) and the artificial bad line for tests |
 | [`src/net/session.h`](../src/net/session.h), `session.cpp` | host, join, seats, keep-alive, timeouts, looking for a lost host, limits, messages that always arrive. Knows nothing about the game |
+| [`src/net/vote.h`](../src/net/vote.h) | a vote to kick: who may start one, who counts, when it is over |
+| [`src/net/meet.h`](../src/net/meet.h), `meet.cpp` | friends on the internet: the own address (STUN), the [meeting point](../server/meeting/README.md), the first packets through both routers. Its address: `src/net/meet_address.h` |
 | [`src/net/invite.h`](../src/net/invite.h) | the invite's text, written and read; the launcher uses the same |
 | [`src/net/finder.h`](../src/net/finder.h), `finder.cpp` | looks for games in the home network while the page is open |
 | [`src/game/sa_net.h`](../src/game/sa_net.h), `sa_net.cpp` | the game's side: you, the ghosts, riding along, names, dots, time, weather, the `net` command |
 | [`src/game/sa_net_crowd.h`](../src/game/sa_net_crowd.h), `sa_net_crowd.cpp` | the shared streets |
+| [`src/game/sa_net_legs.h`](../src/game/sa_net_legs.h), `sa_net_legs.cpp` | the legs of a ghost that aims or fires while it moves |
 | [`src/game/sa_net_radio.h`](../src/game/sa_net_radio.h), `sa_net_radio.cpp` | the driver's station for everybody in the car |
 | [`src/game/sa_net_map.h`](../src/game/sa_net_map.h), `sa_net_map.cpp` | the rule *Whole map open*: no police and no roadblocks in closed parts |
 | [`src/ui/multiplayer_page.h`](../src/ui/multiplayer_page.h), `multiplayer_page.cpp` | the page |
@@ -379,13 +528,14 @@ leaves it alone. When its owner leaves or goes far away, the copies go too; when
 
 ### The protocol in short
 
-Version 8 (a `Ping` names eight players instead of four). UDP, one message per datagram, little endian, nothing longer than 1200 bytes.
+Version 9 (`Hello` carries the player's key and name for the host's door, `Challenge` the host's number). UDP, one message per datagram, little endian, nothing longer than 1200 bytes.
 
 1. The guest sends `Hello` with the protocol number and the game's version.
-2. The host answers `Challenge`: a cookie made from the guest's address and a secret, and a random salt. It remembers nothing, so forged
-   sender addresses cost it next to nothing.
+2. The host answers `Challenge`: a cookie made from the guest's address and a secret, and a salt. It remembers nothing, so forged
+   sender addresses cost it next to nothing. The salt is made of the code and a secret of this installation, so it stays the same: many
+   different answers would help a stranger to try out codes.
 3. Both make a key from the join code and the salt (PBKDF2-HMAC-SHA256, 20000 rounds). The guest repeats `Hello` with the cookie and a proof that it has
-   the key. The host answers `Welcome` with a seat, a token and its own proof, or `Refuse` with the reason.
+   the key, and its name and player key, encrypted. The host answers `Welcome` with a seat, a token and its own proof, or `Refuse` with the reason.
 4. From then on every datagram is encrypted with ChaCha20-Poly1305, with a key of its own for each guest and direction and a counter that
    makes a repeated one worthless.
 
@@ -397,7 +547,7 @@ Version 8 (a `Ping` names eight players instead of four). UDP, one message per d
 | `Event`, `EventAck` | when something happens | numbered and repeated until confirmed, the first time after 35 ms: shots, pushes, damage, thrown things and their explosions, a taken car, a mod's message. The game's own do not wait for a lost one before them |
 | `Leave` | at the end | three times, as nobody confirms it. 10 seconds of silence: the host frees the seat, the guest starts again at step 1, for five minutes |
 
-A `State` with everything around it is about 131 bytes, so a player sends about 8 kB/s (4 kB/s before protocol 7). The streets add up to 35 kB/s for each player who is connected.
+A `State` with everything around it is about 132 bytes, so a player sends about 8 kB/s (4 kB/s before protocol 7). The streets add up to 35 kB/s for each player who is connected.
 
 Guests talk to the host only, which passes everything on, so its upload grows with the square of the players. Measured by
 `tools/net_check.py` with everybody close together, the 28 bytes of UDP and IP around each datagram included; the street is one of 40 cars
@@ -423,9 +573,12 @@ A datagram is hostile until every byte has been checked. Please keep it that way
 - `decodeMessage()` is the only way in. It checks length, protocol, type, player number, model, weapon, flags, and that every float is
   finite and inside the world. A message is used whole or dropped whole.
 - The host takes a state only from the seat it belongs to.
-- There are limits per guest, for all strangers together, and per frame.
+- There are limits per guest, for all strangers together, and per frame. The game has its own for what costs it time: shots, thrown things, notices, and how many cars and people of one player it knows.
+- The seal proves that the sender knows the code, not that it is this game. `tools/net_fuzz_check.py` plays the player with a changed game.
 - Nothing that arrives is an address, a script, a command or a file name. The only text is a player's name: 15 letters, digits, spaces and
   `. _ -`, drawn and nothing else.
+- A `State` says how much health and armour its player has, and what full health is for them. That is only shown (the bar over the player you aim at, the colour of the lock-on marker): the copy of a player
+  in this game has a health of its own, so that it can be hit, and nothing is worked out from either.
 - A packet never sets a player's health. It can report a hit, which counts only when the host lets players hurt each other. A mod gets numbers, and only for events it asked for.
 - The log names player numbers, never addresses. Problem reports show that `SA_NET_HOST`, `SA_NET_JOIN` and `SA_NET_CODE` are set, not their
   values, and leave out the join codes, the address and the name that `sa.ini` keeps (`net.*`). Settings profiles leave out all of `net.*`.
@@ -445,6 +598,7 @@ disc (`SLUS_209.46`, v1.03). Look up more with `python3 tools/guestfn.py` and `t
 | one interior at a time | `CGame::currArea`, `0x66B868` | players in different interiors cannot be shown to each other |
 | room for people and cars | pools at `0x66B918` and `0x66B91C`, 140 each by default, up to 220 | the shared cars and people have to fit in: copies leave 9 cars and 12 people free, and with little room only the near ones are made (`roomcars`, `roompeople` in `net`) |
 | who points at whom | `CReferences`, 2250 places, its free list at `0x66BFBC` | every pointer to a person or car is registered there, so that it is cleared when that one is deleted. A person alone takes up to 17 places for the people around him and 17 for the cars. With about 110 people in one street it was full, the game said nothing, and it stopped at a deleted person. It has 14250 places now (`references=used/most/size` in `limits`) |
+| kinds of vehicles that are loaded | a pool of 20, `$gp+0x9C4` | the streets fill 12 to 16 of it, every player in another car takes one more. When it was full, the model loader wrote to address 0 and the game stood still. 256 places now (`SA_LIMITS_VEHKINDS=0`: 20) |
 | what people notice | the pool of events, `$gp+0x844` | one event for everybody in the street takes a place per person; the game does not look whether there was one. 2800 places (400 before), enough for a full list of each of 140 people |
 
 ## Open tasks
@@ -470,12 +624,17 @@ Each can be a pull request of its own; say in an issue which one you take.
 ## Tests
 
 ```sh
+node server/meeting/test.mjs       # the meeting point's rules, its limits, hostile requests
+python3 tools/net_meet_check.py    # under a minute, no game: two players and the real server code, made-up routers of every kind, a server that is down, slow or lies
 python3 tools/net_check.py          # seconds, no game: packets, broken packets, the encryption, whole sessions on 127.0.0.1, a bad line, a flood
+python3 tools/net_fuzz_check.py     # a hostile player who knows the code, 20 seconds; --seconds 1800 after a change of src/net
 
 # real games without a window; they need your disc and a build
 python3 tools/net_echo_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER
 python3 tools/net_play_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER --shots PICTURES
 python3 tools/net_reach_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER --shots PICTURES
+python3 tools/net_meet_live_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER
+python3 tools/net_names_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER --modes cap30 cap60 free interp
 python3 tools/net_wait_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER
 python3 tools/net_phone_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER --shots PICTURES
 python3 tools/net_freeroam_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER --minutes 10
@@ -483,6 +642,7 @@ python3 tools/net_hard_check.py --exe build/sa --iso /path/to/your/sa.iso --data
 python3 tools/net_feel_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER --link 25 5 1
 python3 tools/net_seats_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER --link 25 5 1
 python3 tools/net_boom_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER --link 25 5 1
+python3 tools/net_legs_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER --shots PICTURES
 python3 tools/net_soak_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER --minutes 20
 python3 tools/net_live_check.py --exe build/sa --iso /path/to/your/sa.iso --data EMPTY_FOLDER --link 50 20 5
 ```
@@ -515,8 +675,14 @@ game, a seat that one of the game's own people has. And the radio: the passenger
 `net_pile_check.py` stands the host's car against parked ones, a wall and on a slope: untouched it must not move, and after the guest has driven into it,
 from each side, it must soon lie still at the same place in both games. Whoever dies while a car knocks them over must be dead in both games at once.
 
+`net_legs_check.py` lets the guest aim and fire four guns while walking in every direction, and compares the animations that run on that person in both games.
+
 `net_soak_check.py` lets four games do random things on a bad line and asks after every round whether all still run and everybody is seen where they are.
 
+`net_names_check.py` reads off the pictures whether each name sits over its head: standing, running, with the camera turning, in a car. Needs numpy. With `--slow` the
+computer is too slow for the game.
+
+`net_meet_live_check.py` goes through "Join with the code alone" and "Who may join" on the page, with the server on the same computer.
 `net_wait_check.py` starts a host and a guest the way the launcher does (`SA_NET_WAIT`), copies and pastes the invite, kills the host's game, starts it
 again and waits for the guest to come back. `--new-game` checks that nothing starts before the first mission is over.
 `--free-roam` mixes free roam and story saves, and makes sure that a start without multiplayer is as it always was.

@@ -94,6 +94,8 @@ namespace launcher::report
             t += "platform: Apple (iOS or macOS)\n";
 #elif defined(_WIN32)
             t += "platform: Windows\n";
+#elif defined(__FreeBSD__)
+            t += "platform: FreeBSD\n";
 #else
             t += "platform: Linux\n";
 #endif

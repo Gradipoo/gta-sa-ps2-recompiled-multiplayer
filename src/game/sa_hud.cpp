@@ -248,9 +248,29 @@ namespace gtasa::hud
             return e == ElFull ? "full" : e == ElOther ? "other" : "-";
         }
 
+        // [sa] The two parts of the minimap that leave its square (0x2AC760): in a plane the horizon behind it, a square whose corners go
+        // round an ellipse with the plane's roll, and in planes and helicopters the mark of the height, 20 wide about its bar. Sorted by
+        // the square alone the horizon jumped to the middle in every bank, half of it at a time, and the mark never stood on its bar.
+        // SA_RADAR_FLYING=0 / `hud radarflying 0`: as before.
+        std::atomic<bool> g_radarFlying{sa_env::defaultOn("SA_RADAR_FLYING")};
+        bool flyingRadar(const GSHwDrawInfo &i, const float *xy, uint32_t count, float x0, float y0, float x1, float y1)
+        {
+            if (!i.had3d || i.program != 0xa2f3u || !g_radarFlying.load(std::memory_order_relaxed))
+                return false;
+            if (!i.tme)
+                return std::fabs(x0 - 15.0f) < 1.5f && std::fabs(x1 - 35.0f) < 1.5f && y1 - y0 < 4.0f && y0 >= 340.0f && y1 <= 426.0f;
+            for (uint32_t k = 0; k < count; ++k)
+            {
+                const float x = (xy[2 * k] - 87.0f) / 76.0f, y = (xy[2 * k + 1] - 382.0f) / 58.0f;
+                if (std::fabs(x * x + y * y - 1.0f) > 0.06f)
+                    return false;
+            }
+            return count >= 3 && x1 - x0 > 50.0f && y1 - y0 > 40.0f;
+        }
+
         // 4:3 pixels (640x448), the bounds of the primitive's vertices (before any squeeze). The rectangles are read from
         // the frame dumps of the PS2 layout (internal notes B2 spec, section 3); text is told from sprites by its program.
-        uint32_t elementOf(const GSHwDrawInfo &i, float x0, float y0, float x1, float y1, uint16_t &anchor)
+        uint32_t elementOf(const GSHwDrawInfo &i, float x0, float y0, float x1, float y1, bool planeRadar, uint16_t &anchor)
         {
             using namespace std;
             anchor = GSHwAnchorNone;
@@ -261,7 +281,7 @@ namespace gtasa::hud
             }
             const bool text = i.program == 0xcb88u;
             const bool coop = g_coop.load(std::memory_order_relaxed);
-            const bool inRadar = x0 >= 20.0f && x1 <= 192.0f && y0 >= 328.0f && y1 <= 434.0f;
+            const bool inRadar = (x0 >= 20.0f && x1 <= 192.0f && y0 >= 328.0f && y1 <= 434.0f) || planeRadar;
             if (!text && i.ztst == 2u) // depth-tested sprites are coronas, except the radar's map tile (against its mask)
             {
                 // [sa] and the gang territory overlay of the radar: flat (untextured) polygons clipped to the radar square, depth-tested
@@ -407,7 +427,7 @@ namespace gtasa::hud
                 return GSHwAnchorSprite;
             }
             uint16_t anchor = GSHwAnchorNone;
-            uint32_t el = elementOf(info, x0, y0, x1, y1, anchor);
+            uint32_t el = elementOf(info, x0, y0, x1, y1, flyingRadar(info, xy, count, x0, y0, x1, y1), anchor);
             // [sa] a text, sprite or rectangle of the mission script is part of one picture, its timer and counters are one block at the
             // right: never sorted by place
             const bool isText = info.program == 0xcb88u;
@@ -737,6 +757,11 @@ namespace gtasa::hud
             if (!std::strcmp(verb, "radargang")) // hud radargang 0|1: the minimap's gang territory overlay moves with the radar (A/B)
             {
                 g_radarGang = std::atoi(arg) != 0;
+                return reply("ok");
+            }
+            if (!std::strcmp(verb, "radarflying")) // hud radarflying 0|1: the horizon and the height mark move with the minimap (A/B)
+            {
+                g_radarFlying = std::atoi(arg) != 0;
                 return reply("ok");
             }
             if (!std::strcmp(verb, "corneredges")) // hud corneredges 0|1: corners chosen by hand at the picture's edges in Keep 4:3 (A/B)

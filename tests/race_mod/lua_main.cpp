@@ -1,10 +1,11 @@
-// Runs one Lua file with the Lua of third_party/lua: lua_main FILE ROOT. `ROOT` is the repository, the exit code is what the file returns.
+// Runs one Lua file with the Lua of third_party/lua: lua_main FILE ROOT [ARGUMENT]. `ROOT` is the repository, the exit code is what the file returns.
 extern "C"
 {
 #include "lauxlib.h"
 #include "lua.h"
 #include "lualib.h"
 }
+#include "util/clock.h"
 #include "util/file_io.h"
 
 #include <cstdio>
@@ -18,6 +19,7 @@ namespace
             return 0;
         return lua_pushlstring(L, text.data(), text.size()), 1;
     }
+    int milliseconds(lua_State *L) { return lua_pushnumber(L, sa_clock::nowMsF()), 1; } // of a real clock, for what something costs
     int trace(lua_State *L) // trace(message [, thread])
     {
         lua_State *of = lua_isthread(L, 2) ? lua_tothread(L, 2) : L;
@@ -27,7 +29,7 @@ namespace
 
 int main(int argc, char **argv)
 {
-    if (argc != 3)
+    if (argc != 3 && argc != 4)
         return 2;
     lua_State *L = luaL_newstate();
     luaL_requiref(L, LUA_GNAME, luaopen_base, 1); // third_party/lua holds only what the game uses: no io, os, debug
@@ -40,6 +42,9 @@ int main(int argc, char **argv)
     lua_register(L, "trace", trace);
     lua_pushstring(L, argv[2]);
     lua_setglobal(L, "ROOT");
+    lua_register(L, "milliseconds", milliseconds);
+    lua_pushstring(L, argc == 4 ? argv[3] : "");
+    lua_setglobal(L, "ARGUMENT");
     if (luaL_dofile(L, argv[1]) != LUA_OK)
         return std::fprintf(stderr, "%s\n", lua_tostring(L, -1)), 1;
     return static_cast<int>(lua_tointeger(L, -1));

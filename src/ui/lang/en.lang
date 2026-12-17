@@ -54,6 +54,7 @@ A key on the mod's Settings page.
 A list of what the game says now: position, health, money, wanted level, vehicle, speed, clock.	
 A mod shop for the car you sit in: parts, paint, wheels, with an orbit camera. Needs a car.	
 A mod with only PC plug-ins (.asi) has no keys here: that code does not run.	
+A new code is made each hour.	
 A ped model by its number (0 is CJ). Left / Right change it, Enter makes you that ped. Not in a vehicle.	
 A picture of the keyboard: every key tinted by its owner (controls, menus, tools, mods) and which are free.	
 A picture of the keyboard: every key tinted by its owner, and which are free.	
@@ -71,9 +72,11 @@ A short sound for each menu move and action.
 A short sound when a menu action is done.	
 A short sound when an achievement unlocks.	
 A short vibration when a button is pressed (phones and tablets that can).	
+A small server, the meeting point, helps your games find each other. It sees your internet address, not your code or your name, and you do not play through it.	
 A snapshot is taken before every profile switch.	
 A soft glow around lit brake, reverse, turn signal and emergency lamps.	
 A vehicle by its model number (400 to 611). Left / Right change it, Enter spawns it.	
+A vote needs at least three players.	
 ACHIEVEMENTS	
 ACTIVE	
 Abort mission & restore	
@@ -103,6 +106,7 @@ Aimed at (lock-on)
 Aiming	
 Airports	
 All	
+All games for several players.	
 All places	
 All settings (F2)	
 All tool and mod keys. Red marks a clash.	
@@ -131,6 +135,8 @@ Another device has got through to your game.
 Another mod replaces all its files: {1}. To use this one, let it load later.	
 Another mod wins it: {0}	
 Another version	
+Another vote runs now.	
+Answer: Settings > Multiplayer	
 Any key	
 Applied	
 Applies it now; the previous settings are backed up first.	
@@ -146,8 +152,10 @@ Armour never goes down.
 Armour set: {0}	
 Arrows: move	
 As in the launcher	
+Ask me before somebody joins	
 Asking...	
 Asks the game of your last invite or address whether it can be reached. You do not join.	
+Asks the others, for 30 seconds. More than half must say yes, without this player. Who is kicked can come back after five minutes.	
 Assault rifles	
 Audio	
 Auto	
@@ -159,16 +167,22 @@ Auto: pad = P2
 Autosave	
 Autosave after a mission	
 Autosaved	
+Back	
 Back / brake	
 Back online	
 Back to the game's own pedestrians, by category.	
 Back to the key the mod asks for ({0}).	
+Back to the page. Your friend's game hears nothing of it.	
 Back to the setting's default ({0}).	
 Back up my saves now	
 Backspace to leave	
 Balanced	
 Balanced look	
 Battery	
+Before the bike school	
+Before the boat school	
+Before the driving school	
+Before the flying school	
 Before the mission	
 Below 20 real fps	
 Below 24 real fps	
@@ -181,6 +195,8 @@ Big script packs need this. Changing it restarts the scripts.
 Bigger rows and buttons in menus. Auto turns it on for touch screens.	
 Bikes	
 Bilinear (original)	
+Block	
+Blocked players	
 Boats	
 Body	
 Borderless full screen or a window. Alt+Enter switches too.	
@@ -216,6 +232,7 @@ Camera sensitivity
 Camera smoothing	
 Camera, cheats and debug	
 Can friends reach you?	
+Can join with the code	
 Can't reach RetroAchievements. Check your connection.	
 Cancel	
 Cancels what CJ is doing: use it when he is stuck in an animation.	
@@ -284,8 +301,10 @@ Conflicts
 Conflicts: wins {0}, loses {1} (the Conflicts row lists them).	
 Conflicts: {0} file(s) shared with another mod (Conflicts page).	
 Connect to a network first.	
+Connecting to your friend's game...	
 Connection lost	
 Connection lost, looking for the host...	
+Continue	
 Controller 1	
 Controller 2	
 Controller 3	
@@ -373,6 +392,7 @@ Distant building models drawn in one frame (1000).
 Distant light count	
 Distant lights	
 Do things to the pedestrian closest to you or the one you aim at: heal, freeze, kill, follow me.	
+Do you want to join this game?	
 Doors locked	
 Doubles the shown frames with MetalFX. Best at 45 fps or more.	
 Down	
@@ -435,6 +455,7 @@ Every place of every region in one list, sorted by name.
 Every place of every region in one list.	
 Every saved place: go there, replace it with where you stand now, or delete it.	
 Every setting back to default. The disc path is kept.	
+Everybody who joins can see your internet address, and you see theirs.	
 Everything the game plays, movies included.	
 Exhaust	
 Exit	
@@ -462,6 +483,7 @@ FPS counter text
 FSR 1 (sharp)	
 Far streets and cars glow at night.	
 Fast loading screens	
+Fight each other	
 File: {0}	
 Files in use: {0} of {1}	
 Files that more than one enabled mod changes, and who wins.	
@@ -491,6 +513,7 @@ Foggy weather
 Folder	
 Foliage distance	
 Follow me (join your group)	
+For a friend in another home who plays with Friends with my code: the twelve letters are enough.	
 For a game that is not found by itself: type the address the host sees on this page.	
 For a pad or a phone: closes this menu, then presses {0} for this script only, for a moment, as if you had pressed it. Nothing else sees it.	
 For friends in the same VPN, such as Tailscale. They type it under Join by address: games in a VPN are not found by themselves.	
@@ -512,6 +535,7 @@ Frame times and counters in the corner.
 Frames after the press	
 Frames before the press	
 Frames per second of the video. 60 costs the game a little more and makes larger files.	
+Free	
 Free camera	
 Free camera, the game's original cheats, the status readout and the screen-fade switch.	
 Free drive-by aiming	
@@ -521,6 +545,12 @@ Freeze in place
 Freeze report after	
 Freeze the clock	
 French	
+Friends anywhere join with the code. Whoever joins sees your internet address, and you see theirs.	
+Friends in other homes	
+Friends in other homes join with your code alone.	
+Friends in your Wi-Fi or your VPN, such as Tailscale, can join. Nobody on the internet is asked anything.	
+Friends with my code	
+From the internet	
 From the layout	
 Front bullbar	
 Front bumper	
@@ -692,6 +722,7 @@ Join
 Join a game	
 Join by address	
 Join code	
+Join with a code	
 Joining...	
 Joins this game. Your own world stays, the others appear in it.	
 Jump	
@@ -707,6 +738,7 @@ Keeps roads and walls sharp at a distance.
 Keeps the armour at full: it never runs down while this is on. Saved between runs.	
 Keeps the last 12 frames and the next 24 with the state of the game in a folder (captures/).	
 Keeps the weather you picked from changing.	
+Kept out	
 Key	
 Key layout	
 Keyboard & mouse	
@@ -714,6 +746,8 @@ Keyboard map
 Keys	
 Keys it uses	
 Keys of {0}: the mod's own keys again	
+Kick	
+Kick, block	
 Kill	
 L / R: on / off	
 L1 (left bumper)	
@@ -729,6 +763,7 @@ Last: {0}
 Launch	
 Layout	
 Leave the game	
+Leave the game you are in first.	
 Leave the multiplayer game first.	
 Left / Right change "{0}" (now {1}).	
 Left / Right change "{0}" (now {1}); Enter applies it.	
@@ -745,6 +780,7 @@ Left-handed
 Left: back to the list	
 Left: tab list	
 Let the clock run again	
+Let {0} in	
 Lets you open the trainer menu (F5, Insert, pad chord, touch button). Off: the menu and its Mods, CLEO and Tools pages are closed, so manage mods and CLEO scripts from the launcher. F2, scripts and toasts keep working. Ends no-clip and free camera; other cheats stay on.	
 Levels	
 Light distance	
@@ -763,6 +799,7 @@ Loader threads
 Loading it loses what you did since your last save.	
 Loading screens end as soon as the game is ready.	
 Local 2 players	
+Lock the game	
 Lock the weather	
 Lock to	
 Locked {0}	
@@ -772,6 +809,8 @@ Longer draw lists for busy city areas. Applies after a restart.
 Look	
 Look behind	
 Looking for games in your network...	
+Looking for the game...	
+Looks for the game with the code alone. You see whose game it is before you join.	
 Loses	
 Lossless Scaling frame generation	
 Lossless.dll	
@@ -857,6 +896,8 @@ Money: {0}
 Mono	
 Mono mixes both sides. Swapped exchanges left and right.	
 More	
+More games	
+More than half must say yes. No answer is a no.	
 Most seen this run: {0}.	
 Motion blur	
 Mouse	
@@ -915,6 +956,8 @@ Never
 Never wanted	
 New	
 New car models added by mods.	
+New code	
+New join code: {0}. The old one has run out.	
 New mod objects share texture slots. Applies after a restart.	
 New object models	
 New objects added by mods.	
@@ -930,6 +973,7 @@ Nitro now
 No	
 No .csi / .cs scripts in the enabled mods. Install a mod with scripts from the Mods tab.	
 No achievements to show: sign in and start a supported game.	
+No answer	
 No answer from your friend's game.	
 No conflicts	
 No connection to the other game.	
@@ -940,6 +984,7 @@ No enabled mod has a script that tests a key ({0} script / ini files read).
 No enabled mod has a script that tests a key. A mod with only PC plug-ins (.asi) has no keys here: that code does not run.	
 No enabled mod places or spawns anything	
 No ffmpeg found.	
+No game with this code is open now. A code runs out after an hour: ask your friend for the new one.	
 No key found for this mod yet.	
 No key found for this mod yet: its scripts have not asked for one, and its files do not name one. Keys show here once a script asks for them while the game runs.	
 No key found for this mod: its scripts have not asked for one yet, and its files do not name one. A key shows here once a script asks for it.	
@@ -964,6 +1009,7 @@ No snapshots yet
 No two enabled mods change the same game file.	
 No, Windows blocks the game	
 No, the game is not allowed	
+No, {0} stays	
 No-clip	
 Nobody answers there. Is the host's game open?	
 Nobody gets in over mobile data. Join a Wi-Fi, open a hotspot for your friends, or use the same VPN, such as Tailscale.	
@@ -989,6 +1035,7 @@ Not saved: the file could not be written.
 Not supported because	
 Not supported: this version of the game has no achievements.	
 Not used	
+Not {0}	
 Note	
 Nothing	
 Nothing here	
@@ -1042,12 +1089,17 @@ On: a spawned vehicle puts you in the driver's seat. Off: it appears beside you.
 On: bullets, fists, explosions and cars hurt the other players. God mode still protects whoever uses it.	
 On: everybody can go to every city while you play together, without roadblocks and police. Nobody's own game or save changes.	
 On: money and weapons won in a replayed mission stay with you.	
+On: nobody new gets in. Who has been in this game can come back.	
+On: who comes for the first time waits until you say yes on this page. Who has been in this game before comes back without asking.	
 One folder is one mod. Some changes apply at the next start.	
 One line about what happened. It goes into the report; nothing is uploaded.	
+One moment...	
 One set of pad buttons for every menu.	
+Only join people you trust	
 Only mobile data	
 Only the shown text changes. Clear a field to get it back.	
 Only the weapon in hand	
+Only this network	
 Only who has the code can join, and nobody else can read along. Off: everybody in your network can join. Off and on makes a new code.	
 Opacity	
 Open	
@@ -1064,6 +1116,7 @@ Opens a box for your user name and password. The password is sent once and never
 Opens and closes the trainer menu. Insert always does too.	
 Opens and closes this menu.	
 Opens the CLEO script list (the CLEO tab).	
+Opens the fight menu: how many kills, which weapons, which place. The others get an invitation. Weapons, money and place are as before afterwards.	
 Opens the folder with the last debug zip and copies its path.	
 Opens the list of pedestrians. Enter on one spawns it next to you.	
 Opens the list of vehicles. Enter on one spawns it next to you.	
@@ -1082,6 +1135,8 @@ Original (PS2) look
 Original cheats	
 Other	
 Other files	
+Out for good. You can undo it under Blocked players.	
+Out now. Can come back after a minute.	
 Outline	
 Outside the menus both the game and the mod see the press. Choose another key to avoid it.	
 Overall volume	
@@ -1155,6 +1210,7 @@ Places the enabled mods use: their map areas and what their scripts created. Ent
 Plain F-keys	
 Planes	
 Play as another pedestrian (any ped model, mod peds too) and back to CJ. Not in a vehicle.	
+Play only with friends you trust	
 Play with friends in your network: start a game or join one. Opens its own page.	
 Play with up to seven friends in your network: start a game for others or join one.	
 PlayStation	
@@ -1170,6 +1226,7 @@ Players
 Players can hurt each other	
 Plays a story mission again. Its progress is not kept.	
 Plays the game's menu sound with each message. The same setting as F2 > Sound.	
+Please read this once.	
 Police & military	
 Police, ambulance and fire PC models flash their light bars while the siren is on.	
 Pool limits	
@@ -1186,8 +1243,12 @@ Press again to delete it
 Press again to go back to before the mission. What you did since is lost.	
 Press again to load	
 Press again to load the quick save of {0}. What you did since is lost.	
+Press again to replace it	
 Press again to sign out.	
 Press it twice: loads the newest quick save.	
+Press to ask the others whether this player should leave. The host cannot be voted out.	
+Press to copy it. A friend types it under Join with a code, or in the launcher under Multiplayer, Join.	
+Press to kick or block. The four signs behind the name tell two players with the same name apart.	
 Press {0} now	
 Pressing {0} for {1}	
 Previous drive-by weapon. Shift + wheel down works too.	
@@ -1213,7 +1274,7 @@ Quick load
 Quick save	
 Quick save made	
 Quick save now	
-Quick saves and autosaves are kept beside your eight saves and never replace one of them.	
+Quick saves and autosaves never replace one of your eight saves.	
 Quit	
 Quit the game	
 Quit the game (reopen the app to return to the launcher)	
@@ -1359,12 +1420,14 @@ Save a debug capture
 Save a report if the game stops showing frames for this long.	
 Save as new profile	
 Save before a mission	
+Save in one of your eight slots	
 Save profile	
 Save the mods that are on as a new profile...	
 Save the mods that are on into it	
 Save this position	
 Save to selected profile	
 Save where you stand, load a quick save or an autosave, and choose when the game saves by itself.	
+Saved in slot {0}	
 Saved place	
 Saved places	
 Saved to this mod's mod.ini. The original archive is not changed. The folder keeps its name. Clear a field to get the automatic text back.	
@@ -1375,10 +1438,12 @@ Saves screenshots and game state for a bug report.
 Saves screenshots, the log and device info as one zip.	
 Saves the picture as shown, without this menu, to the screenshots folder.	
 Saves what is on screen (menus and overlays included) as a PNG in screenshots/.	
-Saves when you come near a mission letter on the map. If the mission fails, you can go back and try again. Only the newest is kept.	
+Saves when you come near a mission letter on the map or a school. If the mission fails, you can go back and try again. Only the newest is kept.	
 Saves where you stand (or drive) as a new place. It is added to the list just below.	
 Saves where you stand as a new place, listed just below.	
 Saves where you stand, beside your own saves.	
+Saves where you stand.	
+Saves where you stand. The save in this slot is replaced.	
 Saves where you stand. The three newest quick saves are kept.	
 Saves which mods are on, and their order, as a profile.	
 Saving	
@@ -1430,6 +1495,7 @@ Settings of this page: {0}. Enter, a tap or Right shows them, Left hides them.
 Share	
 Share invite	
 Share the last debug capture	
+Share this only with friends you trust	
 Shared	
 Shared object dictionary	
 Shared: keyboard + pad = player 1	
@@ -1473,6 +1539,7 @@ Skin (player model)
 Skin: {0}	
 Skip splash videos	
 Skip the logos and the intro movie.	
+Slot {0}	
 Slots and lists	
 Small	
 Smaller menus on short screens. Applies after a restart.	
@@ -1481,6 +1548,8 @@ Smooths the edges of the 3D picture. Off is the original. Costs GPU time.
 Snapshots	
 Some changes (data files, new model ids) apply only at the next start.	
 Some of this mod's settings could not be read.	
+Somebody outside your network has asked and got no answer. If that is a friend, choose Friends with my code.	
+Somebody wants to join	
 Something changed since the last start. Start the game to see if it works.	
 Something on this device stops the game from sending, such as a firewall or a security app.	
 Sound	
@@ -1583,6 +1652,8 @@ Tap < > or the switch to change
 Tap a chip: category	
 Tap a page	
 Tap a tab or a row	
+Tap here to answer	
+Tap here to give up	
 Tap the switch: on / off	
 Tap twice or Go: run	
 Target	
@@ -1591,6 +1662,7 @@ Teleport here
 Teleport to the map marker	
 Tell it to the people you play with.	
 Test counter	
+Test failed	
 Text (GXT / FXT)	
 Texture	
 Texture arena	
@@ -1598,12 +1670,14 @@ Texture detail
 Texture dictionary slots	
 Texture file slots in use.	
 Textures	
+That code is too short. A code for the internet has twelve letters.	
 That is no address. It looks like 192.168.1.20	
 The HUD layout back to Auto and every block to where the layout puts it.	
 The Mod keys page of the Mods tab shows clashes with the game's own keys.	
 The PS2 layout is on (Key layout above): this action uses the key shown and cannot be rebound; switch Key layout to Modern PC to bind your own.	
 The PS2 picture: 4:3, original resolution. Controls and sound stay as they are.	
 The VPN on this device can be in the way. Switch it off and try again.	
+The address can show your town, but not your name or street.	
 The airports of all three cities and the desert.	
 The ammunition a weapon is given with. Left / Right change it.	
 The amount that Give money, Take money and Set money to the amount use. Left / Right change it in thousands.	
@@ -1616,6 +1690,8 @@ The buttons' size (100 % is the same size under the thumb on every screen).
 The camera swings behind you while walking, as on the PS2.	
 The cheat codes of the PS2 game, one entry each.	
 The clock: set the hour and minute, freeze it, or let it run.	
+The code is a new one now.	
+The code is copied. Send it to your friends.	
 The copy the game keeps in its own folder; shaders found means it can be used.	
 The corner for the clock.	
 The corner for the game's help and tutorial texts.	
@@ -1648,8 +1724,14 @@ The heap holds streaming up to {0} MB (+{1} MB) with {2} MB kept free.
 The host chooses this.	
 The host did not come back.	
 The host ended the game.	
+The host has blocked you. You cannot join this game.	
+The host has locked the game: nobody new gets in now.	
+The host has not said yes. Try again later.	
+The host has removed you from the game.	
 The host has switched the trainer off	
 The host has version {0}, you have {1}. Both need the same one.	
+The host is being asked...	
+The host said no.	
 The host sees the address and the join code on this page. Leave the code empty when there is none.	
 The host sees the address on this page.	
 The hour the clock is set to. Left / Right change it, Enter applies.	
@@ -1672,6 +1754,7 @@ The list changed (a mod was switched off or its scripts changed). Go back.
 The list shows the first 300; the card view's Files tab lists every file.	
 The little messages at the screen's edge that say what an action did. Off hides them.	
 The look of the touch buttons.	
+The meeting point does not answer. Invites, addresses and Tailscale work without it.	
 The menu's own options, and the full settings menu (F2).	
 The minute the clock is set to. Left / Right change it, Enter applies.	
 The mod does not say what it is for.	
@@ -1692,11 +1775,16 @@ The mods folder: switch mods on and off, install, reload, see conflicts and the 
 The most far lights drawn at once.	
 The mouse wheel changes the radio station in a vehicle.	
 The new peds mods add: Enter on one makes you that ped.	
+The old code opens nothing any more. Who is in stays. Send the new one to your friends.	
+The other players can see your internet address, and you see theirs.	
 The others see it over your head.	
 The others see it over your head. Up to 15 letters.	
+The others vote whether to kick you	
 The pad button that presses this PS2 button in the game.	
 The people near CJ or the one he aims at: look at them, give them tasks, change their weapons.	
 The places in {0}. Pick one and Enter moves you there.	
+The players voted to kick you. You can come back in 5 minutes.	
+The players voted to kick {0}	
 The police never get interested while it is on.	
 The presets of this page. Enter, a tap or Right shows them, Left hides them.	
 The profile the buttons below use. Saves are not part of a profile.	
@@ -1718,18 +1806,26 @@ The trainer menu is switched off (Interface > Menus): the chord opens the settin
 The trainer menu's Tools tab has it.	
 The trainer's own options: toasts, beep, panel size and opacity. The game's settings are on F2.	
 The tuning garage shows one category at a time.	
+The twelve letters your friend sent you. You see whose game it is before you join.	
 The two games are different versions. Both need the same one.	
 The vehicle's body colours: pick a colour for each of the colour slots.	
+The vote is over: you stay	
+The vote is over: {0} stays	
 There are only PC plug-ins in it. They can't run here.	
 There is a newer autosave ({0}): menu, Saves.	
 There is a newer quick save ({0}): menu, Saves.	
+There is no meeting point in this version.	
 There is no mods folder to keep profiles for.	
 There is no quick save yet.	
 There is only a readme or pictures in it.	
+There was a vote about this player. Wait five minutes.	
 These features can change or	
+They cannot join your games. The list stays on this device.	
 They install as separate mods, but show as ONE pack in F5 > Mods: one row, one switch for all of them, and each part keeps its own switch. Name the pack. Cancel installs them without a pack.	
+They type the code under Join with a code.	
 Things	
 This car is full	
+This code has run out. Ask the host for the new one.	
 This computer makes up to {0}x.	
 This device does not let the game use the local network, so friends at home get no answer.	
 This device does not let the game use the local network.	
@@ -1753,12 +1849,17 @@ This one: {0}, plays player {1}.
 This part of the map is still closed in your own game. Drive back: the police come in 3 minutes.	
 This place is gone (the mods were reloaded)	
 This place was deleted	
+This player can join your games again.	
+This player cannot be voted on.	
+This player reads that you said no, and can ask again in two minutes.	
 This profile is gone	
 This version of the game isn't supported by RetroAchievements.	
 Thrown	
 Throws CJ out of the vehicle he is in.	
 Time set: {0}:{1}	
 Time, weather, pedestrians, the free camera, the game's own cheats and the status readout.	
+To give up: Settings > Multiplayer	
+To stop: end the game, or make a new code.	
 Toast messages	
 Toggle	
 Too many tries. Wait a few minutes and try again.	
@@ -1789,6 +1890,7 @@ Triangle: get into a vehicle nearby, get out, and the other "use item" prompts.
 Trucks / Heavy	
 Try again	
 Try again: Settings > Multiplayer	
+Try over the internet	
 Tuning categories	
 Tuning garage	
 Tuning: {0}	
@@ -1820,6 +1922,7 @@ Type: {0} (not usable yet)
 Typing {0} for {1}	
 UI / Textures	
 UNSUPPORTED	
+Unblock	
 Unfreeze	
 Unlimited	
 Unlocked	
@@ -1861,11 +1964,15 @@ Visible entity list
 Vivid (as PCSX2)	
 Vivid shows the console's colours as they are. sRGB matches a standard monitor.	
 Volume	
+Vote to kick	
 WARNING	
 WINS	
 WINS {0}	
 WORKS	
 Wagons / Vans	
+Waiting for the host to let you in.	
+Waiting for your friend's game...	
+Waiting for {0} to let you in.	
 Wanted	
 Wanted level +2	
 Wanted level now	
@@ -1902,6 +2009,9 @@ Which controller
 Which controller plays player 1 and player 2.	
 Which graphics card draws the game. Applies at the next start.	
 While a menu is open, the game gets no input.	
+Who can find this game?	
+Who is kicked by a vote can come back after five minutes.	
+Who may join	
 Who plays which player: see Settings > Controllers.	
 Whole map open	
 Widescreen, HUD at the edges, 2x resolution and sharper textures.	
@@ -1922,22 +2032,29 @@ Writes the profile to a file you can copy to another device.
 Wrong user name or password.	
 Xbox	
 Yes	
+Yes, kick {0}	
 You	
+You and this player see each other's network address. Is it really your friend? The four signs behind the name stay the same for one player.	
 You are at	
 You are in. {0} ms. No missions while you play together.	
+You can start a vote every two minutes.	
 You can't load right now.	
 You can't save during a gang war.	
 You can't save during a mission.	
+You can't save in a multiplayer game.	
 You can't save in the air or in water.	
 You can't save right now.	
 You changed it: the script asks for {0} and gets {1}.	
 You go on alone in your own world.	
 You got {0}	
+You have no vote in this one.	
 You have not copied an invite yet. Copy the host's whole message, then press this again.	
+You have voted	
 You keep playing as always. Others can join while your game runs.	
 You seem to be in another network than your friend.	
 Your RetroAchievements: the list, your progress, sign in or out, and the pop-up settings. Cheats turn achievements off until the game is started again.	
 Your RetroAchievements: the list, your progress, sign in or out. Opens its own page.	
+Your Wi-Fi, and a VPN such as Tailscale. Nobody else gets an answer. For friends in other homes choose Friends with my code.	
 Your address	
 Your addresses and the join code in one message. Send it to your friends: they press Paste invite.	
 Your friend's Windows, Mac or iPhone asks once whether to allow the game. It needs a yes.	
@@ -1946,11 +2063,11 @@ Your friend's device answers, but no game is open to others there.
 Your game is open, but its address is another one now. Send a new invite: Settings > Multiplayer	
 Your game is open. {0} of {1} players. No missions while you play together.	
 Your name	
-Your own saves are in the pause menu, as always.	
 Your password is sent once, over HTTPS, and never stored.	
 Your position on the map (x, y, height). Save this position keeps it.	
 Your safehouses. Enter on one moves you to its door.	
 Your sign-in has run out. Sign in again.	
+Your two networks do not allow a direct connection. Tailscale on both devices is the way.	
 Z / X and Shift + wheel switch drive-by weapons.	
 a mod's new vehicle	
 active	
@@ -2003,6 +2120,8 @@ found
 game key	
 get in a car	
 get in a car first	
+good connection	
+good for {0} min	
 guess	
 it starts at the next start of the game	
 keep a pack together	
@@ -2025,6 +2144,7 @@ more ›
 mouse, A D W S, Q E zoom	
 move	
 next page	
+no answer	
 no map placements	
 no mods folder	
 no pad	
@@ -2081,6 +2201,7 @@ search
 seen	
 set	
 set on the mod's Settings page	
+slow connection	
 sound	
 sound files applied	
 sounds	
@@ -2124,6 +2245,7 @@ zip > mods folder > Install all
 {0} CLASH	
 {0} CLASHES	
 {0} MISSING	
+{0} Made by {1}.	
 {0} PC code / CLEO data file(s) are not installed. PC plug-ins (.asi / .dll) are Windows code and cannot run on this PS2 version.	
 {0} again to restore every setting of {1} (this page, its sub-categories and Advanced)	
 {0} already loads first	
@@ -2169,19 +2291,27 @@ zip > mods folder > Install all
 {0} parts	
 {0} peds, {1} cars	
 {0} places	
+{0} players	
+{0} players want to join your game	
 {0} records a CSV.	
 {0} running	
 {0} saved	
 {0} scripts on request, {1} running.	
+{0} seconds	
 {0} shows the next page.	
+{0} starts a game that is not in your version. Update to join in.	
 {0} switched off	
 {0} switched off: data files apply at the next start	
 {0} switched on	
 {0} switched on: data files apply at the next start	
 {0} thing(s) are left out by the loader (the mod's switch row says why).	
+{0} to {1} players	
 {0} toggles it too.	
 {0} unlock(s) could not be sent and were dropped.	
 {0} waiting	
+{0} wants to join your game	
+{0} wants to join. Say yes or no below.	
+{0} wants to kick {1}.	
 {0} wins	
 {0} wins over {1}	
 {0}, A to Z	

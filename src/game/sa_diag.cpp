@@ -92,7 +92,8 @@
 #include <sys/stat.h>
 #include <sys/utsname.h>
 #include <unistd.h>
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__FreeBSD__)
+#include <sys/types.h>
 #include <sys/sysctl.h>
 #endif
 extern char **environ;
@@ -101,7 +102,7 @@ extern char **environ;
 
 // the stream sink: macOS and desktop Linux (Android's stdio already goes to logcat and files/logs/game.log through a
 // pipe, src/android/android_log.cpp; Windows: not yet)
-#if defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__))
+#if defined(__APPLE__) || defined(__FreeBSD__) || (defined(__linux__) && !defined(__ANDROID__))
 #define SA_DIAG_SINK 1
 #endif
 
@@ -786,6 +787,8 @@ namespace gtasa::diag
             size_t n = sizeof(v);
             if (sysctlbyname("kern.osproductversion", v, &n, nullptr, 0) == 0)
                 s += std::string(" ") + v;
+#elif defined(__FreeBSD__)
+            s = "FreeBSD";
 #else
             s = "Linux";
 #endif
@@ -802,6 +805,15 @@ namespace gtasa::diag
             uint64_t mem = 0;
             size_t mn = sizeof(mem);
             if (sysctlbyname("hw.memsize", &mem, &mn, nullptr, 0) == 0)
+                s += fmt<2048>(", %.0f GB RAM", mem / 1073741824.0);
+#elif defined(__FreeBSD__)
+            char cpu[128] = {};
+            size_t cn = sizeof(cpu);
+            if (sysctlbyname("hw.model", cpu, &cn, nullptr, 0) == 0)
+                s += fmt<2048>(", CPU %s", cpu);
+            uint64_t mem = 0;
+            size_t mn = sizeof(mem);
+            if (sysctlbyname("hw.physmem", &mem, &mn, nullptr, 0) == 0)
                 s += fmt<2048>(", %.0f GB RAM", mem / 1073741824.0);
 #endif
             s += fmt<2048>(", %u threads", std::thread::hardware_concurrency());
@@ -1676,7 +1688,7 @@ namespace gtasa::diag
                 ingest(stream, data, n);
             return static_cast<long long>(n);
         }
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__FreeBSD__)
         int cookieWrite(void *c, const char *d, int n)
         {
             return static_cast<int>(sinkWrite(static_cast<int>(reinterpret_cast<intptr_t>(c)), d, static_cast<size_t>(n)));
@@ -1691,7 +1703,7 @@ namespace gtasa::diag
         FILE *sinkFile(int stream)
         {
             void *cookie = reinterpret_cast<void *>(static_cast<intptr_t>(stream));
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__FreeBSD__)
             return funopen(cookie, nullptr, cookieWrite, nullptr, nullptr);
 #else
             cookie_io_functions_t io{};

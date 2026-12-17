@@ -347,7 +347,11 @@ namespace launcher
         struct NetChoice
         {
             std::string code, address, joinCode;
+            int64_t codeMade = 0; // sa_net::codeSecondsLeft()
             int players = 4;
+            bool online = false;    // "Friends with my code" is chosen, here or on the game's page, and there is a meeting point (src/net/meet_address.h)
+            bool explained = false; // what that means has been read once
+            bool chosen = false;    // the player has said who can find the game: the launcher does not ask again
         };
         NetChoice netChoice() const;
         bool setGameKeys(const std::vector<std::pair<std::string, std::string>> &keys); // false: not written (also while the game runs: it would overwrite them)

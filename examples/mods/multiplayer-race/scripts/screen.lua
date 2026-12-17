@@ -1,93 +1,23 @@
--- What a race writes on the screen. Called for every picture, so there are no game commands in here, only drawing.
-local track, words = require("track"), require("words")
+-- What a race writes on the screen; the boxes, buttons and keys are those of modes/lib/screen.lua. Called for every picture, so there are no game
+-- commands in here, only drawing.
+local track, cars, words = require("track"), require("cars"), require("words")
 local T, K = words.text, words.key
-local M = {}
+local M = require("lib/screen")
+local dark, wide, pills = M.dark, M.wide, M.pills
 local GOLD, WHITE, GREY = 0xFFB45C, 0xF7F2EC, 0xB0A69F -- the colours of the game's own menus
-local function dark(a) return { 18, 14, 22, a } end
 local RIGHT = { align = "right", anchor = "right" }
 local MIDDLE = { align = "center" }
 local PLACE = { K"1st", K"2nd", K"3rd", K"4th", K"5th", K"6th", K"7th", K"8th" }
-local NAMES = { K"Up", K"Right", K"Left", K"D-pad up", K"D-pad right", K"D-pad left" } -- what pad.label answers for the three below
 
--- The words follow what the player uses: the key they chose, the buttons of the controller, or nothing: a finger gets real buttons.
-local PAD = { menu = "up", yes = "right", no = "left" }
-function M.key(what)
-  if pad.device() == "pad" then return "[" .. pad.label("chord") .. " + " .. T(pad.label(PAD[what])) .. "]" end
-  local k = settings.get(what)
-  return "[" .. (k ~= "" and k or "?") .. "]"
-end
-function M.how(what, by_key, by_finger, button) -- by_key: "press %s ..." gets the key's name; by_finger: "tap %s ..." the button's word
-  if pad.device() == "touch" then return T(by_finger, T(button)) end
-  return T(by_key, M.key(what))
-end
-M.tap = {} -- main.lua: yes(), no(), menu(): what a button does
-
--- On a phone everything is larger: its whole picture is as high as three or four fingers are long.
-local finger, top, scale, touch = 0, 0, 1, false
-local function look()
-  finger, top = hud.finger()
-  touch = finger > 0 and pad.device() == "touch"
-  scale = math.max(1, finger * 0.018)
+local look, finger, top, scale, touch = M.look, 0, 0, 1, false
+function M.look() -- main.lua: first in every picture
+  look()
+  touch, top, scale, finger = M.view()
 end
 local function watch_key() -- what gets in and out of cars is free then
   if pad.device() == "pad" then return "[" .. pad.label("triangle") .. "]" end
   local _, key = multiplayer.getOut()
   return "[" .. (key ~= "" and key or "?") .. "]"
-end
-local function wide(text, size) return (utf8.len(text) or #text) * size * 0.5 end -- letters, not bytes
-
--- a row of buttons in the middle: { what (see M.tap), word }
-local function buttons(where, y, l)
-  local size, gap, all = 15 * scale, 10, -10
-  for _, b in ipairs(l) do b.w = math.max(finger * 1.4, wide(b[2], size) + 24); all = all + b.w + gap end
-  local x = 320 - all / 2
-  for _, b in ipairs(l) do
-    hud.button(x, y, b.w, finger, b[2], M.tap[b[1]], { id = where .. " " .. b[1], size = size, fill = b.fill })
-    x = x + b.w + gap
-  end
-end
--- The same for what is there while somebody drives: small and at the top, so that the street stays free. What can be touched is larger than what
--- is seen.
-local function pills(where, y, l)
-  if ui.isOpen() then return end
-  local size, h, gap, all = 12 * scale, finger * 0.55, 8, -8
-  for _, b in ipairs(l) do b.w = math.max(finger * 1.2, wide(b[2], size) + 20); all = all + b.w + gap end
-  local x = 320 - all / 2
-  for _, b in ipairs(l) do
-    hud.rect(x, y, b.w, h, dark(190), { round = h / 2 })
-    hud.rect(x, y, b.w, h, { 255, 138, 42, 190 }, { round = h / 2, outline = 1.2 })
-    hud.text(x + b.w / 2, y + (h - size) / 2, b[2], size, WHITE, MIDDLE)
-    hud.button(x - gap / 2, y - 4, b.w + gap, finger * 0.85, "", M.tap[b[1]], { id = where .. " " .. b[1], unseen = true })
-    x = x + b.w + gap
-  end
-end
-
--- lines: { text, size, colour }, in a dark box in the middle; below them what can be done: { what, word }
-function M.box(where, lines, can)
-  local y = math.max(60, top + 6)
-  if touch then y = top + 6 end
-  if can and not touch then
-    local l = {}
-    for i, c in ipairs(can) do l[i] = M.key(c[1]) .. " " .. c[2] end
-    lines[#lines + 1] = { table.concat(l, "     "), 14 }
-  end
-  local h, w, text = 14, 200, 0
-  if can and touch then h = h + finger + 6; w = #can * (finger * 1.4 + 60) end
-  for _, l in ipairs(lines) do l[2] = l[2] * scale; text = text + l[2]; h = h + 6 end
-  local fit = math.min(1, (440 - y - h) / text) -- the times of eight on a small phone: smaller letters, so that the button stays on the screen
-  for _, l in ipairs(lines) do
-    l[2] = l[2] * math.min(fit, 590 / (wide(l[1], l[2]) * 1.12)) -- a long line in smaller letters too
-    h = h + l[2]
-    w = math.max(w, wide(l[1], l[2]) * 1.12 + 30)
-  end
-  w = math.min(w, 620)
-  hud.rect(320 - w / 2, y, w, h, dark(215), { round = 6 })
-  y = y + 8
-  for _, l in ipairs(lines) do
-    hud.text(320, y, l[1], l[2], l[3] or WHITE, MIDDLE)
-    y = y + l[2] + 6
-  end
-  if can and touch then buttons(where, y, can) end
 end
 
 local function about(t)
@@ -97,44 +27,32 @@ end
 local function line(race, name, left) return string.format("%s  (%s)     %s", name, about(race.track), T("%d s", left // 1000)) end
 local function place_of(n, all) return T("%s of %d", T(PLACE[n]), all) end
 
+local function car_line(race) -- for a moment in gold when it has changed
+  return { T("Car for everybody: %s", cars.name(race.car)), 15, race.changed and game.ms() - race.changed < 2500 and GOLD or WHITE }
+end
+
 function M.asked(race, name, left)
   M.box("asked", {
     { T("%s invites you to a race", race.name(race.owner)), 18, GOLD },
     { line(race, name, left), 14 },
+    car_line(race),
   }, { { "yes", T"Join" }, { "no", T"No" } })
   if not touch then hud.map(470, 150, 160, 160, { race.track.start, table.unpack(race.track.points) }, { anchor = "right" }) end
 end
 
 function M.asking(race, name, left)
-  local l = { { line(race, name, left), 16, GOLD } }
+  local l = { { line(race, name, left), 16, GOLD }, car_line(race) }
   for n = 1, race.MOST do
     local p = race.people[n]
     if p and n ~= multiplayer.id() then l[#l + 1] = { p.waiting and T("%s: asked ...", race.name(n)) or T("%s: joins", race.name(n)), 14, p.waiting and GREY or WHITE } end
   end
-  M.box("asking", l, { { "yes", T"Start now" }, { "no", T"Cancel" } })
+  M.box("asking", l, { { "yes", T"Start now" }, { "no", T"Cancel" }, { "menu", T"Change the car" } })
 end
 
-function M.waiting(text, can) M.box("waiting", { { text, 16 } }, can) end
+function M.joined(race) M.box("waiting", { { T"You are in. The race starts soon ...", 16 }, car_line(race) }, { { "no", T"Leave" } }) end
 
-function M.count(left) -- ms to the start; below zero for a second: GO
-  local n = math.ceil(left / 1000)
-  hud.text(320, 150, n > 0 and tostring(n) or T"GO!", 70, GOLD, MIDDLE)
-end
-
--- With touch controls: one thin line right below the small buttons at the top. A tap on it opens the menu.
 local function racing_touch(place, rest, last_call, back)
-  local size = 13 * scale
-  local long = wide(place, size) + wide(rest, size) + 46
-  if long > 300 then size = size * 300 / long end -- a small phone, a language with long words
-  local a, b, h = wide(place, size), wide(rest, size), size + 8
-  local w = a + b + 46
-  local x, y = 320 - w / 2, top + 4
-  hud.rect(x, y, w, h, dark(200), { round = h / 2 })
-  hud.text(x + 10 + a, y + 4, place, size, GOLD, { align = "right" })
-  hud.text(x + 18 + a, y + 4, rest, size, WHITE)
-  for i = 0, 2 do hud.rect(x + w - 20, y + h / 2 - 4.5 + i * 3.5, 10, 1.6, 0xFF8A2A) end -- the mark of a menu
-  if not ui.isOpen() then hud.button(x, y - 2, w, finger * 0.8, "", M.tap.menu, { id = "racing menu", unseen = true }) end
-  y = y + h + 5
+  local y, size, h = M.line(place, rest, "racing")
   if last_call then
     local text = T("The race ends in %d s", last_call // 1000)
     local w2 = wide(text, size) + 24
@@ -144,6 +62,7 @@ local function racing_touch(place, rest, last_call, back)
   end
   if back then pills("racing", y + 4, { { "back", T"Back to checkpoint" } }) end
 end
+
 
 -- Where you are: on the right below the money and the stars.
 -- hint: whether to say how to get back to the last checkpoint
@@ -168,6 +87,7 @@ function M.racing(race, order, ms, last_call, hint, now)
       l[#l + 1] = { string.format("%d  %s", i, race.name(e.id)) .. (e.p.out and " " .. T"(out)" or ""), 14, e.p == mine[2] and GOLD or WHITE }
     end
   end
+  l[#l + 1] = { M.key("menu") .. " " .. T"Leave or end the race", 11, GREY }
   local w, h = 130, 10
   for _, e in ipairs(l) do e[2] = e[2] * scale; w = math.max(w, wide(e[1], e[2]) + 20); h = h + e[2] + 3 end
   local y = 122
@@ -206,7 +126,7 @@ function M.after(race, order, who, place, more)
   local keys_ = {}
   if touch then
     if who and more then
-      hud.button(-400, 0, 1440, 448, "", M.tap.next_one, { id = "next", unseen = true }) -- under the others
+      hud.tapAnywhere(M.tap.next_one, "next") -- under the others
       state = state .. "     " .. T"Tap: next"
     end
     local can = { { "watch", who and T"Drive as spectator" or T"Watch the others" } }
@@ -251,7 +171,7 @@ function M.editing(points)
   pills("editing", top + 4 + h + 9, can)
 end
 
-function M.free() if touch then pills("free", top + 5, { { "menu", T"Race" } }) end end -- the way into the menu for a finger
+-- The way into the menu for a finger in a game without others. With them it is in Settings > Multiplayer, and the screen stays free.
+function M.free() if touch and not multiplayer.active() then pills("free", top + 5, { { "menu", T"Race" } }) end end
 
-M.look = look -- main.lua: first in every picture
 return M

@@ -16,14 +16,17 @@
 5. Choose Look again. Wireless debugging also works.	
 A .cue file only describes the disc. Choose the .bin image it names (a plain one can be renamed to .iso), or make an .iso.	
 A .zip, .7z, .rar or folder with mods, or a PC game folder	
+A VPN such as Tailscale counts as the same network, when it is on for everybody. Use the invite then.	
 A copy of your settings to keep or share. No saves or personal details in it.	
 A download failed	
 A download was blocked. You can save the file by hand instead.	
 A download was blocked: save the files by hand	
 A file is locked	
 A free Apple ID's app stops after 7 days. Install it again; saves stay.	
+A friend has started it, and you go there.	
 A library the build needs.	
 A name for the mods that are on now	
+A new code is made each hour.	
 A newer build is ready.	
 A newer version of the game (release page)	
 A pack note was left out: 	
@@ -34,6 +37,7 @@ A program used an instruction this phone's processor doesn't have
 A program used an instruction this processor doesn't have	
 A ready-made APK from a release skips the build.	
 A save file, .psu, .max, .zip, memory card image or save folder. Your saves are backed up first.	
+A small server helps the games find each other. You do not play through it.	
 A source library couldn't be fetched	
 A task	
 A text file is there: it is replaced	
@@ -69,7 +73,6 @@ Add the language
 Add your Apple ID in Xcode > Settings > Accounts, then check again.	
 Add your Apple ID in Xcode. With a free one, the app stops after 7 days.	
 Add your own .gxt translation to a spare slot. Pick the slot that has your accents.	
-Address and code are complete.	
 Address {0}, but no code. That works only if your friend plays without one.	
 Addresses change. Ask your friend for a new invite.	
 Adds a frame between two game frames. Needs macOS 26; best at 45 FPS or more.	
@@ -77,6 +80,7 @@ After the install
 All	
 All ({0})	
 All files	
+All have to be in the same Wi-Fi. Guest Wi-Fi often keeps devices apart.	
 All mods	
 All {0}	
 Allow script access	
@@ -117,6 +121,7 @@ As a .psu file
 As a zip (the save folder)	
 Ask your friend for the join code. It is in the invite too.	
 Asking...	
+Asks your friend's game once whether you can reach it. It does not start anything.	
 Audio	
 Author unknown	
 Automatic	
@@ -138,6 +143,7 @@ Backing up your saves
 Backing up your signing key	
 Because {0}.	
 Before a mission	
+Before you play over the internet	
 Best at 60 FPS or more. 3x and 4x need an RTX 50 card.	
 Beta	
 Beta: a new translation that may have mistakes. Found one? Open the issue page and name the text.	
@@ -218,6 +224,7 @@ Cancel
 Cars	
 Cars, characters, weapons, menus, sounds and map fixes.	
 Category	
+Change	
 Change build folder	
 Change folder	
 Changing the build folder	
@@ -260,14 +267,12 @@ Choose a disc image
 Choose a file...	
 Choose a folder...	
 Choose a game pack	
-Choose a game, or paste the invite	
 Choose a real iPhone or iPad for the app.	
 Choose a save, a .psu file, a zip or a memory card image	
 Choose a text file...	
 Choose another	
 Choose another Lossless.dll...	
 Choose another folder for the build.	
-Choose how many play	
 Choose one of the four slots.	
 Choose the .sapack file the launcher made on your computer.	
 Choose the APK file	
@@ -306,6 +311,9 @@ Close other programs and build again.
 Close the game first.	
 Close the launcher	
 Close the launcher and run start.sh (start-windows.bat on Windows).	
+Code copied. Send it to your friends.	
+Code for the internet	
+Code for your network	
 Collecting and scrubbing the files...	
 Commit	
 Compile	
@@ -348,6 +356,7 @@ Copy summary
 Copy the APK to	
 Copy the APK to a folder	
 Copy the app and the pack to	
+Copy the code	
 Copy the disc	
 Copy the disc now	
 Copy the disc to the data folder	
@@ -468,7 +477,8 @@ Edit {0}
 Edited by you	
 Empty: the mod's own name	
 Enable all	
-Everybody needs the same version of the game.	
+Everybody needs the same version of the game. You have {0}.	
+Everybody who joins can see your internet address, and you see theirs.	
 Everything else	
 Everything is ready	
 Experimental. PC plugins (.asi, .dll) don't run.	
@@ -506,6 +516,8 @@ Filters
 Fingerprint {0}	
 Finish	
 Finish the setup first	
+First choose a game, or paste the invite.	
+First choose a game, or type your friend's code.	
 First it downloads the build tools: about {0} MB from {1} (Termux, a free software project). Mobile data may cost money.	
 Folder	
 Folder above	
@@ -521,8 +533,11 @@ Free some space and try again.
 Free some space on the computer or phone, then try again.	
 Free space	
 Free tools that build the game from your disc.	
-Friends can join a few seconds later.	
-Friends can join as soon as your save is loaded.	
+Friend in the same place	
+Friend somewhere else	
+Friends in another home? Switch on the same VPN for all of you, such as Tailscale, and send them the invite.	
+Friends in the same place	
+Friends somewhere else	
 From the readme: {0}	
 From your languages folder	
 GPU driver	
@@ -570,10 +585,11 @@ Hide
 Hide details	
 Hide the readme	
 Home folder	
-Host	
+Host a game	
 How a smaller picture is scaled up.	
 How a smaller picture is scaled up. MetalFX temporal is sharpest.	
 How it works	
+How many can play	
 I accept: install	
 IMPORT AND EXPORT	
 IN PROGRESS	
@@ -593,6 +609,7 @@ Imported {0}
 Imported: {0} mods, {1} new and {2} replaced profiles	
 Importing a save	
 In Android Studio's SDK Manager, install NDK 28.2.13676358, CMake 3.31.5, Platform-Tools, Platform 35 and Build-Tools 36.0.0. Then set ANDROID_HOME to the SDK folder.	
+In another home, over the internet. They join with a code.	
 In it:	
 In the Visual Studio Installer, add "Desktop development with C++" and "C++ Clang tools for Windows".	
 In the game: bug capture	
@@ -602,6 +619,9 @@ In the game: report page
 In the game: screenshot	
 In the game: settings	
 In the game: trainer	
+In the same place	
+In your Wi-Fi or hotspot. The same VPN, such as Tailscale, counts too.	
+In your Wi-Fi, hotspot or VPN	
 Inbox	
 Inbox folder	
 Include my saves	
@@ -662,6 +682,7 @@ Is your friend in the game now, past the loading screen? On a phone it has to st
 It can't be read. Download it again, or choose the unpacked folder.	
 It didn't end the usual way.	
 It does not answer any more	
+It does not connect?	
 It does not look like this pack. It will be installed like any other mod.	
 It has logs and settings, no game files or saves. You send it yourself.	
 It is bigger than one install may be.	
@@ -689,7 +710,7 @@ Its scripts start when you pick them in the CLEO tab.
 Its scripts start when you play. Load a game to see if they work.	
 Java 17 (Eclipse Temurin JDK)	
 Java, the Android SDK and NDK are installed	
-Join	
+Join a game	
 Join code	
 Joining the pieces into your game pack.	
 KEYS	
@@ -721,7 +742,6 @@ Libraries
 Light	
 Listing backups	
 Load order	
-Load your save	
 Loaded {0}. Your old settings are backed up.	
 Loading...	
 Loads later: it wins over the mods before it	
@@ -792,6 +812,7 @@ Mods folder
 Mods guide	
 Mods list	
 Mods stay on your computer and are not sent. Looks are fine. For scripts, maps and cars everybody should have the same ones.	
+More options	
 More than one .gxt file in that folder: choose the file itself.	
 More than one device is connected	
 Motion blur, heat haze, glow and rain grain, as on the PS2.	
@@ -853,6 +874,7 @@ No answer from your friend's game.
 No backups yet	
 No blur, haze, glow or grain. Sharper textures and a longer view.	
 No boot logs yet. Each game start writes one.	
+No code needed	
 No conflicts. None of your mods replace the same file.	
 No crash, freeze or bug capture is saved.	
 No default profile	
@@ -902,6 +924,7 @@ Not checked yet
 Not checked yet.	
 Not chosen yet	
 Not chosen yet.	
+Not complete yet. Twelve letters, or an address like 192.168.1.20 with the code after it.	
 Not enough free space	
 Not enough space: free {0} GB, then press Continue.	
 Not in it:	
@@ -956,6 +979,7 @@ On the disk: {0}
 On the phone, tap Allow for USB debugging, then try again.	
 One low-end phone ran it at about 5 frames per second. You can still go on.	
 One zip with logs, settings and any crash report. No disc or mod files, no user name. You send it yourself.	
+Online play is ready	
 Only GTA: San Andreas PS2 USA v1.03 works.	
 Only for DLSS in the Windows game. NVIDIA's licences are inside the download.	
 Only for DLSS on Windows	
@@ -966,6 +990,7 @@ Only for save problems: the card holds your progress.
 Only for the Vulkan renderer on Windows	
 Only for the iPhone / iPad app	
 Only if you choose Vulkan as the renderer (Settings > Graphics). Direct3D 11 does not need it.	
+Only join people you trust	
 Only needed if this computer doesn't have it.	
 Only what changed is built. Until then you can play the old one.	
 Only {0} GB is free here and the build needs about 2.5 GB, so it will probably stop. Free some space first.	
@@ -1011,8 +1036,8 @@ Or a new category
 Or click to choose it, or copy it from a DVD.	
 Or click to choose it.	
 Or drop it on this window.	
-Or type the address and the code.	
 Other	
+Over the internet	
 Over the internet: the same VPN for all, such as Tailscale.	
 Overview	
 PARTLY	
@@ -1030,7 +1055,8 @@ Packages the build needs are missing
 Parts that are off	
 Parts to look at	
 Password	
-Paste invite	
+Paste	
+Paste the whole message, or type the address and the code. Friend in another home? Switch on the same VPN first, such as Tailscale.	
 Path copied	
 Pause	
 Paused by you. Nothing is lost.	
@@ -1048,6 +1074,7 @@ Pick another drive if space is tight.
 Picture shape, resolution and frame rate stay the same.	
 Play	
 Play anyway	
+Play only with friends you trust	
 Play with up to seven friends	
 Played {0}	
 Player, vehicles, teleport, mods and more (also Insert; can be turned off in F2)	
@@ -1203,7 +1230,7 @@ Scripts / CLEO
 Search again	
 Search mods	
 See Settings > Device.	
-Send your friends the invite	
+Send this to your friends	
 Set up the Android tools	
 Set up the Android tools (about {0} MB)	
 Set up the Android tools and accept the licences.	
@@ -1218,6 +1245,7 @@ Several devices are connected. Choose one.
 Shader compiler	
 Share	
 Share it by itself, next to the report	
+Share this only with friends you trust	
 Share your APK	
 Share...	
 Shots {0}	
@@ -1252,20 +1280,20 @@ Size
 Skip the intro movies	
 Slower to build, best for playing.	
 Some files are dated in the future	
+Some networks do not allow a direct connection. The game says so then, and Tailscale helps.	
 Some of the Android tools are missing	
 Something changed since the last start. Start the game to see if it works.	
 Something on this device stops the game from sending, such as a firewall or a security app.	
 Something went wrong	
+Somewhere else	
 Source folder	
 Source libraries	
-Start	
 Start again	
 Start and host	
 Start and join	
 Start building	
 Start the game	
 Start without mods	
-Start, then load your save	
 Started. If it doesn't open, trust your Apple ID in Settings > General > VPN & Device Management.	
 Starting	
 Starting...	
@@ -1320,6 +1348,9 @@ That backup is gone
 That did not work.	
 That did not work: {0}	
 That file can't be read or is too big to be Lossless.dll.	
+That is a code for a game in your network. Choose the game in the list above. Is it not there? Ask your friend for the whole invite.	
+That is a code for the internet.	
+That is an invite, with address and code.	
 That isn't a .json export of mod names and profiles.	
 That isn't a GXT text file.	
 That mod is no longer in the mods folder.	
@@ -1340,6 +1371,7 @@ The Command Line Tools didn't install
 The Interaction Menu works (backslash key or D-pad down). RadarZoom, Reload Mod, Amazing Screenshot and the tram scripts do not.	
 The USA disc is English only. For other languages, add your own text file.	
 The VPN on this device can be in the way. Switch it off and try again.	
+The address can show your town, but not your name or street.	
 The address is copied.	
 The app	
 The app and the pack are from the same version.	
@@ -1358,6 +1390,8 @@ The build tools did not arrive in one piece. Press Continue to try again.
 The built game, settings, saves, mods and logs.	
 The check didn't finish. Try again.	
 The checks gave no answer.	
+The code is a new one now. Send it to your friends.	
+The code is complete.	
 The compiler is being updated on the server. Press Continue later.	
 The computer ran out of memory	
 The copy stopped. Check the cable and retry.	
@@ -1409,7 +1443,12 @@ The game needs a newer processor (SSE4.2 or Apple Silicon).
 The game pack	
 The game pack has to be made once more: {0}.	
 The game pack is ready. Press Play.	
+The game starts and waits for your friends.	
+The game starts and you join your friend.	
 The game starts with DLSS.	
+The game starts, shows whose game it is and asks you before you join.	
+The game starts. Load your save, and you join by yourself.	
+The game starts. Load your save, then your friends can join.	
 The game stopped on an instruction this phone's processor doesn't have. Update the app and try again. If it stops the same way, make a report from the Logs page.	
 The game stopped unexpectedly	
 The game stopped with an error (code {0}). The log has the details.	
@@ -1452,6 +1491,7 @@ The newest {0} game runs
 The newest {0} launcher tasks	
 The newest: {0}	
 The old version is still in place. Close anything using the folder and try again.	
+The other players can see your internet address, and you see theirs.	
 The pack can't be used	
 The pack didn't arrive whole	
 The pack is damaged	
@@ -1477,14 +1517,18 @@ The recording is a separate file.
 The report is gone. Make it again.	
 The report is ready.	
 The same as pressing A on the mod in the game's mod manager. Applies at the next start.	
+The server does not answer	
+The server does not answer. Same network and Tailscale still work.	
 The signing key step failed	
 The source changed since the last build	
 The source couldn't be replaced	
 The switch turns the whole pack off. On again, the mods that were on come back.	
 The task	
+The twelve letters your friend sent you. A whole invite or an address works too.	
 The window as you see it, in Media	
 There are only PC plug-ins in it. They can't run here.	
 There is already a profile with that name.	
+There is no code or invite in what you copied. Copy your friend's whole message and try again.	
 There is no game pack yet	
 There is no game pack yet.	
 There is no invite in what you copied. Copy your friend's whole message and try again.	
@@ -1494,6 +1538,9 @@ There is only a readme or pictures in it.
 There's no Desktop folder.	
 These are NVIDIA's files, under NVIDIA's licences. Download only if you accept them.	
 They only run in the PC game.	
+They press Multiplayer, then Join a game, and type the code. It works while your game is running.	
+They press Multiplayer, then Join a game. Your game is in the list there and asks for this code.	
+They press Multiplayer, then Join a game. Your game is in the list there.	
 They turn off for the session when you use cheats, the trainer, the tuning garage, a CLEO script, or a data or Lua mod that changes the game.	
 This Mac has an Intel processor	
 This PC has: {0}. FSR 1 works on every card.	
@@ -1527,6 +1574,7 @@ This isn't a readable ISO image ({0}).
 This isn't the right disc	
 This mod is switched off.	
 This one is an emulator, not a real phone.	
+This only works when you both have the same version.	
 This pack is from another version. Prepare it again with a matching launcher.	
 This pack was made for phones with a newer processor than this one, and would crash it. Make it again with this version of the app, then choose it.	
 This pack works with this version of the app: press Play. A newer pack has the latest changes to the game's recompiled code. Making it takes hours on a phone, so do it when it suits you; nothing asks again.	
@@ -1536,6 +1584,7 @@ This processor is too old for the game
 This release has no notes.	
 This release lists no checksum	
 This release lists no checksum, so the download can't be checked.	
+This short code only works in the same network: choose the game in the list above. Is your friend in another home? Then it takes the code with twelve letters.	
 This takes a while	
 This version of the app needs a newer pack. Make it again with this version, then choose it.	
 This version of the game isn't supported by RetroAchievements.	
@@ -1564,6 +1613,7 @@ Turning every mod on
 Turning off {0}	
 Turning on {0}	
 Turns off animations.	
+Type the game's code first.	
 Type {0}	
 UI / Textures	
 UP TO DATE	
@@ -1584,7 +1634,7 @@ Unplug the phone, unlock it and plug it in again.
 Until then you can play with the old one.	
 Unzip it here and keep the folder it makes.	
 Unzip it here. Then download https://github.com/bylaws/linkernsbypass/archive/aa3975893d83ef1bc84c321ec60c65fbf1287887.zip and put its contents in lib/linkernsbypass inside the new folder.	
-Up to 8 people. Your game is the host: when you close it, the session ends.	
+Up to 8 players, each on their own device with their own copy. Everybody needs the same version of the game.	
 Update	
 Update Visual Studio	
 Update available: {0}	
@@ -1641,14 +1691,18 @@ Wait a moment and try again.
 Wait for "{0}" to finish, then drop the mods again.	
 Weapons	
 What did you do, and what happened?	
+What did your friend send you?	
+What do you want to do?	
 What is sent, and only to retroachievements.org: your user name and password once, to sign in; then a sign-in key (not your password), the game's version, and your unlocks. Nothing is sent while this is off.	
+What to check	
 What your save uses (Menu > Language)	
+When you close your game, it ends for everybody.	
+Where are your friends?	
 Where the game goes	
 Windows' firewall blocks the game, so friends cannot reach you. Find the game in the list there and tick it for private and public networks.	
 Windows, Mac and iPhone ask the host once whether to allow the game. It needs a yes.	
 Wins over {0}	
 With 5 or more, host on a computer with a fast line: your game sends everything to everybody.	
-With a VPN or from another network: paste your friend's invite.	
 Works	
 Works in part	
 Works; a newer pack is available	
@@ -1669,6 +1723,7 @@ YOUR DATA
 Yes (team {0})	
 Yes, create the profile	
 Yes, install on {0}	
+You are asked this only once.	
 You can change most of these in the game (F2 > Controls).	
 You can go back to the previous version.	
 You can leave the app or turn the screen off. Stop keeps what is done.	
@@ -1677,15 +1732,16 @@ You choose it in the app, on the device
 You have changes in this git folder. Commit them or update with git yourself.	
 You have {0}. Updating rebuilds the launcher. Your disc, saves, mods and settings stay.	
 You haven't accepted Xcode's licence yet	
-You join your friend automatically.	
 You may need to trust your certificate on the device. The last step shows how.	
 You need a Mac with Xcode to build for iOS	
 You need the .iso	
 You play in your own save. Missions wait until you leave the others.	
 You seem to be in another network than your friend.	
+You start it, and your friends come to you.	
 You're up to date	
 Your Apple ID	
 Your Mac	
+Your address, to type by hand: {0}	
 Your category	
 Your compiler is too old	
 Your computer	
@@ -1697,6 +1753,7 @@ Your disc has it: never replaced
 Your disc has this language itself: it is never replaced.	
 Your disc stays on the phone. About 15 minutes on the fastest phones, an hour or more on older ones: keep the charger in.	
 Your disc's code is compiled into {0}.	
+Your friend from last time.	
 Your friend has version {0}, you have {1}. You both need the same one.	
 Your friend's Windows, Mac or iPhone asks once whether to allow the game. It needs a yes.	
 Your friend's address is in a VPN such as Tailscale, and none is on here.	
@@ -1715,6 +1772,7 @@ Your sign-in has run out.
 Your sign-in has run out. Enter your password to sign in again.	
 Your sign-in has run out. Sign in again.	
 Your unlocks count as casual. There is no hardcore mode.	
+Your world	
 Zips here install when the game starts.	
 a European (PAL) release	
 aborted	
@@ -1791,6 +1849,7 @@ waiting
 with a code	
 with your memory card	
 with {0}: {1}	
+without mods	
 your choice	
 zlib v1.3.1	
 zlib v1.3.1 (Android source)	
@@ -1843,6 +1902,7 @@ zlib v1.3.1 (Android source)
 {0} on, {1} off	
 {0} part needs a look	
 {0} parts need a look	
+{0} players	
 {0} pts	
 {0} shown	
 {0} so far	

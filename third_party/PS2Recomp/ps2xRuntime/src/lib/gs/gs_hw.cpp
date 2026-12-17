@@ -1,6 +1,7 @@
 // [gta-recomp] Hardware GS renderer (D3D11 through the RHI). See runtime/gs/gs_hw.h.
 #include "runtime/ps2_pad.h" // [gta-recomp] the frame's input time
 #include "runtime/ps2_frame_input.h"
+#include "runtime/ps2_frame_stamp.h"
 #include "runtime/ps2_present.h" // [gta-recomp] ps2NoteFramesTaken
 #include "runtime/ps2_perf.h" // [gta-recomp]
 #include "runtime/ps2_render_worker.h" // [sa] noteIdle
@@ -402,6 +403,8 @@ static int64_t steadyNs()
 // percentile of the last 64 frames - the frame lead's estimate (docs/PERFORMANCE.md 19). GS stage thread writes.
 static int64_t g_frameInputNs = 0; // [sa] gsHwSetFrameInput (GS stage thread)
 void gsHwSetFrameInput(int64_t inputNs) { g_frameInputNs = inputNs; }
+static int64_t g_vblankStampNs = 0; // [sa] ps2_frame_stamp.h (GS stage thread)
+void gsHwSetVBlankStamp(int64_t stampNs) { g_vblankStampNs = stampNs; }
 static std::atomic<int64_t> g_frameBuildNs{0};
 static void noteFrameBuild(int64_t inputNs, int64_t readyNs)
 {
@@ -416,6 +419,8 @@ static void noteFrameBuild(int64_t inputNs, int64_t readyNs)
     std::nth_element(sorted, sorted + n * 95 / 100, sorted + n);
     g_frameBuildNs.store(sorted[n * 95 / 100], std::memory_order_relaxed);
 }
+static std::atomic<int64_t> g_frameWaitedNs{-1}; // [sa]
+int64_t gsHwFrameWaitedNs() { return g_frameWaitedNs.load(std::memory_order_relaxed); }
 int64_t gsHwFrameBuildNs() { return g_frameBuildNs.load(std::memory_order_relaxed); }
 
 // PS2X_RHI_STATS=1: where a shown frame's input delay goes before the GPU, every 5 s (the RHI reports the total)
@@ -515,9 +520,11 @@ void gsHwSetFrameInterpolation(bool on)
         std::fprintf(stderr, "[gs-hw] frame interpolation %s\n", on ? "on" : "off");
 }
 bool gsHwFrameInterpolation() { return g_interp.load(std::memory_order_relaxed); }
-bool gsHwFrameInterpolationActive() // [sa] CAMSTRAFE: as the executor decides it (interpOn)
+static std::atomic<bool> g_interpPaused{false}; // [sa] gsHwPauseInterpolation
+void gsHwPauseInterpolation(bool on) { g_interpPaused.store(on, std::memory_order_relaxed); }
+bool gsHwFrameInterpolationActive() // [sa] CAMSTRAFE: the one place that decides it
 {
-    return g_interp.load(std::memory_order_relaxed) && g_showEveryFrame.load(std::memory_order_relaxed);
+    return g_interp.load(std::memory_order_relaxed) && g_showEveryFrame.load(std::memory_order_relaxed) && !g_interpPaused.load(std::memory_order_relaxed);
 }
 int64_t gsHwShownStampNs() { return g_shownStampNs.load(std::memory_order_relaxed); }
 int64_t gsHwStartToShowNs() { return g_startToShowNs.load(std::memory_order_relaxed); }
@@ -1205,6 +1212,7 @@ namespace
         int64_t inputNs = 0; // [gta-recomp] the input snapshot the game read for this frame (gsHwShownInputNs)
         int64_t queuedNs = 0, takenNs = 0; // [gta-recomp] put in / taken from the queue (PS2X_RHI_STATS: input delay by stage)
         int64_t builtNs = 0; // [gta-recomp] the game finished recording it (before any queue wait): the motion blur's clock
+        int64_t vblankStampNs = 0; // [sa] gsHwSetVBlankStamp
         int64_t stampNs = 0, startNs = 0; // [sa] the game time and host start of its game frame (setFrameStamp; 0 = none)
         // [sa] frame interpolation: the draw descriptions and their sorted keys, made on the GS stage thread when the frame is
         // finished (describeNative / interppair::sortedStrictKeys, pure functions of the frame); the main thread's prepareInterp takes them
@@ -8130,6 +8138,7 @@ namespace
             std::memcpy(f.privRegs, privRegs, sizeof(f.privRegs));
             f.stampNs = m_pendingStampNs; // [sa] setFrameStamp
             f.startNs = m_pendingStartNs;
+            f.vblankStampNs = std::exchange(g_vblankStampNs, 0); // [sa] gsHwSetVBlankStamp
             const int64_t ownInputNs = std::exchange(g_frameInputNs, 0); // [sa] gsHwSetFrameInput
             m_pendingStampNs = m_pendingStartNs = 0;
             if (m_probeBinds[0] | m_probeBinds[1]) // [sa] gsHwTextureProbeTake
@@ -8202,7 +8211,7 @@ namespace
             ps2perf::add(ps2perf::Counter::TexUploads, f.textures.size());
             ++m_frameIndex;
             shrinkTargets(); // [gta-recomp]
-            if (((g_interp.load(std::memory_order_relaxed) && g_showEveryFrame.load(std::memory_order_relaxed)) ||
+            if ((gsHwFrameInterpolationActive() ||
                  (g_motionFlags.load(std::memory_order_relaxed) & GsHwMotionVectors)) && // [sa] motion vectors pair the same way
                 interpProduceOn())
             { // [sa] frame interpolation: the draw descriptions and their sorted keys here, off the main thread (SA_INTERP_FAST=0: there)
@@ -8862,7 +8871,7 @@ namespace
                     m_rhi->setFrameSize(0u, 0u);
             }
             // [sa] frame interpolation: only where every frame is shown on its own (host pacing)
-            const bool interpOn = g_interp.load(std::memory_order_relaxed) && g_showEveryFrame.load(std::memory_order_relaxed);
+            const bool interpOn = gsHwFrameInterpolationActive();
             const int64_t callNs = steadyNs();
             if (m_lastCallNs && callNs - m_lastCallNs < 100000000ll)
                 m_hostPeriodNs = m_hostPeriodNs ? m_hostPeriodNs + (callNs - m_lastCallNs - m_hostPeriodNs) / 8 : callNs - m_lastCallNs;
@@ -8980,7 +8989,7 @@ namespace
                         if (last)
                         {
                             m_lastAlpha = ip.alpha;
-                            noteShown(ip.alpha);
+                            noteShown(shownTime(ip.alpha));
                             if (frame->startNs > 0)
                                 g_startToShowNs.store(callNs - frame->startNs, std::memory_order_relaxed);
                             if (m_interpActive)
@@ -9017,7 +9026,7 @@ namespace
                         m_rhi->execute(*frame, logThis, mv ? &mip : nullptr);
                         if (frame == frames.back())
                         {
-                            g_shownStampNs.store(frame->stampNs, std::memory_order_relaxed);
+                            noteShown(frame->stampNs ? frame->stampNs : frame->vblankStampNs);
                             if (frame->startNs > 0)
                                 g_startToShowNs.store(callNs - frame->startNs, std::memory_order_relaxed);
                         }
@@ -9050,6 +9059,8 @@ namespace
                 if (!g_lastBatchBlank.load(std::memory_order_relaxed))
                     g_shownSerial.fetch_add(1, std::memory_order_relaxed); // [sa] gsHwShownSerial
                 noteDelayStages(frames.back()->inputNs, frames.back()->queuedNs, takenNs);
+                if (!g_lastBatchBlank.load(std::memory_order_relaxed))
+                    g_frameWaitedNs.store(takenNs - frames.back()->builtNs, std::memory_order_relaxed);
                 // [gta-recomp] the shape on screen is the displayed picture's own (shapeOf), not the newest frame's
                 {
                     const Frame &shown = *frames.back();
@@ -9159,7 +9170,7 @@ namespace
                         m_kindInfo = b;
                     }
                     m_lastAlpha = alpha;
-                    noteShown(alpha);
+                    noteShown(shownTime(alpha));
                     std::lock_guard<std::mutex> lock(g_interpStatsMutex);
                     ++g_interpStats.replays;
                     g_interpStats.alphaSum += alpha;
@@ -10874,12 +10885,20 @@ namespace
             const double a = double(nowNs - m_arrivalNs + m_hostPeriodNs) / double(m_interpD);
             return static_cast<float>(std::clamp(a, 0.0, 1.0));
         }
-        void noteShown(float alpha)
+        int64_t shownTime(float alpha) const
         {
-            const int64_t shown = (m_interpActive && m_prevStampNs > 0 && m_curStampNs > 0 && alpha < 1.0f)
-                                      ? m_prevStampNs + static_cast<int64_t>(double(m_curStampNs - m_prevStampNs) * alpha)
-                                      : m_curStampNs;
-            g_shownStampNs.store(shown, std::memory_order_relaxed);
+            return m_interpActive && m_prevStampNs > 0 && m_curStampNs > 0 && alpha < 1.0f
+                       ? m_prevStampNs + static_cast<int64_t>(double(m_curStampNs - m_prevStampNs) * alpha)
+                       : m_curStampNs;
+        }
+        // No time of its own: a VBlank ended the frame because the game took more than 100 ms for it (presentGpuVBlank). No flip came, so the
+        // buffer on show is still the one before, as it was drawn last: its time stays.
+        void noteShown(int64_t stampNs)
+        {
+            if (stampNs > 0)
+                g_shownStampNs.store(stampNs, std::memory_order_relaxed);
+            std::lock_guard<std::mutex> lock(m_infoMutex);
+            m_stampInfo = stampNs > 0 ? " time=own" : " time=kept";
         }
         void releaseHeld()
         {
@@ -10972,10 +10991,11 @@ namespace
         std::string lastFrameInfo() const override
         {
             std::lock_guard<std::mutex> lock(m_infoMutex);
-            return m_lastInfo + m_kindInfo;
+            return m_lastInfo + m_kindInfo + m_stampInfo;
         }
         mutable std::mutex m_infoMutex; // [gta-recomp] lastFrameInfo
         std::string m_lastInfo;
+        std::string m_stampInfo; // [sa] noteShown: the picture's game time is its own, or the one before's
         std::string m_kindInfo; // [sa] what this host frame showed: a new game frame, a replay of the held one, or nothing new
     };
 }

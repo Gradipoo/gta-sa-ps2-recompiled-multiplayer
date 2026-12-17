@@ -174,7 +174,9 @@ namespace platform
     void setFrameLead(uint64_t leadNs, FrameLead atLead);
     bool frameLeadRan();
     bool frameSlept(); // the last waitNextFrame waited for its time (false: the host frame took the whole period or more)
-    void setFrameRate(double hz); // host frames per second for waitNextFrame (any thread; 60 by default)
+    // Host frames per second for waitNextFrame (any thread; 60 by default). keepGrid: after a late host frame the next ones stay at
+    // the times they would have had (a frame limit of half this rate: its pictures stay evenly spaced); else they start from now.
+    void setFrameRate(double hz, bool keepGrid = false);
     void displaySize(int &width, int &height); // [sa] the window's monitor in pixels (0, 0 when unknown)
     double displayRefreshHz();    // the window's monitor's refresh rate (60 when unknown)
     // A phone or tablet (Android, iOS): the game's first start picks a performance profile for it (game/sa_profile.h)

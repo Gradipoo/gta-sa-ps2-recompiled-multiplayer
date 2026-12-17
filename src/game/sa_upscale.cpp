@@ -157,8 +157,9 @@ namespace gtasa::upscale
 #if defined(__APPLE__)
             // [sa] M1: Metal holds the real frames with a wait in present(), which also holds the host loop that drives the game's
             // frames; below 30 real frames a second that costs more than it gains (cap 30 with 2x: 8 real frames, game at 22 fps,
-            // measured). Such a cap leaves the real frames to the game's own cap (30 at the least): shown = 2 x that
-            if (us > 34000)
+            // measured). Such a cap leaves the real frames to the game's own cap (30 at the least): shown = 2 x that. A cap of 30
+            // itself too: the main loop's 60 Hz sleep came on top of that wait (19 real frames, measured)
+            if (us > 33000)
             {
                 us = 0;
                 g_frameGenWhy = "frame cap below 60 with frame generation: the real frames stay at the game's own cap (30 at least)";

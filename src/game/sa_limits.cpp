@@ -41,6 +41,7 @@
 // people close together use them all up, and then RegisterReference returns without registering: the pointer outlives its entity. The
 // next reader takes a freed person's tasks (JALR to 0 at 0x461d10: the person another one had just bumped into). With raised pools the
 // list gets kMoreRefs places more, cut from the end of the game's heap (SA_LIMITS_REFS=0: the 2250 of the PS2).
+// Loaded kinds of vehicles (CVehicleModelInfo's structures): 256 places instead of 20, see kVehKinds (SA_LIMITS_VEHKINDS=0: 20).
 //
 // Texture dictionary store (CTxdStore, pool at $gp+0xF64, 3610 slots; streaming ids 0x3AE8.. so it cannot simply grow): the
 // disc already uses 3604 of them, and every texture dictionary a mod adds to the archives (MODADD.IMG: one console stand-in
@@ -143,6 +144,10 @@ namespace gtasa::limits
         bool g_installed = false;
         bool g_ramDecided = false;
         uint32_t g_top = 0x02000000u;
+        // Every kind of vehicle that is loaded has a place here; the PS2's 20 are filled by the streets and some players in cars of their own,
+        // and the model loader writes to address 0 then and never ends. 256: more than the disc has kinds. Cut from the end of the heap too.
+        constexpr uint32_t kVehKinds = 256u, kVehKindsPs2 = 20u, kVehKindBytes = 0x440u, kVehKindsBlock = kVehKinds * (kVehKindBytes + 1u);
+        std::atomic<uint32_t> g_vehKindsBlock{0};
         uint8_t *g_ram = nullptr;
 
         std::atomic<uint32_t> g_heapStart{0}, g_heapEnd{0};
@@ -251,6 +256,11 @@ namespace gtasa::limits
                         size -= kMoreRefs * kRefBytes;
                         g_refsBlock.store(GPR_U32(ctx, 5) + size);
                     }
+                    if (level() > 0 && sa_env::defaultOn("SA_LIMITS_VEHKINDS"))
+                    {
+                        size -= (kVehKindsBlock + 0xFu) & ~0xFu;
+                        g_vehKindsBlock.store(GPR_U32(ctx, 5) + size);
+                    }
                     SET_GPR_U32(ctx, 6, size);
                 }
             }
@@ -263,6 +273,30 @@ namespace gtasa::limits
                 std::fprintf(stderr, "[sa-limits] game heap 0x%08x-0x%08x (%.1f MB, EE RAM %d MB)\n", ptr, ptr + size,
                              size / 1048576.0, g_ramMb.load());
             }
+        }
+
+        // ---- kinds of vehicles (CVehicleModelInfo's structures) ----
+        // CPool::New(pool): the first one moves the pool, which is still empty, to the bigger block
+        PS2_GUEST_CC void vehKindNewHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t p = GPR_U32(ctx, 4) & sa_guest::kKsegMask, block = g_vehKindsBlock.load(), at = block & sa_guest::kKsegMask;
+            if (block && rd32(p + 8) == kVehKindsPs2 && inRam(at, kVehKindsBlock) && inRam(p, 0x14))
+            {
+                bool empty = true;
+                for (uint32_t k = 0; k < kVehKindsPs2; ++k)
+                    empty = empty && rd8(rd32(p + 4) + k) & 0x80u;
+                if (empty)
+                {
+                    const uint32_t flags = at + kVehKinds * kVehKindBytes;
+                    std::memset(g_ram + at, 0, kVehKindsBlock - kVehKinds), std::memset(g_ram + flags, 0x80, kVehKinds);
+                    sa_guest::store<uint32_t>(g_ram, p, true, block);
+                    sa_guest::store<uint32_t>(g_ram, p + 4u, true, flags);
+                    sa_guest::store<uint32_t>(g_ram, p + 8u, true, kVehKinds);
+                    sa_guest::store<uint32_t>(g_ram, p + 12u, true, 0xFFFFFFFFu); // the last one given out: none
+                    g_ram[p + 16u] = 0; // the arrays are not its own to free
+                }
+            }
+            ps2GameFunction<kFnVehKindNew>(rdram, ctx, runtime);
         }
 
         // ---- references ----
@@ -1287,6 +1321,7 @@ namespace gtasa::limits
             trainer::addFrameCallback(&frame);
         }
         runtime.replaceFunction(kFnRefsInit, &refsInitHook);
+        runtime.replaceFunction(kFnVehKindNew, &vehKindNewHook);
         std::fprintf(stderr, "[sa-limits] EE RAM %d MB (SA_RAM_MB), pools %s (SA_LIMITS=%d): peds %d, vehicles %d, objects %d, buildings %d\n",
                      g_ramMb.load(), level() == 0 ? "as on the PS2" : level() == 1 ? "raised" : "high", level(),
                      kPools[kPedPool].size[level()], kPools[kVehPool].size[level()], kPools[kObjPool].size[level()], kPools[5].size[level()]);

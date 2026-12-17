@@ -4,6 +4,7 @@
 #include "game/sa_lua.h"
 #include "game/sa_net.h"
 #include "net/invite.h"
+#include "net/meet_address.h"
 #include "platform/share.h"
 #include "runtime/ps2_control.h"
 #include "settings/settings.h"
@@ -33,6 +34,14 @@ namespace ui::mppage
         std::mutex g_clipMu;
         std::string g_testClipboard; // g_clipMu; a hidden run never touches the computer's own
         double g_leaveUntil = 0.0;
+        // what the page shows instead of its usual rows
+        enum class View { Usual, Explain, Player, Blocked, Modes };
+        View g_view = View::Usual;
+        int g_player = 0;        // View::Player: whose
+        uint64_t g_playerWho = 0;
+        std::string g_playerName;
+        size_t g_asking = 0;     // how many wait for a yes, and since when the page shows so many
+        double g_askedAt = 0;
 
         // the reasons the session gives (net/session.cpp) and sa_net.cpp's own, looked up where they are shown
         [[maybe_unused]] constexpr const char *kReasons[] = {
@@ -40,7 +49,12 @@ namespace ui::mppage
             TR_NOOP("The host ended the game."), TR_NOOP("No connection to the other game."), TR_NOOP("The join code is wrong."),
             TR_NOOP("That is no address. It looks like 192.168.1.20"), TR_NOOP("Finish or leave your mission first."),
             TR_NOOP("Multiplayer: you are in"), TR_NOOP("Multiplayer ended"), TR_NOOP("Nobody answers there. Is the host's game open?"),
+            TR_NOOP("The host has removed you from the game."), TR_NOOP("The host has blocked you. You cannot join this game."),
+            TR_NOOP("The host has locked the game: nobody new gets in now."), TR_NOOP("The host said no."), TR_NOOP("The host is being asked..."),
+            TR_NOOP("That code is too short. A code for the internet has twelve letters."), TR_NOOP("Leave the game you are in first."),
+            TR_NOOP("There is no meeting point in this version."), TR_NOOP("The players voted to kick you. You can come back in 5 minutes."),
             TR_NOOP("The host did not come back."), TR_NOOP("No multiplayer"),
+            TR_NOOP("This code has run out. Ask the host for the new one."), TR_NOOP("The host has not said yes. Try again later."),
             TR_NOOP("It keeps trying."), TR_NOOP("What to check: Settings > Multiplayer")};
 
         int savedPlayers()
@@ -48,12 +62,16 @@ namespace ui::mppage
             const int n = std::atoi(settings::state("net.players").c_str());
             return n >= 2 && n <= sa_net::kMaxPlayers ? n : sa_net::kUsualPlayers;
         }
-        // the code for this player's own games: made once, so friends can keep it; "off" when switched off
+        // the code for this player's own games, kept: in the own network for good, for the internet an hour; "off" when switched off
         std::string savedCode()
         {
             std::string c = settings::state("net.code");
-            if (c.empty())
-                settings::setState({{"net.code", c = sa_net::freshCode()}});
+            const bool online = net::friendsOnline(); // a short code, or none, is not for the internet
+            const auto over = [] { // an open game makes its next one itself, and what the launcher has planned stays what the launcher showed
+                return net::ownCodeLeft() == 0 && !net::status().planned && net::status().phase != sa_net::Phase::Hosting;
+            };
+            if (c.empty() || (online && (sa_net::cleanCode(c).size() < sa_net::kOpenCodeLetters || over())))
+                c = net::makeOwnCode();
             return c == "off" ? std::string() : c;
         }
         void sayBelow(const std::string &why, bool good = false) { g_page.say(why, good); }
@@ -67,15 +85,19 @@ namespace ui::mppage
         }
 
         // ---- the invite (net/invite.h); main thread, as SDL asks for the clipboard ----
+        void toClipboard(const std::string &t)
+        {
+            if (ps2control::hiddenMode())
+                testClipboard(t);
+            else
+                ImGui::SetClipboardText(t.c_str());
+        }
         void inviteToClipboard()
         {
             const std::string t = net::inviteForFriends();
             if (t.empty())
                 return sayBelow(TR_NOOP("No network"));
-            if (ps2control::hiddenMode())
-                testClipboard(t);
-            else
-                ImGui::SetClipboardText(t.c_str());
+            toClipboard(t);
             sayBelow(TR_NOOP("The invite is copied. Paste it into a message to your friends."), true);
         }
         void shareInvite()
@@ -86,11 +108,14 @@ namespace ui::mppage
             if (!platform::openShareSheet(t, "San Andreas"))
                 sayBelow(TR_NOOP("The share menu does not open. Copy the invite instead."));
         }
+        void lookUp(const std::string &code);
         void pasteInvite()
         {
             const std::string own = testClipboard();
             const char *clip = ps2control::hiddenMode() ? own.c_str() : ImGui::GetClipboardText();
             sa_net::Invite i;
+            if (const std::string alone = clip ? clip : ""; net::meetKnown() && alone.size() < 24 && alone.find('.') == std::string::npos && sa_net::cleanCode(alone).size() == sa_net::kOpenCodeLetters)
+                return lookUp(alone); // a friend who sends the code and nothing else
             if (!sa_net::parseInvite(clip ? clip : "", i))
                 return sayBelow(TR_NOOP("You have not copied an invite yet. Copy the host's whole message, then press this again."));
             if (!i.version.empty() && i.version != net::thisVersion())
@@ -140,8 +165,176 @@ namespace ui::mppage
             textform::openForm(std::move(f));
         }
 
+        // ---- friends on the internet (net/meet.h) ----
+        void lookUp(const std::string &code)
+        {
+            settings::setState({{"net.joincode", code}});
+            sayBelow(net::lookUpCode(code));
+        }
+        void askCode()
+        {
+            textform::Form f;
+            f.title = TR_NOOP("Join with a code");
+            f.note = TR_NOOP("The twelve letters your friend sent you. You see whose game it is before you join.");
+            f.saveLabel = TR_NOOP("Continue");
+            f.fields = {{TR_NOOP("Join code"), settings::state("net.joincode"), 20}};
+            f.onSave = [](const std::vector<std::string> &v) { lookUp(v[0]); };
+            textform::openForm(std::move(f));
+        }
+        // why a guest with a code is not in yet; nullptr: nothing to say
+        const char *meetingLine(sa_net::Meeting m)
+        {
+            switch (m)
+            {
+            case sa_net::Meeting::Asking: return TR_NOOP("Looking for the game...");
+            case sa_net::Meeting::Silent: return TR_NOOP("The meeting point does not answer. Invites, addresses and Tailscale work without it.");
+            case sa_net::Meeting::NoGame: return TR_NOOP("No game with this code is open now. A code runs out after an hour: ask your friend for the new one.");
+            case sa_net::Meeting::Waiting: return TR_NOOP("Waiting for your friend's game...");
+            case sa_net::Meeting::Trying: return TR_NOOP("Connecting to your friend's game...");
+            case sa_net::Meeting::NoWay: return TR_NOOP("Your two networks do not allow a direct connection. Tailscale on both devices is the way.");
+            case sa_net::Meeting::OtherVersion: return TR_NOOP("The two games are different versions. Both need the same one.");
+            default: return nullptr;
+            }
+        }
+        void useOnline(bool on)
+        {
+            g_view = View::Usual;
+            net::chooseFriendsOnline(on);
+            // a long code in the same network would be looked up on the internet by whoever types it; the launcher does the same
+            if (!on && sa_net::cleanCode(settings::state("net.code")).size() == sa_net::kOpenCodeLetters)
+                net::makeOwnCode();
+            const std::string code = savedCode();
+            if (!code.empty() && net::status().phase == sa_net::Phase::Hosting && net::status().code != sa_net::cleanCode(code))
+                sayBelow(net::newCode(code));
+        }
+
         // ---- the rows ----
         using rowpage::Row;
+        std::string tagged2(const sa_net::Session::Visitor &v) { return (v.name.empty() ? std::string("?") : v.name) + " " + sa_net::visitorTag(v.who); }
+        // What nobody should miss, wherever the code for the internet is shown or used. The launcher has the same sentences.
+        const char *const kTheySee = TR_NOOP("Everybody who joins can see your internet address, and you see theirs.");
+        void trustRows(std::vector<Row> &r, const char *warning, const char *what)
+        {
+            r.push_back({Row::Info, warning, "", what, {}, {}, false, Row::None, "", Row::Warning});
+            r.push_back({Row::Info, what, "", what, {}, {}, false, Row::None, "", Row::Sentence});
+        }
+        void shareRows(std::vector<Row> &r) { trustRows(r, TR_NOOP("Share this only with friends you trust"), kTheySee); }
+        // once, before a game is open to friends on the internet
+        std::vector<Row> explainRows()
+        {
+            std::vector<Row> r;
+            r.push_back({Row::Heading, TR_NOOP("Friends with my code"), "", "", {}, {}});
+            trustRows(r, TR_NOOP("Play only with friends you trust"), kTheySee);
+            for (const char *line : {TR_NOOP("The address can show your town, but not your name or street."), TR_NOOP("Friends in other homes join with your code alone."),
+                                     TR_NOOP("To stop: end the game, or make a new code.")})
+                r.push_back({Row::Info, line, "", "", {}, {}});
+            const char *const help = TR_NOOP("A small server, the meeting point, helps your games find each other. It sees your internet address, not your code or your name, and you do not play through it.");
+            r.push_back({Row::Action, TR_NOOP("Continue"), "", help, [] { net::rememberExplained(), useOnline(true); }, {}});
+            r.push_back({Row::Action, TR_NOOP("Only this network"), "", TR_NOOP("Friends in your Wi-Fi or your VPN, such as Tailscale, can join. Nobody on the internet is asked anything."), [] { useOnline(false); }, {}});
+            return r;
+        }
+        void whoRow(std::vector<Row> &r)
+        {
+            if (!net::meetKnown())
+                return;
+            const bool on = net::friendsOnline();
+            const auto flip = [on](int) {
+                if (!on && !net::onlineExplained())
+                    g_view = View::Explain;
+                else
+                    useOnline(!on);
+            };
+            r.push_back({Row::Choice, TR_NOOP("Who can find this game?"), on ? TR_NOOP("Friends with my code") : TR_NOOP("Only this network"),
+                         on ? TR_NOOP("Friends anywhere join with the code. Whoever joins sees your internet address, and you see theirs.")
+                            : TR_NOOP("Your Wi-Fi, and a VPN such as Tailscale. Nobody else gets an answer. For friends in other homes choose Friends with my code."),
+                         [flip] { flip(1); }, flip});
+        }
+        void askRow(std::vector<Row> &r)
+        {
+            const bool on = net::askFirst();
+            const auto flip = [on](int) { net::setAskFirst(!on); };
+            r.push_back({Row::Choice, TR_NOOP("Ask me before somebody joins"), on ? TR_NOOP("On") : TR_NOOP("Off"),
+                         TR_NOOP("On: who comes for the first time waits until you say yes on this page. Who has been in this game before comes back without asking."), [flip] { flip(1); }, flip});
+        }
+        void blockedRow(std::vector<Row> &r)
+        {
+            if (const size_t n = net::blockedPlayers().size())
+                r.push_back({Row::Action, TR_NOOP("Blocked players"), std::to_string(n), TR_NOOP("They cannot join your games. The list stays on this device."), [] { g_view = View::Blocked; }, {}});
+        }
+        std::vector<Row> blockedRows()
+        {
+            std::vector<Row> r;
+            r.push_back({Row::Heading, TR_NOOP("Blocked players"), "", "", {}, {}});
+            for (const auto &v : net::blockedPlayers())
+                r.push_back({Row::Action, tagged2(v), TR_NOOP("Unblock"), TR_NOOP("This player can join your games again."), [v] { net::unblock(v.who); }, {}});
+            r.push_back({Row::Action, TR_NOOP("Back"), "", "", [] { g_view = View::Usual; }, {}});
+            return r;
+        }
+        // the games of modes/ and of the player's mods (game/sa_lua_modes.h): the first few on the page, the rest behind "More games"
+        constexpr size_t kModesOnPage = 3;
+        void modeRows(std::vector<Row> &r, bool all)
+        {
+            const std::vector<gtasa::lua::ModeRow> modes = gtasa::lua::modes();
+            const size_t shown = all || modes.size() <= kModesOnPage ? modes.size() : kModesOnPage;
+            for (size_t k = 0; k < shown; ++k)
+            {
+                const gtasa::lua::ModeRow &m = modes[k];
+                r.push_back({Row::Action, m.name, m.least == m.most ? tagged("{0} players", {std::to_string(m.most)}) : tagged("{0} to {1} players", {std::to_string(m.least), std::to_string(m.most)}),
+                             m.author.empty() ? m.about : tagged("{0} Made by {1}.", {m.about, m.author}), [id = m.id] { g_view = View::Usual, g_page.leaveToGame(), gtasa::lua::openModeMenu(id); }, {}});
+            }
+            if (shown < modes.size())
+                r.push_back({Row::Action, TR_NOOP("More games"), std::to_string(modes.size() - shown), TR_NOOP("All games for several players."), [] { g_view = View::Modes; }, {}});
+        }
+        std::vector<Row> allModeRows()
+        {
+            std::vector<Row> r;
+            r.push_back({Row::Heading, TR_NOOP("More games"), "", "", {}, {}});
+            modeRows(r, true);
+            r.push_back({Row::Action, TR_NOOP("Back"), "", "", [] { g_view = View::Usual; }, {}});
+            return r;
+        }
+        std::vector<Row> playerRows(const net::Status &s)
+        {
+            std::vector<Row> r;
+            const int p = g_player;
+            const uint64_t who = g_playerWho;
+            const bool host = s.phase == sa_net::Phase::Hosting;
+            r.push_back({Row::Heading, s.people[p].name + (host ? " " + sa_net::visitorTag(who) : ""), "", "", {}, {}});
+            const auto voteRow = [&] {
+                r.push_back({Row::Action, TR_NOOP("Vote to kick"), "", TR_NOOP("Asks the others, for 30 seconds. More than half must say yes, without this player. Who is kicked can come back after five minutes."),
+                             [p, name = g_playerName] { net::startVote(p, name), g_view = View::Usual; }, {}});
+            };
+            if (!host)
+            {
+                voteRow();
+                r.push_back({Row::Action, TR_NOOP("Back"), "", "", [] { g_view = View::Usual; }, {}});
+                return r;
+            }
+            r.push_back({Row::Action, TR_NOOP("Kick"), "", TR_NOOP("Out now. Can come back after a minute."), [p, who] { net::kickPlayer(p, who, false), g_view = View::Usual; }, {}});
+            r.push_back({Row::Action, TR_NOOP("Block"), "", TR_NOOP("Out for good. You can undo it under Blocked players."), [p, who] { net::kickPlayer(p, who, true), g_view = View::Usual; }, {}});
+            if (std::count_if(std::begin(s.people), std::end(s.people), [](const net::Person &w) { return w.here; }) >= 3)
+                voteRow();
+            r.push_back({Row::Action, TR_NOOP("Back"), "", "", [] { g_view = View::Usual; }, {}});
+            return r;
+        }
+        // a guest has typed a code: whose game it is, and a yes before the two games hear of each other
+        std::vector<Row> lookUpRows(const net::Status &s)
+        {
+            std::vector<Row> r;
+            if (s.meeting == sa_net::Meeting::Found)
+            {
+                r.push_back({Row::Heading, s.card.name.empty() ? std::string(TR_NOOP("Join a game")) : tagged("Game of {0}", {s.card.name}), "", "", {}, {}});
+                r.push_back({Row::Info, TR_NOOP("Players"), tagged("{0} of {1}", {std::to_string(s.card.players), std::to_string(s.card.maxPlayers)}), "", {}, {}});
+                if (s.card.locked)
+                    r.push_back({Row::Info, TR_NOOP("The host has locked the game: nobody new gets in now."), "", "", {}, {}});
+                trustRows(r, TR_NOOP("Only join people you trust"), TR_NOOP("The other players can see your internet address, and you see theirs."));
+                r.push_back({Row::Action, TR_NOOP("Join"), "", TR_NOOP("Joins this game. Your own world stays, the others appear in it."), [] { sayBelow(net::joinFound()); }, {}});
+            }
+            else
+                r.push_back({Row::Heading, TR_NOOP("Join with a code"), "", "", {}, {}});
+            r.push_back({Row::Action, TR_NOOP("Cancel"), "", TR_NOOP("Back to the page. Your friend's game hears nothing of it."), [] { net::forgetLookUp(); }, {}});
+            return r;
+        }
         void permissionRow(std::vector<Row> &r)
         {
             r.push_back({Row::Action, TR_NOOP("Open the settings"), "", TR_NOOP("Switch the game on under Privacy & Security > Local Network."),
@@ -179,6 +372,19 @@ namespace ui::mppage
         // a host: whether friends get through to this device, as far as it can tell
         void reachableRows(std::vector<Row> &r, const net::Status &s, bool friendsIn)
         {
+            if (net::friendsOnline())
+            {
+                r.push_back({Row::Info, TR_NOOP("Friends in other homes"), s.meeting == sa_net::Meeting::Open ? TR_NOOP("Can join with the code") : s.meeting == sa_net::Meeting::Asking ? TR_NOOP("One moment...") : TR_NOOP("No answer"),
+                             s.meeting == sa_net::Meeting::Open ? TR_NOOP("They type the code under Join with a code.") : TR_NOOP("The meeting point does not answer. Invites, addresses and Tailscale work without it."), {}, {}, s.meeting == sa_net::Meeting::Open,
+                             s.meeting == sa_net::Meeting::Open ? Row::Green : s.meeting == sa_net::Meeting::Asking ? Row::Grey : Row::Red});
+                if (!s.code.empty())
+                    r.push_back({Row::Action, TR_NOOP("Join code"), net::shownCode(s.code), TR_NOOP("Press to copy it. A friend types it under Join with a code, or in the launcher under Multiplayer, Join."),
+                                 [code = net::shownCode(s.code)] { toClipboard(code), sayBelow(TR_NOOP("The code is copied. Send it to your friends."), true); }, {}});
+                if (const int left = net::ownCodeLeft(); !s.code.empty() && left >= 0)
+                    r.back().note = gametext::trf("good for {0} min", {std::to_string(std::max(1, (left + 59) / 60))});
+                if (!s.code.empty())
+                    shareRows(r);
+            }
             const char *const label = TR_NOOP("Can friends reach you?");
             const auto windows = [&r] {
                 r.push_back({Row::Action, TR_NOOP("Open Windows' firewall page"), "", TR_NOOP("Find this game in the list there and tick it for private and public networks. The game changes nothing itself."),
@@ -189,6 +395,8 @@ namespace ui::mppage
                 r.push_back({Row::Info, label, TR_NOOP("No, the game is not allowed"), TR_NOOP("This device does not let the game use the local network, so friends at home get no answer."), {}, {}});
                 return permissionRow(r);
             }
+            if (!net::friendsOnline() && s.keptOut)
+                r.push_back({Row::Info, TR_NOOP("From the internet"), TR_NOOP("Kept out"), TR_NOOP("Somebody outside your network has asked and got no answer. If that is a friend, choose Friends with my code."), {}, {}});
             if (friendsIn || s.asked)
                 return r.push_back({Row::Info, label, TR_NOOP("Yes"), TR_NOOP("Another device has got through to your game."), {}, {}, true});
             if (s.online == sa_net::Online::No)
@@ -232,6 +440,8 @@ namespace ui::mppage
                              {}, g.sameVersion && !full});
             }
             r.push_back({Row::Action, TR_NOOP("Paste invite"), "", TR_NOOP("Copy the host's message first. This reads the address and the code out of it and joins."), pasteInvite, {}});
+            if (net::meetKnown())
+                r.push_back({Row::Action, TR_NOOP("Join with a code"), "", TR_NOOP("For a friend in another home who plays with Friends with my code: the twelve letters are enough."), askCode, {}});
             r.push_back({Row::Action, TR_NOOP("Join by address"), "", TR_NOOP("For a game that is not found by itself: type the address the host sees on this page."), [] { askJoin("", true); }, {}});
             checkRows(r);
             (void)s;
@@ -258,15 +468,56 @@ namespace ui::mppage
             const auto players = [n](int d) { settings::setState({{"net.players", std::to_string(2 + (n - 2 + d + kChoices) % kChoices)}}); };
             r.push_back({Row::Choice, TR_NOOP("Players"), std::to_string(n), TR_NOOP("How many can play, you included. Four is the usual choice. 5 to 8 ask more of the host: a fast line and a strong device."), [players] { players(1); }, players});
             const std::string code = savedCode();
-            const auto flip = [code](int) { settings::setState({{"net.code", code.empty() ? sa_net::freshCode() : std::string("off")}}); };
+            const auto flip = [code](int) { code.empty() || net::friendsOnline() ? void(net::makeOwnCode()) : settings::setState({{"net.code", "off"}}); };
             r.push_back({Row::Choice, TR_NOOP("Join code"), code.empty() ? std::string(TR_NOOP("Off")) : net::shownCode(code),
                          TR_NOOP("Only who has the code can join, and nobody else can read along. Off: everybody in your network can join. Off and on makes a new code."), [flip] { flip(1); }, flip});
+            if (net::friendsOnline())
+                r.back().note = gametext::trs(TR_NOOP("A new code is made each hour."));
+            if (net::friendsOnline())
+                shareRows(r);
+            whoRow(r);
+            askRow(r);
             ruleRows(r);
-            r.push_back({Row::Action, TR_NOOP("Start the game for others"), "", TR_NOOP("You keep playing as always. Others can join while your game runs."),
+            blockedRow(r);
+            r.push_back({Row::Action, TR_NOOP("Start the game for others"), !net::meetKnown() ? "" : net::friendsOnline() ? TR_NOOP("Friends with my code") : TR_NOOP("Only this network"), TR_NOOP("You keep playing as always. Others can join while your game runs."),
                          [n, code] { sayBelow(net::hostGame(n, code)); }, {}});
+        }
+        // a vote to kick that runs: everybody but the one it is about answers here
+        void voteRows(std::vector<Row> &r, const net::Status &s)
+        {
+            if (!s.voteNote.empty())
+                r.push_back({Row::Info, s.voteNote, "", "", {}, {}, false, Row::None, "", Row::Sentence});
+            if (!s.vote.id)
+                return;
+            r.push_back({Row::Heading, TR_NOOP("Vote to kick"), "", "", {}, {}});
+            const std::string left = tagged("{0} seconds", {std::to_string(s.voteLeft)});
+            if (s.vote.target == s.id)
+            {
+                r.push_back({Row::Info, TR_NOOP("The others vote whether to kick you"), left, TR_NOOP("You have no vote in this one."), {}, {}});
+                return;
+            }
+            r.push_back({Row::Info, tagged("{0} wants to kick {1}.", {s.vote.byName, s.vote.targetName}), left, TR_NOOP("More than half must say yes. No answer is a no."), {}, {}});
+            if (s.vote.said)
+                r.push_back({Row::Info, TR_NOOP("You have voted"), "", TR_NOOP("More than half must say yes. No answer is a no."), {}, {}});
+            else
+                for (const bool yes : {true, false})
+                    r.push_back({Row::Action, tagged(yes ? "Yes, kick {0}" : "No, {0} stays", {s.vote.targetName}), "", TR_NOOP("Who is kicked by a vote can come back after five minutes."), [id = s.vote.id, yes] { net::sayVote(id, yes); }, {}});
         }
         void sessionRows(std::vector<Row> &r, const net::Status &s)
         {
+            voteRows(r, s);
+            if (s.asking.size() != g_asking)
+                g_asking = s.asking.size(), g_askedAt = ImGui::GetTime();
+            if (!s.asking.empty())
+                r.push_back({Row::Heading, TR_NOOP("Somebody wants to join"), "", "", {}, {}});
+            for (const auto &v : s.asking)
+            {
+                r.push_back({Row::Action, tagged("Let {0} in", {tagged2(v)}), "", TR_NOOP("You and this player see each other's network address. Is it really your friend? The four signs behind the name stay the same for one player."), [v] { if (ImGui::GetTime() - g_askedAt > 0.8) net::answerVisitor(v.who, true); }, {}}); // not with a press that was meant for something else
+                r.push_back({Row::Action, tagged("Not {0}", {tagged2(v)}), "", TR_NOOP("This player reads that you said no, and can ask again in two minutes."), [v] { net::answerVisitor(v.who, false); }, {}});
+            }
+            if (const std::string code = settings::state("net.joincode"); s.phase == sa_net::Phase::Joining && s.reach.what != sa_net::Reach::Asking && s.meeting == sa_net::Meeting::Off &&
+                                                                          net::meetKnown() && sa_net::cleanCode(code).size() == sa_net::kOpenCodeLetters)
+                r.push_back({Row::Action, TR_NOOP("Try over the internet"), "", TR_NOOP("Looks for the game with the code alone. You see whose game it is before you join."), [code] { net::leaveGame(), lookUp(code); }, {}});
             if (s.phase == sa_net::Phase::Joining && s.reach.what != sa_net::Reach::Asking && !sa_net::reachTips(s.reach).empty())
                 r.push_back({Row::Heading, TR_NOOP("What to check"), "", "", {}, {}}), tipRows(r, s.reach);
             if (!s.lost) // nobody is there
@@ -278,15 +529,40 @@ namespace ui::mppage
                 if (!w.here)
                     continue;
                 others += p != s.id;
+                const bool mine = s.phase == sa_net::Phase::Hosting && w.who != 0; // a guest of this host
                 const std::string where = p == s.id     ? std::string(TR_NOOP("You"))
                                           : w.riding    ? std::string(TR_NOOP("In your car"))
                                           : w.away >= 0 ? tagged("{0} m away", {std::to_string(static_cast<int>(w.away + 0.5f))})
                                                         : std::string(TR_NOOP("Not in the streets"));
-                r.push_back({Row::Info, w.name, where, TR_NOOP("The radar and the map show the others. Next to a friend's car, the button that enters cars takes you along."), {}, {}, p == s.id});
+                // how the connection is, in a colour and in words
+                const auto lined = [&](Row row) {
+                    const char *const word = w.line == net::Person::Good ? TR_NOOP("good connection") : w.line == net::Person::Slow ? TR_NOOP("slow connection") : w.line == net::Person::Silent ? TR_NOOP("no answer") : "";
+                    row.dot = w.line == net::Person::Good ? Row::Green : w.line == net::Person::Slow ? Row::Yellow : w.line == net::Person::Silent ? Row::Red : Row::None;
+                    if (*word)
+                        row.note = gametext::trs(where) + ", " + (w.ping >= 0 ? std::to_string(w.ping) + " ms, " : "") + gametext::trs(word), row.value = row.value == where ? "" : row.value;
+                    r.push_back(std::move(row));
+                };
+                if (mine)
+                {
+                    lined({Row::Action, w.name + " " + sa_net::visitorTag(w.who), TR_NOOP("Kick, block"), TR_NOOP("Press to kick or block. The four signs behind the name tell two players with the same name apart."),
+                           [p, who = w.who, name = w.name] { g_player = p, g_playerWho = who, g_playerName = name, g_view = View::Player; }, {}});
+                    continue;
+                }
+                if (p != s.id && p != 0 && s.phase == sa_net::Phase::Joined) // the host cannot be voted out
+                {
+                    lined({Row::Action, w.name, TR_NOOP("Vote to kick"), TR_NOOP("Press to ask the others whether this player should leave. The host cannot be voted out."),
+                           [p, name = w.name] { g_player = p, g_playerWho = 0, g_playerName = name, g_view = View::Player; }, {}});
+                    continue;
+                }
+                lined({Row::Info, w.name, where, TR_NOOP("The radar and the map show the others. Next to a friend's car, the button that enters cars takes you along."), {}, {}, p == s.id});
             }
             if (gtasa::lua::racesHere())
                 r.push_back({Row::Action, TR_NOOP("Race each other"), "", TR_NOOP("Opens the race menu: ready-made tracks, your map marker, or a track of your own. The others get an invitation."),
                              [] { g_page.leaveToGame(), gtasa::lua::openRaceMenu(); }, {}});
+            if (gtasa::lua::fightsHere())
+                r.push_back({Row::Action, TR_NOOP("Fight each other"), "", TR_NOOP("Opens the fight menu: how many kills, which weapons, which place. The others get an invitation. Weapons, money and place are as before afterwards."),
+                             [] { g_page.leaveToGame(), gtasa::lua::openFightMenu(); }, {}});
+            modeRows(r, false);
             if (s.phase == sa_net::Phase::Hosting)
             {
                 r.push_back({Row::Heading, TR_NOOP("How others join"), "", "", {}, {}});
@@ -302,7 +578,21 @@ namespace ui::mppage
                                  s.addresses.size() > 1 ? TR_NOOP("This device is in more than one network. Friends need the address of the one they are in too, such as your hotspot.") : help, {}, {}});
                 for (const std::string &a : s.vpnAddresses)
                     r.push_back({Row::Info, TR_NOOP("In your VPN"), a, TR_NOOP("For friends in the same VPN, such as Tailscale. They type it under Join by address: games in a VPN are not found by themselves."), {}, {}});
-                r.push_back({Row::Info, TR_NOOP("Join code"), s.code.empty() ? std::string(TR_NOOP("Off")) : net::shownCode(s.code), TR_NOOP("Tell it to the people you play with."), {}, {}});
+                if (!net::friendsOnline() || s.code.empty()) // else it stands first
+                    r.push_back({Row::Info, TR_NOOP("Join code"), s.code.empty() ? std::string(TR_NOOP("Off")) : net::shownCode(s.code), TR_NOOP("Tell it to the people you play with."), {}, {}});
+                r.push_back({Row::Heading, TR_NOOP("Who may join"), "", "", {}, {}});
+                whoRow(r);
+                const auto lock = [on = s.locked](int) { net::lockGame(!on); };
+                r.push_back({Row::Choice, TR_NOOP("Lock the game"), s.locked ? TR_NOOP("On") : TR_NOOP("Off"), TR_NOOP("On: nobody new gets in. Who has been in this game can come back."), [lock] { lock(1); }, lock});
+                askRow(r);
+                if (!s.code.empty())
+                    r.push_back({Row::Action, TR_NOOP("New code"), "", TR_NOOP("The old code opens nothing any more. Who is in stays. Send the new one to your friends."),
+                                 [] {
+                                     const std::string why = net::newCode(net::makeOwnCode());
+                                     sayBelow(why.empty() ? TR_NOOP("The code is a new one now.") : why, why.empty());
+                                 },
+                                 {}});
+                blockedRow(r);
             }
             if (s.phase == sa_net::Phase::Hosting)
                 r.push_back({Row::Heading, TR_NOOP("Rules"), "", "", {}, {}}), ruleRows(r);
@@ -324,8 +614,27 @@ namespace ui::mppage
                          },
                          {}});
         }
+        // a search for a code is on, also one the launcher began
+        bool lookedUp(const net::Status &s)
+        {
+            if (s.phase == sa_net::Phase::Hosting || s.phase == sa_net::Phase::Joining || s.phase == sa_net::Phase::Joined)
+                return false;
+            return s.meeting == sa_net::Meeting::Asking || s.meeting == sa_net::Meeting::Found || s.meeting == sa_net::Meeting::NoGame || s.meeting == sa_net::Meeting::Silent ||
+                   s.meeting == sa_net::Meeting::OtherVersion;
+        }
         std::vector<Row> rowsOf(const net::Status &s)
         {
+            if (g_view == View::Player && ((s.phase != sa_net::Phase::Hosting && s.phase != sa_net::Phase::Joined) || !s.people[g_player].here || s.people[g_player].who != g_playerWho ||
+                                             (!g_playerWho && s.people[g_player].name != g_playerName))) // gone meanwhile
+                g_view = View::Usual;
+            if (g_view == View::Blocked && net::blockedPlayers().empty())
+                g_view = View::Usual;
+            if (g_view == View::Modes && s.phase != sa_net::Phase::Hosting && s.phase != sa_net::Phase::Joined)
+                g_view = View::Usual;
+            if (g_view != View::Usual)
+                return g_view == View::Explain ? explainRows() : g_view == View::Modes ? allModeRows() : g_view == View::Blocked ? blockedRows() : playerRows(s);
+            if (lookedUp(s))
+                return lookUpRows(s);
             std::vector<Row> r;
             const bool in = s.phase == sa_net::Phase::Hosting || s.phase == sa_net::Phase::Joined || s.phase == sa_net::Phase::Joining;
             if (in)
@@ -345,15 +654,27 @@ namespace ui::mppage
             for (const net::Person &p : s.people)
                 n += p.here;
             col = P.green;
+            if (g_view == View::Explain || (lookedUp(s) && s.meeting == sa_net::Meeting::Found))
+                return col = P.text, gametext::trs(g_view == View::Explain ? TR_NOOP("Please read this once.") : TR_NOOP("Do you want to join this game?"));
+            if (lookedUp(s))
+                return col = P.text, gametext::trs(meetingLine(s.meeting) ? meetingLine(s.meeting) : TR_NOOP("Looking for the game..."));
+            if (!s.asking.empty())
+                return gametext::trf("{0} wants to join. Say yes or no below.", {tagged2(s.asking[0])});
             switch (s.phase)
             {
             case sa_net::Phase::Hosting: return gametext::trf("Your game is open. {0} of {1} players. No missions while you play together.", {std::to_string(n), std::to_string(s.maxPlayers)});
             case sa_net::Phase::Joined: return gametext::trf("You are in. {0} ms. No missions while you play together.", {std::to_string(static_cast<int>(std::max(0.0, s.ping) + 0.5))});
             case sa_net::Phase::Joining:
+                if (s.waitsForYes)
+                    return col = P.text, net::waitingLine(s.hostName);
+                if (const char *const line = meetingLine(s.meeting))
+                    return col = P.text, gametext::trs(line);
                 if (s.reach.what != sa_net::Reach::Asking)
                     return col = P.text, gametext::trs(reachText(s.reach)) + " " + gametext::trs("It keeps trying.");
                 return col = P.text, s.lost ? gametext::trs("Connection lost, looking for the host...") : gametext::trs("Joining...");
             case sa_net::Phase::Ended:
+                if (s.meeting == sa_net::Meeting::NoWay)
+                    return col = P.red, gametext::trs(meetingLine(s.meeting));
                 if (!s.why.empty())
                     return col = P.red, gametext::trs(s.why);
                 break;
@@ -372,6 +693,8 @@ namespace ui::mppage
     void install()
     {
         g_page.install([](const std::string &verb, const std::string &rest, const ps2control::Reply &reply) {
+            if (verb == "explained") // tests
+                return net::rememberExplained(), reply("ok"), true;
             if (verb != "clip") // the hidden run's own clipboard: set it, or read it
                 return false;
             std::string line = testClipboard(rest);
@@ -385,11 +708,14 @@ namespace ui::mppage
     {
         g_page.draw([](bool opened) {
             if (opened)
-                g_leaveUntil = 0.0;
+                g_leaveUntil = 0.0, g_view = View::Usual, g_asking = 0;
             const net::Status s = net::status();
             rowpage::Content c;
             c.head = headLine(s, c.headColour);
             c.rows = rowsOf(s);
+            c.question = g_view != View::Usual || lookedUp(s);
+            if (c.question)
+                c.back = [] { g_view != View::Usual ? void(g_view = View::Usual) : net::forgetLookUp(); };
             c.state = "phase=" + std::to_string(static_cast<int>(s.phase)) + " ";
             return c;
         });

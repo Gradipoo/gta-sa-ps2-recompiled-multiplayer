@@ -1,5 +1,5 @@
 // [sa] An overlay screen made of rows: a title, one or two lines that say how things are, a list (headings, plain lines, buttons,
-// choices), and the help of the picked row at the bottom (the Multiplayer and the Saves page). Esc, B / Circle and Start close it, the
+// choices), and the help of the picked row at the bottom (the Multiplayer and the Saves page). Esc, Backspace, B / Circle and Start close it, the
 // header's X too. Arrows, pad and touch work the rows as in F2. Control channel, for hidden runs: `<command> open|close|state|sel N|go|
 // left|right|places` (state lists the rows; places: where a finger finds the ones that can be seen, 0..1 of the window).
 #pragma once
@@ -23,6 +23,9 @@ namespace ui::rowpage
         std::function<void()> go;       // Enter, a tap
         std::function<void(int)> turn; // left / right
         bool good = false;              // the value in green
+        enum Dot { None, Green, Yellow, Red, Grey } dot = None; // a connection's state, in front of the label; the words say it too
+        std::string note;               // dim, behind the label, in the player's language
+        enum Tone { Usual, Warning, Sentence } tone = Usual; // an Info that has to be read: bright orange, or plain text; as small as its line needs
     };
     struct Content
     {
@@ -30,6 +33,8 @@ namespace ui::rowpage
         std::string head;      // under the title, in the player's language
         ImU32 headColour = 0;
         std::string state; // first words of the `state` answer, for the checks
+        bool question = false; // rows in the place of the usual ones: it opens with the last one selected, which changes nothing (Back, Cancel)
+        std::function<void()> back; // one step back inside the page (Backspace, B, Esc); none: those close it
     };
     // a word the page's own command answers (verb, the rest, reply): true when it did
     using Extra = std::function<bool(const std::string &, const std::string &, const std::function<void(const std::string &)> &)>;
@@ -54,7 +59,7 @@ namespace ui::rowpage
         const char *m_name, *m_command, *m_title;
         std::atomic<bool> m_open{false};
         bool m_fromMenu = false, m_wasOpen = false, m_noticeGood = false;
-        std::string m_backTab, m_notice;
+        std::string m_backTab, m_notice, m_selLabel;
         int m_sel = 0;
         float m_off = 0.0f;
         touchmenu::Gesture m_gesture;

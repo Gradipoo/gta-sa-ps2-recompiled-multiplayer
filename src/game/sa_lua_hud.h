@@ -17,4 +17,7 @@ namespace gtasa::luahud
     float topRowEnd();
     // Whether a place of the HUD lies under one of the touch controls.
     bool underControls(float x, float y, float w, float h, int anchor);
+    // Main thread, pixels: where something of ours `h` high can stand between x0 and x1, from y0 down, without covering a box a script drew
+    // (the score list of a race or a fight).
+    float belowScriptBoxes(float x0, float x1, float y0, float h);
 }

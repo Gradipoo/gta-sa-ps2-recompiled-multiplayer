@@ -4,6 +4,9 @@
 #include "platform/second_screen.h" // [sa] a two-screen handheld's other display
 #include "util/clock.h" // sa_clock: the one steady clock
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
+#if !defined(_WIN32) && !defined(__APPLE__)
+#include "util/exe_path.h"
+#endif
 #include "platform/ui_font.h"
 #include "platform/pad_assign.h" // [sa] PADASSIGN: which controller plays which player
 #include "platform/wheel_decode.h" // [sa] wheel events -> notches (Shift + wheel on macOS, touchpad swipes)
@@ -96,6 +99,7 @@ namespace platform
         int g_headlessW = 640, g_headlessH = 448; // [stories] its size (windowSize)
         uint64_t g_nextFrameNs = 0;
         std::atomic<uint64_t> g_framePeriodNs{1000000000ull / 60u}; // setFrameRate
+        std::atomic<bool> g_frameGrid{false};                       // setFrameRate: keepGrid
 
         std::array<std::atomic<bool>, KEY_COUNT> g_keys{};
         std::array<bool, KEY_COUNT> g_keysPrev{}; // main thread
@@ -1317,12 +1321,7 @@ namespace platform
                 exe = buf;
         }
 #else
-        {
-            char buf[4096];
-            const ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
-            if (n > 0)
-                exe.assign(buf, static_cast<size_t>(n));
-        }
+        exe = sa_util::selfExePath();
 #endif
         if (exe.empty())
             return false;
@@ -2075,8 +2074,9 @@ namespace platform
             ImGui::Render();
     }
 
-    void setFrameRate(double hz)
+    void setFrameRate(double hz, bool keepGrid)
     {
+        g_frameGrid.store(keepGrid, std::memory_order_relaxed);
         g_framePeriodNs.store(static_cast<uint64_t>(1e9 / std::clamp(hz, 24.0, 1000.0)), std::memory_order_relaxed);
     }
 
@@ -2156,9 +2156,13 @@ namespace platform
         g_nextFrameNs = g_nextFrameNs ? g_nextFrameNs + kPeriodNs : now + kPeriodNs;
         g_leadRan = false;
         g_slept = false;
+        const bool grid = g_frameGrid.load(std::memory_order_relaxed);
+        if (grid && g_nextFrameNs < now && now - g_nextFrameNs < kPeriodNs)
+            g_nextFrameNs += kPeriodNs; // less than two periods of work: the next one on the grid
         if (g_nextFrameNs < now)
         {
-            g_nextFrameNs = now; // fell behind: don't try to catch up
+            // fell behind: don't try to catch up
+            g_nextFrameNs = grid ? now - (now - g_nextFrameNs) % kPeriodNs : now;
             return;
         }
         g_slept = true;

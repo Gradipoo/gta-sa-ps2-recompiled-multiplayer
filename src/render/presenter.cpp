@@ -76,6 +76,7 @@ namespace present
         int g_backendSetting = -1; // rhi::Backend; -1: the default
         int g_frameGenSetting = 0; // [sa] P3: setDlssFrameGen (0 off, 2..4)
         uint32_t g_reflexLimitUs = 0; // [sa] P3: setReflexFrameLimitUs, given to the device when it is made
+        void (*g_uiBetween)(bool) = nullptr; // [sa] setUiBetweenPictures
         std::unique_ptr<rhi::Texture> g_fgHudless, g_fgUi; // [sa] P3: DLSS-G's HUD-less picture and UI, the back buffer's size
         int g_gpuSetting = 0;      // an rhi::Gpu id (0: the fastest card)
         int g_reflexSetting = 0;   // [sa] setReflexMode: 0 Off, 1 On, 2 On + Boost
@@ -370,7 +371,11 @@ namespace present
                 render::upscale::drawHud(*g_device, up, upX, upY, w, h);
             else
                 render::upscale::drawHud(*g_device, plain, plainX, plainY, w, h);
+            if (g_uiBetween)
+                g_uiBetween(true);
             uiRender(ImGui::GetDrawData());
+            if (g_uiBetween)
+                g_uiBetween(false);
             g_device->endPass();
             fi.color = hudlessShown;
             fi.hud = g_fgUi.get();
@@ -378,6 +383,8 @@ namespace present
             g_device->frameGenInputs(&fi);
         }
     }
+
+    void setUiBetweenPictures(void (*move)(bool between)) { g_uiBetween = move; }
 
     void setBackend(int backend) { g_backendSetting = backend; }
 

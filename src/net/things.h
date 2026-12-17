@@ -10,6 +10,8 @@
 #include "net/protocol.h"
 
 #include <algorithm>
+#include <utility>
+#include <vector>
 
 namespace sa_net::things
 {
@@ -84,6 +86,48 @@ namespace sa_net::things
         }
         return say == Say::Thrown ? isThrown(t.what) : say == Say::Boom ? t.what <= kLastKind : true;
     }
+
+    // The numbers of a push between two cars (src/game/sa_net_touch.cpp). That they are finite is not enough: two huge ones times a speed are
+    // infinity, and the car's speed would be no number.
+    inline bool fairPush(const float *v, size_t n)
+    {
+        return std::all_of(v, v + n, [](float f) { return inRange(f, -1000.0f, 1000.0f); });
+    }
+
+    // The models asked for to show the others with. The game keeps such a model in memory until it is told that it is no longer needed. Who asked
+    // may want another one before it is there, and a changed game can make that happen with every model of the disc: the memory was full then
+    // and the game stood still. So each is written down, and given back when nobody has asked for it for a while.
+    class ModelsWanted
+    {
+    public:
+        static constexpr size_t kMost = 32;
+        static constexpr int kKeepFrames = 240;
+        bool want(int model) // false: too many are on their way
+        {
+            const auto it = std::find_if(m_all.begin(), m_all.end(), [model](const auto &w) { return w.first == model; });
+            if (it == m_all.end() && m_all.size() >= kMost)
+                return false;
+            return it == m_all.end() ? (void)m_all.emplace_back(model, 0) : (void)(it->second = 0), true;
+        }
+        void done(int model)
+        {
+            m_all.erase(std::remove_if(m_all.begin(), m_all.end(), [model](const auto &w) { return w.first == model; }), m_all.end());
+        }
+        // once a frame; giveBack(model): false: not now, ask again
+        template <class Fn>
+        void frame(Fn giveBack)
+        {
+            m_all.erase(std::remove_if(m_all.begin(), m_all.end(), [&giveBack](auto &w) { return ++w.second > kKeepFrames && giveBack(w.first); }), m_all.end());
+        }
+        size_t size() const { return m_all.size(); }
+        bool has(int model) const
+        {
+            return std::any_of(m_all.begin(), m_all.end(), [model](const auto &w) { return w.first == model; });
+        }
+
+    private:
+        std::vector<std::pair<int, int>> m_all; // the model, frames since it was asked for
+    };
 
     struct Budget // things a second: a changed game must not flood this one
     {

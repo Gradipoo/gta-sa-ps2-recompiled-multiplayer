@@ -57,6 +57,8 @@ def shotsArguments(doc, port):
     """a check's arguments with --shots FOLDER (made here), and its list of results"""
     ap = gamectl.hidden_parser(doc, port, keep=True, save="outside")
     ap.add_argument("--shots", help="a folder for pictures")
+    ap.add_argument("--phone", action="store_true", help="the size and the layout of a phone")
+    ap.add_argument("--real", action="store_true", help="net_meet_live_check.py: the real meeting point")
     a = ap.parse_args()
     a.shots = a.shots and os.path.abspath(a.shots)
     if a.shots:

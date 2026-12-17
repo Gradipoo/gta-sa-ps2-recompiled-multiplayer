@@ -68,7 +68,6 @@ Add the language	Tambahkan bahasa
 Add your Apple ID in Xcode > Settings > Accounts, then check again.	Tambahkan Apple ID-mu di Xcode > Settings > Accounts, lalu periksa lagi.
 Add your Apple ID in Xcode. With a free one, the app stops after 7 days.	Tambahkan Apple ID-mu di Xcode. Dengan yang gratis, aplikasi berhenti setelah 7 hari.
 Add your own .gxt translation to a spare slot. Pick the slot that has your accents.	Tambahkan terjemahan .gxt milikmu ke slot kosong. Pilih slot yang memuat aksen bahasamu.
-Address and code are complete.	Alamat dan kode sudah lengkap.
 Address {0}, but no code. That works only if your friend plays without one.	Alamat {0}, tetapi tanpa kode. Itu hanya berhasil jika temanmu bermain tanpa kode.
 Adds a frame between two game frames. Needs macOS 26; best at 45 FPS or more.	Menambah satu frame di antara dua frame game. Perlu macOS 26; terbaik pada 45 FPS atau lebih.
 After the install	Setelah instalasi
@@ -251,7 +250,6 @@ Choose a text file...	Pilih file teks...
 Choose another	Pilih yang lain
 Choose another Lossless.dll...	Pilih Lossless.dll lain...
 Choose another folder for the build.	Pilih folder lain untuk build.
-Choose how many play	Pilih berapa yang bermain
 With 5 or more, host on a computer with a fast line: your game sends everything to everybody.	Dengan 5 orang atau lebih, jadilah host di komputer dengan koneksi cepat: game-mu mengirim semuanya ke semua orang.
 Choose one of the four slots.	Pilih salah satu dari empat slot.
 Choose the .sapack file the launcher made on your computer.	Pilih file .sapack yang dibuat launcher di komputermu.
@@ -451,7 +449,6 @@ Edit {0}	Ubah {0}
 Edited by you	Diubah olehmu
 Empty: the mod's own name	Kosong: nama mod itu sendiri
 Enable all	Aktifkan semua
-Everybody needs the same version of the game.	Semua orang perlu versi game yang sama.
 Everything else	Selebihnya
 Everything is ready	Semua sudah siap
 Experimental. PC plugins (.asi, .dll) don't run.	Eksperimental. Plugin PC (.asi, .dll) tidak bisa dijalankan.
@@ -503,7 +500,6 @@ Free some space and try again.	Kosongkan ruang dan coba lagi.
 Free some space on the computer or phone, then try again.	Kosongkan ruang di komputer atau ponsel, lalu coba lagi.
 Free space	Ruang kosong
 Free tools that build the game from your disc.	Alat gratis yang membuat game dari cakrammu.
-Friends can join as soon as your save is loaded.	Teman bisa bergabung begitu save-mu dimuat.
 From the readme: {0}	Dari readme: {0}
 From your languages folder	Dari folder bahasamu
 GPU driver	Driver GPU
@@ -549,7 +545,6 @@ Hide	Sembunyikan
 Hide details	Sembunyikan detail
 Hide the readme	Sembunyikan readme
 Home folder	Folder pribadi
-Host	Jadi host
 How a smaller picture is scaled up.	Cara gambar yang lebih kecil diperbesar.
 How a smaller picture is scaled up. MetalFX temporal is sharpest.	Cara gambar yang lebih kecil diperbesar. MetalFX temporal paling tajam.
 How it works	Cara kerjanya
@@ -651,7 +646,6 @@ Its mods move to the mods-removed folder. Delete that folder to free the space.	
 Its name, e.g. Português (empty: the slot's name)	Namanya, mis. Português (kosong: nama slot)
 Java 17 (Eclipse Temurin JDK)	Java 17 (Eclipse Temurin JDK)
 Java, the Android SDK and NDK are installed	Java, Android SDK, dan NDK sudah terinstal
-Join	Gabung
 Joining the pieces into your game pack.	Menggabungkan bagian-bagian menjadi paket gamemu.
 KEYS	TOMBOL
 Keep	Pertahankan
@@ -680,7 +674,6 @@ Libraries	Pustaka
 Light	Terang
 Listing backups	Memuat daftar cadangan
 Load order	Urutan muat
-Load your save	Muat save-mu
 Loaded {0}. Your old settings are backed up.	{0} dimuat. Pengaturan lamamu sudah dicadangkan.
 Loading...	Memuat...
 Loads later: it wins over the mods before it	Dimuat belakangan: menang atas mod sebelumnya
@@ -954,7 +947,6 @@ Or a new category	Atau kategori baru
 Or click to choose it, or copy it from a DVD.	Atau klik untuk memilihnya, atau salin dari DVD.
 Or click to choose it.	Atau klik untuk memilihnya.
 Or drop it on this window.	Atau jatuhkan ke jendela ini.
-Or type the address and the code.	Atau ketik alamat dan kodenya.
 Other	Lainnya
 Over the internet: the same VPN for all, such as Tailscale.	Lewat internet: VPN yang sama untuk semua, seperti Tailscale.
 Overview	Ringkasan
@@ -972,7 +964,6 @@ Packages the build needs are missing	Paket yang dibutuhkan build tidak ada
 Parts that are off	Bagian yang mati
 Parts to look at	Bagian yang perlu dilihat
 Password	Kata sandi
-Paste invite	Tempel undangan
 Path copied	Path disalin
 Paused: the phone is hot. It goes on by itself once it cools.	Dijeda: ponsel panas. Akan lanjut sendiri setelah dingin.
 Peds / Skins	Ped / Skin
@@ -1130,7 +1121,6 @@ Scripts / CLEO	Skrip / CLEO
 Search again	Cari lagi
 Search mods	Cari mod
 See Settings > Device.	Lihat Pengaturan > Perangkat.
-Send your friends the invite	Kirim undangan ke temanmu
 Set up the Android tools	Siapkan alat Android
 Set up the Android tools (about {0} MB)	Siapkan alat Android (sekitar {0} MB)
 Set up the Android tools and accept the licences.	Siapkan alat Android dan setujui lisensinya.
@@ -1183,7 +1173,6 @@ Something went wrong	Terjadi kesalahan
 Source folder	Folder sumber
 Source libraries	Pustaka sumber
 Standard	Standar
-Start	Mulai
 Start again	Mulai lagi
 Start and host	Mulai sebagai host
 Start and join	Mulai dan gabung
@@ -1192,10 +1181,8 @@ Start the game	Mulai game
 Start without mods	Mulai tanpa mod
 Free roam	Jelajah bebas
 My story save	Save-ku
-Friends can join a few seconds later.	Teman bisa bergabung beberapa detik kemudian.
 You play in your own save. Missions wait until you leave the others.	Kamu bermain di save-mu sendiri. Misi menunggu sampai kamu meninggalkan yang lain.
 Straight into San Andreas with the whole map open. No save needed, no missions. It has its own saves.	Langsung ke San Andreas dengan seluruh peta terbuka. Tanpa save, tanpa misi. Punya save sendiri.
-Start, then load your save	Mulai, lalu muat save-mu
 Started. If it doesn't open, trust your Apple ID in Settings > General > VPN & Device Management.	Dimulai. Jika tidak terbuka, percayai Apple ID-mu di Settings > General > VPN & Device Management.
 Starting	Memulai
 Starting...	Memulai...
@@ -1494,7 +1481,6 @@ Unplug the phone, plug it in again and retry.	Cabut ponsel, colokkan lagi, dan c
 Unplug the phone, unlock it and plug it in again.	Cabut ponsel, buka kuncinya, dan colokkan lagi.
 Unzip it here and keep the folder it makes.	Ekstrak di sini dan simpan folder yang dihasilkan.
 Unzip it here. Then download https://github.com/bylaws/linkernsbypass/archive/aa3975893d83ef1bc84c321ec60c65fbf1287887.zip and put its contents in lib/linkernsbypass inside the new folder.	Ekstrak di sini. Lalu unduh https://github.com/bylaws/linkernsbypass/archive/aa3975893d83ef1bc84c321ec60c65fbf1287887.zip dan taruh isinya di lib/linkernsbypass di dalam folder baru.
-Up to 8 people. Your game is the host: when you close it, the session ends.	Hingga 8 orang. Game-mu adalah host: saat kamu menutupnya, sesi berakhir.
 Update	Perbarui
 Update Visual Studio	Perbarui Visual Studio
 Update available: {0}	Pembaruan tersedia: {0}
@@ -1584,7 +1570,6 @@ You choose it in the app, on the device	Kamu memilihnya di aplikasi, di perangka
 You have changes in this git folder. Commit them or update with git yourself.	Ada perubahan di folder git ini. Commit atau perbarui sendiri dengan git.
 You have {0}. Updating rebuilds the launcher. Your disc, saves, mods and settings stay.	Kamu punya {0}. Pembaruan membangun ulang launcher. Disc, simpanan, mod, dan pengaturanmu tetap ada.
 You haven't accepted Xcode's licence yet	Kamu belum menyetujui lisensi Xcode
-You join your friend automatically.	Kamu bergabung dengan temanmu secara otomatis.
 You may need to trust your certificate on the device. The last step shows how.	Kamu mungkin perlu memercayai sertifikatmu di perangkat. Langkah terakhir menunjukkan caranya.
 You need a Mac with Xcode to build for iOS	Kamu butuh Mac dengan Xcode untuk build iOS
 You need the .iso	Kamu butuh .iso
@@ -1855,8 +1840,6 @@ Ask your friend for the join code. It is in the invite too.	Minta kode gabung da
 Looking for games in your network...	Mencari game di jaringanmu...
 None yet. The host's game has to be running, in the same Wi-Fi. Guest Wi-Fi and firewalls can hide it.	Belum ada. Game host harus berjalan, di Wi-Fi yang sama. Wi-Fi tamu dan firewall bisa menyembunyikannya.
 Windows, Mac and iPhone ask the host once whether to allow the game. It needs a yes.	Windows, Mac, dan iPhone bertanya sekali kepada host apakah game diizinkan. Jawabannya harus ya.
-Choose a game, or paste the invite	Pilih game, atau tempel undangan
-With a VPN or from another network: paste your friend's invite.	Dengan VPN atau dari jaringan lain: tempel undangan temanmu.
 Build now	Build sekarang
 Build the game once more?	Build game sekali lagi?
 Has to be made once more	Perlu dibuat sekali lagi
@@ -1875,3 +1858,80 @@ QUICK SAVES AND AUTOSAVES	SIMPANAN CEPAT DAN OTOMATIS
 Autosave	Simpan otomatis
 Before a mission	Sebelum misi
 Quick save	Simpan cepat
+Copy the code	Salin kode
+Code copied. Send it to your friends.	Kode disalin. Kirim ke temanmu.
+Not complete yet. Twelve letters, or an address like 192.168.1.20 with the code after it.	Belum lengkap. Dua belas huruf, atau alamat seperti 192.168.1.20 diikuti kode.
+Some networks do not allow a direct connection. The game says so then, and Tailscale helps.	Beberapa jaringan tidak mengizinkan sambungan langsung. Game akan memberi tahu, dan Tailscale membantu.
+There is no code or invite in what you copied. Copy your friend's whole message and try again.	Tidak ada kode atau undangan di teks yang kamu salin. Salin seluruh pesan temanmu dan coba lagi.
+Paste	Tempel
+{0} players	{0} pemain
+without mods	tanpa mod
+More options	Opsi lainnya
+How many can play	Berapa yang bisa bermain
+Your world	Duniamu
+Your address, to type by hand: {0}	Alamatmu, untuk diketik sendiri: {0}
+The code is complete.	Kodenya sudah lengkap.
+What do you want to do?	Kamu mau apa?
+Host a game	Buat game
+You start it, and your friends come to you.	Kamu yang memulai, teman-temanmu datang kepadamu.
+Join a game	Gabung ke game
+A friend has started it, and you go there.	Temanmu sudah memulainya, dan kamu datang ke sana.
+Up to 8 players, each on their own device with their own copy. Everybody needs the same version of the game.	Sampai 8 pemain, masing-masing di perangkat sendiri dengan salinan sendiri. Semua orang perlu versi game yang sama.
+Where are your friends?	Di mana teman-temanmu?
+In the same place	Di tempat yang sama
+Somewhere else	Di tempat lain
+In another home, over the internet. They join with a code.	Di rumah lain, lewat internet. Mereka bergabung dengan kode.
+Before you play over the internet	Sebelum bermain lewat internet
+A small server helps the games find each other. You do not play through it.	Server kecil membantu kedua game saling menemukan. Kalian tidak bermain lewat server itu.
+Change	Ubah
+Friends somewhere else	Teman di tempat lain
+Friends in the same place	Teman di tempat yang sama
+Over the internet	Lewat internet
+Send this to your friends	Kirim ini ke teman-temanmu
+No code needed	Tidak perlu kode
+They press Multiplayer, then Join a game, and type the code. It works while your game is running.	Mereka menekan Multipemain, lalu Gabung ke game, dan mengetik kodenya. Kode berlaku selama game-mu berjalan.
+They press Multiplayer, then Join a game. Your game is in the list there.	Mereka menekan Multipemain, lalu Gabung ke game. Game-mu ada di daftar itu.
+They press Multiplayer, then Join a game. Your game is in the list there and asks for this code.	Mereka menekan Multipemain, lalu Gabung ke game. Game-mu ada di daftar itu dan meminta kode ini.
+Friends in another home? Switch on the same VPN for all of you, such as Tailscale, and send them the invite.	Teman di rumah lain? Nyalakan VPN yang sama untuk semua, seperti Tailscale, lalu kirim undangannya.
+That is a code for the internet.	Itu kode untuk internet.
+Your friend from last time.	Temanmu yang terakhir kali.
+That is an invite, with address and code.	Itu undangan, dengan alamat dan kode.
+That is a code for a game in your network. Choose the game in the list above. Is it not there? Ask your friend for the whole invite.	Itu kode untuk game di jaringanmu. Pilih game-nya di daftar di atas. Tidak ada? Minta undangan lengkap dari temanmu.
+The twelve letters your friend sent you. A whole invite or an address works too.	Dua belas huruf yang dikirim temanmu. Undangan lengkap atau alamat juga bisa.
+Friend in the same place	Teman di tempat yang sama
+Friend somewhere else	Teman di tempat lain
+What did your friend send you?	Apa yang dikirim temanmu?
+It does not connect?	Tidak tersambung?
+What to check	Yang perlu diperiksa
+Asks your friend's game once whether you can reach it. It does not start anything.	Bertanya sekali ke game temanmu apakah bisa dijangkau. Tidak memulai apa pun.
+Everybody needs the same version of the game. You have {0}.	Semua orang perlu versi game yang sama. Punyamu {0}.
+All have to be in the same Wi-Fi. Guest Wi-Fi often keeps devices apart.	Semua harus di Wi-Fi yang sama. Wi-Fi tamu sering memisahkan perangkat.
+A VPN such as Tailscale counts as the same network, when it is on for everybody. Use the invite then.	VPN seperti Tailscale dianggap jaringan yang sama, kalau semua menyalakannya. Pakai undangan kalau begitu.
+You are asked this only once.	Ini hanya ditanyakan sekali.
+The game starts. Load your save, then your friends can join.	Game dimulai. Muat save-mu, lalu teman-temanmu bisa bergabung.
+Type the game's code first.	Ketik dulu kode game-nya.
+First choose a game, or type your friend's code.	Pilih dulu sebuah game, atau ketik kode temanmu.
+First choose a game, or paste the invite.	Pilih dulu sebuah game, atau tempel undangannya.
+This only works when you both have the same version.	Ini hanya bisa kalau versi kalian berdua sama.
+The game starts, shows whose game it is and asks you before you join.	Game dimulai, menunjukkan game milik siapa, dan bertanya sebelum kamu bergabung.
+The game starts. Load your save, and you join by yourself.	Game dimulai. Muat save-mu, lalu kamu bergabung secara otomatis.
+The game starts and you join your friend.	Game dimulai dan kamu bergabung dengan temanmu.
+In your Wi-Fi or hotspot. The same VPN, such as Tailscale, counts too.	Di Wi-Fi atau hotspot-mu. VPN yang sama, seperti Tailscale, juga termasuk.
+In your Wi-Fi, hotspot or VPN	Di Wi-Fi, hotspot, atau VPN-mu
+This short code only works in the same network: choose the game in the list above. Is your friend in another home? Then it takes the code with twelve letters.	Kode pendek ini hanya berlaku di jaringan yang sama: pilih game di daftar di atas. Temanmu di rumah lain? Berarti perlu kode dua belas huruf.
+Paste the whole message, or type the address and the code. Friend in another home? Switch on the same VPN first, such as Tailscale.	Tempel seluruh pesannya, atau ketik alamat dan kodenya. Temanmu di rumah lain? Nyalakan dulu VPN yang sama, seperti Tailscale.
+Code for the internet	Kode untuk internet
+Code for your network	Kode untuk jaringanmu
+Share this only with friends you trust	Bagikan ini hanya ke teman yang kamu percaya
+Everybody who joins can see your internet address, and you see theirs.	Semua yang bergabung bisa melihat alamat internetmu, dan kamu melihat alamat mereka.
+Only join people you trust	Bergabunglah hanya dengan orang yang kamu percaya
+The other players can see your internet address, and you see theirs.	Pemain lain bisa melihat alamat internetmu, dan kamu melihat alamat mereka.
+Play only with friends you trust	Bermainlah hanya dengan teman yang kamu percaya
+The address can show your town, but not your name or street.	Alamat itu bisa menunjukkan kotamu, tetapi bukan nama atau jalanmu.
+The game starts and waits for your friends.	Game dimulai dan menunggu teman-temanmu.
+When you close your game, it ends for everybody.	Kalau kamu menutup game-mu, game berakhir untuk semua.
+Online play is ready	Main online siap
+The server does not answer. Same network and Tailscale still work.	Server tidak menjawab. Jaringan yang sama dan Tailscale tetap bisa.
+The server does not answer	Server tidak menjawab
+The code is a new one now. Send it to your friends.	Kodenya sekarang baru. Kirim ke teman-temanmu.
+A new code is made each hour.	Kode baru dibuat setiap jam.

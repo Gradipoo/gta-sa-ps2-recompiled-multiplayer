@@ -1808,7 +1808,7 @@ namespace screens
         const Rect view{panel.x, y, panel.w, panel.bottom() - y};
         const ui::Id scroll = ui::id("#sheet-scroll", int(shell.sheetShown));
         // the Mobile page's steps keep a card and its footer in the room there is, and scroll inside the card (mobile.cpp)
-        const bool ownScroll = shell.sheetShown == Sheet::Mobile && !mobileOverview();
+        const bool ownScroll = (shell.sheetShown == Sheet::Mobile && !mobileOverview()) || shell.sheetShown == Sheet::Multiplayer; // (its button stays in sight)
         if (!ownScroll)
             ui::beginScroll(scroll, view);
         const Rect content{inner.x, y + px(4), inner.w, 0};
@@ -1824,7 +1824,7 @@ namespace screens
         case Sheet::Folder: bottom = folder(app, content); break;
         case Sheet::GameLanguage: bottom = gameLanguage(app, content); break;
         case Sheet::GameKeys: bottom = gameKeys(app, content); break;
-        case Sheet::Multiplayer: bottom = drawMultiplayerBody(app, content); break;
+        case Sheet::Multiplayer: drawMultiplayerBody(app, content, view); break;
         case Sheet::Mobile:
         {
             const float top = drawMobileHeader(content);

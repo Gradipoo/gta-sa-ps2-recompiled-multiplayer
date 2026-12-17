@@ -8,11 +8,9 @@ local GRID = 14    -- metres from the beginning of a road to the start line: roo
 local CORNER = 40  -- degrees: a turn that gets a checkpoint of its own
 local RUN = 120    -- metres of straight road after the start line
 
-local function flat(a, b) return math.sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2) end
-M.flat = flat
-
--- the game's heading: 0 is north, 90 is west
-function M.heading(a, b) return math.deg(math.atan(-(b.x - a.x), b.y - a.y)) % 360 end
+local way = require("lib/way")
+local flat = way.flat
+M.flat, M.heading = flat, way.heading
 
 local function tenth(v) return math.floor(v * 10 + 0.5) / 10 end
 local function rounded(p) return { x = tenth(p.x), y = tenth(p.y), z = tenth(p.z) } end

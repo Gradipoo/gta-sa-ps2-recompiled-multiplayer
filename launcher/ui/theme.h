@@ -306,6 +306,7 @@ namespace theme
         constexpr char32_t kFilter = 0xE71C;   // three shortening bars: filters
         constexpr char32_t kTrophy = 0xE7BE;   // a cup: Achievements
         constexpr char32_t kPeople = 0xE716;   // two people: Multiplayer
+        constexpr char32_t kWifi = 0xE701;     // waves over a dot: the same network (Multiplayer)
         constexpr char32_t kShare = 0xE72D;    // an arrow out of a box: the system's share menu
         constexpr char32_t kCopy = 0xE8C8;     // two pages
         constexpr char32_t kMore = 0xE712;     // three dots: more actions

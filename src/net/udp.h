@@ -37,6 +37,12 @@ namespace sa_net
     // sorts out one address for ownNetworks(); `name`: the interface's. False: not one to show
     bool usableNetwork(const std::string &name, uint32_t ip, uint32_t mask, bool tunnel, Network &out);
 
+    inline bool inNet(uint32_t ip, uint32_t net, int bits) { return (ip ^ net) >> (32 - bits) == 0; }
+    inline bool vpnRange(uint32_t ip) { return inNet(ip, 0x64400000u, 10); } // Tailscale's; providers use it too, for customers without an address of their own
+    inline bool privateRange(uint32_t ip) { return inNet(ip, 0x0A000000u, 8) || inNet(ip, 0xAC100000u, 12) || inNet(ip, 0xC0A80000u, 16); }
+    // the IPv4 addresses of a host name, up to four. BLOCKS for seconds: only from a worker thread.
+    std::vector<uint32_t> lookUpHost(const std::string &name);
+
     // What the system said about a datagram that did not go out, or came back; what it means for a player: net/reach.h
     enum class Trouble : uint8_t
     {
@@ -47,6 +53,8 @@ namespace sa_net
         HostDown,   // no device has that address
         NoNetwork,  // no network to send into
     };
+
+    constexpr uint32_t kStunCookie = 0x2112A442u; // bytes 4 to 7 of every STUN message (RFC 8489), big endian
 
     class Udp
     {
@@ -65,6 +73,7 @@ namespace sa_net
         bool isOpen() const { return m_open; }
         uint32_t ownIp() const; // the address this socket sends from; 0: not decided
         uint16_t port() const { return m_port; } // the port listen() got (0 asked for: the system's choice)
+        uint16_t ownPort() const; // the same for any socket; 0: it has none before its first datagram
 
         void send(const Address &to, const std::vector<uint8_t> &data, double nowMs);
         // the next datagram that has arrived; its length (one longer than `size` comes as size + 1: the caller drops it), -1: none
@@ -74,6 +83,10 @@ namespace sa_net
 
         // tests: every datagram sent is lost with `lossPercent`, the others leave delayMs + 0..jitterMs later
         void setTestLink(int delayMs, int jitterMs, int lossPercent) { m_delay = delayMs, m_jitter = jitterMs, m_loss = lossPercent; }
+
+        // tests: everything goes through a stand-in for a router at this address, which gets and gives datagrams with the other side's address
+        // (u32 ip, u16 port) in front of them
+        void setTestGate(const Address &gate) { m_gate = gate; }
 
     private:
         bool open(std::string &why);
@@ -91,6 +104,7 @@ namespace sa_net
         Address m_peer;
         uint16_t m_port = 0;
         Address m_at; // what listen() was asked for
+        Address m_gate;
         int m_delay = 0, m_jitter = 0, m_loss = 0;
         std::vector<Held> m_held;
         std::minstd_rand m_rand{12345};

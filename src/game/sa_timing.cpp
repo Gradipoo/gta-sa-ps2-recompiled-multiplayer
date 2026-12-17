@@ -9,19 +9,22 @@
 // 147456 ticks per ms) and computes the step (0x27B5C0: ms / 20, at least 0.5 = 100 fps, at most 3.0;
 // m_snTimeInMilliseconds gets at most 300 ms a frame). Game logic therefore already follows measured time.
 //
-// Frame cap 30 (default): as on the PS2 (flip every 2nd VBlank, the emulated TIMER1 as CTimer's clock).
-// Frame cap 60 / 120 / 144 / 240 / unlimited ("host pacing"):
+// Every frame cap, 30 too ("host pacing"):
 // - the flip limit is 0: a pending flip is taken by the next run of the handler, and as soon as the queue processor
 //   stops at a flip the handler is run for it (EeScheduler::dispatchIrqHandler, only that handler: the other VBlank
 //   consumers keep the emulated 60 Hz VBlank); each flip ends the GS frame (ps2PresentGameFrame), so frames are shown
 //   as the game finishes them, not at VBlanks;
 // - CTimer::Update starts each frame at the cap's deadline on the host clock (or at the main loop's tick when it runs at
-//   the cap: runtime/ps2_present.h), the emulated clock is brought up to real time there (VBlank events, timers, IOP);
+//   the cap: runtime/ps2_present.h; at 30 the main loop runs at 60 and the deadline is sa_pace_core.h's), the emulated
+//   clock is brought up to real time there (VBlank events, timers, IOP);
 // - CTimer's ticks come from the host clock in whole ms; its step floor of 0.5 (100 fps) is lowered to 50 / maxFps()
 //   (above 100 fps the clamped step ran the game fast), and the ped movement branch that broke below 0.5 is bypassed
 //   (kAnimMoveByte);
 // - the HUD sees a 30 Hz frame counter (its items flash on m_FrameCounter & 4 / & 8).
-// SA_TIMING_PACE=vblank: the earlier VBlank flip limit instead (cap 60 = a flip at every VBlank; above 60 not possible).
+// A cap of 30 was the PS2's own limit before (flip at the 2nd VBlank or a later one, the game waiting for the renderer at
+// each VBlank): a frame that took 35 ms was shown after 50, and the game's and the renderer's time added up, so a device
+// that made 40 fps without a limit made 20 with a limit of 30.
+// SA_TIMING_PACE=vblank: that VBlank flip limit (cap 60 = a flip at every VBlank; above 60 not possible).
 //
 // [sa] Smooth pacing below the cap (host pacing only):
 // - even pacing: a game that cannot keep up with the cap started its frames on the next host tick, so they lasted 1 or 2
@@ -57,12 +60,15 @@
 #include "runtime/gs/gs_hw.h"
 #include "runtime/gs/gs_hw_host.h" // gsHwFewFrames
 #include "runtime/ps2_chain_async.h" // asynchronous chain walk
+#include "runtime/ps2_frame_stamp.h"
 #include "game/sa_moddraw.h" // chainQueued
+#include "game/sa_pace_core.h" // LimitSchedule
 #include "runtime/ps2_control.h"
 #include "runtime/ps2_memory.h"
 #include "runtime/ps2_overlay_table.h"
 #include "runtime/ps2_perf.h"
 #include "runtime/ps2_present.h"
+#include "runtime/ps2_render_worker.h"
 #include "render/presenter.h"
 #include "settings/settings.h"
 #include "rhi/present_log.h"
@@ -133,9 +139,8 @@ namespace gtasa::timing
                                        g_origSwim = nullptr, g_origCutObj = nullptr;
         std::atomic<bool> g_cutObjFix{true};
         std::atomic<uint64_t> g_cutObjFixed{0};
-        int g_clockMode = 0;  // SA_TIMING_CLOCK: 0 auto (host unless the cap is 30 with VBlank pacing), 1 ps2 (no hook), 2 host
+        int g_clockMode = 0;  // SA_TIMING_CLOCK: 0 auto (host unless the cap is 30 with SA_TIMING_PACE=vblank), 1 ps2 (no hook), 2 host
         bool g_vblankPace = false; // SA_TIMING_PACE=vblank: the flip limit only (cap 60 at most)
-        bool g_host30 = false;     // SA_TIMING_PACE=host: host pacing at a cap of 30 too
         std::atomic<int> g_cap{30};
         std::atomic<bool> g_rwSet{false}; // the game has set the flip limit (RenderWare is up)
         std::atomic<int> g_idleFps{0};    // limitUnseenFrames: the highest rate just now (0: no limit)
@@ -174,6 +179,7 @@ namespace gtasa::timing
         std::atomic<bool> g_stepSmooth{true};
         // [sa] CJSPASM: CTimer::Update with EE checkpoints deferred (SA_TIMER_ATOMIC=0 off); updates still cut short (diagnostic)
         std::atomic<bool> g_timerAtomic{true};
+        std::atomic<bool> g_stampsKept{true}; // ps2_frame_stamp.h; SA_STAMPS_KEPT=0 / `timing stamps 0`: as before
         std::atomic<uint64_t> g_timerCut{0};
         std::atomic<uint64_t> g_stepSmoothed{0};
 
@@ -184,14 +190,18 @@ namespace gtasa::timing
         int g_fpsHead = 0, g_fpsCount = 0;
 
         // Per-frame trace (`timing trace <frames> [watch,...]`, `timing tracedump <file.csv>`): for each game frame its
-        // host time, game time, step, the player's (or his vehicle's) position and speed, and up to 4 watched floats
-        // (`p:<off>` the ped, `v:<off>` his vehicle (the ped when on foot), `a:<addr>` absolute; hex). Measurements only.
+        // host time, game time, step, the player's (or his vehicle's) position and speed, and up to 24 watched floats
+        // (`p:<off>` the ped, `v:<off>` his vehicle (the ped when on foot), `m:<off>` that one's matrix, `a:<addr>` absolute; hex).
+        // `timing script <ms>:<buttons>:<left x>:<left y>,...`: what the pad holds from that game time on, counted from the start of
+        // the next trace (report bits as in `padhold`, sticks -1..1, y down), so a run gets the same input at every step.
+        // Measurements only.
+        constexpr size_t kTraceWatches = 24;
         struct TraceRec
         {
             uint64_t ns;
             uint32_t timeMs;
             float step;
-            float pos[3], vel[3], w[4];
+            float pos[3], vel[3], w[kTraceWatches];
             uint8_t inVeh;
         };
         struct TraceWatch
@@ -202,6 +212,14 @@ namespace gtasa::timing
         std::mutex g_traceMutex;
         std::vector<TraceRec> g_trace;
         std::atomic<size_t> g_traceWant{0};
+        struct PadStep
+        {
+            uint32_t ms, buttons;
+            float x, y;
+        };
+        std::vector<PadStep> g_padScript; // g_traceMutex
+        std::atomic<bool> g_padScriptOn{false};
+        uint32_t g_padScriptStart = 0; // the game time of the trace's first frame, 0: not begun (g_traceMutex)
         std::vector<TraceWatch> g_traceWatch;
         // SA_TIMING_DIAG=1: `timing forcelog <frames>` logs every ApplyMoveForce (0x24C580) / force-at-point (0x24C7C0) on
         // the player's vehicle (or ped): frame, step, caller, the speed change along the entity's right / forward / up
@@ -246,11 +264,7 @@ namespace gtasa::timing
         }
 
         // host pacing: frames paced on the host clock and flipped as they are finished (see the top of the file)
-        bool hostPaced()
-        {
-            const int cap = g_cap.load(std::memory_order_relaxed);
-            return !g_vblankPace && (cap != 30 || g_host30);
-        }
+        bool hostPaced() { return !g_vblankPace; }
         // the paced rate: the cap, unlimited = maxFps()
         double effectiveFps()
         {
@@ -274,7 +288,9 @@ namespace gtasa::timing
         }
 
         // The main loop's rate and how frames reach the screen. Host pacing: the main loop runs at the cap (at least 60)
-        // and shows every game frame; the frames end at the flips. Otherwise as before (60 Hz loop, frames end at VBlanks).
+        // and shows every game frame; the frames end at the flips, and start at the main loop's ticks when it runs at the cap.
+        // Otherwise as before (60 Hz loop, frames end at VBlanks).
+        constexpr double kMinLoopFps = 60.0;
         void applyPresentRate()
         {
             const bool host = hostPaced();
@@ -282,14 +298,16 @@ namespace gtasa::timing
             const int64_t milli = host ? static_cast<int64_t>(fps * 1000.0) : -1;
             if (g_appliedMilli.exchange(milli, std::memory_order_relaxed) == milli)
                 return;
-            static const bool hostTicks = sa_env::defaultOn("SA_TIMING_HOSTTICK");
+            static const bool tickPace = sa_env::defaultOn("SA_TIMING_HOSTTICK");
+            const bool ticks = tickPace && fps >= kMinLoopFps;
             ps2SetPresentOnGameFrames(host);
             gsHwSetShowEveryFrame(host);
-            platform::setFrameRate(host ? std::max(60.0, fps) : 60.0);
-            ps2SetHostPacedFrames(host && hostTicks);
+            gsHwPauseInterpolation(host && fps < kMinLoopFps);
+            platform::setFrameRate(std::max(kMinLoopFps, fps), host && fps < kMinLoopFps);
+            ps2SetHostPacedFrames(host && ticks);
             if (!host && g_runtime)
                 g_runtime->eeScheduler().setGuestChargeShift(0);
-            std::fprintf(stderr, "[timing] pacing: %s\n", host ? fmt("host clock, %.0f fps%s", fps, hostTicks ? " (main loop ticks)" : "").c_str()
+            std::fprintf(stderr, "[timing] pacing: %s\n", host ? fmt("host clock, %.0f fps%s", fps, ticks ? " (main loop ticks)" : "").c_str()
                                                               : "VBlank flip limit");
         }
 
@@ -343,6 +361,8 @@ namespace gtasa::timing
                     present::paceNote('F', rd32(addr::kTimerMs));
                 if (hostPaced())
                     ps2PresentGameFrame();
+                else if (g_stampsKept.load(std::memory_order_relaxed))
+                    ps2NoteVBlankFlip();
             }
         }
 
@@ -513,7 +533,7 @@ namespace gtasa::timing
             g_frameStampNs = pred;
         }
 
-        uint64_t g_paceDeadline = 0; // paceFrame's deadline (ns, host clock; 0 = none): when the last frame was let go
+        LimitSchedule g_schedule; // paceFrame's own deadlines (no main loop ticks)
 
         // [sa] whether paceFrame would wait now (game thread, host pacing)
         bool paceWouldWait()
@@ -523,33 +543,54 @@ namespace gtasa::timing
             const int ticks = ps2HostTickState();
             if (ticks >= 0)
                 return ticks == 0 || (g_evenOn.load(std::memory_order_relaxed) && g_even.k > 1);
-            return g_paceDeadline && g_paceDeadline + static_cast<uint64_t>(1e9 / effectiveFps()) > hostNs();
+            return g_schedule.wouldWait(hostNs(), static_cast<uint64_t>(1e9 / effectiveFps()));
+        }
+
+        // SA_TEST_SLOW_MS=<game>,<render>,<show>: a slow device for tests: each frame the game, the renderer behind it and the main
+        // thread's new picture take that much longer (ms)
+        struct SlowDevice
+        {
+            float game = 0.0f, render = 0.0f, show = 0.0f;
+        };
+        const SlowDevice &slowDevice()
+        {
+            static const SlowDevice slow = [] {
+                SlowDevice d;
+                if (const char *e = sa_env::nonEmpty("SA_TEST_SLOW_MS"))
+                    std::sscanf(e, "%f,%f,%f", &d.game, &d.render, &d.show);
+                return d;
+            }();
+            return slow;
+        }
+        void slowBy(float ms)
+        {
+            if (ms > 0.0f)
+                platform::delayPrecise(static_cast<uint64_t>(ms * 1e6f));
         }
 
         // Host pacing, at the start of each game frame: wait for the cap's deadline (or the main loop's tick), then bring
         // the emulated clock up to real time.
         void paceFrame(PS2Runtime *runtime)
         {
-            uint64_t &deadline = g_paceDeadline;
             if (static_cast<int64_t>(effectiveFps() * 1000.0) != g_appliedMilli.load(std::memory_order_relaxed))
                 applyPresentRate();
             const int64_t entry = static_cast<int64_t>(hostNs());
             if (g_fixedMs.load(std::memory_order_relaxed) > 0)
-                deadline = 0; // fixed step: unpaced
+                g_schedule.reset(); // fixed step: unpaced
             else if (ps2WaitHostTick())
             {
-                deadline = 0;
+                g_schedule.reset();
                 evenPace(entry, true);
             }
             else
             {
                 const uint64_t period = static_cast<uint64_t>(1e9 / effectiveFps() * evenPace(entry, false));
-                const uint64_t now = hostNs();
-                deadline = deadline && deadline + period > now ? deadline + period : now; // behind: no catching up
+                const uint64_t now = hostNs(), deadline = g_schedule.start(now, period);
                 if (deadline > now)
                 {
                     ps2perf::PhaseScope waiting(ps2perf::Phase::Wait);
                     platform::delayPrecise(deadline - now);
+                    g_schedule.settle(gsHwFrameWaitedNs(), static_cast<uint64_t>(1e9 / kMinLoopFps), period);
                 }
             }
             // emulated time follows real time (it advances only as guest code runs otherwise); guest work charged at a
@@ -591,6 +632,8 @@ namespace gtasa::timing
             std::lock_guard<std::mutex> lock(g_traceMutex);
             if (g_trace.size() >= g_traceWant)
                 return;
+            if (!g_padScriptStart)
+                g_padScriptStart = rd32(addr::kTimerMs);
             TraceRec r{};
             r.ns = now;
             r.timeMs = rd32(addr::kTimerMs);
@@ -605,10 +648,10 @@ namespace gtasa::timing
                 for (int i = 0; i < 3; ++i)
                     r.vel[i] = rdF(moving + 0x44u + 4u * i);
             }
-            for (size_t i = 0; i < g_traceWatch.size() && i < 4; ++i)
+            for (size_t i = 0; i < g_traceWatch.size() && i < kTraceWatches; ++i)
             {
                 const TraceWatch &w = g_traceWatch[i];
-                const uint32_t base = w.base == 'a' ? 0u : w.base == 'p' ? ped : moving;
+                const uint32_t base = w.base == 'a' ? 0u : w.base == 'p' ? ped : w.base == 'm' ? (moving ? rd32(moving + 0x14u) : 0u) : moving;
                 if (w.base == 'a' || base)
                     r.w[i] = rdF(base + w.off);
             }
@@ -778,6 +821,9 @@ namespace gtasa::timing
             stampFrame(host);
             const uint64_t now = hostNs();
             noteFrame(now);
+            slowBy(slowDevice().game);
+            if (const float ms = slowDevice().render; ms > 0.0f)
+                ps2_render_worker::post([ms] { slowBy(ms); });
             // the performance monitor's frames are game frames (its game_fps was the VBlank rate).
             // SA_TIMING_PERF_FRAMES=0: VBlanks, as before.
             static const bool perfFrames = sa_env::defaultOn("SA_TIMING_PERF_FRAMES");
@@ -816,6 +862,8 @@ namespace gtasa::timing
                 g_timerCut.fetch_add(1, std::memory_order_relaxed);
             g_inUpdate = false;
             // the frame's game time (the clock CTimer took, whole ms; else the stamp) to the renderer with its frame end
+            // the frames before this one that still wait for their flip: queued, or the one the queue stopped at
+            ps2KeepFrameStamps(g_stampsKept.load(std::memory_order_relaxed) ? rdram[addr::kFlipsQueued] + (rdram[addr::kFlipPending] ? 1 : 0) : -1);
             ps2PushGameFrameStamp(g_clockNs ? g_clockNs : g_frameStampNs, g_frameStartNs);
             g_lastPushedStampNs = g_clockNs ? g_clockNs : g_frameStampNs; // [sa jrec] lastFrameStampNs
             const double step = rdF(addr::kTimerTimeStep);
@@ -1116,6 +1164,26 @@ namespace gtasa::timing
     // [sa jrec] the game time stamp (ns) the current game frame sent with its picture (game thread, after CTimer::Update)
     int64_t lastFrameStampNs() { return g_lastPushedStampNs; }
 
+    bool padScript(uint32_t &buttons, float &x, float &y)
+    {
+        if (!g_padScriptOn.load(std::memory_order_relaxed))
+            return false;
+        std::lock_guard<std::mutex> lock(g_traceMutex);
+        if (!g_padScriptStart)
+            return false;
+        const uint32_t t = rd32(addr::kTimerMs) - g_padScriptStart;
+        const PadStep *now = nullptr;
+        for (const PadStep &s : g_padScript)
+            if (t >= s.ms)
+                now = &s;
+        if (!now)
+            return false;
+        buttons = now->buttons;
+        x = now->x;
+        y = now->y;
+        return true;
+    }
+
     double gameFps()
     {
         const uint64_t now = hostNs();
@@ -1155,6 +1223,11 @@ namespace gtasa::timing
 
     void limitUnseenFrames()
     {
+        if (static uint64_t shown = 0; slowDevice().show > 0.0f && shown != gsHwShownSerial())
+        {
+            shown = gsHwShownSerial();
+            slowBy(slowDevice().show);
+        }
         static const bool on = sa_env::defaultOn("SA_IDLE_CAP") && !platform::windowHidden();
         if (!on || !g_ram)
             return;
@@ -1174,15 +1247,13 @@ namespace gtasa::timing
         g_runtime = &runtime;
         g_ram = runtime.memory().getRDRAM();
         if (const auto e = sa_env::equalsAny("SA_TIMING_PACE", {"vblank"}))
-        {
             g_vblankPace = *e;
-            g_host30 = sa_env::equalsAny("SA_TIMING_PACE", {"host"}).value_or(false);
-        }
         if (const auto e = sa_env::equalsAny("SA_TIMING", {"unlimited"}))
             g_cap.store(*e ? kCapUnlimited : normalizeCap(sa_env::intOr("SA_TIMING", 0)), std::memory_order_relaxed);
 
         if (sa_env::off("SA_STEP_SMOOTH"))
             g_stepSmooth.store(false);
+        g_stampsKept = sa_env::defaultOn("SA_STAMPS_KEPT");
         if (sa_env::off("SA_TIMER_ATOMIC"))
             g_timerAtomic.store(false);
         if (const auto e = sa_env::opt("SA_TIMING_EVEN"))
@@ -1290,13 +1361,14 @@ namespace gtasa::timing
         installSkyFixes(runtime);
         installIdleCamFix(runtime);
         installEngineSoundFix(runtime);
+        installRadarFix(runtime);
         installScriptsFix(runtime);
         installScriptCamFix(runtime);
         installTimeCycleFix(runtime);
         g_appliedMilli.store(-2, std::memory_order_relaxed); // apply once now
         applyPresentRate();
         std::fprintf(stderr, "[timing] frame cap %d (%s), game clock %s, step floor %.3f above 100 fps (%.0f fps)\n", g_cap.load(),
-                     g_vblankPace ? "VBlank pacing only" : "host pacing above 30", g_clockMode == 2 ? "host" : g_clockMode == 1 ? "emulated TIMER1 (the PS2's, no hook)" : "auto",
+                     g_vblankPace ? "VBlank pacing only" : "host pacing", g_clockMode == 2 ? "host" : g_clockMode == 1 ? "emulated TIMER1 (the PS2's, no hook)" : "auto",
                      minStep(), maxFps());
 
         // presents [N | state | dump <file>]: the present timeline (rhi/present_log.h): intervals between the display's real
@@ -1340,12 +1412,19 @@ namespace gtasa::timing
                 return reply(fmt("ok atomic=%d cut=%llu updates=%llu", g_timerAtomic.load() ? 1 : 0,
                                  static_cast<unsigned long long>(g_timerCut.load()), static_cast<unsigned long long>(g_updates.load())));
             }
+            if (args == "stamps" || args.rfind("stamps ", 0) == 0) // the pictures' time stamps kept with their pictures (1) or not (0)
+            {
+                if (args.size() > 7)
+                    g_stampsKept.store(std::atoi(args.c_str() + 7) != 0);
+                return reply(fmt("ok stamps=%d own=%llu none=%llu vblank=%llu", g_stampsKept.load() ? 1 : 0, static_cast<unsigned long long>(ps2FrameStampCount(0)),
+                                 static_cast<unsigned long long>(ps2FrameStampCount(1)), static_cast<unsigned long long>(ps2FrameStampCount(2))));
+            }
             if (args.rfind("trace ", 0) == 0)
             {
                 // trace <frames> [p:<off>|v:<off>|a:<addr>,...]
-                char spec[256] = {};
+                char spec[512] = {};
                 unsigned frames = 0;
-                std::sscanf(args.c_str() + 6, "%u %255s", &frames, spec);
+                std::sscanf(args.c_str() + 6, "%u %511s", &frames, spec);
                 std::vector<TraceWatch> watch;
                 for (char *tok = std::strtok(spec, ","); tok; tok = std::strtok(nullptr, ","))
                     if (std::strlen(tok) > 2 && tok[1] == ':')
@@ -1355,7 +1434,27 @@ namespace gtasa::timing
                 g_trace.reserve(std::min(frames, 100000u));
                 g_traceWatch = watch;
                 g_traceWant = std::min(frames, 100000u);
+                g_padScriptStart = 0;
                 return reply(fmt("ok trace=%u watch=%zu", static_cast<unsigned>(g_traceWant.load()), watch.size()));
+            }
+            if (args.rfind("script", 0) == 0)
+            {
+                std::vector<PadStep> steps;
+                for (const char *p = args.c_str() + 6; *p;)
+                {
+                    PadStep s{};
+                    int used = 0;
+                    if (std::sscanf(p, " %u:%x:%f:%f%n", &s.ms, &s.buttons, &s.x, &s.y, &used) != 4)
+                        break;
+                    steps.push_back(s);
+                    p += used;
+                    p += *p == ',';
+                }
+                std::lock_guard<std::mutex> lock(g_traceMutex);
+                g_padScript = steps;
+                g_padScriptOn = !steps.empty();
+                g_padScriptStart = 0;
+                return reply(fmt("ok steps=%zu", steps.size()));
             }
             if (args == "sky" || args.rfind("sky ", 0) == 0)
                 return reply(skyCommand(args.size() > 4 ? args.substr(4) : std::string()));
@@ -1363,6 +1462,8 @@ namespace gtasa::timing
                 return reply(idleCamCommand(args.size() > 8 ? args.substr(8) : std::string()));
             if (args == "engine" || args.rfind("engine ", 0) == 0)
                 return reply(engineSoundCommand(args.size() > 7 ? args.substr(7) : std::string()));
+            if (args == "radar" || args.rfind("radar ", 0) == 0)
+                return reply(radarCommand(args.size() > 6 ? args.substr(6) : std::string()));
             if (args == "scripts" || args.rfind("scripts ", 0) == 0)
                 return reply(scriptsCommand(args.size() > 8 ? args.substr(8) : std::string()));
             if (args == "scriptcam" || args.rfind("scriptcam ", 0) == 0)
@@ -1404,11 +1505,18 @@ namespace gtasa::timing
                 FILE *f = std::fopen(args.c_str() + 10, "w");
                 if (!f)
                     return reply("error open");
-                std::fprintf(f, "ns,time_ms,step,in_veh,x,y,z,vx,vy,vz,w0,w1,w2,w3\n");
+                std::fprintf(f, "ns,time_ms,step,in_veh,x,y,z,vx,vy,vz");
+                for (size_t i = 0; i < g_traceWatch.size() && i < kTraceWatches; ++i)
+                    std::fprintf(f, ",w%zu", i);
+                std::fprintf(f, "\n");
                 for (const TraceRec &r : g_trace)
-                    std::fprintf(f, "%llu,%u,%.6f,%u,%.5f,%.5f,%.5f,%.6f,%.6f,%.6f,%.6g,%.6g,%.6g,%.6g\n",
-                                 static_cast<unsigned long long>(r.ns), r.timeMs, r.step, r.inVeh, r.pos[0], r.pos[1], r.pos[2],
-                                 r.vel[0], r.vel[1], r.vel[2], r.w[0], r.w[1], r.w[2], r.w[3]);
+                {
+                    std::fprintf(f, "%llu,%u,%.6f,%u,%.5f,%.5f,%.5f,%.6f,%.6f,%.6f", static_cast<unsigned long long>(r.ns), r.timeMs, r.step,
+                                 r.inVeh, r.pos[0], r.pos[1], r.pos[2], r.vel[0], r.vel[1], r.vel[2]);
+                    for (size_t i = 0; i < g_traceWatch.size() && i < kTraceWatches; ++i)
+                        std::fprintf(f, ",%.9g", r.w[i]);
+                    std::fprintf(f, "\n");
+                }
                 std::fclose(f);
                 return reply(fmt("ok frames=%zu", g_trace.size()));
             }

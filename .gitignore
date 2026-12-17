@@ -110,3 +110,7 @@ perf_*.csv
 
 # [sa] data that is kept on the maintainer machine only (e.g. the Sony symbol table for ps2xAnalyzer, docs/ANALYZER_SYMBOLS.md)
 /internal/local-data/
+
+# Cloudflare's tool keeps the account's name in these
+/server/meeting/.wrangler/
+/server/meeting/node_modules/

@@ -1972,6 +1972,14 @@ PARTLY	EN PARTIE
 NEEDS SCRIPT ACCESS	ACCÈS AUX SCRIPTS REQUIS
 REPLACED	REMPLACÉ
 Race each other	Faire une course
+Fight each other	Vous affronter
+Opens the fight menu: how many kills, which weapons, which place. The others get an invitation. Weapons, money and place are as before afterwards.	Ouvre le menu des combats : combien d'éliminations, quelles armes, quel lieu. Les autres reçoivent une invitation. Ensuite, armes, argent et lieu sont comme avant.
+All games for several players.	Tous les jeux à plusieurs.
+More games	Plus de jeux
+{0} Made by {1}.	{0} Créé par {1}.
+{0} players	{0} joueurs
+{0} to {1} players	{0} à {1} joueurs
+{0} starts a game that is not in your version. Update to join in.	{0} lance un jeu absent de ta version. Mets à jour pour participer.
 NO GAME FILES	AUCUN FICHIER DE JEU
 The game uses everything that matters in it.	Le jeu utilise tout ce qui compte dans ce mod.
 It works. Files left out: {0}, for example {1}.	Fonctionne. Fichiers laissés de côté : {0}, par exemple {1}.
@@ -2185,7 +2193,7 @@ Mission failed	Mission échouée
 Go back to before it and try again?	Revenir avant la mission et réessayer ?
 Try again	Réessayer
 No	Non
-Saves when you come near a mission letter on the map. If the mission fails, you can go back and try again. Only the newest is kept.	Sauvegarde quand tu approches d'une lettre de mission sur la carte. Si la mission échoue, tu peux revenir et réessayer. Seule la plus récente est gardée.
+Saves when you come near a mission letter on the map or a school. If the mission fails, you can go back and try again. Only the newest is kept.	Sauvegarde quand tu approches d'une lettre de mission sur la carte ou d'une école. Si la mission échoue, tu peux revenir et réessayer. Seule la plus récente est gardée.
 Press again to go back to before the mission. What you did since is lost.	Appuie encore pour revenir avant la mission. Ce que tu as fait depuis est perdu.
 Quick save	Sauvegarde rapide
 Saves where you stand, beside your own saves.	Sauvegarde là où tu es, à côté de tes sauvegardes.
@@ -2198,12 +2206,134 @@ Played {0}, clock {1}.	Joué {0}, horloge {1}.
 Last mission: {0}.	Dernière mission : {0}.
 Press again to load	Appuie encore pour charger
 Loading it loses what you did since your last save.	Charger fait perdre ce que tu as fait depuis ta dernière sauvegarde.
-Quick saves and autosaves are kept beside your eight saves and never replace one of them.	Les sauvegardes rapides et auto sont à côté de tes huit sauvegardes et n'en remplacent jamais une.
 Quick save now	Sauvegarde rapide maintenant
 Saves where you stand. The three newest quick saves are kept.	Sauvegarde là où tu es. Les trois sauvegardes rapides les plus récentes sont gardées.
 No quick save or autosave yet	Pas encore de sauvegarde rapide ou auto
-Your own saves are in the pause menu, as always.	Tes sauvegardes sont dans le menu pause, comme toujours.
 Save where you stand, load a quick save or an autosave, and choose when the game saves by itself.	Sauvegarde là où tu es, charge une sauvegarde rapide ou auto et choisis quand le jeu sauvegarde tout seul.
 Before the mission	Avant la mission
 Flying: Arrow down goes up, Arrow up goes down.	Vol : flèche bas pour monter, flèche haut pour descendre.
 Helicopter: Arrow up tilts it forward, Arrow down back.	Hélicoptère : flèche haut l'incline en avant, flèche bas en arrière.
+A small server, the meeting point, helps your games find each other. It sees your internet address, not your code or your name, and you do not play through it.	Un petit serveur, le point de rencontre, aide vos jeux à se trouver. Il voit ton adresse internet, pas ton code ni ton nom, et vous ne jouez pas à travers lui.
+Ask me before somebody joins	Me demander avant que quelqu'un rejoigne
+Back	Retour
+Back to the page. Your friend's game hears nothing of it.	Retour à la page. Le jeu de ton ami n'en sait rien.
+Block	Bloquer
+Blocked players	Joueurs bloqués
+Can join with the code	Peuvent rejoindre avec le code
+Connecting to your friend's game...	Connexion au jeu de ton ami...
+Continue	Continuer
+Do you want to join this game?	Veux-tu rejoindre cette partie ?
+For a friend in another home who plays with Friends with my code: the twelve letters are enough.	Pour un ami dans une autre maison qui joue avec Amis avec mon code : les douze lettres suffisent.
+Friends anywhere join with the code. Whoever joins sees your internet address, and you see theirs.	Les amis rejoignent avec le code, où qu'ils soient. Qui rejoint voit ton adresse internet, et toi la sienne.
+Friends in other homes	Amis dans d'autres maisons
+Friends in other homes join with your code alone.	Les amis dans d'autres maisons rejoignent avec ton code seul.
+Friends in your Wi-Fi or your VPN, such as Tailscale, can join. Nobody on the internet is asked anything.	Les amis de ton Wi-Fi ou de ton VPN, comme Tailscale, peuvent rejoindre. Rien n'est demandé à personne sur internet.
+Friends with my code	Amis avec mon code
+From the internet	Depuis internet
+Join with a code	Rejoindre avec un code
+Kept out	Refusé
+Kick	Exclure
+Leave the game you are in first.	Quitte d'abord la partie où tu es.
+Let {0} in	Laisser entrer {0}
+Lock the game	Verrouiller la partie
+Looking for the game...	Recherche de la partie...
+Looks for the game with the code alone. You see whose game it is before you join.	Cherche la partie avec le code seul. Tu vois à qui elle est avant de rejoindre.
+New code	Nouveau code
+Not {0}	Pas {0}
+On: nobody new gets in. Who has been in this game can come back.	Activé : personne de nouveau n'entre. Qui a déjà été dans cette partie peut revenir.
+On: who comes for the first time waits until you say yes on this page. Who has been in this game before comes back without asking.	Activé : qui vient pour la première fois attend ton oui sur cette page. Qui a déjà été dans cette partie revient sans demander.
+One moment...	Un instant...
+Only this network	Seulement ce réseau
+Please read this once.	Lis ceci une fois.
+Press to kick or block. The four signs behind the name tell two players with the same name apart.	Appuie pour exclure ou bloquer. Les quatre signes après le nom distinguent deux joueurs du même nom.
+Somebody outside your network has asked and got no answer. If that is a friend, choose Friends with my code.	Quelqu'un hors de ton réseau a demandé et n'a pas eu de réponse. Si c'est un ami, choisis Amis avec mon code.
+Somebody wants to join	Quelqu'un veut rejoindre
+That code is too short. A code for the internet has twelve letters.	Ce code est trop court. Un code pour internet a douze lettres.
+The code is a new one now.	Le code est nouveau maintenant.
+The host has blocked you. You cannot join this game.	L'hôte t'a bloqué. Tu ne peux pas rejoindre cette partie.
+The host has locked the game: nobody new gets in now.	L'hôte a verrouillé la partie : personne de nouveau n'entre pour l'instant.
+The host has removed you from the game.	L'hôte t'a exclu de la partie.
+The host is being asked...	On demande à l'hôte...
+The host said no.	L'hôte a dit non.
+The meeting point does not answer. Invites, addresses and Tailscale work without it.	Le point de rencontre ne répond pas. Les invitations, les adresses et Tailscale marchent sans lui.
+The old code opens nothing any more. Who is in stays. Send the new one to your friends.	L'ancien code n'ouvre plus rien. Qui est dedans reste. Envoie le nouveau à tes amis.
+The twelve letters your friend sent you. You see whose game it is before you join.	Les douze lettres que ton ami t'a envoyées. Tu vois à qui est la partie avant de rejoindre.
+There is no meeting point in this version.	Il n'y a pas de point de rencontre dans cette version.
+They cannot join your games. The list stays on this device.	Ils ne peuvent pas rejoindre tes parties. La liste reste sur cet appareil.
+They type the code under Join with a code.	Ils tapent le code dans Rejoindre avec un code.
+This player can join your games again.	Ce joueur peut de nouveau rejoindre tes parties.
+This player reads that you said no, and can ask again in two minutes.	Ce joueur lit que tu as dit non et peut redemander dans deux minutes.
+To stop: end the game, or make a new code.	Pour arrêter : termine la partie ou crée un nouveau code.
+Try over the internet	Essayer par internet
+Unblock	Débloquer
+Waiting for your friend's game...	En attente du jeu de ton ami...
+Who can find this game?	Qui peut trouver cette partie ?
+Who may join	Qui peut rejoindre
+You and this player see each other's network address. Is it really your friend? The four signs behind the name stay the same for one player.	Ce joueur et toi voyez l'adresse réseau l'un de l'autre. Est-ce vraiment ton ami ? Les quatre signes après le nom restent les mêmes pour un joueur.
+Your Wi-Fi, and a VPN such as Tailscale. Nobody else gets an answer. For friends in other homes choose Friends with my code.	Ton Wi-Fi, et un VPN comme Tailscale. Personne d'autre ne reçoit de réponse. Pour des amis dans d'autres maisons, choisis Amis avec mon code.
+Your two networks do not allow a direct connection. Tailscale on both devices is the way.	Vos deux réseaux ne permettent pas de connexion directe. La solution : Tailscale sur les deux appareils.
+{0} wants to join. Say yes or no below.	{0} veut rejoindre. Réponds oui ou non plus bas.
+Press to copy it. A friend types it under Join with a code, or in the launcher under Multiplayer, Join.	Appuie pour le copier. Ton ami le tape dans Rejoindre avec un code, ou dans le lanceur sous Multijoueur, Rejoindre.
+The code is copied. Send it to your friends.	Le code est copié. Envoie-le à tes amis.
+Share this only with friends you trust	Partage-le seulement avec des amis de confiance
+Everybody who joins can see your internet address, and you see theirs.	Ceux qui te rejoignent peuvent voir ton adresse Internet, et tu vois la leur.
+Only join people you trust	Ne rejoins que des gens de confiance
+The other players can see your internet address, and you see theirs.	Les autres joueurs peuvent voir ton adresse Internet, et tu vois la leur.
+Play only with friends you trust	Joue seulement avec des amis de confiance
+The address can show your town, but not your name or street.	L'adresse peut indiquer ta ville, mais pas ton nom ni ta rue.
+good connection	bonne connexion
+slow connection	connexion lente
+no answer	pas de réponse
+No answer	Pas de réponse
+Kick, block	Exclure, bloquer
+Out now. Can come back after a minute.	Dehors maintenant. Peut revenir après une minute.
+Out for good. You can undo it under Blocked players.	Dehors pour de bon. Tu peux l'annuler dans Joueurs bloqués.
+Vote to kick	Voter l'exclusion
+Another vote runs now.	Un autre vote est en cours.
+A vote needs at least three players.	Un vote demande au moins trois joueurs.
+This player cannot be voted on.	On ne peut pas voter sur ce joueur.
+You can start a vote every two minutes.	Tu peux lancer un vote toutes les deux minutes.
+There was a vote about this player. Wait five minutes.	Il y a déjà eu un vote sur ce joueur. Attends cinq minutes.
+The players voted to kick {0}	Les joueurs ont voté l'exclusion de {0}
+The vote is over: you stay	Vote terminé : tu restes
+The vote is over: {0} stays	Vote terminé : {0} reste
+The others vote whether to kick you	Les autres votent ton exclusion
+{0} wants to kick {1}.	{0} veut exclure {1}.
+Answer: Settings > Multiplayer	Réponds : Réglages > Multijoueur
+The players voted to kick you. You can come back in 5 minutes.	Les joueurs ont voté ton exclusion. Tu peux revenir dans 5 minutes.
+Asks the others, for 30 seconds. More than half must say yes, without this player. Who is kicked can come back after five minutes.	Demande aux autres, pendant 30 secondes. Plus de la moitié doit dire oui, sans ce joueur. Le joueur exclu peut revenir après cinq minutes.
+You have no vote in this one.	Tu n'as pas de voix dans ce vote.
+More than half must say yes. No answer is a no.	Plus de la moitié doit dire oui. Sans réponse, c'est non.
+You have voted	Tu as voté
+Yes, kick {0}	Oui, exclure {0}
+No, {0} stays	Non, {0} reste
+Who is kicked by a vote can come back after five minutes.	Un joueur exclu par un vote peut revenir après cinq minutes.
+Press to ask the others whether this player should leave. The host cannot be voted out.	Appuie pour demander aux autres si ce joueur doit partir. L'hôte ne peut pas être exclu par un vote.
+{0} seconds	{0} secondes
+A new code is made each hour.	Un nouveau code est créé chaque heure.
+No game with this code is open now. A code runs out after an hour: ask your friend for the new one.	Aucune partie n'est ouverte avec ce code. Un code expire au bout d'une heure : demande le nouveau à ton ami.
+This code has run out. Ask the host for the new one.	Ce code a expiré. Demande le nouveau à l'hôte.
+The host has not said yes. Try again later.	L'hôte n'a pas dit oui. Réessaie plus tard.
+Waiting for the host to let you in.	En attente que l'hôte te laisse entrer.
+Waiting for {0} to let you in.	En attente que {0} te laisse entrer.
+{0} wants to join your game	{0} veut rejoindre ta partie
+{0} players want to join your game	{0} joueurs veulent rejoindre ta partie
+Tap here to answer	Touche ici pour répondre
+New join code: {0}. The old one has run out.	Nouveau code : {0}. L'ancien a expiré.
+good for {0} min	encore valable {0} min
+You can't save in a multiplayer game.	Tu ne peux pas sauvegarder dans une partie multijoueur.
+Saved in slot {0}	Sauvegardé dans l'emplacement {0}
+Slot {0}	Emplacement {0}
+Press again to replace it	Appuie encore pour la remplacer
+Free	Libre
+Saves where you stand. The save in this slot is replaced.	Sauvegarde là où tu es. La sauvegarde de cet emplacement est remplacée.
+Saves where you stand.	Sauvegarde là où tu es.
+Save in one of your eight slots	Sauvegarder dans l'un de tes huit emplacements
+Quick saves and autosaves never replace one of your eight saves.	Les sauvegardes rapides et automatiques ne remplacent jamais une de tes huit sauvegardes.
+To give up: Settings > Multiplayer	Pour abandonner : Réglages > Multijoueur
+Tap here to give up	Touche ici pour abandonner
+Test failed	Épreuve ratée
+Before the driving school	Avant l'auto-école
+Before the flying school	Avant l'école de pilotage
+Before the bike school	Avant l'école de moto
+Before the boat school	Avant l'école de bateau

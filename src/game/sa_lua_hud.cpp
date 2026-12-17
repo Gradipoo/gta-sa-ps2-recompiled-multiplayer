@@ -3,10 +3,13 @@
 // toasts. It follows display.hud (Keep 4:3 / Stretch / Screen edges) and the safe area. SA_LUA_HUD=0 draws nothing.
 #include "game/sa_lua_hud.h"
 
+#include "game/sa_camview.h"
 #include "game/sa_hud.h"
 #include "game/sa_lua.h"
+#include "game/sa_overlaysync.h"
 #include "platform/platform.h"
 #include "platform/touch/touch.h"
+#include "render/presenter.h"
 #include "runtime/ps2_control.h"
 #include "ui/theme.h"
 #include "util/clock.h"
@@ -17,6 +20,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cfloat>
+#include <cmath>
+#include <cstdio>
 #include <iterator>
 #include <mutex>
 
@@ -30,6 +35,7 @@ namespace gtasa::luahud
         std::atomic<float> g_finger{0.0f}, g_top{0.0f};
         std::mutex g_placeMutex;
         Box g_boxes[3];                             // where the HUD was drawn last
+        std::vector<touch::KeepOut::Rect> g_filled; // main thread: the boxes scripts drew in the last picture
         std::vector<touch::KeepOut::Rect> g_controls; // and the touch controls, in the same coordinates
         constexpr float kFingerUnits = 9.0f / 25.4f * 135.0f; // 9 mm in the touch controls' units (touch::uiUnit)
         constexpr uint64_t kMouse = 1ull << 60;               // the mouse as a finger of Buttons
@@ -84,15 +90,49 @@ namespace gtasa::luahud
         const float x0 = mapX(b, x), x1 = mapX(b, x + w), y0 = mapY(b, y), y1 = mapY(b, y + h);
         return std::any_of(g_controls.begin(), g_controls.end(), [&](const auto &r) { return x0 < r.r && x1 > r.l && y0 < r.b && y1 > r.t; });
     }
+    float belowScriptBoxes(float x0, float x1, float y0, float h)
+    {
+        const float gap = h * 0.15f;
+        for (size_t n = 0; n <= g_filled.size(); ++n) // each round leaves one box behind
+        {
+            const auto r = std::find_if(g_filled.begin(), g_filled.end(), [&](const auto &b) { return x0 < b.r && x1 > b.l && y0 < b.b && y0 + h > b.t; });
+            if (r == g_filled.end())
+                break;
+            y0 = r->b + gap;
+        }
+        return y0;
+    }
     void setFrame(uint32_t frame) { g_frame.store(frame, std::memory_order_relaxed); }
 } // namespace gtasa::luahud
 
 namespace gtasa::lua
 {
+    // Draws (or with no list only measures) a text in which every figure takes the place of the widest one, in its middle.
+    static ImVec2 evenText(ImDrawList *dl, ImFont *font, float px, ImVec2 at, ImU32 col, const std::string &text)
+    {
+        const auto wide = [&](const char *from, const char *to) { return font->CalcTextSizeA(px, FLT_MAX, 0.0f, from, to).x; };
+        float cell = 0.0f, x = 0.0f;
+        for (const char *d = "0123456789"; *d; ++d)
+            cell = std::max(cell, wide(d, d + 1));
+        for (const char *p = text.c_str(), *end = p + text.size(); p < end;)
+        {
+            const bool figure = *p >= '0' && *p <= '9';
+            const char *q = p + 1;
+            while (!figure && q < end && !(*q >= '0' && *q <= '9'))
+                ++q;
+            const float w = wide(p, q), room = figure ? cell : w;
+            if (dl)
+                dl->AddText(font, px, ImVec2(at.x + x + (room - w) * 0.5f, at.y), col, p, q);
+            x += room, p = q;
+        }
+        return ImVec2(x, px);
+    }
+
     void drawScriptHud()
     {
         using namespace gtasa::luahud;
         static const bool enabled = sa_env::defaultOn("SA_LUA_HUD");
+        g_filled.clear();
         if (!enabled || !hud::hudShown())
         {
             touch::setScriptMenu(false);
@@ -104,6 +144,14 @@ namespace gtasa::lua
         for (int a = 0; a < 3; ++a)
             boxes[a] = boxFor(m.x0, m.y0, m.x1, m.y1, layout, a);
         noteScreen(boxes, ImGui::GetMainViewport()->Pos);
+        ImVec2 pic0, pic1; // the game's picture: on an upright phone at the top, while the HUD's box is in the middle of the screen
+        {
+            const ImGuiViewport *vp = ImGui::GetMainViewport();
+            const float aspect = present::displayAspect(true);
+            float x0 = 0, y0 = 0, w = 0, h = 0;
+            present::fitRect(aspect, aspect, vp->Size.x, vp->Size.y, x0, y0, w, h);
+            pic0 = ImVec2(vp->Pos.x + x0, vp->Pos.y + y0), pic1 = ImVec2(pic0.x + w, pic0.y + h);
+        }
         static const bool touchTaps = (touch::setScriptFinger([](const touch::Finger &f) { // a finger on a script's button is not for the controls or the camera
                                            const uint64_t now = static_cast<uint64_t>(sa_clock::nowMs());
                                            const ImVec2 at = ImGui::GetMainViewport()->Pos;
@@ -125,15 +173,22 @@ namespace gtasa::lua
                             const std::string &text) {
             const float px = ui::theme::snap(std::max(6.0f, mapSize(b, size)));
             const float wrap = wrapW > 0.0f ? wrapW * b.w / kW : 0.0f;
-            const ImVec2 ts = font->CalcTextSizeA(px, FLT_MAX, wrap, text.c_str());
+            // figures of one width, so that a running clock or a speed does not shake; a text that wraps stays the font's own
+            const bool even = wrap <= 0.0f && text.find('\n') == std::string::npos && std::any_of(text.begin(), text.end(), [](char c) { return c >= '0' && c <= '9'; });
+            const ImVec2 ts = even ? evenText(nullptr, font, px, {}, 0, text) : font->CalcTextSizeA(px, FLT_MAX, wrap, text.c_str());
             float sx = mapX(b, x);
             sx -= align == AlignCentre ? ts.x * 0.5f : align == AlignRight ? ts.x : 0.0f;
             const float sy = mapY(b, y);
             if (shadow)
             {
                 const float o = std::max(1.0f, m.px);
-                dl->AddText(font, px, ImVec2(sx + o, sy + o), shadowCol, text.c_str(), nullptr, wrap);
+                if (even)
+                    evenText(dl, font, px, ImVec2(sx + o, sy + o), shadowCol, text);
+                else
+                    dl->AddText(font, px, ImVec2(sx + o, sy + o), shadowCol, text.c_str(), nullptr, wrap);
             }
+            if (even)
+                return evenText(dl, font, px, ImVec2(sx, sy), col, text);
             dl->AddText(font, px, ImVec2(sx, sy), col, text.c_str(), nullptr, wrap);
             return ts;
         };
@@ -160,23 +215,66 @@ namespace gtasa::lua
             dl->PopClipRect();
         };
 
+        // a sign at a place in the world (hud.mark): a flag or a small triangle above it, below that the text and how far it is
+        camview::View view;
+        bool looked = false;
+        const auto drawMark = [&](const Item &it) {
+            if (!looked)
+                view = overlaysync::shownView(), looked = true;
+            const float at[3] = {it.x, it.y, it.w};
+            float sx = 0, sy = 0;
+            if (!view.ok || !camview::project(view, at, sx, sy) || sx < -0.05f || sx > 1.05f || sy < -0.05f || sy > 1.05f)
+                return;
+            const float away = std::sqrt((at[0] - view.pos[0]) * (at[0] - view.pos[0]) + (at[1] - view.pos[1]) * (at[1] - view.pos[1]) + (at[2] - view.pos[2]) * (at[2] - view.pos[2]));
+            const float u = mapSize(boxes[AnchorCentre], 1.0f) * std::clamp(1.35f - away / 150.0f, 0.8f, 1.25f); // one script unit, larger when it is near
+            const ImVec2 foot(pic0.x + sx * (pic1.x - pic0.x), pic0.y + sy * (pic1.y - pic0.y));
+            const ImU32 col = rgbaOf(it.r, it.g, it.b, it.a / 255.0f), dark = rgbaOf(0, 0, 0, 0.75f * it.a / 255.0f);
+            if (it.round > 0.0f)
+            {
+                const float pole = 30.0f * u, wide = 20.0f * u;
+                dl->AddLine(ImVec2(foot.x, foot.y), ImVec2(foot.x, foot.y - pole), dark, 4.0f * u);
+                dl->AddTriangleFilled(ImVec2(foot.x - u, foot.y - pole - 1.5f * u), ImVec2(foot.x + wide + 3.0f * u, foot.y - pole + 7.0f * u), ImVec2(foot.x - u, foot.y - pole + 15.5f * u), dark);
+                dl->AddLine(ImVec2(foot.x, foot.y - u), ImVec2(foot.x, foot.y - pole), rgbaOf(235, 235, 235, it.a / 255.0f), 2.0f * u);
+                dl->AddTriangleFilled(ImVec2(foot.x + u, foot.y - pole), ImVec2(foot.x + wide, foot.y - pole + 7.0f * u), ImVec2(foot.x + u, foot.y - pole + 14.0f * u), col);
+            }
+            else
+            {
+                dl->AddTriangleFilled(ImVec2(foot.x - 8.0f * u, foot.y - 12.0f * u), ImVec2(foot.x + 8.0f * u, foot.y - 12.0f * u), ImVec2(foot.x, foot.y + 1.5f * u), dark);
+                dl->AddTriangleFilled(ImVec2(foot.x - 5.5f * u, foot.y - 10.5f * u), ImVec2(foot.x + 5.5f * u, foot.y - 10.5f * u), ImVec2(foot.x, foot.y - u), col);
+            }
+            if (it.text.empty())
+                return;
+            char far[32];
+            std::snprintf(far, sizeof far, "  %.0f m", away);
+            const std::string text = it.text + far;
+            const float px = ui::theme::snap(std::max(6.0f, 12.0f * u));
+            const ImVec2 size = evenText(nullptr, font, px, {}, 0, text), to(ui::theme::snap(foot.x - size.x * 0.5f), ui::theme::snap(foot.y + 3.0f * u));
+            const float o = std::max(1.0f, m.px);
+            for (const ImVec2 d : {ImVec2(-o, 0), ImVec2(o, 0), ImVec2(0, -o), ImVec2(o, o)})
+                evenText(dl, font, px, ImVec2(to.x + d.x, to.y + d.y), dark, text);
+            evenText(dl, font, px, to, col, text);
+        };
+
         g_model.forEach(
             g_frame.load(std::memory_order_relaxed), static_cast<uint64_t>(sa_clock::nowMs()),
             [&](const Item &it) {
+                if (it.kind == Item::Mark)
+                    return drawMark(it);
                 const Box &b = boxes[it.anchor > 2 ? 0 : it.anchor];
+                const ImVec2 p0 = it.whole ? pic0 : ImVec2(mapX(b, it.x), mapY(b, it.y)), p1 = it.whole ? pic1 : ImVec2(mapX(b, it.x + it.w), mapY(b, it.y + it.h));
                 if (it.kind == Item::Tap)
                 {
-                    areas.push_back({it.text, mapX(b, it.x), mapY(b, it.y), mapX(b, it.x + it.w), mapY(b, it.y + it.h)});
+                    areas.push_back({it.text, p0.x, p0.y, p1.x, p1.y});
                     if (it.round > 0.0f && g_buttons.pressed(it.text)) // round 0: a place without a button to see (unseen)
-                        dl->AddRectFilled(ImVec2(areas.back().x0, areas.back().y0), ImVec2(areas.back().x1, areas.back().y1), rgbaOf(255, 255, 255, 0.25f), mapSize(b, it.round));
+                        dl->AddRectFilled(p0, p1, rgbaOf(255, 255, 255, 0.25f), mapSize(b, it.round));
                 }
                 else if (it.kind == Item::Panel)
                 {
                     menuShown = true;
-                    ui::theme::panel(dl, mapX(b, it.x), mapY(b, it.y), mapX(b, it.x + it.w), mapY(b, it.y + it.h), mapSize(b, it.size));
+                    ui::theme::panel(dl, p0.x, p0.y, p1.x, p1.y, mapSize(b, it.size));
                 }
                 else if (it.kind == Item::Selected)
-                    ui::theme::selected(dl, mapX(b, it.x), mapY(b, it.y), mapX(b, it.x + it.w), mapY(b, it.y + it.h));
+                    ui::theme::selected(dl, p0.x, p0.y, p1.x, p1.y);
                 else if (it.kind == Item::Title)
                 {
                     const std::string title = ui::theme::capitals(it.text);
@@ -189,12 +287,13 @@ namespace gtasa::lua
                 else if (it.kind == Item::Map)
                 {
                     if (it.map)
-                        drawMap(*it.map, ImVec2(mapX(b, it.x), mapY(b, it.y)), ImVec2(mapX(b, it.x + it.w), mapY(b, it.y + it.h)), mapSize(b, it.round), mapSize(b, 1.0f), rgbaOf(it.r, it.g, it.b, it.a / 255.0f));
+                        drawMap(*it.map, p0, p1, mapSize(b, it.round), mapSize(b, 1.0f), rgbaOf(it.r, it.g, it.b, it.a / 255.0f));
                 }
                 else if (it.kind == Item::Rect)
                 {
-                    const ImVec2 p0(mapX(b, it.x), mapY(b, it.y)), p1(mapX(b, it.x + it.w), mapY(b, it.y + it.h));
                     const float r = mapSize(b, it.round);
+                    if (!it.whole && it.size <= 0.0f && it.w < kW && it.a > 60) // (not a tint over the whole picture)
+                        g_filled.push_back({p0.x, p0.y, p1.x, p1.y});
                     if (it.size > 0.0f)
                         dl->AddRect(p0, p1, rgbaOf(it.r, it.g, it.b, it.a / 255.0f), r, 0, std::max(1.0f, mapSize(b, it.size)));
                     else

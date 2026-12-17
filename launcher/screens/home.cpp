@@ -366,7 +366,7 @@ namespace screens
             return s == ui::Status::Good ? theme::kTeal : s == ui::Status::Failed ? theme::kRed : theme::kAmber;
         }
 
-        constexpr const char *kDiscordInvite = "https://discord.gg/XyWhaePNqQ"; // the project's server; opened in the browser, nothing is sent by the launcher
+        constexpr const char *kDiscordInvite = "https://batinium.github.io/gta-sa-ps2-recompiled/discord.html"; // site/discord.html: sends the browser on to the invite, which can change there without a new version
 
         // A phone's or a tablet's cards: only what the tab strip has no way to (the disc or Setup, the game pack) and, as on a
         // computer, Report a problem while something needs the player. Mods, Saves and Report are tabs. The cards are a

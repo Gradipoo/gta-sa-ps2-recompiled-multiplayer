@@ -33,6 +33,17 @@
 #include <ucontext.h>
 #include <unistd.h>
 #include <sys/syscall.h>
+#elif defined(__FreeBSD__)
+#include <csignal>
+#include <cxxabi.h>
+#include <dlfcn.h>
+#include <link.h>
+#include <sys/types.h>
+#include <sys/sysctl.h>
+#include <sys/thr.h>
+#include <sys/user.h>
+#include <ucontext.h>
+#include <unistd.h>
 #elif defined(__APPLE__)
 #include <cxxabi.h>
 #include <dlfcn.h>
@@ -43,7 +54,7 @@
 
 namespace gtasa
 {
-#if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
+#if defined(_WIN32) || defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
     namespace
     {
         // [sa] The report lines both samplers (Windows, Linux / macOS) print (cleanup stage 3: were a copy in each).
@@ -619,8 +630,8 @@ namespace gtasa
             g_spikeToNs.store(now, std::memory_order_release);
         }
     }
-#elif defined(__linux__) || defined(__APPLE__)
-    // Linux: the sampler thread sends SIGPROF to each sampled thread (tgkill); the handler hands its RIP back. macOS: the
+#elif defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
+    // Linux and FreeBSD: the sampler thread sends SIGPROF to each sampled thread (tgkill / thr_kill); the handler hands its RIP back. macOS: the
     // sampler suspends each sampled thread (a Mach thread port), reads its PC and resumes it. Same reports as on Windows
     // (guest functions, host symbols, [spike] frames, SA_PROFILE_GUEST_FILE); SA_PROFILE_CALLERS and
     // SA_PROFILE_LINES are Windows only - `perf record -g` / Instruments cover them here (docs/LINUX.md, MACOS.md).
@@ -629,7 +640,7 @@ namespace gtasa
 #if defined(__APPLE__)
         using SampledThread = thread_act_t;
 #else
-        using SampledThread = pid_t;
+        using SampledThread = pid_t; // FreeBSD: the thread id (lwpid_t, the same type)
 #endif
         std::atomic<int64_t> g_lastFrameNs{0}, g_spikeFromNs{0}, g_spikeToNs{0};
         int64_t g_spikeMs = 0;
@@ -638,11 +649,13 @@ namespace gtasa
 
         using sa_clock::nowNs; // util/clock.h
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(__FreeBSD__)
         void onSample(int, siginfo_t *, void *context)
         {
             const ucontext_t *uc = static_cast<const ucontext_t *>(context);
-#if defined(__aarch64__) // [android] arm64 Linux: mcontext.pc
+#if defined(__FreeBSD__)
+            g_sampledRip.store(static_cast<uintptr_t>(uc->uc_mcontext.mc_rip), std::memory_order_relaxed);
+#elif defined(__aarch64__) // [android] arm64 Linux: mcontext.pc
             g_sampledRip.store(static_cast<uintptr_t>(uc->uc_mcontext.pc), std::memory_order_relaxed);
 #else
             g_sampledRip.store(static_cast<uintptr_t>(uc->uc_mcontext.gregs[REG_RIP]), std::memory_order_relaxed);
@@ -689,8 +702,13 @@ namespace gtasa
             return true;
 #else
             g_sampleReady.store(false, std::memory_order_relaxed);
+#if defined(__FreeBSD__)
+            if (thr_kill(thread, SIGPROF) != 0)
+                return false;
+#else
             if (syscall(SYS_tgkill, getpid(), thread, SIGPROF) != 0)
                 return false;
+#endif
             const int64_t deadline = nowNs() + 2000000;
             while (!g_sampleReady.load(std::memory_order_acquire) && nowNs() < deadline)
                 std::this_thread::yield();
@@ -766,6 +784,21 @@ namespace gtasa
             }
             vm_deallocate(mach_task_self(), reinterpret_cast<vm_address_t>(list), n * sizeof(thread_act_t));
             return out;
+#elif defined(__FreeBSD__)
+            const int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID | KERN_PROC_INC_THREAD, getpid()};
+            size_t bytes = 0;
+            if (sysctl(mib, 4, nullptr, &bytes, nullptr, 0) != 0)
+                return out;
+            std::vector<kinfo_proc> list(bytes / sizeof(kinfo_proc) + 16); // threads may start in between
+            bytes = list.size() * sizeof(kinfo_proc);
+            if (sysctl(mib, 4, list.data(), &bytes, nullptr, 0) != 0)
+                return out;
+            list.resize(bytes / sizeof(kinfo_proc));
+            for (const kinfo_proc &kp : list)
+                for (const std::string &w : wanted)
+                    if (w == kp.ki_tdname)
+                        out.emplace_back(kp.ki_tid, w);
+            return out;
 #else
             DIR *dir = opendir("/proc/self/task");
             if (!dir)
@@ -795,8 +828,8 @@ namespace gtasa
         bool hostSymbol(uintptr_t addr, std::string *name, uintptr_t *start, uint64_t *size)
         {
             Dl_info info{};
-#if defined(__APPLE__) || defined(__ANDROID__) // [android] bionic has no dladdr1 either
-            // Mach-O's dladdr has no symbol size: the caller bounds a generated function by the next one (0 here)
+#if defined(__APPLE__) || defined(__ANDROID__) || defined(__FreeBSD__) // [android] bionic has no dladdr1 either
+            // Mach-O's (and FreeBSD's) dladdr has no symbol size: the caller bounds a generated function by the next one (0 here)
             if (!dladdr(reinterpret_cast<void *>(addr), &info) || !info.dli_sname)
                 return false;
             const struct
@@ -832,8 +865,8 @@ namespace gtasa
         if (sa_env::isSet("SA_PROFILE_SPIKES"))
             g_spikeMs = sa_env::int64Or("SA_PROFILE_SPIKES", 0);
         if (sa_env::isSet("SA_PROFILE_CALLERS") || sa_env::isSet("SA_PROFILE_LINES"))
-            std::fprintf(stderr, "[profile] SA_PROFILE_CALLERS / SA_PROFILE_LINES are Windows only: use perf record -g on Linux\n");
-#if defined(__linux__)
+            std::fprintf(stderr, "[profile] SA_PROFILE_CALLERS / SA_PROFILE_LINES are Windows only: use perf record -g on Linux, pmcstat on FreeBSD\n");
+#if defined(__linux__) || defined(__FreeBSD__)
         struct sigaction sa{};
         sa.sa_sigaction = &onSample;
         sa.sa_flags = SA_SIGINFO | SA_RESTART;
@@ -866,8 +899,8 @@ namespace gtasa
                     info.generated = known && generatedName(name.c_str());
                     if (known && size && start == host)
                         info.size = size;
-#if defined(__APPLE__)
-                    // no symbol sizes in Mach-O's dladdr: up to the next generated function
+#if defined(__APPLE__) || defined(__FreeBSD__)
+                    // no symbol sizes in this dladdr: up to the next generated function
                     if (known && start == host)
                     {
                         auto next = std::upper_bound(map.begin(), map.end(), host, [](uintptr_t v, const HostFn &f) { return v < f.host; });

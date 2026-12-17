@@ -68,7 +68,6 @@ Add the language	Dodaj język
 Add your Apple ID in Xcode > Settings > Accounts, then check again.	Dodaj swoje Apple ID w Xcode > Settings > Accounts i sprawdź ponownie.
 Add your Apple ID in Xcode. With a free one, the app stops after 7 days.	Dodaj swoje Apple ID w Xcode. Z darmowym aplikacja przestaje działać po 7 dniach.
 Add your own .gxt translation to a spare slot. Pick the slot that has your accents.	Dodaj własne tłumaczenie .gxt do wolnego miejsca. Wybierz miejsce, które obsługuje twoje znaki.
-Address and code are complete.	Adres i kod są kompletne.
 Address {0}, but no code. That works only if your friend plays without one.	Adres {0}, ale bez kodu. Zadziała tylko wtedy, gdy znajomy gra bez kodu.
 Adds a frame between two game frames. Needs macOS 26; best at 45 FPS or more.	Dodaje klatkę między dwiema klatkami gry. Wymaga macOS 26; najlepiej od 45 FPS.
 After the install	Po instalacji
@@ -251,7 +250,6 @@ Choose a text file...	Wybierz plik tekstowy...
 Choose another	Wybierz inny
 Choose another Lossless.dll...	Wybierz inny Lossless.dll...
 Choose another folder for the build.	Wybierz inny folder na kompilację.
-Choose how many play	Wybierz, ile osób gra
 With 5 or more, host on a computer with a fast line: your game sends everything to everybody.	Przy 5 lub więcej graczach hostuj na komputerze z szybkim łączem: twoja gra wysyła wszystko do wszystkich.
 Choose one of the four slots.	Wybierz jedno z czterech miejsc.
 Choose the .sapack file the launcher made on your computer.	Wybierz plik .sapack, który launcher zrobił na twoim komputerze.
@@ -451,7 +449,6 @@ Edit {0}	Edytuj {0}
 Edited by you	Edytowane przez ciebie
 Empty: the mod's own name	Puste: nazwa samego moda
 Enable all	Włącz wszystkie
-Everybody needs the same version of the game.	Wszyscy potrzebują tej samej wersji gry.
 Everything else	Cała reszta
 Everything is ready	Wszystko gotowe
 Experimental. PC plugins (.asi, .dll) don't run.	Eksperymentalne. Wtyczki PC (.asi, .dll) nie działają.
@@ -503,7 +500,6 @@ Free some space and try again.	Zwolnij trochę miejsca i spróbuj ponownie.
 Free some space on the computer or phone, then try again.	Zwolnij trochę miejsca na komputerze lub telefonie i spróbuj ponownie.
 Free space	Wolne miejsce
 Free tools that build the game from your disc.	Darmowe narzędzia, które budują grę z twojej płyty.
-Friends can join as soon as your save is loaded.	Znajomi mogą dołączyć, gdy tylko wczyta się twój zapis.
 From the readme: {0}	Z pliku readme: {0}
 From your languages folder	Z twojego folderu języków
 GPU driver	Sterownik GPU
@@ -549,7 +545,6 @@ Hide	Ukryj
 Hide details	Ukryj szczegóły
 Hide the readme	Ukryj readme
 Home folder	Folder domowy
-Host	Hostuj
 How a smaller picture is scaled up.	Jak powiększany jest mniejszy obraz.
 How a smaller picture is scaled up. MetalFX temporal is sharpest.	Jak mniejszy obraz jest powiększany. MetalFX temporal jest najostrzejszy.
 How it works	Jak to działa
@@ -651,7 +646,6 @@ Its mods move to the mods-removed folder. Delete that folder to free the space.	
 Its name, e.g. Português (empty: the slot's name)	Jego nazwa, np. Português (puste: nazwa miejsca)
 Java 17 (Eclipse Temurin JDK)	Java 17 (Eclipse Temurin JDK)
 Java, the Android SDK and NDK are installed	Java, Android SDK i NDK są zainstalowane
-Join	Dołącz
 Joining the pieces into your game pack.	Składanie kawałków w twój pakiet gry.
 KEYS	KLAWISZE
 Keep	Zachowaj
@@ -680,7 +674,6 @@ Libraries	Biblioteki
 Light	Jasny
 Listing backups	Wyszukiwanie kopii zapasowych
 Load order	Kolejność ładowania
-Load your save	Wczytaj swój zapis
 Loaded {0}. Your old settings are backed up.	Wczytano {0}. Twoje stare ustawienia mają kopię zapasową.
 Loading...	Wczytywanie...
 Loads later: it wins over the mods before it	Ładuje się później: wygrywa z modami przed nim
@@ -954,7 +947,6 @@ Or a new category	Albo nowa kategoria
 Or click to choose it, or copy it from a DVD.	Albo kliknij, aby go wybrać, albo skopiuj go z DVD.
 Or click to choose it.	Albo kliknij, aby go wybrać.
 Or drop it on this window.	Albo upuść go na to okno.
-Or type the address and the code.	Albo wpisz adres i kod.
 Other	Inne
 Over the internet: the same VPN for all, such as Tailscale.	Przez internet: ten sam VPN dla wszystkich, np. Tailscale.
 Overview	Przegląd
@@ -972,7 +964,6 @@ Packages the build needs are missing	Brakuje pakietów potrzebnych do kompilacji
 Parts that are off	Wyłączone części
 Parts to look at	Części do sprawdzenia
 Password	Hasło
-Paste invite	Wklej zaproszenie
 Path copied	Ścieżka skopiowana
 Paused: the phone is hot. It goes on by itself once it cools.	Wstrzymano: telefon jest gorący. Ruszy sam, gdy ostygnie.
 Peds / Skins	Postacie / Skórki
@@ -1130,7 +1121,6 @@ Scripts / CLEO	Skrypty / CLEO
 Search again	Szukaj ponownie
 Search mods	Szukaj modów
 See Settings > Device.	Zobacz Ustawienia > Urządzenie.
-Send your friends the invite	Wyślij znajomym zaproszenie
 Set up the Android tools	Skonfiguruj narzędzia Androida
 Set up the Android tools (about {0} MB)	Skonfiguruj Androida (ok. {0} MB)
 Set up the Android tools and accept the licences.	Skonfiguruj narzędzia Androida i zaakceptuj licencje.
@@ -1183,7 +1173,6 @@ Something went wrong	Coś poszło nie tak
 Source folder	Folder źródła
 Source libraries	Biblioteki źródłowe
 Standard	Standardowa
-Start	Uruchom
 Start again	Zacznij od nowa
 Start and host	Uruchom jako host
 Start and join	Uruchom i dołącz
@@ -1192,10 +1181,8 @@ Start the game	Uruchom grę
 Start without mods	Uruchom bez modów
 Free roam	Wolna gra
 My story save	Mój zapis
-Friends can join a few seconds later.	Znajomi mogą dołączyć kilka sekund później.
 You play in your own save. Missions wait until you leave the others.	Grasz na własnym zapisie. Misje czekają, aż opuścisz pozostałych.
 Straight into San Andreas with the whole map open. No save needed, no missions. It has its own saves.	Prosto do San Andreas z całą mapą otwartą. Bez zapisu i bez misji. Ma własne zapisy.
-Start, then load your save	Uruchom i wczytaj swój zapis
 Started. If it doesn't open, trust your Apple ID in Settings > General > VPN & Device Management.	Uruchomiono. Jeśli się nie otworzy, zaufaj swojemu Apple ID w Ustawieniach > Ogólne > VPN i zarządzanie urządzeniem.
 Starting	Uruchamianie
 Starting...	Uruchamianie...
@@ -1494,7 +1481,6 @@ Unplug the phone, plug it in again and retry.	Odłącz telefon, podłącz go pon
 Unplug the phone, unlock it and plug it in again.	Odłącz telefon, odblokuj go i podłącz ponownie.
 Unzip it here and keep the folder it makes.	Rozpakuj go tutaj i zachowaj folder, który powstanie.
 Unzip it here. Then download https://github.com/bylaws/linkernsbypass/archive/aa3975893d83ef1bc84c321ec60c65fbf1287887.zip and put its contents in lib/linkernsbypass inside the new folder.	Rozpakuj go tutaj. Potem pobierz https://github.com/bylaws/linkernsbypass/archive/aa3975893d83ef1bc84c321ec60c65fbf1287887.zip i umieść jego zawartość w lib/linkernsbypass wewnątrz nowego folderu.
-Up to 8 people. Your game is the host: when you close it, the session ends.	Do 8 osób. Twoja gra jest hostem: gdy ją zamkniesz, sesja się kończy.
 Update	Aktualizuj
 Update Visual Studio	Zaktualizuj Visual Studio
 Update available: {0}	Dostępna aktualizacja: {0}
@@ -1584,7 +1570,6 @@ You choose it in the app, on the device	Wybierasz ją w aplikacji, na urządzeni
 You have changes in this git folder. Commit them or update with git yourself.	W tym folderze git są zmiany. Zrób commit albo zaktualizuj przez git samodzielnie.
 You have {0}. Updating rebuilds the launcher. Your disc, saves, mods and settings stay.	Masz wersję {0}. Aktualizacja przebudowuje launcher. Twoja płyta, zapisy, mody i ustawienia zostają.
 You haven't accepted Xcode's licence yet	Nie zaakceptowano jeszcze licencji Xcode
-You join your friend automatically.	Dołączysz do znajomego automatycznie.
 You may need to trust your certificate on the device. The last step shows how.	Na urządzeniu może trzeba będzie zaufać twojemu certyfikatowi. Ostatni krok pokazuje, jak.
 You need a Mac with Xcode to build for iOS	Do budowania na iOS potrzebny jest Mac z Xcode
 You need the .iso	Potrzebny jest plik .iso
@@ -1855,8 +1840,6 @@ Ask your friend for the join code. It is in the invite too.	Poproś znajomego o 
 Looking for games in your network...	Szukam gier w twojej sieci...
 None yet. The host's game has to be running, in the same Wi-Fi. Guest Wi-Fi and firewalls can hide it.	Jeszcze żadnej. Gra hosta musi działać, w tym samym Wi-Fi. Wi-Fi dla gości i zapory mogą ją ukryć.
 Windows, Mac and iPhone ask the host once whether to allow the game. It needs a yes.	Windows, Mac i iPhone pytają hosta raz, czy zezwolić grze. Odpowiedź musi brzmieć tak.
-Choose a game, or paste the invite	Wybierz grę albo wklej zaproszenie
-With a VPN or from another network: paste your friend's invite.	Przez VPN lub z innej sieci: wklej zaproszenie od znajomego.
 Build now	Zbuduj teraz
 Build the game once more?	Zbudować grę jeszcze raz?
 Has to be made once more	Trzeba zrobić jeszcze raz
@@ -1875,3 +1858,80 @@ QUICK SAVES AND AUTOSAVES	SZYBKIE I AUTOMATYCZNE ZAPISY
 Autosave	Autozapis
 Before a mission	Przed misją
 Quick save	Szybki zapis
+Copy the code	Kopiuj kod
+Code copied. Send it to your friends.	Kod skopiowany. Wyślij go znajomym.
+Not complete yet. Twelve letters, or an address like 192.168.1.20 with the code after it.	Jeszcze niepełne. Dwanaście liter albo adres jak 192.168.1.20 i za nim kod.
+Some networks do not allow a direct connection. The game says so then, and Tailscale helps.	Niektóre sieci nie pozwalają na bezpośrednie połączenie. Gra wtedy to powie, a pomoże Tailscale.
+There is no code or invite in what you copied. Copy your friend's whole message and try again.	W skopiowanym tekście nie ma kodu ani zaproszenia. Skopiuj całą wiadomość znajomego i spróbuj ponownie.
+Paste	Wklej
+{0} players	Liczba graczy: {0}
+without mods	bez modów
+More options	Więcej opcji
+How many can play	Ile osób może grać
+Your world	Twój świat
+Your address, to type by hand: {0}	Twój adres, do wpisania ręcznie: {0}
+The code is complete.	Kod jest kompletny.
+What do you want to do?	Co chcesz zrobić?
+Host a game	Załóż grę
+You start it, and your friends come to you.	Ty ją uruchamiasz, a znajomi przychodzą do ciebie.
+Join a game	Dołącz do gry
+A friend has started it, and you go there.	Znajomy ją uruchomił, a ty idziesz do niego.
+Up to 8 players, each on their own device with their own copy. Everybody needs the same version of the game.	Do 8 graczy, każdy na swoim urządzeniu i z własną kopią. Wszyscy potrzebują tej samej wersji gry.
+Where are your friends?	Gdzie są twoi znajomi?
+In the same place	W tym samym miejscu
+Somewhere else	Gdzie indziej
+In another home, over the internet. They join with a code.	W innym domu, przez internet. Dołączają kodem.
+Before you play over the internet	Zanim zagrasz przez internet
+A small server helps the games find each other. You do not play through it.	Mały serwer pomaga grom się znaleźć. Nie gracie przez niego.
+Change	Zmień
+Friends somewhere else	Znajomi gdzie indziej
+Friends in the same place	Znajomi w tym samym miejscu
+Over the internet	Przez internet
+Send this to your friends	Wyślij to znajomym
+No code needed	Kod niepotrzebny
+They press Multiplayer, then Join a game, and type the code. It works while your game is running.	Naciskają Gra wieloosobowa, potem Dołącz do gry, i wpisują kod. Działa, dopóki twoja gra jest włączona.
+They press Multiplayer, then Join a game. Your game is in the list there.	Naciskają Gra wieloosobowa, potem Dołącz do gry. Twoja gra jest tam na liście.
+They press Multiplayer, then Join a game. Your game is in the list there and asks for this code.	Naciskają Gra wieloosobowa, potem Dołącz do gry. Twoja gra jest tam na liście i pyta o ten kod.
+Friends in another home? Switch on the same VPN for all of you, such as Tailscale, and send them the invite.	Znajomi w innym domu? Włączcie wszyscy ten sam VPN, np. Tailscale, i wyślij im zaproszenie.
+That is a code for the internet.	To kod do gry przez internet.
+Your friend from last time.	Znajomy z ostatniego razu.
+That is an invite, with address and code.	To zaproszenie, z adresem i kodem.
+That is a code for a game in your network. Choose the game in the list above. Is it not there? Ask your friend for the whole invite.	To kod do gry w twojej sieci. Wybierz ją z listy powyżej. Nie ma jej? Poproś znajomego o całe zaproszenie.
+The twelve letters your friend sent you. A whole invite or an address works too.	Dwanaście liter od znajomego. Całe zaproszenie albo adres też działa.
+Friend in the same place	Znajomy w tym samym miejscu
+Friend somewhere else	Znajomy gdzie indziej
+What did your friend send you?	Co przysłał ci znajomy?
+It does not connect?	Nie łączy?
+What to check	Co sprawdzić
+Asks your friend's game once whether you can reach it. It does not start anything.	Pyta raz grę znajomego, czy możesz się z nią połączyć. Niczego nie uruchamia.
+Everybody needs the same version of the game. You have {0}.	Wszyscy potrzebują tej samej wersji gry. Masz {0}.
+All have to be in the same Wi-Fi. Guest Wi-Fi often keeps devices apart.	Wszyscy muszą być w tej samej sieci Wi-Fi. Sieć dla gości często oddziela urządzenia.
+A VPN such as Tailscale counts as the same network, when it is on for everybody. Use the invite then.	VPN, np. Tailscale, liczy się jako ta sama sieć, gdy wszyscy go włączą. Użyj wtedy zaproszenia.
+You are asked this only once.	To pytanie pojawia się tylko raz.
+The game starts. Load your save, then your friends can join.	Gra się uruchomi. Wczytaj swój zapis, a znajomi będą mogli dołączyć.
+Type the game's code first.	Najpierw wpisz kod gry.
+First choose a game, or type your friend's code.	Najpierw wybierz grę albo wpisz kod od znajomego.
+First choose a game, or paste the invite.	Najpierw wybierz grę albo wklej zaproszenie.
+This only works when you both have the same version.	To działa tylko, gdy obaj macie tę samą wersję.
+The game starts, shows whose game it is and asks you before you join.	Gra się uruchomi, pokaże, czyja to gra, i zapyta, zanim dołączysz.
+The game starts. Load your save, and you join by yourself.	Gra się uruchomi. Wczytaj swój zapis, a dołączysz automatycznie.
+The game starts and you join your friend.	Gra się uruchomi i dołączysz do znajomego.
+In your Wi-Fi or hotspot. The same VPN, such as Tailscale, counts too.	W twojej sieci Wi-Fi lub hotspocie. Ten sam VPN, np. Tailscale, też się liczy.
+In your Wi-Fi, hotspot or VPN	W twojej sieci Wi-Fi, hotspocie lub VPN
+This short code only works in the same network: choose the game in the list above. Is your friend in another home? Then it takes the code with twelve letters.	Ten krótki kod działa tylko w tej samej sieci: wybierz grę z listy powyżej. Znajomy jest w innym domu? Wtedy potrzebny jest kod z dwunastu liter.
+Paste the whole message, or type the address and the code. Friend in another home? Switch on the same VPN first, such as Tailscale.	Wklej całą wiadomość albo wpisz adres i kod. Znajomy jest w innym domu? Najpierw włączcie ten sam VPN, np. Tailscale.
+Code for the internet	Kod do gry przez internet
+Code for your network	Kod do twojej sieci
+Share this only with friends you trust	Udostępniaj to tylko zaufanym znajomym
+Everybody who joins can see your internet address, and you see theirs.	Każdy, kto dołączy, zobaczy twój adres internetowy, a ty zobaczysz jego.
+Only join people you trust	Dołączaj tylko do ludzi, którym ufasz
+The other players can see your internet address, and you see theirs.	Inni gracze zobaczą twój adres internetowy, a ty zobaczysz ich adresy.
+Play only with friends you trust	Graj tylko ze znajomymi, którym ufasz
+The address can show your town, but not your name or street.	Adres może zdradzić miasto, ale nie nazwisko ani ulicę.
+The game starts and waits for your friends.	Gra się uruchomi i poczeka na znajomych.
+When you close your game, it ends for everybody.	Gdy zamkniesz swoją grę, skończy się dla wszystkich.
+Online play is ready	Gra przez internet jest gotowa
+The server does not answer. Same network and Tailscale still work.	Serwer nie odpowiada. W tej samej sieci i przez Tailscale nadal działa.
+The server does not answer	Serwer nie odpowiada
+The code is a new one now. Send it to your friends.	Kod jest teraz nowy. Wyślij go znajomym.
+A new code is made each hour.	Co godzinę powstaje nowy kod.

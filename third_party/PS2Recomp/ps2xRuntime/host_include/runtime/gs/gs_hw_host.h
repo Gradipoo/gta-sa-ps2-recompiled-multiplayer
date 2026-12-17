@@ -21,3 +21,7 @@ void gsHwRegisterHostTextureMips(uint64_t key, uint32_t width, uint32_t height, 
 bool gsHwHostTextureLost(uint64_t key);
 // The game's frame rate is limited to 60 or less: one of the things that choose between one and two passes a draw (PS2X_HW_ONE_PASS). Any thread.
 void gsHwFewFrames(bool few);
+// Frame interpolation rests although the player has it on (a limit of 30 fps: a rate chosen to save work). Any thread.
+void gsHwPauseInterpolation(bool on);
+// How long the picture shown last had been finished when the main thread took it (ns; -1: none yet). Any thread.
+int64_t gsHwFrameWaitedNs();

@@ -470,9 +470,9 @@ time (nothing is loaded at the start).
   frame generation runs there and that the presenter handed every 3D frame's inputs over (`fg_diag` in the `upscale` reply: `ok`,
   `no_picture` = menu / loading frames, `no_inputs`, `no_textures`). Frame generation is also checked headless by `framegen_check.py`.
 * **Frame cap = what the screen shows**: the real frames are held to `cap / 2` by a wait at the end of `present()` (`setFrameLimitUs`,
-  the same `applyFrameLimit` as DLSS-G's Reflex limit). Unlimited: no limit. **Below 60** (cap 30 would need 15 real frames) no limit is
+  the same `applyFrameLimit` as DLSS-G's Reflex limit). Unlimited: no limit. **Below 60** no limit is
   set: a sleep in `present()` holds the host loop that drives the game (measured: cap 30 -> 8 real fps, game at 22 fps), so the real
-  frames stay at the game's own cap (30) and the screen shows 60 (`fg_why` says so). At cap 30 the game draws every other VBlank; the
+  frames stay at the game's own cap (30) and the screen shows 60 (`fg_why` says so). With `SA_TIMING_PACE=vblank` the game draws every other VBlank; the
   GS renderer used to take each drawn-nothing frame for a camera cut (no frame generation, a temporal upscaler reset every frame): a
   frame that drew nothing is now skipped by the pairing (`gs_hw.cpp frameDrewNothing`, `SA_MOTION_BLANK=0` = the old rule), and
   cap 30 gives 30 real / 60 shown with MetalFX temporal at 0 resets in 91 runs.

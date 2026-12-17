@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <iterator>
 
@@ -19,13 +20,15 @@ namespace sa_net
         constexpr double kAsleepMs = 2000.0;      // no poll for this long: the device slept
         constexpr double kCookieMs = 10000.0;     // a cookie is good for one to two of these
         constexpr int kReadsPerPoll = 512;        // a flood cannot hold up the frame
-        constexpr double kGuestPerSecond = 500.0, kStrangerPerSecond = 80.0; // datagrams a guest / all strangers together may send: seven guests at once ask twice a second each, and check beside it
+        constexpr double kGuestPerSecond = 500.0, kCrowdsPerSecond = 60.0, kStrangerPerSecond = 80.0; // datagrams a guest / all strangers together may send: seven guests at once ask twice a second each, and check beside it
 
         constexpr size_t kEventsWaiting = 512, kEventWindow = 32, kCrowdsWaiting = 16 * kMaxPlayers;
         constexpr size_t kAroundBytes = 28; // UDP and IP put this much around every datagram
         // An event that is not confirmed goes out again after so long, the first time before any answer can be here: what is lost (a shot,
         // a crash) would be seen too late otherwise.
         constexpr double kEventAgainMs[] = {35.0, 70.0, 140.0, 200.0};
+        constexpr size_t kMostKnown = 256, kMostKnocks = 4;
+        constexpr double kKnockMs = 5000.0, kNoMs = 120000.0, kKickMs = 60000.0, kBlockedIpMs = 600000.0; // a visitor who has gone; how long a no holds, and a kick
         constexpr int kStretchRounds = 20000; // some ten milliseconds, once per session
 
         // a token bucket with one second's worth of room; false: too many
@@ -57,9 +60,23 @@ namespace sa_net
             "The host ended the game.",
             "No connection to the other game.",
             "The join code is wrong.",
+            "The host has removed you from the game.",
+            "The host has blocked you. You cannot join this game.",
+            "The host has locked the game: nobody new gets in now.",
+            "The host said no.",
+            "The host is being asked...",
+            "The players voted to kick you. You can come back in 5 minutes.",
+            "This code has run out. Ask the host for the new one.",
         };
         static_assert(sizeof kLine / sizeof *kLine == static_cast<size_t>(Reason::Count), "one line per Reason");
         return kLine[r < Reason::Count ? static_cast<size_t>(r) : 0];
+    }
+
+    std::string visitorTag(uint64_t who)
+    {
+        char t[8];
+        std::snprintf(t, sizeof t, "#%04X", static_cast<unsigned>(who & 0xFFFFu));
+        return t;
     }
 
     uint32_t Session::randomToken()
@@ -77,7 +94,8 @@ namespace sa_net
         m_line = {};
         m_clock = {};
         m_rules = 0;
-        m_crowd.clear(), m_events.clear();
+        m_crowd.clear(), m_events.clear(), m_voteNews.clear();
+        m_vote = {}, m_voteSeen = 0;
         m_links = {};
         std::memset(m_names, 0, sizeof m_names);
         m_pingMs = -1;
@@ -97,6 +115,10 @@ namespace sa_net
         for (uint64_t &s : m_secret)
             s = (static_cast<uint64_t>(m_random()) << 32) | m_random();
         m_guests = {};
+        m_openJoin = m_waitsForYes = m_keptOut = false;
+        m_aside.clear(), m_known.clear(), m_blockedIps.clear(), m_knocks.clear(), m_no.clear();
+        m_ballot = {};
+        m_letInAt = 0, m_oldCodes.clear(), m_oldKeys.clear();
     }
 
     bool Session::host(const Address &at, int maxPlayers, const std::string &code, std::string &why)
@@ -105,15 +127,38 @@ namespace sa_net
         start();
         if (!m_udp.listen(at, why))
             return m_why = why, false;
-        m_code = cleanCode(code);
-        for (uint8_t &b : m_salt)
-            b = static_cast<uint8_t>(m_random());
-        m_key = seal::stretch(m_code, m_salt.data(), m_salt.size(), kStretchRounds);
+        useCode(code);
         m_phase = Phase::Hosting;
         m_id = 0;
         m_maxPlayers = std::max(2, std::min(maxPlayers, kMaxPlayers));
+        m_nets = ownNetworks();
         return true;
     }
+    bool Session::changeCode(const std::string &code)
+    {
+        if (m_phase != Phase::Hosting)
+            return false;
+        constexpr size_t kMostOld = 2; // each takes a moment to prepare
+        if (!m_code.empty())
+            m_oldCodes.push_back(m_code);
+        if (m_oldCodes.size() > kMostOld)
+            m_oldCodes.erase(m_oldCodes.begin());
+        useCode(code);
+        m_oldKeys.clear();
+        for (const std::string &old : m_oldCodes) // with the salt of now: so a code from before can be told from a wrong one
+            m_oldKeys.push_back(seal::stretch(old, m_salt.data(), m_salt.size(), kStretchRounds));
+        return true;
+    }
+    // Anybody may ask for a Challenge. The salt and the host's number in it are the same every time, also in the next session with this code:
+    // two different answers would let a stranger try out codes at home, without a word from somebody who knows it.
+    void Session::useCode(const std::string &code)
+    {
+        m_code = cleanCode(code);
+        const Key salt = seal::Hmac(m_install.data(), m_install.size()).add("salt", 4).add(m_code.data(), m_code.size()).done();
+        std::copy(salt.begin(), salt.begin() + static_cast<std::ptrdiff_t>(m_salt.size()), m_salt.begin());
+        m_key = seal::stretch(m_code, m_salt.data(), m_salt.size(), kStretchRounds);
+    }
+    uint64_t Session::hostIdPad() const { return sa_util::le64(derive("host id", Message{}).data()); }
 
     bool Session::join(const std::vector<Address> &to, const std::string &code, std::string &why, double forMs)
     {
@@ -130,19 +175,54 @@ namespace sa_net
         m_lookMs = forMs, m_lookUntil = m_tryUntil = 0;
         return true;
     }
+    bool Session::joinOpen(const std::string &code, std::string &why, double forMs)
+    {
+        leave();
+        start();
+        if (!m_udp.anyPort(why))
+            return m_why = why, false;
+        m_code = cleanCode(code);
+        m_openJoin = true;
+        m_phase = Phase::Joining;
+        m_to.clear(), m_at = 0, m_host = {};
+        m_lookMs = forMs, m_lookUntil = m_tryUntil = 0;
+        return true;
+    }
+    void Session::addWay(const Address &a)
+    {
+        constexpr size_t kMostWays = 10;
+        if (m_openJoin && m_phase == Phase::Joining && m_to.size() < kMostWays && std::find(m_to.begin(), m_to.end(), a) == m_to.end())
+            m_to.push_back(a);
+    }
+    bool Session::takeAside(Address &from, std::vector<uint8_t> &data)
+    {
+        if (m_aside.empty())
+            return false;
+        from = m_aside.front().first, data = std::move(m_aside.front().second);
+        m_aside.pop_front();
+        return true;
+    }
     void Session::greet(double now)
     {
-        m_host = m_to[m_at];
         std::string why;
-        m_udp.connect(m_host, why); // it cannot now (no network at the moment): tried again with the next greeting
+        if (m_openJoin)
+            m_host = {};
+        else
+        {
+            m_host = m_to[m_at];
+            m_udp.connect(m_host, why); // it cannot now (no network at the moment): tried again with the next greeting
+        }
         m_nonce = randomToken(), m_cookie = 0;
         m_haveKey = false; // a host that was started again has another salt
         m_nextHello = now, m_tryUntil = now + kTryMs;
     }
     void Session::tryNext(double now)
     {
-        if (m_at + 1 >= m_to.size() && m_refusal != Reason::None)
+        if ((m_openJoin || m_at + 1 >= m_to.size()) && m_refusal != Reason::None)
             return end(reasonLine(m_refusal));
+        m_waitsForYes = false; // no word for some seconds
+        if (m_openJoin)
+            return greet(now);
         m_at = (m_at + 1) % m_to.size();
         greet(now);
     }
@@ -150,6 +230,12 @@ namespace sa_net
     {
         if (m_lost && r == Reason::Full && now - m_lostAt < kOwnSeatMs)
             return; // the host may not know yet that this player is gone: it asks again
+        m_waitsForYes = r == Reason::Asking;
+        if (m_waitsForYes)
+        {
+            m_tryUntil = now + kTryMs; // the host is being asked: it goes on asking too
+            return;
+        }
         m_refusal = r;
         tryNext(now); // another address of the list may be the right one
     }
@@ -159,7 +245,7 @@ namespace sa_net
         m_phase = Phase::Joining;
         m_lost = true, m_lostAt = now;
         m_lookMs = kLookMs, m_lookUntil = 0;
-        m_refusal = Reason::None;
+        m_refusal = Reason::None, m_waitsForYes = false;
         m_to = {m_host}, m_at = 0;
         greet(now);
     }
@@ -209,7 +295,7 @@ namespace sa_net
         ++m_count.sent, m_count.sentBytes += d.size() + kAroundBytes;
     }
 
-    Key Session::derive(const char *what, const Message &m) const
+    Key Session::derive(const Key &k, const char *what, const Message &m)
     {
         std::vector<uint8_t> d(what, what + std::strlen(what));
         sa_util::putLe32(d, m.nonce);
@@ -217,7 +303,7 @@ namespace sa_net
         d.push_back(m.playerId), d.push_back(m.maxPlayers);
         sa_util::putLe64(d, m.cookie);
         sa_util::putLe64(d, m.hostNonce);
-        return seal::Hmac(m_key.data(), m_key.size()).add(d.data(), d.size()).done();
+        return seal::Hmac(k.data(), k.size()).add(d.data(), d.size()).done();
     }
     void Session::makeLine(Line &l, const Message &welcome, bool host) const
     {
@@ -244,7 +330,7 @@ namespace sa_net
         if (m_phase != Phase::Hosting && m_phase != Phase::Joined)
             return false;
         e.from = static_cast<uint8_t>(m_id);
-        if (!validEvent(e) || (e.to != kToAll && !(players() >> e.to & 1)))
+        if (e.id == kEventVote || !validEvent(e) || (e.to != kToAll && !(players() >> e.to & 1)))
             return false;
         if (m_phase == Phase::Joined)
             return queueEvent(m_links[0], e) && (atOnce(0, e), true);
@@ -300,6 +386,8 @@ namespace sa_net
     {
         if (seat ? e.from != seat : e.from == m_id)
             return;
+        if (e.id == kEventVote) // between a guest and the host only: never passed on
+            return voteWord(e);
         if (e.to == kToAll || e.to == m_id)
             m_events.push_back(e);
         if (seat) // the host passes it on
@@ -419,6 +507,14 @@ namespace sa_net
         return m_remotes[player].motion.sample(nowMs, out);
     }
 
+    double Session::quietMs(int player) const
+    {
+        if (player < 0 || player >= kMaxPlayers)
+            return -1;
+        const double last = std::max(m_remotes[player].heard, m_phase == Phase::Hosting ? m_guests[player].heard : player == 0 ? m_heard : 0.0);
+        return last > 0 ? std::max(0.0, m_now - last) : -1;
+    }
+
     // The proof that a guest really has the address it sends from: it must give back what was sent there. Made from the address, so the
     // host has to remember nothing.
     uint64_t Session::cookieOf(const Address &a, uint32_t nonce, uint32_t round) const
@@ -457,6 +553,189 @@ namespace sa_net
         m_nextPing = now; // tell the others at once
     }
 
+    bool Session::isNear(uint32_t ip) const
+    {
+        return privateRange(ip) || vpnRange(ip) || ip >> 24 == 127 || inNet(ip, 0xA9FE0000u, 16) ||
+               std::any_of(m_nets.begin(), m_nets.end(), [ip](const Network &n) { return n.mask && ((n.ip ^ ip) & n.mask) == 0; });
+    }
+    bool Session::playsFrom(const Address &a) const
+    {
+        return std::any_of(m_guests.begin(), m_guests.end(), [&a](const Guest &g) { return g.here && g.at == a; });
+    }
+    Session::Visitor Session::visitor(int player) const
+    {
+        return m_phase == Phase::Hosting && player > 0 && player < kMaxPlayers && m_guests[player].here ? m_guests[player].visitor : Visitor{};
+    }
+    std::vector<Session::Visitor> Session::asking() const
+    {
+        std::vector<Visitor> v;
+        for (const Knock &k : m_knocks)
+            if (m_now - k.heard < kKnockMs)
+                v.push_back(k.visitor);
+        return v;
+    }
+    void Session::decide(uint64_t who, bool yes)
+    {
+        m_knocks.erase(std::remove_if(m_knocks.begin(), m_knocks.end(), [who](const Knock &k) { return k.visitor.who == who; }), m_knocks.end());
+        if (yes && m_known.size() < kMostKnown)
+            m_known.push_back(who), m_no.erase(who), m_letInAt = m_now;
+        else if (!yes && m_no.size() < kMostKnown)
+            m_no[who] = {m_now + kNoMs, Reason::Declined};
+    }
+    void Session::sendOut(int player, Reason why)
+    {
+        const Visitor v = visitor(player);
+        if (!v.who)
+            return;
+        m_known.erase(std::remove(m_known.begin(), m_known.end(), v.who), m_known.end());
+        if (why == Reason::Blocked)
+        {
+            m_blocked.push_back(v.who);
+            if (m_blockedIps.size() < kMostKnown)
+                m_blockedIps[m_guests[player].at.ip] = m_now + kBlockedIpMs;
+        }
+        else if (m_no.size() < kMostKnown)
+            m_no[v.who] = {m_now + (why == Reason::VotedOut ? kVotedOutMs : kKickMs), why};
+        Message m;
+        m.type = Type::Leave, m.reason = why;
+        for (int again = 0; again < 2; ++again) // nobody confirms it
+            sendTo(player, m, m_now);
+        dropGuest(player, m.reason, m_now);
+    }
+
+    // ---- a vote to kick ----
+    void Session::ballotPlayers(Ballot::Players &who) const
+    {
+        for (int p = 0; p < kMaxPlayers; ++p)
+            who[p] = p == 0 ? ~0ull : visitor(p).who;
+    }
+    void Session::startVote(int target)
+    {
+        if (m_phase == Phase::Hosting)
+            voteStart(0, target);
+        else if (m_phase == Phase::Joined && target > 0 && target < kMaxPlayers && target != m_id)
+            sendVote(0, {VoteWord::Start, static_cast<uint32_t>(target)});
+    }
+    void Session::sayVote(bool yes)
+    {
+        if (!m_vote.id || m_vote.said || m_vote.target == m_id)
+            return;
+        m_vote.said = true;
+        Ballot::Players who;
+        if (m_phase == Phase::Hosting)
+            ballotPlayers(who), m_ballot.say(0, m_vote.id, yes, who);
+        else
+            sendVote(0, {VoteWord::Say, m_vote.id, yes});
+    }
+    bool Session::takeVoteNews(VoteNews &out)
+    {
+        if (m_voteNews.empty())
+            return false;
+        out = m_voteNews.front();
+        m_voteNews.pop_front();
+        return true;
+    }
+    void Session::sendVote(int seat, const VoteWord &v)
+    {
+        ModEvent e = voteEvent(static_cast<uint8_t>(seat), v);
+        e.from = static_cast<uint8_t>(m_id);
+        queueEvent(m_links[seat], e); // a guest's links: [0], the host
+    }
+    void Session::voteStart(int by, int target)
+    {
+        Ballot::Players who;
+        ballotPlayers(who);
+        const Ballot::Answer a = m_ballot.start(by, target, who, m_now);
+        if (a != Ballot::Answer::Ok)
+            return by ? sendVote(by, {VoteWord::Refused, static_cast<uint32_t>(a)}) : voteRefused(a);
+        for (int p = 1; p < kMaxPlayers; ++p)
+            if (m_guests[p].here)
+                sendVote(p, {VoteWord::Runs, m_ballot.running(), static_cast<uint32_t>(target), static_cast<uint32_t>(by), static_cast<uint32_t>(kVoteMs / 1000)});
+        voteRuns(m_ballot.running(), target, by, kVoteMs / 1000);
+    }
+    void Session::voteWord(const ModEvent &e)
+    {
+        VoteWord v;
+        const bool host = m_phase == Phase::Hosting;
+        if (!readVote(e, host, v) || m_voteNews.size() >= 16)
+            return;
+        Ballot::Players who;
+        if (v.kind == VoteWord::Start)
+            voteStart(e.from, static_cast<int>(v.a));
+        else if (v.kind == VoteWord::Say)
+            ballotPlayers(who), m_ballot.say(e.from, v.a, v.b != 0, who);
+        else if (v.kind == VoteWord::Runs && v.a > m_voteSeen)
+            voteRuns(v.a, static_cast<int>(v.b), static_cast<int>(v.c), v.d);
+        else if (v.kind == VoteWord::Over)
+            voteOver(v.a, static_cast<Ballot::End>(v.c));
+        else if (v.kind == VoteWord::Refused)
+            voteRefused(static_cast<Ballot::Answer>(v.a));
+    }
+    void Session::voteRuns(uint32_t id, int target, int by, double seconds)
+    {
+        m_vote = {id, by, target, name(by), name(target), m_now + seconds * 1000.0, by == m_id};
+        m_voteNews.push_back({VoteNews::Runs, m_vote});
+    }
+    void Session::voteOver(uint32_t id, Ballot::End how)
+    {
+        m_voteSeen = std::max(m_voteSeen, id);
+        if (m_vote.id != id)
+            return;
+        m_voteNews.push_back({how == Ballot::End::Kicked ? VoteNews::Kicked : VoteNews::Stays, m_vote});
+        m_vote = {};
+    }
+    void Session::serveVote(double now)
+    {
+        if (m_phase == Phase::Joined && m_vote.id && now > m_vote.until + 5000.0) // the host's word never came
+            m_vote = {};
+        if (m_phase != Phase::Hosting || !m_ballot.running())
+            return;
+        Ballot::Players who;
+        ballotPlayers(who);
+        const uint32_t id = m_ballot.running();
+        const int target = m_ballot.target();
+        const Ballot::End how = m_ballot.look(who, now);
+        if (how == Ballot::End::None)
+            return;
+        for (int p = 1; p < kMaxPlayers; ++p)
+            if (m_guests[p].here && (p != target || how == Ballot::End::Stays))
+                sendVote(p, {VoteWord::Over, id, static_cast<uint32_t>(target), static_cast<uint32_t>(how)});
+        voteOver(id, how);
+        if (how == Ballot::End::Kicked)
+            sendOut(target, Reason::VotedOut);
+    }
+
+    // a guest with the right code; false: `no` says why
+    bool Session::admits(const Address &from, const Visitor &v, double now, Reason &no)
+    {
+        const auto has = [](const auto &list, auto x) { return std::find(list.begin(), list.end(), x) != list.end(); };
+        if (has(m_blocked, v.who))
+            return no = Reason::Blocked, false;
+        if (const auto it = m_no.find(v.who); it != m_no.end())
+        {
+            if (now < it->second.until)
+                return no = it->second.reason, false;
+            m_no.erase(it);
+        }
+        if (has(m_known, v.who))
+            return true;
+        if (const auto it = m_blockedIps.find(from.ip); it != m_blockedIps.end() && now < it->second)
+            return no = Reason::Blocked, false;
+        if (m_locked)
+            return no = Reason::Locked, false;
+        if (m_askFirst)
+        {
+            m_knocks.erase(std::remove_if(m_knocks.begin(), m_knocks.end(), [&](const Knock &k) { return now - k.heard >= kKnockMs; }), m_knocks.end());
+            auto it = std::find_if(m_knocks.begin(), m_knocks.end(), [&v](const Knock &k) { return k.visitor.who == v.who; });
+            if (it == m_knocks.end() && m_knocks.size() < kMostKnocks)
+                it = m_knocks.insert(it, Knock{v, now});
+            if (it != m_knocks.end())
+                it->heard = now;
+            return no = Reason::Asking, false;
+        }
+        return true;
+    }
+
     void Session::hello(const Address &from, const Message &m, double now)
     {
         Message a;
@@ -474,26 +753,46 @@ namespace sa_net
             a.type = Type::Challenge;
             a.cookie = cookieOf(from, m.nonce, round);
             std::memcpy(a.salt, m_salt.data(), m_salt.size());
+            a.hostId = sa_util::le64(seal::Hmac(m_install.data(), m_install.size()).add("host", 4).done().data()) ^ hostIdPad();
             return send(from, a, 0, now);
         }
+        Visitor visitor;
         {
             Message said;
             said.nonce = m.nonce, said.cookie = m.cookie;
-            if (!seal::equalBytes(derive("hello", said).data(), m.proof, sizeof m.proof))
-                return refuse(Reason::WrongCode);
+            const Key pad = derive("who", said);
+            const auto proves = [&](const Key &k) {
+                said.hostNonce = sa_util::le64(seal::Hmac(k.data(), k.size()).add(m.who, sizeof m.who).done().data()); // the proof is for these bytes too
+                return seal::equalBytes(derive(k, "hello", said).data(), m.proof, sizeof m.proof);
+            };
+            if (!proves(m_key))
+                return refuse(std::any_of(m_oldKeys.begin(), m_oldKeys.end(), proves) ? Reason::CodeOver : Reason::WrongCode);
+            uint8_t who[sizeof m.who];
+            for (size_t i = 0; i < sizeof who; ++i)
+                who[i] = m.who[i] ^ pad[i];
+            char name[kNameBytes];
+            std::memcpy(name, who + 16, kNameBytes);
+            if (!validName(name))
+                return refuse(Reason::OtherGame);
+            visitor.name = name;
+            visitor.who = std::max<uint64_t>(1, sa_util::le64(seal::Hmac(who, 16).add("player", 6).done().data())); // what the host keeps is not the key itself
         }
         int seat = 0;
         for (int i = 1; i < m_maxPlayers && !seat; ++i)
             if (m_guests[i].here && m_guests[i].at == from && m_guests[i].nonce == m.nonce)
                 seat = i; // its Welcome was lost: the same one again
+        if (Reason no = Reason::None; !seat && !admits(from, visitor, now, no))
+            return refuse(no);
         for (int i = 1; i < m_maxPlayers && !seat; ++i)
             if (!m_guests[i].here && now >= m_guests[i].freeAt)
             {
                 seat = i;
                 Guest &g = m_guests[i];
                 g = {};
-                g.here = true, g.at = from, g.token = randomToken(), g.nonce = m.nonce;
-                g.allowance = kGuestPerSecond, g.allowedAt = now;
+                g.here = true, g.at = from, g.token = randomToken(), g.nonce = m.nonce, g.visitor = visitor;
+                if (m_known.size() < kMostKnown && std::find(m_known.begin(), m_known.end(), visitor.who) == m_known.end())
+                    m_known.push_back(visitor.who);
+                g.allowance = kGuestPerSecond, g.crowds = kCrowdsPerSecond, g.allowedAt = g.crowdsAt = now;
                 g.welcome.nonce = m.nonce, g.welcome.newToken = g.token, g.welcome.playerId = static_cast<uint8_t>(i);
                 g.welcome.maxPlayers = static_cast<uint8_t>(m_maxPlayers);
                 g.welcome.hostNonce = static_cast<uint64_t>(m_random()) << 32 | m_random();
@@ -557,6 +856,11 @@ namespace sa_net
         }
         else if (m.type == Type::Crowd && m.crowd.from == seat)
         {
+            if (!allowed(g.crowds, g.crowdsAt, kCrowdsPerSecond, now)) // the biggest datagram there is, and it goes on to everybody: a game sends thirty
+            {
+                ++m_count.limited;
+                return;
+            }
             passCrowd(m.crowd, seat, now);
             if (m_crowd.size() < kCrowdsWaiting)
                 m_crowd.push_back(m.crowd);
@@ -594,6 +898,7 @@ namespace sa_net
                     m_tryUntil = now + kTryMs; // somebody is there
                 }
                 m_cookie = m.cookie, m_nextHello = now;
+                m_hostId = m.hostId ^ hostIdPad();
             }
             else if (m.type == Type::Refuse)
                 refused(m.reason, now);
@@ -656,6 +961,11 @@ namespace sa_net
             Guest *g = nullptr;
             if (m_phase == Phase::Hosting)
             {
+                if (m_nearOnly && !isNear(from.ip))
+                {
+                    m_keptOut = true, ++m_count.limited;
+                    continue;
+                }
                 for (Guest &x : m_guests)
                     if (x.here && x.at == from)
                         g = &x;
@@ -664,6 +974,17 @@ namespace sa_net
                     ++m_count.limited;
                     continue;
                 }
+            }
+            if (n >= 20 && n <= 256 && buf[0] < 2 && sa_util::be32(buf + 4) == kStunCookie)
+            {
+                if (m_aside.size() < 32)
+                    m_aside.emplace_back(from, std::vector<uint8_t>(buf, buf + n));
+                continue;
+            }
+            if (m_openJoin && (m_phase == Phase::Joined || m_haveKey ? from != m_host : std::find(m_to.begin(), m_to.end(), from) == m_to.end()))
+            {
+                ++m_count.strange; // the system does not sort them out for a socket that is open to all
+                continue;
             }
             Message m;
             const uint8_t *data = buf;
@@ -680,7 +1001,7 @@ namespace sa_net
                 data = plain.data(), bytes = plain.size();
             }
             const Decoded d = decodeMessage(data, bytes, m);
-            if (d == Decoded::OtherProtocol && m_phase == Phase::Hosting && m.type == Type::Hello && n >= static_cast<int>(kHelloBytes))
+            if (d == Decoded::OtherProtocol && m_phase == Phase::Hosting && m.type == Type::Hello && n >= static_cast<int>(kOldHelloBytes))
             {
                 Message a;
                 a.type = Type::Refuse;
@@ -695,7 +1016,11 @@ namespace sa_net
             else if (m_phase == Phase::Hosting)
                 hostMessage(from, m, now);
             else
+            {
+                if (m_openJoin && m_phase == Phase::Joining && !m_haveKey && m.type == Type::Challenge && m.nonce == m_nonce)
+                    m_host = from; // the first way that answers is the one
                 guestMessage(m, now);
+            }
         }
     }
 
@@ -713,7 +1038,7 @@ namespace sa_net
             else if (m_hold || passed > kAsleepMs)
                 m_lookUntil += passed, m_tryUntil += passed;
             if (m_lookMs > 0 && now > m_lookUntil)
-                return end(m_refusal != Reason::None ? reasonLine(m_refusal) : m_lost ? kHostStaysAway : kNobodyAnswers);
+                return end(m_refusal != Reason::None ? reasonLine(m_refusal) : m_waitsForYes ? kNoAnswerYet : m_lost ? kHostStaysAway : kNobodyAnswers);
             if (!m_hold && now >= m_tryUntil)
                 tryNext(now);
         }
@@ -723,10 +1048,24 @@ namespace sa_net
         {
             Message m;
             m.type = Type::Hello;
-            m.nonce = m_nonce, m.gameVersion = m_gameVersion, m.cookie = m_cookie;
+            m.nonce = m_nonce, m.cookie = m_cookie;
             if (m_cookie)
+            {
+                std::vector<uint8_t> host;
+                sa_util::putLe64(host, m_hostId);
+                const Key own = seal::Hmac(m_install.data(), m_install.size()).add("player", 6).add(host.data(), host.size()).done(), pad = derive("who", m);
+                std::memcpy(m.who, own.data(), 16), std::memcpy(m.who + 16, m_own, kNameBytes);
+                for (size_t i = 0; i < sizeof m.who; ++i)
+                    m.who[i] ^= pad[i];
+                m.hostNonce = sa_util::le64(seal::Hmac(m_key.data(), m_key.size()).add(m.who, sizeof m.who).done().data());
                 std::memcpy(m.proof, derive("hello", m).data(), sizeof m.proof);
-            send(m_host, m, 0, now);
+            }
+            m.gameVersion = m_gameVersion;
+            if (m_openJoin && !m_haveKey)
+                for (const Address &way : m_to)
+                    send(way, m, 0, now);
+            else
+                send(m_host, m, 0, now);
             m_cookie = 0; // an answer that got lost: the next Hello asks for a fresh one
         }
         if (m_phase == Phase::Joined && now - m_heard > kTimeoutMs)
@@ -757,6 +1096,7 @@ namespace sa_net
             std::memcpy(m.names[m_id], m_own, kNameBytes);
             toAll(m);
         }
+        serveVote(now);
         if (m_phase == Phase::Joined)
             serveLink(0, now);
         for (int i = 1; m_phase == Phase::Hosting && i < kMaxPlayers; ++i)

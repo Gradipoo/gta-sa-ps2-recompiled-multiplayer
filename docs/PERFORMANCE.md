@@ -92,7 +92,7 @@ starts again (a copy or a read in between, a switch of depth buffer) pays that t
   of GPU time per second, more than the game's frames at 2x + MSAA. An unchanged picture is now presented again at most
   every 8 ms (`PS2X_PRESENT_REPEAT_MS`, 0 = every tick).
 
-- At frame cap 30 (VBlank pacing) the VBlank between two game frames shows the same picture; it is not presented
+- At frame cap 30 a screen refresh between two game frames shows the same picture; it is not presented
   (one present per game frame, even frame times on a 120 Hz ProMotion screen; before, the copy made the display show
   the frames 29 / 37.5 ms alternately). `SA_PRESENT_DEDUP=0` (or `perfab dedup 0`) = the old double present.
 
@@ -154,6 +154,10 @@ fast). A few places have a `step < 0.5` branch that never ran on the console and
   125 fps CJ and his suitcase floated above the airport floor in the intro and walked out of the shots.
   `SA_TIMING_CUTOBJ=0` or `gamectl.py timing cutobj 0` turns the fix off; `timing cutobj` reports how many updates it
   corrected.
+
+Other code does something once a frame and so more often at a higher rate (bikes that hung in the air at the top of a hop, cars
+and bikes that slowed down too soon without gas). `src/game/sa_timing_physics.cpp` makes these act as at 30 fps; its first lines
+say what each one was. `timing phys` shows the list, `timing phys <name|all> 0|1` and `SA_TIMING_PHYS[_NAME]=0` turn them off.
 
 To test frame-rate effects without a fast machine: `SA_TIMING_STEP_MS=8` gives every frame exactly 8 ms of game time
 (125 fps worth), however long it takes.

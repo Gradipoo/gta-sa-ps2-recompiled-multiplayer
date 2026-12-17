@@ -21,7 +21,6 @@ Accept and download ({0} MB)	Kabul et ve indir ({0} MB)
 Achievements are off until you close the game.	Oyunu kapatana kadar başarımlar kapalıdır.
 Add the Clang tools	Clang araçlarını ekle
 Add the game pack first	Önce oyun paketini ekle
-Address and code are complete.	Adres ve kod tamam.
 Address {0}, but no code. That works only if your friend plays without one.	Adres {0}, ama kod yok. Bu yalnızca arkadaşın kodsuz oynuyorsa çalışır.
 All	Tümü
 All files	Tüm dosyalar
@@ -111,7 +110,6 @@ Choose a disc image	Bir disk imajı seç
 Choose another	Başka seç
 Change folder	Klasörü değiştir
 Choose another folder for the build.	Derleme için başka bir klasör seç.
-Choose how many play	Kaç kişi oynayacağını seç
 With 5 or more, host on a computer with a fast line: your game sends everything to everybody.	5 veya daha fazla kişiyle oyunu hızlı bağlantılı bir bilgisayarda kur: oyunun her şeyi herkese gönderir.
 Choose the APK file	APK dosyasını seç
 Choose the Android app (APK)	Android uygulamasını (APK) seç
@@ -202,7 +200,6 @@ Drop your .iso here	.iso dosyanı buraya bırak
 ELF ONLY	SADECE ELF
 Earlier	Daha önce
 Enable all	Hepsini aç
-Everybody needs the same version of the game.	Herkese oyunun aynı sürümü gerekir.
 Everything is ready	Her şey hazır
 Export / share	Dışa aktar / paylaş
 Export as one file	Tek dosya olarak dışa aktar
@@ -226,7 +223,6 @@ Follows your system (now dark).	Sistemi izler (şu an koyu).
 Follows your system (now light).	Sistemi izler (şu an açık).
 Free some space (a build needs about 3 GB), then build again.	Biraz yer aç (derleme yaklaşık 3 GB ister), sonra tekrar derle.
 Free space	Boş yer
-Friends can join as soon as your save is loaded.	Kaydın yüklenince arkadaşların katılabilir.
 GPU not checked	GPU kontrol edilmedi
 GRAPHICS	GRAFİK
 Game	Oyun
@@ -240,7 +236,6 @@ Have the file? Install manually	Dosya sende mi? Elle kur
 Heads up	Bilgi
 Hide details	Ayrıntıları gizle
 Home folder	Ev klasörü
-Host	Oyun kur
 How it works	Nasıl çalışır
 I accept: install	Kabul ediyorum: kur
 IN PROGRESS	DEVAM EDİYOR
@@ -259,8 +254,6 @@ Include my saves	Kayıtlarımı ekle
 Include pre-releases	Ön sürümleri dahil et
 Invite copied. Send it to your friends.	Davet kopyalandı. Arkadaşlarına gönder.
 Invites you sent before stop working	Daha önce gönderdiğin davetler geçersiz olur
-Join	Katıl
-Load your save	Kaydını yükle
 Mods stay on your computer and are not sent. Looks are fine. For scripts, maps and cars everybody should have the same ones.	Modlar bilgisayarında kalır ve gönderilmez. Görünüm modları sorun olmaz. Betikler, haritalar ve arabalar herkeste aynı olmalı.
 Multiplayer	Çok oyunculu
 NVIDIA DLSS (OPTIONAL, RTX GPUS)	NVIDIA DLSS (İSTEĞE BAĞLI, RTX GPU'LAR)
@@ -278,11 +271,9 @@ Nothing to choose in this folder.	Bu klasörde seçilecek bir şey yok.
 Off	Kapalı
 Open NVIDIA's licence	NVIDIA'nın lisansını aç
 Optional: get the DLSS files before the build	İsteğe bağlı: DLSS dosyalarını derlemeden önce al
-Or type the address and the code.	Ya da adresi ve kodu yaz.
 Over the internet: the same VPN for all, such as Tailscale.	İnternet üzerinden: herkeste aynı VPN, örneğin Tailscale.
 Parts that are off	Kapalı parçalar
 Parts to look at	Bakılması gereken parçalar
-Paste invite	Daveti yapıştır
 Play with up to seven friends	En fazla yedi arkadaşınla oyna
 Read NVIDIA's DLSS licence	NVIDIA'nın DLSS lisansını oku
 Read Streamline's licence	Streamline'ın lisansını oku
@@ -502,7 +493,6 @@ Script access	Betik erişimi
 Scripts	Betikler
 Search again	Tekrar ara
 Search mods	Mod ara
-Send your friends the invite	Daveti arkadaşlarına gönder
 Set up the Android tools	Android araçlarını kur
 Set up the Android tools (about {0} MB)	Android araçlarını kur (yaklaşık {0} MB)
 Setting up the Android tools	Android araçları kuruluyor
@@ -529,17 +519,14 @@ Some of the Android tools are missing	Bazı Android araçları eksik
 Something went wrong	Bir şeyler ters gitti
 Source folder	Kaynak klasörü
 Standard	Standart
-Start	Başlat
 Start again	Tekrar başlat
 Start and host	Başlat ve kur
 Start and join	Başlat ve katıl
 Start without mods	Modsuz başlat
 Free roam	Serbest dolaşma
 My story save	Kendi kaydım
-Friends can join a few seconds later.	Arkadaşların birkaç saniye sonra katılabilir.
 You play in your own save. Missions wait until you leave the others.	Kendi kaydında oynarsın. Görevler, diğerlerinden ayrılana kadar bekler.
 Straight into San Andreas with the whole map open. No save needed, no missions. It has its own saves.	Doğrudan San Andreas'a, tüm harita açık. Kayıt gerekmez, görev yok. Kendi kayıtları vardır.
-Start, then load your save	Başlat, sonra kaydını yükle
 Starting	Başlatılıyor
 Stop	Durdur
 Stop and close	Durdur ve kapat
@@ -642,7 +629,6 @@ UP TO DATE	GÜNCEL
 UPDATES	GÜNCELLEMELER
 USA v1.03, verified	USA v1.03, doğrulandı
 Unlock it and keep it unlocked while installing, then try again.	Kilidini aç ve kurulum boyunca açık tut, sonra tekrar dene.
-Up to 8 people. Your game is the host: when you close it, the session ends.	En fazla 8 kişi. Oyunu sen kurarsın: oyununu kapatınca oturum biter.
 Update Visual Studio	Visual Studio'yu güncelle
 Update available: {0}	Güncelleme var: {0}
 Update it (Visual Studio, or Xcode's Command Line Tools).	Güncelle (Visual Studio ya da Xcode'un Command Line Tools'u).
@@ -676,7 +662,6 @@ Yes, create the profile	Evet, profili oluştur
 Yes, install on {0}	Evet, {0} cihazına kur
 You can't use that folder	O klasörü kullanamazsın
 You haven't accepted Xcode's licence yet	Xcode lisansını henüz kabul etmedin
-You join your friend automatically.	Arkadaşına kendiliğinden katılırsın.
 You need a Mac with Xcode to build for iOS	iOS için derlemek için Xcode'lu bir Mac gerekir
 You need the .iso	Bu .iso dosyası gerekli
 You're up to date	Güncelsin
@@ -1854,8 +1839,6 @@ Ask your friend for the join code. It is in the invite too.	Arkadaşından katı
 Looking for games in your network...	Ağındaki oyunlar aranıyor...
 None yet. The host's game has to be running, in the same Wi-Fi. Guest Wi-Fi and firewalls can hide it.	Henüz yok. Kuranın oyunu açık ve aynı Wi-Fi ağında olmalı. Misafir Wi-Fi ve güvenlik duvarları onu gizleyebilir.
 Windows, Mac and iPhone ask the host once whether to allow the game. It needs a yes.	Windows, Mac ve iPhone, oyunu kurana bir kez izin verilsin mi diye sorar. Yanıt evet olmalı.
-Choose a game, or paste the invite	Bir oyun seç ya da daveti yapıştır
-With a VPN or from another network: paste your friend's invite.	VPN ile ya da başka bir ağdan: arkadaşının davetini yapıştır.
 Build now	Şimdi derle
 Build the game once more?	Oyun bir kez daha derlensin mi?
 Has to be made once more	Bir kez daha hazırlanmalı
@@ -1874,3 +1857,80 @@ QUICK SAVES AND AUTOSAVES	HIZLI VE OTOMATİK KAYITLAR
 Autosave	Otomatik kayıt
 Before a mission	Görevden önce
 Quick save	Hızlı kayıt
+Copy the code	Kodu kopyala
+Code copied. Send it to your friends.	Kod kopyalandı. Arkadaşlarına gönder.
+Not complete yet. Twelve letters, or an address like 192.168.1.20 with the code after it.	Henüz tamam değil. On iki harf ya da 192.168.1.20 gibi bir adres ve arkasından kod.
+Some networks do not allow a direct connection. The game says so then, and Tailscale helps.	Bazı ağlar doğrudan bağlantıya izin vermez. Oyun bunu o zaman söyler; çözüm Tailscale.
+There is no code or invite in what you copied. Copy your friend's whole message and try again.	Kopyaladığın metinde kod ya da davet yok. Arkadaşının mesajının tamamını kopyalayıp yeniden dene.
+Paste	Yapıştır
+{0} players	{0} oyuncu
+without mods	modsuz
+More options	Diğer seçenekler
+How many can play	Kaç kişi oynayabilir
+Your world	Senin dünyan
+Your address, to type by hand: {0}	Elle yazmak için adresin: {0}
+The code is complete.	Kod tamam.
+What do you want to do?	Ne yapmak istiyorsun?
+Host a game	Oyun kur
+You start it, and your friends come to you.	Sen başlatırsın, arkadaşların yanına gelir.
+Join a game	Oyuna katıl
+A friend has started it, and you go there.	Arkadaşın başlattı, sen onun yanına gidersin.
+Up to 8 players, each on their own device with their own copy. Everybody needs the same version of the game.	En çok 8 oyuncu, herkes kendi cihazında ve kendi kopyasıyla. Herkese oyunun aynı sürümü gerekir.
+Where are your friends?	Arkadaşların nerede?
+In the same place	Aynı yerde
+Somewhere else	Başka bir yerde
+In another home, over the internet. They join with a code.	Başka bir evde, internet üzerinden. Bir kodla katılırlar.
+Before you play over the internet	İnternetten oynamadan önce
+A small server helps the games find each other. You do not play through it.	Küçük bir sunucu oyunların birbirini bulmasına yardım eder. Oyun onun üzerinden geçmez.
+Change	Değiştir
+Friends somewhere else	Arkadaşlar başka yerde
+Friends in the same place	Arkadaşlar aynı yerde
+Over the internet	İnternet üzerinden
+Send this to your friends	Bunu arkadaşlarına gönder
+No code needed	Kod gerekmez
+They press Multiplayer, then Join a game, and type the code. It works while your game is running.	Çok oyunculu'ya, sonra Oyuna katıl'a basıp kodu yazarlar. Kod, oyunun açık olduğu sürece çalışır.
+They press Multiplayer, then Join a game. Your game is in the list there.	Çok oyunculu'ya, sonra Oyuna katıl'a basarlar. Oyunun oradaki listededir.
+They press Multiplayer, then Join a game. Your game is in the list there and asks for this code.	Çok oyunculu'ya, sonra Oyuna katıl'a basarlar. Oyunun oradaki listededir ve bu kodu sorar.
+Friends in another home? Switch on the same VPN for all of you, such as Tailscale, and send them the invite.	Arkadaşların başka bir evde mi? Herkes aynı VPN'i açsın, örneğin Tailscale, ve onlara daveti gönder.
+That is a code for the internet.	Bu, internet için bir kod.
+Your friend from last time.	Geçen seferki arkadaşın.
+That is an invite, with address and code.	Bu bir davet, adresi ve kodu var.
+That is a code for a game in your network. Choose the game in the list above. Is it not there? Ask your friend for the whole invite.	Bu, ağındaki bir oyunun kodu. Oyunu yukarıdaki listeden seç. Orada yok mu? Arkadaşından davetin tamamını iste.
+The twelve letters your friend sent you. A whole invite or an address works too.	Arkadaşının gönderdiği on iki harf. Davetin tamamı ya da bir adres de olur.
+Friend in the same place	Arkadaşın aynı yerde
+Friend somewhere else	Arkadaşın başka yerde
+What did your friend send you?	Arkadaşın sana ne gönderdi?
+It does not connect?	Bağlanmıyor mu?
+What to check	Nelere bakmalı
+Asks your friend's game once whether you can reach it. It does not start anything.	Arkadaşının oyununa bir kez ulaşılıp ulaşılmadığını sorar. Hiçbir şey başlatmaz.
+Everybody needs the same version of the game. You have {0}.	Herkese oyunun aynı sürümü gerekir. Sendeki: {0}.
+All have to be in the same Wi-Fi. Guest Wi-Fi often keeps devices apart.	Herkes aynı Wi-Fi ağında olmalı. Misafir Wi-Fi çoğu zaman cihazları birbirinden ayırır.
+A VPN such as Tailscale counts as the same network, when it is on for everybody. Use the invite then.	Tailscale gibi bir VPN herkeste açıksa aynı ağ sayılır. O zaman daveti kullan.
+You are asked this only once.	Bu yalnız bir kez sorulur.
+The game starts. Load your save, then your friends can join.	Oyun başlar. Kaydını yükle, sonra arkadaşların katılabilir.
+Type the game's code first.	Önce oyunun kodunu yaz.
+First choose a game, or type your friend's code.	Önce bir oyun seç ya da arkadaşının kodunu yaz.
+First choose a game, or paste the invite.	Önce bir oyun seç ya da daveti yapıştır.
+This only works when you both have the same version.	Bu yalnız ikinizde de aynı sürüm varsa çalışır.
+The game starts, shows whose game it is and asks you before you join.	Oyun başlar, kimin oyunu olduğunu gösterir ve katılmadan önce sana sorar.
+The game starts. Load your save, and you join by yourself.	Oyun başlar. Kaydını yükle, kendiliğinden katılırsın.
+The game starts and you join your friend.	Oyun başlar ve arkadaşına katılırsın.
+In your Wi-Fi or hotspot. The same VPN, such as Tailscale, counts too.	Senin Wi-Fi ağında ya da hotspot'unda. Aynı VPN de sayılır, örneğin Tailscale.
+In your Wi-Fi, hotspot or VPN	Senin Wi-Fi ağında, hotspot'unda ya da VPN'inde
+This short code only works in the same network: choose the game in the list above. Is your friend in another home? Then it takes the code with twelve letters.	Bu kısa kod yalnız aynı ağda çalışır: oyunu yukarıdaki listeden seç. Arkadaşın başka bir evde mi? O zaman on iki harfli kod gerekir.
+Paste the whole message, or type the address and the code. Friend in another home? Switch on the same VPN first, such as Tailscale.	Mesajın tamamını yapıştır ya da adresi ve kodu yaz. Arkadaşın başka bir evde mi? Önce ikiniz de aynı VPN'i açın, örneğin Tailscale.
+Code for the internet	İnternet için kod
+Code for your network	Senin ağın için kod
+Share this only with friends you trust	Bunu yalnız güvendiğin arkadaşlarla paylaş
+Everybody who joins can see your internet address, and you see theirs.	Katılan herkes internet adresini görebilir, sen de onlarınkini görürsün.
+Only join people you trust	Yalnız güvendiğin kişilere katıl
+The other players can see your internet address, and you see theirs.	Diğer oyuncular internet adresini görebilir, sen de onlarınkini görürsün.
+Play only with friends you trust	Yalnız güvendiğin arkadaşlarla oyna
+The address can show your town, but not your name or street.	Adres şehrini belli edebilir, ama adını ya da sokağını göstermez.
+The game starts and waits for your friends.	Oyun başlar ve arkadaşlarını bekler.
+When you close your game, it ends for everybody.	Sen oyununu kapatınca herkes için biter.
+Online play is ready	İnternetten oyun hazır
+The server does not answer. Same network and Tailscale still work.	Sunucu yanıt vermiyor. Aynı ağ ve Tailscale hala çalışır.
+The server does not answer	Sunucu yanıt vermiyor
+The code is a new one now. Send it to your friends.	Kod yenilendi. Arkadaşlarına gönder.
+A new code is made each hour.	Her saat yeni bir kod yapılır.

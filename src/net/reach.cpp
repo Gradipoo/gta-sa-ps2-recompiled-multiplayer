@@ -5,6 +5,7 @@
 #include "util/clock.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <random>
@@ -26,9 +27,6 @@ namespace sa_net
 #else
         constexpr bool kApple = false;
 #endif
-        bool within(uint32_t ip, uint32_t net, int bits) { return (ip ^ net) >> (32 - bits) == 0; }
-        bool vpnRange(uint32_t ip) { return within(ip, 0x64400000u, 10); } // Tailscale's
-        bool privateRange(uint32_t ip) { return within(ip, 0x0A000000u, 8) || within(ip, 0xAC100000u, 12) || within(ip, 0xC0A80000u, 16); }
         bool onLink(const Network &n, uint32_t ip) { return !n.vpn && n.mask && ((n.ip ^ ip) & n.mask) == 0; }
 
         std::vector<uint8_t> question(Type t, uint32_t nonce, uint32_t gameVersion)
@@ -249,16 +247,27 @@ namespace sa_net
     {
         if (!kApple)
             return false;
+        // A neighbour that is not there makes macOS say "no route" for a moment too, when it is asked again, also by another program. So another one each time, from
+        // anywhere in the list, and only three in a row that are refused at once mean that the system does not let the game out.
+        static std::atomic<uint32_t> turn{std::random_device{}() % 62u};
         for (const Network &n : ownNetworks())
         {
             if (n.vpn || n.mask >= 0xFFFFFFFEu)
                 continue;
-            Udp line;
-            std::string why;
-            const Address next{n.ip ^ 1u, 9}; // 9: the port for what nobody reads
-            if (line.connect(next, why))
-                line.send(next, question(Type::Look, 1, 0), 0);
-            if (const Trouble t = line.takeTrouble(); t == Trouble::NoWay || t == Trouble::NotAllowed)
+            int refused = 0;
+            for (int i = 0; i < 3; ++i)
+            {
+                Udp line;
+                std::string why;
+                const Address next{n.ip ^ (1u + turn++ % std::min(~n.mask, 62u)), 9}; // 9: the port for what nobody reads
+                if (line.connect(next, why))
+                    line.send(next, question(Type::Look, 1, 0), 0);
+                const Trouble t = line.takeTrouble();
+                if (t != Trouble::NoWay && t != Trouble::NotAllowed)
+                    break;
+                ++refused;
+            }
+            if (refused == 3)
                 return true;
         }
         return false;

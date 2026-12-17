@@ -71,12 +71,12 @@ search for it: `python3 tools/find_helper.py <words>`; before using a game addre
 - `src/util/numeric.h`: `halton`, `halfToFloat`
 - `src/util/playtime.h`: `fileText`, `secondsIn`, `storedSeconds`, `storeSeconds`, `countedGap`
 - `src/util/png.h`: `pngChunk`, `pngUnfilterRow`
-- `src/util/quicksave_file.h`: `kindWord`, `saveProblem`, `lineOf`, `trailer`, `readSaveInfo`, `listSaves`, `freshSavePath`, `storeSave`
+- `src/util/quicksave_file.h`: `kindWord`, `saveProblem`, `lineOf`, `trailer`, `readSaveInfo`, `listSaves`, `freshSavePath`, `storeSave`, `saveSlotOf`, `writtenAt`, `listSlots`, `storeSlot`
 - `src/util/sa_home.h`: `env`, `fromUtf8`, `defaultHome`, `readTrimmed`, `isHome`, `legacyPresent`, `homeMode`, `resolve`, `gameHome`
 - `src/util/settings_rows.h`: `distanceSteps`, `spec`, `toggle`, `choice`, `lookRow`, `menuKey`
 - `src/util/sha1.h`: `sha1Hex`
 - `src/util/sha256.h`: `update`, `hex`, `block`, `sha256Hex`
-- `src/util/spawn.h`: `run`
+- `src/util/spawn.h`: `~Fed`, `run`, `Fed`, `operator=`, `start`, `write`, `finish`
 - `src/util/str.h`: `lower`, `lowerAscii`, `upper`, `trim`, `startsWith`, `endsWith`, `contains`, `validUtf8`, `appendUtf8`, `join`, `trimChars`, `trimBlank`, `trimEnds`, `splitVerb`, ...
 - `src/util/strfmt.h`: `fmt`
 - `src/util/u8path.h`: `u8`, `u8Generic`, `pathOf`
@@ -107,7 +107,7 @@ search for it: `python3 tools/find_helper.py <words>`; before using a game addre
 - `tools/slots.py`: `count`, `acquire`, `status`
 - `tools/toolchain.py`: `read_build_pointer`, `show`, `exe`, `ghidra_home`, `game_exe`, `tool`, `set_json_progress`, `stage`, `fail`, `remember_error`, `ini_value`, `find_iso`, `source_version`, `game_input_files`, ...
 
-Feature headers in `src/` export their module's API too (278 headers); search them with find_helper.py.
+Feature headers in `src/` export their module's API too (285 headers); search them with find_helper.py.
 
 ## Copied helpers (defined in >= 4 files): use the home, do not add a copy
 
@@ -140,6 +140,7 @@ Feature headers in `src/` export their module's API too (278 headers); search th
 | `compare` | 6 | - |
 | `current` | 6 | - |
 | `die` | 6 | `tools/progress.py` |
+| `expect` | 6 | - |
 | `fields` | 6 | - |
 | `frames` | 6 | `tools/gamectl.py` |
 | `openFile` | 6 | - |
@@ -156,7 +157,6 @@ Feature headers in `src/` export their module's API too (278 headers); search th
 | `endFrame` | 5 | - |
 | `entityPos` | 5 | - |
 | `exePath` | 5 | - |
-| `expect` | 5 | - |
 | `git` | 5 | - |
 | `info` | 5 | - |
 | `knownFolder` | 5 | - |
@@ -168,7 +168,6 @@ Feature headers in `src/` export their module's API too (278 headers); search th
 | `ram` | 5 | `src/game/sa_guest.h` |
 | `readFile` | 5 | `src/util/file_io.h` |
 | `rebuild` | 5 | - |
-| `refresh` | 5 | - |
 | `remove` | 5 | - |
 | `resolve` | 5 | - |
 | `rf` | 5 | - |
@@ -216,6 +215,7 @@ Feature headers in `src/` export their module's API too (278 headers); search th
 | `push` | 4 | - |
 | `rasterize` | 4 | - |
 | `rdF` | 4 | `src/game/sa_guest.h` |
+| `refresh` | 4 | - |
 | `refusal` | 4 | - |
 | `registerFormats` | 4 | - |
 | `revealFile` | 4 | - |

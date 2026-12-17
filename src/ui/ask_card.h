@@ -18,10 +18,15 @@ namespace ui::askcard
         int key = 0;                      // the key for yes, 0: none. Its owner asks answerYes() when it is pressed
         double seconds = 10.0;
         std::function<void()> onYes;      // main thread
+        // Only leads somewhere: no buttons, small and at the top, the pad and the keys stay the game's. A tap or a click on it is onYes; `text` names the way there
+        // for the others, `textTouch` is shown on a touchscreen
+        bool leads = false;
+        std::string textTouch;
     };
 
     void showCard(Ask ask);  // any thread; replaces the one that is up
     void hideCard();         // any thread
+    bool cardUp();           // any thread
     bool answerYes();    // main thread: false when no card is up
     void takePad(uint16_t &btns); // game thread, each pad poll: the report, active low
     bool cardFinger(const touch::Finger &f); // main thread; true: it is the card's

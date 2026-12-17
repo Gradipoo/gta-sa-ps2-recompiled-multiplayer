@@ -9,7 +9,8 @@ It runs every check (it does not stop at the first) and REFUSES when:
   * the working tree is not clean (modified or untracked files);
   * the game, or the launcher / APK / pack it is given, was not built from this tree (tools/freshness.py: the stamp next to the
     binary; a binary without a stamp counts as stale);
-  * the game, the APK or the Mac launcher's source does not hold the races (examples/mods/multiplayer-race is part of the game);
+  * the game, the APK or the Mac launcher's source does not hold the races (examples/mods/multiplayer-race) and the other multiplayer modes
+    (modes/): they are part of the game;
   * the generated code is out of date (tools/recompile.py why_recompile);
   * any merge gate failed, timed out or was skipped (tools/run_gates.py --set merge; no skip is accepted here);
   * a live check (LIVE_CHECKS: hidden game runs, each with a timeout) failed, timed out or did not run;
@@ -25,6 +26,7 @@ does not make the release refuse: it is shown, and it is the person's duty.
 """
 import argparse
 import datetime
+import glob
 import json
 import os
 import platform
@@ -99,12 +101,13 @@ def check_binary(root, rep, kind, path, name, optional_when_absent):
 
 
 def race_lines(root):
-    """One line of each Lua file of the races that are part of the game (examples/mods/multiplayer-race): what every package must hold."""
-    folder = os.path.join(root, *RACES_SOURCE.split("/"), "scripts")
+    """One line of each Lua file of the races and the other multiplayer modes that are part of the game: what every package must hold."""
+    files = glob.glob(os.path.join(root, *RACES_SOURCE.split("/"), "scripts", "*.lua")) + glob.glob(os.path.join(root, "modes", "lib", "*.lua"))
+    files += [p for p in glob.glob(os.path.join(root, "modes", "*", "scripts", "**", "*.lua"), recursive=True) if not p.startswith(os.path.join(root, "modes", "template"))]
     out = {}
-    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
-        with open(os.path.join(folder, name), "rb") as f:
-            out[name] = max(f.read().splitlines(), key=len)
+    for path in sorted(files):
+        with open(path, "rb") as f:
+            out[os.path.relpath(path, root).replace(os.sep, "/")] = max(f.read().splitlines(), key=len)
     return out
 
 
@@ -118,7 +121,7 @@ def check_races(root, rep, what, path):
         source = os.path.join(path, "Contents", "Resources", "source")
         if not os.path.isdir(source):
             return rep.add(name, NOT_RUN, "the launcher holds no source (built without --bundle-source)", optional=True)
-        missing -= {n for n in lines if os.path.isfile(os.path.join(source, *RACES_SOURCE.split("/"), "scripts", n))}
+        missing -= {n for n in lines if os.path.isfile(os.path.join(source, *n.split("/")))}
     else:
         try:
             if zipfile.is_zipfile(path):
@@ -135,7 +138,7 @@ def check_races(root, rep, what, path):
     elif missing:
         rep.add(name, FAIL, "not in it: " + ", ".join(sorted(missing)))
     else:
-        rep.add(name, PASS, "all %d files of the races" % len(lines))
+        rep.add(name, PASS, "all %d files of the races and modes" % len(lines))
 
 
 def check_pack(root, rep, path):

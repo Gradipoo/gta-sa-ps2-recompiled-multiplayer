@@ -150,6 +150,7 @@ before every release step; all must pass (without `--set merge` only the fast co
 | platform_rules | `tools/check_platform_rules.py` | the platform rules (above) |
 | docs | `tools/check_docs.py` | every link and file mention in the docs exists |
 | offline_setup | `tools/gen_offline_setup.py --check` | the Manual setup manifest (what the project downloads) is current |
+| features | `tools/gen_features.py --check` | the list of features is current; add what is new to `docs/features.json` before a release |
 | i18n | `tools/i18n.py check` | the launcher's translations have every key, with matching placeholders |
 | unittest | `python3 -m unittest discover -s tests/tools` | the Python tools' unit tests |
 | old_python | `tools/py_compat_check.py` | the tools run on the oldest Python `start.sh` accepts (macOS' own) |
@@ -174,7 +175,7 @@ ones start the game hidden and need a built game and your own disc.
 | `tools/mods_txdfile_check.py`, `tools/mods_txdfile_live.py` | a map mod's IDE lines that name a texture dictionary the game has no file for do not stop the boot |
 | `tools/mods_iplfiles_live.py` | map mods that add more IPL files than the game's tables hold do not break its memory |
 | `tools/datafiles_check.py`, `tools/datafiles_live.py`, `tools/cleo_memshim_check.py`, `tools/cleo_memshim_live.py`, `tools/cleo_holds_live.py`, `tools/lua_hud_check.py`, `tools/lua_api05_live.py` | PC data files a mod ships, the CLEO memory shim, the Lua HUD and Lua API 0.5 |
-| `tools/roads_check.py`, `tools/race_mod_check.py`, `tools/race_live_check.py` | the road map of the Lua API 0.7; the races without a game (up to eight made-up players); the same in one or two hidden games |
+| `tools/roads_check.py`, `tools/race_mod_check.py`, `tools/race_live_check.py`, `tools/net_fight_check.py`, `tools/mode_check.py`, `tools/modes_live_check.py` | the other multiplayer modes without a game, and capture the flag in two hidden games; the road map of the Lua API 0.7; the races and fights without a game (up to eight made-up players); the races in one or two hidden games; the fights in two or four |
 | `tools/framegen_pace_check.py`, `metalfx_framegen_check.py`, `interp_pair_check.py`, `framegen_check.py`, `motion_check.py`, `jitter_check.py` | frame generation pacing and pairing, MetalFX, the temporal upscaler's motion vectors and jitter sign (`docs/UPSCALING.md`) |
 | `tools/guest_bounds_check.py`, `env_override_check.py`, `env_switch_check.py`, `carlogic_check.py`, `mousecap_check.py` | guest memory bounds never wrap, `env.txt` overrides, the environment rules, car logic, mouse capture |
 | `tools/launcher_disc_check.py`, `launcher_graphics_check.py`, `launcher_media_check.py`, `launcher_mobile_page_check.py`, `launcher_multiplayer_check.py`, `launcher_offline_check.py`, `launcher_packs_check.py`, `launcher_report_check.py`, `launcher_tasklog_check.py` | the launcher's disc, Graphics, Media, Mobile, Manual setup, Report and task-log pages, headless |
@@ -185,8 +186,12 @@ ones start the game hidden and need a built game and your own disc.
 | `tools/hudplace_check.py`, `screen2_layout_check.py`, `overlaymath_check.py`, `pad_assign_check.py`, `toolkeys_check.py`, `wheel_decode_check.py`, `ped_pose_check.py`, `sfxmod_remap_check.py` | headless: HUD block and minimap corners, the F3 target pick, which controller is player 1 / 2, the tool keys and menu input lock, the mouse wheel decode, PC ped posing, PC to console sound numbering |
 | `tools/perf_check.py`, `upscale_check.py`, `framegen_window_check.py`, `heathaze_check.py`, `crt_check.py`, `weaponwheel_check.py`, `rig_gamethread_check.py`, `toolkeys_live.py`, `touch_menus_live.py`, `unified_menu_live.py` | hidden (`framegen_window_check.py` opens a window): render time against this machine's baseline, every upscaler, windowed frame generation, the heat haze, the CRT filter, the weapon wheel, the debug rig on the game thread, the tool keys, touch in the menus, the unified menu |
 | `tools/cooling_check.py` | headless: the rules of "30 fps when hot" on Android |
+| `tools/frame_limit_check.py` | headless: a limit of 30 fps never makes a slow device slower (a model with a made-up clock) |
+| `tools/record_ffmpeg_check.py` | headless (needs ffmpeg): the recording's ffmpeg encoder, also when ffmpeg ends early or cannot join |
+| `tools/radar_flight_check.py` | hidden: the minimap in a plane stays in one piece, its runway runs at the PS2's speed |
 | `tools/engine_tick_check.py` | headless: the engine sounds' 30-a-second step at every frame rate |
 | `tools/net_check.py`, `tools/net_live_check.py` | multiplayer ([MULTIPLAYER.md](MULTIPLAYER.md)): the first headless (packets, sessions on 127.0.0.1, a bad line), the second with two to eight hidden games that must see each other move |
+| `tools/net_fuzz_check.py` | headless: a hostile player who knows the join code, against host and guests, with the address checks on |
 | `tools/register_split_check.py DIR_A DIR_B` | two trees of generated code register the same functions (after a regeneration) |
 
 Before tagging, also look at the tree itself: `git ls-files` must hold no disc image, executable, generated code, media of
@@ -253,6 +258,10 @@ notes. Do section 7 on each package before it is published.
 **The races of multiplayer** are compiled into the game from `examples/mods/multiplayer-race`, so every package that carries the source must hold that folder (no
 other example): `tools/build.py` `not_needed()` decides it for the dmg, the launcher folders and the AppImage. The build stops without it, and
 `tools/release_check.py` refuses a game, an APK or a Mac launcher that lacks the races (`races_in_*`).
+
+**The other multiplayer modes** are compiled in the same way from `modes/` (all folders but `modes/template`), and so is `modes/lib`, which the races use too. `races_in_*` looks for them as well.
+Before a release: `python3 tools/mode_check.py` (no game needed), one round of each new mode by people, and the names of those who made them in the release notes. To take in a mode
+that somebody sent: read every line, put the folder into `modes/`, run the check, play it, commit it with their name as the author. Nothing else has to be changed.
 
 ### The Linux AppImage (Steam Deck and other Linux)
 
@@ -408,3 +417,10 @@ machine that never built the project, and written down in the release notes as d
    without a compiler) with the AppImage: LINUX.md "What to try on a real Steam Deck".
 9. **The release notes** say what was tested and on which device, and that the game, a disc and any game pack come from
    the player.
+
+## The Discord invite
+
+The invite stands in one file only, `site/discord.html`. The README, the release notes, the website and the launcher link to that page
+(`https://batinium.github.io/gta-sa-ps2-recompiled/discord.html`), which sends the browser on. When the invite stops working: make a new one in
+Discord (*Invite people > Edit invite link > Expire after: Never, Max number of uses: No limit*), put it into both lines of that file and push to
+`main`. Links in old releases and old launchers work again a few minutes later. The website has to be published before the first release that links to the page.

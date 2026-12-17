@@ -112,7 +112,8 @@ Pedestrians page (Enter on one). The game's own script commands do it (REQUEST_M
 BUILD_PLAYER_MODEL for CJ), so streaming and the animation group follow. Not in a vehicle: the menu says "Get out of the vehicle
 first". Control channel: `trainer skin ID | NAME | cj` (`trainer skin` alone says the current model). `SA_TRAINER_SKIN=0` removes the page.
 New clothes, a haircut, fat or muscles show once you are CJ again (`SA_TRAINER_SKIN_CLOTHES=0`: the game's own way, which breaks the skin's
-model). In multiplayer the others see the skin you picked.
+model). In multiplayer the others see the skin you picked. It changes the looks and the walk only: you are as strong and as easily hurt
+as CJ (`SA_SKIN_STATS=0`: with the numbers of that person, as the game does it).
 
 ### Player options
 

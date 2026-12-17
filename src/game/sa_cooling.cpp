@@ -1,5 +1,5 @@
-// [sa] See sa_cooling.h; the decision is sa_cooling_core.h's. Frame interpolation needs nothing here: it only draws
-// while frames are paced on the host clock, which a cap of 30 is not. Lossless Scaling frame generation stays as the
+// [sa] See sa_cooling.h; the decision is sa_cooling_core.h's. Frame interpolation needs nothing here: it rests at a cap
+// of 30 (sa_timing.cpp, gsHwPauseInterpolation). Lossless Scaling frame generation stays as the
 // player has it and follows the real frames (30 in, 60 out at 2x: half the generation work of 60 in).
 #include "game/sa_cooling.h"
 

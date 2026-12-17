@@ -146,8 +146,8 @@ namespace gtasa::modext
         inline std::vector<std::string> toolNames()
         {
             std::vector<std::string> n = {"unar", "7zz", "7z", "7za", "unrar", "bsdtar"};
-#if defined(_WIN32) || defined(__APPLE__)
-            n.push_back("tar"); // Windows 10+ and macOS ship bsdtar under this name
+#if defined(_WIN32) || defined(__APPLE__) || defined(__FreeBSD__)
+            n.push_back("tar"); // Windows 10+, macOS and FreeBSD ship bsdtar under this name
 #endif
             return n;
         }

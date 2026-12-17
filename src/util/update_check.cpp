@@ -31,24 +31,6 @@ namespace update
             return true;
         }
 
-        std::vector<std::string> split(const std::string &s, char sep)
-        {
-            std::vector<std::string> out;
-            std::string cur;
-            for (char c : s)
-            {
-                if (c == sep)
-                {
-                    out.push_back(cur);
-                    cur.clear();
-                }
-                else
-                    cur += c;
-            }
-            out.push_back(cur);
-            return out;
-        }
-
         int comparePre(const std::string &a, const std::string &b)
         {
             if (a.empty() && b.empty())
@@ -57,7 +39,7 @@ namespace update
                 return 1; // a release is newer than its pre-release
             if (b.empty())
                 return -1;
-            const auto pa = split(a, '.'), pb = split(b, '.');
+            const auto pa = sa_util::split(a, '.'), pb = sa_util::split(b, '.');
             for (size_t i = 0; i < std::max(pa.size(), pb.size()); ++i)
             {
                 if (i >= pa.size())
@@ -171,7 +153,7 @@ namespace update
             if (v.pre.empty())
                 return Version{};
         }
-        const auto parts = split(core, '.');
+        const auto parts = sa_util::split(core, '.');
         if (parts.size() < 2 || parts.size() > 3)
             return Version{};
         int64_t n[3] = {0, 0, 0};

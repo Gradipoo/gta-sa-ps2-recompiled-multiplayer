@@ -509,6 +509,12 @@ namespace render::icons
                 c.arc(14.7f, 20.5f, 6.5f, 296, 64);
                 c.line(18.6f, 20.5f, 21.2f, 20.5f);
                 return true;
+            case 0xE701: // Wi-Fi: three waves over a dot (Multiplayer: friends in the same network)
+                c.disc(12, 18.6f, 1.6f);
+                c.arc(12, 18.6f, 5.2f, 225, 90);
+                c.arc(12, 18.6f, 9.4f, 225, 90);
+                c.arc(12, 18.6f, 13.6f, 225, 90);
+                return true;
             case 0xE72D: // share: an arrow up out of a box
                 c.polyline({{8.5f, 9.5f}, {5, 9.5f}, {5, 20.5f}, {19, 20.5f}, {19, 9.5f}, {15.5f, 9.5f}});
                 c.line(12, 15, 12, 3.8f);

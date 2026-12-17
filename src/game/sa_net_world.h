@@ -8,6 +8,7 @@
 #include "game/sa_trainer_lists.h"
 #include "net/interp.h"
 #include "net/protocol.h"
+#include "net/things.h"
 
 #include <cmath>
 #include <string>
@@ -152,6 +153,11 @@ namespace gtasa::net::world
     inline bool tryRun(uint16_t op, std::vector<Arg> args) { return script::call(op, std::move(args), [](const script::Result &) {}); }
     inline void run(uint16_t op, std::vector<Arg> args) { tryRun(op, std::move(args)); }
 
+    // a model to show somebody with; false: too many are on their way. Every one goes through here (sa_net::things::ModelsWanted)
+    inline sa_net::things::ModelsWanted g_modelsWanted;
+    inline bool askForModel(int model) { return g_modelsWanted.want(model) && tryRun(kRequestModel, {Arg::integer(model)}); }
+    inline void modelUsed(int model) { g_modelsWanted.done(model), run(kModelDone, {Arg::integer(model)}); }
+
     // SET_CHAR_HEALTH 0 only queues the death as an event: somebody whom a car has just knocked over lived on until back on their feet (1.8 s)
     inline void killPerson(int32_t ped) { run(kDamageChar, {i(ped), i(5000), i(0)}); }
 
@@ -206,16 +212,20 @@ namespace gtasa::net::world
         writeVec(car + n::kTurnSpeed, still);
     }
 
+    // metres a second -> the game's number for it: 0 stands, 4 walk, 6 run, 7 sprint
+    constexpr float kWalksFrom = 0.5f;
+    inline int gaitFor(float speed) { return speed < kWalksFrom ? 0 : speed < 3.0f ? 4 : speed < 7.5f ? 6 : 7; }
+
     // what keeps a copy's legs moving: the walk, run, sprint or stand that fits how it is moved, given anew now and then
     struct Gait
     {
-        int now = 0; // 0 stands, 4 walk, 6 run, 7 sprint; -1: something else, the next one is new
+        int now = 0; // gaitFor(); -1: something else, the next one is new
         float angle = 0;
         double until = 0;
         void fit(int32_t ped, const float pos[3], const float vel[3], double ms)
         {
             const float speed = std::hypot(vel[0], vel[1]);
-            const int gait = speed < 0.5f ? 0 : speed < 3.0f ? 4 : speed < 7.5f ? 6 : 7;
+            const int gait = gaitFor(speed);
             const float to = std::atan2(vel[1], vel[0]);
             float turn = std::fabs(to - angle);
             turn = std::fmin(turn, 2 * sa_net::kPi - turn);

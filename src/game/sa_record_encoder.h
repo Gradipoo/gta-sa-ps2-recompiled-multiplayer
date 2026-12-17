@@ -27,6 +27,8 @@ namespace gtasa::record
         // false: this frame was not taken (the encoder is behind); the caller counts it as dropped
         virtual bool video(const uint8_t *rgba, uint32_t rowPitch, int64_t frame) = 0;
         virtual void audio(const int16_t *stereo, uint32_t frames, int64_t at) = 0;
+        // the encoder takes nothing more (its program has ended): finish() now, not at the player's stop
+        virtual bool broken() const { return false; }
         // closes the file (a playable MP4 afterwards), both tracks cut at video frame `endFrame` (the sound may run a
         // little past the last picture); false and `error` when it could not
         virtual bool finish(int64_t endFrame, std::string &error) = 0;

@@ -7,12 +7,13 @@
 -- Whoever proposed the race decides who starts and when. After that nobody decides for anybody: every game measures its own player and
 -- tells the others at each checkpoint, so a race goes on when its maker leaves.
 -- What comes from another game is checked: is it about this race, is this player in it, is it their turn, is the number possible.
-local track, words = require("track"), require("words")
+local track, cars, words = require("track"), require("cars"), require("words")
 local T, K = words.text, words.key -- only for this player's screen: a message to the others is numbers, never a text
 local M = { phase = "free", people = {}, has = {} }
 
 local CHANNEL = multiplayer.channel("multiplayer-race 1") -- the 1 is the version of these messages, not of the mod
 local ASK, START, LOST, LAST = 25000, 15000, 60000, 120000 -- ms: to answer; to get to the start; nothing heard from the maker; for the others after the winner
+local CALM, LONGEST = 5000, 50000 -- for the maker: after the last answer, or after a look at the cars; all of it, less than LOST
 M.COUNT = 3000
 M.MOST = 8 -- players
 local FASTEST = 120 -- metres a second: nobody is faster over a whole race
@@ -32,12 +33,14 @@ end
 
 local function reset()
   M.phase, M.owner, M.id, M.track, M.people, M.goAt, M.first, M.until_, M.parts, M.gone, M.over = "free", nil, nil, nil, {}, nil, nil, nil, nil, nil, nil
+  M.car, M.changed, M.asked_at, M.answered, M.told = nil, nil, nil, nil, nil
 end
 local function stop(why)
   if why then say(why) end
   reset()
 end
 M.leave = stop
+function M.elsewhere() return false end -- main.lua: this player is in a fight and cannot be asked
 local function add(n) M.people[n] = { passed = 0, ms = 0, name = n ~= me() and M.name(n) or nil } end
 local function mine() return M.owner == me() end
 local function done(p) return p.out ~= nil or p.time ~= nil end
@@ -52,6 +55,7 @@ local function describe(t, to) -- the invitation, then the checkpoints, four in 
     for k = i, math.min(i + 3, #t.points) do local p = t.points[k]; v[#v + 1] = p.x; v[#v + 1] = p.y; v[#v + 1] = p.z end
     tell("points", M.id, i, table.unpack(v))
   end
+  tell("car", M.id, M.car) -- a message of its own: an older copy of these races does not know it and goes on
 end
 
 local function others() -- players who have the mod
@@ -65,13 +69,14 @@ local function lineup()
   for n = 1, M.MOST do
     if M.people[n] and not M.people[n].waiting then l[#l + 1] = n; M.people[n].slot = #l else M.people[n] = nil end
   end
+  CHANNEL.send("car", M.id, M.car)
   CHANNEL.send("lineup", M.id, table.unpack(l))
   M.phase, M.until_ = "placing", game.ms() + START
 end
 
 function M.propose(t)
   reset()
-  M.owner, M.id, M.track = me(), math.random(1, 2000000000), t
+  M.owner, M.id, M.track, M.car = me(), math.random(1, 2000000000), t, cars.first(t.code, settings.get("car"))
   add(me())
   local l = multiplayer.active() and others() or {}
   if #l == 0 then
@@ -79,8 +84,17 @@ function M.propose(t)
     return lineup()
   end
   for _, n in ipairs(l) do add(n); M.people[n].waiting = true end
-  M.phase, M.until_ = "asking", game.ms() + ASK
+  M.phase, M.asked_at, M.until_ = "asking", game.ms(), game.ms() + ASK
   describe(t)
+end
+function M.choose(model) -- the car for everybody, until the race starts
+  if M.phase ~= "asking" or not cars.name(model) then return end
+  if model ~= M.car then M.changed = game.ms() end
+  M.car = model
+  CHANNEL.send("car", M.id, model)
+end
+function M.hold(now) -- the maker looks at the cars: no start meanwhile, nor right after it
+  if M.phase == "asking" then M.until_ = math.min(M.asked_at + LONGEST, math.max(M.until_, now + CALM)) end
 end
 function M.start_now() if M.phase == "asking" then lineup() end end
 
@@ -137,7 +151,8 @@ function M.tick(now) -- often
   if M.phase == "asking" then
     local open = false
     for _, p in pairs(M.people) do open = open or p.waiting end
-    if not open or now > M.until_ then lineup() end
+    if open then M.answered = nil elseif not M.answered then M.answered, M.until_ = true, math.min(M.until_, now + CALM) end -- a moment for the car
+    if now > M.until_ then lineup() end
   elseif M.phase == "asked" then
     if now > M.until_ then M.answer(false) end
   elseif M.phase == "joined" then
@@ -197,12 +212,14 @@ CHANNEL.on("hi", function(from, again)
   if again == 1 then CHANNEL.sendTo(from, "hi", 0) end
   if new and M.phase == "asking" and not M.people[from] then -- came while the others are still asked
     add(from); M.people[from].waiting = true
+    if M.answered then M.until_ = math.min(M.asked_at + LONGEST, game.ms() + ASK) end
     describe(M.track, from)
   end
 end)
 
 CHANNEL.on("invite", function(from, id, count, laps, sum, code, x, y, z, h)
   if not int(id, 1, 2000000000) or not int(count, 1, track.MAX_POINTS) or not int(sum, 0, 2147483647) or not int(code, 0, 999) then return end
+  if M.elsewhere() then return CHANNEL.sendTo(from, "answer", id, 0) end
   if M.phase == "asking" and from < me() then M.cancel() end -- both asked at once: the lower number's race is the one
   if M.phase ~= "free" and (M.phase ~= "finished" or M.bound()) then
     if M.phase ~= "asking" then CHANNEL.sendTo(from, "answer", id, 0) end
@@ -224,6 +241,7 @@ CHANNEL.on("points", function(from, id, first, ...)
   if M.phase ~= "free" then return end
   if track.wrong(p.track) or track.sum(p.track) ~= p.sum then return log("a track from player " .. from .. " was not usable") end
   M.phase, M.owner, M.id, M.track, M.until_ = "asked", from, id, p.track, game.ms() + ASK
+  M.car = cars.first(p.track.code) -- until we are told; an older copy never says
 end)
 
 on("answer", function(from, yes)
@@ -232,6 +250,11 @@ on("answer", function(from, yes)
   if yes == 1 then p.waiting = nil else M.people[from] = nil; say(T("%s does not join", M.name(from))) end
 end)
 
+from_maker("car", function(model) -- one of the list, and only before the start
+  if (M.phase ~= "asked" and M.phase ~= "joined") or not cars.name(model) then return end
+  if M.told and model ~= M.car then M.changed = game.ms() end
+  M.car, M.told = model, true
+end)
 from_maker("lineup", function(...)
   if M.phase ~= "asked" and M.phase ~= "joined" then return end
   local l, seen = { ... }, {}

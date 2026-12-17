@@ -3,11 +3,13 @@
 | Page | What it covers |
 |---|---|
 | [GETTING_STARTED.md](GETTING_STARTED.md) | first run on a computer and on a phone, in one page |
+| [FEATURES.md](FEATURES.md) | every feature in one list: what it does, where to find it, since which version (generated from [features.json](features.json) by `tools/gen_features.py`) |
 | [MODS_GUIDE.md](MODS_GUIDE.md) | what works with mods, adding one, conflicts, crashes |
 | [LAUNCHER.md](LAUNCHER.md) | the launcher app on every platform: disc check, build with progress, mods, settings, saves, logs; touch, turning and resizing, the SDL3 and native backends, the phone's game pack, the command line |
 | [MOBILE_LAUNCHER_SDL.md](MOBILE_LAUNCHER_SDL.md) | one launcher for desktop and phones on SDL3: the original proposal and where each item stands now |
 | [MACOS.md](MACOS.md) | the Mac: requirements (Apple Silicon, macOS 14.5), first run, Gatekeeper, offline libraries, making the dmg |
 | [LINUX.md](LINUX.md) | Linux: the AppImage (Steam Deck, 64-bit ARM), requirements, dependency check, build and run |
+| [FREEBSD.md](FREEBSD.md) | FreeBSD: packages, build and run |
 | [ANDROID.md](ANDROID.md) | the Android build: APK, launcher, touch controls, install on a phone, a second screen |
 | [MOBILE_GPU.md](MOBILE_GPU.md) | review of the Vulkan renderer for phone GPUs (Mali, Adreno, PowerVR): risks, what to test first |
 | [OFFLINE_SETUP.md](OFFLINE_SETUP.md) | when an antivirus or proxy blocks a download: every file the build fetches, its address, checksum and folder, to save by hand (generated from the launcher's Manual setup list) |
@@ -23,7 +25,9 @@
 | [DISC.md](DISC.md) | the one supported disc, how it is checked, what is read from it |
 | [DESIGN.md](DESIGN.md) | how the repository is laid out and the rule for runtime changes |
 | [CONTROLS.md](CONTROLS.md) | keyboard, mouse and gamepad layouts, mouse look, free aim |
-| [MULTIPLAYER.md](MULTIPLAYER.md) | up to eight players over the network: how to play, who can join, how it is built, and the open tasks for anyone who wants to help |
+| [MULTIPLAYER.md](MULTIPLAYER.md) | up to eight players over the network: how to play, who can join, what the others can see, how it is built, and the open tasks for anyone who wants to help |
+| [MULTIPLAYER_MODES.md](MULTIPLAYER_MODES.md) | make your own game for several players: copy the template, try it, send it in; what is accepted |
+| [server/meeting](../server/meeting/README.md) | the meeting point, the small server that helps two games in different homes find each other: what it sees and stores, running your own |
 | [SETTINGS.md](SETTINGS.md) | the F2 settings menu, the Look choice (PS2 / PC-like / My own), the CRT filter, aspect ratio and HUD |
 | [UX_MENUS.md](UX_MENUS.md) | design note for the menu round of 2026-11-29: sizes, rail, keys that open the pages, desktop and phone; what can be switched back |
 | [ENV_OVERRIDES.md](ENV_OVERRIDES.md) | `env.txt`: environment switches without a shell, the F2 page System > Advanced > Overrides, how old `sa.ini` defaults are updated |

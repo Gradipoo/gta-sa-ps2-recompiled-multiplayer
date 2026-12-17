@@ -9,6 +9,7 @@
 
 #include "game/sa_controls.h"
 #include "game/sa_model_origin.h"
+#include "game/sa_net.h"
 #include "game/sa_trainer.h"
 #include "ps2_runtime.h"
 #include "game/sa_trainer_lists.h"
@@ -165,6 +166,7 @@ namespace gtasa::aimbar
             out.health = 0.0f;
         if (!std::isfinite(out.armour))
             out.armour = 0.0f;
+        net::playerCondition(ped, out.health, out.maxHealth, out.armour); // another player in multiplayer: their own health, not their copy's
         out.dead = out.health < 0.5f;
         // where the model comes from (sa_model_origin.h; a ped's .dff in an img is not looked at here)
         const modelorigin::Origin o = modelorigin::originOf(modelorigin::Kind::Ped, out.model, false);
@@ -217,7 +219,8 @@ namespace gtasa::aimbar
             const uint32_t ped = pool.objs + i * kPedSize;
             if (ped == player || !inRam(ped, kPedSize) || (g_only.load() && ped != g_only.load()))
                 continue;
-            const float hp = rdf(ped + kPedHealth);
+            float hp = rdf(ped + kPedHealth), full = 0.0f, armour = 0.0f;
+            net::playerCondition(ped, hp, full, armour);
             if (!(hp >= 0.5f))
                 continue; // dead (or garbage)
             float p[3];

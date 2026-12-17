@@ -26,6 +26,7 @@ namespace gtasa::trainer
     // frozen clock: they come back afterwards), no-clip, the free camera and the game's own cheat codes do nothing then. Mods are not touched.
     void setForbidden(bool on); // game thread
     bool forbidden();           // any thread
+    void setShield(bool on);    // a fight of players (sa_net_fight.h): the two kills that ignore the proofs are skipped, as with god mode
     void registerSettings(); // [sa] audio.trainer_beep (F2 Sound page); call with the other add()s
     // The panel is on screen: the touch controls show the menu buttons and leave the screen to it.
     bool panelOpen();
@@ -73,6 +74,7 @@ namespace gtasa::trainer
     void showToast(const std::string &text);
     void showToast(const std::string &text, float seconds); // [sa] shown for `seconds` (longer prompts)
     int modelOfWeapon(int type); // the model a weapon type (eWeaponType) is held with, 0 for none: to request it before it is given
+    bool skinKeepsStats(); // whoever wears a skin has CJ's line of pedstats.dat, not the skin's: this player and the others' copies (sa_net.cpp)
     bool playerReady(); // the player ped exists (in game, not loading)
     bool missionReplay(); // a story mission is replayed (Experimental > Missions): the script's state is put back after it
     // [sa] Achievement pop-ups (ui/achievement_card.h): a frontend sound of the game's own menu bank through the trainer beep's path

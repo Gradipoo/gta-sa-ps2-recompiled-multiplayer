@@ -1972,6 +1972,14 @@ PARTLY	KISMEN
 NEEDS SCRIPT ACCESS	BETİK ERİŞİMİ GEREKİYOR
 REPLACED	YERİNİ BAŞKASI ALDI
 Race each other	Yarışın
+Fight each other	Dövüşün
+Opens the fight menu: how many kills, which weapons, which place. The others get an invitation. Weapons, money and place are as before afterwards.	Dövüş menüsünü açar: kaç öldürme, hangi silahlar, neresi. Diğerlerine davet gider. Sonunda silahların, paran ve yerin eskisi gibi olur.
+All games for several players.	Birden fazla oyuncu için tüm oyunlar.
+More games	Daha fazla oyun
+{0} Made by {1}.	{0} Yapan: {1}.
+{0} players	{0} oyuncu
+{0} to {1} players	{0} - {1} oyuncu
+{0} starts a game that is not in your version. Update to join in.	{0} sürümünde olmayan bir oyun başlatıyor. Katılmak için güncelle.
 NO GAME FILES	OYUN DOSYASI YOK
 The game uses everything that matters in it.	Oyun, içindeki önemli her şeyi kullanıyor.
 It works. Files left out: {0}, for example {1}.	Çalışıyor. Dışarıda kalan dosyalar: {0}, örneğin {1}.
@@ -2185,7 +2193,7 @@ Mission failed	Görev başarısız
 Go back to before it and try again?	Görevden önceye dönüp tekrar deneyelim mi?
 Try again	Tekrar dene
 No	Hayır
-Saves when you come near a mission letter on the map. If the mission fails, you can go back and try again. Only the newest is kept.	Haritadaki bir görev harfine yaklaştığında kaydeder. Görev başarısız olursa geri dönüp tekrar deneyebilirsin. Yalnızca en yenisi saklanır.
+Saves when you come near a mission letter on the map or a school. If the mission fails, you can go back and try again. Only the newest is kept.	Haritadaki bir görev harfine veya bir okula yaklaştığında kaydeder. Görev başarısız olursa geri dönüp tekrar deneyebilirsin. Yalnızca en yenisi saklanır.
 Press again to go back to before the mission. What you did since is lost.	Görevden önceye dönmek için tekrar bas. O zamandan beri yaptıkların kaybolur.
 Quick save	Hızlı kayıt
 Saves where you stand, beside your own saves.	Bulunduğun yerde, kendi kayıtlarının yanına kaydeder.
@@ -2198,12 +2206,134 @@ Played {0}, clock {1}.	Oynanan {0}, saat {1}.
 Last mission: {0}.	Son görev: {0}.
 Press again to load	Yüklemek için tekrar bas
 Loading it loses what you did since your last save.	Yüklersen son kaydından beri yaptıkların kaybolur.
-Quick saves and autosaves are kept beside your eight saves and never replace one of them.	Hızlı ve otomatik kayıtlar sekiz kaydının yanında durur, hiçbirinin yerine geçmez.
 Quick save now	Şimdi hızlı kaydet
 Saves where you stand. The three newest quick saves are kept.	Bulunduğun yerde kaydeder. En yeni üç hızlı kayıt tutulur.
 No quick save or autosave yet	Henüz hızlı veya otomatik kayıt yok
-Your own saves are in the pause menu, as always.	Kendi kayıtların her zamanki gibi duraklatma menüsünde.
 Save where you stand, load a quick save or an autosave, and choose when the game saves by itself.	Bulunduğun yerde kaydet, hızlı veya otomatik bir kaydı yükle ve oyunun ne zaman kendiliğinden kaydedeceğini seç.
 Before the mission	Görevden önce
 Flying: Arrow down goes up, Arrow up goes down.	Uçuş: Aşağı ok yükseltir, yukarı ok alçaltır.
 Helicopter: Arrow up tilts it forward, Arrow down back.	Helikopter: Yukarı ok öne, aşağı ok geriye yatırır.
+A small server, the meeting point, helps your games find each other. It sees your internet address, not your code or your name, and you do not play through it.	Küçük bir sunucu, buluşma noktası, oyunlarınızın birbirini bulmasına yardım eder. İnternet adresini görür, kodunu ve adını görmez; oyun onun üzerinden geçmez.
+Ask me before somebody joins	Biri katılmadan önce bana sor
+Back	Geri
+Back to the page. Your friend's game hears nothing of it.	Sayfaya geri döner. Arkadaşının oyunu bundan haberdar olmaz.
+Block	Engelle
+Blocked players	Engellenen oyuncular
+Can join with the code	Kodla katılabilir
+Connecting to your friend's game...	Arkadaşının oyununa bağlanıyor...
+Continue	Devam et
+Do you want to join this game?	Bu oyuna katılmak istiyor musun?
+For a friend in another home who plays with Friends with my code: the twelve letters are enough.	Başka bir evde, Kodumu bilen arkadaşlar ile oynayan bir arkadaş için: on iki harf yeter.
+Friends anywhere join with the code. Whoever joins sees your internet address, and you see theirs.	Arkadaşların her yerden kodla katılır. Katılan senin internet adresini görür, sen de onunkini.
+Friends in other homes	Başka evlerdeki arkadaşlar
+Friends in other homes join with your code alone.	Başka evlerdeki arkadaşların yalnız kodunla katılır.
+Friends in your Wi-Fi or your VPN, such as Tailscale, can join. Nobody on the internet is asked anything.	Wi-Fi ağındaki ya da Tailscale gibi VPN'indeki arkadaşların katılabilir. İnternette kimseye bir şey sorulmaz.
+Friends with my code	Kodumu bilen arkadaşlar
+From the internet	İnternetten
+Join with a code	Kodla katıl
+Kept out	İçeri alınmadı
+Kick	Çıkar
+Leave the game you are in first.	Önce içinde olduğun oyundan ayrıl.
+Let {0} in	{0} girsin
+Lock the game	Oyunu kilitle
+Looking for the game...	Oyun aranıyor...
+Looks for the game with the code alone. You see whose game it is before you join.	Oyunu yalnız kodla arar. Katılmadan önce kimin oyunu olduğunu görürsün.
+New code	Yeni kod
+Not {0}	{0} girmesin
+On: nobody new gets in. Who has been in this game can come back.	Açık: yeni kimse giremez. Bu oyunda bulunmuş olan geri gelebilir.
+On: who comes for the first time waits until you say yes on this page. Who has been in this game before comes back without asking.	Açık: ilk kez gelen, sen bu sayfada evet diyene kadar bekler. Bu oyunda daha önce bulunmuş olan sormadan geri gelir.
+One moment...	Bir saniye...
+Only this network	Yalnız bu ağ
+Please read this once.	Bunu bir kez oku.
+Press to kick or block. The four signs behind the name tell two players with the same name apart.	Çıkarmak ya da engellemek için bas. Adın arkasındaki dört işaret, aynı addaki iki oyuncuyu ayırır.
+Somebody outside your network has asked and got no answer. If that is a friend, choose Friends with my code.	Ağının dışından biri sordu ve yanıt almadı. O bir arkadaşınsa Kodumu bilen arkadaşlar'ı seç.
+Somebody wants to join	Biri katılmak istiyor
+That code is too short. A code for the internet has twelve letters.	Bu kod çok kısa. İnternet için kod on iki harflidir.
+The code is a new one now.	Kod artık yeni.
+The host has blocked you. You cannot join this game.	Oyunu açan seni engelledi. Bu oyuna katılamazsın.
+The host has locked the game: nobody new gets in now.	Oyunu açan oyunu kilitledi: şimdi yeni kimse giremez.
+The host has removed you from the game.	Oyunu açan seni oyundan çıkardı.
+The host is being asked...	Oyunu açana soruluyor...
+The host said no.	Oyunu açan hayır dedi.
+The meeting point does not answer. Invites, addresses and Tailscale work without it.	Buluşma noktası yanıt vermiyor. Davetler, adresler ve Tailscale onsuz da çalışır.
+The old code opens nothing any more. Who is in stays. Send the new one to your friends.	Eski kod artık bir işe yaramaz. İçeride olan kalır. Yenisini arkadaşlarına gönder.
+The twelve letters your friend sent you. You see whose game it is before you join.	Arkadaşının sana gönderdiği on iki harf. Katılmadan önce kimin oyunu olduğunu görürsün.
+There is no meeting point in this version.	Bu sürümde buluşma noktası yok.
+They cannot join your games. The list stays on this device.	Oyunlarına katılamazlar. Liste bu cihazda kalır.
+They type the code under Join with a code.	Kodu Kodla katıl altında yazarlar.
+This player can join your games again.	Bu oyuncu oyunlarına yeniden katılabilir.
+This player reads that you said no, and can ask again in two minutes.	Bu oyuncu hayır dediğini okur ve iki dakika sonra yeniden sorabilir.
+To stop: end the game, or make a new code.	Durdurmak için: oyunu bitir ya da yeni bir kod yap.
+Try over the internet	İnternet üzerinden dene
+Unblock	Engeli kaldır
+Waiting for your friend's game...	Arkadaşının oyunu bekleniyor...
+Who can find this game?	Bu oyunu kim bulabilir?
+Who may join	Kim katılabilir
+You and this player see each other's network address. Is it really your friend? The four signs behind the name stay the same for one player.	Sen ve bu oyuncu birbirinizin ağ adresini görürsünüz. Gerçekten arkadaşın mı? Adın arkasındaki dört işaret bir oyuncu için hep aynı kalır.
+Your Wi-Fi, and a VPN such as Tailscale. Nobody else gets an answer. For friends in other homes choose Friends with my code.	Wi-Fi ağın ve Tailscale gibi bir VPN. Başka kimse yanıt almaz. Başka evlerdeki arkadaşların için Kodumu bilen arkadaşlar'ı seç.
+Your two networks do not allow a direct connection. Tailscale on both devices is the way.	İki ağınız doğrudan bağlantıya izin vermiyor. Çözüm, iki cihazda da Tailscale.
+{0} wants to join. Say yes or no below.	{0} katılmak istiyor. Aşağıda evet ya da hayır de.
+Press to copy it. A friend types it under Join with a code, or in the launcher under Multiplayer, Join.	Kopyalamak için bas. Arkadaşın onu Kodla katıl altında ya da başlatıcıda Çok oyunculu, Katıl altında yazar.
+The code is copied. Send it to your friends.	Kod kopyalandı. Arkadaşlarına gönder.
+Share this only with friends you trust	Bunu yalnız güvendiğin arkadaşlarla paylaş
+Everybody who joins can see your internet address, and you see theirs.	Katılan herkes internet adresini görebilir, sen de onlarınkini görürsün.
+Only join people you trust	Yalnız güvendiğin kişilere katıl
+The other players can see your internet address, and you see theirs.	Diğer oyuncular internet adresini görebilir, sen de onlarınkini görürsün.
+Play only with friends you trust	Yalnız güvendiğin arkadaşlarla oyna
+The address can show your town, but not your name or street.	Adres şehrini belli edebilir, ama adını ya da sokağını göstermez.
+good connection	bağlantı iyi
+slow connection	bağlantı yavaş
+no answer	yanıt yok
+No answer	Yanıt yok
+Kick, block	Çıkar, engelle
+Out now. Can come back after a minute.	Şimdi çıkar. Bir dakika sonra geri gelebilir.
+Out for good. You can undo it under Blocked players.	Temelli çıkar. Engellenen oyuncular altında geri alabilirsin.
+Vote to kick	Çıkarma oylaması
+Another vote runs now.	Şu anda başka bir oylama var.
+A vote needs at least three players.	Oylama için en az üç oyuncu gerekir.
+This player cannot be voted on.	Bu oyuncu için oylama yapılamaz.
+You can start a vote every two minutes.	İki dakikada bir oylama başlatabilirsin.
+There was a vote about this player. Wait five minutes.	Bu oyuncu için az önce oylama yapıldı. Beş dakika bekle.
+The players voted to kick {0}	Oyuncular {0} için çıkarma oyu verdi
+The vote is over: you stay	Oylama bitti: kalıyorsun
+The vote is over: {0} stays	Oylama bitti: {0} kalıyor
+The others vote whether to kick you	Diğerleri seni çıkarmayı oyluyor
+{0} wants to kick {1}.	{0}, {1} adlı oyuncuyu çıkarmak istiyor.
+Answer: Settings > Multiplayer	Yanıt: Ayarlar > Çok oyunculu
+The players voted to kick you. You can come back in 5 minutes.	Oyuncular seni çıkarmak için oy verdi. 5 dakika sonra geri gelebilirsin.
+Asks the others, for 30 seconds. More than half must say yes, without this player. Who is kicked can come back after five minutes.	Diğerlerine 30 saniye boyunca sorar. Bu oyuncu dışında yarısından fazlası evet demeli. Çıkarılan beş dakika sonra geri gelebilir.
+You have no vote in this one.	Bu oylamada oyun yok.
+More than half must say yes. No answer is a no.	Yarısından fazlası evet demeli. Yanıt vermemek hayır sayılır.
+You have voted	Oy verdin
+Yes, kick {0}	Evet, {0} çıksın
+No, {0} stays	Hayır, {0} kalsın
+Who is kicked by a vote can come back after five minutes.	Oylamayla çıkarılan beş dakika sonra geri gelebilir.
+Press to ask the others whether this player should leave. The host cannot be voted out.	Bu oyuncu çıksın mı diye diğerlerine sormak için bas. Oyunu kuran kişi oylamayla çıkarılamaz.
+{0} seconds	{0} saniye
+A new code is made each hour.	Her saat yeni bir kod yapılır.
+No game with this code is open now. A code runs out after an hour: ask your friend for the new one.	Bu kodla açık bir oyun yok. Kodlar bir saat geçerlidir: arkadaşından yenisini iste.
+This code has run out. Ask the host for the new one.	Bu kodun süresi doldu. Oyunu açandan yenisini iste.
+The host has not said yes. Try again later.	Oyunu açan onay vermedi. Sonra yeniden dene.
+Waiting for the host to let you in.	Oyunu açanın seni içeri alması bekleniyor.
+Waiting for {0} to let you in.	{0} seni içeri alsın diye bekleniyor.
+{0} wants to join your game	{0} oyununa katılmak istiyor
+{0} players want to join your game	{0} oyuncu oyununa katılmak istiyor
+Tap here to answer	Yanıtlamak için buraya dokun
+New join code: {0}. The old one has run out.	Yeni katılma kodu: {0}. Eskisinin süresi doldu.
+good for {0} min	{0} dk daha geçerli
+You can't save in a multiplayer game.	Çok oyunculu oyunda kaydedemezsin.
+Saved in slot {0}	{0}. yuvaya kaydedildi
+Slot {0}	Yuva {0}
+Press again to replace it	Üzerine yazmak için tekrar bas
+Free	Boş
+Saves where you stand. The save in this slot is replaced.	Durduğun yerde kaydeder. Bu yuvadaki kaydın yerine geçer.
+Saves where you stand.	Durduğun yerde kaydeder.
+Save in one of your eight slots	Sekiz yuvandan birine kaydet
+Quick saves and autosaves never replace one of your eight saves.	Hızlı ve otomatik kayıtlar sekiz kaydının hiçbirinin yerine geçmez.
+To give up: Settings > Multiplayer	Vazgeçmek için: Ayarlar > Çok oyunculu
+Tap here to give up	Vazgeçmek için buraya dokun
+Test failed	Sınav başarısız
+Before the driving school	Sürüş okulundan önce
+Before the flying school	Uçuş okulundan önce
+Before the bike school	Motosiklet okulundan önce
+Before the boat school	Tekne okulundan önce

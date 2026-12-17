@@ -130,7 +130,24 @@ namespace gtasa::script
             {0x0519, "FREEZE_CAR_POSITION", "vi"},
             {0x0A30, "FIX_CAR", "v"},
             {0x0362, "WARP_CHAR_FROM_CAR_TO_COORD", "cfff"},
+            // [sa] Lua 0.7: the player's own car waits while they race in another (tools/race_live_check.py own)
+            {0x00D9, "STORE_CAR_CHAR_IS_IN", "co"}, // and keeps it: the game does not take it away until MARK_CAR_AS_NO_LONGER_NEEDED
+            {0x0338, "SET_CAR_VISIBLE", "vi"},
+            {0x0339, "IS_AREA_OCCUPIED", "ffffffiiiii"}, // two corners; solid things, cars, people, objects, particles
+            {0x096D, "GET_CURRENT_CAR_MOD", "vio"}, // what a garage has put on it: slot 0 to 16, -1: nothing
+            {0x0988, "GET_CURRENT_VEHICLE_PAINTJOB", "vo"},
+            {0x06E9, "REQUEST_VEHICLE_MOD", "i"},
+            {0x06EA, "HAS_VEHICLE_MOD_LOADED", "i"},
+            {0x06E7, "ADD_VEHICLE_MOD", "vio"},
+            {0x06EB, "MARK_VEHICLE_MOD_AS_NO_LONGER_NEEDED", "i"},
+            {0x06ED, "GIVE_VEHICLE_PAINTJOB", "vi"},
             {0x077E, "GET_AREA_VISIBLE", "o"},
+            // [sa] Lua 0.7: what somebody carries, and lying down (the fights of multiplayer; tools/net_fight_check.py runs them)
+            {0x048F, "REMOVE_ALL_CHAR_WEAPONS", "c"},
+            {0x04B8, "GET_CHAR_WEAPON_IN_SLOT", "ciooo"}, // slot 1 to 13: type, ammo, model
+            {0x06BD, "IS_LINE_OF_SIGHT_CLEAR", "ffffffiiiii"}, // from, to; what is in the way: solid things, cars, people, objects, particles
+            {0x0605, "TASK_PLAY_ANIM", "cssfiiiii"},
+            {0x0792, "CLEAR_CHAR_TASKS_IMMEDIATELY", "c"},
         };
 
         // Refused commands: they yield, jump, spawn or end scripts, or start a mission; the scratch script is not a real thread.

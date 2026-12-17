@@ -25,6 +25,7 @@
 #include "game/sa_glyphs.h"
 #include "game/sa_script.h"
 #include "game/sa_lua.h"
+#include "game/sa_lua_hud.h" // [sa] messages keep clear of a script's boxes
 #include "game/sa_cleo.h"
 #include "game/sa_mods.h"
 #include "game/sa_newids.h"
@@ -237,6 +238,7 @@ namespace gtasa::trainer
         std::deque<Job> g_jobs;
         constexpr size_t kMostJobs = 192; // a frame runs them all. Seven other players who appear at once ask for some ninety (sa_net.cpp); what does not fit is lost
         std::atomic<bool> g_forbidden{false}; // setForbidden()
+        std::atomic<bool> g_shield{false};    // setShield()
         const char *const kForbidden = "error the host has switched the trainer off";
         // an action that may not be: says so once in a while; `reply` gets the reason
         void refuseAction(const ps2control::Reply &reply)
@@ -629,7 +631,7 @@ namespace gtasa::trainer
         // event is simply not acted on (nothing of it was applied yet). SA_TRAINER_GOD_KILLS=0: as before (he dies).
         PS2Runtime::RecompiledFunction g_origDeathResponse = nullptr, g_origEventAdd = nullptr;
         std::atomic<uint32_t> g_godKillsSkipped{0};
-        bool godShields(uint32_t ped) { return ped && ped == playerPed() && g_p.god.load() && !g_forbidden.load(); }
+        bool godShields(uint32_t ped) { return ped && ped == playerPed() && (g_shield.load() || (g_p.god.load() && !g_forbidden.load())); }
         void skipCall(R5900Context *ctx)
         {
             setReturnU32(ctx, 0);
@@ -1685,6 +1687,15 @@ namespace gtasa::trainer
             }
             g_origRebuildPlayer(rdram, ctx, runtime);
         }
+        // With the skin the game gives CJ the new model's line of pedstats.dat: he turns slower, and his temper is written into the line all people
+        // of that kind share. He keeps his own (line 0); the looks and the walk are the skin's.
+        PS2Runtime::RecompiledFunction g_origSetPedStats = nullptr;
+        PS2_GUEST_CC void setPedStatsHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (sa_guest::rd32(getRegU32(ctx, 4) + addr::net::kPedType) < 2u)
+                SET_GPR_U32(ctx, 5, 0u);
+            g_origSetPedStats(rdram, ctx, runtime);
+        }
         void changeSkin(int model, ps2control::Reply reply = nullptr)
         {
             using gtasa::script::Arg;
@@ -1965,17 +1976,31 @@ namespace gtasa::trainer
             ImFont *font = ImGui::GetFont();
             const float fs = ui::theme::bodySize(0.95f);
             const float padX = fs * 0.8f, padY = fs * 0.5f, gap = fs * 0.35f, bar = std::max(3.0f * m.px, ui::theme::snap(fs * 0.16f));
-            float y = m.y0 + (m.y1 - m.y0) * 0.28f; // below the HUD's money / health block
-            g_toastBox[0] = m.x1, g_toastBox[1] = y, g_toastBox[2] = m.x1, g_toastBox[3] = y;
+            const float maxW = std::max(fs * 14.0f, (m.x1 - m.x0) * 0.4f);
+            struct Line
+            {
+                std::string text;
+                float alpha, w, h;
+            };
+            std::vector<Line> lines;
+            float wide = 0.0f, high = 0.0f;
             for (const Toast &t : g_toasts)
             {
                 const float age = std::chrono::duration<float>(now - t.born).count();
-                const float a = std::clamp((t.seconds - age) / kToastFade, 0.0f, 1.0f);
-                const float maxW = std::max(fs * 14.0f, (m.x1 - m.x0) * 0.4f);
                 const std::string &shown = gt::tr(t.text); // [sa] looked up where it is drawn
                 const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, maxW, shown.c_str());
-                const float w = ts.x + padX * 2.0f + bar, h = ts.y + padY * 2.0f;
-                const float x1 = m.x1 - fs * 0.7f, x0 = x1 - w;
+                lines.push_back({shown, std::clamp((t.seconds - age) / kToastFade, 0.0f, 1.0f), ts.x + padX * 2.0f + bar, ts.y + padY * 2.0f});
+                wide = std::max(wide, lines.back().w), high += lines.back().h + gap;
+            }
+            const float x1 = m.x1 - fs * 0.7f;
+            // below the HUD's money / health block, and below what a script drew there (the score list); without room for all the oldest are left out
+            float y = luahud::belowScriptBoxes(x1 - wide, x1, m.y0 + (m.y1 - m.y0) * 0.28f, lines.back().h);
+            while (lines.size() > 1 && y + high > m.y1)
+                high -= lines.front().h + gap, lines.erase(lines.begin());
+            g_toastBox[0] = m.x1, g_toastBox[1] = y, g_toastBox[2] = m.x1, g_toastBox[3] = y;
+            for (const auto &[shown, a, w, h] : lines)
+            {
+                const float x0 = x1 - w;
                 const float r = ui::theme::snap(fs * 0.4f);
                 dl->AddRectFilled(ImVec2(x0, y + fs * 0.08f), ImVec2(x1, y + h + fs * 0.16f), ui::theme::rgba(0, 0, 0, 0.25f * a), r);
                 dl->AddRectFilled(ImVec2(x0, y), ImVec2(x1, y + h), ui::theme::withAlpha(P.panel, 0.94f * a), r);
@@ -2019,6 +2044,8 @@ namespace gtasa::trainer
         sa_hook::tryReplace(runtime, addr::kFnFrontendAudioThunk, &frontendThunkHook, g_origFrontendThunk);
         if (sa_env::defaultOn("SA_TRAINER_SKIN_CLOTHES"))
             sa_hook::replace(runtime, addr::byfile::rwcheck::kFnRebuildPlayer, &rebuildPlayerHook, g_origRebuildPlayer, "trainer");
+        if (skinKeepsStats())
+            sa_hook::replace(runtime, addr::net::kFnSetPedStats, &setPedStatsHook, g_origSetPedStats, "trainer");
         if (sa_env::defaultOn("SA_TRAINER_GOD_KILLS") && (!sa_hook::tryReplace(runtime, addr::kFnDeathEventResponse, &deathResponseHook, g_origDeathResponse) ||
                                                           !sa_hook::tryReplace(runtime, addr::kFnEventGroupAdd, &eventAddHook, g_origEventAdd)))
             std::fprintf(stderr, "[sa-trainer] cannot hook the death response / event add; god mode does not stop vehicle-explosion and script kills\n");
@@ -2441,6 +2468,11 @@ namespace gtasa::trainer
     void showToast(const std::string &text) { toast(text, true); }
     void showToast(const std::string &text, float seconds) { toast(text, true, seconds); }
     int modelOfWeapon(int type) { return weaponModel(type); }
+    bool skinKeepsStats()
+    {
+        static const bool on = sa_env::defaultOn("SA_SKIN_STATS"); // 0: as the game does it
+        return on;
+    }
     bool playerReady() { return g_installed && playerPed() != 0; }
     bool missionReplay() { return quest::active(); }
     bool playFrontendSound(int event)
@@ -2464,6 +2496,7 @@ namespace gtasa::trainer
         return true;
     }
     bool forbidden() { return g_forbidden.load(std::memory_order_relaxed); }
+    void setShield(bool on) { g_shield = on; }
     void setForbidden(bool on)
     {
         if (g_forbidden.exchange(on) == on || !on)

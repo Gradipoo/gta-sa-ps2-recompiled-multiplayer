@@ -5,9 +5,14 @@
 // Video: raw RGBA frames into ffmpeg's stdin at a constant rate (a frame the game did not deliver repeats the last one),
 // encoded with libx264 into <name>.video.mp4 (fragmented, so it plays even if the game dies). Sound: <name>.audio.wav
 // (its header kept valid every 2 s). At the end both are muxed into <name>.mp4 (video copied, sound to AAC) and the two
-// parts are deleted; if that fails they stay for the player.
+// parts are deleted; if that fails they stay for the player, with ffmpeg's own words in <name>.ffmpeg.txt.
+// ffmpeg is started directly (util/spawn.h), never through a shell: cmd.exe took the quotes off `"...ffmpeg.exe" ...
+// "...video.mp4"` and found no program, so every recording on Windows ended as a sound file alone.
 #include "game/sa_record_encoder.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
+#include "util/file_io.h" // sa_util::readTail
+#include "util/spawn.h" // sa_spawn::Fed
+#include "util/str.h" // sa_util::trim
 #include "util/u8path.h" // sa_util::u8
 
 #include <algorithm>
@@ -18,15 +23,6 @@
 #include <string>
 #include <vector>
 
-#if defined(_WIN32)
-#define popen _popen
-#define pclose _pclose
-#else
-#include <fcntl.h>
-#include <signal.h>
-#include <unistd.h>
-#endif
-
 namespace fs = std::filesystem;
 
 namespace gtasa::record
@@ -35,24 +31,12 @@ namespace gtasa::record
     {
         using sa_util::u8; // path as UTF-8 text (util/u8path.h)
 
-        std::string quote(const std::string &s)
+        FILE *createFile(const std::string &utf8)
         {
 #if defined(_WIN32)
-            return "\"" + s + "\"";
+            return _wfopen(fs::u8path(utf8).c_str(), L"wb");
 #else
-            std::string q = "'";
-            for (char c : s)
-                q += c == '\'' ? std::string("'\\''") : std::string(1, c);
-            return q + "'";
-#endif
-        }
-
-        std::string nullDevice()
-        {
-#if defined(_WIN32)
-            return "NUL";
-#else
-            return "/dev/null";
+            return std::fopen(utf8.c_str(), "wb");
 #endif
         }
 
@@ -93,48 +77,43 @@ namespace gtasa::record
                 const fs::path out = fs::u8path(config.path);
                 m_videoPath = u8(out.parent_path() / (u8(out.stem()) + ".video.mp4"));
                 m_audioPath = u8(out.parent_path() / (u8(out.stem()) + ".audio.wav"));
-                m_wav = std::fopen(m_audioPath.c_str(), "wb");
+                m_logPath = u8(out.parent_path() / (u8(out.stem()) + ".ffmpeg.txt"));
+                m_wav = createFile(m_audioPath);
                 if (!m_wav)
                 {
                     error = "cannot write " + m_audioPath;
                     return false;
                 }
                 writeWavHeader(m_wav, 0);
-                const std::string cmd = quote(config.ffmpeg) +
-                                        " -hide_banner -loglevel error -y -f rawvideo -pix_fmt rgba -s " +
-                                        std::to_string(config.width) + "x" + std::to_string(config.height) + " -r " +
-                                        std::to_string(config.fps) + " -i - -c:v libx264 -preset veryfast -tune zerolatency -b:v " +
-                                        std::to_string(config.videoKbps) + "k -maxrate " + std::to_string(config.videoKbps * 3 / 2) +
-                                        "k -bufsize " + std::to_string(config.videoKbps * 2) + "k -g " + std::to_string(config.fps * 2) +
-                                        " -pix_fmt yuv420p -movflags +frag_keyframe+empty_moov+default_base_moof -f mp4 " +
-                                        quote(m_videoPath);
-#if defined(_WIN32)
-                m_pipe = popen(cmd.c_str(), "wb");
-#else
-                m_pipe = popen(cmd.c_str(), "w");
-#endif
-                if (!m_pipe)
+                using std::to_string;
+                if (!m_ffmpeg.start({config.ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s",
+                                     to_string(config.width) + "x" + to_string(config.height), "-r", to_string(config.fps), "-i", "-",
+                                     "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-b:v", to_string(config.videoKbps) + "k",
+                                     "-maxrate", to_string(config.videoKbps * 3 / 2) + "k", "-bufsize", to_string(config.videoKbps * 2) + "k",
+                                     "-g", to_string(config.fps * 2), "-pix_fmt", "yuv420p", "-movflags",
+                                     "+frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", m_videoPath},
+                                    m_logPath))
                 {
                     error = "cannot start " + config.ffmpeg;
+                    std::fclose(m_wav); // no sound file without a picture
+                    m_wav = nullptr;
+                    remove(m_audioPath);
+                    remove(m_logPath);
                     return false;
                 }
-#if defined(__APPLE__)
-                fcntl(fileno(m_pipe), F_SETNOSIGPIPE, 1); // ffmpeg gone: an error from fwrite, not a SIGPIPE for the game
-#elif !defined(_WIN32)
-                signal(SIGPIPE, SIG_IGN);
-#endif
-                m_row.resize(static_cast<size_t>(config.width) * 4u);
+                m_running = true;
                 m_last.resize(static_cast<size_t>(config.width) * config.height * 4u);
                 return true;
             }
 
             bool video(const uint8_t *rgba, uint32_t rowPitch, int64_t frame) override
             {
-                if (!m_pipe || m_broken || frame <= m_lastFrame)
+                if (!m_running || m_broken || frame <= m_lastFrame)
                     return false;
                 const size_t row = static_cast<size_t>(m_config.width) * 4u;
-                // frames the game did not deliver: the last one again (constant rate), at most 2 s of them
-                const int64_t gap = std::min<int64_t>(frame - m_lastFrame - 1, m_config.fps * 2);
+                // frames the game did not deliver: the last one again (constant rate), at most 10 s of them
+                // (as much as the sound's silence: a window held by its title bar stops the pictures on Windows)
+                const int64_t gap = std::min<int64_t>(frame - m_lastFrame - 1, m_config.fps * 10);
                 for (int64_t i = 0; i < gap && m_lastFrame >= 0; ++i)
                     put(m_last.data(), m_last.size());
                 for (int y = 0; y < m_config.height; ++y)
@@ -143,6 +122,8 @@ namespace gtasa::record
                 m_lastFrame = frame;
                 return !m_broken;
             }
+
+            bool broken() const override { return m_broken; }
 
             void audio(const int16_t *stereo, uint32_t frames, int64_t at) override
             {
@@ -177,30 +158,37 @@ namespace gtasa::record
                     std::fclose(m_wav);
                     m_wav = nullptr;
                 }
-                const int videoStatus = m_pipe ? pclose(m_pipe) : -1;
-                m_pipe = nullptr;
-                if (videoStatus != 0 || m_broken)
-                {
-                    error = "ffmpeg failed while encoding the video (" + m_videoPath + ", " + m_audioPath + " kept)";
-                    return false;
-                }
-                const std::string cmd = quote(m_config.ffmpeg) + " -hide_banner -loglevel error -y -i " + quote(m_videoPath) +
-                                        " -i " + quote(m_audioPath) + " -map 0:v -map 1:a -c:v copy -c:a aac -b:a " +
-                                        std::to_string(m_config.audioKbps) + "k -shortest -movflags +faststart " + quote(m_config.path) +
-                                        " < " + nullDevice();
-#if defined(SA_IOS)
-                (void)cmd; // [ios] no other programs on iOS (the System encoder records there)
-                if (true)
-#else
-                if (std::system(cmd.c_str()) != 0)
-#endif
-                {
-                    error = "ffmpeg could not put video and sound together (" + m_videoPath + ", " + m_audioPath + " kept)";
-                    return false;
-                }
+                const bool whole = m_ffmpeg.finish() == 0 && !m_broken;
+                m_running = false;
+                const std::string said = lastWords(); // of the encoding: the joining writes the file anew
                 std::error_code ec;
-                fs::remove(fs::u8path(m_videoPath), ec);
-                fs::remove(fs::u8path(m_audioPath), ec);
+                if (m_lastFrame < 0 || fs::file_size(fs::u8path(m_videoPath), ec) == 0 || ec)
+                {
+                    remove(m_videoPath);
+                    error = "ffmpeg made no video" + said + ". The sound is kept: " + m_audioPath;
+                    return false;
+                }
+                // pictures there are, if not all: what there is becomes the recording
+                sa_spawn::Fed join;
+                const bool joined = join.start({m_config.ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", m_videoPath, "-i", m_audioPath,
+                                                "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a",
+                                                std::to_string(m_config.audioKbps) + "k", "-shortest", "-movflags", "+faststart", m_config.path},
+                                               m_logPath) &&
+                                    join.finish() == 0 && fs::file_size(fs::u8path(m_config.path), ec) > 0 && !ec;
+                if (!joined)
+                {
+                    remove(m_config.path); // half a file plays nowhere
+                    error = "ffmpeg could not put video and sound together" + (whole ? lastWords() : said) + ". Both are kept: " + m_videoPath + ", " + m_audioPath;
+                    return false;
+                }
+                remove(m_videoPath);
+                remove(m_logPath);
+                if (!whole)
+                {
+                    error = "ffmpeg stopped early" + said + ". Saved up to there: " + m_config.path + ", the whole sound: " + m_audioPath;
+                    return false;
+                }
+                remove(m_audioPath);
                 return true;
             }
 
@@ -208,23 +196,34 @@ namespace gtasa::record
             {
                 if (m_wav)
                     std::fclose(m_wav);
-                if (m_pipe)
-                    pclose(m_pipe);
             }
 
         private:
             void put(const uint8_t *data, size_t n)
             {
-                if (!m_broken && std::fwrite(data, 1, n, m_pipe) != n)
+                if (!m_broken && !m_ffmpeg.write(data, n))
                     m_broken = true;
+            }
+            static void remove(const std::string &path)
+            {
+                std::error_code ec;
+                fs::remove(fs::u8path(path), ec);
+            }
+            // the end of what ffmpeg wrote, as " (...)"; nothing when it said nothing
+            std::string lastWords() const
+            {
+                std::string t = sa_util::trim(sa_util::readTail(fs::u8path(m_logPath), 300));
+                t = t.substr(t.find_last_of("\r\n") + 1); // npos + 1 = 0
+                return t.empty() ? t : " (" + t + ")";
             }
 
             EncoderConfig m_config;
-            std::string m_videoPath, m_audioPath;
-            FILE *m_pipe = nullptr, *m_wav = nullptr;
-            std::vector<uint8_t> m_row, m_last;
+            std::string m_videoPath, m_audioPath, m_logPath;
+            sa_spawn::Fed m_ffmpeg;
+            FILE *m_wav = nullptr;
+            std::vector<uint8_t> m_last;
             int64_t m_lastFrame = -1, m_audioFrames = 0, m_headerAt = 0;
-            bool m_broken = false;
+            bool m_running = false, m_broken = false;
         };
     }
 
@@ -246,9 +245,14 @@ namespace gtasa::record
         const char *names[] = {"ffmpeg"};
 #endif
         std::vector<std::string> dirs;
-        if (const char *path = sa_env::rawValue("PATH"))
+#if defined(_WIN32)
+        const wchar_t *path = _wgetenv(L"PATH"); // a folder with any letters in it (the narrow one is not UTF-8)
+#else
+        const char *path = sa_env::rawValue("PATH");
+#endif
+        if (path)
         {
-            std::string p = path;
+            const std::string p = u8(fs::path(path));
             for (size_t i = 0; i <= p.size();)
             {
                 const size_t j = std::min(p.find(sep, i), p.size());

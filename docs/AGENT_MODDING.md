@@ -89,7 +89,7 @@ existing one: [HELPERS.md](HELPERS.md) (`python3 tools/find_helper.py WORDS`).
 
 ## Host calls PC mods need that are missing
 
-The Lua API (`game.api` "0.7", [MODS.md](MODS.md)) covers spawning, the player, vehicles, peds, objects, time, weather,
+The Lua API (`game.api` "0.8", [MODS.md](MODS.md)) covers spawning, the player, vehicles, peds, objects, time, weather,
 text (the game's boxes and free text), drawing on the HUD (text, boxes, list menus), a basic camera, keys, the pad's buttons,
 events, timers, multiplayer (the other players, messages between games), the map (the marker, roads and routes, blips, race checkpoints) and a few state queries (`vehicle.isInAir`, `ped.vehicle`, `player.isOnFoot`, `world.distance`). What popular PC ASI / CLEO mods use beyond that, ranked by how many of the mods tried in
 [MODS_COMPAT.md](MODS_COMPAT.md) ("What is missing") and by how often they turn up on PC mod sites. None of these exists yet

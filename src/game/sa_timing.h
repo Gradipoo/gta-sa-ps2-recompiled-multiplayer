@@ -38,6 +38,10 @@ namespace gtasa::timing
     // timeline's rows carry: presentlog stampNs). Game thread, after CTimer::Update. 0 before the first frame.
     int64_t lastFrameStampNs();
 
+    // Tests (`timing script`): what the pad holds at this moment of the game's clock, the same at every frame rate (report bits
+    // and the left stick, -1..1, y down). False: no script runs.
+    bool padScript(uint32_t &buttons, float &x, float &y);
+
     // Called by install: hooks that make frame-rate dependent game logic act as at 30 fps when the step is smaller
     // (sa_timing_physics.cpp). SA_TIMING_PHYS=0: none.
     void installPhysicsFixes(PS2Runtime &runtime);
@@ -59,6 +63,11 @@ namespace gtasa::timing
     // (sa_timing_engine.cpp). SA_TIMING_ENGINE=0: as is. `timing engine [0|1|reset]`: switch live / the numbers
     void installEngineSoundFix(PS2Runtime &runtime);
     std::string engineSoundCommand(const std::string &args);
+
+    // Called by install: the light that runs along the minimap's runway as at 30 fps (sa_timing_radar.cpp).
+    // SA_TIMING_RADAR=0: as is. `timing radar [0|1|reset]`: switch live / the numbers
+    void installRadarFix(PS2Runtime &runtime);
+    std::string radarCommand(const std::string &args);
 
     // Called by install: the script camera's timed moves (0936 / 0920 vector move / track, FOV lerp) computed on the game
     // clock rebased to the move's start, so a long-played save (clock past float's exact range) still moves the camera

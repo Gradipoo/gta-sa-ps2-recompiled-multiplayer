@@ -115,6 +115,9 @@
 #include "runtime/ps2_audio_out.h"
 #include "runtime/ps2_control.h"
 #include "util/sha1.h"
+#if defined(__linux__) || defined(__FreeBSD__)
+#include "util/exe_path.h"
+#endif
 #include "util/sa_home.h" // [sa] the data home (tools/sa_paths.py)
 
 #include "imgui.h"
@@ -237,11 +240,9 @@ namespace
         const DWORD n = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
         if (n > 0 && n < MAX_PATH)
             return fs::path(buffer).parent_path();
-#elif defined(__linux__)
-        std::error_code ec;
-        const fs::path self = fs::read_symlink("/proc/self/exe", ec);
-        if (!ec && !self.empty())
-            return self.parent_path();
+#elif defined(__linux__) || defined(__FreeBSD__)
+        if (const std::string self = sa_util::selfExePath(); !self.empty())
+            return fs::path(self).parent_path();
 #elif defined(__APPLE__)
         uint32_t size = 0;
         _NSGetExecutablePath(nullptr, &size);

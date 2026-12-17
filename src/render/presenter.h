@@ -83,6 +83,9 @@ namespace present
     // [sa] The game frame the picture shows (gsHwShownSerial / gsHwShownStampNs), before present(): the present timeline
     // (rhi/present_log.h, control command `presents`) marks a present that shows the same game frame again.
     void noteShownFrame(uint64_t serial, int64_t stampNs);
+    // [sa] With frame generation the menus and the HUD are drawn a second time, for the pictures between two real ones. `move(true)` comes right
+    // before that (put what belongs to something in the world halfway back to where the last picture had it), `move(false)` right after.
+    void setUiBetweenPictures(void (*move)(bool between));
     void setFrameInputTime(int64_t steadyNs); // the shown frame's input snapshot (rhi::Device::setFrameInputTime)
     // How present() shows frames (the Display > Vertical sync setting; main thread).
     void setPresentMode(int mode); // rhi::Device::PresentMode: 0 Immediate, 1 Vsync, 2 Tearing

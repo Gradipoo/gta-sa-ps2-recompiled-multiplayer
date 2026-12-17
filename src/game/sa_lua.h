@@ -21,11 +21,23 @@ namespace gtasa::lua
     void hideBlipsForSave();
     // Any thread: mods whose Lua script is running now (the F3 Info page).
     int runningCount();
-    // Before install(): where the built-in races (sa_lua_builtin.h) keep the player's tracks and times: <data folder>/races.
+    // Before install(): where the built-in races (sa_lua_builtin.h) keep the player's tracks and times: <data folder>/races; the modes their settings beside it, in <data folder>/modes.
     void setRacesFolder(const std::filesystem::path &dir);
     // Any thread: whether the races run now (the built-in ones or the player's copy of the example), and their menu opened with the next frame.
     bool racesHere();
     void openRaceMenu();
+    bool fightsHere(); // the same for the fights: an older copy of the races in the mods folder has none
+    void openFightMenu();
+    // Any thread: the other multiplayer modes (the folders of modes/, sa_lua_modes.h, and the player's mods with players= in their mod.ini), name and
+    // description in the language of the menus; known while this game is connected. The menu of one opens with the next frame.
+    struct ModeRow
+    {
+        int32_t id = 0;
+        std::string name, about, author;
+        int least = 2, most = 8;
+    };
+    std::vector<ModeRow> modes();
+    void openModeMenu(int32_t id);
     // Any thread: the mods whose script was started, and why it stopped if it did ("Does this mod work?", sa_mod_results.h).
     // luaStatesRevision() changes with the list.
     struct ModState

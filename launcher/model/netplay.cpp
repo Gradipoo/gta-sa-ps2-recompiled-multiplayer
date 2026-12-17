@@ -5,6 +5,7 @@
 #include "util/clock.h"
 #include "util/crc32.h"
 #include "util/env.h"
+#include "util/https.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -31,7 +32,7 @@ namespace launcher::netplay
             e.push_back({"SA_NET_PLAYERS", std::to_string(std::clamp(s.players, 2, int(sa_net::kMaxPlayers)))});
         }
         else
-            e.push_back({"SA_NET_JOIN", addressList(s.at)});
+            e.push_back({"SA_NET_JOIN", s.at.empty() ? "meet" : addressList(s.at)});
         if (!s.code.empty())
             e.push_back({"SA_NET_CODE", s.code});
         e.push_back({"SA_NET_WAIT", "1"});
@@ -125,6 +126,41 @@ namespace launcher::netplay
         return s.found;
     }
 
+    Server askServer(bool again)
+    {
+        constexpr double kEveryMs = 60000.0;
+        struct Shared
+        {
+            std::mutex mutex;
+            Server said = Server::Asking;
+            double next = 0;
+            bool runs = false;
+        };
+        static Shared &s = *new Shared; // the thread may outlive main() by a moment
+        std::lock_guard<std::mutex> lock(s.mutex);
+        const double now = sa_clock::nowMsF();
+        if (s.runs || (!again && s.next > 0 && now < s.next))
+            return s.said;
+        if (again)
+            s.said = Server::Asking; // (the one a minute later asks quietly: what was said stays until it is known better)
+        s.runs = true, s.next = now + kEveryMs;
+        std::thread([] {
+            sa_https::Request r;
+            r.url = sa_net::meetAddress() + "/";
+            r.userAgent = "GTASARecompiled-meeting";
+            r.timeoutSeconds = 6, r.maxBytes = 1024, r.maxRedirects = 0;
+            r.allowLoopbackHttp = r.url.rfind("http://127.0.0.1:", 0) == 0;
+            std::string scheme, host, port, path;
+            if (sa_https::splitUrl(r.url, r.allowLoopbackHttp, scheme, host, port, path))
+                r.allowHosts = {host};
+            const sa_https::Response answer = sa_https::perform(r);
+            const bool ok = answer.error == sa_https::Error::None && answer.status == 200 && answer.body.rfind("meeting point: ok", 0) == 0;
+            std::lock_guard<std::mutex> l(s.mutex);
+            s.said = ok ? Server::Ready : Server::Silent, s.runs = false;
+        }).detach();
+        return s.said;
+    }
+
     std::string shortAddress(const sa_net::Address &a)
     {
         const std::string t = sa_net::addressText(a);
@@ -137,6 +173,15 @@ namespace launcher::netplay
         for (const sa_net::Address &a : i.at)
             t += (t.empty() ? "" : " or ") + shortAddress(a);
         return t + (i.code.empty() ? "" : " " + i.code);
+    }
+
+    std::string codeAlone(const std::string &text)
+    {
+        const std::string code = sa_net::cleanCode(text);
+        for (char c : text)
+            if (!std::isalnum(static_cast<unsigned char>(c)) && !std::isspace(static_cast<unsigned char>(c)) && c != '-')
+                return {};
+        return code.size() == sa_net::kOpenCodeLetters && !sa_net::meetAddress().empty() ? code : std::string();
     }
 
     bool understand(const std::string &text, sa_net::Invite &out)

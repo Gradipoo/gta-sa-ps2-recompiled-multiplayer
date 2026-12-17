@@ -149,7 +149,7 @@ namespace gtasa::modmgr
 #if defined(_WIN32)
                 lib = LoadLibraryA("archive.dll");
 #else
-                for (const char *n : {"libarchive.2.dylib", "libarchive.13.dylib", "libarchive.dylib", "libarchive.so.13", "libarchive.so",
+                for (const char *n : {"libarchive.2.dylib", "libarchive.13.dylib", "libarchive.dylib", "libarchive.so.13", "libarchive.so.7", "libarchive.so",
                                       "/opt/homebrew/lib/libarchive.13.dylib", "/usr/local/lib/libarchive.13.dylib"})
                     if (!lib)
                         lib = dlopen(n, RTLD_NOW | RTLD_LOCAL);

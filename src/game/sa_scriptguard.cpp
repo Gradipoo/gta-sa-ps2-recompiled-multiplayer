@@ -73,8 +73,8 @@ namespace gtasa::scriptguard
         {
             uint32_t p = ip + 2;
             auto raw = [&](uint32_t n) {
-                uint32_t v = 0;
-                if (inRam(p, 4u))
+                uint32_t v = 0; // an array's or a text's 6 or 8 bytes are only passed over
+                if (n <= sizeof v && inRam(p, 4u))
                     std::memcpy(&v, rdram + p, n);
                 p += n;
                 return v;

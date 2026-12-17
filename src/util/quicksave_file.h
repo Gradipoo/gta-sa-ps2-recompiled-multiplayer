@@ -10,6 +10,8 @@
 #include "util/str.h"
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -31,15 +33,18 @@ namespace sa_util::quicksave
     enum class Kind { Quick, Auto, Mission }; // Mission: made next to a mission's letter (save.before)
     inline const char *kindWord(Kind k) { return k == Kind::Quick ? "quick" : k == Kind::Auto ? "auto" : "mission"; }
 
+    enum School { NoSchool, Driving, Flying, Bike, Boat };
+
     struct Info
     {
         std::filesystem::path path;
         Kind kind = Kind::Quick;
         std::time_t time = 0;       // when it was made
+        int school = 0;             // Mission: made at a school, see School; 0: at a mission's letter
         std::string title, place;  // the last mission passed, where the player stood: in the game's language, UTF-8
         uint32_t playMs = 0;        // the game's own playing time
         int hour = 0, minute = 0;   // the game's clock
-        float heading = 0.0f;       // where the player looked, degrees: the game's bytes do not hold it
+        float heading = -1.0f;      // where the player looked, degrees: the game's bytes do not hold it (below 0: not known)
     };
 
     // Why the game would not take these bytes as a save of its own ("" when it would): it starts a new game without a word then.
@@ -64,7 +69,7 @@ namespace sa_util::quicksave
     }
     inline std::string trailer(const Info &i)
     {
-        return kMark + lineOf("kind", kindWord(i.kind)) + lineOf("time", std::to_string(static_cast<long long>(i.time))) + lineOf("title", i.title) + lineOf("place", i.place) + lineOf("heading", std::to_string(i.heading));
+        return kMark + lineOf("kind", kindWord(i.kind)) + lineOf("time", std::to_string(static_cast<long long>(i.time))) + lineOf("title", i.title) + lineOf("place", i.place) + lineOf("heading", std::to_string(i.heading)) + (i.school ? lineOf("school", std::to_string(i.school)) : "");
     }
 
     // What the file's bytes say; false when they are no save of this game. The time is 0 without our lines.
@@ -97,6 +102,8 @@ namespace sa_util::quicksave
                 out.title = value;
             else if (key == "place")
                 out.place = value;
+            else if (key == "school")
+                out.school = std::clamp(std::atoi(value.c_str()), 0, static_cast<int>(Boat));
             else if (key == "heading")
                 out.heading = static_cast<float>(std::atof(value.c_str()));
         }
@@ -148,6 +155,57 @@ namespace sa_util::quicksave
         for (const Info &old : listSaves(folder))
             if (old.kind == info.kind && ++kept > (info.kind == Kind::Mission ? 1 : kKeep))
                 std::filesystem::remove(old.path, ec);
+        return "";
+    }
+
+    // ---- the player's own eight saves: "3  Title.b" in the game's folder of the same card; the game lists them by that number ----
+    inline constexpr const char *kSlotFolder = "BASLUS-20946GTA50000";
+    inline constexpr int kSlots = 8;
+    inline int saveSlotOf(const std::string &file) // 0: no save of a slot
+    {
+        return file.size() > 4 && file[0] >= '1' && file[0] <= '0' + kSlots && file[1] == ' ' && endsWith(lower(file), ".b") ? file[0] - '0' : 0;
+    }
+    inline std::time_t writtenAt(const std::filesystem::path &file)
+    {
+        std::error_code ec;
+        const auto at = std::filesystem::last_write_time(file, ec); // no clock_cast: not in every standard library this builds with
+        return ec ? 0 : std::time(nullptr) - std::chrono::duration_cast<std::chrono::seconds>(std::filesystem::file_time_type::clock::now() - at).count();
+    }
+    // [0] is slot 1; an empty path: nothing in it that the game would take
+    inline std::array<Info, kSlots> listSlots(const std::filesystem::path &folder)
+    {
+        std::array<Info, kSlots> all;
+        std::error_code ec;
+        for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+        {
+            Info i;
+            std::string bytes;
+            const int slot = saveSlotOf(u8(it->path().filename()));
+            if (!slot || !readFile(it->path(), bytes) || !readSaveInfo(bytes, i))
+                continue;
+            i.path = it->path(), i.time = writtenAt(i.path), i.title = trim(std::string(bytes.c_str() + 9));
+            all[static_cast<size_t>(slot - 1)] = std::move(i);
+        }
+        return all;
+    }
+    // The game's bytes as the save of `slot`, under the name the game gives it. What was in the slot goes only when the new one is complete.
+    inline std::string storeSlot(const std::filesystem::path &folder, const std::string &save, int slot, Info &info)
+    {
+        if (slot < 1 || slot > kSlots || save.size() != kSaveSize || *saveProblem(save))
+            return "the game's save is not complete";
+        std::string title;
+        for (size_t i = 9; i < 9 + 100 && save[i]; ++i)
+            title += save[i] >= 0x20 && save[i] < 0x7F && !std::strchr("<>:\"/\\|?*%", save[i]) ? save[i] : '_';
+        info.path = folder / pathOf(std::to_string(slot) + "  " + trim(title) + ".b");
+        std::error_code ec;
+        std::vector<std::filesystem::path> old;
+        for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+            if (saveSlotOf(u8(it->path().filename())) == slot && it->path().filename() != info.path.filename())
+                old.push_back(it->path());
+        if (!writeFileAtomic(info.path, save))
+            return "the file could not be written";
+        for (const auto &p : old)
+            std::filesystem::remove(p, ec);
         return "";
     }
 }

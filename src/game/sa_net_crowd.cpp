@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cstdio>
 #include <functional>
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -28,6 +29,8 @@ namespace gtasa::net::crowd
         constexpr size_t kTellMost = 2 * sa_net::kCrowdMax;
         constexpr double kTellEveryMs = 66.0, kForgetMs = 1000.0;
         constexpr int kMakingMost = 3; // at once
+        constexpr size_t kModelsMost = 48;
+        constexpr size_t kKnownMost = 300; // of one player: a game tells of kTellMost at a time, a changed one of 65536
         // A pool that is full ends the game, and several players who are near but each have a traffic of their own fill it. Copies leave some
         // slots free for the other players and what this player makes, a few less than the game's generators do (sa_population.cpp), so they get in
         // beside a full street of this game's own. With less than kAmple left above that only the nearer ones are made.
@@ -347,6 +350,19 @@ namespace gtasa::net::crowd
             const int room = e.flags & CrowdOne::Car ? (e.driver ? std::min(g_roomCars, g_roomPeople) : g_roomCars) : g_roomPeople;
             return room <= 0 ? 0.0f : room >= kAmple ? kShowWithin : kShowLeast + (kShowWithin - kShowLeast) * static_cast<float>(room) / kAmple;
         }
+        // every model in use stays in memory: of so many kinds copies are made, and no more
+        bool roomForModel(int model)
+        {
+            std::set<int> used;
+            for (const auto &[key, c] : g_copies)
+                if (c.made)
+                {
+                    used.insert(c.is.model);
+                    if (c.is.driver && c.is.flags & CrowdOne::Car)
+                        used.insert(c.is.driver);
+                }
+            return used.count(model) || used.size() < kModelsMost;
+        }
         void makeCopy(uint32_t key, Copy &c, const PlayerState &s, double now)
         {
             if (now < c.nextTry || g_making >= kMakingMost || c.is.flags & CrowdOne::Dead)
@@ -354,19 +370,20 @@ namespace gtasa::net::crowd
             c.nextTry = now + 150.0;
             const CrowdOne e = c.is;
             --(e.flags & CrowdOne::Car ? g_roomCars : g_roomPeople);
-            run(kRequestModel, {i(e.model)});
+            if (!roomForModel(e.model) || !askForModel(e.model))
+                return;
             copyStep(key, kModelLoaded, {i(e.model)}, [key, e, s](Copy &, const script::Result &r) {
                 if (r.cond != 1)
                     return;
                 if (!(e.flags & CrowdOne::Car))
                     return copyStep(key, kCreateChar, {i(kPedTypeCivilian), i(e.model), f(s.pos[0]), f(s.pos[1]), f(s.pos[2]), Arg::out()}, [e](Copy &c2, const script::Result &r2) {
                         c2.ped = r2.out[0].asInt(), c2.made = true, c2.written = 0, c2.gait = {};
-                        run(kModelDone, {i(e.model)});
+                        modelUsed(e.model);
                     });
                 copyStep(key, kCreateCar, {i(e.model), f(s.pos[0]), f(s.pos[1]), f(s.pos[2]), Arg::out()}, [e](Copy &c2, const script::Result &r2) {
                     c2.car = r2.out[0].asInt(), c2.made = true, c2.written = 0;
                     run(kCarColour, {i(c2.car), i(e.colour[0]), i(e.colour[1])});
-                    run(kModelDone, {i(e.model)});
+                    modelUsed(e.model);
                 });
             });
         }
@@ -378,12 +395,13 @@ namespace gtasa::net::crowd
             c.nextTry = now + 150.0;
             --g_roomPeople;
             const int model = c.is.driver;
-            run(kRequestModel, {i(model)});
+            if (!roomForModel(model) || !askForModel(model))
+                return;
             copyStep(key, kModelLoaded, {i(model)}, [key, model](Copy &c2, const script::Result &r) {
                 if (r.cond == 1 && carOf(c2.car))
                     copyStep(key, kCreateCharInCar, {i(c2.car), i(kPedTypeCivilian), i(model), Arg::out()}, [model](Copy &c3, const script::Result &r2) {
                         c3.ped = r2.out[0].asInt();
-                        run(kModelDone, {i(model)});
+                        modelUsed(model);
                     });
             });
         }
@@ -520,12 +538,18 @@ namespace gtasa::net::crowd
             obey(e, at);
         for (auto it = g_gone.begin(); it != g_gone.end();)
             it = at.now > it->second ? g_gone.erase(it) : std::next(it);
+        size_t known[sa_net::kMaxPlayers] = {};
+        if (!parts.empty())
+            for (const auto &[key, c] : g_copies)
+                ++known[(key >> 16) % sa_net::kMaxPlayers];
         for (const sa_net::CrowdPart &part : parts)
             for (const CrowdOne &e : part.all)
             {
                 const uint32_t key = static_cast<uint32_t>(part.from) << 16 | e.id;
                 if (g_empty || g_gone.count(key) || !at.connected || part.from == at.own || !(e.flags & CrowdOne::Car ? plainVehicle(e.model) : knownPerson(e.model)) ||
                     (e.driver && !knownPerson(e.driver)))
+                    continue;
+                if (!g_copies.count(key) && ++known[part.from % sa_net::kMaxPlayers] > kKnownMost)
                     continue;
                 Copy &c = g_copies[key];
                 if (c.made && (c.is.model != e.model || (c.is.flags ^ e.flags) & CrowdOne::Car))

@@ -63,6 +63,8 @@ def show(path):
 IS_WINDOWS = platform.system() == "Windows"
 # macOS: Apple Silicon only, Apple's clang and linker from the Command Line Tools (docs/MACOS.md)
 IS_MACOS = platform.system() == "Darwin"
+# FreeBSD: the base system's clang (19+ since 14.3) or one from pkg; the rest from pkg (docs/FREEBSD.md)
+IS_FREEBSD = platform.system() == "FreeBSD"
 
 # our progress lines and the tools' output interleave in order even when stdout is a pipe, in UTF-8
 progress.utf8_output()
@@ -205,7 +207,8 @@ def source_version():
 # makes the game out of date. src/android and src/ios belong to the phone builds only (the desktop game does not
 # compile them; the Android pack has its own record, tools/android.py).
 RACES_SOURCE = "examples/mods/multiplayer-race"  # the example mod that is built into the game (CMakeLists.txt, race_data.cpp)
-GAME_INPUT_PATHS = ["CMakeLists.txt", "VERSION", "src", "game", "third_party", "tools/build.py", "tools/toolchain.py", RACES_SOURCE]
+MODES_SOURCE = "modes"  # the other multiplayer modes and what they share, the same way (modes_data.cpp)
+GAME_INPUT_PATHS = ["CMakeLists.txt", "VERSION", "src", "game", "third_party", "tools/build.py", "tools/toolchain.py", RACES_SOURCE, MODES_SOURCE]
 GAME_INPUT_SKIP_DIRS = ("src/android", "src/ios")
 _INPUT_SKIP_NAMES = {"__pycache__", ".git", ".DS_Store"}
 _INPUT_SKIP_EXT = (".md", ".pyc", ".orig", ".rej")
@@ -560,6 +563,8 @@ def cpu_features():
         flags = {36: "ssse3", 37: "sse4.1", 38: "sse4.2", 39: "avx", 40: "avx2"}
         found = {name for pf, name in flags.items() if present(pf)}
         return found or None
+    if IS_FREEBSD:
+        return _freebsd_cpu_features()
     try:
         with open("/proc/cpuinfo", encoding="utf-8", errors="replace") as f:
             for line in f:
@@ -573,6 +578,22 @@ def cpu_features():
     except OSError:
         pass
     return None
+
+
+def _freebsd_cpu_features(path="/var/run/dmesg.boot"):
+    """cpu_features from the boot messages' "Features...=0x...<A,B,C>" lines (no /proc/cpuinfo on FreeBSD)."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lists = re.findall(r"^\s+[\w ]*Features\d?=0x[0-9a-f]+<([^>]*)>", f.read(), re.M)
+    except OSError:
+        return None
+    flags = {name for names in lists for name in names.split(",")}
+    if not flags:
+        return None
+    found = {name for flag, name in (("SSE4.2", "sse4.2"), ("AVX", "avx")) if flag in flags}
+    if {"AVX2", "FMA", "BMI1", "BMI2"} <= flags:
+        found.add("avx2")
+    return found
 
 
 def cpu_level():
@@ -602,9 +623,10 @@ def cpu_level():
 
 def cpu_name():
     """The CPU's name for messages ("" when unknown)."""
-    if IS_MACOS:
+    if IS_MACOS or IS_FREEBSD:
+        key = "machdep.cpu.brand_string" if IS_MACOS else "hw.model"
         try:
-            return subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True, errors="replace",
+            return subprocess.run(["sysctl", "-n", key], capture_output=True, text=True, errors="replace",
                                   timeout=10).stdout.strip()
         except (OSError, subprocess.SubprocessError):
             return ""
@@ -819,12 +841,13 @@ def bundled_sdl_hint(root):
 
 
 def _linux_llvm_bin(env):
-    """The bin folder of the newest LLVM >= MIN_CLANG: /usr/lib/llvm-<N>/bin (Debian / Ubuntu) or clang on PATH."""
+    """The bin folder of the newest LLVM >= MIN_CLANG: /usr/lib/llvm-<N>/bin (Debian / Ubuntu),
+    /usr/local/llvm<N>/bin (FreeBSD) or clang on PATH."""
     root = bundled_tools()
     if root:
         return os.path.join(root, "llvm", "bin")
     found = []
-    for d in glob.glob("/usr/lib/llvm-*/bin") + glob.glob("/usr/lib64/llvm*/bin"):
+    for d in glob.glob("/usr/local/llvm*/bin") if IS_FREEBSD else glob.glob("/usr/lib/llvm-*/bin") + glob.glob("/usr/lib64/llvm*/bin"):
         clang = os.path.join(d, "clang")
         if os.path.isfile(clang):
             found.append((clang_version(clang), d))
@@ -1821,29 +1844,35 @@ def llvm_profdata(env):
 
 
 # ---- Linux packages ---------------------------------------------------------------------------------------------
-# (what is checked, how, the package per distro family: Debian / Ubuntu, Fedora, Arch)
+# (what is checked, how, the package per distro family: Debian / Ubuntu, Fedora, Arch, FreeBSD)
 LINUX_DEPS = [  # CMake and Ninja: build_tools (any new enough, else downloaded) - not needed as packages
-    ("git", "git", ("git", "git", "git")),
-    ("pkg-config", "pkg-config", ("pkg-config", "pkgconf-pkg-config", "pkgconf")),
-    ("glslangValidator", "glslangValidator", ("glslang-tools", "glslang", "glslang")),
+    ("git", "git", ("git", "git", "git", "git")),
+    ("pkg-config", "pkg-config", ("pkg-config", "pkgconf-pkg-config", "pkgconf", "pkgconf")),
+    ("glslangValidator", "glslangValidator", ("glslang-tools", "glslang", "glslang", "glslang")),
     ("FFmpeg (movies)", "pc:libavcodec libavformat libavutil libswscale libswresample",
-     ("libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev", "ffmpeg-free-devel", "ffmpeg")),
+     ("libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev", "ffmpeg-free-devel", "ffmpeg",
+      "ffmpeg")),
     # SDL3 is built from source (src/platform): without these it builds, silently, without a video / audio / input backend
     ("X11 (SDL3)", "pc:x11 xext xrandr xcursor xi xfixes xscrnsaver",
      ("libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev",
       "libX11-devel libXext-devel libXrandr-devel libXcursor-devel libXi-devel libXfixes-devel libXScrnSaver-devel",
-      "libx11 libxext libxrandr libxcursor libxi libxfixes libxss")),
+      "libx11 libxext libxrandr libxcursor libxi libxfixes libxss",
+      "libX11 libXext libXrandr libXcursor libXi libXfixes libXScrnSaver")),
     ("Wayland (SDL3)", "pc:wayland-client wayland-protocols xkbcommon",
      ("libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev", "wayland-devel wayland-protocols-devel "
-      "libxkbcommon-devel libdecor-devel", "wayland wayland-protocols libxkbcommon libdecor")),
+      "libxkbcommon-devel libdecor-devel", "wayland wayland-protocols libxkbcommon libdecor",
+      "wayland wayland-protocols libxkbcommon libdecor")),
     ("audio (SDL3)", "pc:libpipewire-0.3 libpulse alsa",
      ("libpipewire-0.3-dev libpulse-dev libasound2-dev", "pipewire-devel pulseaudio-libs-devel alsa-lib-devel",
-      "pipewire libpulse alsa-lib")),
-    ("gamepads (SDL3)", "pc:libudev dbus-1", ("libudev-dev libdbus-1-dev", "systemd-devel dbus-devel", "systemd-libs dbus")),
+      "pipewire libpulse alsa-lib", "pipewire pulseaudio alsa-lib")),
+    ("gamepads (SDL3)", "pc:libudev dbus-1", ("libudev-dev libdbus-1-dev", "systemd-devel dbus-devel", "systemd-libs dbus",
+                                             "libudev-devd evdev-proto dbus")),
 ]
 
 
 def _linux_family():
+    if IS_FREEBSD:
+        return 3
     try:
         with open("/etc/os-release", encoding="utf-8") as f:
             text = f.read().lower()
@@ -1881,12 +1910,13 @@ def steamos(os_release=None):
 # X11, Wayland, xkbcommon and D-Bus come with the game's list
 LAUNCHER_LINUX_DEPS = [
     ("Vulkan headers (launcher)", "pc:vulkan", ("libvulkan-dev", "vulkan-headers vulkan-loader-devel",
-                                                "vulkan-headers vulkan-icd-loader")),
+                                                "vulkan-headers vulkan-icd-loader",
+                                                "vulkan-headers vulkan-loader")),
     ("fonts (launcher)", "pc:freetype2 fontconfig", ("libfreetype-dev libfontconfig-dev", "freetype-devel fontconfig-devel",
-                                                     "freetype2 fontconfig")),
+                                                     "freetype2 fontconfig", "freetype2 fontconfig")),
 ]
 
-PACKAGE_MANAGERS = ("apt", "dnf", "pacman")  # by _linux_family()
+PACKAGE_MANAGERS = ("apt", "dnf", "pacman", "pkg")  # by _linux_family()
 
 
 def _fedora_ffmpeg_devel(quiet=False):
@@ -1927,8 +1957,8 @@ def linux_missing(env, deps=None, quiet=False):
         return missing
     tools = build_tools(env, download=False)
     for tool, title, minimum, packages, downloads in (
-            ("cmake", "CMake", MIN_CMAKE, ("cmake", "cmake", "cmake"), CMAKE_DOWNLOADS),
-            ("ninja", "Ninja", MIN_NINJA, ("ninja-build", "ninja-build", "ninja"), NINJA_DOWNLOADS)):
+            ("cmake", "CMake", MIN_CMAKE, ("cmake", "cmake", "cmake", "cmake"), CMAKE_DOWNLOADS),
+            ("ninja", "Ninja", MIN_NINJA, ("ninja-build", "ninja-build", "ninja", "ninja"), NINJA_DOWNLOADS)):
         if tools[tool]:
             continue
         if download_platform() in downloads:
@@ -1939,9 +1969,9 @@ def linux_missing(env, deps=None, quiet=False):
             missing.append(("%s %s+" % (title, _version_text(minimum)), packages[family]))
     llvm = _linux_llvm_bin(env)
     if not llvm:
-        missing.append(("clang %d+ / lld / llvm" % MIN_CLANG, ("clang-20 lld-20 llvm-20", "clang lld llvm", "clang lld llvm")[family]))
+        missing.append(("clang %d+ / lld / llvm" % MIN_CLANG, ("clang-20 lld-20 llvm-20", "clang lld llvm", "clang lld llvm", "llvm20")[family]))
     elif not os.path.isfile(os.path.join(llvm, "ld.lld")) and not _which("ld.lld", env):
-        missing.append(("lld", ("lld-%d" % clang_version(os.path.join(llvm, "clang")), "lld", "lld")[family]))
+        missing.append(("lld", ("lld-%d" % clang_version(os.path.join(llvm, "clang")), "lld", "lld", "llvm20")[family]))
     return missing
 
 
@@ -2012,6 +2042,8 @@ def linux_install_command(packages, sudo="sudo"):
         cmd += ["apt", "install"] if sudo == "sudo" else ["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y"]
     elif family == 1:
         cmd += ["dnf", "install"] + ([] if sudo == "sudo" else ["-y"])
+    elif family == 3:
+        cmd += ["pkg", "install"] + ([] if sudo == "sudo" else ["-y"])
     else:
         cmd += ["pacman", "-S", "--needed"] + ([] if sudo == "sudo" else ["--noconfirm"])
     return cmd + " ".join(packages).split()

@@ -1,6 +1,6 @@
 -- The ready-made tracks: a few places to drive through. map.route finds the streets between them, so a point only has to be near the
 -- right street. To add one, drive there and read your position (F3, or the saved-spot mod). closed: it goes round, in laps. car: what
--- somebody on foot gets there. long: of one lap.
+-- everybody gets there unless the maker of the race chooses another (a name from cars.lua). long: of one lap.
 -- Every player sends the number of a track, so add new ones at the end.
 local K = require("words").key -- names are shown in the player's language when words_*.lua have them; a plain "..." works too
 local LS, SF, LV = K"Los Santos", K"San Fierro and country", K"Las Venturas and desert"

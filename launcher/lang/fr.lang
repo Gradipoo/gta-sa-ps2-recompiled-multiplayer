@@ -21,7 +21,6 @@ Accept and download ({0} MB)	Accepter et télécharger ({0} Mo)
 Achievements are off until you close the game.	Les succès sont désactivés jusqu'à ce que tu fermes le jeu.
 Add the Clang tools	Ajouter les outils Clang
 Add the game pack first	Ajoute d'abord le pack de jeu
-Address and code are complete.	L'adresse et le code sont complets.
 Address {0}, but no code. That works only if your friend plays without one.	Adresse {0}, mais pas de code. Ça ne marche que si ton ami joue sans code.
 All	Tous
 All files	Tous les fichiers
@@ -111,7 +110,6 @@ Choose a disc image	Choisir une image disque
 Choose another	Choisir un autre
 Change folder	Changer de dossier
 Choose another folder for the build.	Choisis un autre dossier pour la compilation.
-Choose how many play	Choisis le nombre de joueurs
 With 5 or more, host on a computer with a fast line: your game sends everything to everybody.	À 5 ou plus, héberge sur un ordinateur avec une connexion rapide : ton jeu envoie tout à tout le monde.
 Choose the APK file	Choisir le fichier APK
 Choose the Android app (APK)	Choisir l'app Android (APK)
@@ -202,7 +200,6 @@ Drop your .iso here	Dépose ton .iso ici
 ELF ONLY	ELF SEUL
 Earlier	Plus tôt
 Enable all	Tout activer
-Everybody needs the same version of the game.	Tout le monde doit avoir la même version du jeu.
 Everything is ready	Tout est prêt
 Export / share	Exporter / partager
 Export as one file	Exporter en un fichier
@@ -226,7 +223,6 @@ Follows your system (now dark).	Suit ton système (sombre actuellement).
 Follows your system (now light).	Suit ton système (clair actuellement).
 Free some space (a build needs about 3 GB), then build again.	Libère de l'espace (une compilation demande environ 3 Go), puis compile à nouveau.
 Free space	Espace libre
-Friends can join as soon as your save is loaded.	Tes amis peuvent te rejoindre dès que ta partie est chargée.
 GPU not checked	GPU non vérifié
 GRAPHICS	GRAPHISMES
 Game	Jeu
@@ -240,7 +236,6 @@ Have the file? Install manually	Tu as le fichier ? Installer à la main
 Heads up	À savoir
 Hide details	Masquer les détails
 Home folder	Dossier personnel
-Host	Héberger
 How it works	Comment ça marche
 I accept: install	J'accepte : installer
 IN PROGRESS	EN COURS
@@ -259,8 +254,6 @@ Include my saves	Inclure mes sauvegardes
 Include pre-releases	Inclure les préversions
 Invite copied. Send it to your friends.	Invitation copiée. Envoie-la à tes amis.
 Invites you sent before stop working	Les invitations déjà envoyées ne marcheront plus
-Join	Rejoindre
-Load your save	Charge ta partie
 Mods stay on your computer and are not sent. Looks are fine. For scripts, maps and cars everybody should have the same ones.	Les mods restent sur ton ordinateur et ne sont pas envoyés. L'apparence ne pose pas de problème. Pour les scripts, les cartes et les voitures, tout le monde devrait avoir les mêmes.
 Multiplayer	Multijoueur
 NVIDIA DLSS (OPTIONAL, RTX GPUS)	NVIDIA DLSS (FACULTATIF, GPU RTX)
@@ -278,11 +271,9 @@ Nothing to choose in this folder.	Rien à choisir dans ce dossier.
 Off	Désactivé
 Open NVIDIA's licence	Ouvrir la licence de NVIDIA
 Optional: get the DLSS files before the build	Facultatif : obtiens les fichiers DLSS avant la compilation
-Or type the address and the code.	Ou tape l'adresse et le code.
 Over the internet: the same VPN for all, such as Tailscale.	Par Internet : le même VPN pour tous, comme Tailscale.
 Parts that are off	Parties désactivées
 Parts to look at	Parties à vérifier
-Paste invite	Coller l'invitation
 Play with up to seven friends	Joue avec jusqu'à sept amis
 Read NVIDIA's DLSS licence	Lire la licence DLSS de NVIDIA
 Read Streamline's licence	Lire la licence de Streamline
@@ -502,7 +493,6 @@ Script access	Accès aux scripts
 Scripts	Scripts
 Search again	Chercher à nouveau
 Search mods	Chercher des mods
-Send your friends the invite	Envoie l'invitation à tes amis
 Set up the Android tools	Installer les outils Android
 Set up the Android tools (about {0} MB)	Installer les outils Android (environ {0} Mo)
 Setting up the Android tools	Installation des outils Android
@@ -529,17 +519,14 @@ Some of the Android tools are missing	Certains outils Android manquent
 Something went wrong	Un problème est survenu
 Source folder	Dossier source
 Standard	Standard
-Start	Lancer
 Start again	Recommencer
 Start and host	Lancer et héberger
 Start and join	Lancer et rejoindre
 Start without mods	Lancer sans mods
 Free roam	Mode libre
 My story save	Ma partie
-Friends can join a few seconds later.	Tes amis peuvent te rejoindre quelques secondes plus tard.
 You play in your own save. Missions wait until you leave the others.	Tu joues dans ta propre partie. Les missions attendent que tu quittes les autres.
 Straight into San Andreas with the whole map open. No save needed, no missions. It has its own saves.	Directement dans San Andreas, toute la carte ouverte. Pas besoin de sauvegarde, pas de missions. Ce mode a ses propres sauvegardes.
-Start, then load your save	Lance, puis charge ta partie
 Starting	Démarrage
 Stop	Arrêter
 Stop and close	Arrêter et fermer
@@ -642,7 +629,6 @@ UP TO DATE	À JOUR
 UPDATES	MISES À JOUR
 USA v1.03, verified	USA v1.03, vérifié
 Unlock it and keep it unlocked while installing, then try again.	Déverrouille-le et garde-le déverrouillé pendant l'installation, puis réessaye.
-Up to 8 people. Your game is the host: when you close it, the session ends.	Jusqu'à 8 personnes. Ton jeu est l'hôte : si tu le fermes, la session se termine.
 Update Visual Studio	Mettre à jour Visual Studio
 Update available: {0}	Mise à jour disponible : {0}
 Update it (Visual Studio, or Xcode's Command Line Tools).	Mets-le à jour (Visual Studio, ou les Command Line Tools de Xcode).
@@ -676,7 +662,6 @@ Yes, create the profile	Oui, créer le profil
 Yes, install on {0}	Oui, installer sur {0}
 You can't use that folder	Tu ne peux pas utiliser ce dossier
 You haven't accepted Xcode's licence yet	Tu n'as pas encore accepté la licence de Xcode
-You join your friend automatically.	Tu rejoins ton ami automatiquement.
 You need a Mac with Xcode to build for iOS	Il faut un Mac avec Xcode pour compiler pour iOS
 You need the .iso	Il te faut le .iso
 You're up to date	Tu es à jour
@@ -1854,8 +1839,6 @@ Ask your friend for the join code. It is in the invite too.	Demande le code d'ac
 Looking for games in your network...	Recherche de parties sur ton réseau...
 None yet. The host's game has to be running, in the same Wi-Fi. Guest Wi-Fi and firewalls can hide it.	Aucune pour l'instant. Le jeu de l'hôte doit être lancé, sur le même Wi-Fi. Un Wi-Fi invité ou un pare-feu peut le cacher.
 Windows, Mac and iPhone ask the host once whether to allow the game. It needs a yes.	Windows, Mac et iPhone demandent une fois à l'hôte s'il faut autoriser le jeu. Il faut dire oui.
-Choose a game, or paste the invite	Choisis une partie ou colle l'invitation
-With a VPN or from another network: paste your friend's invite.	Avec un VPN ou depuis un autre réseau : colle l'invitation de ton ami.
 Build now	Compiler maintenant
 Build the game once more?	Compiler le jeu une fois de plus ?
 Has to be made once more	À refaire une fois
@@ -1874,3 +1857,80 @@ QUICK SAVES AND AUTOSAVES	SAUVEGARDES RAPIDES ET AUTOMATIQUES
 Autosave	Sauvegarde auto
 Before a mission	Avant une mission
 Quick save	Sauvegarde rapide
+Copy the code	Copier le code
+Code copied. Send it to your friends.	Code copié. Envoie-le à tes amis.
+Not complete yet. Twelve letters, or an address like 192.168.1.20 with the code after it.	Pas encore complet. Douze lettres, ou une adresse comme 192.168.1.20 suivie du code.
+Some networks do not allow a direct connection. The game says so then, and Tailscale helps.	Certains réseaux ne permettent pas de connexion directe. Le jeu le dit alors, et Tailscale aide.
+There is no code or invite in what you copied. Copy your friend's whole message and try again.	Il n'y a ni code ni invitation dans ce que tu as copié. Copie tout le message de ton ami et réessaie.
+Paste	Coller
+{0} players	{0} joueurs
+without mods	sans mods
+More options	Plus d'options
+How many can play	Nombre de joueurs
+Your world	Ton monde
+Your address, to type by hand: {0}	Ton adresse, à taper à la main : {0}
+The code is complete.	Le code est complet.
+What do you want to do?	Que veux-tu faire ?
+Host a game	Héberger une partie
+You start it, and your friends come to you.	Tu la lances, et tes amis te rejoignent.
+Join a game	Rejoindre une partie
+A friend has started it, and you go there.	Un ami l'a lancée, et tu le rejoins.
+Up to 8 players, each on their own device with their own copy. Everybody needs the same version of the game.	Jusqu'à 8 joueurs, chacun sur son appareil avec sa propre copie. Tout le monde doit avoir la même version du jeu.
+Where are your friends?	Où sont tes amis ?
+In the same place	Au même endroit
+Somewhere else	Ailleurs
+In another home, over the internet. They join with a code.	Dans une autre maison, par Internet. Ils rejoignent avec un code.
+Before you play over the internet	Avant de jouer par Internet
+A small server helps the games find each other. You do not play through it.	Un petit serveur aide les jeux à se trouver. Vous ne jouez pas à travers lui.
+Change	Changer
+Friends somewhere else	Amis ailleurs
+Friends in the same place	Amis au même endroit
+Over the internet	Par Internet
+Send this to your friends	Envoie ceci à tes amis
+No code needed	Pas besoin de code
+They press Multiplayer, then Join a game, and type the code. It works while your game is running.	Ils appuient sur Multijoueur, puis Rejoindre une partie, et tapent le code. Il marche tant que ton jeu est lancé.
+They press Multiplayer, then Join a game. Your game is in the list there.	Ils appuient sur Multijoueur, puis Rejoindre une partie. Ta partie est dans la liste.
+They press Multiplayer, then Join a game. Your game is in the list there and asks for this code.	Ils appuient sur Multijoueur, puis Rejoindre une partie. Ta partie est dans la liste et demande ce code.
+Friends in another home? Switch on the same VPN for all of you, such as Tailscale, and send them the invite.	Des amis dans une autre maison ? Activez tous le même VPN, comme Tailscale, et envoie-leur l'invitation.
+That is a code for the internet.	C'est un code pour Internet.
+Your friend from last time.	Ton ami de la dernière fois.
+That is an invite, with address and code.	C'est une invitation, avec l'adresse et le code.
+That is a code for a game in your network. Choose the game in the list above. Is it not there? Ask your friend for the whole invite.	C'est un code pour une partie sur ton réseau. Choisis-la dans la liste au-dessus. Elle n'y est pas ? Demande l'invitation complète à ton ami.
+The twelve letters your friend sent you. A whole invite or an address works too.	Les douze lettres que ton ami t'a envoyées. Une invitation complète ou une adresse marche aussi.
+Friend in the same place	Ami au même endroit
+Friend somewhere else	Ami ailleurs
+What did your friend send you?	Que t'a envoyé ton ami ?
+It does not connect?	Pas de connexion ?
+What to check	Que vérifier
+Asks your friend's game once whether you can reach it. It does not start anything.	Demande une fois au jeu de ton ami si tu peux l'atteindre. Ne lance rien.
+Everybody needs the same version of the game. You have {0}.	Tout le monde doit avoir la même version du jeu. Tu as la {0}.
+All have to be in the same Wi-Fi. Guest Wi-Fi often keeps devices apart.	Tout le monde doit être sur le même Wi-Fi. Un Wi-Fi invité sépare souvent les appareils.
+A VPN such as Tailscale counts as the same network, when it is on for everybody. Use the invite then.	Un VPN comme Tailscale compte comme le même réseau, s'il est activé chez tout le monde. Utilise alors l'invitation.
+You are asked this only once.	La question n'est posée qu'une fois.
+The game starts. Load your save, then your friends can join.	Le jeu se lance. Charge ta partie, puis tes amis peuvent te rejoindre.
+Type the game's code first.	Tape d'abord le code de la partie.
+First choose a game, or type your friend's code.	Choisis d'abord une partie, ou tape le code de ton ami.
+First choose a game, or paste the invite.	Choisis d'abord une partie, ou colle l'invitation.
+This only works when you both have the same version.	Cela ne marche que si vous avez tous les deux la même version.
+The game starts, shows whose game it is and asks you before you join.	Le jeu se lance, montre à qui est la partie et te demande avant de rejoindre.
+The game starts. Load your save, and you join by yourself.	Le jeu se lance. Charge ta partie, et tu rejoins automatiquement.
+The game starts and you join your friend.	Le jeu se lance et tu rejoins ton ami.
+In your Wi-Fi or hotspot. The same VPN, such as Tailscale, counts too.	Sur ton Wi-Fi ou ton point d'accès. Le même VPN, comme Tailscale, compte aussi.
+In your Wi-Fi, hotspot or VPN	Sur ton Wi-Fi, ton point d'accès ou ton VPN
+This short code only works in the same network: choose the game in the list above. Is your friend in another home? Then it takes the code with twelve letters.	Ce code court ne marche que sur le même réseau : choisis la partie dans la liste au-dessus. Ton ami est dans une autre maison ? Alors il faut le code de douze lettres.
+Paste the whole message, or type the address and the code. Friend in another home? Switch on the same VPN first, such as Tailscale.	Colle le message entier, ou tape l'adresse et le code. Ton ami est dans une autre maison ? Activez d'abord le même VPN, comme Tailscale.
+Code for the internet	Code pour Internet
+Code for your network	Code pour ton réseau
+Share this only with friends you trust	Partage-le seulement avec des amis de confiance
+Everybody who joins can see your internet address, and you see theirs.	Ceux qui te rejoignent peuvent voir ton adresse Internet, et tu vois la leur.
+Only join people you trust	Ne rejoins que des gens de confiance
+The other players can see your internet address, and you see theirs.	Les autres joueurs peuvent voir ton adresse Internet, et tu vois la leur.
+Play only with friends you trust	Joue seulement avec des amis de confiance
+The address can show your town, but not your name or street.	L'adresse peut indiquer ta ville, mais pas ton nom ni ta rue.
+The game starts and waits for your friends.	Le jeu se lance et attend tes amis.
+When you close your game, it ends for everybody.	Quand tu fermes ton jeu, c'est fini pour tout le monde.
+Online play is ready	Le jeu en ligne est prêt
+The server does not answer. Same network and Tailscale still work.	Le serveur ne répond pas. Sur le même réseau et avec Tailscale, ça marche toujours.
+The server does not answer	Le serveur ne répond pas
+The code is a new one now. Send it to your friends.	Le code est nouveau maintenant. Envoie-le à tes amis.
+A new code is made each hour.	Un nouveau code est créé chaque heure.

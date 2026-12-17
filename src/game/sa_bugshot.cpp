@@ -60,6 +60,10 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#if defined(__FreeBSD__)
+#include <sys/types.h>
+#include <sys/user.h> // kinfo_file
+#endif
 extern char **environ;
 #endif
 
@@ -96,7 +100,7 @@ namespace gtasa::bugshot
         std::string g_logFile;      // stderr is this regular file: its tail is read at the press
         const char *g_logHow = "none";
 
-#if defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__))
+#if defined(__APPLE__) || defined(__FreeBSD__) || (defined(__linux__) && !defined(__ANDROID__))
         int g_logFd = -1; // the original stderr
 
         void logAppend(const char *data, size_t n)
@@ -131,7 +135,7 @@ namespace gtasa::bugshot
             logAppend(data, n);
             return static_cast<long long>(n);
         }
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__FreeBSD__)
         int cookieWrite(void *, const char *data, int n) { return static_cast<int>(passWrite(data, static_cast<size_t>(n))); }
 #else
         ssize_t cookieWrite(void *, const char *data, size_t n) { return static_cast<ssize_t>(passWrite(data, n)); }
@@ -161,6 +165,12 @@ namespace gtasa::bugshot
             char path[PATH_MAX] = {};
             if (fcntl(2, F_GETPATH, path) == 0)
                 return path;
+            return {};
+#elif defined(__FreeBSD__)
+            struct kinfo_file kf{};
+            kf.kf_structsize = sizeof(kf);
+            if (fcntl(2, F_KINFO, &kf) == 0)
+                return kf.kf_path;
             return {};
 #else
             std::error_code ec;
@@ -780,13 +790,13 @@ namespace gtasa::bugshot
             g_logHow = "off (SA_BUGSHOT_LOG=0)";
             return;
         }
-#if defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__))
+#if defined(__APPLE__) || defined(__FreeBSD__) || (defined(__linux__) && !defined(__ANDROID__))
         // stderr through a line ring on its way to the terminal, written through unbuffered (nothing held back at a crash).
         // std::cerr keeps its own handle to the terminal and is not in the ring.
         g_logFd = dup(2);
         if (g_logFd < 0)
             return;
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__FreeBSD__)
         FILE *f = funopen(nullptr, nullptr, cookieWrite, nullptr, nullptr);
 #else
         cookie_io_functions_t io{};

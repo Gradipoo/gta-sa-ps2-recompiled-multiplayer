@@ -14,10 +14,13 @@
 #include <fcntl.h>
 #include <ifaddrs.h>
 #include <net/if.h>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
+
+#include "util/bytes.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -121,6 +124,28 @@ namespace sa_net
         return b;
     }
 
+    std::vector<uint32_t> lookUpHost(const std::string &name)
+    {
+        std::vector<uint32_t> all;
+#if defined(_WIN32)
+        WSADATA data;
+        if (WSAStartup(MAKEWORD(2, 2), &data) != 0)
+            return all;
+#endif
+        addrinfo want{}, *first = nullptr;
+        want.ai_family = AF_INET, want.ai_socktype = SOCK_DGRAM;
+        if (::getaddrinfo(name.c_str(), nullptr, &want, &first) == 0)
+            for (const addrinfo *a = first; a && all.size() < 4; a = a->ai_next)
+                if (a->ai_family == AF_INET)
+                    all.push_back(ntohl(reinterpret_cast<const sockaddr_in *>(a->ai_addr)->sin_addr.s_addr));
+        if (first)
+            ::freeaddrinfo(first);
+#if defined(_WIN32)
+        WSACleanup();
+#endif
+        return all;
+    }
+
     uint32_t localAddress()
     {
         // connecting a UDP socket only picks the way out; the first is an address reserved for documentation, for computers
@@ -207,6 +232,13 @@ namespace sa_net
         if (!m_open || ::getsockname(static_cast<Handle>(m_socket), reinterpret_cast<sockaddr *>(&a), &n) != 0)
             return 0;
         return ntohl(a.sin_addr.s_addr);
+    }
+
+    uint16_t Udp::ownPort() const
+    {
+        sockaddr_in a{};
+        Length n = sizeof a;
+        return m_open && ::getsockname(static_cast<Handle>(m_socket), reinterpret_cast<sockaddr *>(&a), &n) == 0 ? ntohs(a.sin_port) : uint16_t{0};
     }
 
     bool Udp::allowBroadcast()
@@ -315,7 +347,15 @@ namespace sa_net
         // a full buffer or an unreachable host drops the datagram: the protocol lives with lost ones
         const auto *p = reinterpret_cast<const char *>(data.data());
         bool sent;
-        if (m_connected)
+        if (m_gate.port)
+        {
+            std::vector<uint8_t> d;
+            sa_util::putLe32(d, to.ip), sa_util::putLe16(d, to.port);
+            d.insert(d.end(), data.begin(), data.end());
+            const sockaddr_in a = toSystem(m_gate);
+            sent = ::sendto(static_cast<Handle>(m_socket), reinterpret_cast<const char *>(d.data()), static_cast<int>(d.size()), 0, reinterpret_cast<const sockaddr *>(&a), sizeof a) >= 0;
+        }
+        else if (m_connected)
             sent = ::send(static_cast<Handle>(m_socket), p, static_cast<int>(data.size()), 0) >= 0;
         else
         {
@@ -379,11 +419,14 @@ namespace sa_net
                     return -1;
             }
             from = m_connected ? m_peer : Address{ntohl(a.sin_addr.s_addr), ntohs(a.sin_port)};
-            if (got < 0 || static_cast<size_t>(got) > size)
+            const int front = m_gate.port ? 6 : 0;
+            if (got < front || static_cast<size_t>(got) > size)
                 return static_cast<int>(size) + 1;
-            for (int i = 0; i < static_cast<int>(got); ++i)
-                buf[i] = big[i];
-            return static_cast<int>(got);
+            if (front)
+                from = {sa_util::le32(big), sa_util::le16(big + 4)};
+            for (int i = front; i < static_cast<int>(got); ++i)
+                buf[i - front] = big[i];
+            return static_cast<int>(got) - front;
         }
         return -1;
     }

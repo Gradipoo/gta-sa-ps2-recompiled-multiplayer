@@ -9,6 +9,7 @@
 
 #include "util/quicksave_file.h"
 
+#include <array>
 #include <functional>
 #include <string>
 #include <vector>
@@ -28,6 +29,7 @@ namespace gtasa::quicksave
     bool inUse(); // false: switched off
     // Any thread. The answer comes as a toast.
     void save();
+    void saveTo(int slot); // 1..8: over the player's own save in it
     void load(const std::filesystem::path &file);
     void loadNewest(); // the newest quick save; asks for a second press first, as what was played since is lost
 
@@ -36,5 +38,7 @@ namespace gtasa::quicksave
 
     std::filesystem::path quickFolder(); // of the card in use
     std::vector<Info> quickSaves();      // newest first; kept until a file is added or removed
+    std::array<Info, sa_util::quicksave::kSlots> slots(); // the player's own eight; an empty path: free. Looked up anew after lookAgain()
+    void lookAgain();
     std::string whyNotNow();        // "" when a save can be made now (the last look of the game thread, an English sentence)
 }

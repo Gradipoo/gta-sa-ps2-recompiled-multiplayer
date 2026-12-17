@@ -38,6 +38,7 @@ GATES = [
     ("platform_rules", "env SA_DUPCHECK=0 {py} tools/check_platform_rules.py", ALL, SLOW, ["tools/check_platform_rules.py"]),
     ("docs", "{py} tools/check_docs.py", ALL, SLOW, ["tools/check_docs.py"]),
     ("offline_setup", "{py} tools/gen_offline_setup.py --check", ALL, SLOW, ["tools/gen_offline_setup.py"]),
+    ("features", "{py} tools/gen_features.py --check", ALL, SLOW, ["tools/gen_features.py"]),
     ("i18n", "{py} tools/i18n.py check-all", ALL, SLOW, ["tools/i18n.py", "tools/i18n_game.py"]),
     # merge only: minutes on a busy machine, and a commit hook that takes minutes gets skipped with --no-verify
     ("unittest", "{py} -m unittest discover -s tests/tools -q", ("merge",), VERY_SLOW, ["tests/tools"]),
@@ -51,6 +52,9 @@ GATES = [
     ("privacy_hosts", "{py} tools/privacy_hosts_check.py", ALL, SLOW, ["tools/privacy_hosts_check.py"]),
     ("pack_abi", "{py} tools/pack_abi_check.py", ALL, SLOW, ["tools/pack_abi_check.py"]),
     ("tool_key_texts", "{py} tools/keymap_check.py --texts", ALL, SLOW, ["tools/keymap_check.py"]),  # no text names a plain tool key without "old mode"
+    # every folder of modes/ played by made-up players: two small test programs, then seconds
+    ("modes", "{py} tools/mode_check.py", ("merge",), SLOW, ["tools/mode_check.py", "modes/lib/mode.lua"]),
+    ("race_mod", "{py} tools/race_mod_check.py", ("merge",), SLOW, ["tools/race_mod_check.py"]),
     # merge only: they look, measure or list; none needs a disc. f2_layout needs the built game.
     ("claims", "{py} tools/claims_check.py", ("merge",), SLOW, ["tools/claims_check.py", "docs/compat_claims.json"]),
     ("f2_layout", "{py} tools/f2_layout_check.py", ("merge",), SLOW, ["tools/f2_layout_check.py", "game"]),
@@ -67,12 +71,15 @@ GATES = [
     ("overlay_exits", "{py} tools/overlay_exits_check.py", ("merge",), SLOW, ["tools/overlay_exits_check.py"]),
     ("debug_platform", "{py} tools/debug_platform_check.py", ("merge",), SLOW, ["tools/debug_platform_check.py"]),
     ("net", "{py} tools/net_check.py", ("merge",), SLOW, ["tools/net_check.py"]),  # packets and sessions on 127.0.0.1
+    ("net_meet", "{py} tools/net_meet_check.py", ("merge",), SLOW, ["tools/net_meet_check.py"]),  # the meeting point: the server's own tests, then the game's side with it
     ("look", "{py} tools/look_check.py", ("merge",), SLOW, ["tools/look_check.py"]),
+    ("frame_limit", "{py} tools/frame_limit_check.py", ("merge",), SLOW, ["tools/frame_limit_check.py"]),
 ]
 
 # gates that may be SKIP in the merge set without failing it: name -> why
 ALLOWED_SKIPS = {
     "shaders": "needs shader compilers (Metal / DXC / glslang) that not every machine has; docs/SHADERS.md names the machine that checks them",
+    "net_meet": "needs Node for the server; docs/MULTIPLAYER.md names it as a check to run after a change there",
 }
 
 SKIP_EXIT = 77  # a gate's own exit code for "I could not run"; its last line is the reason

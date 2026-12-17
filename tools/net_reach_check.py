@@ -47,7 +47,7 @@ class StandIn:
             except (socket.timeout, OSError):
                 continue
             self.heard += 1
-            if self.version and len(d) == 64 and d[6] == 9:  # Look -> Here (src/net/protocol.h)
+            if self.version and len(d) == 80 and d[6] == 9:  # Look -> Here (src/net/protocol.h)
                 here = d[:6] + bytes([10, 0]) + bytes(4) + d[12:16] + struct.pack("<I", zlib.crc32(self.version.encode())) + bytes([self.players, 2, int(self.code), 0]) + self.name.encode().ljust(16, b"\0")
                 self.s.sendto(here, at)
 
@@ -125,7 +125,8 @@ def main():
         f.row("Leave the game")
         check(f.row("Leave the game") and waitFor(lambda: guest.send("net").startswith("ok off"), 8), "the guest leaves")
         time.sleep(4)
-        check(mppageRows(host)[1]["Can friends reach you?"][1] in ("Nobody has asked yet", "Only mobile data", "No network"), "only this computer has asked: the host makes no claim (%s)" % mppageRows(host)[1]["Can friends reach you?"][1])
+        none = ("Nobody has asked yet", "Only mobile data", "No network", "No, the game is not allowed")  # the last three: what the device says of itself
+        check(mppageRows(host)[1]["Can friends reach you?"][1] in none, "only this computer has asked: the host makes no claim (%s)" % mppageRows(host)[1]["Can friends reach you?"][1])
         picture("4_host_nobody_yet", host)
 
         # ---- the launcher finds the real game, and only its code is asked ----

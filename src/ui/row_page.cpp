@@ -104,8 +104,15 @@ namespace ui::rowpage
         }
         const Content content = make(fresh);
         const std::vector<Row> &rows = content.rows;
+        bool follow = false;
         if (const int n = m_cmdSel.exchange(-1); n >= 0)
             m_sel = n;
+        else if (!fresh && (m_sel >= static_cast<int>(rows.size()) || rows[static_cast<size_t>(m_sel)].label != m_selLabel)) // rows came or went: the same one stays selected
+        {
+            const auto same = std::find_if(rows.begin(), rows.end(), [&](const Row &r) { return pickable(r) && r.label == m_selLabel; });
+            if (follow = same != rows.end() || content.question; follow)
+                m_sel = static_cast<int>((same != rows.end() ? same : rows.end() - 1) - rows.begin());
+        }
         m_sel = std::clamp(m_sel, 0, static_cast<int>(rows.size()) - 1);
         if (!pickable(rows[static_cast<size_t>(m_sel)]))
             m_sel = moved(rows, m_sel, 1);
@@ -115,8 +122,11 @@ namespace ui::rowpage
         const bool pn = ui::padnav::navOn();
         const auto key = [&](ImGuiKey k, int pk) { return !form && ((!hidden && ImGui::IsKeyPressed(k, true)) || ps2control::keyPressed(pk)); };
         const auto act = [&](ui::padnav::Act a) { return !form && pn && pad.repeat(a); };
-        if (!form && !fresh && ui::overlay::keys().any())
+        const bool bksp = !form && ((!hidden && ImGui::IsKeyPressed(ImGuiKey_Backspace, false)) || ps2control::keyPressed(platform::KEY_BACKSPACE));
+        if (!form && !fresh && (bksp || ui::overlay::keys().any()))
         {
+            if (content.back && !ui::overlay::keys().start)
+                return m_notice.clear(), content.back();
             leave();
             return;
         }
@@ -163,10 +173,11 @@ namespace ui::rowpage
 
             const float rowH = std::max(line * 1.9f, touchy ? tm::targetSize() : 0.0f), headingH = line * 1.7f;
             ui::list::Layout layout;
-            for (const Row &r : rows)
-                layout.add(r.kind == Row::Heading ? headingH : rowH);
+            const auto toneSize = [&](const Row &r) { return r.tone == Row::Warning ? body * 1.1f : body; };
+            for (const Row &r : rows) // a sentence that has to be read takes as many lines as it needs
+                layout.add(r.kind == Row::Heading ? headingH : r.tone == Row::Usual ? rowH : th::font()->CalcTextSizeA(toneSize(r), FLT_MAX, ix1 - ix0 - fs * 1.8f, gametext::trs(r.label).c_str()).y + fs * 0.9f);
             ui::list::ListView view(area, layout, m_off);
-            if (step || fresh)
+            if (step || fresh || follow)
                 view.ensureVisible(m_sel > 0 && !pickable(rows[static_cast<size_t>(m_sel - 1)]) ? m_sel - 1 : m_sel, m_sel);
             if (!form)
                 view.drag(m_gesture), view.wheel(ptr.wheel, rowH, ptr.x, ptr.y);
@@ -189,10 +200,26 @@ namespace ui::rowpage
                 if (k == m_sel)
                     th::selected(dl, area.x0, top, area.x1 - fs * 0.6f, bottom - 2.0f);
                 const float ty = top + (bottom - top - body) * 0.5f, right = area.x1 - fs * 1.2f;
+                if (r.tone != Row::Usual)
+                {
+                    th::wrapped(dl, toneSize(r), area.x0 + fs * 0.6f, top + fs * 0.3f, right, bottom, r.tone == Row::Warning ? IM_COL32(255, 152, 0, 255) : P.text, gametext::trs(r.label));
+                    continue;
+                }
                 const std::string value = gametext::trs(r.value);
                 const std::string shown = r.kind == Row::Choice && k == m_sel ? "<  " + value + "  >" : value;
                 const float vw = th::font()->CalcTextSizeA(body, 1e9f, 0.0f, shown.c_str()).x;
-                th::text(dl, body, area.x0 + fs * 0.6f, ty, value.empty() ? right : std::max(mid, right - vw - fs), r.kind == Row::Info ? P.dim : P.text, r.label);
+                float left = area.x0 + fs * 0.6f;
+                if (r.dot != Row::None)
+                {
+                    dl->AddCircleFilled(ImVec2(left + body * 0.3f, ty + body * 0.55f), body * 0.26f, r.dot == Row::Green ? P.green : r.dot == Row::Yellow ? P.gold : r.dot == Row::Red ? P.red : P.dim);
+                    left += body * 0.95f;
+                }
+                if (!r.note.empty())
+                {
+                    const float at = left + th::font()->CalcTextSizeA(body, FLT_MAX, 0.0f, gametext::trs(r.label).c_str()).x + fs * 0.8f;
+                    th::text(dl, fs, at, ty + (body - fs) * 0.6f, right - vw - fs, P.dim, r.note);
+                }
+                th::text(dl, body, left, ty, value.empty() ? right : std::max(mid, right - vw - fs), r.kind == Row::Info ? P.dim : P.text, r.label);
                 if (!value.empty())
                     th::text(dl, body, std::max(mid, right - vw), ty, right + 1.0f, r.good ? P.green : r.kind == Row::Info ? P.text : P.accent, shown);
             }
@@ -214,7 +241,7 @@ namespace ui::rowpage
 
             std::string t = "open=1 " + content.state + "sel=" + std::to_string(m_sel) + " head=" + gametext::plainText(head);
             for (size_t k = 0; k < rows.size(); ++k)
-                t += " | " + std::to_string(k) + " " + gametext::plainText(rows[k].label) + (rows[k].value.empty() ? "" : ": " + gametext::plainText(rows[k].value));
+                t += " | " + std::to_string(k) + " " + gametext::plainText(rows[k].label) + (rows[k].value.empty() ? "" : ": " + gametext::plainText(rows[k].value)) + (rows[k].note.empty() ? "" : " [" + rows[k].note + "]");
             std::lock_guard<std::mutex> l(m_stateMu);
             m_state = std::move(t), m_places = std::move(places);
         }
@@ -222,6 +249,7 @@ namespace ui::rowpage
         ImGui::PopStyleVar(2);
         ImGui::PopStyleColor(2);
         const Row &r = rows[static_cast<size_t>(m_sel)];
+        m_selLabel = r.label;
         if (turn && r.turn)
             m_notice.clear(), r.turn(turn);
         else if (go && r.go)

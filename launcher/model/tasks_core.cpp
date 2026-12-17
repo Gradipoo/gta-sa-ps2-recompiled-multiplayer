@@ -2102,12 +2102,18 @@ namespace launcher
         {
             if (k == "net.code")
                 c.code = v;
+            else if (k == "net.codetime")
+                c.codeMade = std::strtoll(v.c_str(), nullptr, 10);
             else if (k == "net.players")
                 c.players = std::clamp(std::atoi(v.c_str()), 2, int(sa_net::kMaxPlayers));
             else if (k == "net.address")
                 c.address = v;
             else if (k == "net.joincode")
                 c.joinCode = v;
+            else if (k == "net.who")
+                c.online = v == "code" && !sa_net::meetAddress().empty(), c.chosen = true;
+            else if (k == "net.online")
+                c.explained = v == "1";
         }
         return c;
     }

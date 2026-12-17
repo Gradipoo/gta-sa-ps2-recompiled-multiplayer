@@ -10,6 +10,7 @@
 #include "game/sa_padchord.h" // [sa] Select + Start opens the F5 menu
 #include "game/sa_padlock.h" // [sa] ui.menu_locks_input
 #include "game/sa_mousecap.h" // [sa] MOUSESTUCK: the capture's state machine
+#include "game/sa_timing.h" // [sa] `timing script`: the pad of a test run
 #include "game/sa_trainer.h"
 #include "game/sa_net_watch.h" // [sa] multiplayer: the buttons of who watches
 #include "game/sa_hotreload.h" // [sa] data mods read again while playing
@@ -2019,6 +2020,8 @@ namespace gtasa::controls
                 lx = ly = rx = ry = 0.0f;
             }
             btns &= static_cast<uint16_t>(~g_forceBtns.load(std::memory_order_relaxed));
+            if (uint32_t held = 0; gtasa::timing::padScript(held, lx, ly))
+                btns &= static_cast<uint16_t>(~held);
             gtasa::net::watch::noteGetOut(!(btns & PAD_TRIANGLE));
             if (gtasa::net::watch::holdsPad()) // [sa] multiplayer: another player is watched, the buttons are the script's
             {

@@ -2,6 +2,7 @@
 #include "ui/ask_card.h"
 
 #include "game/sa_glyphs.h"
+#include "game/sa_lua_hud.h" // a script's boxes at the top
 #include "game/sa_trainer.h"
 #include "platform/platform.h"
 #include "runtime/ps2_control.h"
@@ -28,7 +29,7 @@ namespace ui::askcard
 
         std::mutex g_mutex;
         std::optional<Ask> g_incoming;        // under g_mutex
-        std::atomic<bool> g_news{false}, g_up{false}, g_hide{false};
+        std::atomic<bool> g_news{false}, g_up{false}, g_hide{false}, g_leads{false};
         std::atomic<int> g_padAnswer{0};      // 1 yes, 2 no, from the game thread
 
         // main thread
@@ -86,9 +87,10 @@ namespace ui::askcard
         g_news = false;
         g_hide = true;
     }
+    bool cardUp() { return g_up || g_news; }
     bool answerYes()
     {
-        if (!g_up || g_left <= 0.0)
+        if (!g_up || g_leads || g_left <= 0.0)
             return false;
         takeAnswer(true);
         return true;
@@ -98,7 +100,7 @@ namespace ui::askcard
     {
         static uint16_t before = 0, mine = 0; // pressed at the last poll; taken from the game until let go
         const uint16_t now = static_cast<uint16_t>(~btns) & (kYes | kNo);
-        if (g_up && !menuOver())
+        if (g_up && !g_leads && !menuOver())
         {
             const uint16_t fresh = static_cast<uint16_t>(now & ~before);
             mine |= fresh;
@@ -145,7 +147,7 @@ namespace ui::askcard
             const ImVec2 s = ImGui::GetMainViewport()->Size;
             char buf[200];
             const auto mid = [&](int i, bool y) { return y ? (g_box[i].y0 + g_box[i].y1) * 0.5f / std::max(1.0f, s.y) : (g_box[i].x0 + g_box[i].x1) * 0.5f / std::max(1.0f, s.x); };
-            std::snprintf(buf, sizeof buf, "ok up=%d left=%.1f yes=%.4f,%.4f no=%.4f,%.4f", g_up ? 1 : 0, g_left, mid(0, false), mid(0, true), mid(1, false), mid(1, true));
+            std::snprintf(buf, sizeof buf, "ok up=%d leads=%d left=%.1f yes=%.4f,%.4f no=%.4f,%.4f", g_up ? 1 : 0, g_leads ? 1 : 0, g_left, mid(0, false), mid(0, true), mid(1, false), mid(1, true));
             reply(buf);
         });
     }
@@ -162,6 +164,7 @@ namespace ui::askcard
                 g_incoming.reset();
                 g_left = g_ask.seconds, g_last = t;
                 g_padAnswer = 0;
+                g_leads = g_ask.leads;
                 g_up = true;
             }
         }
@@ -188,17 +191,19 @@ namespace ui::askcard
         const float fs = theme::bodySize(), big = theme::bodySize(1.2f), pad = fs * 0.9f, gap = fs * 0.5f;
         const gtasa::glyphs::Device d = gtasa::glyphs::active();
         const bool onPad = d == gtasa::glyphs::Device::PlayStation || d == gtasa::glyphs::Device::Xbox || d == gtasa::glyphs::Device::Nintendo;
-        const std::string title = gametext::tr(g_ask.title), text = gametext::tr(g_ask.text), yes = gametext::tr(g_ask.yes), no = gametext::tr(g_ask.no);
+        const bool onTouch = d == gtasa::glyphs::Device::Touch || (m.touchDevice && d == gtasa::glyphs::Device::Keyboard);
+        const std::string title = gametext::tr(g_ask.title), text = gametext::tr(g_ask.leads && onTouch ? g_ask.textTouch : g_ask.text), yes = gametext::tr(g_ask.yes), no = gametext::tr(g_ask.no);
         const std::string yesCap = onPad ? gtasa::glyphs::name(gtasa::glyphs::Button::Right, d) : d == gtasa::glyphs::Device::Keyboard && g_ask.key > 0 ? platform::keyName(g_ask.key) : "";
         const std::string noCap = onPad ? gtasa::glyphs::name(gtasa::glyphs::Button::Left, d) : "";
         const auto width = [&](float size, const std::string &s) { return s.empty() ? 0.0f : font->CalcTextSizeA(size, FLT_MAX, 0.0f, s.c_str()).x; };
         const float bh = std::max(fs * 2.0f, m.touchDevice ? m.mm * 8.5f : 0.0f); // a finger's size on a phone
         const float bw = std::max({width(fs, yes) + width(fs, yesCap) + fs * 2.2f, width(fs, no) + width(fs, noCap) + fs * 2.2f, fs * 7.0f});
         const float most = std::max(fs * 10.0f, (m.x1 - m.x0) * 0.9f);
-        const float w = std::min(most, std::max({bw * 2.0f + gap, width(fs, text), width(big, title)}) + pad * 2.0f), inner = w - pad * 2.0f;
+        const float w = std::min(most, std::max({g_ask.leads ? 0.0f : bw * 2.0f + gap, width(fs, text), width(big, title)}) + pad * 2.0f), inner = w - pad * 2.0f;
         const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, inner, text.c_str());
-        const float h = pad + big * 1.25f + ts.y + fs * 0.8f + bh + pad;
-        const float x0 = theme::snap((m.x0 + m.x1 - w) * 0.5f), y0 = theme::snap(m.y0 + (m.y1 - m.y0) * 0.2f), x1 = x0 + w, y1 = y0 + h;
+        const float h = pad + big * 1.25f + ts.y + (g_ask.leads ? 0.0f : fs * 0.8f + bh) + pad;
+        const float x0 = theme::snap((m.x0 + m.x1 - w) * 0.5f), from = theme::snap(m.y0 + (m.y1 - m.y0) * (!g_ask.leads ? 0.2f : onTouch ? 0.09f : 0.03f));
+        const float y0 = g_ask.leads ? gtasa::luahud::belowScriptBoxes(x0, x0 + w, from, h) : from, x1 = x0 + w, y1 = y0 + h;
         const float a = static_cast<float>(std::clamp(std::min(g_left, g_ask.seconds - g_left) / kFade, 0.0, 1.0)), r = theme::snap(fs * 0.5f);
 
         dl->AddRectFilled(ImVec2(x0, y0 + fs * 0.12f), ImVec2(x1, y1 + fs * 0.2f), theme::rgba(0, 0, 0, 0.3f * a), r);
@@ -208,9 +213,12 @@ namespace ui::askcard
         dl->AddText(font, fs, ImVec2(x0 + pad, y0 + pad + big * 1.25f), theme::withAlpha(P.text, a), text.c_str(), nullptr, inner);
         const float by = y1 - pad - bh, half = (inner - gap) * 0.5f;
         const ImVec2 at = ImGui::GetMainViewport()->Pos;
-        const Box places[2] = {{x0 + pad, by, x0 + pad + half, by + bh}, {x1 - pad - half, by, x1 - pad, by + bh}};
-        answerBox(dl, places[0], yes, yesCap, fs, a, true);
-        answerBox(dl, places[1], no, noCap, fs, a, false);
+        const Box places[2] = {g_ask.leads ? Box{x0, y0, x1, y1} : Box{x0 + pad, by, x0 + pad + half, by + bh}, g_ask.leads ? Box{} : Box{x1 - pad - half, by, x1 - pad, by + bh}};
+        if (!g_ask.leads)
+        {
+            answerBox(dl, places[0], yes, yesCap, fs, a, true);
+            answerBox(dl, places[1], no, noCap, fs, a, false);
+        }
         for (int i = 0; i < 2; ++i) // as a finger's position comes: from the window's corner
             g_box[i] = {places[i].x0 - at.x, places[i].y0 - at.y, places[i].x1 - at.x, places[i].y1 - at.y};
         // the time left

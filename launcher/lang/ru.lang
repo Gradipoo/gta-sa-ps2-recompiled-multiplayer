@@ -68,7 +68,6 @@ Add the language	Добавить язык
 Add your Apple ID in Xcode > Settings > Accounts, then check again.	Добавьте свой Apple ID в Xcode > Settings > Accounts и проверьте снова.
 Add your Apple ID in Xcode. With a free one, the app stops after 7 days.	Добавьте свой Apple ID в Xcode. С бесплатным приложение перестаёт работать через 7 дней.
 Add your own .gxt translation to a spare slot. Pick the slot that has your accents.	Добавьте свой перевод .gxt в свободный слот. Выберите слот с нужными вам буквами.
-Address and code are complete.	Адрес и код указаны полностью.
 Address {0}, but no code. That works only if your friend plays without one.	Адрес {0}, но без кода. Это сработает, только если друг играет без кода.
 Adds a frame between two game frames. Needs macOS 26; best at 45 FPS or more.	Добавляет кадр между двумя кадрами игры. Нужна macOS 26; лучше при 45 FPS и выше.
 After the install	После установки
@@ -251,7 +250,6 @@ Choose a text file...	Выбрать текстовый файл...
 Choose another	Выбрать другое
 Choose another Lossless.dll...	Выбрать другой Lossless.dll...
 Choose another folder for the build.	Выберите другую папку для сборки.
-Choose how many play	Выберите число игроков
 With 5 or more, host on a computer with a fast line: your game sends everything to everybody.	Если вас 5 или больше, создавайте игру на компьютере с быстрым каналом: ваша игра отправляет всё всем.
 Choose one of the four slots.	Выберите один из четырёх слотов.
 Choose the .sapack file the launcher made on your computer.	Выберите файл .sapack, который лаунчер создал на вашем компьютере.
@@ -451,7 +449,6 @@ Edit {0}	Изменить {0}
 Edited by you	Изменено вами
 Empty: the mod's own name	Пусто: собственное название мода
 Enable all	Включить все
-Everybody needs the same version of the game.	Всем нужна одна и та же версия игры.
 Everything else	Всё остальное
 Everything is ready	Всё готово
 Experimental. PC plugins (.asi, .dll) don't run.	Экспериментально. Плагины для ПК (.asi, .dll) не работают.
@@ -503,7 +500,6 @@ Free some space and try again.	Освободите место и повтори
 Free some space on the computer or phone, then try again.	Освободите место на компьютере или телефоне и повторите.
 Free space	Свободное место
 Free tools that build the game from your disc.	Бесплатные инструменты, которые собирают игру с вашего диска.
-Friends can join as soon as your save is loaded.	Друзья смогут войти, как только загрузится ваше сохранение.
 From the readme: {0}	Из readme: {0}
 From your languages folder	Из вашей папки языков
 GPU driver	Драйвер видеокарты
@@ -549,7 +545,6 @@ Hide	Скрыть
 Hide details	Скрыть подробности
 Hide the readme	Скрыть readme
 Home folder	Домашняя папка
-Host	Создать
 How a smaller picture is scaled up.	Как увеличивается уменьшенная картинка.
 How a smaller picture is scaled up. MetalFX temporal is sharpest.	Как увеличивается меньшая картинка. Самый чёткий: MetalFX temporal.
 How it works	Как это работает
@@ -651,7 +646,6 @@ Its mods move to the mods-removed folder. Delete that folder to free the space.	
 Its name, e.g. Português (empty: the slot's name)	Его название, например Português (пусто: название слота)
 Java 17 (Eclipse Temurin JDK)	Java 17 (Eclipse Temurin JDK)
 Java, the Android SDK and NDK are installed	Java, Android SDK и NDK установлены
-Join	Войти
 Joining the pieces into your game pack.	Склеиваем части в ваш пакет игры.
 KEYS	КЛАВИШИ
 Keep	Оставить
@@ -680,7 +674,6 @@ Libraries	Библиотеки
 Light	Светлая
 Listing backups	Просмотр копий
 Load order	Порядок загрузки
-Load your save	Загрузите сохранение
 Loaded {0}. Your old settings are backed up.	Загружено: {0}. Ваши прежние настройки сохранены в копии.
 Loading...	Загрузка...
 Loads later: it wins over the mods before it	Загружается позже: побеждает моды перед собой
@@ -954,7 +947,6 @@ Or a new category	Или новая категория
 Or click to choose it, or copy it from a DVD.	Или нажмите, чтобы выбрать, или скопируйте с DVD.
 Or click to choose it.	Или нажмите, чтобы выбрать.
 Or drop it on this window.	Или перетащите его в это окно.
-Or type the address and the code.	Или введите адрес и код.
 Other	Другое
 Over the internet: the same VPN for all, such as Tailscale.	Через интернет: один VPN для всех, например Tailscale.
 Overview	Обзор
@@ -972,7 +964,6 @@ Packages the build needs are missing	Не хватает пакетов, нуж�
 Parts that are off	Выключенные части
 Parts to look at	Части, которые стоит проверить
 Password	Пароль
-Paste invite	Вставить приглашение
 Path copied	Путь скопирован
 Paused: the phone is hot. It goes on by itself once it cools.	Пауза: телефон горячий. Продолжится само, когда остынет.
 Peds / Skins	Пешеходы / Скины
@@ -1130,7 +1121,6 @@ Scripts / CLEO	Скрипты / CLEO
 Search again	Искать снова
 Search mods	Искать моды
 See Settings > Device.	См. Настройки > Устройство.
-Send your friends the invite	Отправьте друзьям приглашение
 Set up the Android tools	Настроить инструменты Android
 Set up the Android tools (about {0} MB)	Настроить Android (около {0} МБ)
 Set up the Android tools and accept the licences.	Настройте инструменты Android и примите лицензии.
@@ -1183,7 +1173,6 @@ Something went wrong	Что-то пошло не так
 Source folder	Папка исходников
 Source libraries	Библиотеки исходников
 Standard	Стандартно
-Start	Запустите игру
 Start again	Начать заново
 Start and host	Запустить как хост
 Start and join	Запустить и войти
@@ -1192,10 +1181,8 @@ Start the game	Запустить игру
 Start without mods	Запустить без модов
 Free roam	Свободная игра
 My story save	Моё сохранение
-Friends can join a few seconds later.	Друзья смогут подключиться через несколько секунд.
 You play in your own save. Missions wait until you leave the others.	Вы играете в своём сохранении. Миссии ждут, пока вы не выйдете из общей игры.
 Straight into San Andreas with the whole map open. No save needed, no missions. It has its own saves.	Сразу в Сан-Андреас, вся карта открыта. Сохранение не нужно, миссий нет. У этого режима свои сохранения.
-Start, then load your save	Запустите игру и загрузите сохранение
 Started. If it doesn't open, trust your Apple ID in Settings > General > VPN & Device Management.	Запущено. Если не открылось, доверьте свой Apple ID в Настройки > Основные > VPN и управление устройством.
 Starting	Запуск
 Starting...	Запуск...
@@ -1494,7 +1481,6 @@ Unplug the phone, plug it in again and retry.	Отключите телефон,
 Unplug the phone, unlock it and plug it in again.	Отключите телефон, разблокируйте его и подключите снова.
 Unzip it here and keep the folder it makes.	Распакуйте его здесь и сохраните созданную папку.
 Unzip it here. Then download https://github.com/bylaws/linkernsbypass/archive/aa3975893d83ef1bc84c321ec60c65fbf1287887.zip and put its contents in lib/linkernsbypass inside the new folder.	Распакуйте его здесь. Затем загрузите https://github.com/bylaws/linkernsbypass/archive/aa3975893d83ef1bc84c321ec60c65fbf1287887.zip и положите его содержимое в lib/linkernsbypass внутри новой папки.
-Up to 8 people. Your game is the host: when you close it, the session ends.	До 8 человек. Ваша игра — хост: когда вы её закроете, сеанс закончится.
 Update	Обновить
 Update Visual Studio	Обновить Visual Studio
 Update available: {0}	Доступно обновление: {0}
@@ -1584,7 +1570,6 @@ You choose it in the app, on the device	Вы выбираете его в при
 You have changes in this git folder. Commit them or update with git yourself.	В этой папке git есть изменения. Закоммитьте их или обновитесь через git сами.
 You have {0}. Updating rebuilds the launcher. Your disc, saves, mods and settings stay.	У вас {0}. Обновление пересоберёт лаунчер. Диск, сохранения, моды и настройки останутся.
 You haven't accepted Xcode's licence yet	Вы ещё не приняли лицензию Xcode
-You join your friend automatically.	Вы подключитесь к другу автоматически.
 You may need to trust your certificate on the device. The last step shows how.	Возможно, придётся доверять сертификату на устройстве. Как, показано на последнем шаге.
 You need a Mac with Xcode to build for iOS	Для сборки под iOS нужен Mac с Xcode
 You need the .iso	Нужен .iso
@@ -1855,8 +1840,6 @@ Ask your friend for the join code. It is in the invite too.	Попросите �
 Looking for games in your network...	Ищем игры в вашей сети...
 None yet. The host's game has to be running, in the same Wi-Fi. Guest Wi-Fi and firewalls can hide it.	Пока ничего. Игра хоста должна быть запущена, в той же сети Wi-Fi. Гостевой Wi-Fi и брандмауэры могут её скрыть.
 Windows, Mac and iPhone ask the host once whether to allow the game. It needs a yes.	Windows, Mac и iPhone один раз спрашивают хоста, разрешить ли игру. Ответ должен быть «да».
-Choose a game, or paste the invite	Выберите игру или вставьте приглашение
-With a VPN or from another network: paste your friend's invite.	Через VPN или из другой сети: вставьте приглашение друга.
 Build now	Собрать сейчас
 Build the game once more?	Собрать игру ещё раз?
 Has to be made once more	Нужно создать ещё раз
@@ -1875,3 +1858,80 @@ QUICK SAVES AND AUTOSAVES	БЫСТРЫЕ И АВТОМАТИЧЕСКИЕ СОХ�
 Autosave	Автосохранение
 Before a mission	Перед миссией
 Quick save	Быстрое сохранение
+Copy the code	Копировать код
+Code copied. Send it to your friends.	Код скопирован. Отправьте его друзьям.
+Not complete yet. Twelve letters, or an address like 192.168.1.20 with the code after it.	Ещё не полностью. Двенадцать букв или адрес вида 192.168.1.20 и код после него.
+Some networks do not allow a direct connection. The game says so then, and Tailscale helps.	Некоторые сети не допускают прямого соединения. Игра об этом скажет, тогда поможет Tailscale.
+There is no code or invite in what you copied. Copy your friend's whole message and try again.	В скопированном нет ни кода, ни приглашения. Скопируйте сообщение друга целиком и попробуйте снова.
+Paste	Вставить
+{0} players	Игроков: {0}
+without mods	без модов
+More options	Другие настройки
+How many can play	Сколько человек может играть
+Your world	Ваш мир
+Your address, to type by hand: {0}	Ваш адрес для ввода вручную: {0}
+The code is complete.	Код введён полностью.
+What do you want to do?	Что вы хотите сделать?
+Host a game	Создать игру
+You start it, and your friends come to you.	Вы её запускаете, а друзья приходят к вам.
+Join a game	Войти в игру
+A friend has started it, and you go there.	Её запустил друг, а вы приходите к нему.
+Up to 8 players, each on their own device with their own copy. Everybody needs the same version of the game.	До 8 игроков, каждый на своём устройстве и со своей копией. Всем нужна одна и та же версия игры.
+Where are your friends?	Где ваши друзья?
+In the same place	Рядом со мной
+Somewhere else	В другом месте
+In another home, over the internet. They join with a code.	В другом доме, через интернет. Они входят по коду.
+Before you play over the internet	Перед игрой через интернет
+A small server helps the games find each other. You do not play through it.	Маленький сервер помогает играм найти друг друга. Сама игра через него не идёт.
+Change	Изменить
+Friends somewhere else	Друзья в другом месте
+Friends in the same place	Друзья рядом
+Over the internet	Через интернет
+Send this to your friends	Отправьте это друзьям
+No code needed	Код не нужен
+They press Multiplayer, then Join a game, and type the code. It works while your game is running.	Они нажимают «Сетевая игра», затем «Войти в игру» и вводят код. Он действует, пока ваша игра запущена.
+They press Multiplayer, then Join a game. Your game is in the list there.	Они нажимают «Сетевая игра», затем «Войти в игру». Ваша игра там в списке.
+They press Multiplayer, then Join a game. Your game is in the list there and asks for this code.	Они нажимают «Сетевая игра», затем «Войти в игру». Ваша игра там в списке и спросит этот код.
+Friends in another home? Switch on the same VPN for all of you, such as Tailscale, and send them the invite.	Друзья в другом доме? Включите у всех один VPN, например Tailscale, и отправьте им приглашение.
+That is a code for the internet.	Это код для игры через интернет.
+Your friend from last time.	Друг с прошлого раза.
+That is an invite, with address and code.	Это приглашение, с адресом и кодом.
+That is a code for a game in your network. Choose the game in the list above. Is it not there? Ask your friend for the whole invite.	Это код для игры в вашей сети. Выберите игру в списке выше. Её там нет? Попросите у друга приглашение целиком.
+The twelve letters your friend sent you. A whole invite or an address works too.	Двенадцать букв от друга. Приглашение целиком или адрес тоже подойдут.
+Friend in the same place	Друг рядом
+Friend somewhere else	Друг в другом месте
+What did your friend send you?	Что вам прислал друг?
+It does not connect?	Нет соединения?
+What to check	Что проверить
+Asks your friend's game once whether you can reach it. It does not start anything.	Один раз спрашивает игру друга, доступна ли она. Ничего не запускает.
+Everybody needs the same version of the game. You have {0}.	Всем нужна одна и та же версия игры. У вас {0}.
+All have to be in the same Wi-Fi. Guest Wi-Fi often keeps devices apart.	Все должны быть в одной сети Wi-Fi. Гостевая сеть часто отделяет устройства друг от друга.
+A VPN such as Tailscale counts as the same network, when it is on for everybody. Use the invite then.	VPN, например Tailscale, считается той же сетью, если он включён у всех. Тогда используйте приглашение.
+You are asked this only once.	Этот вопрос задаётся один раз.
+The game starts. Load your save, then your friends can join.	Игра запустится. Загрузите сохранение, и друзья смогут войти.
+Type the game's code first.	Сначала введите код игры.
+First choose a game, or type your friend's code.	Сначала выберите игру или введите код друга.
+First choose a game, or paste the invite.	Сначала выберите игру или вставьте приглашение.
+This only works when you both have the same version.	Это сработает, только если у вас обоих одна версия.
+The game starts, shows whose game it is and asks you before you join.	Игра запустится, покажет, чья это игра, и спросит вас перед входом.
+The game starts. Load your save, and you join by yourself.	Игра запустится. Загрузите сохранение, и вы войдёте автоматически.
+The game starts and you join your friend.	Игра запустится, и вы войдёте к другу.
+In your Wi-Fi or hotspot. The same VPN, such as Tailscale, counts too.	В вашей сети Wi-Fi или точке доступа. Общий VPN, например Tailscale, тоже подходит.
+In your Wi-Fi, hotspot or VPN	В вашей сети Wi-Fi, точке доступа или VPN
+This short code only works in the same network: choose the game in the list above. Is your friend in another home? Then it takes the code with twelve letters.	Этот короткий код действует только в одной сети: выберите игру в списке выше. Друг в другом доме? Тогда нужен код из двенадцати букв.
+Paste the whole message, or type the address and the code. Friend in another home? Switch on the same VPN first, such as Tailscale.	Вставьте сообщение целиком или введите адрес и код. Друг в другом доме? Сначала включите у обоих один VPN, например Tailscale.
+Code for the internet	Код для интернета
+Code for your network	Код для вашей сети
+Share this only with friends you trust	Делитесь этим только с друзьями, которым доверяете
+Everybody who joins can see your internet address, and you see theirs.	Каждый, кто войдёт, увидит ваш интернет-адрес, а вы увидите его адрес.
+Only join people you trust	Входите только к тем, кому доверяете
+The other players can see your internet address, and you see theirs.	Другие игроки увидят ваш интернет-адрес, а вы увидите их адреса.
+Play only with friends you trust	Играйте только с друзьями, которым доверяете
+The address can show your town, but not your name or street.	По адресу можно узнать город, но не имя и не улицу.
+The game starts and waits for your friends.	Игра запустится и будет ждать друзей.
+When you close your game, it ends for everybody.	Когда вы закроете свою игру, она закончится для всех.
+Online play is ready	Игра через интернет доступна
+The server does not answer. Same network and Tailscale still work.	Сервер не отвечает. В одной сети и через Tailscale играть можно.
+The server does not answer	Сервер не отвечает
+The code is a new one now. Send it to your friends.	Код теперь новый. Отправь его друзьям.
+A new code is made each hour.	Каждый час создаётся новый код.

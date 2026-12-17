@@ -287,6 +287,8 @@ namespace screens
             {
                 if (shell.dialog != Dialog::None)
                     shell.dialog = Dialog::None;
+                else if (shell.sheet == Sheet::Multiplayer && multiplayerBack())
+                    ;
                 else if (shell.sheet != Sheet::None)
                     shell.sheet = Sheet::None;
                 else if (shell.setupOpen && shell.mode == Mode::Setup)
@@ -829,7 +831,7 @@ namespace screens
         }
         else if (kind == "sheet" && which.rfind("multiplayer", 0) == 0)
         {
-            multiplayerDemo(app, which.size() > 12 ? which.substr(12) : ""); // multiplayer (host), -join, -pasted, -version, -typing: made-up addresses
+            multiplayerDemo(app, which.size() > 12 ? which.substr(12) : ""); // the first question, -where, -agree, -host, -online, -join, -pasted, ...: made-up addresses
             g_forcedMode = int(Mode::Home);
         }
         else if (kind == "sheet")

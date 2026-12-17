@@ -302,6 +302,19 @@ namespace gtasa::record
                 emitSilence(endPos - audioPos);
         }
 
+        // the worker's last step: who asked for the stop gets the answer (one who asks from now on: stop())
+        void answerStops(Session &s, const std::string &answer)
+        {
+            std::vector<ps2control::Reply> replies;
+            {
+                std::lock_guard<std::mutex> lock(s.mutex);
+                replies.swap(s.stopReplies);
+                s.finished.store(true);
+            }
+            for (auto &r : replies)
+                r(answer);
+        }
+
         void workerMain(std::shared_ptr<Session> s)
         {
             std::unique_ptr<Encoder> enc = s->useFfmpeg ? makeFfmpegEncoder() : makeSystemEncoder();
@@ -311,14 +324,7 @@ namespace gtasa::record
                 s->error = enc ? error : "no encoder in this build";
                 std::fprintf(stderr, "[record] cannot start %s: %s\n", s->config.path.c_str(), s->error.c_str());
                 s->failed.store(true);
-                s->finished.store(true);
-                std::vector<ps2control::Reply> replies;
-                {
-                    std::lock_guard<std::mutex> lock(s->mutex);
-                    replies.swap(s->stopReplies);
-                }
-                for (auto &r : replies)
-                    r("error " + s->error);
+                answerStops(*s, "error " + s->error);
                 return;
             }
             s->started.store(true);
@@ -364,6 +370,8 @@ namespace gtasa::record
                         s->dropped.fetch_add(1, std::memory_order_relaxed);
                     g.readback.reset(); // the staging memory goes back to its pool
                 }
+                if (enc->broken()) // what there is gets finished and the player is told now, not after an hour of sound alone
+                    break;
                 pumpAudio(*s, *enc, audioPos, t0Ns, false, 0);
                 if (Clock::now() - lastStat > std::chrono::seconds(1))
                 {
@@ -419,19 +427,12 @@ namespace gtasa::record
             else
             {
                 s->error = error;
-                s->failed.store(true);
                 answer = "error " + error;
                 std::fprintf(stderr, "[record] %s: %s\n", s->config.path.c_str(), error.c_str());
                 postToast("Recording failed: " + error);
             }
-            std::vector<ps2control::Reply> replies;
-            {
-                std::lock_guard<std::mutex> lock(s->mutex);
-                replies.swap(s->stopReplies);
-            }
-            for (auto &r : replies)
-                r(answer);
-            s->finished.store(true);
+            s->failed.store(!ok);
+            answerStops(*s, answer);
         }
 
         // ---- main thread: start / stop ---------------------------------------------------------------------------
@@ -512,12 +513,16 @@ namespace gtasa::record
             std::shared_ptr<Session> s = std::move(g_session);
             ps2AudioSetTap(nullptr);
             g_reader.store(nullptr, std::memory_order_release);
+            bool ended;
             {
                 std::lock_guard<std::mutex> lock(s->mutex);
-                if (reply)
+                ended = s->finished.load();
+                if (reply && !ended)
                     s->stopReplies.push_back(std::move(reply));
                 s->stopping.store(true);
             }
+            if (reply && ended) // it has ended by itself
+                reply("error " + s->error);
             s->wake.notify_all();
             std::fprintf(stderr, "[record] stopping (%s): %s\n", why, s->config.path.c_str());
             g_closing.push_back(std::move(s));
@@ -816,7 +821,7 @@ namespace gtasa::record
                 toasts.swap(g_toasts);
             }
             for (const std::string &t : toasts)
-                note(t, 6.0);
+                note(t, t.rfind("Recording saved", 0) == 0 ? 6.0 : 20.0); // a failure names files: time to read it
             for (auto it = g_closing.begin(); it != g_closing.end();)
                 if ((*it)->finished.load())
                 {
@@ -830,11 +835,13 @@ namespace gtasa::record
         if (g_session)
         {
             Session &s = *g_session;
-            if (s.failed.load()) // the encoder did not start
+            if (s.failed.load()) // the encoder did not start, or ended by itself (the worker has left a toast then)
             {
                 const std::string error = s.error;
+                const bool started = s.started.load();
                 stop(nullptr, "encoder failed");
-                note("Recording failed: " + error);
+                if (!started)
+                    note("Recording failed: " + error, 20.0);
             }
             else if (s.diskState.load() == 2)
             {

@@ -7,6 +7,7 @@
 #include "game/sa_cleo_memshim.h"
 #include "game/sa_mapsave.h"
 #include "game/sa_net.h"
+#include "game/sa_net_fight.h"
 #include "game/sa_overlay_swap.h"
 #include "game/sa_overlays.h"
 #include "game/sa_script.h"
@@ -154,10 +155,12 @@ namespace gtasa::quicksave
         // Why the game can't be saved at this moment, "" when it can
         const char *unsafeNow()
         {
+            if (net::connected()) // the others' world goes on, and the place, the car and the weapons may belong to a race or a fight
+                return TR_NOOP("You can't save in a multiplayer game.");
             const uint32_t ped = pedNow();
             if (!ped || trainer::pictureCovered() || rd8(kLeaveGame))
                 return TR_NOOP("You can't save right now.");
-            if (missionRuns() || trainer::missionReplay() || (sa_guest::onMission() && !net::connected())) // a session holds the mission flag itself
+            if (missionRuns() || trainer::missionReplay() || sa_guest::onMission())
                 return TR_NOOP("You can't save during a mission.");
             if (rd32(kGangWarState))
                 return TR_NOOP("You can't save during a gang war.");
@@ -176,9 +179,11 @@ namespace gtasa::quicksave
 
         // ---- saving ----
         OverlaySwap g_card;
+        std::atomic<int> g_askSlot{0};
         std::atomic<bool> g_askSave{false}, g_force{false}; // force: a check asks what a save at an unsafe moment does
         bool g_busy = false, g_due = false; // due: an autosave waits for a safe moment
         double g_beforeAt = 0.0;             // when the save before a mission was made, 0: none in this run
+        int g_beforeSchool = 0;              // it was made at this school (files::School)
         std::atomic<bool> g_retryOffer{false}; // that mission failed: Quick load takes the save before it too
         double g_dueAt = 0.0;                // the one after a mission, 0: none
         double g_lastMs = 0.0;
@@ -186,11 +191,12 @@ namespace gtasa::quicksave
 
         std::mutex g_filesMu;
         std::vector<Info> g_files;
-        bool g_filesKnown = false;
+        std::array<Info, files::kSlots> g_slots;
+        bool g_filesKnown = false, g_slotsKnown = false;
         void filesChanged()
         {
             std::lock_guard<std::mutex> l(g_filesMu);
-            g_filesKnown = false;
+            g_filesKnown = g_slotsKnown = false;
         }
 
         // one file at a time, off the game thread; the end of the program waits for it
@@ -205,16 +211,19 @@ namespace gtasa::quicksave
             ~Writer() { wait(); }
         } g_writer;
 
-        void writeOut(std::string save, Info info)
+        std::filesystem::path slotFolder() { return PS2Runtime::getIoPaths().mcRoot / files::kSlotFolder; }
+        void writeOut(std::string save, Info info, int slot)
         {
             g_writer.wait();
-            g_writer.t = std::thread([save = std::move(save), info]() mutable {
-                const std::string why = files::storeSave(quickFolder(), save, info);
+            g_writer.t = std::thread([save = std::move(save), info, slot]() mutable {
+                const std::string why = slot ? files::storeSlot(slotFolder(), save, slot, info) : files::storeSave(quickFolder(), save, info);
+                filesChanged();
                 logSave(why.empty() ? "saved " + sa_util::u8(info.path.filename()) : "not saved: " + why);
                 if (why.empty() && info.kind == Kind::Mission) // silent: it is made at every visit
-                    return filesChanged();
+                    return;
+                if (why.empty() && slot)
+                    return trainer::showToast(ui::gametext::tagged("Saved in slot {0}", {std::to_string(slot)}));
                 trainer::showToast(!why.empty() ? TR_NOOP("Not saved: the file could not be written.") : info.kind == Kind::Auto ? TR_NOOP("Autosaved") : TR_NOOP("Quick save made"));
-                filesChanged();
             });
         }
 
@@ -258,6 +267,7 @@ namespace gtasa::quicksave
         {
             Info info;
             std::string save;
+            int slot = 0; // the player's own, 0: a quick save or autosave
         };
         // The game leaves a player who sits in a vehicle out of the save (0x895774), and a load without one never ends: for the length
         // of the save call he counts as on foot. The save then has him standing where the vehicle is, without the vehicle.
@@ -317,13 +327,14 @@ namespace gtasa::quicksave
             g_busy = false;
             if (job.info.kind != Kind::Mission)
                 g_played = 0.0, g_due = false;
-            writeOut(std::move(job.save), job.info);
+            writeOut(std::move(job.save), job.info, job.slot);
             return s;
         }
-        void startSave(Kind kind)
+        void startSave(Kind kind, int slot = 0)
         {
             auto job = std::make_shared<Job>();
-            job->info.kind = kind;
+            job->info.kind = kind, job->slot = slot;
+            job->info.school = kind == Kind::Mission ? g_beforeSchool : 0;
             g_busy = trainer::postGuest([job](uint32_t, uint32_t v0, int stage) { return saveStep(*job, v0, stage); });
         }
 
@@ -336,11 +347,12 @@ namespace gtasa::quicksave
         constexpr double kAfterMissionSeconds = 6.0; // the "mission passed" text and its music come first
 
         constexpr double kBeforeSeconds = 300.0;         // a mission that starts this soon after the save near its letter is the one it is for
+        constexpr double kSchoolSeconds = 3600.0;        // a school: one test after the other, and the tapes between them
         bool g_visited = false;                          // saved for this visit to a letter
         void askAgain()
         {
             ui::askcard::Ask ask;
-            ask.title = TR_NOOP("Mission failed"), ask.text = TR_NOOP("Go back to before it and try again?");
+            ask.title = g_beforeSchool ? TR_NOOP("Test failed") : TR_NOOP("Mission failed"), ask.text = TR_NOOP("Go back to before it and try again?");
             ask.yes = TR_NOOP("Try again"), ask.no = TR_NOOP("No");
             ask.key = settings::value(kLoadKey);
             ask.onYes = [] {
@@ -356,17 +368,20 @@ namespace gtasa::quicksave
             static bool running = false, hasBefore = false; // hasBefore: there is a save from right before the one that runs
             static double tellUntil = 0.0;                  // a mission failed: say how to try again, once CJ is free
             static uint64_t passed = 0; // the last mission passed, when this one began
+            static bool died = false;   // in it
             const uint64_t now = rd32(kLastMission) | uint64_t(rd32(kLastMission + 4)) << 32;
             const bool runs = missionRuns();
             if (runs && !running)
             {
                 ui::askcard::hideCard();
-                passed = now, tellUntil = 0.0, g_retryOffer = false;
-                hasBefore = g_beforeAt > 0.0 && sa_clock::nowSeconds() - g_beforeAt < kBeforeSeconds;
+                passed = now, tellUntil = 0.0, g_retryOffer = died = false;
+                hasBefore = g_beforeAt > 0.0 && sa_clock::nowSeconds() - g_beforeAt < (g_beforeSchool ? kSchoolSeconds : kBeforeSeconds);
             }
-            else if (!runs && running && now != passed && afterMission())
+            died |= runs && rd32(pedNow() + a::net::kPedHealth) == 0;
+            const bool lost = died || !g_beforeSchool; // who walks out of a school has not failed
+            if (!runs && running && now != passed && afterMission())
                 g_dueAt = sa_clock::nowSeconds() + kAfterMissionSeconds;
-            else if (!runs && running && now == passed && hasBefore && beforeMission())
+            else if (!runs && running && now == passed && hasBefore && lost && beforeMission())
                 tellUntil = sa_clock::nowSeconds() + 90.0, g_retryOffer = true, g_visited = true; // (no new save over it while he is still there)
             running = runs;
             if (tellUntil > 0.0 && !*unsafeNow()) // after the hospital or the police station
@@ -379,28 +394,39 @@ namespace gtasa::quicksave
 
         // save.before: a silent save when the player comes near the letter of somebody who gives missions, one of them kept;
         // after a mission that failed a line says how to load it.
-        float missionLetter(const float *pos) // how far the nearest one on the radar is
+        // school: which one it is, when it is the icon of a school
+        float missionLetter(const float *pos, int &school) // how far the nearest one on the radar is
         {
+            constexpr uint8_t kSchool = 36;
             constexpr uint8_t kLetters[] = {8, 12, 13, 15, 16, 23, 24, 25, 28, 34, 37, 38, 40, 42, 43, 44, 46, 47}; // eRadarSprite: the contacts
             namespace n = a::net;
             float best = 1e9f;
             for (uint32_t i = 0; i < n::kTraceCount; ++i)
             {
                 const uint32_t t = a::kRadarTrace + i * n::kTraceSize;
-                if ((rd8(t + n::kTraceFlags) & n::kTraceInUse) && std::count(std::begin(kLetters), std::end(kLetters), rd8(t + n::kTraceSprite)))
-                    best = std::min(best, std::hypot(sa_guest::rdf(t + n::kTracePos) - pos[0], sa_guest::rdf(t + n::kTracePos + 4) - pos[1]));
+                const uint8_t sprite = rd8(t + n::kTraceSprite);
+                if (!(rd8(t + n::kTraceFlags) & n::kTraceInUse) || (sprite != kSchool && !std::count(std::begin(kLetters), std::end(kLetters), sprite)))
+                    continue;
+                const float x = sa_guest::rdf(t + n::kTracePos), y = sa_guest::rdf(t + n::kTracePos + 4);
+                if (const float far = std::hypot(x - pos[0], y - pos[1]); far < best) // Las Venturas, Bayside, San Fierro
+                    best = far, school = sprite != kSchool ? files::NoSchool : x > 0.0f ? files::Bike : y > 1500.0f ? files::Boat : files::Driving;
             }
+            // the flying school has no icon of its own, only the airstrip's, which changes; its script runs while it is open
+            if (const float far = std::hypot(418.0f - pos[0], 2536.0f - pos[1]); far < best && far < 100.0f)
+                if (std::string names; missionRuns(&names), (names + " ").find(" psch") != std::string::npos)
+                    best = far, school = files::Flying;
             return best;
         }
         void beforeTick()
         {
             constexpr float kNear = 30.0f, kAway = 60.0f;
             const uint32_t at = rd32(pedNow() + a::net::kEntMatrix) + a::net::kMatrixPos;
-            const float pos[2] = {sa_guest::rdf(at), sa_guest::rdf(at + 4)}, far = missionLetter(pos);
+            int school = 0;
+            const float pos[2] = {sa_guest::rdf(at), sa_guest::rdf(at + 4)}, far = missionLetter(pos, school);
             if (far > kAway)
                 g_visited = false;
             else if (far < kNear && !g_visited && !*unsafeNow())
-                g_visited = true, g_beforeAt = sa_clock::nowSeconds(), startSave(Kind::Mission);
+                g_visited = true, g_beforeAt = sa_clock::nowSeconds(), g_beforeSchool = school, startSave(Kind::Mission);
         }
         void autosaveTick()
         {
@@ -490,7 +516,7 @@ namespace gtasa::quicksave
                 if (sa_clock::nowSeconds() > g_readUntil)
                     return g_reading.reset(), logSave(g_last = "the game did not read the save");
                 if (g_reading->closed >= 2)
-                    g_reading.reset(), g_played = 0.0, g_due = false, g_dueAt = 0.0, g_turnUntil = sa_clock::nowSeconds() + 10.0, logSave(g_last = "loaded");
+                    g_reading.reset(), g_played = 0.0, g_due = false, g_dueAt = 0.0, g_turnUntil = g_heading < 0.0f ? 0.0 : sa_clock::nowSeconds() + 10.0, logSave(g_last = "loaded");
                 return;
             }
             if (g_busy)
@@ -500,12 +526,12 @@ namespace gtasa::quicksave
             static bool offered = false;
             if (!offered && pedNow() && !trainer::pictureCovered())
                 offered = true, offerNewer();
-            if (g_askSave.exchange(false))
+            if (const int slot = g_askSlot.exchange(0); g_askSave.exchange(false) || slot)
             {
                 if (const char *why = unsafeNow(); *why && !g_force)
                     trainer::showToast(why);
                 else
-                    startSave(Kind::Quick);
+                    startSave(Kind::Quick, slot);
                 return;
             }
             std::optional<std::filesystem::path> file;
@@ -530,6 +556,19 @@ namespace gtasa::quicksave
     }
 
     void save() { g_askSave = true; }
+    void saveTo(int slot) { g_askSlot = slot; }
+    void lookAgain() { filesChanged(); }
+    std::array<Info, files::kSlots> slots()
+    {
+        std::lock_guard<std::mutex> l(g_filesMu);
+        if (!g_slotsKnown)
+        {
+            g_slots = files::listSlots(slotFolder()), g_slotsKnown = true;
+            for (Info &i : g_slots)
+                i.title = sa::textmod::gameToUtf8(i.title.c_str());
+        }
+        return g_slots;
+    }
     void load(const std::filesystem::path &file)
     {
         std::lock_guard<std::mutex> l(g_loadMu);
@@ -570,7 +609,7 @@ namespace gtasa::quicksave
         saving.choice("save.auto", TR_NOOP("Autosave"), TR_NOOP("Saves by itself while you play, at a moment when that is safe. The three newest are kept, beside your own saves."),
                       {{TR_NOOP("Off"), 0}, {TR_NOOP("Every 5 minutes"), 5}, {TR_NOOP("Every 10 minutes"), 10}, {TR_NOOP("Every 15 minutes"), 15}}, 10, "SA_AUTOSAVE");
         saving.toggle("save.mission", TR_NOOP("Autosave after a mission"), TR_NOOP("Also saves after each mission you finish."), 1, "SA_AUTOSAVE_MISSION");
-        saving.toggle("save.before", TR_NOOP("Save before a mission"), TR_NOOP("Saves when you come near a mission letter on the map. If the mission fails, you can go back and try again. Only the newest is kept."), 1, "SA_AUTOSAVE_BEFORE");
+        saving.toggle("save.before", TR_NOOP("Save before a mission"), TR_NOOP("Saves when you come near a mission letter on the map or a school. If the mission fails, you can go back and try again. Only the newest is kept."), 1, "SA_AUTOSAVE_BEFORE");
         const settings::Rows keys{"Keyboard & mouse", "Menus"};
         keys.menuKey(kSaveKey, TR_NOOP("Quick save"), TR_NOOP("Saves where you stand, beside your own saves."), platform::KEY_F6);
         keys.menuKey(kLoadKey, TR_NOOP("Quick load"), TR_NOOP("Press it twice: loads the newest quick save."), platform::KEY_F7);
@@ -624,6 +663,14 @@ namespace gtasa::quicksave
         ps2control::addCommand("quicksave", [](const std::string &args, ps2control::Reply reply) {
             if (args == "save")
                 return save(), reply("ok");
+            if (args.rfind("saveto ", 0) == 0)
+                return saveTo(std::atoi(args.c_str() + 7)), reply("ok");
+            if (args.rfind("loadslot ", 0) == 0)
+            {
+                const int n = std::atoi(args.c_str() + 9);
+                const std::filesystem::path p = n >= 1 && n <= files::kSlots ? slots()[static_cast<size_t>(n - 1)].path : std::filesystem::path();
+                return p.empty() ? reply("err no save") : (load(p), reply("ok " + sa_util::u8(p.filename())));
+            }
             if (args == "force 1" || args == "force 0")
                 return g_force = args.back() == '1', reply("ok");
             if (args.rfind("every ", 0) == 0)

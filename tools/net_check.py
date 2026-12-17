@@ -15,8 +15,10 @@ import headless  # noqa: E402
 
 SOURCES = ["tests/net/net_test.cpp", "src/net/session.cpp", "src/net/finder.cpp", "src/net/udp.cpp", "src/net/reach.cpp", "src/net/firewall.cpp"]
 
+# the address / undefined behaviour checks: on macOS and Linux every clang and gcc has them
+SANITIZE = () if os.name == "nt" else ("-fsanitize=address,undefined", "-fno-sanitize-recover=undefined")
+BUILD = dict(deps=["src/net/*.h", "src/util/bytes.h", "src/util/clock.h", "src/util/env.h", "src/util/sha256.h"], flags=headless.FLAGS + ("-Wextra",) + SANITIZE,
+             libs=("-lws2_32", "-liphlpapi", "-lole32", "-loleaut32", "-lshell32") if os.name == "nt" else ())
+
 if __name__ == "__main__":
-    # the address / undefined behaviour checks: on macOS and Linux every clang and gcc has them
-    sanitize = () if os.name == "nt" else ("-fsanitize=address,undefined", "-fno-sanitize-recover=undefined")
-    headless.run_check(__doc__, "net_check", SOURCES, deps=["src/net/*.h", "src/util/bytes.h", "src/util/clock.h", "src/util/env.h", "src/util/sha256.h"],
-                       flags=headless.FLAGS + ("-Wextra",) + sanitize, libs=("-lws2_32", "-liphlpapi", "-lole32", "-loleaut32", "-lshell32") if os.name == "nt" else ())
+    headless.run_check(__doc__, "net_check", SOURCES, **BUILD)

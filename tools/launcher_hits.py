@@ -134,7 +134,7 @@ def scratch_env(scratch, **extra):
             f.write("{}")
     env = dict(os.environ, SA_HOME=home, SA_HOME_DEFAULT=default, HOME=fakehome, USERPROFILE=fakehome,
                LOCALAPPDATA=os.path.join(fakehome, "AppData", "Local"), XDG_DATA_HOME=os.path.join(fakehome, ".local", "share"),
-               SA_UPDATE_CHECK="0", SA_LANG="en")
+               SA_UPDATE_CHECK="0", SA_LANG="en", SA_NET_MEET="0")
     for k in ("SA_BUILD_DIR", "SA_DATA_DIR", "SA_MODS_META"):
         env.pop(k, None)
     env.update(extra)

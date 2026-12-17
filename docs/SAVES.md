@@ -29,17 +29,22 @@ the last mission and the time played; press one twice to load it. F7 twice loads
 zip (or a memory card folder) puts the three newest of each kind beside those that are there, in none of the eight slots. A single exported one,
 a .psu and a memory card image go the game's own way: they know only the eight slots.
 
+**Your own eight saves** are on the same page: under *Load* after the quick saves, and under *Save in one of your eight slots*. A slot that is in
+use asks for a second press and is then replaced; the file has the name the game gives it, so the pause menu and the save disks show it as usual.
+It saves where you stand, at the same moments as a quick save.
+
 **Try a mission again.** When you come within 30 m of a mission letter on the map, the game quietly keeps one more save, *Before the mission*
 (Gameplay > Saving > Save before a mission; on). If the mission then fails, a small card asks once CJ is free again: tap or click *Try again*, press D-pad
 right, or F7. It goes by itself after 10 seconds; the save stays in F2 > Saves, and F7 twice still loads it. You are back near the letter with the weapons, health and money you had, without the car you came in. The next letter you come near
-replaces it, so load it before you drive back. Missions without a letter (phone calls, schools, side jobs) have no such save, and after some
+replaces it, so load it before you drive back. At the icon of a driving, flying, bike or boat school it does the same (*Before the flying school*), and the
+card comes when CJ dies in a test. Missions without a letter or icon (phone calls, side jobs) have no such save, and after some
 long drives the game offers to skip them the second time: that offer is not in the save from before.
 
 At the start the game still loads the newest of *your* saves. When a quick save or autosave is newer, a line says so; nothing is loaded instead.
 
 **When.** Only on foot or in a car or on a bike on the road. Not during a mission, side job, cutscene or gang war, in the air, in water, in a
-plane, boat or train, inside a building, or while CJ is dying or arrested: the quick save says why, the autosave waits. Loading is refused in
-a multiplayer game. A mod's game script and multiplayer's free roam have cards of their own, and so quick saves of their own.
+plane, boat or train, inside a building, or while CJ is dying or arrested: the quick save says why, the autosave waits. In a multiplayer game
+none of this saves or loads (free roam's save disks work as always). A mod's game script and multiplayer's free roam have cards of their own, and so quick saves of their own.
 
 **What comes back** is what the game's own save holds: place, health, armour, weapons and ammunition, money, clothes, stars, clock, weather,
 garages, map markers, territories, statistics and every script; and the way CJ faces, which we add. **What does not**: the car you

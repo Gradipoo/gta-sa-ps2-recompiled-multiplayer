@@ -543,7 +543,7 @@ seconds reads the reason and what to check (`src/net/reach.h`). Typing uses the 
 
 ### The Saves page
 `src/ui/saves_page.{h,cpp}`, overlay id `saves`. Entry: F2's first page ("Saves", Session section, above Multiplayer). Not in F5: the trainer can be
-off, and a host can forbid it. Rows: Quick save now; the quick saves and autosaves, newest first (a first press asks, a second loads);
+off, and a host can forbid it. Rows: Quick save now; the quick saves and autosaves, newest first, then the player's own eight (a first press asks, a second loads); the eight slots to save in;
 when the game saves by itself. A red line on top says why a save is not possible now. Test command: `savespage open|close|state|sel N|go|left|right`.
 
 Saves and Multiplayer are drawn by one page, `src/ui/row_page.{h,cpp}` (`ui::rowpage::Page`): rows with a value and a help line, for pad, keys,

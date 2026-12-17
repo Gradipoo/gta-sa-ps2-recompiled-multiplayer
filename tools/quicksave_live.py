@@ -20,6 +20,7 @@ Needs a build of the game, a disc image and the test save. Exits non-zero on a f
 import os
 import re
 import signal
+import struct
 import sys
 import time
 
@@ -420,12 +421,81 @@ def off(g, a):
     check(not os.path.isdir(g.folder()), "no folder")
 
 
-RUNS = {"places": places, "refuse": refuse, "play": play_on, "before": before, "moments": moments, "auto": auto, "kill": kill, "off": off}
+def slots(g, a):
+    """F2 > Saves: the player's own eight"""
+    card = os.path.join(g.data, "mc0", "BASLUS-20946GTA50000")
+    names = lambda: sorted(f for f in os.listdir(card) if f.endswith(".b"))  # noqa: E731
+    rows = g.send("savespage open") and (time.sleep(1), g.send("savespage state"))[1]
+    print("       " + rows[:900])
+    check(rows.count("Slot ") >= 8 + len(names()), "the page lists the saves to load and the eight slots to save in")
+    g.send("savespage close")
+    had = names()
+    free = next(n for n in range(1, 9) if not any(f.startswith("%d " % n) for f in had))
+    for c in ("trainer tp 2488 -1666 14", "trainer money set 4321"):
+        g.send(c)
+    time.sleep(5)
+    here = g.player()
+    for turn in ("a free slot", "the same slot again"):
+        g.send("quicksave saveto %d" % free)
+        time.sleep(2)
+        new = [f for f in names() if f not in had]
+        check(len(new) == 1 and new[0].startswith("%d  " % free) and os.path.getsize(os.path.join(card, new[0])) == SIZE, "%s: %s" % (turn, new))
+    check(not g.files(), "and no quick save is made by it")
+    g.send("trainer money set 5"), g.send("trainer tp 1000 -1500 14")
+    time.sleep(3)
+    check(g.send("quicksave loadslot %d" % free).startswith("ok") and g.until("last=[loaded]", 60) and g.until("fade=0 ", 30), "the slot loads")
+    time.sleep(4)
+    got = g.player()
+    check(near(got["pos"], here["pos"]) and got["money"] == here["money"], "the place and the money are back")
+    other = int(had[0][0])  # one the game made in a house
+    check(g.send("quicksave loadslot %d" % other).startswith("ok") and (time.sleep(1), g.until("last=[loaded]", 60))[1] and g.until("fade=0 ", 40), "a save made in a house loads: %s" % had[0])
+    time.sleep(6)
+    check(g.player()["hp"] != "0", "and the game goes on: %r" % g.player())
+
+
+def at_school(g, a):
+    """--save school-driving, -flying, -bike, -boat: the save made at a school's icon"""
+    time.sleep(3)
+    print("       " + g.state()[:400])
+    raw = b"".join(bytes.fromhex(g.send("peek 0x%x 40" % (0x701F00 + i * 0x28)).split()[1]) for i in range(175))  # the map's icons
+    icons = [(raw[i + 0x24],) + struct.unpack("<2f", raw[i + 8:i + 16]) for i in range(0, len(raw) - 0x27, 0x28) if raw[i + 0x25] & 2]
+    here = g.player()["pos"]
+    print("       at %r; icons near: %s" % (here, " ".join("%d:%.0f,%.0f" % q for q in icons if abs(q[1] - here[0]) + abs(q[2] - here[1]) < 400)))
+    mine = [f for f in g.files() if f.startswith("mission")]
+    check(len(mine) == 1, "a save at the school: %r" % g.files())
+    g.send("savespage open")
+    time.sleep(1)
+    rows = g.send("savespage state")
+    g.send("savespage close")
+    kind = {"driving": "driving", "flying": "flying", "bike": "bike", "boat": "boat"}[a.save.split("-")[1]]
+    check("Before the %s school" % kind in rows, "its name in the page: " + rows[:300])
+    import chain_async_check as missions
+    number = {"driving": 71, "flying": 83}.get(kind)
+    if not number:
+        return
+    for dies in (False, True):
+        check(missions.start_mission(g, number), "the school starts")
+        for _ in range(40 if dies else 0):  # through its screens, into the lesson
+            if "vehicle=-1" not in g.state():
+                break
+            g.send("press Shift 150")
+            time.sleep(2)
+        if dies:
+            time.sleep(6)
+            print("       " + g.state()[:140])
+            g.send("trainer health 0")
+        g.until("mission=0", 120) and g.until("why=[]", 60)
+        time.sleep(3)
+        print("       " + g.state()[:200])
+        check(("up=1" in g.send("askcard")) == dies, "CJ %s: %s" % (("died", "the card asks") if dies else ("did not die", "no question")))
+
+
+RUNS = {"school": at_school, "slots": slots, "places": places, "refuse": refuse, "play": play_on, "before": before, "moments": moments, "auto": auto, "kill": kill, "off": off}
 
 
 def main():
     ap = gamectl.hidden_parser(__doc__, 47931, keep=True, save="outside")
-    ap.add_argument("--only", default="places,refuse,play,before,moments,auto,kill,off")
+    ap.add_argument("--only", default="slots,places,refuse,play,before,moments,auto,kill,off")
     ap.add_argument("--minutes", type=float, default=2.0)
     ap.add_argument("--every", type=float, default=20.0)
     a = ap.parse_args()
@@ -436,7 +506,7 @@ def main():
             env["SA_QUICKSAVE"] = "0"
         if name == "play":
             env["SA_AUTOSAVE_MISSION"] = "1"
-        if name == "before":
+        if name in ("before", "school"):
             env["SA_AUTOSAVE_BEFORE"] = "1"
         if name == "auto":
             env["SA_PACE_LOG"] = "pace.csv"

@@ -124,6 +124,22 @@ summary:after{content:"";position:absolute;right:8px;top:24px;width:14px;height:
 details[open] summary:after{transform:translateY(7px) rotate(225deg)}
 details div{padding:0 0 22px;max-width:40em}
 .more{margin-top:34px}
+/* The list of features */
+.find{margin-top:30px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;font-weight:800}
+.find[hidden],.jump[hidden],.feats [hidden]{display:none}
+.find input{flex:1 1 280px;max-width:560px;min-width:0;font:700 24px/1.2 Sign,Arial,sans-serif;color:var(--night);background:var(--bone);border:0;border-radius:0;padding:13px 16px 15px;-webkit-appearance:none;appearance:none}
+.find span{flex-basis:100%;min-height:1.5em}
+.jump{margin-top:12px;display:flex;flex-wrap:wrap;gap:0 24px;font-weight:700}
+.jump a{display:inline-block;padding:5px 0}
+.feats section+section{margin-top:60px}
+.feats h2{font:italic 900 52px/1 Sign,Arial,sans-serif;color:var(--red);scroll-margin-top:24px}
+.feats section>ul{display:grid;grid-template-columns:1fr 1fr;gap:0 60px;margin-top:10px}
+.feats li{border-bottom:3px solid var(--night);padding:15px 0 14px;min-width:0}
+.feats h3{font:italic 900 27px/1.1 Sign,Arial,sans-serif}
+.feats li p{margin:3px 0 0;font-size:19px;line-height:1.4}
+.feats .at{font-size:17px;font-weight:700}
+.feats i{font-style:normal;font-weight:400}
+.feats i:before{content:" · "}
 footer{background:var(--night);color:#e7cfa6;padding:44px var(--pad) 54px;font-size:17px;display:grid;grid-template-columns:1fr auto;gap:10px 60px}
 footer p{max-width:78ch}footer p+p{margin:0}footer a{display:inline-block;padding:4px 0}
 
@@ -145,7 +161,7 @@ body{font-size:20px}
 .steps li{padding-left:72px;position:relative;min-height:66px}
 .steps li:before{position:absolute;left:0;top:0;font-size:78px}
 .pair p{font-size:21px}
-.bar{padding-top:10px;padding-bottom:8px}.bar ul{gap:22px}
+.bar{padding-top:10px;padding-bottom:8px}.bar ul{flex-wrap:wrap;gap:0 16px;font-size:18px}.bar a{white-space:nowrap}
 .choose{gap:10px}.choose label{padding:9px 14px 11px;font-size:20px}
 .mark{border-width:3px;border-radius:8px}.mark b{right:-20px;top:-27px;min-width:31px;height:31px;font-size:20px;line-height:24px}
 .guide>li,.two .guide>li{padding:24px 0 28px 62px;min-height:100px}
@@ -155,7 +171,8 @@ body{font-size:20px}
 .guide li.has .shot:not(.tall){margin-left:-62px;width:calc(100% + 62px)}
 .guide :is(h2,h3){font-size:33px}
 .guide>li:nth-child(1n+10):before,.guide[start="11"]>li:before{font-size:50px}
-.two>section>h2{font-size:42px}
+.two>section>h2,.feats h2{font-size:42px}
+.feats section>ul{grid-template-columns:1fr}
 footer{grid-template-columns:1fr;padding-top:34px;padding-bottom:40px}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}

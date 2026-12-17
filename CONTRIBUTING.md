@@ -46,6 +46,8 @@ Say in your pull request which of these you ran and what you skipped.
 
 ## Looking for something to do?
 
+**A game of your own for multiplayer** needs no build and no git: [Make a multiplayer mode](docs/MULTIPLAYER_MODES.md).
+
 [Multiplayer](docs/MULTIPLAYER.md) has a small working start and a list of open tasks, from small to very large.
 
 ## Pull requests

@@ -1,6 +1,7 @@
 // [sa] See sa_lua.h and docs/MODS.md "Scripts".
 #include "game/sa_lua.h"
 #include "game/sa_lua_builtin.h"
+#include "game/sa_lua_modes.h" // [sa] 0.8: the multiplayer modes of modes/
 #include "util/str.h" // sa_util string helpers (trimChars, splitVerb)
 #include "util/strfmt.h" // sa_str::fmt
 #include "game/sa_modkeymap.h" // [sa] the player's changes to a mod's keys
@@ -14,6 +15,7 @@
 #include "game/sa_cleo_memshim.h" // [sa] pointerOf: a vehicle handle to its guest address
 #include "game/sa_net.h" // [sa] 0.6: the `multiplayer` calls
 #include "game/sa_net_crowd.h" // kOwnEvents
+#include "game/sa_net_fight.h" // [sa] 0.7: multiplayer.fight
 #include "game/sa_net_watch.h" // [sa] 0.7: multiplayer.ghost, multiplayer.watch
 #include "util/bytes.h"
 #include "util/crc32.h"
@@ -65,6 +67,7 @@ extern "C"
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -127,9 +130,15 @@ namespace gtasa::lua
             std::string sig; // .lua files (paths, sizes, times) at load: hot reload when it changes
             int steps = 0;   // resumes this frame
             uint64_t natives = 0, errors = 0;
-            std::vector<std::pair<char, int32_t>> tracked; // entities it created (released at unload; 0.7: 'b' blips, 'p' checkpoints are taken away)
+            std::vector<std::pair<char, int32_t>> tracked; // entities it created (released at unload; 0.7: 'b' blips, 'p' checkpoints are taken away, 'h' the player's own car comes back)
             modkeymap::Cache keymap; // [sa] the player's key changes for this mod (sa_modkeymap.h)
-            bool builtin = false, close = false; // the game's own races (sa_lua_builtin.h), not a mod of the player / it is done: unload it
+            bool fights = false; // the races with the fights in them (scripts/fight.lua)
+            bool builtin = false, close = false; // the game's own races or modes, not a mod of the player / it is done: unload it
+            std::unique_ptr<const Mode> mode; // 0.8: a multiplayer mode (sa_lua_modes.h): one of the game's, or a mod with players= in its mod.ini
+            // a mode that was loaded because somebody asks for it: what it has to hear waits until its main code has run
+            bool fresh = false, askedFor = false; // askedFor: its menu
+            uint32_t born = 0;
+            std::vector<net::News> early;
         };
 
         std::vector<std::shared_ptr<Mod>> g_mods; // game thread only
@@ -139,9 +148,27 @@ namespace gtasa::lua
         std::atomic<uint64_t> g_stateRev{0};
         uint32_t g_frame = 0;
         bool g_started = false;
-        std::atomic<bool> g_racesHere{false}, g_raceMenu{false}; // the races run / their menu was asked for (the Multiplayer page)
+        std::atomic<bool> g_racesHere{false}, g_raceMenu{false}, g_fightsHere{false}, g_fightMenu{false}; // the races run / their menu was asked for (the Multiplayer page)
         fs::path g_racesDir; // the built-in races keep their tracks, best times and settings here
         constexpr const char *kRaces = "multiplayer-race";
+        // 0.8: the modes. A built-in one is loaded when somebody asks for it: here on the Multiplayer page, or another player with an invitation
+        std::atomic<int64_t> g_modeAsked{INT64_MIN}; // the id of the one whose menu was asked for
+        std::mutex g_modesMutex;
+        std::vector<ModeRow> g_modeRows; // modes(), guarded by g_modesMutex
+        std::string g_gameOf;            // the mod whose game goes on (multiplayer.begin): one at a time
+        std::string g_coloured;          // the mod that gave the players other colours (multiplayer.setColour)
+        int32_t g_ownCar = 0;            // the car this player drove last, as the races noticed it: for a mode that was not loaded yet
+        void releaseShared(const std::string &mod) // it ended: the others may have what it held
+        {
+            net::watch::letGo(mod);
+            if (g_gameOf == mod)
+                g_gameOf.clear();
+            if (g_coloured != mod)
+                return;
+            g_coloured.clear();
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                net::setNameColour(p, -1);
+        }
 
         std::mutex g_logMutex;
         std::unordered_map<std::string, std::deque<std::string>> g_logs; // mod -> last lines
@@ -260,6 +287,13 @@ namespace gtasa::lua
         {
             if (!m.builtin)
                 return readFile(m.dir / "scripts" / fs::u8path(name), out);
+            if (m.mode)
+            {
+                for (auto &[file, text] : filesOf(m.name))
+                    if (file == name)
+                        return out = std::move(text), true;
+                return false;
+            }
             for (const BuiltinFile *f = kRaceFiles; f->name; ++f)
                 if (name == f->name)
                     return out = f->text, true;
@@ -287,6 +321,13 @@ namespace gtasa::lua
             for (const std::string &s : parts)
                 sig += s + ";";
             return sig;
+        }
+
+        // a copy of examples/mods/multiplayer-race, whatever its folder is called
+        bool isRaces(const std::string &name, const fs::path &dir)
+        {
+            std::error_code ec;
+            return lower(name) == kRaces || (fs::is_regular_file(dir / "scripts" / "race.lua", ec) && fs::is_regular_file(dir / "scripts" / "tracks.lua", ec));
         }
 
         void resume(Mod &m, Co &c);
@@ -623,7 +664,7 @@ namespace gtasa::lua
         }
 
         // game._hud(kind, x, y, w, h, size, round, rgba, flags, text): one thing on the HUD this frame (kind 0 text, 1 rect, 2 a button's place: text = its name;
-        // flags: align | anchor << 2 | shadow << 4). Units: the 640 x 448 space (sa_lua_hud_model.h).
+        // flags: align | anchor << 2 | shadow << 4 | whole << 5: the whole picture, wherever it is). Units: the 640 x 448 space (sa_lua_hud_model.h).
         int l_hud(lua_State *L)
         {
             using namespace luahud;
@@ -636,7 +677,7 @@ namespace gtasa::lua
             const lua_Integer rgba = luaL_checkinteger(L, 8), flags = luaL_checkinteger(L, 9);
             it.r = static_cast<uint8_t>(rgba >> 24), it.g = static_cast<uint8_t>(rgba >> 16), it.b = static_cast<uint8_t>(rgba >> 8), it.a = static_cast<uint8_t>(rgba);
             it.align = static_cast<uint8_t>(std::min<lua_Integer>(2, flags & 3)), it.anchor = static_cast<uint8_t>(std::min<lua_Integer>(2, (flags >> 2) & 3));
-            it.shadow = (flags >> 4) & 1;
+            it.shadow = (flags >> 4) & 1, it.whole = (flags >> 5) & 1;
             if (it.kind == Item::Text || it.kind == Item::Tap || it.kind == Item::Title)
             {
                 size_t len;
@@ -888,8 +929,13 @@ namespace gtasa::lua
                 return 1;
             lua_pop(L, 1);
             std::string text;
-            if (!readScript(*m, name + ".lua", text))
-                return luaL_error(L, "require: scripts/%s.lua not found", name.c_str());
+            if (!readScript(*m, name + ".lua", text)) // "lib/...": the game's own for multiplayer modes (modes/lib), unless the mod has that file
+            {
+                const char *lib = libFile(name + ".lua");
+                if (!lib)
+                    return luaL_error(L, "require: scripts/%s.lua not found", name.c_str());
+                text = lib;
+            }
             if (luaL_loadbufferx(L, text.data(), text.size(), ("@" + m->name + "/scripts/" + name + ".lua").c_str(), "t") != LUA_OK)
                 return lua_error(L);
             lua_call(L, 0, 1);
@@ -1020,6 +1066,7 @@ namespace gtasa::lua
             auto num = [&](const char *key, double x) { lua_pushnumber(L, x), lua_setfield(L, -2, key); };
             auto whole = [&](const char *key, lua_Integer x) { lua_pushinteger(L, x), lua_setfield(L, -2, key); };
             auto flag = [&](const char *key, bool x) { lua_pushboolean(L, x), lua_setfield(L, -2, key); };
+            whole("colour", net::playerColour(static_cast<int>(n) - 1));
             whole("id", n), flag("me", v.self), flag("host", n == 1);
             lua_pushstring(L, v.name.c_str()), lua_setfield(L, -2, "name");
             if (v.ped)
@@ -1099,18 +1146,87 @@ namespace gtasa::lua
                 return lua_pushnil(L), lua_pushstring(L, "that player cannot be watched"), 2;
             return net::watch::look(modOf(L)->name, static_cast<int>(n) - 1), lua_pushboolean(L, true), 1;
         }
+        int pushNumber(lua_State *L, int player) { return player < -1 ? lua_pushnil(L) : lua_pushinteger(L, player + 1), 1; } // -1: 0, less: nil
         // game._mpWatching(): the player watched, 0 on the way back, nil: nobody
-        int l_mpWatching(lua_State *L)
-        {
-            const int p = net::watch::watched();
-            return p < -1 ? lua_pushnil(L) : lua_pushinteger(L, p + 1), 1;
-        }
+        int l_mpWatching(lua_State *L) { return pushNumber(L, net::watch::watched()); }
 
         // game._mpGetOut(): whether the button that gets in and out of cars is held, also while a ghost's game does not get it; its name on the keyboard
         int l_mpGetOut(lua_State *L)
         {
             lua_pushboolean(L, net::watch::getOutDown());
             return lua_pushstring(L, glyphs::name(glyphs::Button::Triangle, glyphs::Device::Keyboard).c_str()), 2;
+        }
+
+        // game._mpFight(mask or nil [, protected]): 0.7: a fight with the players of these bits (sa_net_fight.h), or its end. true, or nil and why
+        int l_mpFight(lua_State *L)
+        {
+            if (lua_isnoneornil(L, 1))
+                return net::fight::end(), lua_pushboolean(L, true), 1;
+            const lua_Integer with = luaL_checkinteger(L, 1);
+            if (!net::fight::fighting() && !net::connected())
+                return lua_pushnil(L), lua_pushstring(L, "not connected"), 2;
+            if (!net::fight::fightWith(modOf(L)->name, static_cast<uint8_t>(with & 0xFF), static_cast<uint8_t>(luaL_optinteger(L, 2, 0) & 0xFF)))
+                return lua_pushnil(L), lua_pushstring(L, "the player is not in the world"), 2;
+            return lua_pushboolean(L, true), 1;
+        }
+        int l_mpFighting(lua_State *L) { return lua_pushboolean(L, net::fight::fighting()), 1; }
+        // game._mpFallen(): nil, or who did it, 0: nobody known
+        int l_mpFallen(lua_State *L) { return pushNumber(L, net::fight::fallen()); }
+        int l_mpProtected(lua_State *L) { return lua_pushnumber(L, net::fight::guardLeft()), 1; }
+        int l_mpRevive(lua_State *L) { return net::fight::revive(luaL_optnumber(L, 1, 0)), 0; }
+
+        // 0.8: one game of several players at a time. game._mpBegin(): true, or nil and whose goes on; _mpDone(); _mpCurrent()
+        int l_mpBegin(lua_State *L)
+        {
+            if (g_gameOf.empty())
+                g_gameOf = modOf(L)->name;
+            if (g_gameOf == modOf(L)->name)
+                return lua_pushboolean(L, true), 1;
+            return lua_pushnil(L), lua_pushstring(L, g_gameOf.c_str()), 2;
+        }
+        int l_mpDone(lua_State *L)
+        {
+            if (g_gameOf == modOf(L)->name)
+                g_gameOf.clear();
+            return 0;
+        }
+        int l_mpCurrent(lua_State *L) { return g_gameOf.empty() ? lua_pushnil(L) : (void)lua_pushstring(L, g_gameOf.c_str()), 1; }
+        // game._mpColour(player, 0xRRGGBB or -1)
+        int l_mpColour(lua_State *L)
+        {
+            g_coloured = modOf(L)->name;
+            return net::setNameColour(static_cast<int>(luaL_checkinteger(L, 1)) - 1, static_cast<int32_t>(luaL_checkinteger(L, 2))), 0;
+        }
+        // game._mpKey("menu" | "yes" | "no"): the key the player chose for the races
+        int l_mpKey(lua_State *L)
+        {
+            static const std::map<std::string, std::string> keys = {{"menu", "R"}, {"yes", "Y"}, {"no", "N"}}; // as in examples/mods/multiplayer-race/mod.ini
+            const auto k = keys.find(luaL_checkstring(L, 1));
+            if (k == keys.end())
+                return luaL_error(L, "multiplayer.key: menu, yes or no");
+            for (const auto &m : g_mods)
+                if (mset::Def d; isRaces(m->name, m->dir) && mset::host::def(m->name, k->first, d))
+                    return lua_pushstring(L, mset::host::valueOf(m->name, k->first).c_str()), 1;
+            return lua_pushstring(L, k->second.c_str()), 1;
+        }
+        // game._ownCar(): the car the player drove last, nil: none; game._ownCar(handle or nil): it is this one
+        int l_ownCar(lua_State *L)
+        {
+            if (lua_gettop(L) > 0)
+                return g_ownCar = static_cast<int32_t>(luaL_optinteger(L, 1, 0)), 0;
+            return g_ownCar ? lua_pushinteger(L, g_ownCar) : lua_pushnil(L), 1;
+        }
+        // game._sign(x, y, z, text, rgba, flag): hud.mark
+        int l_sign(lua_State *L)
+        {
+            luahud::Item it;
+            it.kind = luahud::Item::Mark;
+            it.x = static_cast<float>(luaL_checknumber(L, 1)), it.y = static_cast<float>(luaL_checknumber(L, 2)), it.w = static_cast<float>(luaL_checknumber(L, 3));
+            it.text = luaL_checkstring(L, 4);
+            const lua_Integer rgba = luaL_checkinteger(L, 5);
+            it.r = static_cast<uint8_t>(rgba >> 24), it.g = static_cast<uint8_t>(rgba >> 16), it.b = static_cast<uint8_t>(rgba >> 8), it.a = static_cast<uint8_t>(rgba);
+            it.round = luaL_checkinteger(L, 6) ? 1.0f : 0.0f;
+            return lua_pushboolean(L, luahud::scriptHudModel().submit(modOf(L)->name, g_frame, std::move(it))), 1;
         }
 
         // mod.close(): the built-in script is done (the connection ended and no race goes on)
@@ -1152,12 +1268,14 @@ namespace gtasa::lua
             setFns(L, "fs", {{"read", l_fsread}, {"write", l_fswrite}, {"exists", l_fsexists}, {"list", l_fslist}});
             setFns(L, "game", {{"native", l_native}, {"frame", l_frame}, {"ms", l_ms}, {"_toast", l_toast}, {"_keydown", l_keydown}, {"_noteKey", l_noteKey}, {"_padDown", l_padDown}, {"language", l_language}, {"_tr", l_tr}, {"_hud", l_hud}, {"_map", l_map}, {"_say", l_say}, {"_weather", l_weather},
                           {"_vehColours", l_vehColours}, {"_lock", l_lock}, {"_track", l_track}, {"_setReg", l_setReg}, {"_setGet", l_setGet}, {"_setSet", l_setSet},
-                          {"_mpId", l_mpId}, {"_mpPlayer", l_mpPlayer}, {"_mpEventId", l_mpEventId}, {"_mpSend", l_mpSend}, {"_mpGhost", l_mpSwitch<&net::watch::ghost>}, {"_mpStreets", l_mpSwitch<&net::watch::streets>}, {"_mpWatch", l_mpWatch}, {"_mpWatching", l_mpWatching}, {"_mpGetOut", l_mpGetOut}, {"_mission", l_mission}, {"_padDevice", l_padDevice}, {"_padChord", l_padChord}, {"_finger", l_finger}, {"_covered", l_covered}, {"_padLabel", l_padLabel}});
+                          {"_mpId", l_mpId}, {"_mpPlayer", l_mpPlayer}, {"_mpEventId", l_mpEventId}, {"_mpSend", l_mpSend}, {"_mpGhost", l_mpSwitch<&net::watch::ghost>}, {"_mpStreets", l_mpSwitch<&net::watch::streets>}, {"_mpWatch", l_mpWatch}, {"_mpWatching", l_mpWatching}, {"_mpGetOut", l_mpGetOut}, {"_mpFight", l_mpFight}, {"_mpFighting", l_mpFighting}, {"_mpFallen", l_mpFallen}, {"_mpRevive", l_mpRevive}, {"_mpProtected", l_mpProtected},
+                          {"_mpBegin", l_mpBegin}, {"_mpDone", l_mpDone}, {"_mpCurrent", l_mpCurrent}, {"_mpColour", l_mpColour}, {"_mpKey", l_mpKey}, {"_ownCar", l_ownCar}, {"_sign", l_sign},
+                          {"_mission", l_mission}, {"_padDevice", l_padDevice}, {"_padChord", l_padChord}, {"_finger", l_finger}, {"_covered", l_covered}, {"_padLabel", l_padLabel}});
             setFns(L, "map", {{"marker", l_marker}, {"road", l_road}, {"route", l_route}});
             lua_getglobal(L, "game");
             lua_pushlightuserdata(L, &g_frame); // any unique pointer: game.OUT marks an output operand
             lua_setfield(L, -2, "OUT");
-            lua_pushstring(L, "0.7");
+            lua_pushstring(L, "0.8");
             lua_setfield(L, -2, "api");
             lua_pop(L, 1);
             lua_newtable(L);
@@ -1165,6 +1283,13 @@ namespace gtasa::lua
             lua_setfield(L, -2, "name");
             if (m.builtin) // mod.close: only the built-in script has it
                 lua_pushcfunction(L, l_close), lua_setfield(L, -2, "close");
+            if (m.mode)
+            {
+                lua_newtable(L);
+                for (const auto &[key, value] : {std::pair<const char *, int32_t>{"id", m.mode->id}, {"sum", m.mode->sum}, {"min", m.mode->least}, {"max", m.mode->most}})
+                    lua_pushinteger(L, value), lua_setfield(L, -2, key);
+                lua_setfield(L, -2, "mode");
+            }
             lua_setglobal(L, "mod");
             m.running = true;
             m.runStart = Clock::now();
@@ -1186,7 +1311,7 @@ namespace gtasa::lua
             m.stopped = true;
             m.why = why;
             luahud::scriptHudModel().drop(m.name);
-            net::watch::letGo(m.name);
+            releaseShared(m.name);
             if (m.controlLocked)
                 script::call(0x01B4, {script::Arg::integer(0), script::Arg::integer(1)}, [](const script::Result &) {}); // SET_PLAYER_CONTROL on
             m.controlLocked = false;
@@ -1332,6 +1457,23 @@ namespace gtasa::lua
         }
 
         // ---- lifecycle ----
+        void bringCar(int32_t car)
+        {
+            using script::Arg;
+            const auto done = [](const script::Result &) {};
+            script::call(0x01F5, {Arg::integer(0), Arg::out()}, [car, done](const script::Result &me) { // GET_PLAYER_CHAR
+                if (!me.ok || me.out.empty())
+                    return;
+                script::call(0x04C4, {Arg::integer(me.out[0].asInt()), Arg::real(4.0f), Arg::real(0.0f), Arg::real(0.5f), Arg::out(), Arg::out(), Arg::out()}, [car, done](const script::Result &at) { // GET_OFFSET_FROM_CHAR_IN_WORLD_COORDS
+                    if (!at.ok || at.out.size() < 3)
+                        return;
+                    script::call(0x00AB, {Arg::integer(car), Arg::real(at.out[0].asFloat()), Arg::real(at.out[1].asFloat()), Arg::real(at.out[2].asFloat())}, done); // SET_CAR_COORDINATES
+                    script::call(0x0519, {Arg::integer(car), Arg::integer(0)}, done); // FREEZE_CAR_POSITION
+                    script::call(0x0338, {Arg::integer(car), Arg::integer(1)}, done); // SET_CAR_VISIBLE
+                    script::call(0x01C3, {Arg::integer(car)}, done); // MARK_CAR_AS_NO_LONGER_NEEDED
+                });
+            });
+        }
         void unload(const std::shared_ptr<Mod> &m)
         {
             if (m->L)
@@ -1354,6 +1496,11 @@ namespace gtasa::lua
             // entities it created are handed back to the game (not deleted): stale handles are refused by the bridge
             for (const auto &[kind, h] : m->tracked)
             {
+                if (kind == 'h') // the player's own car, put away for a race (examples/mods/multiplayer-race/scripts/stage.lua): down to the player
+                {
+                    bringCar(h);
+                    continue;
+                }
                 const auto *cmd = commandByName(kind == 'v' ? "MARK_CAR_AS_NO_LONGER_NEEDED" : kind == 'b' ? "REMOVE_BLIP" : kind == 'p' ? "DELETE_CHECKPOINT" : "MARK_CHAR_AS_NO_LONGER_NEEDED");
                 if (cmd)
                     script::call(cmd->id, {script::Arg::integer(h)}, [](const script::Result &) {});
@@ -1364,15 +1511,32 @@ namespace gtasa::lua
             m->controlLocked = false;
             m->stopped = true;
             luahud::scriptHudModel().drop(m->name);
-            net::watch::letGo(m->name);
+            releaseShared(m->name);
         }
 
-        std::shared_ptr<Mod> load(const std::string &name, const fs::path &dir, bool builtin = false)
+        // what a mod's own folder says about a mode, nullptr: it is none
+        std::unique_ptr<const Mode> modeIn(const std::string &name, const fs::path &dir)
+        {
+            std::string ini;
+            if (!readFile(dir / "mod.ini", ini) || ini.find("players") == std::string::npos)
+                return nullptr;
+            Files scripts;
+            std::error_code ec;
+            for (fs::recursive_directory_iterator it(dir / "scripts", ec), end; !ec && it != end; it.increment(ec))
+                if (std::string text; it->is_regular_file(ec) && it->path().extension() == ".lua" && readFile(it->path(), text))
+                    scripts.emplace_back(sa_util::u8Generic(it->path().lexically_relative(dir / "scripts")), std::move(text));
+            auto m = std::make_unique<Mode>();
+            return readMode(name, ini, scripts, *m) ? std::move(m) : nullptr;
+        }
+
+        std::shared_ptr<Mod> load(const std::string &name, const fs::path &dir, bool builtin = false, const Mode *mode = nullptr)
         {
             auto m = std::make_shared<Mod>();
             m->name = name;
             m->dir = dir;
             m->builtin = builtin;
+            m->born = g_frame;
+            m->mode = mode ? std::make_unique<const Mode>(*mode) : builtin ? nullptr : modeIn(name, dir);
             m->sig = builtin ? std::string() : signature(dir);
             for (const std::string &line : [&] {
                      std::vector<std::string> v;
@@ -1393,6 +1557,8 @@ namespace gtasa::lua
                 m->why = "no scripts/main.lua";
                 return m;
             }
+            if (std::string own; readScript(*m, "fight.lua", own))
+                m->fights = true;
             if (!openState(*m, why))
             {
                 stopMod(*m, why);
@@ -1427,18 +1593,11 @@ namespace gtasa::lua
             return out;
         }
 
-        // a copy of examples/mods/multiplayer-race, whatever its folder is called
-        bool isRaces(const std::string &name, const fs::path &dir)
-        {
-            std::error_code ec;
-            return lower(name) == kRaces || (fs::is_regular_file(dir / "scripts" / "race.lua", ec) && fs::is_regular_file(dir / "scripts" / "tracks.lua", ec));
-        }
-
         // The races start with the connection and end with it, or a little later when somebody drives on alone (mod.close). Every frame: one
         // question while nothing is connected, no Lua state, no file.
         void tickRaces()
         {
-            const auto it = std::find_if(g_mods.begin(), g_mods.end(), [](const auto &m) { return m->builtin; });
+            const auto it = std::find_if(g_mods.begin(), g_mods.end(), [](const auto &m) { return m->builtin && !m->mode; });
             const bool connected = net::connected();
             if (it != g_mods.end())
             {
@@ -1455,6 +1614,89 @@ namespace gtasa::lua
             looked = true;
             if (std::none_of(g_mods.begin(), g_mods.end(), [](const auto &m) { return isRaces(m->name, m->dir); }))
                 g_mods.push_back(load(kRaces, g_racesDir, true));
+        }
+
+        // ---- the modes that are part of the game (modes/) ----
+        // The mod that is this mode: the player's, or the built-in one, which is loaded for it. nullptr: this game does not have it (or it has stopped)
+        Mod *modeFor(int32_t id)
+        {
+            for (const auto &m : g_mods)
+                if (m->mode && m->mode->id == id && (!m->builtin || !m->stopped))
+                    return m->stopped ? nullptr : m.get();
+            for (const Mode &mode : builtinModes())
+                if (mode.id == id)
+                {
+                    g_mods.erase(std::remove_if(g_mods.begin(), g_mods.end(), [&](const auto &m) { return m->builtin && m->mode && m->mode->id == id; }), g_mods.end()); // it had stopped
+                    g_mods.push_back(load(mode.folder, g_racesDir.parent_path() / "modes" / fs::u8path(mode.folder), true, &mode));
+                    g_mods.back()->fresh = true;
+                    return g_mods.back()->stopped ? nullptr : g_mods.back().get();
+                }
+            return nullptr;
+        }
+        // The names of all modes for the Multiplayer page, in the language of the menus
+        void listModes()
+        {
+            std::string code = ui::gametext::codeNow();
+            std::replace(code.begin(), code.end(), '-', '_');
+            std::vector<ModeRow> rows;
+            const auto add = [&](const Mode &m, const std::string &words) { rows.push_back({m.id, inWords(words, m.name), inWords(words, m.about), m.author, m.least, m.most}); };
+            for (const Mode &m : builtinModes())
+            {
+                if (std::any_of(g_mods.begin(), g_mods.end(), [&](const auto &p) { return !p->builtin && p->mode && p->mode->id == m.id; }))
+                    continue; // the player's own copy stands for it
+                std::string words;
+                for (auto &[name, text] : filesOf(m.folder))
+                    if (name == "words_" + code + ".lua")
+                        words = std::move(text);
+                add(m, words);
+            }
+            for (const auto &p : g_mods)
+                if (!p->builtin && p->mode && !p->stopped)
+                {
+                    std::string words;
+                    (void)readFile(p->dir / "scripts" / ("words_" + code + ".lua"), words);
+                    add(*p->mode, words);
+                }
+            std::lock_guard<std::mutex> lock(g_modesMutex);
+            g_modeRows = std::move(rows);
+        }
+        // Once a frame. Nothing is loaded and nothing is done while nobody asks for a mode: one question to the news and one to the page.
+        void tickModes(const std::vector<net::News> &news)
+        {
+            const bool connected = net::connected();
+            for (auto it = g_mods.begin(); it != g_mods.end();)
+                if ((*it)->builtin && (*it)->mode && ((*it)->close || (!connected && (*it)->stopped)))
+                    unload(*it), it = g_mods.erase(it);
+                else
+                    ++it;
+            static bool was = false;
+            if (connected && (!was || g_frame % 120 == 0))
+                listModes();
+            if (was && !connected)
+                g_ownCar = 0;
+            was = connected;
+            const int64_t asked = g_modeAsked.exchange(INT64_MIN);
+            if (connected && asked != INT64_MIN)
+                if (Mod *m = modeFor(static_cast<int32_t>(asked)))
+                    m->askedFor = true;
+            // an invitation ("call" in modes/lib/round.lua: the mode's id first, the kind fifth) wakes the mode it is for
+            static const uint32_t call = [] {
+                const std::string text = "modes:call";
+                const uint32_t id = sa_util::crc32(reinterpret_cast<const uint8_t *>(text.data()), text.size());
+                return id < net::crowd::kOwnEvents ? id + net::crowd::kOwnEvents : id;
+            }();
+            for (const net::News &n : news)
+                if (n.kind == net::News::Event && n.event.id == call && n.event.count >= 5 && (n.event.whole & 1) && connected && !modeFor(static_cast<int32_t>(n.event.value[0])))
+                {
+                    static uint64_t told = 0;
+                    if (n.event.value[4] != 0 || (told && nowMs() - told < 20000)) // only an invitation to a new game, and not again and again
+                        continue;
+                    told = nowMs();
+                    std::string text = ui::gametext::trs(TR_NOOP("{0} starts a game that is not in your version. Update to join in."));
+                    if (const size_t at = text.find("{0}"); at != std::string::npos)
+                        text.replace(at, 3, net::playerView(n.event.from).name);
+                    trainer::showToast(text, 6.0f);
+                }
         }
 
         void reloadAll(const std::string &only, std::string *report)
@@ -1476,8 +1718,8 @@ namespace gtasa::lua
                 if (report)
                     *report += " " + name;
             }
-            for (auto &p : g_mods) // the built-in races go on, unless the player has the example folder: then that one runs
-                if (p->builtin && p->L && std::none_of(want.begin(), want.end(), [](const auto &w) { return isRaces(w.first, w.second); }))
+            for (auto &p : g_mods) // the built-in races and modes go on, unless the player has the same folder: then that one runs
+                if (p->builtin && p->L && std::none_of(want.begin(), want.end(), [&](const auto &w) { return p->mode ? modeId(w.first) == p->mode->id : isRaces(w.first, w.second); }))
                     next.push_back(p);
             for (auto &p : g_mods)
                 if (std::none_of(next.begin(), next.end(), [&](const auto &q) { return q == p; }) && p->L)
@@ -1648,8 +1890,10 @@ namespace gtasa::lua
                 }
             }
 
+            const std::vector<net::News> news = net::takeNews();
+            tickModes(news);
             if (g_mods.empty())
-                return (void)net::takeNews(); // nobody listens
+                return; // nobody listens
             // key presses (edges since the last frame)
             std::vector<int> pressed, released; // [sa] 0.3: released = the "key_up" event
             const auto &codes = keyCodes();
@@ -1667,20 +1911,31 @@ namespace gtasa::lua
 
             const bool remap = modkeymap::anyChange(); // [sa] a rule or a press exists: each mod's key events are translated below
             const std::vector<mset::host::Change> setChanges = mset::host::takeChanges(); // from the Settings page and settings.set
-            const std::vector<net::News> news = net::takeNews();
             const bool raceMenu = g_raceMenu.exchange(false);
-            bool races = false;
+            const bool fightMenu = g_fightMenu.exchange(false);
+            bool races = false, fights = false;
             for (auto &m : g_mods)
             {
                 if (m->stopped || !m->L)
                     continue;
-                for (const net::News &n : news)
-                    dispatchNews(*m, n);
+                if (m->fresh) // its main code runs in its first frame, below
+                    m->early.insert(m->early.end(), news.begin(), news.end());
+                if (const bool first = m->fresh && g_frame > m->born; first || !m->fresh)
+                {
+                    m->fresh = false;
+                    for (const net::News &n : first ? std::exchange(m->early, {}) : news)
+                        dispatchNews(*m, n);
+                    if (std::exchange(m->askedFor, false))
+                        dispatch(*m, "mode_menu", nullptr);
+                }
                 if (net::connected() && isRaces(m->name, m->dir))
                 {
                     races = true;
                     if (raceMenu)
                         dispatch(*m, "race_menu", nullptr);
+                    fights = fights || m->fights;
+                    if (fightMenu && m->fights)
+                        dispatch(*m, "fight_menu", nullptr);
                 }
                 for (const mset::host::Change &c : setChanges)
                     if (c.mod == m->name)
@@ -1725,7 +1980,7 @@ namespace gtasa::lua
                         ++it;
                 }
             }
-            g_racesHere = races;
+            g_racesHere = races, g_fightsHere = fights;
         }
 
         using modscript::once; // answer once, from the game thread or the timer (sa_modscript.h)
@@ -1738,6 +1993,14 @@ namespace gtasa::lua
     }
     bool racesHere() { return g_racesHere.load(std::memory_order_relaxed); }
     void openRaceMenu() { g_raceMenu = true; }
+    bool fightsHere() { return g_fightsHere.load(std::memory_order_relaxed); }
+    void openFightMenu() { g_fightMenu = true; }
+    std::vector<ModeRow> modes()
+    {
+        std::lock_guard<std::mutex> lock(g_modesMutex);
+        return g_modeRows;
+    }
+    void openModeMenu(int32_t id) { g_modeAsked = id; }
     void setRacesFolder(const fs::path &dir) { g_racesDir = dir; }
     int runningCount() { return g_runningCount.load(std::memory_order_relaxed); }
     std::vector<ModState> modStates()

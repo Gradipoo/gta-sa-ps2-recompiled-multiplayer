@@ -292,8 +292,10 @@ namespace screens
     float drawMediaBody(App &app, Rect r); // the Media page (media_page.cpp)
     // buttons of the given widths laid in rows that wrap at w (media_page.cpp); returns the height, `out` gets each rectangle
     float flowRects(const std::vector<float> &widths, float x, float y, float w, float lineH, std::vector<Rect> *out);
-    // the Multiplayer panel (multiplayer.cpp): its content, what it reads when it opens, its --screen states
-    float drawMultiplayerBody(App &app, Rect r);
+    // the Multiplayer panel (multiplayer.cpp): its content in the room down to view's bottom (it scrolls by itself, over a footer with the
+    // page's button), what it reads when it opens, Escape (true: one step back inside it), its --screen states
+    void drawMultiplayerBody(App &app, Rect r, Rect view);
+    bool multiplayerBack();
     void multiplayerOpened(App &app);
     void multiplayerDemo(App &app, const std::string &which);
     float drawOfflineBody(App &app, Rect r); // the Manual setup page (offline_page.cpp)

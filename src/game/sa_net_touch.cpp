@@ -2,6 +2,7 @@
 #include "game/sa_net_touch.h"
 
 #include "game/sa_net_crowd.h"
+#include "net/things.h"
 
 #include <algorithm>
 #include <cmath>
@@ -155,8 +156,9 @@ namespace gtasa::net::touch
     {
         if (e.count != 13 || e.whole != 1)
             return false;
-        std::memcpy(&out, &e.value[1], sizeof out); // the decoder let only finite numbers through
-        return true;
+        float v[12];
+        std::memcpy(v, &e.value[1], sizeof v), std::memcpy(&out, v, sizeof out);
+        return sa_net::things::fairPush(v, 12);
     }
     void noteGhost(uint32_t car, double now)
     {

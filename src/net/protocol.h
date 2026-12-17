@@ -7,8 +7,8 @@
 //   header (12 bytes)   u32 magic "SAnt" | u16 kProtocol | u8 type | u8 0 | u32 token (0 until the host gave one)
 //
 //   type          from    bytes after the header
-//   1 Hello       guest   u32 nonce, u32 gameVersion, u64 cookie (0 in the first one), proof[16], zeros up to kHelloBytes
-//   2 Challenge   host    u32 nonce, u64 cookie, salt[16]
+//   1 Hello       guest   u32 nonce, u32 gameVersion, u64 cookie (0 in the first one), proof[16], who[32] (the player's key and name, encrypted), zeros up to kHelloBytes
+//   2 Challenge   host    u32 nonce, u64 cookie, salt[16], u64 hostId (encrypted)
 //   3 Welcome     host    u32 nonce, u32 token, u8 playerId, u8 maxPlayers, u16 0, u64 hostNonce, proof[16]
 //   4 Refuse      host    u32 nonce, u8 reason, 3 x u8 0
 //   5 Ping        both    u32 time (ms, the sender's clock), u8 players (host: bit n = player n is here), 3 x u8 0, 8 x name[16]
@@ -37,6 +37,9 @@
 //   header | u64 counter | the encrypted bytes after the header | tag[16]
 // A changed, forged or repeated datagram is dropped. Without a code the key is made from an empty one: still encrypted, but anyone can join.
 //
+// Who is it: the host knows a player again by a key, not by the name, which anybody can type (blocking, "ask me first"). Every install has a
+// secret of its own; the key is made from it and the host's id, so two hosts cannot compare their guests, and only the host can read it.
+//
 // Changing anything here: raise kProtocol. Two different protocol numbers never play together.
 #pragma once
 
@@ -54,12 +57,13 @@
 namespace sa_net
 {
     constexpr uint32_t kMagic = 0x746E4153u; // "SAnt"
-    constexpr uint16_t kProtocol = 8;
+    constexpr uint16_t kProtocol = 9;
     constexpr int kMaxPlayers = 8;   // player 0 is the host. A Ping has one bit for each in a byte; more need a wider mask
     constexpr int kUsualPlayers = 4; // when the host has not chosen: each one more costs the host's line and everybody's device (docs/MULTIPLAYER.md)
-    constexpr size_t kHeaderBytes = 12, kHelloBytes = 64, kStateBytes = kHeaderBytes + 67;
+    constexpr size_t kHeaderBytes = 12, kHelloBytes = 80, kOldHelloBytes = 64, kStateBytes = kHeaderBytes + 68;
     constexpr size_t kNameBytes = 16;
     constexpr int kMaxEventValues = 16;
+    constexpr uint32_t kEventVote = 255; // a vote to kick (net/vote.h): the session's own, the game never sees it
     constexpr uint32_t kAnyOrderBelow = 256; // events with a lower number are the game's own: they do not wait for a lost one before them
     constexpr uint8_t kToAll = 255;
     constexpr uint16_t kDefaultPort = 7777; // the host takes the first free one of kPorts from here; a Look asks all of them
@@ -68,7 +72,7 @@ namespace sa_net
 
     enum class Type : uint8_t { Hello = 1, Challenge, Welcome, Refuse, Ping, Pong, State, Leave, Look, Here, Event, EventAck, Crowd };
     inline bool sealed(Type t) { return (t >= Type::Ping && t <= Type::Leave) || (t >= Type::Event && t <= Type::Crowd); }
-    enum class Reason : uint8_t { None = 0, Full, OtherProtocol, OtherGame, Bye, Timeout, WrongCode, Count };
+    enum class Reason : uint8_t { None = 0, Full, OtherProtocol, OtherGame, Bye, Timeout, WrongCode, Kicked, Blocked, Locked, Declined, Asking, VotedOut, CodeOver, Count }; // Asking: not a no, the host is being asked; CodeOver: only to who proves that it has a code of this game from before
 
     // what a player does; all of it is the sender's own business: nobody else simulates this player
     struct PlayerState
@@ -82,7 +86,7 @@ namespace sa_net
         uint16_t flags = 0;
         uint8_t area = 0;       // the interior (0: outside); two players see each other only in the same one
         uint8_t weapon = 0;     // the game's weapon type, 0..46 (0: fist)
-        uint8_t health = 0, armour = 0;
+        uint8_t health = 0, armour = 0, fullHealth = 0; // fullHealth: what `health` is when nothing is missing, 0: not known
         uint16_t skin = 0;      // who the player plays: a person's model of the disc (0: CJ)
         float pos[3] = {};      // metres
         float vel[3] = {};      // metres per second
@@ -160,6 +164,8 @@ namespace sa_net
         ModEvent event;                      // Event
         uint8_t salt[16] = {};               // Challenge
         uint8_t proof[16] = {};              // Hello / Welcome
+        uint8_t who[32] = {};                // Hello
+        uint64_t hostId = 0;                 // Challenge
         uint64_t hostNonce = 0;              // Welcome
         bool code = false;                   // Here
         Clock clock;                         // Ping
@@ -180,7 +186,7 @@ namespace sa_net
         switch (t)
         {
         case Type::Hello: return kHelloBytes;
-        case Type::Challenge: return kHeaderBytes + 28;
+        case Type::Challenge: return kHeaderBytes + 36;
         case Type::Welcome: return kHeaderBytes + 36;
         case Type::Refuse: return kHeaderBytes + 8;
         case Type::Ping: return kHeaderBytes + 8 + kMaxPlayers * kNameBytes + 8;
@@ -307,7 +313,7 @@ namespace sa_net
             for (int i = 0; i < 4; ++i)
                 q[i] = static_cast<float>(static_cast<int16_t>(sa_util::le16(p + 2 * i))) / 32767.0f;
         }
-        // the 67 bytes of a State after the header
+        // the 68 bytes of a State after the header
         inline void encodeState(std::vector<uint8_t> &o, const PlayerState &s)
         {
             o.push_back(s.id), o.push_back(s.area), o.push_back(s.weapon), o.push_back(s.seat);
@@ -328,7 +334,7 @@ namespace sa_net
             for (float a : s.aim) // 10000 = 1 radian
                 sa_util::putLe16(o, static_cast<uint16_t>(static_cast<int16_t>(std::lround(std::fmax(-3.2f, std::fmin(3.2f, a)) * 10000.0f))));
             sa_util::putLe16(o, s.skin);
-            o.push_back(s.taken);
+            o.push_back(s.taken), o.push_back(s.fullHealth);
         }
         inline void decodeState(const uint8_t *p, PlayerState &s)
         {
@@ -343,7 +349,7 @@ namespace sa_net
             for (int i = 0; i < 2; ++i)
                 s.aim[i] = static_cast<float>(static_cast<int16_t>(sa_util::le16(p + 60 + 2 * i))) / 10000.0f;
             getQuat(p + 52, s.quat);
-            s.skin = sa_util::le16(p + 64), s.taken = p[66];
+            s.skin = sa_util::le16(p + 64), s.taken = p[66], s.fullHealth = p[67];
         }
         // a Crowd after the header: u8 from, u8 count, u16 0, u32 time, then for each: u16 id, u8 flags, u8 0, u16 model, u16 driver,
         // u8 colours[2], u16 health, f32 pos[3], i16 vel[3] (50 = 1 m/s), i16 quat[4]
@@ -431,9 +437,9 @@ namespace sa_net
         {
         case Type::Hello:
             sa_util::putLe32(o, m.nonce), sa_util::putLe32(o, m.gameVersion), sa_util::putLe64(o, m.cookie);
-            o.insert(o.end(), m.proof, m.proof + 16);
+            o.insert(o.end(), m.proof, m.proof + 16), o.insert(o.end(), m.who, m.who + 32);
             break;
-        case Type::Challenge: sa_util::putLe32(o, m.nonce), sa_util::putLe64(o, m.cookie), o.insert(o.end(), m.salt, m.salt + 16); break;
+        case Type::Challenge: sa_util::putLe32(o, m.nonce), sa_util::putLe64(o, m.cookie), o.insert(o.end(), m.salt, m.salt + 16), sa_util::putLe64(o, m.hostId); break;
         case Type::Welcome:
             sa_util::putLe32(o, m.nonce), sa_util::putLe32(o, m.newToken);
             o.push_back(m.playerId), o.push_back(m.maxPlayers), o.push_back(0), o.push_back(0);
@@ -495,8 +501,8 @@ namespace sa_net
         };
         switch (out.type)
         {
-        case Type::Hello: out.nonce = sa_util::le32(b), out.gameVersion = sa_util::le32(b + 4), out.cookie = sa_util::le64(b + 8), std::memcpy(out.proof, b + 16, 16); break;
-        case Type::Challenge: out.nonce = sa_util::le32(b), out.cookie = sa_util::le64(b + 4), std::memcpy(out.salt, b + 12, 16); break;
+        case Type::Hello: out.nonce = sa_util::le32(b), out.gameVersion = sa_util::le32(b + 4), out.cookie = sa_util::le64(b + 8), std::memcpy(out.proof, b + 16, 16), std::memcpy(out.who, b + 32, 32); break;
+        case Type::Challenge: out.nonce = sa_util::le32(b), out.cookie = sa_util::le64(b + 4), std::memcpy(out.salt, b + 12, 16), out.hostId = sa_util::le64(b + 28); break;
         case Type::Welcome:
             out.nonce = sa_util::le32(b), out.newToken = sa_util::le32(b + 4), out.playerId = b[8], out.maxPlayers = b[9];
             out.hostNonce = sa_util::le64(b + 12), std::memcpy(out.proof, b + 20, 16);
