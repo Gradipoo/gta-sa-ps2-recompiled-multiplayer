@@ -34,7 +34,7 @@ namespace gtasa::wingman
     };
     using Packet = std::vector<uint8_t>;
     // every tick: who is where; `out` gets the bodies to send (a joiner: to the host; the host: to every joiner)
-    void netTick(bool online, bool host, int myId, const NetPlayer (&players)[10], std::vector<Packet> &out);
+    void netTick(bool online, bool host, int myId, const NetPlayer (&players)[8], std::vector<Packet> &out);
     // a body of type 14 from player `from` (the host also relays it while its mod is on, see sa_net.cpp)
     void netReceived(int from, const uint8_t *body, size_t n);
 }

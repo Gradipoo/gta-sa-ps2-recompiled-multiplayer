@@ -164,13 +164,16 @@ namespace gtasa::wingman
         };
         std::mutex g_mu;
         Shared g_s;
+        std::atomic<uint32_t> g_rxRaw{0}, g_rxDropped{0}; // diagnostics: every body the net thread handed over, and those dropped at the door
+        uint32_t g_unsafeFrames = 0, g_inboxDropped = 0;    // game thread: frames the mod sat out, and heard messages cleared unread
+        const char *g_unsafeWhy = "-";
 
         template <class T> Packet bytes(const T &v) { return Packet((const uint8_t *)&v, (const uint8_t *)&v + sizeof v); }
     }
 
     bool enabled() { return g_on.load(); }
 
-    void netTick(bool online, bool host, int myId, const NetPlayer (&players)[10], std::vector<Packet> &out)
+    void netTick(bool online, bool host, int myId, const NetPlayer (&players)[8], std::vector<Packet> &out)
     {
         Config local;
         {
@@ -204,8 +207,12 @@ namespace gtasa::wingman
 
     void netReceived(int from, const uint8_t *body, size_t n)
     {
+        g_rxRaw.fetch_add(1);
         if (!g_on.load() || n < 8 || from < 0 || from >= kMaxPlayers)
+        {
+            g_rxDropped.fetch_add(1);
             return;
+        }
         std::lock_guard<std::mutex> lock(g_mu);
         if (from == g_s.myId)
             return;
@@ -1511,6 +1518,11 @@ namespace gtasa::wingman
             }
             if (!on || !safe || !g_snap.online)
             {
+                if (on && g_snap.online)
+                {
+                    ++g_unsafeFrames, g_inboxDropped += (uint32_t)g_inbox.size();
+                    g_unsafeWhy = !trainer::playerReady() ? "player" : trainer::locksGame() ? "menu" : "cutscene";
+                }
                 if (g_wasActive)
                 {
                     // switched off, a cutscene or a pause, the game left: end what this game's CJ is in and let everything go
@@ -1534,7 +1546,12 @@ namespace gtasa::wingman
                 if (const uint32_t me = handleOf(cjEntity()))
                     queueJob(kOpSetHealth, {Arg::integer((int32_t)me), Arg::integer(h)}, me);
             for (const auto &in : g_inbox)
+            {
+                if (in.first.kind == wInvite || in.first.kind == wJoin || in.first.kind == wAsk || in.first.kind == wStart)
+                    std::fprintf(stderr, "[wingman] heard kind=%d combo=%08x wing=%d star=%d (me %d)\n", (int)in.first.kind, in.first.combo, in.first.wingman,
+                                 in.first.star, g_snap.myId);
                 onMsg(in.first, in.second, false);
+            }
             g_inbox.clear();
             // the key (or a test's)
             int key;
@@ -1571,10 +1588,11 @@ namespace gtasa::wingman
             {
                 std::lock_guard<std::mutex> lock(g_mu);
                 out = sa_str::fmt<512>("ok on=%d force=%d online=%d me=%d sent=%u heard=%u invites=%u started=%u results=%u slaps=%u kos=%u heat_asks=%u helps=%u "
-                                       "last_total=%d last_end=%d why=%s anims=%u lines=%u jobs=%zu fans=%zu cfg=%d%d:%d:%d mission=%d",
+                                       "last_total=%d last_end=%d why=%s anims=%u lines=%u jobs=%zu fans=%zu cfg=%d%d:%d:%d mission=%d rx=%u rx_dropped=%u unsafe=%u:%s inbox_dropped=%u",
                                        g_on.load() ? 1 : 0, g_force.load(), g_s.online ? 1 : 0, g_s.myId, g_s.sent, g_s.heard, g_invites, g_started, g_results, g_slaps,
                                        g_kos, g_heatAsks, g_helps, g_lastTotal, g_lastEnding, g_lastWhy, g_anims, g_lines, g_jobs.size(), g_fans.size(), g_cfg.slaps,
-                                       g_cfg.heat, g_cfg.damage, g_cfg.killPct, missionOn() ? 1 : 0);
+                                       g_cfg.heat, g_cfg.damage, g_cfg.killPct, missionOn() ? 1 : 0, g_rxRaw.load(), g_rxDropped.load(), g_unsafeFrames,
+                                       g_unsafeWhy, g_inboxDropped);
             }
             for (const auto &kv : g_combos)
             {

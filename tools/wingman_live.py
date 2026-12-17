@@ -271,6 +271,7 @@ def main():
         time.sleep(2.5)
         games[0].send("press Y 150")
         time.sleep(1.0)
+        summary["steps"]["keys_invite"] = [g.send("wingman") for g in games]  # every game's view, kept even when it fails
         check(any(c.get("phase") == "1" for c in combos(games[1].send("wingman"))), "keys: Y facing player 2 invites him")
         games[1].send("press Y 150")
         t_run = None

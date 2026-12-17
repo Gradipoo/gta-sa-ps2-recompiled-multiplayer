@@ -14,7 +14,7 @@
 
 namespace gtasa::wingman
 {
-    constexpr int kMaxPlayers = 10; // the co-op seats (sa_net.cpp)
+    constexpr int kMaxPlayers = 8; // the co-op seats (sa_net.cpp)
 
     // ---- timing -----------------------------------------------------------------------------------------------------------
     constexpr int kBeatMs = emotes::kBeatMs; // 100 a minute, the emotes mod's beat
