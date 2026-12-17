@@ -32,6 +32,8 @@ namespace gtasa::puppet
         constexpr uint32_t kFnNew = 0x00190D40u;           // CPed operator new(size): the ped pool
         constexpr uint32_t kPlayerPedSize = 0x7E0u;        // sizeof(CPlayerPed) as SetupPlayerPed asks for it
         constexpr uint32_t kFnPlayerPedCtor = 0x001A03D0u; // CPlayerPed::CPlayerPed(this, playerIndex)
+        constexpr uint32_t kFnSetCharCreatedBy = 0x00190DA0u; // CPed::SetCharCreatedBy(this, by): sb by, 0x4BC(this) + its ranges
+        constexpr uint32_t kCreatedBy = 0x4BCu, kCreatedByMission = 2u;
         constexpr uint32_t kFnWorldAdd = 0x0027DEA0u;      // CWorld::Add(entity)
         // the game's reset of a player ped when it brings CJ back after dying (traced: the respawn writes m_nPedState = 1 from here,
         // called by fn_002A1E10 <- fn_002A0410, the game logic update; PC CPlayerPed::SetInitialState): state, collision, flags
@@ -130,14 +132,15 @@ namespace gtasa::puppet
         void followCar(Puppet &p, uint32_t veh);
         uint32_t vehicleOf(uint32_t ped); // the vehicle the ped is in now; 0 on foot
         // the RC models (RC Bandit, Baron, Raider, Goblin, Tiger, Cam): driven by remote control in the game, never left on foot
-        bool isRcVehicle(uint32_t veh)
+        bool isRcModel(int16_t model)
         {
-            switch ((int16_t)(r32(veh + 0x22u) & 0xFFFFu))
+            switch (model)
             {
             case 441: case 464: case 465: case 501: case 564: case 594: return true;
             default: return false;
             }
         }
+        bool isRcVehicle(uint32_t veh) { return isRcModel((int16_t)(r32(veh + 0x22u) & 0xFFFFu)); }
 
         uint8_t *g_ram = nullptr;
         PS2Runtime::RecompiledFunction g_origProcess = nullptr, g_origInfo = nullptr;
@@ -902,6 +905,15 @@ namespace gtasa::puppet
                     gs.a[1] = 1u;
                     return gs;
                 case 2:
+                    // GSC-14d: created by a script (2, as CREATE_CHAR's peds), not by the game (1): the game's own clean-ups of
+                    // random peds (e.g. the nearby-peds sweep at 0x1A5CD0 while a player drives an RC car, CPopulation) flagged
+                    // puppets bRemoveFromWorld and freed them while the puppet code still held them (pos 0,0,0, then 0x461d10)
+                    gs.done = false;
+                    gs.addr = kFnSetCharCreatedBy;
+                    gs.a[0] = ped;
+                    gs.a[1] = kCreatedByMission;
+                    return gs;
+                case 3:
                 {
                     // m_nPedType = PLAYER2, as SetupPlayerPed does for index 1: the player tasks then read Pads[1]
                     // (CPed::GetPadFromPlayer), which the hook fills with the puppet's own pad
@@ -1228,8 +1240,10 @@ namespace gtasa::puppet
         if (index < 0 || index >= (int)g_puppets.size())
             return;
         Puppet &p = g_puppets[(size_t)index];
-        p.wantCar = car != nullptr;
-        if (!car)
+        // an RC car is driven from where the player stands: the puppet stays on foot there (GSC-14d: boarding a copy left the
+        // local player drifting with it and the game's RC code sweeping peds)
+        p.wantCar = car != nullptr && !isRcModel(car->model);
+        if (!p.wantCar)
             return;
         p.car = *car;
         p.carHeard = std::chrono::steady_clock::now();
@@ -1405,7 +1419,7 @@ namespace gtasa::puppet
                                   rf(ped + kPedArmour), r32(ped + kPedState), g_puppets[i].kills, g_puppets[i].revives);
                     out += row;
                     // where the position comes from: the matrix (+0x14) or, without one, the placement (+0x4); entity flags (+0x1C)
-                    std::snprintf(row, sizeof row, " mat=%08x place=%.1f,%.1f,%.1f eflags=%08x", r32(ped + 0x14u), rf(ped + 4u), rf(ped + 8u), rf(ped + 12u), r32(ped + 0x1Cu));
+                    std::snprintf(row, sizeof row, " mat=%08x place=%.1f,%.1f,%.1f eflags=%08x by=%u", r32(ped + 0x14u), rf(ped + 4u), rf(ped + 8u), rf(ped + 12u), r32(ped + 0x1Cu), r32(ped + kCreatedBy) & 0xFFu);
                     out += row;
                     const Puppet &q = g_puppets[i];
                     const uint32_t v = vehicleOf(ped), vm = inRam(v) ? r32(v + 0x14u) : 0u;
