@@ -195,6 +195,33 @@ namespace gtasa::puppet
             }
         };
 
+        // SA_PUPPET_REMOVELOG: where in a frame a puppet's bRemoveFromWorld (entity flag byte 0x1D bit 3) first gets set
+        void rmWatch(uint8_t *rdram, uint32_t ped, const char *where)
+        {
+            static const bool on = std::getenv("SA_PUPPET_REMOVELOG") != nullptr;
+            static uint32_t seen[8] = {};
+            if (!on || !ped)
+                return;
+            const bool set = (rdram[(ped + 0x1Du) & sa_guest::kKsegMask] & 0x08u) != 0;
+            for (uint32_t &q : seen)
+                if (q == ped)
+                {
+                    if (!set)
+                        q = 0;
+                    return;
+                }
+            if (!set)
+                return;
+            for (uint32_t &q : seen)
+                if (!q)
+                {
+                    q = ped;
+                    break;
+                }
+            std::fprintf(stderr, "[puppet] bRemoveFromWorld set on puppet %08x, seen %s (cj veh %08x)"  "\n", ped, where,
+                         vehicleOf(r32(::gtasa::addr::kPlayersPed)));
+        }
+
         // CPlayerInfo::Process: after player 1's, each puppet's with its own info and pad in the player 2 slots, on a copy of the
         // context below the stack pointer (as sa_population's line-of-sight test), checkpoints deferred
         std::atomic<uint32_t> g_infoCut{0};
@@ -229,6 +256,7 @@ namespace gtasa::puppet
             std::lock_guard<std::mutex> lock(g_mu);
             for (Puppet &p : g_puppets)
             {
+                rmWatch(rdram, p.ped, "before its CPlayerInfo::Process");
                 Swap swap(rdram, p, false);
                 R5900Context cc = entry;
                 R5900Context *c = &cc;
@@ -246,6 +274,7 @@ namespace gtasa::puppet
                 }
                 if (g_checkpointUnwind || cc.pc != ::gtasa::addr::kTrainerReturnPad)
                     g_infoCut.fetch_add(1, std::memory_order_relaxed);
+                rmWatch(rdram, p.ped, "after its CPlayerInfo::Process");
                 ++p.infoRuns;
             }
         }
@@ -284,6 +313,7 @@ namespace gtasa::puppet
                 uint32_t veh;
                 ~Follow() { followCar(p, veh); }
             } follow{*p, veh};
+            rmWatch(rdram, p->ped, "before its vehicle's ProcessControl");
             Swap swap(rdram, *p, false);
             const uint32_t ra = GPR_U32(ctx, 31);
             sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
@@ -291,6 +321,7 @@ namespace gtasa::puppet
             if (!g_checkpointUnwind && ctx->pc != ra)
                 sa_hook::finishGuestCall(ra, rdram, ctx, runtime);
             g_vehSwaps.fetch_add(1, std::memory_order_relaxed);
+            rmWatch(rdram, p->ped, "after its vehicle's ProcessControl");
         }
         uint32_t handle(uint32_t poolPtr, uint32_t size, uint32_t ent) // a script handle (as CPool::GetRef); 0: not in the pool
         {
@@ -370,6 +401,7 @@ namespace gtasa::puppet
                 Puppet &p = g_puppets[(size_t)index];
                 auto finish = [&](uint32_t v) {
                     p.carBusy = false;
+                    rmWatch(const_cast<uint8_t *>(ram()), p.ped, "when its boarding finished");
                     if (v)
                         p.carVeh = v, ++p.boards;
                     return gs;
@@ -718,6 +750,7 @@ namespace gtasa::puppet
             if (!p || g_checkpointUnwind)
                 return g_origProcess(rdram, ctx, runtime);
             {
+                rmWatch(rdram, ped, "before its ProcessControl");
                 Swap swap(rdram, *p, true);
                 // the whole update runs with the puppet's state swapped in: no EE checkpoint may cut it short (the scheduler
                 // would resume the rest later, after the swap back) - sa_hook::CheckpointDefer, as the foliage and LOS hooks do
@@ -729,6 +762,7 @@ namespace gtasa::puppet
             }
             if (g_checkpointUnwind)
                 g_unwound.fetch_add(1, std::memory_order_relaxed);
+            rmWatch(rdram, ped, "after its ProcessControl");
             ++p->processed;
             hookVehicleClass(vehicleOf(ped));
             std::lock_guard<std::mutex> lock(g_mu);

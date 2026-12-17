@@ -372,7 +372,17 @@ namespace gtasa::population
                 const uint32_t cj = sa_guest::load<uint32_t>(rdram, ::gtasa::addr::kPlayersPed, true);
                 if (ent && cj && ent < 0x2000000u && cj < 0x2000000u &&
                     sa_guest::load<uint32_t>(rdram, ent, true) == sa_guest::load<uint32_t>(rdram, cj, true))
-                    std::fprintf(stderr, "[puppet] CWorld::Remove of a player ped %08x (cj %08x) by ra %06x\n", ent, cj, GPR_U32(ctx, 31));
+                {
+                    std::fprintf(stderr, "[puppet] CWorld::Remove of a player ped %08x (cj %08x) by ra %06x; stack code words:", ent, cj, GPR_U32(ctx, 31));
+                    const uint32_t sp = GPR_U32(ctx, 29) & 0x1FFFFFFFu;
+                    for (uint32_t o = 0; o < 0x200u && sp + o + 4 < 0x10000000u; o += 4)
+                    {
+                        const uint32_t w = sa_guest::load<uint32_t>(rdram, sp + o, true);
+                        if (w >= 0x100000u && w < 0x65b384u && (w & 3u) == 0)
+                            std::fprintf(stderr, " %x:%06x", o, w);
+                    }
+                    std::fprintf(stderr, "\n");
+                }
             }
             g_origWorldRemove(rdram, ctx, runtime);
         }
