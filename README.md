@@ -119,6 +119,8 @@ deletes your saves.
 | Linux                       | Ubuntu 26.04 under WSL2        | automatic tests ([notes](docs/LINUX.md))                       |
 | Linux on 64-bit ARM         | ARM64 containers               | automatic tests ([notes](docs/LINUX.md#arm64))                 |
 
+**Will it run on yours?** [What players report, device by device](docs/COMPATIBILITY.md).
+
 FreeBSD (64-bit PC) is a contributor's port: no files to download, you build it from the source ([notes](docs/FREEBSD.md)).
 
 ## What to expect
