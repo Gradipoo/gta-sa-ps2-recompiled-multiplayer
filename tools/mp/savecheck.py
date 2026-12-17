@@ -364,6 +364,7 @@ def make_seed():
     data = os.path.join(seed_run, "data")
     for s in ("cache", "mc0", "mc1"):
         os.makedirs(os.path.join(data, s))
+    os.makedirs(os.path.join(seed_run, "c0"), exist_ok=True)  # copy_data=False: HiddenGame makes no work folder itself
     g = HiddenGame(EXE, ISO, data, paths.port(47950), keep=True, work=os.path.join(seed_run, "c0"), copy_data=False,
                    kept_note=None, timeout=60.0)
     c = C(99)
