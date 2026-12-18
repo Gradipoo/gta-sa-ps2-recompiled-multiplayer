@@ -56,7 +56,7 @@ Dropping a file on the game window still works on a computer, and `mods install 
 With a data home set (`src/util/sa_home.h`) the desktop folder is that home's `data/mods`; `SA_MODS_DIR` / `mods_dir=` override everywhere.
 
 **Mod packs and the progress of a big install.** The launcher's **Mods > Mod packs** page walks through a big pack: get it from the
-author's page (we never host or download it), choose the file, install. What it knows about a pack is a small recipe
+author's page (we never host or download it), choose the file, install. **Mods > Catalogue** does the same for single mods. What it knows about a pack is a small recipe
 ([MOD_PACKS.md](MOD_PACKS.md)). `python3 tools/mods.py install FILE --progress json` prints `@sa` lines with real numbers: a
 `stage` (`check`, `space`, `unpack`, `sort`, `finish`) and `progress` lines with `bytes_done` / `bytes_total`, `mods_done` /
 `mods_total` and the `mod` being written. The free space is checked before anything is written (`no_space`, and `SA_MODS_FREE_BYTES`
@@ -89,7 +89,7 @@ in-game installer and the phone installer (C++) follow the same rules (`python3 
 **Permissions ("Allow"):** a mod with CLEO scripts shows a **WANTS** line (script access, `cleo_globals`) in its details. Press
 **A** (or click "Allow script access") to allow it: stored in `modmanager.ini [allow]`, the scripts restart at once, A again takes
 it back. Nothing is allowed silently. Same from the control channel: `mods allow NAME`, `mods deny NAME`. A `mod.ini` line
-`permissions=cleo_globals` still works. The launcher's Mods page has the same buttons on a mod that wants script access (**Allow script access** / **Revoke script access**, also `python3 tools/mods.py allow NAME` / `revoke NAME`): it writes the same `[allow]` line with the game closed, and the scripts start at the next start of the game. `SA_MODS_ALLOW=0` = only `mod.ini`.
+`permissions=cleo_globals` still works. After an install the launcher's Mods page also asks once for each new mod with CLEO scripts. The launcher's Mods page has the same buttons on a mod that wants script access (**Allow script access** / **Revoke script access**, also `python3 tools/mods.py allow NAME` / `revoke NAME`): it writes the same `[allow]` line with the game closed, and the scripts start at the next start of the game. `SA_MODS_ALLOW=0` = only `mod.ini`.
 
 ## How SA modding normally works, and how this differs
 
@@ -1081,6 +1081,10 @@ Thumbnails: a later step can draw a picture of a PC model itself (an offscreen t
 per card (and again after `invalidateThumbnail(folder)`).
 
 ## Sounds
+
+**A zip of sounds inside a mod.** Some PC mods ship their sounds as a second `.zip` (`SoundFX.zip`) to import with a PC tool. When that
+zip holds only `Bank_N/` sound files (and text files), installing the mod unpacks it into the mod; there is nothing to do by hand.
+Any other zip inside a mod is not opened.
 
 Sound effects - engines, horns, gunshots, doors, anything in the game's sound banks - can be replaced by `.wav` (PCM 8 / 16 /
 24 / 32 bit, float, ADPCM; any rate, mono or stereo), `.ogg` (Vorbis) or `.mp3` files, in the layout PC sound mods use:

@@ -50,8 +50,8 @@ def demo_checks(work, env):
         return
     hits = run(work, env, "filters", lh.tap(*lh.center(f), 0.6))
     check(lh.find_hit(hits, "Done") is not None and lh.find_hit(hits, "Clear filters", enabled=False) is not None, "the filter button opens its panel")
-    tabs = all(lh.find_hit(base, x) for x in ("Mods", "Mod packs", "Profile"))
-    check(tabs, "the top has the switch between Mods, Mod packs and Profile")
+    tabs = all(lh.find_hit(base, x) for x in ("Mods", "Catalogue", "Mod packs", "Profile"))
+    check(tabs, "the top has the switch between Mods, Catalogue, Mod packs and Profile")
     opened = run(work, env, "pack", lh.tap(*lh.center(p), 0.6))
     parts = [h for h in lh.find_all(opened, "#row") if h.x > p.x + 8]
     check(len(parts) == 2 and not [h for h in lh.find_all(base, "#row") if h.x > p.x + 8], "a tap on the pack shows its 2 parts, indented")

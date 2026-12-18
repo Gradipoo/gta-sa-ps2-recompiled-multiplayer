@@ -31,6 +31,7 @@ One row for every mod folder in the mods root and for every download that is not
 - [HUD/UI](#hudui) (3)
 - [tool/misc](#toolmisc) (3)
 - [junk](#junk) (1)
+- [Total conversions](#total-conversions)
 - [Duplicates and look-alikes](#duplicates-and-look-alikes)
 - [Download-ID prefixes and suffixes](#download-id-prefixes-and-suffixes)
 - [Entries that are not mods](#entries-that-are-not-mods)
@@ -177,6 +178,10 @@ One row for every mod folder in the mods root and for every download that is not
 | Folder name | Display name | What it does | Author / source | State | Recomp status | Notes | Duplicate / junk flag |
 |---|---|---|---|---|---|---|---|
 | `Franklin House _Vinewood_ - Cosas` | Franklin House (Vinewood): loader and tools folder | Holds only Mod Loader, ASI loader and limit-adjuster files plus a Spanish readme (installer: 'Nothing this loader can use was found in it'). | unknown (the bundled tools carry their own authors: ThirteenAG, Silent, LINK/2012, Seemann) | installed, off; archive in downloads: 1519426054_Franklin House  Vinewood.rar | untested | Nothing usable here. Several of its Mod Loader files are identical to those in DBTransform's gtaroot. | JUNK: PC loader tools only. |
+
+## Total conversions
+
+**The Dark Knight Begins**, version 3.0 ([Nexus Mods 2471](https://www.nexusmods.com/gtasanandreas/mods/2471)). A Batman conversion laid out as parts of a PC game folder, with its sounds in a zip inside. In the launcher's catalogue (Mods > Catalogue). Checked 2026-12-18 on a Mac: works in part. A new game starts on its script file; the Tumbler, Batpod and Lamborghini spawn and draw; its spawn scripts need script access; its sounds unpack on install (not listened to). Not working: its sky colours (184 lines refused), one timed object, one script command of the car spawner, its movies and menu texture; the PC plug-ins never run here. Missions, weapons, the Batcave and the suits were not tried.
 
 ## Packs
 

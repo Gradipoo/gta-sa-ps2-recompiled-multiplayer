@@ -406,7 +406,67 @@ namespace gtasa::timing
         bool g_dmaBeforeSleep = false;       // timerUpdate: sent back to the scheduler, the pacing wait comes next
         bool g_inFlush = false;              // packetFlush has not come back (it may have been unwound at a checkpoint) ...
         uint8_t g_flushHalf = 0;             // ... and waits as long as this half is the one being filled
-        bool walkChainNow() { return g_dmaBeforeSleep || (g_inFlush && g_ram && g_ram[addr::kPacketHalf] == g_flushHalf); }
+        void settleRasterLocks();
+        bool walkChainNow()
+        {
+            settleRasterLocks();
+            return g_dmaBeforeSleep || (g_inFlush && g_ram && g_ram[addr::kPacketHalf] == g_flushHalf);
+        }
+
+        // [sa] Textures the game writes in place. RenderWare counts a raster's references from the chains (the Sky extension's first
+        // word, up in 0x3674C8, down by a DMA queue entry when the DMA is done): a raster is freed (0x355848) and its memory moved
+        // (0x244130) only at 0. Its lock does not look at them, and the PS2 got away with it: the rain's and the goggles' grain
+        // (0x51A7E0) writes 4,096 new alphas into a texture the last frame's chain refers to. All pixels and palettes of a raster that
+        // exists already are written between lock and unlock, or by the two themselves (they reorder the pixels in place), so that is
+        // where the walk in flight is waited for; a chain kicked in between is walked at the kick (ps2chain::beginTextureWrite).
+        struct RasterLock
+        {
+            PS2Runtime::RecompiledFunction orig = nullptr;
+        };
+        RasterLock g_rasterLock, g_rasterUnlock, g_paletteLock, g_paletteUnlock;
+        struct UnsettledLock // the call was unwound at a checkpoint and goes on without its hook: the raster's flags tell when it is over
+        {
+            uint32_t raster;
+            bool palette, unlock;
+        };
+        std::vector<UnsettledLock> g_unsettledLocks; // game thread
+        uint32_t lockKey(uint32_t raster, bool palette) { return raster | (palette ? 1u : 0u); }
+        void dropUnsettled(uint32_t raster, bool palette)
+        {
+            std::erase_if(g_unsettledLocks, [&](const UnsettledLock &l) { return l.raster == raster && l.palette == palette; });
+        }
+        void settleRasterLocks()
+        {
+            std::erase_if(g_unsettledLocks, [](const UnsettledLock &l) {
+                const uint32_t flags = g_ram ? g_ram[(l.raster + addr::kRasterLockFlags) & PS2_RAM_MASK] : 0xFFu;
+                const uint32_t read = l.palette ? 8u : 2u, written = l.palette ? 0x10u : 4u;
+                const bool over = l.unlock ? (flags & (read | written)) == 0u : (flags & (read | written)) == read; // (a lock to write stays open)
+                if (over)
+                    ps2chain::endTextureWrite(lockKey(l.raster, l.palette));
+                return over;
+            });
+        }
+        template <RasterLock &L, bool Palette, bool Unlock>
+        PS2_GUEST_CC void rasterLockHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t raster = GPR_U32(ctx, 5), mode = GPR_U32(ctx, 6), ra = GPR_U32(ctx, 31), key = lockKey(raster, Palette);
+            dropUnsettled(raster, Palette);
+            ps2chain::beginTextureWrite(key);
+            struct Call // left at a checkpoint or by the scheduler's exception
+            {
+                uint32_t raster;
+                bool finished = false;
+                ~Call()
+                {
+                    if (!finished)
+                        g_unsettledLocks.push_back({raster, Palette, Unlock});
+                }
+            } call{raster};
+            L.orig(rdram, ctx, runtime);
+            call.finished = !g_checkpointUnwind && ctx->pc == ra;
+            if (call.finished && (Unlock || !(mode & 1u) || GPR_U32(ctx, 2) == 0u)) // (locked to read, or not locked: nobody writes)
+                ps2chain::endTextureWrite(key);
+        }
         // the walk in flight completed: its DMAC handler runs at the next checkpoint. False: none in flight.
         bool finishChainDma(uint8_t *rdram, PS2Runtime *runtime)
         {
@@ -1324,6 +1384,13 @@ namespace gtasa::timing
             ps2chain::setWalkNowPredicate(&walkChainNow);
             ps2chain::addAsyncKickPc(addr::kPcDmaKickChain);
             ps2chain::addAsyncKickPc(addr::kPcDmaKickChain2);
+            ps2chain::addAsyncKickPc(addr::kPcDmaKickGif); // (PS2X_GIF_CHAIN_ASYNC)
+            hookIfFound(runtime, addr::kFnRasterLock, g_rasterLock.orig, &rasterLockHook<g_rasterLock, false, false>);
+            hookIfFound(runtime, addr::kFnRasterUnlock, g_rasterUnlock.orig, &rasterLockHook<g_rasterUnlock, false, true>);
+            hookIfFound(runtime, addr::kFnPaletteLock, g_paletteLock.orig, &rasterLockHook<g_paletteLock, true, false>);
+            hookIfFound(runtime, addr::kFnPaletteUnlock, g_paletteUnlock.orig, &rasterLockHook<g_paletteUnlock, true, true>);
+            if (!g_rasterLock.orig || !g_rasterUnlock.orig || !g_paletteLock.orig || !g_paletteUnlock.orig)
+                ps2chain::setGifAsync(false); // nothing says when a texture is written: at the kick
             runtime.replaceFunction(addr::kFnTimerStep, &timerStep);
             runtime.replaceFunction(addr::kFnFlipHandler, &flipHandler);
             runtime.replaceFunction(addr::kFnDmaQueue, &dmaQueue);
@@ -1371,6 +1438,17 @@ namespace gtasa::timing
                      g_vblankPace ? "VBlank pacing only" : "host pacing", g_clockMode == 2 ? "host" : g_clockMode == 1 ? "emulated TIMER1 (the PS2's, no hook)" : "auto",
                      minStep(), maxFps());
 
+        // gifchain [on|off] -> ok <now on|off> possible=<0|1> kicks=<GIF chains> async=<walked beside the game>: PS2X_GIF_CHAIN_ASYNC
+        // while the game runs, from the next kick on (ps2_chain_async.h; tools/pair_natives.py)
+        ps2control::addCommand("gifchain", [](const std::string &args, ps2control::Reply reply) {
+            if (!args.empty() && args != "on" && args != "off")
+                return reply("error usage: gifchain [on|off]");
+            if (!args.empty())
+                ps2chain::setGifAsync(args == "on");
+            const ps2chain::GifCounts c = ps2chain::gifCounts();
+            reply(fmt("ok %s possible=%d kicks=%llu async=%llu", c.on ? "on" : "off", c.possible ? 1 : 0, static_cast<unsigned long long>(c.kicks),
+                      static_cast<unsigned long long>(c.async)));
+        });
         // presents [N | state | dump <file>]: the present timeline (rhi/present_log.h): intervals between the display's real
         // presents in refreshes, repeats of a game frame, GPU times, drawable waits; the last N (60) rows. `state`: summary +
         // last 120 rows (F9's state.txt). dump <file>: every row as CSV. PS2X_PRESENT_LOG=0 turns it off, PS2X_PRESENT_LOG_HZ

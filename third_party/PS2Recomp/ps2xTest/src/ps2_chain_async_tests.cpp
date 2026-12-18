@@ -15,6 +15,7 @@
 namespace
 {
     constexpr uint32_t kVif1 = 0x10009000u, kDStat = 0x1000E010u, kChain = 0x00030000u;
+    constexpr uint32_t kGif = 0x1000A000u, kGifStat = 0x10003020u, kGifChain = 0x00060000u;
 
     void writeTag(PS2Memory &mem, uint32_t at, uint32_t id, uint32_t qwc, uint32_t addr)
     {
@@ -29,6 +30,15 @@ namespace
         mem.writeIORegister(kVif1 + 0x30u, kChain);
         ps2chain::setKickDeferrable(deferrable);
         mem.writeIORegister(kVif1, 0x145u);
+        ps2chain::setKickDeferrable(false);
+    }
+
+    void kickGif(PS2Memory &mem, bool deferrable)
+    {
+        mem.writeIORegister(kGif + 0x30u, kGifChain);
+        mem.writeIORegister(kGif + 0x20u, 0u);
+        ps2chain::setKickDeferrable(deferrable);
+        mem.writeIORegister(kGif, 0x104u);
         ps2chain::setKickDeferrable(false);
     }
 }
@@ -102,9 +112,11 @@ void register_ps2_chain_async_tests()
             // read once, at the first kick: both walks made and compared, the asynchronous one 5 ms late
 #if defined(_WIN32)
             _putenv_s("PS2X_CHAIN_ASYNC", "verify");
+            _putenv_s("PS2X_GIF_CHAIN_ASYNC", "1"); // default off since 0.1.3 work: the tests test the walk
             _putenv_s("PS2X_CHAIN_ASYNC_DELAY_US", "5000");
 #else
             setenv("PS2X_CHAIN_ASYNC", "verify", 1);
+            setenv("PS2X_GIF_CHAIN_ASYNC", "1", 1);
             setenv("PS2X_CHAIN_ASYNC_DELAY_US", "5000", 1);
 #endif
             ps2_render_worker::configure(true);
@@ -223,7 +235,137 @@ void register_ps2_chain_async_tests()
             observing = live = false;
             ps2chain::setKickRecordSource(nullptr);
 
+            // the GIF channel's texture chain (PS2X_GIF_CHAIN_ASYNC): beside a VIF1 walk, with an end of its own
+            static std::vector<uint8_t> gifSeen; // (render worker; read after a fence)
+            gifSeen.clear();
+            mem.setGifPacketCallback([](const uint8_t *data, uint32_t bytes) { gifSeen.insert(gifSeen.end(), data, data + bytes); });
+            std::vector<uint8_t> expected;
+            for (uint32_t i = 0; i < 128u; i += 4u)
+            {
+                mem.write32(0x00061000u + i, 0x01010101u * (i / 4u + 1u));
+                expected.insert(expected.end(), 4u, static_cast<uint8_t>(i / 4u + 1u));
+            }
+            writeTag(mem, kGifChain, 3u, 8u, 0x00061000u); // REF of 8 qwords
+            writeTag(mem, kGifChain + 16u, 7u, 0u, 0u);    // END
+            kickGif(mem, false); // at the kick: what the asynchronous one must leave too
+            t.IsFalse(ps2chain::asyncWalkPending(), "a GIF kick from anywhere else is walked at once");
+            t.IsTrue(mem.consumeCompletedDmacCauses() == std::vector<uint32_t>{2u}, "its cause at once");
+            ps2_render_worker::fence(ps2_render_worker::FenceReason::Other);
+            t.IsTrue(gifSeen == expected, "the GIF gets the payload");
+            const uint32_t chcr = mem.readIORegister(kGif), tadr = mem.readIORegister(kGif + 0x30u), gifStat = mem.readIORegister(kGifStat);
+            gifSeen.clear();
+
+            const ps2chain::VerifyCounts gifBefore = ps2chain::asyncVerifyCounts();
+            events.clear();
+            mem.writeIORegister(kDStat, 4u);
+            kickGif(mem, true);
+            kick(mem, true);
+            t.Equals(mem.readIORegister(kDStat) & 4u, 0u, "no D_STAT bit while the GIF channel is busy");
+            t.IsFalse(mem.hasCompletedDmacCauses(), "both channels are busy, neither kick waited");
+            ps2chain::waitAsyncWalk();
+            t.Equals(events.size(), size_t(2), "an event for each");
+            if (events.size() == 2u)
+            {
+                ps2chain::completeAsyncWalk(events[0]);
+                t.IsTrue(mem.consumeCompletedDmacCauses() == std::vector<uint32_t>{2u}, "the GIF channel's end first");
+                t.IsTrue(ps2chain::asyncWalkPending(), "the VIF1 channel is still busy");
+                ps2chain::completeAsyncWalk(events[1]);
+                t.IsTrue(mem.consumeCompletedDmacCauses() == std::vector<uint32_t>{1u}, "then the VIF1 channel's");
+            }
+            t.IsFalse(ps2chain::asyncWalkPending(), "none left");
+            t.Equals(mem.readIORegister(kGif), chcr, "CHCR as a walk at the kick leaves it");
+            t.Equals(mem.readIORegister(kGif + 0x30u), tadr, "TADR too");
+            t.Equals(mem.readIORegister(kGif + 0x20u), 0u, "QWC 0");
+            t.Equals(mem.readIORegister(kGifStat), gifStat, "GIF_STAT too");
+            t.Equals(mem.readIORegister(kDStat) & 4u, 4u, "D_STAT has the bit");
+            ps2_render_worker::fence(ps2_render_worker::FenceReason::Other);
+            t.IsTrue(gifSeen == expected, "the GIF gets the same bytes, once");
+
+            kickGif(mem, true);
+            kick(mem, true);
+            t.Equals(mem.readIORegister(kGif) & 0x100u, 0u, "a CHCR read waits for the GIF channel");
+            t.IsTrue(mem.consumeCompletedDmacCauses() == std::vector<uint32_t>{2u}, "and for that one only");
+            t.IsTrue(ps2chain::asyncWalkPending(), "the VIF1 walk is still in flight");
+            kickGif(mem, true);
+            ps2chain::finishAsyncWalk();
+            t.IsTrue(mem.consumeCompletedDmacCauses() == std::vector<uint32_t>{2u, 1u}, "finishAsyncWalk ends both");
+            ps2_render_worker::fence(ps2_render_worker::FenceReason::Other);
+            ps2chain::VerifyCounts gifNow = ps2chain::asyncVerifyCounts();
+            t.Equals(gifNow.gifCompared - gifBefore.gifCompared, uint64_t(3), "every asynchronous GIF walk was compared");
+            t.Equals(gifNow.differed - gifBefore.differed, uint64_t(0), "and nothing differed");
+            kickGif(mem, true);
+            mem.write32(0x00061010u, 0x12345678u);
+            ps2chain::finishAsyncWalk();
+            mem.consumeCompletedDmacCauses();
+            ps2_render_worker::fence(ps2_render_worker::FenceReason::Other);
+            gifNow = ps2chain::asyncVerifyCounts();
+            t.Equals(gifNow.gifDiffered - gifBefore.gifDiffered, uint64_t(1), "a write into a busy GIF chain is found");
+
+            // a texture rewritten in place right after the kick (the game's rain grain, 0x51A7E0): the write waits for the walks, and a
+            // chain kicked during the write is walked at the kick
+            mem.write32(0x00061010u, 0x05050505u);
+            const ps2chain::VerifyCounts writeBefore = ps2chain::asyncVerifyCounts();
+            for (uint32_t i = 0; i < 20u; ++i)
+            {
+                kickGif(mem, true);
+                kick(mem, true);
+                ps2chain::beginTextureWrite(0x00061000u);
+                t.IsTrue(ps2chain::asyncWalkPending(), "the write waits for the bytes, it does not complete the channels");
+                for (uint32_t at = 0; at < 128u; at += 4u)
+                    mem.write32(0x00061000u + at, 0x01000000u * i + at);
+                if (i == 10u)
+                {
+                    ps2chain::finishAsyncWalk();
+                    mem.consumeCompletedDmacCauses();
+                    kickGif(mem, true);
+                    t.IsFalse(ps2chain::asyncWalkPending(), "kicked while the texture is written: at the kick");
+                    mem.write32(0x00061000u, 0x0BADF00Du);
+                }
+                ps2chain::endTextureWrite(0x00061000u);
+                t.IsFalse(ps2chain::textureWriteOpen(), "the write is over");
+                ps2chain::finishAsyncWalk();
+                mem.consumeCompletedDmacCauses();
+            }
+            ps2_render_worker::fence(ps2_render_worker::FenceReason::Other);
+            gifNow = ps2chain::asyncVerifyCounts();
+            t.Equals(gifNow.gifCompared - writeBefore.gifCompared, uint64_t(20), "twenty GIF walks beside the game");
+            t.Equals(gifNow.differed - writeBefore.differed, uint64_t(0), "a texture written in place does not reach the chain before it");
+            for (uint32_t i = 0; i < 128u; i += 4u)
+                mem.write32(0x00061000u + i, 0x01010101u * (i / 4u + 1u));
+
+            // switched while a GIF walk is in flight (`gifchain off`): that walk ends as it began, the next kick is the old way
+            mem.write32(0x00061010u, 0x05050505u);
+            gifSeen.clear();
+            const ps2chain::GifCounts flip = ps2chain::gifCounts();
+            t.IsTrue(flip.on && flip.possible, "on by default");
+            kickGif(mem, true);
+            ps2chain::setGifAsync(false);
+            t.IsTrue(ps2chain::asyncWalkPending(), "switching does not end a walk");
+            t.IsFalse(mem.hasCompletedDmacCauses(), "nor complete the channel");
+            kickGif(mem, true);
+            t.IsFalse(ps2chain::asyncWalkPending(), "off: walked at the kick");
+            t.IsTrue(mem.consumeCompletedDmacCauses() == std::vector<uint32_t>{2u, 2u}, "after the walk before it");
+            kick(mem, true);
+            t.IsTrue(ps2chain::asyncWalkPending(), "the VIF1 chains go on beside the game");
+            ps2chain::finishAsyncWalk();
+            mem.consumeCompletedDmacCauses();
+            ps2chain::setGifAsync(true);
+            kickGif(mem, true);
+            t.IsTrue(ps2chain::asyncWalkPending(), "and on again from the next kick");
+            ps2chain::finishAsyncWalk();
+            mem.consumeCompletedDmacCauses();
+            ps2_render_worker::fence(ps2_render_worker::FenceReason::Other);
+            const std::vector<uint8_t> once = expected;
+            for (int i = 0; i < 2; ++i)
+                expected.insert(expected.end(), once.begin(), once.end());
+            t.IsTrue(gifSeen == expected, "each of the three chains reached the GIF once, unchanged");
+            t.Equals(ps2chain::gifCounts().kicks - flip.kicks, uint64_t(3), "three kicks counted");
+            t.Equals(ps2chain::gifCounts().async - flip.async, uint64_t(2), "two of them beside the game");
+
             ps2chain::setWalkNowPredicate([] { return true; });
+            kickGif(mem, true);
+            t.IsFalse(ps2chain::asyncWalkPending(), "a GIF chain is not deferred while the game waits");
+            mem.consumeCompletedDmacCauses();
             kick(mem, true);
             t.IsFalse(ps2chain::asyncWalkPending(), "nor deferred while the game waits for it");
             ps2chain::setWalkNowPredicate(nullptr);

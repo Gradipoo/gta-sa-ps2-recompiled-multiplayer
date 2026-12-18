@@ -139,6 +139,11 @@ namespace gtasa::addr
     constexpr uint32_t kPcDmaEndVif1Stat = 0x0034D35Cu; // idle wait at the queue's end: lw VIF1_STAT. guestfn: inside 0x34D028; named in src only
     constexpr uint32_t kPcDmaEndGifStat = 0x0034D380u; // the same loop: lw GIF_STAT. guestfn: inside 0x34D028; named in src only
     constexpr uint32_t kPcDmaEndGifMode = 0x0034D3A0u; // sw 0 -> GIF_MODE after the end wait. guestfn: inside 0x34D028; named in src only
+    // RenderWare's Sky driver, called through the device table at 0x600C98 only ($a1 the raster). guestfn: function starts; disassembly 2026-12-18
+    constexpr uint32_t kFnRasterLock = 0x00356790u, kFnRasterUnlock = 0x00357040u; // (pixels **, raster, mode: 1 write, 2 read) / (_, raster): both may reorder the pixels in place
+    constexpr uint32_t kFnPaletteLock = 0x0035B240u, kFnPaletteUnlock = 0x0035B2F8u; // the same for the palette
+    constexpr uint32_t kRasterLockFlags = 0x22u; // RwRaster's byte: 2 read, 4 written; palette 8 read, 0x10 written. Set when a lock is done, cleared by its unlock. same
+    constexpr uint32_t kPcDmaKickGif = 0x0034D2A8u; // sw 0x104 -> D2_CHCR: the GIF channel's texture chain, kicked just before kPcDmaKickChain2. guestfn: inside 0x34D028; named in src only
     constexpr uint32_t kPcDmaKickChain2 = 0x0034D2FCu; // sw 0x145 -> D1_CHCR: the VIF1 chain kicked with a texture chain. guestfn: inside 0x34D028; named in src only
     constexpr uint32_t kPcDmaKickChain = 0x0034D428u; // sw 0x145 -> D1_CHCR: a VIF1 chain alone. guestfn: inside 0x34D028; named in src only
     constexpr uint32_t kDmaQueueRead = 0x0066C1E8u, kDmaQueueWrite = 0x0066C1ECu; // $gp+0x10F8, +0x10FC: RenderWare's DMA queue, 8 bytes an entry (kind, address). guestfn: .data / .bss; named in src only (sa_timing.cpp)
@@ -1104,6 +1109,13 @@ namespace gtasa::addr::eenative
     constexpr uint32_t kPacketVars = 0x1080u, kPktNext = 0x1080u, kPktPatch = 0x1088u, kPktHalf = 0x109Cu, kPktOut = 0x10A0u, kPktEnd = 0x10D0u,
                        kPktPromised = 0x10D4u, kPktTag = 0x10E8u, kPktOpen = 0x10ECu, kPacketVarsSize = 0x70u;
     constexpr uint32_t kPktOpenList = 0x1101u, kPktHalfSize = 0x2000u; // kPktOpen's low bits: a list of the usual kind is being written
+    // The animation blend chain (sa_ee_anim.h). guestfn: function starts. 0x10E8D0: (matrix out, quaternion + position) -> RwMatrix, called through
+    // pointers (no direct caller; its native is in the header but not hooked); 0x105BA0: one association's node (association, position out, rotation out, f12 = weight), 6 call sites;
+    // 0x103080: the per-node loop of a blend (a0 = the blend, a1 = its list of associations), 3 call sites; 0x107650: the slerp, 0x53B178: sin
+    // (the range test; the three stubs 0x537C48 / 0x539AE0 / 0x539128 below it are the runtime's, LibC.cpp), 0x105E30: the keyframe advance of a node
+    // whose time ran out (left to the game's code). guestfn: found by reading the converted code of each
+    constexpr uint32_t kFnQuatMatrix = 0x0010E8D0u, kFnAnimNode = 0x00105BA0u, kFnAnimBlend = 0x00103080u, kFnAnimSlerp = 0x00107650u,
+                       kFnAnimAdvance = 0x00105E30u;
     // RwFrame: its parent, its objects (a ring of links; -8 = the object, the function at +0x10 of that is called after the frame moved)
     constexpr uint32_t kFrameParent = 0x4u, kFrameFlags = 0x3u, kFrameObjects = 0x90u, kObjectSync = 0x10u;
     // Functions with a `jal` into themselves (recursion, a local subroutine): start and end (functions.csv), found by searching the recompiled

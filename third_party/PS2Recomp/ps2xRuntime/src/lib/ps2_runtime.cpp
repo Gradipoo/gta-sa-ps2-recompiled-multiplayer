@@ -3482,7 +3482,7 @@ void PS2Runtime::storeSlow32(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, 
             m_memory.postIORegisterStore(vaddr & 0x1FFFFFFFu, value);
             return;
         }
-    // [sa] a VIF1 kick of the game's own DMA queue may be walked beside the game (ps2_chain_async.h addAsyncKickPc)
+    // [sa] a VIF1 (or GIF) kick of the game's own DMA queue may be walked beside the game (ps2_chain_async.h addAsyncKickPc)
     struct Deferrable
     {
         bool on;
@@ -3496,7 +3496,7 @@ void PS2Runtime::storeSlow32(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, 
             if (on)
                 ps2chain::setKickDeferrable(false);
         }
-    } deferrable((vaddr & 0x1FFFFFFFu) == 0x10009000u && ps2chain::asyncKickPc(ctx->pc));
+    } deferrable(((vaddr & 0x1FFFFFFFu) == 0x10009000u || (vaddr & 0x1FFFFFFFu) == 0x1000A000u) && ps2chain::asyncKickPc(ctx->pc));
     try
     {
         m_memory.write32(vaddr, value);

@@ -13,6 +13,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 endif()
 
+# Linux: several of our headers use ::size_t without including its header. Some C++ libraries bring it in anyway; the
+# AppImage's (libstdc++ 12) does not and the build stopped in ps2_vu1.h (0.1.2, Steam Deck). Set here and not in the
+# headers: a change below ps2xRuntime/include would change the pack interface and refuse the phone packs players have made.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include cstddef>")
+endif()
+
 # Generated C++ from the user's own SLUS_209.46 (tools/recompile.py). Never committed.
 set(SA_GENERATED_DIR "${CMAKE_SOURCE_DIR}/generated/ee" CACHE PATH "Recompiled EE code")
 set(SA_GAME "sa" CACHE STRING "The game: sa")

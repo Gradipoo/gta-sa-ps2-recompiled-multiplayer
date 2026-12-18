@@ -275,6 +275,54 @@ namespace gtasa::modinstall
             return "cannot write " + rel;
         }
 
+
+        // skipReason, but a zip inside the source is unpacked to the staging folder: addSoundZips looks into it
+        std::string stagingSkip(const std::string &rel)
+        {
+            return extOf(leafOf(rel)) == ".zip" ? std::string() : skipReason(rel);
+        }
+
+        // the files of the zip at `path` with their sizes, safe names only; false: not a readable zip or an unsafe name in it
+        bool zipFiles(const fs::path &path, std::vector<std::pair<std::string, uint64_t>> &files)
+        {
+            std::ifstream in(path, std::ios::binary);
+            uint64_t fileSize = 0;
+            sa_util::zip::End end;
+            std::vector<uint8_t> cd;
+            if (!in || !sa_util::zip::openArchive(in, fileSize, end, cd, Limits().maxEntries, kMaxCentralDir, nullptr).empty())
+                return false;
+            size_t pos = 0;
+            sa_util::zip::DirEntry e;
+            for (uint64_t n = 0; n < end.entries && sa_util::zip::readDirEntry(cd, pos, e) == sa_util::zip::DirRead::Ok; ++n)
+            {
+                std::string rel;
+                if (!safeRelativePath(e.name, rel))
+                    return false;
+                if (!rel.empty() && e.name.back() != '/' && e.name.back() != '\\')
+                    files.emplace_back(rel, e.size);
+            }
+            return true;
+        }
+
+        // "x/GENRL/Bank_076/sound_001.wav" -> "GENRL/Bank_076/sound_001.wav"; "": not a bank sound
+        std::string bankSoundPath(const std::string &rel)
+        {
+            const size_t file = rel.rfind('/');
+            if (file == std::string::npos || !isOneOf(extOf(lower(rel.substr(file + 1))), {".wav", ".mp3", ".ogg"}))
+                return {};
+            const size_t bank = file == 0 ? std::string::npos : rel.rfind('/', file - 1);
+            const size_t start = bank == std::string::npos ? 0 : bank + 1;
+            const std::string dir = lower(rel.substr(start, file - start));
+            if (dir.size() <= 5 || dir.compare(0, 5, "bank_") != 0 || !std::all_of(dir.begin() + 5, dir.end(), [](unsigned char c) { return std::isdigit(c); }))
+                return {};
+            if (start == 0)
+                return rel;
+            const size_t pack = start < 2 ? std::string::npos : rel.rfind('/', start - 2);
+            const size_t from = pack == std::string::npos ? 0 : pack + 1;
+            const std::string name = lower(rel.substr(from, start - 1 - from));
+            return rel.substr(isOneOf(name, {"genrl", "feet", "pain_a", "spc_ea", "spc_fa", "spc_ga", "spc_na", "spc_pa"}) ? from : start);
+        }
+
         // One entry of a zip into the file `to`: in pieces where the build can (Options::inflateStream; a stored entry always), so
         // that one of gigabytes moves the bar, can be cancelled and never sits in memory. It gets the bytes its record says, no more.
         template <class Entry>
@@ -352,7 +400,7 @@ namespace gtasa::modinstall
                 const std::string &rel = it.rel;
                 if (plan.isGame && !plan.kept.count(rel))
                     continue;
-                const std::string why = skipReason(lower(rel));
+                const std::string why = stagingSkip(lower(rel));
                 if (why == "native code")
                     return refuseNative(rel);
                 if (!why.empty())
@@ -636,7 +684,7 @@ namespace gtasa::modinstall
                 source, dest, lim, [](const std::string &n, std::string &rel) { return safeRelativePath(n, rel); },
                 [&](const std::string &rel) {
                     modext::Decision d;
-                    d.reason = skipReason(lower(rel));
+                    d.reason = stagingSkip(lower(rel));
                     if (d.reason == "native code")
                     {
                         d.refuse = true;
@@ -710,7 +758,7 @@ namespace gtasa::modinstall
             {
                 if (plan.isGame && !plan.kept.count(f.rel))
                     continue;
-                const std::string why = skipReason(lower(f.rel));
+                const std::string why = stagingSkip(lower(f.rel));
                 if (why == "native code")
                     return refuseNative(f.rel);
                 if (!why.empty())
@@ -1048,7 +1096,14 @@ namespace gtasa::modinstall
             std::string packNote;
             LayoutRules rules{usefulFile, imageFile, isGameTreeName};
             rules.gameFolder = true;
-            const std::vector<LayoutMod> outs = planLayout(staging, fallback, o.onePack, rules, packNote);
+            std::vector<LayoutMod> outs = planLayout(staging, fallback, o.onePack, rules, packNote);
+            addSoundZips(staging, fallback, outs, o);
+            std::vector<fs::path> zips;
+            for (fs::recursive_directory_iterator it(staging, ec), end; !ec && it != end; it.increment(ec))
+                if (extOf(lower(sa_util::u8(it->path().filename()))) == ".zip" && it->is_regular_file(ec))
+                    zips.push_back(it->path());
+            for (const fs::path &zip : zips)
+                fs::remove(zip, ec);
             if (outs.empty())
                 return failedResult("no mod files found (expected models .dff .txd, data files .ide .dat .cfg, animations .ifp, collision .col, Lua or "
                                "CLEO scripts, or a game-tree folder like models/ or data/)");
@@ -1587,6 +1642,68 @@ namespace gtasa::modinstall
             if (const auto f = prios.find(lower(m.pack.empty() ? m.name : m.pack)); f != prios.end())
                 m.rank = f->second;
         return outs;
+    }
+
+    void addSoundZips(const fs::path &staging, const std::string &fallback, std::vector<LayoutMod> &outs, const Options &o)
+    {
+        std::error_code ec;
+        std::vector<fs::path> zips;
+        for (fs::recursive_directory_iterator it(staging, ec), end; !ec && it != end; it.increment(ec))
+            if (it->is_regular_file(ec) && extOf(lower(sa_util::u8(it->path().filename()))) == ".zip")
+                zips.push_back(it->path());
+        std::sort(zips.begin(), zips.end());
+        for (const fs::path &zip : zips)
+        {
+            std::vector<std::pair<std::string, uint64_t>> files;
+            if (!zipFiles(zip, files))
+                continue;
+            std::vector<std::pair<std::string, std::string>> sounds; // in the zip -> in the mod
+            bool other = false;
+            for (const auto &[rel, size] : files)
+            {
+                if (isOneOf(extOf(lower(rel)), {".txt", ".url", ".nfo"}) || !stagingSkip(lower(rel)).empty())
+                    continue;
+                const std::string to = bankSoundPath(rel);
+                other = other || to.empty();
+                sounds.emplace_back(rel, to);
+            }
+            if (other || sounds.empty())
+                continue;
+            // the deepest mod that holds the zip, else the only one; a zip beside a pack of several mods stays
+            const std::string at = sa_util::u8Generic(zip);
+            LayoutMod *owner = nullptr;
+            for (LayoutMod &m : outs)
+                if (at.rfind(sa_util::u8Generic(m.dir) + "/", 0) == 0 && (!owner || sa_util::u8Generic(m.dir).size() > sa_util::u8Generic(owner->dir).size()))
+                    owner = &m;
+            if (!owner && outs.size() == 1)
+                owner = &outs[0];
+            if (!owner && outs.empty())
+            {
+                fs::create_directories(staging / ".sounds", ec);
+                outs.push_back({staging / ".sounds", fallback, "", ""});
+                owner = &outs[0];
+            }
+            if (!owner)
+                continue;
+            const fs::path work = staging / ".sound-zip";
+            Skips skips;
+            std::vector<LeftOut> left;
+            bool askBig = false;
+            Meter meter(o);
+            if (extractZip(zip, work, o, skips, askBig, left, staging, meter).empty())
+            {
+                for (const auto &[rel, to] : sounds)
+                {
+                    const fs::path target = owner->dir / fs::u8path(to);
+                    if (fs::exists(target, ec)) // a loose file of the mod wins over the zip's
+                        continue;
+                    fs::create_directories(target.parent_path(), ec);
+                    fs::rename(work / fs::u8path(rel), target, ec);
+                }
+                fs::remove(zip, ec);
+            }
+            fs::remove_all(work, ec);
+        }
     }
 
     bool isDisc(const std::string &e) { return isOneOf(e, {".dff", ".txd", ".col", ".ifp", ".png", ".tga", ".dds", ".bmp"}); }

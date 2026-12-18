@@ -293,6 +293,8 @@ namespace launcher
         bool modsCancelled = false; // the last mods command was stopped by the person
         std::vector<std::string> modsAskArgs;
         std::string modsAskTitle;
+        // mods of the last install that bring CLEO scripts: the Mods page asks once whether they may have script access
+        std::vector<std::string> modsNewScripts;
         // the same commands without Python (model/mods_native.h): on a phone (no tools to run), or with --native-mods
         
 #ifdef SA_NO_TOOLS

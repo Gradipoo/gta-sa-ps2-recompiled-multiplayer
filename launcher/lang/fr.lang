@@ -1546,6 +1546,7 @@ As a .psu file	En fichier .psu
 Export the save to	Exporter la sauvegarde vers
 Allow script access	Autoriser l'accès aux scripts
 Revoke script access	Retirer l'accès aux scripts
+{0} has scripts. Some of them may need to change the game's script variables, and stop without that. Allow it only for a mod you trust.	{0} contient des scripts. Certains doivent parfois modifier les variables de script du jeu et s'arrêtent sinon. N'autorise que les mods de confiance.
 Allowing script access for {0}	Autorisation de l'accès aux scripts pour {0}
 Revoking script access for {0}	Retrait de l'accès aux scripts pour {0}
 The same as pressing A on the mod in the game's mod manager. Applies at the next start.	Comme appuyer sur A sur le mod dans le gestionnaire de mods du jeu. S'applique au prochain démarrage.
@@ -1932,3 +1933,16 @@ The server does not answer. Same network and Tailscale still work.	Le serveur ne
 The server does not answer	Le serveur ne répond pas
 The code is a new one now. Send it to your friends.	Le code est nouveau maintenant. Envoie-le à tes amis.
 A new code is made each hour.	Un nouveau code est créé chaque heure.
+Catalogue	Catalogue
+Switch the mod off	Désactiver le mod
+Switch the mod on	Activer le mod
+Remove the mod	Supprimer le mod
+Update the mod	Mettre à jour le mod
+It does not look like this mod. It will be installed like any other mod.	Cela ne ressemble pas à ce mod. Il sera installé comme n'importe quel autre.
+Its scripts need script access: allow it when the launcher asks after the install.	Ses scripts ont besoin de l'accès aux scripts : autorisez-le quand le lanceur le demande après l'installation.
+No mod with that name here yet.	Aucun mod de ce nom ici pour l'instant.
+Batman total conversion: the suit, the Tumbler and the Batpod. The cars and the script load. Missions have not been played here.	Conversion totale Batman : le costume, le Tumbler et le Batpod. Les voitures et le script se chargent. Les missions n'ont pas été jouées ici.
+The cars, models and scripts are by the people named in the mod's read me.	Les voitures, modèles et scripts sont des personnes citées dans le fichier lisez-moi du mod.
+Sky colours and movies do not change. Missions, weapons and suits are not tried.	Les couleurs du ciel et les vidéos ne changent pas. Missions, armes et costumes non essayés.
+cleo.asi, gta_sa.exe and the DLL files	cleo.asi, gta_sa.exe et les fichiers DLL
+Search	Rechercher

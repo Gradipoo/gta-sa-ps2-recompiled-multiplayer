@@ -5,9 +5,13 @@
 //   code, which looks closer), and the two ways a point gets from an entity's space into the world (0x110310, 0x25F980).
 // - SA_PACKETS_NATIVE: room for the next packet of the list the game draws with (0x34E878). The half of the scratchpad that is full is
 //   copied out here instead of through five registers of the DMA controller.
+// - SA_ANIM_NODE_NATIVE=1, SA_ANIM_BLEND_NATIVE=1 (default OFF): one association's node of an animation blend (0x105BA0 with the slerp 0x107650 and the sine
+//   0x53B178 in it), and the blend's loop over its nodes (0x103080): sa_ee_anim.h. (The quaternion to matrix 0x10E8D0 is in the header and its test
+//   but not hooked: 0.99x of the game's own version, not faster.)
 // The numbers are computed with the same operations in the same order by the same helpers as the recompiled code's (ps2_fadd ..), so they
 // are the same bit for bit. SA_EE_VERIFY=1 runs both and compares them (sa_ee_check.h), `natives frames|visible|packets on|off` switches.
 #include "game/sa_addr.h"
+#include "game/sa_ee_anim.h"
 #include "game/sa_ee_check.h"
 #include "game/sa_wideids.h"
 #include "util/env.h"
@@ -439,6 +443,27 @@ namespace gtasa::eenative
             return true;
         }
 
+        // ---- 0x103080: the animation blend's loop over its nodes (sa_ee_anim.h) -----------------------------------------------------------
+        bool blendHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            uint32_t turns = 0u;
+            if (!anim::animBlend(rdram, ctx, runtime, &turns))
+                return false;
+            const Guest g{rdram, ctx, runtime};
+            g.leave(turns);
+            return true;
+        }
+
+        // The host bytes of a range of guest memory that lies in main RAM or in the scratchpad, else nullptr
+        uint8_t *hostBytes(uint8_t *rdram, uint32_t address, uint32_t bytes)
+        {
+            if (address < g_ps2FastWriteLimit && bytes <= g_ps2FastWriteLimit - address)
+                return rdram + address;
+            if (address - PS2_SCRATCHPAD_BASE < PS2_SCRATCHPAD_SIZE && bytes <= PS2_SCRATCHPAD_SIZE - (address - PS2_SCRATCHPAD_BASE))
+                return g_ps2ScratchpadHost + (address - PS2_SCRATCHPAD_BASE);
+            return nullptr;
+        }
+
         // ---- the hooks ------------------------------------------------------------------------------------------------------------------
         enum Piece
         {
@@ -448,6 +473,8 @@ namespace gtasa::eenative
             kOccluded,
             kSyncFrames,
             kPacketRoom,
+            kAnimNode,
+            kAnimBlend,
             kPieces,
         };
         struct PieceInfo
@@ -463,14 +490,18 @@ namespace gtasa::eenative
             {ad::kFnIsOccluded, &entityHidden, &Switches::visible, 0u},
             {gtasa::addr::byfile::rwcheck::kFnFrameSyncDirty, &syncFrames, &Switches::frames, 0u},
             {ad::kFnPacketRoom, &packetRoom, &Switches::packets, 0u},
+            {ad::kFnAnimNode, &anim::animNode, &Switches::node, 0u},        // out: the position, the rotation, the association's time (below)
+            {ad::kFnAnimBlend, &blendHook, &Switches::blend, 0u},           // out: all of memory (the nodes' times, the list, the output)
         };
         Fn g_game[kPieces] = {};
-        Check g_check[kPieces] = {{"point by matrix", Dead::CallVoid}, {"point by place", Dead::CallVoid}, {"on screen", Dead::Call}, {"occluded", Dead::Call}, {"frames", Dead::Call}, {"packet room", Dead::Call}};
+        Check g_check[kPieces] = {{"point by matrix", Dead::CallVoid}, {"point by place", Dead::CallVoid}, {"on screen", Dead::Call}, {"occluded", Dead::Call}, {"frames", Dead::Call}, {"packet room", Dead::Call},
+                               {"anim node", Dead::Call}, {"anim blend", Dead::Call}};
 
         template <int P>
         PS2_GUEST_CC void pieceHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             constexpr PieceInfo piece = kInfo[P];
+            ++g_check[P].entered;
             if (g_verify)
             {
                 if (verifyWhole(g_check[P], g_game[P], rdram, ctx, runtime, piece.ours))
@@ -483,12 +514,23 @@ namespace gtasa::eenative
                     return verify(g_check[P], g_game[P], rdram, ctx, runtime, rdram + g.gp(ad::kPacketVars), ad::kPacketVarsSize, rdram + from,
                                   to - from + ad::kPktHalfSize + 0x20u, piece.ours);
                 }
+                if (P == kAnimNode) // what it writes: the position (12 bytes at a1), the rotation (16 at a2) and the association's time (4 at a0 + 0xC)
+                {
+                    // the position and the rotation are in one memory (main RAM or the scratchpad) close together, the time in either
+                    const uint32_t a0 = GPR_U32(ctx, 4), pos = GPR_U32(ctx, 5), rot = GPR_U32(ctx, 6);
+                    const uint32_t lo = std::min(pos, rot), hi = std::max(pos + 12u, rot + 16u);
+                    uint8_t *const outs = hi - lo <= 0x400u ? hostBytes(rdram, lo, hi - lo) : nullptr;
+                    uint8_t *const time = hostBytes(rdram, a0 + 0xCu, 4u);
+                    if (!outs || !time)
+                        return g_game[P](rdram, ctx, runtime);
+                    return verify(g_check[P], g_game[P], rdram, ctx, runtime, outs, hi - lo, time, 4u, piece.ours);
+                }
                 uint8_t *out = rdram;
                 if (const uint32_t a0 = GPR_U32(ctx, 4); piece.outBytes && a0 < g_ps2FastWriteLimit)
                     out = rdram + a0;
                 else if (piece.outBytes && a0 - PS2_SCRATCHPAD_BASE < PS2_SCRATCHPAD_SIZE - piece.outBytes)
                     out = g_ps2ScratchpadHost + (a0 - PS2_SCRATCHPAD_BASE);
-                else if (piece.outBytes || P == kSyncFrames) // the frames: only with all of memory
+                else if (piece.outBytes || P == kSyncFrames || P == kAnimBlend) // the frames, the blend: only with all of memory
                     return g_game[P](rdram, ctx, runtime);
                 return verify(g_check[P], g_game[P], rdram, ctx, runtime, out, piece.outBytes, out, 0u, piece.ours);
             }
@@ -497,23 +539,29 @@ namespace gtasa::eenative
                 const Turn turn(g_check[P], runtime);
                 if (!turn.ours || !piece.ours(rdram, ctx, runtime))
                     g_game[P](rdram, ctx, runtime);
+                else
+                    ++g_check[P].native;
                 return;
             }
             if (g_switches.*(piece.on) && piece.ours(rdram, ctx, runtime))
+            {
+                ++g_check[P].native;
                 return;
+            }
             g_game[P](rdram, ctx, runtime);
         }
 
         template <int P>
         void replacePiece(PS2Runtime &runtime)
         {
-            sa_hook::replace(runtime, kInfo[P].address, &pieceHook<P>, g_game[P], "scene");
+            g_check[P].installed = sa_hook::replace(runtime, kInfo[P].address, &pieceHook<P>, g_game[P], "scene");
         }
     }
 
     void installScene(PS2Runtime &runtime)
     {
         g_check[kSyncFrames].pause = 1.0; // its only check
+        g_check[kAnimBlend].pause = 2.0;  // the same: the nodes' times, the list and the output are all over memory
         if (sa_env::defaultOn("SA_VISIBLE_NATIVE"))
         {
             replacePiece<kTransformPoint>(runtime);
@@ -525,5 +573,38 @@ namespace gtasa::eenative
             replacePiece<kPacketRoom>(runtime);
         if (sa_env::defaultOn("SA_FRAMES_NATIVE"))
             replacePiece<kSyncFrames>(runtime);
+        if (sa_env::is1("SA_ANIM_NODE_NATIVE")) // default OFF: no measurable gain (docs/PERFORMANCE.md)
+            replacePiece<kAnimNode>(runtime);
+        if (sa_env::is1("SA_ANIM_BLEND_NATIVE")) // default OFF, as above
+            replacePiece<kAnimBlend>(runtime);
+    }
+
+    // `natives status`: every piece of this file, whether its hook is in the table, how often the game came in, how often it ran in C++ (or, under
+    // SA_EE_VERIFY=1, was compared), and for the animation pieces the lines of sa_ee_anim.h where the C++ version gave up
+    // the animation pieces are installed only with SA_ANIM_NODE_NATIVE=1 / SA_ANIM_BLEND_NATIVE=1 at start: "" when the pieces asked for are in, else what is missing
+    std::string sceneNeedsStart(bool node, bool blend)
+    {
+        std::string text;
+        if (node && !g_check[kAnimNode].installed)
+            text += " node needs SA_ANIM_NODE_NATIVE=1 at start;";
+        if (blend && !g_check[kAnimBlend].installed)
+            text += " blend needs SA_ANIM_BLEND_NATIVE=1 at start;";
+        return text;
+    }
+
+    std::string sceneStatus()
+    {
+        std::string text;
+        for (const Check &check : g_check)
+        {
+            char line[200];
+            std::snprintf(line, sizeof(line), " [%s: installed %d, entered %llu, in C++ %llu, compared %llu]", check.name, check.installed ? 1 : 0,
+                          static_cast<unsigned long long>(check.entered), static_cast<unsigned long long>(check.native), static_cast<unsigned long long>(check.runs));
+            text += line;
+        }
+        text += " [animation pieces gave up at sa_ee_anim.h line:";
+        for (uint32_t i = 0; i < anim::kRefusals && anim::g_refusedAt[i]; ++i)
+            text += " " + std::to_string(anim::g_refusedAt[i]) + "=" + std::to_string(anim::g_refusedCount[i]);
+        return text + "]";
     }
 }

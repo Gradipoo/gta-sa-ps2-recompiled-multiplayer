@@ -108,7 +108,7 @@ def extract():
                     key = decode(g)
                     if key:
                         found.setdefault(key, os.path.relpath(p, ROOT))
-    for p in sorted(glob.glob(os.path.join(LAUNCHER, "data", "mod_packs", "*.json"))):  # the pack page shows these through tr(variable)
+    for p in sorted(glob.glob(os.path.join(LAUNCHER, "data", "mod*", "*.json"))):  # the pack page shows these through tr(variable)
         with open(p, encoding="utf-8") as f:
             r = json.load(f)
         notes = [r.get(k) for k in ("summary", "page_note", "performance_note", "credits")] + [x.get("note") for x in r["parts"]]

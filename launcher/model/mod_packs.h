@@ -30,6 +30,8 @@ namespace launcher::modpacks
     struct Recipe
     {
         std::string id, name, version, page, pageNote, summary, performanceNote, credits; // version "": any
+        bool mod = false;                  // one mod (Mods > Catalogue, launcher/data/mods), not a pack
+        bool scripts = false;              // it needs the script access the launcher asks about
         bool authorPage = true;            // `page` is the author's own, else a page about the mod
         std::vector<std::string> replaces; // an installed mod of another pack with this in its name is the same thing
         std::vector<std::string> authors;

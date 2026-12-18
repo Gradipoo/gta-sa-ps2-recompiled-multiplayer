@@ -78,6 +78,7 @@ All mods	Все моды
 All {0}	Все {0}
 Allow script access	Разрешить доступ к скриптам
 Allowed	Разрешено
+{0} has scripts. Some of them may need to change the game's script variables, and stop without that. Allow it only for a mod you trust.	В моде {0} есть скрипты. Некоторым нужно менять переменные сценария игры, без этого они останавливаются. Разрешайте только модам, которым доверяете.
 Allowing script access for {0}	Разрешаем доступ к скриптам для {0}
 Already building there	Там уже идёт сборка
 Already installed: {0}. Switch this on to replace it.	Уже установлено: {0}. Включите, чтобы заменить.
@@ -1933,3 +1934,16 @@ The server does not answer. Same network and Tailscale still work.	Сервер 
 The server does not answer	Сервер не отвечает
 The code is a new one now. Send it to your friends.	Код теперь новый. Отправь его друзьям.
 A new code is made each hour.	Каждый час создаётся новый код.
+Catalogue	Каталог
+Switch the mod off	Выключить мод
+Switch the mod on	Включить мод
+Remove the mod	Удалить мод
+Update the mod	Обновить мод
+It does not look like this mod. It will be installed like any other mod.	Это не похоже на этот мод. Он будет установлен как любой другой.
+Its scripts need script access: allow it when the launcher asks after the install.	Его скриптам нужен доступ к скриптам: разрешите, когда лаунчер спросит после установки.
+No mod with that name here yet.	Мода с таким названием здесь пока нет.
+Batman total conversion: the suit, the Tumbler and the Batpod. The cars and the script load. Missions have not been played here.	Тотальная конверсия про Бэтмена: костюм, Тумблер и Бэтпод. Машины и скрипт загружаются. Миссии здесь не проходили.
+The cars, models and scripts are by the people named in the mod's read me.	Машины, модели и скрипты сделаны людьми, названными в файле readme мода.
+Sky colours and movies do not change. Missions, weapons and suits are not tried.	Цвета неба и ролики не меняются. Миссии, оружие и костюмы не проверялись.
+cleo.asi, gta_sa.exe and the DLL files	cleo.asi, gta_sa.exe и файлы DLL
+Search	Поиск

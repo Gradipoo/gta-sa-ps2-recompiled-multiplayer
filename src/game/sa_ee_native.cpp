@@ -15,7 +15,8 @@
 //    runs, to measure both at one spot.
 // 5. The frame hierarchy, the visibility tests and the room in a packet (SA_FRAMES_NATIVE, SA_VISIBLE_NATIVE, SA_PACKETS_NATIVE):
 //    sa_ee_scene.cpp.
-// `natives touch|frames|visible|packets|all on|off` (control channel) does the same for these.
+// 6. The animation blend chain (SA_ANIM_NODE_NATIVE, SA_ANIM_BLEND_NATIVE): sa_ee_scene.cpp, sa_ee_anim.h.
+// `natives touch|frames|visible|packets|node|blend|all on|off` (control channel) does the same for these.
 // SA_EE_VERIFY=1 runs 2, 3 and 5 next to the game's own code and compares the registers a caller can read and the memory, from time to
 // time all of it (PS2X_IOP_RPC_ASYNC=0 with it: sa_ee_check.h); 4 too in a build made with SA_FAST_VERIFY_BUILD=1.
 #include "game/sa_ee_native.h"
@@ -625,8 +626,10 @@ namespace gtasa::eenative
                 std::string text = g_verify ? "ok" : "error SA_EE_VERIFY=1 is not set";
                 for (const Check *check : g_checks)
                     text += std::string(" | ") + check->name + ": " + std::to_string(check->runs) + " runs, " + std::to_string(check->whole) + " whole, " + std::to_string(check->differed) + " differed";
-                return reply(text);
+                return reply(text + " ||" + sceneStatus());
             }
+            if (args == "status") // whether each piece is installed and how often it was called: a piece that never runs says why
+                return reply("ok" + sceneStatus());
             if (has("time") && on != off)
             {
                 g_time = on;
@@ -651,6 +654,12 @@ namespace gtasa::eenative
                 }
                 return reply(text);
             }
+            if (on && (has("node") || has("blend")))
+            {
+                const std::string missing = sceneNeedsStart(has("node"), has("blend"));
+                if (!missing.empty())
+                    return reply("error" + missing);
+            }
             if (has("touch") || has("all"))
                 g_switches.touch = on;
             if (has("frames") || has("all"))
@@ -659,8 +668,13 @@ namespace gtasa::eenative
                 g_switches.visible = on;
             if (has("packets") || has("all"))
                 g_switches.packets = on;
+            if (has("node") || has("all"))
+                g_switches.node = on && sceneNeedsStart(true, false).empty();
+            if (has("blend") || has("all"))
+                g_switches.blend = on && sceneNeedsStart(false, true).empty();
             reply(std::string("ok touch=") + (g_switches.touch ? "1" : "0") + " frames=" + (g_switches.frames ? "1" : "0") + " visible=" + (g_switches.visible ? "1" : "0") +
-                  " packets=" + (g_switches.packets ? "1" : "0"));
+                  " packets=" + (g_switches.packets ? "1" : "0") + " node=" + (g_switches.node ? "1" : "0") +
+                  " blend=" + (g_switches.blend ? "1" : "0"));
         });
     }
 }

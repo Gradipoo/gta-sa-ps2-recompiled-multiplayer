@@ -1546,6 +1546,7 @@ As a .psu file	.psu dosyası olarak
 Export the save to	Kaydın dışa aktarılacağı yer
 Allow script access	Betik erişimine izin ver
 Revoke script access	Betik erişimini geri al
+{0} has scripts. Some of them may need to change the game's script variables, and stop without that. Allow it only for a mod you trust.	{0} betik içeriyor. Bazıları oyunun betik değişkenlerini değiştirmek isteyebilir ve izin olmadan durur. Yalnızca güvendiğin bir moda izin ver.
 Allowing script access for {0}	{0} için betik erişimine izin veriliyor
 Revoking script access for {0}	{0} için betik erişimi geri alınıyor
 The same as pressing A on the mod in the game's mod manager. Applies at the next start.	Oyunun mod yöneticisinde modun üzerinde A'ya basmakla aynıdır. Bir sonraki açılışta geçerli olur.
@@ -1932,3 +1933,16 @@ The server does not answer. Same network and Tailscale still work.	Sunucu yanıt
 The server does not answer	Sunucu yanıt vermiyor
 The code is a new one now. Send it to your friends.	Kod yenilendi. Arkadaşlarına gönder.
 A new code is made each hour.	Her saat yeni bir kod yapılır.
+Catalogue	Katalog
+Switch the mod off	Modu kapat
+Switch the mod on	Modu aç
+Remove the mod	Modu kaldır
+Update the mod	Modu güncelle
+It does not look like this mod. It will be installed like any other mod.	Bu moda benzemiyor. Diğer modlar gibi kurulacak.
+Its scripts need script access: allow it when the launcher asks after the install.	Betikleri betik erişimi istiyor: kurulumdan sonra başlatıcı sorunca izin ver.
+No mod with that name here yet.	Burada henüz bu adda bir mod yok.
+Batman total conversion: the suit, the Tumbler and the Batpod. The cars and the script load. Missions have not been played here.	Batman total conversion: kostüm, Tumbler ve Batpod. Arabalar ve betik yükleniyor. Görevler burada oynanmadı.
+The cars, models and scripts are by the people named in the mod's read me.	Arabalar, modeller ve betikler modun beni-oku dosyasında adı geçen kişilerin.
+Sky colours and movies do not change. Missions, weapons and suits are not tried.	Gökyüzü renkleri ve videolar değişmiyor. Görevler, silahlar ve kostümler denenmedi.
+cleo.asi, gta_sa.exe and the DLL files	cleo.asi, gta_sa.exe ve DLL dosyaları
+Search	Ara

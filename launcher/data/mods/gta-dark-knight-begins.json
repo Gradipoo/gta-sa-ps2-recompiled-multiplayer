@@ -1,0 +1,41 @@
+{
+  "format": 1,
+  "id": "gta-dark-knight-begins",
+  "name": "The Dark Knight Begins",
+  "version": "3.0",
+  "authors": [
+    "The Dark Knight Begins team (see the mod's read me)"
+  ],
+  "page": "https://www.nexusmods.com/gtasanandreas/mods/2471",
+  "page_is": "mod",
+  "summary": "Batman total conversion: the suit, the Tumbler and the Batpod. The cars and the script load. Missions have not been played here.",
+  "credits": "The cars, models and scripts are by the people named in the mod's read me.",
+  "scripts": true,
+  "recognise": {
+    "layout": "any",
+    "file_names": [
+      "dark knight begins"
+    ]
+  },
+  "platforms": {
+    "windows": "untested",
+    "macos": "works_in_part",
+    "linux": "untested",
+    "android": "untested",
+    "ios": "untested"
+  },
+  "parts": [
+    {
+      "match": null,
+      "main": true,
+      "status": "partly",
+      "note": "Sky colours and movies do not change. Missions, weapons and suits are not tried."
+    }
+  ],
+  "never_installed": [
+    {
+      "what": "cleo.asi, gta_sa.exe and the DLL files",
+      "note": "PC programs cannot run here"
+    }
+  ]
+}

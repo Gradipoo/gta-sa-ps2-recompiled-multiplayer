@@ -85,6 +85,7 @@ All mods
 All {0}	
 Allow script access	
 Allowed	
+{0} has scripts. Some of them may need to change the game's script variables, and stop without that. Allow it only for a mod you trust.	
 Allowing script access for {0}	
 Already building there	
 Already installed: {0}. Switch this on to replace it.	
@@ -1930,3 +1931,16 @@ zlib v1.3.1 (Android source)
 {0}h {1}m	
 {0}m {1}s	
 {0}s	
+Catalogue	Catalogue
+Switch the mod off	Switch the mod off
+Switch the mod on	Switch the mod on
+Remove the mod	Remove the mod
+Update the mod	Update the mod
+It does not look like this mod. It will be installed like any other mod.	It does not look like this mod. It will be installed like any other mod.
+Its scripts need script access: allow it when the launcher asks after the install.	Its scripts need script access: allow it when the launcher asks after the install.
+No mod with that name here yet.	No mod with that name here yet.
+Batman total conversion: the suit, the Tumbler and the Batpod. The cars and the script load. Missions have not been played here.	Batman total conversion: the suit, the Tumbler and the Batpod. The cars and the script load. Missions have not been played here.
+The cars, models and scripts are by the people named in the mod's read me.	The cars, models and scripts are by the people named in the mod's read me.
+Sky colours and movies do not change. Missions, weapons and suits are not tried.	Sky colours and movies do not change. Missions, weapons and suits are not tried.
+cleo.asi, gta_sa.exe and the DLL files	cleo.asi, gta_sa.exe and the DLL files
+Search	Search

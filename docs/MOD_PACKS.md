@@ -11,6 +11,13 @@ pack is a **recipe**: one small JSON file in [`launcher/data/mod_packs/`](../lau
 Keep 1 GB of the disk free on top of that, and room for the download itself. With less memory the game keeps fewer HD textures at a
 time: you see its own textures for a moment more often.
 
+## The catalogue: single mods
+
+**Mods > Catalogue** is the same thing for one mod: a searchable list, each entry with how much of it works, a link to its page
+and the same three steps. An entry is a recipe in [`launcher/data/mods/`](../launcher/data/mods/) with the same keys as a pack's;
+`"scripts": true` says the mod needs the script access the launcher asks about after the install. Only mods somebody ran get an
+entry, and the badge comes from its parts. Nothing of a mod is hosted: the player gets the file from the author.
+
 ## How to install a pack
 
 1. Open the launcher, go to **Mods**, then **Mod packs**, and press the pack's row.

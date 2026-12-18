@@ -33,7 +33,7 @@ SCENES = [
     ("country, rain", ["trainer tp 0 -300 5 0", "trainer weather 8"], "W"),
 ]
 # the checks that every tour has to reach (sa_ee_native.cpp, sa_ee_scene.cpp: the names of their Check)
-PIECES = ["matrix product", "sphere vs triangles", "point by matrix", "point by place", "on screen", "occluded", "frames", "packet room"]
+PIECES = ["matrix product", "sphere vs triangles", "point by matrix", "point by place", "on screen", "occluded", "frames", "packet room", "anim node", "anim blend"]
 
 
 def counts(reply):
@@ -47,7 +47,7 @@ DRAWN = ("gs_draws", "gs_verts", "gs_path2", "draws", "verts")
 
 def drawn_alike(a, check):
     """A game without the comparison: the counts of DRAWN with the C++ versions on and off, in turn."""
-    with gamectl.HiddenGame(a.exe, a.iso, a.data, a.port, env=dict(gamectl.PERF_ENV), save=a.save, keep=a.keep, prefix="ee_verify_") as g:
+    with gamectl.HiddenGame(a.exe, a.iso, a.data, a.port, env=dict(gamectl.PERF_ENV, **{"SA_ANIM_NODE_NATIVE": "1", "SA_ANIM_BLEND_NATIVE": "1"}), save=a.save, keep=a.keep, prefix="ee_verify_") as g:
         g.boot()
         for command in ("trainer god 1", "trainer weather 1", "trainer time 12 0 freeze"):
             g.send(command)
@@ -70,8 +70,8 @@ def main():
     ap = gamectl.hidden_parser(__doc__, 47655, keep=True, save="outside")
     ap.add_argument("--seconds", type=float, default=8.0)
     a = ap.parse_args()
-    env = dict(gamectl.PERF_ENV, SA_EE_VERIFY="1", PS2X_IOP_RPC_ASYNC="0")
-    check, seen = gamectl.Checks(), {}
+    env = dict(gamectl.PERF_ENV, SA_EE_VERIFY="1", PS2X_IOP_RPC_ASYNC="0", SA_ANIM_NODE_NATIVE="1", SA_ANIM_BLEND_NATIVE="1")  # the animation pieces are off by default
+    check, seen, status = gamectl.Checks(), {}, ""
     try:
         with gamectl.HiddenGame(a.exe, a.iso, a.data, a.port, env=env, save=a.save, keep=a.keep, prefix="ee_verify_") as g:
             g.boot()
@@ -93,6 +93,7 @@ def main():
                 before, seen = seen, counts(reply)
                 new = sum(n[2] for n in seen.values()) - sum(n[2] for n in before.values())
                 check(new == 0, "%s: %d calls compared, %d differed" % (name, sum(n[0] for n in seen.values()) - sum(n[0] for n in before.values()), new))
+                status = g.send("natives status")  # per piece: installed, entered, in C++; where the animation pieces gave up
             if check.fails:
                 with open(g.log_path, encoding="utf-8", errors="replace") as fh:
                     lines = [line.rstrip() for line in fh if "[sa-eeverify]" in line and "differs" in line]
@@ -104,6 +105,8 @@ def main():
     for piece in PIECES:
         runs, whole, differed = seen.pop(piece, (0, 0, 0))
         check(runs > 0 and differed == 0, "%-20s %9d calls, %5d with all memory, %d differed" % (piece, runs, whole, differed))
+        if runs == 0:  # a piece that never ran: the game says whether its hook is in, whether the game called it and where the C++ version gave up
+            print("   natives status: " + status)
     for piece, (runs, whole, differed) in seen.items():
         check(differed == 0, "%-20s %9d calls, %5d with all memory, %d differed" % (piece, runs, whole, differed))
     print("ee_verify_check: " + ("FAILED (%d)" % len(check.fails) if check.fails else "ok, no difference"))

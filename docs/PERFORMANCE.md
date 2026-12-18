@@ -357,15 +357,43 @@ checks which textures changed. That ran on the game thread; now a thread of its 
 
 - The rule: the DMA ends when the walk has read the last byte, as on the hardware. Until then the channel reads as busy and
   the DMAC interrupt does not come, so the game keeps its textures, models and packet buffer until the walk is done with them.
+- Textures of a frame that go over PATH3 come as a chain of their own on the GIF channel, which the queue kicks right before
+  the VIF1 chain (an entry of kind 0x21). It was still walked and copied on the game thread: in the profile of 2026-12-18 this is
+  what was left under the kick, about 4.5 % of the game thread in San Fierro, Las Venturas and Los Santos, nearly all of it
+  copying (of 6,857 VIF1 kicks in San Fierro only one was walked at the kick, so it was not those). `PS2X_GIF_CHAIN_ASYNC=1`
+  (DEFAULT OFF: no measurable gain, see below) walks it on the same thread by the same rule, with an end and an interrupt of its own; GIF_STAT, the
+  channel's registers, D_CTRL and D_ENABLE wait for it. Unset: at the kick, as on main;
+  `gamectl.py gifchain on|off` while the game runs (`tools/pair_natives.py` measures it so). Measured (round 2, 6 pairs a place, same build,
+  switch on minus off, game_ms): SF +0.46 +- 0.27 SD (95 %: +0.18..+0.74), LV +0.88 +- 0.70, LS -0.07 +- 0.20. The street load swung between legs
+  (render worker 1.0 to 5.9 ms on one spot), more than any gain; a gain above about 2-3 % is unlikely, a smaller one cannot be seen. The estimate
+  (at most 4 %) did not show up in the game, so the walk ships off. Not measured: handhelds, dips.
+  About half of the GIF chains are still walked at the kick, one for each frame shown: the flip interrupt (0x34D598, kick at
+  0x34D7B8) sends one of four fixed chains, made once by 0x3580F8, that draw the frame into the display buffer. Such a chain is one
+  END tag and 19 quadwords, 320 bytes: copying it costs less than handing it to another thread. The queue can also send a GIF
+  chain without a VIF1 chain (kind 2, 0x34D3F0). Its protection is that of the pair (the busy count goes up by one, the channel 2
+  interrupt takes it down, and the queue stops until then), but no log shows one: in 195 reports of 5 s the GIF chains at the kick were
+  never more than the VIF1 kicks (give or take 3 at the edges of a report), which the flips alone explain. It stays at the kick. The log line gives the size of the largest chain walked there: more than
+  0.3 KB means such a chain came.
+- Textures the game writes in place. RenderWare frees a raster and moves its memory only when no chain refers to it (a counter that
+  the DMA queue takes down after the DMA), but its raster lock does not look at that counter. The grain of the rain and of the
+  goggles (0x51A7E0) writes 4,096 new alphas into a 64x64 texture that the last frame's chain refers to: 1,069 of 6,232 GIF walks
+  differed with the walk 10 ms late (on the PS2 the same race only changes the noise). So the Sky driver's raster lock and unlock, pixels
+  and palette (0x356790, 0x357040, 0x35B240, 0x35B2F8), first wait until the walks in flight have read everything, and a chain
+  kicked while a texture is open for writing is walked at the kick. This goes for the VIF1 chains too.
+  `PS2X_CHAIN_TEXTURE_WRITES`: unset = active only while the GIF walk is on (live with `gifchain`), so that an unset configuration behaves as main does;
+  `=1`: always, the VIF1 walk too; `=0`: never (the check fails in the rain then). A wait lasts for
+  the rest of the walks in flight, so never longer than walking them at the kick would have taken. The log line counts the writes and
+  the waits, and gives the waits' time per second.
 - Walked at the kick as before: every DMA that RenderWare's queue (0x34D028) does not start, chains kicked while the game
   waits for the packet buffer or is about to sleep for the frame cap.
 - PC models (car or ped mods): the walk marks the packets they replace, the drawer adds lamps, turn signals, steering and
   paint. Both need to know the game's vehicles and which model a packet belongs to. They read it from a record the game thread
   makes for each chain (`KickView`, `src/game/sa_moddraw.cpp`), never from the running game. It holds the state twice: when the
   frame had been drawn, and when its last packet buffer was queued - by then the next frame's simulation has moved the cars.
-- `PS2X_CHAIN_ASYNC=0`: off. `=nomodels`: at the kick while PC models are in use. `PS2X_CHAIN_ASYNC_LOG=1`: the kicks, every 5 s.
+- `PS2X_CHAIN_ASYNC=0`: off. `=nomodels`: at the kick while PC models are in use. `PS2X_CHAIN_ASYNC_LOG=1`: the kicks, every 5 s
+  (the GIF channel's at the end of the line, with the size of a chain).
 - Proof: `tools/chain_async_check.py` (`PS2X_CHAIN_ASYNC=verify`) walks each chain at the kick and again beside the game, and
-  compares the bytes, textures from the image store included. `--delay` starts the second walk late, as long as the PS2's DMA would take. `--env PS2X_CHAIN_ASYNC_EARLY=1`
+  compares the bytes, textures from the image store included, and the GIF channel's chains. `--delay` starts the second walk late, as long as the PS2's DMA would take. `--env PS2X_CHAIN_ASYNC_EARLY=1`
   ends the DMA at the kick, as the first version did: the game then refills the packet buffer under the walk, on any street
   (177 of 8,582 chains damaged, one of 5.7 MB read as 28 KB). The check must fail then.
   `--only models --mods DIR`: PC cars and peds; the marks are compared too, and each car's matrix with the vehicle it was taken for.
@@ -439,6 +467,8 @@ operations in the same order; what they do not keep is the work in between.
 | `SA_FRAMES_NATIVE` | `frames` | RenderWare's frame hierarchy (0x344090 and the two walks below it) in one pass, without a guest call per bone and per product |
 | `SA_VISIBLE_NATIVE` | `visible` | is an entity in view (0x231500), is it behind an occluder (0x3B4640), a point from an entity's space to the world (0x110310, 0x25F980) |
 | `SA_PACKETS_NATIVE` | `packets` | room for the next packet of the list the game draws with (0x34E878), asked for every texture, matrix and light. The game builds the list in half of the scratchpad and lets DMA channel 8 copy a full half out; each of those went through six slow register accesses, and now is a plain copy. 5-9 -> 1-4% of the frame in the cities, 2 -> 0.5% in a casino |
+| `SA_ANIM_NODE_NATIVE=1` (default off) | `node` | one association's node of an animation blend (0x105BA0): the keyframes' position and rotation at the time, the slerp (0x107650) and the sine in it (0x53B178), weighted. No measurable gain in the game |
+| `SA_ANIM_BLEND_NATIVE=1` (default off) | `blend` | the blend's loop over its nodes (0x103080): all nodes in one call (no guest call per node), the sum and its normalisation, the output. No measurable gain in the game |
 
 - Registers: after these functions a caller reads only the result (`$v0`) and what a function has to keep. That was checked over every
   call in the game's code: nothing reads another temporary register before writing it. Of VU0, programs read one register an earlier
@@ -464,6 +494,44 @@ operations in the same order; what they do not keep is the work in between.
   San Fierro +15 +- 7%, Los Santos +9 +- 7%, driving +8 +- 6%. One piece alone is below that noise.
 - The clock of the performance counters (`PhaseScope`, once per DMA kick) reads the counter register on ARM64 instead of asking the
   system, 1.4% of the thread on the Mac. `PS2X_PERF_CLOCK=0`: as before.
+- The animation blend (`src/game/sa_ee_anim.h`, `SA_ANIM_NODE_NATIVE=1`, `SA_ANIM_BLEND_NATIVE=1`, both DEFAULT OFF: no measurable gain in the game; `natives node|blend on|off` needs the start switch). The loop over
+  a character's animations (0x103080) calls, for each association, the node function (0x105BA0): two keyframes, the position and the
+  rotation between them, and for the rotation the slerp (0x107650) with two sines. Each sine (0x53B178) is not a guest polynomial: it
+  tests the size of the angle and calls the runtime's `sinf` / `cosf` stubs (LibC.cpp), and the native does the same calls with the same
+  expressions. All of it uses the same `ps2_f*` / `ps2_v*` helpers in the same order, so the numbers are the game's for any input. Left to
+  the game's code, before anything is written: a node whose time ran out (the keyframe advance, 0x105E30), a blend of the special kind
+  (flag 8 with the object in `$gp+0xB0`), more than 24 associations, an angle of 2^22 or more, objects that overlap the callee's frames,
+  an unaligned `$sp`. What a native leaves behind: `$v0` (0 after a node), VU0 `vf1`..`vf4` and the accumulator as the slerp's vector
+  instructions leave them (`vf3`/`vf4` upper halves from `$a0`/`$v1`), the callee-saved registers. Not written: the converted functions'
+  frames below `$sp` (the stack below `$sp` is dead, as everywhere in these checks), and the 8 cycles the EE clock charges for each
+  inner call (a blend charges 32 cycles for each loop turn it would have run, as the other natives do). The quaternion to matrix
+  function (0x10E8D0) was written too, and tested the same way, but is not hooked: it takes 21.5 ns against the game's 21.2 ns.
+  Proof: `tools/anim_native_check.py` runs the generated original and the native in one program, 3,000,000 random cases a piece
+  (zeros, -0, denormals, exponent 255, huge values, angles at 0, pi/2, pi, t = 0 and 1, nearly equal and opposite quaternions, objects
+  overlapping each other and the frames, wild registers), the whole context but temporaries and all of memory: node 2.54 million done
+  natively, 0 differences, blend 2.03 million, 0 differences, sine 2.70 million, 0 differences. Each is also checked to break
+  (`--negative`: seven changes to the native, all caught). A microbenchmark (-O2, the caller's register setup included, the game's own
+  second versions as the baseline): a node 94.7 -> 67.8 ns (1.40x), a blend of five nodes 409 -> 243 ns (1.68x). In the game:
+  `tools/ee_verify_check.py` covers `anim node` and `anim blend` (the blend with all of memory compared). Game speed (round 2, 6 pairs a place, same build, game_ms, switch on minus off): node SF +0.21 +- 0.44 SD, LV +1.25 +- 0.82, LS -0.10 +- 0.24; blend SF +0.46 +- 0.35, LV +0.29 +- 0.75, LS +0.13 +- 0.22. The street load swung more than that between legs, so a gain above about 2-3 % is unlikely and a smaller one cannot be seen: the estimate of about 1 % did not show up, and both pieces ship OFF.
+  Memory: the game keeps its blend blocks in the scratchpad (0x102930 passes 0x70000010 + 24 * n as the blend, its list is at `$sp + 192`
+  on the stack), and the converted code reaches them through `ps2ReadChecked` / `ps2WriteChecked`, the slow path, for every word.
+  The first version of the native took only main RAM, so it gave up on every real call (0 calls in the first verify run). Now every
+  load and store of the native takes main RAM or the scratchpad in place (the scratchpad for accesses aligned to their size, as
+  `PS2Runtime::Load32` does); the mirrors (0x20000000, 0x80000000, 0xA0000000 forms), unaligned or over-the-end scratchpad accesses,
+  a debug watch and a pending DMAC handler (a 32-bit store to the scratchpad runs it) are left to the game's code, before anything
+  is written. The verify run compares the scratchpad too (the node piece's outputs may be there, the blend with all of memory and the
+  scratchpad). The unit test has a kind of case with the game's layout (blend in the scratchpad, stack at the top of memory, nodes
+  and outputs in either memory) and fails when less than 70% of them are done natively. Microbenchmark with the blends in the scratchpad:
+  node 103.6 -> 82.5 ns (1.26x), blend of 5 nodes 425 -> 289 ns (1.47x): the game's own version is slower there by the slow path.
+  How the game reaches them: every caller of 0x105BA0 (0x103080, 0x103450, 0x1039B0, 0x104670, 0x1049C0, 0x104E70, in the converted and the
+  second versions) and of 0x103080 (0x102930, converted and second version) calls through `dispatchGuestBranch`, i.e. through the function
+  table that a hook replaces; no caller calls the C++ function itself. `tools/anim_native_check.py --hookable` shows that offline from
+  the generated code (and fails on a direct call). A hook costs one more indirect call and a few loads (about 1-2 ns), which the game
+  already paid for the call itself; it saves the guest calls inside (each charged 8 cycles to the EE clock by the dispatch, not charged
+  here). Against the 20-27 ns (node) and 130-150 ns (blend of 5) measured, the hook is below 10%. `natives status` (and the end of
+  `natives check`) lists for every piece whether its hook is installed, how often the game called it, how often it ran in C++ and,
+  for the animation pieces, the lines of `sa_ee_anim.h` where the C++ version gave up and how often (`gaveUpAt(__LINE__)`);
+  `tools/ee_verify_check.py` prints it when a piece never ran.
 - Left to the game's code: an entity whose middle is behind an occluder (its model's corners are tested next), a matrix product with a
   number only the PS2 has, and a triangle where a product in the edge test is nearly zero but not zero.
 - Not done: the pair test of two collision models (0x1239E0, 3,300 instructions that keep their state on the stack and in the
@@ -489,6 +557,30 @@ last one in the converted code's precompiled header; the phones' game packs are 
 
 `tools/guest_fast_check.py` compiles the same converted functions both ways and runs them on made-up registers and memory: registers,
 stores, calls and memory of 2,800 functions were the same.
+
+## Written, checked, off: three switches of 2026-12-18 (game thread)
+
+The short version; the details are in "Draw lists read beside the game" and "What a native version leaves behind".
+
+| Switch (unset = off) | Live, in a running game | What it does |
+|---|---|---|
+| `PS2X_GIF_CHAIN_ASYNC=1` | `gifchain on\|off` | reads the frame's texture list (GIF channel) on the draw list thread; also turns on the wait below |
+| `SA_ANIM_NODE_NATIVE=1` | `natives node on\|off` | one step of the animation blend in C++ |
+| `SA_ANIM_BLEND_NATIVE=1` | `natives blend on\|off` | the blend's loop in C++ (does the steps itself) |
+| `PS2X_CHAIN_TEXTURE_WRITES=1` | - | a texture the game writes in place waits for lists still being read, for the main draw list too; `0` never |
+
+- Why off: on one PC (Core Ultra 9 275HX, Windows; San Fierro, Las Venturas, Los Santos; 6 pairs a place) no gain could be seen. All
+  three together, corrected for the street's load: +0.07 +- 0.19 ms a frame (95 %). A gain above 2-3 % is unlikely there.
+- Why kept: they give the game's own results in the checks (0 differences), and slower processors have not been measured. A handheld is
+  the case to try: the animation pieces remove work, the texture list only moves it to another thread.
+- `natives node|blend on` works only when the game was started with the switch; `gifchain` works in any game.
+- To measure: `python3 tools/pair_natives.py --exe build/sa.exe --iso DISC --data DIR --out FILE.json --side "gifchain on|off"` (several
+  `--side`; `--alone` each by itself; `--dry-run` the minutes). Street traffic hides anything under about 3 %: compare legs of one game
+  only, look at `worker_ms` beside `game_ms`, and take more pairs rather than longer ones.
+- To check after a change there: `tools/anim_native_check.py`, `tools/ee_verify_check.py`, `tools/chain_async_check.py --only streets`
+  (its rain stops are what found the film grain). They set the switches themselves.
+- Before one of them becomes a default: a gain measured on that kind of machine, and a run of `chain_async_check.py` with `newgame`,
+  which was never finished with the texture list on the thread.
 
 ## Profile-guided optimisation
 

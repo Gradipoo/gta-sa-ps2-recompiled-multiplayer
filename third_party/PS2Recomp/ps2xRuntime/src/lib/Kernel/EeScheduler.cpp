@@ -2150,14 +2150,13 @@ void EeScheduler::processEvent(const EeEvent &event)
         // pointers against this very handler that way, with calls (safe points here) in between. Looked at again a few
         // guest instructions later; kMaxHeld only guards against a thread that never turns them on again.
         constexpr uint32_t kMaxHeld = 100000u, kRetryCycles = 64u;
-        static uint32_t held = 0u;
+        // event.id: how often this one was held (each its own count: a GIF and a VIF1 walk may both be waiting here)
         const GuestThread *running = currentThread();
-        if (running && (running->activeContext().cop0_status & 0x10000u) == 0u && ++held < kMaxHeld)
+        if (running && (running->activeContext().cop0_status & 0x10000u) == 0u && event.id + 1u < kMaxHeld)
         {
-            scheduleEvent(m_clock.cycle + kRetryCycles, ps2x::hostNow(), event);
+            scheduleEvent(m_clock.cycle + kRetryCycles, ps2x::hostNow(), {event.type, event.id + 1u, event.value});
             break;
         }
-        held = 0u;
         ps2chain::completeAsyncWalk(event.value);
         m_runtime.drainCompletedDmacHandlers(m_rdram);
         break;

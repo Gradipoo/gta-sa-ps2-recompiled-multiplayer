@@ -436,6 +436,27 @@ def main():
             sources.append("tiny.rar")
         for name in sources:
             fresh("install " + name, ["install", os.path.join(src, name)])
+        # a zip of bank sounds inside the download, beside the game folder: unpacked into the mod; other zips stay shut
+        def inner(entries):
+            path = os.path.join(scratch, "inner.zip")
+            make_zip(path, dict(entries))
+            with open(path, "rb") as f:
+                return f.read()
+
+        sounds = inner([("Bank_076/sound_001.wav", b"RIFF1"), ("x/GENRL/Bank_109/sound_002.wav", b"RIFF2"), ("how.txt", b"use a tool")])
+        other = inner([("Bank_076/sound_001.wav", b"RIFF1"), ("models/a.dff", b"d")])
+        cases = {"sndmod.zip": [("Pack/GTA San Andreas/models/a.dff", b"d"), ("Pack/SoundFX.zip", sounds), ("Pack/extra.zip", other)],
+                 "sndonly.zip": [("Only/SoundFX.zip", sounds), ("Only/read.txt", b"r")]}
+        for name, entries in cases.items():
+            make_zip(os.path.join(src, name), dict(entries))
+            fresh("install " + name, ["install", os.path.join(src, name)])
+            for side, run in (("python", lambda r, a: run_python(r, a)), ("native", lambda r, a: run_native(exe, r, a))):
+                root = os.path.join(scratch, side + name, "mods")
+                os.makedirs(root)
+                run(root, ["install", os.path.join(src, name)])
+                found = {os.path.relpath(os.path.join(d, f), root).replace(os.sep, "/").split("/", 1)[-1] for d, _, fs in os.walk(root) for f in fs}
+                if not {"Bank_076/sound_001.wav", "GENRL/Bank_109/sound_002.wav"} <= found or "SoundFX.zip" in found:
+                    fail("%s %s: the sounds are not unpacked (%s)" % (side, name, sorted(found)))
         for name in ("name437.zip", "nameutf8.zip"):
             root = os.path.join(scratch, name, "mods")
             os.makedirs(root)

@@ -254,7 +254,10 @@ namespace gtasa::modmgr
             removeJunk(staging);
             const fs::path logo = modinstall::rootPreview(staging);
             std::string packNote;
-            const std::vector<modinstall::LayoutMod> outs = modinstall::planLayout(staging, fallback, onePack, {usefulFile, isImage, isGameTreeName}, packNote);
+            std::vector<modinstall::LayoutMod> outs = modinstall::planLayout(staging, fallback, onePack, {usefulFile, isImage, isGameTreeName}, packNote);
+            modinstall::Options unpack;
+            unpack.inflate = [](const uint8_t *p, size_t n, size_t limit, std::vector<uint8_t> &out) { return platform::inflate(p, n, true, limit, out); };
+            modinstall::addSoundZips(staging, fallback, outs, unpack);
             if (outs.empty())
             {
                 // [sa] only PC plug-ins inside: say that, not "nothing found"

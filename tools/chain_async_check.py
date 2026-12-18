@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Hidden-run proof of the asynchronous VIF1 chain walk (PS2X_CHAIN_ASYNC, docs/PERFORMANCE.md): every chain is walked at the kick
-and once more on the walk's thread while the game goes on, and the two are compared byte for byte.
+and once more on the walk's thread while the game goes on, and the two are compared byte for byte. The GIF channel's texture chains
+(PS2X_GIF_CHAIN_ASYNC) are among them, counted on their own too.
 
     python3 tools/chain_async_check.py --exe build/sa --iso SA.iso --data EMPTY_DIR [--port 48700] [--delay 10000]
                                        [--only teleports,streets,interiors,clothes,missions,schools,newgame] [--missions 11,73,66] [--env NAME=VALUE ...]
@@ -23,22 +24,26 @@ from dress_check import PLACES, dress, price_list  # noqa: E402
 from interior_check import TOUR, ask, fault, visit  # noqa: E402
 from mission_start_check import scripts, start_mission  # noqa: E402
 
-COMPARED = re.compile(r"\[chain\] verify: (\d+) asynchronous walks compared, (\d+) differed")
+COMPARED = re.compile(r"\[chain\] verify: (\d+) asynchronous walks compared, (\d+) differed.*?GIF chains: (\d+)")
 DIFFERS = "[chain] verify: asynchronous walk differs"
-KICKS = re.compile(r"\[chain\] VIF1 chain kicks: (\d+), (\d+) asynchronous")
+KICKS = re.compile(r"\[chain\] VIF1 chain kicks: (\d+), (\d+) asynchronous.*?GIF chain kicks: (\d+), (\d+) asynchronous")
+
+
+STREETS = ("teleports", "streets", "models")  # the parts that play out of doors
 
 
 def totals(g):
-    """(walks compared, differed, chain kicks, asynchronous ones) of this game so far"""
-    compared = differed = kicks = asynchronous = lines = 0
+    """(walks compared, differed, VIF1 chain kicks, asynchronous ones, GIF walks compared, GIF chain kicks, asynchronous ones) of this game so far"""
+    compared = differed = kicks = asynchronous = lines = gif = gif_kicks = gif_async = 0
     with open(g.log_path, errors="replace") as fh:
         for line in fh:
             lines += DIFFERS in line
             if m := COMPARED.search(line):
-                compared, differed = int(m[1]), int(m[2])
+                compared, differed, gif = int(m[1]), int(m[2]), int(m[3])
             elif m := KICKS.search(line):
                 kicks, asynchronous = kicks + int(m[1]), asynchronous + int(m[2])
-    return compared, max(differed, lines), kicks, asynchronous
+                gif_kicks, gif_async = gif_kicks + int(m[3]), gif_async + int(m[4])
+    return compared, max(differed, lines), kicks, asynchronous, gif, gif_kicks, gif_async
 
 
 def chain_streets(g, _a):
@@ -221,7 +226,7 @@ def main():
         games += [(s, s, [("", school(m))]) for s, m in (("school-driving", 71), ("school-flying", 83))]
     if "newgame" in only:
         games.append(("new game", None, [("", chain_new_game)]))
-    env = {"PS2X_CHAIN_ASYNC": "verify", "PS2X_CHAIN_ASYNC_LOG": "1", "SA_VEHFEAT_FRAMECHECK": "1", "PS2X_HIDDEN_WINDOW": "1280x720"}
+    env = {"PS2X_CHAIN_ASYNC": "verify", "PS2X_GIF_CHAIN_ASYNC": "1", "PS2X_CHAIN_ASYNC_LOG": "1", "SA_VEHFEAT_FRAMECHECK": "1", "PS2X_HIDDEN_WINDOW": "1280x720"}
     if a.delay:
         env["PS2X_CHAIN_ASYNC_DELAY_US"] = str(a.delay)
     env.update(e.split("=", 1) for e in a.env)
@@ -243,9 +248,11 @@ def main():
                 d = [n - b for n, b in zip(now, before)]
                 before = now
                 label = "%s: %s" % (name, part_name) if part_name else name
-                print("  %-26s %7d walks compared, %d differed; %d of %d kicks asynchronous%s" % (label, d[0], d[1], d[3], d[2], "  " + why if why else ""),
-                      flush=True)
-                if why or d[1] or not (d[0] or env["PS2X_CHAIN_ASYNC"] != "verify"):
+                # on the streets every frame kicks GIF chains: none compared there proves nothing about them
+                gif_missing = not d[4] and (d[5] or part_name in STREETS) and env.get("PS2X_GIF_CHAIN_ASYNC", "1")[:1] != "0" and env["PS2X_CHAIN_ASYNC"] == "verify"
+                print("  %-26s %7d walks compared, %d differed; VIF1: %d asynchronous, %d at the kick; GIF: %d asynchronous, %d at the kick, %d compared%s%s"
+                      % (label, d[0], d[1], d[3], d[2] - d[3], d[6], d[5] - d[6], d[4], "  NO GIF WALK COMPARED" if gif_missing else "", "  " + why if why else ""), flush=True)
+                if why or d[1] or not (d[0] and not gif_missing or env["PS2X_CHAIN_ASYNC"] != "verify"):
                     bad.append(label)
                     g.keep = True
                 if why:

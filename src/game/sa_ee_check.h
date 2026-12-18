@@ -2,6 +2,8 @@
 // comparing (SA_EE_VERIFY=1), and the rows of a RenderWare matrix product. Game thread.
 #pragma once
 
+#include <string>
+
 #include "game/sa_hook.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
@@ -19,6 +21,8 @@ namespace gtasa::eenative
         bool frames = true;  // RenderWare's frame hierarchy update (SA_FRAMES_NATIVE)
         bool visible = true; // on screen / behind an occluder (SA_VISIBLE_NATIVE)
         bool packets = true; // room in the packet under construction (SA_PACKETS_NATIVE)
+        bool node = true;    // one association's node of the animation blend, 0x105BA0 with the slerp and the sine (SA_ANIM_NODE_NATIVE)
+        bool blend = true;   // the blend's loop over its nodes, 0x103080 (SA_ANIM_BLEND_NATIVE)
     };
     extern Switches g_switches;
     extern bool g_time; // `natives time on|off`: each call takes one of the two versions at random and is timed, `natives` prints the averages
@@ -40,6 +44,10 @@ namespace gtasa::eenative
         uint64_t runs = 0, differed = 0, whole = 0; // whole: of them with all memory compared
         uint32_t wholeShown = 0;                    // lines written for a difference that all of memory showed
         double wholeUntil = 0.0;
+        // `natives status`: is the hook in the function table (the result of sa_hook::replace), how often the game called it, how often the
+        // C++ version did the call (outside SA_EE_VERIFY=1; there `runs` are the calls it did)
+        bool installed = false;
+        uint64_t entered = 0, native = 0;
         double pause = 10.0; // between two of those, in lengths of the last one
 
         struct Time
@@ -88,4 +96,6 @@ namespace gtasa::eenative
     void leaveProduct(R5900Context *ctx, const ProductRows &rows); // VU0's registers as the function leaves them
 
     void installScene(PS2Runtime &runtime); // sa_ee_scene.cpp
+    std::string sceneNeedsStart(bool node, bool blend); // sa_ee_scene.cpp: "" or which animation piece needs its start switch
+    std::string sceneStatus();              // sa_ee_scene.cpp: for each piece of this file whether it is installed, its calls, and why the animation pieces gave up
 }

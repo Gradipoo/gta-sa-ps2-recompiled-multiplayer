@@ -927,6 +927,64 @@ def split_cleo(side):
     return outs
 
 
+# a zip inside a mod that holds only sounds in bank folders (the PC readme says to import them with a tool): unpacked
+SOUND_ZIP_FILE = re.compile(r"(?:.*?/)??((?:(?:genrl|feet|pain_a|spc_ea|spc_fa|spc_ga|spc_na|spc_pa)/)?bank_\d+/[^/]+\.(?:wav|ogg|mp3))$", re.I)
+
+
+def sound_zip_files(path):
+    """[(entry's path, path inside the mod)] when the zip at `path` holds bank sounds and nothing else but text files, else []."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            names = [safe_member(entry_name(i)) for i in z.infolist() if not i.is_dir()]
+    except (OSError, zipfile.BadZipFile, UnicodeDecodeError, NotImplementedError):
+        return []
+    out = []
+    for rel in names:
+        if rel is None:
+            return []
+        if not rel or ext(rel) in (".txt", ".url", ".nfo") or rel.startswith("__MACOSX/") or os.path.basename(rel) in (".DS_Store", "Thumbs.db"):
+            continue
+        hit = SOUND_ZIP_FILE.match(rel)
+        if not hit:
+            return []
+        out.append((rel, hit.group(1)))
+    return out
+
+
+def add_sound_zips(staging, outs, fallback):
+    """The sound zips in `staging` unpacked into the mod they came with: the deepest one that holds the zip, else the only
+    one (a zip beside the game folder of the download); with no other mod file the sounds are a mod of their own. A zip
+    beside a pack of several mods stays where it is."""
+    zips = []
+    for base, _, files in os.walk(staging):
+        zips += [os.path.join(base, f) for f in sorted(files) if ext(f) == ".zip"]
+    for path in sorted(zips):
+        sounds = sound_zip_files(path)
+        if not sounds:
+            continue
+        holding = [o[0] for o in outs if path.startswith(o[0] + os.sep)]
+        if holding:
+            owner = max(holding, key=len)
+        elif len(outs) == 1:
+            owner = outs[0][0]
+        elif not outs:
+            owner = os.path.join(staging, ".sounds")
+            os.makedirs(owner)
+            outs.append((owner, fallback, ""))
+        else:
+            continue
+        work = os.path.join(staging, ".sound-zip")
+        unzip(path, work, staging)
+        for rel, to in sounds:
+            target = os.path.join(owner, *to.split("/"))
+            if not os.path.exists(target):  # a loose file of the mod wins over the zip's
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                os.replace(os.path.join(work, *rel.split("/")), target)
+        shutil.rmtree(work, ignore_errors=True)
+        NOTES.append("Unpacked the sounds in " + os.path.basename(path))
+        os.remove(path)
+
+
 def place(staging, fallback, root, one, source_name):
     """The unpacked tree in `staging` moved into the mods folder as one mod or several (sa_modmgr.cpp place)."""
     remove_junk(staging)
@@ -983,6 +1041,7 @@ def place(staging, fallback, root, one, source_name):
             consider(m, os.path.basename(m))
     elif holds_useful(top):
         consider(top, candidate or fallback)
+    add_sound_zips(staging, outs, fallback)
     if not outs:
         tc.fail("no mod files found (expected .dff .txd .ide .dat .cfg .ifp .col or .lua files, or a game-tree folder like "
                 "models/ or data/)", "mod_empty")

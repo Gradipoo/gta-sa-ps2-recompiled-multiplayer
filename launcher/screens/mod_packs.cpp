@@ -9,7 +9,9 @@
 #include "model/os.h"
 #include "model/system.h"
 #include "platform/platform.h"
+#include "ui/text_field.h"
 #include "util/env.h"
+#include "util/str.h"
 #include "util/u8path.h"
 
 #include "../../src/game/sa_mod_install.h"
@@ -64,6 +66,8 @@ namespace screens::modpacks
             // the page follows a run: where its panel is (content coordinates) and which phase it was in (0 none, 1 running, 2 result)
             float panelTop = 0, resultTop = 0;
             int phase = 0, shownPhase = 0;
+            bool catalogue = false; // the page shows the single mods (the last draw), not the packs
+            std::string search;     // the catalogue's search box
             std::string showId;     // the card a drop opened: the page scrolls to it
             double followUntil = 0; // the page keeps the panel in view this long after a change (the content's height settles over a frame or two)
             // demo
@@ -593,6 +597,8 @@ namespace screens::modpacks
             if (r)
             {
                 c.text(kFontBody, px(theme::bodyText()), theme::kText, tr(r->summary));
+                if (r->scripts)
+                    c.text(kFontBody, px(theme::smallText()), theme::kAmber, tr("Its scripts need script access: allow it when the launcher asks after the install."), 1.3f);
                 std::string facts;
                 auto fact = [&](const std::string &t) { facts += (facts.empty() ? "" : "  \xC2\xB7  ") + t; };
                 if (r->downloadMb > 0)
@@ -694,13 +700,14 @@ namespace screens::modpacks
                         back.push_back(all.back());
                 }
                 const std::vector<std::string> &names = on > 0 || back.empty() ? all : back;
-                if (small(on > 0 ? tr("Switch the pack off") : tr("Switch the pack on"), ButtonStyle::Secondary, idle))
+                const bool one = r && r->mod; // the words of one mod, not of a pack
+                if (small(on > 0 ? (one ? tr("Switch the mod off") : tr("Switch the pack off")) : (one ? tr("Switch the mod on") : tr("Switch the pack on")), ButtonStyle::Secondary, idle))
                 {
                     std::vector<std::string> args = {on > 0 ? "disable" : "enable"};
                     args.insert(args.end(), names.begin(), names.end());
                     app.startModsCommand(args, on > 0 ? trf("Turning off {0}", {name}) : trf("Turning on {0}", {name}));
                 }
-                const std::string rem = cd.confirmRemove ? tr("Really remove it?") : tr("Remove the pack");
+                const std::string rem = cd.confirmRemove ? tr("Really remove it?") : one ? tr("Remove the mod") : tr("Remove the pack");
                 if (small(rem, cd.confirmRemove ? ButtonStyle::Danger : ButtonStyle::Ghost, idle))
                 {
                     if (cd.confirmRemove)
@@ -838,7 +845,8 @@ namespace screens::modpacks
                 else if (r && cd.match != mp::Match::No)
                     indent.text(kFontBody, px(theme::smallText()), theme::kTeal, trf("Recognised: {0}", {r->name}), 1.3f);
                 else if (r)
-                    indent.text(kFontBody, px(theme::smallText()), theme::kAmber, tr("It does not look like this pack. It will be installed like any other mod."), 1.3f);
+                    indent.text(kFontBody, px(theme::smallText()), theme::kAmber, r->mod ? tr("It does not look like this mod. It will be installed like any other mod.")
+                                       : tr("It does not look like this pack. It will be installed like any other mod."), 1.3f);
             }
             c.y = indent.y + px(8);
 
@@ -870,7 +878,7 @@ namespace screens::modpacks
             else
             {
                 const bool update = !parts.empty() && r && !r->version.empty() && (*parts[0])["pack_version"].str() != r->version;
-                std::string label = !parts.empty() ? (update ? tr("Update the pack") : tr("Install again")) : tr("Install");
+                std::string label = !parts.empty() ? (update ? (r->mod ? tr("Update the mod") : tr("Update the pack")) : tr("Install again")) : tr("Install");
                 const uint64_t freeNow = cd.file.empty() ? 0 : freeHere(app);
                 defaultChoices(app, cd, r, freeNow);
                 const uint64_t need = cd.readable ? chosenBytes(cd, r) : 0;
@@ -1077,6 +1085,8 @@ namespace screens::modpacks
         mp::Match best = mp::Match::No;
         for (const mp::Recipe &r : mp::recipes())
         {
+            if (r.mod != g.catalogue)
+                continue;
             classifyChosen(file, &r);
             if (file.match > best)
             {
@@ -1090,13 +1100,14 @@ namespace screens::modpacks
         return true;
     }
 
-    void draw(App &app, Rect r)
+    void draw(App &app, Rect r, bool catalogue)
     {
+        g.catalogue = catalogue;
         if (!g.demoActive && g.runId.empty() && g.cards.empty() && mp::recipes().empty())
         {
             ui::paragraph(kFontBody, px(theme::bodyText()), {r.x, r.y, r.w, 0}, theme::kFaint, tr("The list of packs is missing."));
         }
-        const ui::Id scroll = ui::id("#mods-packs");
+        const ui::Id scroll = ui::id(catalogue ? "#mods-catalogue" : "#mods-packs");
         ui::beginScroll(scroll, r);
         float y = r.y;
         const float cardW = std::min(r.w, px(760));
@@ -1125,15 +1136,36 @@ namespace screens::modpacks
             }
             y += h + px(10);
         };
+        if (catalogue)
+        {
+            ui::textField("#cat-search", {x, y, std::min(cardW, px(360)), px(theme::tap(36))}, g.search, tr("Search"), 80);
+            y += px(theme::tap(36)) + px(10);
+        }
+        const std::string wanted = sa_util::lower(g.search);
+        int shown = 0;
         for (const mp::Recipe &rc : mp::recipes())
         {
+            std::string text = rc.name;
+            for (const std::string &a : rc.authors)
+                text += " " + a;
+            if (rc.mod != catalogue || (catalogue && !wanted.empty() && sa_util::lower(text).find(wanted) == std::string::npos))
+                continue;
+            ++shown;
             ui::pushId(rc.id);
             place(&rc, rc.id);
             ui::popId();
         }
-        ui::pushId("#other");
-        place(nullptr, "");
-        ui::popId();
+        if (catalogue && !shown)
+        {
+            ui::paragraph(kFontBody, px(theme::smallText()), {x, y, cardW, 0}, theme::kDim, tr("No mod with that name here yet."), 1.3f);
+            y += px(28);
+        }
+        if (!catalogue)
+        {
+            ui::pushId("#other");
+            place(nullptr, "");
+            ui::popId();
+        }
         for (const std::string &p : mp::problems())
             ui::paragraph(kFontBody, px(theme::smallText()), {x, y, cardW, 0}, theme::kRed, tr("A pack note was left out: ") + p);
         ui::endScroll(scroll, y + px(10));

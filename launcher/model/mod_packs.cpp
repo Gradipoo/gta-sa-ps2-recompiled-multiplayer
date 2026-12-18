@@ -54,6 +54,8 @@ namespace launcher::modpacks
             if (r.id.size() < 3 || !textOk(r.name, 120) || (!r.version.empty() && !textOk(r.version, 120)) || !textOk(j["summary"].str(), 600))
                 return why = "text", false;
             r.summary = j["summary"].str();
+            r.mod = j["kind"].str() == "mod";
+            r.scripts = j["scripts"].boolean();
             r.credits = j["credits"].str();
             r.performanceNote = j["performance_note"].str();
             r.pageNote = j["page_note"].str();
