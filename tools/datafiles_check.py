@@ -150,6 +150,10 @@ def test_timecyc(r):
     cut[k[4]] = " ".join(cut[k[4]].split()[:-1])
     info, outc, notes = r.run("DATA/TIMECYC.DAT", base, [("cut", ("\n".join(cut) + "\n").encode())])
     check(info.get("changed") == 1 and info.get("misfits") == 0 and outc == out, "timecyc: a 51-value row gets the disc's last value (%s)" % info)
+    # a PC file's screen filter strength (column 41: full is 255 on PC, 127 on the PS2) is halved
+    info, out_a, notes = r.run("DATA/TIMECYC.DAT", base, [("a", edit_row(base, 0, 4, 40, "255"))])
+    row = [l for l in out_a.decode().splitlines() if l.strip() and not l.startswith("//")][4].split()
+    check(row[40] == "127" and any("halved" in n for n in notes), "timecyc: a filter strength of 255 becomes 127 (%s)" % row[40])
     # rows that would break the PS2 reader
     bad = base.decode().splitlines()
     k = [i for i, l in enumerate(bad) if l.strip() and not l.startswith("//")]

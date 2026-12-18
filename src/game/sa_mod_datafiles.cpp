@@ -293,7 +293,7 @@ namespace gtasa::mods::datafiles
                         isFloat[c] = true;
             }
             const size_t baseRows = p.base->size();
-            size_t converted = 0, rounded = 0, filled = 0;
+            size_t converted = 0, rounded = 0, filled = 0, halved = 0;
             auto convert = [&](const std::vector<std::string> &in, size_t at, std::string &why) -> std::vector<std::string> {
                 std::vector<std::string> t;
                 if (in.size() == kTcCols)
@@ -338,6 +338,15 @@ namespace gtasa::mods::datafiles
                         return {};
                     }
                 }
+                // Alpha1 / Alpha2, the screen filter's strength: full is 127 on the PS2 and 255 in a PC file. A larger value
+                // taken as it is smears the whole picture. A value the disc's own row has stays (two of its rows are higher).
+                const std::vector<std::string> dt = at < baseRows ? tokens((*p.base)[at].out[0], st) : std::vector<std::string>();
+                for (const size_t c : {size_t(40), size_t(44)})
+                    if (const int a = std::atoi(t[c].c_str()); a > 128 && !(c < dt.size() && std::atoi(dt[c].c_str()) == a))
+                    {
+                        t[c] = std::to_string(a / 2);
+                        ++halved;
+                    }
                 return t;
             };
             auto add = [&](size_t w, size_t h, const Row &row) {
@@ -405,6 +414,8 @@ namespace gtasa::mods::datafiles
                 refuseAll(std::to_string(rows.size()) + " data rows, the PS2 game reads " + std::to_string(baseRows) + " (23 weathers x 8 hours) and the file has no weather headers to match by");
             if (converted)
                 p.notes.push_back(std::to_string(converted) + " rows converted from the PC layout (" + std::to_string(kTcPcCols) + " columns) to the PS2's " + std::to_string(kTcCols) + ": Amb_bl and Amb_Obj_bl dropped");
+            if (halved)
+                p.notes.push_back(std::to_string(halved) + " screen filter strengths halved (the PC scale is twice the PS2's)");
             if (rounded)
                 p.notes.push_back(std::to_string(rounded) + " whole-number values rounded / limited to 0-255 (the game reads them as integers)");
         }
