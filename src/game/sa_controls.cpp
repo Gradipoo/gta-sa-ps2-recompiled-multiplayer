@@ -1858,6 +1858,11 @@ namespace gtasa::controls
     }
 
     Context context() { return static_cast<Context>(g_context.load(std::memory_order_relaxed)); }
+    // [sa] A menu that wants the mouse: the settings menu, the game's pause menu, and the F5 trainer menu while it is open
+    // (like F2, whatever ui.menu_locks_input says). The capture is let go so the cursor can hover, click and scroll its rows;
+    // it comes back by itself when the menu closes (sa_mousecap.h).
+    static bool menuHasMouse() { return ps2control::gameInputBlocked() || context() == Context::Menu || gtasa::trainer::panelOpen(); }
+
     int mouseLookState() { return g_camState.load(std::memory_order_relaxed); }
     void setTouchDragLook(bool on) { g_touchDragLook.store(on, std::memory_order_relaxed); }
     void cameraCutStats(uint64_t &updates, uint64_t &cut, uint64_t &cutMouse)
@@ -2251,7 +2256,7 @@ namespace gtasa::controls
             {
                 std::lock_guard<std::mutex> lock(g_capMutex);
                 return reply("ok " + mousecap::captureLine(g_cap, platform::mouseCaptured(), platform::windowFocused(),
-                                                        ps2control::gameInputBlocked() || context() == Context::Menu,
+                                                        menuHasMouse(),
                                                         settings::value("controls.mouse_recapture") != 0, sa_clock::nowNs() / 1000000));
             }
             if (args.rfind("smooth", 0) == 0)
@@ -2312,7 +2317,7 @@ namespace gtasa::controls
         mousecap::In in;
         in.hidden = ps2control::hiddenMode();
         in.focused = platform::windowFocused();
-        in.menu = ps2control::gameInputBlocked() || context() == Context::Menu;
+        in.menu = menuHasMouse();
         in.allowed = !legacyKeymap() && settings::value("controls.mouse_look") != 0;
         in.escPressed = platform::keyPressed(platform::KEY_ESCAPE);
         in.leftPressed = platform::keyPressed(platform::KEY_MOUSE_LEFT);
