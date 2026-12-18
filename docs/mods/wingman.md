@@ -97,8 +97,14 @@ the list once a second, and right away after a change, as co-op message type **1
 host has it on, whatever its own switch says, and a change reaches players already in the game within about a second (a mod
 that goes off ends what it was doing and lets its people go). The Play online page lists the three: toggles while you host
 (or before you host), the host's choice while you are joined. A joiner of an older host that sends no list keeps the old
-rules: Emotes follows its own switch, Trash Talk and Wingman stay off. Control channel: `coopmods` (status),
-`coopmods set emotes|trashtalk|wingman on|off`.
+rules: Emotes follows its own switch, Trash Talk and Wingman stay off. Once a joiner has heard the list it keeps the host's
+last choice until it leaves, even if the host goes quiet for a few seconds. A mod's `force` test command counts only offline or
+on the host.
+
+Each mod has a version number (`kVersions` in `sa_coopmods.h`), sent after the list. A joiner whose version of a mod differs from
+the host's runs that mod off and shows "X is off here: the host has another version of it". Raise a mod's number whenever its
+co-op messages or their meaning change. A host from before the numbers counts as version 1. Control channel: `coopmods`
+(status, with `mismatch=` bits), `coopmods set emotes|trashtalk|wingman on|off`.
 
 ## Staying in sync
 
@@ -138,6 +144,8 @@ reaction); help (backup or heckle); result (total, ending, the friend); leave; e
 
 - `python3 tools/wingman_check.py`: the taste, round scores at the edges of the 150 ms window, totals and endings, the help
   caps, the slap and knockout roll, the places, the wire sizes. No game.
+- `python3 tools/coopmods_check.py`: the host's switch list and version bytes, a joiner following the host and keeping its choice
+  while the host is quiet, an older host, a mod of another version sitting out. No game.
 - `python3 -I tools/wingman_live.py -n 3`: hidden games on one computer: the host's switch reaching a player already in the
   game, a perfect combo (a fan and a friend), a bad combo (both slapped, health on each game), the knockout at 100 % and 0 %,
   the Trash Talk feud, leaving mid-combo, the mod off.

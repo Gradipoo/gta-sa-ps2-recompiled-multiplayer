@@ -75,10 +75,10 @@ namespace gtasa::emotes
         {
             const int f = g_force.load();
             // [sa] the host switches the co-op mods for everyone (sa_coopmods.h): a joiner runs Emotes when the host has it on; offline,
-            // the host, and a joiner of an older host: this game's own switch (as before)
+            // the host, and a joiner of an older host: this game's own switch (as before). `force` does not overrule the host.
             const bool mine = settings::value("coop.emotes") != 0;
             coopmods::setLocal(coopmods::kEmotes, f >= 0 ? f == 1 : mine);
-            g_on.store(f >= 0 ? f == 1 : coopmods::on(coopmods::kEmotes, mine));
+            g_on.store(f >= 0 && !coopmods::hostDecides() ? f == 1 : coopmods::on(coopmods::kEmotes, mine));
             g_menuKey.store(settings::value("coop.emote_menu_key"));
             g_talkKey.store(settings::value("coop.emote_talk_key"));
         }
@@ -1566,7 +1566,7 @@ namespace gtasa::emotes
             {
                 g_force.store(a == "on" ? 1 : a == "off" ? 0 : -1);
                 readSettings();
-                return reply(sa_str::fmt<32>("ok force=%d on=%d", g_force.load(), g_on.load() ? 1 : 0));
+                return reply(sa_str::fmt<64>("ok force=%d on=%d host_decides=%d", g_force.load(), g_on.load() ? 1 : 0, coopmods::hostDecides() ? 1 : 0));
             }
             if (v == "do" || v == "crew") // emotes do NAME|N: as if picked from the list; emotes crew raise|line|hype|shake
             {

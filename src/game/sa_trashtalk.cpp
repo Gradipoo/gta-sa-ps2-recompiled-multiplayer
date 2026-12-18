@@ -253,6 +253,8 @@ namespace gtasa::trashtalk
     {
         if (n < 1)
             return;
+        // [sa] a joiner with another version of the mod than the host's sits it out (sa_coopmods.h): its messages may mean other things
+        const bool sameVersion = coopmods::compatible(coopmods::kTrashTalk);
         std::lock_guard<std::mutex> lock(g_mu);
         if (g_s.host)
         {
@@ -266,6 +268,11 @@ namespace gtasa::trashtalk
         }
         if (from != 0)
             return;
+        if (!sameVersion)
+        {
+            g_s.hostOn = false, g_s.brawls.clear();
+            return;
+        }
         if (body[0] == kStatus)
             takeStatus(body, n);
         else if (body[0] == kTaunt && n == sizeof(TauntMsg) && g_s.hostOn)
