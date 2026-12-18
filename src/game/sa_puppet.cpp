@@ -119,7 +119,9 @@ namespace gtasa::puppet
             std::chrono::steady_clock::time_point carHeard;
             uint32_t carVeh = 0;                     // the copy it drives / last drove (reused when it gets back in)
             bool carBusy = false;                    // getting in
-            uint32_t carRetryAt = 0, outSince = 0, boards = 0, warpsOut = 0, carSnaps = 0;
+            uint32_t carRetryAt = 0, boards = 0, warpsOut = 0, carSnaps = 0;
+            bool outWaiting = false;
+            std::chrono::steady_clock::time_point outSince{}, warpRetryAt{};
         };
         std::mutex g_mu;
         std::vector<Puppet> g_puppets;
@@ -168,7 +170,7 @@ namespace gtasa::puppet
             // RC cars are never left by the triangle: the game's own leave-car task never ends for one (every other game hung
             // when a player got out of an RC Bandit), so a puppet in one is warped out instead (processHook)
             const uint32_t pv = vehicleOf(p.ped);
-            const bool triangle = !p.wantCar && pv != 0 && !isRcVehicle(pv);
+            const bool triangle = !p.wantCar && pv != 0 && !isRcVehicle(pv) && ((p.processed & 3u) == 0u);
             st[14] = p.in.square ? 255 : 0, st[15] = triangle ? 255 : 0, st[16] = p.in.cross ? 255 : 0, st[17] = p.in.circle ? 255 : 0;
             std::memcpy(p.pad, st, kPadStateSize);
             p.pad[0x6E] = 0; // DisablePlayerControls
@@ -435,14 +437,22 @@ namespace gtasa::puppet
             const uint32_t m = r32(veh + 0x14u);
             if (!inRam(m))
                 return;
-            for (int r = 0; r < 3; ++r)
-                for (int k = 0; k < 3; ++k)
-                    wf(m + 0x10u * (uint32_t)r + 4u * (uint32_t)k, c.rot[3 * r + k]);
-            if (all)
+            bool rotOk = true;
+            for (int k = 0; k < 9 && rotOk; ++k)
+                rotOk = std::isfinite(c.rot[k]);
+            if (rotOk)
+                for (int r = 0; r < 3; ++r)
+                    for (int k = 0; k < 3; ++k)
+                        wf(m + 0x10u * (uint32_t)r + 4u * (uint32_t)k, c.rot[3 * r + k]);
+            if (all && std::isfinite(c.pos[0]) && std::isfinite(c.pos[1]) && std::isfinite(c.pos[2]))
                 for (int k = 0; k < 3; ++k)
                     wf(m + 0x30u + 4u * (uint32_t)k, c.pos[k]);
-            for (int k = 0; k < 3; ++k)
-                wf(veh + 0x44u + 4u * (uint32_t)k, c.move[k]), wf(veh + 0x50u + 4u * (uint32_t)k, c.turn[k]);
+            if (std::isfinite(c.move[0]) && std::isfinite(c.move[1]) && std::isfinite(c.move[2]))
+                for (int k = 0; k < 3; ++k)
+                    wf(veh + 0x44u + 4u * (uint32_t)k, c.move[k]);
+            if (std::isfinite(c.turn[0]) && std::isfinite(c.turn[1]) && std::isfinite(c.turn[2]))
+                for (int k = 0; k < 3; ++k)
+                    wf(veh + 0x50u + 4u * (uint32_t)k, c.turn[k]);
             std::memcpy(const_cast<uint8_t *>(ram()) + veh + kVehColours, c.colours, 4);
             wf(veh + kVehHealth, c.health);
         }
@@ -452,7 +462,7 @@ namespace gtasa::puppet
         void followCar(Puppet &p, uint32_t veh)
         {
             std::lock_guard<std::mutex> lock(g_mu);
-            if (!p.wantCar || !p.car.driver || r32(veh + kVehDriver) != p.ped)
+            if (!p.wantCar || !p.car.driver || r32(veh + kVehDriver) != p.ped || (int16_t)(r32(veh + 0x22u) & 0xFFFFu) != p.car.model)
                 return;
             const uint32_t m = r32(veh + 0x14u);
             if (!inRam(m))
@@ -496,7 +506,7 @@ namespace gtasa::puppet
                     p.carBusy = false;
                     rmWatch(const_cast<uint8_t *>(ram()), p.ped, "when its boarding finished");
                     if (v)
-                        p.carVeh = v, ++p.boards;
+                        p.carVeh = v, p.carRetryAt = 0, ++p.boards;
                     return gs;
                 };
                 if (vehicleOf(p.ped) && stage == 0)
@@ -561,15 +571,15 @@ namespace gtasa::puppet
             if (!ok)
                 p.carBusy = false;
         }
-        // out of the car at once, where its player is (when getting out the game's way, by the triangle, did not happen)
-        void warpOut(Puppet &p)
+        // out of the car at once, to (x, y, z) (when getting out by the triangle did not happen, or the player warped/switched cars)
+        void warpOut(Puppet &p, float x, float y, float z)
         {
             const uint32_t h = pedHandle(p.ped);
             if (!h)
                 return;
-            p.outSince = g_frame + 1000; // not again for a while
+            p.warpRetryAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
             ++p.warpsOut;
-            gtasa::script::call(0x0362, {gtasa::script::Arg::integer((int32_t)h), gtasa::script::Arg::real(p.tx), gtasa::script::Arg::real(p.ty), gtasa::script::Arg::real(p.tz + 0.5f)},
+            gtasa::script::call(0x0362, {gtasa::script::Arg::integer((int32_t)h), gtasa::script::Arg::real(x), gtasa::script::Arg::real(y), gtasa::script::Arg::real(z)},
                                 [](const gtasa::script::Result &) {});
         }
 
@@ -861,19 +871,42 @@ namespace gtasa::puppet
             std::lock_guard<std::mutex> lock(g_mu);
             {
                 const uint32_t v = vehicleOf(ped);
+                const auto now = std::chrono::steady_clock::now();
                 if (p->wantCar && !v && !p->carBusy && g_frame >= p->carRetryAt)
                     board((int)(p - g_puppets.data()));
-                if (!p->wantCar && v)
+                bool wrongCar = false;
+                if (p->wantCar && v && !p->carBusy)
                 {
-                    if (isRcVehicle(v) && (!p->outSince || p->outSince <= g_frame))
-                        warpOut(*p); // no triangle for an RC car (fillPad): out at once
-                    else if (!p->outSince)
-                        p->outSince = g_frame;
-                    else if (g_frame > p->outSince + 90) // three seconds of the triangle did not get it out
-                        warpOut(*p);
+                    if (p->car.driver)
+                        wrongCar = (int16_t)(r32(v + 0x22u) & 0xFFFFu) != p->car.model || r32(v + kVehDriver) != ped;
+                    else
+                    {
+                        const uint32_t dped = p->carIsMine ? r32(::gtasa::addr::kPlayersPed)
+                                            : (p->carDriverPuppet >= 0 && p->carDriverPuppet < (int)g_puppets.size()
+                                               ? g_puppets[(size_t)p->carDriverPuppet].ped : 0u);
+                        const uint32_t dveh = vehicleOf(dped);
+                        wrongCar = r32(v + kVehDriver) == ped || (dveh && v != dveh);
+                    }
+                }
+                if (wrongCar)
+                {
+                    if (now >= p->warpRetryAt)
+                        warpOut(*p, p->car.pos[0], p->car.pos[1], p->car.pos[2] + 1.0f);
+                }
+                else if (!p->wantCar && v)
+                {
+                    const uint32_t va = posAddr(v);
+                    const float vx = rf(va), vy = rf(va + 4), vz = rf(va + 8);
+                    const float tx = p->hasTarget ? p->tx : vx, ty = p->hasTarget ? p->ty : vy, tz = p->hasTarget ? p->tz : vz;
+                    const float dx = tx - vx, dy = ty - vy, dz = tz - vz;
+                    const bool farAway = p->hasTarget && (dx * dx + dy * dy + dz * dz > 64.0f);
+                    if (!p->outWaiting)
+                        p->outWaiting = true, p->outSince = now;
+                    if ((isRcVehicle(v) || farAway || now - p->outSince > std::chrono::milliseconds(2000)) && now >= p->warpRetryAt)
+                        warpOut(*p, tx, ty, tz + 0.5f);
                 }
                 else if (!v)
-                    p->outSince = 0;
+                    p->outWaiting = false;
             }
             if (!p->bones.empty())
                 resolveHierarchy(ped, p->clump, p->hier, p->findAt);
