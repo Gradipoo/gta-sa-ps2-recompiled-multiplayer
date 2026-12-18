@@ -120,7 +120,7 @@ namespace gtasa::wingman
             const int f = g_force.load();
             const bool mine = f >= 0 ? f == 1 : on;
             coopmods::setLocal(coopmods::kWingman, mine);
-            g_on.store(f >= 0 ? f == 1 : coopmods::on(coopmods::kWingman, false));
+            g_on.store(f >= 0 && !coopmods::hostDecides() ? f == 1 : coopmods::on(coopmods::kWingman, false)); // [sa] a joiner: the host's, whatever `force` says
             std::lock_guard<std::mutex> lock(g_setMu);
             g_localCfg = c, g_key = key;
         }
@@ -1522,7 +1522,7 @@ namespace gtasa::wingman
             }
             if (g_frame % 30 == 1)
                 readModSettings();
-            else if (g_force.load() < 0) // the host's switch every frame: 30 frames can be seconds on a slow computer
+            else if (g_force.load() < 0 || coopmods::hostDecides()) // the host's switch every frame: 30 frames can be seconds on a slow computer
                 g_on.store(coopmods::on(coopmods::kWingman, false));
             const bool on = g_on.load();
             const bool safe = trainer::playerReady() && sa_overlays::activeName() != "cutscene.nm" && !trainer::locksGame();
@@ -1667,7 +1667,7 @@ namespace gtasa::wingman
             {
                 g_force.store(a == "on" ? 1 : a == "off" ? 0 : -1);
                 readModSettings();
-                return reply(sa_str::fmt<32>("ok force=%d on=%d", g_force.load(), g_on.load() ? 1 : 0));
+                return reply(sa_str::fmt<64>("ok force=%d on=%d host_decides=%d", g_force.load(), g_on.load() ? 1 : 0, coopmods::hostDecides() ? 1 : 0));
             }
             if (v == "invite") // wingman invite ID: as if the key were pressed facing that player
             {

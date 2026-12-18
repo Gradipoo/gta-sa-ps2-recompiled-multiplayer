@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <mutex>
 
 namespace gtasa::coopmods
@@ -18,14 +19,14 @@ namespace gtasa::coopmods
     namespace
     {
         using Clock = std::chrono::steady_clock;
-        constexpr int kEveryMs = 1000, kLostMs = 3000, kChangeRepeats = 3;
+        constexpr int kEveryMs = 1000, kChangeRepeats = 3;
 
         std::atomic<uint16_t> g_local{0};      // this game's own switches
         std::mutex g_mu;                       // the rest
         bool g_online = false, g_host = false;
         uint16_t g_hostBits = 0;               // a joiner: the host's list
-        Clock::time_point g_heard{};           // ... when it came
-        bool g_heardAny = false;
+        uint16_t g_mismatch = 0;               // ... the mods whose version differs from the host's (they sit out)
+        bool g_heardAny = false;               // ... heard in this game (kept until this game leaves)
         uint32_t g_seq = 0, g_lastSeq = 0, g_sent = 0, g_received = 0;
         uint16_t g_sentBits = 0xFFFF;
         int g_burst = 0;
@@ -38,7 +39,8 @@ namespace gtasa::coopmods
         };
         Switch g_switches[kModCount];
 
-        bool heardLately() { return g_heardAny && Clock::now() - g_heard < std::chrono::milliseconds(kLostMs); }
+        bool decidesLocked() { return g_online && !g_host && g_heardAny; }
+        uint16_t runBitsLocked() { return (uint16_t)(g_hostBits & ~g_mismatch); } // a joiner: what runs here
     }
 
     const char *name(int mod)
@@ -70,12 +72,19 @@ namespace gtasa::coopmods
         std::lock_guard<std::mutex> lock(g_mu);
         if (!g_online || g_host)
             return local(mod);
-        return heardLately() ? (g_hostBits >> mod & 1u) != 0 : fallback;
+        return g_heardAny ? (runBitsLocked() >> mod & 1u) != 0 : fallback;
     }
     bool hostDecides()
     {
         std::lock_guard<std::mutex> lock(g_mu);
-        return g_online && !g_host && heardLately();
+        return decidesLocked();
+    }
+    bool compatible(int mod)
+    {
+        if (mod < 0 || mod >= kModCount)
+            return false;
+        std::lock_guard<std::mutex> lock(g_mu);
+        return !decidesLocked() || !(g_mismatch >> mod & 1u);
     }
 
     void registerSwitch(int mod, std::function<bool(bool, std::string &)> set, std::function<bool()> available)
@@ -103,7 +112,7 @@ namespace gtasa::coopmods
         const bool was = g_online && !g_host;
         g_online = online && myId >= 0, g_host = host;
         if (!g_online || (was && host))
-            g_heardAny = false, g_hostBits = 0, g_lastSeq = 0;
+            g_heardAny = false, g_hostBits = 0, g_mismatch = 0, g_lastSeq = 0;
         if (!g_online || !host)
             return;
         const uint16_t bits = g_local.load();
@@ -116,7 +125,9 @@ namespace gtasa::coopmods
             --g_burst;
         g_sentAt = now;
         const ListMsg m{1, (uint8_t)kModCount, bits, ++g_seq};
-        toAll.emplace_back((const uint8_t *)&m, (const uint8_t *)&m + sizeof m);
+        Packet p((const uint8_t *)&m, (const uint8_t *)&m + sizeof m);
+        p.insert(p.end(), std::begin(kVersions), std::end(kVersions));
+        toAll.push_back(std::move(p));
         ++g_sent;
     }
 
@@ -136,7 +147,14 @@ namespace gtasa::coopmods
         // mods the host does not know about (an older host) count as off
         const uint16_t known = (uint16_t)((1u << std::min<int>(m.count, 16)) - 1u);
         g_hostBits = (uint16_t)(m.bits & known);
-        g_heard = Clock::now(), g_heardAny = true;
+        // the host's version of each mod both games know (none sent: an older host, version 1)
+        const bool hasVersions = n >= sizeof m + m.count;
+        uint16_t mismatch = 0;
+        for (int i = 0; i < std::min<int>(m.count, kModCount); ++i)
+            if ((hasVersions ? body[sizeof m + i] : (uint8_t)1) != kVersions[i])
+                mismatch |= (uint16_t)(1u << i);
+        g_mismatch = mismatch;
+        g_heardAny = true;
         ++g_received;
     }
 
@@ -145,40 +163,42 @@ namespace gtasa::coopmods
         std::string statusText()
         {
             std::lock_guard<std::mutex> lock(g_mu);
-            const bool decides = g_online && !g_host && heardLately();
-            std::string out = sa_str::fmt<160>("ok online=%d host=%d host_decides=%d local=%u host_bits=%u sent=%u received=%u", g_online ? 1 : 0, g_host ? 1 : 0,
-                                               decides ? 1 : 0, (unsigned)g_local.load(), (unsigned)g_hostBits, g_sent, g_received);
+            const bool decides = decidesLocked();
+            std::string out = sa_str::fmt<200>("ok online=%d host=%d host_decides=%d local=%u host_bits=%u mismatch=%u sent=%u received=%u", g_online ? 1 : 0,
+                                               g_host ? 1 : 0, decides ? 1 : 0, (unsigned)g_local.load(), (unsigned)g_hostBits, (unsigned)g_mismatch, g_sent, g_received);
             for (int m = 0; m < kModCount; ++m)
             {
                 const bool l = (g_local.load() >> m & 1u) != 0;
-                const bool eff = (!g_online || g_host) ? l : decides ? (g_hostBits >> m & 1u) != 0 : (m == kEmotes && l); // the joiners' fallback
+                const bool eff = (!g_online || g_host) ? l : decides ? (runBitsLocked() >> m & 1u) != 0 : (m == kEmotes && l); // the joiners' fallback
                 out += sa_str::fmt<48>(" %s=%d", word(m), eff ? 1 : 0);
             }
             return out;
         }
 
-        // a joiner: say when the host switches a mod (game thread)
-        uint16_t g_shownBits = 0;
+        // a joiner: say when the host switches a mod, and when a mod the host has on sits out here (another version) (game thread)
+        uint16_t g_shownBits = 0, g_shownSitOut = 0;
         bool g_shownValid = false;
         void frame()
         {
-            uint16_t bits;
+            uint16_t bits, mismatch;
             bool decides;
             {
                 std::lock_guard<std::mutex> lock(g_mu);
-                decides = g_online && !g_host && heardLately();
-                bits = g_hostBits;
+                decides = decidesLocked();
+                bits = g_hostBits, mismatch = g_mismatch;
             }
             if (!decides)
             {
-                g_shownValid = false;
+                g_shownValid = false, g_shownSitOut = 0;
                 return;
             }
-            if (g_shownValid && bits != g_shownBits)
-                for (int m = 0; m < kModCount; ++m)
-                    if ((bits ^ g_shownBits) >> m & 1u)
-                        trainer::showToast(sa_str::fmt<64>("The host turned %s %s", name(m), (bits >> m & 1u) ? "on" : "off"), 3.0f);
-            g_shownBits = bits, g_shownValid = true;
+            const uint16_t sitOut = (uint16_t)(bits & mismatch);
+            for (int m = 0; m < kModCount; ++m)
+                if ((sitOut & ~g_shownSitOut) >> m & 1u)
+                    trainer::showToast(sa_str::fmt<96>("%s is off here: the host has another version of it", name(m)), 4.0f);
+                else if (g_shownValid && ((bits ^ g_shownBits) & ~mismatch) >> m & 1u)
+                    trainer::showToast(sa_str::fmt<64>("The host turned %s %s", name(m), (bits >> m & 1u) ? "on" : "off"), 3.0f);
+            g_shownBits = bits, g_shownSitOut = sitOut, g_shownValid = true;
         }
     }
 
