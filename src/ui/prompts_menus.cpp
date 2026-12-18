@@ -151,6 +151,8 @@ namespace ui::prompts
         h.push_back(shortcut("G", "also touches"));
         if (canAllow && (!single || detail))
             h.push_back(shortcut("A", "script access"));
+        if (!single || detail)
+            h.push_back(shortcut("K", "keys"));
         if (!single)
             h.push_back(shortcut("PgUp / PgDn, Shift+Up / Down", "scroll details"));
         h.push_back(text("", "", "right stick, L2 / R2: scroll details"));

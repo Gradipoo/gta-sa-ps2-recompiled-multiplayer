@@ -2558,6 +2558,14 @@ namespace gtasa::trainer
         return true;
     }
 
+    bool openModsPage(int page)
+    {
+        if (!openTab("mods"))
+            return false;
+        g_pendingModsPage = page;
+        return true;
+    }
+
     void registerSettings()
     {
         menu::registerSettings();   // [sa] the Menu layout settings

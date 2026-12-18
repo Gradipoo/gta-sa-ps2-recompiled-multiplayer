@@ -1619,6 +1619,7 @@ right stick, L2 / R2: scroll details	analógico direito, L2 / R2: rolar detalhes
 run	executar
 running	rodando
 script access	acesso aos scripts
+keys	teclas
 script data	dados de script
 script files will run (CLEO / Lua)	arquivos de script que vão rodar (CLEO / Lua)
 scroll	rolar

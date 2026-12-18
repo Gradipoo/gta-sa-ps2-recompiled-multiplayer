@@ -1640,6 +1640,7 @@ right stick, L2 / R2: scroll details	sağ çubuk, L2 / R2: ayrıntıları kaydı
 run	çalıştır
 running	çalışıyor
 script access	betik erişimi
+keys	tuşlar
 script data	betik verisi
 script files will run (CLEO / Lua)	betik dosyası çalışacak (CLEO / Lua)
 scroll	kaydır

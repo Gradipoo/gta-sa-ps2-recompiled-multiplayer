@@ -29,6 +29,8 @@
 #include "game/sa_modmgr_detail.h"
 #include "game/sa_modmgr_group.h"
 #include "game/sa_modkeys.h"
+#include "game/sa_modkeymap.h"
+#include "game/sa_menu_tabs.h"
 #include "game/sa_modmgr_meta.h"
 #include "game/sa_modmgr_view.h"
 #include "game/sa_mods.h"
@@ -1334,12 +1336,22 @@ namespace gtasa::modmgr
             g_gesture.reset();
         }
         // [sa] the pad's "more actions" list (R3): what the keyboard has on letters, the chips on a mouse / finger
-        enum MoreId { MoreEdit, MoreAllow, MoreSearch, MoreFolder, MoreInstall, MorePath, MoreRestart, MorePackSwitch, MorePackOpen, MoreSmaller, MoreBigger };
+        enum MoreId { MoreEdit, MoreAllow, MoreSearch, MoreFolder, MoreInstall, MorePath, MoreRestart, MorePackSwitch, MorePackOpen, MoreSmaller, MoreBigger, MoreKeys };
         struct MoreItem
         {
             std::string label;
             MoreId id;
         };
+        // [sa] Keys: the selected mod's keys are changed on the Mods tab; the card page closes and that page opens
+        void openKeys()
+        {
+            const Disc::ModReport *r = currentMod();
+            if (!r || !modkeymap::keymapOn())
+                return;
+            const std::string folder = r->name; // setOpen(false) may drop the list r points into
+            setOpen(false);
+            menu::openModKeys(folder);
+        }
         std::vector<MoreItem> moreItems()
         {
             std::vector<MoreItem> v;
@@ -1356,6 +1368,8 @@ namespace gtasa::modmgr
                 const bool on = std::find(r->allowed.begin(), r->allowed.end(), r->wants.front()) != r->allowed.end();
                 v.push_back({on ? "Revoke script access" : "Allow script access", MoreAllow});
             }
+            if (r && modkeymap::keymapOn())
+                v.push_back({"Keys", MoreKeys});
             v.push_back({"Search", MoreSearch});
             v.push_back({"Open the mods folder", MoreFolder});
             v.push_back({"Install all (inbox)", MoreInstall});
@@ -1374,6 +1388,7 @@ namespace gtasa::modmgr
             case MorePackSwitch: flipPack(); break;
             case MorePackOpen: openSelected(); break;
             case MoreAllow: toggleAllow(); break;
+            case MoreKeys: openKeys(); break;
             case MoreSearch: g_searching = true, g_search.clear(), rebuildView(); break;
             case MoreFolder: openFolder(); break;
             case MoreInstall: installAll(); break;
@@ -1457,7 +1472,7 @@ namespace gtasa::modmgr
                 std::string label, key;
                 bool *fired;
             };
-            bool edt = false, tog = false, pdn = false, pup = false, rel = false, opn = false, ins = false, ptx = false, alw = false, rst = false;
+            bool edt = false, tog = false, pdn = false, pup = false, rel = false, opn = false, ins = false, ptx = false, alw = false, rst = false, kys = false;
             std::vector<Act> acts;
             bool canAllowNow = false;
             {
@@ -1486,6 +1501,8 @@ namespace gtasa::modmgr
                     acts.push_back({"Type a path", "P", &ptx});
                 if (canAllow && (!single || detail))
                     acts.push_back({allowLabel, "A", &alw});
+                if (cr && modkeymap::keymapOn() && (!single || detail))
+                    acts.push_back({"Keys", "K", &kys});
             }
             std::vector<std::string> actLabels;
             for (const Act &a : acts)
@@ -2090,6 +2107,8 @@ namespace gtasa::modmgr
                     g_prompting = true, g_promptText.clear(), g_promptOne = false;
                 if (alw)
                     toggleAllow();
+                if (kys)
+                    openKeys();
                 if (tog)
                     toggleSelected();
                 if (pdn)
@@ -2443,6 +2462,8 @@ namespace gtasa::modmgr
                 g_prompting = true, g_promptText.clear(), g_promptOne = false;
             if (g_keys.edge(platform::KEY_A))
                 toggleAllow();
+            if (g_keys.edge(platform::KEY_K))
+                openKeys();
             if (g_keys.edge(platform::KEY_X) && g_restart)
             {
                 if (!platform::relaunchSelf())

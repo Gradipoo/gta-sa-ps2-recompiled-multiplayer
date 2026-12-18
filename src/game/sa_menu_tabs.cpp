@@ -1152,6 +1152,12 @@ namespace gtasa::menu
         }
     } // namespace
 
+    void openModKeys(const std::string &folder)
+    {
+        g_detailMod = folder;
+        trainer::openModsPage(kModsMyKeys);
+    }
+
     void modsRows(int arg, std::vector<Row> &rows)
     {
         const int pg = arg & 0xFF;

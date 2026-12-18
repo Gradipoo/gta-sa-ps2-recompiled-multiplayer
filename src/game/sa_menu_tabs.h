@@ -23,6 +23,7 @@ namespace gtasa::menu
     // argument above the low byte is the kind (detail::Kind) for kModsThings. The mod is the one picked on the first page.
     enum ModsPage { kModsHome = 0, kModsConflicts, kModsOrder, kModsKeys, kModsGameKeys, kModsDetail, kModsThings, kModsMyConflicts, kModsMyKeys, kModsProfiles, kModsProfile, kModsSnapshots, kModsSettings, kModsKey, kModsPageCount }; // [sa] Keys: sa_modkeys.h
     const char *modsTitle(int page);
+    void openModKeys(const std::string &folder); // [sa] the Keys page of one mod (the Mod Bay card page's Keys button)
     void modsRows(int page, std::vector<Row> &rows);
     // The Mods tab's category chips (the same ones as the Mod Bay card page): All, then the categories some mod belongs to. The chosen
     // one filters the mod rows of the first page.

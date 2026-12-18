@@ -1618,6 +1618,7 @@ right stick, L2 / R2: scroll details	rechter Stick, L2 / R2: Details scrollen
 run	starten
 running	läuft
 script access	Skriptzugriff
+keys	Tasten
 script data	Skriptdaten
 script files will run (CLEO / Lua)	Skriptdateien werden laufen (CLEO / Lua)
 scroll	scrollen

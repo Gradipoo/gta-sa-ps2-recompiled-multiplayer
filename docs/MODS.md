@@ -389,7 +389,7 @@ both the mod and the game react to a clashing key. To move the mod off a key, ch
 ### Changing a mod's keys (F5 > Mods > the mod > Keys)
 Some mods have their own keys. **You can pick another key** (or pad buttons) for any of them, per mod, without touching the mod's files.
 
-**What you do.** F5 > Mods > the mod > **Keys** (also listed for every mod on **Mod keys**). Each row is a key a script of the mod asks for:
+**What you do.** F5 > Mods > the mod > **Keys** (also listed for every mod on **Mod keys**; on the Mod Bay card page: **K**, or R3 > **Keys** on a controller). Each row is a key a script of the mod asks for:
 the key as the script names it, a line with what the mod itself says about it (its `mod.ini` `keys =` text, an ini setting, a line of its
 readme that names the key; otherwise "not named by the mod"), and marks: **CHANGED**, **clash** / **game key** / **2 mods** (in words on the key's
 page: "Also used by: Horn"), **seen** / **guess**. A key that clashes has a **Choose another key** row right under it: press Enter, then the key you

@@ -1582,6 +1582,7 @@ right stick, L2 / R2: scroll details	stick derecho, L2 / R2: desplazar detalles
 run	ejecutar
 running	en marcha
 script access	acceso a scripts
+keys	teclas
 script data	datos de script
 script files will run (CLEO / Lua)	archivos de script que se ejecutarán (CLEO / Lua)
 scroll	desplazar

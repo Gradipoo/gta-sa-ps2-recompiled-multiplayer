@@ -1628,6 +1628,7 @@ right stick, L2 / R2: scroll details	stick droit, L2 / R2 : défiler les détail
 run	lancer
 running	en cours
 script access	accès des scripts
+keys	touches
 script data	données de script
 script files will run (CLEO / Lua)	fichiers de script qui tourneront (CLEO / Lua)
 scroll	défiler

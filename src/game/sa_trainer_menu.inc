@@ -239,6 +239,7 @@
         // the control channel's `trainer open TAB` / `trainer tab ...` run on another thread: they leave a note the frame picks up
         std::mutex g_cmdMutex;
         std::string g_cmdTab, g_cmdFocus;
+        std::atomic<int> g_pendingModsPage{-1}; // [sa] openModsPage: pushed once the Mods tab is up
         void cmdNav(const std::string &tab, const std::string &focus)
         {
             std::lock_guard<std::mutex> lock(g_cmdMutex);
@@ -1700,6 +1701,12 @@
                 g_follow = true;
             }
             g_menuWasOpen = g_open;
+            if (g_open && g_nav.tab() == "mods" && g_pendingModsPage >= 0)
+            {
+                push(Lv::Mods, g_pendingModsPage.exchange(-1));
+                g_nav.focusContent();
+                g_follow = true;
+            }
             {
                 // [sa] tuning garage: a garage page on the stack runs the session (orbit camera, car frozen); its highlighted row aims the camera
                 bool garage = false;

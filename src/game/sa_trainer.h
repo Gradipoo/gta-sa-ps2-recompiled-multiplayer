@@ -22,6 +22,8 @@ namespace gtasa::trainer
     void notify(const std::string &text, float seconds = 0.0f);
     // [sa] The trainer menu: opens it at a tab ("mods", "cleo", "player" ...) from the next frame. Any thread.
     bool openTab(const std::string &tab);
+    // [sa] The same, and into one of the Mods tab's pages (menu::ModsPage).
+    bool openModsPage(int page);
     // [sa] Multiplayer: the host has switched the trainer off for everybody. Its actions, its permanent switches (god mode, never wanted, the
     // frozen clock: they come back afterwards), no-clip, the free camera and the game's own cheat codes do nothing then. Mods are not touched.
     void setForbidden(bool on); // game thread
