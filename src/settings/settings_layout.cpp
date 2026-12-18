@@ -156,8 +156,6 @@ namespace settings::layout
             R("touch.scale", "Controls", "Touch"),
             R("touch.opacity", "Controls", "Touch"),
             R("touch.style", "Controls", "Touch"),
-            R("touch.icons", "Controls", "Touch"), // [sa] TOUCHICONS
-            R("touch.icons_import", "Controls", "Touch"),
             R("touch.haptics", "Controls", "Touch"),
             R("touch.stick_float", "Controls", "Touch"),
             R("touch.look", "Controls", "Touch camera"),
@@ -169,6 +167,8 @@ namespace settings::layout
             R("touch.edit", "Controls", "Touch layout"),
             R("touch.reset", "Controls", "Touch layout"),
             R("touch.layout", "Controls", "Touch layout"),
+            R("touch.icons", "Controls", "Touch layout"), // [sa] TOUCHICONS
+            R("touch.icons_import", "Controls", "Touch layout"),
             R("touch.top_scale", "Controls", "Touch layout"),
             R("touch.top_opacity", "Controls", "Touch layout"),
             R("controls.keymap_page", "Controls", "Menu keys"),

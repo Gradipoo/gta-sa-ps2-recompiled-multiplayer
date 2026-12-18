@@ -361,7 +361,7 @@ door to get in, a speedometer to accelerate. The attack button shows the kind of
 there only when it has a use: a vehicle within about 10 m, a help box on screen, aiming, or while the game has taken
 over the controls. The buttons also sit where phone games usually put them (attack or accelerate big at the bottom
 right, the others around it). The pictures are white; the ring keeps a faded tint of the PS2 button's colour. Menus keep
-the PS2 symbols. *Settings > Controls > Touch > Button icons > PS2 buttons* brings back the symbols and their old places.
+the PS2 symbols. *Settings > Controls > Touch layout > Button icons > PS2 buttons* brings back the symbols and their old places.
 Only picture and place change: each button sends the same pad button either way. You can use your own pictures:
 [ICON_PACKS.md](ICON_PACKS.md). The built-in icons are from [game-icons.net](https://game-icons.net) (CC BY 3.0) or drawn
 for this project: [icons/CREDITS.md](../src/platform/touch/icons/CREDITS.md).

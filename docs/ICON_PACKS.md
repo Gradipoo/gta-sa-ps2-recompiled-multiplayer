@@ -5,7 +5,7 @@ You can replace the pictures on the touch buttons with your own.
 ## Use a pack
 
 1. Get the pack's zip file onto your device.
-2. Open the settings: *Controls > Touch > Import icon pack > Choose file*, and pick the zip.
+2. Open the settings: *Controls > Touch layout > Import icon pack > Choose file*, and pick the zip.
 3. The pack is used at once. *Button icons* switches between *Built-in*, *PS2 buttons* and your packs.
 
 On a computer you can also put a folder of pictures into `icon_packs/<pack name>/` in the game's data folder
