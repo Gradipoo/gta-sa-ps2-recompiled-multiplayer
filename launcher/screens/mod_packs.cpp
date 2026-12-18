@@ -603,8 +603,6 @@ namespace screens::modpacks
                     for (const std::string &issue : r->knownIssues)
                         c.text(kFontBody, px(theme::smallText()), theme::kDim, "\xE2\x80\xA2 " + tr(issue), 1.3f);
                 }
-                if (r->scripts)
-                    c.text(kFontBody, px(theme::smallText()), theme::kAmber, tr("Its scripts need script access: allow it when the launcher asks after the install."), 1.3f);
                 std::string facts;
                 auto fact = [&](const std::string &t) { facts += (facts.empty() ? "" : "  \xC2\xB7  ") + t; };
                 if (r->downloadMb > 0)

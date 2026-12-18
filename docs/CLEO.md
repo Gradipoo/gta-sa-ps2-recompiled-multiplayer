@@ -56,7 +56,8 @@ missions, the save game or the game's 96 script slots.
 - **After a game command** the number of operand bytes the game read is compared with the table: a mismatch stops the
   script (a table error can never make the thread run off into operand bytes).
 - **Global variables.** A script may read the game's global variables (`$PLAYER_CHAR`, `$PLAYER_ACTOR` ...). Writing
-  one stops the script unless the mod allows it: `permissions=cleo_globals` in `mod.ini` (or `SA_CLEO_GLOBALS=1`).
+  one is allowed for a mod's scripts unless the player revoked it for that mod ([MODS.md](MODS.md) "Script access");
+  with `SA_MODS_ALLOW=0` it stops the script unless `mod.ini` says `permissions=cleo_globals` (or `SA_CLEO_GLOBALS=1`).
 - **Instruction budget.** A thread runs at most 4000 instructions per frame (`SA_CLEO_STEPS`); a loop without `WAIT`
   is continued next frame instead of freezing the game (logged once). All CLEO threads together get 4 ms of a frame
   (`SA_CLEO_FRAME_MS`). At most 64 threads alive at once (`SA_CLEO_MAX_THREADS`); scripts that find no free

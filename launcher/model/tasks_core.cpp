@@ -890,12 +890,6 @@ namespace launcher
                 {
                     modsNote = t.result["message"].str().empty() ? tr("Done. It applies at the next start.") : t.result["message"].str();
                     modsAsk = t.result["ask_big"].str(); // the others are installed, this one waits for a yes
-                    if (const std::string cmd = t.result["command"].str(); cmd == "install" || cmd == "install-inbox")
-                    {
-                        modsNewScripts.clear();
-                        for (size_t i = 0; i < t.result["mods"].size(); ++i)
-                            modsNewScripts.push_back(t.result["mods"][i].str());
-                    }
                 }
             }
             else if (change && t.errorCode == "mod_ask_big")

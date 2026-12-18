@@ -14,8 +14,7 @@ time: you see its own textures for a moment more often.
 ## The catalogue: single mods
 
 **Mods > Catalogue** is the same thing for one mod: a searchable list, each entry with how much of it works, a link to its page
-and the same three steps. An entry is a recipe in [`launcher/data/mods/`](../launcher/data/mods/) with the same keys as a pack's;
-`"scripts": true` says the mod needs the script access the launcher asks about after the install. Only mods somebody ran get an
+and the same three steps. An entry is a recipe in [`launcher/data/mods/`](../launcher/data/mods/) with the same keys as a pack's. Only mods somebody ran get an
 entry, and the badge comes from its parts. Nothing of a mod is hosted: the player gets the file from the author.
 How to prepare one: [MOD_CATALOGUE.md](MOD_CATALOGUE.md).
 
@@ -113,7 +112,7 @@ A recipe is data. Any key that is not listed here is refused, as is code, markup
 | `parts` | one line each: `match` (a part's name, matched in the folder names; `null` for everything else), `main` (does the pack stand or fall with it), `status` (`works`, `partly`, `not_yet`, `untested`), `leave_off` (installed but switched off at first), `priority` (0 to 100, load order), `note` (one short sentence about what is missing, or `null`: the page lists such parts by name under their status), `choice` (`true`: a part of many gigabytes the player can leave out on the page; needs `unpacked_mb`, what it takes on the disk; `memory_mb` is the memory a computer should have for it). A choice starts on where there is room for it, else off |
 | `never_installed` | `what` and `note`: what is never installed (plug-ins) |
 | `known_issues` | short lines about what is wrong, shown on the card (optional) |
-| `steps` | fixed things the launcher does (optional): `{"do": "ask_scripts"}`, `{"do": "leave_out", "file": "name"}` ([MOD_CATALOGUE.md](MOD_CATALOGUE.md)) |
+| `steps` | fixed things the launcher does (optional): `{"do": "leave_out", "file": "name"}` ([MOD_CATALOGUE.md](MOD_CATALOGUE.md)) |
 | `performance_note` | one sentence or `null` |
 | `source` | where the statuses come from |
 

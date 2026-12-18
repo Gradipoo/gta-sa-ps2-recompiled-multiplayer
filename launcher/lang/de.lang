@@ -1546,7 +1546,6 @@ As a .psu file	Als .psu-Datei
 Export the save to	Spielstand exportieren nach
 Allow script access	Skriptzugriff erlauben
 Revoke script access	Skriptzugriff entziehen
-{0} has scripts. Some of them may need to change the game's script variables, and stop without that. Allow it only for a mod you trust.	{0} enthält Skripte. Manche müssen die Skriptvariablen des Spiels ändern und stoppen sonst. Erlaube das nur bei einer Mod, der du vertraust.
 Allowing script access for {0}	Skriptzugriff für {0} wird erlaubt
 Revoking script access for {0}	Skriptzugriff für {0} wird entzogen
 The same as pressing A on the mod in the game's mod manager. Applies at the next start.	Dasselbe wie A auf dem Mod im Mod-Manager des Spiels. Gilt ab dem nächsten Start.
@@ -1939,7 +1938,6 @@ Switch the mod on	Mod einschalten
 Remove the mod	Mod entfernen
 Update the mod	Mod aktualisieren
 It does not look like this mod. It will be installed like any other mod.	Das sieht nicht nach diesem Mod aus. Es wird wie jeder andere Mod installiert.
-Its scripts need script access: allow it when the launcher asks after the install.	Seine Skripte brauchen Skriptzugriff: Erlaube ihn, wenn der Launcher nach der Installation fragt.
 No mod with that name here yet.	Noch kein Mod mit diesem Namen hier.
 Batman total conversion: the suit, the Tumbler and the Batpod. The cars and the script load. Missions have not been played here.	Batman-Komplettumbau: der Anzug, der Tumbler und das Batpod. Die Autos und das Skript laden. Missionen wurden hier nicht gespielt.
 The cars, models and scripts are by the people named in the mod's read me.	Die Autos, Modelle und Skripte sind von den Leuten, die in der Readme des Mods genannt sind.

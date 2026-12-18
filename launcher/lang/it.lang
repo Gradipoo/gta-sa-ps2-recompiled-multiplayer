@@ -78,7 +78,6 @@ All mods	Tutte le mod
 All {0}	Tutti {0}
 Allow script access	Consenti l'accesso agli script
 Allowed	Consentito
-{0} has scripts. Some of them may need to change the game's script variables, and stop without that. Allow it only for a mod you trust.	{0} contiene script. Alcuni possono aver bisogno di modificare le variabili di script del gioco, e senza si fermano. Consentilo solo a una mod di cui ti fidi.
 Allowing script access for {0}	Concessione dell'accesso agli script a {0}
 Already building there	Qui si sta già compilando
 Already installed: {0}. Switch this on to replace it.	Già installato: {0}. Attiva questo per sostituirlo.
@@ -1940,7 +1939,6 @@ Switch the mod on	Attiva la mod
 Remove the mod	Rimuovi la mod
 Update the mod	Aggiorna la mod
 It does not look like this mod. It will be installed like any other mod.	Non sembra questa mod. Sarà installata come qualsiasi altra.
-Its scripts need script access: allow it when the launcher asks after the install.	I suoi script richiedono l'accesso agli script: consentilo quando il launcher lo chiede dopo l'installazione.
 No mod with that name here yet.	Qui non c'è ancora una mod con quel nome.
 Batman total conversion: the suit, the Tumbler and the Batpod. The cars and the script load. Missions have not been played here.	Conversione totale di Batman: il costume, il Tumbler e il Batpod. Le auto e lo script si caricano. Qui le missioni non sono state giocate.
 The cars, models and scripts are by the people named in the mod's read me.	Auto, modelli e script sono delle persone citate nel leggimi della mod.

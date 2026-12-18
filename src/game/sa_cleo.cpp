@@ -382,16 +382,20 @@ namespace gtasa::cleo
         }
 
         // mod.ini: permissions=cleo_globals,cleo_any,cleo_memory
+        // Script access (cleo_globals) is on unless the player revoked it (modmanager.ini [allow] <folder>=no_globals).
+        // SA_MODS_ALLOW=0: the old rule, only the mod's own mod.ini. The other permissions are never given by default.
         bool modAllows(const fs::path &dir, const char *what)
         {
             std::ifstream in(dir / "mod.ini");
             std::string l;
+            bool own = false;
             while (std::getline(in, l))
             {
                 l = lower(l);
                 if (l.rfind("permissions", 0) == 0 && l.find(what) != std::string::npos)
-                    return true;
+                    own = true;
             }
+            const bool globals = std::string_view(what) == "cleo_globals";
             // [sa] granted in the manager (Mod Bay "Allow"): modmanager.ini [allow] <folder>=perm,perm in the mods folder
             // (SA_MODS_ALLOW=0: mod.ini only)
             static const bool viaManager = sa_env::defaultOn("SA_MODS_ALLOW");
@@ -419,12 +423,14 @@ namespace gtasa::cleo
                         std::string k = l.substr(0, eq);
                         while (!k.empty() && k.back() == ' ')
                             k.pop_back();
+                        if (k == folder && globals && l.find("no_globals", eq) != std::string::npos)
+                            return false;
                         if (k == folder && l.find(what, eq) != std::string::npos)
                             return true;
                     }
                 }
             }
-            return false;
+            return own || (globals && viaManager);
         }
         bool modAllowsGlobals(const fs::path &dir) { return modAllows(dir, "cleo_globals"); }
         std::shared_ptr<Script> makeScript(const std::string &mod, const fs::path &modDir, const fs::path &file, bool allowGlobals,

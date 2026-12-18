@@ -41,7 +41,7 @@ Against a running game (control channel, `tools/gamectl.py`; a windowed or hidde
 | `mods report [MOD]` | what the loader did with every file: loaded / merged / overridden / pc-format / unsupported / planned. The first thing to read |
 | `mods list`, `mods conflicts`, `mods reload` | the mods and their files, conflicts, rescan |
 | `mods install PATH [one]` | install now (blocking) |
-| `mods allow NAME`, `mods deny NAME` | the "Allow" step for script access; never allowed silently |
+| `mods allow NAME`, `mods deny NAME` | give or take back script access (on by default; the other permissions stay off) |
 | `lua list`, `lua log [MOD]`, `lua reload [MOD]` | script mods, their log, restart |
 | `lua exec MOD CODE` | run Lua inside a running mod: `lua exec my-mod return player.position()` |
 | `native list`, `native OPCODE ARG...` | the game commands `game.native` knows |

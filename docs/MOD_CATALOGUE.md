@@ -22,7 +22,6 @@ The keys are those of a [mod pack recipe](MOD_PACKS.md#the-format-format-1). The
 |---|---|
 | To be recognised however the player installs it | `"recognise": {"inside": [...]}`: two or three files that only this mod has, lower case (`cleo/tumpod.cs`) |
 | The player to know what is wrong with it | `"known_issues"`: short lines, shown on the card before the install and after it |
-| Script access (`cleo_globals`) | `"steps": [{"do": "ask_scripts"}]` |
 | A file of it not installed, because it breaks something | `"steps": [{"do": "leave_out", "file": "bad.cs"}]` (every file of that name) |
 | A part switched off | that part with `"status": "not_yet"` and `"leave_off": true` |
 | A load order, or to take the place of another install | `"priority"` on the part, `"replaces"` |
@@ -66,7 +65,7 @@ python3 tools/i18n.py check
 ```
 
 9. **Press the page once** with the real file (`--screen mods:catalogue` in a hidden `--screenshot` run): found, recognised,
-   installed, asked about scripts if it has them. Look at the picture, in the desktop and the phone layout.
+   installed. Look at the picture, in the desktop and the phone layout.
 
 ## In the report
 

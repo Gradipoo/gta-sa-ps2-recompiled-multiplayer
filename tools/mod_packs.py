@@ -72,8 +72,6 @@ def step_ok(s):
     """One of the fixed things an entry can have the launcher do. Nothing here runs or edits a file of the mod."""
     if not isinstance(s, dict):
         return False
-    if s == {"do": "ask_scripts"}:
-        return True
     f = s.get("file")
     return set(s) == {"do", "file"} and s["do"] == "leave_out" and isinstance(f, str) and bool(f.strip()) and f == f.lower() and not any(c in f for c in "/\\:*?\"<>|") and f not in (".", "..")
 
@@ -194,7 +192,7 @@ def validate_recipe(r, filename=None):
         bad.append("known_issues: a list of short plain texts")
     steps = r.get("steps", [])
     if not isinstance(steps, list) or not all(step_ok(s) for s in steps):
-        bad.append('steps: a list of {"do": "ask_scripts"} or {"do": "leave_out", "file": "a lower-case file name"}')
+        bad.append('steps: a list of {"do": "leave_out", "file": "a lower-case file name"}')
     inside = rec.get("inside", []) if isinstance(rec, dict) else []
     if not isinstance(inside, list) or not all(isinstance(x, str) and x == x.lower() and x.strip() and not x.startswith("/") and ".." not in x and "\\" not in x for x in inside):
         bad.append("recognise.inside: lower-case paths of files inside the archive ('/' between folders)")

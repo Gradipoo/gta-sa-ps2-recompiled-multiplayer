@@ -63,9 +63,7 @@ namespace launcher::modpacks
             for (size_t i = 0; i < j["steps"].size(); ++i)
             {
                 const std::string what = j["steps"][i]["do"].str(), file = j["steps"][i]["file"].str();
-                if (what == "ask_scripts")
-                    r.scripts = true;
-                else if (what == "leave_out" && !file.empty() && file != "." && file != ".." && file.find_first_of("/\\:*?\"<>|") == std::string::npos)
+                if (what == "leave_out" && !file.empty() && file != "." && file != ".." && file.find_first_of("/\\:*?\"<>|") == std::string::npos)
                     r.leaveOut.push_back(file);
                 else
                     return why = "a step", false;

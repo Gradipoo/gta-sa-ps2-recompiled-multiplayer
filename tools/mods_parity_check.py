@@ -335,7 +335,9 @@ def chips(exe, scratch):
     with open(os.path.join(root, mod_status.RESULTS), "w", encoding="utf-8", newline="\n") as o:
         o.write(text)
     with open(os.path.join(root, "modmanager.ini"), "w", encoding="utf-8") as o:
-        o.write("[enabled]\nOff=0\n[allow]\n" + "".join("%s=cleo_globals\n" % n for n in cases if "access given" in n))
+        # access is on by default: the two records written without it need a revoke to stay as the game left them
+        o.write("[enabled]\nOff=0\n[allow]\n" + "".join("%s=cleo_globals\n" % n for n in cases if "access given" in n)
+                + "script stops=no_globals\nscript waits for access=no_globals\n")
     answers = {"python": run_python(root, ["list"]), "native": run_native(exe, root, ["list"])}
     for side, answer in answers.items():
         got = {unicodedata.normalize("NFC", m["name"]): "%s %s" % (m["chip"], m["why"]) for m in answer.get("mods", [])}

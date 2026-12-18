@@ -1594,6 +1594,15 @@ def install_inbox(big=False):
              **({"ask_big": question} if question else {}))
 
 
+def access_of(granted, path):
+    """The [allow] line as the game reads it: script access is on for a mod with scripts unless revoked (no_globals)."""
+    parts = [t.strip() for t in granted.split(",") if t.strip()]
+    low = [t.lower() for t in parts]
+    if "no_globals" not in low and "cleo_globals" not in low and os.path.isdir(os.path.join(path, "cleo")) and os.environ.get("SA_MODS_ALLOW") != "0":
+        parts.append("cleo_globals")
+    return ",".join(t for t in parts if t.lower() != "no_globals")
+
+
 def listing():
     root = mods_root()
     state = read_state(root)
@@ -1622,7 +1631,7 @@ def listing():
                      "left_off": mod_status.low(name) in left_off.get(pack_key(ini), ()),
                      "author": ini.get("author", ""), "version": ini.get("version", ""), "path": path,
                      "description": ini.get("description", ""), "homepage": ini.get("homepage", ""),
-                     "priority": priority, "added": added, "allowed": allowed.get(name.lower(), ""),
+                     "priority": priority, "added": added, "allowed": access_of(allowed.get(name.lower(), ""), path),
                      "wants_script": os.path.isdir(os.path.join(path, "cleo")) or "cleo_globals" in ini.get("permissions", ""),
                      "_files": mod_files(path), "_status": status, "_id": ini.get("id", ""), "_permissions": ini.get("permissions", "")})
     # conflicts: another mod that replaces the same file names; the higher priority (then the later name) wins
@@ -1814,9 +1823,8 @@ def switch_script_access(name, on):
     state = read_state(root)
     perm = "cleo_globals"
     at = next((kv for kv in state["allow"] if kv[0].lower() == name.lower()), None)
-    parts = [t.strip() for t in (at[1] if at else "").split(",") if t.strip() and t.strip().lower() != perm]
-    if on:
-        parts.append(perm)
+    parts = [t.strip() for t in (at[1] if at else "").split(",") if t.strip() and t.strip().lower() not in (perm, "no_globals")]
+    parts.append(perm if on else "no_globals")  # on by default: a revoke is written down
     if at:
         at[1] = ",".join(parts)
     else:

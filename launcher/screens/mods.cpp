@@ -1722,7 +1722,7 @@ namespace screens
             return y + px(theme::minTap() + 4);
         }
 
-        // The tinted box of a message with buttons under it (the three below): draws it, says where the buttons go; its height.
+        // The tinted box of a message with buttons under it (the two below): draws it, says where the buttons go; its height.
         float messageBox(float x, float y, float w, const std::string &text, Color tint, float &buttonsAt)
         {
             const float textH = ui::paragraphHeight(kFontBody, px(theme::smallText()), w - px(24), text);
@@ -1731,40 +1731,6 @@ namespace screens
             ui::paragraph(kFontBody, px(theme::smallText()), {x + px(12), y + px(12), w - px(24), 0}, theme::kText, text);
             buttonsAt = y + px(12) + textH + px(10);
             return h;
-        }
-
-        // the script question after an install: one new mod with CLEO scripts at a time, until answered. Its height.
-        float askScriptBar(App &app, float x, float y, float w)
-        {
-            if (app.modsBusy())
-                return 0;
-            std::string name, title;
-            for (size_t n = 0; n < app.modsNewScripts.size() && name.empty(); ++n)
-                for (size_t i = 0; i < app.mods["mods"].size(); ++i)
-                {
-                    const Json &m = app.mods["mods"][i];
-                    if (m["name"].str() == app.modsNewScripts[n] && m["wants_script"].boolean() && m["allowed"].str().empty())
-                    {
-                        name = m["name"].str();
-                        title = titleOf(m);
-                        break;
-                    }
-                }
-            if (name.empty())
-                return 0;
-            const std::string text = trf("{0} has scripts. Some of them may need to change the game's script variables, and stop without that. Allow it only for a mod you trust.", {title});
-            const float bh = px(theme::tap(38));
-            float by = 0;
-            const float h = messageBox(x, y, w, text, theme::kAmber, by);
-            const std::string yes = tr("Allow script access"), no = tr("Not now");
-            const float yw = ui::buttonWidth(yes), nw = ui::buttonWidth(no);
-            const bool allow = ui::button(yes + "##ask-script", {x + px(12), by, yw, bh}, ButtonStyle::Primary, 0, !app.busy());
-            const bool later = ui::button(no + "##ask-script", {x + px(20) + yw, by, nw, bh}, ButtonStyle::Ghost);
-            if (allow || later)
-                app.modsNewScripts.erase(std::remove(app.modsNewScripts.begin(), app.modsNewScripts.end(), name), app.modsNewScripts.end());
-            if (allow)
-                app.startModsCommand({"allow", name}, trf("Allowing script access for {0}", {title}));
-            return h + px(10);
         }
 
         // After an install from anywhere else than its card: which catalogue mod that was, and what is known to be wrong with it.
@@ -1792,10 +1758,7 @@ namespace screens
         float askBigBar(App &app, float x, float y, float w)
         {
             if (app.modsAsk.empty() || app.modsBusy())
-            {
-                const float used = recognisedBar(app, x, y, w);
-                return used + askScriptBar(app, x, y + used, w);
-            }
+                return recognisedBar(app, x, y, w);
             const float bh = px(theme::tap(38));
             float by = 0;
             const float h = messageBox(x, y, w, app.modsAsk, theme::kAmber, by);

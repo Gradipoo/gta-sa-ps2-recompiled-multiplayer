@@ -1,3 +1,4 @@
+#include "util/env.h"
 #include "mods_native.h"
 #include "json.h"
 
@@ -237,6 +238,25 @@ namespace launcher::modsnative
             return !(own == "0" || own == "false" || own == "no" || own == "off");
         }
 
+        // The [allow] line as the game reads it: script access is on for a mod with scripts unless revoked (tools/mods.py access_of).
+        std::string accessOf(const std::string &granted, bool scripts)
+        {
+            std::string kept;
+            bool revoked = false, has = false;
+            std::stringstream ss(granted);
+            for (std::string t; std::getline(ss, t, ',');)
+                if (lower(trim(t)) == "no_globals")
+                    revoked = true;
+                else if (!trim(t).empty())
+                {
+                    has = has || lower(trim(t)) == "cleo_globals";
+                    kept += (kept.empty() ? "" : ",") + trim(t);
+                }
+            if (!revoked && !has && scripts && sa_env::defaultOn("SA_MODS_ALLOW"))
+                kept += (kept.empty() ? "" : ",") + std::string("cleo_globals");
+            return kept;
+        }
+
         std::string listing(const fs::path &root)
         {
             std::error_code ec;
@@ -287,6 +307,7 @@ namespace launcher::modsnative
                     m.id = get(ini, "id");
                     m.permissions = get(ini, "permissions");
                     m.wantsScript = fs::is_directory(p / "cleo", ec) || m.permissions.find("cleo_globals") != std::string::npos;
+                    m.allowed = accessOf(m.allowed, fs::is_directory(p / "cleo", ec));
                     mods.push_back(std::move(m));
                 }
             for (Mod &m : mods)
@@ -445,11 +466,10 @@ namespace launcher::modsnative
                 std::stringstream ss(st.allow[at].second);
                 std::string t;
                 while (std::getline(ss, t, ','))
-                    if (!trim(t).empty() && lower(trim(t)) != perm)
+                    if (!trim(t).empty() && lower(trim(t)) != perm && lower(trim(t)) != "no_globals")
                         joined += (joined.empty() ? "" : ",") + trim(t);
             }
-            if (on)
-                joined += (joined.empty() ? "" : ",") + perm;
+            joined += (joined.empty() ? "" : ",") + (on ? perm : std::string("no_globals")); // on by default: a revoke is written down
             if (at < st.allow.size())
                 st.allow[at].second = joined;
             else
