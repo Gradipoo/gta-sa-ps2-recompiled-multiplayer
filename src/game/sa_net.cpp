@@ -24,6 +24,7 @@
 #include "game/sa_net_shots.h"
 #include "game/sa_net_watch.h"
 #include "game/sa_net_world.h"
+#include "platform/platform.h"
 #include "platform/share.h"
 #include "game/sa_newids.h"
 #include "game/sa_overlaysync.h"
@@ -1818,12 +1819,12 @@ namespace gtasa::net
                     ui::askcard::hideCard();
                 return;
             }
-            if (up && !more && (same || !ui::askcard::cardUp())) // it is there, or has run out. Not up: the page was closed without an answer
+            if (up && !more && same && ui::askcard::cardUp()) // it is there already. Gone, and still unanswered: it comes back
                 return;
             ui::askcard::Ask ask;
             ask.title = who.size() == 1 ? ui::gametext::trf("{0} wants to join your game", {name}) : ui::gametext::trf("{0} players want to join your game", {std::to_string(who.size())});
-            ask.text = TR_NOOP("Answer: Settings > Multiplayer"), ask.textTouch = TR_NOOP("Tap here to answer");
-            ask.leads = true, ask.seconds = 120.0;
+            ask.text = TR_NOOP("Press {0} to answer"), ask.textPad = TR_NOOP("Hold {0} to answer"), ask.textTouch = TR_NOOP("Tap here to answer");
+            ask.key = platform::KEY_Y, ask.leads = ask.stays = true, ask.seconds = 3600.0;
             ask.onYes = [] { ui::mppage::showMultiplayer(false); };
             ui::askcard::showCard(std::move(ask));
             up = true;
@@ -1842,8 +1843,8 @@ namespace gtasa::net
                 return ui::askcard::hideCard();
             ui::askcard::Ask ask; // it stays until the host has answered: the question often comes while this game still loads
             ask.title = waitingLine(g_hostName);
-            ask.text = TR_NOOP("To give up: Settings > Multiplayer"), ask.textTouch = TR_NOOP("Tap here to give up");
-            ask.leads = true, ask.seconds = 3600.0;
+            ask.text = TR_NOOP("Press {0} to give up"), ask.textPad = TR_NOOP("Hold {0} to give up"), ask.textTouch = TR_NOOP("Tap here to give up");
+            ask.key = platform::KEY_Y, ask.leads = ask.stays = true, ask.seconds = 3600.0;
             ask.onYes = [] { ui::mppage::showMultiplayer(false); };
             ui::askcard::showCard(std::move(ask));
         }
@@ -1929,7 +1930,7 @@ namespace gtasa::net
             return why;
         }
 
-        // The launcher's "join with the code": the player is asked on the Multiplayer page, which opens when the game is found
+        // The launcher's "join with the code": joins when the game is found (SA_NET_AUTOJOIN=0: the Multiplayer page asks first)
         void lookUpPlanned(const std::string &code)
         {
             const std::string why = lookUpCode(code);
@@ -2235,8 +2236,14 @@ namespace gtasa::net
             if (g_meetAsked && (g_meet.state() == sa_net::Meeting::Found || g_meet.state() == sa_net::Meeting::NoGame || g_meet.state() == sa_net::Meeting::Silent || g_meet.state() == sa_net::Meeting::OtherVersion))
             {
                 g_meetAsked = false;
+                // "Start and join" in the launcher was the yes; only a locked game or a fault is shown on the page
+                const bool go = g_meet.state() == sa_net::Meeting::Found && !g_meet.card().locked && sa_env::defaultOn("SA_NET_AUTOJOIN");
+                const std::string name = go ? g_meet.card().name : std::string();
                 lock.unlock();
-                ui::mppage::showMultiplayer(false);
+                if (go && joinFound().empty())
+                    trainer::showToast(ui::gametext::trf("Multiplayer: joining the game of {0}...", {name}), 6.0f);
+                else
+                    ui::mppage::showMultiplayer(false);
             }
         }
         if (!g_on.load(std::memory_order_relaxed) || now - g_lastFrame < kIdleMs)

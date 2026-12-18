@@ -2330,8 +2330,12 @@ Saves where you stand. The save in this slot is replaced.	Speichert, wo du stehs
 Saves where you stand.	Speichert, wo du stehst.
 Save in one of your eight slots	Auf einem deiner acht Plätze speichern
 Quick saves and autosaves never replace one of your eight saves.	Schnell- und Autospeicherungen ersetzen nie einen deiner acht Spielstände.
-To give up: Settings > Multiplayer	Zum Aufgeben: Einstellungen > Mehrspieler
 Tap here to give up	Zum Aufgeben hier tippen
+Press {0} to answer	{0} drücken zum Antworten
+Hold {0} to answer	{0} gedrückt halten zum Antworten
+Press {0} to give up	{0} drücken zum Aufgeben
+Hold {0} to give up	{0} gedrückt halten zum Aufgeben
+Multiplayer: joining the game of {0}...	Mehrspieler: Du trittst dem Spiel von {0} bei...
 Test failed	Prüfung nicht bestanden
 Before the driving school	Vor der Fahrschule
 Before the flying school	Vor der Flugschule

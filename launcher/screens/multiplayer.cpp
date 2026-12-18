@@ -899,7 +899,6 @@ namespace screens
                 f.enabled = g.understood;
                 f.note = !g.understood ? g.picked ? tr("Type the game's code first.") : internetPlay() ? tr("First choose a game, or type your friend's code.") : tr("First choose a game, or paste the invite.")
                          : !g.invite.version.empty() && g.invite.version != mpOwnVersion(app) ? tr("This only works when you both have the same version.")
-                         : g.invite.at.empty() ? tr("The game starts, shows whose game it is and asks you before you join.")
                          : save                ? tr("The game starts. Load your save, and you join by yourself.")
                                                : tr("The game starts and you join your friend.");
             }

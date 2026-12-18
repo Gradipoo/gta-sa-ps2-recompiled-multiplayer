@@ -2330,8 +2330,12 @@ Saves where you stand. The save in this slot is replaced.	Durduğun yerde kayded
 Saves where you stand.	Durduğun yerde kaydeder.
 Save in one of your eight slots	Sekiz yuvandan birine kaydet
 Quick saves and autosaves never replace one of your eight saves.	Hızlı ve otomatik kayıtlar sekiz kaydının hiçbirinin yerine geçmez.
-To give up: Settings > Multiplayer	Vazgeçmek için: Ayarlar > Çok oyunculu
 Tap here to give up	Vazgeçmek için buraya dokun
+Press {0} to answer	Yanıtlamak için {0} tuşuna bas
+Hold {0} to answer	Yanıtlamak için {0} tuşunu basılı tut
+Press {0} to give up	Vazgeçmek için {0} tuşuna bas
+Hold {0} to give up	Vazgeçmek için {0} tuşunu basılı tut
+Multiplayer: joining the game of {0}...	Çok oyunculu: {0} adlı oyuncunun oyununa katılınıyor...
 Test failed	Sınav başarısız
 Before the driving school	Sürüş okulundan önce
 Before the flying school	Uçuş okulundan önce

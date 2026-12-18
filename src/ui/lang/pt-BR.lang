@@ -2330,8 +2330,12 @@ Saves where you stand. The save in this slot is replaced.	Salva onde você está
 Saves where you stand.	Salva onde você está.
 Save in one of your eight slots	Salvar em um dos seus oito espaços
 Quick saves and autosaves never replace one of your eight saves.	Salvamentos rápidos e automáticos nunca substituem um dos seus oito jogos salvos.
-To give up: Settings > Multiplayer	Para desistir: Configurações > Multijogador
 Tap here to give up	Toque aqui para desistir
+Press {0} to answer	Aperte {0} para responder
+Hold {0} to answer	Segure {0} para responder
+Press {0} to give up	Aperte {0} para desistir
+Hold {0} to give up	Segure {0} para desistir
+Multiplayer: joining the game of {0}...	Multijogador: entrando no jogo de {0}...
 Test failed	Teste falhou
 Before the driving school	Antes da autoescola
 Before the flying school	Antes da escola de voo

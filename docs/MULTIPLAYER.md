@@ -71,7 +71,8 @@ comes later, or left and comes back, needs the new one: the host reads it once o
 your yes the code does not change. The short code for your own network does not run out.
 
 The friend presses **Join with a code**, types the twelve letters, reads whose game it is and how many play, and presses *Join*. Invites, addresses and
-games in your network work as before, also while the meeting point is down.
+games in your network work as before, also while the meeting point is down. Started with *Start and join* in the launcher, the game joins by itself
+when it finds your friend's.
 
 **What to know.** You and whoever joins see each other's internet address: every direct connection works that way, and before the first time the game says so.
 An address can tell the town and the provider, not the name or the street. Somebody who has it can send junk to it, which can slow your line; with most
@@ -110,8 +111,8 @@ The host decides, on the same page, with or without the internet:
   three players both others, with four two of three. No answer is a no. Who is voted out can come back after five minutes. The host's game counts the votes, and the host cannot be voted out. One vote at a time; a player
   can start one every two minutes, and after a failed vote the same player is left alone for five.
 - **Lock the game**: nobody new. Who has been in comes back, for instance after a crash.
-- **Ask me before somebody joins**: on at the start. A message over the game says who wants in, for two minutes; a tap on it opens the page, otherwise go to Settings > Multiplayer and answer
-  there. No button answers it by accident. Who has been in this game comes back without asking.
+- **Ask me before somebody joins**: on at the start. A message over the game says who wants in: press **Y**, hold D-pad right on a pad, or tap it, and the page opens with the question.
+  After half a minute it shrinks to one line and stays until answered. Opening the page does not answer by itself. Who has been in this game comes back without asking.
 - **New code** (under the code, or under *Copy invite*): the old one opens nothing any more, who is in stays.
 
 A block goes by a key that each installation makes for itself and proves, not by the name. Every host sees another key, so two hosts cannot compare their guests, and the meeting
@@ -395,7 +396,7 @@ texts, the collision of a replaced model, the settings of a mod, and mods change
 | everybody else | `SA_NET_JOIN=192.168.1.20:7777`, or up to four addresses with commas: each is asked for a few seconds, the one that answers is kept |
 | both | `SA_NET_CODE=ABCD2345`: the join code. Without it the game is open to everybody who knows the address |
 | the host | `SA_NET_PLAYERS=2` to `8`, 4 without it |
-| both | `SA_NET_MEET=https://...`: the meeting point ([Join with the code alone](#join-with-the-code-alone)), `0`: none. `SA_NET_JOIN=meet` with `SA_NET_CODE` looks the code up there and asks on the Multiplayer page |
+| both | `SA_NET_MEET=https://...`: the meeting point ([Join with the code alone](#join-with-the-code-alone)), `0`: none. `SA_NET_JOIN=meet` with `SA_NET_CODE` looks the code up there and joins (`SA_NET_AUTOJOIN=0`: asks on the Multiplayer page first) |
 | host | `SA_NET_OPEN=1`: hidden test runs only: trainer allowed, nobody is asked before somebody joins, unless `sa.ini` says otherwise. `tools/gamectl.py` sets it |
 | both | `SA_NET_WAIT=1`: start when the player stands in the world, not at once. The launcher sets it |
 | both | `SA_NET_FREEROAM=1`: free roam, with or without the switches above. Unset or 0: the game starts as always |

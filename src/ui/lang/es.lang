@@ -2330,8 +2330,12 @@ Saves where you stand. The save in this slot is replaced.	Guarda donde estás. L
 Saves where you stand.	Guarda donde estás.
 Save in one of your eight slots	Guardar en una de tus ocho ranuras
 Quick saves and autosaves never replace one of your eight saves.	Los guardados rápidos y automáticos nunca reemplazan una de tus ocho partidas.
-To give up: Settings > Multiplayer	Para dejarlo: Ajustes > Multijugador
 Tap here to give up	Toca aquí para dejarlo
+Press {0} to answer	Pulsa {0} para responder
+Hold {0} to answer	Mantén {0} para responder
+Press {0} to give up	Pulsa {0} para desistir
+Hold {0} to give up	Mantén {0} para desistir
+Multiplayer: joining the game of {0}...	Multijugador: entrando en la partida de {0}...
 Test failed	Prueba fallida
 Before the driving school	Antes de la autoescuela
 Before the flying school	Antes de la escuela de vuelo

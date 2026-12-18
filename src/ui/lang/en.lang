@@ -1654,6 +1654,11 @@ Tap a page
 Tap a tab or a row	
 Tap here to answer	
 Tap here to give up	
+Press {0} to answer	
+Hold {0} to answer	
+Press {0} to give up	
+Hold {0} to give up	
+Multiplayer: joining the game of {0}...	
 Tap the switch: on / off	
 Tap twice or Go: run	
 Target	
@@ -1858,7 +1863,6 @@ Thrown
 Throws CJ out of the vehicle he is in.	
 Time set: {0}:{1}	
 Time, weather, pedestrians, the free camera, the game's own cheats and the status readout.	
-To give up: Settings > Multiplayer	
 To stop: end the game, or make a new code.	
 Toast messages	
 Toggle	

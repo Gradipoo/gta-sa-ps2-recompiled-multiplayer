@@ -25,7 +25,7 @@ namespace ui::askcard
     namespace
     {
         constexpr uint16_t kYes = 0x0020u, kNo = 0x0080u; // the report's D-pad right / left
-        constexpr double kFade = 0.25;
+        constexpr double kFade = 0.25, kHold = 0.8, kBigFor = 30.0; // a held pad button; a card that stays, before it shrinks
 
         std::mutex g_mutex;
         std::optional<Ask> g_incoming;        // under g_mutex
@@ -100,6 +100,13 @@ namespace ui::askcard
     {
         static uint16_t before = 0, mine = 0; // pressed at the last poll; taken from the game until let go
         const uint16_t now = static_cast<uint16_t>(~btns) & (kYes | kNo);
+        static double since = 0.0; // a lead's button, pressed while it was up
+        if (!g_up || !g_leads || menuOver() || !(now & kYes))
+            since = 0.0;
+        else if (!(before & kYes))
+            since = sa_clock::nowSeconds();
+        else if (since > 0.0 && sa_clock::nowSeconds() - since >= kHold)
+            since = 0.0, g_padAnswer = 1;
         if (g_up && !g_leads && !menuOver())
         {
             const uint16_t fresh = static_cast<uint16_t>(now & ~before);
@@ -183,16 +190,24 @@ namespace ui::askcard
             return takeAnswer(false);
         if (const int pad = g_padAnswer.exchange(0))
             return takeAnswer(pad == 1);
+        if (g_ask.leads && g_ask.key > 0 && (platform::keyPressed(g_ask.key) || ps2control::keyPressed(g_ask.key)))
+            return takeAnswer(true);
 
         const theme::Metrics &m = theme::metrics();
         const theme::Palette &P = theme::palette();
         ImDrawList *dl = ImGui::GetForegroundDrawList();
         ImFont *font = ImGui::GetFont();
-        const float fs = theme::bodySize(), big = theme::bodySize(1.2f), pad = fs * 0.9f, gap = fs * 0.5f;
+        const bool small_ = g_ask.stays && g_ask.seconds - g_left > kBigFor;
+        const float fs = theme::bodySize() * (small_ ? 0.85f : 1.0f), big = small_ ? fs : theme::bodySize(1.2f), pad = fs * (small_ ? 0.5f : 0.9f), gap = fs * 0.5f;
         const gtasa::glyphs::Device d = gtasa::glyphs::active();
         const bool onPad = d == gtasa::glyphs::Device::PlayStation || d == gtasa::glyphs::Device::Xbox || d == gtasa::glyphs::Device::Nintendo;
         const bool onTouch = d == gtasa::glyphs::Device::Touch || (m.touchDevice && d == gtasa::glyphs::Device::Keyboard);
-        const std::string title = gametext::tr(g_ask.title), text = gametext::tr(g_ask.leads && onTouch ? g_ask.textTouch : g_ask.text), yes = gametext::tr(g_ask.yes), no = gametext::tr(g_ask.no);
+        const std::string title = gametext::tr(g_ask.title);
+        const std::string text = !g_ask.leads ? gametext::tr(g_ask.text)
+                                 : onTouch    ? gametext::tr(g_ask.textTouch)
+                                 : onPad      ? gametext::trf(g_ask.textPad.c_str(), {gtasa::glyphs::name(gtasa::glyphs::Button::Right, d)})
+                                              : gametext::trf(g_ask.text.c_str(), {platform::keyName(g_ask.key)});
+        const std::string yes = gametext::tr(g_ask.yes), no = gametext::tr(g_ask.no);
         const std::string yesCap = onPad ? gtasa::glyphs::name(gtasa::glyphs::Button::Right, d) : d == gtasa::glyphs::Device::Keyboard && g_ask.key > 0 ? platform::keyName(g_ask.key) : "";
         const std::string noCap = onPad ? gtasa::glyphs::name(gtasa::glyphs::Button::Left, d) : "";
         const auto width = [&](float size, const std::string &s) { return s.empty() ? 0.0f : font->CalcTextSizeA(size, FLT_MAX, 0.0f, s.c_str()).x; };
@@ -201,7 +216,7 @@ namespace ui::askcard
         const float most = std::max(fs * 10.0f, (m.x1 - m.x0) * 0.9f);
         const float w = std::min(most, std::max({g_ask.leads ? 0.0f : bw * 2.0f + gap, width(fs, text), width(big, title)}) + pad * 2.0f), inner = w - pad * 2.0f;
         const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, inner, text.c_str());
-        const float h = pad + big * 1.25f + ts.y + (g_ask.leads ? 0.0f : fs * 0.8f + bh) + pad;
+        const float h = pad + big * 1.25f + (small_ ? 0.0f : ts.y) + (g_ask.leads ? 0.0f : fs * 0.8f + bh) + pad;
         const float x0 = theme::snap((m.x0 + m.x1 - w) * 0.5f), from = theme::snap(m.y0 + (m.y1 - m.y0) * (!g_ask.leads ? 0.2f : onTouch ? 0.09f : 0.03f));
         const float y0 = g_ask.leads ? gtasa::luahud::belowScriptBoxes(x0, x0 + w, from, h) : from, x1 = x0 + w, y1 = y0 + h;
         const float a = static_cast<float>(std::clamp(std::min(g_left, g_ask.seconds - g_left) / kFade, 0.0, 1.0)), r = theme::snap(fs * 0.5f);
@@ -210,7 +225,8 @@ namespace ui::askcard
         dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), theme::withAlpha(P.panel, 0.95f * a), r);
         dl->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), theme::withAlpha(P.edge, a), r, 0, std::max(1.0f, m.px));
         theme::bold(dl, big, x0 + pad, y0 + pad, theme::withAlpha(P.textSel, a), title.c_str());
-        dl->AddText(font, fs, ImVec2(x0 + pad, y0 + pad + big * 1.25f), theme::withAlpha(P.text, a), text.c_str(), nullptr, inner);
+        if (!small_)
+            dl->AddText(font, fs, ImVec2(x0 + pad, y0 + pad + big * 1.25f), theme::withAlpha(P.text, a), text.c_str(), nullptr, inner);
         const float by = y1 - pad - bh, half = (inner - gap) * 0.5f;
         const ImVec2 at = ImGui::GetMainViewport()->Pos;
         const Box places[2] = {g_ask.leads ? Box{x0, y0, x1, y1} : Box{x0 + pad, by, x0 + pad + half, by + bh}, g_ask.leads ? Box{} : Box{x1 - pad - half, by, x1 - pad, by + bh}};
@@ -223,7 +239,8 @@ namespace ui::askcard
             g_box[i] = {places[i].x0 - at.x, places[i].y0 - at.y, places[i].x1 - at.x, places[i].y1 - at.y};
         // the time left
         const float line = std::max(2.0f * m.px, fs * 0.14f), left = static_cast<float>(std::clamp(g_left / g_ask.seconds, 0.0, 1.0));
-        dl->AddRectFilled(ImVec2(x0 + r, y1 - line), ImVec2(x0 + r + (w - r * 2.0f) * left, y1), theme::withAlpha(P.accent, a));
+        if (!g_ask.stays)
+            dl->AddRectFilled(ImVec2(x0 + r, y1 - line), ImVec2(x0 + r + (w - r * 2.0f) * left, y1), theme::withAlpha(P.accent, a));
 
         // a mouse that is a pointer, not the camera; and a touchscreen without the touch controls, which clicks
         if (!platform::mouseCaptured() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
