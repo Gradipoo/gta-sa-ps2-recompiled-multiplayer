@@ -516,6 +516,9 @@ namespace gtasa::addr::worldrender
     {
         constexpr uint32_t kWorldSectors = 0x00709970u, kRepeatSectors = 0x00725B70u; // diagnostics (`physguard scan`). guestfn: .data / .bss
         constexpr uint32_t kFnCheckCollision = 0x0024F110u; // the collision check the guard wraps. guestfn: function start (18 call sites)
+        constexpr uint32_t kFnPhysicalAdd = 0x0024BB00u; // CPhysical::Add: unclamped sector loop like CheckCollision. guestfn: function start
+        constexpr uint32_t kFnPhysicalRemoveAndAdd = 0x0024BEC0u; // CPhysical::RemoveAndAdd: unclamped sector loop (caller 0x24c154). guestfn: function start
+        constexpr uint32_t kFnFindObjectsInRange = 0x002851A0u; // CWorld::FindObjectsInRange: unclamped sector loop. guestfn: function start
     }
     namespace spawnguard // sa_spawnguard.cpp (2026-12-03, disassembly of AddToPopulation 0x1AA948 and AddPed 0x1ABD90)
     {
