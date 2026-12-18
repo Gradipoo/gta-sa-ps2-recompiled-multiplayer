@@ -22,6 +22,11 @@
 #include "ui/settings_menu.h"
 
 #include <algorithm>
+#include <vector>
+#include <mutex>
+#include <filesystem>
+#include "util/u8path.h"
+#include "platform/touch/touch_icon_pack.h"
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -52,6 +57,66 @@ namespace gtasa::touchui
             s.onChange = [edit](int v) { change(edit, v); };
             settings::add(std::move(s));
         }
+
+    // ---- [sa] TOUCHICONS: icon packs ----
+    namespace
+    {
+        std::vector<settings::Choice> iconChoices()
+        {
+            std::vector<settings::Choice> out = {{"Built-in", 0}, {"PS2 buttons", 1}};
+            const std::vector<std::string> packs = touch::iconPacks();
+            for (size_t i = 0; i < packs.size(); ++i)
+                out.push_back({packs[i], static_cast<int>(i) + 2});
+            return out;
+        }
+
+        int iconChoice()
+        {
+            const touch::Settings t = touch::settings();
+            if (t.icons == 1)
+                return 1;
+            const std::vector<std::string> packs = touch::iconPacks();
+            const auto it = std::find(packs.begin(), packs.end(), t.iconPack);
+            return it == packs.end() ? 0 : static_cast<int>(it - packs.begin()) + 2;
+        }
+
+        std::mutex g_pickMutex;
+        std::string g_picked; // the chooser answers from any thread, the frame imports
+
+        void pickedPack(const std::string &path)
+        {
+            const std::lock_guard<std::mutex> lock(g_pickMutex);
+            g_picked = path;
+        }
+
+        void importPicked()
+        {
+            std::string path;
+            {
+                const std::lock_guard<std::mutex> lock(g_pickMutex);
+                path.swap(g_picked);
+            }
+            if (path.empty())
+                return;
+            std::string name;
+            std::string bytes;
+            if (!platform::readPicked(path, bytes))
+                bytes.clear();
+            const std::string why = touch::icons::importPack(
+                bytes, touch::iconPacksDir(),
+                [](const uint8_t *p, size_t n, size_t limit, std::vector<uint8_t> &out) { return platform::inflate(p, n, true, limit, out); }, name);
+            if (!why.empty())
+                return trainer::notify(why.c_str());
+            touch::Settings t = touch::settings();
+            t.icons = 0;
+            t.iconPack = name;
+            touch::setSettings(t);
+            touch::iconPacksChanged();
+            settings::setChoices("touch.icons", iconChoices());
+            settings::refresh();
+            trainer::notify(("Icon pack in use: " + name).c_str());
+        }
+    }
 
         // "@CROSS", "@CROSS+10,-5" (UI coordinates), "@top:settings" or "0.25 0.8" (fractions of the window) -> fractions
         bool target(std::istringstream &in, float &fx, float &fy)
@@ -191,6 +256,27 @@ namespace gtasa::touchui
         s.choices = {{"Neon", 0}, {"Minimal", 1}, {"Outline", 2}}; // [sa] TOUCHNEON: 0 was "Classic"
         addBound(s, [] { return touch::settings().style; }, [](touch::Settings &t, int x) { t.style = x; });
 
+        // [sa] TOUCHICONS: 0 built-in pictures, 1 the PS2 buttons, 2.. the player's packs
+        s = controls.spec("touch.icons", "Button icons",
+                          "What the touch buttons show: built-in pictures, your icon pack, or the PS2 buttons.",
+                          settings::Type::Choice, 0);
+        s.choices = iconChoices();
+        addBound(s, &iconChoice, [](touch::Settings &t, int x) {
+            const std::vector<std::string> packs = touch::iconPacks();
+            t.icons = x == 1 ? 1 : 0;
+            t.iconPack = x >= 2 && x - 2 < static_cast<int>(packs.size()) ? packs[static_cast<size_t>(x - 2)] : std::string();
+        });
+
+        s = controls.spec("touch.icons_import", "Import icon pack",
+                          "A zip of .svg pictures named after what the buttons do (docs: Icon packs).",
+                          settings::Type::Action);
+        s.button = "Choose file";
+        s.onChange = [](int) {
+            if (!platform::pickFile("Choose an icon pack (zip)", nullptr, &pickedPack))
+                trainer::notify("No file chooser here: put the pack's folder in icon_packs.");
+        };
+        settings::add(s);
+
         menus.choice("touch.menus", "Touch-friendly menus",
                      "Bigger rows and buttons in menus. Auto turns it on for touch screens.",
                      {{"Auto", 0}, {"Always", 1}, {"Off", 2}}, 0);
@@ -284,6 +370,14 @@ namespace gtasa::touchui
             ui::overlay::closed();
         }
         firstRunHint();
+        importPicked(); // [sa] TOUCHICONS
+        static bool s_packsListed = false; // the data folder is known only after registration
+        if (!s_packsListed)
+        {
+            s_packsListed = true;
+            settings::setChoices("touch.icons", iconChoices());
+            settings::refresh();
+        }
         controls::setTouchDragLook(touch::settings().look); // [sa] TOUCHCAM: the pad poll reads it there
         touch::GameState g;
         g.game = true;
@@ -296,6 +390,8 @@ namespace gtasa::touchui
         case Context::Menu: g.context = touch::GameContext::Menu; break;
         default: g.context = touch::GameContext::OnFoot; break;
         }
+        g.weaponSlot = controls::weaponSlot();
+        g.vehicleNear = controls::vehicleNear();
         g.settingsMenu = ui::settingsMenuOpen();
         // the trainer, Mod Bay or CLEO list: their rows take the fingers (no stick / camera drag under them), the menu buttons show
         g.trainer = trainer::panelOpen() || modmgr::isOpen() || diag::pageOpen() || keymap::view::pageIsOpen() || ui::achpage::pageShown() || ui::mppage::multiplayerShown() || ui::savespage::savesShown(); // [exit] the report page too: its X is a tap

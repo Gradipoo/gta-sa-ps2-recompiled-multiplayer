@@ -16,6 +16,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <filesystem>
+#include "util/u8path.h"
 #include <mutex>
 #include <sstream>
 
@@ -68,6 +70,10 @@ namespace touch
             return dir + "/touch_controls.json";
         }
 
+    }
+
+    namespace
+    {
         void loadSchema()
         {
             State &s = S();
@@ -182,6 +188,8 @@ namespace touch
             s.settings.stickFloat = v.boolean("stick_float", s.settings.stickFloat);
             const std::string style = v.string("style", "neon"); // [sa] TOUCHNEON: "classic" (version 2) is the neon style now
             s.settings.style = style == "minimal" ? 1 : style == "outline" ? 2 : 0;
+            s.settings.icons = v.string("icons", s.settings.icons ? "buttons" : "actions") == "buttons" ? 1 : 0;
+            s.settings.iconPack = v.string("icon_pack", s.settings.iconPack);
             if (const json::Value *o = v.find("offsets")) // version 1: one set of moves per hand, for every screen class
                 for (int hand = 0; hand < 2; ++hand)
                 {
@@ -221,6 +229,8 @@ namespace touch
             v.set("look_fling", json::Value::makeBool(s.settings.lookFling));
             v.set("stick_float", json::Value::makeBool(s.settings.stickFloat));
             v.set("style", json::Value::makeString(s.settings.style == 1 ? "minimal" : s.settings.style == 2 ? "outline" : "neon"));
+            v.set("icons", json::Value::makeString(s.settings.icons ? "buttons" : "actions"));
+            v.set("icon_pack", json::Value::makeString(s.settings.iconPack));
             v.set("layout", json::Value::makeNumber(s.layoutIndex));
             v.set("edits", writeHands(s.edits, s.schema));
             v.set("custom", writeSlots(s.slots, s.schema));
@@ -302,7 +312,8 @@ namespace touch
             o.lookFling = s.settings.lookFling;
             o.stickFloating = s.settings.stickFloat;
             s.ctl.setOptions(o);
-            const Screen sc = hostScreen();
+            Screen sc = hostScreen();
+            sc.modern = s.settings.icons == 0; // [sa] TOUCHICONS: the old placement comes with the old pictures
             if (sc.w <= 0.0f || sc.h <= 0.0f)
                 return;
             // the screen class: a fold opened or closed, the screen turned, split screen - that class's changes
@@ -367,6 +378,7 @@ namespace touch
         s.ctl.setRealGamepad(host.realGamepad);
         applySettings();
         updateContext();
+        s.ctl.setEnterWanted(s.settings.icons != 0 || !s.game.game || s.game.context != GameContext::OnFoot || s.game.vehicleNear);
         detail::layoutPanel();
         detail::prepareFont();
     }
@@ -517,6 +529,35 @@ namespace touch
 
     void keepFile() { S().keepFile = true; }
 
+    std::string iconPacksDir()
+    {
+        ensure();
+        const std::string file = filePath();
+        return file.empty() ? "" : file.substr(0, file.rfind('/') + 1) + "icon_packs";
+    }
+
+    std::vector<std::string> iconPacks()
+    {
+        std::vector<std::string> names;
+        const std::string dir = iconPacksDir();
+        std::error_code ec;
+        if (!dir.empty())
+            for (std::filesystem::directory_iterator it(sa_util::pathOf(dir), ec), end; !ec && it != end; it.increment(ec))
+            {
+                const std::string name = sa_util::u8(it->path().filename());
+                if (it->is_directory(ec) && !name.empty() && name[0] != '.')
+                    names.push_back(name);
+            }
+        std::sort(names.begin(), names.end());
+        return names;
+    }
+
+    namespace detail
+    {
+        int iconVersion = 0;
+    }
+    void iconPacksChanged() { ++detail::iconVersion; }
+
     Settings settings()
     {
         ensure();
@@ -535,11 +576,12 @@ namespace touch
         v.lookSens = std::clamp(v.lookSens, 1, 20);
         v.lookSmooth = std::clamp(v.lookSmooth, 0, 10);
         v.style = std::clamp(v.style, 0, 2);
+        v.icons = std::clamp(v.icons, 0, 1);
         const bool same = v.mode == s.settings.mode && v.scale == s.settings.scale && v.opacity == s.settings.opacity &&
                           v.topScale == s.settings.topScale && v.topOpacity == s.settings.topOpacity &&
                           v.leftHanded == s.settings.leftHanded && v.haptics == s.settings.haptics && v.look == s.settings.look &&
                           v.lookSens == s.settings.lookSens && v.lookSmooth == s.settings.lookSmooth &&
-                          v.lookInvert == s.settings.lookInvert && v.lookFling == s.settings.lookFling && v.stickFloat == s.settings.stickFloat && v.style == s.settings.style;
+                          v.lookInvert == s.settings.lookInvert && v.lookFling == s.settings.lookFling && v.stickFloat == s.settings.stickFloat && v.style == s.settings.style && v.icons == s.settings.icons && v.iconPack == s.settings.iconPack;
         if (v.scale != s.settings.scale || v.leftHanded != s.settings.leftHanded)
             s.layoutIndex = -1;
         if (v.leftHanded != s.settings.leftHanded)

@@ -319,7 +319,7 @@ namespace touch
             c.id = k.string("id");
             const std::string where = "control \"" + c.id + "\"";
             if (!onlyKeys(k, {"id", "shape", "size", "buttons", "when", "side", "group", "label", "labels", "latch", "symbol",
-                              "half", "arrow", "accent", "cluster", "x", "y"},
+                              "half", "arrow", "accent", "cluster", "x", "y", "modern"},
                           where, error))
                 return false;
             if (c.id.empty() || control(c.id) >= 0)
@@ -387,8 +387,19 @@ namespace touch
             c.cluster = k.string("cluster");
             if (!readPos(k.find("x"), c.x, where + " x", error) || !readPos(k.find("y"), c.y, where + " y", error))
                 return false;
+            if (const json::Value *mv = k.find("modern"))
+            {
+                if (!onlyKeys(*mv, {"size", "x", "y"}, where + " modern", error) || !readPos(mv->find("x"), c.modernX, where + " modern x", error) ||
+                    !readPos(mv->find("y"), c.modernY, where + " modern y", error))
+                    return false;
+                c.hasModern = true;
+                c.modernSize = static_cast<float>(mv->number("size", c.size));
+            }
             const int self = static_cast<int>(controls.size()); // an earlier control only: laid out in order
             controls.push_back(c);
+            if (c.hasModern && (!resolvePos(controls.back().modernX, true, *this, self, where, error) ||
+                                !resolvePos(controls.back().modernY, false, *this, self, where, error)))
+                return false;
             if (!resolvePos(controls.back().x, true, *this, self, where, error) || !resolvePos(controls.back().y, false, *this, self, where, error))
                 return false;
         }
@@ -613,11 +624,12 @@ namespace touch
         {
             const ControlSpec &c = s.controls[i];
             const ScreenClassSpec::Override *o = overrideOf(i);
-            const Pos &px = o && o->hasX ? o->x : c.x, &py = o && o->hasY ? o->y : c.y;
+            const bool modern = sc.modern && c.hasModern;
+            const Pos &px = o && o->hasX ? o->x : modern ? c.modernX : c.x, &py = o && o->hasY ? o->y : modern ? c.modernY : c.y;
             Placed &k = controls[i];
             k.shape = c.shape;
             k.side = c.side;
-            k.r = (o && o->hasSize ? o->size : c.size) * d * std::clamp(edits.controls[i].size, 0.3f, 3.0f);
+            k.r = (o && o->hasSize ? o->size : modern ? c.modernSize : c.size) * d * std::clamp(edits.controls[i].size, 0.3f, 3.0f);
             const float ox = px.offset * d, oy = py.offset * d;
             if (px.control >= 0)
                 k.cx = controls[px.control].cx + ox;
@@ -840,7 +852,7 @@ namespace touch
 
     bool Layout::shownIn(int i, int ctx) const
     {
-        return schema && ctx >= 0 && ctx < 32 && (schema->controls[i].when >> ctx & 1u) && (showOff || !off[i]);
+        return schema && ctx >= 0 && ctx < 32 && (schema->controls[i].when >> ctx & 1u) && (showOff || (!off[i] && !(i < 64 && (away >> i & 1u))));
     }
 
     int Layout::hit(float x, float y, int ctx) const

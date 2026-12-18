@@ -47,6 +47,8 @@ namespace touch
         void setSchema(const Schema *schema);
         // Lays out again when the screen, the hand or the editor's moves changed.
         void setScreen(const Screen &screen);
+        // [sa] TOUCHICONS: on foot, whether the get-in button has a use; false hides it unless it is held or AIM is
+        void setEnterWanted(bool wanted);
         void setEdits(const Edits &edits);
         const Edits &edits() const { return m_edits; }
         void setOffsets(const std::vector<float> &offsets); // 2 per group, units (the groups' moves only)

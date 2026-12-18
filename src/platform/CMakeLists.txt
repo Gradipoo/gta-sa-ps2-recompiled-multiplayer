@@ -59,6 +59,16 @@ add_custom_command(OUTPUT "${_sa_touch_inc}"
                    DEPENDS "${_sa_touch_json}" "${CMAKE_CURRENT_SOURCE_DIR}/touch/embed_layout.cmake"
                    COMMENT "Embedding the touch controls' layout" VERBATIM)
 
+# [sa] TOUCHICONS: the buttons' action icons (touch/icons/*.svg), compiled in the same way.
+file(GLOB _sa_touch_svgs CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/touch/icons/*.svg")
+set(_sa_icons_inc "${CMAKE_CURRENT_BINARY_DIR}/touch_gen/touch_icons.inc")
+add_custom_command(OUTPUT "${_sa_icons_inc}"
+                   COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/touch_gen"
+                   COMMAND "${CMAKE_COMMAND}" "-DIN=${CMAKE_CURRENT_SOURCE_DIR}/touch/icons" "-DOUT=${_sa_icons_inc}"
+                           -P "${CMAKE_CURRENT_SOURCE_DIR}/touch/embed_icons.cmake"
+                   DEPENDS ${_sa_touch_svgs} "${CMAKE_CURRENT_SOURCE_DIR}/touch/embed_icons.cmake"
+                   COMMENT "Embedding the touch controls' icons" VERBATIM)
+
 # The overlay UI's font (ui_font.h): Inter (SIL Open Font License 1.1, THIRD_PARTY_NOTICES.md), compiled in as bytes.
 set(_sa_ui_font "${CMAKE_SOURCE_DIR}/launcher/fonts/Inter-Regular.ttf")
 set(_sa_ui_font_inc "${CMAKE_CURRENT_BINARY_DIR}/touch_gen/ui_font_inter.inc")
@@ -91,7 +101,10 @@ add_library(sa_platform STATIC
     touch/touch_json.cpp
     touch/touch_layout.cpp
     touch/touch_overlay.cpp
+    touch/touch_icon_pack.cpp
+    touch/touch_icons.cpp
     "${_sa_touch_inc}"
+    "${_sa_icons_inc}"
     "${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp"
 )
 target_include_directories(sa_platform PUBLIC "${CMAKE_SOURCE_DIR}/src"

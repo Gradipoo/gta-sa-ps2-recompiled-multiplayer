@@ -81,7 +81,8 @@
     {"id": "SELECT", "shape": "pill", "size": 17, "buttons": ["SELECT"], "when": ["on_foot", "vehicle", "menu"], "side": "left", "group": "dpad",
      "label": "CAMERA", "x": ["DPAD", 65], "y": ["bottom", -20]},
     {"id": "START", "shape": "pill", "size": 17, "buttons": ["START"], "when": ["on_foot", "vehicle", "menu"], "side": "right", "group": "corner",
-     "label": "PAUSE", "x": ["right", -173], "y": ["bottom", -20]},
+     "label": "PAUSE", "modern": {"x": ["right", -236], "y": ["bottom", -20], "size": 17},
+     "x": ["right", -173], "y": ["bottom", -20]},
 
     {"id": "WEAPON_PREV", "shape": "pill", "size": 27, "buttons": ["L2"], "when": ["on_foot", "menu"], "side": "left", "group": "left_top",
      "label": "WEAPON", "labels": {"menu": "ZOOM IN"}, "arrow": "left", "x": ["left", 27], "y": ["top", 16.74]},
@@ -98,36 +99,49 @@
      "group": "right_top", "label": "BEHIND", "x": ["right", -123], "y": ["top", 16.74]},
 
     {"id": "TRIANGLE", "shape": "disc", "size": 27, "buttons": ["TRIANGLE"], "when": ["on_foot", "menu"], "side": "right",
-     "group": "actions", "label": "ENTER", "symbol": true, "cluster": "diamond", "half": true, "x": ["bar", 0], "y": ["bottom", -198.44]},
+     "group": "actions", "label": "ENTER", "symbol": true, "cluster": "diamond", "half": true, "modern": {"x": ["right", -46], "y": ["bottom", -192], "size": 26},
+     "x": ["bar", 0], "y": ["bottom", -198.44]},
     {"id": "CIRCLE", "shape": "disc", "size": 27, "buttons": ["CIRCLE"], "when": ["on_foot", "menu"], "side": "right",
-     "group": "actions", "label": "FIRE", "symbol": true, "cluster": "diamond", "half": true, "x": ["bar", 46.44], "y": ["bottom", -152]},
+     "group": "actions", "label": "FIRE", "symbol": true, "cluster": "diamond", "half": true, "modern": {"x": ["right", -48], "y": ["bottom", -104], "size": 34},
+     "x": ["bar", 46.44], "y": ["bottom", -152]},
     {"id": "CROSS", "shape": "disc", "size": 27, "buttons": ["CROSS"], "when": ["on_foot", "menu"], "side": "right",
-     "group": "actions", "label": "SPRINT", "symbol": true, "cluster": "diamond", "half": true, "x": ["bar", 0], "y": ["bottom", -105.56]},
+     "group": "actions", "label": "SPRINT", "symbol": true, "cluster": "diamond", "half": true, "modern": {"x": ["right", -132], "y": ["bottom", -90], "size": 28},
+     "x": ["bar", 0], "y": ["bottom", -105.56]},
     {"id": "SQUARE", "shape": "disc", "size": 27, "buttons": ["SQUARE"], "when": ["on_foot", "menu"], "side": "right",
-     "group": "actions", "label": "JUMP", "symbol": true, "cluster": "diamond", "half": true, "x": ["bar", -46.44], "y": ["bottom", -152]},
+     "group": "actions", "label": "JUMP", "symbol": true, "cluster": "diamond", "half": true, "modern": {"x": ["right", -116], "y": ["bottom", -160], "size": 25},
+     "x": ["bar", -46.44], "y": ["bottom", -152]},
 
     // Nothing moves when the player gets into a vehicle: the car's face buttons, R1 (handbrake) and R3 (mission) sit exactly
     // where the on-foot ones do (they follow the on-foot control, so the player's layout edits to it carry over too).
     {"id": "TRIANGLE_CAR", "shape": "disc", "size": 27, "buttons": ["TRIANGLE"], "when": ["vehicle"], "side": "right", "group": "actions",
-     "label": "EXIT", "symbol": true, "cluster": "car_diamond", "x": ["TRIANGLE", 0], "y": ["TRIANGLE", 0]},
+     "label": "EXIT", "symbol": true, "cluster": "car_diamond", "modern": {"x": ["right", -46], "y": ["bottom", -178], "size": 23},
+     "x": ["TRIANGLE", 0], "y": ["TRIANGLE", 0]},
     {"id": "CIRCLE_CAR", "shape": "disc", "size": 27, "buttons": ["CIRCLE"], "when": ["vehicle"], "side": "right", "group": "actions",
-     "label": "FIRE", "symbol": true, "cluster": "car_diamond", "x": ["CIRCLE", 0], "y": ["CIRCLE", 0]},
+     "label": "FIRE", "symbol": true, "cluster": "car_diamond", "modern": {"x": ["right", -122], "y": ["bottom", -130], "size": 25},
+     "x": ["CIRCLE", 0], "y": ["CIRCLE", 0]},
     {"id": "CROSS_CAR", "shape": "disc", "size": 27, "buttons": ["CROSS"], "when": ["vehicle"], "side": "right", "group": "actions",
-     "label": "GAS", "labels": {"aircraft": "THRUST"}, "symbol": true, "cluster": "car_diamond", "x": ["CROSS", 0], "y": ["CROSS", 0]},
+     "label": "GAS", "labels": {"aircraft": "THRUST"}, "symbol": true, "cluster": "car_diamond", "modern": {"x": ["right", -48], "y": ["bottom", -84], "size": 34},
+     "x": ["CROSS", 0], "y": ["CROSS", 0]},
     {"id": "SQUARE_CAR", "shape": "disc", "size": 27, "buttons": ["SQUARE"], "when": ["vehicle"], "side": "right", "group": "actions",
-     "label": "BRAKE", "symbol": true, "cluster": "car_diamond", "x": ["SQUARE", 0], "y": ["SQUARE", 0]},
+     "label": "BRAKE", "symbol": true, "cluster": "car_diamond", "modern": {"x": ["right", -128], "y": ["bottom", -50], "size": 30},
+     "x": ["SQUARE", 0], "y": ["SQUARE", 0]},
 
 
     {"id": "AIM", "shape": "disc", "size": 22.14, "buttons": ["R1"], "when": ["on_foot"], "side": "right", "group": "corner",
-     "label": "AIM", "latch": true, "x": ["right", -22.14], "y": ["bottom", -22.14]},
+     "label": "AIM", "latch": true, "modern": {"x": ["right", -40], "y": ["bottom", -28], "size": 22},
+     "x": ["right", -22.14], "y": ["bottom", -22.14]},
     {"id": "LOOK_BACK", "shape": "disc", "size": 20, "buttons": ["R3"], "when": ["on_foot"], "side": "right", "group": "corner",
-     "label": "BEHIND", "x": ["right", -74.28], "y": ["bottom", -20]},
+     "label": "BEHIND", "modern": {"x": ["right", -190], "y": ["bottom", -26], "size": 19},
+     "x": ["right", -74.28], "y": ["bottom", -20]},
     {"id": "HANDBRAKE", "shape": "disc", "size": 22.14, "buttons": ["R1"], "when": ["vehicle"], "side": "right", "group": "corner",
-     "label": "H-BRAKE", "x": ["AIM", 0], "y": ["AIM", 0]},
+     "label": "H-BRAKE", "modern": {"x": ["right", -190], "y": ["bottom", -92], "size": 22},
+     "x": ["AIM", 0], "y": ["AIM", 0]},
     {"id": "MISSION", "shape": "disc", "size": 20, "buttons": ["R3"], "when": ["vehicle"], "side": "right", "group": "corner",
-     "label": "MISSION", "x": ["LOOK_BACK", 0], "y": ["LOOK_BACK", 0]},
+     "label": "MISSION", "modern": {"x": ["right", -192], "y": ["bottom", -28], "size": 19},
+     "x": ["LOOK_BACK", 0], "y": ["LOOK_BACK", 0]},
     // Free drive-by aim in a car / on a bike (L1 held with a pistol or SMG; a tap holds it, the next lets go, like AIM on foot)
     {"id": "AIM_CAR", "shape": "disc", "size": 22.14, "buttons": ["L1"], "when": ["car", "bike"], "side": "right", "group": "corner",
-     "label": "AIM", "latch": true, "x": ["right", -126], "y": ["bottom", -22.14]}
+     "label": "AIM", "latch": true, "modern": {"x": ["right", -186], "y": ["bottom", -150], "size": 22},
+     "x": ["right", -126], "y": ["bottom", -22.14]}
   ]
 }

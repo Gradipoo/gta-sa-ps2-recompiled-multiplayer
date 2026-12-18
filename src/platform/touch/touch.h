@@ -71,6 +71,8 @@ namespace touch
     {
         GameContext context = GameContext::OnFoot;
         bool game = false;         // a game runs (false in the graphics test)
+        int weaponSlot = 0;        // [sa] TOUCHICONS: on foot, the weapon slot in hand (0 fists): the fire button's picture
+        bool vehicleNear = false;  // [sa] TOUCHICONS: on foot by a vehicle: the get-in button lights up
         bool settingsMenu = false; // our settings menu is open: only the top row
         bool trainer = false;      // the trainer, Mod Bay or CLEO list is open: only the top row ("panel"; else "menu")
         bool trainerMenu = true;   // ui.trainer_menu: false takes the trainer button out of the top row
@@ -116,10 +118,16 @@ namespace touch
         bool lookFling = false;  // a quick flick keeps the camera turning a moment
         bool stickFloat = false; // the stick's base follows the thumb (default: fixed where the layout puts it)
         int style = 0;     // 0 Classic, 1 Minimal, 2 Outline (touch_overlay.cpp)
+        int icons = 0;     // [sa] TOUCHICONS: 0 what the button does (icons/), 1 the PS2 button it holds
+        std::string iconPack; // [sa] TOUCHICONS: the player's pack in use ("" = built-in), a folder of iconPacksDir()
     };
     // The camera drag's degrees per centimetre for a Look speed.
     inline float lookDegreesPerCm(int lookSens) { return 2.5f * static_cast<float>(lookSens < 1 ? 1 : lookSens > 20 ? 20 : lookSens); }
     Settings settings();
+    // [sa] TOUCHICONS: where icon packs live (<data folder>/icon_packs, "" = no data folder) and the ones there, by name
+    std::string iconPacksDir();
+    std::vector<std::string> iconPacks();
+    void iconPacksChanged(); // a pack was written again: the pictures are read once more
     void setSettings(const Settings &s); // saved at once
     void resetLayout();                  // every change of the editor on this screen class undone, size and opacity to the defaults
 

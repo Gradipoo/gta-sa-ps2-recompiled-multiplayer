@@ -59,6 +59,7 @@ A script of the mod asks whether this key is down.	Ein Skript des Mods fragt ab,
 A script of the mod waits for this word to be typed, like a cheat code. A key can fire it instead.	Ein Skript des Mods wartet, bis dieses Wort getippt wird, wie bei einem Cheat. Eine Taste kann das übernehmen.
 Down	Runter
 Local 2 players	Lokal zu zweit
+PS2 buttons	PS2-Tasten
 Two players on this screen, the second with a controller: start, end and the controller mode. For friends on other devices: Multiplayer.	Zwei Spieler an diesem Bildschirm, der zweite mit einem Controller: starten, beenden und der Controller-Modus. Für Freunde an anderen Geräten: Mehrspieler.
 A short game sound when an achievement is unlocked.	Ein kurzer Spielton, wenn ein Erfolg freigeschaltet wird.
 A short sound for each menu move and action.	Ein kurzer Ton bei jeder Menübewegung und Aktion.
@@ -2341,3 +2342,9 @@ Before the driving school	Vor der Fahrschule
 Before the flying school	Vor der Flugschule
 Before the bike school	Vor der Motorradschule
 Before the boat school	Vor der Bootsschule
+Button icons	Tastensymbole
+What the touch buttons show: built-in pictures, your icon pack, or the PS2 buttons.	Was die Touch-Tasten zeigen: eingebaute Bilder, dein Symbolpaket oder die PS2-Tasten.
+Import icon pack	Symbolpaket importieren
+A zip of .svg pictures named after what the buttons do (docs: Icon packs).	Ein Zip mit .svg-Bildern, benannt nach der Funktion der Tasten (Doku: Icon packs).
+Choose file	Datei wählen
+Built-in	Eingebaut

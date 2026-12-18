@@ -138,6 +138,10 @@ namespace touch
         int accent = -1;      // -1: by side; 0 green; 1 orange
         std::string cluster;
         Pos x, y;
+        // [sa] TOUCHICONS: the modern placement ("modern" in the file), where it differs
+        bool hasModern = false;
+        Pos modernX, modernY;
+        float modernSize = 0.0f;
 
         const std::string &labelIn(int context) const;
     };
@@ -226,13 +230,14 @@ namespace touch
         // [sa] TOUCHGAP switch back (SA_TOUCH_OLD_INSETS=1): fitted to the whole screen, and a phone's edge margin added to
         // the inset (now: fitted to the height the insets leave, each edge the larger of inset + margin and edgeMargin)
         bool oldInsets = false;
+        bool modern = false; // [sa] TOUCHICONS: the controls' "modern" places
         bool noTrainer = false; // [sa] ui.trainer_menu off: the top row has no trainer button, the others close up
         bool operator==(const Screen &o) const
         {
             return w == o.w && h == o.h && u == o.u && scale == o.scale && topScale == o.topScale && insetL == o.insetL && insetT == o.insetT && insetR == o.insetR &&
                    insetB == o.insetB && leftHanded == o.leftHanded && picL == o.picL && picT == o.picT && picR == o.picR &&
                    picB == o.picB && foldL == o.foldL && foldT == o.foldT && foldR == o.foldR && foldB == o.foldB &&
-                   screenClass == o.screenClass && touch == o.touch && cornerR == o.cornerR && oldInsets == o.oldInsets && noTrainer == o.noTrainer;
+                   screenClass == o.screenClass && touch == o.touch && cornerR == o.cornerR && oldInsets == o.oldInsets && noTrainer == o.noTrainer && modern == o.modern;
         }
         bool hasFold() const { return foldR > foldL && foldB > foldT; }
     };
@@ -269,6 +274,7 @@ namespace touch
         float topY = 0.0f, topHalfW = 0.0f, topHalfH = 0.0f; // the row: its middle, a button's size
         std::vector<bool> off, topsOff; // switched off by the player; topsOff: the trainer's too without the trainer menu
         bool showOff = false;         // the editor: what is switched off can still be picked
+        uint64_t away = 0; // [sa] TOUCHICONS: controls with no use just now (bit per control), not drawn or hit
         // [sa] The Debug button (touch.h setDebugButton): a disc in the top-left corner just below the weapon / look pill
         float debugX = 0.0f, debugY = 0.0f, debugR = 0.0f;
 

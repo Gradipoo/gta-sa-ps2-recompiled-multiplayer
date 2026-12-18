@@ -292,6 +292,8 @@ namespace gtasa::addr
     constexpr uint32_t kFarClipPlane = 0x0066B99Cu, kNumVisible = 0x0066B9A0u, kNumVisibleLods = 0x0066B9A4u;
     // CPad::Pads[0].DisablePlayerControls (byte, pad +0x6E). guestfn.py: kPad0DisableControls in sa_controls.cpp.
     constexpr uint32_t kPad0DisableControls = 0x00700BAEu;
+    // CHud's help box text (256 bytes; an empty string: no box). Source: CHud::DrawHelpMessage.
+    constexpr uint32_t kHelpMessage = 0x007C2F90u;
     // [sa] STEADYCAM: CPad::Pads[0] and its right stick / L2 / R2 words (SA_CAMERA_AIM_ADDRESSES.md 4.1; the offsets from a
     // live peek 2026-12-07, tools/steadycam_check.py: the button table in 4.2 of that note is wrong for L2 / R2).
     constexpr uint32_t kPad0 = 0x00700B40u;

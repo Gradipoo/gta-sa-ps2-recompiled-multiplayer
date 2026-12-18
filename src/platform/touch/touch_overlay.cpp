@@ -13,8 +13,13 @@
 // the line goes white-hot, then fades back). The layout editor adds its panel (touch_editor.h), the selection's frame and, while
 // dragging with snapping on, the grid.
 #include "platform/touch/touch.h"
+#include "platform/touch/touch_icons.h"
 #include "platform/touch/touch_internal.h"
 
+#include <map>
+#include <cstring>
+#include <string>
+#include <vector>
 #include "imgui.h"
 #include "imgui_internal.h"
 
@@ -64,10 +69,18 @@ namespace touch
             ImFont *font = nullptr;
             float opacity = 0.65f, line = 1.5f, dp = 1.0f;
             int style = Neon;
+            bool muted = false; // [sa] TOUCHICONS: with action icons the button colours are faded and nothing glows
 
             ImU32 c(float a, uint32_t rgb) const
             {
                 const float al = std::clamp(a, 0.0f, 1.0f);
+                if (muted) // most of the way to a soft grey; white and the dark glass hardly move
+                {
+                    const uint32_t r = rgb >> 16 & 0xFF, g = rgb >> 8 & 0xFF, b = rgb & 0xFF;
+                    const uint32_t grey = (r * 30 + g * 59 + b * 11) / 100;
+                    const auto fade = [grey](uint32_t v) { return (v * 35 + grey * 65) / 100; };
+                    rgb = fade(r) << 16 | fade(g) << 8 | fade(b);
+                }
                 return IM_COL32(rgb >> 16 & 0xFF, rgb >> 8 & 0xFF, rgb & 0xFF, static_cast<int>(al * 255.0f + 0.5f));
             }
             // the state's strength: faint while idle, bright while held (t: the press animation)
@@ -76,7 +89,7 @@ namespace touch
                 const float idle = opacity * 0.85f, held = std::min(1.0f, opacity + 0.3f);
                 return idle + (held - idle) * t;
             }
-            bool glows() const { return style != Minimal; }
+            bool glows() const { return style != Minimal && !muted; }
 
             // a word centred at (x, y), shrunk to fit maxW (the shoulder marks: L1, R2 ...)
             void word(const char *s, float x, float y, float maxW, float size, ImU32 col) const
@@ -160,8 +173,109 @@ namespace touch
             }
         }
 
+        // [sa] TOUCHICONS: every icon in one texture, made on first use
+        constexpr int kIconPx = 128, kIconCols = 6;
+        struct Icon
+        {
+            ImVec2 uv0, uv1;
+        };
+        struct IconAtlas
+        {
+            ImGuiContext *owner = nullptr;
+            std::string pack;
+            int version = 0;
+            ImTextureData *tex = nullptr;
+            std::map<std::string, Icon> icons;
+        } g_atlas;
+
+        std::vector<ImTextureData *> g_oldAtlases; // until the renderer is done with them
+
+        void buildIcons(const std::string &pack)
+        {
+            for (size_t i = 0; i < g_oldAtlases.size();)
+                if (g_oldAtlases[i]->Status == ImTextureStatus_Destroyed)
+                {
+                    ImGui::UnregisterUserTexture(g_oldAtlases[i]);
+                    IM_DELETE(g_oldAtlases[i]);
+                    g_oldAtlases.erase(g_oldAtlases.begin() + static_cast<long>(i));
+                }
+                else
+                    ++i;
+            const bool sameContext = g_atlas.owner == ImGui::GetCurrentContext();
+            if (sameContext && g_atlas.pack == pack && g_atlas.version == detail::iconVersion)
+                return;
+            if (sameContext && g_atlas.tex) // another pack: the old texture goes
+            {
+                ImTextureData *t = g_atlas.tex;
+                t->Status = t->Status == ImTextureStatus_WantCreate ? ImTextureStatus_Destroyed : ImTextureStatus_WantDestroy;
+                t->UnusedFrames = 1;
+                g_oldAtlases.push_back(t);
+            }
+            if (!sameContext)
+                g_oldAtlases.clear();
+            g_atlas = IconAtlas{};
+            g_atlas.owner = ImGui::GetCurrentContext();
+            g_atlas.pack = pack;
+            g_atlas.version = detail::iconVersion;
+            const std::vector<std::string> &names = touch::icons::builtinNames();
+            if (names.empty())
+                return;
+            const int w = kIconCols * kIconPx, h = (static_cast<int>(names.size()) + kIconCols - 1) / kIconCols * kIconPx;
+            ImTextureData *td = IM_NEW(ImTextureData)();
+            td->Create(ImTextureFormat_RGBA32, w, h);
+            std::memset(td->Pixels, 0, static_cast<size_t>(w) * h * 4);
+            const std::string packs = pack.empty() ? std::string() : iconPacksDir();
+            const std::string dir = packs.empty() ? std::string() : packs + "/" + pack;
+            std::vector<uint8_t> a;
+            constexpr int kInner = kIconPx - 4; // a clear edge, so neighbours never bleed in
+            for (size_t i = 0; i < names.size(); ++i)
+            {
+                if (!touch::icons::load(names[i], dir, kInner, a))
+                    continue;
+                const int ox = static_cast<int>(i) % kIconCols * kIconPx + 2, oy = static_cast<int>(i) / kIconCols * kIconPx + 2;
+                for (int y = 0; y < kIconPx - 4; ++y)
+                {
+                    uint8_t *to = static_cast<uint8_t *>(td->GetPixelsAt(ox - 2, oy + y));
+                    std::memset(to, 0, 8);
+                    for (int x = 0; x < kInner; ++x)
+                    {
+                        uint8_t *px = to + (x + 2) * 4;
+                        px[0] = px[1] = px[2] = 255;
+                        px[3] = a[static_cast<size_t>(y) * kInner + x];
+                    }
+                }
+                g_atlas.icons[names[i]] = {ImVec2(static_cast<float>(ox) / w, static_cast<float>(oy) / h),
+                                           ImVec2(static_cast<float>(ox + kInner) / w, static_cast<float>(oy + kInner) / h)};
+            }
+            ImGui::RegisterUserTexture(td);
+            g_atlas.tex = td;
+        }
+
+        const Icon *iconFor(const std::string &label)
+        {
+            const auto it = g_atlas.icons.find(touch::icons::iconName(label));
+            return it == g_atlas.icons.end() ? nullptr : &it->second;
+        }
+
+        // the fire button's picture by the weapon slot in hand (CWeapon slots 0..12)
+        const Icon *weaponIcon(int slot)
+        {
+            static const char *kBySlot[] = {"fire",         "fire_melee", "fire_gun",   "fire_shotgun", "fire_smg",   "fire_rifle", "fire_sniper",
+                                            "fire_heavy",   "fire_thrown", "fire_spray"}; // gifts, goggles, detonator: the fist
+            return iconFor(slot > 0 && slot < 10 ? kBySlot[slot] : "fire");
+        }
+
+        // g = half its size
+        void drawButtonIcon(const Pen &p, const Icon &ic, float x, float y, float g, ImU32 col, bool mirrored = false)
+        {
+            ImVec2 uv0 = ic.uv0, uv1 = ic.uv1;
+            if (mirrored)
+                std::swap(uv0.x, uv1.x);
+            p.dl->AddImage(g_atlas.tex->GetTexRef(), ImVec2(x - g, y - g), ImVec2(x + g, y + g), uv0, uv1, col);
+        }
+
         // a round button: the glass, the neon ring in its colour, the face symbol or the button's mark (R1, L3 ...)
-        void disc(const Pen &p, const ControlSpec &c, const Placed &k, float t)
+        void disc(const Pen &p, const ControlSpec &c, const Placed &k, float t, const Icon *ic)
         {
             const float sink = 1.0f - 0.05f * t; // a press sinks it a little
             const float x = k.cx, y = k.cy, r = k.r * sink, a = p.alpha(t);
@@ -170,6 +284,11 @@ namespace touch
             p.glassDisc(x, y, r, rgb, a, t);
             const float th = std::max(p.line * 1.2f, r * 0.07f);
             p.ring(x, y, r - th, rgb, a, t, th);
+            if (ic) // the ring keeps the button's colour, so a "press triangle" tip still finds it
+            {
+                drawButtonIcon(p, *ic, x, y, r * 0.58f, p.c(std::min(1.0f, a + 0.3f), kNeonWhite));
+                return;
+            }
             switch (gl)
             {
             case Glyph::Triangle:
@@ -186,7 +305,7 @@ namespace touch
         }
 
         // a shoulder button (L1 / L2 / R1 / R2, both triggers): a rounded tab with its mark
-        void pill(const Pen &p, const ControlSpec &c, const Placed &k, float t)
+        void pill(const Pen &p, const ControlSpec &c, const Placed &k, float t, const Icon *ic)
         {
             const float sink = 1.0f - 0.04f * t;
             const float x = k.cx, y = k.cy, hw = k.halfW() * sink, hh = k.halfH() * sink, a = p.alpha(t);
@@ -199,7 +318,18 @@ namespace touch
             if (gl == Glyph::L2 || gl == Glyph::R2 || gl == Glyph::L2R2)
                 p.seg(ImVec2(x - hw * 0.55f, y - hh * 0.62f), ImVec2(x + hw * 0.55f, y - hh * 0.62f), rgb, a * 0.5f, t, p.line);
             const ImU32 ink = p.c(std::min(1.0f, a + 0.3f), rgb);
-            if (gl == Glyph::Start) // the marks on the PS2's own buttons: a right-pointing triangle, a flat bar
+            if (ic)
+            {
+                const bool left = touch::icons::iconName(c.label) == "look_l";
+                if (c.arrow) // the weapon buttons: the arrow at the outer end, the icon beside it
+                {
+                    const float ax = x + c.arrow * hw * 0.55f, s = hh * 0.34f;
+                    const ImVec2 pts[3] = {ImVec2(ax - c.arrow * s * 0.5f, y - s), ImVec2(ax + c.arrow * s * 0.5f, y), ImVec2(ax - c.arrow * s * 0.5f, y + s)};
+                    p.dl->AddPolyline(pts, 3, ink, 0, p.line * 1.4f);
+                }
+                drawButtonIcon(p, *ic, x - c.arrow * hw * 0.16f, y, hh * 0.82f, p.c(std::min(1.0f, a + 0.3f), kNeonWhite), left);
+            }
+            else if (gl == Glyph::Start) // the marks on the PS2's own buttons: a right-pointing triangle, a flat bar
                 p.dl->AddTriangleFilled(ImVec2(x - hh * 0.36f, y - hh * 0.44f), ImVec2(x + hh * 0.46f, y), ImVec2(x - hh * 0.36f, y + hh * 0.44f), ink);
             else if (gl == Glyph::Select)
                 p.dl->AddRectFilled(ImVec2(x - hh * 0.52f, y - hh * 0.2f), ImVec2(x + hh * 0.52f, y + hh * 0.2f), ink, hh * 0.15f);
@@ -519,12 +649,18 @@ namespace touch
         p.dp = dp;
         p.line = std::max(1.5f, 1.4f * dp);
         p.style = std::clamp(s.settings.style, 0, 2);
+        p.muted = s.settings.icons == 0;
         animate(ctl, l.controls.size(), l.tops.size());
         if (ctl.topRowShown() || ctl.editing())
             topRow(p, l, s.schema, ctl);
         if (ctl.topRowShown())
             debugButton(p, ctl);
         const int ctx = ctl.context();
+        // [sa] TOUCHICONS: menus keep the PS2 marks, their own prompts name those
+        const bool actions = s.settings.icons == 0 &&
+                             !(ctx >= 0 && ctx < static_cast<int>(s.schema.contexts.size()) && s.schema.contexts[ctx].symbols);
+        if (actions)
+            buildIcons(s.settings.iconPack);
         if (ctl.visible() && !ctl.hidden())
         {
             for (size_t i = 0; i < l.controls.size(); ++i)
@@ -535,12 +671,20 @@ namespace touch
                 const Placed &k = l.controls[i];
                 const float t = g_press[i];
                 p.opacity = ctl.options().opacity * (l.off[i] ? 0.3f : 1.0f); // off: only the editor gets here
+                const bool onFoot = ctx >= 0 && ctx < static_cast<int>(s.schema.contexts.size()) && s.schema.contexts[ctx].id == "on_foot";
+                const Icon *ic = !actions || !g_atlas.tex           ? nullptr
+                                 : onFoot && c.id == "CIRCLE" ? weaponIcon(s.game.weaponSlot)
+                                                                    : iconFor(c.labelIn(ctx));
                 switch (c.shape)
                 {
                 case Shape::Stick: stick(p, c, k, ctl, t); break;
-                case Shape::Disc: disc(p, c, k, t); break;
-                case Shape::Pill: pill(p, c, k, t); break;
-                case Shape::Dpad: dpad(p, k, ctl.held(static_cast<int>(i)), t); break;
+                case Shape::Disc: disc(p, c, k, t, ic); break;
+                case Shape::Pill: pill(p, c, k, t, ic); break;
+                case Shape::Dpad:
+                    dpad(p, k, ctl.held(static_cast<int>(i)), t);
+                    if (ic) // in a vehicle: the radio, in the middle of the cross
+                        drawButtonIcon(p, *ic, k.cx, k.cy, k.r * 0.3f, p.c(std::min(1.0f, p.alpha(0.0f) + 0.3f), kNeonWhite));
+                    break;
                 }
             }
         }
@@ -548,6 +692,7 @@ namespace touch
             return;
         ImDrawList *fg = ImGui::GetForegroundDrawList();
         Pen e = p;
+        e.muted = false; // the editor keeps its own colours
         e.dl = fg;
         // the grid while a drag snaps to it, the fold to keep clear
         if (ctl.snap() && ctl.editDragging())

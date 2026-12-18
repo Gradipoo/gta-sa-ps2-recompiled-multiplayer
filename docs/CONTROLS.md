@@ -356,6 +356,16 @@ row. A touch that lands on no control (in a menu, say) goes to the menus (below)
 once, and AIM lets go by itself when CJ gets into a vehicle or a menu opens. The top-centre row: hide / show the
 controls, the settings menu (the gear) and the trainer (the spark).
 
+**What they show.** By default each button shows what it does right now: a fist to attack, a runner to sprint, a car
+door to get in, a speedometer to accelerate. The attack button shows the kind of weapon in hand. The get-in button is
+there only when it has a use: a vehicle within about 10 m, a help box on screen, aiming, or while the game has taken
+over the controls. The buttons also sit where phone games usually put them (attack or accelerate big at the bottom
+right, the others around it). The pictures are white; the ring keeps a faded tint of the PS2 button's colour. Menus keep
+the PS2 symbols. *Settings > Controls > Touch > Button icons > PS2 buttons* brings back the symbols and their old places.
+Only picture and place change: each button sends the same pad button either way. You can use your own pictures:
+[ICON_PACKS.md](ICON_PACKS.md). The built-in icons are from [game-icons.net](https://game-icons.net) (CC BY 3.0) or drawn
+for this project: [icons/CREDITS.md](../src/platform/touch/icons/CREDITS.md).
+
 **How they look.** Every control is drawn as anti-aliased vector shapes at the screen's own pixel density, in a scalable
 font (a system sans where there is one), with the PlayStation symbols as drawn paths; a control is the same physical
 size under the thumb on every screen (layout units of about 1/135 inch), and every touch target (the drawn shape and the

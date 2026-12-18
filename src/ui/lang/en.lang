@@ -77,6 +77,7 @@ A snapshot is taken before every profile switch.
 A soft glow around lit brake, reverse, turn signal and emergency lamps.	
 A vehicle by its model number (400 to 611). Left / Right change it, Enter spawns it.	
 A vote needs at least three players.	
+A zip of .svg pictures named after what the buttons do (docs: Icon packs).	
 ACHIEVEMENTS	
 ACTIVE	
 Abort mission & restore	
@@ -212,7 +213,9 @@ Budget follows RAM
 Budget in MB	
 Bug capture	
 Built models (render objects)	
+Built-in	
 Buses	
+Button icons	
 Button prompts	
 By {0}	
 CHANGED	
@@ -262,6 +265,7 @@ Choices: {0}
 Choose	
 Choose Lossless.dll...	
 Choose another key	
+Choose file	
 Choose mods folder...	
 Chord (Ctrl+Shift + key)	
 Chord: Ctrl+Shift plus the key. Plain F-keys: the key alone. Off: this menu only.	
@@ -633,6 +637,8 @@ Hold
 Hold + press	
 Hold Select and press Start to open the F5 menu. Select and L3 make a quick save.	
 Hold the aim button, or press once to aim and again to stop.	
+Hold {0} to answer	
+Hold {0} to give up	
 Holding 30 fps now.	
 Holds 30 fps while the phone is very hot, then returns to your frame rate.	
 Hood	
@@ -672,6 +678,7 @@ Ignored
 Ignored: {0}.	
 Image	
 Import	
+Import icon pack	
 Import profile files	
 In a car: all turn signals on / off.	
 In a car: left turn signal on / off (cancels itself after the turn).	
@@ -921,6 +928,7 @@ Moving the mouse up looks down.
 Multiplayer	
 Multiplayer ended	
 Multiplayer starts by itself when you are in the game.	
+Multiplayer: joining the game of {0}...	
 Multiplayer: looking for your friend's game...	
 Multiplayer: you are in	
 Multiplayer: your game is open	
@@ -979,6 +987,7 @@ No conflicts
 No connection to the other game.	
 No controller here: connect one (each one connected gets a row, in the order they came).	
 No device has your friend's address in this network now.	
+No direct connection between your two networks. A VPN or a security app such as Kaspersky can cause this: pause it and join again. Otherwise use the same Wi-Fi, or Tailscale on both devices.	
 No enabled map mod places anything	
 No enabled mod has a script that tests a key ({0} script / ini files read).	
 No enabled mod has a script that tests a key. A mod with only PC plug-ins (.asi) has no keys here: that code does not run.	
@@ -1158,6 +1167,7 @@ PLANNED
 PS2	
 PS2 (as the game)	
 PS2 (original)	
+PS2 buttons	
 PS2 layout	
 Pacing	
 Pad	
@@ -1250,6 +1260,8 @@ Press to ask the others whether this player should leave. The host cannot be vot
 Press to copy it. A friend types it under Join with a code, or in the launcher under Multiplayer, Join.	
 Press to kick or block. The four signs behind the name tell two players with the same name apart.	
 Press {0} now	
+Press {0} to answer	
+Press {0} to give up	
 Pressing {0} for {1}	
 Previous drive-by weapon. Shift + wheel down works too.	
 Previous weapon (vehicle)	
@@ -1654,11 +1666,6 @@ Tap a page
 Tap a tab or a row	
 Tap here to answer	
 Tap here to give up	
-Press {0} to answer	
-Hold {0} to answer	
-Press {0} to give up	
-Hold {0} to give up	
-Multiplayer: joining the game of {0}...	
 Tap the switch: on / off	
 Tap twice or Go: run	
 Target	
@@ -1999,6 +2006,7 @@ What happens when another window is in front.
 What it changes: {0}	
 What it does	
 What the debug overlay shows.	
+What the touch buttons show: built-in pictures, your icon pack, or the PS2 buttons.	
 What this controller plays. Ignored skips a built-in or virtual pad.	
 What to check	
 What to check: Settings > Multiplayer	
@@ -2071,7 +2079,6 @@ Your password is sent once, over HTTPS, and never stored.
 Your position on the map (x, y, height). Save this position keeps it.	
 Your safehouses. Enter on one moves you to its door.	
 Your sign-in has run out. Sign in again.	
-No direct connection between your two networks. A VPN or a security app such as Kaspersky can cause this: pause it and join again. Otherwise use the same Wi-Fi, or Tailscale on both devices.	
 Z / X and Shift + wheel switch drive-by weapons.	
 a mod's new vehicle	
 active	

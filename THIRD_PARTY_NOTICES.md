@@ -23,6 +23,7 @@ package (the APK: `assets/licenses/`; the desktop launchers: next to the program
 | Ideas of crt-guest-advanced-ntsc by guest(r) and of the Retro Crisis GDV-NTSC presets made with it: the beam that widens with the light, more light in dark places, the soft colour of a composite cable. No code or values taken | `src/render/shaders/crt.hlsl` | theirs: GPL-2.0-or-later and GPL-3.0 |
 | paraLLEl-GS by Arntzen Software (optional Vulkan GS renderer, used on Windows only; a git submodule, empty unless you initialise it) | `third_party/parallel-gs` | MIT |
 | Inter 4.001 by The Inter Project Authors (Rasmus Andersson; https://github.com/rsms/inter): the font of the in-game menus, compiled into the game (`src/platform/ui_font.cpp`), and into the launcher's SDL3 / phone build (`launcher/core/bundled_font.cpp`; the desktop launcher uses the system's fonts) | `launcher/fonts/Inter-Regular.ttf` (`launcher/fonts/OFL.txt`) | SIL Open Font License 1.1 (text below) |
+| Touch button icons by Lorc, Delapouite, John Colburn, Skoll and Guard13007 from https://game-icons.net, recoloured and resized; compiled into the game | `src/platform/touch/icons/` (`CREDITS.md`: which icon is whose) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 
 The symbol table of Sony's SDK libraries that older revisions of `ps2xAnalyzer` embedded is no longer part of the
 repository (CMake option `PS2X_WITH_SCE_SYMBOLS`, `docs/ANALYZER_SYMBOLS.md`). Likewise the proprietary Vita graphics

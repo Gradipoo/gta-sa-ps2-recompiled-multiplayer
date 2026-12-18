@@ -470,6 +470,22 @@ namespace touch
             m_pressed[i] = k.bits;
     }
 
+    void Controller::setEnterWanted(bool wanted)
+    {
+        if (!m_schema)
+            return;
+        const int i = m_schema->control("TRIANGLE");
+        if (i < 0 || i >= 64)
+            return;
+        bool keep = wanted;
+        for (size_t c = 0; !keep && c < m_pressed.size(); ++c) // held, or aiming (the melee moves are aim + Triangle)
+            keep = (m_pressed[c] & BIT_R1) != 0 || (static_cast<int>(c) == i && m_pressed[c]);
+        for (int f = 0; !keep && f < kMaxFingers; ++f)
+            keep = m_hold[f] == i;
+        const uint64_t bit = 1ull << i;
+        m_layout.away = keep ? m_layout.away & ~bit : m_layout.away | bit;
+    }
+
     void Controller::releaseControlsNotIn(int ctx)
     {
         const ContextSpec &c = m_schema->contexts[ctx];

@@ -32,6 +32,10 @@ namespace gtasa::controls
 
     // The context the last pad poll saw (any thread).
     Context context();
+    // [sa] TOUCHICONS, from the last pad poll, on foot only: the weapon slot in hand (0 = fists; 0..12), and whether the
+    // get-in button has a use (a vehicle close, a tutorial box up, or the game holds the controls). Any thread.
+    int weaponSlot();
+    bool vehicleNear();
     const char *contextName(Context c);
 
     // [sa] For the camera trace (game thread, after a camera update): bit 0 the mouse turned the camera in the last

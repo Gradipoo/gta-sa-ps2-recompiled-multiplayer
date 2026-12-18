@@ -66,6 +66,7 @@ A script of the mod asks whether this key is down.	Um script do mod verifica se 
 A script of the mod waits for this word to be typed, like a cheat code. A key can fire it instead.	Um script do mod espera esta palavra ser digitada, como um cheat. Uma tecla pode fazer isso no lugar.
 Down	Baixo
 Local 2 players	2 jogadores locais
+PS2 buttons	Botões do PS2
 Two players on this screen, the second with a controller: start, end and the controller mode. For friends on other devices: Multiplayer.	Dois jogadores nesta tela, o segundo com um controle: iniciar, encerrar e o modo dos controles. Para amigos em outros aparelhos: Multijogador.
 A short game sound when an achievement is unlocked.	Um som curto do jogo quando uma conquista é desbloqueada.
 A short sound for each menu move and action.	Um som curto a cada movimento e ação no menu.
@@ -2341,3 +2342,9 @@ Before the driving school	Antes da autoescola
 Before the flying school	Antes da escola de voo
 Before the bike school	Antes da escola de motos
 Before the boat school	Antes da escola de barcos
+Button icons	Ícones dos botões
+What the touch buttons show: built-in pictures, your icon pack, or the PS2 buttons.	O que os botões de toque mostram: imagens incluídas, seu pacote de ícones ou os botões do PS2.
+Import icon pack	Importar pacote de ícones
+A zip of .svg pictures named after what the buttons do (docs: Icon packs).	Um zip de imagens .svg com o nome do que os botões fazem (documentação: Icon packs).
+Choose file	Escolher arquivo
+Built-in	Incluídos

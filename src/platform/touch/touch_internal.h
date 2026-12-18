@@ -58,6 +58,7 @@ namespace touch::detail
         std::function<void(float, int)> haptic;
     };
     State &state();
+    extern int iconVersion; // [sa] TOUCHICONS: goes up when a pack was written again
     void applyPendingImport();
     void renameCommit(); // the name field's text becomes the shown slot's name (touch.cpp)
     void layoutPanel(); // the editor's panel for this frame (touch.cpp)

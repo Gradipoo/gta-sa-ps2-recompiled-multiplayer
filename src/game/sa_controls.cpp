@@ -226,6 +226,61 @@ namespace gtasa::controls
             }
         }
 
+        // [sa] TOUCHICONS: for the touch buttons' pictures (touch_overlay.cpp)
+        std::atomic<int> g_weaponSlot{0};
+        std::atomic<bool> g_vehicleNear{false};
+
+        bool controlsDisabledByPad()
+        {
+            uint16_t v = 0;
+            std::memcpy(&v, g_ram + kPad0DisableControls, 2);
+            return v != 0;
+        }
+
+        void readOnFoot(Context ctx)
+        {
+            uint32_t ped = 0, matrix = 0, pool = 0, objs = 0, flags = 0, n = 0;
+            if (ctx != Context::OnFoot || !rd32(kPlayersPed, ped) || !inRam(ped, 0x800) || !rd32(ped + 0x14u, matrix) || !inRam(matrix, 0x40))
+            {
+                g_weaponSlot.store(0, std::memory_order_relaxed);
+                g_vehicleNear.store(false, std::memory_order_relaxed);
+                return;
+            }
+            const int slot = g_ram[ped + kPedWeaponSlot];
+            g_weaponSlot.store(slot < static_cast<int>(addr::net::kWeaponSlots) ? slot : 0, std::memory_order_relaxed);
+
+            // Triangle also leaves shops and minigames and answers the tutorial boxes: the button stays then
+            uint8_t help = 0;
+            if (inRam(addr::kHelpMessage, 1))
+                help = g_ram[addr::kHelpMessage];
+            if (help || controlsDisabledByPad())
+            {
+                g_vehicleNear.store(true, std::memory_order_relaxed);
+                return;
+            }
+            // near = a vehicle's middle within the range the game's own get-in searches, kept a little further
+            const float reach = g_vehicleNear.load(std::memory_order_relaxed) ? 11.0f : 10.0f;
+            float at[3];
+            std::memcpy(at, g_ram + matrix + 0x30u, sizeof at);
+            bool near = false;
+            if (rd32(addr::kVehPoolPtr, pool) && rd32(pool, objs) && rd32(pool + 4u, flags) && rd32(pool + 8u, n) && n <= 0x1000u &&
+                inRam(flags, n))
+                for (uint32_t i = 0; i < n && !near; ++i)
+                {
+                    constexpr uint32_t kSize = 0xA80u, kType = 0x5D0u; // a pool slot's size; eVehicleType (6 train, 11 trailer)
+                    const uint32_t v = objs + i * kSize;
+                    uint32_t type = 0, m = 0;
+                    if ((g_ram[flags + i] & 0x80u) || !inRam(v, kSize) || !rd32(v + kType, type) || type == 6u || type >= 11u ||
+                        !rd32(v + 0x14u, m) || !inRam(m, 0x40))
+                        continue;
+                    float p[3];
+                    std::memcpy(p, g_ram + m + 0x30u, sizeof p);
+                    const float dx = p[0] - at[0], dy = p[1] - at[1], dz = p[2] - at[2];
+                    near = dx * dx + dy * dy + dz * dz < reach * reach;
+                }
+            g_vehicleNear.store(near, std::memory_order_relaxed);
+        }
+
         // ---- the bindings (settings controls.*; sa.ini) ----
         enum Action
         {
@@ -1762,6 +1817,7 @@ namespace gtasa::controls
             const bool blocked = padlock::inputLocked(ps2control::gameInputBlocked(), gtasa::trainer::locksGame()); // [sa] + the F5 menu's lock (keys, mouse look)
             const Context ctx = readContext();
             g_context.store(static_cast<int>(ctx), std::memory_order_relaxed);
+            readOnFoot(ctx); // [sa] TOUCHICONS
             // physical mouse buttons only count while the mouse is captured (the click that captures is not a shot);
             // in hidden / injected-input runs the injected ones do
             const bool mouseOn = platform::mouseCaptured() || !ps2control::physicalInputOn();
@@ -2125,6 +2181,8 @@ namespace gtasa::controls
     }
 
     Context context() { return static_cast<Context>(g_context.load(std::memory_order_relaxed)); }
+    int weaponSlot() { return g_weaponSlot.load(std::memory_order_relaxed); }
+    bool vehicleNear() { return g_vehicleNear.load(std::memory_order_relaxed); }
     int mouseLookState() { return g_camState.load(std::memory_order_relaxed); }
     void setTouchDragLook(bool on) { g_touchDragLook.store(on, std::memory_order_relaxed); }
     void cameraCutStats(uint64_t &updates, uint64_t &cut, uint64_t &cutMouse)
