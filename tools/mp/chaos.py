@@ -86,9 +86,9 @@ def tp(g, x, y, z):
         nat(g, "00A1 %s %.2ff %.2ff %.2ff" % (h, x, y, z))
 
 def spawn_car(g, model, x, y, z):
-    nat(g, "0247 %d" % model); nat(g, "038B")
-    time.sleep(2.5)
+    nat(g, "0247 %d" % model); nat(g, "038B", 20)
     r = nat(g, "00A5 %d %.2ff %.2ff %.2ff $" % (model, x, y, z), 20)
+    time.sleep(1.0)
     return first_int(r), r
 
 fails, games, joined, rc = [], [], [], 2
