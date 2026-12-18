@@ -633,6 +633,56 @@ namespace gtasa::limits
             ps2GameFunction<kFnLinkListForAll>(rdram, ctx, runtime);
         }
 
+        // [sa] fn_0033F018 is RenderWare's RwFrameForAllObjects(frame, cb, data): walks the circular object list whose
+        // sentinel is frame+0x90 (link at +0 of a node, the object 0x8 before the node), calling a1(object, a2) until the
+        // callback returns 0 or the walk is back at the sentinel, and returns the frame. CAutomobile's door update
+        // (fn_00144F00, return 0x144FE8) passes m_aCarNodes[door] without checking it. A node pointer that is not a frame
+        // (2026-12-17 chaos freeze, and rwframeprobe.py: door node set to 0x10) makes the sentinel a bad address whose
+        // "next" never leads back, and the game thread spins at pc 0x33F050 for ever. This hook looks first (bounded,
+        // Floyd, the linkListForAllHook pattern) and, for such a frame or list, logs it (first 8) and returns the frame
+        // without walking. Same SA_LIST_GUARD=0 switch as linkListForAllHook.
+        std::atomic<uint32_t> g_frameBad{0}, g_frameWalks{0};
+        PS2_GUEST_CC void frameForAllHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (ctx->pc == kFnFrameForAll && g_listGuard.load(std::memory_order_relaxed))
+            {
+                const uint32_t frame = GPR_U32(ctx, 4);
+                const uint32_t sent = frame + 0x90u;
+                auto okAddr = [](uint32_t n, uint32_t len) {
+                    const uint32_t pa = n & 0x1FFFFFFFu;
+                    return (n & 3u) == 0u && pa >= ::gtasa::addr::kGuestRamLow && inRam(pa, len);
+                };
+                g_frameWalks.fetch_add(1, std::memory_order_relaxed);
+                bool bad = !okAddr(frame, 0x94u);
+                uint32_t slow = bad ? 0u : rd32(sent), fast = slow, steps = 0;
+                while (!bad && fast != sent)
+                {
+                    if (!okAddr(fast, 8u)) { bad = true; break; }
+                    fast = rd32(fast);
+                    if (++steps > 4096u) { bad = true; break; }
+                    if (fast == sent) break;
+                    if (!okAddr(fast, 8u)) { bad = true; break; }
+                    fast = rd32(fast);
+                    slow = rd32(slow);
+                    if (fast == slow && fast != sent) { bad = true; break; }
+                }
+                if (bad)
+                {
+                    const uint32_t n = g_frameBad.fetch_add(1) + 1u;
+                    if (n <= 8u)
+                    {
+                        std::fprintf(stderr, "[sa-list] RWFRAME #%u: RwFrameForAllObjects(0x%08x) skipped: frame or its object list is bad, caller ra=0x%08x callback 0x%08x data 0x%08x\n",
+                                     n, frame, GPR_U32(ctx, 31), GPR_U32(ctx, 5), GPR_U32(ctx, 6));
+                        std::fflush(stderr);
+                    }
+                    setReturnU32(ctx, frame);
+                    ctx->pc = GPR_U32(ctx, 31);
+                    return;
+                }
+            }
+            ps2GameFunction<kFnFrameForAll>(rdram, ctx, runtime);
+        }
+
         // ---- heap walk (game thread) ----
         struct HeapStats
         {
@@ -1115,7 +1165,10 @@ namespace gtasa::limits
         if (sa_env::off("SA_LIST_GUARD"))
             g_listGuard.store(false);
         else
+        {
             runtime.replaceFunction(kFnLinkListForAll, &linkListForAllHook);
+            runtime.replaceFunction(kFnFrameForAll, &frameForAllHook);
+        }
         if (sa_env::off("SA_TXD_DEDUPE"))
             g_txdDedupe.store(false);
         else
