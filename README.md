@@ -251,3 +251,11 @@ Thank you to everyone who sent a change that is in the project:
 
 Want to help? Start with [Contributing](CONTRIBUTING.md). Looking for a bigger task: [multiplayer](docs/MULTIPLAYER.md) over the network is
 new and experimental, open to mods, and has a list of what is missing.
+
+## Use of AI
+
+Claude (Anthropic) is used as a coding tool in this project, and wrote a good part of its own code and documentation. The direction, the
+design decisions and what gets released are mine. Where original game code is replaced by a native version, automated checks compare the
+results with the original. Changes also go through a fixed set of project checks, and I test the game on real devices.
+
+The recompiler and the project this one was forked from are other people's work, see [Credits](#credits-and-licence).
