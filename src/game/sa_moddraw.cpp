@@ -2042,14 +2042,16 @@ namespace sa::moddraw
                     if (m.world)
                     {
                         // [sa] world objects: the prelit day colour and SA's night colour (extra vertex colours); a model
-                        // without them gets a plain light from above (brighter on top, darker at night)
+                        // without them gets a plain light from above (brighter on top, darker at night). As dim as the console's
+                        // own prelight: the program halves it and adds the ambient, and 150..220 drew such a model (a PC house
+                        // with its hill) twice as bright as the ground around it
                         uint8_t day[4], night[4];
                         if (g.prelit.size() >= size_t(v + 1) * 4)
                             std::memcpy(day, &g.prelit[size_t(v) * 4], 4);
                         else
                         {
                             const float up = std::max(0.0f, o[8]);
-                            const uint8_t lv = static_cast<uint8_t>(std::clamp(150.0f + 70.0f * up, 0.0f, 255.0f));
+                            const uint8_t lv = static_cast<uint8_t>(std::clamp(80.0f + 40.0f * up, 0.0f, 255.0f));
                             day[0] = day[1] = day[2] = lv;
                             day[3] = 255;
                         }
