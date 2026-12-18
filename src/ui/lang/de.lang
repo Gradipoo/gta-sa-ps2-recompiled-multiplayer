@@ -59,6 +59,8 @@ A script of the mod asks whether this key is down.	Ein Skript des Mods fragt ab,
 A script of the mod waits for this word to be typed, like a cheat code. A key can fire it instead.	Ein Skript des Mods wartet, bis dieses Wort getippt wird, wie bei einem Cheat. Eine Taste kann das übernehmen.
 Down	Runter
 Local 2 players	Lokal zu zweit
+Map	Karte
+Opens the pause menu's map and closes it again.	Öffnet die Karte im Pausenmenü und schließt sie wieder.
 PS2 buttons	PS2-Tasten
 Two players on this screen, the second with a controller: start, end and the controller mode. For friends on other devices: Multiplayer.	Zwei Spieler an diesem Bildschirm, der zweite mit einem Controller: starten, beenden und der Controller-Modus. Für Freunde an anderen Geräten: Mehrspieler.
 A short game sound when an achievement is unlocked.	Ein kurzer Spielton, wenn ein Erfolg freigeschaltet wird.

@@ -173,6 +173,7 @@ namespace settings::layout
             R("touch.top_opacity", "Controls", "Touch layout"),
             R("controls.keymap_page", "Controls", "Menu keys"),
             R("controls.menu_key", "Controls", "Menu keys"),
+            R("controls.map_key", "Controls", "Menu keys"),
             R("controls.trainer_key", "Controls", "Menu keys"),
             R("controls.quicksave_key", "Controls", "Menu keys"),
             R("controls.quickload_key", "Controls", "Menu keys"),

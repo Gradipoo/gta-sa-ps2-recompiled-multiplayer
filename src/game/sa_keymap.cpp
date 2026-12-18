@@ -102,7 +102,7 @@ namespace gtasa::keymap
             b.what = s.label + (s.hidden ? " (second key)" : "");
             if (s.group == "keys")
             {
-                b.owner = s.key == "controls.menu_key" || s.key == "controls.trainer_key" ? Owner::Menu : Owner::Tool;
+                b.owner = s.key == "controls.menu_key" || s.key == "controls.trainer_key" || s.key == "controls.map_key" ? Owner::Menu : Owner::Tool;
                 b.followsMode = b.owner == Owner::Tool;
             }
             else

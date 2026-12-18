@@ -836,6 +836,7 @@ Make selected the default
 Makes in-between pictures from the game's own, with the shaders of YOUR copy of Lossless Scaling's Lossless.dll (choose it below; it is not part of this game and not included). Turns the game's own Frame interpolation off. Costs GPU time: lower the game's Render scale if the picture gets slower.	
 Makes the game look like it does on an old TV. Menus stay sharp.	
 Manage	
+Map	
 Map mods (text IPL files) switched on in the Mods tab are listed here with the areas they build in, and mods whose scripts create peds, vehicles or objects with what they spawned. One row per mod; Enter opens it.	
 Map mods (text IPL files) that are switched on in the Mods tab are listed here with the areas they build in.	
 Maps (IDE / IPL)	
@@ -1132,6 +1133,7 @@ Opens the list of vehicles. Enter on one spawns it next to you.
 Opens the list of weapons. Enter on one gives it to CJ with the ammo set on the first row.	
 Opens the mod manager (the card page of the Mods tab).	
 Opens the page that sets the ammo for the weapons you have.	
+Opens the pause menu's map and closes it again.	
 Opens the places: your saved ones first, then the cities. Pick one and CJ is moved there.	
 Opens the race menu: ready-made tracks, your map marker, or a track of your own. The others get an invitation.	
 Opens the report page. Without a key it is on the trainer menu's Tools tab (when that menu is on).	

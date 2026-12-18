@@ -938,7 +938,7 @@ namespace gtasa::controls
                 if (sameSrc)
                     wrf(cam + kCamSource2 + 4 * i, t[i] + d[i]);
             }
-            if (turn == kTurnWhole && c < 0.8f) // one big turn about a tilted axis rolls the view too
+            if (turn == kTurnWhole) // a turn about a tilted axis rolls the view too (and the drive-by's first frame comes rolled)
                 levelUp(cam);
         }
         std::atomic<int> g_exactCount{0};
@@ -1211,6 +1211,10 @@ namespace gtasa::controls
             if (mine)
             {
                 std::memcpy(&mode, g_ram + cam + kCamMode, 2);
+                // [sa] AIMSTART: the drive-by camera is an aim camera, whatever the pad poll that ran before this update still says
+                // (its first update comes while the poll has seen the vehicle camera only: it was drawn at the vehicle's heading)
+                if (mode == kModeAimFromCar)
+                    g_dl.veh = false;
                 float a, b;
                 // [sa] controls.auto_lock: the game's lock-on holds the aim camera on its target, as with a pad (the stick / drag
                 // does not move it until the aim button is let go or the target is lost)
@@ -1929,6 +1933,14 @@ namespace gtasa::controls
                     ly = vp.axes[platform::AXIS_LEFT_Y];
             }
             press(esc, PAD_START); // pause / back out, in every context
+            {
+                // [sa] the map key: a game action bound to the same key keeps it
+                const int mk = settings::value("controls.map_key");
+                bool taken = false;
+                for (int i = 0; i < A_COUNT && !taken; ++i)
+                    taken = settings::value(settingKey(i)) == mk;
+                gtasa::mapmenu::hotkey(g_ram, btns, mk > 0 && !taken && key(mk), !gtasa::bootMovieActive());
+            }
             switch (ctx)
             {
             case Context::Menu:

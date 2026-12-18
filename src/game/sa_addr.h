@@ -287,6 +287,7 @@ namespace gtasa::addr
     // The front end / pause menu is up (byte, 0 -> 1 when the pause menu opens). guestfn.py: kMenuActive in sa_controls /
     // sa_mapmenu (sa_timing calls it kUserPause).
     constexpr uint32_t kMenuActive = 0x0066BA3Cu;
+    constexpr uint32_t kMenuPage = 0x006FFAB1u; // FrontEndMenuManager's page (a byte): 5 Map (the pause menu opens on it), 0 Stats. Live check, menu tabs
     // CRenderer::ms_fFarClipPlane (float) and the visible entity / LOD list counts. guestfn.py: named in sa_camtrace,
     // sa_drawdist, sa_limits, sa_foliage.
     constexpr uint32_t kFarClipPlane = 0x0066B99Cu, kNumVisible = 0x0066B9A0u, kNumVisibleLods = 0x0066B9A4u;

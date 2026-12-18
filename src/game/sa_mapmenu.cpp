@@ -29,6 +29,9 @@ namespace gtasa::mapmenu
         constexpr uint32_t kTraceSize = 0x28u, kTraceCount = 175u;
         using ::gtasa::addr::kMenuActive;
         constexpr uint16_t PAD_R1 = 0x0800u, PAD_R2 = 0x0200u, PAD_L2 = 0x0100u, PAD_CIRCLE = 0x2000u, PAD_CROSS = 0x4000u;
+        constexpr uint16_t PAD_START = 0x0008u, PAD_TRIANGLE = 0x1000u;
+        using ::gtasa::addr::kMenuPage;
+        constexpr uint8_t kMapPage = 5u;
         constexpr uint32_t kRamSize = PS2_RAM_SIZE; // [sa] was a fixed 32 MB
         // a world unit on the screen: x_picture = origin + world * zoom / 3000 (fitted on hidden runs, within 3 px)
         constexpr float kWorldPerZoom = 3000.0f;
@@ -64,6 +67,14 @@ namespace gtasa::mapmenu
         };
         // hidden runs: `mapmouse X Y B` (-1: the real mouse)
         std::atomic<int> g_injOn{0}, g_injX{0}, g_injY{0}, g_injButtons{0};
+
+        // the map key: open the menu, then its zoomed map (Cross on the Map page); close it with Start
+        struct Hotkey
+        {
+            enum Step { Idle, Opening, Closing } step = Idle;
+            int polls = 0;
+            bool held = false, opened = false; // the menu on screen is one this key opened
+        } g_key;
 
         uint8_t *g_ram = nullptr; // the guest RAM, as the last apply() saw it (the test command `mapcursor`)
 
@@ -127,6 +138,55 @@ namespace gtasa::mapmenu
             }
         }
         return false;
+    }
+
+    void hotkey(const uint8_t *ram, uint16_t &btns, bool held, bool canOpen)
+    {
+        Hotkey &k = g_key;
+        const bool edge = held && !k.held;
+        k.held = held;
+        if (g_off || !ram)
+            return;
+        const bool menu = ram[kMenuActive] != 0, map = menu && rdu(ram, kMapActive) != 0u;
+        if (k.step == Hotkey::Idle)
+        {
+            if (!menu)
+                k.opened = false;
+            if (edge && (menu ? map || k.opened : canOpen))
+            {
+                k.step = menu ? Hotkey::Closing : Hotkey::Opening;
+                k.polls = 0;
+            }
+        }
+        if (k.step == Hotkey::Idle)
+            return;
+        auto press = [&](uint16_t mask) { btns = static_cast<uint16_t>(btns & ~mask); };
+        const int t = k.polls++;
+        if (k.step == Hotkey::Opening)
+        {
+            if (!menu)
+            {
+                if (t < 3)
+                    press(PAD_START);
+                else if (t > 90) // the game would not pause
+                    k.step = Hotkey::Idle;
+                return;
+            }
+            k.opened = true;
+            if ((map && t >= 10) || ram[kMenuPage] != kMapPage || t > 150) // up (the flag is stale at first), or the player went elsewhere
+                k.step = Hotkey::Idle;
+            else if (t >= 10 && (t - 10) % 12 < 3) // Cross until the zoomed map is up (not at once: the menu is still coming in)
+                press(PAD_CROSS);
+        }
+        else
+        {
+            if (!menu || t > 90)
+                k.step = Hotkey::Idle;
+            else if (t < 3 || (t >= 45 && t < 48))
+                press(PAD_START);
+            else if (t >= 30 && t < 33) // Start did not close it: back out of the zoomed map first
+                press(PAD_TRIANGLE);
+        }
     }
 
     bool apply(uint8_t *ram, uint16_t &btns, float &lx, float &ly, bool (*keyDown)(int))

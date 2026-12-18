@@ -31,6 +31,7 @@ old fixed mapping (see the end).
 | V | camera mode (Select) | camera mode (Select) | Select |
 | Arrow keys | D-pad (gang commands, yes / no) | cars: D-pad (radio up / down), in a jump the left stick Y; aircraft and bikes: left stick Y (pitch, wheelie / stoppie), as keypad 8 / 2 in every vehicle; the radio is on the wheel too | up / down / left / right |
 | Enter | - | - | select (Cross); on the map screen: legend |
+| M | map: opens the pause menu on the zoomed map | the same | on the map screen: closes the pause menu |
 | Esc | Start (pause) | Start | Start (close the pause menu) |
 | Backspace | - | - | back (Triangle) |
 | I J K L | camera as a stick (keyboard only) | same | - |
@@ -61,7 +62,7 @@ keeps it there, and *Vehicle mission* starts unbound: give it a key on Settings 
 ### Keyboard map
 
 Settings (F2) > Controls > Menu keys > **Keyboard map** (Show) draws the keyboard with every key tinted by what uses it: game
-controls (blue), the port's menu keys F2 / F5 / Insert / Esc (orange), the port's tool keys (teal: screenshot, bug capture,
+controls (blue), the port's menu keys F2 / F5 / Insert / M / Esc (orange), the port's tool keys (teal: screenshot, bug capture,
 recording, report page, F3 / F4), the keys the enabled mods' scripts react to (purple) and free keys. With **Tool keys** set to
 *Chord* the tools sit on Ctrl+Shift + F8 (screenshot), + F9 (bug capture), + F12 (recording) and the plain F-keys show as free for
 mods; *Plain F-keys* and *Off* show as set. The page reads your current bindings, so a rebound key shows where it went. Pick a key
@@ -196,8 +197,8 @@ and is put back byte for byte. Aim with Toggle set still holds in vehicles.
 
 ## Map screen
 
-Pause (Esc), pick **Map** and press Enter (Cross): the zoomed map with the crosshair. The game does the work; every
-device reaches its own buttons:
+Press **M** while playing, or pause (Esc), pick **Map** and press Enter (Cross): the zoomed map with the crosshair. M
+closes it again. The game does the work; every device reaches its own buttons:
 
 | What | Keyboard | Mouse | Gamepad | Touch |
 |---|---|---|---|---|
@@ -455,6 +456,7 @@ over the settings and trainer menus. Start and settings cannot both be switched 
 |---|---|---|
 | F2 | the settings menu | rebindable: F2 > Controls > Menu keys (`controls.menu_key`); also the Settings tab's *All settings* |
 | F5 / Insert (F5 rebindable: F2 > Controls > Menu keys, `controls.trainer_key`) | the trainer menu with the tab list (rail) focused, the cursor on the tab used last; nothing is entered yet. The one menu key: Mods, CLEO, the tuning garage, teleports, Tools and Settings are its tabs | the touch controls' trainer button does the same; a pad: hold Select, press Start (below) |
+| M | the map ([Map screen](#map-screen)); again closes it | rebindable, or cleared to give the key to a mod: F2 > Controls > Menu keys (`controls.map_key`); a game action bound to the same key keeps it |
 | F6 | quick save ([SAVES.md](SAVES.md#quick-saves-and-autosaves)) | rebindable, or cleared to give the key to a mod: F2 > Controls > Menu keys (`controls.quicksave_key`); a pad: hold Select, press L3; touch: the gear > Saves > Quick save now |
 | F7 | quick load: press it twice within 4 seconds | `controls.quickload_key`, the same page; a pad or a finger: F2 > Saves |
 | Ctrl+Shift+F3 | the debug overlay: each press shows the next page (off, performance, target, info, boxes, off) | a new install; plain F3 in the old Plain F-keys mode; phones and pads: F2 > System > Advanced > Debug > Debug overlay (`SA_DBG_PAGE`); see "Debug overlay (Ctrl+Shift+F3)" |

@@ -22,6 +22,11 @@ namespace gtasa::mapmenu
     // is up (the caller then skips the keys it would map for other pages).
     bool apply(uint8_t *ram, uint16_t &btns, float &lx, float &ly, bool (*keyDown)(int));
 
+    // The map key (controls.map_key, M): from play it opens the pause menu and its zoomed map, pressed again it closes the
+    // menu. `held` is the key this pad poll, `canOpen` false while the menu may not be opened (a boot movie). Call once per
+    // pad poll after the menu keys; it presses Start / Cross / Triangle in `btns` (active low).
+    void hotkey(const uint8_t *ram, uint16_t &btns, bool held, bool canOpen);
+
     // The marker the player set on the map (a coordinate blip with the waypoint sprite): its x, y in world units.
     bool waypoint(const uint8_t *ram, float &x, float &y);
 

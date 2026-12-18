@@ -112,7 +112,8 @@ namespace gtasa::toolkeys
 
     bool hiddenFromMods(int k)
     {
-        if (portKey(k, settings::value("controls.menu_key"), settings::value("controls.trainer_key")) || quicksave::ownsKey(k))
+        if (portKey(k, settings::value("controls.menu_key"), settings::value("controls.trainer_key")) || quicksave::ownsKey(k) ||
+            (k > 0 && k == settings::value("controls.map_key")))
             return true;
         int keys[kToolCount];
         const size_t n = toolKeys(keys);
@@ -121,7 +122,7 @@ namespace gtasa::toolkeys
 
     bool isPortSetting(const std::string &settingKey)
     {
-        if (settingKey == "controls.menu_key" || settingKey == "controls.trainer_key" || settingKey == "controls.quicksave_key" || settingKey == "controls.quickload_key")
+        if (settingKey == "controls.menu_key" || settingKey == "controls.trainer_key" || settingKey == "controls.quicksave_key" || settingKey == "controls.quickload_key" || settingKey == "controls.map_key")
             return true;
         for (int i = 0; i < kToolCount; ++i)
             if (settingKey == toolInfo(static_cast<Tool>(i)).setting)
@@ -137,6 +138,8 @@ namespace gtasa::toolkeys
         if (const int tk = settings::value("controls.trainer_key"); tk > 0)
             r.push_back({tk, "Trainer menu", "controls.trainer_key", false});
         r.push_back({platform::KEY_INSERT, "Trainer menu", "", false});
+        if (const int k = settings::value("controls.map_key"); k > 0)
+            r.push_back({k, "Map", "controls.map_key", false});
         for (const auto &[what, setting] : {std::pair{"Quick save", "controls.quicksave_key"}, std::pair{"Quick load", "controls.quickload_key"}})
             if (const int k = settings::value(setting); k > 0 && quicksave::inUse())
                 r.push_back({k, what, setting, false});
@@ -171,6 +174,7 @@ namespace gtasa::toolkeys
         s.onChange = modeChanged;
         settings::add(s);
 
+        menus.menuKey("controls.map_key", TR_NOOP("Map"), TR_NOOP("Opens the pause menu's map and closes it again."), platform::KEY_M);
         menus.menuKey("controls.dbg_key", toolInfo(Tool::DebugOverlay).label,
                       "Cycles the debug overlay pages: performance, target, info, boxes (the trainer menu's Tools tab has the same).",
                       toolInfo(Tool::DebugOverlay).defaultKey);

@@ -51,6 +51,8 @@ A script of the mod asks whether this key is down.	Un script del mod comprueba s
 A script of the mod waits for this word to be typed, like a cheat code. A key can fire it instead.	Un script del mod espera a que se escriba esta palabra, como un truco. Una tecla puede hacerlo en su lugar.
 Down	Abajo
 Local 2 players	2 jugadores en local
+Map	Mapa
+Opens the pause menu's map and closes it again.	Abre el mapa del menú de pausa y lo vuelve a cerrar.
 PS2 buttons	Botones de PS2
 Two players on this screen, the second with a controller: start, end and the controller mode. For friends on other devices: Multiplayer.	Dos jugadores en esta pantalla, el segundo con un control: empezar, terminar y el modo de control. Para amigos en otros dispositivos: Multijugador.
 A short game sound when an achievement is unlocked.	Un sonido corto del juego cuando se desbloquea un logro.
