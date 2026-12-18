@@ -37,6 +37,7 @@
 | [TRAINER.md](TRAINER.md) | the F5 trainer, teleport places and interiors, free camera, script commands |
 | [LANGUAGES.md](LANGUAGES.md) | design note: showing fan translations (other alphabets, CJK, Arabic) given the console game's 8-bit text and font; limits, what packs ship, a staged plan |
 | [MODS_QUICKSTART.md](MODS_QUICKSTART.md) | one page: how to install a mod (zip in the mods folder, press Install), where the folder is, common problems |
+| [MOD_CATALOGUE.md](MOD_CATALOGUE.md) | adding a mod to the launcher's Mods > Catalogue: the steps, what an entry can say |
 | [MOD_PACKS.md](MOD_PACKS.md) | installing a whole mod pack from the launcher, what is left out, the recipe format |
 | [MODS.md](MODS.md) | the mods folder, Mod Manager (F5 > Mods), merge rules, Lua scripts and their API |
 | [MODS_COMPAT.md](MODS_COMPAT.md) | which mods are known to work, and what to expect from the ones that do not |

@@ -17,6 +17,7 @@ time: you see its own textures for a moment more often.
 and the same three steps. An entry is a recipe in [`launcher/data/mods/`](../launcher/data/mods/) with the same keys as a pack's;
 `"scripts": true` says the mod needs the script access the launcher asks about after the install. Only mods somebody ran get an
 entry, and the badge comes from its parts. Nothing of a mod is hosted: the player gets the file from the author.
+How to prepare one: [MOD_CATALOGUE.md](MOD_CATALOGUE.md).
 
 ## How to install a pack
 

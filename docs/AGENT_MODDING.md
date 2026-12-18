@@ -62,6 +62,10 @@ Run one game at a time, give the boot a long timeout (a run can queue behind oth
 `SA_LUA_MEM_MB` at their defaults when you test a script. Before writing a helper or using a game address, search for an
 existing one: [HELPERS.md](HELPERS.md) (`python3 tools/find_helper.py WORDS`).
 
+## Got a mod working? Offer it in the launcher
+
+Add it to **Mods > Catalogue**: follow [MOD_CATALOGUE.md](MOD_CATALOGUE.md), also when it only works in part.
+
 ## Public rules for a mod and a pull request
 
 - No game files, no disc contents, no screenshots of the game and nothing from Rockstar (models, textures, sounds, text,

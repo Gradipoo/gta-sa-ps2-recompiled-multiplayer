@@ -202,6 +202,23 @@ def test_pedstats(r):
     check(info.get("misfits") == 1 and out == base, "pedstats.dat: an extra column is refused (%s)" % info)
 
 
+STREAM_DISC = (b"memory\t\t13550\r\ndevkit_memory\t13550\r\nvehicles\t12\r\npe_lightchangerate\t0.0008\r\npe_lightingbasecap\t0.35\r\n"
+               b"pe_lightingbasemult\t0.4\r\npe_leftx\t8\r\npe_topy\t\t8\r\npe_bRadiosity    1\r\ndef_brightness_pal\t256\r\ndontbuildpaths\r\n")
+
+
+def test_stream_ini(r):
+    # a PC pack's own tuning, without the radiosity and brightness lines
+    pc = (b"memory\t\t99999\r\ndevkit_memory\t99999\r\nvehicles\t12564\r\npe_lightchangerate\t10.0005\r\npe_lightingbasecap\t10.35\r\n"
+          b"pe_lightingbasemult\t10.5\r\npe_leftx\t16\r\npe_topy\t\t16\r\ndontbuildpaths\r\n")
+    info, out, notes = r.run("STREAM.INI", STREAM_DISC, [("pc", pc)])
+    check(info.get("misfits") == 6 and info.get("changed") == 2, "stream.ini: six PC values refused, two border sizes applied (%s)" % info)
+    check(out == STREAM_DISC.replace(b"pe_leftx\t8", b"pe_leftx\t16").replace(b"pe_topy\t\t8", b"pe_topy\t\t16"),
+          "stream.ini: the disc's memory and lighting lines stay, lines the mod leaves out too")
+    mild = STREAM_DISC.replace(b"basemult\t0.4", b"basemult\t0.6")
+    info, out, _ = r.run("STREAM.INI", STREAM_DISC, [("a", mild)])
+    check(info.get("misfits") == 0 and info.get("changed") == 1 and out == mild, "stream.ini: a lighting value in range is applied (%s)" % info)
+
+
 MELEE = (b"# comment\r\nSTART_LEVELS\r\n\tLEVEL_H\t0.0\t0.7\t0.5\r\nEND_COMBO\r\n\r\nSTART_COMBO\tUNARMED_1\r\n\tANIMGROUP\tmelee_1\r\n\tRANGES\t1.6\r\n"
          b"\tATTACK1\t5.0\t10.0\t0.4\tH\t6\t5\t6\r\n\tABLOCK\t6.0\t11.0\r\nEND_COMBO\r\n")
 
@@ -365,6 +382,9 @@ def test_disc(r, disc_dir):
         data = open(p, "rb").read()
         info, out, notes = r.run("DATA/%s.DAT" % n, data, [("same", data)], disc=disc_dir)
         check(out == data and info.get("changed") == 0 and info.get("misfits") == 0, "disc %s.DAT merged with itself comes back unchanged (%s %s)" % (n, info, notes[:2]))
+    data = open(os.path.join(disc_dir, "STREAM.INI"), "rb").read()
+    info, out, notes = r.run("STREAM.INI", data, [("same", data)])
+    check(out == data and info.get("changed") == 0 and info.get("misfits") == 0, "disc STREAM.INI merged with itself comes back unchanged (%s %s)" % (info, notes[:2]))
     # timecyc: the PC layout made from the disc's own file
     data = open(os.path.join(disc_dir, "DATA", "TIMECYC.DAT"), "rb").read()
     pc = pc_variant(edit_row(data, 13, 4, 3, "7"), extra=(3, 3, 3, 4, 4, 4))
@@ -388,6 +408,8 @@ def extract_disc(iso, dest):
     img = sa_disc.IsoImage(iso)
     root = img.find("DATA")
     n = 0
+    os.makedirs(dest, exist_ok=True)
+    open(os.path.join(dest, "STREAM.INI"), "wb").write(img.read_file(img.find("STREAM.INI")))
     for path, rec in img.walk(root, "DATA/"):
         out = os.path.join(dest, path)
         os.makedirs(os.path.dirname(out), exist_ok=True)
@@ -407,7 +429,7 @@ def main():
     try:
         exe = build(work)
         r = Runner(exe, work)
-        for t in (test_timecyc, test_ped, test_pedstats, test_melee, test_object, test_groups, test_tables, test_carmods, test_weap):
+        for t in (test_timecyc, test_ped, test_pedstats, test_stream_ini, test_melee, test_object, test_groups, test_tables, test_carmods, test_weap):
             t(r)
         iso = find_iso(a.iso)
         if iso:

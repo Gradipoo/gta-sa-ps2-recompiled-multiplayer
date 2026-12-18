@@ -2638,7 +2638,7 @@ namespace gtasa::mods
                 FileReport &fr = reportOf(slots[i]);
                 fr.status = FileStatus::Merged;
                 fr.detail = std::string("merged into ") + key + " (" + merge::kindName(kind) + "): " + std::to_string(r.changed) + " lines changed, " +
-                            std::to_string(r.added) + " added" + (r.misfits ? ", " + std::to_string(r.misfits) + " misfit lines NOT applied (column count differs from the PS2 format)" : "") + (r.conflicts ? ", " + std::to_string(r.conflicts) + " conflicts (the later mod wins)" : "");
+                            std::to_string(r.added) + " added" + (r.misfits ? ", " + std::to_string(r.misfits) + " misfit lines NOT applied (the PS2 game cannot take them; see the guard lines)" : "") + (r.conflicts ? ", " + std::to_string(r.conflicts) + " conflicts (the later mod wins)" : "");
             }
             if (r.conflicts > 0)
             {

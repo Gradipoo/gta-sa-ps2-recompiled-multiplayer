@@ -742,6 +742,41 @@ namespace gtasa::mods::datafiles
             return {};
         }
 
+        // ---- stream.ini ----
+        // The disc's STREAM.INI, read at start by the INIT.NM overlay: the streaming budget and the post effects. A PC mod's copy
+        // holds the PC game's tuning; pe_lightingbasecap 10.35 / pe_lightingbasemult 10.5 (disc 0.35 / 0.4) wash the outdoor
+        // world out to white, and memory / vehicles size the console's own heap. Each key: the disc's value unless in range.
+        std::string extraStreamIni(const Rec &rec, const Rec *)
+        {
+            struct Range
+            {
+                const char *key;
+                double lo, hi;
+            };
+            static const Range ranges[] = {{"pe_lightchangerate", 0, 0.01}, {"pe_lightingbasecap", 0, 1}, {"pe_lightingbasemult", 0, 1},
+                                           {"pe_leftx", 0, 64}, {"pe_topy", 0, 64}, {"pe_rightx", 0, 64}, {"pe_bottomy", 0, 64},
+                                           {"pe_bradiosity", 0, 1}, {"def_brightness_ntsc", 0, 512}, {"def_brightness_pal", 0, 512}};
+            if (rec.key == "memory" || rec.key == "devkit_memory" || rec.key == "vehicles")
+                return "a PC setting for memory / loaded cars (the port sets the model memory itself)";
+            const std::vector<std::string> t = tokens(rec.out.empty() ? std::string() : rec.out[0], Style{true, false, false});
+            for (const Range &g : ranges)
+            {
+                if (rec.key != g.key)
+                    continue;
+                double v = 0;
+                if (t.size() < 2 || !numeric(t[1], &v))
+                    return "not a number";
+                if (v < g.lo || v > g.hi)
+                {
+                    char why[96];
+                    std::snprintf(why, sizeof why, "%.9g is outside %.9g to %.9g, what the PS2 post effects take", v, g.lo, g.hi);
+                    return why;
+                }
+                return {};
+            }
+            return "not a setting with a known safe range";
+        }
+
         // ---- the specs ----
         const Spec *specFor(const std::string &leaf)
         {
@@ -752,6 +787,12 @@ namespace gtasa::mods::datafiles
                 m["timecyc.dat"] = tc;
                 tc.label = "timecyc (prelit)";
                 m["timecycp.dat"] = tc;
+
+                {
+                    Spec s = lineSpec("stream settings", Style{true, false, false}, 0, [](const std::vector<std::string> &t, State &) { return lower(t[0]); });
+                    s.extra = extraStreamIni;
+                    m["stream.ini"] = s;
+                }
 
                 m["ped.dat"] = Spec{"ped types", Style{true, false, false}, 0, parsePedDat};
                 m["melee.dat"] = Spec{"melee combos", Style{true, false, false}, 0, parseMelee};
@@ -865,6 +906,8 @@ namespace gtasa::mods::datafiles
         }
         std::string dataLeaf(const std::string &lowerPath)
         {
+            if (lowerPath == "stream.ini") // the one handled file in the disc's root
+                return lowerPath;
             const std::string pre = "data/";
             if (lowerPath.rfind(pre, 0) != 0)
                 return {};
