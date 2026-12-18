@@ -221,9 +221,8 @@ def test_stream_ini(r):
     pc = (b"memory\t\t99999\r\ndevkit_memory\t99999\r\nvehicles\t12564\r\npe_lightchangerate\t10.0005\r\npe_lightingbasecap\t10.35\r\n"
           b"pe_lightingbasemult\t10.5\r\npe_leftx\t16\r\npe_topy\t\t16\r\ndontbuildpaths\r\n")
     info, out, notes = r.run("STREAM.INI", STREAM_DISC, [("pc", pc)])
-    check(info.get("misfits") == 6 and info.get("changed") == 2, "stream.ini: six PC values refused, two border sizes applied (%s)" % info)
-    check(out == STREAM_DISC.replace(b"pe_leftx\t8", b"pe_leftx\t16").replace(b"pe_topy\t\t8", b"pe_topy\t\t16"),
-          "stream.ini: the disc's memory and lighting lines stay, lines the mod leaves out too")
+    check(info.get("misfits") == 8 and info.get("changed") == 0, "stream.ini: all eight PC values refused (%s)" % info)
+    check(out in (None, STREAM_DISC), "stream.ini: the disc's memory, lighting and border lines stay, lines the mod leaves out too")
     mild = STREAM_DISC.replace(b"basemult\t0.4", b"basemult\t0.6")
     info, out, _ = r.run("STREAM.INI", STREAM_DISC, [("a", mild)])
     check(info.get("misfits") == 0 and info.get("changed") == 1 and out == mild, "stream.ini: a lighting value in range is applied (%s)" % info)

@@ -42,8 +42,15 @@
     }
   ],
   "known_issues": [
+    "The mod's own lettering is left out: it broke the game's text.",
     "Movies do not change.",
     "In the Batcave the feet sink a little into the floor.",
     "Missions, weapons and suits are not tried."
+  ],
+  "steps": [
+    {
+      "do": "leave_out",
+      "file": "fonts.txd"
+    }
   ]
 }

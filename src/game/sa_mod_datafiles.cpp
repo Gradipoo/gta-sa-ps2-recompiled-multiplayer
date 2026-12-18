@@ -763,7 +763,9 @@ namespace gtasa::mods::datafiles
         // ---- stream.ini ----
         // The disc's STREAM.INI, read at start by the INIT.NM overlay: the streaming budget and the post effects. A PC mod's copy
         // holds the PC game's tuning; pe_lightingbasecap 10.35 / pe_lightingbasemult 10.5 (disc 0.35 / 0.4) wash the outdoor
-        // world out to white, and memory / vehicles size the console's own heap. Each key: the disc's value unless in range.
+        // world out to white, pe_leftx / topy / rightx / bottomy 16 (the PC game's own default; disc 8) doubles the screen filter's
+        // offset and draws coloured ghost edges (a blurry picture), and memory / vehicles size the console's own heap. Each key: the
+        // disc's value unless in range.
         std::string extraStreamIni(const Rec &rec, const Rec *)
         {
             struct Range
@@ -772,7 +774,7 @@ namespace gtasa::mods::datafiles
                 double lo, hi;
             };
             static const Range ranges[] = {{"pe_lightchangerate", 0, 0.01}, {"pe_lightingbasecap", 0, 1}, {"pe_lightingbasemult", 0, 1},
-                                           {"pe_leftx", 0, 64}, {"pe_topy", 0, 64}, {"pe_rightx", 0, 64}, {"pe_bottomy", 0, 64},
+                                           {"pe_leftx", 0, 8}, {"pe_topy", 0, 8}, {"pe_rightx", 0, 8}, {"pe_bottomy", 0, 8},
                                            {"pe_bradiosity", 0, 1}, {"def_brightness_ntsc", 0, 512}, {"def_brightness_pal", 0, 512}};
             if (rec.key == "memory" || rec.key == "devkit_memory" || rec.key == "vehicles")
                 return "a PC setting for memory / loaded cars (the port sets the model memory itself)";
