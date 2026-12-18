@@ -144,6 +144,12 @@ def test_timecyc(r):
     check(out2 == out, "timecyc pc layout: the converted file equals the ps2-layout merge")
     check(any("converted" in n and "58" in n for n in notes), "timecyc pc layout: a conversion note")
     check(all(len(l.split()) == 52 for l in out2.decode().splitlines() if l.strip() and not l.startswith("//")), "timecyc output: 52 columns a row")
+    # a row with the last value (DirMult) left out: the disc's row has it
+    cut = mod.decode().splitlines()
+    k = [i for i, l in enumerate(cut) if l.strip() and not l.startswith("//")]
+    cut[k[4]] = " ".join(cut[k[4]].split()[:-1])
+    info, outc, notes = r.run("DATA/TIMECYC.DAT", base, [("cut", ("\n".join(cut) + "\n").encode())])
+    check(info.get("changed") == 1 and info.get("misfits") == 0 and outc == out, "timecyc: a 51-value row gets the disc's last value (%s)" % info)
     # rows that would break the PS2 reader
     bad = base.decode().splitlines()
     k = [i for i, l in enumerate(bad) if l.strip() and not l.startswith("//")]

@@ -293,8 +293,8 @@ namespace gtasa::mods::datafiles
                         isFloat[c] = true;
             }
             const size_t baseRows = p.base->size();
-            size_t converted = 0, rounded = 0;
-            auto convert = [&](const std::vector<std::string> &in, std::string &why) -> std::vector<std::string> {
+            size_t converted = 0, rounded = 0, filled = 0;
+            auto convert = [&](const std::vector<std::string> &in, size_t at, std::string &why) -> std::vector<std::string> {
                 std::vector<std::string> t;
                 if (in.size() == kTcCols)
                     t = in;
@@ -303,6 +303,13 @@ namespace gtasa::mods::datafiles
                     t = in;
                     t.erase(t.begin() + 6, t.begin() + 12); // Amb_bl, Amb_Obj_bl
                     ++converted;
+                }
+                else if (in.size() == kTcCols - 1 && at < baseRows)
+                {
+                    // the last value (DirMult) left out: the PC game reads a row in order and does not mind; the disc's row has it
+                    t = in;
+                    t.push_back(tokens((*p.base)[at].out[0], st).back());
+                    ++filled;
                 }
                 else
                 {
@@ -338,7 +345,7 @@ namespace gtasa::mods::datafiles
                 r.key = keyOf(w, h);
                 r.first = r.last = row.line;
                 std::string why;
-                std::vector<std::string> t = convert(row.t, why);
+                std::vector<std::string> t = convert(row.t, w * kTcHours + h, why);
                 if (t.empty())
                     r.refuse = why;
                 else
