@@ -35,6 +35,12 @@ namespace gtasa::motionblur
                             {{"Off", 0}, {"PS2 (as the game)", 1}, {"Strong", 2}}, 0, "SA_MOTION_BLUR",
                             [](int v) { setMode(v); });
         setMode(0); // before the settings are applied: the default
+        // [sa] The colour filter's second copy of the frame, read half a PS2 pixel up-left (gsHwSetSoftColourFilter)
+        imageEffects.choice("graphics.colour_filter_soft", "Colour filter",
+                            "Sharp keeps edges clean above 1x. PS2 (soft) draws the game's shifted second copy, a soft double outline around everything.",
+                            {{"Sharp", 0}, {"PS2 (soft)", 1}}, 0, "SA_COLOUR_FILTER_SOFT",
+                            [](int v) { gsHwSetSoftColourFilter(v != 0); });
+        gsHwSetSoftColourFilter(false);
     }
 
     void installCommand()
@@ -49,7 +55,8 @@ namespace gtasa::motionblur
             }
             uint64_t consumed = 0, drawn = 0;
             gsHwMotionBlurStats(consumed, drawn);
-            reply("ok mode=" + std::to_string(mode()) + " consumed=" + std::to_string(consumed) + " drawn=" + std::to_string(drawn));
+            reply("ok mode=" + std::to_string(mode()) + " consumed=" + std::to_string(consumed) + " drawn=" + std::to_string(drawn) +
+                  " colour_filter_aligned=" + std::to_string(gsHwColourFilterAligned()));
         });
     }
 }

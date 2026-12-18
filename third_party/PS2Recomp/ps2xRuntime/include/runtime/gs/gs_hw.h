@@ -286,6 +286,12 @@ void gsHwSetReducedPostFx(bool on);
 void gsHwSetMotionBlurMode(int mode);
 // [sa] How many blended frame copies were consumed (mode 0) / drawn (modes 1, 2) since the start. Any thread.
 void gsHwMotionBlurStats(uint64_t &consumed, uint64_t &drawn);
+// [sa] SA's colour filter adds a second copy of the frame (FBP 210 -> 70) read half a PS2 texel up and left. Above 1x that
+// copy is a sharp, shifted double of every edge (the "silhouette"). false (default): above 1x the copy is read 1:1, in
+// place; true: as the game at every scale. Any thread; takes effect from the next primitive.
+void gsHwSetSoftColourFilter(bool soft);
+// [sa] Colour filter copies put back in place (gsHwSetSoftColourFilter false) since the start. Any thread.
+uint64_t gsHwColourFilterAligned();
 uint64_t gsHwHeatHazeDraws(); // [sa] heat haze draws (FBP 210 squares) told apart from the speed blur and drawn as the game does
 // [gta-recomp] [lcs] The native trails pass's buffer (nativeTrails): false (the default) its PS2 size, 512 x 448 (times the
 // widening) at any internal resolution - the downsampled copy it blends and adds back is a 512-wide picture; true as
