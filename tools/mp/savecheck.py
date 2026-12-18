@@ -24,6 +24,7 @@ Exit 0 = all pass (and the mutation demo failed as it must), 1 = a check failed,
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import stat
@@ -237,7 +238,7 @@ def launch(c, tag):
     os.makedirs(c.work, exist_ok=True)
     guard_real(c.data)
     c.g = HiddenGame(EXE, ISO, c.data, BASE_PORT + c.i, keep=True, work=c.work, copy_data=False,
-                     log="game-%s.log" % tag, kept_note=None, timeout=60.0)
+                     log="game-%s.log" % tag, kept_note=None, timeout=100.0)
     if os.path.realpath(c.g.data) != os.path.realpath(c.data):
         raise RuntimeError("game data dir %s is not the client dir %s" % (c.g.data, c.data))
     log("client", c.i, "started pid", c.g.proc.pid, "data", c.data)
@@ -338,13 +339,37 @@ def shot(c, name):
     c.send("screenshot %s/%s.png" % (RUN, name), 60)
 
 
+def ticks(c):
+    try:
+        m = re.match(r"ok (\d+)", c.send("trainer ticks", 30) or "")
+    except (OSError, TimeoutError):
+        return None
+    return int(m.group(1)) if m else None
+
+
+def wait_game(c, seconds, frames, limit=30.0):
+    """At least 'seconds' of wall time, then until the game has run 'frames' more frames (trainer ticks), at most 'limit' s.
+    Fixed sleeps alone lost menu presses when the game ran slowly (taskpolicy -b): the next key came before the menu moved."""
+    start = ticks(c)
+    time.sleep(seconds)
+    t0 = time.time()
+    while start is not None and time.time() - t0 < limit:
+        now = ticks(c)
+        if now is not None and now - start >= frames:
+            return
+        time.sleep(0.5)
+
+
 def drive_save_menu(c, prefix, shots=True):
     """From the 'Do you wish to save the current game?' prompt: SAVE GAME -> a slot -> YES. Returns replies."""
     seq = ["Shift", "Up", "Shift", "Down", "Shift"]
     reps = []
     for k, key in enumerate(seq):
-        reps.append(c.send("press " + key))
-        time.sleep(8 if k == len(seq) - 1 else 2)
+        reps.append(c.send("press " + key, 100))
+        if k == len(seq) - 1:
+            wait_game(c, 8, 240)
+        else:
+            wait_game(c, 2, 60)
         if shots:
             shot(c, "%s-m%d" % (prefix, k))
     time.sleep(3)
@@ -366,7 +391,7 @@ def make_seed():
         os.makedirs(os.path.join(data, s))
     os.makedirs(os.path.join(seed_run, "c0"), exist_ok=True)  # copy_data=False: HiddenGame makes no work folder itself
     g = HiddenGame(EXE, ISO, data, paths.port(47950), keep=True, work=os.path.join(seed_run, "c0"), copy_data=False,
-                   kept_note=None, timeout=60.0)
+                   kept_note=None, timeout=100.0)
     c = C(99)
     c.g = g
     c.data = data

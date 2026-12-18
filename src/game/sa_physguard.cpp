@@ -59,9 +59,9 @@ namespace gtasa::physguard
         constexpr float kMaxMove = 10.0f, kClampMove = 2.0f, kMaxTurn = 20.0f; // the game itself reaches ~5 rad per step in crashes
 
         uint8_t *g_ram = nullptr;
-        PS2Runtime::RecompiledFunction g_origCheck = nullptr;
+        PS2Runtime::RecompiledFunction g_origCheck = nullptr, g_origAdd = nullptr, g_origRemoveAndAdd = nullptr, g_origFindRange = nullptr;
         int g_mode = 1; // 0 off, 1 fix, 2 log only
-        std::atomic<uint32_t> g_speedFixed{0}, g_posFixed{0}, g_skipped{0}, g_frames{0}, g_checks{0};
+        std::atomic<uint32_t> g_speedFixed{0}, g_posFixed{0}, g_skipped{0}, g_addSkipped{0}, g_frames{0}, g_checks{0};
         std::atomic<int> g_log{16};
 
         // [sa] bugs3: the folded address is bounded too (a & PS2_RAM_MASK in the last 3 bytes copied past the RAM block); no RAM: 0
@@ -226,15 +226,16 @@ namespace gtasa::physguard
                     {
                         const auto it = g_good.find(e);
                         const bool known = it != g_good.end() && frame - it->second.frame <= 2u;
+                        const float *repairPos = known ? it->second.pos : (s.posOk ? s.pos : nullptr);
                         if (logOne())
                             std::fprintf(stderr, "[sa-physguard] frame %u (collision): %s 0x%x position (%g, %g, %g)%s: %s\n", frame, kindOf(e), e,
                                          s.pos[0], s.pos[1], s.pos[2], s.rotOk ? "" : ", matrix not a number",
-                                         !fix() ? "log only" : known ? "put back where it last was, at rest" : "no sane position known, collision skipped");
+                                         !fix() ? "log only" : repairPos ? "put back where it last was, at rest" : "no sane position known, collision skipped");
                         if (fix())
                         {
                             for (uint32_t off = 0; off < 0x18u; off += 4u)
                                 wf(e + kMove + off, 0.0f);
-                            if (!known)
+                            if (!repairPos)
                             {
                                 g_skipped.fetch_add(1);
                                 setReturnU32(ctx, 0); // "no collision": the caller goes on, the frame ends
@@ -242,12 +243,87 @@ namespace gtasa::physguard
                                 return;
                             }
                             g_posFixed.fetch_add(1);
-                            writeMatrix(e, s.m, it->second.pos);
+                            writeMatrix(e, s.m, repairPos);
                         }
                     }
                 }
             }
             g_origCheck(rdram, ctx, runtime);
+        }
+
+        // ---- before CPhysical::Add (0x24BB00) / CPhysical::RemoveAndAdd (0x24BEC0): same unclamped sector loop as
+        // CheckCollision; a NaN/huge pos drains all 1200 entry info nodes (0x24bcc0 / 0x24c154) and freezes for 8+ s ----
+        bool guardPhysicalAdd(R5900Context *ctx, const char *where)
+        {
+            const uint32_t e = GPR_U32(ctx, 4);
+            if (!inRam(e, 0x60))
+                return true;
+            const State s = read(e);
+            if (s.posOk && s.rotOk && s.moveOk && s.turnOk)
+                return true;
+            const uint32_t frame = r32(kFrameCounter);
+            fixSpeeds(e, s, frame, where);
+            if (s.posOk && s.rotOk)
+                return true;
+            const auto it = g_good.find(e);
+            const bool known = it != g_good.end() && frame - it->second.frame <= 2u;
+            const float *repairPos = known ? it->second.pos : (s.posOk ? s.pos : nullptr);
+            if (logOne())
+                std::fprintf(stderr, "[sa-physguard] frame %u (%s): %s 0x%x position (%g, %g, %g)%s: %s\n", frame, where, kindOf(e), e,
+                             s.pos[0], s.pos[1], s.pos[2], s.rotOk ? "" : ", matrix not a number",
+                             !fix() ? "log only" : repairPos ? "put back where it last was, at rest" : "no sane position known, world add skipped");
+            if (!fix())
+                return true;
+            for (uint32_t off = 0; off < 0x18u; off += 4u)
+                wf(e + kMove + off, 0.0f);
+            if (!repairPos)
+            {
+                g_addSkipped.fetch_add(1);
+                ctx->pc = GPR_U32(ctx, 31); // void CPhysical::Add() / RemoveAndAdd()
+                return false;
+            }
+            g_posFixed.fetch_add(1);
+            writeMatrix(e, s.m, repairPos);
+            return true;
+        }
+
+        PS2_GUEST_CC void physicalAddHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (guardPhysicalAdd(ctx, "add"))
+                g_origAdd(rdram, ctx, runtime);
+        }
+
+        PS2_GUEST_CC void physicalRemoveAndAddHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (guardPhysicalAdd(ctx, "remove-and-add"))
+                g_origRemoveAndAdd(rdram, ctx, runtime);
+        }
+
+        // ---- before CWorld::FindObjectsInRange (0x2851A0): same unclamped sector loop on ($a0 = CVector*, $f12 = radius) ----
+        PS2_GUEST_CC void findObjectsInRangeHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t pt = GPR_U32(ctx, 4);
+            const float rad = ctx->f[12];
+            if (inRam(pt, 12))
+            {
+                const float x = rf(pt), y = rf(pt + 4u);
+                if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(rad) || std::fabs(x) >= kMaxXY || std::fabs(y) >= kMaxXY || std::fabs(rad) >= kMaxXY)
+                {
+                    if (logOne())
+                        std::fprintf(stderr, "[sa-physguard] frame %u (find-range): out-of-range query (%g, %g) r=%g%s\n",
+                                     r32(kFrameCounter), x, y, rad, fix() ? ": skipped" : " (log only)");
+                    if (fix())
+                    {
+                        const uint32_t outCount = GPR_U32(ctx, 6);
+                        if (inRam(outCount, 2))
+                            sa_guest::store<uint16_t>(g_ram, outCount & PS2_RAM_MASK, sa_guest::inSpan(outCount & PS2_RAM_MASK, 2), 0u);
+                        g_addSkipped.fetch_add(1);
+                        ctx->pc = GPR_U32(ctx, 31);
+                        return;
+                    }
+                }
+            }
+            g_origFindRange(rdram, ctx, runtime);
         }
 
         // ---- once per game frame: every ped, vehicle and object ----
@@ -277,16 +353,17 @@ namespace gtasa::physguard
                 }
                 const auto it = g_good.find(e);
                 const bool known = it != g_good.end() && frame - it->second.frame <= 2u;
+                const float *repairPos = known ? it->second.pos : (s.posOk ? s.pos : nullptr);
                 if (logOne())
                     std::fprintf(stderr, "[sa-physguard] frame %u (frame): %s 0x%x position (%g, %g, %g)%s: %s\n", frame, kindOf(e), e, s.pos[0],
                                  s.pos[1], s.pos[2], s.rotOk ? "" : ", matrix not a number",
-                                 !fix() ? "log only" : known ? "moved back where it last was, at rest" : "no sane position known");
-                if (!fix() || !known)
+                                 !fix() ? "log only" : repairPos ? "moved back where it last was, at rest" : "no sane position known");
+                if (!fix() || !repairPos)
                     continue;
                 g_posFixed.fetch_add(1);
                 for (uint32_t k = 0; k < 6; ++k)
                     wf(e + kMove + 4 * k, 0.0f);
-                postRepair(e, it->second.pos);
+                postRepair(e, repairPos);
             }
         }
 
@@ -354,15 +431,19 @@ namespace gtasa::physguard
         g_ram = runtime.memory().getRDRAM();
         if (const auto e = sa_env::optInt("SA_PHYS_GUARD"))
             g_mode = std::clamp(*e, 0, 2);
-        bool hooked = false;
+        bool hooked = false, hookedAdd = false;
         if (g_mode != 0)
         {
             hooked = sa_hook::replace(runtime, kFnCheckCollision, &checkCollisionHook, g_origCheck, "physguard", nullptr); // "[sa-physguard] cannot hook 0x..."
+            hookedAdd = sa_hook::replace(runtime, kFnPhysicalAdd, &physicalAddHook, g_origAdd, "physguard", nullptr);
+            sa_hook::replace(runtime, kFnPhysicalRemoveAndAdd, &physicalRemoveAndAddHook, g_origRemoveAndAdd, "physguard", nullptr);
+            sa_hook::replace(runtime, kFnFindObjectsInRange, &findObjectsInRangeHook, g_origFindRange, "physguard", nullptr);
         }
         trainer::addFrameCallback(frameTick); // also carries the test requests when the guard is off
-        std::fprintf(stderr, "[sa-physguard] speed / position guard %s%s\n",
+        std::fprintf(stderr, "[sa-physguard] speed / position guard %s%s%s\n",
                      g_mode == 0 ? "off (SA_PHYS_GUARD=0)" : g_mode == 2 ? "logging only (SA_PHYS_GUARD=2)" : "on",
-                     g_mode != 0 && !hooked ? " (collision hook failed)" : "");
+                     g_mode != 0 && !hooked ? " (collision hook failed)" : "",
+                     g_mode != 0 && !hookedAdd ? " (add hook failed)" : "");
         // physguard -> counters | physguard scan -> every sector list walked once (loops found) |
         // physguard kick VX VY VZ / physguard nan -> the player's vehicle (or the player) gets that move speed (tests)
         ps2control::addCommand("physguard", [](const std::string &args, ps2control::Reply reply) {
@@ -377,9 +458,9 @@ namespace gtasa::physguard
             }
             if (args.rfind("nan", 0) == 0)
                 return g_testReq = 2, reply("ok");
-            char buf[240];
-            std::snprintf(buf, sizeof buf, "ok mode=%d frames=%u checks=%u speed_fixed=%u pos_fixed=%u collision_skipped=%u", g_mode,
-                          g_frames.load(), g_checks.load(), g_speedFixed.load(), g_posFixed.load(), g_skipped.load());
+            char buf[260];
+            std::snprintf(buf, sizeof buf, "ok mode=%d frames=%u checks=%u speed_fixed=%u pos_fixed=%u collision_skipped=%u add_skipped=%u", g_mode,
+                          g_frames.load(), g_checks.load(), g_speedFixed.load(), g_posFixed.load(), g_skipped.load(), g_addSkipped.load());
             reply(buf);
         });
     }

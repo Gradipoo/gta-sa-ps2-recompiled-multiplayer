@@ -363,9 +363,32 @@ class HiddenGame:
             return False
         t0 = time.time()
         while time.time() - t0 < limit:
-            if self.in_cutscene() is False:
-                return True
-            self.send("press Shift 150")
+            try:
+                if self.in_cutscene() is False:
+                    return True
+                self.send("press Shift 150", 100.0)
+            except (OSError, TimeoutError):  # a slow frame (background QoS, loading) is not a dead game: ask again
+                continue
+            time.sleep(2.0)
+        return False
+
+    def settle_intro(self, limit=300.0, calm=25.0):
+        """After skip_cutscenes: the screenshot test can miss the intro (a slow frame, a dark scene), and a game left in it sits
+        the co-op mods out. The game's own word is the code overlay it has loaded: presses Skip while CUTSCENE.NM is loaded,
+        until it has stayed unloaded for `calm` s (a new game loads it more than once). True when it settled within `limit` s."""
+        end, since = time.time() + limit, None
+        while time.time() < end:
+            try:
+                words = self.send("hotreload overlay", 30).split()
+                if len(words) > 1 and words[0] == "overlay" and words[1].lower() == "cutscene.nm":
+                    since = None
+                    self.send("press Shift 400", 30)
+                elif since is None:
+                    since = time.time()
+                elif time.time() - since >= calm:
+                    return True
+            except (OSError, TimeoutError):
+                pass
             time.sleep(2.0)
         return False
 

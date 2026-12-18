@@ -6,6 +6,8 @@
 // host relays what each client sends to the other clients. Packets carry whole state, so a lost one is replaced by the next.
 // Not yet synced: vehicles, NPCs, damage between players, missions.
 // [sa] Message type 12 carries CJ Trash Talk (sa_trashtalk.h), sent only while the host has that mod on.
+// [sa] Type 13 the emotes mod (sa_emotes.h), 14 Wingman (sa_wingman.h), 15 the host's list of co-op mods (sa_coopmods.h): the host's
+// switches count for everyone in the game.
 // Connecting needs no server and no router settings: the host's game asks the router to open its port (UPnP, NAT-PMP,
 // PCP; sa_portmap.h) and shows a join code, which is the host's public address and port in 10 letters. Players on the
 // same network find the game by themselves (a broadcast), with or without the code.

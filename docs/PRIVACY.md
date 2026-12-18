@@ -15,6 +15,19 @@ mods or settings) and only after you press Update; with git installed and a clea
 against that clone's own `origin` instead. The "Release page" button opens the page in your browser.
 The game itself (`sa`) makes no network request. The control channel listens on this computer only (a hidden test feature).
 
+## Crash logs
+
+Nothing about a crash is sent anywhere. After a crash the game writes its report folder in `crashes/` next to `sa.ini`
+(`crashes/crash-<time>_signal/`, docs/REPORTING.md) and asks: **The game crashed. A crash log was saved. Open its folder?**
+The folder gets `crash-log.txt`, a copy of the crash report and the run log's last 200 lines, scrubbed like every report
+(your user name `<user>`, home folder `~`, the disc's path) and also IP addresses `<ip>` and join codes `<code>`,
+so it can be pasted or sent if you choose to. Yes opens the folder in your file browser (Finder, File Explorer) with that file
+selected where the system can; No closes the question. If the question could not be shown after the crash, the next start asks
+once. Hidden test runs never show it.
+
+Turn the question off: System > Advanced > Reports > Ask to open the crash log after a crash, or `diag.crash_prompt=0` in
+`sa.ini`, or `SA_CRASH_PROMPT=0`. The log is still written.
+
 **Planned, off by default, not implemented:** a mod catalog browser would fetch one small index file (and, when you press Install, the mod's file) with plain requests; it would stay off until you turn it on, and send nothing about you, your game or your mods. Design: docs/MODS_SUBMIT.md.
 
 Profiles (docs/SETTINGS.md) are files on your disk. They hold no paths, disc, saves or names; share them as you like.

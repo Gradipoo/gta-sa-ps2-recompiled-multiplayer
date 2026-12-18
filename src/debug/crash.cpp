@@ -6,6 +6,7 @@
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
 #include "game/sa_diag.h" // [sa] the crash report folder (docs/REPORTING.md)
+#include "game/sa_crashup.h" // [sa] the crash prompt (docs/REPORTING.md)
 
 #include <cstdio>
 #include <cstdlib>
@@ -124,6 +125,7 @@ namespace gtasa
             std::fprintf(stderr, "[crash] unhandled exception 0x%08lx at %p\n", info->ExceptionRecord->ExceptionCode,
                          info->ExceptionRecord->ExceptionAddress);
             printStack(info->ContextRecord);
+            gtasa::crashprompt::onCrash(); // [sa] crash folder + prompt helper (Windows)
             return EXCEPTION_CONTINUE_SEARCH;
         }
 #elif SA_CRASH_POSIX
@@ -212,6 +214,7 @@ namespace gtasa
             void *pc = uc ? reinterpret_cast<void *>(uc->uc_mcontext.gregs[REG_RIP]) : nullptr;
 #endif
             gtasa::diag::onFatalSignal(sig, pc, info ? info->si_addr : nullptr); // [sa] crashes/crash-<time>/ first
+            gtasa::crashprompt::onCrash(); // [sa] tell the prompt helper
             const char *name = sig == SIGSEGV ? "SIGSEGV" : sig == SIGBUS ? "SIGBUS" : sig == SIGILL ? "SIGILL" : sig == SIGFPE ? "SIGFPE" : "signal";
             std::fprintf(stderr, "[crash] %s at %p", name, pc);
             if ((sig == SIGSEGV || sig == SIGBUS) && info)
@@ -240,6 +243,9 @@ namespace gtasa
 #if SA_CRASH_POSIX
             gtasa::diag::onFatalSignal(0, nullptr, nullptr); // [sa] crash report folder
 #endif
+#if defined(_WIN32) || SA_CRASH_POSIX
+            gtasa::crashprompt::onCrash(); // [sa] tell the prompt helper
+#endif
             std::fprintf(stderr, "[crash] std::terminate");
             if (auto ep = std::current_exception())
             {
@@ -267,6 +273,9 @@ namespace gtasa
         {
 #if SA_CRASH_POSIX
             gtasa::diag::onFatalSignal(SIGABRT, nullptr, nullptr); // [sa] crash report folder
+#endif
+#if defined(_WIN32) || SA_CRASH_POSIX
+            gtasa::crashprompt::onCrash(); // [sa] tell the prompt helper
 #endif
             std::fprintf(stderr, "[crash] abort()\n");
 #if defined(_WIN32) || SA_CRASH_POSIX

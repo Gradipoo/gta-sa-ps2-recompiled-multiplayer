@@ -55,7 +55,7 @@ for sub in ("cache", "mc0", "mc1"):
     os.makedirs(os.path.join(data, sub))
 print("exe:", paths.exe(REPO), "| expect overlay:", EXPECT, "| drop trigger:", DROP or "none", flush=True)
 rc = 2
-g = HiddenGame(paths.exe(REPO), iso, data, paths.port(47900), keep=True, work=os.path.join(run, "c0"), kept_note=None, timeout=60.0)
+g = HiddenGame(paths.exe(REPO), iso, data, paths.port(47900), keep=True, work=os.path.join(run, "c0"), kept_note=None, timeout=100.0)
 try:
     assert g.wait(900) and g.wait_player(900), "boot failed"
     g.skip_cutscenes(240)

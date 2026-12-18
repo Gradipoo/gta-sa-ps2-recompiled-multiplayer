@@ -5,7 +5,8 @@
 // opens a submenu / applies / toggles, Left / Right change a value, Backspace goes back one level (from the first level it
 // closes the panel). F5 or Insert opens and closes it. While it is open the game does not
 // see Up, Down, Left, Right, Enter and Backspace (menuTakesKey, asked by the pad mapping); everything else, WASD and the
-// mouse included, still reaches the game, and the mouse stays captured. The panel has no text input: no key is ever captured
+// mouse included, still reaches the game. The mouse is let go while the panel is open, like F2's: hover selects, a click acts, the wheel scrolls (pointerFrame; sa_controls.cpp menuHasMouse), and the capture comes
+// back by itself when the panel closes. The panel has no text input: no key is ever captured
 // except those. Vehicle, pedestrian and weapon lists have category chips (All, then the categories): Left / Right, Tab (next),
 // Shift+Tab (previous), L1 / R1 on a pad or a click on a chip change the category from any row, PageUp / PageDown page the list,
 // Backspace goes back; see sa_trainer_pick.inc. The gamepad (D-pad, South = Enter, East = Back, L1 / R1 = category) and the mouse
@@ -787,6 +788,37 @@
                     rows.push_back(info("Players", std::to_string(st.others + (st.joined || st.hosting ? 1 : 0)) + " of 10"));
                     rows.push_back(action(st.hosting ? "End the game" : "Leave the game", [] { net::leave(); }));
                 }
+                // [sa] the co-op mods (sa_coopmods.h): the host's switches count for everyone in the game, friends already playing too
+                for (int m = 0; m < coopmods::kModCount; ++m)
+                {
+                    const bool joinedOnly = st.running && st.joined && !st.hosting;
+                    if (joinedOnly)
+                    {
+                        const bool decides = coopmods::hostDecides();
+                        const bool on = coopmods::on(m, m == coopmods::kEmotes && coopmods::local(m));
+                        Row r = info(coopmods::name(m), decides ? (on ? "on (host)" : "off (host)") : (on ? "on" : "off"));
+                        r.help = decides ? "The host switches the co-op mods for everyone in the game; a change reaches you within a second."
+                                         : "This host's game does not send its mods (an older version): Emotes follows your own switch, the others stay off.";
+                        rows.push_back(std::move(r));
+                    }
+                    else if (!coopmods::available(m))
+                    {
+                        Row r = info(coopmods::name(m), "not installed");
+                        r.help = fmt<200>("Copy examples/mods/%s into your mods folder and enable it in F5 > Mods; then switch it here.",
+                                                  m == coopmods::kTrashTalk ? "trash-talk" : "wingman");
+                        rows.push_back(std::move(r));
+                    }
+                    else
+                    {
+                        const bool on = coopmods::local(m);
+                        Row r = toggle(coopmods::name(m), on, [m, on] {
+                            const std::string why = coopmods::flip(m, !on);
+                            toast(why.empty() ? std::string(coopmods::name(m)) + (on ? " off" : " on") + (net::status().hosting ? " for everyone in the game" : "") : why, true);
+                        });
+                        r.help = "Co-op mod. When you host, your switch counts for everyone in the game, friends already playing too; they need nothing installed.";
+                        rows.push_back(std::move(r));
+                    }
+                }
                 break;
             }
             case Lv::Coop: // [sa] two-player mode: start / end without the red marker, the controller mode (sa_coop.h)
@@ -1460,8 +1492,17 @@
             }
         }
         // A tap on the rail (or a tap on the page while the rail has the focus). true: the tap was used.
-        bool railPointer(Level *lv, int n)
+        // [sa] The mouse's hover selects a rail entry while the rail has the focus (the first screen F5 opens on), like F2's
+        // hover: Up / Down's selection, without entering it; a click then enters it.
+        bool railPointer(Level *lv, int n, const ui::touchmenu::Pointer &p)
         {
+            if (!p.touch && p.moved && g_nav.railFocus() && !g_gesture.dragging())
+            {
+                const Shell hs = shellGeo(*lv, n);
+                if (hs.plan.showRail)
+                    if (const int ti = ui::unified::railHit(hs.rail, p.x, p.y); ti >= 0)
+                        g_nav.select(ui::unified::tabs()[static_cast<size_t>(ti)].id);
+            }
             if (!g_gesture.tapped())
                 return false;
             const Shell sh = shellGeo(*lv, n);
@@ -1529,7 +1570,7 @@
             // the page's X or a row lands on nothing.
             const PanelGeo g = panelGeo(*lv, n);
             const bool backShown = g_stack.size() > 1 || narrowToRail();
-            if (railPointer(lv, n)) // [sa] a tap on the rail changes the tab
+            if (railPointer(lv, n, p)) // [sa] a tap on the rail changes the tab; the mouse's hover selects on it
                 return;
             auto inPanel = [&](float x, float y) { return x >= g.x0 && x < g.x0 + g.w && y >= g.y0 && y < g.y0 + g.h; };
             auto rowAt = [&](float x, float y) {

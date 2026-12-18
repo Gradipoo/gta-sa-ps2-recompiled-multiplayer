@@ -358,6 +358,7 @@ namespace gtasa::addr::worldrender // (one namespace for the block: `using names
         constexpr uint32_t kFnAddTxdSlot = 0x00300D50u; // CTxdStore::AddTxdSlot(name)
         constexpr uint32_t kFnRemoveTxd = 0x003013C0u; // CTxdStore::RemoveTxd(slot)
         constexpr uint32_t kFnTexDictForAll = 0x00346750u; // RwTexDictionaryForAllTextures(dict, callback, data)
+        constexpr uint32_t kFnFrameForAll = 0x0033F018u;    // [sa] RwFrameForAllObjects(frame, callback, data): object list sentinel frame+0x90, link +0, object = node - 8
         constexpr uint32_t kFnLinkListForAll = 0x003790D8u; // [sa] RpClumpForAllAtomics-style walk: head a0, first node at a0+8, node = object + 0x40, callback a1(object, a2)
         constexpr uint32_t kInstances = kRwInstances; // CStreaming::ms_rwObjectInstances (CLinkList<CEntity*>)
         constexpr uint32_t kKeyGenTable = 0x00626330u; // CKeyGen's CRC table (256 u32)
@@ -516,6 +517,9 @@ namespace gtasa::addr::worldrender
     {
         constexpr uint32_t kWorldSectors = 0x00709970u, kRepeatSectors = 0x00725B70u; // diagnostics (`physguard scan`). guestfn: .data / .bss
         constexpr uint32_t kFnCheckCollision = 0x0024F110u; // the collision check the guard wraps. guestfn: function start (18 call sites)
+        constexpr uint32_t kFnPhysicalAdd = 0x0024BB00u; // CPhysical::Add: unclamped sector loop like CheckCollision. guestfn: function start
+        constexpr uint32_t kFnPhysicalRemoveAndAdd = 0x0024BEC0u; // CPhysical::RemoveAndAdd: unclamped sector loop (caller 0x24c154). guestfn: function start
+        constexpr uint32_t kFnFindObjectsInRange = 0x002851A0u; // CWorld::FindObjectsInRange: unclamped sector loop. guestfn: function start
     }
     namespace spawnguard // sa_spawnguard.cpp (2026-12-03, disassembly of AddToPopulation 0x1AA948 and AddPed 0x1ABD90)
     {

@@ -32,6 +32,9 @@ namespace gtasa::puppet
         constexpr uint32_t kFnNew = 0x00190D40u;           // CPed operator new(size): the ped pool
         constexpr uint32_t kPlayerPedSize = 0x7E0u;        // sizeof(CPlayerPed) as SetupPlayerPed asks for it
         constexpr uint32_t kFnPlayerPedCtor = 0x001A03D0u; // CPlayerPed::CPlayerPed(this, playerIndex)
+        constexpr uint32_t kFnSetCharCreatedBy = 0x00190DA0u; // CPed::SetCharCreatedBy(this, by): sb by, 0x4BC(this) + its ranges
+        constexpr uint32_t kFnFlagToDestroy = 0x0019D2C0u;    // CPed::FlagToDestroyWhenNextProcessed(this): called by CVehicle::~CVehicle on occupants
+        constexpr uint32_t kCreatedBy = 0x4BCu, kCreatedByMission = 2u;
         constexpr uint32_t kFnWorldAdd = 0x0027DEA0u;      // CWorld::Add(entity)
         // the game's reset of a player ped when it brings CJ back after dying (traced: the respawn writes m_nPedState = 1 from here,
         // called by fn_002A1E10 <- fn_002A0410, the game logic update; PC CPlayerPed::SetInitialState): state, collision, flags
@@ -116,7 +119,9 @@ namespace gtasa::puppet
             std::chrono::steady_clock::time_point carHeard;
             uint32_t carVeh = 0;                     // the copy it drives / last drove (reused when it gets back in)
             bool carBusy = false;                    // getting in
-            uint32_t carRetryAt = 0, outSince = 0, boards = 0, warpsOut = 0, carSnaps = 0;
+            uint32_t carRetryAt = 0, boards = 0, warpsOut = 0, carSnaps = 0;
+            bool outWaiting = false;
+            std::chrono::steady_clock::time_point outSince{}, warpRetryAt{};
         };
         std::mutex g_mu;
         std::vector<Puppet> g_puppets;
@@ -130,14 +135,15 @@ namespace gtasa::puppet
         void followCar(Puppet &p, uint32_t veh);
         uint32_t vehicleOf(uint32_t ped); // the vehicle the ped is in now; 0 on foot
         // the RC models (RC Bandit, Baron, Raider, Goblin, Tiger, Cam): driven by remote control in the game, never left on foot
-        bool isRcVehicle(uint32_t veh)
+        bool isRcModel(int16_t model)
         {
-            switch ((int16_t)(r32(veh + 0x22u) & 0xFFFFu))
+            switch (model)
             {
             case 441: case 464: case 465: case 501: case 564: case 594: return true;
             default: return false;
             }
         }
+        bool isRcVehicle(uint32_t veh) { return isRcModel((int16_t)(r32(veh + 0x22u) & 0xFFFFu)); }
 
         uint8_t *g_ram = nullptr;
         PS2Runtime::RecompiledFunction g_origProcess = nullptr, g_origInfo = nullptr;
@@ -164,7 +170,7 @@ namespace gtasa::puppet
             // RC cars are never left by the triangle: the game's own leave-car task never ends for one (every other game hung
             // when a player got out of an RC Bandit), so a puppet in one is warped out instead (processHook)
             const uint32_t pv = vehicleOf(p.ped);
-            const bool triangle = !p.wantCar && pv != 0 && !isRcVehicle(pv);
+            const bool triangle = !p.wantCar && pv != 0 && !isRcVehicle(pv) && ((p.processed & 3u) == 0u);
             st[14] = p.in.square ? 255 : 0, st[15] = triangle ? 255 : 0, st[16] = p.in.cross ? 255 : 0, st[17] = p.in.circle ? 255 : 0;
             std::memcpy(p.pad, st, kPadStateSize);
             p.pad[0x6E] = 0; // DisablePlayerControls
@@ -194,6 +200,120 @@ namespace gtasa::puppet
                 std::memcpy(rdram + kPad1, savePad, kPadSize);
             }
         };
+
+        // SA_PUPPET_REMOVELOG: where in a frame a puppet's bRemoveFromWorld (entity flag byte 0x1D bit 3) first gets set
+        void rmWatch(uint8_t *rdram, uint32_t ped, const char *where)
+        {
+            static const bool on = std::getenv("SA_PUPPET_REMOVELOG") != nullptr;
+            static uint32_t seen[8] = {};
+            if (!on || !ped)
+                return;
+            const bool set = (rdram[(ped + 0x1Du) & sa_guest::kKsegMask] & 0x08u) != 0;
+            for (uint32_t &q : seen)
+                if (q == ped)
+                {
+                    if (!set)
+                        q = 0;
+                    return;
+                }
+            if (!set)
+                return;
+            for (uint32_t &q : seen)
+                if (!q)
+                {
+                    q = ped;
+                    break;
+                }
+            std::fprintf(stderr, "[puppet] bRemoveFromWorld set on puppet %08x, seen %s (cj veh %08x)"  "\n", ped, where,
+                         vehicleOf(r32(::gtasa::addr::kPlayersPed)));
+        }
+
+        // CVehicle::~CVehicle (0x1678B0) unconditionally calls CPed::FlagToDestroyWhenNextProcessed (0x19D2C0) on its driver
+        // and every passenger, even when the ped is MISSION_CHAR (by=2). For a live puppet, that sets bRemoveFromWorld and
+        // PEDSTATE_DEAD (0x37), freeing the puppet out from under sa_puppet and crashing with JALR-to-0 at 0x461d10.
+        // Let the original function cleanly unseat the puppet from its dying vehicle, while preserving its live puppet state.
+        PS2Runtime::RecompiledFunction g_origFlagToDestroy = nullptr;
+        std::atomic<uint32_t> g_destroyBlocked{0};
+        PS2_GUEST_CC void flagToDestroyHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t ped = GPR_U32(ctx, 4) & sa_guest::kKsegMask;
+            bool isPuppet = false;
+            {
+                std::lock_guard<std::mutex> lock(g_mu);
+                for (const Puppet &q : g_puppets)
+                    if (q.ped == ped)
+                        isPuppet = true;
+            }
+            if (!isPuppet || g_checkpointUnwind)
+                return g_origFlagToDestroy(rdram, ctx, runtime);
+
+            const uint32_t ra = GPR_U32(ctx, 31);
+            const uint8_t prevFlags1D = rdram[(ped + 0x1Du) & sa_guest::kKsegMask];
+            const uint32_t prevState = r32(ped + kPedState);
+            const uint32_t oldVeh = vehicleOf(ped);
+
+            // Temporarily hide by=2 so 0x19D2C0 calls SetPedState(0) instead of SetPedState(0x37 = PEDSTATE_DEAD)
+            rdram[(ped + kCreatedBy) & sa_guest::kKsegMask] = 1u;
+            {
+                sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
+                g_origFlagToDestroy(rdram, ctx, runtime);
+                if (!g_checkpointUnwind && ctx->pc != ra)
+                    sa_hook::finishGuestCall(ra, rdram, ctx, runtime);
+            }
+            rdram[(ped + kCreatedBy) & sa_guest::kKsegMask] = (uint8_t)kCreatedByMission;
+            rdram[(ped + 0x1Du) & sa_guest::kKsegMask] = (uint8_t)((rdram[(ped + 0x1Du) & sa_guest::kKsegMask] & ~0x08u) | (prevFlags1D & 0x08u));
+            const uint32_t nextState = (prevState == kPedStateDie || prevState == kPedStateDead) ? prevState : 1u;
+            std::memcpy(rdram + ((ped + kPedState) & sa_guest::kKsegMask), &nextState, 4);
+            if (oldVeh)
+            {
+                std::lock_guard<std::mutex> lock(g_mu);
+                for (Puppet &q : g_puppets)
+                    if (q.ped == ped && q.carVeh == oldVeh)
+                        q.carVeh = 0;
+            }
+            const uint32_t n = g_destroyBlocked.fetch_add(1, std::memory_order_relaxed) + 1;
+            if (n <= 8)
+                std::fprintf(stderr, "[puppet] blocked FlagToDestroyWhenNextProcessed on puppet %08x (unseated from veh %08x, ra 0x%06x)\n",
+                             ped, oldVeh, ra);
+        }
+
+                // SA_PUPPET_REMOVELOG: every game function that stores the entity flag byte 0x1D, wrapped to name the one that sets a
+        // puppet's bRemoveFromWorld (GSC-14d diagnosis)
+        std::atomic<uint32_t> g_watchPed[4] = {};
+        constexpr uint32_t kFlagWriters[] = {0x148c70u, 0x154790u, 0x1958b0u, 0x19d2c0u, 0x1b0970u, 0x1b0be0u, 0x1b4770u, 0x1b5290u, 0x1f6280u, 0x1f6e70u, 0x1f8ad0u, 0x1f9dd0u, 0x21aa20u, 0x222820u, 0x22d7b0u, 0x22dba0u, 0x231360u, 0x2325f0u, 0x24e110u, 0x24e320u, 0x25d530u, 0x26fff0u, 0x271130u, 0x271260u, 0x271e10u, 0x273d10u, 0x2922b0u, 0x295c40u, 0x2968b0u, 0x296900u, 0x2a1e10u, 0x2d9390u, 0x2d9740u, 0x2d9d50u, 0x2dc080u, 0x2dc100u, 0x2de580u, 0x2dff10u, 0x2e0810u, 0x2e0a30u, 0x2e0c10u, 0x303fd0u, 0x313390u, 0x32b9e0u, 0x32fe20u, 0x3b68d0u, 0x3bb520u, 0x3c4260u, 0x3c43a0u, 0x3c4500u, 0x3c4610u, 0x3c9ec0u, 0x3da710u, 0x3ee790u, 0x41b910u, 0x41baa0u, 0x41d030u, 0x41d280u, 0x41d7b0u, 0x41ed50u, 0x4227f0u, 0x422ad0u, 0x42e820u, 0x42ea50u, 0x42ed70u, 0x42f350u, 0x4318d0u, 0x4383a0u, 0x4395b0u, 0x43eef0u, 0x46d860u, 0x472690u, 0x4727a0u, 0x472900u, 0x472a50u, 0x4d0f90u, 0x4d9820u, 0x501690u, 0x525710u, 0x55fc60u, 0x55fed0u, 0x5603e0u, 0x560810u, 0x5616c0u, 0x5640a0u, 0x564480u};
+        PS2Runtime::RecompiledFunction g_flagOrig[sizeof(kFlagWriters) / sizeof(kFlagWriters[0])] = {};
+        PS2_GUEST_CC void flagWriterHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t fn = ctx->pc, ra = GPR_U32(ctx, 31);
+            PS2Runtime::RecompiledFunction orig = nullptr;
+            for (size_t i = 0; i < sizeof(kFlagWriters) / sizeof(kFlagWriters[0]); ++i)
+                if (kFlagWriters[i] == fn)
+                    orig = g_flagOrig[i];
+            if (!orig)
+                return;
+            uint32_t peds[4];
+            bool before[4];
+            for (int i = 0; i < 4; ++i)
+            {
+                peds[i] = g_watchPed[i].load(std::memory_order_relaxed);
+                before[i] = peds[i] && (rdram[(peds[i] + 0x1Du) & sa_guest::kKsegMask] & 0x08u);
+            }
+            const uint32_t a0 = GPR_U32(ctx, 4);
+            orig(rdram, ctx, runtime);
+            for (int i = 0; i < 4; ++i)
+                if (peds[i] && !before[i] && (rdram[(peds[i] + 0x1Du) & sa_guest::kKsegMask] & 0x08u))
+                    std::fprintf(stderr, "[puppet] bRemoveFromWorld set on puppet %08x inside fn 0x%06x (ra 0x%06x, a0 %08x, cj veh %08x)"  "\n",
+                                 peds[i], fn, ra, a0, vehicleOf(r32(::gtasa::addr::kPlayersPed)));
+        }
+        void hookFlagWriters(PS2Runtime &runtime)
+        {
+            if (!std::getenv("SA_PUPPET_REMOVELOG"))
+                return;
+            int n = 0;
+            for (size_t i = 0; i < sizeof(kFlagWriters) / sizeof(kFlagWriters[0]); ++i)
+                n += sa_hook::tryReplace(runtime, kFlagWriters[i], flagWriterHook, g_flagOrig[i]) ? 1 : 0;
+            std::fprintf(stderr, "[puppet] SA_PUPPET_REMOVELOG: %d flag writers wrapped"  "\n", n);
+        }
 
         // CPlayerInfo::Process: after player 1's, each puppet's with its own info and pad in the player 2 slots, on a copy of the
         // context below the stack pointer (as sa_population's line-of-sight test), checkpoints deferred
@@ -227,8 +347,11 @@ namespace gtasa::puppet
             ++g_frame;
             sampleLocal(rdram);
             std::lock_guard<std::mutex> lock(g_mu);
+            for (size_t i = 0; i < 4; ++i)
+                g_watchPed[i].store(i < g_puppets.size() ? g_puppets[i].ped : 0u, std::memory_order_relaxed);
             for (Puppet &p : g_puppets)
             {
+                rmWatch(rdram, p.ped, "before its CPlayerInfo::Process");
                 Swap swap(rdram, p, false);
                 R5900Context cc = entry;
                 R5900Context *c = &cc;
@@ -246,6 +369,7 @@ namespace gtasa::puppet
                 }
                 if (g_checkpointUnwind || cc.pc != ::gtasa::addr::kTrainerReturnPad)
                     g_infoCut.fetch_add(1, std::memory_order_relaxed);
+                rmWatch(rdram, p.ped, "after its CPlayerInfo::Process");
                 ++p.infoRuns;
             }
         }
@@ -284,6 +408,7 @@ namespace gtasa::puppet
                 uint32_t veh;
                 ~Follow() { followCar(p, veh); }
             } follow{*p, veh};
+            rmWatch(rdram, p->ped, "before its vehicle's ProcessControl");
             Swap swap(rdram, *p, false);
             const uint32_t ra = GPR_U32(ctx, 31);
             sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
@@ -291,6 +416,7 @@ namespace gtasa::puppet
             if (!g_checkpointUnwind && ctx->pc != ra)
                 sa_hook::finishGuestCall(ra, rdram, ctx, runtime);
             g_vehSwaps.fetch_add(1, std::memory_order_relaxed);
+            rmWatch(rdram, p->ped, "after its vehicle's ProcessControl");
         }
         uint32_t handle(uint32_t poolPtr, uint32_t size, uint32_t ent) // a script handle (as CPool::GetRef); 0: not in the pool
         {
@@ -311,14 +437,22 @@ namespace gtasa::puppet
             const uint32_t m = r32(veh + 0x14u);
             if (!inRam(m))
                 return;
-            for (int r = 0; r < 3; ++r)
-                for (int k = 0; k < 3; ++k)
-                    wf(m + 0x10u * (uint32_t)r + 4u * (uint32_t)k, c.rot[3 * r + k]);
-            if (all)
+            bool rotOk = true;
+            for (int k = 0; k < 9 && rotOk; ++k)
+                rotOk = std::isfinite(c.rot[k]);
+            if (rotOk)
+                for (int r = 0; r < 3; ++r)
+                    for (int k = 0; k < 3; ++k)
+                        wf(m + 0x10u * (uint32_t)r + 4u * (uint32_t)k, c.rot[3 * r + k]);
+            if (all && std::isfinite(c.pos[0]) && std::isfinite(c.pos[1]) && std::isfinite(c.pos[2]))
                 for (int k = 0; k < 3; ++k)
                     wf(m + 0x30u + 4u * (uint32_t)k, c.pos[k]);
-            for (int k = 0; k < 3; ++k)
-                wf(veh + 0x44u + 4u * (uint32_t)k, c.move[k]), wf(veh + 0x50u + 4u * (uint32_t)k, c.turn[k]);
+            if (std::isfinite(c.move[0]) && std::isfinite(c.move[1]) && std::isfinite(c.move[2]))
+                for (int k = 0; k < 3; ++k)
+                    wf(veh + 0x44u + 4u * (uint32_t)k, c.move[k]);
+            if (std::isfinite(c.turn[0]) && std::isfinite(c.turn[1]) && std::isfinite(c.turn[2]))
+                for (int k = 0; k < 3; ++k)
+                    wf(veh + 0x50u + 4u * (uint32_t)k, c.turn[k]);
             std::memcpy(const_cast<uint8_t *>(ram()) + veh + kVehColours, c.colours, 4);
             wf(veh + kVehHealth, c.health);
         }
@@ -328,7 +462,7 @@ namespace gtasa::puppet
         void followCar(Puppet &p, uint32_t veh)
         {
             std::lock_guard<std::mutex> lock(g_mu);
-            if (!p.wantCar || !p.car.driver || r32(veh + kVehDriver) != p.ped)
+            if (!p.wantCar || !p.car.driver || r32(veh + kVehDriver) != p.ped || (int16_t)(r32(veh + 0x22u) & 0xFFFFu) != p.car.model)
                 return;
             const uint32_t m = r32(veh + 0x14u);
             if (!inRam(m))
@@ -370,8 +504,9 @@ namespace gtasa::puppet
                 Puppet &p = g_puppets[(size_t)index];
                 auto finish = [&](uint32_t v) {
                     p.carBusy = false;
+                    rmWatch(const_cast<uint8_t *>(ram()), p.ped, "when its boarding finished");
                     if (v)
-                        p.carVeh = v, ++p.boards;
+                        p.carVeh = v, p.carRetryAt = 0, ++p.boards;
                     return gs;
                 };
                 if (vehicleOf(p.ped) && stage == 0)
@@ -436,15 +571,15 @@ namespace gtasa::puppet
             if (!ok)
                 p.carBusy = false;
         }
-        // out of the car at once, where its player is (when getting out the game's way, by the triangle, did not happen)
-        void warpOut(Puppet &p)
+        // out of the car at once, to (x, y, z) (when getting out by the triangle did not happen, or the player warped/switched cars)
+        void warpOut(Puppet &p, float x, float y, float z)
         {
             const uint32_t h = pedHandle(p.ped);
             if (!h)
                 return;
-            p.outSince = g_frame + 1000; // not again for a while
+            p.warpRetryAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
             ++p.warpsOut;
-            gtasa::script::call(0x0362, {gtasa::script::Arg::integer((int32_t)h), gtasa::script::Arg::real(p.tx), gtasa::script::Arg::real(p.ty), gtasa::script::Arg::real(p.tz + 0.5f)},
+            gtasa::script::call(0x0362, {gtasa::script::Arg::integer((int32_t)h), gtasa::script::Arg::real(x), gtasa::script::Arg::real(y), gtasa::script::Arg::real(z)},
                                 [](const gtasa::script::Result &) {});
         }
 
@@ -718,6 +853,7 @@ namespace gtasa::puppet
             if (!p || g_checkpointUnwind)
                 return g_origProcess(rdram, ctx, runtime);
             {
+                rmWatch(rdram, ped, "before its ProcessControl");
                 Swap swap(rdram, *p, true);
                 // the whole update runs with the puppet's state swapped in: no EE checkpoint may cut it short (the scheduler
                 // would resume the rest later, after the swap back) - sa_hook::CheckpointDefer, as the foliage and LOS hooks do
@@ -729,24 +865,48 @@ namespace gtasa::puppet
             }
             if (g_checkpointUnwind)
                 g_unwound.fetch_add(1, std::memory_order_relaxed);
+            rmWatch(rdram, ped, "after its ProcessControl");
             ++p->processed;
             hookVehicleClass(vehicleOf(ped));
             std::lock_guard<std::mutex> lock(g_mu);
             {
                 const uint32_t v = vehicleOf(ped);
+                const auto now = std::chrono::steady_clock::now();
                 if (p->wantCar && !v && !p->carBusy && g_frame >= p->carRetryAt)
                     board((int)(p - g_puppets.data()));
-                if (!p->wantCar && v)
+                bool wrongCar = false;
+                if (p->wantCar && v && !p->carBusy)
                 {
-                    if (isRcVehicle(v) && (!p->outSince || p->outSince <= g_frame))
-                        warpOut(*p); // no triangle for an RC car (fillPad): out at once
-                    else if (!p->outSince)
-                        p->outSince = g_frame;
-                    else if (g_frame > p->outSince + 90) // three seconds of the triangle did not get it out
-                        warpOut(*p);
+                    if (p->car.driver)
+                        wrongCar = (int16_t)(r32(v + 0x22u) & 0xFFFFu) != p->car.model || r32(v + kVehDriver) != ped;
+                    else
+                    {
+                        const uint32_t dped = p->carIsMine ? r32(::gtasa::addr::kPlayersPed)
+                                            : (p->carDriverPuppet >= 0 && p->carDriverPuppet < (int)g_puppets.size()
+                                               ? g_puppets[(size_t)p->carDriverPuppet].ped : 0u);
+                        const uint32_t dveh = vehicleOf(dped);
+                        wrongCar = r32(v + kVehDriver) == ped || (dveh && v != dveh);
+                    }
+                }
+                if (wrongCar)
+                {
+                    if (now >= p->warpRetryAt)
+                        warpOut(*p, p->car.pos[0], p->car.pos[1], p->car.pos[2] + 1.0f);
+                }
+                else if (!p->wantCar && v)
+                {
+                    const uint32_t va = posAddr(v);
+                    const float vx = rf(va), vy = rf(va + 4), vz = rf(va + 8);
+                    const float tx = p->hasTarget ? p->tx : vx, ty = p->hasTarget ? p->ty : vy, tz = p->hasTarget ? p->tz : vz;
+                    const float dx = tx - vx, dy = ty - vy, dz = tz - vz;
+                    const bool farAway = p->hasTarget && (dx * dx + dy * dy + dz * dz > 64.0f);
+                    if (!p->outWaiting)
+                        p->outWaiting = true, p->outSince = now;
+                    if ((isRcVehicle(v) || farAway || now - p->outSince > std::chrono::milliseconds(2000)) && now >= p->warpRetryAt)
+                        warpOut(*p, tx, ty, tz + 0.5f);
                 }
                 else if (!v)
-                    p->outSince = 0;
+                    p->outWaiting = false;
             }
             if (!p->bones.empty())
                 resolveHierarchy(ped, p->clump, p->hier, p->findAt);
@@ -828,6 +988,15 @@ namespace gtasa::puppet
                     gs.a[1] = 1u;
                     return gs;
                 case 2:
+                    // GSC-14d: created by a script (2, as CREATE_CHAR's peds), not by the game (1): the game's own clean-ups of
+                    // random peds (e.g. the nearby-peds sweep at 0x1A5CD0 while a player drives an RC car, CPopulation) flagged
+                    // puppets bRemoveFromWorld and freed them while the puppet code still held them (pos 0,0,0, then 0x461d10)
+                    gs.done = false;
+                    gs.addr = kFnSetCharCreatedBy;
+                    gs.a[0] = ped;
+                    gs.a[1] = kCreatedByMission;
+                    return gs;
+                case 3:
                 {
                     // m_nPedType = PLAYER2, as SetupPlayerPed does for index 1: the player tasks then read Pads[1]
                     // (CPed::GetPadFromPlayer), which the hook fills with the puppet's own pad
@@ -1154,8 +1323,10 @@ namespace gtasa::puppet
         if (index < 0 || index >= (int)g_puppets.size())
             return;
         Puppet &p = g_puppets[(size_t)index];
-        p.wantCar = car != nullptr;
-        if (!car)
+        // an RC car is driven from where the player stands: the puppet stays on foot there (GSC-14d: boarding a copy left the
+        // local player drifting with it and the game's RC code sweeping peds)
+        p.wantCar = car != nullptr && !isRcModel(car->model);
+        if (!p.wantCar)
             return;
         p.car = *car;
         p.carHeard = std::chrono::steady_clock::now();
@@ -1283,6 +1454,8 @@ namespace gtasa::puppet
         sa_hook::replace(runtime, kFnPlayerProcessControl, processHook, g_origProcess, "puppet");
         sa_hook::replace(runtime, kFnPlayerInfoProcess, infoHook, g_origInfo, "puppet");
         sa_hook::replace(runtime, kFnHAnimUpdateMatrices, hanimHook, g_origHAnim, "puppet");
+        sa_hook::replace(runtime, kFnFlagToDestroy, flagToDestroyHook, g_origFlagToDestroy, "puppet");
+        hookFlagWriters(runtime);
         gtasa::trainer::addFrameCallback(drainLooks); // FREEZEA: held-back looks
         // puppet spawn [x y z] | list
         ps2control::addCommand("puppet", [](const std::string &args, ps2control::Reply reply) {
@@ -1328,6 +1501,9 @@ namespace gtasa::puppet
                     out += row;
                     std::snprintf(row, sizeof row, " sync=%.0f/%.0f arm=%.0f state=%u kills=%u revives=%u", g_puppets[i].hasHealth ? g_puppets[i].th : -1.0f, g_puppets[i].ta,
                                   rf(ped + kPedArmour), r32(ped + kPedState), g_puppets[i].kills, g_puppets[i].revives);
+                    out += row;
+                    // where the position comes from: the matrix (+0x14) or, without one, the placement (+0x4); entity flags (+0x1C)
+                    std::snprintf(row, sizeof row, " mat=%08x place=%.1f,%.1f,%.1f eflags=%08x by=%u", r32(ped + 0x14u), rf(ped + 4u), rf(ped + 8u), rf(ped + 12u), r32(ped + 0x1Cu), r32(ped + kCreatedBy) & 0xFFu);
                     out += row;
                     const Puppet &q = g_puppets[i];
                     const uint32_t v = vehicleOf(ped), vm = inRam(v) ? r32(v + 0x14u) : 0u;

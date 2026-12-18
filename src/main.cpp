@@ -14,6 +14,7 @@
 #include "runtime/ps2_perf.h"
 
 #include "debug/crash.h"
+#include "game/sa_crashup.h" // [sa] crash prompt helper
 #include "debug/profiler.h"
 #include "debug/rig.h"
 #include "debug/watchdog.h"
@@ -73,6 +74,8 @@
 #include "game/sa_coopprofile.h" // [sa] online co-op: each player's own saved character
 #include "game/sa_networld.h"   // [sa] online co-op: the shared world (people, traffic, parked cars)
 #include "game/sa_trashtalk.h"  // [sa] online co-op: CJ Trash Talk
+#include "game/sa_wingman.h"    // [sa] online co-op: Wingman
+#include "game/sa_coopmods.h"   // [sa] online co-op: the mods the host switches for everyone
 #include "game/sa_loading.h"    // [sa] fast loading screens, load time line
 #include "game/sa_timing.h"    // [sa] SA_TIMING frame cap, `timing` command
 #include "game/sa_cooling.h"   // [sa] Android: 30 fps while the phone is hot
@@ -1122,6 +1125,8 @@ int main(int argc, char *argv[])
     gtasa::diag::installSink(); // [sa] every log line also into the run log's ring (SA_RUNLOG=0: off)
     for (const std::string &line : envReport.logLines(envFile))
         std::fprintf(stderr, "%s\n", line.c_str());
+    if (const int helper = gtasa::crashprompt::runHelperIfAsked(argc, argv); helper >= 0)
+        return helper; // [sa] the crash prompt helper, not the game (sa_crashup.h)
     gtasa::installCrashHandlers();
     gtasa::bugshot::installLog(); // [sa] stderr's last lines for the bug capture
     try
@@ -1332,6 +1337,8 @@ int main(int argc, char *argv[])
         gtasa::coopprofile::install(runtime); // [sa] online co-op: the co-op profile (<data>/coop/profile.txt)
         gtasa::networld::install();      // [sa] online co-op: the host's people and cars shown to joiners
         gtasa::trashtalk::install();     // [sa] online co-op: CJ Trash Talk (examples/mods/trash-talk; off unless the host turns it on)
+        gtasa::wingman::install();       // [sa] online co-op: Wingman (examples/mods/wingman; off unless the host turns it on)
+        gtasa::coopmods::install();      // [sa] online co-op: `coopmods`; the host's mod switches count for everyone
         gtasa::fntrace::install(runtime); // [sa] SA_FNTRACE=<list>: debug call counters (off by default)
         gtasa::loading::install(runtime); // [sa] loading screens end when the load is done (SA_LOADSCREEN=0: timed); SA_LOAD_LOG=1
         gtasa::loading::setFastLoadingScreens(settings::value("game.fast_loading") != 0); // sa.ini / SA_LOADSCREEN

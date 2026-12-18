@@ -161,6 +161,8 @@ namespace
     std::atomic<float> g_aspectWidening{1.0f};          // [gta-recomp] gsHwSetAspectWidening
     std::atomic<int> g_motionBlurMode{1};                // [sa] gsHwSetMotionBlurMode: 0 off, 1 as the game, 2 strong
     std::atomic<uint64_t> g_mbConsumed{0}, g_mbDrawn{0}; // [sa] blended frame copies skipped / drawn (gsHwMotionBlurStats)
+    std::atomic<bool> g_softColourFilter{false};         // [sa] gsHwSetSoftColourFilter: true = the colour filter's shifted copy as the game
+    std::atomic<uint64_t> g_cfAligned{0};                // [sa] colour filter copies read in place (gsHwColourFilterAligned)
     std::atomic<uint64_t> g_blurHazeDraws{0};             // [sa] heat haze draws told apart from the speed blur (gsHwHeatHazeDraws)
     std::atomic<bool> g_reducedPostFx{false};           // [gta-recomp] gsHwSetReducedPostFx
     std::atomic<bool> g_postFullRes{false};             // [gta-recomp] gsHwSetPostFullResolution
@@ -381,6 +383,8 @@ static float scopeSqueezeFactor() { return (480.0f / 448.0f) / std::max(1.0f, g_
 void gsHwSetAspectWidening(float widening) { g_aspectWidening.store(widening, std::memory_order_relaxed); }
 void gsHwMotionBlurStats(uint64_t &consumed, uint64_t &drawn) { consumed = g_mbConsumed.load(); drawn = g_mbDrawn.load(); } // [sa]
 uint64_t gsHwHeatHazeDraws() { return g_blurHazeDraws.load(); } // [sa]
+void gsHwSetSoftColourFilter(bool soft) { g_softColourFilter.store(soft, std::memory_order_relaxed); } // [sa]
+uint64_t gsHwColourFilterAligned() { return g_cfAligned.load(std::memory_order_relaxed); } // [sa]
 void gsHwSetMotionBlurMode(int mode) { g_motionBlurMode.store(std::clamp(mode, 0, 2), std::memory_order_relaxed); } // [sa]
 void gsHwSetReducedPostFx(bool on) { g_reducedPostFx.store(on, std::memory_order_relaxed); }
 void gsHwSetPostFullResolution(bool on) { g_postFullRes.store(on, std::memory_order_relaxed); }
@@ -6137,6 +6141,8 @@ namespace
                     if (glyph(xy, n, hit))
                         glyphDraw(s, out, n, hit);
                 }
+            if (s.texIsRt && (m_nativeFrame || m_scale > 1u) && !g_softColourFilter.load(std::memory_order_relaxed))
+                alignColourFilter(s, out, n);
             if (s.texIsRt && rtFullScale())
                 s.rtFull = isOneToOne(s, out, n) ? 1u : 0u;
             if (s.texIsRt && s.rtFull == 0u && s.rtFbp != s.fbp && targetFilter(s.fbp, s.fbw) != 0)
@@ -6438,6 +6444,37 @@ namespace
                 return !(e && e[0] == '0');
             }();
             return on;
+        }
+
+        // [sa] SA's colour filter (CPostEffects::ColourFilter) draws the frame's copy in FBP 210 back over the frame (FBP 70)
+        // twice with (Cs - 0) * FIX + Cd: once 1:1 (u = x + 0.5) and once read half a PS2 texel up and left (u = x + 1),
+        // weighted by its own colour (red ~2.8x, green ~0.8x, blue ~0.2x the first). On the PS2's 640x448 picture that
+        // half texel is a soft blur; above 1x the copy is read at full resolution (rtFull), so it is a sharp duplicate of
+        // every edge 1 target pixel (2x) or more up-left, red and green apart from blue: the soft, colour-fringed
+        // "silhouette" around everything. Above 1x an axis-aligned 1:1 read of FBP 210 into FBP 70 with that blend, whose
+        // texture coordinates are shifted by up to one texel, is read in place instead: same colours, no double edge.
+        // gsHwSetSoftColourFilter(true) / Graphics > Colour filter "PS2 (soft)": as the game.
+        void alignColourFilter(HwState &s, HwVertex *v, uint32_t n)
+        {
+            if (n < 3u || !s.tme || s.rtFbp != 210u || s.fbp != 70u || !s.abe || s.ba != 0u || s.bb != 2u || s.bc != 2u ||
+                s.bd != 1u || s.mode != 0u)
+                return;
+            const float su = s.fst ? 1.0f : static_cast<float>(s.tw), sv = s.fst ? 1.0f : static_cast<float>(s.th);
+            auto u = [&](const HwVertex &p) { return p.s / p.q * su; };
+            auto w = [&](const HwVertex &p) { return p.t / p.q * sv; };
+            const float dx = u(v[0]) - v[0].x, dy = w(v[0]) - v[0].y;
+            for (uint32_t i = 1; i < n; ++i) // a translation only: every vertex the same texel-to-pixel offset
+                if (std::fabs(u(v[i]) - v[i].x - dx) > 0.01f || std::fabs(w(v[i]) - v[i].y - dy) > 0.01f)
+                    return;
+            const bool shiftedX = std::fabs(dx - 0.5f) > 0.01f, shiftedY = std::fabs(dy - 0.5f) > 0.01f;
+            if ((!shiftedX && !shiftedY) || std::fabs(dx - 0.5f) > 1.01f || std::fabs(dy - 0.5f) > 1.01f)
+                return;
+            for (uint32_t i = 0; i < n; ++i)
+            {
+                v[i].s = (v[i].x + 0.5f) / su * v[i].q;
+                v[i].t = (v[i].y + 0.5f) / sv * v[i].q;
+            }
+            g_cfAligned.fetch_add(1, std::memory_order_relaxed);
         }
 
         static bool isOneToOne(const HwState &s, const HwVertex *v, uint32_t n)

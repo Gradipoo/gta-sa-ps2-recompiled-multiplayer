@@ -19,7 +19,9 @@ struct Crew
     float x = 0, y = 0, z = 0, heading = 0; // the starter's spot; heading in the game's degrees
     bool armed = false;
     int64_t inviteUntil = 0, startAt = 0, endAt = 0, heardAt = 0, stateAt = 0;
-    bool played = false, checked = false, mine = false;
+    bool played = false, checked = false, mine = false, arrived = false; // arrived: this game's CJ has stood on its slot once
+    float nearest = 99.0f;  // this game's CJ: the closest to its slot so far ...
+    int64_t closerAt = 0;   // ... and when it last got closer (a CJ still closing in has not walked off)
     int playedMove[kCrewMax];
     int64_t playedBeat[kCrewMax];
 };
@@ -524,8 +526,15 @@ void crewFrame(Snapshot &s, int64_t now)
             const bool buttons = padWord(kPadCross) || padWord(kPadSquare) || padWord(kPadR1) || padWord(kPadCircle) || padWord(kPadTriangle);
             (void)p, (void)x, (void)y, (void)deg;
             const int64_t settle = std::max<int64_t>(c.startAt + kCrewDropMs, g_partLate == id ? g_walkUntil + 500 : 0);
-            const bool far = !walking && c.emote != kRaise && ((now > settle && off > crewSpec(c.emote).leaveAt) || (now > settle && !c.checked && off > 3.0f));
-            if (now > settle)
+            if (off <= crewSpec(c.emote).leaveAt)
+                c.arrived = true;
+            if (off < c.nearest - 0.3f || !c.closerAt)
+                c.nearest = std::min(c.nearest, off), c.closerAt = now;
+            // on a slow computer the walk to the slot outlasts the settling time: a CJ still getting closer has not walked off
+            const bool closing = now - c.closerAt < 1500;
+            const bool far = !walking && c.emote != kRaise && now > settle &&
+                             ((c.arrived && off > crewSpec(c.emote).leaveAt) || (!c.checked && off > 3.0f && !closing));
+            if (now > settle && (off <= 3.0f || !closing))
                 c.checked = true;
             if (inVehicle(cj) || g_hit || stick || buttons || far || healthOf(cj) <= 0.0f || onMission())
             {

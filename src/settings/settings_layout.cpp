@@ -64,6 +64,7 @@ namespace settings::layout
             R("display.aniso", "Graphics", "Quality"),
             R("graphics.motion_blur", "Graphics", "Quality"),
             R("graphics.heat_haze", "Graphics", "Quality"),
+            R("graphics.colour_filter_soft", "Graphics", "Quality"),
             R("display.colour", "Graphics", "Quality"),
             R("graphics.lod_distance", "Graphics", "Draw distance"),
             R("graphics.view_distance", "Graphics", "Draw distance"),

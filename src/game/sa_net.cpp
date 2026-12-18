@@ -1,5 +1,6 @@
 // [sa] Online co-op over UDP: see sa_net.h.
 #include "game/sa_net.h"
+#include "game/sa_coopmods.h"
 #include "game/sa_coopprofile.h"
 #include "game/sa_emotes.h"
 #include "game/sa_networld.h"
@@ -7,6 +8,7 @@
 #include "game/sa_puppet.h"
 #include "game/sa_trainer.h"
 #include "game/sa_trashtalk.h"
+#include "game/sa_wingman.h"
 
 #include "runtime/ps2_control.h"
 
@@ -390,7 +392,11 @@ namespace gtasa::net
                 }
                 in.cam = r.state.cam;
                 puppet::setInput(r.puppet, in);
-                if (!r.state.inVehicle)
+                // a passenger whose driver is no player (a story mission's ride, an AI ped's car) gets no seat here: its puppet
+                // follows on foot instead of standing where it got in (GSC-14e)
+                const bool aiRide = r.state.inVehicle && r.hasCar && r.car.driver == 0 &&
+                                    !(r.car.driverId == g_myId || (r.car.driverId >= 0 && r.car.driverId < kMaxPlayers && g_remotes[r.car.driverId].active && g_remotes[r.car.driverId].puppet >= 0));
+                if (!r.state.inVehicle || aiRide)
                     puppet::setTarget(r.puppet, r.state.x, r.state.y, r.state.z);
                 puppet::setHealth(r.puppet, r.state.health, (float)r.state.armour);
                 if (r.state.inVehicle && r.hasCar && (int32_t)(r.state.seq - r.car.seq) <= 5)
@@ -410,7 +416,7 @@ namespace gtasa::net
                     if (c.driver || mine || dp >= 0)
                         puppet::setCar(r.puppet, &c, mine, dp);
                 }
-                else if (!r.state.inVehicle)
+                else if (!r.state.inVehicle || aiRide)
                     puppet::setCar(r.puppet, nullptr);
                 if (r.hasLook && r.look.lookVersion != r.lookApplied && !r.state.inVehicle)
                     if (puppet::setLook(r.puppet, r.look.clothes, r.look.character))
@@ -421,21 +427,13 @@ namespace gtasa::net
         // [sa] Emotes NPCs react to (sa_emotes.h): co-op message type 13, new without a version change (a game that does not know it
         // drops it; the host relays it only while its own mod is on). g_mu held.
         constexpr uint8_t kEmoteType = 13;
-        void emotesTick()
+        // [sa] the bodies of a mod's message type from this game: a joiner sends them to the host, the host to every joiner (g_mu held)
+        void sendBodies(uint8_t type, const std::vector<std::vector<uint8_t>> &bodies)
         {
-            emotes::NetPlayer ep[kMaxPlayers];
-            for (int id = 0; id < kMaxPlayers; ++id)
-            {
-                const Remote &r = g_remotes[id];
-                if (id != g_myId && r.active && r.hasState)
-                    ep[id] = {true, r.state.inVehicle != 0, r.state.x, r.state.y, r.state.z, r.puppet};
-            }
-            std::vector<emotes::Packet> out;
-            emotes::netTick(true, g_host, g_myId, ep, out);
             uint8_t pkt[512];
-            const Header eh = header((Type)kEmoteType, g_myId < 0 ? 0 : g_myId);
+            const Header eh = header((Type)type, g_myId < 0 ? 0 : g_myId);
             std::memcpy(pkt, &eh, sizeof eh);
-            for (const emotes::Packet &p : out)
+            for (const std::vector<uint8_t> &p : bodies)
             {
                 if (p.size() > sizeof pkt - sizeof eh)
                     continue;
@@ -447,6 +445,41 @@ namespace gtasa::net
                         if (g_remotes[id].active)
                             sendTo(pkt, sizeof eh + p.size(), g_remotes[id].addr);
             }
+        }
+        void emotesTick()
+        {
+            emotes::NetPlayer ep[kMaxPlayers];
+            for (int id = 0; id < kMaxPlayers; ++id)
+            {
+                const Remote &r = g_remotes[id];
+                if (id != g_myId && r.active && r.hasState)
+                    ep[id] = {true, r.state.inVehicle != 0, r.state.x, r.state.y, r.state.z, r.puppet};
+            }
+            std::vector<emotes::Packet> out;
+            emotes::netTick(true, g_host, g_myId, ep, out);
+            sendBodies(kEmoteType, out);
+        }
+
+        // [sa] Wingman (sa_wingman.h): co-op message type 14, new without a version change, relayed by the host only while the host
+        // has it on; and the host's list of co-op mods (sa_coopmods.h): type 15, host -> joiners, which older games drop. g_mu held.
+        constexpr uint8_t kWingType = 14, kModsType = 15;
+        void coopModsTick()
+        {
+            std::vector<coopmods::Packet> list;
+            coopmods::netTick(true, g_host, g_myId, list); // only the host has a list to send
+            if (g_host)
+                sendBodies(kModsType, list);
+            wingman::NetPlayer wp[kMaxPlayers];
+            const auto now = Clock::now();
+            for (int id = 0; id < kMaxPlayers; ++id)
+            {
+                const Remote &r = g_remotes[id];
+                if (id != g_myId && r.active && r.hasState && now - r.heard < std::chrono::milliseconds(3000))
+                    wp[id] = {true, r.state.inVehicle != 0, r.state.x, r.state.y, r.state.z, r.state.health, r.puppet};
+            }
+            std::vector<wingman::Packet> out;
+            wingman::netTick(true, g_host, g_myId, wp, out);
+            sendBodies(kWingType, out);
         }
 
         // test only: SA_NET_TEST_REORDER=1 holds back every 10th incoming State packet and delivers it after the
@@ -636,6 +669,16 @@ namespace gtasa::net
                                 sendTo(buf, (size_t)n, g_remotes[id].addr), ++g_relayed;
                         return;
                     }
+                    if (h.type == kWingType) // [sa] Wingman (sa_wingman.h): for this game, and on to the others while the host has it on
+                    {
+                        wingman::netReceived(cid, buf + sizeof(Header), (size_t)n - sizeof(Header));
+                        for (int id = 1; id < kMaxPlayers && wingman::enabled(); ++id)
+                            if (id != cid && g_remotes[id].active)
+                                sendTo(buf, (size_t)n, g_remotes[id].addr), ++g_relayed;
+                        return;
+                    }
+                    if (h.type == kModsType) // [sa] the host's list goes one way only
+                        return;
                     if (h.type == kHit && n == (int)(sizeof(Header) + sizeof(networld::Hit)))
                     {
                         networld::Hit hit;
@@ -718,6 +761,16 @@ namespace gtasa::net
                 if (h.type == kEmoteType) // [sa] Emotes
                 {
                     emotes::netReceived(h.id, buf + sizeof(Header), (size_t)n - sizeof(Header));
+                    return;
+                }
+                if (h.type == kWingType) // [sa] Wingman
+                {
+                    wingman::netReceived(h.id, buf + sizeof(Header), (size_t)n - sizeof(Header));
+                    return;
+                }
+                if (h.type == kModsType) // [sa] the host's co-op mods
+                {
+                    coopmods::netReceived(h.id, buf + sizeof(Header), (size_t)n - sizeof(Header));
                     return;
                 }
                 if (h.type == kWorld && n >= (int)sizeof(Header) + 1 && h.id < kMaxPlayers && h.id != g_myId)
@@ -875,7 +928,7 @@ namespace gtasa::net
                         }
                     }
                     if (g_myId >= 0)
-                        emotesTick();
+                        emotesTick(), coopModsTick();
                     if (!g_host && g_myId < 0 && t0 - lastHello > std::chrono::milliseconds(kHelloEveryMs))
                     {
                         if (g_hostKnown)
@@ -976,6 +1029,11 @@ namespace gtasa::net
                 const trashtalk::NetPlayer none[kMaxPlayers] = {};
                 std::vector<trashtalk::Packet> a, b;
                 trashtalk::netTick(false, false, -1, none, a, b);
+                std::vector<coopmods::Packet> c; // [sa] offline again: every game's own switches
+                coopmods::netTick(false, false, -1, c);
+                const wingman::NetPlayer wnone[kMaxPlayers] = {};
+                std::vector<wingman::Packet> w;
+                wingman::netTick(false, false, -1, wnone, w);
             }
             {
                 std::lock_guard<std::mutex> lock(g_mu);
