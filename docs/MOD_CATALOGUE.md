@@ -70,3 +70,5 @@ python3 tools/i18n.py check
 ## In the report
 
 Say what was tried, on which system and build, what was not tried, and what a player would still have to do by hand.
+
+An installed catalogue mod shows the entry's badge in the launcher until the game has run with it; then the game's own result.

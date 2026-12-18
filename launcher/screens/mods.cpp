@@ -387,9 +387,32 @@ namespace screens
             return out;
         }
 
+        // A catalogue mod the game has not reported on yet (not tried): what the catalogue says of it ("" = nothing).
+        std::string catalogueBadge(const Json &m)
+        {
+            if (gtasa::modstatus::chipForKey(m["chip"].str()) != gtasa::modstatus::Chip::NotTried)
+                return {};
+            const launcher::modpacks::Recipe *r = launcher::modpacks::recipeById(m["pack_id"].str());
+            const std::string badge = r && r->mod ? launcher::modpacks::recipeBadge(*r) : std::string();
+            return badge == "untested" ? std::string() : badge;
+        }
+
         // the chip "does it work" (src/game/sa_mod_status.h says what each means) and its colour: grey says nothing is known, or nothing is wrong
-        gtasa::modstatus::Chip chipOf(const Json &m) { return gtasa::modstatus::chipForKey(m["chip"].str()); }
-        std::string modChipText(const Json &m) { return tr(gtasa::modstatus::chipText(chipOf(m))); }
+        gtasa::modstatus::Chip chipOf(const Json &m)
+        {
+            using gtasa::modstatus::Chip;
+            const std::string badge = catalogueBadge(m);
+            if (!badge.empty())
+                return badge == "works" ? Chip::Works : badge == "not_yet" ? Chip::NotSupported : Chip::Partly;
+            return gtasa::modstatus::chipForKey(m["chip"].str());
+        }
+        std::string modChipText(const Json &m)
+        {
+            const std::string badge = catalogueBadge(m); // in the catalogue card's own words
+            if (!badge.empty())
+                return badge == "works" ? tr("Works") : badge == "not_yet" ? tr("Does not work") : tr("Works in part");
+            return tr(gtasa::modstatus::chipText(chipOf(m)));
+        }
         Color chipColor(const Json &m)
         {
             using gtasa::modstatus::Chip;
@@ -404,6 +427,8 @@ namespace screens
         }
         std::string chipReason(const Json &m)
         {
+            if (!catalogueBadge(m).empty())
+                return tr("From the mod catalogue. The game has not run with it yet.");
             const char *why = gtasa::modstatus::reasonText(m["why"].str());
             return *why ? trf(why, {std::to_string(int(m["why_n"].num())), m["why_name"].str()}) : std::string();
         }
