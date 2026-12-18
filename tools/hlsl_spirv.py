@@ -134,7 +134,7 @@ def vulkan_args(target_env, defines):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--glslang", default="glslangValidator")
-    ap.add_argument("--target-env", default="vulkan1.3", help="vulkan1.1 for the launcher (older drivers)")
+    ap.add_argument("--target-env", default="vulkan1.1", help="the oldest Vulkan the game and the launcher draw with")
     ap.add_argument("--stage", required=True, choices=("vert", "frag"))
     ap.add_argument("--entry", required=True)
     ap.add_argument("--name", required=True)
