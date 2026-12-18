@@ -11,8 +11,8 @@ Vulkan 1.3 GPU has not been tried.
 
 ## Requirements
 
-- A GPU and driver with **Vulkan 1.3**. NVIDIA's 470 branch (Kepler) stops at 1.2: the launcher works there, but the
-  game can only draw with a software Vulkan driver (lavapipe), very slowly.
+- A GPU and driver with **Vulkan 1.3**. Below it (1.1 or 1.2, as NVIDIA's 470 branch for Kepler) the game draws through an
+  older, experimental path.
 - Your own disc image ([DISC.md](DISC.md)).
 
 ```sh

@@ -53,7 +53,7 @@ IS_MACOS = sys.platform == "darwin"
 class Shader:
     """One compiled entry point: what an sa_shader() line says."""
 
-    def __init__(self, source, entry, profile, name, header, defines, spirv_env="vulkan1.1", spirv_name=None,
+    def __init__(self, source, entry, profile, name, header, defines, spirv_env="vulkan1.3", spirv_name=None,
                  msl_name=None, group="render"):
         self.source, self.entry, self.profile, self.name, self.header = source, entry, profile, name, header
         self.defines = list(defines)
@@ -62,6 +62,10 @@ class Shader:
         self.spirv_name = spirv_name or name + "_spv"
         self.msl_name = msl_name or name + "_msl"
         self.group = group
+
+    def spirv_envs(self):
+        """The Vulkan versions it is compiled for: the game's shaders also for the path below 1.3 (legacy_vk.h)."""
+        return (self.spirv_env, hlsl_spirv.LEGACY_ENV) if self.group == "render" else (self.spirv_env,)
 
     def header_for(self, backend):
         """The header's file name as the build writes it (the launcher's carry the backend in the name)."""
@@ -164,13 +168,13 @@ def msl_checker(cache_dir):
 # ---- one shader ---------------------------------------------------------------------------------------------------
 
 def compile_one(shader, backend, progs, workdir):
-    """(header lines' text, raw artefact bytes) for one backend. Raises hlsl_spirv.ShaderError."""
+    """(header lines' text, raw artefact bytes; SPIR-V: one per spirv_envs()) for one backend. Raises hlsl_spirv.ShaderError."""
     if backend == "spirv":
-        words = hlsl_spirv.compile_spirv(progs["glslang"], shader.stage, shader.entry, shader.source, workdir,
-                                         hlsl_spirv.vulkan_args(shader.spirv_env, shader.defines))
+        made = [hlsl_spirv.compile_spirv(progs["glslang"], shader.stage, shader.entry, shader.source, workdir,
+                                         hlsl_spirv.vulkan_args(env, shader.defines)) for env in shader.spirv_envs()]
         path = os.path.join(workdir, "h")
-        hlsl_spirv.write_header(path, shader.spirv_name, words, shader.source)
-        raw = struct.pack("<%dI" % len(words), *words)
+        hlsl_spirv.write_header(path, shader.spirv_name, made[0], shader.source, made[1] if len(made) > 1 else None)
+        raw = [struct.pack("<%dI" % len(words), *words) for words in made]
     elif backend == "msl":
         msl = hlsl_msl.compile_msl(progs["glslang"], progs["spirv_cross"], shader.stage, shader.entry, shader.defines,
                                    shader.source, workdir)
@@ -200,11 +204,14 @@ def validate(shader, backend, raw, progs, msl_check, workdir):
         if not progs.get("spirv_val"):
             return "unchecked"
         path = os.path.join(workdir, "v.spv")
-        with open(path, "wb") as f:
-            f.write(raw)
-        r = subprocess.run([progs["spirv_val"], "--target-env", shader.spirv_env, path], capture_output=True, text=True, errors="replace")
-        os.remove(path)
-        return None if r.returncode == 0 else "spirv-val: " + (r.stdout + r.stderr).strip()
+        for env, module in zip(shader.spirv_envs(), raw):
+            with open(path, "wb") as f:
+                f.write(module)
+            r = subprocess.run([progs["spirv_val"], "--target-env", env, path], capture_output=True, text=True, errors="replace")
+            os.remove(path)
+            if r.returncode != 0:
+                return "spirv-val (%s): %s" % (env, (r.stdout + r.stderr).strip())
+        return None
     if backend == "msl":
         if not msl_check:
             return "unchecked"
@@ -281,7 +288,8 @@ def compare_headers(shaders, results, build_dir):
         if not os.path.isfile(theirs):
             continue
         with open(theirs, "rb") as f:
-            if f.read() == header:
+            made = f.read()
+            if made == header or (b == "spirv" and header.startswith(made)):  # an Android build has no second array
                 same += 1
             else:
                 diffs.append("differs: %s/%s" % (b, s.header))

@@ -46,6 +46,7 @@
 #endif
 
 #include "rhi/vulkan/legacy_vk.h"
+#include "rhi/vulkan/shader_pair.h"
 
 #include <algorithm>
 #include <array>
@@ -624,14 +625,32 @@ namespace rhi
 #endif
         }
 
-        // Whether the Vulkan in use offers 1.3, for the checks before the instance: the loader's version, or that of a
+        // the oldest device the backend draws with. [android] the app asks for 1.3 (manifest, DeviceCheck)
+#if defined(__ANDROID__)
+        constexpr uint32_t kMinApi = VK_API_VERSION_1_3;
+#else
+        constexpr uint32_t kMinApi = VK_API_VERSION_1_1;
+#endif
+
+        // SA_VK_LEGACY=1: the path below 1.3 on any card (tests). [android] never: a device without 1.3 is refused
+        bool legacyAsked()
+        {
+#if defined(__ANDROID__)
+            return false;
+#else
+            static const bool on = sa_env::nonZero("SA_VK_LEGACY");
+            return on;
+#endif
+        }
+
+        // Whether the Vulkan in use offers kMinApi, for the checks before the instance: the loader's version, or that of a
         // custom GPU driver. [android] The driver (gpu_driver.h, libadrenotools) is reached through this phone's loader,
         // which may be older -- Android 11's is 1.1 -- and still accepts a 1.3 instance and hands the core commands it
         // does not know to the driver. The loader's own version then says nothing about what the game gets, so the
         // driver's version decides: orderGpus keeps only the cards that offer 1.3.
-        bool vulkanIs13()
+        bool vulkanNewEnough()
         {
-            if (volkGetInstanceVersion() >= VK_API_VERSION_1_3)
+            if (volkGetInstanceVersion() >= kMinApi)
                 return true;
 #if defined(__ANDROID__)
             return sa_android::customDriverActive();
@@ -668,15 +687,8 @@ namespace rhi
         }
 
         // The cards as rhi::listGpus lists them: discrete first, then integrated, virtual, others (enumeration order
-        // within a kind), software renderers (llvmpipe) and cards older than Vulkan 1.3 left out. `index`: each one's
+        // within a kind), software renderers (llvmpipe) and cards older than kMinApi left out. `index`: each one's
         // place in vkEnumeratePhysicalDevices. pickDevice numbers its cards the same way, so the ids agree.
-        // the oldest device the backend draws with. [android] the app asks for 1.3 (manifest, DeviceCheck)
-#if defined(__ANDROID__)
-        constexpr uint32_t kMinApi = VK_API_VERSION_1_3;
-#else
-        constexpr uint32_t kMinApi = VK_API_VERSION_1_1;
-#endif
-
         std::vector<Gpu> orderGpus(const std::vector<VkPhysicalDevice> &devices, std::vector<uint32_t> &index)
         {
             auto kind = [](VkPhysicalDeviceType t) {
@@ -734,7 +746,7 @@ namespace rhi
                     error = "no Vulkan loader (libvulkan.so.1 / vulkan-1.dll): install the GPU's Vulkan driver";
                     return false;
                 }
-                if (volkGetInstanceVersion() < kMinApi)
+                if (!vulkanNewEnough())
                 {
                     const uint32_t v = volkGetInstanceVersion();
                     error = "the system's Vulkan is " + std::to_string(VK_API_VERSION_MAJOR(v)) + "." +
@@ -1836,7 +1848,7 @@ namespace rhi
                 app.pApplicationName = "San Andreas";
                 app.pEngineName = "gta-stories-recomp";
                 // SA_VK_LEGACY=1: a 1.1 application, so the validation layer flags anything newer
-                app.apiVersion = sa_env::nonZero("SA_VK_LEGACY") ? VK_API_VERSION_1_1 : VK_API_VERSION_1_3;
+                app.apiVersion = legacyAsked() ? VK_API_VERSION_1_1 : VK_API_VERSION_1_3;
                 VkInstanceCreateInfo ci{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
                 ci.pApplicationInfo = &app;
                 ci.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
@@ -2015,6 +2027,14 @@ namespace rhi
                     missing = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
                     return false;
                 }
+#if defined(__ANDROID__)
+                // [android] no path below 1.3: refused here with the names, as the launcher's device check does
+                if (const std::string lacking = lacksFor13(device, props); !lacking.empty())
+                {
+                    missing = "the feature(s) " + lacking;
+                    return false;
+                }
+#endif
                 // depthClamp: optional ([android] some Mali drivers): clipped instead of clamped without it; dualSrcBlend:
                 // optional ([android] Arm Mali has none): the GS renderer blends single-source (gs_hw.cpp toSingleSource);
                 // shaderClipDistance: optional ([sa] Arm Mali has none): the pixel shader clips (gs_draw.hlsl)
@@ -2038,16 +2058,23 @@ namespace rhi
                 return false;
             }
 
-            // everything the 1.3 path records
-            static bool modern(VkPhysicalDevice device, const VkPhysicalDeviceProperties &props)
+            // what the 1.3 path needs and the device does not have ("" = nothing): its calls, and its shaders' discard
+            static std::string lacksFor13(VkPhysicalDevice device, const VkPhysicalDeviceProperties &props)
             {
                 if (props.apiVersion < VK_API_VERSION_1_3)
-                    return false;
+                    return "Vulkan 1.3";
                 VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
                 VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
                 f2.pNext = &f13;
                 vkGetPhysicalDeviceFeatures2(device, &f2);
-                return f13.dynamicRendering && f13.synchronization2;
+                std::string lacking;
+                const std::pair<bool, const char *> needed[] = {{f13.dynamicRendering != VK_FALSE, "dynamicRendering"},
+                                                                {f13.synchronization2 != VK_FALSE, "synchronization2"},
+                                                                {f13.shaderDemoteToHelperInvocation != VK_FALSE, "shaderDemoteToHelperInvocation"}};
+                for (const auto &[have, name] : needed)
+                    if (!have)
+                        lacking += (lacking.empty() ? "" : ", ") + std::string(name);
+                return lacking;
             }
 
             bool createDevice(std::string &error)
@@ -2062,14 +2089,12 @@ namespace rhi
                 qi.pQueuePriorities = &priority;
                 VkPhysicalDeviceProperties made{};
                 vkGetPhysicalDeviceProperties(m_core->physical, &made);
-                m_legacy = !modern(m_core->physical, made);
-#if !defined(__ANDROID__)
-                m_legacy = m_legacy || sa_env::nonZero("SA_VK_LEGACY");
-#endif
+                const std::string lacks = lacksFor13(m_core->physical, made);
+                m_legacy = legacyAsked() || !lacks.empty();
                 if (m_legacy)
-                    std::fprintf(stderr, "[rhi] Vulkan %u.%u: render passes in place of dynamic rendering%s\n",
+                    std::fprintf(stderr, "[rhi] Vulkan %u.%u: render passes in place of dynamic rendering (%s)\n",
                                  VK_API_VERSION_MAJOR(made.apiVersion), VK_API_VERSION_MINOR(made.apiVersion),
-                                 modern(m_core->physical, made) ? " (SA_VK_LEGACY)" : "");
+                                 lacks.empty() ? "SA_VK_LEGACY" : ("without " + lacks).c_str());
                 VkPhysicalDeviceVulkan12Features have12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
                 VkPhysicalDeviceFeatures2 have{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
                 have.pNext = m_legacy ? nullptr : &have12;
@@ -2080,6 +2105,7 @@ namespace rhi
                 f13.pNext = &f12;
                 f13.dynamicRendering = VK_TRUE;
                 f13.synchronization2 = VK_TRUE;
+                f13.shaderDemoteToHelperInvocation = VK_TRUE;
                 VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
                 f2.pNext = m_legacy ? nullptr : &f13;
                 // [sa] the optional ones only when present (Arm Mali lacks the first two). SA_VK_<name>=0 acts as if the GPU
@@ -2289,7 +2315,7 @@ namespace rhi
                 in.enabledInstanceExtensions = m_enabledInstanceExtensions;
                 for (const char *e : deviceExtensions)
                     in.enabledDeviceExtensions.push_back(e);
-                in.apiVersion = sa_env::nonZero("SA_VK_LEGACY") ? VK_API_VERSION_1_1 : 0;
+                in.apiVersion = legacyAsked() ? VK_API_VERSION_1_1 : 0;
                 in.choices = {{"push_descriptors", m_pushDescriptors}, {"depth_clamp", m_depthClamp}, {"dual_source_blend", m_dualSrcBlend},
                               {"clip_distance", m_clipDistance},
                               {"anisotropy", m_anisotropy}, {"calibrated_timestamps", m_calibration}, {"offscreen_no_swapchain", m_offscreen}};
@@ -2781,10 +2807,7 @@ namespace rhi
                 if (!m_recording)
                     return;
                 if (m_rendering)
-                {
-                    vkCmdEndRendering(m_cmd);
-                    m_rendering = false;
-                }
+                    endRendering();
                 for (; m_markerDepth > 0; --m_markerDepth) // debug labels end with their command buffer; GPU timer spans go on
                     vkCmdEndDebugUtilsLabelEXT(m_cmd);
                 drainStaged();
@@ -2895,13 +2918,18 @@ namespace rhi
             {
                 if (!m_rendering)
                     return;
+                endRendering();
+                if (suspend)
+                    ++m_stats.suspends;
+            }
+
+            void endRendering()
+            {
                 if (m_legacy)
                     vkCmdEndRenderPass(m_cmd);
                 else
                     vkCmdEndRendering(m_cmd);
                 m_rendering = false;
-                if (suspend)
-                    ++m_stats.suspends;
             }
 
             void startRendering()
@@ -3109,6 +3137,8 @@ namespace rhi
                     m_buffersDirty = true;
 
                 startRendering();
+                if (!m_rendering) // the render pass or framebuffer could not be made (below 1.3 only)
+                    return false;
                 const VkFormat colorFormat = m_passToBackbuffer ? m_swapFormat : m_passColor ? m_passColor->format : VK_FORMAT_UNDEFINED;
                 const VkFormat depthFormat = m_passDepth ? m_passDepth->format : VK_FORMAT_UNDEFINED;
                 const VkSampleCountFlagBits samples = m_passColor ? m_passColor->samples : m_passDepth ? m_passDepth->samples : VK_SAMPLE_COUNT_1_BIT;
@@ -3298,8 +3328,11 @@ namespace rhi
                 return true;
             }
 
-            VkShaderModule shaderModule(const ShaderCode &code, const std::string &pipeline, const char *stage)
+            VkShaderModule shaderModule(ShaderCode code, const std::string &pipeline, const char *stage)
             {
+                if (m_legacy) // the same shader as SPIR-V for Vulkan 1.1 (shader_pair.h)
+                    if (const auto old = legacy::shaderPairs().find(code.data); old != legacy::shaderPairs().end())
+                        code = {old->second.first, old->second.second};
                 if (!code.data || code.size < 20 || code.size % 4)
                 {
                     noteGpuEvent("shader", "pipeline '" + pipeline + "': the " + stage + " shader is not SPIR-V (" +
@@ -4205,7 +4238,7 @@ namespace rhi
     std::vector<Gpu> listVulkanGpus()
     {
         // an instance of its own, only to list the cards (before the settings load, so before the device exists)
-        if (loadVulkan() != VK_SUCCESS || volkGetInstanceVersion() < kMinApi)
+        if (loadVulkan() != VK_SUCCESS || !vulkanNewEnough())
             return {};
         VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
         app.pApplicationName = "San Andreas";

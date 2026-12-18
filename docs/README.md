@@ -16,6 +16,8 @@
 | [SIDELOAD.md](SIDELOAD.md) | getting the game onto an Android phone (APK + game pack) or an iPhone / iPad (build it yourself with Xcode), step by step |
 | [IOS.md](IOS.md) | the iPad / iPhone personal build: tools/ios.py, signing with your Apple ID, the disc, controls, where data lives |
 | [RELEASING.md](RELEASING.md) | for maintainers: version bump, packaging for each platform, signing, the checks to run, what a person must verify on a clean machine |
+| [AI_CONTRIBUTING.md](AI_CONTRIBUTING.md) | sending a change made with an AI coding agent: a prompt to start from, what to run, what is not accepted |
+| [TASKS.md](TASKS.md) | small open tasks for contributors, and how to prove each one is done |
 | [PLATFORM_RULES.md](PLATFORM_RULES.md) | where code lives so every platform gets a feature the same day, and the checks that keep it so |
 | [HELPERS.md](HELPERS.md) | generated: where shared helpers live, and the helpers that are still copied around |
 | [SAVES.md](SAVES.md) | quick saves, autosaves, trying a failed mission again; importing and exporting PS2 saves on every platform |

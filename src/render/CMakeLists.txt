@@ -55,6 +55,10 @@ function(sa_shader source entry profile name header)
     endif()
     if(SA_RHI_VULKAN)
         set(out "${SA_SHADER_OUT}/spirv/${header}")
+        set(legacy --legacy) # also for the path below Vulkan 1.3 (rhi/vulkan/shader_pair.h)
+        if(ANDROID) # no such path there: the headers hold what they always did
+            set(legacy "")
+        endif()
         string(SUBSTRING "${profile}" 0 2 kind)
         if(kind STREQUAL "vs")
             set(stage vert)
@@ -68,7 +72,7 @@ function(sa_shader source entry profile name header)
         add_custom_command(
             OUTPUT "${out}"
             COMMAND "${Python3_EXECUTABLE}" -I -X utf8 "${CMAKE_SOURCE_DIR}/tools/hlsl_spirv.py" --glslang "${SA_GLSLANG}"
-                    --stage ${stage} --entry ${entry} --name ${name}_spv --out "${out}" ${defines} "${src}"
+                    --stage ${stage} --entry ${entry} --name ${name}_spv ${legacy} --out "${out}" ${defines} "${src}"
             DEPENDS "${src}" "${CMAKE_SOURCE_DIR}/tools/hlsl_spirv.py"
             COMMENT "glslang ${source} ${entry}"
             VERBATIM)

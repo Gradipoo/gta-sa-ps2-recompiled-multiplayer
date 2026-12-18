@@ -155,7 +155,7 @@
                 VkDependencyInfo di{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
                 di.imageMemoryBarrierCount = 1;
                 di.pImageMemoryBarriers = &b;
-                vkCmdPipelineBarrier2(cmd, &di);
+                pipelineBarrier(cmd, di);
             }
 
             VkSurfaceKHR makeSecondSurface(void *nativeWindow, std::string &why)

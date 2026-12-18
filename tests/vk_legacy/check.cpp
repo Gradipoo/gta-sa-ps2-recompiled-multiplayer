@@ -1,5 +1,5 @@
 // The Vulkan 1.1 path (src/rhi/vulkan/legacy_vk.h) against the default one: the same draws through both must give the
-// same pixels. Run by tools/vk_legacy_check.py, which compares the hashes of two runs (SA_VK_LEGACY unset and 1).
+// same pixels (the same shaders too, compiled for Vulkan 1.3 and for 1.1: shader_pair.h). Run by tools/vk_legacy_check.py, which compares the hashes of two runs (SA_VK_LEGACY unset and 1).
 // Exits 77 without a Vulkan device.
 #include <volk.h>
 #include "rhi/rhi.h"

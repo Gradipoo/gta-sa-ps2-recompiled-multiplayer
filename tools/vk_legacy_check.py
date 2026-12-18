@@ -61,7 +61,7 @@ def main():
                 print(out)
                 failed = True
         if len(hashes) == 2:
-            same = hashes[0] == hashes[1]
+            same = bool(hashes[0]) and hashes[0] == hashes[1]
             print("%s same pixels on both paths" % ("ok  " if same else "FAIL"))
             failed = failed or not same
     return 1 if failed else 0

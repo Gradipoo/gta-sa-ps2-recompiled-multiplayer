@@ -6,7 +6,7 @@ backend the build has:
 | Backend | Output | Compiler | Script |
 |---|---|---|---|
 | D3D11 (Windows) | DXBC (shader model 5.0; the launcher 4.0) | `D3DCompile` in Windows' own `d3dcompiler_47.dll` (what fxc runs; no Windows SDK) | `tools/hlsl_dxbc.py` |
-| Vulkan (Linux, Android, opt-in on Windows) | SPIR-V (Vulkan 1.1) | glslang's HLSL front end | `tools/hlsl_spirv.py` |
+| Vulkan (Linux, Android, opt-in on Windows) | SPIR-V (Vulkan 1.3, and the same shader for 1.1 as a second array for drivers below 1.3, not on Android; the launcher 1.1) | glslang's HLSL front end | `tools/hlsl_spirv.py` |
 | Metal (macOS, iOS) | MSL text (Metal 3.0), compiled by the OS when the renderer starts | glslang, then SPIRV-Cross | `tools/hlsl_msl.py` |
 
 Each script writes a C++ header holding one array (`<name>` for DXBC, `<name>_spv`, `<name>_msl`); the backend passes

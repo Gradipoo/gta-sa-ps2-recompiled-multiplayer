@@ -23,7 +23,7 @@ Test what you changed, then stop: the smallest test first, a game run only when 
 1. **The gates** (about a minute, no game, no disc needed). One run, every gate in parallel, one line each:
 
    ```sh
-   sh tools/hooks/pre-merge-gates.sh              # duplicates, platform rules, docs, i18n, unit tests, old Python, env switches, shaders
+   sh tools/hooks/pre-merge-gates.sh              # duplicates, platform rules, docs, i18n, old Python, env switches, shaders
    sh tools/hooks/pre-merge-gates.sh --list       # the gate names and commands
    SA_GATES_ONLY="i18n docs" sh tools/hooks/pre-merge-gates.sh
    python3 tools/install_hooks.py .               # optional: run the gates before every commit
@@ -48,7 +48,11 @@ Say in your pull request which of these you ran and what you skipped.
 
 **A game of your own for multiplayer** needs no build and no git: [Make a multiplayer mode](docs/MULTIPLAYER_MODES.md).
 
-[Multiplayer](docs/MULTIPLAYER.md) has a small working start and a list of open tasks, from small to very large.
+The [task list](docs/TASKS.md) has small open jobs, many of them without a disc. [Multiplayer](docs/MULTIPLAYER.md#open-tasks) has its own
+list, up to very large ones; ask before you start one of those.
+
+Working with an AI coding agent? Read [Contributing with an AI coding agent](docs/AI_CONTRIBUTING.md) first. It has a prompt to start from and what is
+not accepted.
 
 ## Pull requests
 

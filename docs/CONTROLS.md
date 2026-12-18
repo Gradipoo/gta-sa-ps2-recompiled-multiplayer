@@ -128,7 +128,10 @@ breathing in and out by a few centimetres at a varying frame rate (`SA_CAM_COLAI
 before). Mouse counts are smoothed over about one frame: the counts of a frame go into a queue the camera takes from
 smoothly, so a slow pan at a high frame rate does not step by whole counts (0.143 degrees) with empty frames between; it
 adds about 5 ms of delay (`SA_MOUSE_SMOOTH=0` / control command `mouse smooth off`: raw counts; `SA_MOUSE_SMOOTH_MS` /
-`mouse smooth <ms>`: a fixed time constant; touch drags are never smoothed). The
+`mouse smooth <ms>`: a fixed time constant; touch drags are never smoothed). Starting to aim (on foot or the drive-by) keeps
+the mouse's view from the very first frame: the game starts a new aim camera at CJ's (or the vehicle's) heading, and with the
+view to the side, while walking one way and looking another, that one frame flashed a picture from behind him
+(`SA_AIM_START_HOLD=0` / control command `aimstart 0`: as before). The
 other vehicle views (bonnet, bumper, turret) still drive the right stick. `SA_VEHICLE_MOUSE=0`: always the stick in
 vehicles; `SA_VEHICLE_PITCH=0`: yaw only, as before. Settings: `controls.mouse_sens` (1-20, env `SA_MOUSE_SENS`, default 5 =
 0.0025 rad per mouse count; where the stick is used, it tilts fully at 40 / sens counts per frame),

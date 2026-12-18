@@ -70,12 +70,18 @@ allow-list of system properties is read; the text is scrubbed too). It holds:
 When the graphics cannot start or the device is lost the game shows the reason and writes `last_failure.txt` and `device.json`
 in the logs folder; the launcher offers the report (Settings > Device).
 
+## Vulkan below 1.3 (computers)
+
+A card without Vulkan 1.3 is drawn with through render passes and the Vulkan 1.0 barriers (`src/rhi/vulkan/legacy_vk.h`); the log says
+`[rhi] Vulkan 1.2: render passes in place of dynamic rendering`. `SA_VK_LEGACY=1` takes that path on any card, to compare: the same
+draws must give the same picture (`tools/vk_legacy_check.py`). Not on Android, which needs 1.3.
+
 ## Android: more
 
 - The log as it happens: `python3 tools/android.py log` (needs USB debugging), or the files `files/logs/game.log`,
   `last_failure.txt` and `device.json` of the app.
 - Environment switches without a computer: a `files/env.txt` in the app's folder (one `NAME=value` a line), for example
-  `SA_GPU_DRIVER_OFF=1` (the system GPU driver whatever is chosen), `SA_VK_PUSH_DESCRIPTOR=0` (the descriptor-set path), `SA_VK_PUSH_ALL=1` (every push writes every binding, as always done with Intel's Windows driver), `SA_VK_LEGACY=1` (the Vulkan 1.1 path on any GPU),
+  `SA_GPU_DRIVER_OFF=1` (the system GPU driver whatever is chosen), `SA_VK_PUSH_DESCRIPTOR=0` (the descriptor-set path), `SA_VK_PUSH_ALL=1` (every push writes every binding, as always done with Intel's Windows driver),
   `SA_PIPE_LOG=1` (log every pipeline made).
 - A custom GPU driver that breaks the game is dropped by the launcher by itself and marked "failed last time"; see
   `docs/ANDROID.md` "Custom GPU driver".

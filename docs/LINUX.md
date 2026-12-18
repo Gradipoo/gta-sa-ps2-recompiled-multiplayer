@@ -14,7 +14,8 @@ It builds for x86-64 and for 64-bit ARM (ARMv8.0 and newer). ARM has the same au
   Python 3, glslang and the SDL3 build dependencies of your distribution.
 - Your distribution's `wayland-protocols` package, 1.32 or newer (Debian 12 and Ubuntu 22.04 have an older one: use
   the AppImage there).
-- A Vulkan 1.3 driver, and your own disc image ([DISC.md](DISC.md)).
+- A Vulkan 1.3 driver, and your own disc image ([DISC.md](DISC.md)). A graphics card whose driver stops at Vulkan 1.1 or 1.2 (NVIDIA's
+  470 branch, for example) is drawn with through an older path: experimental, without DLSS, not tested on such a card by us.
 
 `python3 tools/build.py --check-deps` lists what is missing and prints the install command for your distribution. When
 the distribution's clang is too old it says to add LLVM's own repository (apt.llvm.org) first.

@@ -798,7 +798,24 @@ namespace gtasa::controls
             g_origCol(rdram, ctx, runtime);
         }
 
-        void rotateView(uint32_t cam, float alpha, float beta, float part = 1.0f)
+        // Up square to Front with no roll (STEADYCAM; AIMSTART's whole turn: the aim camera has none, and a turn made of steps
+        // would leave one)
+        void levelUp(uint32_t cam)
+        {
+            float f[3];
+            for (int i = 0; i < 3; ++i)
+                if (!rdf(cam + kCamFront + 4 * i, f[i]))
+                    return;
+            const float up[3] = {-f[0] * f[2], -f[1] * f[2], 1.0f - f[2] * f[2]};
+            const float l = std::sqrt(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
+            if (l > 0.2f)
+                for (int i = 0; i < 3; ++i)
+                    wrf(cam + kCamUp + 4 * i, up[i] / l);
+        }
+        // turn: kTurnSmall leaves a view more than ~37 degrees off as the game made it; kTurnWhole turns any view (the first update
+        // of an aim camera, AIMSTART), one more than ~78 degrees off in four steps (the turn below divides by 1 + cos)
+        enum Turn { kTurnSmall, kTurnWhole, kTurnStep };
+        void rotateView(uint32_t cam, float alpha, float beta, float part = 1.0f, Turn turn = kTurnSmall)
         {
             float f[3], up[3], s[3], s2[3], t[3];
             for (int i = 0; i < 3; ++i)
@@ -825,7 +842,19 @@ namespace gtasa::controls
             // rotation taking f onto w (Rodrigues): axis k = f x w, cos c = f . w
             const float k[3] = {f[1] * w[2] - f[2] * w[1], f[2] * w[0] - f[0] * w[2], f[0] * w[1] - f[1] * w[0]};
             const float c = f[0] * w[0] + f[1] * w[1] + f[2] * w[2];
-            if (c < 0.8f) // more than ~37 degrees apart: not a small correction (a cut the hook did not see); leave the game's view
+            if (c < 0.8f && turn == kTurnSmall) // more than ~37 degrees apart: not a small correction (a cut the hook did not see); leave the game's view
+                return;
+            if (c < 0.2f && turn == kTurnWhole && part >= 1.0f)
+            {
+                // the angles of the game's view, then a quarter of the way each time (at most 45 degrees of heading)
+                const float ca = wrapPi(std::atan2(f[1], f[0]) - 3.14159265f), cb = std::asin(std::clamp(f[2], -1.0f, 1.0f));
+                const float da = wrapPi(alpha - ca), db = beta - cb;
+                for (int i = 1; i <= 4; ++i)
+                    rotateView(cam, wrapPi(ca + da * 0.25f * static_cast<float>(i)), cb + db * 0.25f * static_cast<float>(i), 1.0f, kTurnStep);
+                levelUp(cam); // the steps' turns about tilted axes added up to a roll (7.5 degrees measured for 87 degrees of heading)
+                return;
+            }
+            if (1.0f + c < 1e-3f) // straight opposite: no axis (kTurnStep only; its steps are far smaller)
                 return;
             auto rot = [&](float *v) {
                 // v' = v c + (k x v) + k (k . v) / (1 + c)
@@ -854,6 +883,8 @@ namespace gtasa::controls
                 if (sameSrc)
                     wrf(cam + kCamSource2 + 4 * i, t[i] + d[i]);
             }
+            if (turn == kTurnWhole && c < 0.8f) // one big turn about a tilted axis rolls the view too
+                levelUp(cam);
         }
         std::atomic<int> g_exactCount{0};
         // when the mouse lets go of the camera (vehicle: SA_CAR_RECENTER_MS after the last move), the game's own view takes
@@ -937,15 +968,7 @@ namespace gtasa::controls
         // [sa] STEADYCAM: Up level (no roll), FOV no wider than the on-foot one (the vehicle camera widens it with speed)
         void steadyView(uint32_t cam)
         {
-            float f[3];
-            for (int i = 0; i < 3; ++i)
-                if (!rdf(cam + kCamFront + 4 * i, f[i]))
-                    return;
-            const float up[3] = {-f[0] * f[2], -f[1] * f[2], 1.0f - f[2] * f[2]};
-            const float l = std::sqrt(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
-            if (l > 0.2f)
-                for (int i = 0; i < 3; ++i)
-                    wrf(cam + kCamUp + 4 * i, up[i] / l);
+            levelUp(cam);
             float fov = 0.0f;
             if (rdf(cam + kCamFov, fov) && fov > 70.0f)
                 wrf(cam + kCamFov, 70.0f);
@@ -961,6 +984,32 @@ namespace gtasa::controls
         {
             static const bool on = sa_env::defaultOn("SA_AIM_RELEASE_HOLD");
             return on;
+        }
+
+        // [sa] AIMSTART (GitHub #45): the way in. The first update of a new aim camera (53 on foot, 55 the drive-by: the reset byte
+        // cam +0x0A set) starts it at CJ's / the vehicle's heading (CCam::Process_AimWeapon 0x205280..0x2053C8: alpha = ped +0x598
+        // - pi/2, beta from a table), whatever the mouse view was. camHook writes the mouse's angles before the update and turns the
+        // result onto them after it, but rotateView left a view more than ~37 degrees off as the game made it (a cut it did not
+        // see), so with the view to the side of CJ (walking or running one way, looking another) that one frame was drawn from
+        // behind him, and the next one from the mouse's view again: a flash of a wrong picture. Now that first update is turned
+        // whole onto the mouse's view. SA_AIM_START_HOLD=0 / `aimstart 0`: the old flash.
+        std::atomic<bool> g_aimStartHold{sa_env::defaultOn("SA_AIM_START_HOLD")};
+        std::atomic<int> g_aimStartTurned{0}; // first aim-camera updates turned more than ~37 degrees (`aimstart`)
+        std::atomic<int> g_aimStartLast{0};   // the last one's angle, degrees (`aimstart`)
+        bool aimCameraMode(int16_t m) { return m == 53 || m == kModeAimFromCar; }
+        // the angle (degrees) between the camera's Front and the view (alpha, beta), -1 when Front cannot be read
+        float viewOffDegrees(uint32_t cam, float alpha, float beta)
+        {
+            float f[3];
+            for (int i = 0; i < 3; ++i)
+                if (!rdf(cam + kCamFront + 4 * i, f[i]))
+                    return -1.0f;
+            const float fl = std::sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+            if (fl < 1e-4f)
+                return -1.0f;
+            const float w[3] = {-std::cos(alpha) * std::cos(beta), -std::sin(alpha) * std::cos(beta), std::sin(beta)};
+            const float c = (f[0] * w[0] + f[1] * w[1] + f[2] * w[2]) / fl;
+            return std::acos(std::clamp(c, -1.0f, 1.0f)) * 57.2957795f;
         }
 
         // The free aim out of a vehicle is let go: the game glides from the aim's camera to the one behind the vehicle for more than a second,
@@ -1080,6 +1129,14 @@ namespace gtasa::controls
                 std::memcpy(&m, g_ram + cam + kCamMode, 2);
                 aimReleased = m == kModeFollowPed && lastMode == 53;
                 lastMode = m;
+            }
+            // [sa] AIMSTART: this update is a new aim camera's first (the reset byte is set before it; the update clears it)
+            bool aimStart = false;
+            if (isActive && g_aimStartHold.load(std::memory_order_relaxed))
+            {
+                int16_t m = 0;
+                std::memcpy(&m, g_ram + cam + kCamMode, 2);
+                aimStart = aimCameraMode(m) && g_ram[cam + kCamResetStatics] != 0;
             }
             float handT = 0.0f; // > 0: the game's view is still turned this part of the way to where the mouse left it
             if (g_ho.on && !mine && camExactOn() && isActive)
@@ -1294,7 +1351,20 @@ namespace gtasa::controls
                         if (freeB)
                             g_dl.beta = g_dl.wb = wb = vb;
                     }
-                    rotateView(cam, g_dl.wa, wb);
+                    // [sa] AIMSTART: a new aim camera's first update is turned whole (the game started it at CJ's heading)
+                    const bool whole = aimStart && !g_dl.veh && !freeA && !freeB;
+                    if (whole)
+                    {
+                        const float off = viewOffDegrees(cam, g_dl.wa, wb);
+                        if (off > 36.8f)
+                        {
+                            g_aimStartTurned.fetch_add(1, std::memory_order_relaxed);
+                            g_aimStartLast.store(static_cast<int>(std::lround(off)), std::memory_order_relaxed);
+                        }
+                        if (log)
+                            std::fprintf(stderr, "[chook] aim start mode=%d game view %.1f deg off the mouse's: turned whole\n", mode, off);
+                    }
+                    rotateView(cam, g_dl.wa, wb, 1.0f, whole ? kTurnWhole : kTurnSmall);
                     wrf(cam + kCamAlpha, g_dl.wa);
                     wrf(cam + kCamBeta, wb);
                     g_dl.outAlpha = g_dl.wa;
@@ -2403,6 +2473,14 @@ namespace gtasa::controls
                   " heading=" + std::to_string(g_carAimLast.load()) + " now=" + now + " ret=" + (g_carAimReturn.load() ? "1" : "0") +
                   " returned=" + std::to_string(g_carAimReturned.load()) + " retheading=" + std::to_string(g_carAimRetLast.load()) +
                   " mode=" + mode);
+        });
+        // aimstart [0|1] -> ok <0|1> turned=<n> last=<degrees>: a new aim camera's first update turned whole onto the mouse's view
+        // (SA_AIM_START_HOLD, AIMSTART); turned = how many of them were more than ~37 degrees off, last = the last one's angle
+        ps2control::addCommand("aimstart", [](const std::string &args, ps2control::Reply reply) {
+            if (hasArgs(args))
+                g_aimStartHold.store(std::atoi(args.c_str()) != 0);
+            reply(std::string("ok ") + (g_aimStartHold.load() ? "1" : "0") + " turned=" + std::to_string(g_aimStartTurned.load()) +
+                  " last=" + std::to_string(g_aimStartLast.load()));
         });
         // camexact [0|1] -> ok <0|1>:the mouse view turned onto the wanted angles after each camera update (SA_CAM_EXACT)
         ps2control::addCommand("camexact", [](const std::string &args, ps2control::Reply reply) {

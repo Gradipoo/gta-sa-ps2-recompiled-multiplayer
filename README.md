@@ -246,7 +246,8 @@ Thank you to everyone who sent a change that is in the project:
 - [@DeepitMagee](https://github.com/DeepitMagee): building with older macOS SDKs
   ([#26](https://github.com/batinium/gta-sa-ps2-recompiled/pull/26))
 - [@Renkoto](https://github.com/Renkoto): building and playing on FreeBSD
-  ([#27](https://github.com/batinium/gta-sa-ps2-recompiled/pull/27))
+  ([#27](https://github.com/batinium/gta-sa-ps2-recompiled/pull/27)), older graphics cards without Vulkan 1.3
+  ([#29](https://github.com/batinium/gta-sa-ps2-recompiled/pull/29))
 
 Want to help? Start with [Contributing](CONTRIBUTING.md). Looking for a bigger task: [multiplayer](docs/MULTIPLAYER.md) over the network is
 new and experimental, open to mods, and has a list of what is missing.
