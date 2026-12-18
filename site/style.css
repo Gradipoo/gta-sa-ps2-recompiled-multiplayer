@@ -46,9 +46,9 @@ text-shadow:var(--s) var(--s) 0 var(--shade),calc(var(--s)*2) calc(var(--s)*2) 0
 .get:hover{background:var(--bone)}
 .get:focus-visible{outline-color:var(--bone)}
 /* "there is more": a round arrow under the first picture that goes to the text */
-.more{position:absolute;z-index:4;left:50%;bottom:6px;width:44px;height:44px;margin-left:-22px;border-radius:50%;background:rgba(30,8,6,.55);color:var(--bone);display:flex;align-items:center;justify-content:center;text-decoration:none;animation:nudge 2.2s ease-in-out infinite}
-.more svg{width:22px;height:22px}
-.more:hover{background:rgba(30,8,6,.8)}
+.down{position:absolute;z-index:4;left:50%;bottom:6px;width:44px;height:44px;margin-left:-22px;border-radius:50%;background:rgba(30,8,6,.55);color:var(--bone);display:flex;align-items:center;justify-content:center;text-decoration:none;animation:nudge 2.2s ease-in-out infinite}
+.down svg{width:22px;height:22px}
+.down:hover{background:rgba(30,8,6,.8)}
 @keyframes nudge{0%,100%{transform:translateY(0)}50%{transform:translateY(6px)}}
 
 /* Walls */
@@ -69,6 +69,9 @@ h1.paint,h2.paint{margin-bottom:.3em}
 .go{display:inline-block;background:var(--red);color:#fff3d8;font:italic 900 31px/1.05 Sign,Arial,sans-serif;padding:17px 28px 20px;text-decoration:none}
 .teal .go,.red .go{background:var(--yellow);color:var(--night)}
 .go:hover{text-decoration:underline}
+.lnch{font-weight:700}
+.lnch a{display:inline-block;margin:6px 10px 0 4px;background:var(--yellow);color:var(--night);font:italic 900 22px/1 Sign,Arial,sans-serif;padding:8px 16px 9px;text-decoration:none;transform:rotate(-1.5deg);box-shadow:4px 4px 0 #7d1712}
+.lnch a:hover{background:var(--bone)}
 .runs{font:italic 900 40px/1 Sign,Arial,sans-serif;margin-bottom:6px}
 .signs a{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px;padding:13px 0 12px;border-bottom:3px solid var(--night);text-decoration:none}
 .signs b{font:italic 900 33px/1.1 Sign,Arial,sans-serif}
@@ -184,7 +187,7 @@ body{font-size:20px}
 .feats section>ul{grid-template-columns:1fr}
 footer{grid-template-columns:1fr;padding-top:34px;padding-bottom:40px}
 }
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.more{animation:none}}
-@media print{.hero{height:420px;min-height:0}.more{display:none}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.down{animation:none}}
+@media print{.hero{height:420px;min-height:0}.down{display:none}}
 
 .plain{counter-reset:p;margin:20px 0}.plain li{counter-increment:p;position:relative;padding:6px 0 6px 40px}.plain li:before{content:counter(p)/"";position:absolute;left:0;font:italic 900 28px/1.1 Sign,Arial,sans-serif;color:var(--red)}

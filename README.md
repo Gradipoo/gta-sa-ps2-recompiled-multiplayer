@@ -4,7 +4,7 @@
 
 <p align="center"><a href="https://batinium.github.io/gta-sa-ps2-recompiled/"><b>Website</b></a> · <a href="https://batinium.github.io/gta-sa-ps2-recompiled/discord.html"><b>Discord</b></a> · <a href="https://youtu.be/oR_wu3kqYiw"><b>Release video and devlog</b></a></p>
 
-<p align="center"><a href="https://recomplauncher.com/game/gta-sa-ps2-recompiled"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a></p>
+<p align="center"><a href="https://recomplauncher.com/game/gta-sa-ps2-recompiled"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a> &nbsp; <a href="https://quiverlauncher.com/apps/grand-theft-auto-san-andreas-gta-san-andreas-ps2-recompiled"><img alt="Get it on Quiver" src="https://img.shields.io/badge/Get_it_on-Quiver-2b2b2b?style=for-the-badge" height="48"></a></p>
 
 > **Bring your own disc.** You need an image of GTA San Andreas for the PS2, **USA, version 1.03** (`SLUS_209.46`).
 > This project ships no disc image, no game code and no game assets, and does not help you get them.
@@ -57,6 +57,10 @@ The short version; [the list of all features](docs/FEATURES.md) has everything w
 |                    Two player mayhem                      |              Touch controls              |
 
 ## Get playing
+
+**Use a game launcher?** Get it on [RecompLauncher](https://recomplauncher.com/game/gta-sa-ps2-recompiled) or
+[Quiver](https://quiverlauncher.com/apps/grand-theft-auto-san-andreas-gta-san-andreas-ps2-recompiled): pick your disc there and it
+sets everything up. Or do it yourself:
 
 1. Download the file for your system from the [Releases page](https://github.com/batinium/gta-sa-ps2-recompiled/releases/latest)
    and unpack it (on Windows to a short path such as `C:\sa`):
