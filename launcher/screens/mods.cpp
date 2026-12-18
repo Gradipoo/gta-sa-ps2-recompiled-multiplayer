@@ -5,6 +5,7 @@
 #include "shell.h"
 #include "mod_profiles.h"
 #include "mod_packs.h"
+#include "model/mod_packs.h"
 #include "../../src/game/sa_mod_limits.h" // kMaxTotalBytes: what the game installs without asking
 #include "mod_keys.h"
 
@@ -1721,6 +1722,17 @@ namespace screens
             return y + px(theme::minTap() + 4);
         }
 
+        // The tinted box of a message with buttons under it (the three below): draws it, says where the buttons go; its height.
+        float messageBox(float x, float y, float w, const std::string &text, Color tint, float &buttonsAt)
+        {
+            const float textH = ui::paragraphHeight(kFontBody, px(theme::smallText()), w - px(24), text);
+            const float h = px(12) + textH + px(10) + px(theme::tap(38)) + px(12);
+            rect({x, y, w, h}, withAlpha(tint, 0.10f), px(12));
+            ui::paragraph(kFontBody, px(theme::smallText()), {x + px(12), y + px(12), w - px(24), 0}, theme::kText, text);
+            buttonsAt = y + px(12) + textH + px(10);
+            return h;
+        }
+
         // the script question after an install: one new mod with CLEO scripts at a time, until answered. Its height.
         float askScriptBar(App &app, float x, float y, float w)
         {
@@ -1742,11 +1754,8 @@ namespace screens
                 return 0;
             const std::string text = trf("{0} has scripts. Some of them may need to change the game's script variables, and stop without that. Allow it only for a mod you trust.", {title});
             const float bh = px(theme::tap(38));
-            const float textH = ui::paragraphHeight(kFontBody, px(theme::smallText()), w - px(24), text);
-            const float h = px(12) + textH + px(10) + bh + px(12);
-            rect({x, y, w, h}, withAlpha(theme::kAmber, 0.10f), px(12));
-            ui::paragraph(kFontBody, px(theme::smallText()), {x + px(12), y + px(12), w - px(24), 0}, theme::kText, text);
-            const float by = y + px(12) + textH + px(10);
+            float by = 0;
+            const float h = messageBox(x, y, w, text, theme::kAmber, by);
             const std::string yes = tr("Allow script access"), no = tr("Not now");
             const float yw = ui::buttonWidth(yes), nw = ui::buttonWidth(no);
             const bool allow = ui::button(yes + "##ask-script", {x + px(12), by, yw, bh}, ButtonStyle::Primary, 0, !app.busy());
@@ -1758,17 +1767,38 @@ namespace screens
             return h + px(10);
         }
 
+        // After an install from anywhere else than its card: which catalogue mod that was, and what is known to be wrong with it.
+        float recognisedBar(App &app, float x, float y, float w)
+        {
+            namespace mp = launcher::modpacks;
+            const mp::Recipe *r = app.modsBusy() || !app.modsError.empty() || g_page.section == Section::Catalogue ? nullptr : mp::recipeById(app.modsRecognised);
+            if (!r)
+                return 0;
+            const std::string badge = mp::recipeBadge(*r);
+            std::string text = trf("Recognised from the catalogue: {0}.", {r->name}) + " " +
+                               (badge == "works" ? tr("Works") : badge == "works_in_part" ? tr("Works in part") : badge == "not_yet" ? tr("Does not work") : tr("Not tried yet"));
+            for (const std::string &issue : r->knownIssues)
+                text += "\n\xE2\x80\xA2 " + tr(issue);
+            const float bh = px(theme::tap(38));
+            float by = 0;
+            const float h = messageBox(x, y, w, text, theme::kTeal, by);
+            const std::string ok = tr("Close");
+            if (ui::button(ok, {x + px(12), by, ui::buttonWidth(ok), bh}, ButtonStyle::Ghost))
+                app.modsRecognised.clear();
+            return h + px(8);
+        }
+
         // a mod over the size limit: the installer's question and its two answers (yes = the same command with --big); its height
         float askBigBar(App &app, float x, float y, float w)
         {
             if (app.modsAsk.empty() || app.modsBusy())
-                return askScriptBar(app, x, y, w);
+            {
+                const float used = recognisedBar(app, x, y, w);
+                return used + askScriptBar(app, x, y + used, w);
+            }
             const float bh = px(theme::tap(38));
-            const float textH = ui::paragraphHeight(kFontBody, px(theme::smallText()), w - px(24), app.modsAsk);
-            const float h = px(12) + textH + px(10) + bh + px(12);
-            rect({x, y, w, h}, withAlpha(theme::kAmber, 0.10f), px(12));
-            ui::paragraph(kFontBody, px(theme::smallText()), {x + px(12), y + px(12), w - px(24), 0}, theme::kText, app.modsAsk);
-            const float by = y + px(12) + textH + px(10);
+            float by = 0;
+            const float h = messageBox(x, y, w, app.modsAsk, theme::kAmber, by);
             const std::string yes = tr("Install anyway"), no = tr("Not now");
             const float yw = ui::buttonWidth(yes), nw = ui::buttonWidth(no);
             if (ui::button(yes, {x + px(12), by, yw, bh}, ButtonStyle::Primary, 0, !app.busy()))

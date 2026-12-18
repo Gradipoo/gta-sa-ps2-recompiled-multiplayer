@@ -447,6 +447,15 @@ def main():
         other = inner([("Bank_076/sound_001.wav", b"RIFF1"), ("models/a.dff", b"d")])
         cases = {"sndmod.zip": [("Pack/GTA San Andreas/models/a.dff", b"d"), ("Pack/SoundFX.zip", sounds), ("Pack/extra.zip", other)],
                  "sndonly.zip": [("Only/SoundFX.zip", sounds), ("Only/read.txt", b"r")]}
+        make_zip(os.path.join(src, "leave.zip"), {"Mod/a.dff": b"d", "Mod/Bad.TXD": b"t", "Mod/cleo/bad.cs": b"c"})
+        fresh("leave-out", ["install", os.path.join(src, "leave.zip"), "--leave-out", "bad.txd", "--leave-out", "bad.cs"])
+        for side, run in (("python", run_python), ("native", lambda r, a: run_native(exe, r, a))):
+            root = os.path.join(scratch, side + "leave", "mods")
+            os.makedirs(root)
+            run(root, ["install", os.path.join(src, "leave.zip"), "--leave-out", "bad.txd", "--leave-out", "bad.cs"])
+            left = sorted(f.lower() for _, _, fs in os.walk(root) for f in fs)
+            if "a.dff" not in left or "bad.txd" in left or "bad.cs" in left:
+                fail("%s: the files a leave_out step names are still there (%s)" % (side, left))
         for name, entries in cases.items():
             make_zip(os.path.join(src, name), dict(entries))
             fresh("install " + name, ["install", os.path.join(src, name)])

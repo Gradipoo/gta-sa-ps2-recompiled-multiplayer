@@ -294,6 +294,7 @@ namespace launcher
         std::vector<std::string> modsAskArgs;
         std::string modsAskTitle;
         // mods of the last install that bring CLEO scripts: the Mods page asks once whether they may have script access
+        std::string modsRecognised; // the catalogue entry the last install was (model/mod_packs.h), "" none
         std::vector<std::string> modsNewScripts;
         // the same commands without Python (model/mods_native.h): on a phone (no tools to run), or with --native-mods
         

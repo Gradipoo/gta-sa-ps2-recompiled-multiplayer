@@ -5,6 +5,7 @@
 #include "tasks.h"
 #include "util/playtime.h"
 #include "util/env.h"
+#include "util/u8path.h"
 #include "util/str.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "tasks_internal.h"
 
@@ -15,6 +16,7 @@
 #include "phone_hooks.h"
 #include "system.h"
 #include "modlog.h"
+#include "mod_packs.h"
 #include "offline.h"
 #include "readiness.h"
 #include "disc/iso_image.h"
@@ -1175,8 +1177,50 @@ namespace launcher
 #endif
     }
 
-    void App::startModsCommand(const std::vector<std::string> &args, const std::string &title)
+    namespace
     {
+        // One file or folder installed any way (Install files..., a drop) that is surely a catalogue mod gets that entry's
+        // steps, as from its card. A name alone is not enough: only recognise.inside or the entry's own "sure" rules.
+        std::vector<std::string> withCatalogue(std::vector<std::string> args, std::string &recognised)
+        {
+            namespace mp = launcher::modpacks;
+            recognised.clear();
+            if (args.empty() || args[0] != "install")
+                return args;
+            std::vector<std::string> sources;
+            for (size_t i = 1; i < args.size(); ++i)
+            {
+                if (args[i] == "--pack-id" && i + 1 < args.size())
+                { // from a card
+                    if (const mp::Recipe *r = mp::recipeById(args[i + 1]); r && r->mod)
+                        recognised = r->id;
+                    return args;
+                }
+                if (args[i].rfind("--", 0) != 0)
+                    sources.push_back(args[i]);
+            }
+            std::vector<std::string> names;
+            int64_t size = 0;
+            if (sources.size() != 1 || !mp::packFileNames(sa_util::pathOf(sources[0]), names, size))
+                return args;
+            for (const mp::Recipe &r : mp::recipes())
+                if (r.mod && mp::match(r, names, size, sources[0]) == mp::Match::Sure)
+                {
+                    recognised = r.id;
+                    const std::vector<std::string> extra = mp::recipeInstallArgs(r);
+                    args.insert(args.end(), extra.begin(), extra.end());
+                    break;
+                }
+            return args;
+        }
+    }
+
+    void App::startModsCommand(const std::vector<std::string> &given, const std::string &title)
+    {
+        std::string recognised;
+        const std::vector<std::string> args = busy() ? given : withCatalogue(given, recognised);
+        if (!busy())
+            modsRecognised = recognised;
         if (!busy())
         {
             modsNote.clear();

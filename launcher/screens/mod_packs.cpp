@@ -597,6 +597,12 @@ namespace screens::modpacks
             if (r)
             {
                 c.text(kFontBody, px(theme::bodyText()), theme::kText, tr(r->summary));
+                if (!r->knownIssues.empty())
+                {
+                    c.text(kFontSemibold, px(theme::smallText()), theme::kText, tr("Known problems"), 1.3f);
+                    for (const std::string &issue : r->knownIssues)
+                        c.text(kFontBody, px(theme::smallText()), theme::kDim, "\xE2\x80\xA2 " + tr(issue), 1.3f);
+                }
                 if (r->scripts)
                     c.text(kFontBody, px(theme::smallText()), theme::kAmber, tr("Its scripts need script access: allow it when the launcher asks after the install."), 1.3f);
                 std::string facts;

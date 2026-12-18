@@ -68,6 +68,7 @@ namespace gtasa::modinstall
         std::vector<std::string> leaveOff;                    // parts installed but switched off (new ones only)
         std::vector<std::pair<std::string, int>> priority;    // PART -> load priority 0-100
         std::vector<std::string> skip;                        // parts of a PC game folder the player left out: the folder's name holds this
+        std::vector<std::string> leaveOut;                    // files of these names (lower case) are not installed
         std::vector<std::string> replace;                     // mods of other packs with this in their name are set aside when this install brings one
     };
     // what a whole PC game folder left out: "models/", 4000 files, the bytes, why

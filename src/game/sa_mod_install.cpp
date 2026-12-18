@@ -1096,6 +1096,15 @@ namespace gtasa::modinstall
             std::string packNote;
             LayoutRules rules{usefulFile, imageFile, isGameTreeName};
             rules.gameFolder = true;
+            if (!o.pack.leaveOut.empty())
+            { // [sa] a catalogue entry's "leave_out" step: files of these names are not installed
+                std::vector<fs::path> gone;
+                for (fs::recursive_directory_iterator it(staging, ec), end; !ec && it != end; it.increment(ec))
+                    if (it->is_regular_file(ec) && std::find(o.pack.leaveOut.begin(), o.pack.leaveOut.end(), lower(sa_util::u8(it->path().filename()))) != o.pack.leaveOut.end())
+                        gone.push_back(it->path());
+                for (const fs::path &p : gone)
+                    fs::remove(p, ec);
+            }
             std::vector<LayoutMod> outs = planLayout(staging, fallback, o.onePack, rules, packNote);
             addSoundZips(staging, fallback, outs, o);
             std::vector<fs::path> zips;

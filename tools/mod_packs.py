@@ -26,9 +26,9 @@ FORMAT = 1
 STATUS = ("works", "partly", "not_yet", "untested")      # a part: plain words in the launcher
 PLATFORM = ("works", "works_in_part", "not_yet", "untested", "limited")
 TOP = {"format", "id", "name", "version", "authors", "page", "page_is", "page_note", "replaces", "summary", "download_mb", "unpacked_mb", "min_memory_mb",
-       "recognise", "platforms", "parts", "never_installed", "performance_note", "credits", "source", "scripts"}
+       "recognise", "platforms", "parts", "never_installed", "performance_note", "credits", "source", "known_issues", "steps"}
 LAYOUTS = ("game_folder", "any", "single")  # single: nothing but this pack's mods in it
-RECOGNISE = {"layout", "folder_names", "min_names", "file_names", "size_mb_min", "size_mb_max"}
+RECOGNISE = {"layout", "folder_names", "min_names", "file_names", "size_mb_min", "size_mb_max", "inside"}
 PART = {"match", "main", "status", "leave_off", "priority", "note", "choice", "unpacked_mb", "memory_mb"}
 NEVER = {"what", "note"}
 PLATFORMS = ("windows", "macos", "linux", "android", "ios")
@@ -66,6 +66,16 @@ def badge(recipe):
     if all(p["status"] == "works" for p in parts if p.get("main")) and not recipe.get("never_installed"):
         return "works"
     return "works_in_part"
+
+
+def step_ok(s):
+    """One of the fixed things an entry can have the launcher do. Nothing here runs or edits a file of the mod."""
+    if not isinstance(s, dict):
+        return False
+    if s == {"do": "ask_scripts"}:
+        return True
+    f = s.get("file")
+    return set(s) == {"do", "file"} and s["do"] == "leave_out" and isinstance(f, str) and bool(f.strip()) and f == f.lower() and not any(c in f for c in "/\\:*?\"<>|") and f not in (".", "..")
 
 
 def validate_recipe(r, filename=None):
@@ -179,8 +189,15 @@ def validate_recipe(r, filename=None):
     for key in ("performance_note",):
         if r.get(key) is not None and _text_problem(r[key], key, 300):
             bad.append(_text_problem(r[key], key, 300))
-    if r.get("scripts", False) not in (True, False):
-        bad.append("scripts: true or false (true: it needs the script access the launcher asks about)")
+    issues = r.get("known_issues", [])
+    if not isinstance(issues, list) or any(_text_problem(x, "known_issues", 200) for x in issues):
+        bad.append("known_issues: a list of short plain texts")
+    steps = r.get("steps", [])
+    if not isinstance(steps, list) or not all(step_ok(s) for s in steps):
+        bad.append('steps: a list of {"do": "ask_scripts"} or {"do": "leave_out", "file": "a lower-case file name"}')
+    inside = rec.get("inside", []) if isinstance(rec, dict) else []
+    if not isinstance(inside, list) or not all(isinstance(x, str) and x == x.lower() and x.strip() and not x.startswith("/") and ".." not in x and "\\" not in x for x in inside):
+        bad.append("recognise.inside: lower-case paths of files inside the archive ('/' between folders)")
     # truth first: the badge says what the parts say
     if isinstance(parts, list) and parts and all(isinstance(p, dict) and p.get("status") in STATUS for p in parts):
         if badge(r) == "works" and any(p["status"] != "works" for p in parts):
@@ -294,6 +311,9 @@ def match(recipe, names, size_bytes=None, file_name=""):
     name says so and the layout fits. A hash is never used: versions change."""
     rec = recipe["recognise"]
     why = []
+    inside = rec.get("inside", [])
+    if inside and names and all(any(n.lower() == w or n.lower().endswith("/" + w) for n in names) for w in inside):
+        return "sure", ["files inside: " + ", ".join(inside)]
     hint = named(recipe, file_name)
     if rec["layout"] == "single":
         found = only_this_pack(recipe, names or [])
@@ -339,6 +359,9 @@ def install_args(recipe):
             a += ["--leave-off", p["match"]]
         if p.get("match") and "priority" in p:
             a += ["--priority", "%s=%d" % (p["match"], p["priority"])]
+    for s in recipe.get("steps", []):
+        if s["do"] == "leave_out":
+            a += ["--leave-out", s["file"]]
     return a
 
 

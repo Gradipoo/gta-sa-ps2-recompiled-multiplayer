@@ -679,6 +679,8 @@ namespace launcher::modsnative
                     pack.leaveOff.push_back(args[++i]);
                 else if (args[i] == "--skip" && i + 1 < args.size())
                     pack.skip.push_back(args[++i]);
+                else if (args[i] == "--leave-out" && i + 1 < args.size())
+                    pack.leaveOut.push_back(args[++i]);
                 else if (args[i] == "--replace" && i + 1 < args.size())
                     pack.replace.push_back(args[++i]);
                 else if (args[i] == "--priority" && i + 1 < args.size())

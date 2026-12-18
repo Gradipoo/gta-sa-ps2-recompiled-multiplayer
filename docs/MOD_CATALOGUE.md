@@ -16,21 +16,27 @@ player downloads there. An entry is one JSON file in [`launcher/data/mods/`](../
 
 ## What an entry can say
 
-The keys are those of a [mod pack recipe](MOD_PACKS.md#the-format-format-1), plus `scripts`.
+The keys are those of a [mod pack recipe](MOD_PACKS.md#the-format-format-1). The ones a single mod usually needs:
 
 | The mod needs | Write |
 |---|---|
-| Script access (`cleo_globals`) | `"scripts": true`: the card says so, and the launcher asks after the install |
-| A part switched off because it breaks something | that part with `"status": "not_yet"` and `"leave_off": true` |
-| A load order | `"priority"` on the part |
-| To take the place of another install of the same thing | `"replaces"` |
+| To be recognised however the player installs it | `"recognise": {"inside": [...]}`: two or three files that only this mod has, lower case (`cleo/tumpod.cs`) |
+| The player to know what is wrong with it | `"known_issues"`: short lines, shown on the card before the install and after it |
+| Script access (`cleo_globals`) | `"steps": [{"do": "ask_scripts"}]` |
+| A file of it not installed, because it breaks something | `"steps": [{"do": "leave_out", "file": "bad.cs"}]` (every file of that name) |
+| A part switched off | that part with `"status": "not_yet"` and `"leave_off": true` |
+| A load order, or to take the place of another install | `"priority"` on the part, `"replaces"` |
 | A hint where the download is on the page | `page_note` (300 characters) |
-| Something the player should know about a part | `note` on the part (200 characters) |
 
-**There are no free-form installation steps, and a recipe cannot run or edit anything.** If a mod needs a step by hand (unpack
-an inner archive, delete a file, change a line), treat it as a fault of the installer or the loader and fix it there. Two real
-cases: a `.zip` of sounds inside the mod is now unpacked by the installer, and a PC `stream.ini` is now merged setting by
-setting. If it cannot be fixed, say so in a part's `note` and tell the maintainer.
+**Steps are a fixed list, and nothing in a recipe runs or edits a file.** There is no free-form instruction. If a mod needs
+something else by hand, treat it as a fault of the installer or the loader and fix it for every mod. Two real cases: a `.zip`
+of sounds inside the mod is now unpacked by the installer, and a PC `stream.ini` is now merged setting by setting. Data files
+are merged by the game already, so there is no step for that. A new kind of step is a code change in both installers
+(`tools/mods.py`, `src/game/sa_mod_install.cpp`) with a case in `tools/mods_parity_check.py`.
+
+**When an entry is applied.** From its card: always. From **Install files...** or a dropped file in the launcher: when the match
+is sure, which for a single mod means `recognise.inside`; a file name alone applies nothing. The launcher then says which mod it
+was and lists the known issues. Mods installed from the inbox or in the game are installed as plain mods.
 
 ## Steps
 
@@ -48,7 +54,7 @@ setting. If it cannot be fixed, say so in a part's `note` and tell the maintaine
    `game_folder` for a whole PC game folder, `single` when the file holds only this mod, `any` otherwise; `file_names` holds
    words of the download's name. The badge is computed from the parts.
 6. **Add it to [MOD_INDEX.md](MOD_INDEX.md)** with its name and version: what was checked, on what, what failed.
-7. **Translate** every new text (`summary`, `credits`, `note`, `never_installed`) in all `launcher/lang/*.lang` files.
+7. **Translate** every new text (`summary`, `credits`, `note`, `known_issues`, `never_installed`) in all `launcher/lang/*.lang` files.
 8. **Check:**
 
 ```

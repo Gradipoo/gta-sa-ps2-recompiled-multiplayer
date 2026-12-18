@@ -1041,6 +1041,7 @@ def place(staging, fallback, root, one, source_name):
             consider(m, os.path.basename(m))
     elif holds_useful(top):
         consider(top, candidate or fallback)
+    leave_out(staging, PACK.get("leave_out", []))
     add_sound_zips(staging, outs, fallback)
     if not outs:
         tc.fail("no mod files found (expected .dff .txd .ide .dat .cfg .ifp .col or .lua files, or a game-tree folder like "
@@ -1048,6 +1049,15 @@ def place(staging, fallback, root, one, source_name):
     if sides and not PACK.get("name"):
         PACK["_default_name"] = fallback  # a whole PC game folder: its parts are one pack, named after the file
     return finish_place(root, outs, prios, source_name), packs
+
+
+def leave_out(staging, names):
+    """A catalogue entry's "leave_out" step: files of these names (case ignored) are not installed."""
+    wanted = {n.lower() for n in names}
+    for base, _, files in os.walk(staging):
+        for f in files:
+            if f.lower() in wanted:
+                os.remove(os.path.join(base, f))
 
 
 def pack_options():
@@ -1903,6 +1913,7 @@ def main():
     i.add_argument("--leave-off", action="append", default=[], help="a part of the pack that is installed switched off (repeatable)")
     i.add_argument("--priority", action="append", default=[], help="PART=N load priority 0-100 (repeatable)")
     i.add_argument("--skip", action="append", default=[], help="a part of a PC game folder that is not installed (its folder's name holds this; repeatable)")
+    i.add_argument("--leave-out", action="append", default=[], help="a file of this name is not installed (repeatable)")
     i.add_argument("--replace", action="append", default=[], help="mods of other packs with this in their name are set aside when the install brings one (repeatable)")
     for p in (i, sub.add_parser("install-inbox", parents=[after])):
         p.add_argument("--big", action="store_true", help="yes, install a zip or folder over %d MB" % (MAX_TOTAL >> 20))
@@ -1938,7 +1949,7 @@ def main():
             if not sep or not v.strip().lstrip("-").isdigit():
                 tc.fail("--priority wants PART=NUMBER", "bad_arguments")
             prio[k] = int(v)
-        PACK.update({"id": a.pack_id, "name": a.pack_name, "version": a.pack_version, "leave_off": a.leave_off, "priority": prio, "skip": a.skip, "replace": a.replace})
+        PACK.update({"id": a.pack_id, "name": a.pack_name, "version": a.pack_version, "leave_off": a.leave_off, "priority": prio, "skip": a.skip, "replace": a.replace, "leave_out": a.leave_out})
         install_many(a.path, a.one, a.big)
     elif a.cmd == "cleanup":
         cleanup()

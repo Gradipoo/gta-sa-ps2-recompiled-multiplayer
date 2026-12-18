@@ -55,7 +55,21 @@ namespace launcher::modpacks
                 return why = "text", false;
             r.summary = j["summary"].str();
             r.mod = j["kind"].str() == "mod";
-            r.scripts = j["scripts"].boolean();
+            for (size_t i = 0; i < j["known_issues"].size(); ++i)
+                r.knownIssues.push_back(j["known_issues"][i].str());
+            for (const std::string &issue : r.knownIssues)
+                if (!textOk(issue, 200))
+                    return why = "a known issue", false;
+            for (size_t i = 0; i < j["steps"].size(); ++i)
+            {
+                const std::string what = j["steps"][i]["do"].str(), file = j["steps"][i]["file"].str();
+                if (what == "ask_scripts")
+                    r.scripts = true;
+                else if (what == "leave_out" && !file.empty() && file != "." && file != ".." && file.find_first_of("/\\:*?\"<>|") == std::string::npos)
+                    r.leaveOut.push_back(file);
+                else
+                    return why = "a step", false;
+            }
             r.credits = j["credits"].str();
             r.performanceNote = j["performance_note"].str();
             r.pageNote = j["page_note"].str();
@@ -80,6 +94,8 @@ namespace launcher::modpacks
                 r.folderNames.push_back(rec["folder_names"][i].str());
             for (size_t i = 0; i < rec["file_names"].size(); ++i)
                 r.fileNames.push_back(rec["file_names"][i].str());
+            for (size_t i = 0; i < rec["inside"].size(); ++i)
+                r.inside.push_back(rec["inside"][i].str());
             r.minNames = rec.has("min_names") ? static_cast<int>(rec["min_names"].num(1)) : 1;
             r.sizeMbMin = optionalMb(rec["size_mb_min"]);
             r.sizeMbMax = optionalMb(rec["size_mb_max"]);
@@ -306,6 +322,12 @@ namespace launcher::modpacks
 
     Match match(const Recipe &r, const std::vector<std::string> &names, int64_t sizeBytes, const std::string &fileName, std::string *why)
     {
+        if (holdsAll(r, names))
+        {
+            if (why)
+                *why = "files inside";
+            return Match::Sure;
+        }
         auto say = [&](const std::string &s) {
             if (why)
                 *why = s;
@@ -462,6 +484,19 @@ namespace launcher::modpacks
         return home && *home ? sa_util::pathOf(home) / "Downloads" : fs::path();
     }
 
+    bool holdsAll(const Recipe &r, const std::vector<std::string> &names)
+    {
+        if (r.inside.empty())
+            return false;
+        for (const std::string &want : r.inside)
+            if (std::none_of(names.begin(), names.end(), [&](const std::string &n) {
+                    const std::string l = sa_util::lower(n);
+                    return l == want || (l.size() > want.size() && l.compare(l.size() - want.size(), want.size(), want) == 0 && l[l.size() - want.size() - 1] == '/');
+                }))
+                return false;
+        return true;
+    }
+
     std::vector<std::string> recipeInstallArgs(const Recipe &r)
     {
         std::vector<std::string> a = {"--pack-id", r.id, "--pack-name", r.name};
@@ -482,6 +517,8 @@ namespace launcher::modpacks
                 a.push_back(p.match + "=" + std::to_string(p.priority));
             }
         }
+        for (const std::string &file : r.leaveOut)
+            a.insert(a.end(), {"--leave-out", file});
         return a;
     }
 

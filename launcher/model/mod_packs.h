@@ -31,7 +31,8 @@ namespace launcher::modpacks
     {
         std::string id, name, version, page, pageNote, summary, performanceNote, credits; // version "": any
         bool mod = false;                  // one mod (Mods > Catalogue, launcher/data/mods), not a pack
-        bool scripts = false;              // it needs the script access the launcher asks about
+        bool scripts = false;              // step ask_scripts: it needs the script access the launcher asks about
+        std::vector<std::string> knownIssues, leaveOut, inside; // shown on the card; step leave_out; files that make a match sure
         bool authorPage = true;            // `page` is the author's own, else a page about the mod
         std::vector<std::string> replaces; // an installed mod of another pack with this in its name is the same thing
         std::vector<std::string> authors;
@@ -67,6 +68,8 @@ namespace launcher::modpacks
     // SA_MODS_DOWNLOADS (tests, a fake folder), else the OS's Downloads folder of the home folder
     std::filesystem::path downloadsFolder();
 
+    // every file of recognise.inside is among `names`
+    bool holdsAll(const Recipe &r, const std::vector<std::string> &names);
     // the flags `mods install` takes for this pack (tools/mod_packs.py install_args)
     std::vector<std::string> recipeInstallArgs(const Recipe &r);
     // what an install of these files (packFileNames) writes, by part of a PC game folder; `total` is all of it, and the whole source

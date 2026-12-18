@@ -1944,6 +1944,10 @@ Its scripts need script access: allow it when the launcher asks after the instal
 No mod with that name here yet.	Мода с таким названием здесь пока нет.
 Batman total conversion: the suit, the Tumbler and the Batpod. The cars and the script load. Missions have not been played here.	Тотальная конверсия про Бэтмена: костюм, Тумблер и Бэтпод. Машины и скрипт загружаются. Миссии здесь не проходили.
 The cars, models and scripts are by the people named in the mod's read me.	Машины, модели и скрипты сделаны людьми, названными в файле readme мода.
-Sky colours and movies do not change. Missions, weapons and suits are not tried.	Цвета неба и ролики не меняются. Миссии, оружие и костюмы не проверялись.
 cleo.asi, gta_sa.exe and the DLL files	cleo.asi, gta_sa.exe и файлы DLL
 Search	Поиск
+Recognised from the catalogue: {0}.	Распознано по каталогу: {0}.
+Known problems	Известные проблемы
+Sky colours and movies do not change.	Цвета неба и ролики не меняются.
+In the Batcave the feet sink a little into the floor.	В Бэт-пещере ноги немного уходят в пол.
+Missions, weapons and suits are not tried.	Миссии, оружие и костюмы не проверялись.
