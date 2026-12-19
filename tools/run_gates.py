@@ -52,6 +52,8 @@ GATES = [
     ("privacy_hosts", "{py} tools/privacy_hosts_check.py", ALL, SLOW, ["tools/privacy_hosts_check.py"]),
     ("pack_abi", "{py} tools/pack_abi_check.py", ALL, SLOW, ["tools/pack_abi_check.py"]),
     ("tool_key_texts", "{py} tools/keymap_check.py --texts", ALL, SLOW, ["tools/keymap_check.py"]),  # no text names a plain tool key without "old mode"
+    # no CMake file needs a path that a package leaves out
+    ("package_paths", "{py} tools/package_paths_check.py", ALL, SLOW, ["tools/package_paths_check.py"]),
     # every folder of modes/ played by made-up players: two small test programs, then seconds
     ("modes", "{py} tools/mode_check.py", ("merge",), SLOW, ["tools/mode_check.py", "modes/lib/mode.lua"]),
     ("race_mod", "{py} tools/race_mod_check.py", ("merge",), SLOW, ["tools/race_mod_check.py"]),

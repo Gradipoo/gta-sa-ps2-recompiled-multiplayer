@@ -188,6 +188,7 @@ ones start the game hidden and need a built game and your own disc.
 | `tools/perf_check.py`, `upscale_check.py`, `framegen_window_check.py`, `heathaze_check.py`, `crt_check.py`, `weaponwheel_check.py`, `rig_gamethread_check.py`, `toolkeys_live.py`, `touch_menus_live.py`, `unified_menu_live.py` | hidden (`framegen_window_check.py` opens a window): render time against this machine's baseline, every upscaler, windowed frame generation, the heat haze, the CRT filter, the weapon wheel, the debug rig on the game thread, the tool keys, touch in the menus, the unified menu |
 | `tools/cooling_check.py` | headless: the rules of "30 fps when hot" on Android |
 | `tools/frame_limit_check.py` | headless: a limit of 30 fps never makes a slow device slower (a model with a made-up clock) |
+| `tools/package_paths_check.py` | no CMake file needs a path that a package leaves out (`tests/`, most of `examples/`): such a package does not build (gate `package_paths`) |
 | `tools/record_ffmpeg_check.py` | headless (needs ffmpeg): the recording's ffmpeg encoder, also when ffmpeg ends early or cannot join |
 | `tools/radar_flight_check.py` | hidden: the minimap in a plane stays in one piece, its runway runs at the PS2's speed |
 | `tools/engine_tick_check.py` | headless: the engine sounds' 30-a-second step at every frame rate |

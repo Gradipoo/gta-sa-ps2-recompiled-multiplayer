@@ -381,6 +381,8 @@ def install_deps(env):
     packages = [p for _, p in missing]
     for label, pkgs in missing:
         print("[deps] missing: %s (%s)" % (label, pkgs))
+    if tc.steamos():  # pacman cannot write to the read-only system: the advice of --check-deps instead
+        tc.fail(tc.STEAMOS_TEXT, "missing_packages")
     terminal = " ".join(tc.linux_packages_command(missing))
     if not shutil.which("pkexec"):
         tc.fail("pkexec isn't installed: run this in a terminal, then check again:\n    " + terminal, "no_polkit")

@@ -142,6 +142,7 @@ namespace sa::imgtxd
             const size_t next = nl < ide.size() ? nl + 1 : nl;
             std::string line(ide.begin() + static_cast<std::ptrdiff_t>(at), ide.begin() + static_cast<std::ptrdiff_t>(nl));
             line = sa_util::lower(sa_util::trim(line.substr(0, line.find('#'))));
+            line.erase(line.find_last_not_of(", \t") + 1); // "txdp,,,," and "end,,,," are section lines too
             bool keep = true;
             if (line == "txdp")
                 in = true;

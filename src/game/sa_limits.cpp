@@ -137,7 +137,7 @@ namespace gtasa::limits
         };
         static_assert(sizeof(kPools) / sizeof(kPools[0]) == sizeof(kPoolCtor) / sizeof(kPoolCtor[0]), "one constructor per pool");
         constexpr int kNumPools = static_cast<int>(sizeof(kPools) / sizeof(kPools[0]));
-        constexpr int kPedPool = 3, kVehPool = 4, kObjPool = 6;
+        constexpr int kEntryInfoPool = 2, kPedPool = 3, kVehPool = 4, kObjPool = 6;
 
         std::atomic<int> g_ramMb{64};  // game.ram_mb / SA_RAM_MB
         std::atomic<int> g_level{1};   // game.limits / SA_LIMITS
@@ -345,7 +345,7 @@ namespace gtasa::limits
         constexpr int kPtrNodesPerInst = 48, kPtrNodesSinglePerInst = 24; // measured: the pack (2122 lines) needs 33.6k double and +23k single nodes, with Franklin House +60k single
         // [sa] The pools a mod's content fills scale per mod by default: every placed `inst` line of a mod's text IPL takes a building / dummy slot,
         // an entry-info node for its streaming link and, for a new model with collision (objects, vehicles, peds: every new model), a collision
-        // model. Counted at boot from the enabled mods (the IPL inst lines the map mods rewrite, newids' model list): toggle a mod set, restart.
+        // model. (Entry info nodes in fact go to physicals only, CPhysical::Add: reportSectors.) Counted at boot from the enabled mods (the IPL inst lines the map mods rewrite, newids' model list): toggle a mod set, restart.
         // Peds and vehicles stay as the level says (arrays elsewhere are indexed by their pool index: audio, population counters, car
         // recordings; not safe to grow per mod); tasks, events, routes and task allocators follow people, not map content; objects (not
         // placed by IPL lines, made when a dummy breaks) scale only with SA_POOLS_OBJECTS=1.
@@ -478,24 +478,48 @@ namespace gtasa::limits
             return n;
         }
 
-        void reportFull(int i, uint32_t caller, bool fromNew)
+        // false: this refusal is only counted (fullHitLogged)
+        bool reportFull(int i, uint32_t caller, bool fromNew)
         {
-            const PoolView v = pool(i);
-            g_fullHits[i].fetch_add(1);
-            std::fprintf(stderr, "[sa-limits] %s pool full (%d of %d in use)%s caller 0x%08x: the game cannot create one more%s\n",
-                         kPools[i].name, v.size ? countUsed(v) : -1, v.size, fromNew ? "," : "", caller,
-                         level() < 2 ? " - F2 System > Memory and limits raises the pools (restart)" : "");
-            std::fflush(stderr);
-            gtasa::diag::health::error("limits", std::string(kPools[i].name) + " pool full: the game could not create one more");
+            const uint32_t hit = g_fullHits[i].fetch_add(1) + 1;
             const uint64_t now = g_frames.load();
-            if (g_lastToast[i] == 0 || now - g_lastToast[i] > 30u * 30u) // one toast a pool per ~30 s
+            const bool toast = fullToastDue(now, g_lastToast[i]);
+            if (!fullHitLogged(hit) && !toast)
+                return false;
+            const PoolView v = pool(i);
+            if (fullHitLogged(hit))
             {
-                g_lastToast[i] = now ? now : 1;
+                std::fprintf(stderr, "[sa-limits] %s pool full (%d of %d in use)%s caller 0x%08x: the game cannot create one more%s%s\n",
+                             kPools[i].name, v.size ? countUsed(v) : -1, v.size, fromNew ? "," : "", caller,
+                             level() < 2 ? " - F2 System > Memory and limits raises the pools (restart)" : "",
+                             hit == kFullLogLines ? " (further ones are counted, not logged: `limits`)" : "");
+                std::fflush(stderr);
+                gtasa::diag::health::error("limits", std::string(kPools[i].name) + " pool full: the game could not create one more");
+            }
+            if (toast)
+            {
+                g_lastToast[i] = now + 1u;
                 char t[160];
                 std::snprintf(t, sizeof(t), "Limit reached: %s pool full (%d)%s", kPools[i].name, v.size,
                               level() < 2 ? " - raise F2 System > Memory and limits" : "");
                 trainer::showToast(t);
             }
+            return fullHitLogged(hit);
+        }
+
+        // [sa] Entry info nodes are taken by CPhysical::Add / RemoveAndAdd alone, one per 50 m sector the entity's bounds cover: the
+        // entity and the sectors it asked for say whether the pool is small or those bounds are wrong. The loops' registers hold them.
+        void reportSectors(R5900Context *ctx, uint32_t caller)
+        {
+            const bool add = caller == kRaPhysicalAdd;
+            if (!add && caller != kRaPhysicalRemoveAndAdd)
+                return;
+            const uint32_t entity = GPR_U32(ctx, 21); // s5
+            const int model = static_cast<int16_t>(rd32((entity + 0x20u) & ~3u) >> 16); // m_nModelIndex, +0x22
+            std::fprintf(stderr, "[sa-limits]   entity 0x%08x model %d: at sector %d,%d of a range up to %d,%d (sector 60 = world 0, 50 m each)\n",
+                         entity, model, static_cast<int32_t>(GPR_U32(ctx, add ? 19 : 22)), static_cast<int32_t>(GPR_U32(ctx, add ? 20 : 18)),
+                         static_cast<int32_t>(GPR_U32(ctx, add ? 22 : 23)), static_cast<int32_t>(GPR_U32(ctx, add ? 23 : 30)));
+            std::fflush(stderr);
         }
 
         // The class's operator new (a thunk that tail-jumps into CPool::New; the tail jump is a direct call in the
@@ -507,8 +531,8 @@ namespace gtasa::limits
             ps2GameFunction<kPools[I].alloc>(rdram, ctx, runtime);
             // only when the New has run (pc back at the caller): a thunk whose New starts inside another recompiled function
             // (the routes' 0x4D64B0 ...) leaves through the dispatcher and the New runs after this returns
-            if (ctx->pc == caller && GPR_U32(ctx, 2) == 0u)
-                reportFull(I, caller, true);
+            if (ctx->pc == caller && GPR_U32(ctx, 2) == 0u && reportFull(I, caller, true) && I == kEntryInfoPool)
+                reportSectors(ctx, caller);
         }
         template <int... Is>
         void hookPoolNews(PS2Runtime &runtime, std::integer_sequence<int, Is...>)

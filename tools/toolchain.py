@@ -1438,21 +1438,24 @@ def _ahead(seconds):
 
 
 # ---- CMake ------------------------------------------------------------------------------------------------------
-def configure(env, force=False, build_dir=BUILD_DIR, defines=None):
+def configure(env, force=False, build_dir=BUILD_DIR, defines=None, afresh=False):
     """CMake configure of `build_dir` (first time, when forced, or with `defines`: {"PS2X_LTO": "THIN", ...}). The
     CPU baseline follows this PC (cpu_level): a tree set up for another CPU - or from before PS2X_CPU, i.e. AVX2 - is
-    configured again for this one, which rebuilds everything."""
+    configured again for this one, which rebuilds everything. A tree that was set up before and now fails is set up
+    once more without its cache (`afresh`: straight away)."""
     import bundled
     force = drop_foreign_cache(build_dir, ROOT) or foreign_paths_dropped(build_dir, env) or stale_tools(build_dir) or python_changed(build_dir) or \
         bundled.outdated(build_dir, LIBS_DIR) or force
     kept = drop_other_compiler(build_dir, env)
     if kept is not None:
         force, defines = True, dict(kept, **(defines or {}))
+    if afresh:
+        force, defines = True, dict(reset_cache(build_dir), **(defines or {}))
     level = check_cpu()
     configured = os.path.isfile(os.path.join(build_dir, "build.ninja"))
     cached = cached_value(build_dir, "PS2X_CPU") or "AVX2"  # CMakeLists.txt's default
     if not configured or cached != level:
-        if configured:
+        if configured and not afresh:
             print("[build] %s was built for %s CPUs; this PC's is %s: building it again for this one"
                   % (show(build_dir), CPU_TEXT.get(cached, cached), CPU_TEXT[level]))
         defines = dict(defines or {}, PS2X_CPU=level)
@@ -1495,7 +1498,10 @@ def configure(env, force=False, build_dir=BUILD_DIR, defines=None):
     stage("configure", "Configuring the build (CMake)")
     log = os.path.join(BUILD, "configure.log")
     if run_with_progress(cmd, log, "[build] configure", env=env) != 0:
-        print(tail(log, 30))
+        show_failure(log)
+        if configured and not afresh:
+            print("[build] configuring " + show(build_dir) + " once more without its old CMake cache")
+            return configure(env, True, build_dir, defines, afresh=True)
         fail("CMake configure failed (full log: %s)" % show(log), configure_failure(log), log)
 
 
@@ -1516,9 +1522,30 @@ def drop_foreign_cache(build_dir, source):
     if not home or os.path.normcase(os.path.abspath(home)) == os.path.normcase(os.path.abspath(source)):
         return False
     print("[build] %s was set up from another source folder (%s): setting it up again" % (show(build_dir), home))
-    os.remove(cache)
-    shutil.rmtree(os.path.join(build_dir, "CMakeFiles"), ignore_errors=True)
+    drop_cache(build_dir)
     return True
+
+
+def drop_cache(build_dir):
+    """The tree's CMake cache and CMakeFiles go, so it is set up anew; the objects stay."""
+    os.remove(os.path.join(build_dir, "CMakeCache.txt"))
+    shutil.rmtree(os.path.join(build_dir, "CMakeFiles"), ignore_errors=True)
+
+
+def reset_cache(build_dir):
+    """drop_cache for a set-up that failed. Returns the project's own settings the cache held, for the new set-up:
+    build.py passes only what a cache lacks. PS2X_CPU is left out: configure() works it out again."""
+    kept = {}
+    try:
+        with open(os.path.join(build_dir, "CMakeCache.txt"), encoding="utf-8", errors="replace") as f:
+            for line in f:
+                m = re.match(r"((?:SA_|PS2X_LTO\b|PS2X_PGO\b)\w*):(?!INTERNAL|STATIC)\w+=(.*)", line.rstrip("\n"))
+                if m:
+                    kept[m.group(1)] = m.group(2)
+        drop_cache(build_dir)
+    except OSError:
+        pass
+    return kept
 
 
 KEPT_ON_RESET = ("PS2X_LTO", "PS2X_PGO")  # the build's optimisation (build.py --opt) survives a new compiler
@@ -1542,8 +1569,7 @@ def drop_other_compiler(build_dir, env):
     kept = {k: cached_value(build_dir, k) for k in KEPT_ON_RESET}
     print("[build] %s was set up with another compiler (%s): setting it up again for %s - everything is rebuilt"
           % (show(build_dir), cached, "Visual Studio's clang-cl" if windows_toolchain() == "msvc" else "llvm-mingw"))
-    os.remove(os.path.join(build_dir, "CMakeCache.txt"))
-    shutil.rmtree(os.path.join(build_dir, "CMakeFiles"), ignore_errors=True)
+    drop_cache(build_dir)
     return {k: v for k, v in kept.items() if v is not None}
 
 
@@ -1712,8 +1738,7 @@ def drop_foreign_paths(build_dir, prefixes):
                 break
         else:
             return False
-    os.remove(cache)
-    shutil.rmtree(os.path.join(build_dir, "CMakeFiles"), ignore_errors=True)
+    drop_cache(build_dir)
     return True
 
 
@@ -2079,7 +2104,20 @@ def check_linux_deps(env, deps=None):
     return False
 
 
-_INTERESTING = re.compile(r"error|FAILED|Linking|warning: unused")
+_INTERESTING = re.compile(r"error|CMake Error|FAILED|Linking|warning: unused")
+
+
+def show_failure(log, lines=30):
+    """A failed CMake / Ninja run on screen: each "CMake Error" above the log's end with its message (indented lines),
+    then the last lines."""
+    text = tail(log, 10 ** 6).splitlines()
+    start = max(0, len(text) - lines)
+    inside = False
+    for line in text[:start]:
+        inside = "CMake Error" in line or (inside and (not line or line[0] == " "))
+        if inside:
+            print(line)
+    print("\n".join(text[start:]))
 
 
 _NINJA_STEP = re.compile(r"^\[(\d+)/(\d+)\] (\S+)")
@@ -2140,9 +2178,10 @@ class _GameLink:
             pass
 
 
-def cmake_build(env, target, log_name, verbose=False, build_dir=BUILD_DIR, link=None):
+def cmake_build(env, target, log_name, verbose=False, build_dir=BUILD_DIR, link=None, again=False):
     """Builds `target` under a progress line (Ninja's [done/total]); prints errors and link steps (everything with
-    verbose). link=(kind, title): the game's link becomes a stage of its own (_GameLink). False on failure."""
+    verbose). link=(kind, title): the game's link becomes a stage of its own (_GameLink). False on failure. When Ninja's
+    own CMake re-run fails in the game's tree, the tree is configured afresh and built once more."""
     log = os.path.join(BUILD, log_name)
     os.makedirs(BUILD, exist_ok=True)
     cmd = resolve(["cmake", "--build", build_dir, "--target", target], env)
@@ -2167,6 +2206,12 @@ def cmake_build(env, target, log_name, verbose=False, build_dir=BUILD_DIR, link=
     if ok:
         print(progress.summary() if progress.total else "[build] %s up to date" % target)
     else:
+        if not verbose:
+            show_failure(log)
+        if not again and build_dir == BUILD_DIR and "rebuilding 'build.ninja': subcommand failed" in tail(log, 50):
+            print("[build] CMake's re-run failed: setting " + show(build_dir) + " up afresh")
+            configure(env, build_dir=build_dir, afresh=True)
+            return cmake_build(env, target, log_name, verbose, build_dir, link, again=True)
         print(f"[build] {target} failed (full log: {show(log)})")
         code = build_failure(log)
         if code == "file_dates":

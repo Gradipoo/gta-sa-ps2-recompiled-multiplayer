@@ -133,7 +133,8 @@ class GateRunnerTest(unittest.TestCase):
     def test_the_tables_keep_the_commit_set_and_add_the_merge_gates(self):
         names = [g[0] for g in rg.select(rg.GATES, "commit")]
         self.assertEqual(names, ["duplicates", "platform_rules", "docs", "offline_setup", "features", "i18n",
-                                 "old_python", "env_switches", "shaders", "privacy_hosts", "pack_abi", "tool_key_texts"])
+                                 "old_python", "env_switches", "shaders", "privacy_hosts", "pack_abi", "tool_key_texts",
+                             "package_paths"])
         merge = [g[0] for g in rg.select(rg.GATES, "merge")]
         for n in names + ["unittest", "new_functions", "f2_layout", "pack_status", "device_pack", "mods_gamefolder", "mods_parity", "modkeys", "claims"]:
             self.assertIn(n, merge)

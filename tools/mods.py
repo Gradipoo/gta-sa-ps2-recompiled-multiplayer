@@ -1291,7 +1291,9 @@ def finish_place(root, outs, prios, source_name):
             journal_write(root, journal)
             shutil.move(folder, to)
             made.append(os.path.basename(to))
-            if (name.lower() in leave_off or (pack or "").lower() in leave_off) and os.path.basename(to).lower() not in known:
+            # [sa] a pack part whose folder starts with '.' is optional: PC Mod Loader ignores it, so it is installed switched off
+            optional = total > 1 and os.path.basename(folder).startswith(".")
+            if (optional or name.lower() in leave_off or (pack or "").lower() in leave_off) and os.path.basename(to).lower() not in known:
                 off.append(os.path.basename(to))
             METER.mods_done = index + 1
             METER.add(0, name, force=index + 1 == total)

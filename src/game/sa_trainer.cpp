@@ -1272,6 +1272,11 @@ namespace gtasa::trainer
                     }
                 }
                 g_lastSpawned = v0;
+                // [sa] the spawned car is the player's own: without this bit the game's seat code takes CJ sitting in it as car theft
+                // and raises the wanted level (public issue 55). SA_TRAINER_SPAWN_OWNED=0 = old behaviour.
+                static const bool owned = sa_env::defaultOn("SA_TRAINER_SPAWN_OWNED");
+                if (owned)
+                    wr8(v0 + addr::kVehFlags432, static_cast<uint8_t>(rd8(v0 + addr::kVehFlags432) | addr::kVehFlag432Taken));
                 uint32_t cur = 0;
                 // [sa] Already driving another vehicle (the usual case when spawning several in a row): leave it first, the way the
                 // game's own seat code leaves things (driver slot empty, ped not "in vehicle"), then sit in the new one. Before this the

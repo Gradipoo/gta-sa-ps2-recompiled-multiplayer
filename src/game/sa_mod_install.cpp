@@ -1180,7 +1180,9 @@ namespace gtasa::modinstall
                                     {"pack_id", packId}, {"pack_version", o.pack.version}, {"installed_from", sourceName},
                                     {"priority", rank >= 0 ? std::to_string(std::min(100, rank)) : std::string()}});
                 gtasa::modmgr::meta::describeFolder(out.dir); // [sa] the Mod Bay's description, made once here (readme_modbay.txt + mod.ini)
-                if ((leaveOff.count(lower(out.name)) || (!out.pack.empty() && leaveOff.count(lower(out.pack)))) && !known.count(lower(sa_util::u8(to.filename()))))
+                // [sa] a pack part whose folder starts with '.' is optional: PC Mod Loader ignores it, so it is installed switched off
+                const bool optional = outs.size() > 1 && sa_util::startsWith(sa_util::u8(out.dir.filename()), ".");
+                if ((optional || leaveOff.count(lower(out.name)) || (!out.pack.empty() && leaveOff.count(lower(out.pack)))) && !known.count(lower(sa_util::u8(to.filename()))))
                     journal.off.push_back(sa_util::u8(to.filename()));
                 journal.made.push_back(sa_util::u8(to.filename()));
                 moves.emplace_back(out.dir, to);

@@ -125,6 +125,14 @@ for step in "$@"; do
         "$exe" --help 2>&1 | head -2
         if "$LINK/llvm/bin/llvm-readobj" --dynamic-table "$exe" | grep -qE 'RPATH|RUNPATH'; then fail "the recompiler has an RPATH/RUNPATH"; fi
         pass "no RPATH / RUNPATH in the recompiler"
+        # one runtime file as well: the runtime is not in this tree without generated code, and a missing size_t in it was released
+        cflags=$("$LINK/python/bin/python3" -I -c "import sys; sys.path.insert(0, '$src/tools'); import toolchain as tc; print(tc.bundled_flags('$LINK'))")
+        rt="$src/third_party/PS2Recomp/ps2xRuntime"
+        if [ -n "$ARM" ]; then neon=$(find "$src/deps" "$BUILD/_deps" -name sse2neon.h 2>/dev/null | head -1); set -- "-I$(dirname "$neon")"; else set -- -mavx2; fi
+        # shellcheck disable=SC2086
+        "$LINK/llvm/bin/clang++" $cflags -std=c++20 -fsyntax-only "$@" -I"$rt/include" -I"$rt/host_include" "$rt/src/lib/vu/ps2_vu1_fast.cpp" \
+            || fail "ps2_vu1_fast.cpp does not compile with the bundled toolchain"
+        pass "ps2_vu1_fast.cpp compiles"
         # no path of the image in anything the build wrote that stays: caches, ninja files, objects, the binary
         # (CMake's own log of the compiler checks, CMakeConfigureLog.yaml, quotes the real path and is never read again)
         # and CMake's unused C++ module scan rules (rules.ninja: a rule for clang-scan-deps, which is not in the image, with clang's

@@ -106,7 +106,7 @@ namespace gtasa::mods::merge
 
         bool isSectionWord(const std::vector<std::string> &f, const std::string &line)
         {
-            if (f.size() != 1 || line.find(',') != std::string::npos)
+            if (f.size() != 1) // (commas around the one word are a spreadsheet's padding)
                 return false;
             const std::string &w = f[0];
             if (w.empty() || w.size() > 8)
@@ -640,8 +640,7 @@ namespace gtasa::mods::merge
                 t.resize(h);
             const size_t a = t.find_first_not_of(" \t\r");
             std::string w = a == std::string::npos ? std::string() : lower(t.substr(a));
-            while (!w.empty() && (w.back() == '\r' || w.back() == ' ' || w.back() == '\t'))
-                w.pop_back();
+            w.erase(w.find_last_not_of(", \t\r") + 1); // "weap,,,," is a section line too
             bool out = false;
             if (!w.empty() && w.find_first_of(", \t") == std::string::npos && !std::isdigit(static_cast<unsigned char>(w[0])))
                 section = w == "end" ? std::string() : w;

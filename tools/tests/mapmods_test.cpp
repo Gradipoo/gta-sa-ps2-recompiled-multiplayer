@@ -18,7 +18,7 @@ static std::vector<uint8_t> rd(const fs::path &p)
 }
 
 // no arguments: a section line with a comment behind it ("inst // built by ...") is a section: the mod's ids become the PS2's
-static int sectionComment()
+static int sectionComment(const char *inst, const char *end, const char *what)
 {
     auto b = [](const char *s) { return std::vector<uint8_t>(s, s + std::strlen(s)); };
     gtasa::mapmods::Remapper r;
@@ -26,18 +26,20 @@ static int sectionComment()
     const auto ide = b("objs // new things\n12742, carspaces, road, 120, 4 // paint\nend\n");
     r.addModIde("m", ide);
     r.assign(15080, [](const std::string &, const std::string &) { return false; }); // no model: its placements are left out
-    const auto out = r.rewriteIpl("m", b("inst // Built by somebody, and friends\n12742, carspaces, 0, 1, 2, 3, 0, 0, 0, 1, -1 //here\n"
-                                         "615, tree, 0, 4, 5, 6, 0, 0, 0, 1, -1\nend\n"));
+    const std::string src = std::string(inst) + "\n12742, carspaces, 0, 1, 2, 3, 0, 0, 0, 1, -1 //here\n"
+                            "615, tree, 0, 4, 5, 6, 0, 0, 0, 1, -1\n" + end + "\n";
+    const auto out = r.rewriteIpl("m", b(src.c_str()));
     const std::string text(out.begin(), out.end());
     const bool ok = text.find("carspaces") == std::string::npos && text.find("700, tree") != std::string::npos && r.rewriteIde("m", ide).size() < ide.size();
-    std::printf("%s\n%s", ok ? "section with a comment: ok" : "section with a comment: FAILED", ok ? "" : text.c_str());
+    std::printf("%s: %s\n%s", what, ok ? "ok" : "FAILED", ok ? "" : text.c_str());
     return ok ? 0 : 1;
 }
 
 int main(int argc, char **argv)
 {
     if (argc == 1)
-        return sectionComment();
+        return sectionComment("inst // Built by somebody, and friends", "end", "section with a comment") |
+               sectionComment("inst,,,,,,,,,,", "end,,,,", "section lines with trailing commas");
     if (argc < 4)
         return 2;
     gtasa::mapmods::Remapper r;

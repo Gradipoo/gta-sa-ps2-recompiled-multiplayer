@@ -75,6 +75,80 @@ class SteamOS(unittest.TestCase):
         self.assertIn("distrobox", tc.STEAMOS_TEXT)
         self.assertNotIn("pacman -S", tc.STEAMOS_TEXT)
 
+    def test_install_deps_gives_the_advice_and_runs_no_package_manager(self):
+        import build
+        with tempfile.TemporaryDirectory() as d:
+            release = os.path.join(d, "os-release")
+            with open(release, "w") as f:
+                f.write("ID=steamos\nID_LIKE=arch\n")
+            with mock.patch.dict(os.environ, SA_OS_RELEASE=release), mock.patch.object(tc, "IS_WINDOWS", False), \
+                    mock.patch.object(tc, "IS_MACOS", False), mock.patch.object(build.subprocess, "call") as call, \
+                    mock.patch.object(tc, "linux_missing", lambda *a, **k: [("cmake", "cmake")]), \
+                    contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as stopped:
+                build.install_deps({})
+        self.assertIn(tc.STEAMOS_TEXT, str(stopped.exception.code))
+        call.assert_not_called()
+
+
+class FailedCMake(unittest.TestCase):
+    def test_cmake_error_far_above_the_end_is_shown_with_its_message(self):
+        with tempfile.TemporaryDirectory() as d:
+            log = os.path.join(d, "build.log")
+            with open(log, "w") as f:
+                f.write("CMake Error at x.cmake:3:\n  the reason\n\nunrelated\n" + "".join("line %d\n" % i for i in range(40)))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                tc.show_failure(log)
+        self.assertIn("CMake Error at x.cmake:3:\n  the reason", out.getvalue())
+        self.assertIn("line 39", out.getvalue())
+        self.assertNotIn("unrelated", out.getvalue())
+        self.assertTrue(tc._INTERESTING.search("CMake Error at x.cmake:3:"))
+
+    def configure(self, codes, set_up_before):
+        """configure() of a scratch tree whose cmake runs end with `codes`: (the command lines, stopped with an error)."""
+        commands = []
+
+        def run(cmd, log, title, env=None):
+            commands.append(cmd)
+            return codes[len(commands) - 1]
+        with tempfile.TemporaryDirectory() as d:
+            if set_up_before:
+                for name, text in (("build.ninja", ""), ("CMakeCache.txt", "SA_GENERATED_DIR:PATH=/gen\n"
+                                   "PS2X_LTO:STRING=THIN\nOTHER_LIB:PATH=/old\n")):
+                    with open(os.path.join(d, name), "w") as f:
+                        f.write(text)
+            import bundled
+            stubs = dict(run_with_progress=run, check_cpu=lambda: "AVX2", bundled_tools=lambda: None, BUILD=d,
+                         IS_MACOS=False, python_changed=lambda b: False, stale_tools=lambda b: False,
+                         compiler_defines=lambda env: [], ccache_defines=lambda: [], python_defines=lambda: [],
+                         deps_defines=lambda **k: [], show_failure=lambda log: None, stage=lambda *a: None)
+            stopped = False
+            with mock.patch.multiple(tc, **stubs), mock.patch.object(bundled, "outdated", lambda *a: False), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    tc.configure({}, force=True, build_dir=d)
+                except SystemExit:
+                    stopped = True
+        return commands, stopped
+
+    def test_a_failed_reconfigure_runs_once_more_without_the_cache(self):
+        commands, stopped = self.configure([1, 0], True)
+        self.assertEqual((len(commands), stopped), (2, False))
+        self.assertIn("-DSA_GENERATED_DIR=/gen", commands[1])
+        self.assertIn("-DPS2X_LTO=THIN", commands[1])
+        self.assertNotIn("-DOTHER_LIB=/old", commands[1])
+        self.assertEqual([len(r[0]) for r in (self.configure([1, 1], True), self.configure([1], False))], [2, 1])
+
+    def test_a_failed_rerun_inside_the_build_sets_the_tree_up_and_builds_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            mark = os.path.join(d, "ran")
+            ninja = ("import os, sys\nif not os.path.exists(%r):\n open(%r, 'w').close()\n "
+                     "sys.exit(\"ninja: error: rebuilding 'build.ninja': subcommand failed\")" % (mark, mark))
+            with mock.patch.object(tc, "BUILD", d), mock.patch.object(tc, "resolve", lambda cmd, env: [sys.executable, "-c", ninja]), \
+                    mock.patch.object(tc, "configure") as configure, contextlib.redirect_stdout(io.StringIO()):
+                self.assertTrue(tc.cmake_build(None, "x", "build.log"))
+        configure.assert_called_once_with(None, build_dir=tc.BUILD_DIR, afresh=True)
+
 
 class Scripts(unittest.TestCase):
     def test_steamos_stops_with_the_recipe_only_without_a_compiler(self):

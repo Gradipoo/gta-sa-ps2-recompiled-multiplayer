@@ -88,6 +88,9 @@ namespace gtasa::addr
     constexpr uint32_t kFnRequestSpecialModel = 0x002C7EB0u; // CStreaming::RequestSpecialModel(slot model, name, flags) (script command 023C). guestfn: function start; named in src only
     constexpr uint32_t kFnAddPed = 0x001ABD60u; // CPopulation::AddPed(pedType, model, CVector *, makeWander) -> CPed *. guestfn: function start; named in src only
     constexpr uint32_t kFnSetPedInAsDriver = 0x00438A10u; // CTaskSimpleCarSetPedInAsDriver::ProcessPed(task, ped); task +0x10 vehicle, +0x18 warp. guestfn: function start; named in src only
+    // CVehicle flag byte +0x432: bit 0x02 clear = seating the player reports car theft (ProcessPed 0x438C90..0x438CD0: tests the
+    // bit, else sets it and reports crime 6 through 0x22D1B0). Disassembly 2026-12-19.
+    constexpr uint32_t kVehFlags432 = 0x432u, kVehFlag432Taken = 0x02u;
     constexpr uint32_t kFnWorldRemove = 0x0027DF60u; // CWorld::Remove(CEntity *). guestfn: function start; CONFIRMED
     constexpr uint32_t kFnScriptPadState = 0x0030A910u; // CRunningScript::GetPadState(script, pad, button). guestfn: function start; called by 00E1 / 00E2 only, disassembly 2026-12-13
     constexpr uint32_t kFnFrameForAllObjects = 0x0033F018u; // RwFrameForAllObjects(frame, callback, data): object list at frame +0x90. guestfn: function start; disassembly 2026-12-13
@@ -459,6 +462,9 @@ namespace gtasa::addr::worldrender // (one namespace for the block: `using names
         using namespace world;
         constexpr uint32_t kFnMalloc = 0x0054D7E0u; // newlib malloc
         constexpr uint32_t kFnHeapInit = 0x0010CD50u; // CMemoryHeap::Init(heap, ptr, size, small)
+        // return addresses of the entry info node's operator new (0x232E30) in its only two callers, CPhysical::Add (0x24BB00) and
+        // RemoveAndAdd (0x24BEC0): guestfn's callers and the generated code (issue 49)
+        constexpr uint32_t kRaPhysicalAdd = 0x0024BCC0u, kRaPhysicalRemoveAndAdd = 0x0024C154u;
         // CReferences: who points at which entity, so that the pointers are cleared when it is deleted. Read in the disassembly and checked in
         // the memory of games that had stopped (2026-12-16): 2250 places of 8 bytes {next, address of the pointer}
         constexpr uint32_t kFnVehKindNew = 0x002901D0u; // CPool<CVehicleStructure>::New (pool at $gp + 0x9C4, 0x440 bytes each), called by CVehicleModelInfo::SetClump 0x28D3D0 only; made with 20 places by ovl_fileload 0x894BE4
@@ -651,6 +657,11 @@ namespace gtasa::addr::worldrender
         // a wandering ped looking for somebody to talk to (fn_00458900) asks each neighbour's task, skips a 0, then calls the
         // task's method +0x18 without a check. guestfn: the return address of that first question
         constexpr uint32_t kRaChatNeighbourTask = 0x00458A54u, kTaskTypeMethod = 0x18u;
+        // the same five task slots read for their last sub-task: takes the first non-zero one and tail-calls 0x461CF0, which
+        // calls the task's method +0x10 (the sub-task) down the chain. guestfn: function start, disassembly 2026-12-19
+        constexpr uint32_t kFnSimplestActiveTask = 0x0045FAE0u, kTaskSubTaskMethod = 0x10u, kTaskSlots = 5u;
+        // the slot list starts 4 bytes into CPedIntelligence (callers pass intelligence + 4); +0 of that is its CPed *
+        constexpr uint32_t kIntelTaskSlots = 4u;
     }
     namespace display // was in sa_display.cpp
     {

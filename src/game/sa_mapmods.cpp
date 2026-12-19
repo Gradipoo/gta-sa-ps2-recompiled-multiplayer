@@ -90,10 +90,12 @@ namespace gtasa::mapmods
                     continue;
                 // [sa] the section is the line's first word, as the game reads it: "inst // Proper Fixes built by ..." was no section here, so the
                 // file went to the game with the PC's model ids (car park lines of Las Venturas showed as the PS2's hills of those ids)
-                const std::string l = lower(c.substr(0, c.find_first_of(" \t")));
+                // Commas at the end of a section line are a spreadsheet's padding ("inst,,,,,,,,,,", "end,,,,": public issue 49)
+                const std::string head = c.substr(0, c.find_last_not_of(", \t") + 1);
+                const std::string l = lower(head.substr(0, head.find_first_of(" \t")));
                 if (sec.empty())
                 {
-                    if (c.find(',') == std::string::npos)
+                    if (head.find(',') == std::string::npos)
                         sec = l;
                     continue;
                 }

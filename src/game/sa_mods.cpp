@@ -56,7 +56,7 @@ namespace gtasa::mods
         uint32_t sectorsOf(uint64_t bytes) { return static_cast<uint32_t>((bytes + kSector - 1) / kSector); }
 
         // [sa] new vehicles: the records of an IDE / data file, section by section (fields split at commas and blanks, '#' comments
-        // dropped). Section words: a line with one word and no comma; "end" closes the section.
+        // dropped). Section words: a line with one word (commas around it are padding); "end" closes the section.
         template <class Fn>
         void eachRecord(const std::vector<uint8_t> &bytes, Fn fn)
         {
@@ -64,12 +64,10 @@ namespace gtasa::mods
             auto flush = [&] {
                 std::vector<std::string> f;
                 std::string cur;
-                bool comma = false;
                 for (char c : line)
                 {
                     if (c == '#')
                         break;
-                    comma |= c == ',';
                     if (c == ' ' || c == '\t' || c == ',' || c == '\r')
                     {
                         if (!cur.empty())
@@ -83,7 +81,7 @@ namespace gtasa::mods
                 line.clear();
                 if (f.empty())
                     return;
-                if (f.size() == 1 && !comma && !std::isdigit(static_cast<unsigned char>(f[0][0])))
+                if (f.size() == 1 && !std::isdigit(static_cast<unsigned char>(f[0][0])))
                 {
                     section = lower(f[0]) == "end" ? std::string() : lower(f[0]);
                     return;
@@ -127,7 +125,7 @@ namespace gtasa::mods
                 while (!word.empty() && (word.back() == '\r' || word.back() == ' ' || word.back() == '\t'))
                     word.pop_back();
                 bool keep = true;
-                const std::string first = lower(word.substr(0, word.find_first_of(" \t#"))); // "inst // built by ..." is a section line too
+                const std::string first = lower(word.substr(0, word.find_first_of(" \t#,"))); // "inst // built by ..." and "inst,,,," are section lines too
                 if (!inst && first == "inst")
                     inst = true;
                 else if (inst && first == "end")

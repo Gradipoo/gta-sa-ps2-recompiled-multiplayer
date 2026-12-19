@@ -383,6 +383,10 @@ namespace rhi
                 ComPtr<IDXGIAdapter> adapter;
                 ComPtr<IDXGIFactory2> factory;
                 m_device.As(&dxgiDevice);
+                // [sa] DXGI queues up to 3 finished frames by default, which the player feels as late input (public issue 48).
+                // SA_D3D11_LOW_LATENCY=0 = that default.
+                if (ComPtr<IDXGIDevice1> latency; sa_env::defaultOn("SA_D3D11_LOW_LATENCY") && SUCCEEDED(m_device.As(&latency)))
+                    latency->SetMaximumFrameLatency(1);
                 dxgiDevice->GetAdapter(&adapter);
                 DXGI_ADAPTER_DESC adapterDesc{};
                 adapter->GetDesc(&adapterDesc);

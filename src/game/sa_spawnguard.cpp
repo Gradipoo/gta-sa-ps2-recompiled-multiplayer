@@ -23,6 +23,8 @@
 // - A wandering ped looking for somebody to talk to (0x458900) calls a method of each neighbour's active task. A neighbour whose
 //   task is already destroyed has none there ("[guest-branch:missing-target] source=0x458a70 target=0x0", seen once with four
 //   games in one street): it counts as one without a task, which the game skips.
+// - A ped's task slot can hold a value that is no task (0x64e, a crash on a black fade, public issue 53). Both readers of the
+//   slots (0x45FA90 active task, 0x45FAE0 its last sub-task) empty such a slot first (SA_TASK_SLOT_GUARD=0: off). Symptom only.
 #include "game/sa_spawnguard.h"
 #include "game/sa_addr.h" // game addresses (SLUS_209.46)
 #include "game/sa_diag.h" // plugin health (docs/REPORTING.md)
@@ -52,8 +54,10 @@ namespace gtasa::spawnguard
         constexpr uint32_t kMiPedType = 0x28u, kMiClump = 0x1Cu; // CPedModelInfo::m_pedType (AddToPopulation 0x1AA93C), the loaded clump (0x1AADC0)
         constexpr uint32_t kCivMale = 4u, kMale01 = 7u;
 
-        PS2Runtime::RecompiledFunction g_origAddPed = nullptr, g_origWorldAdd = nullptr, g_origForAllObjects = nullptr, g_origActiveTask = nullptr;
-        std::atomic<uint32_t> g_pedFixed{0}, g_pedLeft{0}, g_addRefused{0}, g_noFrame{0}, g_deadTask{0}, g_taskAsked{0};
+        PS2Runtime::RecompiledFunction g_origAddPed = nullptr, g_origWorldAdd = nullptr, g_origForAllObjects = nullptr, g_origActiveTask = nullptr,
+                                      g_origSimplestTask = nullptr;
+        std::atomic<uint32_t> g_pedFixed{0}, g_pedLeft{0}, g_addRefused{0}, g_noFrame{0}, g_deadTask{0}, g_taskAsked{0}, g_badSlot{0};
+        bool g_slotGuard = false; // set once by install(), before the game runs
         std::atomic<uint32_t> g_lastBadType{0}, g_lastBadCaller{0};
 
         // AddPed's jump table (0x64BDC0) sends these to a constructor; the rest to kAddPedNoPed
@@ -141,9 +145,48 @@ namespace gtasa::spawnguard
             g_origForAllObjects(rdram, ctx, runtime);
         }
 
+        // a task the game can call: a pointer into RAM with a method table whose sub-task method is a game function
+        bool callableTask(uint32_t task, PS2Runtime *runtime)
+        {
+            if ((task & 3u) || !inRam(task, 4u))
+                return false;
+            const uint32_t table = rd32(task);
+            return table && !(table & 3u) && inRam(table + kTaskSubTaskMethod, 4u) && runtime->hasFunction(rd32(table + kTaskSubTaskMethod));
+        }
+
+        // Both readers of a ped's task slots take the first non-zero one. A value there that is no task is zeroed, so this call
+        // and every later one go on to the next slot. It treats the symptom: who wrote the value is not known.
+        void dropBadSlots(uint32_t slots, uint32_t ra, PS2Runtime *runtime)
+        {
+            if (!g_slotGuard || (slots & 3u) || !inRam(slots, 4u * kTaskSlots))
+                return;
+            for (uint32_t i = 0; i < kTaskSlots; ++i)
+            {
+                const uint32_t task = rd32(slots + 4u * i);
+                if (!task)
+                    continue;
+                if (callableTask(task, runtime))
+                    return;
+                sa_guest::wr32(slots + 4u * i, 0u);
+                if (g_badSlot.fetch_add(1) < 8)
+                {
+                    const uint32_t ped = rd32(slots - kIntelTaskSlots);
+                    std::fprintf(stderr, "[sa-spawnguard] ped 0x%x task slot %u holds 0x%x, which is no task: emptied (asked from ra=0x%x)\n", ped, i, task, ra);
+                    gtasa::diag::health::note("spawnguard", sa_str::fmt<128>("no task in a ped's slot %u: 0x%x, emptied", i, task));
+                }
+            }
+        }
+
+        PS2_GUEST_CC void simplestTaskHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            dropBadSlots(GPR_U32(ctx, 4), GPR_U32(ctx, 31), runtime);
+            g_origSimplestTask(rdram, ctx, runtime);
+        }
+
         PS2_GUEST_CC void activeTaskHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const bool chat = GPR_U32(ctx, 31) == kRaChatNeighbourTask;
+            dropBadSlots(GPR_U32(ctx, 4), GPR_U32(ctx, 31), runtime);
             g_origActiveTask(rdram, ctx, runtime);
             if (!chat || ctx->pc != kRaChatNeighbourTask)
                 return;
@@ -177,14 +220,17 @@ namespace gtasa::spawnguard
             add = sa_hook::replace(runtime, kFnWorldAdd, &worldAddHook, g_origWorldAdd, "spawnguard", "spawnguard");
             add = sa_hook::replace(runtime, kFnFrameForAllObjects, &forAllObjectsHook, g_origForAllObjects, "spawnguard", "spawnguard") && add;
             add = sa_hook::replace(runtime, kFnActiveTask, &activeTaskHook, g_origActiveTask, "spawnguard", "spawnguard") && add;
+            g_slotGuard = sa_env::defaultOn("SA_TASK_SLOT_GUARD");
+            if (g_slotGuard)
+                add = sa_hook::replace(runtime, kFnSimplestActiveTask, &simplestTaskHook, g_origSimplestTask, "spawnguard", "spawnguard") && add;
         }
         std::fprintf(stderr, "[sa-spawnguard] %s\n",
                      !on ? "off (SA_SPAWN_GUARD=0)" : !(ped && add) ? "on, a hook failed" : worldOnly ? "CWorld::Add check only (SA_SPAWN_GUARD=2)" : "on");
         // spawnguard -> counters
         ps2control::addCommand("spawnguard", [on](const std::string &, ps2control::Reply reply) {
             char buf[240];
-            std::snprintf(buf, sizeof buf, "ok on=%d ped_fixed=%u ped_left=%u add_refused=%u no_frame=%u task_asked=%u dead_task=%u last_type=%d last_caller=0x%x", on ? 1 : 0,
-                          g_pedFixed.load(), g_pedLeft.load(), g_addRefused.load(), g_noFrame.load(), g_taskAsked.load(), g_deadTask.load(), static_cast<int>(g_lastBadType.load()),
+            std::snprintf(buf, sizeof buf, "ok on=%d ped_fixed=%u ped_left=%u add_refused=%u no_frame=%u task_asked=%u dead_task=%u bad_slot=%u last_type=%d last_caller=0x%x", on ? 1 : 0,
+                          g_pedFixed.load(), g_pedLeft.load(), g_addRefused.load(), g_noFrame.load(), g_taskAsked.load(), g_deadTask.load(), g_badSlot.load(), static_cast<int>(g_lastBadType.load()),
                           g_lastBadCaller.load());
             reply(buf);
         });

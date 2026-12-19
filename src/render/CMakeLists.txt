@@ -176,7 +176,8 @@ target_include_directories(sa_render PUBLIC "${CMAKE_SOURCE_DIR}/src" PRIVATE "$
 target_link_libraries(sa_render PUBLIC sa_rhi sa_platform imgui)
 
 # The Vulkan 1.1 path's headless check (tools/vk_legacy_check.py builds and runs it). Not part of `all`.
-if(SA_RHI_VULKAN AND NOT ANDROID)
+# The AppImage and the app bundles leave tests/ out (tools/build.py not_needed): no check.cpp, no target.
+if(SA_RHI_VULKAN AND NOT ANDROID AND EXISTS "${CMAKE_SOURCE_DIR}/tests/vk_legacy/check.cpp")
     FetchContent_GetProperties(volk)
     add_executable(vk_legacy_check EXCLUDE_FROM_ALL "${CMAKE_SOURCE_DIR}/tests/vk_legacy/check.cpp" ${SA_SHADER_HEADERS})
     target_include_directories(vk_legacy_check PRIVATE "${SA_SHADER_OUT}/spirv" "${volk_SOURCE_DIR}")
