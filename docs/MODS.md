@@ -979,6 +979,9 @@ the last before the game sees them; a file that fails is not used (the disc's fi
   no collision. `COL3` / `COL4` entries (most PC map and object mods) are rewritten as `COL2` - the same spheres, boxes,
   vertices, face groups and faces, without the PC shadow mesh. `COLL` / `COL2` entries are kept as they are. The report:
   `23 of 23 entries converted from COL3 to COL2 (shadow mesh dropped)`.
+- Every face has a light value that lights what stands on it. Map editors often leave it 0 on every face, and CJ is then drawn
+  almost black there. An entry whose faces are **all** 0 gets a normal value (day 15, night 2); an entry with any lit face is
+  left as written. `SA_MODS_COL_LIGHT=0`: as written.
 - Loose vehicle collision files (`hunter.col`, `rcbaron.col` in vehicle packs) match no disc file: the game takes a
   vehicle's collision from its model, on PC as on the console, so they are listed as unmatched.
 

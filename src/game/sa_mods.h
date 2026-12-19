@@ -21,6 +21,7 @@
 #include "runtime/ps2_disc_image.h"
 #include "util/u8path.h" // u8 / pathOf: a path as UTF-8 text and back
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
@@ -160,6 +161,8 @@ namespace gtasa::mods
         std::vector<ModEntry> enabledMods() const;
         // [sa] where each mod's text IPL lines place things (mapmods::Remapper::placed), by mod name; the trainer's Mod places page
         std::map<std::string, mapmods::Remapper::ModPlaced> placements() const;
+        // [sa] the bounds of every collision entry the enabled mods serve, by the model's name key (CBaseModelInfo +4)
+        std::unordered_map<uint32_t, std::array<float, 10>> colBounds() const;
         const std::filesystem::path &root() const { return m_root; }
 
         // [sa] PC-format models / texture dictionaries a mod ships for gta3.img entries (never served to the game: the host
@@ -224,6 +227,7 @@ namespace gtasa::mods
             std::vector<newids::NewModel> newModels;
             std::vector<std::string> newNotes;
             std::map<std::string, mapmods::Remapper::ModPlaced> placed; // [sa] Mod places page
+            std::unordered_map<uint32_t, std::array<float, 10>> colBounds; // [sa] the mods' collision entries' bounds, by the model's name key (sa_mapcol.cpp)
             std::unordered_map<std::string, File> side; // [sa] entries of the other archives (cutscene.img ...), lowercase
             struct SideRepl
             {

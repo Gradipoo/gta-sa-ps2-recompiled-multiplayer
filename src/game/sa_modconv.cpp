@@ -452,6 +452,43 @@ namespace gtasa::mods::conv
         e[30] = e[31] = 0xFF; // model id: none
         return true;
     }
+    int lightUnlitCol(std::vector<uint8_t> &data)
+    {
+        int changed = 0;
+        forEachColEntry(data, 32, [&](size_t p, uint64_t total) {
+            uint8_t *e = data.data() + p;
+            if (std::memcmp(e, "COL2", 4) != 0 || total < 104)
+                return;
+            const uint64_t faces = le16(e + 76), first = 4ull + le32(e + 100), bytes = faces * kFace;
+            if (!faces || first + bytes > total)
+                return;
+            for (uint64_t i = 0; i < faces; ++i)
+                if (e[first + i * kFace + 7])
+                    return;
+            for (uint64_t i = 0; i < faces; ++i)
+                e[first + i * kFace + 7] = kUnlitFaceLight;
+            ++changed;
+        });
+        return changed;
+    }
+    std::vector<ColBounds> colEntryBounds(const std::vector<uint8_t> &data)
+    {
+        std::vector<ColBounds> out;
+        forEachColEntry(data, 32, [&](size_t p, uint64_t total) {
+            if (total < 72)
+                return;
+            float f[10];
+            std::memcpy(f, data.data() + p + 32, sizeof f);
+            ColBounds b;
+            b.name = colEntryName(data, p);
+            if (std::memcmp(data.data() + p, "COLL", 4) == 0) // version 1: radius, centre, min, max
+                b.box = {f[4], f[5], f[6], f[7], f[8], f[9], f[1], f[2], f[3], f[0]};
+            else
+                std::copy(f, f + 10, b.box.begin());
+            out.push_back(std::move(b));
+        });
+        return out;
+    }
     std::vector<std::string> colEntryNames(const std::vector<uint8_t> &data)
     {
         std::vector<std::string> names;

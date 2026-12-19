@@ -125,6 +125,13 @@ memory for every model each time, until the game's memory was full (Proper Fixes
 door). The rest is now filled with one entry that belongs to no model (`SA_MODS_COLPAD=0`: zeros, as before), and a model that is read again
 gives its old data back first (`SA_COL_RELOAD_FREE=0`: as before). `drawdist` shows `colparse=read/over old data/on`.
 
+**Bounds before the model enters the world.** The game files every map entity into the world's 50 m sectors by its model's bounding
+box, and tests collision only for what is filed where you are. While the level loads, a model whose collision is in an area file still
+has the disc's box. A mod that gives a small disc model a large shape (The Dark Knight Begins turns `tiny_rock`, 1 m wide, into a
+170 m cave) was therefore solid only around its origin. Now the box of the mod's own collision entry is put on such a model before the
+entity is added (`SA_MAPCOL_BOUNDS=0`: as before; `mapcol` shows `bounds_set`). Hidden run, 3007 downward probes over that cave and the
+manor: 1349 missed the mesh before, 1 after (at an edge).
+
 ## A mod IPL that replaces a disc IPL keeps the disc's order
 
 The disc's stream IPLs name a building's LOD by its index in the area's text IPL (`LAE.IPL` ...). A PC copy of that file (a retexture such as
@@ -180,6 +187,7 @@ The log says what became of every save: `[mapsave] SAVE LOADED: all 28 blocks re
 | `SA_MAPSAVE=0` | the mods' lines mix with the disc's in the game's tables (a save can be refused, or hide other buildings) |
 | `SA_MAPMODS_BNRY=1` | serve a mod's binary stream IPLs over the disc's (PC ids: wrong models) |
 | `SA_MAPCOL=0` | no extra collision slots near a map mod's placements (the old behaviour: models whose collision file is far away have none) |
+| `SA_MAPCOL_BOUNDS=0` | a model keeps the disc's bounding box until its collision file is read (a mod's much larger shape is solid only near its origin) |
 | `SA_MODS_COLPAD=0` | a shorter collision file of a mod is followed by zeros (the game can read it for ever and fill its memory) |
 | `SA_COL_RELOAD_FREE=0` | a model's old collision data stays in memory when its file is read again |
 | `SA_LIMITS_MODS=0` | no extra ptr node pool size for the mods' IPL lines |

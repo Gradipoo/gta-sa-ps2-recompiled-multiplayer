@@ -4,6 +4,7 @@
 #include "util/bytes.h" // sa_util::le32
 #include "game/sa_addr.h" // [sa] game addresses (cleanup F1: the named constants of this file)
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
+#include "game/sa_hook.h" // sa_hook::replace
 #include "game/sa_mapcol.h"
 
 #include "game/game_functions.h"
@@ -15,6 +16,7 @@
 #include "runtime/ps2_control.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -24,6 +26,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -214,6 +217,41 @@ namespace gtasa::mapcol
             g_held.store(held);
         }
 
+        // [sa] Bounds before a map entity enters the world (docs/MODS_MAPS.md). CWorld::Add files an entity into the world's sectors by
+        // its model's bounding box, and only the sectors it is filed in are tested for collision. While the level loads, a model whose
+        // collision is in an area file still has the DISC's box; a mod's bigger collision arrives later and the entity is not filed
+        // again: a mod that turns a small disc rock into a cave was solid only near its origin. So before the entity is added, a model
+        // that has no collision data yet gets the box of the mod's entry (the same bytes the game reads with the data later).
+        PS2Runtime::RecompiledFunction g_origWorldAdd = nullptr;
+        std::unordered_map<uint32_t, std::array<float, 10>> g_bounds; // by name key; guest thread only
+        const mods::ModDisc *g_boundsOf = nullptr;
+        std::atomic<int> g_boundsSet{0};
+        PS2_GUEST_CC void boundsBeforeAddHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t e = phys(GPR_U32(ctx, 4));
+            if (mods::ModDisc *md = mods::current(); md && e && !(e & 3u) && e + 0x38u <= PS2_RAM_SIZE)
+            {
+                if (md != g_boundsOf)
+                {
+                    g_boundsOf = md;
+                    g_bounds = md->colBounds();
+                }
+                const int id = static_cast<int16_t>(rdram[e + 0x22] | rdram[e + 0x23] << 8);
+                const uint32_t mi = g_bounds.empty() || id < 0 || id >= kModelSlots ? 0u : phys(le32(rdram + phys(kModelInfoPtrs) + 4u * static_cast<uint32_t>(id)));
+                const uint32_t col = mi && mi + 0x18u <= PS2_RAM_SIZE ? phys(le32(rdram + mi + 0x14)) : 0u;
+                if (col && col + 0x30u <= PS2_RAM_SIZE && !le32(rdram + col + 0x2C)) // (with data: the box is the data's already)
+                {
+                    const auto at = g_bounds.find(le32(rdram + mi + 4));
+                    if (at != g_bounds.end() && std::memcmp(rdram + col, at->second.data(), sizeof at->second) != 0)
+                    {
+                        std::memcpy(rdram + col, at->second.data(), sizeof at->second);
+                        g_boundsSet.fetch_add(1);
+                    }
+                }
+            }
+            g_origWorldAdd(rdram, ctx, runtime);
+        }
+
         // CColStore::LoadCollision (pos ptr in a0): our references first, then the original as a tail call (it can be unwound midway)
         PS2_GUEST_CC void loadCollisionHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
@@ -235,12 +273,14 @@ namespace gtasa::mapcol
         if (!enabled())
             return;
         runtime.replaceFunction(kFnLoadCollision, &loadCollisionHook);
+        if (sa_env::defaultOn("SA_MAPCOL_BOUNDS"))
+            sa_hook::replace(runtime, ::gtasa::addr::kFnWorldAdd, &boundsBeforeAddHook, g_origWorldAdd, "mapcol", "mapcol");
         ps2control::addCommand("mapcol", [](const std::string &, ps2control::Reply reply) {
             std::lock_guard<std::mutex> lock(g_mutex);
             std::string out = "ok ready=" + std::to_string(g_ready ? 1 : 0) + " calls=" + std::to_string(g_calls.load()) + " placements=" + std::to_string(g_placements.load()) +
                               " no_model=" + std::to_string(g_noModel.load()) + " no_col=" + std::to_string(g_noCol.load()) + " always=" + std::to_string(g_always.load()) +
                               " groups=" + std::to_string(g_groups.size()) + " held=" + std::to_string(g_held.load()) + " adds=" + std::to_string(g_adds.load()) +
-                              " drops=" + std::to_string(g_drops.load());
+                              " drops=" + std::to_string(g_drops.load()) + " bounds_set=" + std::to_string(g_boundsSet.load());
             for (const Group &g : g_groups)
             {
                 char b[160];

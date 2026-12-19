@@ -211,6 +211,31 @@ static void testColLimit()
     CHECK(names.size() == 2 && names[0] == "small_a" && names[1] == "small_b", "the small ones stay in order");
 }
 
+// [sa] a mod's collision without any face light gets one; one lit face keeps the entry as written; bounds come in the model's order
+static void testColLight()
+{
+    auto entry = [](uint8_t secondLight) {
+        std::vector<uint8_t> e(104 + 2 * 8, 0);
+        std::memcpy(e.data(), "COL2", 4);
+        const uint32_t sz = static_cast<uint32_t>(e.size() - 8), off = 100; // faces at byte 104 (offsets are from byte 4)
+        std::memcpy(e.data() + 4, &sz, 4);
+        std::memcpy(e.data() + 8, "cave", 4);
+        const float box[10] = {-1, -2, -3, 4, 5, 6, 7, 8, 9, 10};
+        std::memcpy(e.data() + 32, box, sizeof box);
+        const uint16_t faces = 2;
+        std::memcpy(e.data() + 76, &faces, 2);
+        std::memcpy(e.data() + 100, &off, 4);
+        e[104 + 8 + 7] = secondLight;
+        return e;
+    };
+    std::vector<uint8_t> dark = entry(0), lit = entry(0x0F);
+    const std::vector<uint8_t> before = lit;
+    CHECK(lightUnlitCol(dark) == 1 && dark[104 + 7] == kUnlitFaceLight && dark[104 + 15] == kUnlitFaceLight, "an unlit entry is lit");
+    CHECK(lightUnlitCol(lit) == 0 && lit == before, "an entry with a lit face stays");
+    const auto b = colEntryBounds(dark);
+    CHECK(b.size() == 1 && b[0].name == "cave" && b[0].box[0] == -1 && b[0].box[5] == 6 && b[0].box[9] == 10, "bounds");
+}
+
 int main(int argc, char **argv)
 {
     if (argc >= 4 && std::strcmp(argv[1], "--convert") == 0)
@@ -275,6 +300,7 @@ int main(int argc, char **argv)
     testIfp();
     testColBad();
     testColLimit();
+    testColLight();
     std::printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);
     return g_fail ? 1 : 0;
 }

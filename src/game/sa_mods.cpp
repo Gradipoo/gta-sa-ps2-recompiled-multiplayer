@@ -23,6 +23,7 @@
 #include <sstream>
 
 #include "game/sa_mod_formats.h"
+#include "game/sa_keygen.h" // uppercaseKey
 #include "game/sa_modconv.h"
 #include "game/sa_modmgr.h"
 #include "game/sa_mods_merge.h"
@@ -341,6 +342,16 @@ namespace gtasa::mods
         // 0x8923a0) reads each entry's body (size - 0x18 bytes) into a static buffer at 0x89BB80 without a bound check: the buffer is the
         // last 32768 bytes of the overlay's bss, the game heap follows at 0x8A5110 (a bigger entry overwrote the heap: the load
         // stopped at "Loading MODnnn.COL"). SA_MAPMODS_COL_MAX=n overrides
+        // [sa] a mod's collision as served: unlit entries get a light (SA_MODS_COL_LIGHT=0: as written), and the bounds of every
+        // entry are noted for sa_mapcol.cpp. Returns the number of entries lit.
+        int finishCol(std::vector<uint8_t> &data, std::unordered_map<uint32_t, std::array<float, 10>> &bounds)
+        {
+            for (const conv::ColBounds &b : conv::colEntryBounds(data))
+                bounds[keygen::uppercaseKey(b.name)] = b.box;
+            return sa_env::off("SA_MODS_COL_LIGHT") ? 0 : conv::lightUnlitCol(data);
+        }
+        std::string unlitNote(int n) { return std::to_string(n) + " collision entries had no light on any face: given a normal one"; }
+
         size_t colFileMaxEntry()
         {
             static const size_t v = [] {
@@ -1285,6 +1296,8 @@ namespace gtasa::mods
                                     const std::vector<std::string> big = conv::limitColEntries(*colOut, colFileMaxEntry()); // [sa] the game's COLFILE buffer
                                     for (const std::string &cn : conv::colEntryNames(*colOut))
                                         colNames.insert(lower(cn));
+                                    if (const int unlit = finishCol(*colOut, snap->colBounds))
+                                        snap->newNotes.push_back(key + "/" + it.name + ": " + unlitNote(unlit));
                                     if (!big.empty())
                                         snap->newNotes.push_back(key + "/" + it.name + ": " + std::to_string(big.size()) + " collision entries over " + std::to_string(colFileMaxEntry()) +
                                                                  " bytes left out (the game's COLFILE buffer): " + big[0] + (big.size() > 1 ? ", ..." : ""));
@@ -1679,6 +1692,12 @@ namespace gtasa::mods
                         }
                         else
                             convNote = "; " + std::to_string(cs.coll + cs.col2) + " entries (" + (cs.coll ? "COLL" : "COL2") + "), as they are";
+                        {
+                            auto lit = std::make_shared<std::vector<uint8_t>>(*data);
+                            if (const int unlit = finishCol(*lit, snap->colBounds))
+                                convNote += "; " + unlitNote(unlit);
+                            data = std::move(lit);
+                        }
                         logOut += "col " + name + "/" + rel + convNote.substr(1) + "\n";
                         if (newDataKind == "COLFILE") // [sa] new objects: the game's file buffer holds entries up to colFileMaxEntry() bytes
                         {
@@ -3368,6 +3387,16 @@ namespace gtasa::mods
                 if (m.enabled)
                     out.push_back({m.name, m.dir});
         return out;
+    }
+
+    std::unordered_map<uint32_t, std::array<float, 10>> ModDisc::colBounds() const
+    {
+        std::shared_ptr<const Snapshot> snap;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            snap = m_snap;
+        }
+        return snap ? snap->colBounds : std::unordered_map<uint32_t, std::array<float, 10>>{};
     }
 
     std::map<std::string, mapmods::Remapper::ModPlaced> ModDisc::placements() const
