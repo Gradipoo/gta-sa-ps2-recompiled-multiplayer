@@ -240,15 +240,18 @@ def s_vehicles():
 
 def s_door():
     d = games[1]
+    # the old spot (GY - 20) is off the loaded map in a fresh game: players fell into the void and the car landed on a roof
+    # ~20 m up. This is open street in the Grove Street cul-de-sac, away from CJ's front door (the INTRO1 marker).
+    DX, DY = 2485.0, -1668.0
     racers = (2, 3) if len(games) >= 4 else (0, 2)  # max 3 games before 3 PM: the host races too
-    tp(d, GX, GY - 20, GZ)
-    car, r = spawn_car(d, 560, GX + 4, GY - 20, GZ + 0.5)
+    tp(d, DX, DY, GZ)
+    car, r = spawn_car(d, 560, DX + 4, DY, GZ + 0.5)
     if not car:
         return ["door: create failed %s" % r.strip()[:80]]
     time.sleep(2)
     # c2 and c3 both stand at the driver door and press Triangle in the same frame window
     for i, dx in zip(racers, (-1.2, -1.6)):
-        tp(games[i], GX + 4 + dx, GY - 20, GZ)
+        tp(games[i], DX + 4 + dx, DY, GZ)
     time.sleep(2)
     for i in racers:
         triangle(games[i])
