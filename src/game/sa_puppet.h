@@ -10,6 +10,7 @@
 // The online layer (sa_net.cpp) drives puppets through the functions below.
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -46,6 +47,9 @@ namespace gtasa::puppet
         float pos[3] = {};
         float move[3] = {}, turn[3] = {}; // CPhysical move / turn speed (per 1/50 s)
         float health = 1000;
+        // when this state was the car's: this machine's clock (for a remote car: estimated from the sender's sample age and the
+        // network delay, sa_net.cpp). The copy is moved on from here by its speed. Unset (zero): when setCar is called.
+        std::chrono::steady_clock::time_point at{};
     };
 
     // The local player as the game has it this frame (sampled on the game thread after CPlayerInfo::Process of player 1).
@@ -59,8 +63,13 @@ namespace gtasa::puppet
         float health = 0, armour = 0;
         uint8_t clothes[kClothesDescSize] = {}; // CJ's clothes description with fat / muscle from his stats
         int character = 0;                      // the starting look's index (characters()); its bones are not gameplay state
+        std::chrono::steady_clock::time_point at{}; // when the game thread sampled it (car.at is the same)
     };
     bool localState(LocalState &out); // any thread; false before the first frame
+    // The buttons held in any frame sampled since the last call (any thread; the network's sender calls it once per send).
+    // The network sends ~30 times a second; at a higher frame rate a tap can start and end between two sends, and only
+    // the current frame's buttons would miss it.
+    uint16_t takePressedButtons();
 
     // The starting looks: proportions, hair and body. Hair, clothes, fat and muscle are ordinary game state from then on
     // (barbers, clothes shops, the gym, eating change them); the proportions stay.
