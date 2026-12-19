@@ -4,6 +4,7 @@
     python3 tools/guestfn.py 0x264040          function start? name, generated file, callers / callees, host hooks
     python3 tools/guestfn.py 0x007095D0        a global: names + sources + status, relocated-table membership
     python3 tools/guestfn.py FindPlayerPed     by name (case-insensitive substring of any known name)
+    python3 tools/guestfn.py CWorld::Add       the original names (status "name table ...", where the private table is present)
     python3 tools/guestfn.py 0x264040 --callers 50 --json
 
 Every line names its source (tools/guestdb.py lists them). What no source knows is printed as "unknown", never guessed.
@@ -32,7 +33,8 @@ def parse_addr(s):
 
 
 def fn_label(addr, root):
-    names = sorted({s["name"] for s in db.symbols(root) if s["addr"] == addr and not s.get("const")})
+    names = sorted({s["name"] for s in db.symbols_by_addr(root).get(addr, []) if not s.get("const")},
+                   key=lambda n: ("::" not in n, n))
     return ("%s (%s)" % (db.hexa(addr), ", ".join(names[:2]))) if names else db.hexa(addr)
 
 
@@ -72,12 +74,12 @@ def describe(addr, root, ncallers=20, as_json=False):
         say("function start: not code (%s)" % where)
 
     # names
-    syms = [s for s in db.symbols(root) if s["addr"] == addr]
+    syms = db.symbols_by_addr(root).get(addr, [])
     target = f[0] if f and f[0] != addr else None
     if syms:
         say("names:")
         seen = set()
-        for s in sorted(syms, key=lambda s: (s.get("const", False), s["source"])):
+        for s in sorted(syms, key=lambda s: (not s.get("table"), s.get("const", False), s["source"])):
             key = (s["name"], s["source"])
             if key in seen:
                 continue
@@ -89,7 +91,7 @@ def describe(addr, root, ncallers=20, as_json=False):
     else:
         say("names: unknown (no source names %s)" % db.hexa(addr))
     if target:
-        tn = [s for s in db.symbols(root) if s["addr"] == target and not s.get("const")]
+        tn = [s for s in db.symbols_by_addr(root).get(target, []) if not s.get("const")]
         say("containing function's name: %s" % (", ".join(sorted({s["name"] for s in tn})) if tn else "unknown"))
 
     # relocated tables
@@ -165,7 +167,8 @@ def describe(addr, root, ncallers=20, as_json=False):
 
 def by_name(q, root, as_json):
     ql = q.lower()
-    hits = [s for s in db.symbols(root) if ql in s["name"].lower() or any(ql in x.lower() for x in s.get("syms", []))]
+    hits = [s for s in db.symbols(root) if ql in s["name"].lower() or any(ql in x.lower() for x in s.get("syms", []))
+            or ql in s.get("mangled", "").lower()]
     if not hits:
         print("unknown: no source names anything like %r (try a shorter part, or tools/find_helper.py %s)" % (q, q))
         return 1
@@ -186,15 +189,16 @@ def by_name(q, root, as_json):
             print("    %s%s  [%s] %s" % (s["name"], extra, s["status"], s["source"]))
         if len(v) > 6:
             print("    +%d more" % (len(v) - 6))
-    vals = {}
+    vals, table = {}, {}
     for a, v in by.items():
         for s in v:
             for n in [s["name"]] + s.get("syms", []):
                 if ql in n.lower():
-                    vals.setdefault(n, set()).add(a)
-    clash = {n: a for n, a in vals.items() if len(a) > 1}
-    for n, a in sorted(clash.items()):
-        print("!! %s is given %d different addresses: %s" % (n, len(a), ", ".join(db.hexa(x) for x in sorted(a))))
+                    (table if s.get("table") else vals).setdefault(n, set()).add(a)
+    for n, a in sorted(vals.items()):
+        t = table.get(n, set())  # several addresses in the name table are overloads, no clash
+        if len(a | t) > 1 and not (t and a <= t):
+            print("!! %s is given %d different addresses: %s" % (n, len(a | t), ", ".join(db.hexa(x) for x in sorted(a | t))))
     return 0
 
 

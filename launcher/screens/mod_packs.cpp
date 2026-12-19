@@ -66,7 +66,6 @@ namespace screens::modpacks
             // the page follows a run: where its panel is (content coordinates) and which phase it was in (0 none, 1 running, 2 result)
             float panelTop = 0, resultTop = 0;
             int phase = 0, shownPhase = 0;
-            bool catalogue = false; // the page shows the single mods (the last draw), not the packs
             std::string search;     // the catalogue's search box
             std::string showId;     // the card a drop opened: the page scrolls to it
             double followUntil = 0; // the page keeps the panel in view this long after a change (the content's height settles over a frame or two)
@@ -86,8 +85,12 @@ namespace screens::modpacks
         {
             return s == "works" ? theme::kTeal : s == "partly" ? theme::kAmber : s == "not_yet" ? theme::kRed : theme::kDim;
         }
-        std::string badgeWord(const std::string &b) { return statusWord(b == "works_in_part" ? "partly" : b); }
         Color packBadgeColor(const std::string &b) { return partStatusColor(b == "works_in_part" ? "partly" : b); }
+        // the badge as a mark: a tick, a cross, a question mark (not tried), an exclamation mark for everything between
+        char32_t badgeMark(const std::string &b)
+        {
+            return b == "works" ? theme::icon::kCheck : b == "not_yet" ? theme::icon::kCancel : b == "untested" ? theme::icon::kHelp : theme::icon::kWarning;
+        }
 
         const char *platformKey()
         {
@@ -525,14 +528,34 @@ namespace screens::modpacks
 
         // ---- one card --------------------------------------------------------------------------------------------------
         // The row: what is always there. A press opens or closes the card.
-        void recipeRow(Col &c, const mp::Recipe *r, Card &cd, const std::string &id, Rect box, const std::vector<const Json *> &parts, bool open, bool running)
+        // on again: without the parts that were off before, or that the recipe left off (`left_off`, src/game/sa_mod_pack.h)
+        void switchParts(App &app, const std::vector<const Json *> &parts, bool anyOn, const std::string &name)
+        {
+            std::vector<std::string> all, back;
+            for (const Json *p : parts)
+            {
+                all.push_back((*p)["name"].str());
+                if (!(*p)["left_off"].boolean())
+                    back.push_back(all.back());
+            }
+            const std::vector<std::string> &names = anyOn || back.empty() ? all : back;
+            std::vector<std::string> args = {anyOn ? "disable" : "enable"};
+            args.insert(args.end(), names.begin(), names.end());
+            app.startModsCommand(args, anyOn ? trf("Turning off {0}", {name}) : trf("Turning on {0}", {name}));
+        }
+
+        void recipeRow(App &app, Col &c, const mp::Recipe *r, Card &cd, const std::string &id, Rect box, const std::vector<const Json *> &parts, bool open, bool running)
         {
             const bool narrow = box.w < px(560);
             const float lead = px(28), top = c.y; // the arrow's room
             const std::string name = r ? r->name : tr("Another pack");
             const std::string badge = r ? mp::recipeBadge(*r) : std::string();
-            const float badgeW = r ? ui::pillWidth(badgeWord(badge)) + px(8) : 0;
-            const float nameW = c.w - lead - (narrow || !r ? 0 : badgeW + px(12));
+            const float badgeW = r ? px(26) : 0;
+            const std::string kind = r && !r->mod ? tr("Pack") : std::string();
+            const float kindW = kind.empty() ? 0 : ui::pillWidth(kind) + px(8);
+            const std::string get = tr("Get");
+            const float ctlW = !r ? 0 : std::max(px(56), ui::buttonWidth(get)) + px(12);
+            const float nameW = c.w - lead - ctlW - (narrow || !r ? 0 : badgeW + kindW + px(12));
             std::string by;
             for (size_t i = 0; r && i < r->authors.size(); ++i)
                 by += (i ? ", " : "") + r->authors[i];
@@ -548,25 +571,51 @@ namespace screens::modpacks
             const Color stateC = parts.empty() ? theme::kFaint : on ? theme::kTeal : theme::kDim;
             const float small = px(theme::smallText());
             const float nameH = ui::paragraphHeight(kFontSemibold, px(theme::kHeading), nameW, name, 1.25f);
-            const float underH = ui::paragraphHeight(kFontBody, small, c.w - lead, under, 1.3f);
+            const float underH = ui::paragraphHeight(kFontBody, small, c.w - lead - ctlW, under, 1.3f);
             const float stateH = r && (narrow || !parts.empty()) ? px(24) : 0; // "Not installed" fits beside the author on a wide page
             const float h = std::max(px(theme::tap(44)), nameH + underH + stateH);
             if (!c.dry)
             {
-                if (ui::foldRow("#row" + id, {box.x, box.y, box.w, h + (top - box.y) * 2}, c.x + px(8), open))
+                if (ui::foldRow("#row" + id, {box.x, box.y, box.w - ctlW - (r ? px(12) : 0), h + (top - box.y) * 2}, c.x + px(8), open))
                     cd.open = !cd.open;
                 float y = top;
+                const float mid = top + h * 0.5f; // the mark, the chip and Get / the switch: centred on the header
                 ui::paragraph(kFontSemibold, px(theme::kHeading), {c.x + lead, y, nameW, 0}, theme::kText, name, 1.25f);
                 if (r && !narrow)
-                    ui::pill({c.x + c.w - badgeW, y, badgeW, px(24)}, badgeWord(badge), packBadgeColor(badge));
+                {
+                    drawIcon(kFontIcons, px(16), c.x + c.w - ctlW - badgeW * 0.5f, mid, packBadgeColor(badge), badgeMark(badge));
+                    if (!kind.empty())
+                        ui::pill({c.x + c.w - ctlW - badgeW - kindW, mid - px(12), kindW, px(24)}, kind, theme::kDim);
+                }
+                if (r && !running)
+                {
+                    const float right = c.x + c.w;
+                    if (parts.empty())
+                    {
+                        const float w = ui::buttonWidth(get);
+                        if (ui::button(get, {right - w, mid - px(theme::tap(36)) * 0.5f, w, px(theme::tap(36))}, ButtonStyle::Secondary))
+                            cd.open = true; // the steps: the author's page, then the file
+                    }
+                    else
+                    {
+                        bool value = on > 0;
+                        if (ui::toggle("#cat-on", {right - px(44), mid - px(24), px(44), px(48)}, value, !app.busy()))
+                            switchParts(app, parts, on > 0, name);
+                    }
+                }
                 y += nameH;
-                ui::paragraph(kFontBody, small, {c.x + lead, y, c.w - lead, 0}, theme::kDim, under + (stateH > 0 || !r ? "" : "  \xC2\xB7  " + state), 1.3f);
+                ui::paragraph(kFontBody, small, {c.x + lead, y, c.w - lead - ctlW, 0}, theme::kDim, under + (stateH > 0 || !r ? "" : "  \xC2\xB7  " + state), 1.3f);
                 y += underH;
                 float x = c.x + lead;
                 if (stateH > 0 && narrow)
                 {
-                    ui::pill({x, y + px(2), badgeW, px(22)}, badgeWord(badge), packBadgeColor(badge));
+                    drawIcon(kFontIcons, px(15), x + px(7), y + px(13), packBadgeColor(badge), badgeMark(badge));
                     x += badgeW + px(10);
+                    if (!kind.empty())
+                    {
+                        ui::pill({x, y + px(2), kindW, px(22)}, kind, theme::kDim);
+                        x += kindW + px(10);
+                    }
                 }
                 if (stateH > 0)
                     ui::label(kFontSemibold, small, {x, y, c.x + c.w - x, px(24)}, stateC, state);
@@ -590,7 +639,7 @@ namespace screens::modpacks
                 parts.clear(); // they appear one by one: nothing above Cancel may move
             const std::string name = r ? r->name : tr("Another pack");
             const bool open = cd.open || running;
-            recipeRow(c, r, cd, id, box, parts, open, running);
+            recipeRow(app, c, r, cd, id, box, parts, open, running);
             if (!open)
                 return c.y - box.y + px(12);
             c.gap(px(12));
@@ -695,22 +744,9 @@ namespace screens::modpacks
                     x += w - lead + px(8);
                     return hit;
                 };
-                // on again: without the parts that were off before, or that the recipe left off (`left_off`, src/game/sa_mod_pack.h)
-                std::vector<std::string> all, back;
-                for (const Json *p : parts)
-                {
-                    all.push_back((*p)["name"].str());
-                    if (!(*p)["left_off"].boolean())
-                        back.push_back(all.back());
-                }
-                const std::vector<std::string> &names = on > 0 || back.empty() ? all : back;
                 const bool one = r && r->mod; // the words of one mod, not of a pack
-                if (small(on > 0 ? (one ? tr("Switch the mod off") : tr("Switch the pack off")) : (one ? tr("Switch the mod on") : tr("Switch the pack on")), ButtonStyle::Secondary, idle))
-                {
-                    std::vector<std::string> args = {on > 0 ? "disable" : "enable"};
-                    args.insert(args.end(), names.begin(), names.end());
-                    app.startModsCommand(args, on > 0 ? trf("Turning off {0}", {name}) : trf("Turning on {0}", {name}));
-                }
+                if (!r && small(on > 0 ? tr("Switch the pack off") : tr("Switch the pack on"), ButtonStyle::Secondary, idle))
+                    switchParts(app, parts, on > 0, name);
                 const std::string rem = cd.confirmRemove ? tr("Really remove it?") : one ? tr("Remove the mod") : tr("Remove the pack");
                 if (small(rem, cd.confirmRemove ? ButtonStyle::Danger : ButtonStyle::Ghost, idle))
                 {
@@ -1089,8 +1125,6 @@ namespace screens::modpacks
         mp::Match best = mp::Match::No;
         for (const mp::Recipe &r : mp::recipes())
         {
-            if (r.mod != g.catalogue)
-                continue;
             classifyChosen(file, &r);
             if (file.match > best)
             {
@@ -1104,17 +1138,16 @@ namespace screens::modpacks
         return true;
     }
 
-    void draw(App &app, Rect r, bool catalogue)
+    void draw(App &app, Rect r)
     {
-        g.catalogue = catalogue;
         if (!g.demoActive && g.runId.empty() && g.cards.empty() && mp::recipes().empty())
         {
             ui::paragraph(kFontBody, px(theme::bodyText()), {r.x, r.y, r.w, 0}, theme::kFaint, tr("The list of packs is missing."));
         }
-        const ui::Id scroll = ui::id(catalogue ? "#mods-catalogue" : "#mods-packs");
+        const ui::Id scroll = ui::id("#mods-catalogue");
         ui::beginScroll(scroll, r);
         float y = r.y;
-        const float cardW = std::min(r.w, px(760));
+        const float cardW = r.w; // the same right edge as My mods and the top bar
         const float x = r.x;
         auto place = [&](const mp::Recipe *rc, const std::string &id) {
             Card &cd = g.cards[id];
@@ -1140,31 +1173,58 @@ namespace screens::modpacks
             }
             y += h + px(10);
         };
-        if (catalogue)
         {
-            ui::textField("#cat-search", {x, y, std::min(cardW, px(360)), px(theme::tap(36))}, g.search, tr("Search"), 80);
-            y += px(theme::tap(36)) + px(10);
+            // the search box and, beside it, "Refresh catalogue" (the last press's answer goes under them)
+            const float h = px(theme::tap(44)), sw = cardW - h - px(8);
+            ui::textField("#cat-search", {x, y, sw, h}, g.search, tr("Search"), 80);
+            if (ui::iconButton("#cat-refresh", theme::icon::kRefresh, {x + sw + px(8), y, h, h}, tr("Refresh catalogue"), !app.catalogueRefreshing(), px(18)))
+                app.refreshCatalogue();
+            y += h + px(10);
+            if (!app.catalogueStatus.empty())
+            {
+                ui::paragraph(kFontBody, px(theme::smallText()), {x, y, cardW, 0}, theme::kDim, app.catalogueStatus, 1.3f);
+                y += px(28);
+            }
+            if (app.catalogueRefreshing())
+                ui::wakeAt(ui::state.wall + 0.1);
         }
         const std::string wanted = sa_util::lower(g.search);
         int shown = 0;
+        for (const mp::Waiting &w : mp::newerEntries()) // entries for a newer launcher: first, so the update is seen
+        {
+            if (!wanted.empty() && sa_util::lower(w.name).find(wanted) == std::string::npos)
+                continue;
+            ++shown;
+            const float pad = px(16), h = px(64);
+            const std::string chip = trf("Needs launcher {0}", {w.needs}), update = tr("Update");
+            const float chipW = ui::pillWidth(chip) + px(8), upW = app.updateAvailable() ? ui::buttonWidth(update) : 0;
+            const float tw = cardW - pad * 2 - (upW > 0 ? upW + px(10) : 0);
+            ui::card({x, y, cardW, h});
+            ui::label(kFontSemibold, px(theme::bodyText()), {x + pad, y + px(10), tw - chipW - px(8), px(22)}, theme::kText, w.name);
+            ui::pill({x + pad + tw - chipW, y + px(10), chipW, px(22)}, chip, theme::kAmber);
+            ui::label(kFontBody, px(theme::smallText()), {x + pad, y + px(36), tw, px(20)}, theme::kDim, tr("Update the launcher to use it."));
+            if (upW > 0 && ui::button(update, {x + cardW - pad - upW, y + px(14), upW, px(36)}, ButtonStyle::Secondary))
+                app.updatePanelOpen = true;
+            y += h + px(10);
+        }
         for (const mp::Recipe &rc : mp::recipes())
         {
             std::string text = rc.name;
             for (const std::string &a : rc.authors)
                 text += " " + a;
-            if (rc.mod != catalogue || (catalogue && !wanted.empty() && sa_util::lower(text).find(wanted) == std::string::npos))
+            if (!wanted.empty() && sa_util::lower(text).find(wanted) == std::string::npos)
                 continue;
             ++shown;
             ui::pushId(rc.id);
             place(&rc, rc.id);
             ui::popId();
         }
-        if (catalogue && !shown)
+        if (!shown)
         {
             ui::paragraph(kFontBody, px(theme::smallText()), {x, y, cardW, 0}, theme::kDim, tr("No mod with that name here yet."), 1.3f);
             y += px(28);
         }
-        if (!catalogue)
+        if (wanted.empty())
         {
             ui::pushId("#other");
             place(nullptr, "");

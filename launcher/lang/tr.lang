@@ -25,7 +25,6 @@ Address {0}, but no code. That works only if your friend plays without one.	Adre
 All	Tümü
 All files	Tüm dosyalar
 All mods	Tüm modlar
-Allowed	İzinli
 Already building there	Burada zaten derleniyor
 Always dark.	Hep koyu.
 Always light.	Hep açık.
@@ -82,7 +81,6 @@ CHECKS	KONTROLLER
 CHOSEN	SEÇİLDİ
 CLEO scripts	CLEO betikleri
 CMake wasn't found and couldn't be downloaded	CMake bulunamadı ve indirilemedi
-CONFLICT	ÇAKIŞMA
 CONNECT YOUR PHONE	TELEFONUNU BAĞLA
 Can't build there	Burada derlenemez
 Can't copy: {0}	Kopyalanamıyor: {0}
@@ -313,7 +311,6 @@ Keep going	Devam et
 Keep it running	Çalışmaya devam etsin
 Keep the launcher open	Başlatıcıyı açık tut
 LOGS	GÜNLÜKLER
-LOSES	KAYBEDER
 Language	Dil
 Last check	Son kontrol
 Last report	Son rapor
@@ -464,7 +461,6 @@ Remove	Kaldır
 Removing {0}	{0} kaldırılıyor
 Renamed to {0}	Adı {0} oldu
 Renderer	Oluşturucu
-Replaces nothing another mod replaces	Başka bir modun değiştirdiği hiçbir şeyi değiştirmez
 Report made: {0}	Rapor hazır: {0}
 Report zip made: {0}	Rapor zip'i hazır: {0}
 Restore	Geri yükle
@@ -488,7 +484,6 @@ Saves backed up: {0}	Kayıtlar yedeklendi: {0}
 Saves restored. The card from before was backed up too.	Kayıtlar geri yüklendi. Önceki kart da yedeklendi.
 Saves restored. Your previous saves are in a backup too.	Kayıtlar geri yüklendi. Önceki kayıtların da bir yedekte.
 Screenshots	Ekran görüntüleri
-Script access	Betik erişimi
 Scripts	Betikler
 Search again	Tekrar ara
 Search mods	Mod ara
@@ -648,7 +643,6 @@ Visual Studio has no C++ tools	Visual Studio'da C++ araçları yok
 Visual Studio's C++ tools aren't installed	Visual Studio'nun C++ araçları kurulu değil
 WHEN THE GAME STARTS	OYUN BAŞLARKEN
 WHICH PHONE?	HANGİ TELEFON?
-WINS	KAZANIR
 Wait for "{0}" to finish, then drop the mods again.	"{0}" bitsin, sonra modları tekrar bırak.
 Where the game goes	Oyunun gideceği yer
 Worth fixing	Düzeltmeye değer
@@ -732,7 +726,6 @@ with your memory card	hafıza kartınla birlikte
 {0}h {1}m	{0}sa {1}dk
 {0}m {1}s	{0}dk {1}sn
 {0}s	{0}sn
-No mods yet. Press Install files and choose a .zip.	Henüz mod yok. Dosya kur'a dokun ve bir .zip seç.
 The app	Uygulama
 Another pack format	Başka bir paket biçimi
 Back to the disc	Diske geri dön
@@ -908,9 +901,6 @@ iPhone / iPad builds need a Mac	iPhone / iPad derlemeleri için Mac gerekir
 {0} is ready	{0} hazır
 Show the readme	Benioku'yu göster
 Hide the readme	Benioku'yu gizle
-From the readme: {0}	Benioku'dan: {0}
-Written from what the mod changes	Modun değiştirdiklerinden yazıldı
-Edited by you	Senin düzenlemen
 The readme is long. Only the start is shown.	Benioku uzun. Yalnızca başı gösteriliyor.
 ready to install	kurulmaya hazır
 Checking the download	İndirme denetleniyor
@@ -1326,10 +1316,7 @@ Add your Apple ID in Xcode. With a free one, the app stops after 7 days.	Apple K
 Folder: {0}. Only the name shown here changes.	Klasör: {0}. Yalnızca burada görünen ad değişir.
 Moves the mod to mods-removed. Nothing is deleted.	Modu mods-removed klasörüne taşır. Hiçbir şey silinmez.
 No boot logs yet. Each game start writes one.	Henüz açılış günlüğü yok. Her oyun açılışı bir tane yazar.
-No mods yet. Drop a .zip / .7z / .rar here or press Install files.	Henüz mod yok. Buraya bir .zip / .7z / .rar bırak ya da Dosya kur'a bas.
 Experimental. PC plugins (.asi, .dll) don't run.	Deneysel. PC eklentileri (.asi, .dll) çalışmaz.
-Zips here install when the game starts.	Buradaki zip'ler oyun açılınca kurulur.
-Both have {0} of the same file names. Higher priority wins.	İkisinde {0} dosya adı ortak. Yüksek öncelik kazanır.
 Downloads blocked? Save these files in a browser and put them in the folders shown.	İndirmeler engelli mi? Bu dosyaları tarayıcıyla indirip gösterilen klasörlere koy.
 To update the app, open the address in the phone's browser.	Güncellemek için adresi telefonun tarayıcısında aç.
 There is nothing to put here on this device.	Bu cihazda buraya koyacak bir şey yok.
@@ -1578,7 +1565,6 @@ It is bigger than one install may be.	Bir kurulumun alabileceğinden büyük.
 It was not installed.	Kurulmadı.
 Look in Downloads	İndirilenler'de ara
 Mod pack (*.zip, *.7z, *.rar)	Mod paketi (*.zip, *.7z, *.rar)
-Mod packs	Mod paketleri
 Mod {0} of {1}	Mod {0} / {1}
 Not tried on this kind of computer yet.	Bu tür bir bilgisayarda henüz denenmedi.
 Not tried yet	Henüz denenmedi
@@ -1601,12 +1587,9 @@ the PC mod loader's own files	PC mod yükleyicisinin kendi dosyaları
 {0} mods installed	{0} mod kuruldu
 {0} thing left out	{0} şey dışarıda bırakıldı
 {0} things left out	{0} şey dışarıda bırakıldı
-Keys you changed	Değiştirdiğin tuşlar
-None. A mod's keys are changed in the game: F5 > Mods > {0} > Keys.	Yok. Bir modun tuşları oyunda değiştirilir: F5 > Modlar > {0} > Tuşlar.
 Type {0}	{0} yaz
 Reset	Sıfırla
 Reset all keys of this mod	Bu modun tüm tuşlarını sıfırla
-Saved with your settings and kept when the mod is updated. The mod's own files are not changed.	Ayarlarınla birlikte saklanır ve mod güncellenince korunur. Modun kendi dosyalarına dokunulmaz.
 Works; a newer pack is available	Çalışıyor; daha yeni bir paket var
 This pack works with this version of the app: press Play. A newer pack has the latest changes to the game's recompiled code. Making it takes hours on a phone, so do it when it suits you; nothing asks again.	Bu paket uygulamanın bu sürümüyle çalışır: Oyna'ya bas. Daha yeni bir paket, oyunun yeniden derlenmiş kodundaki son değişiklikleri taşır. Telefonda hazırlamak saatler sürer, sana uygun olduğunda yap; bir daha sorulmaz.
 This version of the app needs a newer pack. Make it again with this version, then choose it.	Uygulamanın bu sürümü daha yeni bir paket ister. Bu sürümle yeniden hazırla, sonra seç.
@@ -1704,8 +1687,6 @@ Its scripts start when you play. Load a game to see if they work.	Betikleri oyna
 Its scripts start when you pick them in the CLEO tab.	Betikleri, CLEO sekmesinde seçtiğinde başlar.
 This mod is switched off.	Bu mod kapalı.
 Status	Durum
-Needed	Gerekli
-Not needed so far	Şimdiye kadar gerekmedi
 A .zip, .7z, .rar or folder with mods, or a PC game folder	Modlu bir .zip, .7z, .rar veya klasör ya da PC oyun klasörü
 A copy of your settings to keep or share. No saves or personal details in it.	Saklamak veya paylaşmak için ayarlarının bir kopyası. Kayıt veya kişisel bilgi içermez.
 A save file, .psu, .max, .zip, memory card image or save folder. Your saves are backed up first.	Kayıt dosyası, .psu, .max, .zip, hafıza kartı görüntüsü veya kayıt klasörü. Önce kayıtların yedeklenir.
@@ -1933,8 +1914,6 @@ The server does not answer	Sunucu yanıt vermiyor
 The code is a new one now. Send it to your friends.	Kod yenilendi. Arkadaşlarına gönder.
 A new code is made each hour.	Her saat yeni bir kod yapılır.
 Catalogue	Katalog
-Switch the mod off	Modu kapat
-Switch the mod on	Modu aç
 Remove the mod	Modu kaldır
 Update the mod	Modu güncelle
 It does not look like this mod. It will be installed like any other mod.	Bu moda benzemiyor. Diğer modlar gibi kurulacak.
@@ -1950,3 +1929,23 @@ In the Batcave the feet sink a little into the floor.	Batcave'de ayaklar zemine 
 Missions, weapons and suits are not tried.	Görevler, silahlar ve kostümler denenmedi.
 From the mod catalogue. The game has not run with it yet.	Mod kataloğundan. Oyun henüz bununla çalıştırılmadı.
 The mod's own lettering is left out: it broke the game's text.	Modun kendi yazı tipi kurulmaz: oyunun yazılarını bozuyordu.
+Refresh catalogue	Kataloğu yenile
+Catalogue updated: {0} new	Katalog güncellendi: {0} yeni
+Catalogue updated	Katalog güncellendi
+The catalogue is up to date	Katalog güncel
+Couldn't refresh the catalogue	Katalog yenilenemedi
+Get	Al
+Needs launcher {0}	Başlatıcı {0} gerekli
+Update the launcher to use it.	Kullanmak için başlatıcıyı güncelleyin.
+My mods	Modlarım
+Add mod	Mod ekle
+More	Daha fazla
+No mods yet. Press Add mod and choose a .zip.	Henüz mod yok. Mod ekle'ye basın ve bir .zip seçin.
+No mods yet. Drop a .zip / .7z / .rar here or press Add mod.	Henüz mod yok. Bir .zip / .7z / .rar dosyasını buraya bırakın ya da Mod ekle'ye basın.
+Keys	Tuşlar
+Mod's own key: {0}	Modun kendi tuşu: {0}
+Thousands of extra props on the map: trees, signs, rubbish, street furniture and small scenes.	Haritada binlerce ek nesne: ağaçlar, tabelalar, çöpler, sokak eşyaları ve küçük sahneler.
+The file is under Releases, on the right of the page or below the files.	Dosya Releases bölümünde: sayfanın sağında ya da dosyaların altında.
+Only for use with another mod, so it is switched off at first.	Yalnızca başka bir modla birlikte işe yarar, bu yüzden başta kapalıdır.
+Seen in three places so far. Long play is not tried.	Şimdiye kadar üç yerde görüldü. Uzun oyun denenmedi.
+Made with the mod's community; the mappers are named in the files of the mod.	Modun topluluğuyla yapıldı; haritaları yapanlar modun dosyalarında yazılıdır.

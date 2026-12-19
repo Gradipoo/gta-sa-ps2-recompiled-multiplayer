@@ -210,6 +210,7 @@ namespace gtasa::net
         int32_t g_rideCar = 0;                 // this player sits in this ghost's car
         int g_seatTries = 0, g_seatWanted = -1; // -1: any
         double g_seatAgain = 0, g_outAt = 0, g_letBeAgain = 0;
+        unsigned g_calledOff = 0;               // how often letBe has called off the game's own way into another player's car (`net`)
         double g_overfullSince = 0;             // more people say they sit in this car than it has seats
         PlayerState g_told[sa_net::kMaxPlayers]; // the others, as of this frame
         bool g_toldGood[sa_net::kMaxPlayers] = {};
@@ -1066,7 +1067,8 @@ namespace gtasa::net
                             return removeGhost(g);
                 return;
             }
-            if (!ped || now < g_letBeAgain)
+            // [sa] not while takeSeat's own command is on its way: clearing the tasks after it would undo the seat
+            if (!ped || now < g_letBeAgain || now < g_seating[kMe].until)
                 return;
             uint32_t task = taskOf(ped, n::kEnterAsDriverVtbl);
             if (!task)
@@ -1074,7 +1076,7 @@ namespace gtasa::net
             const uint32_t to = task ? rd32(task + n::kEnterVehicle) : 0;
             if (!to || std::none_of(std::begin(g_ghosts), std::end(g_ghosts), [to](const Ghost &g) { return g.body == Body::Car && carOf(g.car) == to; }))
                 return;
-            g_letBeAgain = now + 100.0;
+            g_letBeAgain = now + 100.0, ++g_calledOff;
             run(kClearTasks, {i(scriptHandleOf(a::kPedPoolPtr, n::kPedPoolStride, ped))});
         }
         // Fire or aim in the passenger seat: the task the missions give for it. From there the game does the rest: the sight, the aim, the shots.
@@ -1337,6 +1339,12 @@ namespace gtasa::net
             t += fmt<64>(" rules=%d radio=%d", g_rules, ped && vehicleOf(ped) ? radio::station() : 0);
             t += fmt<128>(" time=%02d:%02d weather=%d,%d locked=%d", sa_guest::rd8(a::kClockHours), sa_guest::rd8(a::kClockMinutes), sa_guest::rd16s(a::kOldWeather),
                           sa_guest::rd16s(a::kNewWeather), g_missionLock ? 1 : 0);
+            {
+                // the game's own way into a car: 0 none, 1 as the driver, 2 as a passenger; how often it was called off; the car's model, and is it another player's
+                const uint32_t driver = taskOf(ped, n::kEnterAsDriverVtbl), task = driver ? driver : taskOf(ped, n::kEnterAsPassengerVtbl), to = task ? rd32(task + n::kEnterVehicle) : 0;
+                const bool theirs = to && std::any_of(std::begin(g_ghosts), std::end(g_ghosts), [to](const Ghost &g) { return g.body == Body::Car && carOf(g.car) == to; });
+                t += fmt<64>(" enter=%d,%u,%d,%d", driver ? 1 : task ? 2 : 0, g_calledOff, to ? sa_guest::rd16(to + a::kEntModelIndex) : 0, theirs ? 1 : 0);
+            }
             t += watch::report();
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 if (seen[p])

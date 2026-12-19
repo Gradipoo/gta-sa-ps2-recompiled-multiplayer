@@ -56,6 +56,7 @@
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "game/sa_limits.h"
 #include "game/sa_addr.h" // [sa] game addresses (stage 4: the named constants of this file)
+#include "game/sa_hook.h"
 #include "game/sa_guest.h" // guest RAM readers (load)
 #include "game/sa_drawdist.h" // [sa] streamCapMb for the `limits` line
 #include "game/sa_texarena.h" // [sa] reserve upper 64 MB for texture pixel arena
@@ -345,7 +346,7 @@ namespace gtasa::limits
         constexpr int kPtrNodesPerInst = 48, kPtrNodesSinglePerInst = 24; // measured: the pack (2122 lines) needs 33.6k double and +23k single nodes, with Franklin House +60k single
         // [sa] The pools a mod's content fills scale per mod by default: every placed `inst` line of a mod's text IPL takes a building / dummy slot,
         // an entry-info node for its streaming link and, for a new model with collision (objects, vehicles, peds: every new model), a collision
-        // model. (Entry info nodes in fact go to physicals only, CPhysical::Add: reportSectors.) Counted at boot from the enabled mods (the IPL inst lines the map mods rewrite, newids' model list): toggle a mod set, restart.
+        // model. (Entry info nodes in fact go to physicals only, CPhysical::Add.) Counted at boot from the enabled mods (the IPL inst lines the map mods rewrite, newids' model list): toggle a mod set, restart.
         // Peds and vehicles stay as the level says (arrays elsewhere are indexed by their pool index: audio, population counters, car
         // recordings; not safe to grow per mod); tasks, events, routes and task allocators follow people, not map content; objects (not
         // placed by IPL lines, made when a dummy breaks) scale only with SA_POOLS_OBJECTS=1.
@@ -507,19 +508,82 @@ namespace gtasa::limits
             return fullHitLogged(hit);
         }
 
-        // [sa] Entry info nodes are taken by CPhysical::Add / RemoveAndAdd alone, one per 50 m sector the entity's bounds cover: the
-        // entity and the sectors it asked for say whether the pool is small or those bounds are wrong. The loops' registers hold them.
-        void reportSectors(R5900Context *ctx, uint32_t caller)
+        // [sa] matrices (issue 49). CPlaceable::InitMatrixArray makes 900 CMatrixLinks; every tilted building and every physical
+        // holds one for good (AllocateStaticMatrix). With all 900 held, the allocator takes one back from an empty list: it calls
+        // RemoveMatrix on a null object, which corrupts the free list; the next object gets a garbage matrix pointer, its bounds
+        // are ~1e37 and one CPhysical::Add takes every entry info node (the load screen never ends). Mods' placements add links to
+        // the free list: one per inst line, within the pools' heap budget. SA_POOLS_MATRICES=0 keeps the game's 900, n > 1 caps
+        // the extra links at n. A list that still runs out is refilled by removeMatrixHook.
+        constexpr int kMatrixExtraCap = 20000;
+        constexpr uint32_t kMatrixLinkBytes = 0x50u;
+        // n more links on the free list: new[] of the game, then the same insert at the head as InitMatrixArray's loop
+        // (+0x44 previous, +0x48 next). False: no memory (said), or the call was cut short.
+        bool addMatrixLinks(uint32_t n, uint32_t ra, uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
-            const bool add = caller == kRaPhysicalAdd;
-            if (!add && caller != kRaPhysicalRemoveAndAdd)
+            SET_GPR_U32(ctx, 4, n * kMatrixLinkBytes);
+            const bool done = sa_hook::callGuest(&ps2GameFunction<addr::worldrender::drawdist::kFnOperatorNewArray>,
+                                                 addr::worldrender::drawdist::kFnOperatorNewArray, ra, rdram, ctx, runtime);
+            const uint32_t block = GPR_U32(ctx, 2);
+            if (!done || !block)
+            {
+                std::fprintf(stderr, "[sa-limits] matrices: no memory for %u more\n", n);
+                return false;
+            }
+            std::memset(rdram + (block & 0x1FFFFFFFu), 0, static_cast<size_t>(n) * kMatrixLinkBytes);
+            for (uint32_t i = 0; i < n; ++i)
+            {
+                const uint32_t link = block + i * kMatrixLinkBytes;
+                const uint32_t first = rd32(kMatrixFreeHead + 0x48u);
+                sa_guest::wr32(link + 0x48u, first);
+                sa_guest::wr32(first + 0x44u, link);
+                sa_guest::wr32(link + 0x44u, kMatrixFreeHead);
+                sa_guest::wr32(kMatrixFreeHead + 0x48u, link);
+            }
+            return true;
+        }
+        template <uint32_t Fn>
+        PS2_GUEST_CC void initMatrixHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t ra = GPR_U32(ctx, 31);
+            const sa_hook::CheckpointDefer defer(&runtime->eeScheduler()); // the list and its extension in one go
+            if (!sa_hook::callGuest(&ps2GameFunction<Fn>, Fn, ra, rdram, ctx, runtime))
                 return;
-            const uint32_t entity = GPR_U32(ctx, 21); // s5
-            const int model = static_cast<int16_t>(rd32((entity + 0x20u) & ~3u) >> 16); // m_nModelIndex, +0x22
-            std::fprintf(stderr, "[sa-limits]   entity 0x%08x model %d: at sector %d,%d of a range up to %d,%d (sector 60 = world 0, 50 m each)\n",
-                         entity, model, static_cast<int32_t>(GPR_U32(ctx, add ? 19 : 22)), static_cast<int32_t>(GPR_U32(ctx, add ? 20 : 18)),
-                         static_cast<int32_t>(GPR_U32(ctx, add ? 22 : 23)), static_cast<int32_t>(GPR_U32(ctx, add ? 23 : 30)));
-            std::fflush(stderr);
+            const size_t lines = gtasa::mapmods::modIplInstLines();
+            if (lines == 0 || sa_env::off("SA_LIMITS_MODS") || sa_env::off("SA_POOLS_SCALE") || sa_env::off("SA_POOLS_MATRICES"))
+                return;
+            const int set = sa_env::intOr("SA_POOLS_MATRICES", 0);
+            int64_t extra = std::min<int64_t>(static_cast<int64_t>(lines) + lines / 4 + 16, set > 1 ? set : kMatrixExtraCap);
+            if (g_budgetLeft.load() < 0)
+                g_budgetLeft.store(poolBudgetBytes());
+            extra = std::min<int64_t>(extra, g_budgetLeft.load() / kMatrixLinkBytes);
+            if (extra <= 0)
+                return;
+            if (!addMatrixLinks(static_cast<uint32_t>(extra), ra, rdram, ctx, runtime))
+                return;
+            g_budgetLeft.fetch_sub(extra * kMatrixLinkBytes);
+            std::fprintf(stderr, "[sa-limits] matrices: %d + %d for the mods' content (%.2f MB heap)\n", 900, static_cast<int>(extra),
+                         extra * kMatrixLinkBytes / 1048576.0);
+        }
+        // With every link held for good the allocator calls RemoveMatrix(NULL) (that corrupted the free list) and then looks at
+        // the free list once more: the guard refills it there instead, 512 links at a time. SA_MATRIX_GUARD=0 keeps the game's way.
+        constexpr uint32_t kMatrixRefill = 512, kMatrixRefillMax = 40; // at most 20480 links, 1.6 MB
+        template <uint32_t Fn>
+        PS2_GUEST_CC void removeMatrixHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (GPR_U32(ctx, 4) != 0u)
+            {
+                ps2GameFunction<Fn>(rdram, ctx, runtime);
+                return;
+            }
+            static std::atomic<uint32_t> refills{0};
+            const uint32_t ra = GPR_U32(ctx, 31);
+            const sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
+            if (refills.load() < kMatrixRefillMax && addMatrixLinks(kMatrixRefill, ra, rdram, ctx, runtime))
+                std::fprintf(stderr, "[sa-limits] matrices: all held, %u more added (%u so far)\n", kMatrixRefill,
+                             (refills.fetch_add(1) + 1u) * kMatrixRefill);
+            else
+                std::fprintf(stderr, "[sa-limits] matrices: all held and none to add, the game breaks\n");
+            ctx->pc = ra;
         }
 
         // The class's operator new (a thunk that tail-jumps into CPool::New; the tail jump is a direct call in the
@@ -531,8 +595,8 @@ namespace gtasa::limits
             ps2GameFunction<kPools[I].alloc>(rdram, ctx, runtime);
             // only when the New has run (pc back at the caller): a thunk whose New starts inside another recompiled function
             // (the routes' 0x4D64B0 ...) leaves through the dispatcher and the New runs after this returns
-            if (ctx->pc == caller && GPR_U32(ctx, 2) == 0u && reportFull(I, caller, true) && I == kEntryInfoPool)
-                reportSectors(ctx, caller);
+            if (ctx->pc == caller && GPR_U32(ctx, 2) == 0u)
+                reportFull(I, caller, true);
         }
         template <int... Is>
         void hookPoolNews(PS2Runtime &runtime, std::integer_sequence<int, Is...>)
@@ -1313,6 +1377,9 @@ namespace gtasa::limits
             runtime.replaceFunction(kFnHeapInit, &heapInitHook); // only reads the heap's place
         if (level() > 0 || gtasa::mapmods::enabled())
         {
+            runtime.replaceFunction(kFnInitMatrixArray, &initMatrixHook<kFnInitMatrixArray>);
+            if (!sa_env::off("SA_MATRIX_GUARD"))
+                runtime.replaceFunction(kFnRemoveMatrix, &removeMatrixHook<kFnRemoveMatrix>);
             hookPoolCtors(runtime, std::make_integer_sequence<int, kNumPools>{});
             if (kPools[kPedPool].size[level()] != kPools[kPedPool].size[0])
                 runtime.replaceFunction(kFnIsPedPointerValid, &isPedPointerValid);

@@ -15,6 +15,7 @@
 #include "platform/touch/touch_slots.h"
 #include "util/file_io.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -648,7 +649,7 @@ namespace
         check(r.c.down(1, cross0.cx, cross0.cy) && r.c.editControl() == s.control("CROSS"), "editor: a touch selects Cross");
         r.c.move(1, cross0.cx - 30, cross0.cy - 60);
         r.c.up(1, cross0.cx - 30, cross0.cy - 60);
-        check(r.c.takeOffsetsChanged(), "editor: a control's move is to save");
+        check(r.c.takeOffsetsChanged() && r.c.selectionChanged() && !r.c.editHeld(), "editor: a control's move is to save");
         check(std::fabs(r.at("CROSS").cx - (cross0.cx - 30)) < 0.5f && std::fabs(r.at("CROSS").cy - (cross0.cy - 60)) < 0.5f,
               "editor: Cross moved alone");
         check(std::fabs(r.at("SQUARE").cx - square0.cx) < 0.01f, "editor: Square stayed");
@@ -773,66 +774,231 @@ namespace
         check(!r.c.takeLook(dx, dy), "a resting finger: no turn");
     }
 
-    // ---- the editor's panel: on every screen, every button a touch target, inside the screen, apart, hit where drawn ----
-    void panelChecks()
+    // ---- the editor's bar, tools and sheet on every screen class, hand and context: the bar covers no control and is not in the
+    // middle; the tools stay on the screen, off the picked control and the bar; every button a touch target, apart, hit where it
+    // is drawn; every action reachable ----
+    PanelRect rectOf(const Box &b) { return PanelRect{b.l, b.t, b.r, b.b}; }
+
+    void itemsCheck(const EditorPanel &ep, float w, float h, float least, const std::string &where)
+    {
+        for (const PanelRect *r : {&ep.bar, &ep.tools, &ep.sheet})
+            check(!r->shown() || (r->x0 >= -0.5f && r->y0 >= -0.5f && r->x1 <= w + 0.5f && r->y1 <= h + 0.5f), where + ": on the screen");
+        for (size_t i = 0; i < ep.items.size(); ++i)
+        {
+            const PanelItem &a = ep.items[i];
+            const std::string name = where + ": item " + std::to_string(static_cast<int>(a.act)) + " " + a.label;
+            check(a.r.x1 > a.r.x0 && a.r.y1 > a.r.y0, name + " has a place");
+            if (a.act == PanelAct::None || a.act == PanelAct::Grip)
+                continue;
+            check(a.r.w() >= least - 0.5f && a.r.h() >= least - 0.5f, name + " big enough");
+            const float x = (a.r.x0 + a.r.x1) / 2, y = (a.r.y0 + a.r.y1) / 2;
+            const bool under = i < ep.sheetFrom && ep.sheet.contains(x, y);
+            check(!a.enabled || under || ep.hit(x, y) == static_cast<int>(i), name + " hit");
+            check(!under || ep.hit(x, y) != static_cast<int>(i), name + " not hit through the sheet");
+            for (size_t j = i + 1; j < ep.items.size(); ++j)
+                check((i < ep.sheetFrom) != (j < ep.sheetFrom) || overlapArea(a.r, ep.items[j].r) <= 0.0f, name + " apart from " + ep.items[j].label);
+        }
+    }
+
+    void panelChecks(const Schema &s)
     {
         struct P
         {
             const char *name;
             float w, h, u;
+            float inset[4];
         };
-        const P screens[] = {{"phone", 2420, 1080, 450 / 135.0f}, {"unfolded", 2352, 2172, 400 / 135.0f}, {"unfolded upright", 2172, 2352, 400 / 135.0f},
-                             {"iPad (points)", 1366, 1024, 132 / 135.0f}, {"upright phone", 1080, 2420, 400 / 135.0f},
-                             {"tiny", 1200, 540, 400 / 135.0f}, {"desktop window", 1280, 720, 160 / 135.0f}};
-        PanelModel m;
-        m.contexts = {"On foot", "Car", "Bike", "Boat", "Air", "Menus"};
-        m.screenClass = "Unfolded / square";
-        m.selection = "Action buttons";
-        m.layout = "Custom 1 (in use)";
-        m.layoutSavable = m.layoutLoadable = m.layoutCustom = true;
-        m.status = "Saved as Custom 1";
+        const P screens[] = {{"phone", 2420, 1080, 450 / 135.0f, {0, 0, 0, 0}}, {"phone with a cutout", 2400, 1080, 420 / 135.0f, {110, 0, 0, 40}},
+                             {"phone 16:9", 1920, 1080, 440 / 135.0f, {0, 0, 0, 0}}, {"tablet 4:3", 2048, 1536, 264 / 135.0f, {0, 0, 0, 0}},
+                             {"tablet 16:10", 2560, 1600, 270 / 135.0f, {0, 0, 0, 0}}, {"iPad (points)", 1366, 1024, 132 / 135.0f, {0, 24, 0, 20}},
+                             {"unfolded", 2352, 2172, 400 / 135.0f, {0, 0, 0, 0}}, {"unfolded upright", 2172, 2352, 400 / 135.0f, {0, 0, 0, 0}},
+                             {"upright phone", 1080, 2420, 400 / 135.0f, {0, 90, 0, 40}}, {"iPhone SE upright (points)", 320, 568, 160 / 135.0f, {0, 0, 0, 0}},
+                             {"tiny", 1200, 540, 400 / 135.0f, {0, 0, 0, 0}}, {"iPhone SE (points)", 568, 320, 160 / 135.0f, {0, 0, 0, 0}},
+                             {"desktop window", 1280, 720, 160 / 135.0f, {0, 0, 0, 0}}};
         for (const P &sc : screens)
-            for (int place = 0; place < 3; ++place)
-            {
-                m.place = place;
-                EditorPanel ep;
-                ep.layout(m, sc.w, sc.h, sc.u, 0.0f, 0.0f);
-                const std::string where = std::string("panel on ") + sc.name + " place " + std::to_string(place);
-                const float mm = ep.target / (sc.u * 135.0f) * 25.4f;
-                check(mm >= 4.4f && (sc.h / sc.u / 135.0f < 2.5f || mm >= 6.9f || ep.target >= 44.0f), where + ": buttons " + std::to_string(mm) + " mm");
-                check(ep.frame.x0 >= -0.5f && ep.frame.x1 <= sc.w + 0.5f && ep.frame.y0 >= -0.5f && ep.frame.y1 <= sc.h + 0.5f, where + ": on the screen");
-                int buttons = 0;
-                for (size_t i = 0; i < ep.items.size(); ++i)
+            for (bool left : {false, true})
+                for (const ContextSpec &cs : s.contexts)
                 {
-                    const PanelItem &a = ep.items[i];
-                    if (a.act == PanelAct::None)
+                    if (cs.id == "settings" || cs.id == "panel")
                         continue;
-                    ++buttons;
-                    check(a.r.w() >= ep.target - 0.5f && a.r.h() >= ep.target - 0.5f, where + ": " + a.label + " big enough");
-                    check(a.r.x0 >= ep.frame.x0 && a.r.x1 <= ep.frame.x1 && a.r.y1 <= ep.frame.y1, where + ": " + a.label + " in the panel");
-                    check(ep.hit((a.r.x0 + a.r.x1) / 2, (a.r.y0 + a.r.y1) / 2) == static_cast<int>(i) || !a.enabled, where + ": " + a.label + " hit");
-                    for (size_t j = i + 1; j < ep.items.size(); ++j)
+                    const int ctx = s.context(cs.id);
+                    Screen screen;
+                    screen.w = sc.w;
+                    screen.h = sc.h;
+                    screen.u = sc.u;
+                    screen.insetL = sc.inset[0];
+                    screen.insetT = sc.inset[1];
+                    screen.insetR = sc.inset[2];
+                    screen.insetB = sc.inset[3];
+                    screen.leftHanded = left;
+                    screen.touch = true;
+                    const float pw = std::min(sc.w, sc.h * 4.0f / 3.0f);
+                    screen.picL = (sc.w - pw) / 2.0f;
+                    screen.picR = screen.picL + pw;
+                    screen.picT = sc.h > sc.w ? 0.0f : (sc.h - pw * 0.75f) / 2.0f;
+                    screen.picB = screen.picT + pw * 0.75f;
+                    Controller c;
+                    c.setSchema(&s);
+                    c.setScreen(screen);
+                    c.setContext(ctx);
+                    c.setEditing(true);
+                    const Layout &l = c.layout();
+                    const std::string where = std::string("editor on ") + sc.name + (left ? " left-handed " : " ") + cs.id;
+                    const PanelRect safe{sc.inset[0], sc.inset[1], sc.w - sc.inset[2], sc.h - sc.inset[3]};
+
+                    PanelModel m;
+                    m.contexts = {"On foot", "Car", "Bike", "Boat", "Aircraft", "Menus"};
+                    std::vector<int> shown;
+                    auto look = [&] {
+                        m.obstacles.clear();
+                        shown.clear();
+                        for (size_t i = 0; i < l.controls.size() + l.tops.size(); ++i)
+                        {
+                            const int n = static_cast<int>(i), top = n - static_cast<int>(l.controls.size());
+                            if (top >= 0 ? l.topShown(top, -1) : l.shownIn(n, ctx))
+                            {
+                                shown.push_back(n);
+                                m.obstacles.push_back(rectOf(l.controlBox(n)));
+                            }
+                        }
+                    };
+                    look();
+                    EditorPanel ep;
+                    ep.layout(m, safe, sc.u);
+                    const float mm = ep.target / (sc.u * 135.0f) * 25.4f;
+                    check(ep.target >= 44.0f && mm >= 6.9f, where + ": targets of 7 mm and 44 points (" + std::to_string(mm) + ")");
+                    // at rest: the bar alone, slim, at an edge, over no control
+                    itemsCheck(ep, sc.w, sc.h, ep.target, where + ", at rest");
+                    check(ep.bar.shown() && !ep.tools.shown() && !ep.sheet.shown(), where + ": at rest only the bar");
+                    check(ep.bar.h() <= ep.target * 1.25f, where + ": the bar is one slim line");
+                    float over = 0.0f;
+                    for (const PanelRect &o : m.obstacles)
+                        over += overlapArea(ep.bar, o);
+                    check(over <= 0.0f, where + ": the bar covers no control (" + std::to_string(over) + ")");
+                    check(!ep.bar.contains(sc.w / 2, sc.h / 2), where + ": the bar is not in the middle");
+                    // a line of text at the bar, and the "Esc done" hint beside it: neither on the other nor on the bar
+                    m.status = "Drag a button to move it, pinch to resize it";
+                    ep.layout(m, safe, sc.u);
+                    const PanelRect hint = ep.spotFor(ep.target * 1.2f, ep.target * 0.4f);
+                    check(ep.toast.shown() && overlapArea(ep.toast, ep.bar) < 1.0f, where + ": the tip is off the bar");
+                    check(overlapArea(hint, ep.toast) + overlapArea(hint, ep.bar) < 1.0f, where + ": the key hint is off the tip and the bar");
+                    m.status.clear();
+                    ep.layout(m, safe, sc.u);
+                    // each control picked: the tools on the screen, off it and off the bar, and they stay put while it grows a little
+                    for (int i : shown)
                     {
-                        const PanelRect &b = ep.items[j].r;
-                        check(a.r.x1 <= b.x0 || b.x1 <= a.r.x0 || a.r.y1 <= b.y0 || b.y1 <= a.r.y0, where + ": " + a.label + " apart from " + ep.items[j].label);
+                        c.select(i);
+                        for (bool whole : {false, true})
+                        {
+                            c.setEditWhole(whole);
+                            m.selection = i;
+                            m.selectionBox = rectOf(c.editBox());
+                            m.hasGroup = c.editGroup() >= 0;
+                            EditorPanel tp = ep;
+                            tp.layout(m, safe, sc.u);
+                            const std::string at = where + ", " + c.editName() + " picked";
+                            itemsCheck(tp, sc.w, sc.h, tp.target, at);
+                            check(tp.tools.shown(), at + ": the tools are there");
+                            check(overlapArea(tp.tools, m.selectionBox) <= 0.0f, at + ": the tools are off the control");
+                            check(overlapArea(tp.tools, tp.bar) <= 0.0f, at + ": the tools are off the bar (" + std::to_string(overlapArea(tp.tools, tp.bar)) + ")");
+                            const PanelRect before = tp.tools;
+                            m.selectionBox = m.selectionBox.grown(2.0f);
+                            tp.layout(m, safe, sc.u);
+                            check(tp.tools == before, at + ": the tools do not run away from the finger");
+                        }
+                    }
+                    m.selection = -1;
+                    // the sheet's pages
+                    for (int k = 0; k < 12; ++k)
+                        m.layouts.push_back({k, "Custom name " + std::to_string(k), k == 5, k == 5});
+                    m.slotPicked = true;
+                    for (PanelPage page : {PanelPage::Contexts, PanelPage::More, PanelPage::Layouts, PanelPage::Rename})
+                    {
+                        m.page = page;
+                        EditorPanel sp = ep;
+                        sp.layout(m, safe, sc.u);
+                        const std::string at = where + ", page " + std::to_string(static_cast<int>(page));
+                        check(sp.sheet.shown(), at + ": the sheet is open");
+                        const bool small = std::min(sc.w, sc.h) / sc.u / 135.0f < 2.2f || sc.w < 400.0f; // under 2.2 inches: the sheet's buttons may shrink to 4.5 mm
+                        itemsCheck(sp, sc.w, sc.h, small ? sp.target * 0.64f : sp.target, at);
                     }
                 }
-                check(buttons >= 22, where + ": every button there");
-                // the rename mode: a field, OK and Cancel, on the screen
-                PanelModel rm = m;
-                rm.renaming = true;
-                EditorPanel rp;
-                rp.layout(rm, sc.w, sc.h, sc.u, 0.0f, 0.0f);
-                int fields = 0, acts = 0;
-                for (const PanelItem &it : rp.items)
-                {
-                    fields += it.field ? 1 : 0;
-                    acts += it.act == PanelAct::RenameOk || it.act == PanelAct::RenameCancel ? 1 : 0;
-                    check(!it.field || (it.r.h() >= rp.target - 0.5f && it.r.w() >= rp.target * 2.0f && it.r.x1 <= sc.w && it.r.y1 <= sc.h), where + ": the name field fits");
-                }
-                check(fields == 1 && acts == 2, where + ": rename mode has a field, OK and Cancel");
-                check(rp.frame.x0 >= -0.5f && rp.frame.x1 <= sc.w + 0.5f && rp.frame.y1 <= sc.h + 0.5f, where + ": rename panel on the screen");
-            }
+
+        // every action is on the bar, on the tools or one or two taps into the sheet
+        PanelModel m;
+        m.contexts = {"On foot", "Car"};
+        m.layouts = {{0, "Default", true, false}, {4, "Custom 1", false, true}};
+        m.selection = 0;
+        m.selectionBox = {900, 500, 1000, 600};
+        m.hasGroup = m.selectionChanged = m.canUndo = m.slotPicked = true;
+        std::vector<bool> found(static_cast<size_t>(PanelAct::RenameCancel) + 1, false);
+        for (PanelPage page : {PanelPage::None, PanelPage::Contexts, PanelPage::More, PanelPage::Layouts, PanelPage::Rename})
+        {
+            m.page = page;
+            EditorPanel ep;
+            ep.layout(m, {0, 0, 2400, 1080}, 3.0f);
+            for (const PanelItem &it : ep.items)
+                found[static_cast<size_t>(it.act)] = found[static_cast<size_t>(it.act)] || it.enabled;
+            check((page == PanelPage::Rename) == (std::count_if(ep.items.begin(), ep.items.end(), [](const PanelItem &it) { return it.field; }) == 1), "editor: the name field on its page");
+            if (page == PanelPage::None)
+                check(std::count_if(ep.items.begin(), ep.items.end(), [](const PanelItem &it) { return it.act >= PanelAct::Contexts && it.act <= PanelAct::Done; }) == 4,
+                      "editor: four buttons on the bar");
+            if (page == PanelPage::Rename)
+                check(ep.sheet.y1 < 1080 * 0.4f, "editor: the name field is clear of the on-screen keyboard");
+        }
+        for (size_t i = 1; i < found.size(); ++i)
+            check(found[i], "editor: action " + std::to_string(i) + " is reachable");
+
+        // the bar dragged: it stays where it was put, on the screen, also over a control; a new screen places it again
+        m.page = PanelPage::None;
+        m.selection = -1;
+        EditorPanel ep;
+        ep.layout(m, {0, 0, 2400, 1080}, 3.0f);
+        ep.moveBar(5000, 300);
+        m.obstacles = {{2000, 250, 2300, 500}};
+        ep.layout(m, {0, 0, 2400, 1080}, 3.0f);
+        check(std::fabs(ep.bar.x1 - 2400) < 0.5f && ep.bar.y0 == 300, "editor: the bar stays where it was dragged");
+        ep.layout(m, {0, 0, 2048, 1536}, 2.0f);
+        check(overlapArea(ep.bar, m.obstacles[0]) <= 0.0f && ep.bar.y0 != 300, "editor: another screen: the bar finds its place again");
+        // a finger on a control: no tools, the bar does not jump
+        const PanelRect rest = ep.bar;
+        m.selection = 0;
+        m.busy = true;
+        m.obstacles = {rest};
+        ep.layout(m, {0, 0, 2048, 1536}, 2.0f);
+        check(ep.bar == rest && !ep.tools.shown(), "editor: nothing moves under a finger that drags a control");
+        m.busy = false;
+        ep.layout(m, {0, 0, 2048, 1536}, 2.0f);
+        check(overlapArea(ep.bar, rest) <= 0.0f, "editor: a control dropped on the bar: the bar makes room");
+    }
+
+    // ---- undo: steps back one by one, taps on the same button are one step, the state the editor opened with ----
+    void undoChecks()
+    {
+        EditHistory h;
+        auto step = [](int scale) {
+            EditStep e;
+            e.look.scale = scale;
+            e.layout = scale;
+            return e;
+        };
+        EditStep out;
+        h.start(step(100));
+        check(h.empty() && !h.undo(out), "undo: nothing to undo at first");
+        h.push(step(100), "scale");
+        h.push(step(105), "scale");
+        h.push(step(110));
+        h.push(step(111));
+        check(h.undo(out) && out.look.scale == 111 && h.undo(out) && out.look.scale == 110, "undo: the last change first");
+        check(h.undo(out) && out.look.scale == 100 && out.layout == 100 && h.empty(), "undo: taps in a row are one step");
+        h.push(step(1), "scale");
+        check(h.undo(out), "undo: the same key after an undo is a new step");
+        for (int i = 0; i < 150; ++i)
+            h.push(step(i));
+        int n = 0;
+        while (h.undo(out))
+            ++n;
+        check(n == static_cast<int>(EditHistory::kMax) && out.look.scale == 50 && h.first().look.scale == 100, "undo: the oldest steps go, the start stays");
     }
 
     json::Value wrapCustom(json::Value arr)
@@ -1136,7 +1302,8 @@ int main(int argc, char **argv)
         hugChecks(s);
         editorChecks(s);
         lookChecks(s);
-        panelChecks();
+        panelChecks(s);
+        undoChecks();
         slotChecks(s);
     }
     std::printf("%s: %d of %d checks passed\n", g_failures == 0 ? "ok" : "FAILED", g_checks - g_failures, g_checks);

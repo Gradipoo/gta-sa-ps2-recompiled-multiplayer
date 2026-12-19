@@ -420,7 +420,8 @@ namespace gtasa::touchui
         // touch screen <w> <h> [ppi]         a hidden run's window resized (UI coordinates), the screen's density (tests)
         // touch viewport <w> <h>            the window resized live, hidden or not, as a phone turned (SA_TEST_VIEWPORT_SCRIPT="390x844@5;844x390@10": on a timetable)
         // touch fold off|v|h [angle]         a fold to keep clear, as a foldable's hinge reports it (tests)
-        // touch select <CONTROL> | whole on|off | size <pct> | snap on|off | reset   the editor's selection
+        // touch select <CONTROL> | whole on|off | size <pct> | snap on|off | reset | onoff | undo   the editor's selection
+        // touch page contexts|more|layouts|off   the editor's sheet
         ps2control::addCommand("touch", [](const std::string &args, ps2control::Reply reply) {
             std::istringstream in(args);
             std::string verb;
@@ -535,7 +536,7 @@ namespace gtasa::touchui
                 touch::setFoldOverride(v == "v" ? 1 : v == "h" ? 2 : v == "off" ? 0 : -1, angle);
                 return reply("ok " + touch::state());
             }
-            if (verb == "select" || verb == "whole" || verb == "size" || verb == "snap" || verb == "reset" || verb == "onoff")
+            if (verb == "select" || verb == "whole" || verb == "size" || verb == "snap" || verb == "reset" || verb == "onoff" || verb == "undo" || verb == "page")
             {
                 std::string v;
                 in >> v;
@@ -543,7 +544,7 @@ namespace gtasa::touchui
                     return reply("error not editing, or an unknown control");
                 return reply("ok " + touch::state());
             }
-            reply("error usage: touch [on|off|auto|down|move|up|cancel|edit|context|hand|scale|opacity|look|style|layout|screen|viewport|fold|select|whole|size|snap|reset]");
+            reply("error usage: touch [on|off|auto|down|move|up|cancel|edit|context|hand|scale|opacity|look|style|layout|screen|viewport|fold|select|whole|size|snap|reset|onoff|undo|page]");
         });
     }
 }

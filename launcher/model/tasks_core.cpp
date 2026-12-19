@@ -33,6 +33,10 @@
 #include <unistd.h>
 #endif
 
+#ifdef __ANDROID__
+#include "../../src/android/https_android.h"
+#endif
+
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -371,6 +375,10 @@ namespace launcher
         }
         else
             paths = sa_home::resolve(root);
+        // a launcher built in the data home's copy of the source (an AppImage after an update) keeps that copy's one path,
+        // which may be a link around a space in the real one
+        if (std::error_code same; !root.empty() && fs::equivalent(root, paths.source, same))
+            root = paths.source;
         build = paths.build;
 
         if (caps().runsTools && (!findPython(error) || !syncBundledSource(error)))
@@ -555,9 +563,70 @@ namespace launcher
         }
     }
 
+    namespace
+    {
+        constexpr size_t kCatalogueMaxBytes = 1u << 20;
+    }
+
+    void App::refreshCatalogue()
+    {
+        if (m_catalogueGet)
+            return;
+        sa_https::Request request;
+        const char *test = sa_env::nonEmpty("SA_CATALOGUE_URL"); // tests: another address, http only on this computer
+        request.url = test ? test : modpacks::kCatalogueUrl;
+        request.allowHosts = {modpacks::kCatalogueHost};
+        if (test)
+        {
+            request.allowHosts.insert(request.allowHosts.end(), {"127.0.0.1", "localhost"});
+            request.allowLoopbackHttp = true;
+        }
+        request.userAgent = "GTASARecompiled-catalogue";
+        request.accept = "application/json";
+        request.maxBytes = kCatalogueMaxBytes;
+#ifdef __ANDROID__
+        sa_android_https::installBackends(); // the app's own HTTPS (false: perform() answers "no network")
+#endif
+        m_catalogueGet = std::make_unique<CatalogueGet>();
+        CatalogueGet *job = m_catalogueGet.get();
+        job->thread = std::thread([job, request] {
+            job->answer = sa_https::perform(request, &job->cancel);
+            job->done = true;
+        });
+        catalogueStatus = tr("Checking...");
+    }
+
+    void App::pollCatalogue()
+    {
+        const fs::path kept = gameBuild() / "catalogue.json";
+        if (!m_catalogueLoaded)
+        {
+            m_catalogueLoaded = true;
+            modpacks::useFetchedCatalogue(readFile(kept));
+        }
+        if (!m_catalogueGet || !m_catalogueGet->done)
+            return;
+        const sa_https::Response answer = std::move(m_catalogueGet->answer);
+        m_catalogueGet.reset();
+        const size_t before = modpacks::recipes().size();
+        std::string why;
+        if (answer.status == 200 && modpacks::useFetchedCatalogue(answer.body, &why))
+        {
+            if (!keepSettings) // as the update check: a screenshot run keeps nothing
+                std::ofstream(kept, std::ios::binary | std::ios::trunc) << answer.body;
+            const size_t now = modpacks::recipes().size();
+            catalogueStatus = now > before ? trf("Catalogue updated: {0} new", {std::to_string(now - before)}) : tr("Catalogue updated");
+        }
+        else if (answer.status == 200 && why.empty())
+            catalogueStatus = tr("The catalogue is up to date");
+        else
+            catalogueStatus = tr("Couldn't refresh the catalogue");
+    }
+
     void App::update(double now)
     {
         m_now = now;
+        pollCatalogue();
         if (m_update)
         {
             const auto lines = m_update->takeLines();

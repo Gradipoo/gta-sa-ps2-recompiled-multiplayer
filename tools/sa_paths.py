@@ -503,10 +503,22 @@ def _sync_incremental(src, dest, log):
     """[sa] The AppImage's source into <home>/source: only files whose bytes differ are written, and written with today's
     date - Ninja rebuilds exactly what an update changed (a file keeping the AppImage's fixed date would look older than the
     objects built from its old version) - and files an earlier sync wrote and the new version no longer has are removed.
-    Everything else in `dest` (a __pycache__, a launcher built there) is left alone. SA_SYNC_INCREMENTAL=1 turns it on; macOS and Windows do not use it."""
+    Everything else in `dest` (a __pycache__, a launcher built there) is left alone. SA_SYNC_INCREMENTAL=1 turns it on; macOS and Windows do not use it.
+    The launcher's Update button replaces the source in `dest`, so the same image writes it only once (its stamp), and an image
+    of an older version never goes over a newer source."""
     stamp = os.path.join(dest, ".sa-source-stamp")
     wanted_stamp = _read(os.path.join(src, "VERSION")) + "\n" + _read(os.path.join(src, ".sa-appimage-id"))
     os.makedirs(dest, exist_ok=True)
+    have_version = _read(os.path.join(dest, "VERSION")).strip()
+    image_version = _read(os.path.join(src, "VERSION")).strip()
+    if have_version and _read(stamp) == wanted_stamp:
+        if have_version != image_version:
+            _list_updated(src, dest)
+        log("[home] source in %s is current" % dest)
+        return dest
+    if _version_numbers(have_version) > _version_numbers(image_version):
+        log("[home] source in %s is version %s, newer than this AppImage (%s): kept" % (dest, have_version, image_version))
+        return dest
     have, changed = set(), 0
     for d, dirs, names in os.walk(src):
         dirs[:] = [x for x in dirs if x not in ("__pycache__", ".git")]
@@ -535,6 +547,28 @@ def _sync_incremental(src, dest, log):
     log("[home] source in %s: %d files written, %d removed" % (dest, changed, removed) if changed or removed
         else "[home] source in %s is current" % dest)
     return dest
+
+
+def _version_numbers(text):
+    """"0.1.12" as (0, 1, 12); () when it is not one."""
+    try:
+        return tuple(int(x) for x in text.strip().split("."))
+    except ValueError:
+        return ()
+
+
+def _list_updated(src, dest):
+    """Files an update added to the source folders join the list of what a later image may remove."""
+    listing = os.path.join(dest, ".sa-source-files")
+    have = set(x for x in _read(listing).split("\n") if x)
+    for top in os.listdir(src):
+        if top == "deps" or not os.path.isdir(os.path.join(src, top)):
+            continue
+        for d, dirs, names in os.walk(os.path.join(dest, top)):
+            dirs[:] = [x for x in dirs if x != "__pycache__"]
+            have.update(os.path.normpath(os.path.relpath(os.path.join(d, n), dest)) for n in names)
+    with open(listing, "w", encoding="utf-8") as f:
+        f.write("\n".join(sorted(have)))
 
 
 def _source_stamp(src):

@@ -408,7 +408,8 @@ guest threads at once would need a copy of all that for each frame. What is safe
 ## The game thread's own waste
 
 `SA_PROFILE=5 SA_PROFILE_STACKS=stacks.txt` writes whole call stacks of the game thread (Windows, macOS);
-`python3 tools/profile_tree.py stacks.txt --exe <the executable>` prints the frame by subsystem, inclusive and self. Quick
+`python3 tools/profile_tree.py stacks.txt --exe <the executable>` prints the frame by subsystem, inclusive and self; `--tree` the
+calls below one function, `--fps N` milliseconds of a frame beside the shares. Quick
 build, Mac, downtown San Fierro and Los Santos, people and traffic at default, share of the game thread:
 
 | Subsystem | Share | Subsystem | Share |

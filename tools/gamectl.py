@@ -332,6 +332,7 @@ class HiddenGame:
             with open(self.ini, "w") as fh:
                 fh.write("\n".join(ini_lines) + "\n")
         self.env = {"SA_DATA_DIR": self.data, "PS2X_HIDDEN": "1", "PS2X_AUDIO_SIM": "1", "PS2X_CONTROL_PORT": str(port),
+                    "SA_PRIORITY": "-1",  # else the game raises itself above normal, over the player's own programs
                     "SA_SKIP_MOVIES": "1", "SA_NET_MEET": "0", "SA_NET_OPEN": "1"}  # (no check asks the players' meeting point; nobody is asked before a guest joins, and the trainer works)
         if not audio_sim:
             del self.env["PS2X_AUDIO_SIM"]

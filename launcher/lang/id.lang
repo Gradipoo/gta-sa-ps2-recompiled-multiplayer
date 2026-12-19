@@ -77,7 +77,6 @@ All files	Semua file
 All mods	Semua mod
 All {0}	Semua {0}
 Allow script access	Izinkan akses skrip
-Allowed	Diizinkan
 Allowing script access for {0}	Mengizinkan akses skrip untuk {0}
 Already building there	Di sana sudah ada build berjalan
 Already installed: {0}. Switch this on to replace it.	Sudah terinstal: {0}. Nyalakan ini untuk menggantinya.
@@ -132,7 +131,6 @@ Beta	Beta
 Beta: a new translation that may have mistakes. Found one? Open the issue page and name the text.	Beta: terjemahan baru yang mungkin ada kesalahan. Menemukan kesalahan? Buka halaman issue dan sebutkan teksnya.
 Boot log	Log boot
 Boot logs folder	Folder log boot
-Both have {0} of the same file names. Higher priority wins.	Keduanya punya {0} nama file yang sama. Prioritas lebih tinggi menang.
 Bring the game pack from your computer and choose it here.	Bawa paket game dari komputermu dan pilih di sini.
 Bug capture	Tangkapan bug
 Bug captures	Tangkapan bug
@@ -194,7 +192,6 @@ CMake 4.4.5 (Linux x86-64)	CMake 4.4.5 (Linux x86-64)
 CMake 4.4.5 (Windows)	CMake 4.4.5 (Windows)
 CMake 4.4.5 (macOS)	CMake 4.4.5 (macOS)
 CMake wasn't found and couldn't be downloaded	CMake tidak ditemukan dan tidak bisa diunduh
-CONFLICT	KONFLIK
 CONNECT YOUR PHONE	SAMBUNGKAN PONSELMU
 CUT OFF	TERPOTONG
 Can't build there	Tidak bisa build di sana
@@ -446,7 +443,6 @@ Each setting is in the game: F2 > Graphics.	Semua pengaturannya ada di dalam gam
 Earlier	Lebih awal
 Edit name, category and note	Ubah nama, kategori, dan catatan
 Edit {0}	Ubah {0}
-Edited by you	Diubah olehmu
 Empty: the mod's own name	Kosong: nama mod itu sendiri
 Enable all	Aktifkan semua
 Everything else	Selebihnya
@@ -500,7 +496,6 @@ Free some space and try again.	Kosongkan ruang dan coba lagi.
 Free some space on the computer or phone, then try again.	Kosongkan ruang di komputer atau ponsel, lalu coba lagi.
 Free space	Ruang kosong
 Free tools that build the game from your disc.	Alat gratis yang membuat game dari cakrammu.
-From the readme: {0}	Dari readme: {0}
 From your languages folder	Dari folder bahasamu
 GPU driver	Driver GPU
 GPU not checked	GPU belum diperiksa
@@ -653,11 +648,9 @@ Keep going	Lanjutkan
 Keep it running	Biarkan tetap berjalan
 Keep the device unlocked and plugged in.	Biarkan perangkat tidak terkunci dan tercolok.
 Keep the launcher open	Biarkan launcher tetap terbuka
-Keys you changed	Tombol yang kamu ubah
 LIBRARIES THE BUILD COMPILES	PUSTAKA YANG DIKOMPILASI BUILD
 LOGS	LOG
 LOOK	TAMPILAN
-LOSES	KALAH
 Language	Bahasa
 Language added. Choose it above.	Bahasa ditambahkan. Pilih di atas.
 Languages folder (you can also copy FRENCH.GXT, GERMAN.GXT and so on here):	Folder bahasa (kamu juga bisa menyalin FRENCH.GXT, GERMAN.GXT, dan seterusnya ke sini):
@@ -731,7 +724,6 @@ Missing: {0}	Hilang: {0}
 Mobile	Seluler
 Mod names and profiles (*.json)	Nama mod dan profil (*.json)
 Mod pack (*.zip, *.7z, *.rar)	Paket mod (*.zip, *.7z, *.rar)
-Mod packs	Paket mod
 Mod {0} of {1}	Mod {0} dari {1}
 Models	Model
 Mods	Mod
@@ -809,8 +801,6 @@ No graphics card was found.	Kartu grafis tidak ditemukan.
 No internet. Check it, then press Continue: what arrived is kept.	Tidak ada internet. Periksa, lalu tekan Lanjutkan: yang sudah terunduh disimpan.
 No memory card yet	Belum ada kartu memori
 No mod matches your search.	Tidak ada mod yang cocok.
-No mods yet. Drop a .zip / .7z / .rar here or press Install files.	Belum ada mod. Taruh .zip / .7z / .rar di sini atau tekan Instal file.
-No mods yet. Press Install files and choose a .zip.	Belum ada mod. Tekan Instal file dan pilih .zip.
 No network found. Connect to one and the invite appears here.	Tidak ada jaringan. Sambungkan dulu, lalu undangan muncul di sini.
 No password prompt could be shown	Permintaan kata sandi tidak bisa ditampilkan
 No phone found. Connect it by USB with USB debugging on.	Ponsel tidak ditemukan. Sambungkan lewat USB dengan USB debugging aktif.
@@ -832,7 +822,6 @@ None found. Connect it with a cable.	Tidak ditemukan. Sambungkan dengan kabel.
 None yet	Belum ada
 None yet.	Belum ada.
 None yet: save the mods that are on now as a profile.	Belum ada: simpan mod yang aktif sekarang sebagai profil.
-None. A mod's keys are changed in the game: F5 > Mods > {0} > Keys.	Tidak ada. Tombol mod diubah di dalam game: F5 > Mods > {0} > Keys.
 Not a game pack	Bukan paket game
 Not an .iso	Bukan .iso
 Not available in this mode.	Tidak tersedia di mode ini.
@@ -1058,7 +1047,6 @@ Renamed to {0}	Namanya jadi {0}
 Renderer	Renderer
 Replace this file with a complete copy, or choose another disc.	Ganti file ini dengan salinan lengkap, atau pilih disc lain.
 Replaced: {0} older parts, now in the mods-removed folder.	Diganti: {0} bagian lama, sekarang di folder mods-removed.
-Replaces nothing another mod replaces	Tidak mengganti apa pun yang diganti mod lain
 Replacing the source (your data stays)	Mengganti sumber (datamu tetap ada)
 Report	Laporan
 Report a problem	Laporkan masalah
@@ -1103,7 +1091,6 @@ Save here	Simpan di sini
 Save profile	Simpan profil
 Save the disc image as	Simpan image disc sebagai
 Save the mods that are on	Simpan mod yang aktif
-Saved with your settings and kept when the mod is updated. The mod's own files are not changed.	Disimpan bersama pengaturanmu dan tetap ada saat mod diperbarui. File mod itu sendiri tidak diubah.
 Saved {0}	{0} disimpan
 Saved. It applies the next time the game starts.	Disimpan. Berlaku saat game dimulai berikutnya.
 Saves	Simpanan
@@ -1114,7 +1101,6 @@ Saves restored. Your previous saves are in a backup too.	Simpanan dipulihkan. Si
 Screenshot	Tangkapan layar
 Screenshots	Tangkapan layar
 Screenshots ({0})	Tangkapan layar ({0})
-Script access	Akses skrip
 Scripts	Skrip
 Scripts / CLEO	Skrip / CLEO
 Search again	Cari lagi
@@ -1530,7 +1516,6 @@ WHAT TO INCLUDE	YANG DISERTAKAN
 WHAT'S NEW	YANG BARU
 WHEN THE GAME STARTS	SAAT GAME DIMULAI
 WHICH PHONE?	PONSEL YANG MANA?
-WINS	MENANG
 Wait a moment and try again.	Tunggu sebentar dan coba lagi.
 Wait for "{0}" to finish, then drop the mods again.	Tunggu "{0}" selesai, lalu taruh modnya lagi.
 Weapons	Senjata
@@ -1546,7 +1531,6 @@ Works	Berfungsi
 Works in part	Sebagian berfungsi
 Works; a newer pack is available	Berfungsi; ada paket yang lebih baru
 Worth fixing	Layak diperbaiki
-Written from what the mod changes	Ditulis dari apa yang diubah mod
 Wrong game version (sha1 {0}). Only an unmodified v1.03 works.	Versi game salah (sha1 {0}). Hanya v1.03 asli tanpa modifikasi yang bisa.
 Wrong program file (sha1 {0}). Only USA v1.03 works.	File program salah (sha1 {0}). Hanya USA v1.03 yang bisa.
 Wrong user name or password.	Nama pengguna atau kata sandi salah.
@@ -1601,7 +1585,6 @@ Your sign-in has run out.	Sesi masukmu sudah habis.
 Your sign-in has run out. Enter your password to sign in again.	Sesi masukmu sudah habis. Ketik kata sandimu untuk masuk lagi.
 Your sign-in has run out. Sign in again.	Sesi masukmu sudah habis. Masuk lagi.
 Your unlocks count as casual. There is no hardcore mode.	Pencapaianmu dihitung sebagai casual. Tidak ada mode hardcore.
-Zips here install when the game starts.	Zip di sini diinstal saat game dimulai.
 a European (PAL) release	rilis Eropa (PAL)
 aborted	dibatalkan
 about	sekitar
@@ -1782,8 +1765,6 @@ Its scripts start when you play. Load a game to see if they work.	Skripnya mulai
 Its scripts start when you pick them in the CLEO tab.	Skripnya mulai saat kamu memilihnya di tab CLEO.
 This mod is switched off.	Mod ini dimatikan.
 Status	Status
-Needed	Diperlukan
-Not needed so far	Sejauh ini tidak perlu
 Save a copy	Simpan salinan
 Saving the copy...	Menyimpan salinan...
 Saved in Downloads: {0}	Tersimpan di Download: {0}
@@ -1934,8 +1915,6 @@ The server does not answer	Server tidak menjawab
 The code is a new one now. Send it to your friends.	Kodenya sekarang baru. Kirim ke teman-temanmu.
 A new code is made each hour.	Kode baru dibuat setiap jam.
 Catalogue	Katalog
-Switch the mod off	Matikan mod
-Switch the mod on	Nyalakan mod
 Remove the mod	Hapus mod
 Update the mod	Perbarui mod
 It does not look like this mod. It will be installed like any other mod.	Ini tidak terlihat seperti mod ini. Akan dipasang seperti mod lain.
@@ -1951,3 +1930,23 @@ In the Batcave the feet sink a little into the floor.	Di Batcave kaki sedikit te
 Missions, weapons and suits are not tried.	Misi, senjata, dan kostum belum dicoba.
 From the mod catalogue. The game has not run with it yet.	Dari katalog mod. Gim belum dijalankan dengannya.
 The mod's own lettering is left out: it broke the game's text.	Huruf bawaan mod tidak dipasang: merusak teks gim.
+Refresh catalogue	Segarkan katalog
+Catalogue updated: {0} new	Katalog diperbarui: {0} baru
+Catalogue updated	Katalog diperbarui
+The catalogue is up to date	Katalog sudah terbaru
+Couldn't refresh the catalogue	Tidak bisa menyegarkan katalog
+Get	Ambil
+Needs launcher {0}	Perlu peluncur {0}
+Update the launcher to use it.	Perbarui peluncur untuk memakainya.
+My mods	Mod saya
+Add mod	Tambah mod
+More	Lainnya
+No mods yet. Press Add mod and choose a .zip.	Belum ada mod. Tekan Tambah mod dan pilih .zip.
+No mods yet. Drop a .zip / .7z / .rar here or press Add mod.	Belum ada mod. Seret .zip / .7z / .rar ke sini atau tekan Tambah mod.
+Keys	Tombol
+Mod's own key: {0}	Tombol bawaan mod: {0}
+Thousands of extra props on the map: trees, signs, rubbish, street furniture and small scenes.	Ribuan objek tambahan di peta: pohon, papan tanda, sampah, perabot jalan, dan adegan kecil.
+The file is under Releases, on the right of the page or below the files.	Berkasnya ada di Releases, di sisi kanan halaman atau di bawah daftar berkas.
+Only for use with another mod, so it is switched off at first.	Hanya untuk dipakai bersama mod lain, jadi awalnya dimatikan.
+Seen in three places so far. Long play is not tried.	Sejauh ini dilihat di tiga tempat. Permainan lama belum dicoba.
+Made with the mod's community; the mappers are named in the files of the mod.	Dibuat bersama komunitas mod ini; para pembuat petanya disebut di berkas mod.

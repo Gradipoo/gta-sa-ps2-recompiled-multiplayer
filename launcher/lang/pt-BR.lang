@@ -25,7 +25,6 @@ Address {0}, but no code. That works only if your friend plays without one.	Ende
 All	Todos
 All files	Todos os arquivos
 All mods	Todos
-Allowed	Permitido
 Already building there	Já está compilando aí
 Always dark.	Sempre escuro.
 Always light.	Sempre claro.
@@ -82,7 +81,6 @@ CHECKS	VERIFICAÇÕES
 CHOSEN	ESCOLHIDO
 CLEO scripts	Scripts CLEO
 CMake wasn't found and couldn't be downloaded	Não achei o CMake e não consegui baixá-lo
-CONFLICT	CONFLITO
 CONNECT YOUR PHONE	CONECTE SEU CELULAR
 Can't build there	Não dá para compilar aí
 Can't copy: {0}	Não deu para copiar: {0}
@@ -313,7 +311,6 @@ Keep going	Continuar
 Keep it running	Deixar rodando
 Keep the launcher open	Manter o launcher aberto
 LOGS	LOGS
-LOSES	PERDE
 Language	Idioma
 Last check	Última verificação
 Last report	Último relatório
@@ -464,7 +461,6 @@ Remove	Remover
 Removing {0}	Removendo {0}
 Renamed to {0}	Renomeado para {0}
 Renderer	Renderizador
-Replaces nothing another mod replaces	Não substitui nada que outro mod substitua
 Report made: {0}	Relatório feito: {0}
 Report zip made: {0}	Zip do relatório feito: {0}
 Restore	Restaurar
@@ -488,7 +484,6 @@ Saves backed up: {0}	Backup dos saves feito: {0}
 Saves restored. The card from before was backed up too.	Saves restaurados. O card anterior também foi salvo em backup.
 Saves restored. Your previous saves are in a backup too.	Saves restaurados. Seus saves anteriores também estão em um backup.
 Screenshots	Screenshots
-Script access	Acesso a scripts
 Scripts	Scripts
 Search again	Procurar de novo
 Search mods	Buscar mods
@@ -648,7 +643,6 @@ Visual Studio has no C++ tools	O Visual Studio não tem ferramentas C++
 Visual Studio's C++ tools aren't installed	As ferramentas C++ do Visual Studio não estão instaladas
 WHEN THE GAME STARTS	QUANDO O JOGO ABRE
 WHICH PHONE?	QUAL CELULAR?
-WINS	VENCE
 Wait for "{0}" to finish, then drop the mods again.	Espere "{0}" terminar e solte os mods de novo.
 Where the game goes	Para onde vai o jogo
 Worth fixing	Vale corrigir
@@ -732,7 +726,6 @@ with your memory card	com seu memory card
 {0}h {1}m	{0}h {1}min
 {0}m {1}s	{0}min {1}s
 {0}s	{0}s
-No mods yet. Press Install files and choose a .zip.	Ainda não há mods. Toque em Instalar arquivos e escolha um .zip.
 The app	O app
 Another pack format	Outro formato de pacote
 Back to the disc	Voltar ao disco
@@ -908,9 +901,6 @@ iPhone / iPad builds need a Mac	Compilações para iPhone / iPad precisam de um 
 {0} is ready	{0} está pronto
 Show the readme	Mostrar o leia-me
 Hide the readme	Ocultar o leia-me
-From the readme: {0}	Do leia-me: {0}
-Written from what the mod changes	Escrito a partir do que o mod altera
-Edited by you	Editado por você
 The readme is long. Only the start is shown.	O leia-me é longo. Só o começo é mostrado.
 ready to install	pronto para instalar
 Checking the download	Verificando o download
@@ -1326,10 +1316,7 @@ Add your Apple ID in Xcode. With a free one, the app stops after 7 days.	Adicion
 Folder: {0}. Only the name shown here changes.	Pasta: {0}. Só muda o nome mostrado aqui.
 Moves the mod to mods-removed. Nothing is deleted.	Move o mod para mods-removed. Nada é apagado.
 No boot logs yet. Each game start writes one.	Nenhum log ainda. Cada início do jogo cria um.
-No mods yet. Drop a .zip / .7z / .rar here or press Install files.	Nenhum mod ainda. Solte um .zip / .7z / .rar aqui ou aperte Instalar arquivos.
 Experimental. PC plugins (.asi, .dll) don't run.	Experimental. Plugins de PC (.asi, .dll) não rodam.
-Zips here install when the game starts.	Zips daqui são instalados ao abrir o jogo.
-Both have {0} of the same file names. Higher priority wins.	Os dois têm {0} nomes de arquivo iguais. Vence a maior prioridade.
 Downloads blocked? Save these files in a browser and put them in the folders shown.	Downloads bloqueados? Baixe os arquivos no navegador e coloque-os nas pastas indicadas.
 To update the app, open the address in the phone's browser.	Para atualizar o app, abra o endereço no navegador do celular.
 There is nothing to put here on this device.	Neste aparelho não há nada para colocar aqui.
@@ -1578,7 +1565,6 @@ It is bigger than one install may be.	É maior do que uma instalação permite.
 It was not installed.	Não foi instalado.
 Look in Downloads	Procurar em Downloads
 Mod pack (*.zip, *.7z, *.rar)	Pacote de mods (*.zip, *.7z, *.rar)
-Mod packs	Pacotes de mods
 Mod {0} of {1}	Mod {0} de {1}
 Not tried on this kind of computer yet.	Ainda não testado neste tipo de computador.
 Not tried yet	Ainda não testado
@@ -1601,12 +1587,9 @@ the PC mod loader's own files	os arquivos próprios do carregador de mods de PC
 {0} mods installed	{0} mods instalados
 {0} thing left out	{0} item deixado de fora
 {0} things left out	{0} itens deixados de fora
-Keys you changed	Teclas que você mudou
-None. A mod's keys are changed in the game: F5 > Mods > {0} > Keys.	Nenhuma. As teclas de um mod são mudadas no jogo: F5 > Mods > {0} > Teclas.
 Type {0}	Digitar {0}
 Reset	Redefinir
 Reset all keys of this mod	Redefinir todas as teclas deste mod
-Saved with your settings and kept when the mod is updated. The mod's own files are not changed.	Salvo com suas configurações e mantido quando o mod é atualizado. Os arquivos do mod não são alterados.
 Works; a newer pack is available	Funciona; há um pacote mais novo disponível
 This pack works with this version of the app: press Play. A newer pack has the latest changes to the game's recompiled code. Making it takes hours on a phone, so do it when it suits you; nothing asks again.	Este pacote funciona com esta versão do app: toque em Jogar. Um pacote mais novo traz as últimas mudanças do código recompilado do jogo. Fazê-lo leva horas num celular, então faça quando for bom para você; nada pergunta de novo.
 This version of the app needs a newer pack. Make it again with this version, then choose it.	Esta versão do app precisa de um pacote mais novo. Faça-o de novo com esta versão e depois escolha-o.
@@ -1704,8 +1687,6 @@ Its scripts start when you play. Load a game to see if they work.	Os scripts com
 Its scripts start when you pick them in the CLEO tab.	Os scripts começam quando você os escolhe na aba CLEO.
 This mod is switched off.	Este mod está desligado.
 Status	Estado
-Needed	Necessário
-Not needed so far	Não precisou até agora
 A .zip, .7z, .rar or folder with mods, or a PC game folder	Um .zip, .7z, .rar ou pasta com mods, ou uma pasta de jogo de PC
 A copy of your settings to keep or share. No saves or personal details in it.	Uma cópia das suas configurações para guardar ou compartilhar, sem saves nem dados pessoais.
 A save file, .psu, .max, .zip, memory card image or save folder. Your saves are backed up first.	Um arquivo de save, .psu, .max, .zip, imagem de memory card ou pasta de save. Seus saves são copiados antes.
@@ -1933,8 +1914,6 @@ The server does not answer	O servidor não responde
 The code is a new one now. Send it to your friends.	O código agora é novo. Envie para seus amigos.
 A new code is made each hour.	Um novo código é criado a cada hora.
 Catalogue	Catálogo
-Switch the mod off	Desligar o mod
-Switch the mod on	Ligar o mod
 Remove the mod	Remover o mod
 Update the mod	Atualizar o mod
 It does not look like this mod. It will be installed like any other mod.	Não parece ser este mod. Ele será instalado como qualquer outro.
@@ -1950,3 +1929,23 @@ In the Batcave the feet sink a little into the floor.	Na Batcaverna os pés afun
 Missions, weapons and suits are not tried.	Missões, armas e trajes não foram testados.
 From the mod catalogue. The game has not run with it yet.	Do catálogo de mods. O jogo ainda não rodou com ele.
 The mod's own lettering is left out: it broke the game's text.	A fonte do mod fica de fora: ela quebrava o texto do jogo.
+Refresh catalogue	Atualizar catálogo
+Catalogue updated: {0} new	Catálogo atualizado: {0} novos
+Catalogue updated	Catálogo atualizado
+The catalogue is up to date	O catálogo está em dia
+Couldn't refresh the catalogue	Não foi possível atualizar o catálogo
+Get	Obter
+Needs launcher {0}	Requer launcher {0}
+Update the launcher to use it.	Atualize o launcher para usar.
+My mods	Meus mods
+Add mod	Adicionar mod
+More	Mais
+No mods yet. Press Add mod and choose a .zip.	Nenhum mod ainda. Toque em Adicionar mod e escolha um .zip.
+No mods yet. Drop a .zip / .7z / .rar here or press Add mod.	Nenhum mod ainda. Solte aqui um .zip / .7z / .rar ou clique em Adicionar mod.
+Keys	Teclas
+Mod's own key: {0}	Tecla do mod: {0}
+Thousands of extra props on the map: trees, signs, rubbish, street furniture and small scenes.	Milhares de objetos a mais no mapa: árvores, placas, lixo, mobiliário urbano e pequenas cenas.
+The file is under Releases, on the right of the page or below the files.	O arquivo está em Releases, à direita da página ou abaixo dos arquivos.
+Only for use with another mod, so it is switched off at first.	Só serve junto com outro mod, por isso começa desativado.
+Seen in three places so far. Long play is not tried.	Visto em três lugares até agora. Partidas longas não foram testadas.
+Made with the mod's community; the mappers are named in the files of the mod.	Feito com a comunidade do mod; os autores dos mapas são citados nos arquivos do mod.

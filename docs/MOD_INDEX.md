@@ -179,6 +179,10 @@ One row for every mod folder in the mods root and for every download that is not
 |---|---|---|---|---|---|---|---|
 | `Franklin House _Vinewood_ - Cosas` | Franklin House (Vinewood): loader and tools folder | Holds only Mod Loader, ASI loader and limit-adjuster files plus a Spanish readme (installer: 'Nothing this loader can use was found in it'). | unknown (the bundled tools carry their own authors: ThirteenAG, Silent, LINK/2012, Seemann) | installed, off; archive in downloads: 1519426054_Franklin House  Vinewood.rar | untested | Nothing usable here. Several of its Mod Loader files are identical to those in DBTransform's gtaroot. | JUNK: PC loader tools only. |
 
+## Map mods
+
+**Project Props**, version 4.2 ([GitHub](https://github.com/user-grinch/Project-Props)). Adds thousands of props in 23,311 placement lines. In the launcher's catalogue (Mods > Catalogue), from launcher 0.1.3. Checked 2026-12-19 on a Mac (quick build, hidden runs): loads and plays; marked in part until more of the map has been seen. Version 0.1.2 and older hang on its loading screen: the game's 900 object matrices run out ([PS2RECOMP_PATCHES.md](PS2RECOMP_PATCHES.md)). Compared with and without the mod at San Fierro's building site, El Quebrados and Ganton: the props stand on the ground, about 2,800 matrices in use at most. Installs as five mods; the four optional folders (BDL, LOD trees, Sidewalk Weeds, Urbanize) are switched off at first, as Mod Loader does, and were not tried. Not checked: Windows, Linux, phones, long play; a chair on a porch looks brighter than its surroundings.
+
 ## Total conversions
 
 **The Dark Knight Begins**, version 3.0 ([Nexus Mods 2471](https://www.nexusmods.com/gtasanandreas/mods/2471)). A Batman conversion laid out as parts of a PC game folder, with its sounds in a zip inside. In the launcher's catalogue (Mods > Catalogue). Checked 2026-12-18 on a Mac: works in part. A new game starts on its script file; the Tumbler, Batpod and Lamborghini spawn and draw; its spawn scripts need script access; its sounds unpack on install (not listened to). Not working: its sky colours (184 lines refused), one timed object, one script command of the car spawner, its movies and menu texture; the PC plug-ins never run here. Missions, weapons, the Batcave and the suits were not tried.
@@ -187,7 +191,7 @@ One row for every mod folder in the mods root and for every download that is not
 
 **True Definitive Edition for GTA San Andreas (20th Anniversary)**, version 2.0.2, by Lethality5001. A zip of a whole PC game folder; the game itself is not meant to be part of it. The author collects other people's mods (credited in the pack: RoSA Project Evolved, Proper Fixes, Proper Vehicles Retex, Proper Player Retex, Revamped Vehicle Project, Urbanize, Project 2DFX, SkyGFX, VehDeform, VehFuncs, ModelExtras, Wind Project, NeXtGen weapons, Atmosphere interface, Loadscreens 4K, HD Fonts and more).
 
-**What can be said in public:** the launcher installs the whole zip (Mods > Mod packs, [how](MOD_PACKS.md#how-to-install-a-pack)), and with all of it on but Urbanize a save loads and the four areas tried draw, RoSA's HD map textures included. Not everything in it works: Urbanize shows nothing, the `.asi` / `.cleo` parts cannot run, and no part has been played through by a person.
+**What can be said in public:** the launcher installs the whole zip (Mods > Catalogue, [how](MOD_PACKS.md#how-to-install-a-pack)), and with all of it on but Urbanize a save loads and the four areas tried draw, RoSA's HD map textures included. Not everything in it works: Urbanize shows nothing, the `.asi` / `.cleo` parts cannot run, and no part has been played through by a person.
 
 Status words: **works** = measured in a hidden run (quick build, new game, empty data folder, one place in Los Santos); **in part** = starts and draws, with a named gap; **cannot** = not possible here; **not checked** = no run.
 

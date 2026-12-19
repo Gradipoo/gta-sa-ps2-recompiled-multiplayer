@@ -62,11 +62,27 @@ A replay can leave side effects. A backup is made first.	Bir tekrar yan etki bı
 A sample form for the exit audit.	Çıkış denetimi için örnek bir form.
 A script of the mod asks whether this key is down.	Modun bir betiği bu tuşun basılı olup olmadığına bakar.
 A script of the mod waits for this word to be typed, like a cheat code. A key can fire it instead.	Modun bir betiği, hile kodu gibi bu kelimenin yazılmasını bekler. Bunu bir tuş da yapabilir.
+Aircraft	Uçak
+Bike	Motor
+Boat	Tekne
+Car	Araba
+Changes the whole group	Tüm grubu değiştirir
+Changes this button only	Yalnızca bu düğmeyi değiştirir
+Done	Bitti
 Down	Aşağı
+Drag a button to move it, pinch to resize it	Düğmeyi sürükleyip taşı, iki parmakla boyutlandır
 Local 2 players	Yerel 2 oyuncu
 Map	Harita
+On foot	Yaya
 Opens the pause menu's map and closes it again.	Duraklatma menüsündeki haritayı açar ve yeniden kapatır.
 PS2 buttons	PS2 düğmeleri
+Reset all	Hepsini sıfırla
+Save as new	Yeni olarak kaydet
+Saved layouts	Kayıtlı yerleşimler
+Snap to grid	Izgaraya oturt
+Start or Settings must stay: they open the menus	Start ya da Ayarlar kalmalı: menüleri onlar açar
+Sure?	Emin misin?
+Switched off. It stays faint here, so you can switch it on again.	Kapatıldı. Yeniden açabilmen için burada soluk kalır.
 Two players on this screen, the second with a controller: start, end and the controller mode. For friends on other devices: Multiplayer.	Bu ekranda iki oyuncu, ikincisi kolla: başlat, bitir ve kol modu. Başka cihazlardaki arkadaşlar için: Çok oyunculu.
 A short game sound when an achievement is unlocked.	Bir başarım açılınca kısa bir oyun sesi.
 A short sound for each menu move and action.	Her menü hareketi ve eylemi için kısa bir ses.
@@ -1026,6 +1042,7 @@ Red: the same key as one of the game's own; amber: a game control (CJ reacts too
 Refill health and armour	Canı ve zırhı doldur
 Reload all scripts	Tüm betikleri yeniden yükle
 Mod fonts	Mod yazı tipleri
+Undo all changes	Tüm değişiklikleri geri al
 Use the letters a mod brings. Off: the game's own text; the rest of the mod stays.	Modun getirdiği harfleri kullanır. Kapalı: oyunun kendi yazısı; modun geri kalanı kalır.
 Reload data mods while playing	Veri modlarını oynarken yeniden yükle
 Reload the mods folder	Mod klasörünü yeniden yükle
@@ -1593,6 +1610,7 @@ clash	çakışma
 click: more	tıkla: daha fazla
 close	kapat
 close the list	listeyi kapat
+deleted	silindi
 do it	yap
 done	bitti
 drag to scroll	kaydırmak için sürükle
@@ -1604,6 +1622,7 @@ found	bulundu
 game key	oyun tuşu
 keep a pack together	bir paketi bir arada tut
 load earlier / later	daha erken / geç yükle
+loaded	yüklendi
 lock on first	önce nişan al
 loses	kaybeder
 loses to {0}	kaybettiği: {0}

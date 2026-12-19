@@ -27,8 +27,9 @@ ALIAS = {"Display": "Display", "Image": "Graphics", "Sound": "Audio", "Game": "G
          "Controllers": "Controls", "Touch controls": "Controls", "Profiles": "Profiles", "Expert": "System", "Recording": "System",
          "Overrides": "System"}  # an old page -> the category that carries its name on
 CATEGORIES = ["Display", "Graphics", "Audio", "Controls", "Gameplay", "Interface", "Language", "Profiles", "System"]
-# the same in every language: names of graphics cards and languages, upscaler names, key combinations
+# the same in every language: names of graphics cards, renderers and languages, upscaler names, key combinations
 NAMES_ONLY = {"display.gpu", "ui.language"}
+RENDERERS = {"D3D11", "Vulkan", "Metal"}  # rhi::backendName
 SAME_EVERYWHERE = re.compile(r"MetalFX|(Ctrl|Alt|Shift)\+")
 
 
@@ -88,7 +89,7 @@ def main():
     for s in new:
         texts = [s["label"], s["help"], s["button"], s["lockedNote"], s["f2Category"], s["f2Sub"], s["f2Group"], s["f2Label"]] + [c["label"] for c in s.get("choices") or []]
         for t in texts:
-            if not s.get("hidden") and s["key"] not in NAMES_ONLY and t and t not in known and i18n_game.text_ok(t, False) and not SAME_EVERYWHERE.match(t):
+            if not s.get("hidden") and s["key"] not in NAMES_ONLY and t and t not in known and t not in RENDERERS and i18n_game.text_ok(t, False) and not SAME_EVERYWHERE.match(t):
                 bad.append("%s: the language files cannot have %r (see TABLES in tools/i18n_game.py)" % (s["key"], t))
     now = {s["key"]: s for s in new}
     if a.baseline:

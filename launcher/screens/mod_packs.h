@@ -11,9 +11,8 @@
 
 namespace screens::modpacks
 {
-    // The page's content in r (it scrolls itself); the y under what it drew is not needed.
-    // `catalogue`: the single mods (Mods > Catalogue) with a search box, not the packs
-    void draw(App &app, Rect r, bool catalogue = false);
+    // Mods > Catalogue: single mods and mod packs in one list with a search box; the content fills r and scrolls itself
+    void draw(App &app, Rect r);
     // Files dropped on the window while the page is open: the choice of the first card that has no file, or the card the player
     // last touched. true: taken.
     bool dropped(const std::vector<std::filesystem::path> &files);

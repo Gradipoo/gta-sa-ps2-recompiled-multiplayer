@@ -163,7 +163,7 @@ def pack_rows(work):
         check(count(again, "#row") > len(MODS), "a click opens it, and it is open at the next start (%d mod rows)" % count(again, "#row"))
         page.step("pack-close", ["#pack"])
         check(count(page.run("pack-closed-again", "", 2.0), "#row") == len(MODS), "a second click closes it, also at the next start")
-        field = lh.find_hit(base, "All")  # the search field is left of the type filter, on its line
+        field = lh.find_hit(base, "#mods-filter")  # the search field is left of the filter button, on its line
         x, y = lh.center(lh.find_hit(base, "#pack"))[0] - 100, lh.center(field)[1]
         found = page.look("pack-search", lh.join(lh.tap(x, y, 1, hover=True), "t:fire@1.5"), 2.5)
         check(count(found, "#pack") == 1 and count(found, "#row") == 1, "a search finds a part inside the closed pack (%d rows)" % count(found, "#row"))
@@ -187,7 +187,7 @@ def main():
     work = tempfile.mkdtemp(prefix="sa_mod_profiles_")
     page = Page(work)
     try:
-        if page.step("new1", ["New profile", ("text", "Set One"), "Save profile"]):
+        if page.step("new1", ["#mods-more", "New profile", ("text", "Set One"), "Save profile"]):
             one = page.profile("Set One")
             check(on_list(one) == sorted(MODS), "New profile: 'Set One' holds the three mods that are on (%s)" % on_list(one))
             check(page.meta().get("active") == "Set One", "New profile: it is active")

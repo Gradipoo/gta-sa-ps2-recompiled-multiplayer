@@ -1,9 +1,9 @@
 // [sa] Windows virtual-key codes (what PC CLEO scripts pass to 0AB0 IS_KEY_PRESSED, and what mod ini files often hold) to
-// platform::Key. Header-only, needs only the Key enum (platform/platform.h), so the headless mod-keys check includes it too.
+// platform::Key. Header-only, needs only the Key enum (platform/key_codes.h), so the headless mod-keys check includes it too.
 // Moved here from sa_cleo.cpp (its key test) for the Mod keys page (sa_modkeys.h): one table for both.
 #pragma once
 
-#include "platform/platform.h"
+#include "../platform/key_codes.h" // relative: the launcher has a platform/ folder of its own
 
 #include <cstdint>
 

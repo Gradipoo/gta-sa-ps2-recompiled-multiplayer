@@ -472,19 +472,25 @@ Other art, one line each: `ICON_SOURCE = "art/icon.png"` at the top of `launcher
 3 PS2-era gradient; `SA_LAUNCHER_LOOK=N` previews one without a rebuild). The backdrop stays the drawn scene: pictures are drawn
 from the glyph atlas (`render::image()`, sized for thumbnails), and a full-window picture would need a texture of its own.
 
-On a desktop window narrower than about 700 px the Mods page uses the phone's layout instead of the sidebar, list and details
-side by side.
+On a desktop window narrower than about 700 px the Mods page uses the phone's layout instead of the list and details side by
+side.
 
-The phone's Mods page (`screens/mods.cpp`, `touchPage`): three tabs at the top (**Mods**, **Mod packs**,
-**Profile**), **Install files** with a small folder button beside it, one status line (the counts, the task running or its answer), a bar
-with **Install all** only while files wait in the inbox (a tap on it lists them), then ONE row: the search and a filter button. The filter button
-opens a panel (show all / CLEO scripts / conflicts, the category, the contents) and shows how many filters are on; closed, the
-filters in use are one line with Clear. Each mod is one row: its tile, the title, one second line (a coloured icon and a few words
-when something matters, in this order: can't run here (PC plug-ins), script access refused, loses to / wins over a conflicting mod,
-asks for script access, applies at the next start; otherwise the category and author), a chevron, and the switch at the right end
-(60 x 48 dp, a hairline apart). A tap on the row opens the mod's page (its own switch at the top, the details, load order, the
-edit sheet, Remove); Back returns to the list at the same place and lights the row up for a moment (`ui::keepScroll`: each filter
-keeps its own place). Under the list, rarely needed: Enable all / Disable all, the boot log, the guide. The list is read again each time the page opens.
+The top of the page, on every width (`screens/mods.cpp`, `topBar`): **My mods | Catalogue** (a phone: and **Profile**), one main
+button, **Add mod** (opens *Install files...* and *Install a folder...*), and three dots with what is needed now and then (Enable
+all, Disable all, Refresh, the boot log, the guide, the mods and inbox folders; on the desktop also the profile bar while no
+profile is saved). No Play button here: that is Home. A bar with **Install all** shows only while files wait in the inbox, then
+one row with the search and a filter button. The filter button opens a panel (show all / CLEO scripts / conflicts, the category,
+the contents) and shows how many filters are on; closed, the filters in use are one line with Clear.
+
+**A mod's state is a mark, never a word:** green tick (works), amber exclamation mark (works in part, or waits for the player),
+red cross (does not work), grey question mark (not known yet); a mod that is off shows none. A phone's row has its tile, the
+title, one second line (the mark, then who wins between conflicting mods, or the category and author), a chevron, and the switch
+at the right end (60 x 48 dp, a hairline apart). A tap on the row opens the mod's page: its switch, the description, one line
+about what is wrong (only if something is), who wins, **Settings** and Remove. **Settings** holds what can be changed: the keys
+the mod's scripts use (read from the files with `src/game/sa_modkeys_files.h`, the game's own walk; written to `modkeys.ini`, as
+F5 > Mods > Keys does), script access, the player's category and note, and load order. Back returns to the list at the same
+place and lights the row up for a moment (`ui::keepScroll`: each filter
+keeps its own place). The list is read again each time the page opens.
 On a touch screen a list of three screens or more has a handle at its right edge to pull (`ui::endScroll`). Mods with the same `pack=` in their mod.ini are one group row ("Packs" under "The Mods page"): an arrow (tap to open or close),
 the pack's name, "3 of 5 on", how many parts need a look, and the pack's switch. At 680 dp
 and wider (a tablet, the inside of a foldable, a phone on its side) the list and the selected mod's details are side by side.
@@ -887,8 +893,8 @@ reader does it (`src/util/unarc.h`, docs/MODS.md "The built-in reader"), so an i
 installer (`launcher/model/mods_native.cpp`) on every system. The switches are written to `mods/modmanager.ini`, the
 file the in-game manager (F5 > Mods) keeps; they apply at the next start or after R in the manager.
 
-**Mods > Mod packs** (docs/MOD_PACKS.md, "The page"): a closed row per recipe in `launcher/data/mod_packs/` and one for any other pack
-or PC game folder; a press, Enter or a dropped file opens one. Inside: the facts, *Details* (the parts and how much of each works,
+**Mods > Catalogue** (docs/MOD_PACKS.md, "The page"): a closed row per recipe in `launcher/data/mods/` and `launcher/data/mod_packs/`,
+with **Get** or, once installed, its switch, and one for any other pack or PC game folder; a press, Enter or a dropped file opens one. Inside: the facts, *Details* (the parts and how much of each works,
 credits), then download, choose, install. Install stays off without room on the disk. A part marked `choice` (RoSA in the big pack) has
 a switch, on by default where the disk and the memory have room for it and it is not installed already; `SA_LAUNCHER_RAM_MB` and
 `SA_MODS_FREE_BYTES` fake a small computer in a test. Pictures: `--screen mods:packs --demo mods` with `SA_LAUNCHER_PACKS_DEMO=closed|chosen|unknown|open|installed|result|error|progress`, and `:<recipe id>` after it for another card;
@@ -908,23 +914,16 @@ before, or left off by a recipe, is remembered in `<mods>/modpacks.ini` and is `
 
 The title bar's **Mods** tab opens a page of its own (not a side panel), the same on macOS, Windows and Linux:
 
-- a sidebar: *All mods*, *CLEO scripts* (mods with scripts or `cleo/`), *Conflicts*, *Inbox* (archives waiting) and *Boot log*,
-  with counts; a search box and a type filter (models, scripts, data, animations); under them, category chips (*All* and the
-  categories that exist among the mods, with counts: Vehicles, Weapons, Peds / Skins, Maps / World, Audio, Scripts / CLEO,
-  UI / Textures, Other), which work with the search and the other filters; each row names the mod's primary category and the
-  details list all of them. The category comes from the mod's file names (`classifyFolder` in `src/game/sa_modmgr_meta.h`, kept
-  for 30 s by `launcher/model/mod_category.*`; `category=` in a mod's `mod.ini` overrides it, docs/MODS.md "Categories"). The
-  chips wrap and are 48 dp to hit on a phone (focus order, gamepad and keyboard as the other chips);
-- the list, in load order: one switch per mod, its author, version, kinds, size, and its chip: does it work
-  (WORKS, PARTLY, NOT SUPPORTED, NEEDS SCRIPT ACCESS, REPLACED, NOT TRIED YET, NO GAME FILES, OFF), the same word the game's mods menu
-  shows, from what the game did at its last start (docs/MODS.md "Does it work? The chip"); a grey CONFLICT only says that another mod has
-  a file of the same name; select a row for its details: the chip's reason in one line, description, files, who it conflicts with and who wins, *Earlier* /
-  *Later* (load order: the higher priority wins), *Allow script access* / *Revoke script access* on a mod that asks for it (the `[allow]` line of `modmanager.ini`, as the game's mod manager writes it; applies at the next start), and *Remove* (asks twice; the mod moves to `mods-removed`);
-  each row also shows the mod's description (the first sentences, wrapped), and the details show the whole text, where it
-  came from (the readme's name, what the mod changes, or "Edited by you") and *Show the readme*, which expands the readme
-  the installer saved (`readme_modbay.txt`, first 6000 bytes, wrapped). Read only: the descriptions are written at install
-  time by `src/game/sa_modmgr_meta.h` (`mod.ini` `description=` / `description_source=` / `edited=`) and edited in the in-game
-  Mod Bay; the launcher reads them back with that header's parsers (`launcher/model/mod_about.*`);
+- the two views, **My mods** and **Catalogue**, the search and the filter button as above; categories come from the mod's file
+  names (`classifyFolder` in `src/game/sa_modmgr_meta.h`, kept for 30 s by `launcher/model/mod_category.*`; `category=` in a
+  mod's `mod.ini` overrides it, docs/MODS.md "Categories");
+- the list, in load order: one switch per mod, its mark, author, version, kind, size and the first sentences of its
+  description; select a row for the card beside it: description, *Show the readme* (the installer's `readme_modbay.txt`, first
+  6000 bytes), the reason when something is wrong, who wins a conflict, **Settings** (keys, *Allow* / *Revoke script access* on a
+  mod with scripts, the `[allow]` line of `modmanager.ini`; folder, files, category and note; *Earlier* / *Later*, the higher
+  priority wins) and *Remove* (asks twice; the mod moves to `mods-removed`). The marks show what the game found at its last start
+  (docs/MODS.md "Does it work? The chip"). Read only here: the descriptions are written at install time and edited in the in-game
+  Mod Bay (`launcher/model/mod_about.*`);
 - *Install files...*, *Install a folder...*, or drop any number of files on the window (one command installs them all);
   *Enable all* / *Disable all*; *Open mods folder* and *Open inbox folder* (put many zips there at once, then press
   *Install all*, or let the game unpack them at its next start);
@@ -996,7 +995,7 @@ installs it), while the copy cannot be updated from here (below), and, when the 
 |---|---|
 | a folder without `.git` (a release's source, a tarball, an earlier update) | the **tarball**: download, check, unpack, swap (below) |
 | a git clone of this project (`origin` is the project's repository), no changes of yours, `git` installed | **git**: `git fetch origin tag vX.Y.Z` then `git merge --ff-only` (Latest main: `git pull --ff-only origin main`, on the `main` branch). No history is rewritten; nothing is swapped |
-| a git clone with changes of yours, another `origin`, no `git`; a read-only folder; the app that carries its own source | **not offered**: the panel says why. A clone with local work is never overwritten; update it with git yourself. The app with its own source (`GTASALauncher.app`, `source/` next to the exe) is replaced by installing the app's new release |
+| a git clone with changes of yours, another `origin`, no `git`; a read-only folder; the app that carries its own source | **not offered**: the panel says why. A clone with local work is never overwritten; update it with git yourself. The app with its own source (`GTASALauncher.app`, `source/` next to the exe) is replaced by installing the app's new release. An AppImage is the exception, below |
 
 **The tarball path** (`launcher/model/tasks_update_job.cpp` runs it; the rules are `src/util/update_apply.{h,cpp}`, tested
 without a network by `tools/update_check.py` and end to end by `tools/update_job_check.py`):
@@ -1024,6 +1023,12 @@ without a network by `tools/update_check.py` and end to end by `tools/update_job
    as always: the game itself is rebuilt on the player's own say, with their disc.
 6. *Afterwards*: `<install>.prev` stays. Settings > Updates names it and offers **Go back to the previous version** (press
    twice; the launcher restarts and rebuilds itself from the old source) and **Delete the old copy**. The next update replaces it.
+
+**In an AppImage** the source that runs is the copy in `<data>/source`, so Update takes the tarball path on it. The new
+launcher is built into that folder, and `AppRun` starts it instead of the image's own until a newer AppImage replaces the
+source (`sync-source` writes `.sa-source-stamp` only then). An older AppImage never goes over a newer source. The compiler and
+libraries are still the image's: a release that needs newer ones does not build, and the previous version comes back.
+Check without an AppImage: `python3 tools/appimage_update_check.py`.
 
 **What an update builds again.** Only what is different. The disc is converted again when the converter itself changed
 (`pack_content.converter_id`: the recompiler's source, `game/sa`, the translation scripts; not comments, line endings, dates, paths or

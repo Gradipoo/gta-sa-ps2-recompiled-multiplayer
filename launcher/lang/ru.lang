@@ -77,7 +77,6 @@ All files	Все файлы
 All mods	Все моды
 All {0}	Все {0}
 Allow script access	Разрешить доступ к скриптам
-Allowed	Разрешено
 Allowing script access for {0}	Разрешаем доступ к скриптам для {0}
 Already building there	Там уже идёт сборка
 Already installed: {0}. Switch this on to replace it.	Уже установлено: {0}. Включите, чтобы заменить.
@@ -132,7 +131,6 @@ Beta	Бета
 Beta: a new translation that may have mistakes. Found one? Open the issue page and name the text.	Бета: новый перевод, в нём возможны ошибки. Нашли ошибку? Откройте страницу задач и назовите текст.
 Boot log	Журнал запуска
 Boot logs folder	Папка журналов запуска
-Both have {0} of the same file names. Higher priority wins.	Совпадающих имён файлов: {0}. Побеждает более высокий приоритет.
 Bring the game pack from your computer and choose it here.	Перенесите пакет игры с компьютера и выберите его здесь.
 Bug capture	Снимок бага
 Bug captures	Снимки багов
@@ -194,7 +192,6 @@ CMake 4.4.5 (Linux x86-64)	CMake 4.4.5 (Linux x86-64)
 CMake 4.4.5 (Windows)	CMake 4.4.5 (Windows)
 CMake 4.4.5 (macOS)	CMake 4.4.5 (macOS)
 CMake wasn't found and couldn't be downloaded	CMake не найден и не загрузился
-CONFLICT	КОНФЛИКТ
 CONNECT YOUR PHONE	ПОДКЛЮЧИТЕ ТЕЛЕФОН
 CUT OFF	ОБРЕЗАНО
 Can't build there	Там нельзя собрать
@@ -446,7 +443,6 @@ Each setting is in the game: F2 > Graphics.	Все настройки по от�
 Earlier	Раньше
 Edit name, category and note	Изменить название, категорию и заметку
 Edit {0}	Изменить {0}
-Edited by you	Изменено вами
 Empty: the mod's own name	Пусто: собственное название мода
 Enable all	Включить все
 Everything else	Всё остальное
@@ -500,7 +496,6 @@ Free some space and try again.	Освободите место и повтори
 Free some space on the computer or phone, then try again.	Освободите место на компьютере или телефоне и повторите.
 Free space	Свободное место
 Free tools that build the game from your disc.	Бесплатные инструменты, которые собирают игру с вашего диска.
-From the readme: {0}	Из readme: {0}
 From your languages folder	Из вашей папки языков
 GPU driver	Драйвер видеокарты
 GPU not checked	Видеокарта не проверена
@@ -653,11 +648,9 @@ Keep going	Продолжить
 Keep it running	Оставить запущенным
 Keep the device unlocked and plugged in.	Не блокируйте устройство и держите его на зарядке.
 Keep the launcher open	Оставить лаунчер открытым
-Keys you changed	Изменённые клавиши
 LIBRARIES THE BUILD COMPILES	БИБЛИОТЕКИ, КОТОРЫЕ СОБИРАЕТ СБОРКА
 LOGS	ЖУРНАЛЫ
 LOOK	СТИЛЬ
-LOSES	НИЖЕ
 Language	Язык
 Language added. Choose it above.	Язык добавлен. Выберите его выше.
 Languages folder (you can also copy FRENCH.GXT, GERMAN.GXT and so on here):	Папка языков (сюда же можно скопировать FRENCH.GXT, GERMAN.GXT и так далее):
@@ -731,7 +724,6 @@ Missing: {0}	Не хватает: {0}
 Mobile	Телефон
 Mod names and profiles (*.json)	Названия модов и профили (*.json)
 Mod pack (*.zip, *.7z, *.rar)	Пакет модов (*.zip, *.7z, *.rar)
-Mod packs	Пакеты модов
 Mod {0} of {1}	Мод {0} из {1}
 Models	Модели
 Mods	Моды
@@ -809,8 +801,6 @@ No graphics card was found.	Видеокарта не найдена.
 No internet. Check it, then press Continue: what arrived is kept.	Нет интернета. Проверьте его и нажмите «Продолжить»: то, что пришло, сохранено.
 No memory card yet	Карты памяти пока нет
 No mod matches your search.	Моды по запросу не найдены.
-No mods yet. Drop a .zip / .7z / .rar here or press Install files.	Модов пока нет. Перетащите сюда .zip / .7z / .rar или нажмите «Установить файлы».
-No mods yet. Press Install files and choose a .zip.	Модов пока нет. Нажмите «Установить файлы» и выберите .zip.
 No network found. Connect to one and the invite appears here.	Сеть не найдена. Подключитесь к сети, и приглашение появится здесь.
 No password prompt could be shown	Не удалось показать запрос пароля
 No phone found. Connect it by USB with USB debugging on.	Телефон не найден. Подключите его по USB с включённой отладкой по USB.
@@ -832,7 +822,6 @@ None found. Connect it with a cable.	Ничего не найдено. Подк�
 None yet	Пока нет
 None yet.	Пока нет.
 None yet: save the mods that are on now as a profile.	Пока нет: сохраните включённые сейчас моды как профиль.
-None. A mod's keys are changed in the game: F5 > Mods > {0} > Keys.	Нет. Клавиши мода меняются в игре: F5 > Mods > {0} > Keys.
 Not a game pack	Это не пакет игры
 Not an .iso	Это не .iso
 Not available in this mode.	Недоступно в этом режиме.
@@ -1058,7 +1047,6 @@ Renamed to {0}	Переименовано в {0}
 Renderer	Рендерер
 Replace this file with a complete copy, or choose another disc.	Замените этот файл полной копией или выберите другой диск.
 Replaced: {0} older parts, now in the mods-removed folder.	Заменено старых частей: {0}; они теперь в папке mods-removed.
-Replaces nothing another mod replaces	Не заменяет ничего из того, что заменяет другой мод
 Replacing the source (your data stays)	Замена исходников (ваши данные остаются)
 Report	Отчёт
 Report a problem	Сообщить о проблеме
@@ -1103,7 +1091,6 @@ Save here	Сохранить здесь
 Save profile	Сохранить профиль
 Save the disc image as	Сохранить образ диска как
 Save the mods that are on	Сохранить включённые моды
-Saved with your settings and kept when the mod is updated. The mod's own files are not changed.	Хранится вместе с вашими настройками и остаётся после обновления мода. Файлы самого мода не меняются.
 Saved {0}	Сохранено: {0}
 Saved. It applies the next time the game starts.	Сохранено. Применится при следующем запуске игры.
 Saves	Сейвы
@@ -1114,7 +1101,6 @@ Saves restored. Your previous saves are in a backup too.	Сохранения в
 Screenshot	Скриншот
 Screenshots	Скриншоты
 Screenshots ({0})	Скриншоты ({0})
-Script access	Доступ к скриптам
 Scripts	Скрипты
 Scripts / CLEO	Скрипты / CLEO
 Search again	Искать снова
@@ -1530,7 +1516,6 @@ WHAT TO INCLUDE	ЧТО ВКЛЮЧИТЬ
 WHAT'S NEW	ЧТО НОВОГО
 WHEN THE GAME STARTS	КОГДА ЗАПУСКАЕТСЯ ИГРА
 WHICH PHONE?	КАКОЙ ТЕЛЕФОН?
-WINS	ВЫШЕ
 Wait a moment and try again.	Подождите немного и повторите.
 Wait for "{0}" to finish, then drop the mods again.	Дождитесь завершения «{0}» и перетащите моды снова.
 Weapons	Оружие
@@ -1546,7 +1531,6 @@ Works	Работает
 Works in part	Частично
 Works; a newer pack is available	Работает; есть более новый пакет
 Worth fixing	Стоит исправить
-Written from what the mod changes	Составлено по тому, что меняет мод
 Wrong game version (sha1 {0}). Only an unmodified v1.03 works.	Не та версия игры (sha1 {0}). Подходит только неизменённая v1.03.
 Wrong program file (sha1 {0}). Only USA v1.03 works.	Не тот файл программы (sha1 {0}). Подходит только USA v1.03.
 Wrong user name or password.	Неверное имя пользователя или пароль.
@@ -1601,7 +1585,6 @@ Your sign-in has run out.	Срок входа истёк.
 Your sign-in has run out. Enter your password to sign in again.	Срок входа истёк. Введите пароль, чтобы войти снова.
 Your sign-in has run out. Sign in again.	Срок входа истёк. Войдите снова.
 Your unlocks count as casual. There is no hardcore mode.	Ваши достижения засчитываются как casual. Режима hardcore нет.
-Zips here install when the game starts.	Zip отсюда устанавливаются при запуске игры.
 a European (PAL) release	европейский (PAL) релиз
 aborted	прервано
 about	около
@@ -1782,8 +1765,6 @@ Its scripts start when you play. Load a game to see if they work.	Скрипты
 Its scripts start when you pick them in the CLEO tab.	Скрипты запускаются, когда вы выбираете их на вкладке CLEO.
 This mod is switched off.	Этот мод выключен.
 Status	Состояние
-Needed	Нужен
-Not needed so far	Пока не нужен
 Save a copy	Сохранить копию
 Saving the copy...	Копия сохраняется...
 Saved in Downloads: {0}	Сохранено в Загрузках: {0}
@@ -1934,8 +1915,6 @@ The server does not answer	Сервер не отвечает
 The code is a new one now. Send it to your friends.	Код теперь новый. Отправь его друзьям.
 A new code is made each hour.	Каждый час создаётся новый код.
 Catalogue	Каталог
-Switch the mod off	Выключить мод
-Switch the mod on	Включить мод
 Remove the mod	Удалить мод
 Update the mod	Обновить мод
 It does not look like this mod. It will be installed like any other mod.	Это не похоже на этот мод. Он будет установлен как любой другой.
@@ -1951,3 +1930,23 @@ In the Batcave the feet sink a little into the floor.	В Бэт-пещере н�
 Missions, weapons and suits are not tried.	Миссии, оружие и костюмы не проверялись.
 From the mod catalogue. The game has not run with it yet.	Из каталога модов. Игра с ним ещё не запускалась.
 The mod's own lettering is left out: it broke the game's text.	Шрифт мода не устанавливается: он ломал текст игры.
+Refresh catalogue	Обновить каталог
+Catalogue updated: {0} new	Каталог обновлён, новых: {0}
+Catalogue updated	Каталог обновлён
+The catalogue is up to date	Каталог уже свежий
+Couldn't refresh the catalogue	Не удалось обновить каталог
+Get	Получить
+Needs launcher {0}	Нужен лаунчер {0}
+Update the launcher to use it.	Обновите лаунчер, чтобы использовать.
+My mods	Мои моды
+Add mod	Добавить мод
+More	Ещё
+No mods yet. Press Add mod and choose a .zip.	Модов пока нет. Нажмите «Добавить мод» и выберите .zip.
+No mods yet. Drop a .zip / .7z / .rar here or press Add mod.	Модов пока нет. Перетащите сюда .zip / .7z / .rar или нажмите «Добавить мод».
+Keys	Клавиши
+Mod's own key: {0}	Клавиша мода: {0}
+Thousands of extra props on the map: trees, signs, rubbish, street furniture and small scenes.	Тысячи дополнительных объектов на карте: деревья, знаки, мусор, уличная мебель и небольшие сценки.
+The file is under Releases, on the right of the page or below the files.	Файл находится в разделе Releases: справа на странице или под списком файлов.
+Only for use with another mod, so it is switched off at first.	Нужно только вместе с другим модом, поэтому сначала выключено.
+Seen in three places so far. Long play is not tried.	Пока проверено в трёх местах. Долгая игра не проверялась.
+Made with the mod's community; the mappers are named in the files of the mod.	Сделано вместе с сообществом мода; авторы карт названы в файлах мода.

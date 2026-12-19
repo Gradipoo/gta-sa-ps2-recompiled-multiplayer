@@ -228,4 +228,31 @@ namespace touch
         }
         return custom;
     }
+
+    void EditHistory::push(const EditStep &before, const std::string &key)
+    {
+        if (!key.empty() && key == m_key && !m_steps.empty())
+            return;
+        m_key = key;
+        m_steps.push_back(before);
+        if (m_steps.size() > kMax)
+            m_steps.erase(m_steps.begin());
+    }
+
+    bool EditHistory::undo(EditStep &out)
+    {
+        m_key.clear();
+        if (m_steps.empty())
+            return false;
+        out = m_steps.back();
+        m_steps.pop_back();
+        return true;
+    }
+
+    void EditHistory::start(const EditStep &now)
+    {
+        m_first = now;
+        m_steps.clear();
+        m_key.clear();
+    }
 }

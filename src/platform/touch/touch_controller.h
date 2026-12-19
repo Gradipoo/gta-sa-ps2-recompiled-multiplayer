@@ -113,6 +113,9 @@ namespace touch
         void setSnap(bool on) { m_snap = on; }
         bool snap() const { return m_snap; }
         bool editDragging() const { return m_editDragging; }
+        bool editPinching() const { return m_pinchA >= 0; }
+        bool editHeld() const; // a finger is on the picked control
+        bool selectionChanged() const; // the selection was moved, resized or switched off
         void selectNone() { m_editGroup = m_editControl = -1; }
         void select(int control); // as a tap on it
         // The selection's size (1 = as laid out): set, or scaled by a factor (both clamped to 0.5..2).

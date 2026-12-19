@@ -105,6 +105,7 @@ Aim mode
 Aim or lock on. In a car with an SMG, aim a drive-by.	
 Aimed at (lock-on)	
 Aiming	
+Aircraft	
 Airports	
 All	
 All games for several players.	
@@ -194,10 +195,12 @@ Below 60 real fps
 Better lighting on HD vehicle parts. Applies after a restart.	
 Big script packs need this. Changing it restarts the scripts.	
 Bigger rows and buttons in menus. Auto turns it on for touch screens.	
+Bike	
 Bikes	
 Bilinear (original)	
 Block	
 Blocked players	
+Boat	
 Boats	
 Body	
 Borderless full screen or a window. Alt+Enter switches too.	
@@ -241,6 +244,7 @@ Cancel
 Cancels what CJ is doing: use it when he is stuck in an animation.	
 Capacity in use	
 Capture now	
+Car	
 Car spawned: {0}	
 Cars and people appear and vanish only out of sight.	
 Casual mode: unlocks are earned on this game only, never in hardcore.	
@@ -254,6 +258,8 @@ Changes effects and detail only. Picture shape, resolution and frame rate stay a
 Changes the name shown in the menus. The folder "{0}" keeps its name: load order, saves and scripts that name its path use it.	
 Changes the name shown in the menus. The folder "{0}" keeps its name: load order, saves and scripts use it. Clear the field to get the automatic name back.	
 Changes the profile's name only. The mods are not touched.	
+Changes the whole group	
+Changes this button only	
 Changes: {0}.	
 Cheat activated: {0}	
 Cheats	
@@ -397,9 +403,11 @@ Distant light count
 Distant lights	
 Do things to the pedestrian closest to you or the one you aim at: heal, freeze, kill, follow me.	
 Do you want to join this game?	
+Done	
 Doors locked	
 Doubles the shown frames with MetalFX. Best at 45 fps or more.	
 Down	
+Drag a button to move it, pinch to resize it	
 Drag an empty part of the screen to turn the camera.	
 Drag to look around	
 Draw distance	
@@ -882,6 +890,7 @@ Mod
 Mod Bay	
 Mod Bay (card view)	
 Mod drawing	
+Mod fonts	
 Mod keys	
 Mod peds (new ids)	
 Mod place	
@@ -1077,6 +1086,7 @@ On (as the game)
 On + Boost	
 On an upright phone, menus sit under the game picture.	
 On avoids tearing. Off has less input delay.	
+On foot	
 On foot: L1 (the game's "fire when targeting" button; also part of the cheat codes).	
 On foot: R3. In a vehicle: L2 + R2 together. The middle mouse button does the same.	
 On foot: crouch (left stick click, L3).	
@@ -1337,8 +1347,6 @@ Records the picture and sound to an MP4 file.
 Red: the same key as one of the game's own; amber: a game control (CJ reacts too); purple: another mod uses it. "seen": the script asked while the game ran (exact); "guess": found in its files.	
 Refill health and armour	
 Reload all scripts	
-Mod fonts	
-Use the letters a mod brings. Off: the game's own text; the rest of the mod stays.	
 Reload data mods while playing	
 Reload the mods folder	
 Reloaded: {0}	
@@ -1391,6 +1399,7 @@ Rescans the mods folder without restarting.
 Rescans the mods folder. New, removed and changed mods are picked up without a restart.	
 Reset	
 Reset HUD layout	
+Reset all	
 Reset all keys of this mod	
 Reset everything	
 Reset layout	
@@ -1434,6 +1443,7 @@ Sandstorm (desert)
 Save	
 Save a debug capture	
 Save a report if the game stops showing frames for this long.	
+Save as new	
 Save as new profile	
 Save before a mission	
 Save in one of your eight slots	
@@ -1444,6 +1454,7 @@ Save this position
 Save to selected profile	
 Save where you stand, load a quick save or an autosave, and choose when the game saves by itself.	
 Saved in slot {0}	
+Saved layouts	
 Saved place	
 Saved places	
 Saved to this mod's mod.ini. The original archive is not changed. The folder keeps its name. Clear a field to get the automatic text back.	
@@ -1561,6 +1572,7 @@ Small
 Smaller menus on short screens. Applies after a restart.	
 Smooths camera drags. Off follows your finger at once.	
 Smooths the edges of the 3D picture. Off is the original. Costs GPU time.	
+Snap to grid	
 Snapshots	
 Some changes (data files, new model ids) apply only at the next start.	
 Some of this mod's settings could not be read.	
@@ -1595,6 +1607,7 @@ Start / stop recording
 Start a game	
 Start co-op now	
 Start co-op now (player 2 beside CJ)	
+Start or Settings must stay: they open the menus	
 Start saves.	
 Start the game for others	
 Start-up	
@@ -1639,6 +1652,7 @@ Sunny (countryside)
 Sunny (desert)	
 Sunny weather	
 Sunny, smog (LA)	
+Sure?	
 Swapped	
 Swapped: pad 2 = player 1	
 Switch a filter on first.	
@@ -1648,6 +1662,7 @@ Switch it off to stop it. Reload all scripts starts it again.
 Switch it on to start it.	
 Switch the game on under Privacy & Security > Local Network.	
 Switch to it	
+Switched off. It stays faint here, so you can switch it on again.	
 Switches RetroAchievements on or off for this game. Off sends nothing at all.	
 Switches the vehicle's lights on or off.	
 System	
@@ -1938,6 +1953,7 @@ Typing {0} for {1}
 UI / Textures	
 UNSUPPORTED	
 Unblock	
+Undo all changes	
 Unfreeze	
 Unlimited	
 Unlocked	
@@ -1953,6 +1969,7 @@ Updated {0}.
 Upscaler	
 Upscaler sharpness	
 Upscaling	
+Use the letters a mod brings. Off: the game's own text; the rest of the mod stays.	
 Used now	
 Used with Match window. Lower is faster and softer.	
 User name	
@@ -2120,6 +2137,7 @@ data files
 data files applied	
 data files apply at the next start	
 default: {0}	
+deleted	
 do it	
 done	
 drag to scroll	
@@ -2140,7 +2158,9 @@ good for {0} min
 guess	
 it starts at the next start of the game	
 keep a pack together	
+keys	
 load earlier / later	
+loaded	
 lock on first	
 loses	
 loses to {0}	
@@ -2208,7 +2228,6 @@ sRGB
 saved	
 saved, inside	
 script access	
-keys	
 script data	
 script files will run (CLEO / Lua)	
 scroll	

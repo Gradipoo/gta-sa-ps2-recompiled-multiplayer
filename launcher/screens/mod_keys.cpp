@@ -2,9 +2,12 @@
 
 #include "core/i18n.h"
 #include "game/sa_modkeymap_core.h"
+#include "game/sa_modkeys_files.h"
 #include "util/file_io.h"
 
 #include <algorithm>
+#include <cctype>
+#include <map>
 #include <filesystem>
 
 namespace screens::modkeys
@@ -50,6 +53,38 @@ namespace screens::modkeys
             const long n = static_cast<long>(all.size());
             return all[static_cast<size_t>(((at + dir) % n + n) % n)];
         }
+        // the keys the mod's scripts ask for (read once per folder; the files do not change under an open page)
+        const std::vector<km::Rule> &askedKeys(const std::string &folder, const fs::path &dir)
+        {
+            static std::map<std::string, std::vector<km::Rule>> seen;
+            const auto found = seen.find(sa_util::u8(dir));
+            if (found != seen.end())
+                return found->second;
+            std::vector<km::Rule> &out = seen[sa_util::u8(dir)];
+            namespace mk = gtasa::modkeys;
+            mk::forEachKeyFile(dir, [&](const std::string &rel, bool ini, bool, const std::vector<mk::Hit> &hits) {
+                char name[16];
+                for (const mk::Hit &h : hits)
+                {
+                    km::Rule r;
+                    r.mod = folder, r.file = rel;
+                    if (h.how == mk::How::Cheat)
+                    {
+                        r.kind = km::Kind::Word, r.ask = h.text;
+                        std::transform(r.ask.begin(), r.ask.end(), r.ask.begin(), [](unsigned char c) { return char(std::toupper(c)); });
+                    }
+                    else if (!ini && h.key && (h.how == mk::How::ScriptKey || h.how == mk::How::PadDigit))
+                        r.kind = km::Kind::Key, r.ask = platform::keyNameOf(mk::sameKey(h.key), name);
+                    else if (h.key && h.how == mk::How::LuaKey)
+                        r.kind = km::Kind::Lua, r.ask = platform::keyNameOf(mk::sameKey(h.key), name), r.file.clear();
+                    else
+                        continue;
+                    if (std::find(out.begin(), out.end(), r) == out.end())
+                        out.push_back(r);
+                }
+            });
+            return out;
+        }
         // a button's text size that fits `width` (the body size when it does; a long translation gets smaller, never cut with "...")
         float fitButtonSize(const std::string &text, float width)
         {
@@ -60,57 +95,71 @@ namespace screens::modkeys
         }
     } // namespace
 
-    float keysSection(App &app, Rect r, float y, const std::string &folder)
+    float keysSection(App &app, Rect r, float y, const std::string &folder, const fs::path &dir)
     {
         const fs::path path = app.build / "modkeys.ini";
         const km::Doc &doc = docOf(path);
-        ui::label(kFontSemibold, px(theme::smallText()), {r.x, y, r.w, px(20)}, theme::kText, tr("Keys you changed"));
-        y += px(24);
-        std::vector<km::Rule> mine;
+        std::vector<km::Rule> rows = askedKeys(folder, dir);
+        for (km::Rule &row : rows)
+            row.target = row.kind == km::Kind::Word ? std::string() : row.ask; // as the mod has it
         for (const km::Rule &rule : doc.rules)
             if (rule.mod == folder)
-                mine.push_back(rule);
-        if (mine.empty())
-        {
-            y += ui::paragraph(kFontBody, px(theme::smallText()), {r.x, y, r.w, 0}, theme::kFaint,
-                               trf("None. A mod's keys are changed in the game: F5 > Mods > {0} > Keys.", {folder}), 1.3f) + px(8);
+            {
+                const auto at = std::find(rows.begin(), rows.end(), rule);
+                if (at == rows.end())
+                    rows.push_back(rule);
+                else
+                    at->target = rule.target;
+            }
+        // keys the mod names itself (mod.ini `keys = F7:Open the menu`): said, not changed
+        namespace mk = gtasa::modkeys;
+        std::error_code ec;
+        const std::vector<mk::Hit> named = fs::is_regular_file(dir / "mod.ini", ec)
+                                               ? mk::scanDeclared(sa_util::readFile(dir / "mod.ini"), mk::keyFromName)
+                                               : std::vector<mk::Hit>();
+        if (rows.empty() && named.empty())
             return y;
-        }
-        for (const km::Rule &rule : mine)
+        ui::label(kFontSemibold, px(theme::smallText()), {r.x, y, r.w, px(20)}, theme::kText, tr("Keys"));
+        y += px(24);
+        for (const mk::Hit &h : named)
+            y += ui::paragraph(kFontBody, px(theme::smallText()), {r.x, y, r.w, 0}, theme::kText, h.text, 1.35f) + px(4);
+        const float bh = px(theme::tap(30)), bw = px(34), gap = px(6);
+        int changed = 0;
+        for (size_t i = 0; i < rows.size(); ++i)
         {
-            // two lines: what the script asks for, then (arrows and) the player's key with Reset at the right end: a narrow page (a phone, the
-            // detail column) has no room for all of it on one line
-            const bool word = rule.kind == km::Kind::Word, pad = km::isPadTarget(rule.target);
-            const std::string ask = word ? trf("Type {0}", {rule.ask}) : rule.ask;
-            ui::label(kFontBody, px(theme::smallText()), {r.x, y, r.w, px(22)}, theme::kText, ask);
-            y += px(22);
-            const float bh = px(theme::tap(30)), bw = px(34), gap = px(6);
-            const float rw = std::min(std::max(px(64), ui::buttonWidth(tr("Reset"))), r.w * 0.45f);
-            const float room = r.w - rw - gap; // left of Reset
-            const float tx = pad ? r.x : r.x + bw + gap, tw = std::max(px(30), room - (pad ? 0.0f : 2 * (bw + gap)));
-            if (!pad && ui::button("<", {r.x, y - px(3), bw, bh}, ButtonStyle::Ghost, 0, !app.busy()))
-            {
-                km::Rule next = rule;
-                next.target = stepKey(rule.target, -1);
-                saveText(path, km::withRule(sa_util::readFile(path), next));
-            }
-            ui::label(kFontSemibold, px(theme::smallText()), {tx, y - px(3) + (bh - px(22)) * 0.5f, tw, px(22)}, theme::kTeal, km::targetLabel(rule.target)); // level with the buttons
-            if (!pad && ui::button(">", {tx + tw + gap, y - px(3), bw, bh}, ButtonStyle::Ghost, 0, !app.busy()))
-            {
-                km::Rule next = rule;
-                next.target = stepKey(rule.target, +1);
-                saveText(path, km::withRule(sa_util::readFile(path), next));
-            }
-            if (ui::button(tr("Reset"), {r.right() - rw, y - px(3), rw, bh}, ButtonStyle::Ghost, 0, !app.busy(), fitButtonSize(tr("Reset"), rw)))
-                saveText(path, km::withoutRule(sa_util::readFile(path), rule));
+            const km::Rule &row = rows[i];
+            const bool word = row.kind == km::Kind::Word, pad = km::isPadTarget(row.target);
+            const bool mine = km::findRule(doc, folder, row.file, row.kind, row.ask) != nullptr;
+            changed += mine;
+            // what the script asks for, then the player's key between two arrows, Reset at the right end of a changed one
+            ui::label(kFontBody, px(theme::smallText()), {r.x, y, r.w, px(22)}, theme::kDim, word ? trf("Type {0}", {row.ask}) : trf("Mod's own key: {0}", {row.ask}));
+            y += px(30); // the row below starts 3 above y
+            const float rw = mine ? std::min(std::max(px(64), ui::buttonWidth(tr("Reset"))), r.w * 0.45f) : 0.0f;
+            const float room = r.w - (mine ? rw + gap : 0.0f), tw = std::max(px(30), room - (pad ? 0.0f : 2 * (bw + gap)));
+            auto pick = [&](int dir2) {
+                km::Rule next = row;
+                next.target = stepKey(row.target, dir2);
+                saveText(path, !word && next.target == row.ask ? km::withoutRule(sa_util::readFile(path), next) : km::withRule(sa_util::readFile(path), next));
+            };
+            ui::pushId(int(i));
+            if (!pad && ui::button("<", {r.x, y - px(3), bw, bh}, ButtonStyle::Secondary, 0, !app.busy()))
+                pick(-1);
+            ui::label(kFontSemibold, px(theme::smallText()), {pad ? r.x : r.x + bw + gap, y - px(3) + (bh - px(22)) * 0.5f, tw, px(22)},
+                      mine ? theme::kTeal : theme::kText, row.target.empty() ? std::string("-") : km::targetLabel(row.target), ui::Align::Centre);
+            if (!pad && ui::button(">", {r.x + bw + gap + tw + gap, y - px(3), bw, bh}, ButtonStyle::Secondary, 0, !app.busy()))
+                pick(+1);
+            if (mine && ui::button(tr("Reset"), {r.right() - rw, y - px(3), rw, bh}, ButtonStyle::Ghost, 0, !app.busy(), fitButtonSize(tr("Reset"), rw)))
+                saveText(path, km::withoutRule(sa_util::readFile(path), row));
+            ui::popId();
             y += bh + px(4);
         }
-        if (mine.size() > 1 && ui::button(tr("Reset all keys of this mod"), {r.x, y, r.w, px(theme::tap(34))}, ButtonStyle::Ghost, 0, !app.busy(),
-                                          fitButtonSize(tr("Reset all keys of this mod"), r.w)))
-            saveText(path, km::withoutMod(sa_util::readFile(path), folder));
-        if (mine.size() > 1)
+        if (changed > 1)
+        {
+            if (ui::button(tr("Reset all keys of this mod"), {r.x, y, r.w, px(theme::tap(34))}, ButtonStyle::Ghost, 0, !app.busy(),
+                           fitButtonSize(tr("Reset all keys of this mod"), r.w)))
+                saveText(path, km::withoutMod(sa_util::readFile(path), folder));
             y += px(theme::tap(34) + 6);
-        y += ui::paragraph(kFontBody, px(12), {r.x, y, r.w, 0}, theme::kFaint, tr("Saved with your settings and kept when the mod is updated. The mod's own files are not changed.")) + px(8);
-        return y;
+        }
+        return y + px(8);
     }
 }

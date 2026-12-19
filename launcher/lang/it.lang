@@ -77,7 +77,6 @@ All files	Tutti i file
 All mods	Tutte le mod
 All {0}	Tutti {0}
 Allow script access	Consenti l'accesso agli script
-Allowed	Consentito
 Allowing script access for {0}	Concessione dell'accesso agli script a {0}
 Already building there	Qui si sta già compilando
 Already installed: {0}. Switch this on to replace it.	Già installato: {0}. Attiva questo per sostituirlo.
@@ -132,7 +131,6 @@ Beta	Beta
 Beta: a new translation that may have mistakes. Found one? Open the issue page and name the text.	Beta: una traduzione nuova che può contenere errori. Ne hai trovato uno? Apri la pagina delle issue e scrivi di quale testo si tratta.
 Boot log	Registro di avvio
 Boot logs folder	Cartella dei registri di avvio
-Both have {0} of the same file names. Higher priority wins.	Entrambe hanno {0} nomi di file in comune. Vince la priorità più alta.
 Bring the game pack from your computer and choose it here.	Porta qui il pacchetto di gioco dal tuo computer e sceglilo.
 Bug capture	Acquisizione di bug
 Bug captures	Acquisizioni di bug
@@ -194,7 +192,6 @@ CMake 4.4.5 (Linux x86-64)	CMake 4.4.5 (Linux x86-64)
 CMake 4.4.5 (Windows)	CMake 4.4.5 (Windows)
 CMake 4.4.5 (macOS)	CMake 4.4.5 (macOS)
 CMake wasn't found and couldn't be downloaded	CMake non è stato trovato e non è stato possibile scaricarlo
-CONFLICT	CONFLITTO
 CONNECT YOUR PHONE	COLLEGA IL TELEFONO
 CUT OFF	TAGLIATO
 Can't build there	Qui non si può compilare
@@ -446,7 +443,6 @@ Each setting is in the game: F2 > Graphics.	Ogni impostazione è nel gioco: F2 >
 Earlier	Prima
 Edit name, category and note	Modifica nome, categoria e nota
 Edit {0}	Modifica {0}
-Edited by you	Modificata da te
 Empty: the mod's own name	Vuoto: il nome della mod
 Enable all	Attiva tutte
 Everything else	Tutto il resto
@@ -500,7 +496,6 @@ Free some space and try again.	Libera un po' di spazio e riprova.
 Free some space on the computer or phone, then try again.	Libera un po' di spazio sul computer o sul telefono, poi riprova.
 Free space	Spazio libero
 Free tools that build the game from your disc.	Strumenti gratuiti che creano il gioco dal tuo disco.
-From the readme: {0}	Dal readme: {0}
 From your languages folder	Dalla tua cartella delle lingue
 GPU driver	Driver della GPU
 GPU not checked	GPU non controllata
@@ -653,11 +648,9 @@ Keep going	Vai avanti
 Keep it running	Lascialo in esecuzione
 Keep the device unlocked and plugged in.	Tieni il dispositivo sbloccato e collegato.
 Keep the launcher open	Tieni aperto il launcher
-Keys you changed	Tasti che hai cambiato
 LIBRARIES THE BUILD COMPILES	LIBRERIE CHE LA BUILD COMPILA
 LOGS	REGISTRI
 LOOK	LOOK
-LOSES	PERDE
 Language	Lingua
 Language added. Choose it above.	Lingua aggiunta. Sceglila qui sopra.
 Languages folder (you can also copy FRENCH.GXT, GERMAN.GXT and so on here):	Cartella delle lingue (qui puoi anche copiare FRENCH.GXT, GERMAN.GXT e così via):
@@ -731,7 +724,6 @@ Missing: {0}	Mancante: {0}
 Mobile	Mobile
 Mod names and profiles (*.json)	Nomi e profili delle mod (*.json)
 Mod pack (*.zip, *.7z, *.rar)	Pacchetto di mod (*.zip, *.7z, *.rar)
-Mod packs	Pacchetti di mod
 Mod {0} of {1}	Mod {0} di {1}
 Models	Modelli
 Mods	Mod
@@ -809,8 +801,6 @@ No graphics card was found.	Non è stata trovata nessuna scheda grafica.
 No internet. Check it, then press Continue: what arrived is kept.	Nessuna connessione a internet. Controllala, poi premi Continua: quello che è arrivato viene conservato.
 No memory card yet	Ancora nessuna memory card
 No mod matches your search.	Nessuna mod corrisponde alla ricerca.
-No mods yet. Drop a .zip / .7z / .rar here or press Install files.	Ancora nessuna mod. Trascina qui uno .zip / .7z / .rar o premi Installa file.
-No mods yet. Press Install files and choose a .zip.	Ancora nessuna mod. Premi Installa file e scegli uno .zip.
 No network found. Connect to one and the invite appears here.	Nessuna rete trovata. Collegati a una rete e l'invito apparirà qui.
 No password prompt could be shown	Non è stato possibile mostrare nessuna richiesta di password
 No phone found. Connect it by USB with USB debugging on.	Nessun telefono trovato. Collegalo via USB con il debug USB attivo.
@@ -832,7 +822,6 @@ None found. Connect it with a cable.	Nessuno trovato. Collegalo con un cavo.
 None yet	Ancora nessuno
 None yet.	Ancora nessuno.
 None yet: save the mods that are on now as a profile.	Ancora nessuno: salva come profilo le mod attive adesso.
-None. A mod's keys are changed in the game: F5 > Mods > {0} > Keys.	Nessuno. I tasti di una mod si cambiano nel gioco: F5 > Mods > {0} > Keys.
 Not a game pack	Non è un pacchetto di gioco
 Not an .iso	Non è un .iso
 Not available in this mode.	Non disponibile in questa modalità.
@@ -1058,7 +1047,6 @@ Renamed to {0}	Rinominato in {0}
 Renderer	Renderer
 Replace this file with a complete copy, or choose another disc.	Sostituisci questo file con una copia completa, oppure scegli un altro disco.
 Replaced: {0} older parts, now in the mods-removed folder.	Sostituite: {0} parti vecchie, ora nella cartella mods-removed.
-Replaces nothing another mod replaces	Non sostituisce nulla che un'altra mod sostituisca
 Replacing the source (your data stays)	Sostituzione del sorgente (i tuoi dati restano)
 Report	Report
 Report a problem	Segnala un problema
@@ -1103,7 +1091,6 @@ Save here	Salva qui
 Save profile	Salva il profilo
 Save the disc image as	Salva l'immagine del disco come
 Save the mods that are on	Salva le mod attive
-Saved with your settings and kept when the mod is updated. The mod's own files are not changed.	Salvati con le tue impostazioni e conservati quando la mod si aggiorna. I file della mod non cambiano.
 Saved {0}	Salvato: {0}
 Saved. It applies the next time the game starts.	Salvato. Si applica al prossimo avvio del gioco.
 Saves	Salvataggi
@@ -1114,7 +1101,6 @@ Saves restored. Your previous saves are in a backup too.	Salvataggi ripristinati
 Screenshot	Screenshot
 Screenshots	Screenshot
 Screenshots ({0})	Screenshot ({0})
-Script access	Accesso agli script
 Scripts	Script
 Scripts / CLEO	Script / CLEO
 Search again	Cerca di nuovo
@@ -1530,7 +1516,6 @@ WHAT TO INCLUDE	COSA INCLUDERE
 WHAT'S NEW	NOVITÀ
 WHEN THE GAME STARTS	QUANDO IL GIOCO PARTE
 WHICH PHONE?	QUALE TELEFONO?
-WINS	VINCE
 Wait a moment and try again.	Aspetta un attimo e riprova.
 Wait for "{0}" to finish, then drop the mods again.	Aspetta che «{0}» finisca, poi trascina di nuovo le mod.
 Weapons	Armi
@@ -1546,7 +1531,6 @@ Works	Funziona
 Works in part	Funziona in parte
 Works; a newer pack is available	Funziona; c'è un pacchetto più recente
 Worth fixing	Da sistemare
-Written from what the mod changes	Scritta da ciò che la mod cambia
 Wrong game version (sha1 {0}). Only an unmodified v1.03 works.	Versione del gioco sbagliata (sha1 {0}). Funziona solo una v1.03 non modificata.
 Wrong program file (sha1 {0}). Only USA v1.03 works.	File del programma sbagliato (sha1 {0}). Funziona solo USA v1.03.
 Wrong user name or password.	Nome utente o password errati.
@@ -1601,7 +1585,6 @@ Your sign-in has run out.	Il tuo accesso è scaduto.
 Your sign-in has run out. Enter your password to sign in again.	Il tuo accesso è scaduto. Inserisci la password per accedere di nuovo.
 Your sign-in has run out. Sign in again.	Il tuo accesso è scaduto. Accedi di nuovo.
 Your unlocks count as casual. There is no hardcore mode.	I tuoi obiettivi valgono come casual. Non c'è la modalità hardcore.
-Zips here install when the game starts.	Gli zip qui si installano all'avvio del gioco.
 a European (PAL) release	una versione europea (PAL)
 aborted	interrotto
 about	circa
@@ -1782,8 +1765,6 @@ Its scripts start when you play. Load a game to see if they work.	I suoi script 
 Its scripts start when you pick them in the CLEO tab.	I suoi script partono quando li scegli nella scheda CLEO.
 This mod is switched off.	Questa mod è disattivata.
 Status	Stato
-Needed	Necessario
-Not needed so far	Finora non necessario
 Save a copy	Salva una copia
 Saving the copy...	Salvataggio della copia...
 Saved in Downloads: {0}	Salvato in Download: {0}
@@ -1934,8 +1915,6 @@ The server does not answer	Il server non risponde
 The code is a new one now. Send it to your friends.	Il codice ora è nuovo. Invialo ai tuoi amici.
 A new code is made each hour.	Ogni ora viene creato un nuovo codice.
 Catalogue	Catalogo
-Switch the mod off	Disattiva la mod
-Switch the mod on	Attiva la mod
 Remove the mod	Rimuovi la mod
 Update the mod	Aggiorna la mod
 It does not look like this mod. It will be installed like any other mod.	Non sembra questa mod. Sarà installata come qualsiasi altra.
@@ -1951,3 +1930,23 @@ In the Batcave the feet sink a little into the floor.	Nella Batcaverna i piedi a
 Missions, weapons and suits are not tried.	Missioni, armi e costumi non provati.
 From the mod catalogue. The game has not run with it yet.	Dal catalogo delle mod. Il gioco non è ancora stato avviato con questa mod.
 The mod's own lettering is left out: it broke the game's text.	I caratteri della mod vengono esclusi: rovinavano il testo del gioco.
+Refresh catalogue	Aggiorna catalogo
+Catalogue updated: {0} new	Catalogo aggiornato: {0} nuovi
+Catalogue updated	Catalogo aggiornato
+The catalogue is up to date	Il catalogo è aggiornato
+Couldn't refresh the catalogue	Impossibile aggiornare il catalogo
+Get	Ottieni
+Needs launcher {0}	Richiede il launcher {0}
+Update the launcher to use it.	Aggiorna il launcher per usarlo.
+My mods	Le mie mod
+Add mod	Aggiungi mod
+More	Altro
+No mods yet. Press Add mod and choose a .zip.	Ancora nessuna mod. Premi Aggiungi mod e scegli un .zip.
+No mods yet. Drop a .zip / .7z / .rar here or press Add mod.	Ancora nessuna mod. Trascina qui un .zip / .7z / .rar o premi Aggiungi mod.
+Keys	Tasti
+Mod's own key: {0}	Tasto della mod: {0}
+Thousands of extra props on the map: trees, signs, rubbish, street furniture and small scenes.	Migliaia di oggetti in più sulla mappa: alberi, cartelli, rifiuti, arredi urbani e piccole scene.
+The file is under Releases, on the right of the page or below the files.	Il file è in Releases, a destra nella pagina o sotto i file.
+Only for use with another mod, so it is switched off at first.	Serve solo insieme a un'altra mod, quindi all'inizio è disattivata.
+Seen in three places so far. Long play is not tried.	Vista finora in tre luoghi. Le partite lunghe non sono state provate.
+Made with the mod's community; the mappers are named in the files of the mod.	Realizzata con la comunità della mod; gli autori delle mappe sono indicati nei file della mod.

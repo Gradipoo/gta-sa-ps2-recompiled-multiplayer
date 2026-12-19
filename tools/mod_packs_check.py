@@ -69,6 +69,7 @@ def main():
         problems = mod_packs.validate_recipe(r, n)
         check(not problems, "%s passes the rules %s" % (n, problems))
     check(mod_packs.recipes_header_text() == open(mod_packs.HEADER, encoding="utf-8").read(), "mod_packs_data.h is current")
+    check(mod_packs.site_text() == open(mod_packs.SITE, encoding="utf-8").read(), "site/catalogue.json is current (python3 tools/mod_packs.py publish)")
     index = open(os.path.join(ROOT, "docs", "MOD_INDEX.md"), encoding="utf-8").read()
     for n, r in recipes:
         check(r["name"] in index and (r["version"] or "") in index, "%s is named in docs/MOD_INDEX.md (with its version, when the recipe has one)" % r["id"])

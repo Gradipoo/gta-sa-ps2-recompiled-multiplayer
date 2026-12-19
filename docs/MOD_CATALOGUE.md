@@ -2,7 +2,8 @@
 
 A guide for AI agents and people who have just got a mod working, or half working, and want the launcher to offer it.
 **Mods > Catalogue** lists one card per mod: how much of it works, a link to its page, and the steps to install the file the
-player downloads there. An entry is one JSON file in [`launcher/data/mods/`](../launcher/data/mods/). Example:
+player downloads there. Players get new and changed entries with the page's **Refresh catalogue** button, without a new release
+([how it reaches them](#how-an-entry-reaches-players)). Anyone can propose one in a pull request. An entry is one JSON file in [`launcher/data/mods/`](../launcher/data/mods/). Example:
 [gta-dark-knight-begins.json](../launcher/data/mods/gta-dark-knight-begins.json).
 
 ## Rules
@@ -25,6 +26,7 @@ The keys are those of a [mod pack recipe](MOD_PACKS.md#the-format-format-1). The
 | A file of it not installed, because it breaks something | `"steps": [{"do": "leave_out", "file": "bad.cs"}]` (every file of that name) |
 | A part switched off | that part with `"status": "not_yet"` and `"leave_off": true` |
 | A load order, or to take the place of another install | `"priority"` on the part, `"replaces"` |
+| A newer launcher than the released one | `"needs_launcher": "0.1.4"` ([below](#how-an-entry-reaches-players)) |
 | A hint where the download is on the page | `page_note` (300 characters) |
 
 **Steps are a fixed list, and nothing in a recipe runs or edits a file.** There is no free-form instruction. If a mod needs
@@ -57,7 +59,7 @@ was and lists the known issues. Mods installed from the inbox or in the game are
 8. **Check:**
 
 ```
-python3 tools/mod_packs.py header
+python3 tools/mod_packs.py publish       # writes site/catalogue.json and launcher/model/mod_packs_data.h
 python3 tools/mod_packs.py match FILE          # your entry should say sure or likely
 python3 tools/build.py --launcher
 python3 tools/mod_packs_check.py
@@ -66,6 +68,21 @@ python3 tools/i18n.py check
 
 9. **Press the page once** with the real file (`--screen mods:catalogue` in a hidden `--screenshot` run): found, recognised,
    installed. Look at the picture, in the desktop and the phone layout.
+
+10. **Send it**: commit the JSON file, the translations, `site/catalogue.json` and `launcher/model/mod_packs_data.h` in one pull
+    request ([CONTRIBUTING.md](../CONTRIBUTING.md#pull-requests)). Never edit the last two by hand. If they conflict because
+    another entry went in first, take either side, run `publish` again and commit what it writes.
+
+## How an entry reaches players
+
+A merged change goes live when a maintainer pushes the public repository: the website publishes `site/catalogue.json`, and
+**Refresh catalogue** fetches it. Launchers from before that button get the entry with the next release. The list is data only: a
+new kind of step or any other new install behaviour still needs a release.
+
+**When an entry needs a newer launcher**, add `"needs_launcher": "0.1.4"` (the release that brings what it needs; the number in
+`VERSION`). Older launchers then list only its name with "Update the launcher to use it": nothing of it is read or installed,
+and an older version of the entry that was built into them stays in use. Add the key whenever an entry relies on something a
+released launcher does not have, even if the file would still be read without it.
 
 ## In the report
 

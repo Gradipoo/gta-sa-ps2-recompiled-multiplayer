@@ -509,7 +509,8 @@ namespace update
         const std::string top = rel.substr(0, slash);
         static const char *exact[] = {".git", ".sa-build-dir", ".env", "build", "deps", "disc", "gamefiles", "mods", "logs", "crashes",
                                       "captures", "reports", "screenshots", "recordings", "out", "gtasalauncher", "gtasalauncher.app",
-                                      "gtasalauncher.exe", "sa.ini", "launcher.ini", "update_check.json"};
+                                      "gtasalauncher.exe", "sa.ini", "launcher.ini", "update_check.json",
+                                      ".sa-source-stamp", ".sa-source-files"}; // the AppImage's copy (tools/sa_paths.py)
         for (const char *e : exact)
             if (top == e)
                 return true;

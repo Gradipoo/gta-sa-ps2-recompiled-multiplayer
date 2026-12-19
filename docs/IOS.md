@@ -184,7 +184,7 @@ not measured yet.
   drag and the layout editor. On an iPad the **Tablet** screen class is used (4:3): the controls sit in the bars beside
   the 4:3 picture where they fit, at the same physical size as on a phone (UI coordinates are points there, about 1/132
   inch on an iPad Pro); in Split View or Slide Over the window's shape picks the class (a narrow window: Upright or
-  Small screen) and the layout re-flows as the window is resized. The layout editor's panel works by touch alone.
+  Small screen) and the layout re-flows as the window is resized. The layout editor works by touch alone.
 
 ## Audio and movies
 

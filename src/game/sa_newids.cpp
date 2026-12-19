@@ -99,7 +99,8 @@ namespace gtasa::newids
             ps2GameFunction<kFnInitImageList>(rdram, ctx, runtime);
         }
 
-        // [sa] CStreaming::ms_vehiclesLoaded (0x7FE6B0..0x7FE6D0, 8 x int32_t) relocated & expanded to 64 slots.
+        // [sa] CStreaming::ms_pedsLoaded (0x7FE6B0..0x7FE6D0, 8 x int32_t: the loaded PEDESTRIAN models) relocated & expanded to 64 slots.
+        // "loadedVeh" in the names below is a wrong first reading (the vehicle list is 0x7FE680, not enlarged).
         // CStreaming::Init2 (ovl_fileload 0x893EA0) unrolls writing -1 to slots 0..7; slots 8..kLoadedVehCapacity-1 are
         // pre-filled with -1 at install() (never hook overlay addresses globally, as multiple overlays share 0x893EA0).
 
@@ -1088,7 +1089,7 @@ namespace gtasa::newids
                               s.droppedEntities, s.droppedLods);
                 return reply(buf);
             }
-            if (args == "loadedveh" && g_ram) // [sa] CStreaming::ms_vehiclesLoaded: used/capacity, count var, base, wide
+            if (args == "loadedveh" && g_ram) // [sa] CStreaming::ms_pedsLoaded (pedestrian models): used/capacity, count var, base, wide
             {
                 uint32_t used = 0;
                 std::string slots;
@@ -1314,7 +1315,7 @@ namespace gtasa::newids
                     return reply("error queue full");
                 return;
             }
-            if (args == "loadedveh_test" && g_ram) // [sa] test fn_002CE690(2) + fn_002CF050(10) on game thread
+            if (args == "loadedveh_test" && g_ram) // [sa] test on the game thread: 0x2CE690(2) loads the people of a house, 0x2CF050(10) picks one of them
             {
                 const bool queued = trainer::postGuest([reply](uint32_t, uint32_t v0, int stage) -> trainer::GuestStep {
                     if (stage == 0)

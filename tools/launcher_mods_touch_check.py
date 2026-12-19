@@ -112,7 +112,9 @@ def main():
         check(os.path.isfile(os.path.join(mods, "Big Pack", "pack.img")), "big: installed after the yes")
 
         # a picked .rar: installed with the built-in reader; one with a password says so and nothing is left behind
-        files = tap_on(run(work, mods, "rar-look", "", 1.5), "rar", "Install files...", 1.4)
+        add = tap_on(run(work, mods, "rar-look0", "", 1.5), "rar", "Add mod", 1.0)
+        pick = tap_on(run(work, mods, "rar-look", add, 1.8), "rar", "Install files...", 1.8) if add else ""
+        files = lh.join(add, pick) if pick else ""
         rar, locked = os.path.join(work, "Some Mod.rar"), os.path.join(work, "Locked.rar")
         for name, data in ((rar, rar_fixture.tiny_car()), (locked, rar_fixture.locked())):
             with open(name, "wb") as f:

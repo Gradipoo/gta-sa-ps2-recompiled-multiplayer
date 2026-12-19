@@ -12,7 +12,8 @@ A game built by 0.1.1 or older has no such list. It is made from the source that
 over it); for RecompLauncher, whose files all have one date, the released source's checksums (tools/released_sources.txt) do. When
 none of that is certain, every file counts as changed and the whole game is compiled once.
 
-Not in a git clone (git writes exactly the files it changes) and not in the AppImage (tools/sa_paths.py _sync_incremental).
+Not in a git clone (git writes exactly the files it changes) and not in the AppImage until the
+launcher's Update has replaced its source (tools/sa_paths.py _sync_incremental).
 
     python3 tools/source_times.py record VERSION TREE     adds a released source to tools/released_sources.txt
 """
@@ -134,7 +135,10 @@ def remember(tree, build, root=None):
 def date_files(root=None, build=None, log=print):
     """Sets the times as described above. (files kept as they were, files changed) or None where nothing is done."""
     root, build = root or tc.ROOT, build or tc.BUILD
-    if os.path.exists(os.path.join(root, ".git")) or os.environ.get("SA_SYNC_INCREMENTAL") == "1":
+    if os.path.exists(os.path.join(root, ".git")):
+        return None
+    # the AppImage's own copy writes only what changed; once the launcher's Update replaced the source, dates lie there too
+    if os.environ.get("SA_SYNC_INCREMENTAL") == "1" and not (os.path.isdir(os.path.abspath(root) + ".prev") or read_ledger(root, build)):
         return None
     old = read_ledger(root, build)
     fresh = not ninja_logs(build)

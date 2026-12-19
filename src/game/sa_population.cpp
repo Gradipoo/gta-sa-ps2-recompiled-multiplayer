@@ -4,8 +4,11 @@
 // - Peds: CPopulation::Update (0x1A84E0) calls CPopulation::AddToPopulation (0x1AA4A0) with a ring of 42.5..50.5 units
 //   (x TheCamera.GenerationDistMultiplier 0x6FE624 x a speed factor 0x1AE120; a closer ring of 25 units out of view).
 //   AddToPopulation adds peds while the ambient ped count ($gp+0x330) is below
-//   min(MaxNumberOfPedsInUse 0x6650B4 = 25 (interiors 0x6650B8 = 40), the zone's popcycle numbers $gp+0x150C..0x1518)
+//   min(MaxNumberOfPedsInUse 0x6650B4 = 25, the zone's popcycle numbers $gp+0x150C..0x1518)
 //   x CPopulation::PedDensityMultiplier (0x6650AC) x a time-of-day factor (0x1B0040).
+//   In an interior (CGame::currArea 0x66B868 not 0) the cap is 0x6650B8 alone, without the zone's numbers (0x1AA780): the door the player came
+//   through sets it to that interior's own number of people (0x4BD6A0, 40 from the ELF's data, 0 on the way out). While the count is below
+//   the cap CPopulation::Update also puts people at the interior's attractors (0x1AF370: counters, machines, stools), one try a frame.
 //   Peds are removed beyond 54.5 / 65 units x GenerationDistMultiplier (0x1A8CF0).
 // - Cars: CCarCtrl::GenerateRandomCars (0x1C04C0, once a frame, nothing while CCarCtrl::NumRandomCars $gp+0x368 >= 30)
 //   calls GenerateOneRandomCar (0x1C0640) twice. It adds a car while the ambient car count ($gp+0x368 + 0x36C + 0x370 +
@@ -26,6 +29,8 @@
 // - Spawn distance %: GenerationDistMultiplier x the setting whenever one of its readers runs (ped and car generation
 //   and removal, parked car generators, vehicle LOD / fade); CCamera::Process writes it fresh each frame. So cars and
 //   peds appear and go further out, and vehicles keep their full model and fade out proportionally further.
+// - Indoors (currArea not 0) people on foot are the game's own amount at every setting (SA_PED_INDOOR_PS2=0: scaled there too, as before):
+//   no scaled cap or group numbers, no extra calls, the game's distances for making and removing them. Cars keep their settings (stadiums).
 // - Pool guard: the generators are skipped while fewer than kPedReserve ped or kVehReserve vehicle slots are free (pool
 //   sizes read from the pools, so bigger pools are used as they are), leaving room for mission and player spawns.
 //
@@ -40,6 +45,7 @@
 #include "game/sa_net_crowd.h" // [sa] multiplayer: who fills the streets
 #include "game/sa_diag.h" // [sa] plugin health (docs/REPORTING.md)
 #include "game/sa_popspawn.h"
+#include "game/sa_popscale.h" // pedScale / ScaledCount: what the settings do outside and inside
 #include "game/sa_drawdist.h"
 
 #include "runtime/ps2_control.h"
@@ -94,6 +100,9 @@ namespace gtasa::population
         Scaled g_pedDen{kPedDensity}, g_carDen{kCarDensity}, g_gen{kGenDist};
         // [sa] CPopCycle's per-group ped numbers for the zone and hour ($gp+0x150C..0x1518, written by CPopCycle::Update): see addPopHook
         Scaled g_zonePeds[4] = {{kGp + 0x150Cu}, {kGp + 0x1510u}, {kGp + 0x1514u}, {kGp + 0x1518u}};
+
+        ScaledCount g_maxPeds[2]; // kMaxPeds, kMaxPedsInt
+        bool g_indoorPs2 = true;  // SA_PED_INDOOR_PS2
 
         // counters (game thread writes, control thread reads)
         std::atomic<int> g_pedUsed{0}, g_pedSize{0}, g_vehUsed{0}, g_vehSize{0}, g_maxPedUsed{0}, g_maxVehUsed{0};
@@ -183,12 +192,19 @@ namespace gtasa::population
             return true;
         }
 
-        void applyGen()
+        PedScale pedScaleNow()
         {
-            apply(g_gen, factor(g_distPct, kMinDistance, kMaxDistance));
+            return pedScale(factor(g_pedPct, kMinDensity, kMaxDensity), factor(g_distPct, kMinDistance, kMaxDistance), g_pedTries,
+                            rd32(::gtasa::addr::kCurrArea), g_indoorPs2);
+        }
+
+        void applyGen(float k)
+        {
+            apply(g_gen, k);
             g_genBase.store(g_gen.base);
             g_genEff.store(g_gen.written);
         }
+        void applyGen() { applyGen(factor(g_distPct, kMinDistance, kMaxDistance)); }
 
         // sa_popspawn.cpp lowers the multiplier through here: the value counts as ours (apply() does not take it for the game's)
         void setGenValue(float v)
@@ -332,7 +348,7 @@ namespace gtasa::population
         PS2_GUEST_CC void popUpdateHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             HookScope scope(rdram, ctx, runtime);
-            applyGen();
+            applyGen(pedScaleNow().distance);
             spawn::frame(g_gen.base);
             // peds created in view / on the player / on another ped: taken back with the game's own removal
             if (uint32_t kill[16]; int n = spawn::takePedKills(kill, 16))
@@ -350,7 +366,7 @@ namespace gtasa::population
         PS2_GUEST_CC void managePedHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             HookScope scope(rdram, ctx, runtime);
-            applyGen();
+            applyGen(pedScaleNow().distance);
             const uint32_t ped = GPR_U32(ctx, 4);
             g_origManagePed(rdram, ctx, runtime);
             if (spawn::pedTakebackWanted(ped))
@@ -427,8 +443,8 @@ namespace gtasa::population
             }
             // fps-independent: one call per 1/30 s of game time; [sa] at a raised ped density (SA_PED_TRIES=0: no) one per 1/30 s / density,
             // at most one per frame: AddToPopulation places at most one ped (or group) per call and most calls place none
-            const float pedTries = g_pedTries ? std::max(1.0f, factor(g_pedPct, kMinDensity, kMaxDensity)) : 1.0f;
-            if (!spawn::timeGate(0, pedTries))
+            const PedScale scale = pedScaleNow();
+            if (!spawn::timeGate(0, scale.tries))
             {
                 SET_GPR_U32(ctx, 2, 0u);
                 ctx->pc = GPR_U32(ctx, 31);
@@ -446,22 +462,20 @@ namespace gtasa::population
             // CPopCycle::FindNewPedType (0x4F38C0), which gives a group only while that group's count is below its own zone number
             // ($gp+0x150C: 0x320 count, +0x1510: the gang counts, +0x1514: 0x318, +0x1518: 0x310 + 0x314) - unscaled. At 300% the cap
             // tripled, the groups did not: 97% of the calls ended there and the streets had as many people as at 100%. During the call
-            // the group numbers and MaxNumberOfPedsInUse (both interiors and out) are scaled by the setting instead, and the multiplier
+            // the group numbers and MaxNumberOfPedsInUse are scaled by the setting instead, and the multiplier
             // keeps the game's (mission's) own value: the cap is the same min(25, sum) x setting x mission, the groups follow it.
-            const float pedK = factor(g_pedPct, kMinDensity, kMaxDensity);
-            uint32_t maxPeds[2] = {rd32(kMaxPeds), rd32(kMaxPedsInt)}, maxPedsOurs[2] = {0, 0};
+            // Indoors pedK is 1 (SA_PED_INDOOR_PS2=0: the setting): the cap there is the interior's own number and not held down by the zone's,
+            // so a scaled one filled shops and casinos with that many more people, most of them at the attractors.
+            const float pedK = scale.amount;
+            constexpr uint32_t kCaps[2] = {kMaxPeds, kMaxPedsInt};
             if (g_pedZones)
             {
                 apply(g_pedDen, 1.0f);
                 for (Scaled &z : g_zonePeds)
                     apply(z, pedK);
-                const uint32_t at[2] = {kMaxPeds, kMaxPedsInt};
                 for (int i = 0; i < 2; ++i)
-                    if (static_cast<int32_t>(maxPeds[i]) > 0 && static_cast<int32_t>(maxPeds[i]) < 1000)
-                    {
-                        maxPedsOurs[i] = static_cast<uint32_t>(std::lround(static_cast<float>(maxPeds[i]) * pedK));
-                        sa_guest::store<uint32_t>(g_ram, at[i], true, maxPedsOurs[i]);
-                    }
+                    if (const int32_t now = static_cast<int32_t>(rd32(kCaps[i])), v = g_maxPeds[i].enter(now, pedK); v != now)
+                        sa_guest::store<int32_t>(g_ram, kCaps[i], true, v);
             }
             else
                 apply(g_pedDen, pedK);
@@ -469,8 +483,11 @@ namespace gtasa::population
             g_pedBase.store(g_pedDen.base);
             g_carBase.store(g_carDen.base);
             const float zonePeds = rdf(kGp + 0x150Cu) + rdf(kGp + 0x1510u) + rdf(kGp + 0x1514u) + rdf(kGp + 0x1518u);
-            // AddToPopulation's own cap (0x1AA738..0x1AA7E8): min(MaxNumberOfPedsInUse, zone peds) x PedDensityMultiplier (x 0.6 in some states)
-            const float pedCap = std::min(static_cast<float>(static_cast<int>(rd32(kMaxPeds))), zonePeds) * rdf(kPedDensity);
+            // AddToPopulation's own cap (0x1AA738..0x1AA7E8): min(MaxNumberOfPedsInUse, zone peds) x PedDensityMultiplier (x 0.6 in some states); indoors the interior's
+            // number alone
+            const float pedCap = (rd32(::gtasa::addr::kCurrArea) ? static_cast<float>(static_cast<int>(rd32(kMaxPedsInt)))
+                                                                 : std::min(static_cast<float>(static_cast<int>(rd32(kMaxPeds))), zonePeds)) *
+                                 rdf(kPedDensity);
             g_pedCap.store(pedCap);
             spawn::begin(spawn::Source::PedGen);
             g_origAddPop(rdram, ctx, runtime);
@@ -479,10 +496,9 @@ namespace gtasa::population
             {
                 for (Scaled &z : g_zonePeds)
                     restore(z);
-                const uint32_t at[2] = {kMaxPeds, kMaxPedsInt};
                 for (int i = 0; i < 2; ++i)
-                    if (maxPedsOurs[i] && rd32(at[i]) == maxPedsOurs[i])
-                        sa_guest::store<uint32_t>(g_ram, at[i], true, maxPeds[i]);
+                    if (const int32_t now = static_cast<int32_t>(rd32(kCaps[i])), v = g_maxPeds[i].leave(now); v != now)
+                        sa_guest::store<int32_t>(g_ram, kCaps[i], true, v);
             }
             // pedcalls= below / at the cap. v0 = AddToPopulation's own "below the cap" (s0, set at 0x1AA7F4); the peds it made are counted by `popwatch` (ped gen=)
             ((GPR_U32(ctx, 2) & 0xFFu) ? g_pedBelowCap : g_pedAtCap).fetch_add(1, std::memory_order_relaxed);
@@ -569,6 +585,10 @@ namespace gtasa::population
                 // x the multiplier; the cars are held back by the cap when most calls end in "at the cap", by something else (model / node / view) otherwise
                 size_t n = std::strlen(buf);
                 std::snprintf(buf + n, sizeof(buf) - n, " pedzones=%d pedcalls=%u/%u zonepeds=%.2f,%.2f,%.2f,%.2f pedcap=%.1f", g_pedZones ? 1 : 0, g_pedBelowCap.load(), g_pedAtCap.load(), rdf(kGp + 0x150Cu), rdf(kGp + 0x1510u), rdf(kGp + 0x1514u), rdf(kGp + 0x1518u), g_pedCap.load());
+                n = std::strlen(buf);
+                // area= the interior (0 outside), pedscale= what peds are multiplied by there, capleft= scaled caps found still standing (a call cut short)
+                std::snprintf(buf + n, sizeof(buf) - n, " area=%u pedscale=%.2f indoor_ps2=%d capleft=%u", rd32(::gtasa::addr::kCurrArea), pedScaleNow().amount, g_indoorPs2 ? 1 : 0,
+                              g_maxPeds[0].leftovers + g_maxPeds[1].leftovers);
                 n = std::strlen(buf);
                 std::snprintf(buf + n, sizeof(buf) - n, " curvefix=%d rebased=%u genclamped=%u timer_ms=%u", g_curveFix ? 1 : 0, g_curveRebased.load(),
                               g_genClamped.load(), rd32(::gtasa::addr::kTimerMs));
@@ -672,6 +692,7 @@ namespace gtasa::population
             g_guardOn.store(false);
         g_pedTries = sa_env::defaultOn("SA_PED_TRIES");
         g_pedZones = sa_env::defaultOn("SA_PED_ZONES");
+        g_indoorPs2 = sa_env::defaultOn("SA_PED_INDOOR_PS2");
         g_pedPct.store(sa_env::intClamped("SA_PED_DENSITY", g_pedPct.load(), kMinDensity, kMaxDensity));
         g_carPct.store(sa_env::intClamped("SA_CAR_DENSITY", g_carPct.load(), kMinDensity, kMaxDensity));
         g_distPct.store(sa_env::intClamped("SA_SPAWN_DIST", g_distPct.load(), kMinDistance, kMaxDistance));

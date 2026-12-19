@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Multiplayer where it can go wrong, with two real hidden games (docs/MULTIPLAYER.md): vehicles without a passenger seat, an explosion with a
-passenger, a friend's bike, two who want the same car, boats, aircraft and water, deaths, the pause menu, a loaded save, houses, a shop, parts of the map that one player has not opened yet, somebody who vanishes without
+passenger, a friend's bike, the game's own way into a friend's car, two who want the same car, boats, aircraft and water, deaths, the pause menu, a loaded save, houses, a shop, parts of the map that one player has not opened yet, somebody who vanishes without
 a goodbye.
 
-    python3 tools/net_hard_check.py --exe build/sa --iso GAME.iso --data EMPTY_FOLDER [--only NAME,NAME]
+    python3 tools/net_hard_check.py --exe build/sa --iso GAME.iso --data EMPTY_FOLDER [--only NAME,NAME] [--seat-tries N]
 
 Two computers: start a game with PS2X_HIDDEN=1 and a loaded save on the other one, bring its control port here (`ssh -L 47999:127.0.0.1:47615 PC`)
 and add --guest 47999 --address THIS_COMPUTER:7795. That game is the guest then.
@@ -79,6 +79,7 @@ class Pair:
     def __init__(self, games, check, address="127.0.0.1:7795"):
         self.games, self.check, self.case, self.address = games, check, "", address
         self.host, self.guest = games
+        self.left = []  # the cars the host has had: they stay in the street
         self.seat = 1  # the guest's: another one when it is back before its old seat is free again (3 s)
 
     def say(self, ok, text):
@@ -126,7 +127,15 @@ class Pair:
     def drive(self, model):
         self.host.send("trainer veh %d drive" % model)
         waitFor(lambda: self.how(self.host) == "car", 8)
+        self.left.append(self.vehicle(self.host))
         return waitFor(lambda: self.sees(self.guest, 0) == "car", 12)
+
+    def sweep(self):
+        """the cars the host has left are taken away"""
+        for car in self.left:
+            self.host.send("native 00A6 %d" % car)
+        self.left = []
+        time.sleep(2)
 
     def board(self):
         """the guest walks up to the host's car and presses the button; True when they sit in it"""
@@ -193,6 +202,169 @@ def jack(p):
         p.say(p.how(p.guest) == "foot" and float(p.status(p.guest, "hp") or 0) > 50, "model %d: put at the wheel by force, the guest stands beside it again" % model)
         p.say(p.how(p.host) == "car" and waitFor(lambda: p.sees(p.guest, 0) == "car", 8), "model %d: and the host sits there in both games" % model)
         p.home()
+
+
+def follow(g, seconds, until=None):
+    """what `net` says again and again: (second, body, the game's own way into a car (0 none, 1 driver, 2 passenger), called off, its model,
+    is it another player's, watching)"""
+    rows, start = [], time.time()
+    while time.time() - start < seconds:
+        reply = g.send("net")
+        here, enter, watch = parse_net(reply), re.search(r" enter=(\d),(\d+),(\d+),(\d)", reply), re.search(r" watch=(\d)", reply)
+        if here and enter and watch:
+            rows.append((round(time.time() - start, 2), here["me"][0] if here["me"] else "") + tuple(int(v) for v in enter.groups()) + (int(watch.group(1)),))
+            if until and until(rows[-1]):
+                break
+        time.sleep(0.02)
+    return rows
+
+
+def longest(rows, is_it):
+    """how long something held without a break, in seconds"""
+    best, since = 0.0, None
+    for r in rows:
+        since = (r[0] if since is None else since) if is_it(r) else None
+        best = max(best, r[0] - since) if since is not None else best
+    return best
+
+
+def getting_in(p):
+    """the game's own way into a car: called off when it is another player's, left alone when it is not, and no watching meanwhile"""
+    def off(g):
+        return int(field(g, "enter").split(",")[1])
+
+    def beside(dx):
+        x, y, z = parse_net(p.host.send("net"))["me"][1:4]
+        p.guest.send("trainer tp %f %f %f" % (x + dx, y + 1.0, z + 0.3))
+        time.sleep(2)
+
+    def told(ok, rows, text):
+        """with every change on the way when it is wrong"""
+        if not p.say(bool(ok), text):
+            for k, r in enumerate(rows):
+                if not k or r[1:] != rows[k - 1][1:]:
+                    print("       ", *r)
+
+    for g, name in zip(p.games, ("host", "guest")):
+        if g.log_path:
+            g.send("net trace %s" % os.path.join(os.path.dirname(g.log_path), "trace_%s.txt" % name))
+        g.send("trainer drivein 0")  # `trainer veh` without "drive" leaves the car standing
+    for name, model in (("bicycle", 481), ("tank", 432)):  # no seat for a friend
+        for again in (False, True):
+            p.drive(model)
+            mine, before = p.vehicle(p.host), off(p.guest)
+            beside(2.5)
+            p.guest.send("press F 200")
+            rows = follow(p.guest, 5)
+            p.say(p.how(p.host) == "car" and p.vehicle(p.host) == mine, "%s: the host keeps it" % name)
+            if again or not any(r[4] and not r[5] for r in rows):
+                break
+            print("     the guest went to another car that stood there (model %d): once more without it" % next(r[4] for r in rows if r[4] and not r[5]))
+            p.home()
+            p.sweep()
+        told(rows and rows[-1][3] > before, rows, "%s: the way into it was called off (%d times)" % (name, rows[-1][3] - before if rows else 0))
+        walk = longest(rows, lambda r: r[2])
+        told(rows and walk < 0.5 and not rows[-1][2], rows, "%s: it never lasted (%.2f s at most)" % (name, walk))
+        told(rows and all(r[1] == "foot" for r in rows), rows, "%s: the guest stays on foot" % name)
+        p.home()
+
+    for side, dx in (("one side", 2.5), ("the other side", -2.5)):  # a car with free seats
+        p.drive(560)
+        beside(dx)
+        p.guest.send("press F 200")
+        rows = follow(p.guest, 4, lambda r: r[1] == "ride")  # as board(): 4 s
+        sits = bool(rows) and rows[-1][1] == "ride"
+        told(sits, rows, "free seat, from %s: the guest rides along after %.1f s" % (side, rows[-1][0] if rows else -1))
+        rows = follow(p.guest, 3)
+        told(sits and all(r[1] == "ride" for r in rows) and p.how(p.host) == "car", rows, "and sits there for 3 s, the host at the wheel (%s)" % p.how(p.host))
+        before = off(p.guest)
+        p.guest.send("press F 200")
+        rows = follow(p.guest, 8, lambda r: r[1] == "foot")
+        told(rows and rows[-1][1] == "foot", rows, "gets out after %.1f s" % (rows[-1][0] if rows else -1))
+        rows = follow(p.guest, 3)
+        told(all(r[1] == "foot" for r in rows) and off(p.guest) == before and p.how(p.host) == "car", rows, "and stays out, nothing was called off, the host drives on")
+        p.home()
+
+    for watches in (False, True):  # a car of the street, nobody's
+        p.guest.send("trainer tp %f %f %f" % (PLACE[0] + 40, PLACE[1], PLACE[2]))
+        time.sleep(2)
+        p.guest.send("trainer veh 400")
+        time.sleep(1.5)
+        before = off(p.guest)
+        p.guest.send("press F 200")
+        rows = follow(p.guest, 4, lambda r: r[2] == 1)
+        told(rows and rows[-1][2] == 1, rows, "a car of the street: the guest goes to it as its driver")
+        if watches:
+            answer = p.guest.send("lua exec multiplayer-race return multiplayer.watch(1)")
+            p.say(answer.startswith("ok true"), "asks to watch the host on the way (%s)" % answer.strip())
+        rows = follow(p.guest, 12, lambda r: r[1] == "car" and not r[2])
+        onWay = [r for r in rows if r[2]]
+        if not watches:
+            told(rows and rows[-1][1] == "car" and off(p.guest) == before, rows, "and sits at the wheel after %.1f s, nothing was called off" % (rows[-1][0] if rows else -1))
+        else:
+            told(len(onWay) > 3 and all(r[6] == 0 for r in onWay), rows, "no watching while getting in (%d looks in %.1f s)" % (len(onWay), longest(rows, lambda r: r[2])))
+            p.say(waitFor(lambda: field(p.guest, "watch").startswith("1,0"), 8), "in the car, the watching begins")
+            p.guest.send("lua exec multiplayer-race return multiplayer.watch()")
+            p.say(waitFor(lambda: field(p.guest, "watch").startswith("0,") and p.how(p.guest) == "car", 12), "and ends: the guest sits at the wheel again")
+        p.home()
+    for g in p.games:
+        g.send("trainer drivein 1")
+        g.send("net trace")
+
+
+def seat_tries(p, tries):
+    """the free seat again and again, from both sides in turn: does it hold? Every frame of both games is in trace_*.txt; printed around a loss"""
+    for g, name in zip(p.games, ("host", "guest")):
+        if g.log_path:
+            g.send("net trace %s" % os.path.join(os.path.dirname(g.log_path), "trace_%s.txt" % name))
+    held, losses = 0, []
+    for k in range(tries):
+        p.drive(560)
+        here = parse_net(p.host.send("net"))["me"]
+        p.guest.send("trainer tp %f %f %f" % (here[1] + (-2.5 if k % 2 else 2.5), here[2] + 1.0, here[3] + 0.3))
+        time.sleep(2)
+        before = parse_net(p.guest.send("net"))["t"]
+        off = int(field(p.guest, "enter").split(",")[1])
+        p.guest.send("press F 200")
+        way = follow(p.guest, 4, lambda r: r[1] == "ride")
+        sits = bool(way) and way[-1][1] == "ride"
+        rows = follow(p.guest, 3)
+        lost = next((r[0] for r in rows if r[1] != "ride"), None) if sits else 0.0
+        after = parse_net(p.guest.send("net"))["t"]
+        off = int(field(p.guest, "enter").split(",")[1]) - off
+        out = ""
+        if lost is None:
+            held += 1
+            p.guest.send("press F 200")
+            out = ", out by the button after %.1f s" % (follow(p.guest, 8, lambda r: r[1] == "foot") or [(-1,)])[-1][0]
+            p.say(p.how(p.guest) == "foot", "try %d: gets out" % (k + 1))
+        else:
+            losses.append((k + 1, before, after))
+        print("     try %2d, %s: %s, called off %d, host %s%s" % (k + 1, "other side" if k % 2 else "one side  ", "held 3 s" if lost is None else "LOST %.0f ms after it was seen" % (lost * 1000) if sits
+                                                                 else "NEVER SEATED", off, p.how(p.host), out), flush=True)
+        p.home()
+        if k % 4 == 3:
+            p.sweep()
+    for g in p.games:
+        g.send("net trace")
+    if losses and p.guest.log_path:
+        lines = open(os.path.join(os.path.dirname(p.guest.log_path), "trace_guest.txt"), errors="replace").read().splitlines()
+        for k, begin, end in losses:
+            print("     try %d, the guest's changes (ms from before the press): me, seat, enter, the host's picture, its handles, being made" % k)
+            last = None
+            for line in lines:
+                t = float(re.search(r" t=([\d.]+)", line).group(1))
+                now = [field_of(line, "me").split(",")[0], field_of(line, "seat"), field_of(line, "enter"), field_of(line, "p0").split(",")[0], ",".join(field_of(line, "g0").split(",")[:2]),
+                       field_of(line, "s0").split(",")[0]]
+                if begin <= t <= end and now != last:
+                    print("       %6.0f  %s" % (t - begin, "  ".join(now)))
+                    last = now
+    p.say(held == tries, "the seat held in %d of %d tries" % (held, tries))
+
+
+def field_of(line, name):
+    m = re.search(r" %s=(\S+)" % name, line)
+    return m.group(1) if m else "-"
 
 
 def pause(p):
@@ -417,12 +589,13 @@ def vanish(p):
     p.seat = int(seat.group(1)) if seat else p.seat
 
 
-CASES = (("seats", seats), ("jack", jack), ("same car", same_car), ("air and water", air_and_water), ("explosion", explosion), ("death", death), ("pause", pause), ("load", load), ("house", house), ("shop", shop), ("whole map", whole_map), ("driver goes", driver_goes), ("vanish", vanish))
+CASES = (("seats", seats), ("jack", jack), ("getting in", getting_in), ("same car", same_car), ("air and water", air_and_water), ("explosion", explosion), ("death", death), ("pause", pause), ("load", load), ("house", house), ("shop", shop), ("whole map", whole_map), ("driver goes", driver_goes), ("vanish", vanish))
 
 
 def main():
     ap = gamectl.hidden_parser(__doc__, 47880, keep=True, save="outside")
     ap.add_argument("--only", help="the cases to run: " + ", ".join(n for n, _ in CASES))
+    ap.add_argument("--seat-tries", type=int, help="nothing but the free seat, so many times: how often does it hold?")
     ap.add_argument("--guest", type=int, help="the control port of a game that runs already: it is the guest")
     ap.add_argument("--address", default="127.0.0.1:7795", help="where the host listens")
     a = ap.parse_args()
@@ -438,8 +611,11 @@ def main():
         p.case = "start"
         connect(p)
         p.home()
+        if a.seat_tries:
+            p.case = "seat again"
+            seat_tries(p, a.seat_tries)
         for name, case in CASES:
-            if name in only:
+            if name in only and not a.seat_tries:
                 p.case = name
                 case(p)
                 if not p.well():

@@ -49,11 +49,27 @@ A replay can leave side effects. A backup is made first.	Una repetición puede d
 A sample form for the exit audit.	Un formulario de ejemplo para la auditoría de salida.
 A script of the mod asks whether this key is down.	Un script del mod comprueba si esta tecla está pulsada.
 A script of the mod waits for this word to be typed, like a cheat code. A key can fire it instead.	Un script del mod espera a que se escriba esta palabra, como un truco. Una tecla puede hacerlo en su lugar.
+Aircraft	Avión
+Bike	Moto
+Boat	Barco
+Car	Coche
+Changes the whole group	Cambia todo el grupo
+Changes this button only	Cambia solo este botón
+Done	Listo
 Down	Abajo
+Drag a button to move it, pinch to resize it	Arrastra un botón para moverlo, pellizca para cambiar su tamaño
 Local 2 players	2 jugadores en local
 Map	Mapa
+On foot	A pie
 Opens the pause menu's map and closes it again.	Abre el mapa del menú de pausa y lo vuelve a cerrar.
 PS2 buttons	Botones de PS2
+Reset all	Restablecer todo
+Save as new	Guardar como nueva
+Saved layouts	Disposiciones guardadas
+Snap to grid	Ajustar a la cuadrícula
+Start or Settings must stay: they open the menus	Start o Ajustes debe quedarse: abren los menús
+Sure?	¿Seguro?
+Switched off. It stays faint here, so you can switch it on again.	Desactivado. Aquí se ve tenue para poder activarlo otra vez.
 Two players on this screen, the second with a controller: start, end and the controller mode. For friends on other devices: Multiplayer.	Dos jugadores en esta pantalla, el segundo con un control: empezar, terminar y el modo de control. Para amigos en otros dispositivos: Multijugador.
 A short game sound when an achievement is unlocked.	Un sonido corto del juego cuando se desbloquea un logro.
 A short sound for each menu move and action.	Un sonido corto por cada movimiento y acción del menú.
@@ -980,6 +996,7 @@ Red: the same key as one of the game's own; amber: a game control (CJ reacts too
 Refill health and armour	Rellenar salud y armadura
 Reload all scripts	Recargar todos los scripts
 Mod fonts	Fuentes de mods
+Undo all changes	Deshacer todos los cambios
 Use the letters a mod brings. Off: the game's own text; the rest of the mod stays.	Usa las letras que trae un mod. No: el texto del juego; el resto del mod se mantiene.
 Reload data mods while playing	Recargar mods de datos al jugar
 Reload the mods folder	Recargar la carpeta de mods
@@ -1537,6 +1554,7 @@ clash	choque
 click: more	clic: más
 close	cerrar
 close the list	cerrar la lista
+deleted	eliminada
 do it	hazlo
 done	listo
 drag to scroll	arrastra para desplazar
@@ -1548,6 +1566,7 @@ found	encontrada
 game key	tecla del juego
 keep a pack together	mantener un paquete junto
 load earlier / later	cargar antes / después
+loaded	cargada
 lock on first	fija un blanco antes
 loses	pierde
 loses to {0}	pierde contra {0}

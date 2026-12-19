@@ -12,6 +12,8 @@ Sources (each used when present; the gitignored ones are also looked up in the m
                                    (replaceFunction / lookupFunction / registerFunction), literal mentions
   src/game/sa_cleo_memshim.cpp     the verified PC <-> console tables (globals, CEntity, CPed, CVehicle)
   internal/research/*.md           address / field tables with a status column (gitignored, private)
+  internal/research/names/*.csv    the original names of the US executable's functions and globals (gitignored, private): a lead with
+                                   its status "name table (...)", see name_table()
   KNOWN_WRONG below                values that are WRONG for this game (or PC offsets), with the right one
 """
 import csv
@@ -38,6 +40,14 @@ KNOWN_WRONG = {
     # was removed 2026-11-29, VCSREMOVE: nothing in the tree can copy them any more.)
     (0x00501610, "addr", ""): "NOT CVehicle::Teleport (research SA_TRAINER_ADDRESSES.md: crashes the game thread). Move a vehicle as the trainer does: CWorld::Remove 0x0027DF60, matrix +0x30, CWorld::Add 0x0027DEA0",
     (0x02000000, "addr", ""): "32 MB is NOT the guest RAM size here: use PS2_RAM_SIZE (256 MB of address space; the heap and the relocated tables live above 32 MB)",
+}
+# tools/relocate_tables.py's trailing comments name these wrongly, and cannot be changed: they are part of the converter id (a
+# change makes every player convert the disc again). {the function's or table's address: the right name}
+RELOC_NAMES = {
+    0x0039F330: "CColStore::LoadCol", 0x0039FBF0: "CColStore::EnsureCollisionIsInMemory", 0x0039FE40: "CColStore::RequestCollision",
+    0x003A0000: "CColStore::HasCollisionLoaded", 0x003A0220: "CColStore::RemoveAllCollision", 0x003A0320: "CColStore::LoadAllCollision",
+    0x003A03B0: "CColStore::BoundingBoxesPostProcess", 0x002CB390: "CStreaming::StreamZoneModels_Gangs",
+    0x007FE6B0: "CStreaming::ms_pedsLoaded[8]",
 }
 STRUCT_ALIASES = {
     "ped": "CPed", "cped": "CPed", "player": "CPed", "cj": "CPed",
@@ -112,6 +122,94 @@ def containing_function(addr, root=ROOT):
 SYM_RX = re.compile(r"\b((?:C[A-Z]\w*|[A-Z]\w*)::~?\w+(?:\[\d+\])?(?:\.\w+)?(?:::\w+)?)")
 
 
+OPERATORS = {"as": "=", "eq": "==", "ne": "!=", "lt": "<", "gt": ">", "le": "<=", "ge": ">=", "pl": "+", "mi": "-", "ml": "*",
+             "dv": "/", "md": "%", "apl": "+=", "ami": "-=", "amu": "*=", "adv": "/=", "vc": "[]", "cl": "()", "rf": "->",
+             "nt": "!", "co": "~", "pp": "++", "mm": "--", "er": "^", "ad": "&", "or": "|", "aa": "&&", "oo": "||",
+             "ls": "<<", "rs": ">>", "als": "<<=", "ars": ">>=", "aad": "&=", "aor": "|=", "aer": "^=",
+             "nw": " new", "dl": " delete", "nwa": " new[]", "dla": " delete[]"}
+
+
+def _class_name(text):
+    """(class name, rest) of a length-prefixed name at the start of `text` (6CWorldFP.. -> CWorld, FP..), else None."""
+    m = re.match(r"Q(\d)_?(?=\d)", text)
+    if m:
+        parts, rest = [], text[m.end():]
+        for _ in range(int(m.group(1))):
+            one = _class_name(rest)
+            if not one:
+                return None
+            parts.append(one[0])
+            rest = one[1]
+        return "::".join(parts), rest
+    m = re.match(r"\d+", text)
+    if not m or m.group(0)[0] == "0":
+        return None
+    end = m.end() + int(m.group(0))
+    name = text[m.end():end]
+    if end > len(text) or not re.match(r"[A-Za-z_]", name):
+        return None
+    if "<" in name:  # template arguments are mangled too: CPool<4CPed,7CCopPed>, CLink<P9CColModel>
+        name = re.sub(r"([<,])(P?)\d+([A-Za-z_]\w*)", lambda a: a.group(1) + a.group(3) + ("*" if a.group(2) else ""), name)
+    return name, text[end:]
+
+
+def demangle(name):
+    """The readable name of a Metrowerks symbol, without its arguments: Add__6CWorldFP7CEntity -> CWorld::Add. A C name stays."""
+    raw = name  # the lengths count `<`, `,` and `>`, which a symbol list spells out
+    name = name.replace("_LT_", "<").replace("_GT_", ">").replace("_CM_", ",")
+    for m in re.finditer(r"(?=__)", name[1:]):
+        cut = m.start() + 1
+        base, rest = name[:cut], name[cut + 2:]
+        owner = _class_name(rest)
+        if owner and not re.match(r"(C?F.|$)", owner[1]):
+            continue
+        if not owner and not re.match(r"F(?:v$|[PRCUS]*(?:[bcsilxfdvwe]|Q?\d))", rest):
+            continue
+        cls = owner[0] if owner else ""
+        short = re.sub(r"<.*", "", cls).split("::")[-1]
+        if base == "__ct":
+            base = short
+        elif base == "__dt":
+            base = "~" + short
+        elif base == "__vt":
+            base = "vtable"
+        elif base.startswith("__") and base[2:] in OPERATORS:
+            base = "operator" + OPERATORS[base[2:]]
+        return cls + "::" + base if cls else base
+    return raw
+
+
+def name_table(root=ROOT):
+    """symbols() entries of internal/research/names/*.csv; [] when the files are absent (they are private)."""
+    out = []
+    d = find_dir(os.path.join("internal", "research", "names"), root)
+    for fname in ("functions_us.csv", "globals_us.csv") if d else ():
+        for n, row in enumerate(csv.DictReader(_read(os.path.join(d, fname)).splitlines()), 2):
+            try:
+                addr, name = int(row["us_addr"], 16), row["name"]
+            except (KeyError, TypeError, ValueError):
+                continue
+            if "votes" in row:
+                how = "%s votes" % row["votes"]
+            else:
+                how = "code match" if row.get("match") == "exact" else "similarity %s" % (row.get("match") or "?").replace("near ", "")
+            e = {"addr": addr, "name": demangle(name), "source": "internal/research/names/%s:%d" % (fname, n),
+                 "status": "name table (%s)" % how, "note": "", "table": True}
+            if e["name"] != name:
+                e["note"] = e["mangled"] = name
+            out.append(e)
+    return out
+
+
+@functools.lru_cache(None)
+def symbols_by_addr(root=ROOT):
+    """{addr: [symbols() entries]}"""
+    out = {}
+    for s in symbols(root):
+        out.setdefault(s["addr"], []).append(s)
+    return out
+
+
 @functools.lru_cache(None)
 def symbols(root=ROOT):
     """[{addr, name, source, status, note}] from every source that names an address. Several entries per address are fine."""
@@ -147,15 +245,17 @@ def symbols(root=ROOT):
         m = re.match(r"\s*0x([0-9A-Fa-f]{5,8})\s*[:,].*?#\s*(.+)$", line)
         if m:
             names = SYM_RX.findall(m.group(2))
-            if names:
+            if names and not re.search(r"\bcaller\b", m.group(2)):  # "X caller": the patched function calls X
                 pc = int(m.group(1), 16)
                 f = containing_function(pc, root)
                 if f:
-                    out.append({"addr": f[0], "name": names[0], "source": "tools/relocate_tables.py:%d" % n,
+                    out.append({"addr": f[0], "name": RELOC_NAMES.get(f[0], names[0]), "source": "tools/relocate_tables.py:%d" % n,
                                 "status": "inferred (a patched PC 0x%X in it is commented with this name)" % pc,
-                                "note": m.group(2).strip()[:160]})
+                                "note": "" if f[0] in RELOC_NAMES else m.group(2).strip()[:160]})
     # 5. research docs (private)
     out += research_symbols(root)
+    # 6. the original names (private)
+    out += name_table(root)
     return out
 
 
@@ -268,7 +368,7 @@ def reloc(root=ROOT):
             comments[m.group(1)] = m.group(2).strip()
     if mod is not None:
         for name, t in getattr(mod, "TABLES", {}).items():
-            out["tables"][name] = (t[0], t[1], t[2], t[3], comments.get(name, ""))
+            out["tables"][name] = (t[0], t[1], t[2], t[3], RELOC_NAMES.get(t[0]) or comments.get(name, ""))
         for attr in dir(mod):
             if attr.endswith(("_PCS", "_ADDRS")):
                 v = getattr(mod, attr)

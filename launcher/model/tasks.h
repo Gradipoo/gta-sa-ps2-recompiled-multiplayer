@@ -22,6 +22,7 @@
 
 #include "../../src/settings/look.h" // the Look choice (shared with the game)
 #include "../../src/settings/profiles.h" // profiles, backups, versioned settings (shared with the game)
+#include "../../src/util/https.h" // the one HTTPS request (the catalogue's list)
 #include "../../src/util/sa_home.h" // the data home: the one resolver the game and tools/sa_paths.py share
 #include "../../src/util/update_apply.h" // what "Update" does: the hash, the swap, the way (shared)
 #include "../../src/util/update_check.h" // the update check's logic (shared)
@@ -99,6 +100,12 @@ namespace launcher
     public:
         bool init(std::string &error);
         void update(double now); // polls the processes; call every frame
+
+        // Mods > "Refresh catalogue": fetches the published list (site/catalogue.json) on a thread, only on that press. A newer
+        // list is kept in <build>/catalogue.json and read again at the next start (model/mod_packs.h useFetchedCatalogue).
+        void refreshCatalogue();
+        bool catalogueRefreshing() const { return m_catalogueGet != nullptr; }
+        std::string catalogueStatus; // "" or one line about the last press
 
         // the source (where tools/build.py is: a clone the launcher sits in, or the copy of the source the launcher's
         // app carries, kept in <data home>/source) and the build folder (launcher.ini, the game, sa.ini): the data
@@ -506,6 +513,21 @@ namespace launcher
             }
         };
         std::unique_ptr<PhoneGet> m_phoneGet;
+        struct CatalogueGet
+        {
+            std::thread thread;
+            std::atomic<bool> done{false}, cancel{false};
+            sa_https::Response answer;
+            ~CatalogueGet()
+            {
+                cancel = true;
+                if (thread.joinable())
+                    thread.join();
+            }
+        };
+        std::unique_ptr<CatalogueGet> m_catalogueGet;
+        bool m_catalogueLoaded = false; // the kept list was read
+        void pollCatalogue();
         void finishUpdateCheck(int status, const std::string &body); // the answer of either kind of request
         // the self-update's thread (tasks_update.cpp): the install's facts, or the whole update as the task "self_update"
         struct UpdateJob

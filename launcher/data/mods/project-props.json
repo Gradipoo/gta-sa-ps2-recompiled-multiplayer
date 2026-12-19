@@ -1,0 +1,75 @@
+{
+  "format": 1,
+  "id": "project-props",
+  "needs_launcher": "0.1.3",
+  "name": "Project Props",
+  "version": "4.2",
+  "authors": [
+    "user-grinch"
+  ],
+  "page": "https://github.com/user-grinch/Project-Props",
+  "page_note": "The file is under Releases, on the right of the page or below the files.",
+  "summary": "Thousands of extra props on the map: trees, signs, rubbish, street furniture and small scenes.",
+  "credits": "Made with the mod's community; the mappers are named in the files of the mod.",
+  "download_mb": 37,
+  "unpacked_mb": 96,
+  "recognise": {
+    "layout": "any",
+    "file_names": [
+      "project props",
+      "projectprops"
+    ],
+    "inside": [
+      "projectprops.ide",
+      "projectprops.col"
+    ]
+  },
+  "platforms": {
+    "windows": "untested",
+    "macos": "works_in_part",
+    "linux": "untested",
+    "android": "untested",
+    "ios": "untested"
+  },
+  "parts": [
+    {
+      "match": "BDL Map Compatibility",
+      "main": false,
+      "status": "untested",
+      "leave_off": true,
+      "note": "Only for use with another mod, so it is switched off at first."
+    },
+    {
+      "match": "LOD Trees",
+      "main": false,
+      "status": "untested",
+      "leave_off": true,
+      "note": "Only for use with another mod, so it is switched off at first."
+    },
+    {
+      "match": "Sidewalk Weeds Compatibility",
+      "main": false,
+      "status": "untested",
+      "leave_off": true,
+      "note": "Only for use with another mod, so it is switched off at first."
+    },
+    {
+      "match": "Urbanize",
+      "main": false,
+      "status": "untested",
+      "leave_off": true,
+      "note": "Only for use with another mod, so it is switched off at first."
+    },
+    {
+      "match": null,
+      "main": true,
+      "status": "partly",
+      "note": null
+    }
+  ],
+  "never_installed": [],
+  "known_issues": [
+    "Seen in three places so far. Long play is not tried."
+  ],
+  "source": "docs/MOD_INDEX.md#map-mods"
+}

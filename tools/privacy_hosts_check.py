@@ -18,7 +18,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCES = ["launcher/model/offline_data.h", "launcher/model/phone_build.h", "tools/deps.py", "tools/toolchain.py", "tools/android_env.py",
            "tools/ios.py", "tools/linux_packages.py", "tools/phonebuild/termux_fetch.py", "tools/gen_offline_setup.py",
-           "src/util/update_check.cpp", "src/util/update_apply.cpp", "src/game/sa_achievements_net.h", "src/net/meet_address.h"]
+           "src/util/update_check.cpp", "src/util/update_apply.cpp", "src/game/sa_achievements_net.h", "src/net/meet_address.h",
+           "launcher/model/mod_packs.h"]
 # links shown to the player or tests' fake servers, never fetched by the code
 IGNORED = {"git-scm.com", "developer.android.com", "developer.apple.com", "cmake.org", "python.org", "example.com", "evil.example",
            "localhost", "127.0.0.1", "www.w3.org"}

@@ -1,5 +1,6 @@
 // See sa_modkeys.h. Scan rules (what is exact, what is a guess): sa_modkeys_scan.h.
 #include "game/sa_modkeys.h"
+#include "game/sa_modkeys_files.h" // [sa] which files are scanned and how keys are named (the launcher too)
 
 #include "game/sa_modkeymap.h"
 #include "ui/gametext.h"
@@ -39,45 +40,6 @@ namespace gtasa::modkeys
         using Row = trainer::world::Row;
         using sa_util::lower;
 
-        // a key name as platform::keyName spells it (any case), plus the short words people write in ini files
-        int keyFromName(const std::string &name)
-        {
-            static const std::unordered_map<std::string, int> names = [] {
-                std::unordered_map<std::string, int> m;
-                for (int k = 1; k < platform::KEY_COUNT; ++k)
-                {
-                    const std::string n = platform::keyName(k);
-                    if (n != "?" && !m.count(lower(n)))
-                        m[lower(n)] = k;
-                }
-                for (int d = 0; d <= 9; ++d) // "Num 4", "Numpad 4", "NUMPAD4" (the VK_ names)
-                    for (const char *p : {"num ", "numpad ", "numpad", "num"})
-                        m[p + std::to_string(d)] = platform::KEY_KP_0 + d;
-                const std::pair<const char *, int> extra[] = {{"shift", platform::KEY_LEFT_SHIFT}, {"control", platform::KEY_LEFT_CONTROL},
-                                                              {"menu", platform::KEY_LEFT_ALT}, {"return", platform::KEY_ENTER},
-                                                              {"esc", platform::KEY_ESCAPE}, {"back", platform::KEY_BACKSPACE},
-                                                              {"lbutton", platform::KEY_MOUSE_LEFT}, {"rbutton", platform::KEY_MOUSE_RIGHT},
-                                                              {"mbutton", platform::KEY_MOUSE_MIDDLE}, {"prior", platform::KEY_PAGE_UP},
-                                                              {"next", platform::KEY_PAGE_DOWN}, {"capital", platform::KEY_CAPS_LOCK}};
-                for (const auto &[n, k] : extra)
-                    m.emplace(n, k);
-                return m;
-            }();
-            const auto it = names.find(lower(sa_util::trim(name)));
-            return it == names.end() ? 0 : it->second;
-        }
-        // either side of a modifier is the same key here (a script's 0x10 Shift reads both)
-        int sameKey(int k)
-        {
-            switch (k)
-            {
-            case platform::KEY_RIGHT_SHIFT: return platform::KEY_LEFT_SHIFT;
-            case platform::KEY_RIGHT_CONTROL: return platform::KEY_LEFT_CONTROL;
-            case platform::KEY_RIGHT_ALT: return platform::KEY_LEFT_ALT;
-            case platform::KEY_KP_ENTER: return platform::KEY_ENTER;
-            default: return k;
-            }
-        }
 
         struct Use
         {
@@ -98,7 +60,6 @@ namespace gtasa::modkeys
             std::vector<Use> uses;
             size_t files = 0;
         };
-        bool cleoFile(const std::string &e) { return e == ".cs" || e == ".csa" || e == ".cs3" || e == ".cs4" || e == ".csi" || e == ".cm"; }
 
         void scanMod(const mods::ModDisc::ModEntry &m, std::vector<Use> &out, size_t &files)
         {
@@ -113,35 +74,16 @@ namespace gtasa::modkeys
                     u.mod = m.name, u.file = "mod.ini: " + h.text, u.how = h.how, u.key = h.key, u.text = h.text, u.seen = true;
                     out.push_back(std::move(u));
                 }
-            size_t walked = 0;
-            for (fs::recursive_directory_iterator it(m.dir, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec))
-            {
-                if (++walked > 50000)
-                    break;
-                if (!it->is_regular_file(ec))
-                    continue;
-                const std::string e = lower(sa_util::u8(it->path().extension()));
-                const bool cleo = cleoFile(e), lua = e == ".lua", isIni = e == ".ini";
-                if (!cleo && !lua && !isIni)
-                    continue;
-                const std::string rel = sa_util::u8Generic(fs::relative(it->path(), m.dir, ec));
-                const std::string lrel = lower(rel);
-                if (lrel.rfind("save/", 0) == 0 || lrel.rfind("_disabled/", 0) == 0 || lrel == "mod.ini" || lrel == "modmanager.ini")
-                    continue;
-                const uintmax_t size = it->file_size(ec);
-                if (ec || size > (isIni ? 256u * 1024u : 4u * 1024u * 1024u))
-                    continue;
+            forEachKeyFile(m.dir, [&](const std::string &rel, bool isIni, bool isScript, const std::vector<Hit> &hits) {
                 ++files;
-                script = script || cleo || lua;
-                const std::string bytes = sa_util::readFile(it->path());
-                const std::vector<Hit> hits = cleo ? scanCleo(bytes) : lua ? scanLua(bytes, keyFromName) : scanIni(bytes, keyFromName);
+                script = script || isScript;
                 for (const Hit &h : hits)
                 {
                     Use u;
                     u.mod = m.name, u.file = rel, u.how = h.how, u.key = h.key, u.text = h.text, u.scanned = true;
                     (isIni ? ini : out).push_back(std::move(u));
                 }
-            }
+            });
             // an ini of a mod without scripts belongs to a PC plug-in (.asi) or nothing: no key of it acts here
             if (script)
                 out.insert(out.end(), ini.begin(), ini.end());

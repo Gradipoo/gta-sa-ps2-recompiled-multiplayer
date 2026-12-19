@@ -82,7 +82,7 @@ namespace gtasa::ach
             {"visible-lod-list", w::kOriginalLodList, 1000u * 4u, c.lodlist, true, "CRenderer::ms_aVisibleLodPtrs[1000] (3000 now); changes every frame"},
             {"invisible-list", w::kOriginalInvList, 149u * 4u, c.invlist, true, "CRenderer::ms_aInVisibleEntityPtrs[149] (300 now); changes every frame"},
             {"scratchpad-lod-list", kScratchRa, 1019u * 8u, c.scratchlod, true, "AddToLodRenderList's list in the scratchpad (RA 0x02000018..), now in guest RAM (4096 slots)"},
-            {"loaded-vehicles", w::kOriginalLoadedVeh, 8u * 4u, c.loadedveh, true, "CStreaming::ms_vehiclesLoaded[8]; a ring: 64 slots now, so its index wraps later than the PS2's"},
+            {"loaded-peds", w::kOriginalLoadedVeh, 8u * 4u, c.loadedveh, true, "CStreaming::ms_pedsLoaded[8], the loaded pedestrian models (64 slots now: a set sees the first 8)"},
             {"car-groups", w::kOriginalCarGrp, 34u * 23u * 2u, c.cargrp, carGrpSame, "CPopulation::m_CarGroups[34][23] u16 (46 B per group): widened to [64][64] (128 B per group), a changed stride: NOT translated"},
             {"car-group-counts", w::kOriginalCarGrpCnt, 34u * 2u, c.cargrpcnt, true, "CPopulation::m_nNumCarsInGroup[34] u16 (64 now)"},
             {"ped-groups", w::kOriginalPedGrp, 57u * 21u * 2u, c.pedgrp, true, "CPopulation::m_PedGroups[57][21] u16 (42 B per group, 64 groups now)"},

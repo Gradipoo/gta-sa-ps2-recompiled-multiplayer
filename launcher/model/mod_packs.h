@@ -45,7 +45,26 @@ namespace launcher::modpacks
         std::vector<std::pair<std::string, std::string>> never; // what is never installed, and why
     };
 
-    // The recipes in this build (a recipe that breaks the rules is left out, with the reason in `problems`).
+    // An entry whose "needs_launcher" is newer than this launcher: not in recipes() (nothing of it is read or installed), only
+    // named on the page with a line that says to update.
+    struct Waiting
+    {
+        std::string id, name, needs;
+        bool mod = false;
+    };
+    const std::vector<Waiting> &newerEntries();
+
+    constexpr const char *kCatalogueUrl = "https://batinium.github.io/gta-sa-ps2-recompiled/catalogue.json";
+    constexpr const char *kCatalogueHost = "batinium.github.io";
+
+    // The list "Refresh catalogue" fetches (site/catalogue.json, published with the website). Its text is used only when its
+    // serial is higher than the built-in one: then it replaces the built-in list, so an entry taken out online goes away too. An
+    // entry this build cannot read keeps the built-in one of that id. `why` says why a text was not used ("" = it is just not newer).
+    // false: nothing changed. Main thread only: recipes() pointers do not outlive it.
+    bool useFetchedCatalogue(const std::string &text, std::string *why = nullptr);
+    long serial(); // of the list in use
+
+    // The recipes in use (a recipe that breaks the rules is left out, with the reason in `problems`).
     const std::vector<Recipe> &recipes();
     const std::vector<std::string> &problems();
     const Recipe *recipeById(const std::string &id);

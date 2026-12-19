@@ -84,7 +84,6 @@ All have to be in the same Wi-Fi. Guest Wi-Fi often keeps devices apart.
 All mods	
 All {0}	
 Allow script access	
-Allowed	
 Allowing script access for {0}	
 Already building there	
 Already installed: {0}. Switch this on to replace it.	
@@ -149,7 +148,6 @@ Beta
 Beta: a new translation that may have mistakes. Found one? Open the issue page and name the text.	
 Boot log	
 Boot logs folder	
-Both have {0} of the same file names. Higher priority wins.	
 Bring the game pack from your computer and choose it here.	
 Bug capture	
 Bug captures	
@@ -213,7 +211,6 @@ CMake 4.4.5 (Linux x86-64)
 CMake 4.4.5 (Windows)	
 CMake 4.4.5 (macOS)	
 CMake wasn't found and couldn't be downloaded	
-CONFLICT	
 CONNECT YOUR PHONE	
 CUT OFF	
 Can't build there	
@@ -474,7 +471,6 @@ Each setting is in the game: F2 > Graphics.
 Earlier	
 Edit name, category and note	
 Edit {0}	
-Edited by you	
 Empty: the mod's own name	
 Enable all	
 Everybody needs the same version of the game. You have {0}.	
@@ -538,7 +534,6 @@ Friend somewhere else
 Friends in another home? Switch on the same VPN for all of you, such as Tailscale, and send them the invite.	
 Friends in the same place	
 Friends somewhere else	
-From the readme: {0}	
 From your languages folder	
 GPU driver	
 GPU not checked	
@@ -721,11 +716,9 @@ Keep going when warm
 Keep it running	
 Keep the device unlocked and plugged in.	
 Keep the launcher open	
-Keys you changed	
 LIBRARIES THE BUILD COMPILES	
 LOGS	
 LOOK	
-LOSES	
 Language	
 Language added. Choose it above.	
 Languages folder (you can also copy FRENCH.GXT, GERMAN.GXT and so on here):	
@@ -802,7 +795,6 @@ Missing: {0}
 Mobile	
 Mod names and profiles (*.json)	
 Mod pack (*.zip, *.7z, *.rar)	
-Mod packs	
 Mod {0} of {1}	
 Models	
 Mods	
@@ -837,7 +829,6 @@ NVIDIA DLSS (OPTIONAL, RTX GPUS)
 NVIDIA RTX found	
 NVIDIA Reflex	
 NVIDIA Streamline SDK 2.14.16 (DLSS, optional, Windows)	
-Needed	
 Needed on Linux	
 Needed on Windows	
 Needed on macOS	
@@ -889,8 +880,6 @@ No graphics card was found.
 No internet. Check it, then press Continue: what arrived is kept.	
 No memory card yet	
 No mod matches your search.	
-No mods yet. Drop a .zip / .7z / .rar here or press Install files.	
-No mods yet. Press Install files and choose a .zip.	
 No network found. Connect to one and the invite appears here.	
 No password prompt could be shown	
 No phone found. Connect it by USB with USB debugging on.	
@@ -914,7 +903,6 @@ None yet
 None yet.	
 None yet. The host's game has to be running, in the same Wi-Fi. Guest Wi-Fi and firewalls can hide it.	
 None yet: save the mods that are on now as a profile.	
-None. A mod's keys are changed in the game: F5 > Mods > {0} > Keys.	
 Not a game pack	
 Not an .iso	
 Not available in this mode.	
@@ -933,7 +921,6 @@ Not installed: {0}
 Not known yet	
 Not made yet.	
 Not made yet. This takes a while, once.	
-Not needed so far	
 Not now	
 Not signed in.	
 Not the right disc	
@@ -1163,7 +1150,6 @@ Renamed to {0}
 Renderer	
 Replace this file with a complete copy, or choose another disc.	
 Replaced: {0} older parts, now in the mods-removed folder.	
-Replaces nothing another mod replaces	
 Replacing the source (your data stays)	
 Report	
 Report a problem	
@@ -1211,7 +1197,6 @@ Save profile
 Save the disc image as	
 Save the mods that are on	
 Saved in Downloads: {0}	
-Saved with your settings and kept when the mod is updated. The mod's own files are not changed.	
 Saved {0}	
 Saved. It applies the next time the game starts.	
 Saves	
@@ -1223,7 +1208,6 @@ Saving the copy...
 Screenshot	
 Screenshots	
 Screenshots ({0})	
-Script access	
 Scripts	
 Scripts / CLEO	
 Search again	
@@ -1683,7 +1667,6 @@ WHAT TO INCLUDE
 WHAT'S NEW	
 WHEN THE GAME STARTS	
 WHICH PHONE?	
-WINS	
 WORKS	
 Wait a moment and try again.	
 Wait for "{0}" to finish, then drop the mods again.	
@@ -1705,7 +1688,6 @@ Works
 Works in part	
 Works; a newer pack is available	
 Worth fixing	
-Written from what the mod changes	
 Wrong game version (sha1 {0}). Only an unmodified v1.03 works.	
 Wrong program file (sha1 {0}). Only USA v1.03 works.	
 Wrong user name or password.	
@@ -1771,7 +1753,6 @@ Your sign-in has run out. Enter your password to sign in again.
 Your sign-in has run out. Sign in again.	
 Your unlocks count as casual. There is no hardcore mode.	
 Your world	
-Zips here install when the game starts.	
 a European (PAL) release	
 aborted	
 about	
@@ -1931,8 +1912,6 @@ zlib v1.3.1 (Android source)
 {0}m {1}s	
 {0}s	
 Catalogue	Catalogue
-Switch the mod off	Switch the mod off
-Switch the mod on	Switch the mod on
 Remove the mod	Remove the mod
 Update the mod	Update the mod
 It does not look like this mod. It will be installed like any other mod.	It does not look like this mod. It will be installed like any other mod.
@@ -1948,3 +1927,23 @@ In the Batcave the feet sink a little into the floor.	In the Batcave the feet si
 Missions, weapons and suits are not tried.	Missions, weapons and suits are not tried.
 From the mod catalogue. The game has not run with it yet.	
 The mod's own lettering is left out: it broke the game's text.	
+Refresh catalogue	Refresh catalogue
+Catalogue updated: {0} new	Catalogue updated: {0} new
+Catalogue updated	Catalogue updated
+The catalogue is up to date	The catalogue is up to date
+Couldn't refresh the catalogue	Couldn't refresh the catalogue
+Get	Get
+Needs launcher {0}	Needs launcher {0}
+Update the launcher to use it.	Update the launcher to use it.
+My mods	My mods
+Add mod	Add mod
+More	More
+No mods yet. Press Add mod and choose a .zip.	No mods yet. Press Add mod and choose a .zip.
+No mods yet. Drop a .zip / .7z / .rar here or press Add mod.	No mods yet. Drop a .zip / .7z / .rar here or press Add mod.
+Keys	Keys
+Mod's own key: {0}	Mod's own key: {0}
+Thousands of extra props on the map: trees, signs, rubbish, street furniture and small scenes.	
+The file is under Releases, on the right of the page or below the files.	
+Only for use with another mod, so it is switched off at first.	
+Seen in three places so far. Long play is not tried.	
+Made with the mod's community; the mappers are named in the files of the mod.	

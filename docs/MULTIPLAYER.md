@@ -657,7 +657,7 @@ drive-by, far apart and back, a third player.
 `net_reach_check.py` is the guest whom nobody answers: a port that swallows everything and then opens, *Check connection* with a host that is there, full, of another
 version, silent or gone, and a wrong code. It stays away from port 7777, so it can run beside a real game.
 
-`net_hard_check.py` tries what goes wrong easily: vehicles without a seat for a friend, two players at the same car, boats, aircraft, swimming, an
+`net_hard_check.py` tries what goes wrong easily: vehicles without a seat for a friend, the game's own way into a friend's car, two players at the same car, boats, aircraft, swimming, an
 explosion, deaths, the pause menu, loading a save, houses, a shop, a part of the map that is closed in the guest's story, a host who stops, a line that is cut. It also works with a game on another computer (its first lines say how).
 
 `net_feel_check.py` measures how it feels, from both games' notes of every frame (`net trace FILE`): where a passenger's bullets go, how soon a car or person

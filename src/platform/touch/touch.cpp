@@ -406,6 +406,8 @@ namespace touch
             detail::layoutPanel();
             if (detail::panelFinger(f))
                 return true;
+            if (f.phase == Phase::Down && s.panelPage != PanelPage::None)
+                detail::closeSheet(); // a touch outside the sheet closes it (and picks what it lands on)
             if (f.phase == Phase::Down && !s.ctl.down(f.id, f.x, f.y))
             {
                 s.ctl.selectNone(); // a touch on no control: nothing picked (and no click under the editor)
@@ -500,12 +502,7 @@ namespace touch
         }
         if (const int n = s.ctl.takeBuzz(); n > 0 && s.haptic)
             s.haptic(0.35f, 12);
-        if (s.ctl.takeOffsetsChanged())
-        {
-            s.edits[s.settings.leftHanded ? 1 : 0][s.classId] = s.ctl.edits();
-            s.layoutIndex = -1;
-            saveFile();
-        }
+        detail::commitEdits();
     }
 
     // [sa] The layout file read again (a profile was loaded): what the file holds replaces what is in use.
@@ -612,6 +609,11 @@ namespace touch
         applySettings();
     }
 
+    namespace
+    {
+        Slot layoutInUse(); // below, with the named layouts
+    }
+
     void setEditing(bool on)
     {
         ensure();
@@ -621,10 +623,17 @@ namespace touch
                             ? std::max(0, s.schema.context("on_foot"))
                             : s.ctl.context();
         s.ctl.setEditing(on);
-        s.panelShown = std::max(0, s.layoutIndex);
-        s.panelFingerDown = false;
-        s.renaming = false;
-        s.deleteArmed = false;
+        s.panelShown = s.layoutIndex;
+        s.panelFingerDown = s.barHeld = s.barDragged = false;
+        s.panelPage = PanelPage::None;
+        s.armed = PanelAct::None;
+        s.panelStatusUntil = 0.0;
+        if (on)
+        {
+            s.panel = EditorPanel{};
+            s.history.start({layoutInUse(), s.layoutIndex});
+            detail::panelStatus(s.tr("Drag a button to move it, pinch to resize it"), 5.0);
+        }
         updateContext();
         detail::layoutPanel();
     }
@@ -916,33 +925,58 @@ namespace touch
     }
     int currentLayout() { return S().layoutIndex; }
 
+    namespace
+    {
+        // the layout in use, as a slot keeps it
+        Slot layoutInUse()
+        {
+            const State &s = S();
+            Slot c;
+            c.used = true;
+            c.scale = s.settings.scale;
+            c.opacity = s.settings.opacity;
+            c.leftHanded = s.settings.leftHanded;
+            c.edits[0] = s.edits[0];
+            c.edits[1] = s.edits[1];
+            return c;
+        }
+        void useLook(const Slot &c, int layoutIndex)
+        {
+            State &s = S();
+            s.edits[0] = c.edits[0];
+            s.edits[1] = c.edits[1];
+            s.settings.scale = c.scale;
+            s.settings.opacity = c.opacity;
+            s.settings.leftHanded = c.leftHanded;
+            if (layoutIsCustom(layoutIndex)) // undone to a slot that was saved over or deleted since: not that layout any more
+            {
+                const Slot &k = s.slots[layoutIndex - kPresets];
+                if (!k.used || k.scale != c.scale || k.opacity != c.opacity || k.leftHanded != c.leftHanded || k.edits[0] != c.edits[0] || k.edits[1] != c.edits[1])
+                    layoutIndex = -1;
+            }
+            s.layoutIndex = layoutIndex;
+            s.offsetsDirty = true;
+            applySettings();
+            saveFile();
+        }
+    }
+
     bool loadLayout(int i)
     {
         ensure();
         State &s = S();
         if (!layoutSaved(i))
             return false;
+        Slot c = i < kPresets ? layoutInUse() : s.slots[i - kPresets];
         if (i < kPresets)
         {
             // the presets: the built-in layout at a size, for a hand, without the editor's changes
-            s.edits[0].clear();
-            s.edits[1].clear();
-            s.settings.leftHanded = i == 1 ? true : i == 0 ? false : s.settings.leftHanded;
-            s.settings.scale = i == 2 ? 80 : i == 3 ? 125 : s.schema.defaults.scale;
+            c.edits[0].clear();
+            c.edits[1].clear();
+            c.leftHanded = i == 1 ? true : i == 0 ? false : c.leftHanded;
+            c.scale = i == 2 ? 80 : i == 3 ? 125 : s.schema.defaults.scale;
         }
-        else
-        {
-            const Slot &c = s.slots[i - kPresets];
-            s.edits[0] = c.edits[0];
-            s.edits[1] = c.edits[1];
-            s.settings.scale = c.scale;
-            s.settings.opacity = c.opacity;
-            s.settings.leftHanded = c.leftHanded;
-        }
-        s.layoutIndex = i;
-        s.offsetsDirty = true;
-        applySettings();
-        saveFile();
+        useLook(c, i);
         std::fprintf(stderr, "[touch] layout %s loaded\n", layoutName(i).c_str());
         return true;
     }
@@ -953,14 +987,10 @@ namespace touch
         State &s = S();
         if (!layoutIsCustom(i))
             return false;
-        Slot &c = s.slots[i - kPresets];
-        c.used = true;
-        c.scale = s.settings.scale;
-        c.opacity = s.settings.opacity;
-        c.leftHanded = s.settings.leftHanded;
         s.edits[s.settings.leftHanded ? 1 : 0][s.classId] = s.ctl.edits();
-        c.edits[0] = s.edits[0];
-        c.edits[1] = s.edits[1];
+        Slot c = layoutInUse();
+        c.name = s.slots[i - kPresets].name;
+        s.slots[i - kPresets] = c;
         s.layoutIndex = i;
         saveFile();
         std::fprintf(stderr, "[touch] layout saved as %s\n", layoutName(i).c_str());
@@ -1024,6 +1054,10 @@ namespace touch
             s.ctl.setSnap(arg != "off");
         else if (verb == "reset")
             s.ctl.resetSelection();
+        else if (verb == "undo")
+            detail::panelAction(PanelAct::Undo, 0);
+        else if (verb == "page")
+            s.panelPage = arg == "contexts" ? PanelPage::Contexts : arg == "more" ? PanelPage::More : arg == "layouts" ? PanelPage::Layouts : PanelPage::None;
         else
             return false;
         detail::layoutPanel();
@@ -1053,199 +1087,308 @@ namespace touch
 
     // ------------------------------------------------------------------------------------------------ the editor's panel
 
+    void setTranslator(std::string (*tr)(const std::string &))
+    {
+        S().tr = tr;
+        S().translated = true;
+    }
+
+    bool editorHintSpot(float w, float h, float &x, float &y)
+    {
+        const State &s = S();
+        if (!s.ctl.editing() || !s.panel.bar.shown() || s.ctl.editHeld() || s.barDragged)
+            return false;
+        const PanelRect r = s.panel.spotFor(w, h);
+        x = r.x0;
+        y = r.y0;
+        return true;
+    }
+
     namespace detail
     {
         using sa_clock::nowSeconds; // util/clock.h
+
+        static const char *const kContextIds[] = {"on_foot", "car", "bike", "boat", "aircraft", "menu"};
+
+        // a layout's name in the menu language (the player's own names as they are)
+        static std::string shownLayoutName(int i)
+        {
+            State &s = S();
+            const std::string name = layoutName(i);
+            return !layoutIsCustom(i) || name == defaultSlotName(i - kPresets) ? s.tr(name) : name;
+        }
 
         void layoutPanel()
         {
             State &s = S();
             if (!s.ctl.editing() || s.host.w <= 0.0f)
             {
-                s.panel.items.clear();
+                s.panel = EditorPanel{};
                 return;
             }
             PanelModel &m = s.panelModel;
+            m.tr = s.tr;
+            m.page = s.panelPage;
+            m.busy = s.ctl.editHeld();
+            const std::string names[] = {s.tr("On foot"), s.tr("Car"), s.tr("Bike"), s.tr("Boat"), s.tr("Aircraft"), s.tr("Menus")};
             m.contexts.clear();
-            static const char *const ids[] = {"on_foot", "car", "bike", "boat", "aircraft", "menu"};
-            static const char *const names[] = {"On foot", "Car", "Bike", "Boat", "Air", "Menus"};
-            int shown = 0;
             m.context = -1;
-            for (int i = 0; i < 6; ++i)
-                if (const int c = s.schema.context(ids[i]); c >= 0)
+            for (size_t i = 0; i < std::size(kContextIds); ++i)
+                if (const int c = s.schema.context(kContextIds[i]); c >= 0)
                 {
                     if (c == s.ctl.context())
-                        m.context = shown;
+                        m.context = static_cast<int>(m.contexts.size());
                     m.contexts.push_back(names[i]);
-                    ++shown;
                 }
-            const int cls = s.ctl.layout().screenClass;
-            m.screenClass = cls >= 0 ? s.schema.classes[cls].name : "this screen";
+            // what the bar keeps off: every control shown, the small buttons at the top, a fold
+            const Layout &l = s.ctl.layout();
+            m.obstacles.clear();
+            auto keepOff = [&](const Box &b) {
+                if (b.valid)
+                    m.obstacles.push_back(PanelRect{b.l, b.t, b.r, b.b});
+            };
+            for (size_t i = 0; i < l.controls.size(); ++i)
+                if (l.shownIn(static_cast<int>(i), s.ctl.context()))
+                    keepOff(l.controlBox(static_cast<int>(i)));
+            for (size_t i = 0; i < l.tops.size(); ++i)
+                if (l.topShown(static_cast<int>(i), -1))
+                    keepOff(l.controlBox(static_cast<int>(l.controls.size() + i)));
+            if (l.screen.hasFold())
+                m.obstacles.push_back(PanelRect{l.screen.foldL, l.screen.foldT, l.screen.foldR, l.screen.foldB});
+
+            const Box b = s.ctl.editBox();
+            m.selection = b.valid ? s.ctl.editControl() : -1;
+            m.selectionBox = PanelRect{b.l, b.t, b.r, b.b};
+            m.hasGroup = s.ctl.editGroup() >= 0;
             m.whole = s.ctl.editWhole();
-            m.selection = s.ctl.editName();
-            m.one = s.ctl.editControl() >= 0;
             m.selectionOff = s.ctl.selectionOff();
+            m.selectionChanged = s.ctl.selectionChanged();
             m.selectionSize = static_cast<int>(std::lround(s.ctl.selectionSize() * 100.0f));
             m.size = s.settings.scale;
             m.opacity = s.settings.opacity;
             m.snap = s.ctl.snap();
-            m.layout = layoutName(s.panelShown) + (s.panelShown == s.layoutIndex ? " (in use)" : layoutSaved(s.panelShown) ? "" : " (empty)");
-            m.layoutSavable = layoutIsCustom(s.panelShown) || firstFreeSlot(s.slots) >= 0; // a preset saves into a free slot
-            m.layoutCustom = layoutIsCustom(s.panelShown) && layoutSaved(s.panelShown);
-            m.layoutLoadable = layoutSaved(s.panelShown);
-            m.deleteArmed = s.deleteArmed && m.layoutCustom;
-            m.renaming = s.renaming;
+            m.canUndo = !s.history.empty();
+            m.layouts.clear();
+            for (int i = 0; i < kLayouts; ++i)
+                if (layoutSaved(i))
+                    m.layouts.push_back({i, shownLayoutName(i), i == s.layoutIndex, i == s.panelShown});
+            m.slotFree = firstFreeSlot(s.slots) >= 0;
+            m.slotPicked = layoutIsCustom(s.panelShown) && layoutSaved(s.panelShown);
+            m.armed = s.armed;
             m.renameLimit = kNameMax;
             m.status = nowSeconds() < s.panelStatusUntil ? s.panelStatus : "";
             const float u = s.ppiOverride > 0.0f ? s.ppiOverride / 135.0f : s.host.unit;
-            s.panel.layout(m, s.host.w, s.host.h, u, s.host.insetT, s.host.insetB);
-            // the panel in the middle over the selection: at the top or the bottom instead, wherever it covers it less
-            const Box b = s.ctl.editBox();
-            auto covers = [&](const EditorPanel &p) {
-                const float ix = std::min(p.frame.x1, b.r) - std::max(p.frame.x0, b.l), iy = std::min(p.frame.y1, b.b) - std::max(p.frame.y0, b.t);
-                return ix > 0.0f && iy > 0.0f ? ix * iy : 0.0f;
-            };
-            if (b.valid && m.place == 0 && covers(s.panel) > 0.0f)
-            {
-                PanelModel alt = m;
-                float best = covers(s.panel);
-                for (int place : {1, 2})
-                {
-                    alt.place = place;
-                    EditorPanel p;
-                    p.layout(alt, s.host.w, s.host.h, u, s.host.insetT, s.host.insetB);
-                    if (const float c = covers(p); c < best)
-                    {
-                        best = c;
-                        s.panel = p;
-                    }
-                }
-            }
+            const float edge = 4.0f * u;
+            s.panel.layout(m, PanelRect{s.host.insetL + edge, s.host.insetT + edge, s.host.w - s.host.insetR - edge, s.host.h - s.host.insetB - edge}, u);
         }
 
-        void panelStatus(const std::string &text)
+        void panelStatus(const std::string &text, double seconds)
         {
             State &s = S();
             s.panelStatus = text;
-            s.panelStatusUntil = nowSeconds() + 2.5;
+            s.panelStatusUntil = nowSeconds() + seconds;
         }
 
-        // the name field's text kept as the shown slot's name
+        void closeSheet()
+        {
+            State &s = S();
+            s.panelPage = PanelPage::None;
+            s.armed = PanelAct::None;
+            layoutPanel();
+        }
+
+        void commitEdits(const std::string &key)
+        {
+            State &s = S();
+            if (!s.ctl.takeOffsetsChanged())
+                return;
+            Edits &kept = s.edits[s.settings.leftHanded ? 1 : 0][s.classId];
+            kept.fit(s.schema);
+            if (kept == s.ctl.edits())
+                return; // dragged and put back
+            if (s.ctl.editing())
+                s.history.push({layoutInUse(), s.layoutIndex}, key);
+            kept = s.ctl.edits();
+            s.layoutIndex = -1;
+            saveFile();
+        }
+
+        // the name field's text kept as the picked slot's name
         void renameCommit()
         {
             State &s = S();
-            if (!s.renaming)
+            if (s.panelPage != PanelPage::Rename)
                 return;
-            s.renaming = false;
-            if (renameLayout(s.panelShown, s.renameText))
-                panelStatus("Named " + layoutName(s.panelShown));
+            s.panelPage = PanelPage::Layouts;
+            renameLayout(s.panelShown, s.renameText);
+        }
+
+        // a change of the Size or the Opacity setting (one undo step for taps in a row)
+        static void stepAll(int Settings::*value, int by, int low, int high, const char *key)
+        {
+            State &s = S();
+            Settings st = s.settings;
+            st.*value = std::clamp(st.*value + by, low, high);
+            if (st.*value == s.settings.*value)
+                return;
+            s.history.push({layoutInUse(), s.layoutIndex}, key);
+            s.layoutIndex = -1;
+            setSettings(st);
         }
 
         void panelAction(PanelAct a, int arg)
         {
             State &s = S();
-            Settings st = s.settings;
-            if (a != PanelAct::Delete)
-                s.deleteArmed = false;
-            static const char *const ids[] = {"on_foot", "car", "bike", "boat", "aircraft", "menu"};
+            commitEdits(); // a drag that ended this frame is its own step
+            // Delete and Reset all: the second tap in a row does it
+            const bool armed = s.armed == a;
+            s.armed = PanelAct::None;
+            const std::string picked = std::to_string(s.ctl.editControl()) + (s.ctl.editWhole() ? "w" : "");
+            auto toggle = [&](PanelPage page) { s.panelPage = s.panelPage == page ? PanelPage::None : page; };
             switch (a)
             {
+            case PanelAct::Contexts: toggle(PanelPage::Contexts); break;
+            case PanelAct::More: s.panelPage = s.panelPage == PanelPage::None || s.panelPage == PanelPage::Contexts ? PanelPage::More : PanelPage::None; break;
+            case PanelAct::Layouts: s.panelPage = PanelPage::Layouts; break;
+            case PanelAct::Back: s.panelPage = PanelPage::More; break;
             case PanelAct::Context:
             {
                 int shown = 0;
-                for (const char *id : ids)
+                for (const char *id : kContextIds)
                     if (s.schema.context(id) >= 0 && shown++ == arg)
                         setEditorContext(id);
+                s.ctl.selectNone();
+                s.panelPage = PanelPage::None;
                 break;
             }
-            case PanelAct::Whole: s.ctl.setEditWhole(!s.ctl.editWhole()); break;
-            case PanelAct::SizeDown: s.ctl.setSelectionSize(s.ctl.selectionSize() - 0.05f); break;
-            case PanelAct::SizeUp: s.ctl.setSelectionSize(s.ctl.selectionSize() + 0.05f); break;
+            case PanelAct::Undo:
+                if (EditStep step; s.history.undo(step))
+                    useLook(step.look, step.layout);
+                break;
+            case PanelAct::UndoAll:
+                if (!s.history.empty())
+                {
+                    const EditStep first = s.history.first();
+                    s.history.push({layoutInUse(), s.layoutIndex});
+                    useLook(first.look, first.layout);
+                }
+                break;
+            case PanelAct::Whole:
+                s.ctl.setEditWhole(!s.ctl.editWhole());
+                panelStatus(s.ctl.editWhole() ? s.tr("Changes the whole group") : s.tr("Changes this button only"));
+                break;
+            case PanelAct::SizeDown:
+            case PanelAct::SizeUp:
+                s.ctl.setSelectionSize(s.ctl.selectionSize() + (a == PanelAct::SizeUp ? 0.05f : -0.05f));
+                commitEdits("size " + picked);
+                break;
             case PanelAct::ResetThis: s.ctl.resetSelection(); break;
             case PanelAct::OnOff:
                 if (!s.ctl.toggleSelection())
-                    panelStatus("Start or Settings must stay: they open the menus");
+                    panelStatus(s.tr("Start or Settings must stay: they open the menus"));
                 else if (s.ctl.selectionOff())
-                    panelStatus("Off. It stays faint here, so you can switch it on again");
+                    panelStatus(s.tr("Switched off. It stays faint here, so you can switch it on again."));
                 break;
-            case PanelAct::AllSizeDown: st.scale -= 5; setSettings(st); break;
-            case PanelAct::AllSizeUp: st.scale += 5; setSettings(st); break;
-            case PanelAct::OpacityDown: st.opacity -= 5; setSettings(st); break;
-            case PanelAct::OpacityUp: st.opacity += 5; setSettings(st); break;
+            case PanelAct::AllSizeDown: stepAll(&Settings::scale, -5, 70, 140, "scale"); break;
+            case PanelAct::AllSizeUp: stepAll(&Settings::scale, 5, 70, 140, "scale"); break;
+            case PanelAct::OpacityDown: stepAll(&Settings::opacity, -5, 30, 100, "opacity"); break;
+            case PanelAct::OpacityUp: stepAll(&Settings::opacity, 5, 30, 100, "opacity"); break;
             case PanelAct::Snap: s.ctl.setSnap(!s.ctl.snap()); break;
-            case PanelAct::LayoutPrev: s.panelShown = (s.panelShown + kLayouts - 1) % kLayouts; break;
-            case PanelAct::LayoutNext: s.panelShown = (s.panelShown + 1) % kLayouts; break;
             case PanelAct::Load:
-                panelStatus(loadLayout(s.panelShown) ? layoutName(s.panelShown) + " loaded" : layoutName(s.panelShown) + " is empty: Save fills it");
+                if (arg != s.layoutIndex && layoutSaved(arg))
+                {
+                    s.history.push({layoutInUse(), s.layoutIndex});
+                    loadLayout(arg);
+                    panelStatus(shownLayoutName(arg) + ": " + s.tr("loaded"));
+                }
+                s.panelShown = arg;
                 break;
-            case PanelAct::Save:
-            {
-                const int into = layoutIsCustom(s.panelShown) ? s.panelShown : saveLayoutNew();
-                if (into >= 0 && (into != s.panelShown || saveLayout(into)))
+            case PanelAct::SaveNew:
+                if (const int into = saveLayoutNew(); into >= 0)
                 {
                     s.panelShown = into;
-                    panelStatus("Saved as " + layoutName(into));
+                    panelStatus(shownLayoutName(into) + ": " + s.tr("saved"));
                 }
-                else
-                    panelStatus("All " + std::to_string(kMaxSlots) + " slots are used: delete one first");
                 break;
-            }
+            case PanelAct::Save:
+                if (saveLayout(s.panelShown))
+                    panelStatus(shownLayoutName(s.panelShown) + ": " + s.tr("saved"));
+                break;
             case PanelAct::Delete:
-                if (!s.deleteArmed)
+                if (!armed)
+                    s.armed = a;
+                else if (const std::string name = shownLayoutName(s.panelShown); deleteLayout(s.panelShown))
                 {
-                    s.deleteArmed = true; // the second tap does it
-                    panelStatus("Tap Delete again to remove " + layoutName(s.panelShown));
-                }
-                else
-                {
-                    s.deleteArmed = false;
-                    const std::string name = layoutName(s.panelShown);
-                    if (deleteLayout(s.panelShown))
-                        panelStatus(name + " deleted");
+                    s.panelShown = -1;
+                    panelStatus(name + ": " + s.tr("deleted"));
                 }
                 break;
             case PanelAct::Rename:
                 if (layoutIsCustom(s.panelShown) && layoutSaved(s.panelShown))
                 {
                     std::snprintf(s.renameText, sizeof s.renameText, "%s", layoutName(s.panelShown).c_str());
-                    s.renaming = true;
+                    s.panelPage = PanelPage::Rename;
                     s.renameFocus = true;
                 }
                 break;
             case PanelAct::RenameOk: renameCommit(); break;
-            case PanelAct::RenameCancel: s.renaming = false; break;
+            case PanelAct::RenameCancel: s.panelPage = PanelPage::Layouts; break;
             case PanelAct::ResetAll:
-                resetLayout();
-                panelStatus("Every button back home on this screen");
+                if (!armed)
+                    s.armed = a;
+                else
+                {
+                    s.history.push({layoutInUse(), s.layoutIndex});
+                    resetLayout();
+                }
                 break;
-            case PanelAct::Move: s.panelModel.place = (s.panelModel.place + 1) % 3; break;
             case PanelAct::Done:
                 setEditing(false);
                 s.editDone = true;
                 break;
             default: break;
             }
+            commitEdits();
             layoutPanel();
         }
 
-        // A finger on the editor's panel (true: the panel's): a tap acts when let go on the item it went down on.
+        // A finger on the bar, the tools or the sheet (true: theirs): a tap acts when let go on the item it went down on, a
+        // drag that starts on the bar moves the bar.
         bool panelFinger(const Finger &f)
         {
             State &s = S();
             if (f.phase == Phase::Down)
             {
-                if (s.panelFingerDown || !s.panel.contains(f.x, f.y))
-                    return false;
+                if (s.ctl.editHeld() || !s.panel.contains(f.x, f.y))
+                    return false; // the second finger of a pinch is the control's wherever it lands
+                if (s.panelFingerDown)
+                    return true;
                 s.panelFingerDown = true;
                 s.panelFinger = f.id;
                 s.panelItem = s.panel.hit(f.x, f.y);
+                s.panelDownX = f.x;
+                s.panelDownY = f.y;
+                s.barHeld = s.panel.bar.contains(f.x, f.y) && !s.panel.sheet.contains(f.x, f.y);
+                s.barGrabX = f.x - s.panel.bar.x0;
+                s.barGrabY = f.y - s.panel.bar.y0;
                 return true;
             }
             if (!s.panelFingerDown || f.id != s.panelFinger)
                 return false;
+            if (s.barHeld && !s.barDragged && std::hypot(f.x - s.panelDownX, f.y - s.panelDownY) > s.panel.target * 0.3f)
+            {
+                s.barDragged = true;
+                s.panelItem = -1;
+                closeSheet();
+            }
+            if (s.barDragged && f.phase != Phase::Cancel)
+            {
+                s.panel.moveBar(f.x - s.barGrabX, f.y - s.barGrabY);
+                layoutPanel();
+            }
             if (f.phase == Phase::Up || f.phase == Phase::Cancel)
             {
-                s.panelFingerDown = false;
+                s.panelFingerDown = s.barHeld = s.barDragged = false;
                 const int item = s.panel.hit(f.x, f.y);
                 if (f.phase == Phase::Up && item >= 0 && item == s.panelItem)
                 {

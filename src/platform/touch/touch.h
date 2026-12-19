@@ -84,11 +84,15 @@ namespace touch
 
     // Once per host frame after the events: the pad and the drags to the input router, top-row requests, haptics.
     void frame();
-    // Inside the Dear ImGui frame (platform::endUiFrame): the controls and, while editing, the editor's toolbar.
+    // Inside the Dear ImGui frame (platform::endUiFrame): the controls and, while editing, the editor's bar, tools and sheet.
     void draw();
     // [sa] The game layer's extra drawing for the editor (its leave hint with the device's button prompts), called last in
-    // draw() while editing so the toolbar does not cover it. Main thread.
+    // draw() while editing so the bar does not cover it. Main thread.
     void setEditorOverlay(void (*fn)());
+    // A clear place near the editor's bar for a w x h text (its top left corner). False: none now (a finger moves a control).
+    bool editorHintSpot(float w, float h, float &x, float &y);
+    // [sa] The menu language for the editor's words (ui/gametext.h trs; the platform library does not link it). Unset: English.
+    void setTranslator(std::string (*tr)(const std::string &));
 
     // Where the player's layout file (touch_controls.json) is kept; before the first frame. Unset: SA_DATA_DIR.
     void setDataDir(const std::string &dir);
@@ -149,8 +153,8 @@ namespace touch
     // A mode for this run only, not saved (tests): -1 clears it.
     void setModeOverride(int mode);
 
-    // The layout editor: a tap picks a control, a drag moves it or its group, two fingers resize it; its panel picks the
-    // context shown, the selection's size, every control's size and opacity, snapping, named layouts, reset, done.
+    // The layout editor: a tap picks a control, a drag moves it or its group, two fingers resize it; a slim bar at an edge, the
+    // picked control's tools beside it and a sheet for the rest (touch_editor.h).
     void setEditing(bool on);
     bool editing();
     // [sa] Opens the editor now (the top row's pencil, the settings menu's Edit layout); any state of the game.
@@ -208,7 +212,7 @@ namespace touch
     void setPpiOverride(float ppi);
     void setFoldOverride(int fold, float angle);
     // Tests: the editor's selection as its panel and fingers change it - "select" <CONTROL>, "whole" on|off, "size" <%>,
-    // "snap" on|off, "reset". False when not editing or unknown.
+    // "snap" on|off, "reset", "undo", "page" contexts|more|layouts|off. False when not editing or unknown.
     bool editorCommand(const std::string &verb, const std::string &arg);
 
     // [android] The launcher's settings (Controls page, Java SharedPreferences) at game start: applied when they changed

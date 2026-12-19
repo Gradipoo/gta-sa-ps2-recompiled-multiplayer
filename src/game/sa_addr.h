@@ -461,6 +461,11 @@ namespace gtasa::addr::worldrender // (one namespace for the block: `using names
     {
         using namespace world;
         constexpr uint32_t kFnMalloc = 0x0054D7E0u; // newlib malloc
+        // CPlaceable's matrix links (issue 49), read in InitMatrixArray and the two allocators: a free and a "may be taken back"
+        // list, each a head and a tail link (+0x44 previous, +0x48 next)
+        constexpr uint32_t kFnInitMatrixArray = 0x0025FE20u;
+        constexpr uint32_t kFnRemoveMatrix = 0x002601B0u; // CPlaceable::RemoveMatrix
+        constexpr uint32_t kMatrixFreeHead = 0x007019F0u;
         constexpr uint32_t kFnHeapInit = 0x0010CD50u; // CMemoryHeap::Init(heap, ptr, size, small)
         // return addresses of the entry info node's operator new (0x232E30) in its only two callers, CPhysical::Add (0x24BB00) and
         // RemoveAndAdd (0x24BEC0): guestfn's callers and the generated code (issue 49)
@@ -1082,8 +1087,9 @@ namespace gtasa::addr::net
     // 0 an ordinary radio, 3 the police's. "Next / previous station pressed?" (pad): called by the tuning alone.
     constexpr uint32_t kRadio = 0x00881940u, kRadioWanted = 0xA9u, kRadioSteps = 0x68u, kRadioAsked = 0x78u, kRadioLast = 0x70u;
     constexpr uint32_t kRadioCarOfs = 0x18B4u, kRadioKind = 0x17u, kFnRadioNext = 0x0024A3A0u, kFnRadioPrevious = 0x0024A3E0u;
-    // CTaskComplexEnterCarAsPassenger (type 0x2C0) and ..AsDriver (0x2C1), disassembly 0x42C640, 0x433890; the vehicle they go to
-    constexpr uint32_t kEnterAsPassengerVtbl = 0x0065FF90u, kEnterAsDriverVtbl = 0x0065FF10u, kEnterVehicle = 0xCu;
+    // CTaskComplexEnterCarAsPassenger (type 700, constructor 0x429DD0) and ..AsDriver (701, 0x429D20); the vehicle they go to (+0xC, stored by
+    // 0x425D60). 0x0065FF90 (type 704) and 0x0065FF10 (705) are the tasks for getting OUT of a car: here by mistake until 2026-12-19
+    constexpr uint32_t kEnterAsPassengerVtbl = 0x00660210u, kEnterAsDriverVtbl = 0x00660250u, kEnterVehicle = 0xCu;
 }
 // ==== [multiplayer] end =======================================================================================================
 

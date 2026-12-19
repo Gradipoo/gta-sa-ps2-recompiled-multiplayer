@@ -668,6 +668,19 @@ namespace touch
         m_editGroup = editTop() >= 0 ? -1 : m_schema->controls[control].group;
     }
 
+    bool Controller::editHeld() const
+    {
+        for (int i = 0; i < kMaxFingers; ++i)
+            if (m_fingerUsed[i] && m_hold[i] == HOLD_EDIT)
+                return true;
+        return false;
+    }
+
+    bool Controller::selectionChanged() const
+    {
+        return (m_editGroup >= 0 || m_editControl >= 0) && !const_cast<Controller *>(this)->selected().isDefault();
+    }
+
     float Controller::selectionSize() const
     {
         return m_editGroup < 0 && m_editControl < 0 ? 1.0f : const_cast<Controller *>(this)->selected().size;

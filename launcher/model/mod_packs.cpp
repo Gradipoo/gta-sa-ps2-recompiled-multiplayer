@@ -7,6 +7,7 @@
 #include "../../src/game/sa_mod_external.h"
 #include "../../src/game/sa_mod_install.h"
 #include "../../src/util/str.h"
+#include "../../src/util/update_check.h"
 #include "../../src/util/zip.h"
 
 #include <algorithm>
@@ -126,12 +127,42 @@ namespace launcher::modpacks
             return true;
         }
 
+        // "needs_launcher": "0.1.4" against the version this was built as (launcher/CMakeLists.txt)
+        bool newerThanMe(const std::string &needs)
+        {
+            const std::string mine = std::to_string(SA_VERSION_MAJOR) + "." + std::to_string(SA_VERSION_MINOR) + "." + std::to_string(SA_VERSION_PATCH);
+            const update::Version want = update::parseVersion(needs);
+            return want.ok && update::compareVersions(want, update::parseVersion(mine)) > 0;
+        }
+
         struct Loaded
         {
             std::vector<Recipe> recipes;
+            std::vector<Waiting> waiting;
             std::vector<std::string> problems;
+            long serial = kBundledSerial;
         };
-        const Loaded &loadedRecipes()
+        void readList(const Json &docs, Loaded &l)
+        {
+            for (size_t i = 0; i < docs.size(); ++i)
+            {
+                Recipe r;
+                std::string why;
+                // before the rules: a newer entry may well use something this build's rules do not know
+                const std::string needs = docs[i]["needs_launcher"].str(), name = docs[i]["name"].str();
+                if (!needs.empty() && newerThanMe(needs))
+                {
+                    if (textOk(name, 120))
+                        l.waiting.push_back({docs[i]["id"].str(), name, needs, docs[i]["kind"].str() == "mod"});
+                    continue;
+                }
+                if (readRecipe(docs[i], r, why))
+                    l.recipes.push_back(std::move(r));
+                else
+                    l.problems.push_back(docs[i]["id"].str() + ": " + why);
+            }
+        }
+        const Loaded &bundled()
         {
             static const Loaded all = [] {
                 Loaded l;
@@ -140,28 +171,60 @@ namespace launcher::modpacks
                     text += *p;
                 bool ok = false;
                 const Json docs = Json::parse(text, &ok);
-                if (!ok)
-                {
+                if (ok)
+                    readList(docs, l);
+                else
                     l.problems.push_back("the recipes cannot be read");
-                    return l;
-                }
-                for (size_t i = 0; i < docs.size(); ++i)
-                {
-                    Recipe r;
-                    std::string why;
-                    if (readRecipe(docs[i], r, why))
-                        l.recipes.push_back(std::move(r));
-                    else
-                        l.problems.push_back(docs[i]["id"].str() + ": " + why);
-                }
                 return l;
             }();
             return all;
+        }
+        Loaded &loadedRecipes()
+        {
+            static Loaded current = bundled();
+            return current;
         }
     }
 
     const std::vector<Recipe> &recipes() { return loadedRecipes().recipes; }
     const std::vector<std::string> &problems() { return loadedRecipes().problems; }
+    long serial() { return loadedRecipes().serial; }
+    const std::vector<Waiting> &newerEntries() { return loadedRecipes().waiting; }
+
+    bool useFetchedCatalogue(const std::string &text, std::string *why)
+    {
+        auto no = [&](const char *reason) {
+            if (why)
+                *why = reason;
+            return false;
+        };
+        bool ok = false;
+        const Json doc = Json::parse(text, &ok);
+        if (!ok || doc["format"].num() != 1 || doc["serial"].num() < 1)
+            return no("not a catalogue this version can read");
+        const long number = static_cast<long>(doc["serial"].num());
+        if (number <= loadedRecipes().serial)
+            return no("");
+        Loaded online;
+        online.serial = number;
+        readList(doc["recipes"], online);
+        if (online.recipes.empty() && online.waiting.empty())
+            return no("no entry this version can read");
+        // an entry written for a newer launcher: the one this build knows stays
+        for (const Recipe &mine : bundled().recipes)
+            for (size_t i = 0; i < doc["recipes"].size(); ++i)
+                if (doc["recipes"][i]["id"].str() == mine.id &&
+                    std::none_of(online.recipes.begin(), online.recipes.end(), [&](const Recipe &r) { return r.id == mine.id; }))
+                    online.recipes.push_back(mine);
+        auto &w = online.waiting;
+        w.erase(std::remove_if(w.begin(), w.end(), [&](const Waiting &e) {
+                    return std::any_of(online.recipes.begin(), online.recipes.end(), [&](const Recipe &r) { return r.id == e.id; });
+                }),
+                w.end());
+        loadedRecipes() = std::move(online);
+        return true;
+    }
+
     const Recipe *recipeById(const std::string &id)
     {
         for (const Recipe &r : recipes())

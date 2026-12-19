@@ -52,8 +52,7 @@ namespace screens
             Cleo,
             Conflicts,
             Inbox,
-            Packs, // Mod packs: recipes, the three steps, the progress (mod_packs.cpp)
-            Catalogue, // single mods, the same recipes and steps
+            Catalogue, // mods and mod packs to get: recipes, the three steps, the progress (mod_packs.cpp)
             Log,
             Profiles, // the phone's page of the profile bar (the desktop has it above the list)
         };
@@ -67,6 +66,7 @@ namespace screens
             int category = -1;            // -1 all, else a gtasa::modmgr::meta::Category (the chips under the search)
             std::string selected;         // a mod's folder name
             std::string confirmRemove;
+            std::string settingsOpen;     // the mod (folder name) whose Settings are open in its details
             std::string confirmInbox;     // an inbox file's Remove pressed once
             std::string readmeOpen;       // the mod (folder name) whose readme text is expanded in its details
             std::map<std::string, bool> baseline; // each mod's switch when the game last started (changes apply at the next start)
@@ -85,6 +85,8 @@ namespace screens
             bool touchDetail = false;     // a mod's details are open (a page of their own)
             int revealFrames = 0;         // frames left to keep the search field in view while the keyboard comes up
             bool filtersOpen = false;     // the filter panel under the search
+            bool addOpen = false;         // "Add mod": the two ways, under the button
+            bool moreOpen = false;        // the three dots: what is needed now and then
             std::string selectedPack;     // the desktop's card shows this pack (its key), not `selected`
             std::set<std::string> foldedFound; // packs closed by hand while a filter is in use (which opens every pack)
             std::string foldedFor;        // the filter foldedFound is for
@@ -190,15 +192,6 @@ namespace screens
             return catLabel(v[0]) + (v.size() > 1 ? " +" + std::to_string(v.size() - 1) : std::string());
         }
 
-        // every category of the mod, the primary first: the details' line
-        std::string catLong(const Json &m)
-        {
-            std::string t;
-            for (Cat c : catsOf(m))
-                t += (t.empty() ? "" : ", ") + catLabel(c);
-            return t;
-        }
-
         bool isCleo(const Json &m) { return m["wants_script"].boolean() || hasKind(m, "script"); }
 
         std::string kindsText(const Json &m)
@@ -238,26 +231,6 @@ namespace screens
             else if (hasKind(m, "data")) { c = theme::kDim; icon = theme::icon::kDocument; }
             rect(r, withAlpha(c, on ? 0.22f : 0.10f), px(10));
             drawIcon(kFontIcons, px(20), r.cx(), r.cy(), on ? c : theme::kFaint, icon);
-        }
-
-        void sidebarItem(Rect r, const std::string &name, char32_t icon, int count, bool selected, bool warn, std::function<void()> click)
-        {
-            const ui::Interaction in = ui::interact(ui::id(name), r);
-            if (selected)
-                rect(r, withAlpha(theme::kPink, 0.14f), px(10));
-            else if (in.hovered)
-                rect(r, theme::ink(0.05f), px(10));
-            drawIcon(kFontIcons, px(17), r.x + px(22), r.cy(), selected ? theme::kPink : theme::kDim, icon);
-            ui::label(selected ? kFontSemibold : kFontBody, px(theme::bodyText()), {r.x + px(44), r.y, r.w - px(90), r.h},
-                      selected ? theme::kText : theme::kDim, name);
-            if (count > 0)
-            {
-                const std::string t = std::to_string(count);
-                const float w = std::max(px(24), ui::pillWidth(t));
-                ui::pill({r.right() - w - px(10), r.cy() - px(10), w, px(20)}, t, warn ? theme::kAmber : theme::kFaint);
-            }
-            if (in.clicked)
-                click();
         }
 
         // a text box for the search: a click focuses it, typing fills it, Backspace removes (platform::input)
@@ -339,7 +312,7 @@ namespace screens
             return R"({"result":"ok","command":"list","root":"~/Library/Application Support/GTASARecomp/SA/mods","exists":true,
 "mods":[
 {"name":"Franklin","chip":"works","why":"some_replaced","why_n":2,"why_name":"FirstPerson","title":"Franklin skin","cats":["peds","other"],"enabled":true,"kinds":["model"],"files":6,"size":8421000,"author":"Rockstar fan","version":"2.1","description":"Replaces CJ with Franklin: the model, the textures and his hands for the first person view.","priority":50,"wants_script":false,"conflicts":["FirstPerson"],"conflict_files":2,"allowed":""},
-{"name":"FirstPerson","chip":"needs_access","why":"needs_access","why_n":1,"why_name":"fpv.cs","cats":["scripts","peds"],"title":"First person view","enabled":true,"kinds":["model","script"],"files":14,"size":1390000,"author":"Junior_Djjr","version":"1.6","description":"A first person camera with the car and on-foot views.","priority":50,"wants_script":true,"conflicts":["Franklin"],"conflict_files":2,"allowed":""},
+{"name":"FirstPerson","chip":"works","why":"all_used","why_n":0,"why_name":"","cats":["scripts","peds"],"title":"First person view","enabled":true,"kinds":["model","script"],"files":14,"size":1390000,"author":"Junior_Djjr","version":"1.6","description":"A first person camera with the car and on-foot views.","priority":50,"wants_script":true,"conflicts":["Franklin"],"conflict_files":2,"allowed":"allowed"},
 {"name":"HD Roads","chip":"works","why":"all_used","why_n":0,"why_name":"","cats":["maps"],"title":"HD road textures","enabled":true,"kinds":["model"],"files":3,"size":52000000,"author":"Paulo","version":"3.0","description":"Sharper roads in every city.","priority":40,"wants_script":false,"conflicts":[],"conflict_files":0,"allowed":""},
 {"name":"Handling Pack","chip":"not_tried","why":"first_start","why_n":0,"why_name":"","cats":["vehicles"],"title":"Realistic handling","pack":"Vehicle Pack","enabled":true,"kinds":["data"],"files":2,"size":24000,"author":"","version":"","description":"","priority":60,"wants_script":false,"conflicts":[],"conflict_files":0,"allowed":""},
 {"name":"CJ Dance","chip":"off","why":"off","why_n":0,"why_name":"","cats":["peds"],"title":"CJ dance","enabled":false,"kinds":["animation"],"files":1,"size":310000,"author":"Kai","version":"1.0","description":"New idle animations.","priority":50,"wants_script":false,"conflicts":[],"conflict_files":0,"allowed":""},
@@ -425,6 +398,20 @@ namespace screens
             default: return theme::kDim;
             }
         }
+        // the mark a status shows as: a tick, an exclamation mark, a cross, a question mark (not known); nothing for a mod that is off
+        char32_t markOf(gtasa::modstatus::Chip c)
+        {
+            using gtasa::modstatus::Chip;
+            switch (c)
+            {
+            case Chip::Works: return theme::icon::kCheck;
+            case Chip::Partly:
+            case Chip::NeedsAccess: return theme::icon::kWarning;
+            case Chip::NotSupported: return theme::icon::kCancel;
+            case Chip::Off: return 0;
+            default: return theme::icon::kHelp;
+            }
+        }
         std::string chipReason(const Json &m)
         {
             if (!catalogueBadge(m).empty())
@@ -443,12 +430,6 @@ namespace screens
         std::vector<Badge> badgeList(const Json &m)
         {
             std::vector<Badge> bs;
-            auto add = [&bs](const char *t, Color c) { // t: TR_NOOP, translated here
-                bs.push_back({tr(t), c, ui::pillWidth(tr(t)) + px(4)});
-            };
-            bs.push_back({modChipText(m), chipColor(m), ui::pillWidth(modChipText(m)) + px(4)});
-            if (m["conflicts"].size())
-                add(TR_NOOP("CONFLICT"), theme::kDim); // load order decides: not a fault
             if (const std::string c = modprof::categoryChip(m["name"].str()); !c.empty())
                 bs.push_back({c, theme::kFaint, ui::pillWidth(c) + px(4)}); // the player's category (or the index's)
             return bs;
@@ -487,16 +468,6 @@ namespace screens
             if (!m["description"].str().empty())
             {
                 y += ui::paragraph(kFontBody, px(theme::smallText()), {in.x, y, in.w, 0}, theme::kDim, m["description"].str()) + px(4);
-                // where the text came from: the installer wrote it from the readme or from what the mod changes, or the player did
-                std::string from;
-                if (about.descEdited)
-                    from = tr("Edited by you");
-                else if (about.source.rfind("readme ", 0) == 0)
-                    from = trf("From the readme: {0}", {about.source.substr(7)});
-                else if (about.source == "summary")
-                    from = tr("Written from what the mod changes");
-                if (!from.empty())
-                    y += ui::paragraph(kFontBody, px(12), {in.x, y, in.w, 0}, theme::kFaint, from);
                 y += px(8);
             }
             if (!about.readme.empty())
@@ -515,72 +486,65 @@ namespace screens
                     y += px(6);
                 }
             }
-            Rect cursor{in.x, y, in.w, 0};
-            pair(cursor, y, tr("Status"), modChipText(m), chipColor(m));
-            y += ui::paragraph(kFontBody, px(theme::smallText()), {in.x, y, in.w, 0}, theme::kDim, chipReason(m), 1.35f) + px(8);
-            pair(cursor, y, tr("Category"), catLong(m));
-            pair(cursor, y, tr("Contents"), kindsText(m));
-            pair(cursor, y, tr("Files"), trn("{0} file", "{0} files", long(m["files"].num())) + ", " + core::sizeText(m["size"].num()));
-            pair(cursor, y, tr("Folder"), m["name"].str());
-            y = modprof::detailRows(app, cursor, y, m["name"].str(), true); // the edit sheet on a phone too (touchPage draws it)
-            if (m["wants_script"].boolean())
+            // what is wrong with it, in one line beside its mark (nothing when it works or is off)
+            if (const char32_t mark = markOf(chipOf(m)); mark && chipOf(m) != gtasa::modstatus::Chip::Works)
             {
-                const bool allowed = !m["allowed"].str().empty(), needed = chipOf(m) == gtasa::modstatus::Chip::NeedsAccess;
-                pair(cursor, y, tr("Script access"), allowed ? tr("Allowed") : needed ? tr("Needed") : tr("Not needed so far"), allowed ? theme::kTeal : needed ? theme::kAmber : theme::kDim);
-                // [launcher] the same [allow] line the game's mod manager writes (A on the mod), without starting the game
-                const std::string al = allowed ? tr("Revoke script access") : tr("Allow script access");
-                if (ui::button(al, {in.x, y + px(2), in.w, px(theme::tap(34))}, allowed ? ButtonStyle::Ghost : ButtonStyle::Secondary, 0, !app.busy()))
-                    app.startModsCommand({allowed ? "revoke" : "allow", m["name"].str()},
-                                         allowed ? trf("Revoking script access for {0}", {titleOf(m)}) : trf("Allowing script access for {0}", {titleOf(m)}));
-                ui::tooltip(ui::id(al), {in.x, y + px(2), in.w, px(34)}, tr("The same as pressing A on the mod in the game's mod manager. Applies at the next start."));
-                y += px(theme::tap(34) + 8);
+                drawIcon(kFontIcons, px(14), in.x + px(7), y + px(9), chipColor(m), mark);
+                const std::string why = chipReason(m);
+                y += std::max(px(20), why.empty() ? 0.0f : ui::paragraph(kFontBody, px(theme::smallText()), {in.x + px(22), y, in.w - px(22), 0}, theme::kDim, why, 1.35f)) + px(10);
             }
-            y = modkeys::keysSection(app, {in.x, y, in.w, 0}, y + px(4), m["name"].str()) + px(6); // [launcher] the keys the player changed for this mod (mod_keys.cpp)
-            y += px(6);
-            // conflicts
-            ui::label(kFontSemibold, px(theme::smallText()), {in.x, y, in.w, px(20)}, theme::kText, tr("Conflicts"));
-            y += px(24);
-            if (!m["conflicts"].size())
-            {
-                y += std::max(px(20), ui::paragraph(kFontBody, px(theme::smallText()), {in.x, y, in.w, 0}, theme::kFaint,
-                                                    tr("Replaces nothing another mod replaces"), 1.3f)) + px(4);
-            }
+            // the mods that replace the same files
             for (size_t i = 0; i < m["conflicts"].size(); ++i)
             {
                 const Json *o = find(list, m["conflicts"][i].str());
-                if (!o)
+                if (!o || !(*o)["enabled"].boolean() || !m["enabled"].boolean())
                     continue;
-                const bool win = wins(m, *o);
-                const float h = ui::paragraph(kFontBody, px(theme::smallText()), {in.x, y + px(1), in.w - px(70), 0}, theme::kText, mentionOf(*o), 1.35f);
-                ui::pill({in.right() - px(64), y, px(64), px(18)}, win ? tr("WINS") : tr("LOSES"), win ? theme::kTeal : theme::kDim);
-                y += std::max(px(22), h + px(4));
+                y += ui::paragraph(kFontBody, px(theme::smallText()), {in.x, y, in.w, 0}, theme::kDim,
+                                   trf(wins(m, *o) ? "Wins over {0}" : "Loses to {0}", {mentionOf(*o)}), 1.35f) + px(4);
             }
-            if (m["conflicts"].size())
-            {
-                y += ui::paragraph(kFontBody, px(12), {in.x, y, in.w, 0}, theme::kFaint,
-                                   trn("Both have {0} of the same file names. Higher priority wins.",
-                                       "Both have {0} of the same file names. Higher priority wins.",
-                                       long(m["conflict_files"].num())));
-                y += px(6);
-            }
-            y += px(6);
-            // load order
-            ui::label(kFontSemibold, px(theme::smallText()), {in.x, y, in.w, px(20)}, theme::kText, tr("Load order"));
-            y += px(24);
-            ui::label(kFontBody, px(theme::smallText()), {in.x, y, in.w, px(22)}, theme::kDim,
-                      position > 0 ? trf("Priority {0}  \xC2\xB7  position {1} of {2}", {std::to_string(int(m["priority"].num(50))), std::to_string(position), std::to_string(total)})
-                                   : trf("Priority {0}", {std::to_string(int(m["priority"].num(50)))}));
-            y += px(30);
             const std::string name = m["name"].str();
-            const float bw = (in.w - px(8)) / 2;
-            const std::string earlier = tr("Earlier"), later = tr("Later"); // the tooltips find their button by the same text
-            if (ui::button(earlier, {in.x, y, bw, px(theme::tap(34))}, ButtonStyle::Secondary, 0, !app.busy()))
-                app.startModsCommand({"earlier", name}, trf("Moving {0}", {titleOf(m)}));
-            ui::tooltip(ui::id(earlier), {in.x, y, bw, px(34)}, tr("Loads sooner: the mods after it win over it"));
-            if (ui::button(later, {in.x + bw + px(8), y, bw, px(theme::tap(34))}, ButtonStyle::Secondary, 0, !app.busy()))
-                app.startModsCommand({"later", name}, trf("Moving {0}", {titleOf(m)}));
-            ui::tooltip(ui::id(later), {in.x + bw + px(8), y, bw, px(34)}, tr("Loads later: it wins over the mods before it"));
-            y += px(theme::tap(34) + 14);
+            const bool setting = g_page.settingsOpen == name;
+            ui::pushId("#mod-settings"); // the top bar has a Settings button too
+            if (ui::button(tr("Settings"), {in.x, y + px(4), in.w, px(theme::tap(36))}, ButtonStyle::Secondary, theme::icon::kSettings))
+                g_page.settingsOpen = setting ? std::string() : name;
+            ui::popId();
+            y += px(theme::tap(36) + 14);
+            if (setting)
+            {
+                const std::string at = m["path"].str();
+                y = modkeys::keysSection(app, {in.x, y, in.w, 0}, y, name, std::filesystem::path(std::u8string(at.begin(), at.end()))); // [launcher] mod_keys.cpp
+                if (m["wants_script"].boolean())
+                {
+                    const bool allowed = !m["allowed"].str().empty();
+                    // [launcher] the same [allow] line the game's mod manager writes (A on the mod), without starting the game
+                    const std::string al = allowed ? tr("Revoke script access") : tr("Allow script access");
+                    if (ui::button(al, {in.x, y, in.w, px(theme::tap(34))}, allowed ? ButtonStyle::Ghost : ButtonStyle::Secondary, 0, !app.busy()))
+                        app.startModsCommand({allowed ? "revoke" : "allow", name},
+                                             allowed ? trf("Revoking script access for {0}", {titleOf(m)}) : trf("Allowing script access for {0}", {titleOf(m)}));
+                    ui::tooltip(ui::id(al), {in.x, y, in.w, px(34)}, tr("The same as pressing A on the mod in the game's mod manager. Applies at the next start."));
+                    y += px(theme::tap(34) + 8);
+                }
+                Rect cursor{in.x, y, in.w, 0};
+                pair(cursor, y, tr("Folder"), name);
+                pair(cursor, y, tr("Files"), trn("{0} file", "{0} files", long(m["files"].num())) + ", " + core::sizeText(m["size"].num()));
+                y = modprof::detailRows(app, cursor, y, name, true); // the edit sheet on a phone too (touchPage draws it)
+                // load order: matters only between mods that share files
+                ui::label(kFontSemibold, px(theme::smallText()), {in.x, y, in.w, px(20)}, theme::kText, tr("Load order"));
+                y += px(24);
+                ui::label(kFontBody, px(theme::smallText()), {in.x, y, in.w, px(22)}, theme::kDim,
+                          position > 0 ? trf("Priority {0}  \xC2\xB7  position {1} of {2}", {std::to_string(int(m["priority"].num(50))), std::to_string(position), std::to_string(total)})
+                                       : trf("Priority {0}", {std::to_string(int(m["priority"].num(50)))}));
+                y += px(30);
+                const float bw = (in.w - px(8)) / 2;
+                const std::string earlier = tr("Earlier"), later = tr("Later"); // the tooltips find their button by the same text
+                if (ui::button(earlier, {in.x, y, bw, px(theme::tap(34))}, ButtonStyle::Secondary, 0, !app.busy()))
+                    app.startModsCommand({"earlier", name}, trf("Moving {0}", {titleOf(m)}));
+                ui::tooltip(ui::id(earlier), {in.x, y, bw, px(34)}, tr("Loads sooner: the mods after it win over it"));
+                if (ui::button(later, {in.x + bw + px(8), y, bw, px(theme::tap(34))}, ButtonStyle::Secondary, 0, !app.busy()))
+                    app.startModsCommand({"later", name}, trf("Moving {0}", {titleOf(m)}));
+                ui::tooltip(ui::id(later), {in.x + bw + px(8), y, bw, px(34)}, tr("Loads later: it wins over the mods before it"));
+                y += px(theme::tap(34) + 14);
+            }
             // remove
             const bool confirm = g_page.confirmRemove == name;
             const std::string rl = confirm ? tr("Really remove it?") : tr("Remove");
@@ -824,12 +788,12 @@ namespace screens
         }
     }
 
-    bool modsShowsPacks() { return g_page.section == Section::Packs || g_page.section == Section::Catalogue; }
+    bool modsShowsPacks() { return g_page.section == Section::Catalogue; }
 
     void showModsSection(const std::string &which)
     {
         g_page.section = which == "cleo" ? Section::Cleo : which == "conflicts" ? Section::Conflicts
-                         : which == "inbox" ? Section::Inbox : which == "packs" ? Section::Packs : which == "catalogue" ? Section::Catalogue : which == "log" ? Section::Log : Section::All;
+                         : which == "inbox" ? Section::Inbox : which == "packs" || which == "catalogue" ? Section::Catalogue : which == "log" ? Section::Log : Section::All;
         if (which == "packs")
             modpacks::cannedState(sa_env::strOr("SA_LAUNCHER_PACKS_DEMO")); // pictures: a canned state of the page ("" nothing)
         if (which == "selected")
@@ -1078,14 +1042,16 @@ namespace screens
             std::string text;
             Color c = 0;
             char32_t icon = 0;
+            Color ink = 0; // the words' colour when it is not the mark's
         };
 
         Status statusOf(const Json &list, const Json &m)
         {
             const bool on = m["enabled"].boolean();
             const Color c = chipColor(m);
+            const char32_t mark = markOf(chipOf(m));
             if (on && (c == theme::kRed || c == theme::kAmber))
-                return {modChipText(m), c, theme::icon::kWarning};
+                return {std::string(), c, mark};
             const auto it = g_page.baseline.find(m["name"].str());
             if (g_page.baselineSet && (it == g_page.baseline.end() ? on : it->second != on))
                 return {tr("Applies at the next start"), theme::kAmber, theme::icon::kClock};
@@ -1108,7 +1074,7 @@ namespace screens
             }
             const std::string order = losses > 1 ? trf("Loses to {0} mods", {std::to_string(losses)}) : winner ? trf("Loses to {0}", {mentionOf(*winner)})
                                       : beaten ? trf("Wins over {0}", {mentionOf(*beaten)}) : std::string();
-            return {modChipText(m) + (order.empty() ? "" : "  \xC2\xB7  " + order), c, c == theme::kTeal ? theme::icon::kCheck : theme::icon::kInfo};
+            return {order, c, mark, theme::kFaint};
         }
 
         // the row's second line: the status (icon and words in its colour), then the category in grey when there is room
@@ -1128,7 +1094,13 @@ namespace screens
             if (!st.text.empty() && measure(kFontSemibold, size, st.text) > r.w - px(19))
             {
                 drawIcon(kFontIcons, px(14), x + px(7), r.y + px(10), st.c, st.icon);
-                ui::paragraph(kFontSemibold, size, {x + px(19), r.y + px(2), r.w - px(19), 0}, st.c, st.text, 1.25f);
+                ui::paragraph(kFontSemibold, size, {x + px(19), r.y + px(2), r.w - px(19), 0}, st.ink ? st.ink : st.c, st.text, 1.25f);
+                return;
+            }
+            if (st.icon && st.text.empty())
+            {
+                drawIcon(kFontIcons, px(14), x + px(7), r.cy(), st.c, st.icon);
+                ui::label(kFontBody, size, {x + px(22), r.y, r.right() - x - px(22), r.h}, theme::kFaint, rest);
                 return;
             }
             if (!st.text.empty())
@@ -1136,7 +1108,7 @@ namespace screens
                 drawIcon(kFontIcons, px(14), x + px(7), r.cy(), st.c, st.icon);
                 x += px(19);
                 const float tw = std::min(measure(kFontSemibold, size, st.text), r.right() - x);
-                ui::label(kFontSemibold, size, {x, r.y, tw + px(1), r.h}, st.c, st.text);
+                ui::label(kFontSemibold, size, {x, r.y, tw + px(1), r.h}, st.ink ? st.ink : st.c, st.text);
                 x += tw;
                 if (rest.empty() || r.right() - x < px(60))
                     return;
@@ -1228,6 +1200,7 @@ namespace screens
         {
             std::string text;
             Color c;
+            char32_t icon = 0;
         };
         // The pack's chip: green while every part that is on works, amber when one is left out (its own row says which and why), red only
         // when nothing in the pack works.
@@ -1246,7 +1219,7 @@ namespace screens
             }
             const Chip c = !first ? Chip::Off : red == p.on ? Chip::NotSupported : look ? Chip::Partly : unknown ? Chip::NotTried : works ? Chip::Works : chipOf(*first);
             const Color colour = c == Chip::NotSupported ? theme::kRed : c == Chip::Partly ? theme::kAmber : c == Chip::Works ? theme::kTeal : theme::kDim;
-            return {tr(gtasa::modstatus::chipText(c)), colour};
+            return {tr(gtasa::modstatus::chipText(c)), colour, markOf(c)};
         }
         // What a phone's pack row says beside the count: how many parts need a look, or a switch that waits for the next start.
         Status packNote(const Json &list, const Pack &p)
@@ -1403,9 +1376,9 @@ namespace screens
                 g_page.confirmRemove.clear();
             }
             bool value = on;
-            if (ui::toggle("#on", {item.x + px(10), item.y + px(10), px(44), px(28)}, value, !app.busy()))
+            if (ui::toggle("#on", {item.x + px(10), item.cy() - px(14), px(44), px(28)}, value, !app.busy()))
                 app.startModsCommand({value ? "enable" : "disable", name}, value ? trf("Turning on {0}", {title}) : trf("Turning off {0}", {title}));
-            tile({item.x + px(62), item.y + px(7), px(34), px(34)}, m, on);
+            tile({item.x + px(62), item.cy() - px(17), px(34), px(34)}, m, on);
             const float tx = item.x + textLeft;
             float ty = item.y + px(7);
             ty += ui::paragraph(kFontSemibold, px(theme::bodyText()), {tx, ty, textW, 0}, on ? theme::kText : theme::kDim, title, 1.25f);
@@ -1415,7 +1388,10 @@ namespace screens
             if (!m["version"].str().empty())
                 sub += "v" + m["version"].str() + "  \xC2\xB7  ";
             sub += (m["files"].num() > 0 ? catShort(m) : kindsText(m)) + "  \xC2\xB7  " + core::sizeText(m["size"].num());
-            ui::label(kFontBody, px(theme::smallText()), {tx, ty, textW, px(17)}, theme::kFaint, sub);
+            const char32_t mark = markOf(chipOf(m));
+            if (mark)
+                drawIcon(kFontIcons, px(14), tx + px(7), ty + px(8.5f), chipColor(m), mark);
+            ui::label(kFontBody, px(theme::smallText()), {tx + (mark ? px(22) : 0), ty, textW - (mark ? px(22) : 0), px(17)}, theme::kFaint, sub);
             ty += px(17);
             std::vector<Rect> at;
             flowRects(widths, tx, ty + px(4), textW, px(18), &at);
@@ -1433,9 +1409,9 @@ namespace screens
             const float textLeft = px(106), textW = view.w - textLeft - px(12);
             const float titleH = ui::paragraphHeight(kFontSemibold, px(theme::bodyText()), textW, p.name, 1.25f);
             const std::string sub = packSummary(p, matching);
-            const float subH = ui::paragraphHeight(kFontBody, px(theme::smallText()), textW, sub, 1.3f);
+            const float subH = ui::paragraphHeight(kFontBody, px(theme::smallText()), textW - px(22), sub, 1.3f);
             const PackChip chip = chipOfPack(p);
-            const Rect item{view.x, y, view.w, px(7) + titleH + subH + px(4) + px(18) + px(8)};
+            const Rect item{view.x, y, view.w, px(7) + titleH + subH + px(8)};
             const bool selected = g_page.selectedPack == p.key;
             const ui::Interaction in = ui::interact(ui::id("#pack"), item);
             rect(item, selected ? withAlpha(theme::kPink, 0.12f) : theme::ink(in.hovered ? 0.08f : 0.05f), px(10));
@@ -1447,15 +1423,16 @@ namespace screens
                 g_page.selectedPack = p.key;
                 g_page.confirmRemove.clear();
             }
-            wholePackSwitch(app, p, {item.x + px(10), item.y + px(10), px(44), px(28)});
-            const Rect box{item.x + px(62), item.y + px(7), px(34), px(34)};
+            wholePackSwitch(app, p, {item.x + px(10), item.cy() - px(14), px(44), px(28)});
+            const Rect box{item.x + px(62), item.cy() - px(17), px(34), px(34)};
             rect(box, theme::ink(0.06f), px(10));
             drawIcon(kFontIcons, px(16), box.cx(), box.cy(), theme::kText, open ? theme::icon::kChevronDown : theme::icon::kChevronRight);
             const float tx = item.x + textLeft;
             float ty = item.y + px(7);
             ty += ui::paragraph(kFontSemibold, px(theme::bodyText()), {tx, ty, textW, 0}, p.on ? theme::kText : theme::kDim, p.name, 1.25f);
-            ty += ui::paragraph(kFontBody, px(theme::smallText()), {tx, ty, textW, 0}, theme::kFaint, sub, 1.3f) + px(4);
-            ui::pill({tx, ty, std::min(ui::pillWidth(chip.text) + px(4), textW), px(18)}, chip.text, chip.c);
+            if (chip.icon)
+                drawIcon(kFontIcons, px(14), tx + px(7), ty + px(9), chip.c, chip.icon);
+            ui::paragraph(kFontBody, px(theme::smallText()), {tx + px(22), ty, textW - px(22), 0}, theme::kFaint, sub, 1.3f);
             return item.h;
         }
 
@@ -1669,62 +1646,6 @@ namespace screens
             return y + px(10);
         }
 
-        // The one thing most people come for: a file from the phone; an unpacked folder is the small button beside it. The y under it.
-        float installRow(App &app, float x0, float w, float y)
-        {
-            const bool idle = !app.busy() || demo();
-            const float bh = px(theme::minTap()), gap = px(8);
-            if (ui::button(tr("Install files..."), {x0, y, w - bh - gap, bh}, ButtonStyle::Primary, theme::icon::kOpenFile, idle))
-                chooseModFile();
-            const Rect f{x0 + w - bh, y, bh, bh};
-            outline(f, theme::ink(0.12f), ui::hairline(), px(10));
-            if (ui::iconButton("#mods-folder", theme::icon::kFolder, f, tr("Install a folder..."), idle, px(18)))
-                chooseModFolder();
-            return y + bh + px(10);
-        }
-
-        // Under the list, out of the way: what is needed now and then. The y under it.
-        float listFooter(App &app, float x0, float w, float y, int on, int total)
-        {
-            const bool idle = !app.busy() || demo();
-            const float bh = px(theme::minTap());
-            struct Item
-            {
-                std::string name;
-                char32_t icon;
-                bool enabled;
-            };
-            const Item items[] = {{tr("Enable all"), theme::icon::kCheck, idle && on < total},
-                                  {tr("Disable all"), theme::icon::kCancel, idle && on > 0},
-                                  {tr("Boot log"), theme::icon::kDocument, true},
-                                  {tr("Mods guide"), theme::icon::kHelp, true}};
-            y += px(10);
-            rect({x0, y, w, ui::hairline()}, theme::ink(0.08f));
-            y += px(6);
-            float x = x0;
-            int picked = -1;
-            ui::pushId("#mods-footer");
-            for (int i = 0; i < 4; ++i)
-            {
-                const float bw = ui::buttonWidth(items[i].name, items[i].icon);
-                if (x > x0 && x + bw > x0 + w)
-                    x = x0, y += bh;
-                if (ui::button(items[i].name, {x, y, bw, bh}, ButtonStyle::Ghost, items[i].icon, items[i].enabled))
-                    picked = i;
-                x += bw;
-            }
-            ui::popId();
-            if (picked == 0)
-                app.startModsCommand({"enable-all"}, tr("Turning every mod on"));
-            else if (picked == 1)
-                app.startModsCommand({"disable-all"}, tr("Turning every mod off"));
-            else if (picked == 2)
-                g_page.section = Section::Log, g_page.logsRead = false;
-            else if (picked == 3)
-                openHelp("MODS_GUIDE.md");
-            return y + bh;
-        }
-
         // the top of a page under the list (the inbox, the boot logs, the profiles): back to the list, the page's title
         float subHeader(float x0, float w, float y, const std::string &title)
         {
@@ -1732,19 +1653,6 @@ namespace screens
                 g_page.section = Section::All;
             ui::label(kFontSemibold, px(theme::kHeading), {x0 + px(46), y, w - px(46), px(theme::minTap() - 4)}, theme::kText, title);
             return y + px(theme::minTap() + 10);
-        }
-
-        // The touch page's title line is a switch: the player's mods, the mod packs to get, the profiles. The y under it.
-        float touchTabs(float x0, float w, float y)
-        {
-            const Section sections[] = {Section::All, Section::Catalogue, Section::Packs, Section::Profiles};
-            int at = g_page.section == Section::Catalogue ? 1 : g_page.section == Section::Packs ? 2 : g_page.section == Section::Profiles ? 3 : 0;
-            if (ui::segmented("#mods-tabs", {x0, y - px(4), w, px(theme::minTap())}, {tr("Mods"), tr("Catalogue"), tr("Mod packs"), tr("Profile")}, at))
-            {
-                g_page.section = sections[at];
-                g_page.filtersOpen = false;
-            }
-            return y + px(theme::minTap() + 4);
         }
 
         // The tinted box of a message with buttons under it (the two below): draws it, says where the buttons go; its height.
@@ -1846,6 +1754,157 @@ namespace screens
             }
         }
 
+        // "My mods | Catalogue" (a phone: and "Profile"), "Add mod" and the three dots: one row when there is room, else two.
+        // Under it whichever of the two panels is open. The y under it all.
+        float topBar(App &app, float x0, float w, float y, int on, int total)
+        {
+            Page &pg = g_page;
+            const bool idle = !app.busy() || demo();
+            const bool phone = theme::touchFirst || launcher::caps().touchFirst;
+            const float bh = px(theme::minTap()), gap = px(8);
+            std::vector<std::string> tabs = {total > 0 ? tr("My mods") + " " + std::to_string(total) : tr("My mods"), tr("Catalogue")};
+            if (phone || layout.window.w < px(660))
+                tabs.push_back(tr("Profile"));
+            const std::string add = tr("Add mod");
+            const float addW = ui::buttonWidth(add, theme::icon::kOpenFile) + px(8), tabsW = px(130) * float(tabs.size());
+            const bool oneRow = w >= tabsW + gap * 3 + addW + bh;
+            int at = pg.section == Section::Catalogue ? 1 : pg.section == Section::Profiles ? 2 : 0;
+            if (ui::segmented("#mods-tabs", {x0, y, oneRow ? tabsW : w, bh}, tabs, at))
+            {
+                pg.section = at == 1 ? Section::Catalogue : at == 2 ? Section::Profiles : Section::All;
+                pg.filtersOpen = pg.addOpen = pg.moreOpen = false;
+            }
+            if (!oneRow)
+                y += bh + gap;
+            const Rect more{x0 + w - bh, y, bh, bh};
+            const Rect addR = oneRow ? Rect{more.x - gap - addW, y, addW, bh} : Rect{x0, y, w - bh - gap, bh};
+            if (ui::button(add, addR, ButtonStyle::Primary, theme::icon::kOpenFile, idle))
+                pg.addOpen = !pg.addOpen, pg.moreOpen = false;
+            outline(more, theme::ink(0.12f), ui::hairline(), px(10));
+            if (ui::iconButton("#mods-more", theme::icon::kMore, more, tr("More"), true, px(18)))
+                pg.moreOpen = !pg.moreOpen, pg.addOpen = false;
+            y += bh + gap;
+            if (!pg.addOpen && !pg.moreOpen)
+                return y;
+
+            struct Item
+            {
+                std::string name;
+                char32_t icon;
+                bool enabled;
+                int what;
+            };
+            std::vector<Item> items;
+            if (pg.addOpen)
+                items = {{tr("Install files..."), theme::icon::kOpenFile, idle, 0}, {tr("Install a folder..."), theme::icon::kFolder, idle, 1}};
+            else
+            {
+                items = {{tr("Enable all"), theme::icon::kCheck, idle && on < total, 2},
+                         {tr("Disable all"), theme::icon::kCancel, idle && on > 0, 3},
+                         {tr("Refresh"), theme::icon::kRefresh, idle, 4},
+                         {tr("Boot log"), theme::icon::kDocument, true, 5},
+                         {tr("Mods guide"), theme::icon::kHelp, true, 6}};
+                if (launcher::caps().hasFileManager)
+                {
+                    items.push_back({tr("Mods folder"), theme::icon::kFolder, true, 7});
+                    items.push_back({tr("Inbox folder"), theme::icon::kDownload, true, 8});
+                }
+            }
+            float x = x0;
+            int picked = -1;
+            ui::pushId("#mods-menu");
+            for (const Item &it : items)
+            {
+                const float bw = ui::buttonWidth(it.name, it.icon);
+                if (x > x0 && x + bw > x0 + w)
+                    x = x0, y += bh + gap;
+                if (ui::button(it.name, {x, y, bw, bh}, ButtonStyle::Secondary, it.icon, it.enabled))
+                    picked = it.what;
+                x += bw + gap;
+            }
+            ui::popId();
+            y += bh + gap;
+            if (pg.moreOpen) // what to expect from PC mods
+                y += ui::paragraph(kFontBody, px(theme::smallText()), {x0, y, w, 0}, theme::kFaint,
+                                   tr("Experimental. PC plugins (.asi, .dll) don't run."), 1.3f) + gap;
+            if (picked >= 0)
+                pg.addOpen = pg.moreOpen = false;
+            if (picked == 0)
+                chooseModFile();
+            else if (picked == 1)
+                chooseModFolder();
+            else if (picked == 2)
+                app.startModsCommand({"enable-all"}, tr("Turning every mod on"));
+            else if (picked == 3)
+                app.startModsCommand({"disable-all"}, tr("Turning every mod off"));
+            else if (picked == 4)
+            {
+                shell.modsAsked = false; // the list again, from the folders
+                launcher::modcat::forget();
+                pg.logsRead = false;
+            }
+            else if (picked == 5)
+                pg.section = Section::Log, pg.logsRead = false;
+            else if (picked == 6)
+                openHelp("MODS_GUIDE.md");
+            else if (picked == 7)
+                openFolderCreated(app.modsFolder());
+            else if (picked == 8)
+                openFolderCreated(app.modsFolder() / "_install");
+            return y;
+        }
+
+        // zips waiting: one line and its button (the inbox page has the list). The y under it.
+        float waitingBar(App &app, float x0, float w, float y)
+        {
+            const int waiting = int(app.mods["inbox"].size());
+            int notInstalled = 0;
+            for (size_t i = 0; i < app.mods["inbox"].size(); ++i)
+                notInstalled += !app.mods["inbox"][i]["error"].str().empty();
+            if (!waiting && !notInstalled)
+                return y;
+            const Rect bar{x0, y, w, px(56)};
+            const Color tone = notInstalled ? theme::kAmber : theme::kTeal;
+            rect(bar, withAlpha(tone, 0.08f), px(12));
+            if (ui::interact(ui::id("#inbox-bar"), bar, false).clicked)
+                g_page.section = Section::Inbox; // the files waiting, one by one
+            drawIcon(kFontIcons, px(17), bar.x + px(22), bar.cy(), tone, notInstalled ? theme::icon::kWarning : theme::icon::kDownload);
+            const std::string label = notInstalled ? tr("Show") : tr("Install all");
+            const float bw = ui::buttonWidth(label) + px(8);
+            ui::label(kFontBody, px(theme::smallText()), {bar.x + px(42), bar.y, bar.w - px(42) - bw - px(12), bar.h}, theme::kText,
+                      notInstalled ? trf("{0} not installed", {std::to_string(notInstalled)}) : trf("{0} waiting in the inbox", {std::to_string(waiting)}));
+            if (ui::button(label, {bar.right() - bw - px(4), bar.y + px(4), bw, px(48)}, ButtonStyle::Secondary, 0, !app.busy() || demo()))
+            {
+                if (notInstalled)
+                    g_page.section = Section::Inbox;
+                else
+                    app.startModsCommand({"install-inbox"}, tr("Installing the inbox"));
+            }
+            return y + bar.h + px(10);
+        }
+
+        // the search and the filter button on one row, then the open panel or the filters in use. The y under it.
+        float searchRow(const Json &list, float x0, float w, float y, int cleo, int conflicts, Rect &field)
+        {
+            Page &pg = g_page;
+            field = {x0, y, w - px(theme::minTap() + 8), px(theme::minTap())};
+            searchBox(field, pg.search, pg.searchFocus);
+            filterButton({x0 + w - px(theme::minTap()), y, px(theme::minTap()), px(theme::minTap())});
+            y += px(theme::minTap() + 10);
+            if (pg.filtersOpen)
+                return filterPanel(list, x0, w, y, cleo, conflicts);
+            if (activeFilters() > 0)
+            { // the filters in use, in words, and one tap to clear them
+                const std::string clear = tr("Clear");
+                const float cw = ui::buttonWidth(clear, theme::icon::kCancel);
+                ui::label(kFontSemibold, px(theme::smallText()), {x0 + px(4), y, w - cw - px(12), px(theme::minTap())}, theme::kPink, filterSummary());
+                if (ui::button(clear, {x0 + w - cw, y, cw, px(theme::minTap())}, ButtonStyle::Ghost, theme::icon::kCancel))
+                    clearFilters();
+                y += px(theme::minTap() + 6);
+            }
+            return y;
+        }
+
         void touchPage(App &app, Rect r)
         {
             Page &pg = g_page;
@@ -1921,12 +1980,12 @@ namespace screens
             }
 
             // Mod packs: a page of its own with its own scroll (the title row here, the cards under it)
-            if (pg.section == Section::Packs || pg.section == Section::Catalogue)
+            if (pg.section == Section::Catalogue)
             {
                 float y = r.y + px(10);
-                y = touchTabs(x0, w, y) + px(6);
+                y = topBar(app, x0, w, y, on, total);
                 y += askBigBar(app, x0, y, w);
-                modpacks::draw(app, {x0 - px(4), y, w + px(8), r.bottom() - y}, pg.section == Section::Catalogue);
+                modpacks::draw(app, {x0, y, w, r.bottom() - y}); // the same edges as the top bar
                 return;
             }
 
@@ -1941,7 +2000,7 @@ namespace screens
             if (!listy)
             {
                 if (pg.section == Section::Profiles)
-                    y = touchTabs(x0, w, y) + px(6);
+                    y = topBar(app, x0, w, y, on, total);
                 else
                     y = subHeader(x0, w, y, pg.section == Section::Inbox ? tr("Inbox") : tr("Boot log"));
                 if (pg.section == Section::Inbox)
@@ -1966,47 +2025,18 @@ namespace screens
                 return;
             }
 
-            // ---- the top: the switch, install, one status line ----------------------------------------------------------------
-            y = touchTabs(x0, w, y);
-            int notInstalled = 0; // files the game could not install: said on the list's page, whatever its height
-            for (size_t i = 0; i < app.mods["inbox"].size(); ++i)
-                notInstalled += !app.mods["inbox"][i]["error"].str().empty();
-            const bool inboxBar = waiting > 0 || notInstalled > 0;
-            y = installRow(app, x0, w, y);
-            statusLine(app, {x0, y, w, px(22)}, on, total, inboxBar ? 0 : waiting, changes(list));
+            // ---- the top, one status line, what waits, the search ---------------------------------------------------------------
+            y = topBar(app, x0, w, y, on, total);
+            statusLine(app, {x0, y, w, px(22)}, on, total, 0, changes(list));
             y += px(30);
             if (!app.modsError.empty() && !app.modsBusy())
                 y += ui::paragraph(kFontBody, px(theme::smallText()), {x0, y, w, 0}, theme::kRed, app.modsError) + px(8);
             y += askBigBar(app, x0, y, w);
-
-            // zips waiting: one line and its button (the inbox page has the list)
-            if (inboxBar)
+            y = waitingBar(app, x0, w, y);
             {
-                const Rect bar{x0, y, w, px(56)};
-                const Color tone = notInstalled ? theme::kAmber : theme::kTeal;
-                rect(bar, withAlpha(tone, 0.08f), px(12));
-                if (ui::interact(ui::id("#inbox-bar"), bar, false).clicked)
-                    pg.section = Section::Inbox; // the files waiting, one by one
-                drawIcon(kFontIcons, px(17), bar.x + px(22), bar.cy(), tone, notInstalled ? theme::icon::kWarning : theme::icon::kDownload);
-                const std::string label = notInstalled ? tr("Show") : tr("Install all");
-                const float bw = ui::buttonWidth(label) + px(8);
-                ui::label(kFontBody, px(theme::smallText()), {bar.x + px(42), bar.y, bar.w - px(42) - bw - px(12), bar.h}, theme::kText,
-                          notInstalled ? trf("{0} not installed", {std::to_string(notInstalled)}) : trf("{0} waiting in the inbox", {std::to_string(waiting)}));
-                if (ui::button(label, {bar.right() - bw - px(4), bar.y + px(4), bw, px(48)}, ButtonStyle::Secondary, 0, !app.busy() || demo()))
-                {
-                    if (notInstalled)
-                        pg.section = Section::Inbox;
-                    else
-                        app.startModsCommand({"install-inbox"}, tr("Installing the inbox"));
-                }
-                y += bar.h + px(10);
-            }
-
-            // ---- one row: the search and the filter button ----------------------------------------------------------------------------
-            {
-                const Rect field{x0, y, w - px(theme::minTap() + 8), px(theme::minTap())};
                 const bool wasFocus = pg.searchFocus;
-                searchBox(field, pg.search, pg.searchFocus);
+                Rect field;
+                y = searchRow(list, x0, w, y, cleo, conflicts, field);
                 if (pg.searchFocus && (!wasFocus || layout.keyboard > px(1)))
                     pg.revealFrames = 40; // the keyboard comes up over a few frames: keep the field in view until it has
                 if (pg.revealFrames > 0 && pg.searchFocus)
@@ -2014,19 +2044,6 @@ namespace screens
                     --pg.revealFrames;
                     ui::scrollIntoView(scroll, field.y, field.bottom());
                 }
-                filterButton({x0 + w - px(theme::minTap()), y, px(theme::minTap()), px(theme::minTap())});
-                y += px(theme::minTap() + 10);
-            }
-            if (pg.filtersOpen)
-                y = filterPanel(list, x0, w, y, cleo, conflicts);
-            else if (activeFilters() > 0)
-            { // the filters in use, in words, and one tap to clear them
-                const std::string clear = tr("Clear");
-                const float cw = ui::buttonWidth(clear, theme::icon::kCancel);
-                ui::label(kFontSemibold, px(theme::smallText()), {x0 + px(4), y, w - cw - px(12), px(theme::minTap())}, theme::kPink, filterSummary());
-                if (ui::button(clear, {x0 + w - cw, y, cw, px(theme::minTap())}, ButtonStyle::Ghost, theme::icon::kCancel))
-                    clearFilters();
-                y += px(theme::minTap() + 6);
             }
 
             // ---- the list ------------------------------------------------------------------------------------------------------------------
@@ -2039,8 +2056,8 @@ namespace screens
             }
             else if (rows.empty())
             {
-                const std::string &why = total == 0 ? (theme::touchFirst ? tr("No mods yet. Press Install files and choose a .zip.")
-                                                                       : tr("No mods yet. Drop a .zip / .7z / .rar here or press Install files."))
+                const std::string &why = total == 0 ? (theme::touchFirst ? tr("No mods yet. Press Add mod and choose a .zip.")
+                                                                       : tr("No mods yet. Drop a .zip / .7z / .rar here or press Add mod."))
                                          : pg.section == Section::Conflicts ? tr("No conflicts. None of your mods replace the same file.")
                                          : pg.section == Section::Cleo ? tr("No script mods.")
                                                                        : tr("No mod matches your search.");
@@ -2058,8 +2075,6 @@ namespace screens
             if (pg.revealPending && reveal.top >= 0)
                 ui::scrollIntoView(scroll, reveal.top, reveal.bottom); // the mod come back from, in view (it normally is: the place was kept)
             pg.revealPending = false;
-            if (app.mods.isObject())
-                y = listFooter(app, x0, w, y, on, total);
             ui::endScroll(scroll, y + px(24));
 
             if (twoPane)
@@ -2175,136 +2190,39 @@ namespace screens
         if (waiting)
             sub += "  \xC2\xB7  " + trf("{0} waiting in the inbox", {std::to_string(waiting)});
         // up to the Play button, never under it
-        const float subW = std::min(px(500), page.right() - ui::buttonWidth(tr("Play"), theme::icon::kPlay) - px(40) - px(12) - (page.x + px(100)));
+        const float subW = std::min(px(500), page.right() - (page.x + px(100)));
         ui::label(kFontBody, px(theme::smallText()), {page.x + px(100), page.y + px(14), std::max(0.0f, subW), px(22)}, theme::kDim, sub);
         {
-            const float pw = ui::buttonWidth(tr("Play"), theme::icon::kPlay) + px(40);
-            const Rect pr{page.right() - pw, page.y, pw, px(42)};
-            if (ui::button(tr("Play"), pr, ButtonStyle::Primary, theme::icon::kPlay, canPlay(app) && !app.gameRunning, px(theme::kBody + 1)))
-                play(app);
             const int n = changes(list);
             std::string line = app.gameRunning ? tr("The game is running. Changes apply the next time it starts.") : "";
             if (!app.gameRunning && n > 0)
                 line = trn("{0} change applies at the next start", "{0} changes apply at the next start", n);
             if (!line.empty())
-                ui::label(kFontBody, px(theme::smallText()), {pr.x - px(480), pr.y, px(468), pr.h}, theme::kAmber, line, ui::Align::Right);
+                ui::label(kFontBody, px(theme::smallText()), {page.right() - px(480), page.y, px(480), px(42)}, theme::kAmber, line, ui::Align::Right);
         }
-        // what to expect from PC mods (they run through a compatibility layer, not as they were made), and the guide
-        const std::string expectNote = tr("Experimental. PC plugins (.asi, .dll) don't run.");
-        const std::string guide = tr("Mods guide");
-        const float guideW = ui::buttonWidth(guide, theme::icon::kHelp);
-        const float noteW = std::min(measure(kFontBody, px(12.5f), expectNote) + px(2), page.w - guideW - px(8));
-        const float noteH = std::max(px(24), ui::paragraph(kFontBody, px(12.5f), {page.x, page.y + px(44), noteW, 0}, theme::kFaint, expectNote, 1.3f));
-        if (ui::button(guide, {page.x + noteW + px(8), page.y + px(40), guideW, px(26)}, ButtonStyle::Ghost, theme::icon::kHelp))
-            openHelp("MODS_GUIDE.md");
-        float top = page.y + px(44) + noteH + px(8);
-
-        // ---- the sidebar --------------------------------------------------------------------------------------------------
-        float sideW = px(184); // wider when a language or the interface size needs it, so no name is cut
-        for (const std::string &name : {tr("All mods"), tr("CLEO scripts"), tr("Conflicts"), tr("Inbox"), tr("Catalogue"), tr("Mod packs"), tr("Boot log")})
-            sideW = std::max(sideW, measure(kFontSemibold, px(theme::bodyText()), name) + px(108));
-        for (const std::string &name : {tr("Mods folder"), tr("Inbox folder")})
-            sideW = std::max(sideW, ui::buttonWidth(name, theme::icon::kFolder) + px(32));
-        sideW = std::min(sideW, std::max(px(184), page.w * 0.3f));
-        const Rect side{page.x, top, sideW, page.bottom() - top};
-        ui::card(side);
-        {
-            float y = side.y + px(12);
-            auto item = [&](const std::string &name, char32_t icon, int count, Section s, bool warn = false) {
-                sidebarItem({side.x + px(8), y, side.w - px(16), px(36)}, name, icon, count, pg.section == s, warn, [&] {
-                    pg.section = s;
-                    if (s == Section::Log)
-                        pg.logsRead = false;
-                });
-                y += px(39);
-            };
-            item(tr("All mods"), theme::icon::kList, total, Section::All);
-            item(tr("CLEO scripts"), theme::icon::kCode, cleo, Section::Cleo);
-            item(tr("Conflicts"), theme::icon::kWarning, conflicts, Section::Conflicts, true);
-            item(tr("Inbox"), theme::icon::kDownload, waiting, Section::Inbox);
-            item(tr("Catalogue"), theme::icon::kSearch, 0, Section::Catalogue);
-            item(tr("Mod packs"), theme::icon::kList, 0, Section::Packs);
-            item(tr("Boot log"), theme::icon::kDocument, 0, Section::Log);
-            // the folders
-            const float by = side.bottom() - px(124);
-            rect({side.x + px(16), by - px(10), side.w - px(32), 1}, theme::ink(0.08f));
-            const float bw = side.w - px(32);
-            const bool fileManager = launcher::caps().hasFileManager; // a phone has none: no folder buttons, the note moves up
-            const std::string openMods = tr("Mods folder"), openInbox = tr("Inbox folder"); // the tooltips find their button by the same text
-            if (fileManager)
-            {
-                if (ui::button(openMods, {side.x + px(16), by, bw, px(36)}, ButtonStyle::Ghost, theme::icon::kFolder))
-                    openFolderCreated(app.modsFolder());
-                ui::tooltip(ui::id(openMods), {side.x + px(16), by, bw, px(36)}, launcher::pathText(app.modsFolder()));
-                if (ui::button(openInbox, {side.x + px(16), by + px(40), bw, px(36)}, ButtonStyle::Ghost, theme::icon::kDownload))
-                    openFolderCreated(app.modsFolder() / "_install");
-                ui::tooltip(ui::id(openInbox), {side.x + px(16), by + px(40), bw, px(36)},
-                            tr("Zips here install when the game starts."));
-            }
-            ui::paragraph(kFontBody, px(11.5f), {side.x + px(18), fileManager ? by + px(82) : by, side.w - px(34), 0}, theme::kFaint,
-                          tr("Zips here install when the game starts."), 1.3f);
-        }
-
-        // ---- the toolbar ------------------------------------------------------------------------------------------------------
-        const Rect main{side.right() + px(16), top, page.right() - side.right() - px(16), page.bottom() - top};
+        // ---- one column: the top bar, then the list (its details beside it) --------------------------------------------------
+        const Rect main{page.x, page.y + px(50), page.w, page.bottom() - page.y - px(50)};
         float y = main.y;
-        const bool listy = pg.section == Section::All || pg.section == Section::Cleo || pg.section == Section::Conflicts;
+        const bool listy = listSection(pg.section);
+        if (pg.section == Section::Inbox || pg.section == Section::Log)
+            y = subHeader(main.x, main.w, y, pg.section == Section::Inbox ? tr("Inbox") : tr("Boot log"));
+        else
+            y = topBar(app, main.x, main.w, y, on, total);
+        if (pg.section == Section::Inbox && waiting > 0)
+        {
+            if (ui::button(tr("Install all"), {main.x, y, ui::buttonWidth(tr("Install all"), theme::icon::kDownload), px(38)}, ButtonStyle::Primary,
+                           theme::icon::kDownload, !app.busy() || demo()))
+                app.startModsCommand({"install-inbox"}, tr("Installing the inbox"));
+            y += px(48);
+        }
         if (listy)
         {
-            y = modprof::profileBar(app, {main.x, y, main.w, 0});
-            const float sw = std::min(px(300), main.w * 0.4f);
-            searchBox({main.x, y, sw, px(40)}, pg.search, pg.searchFocus);
-            const float segW = std::min(px(430), main.right() - main.x - sw - px(14));
-            std::vector<std::string> opts;
-            for (const char *t : kTypes)
-                opts.push_back(tr(t));
-            ui::segmented("#type", {main.right() - segW, y, segW, px(40)}, opts, pg.type);
-            y += px(50);
+            y = waitingBar(app, main.x, main.w, y);
+            if (modprof::hasProfiles() || g_page.moreOpen) // nobody's profiles: no bar of six buttons; the three dots bring it
+                y = modprof::profileBar(app, {main.x, y, main.w, 0});
+            Rect field;
+            y = searchRow(list, main.x, main.w, y, cleo, conflicts, field);
             y = modprof::categoryBar(main.x, main.w, y); // the player's categories (the phone keeps categoryChips)
-        }
-        {
-            float x = main.x;
-            const bool idle = !app.busy() || demo();
-            auto add = [&](const std::string &label, char32_t icon, ButtonStyle style, bool enabled) {
-                const float w = ui::buttonWidth(label, icon);
-                if (x > main.x && x + w > main.right())
-                {
-                    x = main.x; // a long language: the button goes to a row of its own rather than past the edge
-                    y += px(46);
-                }
-                const bool hit = ui::button(label, {x, y, w, px(38)}, style, icon, enabled);
-                x += w + px(8);
-                return hit;
-            };
-            if (add(tr("Install files..."), theme::icon::kOpenFile, ButtonStyle::Primary, idle))
-                chooseModFile();
-            if (add(tr("Install a folder..."), theme::icon::kFolder, ButtonStyle::Secondary, idle))
-                chooseModFolder();
-            if (pg.section == Section::Inbox || waiting > 0)
-                if (add(tr("Install all"), theme::icon::kDownload, ButtonStyle::Secondary, idle && waiting > 0))
-                    app.startModsCommand({"install-inbox"}, tr("Installing the inbox"));
-            if (add(tr("Refresh"), theme::icon::kRefresh, ButtonStyle::Ghost, idle))
-            {
-                shell.modsAsked = false; // the list again, from the folders
-                    launcher::modcat::forget();
-                pg.logsRead = false;
-            }
-            float rx = main.right();
-            if (listy && x + ui::buttonWidth(tr("Disable all")) + ui::buttonWidth(tr("Enable all")) + px(24) > main.right())
-                y += px(46); // a long language: the bulk buttons get a row of their own
-            auto right = [&](const std::string &label, ButtonStyle style, bool enabled, const char *cmd, const std::string &title) {
-                const float w = ui::buttonWidth(label);
-                rx -= w;
-                if (ui::button(label, {rx, y, w, px(38)}, style, 0, enabled))
-                    app.startModsCommand({cmd}, title);
-                rx -= px(8);
-            };
-            if (listy)
-            {
-                right(tr("Disable all"), ButtonStyle::Ghost, idle && on > 0, "disable-all", tr("Turning every mod off"));
-                right(tr("Enable all"), ButtonStyle::Ghost, idle && on < total, "enable-all", tr("Turning every mod on"));
-            }
-            y += px(48);
         }
         // the task and its message
         if (app.modsBusy())
@@ -2330,8 +2248,8 @@ namespace screens
         const Rect body{main.x, y, main.w, main.bottom() - y};
         if (pg.section == Section::Log)
             logSection(app, body);
-        else if (pg.section == Section::Packs || pg.section == Section::Catalogue)
-            modpacks::draw(app, body, pg.section == Section::Catalogue);
+        else if (pg.section == Section::Catalogue)
+            modpacks::draw(app, body);
         else if (pg.section == Section::Inbox)
         {
             const ui::Id scroll = ui::id("#mods-inbox");
@@ -2372,8 +2290,8 @@ namespace screens
             }
             else if (rows.empty())
             {
-                const std::string &why = total == 0 ? (launcher::caps().touchFirst ? tr("No mods yet. Press Install files and choose a .zip.")
-                                                           : tr("No mods yet. Drop a .zip / .7z / .rar here or press Install files."))
+                const std::string &why = total == 0 ? (launcher::caps().touchFirst ? tr("No mods yet. Press Add mod and choose a .zip.")
+                                                           : tr("No mods yet. Drop a .zip / .7z / .rar here or press Add mod."))
                                      : pg.section == Section::Conflicts ? tr("No conflicts. None of your mods replace the same file.")
                                      : pg.section == Section::Cleo ? tr("No script mods.")
                                                                    : tr("No mod matches your search.");

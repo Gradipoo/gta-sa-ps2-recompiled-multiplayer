@@ -77,7 +77,6 @@ All files	Wszystkie pliki
 All mods	Wszystkie mody
 All {0}	Wszystko {0}
 Allow script access	Zezwól na dostęp skryptów
-Allowed	Dozwolone
 Allowing script access for {0}	Zezwalanie na dostęp skryptów dla: {0}
 Already building there	Tam już trwa kompilacja
 Already installed: {0}. Switch this on to replace it.	Już zainstalowano: {0}. Włącz to, aby zastąpić.
@@ -132,7 +131,6 @@ Beta	Beta
 Beta: a new translation that may have mistakes. Found one? Open the issue page and name the text.	Beta: nowe tłumaczenie, które może mieć błędy. Widzisz błąd? Otwórz stronę zgłoszeń i podaj tekst.
 Boot log	Log startu
 Boot logs folder	Folder logów startu
-Both have {0} of the same file names. Higher priority wins.	Oba mają {0} takich samych nazw plików. Wygrywa wyższy priorytet.
 Bring the game pack from your computer and choose it here.	Przynieś pakiet gry z komputera i wybierz go tutaj.
 Bug capture	Zrzut błędu
 Bug captures	Zrzuty błędów
@@ -194,7 +192,6 @@ CMake 4.4.5 (Linux x86-64)	CMake 4.4.5 (Linux x86-64)
 CMake 4.4.5 (Windows)	CMake 4.4.5 (Windows)
 CMake 4.4.5 (macOS)	CMake 4.4.5 (macOS)
 CMake wasn't found and couldn't be downloaded	Nie znaleziono CMake i nie udało się go pobrać
-CONFLICT	KONFLIKT
 CONNECT YOUR PHONE	PODŁĄCZ TELEFON
 CUT OFF	UCIĘTE
 Can't build there	Nie można tam budować
@@ -446,7 +443,6 @@ Each setting is in the game: F2 > Graphics.	Każde ustawienie jest w grze: F2 > 
 Earlier	Wcześniej
 Edit name, category and note	Edytuj nazwę, kategorię i notatkę
 Edit {0}	Edytuj {0}
-Edited by you	Edytowane przez ciebie
 Empty: the mod's own name	Puste: nazwa samego moda
 Enable all	Włącz wszystkie
 Everything else	Cała reszta
@@ -500,7 +496,6 @@ Free some space and try again.	Zwolnij trochę miejsca i spróbuj ponownie.
 Free some space on the computer or phone, then try again.	Zwolnij trochę miejsca na komputerze lub telefonie i spróbuj ponownie.
 Free space	Wolne miejsce
 Free tools that build the game from your disc.	Darmowe narzędzia, które budują grę z twojej płyty.
-From the readme: {0}	Z pliku readme: {0}
 From your languages folder	Z twojego folderu języków
 GPU driver	Sterownik GPU
 GPU not checked	GPU niesprawdzone
@@ -653,11 +648,9 @@ Keep going	Kontynuuj
 Keep it running	Niech działa
 Keep the device unlocked and plugged in.	Zostaw urządzenie odblokowane i podłączone.
 Keep the launcher open	Zostaw launcher otwarty
-Keys you changed	Zmienione klawisze
 LIBRARIES THE BUILD COMPILES	BIBLIOTEKI KOMPILOWANE PRZY BUDOWANIU
 LOGS	LOGI
 LOOK	WYGLĄD
-LOSES	PRZEGRYWA
 Language	Język
 Language added. Choose it above.	Język dodany. Wybierz go powyżej.
 Languages folder (you can also copy FRENCH.GXT, GERMAN.GXT and so on here):	Folder języków (możesz tu też skopiować FRENCH.GXT, GERMAN.GXT i tak dalej):
@@ -731,7 +724,6 @@ Missing: {0}	Brakuje: {0}
 Mobile	Mobilne
 Mod names and profiles (*.json)	Nazwy modów i profile (*.json)
 Mod pack (*.zip, *.7z, *.rar)	Pakiet modów (*.zip, *.7z, *.rar)
-Mod packs	Pakiety modów
 Mod {0} of {1}	Mod {0} z {1}
 Models	Modele
 Mods	Mody
@@ -809,8 +801,6 @@ No graphics card was found.	Nie znaleziono karty graficznej.
 No internet. Check it, then press Continue: what arrived is kept.	Brak internetu. Sprawdź go i naciśnij Kontynuuj: to, co już dotarło, zostaje.
 No memory card yet	Brak karty pamięci
 No mod matches your search.	Żaden mod nie pasuje do wyszukiwania.
-No mods yet. Drop a .zip / .7z / .rar here or press Install files.	Brak modów. Upuść tutaj plik .zip / .7z / .rar albo naciśnij Zainstaluj pliki.
-No mods yet. Press Install files and choose a .zip.	Brak modów. Naciśnij Zainstaluj pliki i wybierz plik .zip.
 No network found. Connect to one and the invite appears here.	Nie znaleziono sieci. Połącz się z siecią, a zaproszenie pojawi się tutaj.
 No password prompt could be shown	Nie udało się pokazać okna z hasłem
 No phone found. Connect it by USB with USB debugging on.	Nie znaleziono telefonu. Podłącz go przez USB z włączonym debugowaniem USB.
@@ -832,7 +822,6 @@ None found. Connect it with a cable.	Nic nie znaleziono. Podłącz go kablem.
 None yet	Jeszcze brak
 None yet.	Jeszcze brak.
 None yet: save the mods that are on now as a profile.	Jeszcze brak: zapisz włączone teraz mody jako profil.
-None. A mod's keys are changed in the game: F5 > Mods > {0} > Keys.	Brak. Klawisze moda zmienisz w grze: F5 > Mods > {0} > Keys.
 Not a game pack	To nie jest pakiet gry
 Not an .iso	To nie jest .iso
 Not available in this mode.	Niedostępne w tym trybie.
@@ -1058,7 +1047,6 @@ Renamed to {0}	Zmieniono nazwę na {0}
 Renderer	Renderer
 Replace this file with a complete copy, or choose another disc.	Zastąp ten plik pełną kopią albo wybierz inną płytę.
 Replaced: {0} older parts, now in the mods-removed folder.	Zastąpiono: {0} starszych części, są teraz w folderze mods-removed.
-Replaces nothing another mod replaces	Nie zastępuje niczego, co zastępuje inny mod
 Replacing the source (your data stays)	Wymiana źródła (twoje dane zostają)
 Report	Raport
 Report a problem	Zgłoś problem
@@ -1103,7 +1091,6 @@ Save here	Zapisz tutaj
 Save profile	Zapisz profil
 Save the disc image as	Zapisz obraz płyty jako
 Save the mods that are on	Zapisz włączone mody
-Saved with your settings and kept when the mod is updated. The mod's own files are not changed.	Zapisane z twoimi ustawieniami i zachowane po aktualizacji moda. Własne pliki moda się nie zmieniają.
 Saved {0}	Zapisano {0}
 Saved. It applies the next time the game starts.	Zapisano. Zadziała przy następnym uruchomieniu gry.
 Saves	Zapisy
@@ -1114,7 +1101,6 @@ Saves restored. Your previous saves are in a backup too.	Zapisy przywrócone. Tw
 Screenshot	Zrzut ekranu
 Screenshots	Zrzuty ekranu
 Screenshots ({0})	Zrzuty ekranu ({0})
-Script access	Dostęp skryptów
 Scripts	Skrypty
 Scripts / CLEO	Skrypty / CLEO
 Search again	Szukaj ponownie
@@ -1530,7 +1516,6 @@ WHAT TO INCLUDE	CO DOŁĄCZYĆ
 WHAT'S NEW	CO NOWEGO
 WHEN THE GAME STARTS	PRZY STARCIE GRY
 WHICH PHONE?	KTÓRY TELEFON?
-WINS	WYGRYWA
 Wait a moment and try again.	Poczekaj chwilę i spróbuj ponownie.
 Wait for "{0}" to finish, then drop the mods again.	Poczekaj, aż „{0}” się skończy, potem upuść mody ponownie.
 Weapons	Bronie
@@ -1546,7 +1531,6 @@ Works	Działa
 Works in part	Działa częściowo
 Works; a newer pack is available	Działa; jest nowszy pakiet
 Worth fixing	Warto poprawić
-Written from what the mod changes	Napisane na podstawie tego, co mod zmienia
 Wrong game version (sha1 {0}). Only an unmodified v1.03 works.	Zła wersja gry (sha1 {0}). Działa tylko niezmodyfikowana v1.03.
 Wrong program file (sha1 {0}). Only USA v1.03 works.	Zły plik programu (sha1 {0}). Działa tylko USA v1.03.
 Wrong user name or password.	Zła nazwa użytkownika lub hasło.
@@ -1601,7 +1585,6 @@ Your sign-in has run out.	Twoje logowanie wygasło.
 Your sign-in has run out. Enter your password to sign in again.	Twoje logowanie wygasło. Wpisz hasło, aby zalogować się ponownie.
 Your sign-in has run out. Sign in again.	Twoje logowanie wygasło. Zaloguj się ponownie.
 Your unlocks count as casual. There is no hardcore mode.	Twoje osiągnięcia liczą się jako casual. Nie ma trybu hardcore.
-Zips here install when the game starts.	Pliki zip stąd instalują się przy starcie gry.
 a European (PAL) release	wydanie europejskie (PAL)
 aborted	przerwano
 about	około
@@ -1782,8 +1765,6 @@ Its scripts start when you play. Load a game to see if they work.	Jego skrypty s
 Its scripts start when you pick them in the CLEO tab.	Jego skrypty startują, gdy wybierzesz je na karcie CLEO.
 This mod is switched off.	Ten mod jest wyłączony.
 Status	Stan
-Needed	Potrzebny
-Not needed so far	Na razie niepotrzebny
 Save a copy	Zapisz kopię
 Saving the copy...	Zapisywanie kopii...
 Saved in Downloads: {0}	Zapisano w Pobranych: {0}
@@ -1934,8 +1915,6 @@ The server does not answer	Serwer nie odpowiada
 The code is a new one now. Send it to your friends.	Kod jest teraz nowy. Wyślij go znajomym.
 A new code is made each hour.	Co godzinę powstaje nowy kod.
 Catalogue	Katalog
-Switch the mod off	Wyłącz mod
-Switch the mod on	Włącz mod
 Remove the mod	Usuń mod
 Update the mod	Zaktualizuj mod
 It does not look like this mod. It will be installed like any other mod.	To nie wygląda na ten mod. Zostanie zainstalowany jak każdy inny.
@@ -1951,3 +1930,23 @@ In the Batcave the feet sink a little into the floor.	W Jaskini Batmana stopy le
 Missions, weapons and suits are not tried.	Misje, broń i stroje niesprawdzone.
 From the mod catalogue. The game has not run with it yet.	Z katalogu modów. Gra nie była jeszcze z nim uruchamiana.
 The mod's own lettering is left out: it broke the game's text.	Własna czcionka moda jest pomijana: psuła tekst w grze.
+Refresh catalogue	Odśwież katalog
+Catalogue updated: {0} new	Katalog odświeżony, nowe: {0}
+Catalogue updated	Katalog odświeżony
+The catalogue is up to date	Katalog jest aktualny
+Couldn't refresh the catalogue	Nie udało się odświeżyć katalogu
+Get	Pobierz
+Needs launcher {0}	Wymaga launchera {0}
+Update the launcher to use it.	Zaktualizuj launcher, aby z tego korzystać.
+My mods	Moje mody
+Add mod	Dodaj mod
+More	Więcej
+No mods yet. Press Add mod and choose a .zip.	Nie ma jeszcze modów. Naciśnij Dodaj mod i wybierz plik .zip.
+No mods yet. Drop a .zip / .7z / .rar here or press Add mod.	Nie ma jeszcze modów. Upuść tu .zip / .7z / .rar albo naciśnij Dodaj mod.
+Keys	Klawisze
+Mod's own key: {0}	Klawisz moda: {0}
+Thousands of extra props on the map: trees, signs, rubbish, street furniture and small scenes.	Tysiące dodatkowych obiektów na mapie: drzewa, znaki, śmieci, mała architektura i drobne scenki.
+The file is under Releases, on the right of the page or below the files.	Plik jest w sekcji Releases, po prawej stronie strony lub pod listą plików.
+Only for use with another mod, so it is switched off at first.	Tylko do użycia z innym modem, dlatego na początku jest wyłączone.
+Seen in three places so far. Long play is not tried.	Na razie sprawdzono w trzech miejscach. Nie próbowano długiej gry.
+Made with the mod's community; the mappers are named in the files of the mod.	Powstał ze społecznością moda; autorzy map są wymienieni w plikach moda.

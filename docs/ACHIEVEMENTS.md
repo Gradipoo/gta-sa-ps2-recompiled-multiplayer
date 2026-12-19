@@ -40,7 +40,7 @@ RA address 0x00000000-0x01FFFFFF = EE RAM, 0x02000000-0x02003FFF = scratchpad (E
 | model-info pointers | 0x7A8780 | yes | |
 | streaming info (12-byte entries) | 0x7C3C70 | yes, per kind | each kind shifts by the extra ids before it; the id-valued link fields of a moved entry hold NEW ids; the spare entries and list heads after the last model are not moved |
 | cargen, image table, object.dat, car colours, dark-el kills, visible / LOD / invisible lists, scratchpad LOD list, car / ped group counts, ped groups | (see `ach table`) | yes | |
-| loaded vehicles | 0x7FE6B0 | yes | the ring wraps at 64 instead of 8, so a "next" index differs |
+| loaded pedestrian models | 0x7FE6B0 | yes | the list has 64 slots instead of 8; a set sees the first 8, the count (0x66BE18) can be higher |
 | car groups | 0x6A1FF0 | NO | the stride is 128 bytes instead of 46 |
 | anything that holds a TXD / COL / IPL id, upgrade slots 18 and up (host side table) | | NO | values are shifted ids or live outside the guest |
 

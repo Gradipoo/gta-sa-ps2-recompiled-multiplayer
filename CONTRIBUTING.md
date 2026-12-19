@@ -46,6 +46,9 @@ Say in your pull request which of these you ran and what you skipped.
 
 ## Looking for something to do?
 
+**Add a mod to the launcher's catalogue** you got working, or half working: one JSON file, no new release needed
+([Mod catalogue](docs/MOD_CATALOGUE.md)).
+
 **A game of your own for multiplayer** needs no build and no git: [Make a multiplayer mode](docs/MULTIPLAYER_MODES.md).
 
 The [task list](docs/TASKS.md) has small open jobs, many of them without a disc. [Multiplayer](docs/MULTIPLAYER.md#open-tasks) has its own

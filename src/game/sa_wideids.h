@@ -103,6 +103,8 @@
 #define SA_SCRATCHLOD_CAPACITY 1019u
 #endif
 
+// The list of loaded PEDESTRIAN models. The switches, the build values and the kLoadedVeh* names say "vehicle" since 2026-11-28, when it was
+// taken for the vehicle list (that one is 0x007FE680, 23 x int16_t, and is not enlarged); the names stay, scripts and packs use them.
 #ifndef SA_LOADEDVEH_BASE
 #define SA_LOADEDVEH_BASE 0x007FE6B0u
 #endif
@@ -214,13 +216,13 @@ namespace gtasa::wideids
     constexpr uint32_t kScratchLodRelocBase = 0x09FF0000u;        // relocated scratchpad LOD list inside kBlockBase (64 KB-aligned)
     constexpr uint32_t kScratchLodRelocCapacity = 4096u;          // 32 KB (4096 x 8 B, >3000 target) (parsed by tools/relocate_tables.py)
     constexpr uint32_t kScratchLodCapacity = SA_SCRATCHLOD_CAPACITY;
-    constexpr uint32_t kOriginalLoadedVeh = 0x007FE6B0u;          // CStreaming::ms_vehiclesLoaded[8], int32_t = 4 B each
+    constexpr uint32_t kOriginalLoadedVeh = 0x007FE6B0u;          // CStreaming::ms_pedsLoaded[8]: pedestrian model ids, -1 = free, int32_t = 4 B each
     constexpr uint32_t kLoadedVeh = SA_LOADEDVEH_BASE;
     constexpr uint32_t kLoadedVehStride = 4u;
-    constexpr uint32_t kLoadedVehRelocBase = 0x09FE7000u;         // relocated loaded-vehicle list inside kBlockBase (between invlist and scratchlod)
-    constexpr uint32_t kLoadedVehRelocCapacity = 64u;             // power-of-2 >= 62 (FLA parity) (parsed by tools/relocate_tables.py)
+    constexpr uint32_t kLoadedVehRelocBase = 0x09FE7000u;         // relocated loaded-pedestrian list inside kBlockBase (between invlist and scratchlod)
+    constexpr uint32_t kLoadedVehRelocCapacity = 64u;             // a power of 2 (0x2CF050 wraps its index with a mask) (parsed by tools/relocate_tables.py)
     constexpr uint32_t kLoadedVehCapacity = SA_LOADEDVEH_CAPACITY;
-    constexpr uint32_t kLoadedVehCountAddr = 0x0066BE18u;         // CStreaming::ms_numVehiclesLoaded ($gp + 0xD28)
+    constexpr uint32_t kLoadedVehCountAddr = 0x0066BE18u;         // CStreaming::ms_numPedsLoaded ($gp + 0xD28)
     constexpr uint32_t kOriginalCarGrp = 0x006A1FF0u;             // CPopulation::m_CarGroups[34][23], uint16_t = 46 B/group
     constexpr uint32_t kCarGrp = SA_CARGRP_BASE;
     constexpr uint32_t kCarGrpRelocBase = 0x09FE8000u;            // relocated car group table inside kBlockBase (between loadedveh and scratchlod)
@@ -345,13 +347,13 @@ namespace gtasa::wideids
                        ((kScratchLod >> 16) == ((kScratchLod + kScratchLodCapacity * kScratchLodStride - 1u) >> 16))),
                   "relocated scratchpad LOD list must be 64 KB-aligned, fit in one 64 KB page inside kBlockBase without overlapping ms_aInVisibleEntityPtrs");
     static_assert(kLoadedVeh != kOriginalLoadedVeh || kLoadedVehCapacity == 8u,
-                  "unrelocated CStreaming::ms_vehiclesLoaded at 0x007FE6B0 cannot exceed 8 entries");
+                  "unrelocated CStreaming::ms_pedsLoaded at 0x007FE6B0 cannot exceed 8 entries");
     static_assert(kLoadedVeh == kOriginalLoadedVeh ||
                       (kLoadedVeh >= kBlockBase &&
                        kLoadedVeh + kLoadedVehCapacity * kLoadedVehStride <= kBlockBase + kBlockBytes &&
                        kLoadedVeh >= kInvListRelocBase + kInvListRelocCapacity * kInvListStride &&
                        (kScratchLod == kOriginalScratchLod || kLoadedVeh + kLoadedVehCapacity * kLoadedVehStride <= kScratchLod)),
-                  "relocated CStreaming::ms_vehiclesLoaded must fit in kBlockBase without overlapping ms_aInVisibleEntityPtrs or the scratchpad LOD list");
+                  "relocated CStreaming::ms_pedsLoaded must fit in kBlockBase without overlapping ms_aInVisibleEntityPtrs or the scratchpad LOD list");
     static_assert(kCarGrp != kOriginalCarGrp || (kCarGrpCapacity == 34u && kCarGrpMembers == 23u),
                   "unrelocated CPopulation::m_CarGroups at 0x006A1FF0 cannot exceed 34x23 entries");
     static_assert(kCarGrp == kOriginalCarGrp ||

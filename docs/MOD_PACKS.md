@@ -1,6 +1,6 @@
 # Mod packs: recipes
 
-The launcher's **Mods > Mod packs** page installs big packs: download the file, choose it, install it. What the page knows about a
+The launcher's **Mods > Catalogue** page installs big packs: download the file, choose it, install it. What the page knows about a
 pack is a **recipe**: one small JSON file in [`launcher/data/mod_packs/`](../launcher/data/mod_packs/). Anyone can propose one.
 
 | Pack | Its page | Size on the disk | Memory (RAM) |
@@ -20,7 +20,7 @@ How to prepare one: [MOD_CATALOGUE.md](MOD_CATALOGUE.md).
 
 ## How to install a pack
 
-1. Open the launcher, go to **Mods**, then **Mod packs**, and press the pack's row.
+1. Open the launcher, go to **Mods**, then **Catalogue**, and press the pack's row.
 2. Press **Open the author's page** (or **Open the mod's page**) and download the file. Leave it packed.
 3. Press **Choose a file...** and pick it, or drop it on the window. An unpacked folder works too.
 4. The True Definitive Edition has a switch, **Include RoSA**.
@@ -135,3 +135,18 @@ whole pack away; `cleanup` undoes a stopped install. With `--progress json` the 
 every shape it comes in.
 `python3 tools/mods_pack_check.py` tests all of it with made-up packs (a full disk, a cancel in the middle, a broken zip, paths
 that escape, installing twice, an update).
+
+## The online list (Refresh catalogue)
+
+Mods > Catalogue has a refresh button (**Refresh catalogue**). It fetches `site/catalogue.json`, published with the
+website, so a new entry reaches players without a new release. To add or change one (the full guide for a single mod:
+[MOD_CATALOGUE.md](MOD_CATALOGUE.md)):
+
+1. Add or edit the JSON file in `launcher/data/mods/` (one mod) or `launcher/data/mod_packs/` (a pack).
+2. `python3 tools/mod_packs.py publish` (checks the recipes, writes `site/catalogue.json` with a new serial and the launcher's
+   built-in copy).
+3. Commit, and push the public repository: the site workflow publishes it.
+
+The launcher uses a fetched list only when its serial is higher than the built-in one. It then replaces the built-in list, so a
+removed entry disappears too. An entry it cannot read (written for a newer launcher) keeps the built-in version. New install
+behaviour still needs a release: the list is data only.

@@ -435,17 +435,24 @@ runs never write it.
 
 **Edges and corners.** On a phone or tablet every control keeps at least `edge_margin` (20 units, about 3.8 mm) from the safe area's edge (clear of the system's back gesture and the rounded corners' bevel), and a control's round end never sits under a rounded corner (`corner_radius`, 30 units unless the platform reports the display's own: `touch::Host::cornerRadius`, which Android 12+ fills from `Display.getRoundedCorner`; iOS uses the 30 units); a moved group or control is kept to the same rules. The top row ends with a pencil: one tap opens the layout editor (the same as Settings > Edit layout; `touch::openEditor()`). Profiles carry the layout file, so each profile has its own layouts.
 
-**The layout editor** (*Edit layout*, by touch alone; a mouse works too): tap a control to pick it (a gold frame shows
-the selection and its size), drag to move it, pinch with two fingers to resize it. Its panel (finger-sized buttons; a
-tap acts when let go on the button it went down on): the buttons shown (On foot, Car, Bike, Boat, Air, Menus), *This button* (the default: every control moves and resizes on its own) / *Whole
-group* (a drag and a resize change the control's whole group), - / + for the selection's size (50-200 %), *Switch off* / *Switch on* (the picked button is not drawn and takes no touch;
-the editor keeps it, faint), *Reset this*, every
-control's *Size* and *Opacity*, *Snap* (moves in steps of 8 units, about 1.5 mm, sizes in 5 % steps; the grid
-shows while dragging), the named layouts (< > to choose, *Load*, *Save*, *Rename*, *Delete*, *Reset all* for this screen class: the presets
-**Default**, **Left-handed**, **Compact** (80 %), **Large** (125 %), then your eight slots, **Custom 1-8** until you name
-them; *Save* on a preset fills the first free slot, *Rename* opens a text field with the on-screen keyboard (20 letters),
-*Delete* asks for a second tap) and *Done*; *Move panel* puts
-it in the middle, at the top or at the bottom. Nothing can be dragged off the screen or onto a fold: a group or a control
+**The layout editor** (*Edit layout*, by touch alone; a mouse works too) works on the buttons themselves: tap one to pick it (an
+orange frame), drag it to move it, pinch with two fingers to resize it. Around that there are only three things
+(`src/platform/touch/touch_editor.h`; every button a full touch target; a tap acts when let go on the button it went down on):
+
+- **The bar**, one slim line at the bottom or the top, where it covers none of the controls: the buttons shown (On foot, Car, Bike,
+  Boat, Aircraft, Menus), *undo*, *more* (the sliders) and *Done*. Drag it anywhere else by its dots or any part of it.
+- **The tools** of the picked button, beside it and never over it; gone while a finger moves something: - / + for its size
+  (50-200 %), *group* (the four dots: lit, a drag and a resize change the button's whole group; else the one button), *off / on* (the eye: the
+  button is not drawn and takes no touch; the editor keeps it, faint) and *back home* (the round arrow: its place and size as they were laid out).
+- **The sheet** behind *more*, closed by a tap outside it: every button's *Size* and *Opacity*, *Snap to grid* (moves in steps of 8
+  units, about 1.5 mm, sizes in 5 % steps; the grid shows while dragging), *Undo all changes* (everything as it was when the editor
+  was opened), *Reset all* (this screen class; asks for a second tap) and *Saved layouts*: a tap on one loads it. The presets **Default**,
+  **Left-handed**, **Compact** (80 %), **Large** (125 %) and your own, up to eight: *Save as new* makes one (**Custom 1-8** until you name
+  it); for the one you picked there are *Save* (into it), *Rename* (a text field with the on-screen keyboard, 20 letters) and *Delete* (asks
+  for a second tap).
+
+*Undo* takes back moves, sizes, switches, loaded layouts and *Reset all*, one by one, until the editor is closed; what was saved into or
+deleted from your saved layouts stays so. Nothing can be dragged off the screen or onto a fold: a group or a control
 pushed past an edge stays at the edge. Changes are saved at once, for the screen class in use. The small buttons at the top
 (hide, settings, trainer) are picked, moved, resized and switched off the same way. Moved away from the top they are not drawn
 over the settings and trainer menus. Start and settings cannot both be switched off: one of them has to open a menu.
@@ -564,8 +571,8 @@ change nothing, an arrow steps once, the switch toggles, a drag scrolls without 
 an action needs its second tap, the header buttons, Mod Bay / CLEO opened from the trainer, and the camera drag on / off
 (and never under an open menu).
 
-**Edit layout**: drag any button to move it, or *Whole group* to move it with its neighbours; the toolbar shows the on-foot, vehicle, aircraft or menu buttons, sets size, opacity,
-hand and vibration, resets, and Done saves. Groups stay inside the screen's safe area. On a computer the mouse drags too.
+**Edit layout**: tap a button to pick it, drag to move it, pinch to resize it ("The layout editor" above). Groups stay inside the
+screen's safe area. On a computer the mouse drags too.
 
 **Layout**: sizes are physical (a unit of about 1/135 inch from the screen's density), so a button is the same size under
 the thumb on every screen; a short screen scales the layout down. On a wide screen the stick and the action cluster sit
@@ -579,7 +586,8 @@ touch controls off entirely (SDL's own touch-to-mouse instead).
 **Tests**: `python3 tools/touch_check.py` builds the core with this computer's compiler and checks the layout on phone,
 tablet and iPad sizes (both hands, sizes 80-120 %, cutouts, moved groups: nothing overlaps, everything in the safe
 area and on its half, touches hit what is drawn) and the touch handling (buttons, slides, the stick, the camera, the
-latch, the top row, contexts, the editor). In a hidden run the `touch` command injects SDL touches (below).
+latch, the top row, contexts, the editor: on every screen class its bar covers no control, its tools stay on the screen and off the
+picked control, every action is reachable). In a hidden run the `touch` command injects SDL touches (below).
 
 ## Leaving a screen
 
@@ -747,7 +755,7 @@ state, whether the drive-by task runs, camera mode, radio wheel steps) and
 Touch controls: `touch` (state: mode, what is shown, context, the pad they send, layout size), `touch on|off|auto` (the
 mode for this run), `touch down|move|up|cancel <finger> <target>` (a synthetic touch through SDL's finger events;
 target `@CROSS`, `@STICK+60,0` - UI coordinates from a control's middle -, `@top:settings`, or `fx fy` as fractions of the
-window), `touch edit on|off`, `touch context <on_foot|car|aircraft|menu...>` (what the editor shows), `touch hand
+window), `touch edit on|off`, `touch context <on_foot|car|aircraft|menu...>` (what the editor shows), `touch page contexts|more|layouts|off` (its sheet), `touch undo`, `touch hand
 left|right`, `touch scale <70-140>`, `touch opacity <30-100>` (the top row has its own size and opacity: F2 > Controls > Touch layout, `touch.top_scale` 60-140, `touch.top_opacity` 20-100), `touch look on|off|<1-20>` (drag to look around, its
 speed). Hidden runs read the touch pad although they ignore the physical one; a synthetic touch on no control reaches
 the menus as a finger (`menu state` and `trainer menu` tell what is selected).

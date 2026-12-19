@@ -103,7 +103,10 @@ DARKEL_BOUND_PCS = {
 INVLIST_BOUND_PCS = {
     0x272AF0,  # CRenderer::ScanSectorList_Sub (`slti $at, $v1, 0x95`)
 }
-# Exact PCs of `slti/addiu ..., 0x8` bounding CStreaming::ms_vehiclesLoaded[8].
+# (Whole-line comments are free to change here; a trailing comment is part of tools/pack_content.py's ids, and changing one makes every
+# player convert the disc again. So wrong names in trailing comments are corrected in a line above.)
+# Exact PCs of `slti/addiu ..., 0x8` bounding CStreaming::ms_pedsLoaded[8] (0x7FE6B0, the loaded pedestrian models; "loadedveh" and the
+# ms_vehiclesLoaded at TABLES are a wrong first reading: the vehicle list is 0x7FE680, 23 x int16_t, not relocated).
 LOADEDVEH_BOUND_PCS = {
     0x1ACE44,  # fn_001ACB70
     0x1AD27C,  # fn_001AD050
@@ -129,8 +132,8 @@ LOADEDVEH_FOLDED_PCS = {
 }
 # The list holds the loaded PEDESTRIAN models (RemoveModel clears a slot for model type 7). Two functions fill it from something that
 # has 8 entries whatever the list's size is, so their loops must not simply run to the new capacity:
-# - 0x2CF280(const int models[8]): the doors of the bars, strip clubs and casinos (0x4BD550), the pedestrian cheats (0x59EFA0..0x59FA20) and
-#   0x2CF0D0 swap the list for their own models (-1: keep the slot, -2: empty it). In 0.1.0 and 0.1.1 its loop read 56 words of the stack
+# - 0x2CF280(const int models[8]): the doors of the bars, strip clubs and casinos (0x4BD550) and the pedestrian cheats (0x59EFA0..0x59FA20)
+#   swap the list for their own models (-1: keep the slot, -2: empty it). In 0.1.0 and 0.1.1 its loop read 56 words of the stack
 #   behind the table as model numbers: the list of requests broke and the game stood still at the door of the Four Dragons (issue #40).
 #   Slots past the table are emptied, as the whole list is swapped on the PS2, or kept when the table ends in "keep". A number that is no
 #   model is "keep" too: the cheat at 0x59F410 has only 7 numbers on the disc, its 8th is whatever the stack held. That was often 0 = CJ:
@@ -148,6 +151,7 @@ LOADEDVEH_MASK_PCS = {
 LOADEDVEH_WRAP_PCS = {
     0x2CF07C,  # fn_002CF050 (`addiu $v0, $v0, -0x8` -> -cap)
 }
+# 0x2CB390, "CPopCycle::Update" below, is CStreaming::StreamZoneModels_Gangs: it requests the gangs' people and cars.
 # Exact PCs for widening CPopulation::m_CarGroups[34][23] -> [64][64] (cap 63 members, stride 128 B).
 CARGRP_BOUND_PCS = {
     0x895F10,  # LoadCarGroups (`slti $v0, $s0, 0x17`)
@@ -225,6 +229,8 @@ TXD_BOUND_PCS = {
     0x244E10,  # TXD cyclic counter wrap (`slti $a1, $a1, 0xE1A`)
     0x8942F8,  # ovl_fileload CStreaming::Init2 TXD flag loop (`slti $v0, $v1, 0xE1A`)
 }
+# The functions, where a name below is wrong: 0x39F330 LoadCol, 0x39FBF0 EnsureCollisionIsInMemory, 0x39FE40 RequestCollision, 0x3A0000
+# HasCollisionLoaded, 0x3A0220 RemoveAllCollision, 0x3A0320 LoadAllCollision, 0x3A03B0 BoundingBoxesPostProcess (all CColStore).
 # Exact PCs of `addiu $a1, $zero, 0xFF` (255) and `slti $reg, $idx, 0xFF` (255) bounding CColStore's 255-slot pool.
 COL_BOUND_PCS = {
     0x39F0A8,  # CColStore::Initialise (`addiu $a1, $zero, 0xFF`)

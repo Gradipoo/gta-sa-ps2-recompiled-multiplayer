@@ -111,6 +111,11 @@ def wait_for_exit(pid, seconds):
 
 def start_launcher(exe, root):
     env = dict(os.environ, SA_UPDATE_JUST_UPDATED="1")
+    if env.get("SA_SYNC_INCREMENTAL") == "1":
+        # an AppImage: its mount (the compiler the new launcher builds with) stays while the handles this process inherited
+        # are open, so the new launcher takes this process's place instead of starting beside it
+        os.chdir(root)
+        os.execve(exe, [exe], env)
     if sys.platform == "darwin" and exe.endswith(".app"):
         subprocess.Popen(["open", exe], env=env)
     elif os.name == "nt":
@@ -136,6 +141,7 @@ def main(argv=None):
     ap.add_argument("--root", required=True, help="the install folder (the source tree)")
     ap.add_argument("--pid", type=int, default=0, help="the launcher's process id: wait for it to end")
     ap.add_argument("--exe", default="", help="the launcher to start afterwards (GTASALauncher, .exe, or the .app)")
+    ap.add_argument("--fallback", default="", help="started when --exe is not there (an AppImage's own launcher)")
     ap.add_argument("--note", default="", help="a file the new launcher reads once: what happened")
     ap.add_argument("--prev", default="", help="the previous version's folder (default: <root>.prev)")
     ap.add_argument("--rollback-only", action="store_true", help="only put the previous source back")
@@ -169,8 +175,9 @@ def main(argv=None):
     print("the launcher did not build (exit %d): putting the previous version back" % code, flush=True)
     ok, message = rollback(root, prev)
     write_note(a.note, ok=False, stage="build", message="The new version did not build, so the previous one was put back. " + (message if ok else "Rolling back failed: " + message))
-    if a.exe and not a.no_launch and os.path.exists(a.exe):
-        start_launcher(a.exe, root)
+    old = a.exe if os.path.exists(a.exe) else a.fallback
+    if old and not a.no_launch and os.path.exists(old):
+        start_launcher(old, root)
     return 1
 
 

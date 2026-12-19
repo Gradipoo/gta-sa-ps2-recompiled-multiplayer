@@ -61,6 +61,7 @@ search for it: `python3 tools/find_helper.py <words>`; before using a game addre
 - `src/util/clock.h`: `nowNs`, `nowMs`, `nowMsF`, `nowSeconds`, `localStamp`, `utcStamp`, `isoLocal`
 - `src/util/crc32.h`: `crc32`
 - `src/util/env.h`: `rawValue`, `nonEmpty`, `forReport`, `isSet`, `isNonEmpty`, `strOr`, `firstNonEmpty`, `opt`, `optExact`, `optSet`, `flag`, `flagExact`, `defaultOn`, `off`, ...
+- `src/util/exe_path.h`: `selfExePath`
 - `src/util/file_io.h`: `uniqueDir`, `statStamp`, `readFile`, `readBytes`, `writeFile`, `readTail`, `writeFileAtomic`
 - `src/util/https.h`: `perform`, `setTransport`, `hasBackend`, `splitUrl`, `isLoopbackHost`, `urlPermitted`, `wipe`, `errorText`
 - `src/util/json_out.h`: `JsonOut`, `object`, `array`, `end`, `str`, `num`, `i`, `u`, `b`, `hex`, `null`, `raw`, `text`, `open`, ...
@@ -98,7 +99,7 @@ search for it: `python3 tools/find_helper.py <words>`; before using a game addre
 - `tools/elfio.py`: `elf_segments`, `elf_sections`
 - `tools/filehash.py`: `file_hash`
 - `tools/gamectl.py`: `send`, `send_ok`, `available`, `port_taken`, `wait`, `test_save_dir`, `place_test_save`, `save_verdict`, `rss_mb`, `footprint_mb`, `add_hidden_args`, `split_argv`, `numbers`, `cleo_shared`, ...
-- `tools/guestdb.py`: `find_dir`, `hexa`, `functions`, `containing_function`, `symbols`, `research_files`, `research_symbols`, `memshim`, `memshim_globals`, `reloc`, `wideids`, `table_of`, `relocated_new`, `generated_dir`, ...
+- `tools/guestdb.py`: `find_dir`, `hexa`, `functions`, `containing_function`, `demangle`, `name_table`, `symbols_by_addr`, `symbols`, `research_files`, `research_symbols`, `memshim`, `memshim_globals`, `reloc`, `wideids`, ...
 - `tools/headless.py`: `compiler`, `build_test`, `run_cpp_test`, `run_check`
 - `tools/pngio.py`: `chunks`, `png_size`, `unfilter_row`, `png_chunk`, `encode`
 - `tools/progress.py`: `utf8_output`, `json_progress`, `event`, `stage`, `die`, `game_from_argv`, `apply_game_arg`
@@ -107,7 +108,7 @@ search for it: `python3 tools/find_helper.py <words>`; before using a game addre
 - `tools/slots.py`: `count`, `acquire`, `status`
 - `tools/toolchain.py`: `read_build_pointer`, `show`, `exe`, `ghidra_home`, `game_exe`, `tool`, `set_json_progress`, `stage`, `fail`, `remember_error`, `ini_value`, `find_iso`, `source_version`, `game_input_files`, ...
 
-Feature headers in `src/` export their module's API too (285 headers); search them with find_helper.py.
+Feature headers in `src/` export their module's API too (293 headers); search them with find_helper.py.
 
 ## Copied helpers (defined in >= 4 files): use the home, do not add a copy
 

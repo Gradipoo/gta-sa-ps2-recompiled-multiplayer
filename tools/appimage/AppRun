@@ -107,6 +107,11 @@ esac
 
 # no argument: the project's launcher. The one the AppImage carries was built with this toolchain; only an image packed with
 # --no-launcher has none: then it is built now (a few minutes, once, without a window: the same step as start.sh)
+# After the launcher's Update the new one is built into the source; it is used until a newer AppImage replaces that source
+# (sync-source writes the stamp then, and only then).
+if [ -x "$SRC/GTASALauncher" ] && [ "$SRC/GTASALauncher" -nt "$SRC/.sa-source-stamp" ]; then
+    exec "$SRC/GTASALauncher" "$@"
+fi
 if [ -x "$LAUNCHER_REAL" ]; then
     exec "$LAUNCHER_REAL" "$@"
 fi

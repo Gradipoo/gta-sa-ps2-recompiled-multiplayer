@@ -1,198 +1,434 @@
 // See touch_editor.h.
 #include "platform/touch/touch_editor.h"
+#include "util/str.h"
 
 #include <algorithm>
 #include <cmath>
 
 namespace touch
 {
-    void EditorPanel::layout(const PanelModel &m, float w, float h, float u, float insetT, float insetB)
+    float overlapArea(const PanelRect &a, const PanelRect &b)
     {
-        // the touch target: 44 points, never under 7 mm (a unit is 1/135 inch: 7 mm = 37 units); on a small screen
-        // smaller until the panel fits (never under 4.5 mm)
-        float t = std::round(std::max(44.0f, 37.0f * u));
-        for (int i = 0; i < 8; ++i)
+        const float w = std::min(a.x1, b.x1) - std::max(a.x0, b.x0), h = std::min(a.y1, b.y1) - std::max(a.y0, b.y0);
+        return w > 0.0f && h > 0.0f ? w * h : 0.0f;
+    }
+
+    namespace
+    {
+        using Rows = std::vector<std::vector<PanelItem>>;
+
+        PanelItem panelButton(PanelAct act, const std::string &label, float w)
         {
-            layoutAt(m, w, h, u, insetT, insetB, t);
-            if (frame.h() <= h - insetT - insetB || t <= 24.0f * u)
-                break;
-            t = std::max(24.0f * u, std::round(t * 0.88f));
+            PanelItem it;
+            it.act = act;
+            it.label = label;
+            it.r.x1 = w;
+            return it;
+        }
+        PanelItem panelIcon(PanelAct act, PanelIcon icon, float w, bool enabled = true)
+        {
+            PanelItem it = panelButton(act, "", w);
+            it.icon = icon;
+            it.enabled = enabled;
+            return it;
+        }
+
+        // The rows' places from (0, 0) on: `t` high, `gap` apart. Returns the size (pad around it).
+        PanelRect layRows(Rows &rows, float t, float gap, float pad)
+        {
+            PanelRect box;
+            float y = pad;
+            for (auto &row : rows)
+            {
+                float x = pad;
+                for (PanelItem &it : row)
+                {
+                    const float w = it.r.x1;
+                    it.r = PanelRect{x, y, x + w, y + t};
+                    x += w + gap;
+                }
+                box.x1 = std::max(box.x1, x - gap + pad);
+                y += t + gap;
+            }
+            box.y1 = y - gap + pad;
+            return box;
+        }
+
+        void addRows(std::vector<PanelItem> &items, const Rows &rows, const PanelRect &at)
+        {
+            for (const auto &row : rows)
+                for (PanelItem it : row)
+                {
+                    it.r = PanelRect{it.r.x0 + at.x0, it.r.y0 + at.y0, it.r.x1 + at.x0, it.r.y1 + at.y0};
+                    items.push_back(it);
+                }
+        }
+
+        PanelRect rectAt(float x, float y, float w, float h) { return PanelRect{x, y, x + w, y + h}; }
+
+        // w x h kept inside `area` (its top left corner stays in when it is too large)
+        PanelRect keptIn(float x, float y, float w, float h, const PanelRect &area)
+        {
+            return rectAt(std::max(area.x0, std::min(x, area.x1 - w)), std::max(area.y0, std::min(y, area.y1 - h)), w, h);
+        }
+
+        // The place in `area` for w x h that costs least, looked for in steps.
+        template <class Cost> PanelRect bestSpot(float w, float h, const PanelRect &area, float step, Cost cost, float *least = nullptr)
+        {
+            PanelRect best = keptIn(area.x0, area.y0, w, h, area);
+            float bestCost = cost(best);
+            const float lastX = std::max(area.x0, area.x1 - w), lastY = std::max(area.y0, area.y1 - h);
+            for (float y = area.y0;; y = std::min(y + step, lastY))
+            {
+                for (float x = area.x0;; x = std::min(x + step, lastX))
+                {
+                    const PanelRect r = rectAt(x, y, w, h);
+                    if (const float c = cost(r); c < bestCost)
+                    {
+                        bestCost = c;
+                        best = r;
+                    }
+                    if (x >= lastX)
+                        break;
+                }
+                if (y >= lastY)
+                    break;
+            }
+            if (least)
+                *least = bestCost;
+            return best;
+        }
+
+        float covered(const PanelRect &r, const std::vector<PanelRect> &others, float gap)
+        {
+            float a = 0.0f;
+            for (const PanelRect &o : others)
+                a += overlapArea(r, o.grown(gap));
+            return a;
+        }
+
+        // how far apart two boxes are (0: they touch)
+        float panelGap(const PanelRect &a, const PanelRect &b)
+        {
+            return std::hypot(std::max({0.0f, a.x0 - b.x1, b.x0 - a.x1}), std::max({0.0f, a.y0 - b.y1, b.y0 - a.y1}));
+        }
+
+        constexpr float kGap = 0.1f, kPad = 0.1f; // of the touch target
+    }
+
+    float EditorPanel::textWidth(const std::string &s, float size) { return static_cast<float>(sa_util::utf8Length(s)) * size * 0.58f; }
+
+    void EditorPanel::layout(const PanelModel &m, const PanelRect &safe, float u)
+    {
+        items.clear();
+        sheet = tools = PanelRect{};
+        status = m.status;
+        if (!(safe == m_safe))
+        {
+            m_safe = safe;
+            m_barPlaced = m_barMoved = false;
+            m_toolsFor = -1;
+            m_toastFor.clear();
+        }
+        // the touch target: 44 points, never under 7 mm (a unit is 1/135 inch: 7 mm = 37 units)
+        target = std::round(std::max(44.0f, 37.0f * u));
+        layoutBar(m);
+        sheetFrom = items.size();
+        if (m.page != PanelPage::None)
+            layoutSheet(m);
+        else if (m.selection >= 0 && !m.busy)
+        {
+            layoutTools(m);
+            sheetFrom = items.size();
+        }
+        else
+            m_toolsFor = -1; // placed again once the finger is up
+
+        if (m.status.empty())
+        {
+            toast = PanelRect{};
+            m_toastFor.clear();
+        }
+        else if (const std::string key = m.status + "/" + std::to_string(static_cast<int>(m.page)) + "/" + std::to_string(m_toolsFor);
+                 !m.busy && (key != m_toastFor || overlapArea(toast, bar) > 0.0f))
+        {
+            m_toastFor = key;
+            const float size = target * 0.36f;
+            toast = PanelRect{}; // not in its own way
+            toast = spotFor(std::min(textWidth(m.status, size) + target * 0.6f, safe.w()), target * 0.7f);
         }
     }
 
-    void EditorPanel::layoutAt(const PanelModel &m, float w, float h, float u, float insetT, float insetB, float t)
+    void EditorPanel::layoutBar(const PanelModel &m)
     {
-        (void)u;
-        items.clear();
-        target = t;
-        fontSize = std::round(target * 0.4f);
-        pad = std::round(target * 0.22f);
-        const float gap = std::round(target * 0.14f);
-        const float maxW = std::max(target * 4.0f, w - 2.0f * pad);
-
-        struct Row
-        {
-            std::vector<PanelItem> items;
-        };
-        std::vector<Row> rows;
-        auto button = [&](PanelAct act, const std::string &label, int arg = 0, bool on = false, bool enabled = true) {
-            PanelItem it;
-            it.act = act;
-            it.arg = arg;
-            it.label = label;
-            it.on = on;
-            it.enabled = enabled;
-            it.r.x1 = std::max(target, textWidth(label) + 2.0f * pad);
-            return it;
-        };
-        auto icon = [&](PanelAct act, PanelIcon ic, bool enabled = true) {
-            PanelItem it;
-            it.act = act;
-            it.icon = ic;
-            it.enabled = enabled;
-            it.r.x1 = target;
-            return it;
-        };
-        auto text = [&](const std::string &label, float minW = 0.0f) {
-            PanelItem it;
-            it.label = label;
-            it.r.x1 = std::max(minW, textWidth(label) + pad);
-            return it;
-        };
-
-        auto field = [&](float minW) {
-            PanelItem it;
-            it.field = true;
-            it.r.x1 = minW;
-            return it;
-        };
-
-        if (m.renaming)
-        {
-            Row head;
-            head.items.push_back(text("Name for this layout (" + std::to_string(m.renameLimit) + " letters at most)"));
-            rows.push_back(head);
-            Row in;
-            in.items.push_back(field(textWidth(std::string(static_cast<size_t>(m.renameLimit) + 2, 'm')) * 0.8f));
-            PanelItem ok = button(PanelAct::RenameOk, "OK");
-            ok.primary = true;
-            in.items.push_back(ok);
-            in.items.push_back(button(PanelAct::RenameCancel, "Cancel"));
-            rows.push_back(in);
-        }
-        else
-        {
-        Row title;
-        title.items.push_back(text("Edit layout - " + m.screenClass));
-        title.items.push_back(button(PanelAct::Move, "Move panel"));
-        PanelItem done = button(PanelAct::Done, "Done");
-        done.primary = true;
-        title.items.push_back(done);
-        rows.push_back(title);
-
-        Row ctx;
-        for (size_t i = 0; i < m.contexts.size(); ++i)
-            ctx.items.push_back(button(PanelAct::Context, m.contexts[i], static_cast<int>(i), static_cast<int>(i) == m.context));
-        rows.push_back(ctx);
-
-        Row sel;
-        const bool any = !m.selection.empty();
-        sel.items.push_back(text(any ? m.selection : "Tap a button to pick it", textWidth("Tap a button to pick it") * 0.5f));
-        sel.items.push_back(button(PanelAct::Whole, m.whole ? "Whole group" : "This button", 0, m.whole));
-        sel.items.push_back(icon(PanelAct::SizeDown, PanelIcon::Minus, any));
-        sel.items.push_back(text(std::to_string(m.selectionSize) + " %", textWidth("200 %") + pad));
-        sel.items.push_back(icon(PanelAct::SizeUp, PanelIcon::Plus, any));
-        sel.items.push_back(button(PanelAct::OnOff, m.selectionOff ? "Switch on" : "Switch off", 0, m.selectionOff, m.one));
-        sel.items.push_back(button(PanelAct::ResetThis, "Reset this", 0, false, any));
-        rows.push_back(sel);
-
-        Row all;
-        all.items.push_back(text("All:"));
-        all.items.push_back(icon(PanelAct::AllSizeDown, PanelIcon::Minus));
-        all.items.push_back(text("Size " + std::to_string(m.size) + " %", textWidth("Size 140 %") + pad));
-        all.items.push_back(icon(PanelAct::AllSizeUp, PanelIcon::Plus));
-        all.items.push_back(icon(PanelAct::OpacityDown, PanelIcon::Minus));
-        all.items.push_back(text("Opacity " + std::to_string(m.opacity) + " %", textWidth("Opacity 100 %") + pad));
-        all.items.push_back(icon(PanelAct::OpacityUp, PanelIcon::Plus));
-        all.items.push_back(button(PanelAct::Snap, "Snap", 0, m.snap));
-        all.items.push_back(button(PanelAct::ResetAll, "Reset all"));
-        rows.push_back(all);
-
-        Row lay;
-        lay.items.push_back(icon(PanelAct::LayoutPrev, PanelIcon::Left));
-        lay.items.push_back(text(m.layout, textWidth("Left-handed (in use)") + pad));
-        lay.items.push_back(icon(PanelAct::LayoutNext, PanelIcon::Right));
-        lay.items.push_back(button(PanelAct::Load, "Load", 0, false, m.layoutLoadable));
-        lay.items.push_back(button(PanelAct::Save, "Save", 0, false, m.layoutSavable));
-        lay.items.push_back(button(PanelAct::Rename, "Rename", 0, false, m.layoutCustom));
-        lay.items.push_back(button(PanelAct::Delete, m.deleteArmed ? "Sure?" : "Delete", 0, m.deleteArmed, m.layoutCustom));
-        rows.push_back(lay);
-
-        }
-
-        // lines: a row wraps where it is wider than the screen
-        std::vector<std::vector<PanelItem>> lines;
-        for (Row &r : rows)
-        {
-            std::vector<PanelItem> line;
-            float x = 0.0f;
-            for (PanelItem &it : r.items)
+        const std::string context = m.context >= 0 && m.context < static_cast<int>(m.contexts.size()) ? m.contexts[m.context] : m.tr("Menus");
+        const std::string done = m.tr("Done");
+        const float size = target * 0.4f, gap = target * kGap, pad = target * kPad;
+        float longest = textWidth(context, size); // the context button as wide as its longest name: the bar keeps its size
+        for (const std::string &c : m.contexts)
+            longest = std::max(longest, textWidth(c, size));
+        auto build = [&](Rows &rows) {
+            float contextW = longest + target * (m_barNarrow ? 0.35f : 0.9f), doneW = std::max(target, textWidth(done, size) + target * (m_barNarrow ? 0.15f : 0.7f));
+            const float grip = target * 0.45f, others = grip + 2.0f * target + 4.0f * gap + 2.0f * pad;
+            if (const float room = m_safe.w() - others; contextW + doneW > room) // a narrow screen: the words shrink
             {
-                const float iw = std::min(it.r.x1, maxW);
-                if (!line.empty() && x + gap + iw > maxW)
+                const float k = std::max(0.0f, room) / (contextW + doneW);
+                contextW = std::max(target, contextW * k);
+                doneW = std::max(target, doneW * k);
+            }
+            rows.assign(1, {});
+            rows[0].push_back(panelIcon(PanelAct::Grip, PanelIcon::Grip, grip));
+            PanelItem ctx = panelButton(PanelAct::Contexts, context, contextW);
+            ctx.icon = PanelIcon::Down;
+            ctx.on = m.page == PanelPage::Contexts;
+            rows[0].push_back(ctx);
+            rows[0].push_back(panelIcon(PanelAct::Undo, PanelIcon::Undo, target, m.canUndo));
+            PanelItem more = panelIcon(PanelAct::More, PanelIcon::More, target);
+            more.on = m.page == PanelPage::More || m.page == PanelPage::Layouts || m.page == PanelPage::Rename;
+            rows[0].push_back(more);
+            PanelItem dn = panelButton(PanelAct::Done, done, doneW);
+            dn.primary = true;
+            rows[0].push_back(dn);
+            return layRows(rows, target, gap, pad);
+        };
+        Rows rows;
+        PanelRect box = build(rows);
+        if (m_barMoved)
+            bar = keptIn(bar.x0, bar.y0, box.w(), box.h(), m_safe);
+        else if (!m_barPlaced || std::fabs(bar.w() - box.w()) > 0.5f ||
+                 (!m.busy && m.page == PanelPage::None && m.obstacles != m_obstacles && covered(bar, m.obstacles, 0.0f) > 0.0f))
+        {
+            // the edge where it covers no control: the bottom or the top, as near its middle as there is room; where there is
+            // none, a bar with less air around its words
+            const float mid = (m_safe.x0 + m_safe.x1) / 2.0f;
+            for (const bool narrow : {false, true})
+            {
+                m_barNarrow = narrow;
+                box = build(rows);
+                const float clear = target * (narrow ? 0.02f : 0.08f);
+                bar = bestSpot(box.w(), box.h(), m_safe, target / (narrow ? 12.0f : 5.0f), [&](const PanelRect &r) {
+                    return covered(r, m.obstacles, clear) * 1000.0f / target + 2.0f * std::min(r.y0 - m_safe.y0, m_safe.y1 - r.y1) +
+                           0.5f * std::fabs((r.x0 + r.x1) / 2.0f - mid);
+                });
+                if (covered(bar, m.obstacles, 0.0f) <= 0.0f)
+                    break;
+            }
+            m_barPlaced = true;
+            m_toolsFor = -1;
+        }
+        if (!m.busy)
+            m_obstacles = m.obstacles;
+        addRows(items, rows, bar);
+    }
+
+    void EditorPanel::moveBar(float x, float y)
+    {
+        m_barMoved = true;
+        bar = keptIn(x, y, bar.w(), bar.h(), m_safe);
+        m_toolsFor = -1;
+        m_toastFor.clear();
+    }
+
+    void EditorPanel::layoutTools(const PanelModel &m)
+    {
+        const float gap = target * kGap, pad = target * kPad, valueW = std::max(target * 1.3f, textWidth("200 %", target * 0.36f) + gap);
+        PanelItem group = panelIcon(PanelAct::Whole, PanelIcon::Group, target, m.hasGroup);
+        group.on = m.whole && m.hasGroup;
+        PanelItem value = panelButton(PanelAct::None, std::to_string(m.selectionSize) + " %", valueW);
+        PanelItem off = panelIcon(PanelAct::OnOff, m.selectionOff ? PanelIcon::EyeOff : PanelIcon::Eye, target);
+        off.on = m.selectionOff;
+        const PanelItem minus = panelIcon(PanelAct::SizeDown, PanelIcon::Minus, target, m.selectionSize > 50),
+                        plus = panelIcon(PanelAct::SizeUp, PanelIcon::Plus, target, m.selectionSize < 200),
+                        reset = panelIcon(PanelAct::ResetThis, PanelIcon::Reset, target, m.selectionChanged);
+        // one line; where that does not fit, two
+        const Rows shapes[] = {{{minus, value, plus, group, off, reset}}, {{minus, value, plus}, {group, off, reset}}};
+        auto over = [&](const PanelRect &r, float gap) { return overlapArea(r, m.selectionBox.grown(target * gap)) + overlapArea(r, bar.grown(target * gap)); };
+        auto shape = [&](int i, PanelRect &box) {
+            Rows rows = shapes[i];
+            if (i == 1)
+                for (size_t k = 0; k < rows[1].size(); ++k) // the second line as wide as the first
+                    rows[1][k].r.x1 = (valueW + 2.0f * target) / 3.0f;
+            box = layRows(rows, target, gap, pad);
+            return rows;
+        };
+        if (m_toolsFor == m.selection)
+        {
+            // where they are, while that is still beside the control (the size buttons do not run away from the finger)
+            PanelRect box;
+            const Rows rows = shape(m_toolsShape, box);
+            if (over(m_toolsAt, 0.03f) <= 0.0f && panelGap(m_toolsAt, m.selectionBox) < m_toolsApart + target)
+            {
+                tools = m_toolsAt;
+                return addRows(items, rows, tools);
+            }
+        }
+        float least = 0.0f;
+        for (int i = 0; i < 2; ++i)
+        {
+            PanelRect box;
+            shape(i, box);
+            const float cx = (m.selectionBox.x0 + m.selectionBox.x1) / 2.0f, cy = (m.selectionBox.y0 + m.selectionBox.y1) / 2.0f;
+            float cost = 0.0f;
+            const PanelRect r = bestSpot(box.w(), box.h(), m_safe, target / 5.0f, [&](const PanelRect &p) {
+                return over(p, 0.1f) * 1000.0f / target + 3.0f * covered(p, m.obstacles, 0.0f) / target + std::fabs(panelGap(p, m.selectionBox) - target * 0.35f) +
+                       0.25f * std::hypot((p.x0 + p.x1) / 2.0f - cx, (p.y0 + p.y1) / 2.0f - cy);
+            }, &cost);
+            cost += static_cast<float>(i) * target;
+            if (i == 0 || cost < least)
+            {
+                least = cost;
+                m_toolsAt = r;
+                m_toolsShape = i;
+            }
+        }
+        m_toolsFor = m.selection;
+        m_toolsApart = panelGap(m_toolsAt, m.selectionBox);
+        tools = m_toolsAt;
+        PanelRect box;
+        addRows(items, shape(m_toolsShape, box), tools);
+    }
+
+    void EditorPanel::layoutSheet(const PanelModel &m)
+    {
+        float t = target;
+        for (int attempt = 0;; ++attempt)
+        {
+            const float size = t * 0.4f, gap = t * kGap, pad = t * 0.2f, maxW = m_safe.w() - 2.0f * pad;
+            auto width = [&](const std::string &s) { return textWidth(s, size) + t * 0.6f; };
+            Rows rows;
+            auto grid = [&](const std::vector<std::vector<PanelItem>> &cells, int columns) {
+                for (size_t i = 0; i < cells.size(); ++i)
                 {
-                    lines.push_back(line);
-                    line.clear();
-                    x = 0.0f;
+                    if (i % static_cast<size_t>(columns) == 0)
+                        rows.emplace_back();
+                    rows.back().insert(rows.back().end(), cells[i].begin(), cells[i].end());
                 }
-                it.r.x0 = line.empty() ? 0.0f : x + gap;
-                it.r.x1 = it.r.x0 + iw;
-                x = it.r.x1;
-                line.push_back(it);
-            }
-            lines.push_back(line);
-        }
-        float panelW = 0.0f;
-        for (const auto &line : lines)
-            panelW = std::max(panelW, line.empty() ? 0.0f : line.back().r.x1);
-        const bool status = !m.status.empty();
-        const float panelH = static_cast<float>(lines.size()) * target + static_cast<float>(lines.size() - 1) * gap +
-                             (status ? fontSize * 1.4f : 0.0f);
-        frame.x0 = std::round((w - panelW) / 2.0f) - pad;
-        frame.x1 = frame.x0 + panelW + 2.0f * pad;
-        const float fh = panelH + 2.0f * pad;
-        const float top = insetT + pad, bottom = h - insetB - pad;
-        frame.y0 = m.place == 1 ? top : m.place == 2 ? bottom - fh : std::round((h - fh) / 2.0f);
-        frame.y0 = std::max(insetT, std::min(frame.y0, h - insetB - fh));
-        frame.y1 = frame.y0 + fh;
-        float y = frame.y0 + pad;
-        for (auto &line : lines)
-        {
-            // each line centred in the panel
-            const float lw = line.empty() ? 0.0f : line.back().r.x1, dx = frame.x0 + pad + std::round((panelW - lw) / 2.0f);
-            for (PanelItem &it : line)
+            };
+            auto widest = [&](const std::vector<std::string> &words) {
+                float w = t;
+                for (const std::string &s : words)
+                    w = std::max(w, width(s));
+                return w;
+            };
+            switch (m.page)
             {
-                it.r.x0 += dx;
-                it.r.x1 += dx;
-                it.r.y0 = y;
-                it.r.y1 = y + target;
-                items.push_back(it);
+            case PanelPage::Contexts:
+            {
+                const float w = std::min(std::max(widest(m.contexts), t * 2.0f), (maxW - 2.0f * gap) / 3.0f);
+                std::vector<std::vector<PanelItem>> cells;
+                for (size_t i = 0; i < m.contexts.size(); ++i)
+                {
+                    PanelItem it = panelButton(PanelAct::Context, m.contexts[i], w);
+                    it.arg = static_cast<int>(i);
+                    it.on = it.arg == m.context;
+                    cells.push_back({it});
+                }
+                grid(cells, 3);
+                break;
             }
-            y += target + gap;
+            case PanelPage::More:
+            {
+                const std::string words[] = {m.tr("Size"), m.tr("Opacity"), m.tr("Snap to grid"), m.tr("Saved layouts"), m.tr("Undo all changes"),
+                                             m.armed == PanelAct::ResetAll ? m.tr("Sure?") : m.tr("Reset all")};
+                const float value = std::max(t * 1.3f, textWidth("100 %", size) + gap), steps = value + 2.0f * t + 3.0f * gap;
+                float w = std::max(widest({words[0], words[1]}) + steps, widest({words[2], words[3]}) + t * 1.2f);
+                w = std::min(std::max(w, widest({words[4], words[5]})), maxW);
+                auto stepper = [&](const std::string &label, int v, int low, int high, PanelAct down, PanelAct up) {
+                    PanelItem name = panelButton(PanelAct::None, label, w - steps);
+                    name.left = true;
+                    return std::vector<PanelItem>{name, panelIcon(down, PanelIcon::Minus, t, v > low),
+                                                  panelButton(PanelAct::None, std::to_string(v) + " %", value), panelIcon(up, PanelIcon::Plus, t, v < high)};
+                };
+                PanelItem snap = panelButton(PanelAct::Snap, words[2], w), layouts = panelButton(PanelAct::Layouts, words[3], w),
+                          undo = panelButton(PanelAct::UndoAll, words[4], w), reset = panelButton(PanelAct::ResetAll, words[5], w);
+                snap.on = m.snap;
+                snap.toggle = snap.left = layouts.left = undo.left = reset.left = true;
+                layouts.icon = PanelIcon::Right;
+                undo.enabled = m.canUndo;
+                reset.danger = m.armed == PanelAct::ResetAll;
+                // one column where the screen is tall, else two
+                const bool two = 2.0f * w + gap <= maxW && 6.0f * (t + gap) + 2.0f * pad > m_safe.h() * 0.5f;
+                grid({stepper(words[0], m.size, 70, 140, PanelAct::AllSizeDown, PanelAct::AllSizeUp),
+                      stepper(words[1], m.opacity, 30, 100, PanelAct::OpacityDown, PanelAct::OpacityUp), {snap}, {layouts}, {undo}, {reset}},
+                     two ? 2 : 1);
+                break;
+            }
+            case PanelPage::Layouts:
+            {
+                const std::string saveNew = m.tr("Save as new");
+                int columns = 4;
+                float cell = t * 2.9f;
+                for (; columns > 2 && static_cast<float>(columns) * (cell + gap) - gap > maxW; --columns)
+                    ;
+                cell = std::min(cell, (maxW + gap) / static_cast<float>(columns) - gap);
+                const float full = static_cast<float>(columns) * (cell + gap) - gap;
+                PanelItem add = panelButton(PanelAct::SaveNew, saveNew, std::min(width(saveNew), full * 0.5f));
+                add.enabled = m.slotFree;
+                PanelItem title = panelButton(PanelAct::None, m.tr("Saved layouts"), full - t - add.r.x1 - 2.0f * gap);
+                title.left = true;
+                rows.push_back({panelIcon(PanelAct::Back, PanelIcon::Left, t), title, add});
+                std::vector<std::vector<PanelItem>> cells;
+                for (const PanelLayout &l : m.layouts)
+                {
+                    PanelItem it = panelButton(PanelAct::Load, l.name, cell);
+                    it.arg = l.index;
+                    it.on = l.inUse;
+                    it.picked = l.picked;
+                    cells.push_back({it});
+                }
+                grid(cells, columns);
+                if (m.slotPicked)
+                {
+                    const float w = (full - 2.0f * gap) / 3.0f;
+                    PanelItem del = panelButton(PanelAct::Delete, m.armed == PanelAct::Delete ? m.tr("Sure?") : m.tr("Delete"), w);
+                    del.danger = m.armed == PanelAct::Delete;
+                    rows.push_back({panelButton(PanelAct::Save, m.tr("Save"), w), panelButton(PanelAct::Rename, m.tr("Rename"), w), del});
+                }
+                break;
+            }
+            case PanelPage::Rename:
+            {
+                const std::string ok = "OK", cancel = m.tr("Cancel");
+                const float okW = std::max(t * 1.2f, width(ok)), cancelW = width(cancel);
+                const float full = std::min(std::max(static_cast<float>(m.renameLimit) * size * 0.7f, t * 3.0f) + okW + cancelW + 2.0f * gap, maxW);
+                PanelItem name = panelButton(PanelAct::None, "", full - okW - cancelW - 2.0f * gap);
+                name.field = true;
+                PanelItem okItem = panelButton(PanelAct::RenameOk, ok, okW);
+                okItem.primary = true;
+                rows.push_back({name, okItem, panelButton(PanelAct::RenameCancel, cancel, cancelW)});
+                break;
+            }
+            default: return;
+            }
+            const PanelRect box = layRows(rows, t, gap, pad);
+            const float above = bar.y0 - m_safe.y0, below = m_safe.y1 - bar.y1, space = target * 0.1f;
+            // a very small screen: smaller buttons until the sheet fits (never under 4.5 mm)
+            if (box.h() > m_safe.h() && attempt < 6)
+            {
+                t = std::max(target * 0.65f, std::round(t * 0.9f));
+                continue;
+            }
+            // from the bar towards the side with more room; the name field at the top, clear of the on-screen keyboard
+            const float x = (bar.x0 + bar.x1 - box.w()) / 2.0f;
+            const float y = m.page == PanelPage::Rename ? m_safe.y0 + pad : above > below ? bar.y0 - space - box.h() : bar.y1 + space;
+            sheet = keptIn(x, y, box.w(), box.h(), m_safe);
+            addRows(items, rows, sheet);
+            return;
         }
-        if (status)
-        {
-            PanelItem it;
-            it.label = m.status;
-            it.r = PanelRect{frame.x0 + pad, y - gap, frame.x1 - pad, y - gap + fontSize * 1.4f};
-            items.push_back(it);
-        }
+    }
+
+    PanelRect EditorPanel::spotFor(float w, float h) const
+    {
+        return bestSpot(w, h, m_safe, target / 5.0f, [&](const PanelRect &r) {
+            return (overlapArea(r, bar.grown(target * 0.1f)) + overlapArea(r, tools) + overlapArea(r, sheet) + overlapArea(r, toast.grown(target * 0.1f)) + covered(r, m_obstacles, 0.0f)) * 100.0f / target +
+                   panelGap(r, bar) + 0.3f * std::fabs((r.x0 + r.x1 - bar.x0 - bar.x1) / 2.0f);
+        });
     }
 
     int EditorPanel::hit(float x, float y) const
     {
-        for (size_t i = 0; i < items.size(); ++i)
-            if (items[i].act != PanelAct::None && items[i].enabled && items[i].r.contains(x, y))
+        for (size_t i = items.size(); i-- > 0;)
+            if ((i >= sheetFrom || !sheet.contains(x, y)) && items[i].act != PanelAct::None && items[i].act != PanelAct::Grip && items[i].enabled && items[i].r.contains(x, y))
                 return static_cast<int>(i);
         return -1;
     }

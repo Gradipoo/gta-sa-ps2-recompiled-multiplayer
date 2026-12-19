@@ -5,10 +5,11 @@
 
 #include "screens/shell.h"
 
+#include <filesystem>
 #include <string>
 
 namespace screens::modkeys
 {
     // in a mod's details: the section from y; the y under it
-    float keysSection(App &app, Rect r, float y, const std::string &folder);
+    float keysSection(App &app, Rect r, float y, const std::string &folder, const std::filesystem::path &dir);
 }

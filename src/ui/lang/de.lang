@@ -57,11 +57,27 @@ A replay can leave side effects. A backup is made first.	Ein Replay kann Nebenwi
 A sample form for the exit audit.	Ein Beispielformular für das Exit-Audit.
 A script of the mod asks whether this key is down.	Ein Skript des Mods fragt ab, ob diese Taste gedrückt ist.
 A script of the mod waits for this word to be typed, like a cheat code. A key can fire it instead.	Ein Skript des Mods wartet, bis dieses Wort getippt wird, wie bei einem Cheat. Eine Taste kann das übernehmen.
+Aircraft	Flugzeug
+Bike	Motorrad
+Boat	Boot
+Car	Auto
+Changes the whole group	Ändert die ganze Gruppe
+Changes this button only	Ändert nur diese Taste
+Done	Fertig
 Down	Runter
+Drag a button to move it, pinch to resize it	Ziehen verschiebt eine Taste, zwei Finger ändern ihre Größe
 Local 2 players	Lokal zu zweit
 Map	Karte
+On foot	Zu Fuß
 Opens the pause menu's map and closes it again.	Öffnet die Karte im Pausenmenü und schließt sie wieder.
 PS2 buttons	PS2-Tasten
+Reset all	Alles zurücksetzen
+Save as new	Als neu speichern
+Saved layouts	Gespeicherte Layouts
+Snap to grid	Am Raster ausrichten
+Start or Settings must stay: they open the menus	Start oder Einstellungen muss bleiben: sie öffnen die Menüs
+Sure?	Sicher?
+Switched off. It stays faint here, so you can switch it on again.	Ausgeschaltet. Hier bleibt sie blass, zum Wiedereinschalten.
 Two players on this screen, the second with a controller: start, end and the controller mode. For friends on other devices: Multiplayer.	Zwei Spieler an diesem Bildschirm, der zweite mit einem Controller: starten, beenden und der Controller-Modus. Für Freunde an anderen Geräten: Mehrspieler.
 A short game sound when an achievement is unlocked.	Ein kurzer Spielton, wenn ein Erfolg freigeschaltet wird.
 A short sound for each menu move and action.	Ein kurzer Ton bei jeder Menübewegung und Aktion.
@@ -1006,6 +1022,7 @@ Red: the same key as one of the game's own; amber: a game control (CJ reacts too
 Refill health and armour	Gesundheit und Rüstung auffüllen
 Reload all scripts	Alle Skripte neu laden
 Mod fonts	Mod-Schriften
+Undo all changes	Alle Änderungen rückgängig
 Use the letters a mod brings. Off: the game's own text; the rest of the mod stays.	Die Schrift eines Mods verwenden. Aus: die Schrift des Spiels; der Rest des Mods bleibt.
 Reload data mods while playing	Daten-Mods im Spiel neu laden
 Reload the mods folder	Mods-Ordner neu laden
@@ -1573,6 +1590,7 @@ clash	Konflikt
 click: more	Klick: mehr
 close	schließen
 close the list	Liste schließen
+deleted	gelöscht
 do it	ausführen
 done	fertig
 drag to scroll	zum Scrollen ziehen
@@ -1584,6 +1602,7 @@ found	gefunden
 game key	Spieltaste
 keep a pack together	Paket zusammenhalten
 load earlier / later	früher / später laden
+loaded	geladen
 lock on first	erst anvisieren
 loses	verliert
 loses to {0}	verliert gegen {0}

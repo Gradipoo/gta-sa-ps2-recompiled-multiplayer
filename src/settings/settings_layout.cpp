@@ -85,6 +85,7 @@ namespace settings::layout
             RL("presets.balanced", "Graphics", "Presets", "Balanced look"),
             AL("graphics.model_memory_auto", "Graphics", "Memory", "Grow model memory when needed"),
             AL("display.gpu", "Graphics", "Hardware", "Graphics card"),
+            A("display.renderer", "Graphics", "Hardware"), // [sa] builds with more than one renderer (Windows with Vulkan)
 
             // ---- Audio ----
             RL("audio.volume", "Audio", "Volume", "Volume"),

@@ -47,6 +47,15 @@ Against a running game (control channel, `tools/gamectl.py`; a windowed or hidde
 | `native list`, `native OPCODE ARG...` | the game commands `game.native` knows |
 | `cleo list` | CLEO scripts and why one stopped |
 
+Without a running game (the mods folder only; an agent can do all of this from a shell):
+
+```bash
+python3 tools/mods.py list
+```
+
+`enable NAME`, `disable NAME`, `install FILE`, `allow NAME`, `revoke NAME` work the same way (`python3 tools/mods.py --help`);
+`python3 tools/mod_packs.py list` prints the catalogue's recipes.
+
 Hidden-run recipe (no window, a scratch copy of the data, nothing in your real folders): see the docstring of
 `tools/gamectl.py` (`HiddenGame`) and for the whole harness `python3 tools/find_helper.py gamectl`. In short:
 

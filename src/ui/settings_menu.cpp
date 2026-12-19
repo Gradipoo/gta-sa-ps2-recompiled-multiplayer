@@ -1155,7 +1155,9 @@ namespace ui
             for (const ui::prompts::Item &it : its)
                 need += ui::prompts::itemWidth(it, sz) + sz * 1.1f;
             const float pad = sz * 0.6f, w = std::min(need + pad * 2.0f, m.x1 - m.x0), h = sz * 1.32f + pad * 1.2f;
-            const float x = (m.x0 + m.x1 - w) * 0.5f, y = m.y1 - h - pad;
+            float x = 0.0f, y = 0.0f;
+            if (!touch::editorHintSpot(w, h, x, y)) // beside the editor's bar, off the controls
+                return;
             ImDrawList *dl = ImGui::GetForegroundDrawList();
             dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), theme::withAlpha(theme::palette().panel, 0.88f), h * 0.3f);
             ui::prompts::draw(dl, x + pad, y + h * 0.5f, x + w - pad, sz, its, theme::palette().dim, 1);
@@ -1191,7 +1193,8 @@ namespace ui
         }
         gtasa::diag::frame(); // [sa] F10 report page, report toasts, plugins switched off after errors
         platform::second::Scope there(gtasa::screen2::menusThere()); // [sa] the settings menu
-        touch::setEditorOverlay(&drawEditorHints); // drawn by the touch controls, over the editor's toolbar
+        touch::setEditorOverlay(&drawEditorHints); // drawn by the touch controls, beside the editor's bar
+        touch::setTranslator(&ui::gametext::trs);
         if (ps2control::hiddenMode() && !g_open) // a hidden run opens it only through openSettingsMenu
         {
             g_releaseWait = false; // no physical input to wait for

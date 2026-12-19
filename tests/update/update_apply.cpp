@@ -220,7 +220,7 @@ int main(int argc, char **argv)
                           "GTASALauncher.exe", "sa.ini", "launcher.ini", "mods/m/x.txt", "game.iso", "deep/dir/disc.ISO", "x/y/pack.sapack", "a/mc0/SLUS.ps2",
                           "third_party/parallel-gs", "third_party/parallel-gs/a.cpp", "generated-sa/x.cpp", "generated/y", "logs/a.log", "crashes/c",
                           "my.keystore", "x/release.jks", "./build/x", "build_launcher/x", "SLUS_209.46", "tools/__pycache__/x.pyc", "screenshots/a.png",
-                          "BUILD/x", "update_check.json", ".env", "deep/sub/sa.ini", "disc/game.bin"})
+                          "BUILD/x", "update_check.json", ".env", "deep/sub/sa.ini", "disc/game.bin", ".sa-source-stamp", ".sa-source-files"})
     {
         if (!protectedPath(p))
             std::printf("FAIL protected expected: %s\n", p), ++g_fail;

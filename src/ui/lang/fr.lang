@@ -64,11 +64,27 @@ A replay can leave side effects. A backup is made first.	Une relecture peut avoi
 A sample form for the exit audit.	Un formulaire d'exemple pour l'audit de sortie.
 A script of the mod asks whether this key is down.	Un script du mod vérifie si cette touche est enfoncée.
 A script of the mod waits for this word to be typed, like a cheat code. A key can fire it instead.	Un script du mod attend que ce mot soit tapé, comme un cheat. Une touche peut le faire à la place.
+Aircraft	Avion
+Bike	Moto
+Boat	Bateau
+Car	Voiture
+Changes the whole group	Modifie tout le groupe
+Changes this button only	Modifie ce bouton seulement
+Done	Terminé
 Down	Bas
+Drag a button to move it, pinch to resize it	Glisse un bouton pour le déplacer, pince pour changer sa taille
 Local 2 players	2 joueurs en local
 Map	Carte
+On foot	À pied
 Opens the pause menu's map and closes it again.	Ouvre la carte du menu pause et la referme.
 PS2 buttons	Boutons PS2
+Reset all	Tout réinitialiser
+Save as new	Enregistrer comme nouvelle
+Saved layouts	Dispositions enregistrées
+Snap to grid	Aligner sur la grille
+Start or Settings must stay: they open the menus	Start ou Réglages doit rester : ils ouvrent les menus
+Sure?	Sûr ?
+Switched off. It stays faint here, so you can switch it on again.	Désactivé. Il reste pâle ici, pour pouvoir le réactiver.
 Two players on this screen, the second with a controller: start, end and the controller mode. For friends on other devices: Multiplayer.	Deux joueurs sur cet écran, le second avec une manette : démarrer, arrêter et le mode des manettes. Pour des amis sur d'autres appareils : Multijoueur.
 A short game sound when an achievement is unlocked.	Un court son du jeu quand un succès est débloqué.
 A short sound for each menu move and action.	Un court son à chaque déplacement et action dans les menus.
@@ -1015,6 +1031,7 @@ Red: the same key as one of the game's own; amber: a game control (CJ reacts too
 Refill health and armour	Recharger santé et armure
 Reload all scripts	Recharger tous les scripts
 Mod fonts	Polices des mods
+Undo all changes	Annuler tous les changements
 Use the letters a mod brings. Off: the game's own text; the rest of the mod stays.	Utilise les lettres d'un mod. Non : le texte du jeu ; le reste du mod reste actif.
 Reload data mods while playing	Recharger les mods de données en jeu
 Reload the mods folder	Recharger le dossier des mods
@@ -1581,6 +1598,7 @@ clash	conflit
 click: more	clic : plus
 close	fermer
 close the list	fermer la liste
+deleted	supprimée
 do it	faire
 done	fait
 drag to scroll	glisser pour défiler
@@ -1592,6 +1610,7 @@ found	trouvée
 game key	touche du jeu
 keep a pack together	garder un pack ensemble
 load earlier / later	charger plus tôt / tard
+loaded	chargée
 lock on first	verrouille d'abord
 loses	perd
 loses to {0}	perd contre {0}

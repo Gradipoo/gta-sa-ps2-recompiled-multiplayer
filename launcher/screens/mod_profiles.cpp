@@ -316,10 +316,13 @@ namespace screens::modprof
         return it->second.note + (description.empty() ? "" : "  \xC2\xB7  " + description);
     }
 
+    bool hasProfiles() { return g.store && !g.profiles.empty(); }
+
     std::string categoryChip(const std::string &folder)
     {
         const auto it = g.mods.find(folder);
-        return g.store && it != g.mods.end() ? metaCategoryLabel(it->second.category) : std::string();
+        // "Misc" is where everything starts: a chip that says nothing
+        return g.store && it != g.mods.end() && metaCategoryLabel(it->second.category) != tr("Misc") ? metaCategoryLabel(it->second.category) : std::string();
     }
 
     bool shown(const std::string &folder)

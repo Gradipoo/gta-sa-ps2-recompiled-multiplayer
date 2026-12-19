@@ -55,7 +55,7 @@ Dropping a file on the game window still works on a computer, and `mods install 
 
 With a data home set (`src/util/sa_home.h`) the desktop folder is that home's `data/mods`; `SA_MODS_DIR` / `mods_dir=` override everywhere.
 
-**Mod packs and the progress of a big install.** The launcher's **Mods > Mod packs** page walks through a big pack: get it from the
+**Mod packs and the progress of a big install.** The launcher's **Mods > Catalogue** page walks through a big pack: get it from the
 author's page (we never host or download it), choose the file, install. **Mods > Catalogue** does the same for single mods. What it knows about a pack is a small recipe
 ([MOD_PACKS.md](MOD_PACKS.md)). `python3 tools/mods.py install FILE --progress json` prints `@sa` lines with real numbers: a
 `stage` (`check`, `space`, `unpack`, `sort`, `finish`) and `progress` lines with `bytes_done` / `bytes_total`, `mods_done` /
@@ -86,7 +86,7 @@ with a file over the limits ("What the installer does") is left out whole with t
 at the top or one or two wrapper folders down. A folder of a pack that holds its own `.img` next to sub folders stays one mod. The
 in-game installer and the phone installer (C++) follow the same rules (`python3 tools/mods_parity_check.py`). Test: `python3 tools/mods_gamefolder_check.py`. What the pack's parts do here: [MOD_INDEX.md](MOD_INDEX.md) "Packs".
 
-**Script access:** a mod with CLEO scripts may change the game's script variables (`cleo_globals`) without being asked. To take it back, open the mod and press **Revoke script access** (in the game: the mod's details, **A**; `mods deny NAME`; `python3 tools/mods.py revoke NAME`): `modmanager.ini [allow]` then holds `no_globals` for it. **Allow script access** gives it again. The other permissions (`cleo_any`, `cleo_memory`, `native_any`) are never given by default. `SA_MODS_ALLOW=0` = the old rule, only `mod.ini`.
+**Script access:** a mod with CLEO scripts may change the game's script variables (`cleo_globals`) without being asked. To take it back, open the mod, then **Settings**, and press **Revoke script access** (in the game: the mod's details, **A**; `mods deny NAME`; `python3 tools/mods.py revoke NAME`): `modmanager.ini [allow]` then holds `no_globals` for it. **Allow script access** gives it again. The other permissions (`cleo_any`, `cleo_memory`, `native_any`) are never given by default. `SA_MODS_ALLOW=0` = the old rule, only `mod.ini`.
 
 ## How SA modding normally works, and how this differs
 

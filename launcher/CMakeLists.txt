@@ -210,6 +210,7 @@ set(SA_LAUNCHER_COMMON
     "${SA_ROOT}/src/net/firewall.cpp"           # Windows: whether its firewall lets friends in to the game; only reads
     "${SA_ROOT}/src/settings/profiles.cpp"      # profiles, backups, migration (shared with the game)
     "${SA_ROOT}/src/game/sa_modkeymap_core.cpp" # a mod's key changes (modkeys.ini): the one reader / writer, shared with the game
+    "${SA_ROOT}/src/game/sa_modkeys_scan.cpp"   # which keys a mod's scripts use (the mod's Settings)
     "${SA_ROOT}/src/settings/look.cpp"          # the Look choice: its table and rules (shared with the game)
     "${SA_ROOT}/src/platform/memory.cpp"        # the computer's memory (the Mod packs page says what a big part needs), shared
     "${SA_ROOT}/src/util/update_check.cpp"      # the update check's logic (shared)
