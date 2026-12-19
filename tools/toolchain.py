@@ -831,7 +831,10 @@ def bundled_defines(root):
                "-DCMAKE_CXX_SCAN_FOR_MODULES=OFF",  # no C++ modules: the scan rules would hold clang's real resource-dir path
                "-DCMAKE_LINKER_TYPE=LLD",  # the bundled lld, never the computer's GNU ld (the launcher and the shader tools)
                "-DCMAKE_SYSROOT=" + os.path.join(root, "sysroot"), "-DCMAKE_FIND_ROOT_PATH=" + os.path.join(root, "sysroot"),
-               "-DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER"]
+               "-DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER",
+               # SDL takes the computer's liburing.h when the sysroot has none, then fails to compile it. The second define
+               # replaces the path an earlier configure cached, which SDL still reads with SDL_LIBURING off.
+               "-DSDL_LIBURING=OFF", "-DHAVE_LIBURING_H=OFF"]
     return defines
 
 
