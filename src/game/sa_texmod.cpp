@@ -6,6 +6,7 @@
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "game/sa_diag.h" // [sa] plugin health (docs/REPORTING.md)
 #include "game/sa_fontfill.h"
+#include "settings/settings.h"
 
 #include "game/sa_mod_formats.h"
 #include "game/sa_mods.h"
@@ -460,6 +461,9 @@ namespace sa::texmod
         }
 
         // the sources of the enabled mods, later (higher priority) wins; loose images over PC dictionaries
+        // [sa] mods.fonts off: a mod's letters are left out, the rest of the mod stays
+        bool modFonts() { return settings::value("mods.fonts") != 0; }
+
         std::vector<Source> collectSources(const ModDisc &disc, size_t &ignoredPc, std::string &log)
         {
             std::map<std::string, Source> byKey; // "scope|name"
@@ -474,6 +478,8 @@ namespace sa::texmod
                 if (!endsWith(leaf, ".txd"))
                     continue;
                 const std::string base = leaf.substr(0, leaf.size() - 4);
+                if (base == "fonts" && !modFonts())
+                    continue;
                 const bool modelTxd = pcModels.count(base) != 0; // the host drawer's model dictionary
                 if (modelTxd)
                 {
@@ -522,6 +528,8 @@ namespace sa::texmod
                     s.path = m.dir / fs::u8path(f.rel);
                     s.name = lower(u8(s.path.stem()));
                     s.scope = scopeOf(f.rel);
+                    if (s.scope == "fonts" && !modFonts())
+                        continue;
                     s.mod = m.name;
                     s.rel = f.rel;
                     s.bytes = f.bytes;
@@ -1502,6 +1510,20 @@ namespace sa::texmod
         return it == g_spare.end() ? std::set<std::string>() : it->second;
     }
     uint64_t tableGeneration() { return g_tableGen.load(); }
+
+    void registerSettings()
+    {
+        settings::Spec s;
+        s.key = "mods.fonts";
+        s.page = "Game";
+        s.section = "Mods";
+        s.label = "Mod fonts";
+        s.help = "Use the letters a mod brings. Off: the game's own text; the rest of the mod stays.";
+        s.defaultValue = 1;
+        s.apply = settings::Apply::Restart;
+        s.env = "SA_MODS_FONTS";
+        settings::add(std::move(s));
+    }
 
     void registerFormats()
     {

@@ -1014,6 +1014,8 @@ Records the picture and sound to an MP4 file.	Enregistre l'image et le son dans 
 Red: the same key as one of the game's own; amber: a game control (CJ reacts too); purple: another mod uses it. "seen": the script asked while the game ran (exact); "guess": found in its files.	Rouge : la même touche qu'une du jeu ; ambre : une commande du jeu (CJ réagit aussi) ; violet : un autre mod l'utilise. « vue » : le script l'a demandée en jeu (exact) ; « supposée » : trouvée dans ses fichiers.
 Refill health and armour	Recharger santé et armure
 Reload all scripts	Recharger tous les scripts
+Mod fonts	Polices des mods
+Use the letters a mod brings. Off: the game's own text; the rest of the mod stays.	Utilise les lettres d'un mod. Non : le texte du jeu ; le reste du mod reste actif.
 Reload data mods while playing	Recharger les mods de données en jeu
 Reload the mods folder	Recharger le dossier des mods
 Reloaded: {0}	Rechargé : {0}

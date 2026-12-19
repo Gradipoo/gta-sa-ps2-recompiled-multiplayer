@@ -1337,6 +1337,8 @@ Records the picture and sound to an MP4 file.
 Red: the same key as one of the game's own; amber: a game control (CJ reacts too); purple: another mod uses it. "seen": the script asked while the game ran (exact); "guess": found in its files.	
 Refill health and armour	
 Reload all scripts	
+Mod fonts	
+Use the letters a mod brings. Off: the game's own text; the rest of the mod stays.	
 Reload data mods while playing	
 Reload the mods folder	
 Reloaded: {0}	

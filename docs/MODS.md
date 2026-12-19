@@ -579,6 +579,10 @@ Files that match nothing are listed in the log and ignored. Not treated as game 
 `readme*`, `*.lua`, and the `scripts/` and `save/` folders of a mod. Files directly in `mods/` and folders whose name
 starts with `.` are not mods (a folder named `modloader` is an alias: its sub folders are mods) (`.cache` is used by the game, see below).
 
+**A mod's letters can be switched off.** Settings (F2) > Gameplay > Mods > **Mod fonts** (on by default; applies at the
+next start): off, no mod replaces `fonts.txd` and the game's own text stays. The rest of each mod loads as before. A mod's
+own `data/fonts.dat` (letter widths) still applies.
+
 ## Load order and priorities
 
 Every mod has a priority from 1 to 100 (default 50); a higher priority wins over a lower one, 0 turns the mod off.

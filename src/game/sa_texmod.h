@@ -29,6 +29,7 @@ namespace sa::texmod
     std::set<std::string> spareImages(const std::string &mod);
     uint64_t tableGeneration();
     // before the mods folder is first scanned: loose images become texture mods in the mod loader's file table
+    void registerSettings(); // [sa] Gameplay > Mods: mods.fonts
     void registerFormats();
     // after gtasa::mods::install: the worker, the renderer hook and the `texmod` control command
     void install();

@@ -1012,6 +1012,7 @@ namespace
         ui::achcard::registerSettings();    // [sa] ui.achievement_popups, audio.achievement_sound (hidden rows)
         ui::gametext::registerSettings(); // [sa] Interface > Menus > Menu language
         gtasa::hotreload::registerSettings(); // [sa] Gameplay > Mods: mods.hot_reload_world
+        sa::texmod::registerSettings();       // [sa] Gameplay > Mods: mods.fonts
         gtasa::controls::registerSettings(); // [sa] the key layout, per-action keys and the mouse (same page)
         gtasa::coop::registerSettings(); // [sa] Controllers page: Controller mode (two players), Start / End co-op
         gtasa::glyphs::registerSettings(); // [sa] Keyboard & mouse > Button prompts

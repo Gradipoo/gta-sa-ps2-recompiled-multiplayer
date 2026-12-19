@@ -1025,6 +1025,8 @@ Records the picture and sound to an MP4 file.	Görüntü ve sesi bir MP4 dosyas�
 Red: the same key as one of the game's own; amber: a game control (CJ reacts too); purple: another mod uses it. "seen": the script asked while the game ran (exact); "guess": found in its files.	Kırmızı: oyunun tuşlarından biriyle aynı; sarı: bir oyun kontrolü (CJ de tepki verir); mor: başka bir mod kullanıyor. "görüldü": betik oyun çalışırken istedi (kesin); "tahmin": dosyalarında bulundu.
 Refill health and armour	Canı ve zırhı doldur
 Reload all scripts	Tüm betikleri yeniden yükle
+Mod fonts	Mod yazı tipleri
+Use the letters a mod brings. Off: the game's own text; the rest of the mod stays.	Modun getirdiği harfleri kullanır. Kapalı: oyunun kendi yazısı; modun geri kalanı kalır.
 Reload data mods while playing	Veri modlarını oynarken yeniden yükle
 Reload the mods folder	Mod klasörünü yeniden yükle
 Reloaded: {0}	Yeniden yüklendi: {0}

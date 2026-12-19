@@ -207,6 +207,7 @@ namespace settings::layout
             R("vehicles.light_glow", "Gameplay", "Vehicles"),
             R("vehicles.fog_lights", "Gameplay", "Vehicles"),
             R("mods.hot_reload_world", "Gameplay", "Mods"), // [sa] data mods are read again while playing
+            R("mods.fonts", "Gameplay", "Mods"),
             A("trainer.lock_weather", "Gameplay", "Trainer state"),
             A("trainer.lock_time", "Gameplay", "Trainer state"),
             A("trainer.no_fade", "Gameplay", "Trainer state"),
