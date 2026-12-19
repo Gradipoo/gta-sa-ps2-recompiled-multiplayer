@@ -1335,7 +1335,7 @@ int main(int argc, char *argv[])
         gtasa::emotes::install();        // [sa] online co-op mod: emotes NPCs react to (`emotes`; off unless coop.emotes)
         gtasa::net::install();           // [sa] online co-op: `net host` / `net join` over UDP
         gtasa::coopprofile::install(runtime); // [sa] online co-op: the co-op profile (<data>/coop/profile.txt)
-        gtasa::networld::install();      // [sa] online co-op: the host's people and cars shown to joiners
+        gtasa::networld::install(runtime);      // [sa] online co-op: the host's people and cars shown to joiners
         gtasa::trashtalk::install();     // [sa] online co-op: CJ Trash Talk (examples/mods/trash-talk; off unless the host turns it on)
         gtasa::wingman::install();       // [sa] online co-op: Wingman (examples/mods/wingman; off unless the host turns it on)
         gtasa::coopmods::install();      // [sa] online co-op: `coopmods`; the host's mod switches count for everyone

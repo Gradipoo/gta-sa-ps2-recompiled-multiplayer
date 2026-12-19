@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """chaos.py: things real players do, run against 4 hidden games (host c0, joiners c1..c3; c3 joins late, mid-chase).
 Scenarios run in order in one session (SCEN=comma list to pick): vehicles, door, chase, interior, menu, emotes, alldie, passquit.
+Then, online, every run stands a player on CJ's front-door marker (frontdoor) and fails if any game loaded cutscene.nm after joining.
 After each one, every game must still run, and every other game's view of each player (net seat and puppet) must be
 within FOLLOW m of where that player is (outside interiors). Logs are scanned for asserts / crashes / stale states.
 Exit 0 pass / 1 fail / 2 harness error."""
@@ -92,6 +93,61 @@ def spawn_car(g, model, x, y, z):
     return first_int(r), r
 
 fails, games, joined, rc = [], [], [], 2
+
+# GSC-28 regression: no story cutscene may start once a game is online, and standing on CJ's front-door marker
+# (2495.21, -1687.03), where the story script INT starts "Big Smoke" (INTRO1) in a fresh game, must not start it.
+JOINED_AT = {}  # client -> game.log size once it is in the session
+
+def game_log(i):
+    return os.path.join(run, "c%d" % i, "game.log")
+
+def log_size(i):
+    try:
+        return os.path.getsize(game_log(i))
+    except OSError:
+        return 0
+
+def log_since(i, mark, needle):
+    try:
+        with open(game_log(i), errors="replace") as fh:
+            fh.seek(mark)
+            return fh.read().count(needle)
+    except OSError:
+        return 0
+
+def s_frontdoor():
+    bad = []
+    door = [i for i in joined if i != 0] or list(joined)
+    d = door[0]
+    marks = {i: log_size(i) for i in joined}
+    tp(games[d], 2495.21, -1687.03, GZ)
+    time.sleep(2)
+    log("frontdoor: c%d at" % d, own_pos(games[d]), "ctx", (games[d].send("ctx", 10) or "").strip()[:40])
+    time.sleep(13)
+    held = {i: log_since(i, JOINED_AT.get(i, 0), "[sa-intro] online: story intro") for i in joined}
+    cuts = {i: log_since(i, marks[i], "[sa-overlay] load cutscene.nm") for i in joined}
+    area = (games[d].send("ctx", 10) or "").strip()[:60]
+    log("frontdoor: held-back lines", held, "cutscene.nm loads", cuts, "c%d ctx" % d, area, "pos", own_pos(games[d]))
+    if not held.get(d):
+        bad.append("c%d stood on CJ's front-door marker but INT's marker check was never held back" % d)
+    for i in joined:
+        if cuts[i]:
+            bad.append("c%d loaded cutscene.nm %d time(s) after c%d stood on CJ's front-door marker" % (i, cuts[i], d))
+    for o in joined:
+        if o != d and o < len(games) and alive(games[o]):
+            games[o].send("screenshot " + os.path.join(run, "frontdoor-c%d.png" % o), 20)
+    games[d].send("screenshot " + os.path.join(run, "frontdoor-c%d.png" % d), 20)
+    tp(games[d], GX + 2 * d, GY, GZ)
+    return bad
+
+def mid_session_cutscenes():
+    bad = []
+    for i, mark in sorted(JOINED_AT.items()):
+        n = log_since(i, mark, "[sa-overlay] load cutscene.nm")
+        if n:
+            bad.append("c%d loaded cutscene.nm %d time(s) after joining the session" % (i, n))
+    log("mid-session cutscene.nm loads:", {i: log_since(i, mk_, "[sa-overlay] load cutscene.nm") for i, mk_ in sorted(JOINED_AT.items())})
+    return bad
 results = {}
 
 def check(tag, skip=(), slack=FOLLOW):
@@ -497,11 +553,13 @@ try:
         joined.extend(range(N)); check = lambda tag, skip=(), slack=FOLLOW: [("c%d died" % k) for k, g in enumerate(games) if not alive(g)]  # noqa: E731
     else:
         log("host:", games[0].send("net host %d %s" % (NET, NAMES[0]), 20)); joined.append(0); time.sleep(3)
+        JOINED_AT[0] = log_size(0)
     late = 3 if (N >= 4 and "chase" in SCEN) else None
     for i in range(1, N) if not OFFLINE else []:
         if i == late:
             continue
         log("join c%d:" % i, games[i].send("net join 127.0.0.1:%d %s" % (NET, NAMES[i]), 20)); joined.append(i); time.sleep(3)
+        JOINED_AT[i] = log_size(i)
     time.sleep(10)
     base = check("baseline")
     log("baseline", base or "ok")
@@ -509,7 +567,7 @@ try:
         fails += ["baseline: " + b for b in base]
     rc = 0
     order = {"vehicles": s_vehicles, "door": s_door, "chase": s_chase, "interior": s_interior, "menu": s_menu,
-             "emotes": s_emotes, "alldie": s_alldie, "passquit": s_passquit, "pedclear": s_pedclear, "tpstorm": s_tpstorm, "aipass": s_aipass, "enter1": s_enter1}
+             "emotes": s_emotes, "frontdoor": s_frontdoor, "alldie": s_alldie, "passquit": s_passquit, "pedclear": s_pedclear, "tpstorm": s_tpstorm, "aipass": s_aipass, "enter1": s_enter1}
     for name in SCEN:
         if name in order:
             if not all(alive(g) for g in games if g.proc is not None):
@@ -517,6 +575,24 @@ try:
             scen(name, order[name])
             if name == "chase" and late is not None and late not in joined:
                 joined.append(late)
+    if not OFFLINE:
+        if late is not None and late not in JOINED_AT and late in joined:
+            JOINED_AT[late] = log_size(late)
+        if "frontdoor" not in SCEN and all(alive(g) for g in games if g.proc is not None):
+            scen_always = s_frontdoor
+            log("=== scenario frontdoor")
+            try:
+                extra = scen_always() or []
+            except Exception as ex:  # noqa: BLE001
+                extra = ["frontdoor raised %s: %s" % (type(ex).__name__, ex)]
+            time.sleep(3)
+            bad = extra + ["new crash report: " + c for c in new_crashes()] + check("frontdoor")
+            results["frontdoor"] = bad
+            log("scenario frontdoor", "PASS" if not bad else "ISSUES: " + " | ".join(bad))
+            fails.extend("frontdoor: " + b for b in bad)
+        cut = mid_session_cutscenes()
+        if cut:
+            fails += ["cutscene: " + b for b in cut]
 except BaseException as e:  # noqa: BLE001
     log("error:", type(e).__name__, e)
     rc = 2
