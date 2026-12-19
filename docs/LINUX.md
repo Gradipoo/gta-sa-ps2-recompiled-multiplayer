@@ -77,7 +77,8 @@ packaging guard over the whole folder before it makes the image. The sizes are i
 licences in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
 **Why these, and the glibc floor.** The compiler's libraries are linked against glibc 2.35, so what is built runs on a
-system with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36, SteamOS 3, current Arch) and no older one; the game
+system with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36, SteamOS 3, current Arch) and no older one; on an older
+system `AppRun` refuses at once with a message naming the version it needs, before it writes anything to the data folder. The game
 is then linked to the computer's own libstdc++, X11, Wayland, audio and Vulkan libraries, which SDL3 opens at run time
 (the image only has their headers). The official LLVM release is a poor fit: its tarball is 2.0 GB (12.4 GB unpacked), and
 even trimmed to clang, lld, the archiver and libclang-cpp it measured **163 MB compressed, 843 MB unpacked**, because each
