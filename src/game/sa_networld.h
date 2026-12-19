@@ -19,6 +19,8 @@
 #include <cstdint>
 #include <vector>
 
+class PS2Runtime;
+
 namespace gtasa::networld
 {
 #pragma pack(push, 1)
@@ -55,7 +57,7 @@ namespace gtasa::networld
     bool copyKey(uint32_t handle, int &owner, uint16_t &id);
     void setHold(int owner, uint16_t id, bool on);
 
-    void install(); // main thread, after trainer::install
+    void install(PS2Runtime &runtime); // main thread, after trainer::install
 
     struct Player
     {

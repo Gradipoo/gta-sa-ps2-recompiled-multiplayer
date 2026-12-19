@@ -6,6 +6,9 @@
 #include "game/sa_puppet.h"
 #include "game/sa_script.h"
 #include "game/sa_trainer.h"
+#include "game/sa_hook.h"
+#include "game/sa_net.h"
+#include "util/env.h"
 
 #include "ps2_runtime.h"
 #include "runtime/ps2_control.h"
@@ -766,9 +769,79 @@ namespace gtasa::networld
         });
     }
 
-    void install()
+    // ---- story intro while online ------------------------------------------------------------------------------------
+    // The story script INT starts "Big Smoke" (mission INTRO1) when a fresh-game CJ stands on foot on the marker outside
+    // his front door on Grove Street, and INTRO2 at its own marker once INTRO1 is done. Each game runs its own story, so in
+    // a multiplayer session any player whose save has not done those missions can walk onto the marker and be pulled into
+    // the mission and its cutscenes mid-session. While this game is online, INT's two marker checks answer "not there".
+    // Only the running script's condition byte changes: no script variable, marker or bytecode is written, so nothing of
+    // this can reach a save, and offline the story runs as before. SA_MP_INTRO_BLOCK=0 turns the block off.
+    //
+    // Timing: CRunningScript::ProcessOneCommand reads the opcode and moves the script's IP past it, then returns; the
+    // caller runs the command's handler afterwards. So the marker check's result is only there when INT's next command
+    // (004D GOTO_IF_FALSE) starts, and that is where it is cleared.
+    constexpr uint32_t kOffScriptName = 0x08, kOffScriptIp = 0x14, kOffScriptCond = 0xC5;
+    constexpr uint16_t kOpLocateCharOnFoot3D = 0x00FF;
+    constexpr uint16_t kIntro1MarkerX = 1836, kIntro2MarkerX = 1860; // INT's marker globals ($1836.. and $1860..)
+    PS2Runtime::RecompiledFunction o_processOneCommand = nullptr;
+    bool g_introBlock = true;
+    uint32_t g_introPending = 0; // INT script whose marker check just started (game thread)
+    uint32_t g_introHeld = 0;    // game thread
+
+    uint16_t r16u(uint32_t a)
+    {
+        uint16_t v = 0;
+        if (ram() && sa_guest::inSpan(a, 2))
+            std::memcpy(&v, ram() + a, 2);
+        return v;
+    }
+
+    bool sessionOnline() { return net::status().running; }
+
+    // [script] is about to run INT's LOCATE_CHAR_ON_FOOT_3D on one of the two intro markers
+    bool introMarkerCheck(uint32_t script)
+    {
+        if (!inRam(script) || !ram())
+            return false;
+        static const char kInt[4] = {'i', 'n', 't', '\0'}; // the game keeps script names in lower case
+        if (std::memcmp(ram() + script + kOffScriptName, kInt, sizeof kInt) != 0)
+            return false;
+        const uint32_t ip = r32(script + kOffScriptIp);
+        if (!inRam(ip + 8) || (r16u(ip) & 0x7FFFu) != kOpLocateCharOnFoot3D)
+            return false;
+        // operands: char ($12: type 2 + u16), then x (type 2 + u16 global offset)
+        if (ram()[ip + 5] != 2)
+            return false;
+        const uint16_t x = r16u(ip + 6);
+        return x == kIntro1MarkerX || x == kIntro2MarkerX;
+    }
+
+    PS2_GUEST_CC void hProcessOneCommand(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        if (g_introBlock && ctx->pc == ::gtasa::addr::kFnProcessOneCommand)
+        {
+            const uint32_t script = getRegU32(ctx, 4);
+            if (g_introPending && script == g_introPending)
+            {
+                g_introPending = 0;
+                if (inRam(script) && ram() && ram()[script + kOffScriptCond] != 0 && sessionOnline())
+                {
+                    wram()[script + kOffScriptCond] = 0; // "not on the marker": INT waits and checks again
+                    if (g_introHeld++ == 0)
+                        std::fprintf(stderr, "[sa-intro] online: story intro at CJ's front door held back while in multiplayer\n");
+                }
+            }
+            if (introMarkerCheck(script))
+                g_introPending = script;
+        }
+        o_processOneCommand(rdram, ctx, runtime);
+    }
+
+    void install(PS2Runtime &runtime)
     {
         trainer::addFrameCallback(frame);
+        g_introBlock = sa_env::defaultOn("SA_MP_INTRO_BLOCK");
+        sa_hook::replace(runtime, ::gtasa::addr::kFnProcessOneCommand, &hProcessOneCommand, o_processOneCommand, "intro");
         ps2control::addCommand("networld", [](const std::string &, ps2control::Reply reply) {
             if (!trainer::postGuest([reply](uint32_t, uint32_t, int) { // on the game thread: the copies are its
                     reply(describe());
