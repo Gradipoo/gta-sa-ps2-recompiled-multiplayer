@@ -183,8 +183,10 @@ def s_frontdoor():
                 st = seats(games[o])
                 log("frontdoor: mid-cutscene c%d seats" % o, [(x["id"], x["active"], tuple(round(v) for v in x["pos"])) for x in st])
                 games[o].send("screenshot " + os.path.join(run, "frontdoor-cutscene-c%d.png" % o), 20)
-        if started and not games[d].settle_intro(limit=240, calm=20):
-            bad.append("c%d still has cutscene.nm loaded 240 s after Big Smoke started (skipped with Cross)" % d)
+        # Big Smoke plays two cutscenes (INTRO1A, then "Sweet & Kendl" about 14 s after the first ends): skip until none has
+        # been loaded for 75 s, so the recovery below is read once the mission has handed control back
+        if started and not games[d].settle_intro(limit=360, calm=75):
+            bad.append("c%d still has cutscene.nm loaded 360 s after Big Smoke started (skipped with Cross)" % d)
         if not close_menu(games[d]):
             bad.append("c%d: a menu is still up after the cutscene" % d)
         time.sleep(5)
@@ -195,6 +197,8 @@ def s_frontdoor():
         ctx = (games[d].send("ctx", 10) or "").strip()[:60]
         log("frontdoor: after the skip c%d ctx" % d, ctx, "overlay", overlay(games[d]), "looks held", held, "posted again", again,
             "cutscene.nm loads", cuts, "pos", own_pos(games[d]))
+        if overlay(games[d]) == "cutscene.nm":
+            bad.append("c%d still has cutscene.nm loaded after skipping Big Smoke's cutscenes" % d)
         if not ctx.startswith("ok foot"):
             bad.append("c%d is not back on foot after Big Smoke's cutscene (ctx %s)" % (d, ctx))
         if held and not again:
