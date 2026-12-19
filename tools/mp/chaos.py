@@ -227,6 +227,15 @@ def frontdoor_coop(d, marks):
             bad.append("c%d loaded cutscene.nm %d time(s): only the host plays Big Smoke's cutscenes" % (o, cuts[o]))
         if not octx.startswith("ok foot"):
             bad.append("c%d is not on foot after the host's cutscenes (ctx %s)" % (o, octx))
+        # a log line is not enough (a game stopped on the disc error screen had logged "control back"): CJ must walk
+        p0 = own_pos(games[o])
+        games[o].send("press W 1500", 10)
+        time.sleep(3)
+        p1 = own_pos(games[o])
+        walked = math.dist(p0[:2], p1[:2]) if p0 and p1 else None
+        log("frontdoor: c%d walks" % o, p0, "->", p1, "moved", walked)
+        if walked is None or walked < 0.5:
+            bad.append("c%d cannot walk after the host's cutscenes (moved %s m, pos %s -> %s)" % (o, walked, p0, p1))
     return bad
 
 def s_frontdoor():

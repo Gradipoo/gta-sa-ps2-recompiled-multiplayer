@@ -173,6 +173,8 @@ namespace gtasa::coopstory
                     A = Applied{}, g_heard = false;
                 return;
             }
+            if (A.first) // what the host did before this game joined (its offline opening missions too) is not news
+                A.missionSeq = H.missionSeq, A.ended = H.ended;
             if (H.missionSeq != A.missionSeq)
             {
                 A.missionSeq = H.missionSeq;
@@ -183,8 +185,7 @@ namespace gtasa::coopstory
                     besideHostLocked();
                 }
             }
-            if (A.first)
-                A.ended = H.ended, A.first = false;
+            A.first = false;
             if (H.ended != A.ended)
             {
                 A.ended = H.ended;

@@ -111,6 +111,12 @@ namespace gtasa::networld
             return false;
         }
         bool emergency(const Rec &r) { return r.kind == 0 ? emergencyPed(r.model) : emergencyCar(r.model) || emergencyPed(r.driverModel); }
+        // the story's special characters (SPECIAL01..10, model slots 290-299: Big Smoke, Sweet, Ryder ... in a mission): each game
+        // loads its own into those slots (LOAD_SPECIAL_CHARACTER), so the same number is someone else, or nothing, on another game.
+        // Asking for a slot with nothing in it stops the game on "Error reading the disc" (seen on joiners in Big Smoke, PR 33), so
+        // they are not shared and a copy is never made of one.
+        bool specialPed(int m) { return m >= 290 && m <= 299; }
+        bool specialRec(const Rec &r) { return r.kind == 0 ? specialPed(r.model) : specialPed(r.driverModel); }
 
         std::mutex g_mu; // what the network thread and the game thread share
         bool g_online = false;
@@ -208,7 +214,8 @@ namespace gtasa::networld
             };
             walk(::gtasa::addr::kPedPoolPtr, kPedSize, [&](uint32_t ped, uint32_t h) {
                 float d2;
-                if (ped == cj || ped == p2 || g_ours.count(ped) || vehicleOf(ped) || !near(ped, d2) || puppet::isPlayerEntity(ped))
+                if (ped == cj || ped == p2 || g_ours.count(ped) || vehicleOf(ped) || !near(ped, d2) || puppet::isPlayerEntity(ped) ||
+                    specialPed(r16(ped + 0x22u)))
                     return;
                 Rec r{};
                 r.id = (uint16_t)h, r.kind = 0, r.pedType = (uint8_t)r32(ped + kPedType);
@@ -229,6 +236,8 @@ namespace gtasa::networld
                 r.id = (uint16_t)h, r.kind = 1, r.model = (int16_t)model;
                 r.driverModel = inRam(drv) ? r16(drv + 0x22u) : (int16_t)-1;
                 r.pedType = inRam(drv) ? (uint8_t)r32(drv + kPedType) : 0;
+                if (specialPed(r.driverModel))
+                    return; // a special character drives: not shared (specialPed)
                 std::memcpy(r.colours, ram() + veh + kVehColours, 2);
                 r.health = (int16_t)std::clamp(rf(veh + kVehHealth), -1000.0f, 30000.0f);
                 fill(r, veh);
@@ -572,6 +581,8 @@ namespace gtasa::networld
                 collectOwn(cj, myId == 0);
             // which of the others' to show: the streets' owner's all, everyone's police and crews
             auto wanted = [&](const Heard &h) {
+                if (specialRec(h.rec)) // an older game may still send one
+                    return false;
                 if (h.owner != authority && !emergency(h.rec))
                     return false;
                 const float dx = h.rec.pos[0] - me[0], dy = h.rec.pos[1] - me[1];
