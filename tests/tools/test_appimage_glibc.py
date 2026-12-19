@@ -58,19 +58,16 @@ class AppRunGlibc(unittest.TestCase):
                 self.assertNotIn("needs GNU libc", r.stderr)
                 self.assertIn("this AppImage is damaged", r.stdout)
 
-    def test_ldd_is_used_when_getconf_has_no_answer(self):
+    def test_ldd_answers_when_getconf_does_not(self):
+        cases = (("ldd (Ubuntu GLIBC 2.31-0ubuntu9.9) 2.31", "this computer has glibc 2.31."),
+                 ("musl libc (x86_64)", "could not tell this computer's GNU libc (glibc) version"))
         self.stub("getconf", "exit 1")
-        self.stub("ldd", "echo 'ldd (Ubuntu GLIBC 2.31-0ubuntu9.9) 2.31'")
-        r = self.run_apprun("--check-deps")
-        self.assertEqual(r.returncode, 1, r.stderr)
-        self.assertIn("this computer has glibc 2.31.", r.stderr)
-
-    def test_unknown_libc_is_refused(self):
-        self.stub("getconf", "exit 1")
-        self.stub("ldd", "echo 'musl libc (x86_64)'")
-        r = self.run_apprun("--check-deps")
-        self.assertEqual(r.returncode, 1, r.stderr)
-        self.assertIn("could not tell this computer's GNU libc (glibc) version", r.stderr)
+        for answer, message in cases:
+            with self.subTest(answer=answer):
+                self.stub("ldd", "echo '%s'" % answer)
+                r = self.run_apprun("--check-deps")
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertIn(message, r.stderr)
 
 
 if __name__ == "__main__":
