@@ -772,21 +772,26 @@ namespace gtasa::networld
     // ---- story intro while online ------------------------------------------------------------------------------------
     // The story script INT starts "Big Smoke" (mission INTRO1) when a fresh-game CJ stands on foot on the marker outside
     // his front door on Grove Street, and INTRO2 at its own marker once INTRO1 is done. Each game runs its own story, so in
-    // a multiplayer session any player whose save has not done those missions can walk onto the marker and be pulled into
-    // the mission and its cutscenes mid-session. While this game is online, INT's two marker checks answer "not there".
-    // Only the running script's condition byte changes: no script variable, marker or bytecode is written, so nothing of
-    // this can reach a save, and offline the story runs as before. SA_MP_INTRO_BLOCK=0 turns the block off.
+    // a multiplayer session the player whose save has not done those missions starts them on their own game: story
+    // missions are meant to be playable with friends online, so by default nothing is held back and this only logs when
+    // it happens ([sa-intro], once per session per marker) for the harness (tools/mp/chaos.py frontdoor).
+    // SA_MP_INTRO_BLOCK=1 holds the two marker checks back while online (INT sees "not there"): only the running script's
+    // condition byte changes, between two of its commands in one tick, so nothing of it can reach a save. Offline the
+    // story runs as before either way.
     //
     // Timing: CRunningScript::ProcessOneCommand reads the opcode and moves the script's IP past it, then returns; the
     // caller runs the command's handler afterwards. So the marker check's result is only there when INT's next command
-    // (004D GOTO_IF_FALSE) starts, and that is where it is cleared.
+    // (004D GOTO_IF_FALSE) starts, and that is where it is read (and, with the block on, cleared).
     constexpr uint32_t kOffScriptName = 0x08, kOffScriptIp = 0x14, kOffScriptCond = 0xC5;
     constexpr uint16_t kOpLocateCharOnFoot3D = 0x00FF;
     constexpr uint16_t kIntro1MarkerX = 1836, kIntro2MarkerX = 1860; // INT's marker globals ($1836.. and $1860..)
     PS2Runtime::RecompiledFunction o_processOneCommand = nullptr;
-    bool g_introBlock = true;
-    uint32_t g_introPending = 0; // INT script whose marker check just started (game thread)
-    uint32_t g_introHeld = 0;    // game thread
+    bool g_introBlock = false;
+    uint32_t g_introPending = 0;  // INT script whose marker check just started (game thread)
+    uint16_t g_introPendingX = 0; // its marker ($1836 INTRO1 / $1860 INTRO2)
+    uint32_t g_introHeld = 0;     // game thread
+    uint8_t g_introLogged = 0;    // markers logged this session: 1 INTRO1, 2 INTRO2 (game thread)
+    bool g_introWasOnline = false;
 
     uint16_t r16u(uint32_t a)
     {
@@ -799,40 +804,54 @@ namespace gtasa::networld
     bool sessionOnline() { return net::status().running; }
 
     // [script] is about to run INT's LOCATE_CHAR_ON_FOOT_3D on one of the two intro markers
-    bool introMarkerCheck(uint32_t script)
+    // returns the marker global (kIntro1MarkerX / kIntro2MarkerX), 0 when it is not
+    uint16_t introMarkerCheck(uint32_t script)
     {
         if (!inRam(script) || !ram())
-            return false;
+            return 0;
         static const char kInt[4] = {'i', 'n', 't', '\0'}; // the game keeps script names in lower case
         if (std::memcmp(ram() + script + kOffScriptName, kInt, sizeof kInt) != 0)
-            return false;
+            return 0;
         const uint32_t ip = r32(script + kOffScriptIp);
         if (!inRam(ip + 8) || (r16u(ip) & 0x7FFFu) != kOpLocateCharOnFoot3D)
-            return false;
+            return 0;
         // operands: char ($12: type 2 + u16), then x (type 2 + u16 global offset)
         if (ram()[ip + 5] != 2)
-            return false;
+            return 0;
         const uint16_t x = r16u(ip + 6);
-        return x == kIntro1MarkerX || x == kIntro2MarkerX;
+        return x == kIntro1MarkerX || x == kIntro2MarkerX ? x : 0;
     }
 
     PS2_GUEST_CC void hProcessOneCommand(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
-        if (g_introBlock && ctx->pc == ::gtasa::addr::kFnProcessOneCommand)
+        if (ctx->pc == ::gtasa::addr::kFnProcessOneCommand)
         {
             const uint32_t script = getRegU32(ctx, 4);
             if (g_introPending && script == g_introPending)
             {
+                const uint16_t marker = g_introPendingX;
                 g_introPending = 0;
-                if (inRam(script) && ram() && ram()[script + kOffScriptCond] != 0 && sessionOnline())
+                const bool online = sessionOnline();
+                if (online != g_introWasOnline)
+                    g_introWasOnline = online, g_introLogged = 0, g_introHeld = 0; // logs once per session
+                if (online && inRam(script) && ram() && ram()[script + kOffScriptCond] != 0)
                 {
-                    wram()[script + kOffScriptCond] = 0; // "not on the marker": INT waits and checks again
-                    if (g_introHeld++ == 0)
-                        std::fprintf(stderr, "[sa-intro] online: story intro at CJ's front door held back while in multiplayer\n");
+                    const char *mission = marker == kIntro1MarkerX ? "INTRO1 (Big Smoke)" : "INTRO2 (Ryder)";
+                    if (g_introBlock)
+                    {
+                        wram()[script + kOffScriptCond] = 0; // "not on the marker": INT waits and checks again
+                        if (g_introHeld++ == 0)
+                            std::fprintf(stderr, "[sa-intro] online: story intro at CJ's front door held back while in multiplayer (%s, SA_MP_INTRO_BLOCK=1)\n", mission);
+                    }
+                    else if (!(g_introLogged & (marker == kIntro1MarkerX ? 1 : 2)))
+                    {
+                        g_introLogged |= marker == kIntro1MarkerX ? 1 : 2;
+                        std::fprintf(stderr, "[sa-intro] online: story mission %s starts at CJ's front door\n", mission);
+                    }
                 }
             }
-            if (introMarkerCheck(script))
-                g_introPending = script;
+            if (const uint16_t marker = introMarkerCheck(script))
+                g_introPending = script, g_introPendingX = marker;
         }
         o_processOneCommand(rdram, ctx, runtime);
     }
@@ -840,7 +859,7 @@ namespace gtasa::networld
     void install(PS2Runtime &runtime)
     {
         trainer::addFrameCallback(frame);
-        g_introBlock = sa_env::defaultOn("SA_MP_INTRO_BLOCK");
+        g_introBlock = sa_env::nonZero("SA_MP_INTRO_BLOCK"); // off by default: story missions play online
         sa_hook::replace(runtime, ::gtasa::addr::kFnProcessOneCommand, &hProcessOneCommand, o_processOneCommand, "intro");
         ps2control::addCommand("networld", [](const std::string &, ps2control::Reply reply) {
             if (!trainer::postGuest([reply](uint32_t, uint32_t, int) { // on the game thread: the copies are its
