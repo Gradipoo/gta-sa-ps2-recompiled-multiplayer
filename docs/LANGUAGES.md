@@ -50,7 +50,7 @@ From the usual layout of the PC packs (to verify with a real pack before buildin
    right letters at those codes. The same byte therefore means different letters in different packs. The text file alone is
    unreadable without its font.
 2. **A replacement font:** `models/fonts.txd` (the PC game's font sheets) and often `fonts.dat` (widths), sometimes `gta_sa.set`
-   or a plug-in. PC `fonts.txd` sheets have a layout of their own and are not the console's. One cell is corrected: the wanted stars are `]`, a star only in the PC's second sheet, so it is copied into the first (`SA_FONT_STAR=0`: not).
+   or a plug-in. A PC `fonts.txd` uses the console's grid (16 columns, rows of 5/64 of the height), so its sheets go in as they are. A cell the mod leaves blank keeps the game's own glyph (`SA_FONT_FILL=0`: not). The wanted stars are `]`, a star in the console's first sheet and in the PC's second: the mod's own star is copied into the first, else the game's is used (`SA_FONT_STAR=0`: not).
 3. **Plug-ins** for the languages that do not fit 8 bits: Chinese, Japanese and Korean packs use an ASI plug-in that
    treats a lead byte as the first half of a two-byte code and swaps in a large glyph atlas; Arabic needs right-to-left order and
    letter joining as well. These are code for the PC executable and cannot run here.
@@ -62,7 +62,7 @@ The first kind is usable; the second is usable after conversion; the third has t
 | Part | Today | Gap |
 |---|---|---|
 | A replacement GXT (8-bit, PC format) | merged by key, but only for the five console languages; a language the console lacks is "not used" | a language slot that a mod may declare, with its own name, table and character set |
-| A replacement font sheet | the texture layer replaces a disc texture by name at any size; a PC `.txd` named after the disc dictionary (`fonts.txd`) is accepted by name | the PC sheet's grid is probably not the console's: a converter that re-cuts it into the console's cells is needed. The cell positions the game uses are fixed in its code **(to verify: dump the disc `FONTS.TXD` names with `texmod probe`)** |
+| A replacement font sheet | the texture layer replaces a disc texture by name at any size; a PC `.txd` named after the disc dictionary (`fonts.txd`) is accepted by name | the grid is the console's (checked with one PC pack, The Dark Knight Begins); a pack with more letters than the grid holds still needs its own cells |
 | Glyph widths | not touched | the width table in game memory has to be found and written from a mod file (or `fonts.dat` converted), with a switch back |
 | Byte to letter mapping | `sa_textmod.cpp` knows one fixed table (`kHi`) for `0x80-0xAF` | a per-pack table `unicode -> byte`, taken from a small file in the mod (`charset` list), used both ways (UTF-8 text in, the `textmod get` report out) |
 | Which codes are free | unknown: only `0x20-0x7E` and `0x80-0xAF` are known to be glyphs | find what the sheet holds at `0xB0-0xFF` and whether the code reads past a limit **(to verify)** |

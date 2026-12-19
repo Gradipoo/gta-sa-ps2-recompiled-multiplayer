@@ -1028,6 +1028,9 @@ mods/
 - A replacement may have any size and need not be square: the game's texture coordinates are mapped onto it. Its alpha is
   used as it is (the game decides whether a texture is drawn with alpha). Loose images win over a PC dictionary's texture of
   the same name; between mods the usual priorities apply.
+- **Font sheets** (`font1`, `font2` of `fonts.txd`): many PC packs draw only the letters. A cell the mod leaves blank keeps
+  the game's own glyph, so digits, punctuation and accents do not go missing (`SA_FONT_FILL=0`: the sheet as it is). Glyph
+  widths stay the game's (the mod's `fonts.dat` is not read). More in [LANGUAGES.md](LANGUAGES.md).
 - A loose image without any see-through pixel is not used for a disc texture that has see-through parts (more than 2 % of
   its pixels, e.g. HUD icons, tattoos, fences): such files are pictures that only share a texture's name (a CLEO pack's
   tool folder has `fist.png`, `m4icon.png` ... with a white background, which drew opaque squares behind the HUD weapon

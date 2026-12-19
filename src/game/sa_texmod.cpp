@@ -5,6 +5,7 @@
 #include "util/clock.h" // sa_clock: the one steady clock
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "game/sa_diag.h" // [sa] plugin health (docs/REPORTING.md)
+#include "game/sa_fontfill.h"
 
 #include "game/sa_mod_formats.h"
 #include "game/sa_mods.h"
@@ -14,6 +15,7 @@
 #include "game/sa_teximage.h"
 #include "game/sa_trainer.h"
 #include "rhi/rhi.h" // cardMemoryBytes
+#include "runtime/gs/ps2_gs_memory.h"
 #include "runtime/gs/gs_hw_host.h"
 #include "runtime/ps2_control.h"
 
@@ -1008,6 +1010,57 @@ namespace sa::texmod
             }
         }
 
+        // [sa] FONTFILL: the disc's own font sheet as the game shows it. models/fonts.txd stores font1 / font2 as 4-bit 512x512
+        // swizzled for the GS: the payload goes up as 16-bit 256x256 and is read back as 4-bit; the palette is white + alpha.
+        bool discFontSheet(const ModDisc &disc, const std::string &name, teximage::Image &out)
+        {
+            std::vector<uint8_t> bytes;
+            for (const std::string &path : disc.discLooseFiles(".txd"))
+                if (endsWith(lower(path), "/fonts.txd") && disc.discLooseFile(path, bytes))
+                    break;
+            std::vector<teximage::Ps2Texture> list;
+            if (!teximage::listPs2Txd(bytes.data(), bytes.size(), list))
+                return false;
+            for (const teximage::Ps2Texture &t : list)
+            {
+                if (t.name != name || t.width != 512 || t.height != 512 || t.depth != 4 || t.pixelBytes != 256 * 256 * 2 || t.clutBytes < 64)
+                    continue;
+                std::vector<uint8_t> vram(GSMem::MEMORY_SIZE);
+                const uint8_t *px = bytes.data() + t.pixelOffset, *clut = bytes.data() + t.clutOffset;
+                for (uint32_t y = 0; y < 256; ++y)
+                    for (uint32_t x = 0; x < 256; ++x)
+                        GSMem::WriteCT16(vram.data(), 0, 4, x, y, px[(y * 256 + x) * 2] | (px[(y * 256 + x) * 2 + 1] << 8));
+                out.width = t.width, out.height = t.height, out.hasAlpha = true;
+                out.rgba.resize(size_t(t.width) * t.height);
+                for (uint32_t y = 0; y < t.height; ++y)
+                    for (uint32_t x = 0; x < t.width; ++x)
+                    {
+                        const uint8_t *c = clut + GSMem::ReadP4(vram.data(), 0, 8, x, y) * 4u;
+                        const uint32_t a = std::min(255u, (c[3] * 255u + 64u) / 128u);
+                        out.rgba[size_t(y) * t.width + x] = c[0] | (c[1] << 8) | (c[2] << 16) | (a << 24);
+                    }
+                return true;
+            }
+            return false;
+        }
+
+        // [sa] FONTFILL: a mod's font sheet with blank cells takes the game's glyphs there (sa_fontfill.h). Once, when the
+        // sheet is decoded. SA_FONT_FILL=0: the sheet as the mod has it
+        void fontFill(const std::string &name, teximage::Image &img, std::string &format)
+        {
+            static const bool on = sa_env::defaultOn("SA_FONT_FILL"), star = sa_env::defaultOn("SA_FONT_STAR");
+            const ModDisc *disc = gtasa::mods::current();
+            teximage::Image game, sized;
+            if (!on || !disc || !img.hasAlpha || !discFontSheet(*disc, name, game))
+                return;
+            teximage::resample(game, img.width, img.height, sized);
+            if (const uint32_t n = sa::fontfill::fillBlankCells(img.rgba, sized.rgba, img.width, img.height, star && name == "font1"))
+            {
+                format += ", " + std::to_string(n) + " glyphs from the game's sheet";
+                std::fprintf(stderr, "[sa-texmod] %s: %u blank glyph cells filled with the game's own\n", name.c_str(), unsigned(n));
+            }
+        }
+
         // decode what the GS stage asked for (worker)
         void serve(std::vector<uint32_t> ids)
         {
@@ -1049,6 +1102,9 @@ namespace sa::texmod
                     format.clear();
                     const int64_t t0 = nowMs();
                     ok = decodeGuarded(src, img, format, err);
+                    if (ok && index && !rep.tex.empty())
+                        if (const IndexTex &t = index->tex[rep.tex.front()]; t.txd == "fonts" && (t.name == "font1" || t.name == "font2"))
+                            fontFill(t.name, img, format);
                     ms = nowMs() - t0;
                 }
                 // (every disc texture the image would replace, so that all its variants go the same way)
