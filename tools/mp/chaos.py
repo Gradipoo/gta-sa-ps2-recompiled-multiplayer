@@ -310,6 +310,8 @@ def s_interior():
     log("interior: c1 at", p, "others see", views)
     bad = []
     for o, v in views.items():
+        # the seat of c1 itself: another player standing within 5 m horizontally (on the street above the interior) is not c1
+        v = [x for x in v if x[0] == 1]
         if not v:
             bad.append("c%d lost c1's seat in the interior" % o)
             continue
