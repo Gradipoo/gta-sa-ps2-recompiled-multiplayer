@@ -21,7 +21,7 @@ namespace gtasa::coopstory
     namespace
     {
         using Clock = std::chrono::steady_clock;
-        constexpr int kEveryMs = 500, kHostQuietMs = 3000, kSkipPolls = 8, kEndQuietFrames = 20;
+        constexpr int kEveryMs = 500, kHostQuietMs = 3000, kSkipPulse = 8, kEndQuietFrames = 20;
         constexpr uint32_t kOffScriptIp = 0x14, kScriptIsMission = 0xDC;
         constexpr uint16_t kOpLaunchMission = 0x0417, kOpLoadCutscene = 0x02E4, kOpStartCutscene = 0x02E7, kOpClearCutscene = 0x02EA;
 
@@ -55,7 +55,8 @@ namespace gtasa::coopstory
         } L;
         SkipVote g_vote; // the host's
         bool g_dirty = false;
-        int g_skipPolls = 0; // the host's game: polls left of its skip press (game thread)
+        uint32_t g_skipCut = 0; // the host's game: the cutscene its vote passed for; Cross is pulsed until it ends (game thread)
+        int g_skipTick = 0;
         Edge g_cross;
         std::atomic<bool> g_voteRequest{false}; // `coopstory vote`
         // a joiner: the host's last state, and what this game did about it
@@ -145,7 +146,7 @@ namespace gtasa::coopstory
                     g_vote.keepOnly(g_players);
                     if (g_vote.passNow(playersLocked()))
                     {
-                        g_skipPolls = kSkipPolls, g_dirty = true;
+                        g_skipCut = L.cutSeq, g_skipTick = 0, g_dirty = true;
                         std::fprintf(stderr, "[coopstory] skip vote passed (%d/%d): skipping %s\n", g_vote.votes(), votesNeeded(playersLocked()), L.cutName);
                         trainer::showToast("Skip vote passed: skipping the cutscene");
                     }
@@ -278,10 +279,16 @@ namespace gtasa::coopstory
     void padFilter(uint16_t &btns, uint16_t crossMask)
     {
         std::lock_guard<std::mutex> lock(g_mu);
-        if (g_skipPolls > 0)
+        if (g_skipCut && (!L.inCut || L.cutSeq != g_skipCut))
+            g_skipCut = 0; // that cutscene is over
+        if (g_skipCut)
         {
-            --g_skipPolls;
-            btns &= (uint16_t)~crossMask; // the host's skip press
+            // the host's skip: Cross pressed and released again and again until the cutscene ends (a press too early in a
+            // cutscene is ignored by the game, seen live: INTRO1B played its whole 80 s after one press)
+            if (g_skipTick++ % (2 * kSkipPulse) < kSkipPulse)
+                btns &= (uint16_t)~crossMask;
+            else
+                btns |= crossMask;
             g_cross.down = true;
             return;
         }
@@ -329,7 +336,7 @@ namespace gtasa::coopstory
                 return;
             StateMsg s{};
             s.sub = kSubState;
-            s.flags = (uint8_t)((L.mission >= 0 ? kOnMission : 0) | (L.inCut ? kInCutscene : 0) | (g_skipPolls > 0 || g_vote.passed() ? kSkipping : 0));
+            s.flags = (uint8_t)((L.mission >= 0 ? kOnMission : 0) | (L.inCut ? kInCutscene : 0) | (g_skipCut || g_vote.passed() ? kSkipping : 0));
             s.mission = L.mission, s.missionSeq = L.missionSeq, s.cutSeq = L.cutSeq;
             s.votes = (uint8_t)g_vote.votes(), s.needed = (uint8_t)votesNeeded((int)players.size()), s.ended = L.ended;
             s.x = x, s.y = y, s.z = z;

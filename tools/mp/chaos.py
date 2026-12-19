@@ -175,9 +175,15 @@ def frontdoor_coop(d, marks):
         games[o].send("screenshot " + os.path.join(run, "frontdoor-cutscene-c%d.png" % o), 20)
     games[h].send("screenshot " + os.path.join(run, "frontdoor-cutscene-c%d.png" % h), 20)
     # the joiners vote (Shift = Cross) while a host cutscene runs, until none has run for 75 s
-    end, calm, votes_cast = time.time() + 420, None, 0
+    end, calm, votes_cast, passed_at, slow = time.time() + 420, None, 0, {}, []
     while time.time() < end:
         st = story(games[h])
+        cut = st.get("cutSeq")
+        if st.get("inCut") == "1" and st.get("passed") == "1":  # the vote passed: the cutscene must end soon after
+            passed_at.setdefault(cut, time.time())
+            if time.time() - passed_at[cut] > 15 and cut not in slow:
+                slow.append(cut)
+                bad.append("the skip vote passed for the host's cutscene %s (#%s) but it still plays 15 s later" % (st.get("cut"), cut))
         if st.get("inCut") == "1" or overlay(games[h]) == "cutscene.nm":
             calm = None
             if st.get("inCut") == "1":
@@ -229,13 +235,13 @@ def frontdoor_coop(d, marks):
             bad.append("c%d is not on foot after the host's cutscenes (ctx %s)" % (o, octx))
         # a log line is not enough (a game stopped on the disc error screen had logged "control back"): CJ must walk
         p0 = own_pos(games[o])
-        games[o].send("press W 1500", 10)
-        time.sleep(3)
+        games[o].send("press W 4000", 10)  # hidden games run at a few fps: 1.5 s moved as little as 0.46 m on open street
+        time.sleep(5)
         p1 = own_pos(games[o])
         walked = math.dist(p0[:2], p1[:2]) if p0 and p1 else None
         log("frontdoor: c%d walks" % o, p0, "->", p1, "moved", walked)
         if walked is None or walked < 0.5:
-            bad.append("c%d cannot walk after the host's cutscenes (moved %s m, pos %s -> %s)" % (o, walked, p0, p1))
+            bad.append("c%d cannot walk after the host's cutscenes (moved %s m in 4 s, pos %s -> %s)" % (o, walked, p0, p1))
     return bad
 
 def s_frontdoor():
