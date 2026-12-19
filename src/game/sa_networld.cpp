@@ -140,6 +140,7 @@ namespace gtasa::networld
         std::map<uint32_t, std::shared_ptr<Copy>> g_copies;
         std::set<uint32_t> g_ours;      // entities that are copies
         std::set<uint32_t> g_localCars; // cars this game's CJ drove (a player's car: the players' car sync shares them)
+        std::set<uint32_t> g_spawnedCars; // script handles of cars the F5 trainer spawned here (the vehicle cheat makes them as random cars)
         int g_creating = 0;
         int g_authority = -1;           // whose streets these are: -1 our own, else that player's id
         uint32_t g_made = 0, g_removed = 0, g_cleared = 0, g_snaps = 0, g_hitsSent = 0, g_hitsApplied = 0, g_taken = 0;
@@ -152,6 +153,17 @@ namespace gtasa::networld
         uint32_t carOf(uint32_t h) { return entityOf(::gtasa::addr::kVehPoolPtr, kVehSize, h); }
         uint32_t entOf(int kind, uint32_t h) { return kind == 1 ? carOf(h) : pedOf(h); }
         float healthOf(int kind, uint32_t e) { return rf(e + (kind == 1 ? kVehHealth : kPedHealth)); }
+        // a car made on purpose rather than by the street population: CREATE_CAR (scripts, CLEO, Lua, the harness) makes mission
+        // cars (CVehicle::m_nCreatedBy 2, the byte at +0x4AC on the PS2 build), some are permanent (4); the trainer's vehicle cheat
+        // makes random ones (1), so those are remembered by handle when it spawns them
+        constexpr uint32_t kVehCreatedBy = 0x4ACu;
+        bool keptCar(uint32_t veh, uint32_t h)
+        {
+            if (!inRam(veh + kVehCreatedBy))
+                return false;
+            const uint8_t by = ram()[veh + kVehCreatedBy];
+            return by == 2 || by == 4 || g_spawnedCars.count(h) != 0;
+        }
         bool playerIn(uint32_t veh, uint32_t cj, uint32_t p2)
         {
             for (uint32_t i = 0; i < 4; ++i)
@@ -421,7 +433,8 @@ namespace gtasa::networld
             const bool wanted = wantedLevel(cj) > 0;
             walk(::gtasa::addr::kVehPoolPtr, kVehSize, [&](uint32_t veh, uint32_t h) {
                 const int model = r16(veh + 0x22u);
-                if (budget <= 0 || g_ours.count(veh) || g_localCars.count(veh) || puppet::isPlayerEntity(veh) || isTrain(model) || playerIn(veh, cj, p2))
+                if (budget <= 0 || g_ours.count(veh) || g_localCars.count(veh) || puppet::isPlayerEntity(veh) || isTrain(model) || playerIn(veh, cj, p2) ||
+                    keptCar(veh, h))
                     return;
                 const uint32_t drv = r32(veh + kVehDriver);
                 if ((drv && g_ours.count(drv)) || (wanted && (emergencyCar(model) || (inRam(drv) && emergencyPed(r16(drv + 0x22u))))))
@@ -632,6 +645,17 @@ namespace gtasa::networld
                           g_hitsApplied, g_taken);
             return buf;
         }
+    }
+
+    void noteTrainerCar(uint32_t veh)
+    {
+        if (!ram())
+            return;
+        if (g_spawnedCars.size() > 64) // forget the ones that are gone
+            for (auto it = g_spawnedCars.begin(); it != g_spawnedCars.end();)
+                it = carOf(*it) ? std::next(it) : g_spawnedCars.erase(it);
+        if (const uint32_t h = handle(::gtasa::addr::kVehPoolPtr, kVehSize, veh))
+            g_spawnedCars.insert(h);
     }
 
     void setPlayers(bool online, int myId, const std::vector<Player> &others)

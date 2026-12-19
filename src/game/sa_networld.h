@@ -82,4 +82,8 @@ namespace gtasa::networld
         bool standing;   // hardly moving
     };
     void peopleNear(float x, float y, float z, float radius, std::vector<Person> &out);
+
+    // [sa] The F5 trainer spawned this vehicle (its entity address): the shared world keeps it, like a script's car, when this game
+    // clears its own street cars near a player with a lower id. Game thread.
+    void noteTrainerCar(uint32_t veh);
 }
