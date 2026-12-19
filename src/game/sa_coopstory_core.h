@@ -1,0 +1,151 @@
+#pragma once
+// [sa] Co-op story missions (sa_coopstory.h): the wire and the skip vote, with no game in them (tests/coopstory/check.cpp).
+//
+// The host's story is the group's: the host sends its story state (co-op message type 18, sa_net.cpp) twice a second and at once
+// when it changes; a joiner sends its vote while a shared cutscene runs. Whole state each time, so a lost packet is replaced by
+// the next one.
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <set>
+
+namespace gtasa::coopstory
+{
+#pragma pack(push, 1)
+    struct StateMsg // host -> joiners
+    {
+        uint8_t sub;        // kSubState
+        uint8_t flags;      // kOnMission | kInCutscene | kSkipping
+        int16_t mission;    // the mission table index (the operand of 0417), -1: none
+        uint32_t missionSeq; // +1 for each mission the host starts
+        uint32_t cutSeq;    // +1 for each cutscene the host starts
+        uint8_t votes, needed; // the skip vote of cutscene cutSeq
+        uint8_t ended;      // the host's missions ended so far (mod 256): a change is one more ended
+        uint8_t reserved;
+        float x, y, z;      // the host's CJ
+        char cutName[8];    // the cutscene's name (LOAD_CUTSCENE), not terminated when 8 long
+    };
+    struct VoteMsg // joiner -> host
+    {
+        uint8_t sub; // kSubVote
+        uint8_t reserved[3];
+        uint32_t cutSeq; // the cutscene voted on
+    };
+#pragma pack(pop)
+    static_assert(sizeof(StateMsg) == 36 && sizeof(VoteMsg) == 8, "wire sizes");
+    constexpr uint8_t kSubState = 1, kSubVote = 2;
+    constexpr uint8_t kOnMission = 1, kInCutscene = 2, kSkipping = 4;
+
+    // more than half of the players in the game (the host counts)
+    inline int votesNeeded(int players) { return std::max(1, players) / 2 + 1; }
+
+    // The skip vote of one cutscene (the host keeps it). A player votes by pressing skip; a vote counts for the cutscene it was cast
+    // in only, and a player that leaves takes its vote along.
+    class SkipVote
+    {
+    public:
+        void begin(uint32_t cut)
+        {
+            m_cut = cut;
+            m_voters.clear();
+            m_passed = false;
+        }
+        uint32_t cut() const { return m_cut; }
+        // false: not this cutscene's (a late vote for the last one) or already counted
+        bool add(int player, uint32_t cut)
+        {
+            if (cut != m_cut || m_cut == 0)
+                return false;
+            return m_voters.insert(player).second;
+        }
+        void keepOnly(const std::set<int> &players) // the players still in the game
+        {
+            for (auto it = m_voters.begin(); it != m_voters.end();)
+                it = players.count(*it) ? std::next(it) : m_voters.erase(it);
+        }
+        int votes() const { return (int)m_voters.size(); }
+        bool voted(int player) const { return m_voters.count(player) != 0; }
+        // true once, the first time the votes reach more than half of `players`
+        bool passNow(int players)
+        {
+            if (m_passed || m_cut == 0 || votes() < votesNeeded(players))
+                return false;
+            m_passed = true;
+            return true;
+        }
+        bool passed() const { return m_passed; }
+
+    private:
+        uint32_t m_cut = 0;
+        std::set<int> m_voters;
+        bool m_passed = false;
+    };
+
+    // A pad button's press (active low bit `mask` goes from up to down) seen across polls.
+    struct Edge
+    {
+        bool down = false;
+        bool press(uint16_t btns, uint16_t mask)
+        {
+            const bool now = !(btns & mask);
+            const bool edge = now && !down;
+            down = now;
+            return edge;
+        }
+    };
+
+    // Where a joiner stands next to the host: a ring around the host's CJ by seat, 2 m out.
+    inline void besideHost(int seat, float hx, float hy, float &x, float &y)
+    {
+        static const float kDir[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0.7f, 0.7f}, {-0.7f, 0.7f}, {0.7f, -0.7f}, {-0.7f, -0.7f}};
+        const float *d = kDir[(seat < 0 ? 0 : seat) % 8];
+        x = hx + 2.0f * d[0];
+        y = hy + 2.0f * d[1];
+    }
+
+    // The cutscene name from LOAD_CUTSCENE's operand bytes `p` (at most `n`): a raw 8-byte label, or type 9 (8 bytes) / 14 (length
+    // byte, then text) / 15 (16 bytes). Upper case, terminated in `out` (9 bytes).
+    inline void cutsceneName(const uint8_t *p, size_t n, char out[9])
+    {
+        std::memset(out, 0, 9);
+        if (n == 0)
+            return;
+        size_t at = 0, len = 8;
+        if (p[0] == 9)
+            at = 1;
+        else if (p[0] == 14 && n > 1)
+            at = 2, len = std::min<size_t>(p[1], 8);
+        else if (p[0] == 15)
+            at = 1;
+        for (size_t i = 0; i < len && at + i < n && p[at + i]; ++i)
+        {
+            const char c = (char)p[at + i];
+            out[i] = (c >= 'a' && c <= 'z') ? (char)(c - 32) : c;
+        }
+    }
+
+    // An integer operand at `p` (type byte, then the value): its value and its length, false for a variable or anything else.
+    inline bool intOperand(const uint8_t *p, size_t n, int32_t &v, size_t &len)
+    {
+        if (n < 2)
+            return false;
+        switch (p[0])
+        {
+        case 4:
+            v = (int8_t)p[1], len = 2;
+            return true;
+        case 5:
+            if (n < 3)
+                return false;
+            v = (int16_t)(p[1] | (p[2] << 8)), len = 3;
+            return true;
+        case 1:
+            if (n < 5)
+                return false;
+            v = (int32_t)(p[1] | (p[2] << 8) | (p[3] << 16) | ((uint32_t)p[4] << 24)), len = 5;
+            return true;
+        default:
+            return false;
+        }
+    }
+}

@@ -1,6 +1,7 @@
 // [sa] Online co-op: the shared world (see sa_networld.h).
 #include "game/sa_networld.h"
 #include "game/sa_addr.h"
+#include "game/sa_coopstory.h"
 #include "game/sa_guest.h"
 #include "game/sa_population.h"
 #include "game/sa_puppet.h"
@@ -772,9 +773,9 @@ namespace gtasa::networld
     // ---- story intro while online ------------------------------------------------------------------------------------
     // The story script INT starts "Big Smoke" (mission INTRO1) when a fresh-game CJ stands on foot on the marker outside
     // his front door on Grove Street, and INTRO2 at its own marker once INTRO1 is done. Each game runs its own story, so in
-    // a multiplayer session the player whose save has not done those missions starts them on their own game: story
-    // missions are meant to be playable with friends online, so by default nothing is held back and this only logs when
-    // it happens ([sa-intro], once per session per marker) for the harness (tools/mp/chaos.py frontdoor).
+    // a multiplayer session the host's story is the group's (sa_coopstory.h): on the host nothing is held back and this only
+    // logs when it happens ([sa-intro], once per session per marker) for the harness (tools/mp/chaos.py frontdoor); a joiner's
+    // own INT marker checks are held back while it is in someone's game.
     // SA_MP_INTRO_BLOCK=1 holds the two marker checks back while online (INT sees "not there"): only the running script's
     // condition byte changes, between two of its commands in one tick, so nothing of it can reach a save. Offline the
     // story runs as before either way.
@@ -837,11 +838,13 @@ namespace gtasa::networld
                 if (online && inRam(script) && ram() && ram()[script + kOffScriptCond] != 0)
                 {
                     const char *mission = marker == kIntro1MarkerX ? "INTRO1 (Big Smoke)" : "INTRO2 (Ryder)";
-                    if (g_introBlock)
+                    const bool joined = coopstory::holdOwnStory(); // a joiner plays the host's story (sa_coopstory.h)
+                    if (g_introBlock || joined)
                     {
                         wram()[script + kOffScriptCond] = 0; // "not on the marker": INT waits and checks again
                         if (g_introHeld++ == 0)
-                            std::fprintf(stderr, "[sa-intro] online: story intro at CJ's front door held back while in multiplayer (%s, SA_MP_INTRO_BLOCK=1)\n", mission);
+                            std::fprintf(stderr, "[sa-intro] online: story intro at CJ's front door held back while in multiplayer (%s, %s)\n", mission,
+                                         joined ? "joined: the host's story is the group's" : "SA_MP_INTRO_BLOCK=1");
                     }
                     else if (!(g_introLogged & (marker == kIntro1MarkerX ? 1 : 2)))
                     {
@@ -852,6 +855,7 @@ namespace gtasa::networld
             }
             if (const uint16_t marker = introMarkerCheck(script))
                 g_introPending = script, g_introPendingX = marker;
+            coopstory::observe(script); // missions and cutscenes starting (sa_coopstory.h)
         }
         o_processOneCommand(rdram, ctx, runtime);
     }

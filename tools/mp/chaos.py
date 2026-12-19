@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """chaos.py: things real players do, run against 4 hidden games (host c0, joiners c1..c3; c3 joins late, mid-chase).
 Scenarios run in order in one session (SCEN=comma list to pick): vehicles, door, chase, interior, menu, emotes, alldie, passquit.
-Then, online, every run stands a joiner on CJ's front-door marker (frontdoor): story missions play online, so "Big Smoke"
-(INTRO1) must start there on that joiner's game only, its cutscene be skipped, and every game recover (the joiner back in
-control with no code overlay held, held-back looks posted again, every view of every player in place). No other game may
-load cutscene.nm after joining. CHAOS_FRONTDOOR=block runs the games with SA_MP_INTRO_BLOCK=1 instead and requires the
+Then, online, every run plays CJ's front door (frontdoor): the host's story is the group's, so a joiner on the marker is held
+back, and the host on it starts "Big Smoke" (INTRO1) for everyone: the joiners lose control during the host's cutscenes,
+their Cross presses are skip votes that must skip them, and afterwards every game has control again with the joiners beside
+the host. Only the host may load cutscene.nm after joining. CHAOS_FRONTDOOR=block runs the games with SA_MP_INTRO_BLOCK=1 instead and requires the
 marker check to be held back and no cutscene at all.
 After each one, every game must still run, and every other game's view of each player (net seat and puppet) must be
 within FOLLOW m of where that player is (outside interiors). Logs are scanned for asserts / crashes / stale states.
@@ -142,6 +142,93 @@ def overlay(g):
     w = (g.send("hotreload overlay", 30) or "").split()
     return w[1].lower() if len(w) > 1 and w[0] == "overlay" else ""
 
+def story(g):
+    """`coopstory` as a dict of its key=value words"""
+    return dict(re.findall(r"(\w+)=([^\s|]+)", g.send("coopstory", 10) or ""))
+
+def frontdoor_coop(d, marks):
+    """The host's story is the group's (sa_coopstory.h): a joiner on CJ's front-door marker is held back; the host on it starts Big
+    Smoke for everyone. The joiners lose control while the host's cutscenes play, their Cross presses are skip votes (more than half
+    of the players skip), and once the cutscenes are over every game has control again with the joiners beside the host."""
+    bad = []
+    time.sleep(13)
+    held = log_since(d, JOINED_AT.get(d, 0), "[sa-intro] online: story intro")  # once a session
+    if not held:
+        bad.append("c%d (a joiner) stood on CJ's front-door marker but its own story was not held back" % d)
+    tp(games[d], GX + 2 * d, GY, GZ)
+    time.sleep(3)
+    h = 0
+    hmark = log_size(h)
+    tp(games[h], 2495.21, -1687.03, GZ)
+    started, t0 = False, time.time()
+    while time.time() - t0 < 60 and not started:
+        started = log_since(h, hmark, "[sa-overlay] load cutscene.nm") > 0
+        time.sleep(2)
+    log("frontdoor: host on the marker, Big Smoke started", started, "host", story(games[h]))
+    if not started:
+        return bad + ["the host stood on CJ's front-door marker but Big Smoke's cutscene never loaded"]
+    others = [o for o in joined if o != h and o < len(games) and alive(games[o])]
+    time.sleep(4)
+    for o in others:
+        st = story(games[o])
+        log("frontdoor: mid-cutscene c%d" % o, st, "ctx", (games[o].send("ctx", 10) or "").strip()[:40])
+        games[o].send("screenshot " + os.path.join(run, "frontdoor-cutscene-c%d.png" % o), 20)
+    games[h].send("screenshot " + os.path.join(run, "frontdoor-cutscene-c%d.png" % h), 20)
+    # the joiners vote (Shift = Cross) while a host cutscene runs, until none has run for 75 s
+    end, calm, votes_cast = time.time() + 420, None, 0
+    while time.time() < end:
+        st = story(games[h])
+        if st.get("inCut") == "1" or overlay(games[h]) == "cutscene.nm":
+            calm = None
+            if st.get("inCut") == "1":
+                for o in others:
+                    games[o].send("press Shift 400", 5)
+                    votes_cast += 1
+            else:
+                games[h].send("press Shift 400", 5)  # the host's own cutscene.nm left over: what settle_intro does
+        elif calm is None:
+            calm = time.time()
+        elif time.time() - calm >= 75:
+            break
+        time.sleep(3)
+    else:
+        bad.append("the host still had a cutscene 420 s after Big Smoke started, with the joiners voting to skip")
+    time.sleep(5)
+    for g in [games[h]] + [games[o] for o in others]:
+        close_menu(g)
+    hl = lambda needle: log_since(h, hmark, needle)  # noqa: E731
+    passed = hl("[coopstory] skip vote passed")
+    log("frontdoor: votes cast", votes_cast, "host: mission start lines", hl("[coopstory] mission 11 starts"), "cutscenes",
+        hl("[coopstory] cutscene "), "votes heard", hl("[coopstory] player "), "skips passed", passed, "host", story(games[h]))
+    if not hl("[coopstory] mission 11 starts"):
+        bad.append("the host started Big Smoke but logged no '[coopstory] mission 11 starts'")
+    if not passed:
+        bad.append("the joiners voted but the host never skipped a cutscene ([coopstory] skip vote passed)")
+    if overlay(games[h]) == "cutscene.nm":
+        bad.append("the host still has cutscene.nm loaded after Big Smoke's cutscenes")
+    ctx = (games[h].send("ctx", 10) or "").strip()[:60]
+    if not ctx.startswith("ok foot"):
+        bad.append("the host is not back on foot after Big Smoke's cutscenes (ctx %s)" % ctx)
+    cuts = {i: log_since(i, marks[i], "[sa-overlay] load cutscene.nm") for i in joined}
+    EXPECTED_CUTS[h] = EXPECTED_CUTS.get(h, 0) + cuts.get(h, 0)
+    for o in others:
+        st = story(games[o])
+        ol = lambda needle: log_since(o, marks[o], needle)  # noqa: E731
+        octx = (games[o].send("ctx", 10) or "").strip()[:60]
+        log("frontdoor: after c%d" % o, st, "ctx", octx, "started", ol("[coopstory] the host started mission"), "held",
+            ol("controls held"), "back", ol("control back"), "pos", own_pos(games[o]))
+        if not ol("[coopstory] the host started mission 11"):
+            bad.append("c%d never heard that the host started Big Smoke" % o)
+        if not ol("controls held"):
+            bad.append("c%d kept its controls during the host's cutscene" % o)
+        if st.get("frozen", "0") != "0" or not ol("control back"):
+            bad.append("c%d did not get its controls back after the host's cutscenes (%s)" % (o, st.get("frozen")))
+        if cuts.get(o):
+            bad.append("c%d loaded cutscene.nm %d time(s): only the host plays Big Smoke's cutscenes" % (o, cuts[o]))
+        if not octx.startswith("ok foot"):
+            bad.append("c%d is not on foot after the host's cutscenes (ctx %s)" % (o, octx))
+    return bad
+
 def s_frontdoor():
     bad = []
     door = [i for i in joined if i != 0] or list(joined)
@@ -166,46 +253,7 @@ def s_frontdoor():
             if cuts[i]:
                 bad.append("c%d loaded cutscene.nm %d time(s) after c%d stood on CJ's front-door marker" % (i, cuts[i], d))
     else:
-        started = False
-        t0 = time.time()
-        while time.time() - t0 < 60 and not started:  # the marker check, then the mission script loads the cutscene
-            started = log_since(d, marks[d], "[sa-overlay] load cutscene.nm") > 0
-            time.sleep(2)
-        said = log_since(d, JOINED_AT.get(d, 0), "[sa-intro] online: story mission INTRO1")  # once a session
-        log("frontdoor: c%d Big Smoke started" % d, started, "intro line", said, "overlay", overlay(games[d]))
-        if not said:
-            bad.append("c%d stood on CJ's front-door marker but INT never saw it there (no [sa-intro] INTRO1 line)" % d)
-        if not started:
-            bad.append("c%d stood on CJ's front-door marker but Big Smoke's cutscene never loaded" % d)
-        games[d].send("screenshot " + os.path.join(run, "frontdoor-cutscene-c%d.png" % d), 20)
-        for o in joined:  # mid-cutscene: the others still run and still have a seat for c<d>
-            if o != d and o < len(games) and alive(games[o]):
-                st = seats(games[o])
-                log("frontdoor: mid-cutscene c%d seats" % o, [(x["id"], x["active"], tuple(round(v) for v in x["pos"])) for x in st])
-                games[o].send("screenshot " + os.path.join(run, "frontdoor-cutscene-c%d.png" % o), 20)
-        # Big Smoke plays two cutscenes (INTRO1A, then "Sweet & Kendl" about 14 s after the first ends): skip until none has
-        # been loaded for 75 s, so the recovery below is read once the mission has handed control back
-        if started and not games[d].settle_intro(limit=360, calm=75):
-            bad.append("c%d still has cutscene.nm loaded 360 s after Big Smoke started (skipped with Cross)" % d)
-        if not close_menu(games[d]):
-            bad.append("c%d: a menu is still up after the cutscene" % d)
-        time.sleep(5)
-        cuts = {i: log_since(i, marks[i], "[sa-overlay] load cutscene.nm") for i in joined}
-        EXPECTED_CUTS[d] = EXPECTED_CUTS.get(d, 0) + cuts.get(d, 0)
-        held = log_since(d, marks[d], " held back while cutscene.nm is loaded")
-        again = log_since(d, marks[d], " held-back look(s) posted again")
-        ctx = (games[d].send("ctx", 10) or "").strip()[:60]
-        log("frontdoor: after the skip c%d ctx" % d, ctx, "overlay", overlay(games[d]), "looks held", held, "posted again", again,
-            "cutscene.nm loads", cuts, "pos", own_pos(games[d]))
-        if overlay(games[d]) == "cutscene.nm":
-            bad.append("c%d still has cutscene.nm loaded after skipping Big Smoke's cutscenes" % d)
-        if not ctx.startswith("ok foot"):
-            bad.append("c%d is not back on foot after Big Smoke's cutscene (ctx %s)" % (d, ctx))
-        if held and not again:
-            bad.append("c%d held %d look(s) back during the cutscene and never posted them again" % (d, held))
-        for i in joined:
-            if i != d and cuts[i]:
-                bad.append("c%d loaded cutscene.nm %d time(s) when only c%d started Big Smoke" % (i, cuts[i], d))
+        bad += frontdoor_coop(d, marks)
     for o in joined:
         if o != d and o < len(games) and alive(games[o]):
             games[o].send("screenshot " + os.path.join(run, "frontdoor-c%d.png" % o), 20)

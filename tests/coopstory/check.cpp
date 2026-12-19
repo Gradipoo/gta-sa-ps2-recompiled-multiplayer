@@ -1,0 +1,91 @@
+// [sa] Co-op story missions: headless check of src/game/sa_coopstory_core.h (the skip vote, the wire, the operand readers).
+// python3 tools/coopstory_check.py
+#include "game/sa_coopstory_core.h"
+
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+using namespace gtasa::coopstory;
+
+static int g_fail = 0;
+static void check(bool ok, const std::string &what)
+{
+    std::printf("%s  %s\n", ok ? "ok  " : "FAIL", what.c_str());
+    if (!ok)
+        ++g_fail;
+}
+
+int main()
+{
+    // more than half of the players
+    check(votesNeeded(1) == 1, "1 player: 1 vote");
+    check(votesNeeded(2) == 2, "2 players: both");
+    check(votesNeeded(3) == 2, "3 players: 2");
+    check(votesNeeded(4) == 3, "4 players: 3");
+    check(votesNeeded(8) == 5, "8 players: 5");
+    check(votesNeeded(0) == 1, "no players counted: 1");
+
+    SkipVote v;
+    check(!v.add(1, 0), "no cutscene yet: a vote does not count");
+    v.begin(7);
+    check(v.add(0, 7), "the host's vote counts");
+    check(!v.add(0, 7), "twice from one player counts once");
+    check(!v.add(1, 6), "a late vote for the last cutscene does not count");
+    check(!v.passNow(4), "1 of 4: not yet");
+    check(v.add(2, 7) && !v.passNow(4), "2 of 4: not yet");
+    check(v.add(3, 7) && v.passNow(4), "3 of 4: passes");
+    check(!v.passNow(4) && v.passed(), "passes once");
+    v.begin(8);
+    check(v.votes() == 0 && !v.passed(), "a new cutscene: a new vote");
+    v.add(1, 8), v.add(2, 8);
+    v.keepOnly({0, 1, 3});
+    check(v.votes() == 1 && v.voted(1) && !v.voted(2), "a player who left takes the vote along");
+    check(!v.passNow(3) && v.add(3, 8) && v.passNow(3), "2 of 3 after the leave: passes");
+
+    // pad edges (active low)
+    Edge e;
+    const uint16_t X = 0x4000;
+    check(!e.press(0xFFFF, X), "up: no press");
+    check(e.press((uint16_t)~X, X), "down: a press");
+    check(!e.press((uint16_t)~X, X), "held: no second press");
+    check(!e.press(0xFFFF, X) && e.press((uint16_t)~X, X), "up, then down again: a press");
+
+    // beside the host: 2 m out, a different spot per seat
+    float ax, ay, bx, by;
+    besideHost(1, 10.0f, 20.0f, ax, ay);
+    besideHost(2, 10.0f, 20.0f, bx, by);
+    check((ax - 10) * (ax - 10) + (ay - 20) * (ay - 20) > 3.9f && (ax != bx || ay != by), "seats 1 and 2 stand apart, 2 m out");
+
+    // operands
+    int32_t i = 0;
+    size_t len = 0;
+    const uint8_t i8[] = {4, 11}, i16[] = {5, 0x2C, 0x01}, i32[] = {1, 0x10, 0, 0, 0}, var[] = {2, 0x40, 0x07};
+    check(intOperand(i8, 2, i, len) && i == 11 && len == 2, "int8 operand (0417 11: Big Smoke)");
+    check(intOperand(i16, 3, i, len) && i == 300 && len == 3, "int16 operand");
+    check(intOperand(i32, 5, i, len) && i == 16 && len == 5, "int32 operand");
+    check(!intOperand(var, 3, i, len), "a variable is not read");
+    char name[9];
+    const uint8_t raw[] = {'i', 'n', 't', 'r', 'o', '1', 'a', 0};
+    cutsceneName(raw, sizeof raw, name);
+    check(std::string(name) == "INTRO1A", "raw label, upper case");
+    const uint8_t t9[] = {9, 'I', 'N', 'T', 'R', 'O', '1', 'B', 0};
+    cutsceneName(t9, sizeof t9, name);
+    check(std::string(name) == "INTRO1B", "type 9 label");
+    const uint8_t t14[] = {14, 3, 'a', 'b', 'c', 'x'};
+    cutsceneName(t14, sizeof t14, name);
+    check(std::string(name) == "ABC", "type 14 text with its length");
+
+    // wire
+    StateMsg s{};
+    s.sub = kSubState, s.flags = kOnMission | kInCutscene, s.mission = 11, s.cutSeq = 2, s.votes = 1, s.needed = 2;
+    uint8_t buf[sizeof s];
+    std::memcpy(buf, &s, sizeof s);
+    StateMsg r;
+    std::memcpy(&r, buf, sizeof r);
+    check(sizeof(StateMsg) == 36 && r.mission == 11 && r.cutSeq == 2 && (r.flags & kInCutscene), "state message round trip (36 bytes)");
+    check(sizeof(VoteMsg) == 8, "vote message 8 bytes");
+
+    std::printf(g_fail ? "FAIL: %d\n" : "PASS\n", g_fail);
+    return g_fail ? 1 : 0;
+}

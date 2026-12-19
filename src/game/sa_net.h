@@ -4,7 +4,7 @@
 // sends its CJ's state about 30 times a second: position, controller, camera heading, health, and a look version; the
 // whole look (clothes description, fat, muscle, starting character) goes out once a second and whenever it changes. The
 // host relays what each client sends to the other clients. Packets carry whole state, so a lost one is replaced by the next.
-// Not yet synced: vehicles, NPCs, damage between players, missions.
+// Not yet synced: vehicles, NPCs, damage between players. [sa] Story missions: type 18 (sa_coopstory.h), the host's story for everyone.
 // [sa] Message type 12 carries CJ Trash Talk (sa_trashtalk.h), sent only while the host has that mod on.
 // [sa] Type 13 the emotes mod (sa_emotes.h), 14 Wingman (sa_wingman.h), 15 the host's list of co-op mods (sa_coopmods.h): the host's
 // switches count for everyone in the game.
