@@ -92,6 +92,7 @@ namespace gtasa::trashtalk
             g_localOn = g_force >= 0 ? g_force == 1 : on;
             g_localParams = p, g_key = key;
             coopmods::setLocal(coopmods::kTrashTalk, g_localOn); // [sa] the Play online page's list (the host's counts for everyone)
+            coopmods::setKey(coopmods::kTrashTalk, key);
         }
         // [sa] the Play online page's toggle: the mod's Enabled setting, when the mod folder is enabled in the Mod Manager
         bool flipEnabled(bool want, std::string &why)

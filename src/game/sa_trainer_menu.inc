@@ -785,39 +785,19 @@
                             rows.push_back(action("Copy code", [c] { ImGui::SetClipboardText(c.c_str()); toast("Code copied", true); }));
                         }
                     }
-                    rows.push_back(info("Players", std::to_string(st.others + (st.joined || st.hosting ? 1 : 0)) + " of 10"));
+                    rows.push_back(info("Players", std::to_string(st.others + (st.joined || st.hosting ? 1 : 0)) + " of 8"));
                     rows.push_back(action(st.hosting ? "End the game" : "Leave the game", [] { net::leave(); }));
                 }
-                // [sa] the co-op mods (sa_coopmods.h): the host's switches count for everyone in the game, friends already playing too
-                for (int m = 0; m < coopmods::kModCount; ++m)
+                // [sa] the co-op mods (sa_coopmods.h) live in Add-ons > Mods (sa_menu_tabs.cpp coopModRows): one row here leads there
                 {
-                    const bool joinedOnly = st.running && st.joined && !st.hosting;
-                    if (joinedOnly)
-                    {
-                        const bool decides = coopmods::hostDecides();
-                        const bool on = coopmods::on(m, m == coopmods::kEmotes && coopmods::local(m));
-                        Row r = info(coopmods::name(m), decides ? (on ? "on (host)" : "off (host)") : (on ? "on" : "off"));
-                        r.help = decides ? "The host switches the co-op mods for everyone in the game; a change reaches you within a second."
-                                         : "This host's game does not send its mods (an older version): Emotes follows your own switch, the others stay off.";
-                        rows.push_back(std::move(r));
-                    }
-                    else if (!coopmods::available(m))
-                    {
-                        Row r = info(coopmods::name(m), "not installed");
-                        r.help = fmt<200>("Copy examples/mods/%s into your mods folder and enable it in F5 > Mods; then switch it here.",
-                                                  m == coopmods::kTrashTalk ? "trash-talk" : "wingman");
-                        rows.push_back(std::move(r));
-                    }
-                    else
-                    {
-                        const bool on = coopmods::local(m);
-                        Row r = toggle(coopmods::name(m), on, [m, on] {
-                            const std::string why = coopmods::flip(m, !on);
-                            toast(why.empty() ? std::string(coopmods::name(m)) + (on ? " off" : " on") + (net::status().hosting ? " for everyone in the game" : "") : why, true);
-                        });
-                        r.help = "Co-op mod. When you host, your switch counts for everyone in the game, friends already playing too; they need nothing installed.";
-                        rows.push_back(std::move(r));
-                    }
+                    std::string on;
+                    for (int m = 0; m < coopmods::kModCount; ++m)
+                        if (st.running && st.joined && !st.hosting ? coopmods::on(m, m == coopmods::kEmotes && coopmods::local(m)) : coopmods::local(m))
+                            on += std::string(on.empty() ? "" : ", ") + coopmods::name(m);
+                    Row r = sub("Co-op mods", Lv::Mods, menu::kModsHome);
+                    r.value = on.empty() ? "all off" : on;
+                    r.help = "Emotes, CJ Trash Talk and Wingman: their switches are in Add-ons > Mods. When you host, your switches count for everyone in the game.";
+                    rows.push_back(std::move(r));
                 }
                 break;
             }

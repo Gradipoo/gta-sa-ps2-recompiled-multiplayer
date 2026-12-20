@@ -80,6 +80,7 @@ namespace gtasa::emotes
             coopmods::setLocal(coopmods::kEmotes, f >= 0 ? f == 1 : mine);
             g_on.store(f >= 0 && !coopmods::hostDecides() ? f == 1 : coopmods::on(coopmods::kEmotes, mine));
             g_menuKey.store(settings::value("coop.emote_menu_key"));
+            coopmods::setKey(coopmods::kEmotes, g_menuKey.load());
             g_talkKey.store(settings::value("coop.emote_talk_key"));
         }
         Config localConfig()

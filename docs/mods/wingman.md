@@ -10,8 +10,9 @@ The mod is the folder [`examples/mods/wingman`](../../examples/mods/wingman/READ
 
 ## Playing
 
-1. The host copies `examples/mods/wingman` into their mods folder (`<data folder>/mods/wingman`) and turns it on: F5 >
-   Mods > Wingman > Settings > **Enabled**, or the Wingman switch on the Play online page. Friends need nothing installed.
+1. The game puts the mod folder into the mods folder by itself at start (`<data folder>/mods/wingman`, written only when
+   missing, Enabled off: `src/game/sa_coopmods_bundled.cpp`). The host turns it on: F5 >
+   Mods > Wingman > Settings > **Enabled**, or the Wingman switch at the top of F5 > Mods. Friends need nothing installed.
 2. Face another CJ (both on foot, within 3 m) and press **Y** (Settings > Wingman key). He gets "Player 1 wants to be
    your wingman: press Y" for 5 seconds. You are the **wingman**; he is the **star**, the one the person ends up following.
 3. When he joins, your game picks the person: the nearest one on foot in front of the star within 6 m, else the nearest
@@ -95,8 +96,9 @@ In F5 > Mods > Wingman > Settings (the mod folder's `settings.ini`):
 The host's switches for Emotes, CJ Trash Talk and Wingman count for the whole game (`src/game/sa_coopmods.h`): the host sends
 the list once a second, and right away after a change, as co-op message type **15**. A joiner runs a mod exactly when the
 host has it on, whatever its own switch says, and a change reaches players already in the game within about a second (a mod
-that goes off ends what it was doing and lets its people go). The Play online page lists the three: toggles while you host
-(or before you host), the host's choice while you are joined. A joiner of an older host that sends no list keeps the old
+that goes off ends what it was doing and lets its people go). The top of F5 > Add-ons > Mods lists the three, each with
+the key that starts it ("Emotes (G)"): toggles while you host (or before you host), the host's choice while you are joined. The
+Play online page has one "Co-op mods" row that shows which are on and leads there. A joiner of an older host that sends no list keeps the old
 rules: Emotes follows its own switch, Trash Talk and Wingman stay off. Once a joiner has heard the list it keeps the host's
 last choice until it leaves, even if the host goes quiet for a few seconds. A mod's `force` test command counts only offline or
 on the host.
@@ -144,6 +146,8 @@ reaction); help (backup or heckle); result (total, ending, the friend); leave; e
 
 - `python3 tools/wingman_check.py`: the taste, round scores at the edges of the 150 ms window, totals and endings, the help
   caps, the slap and knockout roll, the places, the wire sizes. No game.
+- `python3 tools/coopmods_bundled_check.py`: the built-in copies of the two mod.ini files match `examples/mods`, and a missing
+  folder is written while one that is there is left alone (`--write` regenerates `src/game/sa_coopmods_bundled.inc` after a mod.ini edit).
 - `python3 tools/coopmods_check.py`: the host's switch list and version bytes, a joiner following the host and keeping its choice
   while the host is quiet, an older host, a mod of another version sitting out. No game.
 - `python3 -I tools/wingman_live.py -n 3`: hidden games on one computer: the host's switch reaching a player already in the

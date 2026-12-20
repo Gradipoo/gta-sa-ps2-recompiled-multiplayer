@@ -7,7 +7,8 @@ gather around, cheer, hold up cameras to film it, or run. The more CJs in it, th
 standing wins (a CJ is out after losing 40 health, getting in a car, or running off). Step into the ring and press T to
 jump in; stay outside it and press T to hype the crowd instead (bigger, louder, up to 5).
 
-Install: copy this folder into your mods folder (`<data folder>/mods/trash-talk`), then F5 > Mods > CJ Trash Talk >
+Install: nothing to do. The game puts this folder into your mods folder (`<data folder>/mods/trash-talk`) by itself when it
+is missing (after editing this mod.ini, run `python3 tools/coopmods_bundled_check.py --write`). Then F5 > Mods > CJ Trash Talk >
 Settings > **Enabled**. Only the host needs it: the host's switch and settings count for the whole game.
 
 Off (the default, or the mod removed or switched off), the game sends nothing new and does nothing different.
