@@ -149,6 +149,7 @@ namespace gtasa::networld
             uint16_t id = 0;
             uint8_t kind = 0;
             int16_t model = 0;
+            int16_t driverModel = -1; // a car's: who drove it when the copy was made (-1: nobody)
             uint32_t handle = 0, driverHandle = 0; // 0 while being made
             bool making = false, released = false, failed = false;
             uint32_t taskAt = 0, headingAt = 0, hitAt = 0;
@@ -604,7 +605,10 @@ namespace gtasa::networld
                     continue;
                 }
                 const auto h = heard.find(it->first);
-                const bool drop = c.failed || h == heard.end() || h->second.rec.kind != c.kind || h->second.rec.model != c.model || !wanted(h->second);
+                const bool drop = c.failed || h == heard.end() || h->second.rec.kind != c.kind || h->second.rec.model != c.model || !wanted(h->second) ||
+                                  // a car someone got into or out of: made again with (or without) its driver, since only makeCopy
+                                  // adds one (live: Big Smoke and Sweet vanished on friends' games as they got on their bikes)
+                                  (c.kind == 1 && h->second.rec.driverModel != c.driverModel);
                 const uint32_t e = c.handle ? entOf(c.kind, c.handle) : 0u;
                 if (!c.released && c.kind == 1 && e && vehicleOf(cj) == e) // got in: ours from now on; the owner removes its own
                 {
@@ -643,7 +647,7 @@ namespace gtasa::networld
                     break;
                 const Heard &h = heard[t.second];
                 auto c = std::make_shared<Copy>();
-                c->owner = h.owner, c->id = h.rec.id, c->kind = h.rec.kind, c->model = h.rec.model;
+                c->owner = h.owner, c->id = h.rec.id, c->kind = h.rec.kind, c->model = h.rec.model, c->driverModel = h.rec.driverModel;
                 g_copies[t.second] = c;
                 makeCopy(h.rec, c);
             }
