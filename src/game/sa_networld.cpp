@@ -897,6 +897,7 @@ namespace gtasa::networld
             if (const uint16_t marker = introMarkerCheck(script))
                 g_introPending = script, g_introPendingX = marker;
             coopstory::observe(script); // missions and cutscenes starting (sa_coopstory.h)
+            puppet::observeScript(script); // [sa] CJ taking his phone out or putting it away (sa_puppet.h)
         }
         o_processOneCommand(rdram, ctx, runtime);
     }

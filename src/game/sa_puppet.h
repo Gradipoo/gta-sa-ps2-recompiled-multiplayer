@@ -63,6 +63,8 @@ namespace gtasa::puppet
         float health = 0, armour = 0;
         uint8_t clothes[kClothesDescSize] = {}; // CJ's clothes description with fat / muscle from his stats
         int character = 0;                      // the starting look's index (characters()); its bones are not gameplay state
+        int weapon = 0;                         // [sa] the weapon type in CJ's hand (0: fists)
+        bool phone = false;                     // [sa] CJ has his phone out (a script gave him TASK_USE_MOBILE_PHONE 0729)
         std::chrono::steady_clock::time_point at{}; // when the game thread sampled it (car.at is the same)
     };
     bool localState(LocalState &out); // any thread; false before the first frame
@@ -101,8 +103,22 @@ namespace gtasa::puppet
     bool isPlayerEntity(uint32_t ent);
     // [sa] the puppet's ped as a script handle (pool slot << 8 | flags), 0 when there is none (game thread: reads the ped pool)
     uint32_t scriptHandle(int index);
+    // [sa] what the remote player holds: the weapon type in their hand (0: fists) and their phone. The puppet is given the
+    // weapon (its model loaded first) and holds it; the phone is the game's own TASK_USE_MOBILE_PHONE (0729).
+    void setGear(int index, int weapon, bool phone);
+    // [sa] a green blip on the radar and map (and the arrow over the head) for the puppet while its player is in the game
+    void setBlip(int index, bool on);
+    // [sa] this game's seat while online (-1: offline). After CJ comes back from dying (the hospital) with another player's
+    // puppet on the same spot, he is moved a step aside, a different way for each seat, so two CJs respawning at the same
+    // hospital do not end up inside each other.
+    void setRespawnSlot(int seat);
+    // [sa] called by the script hook (sa_networld.cpp) before a script runs its next command: notes CJ taking his phone out
+    // or putting it away (game thread)
+    void observeScript(uint32_t script);
+
     bool setSelfCharacter(int character, std::function<void(bool ok)> done); // the local CJ's starting look
     // the local CJ's saved look (co-op profile): his whole clothes description, fat / muscle (+0x70 / +0x74) into his stats,
-    // the character's proportions; rebuilt by the game's clothes builder
+    // the character's proportions; rebuilt by the game's clothes builder. Both wait while CJ is in a vehicle or not in the
+    // world yet (a loading screen) and are applied once he is on foot; `done` runs then (false: a newer one replaced it).
     bool setSelfLook(const uint8_t clothes[kClothesDescSize], int character, std::function<void(bool ok)> done);
 }

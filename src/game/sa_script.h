@@ -47,6 +47,10 @@ namespace gtasa::script
     // Queues the command. Argument checks (blacklist, range, operand kinds against the table) fail through `done` at once.
     // false: the game thread is not available (trainer off) or its queue is full; `done` is not called then.
     bool call(uint16_t opcode, std::vector<Arg> args, Done done, bool allowRefused = false); // allowRefused: the trainer's mission start (0417) only
+    // [sa] As call(), with the game's rand() state set to `seed` for this one command and put back right after it. A command that
+    // picks at random (which recording of a speech line SET_CHAR_SAY_CONTEXT 0947 plays) then picks the same on every game in
+    // a co-op session that uses the same seed.
+    bool callSeeded(uint16_t opcode, std::vector<Arg> args, uint64_t seed, Done done);
 
     // Table of the commands this layer knows: name and signature (i int, f float, s text label, c ped handle, v vehicle handle, o int out, F float out); c / v are checked against the pools.
     struct Command
