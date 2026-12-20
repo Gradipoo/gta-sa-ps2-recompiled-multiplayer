@@ -31,6 +31,11 @@ namespace gtasa::coopstory
     void padFilter(uint16_t &btns, uint16_t crossMask);
     // a joiner's own story is held back (game thread or any)
     bool holdOwnStory();
+    // The story's special characters (models 290-299) in the shared world (sa_networld.cpp): the host shares them while the group plays
+    // its mission (they are in its state, by name); a joiner makes a copy of one only once it has loaded the host's character into
+    // the same slot. Any thread.
+    bool shareSpecials();
+    bool specialReady(int model);
 
     // ---- the network layer (sa_net.cpp, its thread, its lock held) ----
     using Packet = std::vector<uint8_t>;

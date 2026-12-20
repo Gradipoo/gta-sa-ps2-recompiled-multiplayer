@@ -32,6 +32,8 @@ namespace gtasa::coopstory
         int16_t textFlag;   // its third operand (PRINT_NOW / PRINT_BIG: the style or flag)
         int32_t textTime;   // its time in ms
         char textLabel[8];  // its key in the text table
+        char specials[10][8]; // the story's special characters the host loaded (LOAD_SPECIAL_CHARACTER 023C) in slots 1..10
+                              // (models 290..299): "SMOKE", "SWEET" ...; empty: none
     };
     struct VoteMsg // joiner -> host
     {
@@ -40,7 +42,8 @@ namespace gtasa::coopstory
         uint32_t cutSeq; // the cutscene voted on
     };
 #pragma pack(pop)
-    static_assert(sizeof(StateMsg) == 76 && sizeof(VoteMsg) == 8, "wire sizes");
+    static_assert(sizeof(StateMsg) == 156 && sizeof(VoteMsg) == 8, "wire sizes");
+    constexpr int kSpecialModel0 = 289; // slot k (1..10) is model 289 + k
     constexpr uint8_t kSubState = 1, kSubVote = 2;
     constexpr uint8_t kOnMission = 1, kInCutscene = 2, kSkipping = 4;
 

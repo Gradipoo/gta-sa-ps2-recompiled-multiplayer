@@ -29,6 +29,7 @@ namespace gtasa::coopstory
         constexpr uint16_t kOpCutsceneOffset = 0x0244, kOpMissionText = 0x054C, kOpPrintNow = 0x00BC, kOpPrintBig = 0x00BA, kOpPrintHelp = 0x03E5;
         constexpr uint16_t kOpCutsceneLoaded = 0x06B9, kOpSelectInterior = 0x04BB, kOpRestoreCamera = 0x02EB, kOpFade = 0x016A;
         constexpr int kCutLoadMs = 20000, kCutPollFrames = 5;
+        constexpr uint16_t kOpLoadSpecial = 0x023C, kOpUnloadSpecial = 0x0296, kOpLoadAllModels = 0x038B;
 
         const uint8_t *ram() { return trainer::guestRam(); }
         bool span(uint32_t a, uint32_t n) { return ram() && sa_guest::inSpan(a, n); }
@@ -66,7 +67,10 @@ namespace gtasa::coopstory
             int32_t textTime = 0;
             char textLabel[9] = {};
             uint8_t area = 0, cutArea = 0; // the interior its scripts last selected; the one its cutscene plays in
+            char specials[10][9] = {};       // what its scripts loaded into the special character slots 1..10
         } L;
+        std::atomic<bool> g_shareSpecials{false};  // the host: on a shared mission
+        std::atomic<uint16_t> g_specialReady{0};   // a joiner: bit k-1: slot k holds the host's character
         SkipVote g_vote; // the host's
         bool g_dirty = false;
         uint32_t g_skipCut = 0; // the host's game: the cutscene its vote passed for; Cross is pulsed until it ends (game thread)
@@ -85,6 +89,7 @@ namespace gtasa::coopstory
             uint8_t ended = 0, votes = 0xFF;
             bool first = true;
             char missionText[9] = {};
+            char specials[10][9] = {};
             // the host's cutscene played on this game: none, loading (02E4 .. 02E5), playing (02E7 .. 02EA)
             enum Cut { kNone, kLoading, kPlaying } cut = kNone;
             uint32_t cutFor = 0; // the host's cutSeq it is for
@@ -283,7 +288,7 @@ namespace gtasa::coopstory
                     std::fprintf(stderr, "[coopstory] the host is gone: control back\n");
                 }
                 if (!g_online)
-                    A = Applied{}, g_heard = false;
+                    A = Applied{}, g_heard = false, g_specialReady.store(0);
                 return;
             }
             if (A.first) // what the host did before this game joined (its offline opening missions too) is not news
@@ -294,6 +299,26 @@ namespace gtasa::coopstory
                 std::memcpy(A.missionText, H.missionText, 8);
                 script::call(kOpMissionText, {script::Arg::text(A.missionText)}, [](const script::Result &) {});
                 std::fprintf(stderr, "[coopstory] the host's mission text %s loaded\n", A.missionText);
+            }
+            // the host's special characters into the same slots here, so its Big Smoke is a copy of Big Smoke (sa_networld)
+            for (int k = 0; k < 10; ++k)
+            {
+                char want[9] = {};
+                if (H.flags & kOnMission)
+                    std::memcpy(want, H.specials[k], 8);
+                if (std::strncmp(want, A.specials[k], 8) == 0)
+                    continue;
+                std::memcpy(A.specials[k], want, 9);
+                const uint16_t bit = (uint16_t)(1u << k);
+                g_specialReady.fetch_and((uint16_t)~bit); // its copies go until it is loaded
+                if (!want[0] || L.mission >= 0)
+                    continue; // none, or this game's own mission uses the slots
+                script::call(kOpLoadSpecial, {script::Arg::integer(k + 1), script::Arg::text(want)}, [](const script::Result &) {});
+                script::call(kOpLoadAllModels, {}, [bit](const script::Result &r) {
+                    if (r.ok)
+                        g_specialReady.fetch_or(bit);
+                });
+                std::fprintf(stderr, "[coopstory] the host's special character %s loaded into slot %d\n", want, k + 1);
             }
             if (H.textSeq != A.textSeq)
             {
@@ -371,10 +396,10 @@ namespace gtasa::coopstory
             char b[768];
             std::snprintf(b, sizeof b,
                           "ok online=%d host=%d me=%d players=%d mission=%d missionSeq=%u textSeq=%u inCut=%d cut=%s cutSeq=%u votes=%d/%d passed=%d "
-                          "ended=%u | hostState=%d hostMission=%d hostFlags=%u hostCut=%u hostVotes=%u/%u myVote=%u frozen=%u cutHere=%d cutsPlayed=%u cutsCleared=%u texts=%u triggers=%u triggersHeld=%u | sent=%u received=%u votesIn=%u",
+                          "ended=%u | hostState=%d hostMission=%d hostFlags=%u hostCut=%u hostVotes=%u/%u myVote=%u frozen=%u cutHere=%d cutsPlayed=%u cutsCleared=%u texts=%u triggers=%u triggersHeld=%u specialsReady=%x shareSpecials=%d | sent=%u received=%u votesIn=%u",
                           g_online, g_host, g_myId, playersLocked(), L.mission, L.missionSeq, L.textSeq, L.inCut, L.cutName[0] ? L.cutName : "-", L.cutSeq,
                           g_vote.votes(), votesNeeded(playersLocked()), g_vote.passed(), L.ended, g_heard, H.mission, H.flags, H.cutSeq, H.votes,
-                          H.needed, g_myVoteCut, A.frozenCut, (int)A.cut, g_cutsPlayed.load(), g_cutsCleared.load(), g_textsShown.load(), g_triggerCount.load(), g_triggersHeld.load(), g_sent, g_received,
+                          H.needed, g_myVoteCut, A.frozenCut, (int)A.cut, g_cutsPlayed.load(), g_cutsCleared.load(), g_textsShown.load(), g_triggerCount.load(), g_triggersHeld.load(), (unsigned)g_specialReady.load(), (int)g_shareSpecials.load(), g_sent, g_received,
                           g_votesIn);
             return b;
         }
@@ -410,7 +435,7 @@ namespace gtasa::coopstory
             return;
         const uint16_t op = r16(ip) & 0x7FFFu;
         if (op != kOpLaunchMission && op != kOpLoadCutscene && op != kOpStartCutscene && op != kOpClearCutscene && op != kOpCutsceneOffset &&
-            op != kOpMissionText && op != kOpPrintNow && op != kOpPrintBig && op != kOpPrintHelp && op != kOpSelectInterior)
+            op != kOpMissionText && op != kOpPrintNow && op != kOpPrintBig && op != kOpPrintHelp && op != kOpSelectInterior && op != kOpLoadSpecial && op != kOpUnloadSpecial)
             return;
         std::lock_guard<std::mutex> lock(g_mu);
         const uint8_t *p = ram() + ip + 2;
@@ -463,6 +488,21 @@ namespace gtasa::coopstory
                 return; // a variable time or style: not shared
             std::memcpy(L.textLabel, label, 9);
             L.textOp = op, L.textTime = time, L.textFlag = (int16_t)flag, ++L.textSeq, g_dirty = true;
+            break;
+        }
+        case kOpLoadSpecial:
+        case kOpUnloadSpecial:
+        {
+            int32_t slot = 0;
+            size_t len = 0;
+            if (!intOperand(p, 20, slot, len) || slot < 1 || slot > 10)
+                return;
+            char name[9] = {};
+            size_t l2 = 0;
+            if (op == kOpLoadSpecial && !labelOperand(p + len, 20 - len, name, l2))
+                return;
+            std::memcpy(L.specials[slot - 1], name, 9);
+            g_dirty = true;
             break;
         }
         case kOpSelectInterior:
@@ -529,6 +569,12 @@ namespace gtasa::coopstory
     }
 
     bool holdOwnStory() { return g_joinedA.load(std::memory_order_relaxed); }
+    bool shareSpecials() { return g_shareSpecials.load(std::memory_order_relaxed) && g_onlineA.load(std::memory_order_relaxed); }
+    bool specialReady(int model)
+    {
+        const int k = model - kSpecialModel0;
+        return k >= 1 && k <= 10 && g_joinedA.load(std::memory_order_relaxed) && (g_specialReady.load() & (1u << (k - 1)));
+    }
 
     void netTick(bool online, bool host, int myId, const std::set<int> &players, float x, float y, float z, std::vector<Packet> &out)
     {
@@ -540,7 +586,10 @@ namespace gtasa::coopstory
         g_joinedA.store(online && !host && myId >= 0, std::memory_order_relaxed);
         g_pos[0] = x, g_pos[1] = y, g_pos[2] = z;
         if (!online || myId < 0)
+        {
+            g_shareSpecials.store(false);
             return;
+        }
         const auto now = Clock::now();
         const bool due = now - g_sentAt >= std::chrono::milliseconds(kEveryMs);
         if (host)
@@ -562,6 +611,9 @@ namespace gtasa::coopstory
             std::memcpy(s.missionText, L.missionText, 8);
             s.textSeq = L.textSeq, s.textOp = L.textOp, s.textFlag = L.textFlag, s.textTime = L.textTime;
             std::memcpy(s.textLabel, L.textLabel, 8);
+            for (int k = 0; k < 10; ++k)
+                std::memcpy(s.specials[k], L.specials[k], 8);
+            g_shareSpecials.store(shared && players.size() > 1);
             Packet p(sizeof s);
             std::memcpy(p.data(), &s, sizeof s);
             out.push_back(std::move(p));

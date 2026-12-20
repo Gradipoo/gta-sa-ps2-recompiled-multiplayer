@@ -120,7 +120,7 @@ int main()
     std::memcpy(buf, &s, sizeof s);
     StateMsg r;
     std::memcpy(&r, buf, sizeof r);
-    check(sizeof(StateMsg) == 76 && r.mission == 11 && r.cutSeq == 2 && (r.flags & kInCutscene), "state message round trip (76 bytes)");
+    check(sizeof(StateMsg) == 156 && r.mission == 11 && r.cutSeq == 2 && (r.flags & kInCutscene), "state message round trip (156 bytes)");
     check(sizeof(VoteMsg) == 8, "vote message 8 bytes");
 
     std::printf(g_fail ? "FAIL: %d\n" : "PASS\n", g_fail);

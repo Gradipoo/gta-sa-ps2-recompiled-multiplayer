@@ -239,6 +239,7 @@ def frontdoor_coop(d, marks):
             bad.append("c%d still has the host's cutscene going (played %s, cleared %s, cutHere %s)" % (o, st.get("cutsPlayed"), st.get("cutsCleared"), st.get("cutHere")))
         if overlay(games[o]) == "cutscene.nm":
             bad.append("c%d still has cutscene.nm loaded after the host's cutscenes" % o)
+        log("frontdoor: c%d specials ready %s (the host's Big Smoke, Sweet ... as copies)" % (o, st.get("specialsReady")))
         if int(st.get("triggers", "0")) < 1:
             bad.append("c%d found no story mission triggers to hold back (its own missions could start while joined)" % o)
         if host_texts and int(st.get("texts", "0")) < 1:
