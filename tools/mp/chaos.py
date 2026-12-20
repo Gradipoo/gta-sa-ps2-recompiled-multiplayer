@@ -266,6 +266,12 @@ def s_frontdoor():
             bad.append("c%d: the pause menu would not close (ctx %s)" % (i, (games[i].send("ctx", 10) or "").strip()[:60]))
     if bad:
         return bad
+    for i in joined:  # out of any car (the door scenario leaves some players seated): the marker only answers on foot
+        for _ in range(4):
+            if i >= len(games) or not alive(games[i]) or not in_car(games[i]):
+                break
+            triangle(games[i])
+            time.sleep(4)
     marks = {i: log_size(i) for i in joined}
     tp(games[d], 2495.21, -1687.03, GZ)
     time.sleep(2)
