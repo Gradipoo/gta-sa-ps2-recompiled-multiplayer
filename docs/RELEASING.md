@@ -15,7 +15,7 @@ launcher folder, so sections 3 and 4 do not apply to it. Players start the launc
 | Platform | Artifact | How it is made | What the player still does |
 |---|---|---|---|
 | macOS | `GTASALauncher-<version>.dmg` + `.sha256` | `tools/package_mac.py` | opens the launcher, gives it a disc; the game is built on their Mac |
-| Windows | a folder to zip: `GTASALauncher.exe` + `source/` | `tools/build.py --launcher --bundle-source` | installs Python 3, gives the launcher a disc |
+| Windows | a folder to zip: `GTASALauncher.exe` + `source/` + `python/` | `tools/build.py --launcher --bundle-source`, then `tools/bundle_python.py build/launcher-dist/python` (CI does both) | gives the launcher a disc (nothing to install) |
 | Linux | a folder to zip: `GTASALauncher` + `source/` | the same, on Linux | installs the packages the launcher asks for, gives it a disc |
 | Android | `GTASARecompiled-release.apk` (optionally `.aab`) | `tools/android.py build --release` | installs it, makes the game pack from their disc on a computer |
 | iPhone / iPad | none | `tools/ios.py` (docs/IOS.md) | builds it themselves on a Mac with Xcode and their own Apple ID |

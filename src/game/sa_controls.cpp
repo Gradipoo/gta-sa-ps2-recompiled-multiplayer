@@ -1,6 +1,7 @@
 // [sa] See sa_controls.h.
 // (read off the game's own controller page) and the key table in docs/CONTROLS.md.
 #include "game/sa_controls.h"
+#include "game/sa_coopstory.h"
 #include "game/sa_hook.h" // [sa] sa_hook::tryReplace / replace
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "game/sa_addr.h"
@@ -1833,6 +1834,7 @@ namespace gtasa::controls
                 lx = ly = rx = ry = 0.0f;
             }
             btns &= static_cast<uint16_t>(~g_forceBtns.load(std::memory_order_relaxed));
+            gtasa::coopstory::padFilter(btns, PAD_CROSS); // [sa] online: skipping a shared cutscene is a vote (sa_coopstory.h)
             // [sa] the boot movies: the player skips on Cross only (the logos too: the first press ends them and the
             // intro starts); Start and Enter press Cross for it
             if (gtasa::bootMovieActive())

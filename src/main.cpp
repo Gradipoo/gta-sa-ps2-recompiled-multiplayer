@@ -76,6 +76,7 @@
 #include "game/sa_trashtalk.h"  // [sa] online co-op: CJ Trash Talk
 #include "game/sa_wingman.h"    // [sa] online co-op: Wingman
 #include "game/sa_coopmods.h"   // [sa] online co-op: the mods the host switches for everyone
+#include "game/sa_coopstory.h"  // [sa] online co-op: story missions with friends, the cutscene skip vote
 #include "game/sa_loading.h"    // [sa] fast loading screens, load time line
 #include "game/sa_timing.h"    // [sa] SA_TIMING frame cap, `timing` command
 #include "game/sa_cooling.h"   // [sa] Android: 30 fps while the phone is hot
@@ -1335,9 +1336,10 @@ int main(int argc, char *argv[])
         gtasa::emotes::install();        // [sa] online co-op mod: emotes NPCs react to (`emotes`; off unless coop.emotes)
         gtasa::net::install();           // [sa] online co-op: `net host` / `net join` over UDP
         gtasa::coopprofile::install(runtime); // [sa] online co-op: the co-op profile (<data>/coop/profile.txt)
-        gtasa::networld::install();      // [sa] online co-op: the host's people and cars shown to joiners
+        gtasa::networld::install(runtime);      // [sa] online co-op: the host's people and cars shown to joiners
         gtasa::trashtalk::install();     // [sa] online co-op: CJ Trash Talk (examples/mods/trash-talk; off unless the host turns it on)
         gtasa::wingman::install();       // [sa] online co-op: Wingman (examples/mods/wingman; off unless the host turns it on)
+        gtasa::coopstory::install();     // [sa] online co-op: story missions with friends, the cutscene skip vote (`coopstory`)
         gtasa::coopmods::install();      // [sa] online co-op: `coopmods`; the host's mod switches count for everyone
         gtasa::fntrace::install(runtime); // [sa] SA_FNTRACE=<list>: debug call counters (off by default)
         gtasa::loading::install(runtime); // [sa] loading screens end when the load is done (SA_LOADSCREEN=0: timed); SA_LOAD_LOG=1

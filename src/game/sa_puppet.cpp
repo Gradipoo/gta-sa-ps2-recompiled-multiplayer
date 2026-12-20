@@ -1167,6 +1167,7 @@ namespace gtasa::puppet
 
         std::mutex g_localMu;
         LocalState g_local;
+        uint16_t g_pressed = 0; // buttons held in a frame sampled since the last takePressedButtons (g_localMu)
         std::atomic<int> g_selfCharacter{0};
         void sampleLocal(uint8_t *rd)
         {
@@ -1218,9 +1219,11 @@ namespace gtasa::puppet
             std::memcpy(st.clothes + 0x70u, rd + kStatFat, 4); // the stats are what the next rebuild uses
             std::memcpy(st.clothes + 0x74u, rd + kStatMuscle, 4);
             st.character = g_selfCharacter.load();
+            st.at = st.car.at = std::chrono::steady_clock::now();
             {
                 std::lock_guard<std::mutex> lock(g_localMu);
                 g_local = st;
+                g_pressed |= st.in.buttons;
             }
             std::lock_guard<std::mutex> lock(g_mu);
             if (!g_selfBones.empty())
@@ -1260,6 +1263,14 @@ namespace gtasa::puppet
         std::lock_guard<std::mutex> lock(g_localMu);
         out = g_local;
         return out.valid;
+    }
+
+    uint16_t takePressedButtons()
+    {
+        std::lock_guard<std::mutex> lock(g_localMu);
+        const uint16_t b = g_pressed;
+        g_pressed = 0;
+        return b;
     }
 
     bool spawnAt(float x, float y, float z, std::function<void(int)> done)
@@ -1329,7 +1340,11 @@ namespace gtasa::puppet
         if (!p.wantCar)
             return;
         p.car = *car;
-        p.carHeard = std::chrono::steady_clock::now();
+        // the moment the state is from (the sender's sample time, estimated): moved on from there by its speed. The sender
+        // sends ~30 times a second whatever its frame rate, so below 30 fps the same sample comes twice; timed from its
+        // arrival, the second copy would pull the car back by a packet's worth of travel.
+        const auto now = std::chrono::steady_clock::now();
+        p.carHeard = car->at.time_since_epoch().count() && car->at <= now ? car->at : now;
         p.carIsMine = driverIsMe;
         p.carDriverPuppet = driverPuppet;
     }

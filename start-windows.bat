@@ -3,8 +3,9 @@ rem Builds the launcher from this clone (seconds when nothing changed) and start
 rem   start-windows.bat           build the launcher, start it
 rem   start-windows.bat pull      git pull first (fast-forward only; a git clone only), then build and start
 rem The launcher then builds the game from your own disc; nothing from the game is in this folder.
-rem What is missing is offered for installation: Python 3.8+ and git through winget (Windows' own package installer,
-rem for your user only where possible); the compiler, CMake and Ninja are downloaded by the build into the build folder.
+rem Nothing needs installing: Python is the one in python\ (a release zip carries it; otherwise tools\get_python.cmd
+rem downloads python.org's build into python\ once, unless this computer has Python 3.8+ already), and the build
+rem downloads the compiler, CMake, Ninja and the libraries into this folder. No git (only for "pull" in a git clone).
 setlocal
 if /i "%~1"=="--help" goto help
 if /i "%~1"=="-h" goto help
@@ -26,26 +27,13 @@ exit /b %RC%
 :main
 cd /d "%~dp0" || exit /b 1
 
-set "NEED_PY="
-where python >nul 2>nul || set "NEED_PY=1"
-if not defined NEED_PY python -c "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)" >nul 2>nul || set "NEED_PY=1"
-if defined NEED_PY (
-  call :install "Python 3.12" Python.Python.3.12 "--scope user"
-  if errorlevel 1 exit /b 1
-  set "PATH=%LOCALAPPDATA%\Programs\Python\Python312;%LOCALAPPDATA%\Programs\Python\Python312\Scripts;%PATH%"
-  python -c "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)" >nul 2>nul
-  if errorlevel 1 (
-    echo Python was installed, but this window cannot see it yet. Close it and run this again.
-    exit /b 1
-  )
-)
-
-rem git is only needed when the libraries are not bundled in deps\ (a release bundles them)
-where git >nul 2>nul
-if errorlevel 1 if not exist "%~dp0deps\" (
-  call :install "Git" Git.Git ""
-  if not errorlevel 1 set "PATH=%ProgramFiles%\Git\cmd;%PATH%"
-  where git >nul 2>nul || echo [!] git is not visible here: the first build downloads the libraries with it. Get it from git-scm.com, then run this again.
+rem Python: the one in python\, else this computer's Python 3.8+, else python.org's build downloaded into python\
+set "PY="
+if exist "%~dp0python\python.exe" set "PY=%~dp0python\python.exe"
+if not defined PY python -c "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)" >nul 2>nul && set "PY=python"
+if not defined PY (
+  call "%~dp0tools\get_python.cmd" || exit /b 1
+  set "PY=%~dp0python\python.exe"
 )
 
 set "HERE=%~dp0"
@@ -57,9 +45,9 @@ if /i "%~1"=="pull" (
 rem a person starting the game never waits in the dev build queue (tools/slots.py)
 set SA_NO_SLOT=1
 echo --- checking this computer (nothing is changed) ---
-python tools\doctor.py
+"%PY%" tools\doctor.py
 echo --- building the launcher ---
-python tools\build.py --launcher || (echo The launcher did not build: see the output above and build\build_launcher.log. & exit /b 1)
+"%PY%" tools\build.py --launcher || (echo The launcher did not build: see the output above and build\build_launcher.log. & exit /b 1)
 if not exist "%~dp0GTASALauncher.exe" (echo The launcher was built but GTASALauncher.exe is not in this folder. & exit /b 1)
 start "" "%~dp0GTASALauncher.exe"
 exit /b 0
@@ -67,24 +55,4 @@ exit /b 0
 echo Usage: start-windows.bat [pull]
 echo Checks this computer, builds the launcher from this clone and starts it.
 echo   pull   git pull first (fast-forward only; a git clone only)
-exit /b 0
-
-rem :install "name" wingetId "extra winget arguments" - asks first, then installs with winget
-:install
-where winget >nul 2>nul
-if errorlevel 1 (
-  echo %~1 is not installed, and winget is not available to install it. Get it from the web ^(python.org, git-scm.com^), then run this again.
-  exit /b 1
-)
-echo %~1 is needed and is not installed on this computer.
-choice /c YN /n /m "Install it now with winget? [Y/N] "
-if errorlevel 2 (
-  echo Skipped. Install %~1 yourself, then run this again.
-  exit /b 1
-)
-winget install -e --id %~2 %~3 --accept-package-agreements --accept-source-agreements
-if errorlevel 1 (
-  echo The installation of %~1 did not finish. Install it yourself, then run this again.
-  exit /b 1
-)
 exit /b 0

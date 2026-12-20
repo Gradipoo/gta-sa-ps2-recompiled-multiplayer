@@ -10,8 +10,8 @@
 //   * where to download from: api.github.com / github.com only, https only, the repository pinned (update::repoSlug)
 //   * the hash: SHA-256, read from a "sha256:" line in the release notes or a .sha256 asset (docs/RELEASING.md)
 //   * the tarball's entries, checked before anything is unpacked
-//   * what an update never touches (protectedPath): the player's disc, game pack, mods, saves, settings, deps/, build
-//     outputs and .git
+//   * what an update never touches (protectedPath): the player's disc, game pack, mods, saves, settings, deps/, the bundled python/,
+//     build outputs and .git
 //   * the swap: the old source is parked in <install>.prev (kept until the player drops it), the new one moved in, one
 //     journal that rollback() reads; a failure half way puts everything back
 //   * which way to update (git fast-forward on a clean checkout of the project, else the tarball)

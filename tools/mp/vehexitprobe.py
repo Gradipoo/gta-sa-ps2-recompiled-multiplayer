@@ -133,6 +133,7 @@ try:
     for g in games:
         assert g.wait(900) and g.wait_player(900), "boot"
         g.skip_cutscenes(240)
+        g.settle_intro(240, 25)  # the screenshot test can miss the intro: a game still in it moves nothing (seen in vehexitprobe)
     time.sleep(2)
     for i, g in enumerate(games):
         nat(g, "00A1 %s %.2ff %.2ff %.2ff" % (handle(g), GX + 2 * i, GY, GZ))

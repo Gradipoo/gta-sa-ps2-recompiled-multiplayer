@@ -50,7 +50,9 @@ It is an early version. Expect bugs and keep copies of your saves.
 3. Follow the setup steps (**Folder**, **Disc**, **Build tools**, **Game**): pick where the game goes and your disc image,
    build, then press **Play**.
 
-The first build takes a while and needs an internet connection. The launcher offers to install what is missing.
+The first build takes a while and needs an internet connection. No git is needed. On Windows, Python is downloaded into
+the folder by itself when the computer has none (the Windows release zip already carries it); on macOS, Apple's Command
+Line Tools bring the compiler and Python, and the launcher opens their installer when they are missing.
 macOS may block `Start setup.command` from a downloaded ZIP: allow it under System Settings > Privacy & Security.
 Windows may show a SmartScreen warning for `start-windows.bat`: **More info > Run anyway**.
 More detail: [Getting started](docs/GETTING_STARTED.md). Phones and tablets:

@@ -1,0 +1,706 @@
+// [sa] Online co-op story missions: see sa_coopstory.h.
+#include "game/sa_coopstory.h"
+#include "game/sa_coopstory_core.h"
+
+#include "game/sa_addr.h"
+#include "game/sa_guest.h"
+#include "game/sa_script.h"
+#include "game/sa_trainer.h"
+
+#include "runtime/ps2_control.h"
+#include "util/env.h"
+
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <unordered_set>
+
+namespace gtasa::coopstory
+{
+    namespace
+    {
+        using Clock = std::chrono::steady_clock;
+        constexpr int kEveryMs = 500, kHostQuietMs = 3000, kSkipPulse = 8, kEndQuietFrames = 20;
+        constexpr uint32_t kOffScriptIp = 0x14, kScriptIsMission = 0xDC;
+        constexpr uint16_t kOpLaunchMission = 0x0417, kOpLoadCutscene = 0x02E4, kOpStartCutscene = 0x02E7, kOpClearCutscene = 0x02EA;
+        constexpr uint16_t kOpCutsceneOffset = 0x0244, kOpMissionText = 0x054C, kOpPrintNow = 0x00BC, kOpPrintBig = 0x00BA, kOpPrintHelp = 0x03E5;
+        constexpr uint16_t kOpCutsceneLoaded = 0x06B9, kOpSelectInterior = 0x04BB, kOpRestoreCamera = 0x02EB, kOpFade = 0x016A;
+        constexpr int kCutLoadMs = 20000, kCutPollFrames = 5;
+        constexpr float kHostJumpM = 30.0f; // between two looks at the host's state (a frame apart, or a state 0.5 s later)
+        constexpr uint16_t kOpLoadSpecial = 0x023C, kOpUnloadSpecial = 0x0296, kOpLoadAllModels = 0x038B;
+
+        const uint8_t *ram() { return trainer::guestRam(); }
+        bool span(uint32_t a, uint32_t n) { return ram() && sa_guest::inSpan(a, n); }
+        uint32_t r32(uint32_t a) { return span(a, 4) ? sa_guest::load<uint32_t>(ram(), a, true) : 0u; }
+        uint16_t r16(uint32_t a)
+        {
+            uint16_t v = 0;
+            if (span(a, 2))
+                std::memcpy(&v, ram() + a, 2);
+            return v;
+        }
+
+        std::mutex g_mu;
+        std::atomic<bool> g_onlineA{false}, g_joinedA{false};
+        // the session (net thread)
+        bool g_online = false, g_host = false;
+        int g_myId = -1;
+        std::set<int> g_players;
+        float g_pos[3] = {};
+        // this game's own story (game thread, g_mu)
+        struct Local
+        {
+            int16_t mission = -1;
+            uint32_t missionSeq = 0, cutSeq = 0;
+            bool inCut = false, sawThread = false;
+            bool shared = false; // the mission was started while this game hosted: its cutscenes are everyone's
+            uint8_t ended = 0;
+            char cutName[9] = {};
+            int quiet = 0; // frames with no mission thread and ONMISSION clear
+            float cutOffset[3] = {};
+            char missionText[9] = {};
+            uint32_t textSeq = 0;
+            uint16_t textOp = 0;
+            int16_t textFlag = 0;
+            int32_t textTime = 0;
+            char textLabel[9] = {};
+            uint8_t area = 0, cutArea = 0; // the interior its scripts last selected; the one its cutscene plays in
+            char specials[10][9] = {};       // what its scripts loaded into the special character slots 1..10
+        } L;
+        std::atomic<bool> g_shareSpecials{false};  // the host: on a shared mission
+        std::atomic<uint16_t> g_specialReady{0};   // a joiner: bit k-1: slot k holds the host's character
+        SkipVote g_vote; // the host's
+        bool g_dirty = false;
+        uint32_t g_skipCut = 0; // the host's game: the cutscene its vote passed for; Cross is pulsed until it ends (game thread)
+        int g_skipTick = 0;
+        Edge g_cross;
+        std::atomic<bool> g_voteRequest{false}; // `coopstory vote`
+        bool g_playCuts = true; // SA_COOP_CUTSCENES=0: joiners only lose control during the host's cutscene, they do not play it
+        // a joiner: the host's last state, and what this game did about it
+        StateMsg H{};
+        bool g_heard = false;
+        Clock::time_point g_heardAt{};
+        uint32_t g_myVoteCut = 0;
+        struct Applied
+        {
+            uint32_t missionSeq = 0, frozenCut = 0, textSeq = 0;
+            uint8_t ended = 0, votes = 0xFF;
+            bool first = true;
+            char missionText[9] = {};
+            char specials[10][9] = {};
+            // the host's cutscene played on this game: none, loading (02E4 .. 02E5), playing (02E7 .. 02EA)
+            enum Cut { kNone, kLoading, kPlaying } cut = kNone;
+            uint32_t cutFor = 0; // the host's cutSeq it is for
+            float hostAt[3] = {};  // where the host was at the last state this game looked at
+            Clock::time_point cutEndedAt{}; // the host's last cutscene ended here: regroup checks follow
+            int regroups = 0;
+            bool hostAtValid = false;
+            Clock::time_point cutAt{};
+            int poll = 0;
+        } A;
+        std::atomic<bool> g_cutLoaded{false}; // 02E5's answer (a script call's callback: no g_mu there)
+        std::atomic<uint32_t> g_cutsPlayed{0}, g_cutsCleared{0}, g_textsShown{0};
+        // a joiner's own story missions held back: the main script's marker checks that lead to a 0417 (missionTriggers), found once;
+        // the one that just ran is answered "not there" when its script's next command starts (game thread)
+        std::unordered_set<uint32_t> g_triggers;
+        bool g_triggersFound = false;
+        uint32_t g_holdPending = 0;
+        std::atomic<uint32_t> g_triggersHeld{0}, g_triggerCount{0};
+        constexpr uint32_t kOffScriptCond = 0xC5;
+        void findTriggers()
+        {
+            g_triggersFound = true;
+            const uint32_t base = addr::kScriptSpace;
+            const uint32_t seg1 = r32(base + 3);
+            if (!ram() || ram()[base] != 0x02 || seg1 < 16 || seg1 > 0x20000)
+                return;
+            const uint32_t seg2 = r32(base + seg1 + 3);
+            const uint32_t mainSize = seg2 > seg1 && seg2 < 0x100000 ? r32(base + seg2 + 8) : 0;
+            if (mainSize <= seg1 || mainSize > 0x40000 || !span(base, mainSize))
+                return;
+            for (uint32_t o : missionTriggers(ram() + base, seg1, mainSize))
+                g_triggers.insert(base + o);
+            g_triggerCount.store((uint32_t)g_triggers.size());
+            std::fprintf(stderr, "[coopstory] %zu story mission triggers found in the main script (held back on joiners)\n", g_triggers.size());
+        }
+        uint8_t g_hostShownVotes = 0xFF;
+        Clock::time_point g_sentAt{};
+        uint32_t g_sent = 0, g_received = 0, g_votesIn = 0;
+
+        bool missionThread()
+        {
+            uint32_t s = r32(addr::kActiveScripts);
+            for (int i = 0; i < 100 && span(s, 0xE0); ++i, s = r32(s))
+                if (ram()[s + kScriptIsMission])
+                    return true;
+            return false;
+        }
+        bool onMissionVar()
+        {
+            const uint32_t ofs = r32(addr::kOnMissionOfsVar);
+            return ofs > 8 && ofs < 0x20000 && r32(addr::kScriptSpace + ofs) != 0;
+        }
+        int playersLocked() { return (int)g_players.size(); }
+        bool sharedCutLocked()
+        {
+            if (!g_online)
+                return false;
+            if (g_host)
+                return L.inCut && L.shared && playersLocked() > 1;
+            return g_heard && (H.flags & kInCutscene) && Clock::now() - g_heardAt < std::chrono::milliseconds(kHostQuietMs);
+        }
+        std::string cutLabel(const char *name) { return name[0] ? std::string(name) : std::string("the cutscene"); }
+
+        // this game's CJ to (x, y, z) (game thread jobs)
+        void teleport(float x, float y, float z)
+        {
+            script::call(0x01F5, {script::Arg::integer(0), script::Arg::out()}, [=](const script::Result &r) {
+                if (!r.ok || r.out.empty())
+                    return;
+                script::call(0x00A1, {script::Arg::integer(r.out[0].asInt()), script::Arg::real(x), script::Arg::real(y), script::Arg::real(z)},
+                             [](const script::Result &) {});
+            });
+        }
+        void control(bool on)
+        {
+            script::call(0x01B4, {script::Arg::integer(0), script::Arg::integer(on ? 1 : 0)}, [](const script::Result &) {});
+        }
+        void besideHostLocked()
+        {
+            float x = H.x, y = H.y;
+            besideHost(g_myId, H.x, H.y, x, y);
+            teleport(x, y, H.z + 0.5f);
+        }
+
+        // The host's cutscene on this game: its interior (04BB), LOAD_CUTSCENE <name> (+ SET_CUTSCENE_OFFSET), START_CUTSCENE once 06B9 says
+        // it is loaded (02E5 answers no condition on this build, seen live) and a fade in,
+        // and CLEAR_CUTSCENE, RESTORE_CAMERA_JUMPCUT and a fade in when the host's ends (what a mission script does after one).
+        // Script calls only queue; their callbacks run later on the game thread and take no lock (g_cutLoaded).
+        void cutLoadLocked()
+        {
+            char name[9] = {};
+            std::memcpy(name, H.cutName, 8);
+            g_cutLoaded.store(false);
+            // the host's interior first: without it the scene plays in the dark (live: CJ's living room only showed with 04BB 3)
+            script::call(kOpSelectInterior, {script::Arg::integer(H.cutArea)}, [](const script::Result &) {});
+            script::call(kOpLoadCutscene, {script::Arg::text(name)}, [](const script::Result &r) {
+                if (!r.ok)
+                    std::fprintf(stderr, "[coopstory] LOAD_CUTSCENE failed: %s\n", r.error.c_str());
+            });
+            if (H.cutOffset[0] != 0.0f || H.cutOffset[1] != 0.0f || H.cutOffset[2] != 0.0f)
+                script::call(kOpCutsceneOffset, {script::Arg::real(H.cutOffset[0]), script::Arg::real(H.cutOffset[1]), script::Arg::real(H.cutOffset[2])},
+                             [](const script::Result &) {});
+            A.cut = Applied::kLoading, A.cutFor = H.cutSeq, A.cutAt = Clock::now(), A.poll = 0;
+            std::fprintf(stderr, "[coopstory] loading the host's cutscene %s (#%u)\n", name, H.cutSeq);
+        }
+        void cutClearLocked(const char *why)
+        {
+            script::call(kOpClearCutscene, {}, [](const script::Result &) {});
+            script::call(kOpSelectInterior, {script::Arg::integer(0)}, [](const script::Result &) {}); // back outside, by the host
+            script::call(kOpRestoreCamera, {}, [](const script::Result &) {});
+            script::call(kOpFade, {script::Arg::integer(500), script::Arg::integer(1)}, [](const script::Result &) {});
+            std::fprintf(stderr, "[coopstory] the host's cutscene cleared here (%s)\n", why);
+            g_cutsCleared.fetch_add(1);
+            A.cut = Applied::kNone, A.cutFor = 0;
+        }
+        // every frame while this joiner follows a host cutscene
+        void cutStepLocked(bool hostInCut)
+        {
+            if (A.cut == Applied::kLoading)
+            {
+                if (!hostInCut || H.cutSeq != A.cutFor)
+                    cutClearLocked("the host's ended before it loaded here"); // not left dark until the 20 s give-up
+                else if (g_cutLoaded.load())
+                {
+                    if (hostInCut && H.cutSeq == A.cutFor)
+                    {
+                        script::call(kOpStartCutscene, {}, [](const script::Result &) {});
+                        script::call(kOpFade, {script::Arg::integer(500), script::Arg::integer(1)}, [](const script::Result &) {});
+                        A.cut = Applied::kPlaying;
+                        g_cutsPlayed.fetch_add(1);
+                        std::fprintf(stderr, "[coopstory] playing the host's cutscene (#%u)\n", A.cutFor);
+                    }
+                    else
+                        cutClearLocked("loaded after the host's had ended");
+                }
+                else if (Clock::now() - A.cutAt > std::chrono::milliseconds(kCutLoadMs))
+                    cutClearLocked("did not load in 20 s");
+                else if (++A.poll % kCutPollFrames == 0)
+                    script::call(kOpCutsceneLoaded, {}, [](const script::Result &r) {
+                        if (r.ok && r.cond == 1)
+                            g_cutLoaded.store(true);
+                    });
+                return;
+            }
+            if (A.cut == Applied::kPlaying && (!hostInCut || H.cutSeq != A.cutFor))
+                cutClearLocked(hostInCut ? "the host is on its next cutscene" : "the host's ended");
+        }
+
+        // once per game frame (game thread)
+        void frame()
+        {
+            std::lock_guard<std::mutex> lock(g_mu);
+            if (!g_online && !A.frozenCut && L.mission < 0)
+                return;
+            // this game's own mission: over once its thread is gone and ONMISSION is clear for a moment
+            if (L.mission >= 0)
+            {
+                const bool thread = missionThread();
+                L.sawThread |= thread;
+                L.quiet = (!thread && !onMissionVar() && L.sawThread) ? L.quiet + 1 : 0;
+                if (L.quiet >= kEndQuietFrames)
+                {
+                    std::fprintf(stderr, "[coopstory] mission %d ended\n", L.mission);
+                    L.mission = -1, L.sawThread = false, L.quiet = 0, ++L.ended, g_dirty = true, L.shared = false;
+                    if (L.inCut)
+                        L.inCut = false;
+                }
+            }
+            if (g_online && g_host)
+            {
+                if (L.inCut && L.shared && playersLocked() > 1)
+                {
+                    g_vote.keepOnly(g_players);
+                    if (g_vote.passNow(playersLocked()))
+                    {
+                        g_skipCut = L.cutSeq, g_skipTick = 0, g_dirty = true;
+                        std::fprintf(stderr, "[coopstory] skip vote passed (%d/%d): skipping %s\n", g_vote.votes(), votesNeeded(playersLocked()), L.cutName);
+                        trainer::showToast("Skip vote passed: skipping the cutscene");
+                    }
+                    else if (g_vote.votes() != g_hostShownVotes && g_vote.votes() > 0 && !g_vote.passed())
+                        trainer::showToast("Skip " + cutLabel(L.cutName) + "? " + std::to_string(g_vote.votes()) + "/" +
+                                               std::to_string(votesNeeded(playersLocked())) + " voted. Cross: vote to skip",
+                                           4.0f);
+                    g_hostShownVotes = (uint8_t)g_vote.votes();
+                }
+                else
+                    g_hostShownVotes = 0xFF;
+                return;
+            }
+            // a joiner: follow the host's story
+            const bool hostThere = g_online && g_heard && Clock::now() - g_heardAt < std::chrono::milliseconds(kHostQuietMs);
+            if (!hostThere)
+            {
+                if (A.cut != Applied::kNone)
+                    cutClearLocked("the host is gone");
+                if (A.frozenCut)
+                {
+                    control(true);
+                    A.frozenCut = 0;
+                    std::fprintf(stderr, "[coopstory] the host is gone: control back\n");
+                }
+                if (!g_online)
+                    A = Applied{}, g_heard = false, g_specialReady.store(0);
+                return;
+            }
+            if (A.first) // what the host did before this game joined (its offline opening missions too) is not news
+                A.missionSeq = H.missionSeq, A.ended = H.ended, A.textSeq = H.textSeq;
+            // the mission's text table, then its texts (PRINT_NOW / PRINT_BIG / PRINT_HELP by key, in this game's language)
+            if ((H.flags & kOnMission) && H.missionText[0] && std::strncmp(H.missionText, A.missionText, 8) != 0)
+            {
+                std::memcpy(A.missionText, H.missionText, 8);
+                script::call(kOpMissionText, {script::Arg::text(A.missionText)}, [](const script::Result &) {});
+                std::fprintf(stderr, "[coopstory] the host's mission text %s loaded\n", A.missionText);
+            }
+            // the host's special characters into the same slots here, so its Big Smoke is a copy of Big Smoke (sa_networld)
+            for (int k = 0; k < 10; ++k)
+            {
+                char want[9] = {};
+                if (H.flags & kOnMission)
+                    std::memcpy(want, H.specials[k], 8);
+                if (std::strncmp(want, A.specials[k], 8) == 0)
+                    continue;
+                std::memcpy(A.specials[k], want, 9);
+                const uint16_t bit = (uint16_t)(1u << k);
+                g_specialReady.fetch_and((uint16_t)~bit); // its copies go until it is loaded
+                if (!want[0] || L.mission >= 0)
+                    continue; // none, or this game's own mission uses the slots
+                script::call(kOpLoadSpecial, {script::Arg::integer(k + 1), script::Arg::text(want)}, [](const script::Result &) {});
+                script::call(kOpLoadAllModels, {}, [bit](const script::Result &r) {
+                    if (r.ok)
+                        g_specialReady.fetch_or(bit);
+                });
+                std::fprintf(stderr, "[coopstory] the host's special character %s loaded into slot %d\n", want, k + 1);
+            }
+            if (H.textSeq != A.textSeq)
+            {
+                A.textSeq = H.textSeq;
+                char label[9] = {};
+                std::memcpy(label, H.textLabel, 8);
+                if ((H.flags & kOnMission) && label[0])
+                {
+                    if (H.textOp == kOpPrintHelp)
+                        script::call(kOpPrintHelp, {script::Arg::text(label)}, [](const script::Result &) {});
+                    else if (H.textOp == kOpPrintNow || H.textOp == kOpPrintBig)
+                        script::call(H.textOp, {script::Arg::text(label), script::Arg::integer(H.textTime), script::Arg::integer(H.textFlag)},
+                                     [](const script::Result &) {});
+                    g_textsShown.fetch_add(1);
+                    std::fprintf(stderr, "[coopstory] the host's text %s (%04X)\n", label, H.textOp);
+                }
+            }
+            if (H.missionSeq != A.missionSeq)
+            {
+                A.missionSeq = H.missionSeq;
+                if ((H.flags & kOnMission) && H.mission >= 0)
+                {
+                    std::fprintf(stderr, "[coopstory] the host started mission %d: beside the host\n", H.mission);
+                    trainer::showToast("The host started a story mission: you play it together", 5.0f);
+                    besideHostLocked();
+                }
+            }
+            A.first = false;
+            if (H.ended != A.ended)
+            {
+                A.ended = H.ended;
+                trainer::showToast("The host's mission is over", 4.0f);
+            }
+            if ((H.flags & kInCutscene) && H.cutSeq != A.frozenCut)
+            {
+                char name[9] = {};
+                std::memcpy(name, H.cutName, 8);
+                std::fprintf(stderr, "[coopstory] the host's cutscene %s (#%u): controls held\n", name, H.cutSeq);
+                if (!A.frozenCut)
+                    control(false);
+                A.frozenCut = H.cutSeq, A.votes = 0xFF;
+                const bool ownStory = L.mission >= 0 || L.inCut; // this game's own mission or cutscene: never a second one on top
+                if (ownStory)
+                    std::fprintf(stderr, "[coopstory] not playing the host's cutscene here: this game is in its own %s\n", L.inCut ? "cutscene" : "mission");
+                if (g_playCuts && name[0] && !ownStory)
+                {
+                    if (A.cut != Applied::kNone)
+                        cutClearLocked("the host is on its next cutscene");
+                    cutLoadLocked();
+                }
+                trainer::showToast("The host's cutscene is playing. Cross: vote to skip", 5.0f);
+            }
+            // the mission moved the host's CJ (a jump no car makes between two states): bring this player along again, so the group
+            // stays together (live: the host was put 70 m on after INTRO1B and the friends were left behind)
+            if (A.hostAtValid && (H.flags & kOnMission) && !(H.flags & kInCutscene) && !A.frozenCut)
+            {
+                const float dx = H.x - A.hostAt[0], dy = H.y - A.hostAt[1], dz = H.z - A.hostAt[2];
+                if (dx * dx + dy * dy + dz * dz > kHostJumpM * kHostJumpM)
+                {
+                    std::fprintf(stderr, "[coopstory] the mission moved the host %.0f m: beside the host\n", std::sqrt(dx * dx + dy * dy + dz * dz));
+                    besideHostLocked();
+                }
+            }
+            A.hostAt[0] = H.x, A.hostAt[1] = H.y, A.hostAt[2] = H.z, A.hostAtValid = true;
+            // after a cutscene the mission often walks or drives the host on by itself (live: 30 m over 20 s after INTRO1B):
+            // three looks, 8, 21 and 27 s after it ended, bring this player back if it was left more than 20 m behind (live: 20 m behind
+            // after about 17-20 s)
+            static const int kRegroupS[] = {8, 21, 27};
+            if ((H.flags & kOnMission) && !(H.flags & kInCutscene) && A.regroups < 3 && A.cutEndedAt != Clock::time_point{} &&
+                Clock::now() - A.cutEndedAt > std::chrono::seconds(kRegroupS[A.regroups]))
+            {
+                ++A.regroups;
+                const float dx = H.x - g_pos[0], dy = H.y - g_pos[1];
+                if (dx * dx + dy * dy > 20.0f * 20.0f)
+                {
+                    std::fprintf(stderr, "[coopstory] %.0f m behind the host after its cutscene: beside the host\n", std::sqrt(dx * dx + dy * dy));
+                    besideHostLocked();
+                }
+            }
+            if (A.cut != Applied::kNone)
+                cutStepLocked((H.flags & kInCutscene) != 0);
+            if (!(H.flags & kInCutscene) && A.frozenCut)
+            {
+                std::fprintf(stderr, "[coopstory] the host's cutscene ended: control back, beside the host\n");
+                control(true);
+                A.frozenCut = 0;
+                besideHostLocked();
+                A.cutEndedAt = Clock::now(), A.regroups = 0;
+            }
+            if (A.frozenCut && H.votes != A.votes)
+            {
+                A.votes = H.votes;
+                if (H.votes > 0)
+                    trainer::showToast("Skip the cutscene? " + std::to_string(H.votes) + "/" + std::to_string(H.needed) + " voted" +
+                                           (g_myVoteCut == H.cutSeq ? "" : ". Cross: vote to skip"),
+                                       4.0f);
+            }
+        }
+
+        std::string describe()
+        {
+            std::lock_guard<std::mutex> lock(g_mu);
+            char b[768];
+            std::snprintf(b, sizeof b,
+                          "ok online=%d host=%d me=%d players=%d mission=%d missionSeq=%u textSeq=%u inCut=%d cut=%s cutSeq=%u votes=%d/%d passed=%d "
+                          "ended=%u | hostState=%d hostMission=%d hostFlags=%u hostCut=%u hostVotes=%u/%u myVote=%u frozen=%u cutHere=%d cutsPlayed=%u cutsCleared=%u texts=%u triggers=%u triggersHeld=%u specialsReady=%x shareSpecials=%d | sent=%u received=%u votesIn=%u",
+                          g_online, g_host, g_myId, playersLocked(), L.mission, L.missionSeq, L.textSeq, L.inCut, L.cutName[0] ? L.cutName : "-", L.cutSeq,
+                          g_vote.votes(), votesNeeded(playersLocked()), g_vote.passed(), L.ended, g_heard, H.mission, H.flags, H.cutSeq, H.votes,
+                          H.needed, g_myVoteCut, A.frozenCut, (int)A.cut, g_cutsPlayed.load(), g_cutsCleared.load(), g_textsShown.load(), g_triggerCount.load(), g_triggersHeld.load(), (unsigned)g_specialReady.load(), (int)g_shareSpecials.load(), g_sent, g_received,
+                          g_votesIn);
+            return b;
+        }
+    }
+
+    void observe(uint32_t script)
+    {
+        if (!ram() || !span(script, 0xE0))
+            return;
+        const uint32_t ip = r32(script + kOffScriptIp);
+        if (g_joinedA.load(std::memory_order_relaxed))
+        {
+            // a joiner plays the host's story: its own mission markers answer "not there" (the condition byte only, between two
+            // commands of one tick, as the front-door hold in sa_networld: nothing reaches a save)
+            if (g_holdPending == script)
+            {
+                g_holdPending = 0;
+                if (trainer::guestRam()[script + kOffScriptCond] != 0)
+                {
+                    trainer::guestRam()[script + kOffScriptCond] = 0;
+                    if (g_triggersHeld.fetch_add(1) == 0)
+                        std::fprintf(stderr, "[coopstory] a story mission marker held back on this joiner (the host's story is the group's)\n");
+                }
+            }
+            if (!g_triggersFound)
+                findTriggers();
+            if (g_triggers.count(ip))
+                g_holdPending = script;
+        }
+        else
+            g_holdPending = 0;
+        if (!span(ip, 24))
+            return;
+        const uint16_t op = r16(ip) & 0x7FFFu;
+        if (op != kOpLaunchMission && op != kOpLoadCutscene && op != kOpStartCutscene && op != kOpClearCutscene && op != kOpCutsceneOffset &&
+            op != kOpMissionText && op != kOpPrintNow && op != kOpPrintBig && op != kOpPrintHelp && op != kOpSelectInterior && op != kOpLoadSpecial && op != kOpUnloadSpecial)
+            return;
+        std::lock_guard<std::mutex> lock(g_mu);
+        const uint8_t *p = ram() + ip + 2;
+        switch (op)
+        {
+        case kOpLaunchMission:
+        {
+            int32_t idx = -1;
+            size_t len = 0;
+            if (!intOperand(p, 20, idx, len))
+                return;
+            L.mission = (int16_t)idx, L.sawThread = false, L.quiet = 0, ++L.missionSeq, g_dirty = true;
+            L.shared = g_online && g_host;
+            std::fprintf(stderr, "[coopstory] mission %d starts (%s)\n", idx, g_online ? (g_host ? "host: shared" : "joined: own story") : "offline");
+            break;
+        }
+        case kOpLoadCutscene:
+            cutsceneName(p, 20, L.cutName);
+            L.cutOffset[0] = L.cutOffset[1] = L.cutOffset[2] = 0.0f;
+            break;
+        case kOpCutsceneOffset:
+        {
+            size_t at = 0, len = 0;
+            float v[3];
+            for (int k = 0; k < 3; ++k, at += len)
+                if (!floatOperand(p + at, 20 - at, v[k], len))
+                    return;
+            std::memcpy(L.cutOffset, v, sizeof v);
+            break;
+        }
+        case kOpMissionText:
+        {
+            size_t len = 0;
+            if (labelOperand(p, 20, L.missionText, len))
+                g_dirty = true;
+            break;
+        }
+        case kOpPrintNow:
+        case kOpPrintBig:
+        case kOpPrintHelp:
+        {
+            if (L.mission < 0) // only a mission's texts are shared
+                return;
+            char label[9];
+            size_t len = 0, l2 = 0, l3 = 0;
+            int32_t time = 0, flag = 0;
+            if (!labelOperand(p, 20, label, len))
+                return;
+            if (op != kOpPrintHelp && (!intOperand(p + len, 20 - len, time, l2) || !intOperand(p + len + l2, 20 - len - l2, flag, l3)))
+                return; // a variable time or style: not shared
+            std::memcpy(L.textLabel, label, 9);
+            L.textOp = op, L.textTime = time, L.textFlag = (int16_t)flag, ++L.textSeq, g_dirty = true;
+            break;
+        }
+        case kOpLoadSpecial:
+        case kOpUnloadSpecial:
+        {
+            int32_t slot = 0;
+            size_t len = 0;
+            if (!intOperand(p, 20, slot, len) || slot < 1 || slot > 10)
+                return;
+            char name[9] = {};
+            size_t l2 = 0;
+            if (op == kOpLoadSpecial && !labelOperand(p + len, 20 - len, name, l2))
+                return;
+            std::memcpy(L.specials[slot - 1], name, 9);
+            g_dirty = true;
+            break;
+        }
+        case kOpSelectInterior:
+        {
+            int32_t area = 0;
+            size_t len = 0;
+            if (intOperand(p, 20, area, len) && area >= 0 && area < 256)
+                L.area = (uint8_t)area;
+            break;
+        }
+        case kOpStartCutscene:
+            L.inCut = true, ++L.cutSeq, g_dirty = true, L.cutArea = L.area;
+            g_vote.begin(L.cutSeq);
+            std::fprintf(stderr, "[coopstory] cutscene %s starts (#%u)%s\n", L.cutName[0] ? L.cutName : "?", L.cutSeq,
+                         g_online && g_host && L.shared && playersLocked() > 1 ? ": skipping is a vote" : "");
+            break;
+        case kOpClearCutscene:
+            if (L.inCut)
+                std::fprintf(stderr, "[coopstory] cutscene %s ends (#%u)\n", L.cutName[0] ? L.cutName : "?", L.cutSeq);
+            L.inCut = false, g_dirty = true;
+            break;
+        default:
+            break;
+        }
+    }
+
+    void padFilter(uint16_t &btns, uint16_t crossMask)
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        if (g_skipCut && (!L.inCut || L.cutSeq != g_skipCut))
+            g_skipCut = 0; // that cutscene is over
+        if (g_skipCut)
+        {
+            // the host's skip: Cross pressed and released again and again until the cutscene ends (a press too early in a
+            // cutscene is ignored by the game, seen live: INTRO1B played its whole 80 s after one press)
+            if (g_skipTick++ % (2 * kSkipPulse) < kSkipPulse)
+                btns &= (uint16_t)~crossMask;
+            else
+                btns |= crossMask;
+            g_cross.down = true;
+            return;
+        }
+        const bool asked = g_voteRequest.exchange(false);
+        if (!sharedCutLocked())
+        {
+            g_cross.press(btns, crossMask);
+            return;
+        }
+        if (g_cross.press(btns, crossMask) || asked)
+        {
+            if (g_host)
+            {
+                if (g_vote.add(g_myId, L.cutSeq))
+                    g_dirty = true, std::fprintf(stderr, "[coopstory] the host votes to skip (%d)\n", g_vote.votes());
+            }
+            else if (g_myVoteCut != H.cutSeq)
+            {
+                g_myVoteCut = H.cutSeq;
+                std::fprintf(stderr, "[coopstory] this player votes to skip the host's cutscene #%u\n", H.cutSeq);
+                trainer::showToast("You voted to skip", 3.0f);
+            }
+        }
+        btns |= crossMask; // the game does not see it: a vote, not a skip
+    }
+
+    bool holdOwnStory() { return g_joinedA.load(std::memory_order_relaxed); }
+    bool shareSpecials() { return g_shareSpecials.load(std::memory_order_relaxed) && g_onlineA.load(std::memory_order_relaxed); }
+    bool specialReady(int model)
+    {
+        const int k = model - kSpecialModel0;
+        return k >= 1 && k <= 10 && g_joinedA.load(std::memory_order_relaxed) && (g_specialReady.load() & (1u << (k - 1)));
+    }
+
+    void netTick(bool online, bool host, int myId, const std::set<int> &players, float x, float y, float z, std::vector<Packet> &out)
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        if (online != g_online || host != g_host)
+            g_myVoteCut = 0, g_heard = false;
+        g_online = online, g_host = host, g_myId = myId, g_players = players;
+        g_onlineA.store(online && myId >= 0, std::memory_order_relaxed);
+        g_joinedA.store(online && !host && myId >= 0, std::memory_order_relaxed);
+        g_pos[0] = x, g_pos[1] = y, g_pos[2] = z;
+        if (!online || myId < 0)
+        {
+            g_shareSpecials.store(false);
+            return;
+        }
+        const auto now = Clock::now();
+        const bool due = now - g_sentAt >= std::chrono::milliseconds(kEveryMs);
+        if (host)
+        {
+            if (!due && !g_dirty)
+                return;
+            StateMsg s{};
+            s.sub = kSubState;
+            // only a mission started while hosting is the group's (not the host's own opening PROLOG1 still playing when a friend
+            // joins: a joiner loading that copy on top of its own crashed in CWorld::Remove, seen live)
+            const bool shared = L.mission >= 0 && L.shared;
+            s.flags = (uint8_t)((shared ? kOnMission : 0) | (shared && L.inCut ? kInCutscene : 0) | (g_skipCut || g_vote.passed() ? kSkipping : 0));
+            s.mission = shared ? L.mission : (int16_t)-1, s.missionSeq = L.missionSeq, s.cutSeq = L.cutSeq;
+            s.votes = (uint8_t)g_vote.votes(), s.needed = (uint8_t)votesNeeded((int)players.size()), s.ended = L.ended;
+            s.x = x, s.y = y, s.z = z;
+            std::memcpy(s.cutName, L.cutName, 8);
+            std::memcpy(s.cutOffset, L.cutOffset, sizeof s.cutOffset);
+            s.cutArea = L.cutArea;
+            std::memcpy(s.missionText, L.missionText, 8);
+            s.textSeq = L.textSeq, s.textOp = L.textOp, s.textFlag = L.textFlag, s.textTime = L.textTime;
+            std::memcpy(s.textLabel, L.textLabel, 8);
+            for (int k = 0; k < 10; ++k)
+                std::memcpy(s.specials[k], L.specials[k], 8);
+            g_shareSpecials.store(shared && players.size() > 1);
+            Packet p(sizeof s);
+            std::memcpy(p.data(), &s, sizeof s);
+            out.push_back(std::move(p));
+            g_dirty = false, g_sentAt = now, ++g_sent;
+            return;
+        }
+        // a joiner: its vote, again and again while the cutscene runs (a lost one is sent again)
+        if (due && g_heard && (H.flags & kInCutscene) && g_myVoteCut == H.cutSeq && g_myVoteCut)
+        {
+            VoteMsg v{};
+            v.sub = kSubVote, v.cutSeq = g_myVoteCut;
+            Packet p(sizeof v);
+            std::memcpy(p.data(), &v, sizeof v);
+            out.push_back(std::move(p));
+            g_sentAt = now, ++g_sent;
+        }
+    }
+
+    void netReceived(int from, const uint8_t *body, size_t n)
+    {
+        if (n < 1)
+            return;
+        std::lock_guard<std::mutex> lock(g_mu);
+        ++g_received;
+        if (g_host && body[0] == kSubVote && n >= sizeof(VoteMsg))
+        {
+            VoteMsg v;
+            std::memcpy(&v, body, sizeof v);
+            if (g_vote.add(from, v.cutSeq))
+            {
+                ++g_votesIn, g_dirty = true;
+                std::fprintf(stderr, "[coopstory] player %d votes to skip (%d/%d)\n", from, g_vote.votes(), votesNeeded(playersLocked()));
+            }
+            return;
+        }
+        if (!g_host && from == 0 && body[0] == kSubState && n >= sizeof(StateMsg))
+        {
+            std::memcpy(&H, body, sizeof H);
+            g_heard = true, g_heardAt = Clock::now();
+        }
+    }
+
+    void install()
+    {
+        g_playCuts = sa_env::defaultOn("SA_COOP_CUTSCENES");
+        trainer::addFrameCallback(frame);
+        ps2control::addCommand("coopstory", [](const std::string &args, ps2control::Reply reply) {
+            if (args == "vote")
+            {
+                g_voteRequest.store(true);
+                return reply("ok vote asked (counted at the next pad poll while a shared cutscene runs)");
+            }
+            reply(describe());
+        });
+    }
+}

@@ -15,6 +15,7 @@
 #include "game/sa_controls.h"
 #include "game/sa_coop.h" // [sa] Two players page
 #include "game/sa_net.h"    // [sa] Play online page
+#include "game/sa_networld.h" // [sa] the shared world keeps the vehicles the trainer spawns
 #include "game/sa_coopmods.h" // [sa] Play online page: the co-op mods the host switches for everyone
 #include "game/sa_coopprofile.h" // [sa] Play online page: the saved character
 #include "game/sa_puppet.h" // [sa] Play online page: the starting looks
@@ -1199,6 +1200,7 @@ namespace gtasa::trainer
                     }
                 }
                 g_lastSpawned = v0;
+                gtasa::networld::noteTrainerCar(v0); // [sa] a joiner near the host clears its own street cars; keep this one
                 uint32_t cur = 0;
                 // [sa] Already driving another vehicle (the usual case when spawning several in a row): leave it first, the way the
                 // game's own seat code leaves things (driver slot empty, ped not "in vehicle"), then sit in the new one. Before this the

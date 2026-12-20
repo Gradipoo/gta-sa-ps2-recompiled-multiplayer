@@ -1,6 +1,7 @@
 // [sa] Online co-op over UDP: see sa_net.h.
 #include "game/sa_net.h"
 #include "game/sa_coopmods.h"
+#include "game/sa_coopstory.h"
 #include "game/sa_coopprofile.h"
 #include "game/sa_emotes.h"
 #include "game/sa_networld.h"
@@ -21,6 +22,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -41,6 +43,7 @@ static const socket_t kNoSocket = INVALID_SOCKET;
 #include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
 using socket_t = int;
@@ -59,7 +62,8 @@ namespace gtasa::net
         constexpr uint32_t kMagic = 0x4F435341u; // "ASCO"
         constexpr uint32_t kRadioSettingsSize = 0x38; // the game radio's settings (see "car radio")
         std::atomic<int> g_radioLead{250};             // ms added to the play time asked for: the radio starts it about this late (net radiolead)
-        constexpr uint8_t kVersion = 6; // 2: cars, 3: the shared world, 4: everyone's world, hits, 5: car radio, 6: 8 seats (was 10)
+        // 2: cars, 3: the shared world, 4: everyone's world, hits, 5: car radio, 6: 8 seats (was 10), 7: the car's sample age, ping
+        constexpr uint8_t kVersion = 7;
         constexpr int kMaxPlayers = 8;           // the host is player 0 (was 10 before protocol v6)
         constexpr uint16_t kDefaultPort = 7780;
         constexpr int kTickMs = 33;
@@ -114,6 +118,11 @@ namespace gtasa::net
             uint8_t reserved;
             float rot[9], pos[3], move[3], turn[3], health;
             uint8_t radio[kRadioSettingsSize]; // the driver's radio: what plays and where (see "car radio")
+            // [v7] ms between the sender's game sampling this state and the send, plus (a joiner) half its round trip to the
+            // host: with the receiver's own half (a joiner) it dates the state on the receiver's clock. The network sends
+            // every 33 ms whatever the frame rate, so the same sample can go out twice, older the second time.
+            uint16_t ageMs;
+            uint16_t reserved2;
         };
         struct LookMsg
         {
@@ -136,6 +145,7 @@ namespace gtasa::net
             CarMsg car{};
             bool hasCar = false;
             Clock::time_point carHeard;
+            Clock::time_point carAt;  // when the car state was the sender's, on this machine's clock (ageMs and the delay)
             uint32_t lookApplied = 0;
             int puppet = -1;          // puppet index once spawned
             bool spawning = false;
@@ -159,6 +169,11 @@ namespace gtasa::net
         std::string g_wantCode;      // client: the code being joined ("" with g_lan: any game on the local network)
         bool g_lan = false, g_hostKnown = false;
         std::atomic<uint32_t> g_mapGen{0};
+        // [v7] a joiner's round trip to the host (ping / pong every kPingEveryMs), smoothed; -1 before the first answer.
+        // Half of it is the delay a joiner adds to a sample's age (see CarMsg::ageMs). The host's own is 0.
+        constexpr int kPingEveryMs = 500;
+        int g_rttMs = -1;
+        int halfRttMs() { return g_host || g_rttMs < 0 ? 0 : g_rttMs / 2; }
 
         // join codes: the host's public IPv4 address and port, 48 bits, as 10 letters of an alphabet without 0 O 1 I,
         // shown as XXXXX-XXXXX. Nothing to look up anywhere: the code is the address.
@@ -252,7 +267,7 @@ namespace gtasa::net
         {
             bool on = false;
             uint8_t set[kRadioSettingsSize] = {};
-            Clock::time_point read;                     // when the driver's game read them (approximately: when they arrived)
+            Clock::time_point read;                     // when the driver's game read them, on this machine's clock (Remote::carAt)
         };
         std::mutex g_radioMu;
         RadioFollow g_radioFollow;                      // a passenger: the driver's settings (g_radioMu)
@@ -342,7 +357,7 @@ namespace gtasa::net
                     if (id != g_myId && r.active && r.puppet == me.car.driverPuppet && r.hasCar && r.car.driver && r.car.radioValid
                         && now - r.carHeard < std::chrono::seconds(2))
                     {
-                        f.on = true, f.read = r.carHeard;
+                        f.on = true, f.read = r.carAt; // when the driver's game read them, not when they got here
                         std::memcpy(f.set, r.car.radio, kRadioSettingsSize);
                         break;
                     }
@@ -410,6 +425,7 @@ namespace gtasa::net
                     std::memcpy(c.move, r.car.move, sizeof c.move);
                     std::memcpy(c.turn, r.car.turn, sizeof c.turn);
                     c.health = r.car.health;
+                    c.at = r.carAt;
                     const int d = r.car.driverId;
                     const bool mine = !c.driver && d == g_myId;
                     const int dp = !c.driver && d >= 0 && d < kMaxPlayers && d != g_myId ? g_remotes[d].puppet : -1;
@@ -463,6 +479,11 @@ namespace gtasa::net
         // [sa] Wingman (sa_wingman.h): co-op message type 14, new without a version change, relayed by the host only while the host
         // has it on; and the host's list of co-op mods (sa_coopmods.h): type 15, host -> joiners, which older games drop. g_mu held.
         constexpr uint8_t kWingType = 14, kModsType = 15;
+        // [v7] a joiner's ping (body: its steady clock in ns, 8 bytes) and the host's answer (the same body)
+        constexpr uint8_t kPing = 16, kPong = 17;
+        // [sa] story missions with friends (sa_coopstory.h): type 18, the host's story state to every joiner and a joiner's skip vote
+        // to the host (not relayed). New without a version change: an older game drops it and plays its own story as before.
+        constexpr uint8_t kStoryType = 18;
         void coopModsTick()
         {
             std::vector<coopmods::Packet> list;
@@ -480,6 +501,15 @@ namespace gtasa::net
             std::vector<wingman::Packet> out;
             wingman::netTick(true, g_host, g_myId, wp, out);
             sendBodies(kWingType, out);
+            std::set<int> players{g_myId};
+            for (int id = 0; id < kMaxPlayers; ++id)
+                if (id != g_myId && g_remotes[id].active)
+                    players.insert(id);
+            puppet::LocalState me;
+            const bool haveMe = puppet::localState(me);
+            std::vector<coopstory::Packet> story;
+            coopstory::netTick(true, g_host, g_myId, players, haveMe ? me.x : 0.0f, haveMe ? me.y : 0.0f, haveMe ? me.z : 0.0f, story);
+            sendBodies(kStoryType, story);
         }
 
         // test only: SA_NET_TEST_REORDER=1 holds back every 10th incoming State packet and delivers it after the
@@ -592,6 +622,13 @@ namespace gtasa::net
             }
         }
 
+        // a car message just stored in r.car: when it arrived, and when its state was the sender's (g_mu held)
+        void noteCarTime(Remote &r)
+        {
+            r.carHeard = Clock::now();
+            r.carAt = r.carHeard - std::chrono::milliseconds((int)r.car.ageMs + halfRttMs());
+        }
+
         void receiveOne(uint8_t *buf, int n, const sockaddr_in &from)
         {
             {
@@ -659,6 +696,12 @@ namespace gtasa::net
                         r.hasState = r.hasLook = r.hasCar = false;
                         return;
                     }
+                    if (h.type == kPing && n == (int)(sizeof(Header) + 8)) // [v7] back at once, the joiner's time stamp as it came
+                    {
+                        buf[offsetof(Header, type)] = kPong;
+                        sendTo(buf, (size_t)n, from);
+                        return;
+                    }
                     // a client speaks only for itself; the id is the seat, whatever the packet says
                     buf[offsetof(Header, id)] = (uint8_t)cid;
                     if (h.type == kEmoteType) // [sa] Emotes (sa_emotes.h): for this game, and on to the others while the mod is on here
@@ -679,6 +722,11 @@ namespace gtasa::net
                     }
                     if (h.type == kModsType) // [sa] the host's list goes one way only
                         return;
+                    if (h.type == kStoryType) // [sa] a joiner's skip vote, for the host only
+                    {
+                        coopstory::netReceived(cid, buf + sizeof(Header), (size_t)n - sizeof(Header));
+                        return;
+                    }
                     if (h.type == kHit && n == (int)(sizeof(Header) + sizeof(networld::Hit)))
                     {
                         networld::Hit hit;
@@ -715,7 +763,7 @@ namespace gtasa::net
                     else if (h.type == kLook && n == (int)sizeof(LookMsg))
                         std::memcpy(&r.look, buf, sizeof(LookMsg)), r.hasLook = true, ++r.looks;
                     else if (h.type == kCar && n == (int)sizeof(CarMsg))
-                        std::memcpy(&r.car, buf, sizeof(CarMsg)), r.hasCar = true, r.carHeard = Clock::now();
+                        std::memcpy(&r.car, buf, sizeof(CarMsg)), r.hasCar = true, noteCarTime(r);
                     else
                         return;
                     for (int id = 1; id < kMaxPlayers; ++id)
@@ -751,6 +799,15 @@ namespace gtasa::net
                     g_status = "the game is full";
                     return;
                 }
+                if (h.type == kPong && n == (int)(sizeof(Header) + 8)) // [v7] the round trip: the smaller ones count more
+                {
+                    int64_t sentNs;
+                    std::memcpy(&sentNs, buf + sizeof(Header), 8);
+                    const int64_t rtt = (std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count() - sentNs) / 1000000;
+                    if (rtt >= 0 && rtt < 2000)
+                        g_rttMs = g_rttMs < 0 ? (int)rtt : (int)rtt < g_rttMs ? (g_rttMs + (int)rtt) / 2 : (g_rttMs * 7 + (int)rtt) / 8;
+                    return;
+                }
                 if (h.type == kBye)
                 {
                     g_status = "the host closed the game";
@@ -771,6 +828,11 @@ namespace gtasa::net
                 if (h.type == kModsType) // [sa] the host's co-op mods
                 {
                     coopmods::netReceived(h.id, buf + sizeof(Header), (size_t)n - sizeof(Header));
+                    return;
+                }
+                if (h.type == kStoryType) // [sa] the host's story state
+                {
+                    coopstory::netReceived(h.id, buf + sizeof(Header), (size_t)n - sizeof(Header));
                     return;
                 }
                 if (h.type == kWorld && n >= (int)sizeof(Header) + 1 && h.id < kMaxPlayers && h.id != g_myId)
@@ -823,7 +885,7 @@ namespace gtasa::net
                 else if (h.type == kLook && n == (int)sizeof(LookMsg))
                     std::memcpy(&r.look, buf, sizeof(LookMsg)), r.hasLook = true, ++r.looks;
                 else if (h.type == kCar && n == (int)sizeof(CarMsg))
-                    std::memcpy(&r.car, buf, sizeof(CarMsg)), r.hasCar = true, r.carHeard = Clock::now();
+                    std::memcpy(&r.car, buf, sizeof(CarMsg)), r.hasCar = true, noteCarTime(r);
             }
         }
 
@@ -859,10 +921,38 @@ namespace gtasa::net
                 }
         }
 
+        // until the next tick: wait on the socket and take each packet as it comes (the host relays it on at once), not
+        // once a tick: a packet could sit up to a tick here, and a joiner's state reached another joiner up to two ticks late
+        void waitAndReceive(Clock::time_point until)
+        {
+            while (g_run.load())
+            {
+                const auto left = std::chrono::duration_cast<std::chrono::microseconds>(until - Clock::now()).count();
+                if (left <= 0)
+                    return;
+                fd_set rd;
+                FD_ZERO(&rd);
+                FD_SET(g_sock, &rd);
+                timeval tv{};
+                tv.tv_sec = (long)(left / 1000000), tv.tv_usec = (long)(left % 1000000);
+                const int ready = select((int)g_sock + 1, &rd, nullptr, nullptr, &tv);
+                if (ready < 0) // interrupted or a closed socket: no busy loop
+                {
+                    std::this_thread::sleep_until(until);
+                    return;
+                }
+                if (ready > 0)
+                {
+                    std::lock_guard<std::mutex> lock(g_mu);
+                    receive();
+                }
+            }
+        }
+
         void loop()
         {
             uint32_t seq = 0;
-            auto lastLook = Clock::now() - std::chrono::seconds(10), lastHello = lastLook, lastWorld = lastLook;
+            auto lastLook = Clock::now() - std::chrono::seconds(10), lastHello = lastLook, lastWorld = lastLook, lastPing = lastLook;
             std::vector<networld::Rec> world;
             uint32_t lastLookVersion = 0;
             int helloTries = 0;
@@ -929,6 +1019,15 @@ namespace gtasa::net
                     }
                     if (g_myId >= 0)
                         emotesTick(), coopModsTick();
+                    if (!g_host && g_myId >= 0 && g_hostKnown && t0 - lastPing >= std::chrono::milliseconds(kPingEveryMs))
+                    {
+                        uint8_t ping[sizeof(Header) + 8];
+                        const Header ph = header((Type)kPing, g_myId);
+                        const int64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(t0.time_since_epoch()).count();
+                        std::memcpy(ping, &ph, sizeof ph), std::memcpy(ping + sizeof ph, &ns, 8);
+                        sendTo(ping, sizeof ping, g_hostAddr);
+                        lastPing = t0;
+                    }
                     if (!g_host && g_myId < 0 && t0 - lastHello > std::chrono::milliseconds(kHelloEveryMs))
                     {
                         if (g_hostKnown)
@@ -958,7 +1057,8 @@ namespace gtasa::net
                         s.seq = ++seq;
                         s.x = me.x, s.y = me.y, s.z = me.z, s.cam = me.in.cam, s.health = me.health;
                         s.armour = (uint8_t)std::clamp(std::isfinite(me.armour) ? me.armour : 0.0f, 0.0f, 255.0f);
-                        s.lx = me.in.lx, s.ly = me.in.ly, s.rx = me.in.rx, s.ry = me.in.ry, s.buttons = me.in.buttons;
+                        // every button held in a frame since the last send, so a tap between two sends still gets there
+                        s.lx = me.in.lx, s.ly = me.in.ly, s.rx = me.in.rx, s.ry = me.in.ry, s.buttons = me.in.buttons | puppet::takePressedButtons();
                         s.inVehicle = me.inVehicle ? 1 : 0;
                         s.lookVersion = lookVersion(me);
                         const bool lookDue = s.lookVersion != lastLookVersion || t0 - lastLook > std::chrono::milliseconds(kLookEveryMs);
@@ -981,6 +1081,8 @@ namespace gtasa::net
                             std::memcpy(car.move, me.car.move, sizeof car.move);
                             std::memcpy(car.turn, me.car.turn, sizeof car.turn);
                             car.health = me.car.health;
+                            const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(t0 - me.car.at).count() + halfRttMs();
+                            car.ageMs = (uint16_t)std::clamp<int64_t>(age, 0, 1000);
                         }
                         LookMsg l{};
                         if (lookDue)
@@ -1015,7 +1117,7 @@ namespace gtasa::net
                     applyRemotes();
                     trashTalk();
                 }
-                std::this_thread::sleep_until(t0 + std::chrono::milliseconds(kTickMs));
+                waitAndReceive(t0 + std::chrono::milliseconds(kTickMs));
             }
         }
 
@@ -1034,6 +1136,8 @@ namespace gtasa::net
                 const wingman::NetPlayer wnone[kMaxPlayers] = {};
                 std::vector<wingman::Packet> w;
                 wingman::netTick(false, false, -1, wnone, w);
+                std::vector<coopstory::Packet> st; // [sa] offline again: a joiner held by the host's cutscene gets its controls back
+                coopstory::netTick(false, false, -1, {}, 0.0f, 0.0f, 0.0f, st);
             }
             {
                 std::lock_guard<std::mutex> lock(g_mu);
@@ -1113,6 +1217,7 @@ namespace gtasa::net
                 g_port = port;
                 g_myId = host ? 0 : -1;
                 g_sent = g_received = g_relayed = g_bad = 0;
+                g_rttMs = -1;
                 g_status = host ? "hosting on UDP port " + std::to_string(port) : "joining";
                 g_hostKnown = !host && hostAddr.sin_addr.s_addr != 0;
                 g_code.clear();
@@ -1296,8 +1401,8 @@ namespace gtasa::net
             {
                 std::lock_guard<std::mutex> lock(g_mu);
                 char head[512];
-                std::snprintf(head, sizeof head, "ok %s me=%d code=%s sent=%u received=%u relayed=%u bad=%u radio=%d,%d,%d tuned=%d off=%d lead=%d note=%s", g_status.c_str(), g_myId,
-                              g_code.empty() ? "-" : g_code.c_str(), g_sent, g_received, g_relayed, g_bad, (int8_t)g_radioMine[kSetStation],
+                std::snprintf(head, sizeof head, "ok %s me=%d code=%s sent=%u received=%u relayed=%u bad=%u rtt=%d radio=%d,%d,%d tuned=%d off=%d lead=%d note=%s", g_status.c_str(), g_myId,
+                              g_code.empty() ? "-" : g_code.c_str(), g_sent, g_received, g_relayed, g_bad, g_rttMs, (int8_t)g_radioMine[kSetStation],
                               setI32(g_radioMine, kSetCurrent), setI32(g_radioMine, kSetPlayTime), g_radioSets.load(), g_radioOff.load(),
                               g_radioLead.load(), g_note.c_str());
                 std::string out = head;

@@ -1,11 +1,15 @@
 // [sa] Online co-op: the shared world (see sa_networld.h).
 #include "game/sa_networld.h"
 #include "game/sa_addr.h"
+#include "game/sa_coopstory.h"
 #include "game/sa_guest.h"
 #include "game/sa_population.h"
 #include "game/sa_puppet.h"
 #include "game/sa_script.h"
 #include "game/sa_trainer.h"
+#include "game/sa_hook.h"
+#include "game/sa_net.h"
+#include "util/env.h"
 
 #include "ps2_runtime.h"
 #include "runtime/ps2_control.h"
@@ -107,6 +111,19 @@ namespace gtasa::networld
             return false;
         }
         bool emergency(const Rec &r) { return r.kind == 0 ? emergencyPed(r.model) : emergencyCar(r.model) || emergencyPed(r.driverModel); }
+        // the story's special characters (SPECIAL01..10, model slots 290-299: Big Smoke, Sweet, Ryder ... in a mission): each game
+        // loads its own into those slots (LOAD_SPECIAL_CHARACTER), so the same number is someone else, or nothing, on another game.
+        // Asking for a slot with nothing in it stops the game on "Error reading the disc" (seen on joiners in Big Smoke, PR 33), so
+        // they are not shared and a copy is never made of one.
+        // [sa] coopstory: while the group plays the host's mission, the host shares them, and a joiner copies one once it has loaded
+        // the host's character into that slot (sa_coopstory.h specialReady).
+        bool specialPed(int m) { return m >= 290 && m <= 299; }
+        bool specialShared(int m) { return !specialPed(m) || coopstory::shareSpecials(); }
+        bool specialRec(const Rec &r)
+        {
+            const int m = r.kind == 0 ? r.model : r.driverModel;
+            return specialPed(m) && !coopstory::specialReady(m);
+        }
 
         std::mutex g_mu; // what the network thread and the game thread share
         bool g_online = false;
@@ -119,7 +136,10 @@ namespace gtasa::networld
             int owner;
             Clock::time_point at;
         };
-        std::map<uint32_t, Heard> g_heard; // owner << 16 | id
+        // a record's key: kind << 24 | owner << 16 | id. People and cars come from separate pools, so the same id can be both (live:
+        // Big Smoke and a BMX were both 0xa05 on the host, and one hid the other on every friend's game)
+        uint32_t recKey(int kind, int owner, uint16_t id) { return (uint32_t)(kind & 0xFF) << 24 | (uint32_t)(owner & 0xFF) << 16 | id; }
+        std::map<uint32_t, Heard> g_heard; // recKey
         Rec g_clock{};
         bool g_clockNew = false;
         std::vector<Hit> g_hitsOut, g_hitsIn;
@@ -132,6 +152,7 @@ namespace gtasa::networld
             uint16_t id = 0;
             uint8_t kind = 0;
             int16_t model = 0;
+            int16_t driverModel = -1; // a car's: who drove it when the copy was made (-1: nobody)
             uint32_t handle = 0, driverHandle = 0; // 0 while being made
             bool making = false, released = false, failed = false;
             uint32_t taskAt = 0, headingAt = 0, hitAt = 0;
@@ -140,6 +161,7 @@ namespace gtasa::networld
         std::map<uint32_t, std::shared_ptr<Copy>> g_copies;
         std::set<uint32_t> g_ours;      // entities that are copies
         std::set<uint32_t> g_localCars; // cars this game's CJ drove (a player's car: the players' car sync shares them)
+        std::set<uint32_t> g_spawnedCars; // script handles of cars the F5 trainer spawned here (the vehicle cheat makes them as random cars)
         int g_creating = 0;
         int g_authority = -1;           // whose streets these are: -1 our own, else that player's id
         uint32_t g_made = 0, g_removed = 0, g_cleared = 0, g_snaps = 0, g_hitsSent = 0, g_hitsApplied = 0, g_taken = 0;
@@ -152,6 +174,21 @@ namespace gtasa::networld
         uint32_t carOf(uint32_t h) { return entityOf(::gtasa::addr::kVehPoolPtr, kVehSize, h); }
         uint32_t entOf(int kind, uint32_t h) { return kind == 1 ? carOf(h) : pedOf(h); }
         float healthOf(int kind, uint32_t e) { return rf(e + (kind == 1 ? kVehHealth : kPedHealth)); }
+        // a car made on purpose rather than by the street population: CREATE_CAR (scripts, CLEO, Lua, the harness) makes mission
+        // cars (CVehicle::m_nCreatedBy 2, the byte at +0x4AC on the PS2 build), some are permanent (4); the trainer's vehicle cheat
+        // makes random ones (1), so those are remembered by handle when it spawns them
+        constexpr uint32_t kVehCreatedBy = 0x4ACu;
+        // a joiner marks a car it made on purpose (script, mod, trainer) with this bit of its record id; the pool flag byte uses 0x80
+        // only for free slots, which are never shared, so the bit is otherwise always 0 and the record stays the same size (v7)
+        constexpr uint16_t kKeptBit = 0x0080u;
+        constexpr uint8_t kCopyCarProofs = 0x10u | 0x80u; // collision and explosion proof (sa_addr.h kPhysProofs)
+        bool keptCar(uint32_t veh, uint32_t h)
+        {
+            if (!inRam(veh + kVehCreatedBy))
+                return false;
+            const uint8_t by = ram()[veh + kVehCreatedBy];
+            return by == 2 || by == 4 || g_spawnedCars.count(h) != 0;
+        }
         bool playerIn(uint32_t veh, uint32_t cj, uint32_t p2)
         {
             for (uint32_t i = 0; i < 4; ++i)
@@ -192,7 +229,8 @@ namespace gtasa::networld
             };
             walk(::gtasa::addr::kPedPoolPtr, kPedSize, [&](uint32_t ped, uint32_t h) {
                 float d2;
-                if (ped == cj || ped == p2 || g_ours.count(ped) || vehicleOf(ped) || !near(ped, d2) || puppet::isPlayerEntity(ped))
+                if (ped == cj || ped == p2 || g_ours.count(ped) || vehicleOf(ped) || !near(ped, d2) || puppet::isPlayerEntity(ped) ||
+                    !specialShared(r16(ped + 0x22u)))
                     return;
                 Rec r{};
                 r.id = (uint16_t)h, r.kind = 0, r.pedType = (uint8_t)r32(ped + kPedType);
@@ -213,9 +251,13 @@ namespace gtasa::networld
                 r.id = (uint16_t)h, r.kind = 1, r.model = (int16_t)model;
                 r.driverModel = inRam(drv) ? r16(drv + 0x22u) : (int16_t)-1;
                 r.pedType = inRam(drv) ? (uint8_t)r32(drv + kPedType) : 0;
+                if (!specialShared(r.driverModel))
+                    return; // a special character drives: not shared (specialPed)
                 std::memcpy(r.colours, ram() + veh + kVehColours, 2);
                 r.health = (int16_t)std::clamp(rf(veh + kVehHealth), -1000.0f, 30000.0f);
                 fill(r, veh);
+                if (!host && keptCar(veh, h))
+                    r.id |= kKeptBit;
                 found.push_back({d2, r});
             });
             std::sort(found.begin(), found.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
@@ -280,7 +322,13 @@ namespace gtasa::networld
                             return fail(m);
                         c->handle = (uint32_t)m.out[0].asInt();
                         if (const uint32_t ent = entOf(c->kind, c->handle))
+                        {
                             g_ours.insert(ent);
+                            // a car copy is steered to where its owner says; its own bumps against scenery (or a drop through a floor
+                            // while collision streams in) are not real damage, and reporting them back blew up the owner's car
+                            if (c->kind == 1 && inRam(ent + ::gtasa::addr::kPhysProofs))
+                                wram()[ent + ::gtasa::addr::kPhysProofs] |= kCopyCarProofs;
+                        }
                         ++g_made;
                         if (!car || dmodel < 0)
                         {
@@ -421,7 +469,8 @@ namespace gtasa::networld
             const bool wanted = wantedLevel(cj) > 0;
             walk(::gtasa::addr::kVehPoolPtr, kVehSize, [&](uint32_t veh, uint32_t h) {
                 const int model = r16(veh + 0x22u);
-                if (budget <= 0 || g_ours.count(veh) || g_localCars.count(veh) || puppet::isPlayerEntity(veh) || isTrain(model) || playerIn(veh, cj, p2))
+                if (budget <= 0 || g_ours.count(veh) || g_localCars.count(veh) || puppet::isPlayerEntity(veh) || isTrain(model) || playerIn(veh, cj, p2) ||
+                    keptCar(veh, h))
                     return;
                 const uint32_t drv = r32(veh + kVehDriver);
                 if ((drv && g_ours.count(drv)) || (wanted && (emergencyCar(model) || (inRam(drv) && emergencyPed(r16(drv + 0x22u))))))
@@ -442,8 +491,12 @@ namespace gtasa::networld
         void applyHits(const std::vector<Hit> &hits, uint32_t cj)
         {
             const uint32_t p2 = r32(::gtasa::addr::kPlayersPed + 0x1BCu);
-            for (const Hit &h : hits)
+            for (const Hit &in : hits)
             {
+                Hit hh = in;
+                if (hh.kind == 1)
+                    hh.id &= (uint16_t)~kKeptBit; // a marked copy's hit comes back with the kept bit; the real car's handle has none
+                const Hit &h = hh;
                 const uint32_t e = entOf(h.kind, h.id);
                 if (!e || g_ours.count(e))
                     continue;
@@ -555,7 +608,10 @@ namespace gtasa::networld
                 collectOwn(cj, myId == 0);
             // which of the others' to show: the streets' owner's all, everyone's police and crews
             auto wanted = [&](const Heard &h) {
-                if (h.owner != authority && !emergency(h.rec))
+                if (specialRec(h.rec)) // an older game may still send one
+                    return false;
+                const bool kept = h.rec.kind == 1 && (h.rec.id & kKeptBit);
+                if (h.owner != authority && !emergency(h.rec) && !kept)
                     return false;
                 const float dx = h.rec.pos[0] - me[0], dy = h.rec.pos[1] - me[1];
                 return dx * dx + dy * dy < kCopyRange * kCopyRange;
@@ -569,7 +625,10 @@ namespace gtasa::networld
                     continue;
                 }
                 const auto h = heard.find(it->first);
-                const bool drop = c.failed || h == heard.end() || h->second.rec.kind != c.kind || h->second.rec.model != c.model || !wanted(h->second);
+                const bool drop = c.failed || h == heard.end() || h->second.rec.kind != c.kind || h->second.rec.model != c.model || !wanted(h->second) ||
+                                  // a car someone got into or out of: made again with (or without) its driver, since only makeCopy
+                                  // adds one (live: Big Smoke and Sweet vanished on friends' games as they got on their bikes)
+                                  (c.kind == 1 && h->second.rec.driverModel != c.driverModel);
                 const uint32_t e = c.handle ? entOf(c.kind, c.handle) : 0u;
                 if (!c.released && c.kind == 1 && e && vehicleOf(cj) == e) // got in: ours from now on; the owner removes its own
                 {
@@ -608,7 +667,7 @@ namespace gtasa::networld
                     break;
                 const Heard &h = heard[t.second];
                 auto c = std::make_shared<Copy>();
-                c->owner = h.owner, c->id = h.rec.id, c->kind = h.rec.kind, c->model = h.rec.model;
+                c->owner = h.owner, c->id = h.rec.id, c->kind = h.rec.kind, c->model = h.rec.model, c->driverModel = h.rec.driverModel;
                 g_copies[t.second] = c;
                 makeCopy(h.rec, c);
             }
@@ -634,6 +693,17 @@ namespace gtasa::networld
         }
     }
 
+    void noteTrainerCar(uint32_t veh)
+    {
+        if (!ram())
+            return;
+        if (g_spawnedCars.size() > 64) // forget the ones that are gone
+            for (auto it = g_spawnedCars.begin(); it != g_spawnedCars.end();)
+                it = carOf(*it) ? std::next(it) : g_spawnedCars.erase(it);
+        if (const uint32_t h = handle(::gtasa::addr::kVehPoolPtr, kVehSize, veh))
+            g_spawnedCars.insert(h);
+    }
+
     void setPlayers(bool online, int myId, const std::vector<Player> &others)
     {
         std::lock_guard<std::mutex> lock(g_mu);
@@ -650,7 +720,7 @@ namespace gtasa::networld
 
     uint32_t copyHandle(int owner, uint16_t id)
     {
-        const auto it = g_copies.find((uint32_t)owner << 16 | id);
+        const auto it = g_copies.find(recKey(0, owner, id));
         return it != g_copies.end() && it->second->kind == 0 && !it->second->released ? it->second->handle : 0u;
     }
     bool isCopy(uint32_t ent) { return g_ours.count(ent) != 0; }
@@ -683,7 +753,7 @@ namespace gtasa::networld
                     g_clock = recs[i], g_clockNew = true;
             }
             else
-                g_heard[(uint32_t)owner << 16 | recs[i].id] = Heard{recs[i], owner, now};
+                g_heard[recKey(recs[i].kind, owner, recs[i].id)] = Heard{recs[i], owner, now};
     }
 
     void takeHits(std::vector<Hit> &out)
@@ -742,9 +812,100 @@ namespace gtasa::networld
         });
     }
 
-    void install()
+    // ---- story intro while online ------------------------------------------------------------------------------------
+    // The story script INT starts "Big Smoke" (mission INTRO1) when a fresh-game CJ stands on foot on the marker outside
+    // his front door on Grove Street, and INTRO2 at its own marker once INTRO1 is done. Each game runs its own story, so in
+    // a multiplayer session the host's story is the group's (sa_coopstory.h): on the host nothing is held back and this only
+    // logs when it happens ([sa-intro], once per session per marker) for the harness (tools/mp/chaos.py frontdoor); a joiner's
+    // own mission markers, this one included, are held back by sa_coopstory (missionTriggers).
+    // SA_MP_INTRO_BLOCK=1 holds the two marker checks back while online (INT sees "not there"): only the running script's
+    // condition byte changes, between two of its commands in one tick, so nothing of it can reach a save. Offline the
+    // story runs as before either way.
+    //
+    // Timing: CRunningScript::ProcessOneCommand reads the opcode and moves the script's IP past it, then returns; the
+    // caller runs the command's handler afterwards. So the marker check's result is only there when INT's next command
+    // (004D GOTO_IF_FALSE) starts, and that is where it is read (and, with the block on, cleared).
+    constexpr uint32_t kOffScriptName = 0x08, kOffScriptIp = 0x14, kOffScriptCond = 0xC5;
+    constexpr uint16_t kOpLocateCharOnFoot3D = 0x00FF;
+    constexpr uint16_t kIntro1MarkerX = 1836, kIntro2MarkerX = 1860; // INT's marker globals ($1836.. and $1860..)
+    PS2Runtime::RecompiledFunction o_processOneCommand = nullptr;
+    bool g_introBlock = false;
+    uint32_t g_introPending = 0;  // INT script whose marker check just started (game thread)
+    uint16_t g_introPendingX = 0; // its marker ($1836 INTRO1 / $1860 INTRO2)
+    uint32_t g_introHeld = 0;     // game thread
+    uint8_t g_introLogged = 0;    // markers logged this session: 1 INTRO1, 2 INTRO2 (game thread)
+    bool g_introWasOnline = false;
+
+    uint16_t r16u(uint32_t a)
+    {
+        uint16_t v = 0;
+        if (ram() && sa_guest::inSpan(a, 2))
+            std::memcpy(&v, ram() + a, 2);
+        return v;
+    }
+
+    bool sessionOnline() { return net::status().running; }
+
+    // [script] is about to run INT's LOCATE_CHAR_ON_FOOT_3D on one of the two intro markers
+    // returns the marker global (kIntro1MarkerX / kIntro2MarkerX), 0 when it is not
+    uint16_t introMarkerCheck(uint32_t script)
+    {
+        if (!inRam(script) || !ram())
+            return 0;
+        static const char kInt[4] = {'i', 'n', 't', '\0'}; // the game keeps script names in lower case
+        if (std::memcmp(ram() + script + kOffScriptName, kInt, sizeof kInt) != 0)
+            return 0;
+        const uint32_t ip = r32(script + kOffScriptIp);
+        if (!inRam(ip + 8) || (r16u(ip) & 0x7FFFu) != kOpLocateCharOnFoot3D)
+            return 0;
+        // operands: char ($12: type 2 + u16), then x (type 2 + u16 global offset)
+        if (ram()[ip + 5] != 2)
+            return 0;
+        const uint16_t x = r16u(ip + 6);
+        return x == kIntro1MarkerX || x == kIntro2MarkerX ? x : 0;
+    }
+
+    PS2_GUEST_CC void hProcessOneCommand(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        if (ctx->pc == ::gtasa::addr::kFnProcessOneCommand)
+        {
+            const uint32_t script = getRegU32(ctx, 4);
+            if (g_introPending && script == g_introPending)
+            {
+                const uint16_t marker = g_introPendingX;
+                g_introPending = 0;
+                const bool online = sessionOnline();
+                if (online != g_introWasOnline)
+                    g_introWasOnline = online, g_introLogged = 0, g_introHeld = 0; // logs once per session
+                if (online && inRam(script) && ram() && ram()[script + kOffScriptCond] != 0)
+                {
+                    const char *mission = marker == kIntro1MarkerX ? "INTRO1 (Big Smoke)" : "INTRO2 (Ryder)";
+                    // a joiner's own story (this marker too) is held by sa_coopstory's mission triggers; here only the opt-in block
+                    if (g_introBlock)
+                    {
+                        wram()[script + kOffScriptCond] = 0; // "not on the marker": INT waits and checks again
+                        if (g_introHeld++ == 0)
+                            std::fprintf(stderr, "[sa-intro] online: story intro at CJ's front door held back while in multiplayer (%s, SA_MP_INTRO_BLOCK=1)\n", mission);
+                    }
+                    else if (!coopstory::holdOwnStory() && !(g_introLogged & (marker == kIntro1MarkerX ? 1 : 2))) // a joiner's is held (coopstory)
+                    {
+                        g_introLogged |= marker == kIntro1MarkerX ? 1 : 2;
+                        std::fprintf(stderr, "[sa-intro] online: story mission %s starts at CJ's front door\n", mission);
+                    }
+                }
+            }
+            if (const uint16_t marker = introMarkerCheck(script))
+                g_introPending = script, g_introPendingX = marker;
+            coopstory::observe(script); // missions and cutscenes starting (sa_coopstory.h)
+        }
+        o_processOneCommand(rdram, ctx, runtime);
+    }
+
+    void install(PS2Runtime &runtime)
     {
         trainer::addFrameCallback(frame);
+        g_introBlock = sa_env::nonZero("SA_MP_INTRO_BLOCK"); // off by default: story missions play online
+        sa_hook::replace(runtime, ::gtasa::addr::kFnProcessOneCommand, &hProcessOneCommand, o_processOneCommand, "intro");
         ps2control::addCommand("networld", [](const std::string &, ps2control::Reply reply) {
             if (!trainer::postGuest([reply](uint32_t, uint32_t, int) { // on the game thread: the copies are its
                     reply(describe());

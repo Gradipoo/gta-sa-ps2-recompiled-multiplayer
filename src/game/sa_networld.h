@@ -19,6 +19,8 @@
 #include <cstdint>
 #include <vector>
 
+class PS2Runtime;
+
 namespace gtasa::networld
 {
 #pragma pack(push, 1)
@@ -55,7 +57,7 @@ namespace gtasa::networld
     bool copyKey(uint32_t handle, int &owner, uint16_t &id);
     void setHold(int owner, uint16_t id, bool on);
 
-    void install(); // main thread, after trainer::install
+    void install(PS2Runtime &runtime); // main thread, after trainer::install
 
     struct Player
     {
@@ -82,4 +84,8 @@ namespace gtasa::networld
         bool standing;   // hardly moving
     };
     void peopleNear(float x, float y, float z, float radius, std::vector<Person> &out);
+
+    // [sa] The F5 trainer spawned this vehicle (its entity address): the shared world keeps it, like a script's car, when this game
+    // clears its own street cars near a player with a lower id. Game thread.
+    void noteTrainerCar(uint32_t veh);
 }
