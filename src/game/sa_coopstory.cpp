@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -29,6 +30,7 @@ namespace gtasa::coopstory
         constexpr uint16_t kOpCutsceneOffset = 0x0244, kOpMissionText = 0x054C, kOpPrintNow = 0x00BC, kOpPrintBig = 0x00BA, kOpPrintHelp = 0x03E5;
         constexpr uint16_t kOpCutsceneLoaded = 0x06B9, kOpSelectInterior = 0x04BB, kOpRestoreCamera = 0x02EB, kOpFade = 0x016A;
         constexpr int kCutLoadMs = 20000, kCutPollFrames = 5;
+        constexpr float kHostJumpM = 40.0f; // between two looks at the host's state (a frame apart, or a state 0.5 s later)
         constexpr uint16_t kOpLoadSpecial = 0x023C, kOpUnloadSpecial = 0x0296, kOpLoadAllModels = 0x038B;
 
         const uint8_t *ram() { return trainer::guestRam(); }
@@ -93,6 +95,8 @@ namespace gtasa::coopstory
             // the host's cutscene played on this game: none, loading (02E4 .. 02E5), playing (02E7 .. 02EA)
             enum Cut { kNone, kLoading, kPlaying } cut = kNone;
             uint32_t cutFor = 0; // the host's cutSeq it is for
+            float hostAt[3] = {};  // where the host was at the last state this game looked at
+            bool hostAtValid = false;
             Clock::time_point cutAt{};
             int poll = 0;
         } A;
@@ -371,6 +375,18 @@ namespace gtasa::coopstory
                 }
                 trainer::showToast("The host's cutscene is playing. Cross: vote to skip", 5.0f);
             }
+            // the mission moved the host's CJ (a jump no car makes between two states): bring this player along again, so the group
+            // stays together (live: the host was put 70 m on after INTRO1B and the friends were left behind)
+            if (A.hostAtValid && (H.flags & kOnMission) && !(H.flags & kInCutscene) && !A.frozenCut)
+            {
+                const float dx = H.x - A.hostAt[0], dy = H.y - A.hostAt[1], dz = H.z - A.hostAt[2];
+                if (dx * dx + dy * dy + dz * dz > kHostJumpM * kHostJumpM)
+                {
+                    std::fprintf(stderr, "[coopstory] the mission moved the host %.0f m: beside the host\n", std::sqrt(dx * dx + dy * dy + dz * dz));
+                    besideHostLocked();
+                }
+            }
+            A.hostAt[0] = H.x, A.hostAt[1] = H.y, A.hostAt[2] = H.z, A.hostAtValid = true;
             if (A.cut != Applied::kNone)
                 cutStepLocked((H.flags & kInCutscene) != 0);
             if (!(H.flags & kInCutscene) && A.frozenCut)

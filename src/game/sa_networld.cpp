@@ -863,7 +863,7 @@ namespace gtasa::networld
                         if (g_introHeld++ == 0)
                             std::fprintf(stderr, "[sa-intro] online: story intro at CJ's front door held back while in multiplayer (%s, SA_MP_INTRO_BLOCK=1)\n", mission);
                     }
-                    else if (!(g_introLogged & (marker == kIntro1MarkerX ? 1 : 2)))
+                    else if (!coopstory::holdOwnStory() && !(g_introLogged & (marker == kIntro1MarkerX ? 1 : 2))) // a joiner's is held (coopstory)
                     {
                         g_introLogged |= marker == kIntro1MarkerX ? 1 : 2;
                         std::fprintf(stderr, "[sa-intro] online: story mission %s starts at CJ's front door\n", mission);
