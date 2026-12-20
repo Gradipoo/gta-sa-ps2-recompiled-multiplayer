@@ -10,7 +10,8 @@ The mod is the folder [`examples/mods/wingman`](../../examples/mods/wingman/READ
 
 ## Playing
 
-1. The host copies `examples/mods/wingman` into their mods folder (`<data folder>/mods/wingman`) and turns it on: F5 >
+1. The game puts the mod folder into the mods folder by itself at start (`<data folder>/mods/wingman`, written only when
+   missing, Enabled off: `src/game/sa_coopmods_bundled.cpp`). The host turns it on: F5 >
    Mods > Wingman > Settings > **Enabled**, or the Wingman switch on the Play online page. Friends need nothing installed.
 2. Face another CJ (both on foot, within 3 m) and press **Y** (Settings > Wingman key). He gets "Player 1 wants to be
    your wingman: press Y" for 5 seconds. You are the **wingman**; he is the **star**, the one the person ends up following.
@@ -144,6 +145,8 @@ reaction); help (backup or heckle); result (total, ending, the friend); leave; e
 
 - `python3 tools/wingman_check.py`: the taste, round scores at the edges of the 150 ms window, totals and endings, the help
   caps, the slap and knockout roll, the places, the wire sizes. No game.
+- `python3 tools/coopmods_bundled_check.py`: the built-in copies of the two mod.ini files match `examples/mods`, and a missing
+  folder is written while one that is there is left alone (`--write` regenerates `src/game/sa_coopmods_bundled.inc` after a mod.ini edit).
 - `python3 tools/coopmods_check.py`: the host's switch list and version bytes, a joiner following the host and keeping its choice
   while the host is quiet, an older host, a mod of another version sitting out. No game.
 - `python3 -I tools/wingman_live.py -n 3`: hidden games on one computer: the host's switch reaching a player already in the

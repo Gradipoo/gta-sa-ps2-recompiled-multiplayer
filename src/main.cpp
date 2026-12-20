@@ -76,6 +76,7 @@
 #include "game/sa_trashtalk.h"  // [sa] online co-op: CJ Trash Talk
 #include "game/sa_wingman.h"    // [sa] online co-op: Wingman
 #include "game/sa_coopmods.h"   // [sa] online co-op: the mods the host switches for everyone
+#include "game/sa_coopmods_bundled.h" // [sa] the shipped co-op mod folders
 #include "game/sa_coopstory.h"  // [sa] online co-op: story missions with friends, the cutscene skip vote
 #include "game/sa_loading.h"    // [sa] fast loading screens, load time line
 #include "game/sa_timing.h"    // [sa] SA_TIMING frame cap, `timing` command
@@ -1233,6 +1234,7 @@ int main(int argc, char *argv[])
             sa::texmod::registerFormats(); // [sa] loose .png / .dds / .tga replace named textures (SA_TEXMOD=0: off)
             sa::sfxmod::registerFormats(); // [sa] loose .wav / .ogg / .mp3 in the PC bank layout replace sounds (SA_SFXMOD=0: off)
             sa::textmod::registerFormats(); // [sa] .fxt / PC .gxt text tables merged by key into the game's text (SA_TEXTMOD=0: off)
+            gtasa::coopmods::seedModFolders(modsRoot); // [sa] the shipped co-op mod folders (trash-talk, wingman) when missing
             gtasa::modmgr::bootInstall(modsRoot); // [sa] mods dropped while the game was closed are installed before the scan
             mods = std::make_unique<gtasa::mods::ModDisc>(iso, modsRoot, gtasa::mods::languagesDirectory(data));
             gtasa::mods::install(mods.get());
