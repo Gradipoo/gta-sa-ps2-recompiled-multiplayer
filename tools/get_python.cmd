@@ -10,6 +10,9 @@ set "PYSHA=dce409744b088f94c6e37ba41f8100c384c27e029e843237364c602d30d475e5"
 set "DEST=%~dp0..\python"
 if exist "%DEST%\python.exe" exit /b 0
 echo Python is not on this computer: downloading Python %PYVER% (about 15 MB, python.org's build from nuget.org) into python\ here.
+rem a cmd started from PowerShell 7 hands down its module path, where Windows PowerShell 5.1 finds no Get-FileHash or
+rem Expand-Archive: cleared, 5.1 uses its own
+set "PSModulePath="
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue';" ^
   "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12;" ^
@@ -24,6 +27,6 @@ if not exist "%DEST%\python.exe" goto failed
 "%DEST%\python.exe" -I -c "import sys; print('Python', sys.version.split()[0], 'is ready in python\\')"
 exit /b 0
 :failed
-echo Python could not be downloaded. Check the internet connection and run this again, or install Python 3.8+ from
+echo Python could not be downloaded (the lines above say why). Check the internet connection and run this again, or install Python 3.8+ from
 echo https://www.python.org/downloads/ with "Add python.exe to PATH" ticked.
 exit /b 1
