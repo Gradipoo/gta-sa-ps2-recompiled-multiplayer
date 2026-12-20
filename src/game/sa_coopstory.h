@@ -1,0 +1,46 @@
+// [sa] Online co-op: story missions with friends. The host's story is the group's story.
+//
+// The host's game runs the mission as it always does; this module tells everyone about it (co-op message type 18, sa_net.cpp,
+// whole state twice a second, sa_coopstory_core.h):
+//   - the host starts a story mission (script command 0417): every joiner gets a toast and is put beside the host's CJ;
+//   - the host's game plays a cutscene (02E7 START_CUTSCENE .. 02EA CLEAR_CUTSCENE): joiners lose control of their CJ and see a
+//     caption until it ends, then are put beside the host again (missions move CJ across the map);
+//   - skipping a shared cutscene is a vote: Cross (the game's skip) on any game in the session casts that player's vote instead
+//     of skipping, everyone sees "votes / needed", and once more than half of the players voted the host's game skips (a Cross
+//     press on its pad) and the cutscene ends for everyone;
+//   - the host's mission ends (its mission thread is gone and ONMISSION is clear): a toast on every game.
+// While joined, a game's own story does not start missions from CJ's front door (sa_networld.cpp holds INT's marker checks); the
+// host saves the story to its co-op card (sa_coopprofile.h), a joiner's own story save is never touched.
+// Nothing changes offline, or on a host alone in its game. Control channel: `coopstory` (status), `coopstory vote` (this game's
+// player votes, as pressing Cross would).
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <set>
+#include <vector>
+
+namespace gtasa::coopstory
+{
+    void install(); // main thread, after trainer::install and script::install
+
+    // sa_networld.cpp's CRunningScript::ProcessOneCommand hook, before the command at the script's IP runs (game thread)
+    void observe(uint32_t script);
+    // sa_controls.cpp's pad mapping, the game's buttons (active low) for this poll (game thread): a vote press is taken from the game,
+    // and the host's game gets its skip press once the vote passed
+    void padFilter(uint16_t &btns, uint16_t crossMask);
+    // a joiner's own story is held back (game thread or any)
+    bool holdOwnStory();
+    // The story's special characters (models 290-299) in the shared world (sa_networld.cpp): the host shares them while the group plays
+    // its mission (they are in its state, by name); a joiner makes a copy of one only once it has loaded the host's character into
+    // the same slot. Any thread.
+    bool shareSpecials();
+    bool specialReady(int model);
+
+    // ---- the network layer (sa_net.cpp, its thread, its lock held) ----
+    using Packet = std::vector<uint8_t>;
+    // every tick: `players` the seats in the game (this one included); x, y, z this game's CJ. Out: what to send (a joiner's go
+    // to the host, the host's to every joiner).
+    void netTick(bool online, bool host, int myId, const std::set<int> &players, float x, float y, float z, std::vector<Packet> &out);
+    void netReceived(int from, const uint8_t *body, size_t n);
+}
