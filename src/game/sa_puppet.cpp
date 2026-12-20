@@ -55,6 +55,7 @@ namespace gtasa::puppet
         constexpr uint32_t kPedFlags = 0x4A4u, kPedInVehicle = 0x100u; // CPed flag word: bInVehicle
         constexpr uint32_t kVehDriver = 0x468u;  // CVehicle::m_pDriver; passengers follow (+0x46C ...)
         constexpr uint32_t kVehColours = ::gtasa::addr::kVehColours, kVehHealth = 0x4C8u;
+        constexpr uint32_t kEntityArea = 0x2Fu; // [sa] CEntity's area byte: the interior it belongs to (sa_trainer.cpp kEntityArea)
         constexpr uint32_t kMoveSpeed = 0x44u; // CPhysical::m_vecMoveSpeed (x, y, z floats)
         // CPed health / max health / armour (sa_aimbar, sa_cleo_memshim: verified), m_nPedState (+0x568: 1 alive, 0x37 after KILL_CHAR, measured)
         constexpr uint32_t kPedHealth = 0x580u, kPedMaxHealth = 0x584u, kPedArmour = 0x588u, kPedState = 0x568u;
@@ -102,6 +103,8 @@ namespace gtasa::puppet
             // where the remote player says it is (online co-op): the puppet is pulled there while on foot
             float tx = 0, ty = 0, tz = 0;
             bool hasTarget = false;
+            uint8_t area = 0;      // [sa] the interior its player is in (setArea; 0: outside)
+            uint32_t heldAway = 0; // frames it was held at its player's spot while in another interior than this game
             uint32_t snaps = 0;
             uint32_t sinks = 0; // frames it had sunk more than 1 m under its target and was lifted back
             // its player's own health and armour (online co-op), and what was done to follow them
@@ -910,6 +913,22 @@ namespace gtasa::puppet
             }
             if (!p->bones.empty())
                 resolveHierarchy(ped, p->clump, p->hier, p->findAt);
+            // [sa] interiors: the puppet carries its player's area, so it shows only where this game is in the same interior (inside a
+            // shop together, both see each other). A player in another interior stands at that interior's spot, often high above the
+            // map or out at its edge, where this game has no floor: the puppet is held there, at rest, until its player comes out.
+            const uint8_t here = (uint8_t)(r32(::gtasa::addr::kCurrArea) & 0xFFu);
+            if (inRam(ped + kEntityArea))
+                const_cast<uint8_t *>(ram())[ped + kEntityArea] = p->area;
+            if (const uint32_t pv = vehicleOf(ped); pv && pv == p->carVeh && p->car.driver && inRam(pv + kEntityArea))
+                const_cast<uint8_t *>(ram())[pv + kEntityArea] = p->area;
+            if (p->hasTarget && !vehicleOf(ped) && p->area != here)
+            {
+                const uint32_t pa = posAddr(ped);
+                wf(pa, p->tx), wf(pa + 4, p->ty), wf(pa + 8, p->tz), ++p->heldAway;
+                wf(ped + kMoveSpeed, 0.0f), wf(ped + kMoveSpeed + 4, 0.0f), wf(ped + kMoveSpeed + 8, 0.0f);
+                followHealth(*p, ped);
+                return;
+            }
             // on foot, pulled toward where its player is: far off (a teleport, a lost packet run) at once, else a tenth of the
             // way each frame so the walk animation the input drives stays in step
             if (p->hasTarget && !vehicleOf(ped))
@@ -1178,6 +1197,7 @@ namespace gtasa::puppet
             st.valid = true;
             const uint32_t pa = posAddr(cj);
             st.x = rf(pa), st.y = rf(pa + 4), st.z = rf(pa + 8);
+            st.area = (uint8_t)(r32(::gtasa::addr::kCurrArea) & 0xFFu);
             int16_t pad[24];
             std::memcpy(pad, rd + ::gtasa::addr::kPad0, sizeof pad);
             st.in.lx = pad[0], st.in.ly = pad[1], st.in.rx = pad[2], st.in.ry = pad[3];
@@ -1298,6 +1318,13 @@ namespace gtasa::puppet
             return;
         Puppet &p = g_puppets[index];
         p.tx = x, p.ty = y, p.tz = z, p.hasTarget = true;
+    }
+
+    void setArea(int index, uint8_t area)
+    {
+        std::lock_guard<std::mutex> lock(g_mu);
+        if (index >= 0 && index < (int)g_puppets.size())
+            g_puppets[index].area = area;
     }
 
     void setHealth(int index, float health, float armour)
@@ -1525,6 +1552,9 @@ namespace gtasa::puppet
                     std::snprintf(row, sizeof row, " rides=%u want=%d model=%d boards=%u snaps=%u out=%u carpos=%.1f,%.1f,%.1f driver=%d", g_rides.load(), q.wantCar ? 1 : 0, q.car.model, q.boards,
                                   q.carSnaps, q.warpsOut, inRam(vm) ? rf(vm + 0x30u) : 0.0f, inRam(vm) ? rf(vm + 0x34u) : 0.0f, inRam(vm) ? rf(vm + 0x38u) : 0.0f,
                                   inRam(v) && r32(v + kVehDriver) == ped ? 1 : 0);
+                    out += row;
+                    std::snprintf(row, sizeof row, " area=%u/%u here=%u heldAway=%u", q.area, inRam(ped) ? (unsigned)ram()[ped + kEntityArea] : 0u,
+                                  r32(::gtasa::addr::kCurrArea) & 0xFFu, q.heldAway);
                     out += row;
                 }
                 return reply(out);

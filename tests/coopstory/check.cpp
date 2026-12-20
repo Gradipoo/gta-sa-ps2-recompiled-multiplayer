@@ -131,7 +131,35 @@ int main()
     std::memcpy(buf, &s, sizeof s);
     StateMsg r;
     std::memcpy(&r, buf, sizeof r);
-    check(sizeof(StateMsg) == 156 && r.mission == 11 && r.cutSeq == 2 && (r.flags & kInCutscene), "state message round trip (156 bytes)");
+    check(sizeof(StateMsg) == 184 && r.mission == 11 && r.cutSeq == 2 && (r.flags & kInCutscene), "state message round trip (184 bytes)");
+
+    // [0.4.2] the host's interior and its "mission passed", appended: an older host's 156 bytes still read, with them zero
+    StateMsg full{};
+    full.sub = kSubState, full.mission = 4, full.area = 5, full.passSeq = 3, full.passNumber = 200, full.passHasNumber = 1;
+    std::memcpy(full.passLabel, "M_PASS", 6);
+    uint8_t wire[sizeof(StateMsg)];
+    std::memcpy(wire, &full, sizeof full);
+    StateMsg in;
+    check(readState(wire, sizeof wire, in) && in.area == 5 && in.passSeq == 3 && in.passNumber == 200 && missionPassedLabel(in.passLabel),
+          "a new host's state: interior and mission passed read");
+    std::memset(&in, 0xEE, sizeof in);
+    check(readState(wire, kStateSizeV1, in) && in.mission == 4 && in.area == 0 && in.passSeq == 0 && in.passHasNumber == 0,
+          "an older host's 156 bytes: read, the new fields zero");
+    check(!readState(wire, kStateSizeV1 - 1, in), "shorter than an older host's: not read");
+    check(missionPassedLabel("M_PASSR") && missionPassedLabel("M_PASSS") && !missionPassedLabel("M_FAIL") && !missionPassedLabel("M_PAS"),
+          "mission passed texts: M_PASS.., not M_FAIL");
+
+    // 01E3's number: a constant, a global (its offset), a local (its index)
+    {
+        int32_t v = 0;
+        size_t len = 0;
+        int kind = -1;
+        const uint8_t k16[] = {5, 0xE8, 0x03}, glob[] = {2, 0x34, 0x12}, loc[] = {3, 7, 0}, flt[] = {6, 0, 0, 0x80, 0x3F};
+        check(numberOperand(k16, 3, v, len, kind) && kind == 0 && v == 1000 && len == 3, "number: a 16-bit constant");
+        check(numberOperand(glob, 3, v, len, kind) && kind == 1 && v == 0x1234 && len == 3, "number: a global variable's offset");
+        check(numberOperand(loc, 3, v, len, kind) && kind == 2 && v == 7 && len == 3, "number: a local variable's index");
+        check(!numberOperand(flt, 5, v, len, kind), "number: a float is not one");
+    }
     check(sizeof(VoteMsg) == 8, "vote message 8 bytes");
 
     std::printf(g_fail ? "FAIL: %d\n" : "PASS\n", g_fail);

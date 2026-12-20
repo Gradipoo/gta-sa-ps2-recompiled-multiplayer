@@ -61,6 +61,7 @@ namespace gtasa::puppet
         bool inVehicle = false;
         NetCar car;              // when inVehicle
         float health = 0, armour = 0;
+        uint8_t area = 0;        // [sa] the interior CJ is in (CGame::currArea, 0: outside)
         uint8_t clothes[kClothesDescSize] = {}; // CJ's clothes description with fat / muscle from his stats
         int character = 0;                      // the starting look's index (characters()); its bones are not gameplay state
         std::chrono::steady_clock::time_point at{}; // when the game thread sampled it (car.at is the same)
@@ -87,6 +88,10 @@ namespace gtasa::puppet
     bool spawnAt(float x, float y, float z, std::function<void(int index)> done); // done on the game thread; -1: failed
     void setInput(int index, const NetInput &in);
     void setTarget(int index, float x, float y, float z); // pull an on-foot puppet toward where its player is
+    // [sa] the interior its player is in (0: outside). The puppet's area byte follows it: the game draws it only while this game is
+    // in the same interior, and a puppet whose player is in another one (or outside while this game is inside) is held where its
+    // player is instead of standing or falling in this game's world.
+    void setArea(int index, uint8_t area);
     // the remote player's own health and armour: the puppet shows them (its own damage here is overwritten). Health > 0 keeps
     // it alive (one that died here, from a hit or a fall, gets back up); <= 0 kills it the game's way, and it stays down
     // until its player has health again (respawned).

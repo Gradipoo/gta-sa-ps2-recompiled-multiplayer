@@ -8,7 +8,10 @@
 //   - skipping a shared cutscene is a vote: Cross (the game's skip) on any game in the session casts that player's vote instead
 //     of skipping, everyone sees "votes / needed", and once more than half of the players voted the host's game skips (a Cross
 //     press on its pad) and the cutscene ends for everyone;
-//   - the host's mission ends (its mission thread is gone and ONMISSION is clear): a toast on every game.
+//   - the host's mission ends (its mission thread is gone and ONMISSION is clear): a toast on every game; a pass (the mission's
+//     "MISSION PASSED!", 01E3 PRINT_WITH_NUMBER_BIG M_PASS..) shows the same text and plays the jingle on every game instead;
+//   - interiors: the host's state carries its interior; a joiner is never teleported after a host who walked into a shop, the
+//     barber or a restaurant (each player walks in through the entrance), and one inside somewhere is not pulled out to regroup.
 // While joined, a game's own story does not start missions from CJ's front door (sa_networld.cpp holds INT's marker checks); the
 // host saves the story to its co-op card (sa_coopprofile.h), a joiner's own story save is never touched.
 // Nothing changes offline, or on a host alone in its game. Control channel: `coopstory` (status), `coopstory vote` (this game's
@@ -41,6 +44,7 @@ namespace gtasa::coopstory
     using Packet = std::vector<uint8_t>;
     // every tick: `players` the seats in the game (this one included); x, y, z this game's CJ. Out: what to send (a joiner's go
     // to the host, the host's to every joiner).
-    void netTick(bool online, bool host, int myId, const std::set<int> &players, float x, float y, float z, std::vector<Packet> &out);
+    // `area`: the interior this game's CJ is in (0: outside).
+    void netTick(bool online, bool host, int myId, const std::set<int> &players, float x, float y, float z, uint8_t area, std::vector<Packet> &out);
     void netReceived(int from, const uint8_t *body, size_t n);
 }

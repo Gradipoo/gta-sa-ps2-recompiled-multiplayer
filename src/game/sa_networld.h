@@ -63,6 +63,7 @@ namespace gtasa::networld
     {
         int id;
         float x, y, z;
+        uint8_t area = 0; // [sa] the interior that player is in (0: outside): only players in the same one share people and cars
     };
     // the network layer, every tick (any thread): online or not, this game's player id, the other players' positions
     void setPlayers(bool online, int myId, const std::vector<Player> &others);
