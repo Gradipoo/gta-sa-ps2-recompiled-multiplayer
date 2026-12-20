@@ -152,7 +152,7 @@ def frontdoor_coop(d, marks):
     of the players skip), and once the cutscenes are over every game has control again with the joiners beside the host."""
     bad = []
     time.sleep(13)
-    held = log_since(d, JOINED_AT.get(d, 0), "[sa-intro] online: story intro")  # once a session
+    held = log_since(d, JOINED_AT.get(d, 0), "[coopstory] a story mission marker held back")  # once a session
     if not held:
         bad.append("c%d (a joiner) stood on CJ's front-door marker but its own story was not held back" % d)
     tp(games[d], GX + 2 * d, GY, GZ)

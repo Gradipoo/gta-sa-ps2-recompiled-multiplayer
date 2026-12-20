@@ -90,27 +90,38 @@ int main()
     check(floatOperand(fl, sizeof fl, f, len) && f == 1.0f && len == 5, "float operand (SET_CUTSCENE_OFFSET)");
     check(!floatOperand(i8, sizeof i8, f, len), "an int is not a float");
 
-    // mission triggers: a 00FF on-foot marker check ($PLAYER_ACTOR global, three floats, three floats, int8 1), then a 0417 11
+    // mission triggers: SCRIPT_NAME 'SWEET', a 00FF on-foot check ($PLAYER_ACTOR, 3 floats, 3 floats, int8 0), then two launches
     {
         std::vector<uint8_t> img(64, 0x00);
         auto put = [&](std::initializer_list<int> b) { for (int x : b) img.push_back((uint8_t)x); };
         auto fl = [&]() { put({6, 0, 0, 0x80, 0x3F}); };
+        auto locate = [&](int flag, int hi) { put({0xFF, hi, 2, 0x30, 0x00}); fl(); fl(); fl(); fl(); fl(); fl(); put({4, flag}); };
+        put({0xA4, 0x03, 9, 'S', 'W', 'E', 'E', 'T', 0, 0, 0});
         const size_t locAt = img.size();
-        put({0xFF, 0x00, 2, 0x30, 0x00}); fl(); fl(); fl(); fl(); fl(); fl(); put({4, 1});
+        locate(0, 0x00);
         put({0x4D, 0x00, 1, 0, 0, 0, 0}); // GOTO_IF_FALSE
-        const size_t launchAt = img.size();
-        put({0x17, 0x04, 4, 11});
-        // a marker check that is not drawn (int8 0) and one far from any launch
-        put({0xFF, 0x00, 2, 0x30, 0x00}); fl(); fl(); fl(); fl(); fl(); fl(); put({4, 0});
+        put({0x17, 0x04, 4, 13});
+        put({0x17, 0x04, 4, 14}); // the same check leads to the contact's next mission
         size_t l = 0;
-        check(markerLocate(img.data() + locAt, img.size() - locAt, l) && l == 2 + 3 + 6 * 5 + 2, "00FF with its marker drawn is a marker check");
-        check(!markerLocate(img.data() + launchAt, img.size() - launchAt, l), "0417 is not a marker check");
+        check(markerLocate(img.data() + locAt, img.size() - locAt, l) && l == 2 + 3 + 6 * 5 + 2, "00FF with its marker flag 0 is a marker check");
         const auto t = missionTriggers(img.data(), 0, img.size());
-        check(t.size() == 1 && t[0] == locAt, "the marker check before 0417 is a mission trigger, the undrawn one after it is not");
-        std::vector<uint8_t> far(img.begin(), img.begin() + (long)launchAt);
+        check(t.size() == 1 && t[0] == locAt, "one contact check claimed by both of its launches");
+        // NOT form, and a check in another script, are not claimed
+        put({0xA4, 0x03, 9, 'R', 'Y', 'D', 'E', 'R', 0, 0, 0});
+        const size_t notAt = img.size();
+        locate(0, 0x80);
+        put({0x17, 0x04, 4, 12});
+        check(!markerLocate(img.data() + notAt, img.size() - notAt, l), "the NOT form is not a marker check");
+        check(missionTriggers(img.data(), 0, img.size()).size() == 1, "a launch in another script does not claim SWEET's check, nor a NOT check");
+        // a launch outside the story range claims nothing
+        put({0xA4, 0x03, 9, 'O', 'D', 'D', 0, 0, 0, 0, 0});
+        locate(1, 0x00);
+        put({0x17, 0x04, 4, 120});
+        check(missionTriggers(img.data(), 0, img.size()).size() == 1, "a side job (120) launch claims nothing");
+        std::vector<uint8_t> far(img.begin(), img.begin() + (long)locAt + 37);
         far.insert(far.end(), 2000, 0);
         far.insert(far.end(), {0x17, 0x04, 4, 11});
-        check(missionTriggers(far.data(), 0, far.size()).empty(), "a marker check 2000 bytes before a launch is not claimed");
+        check(missionTriggers(far.data(), 0, far.size()).empty(), "a check 2000 bytes before a launch is not claimed");
     }
 
     // wire

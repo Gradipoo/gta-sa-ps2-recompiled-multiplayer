@@ -793,7 +793,7 @@ namespace gtasa::networld
     // his front door on Grove Street, and INTRO2 at its own marker once INTRO1 is done. Each game runs its own story, so in
     // a multiplayer session the host's story is the group's (sa_coopstory.h): on the host nothing is held back and this only
     // logs when it happens ([sa-intro], once per session per marker) for the harness (tools/mp/chaos.py frontdoor); a joiner's
-    // own INT marker checks are held back while it is in someone's game.
+    // own mission markers, this one included, are held back by sa_coopstory (missionTriggers).
     // SA_MP_INTRO_BLOCK=1 holds the two marker checks back while online (INT sees "not there"): only the running script's
     // condition byte changes, between two of its commands in one tick, so nothing of it can reach a save. Offline the
     // story runs as before either way.
@@ -856,13 +856,12 @@ namespace gtasa::networld
                 if (online && inRam(script) && ram() && ram()[script + kOffScriptCond] != 0)
                 {
                     const char *mission = marker == kIntro1MarkerX ? "INTRO1 (Big Smoke)" : "INTRO2 (Ryder)";
-                    const bool joined = coopstory::holdOwnStory(); // a joiner plays the host's story (sa_coopstory.h)
-                    if (g_introBlock || joined)
+                    // a joiner's own story (this marker too) is held by sa_coopstory's mission triggers; here only the opt-in block
+                    if (g_introBlock)
                     {
                         wram()[script + kOffScriptCond] = 0; // "not on the marker": INT waits and checks again
                         if (g_introHeld++ == 0)
-                            std::fprintf(stderr, "[sa-intro] online: story intro at CJ's front door held back while in multiplayer (%s, %s)\n", mission,
-                                         joined ? "joined: the host's story is the group's" : "SA_MP_INTRO_BLOCK=1");
+                            std::fprintf(stderr, "[sa-intro] online: story intro at CJ's front door held back while in multiplayer (%s, SA_MP_INTRO_BLOCK=1)\n", mission);
                     }
                     else if (!(g_introLogged & (marker == kIntro1MarkerX ? 1 : 2)))
                     {

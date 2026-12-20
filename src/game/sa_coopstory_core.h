@@ -201,17 +201,18 @@ namespace gtasa::coopstory
         return len <= n ? len : 0;
     }
 
-    // A LOCATE_CHAR_* check (on foot / in a car / any means, 2D or 3D) that draws its marker (the last operand, int 1): the commands
-    // a story mission's trigger waits on. `p` is at its opcode; true with its length.
+    // A LOCATE_CHAR_* check (on foot / in a car / any means / stopped, 2D or 3D), not the NOT form: the commands a story contact's
+    // script waits on before it launches a mission (its marker drawn or not: most contacts draw theirs elsewhere, seen in the
+    // PS2 main script: 104 of 118 have the flag 0). `p` is at its opcode; true with its length.
     inline bool markerLocate(const uint8_t *p, size_t n, size_t &len)
     {
-        if (n < 2)
+        if (n < 2 || (p[1] & 0x80))
             return false;
-        const uint16_t op = (uint16_t)((p[0] | (p[1] << 8)) & 0x7FFF);
+        const uint16_t op = (uint16_t)(p[0] | (p[1] << 8));
         int params = 0;
         if (op >= 0x00EC && op <= 0x00EE)
             params = 6; // char, x, y, rx, ry, sphere
-        else if (op >= 0x00FE && op <= 0x0100)
+        else if (op >= 0x00FE && op <= 0x0103)
             params = 8; // char, x, y, z, rx, ry, rz, sphere
         else
             return false;
@@ -225,37 +226,42 @@ namespace gtasa::coopstory
                 return false; // the char: a variable
             if (k > 0 && k < params - 1 && p[at] != 6 && p[at] != 2 && p[at] != 3)
                 return false; // coordinates and radii: floats or variables
-            if (k == params - 1 && !(p[at] == 4 && p[at + 1] == 1))
-                return false; // the marker is drawn: int8 1
+            if (k == params - 1 && !(p[at] == 4 && p[at + 1] <= 1))
+                return false; // the marker flag: int8 0 or 1
             at += l;
         }
         len = at;
         return true;
     }
 
-    // The offsets in `img[from, to)` of the marker checks that lead to a story mission: each 0417 LOAD_AND_LAUNCH_MISSION <int> claims
-    // the marker checks in the `window` bytes before it (and after the 0417 before it).
+    // The offsets in `img[from, to)` of the marker checks that lead to a story mission. The main script is cut into its scripts at
+    // each 03A4 SCRIPT_NAME; each 0417 LOAD_AND_LAUNCH_MISSION <11..112> claims the nearest marker check before it in the same
+    // script, at most `window` bytes back. One contact checks its marker once and then picks one of its missions, so a check can
+    // be claimed by several launches. (PS2 main script: 51 checks, 119 of the 121 launches of 11..112; CESAR's and BCESAR's
+    // launch of 35 / 48 have none before them.)
     inline std::vector<uint32_t> missionTriggers(const uint8_t *img, size_t from, size_t to, size_t window = 1536)
     {
-        std::vector<uint32_t> locs, out;
-        size_t lastLaunch = from;
+        std::vector<uint32_t> out;
+        long lastLoc = -1;
         for (size_t o = from; o + 4 < to; ++o)
         {
             size_t len = 0;
+            char name[9];
+            if (img[o] == 0xA4 && img[o + 1] == 0x03 && labelOperand(img + o + 2, to - o - 2, name, len) && name[0])
+            {
+                lastLoc = -1; // another script
+                continue;
+            }
             if (markerLocate(img + o, to - o, len))
             {
-                locs.push_back((uint32_t)o);
+                lastLoc = (long)o;
                 continue;
             }
             int32_t idx = 0;
-            if (img[o] == 0x17 && img[o + 1] == 0x04 && intOperand(img + o + 2, to - o - 2, idx, len) && idx > 0 && idx < 400)
-            {
-                for (uint32_t l : locs)
-                    if (l >= lastLaunch && l + window >= o)
-                        out.push_back(l);
-                locs.clear();
-                lastLaunch = o;
-            }
+            if (img[o] == 0x17 && img[o + 1] == 0x04 && intOperand(img + o + 2, to - o - 2, idx, len) && idx >= 11 && idx <= 112 &&
+                lastLoc >= 0 && (size_t)lastLoc + window >= o)
+                if (out.empty() || out.back() != (uint32_t)lastLoc)
+                    out.push_back((uint32_t)lastLoc);
         }
         return out;
     }
