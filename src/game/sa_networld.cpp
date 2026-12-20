@@ -178,6 +178,10 @@ namespace gtasa::networld
         // cars (CVehicle::m_nCreatedBy 2, the byte at +0x4AC on the PS2 build), some are permanent (4); the trainer's vehicle cheat
         // makes random ones (1), so those are remembered by handle when it spawns them
         constexpr uint32_t kVehCreatedBy = 0x4ACu;
+        // a joiner marks a car it made on purpose (script, mod, trainer) with this bit of its record id; the pool flag byte uses 0x80
+        // only for free slots, which are never shared, so the bit is otherwise always 0 and the record stays the same size (v7)
+        constexpr uint16_t kKeptBit = 0x0080u;
+        constexpr uint8_t kCopyCarProofs = 0x10u | 0x80u; // collision and explosion proof (sa_addr.h kPhysProofs)
         bool keptCar(uint32_t veh, uint32_t h)
         {
             if (!inRam(veh + kVehCreatedBy))
@@ -252,6 +256,8 @@ namespace gtasa::networld
                 std::memcpy(r.colours, ram() + veh + kVehColours, 2);
                 r.health = (int16_t)std::clamp(rf(veh + kVehHealth), -1000.0f, 30000.0f);
                 fill(r, veh);
+                if (!host && keptCar(veh, h))
+                    r.id |= kKeptBit;
                 found.push_back({d2, r});
             });
             std::sort(found.begin(), found.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
@@ -316,7 +322,13 @@ namespace gtasa::networld
                             return fail(m);
                         c->handle = (uint32_t)m.out[0].asInt();
                         if (const uint32_t ent = entOf(c->kind, c->handle))
+                        {
                             g_ours.insert(ent);
+                            // a car copy is steered to where its owner says; its own bumps against scenery (or a drop through a floor
+                            // while collision streams in) are not real damage, and reporting them back blew up the owner's car
+                            if (c->kind == 1 && inRam(ent + ::gtasa::addr::kPhysProofs))
+                                wram()[ent + ::gtasa::addr::kPhysProofs] |= kCopyCarProofs;
+                        }
                         ++g_made;
                         if (!car || dmodel < 0)
                         {
@@ -479,8 +491,12 @@ namespace gtasa::networld
         void applyHits(const std::vector<Hit> &hits, uint32_t cj)
         {
             const uint32_t p2 = r32(::gtasa::addr::kPlayersPed + 0x1BCu);
-            for (const Hit &h : hits)
+            for (const Hit &in : hits)
             {
+                Hit hh = in;
+                if (hh.kind == 1)
+                    hh.id &= (uint16_t)~kKeptBit; // a marked copy's hit comes back with the kept bit; the real car's handle has none
+                const Hit &h = hh;
                 const uint32_t e = entOf(h.kind, h.id);
                 if (!e || g_ours.count(e))
                     continue;
@@ -594,7 +610,8 @@ namespace gtasa::networld
             auto wanted = [&](const Heard &h) {
                 if (specialRec(h.rec)) // an older game may still send one
                     return false;
-                if (h.owner != authority && !emergency(h.rec))
+                const bool kept = h.rec.kind == 1 && (h.rec.id & kKeptBit);
+                if (h.owner != authority && !emergency(h.rec) && !kept)
                     return false;
                 const float dx = h.rec.pos[0] - me[0], dy = h.rec.pos[1] - me[1];
                 return dx * dx + dy * dy < kCopyRange * kCopyRange;
