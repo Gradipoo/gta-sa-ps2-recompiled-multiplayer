@@ -13,6 +13,7 @@
 //   sniper / rocket launcher / first person (modes 7, 8, 16). The relative position also gives the pan (the audio
 //   hardware's angle, 0x558C40 / 0x558F20), so a sound is panned and attenuated from the camera, not from the player.
 // Nothing here changes the game: the Service wrapper reads the sound list right after the game filled it in.
+#include "game/sa_ramview.h"
 #include "game/sa_audio3d.h"
 #include "game/sa_addr.h" // its guest addresses
 #include "game/sa_hook.h" // [sa] sa_hook::tryReplace / replace
@@ -66,7 +67,7 @@ namespace gtasa::audio3d
 
         PS2Runtime::RecompiledFunction g_orig = nullptr;
         PS2Runtime *g_runtime = nullptr;
-        uint8_t *g_ram = nullptr;
+        gtasa::RamPtr g_ram; // game/sa_ramview.h
         std::mutex g_installMutex;
         std::atomic<bool> g_hooked{false};
         std::atomic<bool> g_trace{false};

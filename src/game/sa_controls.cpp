@@ -1,15 +1,19 @@
 // [sa] See sa_controls.h.
 // (read off the game's own controller page) and the key table in docs/CONTROLS.md.
+#include "game/sa_ramview.h"
 #include "game/sa_controls.h"
 #include "game/sa_hook.h" // [sa] sa_hook::tryReplace / replace
 #include "ui/ask_card.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "game/sa_addr.h"
+#include "game/sa_control_keys.h" // [sa] the table of the keys: the launcher reads it too
 
 #include "game/sa_mapmenu.h"
 #include "game/sa_padchord.h" // [sa] Select + Start opens the F5 menu
+#include "game/sa_padlayout_core.h" // [sa] PADLAYOUT: gas and brake on the triggers
 #include "game/sa_padlock.h" // [sa] ui.menu_locks_input
 #include "game/sa_mousecap.h" // [sa] MOUSESTUCK: the capture's state machine
+#include "platform/gyro_aim.h" // [sa] GYRO
 #include "game/sa_timing.h" // [sa] `timing script`: the pad of a test run
 #include "game/sa_trainer.h"
 #include "game/sa_net_watch.h" // [sa] multiplayer: the buttons of who watches
@@ -65,7 +69,7 @@ namespace gtasa::controls
         using addr::kCamShakeForce, addr::kPad0, addr::kPadL2, addr::kPadR2, addr::kPadRightStickX, addr::kPadRightStickY;
         using addr::kMenuActive; // front end / pause menu up (byte, 0 -> 1 when the pause menu opens)
 
-        uint8_t *g_ram = nullptr;
+        gtasa::RamPtr g_ram; // game/sa_ramview.h
 
         using sa_guest::inRam; // the guest RAM bound: sa_guest.h
         bool rd32(uint32_t a, uint32_t &v) { return sa_guest::readIn<uint32_t>(g_ram, a, v); } // this file's RAM pointer: sa_guest.h
@@ -140,7 +144,7 @@ namespace gtasa::controls
         bool touchHoldsCamera()
         {
             static const bool on = sa_env::defaultOn("SA_TOUCH_CAM_HOLD");
-            if (!on || !g_touchDragLook.load(std::memory_order_relaxed) || settings::value("touch.cam_follow") != 0 || !input::virtualPad().on)
+            if (!on || !g_touchDragLook.load(std::memory_order_relaxed) || settings::value("touch.cam_follow") != 0 || settings::value("controls.camera_centre") != 0 || !input::virtualPad().on)
                 return false;
             const int64_t t = g_lastTouchNs.load(std::memory_order_relaxed);
             const int64_t pad = platform::lastGamepadUseNs();
@@ -206,6 +210,8 @@ namespace gtasa::controls
             return rd32(addr::kPlayerAirMs, ms) && ms > kJumpMs && ms < 60000u;
         }
 
+        std::atomic<bool> g_bicycle{false}; // the last Context::Bike was a bicycle (pedalled with Cross)
+
         Context readContext()
         {
             uint32_t ped = 0, flags = 0, veh = 0, sub = 0;
@@ -221,7 +227,9 @@ namespace gtasa::controls
             {
             case 3: case 4: case 7: case 8: return Context::Aircraft;
             case 5: return Context::Boat;
-            case 9: case 10: return Context::Bike;
+            case 9: case 10: // 9 a motorbike, 10 a bicycle
+                g_bicycle.store((sub & 0xFFu) == 10u, std::memory_order_relaxed);
+                return Context::Bike;
             default: return Context::Car; // 0 automobile, 1 monster truck, 2 quad, 11 trailer, a train: car controls
             }
         }
@@ -289,47 +297,10 @@ namespace gtasa::controls
             A_VEHW_PREV, A_VEHW_NEXT,
             A_COUNT
         };
-        struct Binding
-        {
-            const char *id, *section, *label, *help;
-            int def;
-        };
         using platform::Key;
-        const Binding kBindings[A_COUNT] = {
-            {"forward", "Movement", "Forward / accelerate", "On foot: move forward. In a vehicle: accelerate (Cross; bike pedal, boat and aircraft thrust).", platform::KEY_W},
-            {"back", "Movement", "Back / brake", "On foot: move back. In a vehicle: brake, then reverse (Square; helicopter descend).", platform::KEY_S},
-            {"left", "Movement", "Left / steer left", "On foot: move left. In a vehicle: steer left.", platform::KEY_A},
-            {"right", "Movement", "Right / steer right", "On foot: move right. In a vehicle: steer right.", platform::KEY_D},
-            {"sprint", "Movement", "Sprint", "On foot: sprint (Cross). Also skips cutscenes. Does nothing in a vehicle.", platform::KEY_LEFT_SHIFT},
-            {"jump", "Movement", "Jump", "On foot: jump (Square), climb.", platform::KEY_SPACE},
-            {"crouch", "Movement", "Crouch", "On foot: crouch (left stick click, L3).", platform::KEY_C},
-            {"use", "Actions", "Enter / exit vehicle", "Triangle: get into a vehicle nearby, get out, and the other \"use item\" prompts.", platform::KEY_F},
-            {"fire", "Actions", "Fire / attack", "Punch, shoot or fire the vehicle weapon. Left Ctrl works too.", platform::KEY_MOUSE_LEFT},
-            {"aim", "Actions", "Aim", "Aim or lock on. In a car with an SMG, aim a drive-by.", platform::KEY_MOUSE_RIGHT},
-            {"l1", "Actions", "Fire when targeting (L1)", "On foot: L1 (the game's \"fire when targeting\" button; also part of the cheat codes).", platform::KEY_X},
-            {"behind", "Actions", "Look behind", "On foot: R3. In a vehicle: L2 + R2 together. The middle mouse button does the same.", platform::KEY_B},
-            {"look_left", "Actions", "Cycle weapon left / look left", "On foot: previous weapon (L2; the wheel too). In a vehicle: look left.", platform::KEY_Q},
-            {"look_right", "Actions", "Cycle weapon right / look right", "On foot: next weapon (R2; the wheel too). In a vehicle: look right.", platform::KEY_E},
-            {"handbrake", "Vehicles", "Handbrake", "R1 in a vehicle.", platform::KEY_SPACE},
-            {"horn", "Vehicles", "Horn", "Left stick click (L3) in a vehicle.", platform::KEY_H},
-            {"submission", "Vehicles", "Vehicle mission", "R3 in a vehicle: starts or stops the taxi, vigilante, paramedic, firefighter and other vehicle missions.", platform::KEY_TWO},
-            {"camera", "Vehicles", "Camera mode", "Select: cycles the camera view.", platform::KEY_V},
-            {"veh_weapon_prev", "Vehicles", "Previous weapon (vehicle)", "Previous drive-by weapon. Shift + wheel down works too.", platform::KEY_Z},
-            {"veh_weapon_next", "Vehicles", "Next weapon (vehicle)", "Next drive-by weapon. Shift + wheel up works too.", platform::KEY_X},
-        };
+        static_assert(A_COUNT == kControlCount, "sa_control_keys.h: one row per action, in this order");
+        const auto &kBindings = kControlBindings;
         std::string settingKey(int a) { return std::string("controls.k_") + kBindings[a].id; }
-
-        // [uipolish2] The PS2 layout (controls.keymap = 1, SA_KEYMAP=legacy) ignores the bindings: the keys it really uses
-        // (docs/CONTROLS.md "Legacy layout"), shown on the binding rows while it is on.
-        int legacyKeyOf(int a)
-        {
-            using namespace platform;
-            // the PS2 layout has no vehicle weapon keys (0: shown unbound)
-            static const int k[20] = {KEY_W, KEY_S, KEY_A, KEY_D, KEY_LEFT_SHIFT, KEY_SPACE, KEY_C, KEY_F, KEY_LEFT_CONTROL, KEY_E, KEY_Q,
-                                      KEY_V, KEY_ONE, KEY_THREE, KEY_E, KEY_C, KEY_V, KEY_BACKSPACE, 0, 0};
-            static_assert(A_COUNT == 20, "legacyKeyOf: one key per action");
-            return a >= 0 && a < 20 ? k[a] : 0;
-        }
 
         // the pad's report bits (active low in the report; `btns` below is the report's word)
         constexpr uint16_t PAD_LEFT = 0x0080u, PAD_DOWN = 0x0040u, PAD_RIGHT = 0x0020u, PAD_UP = 0x0010u, PAD_START = 0x0008u,
@@ -404,7 +375,21 @@ namespace gtasa::controls
             bool veh = false;                      // in a vehicle (the cam-on-a-string mode 18) instead of on foot
             float biasA = 0.0f;                    // vehicle: the game's own re-centring, fed back like the pitch pull
             float wa = 0.0f, wb = 0.0f;            // the angles written before this update (SA_CAM_EXACT: the view after it)
+            int centred = 0;                       // like live: the mouse is the one in use, but it rests and the game has the camera (CAMCENTRE)
         } g_dl;
+        // [sa] CARAIM3 (carKeepIn, below): the drive-by aim runs on the vehicle's own camera
+        struct CarKeep
+        {
+            bool pointer = false;    // the last drive-by aim was begun with the mouse's / the touch controls' button (the pad poll)
+            bool on = false;         // the aim that runs is on the vehicle's camera
+            int16_t mode = 0;        // that camera's mode (18, boats 22)
+            uint32_t veh = 0;        // the vehicle it follows
+            int64_t ns = 0;          // when it last updated (0: never)
+            uint8_t cam[0x238] = {}; // the whole CCam as that update left it
+            float up = 0.0f;         // how far the view looks up past that camera's own limit (radians)
+            uint32_t tilted = 0;     // the CCam whose Front / Up are turned up by it (0: none) ...
+            float level[6] = {};     // ... and what they were
+        } g_keep;
         PS2Runtime::RecompiledFunction g_origCam = nullptr;
         // diagnostics: `aimw <hex ped offset> <float> [rel]` writes a float into the player ped before every camera update (rel: added to
         // ped+0x598), `aimw off` stops
@@ -618,6 +603,12 @@ namespace gtasa::controls
         {
             if (!g_ram)
                 return false;
+            if (g_keep.on) // [sa] CARAIM3: the aim is the vehicle camera's, held as long as it lasts
+            {
+                veh = g_dl.veh = true;
+                g_dl.live = 3;
+                g_dl.lastMove = std::chrono::steady_clock::now();
+            }
             if (veh != g_dl.veh)
             {
                 g_dl.veh = veh;
@@ -633,7 +624,28 @@ namespace gtasa::controls
             g_dl.px += dx;
             g_dl.py += dy;
             if (!veh)
+            {
+                // [sa] CAMCENTRE (controls.camera_centre): on foot in the plain follow camera the mouse owns the view while it moves and
+                // for kCentreHoldMs after; then the game's own follow camera takes over and swings behind CJ while he moves, as on the
+                // console (the game does it per frame time: frame rate independent). Aiming (other camera modes) keeps the hold.
+                if (settings::value("controls.camera_centre") != 0 && g_ram[kTheCamera + 0x59u] <= 2)
+                {
+                    int16_t m = 0;
+                    std::memcpy(&m, g_ram + kTheCamera + kCamArray + kCamStride * g_ram[kTheCamera + 0x59u] + kCamMode, 2);
+                    const auto now = std::chrono::steady_clock::now();
+                    if (dx != 0.0f || dy != 0.0f || m != kModeFollowPed)
+                        g_dl.lastMove = now;
+                    constexpr int kCentreHoldMs = 700;
+                    if (now - g_dl.lastMove >= std::chrono::milliseconds(kCentreHoldMs))
+                    {
+                        dropLook();
+                        g_dl.centred = 3; // [sa] AIMEASE: an aim that starts now starts from the view on screen
+                        return true;
+                    }
+                }
+                g_dl.centred = 0;
                 g_dl.live = 3;
+            }
             else
             {
                 // a vehicle: the mouse owns the camera (yaw and pitch) while it moves and for g_carRecenterMs after (0 = until
@@ -1124,6 +1136,234 @@ namespace gtasa::controls
             std::copy(at, at + 3, was);
         }
 
+        // [sa] AIMEASE: the camera's place over the cut into and out of the aim on foot. With CJ's front more than ~30 degrees off the view
+        // the game does not glide between its follow camera (4) and its aim camera (53), it cuts (CamControl, see AIMRELEASE): the mouse
+        // kept the heading, but the camera stood 0.8 m nearer from one frame to the next and another centimetre off in the one after; with a
+        // rifle the field of view fell from 70 to 50 degrees in that frame, and two updates later, CJ turned round, his shoulder's 0.24 m
+        // came on top. What the cut moves (seen from CJ, along the view) is now kept for the first update and let go over
+        // kAimEaseMs; Front and the angles are not touched, so the aim follows the mouse as before. The game gets its own Source and
+        // FOV back before its next update. Mouse / touch only. SA_AIM_EASE=0 / `aimease 0`: the cut.
+        std::atomic<bool> g_aimEaseOn{sa_env::defaultOn("SA_AIM_EASE")};
+        std::atomic<int> g_aimEaseCount{0}, g_aimEaseLast{0}; // diagnostics: cuts eased, the last one's size (millimetres)
+        constexpr float kAimEaseMs = 250.0f;
+        struct AimEase
+        {
+            uint32_t cam = 0;                      // where Source and FOV are ours (0: nothing written)
+            float game[4] = {}, ours[4] = {};      // Source and FOV: the game's and what was shown instead
+            float off[4] = {}, seen[4] = {};       // ahead / right / up of CJ and FOV: what is still added; the last picture's
+            float ms = 0.0f;                       // since the cut
+            int step = 0;                          // 0: none, 1: the cut's own update, 2 ..: the ones after it
+            int64_t last = 0;                      // the last update (ns), 0: nothing seen yet
+        } g_ease;
+        // before the game's update: its own camera again
+        void aimEaseUndo()
+        {
+            for (uint32_t i = 0; g_ease.cam && i < 4; ++i)
+            {
+                const uint32_t at = g_ease.cam + (i < 3 ? kCamSource + 4 * i : kCamFov);
+                float is = 0.0f;
+                if (rdf(at, is) && is == g_ease.ours[i])
+                    wrf(at, g_ease.game[i]);
+            }
+            g_ease.cam = 0;
+        }
+        // after it and the view turn; cut: this update is the first of the aim / follow camera after the other one; ours: the mouse has it
+        void aimEase(uint32_t cam, bool cut, bool ours)
+        {
+            AimEase &e = g_ease;
+            uint32_t ped = 0, mat = 0, began = 0, takes = 0, clock = 0;
+            float f[3], at[3], now[4];
+            bool ok = rd32(kPlayersPed, ped) && inRam(ped, 0x800) && rd32(ped + 0x14u, mat) && inRam(mat, 0x40) && rdf(cam + kCamFov, now[3]);
+            for (uint32_t i = 0; ok && i < 3; ++i)
+                ok = rdf(cam + kCamFront + 4 * i, f[i]) && rdf(cam + kCamSource + 4 * i, now[i]) && rdf(mat + 0x30u + 4 * i, at[i]);
+            const float h = ok ? std::hypot(f[0], f[1]) : 0.0f;
+            if (h < 0.1f)
+            {
+                e.step = 0;
+                e.last = 0;
+                return;
+            }
+            const float right[3] = {f[1] / h, -f[0] / h, 0.0f}, up[3] = {-f[0] * f[2] / h, -f[1] * f[2] / h, h};
+            const float d[3] = {now[0] - at[0], now[1] - at[1], now[2] - at[2]};
+            const auto along = [&d](const float *v) { return d[0] * v[0] + d[1] * v[1] + d[2] * v[2]; };
+            float view[4] = {along(f), along(right), along(up), now[3]};
+            const int64_t t = sa_clock::nowNs();
+            const float dt = std::clamp(static_cast<float>(t - e.last) * 1e-6f, 0.0f, 50.0f);
+            const bool gliding = rd32(addr::kCamGlideBegan, began) && rd32(addr::kCamGlideMs, takes) && rd32(addr::kTimerMs, clock) && clock - began < takes;
+            if (!ours || gliding || !g_aimEaseOn.load(std::memory_order_relaxed))
+                e.step = 0;
+            else if (cut && e.last && t - e.last < 200000000)
+            {
+                e.step = 1;
+                e.ms = 0.0f;
+            }
+            else if (e.step)
+            {
+                e.step = std::min(e.step + 1, 4);
+                e.ms += dt;
+            }
+            if (e.step >= 1 && e.step <= 3) // the second and third update still settle the new camera: measured again
+            {
+                for (int i = 0; i < 4; ++i)
+                    e.off[i] = e.seen[i] - view[i];
+                const float size = std::hypot(e.off[0], e.off[1], e.off[2]);
+                if (size > 4.0f) // not this camera's step: he was put somewhere else
+                    e.step = 0;
+                else if (e.step == 1)
+                {
+                    g_aimEaseCount.fetch_add(1, std::memory_order_relaxed);
+                    g_aimEaseLast.store(static_cast<int>(std::lround(size * 1000.0f)), std::memory_order_relaxed);
+                }
+            }
+            if (e.ms >= kAimEaseMs)
+                e.step = 0;
+            if (e.step)
+            {
+                const float s = e.ms / kAimEaseMs, left = 1.0f - s * s * (3.0f - 2.0f * s);
+                float o[4];
+                for (int i = 0; i < 4; ++i)
+                    view[i] += o[i] = e.off[i] * left;
+                e.cam = cam;
+                for (uint32_t i = 0; i < 4; ++i)
+                {
+                    e.game[i] = now[i];
+                    e.ours[i] = i < 3 ? now[i] + o[0] * f[i] + o[1] * right[i] + o[2] * up[i] : view[3];
+                    wrf(cam + (i < 3 ? kCamSource + 4 * i : kCamFov), e.ours[i]);
+                }
+            }
+            std::copy(view, view + 4, e.seen);
+            e.last = t;
+        }
+
+        // [sa] CARAIM3: the drive-by aim keeps the vehicle's camera. Its own camera (mode 55) stands elsewhere, nearer or farther and higher
+        // than the one behind the vehicle (18), does not follow the speed, and the game glides from one to the other for 1.35 s
+        // (CCamera::StartTransition 0x220A90), in and out again: a zoom at the start and the end of every aim. Now the game goes on
+        // in mode 55 (the crosshair, where the shots go, the task), but while its camera is updated the CCam is the vehicle camera's: the
+        // state that camera had before the switch is put back, with its mode and the vehicle as what it follows, and the same on the way
+        // out; the glide is ended. So the distance, the height, the field of view with the speed and what keeps it out of walls are
+        // that camera's all the way. The mouse turns it as before the aim, only further up: past the orbit's limit the view tilts (up).
+        // Mouse / touch only; a pad's aim and a passenger's keep mode 55's camera. SA_CARAIM_KEEP=0 / `caraim keep 0`: the zoom.
+        std::atomic<bool> g_carKeepOn{sa_env::defaultOn("SA_CARAIM_KEEP")};
+        std::atomic<int> g_carKept{0}; // diagnostics: aims that ran on the vehicle's camera
+        constexpr uint32_t kCamEntity = 0x21Cu; // CCam: what it follows (CEntity *, a registered reference: put back as it was)
+        static_assert(sizeof(CarKeep::cam) == kCamStride);
+        constexpr float kCarPitchTop = 0.24f, kAimPitchTop = 1.2f;
+        uint32_t carKeepVehicle() // the vehicle the player drives, 0: none
+        {
+            uint32_t ped = 0, veh = 0, drv = 0;
+            return rd32(kPlayersPed, ped) && inRam(ped, 0x800) && rd32(ped + kPedVehicle, veh) && inRam(veh, 0x800) && rd32(veh + 0x468u, drv) && drv == ped ? veh : 0u;
+        }
+        // before the active camera's update; dropped after it: the CCam is mode 55's again for the rest of the game
+        struct CarKeepSwap
+        {
+            uint32_t cam = 0, entity = 0; // cam: the vehicle's camera runs in mode 55's place
+            int16_t look[2] = {};
+            bool first = false;
+            explicit CarKeepSwap(uint32_t active) // the active CCam, 0: this update is another one's
+            {
+                if (!active)
+                    return;
+                CarKeep &k = g_keep;
+                if (k.tilted == active) // the camera's own view again
+                    for (uint32_t i = 0; i < 6; ++i)
+                        wrf(active + (i < 3 ? kCamFront + 4 * i : kCamUp + 4 * (i - 3)), k.level[i]);
+                k.tilted = 0;
+                int16_t m = 0;
+                std::memcpy(&m, g_ram + active + kCamMode, 2);
+                const bool fresh = k.ns && sa_clock::nowNs() - k.ns < 500000000 && k.veh && k.veh == carKeepVehicle();
+                if (m == kModeAimFromCar)
+                {
+                    if (!k.on && fresh && k.pointer && g_carKeepOn.load(std::memory_order_relaxed) && g_carAimCarry.load(std::memory_order_relaxed) &&
+                        driveByMouseOn() && vehiclePitchOn() && camExactOn() && g_camAtomic.load(std::memory_order_relaxed))
+                    {
+                        k.on = first = true;
+                        g_carKept.fetch_add(1, std::memory_order_relaxed);
+                        restore(active);
+                    }
+                    else if (k.on && !fresh)
+                        k.on = false;
+                    if (!k.on || !rd32(active + kCamEntity, entity))
+                        return;
+                    cam = active;
+                    wr32(cam + kCamEntity, k.veh);
+                    std::memset(g_ram + kTheCamera + addr::kCamSetBehind, 0, 2);
+                    std::memcpy(g_ram + cam + kCamMode, &k.mode, 2);
+                    // L2 / R2 turn the vehicle's camera to the side; the aim has no such look
+                    std::memcpy(&look[0], g_ram + kPad0 + kPadL2, 2);
+                    std::memcpy(&look[1], g_ram + kPad0 + kPadR2, 2);
+                    std::memset(g_ram + kPad0 + kPadL2, 0, 2);
+                    std::memset(g_ram + kPad0 + kPadR2, 0, 2);
+                }
+                else if (k.on)
+                {
+                    k.on = false;
+                    if (m == k.mode && fresh) // let go: the vehicle's camera goes on where it is
+                    {
+                        restore(active);
+                        if (g_carAimReturn.load(std::memory_order_relaxed))
+                            g_dl.live = 3;
+                        else
+                            g_dl.live = 0, g_dl.lastMove = {};
+                    }
+                }
+                if (!vehicleCamMode(m) && m != kModeAimFromCar)
+                    k.up = 0.0f;
+            }
+            // the CCam as the vehicle's camera left it (what it follows and its mode stay), and no glide to it
+            static void restore(uint32_t cam)
+            {
+                uint32_t entity = 0, takes = 0, now = 0;
+                uint8_t mode[2];
+                rd32(cam + kCamEntity, entity);
+                std::memcpy(mode, g_ram + cam + kCamMode, 2);
+                std::memcpy(g_ram + cam, g_keep.cam, kCamStride);
+                std::memcpy(g_ram + cam + kCamMode, mode, 2);
+                wr32(cam + kCamEntity, entity);
+                std::memset(g_ram + kTheCamera + addr::kCamSetBehind, 0, 2); // and it does not start over behind the vehicle
+                if (rd32(addr::kCamGlideMs, takes) && rd32(addr::kTimerMs, now))
+                    wr32(addr::kCamGlideBegan, now - takes - 1u); // over: the game ends it itself
+            }
+            ~CarKeepSwap()
+            {
+                if (!cam)
+                    return;
+                wr32(cam + kCamEntity, entity);
+                std::memcpy(g_ram + cam + kCamMode, &kModeAimFromCar, 2);
+                std::memcpy(g_ram + kPad0 + kPadL2, &look[0], 2);
+                std::memcpy(g_ram + kPad0 + kPadR2, &look[1], 2);
+            }
+            CarKeepSwap(const CarKeepSwap &) = delete;
+            CarKeepSwap &operator=(const CarKeepSwap &) = delete;
+        };
+        // after the vehicle camera's update and the view turn: its state is kept, then the view tilts up by what the mouse asks for past
+        // that camera's limit (let go of the aim: back down within a moment)
+        void carKeepAfter(uint32_t cam, bool aiming)
+        {
+            CarKeep &k = g_keep;
+            int16_t m = 0;
+            std::memcpy(&m, g_ram + cam + kCamMode, 2);
+            if (!vehicleCamMode(m))
+                return;
+            const int64_t now = sa_clock::nowNs();
+            if (!aiming && k.up > 0.0f)
+                k.up = k.up < 0.002f ? 0.0f : k.up * std::exp(-std::clamp(static_cast<float>(now - k.ns) * 1e-6f, 0.0f, 100.0f) / 80.0f);
+            std::memcpy(k.cam, g_ram + cam, kCamStride);
+            k.mode = m;
+            k.ns = now;
+            rd32(cam + kCamEntity, k.veh);
+            float a = 0.0f, b = 0.0f;
+            if (k.up <= 0.0f || !viewAngles(cam, a, b))
+                return;
+            for (uint32_t i = 0; i < 6; ++i)
+                rdf(cam + (i < 3 ? kCamFront + 4 * i : kCamUp + 4 * (i - 3)), k.level[i]);
+            b = std::min(b + k.up, 1.35f);
+            const float f[3] = {-std::cos(a) * std::cos(b), -std::sin(a) * std::cos(b), std::sin(b)};
+            for (uint32_t i = 0; i < 3; ++i)
+                wrf(cam + kCamFront + 4 * i, f[i]);
+            levelUp(cam);
+            k.tilted = cam;
+        }
+
         PS2_GUEST_CC void camHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const uint32_t cam = getRegU32(ctx, 4);
@@ -1132,9 +1372,26 @@ namespace gtasa::controls
                 std::fprintf(stderr, "[lock] cam-pre %08x\n", lockNow());
             const uint8_t active = g_ram ? g_ram[kTheCamera + 0x59u] : 0xFF;
             const bool isActive = active <= 2 && cam == kTheCamera + kCamArray + kCamStride * active;
+            aimEaseUndo(); // [sa] AIMEASE
+            const CarKeepSwap keepSwap(isActive ? cam : 0u); // [sa] CARAIM3
             if (isActive)
                 carryAimGlide(cam);
             bool mine = g_dl.live > 0 && isActive;
+            if (keepSwap.cam) // [sa] CARAIM3: the aim holds the view; it starts from what is on screen
+            {
+                float a = 0.0f, b = 0.0f;
+                if ((!mine || !g_dl.valid || !g_dl.veh || (keepSwap.first && viewOffDegrees(cam, g_dl.outAlpha, g_dl.outBeta) > 20.0f)) && viewAngles(cam, a, b) &&
+                    rdf(cam + kCamAlpha, g_dl.outAlpha) && rdf(cam + kCamBeta, g_dl.outBeta))
+                {
+                    g_dl.alpha = a;
+                    g_dl.beta = std::min(b, kCarPitchTop);
+                    g_dl.bias = g_dl.biasA = 0.0f;
+                    g_dl.valid = true;
+                    g_dl.mode = g_keep.mode;
+                }
+                mine = g_dl.veh = true;
+                g_dl.lastMove = std::chrono::steady_clock::now();
+            }
             // [sa] STEADYCAM: holds the follow camera when neither mouse nor touch does
             bool steady = false, synth = false, freeA = false, freeB = false;
             if (isActive && steadyCameraOn() && !controlsDisabledByGame() && !gtasa::trainer::freecamActive() && !gtasa::tuning::inputActive())
@@ -1176,13 +1433,14 @@ namespace gtasa::controls
                 }
             }
             // [sa] AIMRELEASE: this update is the first of the follow camera after the aim camera
-            bool aimReleased = false;
+            bool aimReleased = false, aimCut = false;
             if (isActive)
             {
                 static int16_t lastMode = 0;
                 int16_t m = 0;
                 std::memcpy(&m, g_ram + cam + kCamMode, 2);
                 aimReleased = m == kModeFollowPed && lastMode == 53;
+                aimCut = (aimReleased || (m == 53 && lastMode == kModeFollowPed)) && g_ram[cam + kCamResetStatics] != 0; // [sa] AIMEASE
                 lastMode = m;
             }
             // [sa] AIMSTART: this update is a new aim camera's first (the reset byte is set before it; the update clears it)
@@ -1193,6 +1451,20 @@ namespace gtasa::controls
                 std::memcpy(&m, g_ram + cam + kCamMode, 2);
                 aimStart = aimCameraMode(m) && g_ram[cam + kCamResetStatics] != 0;
             }
+            // [sa] AIMEASE: the mouse rests and the game has the follow camera (CAMCENTRE) as the aim starts: it starts from the view on
+            // screen, as it does while the mouse holds the camera (the whole view swung to CJ's front in one update)
+            if (aimStart && aimCut && !mine && g_dl.centred > 0 && g_aimEaseOn.load(std::memory_order_relaxed) && viewAngles(cam, g_dl.alpha, g_dl.beta) &&
+                rdf(cam + kCamAlpha, g_dl.outAlpha) && rdf(cam + kCamBeta, g_dl.outBeta))
+            {
+                g_dl.valid = mine = true;
+                g_dl.mode = 53;
+                g_dl.veh = false;
+                g_dl.live = 1;
+                g_dl.bias = g_dl.biasA = 0.0f;
+                g_dl.lastMove = std::chrono::steady_clock::now();
+            }
+            if (g_dl.centred > 0 && isActive)
+                --g_dl.centred;
             float handT = 0.0f; // > 0: the game's view is still turned this part of the way to where the mouse left it
             if (g_ho.on && !mine && camExactOn() && isActive)
             {
@@ -1288,8 +1560,15 @@ namespace gtasa::controls
                     if (!vehiclePitchOn())
                         g_dl.py = 0.0f;
                     const bool aimCam = mode == 53 || mode == kModeAimFromCar || firstPersonAimMode(mode);
-                    const float bLo = g_dl.veh ? -1.4f : (aimCam ? -1.2f : -1.3f), bHi = g_dl.veh ? 0.24f : (aimCam ? 1.2f : 0.43f);
-                    g_dl.beta = std::clamp(g_dl.beta - g_dl.py * k * inv, bLo, bHi);
+                    const float bLo = g_dl.veh ? -1.4f : (aimCam ? -1.2f : -1.3f), bHi = g_dl.veh ? kCarPitchTop : (aimCam ? 1.2f : 0.43f);
+                    if (keepSwap.cam) // [sa] CARAIM3: up past the orbit's limit, the view tilts
+                    {
+                        const float want = g_dl.beta + g_keep.up - g_dl.py * k * inv;
+                        g_keep.up = std::clamp(want - bHi, 0.0f, kAimPitchTop - bHi);
+                        g_dl.beta = std::clamp(want, bLo, bHi);
+                    }
+                    else
+                        g_dl.beta = std::clamp(g_dl.beta - g_dl.py * k * inv, bLo, bHi);
                     g_dl.px = g_dl.py = 0.0f;
                     g_dl.wa = g_dl.veh ? wrapPi(g_dl.alpha + g_dl.biasA) : g_dl.alpha;
                     if (!freeA)
@@ -1460,6 +1739,10 @@ namespace gtasa::controls
             }
             if (steady && !g_checkpointUnwind)
                 steadyView(cam);
+            if (isActive) // [sa] AIMEASE
+                aimEase(cam, aimCut, mine && drive && !g_dl.veh && !g_checkpointUnwind);
+            if (isActive && !g_checkpointUnwind) // [sa] CARAIM3
+                carKeepAfter(cam, keepSwap.cam != 0);
             // [sa] CARAIM: the heading the vehicle camera showed, for the drive-by aim camera that may follow
             if (active <= 2 && cam == kTheCamera + kCamArray + kCamStride * active && !g_checkpointUnwind)
             {
@@ -1810,6 +2093,33 @@ namespace gtasa::controls
                 press(map[i] < 16 && realPadSource(map[i]), kPadMap[i].mask);
         }
 
+        // [sa] PADLAYOUT: controls.pad_layout Modern: gas and brake on the triggers, in a car or on a motorbike (a bicycle
+        // is pedalled with Cross, as in newer GTA games; not while a script
+        // holds the controls: the garage menus choose with Cross). After the remap and the menus, so those keep their buttons.
+        bool modernPad(Context ctx)
+        {
+            const bool motor = ctx == Context::Car || (ctx == Context::Bike && !g_bicycle.load(std::memory_order_relaxed));
+            return motor && settings::value("controls.pad_layout") == 1 && !controlsDisabledByGame() &&
+                   !gtasa::tuning::inputActive() && !gtasa::trainer::freecamActive();
+        }
+        void applyPadLayout(uint16_t &btns, Context ctx)
+        {
+            static padlayout::Layout layout; // the pad poll's thread
+            uint16_t touch = 0;
+            if (const input::VirtualPad vp = input::virtualPad(); vp.on)
+            {
+                if (vp.buttons >> platform::GAMEPAD_SOUTH & 1u)
+                    touch |= PAD_CROSS;
+                if (vp.buttons >> platform::GAMEPAD_WEST & 1u)
+                    touch |= PAD_SQUARE;
+                if (vp.axes[platform::AXIS_LEFT_TRIGGER] > 0.3f)
+                    touch |= PAD_L2;
+                if (vp.axes[platform::AXIS_RIGHT_TRIGGER] > 0.3f)
+                    touch |= PAD_R2;
+            }
+            btns = layout.apply(btns, modernPad(ctx), touch);
+        }
+
         bool mapper(uint16_t &btns, float &lx, float &ly, float &rx, float &ry)
         {
             if (legacyKeymap())
@@ -1821,6 +2131,7 @@ namespace gtasa::controls
             const bool blocked = padlock::inputLocked(ps2control::gameInputBlocked(), gtasa::trainer::locksGame()); // [sa] + the F5 menu's lock (keys, mouse look)
             const Context ctx = readContext();
             g_context.store(static_cast<int>(ctx), std::memory_order_relaxed);
+            applyPadLayout(btns, ctx); // [sa] PADLAYOUT
             readOnFoot(ctx); // [sa] TOUCHICONS
             // physical mouse buttons only count while the mouse is captured (the click that captures is not a shot);
             // in hidden / injected-input runs the injected ones do
@@ -1913,6 +2224,11 @@ namespace gtasa::controls
             radioWheel(ctx != Context::OnFoot && ctx != Context::Menu && !carWeaponWheel, wheelUp, wheelDown, radioNext, radioPrev);
             const bool driveByAim = driveBy(carOrBike && (a[A_AIM] || padAim) && !blocked &&
                                             driveByOptionOn() && driveByWeaponKind() != 0);
+            if (driveByAim)
+            {
+                const input::VirtualPad vp = input::virtualPad(); // [sa] CARAIM3: not a pad's L1
+                g_keep.pointer = (a[A_AIM] || (vp.on && (vp.buttons & (1u << platform::GAMEPAD_LEFT_SHOULDER)) != 0));
+            }
 
             // the touch controls' pad in hidden test runs (synthetic touches: the `touch` command). Those runs ignore the
             // physical pad, which carries it otherwise (platform_sdl3.cpp merges it with the real gamepad).
@@ -2016,6 +2332,24 @@ namespace gtasa::controls
             const bool gameLocked = controlsDisabledByGame() && !gtasa::trainer::freecamActive();
             if (gameLocked)
                 g_ho.on = false; // and no hand-over turning the game's scripted view back to where the mouse left it
+            // [sa] GYRO: the pad's / the phone's gyroscope as mouse counts (gyro_aim.h), taken every poll so none piles up; the
+            // aim held (on foot R1 / the aim key / the touch AIM button, in a vehicle the drive-by aim) lets While aiming turn it
+            float gyroDx = 0.0f, gyroDy = 0.0f;
+            {
+                const int mode = std::clamp(settings::value("controls.gyro_mode"), 0, 2);
+                platform::setGyroWanted(mode != gyro::Off);
+                if (mode != gyro::Off)
+                {
+                    float yaw = 0.0f, pitch = 0.0f;
+                    platform::takeGyro(yaw, pitch);
+                    const bool aiming = ctx == Context::OnFoot ? (aimEff || (btns & PAD_R1) == 0) : driveByAim;
+                    if (gyro::turnsNow(mode, aiming) && !gameLocked && !gtasa::tuning::inputActive())
+                        gyro::toCounts(yaw, pitch, static_cast<float>(std::clamp(settings::value("controls.gyro_sens"), 1, 20)) * 0.2f,
+                                       // the mouse's own invert is applied to all counts further down: taken out here
+                                       (settings::value("controls.gyro_invert_y") != 0) != (settings::value("controls.mouse_invert_y") != 0),
+                                       0.0005f * static_cast<float>(std::clamp(settings::value("controls.mouse_sens"), 1, 20)), gyroDx, gyroDy);
+                }
+            }
             if (ctx != Context::Menu && !blocked && !gameLocked && settings::value("controls.mouse_look") != 0)
             {
                 float dx = 0.0f, dy = 0.0f;
@@ -2031,6 +2365,15 @@ namespace gtasa::controls
                         g_lastTouchNs.store(sa_clock::nowNs(), std::memory_order_relaxed);
                     }
                 }
+                // [sa] GYRO: the turn joins the mouse's counts; the camera stays held for a moment after it, as after a touch drag
+                static int64_t lastGyroNs = 0;
+                if (gyroDx != 0.0f || gyroDy != 0.0f)
+                {
+                    dx += gyroDx;
+                    dy += gyroDy;
+                    lastGyroNs = sa_clock::nowNs();
+                }
+                const bool gyroHeld = lastGyroNs && sa_clock::nowNs() - lastGyroNs < 300000000;
                 if (int n = g_injFrames.load(std::memory_order_relaxed); n > 0)
                 {
                     g_injFrames.store(n - 1, std::memory_order_relaxed);
@@ -2047,7 +2390,19 @@ namespace gtasa::controls
                     dx = dy = 0.0f;
                 }
                 camLog(dx, dy);
-                const bool stickInput = std::fabs(rx) > 0.05f || std::fabs(ry) > 0.05f || lookIJKL[0] || lookIJKL[1] || lookIJKL[2] || lookIJKL[3];
+                bool stickInput = std::fabs(rx) > 0.05f || std::fabs(ry) > 0.05f || lookIJKL[0] || lookIJKL[1] || lookIJKL[2] || lookIJKL[3];
+                // [sa] CARAIM3: the right stick (or its keys) turns an aim that the mouse or touch began as the mouse does
+                static int64_t lastStickNs = 0;
+                const int64_t stickNs = sa_clock::nowNs();
+                if (g_keep.on && stickInput)
+                {
+                    const float counts = 2.0f * std::clamp(static_cast<float>(stickNs - lastStickNs) * 1e-9f, 0.0f, 0.05f) /
+                                         (0.0005f * static_cast<float>(std::clamp(settings::value("controls.mouse_sens"), 1, 20))); // 2 radians a second
+                    dx += axis(rx, lookIJKL[0], lookIJKL[1]) * counts;
+                    dy += axis(ry, lookIJKL[2], lookIJKL[3]) * counts * (settings::value("controls.mouse_invert_y") != 0 ? -1.0f : 1.0f);
+                    stickInput = false;
+                }
+                lastStickNs = stickNs;
                 // [sa] A2: in a vehicle the third-person camera (mode 18) is turned by the mouse directly as well
                 bool vehCam = false, aimFromCar = false;
                 if (!legacyLook && ctx != Context::OnFoot && g_ram && g_ram[kTheCamera + 0x59u] <= 2 && vehicleMouseOn())
@@ -2070,7 +2425,7 @@ namespace gtasa::controls
                     const bool touchHeld = touchLook || (!oldTouch && lastTouchLookNs && sa_clock::nowNs() - lastTouchLookNs < 300000000);
                     // [sa] TOUCHCAM: the touch controls hold the camera between drags as the captured mouse does (no swing
                     // behind the player while walking sideways; touch.cam_follow On / SA_TOUCH_CAM_HOLD=0: the game's swing)
-                    const bool inUse = platform::mouseCaptured() || injActive || touchHeld || touchHoldsCamera();
+                    const bool inUse = platform::mouseCaptured() || injActive || touchHeld || touchHoldsCamera() || gyroHeld || g_keep.on;
                     if (!(inUse && !stickInput && !gtasa::trainer::noclipActive() && !gtasa::trainer::freecamActive() &&
                           directLook(dx, dy, ctx != Context::OnFoot && !aimFromCar)))
                         dropLook();
@@ -2134,8 +2489,13 @@ namespace gtasa::controls
             }
             if (freeAimNow)
                 clearLockOn();
-            rx = axis(rx, lookIJKL[0], lookIJKL[1]);
-            ry = axis(ry, lookIJKL[2], lookIJKL[3]);
+            if (g_keep.on) // [sa] CARAIM3: taken above
+                rx = ry = 0.0f;
+            else
+            {
+                rx = axis(rx, lookIJKL[0], lookIJKL[1]);
+                ry = axis(ry, lookIJKL[2], lookIJKL[3]);
+            }
 
             if (gtasa::tuning::inputActive()) // [sa] tuning garage: the right stick / L2 / R2 turn and zoom the orbit camera, the game gets an idle pad
             {
@@ -2193,6 +2553,7 @@ namespace gtasa::controls
     }
 
     Context context() { return static_cast<Context>(g_context.load(std::memory_order_relaxed)); }
+    bool modernPadNow() { return modernPad(context()); }
     int weaponSlot() { return g_weaponSlot.load(std::memory_order_relaxed); }
     bool vehicleNear() { return g_vehicleNear.load(std::memory_order_relaxed); }
     int mouseLookState() { return g_camState.load(std::memory_order_relaxed); }
@@ -2275,6 +2636,12 @@ namespace gtasa::controls
 
         // [sa] controls.pad_roles (Controller mode) lives on the Controllers page now: sa_coop.cpp
 
+        // [sa] PADLAYOUT
+        Rows{page, "Gamepad"}.choice(
+            "controls.pad_layout", "Gamepad layout",
+            "Modern: the triggers are gas and brake in cars and on motorbikes.",
+            {{"Classic", 0}, {"Modern", 1}}, 0, "SA_PAD_LAYOUT");
+
         // [sa] PADMAP: one row per PS2 button: which button of your pad presses it (Default: the pad as it is)
         {
             const Rows remap{page, "Gamepad"}; // the F2 layout puts the rows on Controls > Gamepad (settings_layout.cpp)
@@ -2332,6 +2699,9 @@ namespace gtasa::controls
         s.legacyDefault = 0;
         settings::add(s);
 
+        mouse.choice("controls.aim_bar_style", "Aimed ped's health", // [sa] AIMSTYLE
+                     "Bar: a health bar over the person you aim at. Arrow: a small arrow, green to red with their health.",
+                     {{"Bar", 0}, {"Arrow", 1}}, 0, "SA_AIM_BAR_STYLE");
         mouse.toggle("controls.mouse_driveby", "Free drive-by aiming",
                      "Aim drive-bys with the mouse or right stick. Off is the PS2 way.",
                      1, "SA_MOUSE_DRIVEBY");
@@ -2344,7 +2714,23 @@ namespace gtasa::controls
         mouse.toggle("controls.mouse_recapture", "Take the mouse back after menus", // [sa] MOUSESTUCK (sa_mousecap.h)
                      "Take the mouse back by itself after a menu or another window.",
                      1, "SA_MOUSE_RECAPTURE");
+        mouse.toggle("controls.camera_centre", "Camera centres behind CJ", // [sa] CAMCENTRE
+                     "On foot the camera swings back behind CJ as he runs, a moment after you stop moving the mouse or touch.",
+                     0, "SA_CAMERA_CENTRE");
         mouse.toggle("controls.mouse_invert_y", "Invert vertical look", "Moving the mouse up looks down.", 0, "SA_MOUSE_INVERT_Y");
+        // [sa] GYRO: aiming with a pad's gyroscope (DualSense, DualShock 4, Switch Pro, Steam Deck) or a phone's own; the same camera path as the mouse
+        {
+            const Rows gyroRows{page, "Gamepad"};
+            gyroRows.choice("controls.gyro_mode", "Gyro aiming",
+                            "Turn the controller to aim. Needs a pad with a gyro, or a phone.",
+                            {{"Off", 0}, {"While aiming", 1}, {"Always", 2}}, 0, "SA_GYRO_MODE");
+            Spec g = gyroRows.spec("controls.gyro_sens", "Gyro sensitivity", "How far the camera turns for a turn of the controller. 5 is one to one.",
+                                   Type::Integer, 5, "SA_GYRO_SENS");
+            g.min = 1;
+            g.max = 20;
+            settings::add(g);
+            gyroRows.toggle("controls.gyro_invert_y", "Invert gyro vertical", "Tilting the controller up looks down.", 0, "SA_GYRO_INVERT_Y");
+        }
         Rows{page, "Camera"}.toggle("controls.steady_camera", "Steady camera", // [sa] STEADYCAM
                                     "For motion sickness: the camera turns only when you turn it. Cutscenes are unchanged.",
                                     0, "SA_STEADY_CAMERA");
@@ -2519,9 +2905,15 @@ namespace gtasa::controls
         // camera's heading now (atan2 of its Front, radians x1000), then ret=<0|1> returned=<n> retheading=<x1000> mode=<n | none>.
         // caraim ret [0|1]: the way back (SA_CARAIM_RETURN, CARAIM2): the vehicle camera after the aim starts at the aim's
         // heading; returned = how often so far, retheading = the last one; mode = the active camera's mode.
+        // caraim keep [0|1]: the aim stays on the vehicle's camera (SA_CARAIM_KEEP, CARAIM3); kept = how many aims did.
         ps2control::addCommand("caraim", [](const std::string &args, ps2control::Reply reply) {
-            const size_t ret = args.find("ret");
-            if (ret != std::string::npos)
+            const size_t ret = args.find("ret"), keep = args.find("keep");
+            if (keep != std::string::npos)
+            {
+                if (hasArgs(args.substr(keep + 4)))
+                    g_carKeepOn.store(std::atoi(args.c_str() + keep + 4) != 0);
+            }
+            else if (ret != std::string::npos)
             {
                 if (hasArgs(args.substr(ret + 3)))
                     g_carAimReturn.store(std::atoi(args.c_str() + ret + 3) != 0);
@@ -2542,16 +2934,24 @@ namespace gtasa::controls
             reply(std::string("ok ") + (g_carAimCarry.load() ? "1" : "0") + " carried=" + std::to_string(g_carAimCarried.load()) +
                   " heading=" + std::to_string(g_carAimLast.load()) + " now=" + now + " ret=" + (g_carAimReturn.load() ? "1" : "0") +
                   " returned=" + std::to_string(g_carAimReturned.load()) + " retheading=" + std::to_string(g_carAimRetLast.load()) +
-                  " mode=" + mode);
+                  " mode=" + mode + " keep=" + (g_carKeepOn.load() ? "1" : "0") + " kept=" + std::to_string(g_carKept.load()));
         });
         // aimstart [0|1] -> ok <0|1> turned=<n> last=<degrees>: a new aim camera's first update turned whole onto the mouse's view
         // (SA_AIM_START_HOLD, AIMSTART); turned = how many of them were more than ~37 degrees off, last = the last one's angle
-        ps2control::addCommand("aimstart", [](const std::string &args, ps2control::Reply reply) {
-            if (hasArgs(args))
-                g_aimStartHold.store(std::atoi(args.c_str()) != 0);
-            reply(std::string("ok ") + (g_aimStartHold.load() ? "1" : "0") + " turned=" + std::to_string(g_aimStartTurned.load()) +
-                  " last=" + std::to_string(g_aimStartLast.load()));
-        });
+        // aimease [0|1] -> ok <0|1> eased=<n> last_mm=<n>: the camera's place over the cut into / out of the aim (SA_AIM_EASE, AIMEASE)
+        static const struct AimSwitch
+        {
+            const char *name, *count, *last;
+            std::atomic<bool> &on;
+            std::atomic<int> &n, &of;
+        } kAimSwitches[] = {{"aimstart", " turned=", " last=", g_aimStartHold, g_aimStartTurned, g_aimStartLast},
+                            {"aimease", " eased=", " last_mm=", g_aimEaseOn, g_aimEaseCount, g_aimEaseLast}};
+        for (const AimSwitch &w : kAimSwitches)
+            ps2control::addCommand(w.name, [&w](const std::string &args, ps2control::Reply reply) {
+                if (hasArgs(args))
+                    w.on.store(std::atoi(args.c_str()) != 0);
+                reply((w.on.load() ? "ok 1" : "ok 0") + (w.count + std::to_string(w.n.load())) + w.last + std::to_string(w.of.load()));
+            });
         // camexact [0|1] -> ok <0|1>:the mouse view turned onto the wanted angles after each camera update (SA_CAM_EXACT)
         ps2control::addCommand("camexact", [](const std::string &args, ps2control::Reply reply) {
             if (hasArgs(args))

@@ -65,6 +65,7 @@ namespace gtasa::mods
         // [sa] A short hex fingerprint of the mod file that replaces this loose disc file (normalized path), "" when the disc's
         // own file is used. Saves of the PS2 game hold script state (instruction pointers) that only fits the disc's main.scm.
         std::string looseFingerprint(const std::string &normalizedPath) const;
+        std::string looseMod(const std::string &normalizedPath) const; // [sa] the mod that serves that loose file ("": the disc's)
         // [sa] Where this disc file is now: a mod's slot (findFile) or the disc's own place. false = no such file. The hot reload
         // (sa_hotreload.cpp) writes it into the game's table of known files.
         bool locate(const std::string &normalizedPath, uint32_t &lsn, uint32_t &sizeBytes) const;
@@ -225,6 +226,7 @@ namespace gtasa::mods
             // and what the scan made of every new model (published by adopt)
             std::unordered_map<std::string, std::shared_ptr<const std::vector<uint8_t>>> standIn;
             std::vector<newids::NewModel> newModels;
+            std::map<std::string, uint32_t> animPacks; // [sa] animation files the disc does not have: name -> animations
             std::vector<std::string> newNotes;
             std::map<std::string, mapmods::Remapper::ModPlaced> placed; // [sa] Mod places page
             std::unordered_map<uint32_t, std::array<float, 10>> colBounds; // [sa] the mods' collision entries' bounds, by the model's name key (sa_mapcol.cpp)
@@ -288,6 +290,8 @@ namespace gtasa::mods
         void serveEntryBytes(int img, const std::vector<uint8_t> *data, uint64_t at, size_t count, uint8_t *dst) const;
 
         void addLanguageTables(Snapshot &snap) const; // [sa] the languages folder's tables the disc lacks
+        // [sa] effects of mods (sa_fxmod.h): the .fxs files (mod, path) into MODELS/EFFECTS.FXP, their new pictures into MODELS/EFFECTS.TXD
+        void addEffects(Snapshot &snap, const std::vector<std::pair<std::string, std::filesystem::path>> &fx) const;
         const IsoImage &m_iso;
         std::filesystem::path m_root, m_langDir;
         std::atomic<bool> m_active{false};

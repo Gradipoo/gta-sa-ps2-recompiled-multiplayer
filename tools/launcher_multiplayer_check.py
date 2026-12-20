@@ -46,11 +46,13 @@ class Run:
         for k in [k for k in self.env if (k.startswith("SA_NET_") and k != "SA_NET_MEET") or k == "SA_MODS"]:
             del self.env[k]
         self.told = os.path.join(self.work, "game_env.txt")
+        self.asked = os.path.join(self.work, "asked.txt")
         with open(os.path.join(self.home, "launcher.ini"), "w") as f:
             f.write("played_without_fix = 99\n")  # the stand-in has no build number: Play would first offer a new build
         game = os.path.join(self.home, "sa")
         with open(game, "w") as f:
-            f.write('#!/bin/sh\nenv > "%s.part" && mv "%s.part" "%s"\n' % (self.told, self.told, self.told))
+            f.write('#!/bin/sh\nif [ "$1" = --ask-firewall ]; then echo asked >> "%s"; sleep ${TEST_ANSWER:-0}; exit 0; fi\n' % self.asked)
+            f.write('env > "%s.part" && mv "%s.part" "%s"\n' % (self.told, self.told, self.told))
         os.chmod(game, 0o755)
 
     def run(self, screen, script="", wait=1.0, size="1100x1000", args=(), **env):
@@ -158,6 +160,27 @@ def check_starts(work):
     r.click("sheet:multiplayer", ["Host a game", "Start and host"])
     check(r.game_env() == {"SA_NET_HOST": "7777", "SA_NET_PLAYERS": "2", "SA_NET_WAIT": "1", "SA_NET_FREEROAM": "1"}, "a code switched off in the game stays off")
     check(r.ini("sa.ini").get("net.code") == "off" and r.ini("sa.ini").get("audio.volume") == "70", "and the player's other settings are untouched")
+
+    # Windows' firewall question (a made-up answer of the rules here): the game's program opens the port alone first, then the game starts. Once
+    def questions():
+        return len(open(r.asked).readlines()) if os.path.isfile(r.asked) else 0
+
+    r = Run(work, "firewall")
+    for state, name in ((1, "open"), (3, "blocked"), (4, "blocked in one network")):
+        r.click("sheet:multiplayer-host", ["Start and host"], SA_LAUNCHER_TEST_FIREWALL=str(state))
+        check(questions() == 0 and (r.game_env() or {}).get("SA_NET_HOST") == "7777", f"the firewall is {name}: the game starts at once")
+    ask = {"SA_LAUNCHER_TEST_FIREWALL": "2"}
+    r.click("sheet:multiplayer-host", ["Start and host"], SA_ASK_FIREWALL="0", **ask)
+    check(questions() == 0 and (r.game_env() or {}).get("SA_NET_HOST") == "7777", "SA_ASK_FIREWALL=0: no question, the game starts")
+    r = Run(work, "firewall-wait")
+    r.click("sheet:multiplayer-host", ["Start and host"], TEST_ANSWER="30", **ask)
+    check(questions() == 1 and not os.path.isfile(r.told), "Windows has not asked yet: its question comes first, the game waits for the answer")
+    check(r.ini("launcher.ini").get("asked_firewall"), "and the flag is saved")
+    r = Run(work, "firewall-answered")
+    r.click("sheet:multiplayer-host", ["Start and host"], **ask)
+    check(questions() == 1 and (r.game_env() or {}).get("SA_NET_HOST") == "7777", "answered: the game starts by itself")
+    r.click("sheet:multiplayer-host", ["Start and host"], **ask)
+    check(questions() == 1 and (r.game_env() or {}).get("SA_NET_HOST") == "7777", "the second time there is no question")
 
 
 def check_joins(work):

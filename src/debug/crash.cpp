@@ -103,6 +103,7 @@ namespace gtasa
                              haveLine ? line.LineNumber : 0ul);
             }
             std::fflush(stderr);
+            gtasa::diag::finishCrashOutput(); // [sa] stderr is a pipe to the run log
         }
 
         // First-chance faults (seen before any handler or a later __fastfail): log the first few.

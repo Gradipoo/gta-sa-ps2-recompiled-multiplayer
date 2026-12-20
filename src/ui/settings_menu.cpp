@@ -418,7 +418,8 @@ namespace ui
             };
             for (size_t i = 0; i < subs.size(); ++i)
             {
-                const bool single = i == 0 && subs[0].specs.size() == 1; // [sa] one row on top (Graphics > Look) needs no fold around it
+                // [sa] one row on top (Graphics > Look), or one that is named like its sub-category (Draw distance), needs no fold around it
+                const bool single = subs[i].specs.size() == 1 && (i == 0 || settings::layout::labelOf(*subs[i].specs[0]) == subs[i].name);
                 if (folds && !single)
                 {
                     if (!addFold(subs[i].name, static_cast<int>(subs[i].specs.size()), i == 0 || (i == 1 && subs[0].specs.size() == 1) || (touchEdit && subs[i].name.rfind("Touch", 0) == 0 && subs[i].name != "Touch camera")))

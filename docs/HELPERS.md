@@ -108,7 +108,7 @@ search for it: `python3 tools/find_helper.py <words>`; before using a game addre
 - `tools/slots.py`: `count`, `acquire`, `status`
 - `tools/toolchain.py`: `read_build_pointer`, `show`, `exe`, `ghidra_home`, `game_exe`, `tool`, `set_json_progress`, `stage`, `fail`, `remember_error`, `ini_value`, `find_iso`, `source_version`, `game_input_files`, ...
 
-Feature headers in `src/` export their module's API too (293 headers); search them with find_helper.py.
+Feature headers in `src/` export their module's API too (296 headers); search them with find_helper.py.
 
 ## Copied helpers (defined in >= 4 files): use the home, do not add a copy
 

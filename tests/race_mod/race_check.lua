@@ -855,7 +855,7 @@ do -- part of the game: there while connected, gone afterwards
   a.device = "pad"
   c.device = "touch"
   run(5)
-  check(told(b, "Press [R] for races") and told(a, "Press [SELECT + UP] for races") and told(c, "Races: Settings > Multiplayer"), "it says once how to open it, for the keyboard, the controller and a finger")
+  check(told(b, "Press [R] for races") and told(a, "Press [SELECT + UP] for races") and told(c, "Races: tap the two people at the top"), "it says once how to open it, for the keyboard, the controller and a finger")
   a.device, c.device = nil, nil
   pick(a, "Ready-made tracks", "San Fierro", "Down Mount")
   run(0.5)

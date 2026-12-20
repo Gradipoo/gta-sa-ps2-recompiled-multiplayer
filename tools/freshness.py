@@ -59,7 +59,10 @@ def tree_hash(root, paths):
 
 
 def head_commit(root=None):
-    r = subprocess.run(["git", "-C", root or ROOT, "rev-parse", "HEAD"], capture_output=True, text=True)
+    try:
+        r = subprocess.run(["git", "-C", root or ROOT, "rev-parse", "HEAD"], capture_output=True, text=True)
+    except OSError:  # no git: the Windows download needs none
+        return ""
     return r.stdout.strip() if r.returncode == 0 else ""
 
 

@@ -8,7 +8,7 @@ You are the author of what you send. Read every line, try it, and answer questio
 
 ## Start
 
-1. Pick **one** task from the [task list](TASKS.md). Look at the open pull requests first, in case somebody has it already. You need no
+1. Pick **one** task from [What we need people for](TASKS.md): the table says where an agent helps. Look at the open pull requests first, in case somebody has it already. You need no
    permission for a task on the list. For anything else, ask first under
    [Ideas](https://github.com/batinium/gta-sa-ps2-recompiled/discussions/categories/ideas).
 2. Fork the repository, clone your fork and make a branch.
@@ -33,16 +33,24 @@ Before you change anything, tell me your plan in a few lines. At the end, list t
 what you could not check, and how I can try it myself.
 ```
 
+For a problem nobody has solved yet (10 to 15 on the list), ask for the cause before any code. Add this to the prompt:
+
+```text
+Do not write a fix yet. List the possible causes, and for each one a measurement or a test that would rule it out.
+Run them one at a time and show me the numbers. Keep what you know apart from what you guess. If my computer cannot
+show the problem, stop and tell me.
+```
+
 ## Without a disc
 
-Many tasks need no disc and no game build, only Python 3, git and sometimes a C++ compiler.
+These checks need no disc and no game build, only Python 3, git and sometimes a C++ compiler.
 
 | What you changed | Run |
 |---|---|
 | Anything | `sh tools/hooks/pre-merge-gates.sh` |
 | Documentation | `python3 tools/check_docs.py` |
 | Texts and translations | `python3 tools/i18n.py check-all` |
-| Python tools | `python3 -m unittest discover -s tests/tools -q` |
+| Python tools | `python3 -m unittest discover -s tests/tools -p test_<name>.py` |
 | C++ with a check of its own | its `tools/<name>_check.py`, for example `python3 tools/lua_hud_check.py` |
 
 Some checks need a built launcher or a game; the text at the top of each `tools/*_check.py` says so. More about testing, also on

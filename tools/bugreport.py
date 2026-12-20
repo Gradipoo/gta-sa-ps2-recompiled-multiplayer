@@ -61,8 +61,10 @@ _PHONE_RULES = [
     (re.compile(r"/sdcard/[^\s:;,)]+"), "/sdcard/<file>"),
     (re.compile(r"/data/(?:user|data)/\d*/?[^\s/]+"), "<app>"),
     (re.compile(r"/data/app/[^\s:;,)]+"), "<apk>"),
-    (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "<email>"),
 ]
+# takes every word once and then looks for the "@...": a search for the whole address starts again at every letter (36 seconds for a
+# line of 200000 letters)
+_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+(@[A-Za-z0-9.-]+\.[A-Za-z]{2,})?")
 
 
 # token=..., "password": "...", passwd=...: the whole field (src/debug/scrub.cpp matchSecretField is the same rule)
@@ -85,6 +87,8 @@ def scrub_text(text, home=None, user=None, iso_paths=()):
         text = re.sub(r"(?<![A-Za-z0-9])" + re.escape(user) + r"(?![A-Za-z0-9])", "<user>", text)
     for rx, repl in _PHONE_RULES:
         text = rx.sub(repl, text)
+    if "@" in text:
+        text = _EMAIL.sub(lambda m: "<email>" if m.group(1) else m.group(), text)
     return _SECRET_FIELD.sub("<secret removed>", text)  # defence in depth: nothing logs a token or a password, but if one did, it is gone here
 
 

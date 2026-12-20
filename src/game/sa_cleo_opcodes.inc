@@ -8,6 +8,8 @@
 //              c ped handle   v vehicle handle   j object handle   m model id   p player number
 //     outputs: I int   F float   N int or float   C ped handle   V vehicle handle   J object handle   S string variable
 //     w        a variable that is read and written (x += y ...)
+//     g        a global number variable the game keeps the address of (on-screen timers and counters): a local one is refused
+//     r        128 raw bytes without a type byte (05B6)
 //     *        a list of values that ends with a 00 byte (CLEO calls, formatted text)
 //   class:
 //     Game   the game's own script engine runs it (CRunningScript::ProcessOneCommand on a copy of the script)
@@ -16,7 +18,8 @@
 // Opcode ids 0x0000-0x0A49 are the console game's own; 0x0A8C and up are CLEO's.
 // Game commands that are not listed here run too: their operand lists are read from the game's code at start-up
 // (sa_cleo_arity.cpp, same as tools/cleo_arity.py); this table adds names, the int / float / handle detail where the
-// code does not show it, and the refusals. A command whose handler reads its operands itself ("special") must be listed.
+// code does not show it, and the refusals. A command whose handler moves the instruction pointer itself ("special") must be
+// listed; all of them are (tools/cleo_arity.py prints them).
 
 // ---- flow, variables, maths (the game's own handlers) ----
 CLEO_OP(0x0000, "NOP", "", Game)
@@ -269,6 +272,36 @@ CLEO_OP(0x0373, "SET_CAMERA_BEHIND_PLAYER", "", Game)
 CLEO_OP(0x01EB, "SET_CAR_DENSITY_MULTIPLIER", "f", Game)
 CLEO_OP(0x03DE, "SET_PED_DENSITY_MULTIPLIER", "f", Game)
 
+// ---- markers, coronas, on-screen timers (operand lists: the handlers in SLUS_209.46, each read 2026-12-19; names: the public lists) ----
+CLEO_OP(0x03BC, "ADD_SPHERE", "ffffI", Game)                // a red marker that stays; 16 in all (checked), taken away when the script is stopped
+CLEO_OP(0x03BD, "REMOVE_SPHERE", "i", Game)
+CLEO_OP(0x03A1, "DRAW_SPHERE", "ffff", Game)                // these three: for one frame
+CLEO_OP(0x024F, "DRAW_CORONA", "ffffiiiii", Game)
+CLEO_OP(0x04D5, "DRAW_WEAPONSHOP_CORONA", "ffffiiiii", Game)
+CLEO_OP(0x014E, "DISPLAY_ONSCREEN_TIMER", "gi", Game)
+CLEO_OP(0x014F, "CLEAR_ONSCREEN_TIMER", "g", Game)
+CLEO_OP(0x0151, "CLEAR_ONSCREEN_COUNTER", "g", Game)
+CLEO_OP(0x03C3, "DISPLAY_ONSCREEN_TIMER_WITH_STRING", "gis", Game)
+CLEO_OP(0x03C4, "DISPLAY_ONSCREEN_COUNTER_WITH_STRING", "gis", Game)
+CLEO_OP(0x04F7, "DISPLAY_NTH_ONSCREEN_COUNTER_WITH_STRING", "giis", Game) // line 1-4 (checked: the game does not)
+CLEO_OP(0x059C, "SET_ONSCREEN_COUNTER_FLASH_WHEN_FIRST_DISPLAYED", "gi", Game)
+CLEO_OP(0x0890, "SET_TIMER_BEEP_COUNTDOWN_TIME", "gi", Game)
+// the angle is brought into a circle by adding or taking a turn at a time: a wild number would hang the game (checked)
+CLEO_OP(0x04D0, "SET_HELI_ORIENTATION", "vf", Game)
+CLEO_OP(0x0656, "LIMIT_ANGLE", "fF", Game)
+// the makers' debug commands: the game reads the operands and does nothing
+CLEO_OP(0x05B6, "SAVE_STRING_TO_DEBUG_FILE", "r", Game)
+CLEO_OP(0x065D, "VIEW_INTEGER_VARIABLE", "gs", Game)
+CLEO_OP(0x065E, "VIEW_FLOAT_VARIABLE", "gs", Game)
+CLEO_OP(0x065F, "WATCH_INTEGER_VARIABLE", "gs", Game)
+CLEO_OP(0x0660, "WATCH_FLOAT_VARIABLE", "gs", Game)
+CLEO_OP(0x0868, "CLEAR_THIS_VIEW_INTEGER_VARIABLE", "g", Game)
+CLEO_OP(0x0869, "CLEAR_THIS_VIEW_FLOAT_VARIABLE", "g", Game)
+CLEO_OP(0x086B, "CLEAR_THIS_INTEGER_WATCHPOINT", "g", Game)
+CLEO_OP(0x086C, "CLEAR_THIS_FLOAT_WATCHPOINT", "g", Game)
+CLEO_OP(0x0180, "DECLARE_MISSION_FLAG", "g", Deny)          // would move the game's own mission flag
+CLEO_OP(0x0913, "START_NEW_STREAMED_SCRIPT", "i*", Deny)    // starts a game thread
+
 // ---- used by the CLEO pack's call-a-gang / backup scripts ----
 CLEO_OP(0x0729, "TASK_USE_MOBILE_PHONE", "ci", Game)
 CLEO_OP(0x02C1, "GET_CLOSEST_CAR_NODE", "fffFFF", Game)
@@ -317,16 +350,16 @@ CLEO_OP(0x0A9B, "CLOSE_FILE", "n", Host)
 CLEO_OP(0x0A9C, "GET_FILE_SIZE", "nI", Host)
 CLEO_OP(0x0A9D, "READ_FROM_FILE", "nnI", Host)
 CLEO_OP(0x0A9E, "WRITE_TO_FILE", "nnn", Host)
-CLEO_OP(0x0A9F, "GET_THIS_SCRIPT_STRUCT", "I", Deny)          // PC memory pointer
+CLEO_OP(0x0A9F, "GET_THIS_SCRIPT_STRUCT", "I", Deny) // the pointer commands: sa_cleo_ptr.inc (numbers that stand for the script's own memory)
 CLEO_OP(0x0AA0, "GOSUB_IF_FALSE", "l", Host)
 CLEO_OP(0x0AA1, "RETURN_IF_FALSE", "", Host)
 CLEO_OP(0x0AA2, "LOAD_DYNAMIC_LIBRARY", "sI", Deny)           // PC libraries (.dll)
 CLEO_OP(0x0AA3, "FREE_DYNAMIC_LIBRARY", "n", Deny)
 CLEO_OP(0x0AA4, "GET_DYNAMIC_LIBRARY_PROCEDURE", "snI", Deny)
-CLEO_OP(0x0AA5, "CALL_FUNCTION", "nnn*", Deny)                // native PC code
+CLEO_OP(0x0AA5, "CALL_FUNCTION", "nnn*", Deny) // the same; PC code by its address is refused
 CLEO_OP(0x0AA6, "CALL_METHOD", "nnnn*", Deny)
 CLEO_OP(0x0AA7, "CALL_FUNCTION_RETURN", "nnn*", Deny)
-CLEO_OP(0x0AA8, "CALL_METHOD_RETURN", "nnnn*", Deny)
+CLEO_OP(0x0AA8, "CALL_METHOD_RETURN", "nnnn*", Deny) // as 0AA5
 CLEO_OP(0x0AA9, "IS_GAME_VERSION_ORIGINAL", "", Host)
 // the game's own command, answered here: true for a PC script (compilers write it for `while true` / `return_true`); SA_CLEO_PC_VERSION
 CLEO_OP(0x0485, "IS_PC_VERSION", "", Host)
@@ -351,7 +384,7 @@ CLEO_OP(0x0AB2, "CLEO_RETURN", "*", Host)
 CLEO_OP(0x0AB3, "SET_CLEO_SHARED_VAR", "nn", Host)
 CLEO_OP(0x0AB4, "GET_CLEO_SHARED_VAR", "nN", Host)
 CLEO_OP(0x0AB5, "STORE_CLOSEST_ENTITIES", "cVC", Deny)        // not implemented yet
-CLEO_OP(0x0AB6, "GET_TARGET_BLIP_COORDS", "FFF", Deny)
+CLEO_OP(0x0AB6, "GET_TARGET_BLIP_COORDS", "FFF", Host)       // condition: there is a marker
 CLEO_OP(0x0AB7, "GET_CAR_NUMBER_OF_GEARS", "vI", Deny)
 CLEO_OP(0x0AB8, "GET_CAR_CURRENT_GEAR", "vI", Deny)
 CLEO_OP(0x0ABA, "TERMINATE_ALL_CUSTOM_SCRIPTS_WITH_THIS_NAME", "s", Host)
@@ -369,11 +402,11 @@ CLEO_OP(0x0AD0, "PRINT_FORMATTED", "sn*", Host)
 CLEO_OP(0x0AD1, "PRINT_FORMATTED_NOW", "sn*", Host)
 CLEO_OP(0x0AD2, "GET_CHAR_PLAYER_IS_TARGETING", "pC", Deny)
 CLEO_OP(0x0AD3, "STRING_FORMAT", "Ss*", Host)
-CLEO_OP(0x0AD4, "SCAN_STRING", "ssI*", Deny)
+CLEO_OP(0x0AD4, "SCAN_STRING", "ssI*", Host)                // text, format, how many were read, the variables (sa_cleo_plus.cpp)
 CLEO_OP(0x0ADB, "GET_NAME_OF_VEHICLE_MODEL", "mS", Deny)
 CLEO_OP(0x0ADC, "TEST_CHEAT", "s", Host)
 CLEO_OP(0x0ADD, "SPAWN_VEHICLE_BY_CHEATING", "m", Deny)
-CLEO_OP(0x0ADE, "GET_TEXT_LABEL_STRING", "sS", Deny)
+CLEO_OP(0x0ADE, "GET_TEXT_LABEL_STRING", "sS", Host)        // key -> text, cut to the variable
 CLEO_OP(0x0ADF, "ADD_TEXT_LABEL", "ss", Host)
 CLEO_OP(0x0AE0, "REMOVE_TEXT_LABEL", "s", Host)
 CLEO_OP(0x0AE1, "GET_RANDOM_CHAR_IN_SPHERE_NO_SAVE_RECURSIVE", "ffffnnC", Deny) // 0AE1-0AE3: the shim walks the console pools

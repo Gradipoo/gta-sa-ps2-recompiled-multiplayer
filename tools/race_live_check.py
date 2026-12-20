@@ -115,7 +115,7 @@ def alone(p):
         fh.write("laps = 5\n")
     connect_alone(p)
     check(p.lua("return settings.get('laps'), settings.get('menu')") == "5 R", "the options: settings.ini in the races folder")
-    check(p.lua("return game.api") == "0.8", "API 0.8")
+    check(p.lua("return game.api") == "0.9", "API 0.9")
     print("   map.road:", p.lua("local x, y, z = player.position() return x, y, z, map.road(x, y, z)"))
     check(p.lua("return map.marker()") in ("nil", ""), "no marker yet")
     x, y = [float(v) for v in p.lua("return player.position()").split()[:2]]

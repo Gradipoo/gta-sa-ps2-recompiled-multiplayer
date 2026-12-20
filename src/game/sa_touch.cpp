@@ -10,6 +10,7 @@
 #include "ui/saves_page.h"
 #include "game/sa_controls.h"
 #include "game/sa_modmgr.h"
+#include "game/sa_net.h"
 #include "game/sa_trainer.h"
 #include "ui/prompts_menus.h"
 #include "platform/platform.h"
@@ -396,6 +397,7 @@ namespace gtasa::touchui
         // the trainer, Mod Bay or CLEO list: their rows take the fingers (no stick / camera drag under them), the menu buttons show
         g.trainer = trainer::panelOpen() || modmgr::isOpen() || diag::pageOpen() || keymap::view::pageIsOpen() || ui::achpage::pageShown() || ui::mppage::multiplayerShown() || ui::savespage::savesShown(); // [exit] the report page too: its X is a tap
         g.trainerMenu = ui::prompts::trainerMenuOn(); // [sa] off: no trainer button in the top row
+        g.multiplayer = net::withOthers(); // [sa] the button to the Multiplayer page
         g.inputBlocked = ps2control::gameInputBlocked() || debugcap::popupOpen(); // [sa] the Debug capture window takes the fingers
         g.pictureAspect = present::displayAspect(true);
         // the mouse look's radians per count (sa_controls: 0.0005 x Mouse sensitivity): the drag turns by its own setting

@@ -9,12 +9,14 @@ namespace gtasa::cleo
 {
     struct CommandInfo
     {
-        // one letter per operand, in order: n value, c ped, v vehicle, j object, m model, s text, N output, w variable read and written
+        // one letter per operand, in order: n value, c ped, v vehicle, j object, m model, s text, g global variable whose place is kept,
+        // N output, w variable read and written
         std::string kinds;
         bool cond = false;    // sets the condition flag
-        bool special = false; // reads the instruction pointer itself (lists of values, jumps): not checked by the table
+        bool special = false; // moves the instruction pointer itself (lists of values, jumps): not checked by the table
         bool error = false;   // the analysis did not finish
         bool nullSafe = false; // takes handles and copes with a handle that is no longer valid (the pool lookup's null is checked)
+        uint32_t minusOk = 0;  // bit k: the handler never looks up operand k when it is -1 (a sequence's own ped, "no car")
         bool handled = false;
     };
     // Every command 0x0000-0x0A49 the game handles. `ram`: the guest memory (PS2_RAM_SIZE) with the program loaded. Empty when the

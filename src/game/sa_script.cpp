@@ -129,6 +129,9 @@ namespace gtasa::script
             {0x097A, "REPORT_MISSION_AUDIO_EVENT_AT_POSITION", "fffi"},
             {0x0519, "FREEZE_CAR_POSITION", "vi"},
             {0x0A30, "FIX_CAR", "v"},
+            // [sa] Lua 0.9 (read in their handlers: one bit of the vehicle each, +0x430 bit 4, not while +0x435 bit 1 says broken; +0x435 bit 7)
+            {0x0918, "SET_CAR_ENGINE_ON", "vi"},
+            {0x0397, "SWITCH_CAR_SIREN", "vi"},
             {0x0362, "WARP_CHAR_FROM_CAR_TO_COORD", "cfff"},
             // [sa] Lua 0.7: the player's own car waits while they race in another (tools/race_live_check.py own)
             {0x00D9, "STORE_CAR_CHAR_IS_IN", "co"}, // and keeps it: the game does not take it away until MARK_CAR_AS_NO_LONGER_NEEDED

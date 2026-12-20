@@ -216,7 +216,7 @@ namespace ps2fastverify
 #else
 #define FAST_ENTRY()                                                                       \
     [[maybe_unused]] uint32_t limitRead = g_ps2FastReadLimit, limitWrite = g_ps2FastWriteLimit; \
-    [[maybe_unused]] uint8_t *scratch = g_ps2ScratchpadHost
+    [[maybe_unused]] uint8_t *scratch = ps2GetScratchpadHostPtr() // this thread's (ps2_side_scratchpad.h)
 #define FAST_LIMITS() (limitRead = g_ps2FastReadLimit, limitWrite = g_ps2FastWriteLimit)
 #define FAST_READ_(T, addr) fastRead<T>(rdram, ctx, runtime, uint32_t(addr), ps2AccessPc, limitRead, scratch)
 #define FAST_WRITE_(T, addr, val) fastWrite<T>(rdram, ctx, runtime, uint32_t(addr), val, ps2AccessPc, limitWrite, scratch)

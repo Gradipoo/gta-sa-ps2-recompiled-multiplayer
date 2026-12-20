@@ -9,11 +9,13 @@ call start-windows.bat
 exit /b
 :step
 set "PY="
-python -c "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)" >nul 2>nul && set "PY=python"
+rem the Python this download carries (python\, relative: no quotes whatever the folder is called), else an installed one
+if exist python\python.exe python\python.exe -c "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)" >nul 2>nul && set "PY=python\python.exe"
+if not defined PY python -c "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)" >nul 2>nul && set "PY=python"
 if not defined PY py -3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)" >nul 2>nul && set "PY=py -3"
 if not defined PY goto nopython
-%PY% -I tools\recomplauncher.py %*
+%PY% -I -X utf8 tools\recomplauncher.py %*
 exit /b %errorlevel%
 :nopython
-echo Python 3.8 or newer is needed: install it from https://www.python.org/downloads/ with "Add python.exe to PATH" ticked, then press Set Up again.
+echo Part of the game's download is missing: its python folder is not there or does not start. An antivirus program may have removed it. Install the game again, then press Set Up.
 exit /b 1

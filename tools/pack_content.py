@@ -54,10 +54,11 @@ MIN_REVISION = 0
 
 # The fixes in the converted code (above), each with its sentence in launcher/model/fixes.h. History:
 #   1  the casino doors (Four Dragons): tools/relocate_tables.py LOADEDVEH_CODE_PCS
-REVISION = 1
+#   2  the hand models of the gang signs are held while peds use them: tools/relocate_tables.py scan() (a call's delay slot)
+REVISION = 2
 
 # The fix a phone's pack has to have, or the player is asked to make it again (above). 0: none.
-# (Fix 1: the app guards an old pack itself, src/game/sa_newids.cpp SA_PEDLIST_GUARD.)
+# (The app guards an old pack itself, src/game/sa_newids.cpp. Fix 1: SA_PEDLIST_GUARD, fix 2: SA_HANDMODEL_GUARD.)
 PACK_REVISION = 0
 
 DEFAULT_MARCH = "armv8-a"  # the -march of every Android native library and pack: ARMv8.0, with -moutline-atomics (LSE where there)

@@ -208,7 +208,7 @@ accepts NVIDIA's licence; Vulkan comes with it). `tools/recomplauncher.py` (`gra
 `display.renderer` / `display.upscaler` only when the part is new in the game, so Set Up after an update keeps what was chosen in the
 game since; a part the game has stays in it. The SDK goes to `<data>/h/deps-nvidia/streamline` (`SA_STREAMLINE_DIR`), outside the
 source an update replaces, with the same size and SHA-256 check as above; a failed download stops the setup with the reason. Adding
-one later: tick it and press Set Up again. Tests: `tools/tests/recomplauncher_test.py`.
+one later: tick it and press Set Up again. Tests: `tests/tools/test_recomplauncher.py`.
 
 ### Graphics (macOS): upscaler, MetalFX frame generation
 
@@ -482,13 +482,14 @@ profile is saved). No Play button here: that is Home. A bar with **Install all**
 one row with the search and a filter button. The filter button opens a panel (show all / CLEO scripts / conflicts, the category,
 the contents) and shows how many filters are on; closed, the filters in use are one line with Clear.
 
-**A mod's state is a mark, never a word:** green tick (works), amber exclamation mark (works in part, or waits for the player),
-red cross (does not work), grey question mark (not known yet); a mod that is off shows none. A phone's row has its tile, the
+**A mod's state is a mark:** green tick (works), grey "i" (works in part: its page says what is missing), red cross (does not
+work), grey question mark (not known yet), amber triangle (waits for the player: the only mark that asks for something), amber
+question mark (an untested add-on of a pack); another mod that is off shows none. The catalogue has the word beside the mark. A phone's row has its tile, the
 title, one second line (the mark, then who wins between conflicting mods, or the category and author), a chevron, and the switch
 at the right end (60 x 48 dp, a hairline apart). A tap on the row opens the mod's page: its switch, the description, one line
 about what is wrong (only if something is), who wins, **Settings** and Remove. **Settings** holds what can be changed: the keys
 the mod's scripts use (read from the files with `src/game/sa_modkeys_files.h`, the game's own walk; written to `modkeys.ini`, as
-F5 > Mods > Keys does), script access, the player's category and note, and load order. Back returns to the list at the same
+F5 > Mods > Keys does), script access, the player's category and note. Back returns to the list at the same
 place and lights the row up for a moment (`ui::keepScroll`: each filter
 keeps its own place). The list is read again each time the page opens.
 On a touch screen a list of three screens or more has a handle at its right edge to pull (`ui::endScroll`). Mods with the same `pack=` in their mod.ini are one group row ("Packs" under "The Mods page"): an arrow (tap to open or close),
@@ -803,6 +804,9 @@ orders for that one start, and the game does the rest ([MULTIPLAYER.md](MULTIPLA
   version is shown and cannot be chosen; a chosen one asks only for its code. A VPN and other networks need the invite.
 - **Check connection** (`src/net/reach.h`) (under *It does not connect?*) asks the invite's addresses once, only when pressed. What a player reads: [MULTIPLAYER.md](MULTIPLAYER.md#it-does-not-connect).
 - **Host** on Windows reads the firewall's rules for the game (`src/net/firewall.h`), without admin rights, and never writes any. The button opens Windows' own page.
+- **Windows' firewall question** comes before the game, not behind its full screen: when no rule exists yet, *Start and host* first runs `sa.exe --ask-firewall`, which only opens
+  the port and ends when Windows has its answer (60 seconds at most), then the game. Once for each `sa.exe` (`asked_firewall` in `launcher.ini`); if anything fails, the game starts as ever.
+  It changes no rule and needs no administrator. `SA_ASK_FIREWALL=0` (the launcher's environment) switches it off.
 
 Pictures: `--screen sheet:multiplayer` (the first question), `-where`, `-agree`, `-host`, `-online`, `-more`, `-trouble`, `-join`, `-pasted`, `-version`, `-typing`, `-code`, `-near`, `-found`, `-chosen`, `-nobody`
 (the internet's pages need `SA_NET_MEET=https://meet.example.com`; a picture asks only a stand-in at `http://127.0.0.1:PORT`, `SA_LAUNCHER_TEST_SERVER=0..2` sets the dot); `SA_LAUNCHER_TEST_REACH=N` and `SA_LAUNCHER_TEST_FIREWALL=N` set
@@ -906,8 +910,10 @@ or more) are one row: the name, the version, "69 mods, 66 on, 3 off", the size, 
 press (or Tab and Enter) opens it, and what is open is kept in `launcher.ini` (`open_packs`). A search or a filter opens every pack
 that has a hit, with only the parts that match; a pack closed by hand stays closed until the filter changes. Inside, the parts that
 came from one folder of the pack stand under its name (*Bonus*: *HQ VC Fire*); the names are shortened on the screen only
-(`src/game/sa_mod_pack.h`, the same in the game's menu). The chip is green while every part that is on works, amber (PARTLY) when a part
-is left out, red only when nothing in the pack works. Beside the list, a chosen pack shows the parts to look at and the parts that are off.
+(`src/game/sa_mod_pack.h`, the same in the game's menu). The mark is green while the parts that are on work (before the first start: when the
+catalogue says so), a quiet "i" when one works in part, the amber triangle when one does not work or waits for script access, red only when
+nothing in the pack works. Beside the list, a chosen pack shows its untested add-ons (a recipe's parts that are `leave_off` and `untested`,
+with a yellow mark and a small switch each), the parts to look at and the parts that are off.
 The switch turns the whole pack off (`mods.py disable A B ...`, one command); on again, the parts that were on come back: what was off
 before, or left off by a recipe, is remembered in `<mods>/modpacks.ini` and is `left_off` in `mods.py list`.
 `tools/launcher_mod_profiles_check.py` presses all of it.
@@ -919,11 +925,17 @@ The title bar's **Mods** tab opens a page of its own (not a side panel), the sam
   mod's `mod.ini` overrides it, docs/MODS.md "Categories");
 - the list, in load order: one switch per mod, its mark, author, version, kind, size and the first sentences of its
   description; select a row for the card beside it: description, *Show the readme* (the installer's `readme_modbay.txt`, first
-  6000 bytes), the reason when something is wrong, who wins a conflict, **Settings** (keys, *Allow* / *Revoke script access* on a
-  mod with scripts, the `[allow]` line of `modmanager.ini`; folder, files, category and note; *Earlier* / *Later*, the higher
-  priority wins) and *Remove* (asks twice; the mod moves to `mods-removed`). The marks show what the game found at its last start
+  6000 bytes), the reason when something is wrong, **Which one wins?** when a mod that is on replaces the same files (one switch for each
+  such mod), **Settings** (the keys, docs/MODS.md "Changing a mod's keys"; *Allow* / *Revoke script access* on a
+  mod with scripts, the `[allow]` line of `modmanager.ini`; folder, files, category and note) and *Remove* (asks twice; the mod moves to `mods-removed`). The marks show what the game found at its last start
   (docs/MODS.md "Does it work? The chip"). Read only here: the descriptions are written at install time and edited in the in-game
   Mod Bay (`launcher/model/mod_about.*`);
+- the order by hand, for who wants it: with no filter and no search every row has a grip. Drag it, or reach it with Tab and press Enter,
+  the arrow keys and Enter (Esc puts it back). A pack moves with all its mods. Not on the phone's layout, where *Which one wins?* does
+  the job. Both write once, when you let go: `tools/mods.py order NAME...` puts the named mods in that order into the places they hold
+  and gives every mod a priority of its own (10, 12, 14 ..., or 1, 2, 3 ... with more than 46 mods). Who wins is worked out in
+  `launcher/model/mod_order.h`: only the two mods change sides; in a ring (A loses to B, B to C, and A shall win over C) A then wins
+  over B too, and a message says so. Checks: `tools/mod_order_check.py`, `tools/launcher_mod_panel_check.py`;
 - *Install files...*, *Install a folder...*, or drop any number of files on the window (one command installs them all);
   *Enable all* / *Disable all*; *Open mods folder* and *Open inbox folder* (put many zips there at once, then press
   *Install all*, or let the game unpack them at its next start);
@@ -1010,7 +1022,7 @@ without a network by `tools/update_check.py` and end to end by `tools/update_job
    next to the install (`<install>.update`). The unpacked tree must look like this project (`VERSION`, `CMakeLists.txt`,
    `tools/build.py`, `launcher/CMakeLists.txt`, `start.sh`), carry the release's version, and hold no link that points outside it.
 4. *Swap*: the old source entries are moved to `<install>.prev`, the new ones moved in, a journal written in `.prev`. Only
-   source is swapped. **Never touched** (`update::protectedPath`): `build/`, `deps/`, `.git`, the launcher program itself
+   source is swapped. **Never touched** (`update::protectedPath`): `build/`, `deps/`, `bundled/`, `python/`, `.git`, the launcher program itself
    (`GTASALauncher`, `.app`, `.exe`), `sa.ini`, `launcher.ini`, `mods/`, `logs/`, `crashes/`, `captures/`, `screenshots/`,
    `generated*/`, discs and packs and memory cards (`*.iso`, `*.sapack`, `mc0/`, `*.mcd` ...), signing keys, and
    `third_party/parallel-gs` (a git submodule that GitHub's tarballs omit: the copy from the first setup is kept, so a release that
@@ -1117,7 +1129,7 @@ What still has to be on the computer, because the game is compiled there from yo
 | | |
 |---|---|
 | macOS | Apple's Command Line Tools (compiler, git, Python 3): the launcher opens Apple's installer (`xcode-select --install`). CMake and Ninja are downloaded by the build when missing; the shader compilers are built once |
-| Windows | Python 3 (python.org); the compiler (llvm-mingw) and CMake / Ninja are downloaded by the first build (about 1 GB); the build folder must be short (the 260-character path limit: the build stops before downloading if it is too deep) |
+| Windows | Python 3, which the release's Windows zip carries as `python/` (python.org's embeddable one; the launcher uses it before an installed one); the compiler (llvm-mingw) and CMake / Ninja are downloaded by the first build (about 1 GB); the build folder must be short (the 260-character path limit: the build stops before downloading if it is too deep) |
 | Linux | the distribution's packages (compiler, CMake, Ninja, SDL's libraries): "Install packages" asks for your password (`build.py --install-deps`) |
 | Android pack | JDK 17+ and the Android SDK command-line tools (or Android Studio); the launcher installs the NDK, CMake and platform with `sdkmanager` |
 
@@ -1159,7 +1171,7 @@ These print into the terminal; the window never opens (except for no argument).
 | `GTASALauncher --native-mods ...` | the Mods page without Python (`SA_LAUNCHER_NATIVE_MODS=1` too): see "Capabilities" |
 | `GTASALauncher --mobile-fixture F.json` / `--mobile-flow F.json` | the Mobile page's answers from a file (a screenshot) / the guided flow and both platforms' steps worked out as JSON: see "Mobile"; `--state` and `--fake-task SCRIPT [--fake-kind K]` (a screenshot run) say where the window is and show a page coming back from a task |
 | `GTASALauncher --caps mobile ...` | any of the above with the phone's feature set (`desktop` by default; `SA_LAUNCHER_CAPS` too): see "Capabilities" |
-| `GTASALauncher --touch ...` | the mouse is a finger and the layout is the phone's (`SA_LAUNCHER_TOUCH=1` too), with `--safe-area T,R,B,L`, `--viewport WxH`, `--keyboard-height N` (dp), and in a screenshot `--touch-script "d:X,Y@T;m:X,Y@T;u:X,Y@T"` (`t:TEXT@T` types into the focused field): see "Touch" |
+| `GTASALauncher --touch ...` | the mouse is a finger and the layout is the phone's (`SA_LAUNCHER_TOUCH=1` too), with `--safe-area T,R,B,L`, `--viewport WxH`, `--keyboard-height N` (dp), and in a screenshot `--touch-script "d:X,Y@T;m:X,Y@T;u:X,Y@T"` (`t:TEXT@T` types into the focused field, `k:VK@T` presses one key by its Windows number; a held row or finger is photographed with `--frames N`, not `--wait`): see "Touch" |
 | `GTASALauncher --screenshot F.png --hits FILE ...` | with the picture, every widget of that frame that takes a click: `path<TAB>label<TAB>x y w h<TAB>on` in dp, so a test finds a button by its label (`tools/launcher_hits.py`); in a screenshot run Export... / Import... of the Mods page take `SA_LAUNCHER_PICK_FILE` instead of opening a file panel |
 | `GTASALauncher --hidden --quit-after S` | the real frame loop, never shown; prints the frames drawn and the CPU used |
 

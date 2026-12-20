@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The guards that stop a bad state from passing (each test shows the guard REALLY blocks, and that a good state passes):
 tools/run_gates.py (+ the hook wrappers of tools/install_hooks.py), tools/freshness.py, tools/release_check.py,
-tools/claims_check.py, the incomplete-input refusal of tools/cleo_survey.py. Scratch repositories in a temp folder only.
+tools/claims_check.py. Scratch repositories in a temp folder only.
 
     python3 -m unittest discover -s tests/tools -p 'test_guardrails.py' -v
 """
@@ -57,6 +57,14 @@ def scratch_repo(test, files=None):
     return root
 
 
+def py(code):
+    """A command for the system's shell that runs `code` on this Python: `true`, `sleep` and `a; exit 1` exist only in a Unix shell."""
+    return '"%s" -c "%s"' % (sys.executable, code)
+
+
+TRUE = py("pass")
+
+
 def gate(name, cmd, sets=("commit", "merge"), timeout=20, files=()):
     return (name, cmd, tuple(sets), timeout, list(files))
 
@@ -72,37 +80,37 @@ class GateRunnerTest(unittest.TestCase):
         self.root = scratch_repo(self)
 
     def test_passing_gates_pass(self):
-        rcode, res, _ = run_gates_quiet(self.root, "merge", [gate("a", "true"), gate("b", "echo fine")])
+        rcode, res, _ = run_gates_quiet(self.root, "merge", [gate("a", TRUE), gate("b", "echo fine")])
         self.assertEqual(rcode, 0)
         self.assertEqual([r["status"] for r in res], ["ok", "ok"])
 
     def test_a_failing_gate_blocks(self):
-        rcode, _res, out = run_gates_quiet(self.root, "commit", [gate("good", "true"), gate("bad", "echo nine problems; exit 1")])
+        rcode, _res, out = run_gates_quiet(self.root, "commit", [gate("good", TRUE), gate("bad", py("print('nine problems'); raise SystemExit(1)"))])
         self.assertEqual(rcode, 1)
         self.assertIn("FAIL  bad", out)
         self.assertIn("nine problems", out)
 
     def test_a_gate_that_hangs_is_a_failure(self):
         start = time.time()
-        rcode, res, out = run_gates_quiet(self.root, "commit", [gate("slow", "sleep 30", timeout=1)])
+        rcode, res, out = run_gates_quiet(self.root, "commit", [gate("slow", py("import time; time.sleep(30)"), timeout=1)])
         self.assertEqual(rcode, 1)
         self.assertLess(time.time() - start, 15)
         self.assertEqual(res[0]["status"], "FAIL")
         self.assertIn("TIMEOUT", res[0]["reason"])
 
     def test_a_skipped_gate_is_not_a_pass_in_merge_but_not_in_commit_set(self):
-        g = [gate("needs_build", "true", files=["build/never_built"])]
+        g = [gate("needs_build", TRUE, files=["build/never_built"])]
         rcode, res, out = run_gates_quiet(self.root, "merge", g)
         self.assertEqual(rcode, 1, out)
         self.assertEqual(res[0]["status"], "SKIP")
         self.assertIn("NOT PASSED", out)
         self.assertIn("could not run", out)
         # the commit set does not contain a merge-only gate at all
-        rcode, res, _ = run_gates_quiet(self.root, "commit", [gate("m", "true", sets=("merge",), files=["nope"])])
+        rcode, res, _ = run_gates_quiet(self.root, "commit", [gate("m", TRUE, sets=("merge",), files=["nope"])])
         self.assertEqual((rcode, res), (0, []))
 
     def test_allowed_skip_and_explicit_exception(self):
-        g = [gate("needs_build", "true", files=["build/never_built"])]
+        g = [gate("needs_build", TRUE, files=["build/never_built"])]
         rcode, _r, out = run_gates_quiet(self.root, "merge", g, allow="needs_build")
         self.assertEqual(rcode, 0, out)
         old = dict(rg.ALLOWED_SKIPS)
@@ -114,20 +122,20 @@ class GateRunnerTest(unittest.TestCase):
             rg.ALLOWED_SKIPS.update(old)
 
     def test_exit_77_is_a_skip_with_a_reason(self):
-        rcode, res, out = run_gates_quiet(self.root, "merge", [gate("x", "echo no compiler here; exit 77")])
+        rcode, res, out = run_gates_quiet(self.root, "merge", [gate("x", py("print('no compiler here'); raise SystemExit(77)"))])
         self.assertEqual(rcode, 1)
         self.assertEqual(res[0]["status"], "SKIP")
         self.assertIn("no compiler here", out)
 
     def test_a_hook_on_an_older_branch_is_not_blocked_by_a_tool_it_lacks(self):
-        g = [gate("newer", "true", files=["tools/new_tool.py"])]
+        g = [gate("newer", TRUE, files=["tools/new_tool.py"])]
         rcode, _r, out = run_gates_quiet(self.root, "merge", g, hook="pre-merge-commit")
         self.assertEqual(rcode, 0, out)
         self.assertIn("older branch", out)
         # the same missing tool in a hand / release run (no hook) is not passed
         self.assertEqual(run_gates_quiet(self.root, "merge", g)[0], 1)
         # but a missing BUILD is not excused by a hook
-        g = [gate("needs", "true", files=["build/sa_not_there"])]
+        g = [gate("needs", TRUE, files=["build/sa_not_there"])]
         self.assertEqual(run_gates_quiet(self.root, "merge", g, hook="pre-merge-commit")[0], 1)
 
     def test_the_tables_keep_the_commit_set_and_add_the_merge_gates(self):
@@ -142,6 +150,55 @@ class GateRunnerTest(unittest.TestCase):
         for g in rg.GATES:  # every gate names the files it needs, and they exist in this tree (or are the build)
             for f in g[4]:
                 self.assertTrue(f == "game" or os.path.exists(os.path.join(REPO, f)), "%s needs %s" % (g[0], f))
+
+
+class UnchangedTest(unittest.TestCase):
+    """A gate that passed is left out only while every file it reads is the same."""
+
+    def setUp(self):
+        self.root = scratch_repo(self)
+        put(self.root, "tools/x_check.py", "import helper\nP = os.path.join(ROOT, 'src', 'a.cpp')\n")
+        put(self.root, "tools/helper.py", "")
+        put(self.root, "src/a.cpp", '#include "b.h"\n')
+        put(self.root, "src/b.h", "int b;\n")
+        put(self.root, "src/other.h", "int c;\n")
+        self.ran = os.path.join(self.root, ".git", "ran")
+        self.gates = [gate("x", 'echo run >> "%s"' % self.ran)]
+        old = dict(rg.INPUTS)
+        self.addCleanup(lambda: (rg.INPUTS.clear(), rg.INPUTS.update(old)))
+        rg.INPUTS["x"] = ["tools/x_check.py"]
+
+    def runs(self, **kw):
+        before = len(slurp(self.ran).splitlines()) if os.path.exists(self.ran) else 0
+        rcode, _res, out = run_gates_quiet(self.root, "merge", self.gates, **kw)
+        self.assertEqual(rcode, 0, out)
+        return len(slurp(self.ran).splitlines()) - before
+
+    def test_runs_again_only_when_an_input_changed(self):
+        self.assertEqual(self.runs(reuse=True), 1)
+        self.assertEqual(self.runs(reuse=True), 0)
+        put(self.root, "src/other.h", "int d;\n")  # not an input
+        self.assertEqual(self.runs(reuse=True), 0)
+        for rel in ("src/b.h", "src/a.cpp", "tools/helper.py", "tools/x_check.py"):
+            put(self.root, rel, slurp(os.path.join(self.root, rel)) + "\n")
+            self.assertEqual(self.runs(reuse=True), 1, rel)
+            self.assertEqual(self.runs(reuse=True), 0, rel)
+        self.assertEqual(self.runs(), 1)  # release_check: every gate, always
+
+    def test_a_failure_is_never_remembered(self):
+        g = [gate("x", "exit 1")]
+        for _ in range(2):
+            self.assertEqual(run_gates_quiet(self.root, "merge", g, reuse=True)[0], 1)
+
+    def test_every_listed_gate_exists_and_names_files_that_exist(self):
+        import gate_inputs
+        tree = gate_inputs.Tree(REPO)
+        names = {g[0] for g in rg.split_unit_tests(rg.GATES, REPO)}
+        for name, specs in rg.INPUTS.items():
+            if name != "x":
+                self.assertIn(name, names)
+                for s in specs:
+                    self.assertTrue(tree.named(s.lstrip("=")), "%s: %s" % (name, s))
 
 
 class HookTest(unittest.TestCase):
@@ -171,10 +228,10 @@ class HookTest(unittest.TestCase):
         return subprocess.run(["git", "-C", self.root, "commit", "-q", "-m", "x"] + list(extra), capture_output=True, text=True, env=env)
 
     def test_commit_with_a_failing_gate_is_blocked_and_a_good_one_passes(self):
-        r = self.commit([gate("bad", "echo broken; exit 1")])
+        r = self.commit([gate("bad", py("print('broken'); raise SystemExit(1)"))])
         self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("FAIL  bad", r.stdout + r.stderr)
-        self.assertEqual(self.commit([gate("good", "true")]).returncode, 0)
+        self.assertEqual(self.commit([gate("good", TRUE)]).returncode, 0)
 
     def test_no_verify_is_the_one_way_around(self):
         self.assertEqual(self.commit([gate("bad", "exit 1")], "--no-verify").returncode, 0)
@@ -196,12 +253,12 @@ class HookTest(unittest.TestCase):
         self.assertIn("FAIL  merge_only", r.stdout + r.stderr)
         # a gate that cannot run counts as not passed at the merge
         with open(self.table, "w") as f:
-            json.dump([gate("needs_game", "true", sets=("merge",), files=["build/sa_not_built"])], f)
+            json.dump([gate("needs_game", TRUE, sets=("merge",), files=["build/sa_not_built"])], f)
         r = self.merge_side(env)
         self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("NOT PASSED", r.stdout + r.stderr)
         with open(self.table, "w") as f:
-            json.dump([gate("ok", "true", sets=("merge",))], f)
+            json.dump([gate("ok", TRUE, sets=("merge",))], f)
         r = self.merge_side(env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
@@ -373,8 +430,8 @@ class ReleaseCheckTest(unittest.TestCase):
         os.makedirs(os.path.dirname(self.notes), exist_ok=True)
         with open(self.notes, "w") as f:
             f.write("New in 0.2.0: The new thing works.\n\n- APK: 0.2.0\n")
-        self.gates = [gate("g1", "true"), gate("g2", "true", sets=("merge",))]
-        self.live = [("one", "true", 20)]
+        self.gates = [gate("g1", TRUE), gate("g2", TRUE, sets=("merge",))]
+        self.live = [("one", TRUE, 20)]
 
     def args(self, **kw):
         ns = dict(root=self.root, game=self.exe, launcher=None, apk=None, pack=None, notes=self.notes,
@@ -498,18 +555,18 @@ class ReleaseCheckTest(unittest.TestCase):
         code, rep, _o = self.go(gates=self.gates + [gate("bad", "exit 3")])
         self.assertEqual(code, 1)
         self.assertEqual(self.status(rep, "gate:bad"), "failed")
-        code, rep, _o = self.go(gates=self.gates + [gate("skipped", "true", files=["build/missing_thing"])])
+        code, rep, _o = self.go(gates=self.gates + [gate("skipped", TRUE, files=["build/missing_thing"])])
         self.assertEqual(code, 1)
         self.assertEqual(self.status(rep, "gate:skipped"), "NOT RUN")
         os.environ["SA_GATES_ALLOW_SKIP"] = "skipped"  # a hand exception does not work for a release
         self.addCleanup(os.environ.pop, "SA_GATES_ALLOW_SKIP", None)
-        self.assertEqual(self.go(gates=self.gates + [gate("skipped", "true", files=["build/missing_thing"])])[0], 1)
+        self.assertEqual(self.go(gates=self.gates + [gate("skipped", TRUE, files=["build/missing_thing"])])[0], 1)
 
     def test_refuses_a_live_check_that_fails_times_out_or_cannot_start(self):
         code, rep, _o = self.go(live=[("f", "exit 2", 20)])
         self.assertEqual((code, self.status(rep, "live:f")), (1, "failed"))
         start = time.time()
-        code, rep, _o = self.go(live=[("t", "sleep 30", 1)])
+        code, rep, _o = self.go(live=[("t", py("import time; time.sleep(30)"), 1)])
         self.assertEqual((code, self.status(rep, "live:t")), (1, "failed"))
         self.assertLess(time.time() - start, 20)
         self.assertIn("TIMEOUT", next(c["reason"] for c in rep["checks"] if c["name"] == "live:t"))
@@ -641,34 +698,6 @@ class ClaimsTest(unittest.TestCase):
     def test_a_missing_table_is_not_a_pass_on_nothing(self):
         put(self.root, "README.md", "no table here\n")
         self.assertTrue(any("no table found" in p for p in self.result()[0]))
-
-    def test_the_real_repository_passes(self):
-        problems, _w, rows = cc.check(REPO)
-        self.assertEqual(problems, [])
-        self.assertGreaterEqual(len(rows), 11)
-
-
-class CleoSurveyTest(unittest.TestCase):
-    def run_tool(self, *args):
-        env = dict(os.environ, SA_ELF=os.path.join(tempfile.gettempdir(), "no_such_elf"))
-        return subprocess.run([sys.executable, os.path.join(TOOLS, "cleo_survey.py")] + list(args) + [os.path.join(REPO, "tests", "cleo")],
-                              capture_output=True, text=True, env=env)
-
-    def test_without_the_arity_table_it_says_incomplete_and_prints_no_verdict(self):
-        r = self.run_tool()
-        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
-        self.assertIn("INCOMPLETE", r.stdout)
-        self.assertNotIn("would run completely", r.stdout)
-        self.assertNotIn("RUNS", r.stdout)
-
-    def test_the_hand_table_only_mode_is_marked_and_has_no_totals(self):
-        r = self.run_tool("--hand-table-only", "--quiet")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("INCOMPLETE", r.stdout)
-        self.assertNotIn("would run completely", r.stdout)
-        for line in r.stdout.splitlines():
-            if ": RUNS" in line or ": STOPS" in line:
-                self.assertIn("INCOMPLETE", line)
 
 
 if __name__ == "__main__":

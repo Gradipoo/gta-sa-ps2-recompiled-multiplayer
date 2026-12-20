@@ -6,6 +6,7 @@
 // large pitch swings an earlier version used. After an underrun playback waits for the target fill before
 // resuming (one short gap instead of a crackle). PS2X_AUDIO_STATS=1 prints underruns / fill every 5 s.
 #include "runtime/ps2_audio_out.h"
+#include "runtime/ps2_game_held.h" // [sa]
 #include "runtime/ps2_control.h"
 
 #include "platform/platform.h"
@@ -173,7 +174,7 @@ namespace
         }
         g_moviePlayed.fetch_add(mixed, std::memory_order_relaxed);
         // [sa] host sound sources of the game layer (CLEO audio streams), 48 kHz stereo, added on top before the volume
-        if (auto *extra = g_extraMixer.load(std::memory_order_acquire))
+        if (auto *extra = g_extraMixer.load(std::memory_order_acquire); extra && !g_ps2GameHeld.load(std::memory_order_relaxed))
             extra(out, frames);
 
         // [gta-recomp] the player's volume and output mode, last (the state above runs on unchanged when muted)

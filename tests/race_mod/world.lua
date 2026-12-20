@@ -97,7 +97,7 @@ function new_game(name, with_mod, x, y)
   env.fs = { read = function(p) return g.files[p] end, write = function(p, s) g.files[p] = s return true end }
   local defaults = MODE and { menu = "R", yes = "Y", no = "N" } or { menu = "R", yes = "Y", no = "N", car = "Sultan", laps = 3, goal = 1, arms = 2, place = 0 }
   local function me() for i = 1, 8 do if g.line and line[i] == g then return i end end end
-  env.game = { api = "0.8", language = function() return g.language or "en" end, _tr = function(s) return s end, ms = function() return clock end, frame = function() return clock // 33 end,
+  env.game = { api = "0.9", language = function() return g.language or "en" end, _tr = function(s) return s end, ms = function() return clock end, frame = function() return clock // 33 end,
     native = function(cmd, ...) coroutine.yield(0) if N[cmd] then return N[cmd](...) end return true end, -- 0: again in this picture, after the others
     _toast = function(s) g.toasts[#g.toasts + 1] = s end, _say = function(kind, s) g.toasts[#g.toasts + 1] = s g.big = kind == 1 and s ~= "" and s or s ~= "" and g.big or nil end, _noteKey = function() end,
     _mission = function() return g.mission or false end, _padDevice = function() return g.device or "keyboard" end, _padLabel = function(b) return b == "chord" and "SELECT" or b:upper() end,

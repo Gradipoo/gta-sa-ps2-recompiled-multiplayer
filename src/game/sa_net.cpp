@@ -2269,6 +2269,8 @@ namespace gtasa::net
         logChanges();
     }
 
+    bool sessionOn() { return g_on.load(std::memory_order_relaxed) || g_waiting.load(std::memory_order_relaxed); }
+
     void beforeSave()
     {
         if (!g_on.load(std::memory_order_relaxed))
@@ -2831,6 +2833,15 @@ namespace gtasa::net
             g_teamColour[player] = rgb < 0 ? 0 : (rgb & ((1 << 24) - 1)) + 1;
     }
     bool connected() { return ownId() >= 0; }
+    bool withOthers()
+    {
+        if (connected())
+            return true;
+        if (!g_on.load(std::memory_order_relaxed))
+            return false;
+        std::lock_guard<std::mutex> lock(g_mutex);
+        return g_session && g_session->phase() == sa_net::Phase::Joining && g_session->lost();
+    }
     bool missionsHeld() { return g_missionLock; }
     int ownId()
     {

@@ -428,6 +428,9 @@ build, Mac, downtown San Fierro and Los Santos, people and traffic at default, s
   million returns in 5 s (`PS2X_SCHED_STAT=1`), each with three locks and a clock read, twice. Now the function goes on in place
   (`SA_SELF_CALLS`, `PS2X_TAIL_CALLS`) and the check returns early when nothing is due (`PS2X_SCHED_QUIET`): ~19,000 returns
   in 5 s. Clock reads went from 3-4% of the thread to 1.5%. Each switch set to `0` brings the old way back.
+- Realistic spawning's own question whether a building hides a car or a person is asked by game time, not by frames, and not at all
+  with the setting off (`SA_SPAWN_SIGHT_TIME=0`: as before; `python3 tools/popsight_check.py` compares the two). Its gain in the
+  game has not been measured yet.
 - The sphere against a list of triangles (`SA_COL_NATIVE`, 8% -> 6% of the thread) tests four planes at a time and runs the VU0
   program only for triangles within reach. The matrix product (`SA_MTX_NATIVE`, 1.1-1.5% -> 0.6%) keeps its values in registers.
   `SA_EE_VERIFY=1` runs both versions and compares every register and the memory written: no difference in 600,000 lists
@@ -468,6 +471,7 @@ operations in the same order; what they do not keep is the work in between.
 | `SA_FRAMES_NATIVE` | `frames` | RenderWare's frame hierarchy (0x344090 and the two walks below it) in one pass, without a guest call per bone and per product |
 | `SA_VISIBLE_NATIVE` | `visible` | is an entity in view (0x231500), is it behind an occluder (0x3B4640), a point from an entity's space to the world (0x110310, 0x25F980) |
 | `SA_PACKETS_NATIVE` | `packets` | room for the next packet of the list the game draws with (0x34E878), asked for every texture, matrix and light. The game builds the list in half of the scratchpad and lets DMA channel 8 copy a full half out; each of those went through six slow register accesses, and now is a plain copy. 5-9 -> 1-4% of the frame in the cities, 2 -> 0.5% in a casino |
+| `SA_PARTICLES_NATIVE=1` (default off: the game can stand still when a packet fills up while particles are drawn) | `particles` | an effect's particles, moved (0x3CA6C0) and drawn (0x3CA7C0), with their properties (size, colour, wind ..) in one loop. Emitters with heat haze stay the game's. Two fifths less time for these two functions in smoke and fire: 1 to 3.5% of the frame there, nothing that can be measured on a quiet street |
 | `SA_ANIM_NODE_NATIVE=1` (default off) | `node` | one association's node of an animation blend (0x105BA0): the keyframes' position and rotation at the time, the slerp (0x107650) and the sine in it (0x53B178), weighted. No measurable gain in the game |
 | `SA_ANIM_BLEND_NATIVE=1` (default off) | `blend` | the blend's loop over its nodes (0x103080): all nodes in one call (no guest call per node), the sum and its normalisation, the output. No measurable gain in the game |
 
@@ -483,6 +487,9 @@ operations in the same order; what they do not keep is the work in between.
   On foot, in a fight, in a car, on a motorcycle, in a boat and a plane, in a shop and a casino, at night and in rain, no other
   difference: 500,000 sphere lists (17 million triangles), 28 million points, 5 million view tests, 1.8 million occluder tests, 3,400
   frame hierarchies, 1.5 million packet requests. It did report a square root that was off by its last bit in the first version of the sphere test.
+- The particles are compared with all of memory every time. `SA_EE_VERIFY_MB=64` with `SA_RAM_MB=64` copies only that much, for more checks
+  in the same time, and `natives status` lists the properties and the ways of drawing that were compared. 80 of the disc's 82 effects played
+  by name on land and at sea, fires, explosions, tyre smoke, rain, a sandstorm, water, weapons and vehicles: 20,100 comparisons, no difference.
 - What that comparison cannot show: the game's own result stays, so a wrong byte outside the compared range is never drawn. The packet
   code once passed it with the GS tag in the wrong word (fades and 2D lost, the frame rate down to 40%). Since then the range starts at
   that tag, the calls compared with all of memory are picked at random (the first one due always was the same call of the pattern), and
@@ -893,6 +900,23 @@ versions) and the GS stage (GIF packets to draws). What was taken out of them (2
 - **A cheaper content key for world batches** (sa_hle_world.cpp): two wide products a vertex instead of ten narrow ones.
   `SA_WORLD_QUICK_KEY=0|verify`, live `hle worldkey 0|1|2`.
 
+- **PATH3 packets by address** (`flushMaskedPath3Packets`, ps2_memory.cpp; `kGsGifRef`, gs_frontend.cpp): the last copy, into the GS stage's
+  ring, is gone too. The stage reads the packet in the chain's buffer, and the buffer goes back to the pool on that thread, behind its last
+  packet. Off by default; `PS2X_PATH3_BY_REF=1` switches it on, `=2` sends the copy as well and compares; live `workermem path3 0|1|2`. Render worker, switched in one run (PC, 12
+  rounds): San Fierro 8.95 ms, -0.59 +-0.21; Las Venturas 8.45, -0.35 +-0.23; Los Santos 4.90, -0.88 +-0.11. The GS stage stays the same.
+- Tried and taken out, no gain at three places: a GS ring of 8 or 16 MB instead of 64, fetching the VIF1 chain 1 KB ahead, and setting the
+  rounding of the untimed VU1 programs in MXCSR alone.
+
+- **Faster frames** (`graphics.draw_ahead`, sa_pardraw.cpp; on by default on computers): a frame is drawn on a second thread while the game works out the
+  next one. PC, optimised, no frame cap, the same run switched back and forth: 4 logical processors +7 to +11 % frames (fast cores) and +19 % (slow cores), 6:
+  +21 to +24 %, 2: 7 to 19 % fewer, so it is off below 4. Where little is drawn (desert, sea) the hand-over costs more than it saves, about 1 ms; a trial in
+  short turns notices and the game goes on alone. Mac M5 Pro (3600x2260, MetalFX from
+  67 %, draw distance 300, no cap, eight mods): no gain, switched back and forth in one run (San Francisco 0.995, Los Santos 0.987 of the frames): the graphics
+  chip is the limit there, and the game goes on alone.
+  Input to picture: the same with a cap of 30 or 60 (66.7 and 50.1 ms either way), about 5 ms more without a cap.
+  The build it needs costs nothing measurable with the setting off (game thread's cycles a frame, two builds side by side in three cities, swapped: 0 and +2 %).
+  `SA_PARDRAW=0`.
+
 `worker_ms` and `gs_ms` no longer contain the time a thread waits for the next one (the worker for a full or undrained GS stage, the GS
 stage for the frame queue), so they cannot be compared with numbers from before.
 
@@ -934,6 +958,21 @@ A city frame has about 3,000 draws. What each of them cost on the render worker,
   Mini power (Las Venturas 9.8 -> 7.9 W), but at 120 the city fell from 103 to 98 fps, as Windows lowers the clock when there is less to do. A laptop
   with a card of its own gains (no limit, Las Venturas 158 -> 179 fps, San Fierro 205 -> 224).
   `PS2X_HW_ONE_PASS=0`, `=1` (always), `=verify` (the left-out pass is drawn in white), live `gsonepass 0|1|2`.
+- **One pass for effects that write no depth** (gs_hw.cpp). Clouds, fog, smoke, water and glows have the same alpha test but write no depth, so a
+  failing pixel is drawn exactly like a passing one. They took two passes and shaded every pixel of every layer twice. High up the low clouds alone were
+  17.2 of the 41.4 million pixels shaded for the world; now 8.5. `PS2X_HW_FLAT_PASS=0`, live `gsflatpass 0|1`.
+- **Opaque draws without blending** (`opaquePixels`, gs_hw.cpp), **on for Apple, off elsewhere**. The game draws the whole world with blending and the
+  alpha test on. A draw that cannot be see-through goes out without either, with a shader that never throws a pixel away (`SOLID`
+  in gs_draw.hlsl). Apple's GPUs then skip what is hidden behind it: on a Mac (M5 Pro, 3600x2260, no mods, 2026-12-20) 5 to 10 % less GPU time in open country and at the beach, 8 to 23 % in the cities and the woods; same pictures in ten places, day and night (what differs also differs from one frame to the next: traffic lights, people). Phones with other GPUs could gain too, not measured. A desktop card gains nothing (2026-12-20: 1.87 -> 1.91
+  ms). `=verify`: a pixel that was see-through after all is white. `PS2X_HW_SOLID=0|1`, live `gssolid 0|1|2`.
+- **A mod's opaque texture counts as opaque** (`modTexture`, `HostTexture::minAlpha`, gs_hw.cpp). Nobody had looked at the alpha of a mod's textures, so
+  every wall and road a mod retextures was drawn in two passes with blending, and on a Mac nothing behind it was skipped. Now the smallest alpha of the
+  mod's pixels decides, as for the disc's own textures; map objects and cars a mod brings as PC models too. With a snow mod that retextures the whole map,
+  San Fierro, same standing picture (Windows PC, 2412 x 1508, 2026-12-20): 6.6 -> 2.9 million pixels shaded at 1376 draws; the picture is the same.
+  `SA_MOD_OPAQUE=0`, live `gsmodopaque 0|1`.
+  It does not help leaves: a mod that puts five trees into each other (Xmas MegaPack, Grove Street) shades 45 to 70 million pixels a frame with the
+  camera between the branches (5 to 9 without the mod), and no more than without the mod 15 m away. Those leaves really are see-through. Tried and taken
+  out: the second pass of such draws with a stricter depth test (0 to 12 % fewer pixels, soft edges at risk).
 - **The batches of one mesh are one draw** (`joinStrip`, gs_hw.cpp). A car or a person comes in VU1 batches of 20 to 80 vertices with the same state and
   constants. The next strip goes on at the end of the last one. Not with frame interpolation or motion vectors (they pair the batches), and not where a draw
   takes two passes. `SA_JOIN_STRIPS=0`, live `gsjoin 0|1`.
@@ -957,6 +996,118 @@ the frame rate stays about the same there at 1.6 W less when nothing else runs, 
 
 Tried and taken out: palettes kept between loads (correct in 3.5 million loads, but GS stage -0.13 +-0.10 ms in the Strip, +0.13 +-0.11 in San Fierro).
 
+To see what a view costs the GPU on Windows: `PS2X_GPU_TIMING=frame` times the passes only (true milliseconds), `=pixels` also counts the shaded
+pixels per kind of draw. The default times every draw, and with 4,000 of them the timer itself is most of the result.
+
+From a helicopter over San Fierro at 23:22, 2412 x 1508 drawn and FSR to 3600 x 2250, gaming PC, 2026-12-20 (GPU ms a frame, draws):
+
+| draw distance | helicopter | street |
+|---|---|---|
+| 100 | 0.96, 689 | 0.81, 1301 |
+| 125 | 0.99, 990 | 1.11, 1162 |
+| 200 | 1.27, 2089 | 1.19, 2444 |
+| 300 | 1.87, 3781 | 1.7 to 2.7, 3989 |
+
+The effects after the world are 0.25 ms of that, distant lights about 0.04, one pass for the low clouds saves 0.12.
+
+The same view on a Mac (M5 Pro, 2412 x 1508 to 3600 x 2260 with MetalFX, no frame cap, draw distance 300, 2026-12-20), frames a second:
+
+| | no mods | many mods |
+|---|---|---|
+| street | 103 | 66 |
+| helicopter, clouds in two passes | 72 to 75 | 56 to 61 |
+| one pass (the default now) | 81 to 82 | 63 to 66 |
+| one pass and `PS2X_HW_SOLID=1` | 84 to 88 | 67 |
+| no low clouds | 93 | 73 |
+
+
+## Explosions near the camera
+
+A helicopter or car that blows up right in front of the camera is 30 to 100 layers of see-through fire and smoke over the whole picture. The processor
+does nothing special then, and there are no extra passes or copies to speak of: it is only shaded pixels. Two things (2026-12-20, gs_hw.cpp `trimEffects`):
+
+- **Sprites cut to what shows** (gs_fx_trim.h). A smoke sprite is a square with a round picture in it. It is cut to an octagon around the texels that can
+  change a pixel at the sprite's own strength. About a third fewer pixels, the same picture. `PS2X_HW_FX_TRIM=0`, live `gsfx trim 0|1`.
+- **Thick layers at half the width and height** (`beginHalfEffects`). Only when a run of them still covers the picture more than twelve times, and only
+  sprites whose texels are larger than a pixel. They are drawn over a small copy of the picture with its depth, and then taken back, each
+  pixel from the small ones at its own distance, so a wall or a rotor blade in front keeps its sharp edge. Not with MSAA and not below twice the PS2's
+  size. `PS2X_HW_FX_HALF=0`, live `gsfx half 0|1`.
+
+The same stopped moment, Windows PC, 2412 x 1508 drawn, no mods; "difference" is the mean over the picture against before:
+
+| helicopter | before | cut | cut and half size | difference: cut / both |
+|---|---|---|---|---|
+| from 5 m, million pixels shaded | 410 | 287 | 129 | 0.0001 % / 0.05 % |
+| from 15 m, GPU ms | 1.30 | 1.08 | 0.92 | 0.001 % / 0.12 % |
+
+The most million pixels a frame in the 4 s after the explosion (the whole frame, about 55 without one; each explosion is a little different):
+
+| camera | helicopter before / now | car before / now |
+|---|---|---|
+| 5 m | 297 / 140 | 265 / 152 |
+| 15 m | 222 / 155 | 140 / 84 |
+| 40 m | 82 / 65 | 53 / 47 |
+
+`gsfx` says how often the last frame's effects cover the picture. `PS2X_GPU_TIMING_MS=200` makes the GPU timer report five times a second (default
+every 5 s), so something this short shows up. Not measured on a Mac yet.
+
+
+## The grass on the ground
+
+A field of wheat seen from inside is many layers of half see-through plants over the whole picture: three to four times the shaded pixels of everything
+else together. That is the PS2 game's own grass near the camera. Its reach hardly matters (walked in from 90 units: the game's own grass 199 million
+pixels, ours at draw distance 100 / 150 / 300 %: 160 / 174 / 160). The game draws each plant with an alpha test that keeps the colour of the pixels that
+fail, so the renderer draws it twice: once with depth for the pixels that pass, once without for the others. Two steps that change nothing
+in the picture (2026-12-20, gs_hw.cpp `trimGrass`, `grassDraw`):
+
+- **Each of the two passes gets only the triangles that can show in it.** Two thirds of the triangles lie outside the picture, and most of the rest are
+  too see-through to pass the test anywhere. `PS2X_HW_GRASS_PASS=0`, live `gsgrass pass 0|1`.
+- **A shader of its own** (`ps_grass`), without the choices every other draw needs. `PS2X_HW_GRASS_SHADER=0`, live `gsgrass shader 0|1`.
+
+For weak chips, Grass: Simple (the Battery profile) draws one pass without depth: `PS2X_HW_GRASS_FLAT=1`, live `gsgrass flat 0|1`. Thick wheat
+looks softer, and patches of ground no longer show through it.
+
+Windows PC, 2412 x 1508 drawn, stopped world, no mods, million pixels shaded by the grass in one frame:
+
+| place | before | now | Simple | everything else |
+|---|---|---|---|---|
+| wheat, draw distance 300 % | 157 | 121 | 91 | 57 |
+| wheat, draw distance 100 %, no anisotropic filter | 148 | 114 | 87 | 50 |
+| wheat at night | 164 | 131 | - | 57 |
+| meadow near Angel Pine | 36 | 16 | 15 | 49 |
+
+"Before" and "now" are equal to the last bit in all of them. Tried and left out: plants cut to the part of their texture that shows (up to 66 of 255 off in a few
+pixels, from the new corners' rounding), near plants at half size (their order changes, so they would pop while walking), and
+fewer plants (bare ground with straight edges).
+
+## GS stage: palettes and texture bytes
+
+Two savings on the thread that turns the PS2's drawing packets into draws (2026-12-20, gs_hw.cpp). Both are **off by default**: they ran on one
+Windows PC only. Live: `gsstage clut|keep 0|1`.
+
+- **Palettes read inside another upload** (`clutInsideUpload`), `PS2X_HW_CLUT_INSIDE=1`. The game sends an 8-bit texture's palette to a later line of the
+  texture's own place in video memory. The renderer only found palettes that were sent to a place of their own; for the others it wrote about 150
+  waiting uploads a frame into the emulated video memory, just to read the palette back. Now the palette is read where it lies.
+  `PS2X_HW_CLUT_VERIFY=1` loads every palette both ways and compares.
+- **Texture bytes kept from frame to frame** (`keptUpload`), `PS2X_HW_UPLOAD_KEEP=1`. The game sends 2 to 3 MB of textures a frame, the same ones again and
+  again, and each was copied into a queue that is nearly never read. Bytes that came before are kept (32 MB at most), and the queue refers to them.
+  `PS2X_HW_UPLOAD_KEEP_VERIFY=1` compares.
+
+Switched by turns in one run, the world held still, no mods, cap and vsync off, 20 pairs of 1 s (`gs_ms`, median; mean difference without the
+highest and lowest sixth, and its standard error; other games and builds ran on the PC):
+
+| place | before | both on | difference |
+|---|---|---|---|
+| San Fierro | 6.30 | 5.55 | -0.66 +-0.05 |
+| Las Venturas | 4.15 | 3.35 | -0.68 +-0.03 |
+| Los Santos | 4.05 | 3.40 | -0.64 +-0.02 |
+
+The palettes alone: -0.66 +-0.09 / -0.83 +-0.10 / -0.59 +-0.09 in a run with more load; the kept bytes alone, with the palettes on: -0.15 / -0.12 / -0.17,
+each +-0.02 to 0.04. The frame rate does not change where the game thread is the limit.
+
+Tried and taken out, no gain: the block lists of the upload rectangles and of the textures made once and kept (Las Venturas -0.01 +-0.02 ms), a palette load
+that repeats the last one left out (10 to 27 % of the loads; -0.01 +-0.05 ms), the queue's lists for each block without heap memory (-0.06 to +0.05 ms).
+
 ## Frame pacing under a cap
 
 With a cap the game thread starts a frame so early that it is ready at its present. How early used to be a share of the frame time; a
@@ -966,3 +1117,25 @@ Mini 2025, middle of Las Venturas, cap 60: 54 fps with drops to 30 before, 60 wi
 
 Windows' best timer wakes about half a millisecond late, so the last 0.5 ms are spun; a longer spin costs processor time that a handheld
 needs for the game.
+
+## Vulkan on Intel graphics (Windows)
+
+Vulkan on Intel's graphics in the processor was much slower than Direct3D 11 (30 against 80 fps in a 2560x1600 window). The cause was
+push descriptors with Intel's Windows driver (101.8626): every draw pushes its buffers and textures, and there each push cost about
+2.5 us of the render thread (3 to 4 ms a frame at 1,300-1,700 draws) and made the graphics chip's frame about 1.5 times longer. That
+driver also needs every binding in every push (`SA_VK_PUSH_ALL`, else a black picture), but fewer bindings did not make a push cheaper.
+A descriptor set a draw, the path phones without push descriptors use, costs much less there, so Intel's Windows driver now gets it.
+`SA_VK_PUSH_DESCRIPTOR=1` = pushes, as before. Other drivers (NVIDIA, AMD, Mesa on Linux, MoltenVK, phones) are unchanged.
+
+Windows PC, Core Ultra 9 275HX with Intel(R) Graphics, hidden 1920x1080 window, Render scale 2x, uncapped, no mods, test save `outside`,
+optimised build; runs one after the other, two rounds (other games ran on the RTX at the same time):
+
+| Intel graphics | fps (median of 20 s) | game_ms | GPU ms a frame (`PS2X_RHI_GPU_TIME` / `PS2X_GPU_TIMING=frame`) |
+|---|---|---|---|
+| Vulkan, pushes (before) | 139 / 164 | 5.3 / 2.8 | 6.9-7.2 |
+| Vulkan, a set a draw (now) | 282 / 209 | 2.6 / 3.1 | 3.9 |
+| Direct3D 11 | 267 / 213 | 2.8 / 3.8 | 5.9-6.3 |
+
+The picture is the same (screenshots compared; only the people walking differ). RTX 5090 with Vulkan keeps pushes: 200 and 240 fps in two
+runs, within the noise of a shared machine. Not measured: a visible window or full screen on Intel (the first report's 30 fps was one;
+hidden runs have no swapchain), Mesa's Intel driver on Linux, other Intel driver versions.

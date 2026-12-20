@@ -163,7 +163,8 @@ def main(argv=None):
         return 1
 
     env = dict(os.environ, SA_NO_SLOT="1", PYTHONUTF8="1")
-    cmd = shlex.split(a.build_cmd) if a.build_cmd else [sys.executable, "-I", os.path.join(root, "tools", "build.py"), "--launcher"]
+    cmd = [t[1:-1] if len(t) > 1 and t[0] == t[-1] == '"' else t for t in shlex.split(a.build_cmd, posix=False)] if a.build_cmd and os.name == "nt" else \
+        shlex.split(a.build_cmd) if a.build_cmd else [sys.executable, "-I", "-X", "utf8", os.path.join(root, "tools", "build.py"), "--launcher"]
     print("--- building the launcher from the new source ---", flush=True)
     code = subprocess.call(cmd, cwd=root, env=env)
     if code == 0:

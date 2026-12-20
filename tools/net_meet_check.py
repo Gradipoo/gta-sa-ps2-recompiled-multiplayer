@@ -51,7 +51,7 @@ def main():
     sanitize = () if os.name == "nt" else ("-fsanitize=address,undefined", "-fno-sanitize-recover=undefined")
     with MeetingPoint() as point:
         headless.run_check(__doc__, "net_meet_check", SOURCES, args=(point.url,), deps=["src/net/*.h", "src/util/*.h"], flags=headless.FLAGS + ("-Wextra",) + sanitize,
-                           libs=("-lws2_32", "-liphlpapi") if os.name == "nt" else ("-lpthread",))
+                           libs=("-lws2_32", "-liphlpapi", "-lwinmm") if os.name == "nt" else ("-lpthread",))
     return 0
 
 

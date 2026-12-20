@@ -30,6 +30,8 @@ namespace ui::textform
         constexpr int kMaxFields = 6;
 
         bool g_open = false;
+        std::mutex g_askMu;
+        std::vector<Form> g_asked; // [sa] requestForm: opened by draw()
         int g_closeWait = 0;
         Form g_form;
         char g_buf[kMaxFields][kBuf] = {};
@@ -76,6 +78,11 @@ namespace ui::textform
         g_refocus = false;
         g_field = 0;
         ui::overlay::swallow(); // the press that opened it is not its close
+    }
+    void requestForm(Form form)
+    {
+        std::lock_guard<std::mutex> l(g_askMu);
+        g_asked.assign(1, std::move(form));
     }
     bool formOpen() { return g_open; }
     void closeForm() { endForm(false); }
@@ -166,6 +173,15 @@ namespace ui::textform
 
     void draw()
     {
+        {
+            std::vector<Form> asked;
+            {
+                std::lock_guard<std::mutex> l(g_askMu);
+                asked.swap(g_asked);
+            }
+            if (!asked.empty())
+                openForm(std::move(asked.front()));
+        }
         if (g_open)
             takeRequests();
         if (!g_open)

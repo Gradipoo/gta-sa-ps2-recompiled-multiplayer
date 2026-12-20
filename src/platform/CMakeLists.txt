@@ -92,6 +92,7 @@ add_library(sa_platform STATIC
     input_router.cpp
     pad_assign.cpp
     share.cpp
+    cpu.cpp
     memory.cpp
     env_file.cpp
     touch/touch.cpp

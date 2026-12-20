@@ -293,7 +293,7 @@ def collect():
                             for k in literal_texts(text[args[i][0]:args[i][1]]) or []:
                                 add(k, path)
         # the key bindings table: {"id", SECTION, LABEL, HELP, default key}
-        if base == "sa_controls.cpp":
+        if base == "sa_control_keys.h":
             for m in re.finditer(r"\{\"[a-z0-9_]+\"\s*,\s*" + STR + r"\s*,\s*" + STR + r"\s*,\s*" + STR + r"\s*,\s*(?:platform::|Key::)", text):
                 for g in (1, 2, 3):
                     add(decode(m.group(g)), path)

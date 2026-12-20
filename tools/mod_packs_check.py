@@ -73,7 +73,7 @@ def main():
     index = open(os.path.join(ROOT, "docs", "MOD_INDEX.md"), encoding="utf-8").read()
     for n, r in recipes:
         check(r["name"] in index and (r["version"] or "") in index, "%s is named in docs/MOD_INDEX.md (with its version, when the recipe has one)" % r["id"])
-        check(mod_packs.badge(r) != "works" or all(p["status"] == "works" for p in r["parts"]), "%s: the badge is not better than its parts" % r["id"])
+        check(mod_packs.badge(r) != "works" or all(p["status"] == "works" or mod_packs.optional_off(p, r) for p in r["parts"]), "%s: the badge is not better than its parts" % r["id"])
         fixes = [p for p in r["parts"] if p.get("match") == "Proper Fixes"]
         if r["id"] == "tde-20th-anniversary":
             check(fixes and fixes[0]["status"] == "partly" and not fixes[0].get("leave_off"), "Proper Fixes is installed switched on (saves load with it)")
@@ -118,6 +118,16 @@ def main():
     r["parts"][1]["status"] = "not_yet"
     r["parts"][1]["leave_off"] = True
     check(mod_packs.badge(r) == "works_in_part", "...and not once a part does not")
+    addon = lambda **kw: lambda r: (all_works(r), r["parts"][1].update(dict(main=False, leave_off=True, status="untested"), **kw))
+    r = copy.deepcopy(base)
+    addon()(r)
+    check(mod_packs.badge(r) == "works" and not mod_packs.validate_recipe(r), "an untested add-on that is off at first does not hold back Works")
+    refused(addon(leave_off=False), "Works with an untested add-on that is switched on")
+    refused(addon(status="not_yet"), "Works with an add-on that is known not to work")
+    refused(addon(status="partly"), "Works with an add-on that works in part")
+    r = copy.deepcopy(base)
+    all_works(r)
+    r["parts"][1].update(status="not_yet", leave_off=True)
     r["parts"] = [dict(p, status="not_yet", leave_off=bool(p["match"])) for p in r["parts"]]
     check(mod_packs.badge(r) == "not_yet", "a pack with no working part says Not yet")
 

@@ -13,6 +13,7 @@
 // Only with game.ram_mb 256 (the arena is the upper half of the 256 MB RAM block): with 128 MB the arena is off, the heap and the
 // stream accounting are the old ones and no extra memory is used.
 
+#include "game/sa_ramview.h"
 #include "game/sa_texarena.h"
 #include "game/sa_addr.h" // [sa] game addresses (cleanup F1: the named constants of this file)
 #include "game/sa_guest.h" // guest RAM readers (load)
@@ -40,7 +41,7 @@ namespace gtasa::texarena
         using namespace ::gtasa::addr::worldrender::texarena; // kFnTexStreamReadStart / End
 
         int g_ramMb = 0;
-        uint8_t *g_ram = nullptr;
+        gtasa::RamPtr g_ram; // game/sa_ramview.h
         bool g_arenaReady = false;
         PS2Runtime::RecompiledFunction g_origAlloc = nullptr;
         PS2Runtime::RecompiledFunction g_origFree = nullptr;

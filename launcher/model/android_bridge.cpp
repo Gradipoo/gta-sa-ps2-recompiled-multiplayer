@@ -15,6 +15,7 @@
 
 #include <SDL3/SDL.h>
 #include <jni.h>
+#include <fcntl.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -428,6 +429,8 @@ namespace launcher::android
         device.check = [] { callAction(0); };
         device.driver = [] { callAction(1); };
         device.problem = [] { callAction(2); };
+        device.storageLine = [] { return callText("storageLine"); };
+        device.storage = [] { callAction(3); };
         phone::setDeviceHooks(std::move(device));
 
         phone::UpdateHooks updates;
@@ -485,6 +488,12 @@ extern "C"
     JNIEXPORT void JNICALL Java_io_github_batinium_sarecomp_LauncherBridge_nativeInit(JNIEnv *env, jclass cls)
     {
         launcher::android::g_bridge = static_cast<jclass>(env->NewGlobalRef(cls));
+    }
+
+    // LauncherBridge.dropFileCache: a file that was just written and synced is read from the card again, not from memory
+    JNIEXPORT void JNICALL Java_io_github_batinium_sarecomp_LauncherBridge_dropFileCache(JNIEnv *, jclass, jint fd)
+    {
+        ::posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);
     }
 
     // LauncherBridge.nativePicked: the answer of a picker the launcher started (null: cancelled)

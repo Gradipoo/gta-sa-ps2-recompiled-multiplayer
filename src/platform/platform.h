@@ -162,6 +162,8 @@ namespace platform
     void quitWatchdog(const char *why);
     // [sa] called (once, on the guard's thread) before the guard ends the process: the run log's "ended normally" marker.
     void setQuitHook(void (*hook)());
+    // [sa] called by exitNow after the output is flushed (Windows: the run log's pipes run empty, sa_diag.cpp)
+    void setExitHook(void (*hook)());
     // The process ends now, without the loader's DLL detach (ExitProcess can hang in a driver's): output flushed first.
     [[noreturn]] void exitNow(int code);
     void beginFrame();
@@ -298,6 +300,12 @@ namespace platform
     void setRawMouseInput(bool on);
     // Mouse motion since the last call, in mouse counts (any thread; one consumer).
     void takeMouseMotion(float &dx, float &dy);
+    // [sa] GYRO: gyro aiming (gyro_aim.h). setGyroWanted: the sensors run only while this is on (player 1's pad when it has a gyroscope,
+    // else on a phone its own; switched at the next pumpEvents). takeGyro: the camera turn in radians since the last call (yaw left
+    // positive, pitch up positive; drift dead zone applied, summed from the samples' timestamps so the poll rate does not matter).
+    // Any thread; one consumer.
+    void setGyroWanted(bool on);
+    void takeGyro(float &yawRad, float &pitchRad);
     // [sa] Real mouse use (|dx| + |dy| counts, a button press adds 8) since the last call, whether or not the mouse is captured
     // and whether or not anything took the motion (fingers' mouse events are not counted). One consumer: the button prompts.
     float takeRealMouseActivity();

@@ -20,6 +20,7 @@ import org.libsdl.app.SDLSurface;
 
 public class LauncherActivity extends SDLActivity {
     private DeviceUi device;
+    private StorageUi storage;
 
     // One library, SDL3 linked into it: libsa_launcher.so (SDL_main is launcherMain)
     @Override
@@ -60,8 +61,14 @@ public class LauncherActivity extends SDLActivity {
             return; // SDL showed its message
         device = new DeviceUi(this);
         LauncherBridge.attach(this, device);
+        StorageChoice.recover(this); // a stopped move of the mods is put right before anything makes their folder
+        storage = new StorageUi(this);
         ModsFolder.ensureFolders(this);
         device.runCheck(null); // the Device section's verdict, in the background (its own process)
+    }
+
+    StorageUi storage() {
+        return storage;
     }
 
     @Override
@@ -69,6 +76,7 @@ public class LauncherActivity extends SDLActivity {
         super.onResume();
         if (device == null)
             return;
+        storage.check(); // a move to finish, the mods' card gone or back
         ModsFolder.sync(this); // [android] drop folder + chosen mods folder -> the game's inbox
         device.afterGame(); // what the last start left: a failure's report, the safe mode's notice
     }

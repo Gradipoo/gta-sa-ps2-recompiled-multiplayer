@@ -45,6 +45,24 @@ class I18nTest(unittest.TestCase):
             self.assertEqual(rc, want, argv)
             self.assertIn("missing: 'A text no language has yet'", out.getvalue())
 
+    def test_tone(self):
+        """Filler, a label too long and a tooltip that repeats its button are refused; short and useful texts are not."""
+        bad = {"This option lets you change the key": "filler", "Simply press a key.": "filler", "A label that goes on and on until nobody reads it": "characters",
+               "Resets the key": "repeats"}
+        good = ["Reset", "Press a key", "Moves the mod to mods-removed. Nothing is deleted.", "Back to {0}", "You can install it once the game is built, then press Play."]
+        problems = i18n.tone_problems(dict.fromkeys(list(bad) + good, "x.cpp"), {"Resets the key": ["Reset key"], good[2]: ["Remove"]})
+        self.assertEqual(sorted(problems), sorted(bad))
+        for text, why in bad.items():
+            self.assertIn(why, problems[text])
+
+    def test_tone_baseline(self):
+        """A new bad text and a baseline line whose text is fine (or gone) both fail the check."""
+        with mock.patch.object(i18n, "tone_problems", return_value={"A new bad text": "why"}), contextlib.redirect_stdout(io.StringIO()) as out:
+            count = i18n.check_tone({"A new bad text": "x.cpp"})
+        self.assertGreater(count, 1)
+        self.assertIn("tone: 'A new bad text' (x.cpp): why", out.getvalue())
+        self.assertIn("take the line out", out.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

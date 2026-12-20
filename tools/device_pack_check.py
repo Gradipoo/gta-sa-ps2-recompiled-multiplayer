@@ -5,6 +5,7 @@ into units, that a stopped build goes on where it was, the pause file, a failing
 Usage:  python3 tools/device_pack_check.py
 """
 import json
+import glob
 import os
 import shlex
 import shutil
@@ -39,7 +40,8 @@ text = open(src).read()
 read = [src] + [x.split('"')[1] for x in text.splitlines() if x.startswith("#include")]
 open(a[a.index("-MF") + 1], "w").write(out + ": " + " \\\n ".join(read) + "\n")
 open(out, "w").write("obj " + "".join(open(x).read() for x in read))
-open(sys.argv[1], "a").write(src + "\n")
+import os
+open("%s.%d" % (sys.argv[1], os.getpid()), "a").write(src + "\n")  # a file for each compile: two appends at once lose lines on Windows
 """
 
 
@@ -309,9 +311,10 @@ def main():
         base = [sys.executable, os.path.join(work, "fake.py"), log]
 
         def compiled():
-            lines = open(log).read().split() if os.path.exists(log) else []
-            if os.path.exists(log):
-                os.remove(log)
+            lines = []
+            for f in glob.glob(log + ".*"):
+                lines += open(f).read().split()
+                os.remove(f)
             return len(lines)
 
         dp.compile_all(units, base, pch, w, 4, 4000)

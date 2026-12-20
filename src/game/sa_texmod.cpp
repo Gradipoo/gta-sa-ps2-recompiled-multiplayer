@@ -188,6 +188,7 @@ namespace sa::texmod
         {
             std::vector<IndexTex> tex;
             std::unordered_map<uint64_t, uint32_t> byHash; // either kind of pixel hash -> tex
+            std::unordered_map<std::string, std::string> discParent; // [sa] dictionary -> its parent in the disc's own `txdp` lines
             size_t dictionaries = 0, unreadable = 0;
             int64_t ms = 0;
             uint64_t bytes = 0;
@@ -239,6 +240,12 @@ namespace sa::texmod
                     std::string leaf = lower(path.substr(path.find_last_of('/') + 1));
                     add(leaf.substr(0, leaf.size() - 4));
                 }
+            std::vector<std::pair<std::string, std::string>> parents;
+            for (const std::string &path : disc.discLooseFiles(".ide"))
+                if (disc.discLooseFile(path, bytes))
+                    sa::imgtxd::takeTxdParents(bytes, [](const std::string &) { return true; }, parents);
+            for (auto &[child, parent] : parents)
+                idx->discParent[child] = parent;
             idx->ms = nowMs() - t0;
             char line[200];
             std::snprintf(line, sizeof(line), "[sa-texmod] index: %zu dictionaries (%.1f MB), %zu textures, %zu unreadable, %lld ms\n",
@@ -464,6 +471,56 @@ namespace sa::texmod
         // [sa] mods.fonts off: a mod's letters are left out, the rest of the mod stays
         bool modFonts() { return settings::value("mods.fonts") != 0; }
 
+        // [sa] Ground grass: the PC game has eight pictures in models/grass/plant1.txd (txgrass0_0 .. txgrass1_3), the disc two sheets in
+        // particle.txd (txgrassbig0 / 1) with the four pictures of a kind one above the other. The sheets a plant1.txd has all four
+        // pictures for. SA_TEXMOD_GRASS=0: none, as before
+        std::string grassPart(const std::string &sheet, int i) { return "txgrass" + sheet.substr(10) + "_" + std::to_string(i); }
+        std::vector<std::string> grassSheets(const std::vector<std::string> &names)
+        {
+            std::vector<std::string> out;
+            if (sa_env::defaultOn("SA_TEXMOD_GRASS"))
+                for (const char *sheet : {"txgrassbig0", "txgrassbig1"})
+                {
+                    int have = 0;
+                    for (int i = 0; i < 4; ++i)
+                        have += std::any_of(names.begin(), names.end(), [&](const std::string &n) { return lower(n) == grassPart(sheet, i); });
+                    if (have == 4)
+                        out.push_back(sheet);
+                }
+            return out;
+        }
+        // ... and one of them made: the pictures at the size of the largest, one above the other
+        bool stackGrass(const std::vector<sa::rwpc::Texture> &dictionary, const std::string &sheet, teximage::Image &img)
+        {
+            teximage::Image part[4];
+            uint32_t w = 0, h = 0;
+            for (int i = 0; i < 4; ++i)
+                for (const sa::rwpc::Texture &t : dictionary)
+                    if (lower(t.name) == grassPart(sheet, i) && t.width && t.rgba.size() == size_t(t.width) * t.height)
+                    {
+                        part[i].width = t.width, part[i].height = t.height, part[i].rgba = t.rgba, part[i].hasAlpha = t.hasAlpha;
+                        w = std::max(w, t.width), h = std::max(h, t.height);
+                        break;
+                    }
+            img = teximage::Image{};
+            for (teximage::Image &p : part)
+            {
+                if (p.rgba.empty())
+                    return false;
+                if (p.width != w || p.height != h)
+                {
+                    teximage::Image sized;
+                    teximage::resample(p, w, h, sized);
+                    sized.hasAlpha = p.hasAlpha;
+                    p = std::move(sized);
+                }
+                img.rgba.insert(img.rgba.end(), p.rgba.begin(), p.rgba.end());
+                img.hasAlpha = img.hasAlpha || p.hasAlpha;
+            }
+            img.width = w, img.height = h * 4;
+            return true;
+        }
+
         std::vector<Source> collectSources(const ModDisc &disc, size_t &ignoredPc, std::string &log)
         {
             std::map<std::string, Source> byKey; // "scope|name"
@@ -494,6 +551,25 @@ namespace sa::texmod
                               : !readFile(pf.path, bytes, 256ull << 20) || !sa::rwpc::listTxdNames(bytes.data(), bytes.size(), names))
                 {
                     log += "[sa-texmod] unreadable PC dictionary " + u8(pf.path) + "\n";
+                    continue;
+                }
+                if (base == "plant1") // no dictionary of the disc: only its grass is used
+                {
+                    Source s;
+                    s.scope = "particle";
+                    s.mod = pf.mod;
+                    s.path = pf.path;
+                    s.rel = leaf;
+                    s.stamp = pf.stamp;
+                    s.bytes = pf.bytes;
+                    s.offset = pf.offset;
+                    s.length = pf.length;
+                    for (const std::string &sheet : grassSheets(names))
+                        if (!byKey.count("particle|" + sheet)) // a mod's own particle.txd wins
+                        {
+                            s.name = s.pcName = sheet;
+                            byKey["particle|" + sheet] = s;
+                        }
                     continue;
                 }
                 for (const std::string &n : names)
@@ -638,6 +714,118 @@ namespace sa::texmod
             }
         }
 
+        // [sa] Tells whether two sources hold the same picture without decoding them: a hash of the native texture's size, its format
+        // fields and 4 KB from its middle (a loose image: the file's). Worker
+        class Fingerprints
+        {
+        public:
+            uint64_t of(const Source &s)
+            {
+                auto [file, fresh] = m_files.try_emplace(s.file());
+                if (fresh && !s.pcName.empty())
+                    sa::imgtxd::eachTexture(s.path, s.offset, s.length, [&](const std::string &name, std::ifstream &in, uint64_t at, uint64_t bytes) {
+                        file->second[name] = sample(in, at + 72, bytes > 72 ? bytes - 72 : 0); // behind the platform, the filter and the two names
+                    });
+                else if (fresh)
+                {
+                    std::ifstream in(s.path, std::ios::binary);
+                    file->second[s.pcName] = sample(in, 0, s.bytes);
+                }
+                const auto t = file->second.find(s.pcName);
+                return t != file->second.end() && t->second ? t->second : s.serial; // unreadable: only like itself
+            }
+
+        private:
+            static uint64_t sample(std::ifstream &in, uint64_t at, uint64_t bytes)
+            {
+                std::vector<uint8_t> head, middle;
+                const uint64_t n = std::min<uint64_t>(bytes, 4096);
+                if (!n || !sa::imgtxd::readRange(in, at, std::min<uint64_t>(bytes, 16), head) ||
+                    !sa::imgtxd::readRange(in, at + (bytes - n) / 2, n, middle))
+                    return 0;
+                for (int i = 0; i < 8; ++i)
+                    head.push_back(static_cast<uint8_t>(bytes >> (8 * i)));
+                head.insert(head.end(), middle.begin(), middle.end());
+                uint64_t plain = 0, interned = 0;
+                gsHwUploadHashes(head.data(), static_cast<uint32_t>(head.size()), plain, interned);
+                return plain;
+            }
+            std::unordered_map<std::string, std::unordered_map<std::string, uint64_t>> m_files;
+        };
+
+        // [sa] Pictures a mod gives to the children of a disc dictionary. The PC game keeps a road's textures in each dictionary that
+        // uses them, the console keeps one copy in their parent (genroads_sfse is empty, its textures are in sanfranroads): a mod that
+        // ships genroads_sfse.txd never reached them. Such a parent's texture takes the picture most of its children's dictionaries
+        // in the mods have, when
+        //  - the child has no texture of that name on the disc,
+        //  - the child's mod has pictures for at least half of the parent's children (a pack for the region: the single house of a
+        //    small mod must not spread to every building that shares the parent),
+        //  - the parent's texture has no picture of its own from the same mod or one of higher priority.
+        // No picture held by more than half of those children: left alone. SA_TEXMOD_PARENT=0: never, as before
+        class ParentPictures
+        {
+        public:
+            ParentPictures(const Index &index, const std::vector<Source> &sources, const std::unordered_map<std::string, uint32_t> &srcOf,
+                           const ModDisc &disc, Fingerprints &prints)
+                : m_sources(sources), m_srcOf(srcOf), m_prints(prints)
+            {
+                if (!sa_env::defaultOn("SA_TEXMOD_PARENT") || sources.empty())
+                    return;
+                int order = 0;
+                for (const ModDisc::ModReport &m : disc.reports())
+                    m_order[m.name] = ++order;
+                std::map<std::string, std::set<std::string>> modsOf; // dictionary -> the mods with a picture for it
+                for (const Source &s : sources)
+                    modsOf[s.scope].insert(s.mod);
+                for (const auto &[child, parent] : index.discParent)
+                {
+                    m_children[parent].push_back(child);
+                    if (const auto m = modsOf.find(child); m != modsOf.end())
+                        for (const std::string &mod : m->second)
+                            ++m_covered[parent][mod];
+                }
+                for (auto &[parent, children] : m_children)
+                    std::sort(children.begin(), children.end());
+                for (const IndexTex &t : index.tex)
+                    if (index.discParent.count(t.txd))
+                        m_childHas.insert(t.txd + "|" + t.name);
+            }
+            // the source for texture `t`, whose own source is `own` (-1: none); -1: no better one
+            int64_t pick(const IndexTex &t, int64_t own)
+            {
+                const auto kids = m_children.find(t.txd);
+                if (kids == m_children.end())
+                    return -1;
+                std::vector<std::pair<uint64_t, uint32_t>> found; // picture, source
+                for (const std::string &child : kids->second)
+                {
+                    const auto s = m_srcOf.find(child + "|" + t.name);
+                    if (s == m_srcOf.end() || m_childHas.count(child + "|" + t.name))
+                        continue;
+                    const std::string &mod = m_sources[s->second].mod;
+                    if (m_covered[t.txd][mod] * 2 >= kids->second.size() && (own < 0 || m_order[mod] > m_order[m_sources[size_t(own)].mod]))
+                        found.push_back({m_prints.of(m_sources[s->second]), s->second});
+                }
+                for (const auto &f : found)
+                    if (size_t(std::count_if(found.begin(), found.end(), [&](const auto &o) { return o.first == f.first; })) * 2 > found.size())
+                    {
+                        ++taken;
+                        return f.second;
+                    }
+                return -1;
+            }
+            size_t taken = 0;
+
+        private:
+            const std::vector<Source> &m_sources;
+            const std::unordered_map<std::string, uint32_t> &m_srcOf;
+            Fingerprints &m_prints;
+            std::unordered_map<std::string, int> m_order;                                   // mod -> its place in the load order
+            std::unordered_map<std::string, std::vector<std::string>> m_children;           // parent -> children, by name
+            std::unordered_map<std::string, std::unordered_map<std::string, size_t>> m_covered; // parent -> mod -> children it has pictures for
+            std::unordered_set<std::string> m_childHas; // "child|texture" on the disc
+        };
+
         // the table for the current mods (worker)
         void rebuild(ModDisc &disc, uint64_t gen)
         {
@@ -699,6 +887,10 @@ namespace sa::texmod
             const std::unordered_map<std::string, std::string> parents = disc.txdParents();
             std::map<std::tuple<uint32_t, uint16_t, uint16_t>, uint32_t> repOf;
             auto gs = std::make_shared<GSHwTexReplaceTable>();
+            Fingerprints prints;
+            std::unique_ptr<ParentPictures> parentPictures;
+            if (index)
+                parentPictures = std::make_unique<ParentPictures>(*index, table->sources, srcOf, disc, prints);
             if (index)
                 for (uint32_t ti = 0; ti < index->tex.size(); ++ti)
                 {
@@ -721,16 +913,18 @@ namespace sa::texmod
                     }
                     if (s == srcOf.end())
                         s = srcOf.find("|" + t.name);
-                    if (s == srcOf.end())
+                    const int64_t own = s == srcOf.end() ? -1 : int64_t(s->second), shared = parentPictures->pick(t, own);
+                    if (own < 0 && shared < 0)
                         continue;
-                    const auto key = std::make_tuple(s->second, t.w, t.h);
+                    const uint32_t source = uint32_t(shared >= 0 ? shared : own);
+                    const auto key = std::make_tuple(source, t.w, t.h);
                     auto r = repOf.find(key);
                     if (r == repOf.end())
                     {
                         Rep rep;
-                        rep.source = s->second;
+                        rep.source = source;
                         rep.w = t.w, rep.h = t.h;
-                        const uint64_t serial = table->sources[s->second].serial;
+                        const uint64_t serial = table->sources[source].serial;
                         rep.fullKey = kFullTag | (serial & 0xFFFFFFFFFFFFull);
                         rep.fitKey = kFitTag | ((serial & 0xFFFFFFull) << 24) | (uint64_t((t.w - 1u) & 0xFFFu) << 12) | ((t.h - 1u) & 0xFFFu);
                         r = repOf.emplace(key, static_cast<uint32_t>(table->reps.size())).first;
@@ -757,6 +951,47 @@ namespace sa::texmod
                     if (t.pixI != t.pixP)
                         gs->byUpload[t.pixI].push_back({id, rep.fullKey, rep.fitKey, t.clutI});
                 }
+            // [sa] Disc textures with equal pixels and an equal palette in several dictionaries, for which the mods have different
+            // pictures: the renderer cannot tell them apart, the first entry is drawn for all. The picture most of those dictionaries
+            // have goes first; as many of each: the first on the disc, as before. SA_TEXMOD_VOTE=0: always the first on the disc
+            if (sa_env::defaultOn("SA_TEXMOD_VOTE"))
+            {
+                const int64_t t0 = nowMs();
+                size_t moved = 0;
+                for (auto &[hash, v] : gs->byUpload)
+                    for (size_t i = 0; i + 2 < v.size(); ++i) // two entries are no majority
+                    {
+                        const uint64_t clut = v[i].clutHash;
+                        if (std::any_of(v.begin(), v.begin() + long(i), [&](const GSHwTexReplacement &r) { return r.clutHash == clut; }))
+                            continue; // that palette is done
+                        if (std::none_of(v.begin() + long(i), v.end(), [&](const GSHwTexReplacement &r) { return r.clutHash == clut && r.id != v[i].id; }))
+                            continue;
+                        std::vector<std::tuple<uint64_t, size_t, size_t>> count; // picture, votes, first entry
+                        for (size_t k = i; k < v.size(); ++k)
+                        {
+                            if (v[k].clutHash != clut)
+                                continue;
+                            const uint64_t p = prints.of(table->sources[table->reps[v[k].id].source]);
+                            const auto c = std::find_if(count.begin(), count.end(), [&](const auto &x) { return std::get<0>(x) == p; });
+                            if (c == count.end())
+                                count.push_back({p, 1, k});
+                            else
+                                ++std::get<1>(*c);
+                        }
+                        size_t best = 0;
+                        for (size_t k = 1; k < count.size(); ++k)
+                            if (std::get<1>(count[k]) > std::get<1>(count[best]))
+                                best = k;
+                        if (best)
+                            std::swap(v[i], v[std::get<2>(count[best])]), ++moved;
+                    }
+                if (moved)
+                {
+                    char line[160];
+                    std::snprintf(line, sizeof(line), "[sa-texmod] %zu shared textures take the picture most of their dictionaries have (%lld ms)\n", moved, (long long)(nowMs() - t0));
+                    log += line;
+                }
+            }
             // [sa] Disc textures that are not replaced but have the same index data as a replaced one (paletted textures that
             // differ only by their palette: small or plain ones in other dictionaries) were drawn with the replacement too: the
             // one-replacement shortcut below dropped the CLUT test, and a CLUT matching no entry took the first one. Such a
@@ -832,6 +1067,8 @@ namespace sa::texmod
                               sharedHashes, keptTextures);
                 log += kept + sharedNames + "\n";
             }
+            if (parentPictures && parentPictures->taken)
+                log += "[sa-texmod] " + std::to_string(parentPictures->taken) + " textures of shared dictionaries take the picture their users' dictionaries have in the mods\n";
             table->gs = gs;
             size_t covered = 0;
             std::vector<bool> used(table->sources.size());
@@ -925,7 +1162,7 @@ namespace sa::texmod
             {
                 // [sa] a big dictionary many others share (an archive's la_gene.txd, 44 MB) is asked for in between others: only the
                 // wanted texture is decoded, instead of all of them each time
-                if (s.length && s.bytes > (8ull << 20) && s.pcName != "font1") // font1 wants font2 as well (fontStar)
+                if (s.length && s.bytes > (8ull << 20) && s.pcName != "font1" && s.rel != "plant1.txd") // font1 wants font2 as well (fontStar)
                 {
                     std::vector<uint8_t> bytes;
                     if (!sa::imgtxd::readFileOrRange(s.path, s.offset, s.length, 256ull << 20, bytes))
@@ -959,6 +1196,11 @@ namespace sa::texmod
                     g_pcCacheId = id;
                 }
                 g_pcCacheUsed = nowMs();
+                if (s.rel == "plant1.txd")
+                {
+                    format = "PC txd grass";
+                    return stackGrass(g_pcCache, s.pcName, img) || (err = "grass pictures not readable in the PC dictionary", false);
+                }
                 for (const sa::rwpc::Texture &t : g_pcCache)
                     if (t.name == s.pcName)
                     {
@@ -1350,6 +1592,17 @@ namespace sa::texmod
                 }
                 g_cv.notify_one();
                 return reply("ok rebuilding (texmod shows the result)");
+            }
+            // [sa] pick [on|off]: how textures with the same index data were told apart since the last `texmod pick`; off = the old picker
+            if (args == "pick" || args == "pick on" || args == "pick off")
+            {
+                const GSHwTexPickStats s = gsHwTexturePickTake();
+                if (args != "pick")
+                    gsHwSetTexturePick(args == "pick on");
+                char line[240];
+                std::snprintf(line, sizeof(line), "ok lookups=%llu remembered=%llu unmatched=%llu flips=%llu textures=%zu flipping=%zu", (unsigned long long)s.lookups,
+                              (unsigned long long)s.remembered, (unsigned long long)s.unmatched, (unsigned long long)s.flips, s.textures, s.flipping);
+                return reply(line);
             }
             if (args == "mem") // what the replacements of the enabled mods would take, per mod, against the device
             {

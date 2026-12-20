@@ -324,7 +324,7 @@ end)
 
 -- ---- people come and go ----
 local own = multiplayer.id()
-local function tell() timer.after(4000, function() if multiplayer.active() and race.phase == "free" then hud.toast(pad.device() == "touch" and T"Races: Settings > Multiplayer" or T("Press %s for races", screen.key("menu"))) end end) end
+local function tell() timer.after(4000, function() if multiplayer.active() and race.phase == "free" then hud.toast(pad.device() == "touch" and T"Races: tap the two people at the top" or T("Press %s for races", screen.key("menu"))) end end) end
 events.on("multiplayer_started", function(n) fights.connected() race.connected(n); own = n; race.hello(); tell() end)
 events.on("multiplayer_ended", function() fights.disconnected() race.disconnected(own or 1); own = nil end)
 events.on("player_joined", function() race.hello() fights.hello() end)

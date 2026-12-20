@@ -132,7 +132,9 @@ adds about 5 ms of delay (`SA_MOUSE_SMOOTH=0` / control command `mouse smooth of
 `mouse smooth <ms>`: a fixed time constant; touch drags are never smoothed). Starting to aim (on foot or the drive-by) keeps
 the mouse's view from the very first frame: the game starts a new aim camera at CJ's (or the vehicle's) heading, and with the
 view to the side, while walking one way and looking another, that one frame flashed a picture from behind him
-(`SA_AIM_START_HOLD=0` / control command `aimstart 0`: as before). The
+(`SA_AIM_START_HOLD=0` / control command `aimstart 0`: as before). On foot the camera then eases to the aim's place and zoom in
+a quarter of a second, and back when you let go, where the game cuts because CJ faces away from the view
+(`SA_AIM_EASE=0` / control command `aimease 0`: the cut). The
 other vehicle views (bonnet, bumper, turret) still drive the right stick. `SA_VEHICLE_MOUSE=0`: always the stick in
 vehicles; `SA_VEHICLE_PITCH=0`: yaw only, as before. Settings: `controls.mouse_sens` (1-20, env `SA_MOUSE_SENS`, default 5 =
 0.0025 rad per mouse count; where the stick is used, it tilts fully at 40 / sens counts per frame),
@@ -152,6 +154,21 @@ While the game has taken the controls away (cutscenes, and scripted scenes such 
 of a new game, which use the ordinary follow camera) the mouse does not move the camera, as the right stick does not on the
 console. `SA_MOUSELOOK_SCRIPTED=1`: the mouse turns the camera then too (the old behaviour).
 
+## Gyro aiming
+
+Aim by turning the controller. Settings > Controls > Gyro aiming: **Gyro aiming** (Off, While aiming, Always; default Off),
+**Gyro sensitivity** (1-20, default 5 = the camera turns as far as your hand, one to one) and **Invert gyro vertical** (the mouse's own
+invert does not count for it). It works with the gyroscope of player 1's pad where SDL reports one (DualSense, DualShock 4, Switch Pro,
+Steam Deck); with no such pad, on a phone or tablet, with its own gyroscope. While aiming means the aim held: on foot R1 (the touch AIM
+button, the aim key), in a vehicle the drive-by aim. The turn goes into the same camera path as the mouse look, so **Mouse looks around**
+(`controls.mouse_look`) must be on, as for the touch drag; the zoom scaling of a scope and the camera hold work as for the mouse, and the
+right stick wins while it is pushed. The angle is rate times the time between the sensor's samples, so it is the same at any frame
+rate; a turning rate under about 2 degrees a second (a pad's idle drift) counts as still.
+
+Off means off: no sensor is opened. On a phone the sensor also stops while the app is in the background. Env: `SA_GYRO_MODE`
+(0 / 1 / 2), `SA_GYRO_SENS`, `SA_GYRO_INVERT_Y`. Rules checked by `python3 tools/gyro_check.py`; a real pad and a phone's own sensor
+are not checked yet.
+
 ## Steady camera
 
 Settings > Gameplay > Camera > **Steady camera** (`controls.steady_camera`, env `SA_STEADY_CAMERA=1`; default off), for
@@ -165,10 +182,9 @@ vehicle views (bonnet, bumper, cinematic) are unchanged. Check: `tools/steadycam
 ## Free drive-by aiming
 
 Driving a car or a motorbike with a pistol (9mm, silenced, Desert Eagle) or an SMG (Micro SMG, MP5, Tec-9) equipped: hold
-the aim button (right mouse) and CJ leans out with the gun; the camera becomes the game's drive-by aim camera with a
-crosshair, the mouse (or the right stick) turns it all the way round (the arm animation follows: front, left, back, right)
+the aim button (right mouse) and CJ leans out with the gun; a crosshair appears, the mouse (or the right stick) turns it all the way round (the arm animation follows: front, left, back, right)
 and up / down, and the fire button (left mouse) shoots where the crosshair points. Let go and CJ sits back, the camera
-returns to the driving view. Steering, throttle and the radio stay on their keys. Shotguns, rifles, heavy weapons and
+goes on from there. Steering, throttle and the radio stay on their keys. Shotguns, rifles, heavy weapons and
 throwables have no drive-by.
 
 Settings > Gameplay > Aiming > Free drive-by aiming (`controls.mouse_driveby`, env `SA_MOUSE_DRIVEBY=0`, live command
@@ -176,10 +192,14 @@ Settings > Gameplay > Aiming > Free drive-by aiming (`controls.mouse_driveby`, e
 and fire sideways, no aiming, and the aim button is the pad's L1 in vehicles. `SA_DRIVEBY_MOUSE=0` keeps the free
 drive-by but turns its camera with the stick emulation.
 
+With the mouse or touch the camera stays where the driving camera is while you aim: the same distance, height and field of
+view, also as they change with the speed, so nothing zooms in when you press the aim button or out when you let go. Looking
+up goes further than in the driving view (the view tilts). `SA_CARAIM_KEEP=0` (live command `caraim keep 0|1`) is the old
+behaviour: the game's own drive-by camera, with a glide of 1.35 s in and out. An aim begun with a gamepad's L1 keeps that one.
+
 The aim starts where you look: with the mouse camera turned to the side of or behind the vehicle, pressing aim starts the
-drive-by camera at that heading (and CJ leans out to that side) instead of at the vehicle's front; the height of the view
-is the drive-by camera's own. `SA_CARAIM_CARRY=0` (live command `caraim 0|1`) is the old behaviour: the aim always starts
-facing the front of the vehicle.
+aim at that heading (and CJ leans out to that side) instead of at the vehicle's front. `SA_CARAIM_CARRY=0` (live command
+`caraim 0|1`) is the old behaviour: the aim always starts facing the front of the vehicle, with the drive-by camera.
 
 The view stays where you aimed: letting go of the aim hands the heading back to the mouse camera, as if you had moved the
 mouse there, instead of swinging the view back behind the vehicle; after the usual delay without mouse movement
@@ -312,6 +332,11 @@ keyboard|playstation|xbox|nintendo|touch` (what Auto saw last), `glyphs text <de
   the free drive-by, the right stick (touch: the camera drag) turns the aim and the game's own L1 is held back, so it only aims;
   Circle fires. With the aim held, **D-pad left / right change the weapon** (the PC's aim + wheel); up / down stay the radio.
   `SA_PAD_DRIVEBY=0` / `controls.mouse_driveby` Off: L1 is the game's own again.
+- **Gamepad layout** (F2 > Controls > Gamepad; `controls.pad_layout`, `SA_PAD_LAYOUT=1`): *Classic* (default) is the PS2's. *Modern* puts gas on
+  **RT / R2** and brake / reverse on **LT / L2** while you drive a car or a motorbike, as in newer GTA games. A / Cross then looks right, X / Square looks left, both
+  together look behind; the handbrake stays RB / R1. On foot, on bicycles (A / Cross pedals), in boats and aircraft, in the menus and in the garages every button stays as
+  it was, and the game's button prompts follow. A trigger is on or off, not gradual. Player 1's gamepad only, and not with the PS2 key
+  layout. It comes after the button remap: with both triggers already remapped to Cross and Square, set those rows back to Default.
 - **Button remap** (F2 > Controls > Pad buttons, Pad shoulders and D-pad > Remap ...; `controls.padmap_<button>`, `SA_PADMAP=0` off): one row per PS2 button
   (Cross ... R2) saying which button of your pad presses it (Default = the same one, *Nothing* = none). It applies to the real gamepad
   in the game and in the menus that read the PS2 report (F5 menu, pause menu); the on-screen touch controls keep their own meaning.
@@ -355,7 +380,8 @@ In the pause menu, the trainer (with its Mods and CLEO tabs) and the Mod Bay onl
 their PS2 symbols, and a drag never turns the camera or starts the stick; while the settings menu is open only the top
 row. A touch that lands on no control (in a menu, say) goes to the menus (below). A finger can slide from one button to its neighbour (Square to Cross, Gas to Brake), several fingers work at
 once, and AIM lets go by itself when CJ gets into a vehicle or a menu opens. The top-centre row: hide / show the
-controls, the settings menu (the gear) and the trainer (the spark).
+controls, the settings menu (the gear), the trainer (the spark) and, only while you play with others, the [Multiplayer page](MULTIPLAYER.md#on-a-phone-or-with-a-controller) (two people, at the right
+end, so the others stay where they are).
 
 **What they show.** By default each button shows what it does right now: a fist to attack, a runner to sprint, a car
 door to get in, a speedometer to accelerate. The attack button shows the kind of weapon in hand. The get-in button is
@@ -454,7 +480,7 @@ orange frame), drag it to move it, pinch with two fingers to resize it. Around t
 *Undo* takes back moves, sizes, switches, loaded layouts and *Reset all*, one by one, until the editor is closed; what was saved into or
 deleted from your saved layouts stays so. Nothing can be dragged off the screen or onto a fold: a group or a control
 pushed past an edge stays at the edge. Changes are saved at once, for the screen class in use. The small buttons at the top
-(hide, settings, trainer) are picked, moved, resized and switched off the same way. Moved away from the top they are not drawn
+(hide, settings, trainer, multiplayer) are picked, moved, resized and switched off the same way. Moved away from the top they are not drawn
 over the settings and trainer menus. Start and settings cannot both be switched off: one of them has to open a menu.
 
 ### Menu keys
@@ -610,7 +636,7 @@ by touch and by a controller, the same way (`src/ui/overlay_exit.h`):
 | Report page (`report`) | F5 > Tools > Report a problem (F10 or its chord when you bound a key) | X | closes | closes | closes |
 | Keyboard map / Controls page (`keymap`) | F2 > Controls > Menu keys > Keyboard map, F5 > Settings > Controls, F5 > Tools > Keyboard map | X | cancels a key wait, else closes (back to F2 / the F5 tab) | closes | closes |
 | Achievements page (`achievements`) | F2 > Achievements, F5 > Achievements (Enter on the tab) | X | closes the sign-in box first (a pad types in it: B erases a letter, Select cancels), else closes (back to F2 / the F5 tab) | closes | closes the box first, else closes |
-| Multiplayer page (`multiplayer`) | F2 > Multiplayer, F5 > Link > Multiplayer | X | closes a text box first, then one level up, then closes | closes | the same as B |
+| Multiplayer page (`multiplayer`) | F2 > Multiplayer, F5 > Link > Multiplayer, the two people of the touch controls (a second tap closes) | X, an arrow back on the pages behind a row | closes a text box first, then one level up, then closes | closes | the same as B |
 | Saves page (`saves`) | F2 > Saves, F5 > Saves (Enter on the tab) | X | closes (back to F2) | closes | the same as B |
 | Debug capture window (`debugcap`) | the Debug button after a capture | Close | closes | closes | closes |
 | Layout editor (`touch_editor`) | Edit layout (Session, at the end of F2's page list; also Controls > Touch layout) | Done | leaves | leaves | leaves |
@@ -622,7 +648,9 @@ keys and a Back / Close button; `tools/overlay_exits_live.py` opens every declar
 tap on its X, by B, by Start and by Escape (`overlay list|state|open|close|press` on the control channel).
 
 **Leaving the game.** The settings menu's page list ends with a *Session* group: **Edit layout** (the layout editor, one tap
-away; the same as Controls > Touch layout > Edit layout) and **Exit to launcher** (asks for a second tap). Exit ends the game as a closed
+away; the same as Controls > Touch layout > Edit layout) and **Exit to launcher** (asks for a second tap). With a pad: hold Select and press Start
+(the menu chord) for the F5 menu, then Settings > **Quit the game** (or *Exit to launcher*) at its end; a card asks first, D-pad right says yes
+(`SA_F5_QUIT=0` drops that row). Exit ends the game as a closed
 window does (the run log is finished, settings are already saved; the game's own save is the pause menu's) and then, per platform:
 
 | | What *Exit* does |
@@ -631,7 +659,7 @@ window does (the run log is finished, settings are already saved; the game's own
 | iPhone / iPad | the launcher shares the app's process and cannot be entered twice, so the item reads **Quit the game (reopen the app to return to the launcher)** and closes the app cleanly |
 | Windows / macOS / Linux | the window closes. A launcher that started the game (`SA_LAUNCHER_EXE`, `SA_LAUNCHER_PID` in its environment) that is still running brings its window back by itself when the game ends; one that quit when the game started (*After Play: Close*) is started again. A game started by hand has no launcher: the item reads **Quit the game** |
 
-On the touch controls the top row (hide, the gear, the spark) is drawn also while the controls are hidden
+On the touch controls the top row (hide, the gear, the spark, the two people) is drawn also while the controls are hidden
 (a little fainter), unless the player switched a button off in the layout editor; the first time a touch device plays for a few seconds a toast says *Tap the gear at
 the top for settings. Edit layout moves the buttons.* (kept in `sa.ini` as `touch.hint_seen`; `SA_TOUCH_HINT=1` shows it again).
 While the layout editor is open the game takes no input, and Escape, B or Start leave it as Done does.
@@ -685,7 +713,7 @@ threads of their own (2-4 s). A press while one is being written is ignored (the
 `bugshot.before` off only the frames after the press are saved and nothing is kept while playing.
 
 The log tail comes from the run log (`docs/REPORTING.md`): every line, C++ streams included. With the run log off
-(`SA_RUNLOG=0`, Windows): when the game's output goes to a file (the launcher's `launcher_game.log`, `tools/run.py`), its
+(`SA_RUNLOG=0`): when the game's output goes to a file (the launcher's `launcher_game.log`, `tools/run.py`), its
 last lines are read from there; in a terminal (macOS, Linux) the game keeps its last lines as they are printed
 (`SA_BUGSHOT_LOG=0`: not); on Windows with a console window the log tail is left out.
 
@@ -754,7 +782,7 @@ state, whether the drive-by task runs, camera mode, radio wheel steps) and
 
 Touch controls: `touch` (state: mode, what is shown, context, the pad they send, layout size), `touch on|off|auto` (the
 mode for this run), `touch down|move|up|cancel <finger> <target>` (a synthetic touch through SDL's finger events;
-target `@CROSS`, `@STICK+60,0` - UI coordinates from a control's middle -, `@top:settings`, or `fx fy` as fractions of the
+target `@CROSS`, `@STICK+60,0` - UI coordinates from a control's middle -, `@top:settings` (`hide`, `trainer`, `multiplayer`), or `fx fy` as fractions of the
 window), `touch edit on|off`, `touch context <on_foot|car|aircraft|menu...>` (what the editor shows), `touch page contexts|more|layouts|off` (its sheet), `touch undo`, `touch hand
 left|right`, `touch scale <70-140>`, `touch opacity <30-100>` (the top row has its own size and opacity: F2 > Controls > Touch layout, `touch.top_scale` 60-140, `touch.top_opacity` 20-100), `touch look on|off|<1-20>` (drag to look around, its
 speed). Hidden runs read the touch pad although they ignore the physical one; a synthetic touch on no control reaches

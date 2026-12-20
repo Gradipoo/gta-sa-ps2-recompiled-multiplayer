@@ -12,6 +12,7 @@
 // shows the newest game frame that had ended (flipped, ps2LastGameFrameEndNs) when the host frame began. Rows are PRESENTS, what the display was given: a repeat of a
 // game frame while the camera moves is a 0 deg row followed by a double one. No per-frame image hash: a hash of the presented
 // picture would need a GPU readback every frame (a stall); F9's own frames carry the picture.
+#include "game/sa_ramview.h"
 #include "game/sa_jitterrec.h"
 #include "game/sa_addr.h"
 #include "game/sa_guest.h"
@@ -67,7 +68,7 @@ namespace gtasa::jitterrec
             float pos[3] = {}, fwd[3] = {}, up[3] = {}, ply[3] = {};
         };
 
-        uint8_t *g_ram = nullptr;
+        gtasa::RamPtr g_ram; // game/sa_ramview.h
         PS2Runtime::RecompiledFunction g_orig = nullptr;
         bool g_on = false;
         std::mutex g_mutex;

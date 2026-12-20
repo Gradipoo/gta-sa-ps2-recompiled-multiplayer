@@ -91,7 +91,7 @@ int main()
     CHECK(padTarget({"nonsense"}).empty());
     CHECK(padButtons("pad:r1+cross+zzz").size() == 2 && padButtons("pad:r1+cross")[0] == "cross");
     CHECK(targetLabel("pad:cross+l1+r1") == "Cross + L1 + R1" && targetLabel("F7") == "F7");
-    CHECK(keyNameChoices().size() > 60);
+    CHECK(targetLabel("pad:up+l3") == "Up + L3");
     // what the mod says
     const std::string readme = "Garage menu\n===========\nPress F7 to open the garage menu.\nHold Ctrl and press X to sell.\nthe letter k is not a key here, kerb\nPress K to stop\n";
     CHECK(mentionIn(readme, "F7") == "Press F7 to open the garage menu.");
@@ -101,6 +101,25 @@ int main()
     CHECK(mentionIn(readme, "F8").empty() && mentionIn(readme, "G").empty() && mentionIn("", "F7").empty());
     CHECK(mentionIn("the F70 value", "F7").empty()); // not a whole word
     CHECK(mentionIn("open it with \"Q\" or so", "Q") == "open it with \"Q\" or so");
+    // waiting for a key: what is held at the start does not count, Esc cancels, a key is taken as it goes down
+    {
+        using Step = KeyCapture::Step;
+        KeyCapture c;
+        CHECK(c.frame({257}, 256, 0, true) == Step::Waiting && !c.armed); // the Enter that opened it
+        CHECK(c.frame({}, 256, 0, false) == Step::Waiting && c.armed);
+        CHECK(c.frame({84, 85}, 256, 0, true) == Step::Key && c.key == 84);
+        CHECK(c.frame({86}, 256, 0, true) == Step::Key && c.key == 86); // the first was refused by the caller: the next one counts
+        CHECK(c.frame({256}, 256, 0, true) == Step::Cancelled);
+        // pad buttons held together are one combination, taken when the last is let go
+        KeyCapture p;
+        CHECK(p.frame({}, 256, 1u << 4, false) == Step::Waiting && !p.armed); // Cross still down from the press that opened it
+        p.frame({}, 256, 0, false);
+        CHECK(p.frame({}, 256, 1u << 8, false) == Step::Waiting);
+        CHECK(p.frame({}, 256, 1u << 8 | 1u << 4, false) == Step::Waiting);
+        CHECK(p.frame({}, 256, 1u << 4, false) == Step::Waiting);
+        CHECK(p.frame({}, 256, 0, false) == Step::Pad && p.target == "pad:cross+l1");
+        CHECK(p.frame({}, 256, 0, false) == Step::Waiting);
+    }
     std::printf(g_fail ? "modkeymap-check: %d FAILED\n" : "modkeymap-check: all ok\n", g_fail);
     return g_fail ? 1 : 0;
 }

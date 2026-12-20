@@ -455,15 +455,15 @@ namespace gtasa::modkeymap
     namespace
     {
         Capture g_cap;
-        bool g_capOn = false, g_capArmed = false;
-        uint32_t g_capPad = 0;
+        bool g_capOn = false;
+        KeyCapture g_capKeys; // [sa] the rules of it: shared with the launcher
         std::mutex g_capMu;
     } // namespace
     void armCapture(Capture c)
     {
         std::lock_guard<std::mutex> l(g_capMu);
         g_cap = std::move(c);
-        g_capOn = true, g_capArmed = false, g_capPad = 0;
+        g_capOn = true, g_capKeys = KeyCapture();
     }
     bool capturing()
     {
@@ -483,45 +483,33 @@ namespace gtasa::modkeymap
     bool captureFrame(const std::vector<int> &pressedKeys, uint32_t padHeld, bool anyKeyHeld)
     {
         Capture cap;
+        KeyCapture::Step step;
+        std::string target;
+        int key = 0;
         {
             std::lock_guard<std::mutex> l(g_capMu);
             if (!g_capOn)
                 return false;
-            if (!g_capArmed)
-            {
-                g_capArmed = !anyKeyHeld && padHeld == 0;
-                return true;
-            }
+            step = g_capKeys.frame(pressedKeys, platform::KEY_ESCAPE, padHeld, anyKeyHeld);
             cap = g_cap;
+            target = g_capKeys.target, key = g_capKeys.key;
         }
-        std::string target;
-        for (int k : pressedKeys)
+        if (step == KeyCapture::Step::Waiting)
+            return true;
+        if (step == KeyCapture::Step::Cancelled)
         {
-            if (k == platform::KEY_ESCAPE)
-            {
-                cancelCapture();
-                trainer::showToast("Not changed");
-                return false;
-            }
-            if (const std::string why = refusalFor(k); !why.empty())
+            cancelCapture();
+            trainer::showToast("Not changed");
+            return false;
+        }
+        if (step == KeyCapture::Step::Key)
+        {
+            if (const std::string why = refusalFor(key); !why.empty())
             {
                 trainer::showToast("Not that key: " + why);
                 return true;
             }
-            target = platform::keyName(k);
-            break;
-        }
-        if (target.empty())
-        {
-            std::lock_guard<std::mutex> l(g_capMu);
-            g_capPad |= padHeld;
-            if (padHeld != 0 || g_capPad == 0)
-                return true;
-            std::vector<std::string> names;
-            for (size_t i = 0; i < padButtonNames().size(); ++i)
-                if (g_capPad >> i & 1u)
-                    names.push_back(padButtonNames()[i]);
-            target = padTarget(names);
+            target = platform::keyName(key);
         }
         cancelCapture();
         std::string why;

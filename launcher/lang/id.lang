@@ -67,7 +67,12 @@ Add the game pack first	Tambahkan paket game dulu
 Add the language	Tambahkan bahasa
 Add your Apple ID in Xcode > Settings > Accounts, then check again.	Tambahkan Apple ID-mu di Xcode > Settings > Accounts, lalu periksa lagi.
 Add your Apple ID in Xcode. With a free one, the app stops after 7 days.	Tambahkan Apple ID-mu di Xcode. Dengan yang gratis, aplikasi berhenti setelah 7 hari.
-Add your own .gxt translation to a spare slot. Pick the slot that has your accents.	Tambahkan terjemahan .gxt milikmu ke slot kosong. Pilih slot yang memuat aksen bahasamu.
+Got San Andreas on PC? Look in its text folder for french.gxt, german.gxt, italian.gxt or spanish.gxt.	Punya San Andreas di PC? Cari french.gxt, german.gxt, italian.gxt, atau spanish.gxt di folder text.
+On Steam, right-click the game, then Manage > Browse local files.	Di Steam, klik kanan game-nya, lalu Manage > Browse local files.
+It has to be the old San Andreas. The Definitive Edition doesn't have these files.	Harus San Andreas yang lama. Definitive Edition tidak punya file ini.
+European PS2 discs have them too, in the TEXT folder.	Disc PS2 Eropa juga punya, di folder TEXT.
+Fan translations work as well. Pick the language that has the same accents as yours.	Terjemahan penggemar juga bisa. Pilih bahasa yang aksennya sama dengan bahasamu.
+This file is from the PC game. That's fine, you'll still see the right buttons.	File ini dari game PC. Tidak masalah, tombol yang muncul tetap benar.
 Address {0}, but no code. That works only if your friend plays without one.	Alamat {0}, tetapi tanpa kode. Itu hanya berhasil jika temanmu bermain tanpa kode.
 Adds a frame between two game frames. Needs macOS 26; best at 45 FPS or more.	Menambah satu frame di antara dua frame game. Perlu macOS 26; terbaik pada 45 FPS atau lebih.
 After the install	Setelah instalasi
@@ -440,7 +445,6 @@ Drop your .iso here	Taruh .iso-mu di sini
 ELF ONLY	HANYA ELF
 Each press shows the next page: performance, target, info, boxes	Tiap tekan menampilkan halaman berikutnya: performa, target, info, kotak
 Each setting is in the game: F2 > Graphics.	Semua pengaturannya ada di dalam game: F2 > Graphics.
-Earlier	Lebih awal
 Edit name, category and note	Ubah nama, kategori, dan catatan
 Edit {0}	Ubah {0}
 Empty: the mod's own name	Kosong: nama mod itu sendiri
@@ -515,13 +519,11 @@ Game pack built. Open the app.	Paket game jadi. Buka aplikasinya.
 Game pack imported	Paket game diimpor
 Game status and a problem report	Status game dan laporan masalah
 Get DLSS files...	Dapatkan file DLSS...
-Get Git	Dapatkan Git
 Get the newest release by hand if GitHub is blocked.	Ambil rilis terbaru secara manual jika GitHub diblokir.
 Get the update	Dapatkan pembaruan
 Getting the DLSS files	Mengambil file DLSS
 Getting the DLSS files...	Mengambil file DLSS...
 Getting the compiler ready.	Menyiapkan kompiler.
-Git missing	Git tidak ada
 Go back to the previous version	Kembali ke versi sebelumnya
 Google's installer for the Android SDK, version 21.0: newer ones no longer accept the licences. On a Mac or Linux, put mac or linux in place of win in the address.	Penginstal Google untuk Android SDK, versi 21.0: yang lebih baru tidak lagi menerima lisensi. Di Mac atau Linux, ganti win dengan mac atau linux di alamatnya.
 Google's licences	Lisensi Google
@@ -658,18 +660,14 @@ Last check	Pemeriksaan terakhir
 Last problem	Masalah terakhir
 Last report	Laporan terakhir
 Last updated {0}.	Terakhir diperbarui {0}.
-Later	Nanti
 Latest main	Main terbaru
 Latest main needs the main branch checked out.	Main terbaru butuh branch main yang di-checkout.
 Less input delay on an NVIDIA RTX card. Frame generation turns it on by itself.	Jeda input lebih kecil di kartu NVIDIA RTX. Frame generation menyalakannya sendiri.
 Libraries	Pustaka
 Light	Terang
 Listing backups	Memuat daftar cadangan
-Load order	Urutan muat
 Loaded {0}. Your old settings are backed up.	{0} dimuat. Pengaturan lamamu sudah dicadangkan.
 Loading...	Memuat...
-Loads later: it wins over the mods before it	Dimuat belakangan: menang atas mod sebelumnya
-Loads sooner: the mods after it win over it	Dimuat lebih awal: mod sesudahnya menang atasnya
 Location	Lokasi
 Locked	Terkunci
 Log copied, without your name or device ids.	Log disalin, tanpa namamu atau ID perangkat.
@@ -724,6 +722,7 @@ Missing: {0}	Hilang: {0}
 Mobile	Seluler
 Mod names and profiles (*.json)	Nama mod dan profil (*.json)
 Mod pack (*.zip, *.7z, *.rar)	Paket mod (*.zip, *.7z, *.rar)
+Mod storage	Penyimpanan mod
 Mod {0} of {1}	Mod {0} dari {1}
 Models	Model
 Mods	Mod
@@ -833,7 +832,6 @@ Not chosen yet.	Belum dipilih.
 Not enough free space	Ruang kosong tidak cukup
 Not enough space: free {0} GB, then press Continue.	Ruang tidak cukup: kosongkan {0} GB, lalu tekan Lanjutkan.
 Not in it:	Tidak termasuk:
-Not installed	Belum terinstal
 Not installed from here yet	Belum diinstal dari sini
 Not installed: {0}	Tidak terinstal: {0}
 Not known yet	Belum diketahui
@@ -853,7 +851,6 @@ Nothing here is required on this system	Tidak ada yang diperlukan di sistem ini
 Nothing in it is a mod this game can use.	Tidak ada mod di dalamnya yang bisa dipakai game ini.
 Nothing leaves this device unless you send it	Tidak ada yang keluar dari perangkat ini kecuali kamu mengirimnya
 Nothing locked: everything is unlocked.	Tidak ada yang terkunci: semuanya sudah terbuka.
-Nothing of it shows, so it is switched off.	Tidak ada yang tampil, jadi dimatikan.
 Nothing of this kind yet.	Belum ada yang semacam ini.
 Nothing the game loads	Tidak ada yang dimuat game
 Nothing to build	Tidak ada yang dibangun
@@ -983,8 +980,6 @@ Preparing the game and the phone pack	Menyiapkan game dan paket ponsel
 Preparing the pack...	Menyiapkan paket...
 Press again to stop	Tekan lagi untuk berhenti
 Press again: go back (the launcher restarts)	Tekan lagi: kembali (launcher dimulai ulang)
-Priority {0}	Prioritas {0}
-Priority {0}  ·  position {1} of {2}	Prioritas {0}  ·  posisi {1} dari {2}
 Privacy	Privasi
 Processor	Prosesor
 Processor too old	Prosesor terlalu tua
@@ -1001,7 +996,7 @@ Put the file in this folder without unpacking it.	Taruh file di folder ini tanpa
 Put the mods in place	Tempatkan mod
 Put your .iso on the device (AirDrop, iCloud Drive or Files). The app asks for it.	Taruh .iso-mu di perangkat (AirDrop, iCloud Drive, atau Files). Aplikasi akan memintanya.
 Python 3 wasn't found. Install Apple's Command Line Tools (xcode-select --install).	Python 3 tidak ditemukan. Instal Command Line Tools Apple (xcode-select --install).
-Python 3 wasn't found. Install Python from python.org and tick "Add python.exe to PATH".	Python 3 tidak ditemukan. Instal Python dari python.org dan centang "Add python.exe to PATH".
+Python is missing. Unpack the whole download again, or run start-windows.bat: it can install Python for you.	Python tidak ada. Ekstrak ulang seluruh unduhan, atau jalankan start-windows.bat: Python bisa dipasangkan untukmu.
 Python 3 wasn't found. Install your distribution's python3 package (Python 3.8 or newer).	Python 3 tidak ditemukan. Instal paket python3 dari distribusimu (Python 3.8 atau lebih baru).
 Python stopped with an error. Open the log.	Python berhenti karena kesalahan. Buka log.
 Quick	Cepat
@@ -1056,7 +1051,6 @@ Report page	Halaman laporan
 Report this problem	Laporkan masalah ini
 Report zip made: {0}	Zip laporan dibuat: {0}
 Reset	Reset
-Reset all keys of this mod	Reset semua tombol mod ini
 Restart it normally, then try again.	Nyalakan ulang seperti biasa, lalu coba lagi.
 Restart the phone normally, then look again.	Nyalakan ulang ponsel seperti biasa, lalu cari lagi.
 Restarting to rebuild the launcher	Memulai ulang untuk membangun launcher
@@ -1231,7 +1225,7 @@ The Android tools are missing. Set them up first.	Alat Android tidak ada. Siapka
 The C++ Clang tools are missing	Alat Clang C++ tidak ada
 The C++ compiler for the Windows game.	Kompiler C++ untuk game Windows.
 The Command Line Tools didn't install	Command Line Tools gagal diinstal
-The USA disc is English only. For other languages, add your own text file.	Disc USA hanya berbahasa Inggris. Untuk bahasa lain, tambahkan file teks milikmu.
+The USA disc only has English. You can add another language below.	Disc USA cuma ada bahasa Inggris. Bahasa lain bisa kamu tambahkan di bawah.
 The address is copied.	Alamat disalin.
 The app	Aplikasi
 The app and the pack are from the same version.	Aplikasi dan paket berasal dari versi yang sama.
@@ -1321,6 +1315,7 @@ The launcher can't open that page.	Launcher tidak membuka halaman itu.
 The launcher couldn't restart itself	Launcher tidak bisa memulai ulang dirinya
 The licences couldn't be accepted	Lisensi tidak bisa disetujui
 The link is under DOWNLOAD, far down the page.	Tautannya ada di bagian DOWNLOAD, jauh di bawah halaman.
+Version 1.4, September 2026. The older version from MixMods installs too.	Versi 1.4, September 2026. Versi lama dari MixMods juga bisa dipasang.
 The list comes from RetroAchievements when you open this page.	Daftar ini diambil dari RetroAchievements saat kamu membuka halaman ini.
 The list of packs is missing.	Daftar paket tidak ada.
 The log of the running task	Log tugas yang sedang berjalan
@@ -1363,11 +1358,9 @@ The readme is long. Only the start is shown.	Readme-nya panjang. Hanya bagian aw
 The recording is a separate file.	Rekaman adalah file terpisah.
 The report is gone. Make it again.	Laporan sudah hilang. Buat lagi.
 The report is ready.	Laporan siap.
-The same as pressing A on the mod in the game's mod manager. Applies at the next start.	Sama seperti menekan A pada mod di pengelola mod game. Berlaku saat mulai berikutnya.
 The signing key step failed	Langkah kunci penandatanganan gagal
 The source changed since the last build	Sumber berubah sejak build terakhir
 The source couldn't be replaced	Sumber tidak bisa diganti
-The switch turns the whole pack off. On again, the mods that were on come back.	Sakelar ini mematikan seluruh paket. Saat dinyalakan lagi, mod yang tadinya aktif kembali.
 The task	Tugas
 The window as you see it, in Media	Jendela seperti yang kamu lihat, di Media
 There is already a profile with that name.	Sudah ada profil dengan nama itu.
@@ -1819,6 +1812,7 @@ Join code	Kode gabung
 Ask your friend for the join code. It is in the invite too.	Minta kode gabung dari temanmu. Kodenya juga ada di undangan.
 Looking for games in your network...	Mencari game di jaringanmu...
 None yet. The host's game has to be running, in the same Wi-Fi. Guest Wi-Fi and firewalls can hide it.	Belum ada. Game host harus berjalan, di Wi-Fi yang sama. Wi-Fi tamu dan firewall bisa menyembunyikannya.
+Windows asks whether friends may reach the game. Say yes.	Windows menanyakan apakah teman boleh menjangkau game ini. Pilih Ya.
 Windows, Mac and iPhone ask the host once whether to allow the game. It needs a yes.	Windows, Mac, dan iPhone bertanya sekali kepada host apakah game diizinkan. Jawabannya harus ya.
 Build now	Build sekarang
 Build the game once more?	Build game sekali lagi?
@@ -1832,6 +1826,7 @@ The game pack has to be made once more: {0}.	Paket game perlu dibuat sekali lagi
 Until then you can play with the old one.	Sampai saat itu kamu bisa main dengan yang lama.
 this version fixes a fault in the game's code	versi ini memperbaiki kesalahan di kode game
 this version fixes a freeze at the casino doors	versi ini memperbaiki macet di pintu kasino
+this version fixes a freeze when memory runs low	versi ini memperbaiki macet saat memori hampir habis
 Delete this save?	Hapus simpanan ini?
 This can't be undone.	Ini tidak bisa dibatalkan.
 QUICK SAVES AND AUTOSAVES	SIMPANAN CEPAT DAN OTOMATIS
@@ -1944,9 +1939,85 @@ More	Lainnya
 No mods yet. Press Add mod and choose a .zip.	Belum ada mod. Tekan Tambah mod dan pilih .zip.
 No mods yet. Drop a .zip / .7z / .rar here or press Add mod.	Belum ada mod. Seret .zip / .7z / .rar ke sini atau tekan Tambah mod.
 Keys	Tombol
-Mod's own key: {0}	Tombol bawaan mod: {0}
 Thousands of extra props on the map: trees, signs, rubbish, street furniture and small scenes.	Ribuan objek tambahan di peta: pohon, papan tanda, sampah, perabot jalan, dan adegan kecil.
+More life in the streets: people who sit, talk, work and queue at hundreds of places, and 16,000 extra props.	Jalanan lebih hidup: orang duduk, mengobrol, bekerja, dan mengantre di ratusan tempat, plus 16.000 objek tambahan.
+Junior_Djjr also thanks Ezekiel, Mixamo, GTA IV, Keri and Crazed.	Junior_Djjr juga berterima kasih kepada Ezekiel, Mixamo, GTA IV, Keri, dan Crazed.
+Things people hold, such as phones, cigarettes and umbrellas, do not show.	Benda yang dipegang orang, seperti ponsel, rokok, dan payung, tidak terlihat.
+A few scenes do not appear: gas stations and broken-down cars.	Beberapa adegan tidak muncul: pom bensin dan mobil mogok.
+For fewer or more people, copy Urbanize.ini from a folder in (settings) into CLEO/Urbanize of the installed mod.	Untuk orang lebih sedikit atau lebih banyak, salin Urbanize.ini dari folder di (settings) ke CLEO/Urbanize pada mod yang terpasang.
+Not tried with the rest of this pack yet, so it is switched off.	Belum dicoba dengan bagian lain paket ini, jadi dimatikan.
 The file is under Releases, on the right of the page or below the files.	Berkasnya ada di Releases, di sisi kanan halaman atau di bawah daftar berkas.
 Only for use with another mod, so it is switched off at first.	Hanya untuk dipakai bersama mod lain, jadi awalnya dimatikan.
-Seen in three places so far. Long play is not tried.	Sejauh ini dilihat di tiga tempat. Permainan lama belum dicoba.
 Made with the mod's community; the mappers are named in the files of the mod.	Dibuat bersama komunitas mod ini; para pembuat petanya disebut di berkas mod.
+Aim	Bidik
+Also: {0}	Juga: {0}
+Back / brake	Mundur / rem
+Back to {0}	Kembali ke {0}
+Camera mode	Mode kamera
+Choose a key	Pilih tombol
+Choose buttons	Pilih tombol
+Controller buttons	Tombol pengontrol
+Crouch	Jongkok
+Cycle weapon left / look left	Senjata sebelumnya / lihat kiri
+Cycle weapon right / look right	Senjata berikutnya / lihat kanan
+Enter / exit vehicle	Naik / turun kendaraan
+Fire / attack	Tembak / serang
+Fire when targeting (L1)	Tembak saat membidik (L1)
+Forward / accelerate	Maju / gas
+Handbrake	Rem tangan
+Horn	Klakson
+Jump	Lompat
+Key {0}	Tombol {0}
+Left / steer left	Kiri / belok kiri
+Look behind	Lihat ke belakang
+Map	Peta
+Move	Pindahkan
+Next weapon (vehicle)	Senjata berikutnya (kendaraan)
+Performance log (CSV)	Log performa (CSV)
+Press a key	Tekan sebuah tombol
+Previous weapon (vehicle)	Senjata sebelumnya (kendaraan)
+Quick load	Muat cepat
+Reset all	Reset semua
+Right / steer right	Kanan / belok kanan
+Settings menu	Menu pengaturan
+Sprint	Lari
+The other mod	Mod lainnya
+This mod	Mod ini
+Trainer menu	Menu trainer
+Untested	Belum diuji
+Untested add-ons	Tambahan belum diuji
+Use these buttons	Pakai tombol ini
+Vehicle mission	Misi kendaraan
+Which one wins?	Mana yang menang?
+{0} is taken: {1}	{0} sudah dipakai: {1}
+{0} now also wins over {1}	{0} kini juga menang atas {1}
+A mission editor inside the game: make your own missions, save them and play missions made by others. It takes the place of the story script.	Editor misi di dalam game: buat misimu sendiri, simpan, dan mainkan misi buatan orang lain. Mod ini menggantikan skrip cerita.
+Made by PatrickW and Dutchy3010.	Dibuat oleh PatrickW dan Dutchy3010.
+The story is replaced while the mod is on. Your story saves are kept apart.	Cerita diganti selama mod aktif. Simpanan ceritamu disimpan terpisah.
+Saved missions (DYOM files) install as a mod of their own.	Misi tersimpan (berkas DYOM) dipasang sebagai mod tersendiri.
+Objects that only the PC game has are left out of a mission.	Objek yang hanya ada di game PC dihilangkan dari misi.
+A set of eight missions for DYOM, with their own voices and characters. Install DYOM too.	Kumpulan delapan misi untuk DYOM, dengan suara dan karakternya sendiri. Pasang juga DYOM.
+Made by Dmitry Lisov.	Dibuat oleh Dmitry Lisov.
+Some objects of the PC game are missing from the missions.	Beberapa objek game PC tidak ada di misi.
+The missions are in Russian, shown in Latin letters.	Misinya berbahasa Rusia, ditampilkan dengan huruf Latin.
+Missions 4, 5 and 7 are not tried. Sound is not listened to.	Misi 4, 5 dan 7 belum dicoba. Suara belum didengarkan.
+Thousands of repairs to the map and its models: gaps, wrong textures, floating objects.	Ribuan perbaikan pada peta dan modelnya: celah, tekstur yang salah, objek melayang.
+Built by MixMods and its community. The authors are named on the mod's page.	Dibuat oleh MixMods dan komunitasnya. Para pembuatnya disebut di halaman mod.
+The mod's optional extras, switched off at first.	Tambahan opsional dari mod, awalnya dimatikan.
+Some cutscene movements stay as in the original game.	Beberapa gerakan adegan tetap seperti di game aslinya.
+ProperFixes.asi	ProperFixes.asi
+Christmas in Los Santos: trees and lights, parties on Grove Street and at OG Loc's, Santa's island and a gift truck mission.	Natal di Los Santos: pohon dan lampu, pesta di Grove Street dan di rumah OG Loc, pulau Santa, dan misi truk hadiah.
+A collection by frank06n. The authors of each part are named in the mod's read me.	Kumpulan oleh frank06n. Pembuat tiap bagian disebut di berkas readme mod.
+No snow: that is a separate mod.	Tanpa salju: itu mod terpisah.
+The Santa hat may not show.	Topi Santa mungkin tidak muncul.
+Lights with moving pictures stand still.	Lampu dengan gambar bergerak tetap diam.
+The gift truck mission has not been played here.	Misi truk hadiah belum dimainkan di sini.
+Winter for the whole map: snow on roads, roofs and trees, and people in warm clothes.	Musim dingin di seluruh peta: salju di jalan, atap, dan pohon, serta orang berbaju hangat.
+Put together by MixMods. The authors of each part are named in the mod's files.	Disusun oleh MixMods. Pembuat tiap bagian disebut di berkas mod.
+Does not run here, so it is switched off at first.	Tidak berjalan di sini, jadi awalnya dimatikan.
+Snow falls only while the part "SA Snow Conversion - Effects" is switched on.	Salju hanya turun selama bagian "SA Snow Conversion - Effects" dinyalakan.
+No breath steam and no icy water (Cold Steam, Cold Water).	Tidak ada uap napas dan tidak ada air beku (Cold Steam, Cold Water).
+On a computer the launcher asks for the password. A phone cannot open a copy with one.	Di komputer, launcher menanyakan kata sandi. Ponsel tidak bisa membuka salinan dengan kata sandi.
+{0} has a password. Type it to install it.	{0} punya kata sandi. Ketik untuk menginstalnya.
+The password does not fit {0}. Try again.	Kata sandi tidak cocok untuk {0}. Coba lagi.
+The archive's comment names one; it is filled in. Check it.	Komentar arsip menyebut satu kata sandi; sudah diisikan. Periksa dulu.

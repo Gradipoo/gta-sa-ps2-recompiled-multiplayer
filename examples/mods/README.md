@@ -1,19 +1,19 @@
 # Example mods
 
-Small Lua mods that use only the public script API (docs/MODS.md "Scripts"). `multiplayer-race` needs API 0.7 (the map); `multiplayer-tag` needs API 0.6 (`multiplayer`); `stunt-timer` needs API 0.5 (`vehicle.isInAir`, timers); `settings-gauge` needs API 0.4; `popup-menu`, `speedometer` and `photo-camera` need API 0.3
-(drawing, `ui.menu`, camera); the others run on 0.2 too. Copy a folder into your mods folder, then
+Small Lua mods that use only the public script API (docs/MODS.md "Scripts"). `multiplayer-race` needs API 0.8 (modes); `popup-menu` and `photo-camera` need API 0.7 (controller and touch buttons); `multiplayer-tag` needs API 0.6 (`multiplayer`); `stunt-timer` needs API 0.5 (`vehicle.isInAir`, timers); `settings-gauge` needs API 0.4; `speedometer` needs API 0.3
+(drawing); the others run on 0.2 too. Copy a folder into your mods folder, then
 `mods reload` and `lua reload` (or restart). Each folder has its own README.
 
 - `hello-lua`: spawn a car, give a pistol, speed toast, `require`, a save file.
-- `lua-events`: every event the API sends, plus a status hotkey.
-- `popup-menu`: Keypad 5 opens a list menu (`ui.menu`), Up / Down and Enter choose.
+- `lua-events`: what happens to the player (vehicle, weapon, wanted level, money, death) as events, plus a status hotkey.
+- `popup-menu`: O opens a list menu (`ui.menu`), Up / Down and Enter choose; with a controller Select + Down, with touch controls a button.
 - `car-cycler`: `[` `]` pick a car model, Home spawns it, End removes it.
 - `saved-spot`: `,` saves your position to a file, `.` teleports back.
 - `speedometer`: a speed gauge (number and bar) drawn on the HUD while driving, km/h or mph.
 - `stunt-timer`: air time of every jump and the best one (API 0.5: `vehicle.isInAir`, `timer.every`, `timer.after`).
 - `multiplayer-tag`: tag for two to eight players over the network (API 0.6: `multiplayer.send`, `multiplayer.on`, `player_joined`).
 - `multiplayer-race`: the races that are built into multiplayer, as a mod to read and change; nobody has to install it. Street races for one to eight players: to the map marker, on ready-made tracks or your own (API 0.7: `map.route`, `map.addBlip`, `world.addCheckpoint`).
-- `photo-camera`: a fixed camera in front of you (`camera.setFixed`), Keypad 0 on and off.
+- `photo-camera`: a fixed camera in front of you (`camera.setFixed`), P on and off, U higher; with a controller Select + Left / Right, with touch controls two buttons.
 - `weapon-loadout`: cycle four weapon sets and give them.
 - `wanted-lock`: hold the wanted level at a fixed value.
 - `time-weather`: step the clock and the weather by key.

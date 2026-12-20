@@ -24,6 +24,7 @@ namespace touch::detail
         GameState game;
         bool haveGame = false;
         bool trainerButton = true;          // ui.trainer_menu: the top row has the trainer button
+        bool multiplayerButton = false;     // [sa] there while the player plays with others, and in the editor
         Settings settings;
         // the editor's changes per hand (0 right, 1 left) and screen class id
         using ClassEdits = touch::ClassEdits;

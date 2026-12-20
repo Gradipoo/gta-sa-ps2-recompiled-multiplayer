@@ -12,6 +12,12 @@
 #include <set>
 #include <thread>
 
+#ifdef _WIN32
+#include <windows.h>
+
+#include <timeapi.h>
+#endif
+
 using namespace sa_net;
 
 static int g_failed = 0, g_checks = 0;
@@ -404,6 +410,9 @@ static void limits()
 
 int main(int argc, char **argv)
 {
+#ifdef _WIN32
+    timeBeginPeriod(1); // a 1 ms sleep takes 15.6 ms by default
+#endif
     g_url = argc > 1 ? argv[1] : "";
     boxes(), switchedOff(), routers(), courses(), serverDown(), limits();
     std::printf("%d checks, %d failed\n", g_checks, g_failed);

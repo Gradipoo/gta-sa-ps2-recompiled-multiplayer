@@ -3,6 +3,7 @@
 
 #include "ps2_runtime.h"
 #include "runtime/ps2_control.h"
+#include "runtime/ps2_render_memory.h" // workermem
 #include "runtime/gs/gs_hw.h" // gsdraws
 #include "runtime/gs/gs_frontend.h" // gsZbufReport (gsdraws)
 #include "game/sa_hle_untimed.h" // untimed
@@ -399,6 +400,15 @@ namespace gtasa::rig
                 at = end + 1;
             }
             reply("ok " + out);
+        });
+        // workermem [path3 0|1|2|env] -> ok path3 <mode>: PATH3 packets by address (runtime/ps2_render_memory.h)
+        ps2control::addCommand("workermem", [](const std::string &args, ps2control::Reply reply) {
+            const std::vector<std::string> w = words(args);
+            if (w.size() == 2 && w[0] == "path3")
+                gsSetPath3ByRef(w[1] == "env" ? -1 : std::atoi(w[1].c_str()));
+            else if (!w.empty())
+                return reply("error usage: workermem [path3 0|1|2|env]");
+            reply(fmt<64>("ok path3 %d", gsPath3ByRef()));
         });
         // hle vehicles [reset] -> ok vehicle path: <batches per program / result / reason since the last reset> (lines joined by " ;; ")
         ps2control::addCommand("hle", [](const std::string &args, ps2control::Reply reply) {

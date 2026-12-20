@@ -71,6 +71,8 @@ namespace gtasa::diag
     // the marker; crashLine adds a line (the host stack as it is walked). No allocation, no CRT stream. Elsewhere both do nothing.
     void onFatalException(const char *what, unsigned long code, const void *hostPc, const void *faultAddress);
     void crashLine(const char *line);
+    // [sa] Before _Exit, on Windows: waits (a second at most) until what went to stderr has come out of the run log's pipe. Elsewhere nothing
+    void finishCrashOutput();
 
     namespace health
     {

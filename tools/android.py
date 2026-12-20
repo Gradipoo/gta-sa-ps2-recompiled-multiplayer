@@ -37,6 +37,8 @@ pack, the code recompiled from your own disc, which the app loads at start.
                                                     (DeviceCheckTest: fake GPUs, drivers and extension lists)
     python3 tools/android.py mods-check             picking a mod on this computer: the shared installer's test
                                                     (tools/mod_install_check.py) and ModImportCheck on the JVM
+    python3 tools/android.py storage-check          moving the mods to an SD card and back, stopped at every step (StorageMoveCheck
+                                                    on the JVM; --to FOLDER: the card, on a FAT image for example)
     python3 tools/android.py launcher-check         the launcher's Android library compiled for arm64 with the NDK (no
                                                     APK, no game): libsa_launcher.so
     python3 tools/android.py touch-check            the on-screen controls' desktop test (tools/touch_check.py: the shared
@@ -420,9 +422,9 @@ def keygen(path):
 def apk(t, release=False, aab=False):
     if release:
         os.environ["SA_NEUTRAL_ICON"] = "1"  # tools/make_icon.py: a release carries nothing from the disc
-    subprocess.run([sys.executable, os.path.join(ROOT, "tools", "make_icon.py")], check=False)  # the player's own disc's picture, when there is a disc
-    run([sys.executable, os.path.join(ROOT, "launcher", "make_icon.py"), "--android", os.path.join(OUT, "res")])
-    run([sys.executable, os.path.join(ROOT, "tools", "android_icon.py"), os.path.join(OUT, "res")])
+    subprocess.run([sys.executable, "-I", "-X", "utf8", os.path.join(ROOT, "tools", "make_icon.py")], check=False)  # the player's own disc's picture, when there is a disc
+    run([sys.executable, "-I", "-X", "utf8", os.path.join(ROOT, "launcher", "make_icon.py"), "--android", os.path.join(OUT, "res")])
+    run([sys.executable, "-I", "-X", "utf8", os.path.join(ROOT, "tools", "android_icon.py"), os.path.join(OUT, "res")])
     key_env = {}
     if release:
         try:
@@ -570,7 +572,7 @@ def pack(t, generated_arg, recompile_iso, iso, out, allow_stale=False):
     event(result="ok", path=out.replace(os.sep, "/"), size=os.path.getsize(out), abi=info["abi"])
 
 
-def jvm_check(sources, tests, main_class):
+def jvm_check(sources, tests, main_class, *args):
     """Plain-Java app classes and their check compiled and run with the JDK (no Android, no Gradle): exits non-zero on
     a failure"""
     import tempfile
@@ -584,7 +586,7 @@ def jvm_check(sources, tests, main_class):
     with tempfile.TemporaryDirectory() as out:
         run([javac, "-d", out] + [os.path.join(src, "main", "java", pkg, f) for f in sources]
             + [os.path.join(src, "test", "java", pkg, f) for f in tests])
-        code = subprocess.call([java, "-cp", out, "io.github.batinium.sarecomp." + main_class])
+        code = subprocess.call([java, "-cp", out, "io.github.batinium.sarecomp." + main_class] + list(args))
     if code:
         sys.exit(code)
 
@@ -616,6 +618,12 @@ def mods_check():
     if code:
         sys.exit(code)
     jvm_check(["ModImport.java"], ["ModImportCheck.java"], "ModImportCheck")
+
+
+def storage_check(card=None):
+    """Moving the mods to an SD card and back (StorageMove.java), stopped at every step, on this computer's JVM; `card`: a folder on
+    another disk (a FAT image) to be the card"""
+    jvm_check(["FileTree.java", "StorageMove.java"], ["StorageMoveCheck.java"], "StorageMoveCheck", *([card] if card else []))
 
 
 def launcher_check():
@@ -706,7 +714,7 @@ def admin_command(a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["build", "apk", "pack", "install", "push-pack", "log", "touch-check", "device-check", "mods-check", "launcher-check", "keygen", "key-status", "key-backup", "doctor", "licences", "accept-licences", "setup", "pins", "fetch-deps"])
+    ap.add_argument("command", choices=["build", "apk", "pack", "install", "push-pack", "log", "touch-check", "device-check", "mods-check", "storage-check", "launcher-check", "keygen", "key-status", "key-backup", "doctor", "licences", "accept-licences", "setup", "pins", "fetch-deps"])
     ap.add_argument("--release", action="store_true", help="build / apk: the release APK, signed with SA_KEYSTORE (docs/SIDELOAD.md)")
     ap.add_argument("--aab", action="store_true", help="with --release: also the Android App Bundle")
     ap.add_argument("--keystore", help="keygen: where to write the key (default %s)" % DEFAULT_KEYSTORE)
@@ -723,7 +731,8 @@ def main():
     ap.add_argument("--out", help="pack: where to write the pack (default build/android/out/%s)" % PACK_NAME)
     ap.add_argument("--auto", action="store_true", help="keygen: no questions: a random password kept in the system's credential store")
     ap.add_argument("--json", action="store_true", help="keygen --auto, key-status, key-backup, doctor, licences: machine-readable output")
-    ap.add_argument("--to", help="key-backup: the folder to copy the key into (never inside a repository)")
+    ap.add_argument("--to", help="key-backup: the folder to copy the key into (never inside a repository); storage-check: a folder on "
+                                 "another disk to be the card")
     ap.add_argument("--with-password", action="store_true", help="key-backup: also write the password (a private file next to the copy)")
     ap.add_argument("--allow-debug-key", action="store_true", help="build / apk --release: with no release key, sign with the debug key (try-out)")
     ap.add_argument("--allow-stale", action="store_true", help="pack: pack recompiled code that is out of date anyway")
@@ -764,6 +773,9 @@ def main():
         return
     if a.command == "mods-check":
         mods_check()
+        return
+    if a.command == "storage-check":
+        storage_check(a.to)
         return
     if a.command == "launcher-check":
         launcher_check()

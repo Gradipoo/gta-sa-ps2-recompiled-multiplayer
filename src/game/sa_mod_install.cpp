@@ -1122,6 +1122,10 @@ namespace gtasa::modinstall
             std::set<std::string> leaveOff;
             for (const std::string &n : o.pack.leaveOff)
                 leaveOff.insert(lower(n));
+            // a piece of the part's name, as tools/mods.py (the full one starts with the name of the player's file)
+            const auto leftOff = [&leaveOff](const std::string &name) {
+                return std::any_of(leaveOff.begin(), leaveOff.end(), [&name](const std::string &k) { return !k.empty() && name.find(k) != std::string::npos; });
+            };
             std::map<std::string, int> wanted;
             for (const auto &[n, v] : o.pack.priority)
                 wanted[lower(n)] = v;
@@ -1182,7 +1186,7 @@ namespace gtasa::modinstall
                 gtasa::modmgr::meta::describeFolder(out.dir); // [sa] the Mod Bay's description, made once here (readme_modbay.txt + mod.ini)
                 // [sa] a pack part whose folder starts with '.' is optional: PC Mod Loader ignores it, so it is installed switched off
                 const bool optional = outs.size() > 1 && sa_util::startsWith(sa_util::u8(out.dir.filename()), ".");
-                if ((optional || leaveOff.count(lower(out.name)) || (!out.pack.empty() && leaveOff.count(lower(out.pack)))) && !known.count(lower(sa_util::u8(to.filename()))))
+                if ((optional || leftOff(lower(out.name)) || (!out.pack.empty() && leaveOff.count(lower(out.pack)))) && !known.count(lower(sa_util::u8(to.filename()))))
                     journal.off.push_back(sa_util::u8(to.filename()));
                 journal.made.push_back(sa_util::u8(to.filename()));
                 moves.emplace_back(out.dir, to);
@@ -1296,7 +1300,7 @@ namespace gtasa::modinstall
         bool genericWrapper(const std::string &l)
         {
             return isOneOf(l, {"gta san andreas", "gta sa", "gtasa", "gta_sa", "gta-sa", "san andreas", "mods", "mod", "files", "install", "game folder",
-                          "to sa folder", "modloader"});
+                          "to sa folder", "modloader", "mpack", "mpack1", "mpack2", "mpack3", "mpack4", "mpack5", "mpack6", "mpack7", "mpack8", "mpack9"});
         }
         bool holdsUsefulFile(const fs::path &dir, const LayoutRules &rules)
         {
@@ -1563,13 +1567,66 @@ namespace gtasa::modinstall
         }
     }
 
+    namespace
+    {
+        // a mod's numbered saved-mission files (DYOM1.dat ...): a PC player drops them into one folder, so they belong at the root
+        bool missionFile(const std::string &l)
+        {
+            size_t i = 4;
+            while (i < l.size() && std::isdigit(static_cast<unsigned char>(l[i])))
+                ++i;
+            return l.rfind("dyom", 0) == 0 && i > 4 && l.compare(i, std::string::npos, ".dat") == 0;
+        }
+
+        // PC-only folder shapes in the unpacked tree, laid out as a mod folder before it is placed (pc_folders of tools/mods.py)
+        void pcFolders(const fs::path &staging)
+        {
+            std::error_code ec;
+            std::vector<fs::path> files;
+            for (fs::recursive_directory_iterator it(staging, ec), end; !ec && it != end; it.increment(ec))
+                if (it->is_regular_file(ec))
+                    files.push_back(it->path());
+            auto move = [&](const fs::path &from, const fs::path &to) {
+                std::error_code e;
+                if (fs::exists(to, e))
+                    return;
+                fs::create_directories(to.parent_path(), e);
+                fs::rename(from, to, e);
+            };
+            for (const fs::path &f : files)
+            {
+                const std::string l = lower(sa_util::u8(f.filename()));
+                const fs::path base = f.parent_path();
+                if (l == "scr.scm") // a PC "mission pack" folder (MPACK)
+                {
+                    move(f, base / "data" / "script" / "main.scm");
+                    for (const fs::path &o : files)
+                        if (o.parent_path() == base && lower(sa_util::u8(o.filename())) == "script.img")
+                            move(o, base / "data" / "script" / "script.img");
+                        else if (o.parent_path() == base && lower(sa_util::u8(o.filename())) == "text.gxt")
+                            move(o, base / "text" / "american.gxt");
+                }
+                else if (missionFile(l) && base != staging)
+                {
+                    bool sound = false; // beside SD/ (their sound) they are at the root already
+                    for (const fs::path &c : children(base))
+                        sound |= fs::is_directory(c, ec) && lower(sa_util::u8(c.filename())) == "sd";
+                    if (!sound)
+                        move(f, base.parent_path() / f.filename());
+                }
+            }
+        }
+    }
+
     std::vector<LayoutMod> planLayout(const fs::path &staging, const std::string &fallback, bool onePack, const LayoutRules &rules, std::string &packNote)
     {
         std::error_code ec;
+        pcFolders(staging);
         fs::path root = staging;
         std::string candidate;
         bool viaModloader = false, intoMod = false;
         fs::path sidesML, sidesCleo;
+        std::vector<fs::path> beside; // [sa] game-tree folders next to modloader/ (Effects Loader's models/effects/): one more mod each
         for (int depth = 0; depth < 5; ++depth)
         {
             // a lone folder, or a folder next to loose readme / image files only
@@ -1597,6 +1654,23 @@ namespace gtasa::modinstall
                     sidesML = a == "modloader" ? real[0] : real[1];
                     sidesCleo = a == "modloader" ? real[1] : real[0];
                     break;
+                }
+            }
+            if (!viaModloader && real.size() > 1)
+            {
+                bool ml = false, tree = true;
+                for (const fs::path &d : real)
+                {
+                    const std::string n = lower(sa_util::u8(d.filename()));
+                    ml = ml || n == "modloader";
+                    tree = tree && rules.gameTree(n) && n != "cleo";
+                }
+                if (ml && tree)
+                {
+                    std::vector<fs::path> keep;
+                    for (const fs::path &d : real)
+                        (lower(sa_util::u8(d.filename())) == "modloader" ? keep : beside).push_back(d);
+                    real = keep;
                 }
             }
             if (real.size() != 1)
@@ -1649,6 +1723,24 @@ namespace gtasa::modinstall
         }
         else if (holdsUsefulFile(root, rules))
             consider(root, candidate.empty() ? fallback : candidate);
+        for (const fs::path &d : beside) // [sa] kept as a game tree (models/effects/...) in a folder of its own, a part of the pack (tools/mods.py place)
+        {
+            std::set<std::string> packsIn;
+            for (const LayoutMod &m : outs)
+                if (!m.pack.empty())
+                    packsIn.insert(m.pack);
+            const std::string pack = packsIn.size() == 1 ? *packsIn.begin() : candidate.empty() ? fallback : candidate;
+            bool effects = true;
+            for (fs::recursive_directory_iterator it(d, ec), end; !ec && it != end; it.increment(ec))
+                if (it->is_regular_file(ec) && rules.useful(it->path()))
+                    effects = effects && lower(sa_util::u8Generic(it->path().lexically_relative(d))).rfind("effects/", 0) == 0;
+            const fs::path wrap = staging / (".beside-" + sa_util::u8(d.filename()));
+            fs::create_directories(wrap, ec);
+            fs::rename(d, wrap / d.filename(), ec);
+            if (ec)
+                continue;
+            outs.push_back({wrap, pack + " - " + (effects ? std::string("Effects") : sa_util::u8(d.filename())), pack, effects ? std::string("Effects") : sa_util::u8(d.filename())});
+        }
         for (LayoutMod &m : outs)
             if (const auto f = prios.find(lower(m.pack.empty() ? m.name : m.pack)); f != prios.end())
                 m.rank = f->second;
@@ -1718,7 +1810,7 @@ namespace gtasa::modinstall
     }
 
     bool isDisc(const std::string &e) { return isOneOf(e, {".dff", ".txd", ".col", ".ifp", ".png", ".tga", ".dds", ".bmp"}); }
-    bool isData(const std::string &e) { return isOneOf(e, {".ide", ".ipl", ".dat", ".cfg", ".zon"}); }
+    bool isData(const std::string &e) { return isOneOf(e, {".ide", ".ipl", ".dat", ".cfg", ".zon", ".scm", ".fxs"}); } // [sa] .fxs: sa_fxmod.h
     bool isAudio(const std::string &e) { return isOneOf(e, {".wav", ".mp3", ".ogg", ".fxt", ".gxt", ".sf"}); }
 
     std::string withoutSiteId(const std::string &name)

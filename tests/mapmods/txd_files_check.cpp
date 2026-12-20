@@ -1,5 +1,6 @@
 // [sa] Headless check of mapmods::Remapper::dropMissingTxds (src/game/sa_mapmods.cpp): IDE lines of a mod that name a texture
-// dictionary the game has no file for. Made-up names only. tools/mods_txdfile_check.py builds and runs it.
+// dictionary the game has no file for; and placements that name a model by its key. Made-up names only. tools/mods_txdfile_check.py builds and runs it.
+#include "game/sa_keygen.h"
 #include "game/sa_mapmods.h"
 
 #include <cstdio>
@@ -33,6 +34,13 @@ int main()
     CHECK(run(fine) == fine && missing.empty(), "names the disc's IDE files use, names in an archive and other sections stay");
     run("txdp\na, one\nb, one\nc, two\nend\n");
     CHECK(missing.size() == 2 && missing["one"] == 2 && missing["two"] == 1, "each missing name with its number of lines");
+    {
+        char key[16];
+        std::snprintf(key, sizeof key, "hash_%08x", gtasa::keygen::uppercaseKey("lamp"));
+        const Bytes ipl = r.rewriteIpl("m", bytes("inst\n11, " + std::string(key) + ", 0, 1, 2, 3, 0, 0, 0, 1, -1\n11, hash_12345678, 0, 1, 2, 3, 0, 0, 0, 1, -1\nend\n"));
+        const std::string t(ipl.begin(), ipl.end());
+        CHECK(t.find(key) != std::string::npos && t.find("12345678") == std::string::npos, "ipl: hash_<name key> finds the model, an unknown key is left out");
+    }
     std::printf(g_fail ? "%d failed\n" : "all ok\n", g_fail);
     return g_fail != 0;
 }

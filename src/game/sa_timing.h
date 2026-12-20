@@ -34,6 +34,10 @@ namespace gtasa::timing
     // VBlank rate (any thread).
     double gameFps();
 
+    // Game thread: the time one frame has at the cap (unlimited: at the highest paced rate), and how long the last one waited for its turn
+    int64_t framePeriodNs();
+    int64_t lastPaceWaitNs();
+
     // [sa jrec] The game time stamp (ns) the current game frame sent to the renderer with its picture (the key the present
     // timeline's rows carry: presentlog stampNs). Game thread, after CTimer::Update. 0 before the first frame.
     int64_t lastFrameStampNs();

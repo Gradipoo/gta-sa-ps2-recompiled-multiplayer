@@ -17,7 +17,8 @@ It builds for x86-64 and for 64-bit ARM (ARMv8.0 and newer). ARM has the same au
 - A Vulkan 1.3 driver, and your own disc image ([DISC.md](DISC.md)). A graphics card whose driver stops at Vulkan 1.1 or 1.2 (NVIDIA's
   470 branch, for example) is drawn with through an older path: experimental, without DLSS, not tested on such a card by us.
 
-`python3 tools/build.py --check-deps` lists what is missing and prints the install command for your distribution. When
+`python3 tools/build.py --check-deps` lists what is missing and prints the install command for your distribution. It knows the
+package names of Debian / Ubuntu, Fedora and Arch; on another system it names what is missing and you install it yourself. When
 the distribution's clang is too old it says to add LLVM's own repository (apt.llvm.org) first.
 
 ## Build and run

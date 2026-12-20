@@ -216,7 +216,7 @@ int main(int argc, char **argv)
     }
 
     // ---- what is protected ----
-    for (const char *p : {"build", "build/sa.ini", "build/release/x.o", "deps/sdl/a.h", "bundled/lib-sdl3.tar.xz", ".git", ".git/HEAD", "GTASALauncher", "GTASALauncher.app/Contents/x",
+    for (const char *p : {"build", "build/sa.ini", "build/release/x.o", "deps/sdl/a.h", "bundled/lib-sdl3.tar.xz", "python", "python/python314.dll", ".git", ".git/HEAD", "GTASALauncher", "GTASALauncher.app/Contents/x",
                           "GTASALauncher.exe", "sa.ini", "launcher.ini", "mods/m/x.txt", "game.iso", "deep/dir/disc.ISO", "x/y/pack.sapack", "a/mc0/SLUS.ps2",
                           "third_party/parallel-gs", "third_party/parallel-gs/a.cpp", "generated-sa/x.cpp", "generated/y", "logs/a.log", "crashes/c",
                           "my.keystore", "x/release.jks", "./build/x", "build_launcher/x", "SLUS_209.46", "tools/__pycache__/x.pyc", "screenshots/a.png",
@@ -226,7 +226,7 @@ int main(int argc, char **argv)
             std::printf("FAIL protected expected: %s\n", p), ++g_fail;
     }
     for (const char *p : {"", "src/a.cpp", "tools/build.py", "launcher/screens/home.cpp", "docs/MODS.md", "third_party/lua/lua.c", "third_party/parallel-gs-notes.md",
-                          "VERSION", "README.md", "buildscripts/x", "modsx/a", "start.sh", "android/app/src/Main.java", "examples/mods/a/b.txt"})
+                          "VERSION", "README.md", "buildscripts/x", "tools/python/x", "modsx/a", "start.sh", "android/app/src/Main.java", "examples/mods/a/b.txt"})
     {
         if (protectedPath(p))
             std::printf("FAIL not protected expected: %s\n", p), ++g_fail;

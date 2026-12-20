@@ -36,6 +36,9 @@ namespace gtasa::controls
     // get-in button has a use (a vehicle close, a tutorial box up, or the game holds the controls). Any thread.
     int weaponSlot();
     bool vehicleNear();
+    // [sa] PADLAYOUT: the Modern gamepad layout is in force (a car or motorbike, controls.pad_layout): the triggers are Cross and Square,
+    // Cross and Square the triggers. The button prompts ask. Any thread.
+    bool modernPadNow();
     const char *contextName(Context c);
 
     // [sa] For the camera trace (game thread, after a camera update): bit 0 the mouse turned the camera in the last

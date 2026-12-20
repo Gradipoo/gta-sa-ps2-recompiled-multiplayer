@@ -3,10 +3,12 @@
 #include "util/str.h" // sa_util::trim
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "game/sa_wideids.h" // [sa] wide ids
+#include "game/sa_keygen.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -187,7 +189,8 @@ namespace gtasa::mapmods
                 m_taken[static_cast<size_t>(id)] = true;
             if (sec == "objs" || sec == "tobj" || sec == "anim")
             {
-                m_disc.emplace(lower(f[1]), id); // the first id of a name stays
+                if (m_disc.emplace(lower(f[1]), id).second) // the first id of a name stays
+                    m_idOfKey.emplace(::gtasa::keygen::uppercaseKey(f[1]), id);
                 if (f.size() >= 3)
                 {
                     m_discTxd.insert(lower(f[2]));
@@ -267,6 +270,7 @@ namespace gtasa::mapmods
             }
             taken[static_cast<size_t>(id)] = true;
             m_newId[d.name] = id;
+            m_idOfKey.emplace(::gtasa::keygen::uppercaseKey(d.name), id);
             m_new.push_back(NewModel{d.name, d.mod, d.txd, d.sec, d.pcId, id});
             notes.push_back("object " + d.name + " (" + d.mod + "): id " + std::to_string(d.pcId) + " -> slot " + std::to_string(id));
         }
@@ -278,6 +282,12 @@ namespace gtasa::mapmods
             return it->second;
         if (auto it = m_newId.find(lowerName); it != m_newId.end())
             return it->second;
+        // [sa] hash_<hex>: map editors write the game's name key when they do not know the name
+        uint32_t key = 0;
+        if (lowerName.size() > 5 && lowerName.size() <= 13 && lowerName.compare(0, 5, "hash_") == 0)
+            if (const auto r = std::from_chars(lowerName.data() + 5, lowerName.data() + lowerName.size(), key, 16); r.ec == std::errc() && r.ptr == lowerName.data() + lowerName.size())
+                if (auto it = m_idOfKey.find(key); it != m_idOfKey.end())
+                    return it->second;
         return -1;
     }
 

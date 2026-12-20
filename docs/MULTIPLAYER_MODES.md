@@ -10,7 +10,7 @@ You do not need to know this project, and you do not need to build the game. You
 1. Copy the folder [`modes/template`](../modes/template) into your mods folder ([where that is](MODS_QUICKSTART.md)). Give it a new name with small letters and
    `-`, such as `treasure-hunt`.
 2. Open `mod.ini` and write your name and the name of your game.
-3. Start the game, then a multiplayer game (*F2 > Multiplayer > Host*). Your mode is in the list under *Fight each other*.
+3. Start the game, then a multiplayer game (*F2 > Multiplayer > Host*). Your mode is in the list *Race, fight and more*.
 4. Open `scripts/main.lua` and change something. When you save the file, the game loads it again at once. You see the new version without a restart.
 
 The template is a whole game, king of the hill, in about 60 lines with a comment at every step. [`modes/capture-the-flag`](../modes/capture-the-flag) is a

@@ -2,6 +2,7 @@
 #include <cstdio>
 #include "runtime/ee_scheduler.h"
 #include "runtime/ee_vblank_hook.h" // [gta-recomp]
+#include "runtime/ps2_side_executor.h" // [sa]
 #include "runtime/ps2_chain_async.h" // [sa] EeEventType::Dmac
 
 #include "ps2_log.h"
@@ -444,16 +445,33 @@ void EeScheduler::postEvent(EeEvent event)
     m_eventCv.notify_one();
 }
 
+namespace
+{
+    const std::atomic<bool> g_nothingPending{false}; // [sa] checkpointDue
+    const std::atomic<uint64_t> g_noDeadline{0u};
+}
+
 bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
 {
     accountCycles(cycles >> m_clock.chargeShift); // [gta-recomp] setGuestChargeShift
 
-    if (m_deferCheckpoints != 0u && !m_stopRequested.load(std::memory_order_acquire)) // [sa] deferCheckpoints
+    if ((m_deferCheckpoints != 0u || g_ps2SideBusy.load(std::memory_order_acquire)) && !m_stopRequested.load(std::memory_order_acquire)) // [sa] deferCheckpoints
     {
         const uint64_t due = m_nextDeadlineCycle.load(std::memory_order_acquire);
         if (due != 0u && m_clock.cycle >= due)
             m_checkpointPending.store(true, std::memory_order_release); // taken at the first checkpoint after the resume
+        if (m_deferCheckpoints == 0u) // a side executor runs: nothing is taken for a millisecond or more, so the inline fast path
+        {                             // is told that nothing is due (12 % of a tick went through here); it still comes by every kFeedCycles
+            m_clock.pending = &g_nothingPending;
+            m_clock.deadline = &g_noDeadline;
+            m_clock.sliceEnd = std::max(m_clock.sliceEnd, m_clock.cycle + 2u * EeFastClock::kFeedCycles);
+        }
         return false;
+    }
+    if (m_clock.pending != &m_checkpointPending) [[unlikely]]
+    {
+        m_clock.pending = &m_checkpointPending;
+        m_clock.deadline = &m_nextDeadlineCycle;
     }
 
     if (m_checkpointPending.load(std::memory_order_acquire) ||

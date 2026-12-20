@@ -4,8 +4,9 @@
   "name": "RoSA Project Evolved",
   "version": null,
   "authors": ["Jéssica Natália (Firefly)"],
-  "page": "https://www.mixmods.com.br/2023/07/rosa-project-evolved-remaster-texturas-hd/",
-  "page_is": "mod",
+  "page": "https://www.patreon.com/jessica_natalia/posts/rosa-september-169173678",
+  "page_note": "Version 1.4, September 2026. The older version from MixMods installs too.",
+  "page_is": "author",
   "summary": "HD textures for the whole map.",
   "download_mb": null,
   "unpacked_mb": null,
@@ -20,17 +21,17 @@
   },
   "platforms": {
     "windows": "works_in_part",
-    "macos": "works_in_part",
+    "macos": "works",
     "linux": "untested",
     "android": "limited",
     "ios": "limited"
   },
   "replaces": ["RoSA Project", "RoSA Evolved"],
   "parts": [
-    {"match": "Exterior", "main": true, "status": "partly", "priority": 30, "note": "Streets and buildings show in HD."},
+    {"match": "Exterior", "main": true, "status": "works", "priority": 30, "note": "Streets and buildings show in HD."},
     {"match": "Interior", "main": false, "status": "works", "priority": 30, "note": null},
     {"match": "Cutscene", "main": false, "status": "works", "priority": 30, "note": null},
-    {"match": "RoSA", "main": false, "status": "partly", "priority": 30, "note": "Streets and buildings only (2021 version)."}
+    {"match": "RoSA", "main": false, "status": "works", "priority": 30, "note": "Streets and buildings only (2021 version)."}
   ],
   "never_installed": [],
   "performance_note": null,

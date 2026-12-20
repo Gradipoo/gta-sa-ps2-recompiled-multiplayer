@@ -266,6 +266,7 @@ namespace touch
             sc.scale = s.settings.scale / 100.0f;
             sc.topScale = s.settings.topScale / 100.0f;
             sc.noTrainer = !s.trainerButton;
+            sc.noMultiplayer = !s.multiplayerButton;
             sc.insetL = s.host.insetL;
             sc.insetT = s.host.insetT;
             sc.insetR = s.host.insetR;
@@ -448,17 +449,24 @@ namespace touch
             S().ctl.releaseAll();
     }
 
+    // [sa] the buttons of the top row that are not always there
+    static void topButtons()
+    {
+        State &s = S();
+        const bool trainer = s.game.trainerMenu, multiplayer = s.game.multiplayer || s.ctl.editing();
+        if (s.trainerButton == trainer && s.multiplayerButton == multiplayer)
+            return;
+        s.trainerButton = trainer, s.multiplayerButton = multiplayer;
+        applySettings();
+    }
+
     void setGameState(const GameState &g)
     {
         State &s = S();
         s.game = g;
         s.haveGame = true;
         ensure();
-        if (s.trainerButton != g.trainerMenu) // [sa] ui.trainer_menu off: the top row has no trainer button, the others close up
-        {
-            s.trainerButton = g.trainerMenu;
-            applySettings();
-        }
+        topButtons();
         updateContext();
     }
 
@@ -495,6 +503,8 @@ namespace touch
                 input::request(input::Request::SettingsMenu);
             else if (a == TopAction::Trainer)
                 input::request(input::Request::Trainer);
+            else if (a == TopAction::Multiplayer)
+                input::request(input::Request::Multiplayer);
             else if (a == TopAction::EditLayout)
                 openEditor();
             else if (a == TopAction::Debug)
@@ -623,6 +633,7 @@ namespace touch
                             ? std::max(0, s.schema.context("on_foot"))
                             : s.ctl.context();
         s.ctl.setEditing(on);
+        topButtons();
         s.panelShown = s.layoutIndex;
         s.panelFingerDown = s.barHeld = s.barDragged = false;
         s.panelPage = PanelPage::None;

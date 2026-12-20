@@ -5,6 +5,7 @@ src/ui/lang/*.lang). One file format (src/util/langfile.h), one tool.
   i18n.py extract    rewrite launcher/lang/en.lang: every text the code passes to tr() / trf() / trn() / TR_NOOP()
   i18n.py check      every language file against the code: texts it lacks, texts the code no longer has, {0} {1}
                      placeholders that differ from the English, a line without a tab
+                     and the English itself: label and tooltip length, filler, a tooltip that repeats its label (README.md "Tone")
   i18n.py check --allow-missing   the same, but texts a language lacks are only listed (the old behaviour)
   i18n.py check --all             list every missing text (else the first 20 per language); the text's source file is shown
   i18n.py stats      per language: how many texts are translated
@@ -69,6 +70,13 @@ def sources():
                 yield p
 
 
+def control_labels():
+    """The names of the game's controls (src/game/sa_control_keys.h): the Mods page says which one uses a mod's key."""
+    path = os.path.join(ROOT, "src", "game", "sa_control_keys.h")
+    rows = re.finditer(r'\{"[a-z0-9_]+", "[^"]+", ' + STR + r", ", open(path, encoding="utf-8").read())
+    return {decode(m.group(1)): os.path.relpath(path, ROOT) for m in rows}
+
+
 def first_argument(text, start):
     """The text of a call's first argument from just after its "(" (balanced, string literals skipped)."""
     depth, i, n = 0, start, len(text)
@@ -91,7 +99,7 @@ def first_argument(text, start):
 
 
 def extract():
-    found = {}
+    found = control_labels()
     for p in sorted(sources()):
         text = open(p, encoding="utf-8").read()
         # tr(cond ? "a" : "b"): every literal of the first argument
@@ -111,7 +119,7 @@ def extract():
     for p in sorted(glob.glob(os.path.join(LAUNCHER, "data", "mod*", "*.json"))):  # the pack page shows these through tr(variable)
         with open(p, encoding="utf-8") as f:
             r = json.load(f)
-        notes = [r.get(k) for k in ("summary", "page_note", "performance_note", "credits")] + [x.get("note") for x in r["parts"]]
+        notes = [r.get(k) for k in ("summary", "page_note", "performance_note", "credits")] + [x.get("note") for x in r["parts"]] + r.get("known_issues", [])
         for key in notes + [x.get(k) for x in r["never_installed"] for k in ("what", "note")]:
             if key:
                 found.setdefault(key, os.path.relpath(p, ROOT))
@@ -132,6 +140,64 @@ def unesc(s):
             out += s[i]
             i += 1
     return out
+
+
+# ---- the tone: short texts that say something (launcher/lang/README.md "Tone") ----
+BASELINE = os.path.join(LANG, "text_baseline.txt")  # texts from before this check: lines may go, none may come
+LABEL_MAX, TOOLTIP_MAX = 48, 80
+FILLER = re.compile(r"\b(simply|just (?:click|press|choose|select)|seamless(?:ly)?|effortless(?:ly)?|allows? you to|lets you easily|easily|please note|note that|in order to"
+                    r"|powerful|robust|leverage|utili[sz]e|ensures? that|this (?:setting|option|button|toggle|switch) (?:lets|allows|will|is used)|here you can|you can use this)\b", re.I)
+SMALL_WORDS = set("a an the this that it its to of for in on at with and or is are be will you your mod mods all again".split())
+
+
+def stems(text):
+    return {re.sub(r"(ing|es|s|ed|e)$", "", w) for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in SMALL_WORDS}
+
+
+def tooltips():
+    """{tooltip text: the labels drawn just above it} from the sources."""
+    out = {}
+    for p in sources():
+        text = open(p, encoding="utf-8").read()
+        for m in re.finditer(r"\btooltip\((?:[^;]*?)\btrf?\(\s*" + STR, text):
+            above = text[max(0, text.rfind("\n", 0, max(0, m.start() - 500))):m.start()]
+            out.setdefault(decode(m.group(1)), []).extend(decode(x.group(1)) for x in re.finditer(r"\btrf?\(\s*" + STR, above))
+    return out
+
+
+def tone_problems(found, tips):
+    """{text: what is wrong with it}. A text without a full stop is a label, a button or a heading."""
+    out = {}
+    for t in found:
+        limit = TOOLTIP_MAX if t in tips else 0 if re.search(r"[.!?:]($|\s)", t) or "\n" in t else LABEL_MAX
+        filler = FILLER.search(t)
+        repeated = next((l for l in tips.get(t, []) if l != t and stems(t) and stems(t) <= stems(l)), None)
+        if filler:
+            out[t] = "filler: %r" % filler.group(0)
+        elif limit and len(t) > limit:
+            out[t] = "%d characters, %d at most" % (len(t), limit)
+        elif repeated:
+            out[t] = "only repeats the label %r" % repeated
+    return out
+
+
+def check_tone(found):
+    """The number of new texts that break the rules, and of baseline lines that are no longer needed or were added."""
+    def lines(text):
+        return [unesc(x) for x in text.split("\n") if x and not x.startswith("#")]
+    problems = tone_problems(found, tooltips())
+    known = lines(open(BASELINE, encoding="utf-8").read())
+    new, stale = [t for t in problems if t not in known], [t for t in known if t not in problems]
+    import subprocess  # only here: the lines of HEAD
+    git = subprocess.run(["git", "show", "HEAD:" + os.path.relpath(BASELINE, ROOT).replace(os.sep, "/")], cwd=ROOT, capture_output=True)
+    added = [t for t in known if t not in lines(git.stdout.decode("utf-8"))] if git.returncode == 0 else []
+    for t in new:
+        print("  tone: %r (%s): %s" % (t, found[t], problems[t]))
+    for t in stale:
+        print("  tone: no longer needed in text_baseline.txt, take the line out: %r" % t)
+    for t in added:
+        print("  tone: text_baseline.txt may only shrink, write a shorter text: %r" % t)
+    return len(new) + len(stale) + len(added)
 
 
 def read_lang(path):
@@ -178,7 +244,7 @@ def main():
                 f.write(esc(k) + "\t\n")
         print("%d texts -> launcher/lang/en.lang" % len(found))
         return 0
-    problems = 0
+    problems = check_tone(found) if cmd == "check" else 0
     for path in sorted(glob.glob(os.path.join(LANG, "*.lang"))):
         info, lines, bad = read_lang(path)
         code = info.get("code", "?")

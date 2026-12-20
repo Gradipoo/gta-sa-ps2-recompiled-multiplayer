@@ -86,8 +86,8 @@ sets everything up. Or do it yourself:
 3. Follow the setup steps (**Folder**, **Disc**, **Build tools**, **Game**): pick where the game goes and your disc image,
    build, then press **Play**.
 
-The first start builds the game. On Windows, and on Linux with your own compiler, it also downloads what it needs: that
-takes an internet connection and **Git** (the Windows script offers to install it). The Mac zip and the Linux AppImage have them inside; a Mac may still need
+The first start builds the game. On Windows it also downloads the compiler, so it needs an internet connection; you don't have to install
+anything. Linux with your own compiler also needs **Git**. The Mac zip and the Linux AppImage have everything inside; a Mac may still need
 Apple's Command Line Tools. You need about 3 GB of free space, plus about 1 GB more for the compiler Windows downloads, plus your 4.5 GB disc image. The first game build took
 about 6 minutes on an M5 Pro Mac; slower computers take longer. Later starts are much shorter.
 macOS may block `Start setup.command` from a downloaded ZIP: allow it under System Settings > Privacy & Security.

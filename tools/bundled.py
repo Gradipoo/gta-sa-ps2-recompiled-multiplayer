@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """What a package carries so a first setup does not download it: the `bundled/` folder in the source's root.
 
-tools/package_bundle.py (macOS, Linux; docs/RELEASING.md "What the packages carry") puts one archive there for each build tool
-and library, <id>.tar.xz. A clone, the Windows download, GitHub's own source zip and the launcher's update have no such
-folder: everything downloads as before.
+tools/package_bundle.py (docs/RELEASING.md "What the packages carry") puts one archive there for each library (macOS and Linux:
+also each build tool), <id>.tar.xz. A clone, GitHub's own source zip and the launcher's update have no such folder: everything
+downloads as before, the libraries with Git or, on a computer without it, as their projects' archives.
 
 Nothing from the folder is used on trust: tools/bundled_lock.json, which is part of the source, has for each item where it
 came from (address and SHA-256, or repository and tag) and the SHA-256 of its contents (every file's path, mode and bytes).
@@ -186,6 +186,7 @@ def library_dir(item, libs):
 def library_source(item, libs, download=False):
     """The library's unpacked source below `libs` (made now when the package has it, or with download=True from the
     project's own archive: no git needed), None when neither."""
+    import toolchain as tc
     target = library_dir(item, libs)
     if os.path.isfile(os.path.join(target, ".sa-ok")):
         return target
@@ -195,9 +196,9 @@ def library_source(item, libs, download=False):
     done = False
     if archive(item["id"]):
         print("[bundled] %s %s: unpacking the package's copy" % (item["name"], item["tag"]))
-        done = unpack_checked(item, target, lambda: tarfile.open(archive(item["id"]), "r:xz"))
+        done = unpack_checked(item, tc.long_path(target), lambda: tarfile.open(archive(item["id"]), "r:xz"))
     if not done and download:
-        done = _download_library(item, target)
+        done = _download_library(item, tc.long_path(target))
     if not done:
         return None
     with open(os.path.join(target, ".sa-ok"), "w", encoding="utf-8") as f:
@@ -206,11 +207,11 @@ def library_source(item, libs, download=False):
 
 
 def _download_library(item, target):
-    import urllib.request
+    import fetch_url
     part = target + ".download"
     print("[bundled] %s %s: downloading %s" % (item["name"], item["tag"], item["url"]))
     try:
-        with urllib.request.urlopen(item["url"], timeout=120) as r, open(part, "wb") as f:
+        with fetch_url.open_url(item["url"]) as r, open(part, "wb") as f:
             shutil.copyfileobj(r, f, 1 << 20)
         return unpack_checked(item, target, lambda: tarfile.open(part), strip=1, drop=item.get("drop"))
     except (OSError, ValueError) as e:
@@ -248,13 +249,14 @@ def outdated(build_dir, libs):
 
 def library_defines(build_dir, libs, deps_dir, vulkan=False):
     """CMake's -D for the libraries this source's package carries. A library in deps/ (by hand, an AppImage) is left to
-    toolchain.deps_defines, and a tree whose own copy CMake cloned keeps it. Without a package (a clone, Windows): [], CMake
-    downloads as always. A library the package has at another version (the source was updated) and no git: the project's own
-    archive, checked against the lock."""
+    toolchain.deps_defines, and a tree whose own copy CMake cloned keeps it. Without a package (a clone) and with git: [], CMake
+    downloads as always. Without git, what the package does not have at this version is the project's own archive, checked
+    against the lock: no setup needs git."""
     import deps
     import toolchain as tc
     wanted, ffmpeg = deps.declared(vulkan=vulkan)
-    if os.path.isfile(os.path.join(deps_dir, "manifest.json")) or not (present() or os.path.isdir(libs)):
+    git = bool(shutil.which("git"))
+    if os.path.isfile(os.path.join(deps_dir, "manifest.json")) or (git and not (present() or os.path.isdir(libs))):
         return []
     defines, complete = [], True
     for d in wanted:
@@ -264,8 +266,8 @@ def library_defines(build_dir, libs, deps_dir, vulkan=False):
         stale = bool(cached) and (_ours(cached, libs) or not os.path.isdir(cached))
         cloned = build_dir and os.path.isdir(os.path.join(build_dir, "_deps", d["name"].lower() + "-src"))
         item = library_item(d["name"], d["tag"])
-        if item and not (cloned and not cached):
-            path = library_source(item, libs, download=stale or not shutil.which("git"))
+        if item and not (cloned and not cached and git):
+            path = library_source(item, libs, download=stale or not git)
             if path:
                 defines.append("-DFETCHCONTENT_SOURCE_DIR_%s=%s" % (d["name"].upper(), path.replace(os.sep, "/")))
                 continue

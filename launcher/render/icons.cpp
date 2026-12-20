@@ -529,6 +529,11 @@ namespace render::icons
                 c.disc(12, 12, 1.7f);
                 c.disc(18.5f, 12, 1.7f);
                 return true;
+            case 0xE784: // grip: two columns of three dots
+                for (const float x : {9.0f, 15.0f})
+                    for (const float y : {6.0f, 12.0f, 18.0f})
+                        c.disc(x, y, 1.6f);
+                return true;
             default:
                 return false;
             }

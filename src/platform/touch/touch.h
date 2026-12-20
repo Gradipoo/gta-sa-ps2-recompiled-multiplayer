@@ -76,6 +76,7 @@ namespace touch
         bool settingsMenu = false; // our settings menu is open: only the top row
         bool trainer = false;      // the trainer, Mod Bay or CLEO list is open: only the top row ("panel"; else "menu")
         bool trainerMenu = true;   // ui.trainer_menu: false takes the trainer button out of the top row
+        bool multiplayer = false;  // [sa] the player is in a game with others: the top row has the button to its page
         bool inputBlocked = false; // the game takes no input now (our menus, a cutscene skip prompt...)
         float pictureAspect = 0.0f;     // the game's picture, width / height (0: 4:3); letterboxed in the screen
         float lookRadPerCount = 0.0025f; // what one camera-drag count turns the camera by (the game's mouse look)

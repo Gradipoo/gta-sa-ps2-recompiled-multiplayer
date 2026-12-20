@@ -5,7 +5,9 @@
 // project already uses (file named per row), "inferred" where only the shift of the neighbouring verified fields says so.
 #include "game/sa_cleo_memshim.h"
 #include "game/sa_addr.h" // the console side of the tables
+#include "util/env.h"
 
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -49,6 +51,11 @@ namespace gtasa::cleo::memshim
             std::memcpy(&v, g.ram + a, n); // little endian on both sides
             return v;
         }
+        bool codePatchSkip() // SA_CLEO_CODE_PATCH=0: a write into the PC program's code stops the script, as before
+        {
+            static const bool on = sa_env::defaultOn("SA_CLEO_CODE_PATCH");
+            return on;
+        }
         std::string hex(uint32_t v)
         {
             char b[16];
@@ -56,13 +63,21 @@ namespace gtasa::cleo::memshim
             return b;
         }
 
+        // [sa] numbers in the PC code that scripts wrote (kCode rows): the sandstorm particle's red, green, blue
+        std::atomic<float> codeNumbers[3] = {0.0f, 0.0f, 0.0f};
+        std::atomic<bool> codeSet[3] = {false, false, false};
+
         // ---- the tables ----
         enum : uint8_t
         {
             kWrite = 1,   // may be written (range checked)
             kFloat = 2,   // a float (writes must be finite and inside lo..hi)
             kMatrix = 4,  // a pointer to the entity's matrix: the matrix may be read afterwards
-            kVerified = 8 // the console side is verified in this project (otherwise inferred)
+            kVerified = 8, // the console side is verified in this project (otherwise inferred)
+            kIgnore = 16, // a write is accepted and left out (the mod tunes the PC game there)
+            kZero = 32,   // reads as 0: a field with no counterpart here that a script only asks "is there one?"
+            kIsTwo = 64,  // [sa] a PC bool whose console counterpart is a state number: reads 1 when the console's int is 2
+            kCode = 128   // [sa] a number inside the PC game's code (an immediate): a write goes to codeNumbers[ps2], see sandstormColour
         };
         struct Field
         {
@@ -84,8 +99,24 @@ namespace gtasa::cleo::memshim
             {0xB74494u, 4, kVehPoolPtr, kVerified, "CPools::ms_pVehiclePool"},
             {0xB7449Cu, 4, kObjPoolPtr, kVerified, "CPools::ms_pObjectPool"},
             {0xC81318u, 2, ::gtasa::addr::kForcedWeather, kVerified, "CWeather::ForcedWeatherType"}, // sa_trainer_world.cpp
-            {0xC8131Cu, 2, ::gtasa::addr::kNewWeather, kVerified, "CWeather::NewWeatherType"},
-            {0xC81320u, 2, ::gtasa::addr::kOldWeather, kVerified, "CWeather::OldWeatherType"},
+            // [sa] old / new weather may be written, 0-22 (the game's weather types; the game blends from old to new). Snow mods
+            // (SA Snow Conversion's Snow Chance, Snow Flakes) turn the foggy and sandstorm weathers into snow this way
+            {0xC8131Cu, 2, ::gtasa::addr::kNewWeather, kWrite | kVerified, "CWeather::NewWeatherType", 0.0, 22.0},
+            {0xC81320u, 2, ::gtasa::addr::kOldWeather, kWrite | kVerified, "CWeather::OldWeatherType", 0.0, 22.0},
+            // [sa] PC 0xB5F851 is a CCutsceneMgr bool set at the end of loading a cutscene and cleared when it is deleted (PC code
+            // 0x5B16E7 / 0x5AFF14, zeroed with the others in CCutsceneMgr::Initialise 0x4D5A41); the console keeps the load state
+            // as a number, 2 = loaded (sa_addr.h kCutsceneLoadStatus). Snow Flakes waits on it while a cutscene is loaded.
+            {0xB5F851u, 1, ::gtasa::addr::kCutsceneLoadStatus, kIsTwo | kVerified, "CCutsceneMgr: a cutscene is loaded (console load state 2)"}, // dup-ok: an address of the PC game
+            // [sa] CSkidmarks colours (CRGBA): the PC table 0x8D5D78 (type 0, 2, 1, 3 by the PC's jump table 0x720920) and the
+            // console's $gp-0x42B0.. (sa_addr.h) hold the same values. Snow Tweaks makes the sand and mud tracks grey
+            {0x8D5D7Cu, 4, ::gtasa::addr::kSkidColourSand, kWrite | kVerified, "CSkidmarks colour of sand tracks (CRGBA)", -2147483648.0, 2147483647.0}, // dup-ok: an address of the PC game
+            {0x8D5D80u, 4, ::gtasa::addr::kSkidColourMud, kWrite | kVerified, "CSkidmarks colour of mud tracks (CRGBA)", -2147483648.0, 2147483647.0}, // dup-ok: an address of the PC game
+            // [sa] the sandstorm particle colour: the operands of three `push imm32` in the PC's CWeather sandstorm particle code
+            // (0x72A834 / 0x72A839 / 0x72A83E: blue 0.55, green 0.65, red 0.67, then FxPrtMult_c's constructor 0x4AB290). Kept here
+            // (index = ps2) and applied by a hook of the console's FxPrtMult_c call in CWeather::AddRain (sa_addr.h)
+            {0x72A83Fu, 4, 0, kCode | kWrite | kFloat | kVerified, "sandstorm particle red (a number in the PC code)", 0.0, 1.0}, // dup-ok: an address of the PC game
+            {0x72A83Au, 4, 1, kCode | kWrite | kFloat | kVerified, "sandstorm particle green (a number in the PC code)", 0.0, 1.0}, // dup-ok: an address of the PC game
+            {0x72A835u, 4, 2, kCode | kWrite | kFloat | kVerified, "sandstorm particle blue (a number in the PC code)", 0.0, 1.0}, // dup-ok: an address of the PC game
             {0xB70153u, 1, ::gtasa::addr::kClockHours, kVerified, "CClock::ms_nGameClockHours"}, // sa_trainer.cpp
             {0xB70152u, 1, ::gtasa::addr::kClockMinutes, kVerified, "CClock::ms_nGameClockMinutes"},
             {0xB70150u, 2, ::gtasa::addr::kClockSeconds, kVerified, "CClock::ms_nGameClockSeconds"},
@@ -93,6 +124,15 @@ namespace gtasa::cleo::memshim
             {0xB7CB64u, 4, ::gtasa::addr::kTimerTimeScale, kFloat | kVerified, "CTimer::ms_fTimeScale"},  // sa_timing.cpp
             {0xB7CB5Cu, 4, ::gtasa::addr::kTimerTimeStep, kFloat | kVerified, "CTimer::ms_fTimeStep"},
             {0xB7CB4Cu, 4, ::gtasa::addr::kFrameCounter, kVerified, "CTimer::m_FrameCounter"},
+            // dup-ok: addresses of the PC game, not console ones
+            {0x8D2530u, 4, ::gtasa::addr::worldrender::population::kPedDensity, kFloat | kVerified, "CPopulation::PedDensityMultiplier"},
+            {0x8D2538u, 4, ::gtasa::addr::worldrender::population::kMaxPeds, kIgnore | kVerified, "CPopulation::MaxNumberOfPedsInUse (the launcher's own setting decides here)"},
+            {0x6CD82Bu, 1, 0, kZero | kIgnore, "a number inside the PC game's plane code"}, // dup-ok: an address of the PC game
+            {0xB6F0F0u, 4, 0, kZero | kIgnore, "TheCamera +0xC8 on the PC (a camera setting a DYOM helper sets at a mission's start)"}, // dup-ok: an address of the PC game
+            // One entry of CCheat's 92 active flags (PC 0x969130, gta-reversed CCheat::m_aCheatsActive and eCheats): number 62, "infinite
+            // oxygen". The console's list has the same order; its entry 62 is read in one place, CPlayerPed::HandlePlayerBreath (0x1A7F64),
+            // where it keeps the breath from running out. dup-ok: an address of the PC game, not a console one (sa_addr.h holds those)
+            {0x96916Eu, 1, ::gtasa::addr::kCheatsActive + 62u, kWrite | kVerified, "CCheat::m_aCheatsActive[62] (infinite oxygen)", 0.0, 1.0},
         };
 
         // fields every entity has (CEntity / CPlaceable: the same offsets on both)
@@ -103,6 +143,8 @@ namespace gtasa::cleo::memshim
             {0x10u, 4, 0x10u, kFloat, "CPlaceable heading (no matrix)"},
             {0x14u, 4, 0x14u, kMatrix | kVerified, "CPlaceable::m_matrix"},
             {0x22u, 2, 0x22u, kVerified, "CEntity::m_nModelIndex"},
+            {0xFCu, 4, ::gtasa::addr::net::kAttachedTo, kVerified, "CPhysical::m_pAttachedTo"},
+            {0x128u, 4, 0, kZero | kIgnore, "CPhysical::m_pEntityIgnoredCollision (the bodies collide as usual here)"},
         };
         // CPed: PC offsets of the 0x46C-0x50C block are +0x38 on the console, 0x540-0x7C4 +0x40 (sa_controls.cpp, sa_trainer.cpp)
         const Field kPed[] = {
@@ -112,7 +154,13 @@ namespace gtasa::cleo::memshim
             {0x544u, 4, 0x584u, kFloat, "CPed::m_fMaxHealth"},
             {0x548u, 4, 0x588u, kFloat | kWrite | kVerified, "CPed::m_fArmour", 0.0, 1000.0},
             {0x58Cu, 4, 0x5CCu, kVerified, "CPed::m_pVehicle"},
+            {0x59Cu, 4, ::gtasa::addr::net::kPedStats, kVerified, "CPed::m_pStats"},
             {0x718u, 1, 0x758u, kVerified, "CPed::m_nActiveWeaponSlot"},
+            {0x760u, 4, ::gtasa::addr::byfile::cleoext::kPedDamageWeapon, kVerified, "CPed::m_nLastWeaponDamage"},
+            {0x764u, 4, ::gtasa::addr::byfile::cleoext::kPedDamageBy, kVerified, "CPed::m_pLastEntityDamage"},
+            {0x768u, 4, ::gtasa::addr::byfile::cleoext::kPedDamageTime, kVerified, "CPed::m_nLastDamageTime"},
+            {0x32Cu, 1, 0, kZero, "CPed speech: a line playing now"},
+            {0x5C3u, 4, 0, kZero, "CPed (a byte inside the second weapon)"},
         };
         // CPed::m_aWeapons[13] (0x1C each): PC 0x5A0, console 0x5E0 (type, state, ammo in clip, total ammo)
         constexpr uint32_t kPcWeapons = 0x5A0u, kPs2Weapons = 0x5E0u, kWeaponSize = 0x1Cu, kWeaponSlots = 13;
@@ -125,6 +173,9 @@ namespace gtasa::cleo::memshim
             {0x464u, 4, 0x46Cu, 0, "CVehicle::m_apPassengers[0]"},
             {0x468u, 4, 0x470u, 0, "CVehicle::m_apPassengers[1]"},
             {0x46Cu, 4, 0x474u, 0, "CVehicle::m_apPassengers[2]"},
+            {0x4A4u, 1, ::gtasa::addr::byfile::cleoext::kVehCreatedBy, kVerified, "CVehicle::m_nCreatedBy (1 game, 2 mission)"},
+            {0x3CCu, 4, 0, kZero | kIgnore, "CVehicle: the autopilot's height for a helicopter"},
+            {0xA00u, 1, 0, kZero | kIgnore, "CPlane: a landing gear byte"},
             {0x4C0u, 4, kVehHealth, kFloat | kWrite | kVerified, "CVehicle::m_fHealth", 0.0, 10000.0},
             {0x4F8u, 4, 0x500u, kVerified, "CVehicle::m_nDoorLock"},
         };
@@ -282,6 +333,13 @@ namespace gtasa::cleo::memshim
                         t.what = std::string(kMatrixRow[off / 16]) + " (matrix +" + hex(off) + ", same layout)";
                         return Res::Ok;
                     }
+            const uint32_t stats = r32(g, ::gtasa::addr::byfile::cleoext::kStatsPtr) & kPtrMask;
+            if (stats && a >= stats && a + n <= stats + ::gtasa::addr::byfile::cleoext::kStatsBytes * ::gtasa::addr::byfile::cleoext::kStatsCount)
+            {
+                t.ps2 = a;
+                t.what = "CPedStats +" + hex((a - stats) % ::gtasa::addr::byfile::cleoext::kStatsBytes) + " (same layout)";
+                return Res::Ok;
+            }
             if (const Field *f = findField(kGlobals, sizeof kGlobals / sizeof kGlobals[0], pcAddr, n))
             {
                 t.ps2 = f->ps2 + (pcAddr - f->pc);
@@ -306,6 +364,21 @@ namespace gtasa::cleo::memshim
         what = t.what;
         if (r != Res::Ok)
             return r;
+        if (t.field && (t.field->flags & kZero))
+            return Res::Ok;
+        if (t.field && (t.field->flags & kCode)) // [sa] the PC code number: what a script wrote, else the PC's own
+        {
+            const uint32_t i = t.field->ps2;
+            const float pc[3] = {0.67f, 0.65f, 0.55f};
+            const float f = codeSet[i].load() ? codeNumbers[i].load() : pc[i];
+            std::memcpy(&out, &f, 4);
+            return Res::Ok;
+        }
+        if (t.field && (t.field->flags & kIsTwo))
+        {
+            out = inRam(g, t.ps2, 4) && rawRead(g, t.ps2, 4) == 2u ? 1u : 0u;
+            return Res::Ok;
+        }
         if (!inRam(g, t.ps2, size))
             return what += " (outside guest memory)", Res::Unknown;
         out = rawRead(g, t.ps2, size);
@@ -340,10 +413,16 @@ namespace gtasa::cleo::memshim
         Target t;
         const Res r = locate(g, nullptr, pcAddr, size, t);
         what = t.what;
+        // [sa] a write into the PC program's code is a patch of PC machine code: there is nothing to patch here, so it is left
+        // out and the script goes on (FOG's DYOM#.cs patches four jumps at its start). SA_CLEO_CODE_PATCH=0: the script stops.
+        if (r == Res::Unknown && codePatchSkip() && pcAddr >= ::gtasa::addr::pc::kCodeStart && pcAddr + size <= ::gtasa::addr::pc::kCodeEnd)
+            return what = "PC code at " + hex(pcAddr) + ": a patch of the PC program, left out", Res::Ok;
         if (r != Res::Ok)
             return r;
+        if (t.field && (t.field->flags & kIgnore))
+            return what += ": left out", Res::Ok;
         if (!t.write || !t.field)
-            return what += ": read-only here (writes go only to health / armour / vehicle health / money / an object's type)", Res::Refused;
+            return what += ": read-only here (writes go only to health / armour / vehicle health / money / an object's type / the oxygen cheat)", Res::Refused;
         if (!t.whole)
             return what += ": a partial write", Res::Refused;
         double v;
@@ -360,6 +439,14 @@ namespace gtasa::cleo::memshim
             char b[96];
             std::snprintf(b, sizeof b, ": value %g outside %g..%g", v, t.field->lo, t.field->hi);
             return what += b, Res::Refused;
+        }
+        if (t.field->flags & kCode)
+        {
+            float f;
+            std::memcpy(&f, &value, 4);
+            codeNumbers[t.field->ps2].store(f);
+            codeSet[t.field->ps2].store(true);
+            return Res::Ok;
         }
         if (!inRam(g, t.ps2, size))
             return what += " (outside guest memory)", Res::Unknown;
@@ -389,6 +476,21 @@ namespace gtasa::cleo::memshim
             return false;
         handle = (slot << 8) | r8(g, v.flags + slot);
         return true;
+    }
+
+    bool nextEntity(const Guest &g, char kind, uint32_t &slot, uint32_t &handle, uint32_t &ptr)
+    {
+        const Pool &p = kPools[poolIndex(kind)];
+        const PoolView v = view(g, p);
+        for (; v.pool && slot < v.size; ++slot)
+            if (live(g, v, slot))
+            {
+                handle = (slot << 8) | r8(g, v.flags + slot);
+                ptr = v.objects + slot * p.stride;
+                ++slot;
+                return true;
+            }
+        return false;
     }
 
     bool randomInSphere(const Guest &g, ScriptState &st, char kind, float x, float y, float z, float r, bool next, bool passDead,
@@ -448,5 +550,21 @@ namespace gtasa::cleo::memshim
         rows("object", kObj, sizeof kObj / sizeof kObj[0]);
         out += " ;; matrix rows right/up/at/pos (+0x00/+0x10/+0x20/+0x30) of an entity matrix read through +0x14 ;; pool structs + flag bytes 1:1";
         return out;
+    }
+
+    bool sandstormColour(float rgb[3])
+    {
+        if (!codeSet[0].load() && !codeSet[1].load() && !codeSet[2].load())
+            return false;
+        const float pc[3] = {0.67f, 0.65f, 0.55f};
+        for (int i = 0; i < 3; ++i)
+            rgb[i] = codeSet[i].load() ? codeNumbers[i].load() : pc[i];
+        return true;
+    }
+
+    void resetCodeNumbers()
+    {
+        for (int i = 0; i < 3; ++i)
+            codeSet[i].store(false);
     }
 }

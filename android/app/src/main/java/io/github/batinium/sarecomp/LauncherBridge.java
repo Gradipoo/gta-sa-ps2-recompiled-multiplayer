@@ -29,6 +29,8 @@ final class LauncherBridge {
     // native side (launcher/model/android_bridge.cpp, in libsa_launcher.so)
     private static native void nativeInit();
     private static native void nativePicked(long token, String result);
+    /** the system forgets what it holds of the file in memory: reading it again reads the card (StorageChoice) */
+    static native void dropFileCache(int fd);
     // the achievements' HTTPS and token sealing (src/android/https_android.cpp, built into libsa_launcher.so with its own entry): the
     // two Java classes the native side keeps, found here because a native thread cannot find app classes
     private static native void nativeHttpsInit(Class<?> http, Class<?> vault);
@@ -196,7 +198,9 @@ final class LauncherBridge {
         if (driver != null)
             i.putExtra(SAActivity.EXTRA_DRIVER_DIR, driver.dir.getAbsolutePath()).putExtra(SAActivity.EXTRA_DRIVER_LIB, driver.libraryName)
                     .putExtra(SAActivity.EXTRA_DRIVER_NAME, driver.label());
-        presence.started(SystemClock.elapsedRealtime());
+        if (StorageChoice.busy())
+            return "The mods are being moved. Start the game when that is done.";
+        presence.started(SystemClock.elapsedRealtime()); // from here on a move refuses
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
         a.runOnUiThread(() -> a.startActivity(i));
         // Some window managers (foldables, desktop-like modes) leave the game's task behind the launcher: the game runs
@@ -344,12 +348,18 @@ final class LauncherBridge {
         return r == null || r.gpu == null || r.gpu.name == null ? "" : r.gpu.name;
     }
 
+    /** Settings > Device: where the mods are kept now ("Phone (12.3 GB free)", "SD card (...)") */
+    static String storageLine() {
+        LauncherActivity a = activity;
+        return a == null ? "" : StorageChoice.line(a);
+    }
+
     static String driverLine() {
         DeviceUi d = device;
         return d == null ? "" : d.driverLine();
     }
 
-    /** 0 the check's items, 1 the GPU driver chooser, 2 the last problem's report: system dialogs on the UI thread */
+    /** 0 the check's items, 1 the GPU driver chooser, 2 the last problem's report, 3 the mod storage chooser: system dialogs on the UI thread */
     static void deviceAction(int which) {
         LauncherActivity a = activity;
         DeviceUi d = device;
@@ -360,6 +370,8 @@ final class LauncherBridge {
                 d.showCheck();
             else if (which == 1)
                 d.driverMenu();
+            else if (which == 3)
+                a.storage().choose();
             else
                 d.showProblem();
         });

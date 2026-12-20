@@ -104,9 +104,10 @@ def main():
         fixture, scratch = os.path.join(work, "fixture"), os.path.join(work, "scratch")
         os.makedirs(scratch)
         make_fixture(fixture)
+        zflags, zlibs = headless.zlib_args("phone_build_check")
         exe = headless.build_test("phone_build_check", ["tests/phone_build/phone_build_check.cpp", "launcher/model/phone_build.cpp",
                                                         "launcher/model/json.cpp"],
-                                  includes=["launcher"], flags=list(headless.FLAGS) + ["-DSA_MODS_ZLIB"], libs=["-lz"],
+                                  includes=["launcher"], flags=list(headless.FLAGS) + ["-DSA_MODS_ZLIB", *zflags], libs=zlibs,
                                   deps=["launcher/model/phone_build.h"])
         return subprocess.call([exe, fixture, scratch])
     finally:

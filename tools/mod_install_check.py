@@ -23,7 +23,8 @@ HEADERS = ["src/game/sa_mod_install.h", "src/game/sa_mod_install_zlib.h", "src/g
 def main():
     argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     out = os.path.join(ROOT, "build", "mod_install_check")
-    exe = headless.build_test("mod_install_check", SOURCES, out_dir=out, deps=HEADERS, flags=headless.FLAGS + ("-Wextra",), libs=["-lz"],
+    zflags, zlibs = headless.zlib_args("mod_install_check")
+    exe = headless.build_test("mod_install_check", SOURCES, out_dir=out, deps=HEADERS, flags=headless.FLAGS + ("-Wextra", *zflags), libs=zlibs,
                              label="mod-install-check", fail_hint=" (needs zlib's header and library)")
     # RAR fixtures (stored, no filters; tools/rar_fixture.py): an installed unpacker and the built-in reader
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

@@ -207,18 +207,13 @@ def prepare(iso, home, env, vulkan=False, dlss=False):
     os.makedirs(home, exist_ok=True)
     if os.path.isfile(ready):  # gone until this run has finished: a cancelled build never looks finished
         os.remove(ready)
-    import bundled
-    if not os.path.isdir(os.path.join(ROOT, "deps")) and not bundled.present() and not shutil.which("git"):
-        print("Git is needed to download the libraries the build uses. Install it from https://git-scm.com, then press "
-              "Set Up again.", flush=True)
-        return 1
     progress = Progress()
     env["SA_PROGRESS"] = "json"
     if WINDOWS and not graphics_env(home, env, progress, vulkan, dlss):
         print("NVIDIA's DLSS files could not be downloaded (%s). Press Set Up again, or untick NVIDIA DLSS."
               % ((progress.error or ("", ""))[1] or "no reason given"), flush=True)
         return 1
-    code = run_build([sys.executable, "-I", os.path.join(HERE, "prepare.py"), os.path.abspath(iso), "--progress", "json"],
+    code = run_build([sys.executable, "-I", "-X", "utf8", os.path.join(HERE, "prepare.py"), os.path.abspath(iso), "--progress", "json"],
                      env, progress)
     if code != 0:
         error, message = progress.error or ("error", "")

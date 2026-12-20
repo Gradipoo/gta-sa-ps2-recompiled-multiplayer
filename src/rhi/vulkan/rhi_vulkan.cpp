@@ -2119,7 +2119,12 @@ namespace rhi
                 // (a descriptor set a draw; SA_VK_PUSH_DESCRIPTOR=0 forces that path, for testing it on any GPU)
                 m_depthClamp = supported.depthClamp == VK_TRUE && sa_env::defaultOn("SA_VK_DEPTH_CLAMP");
                 f2.features.depthClamp = m_depthClamp;
-                m_pushDescriptors = deviceHas(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME) && sa_env::defaultOn("SA_VK_PUSH_DESCRIPTOR");
+                // [sa] Intel's Windows driver (101.8626, Core Ultra 9 275HX): a push costs ~2.5 us of the render thread and
+                // makes the GPU's frame ~1.5x longer; a descriptor set a draw is faster than both there (PERFORMANCE.md "Vulkan
+                // on Intel graphics"). So that driver gets sets unless SA_VK_PUSH_DESCRIPTOR=1 (the old way)
+                const bool intelWindows = m_driverId == VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS;
+                m_pushDescriptors = deviceHas(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME) &&
+                                    (intelWindows ? sa_env::nonZero("SA_VK_PUSH_DESCRIPTOR") : sa_env::defaultOn("SA_VK_PUSH_DESCRIPTOR"));
                 // Intel's Windows driver (seen with 101.8626) does not keep the bindings a push leaves out: the device was lost at
                 // the first submit and the picture stayed black. Every push writes all of them there (SA_VK_PUSH_ALL=0 / 1: by hand)
                 m_pushAll = m_driverId == VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS ? sa_env::defaultOn("SA_VK_PUSH_ALL")
@@ -2128,7 +2133,9 @@ namespace rhi
                 if (m_pushDescriptors)
                     extensions.push_back(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
                 std::string degraded;
-                if (!m_pushDescriptors)
+                if (!m_pushDescriptors && intelWindows && deviceHas(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME))
+                    std::fprintf(stderr, "[rhi] Vulkan: a descriptor set a draw on Intel's driver (faster there; SA_VK_PUSH_DESCRIPTOR=1: pushes)\n");
+                else if (!m_pushDescriptors)
                     degraded += "no push descriptors (VK_KHR_push_descriptor): a descriptor set a draw, slower";
                 if (!m_depthClamp)
                     degraded += std::string(degraded.empty() ? "" : "; ") + "no depth clamp: clipped instead (small differences)";

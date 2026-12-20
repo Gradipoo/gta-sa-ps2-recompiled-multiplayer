@@ -85,6 +85,7 @@ namespace touch
         SettingsMenu,
         Trainer,
         EditLayout, // [sa] opens the layout editor (touch.h openEditor)
+        Multiplayer, // [sa] the Multiplayer page; only while the player plays with others (Screen::noMultiplayer)
         Debug, // the corner Debug button (touch.h setDebugButton); not a top-row button of the layout file
     };
 
@@ -232,12 +233,13 @@ namespace touch
         bool oldInsets = false;
         bool modern = false; // [sa] TOUCHICONS: the controls' "modern" places
         bool noTrainer = false; // [sa] ui.trainer_menu off: the top row has no trainer button, the others close up
+        bool noMultiplayer = false; // [sa] nobody to play with: no multiplayer button. It stands behind the others, which never move for it
         bool operator==(const Screen &o) const
         {
             return w == o.w && h == o.h && u == o.u && scale == o.scale && topScale == o.topScale && insetL == o.insetL && insetT == o.insetT && insetR == o.insetR &&
                    insetB == o.insetB && leftHanded == o.leftHanded && picL == o.picL && picT == o.picT && picR == o.picR &&
                    picB == o.picB && foldL == o.foldL && foldT == o.foldT && foldR == o.foldR && foldB == o.foldB &&
-                   screenClass == o.screenClass && touch == o.touch && cornerR == o.cornerR && oldInsets == o.oldInsets && noTrainer == o.noTrainer && modern == o.modern;
+                   screenClass == o.screenClass && touch == o.touch && cornerR == o.cornerR && oldInsets == o.oldInsets && noTrainer == o.noTrainer && noMultiplayer == o.noMultiplayer && modern == o.modern;
         }
         bool hasFold() const { return foldR > foldL && foldB > foldT; }
     };
@@ -272,7 +274,7 @@ namespace touch
         int screenClass = -1;         // the class used
         std::vector<Placed> tops;     // as schema->top: the small buttons, in their row at the top unless the player moved them
         float topY = 0.0f, topHalfW = 0.0f, topHalfH = 0.0f; // the row: its middle, a button's size
-        std::vector<bool> off, topsOff; // switched off by the player; topsOff: the trainer's too without the trainer menu
+        std::vector<bool> off, topsOff; // switched off by the player; topsOff: also the ones the Screen does without
         bool showOff = false;         // the editor: what is switched off can still be picked
         uint64_t away = 0; // [sa] TOUCHICONS: controls with no use just now (bit per control), not drawn or hit
         // [sa] The Debug button (touch.h setDebugButton): a disc in the top-left corner just below the weapon / look pill

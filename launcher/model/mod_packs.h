@@ -30,6 +30,7 @@ namespace launcher::modpacks
     struct Recipe
     {
         std::string id, name, version, page, pageNote, summary, performanceNote, credits; // version "": any
+        std::string tag; // shown in a chip on the card ("" none)
         bool mod = false;                  // one mod (Mods > Catalogue, launcher/data/mods), not a pack
         std::vector<std::string> knownIssues, leaveOut, inside; // shown on the card; step leave_out; files that make a match sure
         bool authorPage = true;            // `page` is the author's own, else a page about the mod
@@ -71,6 +72,10 @@ namespace launcher::modpacks
 
     // works, works_in_part, not_yet, untested: from the parts (a pack with a part that does not work is never "works")
     std::string recipeBadge(const Recipe &r);
+    // an add-on nobody has tried: off at first, the player's to switch on
+    inline bool untestedAddon(const Part &p) { return p.leaveOff && p.status == "untested" && !p.match.empty(); }
+    // the part an installed folder came from (its name holds the part's `match`); null: "everything else", or not in the recipe
+    const Part *partOfFolder(const Recipe &r, const std::string &folder);
     // https link with a plain host, nothing else
     bool linkOk(const std::string &url);
 

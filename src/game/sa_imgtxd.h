@@ -91,11 +91,11 @@ namespace sa::imgtxd
         return n <= entryBytes ? n : entryBytes;
     }
 
-    // The texture names (lowercase) of a dictionary file, or of the dictionary at [offset, offset + length) of `path` (length 0: the
-    // whole file), reading only the chunk headers (a pack's dictionaries are gigabytes). false: not a dictionary.
-    inline bool textureNames(const std::filesystem::path &path, uint64_t offset, uint64_t length, std::vector<std::string> &out)
+    // Every texture of a dictionary file, or of the dictionary at [offset, offset + length) of `path` (length 0: the whole file), by
+    // its chunk headers only (a pack's dictionaries are gigabytes): fn(name in lower case, the file, where its native data starts,
+    // how many bytes). false: not a dictionary.
+    template <class F> bool eachTexture(const std::filesystem::path &path, uint64_t offset, uint64_t length, F &&fn)
     {
-        out.clear();
         std::ifstream in(path, std::ios::binary);
         const uint64_t end = length ? offset + length : ~0ull;
         uint64_t at = offset;
@@ -114,14 +114,24 @@ namespace sa::imgtxd
             if (type == 0x15u)
             {
                 char body[40];
-                if (header(at + 12) && sa_util::le32(h) == 0x01u && in.read(body, sizeof(body)))
-                    out.push_back(sa_util::lower(std::string(body + 8, strnlen(body + 8, 32))));
+                if (header(at + 12) && sa_util::le32(h) == 0x01u)
+                {
+                    const uint64_t bytes = sa_util::le32(h + 4);
+                    if (in.read(body, sizeof(body)))
+                        fn(sa_util::lower(std::string(body + 8, strnlen(body + 8, 32))), in, at + 24, bytes);
+                }
             }
             else if (size > (1u << 28))
                 break;
             at += 12ull + size;
         }
         return true;
+    }
+    // The texture names (lowercase) of such a dictionary
+    inline bool textureNames(const std::filesystem::path &path, uint64_t offset, uint64_t length, std::vector<std::string> &out)
+    {
+        out.clear();
+        return eachTexture(path, offset, length, [&](std::string name, std::ifstream &, uint64_t, uint64_t) { out.push_back(std::move(name)); });
     }
 
     // ---- `txdp` lines of an IDE file: child dictionary, parent dictionary ----

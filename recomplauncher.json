@@ -3,6 +3,7 @@
   "format": 1,
   "name": "GTA San Andreas PS2 Recompiled",
   "repo": "batinium/gta-sa-ps2-recompiled",
+  "retroachievements": true,
   "inputs": [
     {
       "id": "game",

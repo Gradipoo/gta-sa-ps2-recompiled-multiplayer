@@ -8,11 +8,15 @@ whole card. It is one C++ implementation (`launcher/model/saves_native.cpp`), so
 
 | Platform | The card (`mc0/BASLUS-20946GTA50000/`) is in |
 |---|---|
-| macOS | `~/Library/Application Support/GTASARecomp/SA/` (or `data/` of the data home, `docs/LAUNCHER.md` "The data home") |
+| macOS | `~/Library/Application Support/GTASARecomp/SA/` |
 | Windows | `%LOCALAPPDATA%\GTASARecomp\SA\` |
 | Linux | `$XDG_DATA_HOME/GTASARecomp/SA/` (`~/.local/share/...`) |
 | Android | the app's private `files/userdata/` |
 | iPhone / iPad | `Library/Application Support/GTASARecomp/SA/` in the app's container |
+
+On a computer set up from a release download, the card is in `data/` of the data home instead: `~/Library/Application Support/GTASARecompiled/data/`,
+`%LOCALAPPDATA%\GTASARecompiled\data\` or `~/.local/share/gta-sa-recompiled/data/` ([The data home](LAUNCHER.md#the-data-home)). The folders in
+the table are for a git clone and for older setups.
 
 Multiplayer's free roam ([MULTIPLAYER.md](MULTIPLAYER.md#free-roam)) has a card of its own beside it, `mc0_freeroam/`, with the same folder in it. Single
 player never reads it, and free roam never reads `mc0/`. A backup holds both; the launcher's list, import and export are for `mc0/` only.

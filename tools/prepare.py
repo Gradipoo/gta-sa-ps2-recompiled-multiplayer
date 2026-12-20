@@ -100,6 +100,8 @@ def main(argv=None):
     if report["next"] == "cpu":
         fail(report["cpu"]["message"], "cpu_unsupported")
     if report["next"] == "tools":
+        if report["compiler"].get("advice"):
+            fail("build tools are missing (%s). %s" % (report["compiler"]["message"], report["compiler"]["advice"]), "missing_packages")
         if not a.install_deps or tc.IS_WINDOWS:
             fail("build tools are missing (%s): run again with --install-deps, or the launcher's Install button" %
                  report["compiler"]["message"], "no_clt" if tc.IS_MACOS else "missing_packages")

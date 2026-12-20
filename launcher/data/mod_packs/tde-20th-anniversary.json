@@ -35,7 +35,7 @@
     {"match": "NeXtGen", "main": false, "status": "works", "note": null},
     {"match": "Atmosphere", "main": false, "status": "works", "note": null},
     {"match": "Map Improvements", "main": false, "status": "partly", "note": "No extra lights at night."},
-    {"match": "Urbanize", "main": false, "status": "not_yet", "leave_off": true, "note": "Nothing of it shows, so it is switched off."},
+    {"match": "Urbanize", "main": false, "status": "untested", "leave_off": true, "note": "Not tried with the rest of this pack yet, so it is switched off."},
     {"match": "CLEO scripts", "main": false, "status": "partly", "note": "The Interaction Menu works (backslash key or D-pad down). RadarZoom, Reload Mod, Amazing Screenshot and the tram scripts do not."},
     {"match": "Project 2DFX", "main": false, "status": "untested", "note": null},
     {"match": null, "main": false, "status": "works", "note": null}

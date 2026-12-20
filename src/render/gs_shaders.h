@@ -39,6 +39,12 @@ namespace render
         rhi::ShaderCode motionPS;
         rhi::ShaderCode motionCameraPS;
         rhi::ShaderCode motionViewPS;
+        // [sa] SOLID=1: drawPSNoDepth without any discard, for draws that are opaque in every pixel (gs_hw.cpp solidPixels)
+        rhi::ShaderCode drawPSSolid[kSampleModes];
+        // [sa] smoke and fire at half size (gs_hw.cpp beginHalfEffects)
+        rhi::ShaderCode fxDownPS;
+        rhi::ShaderCode fxUpPS;
+        rhi::ShaderCode drawPSGrass[2][2]; // [sa] the ground grass: hardware sampler / Gather; dual source / C in the alpha (gs_hw.cpp grassDraw)
     };
 
     // The backend's shaders (empty for the null backend, which never runs them).

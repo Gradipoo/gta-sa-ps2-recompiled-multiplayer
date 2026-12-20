@@ -3,9 +3,12 @@
 
 #include "game/sa_addr.h"
 #include "game/sa_modsettings.h"
+#include "util/env.h"
 #include "util/str.h"
+#include "util/u8path.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -21,8 +24,6 @@ namespace gtasa::cleo::plus
         constexpr size_t kMaxLists = 64, kMaxEntries = 16384;
         constexpr uint32_t kMaxCases = 75;
 
-        float bitsF(uint32_t v) { float f; std::memcpy(&f, &v, 4); return f; }
-        uint32_t fBits(float f) { uint32_t v; std::memcpy(&v, &f, 4); return v; }
         uint32_t labelOffset(uint32_t raw) { const int32_t v = static_cast<int32_t>(raw); return static_cast<uint32_t>(v < 0 ? -v : v); }
 
         bool readText(const fs::path &p, std::string &out)
@@ -44,6 +45,101 @@ namespace gtasa::cleo::plus
             return e.text(first, path) && e.text(first + 1, sec) && e.text(first + 2, key);
         }
 
+        // SCAN_STRING: sscanf with every field read into a buffer of our own, 255 characters at most. The variables are operands 3 and up. A number
+        // goes into a number variable, %s %[ and %c with a width are text (Env cuts it to the variable). %n and %p are refused
+        bool scanString(Env &e, const std::string &in, const std::string &f, uint32_t &got)
+        {
+            const char *p = in.c_str();
+            const auto space = [](char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; };
+            size_t to = 3;
+            got = 0;
+            for (size_t i = 0; i < f.size();)
+            {
+                if (space(f[i]))
+                {
+                    while (space(*p))
+                        ++p;
+                    ++i;
+                    continue;
+                }
+                if (f[i] != '%' || (i + 1 < f.size() && f[i + 1] == '%'))
+                {
+                    if (f[i] == '%')
+                    {
+                        ++i;
+                        while (space(*p))
+                            ++p;
+                    }
+                    if (*p != f[i])
+                        return true; // the text is another one from here on
+                    ++p, ++i;
+                    continue;
+                }
+                ++i;
+                const bool skip = i < f.size() && f[i] == '*';
+                i += skip;
+                int width = 0;
+                const bool hasWidth = i < f.size() && std::isdigit(static_cast<unsigned char>(f[i]));
+                for (; i < f.size() && std::isdigit(static_cast<unsigned char>(f[i])); ++i)
+                    width = std::min(255, width * 10 + (f[i] - '0'));
+                while (i < f.size() && std::strchr("hlLqjzt", f[i]))
+                    ++i;
+                if (i >= f.size())
+                    return e.err = "the format ends inside a % field", false;
+                std::string conv(1, f[i]);
+                const bool real = std::strchr("aAeEfFgG", f[i]), text = f[i] == 's' || f[i] == '[' || (f[i] == 'c' && width > 1), whole = std::strchr("dioxXu", f[i]);
+                if (f[i] == '[')
+                {
+                    size_t end = i + 1;
+                    end += end < f.size() && f[end] == '^';
+                    end = f.find(']', end + 1); // one that comes first is a letter of the set
+                    if (end == std::string::npos)
+                        return e.err = "the format has a %[ without its ]", false;
+                    conv = f.substr(i, end - i + 1);
+                    i = end;
+                }
+                else if (!real && !text && !whole && f[i] != 'c')
+                    return e.err = std::string("%") + f[i] + " is not supported", false;
+                ++i;
+                if (!skip && to >= e.count())
+                    return e.err = "fewer variables than % fields", false;
+                if (hasWidth && !width)
+                    return e.err = "a % field of width 0", false;
+                const std::string spec = "%" + std::to_string(width ? width : f[i - 1] == 'c' ? 1 : 255) + (real || !whole ? "" : "ll") + conv + "%n";
+                int used = 0;
+                char buf[256] = {};
+                long long number = 0;
+                float value = 0.0f;
+                if ((real ? std::sscanf(p, spec.c_str(), &value, &used) : whole ? std::sscanf(p, spec.c_str(), &number, &used) : std::sscanf(p, spec.c_str(), buf, &used)) < 1 || used <= 0)
+                    return true;
+                p += used;
+                if (skip)
+                    continue;
+                if (!(text ? e.storeText(to, buf) : e.store(to, real ? fBits(value) : whole ? static_cast<uint32_t>(number) : static_cast<uint8_t>(buf[0]))))
+                    return false;
+                ++to, ++got;
+            }
+            return true;
+        }
+
+        // COPY_FILE from to: the condition says whether it was copied (an existing file is replaced; 16 MB at most)
+        bool copyFile(Env &e)
+        {
+            std::string from, to;
+            fs::path a, b;
+            if (!e.text(0, from) || !e.text(1, to))
+                return false;
+            std::error_code ec;
+            bool ok = e.resolve(from, false, a) && e.resolve(to, true, b) && fs::is_regular_file(a, ec) &&
+                      fs::file_size(a, ec) <= 16u * kMaxFileBytes && !ec;
+            if (ok && fs::exists(b, ec) && fs::equivalent(a, b, ec))
+                ok = true; // a file onto itself: nothing to do
+            else if (ok)
+                ok = fs::copy_file(a, b, fs::copy_options::overwrite_existing, ec) && !ec;
+            e.cond(ok);
+            return true;
+        }
+
         bool entityDistance(Env &e, const float a[3], const float b[3], float r)
         {
             const float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
@@ -60,9 +156,9 @@ namespace gtasa::cleo::plus
             uint32_t h = 0;
             if (!e.num(i, h))
                 return false;
-            if (h == 0 || h > st.lists.size() || !st.used[h - 1])
-                return e.err = "list handle " + std::to_string(static_cast<int32_t>(h)) + " is not a list of this script", false;
-            l = &st.lists[h - 1];
+            if (h == 0 || h > st.lists->slots.size() || !st.lists->slots[h - 1].owner)
+                return e.err = "list handle " + std::to_string(static_cast<int32_t>(h)) + " is not a list", false;
+            l = &st.lists->slots[h - 1].list;
             return true;
         };
         switch (id)
@@ -102,6 +198,14 @@ namespace gtasa::cleo::plus
                 if (c.first == value)
                     return e.jump(c.second) ? Res::Jumped : Res::Fail;
             return e.jump(hasDef ? defLabel : pos) ? Res::Jumped : Res::Fail;
+        }
+        case 0x0AD4: // SCAN_STRING text format -> how many, values ...; the test: every variable got one
+        {
+            std::string in, format;
+            if (!e.text(0, in) || !e.text(1, format) || !scanString(e, in, format.c_str(), x) || !e.store(2, x))
+                return Res::Fail;
+            e.cond(e.count() > 3 && x == e.count() - 3);
+            return Res::Ok;
         }
         case 0x0AF0: case 0x0AF2: case 0x0AF4: // read
         {
@@ -170,14 +274,54 @@ namespace gtasa::cleo::plus
             e.cond(static_cast<bool>(f));
             return Res::Ok;
         }
+        case 0x0AE4: case 0x0AE5: // [sa] folders and copies inside the mod folder (SA_CLEO_FOLDERS=0: refused as before)
+        case 0x0B00: case 0x0B01: case 0x0B04:
+        {
+            if (static const bool on = sa_env::defaultOn("SA_CLEO_FOLDERS"); !on)
+                return fail("not supported (SA_CLEO_FOLDERS=0)");
+            if (id == 0x0B04)
+                return copyFile(e) ? Res::Ok : Res::Fail;
+            std::string path;
+            fs::path p;
+            if (!e.text(0, path))
+                return Res::Fail;
+            std::string norm = sa_util::eightBitToUtf8(path); // a Windows path must be UTF-8
+            std::replace(norm.begin(), norm.end(), '\\', '/');
+            const fs::path rel = sa_util::pathOf(norm).lexically_normal();
+            const bool below = !rel.empty() && rel != "." && *rel.begin() != ".."; // never the mod folder itself
+            std::error_code ec;
+            const bool here = e.resolve(path, true, p);
+            bool ok = false;
+            if (id == 0x0AE4)
+                ok = here && fs::is_directory(p, ec);
+            else if (id == 0x0AE5)
+                ok = here && below && (fs::create_directories(p, ec), fs::is_directory(p, ec));
+            else if (id == 0x0B00)
+                ok = here && fs::is_regular_file(p, ec) && fs::remove(p, ec);
+            else
+            {
+                uint32_t all = 0;
+                if (!e.num(1, all))
+                    return Res::Fail;
+                ok = here && below && fs::is_directory(p, ec) && (all ? fs::remove_all(p, ec) > 0 : fs::remove(p, ec)) && !ec;
+            }
+            e.cond(ok);
+            return Res::Ok;
+        }
         case 0x0A4A:
             return e.store(0, fBits(0.0f)) && e.store(1, fBits(0.0f)) ? Res::Ok : Res::Fail;
         case 0x0A4B:
             e.cond(e.padInUse());
             return Res::Ok;
-        case 0x0EFE: // GET_LOADED_LIBRARY: a PC plug-in (.asi / .dll / .cleo) is never loaded here
-            e.cond(false);
-            return e.store(1, 0) ? Res::Ok : Res::Fail;
+        case 0x0EFE: // GET_LOADED_LIBRARY: a PC plug-in (.asi / .dll / .cleo) is never loaded here; a few have a stand-in (Env::library)
+        {
+            std::string name;
+            if (!e.text(0, name))
+                return Res::Fail;
+            const bool have = e.library(sa_util::lower(name), x);
+            e.cond(have);
+            return e.store(1, have ? x : 0) ? Res::Ok : Res::Fail;
+        }
         case 0x0E25: case 0x0EB7:
             e.cond(false);
             return Res::Ok;
@@ -240,13 +384,13 @@ namespace gtasa::cleo::plus
             e.cond(std::isfinite(cam[0]) && std::isfinite(cam[1]) && std::isfinite(cam[2]) && entityDistance(e, cam, at, bitsF(r)));
             return Res::Ok;
         }
-        case 0x0EEA: case 0x0EEB:
+        case 0x0EEA: case 0x0EEB: case 0x0EEC:
         {
             uint32_t h = 0, r = 0, cx = 0, cy = 0, cz = 0;
             if (!e.num(0, h) || !e.num(1, cx) || !e.num(2, cy) || !e.num(3, cz) || !e.num(4, r))
                 return Res::Fail;
             float p[3], at[3] = {bitsF(cx), bitsF(cy), bitsF(cz)};
-            e.cond(e.entityPos(id == 0x0EEA ? 'c' : 'v', h, p) && entityDistance(e, p, at, bitsF(r)));
+            e.cond(e.entityPos(id == 0x0EEA ? 'c' : id == 0x0EEB ? 'v' : 'j', h, p) && entityDistance(e, p, at, bitsF(r)));
             return Res::Ok;
         }
         case 0x0EE4: case 0x0EE5: case 0x0EE6: case 0x0EE7: case 0x0EE8: case 0x0EE9:
@@ -262,22 +406,19 @@ namespace gtasa::cleo::plus
         }
         case 0x0E72:
         {
-            size_t slot = st.lists.size();
-            for (size_t i = 0; i < st.used.size(); ++i)
-                if (!st.used[i])
-                {
-                    slot = i;
-                    break;
-                }
-            if (slot >= kMaxLists)
-                return fail("more than 64 lists in one script");
-            if (slot == st.lists.size())
+            auto &slots = st.lists->slots;
+            size_t slot = slots.size(), mine = 0;
+            for (size_t i = slots.size(); i-- > 0;)
             {
-                st.lists.emplace_back();
-                st.used.push_back(true);
+                mine += slots[i].owner == st.owner;
+                if (!slots[i].owner)
+                    slot = i;
             }
-            st.lists[slot] = {};
-            st.used[slot] = true;
+            if (mine >= kMaxLists)
+                return fail("more than 64 lists in one script");
+            if (slot == slots.size())
+                slots.emplace_back();
+            slots[slot] = {{}, st.owner};
             return e.store(1, static_cast<uint32_t>(slot + 1)) ? Res::Ok : Res::Fail;
         }
         case 0x0E73:
@@ -285,8 +426,9 @@ namespace gtasa::cleo::plus
             List *l;
             if (!getList(0, l))
                 return Res::Fail;
-            *l = {};
-            st.used[static_cast<size_t>(l - st.lists.data())] = false;
+            uint32_t h = 0;
+            e.num(0, h);
+            st.lists->slots[h - 1] = {};
             return Res::Ok;
         }
         case 0x0E74: case 0x0E7B:
@@ -370,7 +512,14 @@ namespace gtasa::cleo::plus
             return Res::Ok;
         }
         default:
-            return Res::NotMine;
+            return runExt(e, st, id);
         }
+    }
+
+    void Lists::release(uint64_t owner)
+    {
+        for (Slot &s : slots)
+            if (s.owner == owner)
+                s = {};
     }
 }

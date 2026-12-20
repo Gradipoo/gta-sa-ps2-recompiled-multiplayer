@@ -1,5 +1,5 @@
 // [sa] What a running CLEO script holds of the player: menus it opened, controls it locked, the player frozen in place, black
-// bars, a faded screen, a moved camera, stopped time (docs/CLEO.md "Cleanup"). When a script is stopped (an unsupported
+// bars, a faded screen, a moved camera, stopped time, red markers, on-screen timers (docs/CLEO.md "Cleanup"). When a script is stopped (an unsupported
 // command, switched off, unloaded) nothing of it runs on that would give these back, so sa_cleo.cpp runs the undo commands of
 // release(). A script that ends by itself keeps what it set, as on the PC (a "no radar" script sets and ends).
 // Plain C++ (tools/tests/cleo_plus_test.cpp tests it without a game).
@@ -15,6 +15,7 @@ namespace gtasa::cleo::holds
     {
         uint16_t id = 0; // the game command that gives it back
         std::vector<uint32_t> args;
+        bool global = false; // the argument is the byte offset of a global variable, not a value
     };
     // what one command did: `key` / `what` name the held thing (two commands about the same thing have the same pair)
     struct Change
@@ -33,13 +34,14 @@ namespace gtasa::cleo::holds
         case 0x08D4: case 0x0964: case 0x08DA: case 0x01B4: case 0x07CC: case 0x082A: case 0x0881: case 0x0901: case 0x0992:
         case 0x04D7: case 0x0575: case 0x02A3: case 0x016A: case 0x015D: case 0x0158: case 0x0159: case 0x015F: case 0x0160:
         case 0x015A: case 0x02EB:
+        case 0x03BC: case 0x03BD: case 0x014E: case 0x03C3: case 0x014F: case 0x03C4: case 0x04F7: case 0x0151:
             return true;
         default:
             return false;
         }
     }
 
-    // `v`: the command's number operands (an int or the bits of a float), `out` what it returned (a menu handle), `player` the
+    // `v`: the command's number operands (an int or the bits of a float; the byte offset of a global variable the game keeps), `out` what it returned (a menu handle), `player` the
     // player's ped handle
     inline Change changeOf(uint16_t id, const std::vector<uint32_t> &v, uint32_t out, uint32_t player)
     {
@@ -66,6 +68,18 @@ namespace gtasa::cleo::holds
             return {true, true, 0x02EB, 0, {0x02EB, {}}};
         case 0x015A: case 0x02EB: // RESTORE_CAMERA, RESTORE_CAMERA_JUMPCUT
             return {true, false, 0x02EB, 0, {}};
+        case 0x03BC: // ADD_SPHERE: the red marker stays until it is removed
+            return {out != ~0u, true, 0x03BD, out, {0x03BD, {out}}};
+        case 0x03BD: // REMOVE_SPHERE
+            return {!v.empty(), false, 0x03BD, at(0), {}};
+        case 0x014E: case 0x03C3: // an on-screen timer: the game goes on counting the variable
+            return {!v.empty(), true, 0x014F, at(0), {0x014F, {at(0)}, true}};
+        case 0x014F:
+            return {!v.empty(), false, 0x014F, at(0), {}};
+        case 0x03C4: case 0x04F7: // an on-screen counter
+            return {!v.empty(), true, 0x0151, at(0), {0x0151, {at(0)}, true}};
+        case 0x0151:
+            return {!v.empty(), false, 0x0151, at(0), {}};
         default:
             return {};
         }

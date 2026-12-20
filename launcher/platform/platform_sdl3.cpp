@@ -88,6 +88,34 @@ namespace platform
             {
             case SDLK_BACKSPACE: return kKeyBackspace;
             case SDLK_DELETE: return 0x2E; // VK_DELETE
+            // what a mod's key can be besides (src/game/sa_vk.h has the same numbers)
+            case SDLK_INSERT: return 0x2D;
+            case SDLK_SEMICOLON: return 0xBA;
+            case SDLK_EQUALS: return 0xBB;
+            case SDLK_COMMA: return 0xBC;
+            case SDLK_MINUS: return 0xBD;
+            case SDLK_PERIOD: return 0xBE;
+            case SDLK_SLASH: return 0xBF;
+            case SDLK_GRAVE: return 0xC0;
+            case SDLK_LEFTBRACKET: return 0xDB;
+            case SDLK_BACKSLASH: return 0xDC;
+            case SDLK_RIGHTBRACKET: return 0xDD;
+            case SDLK_APOSTROPHE: return 0xDE;
+            case SDLK_KP_0: return 0x60;
+            case SDLK_KP_1: return 0x61;
+            case SDLK_KP_2: return 0x62;
+            case SDLK_KP_3: return 0x63;
+            case SDLK_KP_4: return 0x64;
+            case SDLK_KP_5: return 0x65;
+            case SDLK_KP_6: return 0x66;
+            case SDLK_KP_7: return 0x67;
+            case SDLK_KP_8: return 0x68;
+            case SDLK_KP_9: return 0x69;
+            case SDLK_KP_MULTIPLY: return 0x6A;
+            case SDLK_KP_PLUS: return 0x6B;
+            case SDLK_KP_MINUS: return 0x6D;
+            case SDLK_KP_PERIOD: return 0x6E;
+            case SDLK_KP_DIVIDE: return 0x6F;
             case SDLK_TAB: return kKeyTab;
             case SDLK_RETURN:
             case SDLK_KP_ENTER: return kKeyEnter;

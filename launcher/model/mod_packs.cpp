@@ -72,6 +72,9 @@ namespace launcher::modpacks
             r.credits = j["credits"].str();
             r.performanceNote = j["performance_note"].str();
             r.pageNote = j["page_note"].str();
+            r.tag = j["tag"].str(); // a short name in a chip on the card
+            if (!r.tag.empty() && !textOk(r.tag, 16))
+                return why = "tag", false;
             for (size_t i = 0; i < j["authors"].size(); ++i)
                 r.authors.push_back(j["authors"][i].str());
             if (r.authors.empty())
@@ -246,6 +249,14 @@ namespace launcher::modpacks
         if (!anyWorks)
             return untested ? "untested" : "not_yet";
         return mainAllWork && r.never.empty() ? "works" : "works_in_part";
+    }
+
+    const Part *partOfFolder(const Recipe &r, const std::string &folder)
+    {
+        for (const Part &p : r.parts)
+            if (!p.match.empty() && contains(lower(folder), lower(p.match)))
+                return &p;
+        return nullptr;
     }
 
     bool linkOk(const std::string &url)

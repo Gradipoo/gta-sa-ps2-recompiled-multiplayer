@@ -196,7 +196,7 @@ namespace sa_env
     class CompareSwitch
     {
       public:
-        explicit constexpr CompareSwitch(const char *name) : m_name(name) {}
+        explicit constexpr CompareSwitch(const char *name, bool on = true) : m_name(name), m_preferred(on ? 1 : 0) {}
         int mode()
         {
             const int m = m_mode.load(std::memory_order_relaxed);
@@ -223,7 +223,7 @@ namespace sa_env
 
       private:
         const char *m_name;
-        std::atomic<int> m_mode{-1}, m_preferred{1};
+        std::atomic<int> m_mode{-1}, m_preferred;
         std::atomic<bool> m_fixed{false};
     };
 

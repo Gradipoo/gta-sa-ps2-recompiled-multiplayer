@@ -107,6 +107,7 @@ def captureTheFlag(p, q, port):
     p.g.send("mppage open")
     q.g.send("mppage open")
     for o in (p, q):  # the line below says who made it
+        page(o.g, "Race, fight and more")
         o.g.send("mppage sel " + re.search(r"(\d+) Capture the flag", o.g.send("mppage state")).group(1))
     time.sleep(1.5)
     together(lambda: p.picture("page"), lambda: q.picture("page"))

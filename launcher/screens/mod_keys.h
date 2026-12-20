@@ -1,6 +1,6 @@
-// The Mods page's keys of one mod (docs/MODS.md "Changing a mod's keys"): the keys the player changed for the mod's scripts (modkeys.ini next to sa.ini),
-// with a Reset and a step to another key. Read and written through src/game/sa_modkeymap_core.* - the same module the game uses, no copy of its rules.
-// The keys themselves are found while the game runs, so a key is changed from the game's F5 > Mods > the mod > Keys; here are the changes. Internal to screens/.
+// The Mods page's keys of one mod (docs/MODS.md "Changing a mod's keys"): a row for every key its scripts ask for, with the key in use on a
+// key cap; press the cap, then the key you want. Read and written through src/game/sa_modkeymap_core.* (modkeys.ini next to sa.ini), the
+// module the game's own Keys page uses, with the same rules for which key is taken. Internal to screens/.
 #pragma once
 
 #include "screens/shell.h"
@@ -10,6 +10,6 @@
 
 namespace screens::modkeys
 {
-    // in a mod's details: the section from y; the y under it
-    float keysSection(App &app, Rect r, float y, const std::string &folder, const std::filesystem::path &dir);
+    // in a mod's details: the section from y; the y under it. `m`: the mod in `list`; `readme`: its text, for what a key does
+    float keysSection(App &app, Rect r, float y, const launcher::Json &list, const launcher::Json &m, const std::string &readme);
 }

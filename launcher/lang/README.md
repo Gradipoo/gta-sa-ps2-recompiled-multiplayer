@@ -27,6 +27,11 @@ Short, plain, friendly, second person. Say what happened and what to do next. No
 passive voice where "you" works, no jargon where a common word does. Sentence case. Errors: what went wrong in plain words,
 then the fix. Buttons are verbs ("Build the game", "Choose your disc"), not "OK".
 
+`python3 tools/i18n.py check` (a gate before every commit) also looks at the English: a label has at most 48 characters, a tooltip 80;
+filler is refused ("simply", "easily", "allows you to", "please note", "this option lets ..."), and so is a tooltip that only repeats
+its button. If the control already says it, write nothing. `text_baseline.txt` holds the texts from before this check: a line goes when
+its text is fixed, and none may be added.
+
 Fonts: the launcher's fonts cover Latin, Cyrillic and Greek scripts. Chinese, Japanese, Korean, Arabic, Hebrew and Indic
 scripts need font support that is not there yet.
 

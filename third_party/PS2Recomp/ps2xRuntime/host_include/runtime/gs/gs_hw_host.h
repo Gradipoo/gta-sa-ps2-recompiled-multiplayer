@@ -25,3 +25,16 @@ void gsHwFewFrames(bool few);
 void gsHwPauseInterpolation(bool on);
 // How long the picture shown last had been finished when the main thread took it (ns; -1: none yet). Any thread.
 int64_t gsHwFrameWaitedNs();
+
+// [sa] Which of several replacements with the same index data a palette picks. Off: the picker before 2026-12-20 (the last upload at
+// the palette's address counts even when it is gone, no match takes the first entry), also SA_TEXMOD_PICK=0. Any thread.
+void gsHwSetTexturePick(bool on);
+struct GSHwTexPickStats // since the last take; a lookup = a bind not served from the bind caches whose index data has several entries
+{
+    uint64_t lookups = 0, remembered = 0, unmatched = 0; // remembered: no palette upload matched, the texture's earlier match was taken
+    uint64_t flips = 0;                                  // a texture (index data + palette) drawn with another picture than the last time
+    size_t textures = 0, flipping = 0;                   // how many textures were looked up / changed their picture more than once
+};
+GSHwTexPickStats gsHwTexturePickTake();
+// [sa] Ground grass in one pass without depth (Grass: Simple): cheaper for the graphics chip, thick grass looks softer. Any thread.
+void gsHwSetGrassFlat(bool on);

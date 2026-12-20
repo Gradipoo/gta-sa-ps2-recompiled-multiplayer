@@ -1,4 +1,5 @@
 // [sa] The pause menu's map screen with the mouse, keyboard, gamepad and touch. See sa_mapmenu.h.
+#include "game/sa_ramview.h"
 #include "game/sa_mapmenu.h"
 #include "game/sa_addr.h" // the map screen's guest addresses
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
@@ -76,7 +77,7 @@ namespace gtasa::mapmenu
             bool held = false, opened = false; // the menu on screen is one this key opened
         } g_key;
 
-        uint8_t *g_ram = nullptr; // the guest RAM, as the last apply() saw it (the test command `mapcursor`)
+        gtasa::RamPtr g_ram; // game/sa_ramview.h // the guest RAM, as the last apply() saw it (the test command `mapcursor`)
 
         struct State
         {

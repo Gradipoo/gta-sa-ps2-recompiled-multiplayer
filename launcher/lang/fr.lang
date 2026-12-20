@@ -196,7 +196,6 @@ Drop to install	Dépose pour installer
 Drop to use it	Dépose pour l'utiliser
 Drop your .iso here	Dépose ton .iso ici
 ELF ONLY	ELF SEUL
-Earlier	Plus tôt
 Enable all	Tout activer
 Everything is ready	Tout est prêt
 Export / share	Exporter / partager
@@ -225,11 +224,9 @@ GPU not checked	GPU non vérifié
 GRAPHICS	GRAPHISMES
 Game	Jeu
 Get DLSS files...	Obtenir les fichiers DLSS...
-Get Git	Obtenir Git
 Get the update	Obtenir la mise à jour
 Getting the DLSS files	Obtention des fichiers DLSS
 Getting the DLSS files...	Obtention des fichiers DLSS...
-Git missing	Git manquant
 Have the file? Install manually	Tu as le fichier ? Installer à la main
 Heads up	À savoir
 Hide details	Masquer les détails
@@ -314,14 +311,10 @@ LOGS	JOURNAUX
 Language	Langue
 Last check	Dernière vérification
 Last report	Dernier rapport
-Later	Plus tard
 Libraries	Bibliothèques
 Light	Clair
 Listing backups	Liste des sauvegardes
-Load order	Ordre de chargement
 Loading...	Chargement...
-Loads later: it wins over the mods before it	Chargé plus tard : prime sur les mods d'avant
-Loads sooner: the mods after it win over it	Chargé plus tôt : les mods d'après priment sur lui
 Location	Emplacement
 Logs	Journaux
 Look again	Regarder à nouveau
@@ -430,12 +423,10 @@ Preparing the Android pack	Préparation du pack Android
 Preparing the Android pack failed	La préparation du pack Android a échoué
 Preparing the game and the phone pack	Préparation du jeu et du pack téléphone
 Preparing the pack...	Préparation du pack...
-Priority {0}	Priorité {0}
-Priority {0}  ·  position {1} of {2}	Priorité {0}  ·  position {1} sur {2}
 Processor	Processeur
 Processor too old	Processeur trop ancien
 Python 3 wasn't found. Install Apple's Command Line Tools (xcode-select --install).	Python 3 est introuvable. Installe les Command Line Tools d'Apple (xcode-select --install).
-Python 3 wasn't found. Install Python from python.org and tick "Add python.exe to PATH".	Python 3 est introuvable. Installe Python depuis python.org et coche "Add python.exe to PATH".
+Python is missing. Unpack the whole download again, or run start-windows.bat: it can install Python for you.	Python est introuvable. Décompresse à nouveau tout le téléchargement, ou lance start-windows.bat : il peut installer Python pour toi.
 Python 3 wasn't found. Install your distribution's python3 package (Python 3.8 or newer).	Python 3 est introuvable. Installe le paquet python3 de ta distribution (Python 3.8 ou plus récent).
 Python stopped with an error. Open the log.	Python s'est arrêté sur une erreur. Ouvre le journal.
 Quick build	Compilation rapide
@@ -590,7 +581,6 @@ The phone isn't answering	Le téléphone ne répond pas
 The phone's log	Journal du téléphone
 The report is gone. Make it again.	Le rapport a disparu. Crée-le à nouveau.
 The source changed since the last build	Les sources ont changé depuis la dernière compilation
-The switch turns the whole pack off. On again, the mods that were on come back.	L'interrupteur désactive tout le pack. En le réactivant, les mods qui étaient activés reviennent.
 The task	La tâche
 There is no invite in what you copied. Copy your friend's whole message and try again.	Il n'y a pas d'invitation dans ce que tu as copié. Copie tout le message de ton ami et réessaie.
 There is no release APK yet: build it first.	Il n'y a pas encore d'APK de version : construis-le d'abord.
@@ -1350,7 +1340,12 @@ Shows extra frames between game frames. Lower detail costs less GPU.	Affiche des
 Player, vehicles, teleport, mods and more (also Insert; can be turned off in F2)	Joueur, véhicules, téléportation, mods et plus (aussi Inser; désactivable dans F2)
 Copies the disc ({0}) into the data folder ({1} free). The original stays.	Copie le disque ({0}) dans le dossier de données ({1} libres). L'original reste.
 Copies {0} of your data to {1} ({2} free). Nothing is deleted.	Copie {0} de tes données vers {1} ({2} libres). Rien n'est supprimé.
-Add your own .gxt translation to a spare slot. Pick the slot that has your accents.	Ajoute ta traduction .gxt à un emplacement libre. Choisis celui qui a tes accents.
+Got San Andreas on PC? Look in its text folder for french.gxt, german.gxt, italian.gxt or spanish.gxt.	Tu as San Andreas sur PC ? Cherche french.gxt, german.gxt, italian.gxt ou spanish.gxt dans son dossier text.
+On Steam, right-click the game, then Manage > Browse local files.	Sur Steam, clic droit sur le jeu, puis Gérer > Parcourir les fichiers locaux.
+It has to be the old San Andreas. The Definitive Edition doesn't have these files.	Il faut l'ancien San Andreas. La Definitive Edition n'a pas ces fichiers.
+European PS2 discs have them too, in the TEXT folder.	Les disques PS2 européens les ont aussi, dans le dossier TEXT.
+Fan translations work as well. Pick the language that has the same accents as yours.	Les traductions de fans marchent aussi. Choisis la langue qui a les mêmes accents que la tienne.
+This file is from the PC game. That's fine, you'll still see the right buttons.	Ce fichier vient du jeu PC. Pas de souci, tu verras quand même les bonnes touches.
 If downloads are blocked, you can save the files by hand.	Si les téléchargements sont bloqués, enregistre les fichiers à la main.
 One zip with logs, settings and any crash report. No disc or mod files, no user name. You send it yourself.	Un zip avec journaux, réglages et rapport de plantage. Ni disque, ni mods, ni nom. C'est toi qui l'envoies.
 No phone found. Connect it by USB with USB debugging on.	Aucun téléphone. Branche-le en USB avec le débogage activé.
@@ -1358,7 +1353,7 @@ Android needs the app and a game pack made from your disc on this computer.	Andr
 To share your build, sign it with your own key. Back the key up and never share it.	Pour partager ton build, signe-le avec ta clé. Sauvegarde-la et ne la partage jamais.
 Graphics, sound and controls are in the game's pause menu.	Graphismes, son et commandes sont dans le menu pause.
 Graphics, sound and controls are in the game: press F2.	Graphismes, son et commandes sont en jeu : F2.
-The USA disc is English only. For other languages, add your own text file.	Le disque USA est en anglais. Pour une autre langue, ajoute ton fichier texte.
+The USA disc only has English. You can add another language below.	Le disque USA n'a que l'anglais. Tu peux ajouter une autre langue plus bas.
 Languages folder (you can also copy FRENCH.GXT, GERMAN.GXT and so on here):	Dossier des langues (tu peux aussi y copier FRENCH.GXT, GERMAN.GXT, etc.) :
 For testers: the newest code, which may be unfinished.	Pour les testeurs : le code le plus récent, peut-être inachevé.
 You can change most of these in the game (F2 > Controls).	La plupart se changent en jeu (F2 > Commandes).
@@ -1535,7 +1530,6 @@ Allow script access	Autoriser l'accès aux scripts
 Revoke script access	Retirer l'accès aux scripts
 Allowing script access for {0}	Autorisation de l'accès aux scripts pour {0}
 Revoking script access for {0}	Retrait de l'accès aux scripts pour {0}
-The same as pressing A on the mod in the game's mod manager. Applies at the next start.	Comme appuyer sur A sur le mod dans le gestionnaire de mods du jeu. S'applique au prochain démarrage.
 NVIDIA Reflex	NVIDIA Reflex
 On + Boost	Activé + Boost
 Install anyway	Installer quand même
@@ -1565,6 +1559,7 @@ It is bigger than one install may be.	C'est plus gros que ce qu'une installation
 It was not installed.	Il n'a pas été installé.
 Look in Downloads	Chercher dans Téléchargements
 Mod pack (*.zip, *.7z, *.rar)	Pack de mods (*.zip, *.7z, *.rar)
+Mod storage	Stockage des mods
 Mod {0} of {1}	Mod {0} sur {1}
 Not tried on this kind of computer yet.	Pas encore essayé sur ce type d'ordinateur.
 Not tried yet	Pas encore essayé
@@ -1589,7 +1584,6 @@ the PC mod loader's own files	les fichiers propres du chargeur de mods PC
 {0} things left out	{0} éléments laissés de côté
 Type {0}	Saisir {0}
 Reset	Réinitialiser
-Reset all keys of this mod	Réinitialiser toutes les touches de ce mod
 Works; a newer pack is available	Fonctionne ; un pack plus récent est disponible
 This pack works with this version of the app: press Play. A newer pack has the latest changes to the game's recompiled code. Making it takes hours on a phone, so do it when it suits you; nothing asks again.	Ce pack fonctionne avec cette version de l'application : appuie sur Jouer. Un pack plus récent contient les derniers changements du code recompilé du jeu. Le refaire prend des heures sur un téléphone, fais-le quand ça te convient ; rien ne le redemande.
 This version of the app needs a newer pack. Make it again with this version, then choose it.	Cette version de l'application a besoin d'un pack plus récent. Refais-le avec cette version, puis choisis-le.
@@ -1717,9 +1711,7 @@ Needs Lossless.dll from your own copy of Lossless Scaling.	Il faut le Lossless.d
 Needs {0} of memory.	Il faut {0} de mémoire.
 No file with its name in Downloads.	Aucun fichier à son nom dans Téléchargements.
 No profile yet.	Pas encore de profil.
-Not installed	Pas installé
 Not made yet.	Pas encore fait.
-Nothing of it shows, so it is switched off.	Rien ne s'affiche, il est donc désactivé.
 On a computer it takes minutes: make the pack there and choose the file.	Sur un ordinateur, c'est l'affaire de minutes : fais-y le pack et choisis le fichier.
 On the disk: {0}	Sur le disque : {0}
 Only {0} is free.	Seulement {0} libres.
@@ -1739,6 +1731,7 @@ Takes {0}. Free: {1}.	Prend {0}. Libre : {1}.
 The built game, settings, saves, mods and logs.	Le jeu construit, les réglages, les sauvegardes, les mods et les journaux.
 The game can become slow or close by itself.	Le jeu peut ralentir ou se fermer tout seul.
 The link is under DOWNLOAD, far down the page.	Le lien est sous DOWNLOAD, tout en bas de la page.
+Version 1.4, September 2026. The older version from MixMods installs too.	Version 1.4, septembre 2026. L'ancienne version de MixMods s'installe aussi.
 The list of packs is missing.	La liste des packs est absente.
 The newest 20 are kept.	Les 20 plus récents sont gardés.
 The report is ready.	Le rapport est prêt.
@@ -1818,6 +1811,7 @@ Join code	Code d'accès
 Ask your friend for the join code. It is in the invite too.	Demande le code d'accès à ton ami. Il est aussi dans l'invitation.
 Looking for games in your network...	Recherche de parties sur ton réseau...
 None yet. The host's game has to be running, in the same Wi-Fi. Guest Wi-Fi and firewalls can hide it.	Aucune pour l'instant. Le jeu de l'hôte doit être lancé, sur le même Wi-Fi. Un Wi-Fi invité ou un pare-feu peut le cacher.
+Windows asks whether friends may reach the game. Say yes.	Windows demande si des amis peuvent accéder au jeu. Réponds oui.
 Windows, Mac and iPhone ask the host once whether to allow the game. It needs a yes.	Windows, Mac et iPhone demandent une fois à l'hôte s'il faut autoriser le jeu. Il faut dire oui.
 Build now	Compiler maintenant
 Build the game once more?	Compiler le jeu une fois de plus ?
@@ -1831,6 +1825,7 @@ The game pack has to be made once more: {0}.	Le pack de jeu doit être refait un
 Until then you can play with the old one.	En attendant, tu peux jouer avec l'ancien.
 this version fixes a fault in the game's code	cette version corrige une erreur dans le code du jeu
 this version fixes a freeze at the casino doors	cette version corrige un blocage aux portes des casinos
+this version fixes a freeze when memory runs low	cette version corrige un blocage quand la mémoire est presque pleine
 Delete this save?	Supprimer cette sauvegarde ?
 This can't be undone.	C'est irréversible.
 QUICK SAVES AND AUTOSAVES	SAUVEGARDES RAPIDES ET AUTOMATIQUES
@@ -1943,9 +1938,85 @@ More	Plus
 No mods yet. Press Add mod and choose a .zip.	Pas encore de mods. Appuyez sur Ajouter un mod et choisissez un .zip.
 No mods yet. Drop a .zip / .7z / .rar here or press Add mod.	Pas encore de mods. Déposez un .zip / .7z / .rar ici ou appuyez sur Ajouter un mod.
 Keys	Touches
-Mod's own key: {0}	Touche du mod : {0}
 Thousands of extra props on the map: trees, signs, rubbish, street furniture and small scenes.	Des milliers d'objets en plus sur la carte : arbres, panneaux, déchets, mobilier urbain et petites scènes.
+More life in the streets: people who sit, talk, work and queue at hundreds of places, and 16,000 extra props.	Des rues plus vivantes : des gens assis, qui parlent, travaillent ou font la queue à des centaines d'endroits, et 16 000 objets en plus.
+Junior_Djjr also thanks Ezekiel, Mixamo, GTA IV, Keri and Crazed.	Junior_Djjr remercie aussi Ezekiel, Mixamo, GTA IV, Keri et Crazed.
+Things people hold, such as phones, cigarettes and umbrellas, do not show.	Ce que les gens tiennent, comme les téléphones, les cigarettes et les parapluies, ne se voit pas.
+A few scenes do not appear: gas stations and broken-down cars.	Quelques scènes manquent : stations-service et voitures en panne.
+For fewer or more people, copy Urbanize.ini from a folder in (settings) into CLEO/Urbanize of the installed mod.	Pour avoir moins ou plus de monde, copiez Urbanize.ini d'un dossier de (settings) dans CLEO/Urbanize du mod installé.
+Not tried with the rest of this pack yet, so it is switched off.	Pas encore essayé avec le reste de ce pack, donc désactivé.
 The file is under Releases, on the right of the page or below the files.	Le fichier se trouve sous Releases, à droite de la page ou sous les fichiers.
 Only for use with another mod, so it is switched off at first.	Utile seulement avec un autre mod, donc désactivé au départ.
-Seen in three places so far. Long play is not tried.	Vu à trois endroits pour l'instant. Les longues parties n'ont pas été essayées.
 Made with the mod's community; the mappers are named in the files of the mod.	Fait avec la communauté du mod ; les créateurs des décors sont nommés dans les fichiers du mod.
+Aim	Viser
+Also: {0}	Aussi : {0}
+Back / brake	Arrière / frein
+Back to {0}	Revenir à {0}
+Camera mode	Mode caméra
+Choose a key	Choisir une touche
+Choose buttons	Choisis les boutons
+Controller buttons	Boutons de manette
+Crouch	S'accroupir
+Cycle weapon left / look left	Arme précédente / regarder à gauche
+Cycle weapon right / look right	Arme suivante / regarder à droite
+Enter / exit vehicle	Monter dans / quitter le véhicule
+Fire / attack	Tir / attaque
+Fire when targeting (L1)	Tir en visant (L1)
+Forward / accelerate	Avant / accélérer
+Handbrake	Frein à main
+Horn	Klaxon
+Jump	Sauter
+Key {0}	Touche {0}
+Left / steer left	Gauche / tourner à gauche
+Look behind	Regarder derrière
+Map	Carte
+Move	Déplacer
+Next weapon (vehicle)	Arme suivante (véhicule)
+Performance log (CSV)	Journal de performances (CSV)
+Press a key	Appuie sur une touche
+Previous weapon (vehicle)	Arme précédente (véhicule)
+Quick load	Chargement rapide
+Reset all	Tout réinitialiser
+Right / steer right	Droite / tourner à droite
+Settings menu	Menu des réglages
+Sprint	Sprint
+The other mod	L'autre mod
+This mod	Ce mod
+Trainer menu	Menu du trainer
+Untested	Non testé
+Untested add-ons	Extras non testés
+Use these buttons	Utiliser ces boutons
+Vehicle mission	Mission en véhicule
+Which one wins?	Lequel gagne ?
+{0} is taken: {1}	{0} est prise : {1}
+{0} now also wins over {1}	{0} gagne maintenant aussi contre {1}
+A mission editor inside the game: make your own missions, save them and play missions made by others. It takes the place of the story script.	Un éditeur de missions dans le jeu : crée tes missions, enregistre-les et joue celles des autres. Il remplace le script de l'histoire.
+Made by PatrickW and Dutchy3010.	Créé par PatrickW et Dutchy3010.
+The story is replaced while the mod is on. Your story saves are kept apart.	L'histoire est remplacée tant que le mod est activé. Tes sauvegardes de l'histoire restent à part.
+Saved missions (DYOM files) install as a mod of their own.	Les missions enregistrées (fichiers DYOM) s'installent comme un mod à part.
+Objects that only the PC game has are left out of a mission.	Les objets que seul le jeu PC possède sont retirés d'une mission.
+A set of eight missions for DYOM, with their own voices and characters. Install DYOM too.	Un ensemble de huit missions pour DYOM, avec leurs voix et leurs personnages. Installe aussi DYOM.
+Made by Dmitry Lisov.	Créé par Dmitry Lisov.
+Some objects of the PC game are missing from the missions.	Certains objets du jeu PC manquent dans les missions.
+The missions are in Russian, shown in Latin letters.	Les missions sont en russe, affiché en lettres latines.
+Missions 4, 5 and 7 are not tried. Sound is not listened to.	Les missions 4, 5 et 7 ne sont pas testées. Le son n'a pas été écouté.
+Thousands of repairs to the map and its models: gaps, wrong textures, floating objects.	Des milliers de corrections de la carte et de ses modèles : trous, mauvaises textures, objets flottants.
+Built by MixMods and its community. The authors are named on the mod's page.	Créé par MixMods et sa communauté. Les auteurs sont cités sur la page du mod.
+The mod's optional extras, switched off at first.	Les options du mod, désactivées au départ.
+Some cutscene movements stay as in the original game.	Certains mouvements des cinématiques restent comme dans le jeu d'origine.
+ProperFixes.asi	ProperFixes.asi
+Christmas in Los Santos: trees and lights, parties on Grove Street and at OG Loc's, Santa's island and a gift truck mission.	Noël à Los Santos : sapins et lumières, fêtes à Grove Street et chez OG Loc, l'île du père Noël et une mission avec le camion de cadeaux.
+A collection by frank06n. The authors of each part are named in the mod's read me.	Une compilation de frank06n. Les auteurs de chaque partie sont cités dans le fichier lisez-moi du mod.
+No snow: that is a separate mod.	Pas de neige : c'est un autre mod.
+The Santa hat may not show.	Le bonnet de père Noël peut ne pas s'afficher.
+Lights with moving pictures stand still.	Les lumières à images animées restent immobiles.
+The gift truck mission has not been played here.	La mission du camion de cadeaux n'a pas été jouée ici.
+Winter for the whole map: snow on roads, roofs and trees, and people in warm clothes.	L'hiver sur toute la carte : neige sur les routes, les toits et les arbres, et des passants chaudement habillés.
+Put together by MixMods. The authors of each part are named in the mod's files.	Réuni par MixMods. Les auteurs de chaque partie sont cités dans les fichiers du mod.
+Does not run here, so it is switched off at first.	Ne fonctionne pas ici, donc désactivé au départ.
+Snow falls only while the part "SA Snow Conversion - Effects" is switched on.	La neige ne tombe que si la partie "SA Snow Conversion - Effects" est activée.
+No breath steam and no icy water (Cold Steam, Cold Water).	Pas de buée en respirant ni d'eau gelée (Cold Steam, Cold Water).
+On a computer the launcher asks for the password. A phone cannot open a copy with one.	Sur un ordinateur, le lanceur demande le mot de passe. Un téléphone ne peut pas ouvrir une copie avec mot de passe.
+{0} has a password. Type it to install it.	{0} a un mot de passe. Saisis-le pour l'installer.
+The password does not fit {0}. Try again.	Le mot de passe ne convient pas à {0}. Réessaie.
+The archive's comment names one; it is filled in. Check it.	Le commentaire de l'archive en donne un ; il est déjà saisi. Vérifie-le.

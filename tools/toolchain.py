@@ -1220,14 +1220,14 @@ def _download_archive(title, url, sha256, archive, need, hint, code):
     blocked download (antivirus, proxy, certificate) has a way out that needs no network."""
     import hashlib
     import http.client
-    import urllib.request
+    import fetch_url
     print("[toolchain] no %s found: downloading %s" % (need, url))
     manual = ("; if an antivirus or proxy blocks it, download %s in a browser and put it in %s (launcher: Manual setup, "
               "docs/OFFLINE_SETUP.md)" % (url.rsplit("/", 1)[1], TOOLS_DIR))
     try:
         os.makedirs(TOOLS_DIR, exist_ok=True)
         digest = hashlib.sha256()
-        with urllib.request.urlopen(url, timeout=120) as r, open(archive + ".part", "wb") as f, \
+        with fetch_url.open_url(url) as r, open(archive + ".part", "wb") as f, \
                 Progress("[toolchain] " + title) as progress:
             total = int(r.headers.get("Content-Length") or 0)
             done = 0
@@ -1467,6 +1467,10 @@ def configure(env, force=False, build_dir=BUILD_DIR, defines=None, afresh=False)
         fail("SA_SANITIZE=%s: address (or empty: off)" % sanitize, "bad_sanitize")
     if sanitize != (cached_value(build_dir, "SA_SANITIZE") or ""):
         defines = dict(defines or {}, SA_SANITIZE=sanitize)
+    # SA_PARDRAW_BUILD=0: without the scratchpad per thread that Faster frames needs (CMakeLists.txt; on by default, phones never)
+    pardraw = "OFF" if os.environ.get("SA_PARDRAW_BUILD", "").strip() == "0" else "ON"
+    if pardraw != (cached_value(build_dir, "SA_PARDRAW_BUILD") or "ON"):
+        defines = dict(defines or {}, SA_PARDRAW_BUILD=pardraw)
     # SA_RHI_VULKAN=1 / 0: the Vulkan renderer built in / left out where it is not the default (Windows next to D3D11,
     # macOS through MoltenVK) to compare the backends (docs/BACKEND_PARITY.md); unset: the tree keeps what it has
     vulkan = {"1": "ON", "0": "OFF"}.get(os.environ.get("SA_RHI_VULKAN", "").strip())
@@ -1775,10 +1779,10 @@ def compiler_defines(env):
         return bundled_defines(root) + ninja
     clang, clangxx = _which("clang", env), _which("clang++", env)
     if not clang or not clangxx or clang_version(clang) < MIN_CLANG:
-        fail("clang %d or newer not found - install it (docs/LINUX.md; e.g. sudo apt install clang-20 lld-20 llvm-20), "
-             "or run python tools/build.py --check-deps" % MIN_CLANG)
+        fail("clang %d or newer not found - install it (docs/LINUX.md); python3 tools/build.py --check-deps "
+             "names the packages" % MIN_CLANG)
     if not _which("ld.lld", env):
-        fail("ld.lld not found (the LLVM linker, next to clang): e.g. sudo apt install lld-%d" % clang_version(clang))
+        fail("ld.lld %d not found (the LLVM linker, next to clang): python3 tools/build.py --check-deps names its package" % clang_version(clang))
     defines = ["-DCMAKE_C_COMPILER=" + clang, "-DCMAKE_CXX_COMPILER=" + clangxx] + ninja
     gcc = _gcc_with_libstdcxx(clangxx)
     if gcc:
@@ -1898,20 +1902,38 @@ LINUX_DEPS = [  # CMake and Ninja: build_tools (any new enough, else downloaded)
 ]
 
 
+DEBIAN_VERSION = "/etc/debian_version"  # on Debian and the systems made from it, also when their os-release does not say so
+
+
 def _linux_family():
+    """0 Debian / Ubuntu, 1 Fedora, 2 Arch, 3 FreeBSD and the systems based on them; None: no package list for this one
+    (openSUSE, Alpine...). SA_OS_RELEASE names another file (tests)."""
     if IS_FREEBSD:
         return 3
     try:
-        with open("/etc/os-release", encoding="utf-8") as f:
+        with open(os.environ.get("SA_OS_RELEASE") or "/etc/os-release", encoding="utf-8", errors="replace") as f:
             text = f.read().lower()
     except OSError:
-        return 0
+        text = ""
     like = " ".join(re.findall(r"^(?:id|id_like)=\"?([^\"\n]*)", text, re.M))
     if any(w in like for w in ("fedora", "rhel", "centos")):
         return 1
     if any(w in like for w in ("arch", "manjaro", "endeavouros")):
         return 2
-    return 0
+    if any(w in like for w in ("debian", "ubuntu")) or os.path.isfile(DEBIAN_VERSION):
+        return 0
+    return None
+
+
+NO_PACKAGE_LIST_TEXT = ("There is no install command for this Linux system: the package names are only known for Debian / Ubuntu, "
+                        "Fedora and Arch. Install what is missing with your own package manager (the names on your system can "
+                        "differ a little), then check again. Or use the AppImage of the game: it carries the compiler and the "
+                        "build tools and needs none of these packages, only glibc 2.35 or newer (Alpine has none).")
+
+
+def _package_names(packages, family):
+    """The names for this distro out of (Debian, Fedora, Arch, FreeBSD); without a list for it, two that it can be told from."""
+    return packages[family] if family is not None else "Debian: %s; Fedora: %s" % tuple(packages[:2])
 
 
 STEAMOS_TEXT = ("SteamOS (the Steam Deck) has a read-only system without a compiler, so the game cannot be built on it as it is, "
@@ -1977,7 +1999,7 @@ def linux_missing(env, deps=None, quiet=False):
         else:
             ok = bool(_which(check, env))
         if not ok:
-            names = packages[family]
+            names = _package_names(packages, family)
             if names == "ffmpeg-free-devel":
                 names = _fedora_ffmpeg_devel(quiet)
             missing.append((label, names))
@@ -1994,12 +2016,14 @@ def linux_missing(env, deps=None, quiet=False):
                 print("[deps] no %s %s or newer found: the build downloads one (%s)" % (
                     title, _version_text(minimum), downloads[download_platform()][0].rsplit("/", 1)[1]))
         else:
-            missing.append(("%s %s+" % (title, _version_text(minimum)), packages[family]))
+            missing.append(("%s %s+" % (title, _version_text(minimum)), _package_names(packages, family)))
     llvm = _linux_llvm_bin(env)
     if not llvm:
-        missing.append(("clang %d+ / lld / llvm" % MIN_CLANG, ("clang-20 lld-20 llvm-20", "clang lld llvm", "clang lld llvm", "llvm20")[family]))
+        missing.append(("clang %d+ / lld / llvm" % MIN_CLANG, _package_names(
+            ("clang-20 lld-20 llvm-20", "clang lld llvm", "clang lld llvm", "llvm20"), family)))
     elif not os.path.isfile(os.path.join(llvm, "ld.lld")) and not _which("ld.lld", env):
-        missing.append(("lld", ("lld-%d" % clang_version(os.path.join(llvm, "clang")), "lld", "lld", "llvm20")[family]))
+        missing.append(("lld", _package_names(
+            ("lld-%d" % clang_version(os.path.join(llvm, "clang")), "lld", "lld", "llvm20"), family)))
     return missing
 
 
@@ -2034,7 +2058,10 @@ def apt_llvm_repo(missing):
 
 def linux_packages_command(missing, elevate="sudo"):
     """tools/linux_packages.py install for the missing packages (with LLVM's repository when this release needs it),
-    through sudo (a terminal) or pkexec (the desktop's password prompt). A list."""
+    through sudo (a terminal) or pkexec (the desktop's password prompt). A list, empty on a system without a package
+    list (NO_PACKAGE_LIST_TEXT)."""
+    if _linux_family() is None:
+        return []
     python = _which("python3", os.environ) or "/usr/bin/python3"
     cmd = [elevate, python, "-I", os.path.join(ROOT, "tools", "linux_packages.py"), "install"]
     repo = apt_llvm_repo(missing)
@@ -2091,8 +2118,12 @@ def check_linux_deps(env, deps=None):
         llvm = _linux_llvm_bin(env) if deps is None else None
         print("[deps] all build dependencies found" + (" (LLVM: %s)" % llvm if llvm else ""))
         return True
-    for label, _ in missing:
-        print("[deps] missing: " + label)
+    unknown = _linux_family() is None
+    for label, names in missing:
+        print("[deps] missing: " + label + (" (%s)" % names if unknown else ""))
+    if unknown:
+        print("[deps] " + NO_PACKAGE_LIST_TEXT)
+        return False
     if steamos():  # no package install can work here
         print("[deps] " + STEAMOS_TEXT)
         return False

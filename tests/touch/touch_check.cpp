@@ -385,6 +385,53 @@ namespace
             check(!r.c.visible() && r.c.topRowShown() && !r.c.pad().on, "a real gamepad: the controls hide in Auto");
         }
         {
+            // the button to the Multiplayer page: only while the player plays with others; nothing moves for it; it can be moved and switched off
+            for (const bool trainerToo : {true, false})
+            {
+                Rig r(s);
+                const Layout &l = r.c.layout();
+                const int mp = s.topButton("multiplayer"), first = static_cast<int>(s.controls.size());
+                Screen alone = l.screen;
+                alone.noTrainer = !trainerToo, alone.noMultiplayer = true;
+                r.c.setScreen(alone);
+                const std::vector<Placed> before = l.tops;
+                check(!l.topShown(mp, -1) && l.topHit(0.0f, l.topY) != mp, "nobody to play with: no multiplayer button");
+                r.c.setEditing(true);
+                check(!l.topShown(mp, -1), "nor in the editor, unless the overlay asks for it there");
+                r.c.setEditing(false);
+                Screen with = alone;
+                with.noMultiplayer = false;
+                r.c.setScreen(with);
+                bool same = true;
+                for (int i = 0; i < mp; ++i)
+                    same = same && l.tops[i].cx == before[i].cx && l.tops[i].cy == before[i].cy;
+                check(same && l.topShown(mp, s.context("on_foot")) && l.topShown(mp, s.context("car")) && l.topShown(mp, s.context("panel")), "with others: the button is there, the rest stays where it was");
+                const auto tap = [&] {
+                    r.c.down(1, l.tops[mp].cx, l.tops[mp].cy);
+                    const uint32_t held = r.buttons();
+                    r.c.up(1, l.tops[mp].cx, l.tops[mp].cy);
+                    const std::vector<TopAction> a = r.c.takeActions();
+                    return held == 0 && a.size() == 1 && a[0] == TopAction::Multiplayer;
+                };
+                check(tap(), "a tap on it: the Multiplayer page, no pad button");
+                r.c.setEditing(true);
+                const Placed home = l.tops[mp];
+                r.c.down(2, home.cx, home.cy);
+                check(r.c.editTop() == mp && r.c.editName() == "Multiplayer", "editor: it can be picked");
+                r.c.move(2, home.cx + 60.0f, home.cy + 260.0f);
+                r.c.up(2, home.cx + 60.0f, home.cy + 260.0f);
+                r.c.setEditing(false);
+                check(l.tops[mp].cy > home.cy + 200.0f && tap(), "moved: it works where it is now");
+                r.c.setEditing(true);
+                r.c.select(first + mp);
+                check(r.c.toggleSelection(), "editor: it can be switched off");
+                const Edits made = r.c.edits();
+                check(readEdits(writeEdits(made, s), s) == made, "its place is saved");
+                r.c.setEditing(false);
+                check(!l.topShown(mp, -1) && !tap(), "off: it is gone");
+            }
+        }
+        {
             // the Debug button (docs/DEBUGGING.md): not there unless switched on; a tap on it is TopAction::Debug and nothing else
             Rig r(s);
             float dx = 0.0f, dy = 0.0f, dr = 0.0f;

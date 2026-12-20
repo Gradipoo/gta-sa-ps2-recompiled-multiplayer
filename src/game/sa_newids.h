@@ -17,7 +17,9 @@
 // (a NOP VIF code in every mesh packet carries a hash of the new name) so the drawer can tell it from its donor.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -91,6 +93,15 @@ namespace gtasa::newids
     // the ped a trainer id >= kFirstVirtualPed names ("" = none)
     constexpr int kFirstVirtualPed = 20000;
     std::string virtualPedName(int id);
+
+    // ---- animation blocks ----
+    // A loose .ifp of a name the disc does not have goes into MODELS/MODADD.IMG too; the game makes a block for it when it reads the
+    // archive's directory, and scripts ask for it by name (04ED). The game's table of single animations has 1850 places and the disc's
+    // files hold more than that between them, so a mod's block gets a table of its own in the game's heap.
+    constexpr size_t kMaxAnimBlockName = 15; // characters; the game keeps 16 with the closing zero
+    constexpr size_t kMaxAnimBlocks = 16;    // the game has places for 180, the disc uses 155
+    bool animBlocksEnabled();                // SA_NEWANIMS=0: off, such a file "matches no file of the disc" as before
+    void setAnimBlocks(const std::map<std::string, uint32_t> &blocks); // lower-case name -> number of animations
 
     // Main thread, before the game runs: the bigger extra-objects directory and the `newids` control command.
     void install(PS2Runtime &runtime);

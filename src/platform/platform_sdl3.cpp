@@ -9,6 +9,7 @@
 #endif
 #include "platform/ui_font.h"
 #include "platform/pad_assign.h" // [sa] PADASSIGN: which controller plays which player
+#include "platform/gyro_aim.h" // [sa] GYRO: the pad's / the phone's gyroscope as a camera turn
 #include "platform/wheel_decode.h" // [sa] wheel events -> notches (Shift + wheel on macOS, touchpad swipes)
 
 #include <SDL3/SDL.h>
@@ -201,6 +202,13 @@ namespace platform
         bool g_captured = false;
         std::mutex g_motionMutex;
         float g_motionX = 0.0f, g_motionY = 0.0f;
+        // [sa] GYRO: samples of the pad's gyroscope (player 1) or, with none, the phone's own, summed as angles (gyro_aim.h)
+        std::mutex g_gyroMutex;
+        gyro::Integrator g_gyroSum;                  // under g_gyroMutex
+        std::atomic<bool> g_gyroWanted{false};       // setGyroWanted: the sensors run only while a setting asks for them
+        SDL_Sensor *g_phoneGyro = nullptr;           // the phone's own gyroscope (mobile builds), main thread
+        bool g_phoneGyroOn = false, g_sensorsUp = false; // main thread: it was asked for; SDL's sensors are started
+        SDL_JoystickID g_gyroPad = 0;                // main thread: the pad whose gyroscope runs (0: none)
         struct WheelPulses // one direction's notches, played out as short presses
         {
             int pending = 0;
@@ -319,6 +327,57 @@ namespace platform
             g_openPads.push_back(o);
             std::fprintf(stderr, "[platform] gamepad: %s (%s)\n", o.dev.name.c_str(), padassign::baseId(o.dev.name, o.dev.vendor, o.dev.product).c_str());
             notePadChange(true, name); // [sa]
+        }
+
+        // [sa] GYRO: one gyroscope runs, and only while the setting asks for it and the app is in front: player 1's pad when it has
+        // one, else on a phone its own. With the setting off nothing here calls SDL. Main thread, each pump, after assignPads.
+        void syncGyro()
+        {
+            const bool want = g_gyroWanted.load(std::memory_order_relaxed) && !g_inBackground;
+            SDL_Gamepad *pad = want && g_gamepad && SDL_GamepadHasSensor(g_gamepad, SDL_SENSOR_GYRO) ? g_gamepad : nullptr;
+            const SDL_JoystickID id = pad ? SDL_GetGamepadID(pad) : 0;
+            bool changed = false;
+            if (id != g_gyroPad)
+            {
+                if (SDL_Gamepad *before = g_gyroPad ? SDL_GetGamepadFromID(g_gyroPad) : nullptr) // null: unplugged
+                    SDL_SetGamepadSensorEnabled(before, SDL_SENSOR_GYRO, false);
+                if (pad)
+                    SDL_SetGamepadSensorEnabled(pad, SDL_SENSOR_GYRO, true);
+                g_gyroPad = id;
+                changed = true;
+            }
+#if defined(__ANDROID__) || defined(SA_IOS)
+            const bool phone = want && !pad;
+            if (phone != g_phoneGyroOn)
+            {
+                g_phoneGyroOn = phone; // asked once: a phone without one is not searched at every pump
+                changed = true;
+                if (!phone)
+                {
+                    if (g_phoneGyro)
+                        SDL_CloseSensor(g_phoneGyro);
+                    g_phoneGyro = nullptr;
+                    if (g_sensorsUp)
+                        SDL_QuitSubSystem(SDL_INIT_SENSOR);
+                    g_sensorsUp = false;
+                }
+                else if ((g_sensorsUp = SDL_InitSubSystem(SDL_INIT_SENSOR)))
+                {
+                    int n = 0;
+                    SDL_SensorID *ids = SDL_GetSensors(&n);
+                    for (int i = 0; ids && i < n && !g_phoneGyro; ++i)
+                        if (SDL_GetSensorTypeForID(ids[i]) == SDL_SENSOR_GYRO)
+                            g_phoneGyro = SDL_OpenSensor(ids[i]);
+                    SDL_free(ids);
+                    std::fprintf(stderr, "[platform] gyro aiming: %s\n", g_phoneGyro ? "the phone's own gyroscope" : "this phone has no gyroscope");
+                }
+            }
+#endif
+            if (changed)
+            {
+                std::lock_guard<std::mutex> lock(g_gyroMutex);
+                g_gyroSum.reset(); // another clock: its first sample must not join the last one
+            }
         }
 
         // [sa] PADASSIGN: which pad plays player 1 / 2 now (g_gamepad, g_gamepad2, g_testSlot), and the list for
@@ -1813,6 +1872,29 @@ namespace platform
             case SDL_EVENT_GAMEPAD_ADDED:
                 openGamepad(e.gdevice.which);
                 break;
+            case SDL_EVENT_GAMEPAD_SENSOR_UPDATE: // [sa] GYRO: player 1's pad only
+                if (e.gsensor.sensor == SDL_SENSOR_GYRO && g_gamepad && e.gsensor.which == SDL_GetGamepadID(g_gamepad))
+                {
+                    float yaw, pitch;
+                    gyro::padAxes(e.gsensor.data, yaw, pitch);
+                    std::lock_guard<std::mutex> lock(g_gyroMutex);
+                    g_gyroSum.sample(e.gsensor.sensor_timestamp ? e.gsensor.sensor_timestamp : SDL_GetTicksNS(), yaw, pitch);
+                }
+                break;
+            case SDL_EVENT_SENSOR_UPDATE: // [sa] GYRO: the phone's own gyroscope (opened only when the pad has none)
+                if (g_phoneGyro && e.sensor.which == SDL_GetSensorID(g_phoneGyro))
+                {
+                    float yaw, pitch;
+                    const SDL_DisplayID display = g_window ? SDL_GetDisplayForWindow(g_window) : 0;
+                    int turned = display ? gyro::quarterTurns(SDL_GetCurrentDisplayOrientation(display)) : 0;
+#if defined(__ANDROID__) // its axes are those of the device's natural way up, which is sideways on many tablets
+                    turned -= display ? gyro::quarterTurns(SDL_GetNaturalDisplayOrientation(display)) : 0;
+#endif
+                    gyro::phoneAxes(turned, e.sensor.data, yaw, pitch);
+                    std::lock_guard<std::mutex> lock(g_gyroMutex);
+                    g_gyroSum.sample(e.sensor.sensor_timestamp ? e.sensor.sensor_timestamp : SDL_GetTicksNS(), yaw, pitch);
+                }
+                break;
             case SDL_EVENT_GAMEPAD_REMOVED:
                 // [sa] PADASSIGN: closed and forgotten; assignPads() gives its player to the next pad (as before: player
                 // 1 takes over the pad that is left, unless that one is chosen for player 2 or ignored)
@@ -1932,6 +2014,7 @@ namespace platform
                 g_testPadSnap = g_testPad;
             }
             assignPads(); // [sa] PADASSIGN
+            syncGyro();   // [sa] GYRO
             int n = 0;
             for (int slot = 0; slot < 2; ++slot) // player 1's pad, then player 2's
             {
@@ -1990,6 +2073,8 @@ namespace platform
 
     static std::atomic<void (*)()> g_quitHook{nullptr}; // [sa]
     void setQuitHook(void (*hook)()) { g_quitHook.store(hook); }
+    static std::atomic<void (*)()> g_exitHook{nullptr}; // [sa]
+    void setExitHook(void (*hook)()) { g_exitHook.store(hook); }
 
     void quitWatchdog(const char *why)
     {
@@ -2024,6 +2109,8 @@ namespace platform
     void exitNow(int code)
     {
         std::fflush(nullptr);
+        if (auto hook = g_exitHook.load())
+            hook();
 #if defined(_WIN32)
         TerminateProcess(GetCurrentProcess(), static_cast<unsigned>(code)); // windows.h is kept out of this file
         for (;;)
@@ -2351,6 +2438,14 @@ namespace platform
     void noteRealMouseActivity(float counts)
     {
         g_realMouseActivity.store(g_realMouseActivity.load(std::memory_order_relaxed) + counts, std::memory_order_relaxed);
+    }
+
+    void setGyroWanted(bool on) { g_gyroWanted.store(on, std::memory_order_relaxed); }
+
+    void takeGyro(float &yawRad, float &pitchRad)
+    {
+        std::lock_guard<std::mutex> lock(g_gyroMutex);
+        g_gyroSum.take(yawRad, pitchRad);
     }
 
     void takeMouseMotion(float &dx, float &dy)

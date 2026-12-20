@@ -80,7 +80,8 @@ function settings.get(key) return game._setGet(key) end -- a boolean, a number, 
 function settings.set(key, value) return game._setSet(key, settext(value)) end -- true, or nil and why; fires on_setting_changed
 -- events.on("on_setting_changed", function(key, value) ... end): the player changed a setting (or settings.set did)
 
--- pad (0.3): the first controller, "up" "down" "left" "right" "cross" "circle" "square" "triangle" "l1" "r1" "start" "select"
+-- pad (0.3): the first controller, "up" "down" "left" "right" "cross" "circle" "square" "triangle" "l1" "r1" "start" "select";
+-- 0.9: "l2" "r2" "l3" "r3"
 pad = {}
 function pad.down(name) return game._padDown(name) end
 function pad.device() return game._padDevice() end -- 0.7: "keyboard", "pad" or "touch": what the player uses now
@@ -263,6 +264,9 @@ function vehicle.health(car) return (native("GET_CAR_HEALTH", car)) end
 function vehicle.setHealth(car, v) return native("SET_CAR_HEALTH", car, int(v)) end
 function vehicle.repair(car) return native("FIX_CAR", car) end -- 0.7: as new
 function vehicle.freeze(car, on) return native("FREEZE_CAR_POSITION", car, on and 1 or 0) end -- 0.7: held where it is / let go
+-- 0.9: both are the game's own commands; it may switch them again itself (somebody gets in or out). An engine that is broken stays off
+function vehicle.setEngine(car, on) return native("SET_CAR_ENGINE_ON", car, on and 1 or 0) end
+function vehicle.setSiren(car, on) return native("SWITCH_CAR_SIREN", car, on and 1 or 0) end
 function vehicle.model(car) return (native("GET_CAR_MODEL", car)) end
 function vehicle.isDead(car) return (native("IS_CAR_DEAD", car)) end
 function vehicle.playerIsIn(car) local p = player.vehicle(); return p ~= nil and p == car end
@@ -352,6 +356,8 @@ end
 function hud.text(x, y, text, size, colour, opts)
   return game._hud(0, x, y, (opts and opts.wrap) or 0, 0, size or 18, 0, rgba(colour), place(opts, true), tostring(text))
 end
+-- hud.textSize(text [, size [, wrap]]) (0.9): how wide and how high hud.text draws it on this screen. Nothing has to be drawn for it
+function hud.textSize(text, size, wrap) return game._textSize(tostring(text), size or 18, wrap or 0) end
 -- hud.rect(x, y, w, h [, colour [, opts]]): filled; opts: outline = thickness (an outline only), round = corner radius, anchor
 function hud.rect(x, y, w, h, colour, opts)
   return game._hud(1, x, y, w, h, (opts and opts.outline) or 0, (opts and opts.round) or 0, rgba(colour), place(opts, false), nil)

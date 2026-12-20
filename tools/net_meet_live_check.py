@@ -22,7 +22,7 @@ import gamectl  # noqa: E402
 import headless  # noqa: E402
 import net_check  # noqa: E402
 from net_meet_check import MeetingPoint  # noqa: E402
-from net_play_check import field, page, row, shotsArguments, together, waitFor  # noqa: E402
+from net_play_check import field, firstPage, page, row, shotsArguments, together, waitFor  # noqa: E402
 
 
 class Stun:
@@ -101,6 +101,7 @@ def main():
         check(waitFor(lambda: "meet=open" in host.send("net")), "after Continue the game is at the meeting point: %s" % host.send("net").split(" meet=")[-1][:40])
         code = codeNow()
         check(re.fullmatch(r"[2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}", code) and not code.startswith(first), "with a code of twelve letters (%s, before %s)" % (code, first))
+        page(host, "Invite a friend")
         check("Share this only with friends you trust | " in re.sub(r" \| \d+ ", " | ", state(host)), "and the warning beside it")
         picture("3_host", host)
         time.sleep(0.5)
@@ -169,7 +170,9 @@ def main():
         check(says(guest, "You are in") and field(host, "players") == "3", "after the host's yes it is in")
         check(waitFor(lambda: "up=0" in guest.send("askcard")), "and the guest's message is gone")
         check("multiplayer" in guest.send("quicksave") and "multiplayer" in host.send("quicksave"), "nobody can quick save while they play together")
+        page(host, "Invite a friend")
         check(re.search(r"good for (59|60) min", state(host)), "the host reads how long the code is good")
+        firstPage(host)
         check(waitFor(lambda: field(guest, "time")[:2] == field(host, "time")[:2]), "and plays along: it has the host's time")
         requests = re.search(r"requests=(\d+)", guest.send("net")).group(1)
         check(int(requests) <= 8, "the guest has asked the meeting point %s times" % requests)
@@ -301,6 +304,8 @@ def main():
         time.sleep(1)
         picture("11_plain", plain)
         text = state(plain)
+        page(plain, "Host a game")
+        text += state(plain)
         check("Who can find" not in text and "Join with a code" not in text and re.fullmatch(r"[2-9A-Z]{4}-[2-9A-Z]{4}", row(plain, "Join code")), "no address for a meeting point: no choice, no button, a code of eight")
         page(plain, "Start the game")
         time.sleep(5)

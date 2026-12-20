@@ -201,8 +201,14 @@ def check_live(root, rep, launcher, live=None):
         cmd = cmd.format(py=py)
         start = time.time()
         try:
-            p = subprocess.run(cmd, shell=True, cwd=root, capture_output=True, text=True, env=env, timeout=timeout)
-            rc, tail = p.returncode, ((p.stdout + p.stderr).strip().splitlines() or [""])[-1][:140]
+            p = subprocess.Popen(cmd, shell=True, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, start_new_session=True)
+            try:
+                out, err = p.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                run_gates.stop_all(p)  # the shell AND what it started: a grandchild that keeps the pipes open would hold this up (Windows)
+                p.communicate()
+                raise
+            rc, tail = p.returncode, ((out + err).strip().splitlines() or [""])[-1][:140]
             secs = int(time.time() - start)
             rep.add("live:" + name, PASS if rc == 0 else FAIL, ("exit 0, " + tail) if rc == 0 else "exit %d: %s" % (rc, tail),
                     command=cmd, rc=rc, secs=secs)

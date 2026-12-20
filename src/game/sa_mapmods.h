@@ -142,6 +142,7 @@ namespace gtasa::mapmods
         std::vector<bool> m_taken;                    // ids the disc uses
         std::vector<Def> m_defs;                      // mod IDE lines in order
         std::unordered_map<std::string, int> m_newId; // lower name -> assigned slot
+        std::unordered_map<uint32_t, int> m_idOfKey;  // [sa] the game's name key -> id, for placements that name a model hash_<hex>
         std::vector<NewModel> m_new;
         int m_placeholder = -1;
     };

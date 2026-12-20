@@ -183,7 +183,7 @@ final class ModsFolder {
         final SharedPreferences p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         final String t = p.getString(KEY_TREE, null);
         synchronized (ModsFolder.class) {
-            if (syncing)
+            if (syncing || StorageChoice.busy()) // the mods are being moved: after that (StorageUi)
                 return;
             syncing = true;
         }
@@ -200,6 +200,13 @@ final class ModsFolder {
                 }
             }
         }, "mods-folder-sync").start();
+    }
+
+    /** new mods are being copied into the inbox now */
+    static boolean busy() {
+        synchronized (ModsFolder.class) {
+            return syncing;
+        }
     }
 
     private static final class Doc {

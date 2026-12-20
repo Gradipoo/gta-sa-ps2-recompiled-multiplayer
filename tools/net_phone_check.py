@@ -15,7 +15,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gamectl  # noqa: E402
-from net_play_check import together, waitFor  # noqa: E402
+from net_play_check import DOORS, together, shownView, waitFor  # noqa: E402
 
 PORT = 7777
 PC_WORDS = re.compile(r"\bF\d\b|\bEnter\b|\bEsc\b|[Kk]eyboard|\bkey\b|\bpress F", re.A)
@@ -48,13 +48,32 @@ class Fingers:
         return {k: tuple(float(v) for v in at.split(",")) for k, at in (p.rsplit(" ", 1) for p in self.g.send("mppage places")[3:].split(" | "))}
 
     def row(self, label):
-        """a tap on the row, after as many strokes of the finger as it takes to see it"""
+        """a tap on the row, wherever it is: the header's arrow and the rows with a page behind them lead there"""
+        if label in mppageRows(self.g)[1]:
+            return self.tapRow(label)
+        while "back" in self.places():
+            self.tap(*self.places()["back"])
+        for d in (None, *DOORS):
+            if d and not (d in mppageRows(self.g)[1] and self.tapRow(d)):
+                continue
+            if label in mppageRows(self.g)[1]:
+                return self.tapRow(label)
+            if d:
+                self.tap(*self.places()["back"])
+        return False
+
+    def value(self, label):
+        """the value of a row on the page that is shown"""
+        return mppageRows(self.g)[1].get(label, (None, ""))[1]
+
+    def tapRow(self, label):
+        """a tap on a row of this page, after as many strokes of the finger as it takes to see it"""
         for _ in range(12):
             n, at = mppageRows(self.g)[1].get(label, (None, ""))[0], self.places()
             if str(n) in at:
                 self.tap(*at[str(n)])
                 return True
-            seen = [int(k) for k in at if k != "close"]
+            seen = [int(k) for k in at if k.isdigit()]
             if n is None or not seen:
                 return False
             a, b = (0.7, 0.45) if n > max(seen) else (0.45, 0.7)
@@ -86,6 +105,20 @@ class Controller:
             time.sleep(0.09)
 
     def row(self, label):
+        """the same with the pad: B leads back, A into a row"""
+        if label not in mppageRows(self.g)[1]:
+            while (shownView(self.g) or 0) > 0:
+                self.menu("back")
+            for d in (None, *DOORS):
+                if d and not (d in mppageRows(self.g)[1] and self.pick(d)):
+                    continue
+                if label in mppageRows(self.g)[1]:
+                    break
+                if d:
+                    self.menu("back")
+        return self.pick(label)
+
+    def pick(self, label):
         for _ in range(40):
             n = mppageRows(self.g)[1].get(label, (None, ""))[0]
             sel = int(re.search(r"sel=(\d+)", self.g.send("mppage state")).group(1))
@@ -155,12 +188,13 @@ def main():
         time.sleep(0.5)
         picture(phone, "1_page")
         plain(phone, "the phone's page")
-        players = mppageRows(phone)[1]["Players"][1]
-        check(f.row("Players") and mppageRows(phone)[1]["Players"][1] != players, "a tap changes the number of players: %s, then %s" % (players, mppageRows(phone)[1]["Players"][1]))
-        while mppageRows(phone)[1]["Players"][1] != "4" and f.row("Players"):
+        check(f.row("Host a game"), "a tap opens what a host chooses")
+        players = f.value("Players")
+        check(f.row("Players") and f.value("Players") != players, "a tap changes the number of players: %s, then %s" % (players, f.value("Players")))
+        while f.value("Players") != "4" and f.row("Players"):
             pass
-        check(f.row("Whole map open") and mppageRows(phone)[1]["Whole map open"][1] == "Off", "a rule is switched off")
-        check(f.row("Whole map open") and mppageRows(phone)[1]["Whole map open"][1] == "On", "and on again")
+        check(f.row("Whole map open") and f.value("Whole map open") == "Off", "a rule is switched off")
+        check(f.row("Whole map open") and f.value("Whole map open") == "On", "and on again")
         picture(phone, "2_rules")
         check(f.row("Start the game for others") and waitFor(lambda: net(phone).startswith("ok hosting"), 10), "a tap starts the game")
         check(f.row("Copy invite") and "Code: " in phone.send("mppage clip"), "a tap copies the invite")
@@ -200,7 +234,7 @@ def main():
         phone.send("net away 16")
         time.sleep(14)
         check(net(other).startswith("ok joined") and " p0=" in net(other), "another app in front for 16 s, the system lets the game run: the guest is still in")
-        check(waitFor(lambda: (now := mppageRows(phone)[1]).keys() >= {"Copy invite", "End the game"} and before["Join code"] == now["Join code"], 20), "back: the page is as it was")
+        check(waitFor(lambda: (now := mppageRows(phone)[1]).keys() >= {"Copy invite", "New code"} and before["Join code"] == now["Join code"], 20), "back: the page is as it was")
         os.kill(phone.proc.pid, signal.SIGSTOP)
         try:
             check(waitFor(lambda: net(other).startswith("ok looking"), 20), "the phone stops the game: the guest looks for the host")

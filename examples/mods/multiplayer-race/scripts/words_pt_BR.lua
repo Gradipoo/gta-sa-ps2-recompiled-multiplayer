@@ -162,7 +162,7 @@ return {
   ["You cannot fight: %s"] = "Você não pode lutar: %s",
   ["You are in. The fight starts soon ..."] = "Você está dentro. A luta começa logo ...",
   ["To the fight ..."] = "Para a luta ...",
-  ["Races: Settings > Multiplayer"] = "Corridas: Configurações > Multijogador",
+  ["Races: tap the two people at the top"] = "Corridas: toque nas duas pessoas no alto",
   ["Leave or end the race"] = "Sair ou encerrar a corrida",
   ["Leave or end the fight"] = "Sair ou encerrar a luta",
 }

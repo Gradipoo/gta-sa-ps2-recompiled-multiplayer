@@ -21,6 +21,7 @@
 #include "disc/sa_disc_id.h"
 #include "disc/known_games.h" // the game this run is (game() below)
 #include "game/sa_controls.h"  // [sa] keyboard + mouse controls by context
+#include "game/sa_fairaim.h" // [sa] Fair enemy aim on foot
 #include "game/sa_aimbar.h"    // [sa] health bar of the ped under the crosshair in free aim
 #include "game/sa_dbgoverlay.h" // [sa] F3 debug overlay pages
 #include "ui/pad_nav.h"          // [sa] one pad map for every menu
@@ -53,6 +54,8 @@
 #include "game/sa_physguard.h" // [sa] physics sanity guard, `physguard` command
 #include "game/sa_achievements.h" // [sa] RetroAchievements core (off by default), `ach` command
 #include "game/sa_startpress.h" // [sa] the press that starts a mission does not count inside it, `startpress` command
+#include "game/sa_cleo.h"
+#include "game/sa_missionwait.h" // [sa] a mission goes on when a spoken line never loads or never ends
 #include "game/sa_scriptguard.h" // [sa] a script command on an object that does not exist is skipped, `scriptguard` command
 #include "game/sa_spawnguard.h" // [sa] AddPed ped type / CWorld::Add entity guard, `spawnguard` command
 #include "game/sa_lodlights.h" // [sa] distant lights, corona range, `lodlights` command
@@ -77,16 +80,20 @@
 #include "game/sa_population.h" // [sa] traffic / ped density and spawn distance, `density` command
 #include "game/sa_profile.h" // [sa] performance profiles (phones and tablets)
 #include "game/sa_lsfg.h"    // [sa] Lossless Scaling frame generation (the player's own Lossless.dll)
+#include "game/sa_pardraw.h"
 #include "game/sa_fntrace.h"   // [sa] SA_FNTRACE debug call counters
 #include "game/sa_playtime.h"  // [sa] the time played
 #include "game/sa_screen2.h"   // [sa] a second display: the menus and the HUD there
 #include "game/sa_hud.h"       // [sa] B2: HUD classifier (screen-edge layout, hiding)
+#include "net/firewall.h"      // [sa] --ask-firewall
+#include "net/protocol.h"
 #include "game/sa_net.h"       // [sa] experimental multiplayer (SA_NET_HOST / SA_NET_JOIN; off without them)
 #include "game/sa_net_freeroam.h"
 #include "game/sa_coop.h"      // [sa] two-player mode: Controller mode, prompts, Start co-op now
 #include "game/sa_loading.h"    // [sa] fast loading screens, load time line
 #include "game/sa_timing.h"    // [sa] SA_TIMING frame cap, `timing` command
 #include "game/sa_cooling.h"   // [sa] Android: 30 fps while the phone is hot
+#include "game/sa_unfocused.h" // [sa] another window in front: mute / pause, `focus` command
 #include "game/sa_trainer.h"   // [sa] notify(): the menu's toast popups
 #include "game/sa_hotreload.h" // [sa] Gameplay > Mods: mods.hot_reload_world
 #include "game/sa_lua.h"       // [sa] the folder of the built-in races
@@ -730,7 +737,7 @@ namespace
                               "Resolution of the 3D picture. Higher is sharper and costs more.",
                               Type::Choice);
         s.alias = "scale";
-        s.choices = {{"1x (original)", 1}, {"2x", 2}, {"3x", 3}, {"4x", 4}, {"6x", 6}, {"8x", 8}, {"Match window", 0}};
+        s.choices = {{"0.5x", 50}, {"0.75x", 75}, {"1x (original)", 1}, {"2x", 2}, {"3x", 3}, {"4x", 4}, {"6x", 6}, {"8x", 8}, {"Match window", 0}};
         // [sa] defaults.version 3: 2x on a computer (the Balanced preset's value), 1x on a phone or tablet (GPU load, heat)
 #if defined(__ANDROID__) || defined(SA_IOS)
         s.defaultValue = 1;
@@ -915,15 +922,13 @@ namespace
                           "Loading screens end as soon as the game is ready.",
                           1, "SA_LOADSCREEN", [](int v) { gtasa::loading::setFastLoadingScreens(v != 0); });
 
-        // [sa] nothing reads it in SA yet (the game always keeps running and playing): greyed until the host loop can
-        // mute / pause (A2 audit, 2026-11-21)
+        // [sa] game/sa_unfocused.cpp. No row on a phone or tablet: the system stops the app there
         s = gameWindowing.spec("game.background", "When unfocused",
-                               "What happens when another window is in front.",
+                               "What happens when another window is in front. A multiplayer game is only muted, never paused.",
                                Type::Choice, 0);
         s.choices = {{"Keep running", 0}, {"Mute", 1}, {"Pause", 2}};
-        s.locked = [] { return true; };
-        s.lockedValue = 0;
-        s.lockedNote = "Not available in SA yet: the game keeps running in the background.";
+        s.shown = [] { return !platform::handheld(); };
+        s.onChange = [](int v) { gtasa::unfocused::setBehaviour(v); };
         settings::add(s);
 
         s = imageClarity.spec("display.msaa", "Edge smoothing (MSAA)",
@@ -943,7 +948,7 @@ namespace
                               Type::Choice);
         s.choices = {{"Bilinear (original)", 0}, {"Anisotropic 2x", 2}, {"Anisotropic 4x", 4}, {"Anisotropic 8x", 8},
                      {"Anisotropic 16x", 16}};
-        // [sa] defaults.version 3: anisotropic 2x on a computer, bilinear on a phone or tablet (settings/look.cpp, the look table)
+        // [sa] anisotropic 8x on a computer (0.1.3; 2x before), bilinear on a phone or tablet (settings/look.cpp, the look table)
         settings::look::setDefaults(s);
         s.apply = liveGraphics() ? Apply::Live : Apply::Restart;
         s.onChange = [](int v) {
@@ -1009,6 +1014,7 @@ namespace
         settings::add(s);
 
         gtasa::trainer::registerSettings(); // [sa] audio.trainer_beep
+        gtasa::fairaim::registerSettings(); // [sa] Gameplay > Aiming: game.fair_aim
         ui::achcard::registerSettings();    // [sa] ui.achievement_popups, audio.achievement_sound (hidden rows)
         ui::gametext::registerSettings(); // [sa] Interface > Menus > Menu language
         gtasa::hotreload::registerSettings(); // [sa] Gameplay > Mods: mods.hot_reload_world
@@ -1025,6 +1031,7 @@ namespace
         gtasa::screenfx::registerFilters(); // [sa] Graphics > Filters: the CRT filter
         gtasa::upscale::registerSettings(); // [sa] Image > Upscaling: upscaler, sharpness, render resolution (docs/UPSCALING.md)
         gtasa::foliage::registerSettings(); // [sa] Image > Distance: foliage distance
+        gtasa::pardraw::registerSettings(); // [sa] Graphics > Performance: graphics.draw_ahead
         gtasa::lodlights::registerSettings(); // [sa] Image > Distance: light distance, distant lights
         gtasa::bugshot::registerSettings(); // [sa] Menus > Bug capture key, Expert > Bug capture
         gtasa::debugcap::registerSettings(); // [sa] Expert > Debug capture
@@ -1160,6 +1167,12 @@ namespace
 
 int main(int argc, char *argv[])
 {
+    // [sa] the launcher's Host button on Windows: only the firewall's question, before any file, window or disc (net/firewall.h)
+    if (argc == 2 && argv[1] && std::string(argv[1]) == sa_net::kAskFirewallArg)
+    {
+        sa_net::askFirewall(sa_net::kDefaultPort, sa_net::kAskFirewallMs, [] { return sa_net::readFirewall("", sa_net::kDefaultPort); });
+        return 0;
+    }
     platform::rememberArgs(argc, argv); // [sa] for "Restart now" (platform::relaunchSelf)
     // [sa] env.txt next to sa.ini (docs/ENV_OVERRIDES.md): its SA_* / PS2X_* lines become environment variables here, before the first
     // getenv below; a variable of the real environment wins. The log lines wait until the log sink exists.
@@ -1328,6 +1341,7 @@ int main(int argc, char *argv[])
         runtime.setDebugUiCallbacks([](PS2Runtime &, void *) {},
                                     [](PS2Runtime &, void *) {
                                         altEnter();
+                                        gtasa::unfocused::frame(); // [sa] another window is in front: mute or pause
                                         gtasa::controls::frame(); // [sa] mouse capture
                                         gtasa::coop::frame(); // [sa] controller prompts, Controller mode Auto
                                         gtasa::glyphs::frame(); // [sa] the device used last (button prompts)
@@ -1394,6 +1408,7 @@ int main(int argc, char *argv[])
         sa::language::install(runtime); // [sa] the game's text language (Auto: nothing hooked); `language` command
         sa::textmod::install(runtime); // [sa] text mods: CText::Get hook, `textmod` command (SA_TEXTMOD=0: off)
         gtasa::aimbar::install(); // [sa] `aimbar` command
+        gtasa::fairaim::install(runtime); // [sa] Fair enemy aim on foot (SA_FAIR_AIM=1, default off)
         gtasa::keymap::install(); // [sa] the `keymap` command (docs/CONTROLS.md "Keyboard map")
         gtasa::toolkeys::install(); // [sa] the performance overlay asks the dispatcher for F3 / F4
         ui::padnav::install(); // [sa] the `padnav` command (hidden runs drive every menu with it)
@@ -1424,6 +1439,8 @@ int main(int argc, char *argv[])
         gtasa::physguard::install(runtime); // [sa] speed / position sanity + sector list loop guard (SA_PHYS_GUARD=0 off); `physguard`
         gtasa::achievements::install(runtime, settingsDirectory() / "achievements", elfPath); // [sa] RetroAchievements, casual only; OFF unless achievements.enabled (settings.ini) or SA_ACHIEVEMENTS=1 (docs/ACHIEVEMENTS.md); `ach`
         gtasa::scriptguard::install(runtime); // [sa] a script command that calls through a missing object is skipped (SA_SCRIPT_GUARD=0 off); `scriptguard`; before timing::install, whose hook on the same object lookup calls this one
+        gtasa::missionwait::install(runtime); // [sa] a spoken line that never loads or never ends does not hold a mission (SA_MISSION_WAIT=0 off); `missionwait`
+        gtasa::cleo::installScm(runtime); // [sa] CLEO commands in a mod's main.scm (SA_SCM_CLEO=0 off); `cleo scm`
         gtasa::spawnguard::install(runtime); // [sa] AddPed with a ped type it makes no ped for, CWorld::Add of a non-entity (SA_SPAWN_GUARD=0 off); `spawnguard`
         gtasa::drawdist::install(runtime); // [sa] SA_LOD_DIST / SA_VIEW_DIST percent, SA_DRAWDIST=0 off; `drawdist` command
         gtasa::lodlights::setCacheFile((data / "cache" / "lodlights.bin").string());
@@ -1438,10 +1455,12 @@ int main(int argc, char *argv[])
         gtasa::lodlights::install(runtime); // [sa] distant lights / corona range (SA_LODLIGHTS=0: off); `lodlights` command
         gtasa::population::install(runtime); // [sa] SA_PED_DENSITY / SA_CAR_DENSITY / SA_SPAWN_DIST percent, SA_POPULATION=0 off; `density` command
         gtasa::audio3d::install(runtime); // [sa] `audio3d` sound positions / volumes report, SA_AUDIO_TRACE=1 (off: nothing hooked)
+        gtasa::unfocused::install(); // [sa] `focus` command
         gtasa::timing::install(runtime); // [sa] SA_TIMING=30|60|120|144|240|0: the game's frame cap (default 30 = the PS2's); `timing` command
         gtasa::jitterrec::install(runtime); // [sa] always-on ring of the last ~1000 frames' camera for F9's jitter_history.csv (PS2X_JITTER_REC=0 off); `jitter` command
         gtasa::overlaysync::install(runtime); // [sa] F3 boxes / aim bar drawn at the picture's game time (SA_OVERLAY_SYNC=0 off); `overlaysync` command
         gtasa::camtrace::install(runtime); // [sa] SA_CAMTRACE=1: one CSV line per frame with the camera (off: nothing hooked)
+        gtasa::pardraw::install(runtime); // SA_PARDRAW (experiment)
         // setting <key> [value] -> ok <value>: a setting read or changed (a hidden run never writes sa.ini)
         // [sa] settings -> ok N then one record per setting (0x1E apart): key TAB stored value TAB default TAB env-overridden (0/1) TAB the
         // note the menu shows for it (what is really in force, e.g. Model memory's RAM-mode cap). The round-trip check reads this.

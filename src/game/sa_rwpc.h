@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -110,6 +111,25 @@ namespace sa::rwpc
         std::vector<int> hanimNodes; // the HAnim hierarchy's node ids in node order (= skin bone order), empty: none
         int findFrame(const std::string &lowerName) const;
     };
+
+    // Where the clump of a model file starts: 0, or behind the UV animation dictionaries (chunk 0x2B: moving textures) some files begin
+    // with, on the PC and on the disc alike. The game's loader skips them too. `size` when no clump follows.
+    inline size_t clumpStart(const uint8_t *data, size_t size)
+    {
+        size_t o = 0;
+        while (o + 12 <= size)
+        {
+            uint32_t type, bytes;
+            std::memcpy(&type, data + o, 4);
+            std::memcpy(&bytes, data + o + 4, 4);
+            if (type == 0x10u)
+                return o;
+            if (type != 0x2Bu || bytes > size - o - 12)
+                break;
+            o += 12 + static_cast<size_t>(bytes);
+        }
+        return size;
+    }
 
     // false + err on a malformed file. Normals are made from the triangles when the file has none.
     bool parseDff(const uint8_t *data, size_t size, Clump &out, std::string &err);

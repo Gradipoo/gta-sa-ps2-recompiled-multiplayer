@@ -16,6 +16,7 @@ namespace launcher::fixes
         switch (number)
         {
         case 1: return TR_NOOP("this version fixes a freeze at the casino doors");
+        case 2: return TR_NOOP("this version fixes a freeze when memory runs low");
         default: return TR_NOOP("this version fixes a fault in the game's code");
         }
     }

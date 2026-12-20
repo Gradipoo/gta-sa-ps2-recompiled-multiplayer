@@ -602,15 +602,20 @@ namespace gtasa::lua
             return 0;
         }
 
-        // game._padDown(name): a pad button of the first pad, "up" "down" "left" "right" "cross" "circle" "square" "triangle" "l1" "r1" "start" "select"
+        // game._padDown(name): a pad button of the first pad, "up" "down" "left" "right" "cross" "circle" "square" "triangle" "l1" "r1" "l2" "r2"
+        // "l3" "r3" "start" "select". The triggers are axes (touch controls: 0 or 1); held is where the game's own pad report puts it (sa_controls.cpp)
         int l_padDown(lua_State *L)
         {
             static const std::unordered_map<std::string, platform::GamepadButton> byName = {
                 {"up", platform::GAMEPAD_DPAD_UP},       {"down", platform::GAMEPAD_DPAD_DOWN},       {"left", platform::GAMEPAD_DPAD_LEFT},
                 {"right", platform::GAMEPAD_DPAD_RIGHT}, {"cross", platform::GAMEPAD_SOUTH},          {"circle", platform::GAMEPAD_EAST},
                 {"square", platform::GAMEPAD_WEST},      {"triangle", platform::GAMEPAD_NORTH},       {"l1", platform::GAMEPAD_LEFT_SHOULDER},
-                {"r1", platform::GAMEPAD_RIGHT_SHOULDER}, {"start", platform::GAMEPAD_START},         {"select", platform::GAMEPAD_BACK}};
-            const auto it = byName.find(lower(luaL_checkstring(L, 1)));
+                {"r1", platform::GAMEPAD_RIGHT_SHOULDER}, {"start", platform::GAMEPAD_START},         {"select", platform::GAMEPAD_BACK},
+                {"l3", platform::GAMEPAD_LEFT_STICK},    {"r3", platform::GAMEPAD_RIGHT_STICK}};
+            const std::string name = lower(luaL_checkstring(L, 1));
+            if (name == "l2" || name == "r2")
+                return lua_pushboolean(L, keysForGame(0) && platform::gamepadAxis(name == "l2" ? platform::AXIS_LEFT_TRIGGER : platform::AXIS_RIGHT_TRIGGER) > 0.3f), 1;
+            const auto it = byName.find(name);
             if (it == byName.end())
                 return luaL_error(L, "pad.down: unknown button '%s'", lua_tostring(L, 1));
             lua_pushboolean(L, keysForGame(0) && platform::gamepadButton(it->second));
@@ -641,7 +646,7 @@ namespace gtasa::lua
         {
             using B = glyphs::Button;
             static const std::unordered_map<std::string, B> byName = {{"up", B::Up}, {"down", B::Down}, {"left", B::Left}, {"right", B::Right}, {"cross", B::Cross}, {"circle", B::Circle},
-                                                                      {"square", B::Square}, {"triangle", B::Triangle}, {"l1", B::L1}, {"r1", B::R1}, {"start", B::Start}, {"select", B::Select}};
+                                                                      {"square", B::Square}, {"triangle", B::Triangle}, {"l1", B::L1}, {"r1", B::R1}, {"l2", B::L2}, {"r2", B::R2}, {"l3", B::L3}, {"r3", B::R3}, {"start", B::Start}, {"select", B::Select}};
             const std::string name = lower(luaL_checkstring(L, 1));
             if (name == "chord")
                 return lua_pushstring(L, padchord::holdLabel().c_str()), 1;
@@ -661,6 +666,19 @@ namespace gtasa::lua
         {
             auto num = [&](int i) { return static_cast<float>(luaL_checknumber(L, i)); };
             return lua_pushboolean(L, luahud::underControls(num(1), num(2), num(3), num(4), static_cast<int>(luaL_optinteger(L, 5, 0)))), 1;
+        }
+
+        // hud.textSize(text, size, wrap): width, height of that hud.text in the HUD's units; nil, why before the first picture
+        int l_textSize(lua_State *L)
+        {
+            size_t len;
+            const char *t = luaL_checklstring(L, 1, &len);
+            auto num = [&](int i, float lo, float hi) { return std::clamp(static_cast<float>(luaL_checknumber(L, i)), lo, hi); };
+            const float size = num(2, 4.0f, 400.0f), wrap = num(3, 0.0f, 4000.0f); // the limits of l_hud
+            float w = 0, h = 0;
+            if (!luahud::textSize(std::string(t, std::min(len, luahud::kMaxText)), size, wrap, w, h))
+                return lua_pushnil(L), lua_pushstring(L, "nothing was drawn yet"), 2;
+            return lua_pushnumber(L, w), lua_pushnumber(L, h), 2;
         }
 
         // game._hud(kind, x, y, w, h, size, round, rgba, flags, text): one thing on the HUD this frame (kind 0 text, 1 rect, 2 a button's place: text = its name;
@@ -1266,7 +1284,7 @@ namespace gtasa::lua
             lua_register(L, "_traceback", l_traceback);
             setFns(L, "os", {{"clock", l_clock}, {"time", l_time}});
             setFns(L, "fs", {{"read", l_fsread}, {"write", l_fswrite}, {"exists", l_fsexists}, {"list", l_fslist}});
-            setFns(L, "game", {{"native", l_native}, {"frame", l_frame}, {"ms", l_ms}, {"_toast", l_toast}, {"_keydown", l_keydown}, {"_noteKey", l_noteKey}, {"_padDown", l_padDown}, {"language", l_language}, {"_tr", l_tr}, {"_hud", l_hud}, {"_map", l_map}, {"_say", l_say}, {"_weather", l_weather},
+            setFns(L, "game", {{"native", l_native}, {"frame", l_frame}, {"ms", l_ms}, {"_toast", l_toast}, {"_keydown", l_keydown}, {"_noteKey", l_noteKey}, {"_padDown", l_padDown}, {"language", l_language}, {"_tr", l_tr}, {"_hud", l_hud}, {"_textSize", l_textSize}, {"_map", l_map}, {"_say", l_say}, {"_weather", l_weather},
                           {"_vehColours", l_vehColours}, {"_lock", l_lock}, {"_track", l_track}, {"_setReg", l_setReg}, {"_setGet", l_setGet}, {"_setSet", l_setSet},
                           {"_mpId", l_mpId}, {"_mpPlayer", l_mpPlayer}, {"_mpEventId", l_mpEventId}, {"_mpSend", l_mpSend}, {"_mpGhost", l_mpSwitch<&net::watch::ghost>}, {"_mpStreets", l_mpSwitch<&net::watch::streets>}, {"_mpWatch", l_mpWatch}, {"_mpWatching", l_mpWatching}, {"_mpGetOut", l_mpGetOut}, {"_mpFight", l_mpFight}, {"_mpFighting", l_mpFighting}, {"_mpFallen", l_mpFallen}, {"_mpRevive", l_mpRevive}, {"_mpProtected", l_mpProtected},
                           {"_mpBegin", l_mpBegin}, {"_mpDone", l_mpDone}, {"_mpCurrent", l_mpCurrent}, {"_mpColour", l_mpColour}, {"_mpKey", l_mpKey}, {"_ownCar", l_ownCar}, {"_sign", l_sign},
@@ -1275,7 +1293,7 @@ namespace gtasa::lua
             lua_getglobal(L, "game");
             lua_pushlightuserdata(L, &g_frame); // any unique pointer: game.OUT marks an output operand
             lua_setfield(L, -2, "OUT");
-            lua_pushstring(L, "0.8");
+            lua_pushstring(L, "0.9");
             lua_setfield(L, -2, "api");
             lua_pop(L, 1);
             lua_newtable(L);

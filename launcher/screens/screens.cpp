@@ -413,8 +413,6 @@ namespace screens
             return tr("Processor too old");
         if (!app.doctor["compiler"]["ok"].boolean())
             return tr("Needs installing");
-        if (!app.doctor["downloads"]["ok"].boolean())
-            return tr("Git missing");
         return tr("Ready");
     }
 

@@ -24,6 +24,11 @@
 #ifndef SHADER_DEPTH
 #define SHADER_DEPTH 1
 #endif
+// [sa] SOLID=1: for a draw whose every pixel is opaque and passes the alpha test (gs_hw.cpp solidPixels): no discard anywhere in
+// the shader, so a tile-based GPU (Apple) shades only the nearest of the surfaces over a pixel. Only with hardware clip distances.
+#ifndef SOLID
+#define SOLID 0
+#endif
 
 cbuffer Draw : register(b0)
 {
@@ -605,7 +610,7 @@ struct PSOut
 PSOut ps_main(PSIn i)
 {
     PSOut o;
-#if SA_SPIRV
+#if SA_SPIRV && !SOLID
     if (any(i.clipv < 0.0)) // [sa] behind a clip plane (NO_CLIP_DISTANCE vertex shaders; never otherwise)
         discard;
 #endif
@@ -644,6 +649,7 @@ PSOut ps_main(PSIn i)
         const float f = floor(fog * 255.0 + 0.5);
         c.rgb = floor((c.rgb * f + fogColor.rgb * (255.0 - f)) / 255.0);
     }
+#if !SOLID
     bool passed = true;
     if (linearIipFgeAte.w == 1)
     {
@@ -659,6 +665,7 @@ PSOut ps_main(PSIn i)
     }
     if (atstArefAfailRt.z == 0 && !passed) discard;
     if (atstArefAfailRt.z == 1 && passed) discard;
+#endif
     const int bc = blendCPremul.x;
     const float cf = (bc == 0) ? c.a / 128.0 : ((bc == 2) ? targetRtFix.w / 128.0 : 1.0);
     float3 rgb = c.rgb;
@@ -676,6 +683,32 @@ PSOut ps_main(PSIn i)
     o.blend = min(cf, 1.0).xxxx;
 #elif DUAL_SOURCE == 2
     o.color.a = min(cf, 1.0); // [android] C (ALPHA.C = As here): the single-source blend factor
+#endif
+    return o;
+}
+
+// [sa] ps_main for the ground grass (gs_hw.cpp grassDraw), which lies 10 to 30 times over every pixel of a field: a recorded draw with
+// STQ, MODULATE with the texture's alpha, A >= AREF, (Cs - Cd) * As + Cd, a 32-bit frame. The same arithmetic without the choices.
+PSOut ps_grass(PSIn i)
+{
+    PSOut o;
+    const float4 t = sampleTex((i.stq.xy / i.stq.z) * float2(texSizeWrap.xy));
+    float4 c = clamp(floor(t * floor(i.col * 255.0 + 0.5) / 128.0), 0.0, 255.0);
+    if (linearIipFgeAte.w == 1 && (c.a >= float(atstArefAfailRt.y)) == (atstArefAfailRt.z == 1))
+        discard;
+    if (linearIipFgeAte.z == 1)
+    {
+        const float f = floor(i.fog * 255.0 + 0.5);
+        c.rgb = floor((c.rgb * f + fogColor.rgb * (255.0 - f)) / 255.0);
+    }
+    o.color = c / 255.0;
+#if DUAL_SOURCE == 1
+    o.blend = min(c.a / 128.0, 1.0).xxxx;
+#elif DUAL_SOURCE == 2
+    o.color.a = min(c.a / 128.0, 1.0);
+#endif
+#if SHADER_DEPTH
+    o.depth = i.depth;
 #endif
     return o;
 }

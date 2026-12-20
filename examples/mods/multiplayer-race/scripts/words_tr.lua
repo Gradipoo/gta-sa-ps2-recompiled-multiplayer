@@ -162,7 +162,7 @@ return {
   ["You cannot fight: %s"] = "Dövüşemezsin: %s",
   ["You are in. The fight starts soon ..."] = "Dövüştesin. Birazdan başlıyor ...",
   ["To the fight ..."] = "Dövüşe ...",
-  ["Races: Settings > Multiplayer"] = "Yarışlar: Ayarlar > Çok oyunculu",
+  ["Races: tap the two people at the top"] = "Yarışlar: üstteki iki kişiye dokun",
   ["Leave or end the race"] = "Yarıştan çık veya bitir",
   ["Leave or end the fight"] = "Dövüşten çık veya bitir",
 }

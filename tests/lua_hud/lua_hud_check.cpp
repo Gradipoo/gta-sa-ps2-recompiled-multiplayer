@@ -50,6 +50,15 @@ namespace
         check(approx(mapX(k, 320), 960) && approx(mapY(k, 224), 540) && approx(mapX(k, 0), 240), "mapping the centre and the corner");
         check(approx(mapSize(k, 448), 1080) && approx(mapSize(k, 18), 18 * 1080.0f / 448.0f), "sizes follow the height");
 
+        // letters of one width (half the size), figures of another: what hud.textSize counts
+        const auto letter = [](const char *&p, const char *) { return static_cast<uint32_t>(static_cast<unsigned char>(*p++)); };
+        const auto wide = [](uint32_t c) { return c == '1' ? 4.0f : c == 'i' ? 2.0f : 10.0f; };
+        const auto size = [&](const char *t, float wrap) { return textExtent(t, 20.0f, wrap, letter, wide); };
+        check(approx(size("abc", 0).w, 30) && approx(size("abc", 0).h, 20) && approx(size("abi\nab", 0).w, 22) && approx(size("ab\nab", 0).h, 40), "text size: lines");
+        check(approx(size("111", 0).w, size("888", 0).w) && size("111", 200).w < size("888", 200).w, "text size: figures of one width, not where a text wraps");
+        check(approx(size("aaa bbb ccc", 75).h, 40) && approx(size("aaa bbb ccc", 75).w, 70), "text size: wraps at a word");
+        check(approx(size("aaaaaaaaaa", 45).h, 60) && approx(size("", 0).h, 20), "text size: a long word is cut, an empty text is a line");
+
         Model m;
         auto item = [](const char *t) {
             Item i;
@@ -143,7 +152,7 @@ local held, pads, now, locks = {}, {}, 1000, {}
 game = { frame = function() return 1 end }
 map = {} -- 0.7: map.marker, map.road and map.route are the host's
 local ret = {} -- canned results per command name: ret.NAME = { values ... } (default: true)
-game.native = function(name, ...) calls[#calls + 1] = { name, ... }; local r = ret[name]; if r then return table.unpack(r) end return true end
+game.native = function(name, ...) calls[#calls + 1] = { name, ... }; local r = ret[name]; if r then return table.unpack(r, 1, r.n or #r) end return true end
 game._toast = function() end
 local german = {}
 game._tr = function(s) return german[s] or s end
@@ -483,6 +492,18 @@ do
   events.on("player_joined", function(n) joined = n end)
   _dispatch("player_joined", 2)
   check(joined == 2, "player_joined")
+end
+
+do -- 0.9
+  vehicle.setEngine(7, true)
+  check(table.concat(last(calls), " ") == "SET_CAR_ENGINE_ON 7 1", "vehicle.setEngine on")
+  vehicle.setEngine(7, false)
+  check(table.concat(last(calls), " ") == "SET_CAR_ENGINE_ON 7 0", "vehicle.setEngine off")
+  vehicle.setSiren(7, true)
+  check(table.concat(last(calls), " ") == "SWITCH_CAR_SIREN 7 1", "vehicle.setSiren on")
+  ret.SET_CAR_ENGINE_ON = { n = 2, nil, "gone" }
+  local done, why = vehicle.setEngine(7, true)
+  check(done == nil and why == "gone", "vehicle.setEngine: a vehicle that is gone")
 end
 return fails
 )LUA";

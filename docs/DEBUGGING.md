@@ -81,7 +81,7 @@ draws must give the same picture (`tools/vk_legacy_check.py`). Not on Android, w
 - The log as it happens: `python3 tools/android.py log` (needs USB debugging), or the files `files/logs/game.log`,
   `last_failure.txt` and `device.json` of the app.
 - Environment switches without a computer: a `files/env.txt` in the app's folder (one `NAME=value` a line), for example
-  `SA_GPU_DRIVER_OFF=1` (the system GPU driver whatever is chosen), `SA_VK_PUSH_DESCRIPTOR=0` (the descriptor-set path), `SA_VK_PUSH_ALL=1` (every push writes every binding, as always done with Intel's Windows driver),
+  `SA_GPU_DRIVER_OFF=1` (the system GPU driver whatever is chosen), `SA_VK_PUSH_DESCRIPTOR=0` (the descriptor-set path, the default with Intel's Windows driver; `=1` pushes there too), `SA_VK_PUSH_ALL=1` (every push writes every binding, as always done with Intel's Windows driver),
   `SA_PIPE_LOG=1` (log every pipeline made).
 - A custom GPU driver that breaks the game is dropped by the launcher by itself and marked "failed last time"; see
   `docs/ANDROID.md` "Custom GPU driver".
@@ -170,3 +170,6 @@ lacks a mod model part both neighbours draw, and for each frame with a vertex on
 with the alpha tests the mod models were drawn with. The first 40 of each kind are written out: three pictures (`.ppm`) and a `.txt` with
 what the frame drew that the one before did not (state, matrices, how much of the view its triangles cover). It reads every picture back:
 a few percent slower. The line says how near and how large the missing parts are; `SA_FRAMEWATCH_ALL=1` watches the disc's own models too. Fires and explosions change the light of the whole view from frame to frame and are counted too: look at the pictures.
+
+`cutcheck` (control command), during a cutscene: how many actors and things it has and which of their parts have a matrix that cannot be one
+(not a number, or not of length 1). Such a part is a flat wedge across the whole scene, or missing. Faster and surer than looking for it in pictures.

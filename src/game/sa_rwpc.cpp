@@ -606,6 +606,8 @@ namespace sa::rwpc
     bool parseDff(const uint8_t *data, size_t size, Clump &out, std::string &err)
     {
         out = Clump{};
+        if (const size_t at = clumpStart(data, size); at > 0 && at < size) // a UV animation dictionary first: its textures stand still here
+            return parseDff(data + at, size - at, out, err);
         Reader r{data, size};
         if (size < 12 || r.u32(0) != kClump)
         {
@@ -729,12 +731,11 @@ namespace sa::rwpc
     {
         Clump c;
         std::string err;
-        if (size < 12)
+        const size_t at = clumpStart(data, size);
+        if (at >= size)
             return {};
-        uint32_t t;
-        std::memcpy(&t, data, 4);
-        if (t != kClump)
-            return {};
+        data += at;
+        size -= at;
         // cheap: the first geometry's native flag
         Reader r{data, size};
         if (size >= 24 && r.u32(12) == kStruct && 24ull + r.u32(16) > size && 24ull + (r.u32(16) & 0xFFFFu) <= size)

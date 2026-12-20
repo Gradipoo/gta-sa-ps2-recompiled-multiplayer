@@ -35,8 +35,23 @@ def waitFor(what, seconds=15.0, every=0.3):
     return bool(what())
 
 
-def page(g, label):
-    """Presses the Multiplayer page's row that starts with `label`; False when there is none."""
+DOORS = ("Host a game", "More", "Invite a friend", "Host settings", "Race, fight and more", "Rules")  # the rows with a page behind them
+
+
+def shownView(g):
+    """which page of the Multiplayer page it shows: 0 the first one, -1 a looked-up code, None closed"""
+    m = re.search(r" view=(-?\d+)", g.send("mppage state"))
+    return int(m.group(1)) if m else None
+
+
+def firstPage(g):
+    """back to the first page, as far as Back leads there (not out of a question)"""
+    while (shownView(g) or 0) > 0:
+        g.send("mppage back")
+        time.sleep(0.3)
+
+
+def pressRow(g, label):
     for r in g.send("mppage state").split(" | ")[1:]:
         n, text = r.split(" ", 1)
         if text.startswith(label):
@@ -48,9 +63,49 @@ def page(g, label):
     return False
 
 
+def behind(g, what):
+    """`what()` on this page, else on the first one, else on each page behind it: the first answer that is something. The page stays there."""
+    found = what()
+    if found or shownView(g) is None:
+        return found
+    firstPage(g)
+    found = what()
+    for d in () if found else DOORS:
+        if pressRow(g, d):
+            found = what()
+            if found:
+                break
+            firstPage(g)
+    return found
+
+
+def page(g, label):
+    """Presses the Multiplayer page's row that starts with `label`, wherever it is; False when there is none. A row that opens nothing leads
+    back to the first page."""
+    at = []
+
+    def go():
+        at[:] = [shownView(g)]
+        return pressRow(g, label)
+
+    if not behind(g, go):
+        return False
+    if label not in DOORS and shownView(g) == at[0]:
+        firstPage(g)
+    return True
+
+
 def row(g, label):
-    m = re.search(r" \| \d+ %s: ([^|]*)" % re.escape(label), g.send("mppage state"))
-    return m.group(1).strip() if m else ""
+    """a row's value, wherever it is; then the first page again"""
+    def look():
+        m = re.search(r" \| \d+ %s: ([^|]*)" % re.escape(label), g.send("mppage state"))
+        return m.group(1).strip() if m else ""
+
+    before = shownView(g)
+    found = behind(g, look)
+    if shownView(g) != before:
+        firstPage(g)
+    return found
 
 
 def shotsArguments(doc, port):

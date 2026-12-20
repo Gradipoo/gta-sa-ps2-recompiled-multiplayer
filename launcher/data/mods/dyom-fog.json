@@ -1,0 +1,48 @@
+{
+  "format": 1,
+  "id": "dyom-fog",
+  "needs_launcher": "0.1.3",
+  "name": "FOG",
+  "tag": "DYOM",
+  "version": null,
+  "authors": [
+    "Dmitry Lisov"
+  ],
+  "page": "https://libertycity.net/files/gta-san-andreas/133199-fog.html",
+  "page_is": "mod",
+  "summary": "A set of eight missions for DYOM, with their own voices and characters. Install DYOM too.",
+  "credits": "Made by Dmitry Lisov.",
+  "download_mb": 91,
+  "unpacked_mb": 94,
+  "recognise": {
+    "layout": "any",
+    "file_names": [
+      "_fog"
+    ],
+    "inside": [
+      "cleo/enexoff.cs",
+      "cleo/radar fix.cs"
+    ]
+  },
+  "platforms": {
+    "windows": "works_in_part",
+    "macos": "works_in_part",
+    "linux": "untested",
+    "android": "untested",
+    "ios": "untested"
+  },
+  "parts": [
+    {
+      "match": null,
+      "main": true,
+      "status": "partly",
+      "note": null
+    }
+  ],
+  "never_installed": [],
+  "known_issues": [
+    "The missions are in Russian, shown in Latin letters.",
+    "Some objects of the PC game are missing from the missions.",
+    "Missions 4, 5 and 7 are not tried. Sound is not listened to."
+  ]
+}

@@ -462,7 +462,7 @@ Where the rows went (old page > section -> new category > sub-category), by grou
 | Display > Menus (size, layout, help panel, bottom sheet, tuning categories) | Interface > Menus / Advanced |
 | Image > Clarity, Effects | Graphics > Quality, Effects; Video card: Graphics > Advanced |
 | Image > Upscaling | Display > Upscaling |
-| Image > Distance | Graphics > Draw distance (Model memory), Lights (the three light rows); Raise model memory: Advanced |
+| Image > Distance | Graphics > Draw distance (one row for the three distances), Lights (the three light rows); the three distances, Model memory and Raise model memory: Advanced |
 | Sound > Levels, Sound output | Audio > Volume; Trainer beep: Interface > Menus; the three frozen-state rows (no row of their own): Gameplay > Advanced |
 | Game > Launch | Language (game language); System > Start-up (splash videos, fast loading); Display > Window (when unfocused) |
 | Game > Limits, Capacity in use | System > Memory and limits; System > Advanced > Capacity in use |
@@ -536,10 +536,11 @@ call and its id in `menuOpen()` (src/game/sa_screen2.cpp).
 ### The Multiplayer page
 
 `src/ui/multiplayer_page.{h,cpp}`, overlay id `multiplayer`. Entry: F2's first page ("Multiplayer") and the F5 Link tab. Three states: not connected
-(Start a game, the games found in the network, Join by address, Check connection, Your name), hosting (can friends reach you, address, join code, who is here, End the game) and
-joined (who is here, Leave the game). What went wrong stands at the bottom in a full sentence. A guest without an answer for ten
+(Paste invite, Join with a code, Games nearby; behind a row: Host a game, More), hosting (who is here; behind a row: Race, fight and more, Invite a friend, Host settings; End the game) and
+joined (the same with Rules instead of the host's two, Leave the game). One level deep; a new row goes behind one of these rows unless most
+players need it each time. Who wants to join and a running vote stand on top of every page. The touch controls' button to it (`TopAction::Multiplayer`) is there while `net::withOthers()`. What went wrong stands at the bottom in a full sentence. A guest without an answer for ten
 seconds reads the reason and what to check (`src/net/reach.h`). Typing uses the text form (`textform`). Test command:
-`mppage open|close|state|sel N|go|left|right`; tools/net_play_check.py plays through it.
+`mppage open|close|state|sel N|go|left|right|back`; tools/mp_button_check.py and net_play_check.py play through it.
 
 ### The Saves page
 `src/ui/saves_page.{h,cpp}`, overlay id `saves`. Entry: F2's first page ("Saves", Session section, above Multiplayer). Not in F5: the trainer can be

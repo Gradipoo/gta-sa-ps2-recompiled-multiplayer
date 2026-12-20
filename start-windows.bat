@@ -3,8 +3,9 @@ rem Builds the launcher from this clone (seconds when nothing changed) and start
 rem   start-windows.bat           build the launcher, start it
 rem   start-windows.bat pull      git pull first (fast-forward only; a git clone only), then build and start
 rem The launcher then builds the game from your own disc; nothing from the game is in this folder.
-rem What is missing is offered for installation: Python 3.8+ and git through winget (Windows' own package installer,
-rem for your user only where possible); the compiler, CMake and Ninja are downloaded by the build into the build folder.
+rem The release's zip carries Python (python\) and the libraries (bundled\): nothing has to be installed. A git clone without
+rem them uses your Python 3.8+, or offers to install it through winget (Windows' own package installer, for your user only).
+rem The compiler, CMake and Ninja are downloaded by the build into the build folder. Git is never needed, except for "pull".
 setlocal
 rem files and names in UTF-8 whatever the code page (a user name in another alphabet)
 set "PYTHONUTF8=1"
@@ -31,6 +32,12 @@ cd /d "%~dp0" || exit /b 1
 
 rem Never write the PATH variable between brackets here: cmd fills it in while it reads the whole block, and a program
 rem that put a quoted folder with a bracket there ("C:\Program Files (x86)\AOMEI...") ends the script (issue 4).
+rem The carried Python first, by its relative path: no quotes needed whatever this folder is called.
+set "PY="
+if exist python\python.exe python\python.exe -c "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)" >nul 2>nul && set "PY=python\python.exe"
+if defined PY goto havepy
+if exist python\python.exe echo [!] The Python in this folder does not start ^(an antivirus program may have removed a part^). Looking for an installed one.
+set "PY=python"
 set "NEED_PY="
 where python >nul 2>nul || set "NEED_PY=1"
 if not defined NEED_PY python -c "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)" >nul 2>nul || set "NEED_PY=1"
@@ -45,16 +52,9 @@ if defined NEED_PY (
   )
 )
 
-rem git is only needed when deps\ (the libraries) is missing: the first build downloads them with git; a release zip has no deps\
-where git >nul 2>nul
-if errorlevel 1 if not exist "%~dp0deps\" (
-  call :install "Git" Git.Git ""
-  if not errorlevel 1 call :add_git
-  where git >nul 2>nul || echo [!] git is not visible here: the first build downloads the libraries with it. Get it from git-scm.com, then run this again.
-)
-
+:havepy
 set "HERE=%~dp0"
-if not "%HERE:~100,1%"=="" echo [!] This folder's path is long: move the clone to a short path such as C:\sa (Windows stops at 260 characters when it builds).
+if not "%HERE:~100,1%"=="" echo [!] This folder's path is long: move the folder to a short path such as C:\sa (Windows stops at 260 characters when it builds).
 if /i "%~1"=="pull" (
   if not exist "%~dp0.git" (echo This folder is not a git clone, so there is nothing to pull: update it from the launcher ^(Settings ^> Updates^). & exit /b 1)
   git pull --ff-only || (echo git pull failed: fix that first. & exit /b 1)
@@ -62,17 +62,17 @@ if /i "%~1"=="pull" (
 rem a person starting the game never waits in the dev build queue (tools/slots.py)
 set SA_NO_SLOT=1
 echo --- checking this computer (nothing is changed) ---
-python tools\doctor.py
+%PY% -I -X utf8 tools\doctor.py
 rem a first start downloads and builds: say so before it looks stuck
-python tools\setup_report.py --first-start
+%PY% -I -X utf8 tools\setup_report.py --first-start
 echo --- building the launcher ---
-python tools\build.py --launcher
+%PY% -I -X utf8 tools\build.py --launcher
 if errorlevel 1 (
-  python tools\setup_report.py --step "building the launcher"
+  %PY% -I -X utf8 tools\setup_report.py --step "building the launcher"
   exit /b 1
 )
 if not exist "%~dp0GTASALauncher.exe" (
-  python tools\setup_report.py --step "starting the launcher (GTASALauncher.exe was not made)"
+  %PY% -I -X utf8 tools\setup_report.py --step "starting the launcher (GTASALauncher.exe was not made)"
   exit /b 1
 )
 start "" "%~dp0GTASALauncher.exe"
@@ -87,13 +87,11 @@ rem :install "name" wingetId "extra winget arguments" - asks first, then install
 :add_python
 set "PATH=%LOCALAPPDATA%\Programs\Python\Python312;%LOCALAPPDATA%\Programs\Python\Python312\Scripts;%PATH%"
 exit /b 0
-:add_git
-set "PATH=%ProgramFiles%\Git\cmd;%PATH%"
-exit /b 0
 :install
 where winget >nul 2>nul
 if errorlevel 1 (
-  echo %~1 is not installed, and winget is not available to install it. Get it from the web ^(python.org, git-scm.com^), then run this again.
+  echo %~1 is not installed, and Windows cannot install it by itself here. The easiest way: unpack the zip from the Releases page, which brings it along.
+  echo Or install it from python.org with "Add python.exe to PATH" ticked, then run this again.
   exit /b 1
 )
 echo %~1 is needed and is not installed on this computer.

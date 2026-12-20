@@ -368,6 +368,9 @@ namespace sa::carlogic
             why = name + ": " + m;
             return false;
         };
+        // a UV animation dictionary in front of the clump: the collision and the frames are in the clump
+        if (const size_t at = sa::rwpc::clumpStart(pcDff.data(), pcDff.size()); at > 0 && at < pcDff.size())
+            return buildStandIn(std::vector<uint8_t>(pcDff.begin() + static_cast<std::ptrdiff_t>(at), pcDff.end()), discEntry, name, out, report, why);
         std::string err;
         Layout dl, pl;
         if (!layoutOf(discEntry, dl, err))

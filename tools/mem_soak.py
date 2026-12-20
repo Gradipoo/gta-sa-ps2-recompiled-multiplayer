@@ -197,7 +197,7 @@ def main():
                         row.update({"fps": float(p.get("game_fps", 0)), "game_ms": float(p.get("game_ms", 0)), "worker_ms": float(p.get("worker_ms", 0)),
                                     "mem_used_mb": num(r" mem=([\d.]+)/", dd), "mem_max_mb": num(r" mem=[\d.]+/([\d.]+)/", dd),
                                     "mem_avail_mb": num(r" mem=[\d.]+/[\d.]+/([\d.]+)MB", dd), "target_mb": num(r"target=([\d.]+)MB", dd),
-                                    "extra_mb": num(r"extra=(-?\d+)MB", dd), "capped": num(r"capped=(\d+)", dd), "heapfull": dd.split("heapfull=")[1].split()[0] if "heapfull=" in dd else ""})
+                                    "extra_mb": num(r"extra=(-?\d+)MB", dd), "capped": num(r"capped=(\d+)", dd), "starved_max": num(r"starved=\d+/(\d+)", dd), "heapfull": dd.split("heapfull=")[1].split()[0] if "heapfull=" in dd else ""})
                         rows.append(row)
                         next_sample = now + a.sample
                         print("%5.1f min  rss %.0f MB (footprint %.0f)  heap free %s  stream %s/%s  fps %.1f worker %.1f" % (
@@ -266,6 +266,9 @@ def main():
         fails.append("streaming total grows %.2f MB/min over the last half (limit %.2f)" % (c["stream_used_mb"]["block_slope_last_half_per_min"], a.max_stream_slope))
     if "heap_free_mb" in c and c["heap_free_mb"]["end"] < a.min_heap_free:
         fails.append("heap free ended at %.2f MB (limit %.2f)" % (c["heap_free_mb"]["end"], a.min_heap_free))
+    starved = max([r.get("starved_max") or 0 for r in rows] or [0])
+    if starved:
+        fails.append("%d models asked for over 5 s did not load (drawdist starved=): far versions next to the player, holes in the ground" % starved)
     summary["failures"] = fails
     json.dump(summary, open(out + "/summary.json", "w"), indent=1)
     lines = ["soak %.0f min, model_memory_auto=%d, %d samples, binary %s" % (a.minutes, a.model_memory_auto, len(rows), a.binary),

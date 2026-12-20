@@ -20,6 +20,7 @@
 #include "offline.h"
 #include "readiness.h"
 #include "disc/iso_image.h"
+#include "game/sa_gxt.h" // a text table of the PC version
 #include "game/sa_toolkeys_core.h"
 #include "net/protocol.h"
 #include "platform/key_name.h"
@@ -752,6 +753,16 @@ namespace launcher
         }
     }
 
+    namespace
+    {
+        // a typed password: overwritten before it is let go
+        void wipeSecret(std::string &text)
+        {
+            std::fill(text.begin(), text.end(), '\0');
+            text.clear();
+        }
+    }
+
     // the task's file in <logs>/launcher: its header, then every line the tool prints (handleLine), then its end (finishTask)
     void App::openTaskLog(Task &t, const std::string &command, const std::vector<std::string> &envKeys)
     {
@@ -814,6 +825,9 @@ namespace launcher
                 t.errorCode = e["error"].str();
                 t.errorMessage = e["message"].str();
                 t.errorLog = e["log"].str();
+                t.passwordHint = e["password_hint"].str();
+                t.passwordName = e["password_name"].str();
+                t.passwordWrong = e["password_wrong"].boolean();
             }
             if (e.has("result"))
                 t.result = e;
@@ -963,6 +977,18 @@ namespace launcher
             }
             else if (change && t.errorCode == "mod_ask_big")
                 modsAsk = t.errorMessage;
+            else if (change && t.errorCode == "mod_password" && canAskModsPassword() && !m_modsPassArgs.empty() && m_modsPassArgs[0] == "install")
+            { // a copy with a password: the box asks for it (the hint is what its comment offers); a phone shows the refusal below
+                wipeSecret(modsPass.text);
+                modsPass.active = true;
+                modsPass.wrong = t.passwordWrong;
+                modsPass.name = t.passwordName;
+                modsPass.hint = t.passwordHint;
+                modsPass.text = t.passwordWrong ? std::string() : t.passwordHint;
+                modsPass.args = m_modsPassArgs;
+                modsPass.title = modsAskTitle;
+                modsError.clear();
+            }
             else
             {
                 modsError = t.errorMessage.empty() ? trf("{0} failed", {t.title}) : t.errorMessage;
@@ -1290,10 +1316,14 @@ namespace launcher
             modsError.clear();
             modsAsk.clear();
             modsAskArgs = args;
+            m_modsPassArgs = args;
+            modsPass.active = false;
+            wipeSecret(modsPass.text);
             modsAskArgs.insert(modsAskArgs.begin() + (args.empty() ? 0 : 1), "--big"); // used when the answer is a question
             modsAskTitle = title;
         }
-        if (nativeMods() || needsArchiveReader(args, modsFolder()))
+        // a password is given (m_toolEnv): only tools/mods.py takes it, in its environment; the native reader has none
+        if (m_toolEnv.empty() && (nativeMods() || needsArchiveReader(args, modsFolder())))
         {
             runModsNative("mods", title, args);
             if (busy() && !args.empty() && args[0].rfind("install", 0) == 0)
@@ -1305,6 +1335,37 @@ namespace launcher
         argv.insert(argv.end(), args.begin(), args.end());
         runTool("mods", title, argv);
 #endif
+        for (auto &kv : m_toolEnv)
+            wipeSecret(kv.second); // runTool took its copy (or a task was running: nothing is kept)
+        m_toolEnv.clear();
+    }
+
+    bool App::canAskModsPassword() const
+    {
+#ifdef SA_NO_TOOLS
+        return false;
+#else
+        return caps().runsTools;
+#endif
+    }
+
+    // the box's OK: the same install again, the password in tools/mods.py's environment only (it is on no command line, in no log)
+    void App::modsPasswordGiven()
+    {
+        if (!modsPass.active || modsPass.text.empty() || busy())
+            return;
+        const std::vector<std::string> args = modsPass.args;
+        const std::string title = modsPass.title;
+        m_toolEnv = {{"SA_MOD_PASSWORD", modsPass.text}};
+        wipeSecret(modsPass.text);
+        modsPass.active = false;
+        startModsCommand(args, title);
+    }
+
+    void App::modsPasswordClose()
+    {
+        wipeSecret(modsPass.text);
+        modsPass = ModsPassword();
     }
 
     fs::path App::androidPack() const { return paths.android / "out" / "GTASARecompiled-pack.sapack"; }
@@ -1770,6 +1831,8 @@ namespace launcher
                 settings.mpWithoutMods = value == "1";
             else if (key == "played_without_fix")
                 settings.playedWithoutFix = std::atoi(value.c_str());
+            else if (key == "asked_firewall")
+                settings.askedFirewall = value;
             else if (key == "reduce_motion")
                 settings.reduceMotion = value == "1";
             else if (key == "skip_intro")
@@ -1828,6 +1891,7 @@ namespace launcher
             {"mp_own_save", settings.mpOwnSave ? "1" : "0"},
             {"mp_without_mods", settings.mpWithoutMods ? "1" : "0"},
             {"played_without_fix", std::to_string(settings.playedWithoutFix)},
+            {"asked_firewall", settings.askedFirewall},
             {"reduce_motion", settings.reduceMotion ? "1" : "0"},
             {"skip_intro", settings.skipIntro ? "1" : "0"},
             {"check_updates", settings.checkUpdates ? "1" : "0"},
@@ -1882,7 +1946,7 @@ namespace launcher
             return;
         toolKeysRead = true;
         toolKeysStamp = ec ? fs::file_time_type{} : stamp;
-        const auto pairs = settings::profiles::parseIni(readFile(ini));
+        const auto &pairs = gameIniPairs = settings::profiles::parseIni(readFile(ini));
         bool hasMark = false, onlyDisc = true;
         int fileVersion = 0;
         for (const auto &[k, v] : pairs)
@@ -1893,6 +1957,7 @@ namespace launcher
                 onlyDisc = false;
         }
         const bool legacy = settings::profiles::legacyFromMark(hasMark, fileVersion, onlyDisc) >= 0;
+        gameIniLegacy = legacy;
         const gtasa::toolkeys::Setup setup = gtasa::toolkeys::setupFromIni(pairs, legacy);
         char buf[16];
         for (int i = 0; i < gtasa::toolkeys::kToolCount; ++i)
@@ -1906,6 +1971,14 @@ namespace launcher
         };
         trainerKeyText = keyOf("controls.trainer_key", platform::KEY_F5);
         menuKeyText = keyOf("controls.menu_key", platform::KEY_F2);
+    }
+
+    const std::vector<std::pair<std::string, std::string>> &App::gameIni(bool *legacy)
+    {
+        readToolKeys();
+        if (legacy)
+            *legacy = gameIniLegacy;
+        return gameIniPairs;
     }
 
     std::string App::toolKey(int tool)
@@ -2109,6 +2182,30 @@ namespace launcher
                         langNames[i] = v;
         }
         return langNames[value];
+    }
+
+    App::LanguageFile App::inspectGameLanguage(const fs::path &sourceIn) const
+    {
+        LanguageFile info;
+        std::string leaf = upper(documents::displayName(sourceIn));
+        fs::path source = documents::openable(sourceIn);
+        std::error_code ec;
+        if (fs::is_directory(source, ec))
+        {
+            bool many = false;
+            source = onlyGxt(source, 3, many);
+            if (source.empty() || many)
+                return info;
+            leaf = upper(pathText(source.filename()));
+        }
+        for (int v = 2; v <= 5; ++v)
+            if (leaf == kSlotFile[v])
+                info.slot = v;
+        const uintmax_t size = fs::is_regular_file(source, ec) ? fs::file_size(source, ec) : 0;
+        const std::string bytes = size >= 16 && size <= kMaxTableBytes ? readFile(source) : std::string();
+        info.table = bytes.size() >= 16 && bytes.compare(4, 4, "TABL") == 0;
+        info.pc = info.table && sa::gxt::fromPc(bytes);
+        return info;
     }
 
     bool App::installGameLanguage(const fs::path &sourceIn, int value, const std::string &nameIn, std::string &error)

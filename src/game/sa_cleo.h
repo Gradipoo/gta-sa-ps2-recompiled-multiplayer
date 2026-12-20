@@ -17,10 +17,14 @@
 #include <string>
 #include <vector>
 
+class PS2Runtime;
+
 namespace gtasa::cleo
 {
     bool enabled();  // SA_CLEO is not "0"
     void install();  // after the trainer's hook is installed (frame callback, guest job queue) and mods::install
+    // CLEO commands in a mod's main.scm (sa_cleo_scm.inc): the hook on ProcessOneCommand. After scriptguard::install.
+    void installScm(PS2Runtime &runtime);
 
     // Scripts started on request (.csi) for the CLEO tab. Any thread.
     struct MenuItem

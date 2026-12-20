@@ -221,7 +221,7 @@ def build_launcher(env, verbose):
     """launcher/ is a CMake project of its own (no generated code, no disc): built in build/launcher, the app in the
     repository root (next to tools/, which it runs)."""
     tc.stage("launcher", "Building the launcher")
-    subprocess.run([sys.executable, os.path.join(tc.ROOT, "tools", "make_icon.py")], check=False)  # the player's own disc's picture, when there is a disc
+    subprocess.run(tc.PY + [tool("make_icon.py")], check=False)  # the player's own disc's picture, when there is a disc
     if not tc.IS_WINDOWS and not tc.IS_MACOS and not tc.check_linux_deps(env, tc.LAUNCHER_LINUX_DEPS):
         tc.fail("missing packages for the launcher (above)", "missing_packages")
     # CMake decides at configure time which icon the .icns depends on: when that changes, configure and draw it again
@@ -287,7 +287,7 @@ def source_files():
         for d, dirs, names in os.walk(tc.ROOT):
             rel = os.path.relpath(d, tc.ROOT)
             dirs[:] = [x for x in dirs if not (rel == "." and (x.startswith(("build", "generated", ".")) or x.endswith(".app") or
-                                                               x == "bundled"))]
+                                                               x in ("bundled", "python")))]
             files += [os.path.normpath(os.path.join(rel, n)) for n in names]
         return files
 
@@ -384,6 +384,8 @@ def install_deps(env):
     if tc.steamos():  # pacman cannot write to the read-only system: the advice of --check-deps instead
         tc.fail(tc.STEAMOS_TEXT, "missing_packages")
     terminal = " ".join(tc.linux_packages_command(missing))
+    if not terminal:
+        tc.fail(tc.NO_PACKAGE_LIST_TEXT, "missing_packages")
     if not shutil.which("pkexec"):
         tc.fail("pkexec isn't installed: run this in a terminal, then check again:\n    " + terminal, "no_polkit")
     cmd = tc.linux_packages_command(missing, elevate="pkexec")
@@ -539,7 +541,7 @@ def train(env, verbose, game="sa", gen=None, iso=None):
     if os.path.isfile(raw):
         os.remove(raw)
     with tempfile.TemporaryDirectory(prefix="sa_pgo_data_") as data:  # never the player's own saves
-        code = subprocess.call([sys.executable, tool("pgo_train.py"), "--exe", tc.game_exe(PGO_BUILD), "--iso", tc.find_iso(iso or None),
+        code = subprocess.call(tc.PY + [tool("pgo_train.py"), "--exe", tc.game_exe(PGO_BUILD), "--iso", tc.find_iso(iso or None),
                                 "--data", data, "--out", raw])
     if code != 0 or not os.path.isfile(raw):
         tc.fail("the training run wrote no profile (build/pgo/sa.profraw)")

@@ -103,8 +103,7 @@ To stay small and never slow the game down:
   (`SA_RUNLOG_RATE=<n>` another limit, `0` none);
 - at 8 MB a log keeps its first 7 MB and a rolling last 1 MB, with a line saying how many lines were left out between.
 
-`SA_RUNLOG=0` turns the run log off (the terminal or the launcher's log still get everything). Windows: not yet (the
-launcher's `launcher_game.log` has the output).
+`SA_RUNLOG=0` turns the run log off (the terminal or the launcher's log still get everything).
 
 ### Crash and freeze reports
 
@@ -112,8 +111,8 @@ A folder in `crashes/` is written when:
 
 - the game crashes (SIGSEGV, SIGBUS, SIGILL, SIGFPE, abort, an uncaught C++ exception): `crash.txt` has the signal,
   the host stack, the guest's last PC / RA, the last guest fault the runtime reported and the plugin table. The folder
-  name ends in `_signal` (Windows: `_exception`, with `crash.txt` alone: the exception, the host stack, the guest's last PC / RA and
-  the log's head);
+  name ends in `_signal` (Windows: `_exception`, with `crash.txt` (the exception, the host stack, the guest's last PC / RA and the log's
+  head) and `log.txt`, the last 500 lines);
 - the runtime reports a guest fault: a branch to an address with no code (`[guest-branch:missing-target]`: registers,
   the last calls and the stack slots are in that line), or the game's main thread ending (`[ee] thread 1 -> dormant`);
 - the game thread makes no new game frame for 8 seconds outside a loading screen (System > Advanced > Reports > Freeze report after:
@@ -222,7 +221,7 @@ game thread sleeps while the window goes on: the freeze report, the `game thread
 `physguard nan` (the player's car gets a speed that is not a number: with `SA_PHYS_GUARD=0` the game thread hangs in the
 collision code, the case the freeze report must catch; with the guard on the car is put back and the game goes on).
 `SA_CRASH_STATE=0`: the crash handler does not wait for `state.txt` and frames.
-`tools/tests/bugreport_test.py` tests the scrubber and the zip's contents and limits.
+`tests/tools/test_bugreport.py` tests the scrubber and the zip's contents and limits.
 
 ### The boot movies
 

@@ -85,11 +85,15 @@ def main():
                    "blocks": field("blocks", lim), "stream": field("stream", lim), "makespace": field("makespace", dd), "thrash": field("thrash", dd),
                    "capped": field("capped", dd), "lru": field("lru", dd), "ptr_single": field("ptr_nodes_\\(single\\)", lim),
                    "slices": slices, "top": top(gs), "limits": lim[:700], "drawdist": dd[:500]}
+            row["starved"] = field("starved", dd)  # models asked for over 5 s that do not load: now / most
             f.write(json.dumps(row) + "\n")
             f.flush()
             print("%4ds %-9s fps=%s game=%s worker=%s verts=%s free=%s mk=%s thr=%s cap=%s slices=%s" % (
                 row["t"], place, row["game_fps"], row["game_ms"], row["worker_ms"], row["gs_verts"], row["heap_free"], row["makespace"],
                 row["thrash"], row["capped"], slices), flush=True)
+            if int((row["starved"] or "0/0").split("/")[1]):
+                print("ERROR: models asked for over 5 s do not load (starved=%s): far versions next to the player, holes in the ground" % row["starved"], flush=True)
+                cmd("drawdist reset")
     print("work", work)
 
 

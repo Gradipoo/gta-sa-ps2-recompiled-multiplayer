@@ -100,6 +100,8 @@ namespace ui
     // brings the rows [top, bottom] (as drawn, like endScroll's contentBottom) into the view the next frame: a text field
     // that has the soft keyboard in front of it
     void scrollIntoView(Id id, float top, float bottom);
+    void scrollBy(Id id, float distance); // a drag near the edge of the list: it runs on, down for a positive distance
+    Rect scrollView(Id id);               // where the area was drawn last
     bool scrolledToEnd(Id id);
     std::string_view shownText(std::string_view label); // the part of a label before "##"
 

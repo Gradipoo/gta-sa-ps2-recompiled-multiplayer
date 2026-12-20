@@ -488,8 +488,8 @@ namespace gtasa::vu0native
         static const bool allowed = !sa_env::off("SA_VU0_NATIVE") && !sa_env::firstIs("PS2X_VU0_NATIVE", '0') && !sa_env::isSet("PS2X_VU0_VERIFY");
         if (!allowed)
             return false;
-        static uint64_t generation = ~0ull;
-        static bool loaded = false;
+        static thread_local uint64_t generation = ~0ull; // (SA_PARDRAW: two threads, each with a VU0 memory)
+        static thread_local bool loaded = false;
         const uint64_t now = runtime.memory().getVU0CodeGeneration();
         if (now != generation)
         {

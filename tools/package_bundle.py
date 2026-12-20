@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""The download for one system with everything its first setup would fetch: the committed source plus `bundled/`.
+"""The download for one system with what its first setup would fetch: the committed source plus `bundled/`.
 
-    python3 tools/package_bundle.py macos|linux [--ref HEAD] [--out DIR] [--cache DIR] [--leave-out ID ...]
+    python3 tools/package_bundle.py macos|linux|windows [--ref HEAD] [--out DIR] [--cache DIR] [--leave-out ID ...]
     python3 tools/package_bundle.py lock [--cache DIR]      write tools/bundled_lock.json again (after a pin changed)
     python3 tools/package_bundle.py list                    what each package carries, what it does not and why
 
 Writes GTA-SA-PS2-Recompiled-<VERSION>-<System>.zip into DIR (build/bundle-dist): the files package_recomplauncher.py ships and,
-in bundled/, one .tar.xz per build tool and library. tools/bundled.py reads them on the player's computer. Windows has no such
-package: its setup downloads what is missing (package_recomplauncher.py). docs/RELEASING.md "What the packages carry" is the guide.
+in bundled/, one .tar.xz per build tool and library. tools/bundled.py reads them on the player's computer. The Windows package
+(package_recomplauncher.py makes it with this) has the libraries and, as python/, python.org's embeddable CPython, unchanged: a PC
+needs neither Python nor Git. docs/RELEASING.md "What the packages carry" is the guide.
 
 Everything comes from where the build itself downloads it, at the same pins, and is checked: the tools against the SHA-256 in
 tools/toolchain.py, every item against the hash of its contents in tools/bundled_lock.json. The cache (build/bundle-cache) keeps
@@ -34,7 +35,13 @@ import package_recomplauncher  # noqa: E402
 import toolchain as tc  # noqa: E402
 
 EPOCH = 1577836800  # 2020-01-01: the same input gives the same archive
-SYSTEMS = {"macos": "macOS.zip", "linux": "Linux-source.zip"}
+SYSTEMS = {"macos": "macOS.zip", "linux": "Linux-source.zip", "windows": "Windows-x64.zip"}
+# python.org's embeddable CPython for Windows, put into the package as python/ (recomplauncher.cmd, start-windows.bat and the
+# launcher look there first). Take the newest version of a line that still gets installers, not only source (3.14: until
+# October 2027); the SHA-256 is python.org's own, in <address>.spdx.json. Then run `lock`.
+PYTHON_WINDOWS = {"version": "3.14.11", "url": "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip",
+                  "sha256": "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"}
+PYTHON_LICENCE = "LICENSE.txt"
 
 CMAKE_DROP = (r"^(CMake\.app/Contents/)?(doc/cmake[^/]*/(html/|CMake\.qch)|man|Frameworks|PlugIns|MacOS|_CodeSignature|share/(aclocal|bash-completion|emacs|vim)|"
               r"share/cmake-[0-9.]+/Help|Resources/CMakeSetup|bin/(cmake-gui|ccmake|cpack|ctest)$)|/Modules/.*\.rst$")
@@ -63,6 +70,9 @@ LICENCES = {"SDL3": "LICENSE.txt", "elfio": "LICENSE.txt", "fmt": "LICENSE", "gl
 NOT_BUNDLED = {
     "macos": [("Apple's Command Line Tools", "Apple's licence: from Apple only")],
     "linux": [("compiler and development packages", "from the distribution; the AppImage carries its own")],
+    "windows": [("llvm-mingw, CMake and Ninja", "about 250 MB: the build downloads them, pinned, without Git"),
+                ("FFmpeg", "the build downloads its ready-made Windows files, pinned"),
+                ("NVIDIA Streamline (DLSS, optional)", "NVIDIA's licence: the player accepts it and downloads it")],
 }
 NOT_BUNDLED["all"] = [("Android SDK, JDK, Gradle (phone pack from a computer, optional)",
                        "about 1.3 GB, and Google's SDK licence does not allow passing it on")]
@@ -71,6 +81,8 @@ NOT_BUNDLED["all"] = [("Android SDK, JDK, Gradle (phone pack from a computer, op
 def tool_items(system):
     """The build tools of a system's package, as lock items without their hash. The ids are launcher/data/offline_manifest.json's:
     the Manual setup page finds bundled/<id>.tar.xz by them."""
+    if system == "windows":
+        return []
     cm, ni = tc.CMAKE_DOWNLOADS, tc.NINJA_DOWNLOADS
     key = {"linux": "linux-x86_64"}.get(system, system)
     out = [dict(id="cmake-" + key, name="CMake", pin=cm[key], drop=CMAKE_DROP,
@@ -81,7 +93,7 @@ def tool_items(system):
 
 def library_items(system):
     return [dict(d, id="lib-" + d["name"].lower(), licence=LICENCES.get(d["name"], ""))
-            for d in deps.declared(system)[0]]
+            for d in deps.declared(system, vulkan=system == "windows")[0]]
 
 
 def archive_url(dep):
@@ -212,10 +224,17 @@ def write_bundled_lock(cache):
     ffmpeg = deps.declared("macos")[1]
     items.append({"id": "ffmpeg-source", "name": "FFmpeg", "file": ffmpeg["file"], "url": ffmpeg["url"],
                   "sha256": deps.HASHES[ffmpeg["file"]], "licence": "LICENSE.md"})
+    archive_entries(cached(cache, PYTHON_WINDOWS["url"], PYTHON_WINDOWS["sha256"]))
+    items.append(python_item())
     with open(bundled.LOCK, "w", encoding="utf-8", newline="\n") as f:
         json.dump({"format": 1, "comment": "made by tools/package_bundle.py lock; read by tools/bundled.py", "items": items}, f, indent=1)
         f.write("\n")
     print("[bundle] wrote %s (%d items)" % (bundled.LOCK, len(items)))
+
+
+def python_item():
+    return {"id": "python-windows", "name": "Python", "version": PYTHON_WINDOWS["version"], "url": PYTHON_WINDOWS["url"],
+            "sha256": PYTHON_WINDOWS["sha256"], "system": "windows", "licence": PYTHON_LICENCE}
 
 
 def lock_problems():
@@ -234,6 +253,8 @@ def lock_problems():
     have = lock.get("ffmpeg-source", {})
     if (have.get("url"), have.get("sha256")) != (ffmpeg["url"], deps.HASHES[ffmpeg["file"]]):
         problems.append("ffmpeg-source: not at the pin")
+    if lock.get("python-windows") != python_item():
+        problems.append("python-windows: not at the pin")
     return problems
 
 
@@ -265,6 +286,16 @@ def packed_item(item_id, system, cache):
         return item_id + ".tar.xz", f.read()
 
 
+def python_files(cache):
+    """The files of python/ in the Windows package, as python.org has them."""
+    item = bundled.items()["python-windows"]
+    entries = archive_entries(cached(cache, item["url"], item["sha256"]))
+    names = {n for n, _, _ in entries}
+    if not {"python.exe", item["licence"]} <= names or not all(bundled.safe_name(n) for n in names):
+        sys.exit("bundle: %s is not the embeddable Python it should be" % item["url"])
+    return [("python/" + n, 0o755 if n.endswith(".exe") else 0o644, d) for n, _, d in entries]
+
+
 def package_for(system, ref, out, cache, leave_out=()):
     problems = lock_problems()
     if problems:
@@ -282,6 +313,11 @@ def package_for(system, ref, out, cache, leave_out=()):
         files.append(("bundled/" + name, 0o644, data))
         contents.append({"id": item_id, "archive": name, "bytes": len(data)})
         print("[bundle] %-28s %7.1f MB" % (item_id, len(data) / 1e6))
+    if system == "windows":
+        python = python_files(cache)
+        files += python
+        contents.append({"id": "python-windows", "archive": "../python/python.exe", "bytes": sum(len(d) for _, _, d in python)})
+        print("[bundle] %-28s %7.1f MB" % ("python-windows", contents[-1]["bytes"] / 1e6))
     left = [{"id": i, "why": why} for i, why in NOT_BUNDLED[system] + NOT_BUNDLED["all"]]
     left += [{"id": i, "why": "left out of this package"} for i in leave_out]
     manifest = {"format": 1, "system": system, "items": contents, "not_bundled": left}
@@ -306,7 +342,7 @@ def show_contents():
     lock = bundled.items()
     for system in SYSTEMS:
         print(system + ":")
-        for item_id in system_ids(system):
+        for item_id in system_ids(system) + (["python-windows"] if system == "windows" else []):
             e = lock.get(item_id, {})
             print("  %-28s %s" % (item_id, e.get("tag") or e.get("url", "?")))
         for item_id, why in NOT_BUNDLED[system] + NOT_BUNDLED["all"]:

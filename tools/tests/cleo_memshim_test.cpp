@@ -139,9 +139,27 @@ int main()
     check(write(G, p0 + 0x540, 4, bits(std::nanf("")), w) == Res::Refused, "a NaN health refused", w);
     check(write(G, p0 + 0x540, 2, 0, w) == Res::Refused, "a partial write refused", w);
     check(write(G, p1 + 0x484, 1, 1, w) == Res::Refused && g_ram[ped(1) + 0x4BC] == 2, "created-by is read-only", w);
-    check(write(G, 0xC81320u, 2, 1, w) == Res::Refused, "weather is read-only", w);
+    check(write(G, 0xC81320u, 2, 9, w) == Res::Ok && read(G, st, 0xC81320u, 2, v, w) == Res::Ok && v == 9, "old weather written (snow mods)", w);
+    check(write(G, 0xC8131Cu, 2, 23, w) == Res::Refused && write(G, 0xC81318u, 2, 1, w) == Res::Refused, "weather 23 / forced weather refused", w);
+    check(write(G, 0x8D5D7Cu, 4, 0xAA736A68u, w) == Res::Ok && read(G, st, 0x8D5D7Cu, 4, v, w) == Res::Ok && v == 0xAA736A68u, "sand skid colour", w);
+    {
+        float rgb[3];
+        resetCodeNumbers();
+        check(!sandstormColour(rgb), "no sandstorm colour before a write", w);
+        check(write(G, 0x72A83Fu, 4, bits(1.0f), w) == Res::Ok && write(G, 0x72A83Fu, 4, bits(2.0f), w) == Res::Refused, "sandstorm red 1, 2 refused", w);
+        check(sandstormColour(rgb) && rgb[0] == 1.0f && rgb[2] == 0.55f, "sandstorm colour: red set, blue the PC's", w);
+        resetCodeNumbers();
+    }
     check(write(G, 0xC378D4u, 4, 1, w) == Res::Unknown, "a write to an unknown PC address is refused", w);
+    check(write(G, 0x6DADE8u, 1, 0xEB, w) == Res::Ok && g_ram[0x6DADE8u] == 0 && read(G, st, 0x6DADE8u, 1, v, w) == Res::Unknown,
+          "a patch of PC code is left out (nothing written), reading code stays refused", w);
     check(write(G, veh(0) + 0x4C0, 4, bits(250.0f), w) == Res::Ok && rf(veh(0) + 0x4C8) == 250.0f, "write vehicle health", w);
+
+    // one entry of the PC's active cheats (infinite oxygen), 0 or 1 only; its neighbours stay closed
+    check(write(G, 0x96916Eu, 1, 1, w) == Res::Ok && g_ram[0x0088D73Eu] == 1 && read(G, st, 0x96916Eu, 1, v, w) == Res::Ok && v == 1, "cheat 62 on", w);
+    check(write(G, 0x96916Eu, 1, 2, w) == Res::Refused && write(G, 0x96916Eu, 4, 1, w) != Res::Ok && g_ram[0x0088D73Eu] == 1, "cheat 62: 2 / a wider write refused", w);
+    check(write(G, 0x96916Eu, 1, 0, w) == Res::Ok && g_ram[0x0088D73Eu] == 0, "cheat 62 off", w);
+    check(write(G, 0x96916Du, 1, 1, w) == Res::Unknown && write(G, 0x96916Fu, 1, 1, w) == Res::Unknown && g_ram[0x0088D73Du] == 0 && g_ram[0x0088D73Fu] == 0, "the cheats next to it stay refused", w);
 
     // an object's type byte: PC +0x13C is console +0x138; a script may only write the 6 the game itself stores for an object it keeps
     const uint32_t o0 = pointerOf(G, 'j', 0x0005);

@@ -19,7 +19,7 @@ namespace settings::look
             {"graphics.heat_haze", "SA_HEAT_HAZE", 1, 1},
             {"graphics.glow", "SA_GLOW", 1, 1},
             {"graphics.film_grain", "SA_FILM_GRAIN", 1, 1},
-            {"display.aniso", "PS2X_HW_ANISO", 2, 0, 0, 3},
+            {"display.aniso", "PS2X_HW_ANISO", 8, 0, 0, 3}, // 2 until 0.1.3: smeared the roads of HD texture packs
             {"display.msaa", "PS2X_HW_MSAA", 1, 1},
             {"graphics.lod_distance", "SA_LOD_DIST", 125, 100, 100, 3},
             {"graphics.view_distance", "SA_VIEW_DIST", 125, 100, 100, 3},

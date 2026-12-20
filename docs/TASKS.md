@@ -1,193 +1,150 @@
-# Tasks to pick up
+# What we need people for
 
-Small, open jobs that somebody outside the project can finish and prove. With an AI agent, start at
-[Contributing with an AI coding agent](AI_CONTRIBUTING.md); without one, at [Contributing](../CONTRIBUTING.md).
+One person makes this project, on a few computers. This list is for what one person cannot do: play on your device, play for a hundred
+hours, speak your language, think up a race or a mode, or try a hard problem in a way we did not think of. Small repairs, tests and documentation are our own work
+and are not here.
 
-Take one task per pull request, and remove its row and section here in the same pull request (the other numbers stay). Check the code first: somebody may have been faster.
-
-Size: **S** is an evening, **M** a few evenings. "Disc" means you need your own disc and a build of the game to prove the result.
-Every task also has to pass `sh tools/hooks/pre-merge-gates.sh`.
-
-| # | Task | Size | Disc |
+| | What | What it takes | AI agent? |
 |---|---|---|---|
-| 1 | [READMEs for three example mods](#1-readmes-for-three-example-mods) | S | to try them |
-| 2 | [A Windows page in the docs](#2-a-windows-page-in-the-docs) | S | no |
-| 3 | [Check pictures and the index in the docs check](#3-check-pictures-and-the-index-in-the-docs-check) | S | no |
-| 4 | [Run the forgotten Python tests](#4-run-the-forgotten-python-tests) | S | no |
-| 5 | [Run the gates from a plain Windows prompt](#5-run-the-gates-from-a-plain-windows-prompt) | S | no |
-| 6 | [Test the SHA-1 and MD5 helpers](#6-test-the-sha-1-and-md5-helpers) | S | no |
-| 7 | [Test the ini and JSON helpers](#7-test-the-ini-and-json-helpers) | S | no |
-| 8 | [Clear words on Linux systems we have no package list for](#8-clear-words-on-linux-systems-we-have-no-package-list-for) | S | no |
-| 9 | [Proofread a launcher language](#9-proofread-a-launcher-language) | M | no |
-| 10 | [Translate the game's menus](#10-translate-the-games-menus) | M | to try it |
-| 11 | [Example mods without a number pad](#11-example-mods-without-a-number-pad) | S | yes |
-| 12 | [Lua: the missing controller buttons](#12-lua-the-missing-controller-buttons) | S | yes |
-| 13 | [Lua: engine and siren](#13-lua-engine-and-siren) | S | yes |
-| 14 | [Lua: measure a text](#14-lua-measure-a-text) | M | yes |
-| 15 | [One missing CLEO command](#15-one-missing-cleo-command) | M | yes |
-| 16 | [Look at the "approx." teleport places](#16-look-at-the-approx-teleport-places) | S | yes |
-| 17 | [The run log on Windows](#17-the-run-log-on-windows) | M | yes |
+| | **[Play and tell](#play-and-tell)**: no code | | |
+| 1 | [Does it run on your device?](#1-does-it-run-on-your-device) | an hour of play | no |
+| 2 | [Play the missions above 30 fps](#2-play-the-missions-above-30-fps) | one mission or fifty | no |
+| 3 | [Multiplayer over the real internet](#3-multiplayer-over-the-real-internet) | friends and an evening | no |
+| 4 | [Where does your computer spend its time?](#4-where-does-your-computer-spend-its-time) | half an hour | helps |
+| 5 | [Look at teleport places](#5-look-at-teleport-places) | ten places at a time | no |
+| | **[Make something](#make-something)** | | |
+| 6 | [A multiplayer mode of your own](#6-a-multiplayer-mode-of-your-own) | an idea, some Lua | yes |
+| 7 | [Race tracks and fight places](#7-race-tracks-and-fight-places) | an evening of driving | no |
+| 8 | [Put a mod into the catalogue](#8-put-a-mod-into-the-catalogue) | a mod you know | yes |
+| 9 | [Your language](#9-your-language) | you speak it well | drafts only |
+| | **[Solve something](#solve-something)**: for you and your agent | | |
+| 10 | [Find the cause of an open bug](#10-find-the-cause-of-an-open-bug) | patience | yes |
+| 11 | [Trees that flicker](#11-trees-that-flicker) | a PC where you see it | yes |
+| 12 | [Vulkan on Intel graphics](#12-vulkan-on-intel-graphics) | an Intel laptop | yes |
+| 13 | [Something new for mod scripts](#13-something-new-for-mod-scripts) | C++, some Lua | yes |
+| 14 | [Saves from the PC version](#14-saves-from-the-pc-version) | a PC save, much reading | yes |
 
-Looking for something larger? [Multiplayer](MULTIPLAYER.md#open-tasks) has its own list. Ask before you start one of those.
+You need the game from your own disc for nearly all of it ([which disc](DISC.md)). With an agent, read
+[Contributing with an AI coding agent](AI_CONTRIBUTING.md) first. Never send a disc image, files from the game, or pictures of it in a pull request.
 
-## No disc needed
+## Play and tell
 
-### 1. READMEs for three example mods
+Nothing to install but the game. Write what you saw, also when all was well: "fine" from a device nobody had tried is news. Results go to
+[Device reports](https://github.com/batinium/gta-sa-ps2-recompiled/discussions/categories/device-reports). A fault goes to the
+[issues](https://github.com/batinium/gta-sa-ps2-recompiled/issues), one at a time; **Report a problem** in the launcher makes the zip we need.
 
-`examples/mods/README.md` says each folder has its own README, but `hello-lua`, `lua-events` and `white-infernus` have none. They are
-the first ones a new modder opens.
+### 1. Does it run on your device?
 
-- **Start in:** those three folders in `examples/mods/`; `examples/mods/stunt-timer/README.md` is a good model.
-- **Done when:** each has a short README (what it does, which keys, how it works, what it needs) that matches its files, and
-  `python3 tools/check_docs.py` passes. Trying the mods in the game is better than only reading them; say which you did.
+58 reports so far, nearly all from Windows PCs ([the table](COMPATIBILITY.md)). There is none yet from a **Steam Deck, an AYN Thor, an iPhone or a phone with a MediaTek chip**, one from a Mac, and
+few from Linux and older laptops.
 
-### 2. A Windows page in the docs
+- **How:** play an hour with the newest version, then rate it on [RecompLauncher](https://recomplauncher.com/game/gta-sa-ps2-recompiled) or post it: device, chip, system, version, Render scale, frame rate, what was wrong.
 
-There is a page for the Mac and one for Linux, but none for Windows. What players need is spread over several pages.
+### 2. Play the missions above 30 fps
 
-- **Start in:** `docs/MACOS.md` for the shape; the facts are in `README.md`, `docs/GETTING_STARTED.md`, `docs/UPSCALING.md`, `docs/OFFLINE_SETUP.md`,
-  `docs/SAVES.md` and `start-windows.bat`.
-- **Done when:** a short page `WINDOWS.md` in `docs/` covers what you need, the first start, the SmartScreen question, Direct3D 11 or Vulkan, where
-  the data is and what to do when a download is blocked. Link to longer pages instead of copying them. Add it to `docs/README.md` and
-  follow the steps once on a Windows PC. `python3 tools/check_docs.py` passes.
+The PS2 ran this game at up to 30 fps, and some of its rules count frames. We found and fixed many of them, but there are about a hundred missions, and more schools, races and
+side jobs. Chases, dances, time limits and flying are where it shows.
 
-### 3. Check pictures and the index in the docs check
+- **How:** play a mission at your screen's full rate, and again at 30 if something feels off (F2 > Display > Frame rate). Too fast, too slow, impossible, or fine? Your own story is the best test. F5 > Experimental > Missions starts a single
+  one and puts your progress back afterwards.
+- **Tell us:** one list: mission, frame rate, what happened. Include the ones that were fine. A mission that breaks gets an issue of its own.
 
-`tools/check_docs.py` skips pictures (`![...](...)` and `<img src>`), so a missing one goes unnoticed. It also does not notice a page
-that is missing from the index: `ACHIEVEMENTS.md` and `MOD_PACKS.md` are in `docs/` but not in `docs/README.md`.
+### 3. Multiplayer over the real internet
 
-- **Start in:** `tools/check_docs.py`, `docs/README.md`.
-- **Done when:** the check fails on a missing picture and on a page in `docs/` that the index does not list, a small test in
-  `tests/tools/` shows both, and the two rows are added.
+We have tested with many games on a few computers. We have not had eight people in eight houses.
 
-### 4. Run the forgotten Python tests
+- **Try:** joining by code from different providers and from a mobile network, getting into each other's cars (also a full one), a race, a fight, an hour without a break, somebody whose connection drops.
+- **Tell us:** how many people, which devices, who hosted, and what felt wrong and when. A report zip from both sides helps most. How it works: [Multiplayer](MULTIPLAYER.md).
 
-Six tests in `tools/tests/` need no disc, but no gate runs them, so they can break without anyone noticing: `bugreport_test.py`,
-`gamectl_test.py`, `phone_abi_test.py`, `recomplauncher_test.py`, `sa_paths_test.py` and `scm_convert_test.py`.
+### 4. Where does your computer spend its time?
 
-- **Start in:** the table `GATES` in `tools/run_gates.py`.
-- **Done when:** one new gate in the `merge` set runs all six, and fails when you break one on purpose (show that output).
-  `SA_GATES_ONLY="<name>" sh tools/hooks/pre-merge-gates.sh --set merge` runs it alone. Leave the `commit` set as fast as it is.
+We know a fast PC and a fast Mac well, and little about handhelds, older laptops and Linux. These numbers decide what we make faster next.
 
-### 5. Run the gates from a plain Windows prompt
+- **How:** default settings, frame cap and V-sync off, nothing else running, charger in. Stand still at noon in Los Santos, San Fierro and Las Venturas; `python3 tools/gamectl.py perf` prints the last second. Measure each place twice.
+- **Tell us:** your device, version and Render scale, and `game_fps`, `game_ms`, `worker_ms`, `gs_ms` and `gl_ms` for each place.
 
-`tools/run_gates.py` builds shell commands with `env NAME=0` and an unquoted Python path, and uses `os.killpg` when a gate takes too long.
-Windows has neither `env` nor `os.killpg`, and a Python path with a space breaks the command.
+### 5. Look at teleport places
 
-- **Start in:** `GATES`, `python_cmds` and `run_one` in `tools/run_gates.py`; tests in `tests/tools/test_guard_tools.py`.
-- **Done when:** `python tools/run_gates.py` runs the `commit` set from the Windows command prompt, a gate that hangs is stopped together with
-  its child processes, and macOS and Linux behave as before. Needs a Windows PC. Paste the output from it.
+67 places in the F5 menu's Teleport page are marked "approx.": nobody has stood there yet.
 
-### 6. Test the SHA-1 and MD5 helpers
+- **How:** go to ten or more. Is it the place its name says, and do you stand or park safely?
+- **Tell us:** a line for each. Or correct `src/game/sa_trainer_places.cpp` yourself: the position, and `false` as the last value of the row for "somebody looked".
 
-`src/util/sha1.h` recognises the disc's program, and `src/util/md5.h` is our own code too. SHA-256 has tests with known answers; these two
-have none.
+## Make something
 
-- **Start in:** `tests/update/update_apply.cpp` (the SHA-256 part) as the model, `tools/headless.py` for the runner.
-- **Done when:** a new `tests/<name>/` and `tools/<name>_check.py` compare both with published test values: empty text, `abc`, lengths around
-  55, 56, 63, 64 and 65 bytes, and a long input. For MD5 also feed it in pieces.
+Good ones come with the game, for everybody, with your name.
 
-### 7. Test the ini and JSON helpers
+### 6. A multiplayer mode of your own
 
-`src/util/kv.h` reads the settings files of mods, and `src/util/json_out.h` writes JSON. Many files use them, but no test covers them directly.
+Tag, a treasure hunt, hide and seek, a taxi war. A mode is one small folder with a Lua script. The library does invitations, teams, scores, places and players who leave, so you write
+only the rules. You do not need to build the game.
 
-- **Start in:** those two headers, `tests/test_files.h`, `tools/headless.py`. Task 6 is the same kind of job.
-- **Done when:** a check covers yes / no words, sections, comments, lines without `=`, Windows line ends and JSON escapes (quotes, backslash, control
-  characters, letters outside ASCII), and reads the JSON back with Python. Found a bug? Put it in the description; do not change the behaviour
-  in the same pull request.
+- **Start in:** [Make a multiplayer mode](MULTIPLAYER_MODES.md). The template is a whole game in about 60 lines.
+- **Done when:** you played it with at least one other person and it was fun. `python3 tools/mode_check.py` checks the rest.
 
-### 8. Clear words on Linux systems we have no package list for
+### 7. Race tracks and fight places
 
-The tools know Debian / Ubuntu, Fedora and Arch. Every other system, such as openSUSE or Alpine, is treated as Debian, so it gets an
-`apt` command that cannot work there.
+There are ten tracks and three fight places. A good track is something you find by driving: a jump, a shortcut, a view.
 
-- **Start in:** `_linux_family` in `tools/toolchain.py` and `family` in `tools/linux_packages.py`.
-- **Done when:** an unknown system gets a plain sentence (which programs and libraries are missing, and that the AppImage needs none of them)
-  instead of an `apt` command. Test it in `tests/tools/` with made-up `/etc/os-release` texts; the three known families, and systems based
-  on them, must stay as they are. A package list for another system would be a separate pull request, tried on that system.
+- **How:** in a race menu, *Make a track*: drive, set checkpoints, save ([how](MULTIPLAYER.md)). Race it a few times, best with a friend.
+- **Send:** a post under [Ideas](https://github.com/batinium/gta-sa-ps2-recompiled/discussions/categories/ideas) with the name, the car, and the file from the folder `races` of your data folder. Or add a row at the end of `tracks.lua` (fight places: `arena.lua`) in
+  `examples/mods/multiplayer-race/scripts/` and run `python3 tools/race_mod_check.py`.
+- **Wanted most:** boats, planes, bicycles and trucks, and the country between the cities.
 
-## Languages
+### 8. Put a mod into the catalogue
 
-For people who speak the language well. An agent may draft, but you read every line. One language per pull request. These may be long.
+The launcher offers mods we have tried, with how much of each one works. It has very few, and there are thousands of San Andreas mods.
 
-### 9. Proofread a launcher language
+- **Start in:** [Mod catalogue](MOD_CATALOGUE.md). One small JSON file for each mod; the mod itself stays on its author's page.
+- **Done when:** you installed it and played with it, and the entry says honestly what works and what does not. An entry that says "half of it" is useful. If a mod shows a fault of ours, open an issue
+  with the mod's name and link.
 
-Italian, Polish, Russian and Indonesian are marked "Beta" in the launcher because no native speaker has read them yet.
+### 9. Your language
 
-- **Start in:** `launcher/lang/README.md` (the rules and how to try a file without a build), then `it.lang`, `pl.lang`, `ru.lang` or `id.lang` there.
-- **Done when:** you have read the whole file and seen it in the launcher, the `@beta 1` line is gone, and `python3 tools/i18n.py check` reports 0 missing.
-  In the description, say that it is your native language and name a few things you changed.
+- **Read it through:** Italian, Polish, Russian and Indonesian in the launcher are marked "Beta": no native speaker has read them yet. Files: `launcher/lang/`.
+- **Translate the game's own menus** (F2 and F5) into one of those four: about 2,200 short texts, template `src/ui/lang/en.lang`. Parts are welcome.
+- **How:** `launcher/lang/README.md` has the rules and shows how to see your file without a build. An agent may draft, but you read every line. `python3 tools/i18n.py check-all` must pass.
 
-### 10. Translate the game's menus
+## Solve something
 
-The launcher speaks Italian, Polish, Russian and Indonesian, but the menus inside the game (F2 and F5) do not: there is no file for them in
-`src/ui/lang/`. It is about 2,200 short texts.
+Hard problems, good for a person with an AI agent and some stubbornness. Nobody knows the answer yet. Say in the issue, or under
+[Ideas](https://github.com/batinium/gta-sa-ps2-recompiled/discussions/categories/ideas), that you start and how. "This is not the cause, and here is the proof" is a good result too.
 
-- **Start in:** `launcher/lang/README.md`, "The game's own menus"; `src/ui/lang/en.lang` is the template. Use the same words as the launcher's file.
-- **Done when:** the new file passes `python3 tools/i18n.py check-game` with 0 missing. To see it in the game, put it in the `lang` folder of your data
-  folder and start with `SA_MENU_LANG=<code>`. Look for texts that are cut off.
+### 10. Find the cause of an open bug
 
-## With your disc
+Many [bug reports](https://github.com/batinium/gta-sa-ps2-recompiled/issues) wait because we cannot make the bug happen here. Exact steps or a save with which it happens every time are often worth more than the repair.
 
-New Lua functions go into the table in [MODS.md](MODS.md) "Scripts". Do not change the number in `game.api`; the maintainer does that. The Lua check without
-a game is `python3 tools/lua_hud_check.py`.
+- **Start with:** a bug you can see on your own computer. Change one thing at a time: settings, version, frame rate, mods off. [Debugging](DEBUGGING.md) lists the tools.
+- **Done when:** somebody else can follow your steps and see it, or your pull request shows it before and gone after.
 
-### 11. Example mods without a number pad
+### 11. Trees that flicker
 
-`popup-menu` opens with Keypad 5 and `photo-camera` with Keypad 0. Many laptops have no such keys, and phones have no keyboard at all.
+On some Windows PCs trees come and go once or more as you drive towards them ([issue 58](https://github.com/batinium/gta-sa-ps2-recompiled/issues/58)). It does not happen on a real PS2. We have not found the cause.
 
-- **Start in:** `examples/mods/popup-menu` and `examples/mods/photo-camera`. `examples/mods/multiplayer-race/scripts/` shows `pad.chord`, `pad.label` and
-  `hud.button`.
-- **Done when:** both also work with a controller and with a button on the screen, the README names the controls, and you tried keyboard and
-  controller in the game. Keep them short: they are examples.
+- **Find out first:** does it depend on the frame rate, the draw distance, Direct3D 11 or Vulkan? Is it the far model and the near one changing places, or the fade between them?
+- **Done when:** the cause is shown with a place, the settings and a test, and then repaired for every tree, not one.
 
-### 12. Lua: the missing controller buttons
+### 12. Vulkan on Intel graphics
 
-`pad.down` knows L1 and R1 but not L2, R2, L3 and R3, so a script cannot ask for them.
+On a laptop with Intel Graphics (Core Ultra 9 275HX), at 2560x1600 and Render scale 2x, Vulkan gave 30 fps where Direct3D 11 gave 80. On Windows the cause was push descriptors with Intel's driver, fixed (see [Performance](PERFORMANCE.md), "Vulkan on Intel graphics"). Open: Linux, where there is only Vulkan and Intel's chips use Mesa's driver, and a game in a visible window on Windows.
 
-- **Start in:** `l_padDown` in `src/game/sa_lua.cpp`; buttons and axes in `src/platform/platform.h` (L2 and R2 are axes there).
-- **Done when:** `pad.down("l2")`, `"r2"`, `"l3"` and `"r3"` work, an unknown name still gives an error, the table in `docs/MODS.md` lists them, and a
-  three-line test mod showed all four with a real controller.
+- **Start in:** `src/rhi/vulkan/` and `src/rhi/d3d11/`, and the Intel notes in [Debugging](DEBUGGING.md). `PS2X_RHI_GPU_TIMING=1` gives the time of each step on the graphics chip.
+- **Done when:** you can name the step that takes the extra time, with numbers from both. Then a repair: before and after on Intel, the same picture (`tools/backend_parity.py`), nothing slower on another chip.
 
-### 13. Lua: engine and siren
+### 13. Something new for mod scripts
 
-Scripts cannot switch a car's engine or siren by a plain call, though the game's own commands for it are already in the command table
-(`SET_CAR_ENGINE_ON`, `SWITCH_CAR_SIREN` in `src/game/sa_cleo_opcodes.inc`).
+Lua mods cannot show a picture, play a sound, shake the camera or ask what is in the line of sight. [The list](AGENT_MODDING.md#host-calls-pc-mods-need-that-are-missing) has twelve such gaps, the most wanted first.
 
-- **Start in:** the `vehicle` part of `src/game/sa_lua_prelude.inc`; `vehicle.freeze` is the same kind of function.
-- **Done when:** `vehicle.setEngine(h, on)` and `vehicle.setSiren(h, on)` exist and are in `docs/MODS.md`, `tests/lua_hud/lua_hud_check.cpp` checks which command
-  each one calls, and you saw both work on a police car.
+- **Start with:** one gap, and a mod you want to make that needs it. Tell us first what the call should look like: once mods use it, it stays.
+- **Done when:** the call works on a computer and a phone, wrong input gives an error and no crash, it is in [MODS.md](MODS.md), and your mod shows it.
 
-### 14. Lua: measure a text
+### 14. Saves from the PC version
 
-A script cannot ask how wide a text will be, so it cannot draw a box that fits ([the list of missing calls](AGENT_MODDING.md#host-calls-pc-mods-need-that-are-missing), row 1).
+A PC save cannot be loaded: the story's state is laid out differently, and converting only money and clothes would leave a story that no longer fits together.
 
-- **Start in:** `src/game/sa_lua_hud.cpp` (it measures texts when it draws them) and `hud.text` in `src/game/sa_lua_prelude.inc`.
-- **Done when:** `hud.textSize(text [, size [, wrap]])` gives width and height in the units of `hud.text`, also before anything was drawn. A test mod draws
-  `hud.rect` around short, long and accented texts, and the box fits at 4:3 and 16:9.
+- **Start in:** [Saves, "PC saves"](SAVES.md#pc-saves); `python3 tools/save_probe.py` shows the blocks of a save and compares two.
+- **Done when:** for one early save, every block is either converted or shown to be safe without it, and the story goes on in the game through several missions. A clear list of what maps and what does not is a good first step.
 
-### 15. One missing CLEO command
+## Larger things
 
-Some PC scripts stop because a CLEO command is not there. Open ones are listed in [CLEO.md](CLEO.md) as "Not implemented". Good first ones:
-`0AD4` (read values out of a text), `0AB6` (where the map's marker is; `map.marker` in Lua already knows) and `0ADE` (a text by its name).
-
-- **Start in:** the command's row in `src/game/sa_cleo_opcodes.inc` (the top explains the format), then the commands of class `Host` in `src/game/sa_cleo.cpp`.
-- **Done when:** one command runs, a short script of your own shows the result in the game, also for wrong input, and `docs/CLEO.md` is right again. Work from
-  public descriptions of what the command does, never from a plug-in's code.
-
-### 16. Look at the "approx." teleport places
-
-67 places in the F5 menu's Teleport page are marked "approx.": nobody has looked at them in the game yet.
-
-- **Start in:** `src/game/sa_trainer_places.cpp`; the last value of a row is the mark (`true`: not looked at).
-- **Done when:** you went to ten or more places, each was the place its name says, and you stood or parked safely. Correct the position if needed and set the mark to
-  `false`. List every place in the pull request with one or two words about what you saw. Only places you looked at yourself.
-
-### 17. The run log on Windows
-
-On macOS and Linux the game writes a log of each run into `logs/`. On Windows it does not, so a report from there has less in it
-([Reporting](REPORTING.md)).
-
-- **Start in:** `SA_DIAG_SINK` and `installSink` in `src/game/sa_diag.cpp`.
-- **Done when:** a game started on Windows from the launcher and from a console both write the log with the same limits as elsewhere, the old output still
-  arrives where it did, `SA_RUNLOG=0` turns it off, and `docs/REPORTING.md` says so. Tell us first how you want to do it: this one can slow the game down.
+Chat, real clothes, police together and more are in [Multiplayer, open tasks](MULTIPLAYER.md#open-tasks). Ask before you start one.

@@ -99,16 +99,17 @@ Adds player 2 beside CJ. Not during missions or indoors.
 Adds the amount above to your money.	
 Adds the amount to your money.	
 Advanced	
+After you get out of a car, enemies aim like they do when you never drove. Off is the PS2.	
 Aim	
 Aim drive-bys with the mouse or right stick. Off is the PS2 way.	
 Aim mode	
 Aim or lock on. In a car with an SMG, aim a drive-by.	
 Aimed at (lock-on)	
+Aimed ped's health	
 Aiming	
 Aircraft	
 Airports	
 All	
-All games for several players.	
 All places	
 All settings (F2)	
 All tool and mod keys. Red marks a clash.	
@@ -152,6 +153,7 @@ Arena streaming
 Armour	
 Armour never goes down.	
 Armour set: {0}	
+Arrow	
 Arrows: move	
 As in the launcher	
 Ask me before somebody joins	
@@ -159,6 +161,7 @@ Asking...
 Asks the game of your last invite or address whether it can be reached. You do not join.	
 Asks the others, for 30 seconds. More than half must say yes, without this player. Who is kicked can come back after five minutes.	
 Assault rifles	
+At work now.	
 Audio	
 Auto	
 Auto lock-on	
@@ -180,6 +183,8 @@ Back up my saves now
 Backspace to leave	
 Balanced	
 Balanced look	
+Bar	
+Bar: a health bar over the person you aim at. Arrow: a small arrow, green to red with their health.	
 Battery	
 Before the bike school	
 Before the boat school	
@@ -232,6 +237,7 @@ CLEO scripts are switched off.
 CONFLICT {0}	
 CRT filter	
 Camera	
+Camera centres behind CJ	
 Camera follows the player	
 Camera mode	
 Camera sensitivity	
@@ -250,6 +256,7 @@ Cars and people appear and vanish only out of sight.
 Casual mode: unlocks are earned on this game only, never in hardcore.	
 Category	
 Category: {0}	
+Change name	
 Change weapon in vehicles	
 Changed: the script asks for {0}, you use {1}.	
 Changes apply after a restart	
@@ -279,6 +286,7 @@ Circle (B)
 Civilian men	
 Civilian women	
 Clarity	
+Classic	
 Clear area	
 Clear the area	
 Clear the search	
@@ -312,6 +320,7 @@ Conflicts: wins {0}, loses {1} (the Conflicts row lists them).
 Conflicts: {0} file(s) shared with another mod (Conflicts page).	
 Connect to a network first.	
 Connecting to your friend's game...	
+Connection	
 Connection lost	
 Connection lost, looking for the host...	
 Continue	
@@ -340,6 +349,7 @@ Creates player 2 next to CJ. The second controller plays them.
 Cross (A)	
 Crouch	
 Curved TV	
+Custom	
 Custom 1	
 Custom 2	
 Custom 3	
@@ -412,11 +422,14 @@ Drag an empty part of the screen to turn the camera.
 Drag to look around	
 Draw distance	
 Draw the low detail chassis of HD vehicles. Applies after a restart.	
+Draws a frame while the game works on the next one. Helps when the processor is too slow for your frame rate. Off in multiplayer.	
 Draws at 67 % and enlarges. Much faster, a little softer.	
 Drop a mod (.zip, .7z, .rar or a folder) on the game window, or use Install a mod...	
 Drop profile files into <data home>/profile-imports/, then press this.	
 Drop texture pixels	
 EDIT MOD INFO	
+ENTER A NUMBER	
+ENTER TEXT	
 Edge smoothing (MSAA)	
 Edit	
 Edit author and description...	
@@ -467,6 +480,7 @@ Every place of every region in one list, sorted by name.
 Every place of every region in one list.	
 Every saved place: go there, replace it with where you stand now, or delete it.	
 Every setting back to default. The disc path is kept.	
+Everybody gets an invitation and can say no.	
 Everybody who joins can see your internet address, and you see theirs.	
 Everything the game plays, movies included.	
 Exhaust	
@@ -493,8 +507,11 @@ FIND A MOD
 FPS counter size	
 FPS counter text	
 FSR 1 (sharp)	
+Fair enemy aim on foot	
+Far	
 Far streets and cars glow at night.	
 Fast loading screens	
+Faster frames	
 Fight each other	
 File: {0}	
 Files in use: {0} of {1}	
@@ -564,6 +581,7 @@ Friends in your Wi-Fi or your VPN, such as Tailscale, can join. Nobody on the in
 Friends with my code	
 From the internet	
 From the layout	
+From the moment you host or join, achievements are off until you close the game.	
 Front bullbar	
 Front bumper	
 Full	
@@ -583,7 +601,9 @@ Game memory
 Game memory override	
 Game of {0}	
 Gamepad	
+Gamepad layout	
 Gameplay	
+Games nearby	
 Games on the same Wi-Fi or cable network show up here by themselves.	
 Gangs	
 German	
@@ -609,8 +629,11 @@ God mode
 Good to know	
 Graphics	
 Graphics card	
+Grass	
 Greyed because Render scale (F2 > Graphics > Quality) is not "Match window": the other scales draw at a fixed multiple of 640x448 (the upscaler enlarges those too). The row "Match window and 67 %" below switches Render scale to Match window and sets 67 % in one step.	
 Grow model memory when needed	
+Gyro aiming	
+Gyro sensitivity	
 HESOYAM: health, armour, $250,000	
 HUD	
 HUD layout	
@@ -651,6 +674,8 @@ Holding 30 fps now.
 Holds 30 fps while the phone is very hot, then returns to your frame rate.	
 Hood	
 Horn	
+Host a game	
+Host settings	
 Hour	
 How a controller opens this menu: hold Select, press Start.	
 How a smaller picture is enlarged to the window.	
@@ -659,9 +684,11 @@ How big the menus are. Also: the A- and A+ buttons on top of a menu, or L3 / R3 
 How far away cars and people appear and disappear.	
 How far buildings and objects keep full detail. Costs memory.	
 How far lamps and car lights stay lit.	
+How far the camera turns for a turn of the controller. 5 is one to one.	
 How far the camera turns when you drag.	
 How far trees and plants are drawn.	
 How far you can see. Costs frame rate.	
+How far you see the world in full detail. Farther costs frame rate.	
 How fast the camera turns with the mouse.	
 How many can play, you included. Four is the usual choice. 5 to 8 ask more of the host: a fast line and a strong device.	
 How many cars drive around. 100 % is the PS2.	
@@ -671,7 +698,6 @@ How many people, cars and objects fit at once. Saves need the same setting.
 How many threads load mod models. Applies after a restart.	
 How much ammunition a weapon from the list comes with. Left / Right change it.	
 How much the upscaler sharpens the enlarged picture (0 % none). Only with an upscaler on.	
-How others join	
 How see-through the menu panels are.	
 How see-through the trainer panel is (40 to 100 %).	
 How solid the buttons are drawn.	
@@ -710,8 +736,10 @@ Instant stop
 Interface	
 Interior	
 Interiors	
+Invert gyro vertical	
 Invert up / down	
 Invert vertical look	
+Invite a friend	
 Is your friend in the game now, past the loading screen? On a phone it has to stay in front.	
 It ended.	
 It is still packed: {1}. Unpack it and install what is inside.	
@@ -903,8 +931,10 @@ Model ids
 Model memory	
 Model slots in use. Mods that find no free slot are left out.	
 Models ready to draw. When full, some pop in again.	
+Modern	
 Modern PC	
 Modern PC uses WASD and mouse look. PS2 layout maps keys to pad buttons.	
+Modern: the triggers are gas and brake in cars and on motorbikes.	
 Mods	
 Money	
 Money amount	
@@ -913,7 +943,6 @@ Money: {0}
 Mono	
 Mono mixes both sides. Swapped exchanges left and right.	
 More	
-More games	
 More than half must say yes. No answer is a no.	
 Most seen this run: {0}.	
 Motion blur	
@@ -1040,7 +1069,6 @@ None of its files fit this game. It is for a PC plug-in or another game.
 Normal	
 Normal weather cycle	
 Not allowed yet	
-Not available in SA yet: the game keeps running in the background.	
 Not changed: 	
 Not changed: the script's own key.	
 Not changed: {0}	
@@ -1069,6 +1097,7 @@ Now: {0} ({1} GB free).
 Now: {0}.	
 Now: {0}. For this device ({1}): {2}.	
 OFF	
+OK	
 OVERRIDDEN	
 Off	
 Off (bilinear)	
@@ -1077,6 +1106,10 @@ Off for everybody
 Off for this session because of CHEAT: {0}. Start the game again to earn achievements.	
 Off hides the HUD, for screenshots and video.	
 Off is free aim. On is the PS2 lock-on. Auto locks on for pad and touch only.	
+Off on handhelds.	
+Off on this computer: it has too few processor cores.	
+Off on this computer: it has too little memory.	
+Off until the next start: it had a problem.	
 Off, allow tearing (VRR)	
 Off: nobody can use the trainer or the game's cheat codes, you included. Mods keep working.	
 Offline, {0} waiting to be sent.	
@@ -1087,6 +1120,7 @@ On + Boost
 On an upright phone, menus sit under the game picture.	
 On avoids tearing. Off has less input delay.	
 On foot	
+On foot the camera swings back behind CJ as he runs, a moment after you stop moving the mouse or touch.	
 On foot: L1 (the game's "fire when targeting" button; also part of the cheat codes).	
 On foot: R3. In a vehicle: L2 + R2 together. The middle mouse button does the same.	
 On foot: crouch (left stick click, L3).	
@@ -1282,6 +1316,7 @@ Profile
 Profile: {0}	
 Profiles	
 Profiles: {0}, backups: {1}	
+Progress since your last save is lost.	
 Prostitutes	
 Punch, shoot or fire the vehicle weapon. Left Ctrl works too.	
 Put a waypoint on the pause menu map here (the Teleport page's map marker row then goes there too).	
@@ -1314,6 +1349,7 @@ RENAME MOD
 RENAME PROFILE	
 REPLACED	
 Race each other	
+Race, fight and more	
 Rainy (SF)	
 Rainy (countryside)	
 Rainy weather	
@@ -1410,6 +1446,8 @@ Reset to CJ
 Resolution	
 Resolution of the 3D picture. Higher is sharper and costs more.	
 Restart now	
+Resting: it makes nothing faster here right now.	
+Resting: not needed right now.	
 Restore	
 Restore a snapshot	
 Restore every default	
@@ -1604,7 +1642,6 @@ Start (Menu)
 Start (Menu, Options, Plus)	
 Start / stop	
 Start / stop recording	
-Start a game	
 Start co-op now	
 Start co-op now (player 2 beside CJ)	
 Start or Settings must stay: they open the menus	
@@ -1640,7 +1677,7 @@ Stops every script and starts the mods' scripts again from their files.
 Stops game time (day and night stay as they are).	
 Stored in the mod's own file {0} ({1}).	
 Stream cap	
-Streamed models and textures in memory against the budget (Graphics > Draw distance > Model memory).	
+Streamed models and textures in memory against the budget (Graphics > Advanced > Model memory).	
 Stretch	
 Strong	
 Style	
@@ -1723,6 +1760,7 @@ The cheat codes of the PS2 game, one entry each.
 The clock: set the hour and minute, freeze it, or let it run.	
 The code is a new one now.	
 The code is copied. Send it to your friends.	
+The code, and a message to send.	
 The copy the game keeps in its own folder; shaders found means it can be used.	
 The corner for the clock.	
 The corner for the game's help and tutorial texts.	
@@ -1751,7 +1789,9 @@ The game's main memory (Game memory setting) in use, models and pools included.
 The game's own cheat codes, one Enter each (money, weapons, vehicles, weather ...).	
 The game's own keys	
 The graphics API the game draws with. D3D11 is the reference on Windows; Vulkan is the one on Linux. Takes effect at the next start: the window's device and everything made on it (the textures, shaders, the picture's targets, this menu) belong to one API.	
+The grass that grows on the ground. Simple is easier on a weak graphics chip.	
 The heap holds streaming up to {0} MB (+{1} MB) with {2} MB kept free.	
+The host chooses them.	
 The host chooses this.	
 The host did not come back.	
 The host ended the game.	
@@ -1887,6 +1927,7 @@ This profile is gone
 This version of the game isn't supported by RetroAchievements.	
 Thrown	
 Throws CJ out of the vehicle he is in.	
+Tilting the controller up looks down.	
 Time set: {0}:{1}	
 Time, weather, pedestrians, the free camera, the game's own cheats and the status readout.	
 To stop: end the game, or make a new code.	
@@ -1932,6 +1973,7 @@ Turn signal left
 Turn signal right	
 Turn signals	
 Turn signals, on PC car models from mods only.	
+Turn the controller to aim. Needs a pad with a gyro, or a phone.	
 Turns a vehicle that is on its roof or side back onto its wheels.	
 Turns the touch buttons off while applying, so they are not smoothed or stretched with the picture (play with a gamepad; the top row of hide / settings / trainer stays).	
 Turns this profile's mods on and every other mod off, in its load order: {0}. Data files apply at the next start.	
@@ -1962,7 +2004,6 @@ Unlocked, waiting to be sent
 Unstick (clear tasks)	
 Up	
 Up / Down: scroll   Tab (L1 / R1): filter   Enter (A): sign in or change   Esc (B): close	
-Up to eight people in one San Andreas, each with their own disc. From the moment you host or join, achievements are off until you close the game.	
 Up/Down  Enter  Back	
 Update page	
 Updated {0}.	
@@ -1988,6 +2029,7 @@ Vehicle {0} did not spawn
 Vehicle {0} does not exist	
 Vehicles	
 Vents	
+Very far	
 Vibrate on press	
 Video adapter	
 Video height. Applies to the next recording.	
@@ -2023,7 +2065,7 @@ Weather lock off
 Weather locked: {0}	
 Weather: {0}	
 What a second display shows. Auto: menus and the HUD, on a handheld's own second screen.	
-What happens when another window is in front.	
+What happens when another window is in front. A multiplayer game is only muted, never paused.	
 What it changes: {0}	
 What it does	
 What the debug overlay shows.	
@@ -2042,9 +2084,12 @@ Which controller
 Which controller plays player 1 and player 2.	
 Which graphics card draws the game. Applies at the next start.	
 While a menu is open, the game gets no input.	
+While aiming	
 Who can find this game?	
+Who can join, how many, and the rules.	
 Who is kicked by a vote can come back after five minutes.	
 Who may join	
+Who may join, and what is allowed.	
 Who plays which player: see Settings > Controllers.	
 Whole map open	
 Widescreen, HUD at the edges, 2x resolution and sharper textures.	
@@ -2096,6 +2141,7 @@ Your friend's device answers, but no game is open to others there.
 Your game is open, but its address is another one now. Send a new invite: Settings > Multiplayer	
 Your game is open. {0} of {1} players. No missions while you play together.	
 Your name	
+Your name, joining by address, and a test of the connection.	
 Your password is sent once, over HTTPS, and never stored.	
 Your position on the map (x, y, height). Save this position keeps it.	
 Your safehouses. Enter on one moves you to its door.	

@@ -117,13 +117,14 @@ class Python:
     def cancel(self, root, args):
         """Cancel (SIGTERM) once 40 MB of the big file are written."""
         p = subprocess.Popen(self.argv(root, args), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-                             env=self.env(root, {"SA_MODS_TEST_SLOW_MS": "5"}))
+                             env=self.env(root, {"SA_MODS_TEST_SLOW_MS": "5"}),
+                             **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {}))  # Windows: Ctrl+Break reaches a group
         seen = 0
         for line in p.stdout:
             if line.startswith("@sa ") and '"bytes_done"' in line:
                 seen = json.loads(line[4:])["bytes_done"]
                 if seen > 40 << 20:
-                    p.send_signal(signal.SIGTERM)
+                    p.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGTERM)
                     break
         p.communicate(timeout=60)
         return seen > 40 << 20 and p.returncode != 0

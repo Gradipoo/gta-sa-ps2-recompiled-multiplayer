@@ -21,6 +21,8 @@ import gamectl  # noqa: E402
 
 SCRIPT_SPACE, ACTIVE_SCRIPTS, ON_MISSION = 0x6B1FF0, 0x66B508, 1636
 MAIN_SCRIPT_END = 190000
+MAIN_SPACE = 200000  # the main script's room in the script space; the missions' shared block begins behind it
+PLACE, WAKE, NEVER = 0x14, 0xCC, 0x7FFFFFFF  # of a running script: where it is, the game time it goes on at
 STOP = re.compile(r"guest-branch:missing-target|guest fault|game thread stopped|no function for|Segmentation|unhandled", re.I)
 
 
@@ -39,19 +41,77 @@ def scripts(g):
     return out
 
 
+def free_place(g, size):
+    """`size` bytes of the script space behind the main script, which the game never reads into nor runs. 0: none (a mod's main.scm)"""
+    word = lambda at: struct.unpack("<I", guest_bytes(g, SCRIPT_SPACE + at, 4))[0]  # noqa: E731
+    end = (word(word(word(3) + 3) + 8) + 15) & ~15  # the header's second part: the main script's size
+    return SCRIPT_SPACE + end if 16 < end <= MAIN_SPACE - size else 0
+
+
 def start_mission(g, number):
-    """"start mission N, wait" written over a waiting main script for a moment; then its own code and place come back"""
-    v = next(v for v in scripts(g).values() if not v[3] and v[4] == 0 and 0 < v[2] - SCRIPT_SPACE < MAIN_SCRIPT_END)
+    """A waiting main script is sent through "start mission N, wait" for a moment, then goes on where it was. The two commands stand in
+    unused memory and the script sleeps while it is moved. They were once written over its own code at the place read from outside,
+    which 1 look in 400 finds in the middle of the script's turn: the next turn began 2 bytes before the new bytes and read them from
+    the middle ("05 30" of the wait = command 3005), a wild jump at 0x55667C that only the tool could cause.
+    False while another mission runs (give it 10 s to end): all missions share one block of memory, and a mission started over a
+    living one leaves the old thread in the new one's code, the same wild jump, and again none a player can cause. CJ killed by a
+    command inside a cutscene does NOT end the mission: it lives until the scene is over."""
+    end = time.time() + 10
+    while running := [n for n, v in scripts(g).items() if v[3]]:
+        if time.time() > end:
+            print("mission %d not started: mission %s still runs" % (number, running[0]), flush=True)
+            return False
+        time.sleep(0.25)
     code = struct.pack("<HBhHBh", 0x0417, 5, number, 0x0001, 5, 30000)
-    old, after = guest_bytes(g, v[2], len(code)), struct.pack("<I", v[2] + len(code))
-    g.send("poke 0x%x %s" % (v[2], code.hex()))
-    end = time.time() + 20
-    while time.time() < end and guest_bytes(g, v[0] + 0x14, 4) != after:
+    place = free_place(g, len(code))
+    if not place:
+        print("mission %d not started: no free room behind the main script" % number, flush=True)
+        return False
+
+    def put(at, *words):
+        g.send("poke 0x%x %s" % (at, struct.pack("<%dI" % len(words), *words).hex()))
+
+    for script, _, at, mission, depth in scripts(g).values():
+        if mission or depth or not 0 < at - SCRIPT_SPACE < MAIN_SCRIPT_END:
+            continue
+        wake = struct.unpack("<I", guest_bytes(g, script + WAKE, 4))[0]
+        put(script + WAKE, NEVER)  # from here on it stands still
+        now = guest_bytes(g, script, 0xE0)
+        at, depth = struct.unpack_from("<I", now, PLACE)[0], struct.unpack_from("<H", now, 0x38)[0]
+        if not depth and 0 < at - SCRIPT_SPACE < MAIN_SCRIPT_END:
+            break
+        put(script + WAKE, wake)  # it went into a subroutine meanwhile: another one
+    else:
+        return False
+    g.send("poke 0x%x %s" % (place, code.hex()))
+    put(script + PLACE, place)
+    put(script + WAKE, 0)
+    after, end = struct.pack("<I", place + len(code)), time.time() + 20
+    while time.time() < end and guest_bytes(g, script + PLACE, 4) != after:
         time.sleep(0.05)
-    started = guest_bytes(g, v[0] + 0x14, 4) == after
-    g.send("poke 0x%x %s" % (v[2], old.hex()))
-    g.send("poke 0x%x %s" % (v[0] + 0x14, struct.pack("<I", v[2]).hex()))
+    put(script + WAKE, NEVER)
+    started = guest_bytes(g, script + PLACE, 4) == after
+    put(script + PLACE, at)
+    put(script + WAKE, wake)
     return started
+
+
+def end_mission(g, secs=90):
+    """Ends the mission that runs as a player would: its scenes skipped, then CJ dies (god mode goes off and stays off). True when no
+    mission runs and he is back on his feet."""
+    end, dead = time.time() + secs, False
+    g.send("trainer god 0")
+    while any(v[3] for v in scripts(g).values()):
+        if time.time() > end:
+            return False
+        g.send("press Shift 150")
+        time.sleep(3.0)
+        if not dead and time.time() > end - secs + 25:
+            g.send("native 0223 1 0")
+            dead = True
+    if dead:
+        time.sleep(15.0)  # WASTED, the hospital
+    return True
 
 
 def one(a, number, port):

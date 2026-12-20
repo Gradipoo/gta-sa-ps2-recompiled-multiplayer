@@ -61,6 +61,7 @@ int main(int, char **)
     setenv("SA_APP_DIR", sa_ios::documentsDir().c_str(), 1);
     sa_ios::loadEnvFile();
     setenv("SA_MODS_DIR", sa_ios::modsDir().c_str(), 0);
+    sa_ios::installAchievementsHttps();
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     SDL_SetHint(SDL_HINT_IOS_HIDE_HOME_INDICATOR, "2");
     if (!SDL_Init(SDL_INIT_VIDEO))

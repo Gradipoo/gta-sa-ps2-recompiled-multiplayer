@@ -6,6 +6,7 @@
 {"name": "Full screen", "what": "Switches between a window and the whole screen.", "where": "Alt+Enter, or F2 > Display > Window", "on": "Windows, Mac, Linux", "since": "0.1.0", "doc": "CONTROLS.md"},
 {"name": "HUD position", "what": "Keeps the radar and the bars in a 4:3 area, moves them to the screen edges, or stretches them.", "where": "F2 > Display > Window > HUD position", "since": "0.1.0", "doc": "SETTINGS.md#aspect-ratio-and-the-hud"},
 {"name": "Hide the HUD", "what": "Switches the whole HUD off, for pictures and videos.", "where": "F2 > Display > Window", "since": "0.1.0"},
+{"name": "Mute or pause behind another window", "what": "Switch to another window and the game goes on, goes on without sound, or stops until you are back. A multiplayer game is never stopped.", "where": "F2 > Display > Window > When unfocused", "on": "Windows, Mac, Linux", "since": "0.1.3"},
 {"name": "Move single HUD parts", "what": "Puts the minimap, weapon, bars, clock, money and wanted stars each in the corner you like.", "where": "F2 > Display > HUD", "since": "0.1.0"},
 {"name": "Move tutorial texts and the stats box", "what": "The same choice of corner for the help texts and the box with Respect, Stamina and the rest.", "where": "F2 > Display > HUD", "since": "0.1.2"},
 {"name": "Higher resolution", "what": "Draws the game at a multiple of the console's resolution, or exactly as large as the window. A new install on a computer picks what fits your screen.", "where": "F2 > Graphics > Quality > Render scale", "since": "0.1.0", "doc": "SETTINGS.md#first-install-defaults"},
@@ -15,8 +16,8 @@
 {"name": "Motion blur and heat haze", "what": "Blur off, as on the PS2, or strong, and the shimmer of hot air on or off.", "where": "F2 > Graphics > Effects", "since": "0.1.0", "doc": "SETTINGS.md#motion-blur-graphics--effects"},
 {"name": "Glow and film grain", "what": "A soft shine around bright places, and fine noise over the picture.", "where": "F2 > Graphics > Effects", "since": "0.1.2", "doc": "SETTINGS.md#glow-graphics--effects"},
 {"name": "CRT filter", "what": "Makes the picture look like an old TV: scan lines, a flat or a curved tube, with adjustable strength.", "where": "F2 > Graphics > Filters", "since": "0.1.2", "doc": "SETTINGS.md#crt-filter-graphics--filters"},
-{"name": "Draw distance", "what": "How far you see details, the city and the plants, from 50 to 300 %.", "where": "F2 > Graphics > Draw distance", "since": "0.1.0", "doc": "SETTINGS.md#draw-distance-graphics--draw-distance"},
-{"name": "Model memory", "what": "More memory for buildings, trees and cars, so fewer of them pop in late.", "where": "F2 > Graphics > Draw distance", "since": "0.1.0", "doc": "SETTINGS.md#draw-distance-graphics--draw-distance"},
+{"name": "Draw distance", "what": "One choice for how far you see the city, its details and the plants: Original, Normal, Far or Very far.", "where": "F2 > Graphics > Draw distance", "since": "0.1.0", "doc": "SETTINGS.md#draw-distance-graphics--draw-distance"},
+{"name": "Model memory", "what": "More memory for buildings, trees and cars, so fewer of them pop in late.", "where": "F2 > Graphics > Advanced", "since": "0.1.0", "doc": "SETTINGS.md#draw-distance-graphics--draw-distance"},
 {"name": "Distant lights", "what": "Street lamps of the far city at night, with their number and range. Off at first since 0.1.2.", "where": "F2 > Graphics > Lights", "since": "0.1.0", "doc": "SETTINGS.md#distant-lights-graphics--lights"},
 {"name": "Performance buttons", "what": "Battery, balanced or high: one press sets the settings that cost the most.", "where": "F2 > Graphics > Performance", "since": "0.1.0"},
 {"name": "Mac colour", "what": "Vivid shows the console's colours as they are, sRGB matches a standard monitor.", "where": "F2 > Graphics > Quality > Mac colour", "on": "Mac", "since": "0.1.0", "doc": "SETTINGS.md#mac-colour-graphics--quality"},
@@ -58,6 +59,7 @@
 {"name": "Keys in the school lessons", "what": "Driving, bike, boat and flight school name your keys instead of controller buttons. The arrow keys do wheelies and stoppies.", "where": "works at once", "since": "0.1.2", "doc": "CONTROLS.md#modern-pc-layout-default"},
 {"name": "RC planes fly like planes", "what": "Toy planes and helicopters use the flying keys, and the game tells you how to climb.", "where": "works at once", "since": "0.1.2", "doc": "CONTROLS.md#modern-pc-layout-default"},
 {"name": "Controllers", "what": "Xbox, PlayStation, Nintendo and many others. Plug one in or connect it and play.", "where": "works at once", "since": "0.1.0", "doc": "CONTROLS.md#gamepad-aim-in-a-vehicle-button-remap-menu-chord"},
+{"name": "Gas and brake on the triggers", "what": "The Modern gamepad layout drives cars and motorbikes with the triggers, like newer GTA games.", "where": "F2 > Controls > Gamepad", "since": "0.1.3", "doc": "CONTROLS.md#gamepad-aim-in-a-vehicle-button-remap-menu-chord"},
 {"name": "Remap the controller", "what": "Every button can do the job of another one.", "where": "F2 > Controls > Pad buttons, F2 > Controls > Pad shoulders and D-pad", "since": "0.1.0", "doc": "CONTROLS.md#gamepad-aim-in-a-vehicle-button-remap-menu-chord"},
 {"name": "Button names that fit", "what": "The game's texts show PlayStation, Xbox or Nintendo buttons, touch buttons or keys, whichever you use.", "where": "F2 > Controls > Gamepad", "since": "0.1.0", "doc": "CONTROLS.md#button-prompts"},
 {"name": "Menus with a controller", "what": "Select + Start opens the F5 menu, and every menu works without a keyboard. Both buttons can be changed.", "where": "F2 > Controls > Gamepad", "since": "0.1.0", "doc": "CONTROLS.md#opening-the-menus-with-a-pad"},
@@ -77,6 +79,7 @@
 {"id": "game", "title": "The city and the rules", "entries": [
 {"name": "Traffic and people", "what": "Fewer or more cars and people, from 25 to 300 %, and how far away they appear.", "where": "F2 > Gameplay > Population", "since": "0.1.0", "doc": "SETTINGS.md#traffic-and-pedestrians-gameplay--population"},
 {"name": "Realistic spawning", "what": "Cars and people appear and vanish only out of sight.", "where": "F2 > Gameplay > Population > Realistic spawning", "since": "0.1.0", "doc": "SETTINGS.md#traffic-and-pedestrians-gameplay--population"},
+{"name": "Fair enemy aim on foot", "what": "After you get out of a car, enemies no longer hit you far more often. Off is the PS2.", "where": "F2 > Gameplay > Aiming > Fair enemy aim on foot", "since": "0.1.3", "doc": "SETTINGS.md"},
 {"name": "Higher limits", "what": "Room for more people, cars and objects at once. A save needs the same setting it was made with.", "where": "F2 > System > Memory and limits > Pool limits", "since": "0.1.0", "doc": "SETTINGS.md#limits-system--memory-and-limits"},
 {"name": "Game memory", "what": "32 MB as on the PS2, up to 256 MB, which is the default since 0.1.2.", "where": "F2 > System > Memory and limits > Game memory", "since": "0.1.0", "doc": "SETTINGS.md#limits-system--memory-and-limits"},
 {"name": "Skip the intro videos", "what": "Goes straight to the game's menu. The launcher switches it on at first.", "where": "F2 > System > Start-up, or launcher > Settings", "since": "0.1.0"},
@@ -87,6 +90,7 @@
 ]},
 {"id": "multiplayer", "title": "Multiplayer", "entries": [
 {"name": "Play with up to eight people", "what": "Everybody plays on their own device, and computers and phones can play together.", "where": "launcher > Multiplayer, or F2 > Multiplayer", "since": "0.1.2", "new": true, "doc": "MULTIPLAYER.md#play"},
+{"name": "A button for multiplayer", "what": "While you play with others, one tap opens the page: who is here, invite, race or fight.", "where": "the two people in the top row", "on": "Android, iPhone, iPad, touch screens of computers", "since": "0.1.3", "new": true, "doc": "MULTIPLAYER.md#on-a-phone-or-with-a-controller"},
 {"name": "Games in your network", "what": "Games on the same Wi-Fi show up by themselves.", "where": "launcher > Multiplayer > Join a game", "since": "0.1.2", "new": true, "doc": "MULTIPLAYER.md#play"},
 {"name": "Join with a code", "what": "Twelve letters are enough to join a friend in another home. A code runs out after an hour.", "where": "launcher > Multiplayer > Join a game", "since": "0.1.2", "new": true, "doc": "MULTIPLAYER.md#join-with-the-code-alone"},
 {"name": "Invites and addresses", "what": "One message with everything in it: the host sends it, the friend pastes it. Also by address, for a VPN such as Tailscale, a hotspot or an open port.", "where": "F2 > Multiplayer", "since": "0.1.2", "new": true, "doc": "MULTIPLAYER.md#over-the-internet-and-a-game-that-stays-open"},
@@ -97,9 +101,9 @@
 {"name": "Names and dots", "what": "Every player has a name over the head and a coloured dot on the radar and the map. The others also see the skin you picked.", "where": "works at once", "since": "0.1.2", "new": true, "doc": "MULTIPLAYER.md#what-you-share"},
 {"name": "Rules of the host", "what": "The host decides about cheats, about players hurting each other, and about the open map.", "where": "F2 > Multiplayer", "since": "0.1.2", "new": true, "doc": "MULTIPLAYER.md#who-may-join"},
 {"name": "Who may join", "what": "Ask before somebody joins, lock the game, kick, block, vote to kick, or make a new code.", "where": "F2 > Multiplayer", "since": "0.1.2", "new": true, "doc": "MULTIPLAYER.md#who-may-join"},
-{"name": "Races", "what": "Ten tracks, a race to your map marker, or a track you make. One of 25 cars and bikes for everybody, the streets are empty, and who is done watches.", "where": "R, Select + up, or F2 > Multiplayer > Race each other", "since": "0.1.2", "new": true, "doc": "MULTIPLAYER.md#races"},
-{"name": "Deathmatch", "what": "A fight with a score, up to a number of kills or minutes, with a set of weapons and a place.", "where": "F2 > Multiplayer > Fight each other", "since": "0.1.2", "new": true, "doc": "MULTIPLAYER.md#fights"},
-{"name": "Capture the flag", "what": "Two teams, two bases, a flag each. Bring the other flag home while yours is there. Ready places in three cities, or where you stand.", "where": "F2 > Multiplayer > Capture the flag", "since": "0.1.2", "new": true, "doc": "MULTIPLAYER_MODES.md"},
+{"name": "Races", "what": "Ten tracks, a race to your map marker, or a track you make. One of 25 cars and bikes for everybody, the streets are empty, and who is done watches.", "where": "R, Select + up, or F2 > Multiplayer > Race, fight and more", "since": "0.1.2", "new": true, "doc": "MULTIPLAYER.md#races"},
+{"name": "Deathmatch", "what": "A fight with a score, up to a number of kills or minutes, with a set of weapons and a place.", "where": "F2 > Multiplayer > Race, fight and more", "since": "0.1.2", "new": true, "doc": "MULTIPLAYER.md#fights"},
+{"name": "Capture the flag", "what": "Two teams, two bases, a flag each. Bring the other flag home while yours is there. Ready places in three cities, or where you stand.", "where": "F2 > Multiplayer > Race, fight and more", "since": "0.1.2", "new": true, "doc": "MULTIPLAYER_MODES.md"},
 {"name": "Multiplayer modes by players", "what": "A small Lua folder is a new multiplayer game. Good ones come with the next version, with their author's name.", "where": "a folder in mods, then F2 > Multiplayer", "since": "0.1.2", "new": true, "doc": "MULTIPLAYER_MODES.md"},
 {"name": "Comes back by itself", "what": "If the host drops out, your game looks for them for five minutes.", "where": "works at once", "since": "0.1.2", "new": true, "doc": "MULTIPLAYER.md#when-the-hosts-game-closes-or-crashes"},
 {"name": "Start without mods", "what": "Leaves your mods out of one start, for when something looks odd together.", "where": "launcher > Multiplayer > More options", "since": "0.1.2", "new": true, "doc": "MULTIPLAYER.md#play"},
@@ -158,7 +162,7 @@
 ]},
 {"id": "lua", "title": "Making mods with Lua", "entries": [
 {"name": "Lua scripts", "what": "Write mods in Lua 5.4. A script is read again when you save it, and it cannot reach files outside its folder.", "where": "scripts in a mod's folder", "since": "0.1.0", "doc": "MODS.md#scripts"},
-{"name": "Control the game", "what": "Player, vehicles, people, objects, weather, clock and camera, with events such as entering a car.", "where": "player, vehicle, ped, world, clock, weather, camera", "since": "0.1.0", "doc": "MODS.md#api-version-gameapi--08"},
+{"name": "Control the game", "what": "Player, vehicles, people, objects, weather, clock and camera, with events such as entering a car.", "where": "player, vehicle, ped, world, clock, weather, camera", "since": "0.1.0", "doc": "MODS.md#api-version-gameapi--09"},
 {"name": "Draw on the screen", "what": "Texts, boxes, messages and list menus, for keyboard and controller.", "where": "hud, ui.menu", "since": "0.1.0", "doc": "MODS.md#drawing"},
 {"name": "Buttons for fingers", "what": "Scripts can show touch buttons and ask whether you use keys, a controller or touch.", "where": "hud.button, pad.device", "since": "0.1.2", "doc": "MODS.md#drawing"},
 {"name": "Scripts for multiplayer", "what": "See the other players, send messages between games, make ghosts and fights.", "where": "multiplayer", "since": "0.1.2", "doc": "MODS.md#multiplayer-06"},
@@ -172,7 +176,7 @@
 {"name": "Mono or swapped sides", "what": "Mixes both sides into one, or exchanges left and right.", "where": "F2 > Audio > Volume > Speaker layout", "since": "0.1.0"}
 ]},
 {"id": "languages", "title": "Languages", "entries": [
-{"name": "The game in other languages", "what": "English is on the supported disc. French, German, Italian and Spanish work with the text file of your own European disc.", "where": "launcher > Language > Add a language, or F2 > Language", "since": "0.1.0", "doc": "SETTINGS.md#game-language-language"},
+{"name": "The game in other languages", "what": "English is on the supported disc. French, German, Italian and Spanish work with the text file of your own European disc or PC copy.", "where": "launcher > Language > Add a language, or F2 > Language", "since": "0.1.0", "doc": "SETTINGS.md#game-language-language"},
 {"name": "Menus in six languages", "what": "F2 and F5 in English, German, Spanish, French, Portuguese and Turkish.", "where": "F2 > Interface > Menus > Menu language", "since": "0.1.2", "doc": "SETTINGS.md#menu-language-interface--menus"},
 {"name": "Launcher in ten languages", "what": "The same six, and Indonesian, Italian, Polish and Russian as a beta.", "where": "launcher > Language", "since": "0.1.2", "doc": "LAUNCHER.md#languages"}
 ]},

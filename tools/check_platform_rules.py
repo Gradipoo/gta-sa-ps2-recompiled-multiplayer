@@ -17,7 +17,7 @@ Plain text checks of the source tree (no build, no network), meant to be stable:
      launcher/model/offline_data.h (tools/gen_offline_setup.py --check).
   7. duplicates (tools/check_duplicates.py): no new clone, no new copy of an existing helper (same name / same body),
      no new env-flag parser, no new hard-coded game address in src/game / src/debug (baseline:
-     tools/duplicates_baseline.json, it only shrinks). SA_DUPCHECK=0 skips this rule (e.g. for a quick look).
+     tools/duplicates_baseline.json, it only shrinks). --no-duplicates (or SA_DUPCHECK=0) skips this rule (e.g. for a quick look).
 Grandfathered files are listed in ALLOW with the reason; the list should only shrink.
 """
 import argparse
@@ -79,7 +79,7 @@ def strip_comments(text):
     return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("//"))
 
 
-def check():
+def check(duplicates=True):
     problems = []
 
     def add(rule, path, message):
@@ -142,7 +142,7 @@ def check():
     except Exception as e:  # a broken checker must not hide the other rules
         add("overlay-exit", "tools/overlay_exits_check.py", "not run: %s" % e)
     # 6. [dup] duplicates and game addresses (tools/check_duplicates.py)
-    if os.environ.get("SA_DUPCHECK", "1") != "0":
+    if duplicates and os.environ.get("SA_DUPCHECK", "1") != "0":
         try:
             import check_duplicates as cdup
             for p in cdup.check(ROOT)[0]:
@@ -169,8 +169,9 @@ def check():
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--no-duplicates", action="store_true", help="leave rule 7 out")
     a = ap.parse_args()
-    problems = check()
+    problems = check(not a.no_duplicates)
     if a.json:
         print(json.dumps({"ok": not problems, "problems": problems, "allowed": ALLOW}))
     else:

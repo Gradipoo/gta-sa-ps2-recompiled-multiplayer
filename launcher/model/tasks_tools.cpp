@@ -90,10 +90,12 @@ namespace launcher
 
     bool App::findPython(std::string &error)
     {
-        // the computer's Python 3, tried in turn (Windows: a py.exe can exist with no Python behind it, and the
-        // Microsoft Store's python.exe stub only opens the Store)
+        // the computer's Python 3, tried in turn (Windows: the one the download carries first, tools/package_bundle.py; a
+        // py.exe can exist with no Python behind it, and the Microsoft Store's python.exe stub only opens the Store)
         std::vector<std::vector<std::string>> candidates;
 #ifdef _WIN32
+        if (const fs::path own = root / "python" / "python.exe"; !root.empty() && fs::is_regular_file(own))
+            candidates.push_back({pathText(own)});
         if (std::string exe = findOnPath("python.exe"); !exe.empty() && exe.find("WindowsApps") == std::string::npos)
             candidates.push_back({exe});
         if (std::string py = findOnPath("py.exe"); !py.empty())
@@ -136,7 +138,7 @@ namespace launcher
         }
         if (python.empty())
         {
-            error = os::kWindows ? tr("Python 3 wasn't found. Install Python from python.org and tick \"Add python.exe to PATH\".")
+            error = os::kWindows ? tr("Python is missing. Unpack the whole download again, or run start-windows.bat: it can install Python for you.")
                     : os::kMac   ? tr("Python 3 wasn't found. Install Apple's Command Line Tools (xcode-select --install).")
                                  : tr("Python 3 wasn't found. Install your distribution's python3 package (Python 3.8 or newer).");
             return false;
@@ -222,6 +224,8 @@ namespace launcher
         options.cwd = root;
         options.env = {{"SA_PROGRESS", "json"}, {"PYTHONUTF8", "1"}, {"PYTHONIOENCODING", "utf-8"}, {"PYTHONUNBUFFERED", "1"}};
         for (const auto &kv : homeEnv())
+            options.env.push_back(kv);
+        for (const auto &kv : m_toolEnv) // a password for tools/mods.py: only its environment; the task log lists the NAMES only (envKeys)
             options.env.push_back(kv);
         // the Android build's Vulkan shaders: the glslang tools/shader_tools.py built for this project, when there is one
         if (kind.rfind("android", 0) == 0 && !std::getenv("SA_GLSLANG"))

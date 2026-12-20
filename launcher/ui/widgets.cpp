@@ -827,6 +827,14 @@ namespace ui
         s.revealBottom = bottom - s.view.y;
     }
 
+    void scrollBy(Id wid, float distance)
+    {
+        ScrollState &s = g_scrolls[wid];
+        s.target = s.pos = std::clamp(s.pos + distance, 0.0f, std::max(0.0f, s.content - s.view.h));
+        s.stick = false;
+    }
+    Rect scrollView(Id wid) { return g_scrolls[wid].view; }
+
     bool scrolledToEnd(Id wid)
     {
         auto it = g_scrolls.find(wid);

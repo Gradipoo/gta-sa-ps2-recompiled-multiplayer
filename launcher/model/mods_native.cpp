@@ -504,38 +504,70 @@ namespace launcher::modsnative
                         std::to_string(names.size()) + " mods are " + (on ? "on" : "off") + ": applies at the next start");
         }
 
-        // load order: step -1 earlier (lower priority, applied first), +1 later (wins); distinct priorities are written
-        std::string move(const fs::path &root, const std::string &name, int step)
+        // the mods in load order; one whose priority is 0 or less is switched off by it: not listed, unless it is `keep`
+        std::vector<std::string> loadEntries(const fs::path &root, const State &st, const std::string &keep = {})
         {
-            findMod(root, name);
-            State st = mi::readManagerIni(root / kState);
             const auto saved = lowerMap(st.priority);
-            struct Entry
-            {
-                int priority;
-                std::string lowerName, name;
-            };
-            std::vector<Entry> entries;
+            std::vector<std::tuple<int, std::string, std::string>> entries; // priority, lower-case name, name
             for (const fs::path &p : modFolders(root))
             {
                 const std::string n = sa_util::u8(p.filename());
                 const auto it = saved.find(lower(n));
-                entries.push_back({toInt(it != saved.end() ? it->second : get(modIni(p), "priority", "50"), 50), lower(n), n});
+                const int priority = toInt(it != saved.end() ? it->second : get(modIni(p), "priority", "50"), 50);
+                if (priority > 0 || n == keep)
+                    entries.emplace_back(priority, lower(n), n);
             }
-            std::sort(entries.begin(), entries.end(), [](const Entry &a, const Entry &b) {
-                return std::tie(a.priority, a.lowerName, a.name) < std::tie(b.priority, b.lowerName, b.name);
-            });
-            size_t at = 0;
-            while (at < entries.size() && entries[at].name != name)
-                ++at;
-            const long to = long(at) + step;
-            if (at < entries.size() && to >= 0 && to < long(entries.size()))
-                std::swap(entries[at], entries[size_t(to)]);
-            st.priority.clear();
-            for (size_t i = 0; i < entries.size(); ++i)
-                st.priority.emplace_back(entries[i].name, std::to_string(std::min<size_t>(100, 10 + i * 2)));
+            std::sort(entries.begin(), entries.end());
+            std::vector<std::string> names;
+            for (const auto &e : entries)
+                names.push_back(std::get<2>(e));
+            return names;
+        }
+        // distinct priorities in this order: steps of two from 10 while they fit under 100, else one by one (no two the same)
+        void writePriorities(const fs::path &root, State &st, const std::vector<std::string> &names)
+        {
+            std::set<std::string> listed;
+            for (const std::string &n : names)
+                listed.insert(lower(n));
+            std::error_code ec;
+            st.priority.erase(std::remove_if(st.priority.begin(), st.priority.end(),
+                                             [&](const auto &kv) { return listed.count(lower(kv.first)) || !fs::is_directory(root / pathOf(kv.first), ec); }),
+                              st.priority.end());
+            for (size_t i = 0; i < names.size(); ++i)
+                st.priority.emplace_back(names[i], std::to_string(names.size() <= 46 ? 10 + i * 2 : 1 + i));
             writeState(root, st);
+        }
+
+        // load order: step -1 earlier (lower priority, applied first), +1 later (wins)
+        std::string move(const fs::path &root, const std::string &name, int step)
+        {
+            findMod(root, name);
+            State st = mi::readManagerIni(root / kState);
+            std::vector<std::string> names = loadEntries(root, st, name);
+            const long at = std::find(names.begin(), names.end(), name) - names.begin(), to = at + step;
+            if (at < long(names.size()) && to >= 0 && to < long(names.size()))
+                std::swap(names[size_t(at)], names[size_t(to)]);
+            writePriorities(root, st, names);
             return done(step > 0 ? "later" : "earlier", name, name + " now loads " + (step > 0 ? "later (wins more files)" : "earlier"));
+        }
+
+        // load order in one write: the named mods take the places they hold now in the order given; every other mod keeps its place
+        std::string order(const fs::path &root, const std::vector<std::string> &given)
+        {
+            for (const std::string &n : given)
+                findMod(root, n);
+            State st = mi::readManagerIni(root / kState);
+            std::vector<std::string> names = loadEntries(root, st), wanted;
+            for (const std::string &n : given)
+                if (std::find(names.begin(), names.end(), n) != names.end() && std::find(wanted.begin(), wanted.end(), n) == wanted.end())
+                    wanted.push_back(n);
+            const std::set<std::string> moved(wanted.begin(), wanted.end());
+            size_t next = 0;
+            for (std::string &n : names)
+                if (moved.count(n))
+                    n = wanted[next++];
+            writePriorities(root, st, names);
+            return done("order", given.front(), "The load order is changed: applies at the next start");
         }
 
         // moved beside the mods folder (<data>/mods-removed), nothing is deleted
@@ -641,6 +673,8 @@ namespace launcher::modsnative
                 return "no_space";
             if (message.rfind("unsafe path", 0) == 0 || message.find(" holds a link (") != std::string::npos)
                 return "mod_unsafe";
+            if (message.find("password") != std::string::npos) // the plain refusal, in its own words; a computer's launcher asks for it
+                return "mod_password";
             if (message.rfind("damaged ", 0) == 0 || message.rfind("not a zip file", 0) == 0 || message.rfind("the archive is damaged", 0) == 0)
                 return "mod_bad_archive";
             return "mod_failed";
@@ -880,6 +914,8 @@ namespace launcher::modsnative
                 out.json = scriptAccess(modsRoot, name, cmd == "allow");
             else if (cmd == "earlier" || cmd == "later")
                 out.json = move(modsRoot, name, cmd == "later" ? 1 : -1);
+            else if (cmd == "order" && args.size() > 1)
+                out.json = order(modsRoot, {args.begin() + 1, args.end()});
             else if (cmd == "remove")
                 out.json = removeMod(modsRoot, name);
             else if (cmd == "remove-inbox")

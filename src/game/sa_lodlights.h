@@ -40,4 +40,9 @@ namespace gtasa::lodlights
         int dropped = 0;
     };
     CoronaStats coronaStats();
+
+    // Faster frames (sa_pardraw.cpp), game thread, the drawing thread at rest. handLightsOver: the lists of the tick go to the drawing that starts
+    // now, before its copy of the RAM is made. takeLightsBack: what the drawing changed in the wide coronas comes home, after it has ended
+    void handLightsOver();
+    void takeLightsBack();
 }

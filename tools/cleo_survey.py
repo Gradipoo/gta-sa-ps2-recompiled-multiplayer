@@ -27,7 +27,9 @@ sys.path.insert(0, HERE)
 from scm_convert import TYPE_LEN  # noqa: E402  operand type byte -> bytes that follow (one table, tools/scm_convert.py)
 GLOBAL_TYPES = {2, 7, 0x0A, 0x0C, 0x10, 0x12}
 LOCAL_TYPES = {3, 8, 0x0B, 0x0D, 0x11, 0x13}
-OUT_KINDS = set("IFNCVJSw")
+OUT_KINDS = set("IFNCVJSwg")  # g: a global variable whose address the game keeps (it needs the same permission as a write)
+CLEO_CPP = os.path.join(HERE, "..", "src", "game", "sa_cleo.cpp")
+MEMSHIM_CPP = os.path.join(HERE, "..", "src", "game", "sa_cleo_memshim.cpp")
 
 
 def load_table(path=TABLE):
@@ -41,6 +43,55 @@ def load_table(path=TABLE):
     return ops
 
 
+def load_shim(cleo_cpp=CLEO_CPP, memshim_cpp=MEMSHIM_CPP):
+    """What the PC memory layer does, read from its source: (the `Deny` commands it runs after all, the PC globals of its table
+    [(address, bytes, may be written, lowest, highest value)])."""
+    src = open(cleo_cpp, encoding="utf-8").read()
+    body = re.search(r"bool shimOp\(uint16_t id\)\s*\{(.*?)return true;", src, re.S)
+    ops = {int(x, 16) for x in re.findall(r"case 0x([0-9A-Fa-f]{4}):", body.group(1))} if body else set()
+    src = open(memshim_cpp, encoding="utf-8").read()
+    table = re.search(r"const Field kGlobals\[\] = \{\n(.*?)\n        \};", src, re.S)
+    rows = []
+    rx = re.compile(r'^\s*\{0x([0-9A-Fa-f]+)u, (\d+), ([^"]*), "[^"]*"(?:, (-?[\d.]+), (-?[\d.]+))?\},')
+    for line in table.group(1).split("\n") if table else []:
+        m = rx.match(line)
+        if m:
+            rows.append((int(m.group(1), 16), int(m.group(2)), "kWrite" in m.group(3), float(m.group(4) or 0), float(m.group(5) or 0),
+                         "kIgnore" in m.group(3)))
+    if not ops or not rows:
+        raise SystemExit("cleo_survey: the PC memory layer's table was not found in %s / %s" % (cleo_cpp, memshim_cpp))
+    return ops, rows
+
+
+SHIM_OPS, SHIM_GLOBALS = load_shim()
+PC_CODE = (0x401000, 0x858000)  # src/game/sa_addr.h addr::pc::kCodeStart / kCodeEnd
+IMMEDIATE = {1, 4, 5}
+# START_CUTSCENE, GET_CUTSCENE_TIME, HAS_CUTSCENE_FINISHED: readable in the ELF, but not in a running game (the start-up analysis
+# does not finish there; seen in `cleo log`, 2026-12-19), so the game stops a script at them
+NOT_IN_GAME = {0x02E7, 0x02E8, 0x02E9}
+
+
+def memory_fault(op, args):
+    """why the memory layer refuses this 0A8C / 0A8D: None = it runs, "" = only known when the script runs (an address in a variable)"""
+    addr, size = args[0], args[1]
+    if addr[1] not in IMMEDIATE or size[1] not in IMMEDIATE:
+        return ""
+    at, n = addr[2] & 0xFFFFFFFF, size[2]
+    row = next((g for g in SHIM_GLOBALS if at >= g[0] and at + n <= g[0] + g[1]), None)
+    if row is None and op == 0x0A8C and PC_CODE[0] <= at and at + n <= PC_CODE[1]:
+        return None  # a patch of the PC program's code: left out, the script goes on (sa_cleo_memshim.cpp write())
+    if row is None:
+        return "PC address 0x%X is not in the memory layer's table" % at
+    if op == 0x0A8C and row[5]:
+        return None  # a write the layer accepts and leaves out
+    if op == 0x0A8C:
+        if not row[2] or at != row[0] or n != row[1]:
+            return "PC address 0x%X is read-only here" % at
+        if args[2][1] in IMMEDIATE and not row[3] <= args[2][2] <= row[4]:
+            return "value %d for PC address 0x%X is outside %g..%g" % (args[2][2], at, row[3], row[4])
+    return None
+
+
 class Bad(Exception):
     pass
 
@@ -49,7 +100,13 @@ def operand(data, p, kind):
     """-> (new p, type byte, value or None). kind 's' accepts text forms and the untyped 8-byte label."""
     if p >= len(data):
         raise Bad("past end")
+    if kind == "r":  # 128 raw bytes, no type byte
+        if p + 128 > len(data):
+            raise Bad("past end")
+        return p + 128, 0x0E, None
     t = data[p]
+    if kind == "g" and t not in (2, 7):
+        raise Bad("a global number variable is expected")
     if t == 0x0E:
         if p + 1 >= len(data):
             raise Bad("past end")
@@ -156,7 +213,7 @@ def target(off):
 def survey(path, ops):
     data = open(path, "rb").read()
     rep = {"listing": [], "file": path, "bytes": len(data), "ops": Counter(), "unknown": {}, "deny": Counter(), "global_writes": Counter(),
-           "global_reads": Counter(), "high_locals": 0, "desync": [], "instructions": 0}
+           "global_reads": Counter(), "high_locals": 0, "desync": [], "instructions": 0, "memory": Counter(), "memory_vars": 0}
     seen = set()
     work = [0]
     while work:
@@ -183,8 +240,14 @@ def survey(path, ops):
                     break
                 rep["ops"][op] += 1
                 rep["listing"].append((p, op, ops[op]["name"], args))
-                if ops[op]["cls"] == "Deny":
+                if ops[op]["cls"] == "Deny" and op not in SHIM_OPS:
                     rep["deny"][op] += 1
+                if op in (0x0A8C, 0x0A8D):
+                    fault = memory_fault(op, args)
+                    if fault:
+                        rep["memory"][fault] += 1
+                    elif fault == "":
+                        rep["memory_vars"] += 1
                 for k, t, v in args:
                     if t in GLOBAL_TYPES:
                         (rep["global_writes"] if k in OUT_KINDS else rep["global_reads"])[v] += 1
@@ -216,13 +279,18 @@ def verdict(rep, ops):
         return "STOPS (cannot decode: %s)" % rep["desync"][0]
     if rep["deny"]:
         return "STOPS (refused: %s)" % ", ".join("%04X %s" % (o, ops[o]["name"]) for o in sorted(rep["deny"]))
+    if rep["memory"]:
+        return "STOPS (PC memory: %s)" % "; ".join(sorted(rep["memory"]))
     if rep["unknown"]:
         return "STOPS (not in table: %s)" % ", ".join("%04X" % o for o in sorted(rep["unknown"]))
-    if rep["global_writes"]:
-        return "STOPS unless globals are allowed (writes global vars %s)" % sorted(rep["global_writes"])
     if rep["high_locals"]:
         return "STOPS (local variables above 33)"
-    return "RUNS (every command is supported)"
+    notes = ["every command is supported"]
+    if rep["global_writes"]:  # allowed unless the player revoked it for the mod (docs/CLEO.md "Safety")
+        notes.append("writes global vars %s, which the player can forbid per mod" % sorted(rep["global_writes"], key=lambda v: (v is None, v or 0)))
+    if rep["memory_vars"]:
+        notes.append("%d PC memory accesses whose address is only known when it runs" % rep["memory_vars"])
+    return "RUNS (%s)" % "; ".join(notes)
 
 
 def find_arity():
@@ -281,9 +349,10 @@ def main():
             i = int(p[0], 16)
             if i in ops:
                 continue
-            special = "special" in p[2:] or "error" in p[2:]
+            special = "special" in p[2:] or "error" in p[2:] or i in NOT_IN_GAME
             ops[i] = {"name": "CMD_%04X" % i, "sig": "" if p[1] == "-" else p[1], "cls": "Special" if special else "Game",
-                      "why": "reads its operands itself (a list or a jump)" if special else ""}
+                      "why": "the game cannot read it at start-up" if i in NOT_IN_GAME else
+                             "moves the instruction pointer itself (a list or a jump)" if special else ""}
     files = []
     for p in a.paths:
         if os.path.isdir(p):
@@ -330,7 +399,7 @@ def main():
             cls = info["cls"] if info else "?"
             name = info["name"] if info else "(not in table, operands guessed: %s)" % dict(unknown[o])
             print("%04X  %5d  %5d  %-5s  %s%s" % (o, len(files_using[o]), c, cls, name,
-                  ("  -- " + info["why"]) if info and info["why"] and cls == "Deny" else ""))
+                  ("  -- " + info["why"]) if info and info["why"] and cls == "Deny" and o not in SHIM_OPS else ""))
     if a.json:
         out = []
         for r, v in reps:

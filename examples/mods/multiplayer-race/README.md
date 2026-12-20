@@ -8,7 +8,7 @@ then runs instead of the built-in races, also when you play alone.
 
 ## Play
 
-Press **R** for the race menu. On a controller: hold **Select** (View, Create, Minus) and press **up** on the D-pad. With touch controls: *Settings > Multiplayer > Race each other*. During a race the same
+Press **R** for the race menu. On a controller: hold **Select** (View, Create, Minus) and press **up** on the D-pad. With touch controls: the two people at the top, then *Race, fight and more > Race each other*. During a race the same
 key opens the way out (leave, or stop it for everybody); with touch controls tap the line at the top.
 What is said below about keys is then a button on the screen, or Select and the D-pad.
 

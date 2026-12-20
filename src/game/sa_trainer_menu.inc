@@ -817,6 +817,20 @@
                 z.enter = z.right;
                 rows.insert(rows.begin() + 1, std::move(z));
                 rows.push_back(action("Close the menu", [] { closeMenu(); }));
+                // [sa] leaving the game with a pad: the chord opens this menu, F2's Session row was three pages away (player report 0.1.2)
+                if (sa_env::defaultOn("SA_F5_QUIT"))
+                {
+                    const bool launcher = platform::exitKind() == platform::ExitKind::Launcher;
+                    rows.push_back(action(launcher ? "Exit to launcher" : "Quit the game", [launcher] {
+                        closeMenu();
+                        ui::askcard::Ask ask;
+                        ask.title = launcher ? TR_NOOP("Exit to launcher") : TR_NOOP("Quit the game");
+                        ask.text = TR_NOOP("Progress since your last save is lost.");
+                        ask.yes = launcher ? TR_NOOP("Exit") : TR_NOOP("Quit"), ask.no = TR_NOOP("No");
+                        ask.onYes = [] { platform::exitGame("F5 menu"); };
+                        ui::askcard::showCard(std::move(ask));
+                    }));
+                }
                 break;
             }
             }

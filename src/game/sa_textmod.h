@@ -25,9 +25,15 @@ namespace sa::textmod
     void registerFormats();
     // after gtasa::mods::install: the CText::Get hook and the `textmod` command
     void install(PS2Runtime &runtime);
+    // A text the host sets while the game runs (a main.scm mod's own strings): MAIN table, over every file. Game thread.
+    void setRuntime(const std::string &key, const std::string &text);
+    void removeRuntime(const std::string &key);
     // The mods' text for a key (MAIN, then any table), as UTF-8 for the host's own text (CLEO's 0ACA ... commands show keys
     // of .fxt files). false = no mod has that key.
     bool lookup(const std::string &key, std::string &utf8);
+    // The text the game itself would show for a key, as UTF-8: what the host set, then the mission's table and MAIN, the mods' text before the
+    // disc's. false = nobody has the key. Game thread (the first call reads the disc's text file).
+    bool gameText(const std::string &key, std::string &utf8);
     // the console font's bytes (what CText::Get answers, a save's title) -> UTF-8 for the host's own text
     std::string gameToUtf8(const std::string &s);
 }

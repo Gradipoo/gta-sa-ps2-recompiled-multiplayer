@@ -495,7 +495,7 @@ namespace update
     // ---- what an update never touches -----------------------------------------------------------------------------------
     std::vector<std::string> protectedTopLevel()
     {
-        return {".git", ".sa-build-dir", ".env", "build", "build_*", "deps", "disc", "gamefiles", "generated*", "mods", "logs", "crashes",
+        return {".git", ".sa-build-dir", ".env", "build", "build_*", "deps", "bundled", "python", "disc", "gamefiles", "generated*", "mods", "logs", "crashes",
                 "captures", "reports", "screenshots", "recordings", "out", "GTASALauncher", "GTASALauncher.app", "GTASALauncher.exe",
                 "sa.ini", "launcher.ini", "update_check.json", "SLUS_*", "SLES_*", "SCUS_*", "third_party/parallel-gs"};
     }
@@ -507,7 +507,7 @@ namespace update
             return false;
         const size_t slash = rel.find('/');
         const std::string top = rel.substr(0, slash);
-        static const char *exact[] = {".git", ".sa-build-dir", ".env", "build", "deps", "disc", "gamefiles", "mods", "logs", "crashes",
+        static const char *exact[] = {".git", ".sa-build-dir", ".env", "build", "deps", "python", "disc", "gamefiles", "mods", "logs", "crashes",
                                       "captures", "reports", "screenshots", "recordings", "out", "gtasalauncher", "gtasalauncher.app",
                                       "gtasalauncher.exe", "sa.ini", "launcher.ini", "update_check.json",
                                       ".sa-source-stamp", ".sa-source-files"}; // the AppImage's copy (tools/sa_paths.py)
@@ -594,7 +594,7 @@ namespace update
                 continue;
             const fs::path target = fs::read_symlink(it->path(), ec);
             const std::string t = target.generic_string();
-            if (target.is_absolute() || t.find("..") != std::string::npos)
+            if (target.is_absolute() || target.has_root_name() || target.has_root_directory() || t.find("..") != std::string::npos)
                 return "the download holds a link that points outside it: " + fs::relative(it->path(), staged, ec).generic_string();
         }
         return "";

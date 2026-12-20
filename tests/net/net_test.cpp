@@ -7,10 +7,16 @@
 #include "net/session.h"
 #include "net/things.h"
 
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <limits>
 #include <memory>
 #include <thread>
+
+#ifdef _WIN32
+extern "C" __declspec(dllimport) unsigned int __stdcall timeBeginPeriod(unsigned int); // not <windows.h>: its macros "near" and "far" are names in this file
+#endif
 
 using namespace sa_net;
 
@@ -1037,13 +1043,35 @@ static void firewallRules()
     const auto rule = [&](bool allow, int profiles, std::string ports = "*", int protocol = 17) { return FirewallRule{allow, "c:\\games\\sa\\SA.EXE", protocol, ports, profiles}; };
     const auto is = [&](std::vector<FirewallRule> r, std::vector<FirewallProfile> p) { return judgeFirewall(r, p, game, 7777); };
     check(is({}, {priv}) == Firewall::NotAsked && is({}, {}) == Firewall::Unknown, "no rule: Windows has not asked yet");
-    check(is({rule(true, 6)}, {priv}) == Firewall::Open && is({rule(true, 2)}, {pub}) == Firewall::NotAsked, "a rule that allows, in the network that is in use");
+    check(is({rule(true, 6)}, {priv}) == Firewall::Open && is({rule(true, 2)}, {pub}) == Firewall::Blocked && is({rule(true, 2)}, {priv, pub}) == Firewall::Partly, "a rule that allows, in the network that is in use; asked once, so a network without a rule blocks (the question ticks private only)");
     check(is({rule(false, 6)}, {priv}) == Firewall::Blocked && is({rule(true, 6), rule(false, 6)}, {priv}) == Firewall::Blocked, "a block wins over a permission");
     check(is({rule(true, 2), rule(false, 4)}, {priv, pub}) == Firewall::Partly, "blocked in one of two networks");
     check(is({rule(false, 6, "*", 6)}, {priv}) == Firewall::NotAsked, "a rule for TCP is not ours");
     check(is({FirewallRule{false, "C:\\other.exe", 17, "*", 7}}, {priv}) == Firewall::NotAsked, "nor one for another program");
     check(is({FirewallRule{true, "", 17, "5000,7000-8000", 7}}, {priv}) == Firewall::Open && is({FirewallRule{true, "", 17, "*", 7}}, {priv}) == Firewall::NotAsked, "a port opened by hand; a Store app's rule without a name");
     check(is({rule(false, 6)}, {{2, false}}) == Firewall::Open && is({rule(true, 6)}, {{2, true, true}}) == Firewall::Blocked, "switched off; \"block everything\"");
+    const auto since = [](std::chrono::steady_clock::time_point t) { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t).count(); };
+    auto t = std::chrono::steady_clock::now();
+    int asked = 0;
+    bool open = false;
+    Udp other;
+    std::string why;
+    const uint16_t port = other.listen({0, 0}, why) ? other.port() : uint16_t{0};
+    other.close();
+    const auto answered = [&] {
+        if (++asked == 1)
+            return Firewall::NotAsked;
+        Udp second;
+        open = !second.listen({0, port}, why); // taken: that is what Windows asks about
+        return Firewall::Open;
+    };
+    check(askFirewall(port, 10000, answered) == Firewall::Open && asked == 2 && open && since(t) < 5, "the question: the port is open until Windows has its answer");
+    check(other.listen({0, port}, why), "and free again afterwards");
+    t = std::chrono::steady_clock::now();
+    check(askFirewall(port, 10000, [] { return Firewall::NotAsked; }) == Firewall::NotAsked && since(t) < 1, "a port that is taken: no waiting");
+    other.close();
+    check(askFirewall(port, 300, [] { return Firewall::NotAsked; }) == Firewall::NotAsked && since(t) < 5, "nobody answers: it ends by itself");
+    check(askFirewall(port, 10000, [] { return Firewall::Blocked; }) == Firewall::Blocked && since(t) < 5, "answered before: nothing is asked");
 #if !defined(_WIN32)
     check(readFirewall("", 7777) == Firewall::Unknown && !openFirewallPage(), "other systems say nothing");
 #endif
@@ -1373,6 +1401,9 @@ static int guestAlone(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
+#ifdef _WIN32
+    timeBeginPeriod(1); // a 0.2 ms sleep of World::run takes 15.6 ms by default: the whole check would run for many minutes
+#endif
     if (argc > 1 && std::string(argv[1]) == "guest")
         return guestAlone(argc, argv);
     packets();

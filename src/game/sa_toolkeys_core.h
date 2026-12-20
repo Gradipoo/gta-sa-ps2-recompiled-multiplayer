@@ -180,6 +180,38 @@ namespace gtasa::toolkeys
         return s;
     }
 
+    // The keys of the port itself: a mod script never sees them (Esc: CJ reacts to it, `control`). `value` gives a key setting's value
+    // (setting, its default); `toolKeys` holds kToolCount keys, which count only in Plain mode: a chord is not a key a mod can bind.
+    struct Reserved
+    {
+        int key = 0;
+        std::string what, setting; // setting: the sa.ini key, "" for a fixed key
+        bool control = false;
+    };
+    template <class Value>
+    std::vector<Reserved> reservedKeysFrom(Value &&value, Mode mode, const int *toolKeys, bool quicksaves)
+    {
+        std::vector<Reserved> r;
+        auto add = [&](const char *what, const char *setting, int def) {
+            if (const int k = value(setting, def); k > 0)
+                r.push_back({k, what, setting, false});
+        };
+        add("Settings menu", "controls.menu_key", platform::KEY_F2);
+        add("Trainer menu", "controls.trainer_key", platform::KEY_F5);
+        r.push_back({platform::KEY_INSERT, "Trainer menu", "", false});
+        add("Map", "controls.map_key", platform::KEY_M);
+        if (quicksaves)
+        {
+            add("Quick save", "controls.quicksave_key", platform::KEY_F6);
+            add("Quick load", "controls.quickload_key", platform::KEY_F7);
+        }
+        r.push_back({platform::KEY_ESCAPE, "Pause menu", "", true});
+        for (int i = 0; mode == Mode::Plain && i < kToolCount; ++i)
+            if (toolKeys[i] > 0)
+                r.push_back({toolKeys[i], toolInfo(static_cast<Tool>(i)).label, toolInfo(static_cast<Tool>(i)).setting, false});
+        return r;
+    }
+
     // The key as the player presses it under this setup ("Ctrl+Shift+F8", "F8", "" when it has none or the mode is Off).
     inline std::string setupLabel(const Setup &s, Tool t, const std::string &keyName)
     {

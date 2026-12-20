@@ -106,6 +106,22 @@ namespace sa_util
         }
     }
 
+    // 8-bit text of a PC game file (a CLEO script's file name) as UTF-8: UTF-8 stays as it is; otherwise two letters of
+    // 0xC0-0xFF in a row read as Windows-1251 (Cyrillic: Russian mods), else every byte as Latin-1. Never throws, so the
+    // result can always become a std::filesystem::path (Windows refuses a name that is not UTF-8).
+    inline std::string eightBitToUtf8(const std::string &s)
+    {
+        if (validUtf8(s))
+            return s;
+        bool cyrillic = false;
+        for (size_t i = 1; i < s.size() && !cyrillic; ++i)
+            cyrillic = static_cast<unsigned char>(s[i - 1]) >= 0xC0 && static_cast<unsigned char>(s[i]) >= 0xC0;
+        std::string out;
+        for (unsigned char c : s)
+            appendUtf8(out, cyrillic && c >= 0xC0 ? 0x410u + (c - 0xC0u) : cyrillic && c == 0xA8 ? 0x401u : cyrillic && c == 0xB8 ? 0x451u : c);
+        return out;
+    }
+
     // the parts joined with `sep` between them; the separator goes in only once the text is not empty, so empty leading
     // parts leave no separator behind ({"", "a"} -> "a")
     inline std::string join(const std::vector<std::string> &parts, const char *sep)

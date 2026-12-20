@@ -28,6 +28,9 @@ off the game does no work for it at all.
 | Windows | `%LOCALAPPDATA%\GTASARecomp\SA\recordings\` |
 | Linux | the data folder's `recordings/` (see docs/LINUX.md) |
 
+Set up from a release download, they are in `data/recordings/` of the data home, for example
+`%LOCALAPPDATA%\GTASARecompiled\data\recordings\` ([The data home](LAUNCHER.md#the-data-home)).
+
 Settings (F2) > System > Recording > Recordings folder shows the folder in use and the free space, and its button opens it.
 Another folder: `record.dir=<folder>` in `sa.ini` (or `SA_RECORD_DIR=<folder>` for one run).
 

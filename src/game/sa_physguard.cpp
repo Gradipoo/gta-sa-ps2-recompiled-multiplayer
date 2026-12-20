@@ -21,6 +21,7 @@
 // - once per game frame (the trainer's frame callback) every ped, vehicle and object is checked the same way and the last sane
 //   position of each is kept; a bad one found there is moved back with CWorld::Remove / matrix / CWorld::Add on the game thread.
 // Logged a few times, counted in `physguard`.
+#include "game/sa_ramview.h"
 #include "game/sa_physguard.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
@@ -58,7 +59,7 @@ namespace gtasa::physguard
         constexpr float kMaxXY = 100000.0f, kMinZ = -100000.0f, kMaxZ = 100000.0f;
         constexpr float kMaxMove = 10.0f, kClampMove = 2.0f, kMaxTurn = 20.0f; // the game itself reaches ~5 rad per step in crashes
 
-        uint8_t *g_ram = nullptr;
+        gtasa::RamPtr g_ram; // game/sa_ramview.h
         PS2Runtime::RecompiledFunction g_origCheck = nullptr;
         int g_mode = 1; // 0 off, 1 fix, 2 log only
         std::atomic<uint32_t> g_speedFixed{0}, g_posFixed{0}, g_skipped{0}, g_frames{0}, g_checks{0};

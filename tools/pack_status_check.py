@@ -55,8 +55,9 @@ def compiler():
 
 def build(out_dir):
     exe = os.path.join(out_dir, "pack_status_cli")
+    zflags, zlibs = headless.zlib_args("pack_status_check")
     cmd = [compiler(), "-std=c++20", "-O1", "-Wall", "-Wextra", "-DSA_MODS_ZLIB", "-I", os.path.join(ROOT, "src"), "-I",
-           os.path.join(ROOT, "launcher"), *[os.path.join(ROOT, s) for s in SOURCES], "-lz", "-o", exe]
+           os.path.join(ROOT, "launcher"), *zflags, *[os.path.join(ROOT, s) for s in SOURCES], *zlibs, "-o", exe]
     print("[pack-status] building the pack code")
     if subprocess.run(cmd).returncode:
         sys.exit("pack_status_check: the pack code does not build")

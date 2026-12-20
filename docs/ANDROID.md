@@ -445,7 +445,26 @@ that process ends with the game, as before. The launcher's process ends with its
 | `LauncherBridge.startGame` | the device check, then `SAActivity` with the launch as the Intent's extras (`GameStart`: only `SA_*` / `PS2X_*` names are passed on); `gameAlive`, `closeGame`, `killGame` follow its process | `launcher::setHandoverHooks` |
 | `DeviceUi`, `DeviceInfo`, `DeviceCheck`, `DeviceReport`, `GpuDrivers`, `LaunchGuard`, `ProbeService` | the device check, the custom GPU driver and what the last start left behind: system dialogs, data and files | `launcher::phone::DeviceHooks`: Settings > Device |
 | `ModsFolder` | the chosen mods folder and the drop folder (`Android/data/<app>/files/mods`), copied into the game's inbox on every resume of the launcher and the game | - (the shared inbox takes it from there) |
+| `StorageMove`, `StorageChoice`, `StorageUi` | Settings > Device > **Mod storage**: the installed mods on the phone or on an SD card (below, "Mods on an SD card") | `DeviceHooks::storageLine` / `storage` |
 | `SAActivity`, `TouchControls` (retired) | the game's activity; its Intent's disc and switches | - |
+
+### Mods on an SD card
+
+Settings > Device > **Mod storage** moves the installed mods to an SD card, from card to card, or back to the phone. They go to the app's
+own folder on the card (`Android/data/<app>/files/mods`, no permission needed), and `files/userdata/mods` becomes a link to it, so the game
+and the launcher use the same path as before. Saves, settings, the game pack and GPU drivers stay on the phone.
+
+- **Removing the app deletes its folder on the card too**, with the mods in it (Android does that; the dialog says so).
+- A move copies, reads every file back and compares it byte by byte, switches, and only then deletes the old copy. A full card, a name
+  the card's file system refuses, a pulled card, a bad card or Cancel leave the mods where they were. If the app is stopped in the
+  middle, the next start puts it right (`StorageMove.java` says how; `python3 tools/android.py storage-check` stops a move at every step).
+- The game can't be started and nothing can be installed while the mods move, and a move refuses while the game runs.
+- **The card is out:** the launcher says so, and the game starts without mods. Put it back, or choose **Use the phone** for new mods; the
+  ones on the card stay there. Android may end the app when a card is pulled out while the game reads from it.
+- **The card is back** and the phone holds mods as well: the launcher asks once. **Use the card** adds the phone's mods to the card's. A mod that
+  differs in the two places is kept twice, the second as `Name (2)`; the phone's `modmanager.ini` (order, on / off) is kept beside the
+  card's as `.modmanager (2).ini` and not used.
+- Checked on the Android emulator with a virtual FAT card (moves, stops, card pulled out); not on a real phone with a real card yet.
 
 The launcher keeps its files where the game keeps its own: its data home is the app's private folder (`SA_HOME` =
 `files/`, `SA_DATA_DIR` = `files/userdata`, `SA_PACK_DIR` = `files/pack`, set by `launcher::android::install()`), so its
@@ -722,6 +741,7 @@ render scale, texture filtering, distances and crowds together (`src/game/sa_pro
 | Edge smoothing (MSAA) | off | off | off |
 | Texture detail | bilinear | anisotropic 2x | anisotropic 4x |
 | View / detail distance | 100% / 100% | 100% / 100% | 125% / 125% |
+| Grass | simple | on | on |
 | Traffic / pedestrians / spawn distance | 100% / 100% / 100% (the PS2's) | 125% / 125% / 100% | 175% / 150% / 125% (the computer's defaults) |
 
 On a phone or tablet the first start picks one from the GPU's name and the memory (`recommend`: Adreno 730 and newer,

@@ -244,8 +244,10 @@ def check_compiler():
         if not missing:
             return {"ok": True, "code": "ok", "message": "clang and every package the build needs"}
         packages = [p for _, p in missing]
+        command = " ".join(tc.linux_packages_command(missing))
         return {"ok": False, "code": "missing_packages", "missing": [label for label, _ in missing],
-                "packages": packages, "command": " ".join(tc.linux_packages_command(missing)),
+                "packages": packages, "command": command,
+                "advice": "" if command else tc.NO_PACKAGE_LIST_TEXT + " python3 tools/build.py --check-deps lists the package names.",  # no install command for this system
                 "llvm_repo": tc.apt_llvm_repo(missing) or "",
                 "message": "%d package%s missing: %s" % (len(missing), "" if len(missing) == 1 else "s",
                                                           ", ".join(label for label, _ in missing))}
@@ -301,17 +303,13 @@ def check_llvm_mingw():
 
 
 def check_downloads():
-    import bundled as package
-    if package.present():
-        return {"bundled": True, "git": shutil.which("git") or "", "ok": True, "message": "dependencies came with this download (bundled/)"}
-    bundled = os.path.isdir(tc.DEPS_DIR)
-    git = shutil.which("git")
-    ok = bundled or bool(git)
-    return {"bundled": bundled, "git": git or "", "ok": ok,
-            "message": "dependencies bundled (deps/)" if bundled else "git found: the first build downloads the "
-                       "dependencies" if git else "git not found: the first build needs it to download the libraries. Install "
-                       "git (https://git-scm.com) and run this again; a release does not carry them, or put them in deps/ "
-                       "yourself (docs/OFFLINE_SETUP.md)"}
+    import bundled
+    git = shutil.which("git") or ""
+    if bundled.present():
+        return {"bundled": True, "git": git, "ok": True, "message": "dependencies came with this download (bundled/)"}
+    if os.path.isdir(tc.DEPS_DIR):
+        return {"bundled": True, "git": git, "ok": True, "message": "dependencies bundled (deps/)"}
+    return {"bundled": False, "git": git, "ok": True, "message": "the first build downloads the libraries"}
 
 
 def check_disc(given):
@@ -507,6 +505,9 @@ def show(report):
     line(report["memory"]["ok"], "memory", report["memory"]["message"])
     line(report["cpu"]["ok"], "processor", report["cpu"]["message"])
     line(report["compiler"]["ok"], "compiler", report["compiler"]["message"])
+    if report["compiler"].get("advice"):
+        print("".join("               - %s: %s\n" % pair for pair in zip(report["compiler"]["missing"], report["compiler"]["packages"])) +
+              "               " + report["compiler"]["advice"])
     line(report["downloads"]["ok"], "downloads", report["downloads"]["message"])
     disc = report["disc"]
     line(disc["ok"], "disc", disc["message"] + (" (%s)" % disc["path"] if disc.get("path") else ""))

@@ -20,6 +20,8 @@ namespace launcher::phone
         std::function<void()> check;              // show the check's items (checks first when there is none yet)
         std::function<void()> driver;             // the GPU driver chooser (import, choose, delete)
         std::function<void()> problem;            // the last problem's report, to share
+        std::function<std::string()> storageLine; // where the mods are kept: "Phone (12 GB free)" / "SD card (...)" ("" = no such choice)
+        std::function<void()> storage;            // the chooser: Phone or SD card (the mods are copied, checked, then switched)
         std::function<std::string()> gpuName;     // the Vulkan name of the GPU the game would use ("" before the check has run)
         std::function<std::string()> blocker;     // when the level is 3: "why\nwhat to do", the check's own words for its first failure
     };

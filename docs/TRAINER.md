@@ -20,7 +20,7 @@ theme, rows, switches, focus, toasts and touch rules.
 | Mods | every mod with a switch and what it changes (counts by kind); Enter opens the mod's page (what it replaces, who wins, keys, Rename); Find, Install all, Install from a path, Rescan, Open the mods folder, Conflicts, Load order, Card view (the full-page Mod Bay) | |
 | CLEO | scripts on request and running ones, each with a start / stop switch, Reload all scripts, Stop all running scripts | |
 | **More** | | |
-| Settings | All settings (F2), Controls (keys, mouse, pad: rebinding and the pad remap, `SA_CONTROLS_PAGE=0` off), toast messages, trainer beep, panel opacity and size | F2 (rebindable) |
+| Settings | All settings (F2), Controls (keys, mouse, pad: rebinding and the pad remap, `SA_CONTROLS_PAGE=0` off), toast messages, trainer beep, panel opacity and size, Quit the game (asks first; `SA_F5_QUIT=0` off) | F2 (rebindable) |
 | Reports | opens the report page | no key on a new install (bind one in F2 > Controls > Tool keys; an old sa.ini keeps F10) |
 
 - **F5 / Insert** opens the menu on the tab list with the cursor on the tab you used last (never Mods / CLEO), nothing entered, and closes it.
@@ -157,6 +157,8 @@ Trainer beep: every toast (trainer action or F2 setting change) also plays the g
 The "Sit in the driver's seat" switch is on by default; the choice is kept in `sa.ini` (`trainer.drive_in`, a missing key means on).
 
 Switches: `SA_TRAINER_EXPERIMENTAL=0` (no Experimental page), `SA_TRAINER_QUEST_PLACE=0` (a mission starts where you stand), `SA_TRAINER_FREECAM=0`, `SA_TRAINER_TOASTS=0`, `SA_TRAINER_DRIVE_IN=0`, `SA_TRAINER_DRIVE_CLEAR=0` (spawn into the seat without ending what CJ was doing), `SA_TRAINER_DRIVE_CAM=0` (no camera restore after swapping vehicles; fixes the camera staying on a bicycle / bike), `SA_TRAINER_BEEP=0`.
+
+The seat of a car or bike is taken a few game frames after the vehicle appears (`SA_TRAINER_SPAWN_SETTLE=0`: at once): a bike needs its first frames alone to get its handling right, else it lifts its front wheel too easily.
 
 Spawning a vehicle with the driver switch on while already driving another one moves the player into the new vehicle (`SA_TRAINER_DRIVE_SWAP=0` keeps the old behaviour: the player stays in the old one).
 

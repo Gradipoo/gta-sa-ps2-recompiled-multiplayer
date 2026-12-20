@@ -21,7 +21,7 @@ If Vulkan cannot start (no driver), the game starts with Direct3D 11 and tells y
 in the launcher, then build ([UPSCALING.md](UPSCALING.md)).
 
 If a download fails or you have no connection, the **Manual setup** page lists every file and where to put it
-([OFFLINE_SETUP.md](OFFLINE_SETUP.md)). Notes for each system: [macOS](MACOS.md), [Linux](LINUX.md).
+([OFFLINE_SETUP.md](OFFLINE_SETUP.md)). Notes for each system: [Windows](WINDOWS.md), [macOS](MACOS.md), [Linux](LINUX.md).
 
 ## On a phone or tablet
 

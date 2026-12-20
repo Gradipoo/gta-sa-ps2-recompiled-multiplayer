@@ -57,6 +57,9 @@ namespace launcher
         Json progress; // the last progress event as it came: tools/mods.py adds bytes_done, bytes_total, mods_done, mods_total, mod
         std::deque<std::string> log;
         std::string errorCode, errorMessage, errorLog;
+        // mod_password (tools/mods.py): what the archive's comment offers as its password, and whether the one given did not fit
+        std::string passwordHint, passwordName;
+        bool passwordWrong = false;
         // a failed download that reads like a blocked one (a certificate, TLS, proxy or connection error: model/offline.h): the
         // task's card offers "Blocked? Install manually"; manualEntry is the Manual setup entry it is about ("": the page's top)
         bool manualBlocked = false;
@@ -87,6 +90,7 @@ namespace launcher
         int uiSize = 100;                     // "Interface size", percent (theme::kUiSizes)
         bool mpOwnSave = false;               // the Multiplayer page: the player's story save instead of free roam
         bool mpWithoutMods = false;           // the Multiplayer page's "Start without mods": its own starts only, never Play
+        std::string askedFirewall;            // the game's program whose start as a host has brought up Windows' firewall question: once for each
         int playedWithoutFix = 0;             // "Play anyway" was pressed for a build or pack without this fix (model/fixes.h): not asked again
         bool skipIntro = true;                // Play sets SA_SKIP_MOVIES: the Rockstar logos and the intro movie are skipped
         bool checkUpdates = true;             // once a day, a plain GET of the latest release (docs/LAUNCHER.md, Update check)
@@ -300,6 +304,19 @@ namespace launcher
         bool modsCancelled = false; // the last mods command was stopped by the person
         std::vector<std::string> modsAskArgs;
         std::string modsAskTitle;
+        // a copy with a password (mod_password): the box under the Mods page's title. `text` is what is typed (a secret: wiped when the
+        // box closes); the install is run again with it in the environment of tools/mods.py (SA_MOD_PASSWORD), never as an argument
+        struct ModsPassword
+        {
+            bool active = false, wrong = false;
+            std::string name, hint, text;
+            std::vector<std::string> args;
+            std::string title;
+        };
+        ModsPassword modsPass;
+        bool canAskModsPassword() const; // a computer: tools/mods.py can take it (a phone keeps the plain refusal)
+        void modsPasswordGiven();        // the box's OK: runs the install again with what was typed
+        void modsPasswordClose();        // the box's Cancel
         // mods of the last install that bring CLEO scripts: the Mods page asks once whether they may have script access
         std::string modsRecognised; // the catalogue entry the last install was (model/mod_packs.h), "" none
         // the same commands without Python (model/mods_native.h): on a phone (no tools to run), or with --native-mods
@@ -371,6 +388,8 @@ namespace launcher
         // none bound): the tool is then in the trainer menu's Tools tab. Looked at again when sa.ini changed.
         std::string toolKey(int tool);
         std::string toolKeyOrTrainer(int tool); // toolKey(), or toolKeyTrainer() when it has no key
+        // sa.ini as the game reads it (the same copy toolKey() uses); `legacy`: from before defaults.version 5 (plain tool keys)
+        const std::vector<std::pair<std::string, std::string>> &gameIni(bool *legacy = nullptr);
         uint64_t playedSeconds(); // the time played in all runs together (util/playtime.h); 0: none yet
         std::string toolKeyTrainer();           // "F5 > Tools" (the trainer menu's key, controls.trainer_key)
         std::string settingsKeyName();          // the settings menu's key (controls.menu_key), "F2"
@@ -385,7 +404,16 @@ namespace launcher
         // A text file the player supplies for one of the four spare slots (value 2 French .. 5 Spanish): a GXT text table
         // (a file, or a folder holding one) is checked and copied into the languages folder as that slot's file, and `name`
         // (may be empty: the slot's own name) is what the launcher shows for it (languages/names.ini). false: `error` says why.
+        // The game converts a table of the PC version when it loads it (src/game/sa_gxt.h), so the copy is byte for byte.
         bool installGameLanguage(const std::filesystem::path &source, int value, const std::string &name, std::string &error);
+        // What the panel says about a picked file (or a folder holding one): the slot its name asks for ("french.gxt" = 2; 0 = the
+        // name says nothing) and whether it is a GXT table, and of which version of the game
+        struct LanguageFile
+        {
+            int slot = 0;
+            bool table = false, pc = false;
+        };
+        LanguageFile inspectGameLanguage(const std::filesystem::path &source) const;
         // Lossless Scaling frame generation (Settings > Graphics, Android): the game's own display.lsfg* keys in sa.ini, and the
         // player's Lossless.dll kept in the game's private folder (src/util/lsfg_store.h; bring your own, nothing is shipped)
         struct LsfgChoice
@@ -410,6 +438,8 @@ namespace launcher
         std::filesystem::file_time_type gameLangStamp{};
         bool gameLangRead = false;
         std::string toolKeyTexts[6], trainerKeyText, menuKeyText;
+        std::vector<std::pair<std::string, std::string>> gameIniPairs;
+        bool gameIniLegacy = false;
         uint64_t played = 0; // playedSeconds(), read again every few seconds
         std::chrono::steady_clock::time_point playedRead{};
         std::filesystem::file_time_type toolKeysStamp{};
@@ -583,6 +613,8 @@ namespace launcher
         void checkToolScripts();                    // tasks_tools.cpp: sets toolsProblem
         void loadGame(); // the disc (sa.ini, else a scan) and the last doctor answer, then a check
         void runTool(const std::string &kind, const std::string &title, const std::vector<std::string> &args);
+        std::vector<std::pair<std::string, std::string>> m_toolEnv; // added to the environment of the next runTool only (then emptied)
+        std::vector<std::string> m_modsPassArgs; // the install a password box is about, as it was given
         void handleLine(Task &t, const std::string &line);
         void openTaskLog(Task &t, const std::string &command, const std::vector<std::string> &envKeys);
         void finishTask(Task &t);

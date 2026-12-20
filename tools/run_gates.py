@@ -2,11 +2,14 @@
 """The merge gates (docs/HELPERS.md "The gates"): the table of gates and the runner behind
 tools/hooks/pre-merge-gates.sh.
 
-    python3 tools/run_gates.py [--set commit|merge] [--hook NAME] [--json OUT] [--list]
+    python3 tools/run_gates.py [--set commit|merge] [--hook NAME] [--all] [--json OUT] [--list]
 
   commit  the fast set (pre-commit hook): what is cheap and needs no game
   merge   every gate (pre-merge-commit hook, tools/release_check.py): the commit set plus the checks of mods, packs, the
           layout of the F2 page, the claims file ...
+
+A slow gate runs only when a file it reads (INPUTS) differs from every state it has passed on before: a merge runs what the merged branch
+touched, and not again what passed on the branch. Such a line says "same". --all (or SA_GATES_ALL=1) runs everything; release_check does.
 
 One line per gate: ok / FAIL / SKIP. A gate that cannot run (its tool is not in this tree, the game is not built) prints SKIP
 and the reason; in the merge set a SKIP counts as NOT passed (exit 1) unless the gate is in ALLOWED_SKIPS (with its reason).
@@ -16,8 +19,11 @@ as "skip (asked)"; --json records them as "skipped (asked)", which release_check
 Exit 0: every run gate passed (and, for merge, none was skipped without an allowance). 1 otherwise.
 """
 import argparse
+import glob
 import json
 import os
+import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -31,11 +37,12 @@ ALL = ("commit", "merge")
 SLOW = 300
 VERY_SLOW = 600
 
+# The commands run in the system's shell, on Windows cmd.exe: no NAME=value in front, no single quotes, no Unix tools.
 # name, command ({py} = this python, {oldpy} = the oldest python at hand), sets, timeout (s), files the gate needs in the tree
 # ("game" = the built game). Keep the commit set as fast as it is: a gate that is slow or needs a build goes to merge only.
 GATES = [
     ("duplicates", "{py} tools/check_duplicates.py", ALL, SLOW, ["tools/check_duplicates.py"]),
-    ("platform_rules", "env SA_DUPCHECK=0 {py} tools/check_platform_rules.py", ALL, SLOW, ["tools/check_platform_rules.py"]),
+    ("platform_rules", "{py} tools/check_platform_rules.py --no-duplicates", ALL, SLOW, ["tools/check_platform_rules.py"]),
     ("docs", "{py} tools/check_docs.py", ALL, SLOW, ["tools/check_docs.py"]),
     ("offline_setup", "{py} tools/gen_offline_setup.py --check", ALL, SLOW, ["tools/gen_offline_setup.py"]),
     ("features", "{py} tools/gen_features.py --check", ALL, SLOW, ["tools/gen_features.py"]),
@@ -43,7 +50,7 @@ GATES = [
     # merge only: minutes on a busy machine, and a commit hook that takes minutes gets skipped with --no-verify
     ("unittest", "{py} -m unittest discover -s tests/tools -q", ("merge",), VERY_SLOW, ["tests/tools"]),
     # every tool must run on the oldest Python start.sh accepts, and the build's own tests pass on it
-    ("old_python", "{oldpy} -I tools/py_compat_check.py && {oldpy} -m unittest discover -s tests/tools -p 'test_py_compat.py' -q",
+    ("old_python", "{oldpy} -I tools/py_compat_check.py && {oldpy} -m unittest discover -s tests/tools -p test_py_compat.py -q",
      ALL, SLOW, ["tools/py_compat_check.py"]),
     ("env_switches", "{py} tools/env_switch_check.py", ALL, SLOW, ["tools/env_switch_check.py"]),
     ("new_functions", "{py} tools/new_function_check.py --quiet", ("merge",),  # compares with all of main: as slow as unittest
@@ -67,6 +74,8 @@ GATES = [
     ("mods_parity", "{py} tools/mods_parity_check.py", ("merge",), SLOW, ["tools/mods_parity_check.py"]),
     ("modmgr_verdict", "{py} tools/modmgr_verdict_check.py", ("merge",), SLOW, ["tools/modmgr_verdict_check.py"]),
     ("modkeys", "{py} tools/modkeys_check.py", ("merge",), SLOW, ["tools/modkeys_check.py"]),
+    ("modkeymap", "{py} tools/modkeymap_check.py", ("merge",), SLOW, ["tools/modkeymap_check.py"]),
+    ("mod_order", "{py} tools/mod_order_check.py", ("merge",), SLOW, ["tools/mod_order_check.py"]),
     ("mod_meta", "{py} tools/mod_meta_check.py", ("merge",), SLOW, ["tools/mod_meta_check.py"]),
     ("modprofiles", "{py} tools/modprofiles_check.py", ("merge",), SLOW, ["tools/modprofiles_check.py"]),
     ("update_check", "{py} tools/update_check.py", ("merge",), SLOW, ["tools/update_check.py"]),
@@ -83,6 +92,36 @@ ALLOWED_SKIPS = {
     "shaders": "needs shader compilers (Metal / DXC / glslang) that not every machine has; docs/SHADERS.md names the machine that checks them",
     "net_meet": "needs Node for the server; docs/MULTIPLAYER.md names it as a check to run after a change there",
 }
+
+# The slow gates and where their input starts (tools/gate_inputs.py follows includes, imports and named files from there; "=x": x alone,
+# "*" also matches "/"). A gate that is not here runs every time. A gate that reads a folder by walking it must name the folder here.
+# `python3 tools/gate_inputs.py GATE` prints the whole list of one.
+GAME_TEXTS = ["=src/*.cpp", "=src/*.h", "=src/*.inc", "=src/*.mm", "=src/ui/lang/*"]
+INPUTS = {
+    "duplicates": ["tools/check_duplicates.py", "=tools/*", "=src/*", "=launcher/*", "=tests/*"],
+    "old_python": ["tools/py_compat_check.py", "tests/tools/test_py_compat.py", "=*.py"],
+    "modes": ["tools/mode_check.py", "tests/race_mod/lua_main.cpp", "=tests/race_mod/*", "=modes/*", "=src/ui/lang/*", "=third_party/lua/*"],
+    "race_mod": ["tools/race_mod_check.py", "tests/race_mod/lua_main.cpp", "=tests/race_mod/*", "=modes/lib/*", "=src/ui/lang/*", "=third_party/lua/*"],
+    "f2_layout": ["tools/f2_layout_check.py", *GAME_TEXTS],
+    "pack_status": ["tools/pack_status_check.py", *GAME_TEXTS],
+    "device_pack": ["tools/device_pack_check.py", "=src/*", "=VERSION"],
+    "mods_parity": ["tools/mods_parity_check.py"],
+    "modmgr_verdict": ["tools/modmgr_verdict_check.py"],
+    "mod_meta": ["tools/mod_meta_check.py"],
+    "modprofiles": ["tools/modprofiles_check.py"],
+    "update_check": ["tools/update_check.py", "=VERSION", "=NEWS"],
+    "debug_platform": ["tools/debug_platform_check.py"],
+    "net": ["tools/net_check.py"],
+    "net_meet": ["tools/net_meet_check.py"],
+    "look": ["tools/look_check.py"],
+}
+# tests/tools/test_<name>.py is a gate of its own, "unittest:<name>"; the slow ones have their input here
+INPUTS.update({
+    "unittest:guardrails": ["=tests/tools/test_guardrails.py", "=tools/run_gates.py", "=tools/gate_inputs.py", "=tools/hooks/*", "=tools/install_hooks.py",
+                            "=tools/freshness.py", "=tools/release_check.py", "=tools/claims_check.py", "=tools/gamectl.py",
+                            "=tools/toolchain.py", "=tools/build.py", "=tools/package_paths_check.py", "=modes/*", "=tools/pack_content.py", "=tools/recompile.py"],
+    "unittest:mod_profiles": ["tests/tools/test_mod_profiles.py", "=tools/mod_index_seed.json"],
+})
 
 SKIP_EXIT = 77  # a gate's own exit code for "I could not run"; its last line is the reason
 
@@ -110,6 +149,51 @@ def select(gates, which):
     return [g for g in gates if which in g[2]]
 
 
+def split_unit_tests(gates, root):
+    """The "unittest" gate as one gate per test file, so that a change runs the files it concerns."""
+    out = []
+    for g in gates:
+        tests = sorted(f for f in os.listdir(os.path.join(root, "tests", "tools")) if f.startswith("test_") and f.endswith(".py")) \
+            if g[0] == "unittest" and os.path.isdir(os.path.join(root, "tests", "tools")) else []
+        out += [("unittest:" + t[5:-3], g[1] + " -p " + t, g[2], g[3], g[4]) for t in tests] or [g]
+    return out
+
+
+class Passed:
+    """Which gates passed on which contents: empty files named by key in the git folder that all worktrees share."""
+
+    def __init__(self, root, py, oldpy):
+        import gate_inputs
+        self.tree = gate_inputs.Tree(root)
+        common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=root, capture_output=True, text=True, check=True)
+        self.dir = os.path.join(common.stdout.strip(), "sa-gates-passed")
+        os.makedirs(self.dir, exist_ok=True)
+        for f in os.scandir(self.dir):
+            if time.time() - f.stat().st_mtime > 30 * 86400:
+                os.remove(f.path)
+        self.machine = [sys.platform] + [subprocess.run(c, capture_output=True, text=True).stdout for c in
+                                         ([py, "-VV"], [oldpy, "-VV"], [os.environ.get("CXX") or shutil.which("c++") or py, "--version"])]
+
+    def file(self, gate):
+        """The marker of `gate` on the files as they are now; None for a gate that runs every time."""
+        specs = INPUTS.get(gate[0])
+        if not specs:
+            return None
+        also = list(self.machine)
+        if "game" in gate[4]:
+            st = os.stat(game_exe())
+            also.append("%s %d %d" % (game_exe(), st.st_size, st.st_mtime_ns))
+        return os.path.join(self.dir, self.tree.key(specs, gate[0], gate[1], *also))
+
+
+def passed_before(root, py, oldpy):
+    try:
+        return Passed(root, py, oldpy)
+    except (OSError, ImportError, subprocess.SubprocessError) as e:
+        print("gates: every gate runs (%s)" % e)
+        return None
+
+
 def skip_reason(gate, root):
     """-> (kind, reason) when the gate cannot run in this tree ("absent": the branch lacks the tool; "needs": a build is missing)."""
     for f in gate[4]:
@@ -124,9 +208,27 @@ def skip_reason(gate, root):
     return None
 
 
+def quoted(path):
+    """`path` as one word of a command for the system's shell."""
+    return subprocess.list2cmdline([path]) if os.name == "nt" else shlex.quote(path)
+
+
+def stop_all(p):
+    """Ends a gate's shell and everything it started."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True, timeout=30)
+        else:
+            os.killpg(p.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    if p.poll() is None:
+        p.kill()
+
+
 def run_one(gate, root, py, oldpy, env):
     name, cmd, _sets, timeout, _files = gate
-    cmd = cmd.format(py=py, oldpy=oldpy)
+    cmd = cmd.format(py=quoted(py), oldpy=quoted(oldpy))
     start = time.time()
     p = subprocess.Popen(cmd, shell=True, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
                          start_new_session=True)
@@ -135,10 +237,7 @@ def run_one(gate, root, py, oldpy, env):
         rc = p.returncode
         timed_out = False
     except subprocess.TimeoutExpired:
-        try:
-            os.killpg(p.pid, signal.SIGKILL)
-        except OSError:
-            p.kill()
+        stop_all(p)
         out = p.communicate()[0] or b""
         rc, timed_out = 124, True
     text = out.decode("utf-8", "replace")
@@ -155,17 +254,26 @@ def run_one(gate, root, py, oldpy, env):
             "tail": "\n".join(lines[-40:])}
 
 
-def run_all(root, which="commit", hook=None, gates=None, env=None, only="", skip="", allow="", jobs=8, out=print):
-    """Runs the gates of one set. -> (exit code, [result dicts]). Results are in table order."""
+def run_all(root, which="commit", hook=None, gates=None, env=None, only="", skip="", allow="", jobs=8, out=print, reuse=False):
+    """Runs the gates of one set. -> (exit code, [result dicts]). Results are in table order. reuse: a slow gate that passed on these very
+    files is not run again."""
     env = dict(env if env is not None else os.environ)
+    if os.name == "nt":  # the gates read and print UTF-8; Python there takes the computer's code page for both
+        env.setdefault("PYTHONUTF8", "1")
+        if not env.get("CXX") and not any(shutil.which(c, path=env.get("PATH")) for c in ("c++", "clang++", "g++")):  # the build's own compiler
+            bins = sorted(glob.glob(os.path.join(root, "build", "build-tools", "llvm-mingw-*", "bin")))
+            if bins:
+                env["PATH"] = bins[-1] + os.pathsep + env.get("PATH", "")
     py, oldpy = python_cmds(env)
-    chosen = select(gates if gates is not None else GATES, which)
+    chosen = split_unit_tests(select(gates if gates is not None else GATES, which), root)
     only_l, skip_l, allow_l = only.split(), skip.split(), allow.split()
     results = [None] * len(chosen)
-    todo = []
+    todo, marks = [], {}
+    passed = passed_before(root, py, oldpy) if reuse else None
     for i, g in enumerate(chosen):
         name = g[0]
-        if (only_l and name not in only_l) or name in skip_l:
+        names = {name, name.split(":")[0]}  # "unittest" means all of them
+        if (only_l and not names & set(only_l)) or names & set(skip_l):
             results[i] = {"name": name, "status": "skipped (asked)", "kind": "asked", "rc": None, "secs": 0,
                           "reason": "left out by SA_GATES_ONLY / SA_GATES_SKIP", "command": g[1]}
             continue
@@ -173,16 +281,28 @@ def run_all(root, which="commit", hook=None, gates=None, env=None, only="", skip
         if why:
             results[i] = {"name": name, "status": "SKIP", "kind": why[0], "rc": None, "secs": 0, "reason": why[1], "command": g[1]}
             continue
+        marks[i] = passed.file(g) if passed else None
+        if marks[i] and os.path.exists(marks[i]):
+            os.utime(marks[i])
+            results[i] = {"name": name, "status": "ok", "reused": True, "rc": 0, "secs": 0, "reason": "same files as when it passed", "command": g[1]}
+            continue
         todo.append(i)
     started = time.time()
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
         futs = {i: ex.submit(run_one, chosen[i], root, py, oldpy, env) for i in todo}
         for i, f in futs.items():
             results[i] = f.result()
+            if marks[i] and results[i]["status"] == "ok":
+                open(marks[i], "w").close()
     merge = which == "merge"
     failed, not_passed = [], []
+    same = [r["name"] for r in results if r.get("reused")]
+    if same:
+        out("  same  %d gates passed on these very files before: %s" % (len(same), " ".join(same)))
     for r in results:
         tag = r["status"]
+        if r.get("reused"):
+            continue
         if tag == "ok":
             out("  ok    %-16s %3ss  %s" % (r["name"], r["secs"], r["reason"]))
         elif tag == "FAIL":
@@ -217,7 +337,7 @@ def run_all(root, which="commit", hook=None, gates=None, env=None, only="", skip
         out("gates (%s): %d passed, %d LEFT OUT on request: this is not a full pass (%ds)"
             % (which, sum(1 for r in results if r["status"] == "ok"), len(left_out), total))
     else:
-        out("gates (%s): all passed (%ds)" % (which, total))
+        out("gates (%s): all passed (%ds)%s" % (which, total, ", %d run, %d unchanged" % (len(results) - len(same), len(same)) if same else ""))
     return 0, results
 
 
@@ -227,8 +347,11 @@ def main(argv=None):
     ap.add_argument("--hook", help="the git hook that runs this (pre-commit: commit set, or the merge set while a merge is being concluded; pre-merge-commit: merge set)")
     ap.add_argument("--json", help="write the results here")
     ap.add_argument("--list", action="store_true")
+    ap.add_argument("--all", action="store_true", help="run every gate of the set, also those whose files have not changed since they passed")
     ap.add_argument("--root", help="the checkout (default: the one the current folder is in)")
     a = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")  # a line the console cannot show does not end the run
     # git runs pre-merge-commit only for a merge without conflicts; one whose conflicts were resolved ends in `git commit`
     merging = a.hook == "pre-commit" and subprocess.run(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], capture_output=True).returncode == 0
     which = a.which or ("merge" if a.hook == "pre-merge-commit" or merging else "commit")
@@ -245,7 +368,8 @@ def main(argv=None):
     head = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True).stdout.strip()
     print("gates (%s)%s: %s in %s" % (which, " (%s hook)" % a.hook if a.hook else "", head, root))
     rc, results = run_all(root, which, a.hook, gates=gates, only=os.environ.get("SA_GATES_ONLY", ""), skip=os.environ.get("SA_GATES_SKIP", ""),
-                          allow=os.environ.get("SA_GATES_ALLOW_SKIP", ""), jobs=int(os.environ.get("SA_GATES_JOBS", "8") or 8))
+                          allow=os.environ.get("SA_GATES_ALLOW_SKIP", ""), jobs=int(os.environ.get("SA_GATES_JOBS", "8") or 8),
+                          reuse=not (a.all or os.environ.get("SA_GATES_ALL") or gates))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as f:
             json.dump({"set": which, "exit": rc, "gates": [{k: v for k, v in r.items() if k != "tail"} for r in results]}, f, indent=1)

@@ -580,8 +580,10 @@ namespace rhi
                              uint32_t height) override
             {
                 const D3D11_BOX box{srcX, srcY, 0, srcX + width, srcY + height, 1};
+                // [sa] a depth buffer is only copied whole, and without a box (Direct3D 11's rule)
+                const bool whole = !srcX && !srcY && width == src.desc().width && height == src.desc().height;
                 context()->CopySubresourceRegion(static_cast<D3DTexture &>(dst).texture.Get(), 0, dstX, dstY, 0,
-                                                 static_cast<D3DTexture &>(src).texture.Get(), 0, &box);
+                                                 static_cast<D3DTexture &>(src).texture.Get(), 0, whole ? nullptr : &box);
             }
 
             void resolveTexture(Texture &dst, Texture &src, uint32_t, uint32_t) override
@@ -1368,7 +1370,7 @@ namespace rhi
                 struct Span
                 {
                     std::string name;
-                    ComPtr<ID3D11Query> begin, end;
+                    ComPtr<ID3D11Query> begin, end, pixels; // [sa] pixels: PS2X_GPU_TIMING=pixels, the pixel shader runs of the span
                 };
                 struct FrameQueries
                 {
@@ -1380,6 +1382,7 @@ namespace rhi
                 FrameQueries current;
                 std::vector<FrameQueries> pending;
                 std::unordered_map<std::string, std::pair<double, uint64_t>> totals; // ms, spans
+                std::unordered_map<std::string, uint64_t> pixels; // [sa] pixel shader runs
                 uint64_t frames = 0;
                 std::chrono::steady_clock::time_point lastReport = std::chrono::steady_clock::now();
 
@@ -1410,6 +1413,14 @@ namespace rhi
                     sp.begin = timestamp(d);
                     if (sp.begin)
                         d.context()->End(sp.begin.Get());
+                    static const bool countPixels = sa_env::equalsAny("PS2X_GPU_TIMING", {"pixels"}).value_or(false);
+                    if (countPixels) // [sa]
+                    {
+                        const D3D11_QUERY_DESC qd{D3D11_QUERY_PIPELINE_STATISTICS, 0};
+                        d.m_device->CreateQuery(&qd, &sp.pixels);
+                        if (sp.pixels)
+                            d.context()->Begin(sp.pixels.Get());
+                    }
                     open.push_back(std::move(sp));
                 }
                 void pop(D3D11Device &d)
@@ -1418,6 +1429,8 @@ namespace rhi
                         return;
                     Span sp = std::move(open.back());
                     open.pop_back();
+                    if (sp.pixels)
+                        d.context()->End(sp.pixels.Get());
                     sp.end = timestamp(d);
                     if (sp.end)
                         d.context()->End(sp.end.Get());
@@ -1438,9 +1451,18 @@ namespace rhi
                         D3D11_QUERY_DATA_TIMESTAMP_DISJOINT dj{};
                         if (d.context()->GetData(f.disjoint.Get(), &dj, sizeof(dj), D3D11_ASYNC_GETDATA_DONOTFLUSH) != S_OK)
                             break;
-                        ++frames;
+                        // [sa] with pixel counts: only frames that draw the world, and every count waited for (a comparison needs whole frames)
+                        const bool whole = std::any_of(f.spans.begin(), f.spans.end(), [](const Span &s) { return s.pixels && s.name.rfind("draw", 0) == 0; });
+                        if (whole || f.spans.empty() || !f.spans.front().pixels)
+                            ++frames;
                         for (Span &sp : f.spans)
                         {
+                            D3D11_QUERY_DATA_PIPELINE_STATISTICS ps{};
+                            HRESULT got = S_FALSE;
+                            for (int i = 0; sp.pixels && got == S_FALSE && i < 100000; ++i)
+                                got = d.context()->GetData(sp.pixels.Get(), &ps, sizeof(ps), 0);
+                            if (got == S_OK)
+                                pixels[sp.name] += ps.PSInvocations;
                             UINT64 t0 = 0, t1 = 0;
                             if (!dj.Disjoint && dj.Frequency &&
                                 d.context()->GetData(sp.begin.Get(), &t0, sizeof(t0), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK &&
@@ -1455,15 +1477,17 @@ namespace rhi
                         }
                         pending.erase(pending.begin());
                     }
-                    if (!frames || std::chrono::steady_clock::now() - lastReport < std::chrono::seconds(5))
+                    static const std::chrono::milliseconds every(sa_env::intOr("PS2X_GPU_TIMING_MS", 5000)); // [sa] short for an explosion
+                    if (!frames || std::chrono::steady_clock::now() - lastReport < every)
                         return;
                     lastReport = std::chrono::steady_clock::now();
                     std::vector<std::pair<std::string, std::pair<double, uint64_t>>> rows(totals.begin(), totals.end());
                     std::sort(rows.begin(), rows.end(), [](const auto &a, const auto &b) { return a.second.first > b.second.first; });
                     std::fprintf(stderr, "[gpu-timing] %llu frames, GPU ms per frame by marker:\n", static_cast<unsigned long long>(frames));
                     for (const auto &[name, t] : rows)
-                        std::fprintf(stderr, "[gpu-timing] %8.3f ms %8.1f spans  %s\n", t.first / frames,
-                                     static_cast<double>(t.second) / frames, name.c_str());
+                        std::fprintf(stderr, "[gpu-timing] %8.3f ms %8.1f spans  %s%s\n", t.first / frames, static_cast<double>(t.second) / frames, name.c_str(),
+                                     pixels.count(name) ? ("  [" + std::to_string(pixels[name] / frames / 1000u) + " K pixels]").c_str() : "");
+                    pixels.clear();
                     totals.clear();
                     frames = 0;
                 }

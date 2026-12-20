@@ -310,5 +310,6 @@ namespace theme
         constexpr char32_t kShare = 0xE72D;    // an arrow out of a box: the system's share menu
         constexpr char32_t kCopy = 0xE8C8;     // two pages
         constexpr char32_t kMore = 0xE712;     // three dots: more actions
+        constexpr char32_t kGrip = 0xE784;     // six dots: the place to hold a row by
     }
 }

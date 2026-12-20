@@ -16,6 +16,7 @@
 // rand() results are kept and given again until 50/30 of game time (one PS2 frame) has passed. Nothing changes at a
 // step of 50/30 or more (cap 30, or a game slower than 30 fps).
 // SA_TIMING_SKY=0: as is. `timing sky [0|1|reset]`: switch live / the measured rates (per second of game time).
+#include "game/sa_ramview.h"
 #include "game/sa_timing.h"
 #include "game/sa_addr.h" // game addresses (SLUS_209.46)
 #include "game/sa_guest.h" // [sa] bugs3: inSpan / load / store
@@ -41,7 +42,7 @@ namespace gtasa::timing
         constexpr float kIndPerFrame = 0.3f * 60.0f;          // IndividualRotation's per-frame part
         constexpr int kStarSlots = 16;
 
-        uint8_t *g_ram = nullptr;
+        gtasa::RamPtr g_ram; // game/sa_ramview.h
         PS2Runtime::RecompiledFunction g_origUpdate = nullptr, g_origRand = nullptr;
         bool g_on = true;
 

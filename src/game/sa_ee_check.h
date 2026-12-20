@@ -21,6 +21,7 @@ namespace gtasa::eenative
         bool frames = true;  // RenderWare's frame hierarchy update (SA_FRAMES_NATIVE)
         bool visible = true; // on screen / behind an occluder (SA_VISIBLE_NATIVE)
         bool packets = true; // room in the packet under construction (SA_PACKETS_NATIVE)
+        bool particles = true; // an effect's particles, moved and drawn (SA_PARTICLES_NATIVE)
         bool node = true;    // one association's node of the animation blend, 0x105BA0 with the slerp and the sine (SA_ANIM_NODE_NATIVE)
         bool blend = true;   // the blend's loop over its nodes, 0x103080 (SA_ANIM_BLEND_NATIVE)
     };

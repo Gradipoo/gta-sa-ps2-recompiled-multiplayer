@@ -9,7 +9,7 @@ Sources (each used when present; the gitignored ones are also looked up in the m
   tools/relocate_tables.py         relocated tables (TABLES) and the exact PCs it patches (+ the names in its comments)
   src/game/sa_wideids.h            where this build keeps the relocated tables (wideids::k*)
   src/**                           constants (kFn* / k* = 0x00......, with their comments), hook registrations
-                                   (replaceFunction / lookupFunction / registerFunction), literal mentions
+                                   (tools/guesthooks.py), literal mentions
   src/game/sa_cleo_memshim.cpp     the verified PC <-> console tables (globals, CEntity, CPed, CVehicle)
   internal/research/*.md           address / field tables with a status column (gitignored, private)
   internal/research/names/*.csv    the original names of the US executable's functions and globals (gitignored, private): a lead with
@@ -26,6 +26,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import codeindex as ci  # noqa: E402
+import guesthooks  # noqa: E402
 import sa_paths  # noqa: E402  main_checkout
 
 ROOT = ci.ROOT
@@ -497,35 +498,13 @@ def callgraph(root=ROOT, rebuild=False):
 
 
 # ---- host hooks + mentions in src -----------------------------------------------------------------------------------
-HOOK_RX = re.compile(r"\b(replaceFunction|lookupFunction|registerFunction|replaceFunctionIf|hookFunction)\s*\(\s*([^,)]+)")
-
-
 @functools.lru_cache(None)
 def hooks(root=ROOT):
-    """[(addr or None, call, arg text, file:line, line text)] for every hook registration in src/."""
+    """[(addr or None, call, arg text, file:line, line text)] for every hook registration in src/ (tools/guesthooks.py finds them)."""
     out = []
-    idx = ci.load(root)
-    for rel, d in idx.items():
-        if not rel.startswith("src/") or d["lang"] != "c":
-            continue
-        consts = {}
-        for c in d["consts"]:
-            consts.setdefault(c["name"], c.get("value"))
-        text = _read(os.path.join(root, rel))
-        if not HOOK_RX.search(text):
-            continue
-        for n, line in enumerate(text.split("\n"), 1):
-            for m in HOOK_RX.finditer(line):
-                arg = m.group(2).strip()
-                v = None
-                lit = re.fullmatch(r"(0x[0-9A-Fa-f]+)[uU]?", arg)
-                if lit:
-                    v = int(lit.group(1), 16)
-                else:
-                    nm = re.sub(r"^.*::", "", arg)
-                    nm = re.sub(r"<.*", "", nm)
-                    v = consts.get(nm)
-                out.append((v, m.group(1), arg, "%s:%d" % (rel, n), line.strip()[:160]))
+    for r in guesthooks.replacements(root):
+        line = _read(os.path.join(root, r["file"])).split("\n")[r["line"] - 1].strip()[:160]
+        out += [(a, r["call"], r["arg"], "%s:%d" % (r["file"], r["line"]), line) for a in r["addresses"] or [None]]
     return out
 
 

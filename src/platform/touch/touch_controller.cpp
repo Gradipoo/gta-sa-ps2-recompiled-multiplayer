@@ -707,6 +707,7 @@ namespace touch
         case TopAction::ToggleControls: return "Hide buttons";
         case TopAction::SettingsMenu: return "Settings";
         case TopAction::Trainer: return "Trainer";
+        case TopAction::Multiplayer: return "Multiplayer";
         default: return m_schema->top[top].id;
         }
     }

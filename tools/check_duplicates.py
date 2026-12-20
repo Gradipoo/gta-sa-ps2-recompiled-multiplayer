@@ -30,6 +30,9 @@ Rules (scope: hand-written code, the files of tools/codeindex.py):
               RAM bound (0x02000000 / 32 * 1024 * 1024) that is new in its file. Designated headers (ADDRESS_HOMES) are
               exempt. Values known to be WRONG (tools/guestdb.py KNOWN_WRONG) or STALE (the original base of a
               relocated table) are called out by name.
+  hook-twice / hook-unknown
+              a game function that two places in src/ replace and tools/guesthooks.py does not list as a planned chain, or a
+              replacement whose address it cannot read.
   dup-reason  a baselined entry without a reason in tools/duplicates_reasons.json (a sentence of >= 3 words, or
               "to migrate: <home>"); a baselined env helper (never allowed).
   dup-ok-reason / dup-ok-stale
@@ -53,6 +56,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import codeindex as ci  # noqa: E402
+import guesthooks  # noqa: E402
 import find_helper as fh  # noqa: E402
 
 ROOT = ci.ROOT
@@ -874,6 +878,10 @@ def check(root=ROOT, baseline=None, cache=True, index=None):
     reasons = load_reasons(reasons_path(bpath))
     problems += reason_problems(base, reasons, os.path.relpath(reasons_path(bpath), root))
     problems += marker_problems(marker_report(index, root, state))
+    hooked = guesthooks.replacements(root, index)
+    more, twice, unknown = guesthooks.hook_problems(hooked)
+    problems += more
+    notes.append("%d game functions replaced more than once, %d replacements with an address not known (python3 tools/guesthooks.py)" % (len(twice), unknown))
     rc = reason_counts(base, reasons)
     if rc["to_migrate"]:
         notes.append("%d of %d baselined entries are marked '%s' (--list-reasons)" % (rc["to_migrate"], rc["entries"], MIGRATE))

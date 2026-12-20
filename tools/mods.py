@@ -68,9 +68,13 @@ MAX_IMG_ARCHIVED = 8192 << 20  # an .img: the loader reads its entries one at a 
 MAX_IMG_FOLDER = 8192 << 20
 DISK_RESERVE = 1024 << 20     # left free after a big copy
 ASK_BIG = "mod_ask_big"       # the failure code whose message is a question: the same command with --big is the yes
+ASK_PASSWORD = "mod_password"  # a copy with a password: the launcher asks for it and runs the command again with SA_MOD_PASSWORD set
+PASSWORD_ENV = "SA_MOD_PASSWORD"  # the password goes in by this environment variable (never an argument another program can list), read once by main()
+SECRET = {"password": ""}     # what the person typed; never printed, never logged, never passed to a tool in an argument
+PASSWORD_TOOLS = ("7zz", "7z", "7za", "unrar")  # the unpackers that take it on stdin (unar and bsdtar want it as an argument)
 
 DISC = {".dff", ".txd", ".col", ".ifp", ".png", ".tga", ".dds", ".bmp"}
-DATA = {".ide", ".ipl", ".dat", ".cfg", ".zon"}
+DATA = {".ide", ".ipl", ".dat", ".cfg", ".zon", ".scm", ".fxs"}
 SCRIPT = {".lua"}
 PROGRAM = {".cs", ".cs3", ".cs4", ".cm", ".cleo", ".asi", ".dll", ".exe"}
 AUDIO = {".wav", ".mp3", ".ogg", ".fxt", ".gxt", ".sf"}
@@ -80,7 +84,8 @@ IMAGES = {".png", ".jpg", ".jpeg", ".tga", ".dds", ".bmp"}
 GAME_TREE = {"models", "data", "anim", "cleo", "text", "audio", "movies", "scripts", "gta3.img", "modloader", "stream",
              "icons"}
 WRAPPERS = {"gta san andreas", "gta sa", "gtasa", "gta_sa", "gta-sa", "san andreas", "mods", "mod", "files", "install",
-            "game folder", "to sa folder", "modloader"}
+            "game folder", "to sa folder", "modloader",
+            "mpack", "mpack1", "mpack2", "mpack3", "mpack4", "mpack5", "mpack6", "mpack7", "mpack8", "mpack9"}
 JUNK = {"__macosx", ".ds_store", "thumbs.db", "desktop.ini"}
 STATE = "modmanager.ini"
 # A whole PC game folder (a zip or folder such as "GTA San Andreas 20th Anniversary Edition": the game's own audio, models and
@@ -93,6 +98,50 @@ LEFT = []   # the same as data: [{"what", "files", "bytes", "why"}] (the launche
 JOURNAL = ".install-journal.json"  # the mods an install is moving into place: a stop in the middle is undone from it
 PACK = {}   # the install's pack options (--pack-id --pack-name --pack-version --leave-off --priority --skip): see pack_options()
 RESULT = {}  # what the last install did besides the names: replaced mods, parts left off
+
+
+class PasswordNeeded(Exception):
+    """The archive has a password: none was given (wrong False) or the one given does not fit (wrong True). `hint` is what its comment
+    offers, "" when it offers none."""
+
+    def __init__(self, name, hint="", wrong=False):
+        Exception.__init__(self, name)
+        self.name, self.hint, self.wrong = name, hint, wrong
+
+
+class UseExternal(Exception):
+    """A zip whose encryption (AES) Python's zipfile cannot read: an installed 7-Zip does."""
+
+
+PASSWORD_WORDS = r"(?:password|passwort|pass|pwd|parola|şifre|sifre|contraseña|senha|mot de passe|пароль|密码)"
+
+
+def archive_password_hint(comment):
+    """The password an archive's comment names ("Password: libertycity", "Пароль: ..."), else "". bytes or text."""
+    if isinstance(comment, bytes):
+        try:
+            comment = comment.decode("utf-8")
+        except UnicodeError:
+            comment = comment.decode("cp437", "replace")
+    m = re.search(r"(?i)\b" + PASSWORD_WORDS + r"\s*(?:is\s*)?[:=\-]\s*[\"'«]?([^\s\"'»]{1,64})", comment or "")
+    return m.group(1) if m else ""
+
+
+def password_question(e):
+    name = e.name
+    return ("The password does not fit %s. Try again." if e.wrong else "%s has a password.") % name
+
+
+def ask_password(e):
+    """No password was given (or a wrong one): in a terminal, ask for it without echo and return it; for the launcher, say so with a
+    failure it turns into its password box (the hint and "wrong" ride along in the event), and stop."""
+    if tc.json_progress():
+        tc.event(error=ASK_PASSWORD, message=password_question(e), password_hint=e.hint, password_wrong=bool(e.wrong), password_name=e.name)
+        sys.exit("error: " + password_question(e))
+    if not (sys.stdin and sys.stdin.isatty()):
+        sys.exit("error: %s Put the password in the environment variable %s and run it again." % (password_question(e), PASSWORD_ENV))
+    import getpass
+    return getpass.getpass("%s (password%s): " % (e.name, " [" + e.hint + "]" if e.hint else ""))
 
 
 class Cancelled(SystemExit):
@@ -474,12 +523,25 @@ def unzip(path, dest, space_at=None, big=False):
     tc.stage("check", "Checking the archive")
     with zipfile.ZipFile(path) as z:
         chosen, parts, left, total = zip_plan(z)
+        base = os.path.basename(path)
+        locked = [info for info, _ in chosen if info.flag_bits & 1]
+        if locked:  # a password: zipfile reads the old ZipCrypto itself; AES (method 99) goes to an installed 7-Zip
+            if not SECRET["password"]:
+                raise PasswordNeeded(base, archive_password_hint(z.comment))
+            if any(info.compress_type == 99 for info in locked):
+                raise UseExternal()
+            z.setpassword(SECRET["password"].encode("utf-8"))
         if left:
             NOTES.append(left_out_text(left))
             LEFT[:] = left_out_data(left)
         if total > MAX_TOTAL and not big:
             tc.fail(big_question(os.path.basename(path), total), ASK_BIG)
-        bad = z.testzip() if total < (64 << 20) else None  # small archives: every file is read once to find a damaged one
+        try:
+            bad = z.testzip() if total < (64 << 20) else None  # small archives: every file is read once to find a damaged one
+        except RuntimeError:  # ZipCrypto: the password's check byte does not fit
+            raise PasswordNeeded(base, archive_password_hint(z.comment), True)
+        if bad and locked:  # a wrong ZipCrypto password passes its check byte one time in 256 and fails here
+            raise PasswordNeeded(base, archive_password_hint(z.comment), True)
         if bad:
             tc.fail("the zip is damaged (%s cannot be read)" % bad, "mod_bad_archive")
         check_space(space_at or dest, total)
@@ -508,7 +570,15 @@ def unzip(path, dest, space_at=None, big=False):
                         METER.add(len(chunk), part.split("/")[-1] if part else name)
             except (zlib.error, EOFError):
                 written = -1
-            except (RuntimeError, NotImplementedError) as e:  # a password, a packing method zipfile does not know
+            except zipfile.BadZipFile:
+                if locked:
+                    raise PasswordNeeded(base, archive_password_hint(z.comment), True)
+                raise
+            except RuntimeError as e:
+                if locked:  # "Bad password for file"
+                    raise PasswordNeeded(base, archive_password_hint(z.comment), True)
+                tc.fail("%s cannot be unpacked: %s" % (rel, e), "mod_bad_archive")
+            except NotImplementedError as e:  # a packing method zipfile does not know
                 tc.fail("%s cannot be unpacked: %s" % (rel, e), "mod_bad_archive")
             if written != info.file_size:
                 tc.fail("the zip is damaged (%s does not unpack to the size it says)" % rel, "mod_bad_archive")
@@ -679,9 +749,16 @@ def no_unpacker_hint():
             "(macOS: brew install unar; Windows: winget install 7zip.7zip; Linux: sudo apt install unar). The launcher and the game unpack it without one" % fix)
 
 
-def run_external(argv, work, log, total, most):
-    """Runs an unpacker and shows its progress by what it has written into `work`. (exit code, stopped because it wrote over `most`)."""
-    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=external_env())
+def run_external(argv, work, log, total, most, secret=""):
+    """Runs an unpacker and shows its progress by what it has written into `work`. (exit code, stopped because it wrote over `most`).
+    `secret` (a password) goes in on the tool's standard input, one line: never in `argv`, where any program could list it."""
+    proc = subprocess.Popen(argv, stdin=subprocess.PIPE if secret else subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=external_env())
+    if secret:
+        try:
+            proc.stdin.write((secret + "\n").encode("utf-8"))
+            proc.stdin.close()
+        except OSError:  # the tool did not wait for it
+            pass
     try:
         while True:
             try:
@@ -703,8 +780,11 @@ def unpack_external(archive, dest, space_at=None, big=False):
     (True, ""): unpacked. (False, why): no tool, or none could open it (the caller keeps the archive in the inbox and says why).
     An unsafe or too big archive stops the command (tc.fail), as a zip does."""
     tools = archive_tools(archive)
+    secret = SECRET["password"]
+    if secret:  # only the tools that read it from stdin
+        tools = [t for t in tools if t[0] in PASSWORD_TOOLS]
     if not tools:
-        why = no_unpacker_hint()
+        why = no_unpacker_hint() if not secret else password_tool_hint()
         print("[mods] " + os.path.basename(archive) + ": " + why)
         return False, why
     tc.stage("check", "Checking the archive")
@@ -721,15 +801,20 @@ def unpack_external(archive, dest, space_at=None, big=False):
     METER.mod = os.path.basename(archive)
     METER.emit(True)
     work = os.path.join(dest, ".sa-ext")
+    locked = False  # a tool's own words say the archive has a password
     for name, path in tools:
         shutil.rmtree(work, ignore_errors=True)
         os.makedirs(work)
         METER.done = 0
         with tempfile.TemporaryFile(dir=os.path.dirname(dest)) as log:  # beside the mods, like everything an install writes
             try:
-                code, over = run_external(external_argv(name, path, archive, work), work, log, total, most)
+                code, over = run_external(external_argv(name, path, archive, work), work, log, total, most, secret if name in PASSWORD_TOOLS else "")
             except OSError:
                 continue
+            if code != 0:
+                log.seek(0)
+                said = log.read(1 << 16).decode("utf-8", "replace").lower()
+                locked = locked or any(w in said for w in ("password", "passphrase", "encrypted", "break signaled"))
         if over:
             tc.fail("the archive unpacks to more than %d MB or %d entries: unpack it yourself and install the folder" % (most >> 20, MAX_ENTRIES), "mod_too_big")
         if code != 0 and free_room(dest) < 64 << 20:
@@ -765,9 +850,17 @@ def unpack_external(archive, dest, space_at=None, big=False):
         print("[mods] %s unpacked with %s" % (os.path.basename(archive), name))
         return True, ""
     shutil.rmtree(work, ignore_errors=True)
+    if locked:  # asked for, or the one given does not fit
+        raise PasswordNeeded(os.path.basename(archive), "", bool(secret))
     why = "the unpackers on this computer could not open it (damaged or password protected?). Unpack it yourself and install the folder"
     print("[mods] %s: %s" % (os.path.basename(archive), why))
     return False, why
+
+
+def password_tool_hint():
+    fix = {"win32": "winget install 7zip.7zip", "darwin": "brew install sevenzip"}.get(
+        sys.platform, "sudo pkg install 7-zip" if sys.platform.startswith("freebsd") else "sudo apt install 7zip")
+    return ("a copy with a password needs 7-Zip (or unrar for a .rar) on this computer, and none was found. To open it here: %s" % fix)
 
 
 def gb_text(n):
@@ -985,10 +1078,37 @@ def add_sound_zips(staging, outs, fallback):
         os.remove(path)
 
 
+# a mod's numbered saved-mission files (DYOM1.dat ...): a PC player drops them into one folder, so they belong at the mod's root
+MISSION_FILE = re.compile(r"dyom\d+\.dat$", re.I)
+# a PC "mission pack" folder (MPACK): its three files as the game folder would hold them
+MPACK_FILES = (("scr.scm", ("data", "script", "main.scm")), ("script.img", ("data", "script", "script.img")),
+               ("text.gxt", ("text", "american.gxt")))
+
+
+def pc_folders(staging):
+    """PC-only folder shapes in the unpacked tree, laid out as a mod folder before it is placed (pcFolders of
+    src/game/sa_mod_install.cpp: the same rules)."""
+    for base, dirs, files in list(os.walk(staging)):
+        here = {n.lower(): n for n in files}
+        if "scr.scm" in here:
+            for name, to in MPACK_FILES:
+                target = os.path.join(base, *to)
+                if name in here and not os.path.exists(target):
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    os.replace(os.path.join(base, here[name]), target)
+        if base != staging and not any(d.lower() == "sd" for d in dirs):  # beside SD/ (their sound) they are at the root already
+            for name in sorted(files):
+                target = os.path.join(os.path.dirname(base), name)
+                if MISSION_FILE.match(name) and not os.path.exists(target):
+                    os.replace(os.path.join(base, name), target)
+
+
 def place(staging, fallback, root, one, source_name):
     """The unpacked tree in `staging` moved into the mods folder as one mod or several (sa_modmgr.cpp place)."""
     remove_junk(staging)
+    pc_folders(staging)
     top, candidate, via_modloader, into_mod, sides = staging, "", False, False, None
+    beside = []  # game-tree folders next to modloader/ (Effects Loader's models/effects/): one more mod each (sa_mod_install.cpp planLayout)
     for _ in range(5):
         dirs, other = [], False
         for c in children(top):
@@ -1002,6 +1122,10 @@ def place(staging, fallback, root, one, source_name):
         if len(real) == 2 and {os.path.basename(d).lower() for d in real} == set(PACK_SIDES):
             sides = {os.path.basename(d).lower(): d for d in real}  # a game folder's mod places, side by side
             break
+        names = [os.path.basename(d).lower() for d in real]
+        if not via_modloader and len(real) > 1 and "modloader" in names and all(n in GAME_TREE and n != "cleo" for n in names):
+            beside = [d for d in real if os.path.basename(d).lower() != "modloader"]
+            real = [d for d in real if os.path.basename(d).lower() == "modloader"]
         if len(real) != 1:
             break
         name = os.path.basename(real[0]).lower()
@@ -1041,6 +1165,15 @@ def place(staging, fallback, root, one, source_name):
             consider(m, os.path.basename(m))
     elif holds_useful(top):
         consider(top, candidate or fallback)
+    for d in beside:  # kept as a game tree (models/effects/...) in a folder of its own, a part of the pack
+        packs_in = sorted({o[2] for o in outs if o[2]})
+        pack = packs_in[0] if len(packs_in) == 1 else candidate or fallback
+        effects = all(os.path.relpath(os.path.join(b, f), d).replace(os.sep, "/").split("/")[0].lower() == "effects"
+                      for b, _, fs in os.walk(d) for f in fs if ext(f) in USEFUL)
+        wrap = os.path.join(staging, ".beside-" + os.path.basename(d))
+        os.makedirs(wrap, exist_ok=True)
+        os.replace(d, os.path.join(wrap, os.path.basename(d)))
+        outs.append((wrap, pack + " - " + ("Effects" if effects else os.path.basename(d)), pack))
     leave_out(staging, PACK.get("leave_out", []))
     add_sound_zips(staging, outs, fallback)
     if not outs:
@@ -1293,7 +1426,8 @@ def finish_place(root, outs, prios, source_name):
             made.append(os.path.basename(to))
             # [sa] a pack part whose folder starts with '.' is optional: PC Mod Loader ignores it, so it is installed switched off
             optional = total > 1 and os.path.basename(folder).startswith(".")
-            if (optional or name.lower() in leave_off or (pack or "").lower() in leave_off) and os.path.basename(to).lower() not in known:
+            # like --priority, --leave-off takes a piece of the part's name: the full one starts with the name of the player's file
+            if (optional or any(k and k in name.lower() for k in leave_off) or (pack or "").lower() in leave_off) and os.path.basename(to).lower() not in known:
                 off.append(os.path.basename(to))
             METER.mods_done = index + 1
             METER.add(0, name, force=index + 1 == total)
@@ -1347,6 +1481,10 @@ def install(source, one=False, keep=True, big=False, inbox=False):
                 unzip(source, staging, root, big)
             except (zipfile.BadZipFile, UnicodeDecodeError):
                 tc.fail("%s is not a readable zip" % os.path.basename(source), "mod_bad_archive")
+            except UseExternal:  # an AES zip: nothing was written yet
+                ok, why = unpack_external(source, staging, root, big)
+                if not ok:
+                    tc.fail(why, "mod_failed")
         elif archive_ext:
             ok, why = unpack_external(source, staging, root, big)
             if not ok:  # it stays in the inbox (the game also tries libarchive, then the same tools, when it starts)
@@ -1380,7 +1518,12 @@ def install_many(sources, one=False, big=False):
             tc.fail(big_question(os.path.basename(os.path.abspath(source)), size), ASK_BIG)
     for source in sources:
         stop_if_asked()  # a Cancel that came while the mod before it was being finished
-        m, p, q, w = install(source, one, big=big)
+        while True:
+            try:
+                m, p, q, w = install(source, one, big=big)
+                break
+            except PasswordNeeded as e:  # a terminal asks here; the launcher is told and runs the command again with the password
+                SECRET["password"] = ask_password(e)
         made += m
         packs += p
         if q:
@@ -1563,7 +1706,10 @@ def install_inbox(big=False):
             question = question or big_question(os.path.basename(z), archive_bytes(z))
             continue
         else:  # an archive, read where it is: it can be gigabytes too
-            m, p, q, w = install(z, keep=False, big=big, inbox=True)
+            try:
+                m, p, q, w = install(z, keep=False, big=big, inbox=True)
+            except PasswordNeeded:  # no box in the inbox: it stays, and Add mod asks
+                m, p, q, w = [], [], os.path.basename(z), "it has a password: add it with Add mod and type the password there"
         if q:  # no unpacker (or none could open it): it stays in the inbox
             held.append(q)
             why = why or w
@@ -1741,10 +1887,8 @@ def switch_all(on):
     tc.event(result="ok", command="enable-all" if on else "disable-all", message=message)
 
 
-def move(name, step):
-    """Load order: step -1 earlier (lower priority, applied first), +1 later (wins). Writes distinct priorities."""
-    root, _ = find_mod(name)
-    state = read_state(root)
+def load_entries(root, state, keep=""):
+    """The mods in load order (names); a mod whose priority is 0 or less is switched off by it: not listed, unless it is `keep`."""
     saved = {k.lower(): v for k, v in state["priority"]}
     entries = []
     for path in children(root):
@@ -1755,17 +1899,48 @@ def move(name, step):
             pr = int(saved.get(n.lower(), mod_ini(path).get("priority", 50)))
         except ValueError:
             pr = 50
-        entries.append([pr, n.lower(), n])
-    entries.sort()
-    at = next(i for i, e in enumerate(entries) if e[2] == name)
-    to = at + step
-    if 0 <= to < len(entries):
-        entries[at], entries[to] = entries[to], entries[at]
-    state["priority"] = [[e[2], str(min(100, 10 + i * 2))] for i, e in enumerate(entries)]
+        if pr > 0 or n == keep:
+            entries.append((pr, n.lower(), n))
+    return [e[2] for e in sorted(entries)]
+
+
+def write_order(root, state, names):
+    """Distinct priorities for `names` in this order: steps of two from 10 while they fit under 100, else one by one (no two the same)."""
+    listed = {n.lower() for n in names}
+    state["priority"] = [kv for kv in state["priority"] if kv[0].lower() not in listed and os.path.isdir(os.path.join(root, kv[0]))]
+    state["priority"] += [[n, str(10 + i * 2 if len(names) <= 46 else 1 + i)] for i, n in enumerate(names)]
     write_state(root, state)
+
+
+def move(name, step):
+    """Load order: step -1 earlier (lower priority, applied first), +1 later (wins)."""
+    root, _ = find_mod(name)
+    state = read_state(root)
+    names = load_entries(root, state, name)
+    at = names.index(name)
+    to = at + step
+    if 0 <= to < len(names):
+        names[at], names[to] = names[to], names[at]
+    write_order(root, state, names)
     message = "%s now loads %s" % (name, "later (wins more files)" if step > 0 else "earlier")
     print("[mods] " + message)
     tc.event(result="ok", command="later" if step > 0 else "earlier", name=name, message=message)
+
+
+def set_order(given):
+    """Load order in one write: the named mods take the places they hold now in the order given; every other mod keeps its place."""
+    for n in given:
+        root, _ = find_mod(n)
+    state = read_state(root)
+    names = load_entries(root, state)
+    wanted = list(dict.fromkeys(n for n in given if n in names))
+    places = [i for i, n in enumerate(names) if n in wanted]
+    for i, n in zip(places, wanted):
+        names[i] = n
+    write_order(root, state, names)
+    message = "The load order is changed: applies at the next start"
+    print("[mods] " + message)
+    tc.event(result="ok", command="order", name=given[0], message=message)
 
 
 def queue(source):
@@ -1931,17 +2106,18 @@ def main():
     sub.add_parser("remove-pack", parents=[after]).add_argument("name")
     sub.add_parser("enable-all", parents=[after])
     sub.add_parser("disable-all", parents=[after])
-    for verb in ("enable", "disable"):
+    for verb in ("enable", "disable", "order"):
         sub.add_parser(verb, parents=[after]).add_argument("name", nargs="+")
     for verb in ("remove", "earlier", "later", "allow", "revoke"):
         sub.add_parser(verb, parents=[after]).add_argument("name")
     import mod_profiles  # imports this module: loaded here, not at the top
     mod_profiles.add_parsers(sub, after)
     a = ap.parse_args()
+    SECRET["password"] = os.environ.pop(PASSWORD_ENV, "")  # once, and no tool started later inherits it
     if a.progress == "json":
         tc.set_json_progress()
     if a.cmd in ("install", "install-inbox", "remove-pack"):  # Cancel: the launcher's SIGTERM stops the work and undoes it
-        for sig in (signal.SIGTERM, signal.SIGINT):
+        for sig in (signal.SIGTERM, signal.SIGINT, getattr(signal, "SIGBREAK", signal.SIGINT)):  # Windows: a Cancel is Ctrl+Break to the process group
             signal.signal(sig, _stop)
     if a.cmd in mod_profiles.COMMANDS:
         mod_profiles.run(a)
@@ -1971,6 +2147,8 @@ def main():
         switch_all(a.cmd == "enable-all")
     elif a.cmd in ("earlier", "later"):
         move(a.name, 1 if a.cmd == "later" else -1)
+    elif a.cmd == "order":
+        set_order(a.name)
     elif a.cmd in ("enable", "disable"):
         switch(a.name, a.cmd == "enable")
     elif a.cmd in ("allow", "revoke"):

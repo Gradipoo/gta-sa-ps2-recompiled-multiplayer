@@ -1,4 +1,5 @@
 // [sa] See sa_trainer.h.
+#include "game/sa_ramview.h"
 #include "game/sa_wideids.h" // [sa] wide ids: the model-info table's address
 #include "game/sa_guest.h" // guest RAM accessors
 #include "game/sa_hook.h" // [sa] sa_hook::tryReplace / replace
@@ -62,6 +63,7 @@
 #include "ui/menu_touch.h" // [sa] touch in the panel: arrows, switches, Go, drag scroll
 #include "ui/theme.h"      // [uipolish] the shared look and text sizes
 #include "ui/settings_menu.h"
+#include "ui/ask_card.h" // [sa] F5 > Settings > Quit the game asks first
 #include "ui/unified_menu.h" // [sa] unified menu: rail, description panel
 #include "ui/menu_fit.h"     // [sa] fitted width, bottom sheet,  (docs/UX_MENUS.md)
 #include "ui/gametext.h"    // [sa] the menus' language: the English text is looked up where it is drawn
@@ -198,8 +200,16 @@ namespace gtasa::trainer
             uint32_t addr = 0, a[4] = {};
             bool hasF = false; // [sa] f12 / f13 are set for the call (float arguments of the o32 / EE ABI)
             float f12 = 0, f13 = 0;
+            int wait = 0; // [sa] not done and no call: the job rests this many game frames, then its next step runs (no v0 change)
         };
-        Step done(std::string m = "ok") { return Step{true, std::move(m), 0, {}, false, 0, 0}; }
+        Step done(std::string m = "ok") { return Step{true, std::move(m), 0, {}, false, 0, 0, 0}; }
+        Step waitFrames(int n)
+        {
+            Step s;
+            s.done = false;
+            s.wait = n;
+            return s;
+        }
         Step call(uint32_t addr, uint32_t a0 = 0, uint32_t a1 = 0, uint32_t a2 = 0, uint32_t a3 = 0)
         {
             Step s;
@@ -352,6 +362,7 @@ namespace gtasa::trainer
             bool hasJob = false;
             int stage = 0;
             uint32_t v0 = 0, scratch = 0;
+            int wait = 0; // [sa] game frames the job still rests (Step::wait)
             std::chrono::steady_clock::time_point started; // [sa] when the current job began (trainer watchdog)
         } g_run;
 
@@ -394,9 +405,20 @@ namespace gtasa::trainer
                     g_run.started = std::chrono::steady_clock::now();
                     g_run.stage = 0;
                     g_run.v0 = 0;
+                    g_run.wait = 0;
+                }
+                if (g_run.wait > 0) // [sa] a step asked to rest: one frame less, and the frame goes on without it
+                {
+                    --g_run.wait;
+                    return true;
                 }
                 Game game{g_run.scratch};
                 const Step s = g_run.job.step(game, g_run.v0, g_run.stage++);
+                if (!s.done && s.wait > 0)
+                {
+                    g_run.wait = s.wait;
+                    return true;
+                }
                 if (s.done)
                 {
                     if (g_run.job.reply)
@@ -1208,8 +1230,20 @@ namespace gtasa::trainer
 
         void spawnVehicleSteps(int model, ps2control::Reply reply, bool drive)
         {
-            postSteps([model, drive](Game &g, uint32_t v0, int stage) {
-                if (stage >= 2)
+            // [sa] SETTLE (public issue 56): a bike spawned and seated in the same frame never ran one frame of its own before the
+            // player sat on it: its +0xAC (centre of mass height) kept the constructor's 0.1 instead of the handling's value (-0.09 on the
+            // Sanchez, set by the first physics frame of a bike nobody rides) and its front wheel lifted about 40 % more, in the
+            // acceleration and under braking, until CJ got off and on again. The seat of a car, bike or bicycle waits kSettle game frames
+            // (SA_TRAINER_SPAWN_SETTLE=0: seated at once, the old behaviour).
+            static const int kSettle = sa_env::intClamped("SA_TRAINER_SPAWN_SETTLE", 3, 0, 30);
+            struct Flow
+            {
+                int fin = 2;          // the stage at which the seat call has returned
+                bool placed = false;  // the car is turned, noted and owned (done once, the wait comes after it)
+            };
+            auto flow = std::make_shared<Flow>();
+            postSteps([model, drive, flow](Game &g, uint32_t v0, int stage) {
+                if (stage >= flow->fin)
                 {
                     // stage 2: the warp call has returned
                     const uint32_t ped = playerPed();
@@ -1252,13 +1286,14 @@ namespace gtasa::trainer
                     toast(gt::tagged("Vehicle {0} did not spawn", {fmt<48>("%d", model)}));
                     return done(fmt<256>("error model %d did not spawn", model));
                 }
+                if (!flow->placed)
                 {
                     const char *vn = itemName(lists::vehicles(), model);
                     toast(gt::tagged("Car spawned: {0}", {std::string(vn ? vn : "?")}));
                 }
                 // the game places it across the player's heading; turn it to face the same way (flat, upright, at rest)
                 const uint32_t ped = playerPed(), m = rdu(v0 + 0x14), pm = rdu(ped + 0x14);
-                if (inRam(m, 0x40) && inRam(pm, 0x40))
+                if (!flow->placed && inRam(m, 0x40) && inRam(pm, 0x40))
                 {
                     float fx = rdf(pm + 0x10), fy = rdf(pm + 0x14);
                     const float len = std::sqrt(fx * fx + fy * fy);
@@ -1277,6 +1312,16 @@ namespace gtasa::trainer
                 static const bool owned = sa_env::defaultOn("SA_TRAINER_SPAWN_OWNED");
                 if (owned)
                     wr8(v0 + addr::kVehFlags432, static_cast<uint8_t>(rd8(v0 + addr::kVehFlags432) | addr::kVehFlag432Taken));
+                // helicopters, planes and boats showed no such difference (checked +0xAC of seated-at-once and parked ones); they are
+                // seated at once, as before (type byte +0x5D0, eVehicleType: 3 heli, 4 plane, 5 boat, 7 / 8 the fixed-wing / rotor stand-ins FHELI / FPLANE)
+                const uint8_t vtype = rd8(v0 + 0x5D0u);
+                const bool afloatOrAir = vtype == 3 || vtype == 4 || vtype == 5 || vtype == 7 || vtype == 8;
+                if (drive && kSettle > 0 && !afloatOrAir && !flow->placed)
+                {
+                    flow->placed = true;
+                    flow->fin = 3; // the seat is the next stage's call, the finish the one after
+                    return waitFrames(kSettle);
+                }
                 uint32_t cur = 0;
                 // [sa] Already driving another vehicle (the usual case when spawning several in a row): leave it first, the way the
                 // game's own seat code leaves things (driver slot empty, ped not "in vehicle"), then sit in the new one. Before this the
@@ -2512,7 +2557,7 @@ namespace gtasa::trainer
             setFreecam(false);
         plForbidden();
     }
-    uint8_t *guestRam() { return g_installed ? g_ram : nullptr; }
+    uint8_t *guestRam() { return t_ramView ? t_ramView : g_installed ? g_ram : nullptr; } // t_ramView: game/sa_ramview.h
     bool postGuest(GuestStepFn step, bool changesGame)
     {
         if (!g_installed)

@@ -88,6 +88,14 @@ licence files), Ninja 1.13.2 (Apache-2.0), FFmpeg's source archive as published,
 above, without their tests and documentation. Each archive has its project's licence file inside; `tools/bundled_lock.json` says
 where each came from.
 
+## In the Windows package (`python/`, `bundled/`)
+
+The sources of the same libraries in `bundled/` (without CMake, Ninja and FFmpeg), and in `python/`:
+
+| Component | What | Licence |
+|---|---|---|
+| CPython 3.14.11, python.org's 64-bit embeddable package, unchanged (with the libraries it carries: OpenSSL, zlib-ng, bzip2, xz, zstd, expat, libffi, mpdecimal, HACL*, SQLite, LibTomMath and Microsoft's Visual C++ runtime) | running the project's tools on a PC without Python, standard library only | PSF-2.0; the parts each under their own licence. Text: `python/LICENSE.txt` in the package |
+
 ## In the Linux AppImage, for building the game on a computer without a compiler (the Steam Deck)
 
 `tools/package_appimage.py` makes it (docs/LINUX.md "AppImage"); the exact files and their SHA-256 are in

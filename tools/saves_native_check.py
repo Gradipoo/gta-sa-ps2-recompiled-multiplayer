@@ -44,9 +44,10 @@ def check(cond, what):
 
 
 def build_cli(out_dir):
+    zflags, zlibs = headless.zlib_args("saves_native_check")
     return headless.build_test("saves_native_check", SOURCES, "saves_native_cli", out_dir=out_dir, includes=("launcher",),
                                deps=("launcher/model/saves_native.h", "launcher/model/saves_formats.h","launcher/model/mods_native.h", "src/util/*.h"),
-                               flags=("-std=c++20", "-O1", "-Wall", "-Wextra", "-Wno-deprecated-declarations", "-DSA_MODS_ZLIB"), libs=("-lz",),
+                               flags=("-std=c++20", "-O1", "-Wall", "-Wextra", "-Wno-deprecated-declarations", "-DSA_MODS_ZLIB", *zflags), libs=zlibs,
                                label="saves-native")
 
 

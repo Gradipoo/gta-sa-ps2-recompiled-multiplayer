@@ -102,7 +102,7 @@ Add it to **Mods > Catalogue**: follow [MOD_CATALOGUE.md](MOD_CATALOGUE.md), als
 
 ## Host calls PC mods need that are missing
 
-The Lua API (`game.api` "0.8", [MODS.md](MODS.md)) covers spawning, the player, vehicles, peds, objects, time, weather,
+The Lua API (`game.api` "0.9", [MODS.md](MODS.md)) covers spawning, the player, vehicles, peds, objects, time, weather,
 text (the game's boxes and free text), drawing on the HUD (text, boxes, list menus), a basic camera, keys, the pad's buttons,
 events, timers, multiplayer (the other players, messages between games), the map (the marker, roads and routes, blips, race checkpoints) and a few state queries (`vehicle.isInAir`, `ped.vehicle`, `player.isOnFoot`, `world.distance`). What popular PC ASI / CLEO mods use beyond that, ranked by how many of the mods tried in
 [MODS_COMPAT.md](MODS_COMPAT.md) ("What is missing") and by how often they turn up on PC mod sites. None of these exists yet
@@ -110,14 +110,14 @@ events, timers, multiplayer (the other players, messages between games), the map
 
 | Rank | Missing call | Needed by | Note |
 |---|---|---|---|
-| 1 | **HUD sprites**: images from a mod `.txd` / loose image file, icons on the radar | fuel and speed mods with art, minimap add-ons, kill counters | 0.3 has `hud.text`, `hud.rect` and `ui.menu` (gauges from boxes); no images, no text measuring |
+| 1 | **HUD sprites**: images from a mod `.txd` / loose image file, icons on the radar | fuel and speed mods with art, minimap add-ons, kill counters | 0.3 has `hud.text`, `hud.rect` and `ui.menu` (gauges from boxes); 0.9 `hud.textSize`; no images |
 | 2 | **Camera control, the rest**: field of view, first person, free position and rotation each frame, camera shake | first person camera, cinematic and photo mods, vehicle cameras | 0.3 has `camera.setFixed` / `pointAt` / `restore` (the game's fixed-camera commands) |
 | 3 | **Route line**: a GPS line on the map / radar | GPS mods | 0.7 has the way itself (`map.route`), blips (`map.addBlip`), the marker and race checkpoints; no line is drawn |
 | 4 | **Function hooks**: run Lua before / after a game function (damage, vehicle enter, ped created, render) | most ASI mods; gravity gun, auto-aim, "on every damage" mods | derived events (`vehicle_enter`, `money_change` ...) cover only a few cases |
 | 5 | **Runtime model and texture swap**: change a ped's, car's or object's model / texture while playing, from a script | clothes and skin switchers, paint and body-kit mods, damage models | files in the mod folder replace models at load only |
 | 6 | **Handling and vehicle edits at runtime**: read and set handling values, suspension, tyres, lights, doors, components | realistic handling, tuning mods, nitro / hydraulics | `handling.cfg` merging covers the static case |
 | 7 | **World queries**: nearest ped / vehicle, ray cast / line of sight, pools walk, ground and water height, ped / vehicle lists | gravity gun, auto-aim, aggro and crowd mods | 0.5 added `world.distance` and the ped / vehicle state queries; `world.groundZ` is still the only lookup in the world (no nearest-ped or ray cast) |
-| 8 | **Input beyond keys and buttons**: sticks, mouse position and wheel, blocking one control | first person, drive-by, custom controls | 0.3 has `pad.down` (buttons of the first pad) and `keys.onUp`; no sticks, no mouse |
+| 8 | **Input beyond keys and buttons**: sticks, mouse position and wheel, blocking one control | first person, drive-by, custom controls | 0.3 has `pad.down` (buttons of the first pad, L2 / R2 / L3 / R3 from 0.9) and `keys.onUp`; no sticks, no mouse |
 | 9 | **Player and ped tasks**: tasks, animations by name, clothes, relationships, gang and group control | companions, gang mods, animation menus | |
 | 10 | **Sound**: play a file of the mod, 3D positioned sound, radio control | music players, custom sirens, radio mods | |
 | 11 | **Text**: adding text (GXT) entries the game itself shows | any mod with its own messages | 0.4 did the per-mod settings (`settings.*`, a page, `settings.ini`); `fs.write` below `save/` covers any other file; 0.3 free text is drawn by the port, not a game text entry |

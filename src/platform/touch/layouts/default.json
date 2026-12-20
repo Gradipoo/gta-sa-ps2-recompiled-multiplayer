@@ -22,6 +22,9 @@
 // word: "label" and "labels" name a control's job for the button prompts and the layout editor only. "arrow" and
 // "accent" are still read (older files) and no longer drawn. The player's saved changes to a version 2 layout are kept:
 // GAS / BRAKE / FIRE_CAR / EXIT become CROSS_CAR / SQUARE_CAR / CIRCLE_CAR / TRIANGLE_CAR (touch_slots.cpp).
+//
+// "top_row": the small buttons. "multiplayer" is there only while the player plays with others (and in the layout editor); it stands
+// behind the others, which do not move for it.
 {
   "schema": "sa-touch-layout",
   "version": 3,
@@ -64,7 +67,8 @@
     "buttons": [
       {"id": "hide", "action": "toggle_controls"},
       {"id": "settings", "action": "settings_menu"},
-      {"id": "trainer", "action": "trainer"}
+      {"id": "trainer", "action": "trainer"},
+      {"id": "multiplayer", "action": "multiplayer"}
     ]
   },
   "controls": [

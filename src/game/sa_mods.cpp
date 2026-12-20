@@ -32,7 +32,9 @@
 #include "util/kv.h"             // falsy / iniSections / splitLine: the shared key=value helpers
 #include "util/str.h"            // lower / trim: the shared string helpers
 #include "game/sa_mapmods.h"
+#include "game/sa_gxt.h" // [sa] a PC text table in the languages folder
 #include "game/sa_imgtxd.h" // [sa] dictionaries read inside a mod's .img
+#include "game/sa_fxmod.h" // [sa] effects of mods (Effects Loader's layout)
 #include "game/sa_paintjobs.h"
 #include "runtime/ps2_control.h"
 #include "util/u8path.h" // u8 / pathOf: a path as UTF-8 text and back
@@ -501,6 +503,102 @@ namespace gtasa::mods
 
     // [sa] A European disc has TEXT/FRENCH.GXT ... that the USA disc lacks. A file with that name in the languages folder (or in
     // its TEXT sub folder) is served to the game as that disc file: same bytes, same table loader. Never replaces a disc file.
+    // A table of the PC version is converted on the way (sa_gxt.h: console buttons, the console's own texts from the disc's
+    // English table); the player's file stays as it is. SA_LANGUAGES_PC=0: served untouched, as before.
+    void ModDisc::addEffects(Snapshot &snap, const std::vector<std::pair<std::string, fs::path>> &fx) const // [sa]
+    {
+        const std::string kFxp = "MODELS/EFFECTS.FXP", kTxd = "MODELS/EFFECTS.TXD";
+        auto note = [&](const std::string &n) {
+            snap.newNotes.push_back("effects: " + n);
+            std::fprintf(stderr, "[mods] effects: %s\n", n.c_str());
+        };
+        auto base = [&](const std::string &key, std::vector<uint8_t> &out) { // a mod's whole copy, else the disc's
+            const auto f = snap.loose.find(key);
+            if (f != snap.loose.end() && f->second.data)
+            {
+                out = *f->second.data;
+                return true;
+            }
+            return discLooseFile(key, out);
+        };
+        std::vector<uint8_t> fxp, txd;
+        std::set<std::string> have;
+        if (!base(kFxp, fxp) || !base(kTxd, txd) || !sa::fxmod::dictionaryTextures(txd, have))
+            return note("the game's effects files were not found: " + std::to_string(fx.size()) + " effect file(s) not used");
+        std::vector<sa::fxmod::System> systems;
+        std::vector<sa::fxmod::NewTexture> textures;
+        std::set<std::string> made, missing, who;
+        for (const auto &[mod, file] : fx)
+        {
+            std::error_code se;
+            if (fs::file_size(file, se) > (1u << 20) || se)
+            {
+                note(mod + "/" + sa_util::u8(file.filename()) + ": over 1 MB, not used");
+                continue;
+            }
+            std::ifstream in(file, std::ios::binary);
+            const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            const std::vector<sa::fxmod::System> found = sa::fxmod::systemsOf(text);
+            if (found.empty())
+                note(mod + "/" + sa_util::u8(file.filename()) + ": no FX_SYSTEM_DATA block with a NAME in it");
+            for (const sa::fxmod::System &sys : found)
+            {
+                // a later mod's system of the same name wins, like a later file in the plug-in's folder
+                systems.erase(std::remove_if(systems.begin(), systems.end(), [&](const sa::fxmod::System &o) { return lower(o.name) == lower(sys.name); }),
+                              systems.end());
+                systems.push_back(sys);
+                who.insert(mod);
+                for (const std::string &t : sa::fxmod::texturesOf(sys))
+                {
+                    if (have.count(t) || made.count(t))
+                        continue;
+                    bool got = false;
+                    std::error_code de;
+                    for (fs::directory_iterator d(file.parent_path(), de), dEnd; !de && d != dEnd && !got; d.increment(de))
+                    {
+                        const std::string leaf = lower(sa_util::u8(d->path().filename()));
+                        if (leaf != t + ".png" && leaf != t + ".dds" && leaf != t + ".tga")
+                            continue;
+                        std::ifstream pin(d->path(), std::ios::binary);
+                        const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(pin)), std::istreambuf_iterator<char>());
+                        sa::teximage::Image img;
+                        std::string err;
+                        if (bytes.size() > (16u << 20) || !sa::teximage::decode(bytes.data(), bytes.size(), leaf, img, err))
+                        {
+                            note(mod + "/" + leaf + ": picture not read (" + err + ")");
+                            continue;
+                        }
+                        textures.push_back(sa::fxmod::fromImage(t, img));
+                        made.insert(t);
+                        got = true;
+                    }
+                    if (!got)
+                        missing.insert(t);
+                }
+            }
+        }
+        if (systems.empty())
+            return;
+        std::string out;
+        std::vector<std::string> replaced;
+        if (!sa::fxmod::mergeProject(std::string(fxp.begin(), fxp.end()), systems, out, replaced))
+            return note("MODELS/EFFECTS.FXP is not an effects list: the mods' effects are not used");
+        std::string err;
+        if (!textures.empty() && !sa::fxmod::addTextures(txd, textures, err))
+            return note("MODELS/EFFECTS.TXD: " + err + ": the mods' effects are not used");
+        std::string mods;
+        for (const std::string &m : who)
+            mods += (mods.empty() ? "" : "+") + m;
+        snap.loose[kFxp] = File{mods, fs::path(kFxp), std::make_shared<std::vector<uint8_t>>(out.begin(), out.end()), false};
+        if (!textures.empty())
+            snap.loose[kTxd] = File{mods, fs::path(kTxd), std::make_shared<std::vector<uint8_t>>(std::move(txd)), false};
+        std::string m;
+        for (const std::string &t : missing)
+            m += (m.empty() ? "" : ", ") + t;
+        note(std::to_string(systems.size()) + " effect(s) put into " + kFxp + " (" + std::to_string(replaced.size()) + " in place of the game's), " +
+             std::to_string(textures.size()) + " picture(s) into " + kTxd + (m.empty() ? std::string() : "; pictures not found, drawn without: " + m));
+    }
+
     void ModDisc::addLanguageTables(Snapshot &snap) const
     {
         std::error_code ec;
@@ -532,6 +630,23 @@ namespace gtasa::mods
                     {
                         std::fprintf(stderr, "[sa-mods] languages: %s is not a GXT text table, ignored\n", sa_util::u8(de.path()).c_str());
                         continue;
+                    }
+                    const std::string raw(bytes.begin(), bytes.end());
+                    if (sa::gxt::fromPc(raw) && sa_env::defaultOn("SA_LANGUAGES_PC"))
+                    {
+                        std::vector<uint8_t> english;
+                        if (IsoEntry a; m_iso.find("TEXT/AMERICAN.GXT", a)) // (without it discLooseFile would ask the snapshot being made)
+                            discLooseFile("TEXT/AMERICAN.GXT", english);
+                        std::string out, err;
+                        sa::gxt::PcStats st;
+                        if (sa::gxt::pcToConsole(raw, std::string(english.begin(), english.end()), out, st, err))
+                        {
+                            bytes.assign(out.begin(), out.end());
+                            std::fprintf(stderr, "[sa-mods] languages: %s is the PC version's: %d button prompts became console buttons, %d other ones are written as (name), %d texts only the console has are English\n",
+                                         n, st.mapped, st.generic, st.filled);
+                        }
+                        else
+                            std::fprintf(stderr, "[sa-mods] languages: %s cannot be converted (%s), served as it is\n", n, err.c_str());
                     }
                     snap.loose[key] = File{"languages", de.path(), std::make_shared<const std::vector<uint8_t>>(std::move(bytes)), true};
                     std::fprintf(stderr, "[sa-mods] languages: %s <- %s\n", key.c_str(), sa_util::u8(de.path()).c_str());
@@ -915,6 +1030,9 @@ namespace gtasa::mods
         const bool newObjects = useNewIds && mapmods::objectsEnabled();
         std::vector<std::pair<std::string, std::string>> newDataFiles;
         int newDataSeq = 0;
+        // [sa] effects of mods (sa_fxmod.h): (mod, .fxs file) in scan order; put into MODELS/EFFECTS.FXP / .TXD after the scan
+        const bool fxOn = sa::fxmod::effectsOn();
+        std::vector<std::pair<std::string, fs::path>> fxFiles;
         std::set<std::string> colNames; // lower-case model names the mods' COLFILE data has entries for
         for (const Entry &en : seq)
         {
@@ -1151,6 +1269,25 @@ namespace gtasa::mods
                 {
                     addReport(FileStatus::Skipped, "named in an ignore list");
                     continue;
+                }
+                // [sa] effects of mods (sa_fxmod.h, Effects Loader's layout): an .fxs, and the pictures in its folder
+                if (fxOn && ext == ".fxs")
+                {
+                    fxFiles.emplace_back(name, file);
+                    addReport(FileStatus::Loaded, "effect: put into the game's effects list (MODELS/EFFECTS.FXP), the pictures it names into MODELS/EFFECTS.TXD; a restart applies it");
+                    continue;
+                }
+                if (fxOn && (ext == ".png" || ext == ".dds" || ext == ".tga"))
+                {
+                    bool besideFx = false;
+                    std::error_code de;
+                    for (fs::directory_iterator d(file.parent_path(), de), dEnd; !de && d != dEnd && !besideFx; d.increment(de))
+                        besideFx = lower(sa_util::u8(d->path().extension())) == ".fxs";
+                    if (besideFx)
+                    {
+                        addReport(FileStatus::Loaded, "picture of an effect beside it: a texture of MODELS/EFFECTS.TXD when an effect names it");
+                        continue;
+                    }
                 }
                 // [sa] compiled CLEO scripts run through the host CLEO layer (sa_cleo.h); SA_CLEO=0: reported as not loaded (old)
                 if (const std::string ext = lower(sa_util::u8(sa_util::pathOf(leaf).extension()));
@@ -1403,12 +1540,17 @@ namespace gtasa::mods
                     if (!modelTxd && lleaf == "vehshare.txd") // the PC game's shared vehicle textures under their other name
                         modelTxd = true;
                 }
+                // [sa] the PC game's ground grass textures: on the disc they are two sheets of particle.txd (sa_texmod.cpp grassSheets)
+                if (lleaf == "plant1.txd" && looseKey.empty())
+                    modelTxd = true;
                 // [sa] M4: a .dff / .txd the disc does not have becomes a new archive entry (models of new ids, see docs/MODS.md)
                 // EXPERIMENTAL, off by default (SA_MODS_NEWENTRIES=1, gta3.img's directory has room for 12): superseded by new IDs below
                 bool isNew = false;
-                // [sa] new IDs: a loose .dff / .txd of a new name, kept for MODELS/MODADD.IMG if an IDE line names it or it is a ped
+                // [sa] new IDs: a loose .dff / .txd of a new name, kept for MODELS/MODADD.IMG if an IDE line names it or it is a ped;
+                // a loose .ifp of a new name becomes an animation block of its own (sa_newids.h, "animation blocks")
+                const bool newAnims = ext == ".ifp" && lleaf.size() <= 4 + newids::kMaxAnimBlockName && newids::animBlocksEnabled();
                 if (useNewIds && !isImg && !modelTxd && looseKey.empty() && lleaf.size() > 4 && lleaf.size() <= 23 &&
-                    (lleaf.compare(lleaf.size() - 4, 4, ".dff") == 0 || lleaf.compare(lleaf.size() - 4, 4, ".txd") == 0))
+                    (newAnims || lleaf.compare(lleaf.size() - 4, 4, ".dff") == 0 || lleaf.compare(lleaf.size() - 4, 4, ".txd") == 0))
                 {
                     std::error_code se;
                     const uint64_t sz = fs::file_size(file, se);
@@ -2127,6 +2269,28 @@ namespace gtasa::mods
                 for (int pass = 0; pass < 2; ++pass) // dff first, then the dictionaries of the chosen models
                     for (NewSrc &s : newLoose)
                     {
+                        if (s.lname.compare(s.lname.size() - 4, 4, ".ifp") == 0)
+                        {
+                            if (pass == 0)
+                                continue;
+                            FileReport &r = reportAt(s.report);
+                            if (const formats::Probe pr = formats::find(".ifp")->probe(*s.data); pr.format == formats::Format::Invalid)
+                            {
+                                r.status = FileStatus::Skipped;
+                                r.detail = pr.note + "; not loaded";
+                                snap->unmatched.push_back(s.mod + "/" + r.rel + " (" + pr.note + "; not loaded)");
+                                continue;
+                            }
+                            if (add.mod.empty())
+                                add.mod = s.mod;
+                            else if (add.mod.find(s.mod) == std::string::npos)
+                                add.mod += "+" + s.mod;
+                            r.status = FileStatus::Loaded;
+                            r.target = "MODELS/MODADD.IMG/" + s.lname;
+                            r.detail = "new animation file in MODELS/MODADD.IMG, for the scripts that ask for it by name";
+                            add.items.push_back(s);
+                            continue;
+                        }
                         const bool dff = s.lname.compare(s.lname.size() - 4, 4, ".dff") == 0;
                         if (dff != (pass == 0))
                             continue;
@@ -2304,6 +2468,25 @@ namespace gtasa::mods
                     }
                     const bool dff = s.lname.compare(s.lname.size() - 4, 4, ".dff") == 0;
                     const std::string base = baseOf(s.lname);
+                    if (s.lname.compare(s.lname.size() - 4, 4, ".ifp") == 0)
+                    {
+                        // [sa] an animation block of its own: the game finds it by the name in the file, which becomes the file's name
+                        conv::Ifp info;
+                        std::string err;
+                        if (base.size() > newids::kMaxAnimBlockName || snap->animPacks.size() >= newids::kMaxAnimBlocks || !newids::animBlocksEnabled() ||
+                            !conv::parseIfp(s.data->data(), s.data->size(), info, err))
+                        {
+                            snap->newNotes.push_back(a.key + "/" + s.name + ": skipped (" + (err.empty() ? "no room for another animation file" : err) + ")");
+                            continue;
+                        }
+                        auto named = std::make_shared<std::vector<uint8_t>>(*s.data);
+                        std::fill_n(named->begin() + 8, 24, uint8_t(0));
+                        std::copy(base.begin(), base.end(), named->begin() + 8);
+                        snap->animPacks[base] = static_cast<uint32_t>(info.anims.size());
+                        snap->newNotes.push_back(a.key + "/" + s.name + ": " + std::to_string(info.anims.size()) + " new animations");
+                        items.push_back(newids::BuildItem{s.name, std::move(named)});
+                        continue;
+                    }
                     if (!dff && skippedModels.count(base))
                     {
                         snap->newNotes.push_back(a.key + "/" + s.name + ": skipped (its model was)");
@@ -2403,6 +2586,8 @@ namespace gtasa::mods
                                 snap->newNotes.push_back(a.key + "/" + s.name + ": stand-in " + donor + " has no NOP to tag: the drawer may draw it for " + donor + " too");
                             donorOf[base] = donor;
                         }
+                        if (dff && sa::rwpc::clumpStart(s.data->data(), s.data->size()) > 0)
+                            snap->newNotes.push_back(a.key + "/" + s.name + ": it has a moving texture, which stands still here");
                         // the PC file for the host drawer: written next to the mods (the drawer reads models when first drawn)
                         cachePcFile(s);
                         snap->standIn[s.lname] = bytes;
@@ -2890,6 +3075,8 @@ namespace gtasa::mods
                     snap->newNotes.push_back("gta.dat: " + std::to_string(added) + " IMG line(s) added, " + std::to_string(dropped) + " dropped");
             }
         }
+        if (!fxFiles.empty())
+            addEffects(*snap, fxFiles);
         for (ModInfo &m : snap->mods)
         {
             m.files = 0;
@@ -3181,6 +3368,8 @@ namespace gtasa::mods
             log("newids: " + n);
         if (!snap->newModels.empty() || initial)
             newids::publish(snap->newModels, snap->newNotes);
+        if (initial) // the archive's directory is read at start
+            newids::setAnimBlocks(snap->animPacks);
         m_snap = snap;
         ++m_gen;
         {
@@ -3636,6 +3825,15 @@ namespace gtasa::mods
         return true;
     }
 
+    std::string ModDisc::looseMod(const std::string &key) const
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (!m_snap)
+            return {};
+        const auto f = m_snap->loose.find(key);
+        return f == m_snap->loose.end() ? std::string() : f->second.mod;
+    }
+
     std::string ModDisc::looseFingerprint(const std::string &key) const
     {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -3919,4 +4117,9 @@ namespace gtasa::mods
             reply("error usage: mods list|reload|report [mod]|conflicts|enable NAME|disable NAME|up NAME|down NAME|install PATH|drop PATH|formats|ui open|close");
         });
     }
+}
+
+namespace sa::fxmod
+{
+    bool effectsOn() { return sa_env::defaultOn("SA_MODS_FX"); } // [sa] effects of mods (sa_fxmod.h); SA_MODS_FX=0: .fxs files are not used
 }

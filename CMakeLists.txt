@@ -711,6 +711,21 @@ if(SA_VU1_SOURCES AND _sa_fast_sources AND SA_BUILD_GAME_RUNNER AND CMAKE_CXX_CO
         endif()
     endforeach()
 endif()
+# [sa] Faster frames (src/game/sa_pardraw.cpp: a frame's drawing on a second thread) needs a scratchpad per thread in the recompiled
+# code too. On computers it is always in; SA_PARDRAW_BUILD=0 through tools/build.py leaves it out (the whole game is compiled again).
+# Not on phones: the game packs are compiled without it.
+option(SA_PARDRAW_BUILD "A scratchpad per thread, for Faster frames (graphics.draw_ahead)" ON)
+if(SA_PARDRAW_BUILD AND SA_BUILD_GAME_RUNNER AND NOT ANDROID AND NOT IOS)
+    set(_sa_spr "${CMAKE_SOURCE_DIR}/third_party/PS2Recomp/ps2xRuntime/host_include/runtime/ps2_side_scratchpad.h")
+    message(STATUS "SA_PARDRAW_BUILD: a scratchpad per thread")
+    foreach(t ps2_runtime ps2EntryRunner)
+        if(MSVC)
+            target_compile_options(${t} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/FI${_sa_spr}>")
+        else()
+            target_compile_options(${t} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${_sa_spr}>")
+        endif()
+    endforeach()
+endif()
 # [sa] Linux (libstdc++): ps2_vu1.h names size_t, which <array> alone does not declare, and the generated VU1 parts include it
 # first. The header (its text is the pack interface id) and tools/vu1_recomp.py (a recompile stamp input) stay as released, so
 # the generated files get <cstddef> from the compiler line. APPENDed here, after the debug info's COMPILE_OPTIONS above, which

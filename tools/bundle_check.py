@@ -126,6 +126,9 @@ def rules(work):
     shutil.rmtree(bundled.DIR)
     shutil.rmtree(libs, ignore_errors=True)
     check(defines() == [], "bundled/ deleted by hand: as if it never was")
+    git(False)
+    shutil.rmtree(tree)
+    check(any(d.startswith("-DFETCHCONTENT_SOURCE_DIR_B=" + libs) for d in defines()), "a clone on a computer without git: the project's archive, no bundled/ needed")
     shutil.which = which
 
 

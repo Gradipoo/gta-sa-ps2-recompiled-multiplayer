@@ -395,9 +395,11 @@ namespace screens
             const std::string code = c["code"].str();
             const bool ready = app.doctorDone && !app.doctorFailed();
             const bool needCompiler = ready && !c["ok"].boolean() && !cached;
+            // a Linux system the tools have no package list for: they say what to install, there is no command to run
+            const std::string advice = c["advice"].str();
             if (footerPass)
             {
-                if (needCompiler)
+                if (needCompiler && advice.empty())
                 {
                     const char *label = launcher::os::kMac        ? TR_NOOP("Install the Command Line Tools")
                                         : !launcher::os::kWindows ? TR_NOOP("Install packages")
@@ -415,7 +417,7 @@ namespace screens
                     else if (code != "no_clang" && code != "old_clang")
                         ui::label(kFontBody, px(theme::smallText()), core::cutRight(footer, px(84)), theme::kFaint, tr("about 6 GB"), ui::Align::Right);
                 }
-                else if (footerButton(footer, tr("Next"), ButtonStyle::Primary, theme::icon::kChevronRight, ready && !cpuUnsupported(app) && !cached))
+                else if (!needCompiler && footerButton(footer, tr("Next"), ButtonStyle::Primary, theme::icon::kChevronRight, ready && !cpuUnsupported(app) && !cached))
                     shell.pinnedStep = kStepGame;
                 if (footerButton(footer, app.doctorRunning ? tr("Checking...") : tr("Check again"), ButtonStyle::Ghost, theme::icon::kRefresh, !app.doctorRunning, false))
                     app.refresh();
@@ -444,6 +446,8 @@ namespace screens
                 callout(body, y, theme::kAmber, tr(launcher::errorHelp(code).title),
                         trf("{0}. Open Apple's installer below, then check again.",
                             {c["message"].str()}));
+            else if (needCompiler && !advice.empty())
+                callout(body, y, theme::kAmber, tr(launcher::errorHelp(code).title), c["message"].str() + ". " + advice);
             else if (needCompiler)
                 callout(body, y, theme::kAmber, tr(launcher::errorHelp(code).title),
                         trf("{0}. Install them below; you'll be asked for your password. Command: {1}", {c["message"].str(), c["command"].str()}));
@@ -460,13 +464,6 @@ namespace screens
                      d["python"]["version"].str() + (d["python"]["bundled"].boolean() ? "  (" + tr("bundled") + ")" : "  (" + app.pythonText + ")"));
             checkRow(body, y, "#memory", status(d["memory"]["ok"].boolean(), false), tr("Memory"), d["memory"]["message"].str());
             y += px(12);
-            if (!dl["ok"].boolean() && !cached && launcher::os::kWindows) // Linux: git is one of the packages
-            {
-                const std::string gitL = tr("Get Git");
-                if (ui::button(gitL, {body.x, y, ui::buttonWidth(gitL, theme::icon::kOpen), px(38)}, ButtonStyle::Secondary, theme::icon::kOpen))
-                    launcher::openUrl("https://git-scm.com/download/win");
-                y += px(50);
-            }
             {
                 const std::string manual = tr("Downloads blocked? Install manually");
                 if (ui::button(manual, {body.x, y, std::min(body.w, ui::buttonWidth(manual, theme::icon::kDownload)), px(theme::tap(38))}, ButtonStyle::Ghost, theme::icon::kDownload))

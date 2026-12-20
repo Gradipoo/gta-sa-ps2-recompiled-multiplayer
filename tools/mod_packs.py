@@ -28,7 +28,7 @@ SITE = os.path.join(ROOT, "site", "catalogue.json")             # published with
 FORMAT = 1
 STATUS = ("works", "partly", "not_yet", "untested")      # a part: plain words in the launcher
 PLATFORM = ("works", "works_in_part", "not_yet", "untested", "limited")
-TOP = {"needs_launcher", "format", "id", "name", "version", "authors", "page", "page_is", "page_note", "replaces", "summary", "download_mb", "unpacked_mb", "min_memory_mb",
+TOP = {"tag", "needs_launcher", "format", "id", "name", "version", "authors", "page", "page_is", "page_note", "replaces", "summary", "download_mb", "unpacked_mb", "min_memory_mb",
        "recognise", "platforms", "parts", "never_installed", "performance_note", "credits", "source", "known_issues", "steps"}
 LAYOUTS = ("game_folder", "any", "single")  # single: nothing but this pack's mods in it
 RECOGNISE = {"layout", "folder_names", "min_names", "file_names", "size_mb_min", "size_mb_max", "inside"}
@@ -69,6 +69,12 @@ def badge(recipe):
     if all(p["status"] == "works" for p in parts if p.get("main")) and not recipe.get("never_installed"):
         return "works"
     return "works_in_part"
+
+
+def optional_off(p, recipe):
+    """an add-on that is off at first: it keeps its own mark and does not hold back the badge when nobody tried it, or when it
+    does not work and the card's known_issues say what is missing (user's decisions 2026-12-19 and 2026-12-20)."""
+    return bool(p.get("leave_off")) and not p.get("main") and (p["status"] == "untested" or (p["status"] == "not_yet" and bool(recipe.get("known_issues"))))
 
 
 def step_ok(s):
@@ -116,6 +122,8 @@ def validate_recipe(r, filename=None):
         bad.append("page is null: page_note must say why and what to search for")
     if r.get("page_is", "author") not in ("author", "mod"):
         bad.append("page_is: author (the author's own page) or mod (a page about the mod)")
+    if "tag" in r and (_text_problem(r["tag"], "tag", 16)):
+        bad.append("tag: a short name shown in a chip on the card")
     if not isinstance(r.get("replaces", []), list) or any(_text_problem(x, "replaces", 80) for x in r.get("replaces", [])):
         bad.append("replaces: a list of names")
     if r.get("page_note") is not None:
@@ -204,8 +212,8 @@ def validate_recipe(r, filename=None):
         bad.append("recognise.inside: lower-case paths of files inside the archive ('/' between folders)")
     # truth first: the badge says what the parts say
     if isinstance(parts, list) and parts and all(isinstance(p, dict) and p.get("status") in STATUS for p in parts):
-        if badge(r) == "works" and any(p["status"] != "works" for p in parts):
-            bad.append("a pack with a part that does not work is never 'Works'")
+        if badge(r) == "works" and any(p["status"] != "works" and not optional_off(p, r) for p in parts):
+            bad.append("a pack is 'Works' only when every part works or is an add-on left off at first (a broken one: with known_issues)")
     return bad
 
 

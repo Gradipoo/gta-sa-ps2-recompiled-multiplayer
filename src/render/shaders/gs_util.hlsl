@@ -178,3 +178,69 @@ float4 ps_motion_view(VSOut i) : SV_Target0
     float3 c = len < 0.01 ? float3(0.25, 0.25, 0.25) : lerp(float3(0.25, 0.25, 0.25), hue, sqrt(k));
     return float4(c, 1.0);
 }
+
+// [sa] Effects at half size (gs_hw.cpp beginHalfEffects). Down: the picture's 2x2 blocks (`source`, its depth in `second`; params.xy: its size);
+// alpha 1 = all of it still shows. The depth is the nearest pixel's and the farthest one's in turns, so both sides of an edge are there
+Texture2D<float4> second : register(t1);
+Texture2D<float4> third : register(t2);
+Texture2D<float4> fourth : register(t3);
+
+struct FxDownOut
+{
+    float4 color : SV_Target0;
+    float depth : SV_Depth;
+};
+
+FxDownOut ps_fx_down(VSOut i)
+{
+    const int2 p = int2(i.pos.xy), top = int2(params.xy) - 1;
+    const bool nearest = ((p.x + p.y) & 1) != 0; // larger = nearer
+    float3 sum = float3(0.0, 0.0, 0.0);
+    float z = nearest ? 0.0 : 1.0;
+    [unroll] for (int k = 0; k < 4; ++k)
+    {
+        const int2 at = min(p * 2 + int2(k & 1, k >> 1), top);
+        const float d = second.Load(int3(at, 0)).r;
+        z = nearest ? max(z, d) : min(z, d);
+        sum += source.Load(int3(at, 0)).rgb;
+    }
+    FxDownOut o;
+    o.color = float4(sum * 0.25, 1.0);
+    o.depth = z;
+    return o;
+}
+
+// Up: `source` the half-size picture with the effects, `second` the frame's depth, `third` the half-size picture before them, `fourth` its depth;
+// params.xy: their size. Blended One, SrcAlpha: rgb = what the effects added, a = how much of the picture behind shows
+float4 ps_fx_up(VSOut i) : SV_Target0
+{
+    const int2 top = int2(params.xy) - 1;
+    const float2 h = i.pos.xy * 0.5 - 0.5;
+    const int2 base = int2(floor(h));
+    const float2 f = h - floor(h);
+    const float z = second.Load(int3(int2(i.pos.xy), 0)).r;
+    float4 now = float4(0.0, 0.0, 0.0, 0.0);
+    float3 before = float3(0.0, 0.0, 0.0);
+    float total = 0.0;
+    [unroll] for (int k = 0; k < 4; ++k)
+    {
+        const int2 o = int2(k & 1, k >> 1);
+        const int3 at = int3(clamp(base + o, int2(0, 0), top), 0);
+        const float d = fourth.Load(at).r;
+        // the depth is about 1 / distance: the difference in parts of the distance. 2 % away counts half
+        const float away = abs(d - z) / max(max(d, z), 1e-7);
+        const float w = (o.x != 0 ? f.x : 1.0 - f.x) * (o.y != 0 ? f.y : 1.0 - f.y) / (0.02 + away);
+        now += source.Load(at) * w;
+        before += third.Load(at).rgb * w;
+        total += w;
+    }
+    now /= total;
+    before /= total;
+    const float3 change = abs(now.rgb - before);
+    if (max(change.r, max(change.g, change.b)) < 0.001 && now.a > 0.999)
+        return float4(0.0, 0.0, 0.0, 1.0); // nothing here
+    // where the effects are as bright as a pixel can be, the detail behind is lost (fire over a street)
+    const float full = saturate((max(now.r, max(now.g, now.b)) - 0.94) / 0.06) * saturate(max(change.r, max(change.g, change.b)) * 8.0);
+    const float a = now.a * (1.0 - full);
+    return float4(max(now.rgb - before * a, 0.0), a);
+}

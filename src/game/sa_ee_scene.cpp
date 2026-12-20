@@ -8,11 +8,14 @@
 // - SA_ANIM_NODE_NATIVE=1, SA_ANIM_BLEND_NATIVE=1 (default OFF): one association's node of an animation blend (0x105BA0 with the slerp 0x107650 and the sine
 //   0x53B178 in it), and the blend's loop over its nodes (0x103080): sa_ee_anim.h. (The quaternion to matrix 0x10E8D0 is in the header and its test
 //   but not hooked: 0.99x of the game's own version, not faster.)
+// - SA_PARTICLES_NATIVE: the particles of an effect, moved (0x3CA6C0) and drawn (0x3CA7C0): sa_ee_particles.cpp.
 // The numbers are computed with the same operations in the same order by the same helpers as the recompiled code's (ps2_fadd ..), so they
-// are the same bit for bit. SA_EE_VERIFY=1 runs both and compares them (sa_ee_check.h), `natives frames|visible|packets on|off` switches.
+// are the same bit for bit. SA_EE_VERIFY=1 runs both and compares them (sa_ee_check.h), `natives frames|visible|packets|particles on|off` switches.
 #include "game/sa_addr.h"
 #include "game/sa_ee_anim.h"
 #include "game/sa_ee_check.h"
+#include "game/sa_ee_guest.h"
+#include "game/sa_ee_particles.h"
 #include "game/sa_wideids.h"
 #include "util/env.h"
 
@@ -29,41 +32,6 @@ namespace gtasa::eenative
         namespace ad = gtasa::addr::eenative;
         using namespace gtasa::addr; // kFnFrameSyncDirty, kFrameModelling ..
         using Fn = PS2Runtime::RecompiledFunction;
-
-        struct Guest
-        {
-            uint8_t *rdram;
-            R5900Context *ctx;
-            PS2Runtime *runtime;
-
-            template <typename T>
-            T read(uint32_t address) const { return ps2Read<T>(rdram, ctx, runtime, address, ~0u); }
-            uint32_t word(uint32_t address) const { return read<uint32_t>(address); }
-            float number(uint32_t address) const { return std::bit_cast<float>(word(address)); }
-            float ram(uint32_t address) const { return std::bit_cast<float>(Ps2FastRead32(rdram, address)); } // a fixed address
-            uint32_t gp(uint32_t offset) const { return GPR_U32(ctx, 28) + offset; }
-            template <typename T>
-            void write(uint32_t address, T value) const { ps2Write<T>(rdram, ctx, runtime, address, value, ~0u); }
-            __m128 quad(uint32_t address) const { return _mm_castsi128_ps(read<__m128i>(address & ~0xFu)); }
-
-            // Returns to the caller. `turns`: loop turns the game's code would have counted as time
-            void leave(uint32_t turns = 0u) const
-            {
-                ctx->pc = GPR_U32(ctx, 31);
-                if (turns)
-                    (void)runtime->eeScheduler().fastClock().tryAdvance(32u * turns);
-            }
-            // One of the game's functions, to its end (checkpoints are deferred by the caller); $ra is kept
-            bool call(uint32_t function) const
-            {
-                const __m128i ra = ctx->r[31];
-                const uint32_t back = GPR_U32(ctx, 31);
-                const bool done = sa_hook::callGuest(runtime->lookupFunction(function), function, back, rdram, ctx, runtime) ||
-                                  sa_hook::finishGuestCall(back, rdram, ctx, runtime);
-                ctx->r[31] = ra;
-                return done;
-            }
-        };
 
         struct Point
         {
@@ -475,6 +443,8 @@ namespace gtasa::eenative
             kPacketRoom,
             kAnimNode,
             kAnimBlend,
+            kPrtUpdate,
+            kPrtRender,
             kPieces,
         };
         struct PieceInfo
@@ -492,10 +462,12 @@ namespace gtasa::eenative
             {ad::kFnPacketRoom, &packetRoom, &Switches::packets, 0u},
             {ad::kFnAnimNode, &anim::animNode, &Switches::node, 0u},        // out: the position, the rotation, the association's time (below)
             {ad::kFnAnimBlend, &blendHook, &Switches::blend, 0u},           // out: all of memory (the nodes' times, the list, the output)
+            {ad::kFnPrtUpdate, &particlesUpdate, &Switches::particles, 0u}, // out: all of memory, both
+            {ad::kFnPrtRender, &particlesRender, &Switches::particles, 0u},
         };
         Fn g_game[kPieces] = {};
         Check g_check[kPieces] = {{"point by matrix", Dead::CallVoid}, {"point by place", Dead::CallVoid}, {"on screen", Dead::Call}, {"occluded", Dead::Call}, {"frames", Dead::Call}, {"packet room", Dead::Call},
-                               {"anim node", Dead::Call}, {"anim blend", Dead::Call}};
+                               {"anim node", Dead::Call}, {"anim blend", Dead::Call}, {"particles moved", Dead::Call}, {"particles drawn", Dead::CallVoid}};
 
         template <int P>
         PS2_GUEST_CC void pieceHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -504,6 +476,8 @@ namespace gtasa::eenative
             ++g_check[P].entered;
             if (g_verify)
             {
+                if ((P == kPrtUpdate || P == kPrtRender) && !particlesToCompare(rdram, ctx))
+                    return g_game[P](rdram, ctx, runtime); // nothing to see: the time is for those that have some
                 if (verifyWhole(g_check[P], g_game[P], rdram, ctx, runtime, piece.ours))
                     return;
                 if (P == kPacketRoom) // its variables, and the main memory from the open DIRECT's tag (written when it ends) to where a half goes
@@ -529,8 +503,8 @@ namespace gtasa::eenative
                 if (const uint32_t a0 = GPR_U32(ctx, 4); piece.outBytes && a0 < g_ps2FastWriteLimit)
                     out = rdram + a0;
                 else if (piece.outBytes && a0 - PS2_SCRATCHPAD_BASE < PS2_SCRATCHPAD_SIZE - piece.outBytes)
-                    out = g_ps2ScratchpadHost + (a0 - PS2_SCRATCHPAD_BASE);
-                else if (piece.outBytes || P == kSyncFrames || P == kAnimBlend) // the frames, the blend: only with all of memory
+                    out = ps2GetScratchpadHostPtr() + (a0 - PS2_SCRATCHPAD_BASE);
+                else if (piece.outBytes || P == kSyncFrames || P == kAnimBlend || P == kPrtUpdate || P == kPrtRender) // the frames, the blend, the particles: only with all of memory
                     return g_game[P](rdram, ctx, runtime);
                 return verify(g_check[P], g_game[P], rdram, ctx, runtime, out, piece.outBytes, out, 0u, piece.ours);
             }
@@ -573,6 +547,12 @@ namespace gtasa::eenative
             replacePiece<kPacketRoom>(runtime);
         if (sa_env::defaultOn("SA_FRAMES_NATIVE"))
             replacePiece<kSyncFrames>(runtime);
+        if (sa_env::is1("SA_PARTICLES_NATIVE")) // default OFF: can stand still in the flush of a full packet (docs/PERFORMANCE.md)
+        {
+            g_check[kPrtUpdate].pause = g_check[kPrtRender].pause = 0.5; // their only check
+            replacePiece<kPrtUpdate>(runtime);
+            replacePiece<kPrtRender>(runtime);
+        }
         if (sa_env::is1("SA_ANIM_NODE_NATIVE")) // default OFF: no measurable gain (docs/PERFORMANCE.md)
             replacePiece<kAnimNode>(runtime);
         if (sa_env::is1("SA_ANIM_BLEND_NATIVE")) // default OFF, as above
@@ -602,6 +582,7 @@ namespace gtasa::eenative
                           static_cast<unsigned long long>(check.entered), static_cast<unsigned long long>(check.native), static_cast<unsigned long long>(check.runs));
             text += line;
         }
+        text += particlesStatus();
         text += " [animation pieces gave up at sa_ee_anim.h line:";
         for (uint32_t i = 0; i < anim::kRefusals && anim::g_refusedAt[i]; ++i)
             text += " " + std::to_string(anim::g_refusedAt[i]) + "=" + std::to_string(anim::g_refusedCount[i]);

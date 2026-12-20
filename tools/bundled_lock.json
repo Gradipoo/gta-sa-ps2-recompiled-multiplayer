@@ -213,6 +213,15 @@
    "url": "https://ffmpeg.org/releases/ffmpeg-7.1.2.tar.xz",
    "sha256": "089bc60fb59d6aecc5d994ff530fd0dcb3ee39aa55867849a2bbc4e555f9c304",
    "licence": "LICENSE.md"
+  },
+  {
+   "id": "python-windows",
+   "name": "Python",
+   "version": "3.14.11",
+   "url": "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip",
+   "sha256": "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964",
+   "system": "windows",
+   "licence": "LICENSE.txt"
   }
  ]
 }

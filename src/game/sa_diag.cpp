@@ -2,7 +2,8 @@
 //
 // Log path: the C streams stdout / stderr are replaced by write-through streams (funopen / fopencookie) and std::cout /
 // std::cerr get a stream buffer doing the same; every write goes to the original descriptor at once (as before) and
-// is cut into lines per thread. A whole line costs one short lock and a copy into a 4 MB ring (a time stamp in
+// is cut into lines per thread. Windows' C library has no such streams: there the two descriptors become pipes, and a
+// thread for each passes what comes out on to the original one and into the ring (openPipes). A whole line costs one short lock and a copy into a 4 MB ring (a time stamp in
 // front). The writer thread copies what is new out of the ring every 100 ms and writes it with write(2); it alone
 // collapses repeats, rate-limits a tag and keeps the 8 MB cap. When the ring would overflow, the oldest unwritten
 // lines are dropped (counted, said in the log): the logging thread never waits for the writer.
@@ -32,6 +33,7 @@
 #include "game/sa_mods.h"
 #include "game/sa_toolkeys.h"
 #include "game/sa_trainer.h"
+#include "game/sa_unfocused.h"
 #include "platform/platform.h"
 #include "ps2_runtime.h"
 #include "runtime/ee_scheduler.h"
@@ -83,6 +85,9 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <fcntl.h>
+#include <io.h>
+#include <sys/stat.h>
 #else
 #include <dlfcn.h>
 #include "debug/backtrace_compat.h" // backtrace(): <execinfo.h>, or the unwinder below Android API 33
@@ -100,9 +105,9 @@ extern char **environ;
 #define SA_DIAG_POSIX 1
 #endif
 
-// the stream sink: macOS and desktop Linux (Android's stdio already goes to logcat and files/logs/game.log through a
-// pipe, src/android/android_log.cpp; Windows: not yet)
-#if defined(__APPLE__) || defined(__FreeBSD__) || (defined(__linux__) && !defined(__ANDROID__))
+// the stream sink: every desktop (Android's stdio already goes to logcat and files/logs/game.log through a pipe,
+// src/android/android_log.cpp)
+#if defined(_WIN32) || defined(__APPLE__) || defined(__FreeBSD__) || (defined(__linux__) && !defined(__ANDROID__))
 #define SA_DIAG_SINK 1
 #endif
 
@@ -191,19 +196,56 @@ namespace gtasa::diag
             }
         };
 
-#if SA_DIAG_POSIX
+        // ---- descriptors ---------------------------------------------------------------------------------------
+#if defined(_WIN32)
+        long long fdWrite(int fd, const char *p, size_t n) { return _write(fd, p, static_cast<unsigned>(std::min<size_t>(n, 1u << 20))); }
+        void fdClose(int fd) { _close(fd); }
+        void fdToEnd(int fd) { _lseeki64(fd, 0, SEEK_END); }
+        void napMs(int ms) { Sleep(static_cast<DWORD>(ms)); }
+        // the file opened for writing, made when missing; others may read it meanwhile (a report made while the game runs)
+        int fdOpen(const wchar_t *path, bool keep)
+        {
+            return _wopen(path, _O_WRONLY | _O_CREAT | (keep ? _O_APPEND : _O_TRUNC) | _O_BINARY | _O_NOINHERIT, _S_IREAD | _S_IWRITE);
+        }
+#else
+        long long fdWrite(int fd, const char *p, size_t n) { return ::write(fd, p, n); }
+        void fdClose(int fd) { ::close(fd); }
+        void fdToEnd(int fd) { ::lseek(fd, 0, SEEK_END); }
+        void napMs(int ms) { usleep(static_cast<useconds_t>(ms) * 1000u); }
+        int fdOpen(const char *path, bool keep) { return ::open(path, O_WRONLY | O_CREAT | (keep ? O_APPEND : O_TRUNC) | O_CLOEXEC, 0644); }
+#endif
         void writeAll(int fd, const char *p, size_t n)
         {
             while (fd >= 0 && n > 0)
             {
-                const ssize_t w = ::write(fd, p, n);
+                const long long w = fdWrite(fd, p, n);
                 if (w <= 0)
                     return;
                 p += w;
                 n -= static_cast<size_t>(w);
             }
         }
+        // the file's content from `at` on becomes `t`
+        void replaceFrom(int fd, uint64_t at, const std::string &t)
+        {
+#if defined(_WIN32)
+            if (_lseeki64(fd, static_cast<long long>(at), SEEK_SET) < 0)
+                return;
+            writeAll(fd, t.data(), t.size());
+            (void)_chsize_s(fd, static_cast<long long>(at + t.size()));
+#else
+            for (size_t done = 0; done < t.size();)
+            {
+                const ssize_t w = ::pwrite(fd, t.data() + done, t.size() - done, static_cast<off_t>(at + done));
+                if (w <= 0)
+                    break;
+                done += static_cast<size_t>(w);
+            }
+            if (::ftruncate(fd, static_cast<off_t>(at + t.size())) != 0)
+            {
+            }
 #endif
+        }
 
         // ---- the line ring -------------------------------------------------------------------------------------
         char g_ring[kRingBytes];
@@ -357,7 +399,7 @@ namespace gtasa::diag
         // ---- the run log file ------------------------------------------------------------------------------------
         fs::path g_root;              // reports folder
         std::string g_logName;        // game-<stamp>.log
-        std::atomic<int> g_logFd{-1}; // POSIX descriptor of the run log
+        std::atomic<int> g_logFd{-1}; // descriptor of the run log
         char g_logPathC[1024];        // for the signal handler
         char g_crashesC[1024];
         char g_markerC[1024];
@@ -369,6 +411,7 @@ namespace gtasa::diag
 #if defined(_WIN32)
         wchar_t g_crashesW[1024];     // for the exception filter, like the two above
         wchar_t g_markerW[1024];
+        wchar_t g_logPathW[1024];
         HANDLE g_crashFile = INVALID_HANDLE_VALUE;
 #endif
         std::atomic<bool> g_fileWanted{false}, g_headerDone{false}, g_stopWriter{false};
@@ -449,7 +492,6 @@ namespace gtasa::diag
 
             void flushOut()
             {
-#if SA_DIAG_POSIX
                 if (!out.empty())
                 {
                     writeAll(g_logFd.load(), out.data(), out.size());
@@ -457,14 +499,10 @@ namespace gtasa::diag
                     g_fileBytes.store(bytes + (tail ? tailBytes : 0));
                     out.clear();
                 }
-#else
-                out.clear();
-#endif
             }
 
             void writeTail(bool force)
             {
-#if SA_DIAG_POSIX
                 if (!tail || !tailDirty || (!force && Clock::now() - tailWritten < std::chrono::seconds(1)))
                     return;
                 std::string t = fmt<2048>("%10.3f [log] this log reached %llu MB: %llu lines after this point were left out; the "
@@ -473,27 +511,11 @@ namespace gtasa::diag
                                     static_cast<unsigned long long>(skipped), static_cast<unsigned long long>(kTailBytes >> 10));
                 for (const std::string &l : tailLines)
                     (t += l) += '\n';
-                const int fd = g_logFd.load();
-                if (fd >= 0)
-                {
-                    size_t done = 0;
-                    while (done < t.size())
-                    {
-                        const ssize_t w = ::pwrite(fd, t.data() + done, t.size() - done, static_cast<off_t>(tailAt + done));
-                        if (w <= 0)
-                            break;
-                        done += static_cast<size_t>(w);
-                    }
-                    if (::ftruncate(fd, static_cast<off_t>(tailAt + t.size())) != 0)
-                    {
-                    }
-                }
+                if (const int fd = g_logFd.load(); fd >= 0)
+                    replaceFrom(fd, tailAt, t);
                 g_fileBytes.store(tailAt + t.size());
                 tailDirty = false;
                 tailWritten = Clock::now();
-#else
-                (void)force;
-#endif
             }
 
             void flushRepeats()
@@ -911,8 +933,11 @@ namespace gtasa::diag
         {
             if (g_headerDone.exchange(true))
                 return;
-#if SA_DIAG_POSIX
-            const int fd = ::open(g_logPathC, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+#if defined(_WIN32)
+            const int fd = fdOpen(g_logPathW, false);
+#else
+            const int fd = fdOpen(g_logPathC, false);
+#endif
             if (fd < 0)
             {
                 std::fprintf(stderr, "[diag] cannot write the run log %s\n", g_logPathC);
@@ -928,7 +953,55 @@ namespace gtasa::diag
             writeAll(fd, h.data(), h.size());
             g_w.bytes = h.size();
             g_logFd.store(fd);
+        }
+
+        // ---- the log at a crash: the ring as it is, no lock (the crashing thread may hold it), no allocation -------------
+        void ringTo(int fd, uint64_t from, uint64_t to)
+        {
+            while (from < to)
+            {
+                const size_t at = static_cast<size_t>(from % kRingBytes);
+                const size_t k = static_cast<size_t>(std::min<uint64_t>(to - from, kRingBytes - at));
+                writeAll(fd, g_ring + at, k);
+                from += k;
+            }
+        }
+        void crashLastLines(int fd) // the report's log.txt
+        {
+            const uint64_t head = g_head;
+            const uint64_t lowest = head > kRingBytes ? head - kRingBytes : 0;
+            uint64_t from = head;
+            int lines = 0;
+            while (from > lowest)
+            {
+                if (g_ring[(from - 1) % kRingBytes] == '\n' && from != head && ++lines >= kTailLinesCrash)
+                    break;
+                --from;
+            }
+            ringTo(fd, from, head);
+        }
+        void crashFinishLog() // what the writer had not written yet goes to the run log (at most 1 MB)
+        {
+            const uint64_t head = g_head;
+            for (int i = 0; i < 30 && g_writerBusy.load(); ++i)
+                napMs(10);
+            int fd = g_logFd.load();
+            if (fd < 0 && g_logPathC[0])
+            {
+#if defined(_WIN32)
+                fd = fdOpen(g_logPathW, true);
+#else
+                fd = fdOpen(g_logPathC, true);
 #endif
+                g_logFd.store(fd);
+            }
+            if (fd < 0)
+                return;
+            fdToEnd(fd);
+            uint64_t from = g_read;
+            if (head - from > (1u << 20))
+                from = head - (1u << 20);
+            ringTo(fd, from, head);
         }
 
         // ---- health ------------------------------------------------------------------------------------------
@@ -1287,7 +1360,7 @@ namespace gtasa::diag
                 }
                 const uint32_t ticks = g_gameTicks.load(), guest = guestFrameCounter();
                 const unsigned long long frames = bugshot::presentedFrames();
-                const bool loading = loading::screenUp();
+                const bool loading = loading::screenUp() || unfocused::holding(); // paused behind another window: no frames either
                 const bool gameMoved = ticks != lastTicks || guest != lastGuest;
                 if (gameMoved || (presentedCounts && frames != lastFrames) || loading || ticks == 0)
                 {
@@ -1676,7 +1749,9 @@ namespace gtasa::diag
 
         long long sinkWrite(int stream, const char *data, size_t n)
         {
+#if !defined(_WIN32)
             writeAll(g_origFd[stream], data, n);
+#endif
             if (g_crashing.load(std::memory_order_relaxed))
             {
                 // the crash handler's own lines: straight into the run log
@@ -1686,9 +1761,143 @@ namespace gtasa::diag
             }
             else
                 ingest(stream, data, n);
+#if defined(_WIN32)
+            writeAll(g_origFd[stream], data, n); // last: a console with text selected in it stands still, the log does not
+#endif
             return static_cast<long long>(n);
         }
-#if defined(__APPLE__) || defined(__FreeBSD__)
+#if defined(_WIN32)
+        struct OutPipe
+        {
+            HANDLE read = nullptr, event = nullptr;
+            std::atomic<bool> busy{false}; // the thread has something it has not passed on yet
+            char buf[16384];
+        };
+        OutPipe g_pipe[2];
+        std::atomic<bool> g_pipesOn{false};
+
+        FILE *streamOf(int stream) { return stream ? stderr : stdout; }
+        DWORD stdHandleOf(int stream) { return stream ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE; }
+
+        void pumpPipe(int stream)
+        {
+            OutPipe &p = g_pipe[stream];
+            for (;;)
+            {
+                OVERLAPPED ov{};
+                ov.hEvent = p.event;
+                DWORD n = 0;
+                p.busy = false;
+                if (!ReadFile(p.read, p.buf, sizeof(p.buf), nullptr, &ov) && GetLastError() != ERROR_IO_PENDING)
+                    return;
+                if (!GetOverlappedResult(p.read, &ov, &n, TRUE))
+                    return;
+                p.busy = true;
+                sinkWrite(stream, p.buf, n);
+            }
+        }
+
+        // until both threads have passed on everything that was printed, at most `ms`. No C library lock is taken: also
+        // called while a crash is handled.
+        void drainPipes(int ms)
+        {
+            if (!g_pipesOn.load())
+                return;
+            int idle = 0; // three looks in a row: a thread may be just back from its read
+            for (int t = 0; t < ms && idle < 3; t += 5)
+            {
+                bool rest = false;
+                for (OutPipe &p : g_pipe)
+                {
+                    DWORD waiting = 0;
+                    rest = rest || p.busy.load() || (PeekNamedPipe(p.read, nullptr, 0, nullptr, &waiting, nullptr) && waiting);
+                }
+                idle = rest ? 0 : idle + 1;
+                napMs(5);
+            }
+        }
+
+        // the end of the run: stdout and stderr are the original ones again, so what is printed from here on is not lost in
+        // a pipe when the process ends
+        void closePipes()
+        {
+            if (!g_pipesOn.load())
+                return;
+            std::fflush(stdout);
+            std::fflush(stderr);
+            drainPipes(2000);
+            for (int i = 0; i < 2; ++i)
+                if (g_origFd[i] >= 0)
+                    _dup2(g_origFd[i], _fileno(streamOf(i)));
+            drainPipes(500);
+            g_pipesOn = false;
+        }
+
+        bool openPipe(int stream, int &writeEnd)
+        {
+            OutPipe &p = g_pipe[stream];
+            // a named pipe: an anonymous one cannot be asked what is left in it while a thread waits to read it
+            wchar_t name[96];
+            std::swprintf(name, std::size(name), L"\\\\.\\pipe\\gtasa-log-%lu-%d", GetCurrentProcessId(), stream);
+            p.event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+            p.read = CreateNamedPipeW(name, PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                                      PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 0, 1u << 18, 0, nullptr);
+            if (!p.event || p.read == INVALID_HANDLE_VALUE)
+                return false;
+            const HANDLE w = CreateFileW(name, GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+            if (w == INVALID_HANDLE_VALUE)
+                return false;
+            writeEnd = _open_osfhandle(reinterpret_cast<intptr_t>(w), _O_BINARY);
+            if (writeEnd < 0)
+                CloseHandle(w);
+            return writeEnd >= 0;
+        }
+
+        bool openPipes()
+        {
+            int writeEnd[2] = {-1, -1};
+            if (!openPipe(0, writeEnd[0]) || !openPipe(1, writeEnd[1]))
+            {
+                for (const int fd : writeEnd)
+                    if (fd >= 0)
+                        fdClose(fd);
+                return false;
+            }
+            std::fflush(stdout); // what was printed before goes where it always went
+            std::fflush(stderr);
+            for (int i = 0; i < 2; ++i)
+            {
+                FILE *f = streamOf(i);
+                FILE *ignored = nullptr;
+                if (_fileno(f) < 0) // no console and no file: the C library throws the stream away unless it has a descriptor
+                    (void)freopen_s(&ignored, "NUL", "w", f);
+                else
+                    g_origFd[i] = _dup(_fileno(f)); // keeps its text mode: \n is written as \r\n, as before
+            }
+            for (int i = 0; i < 2; ++i)
+            {
+                const HANDLE before = GetStdHandle(stdHandleOf(i));
+                if (const int fd = _fileno(streamOf(i)); fd >= 0)
+                    _dup2(writeEnd[i], fd);
+                fdClose(writeEnd[i]);
+                // a program the game starts, and libraries that ask Windows, get the original output and not the pipe
+                SetStdHandle(stdHandleOf(i), g_origFd[i] >= 0 ? reinterpret_cast<HANDLE>(_get_osfhandle(g_origFd[i])) : before);
+            }
+            g_pipesOn = true;
+            std::thread(pumpPipe, 0).detach();
+            std::thread(pumpPipe, 1).detach();
+            // into a pipe the C library holds stdout back until 4 KB are together; in a console each print showed at once
+            std::thread([] {
+                while (g_pipesOn.load())
+                {
+                    napMs(50);
+                    std::fflush(stdout);
+                    std::fflush(stderr);
+                }
+            }).detach();
+            return true;
+        }
+#elif defined(__APPLE__) || defined(__FreeBSD__)
         int cookieWrite(void *c, const char *d, int n)
         {
             return static_cast<int>(sinkWrite(static_cast<int>(reinterpret_cast<intptr_t>(c)), d, static_cast<size_t>(n)));
@@ -1700,6 +1909,7 @@ namespace gtasa::diag
         }
 #endif
 
+#if !defined(_WIN32)
         FILE *sinkFile(int stream)
         {
             void *cookie = reinterpret_cast<void *>(static_cast<intptr_t>(stream));
@@ -1711,6 +1921,7 @@ namespace gtasa::diag
             return fopencookie(cookie, "w", io);
 #endif
         }
+#endif
 
         // std::cout / std::cerr: the same path, through a small buffer emptied at each flush and newline
         class SinkBuf : public std::streambuf
@@ -1754,6 +1965,12 @@ namespace gtasa::diag
 #if SA_DIAG_SINK
         if (sa_env::off("SA_RUNLOG"))
             return;
+#if defined(_WIN32)
+        if (!openPipes())
+            return;
+        platform::setExitHook([] { drainPipes(1000); }); // exitNow: the process ends without closing anything
+        std::atexit(closePipes);
+#else
         g_origFd[0] = dup(1);
         g_origFd[1] = dup(2);
         if (g_origFd[0] < 0 || g_origFd[1] < 0)
@@ -1769,6 +1986,7 @@ namespace gtasa::diag
         setvbuf(err, nullptr, _IOLBF, 4096);
         stdout = out;
         stderr = err;
+#endif
         static SinkBuf outBuf(0), errBuf(1);
         std::cout.flush();
         std::cerr.flush();
@@ -1976,6 +2194,9 @@ namespace gtasa::diag
         for (int n = 2; fs::exists(g_root / "logs" / g_logName, ec); ++n)
             g_logName = "game-" + sa_clock::localStamp("%Y%m%d-%H%M%S") + "_" + std::to_string(n) + ".log";
         std::snprintf(g_logPathC, sizeof(g_logPathC), "%s", u8(g_root / "logs" / g_logName).c_str());
+#if defined(_WIN32)
+        std::swprintf(g_logPathW, std::size(g_logPathW), L"%ls", (g_root / "logs" / g_logName).wstring().c_str());
+#endif
         writeMarker("log=" + u8(g_root / "logs" / g_logName) + "\n", false);
         installTermSignals(); // [sa] SA_QUIT_MARKER=0: off. SIGTERM / SIGINT / SIGHUP and the quit guard end the run "normally"
         // the header's first part (the rest comes at ready())
@@ -1983,6 +2204,8 @@ namespace gtasa::diag
         h += "started: " + sa_clock::localStamp("%Y-%m-%d %H:%M:%S %z");
 #if SA_DIAG_POSIX
         h += fmt<2048>(" (pid %d)", static_cast<int>(getpid()));
+#elif defined(_WIN32)
+        h += fmt<2048>(" (pid %lu)", GetCurrentProcessId());
 #endif
         h += fmt<2048>("\nbuild: version %s, commit %s (at configure), %s, compiled %s %s\n", *SA_BUILD_VERSION ? SA_BUILD_VERSION : "?",
                  *SA_BUILD_COMMIT ? SA_BUILD_COMMIT : "unknown", *SA_BUILD_TYPE ? SA_BUILD_TYPE : "-", __DATE__, __TIME__);
@@ -1997,7 +2220,7 @@ namespace gtasa::diag
             writeMarker("log=(run log off)\n", false);
             std::fprintf(stderr, "[diag] run log off (%s)\n",
 #if SA_DIAG_SINK
-                         "SA_RUNLOG=0"
+                         sa_env::off("SA_RUNLOG") ? "SA_RUNLOG=0" : "the output could not be copied"
 #else
                          "not on this platform yet"
 #endif
@@ -2214,6 +2437,9 @@ namespace gtasa::diag
         std::fflush(stderr);
         std::cout.flush();
         std::cerr.flush();
+#if defined(_WIN32)
+        closePipes();
+#endif
         if (g_writer.joinable())
         {
             g_stopWriter = true;
@@ -2223,10 +2449,8 @@ namespace gtasa::diag
         std::error_code ec;
         if (g_markerC[0] && !g_unrecovered.load() && !g_faultFatal.load()) // else the next start says how this one ended
             fs::remove(fs::u8path(g_markerC), ec);
-#if SA_DIAG_POSIX
         if (const int fd = g_logFd.exchange(-1); fd >= 0)
-            ::close(fd);
-#endif
+            fdClose(fd);
     }
 
     void frame()
@@ -2465,52 +2689,11 @@ namespace gtasa::diag
         writeAll(fd, b.p, b.n);
         if (fd >= 0)
             ::close(fd);
-        // the log's last lines, from the ring as it is (no lock: the crashing thread may hold it)
-        {
-            const uint64_t head = g_head;
-            const uint64_t lowest = head > kRingBytes ? head - kRingBytes : 0;
-            uint64_t from = head;
-            int lines = 0;
-            while (from > lowest)
-            {
-                if (g_ring[(from - 1) % kRingBytes] == '\n' && from != head && ++lines >= kTailLinesCrash)
-                    break;
-                --from;
-            }
-            fd = fileIn("log.txt");
-            for (uint64_t i = from; i < head;)
-            {
-                const size_t at = static_cast<size_t>(i % kRingBytes);
-                const size_t k = static_cast<size_t>(std::min<uint64_t>(head - i, kRingBytes - at));
-                writeAll(fd, g_ring + at, k);
-                i += k;
-            }
-            if (fd >= 0)
-                ::close(fd);
-            // what the writer had not written yet goes to the run log (at most 1 MB)
-            for (int i = 0; i < 30 && g_writerBusy.load(); ++i)
-                usleep(10000);
-            int lf = g_logFd.load();
-            if (lf < 0 && g_logPathC[0])
-            {
-                lf = ::open(g_logPathC, O_WRONLY | O_CREAT | O_APPEND, 0644);
-                g_logFd.store(lf);
-            }
-            if (lf >= 0)
-            {
-                ::lseek(lf, 0, SEEK_END);
-                uint64_t r = g_read;
-                if (head - r > (1u << 20))
-                    r = head - (1u << 20);
-                for (uint64_t i = r; i < head;)
-                {
-                    const size_t at = static_cast<size_t>(i % kRingBytes);
-                    const size_t k = static_cast<size_t>(std::min<uint64_t>(head - i, kRingBytes - at));
-                    writeAll(lf, g_ring + at, k);
-                    i += k;
-                }
-            }
-        }
+        fd = fileIn("log.txt");
+        crashLastLines(fd);
+        if (fd >= 0)
+            ::close(fd);
+        crashFinishLog();
         // the marker names the folder for the next start
         if (g_markerC[0])
         {
@@ -2562,13 +2745,19 @@ namespace gtasa::diag
 #endif
     }
 
+    void finishCrashOutput()
+    {
+#if defined(_WIN32)
+        drainPipes(1000);
+#endif
+    }
+
     void onFatalException(const char *what, unsigned long code, const void *hostPc, const void *faultAddress)
     {
 #if defined(_WIN32)
         static volatile LONG entered = 0;
         if (!g_bundleReady.load() || InterlockedExchange(&entered, 1))
             return;
-        g_crashing = true;
         SYSTEMTIME t{};
         GetLocalTime(&t);
         // static: a stack overflow leaves little stack
@@ -2587,6 +2776,9 @@ namespace gtasa::diag
                       what, code, hostPc, faultAddress, GetCurrentThreadId(), t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond,
                       static_cast<long long>(nowMs() / 1000));
         crashLine(text);
+        crashLine("run log: ");
+        crashLine(g_logPathC[0] ? g_logPathC : "(off)");
+        crashLine("\n");
         if (g_runtime)
         {
             std::snprintf(text, sizeof(text), "guest (the EE's last dispatch): pc=0x%08x ra=0x%08x\n", g_runtime->m_debugPc.load(), g_runtime->m_debugRa.load());
@@ -2607,6 +2799,18 @@ namespace gtasa::diag
             std::snprintf(text, sizeof(text), "crash=%s\n", dirU8);
             WriteFile(marker, text, static_cast<DWORD>(std::strlen(text)), &written, nullptr);
             CloseHandle(marker);
+        }
+        // the log: what is still in the pipes first, then as after a signal elsewhere
+        drainPipes(500);
+        g_crashing = true; // from here on every line goes straight into the run log (sinkWrite)
+        if (g_sinkOn.load())
+        {
+            std::swprintf(path, std::size(path), L"%ls\\log.txt", dir);
+            const int fd = fdOpen(path, false);
+            crashLastLines(fd);
+            if (fd >= 0)
+                fdClose(fd);
+            crashFinishLog();
         }
         crashLine("\n");
         crashLine(g_headerTop.c_str()); // built at start, never changed after ready()

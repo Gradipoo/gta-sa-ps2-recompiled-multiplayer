@@ -1,6 +1,8 @@
 // [sa] See firewall.h.
 #include "net/firewall.h"
 
+#include "net/udp.h"
+
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -53,6 +55,10 @@ namespace sa_net
     Firewall judgeFirewall(const std::vector<FirewallRule> &rules, const std::vector<FirewallProfile> &now, const std::string &program, int port)
     {
         int open = 0, blocked = 0, silent = 0;
+        // Windows has asked once a rule of ours exists (its question ticks "private" only): a network without a rule then blocks, it is not "not asked"
+        bool asked = false;
+        for (const FirewallRule &r : rules)
+            asked = asked || (!r.program.empty() && (r.protocol == 17 || r.protocol == 256) && samePath(r.program, program));
         for (const FirewallProfile &p : now)
         {
             bool allow = !p.on || p.opensAll, block = false;
@@ -67,12 +73,35 @@ namespace sa_net
             }
             if (p.on && (block || p.blocksAll)) // a block wins over every permission
                 ++blocked;
+            else if (!allow && asked)
+                ++blocked;
             else
                 ++(allow ? open : silent);
         }
         if (now.empty())
             return Firewall::Unknown;
         return blocked ? open ? Firewall::Partly : Firewall::Blocked : silent ? Firewall::NotAsked : Firewall::Open;
+    }
+
+    Firewall askFirewall(uint16_t port, int limitMs, const std::function<Firewall()> &read)
+    {
+        using Clock = std::chrono::steady_clock;
+        Firewall f = read();
+        Udp socket;
+        std::string why;
+        if (f != Firewall::NotAsked || !socket.listen({0, port}, why))
+            return f;
+        const auto end = Clock::now() + std::chrono::milliseconds(limitMs);
+        for (auto look = Clock::now() + std::chrono::milliseconds(500); f == Firewall::NotAsked && Clock::now() < end;)
+        {
+            uint8_t unread[64];
+            Address from;
+            (void)socket.receive(unread, sizeof unread, from);
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            if (Clock::now() >= look)
+                f = read(), look = Clock::now() + std::chrono::milliseconds(500);
+        }
+        return f;
     }
 
 #if defined(_WIN32)

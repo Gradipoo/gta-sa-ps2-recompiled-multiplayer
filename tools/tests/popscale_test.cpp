@@ -40,6 +40,28 @@ int main()
     check(c.enter(4, 2.0f) == 8 && c.leave(8) == 4, "and is the new base");
     check(c.enter(0, 3.0f) == 0 && c.leave(0) == 0, "0 (left the interior) stays 0");
     check(c.enter(8, 1.0f) == 8, "and forgets the old base");
+
+    check(pedRange(1.25f, 1.0f, 1.0f) == 1.25f && pedRange(1.0f, 1.0f, 1.5f) == 1.0f, "Original draw distance: the spawn distance alone");
+    check(pedRange(1.25f, 3.0f, 1.0f) == 3.0f && pedRange(1.25f, 3.0f, 1.5f) == 2.0f, "Very far: as far as people are drawn, at speed too");
+    check(pedRange(2.0f, 1.25f, 1.0f) == 2.0f, "never less than the spawn distance");
+    check(carRange(1.25f, 1.0f) == 1.25f && carRange(1.0f, 1.25f) == 1.0f && carRange(2.0f, 3.0f) == 2.0f, "cars: the spawn distance alone at Original and Normal, or when it is longer");
+    check(carRange(1.25f, 2.0f) > 1.3f && carRange(1.25f, 3.0f) > 1.79f && carRange(1.25f, 3.0f) < 1.81f, "cars: further at Far and Very far");
+    check(carCapFactor(0, 20.0f) == 1.0f && carCapFactor(4, 20.0f) == 1.2f && carCapFactor(30, 20.0f) == 1.4f && carCapFactor(3, 0.0f) == 1.0f, "far cars take no place near the player, up to their own cap");
+    check(farShare(1.25f, 1.25f) == 0.0f && farShare(1.6f, 1.25f) > 0.3f && farShare(1.6f, 1.25f) < 0.4f && farShare(3.0f, 1.0f) == 0.6f, "far people: none, some, the limit");
+    check(countShown(30, 12, false, 1.0f) == 18 && countShown(30, 12, true, 1.0f) == 12, "near calls count the near, far calls the far");
+    check(countShown(30, 10, true, 1.25f) == 8 && countShown(3, 5, false, 1.0f) == 0, "against the far cap, and never below 0");
+    // four stars allow 6: police made in either street until the game says enough, all of them running to the player
+    int police = 0;
+    for (int call = 0; call < 200; ++call)
+        police += policeShown(police, call & 1) < 6 ? 1 : 0;
+    check(police == 6 && policeShown(2, false) == 2 && policeShown(0, true) >= 10, "police: every one counts, wherever he is, and none is made far away");
+    FadeStep f{0.0f, 0};
+    float ms = 0;
+    for (; f.level < 255.0f && ms < 9000.0f; ms += 33.0f)
+        f = farFade(f.level, false, 33.0f);
+    check(ms > 2400.0f && ms < 2600.0f && farFade(0.0f, false, 33.0f).write == 0 && f.write == 239, "a person far out fades in over 2.5 s");
+    check(farFade(100.0f, true, 10.0f).write == 106 && farFade(1.0f, true, 33.0f).write == 0, "and out, to 0, where the game takes him away");
+    check(edgeOpacity(12.0f) == 255 && edgeOpacity(5.0f) == 119 && edgeOpacity(-3.0f) == -16, "the last 10 units of the draw distance");
     std::printf("%s\n", g_bad ? "FAILED" : "all passed");
     return g_bad ? 1 : 0;
 }

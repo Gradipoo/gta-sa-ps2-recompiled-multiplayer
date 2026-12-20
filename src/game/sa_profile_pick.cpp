@@ -19,19 +19,19 @@ namespace gtasa::profile
             {"display.frame_cap", 30},       {"display.vsync", 1},        {"display.scale", 1},
             {"display.msaa", 1},             {"display.aniso", 0},        {"graphics.view_distance", 100},
             {"graphics.lod_distance", 100},  {"game.traffic_density", 100}, {"game.ped_density", 100},
-            {"game.spawn_distance", 100},
+            {"game.spawn_distance", 100},    {"graphics.grass", 2},
         };
         const std::vector<Value> kBalancedValues = {
             {"display.frame_cap", 30},       {"display.vsync", 1},        {"display.scale", 2},
             {"display.msaa", 1},             {"display.aniso", 2},        {"graphics.view_distance", 100},
             {"graphics.lod_distance", 100},  {"game.traffic_density", 125}, {"game.ped_density", 125},
-            {"game.spawn_distance", 100},
+            {"game.spawn_distance", 100},    {"graphics.grass", 1},
         };
         const std::vector<Value> kHighValues = {
             {"display.frame_cap", 60},       {"display.vsync", 1},        {"display.scale", 2},
             {"display.msaa", 1},             {"display.aniso", 4},        {"graphics.view_distance", 125},
             {"graphics.lod_distance", 125},  {"game.traffic_density", 175}, {"game.ped_density", 150},
-            {"game.spawn_distance", 125},
+            {"game.spawn_distance", 125},    {"graphics.grass", 1},
         };
 
         using sa_util::lower; // util/str.h

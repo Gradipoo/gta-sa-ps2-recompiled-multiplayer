@@ -20,7 +20,7 @@ import zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gamectl  # noqa: E402
 from net_phone_check import Controller, Fingers, mppageRows  # noqa: E402
-from net_play_check import shotsArguments, waitFor  # noqa: E402
+from net_play_check import row, shotsArguments, waitFor  # noqa: E402
 
 PORT, CODE = 7791, "ABCD2345"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -82,7 +82,7 @@ def main():
 
     def verdict(press):
         press()
-        waitFor(lambda: "Asking" not in rows()["Check connection"][1], 10)
+        waitFor(lambda: "Asking" not in rows().get("Check connection", (0, "Asking"))[1], 10)
         return rows()["Check connection"][1]
 
     try:
@@ -92,7 +92,7 @@ def main():
         guest.send("mppage open")
         time.sleep(1)
         f.tap(0.5, 0.97)  # the first touch: the menus take a finger's size
-        check("Check connection" not in rows(), "nothing to check before there is an address")
+        check(f.row("More") and "Check connection" not in rows(), "nothing to check before there is an address")
 
         # ---- nobody hears the guest ----
         invite(PORT)
@@ -120,20 +120,21 @@ def main():
         check("You are in" in head() and not any(r.startswith(TIP) for r in rows()), "and the page has forgotten it")
         host.send("mppage open")
         time.sleep(1)
-        check(mppageRows(host)[1]["Can friends reach you?"][1] == "Yes", "the host reads that friends reach it")
+        check(row(host, "Can friends reach you?") == "Yes", "the host reads that friends reach it")
         picture("3_host_yes", host)
         f.row("Leave the game")
         check(f.row("Leave the game") and waitFor(lambda: guest.send("net").startswith("ok off"), 8), "the guest leaves")
         time.sleep(4)
         none = ("Nobody has asked yet", "Only mobile data", "No network", "No, the game is not allowed")  # the last three: what the device says of itself
-        check(mppageRows(host)[1]["Can friends reach you?"][1] in none, "only this computer has asked: the host makes no claim (%s)" % mppageRows(host)[1]["Can friends reach you?"][1])
+        claim = row(host, "Can friends reach you?")
+        check(claim in none, "only this computer has asked: the host makes no claim (%s)" % claim)
         picture("4_host_nobody_yet", host)
 
         # ---- the launcher finds the real game, and only its code is asked ----
         sys.argv[1:] = []  # launcher_hits reads the launcher's path from there
         from launcher_multiplayer_check import EXE, Run
         if os.path.exists(EXE):
-            name = next(n for n, (_, v) in mppageRows(host)[1].items() if v == "You")
+            name = next(n for n, (_, v) in mppageRows(host)[1].items() if "[You" in v)
             with tempfile.TemporaryDirectory() as work:
                 r = Run(work, "found")
                 r.click("sheet:multiplayer-join", [name, "Start and join"], type_text=CODE, SA_NET_FIND_PORT=str(PORT))

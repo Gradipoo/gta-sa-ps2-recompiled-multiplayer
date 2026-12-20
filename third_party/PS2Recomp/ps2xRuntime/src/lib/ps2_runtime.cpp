@@ -6,6 +6,7 @@
 #include "runtime/ps2_chain_async.h" // [sa] asynchronous chain walk
 #include "runtime/ps2_iop_native.h" // [gta-recomp]
 #include "ps2_runtime.h"
+#include "runtime/ps2_side_executor.h" // [sa]
 #include "runtime/gs/gs_gpu.h"
 #include "runtime/gs/gs_hw.h"
 #include "ps2_log.h"
@@ -409,8 +410,13 @@ namespace
 // that came back with pc == its own entry as "returned normally"; when a *recursive* call is
 // the one preempted, pc == entry too, and the outer frame carried on with the inner frames
 // still on the stack (sp off by their sizes -> $ra loaded from someone's locals).
+#ifdef PS2X_SIDE_SCRATCHPAD // [sa] a flag per thread (runtime/ps2_side_scratchpad.h)
+static void setCheckpointUnwind(bool on) { t_ps2CheckpointUnwind = on; }
+#else
 bool g_checkpointUnwind = false; // [gta-recomp] extern in ps2_runtime.h (the inline dispatch)
-void ps2ClearCheckpointUnwind() { g_checkpointUnwind = false; }
+static void setCheckpointUnwind(bool on) { g_checkpointUnwind = on; }
+#endif
+void ps2ClearCheckpointUnwind() { setCheckpointUnwind(false); }
 
 // [gta-recomp] PS2X_TRACE_VU1=1: per VU1 program start address, runs / XGKICKs / where it stopped, every 5 s.
 extern uint64_t g_vu1XgkickCount;
@@ -613,7 +619,8 @@ namespace
         return std::chrono::duration_cast<std::chrono::nanoseconds>(ps2x::hostNow().time_since_epoch()).count();
     }
 
-    // [sa] ps2PushGameFrameStamp: game thread only
+    // [sa] ps2PushGameFrameStamp: game thread; with Faster frames (ps2_side_executor.h) the side thread takes them at its flips
+    std::mutex g_stampMutex;
     struct GameStamp
     {
         int64_t stampNs = 0, startNs = 0, inputNs = 0; // inputNs: the input snapshot at the frame's start
@@ -786,6 +793,7 @@ uint64_t ps2FrameStampCount(int which) { return g_stampCounts[which].load(std::m
 static GameStamp takeStamp()
 {
     GameStamp stamp;
+    std::lock_guard<std::mutex> lock(g_stampMutex);
     if (g_stampCount > 0)
     {
         stamp = g_stamps[0];
@@ -811,6 +819,7 @@ void ps2KeepFrameStamps(int waiting) // [sa] ps2_frame_stamp.h
 {
     waiting = waiting < 0 ? std::min(g_stampCount, 1) : std::min(waiting, kStampsKept - 1);
     GameStamp kept[kStampsKept];
+    std::lock_guard<std::mutex> lock(g_stampMutex);
     const int n = std::min(waiting, g_stampCount);
     std::copy(g_stamps + g_stampCount - n, g_stamps + g_stampCount, kept + waiting - n); // too few: the oldest have none
     std::copy(kept, kept + waiting, g_stamps);
@@ -819,6 +828,7 @@ void ps2KeepFrameStamps(int waiting) // [sa] ps2_frame_stamp.h
 
 void ps2PushGameFrameStamp(int64_t stampNs, int64_t startNs)
 {
+    std::lock_guard<std::mutex> lock(g_stampMutex);
     if (g_stampCount == kStampsKept) // frame starts with no flip (loading): the oldest dropped
     {
         std::copy(g_stamps + 1, g_stamps + kStampsKept, g_stamps);
@@ -1361,6 +1371,8 @@ bool PS2Runtime::isIopMemoryRange(uint32_t address, size_t size) const
 
 bool PS2Runtime::syncCoreSubsystems()
 {
+    if (ps2IsSide(this)) // [sa] the main runtime's are used
+        return true;
     uint8_t *const rdram = m_memory.getRDRAM();
     uint8_t *const gsVram = m_memory.getGSVRAM();
     if (!rdram || !gsVram)
@@ -2435,7 +2447,7 @@ void ps2x::setMissingTargetHook(MissingTargetHook hook)
     g_missingTargetHook = hook;
 }
 
-// [sa] dispatchGuestBranchSlow: tail calls run in place. PS2X_TAIL_CALLS=0: left to the scheduler, as before. EE thread only.
+// [sa] dispatchGuestBranchSlow: tail calls run in place. PS2X_TAIL_CALLS=0: left to the scheduler, as before.
 namespace
 {
     const bool g_runTailCalls = []
@@ -2444,7 +2456,7 @@ namespace
         return !(e && e[0] == '0');
     }();
     constexpr int kMaxTailDepth = 32;
-    int g_tailDepth = 0;
+    thread_local int g_tailDepth = 0; // [sa] (a side executor, ps2_side_executor.h, jumps too)
     struct TailDepth // undone on every way out (a dispatcher transfer is an exception)
     {
         TailDepth() { ++g_tailDepth; }
@@ -2468,9 +2480,11 @@ bool PS2Runtime::dispatchGuestBranchSlow(uint8_t *rdram,
     // Every inter-function transfer is also a deterministic EE safe point.
     // Backward edges inside generated functions use eeCheckpointDue(), while
     // this charge bounds straight-line call chains that have no local loop.
-    if (m_eeScheduler && m_eeScheduler->checkpointDue(EeScheduler::kGuestDispatchCycles))
+    if (ps2IsSide(this)) // [sa] a side executor takes its interrupts here, nested, and never unwinds
+        g_ps2Side->checkpoint(*g_ps2Side);
+    else if (m_eeScheduler && m_eeScheduler->checkpointDue(EeScheduler::kGuestDispatchCycles))
     {
-        g_checkpointUnwind = true;
+        setCheckpointUnwind(true);
         return false;
     }
 
@@ -2850,6 +2864,13 @@ void PS2Runtime::drainCompletedDmacHandlers(uint8_t *rdram)
         return;
     for (uint32_t cause : m_memory.consumeCompletedDmacCauses())
     {
+        if (ps2IsSide(this)) // [sa]
+        {
+            g_ps2Side->dmacDone(*g_ps2Side, cause);
+            continue;
+        }
+        if (g_ps2Side && g_ps2Side->mainDmacDone && g_ps2Side->mainDmacDone(cause)) // [sa]
+            continue;
         ps2_syscalls::dispatchDmacHandlersForCause(rdram, this, cause);
     }
 }
@@ -3404,8 +3425,10 @@ uint16_t PS2Runtime::loadSlow16(uint8_t *rdram, R5900Context *ctx, uint32_t vadd
 
 uint32_t PS2Runtime::loadSlow32(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr)
 {
-    if (!m_ioPcRules.empty()) [[unlikely]] // [gta-recomp] addIoReadAtPc
-        if (const IoPcRule *r = ioPcRule(ctx->pc, vaddr, false))
+    if (ps2IsSide(this) && (vaddr & 0x1FFFFFFFu) >= PS2_GS_PRIV_REG_BASE) // [sa] the registers and their rules are the main runtime's
+        return g_ps2Side->main->loadSlow32(rdram, ctx, vaddr);
+    if (const PS2Runtime *const rules = ps2MainOf(this); !rules->m_ioPcRules.empty()) [[unlikely]] // [gta-recomp] addIoReadAtPc
+        if (const IoPcRule *r = rules->ioPcRule(ctx->pc, vaddr, false))
             return r->value;
     try
     {
@@ -3420,6 +3443,8 @@ uint32_t PS2Runtime::loadSlow32(uint8_t *rdram, R5900Context *ctx, uint32_t vadd
 
 uint64_t PS2Runtime::loadSlow64(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr)
 {
+    if (ps2IsSide(this) && (vaddr & 0x1FFFFFFFu) >= PS2_GS_PRIV_REG_BASE) // [sa] as loadSlow32
+        return g_ps2Side->main->loadSlow64(rdram, ctx, vaddr);
     if ((vaddr & 0x1FFFFFFFu) == PS2_GS_PRIV_REG_BASE + 0x1000u && !m_csrNoFencePcs.empty() && // [gta-recomp] CSR
         std::find(m_csrNoFencePcs.begin(), m_csrNoFencePcs.end(), ctx->pc) != m_csrNoFencePcs.end())
         return m_memory.gs().csr.load(std::memory_order_acquire);
@@ -3476,8 +3501,8 @@ void PS2Runtime::storeSlow16(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, 
 void PS2Runtime::storeSlow32(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint32_t value)
 {
     ps2TraceGuestWrite(rdram, vaddr, 4u, value, 0u, "WRITE32", ctx);
-    if (!m_ioPcRules.empty()) [[unlikely]] // [gta-recomp] addIoStorePostedAtPc
-        if (ioPcRule(ctx->pc, vaddr, true))
+    if (const PS2Runtime *const rules = ps2MainOf(this); !rules->m_ioPcRules.empty()) [[unlikely]] // [gta-recomp] addIoStorePostedAtPc
+        if (rules->ioPcRule(ctx->pc, vaddr, true))
         {
             m_memory.postIORegisterStore(vaddr & 0x1FFFFFFFu, value);
             return;
@@ -3602,9 +3627,19 @@ void PS2Runtime::postEeEvent(EeEvent event)
 
 bool PS2Runtime::eeCheckpointDueSlow(uint32_t cycles) noexcept
 {
+    if (ps2IsSide(this)) // [sa]
+    {
+        const bool was = g_ps2Side->noThrow; // (an interrupt handler's loop in a loop)
+        g_ps2Side->noThrow = true;
+        g_ps2Side->checkpoint(*g_ps2Side);
+        g_ps2Side->noThrow = was;
+        if (g_ps2Side->unwind)
+            setCheckpointUnwind(true); // (runGuest in sa_pardraw.cpp clears it)
+        return g_ps2Side->unwind;
+    }
     const bool due = m_eeScheduler->checkpointDue(cycles);
     if (due)
-        g_checkpointUnwind = true; // [gta-recomp] see g_checkpointUnwind
+        setCheckpointUnwind(true); // [gta-recomp] see g_checkpointUnwind
     return due;
 }
 

@@ -27,21 +27,23 @@ LLVM_SOURCES = "/etc/apt/sources.list.d/apt.llvm.org.list"
 
 
 def family():
-    """0 Debian / Ubuntu (apt), 1 Fedora (dnf), 2 Arch (pacman), 3 FreeBSD (pkg) - as tools/toolchain.py's
-    _linux_family."""
+    """0 Debian / Ubuntu (apt), 1 Fedora (dnf), 2 Arch (pacman), 3 FreeBSD (pkg), None for a system without a
+    package list - as tools/toolchain.py's _linux_family."""
     if sys.platform.startswith("freebsd"):
         return 3
     try:
         with open("/etc/os-release", encoding="utf-8") as f:
             text = f.read().lower()
     except OSError:
-        return 0
+        text = ""
     like = " ".join(re.findall(r"^(?:id|id_like)=\"?([^\"\n]*)", text, re.M))
     if any(w in like for w in ("fedora", "rhel", "centos")):
         return 1
     if any(w in like for w in ("arch", "manjaro", "endeavouros")):
         return 2
-    return 0
+    if any(w in like for w in ("debian", "ubuntu")) or os.path.isfile("/etc/debian_version"):
+        return 0
+    return None
 
 
 def run(cmd, env=None):
@@ -87,6 +89,9 @@ def install(packages, llvm_repo):
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_:-]*", p):
             sys.exit("[packages] not a package name: %r" % p)
     fam = family()
+    if fam is None:
+        sys.exit("[packages] this works on Debian / Ubuntu, Fedora, Arch and FreeBSD only: install the packages with your own "
+                 "package manager. Nothing was changed")
     if llvm_repo:
         if fam != 0:
             sys.exit("[packages] --llvm-repo is for Debian / Ubuntu")

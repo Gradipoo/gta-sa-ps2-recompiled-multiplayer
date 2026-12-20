@@ -281,6 +281,11 @@ STREAMSAVE_PCS = {
 STREAMSAVE_DECL = ('extern "C" uint32_t saStreamSaveBound(); extern "C" uint32_t saStreamSaveEntry(uint32_t, uint32_t); '
                    'extern "C" uint32_t saStreamLoadBound(uint8_t *, uint32_t, uint32_t, uint32_t); ' + "/*[sa-reloc]*/")
 SHIFT_EXCLUDE_PCS = {0x895268, 0x8952EC}  # see STREAMSAVE_PCS: the save format keeps the PS2 count
+# A table access whose `lui` comes over a branch from far away, which scan() (straight down the code) cannot see: pc -> the lui's value.
+# A walk over every function's branches (20 Dec 2026) found this one and nothing else.
+FAR_LUI_PCS = {
+    0x16B774: 0x7C0000,  # 0x16B610 (a car's driver leaves): is the golf club (333) loaded? `lbu 0x4C12($at)`, lui at 0x16B698; the Caddy never gave it
+}
 OLD_BASE = TABLES["ptrs"][0]
 OLD_END = OLD_BASE + TABLES["ptrs"][1]
 DEFAULT_BASE = TABLES["ptrs"][2]
@@ -323,10 +328,16 @@ def scan(path, lo, hi):
     lui = {}
     out = []
     has7b = False  # the function loads 0x7B0000 somewhere (the flow-insensitive fallback below needs it)
+    # A delay slot is written twice in a row (for a resume in it, and for the branch): both copies see the registers from before it.
+    # A call's slot still runs before the callee: the registers are forgotten behind it, not at the call. Until 20 Dec 2026 they were
+    # forgotten at the call, and the AddRef / RemoveRef of the hand models (ids 394..397: `jal` + `lw $a0, id * 4($at)` in its slot, 0x3FE540
+    # and 0x3FE8E0) read the game's old, empty table: address 0 was counted, the models went while peds were using them.
+    called, last_pc, before = False, None, {}
     for i, line in enumerate(lines):
         if line.startswith("// Function:") or line.startswith("PS2_GUEST_CC void"):
             lui = {}
-            has7b = False
+            has7b = called = False
+            last_pc = None
             continue
         m = INS.search(line)
         if not m:
@@ -334,13 +345,20 @@ def scan(path, lo, hi):
         pc = int(m.group(1), 16)
         mn, ops = m.group(2), m.group(3).replace("(Delay Slot)", "").strip()
         p = [x.strip() for x in ops.split(",")]
+        if called and "(Delay Slot)" not in line:  # (the recompiler writes the slot twice: for a resume in it, and for the call)
+            lui = {}
+            called = False
+        if pc == last_pc:
+            lui = dict(before)
+        else:
+            last_pc, before = pc, dict(lui)
         if mn == "lui":
             v = parse_imm(p[1].split()[0]) if len(p) > 1 else None
             if v is not None:
                 lui[p[0]] = v << 16
                 has7b = has7b or v == 0x7B
             continue
-        e = imm = None
+        e = imm = mm = None
         if mn in ("addiu", "ori") and len(p) == 3 and p[1] in lui:
             imm = parse_imm(p[2])
             if imm is not None:
@@ -350,13 +368,16 @@ def scan(path, lo, hi):
             if mm and mm.group(2) in lui:
                 imm = parse_imm(mm.group(1))
                 e = (lui[mm.group(2)] + imm) & 0xFFFFFFFF
+        if e is None and pc in FAR_LUI_PCS and mm:
+            imm = parse_imm(mm.group(1))
+            e = FAR_LUI_PCS[pc] + imm
         if e is None and mn == "addiu" and len(p) == 3 and has7b and parse_imm(p[2]) == -0x7880:
             # the `lui` is on another path (a branch's delay slot, a label): the table's base idiom is unmistakable
             imm, e = -0x7880, OLD_BASE
         if e is not None and lo <= e < hi and not (mn == "ori" and e == 0x7F7F7F) and not (pc in OBJECTDAT_EXCLUDE_PCS and 0x6A2F70 <= e < 0x6A6170) and e not in DARKEL_EXCLUDE_ADDRS:  # 0x7F7F7F: grey colour; 0x1AA22C: end sentinel of 0x6A2970..0x6A2F70; 0x8020D0: CStats::StatTypesInt - 120*4
             out.append((i, mn, ops, imm, e))
         if mn in CALLS:
-            lui = {}
+            called = True
         elif mn not in STORES and mn not in NODEST and p and p[0].startswith("$"):
             lui.pop(p[0], None)
     return lines, out

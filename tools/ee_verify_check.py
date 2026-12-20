@@ -33,7 +33,7 @@ SCENES = [
     ("country, rain", ["trainer tp 0 -300 5 0", "trainer weather 8"], "W"),
 ]
 # the checks that every tour has to reach (sa_ee_native.cpp, sa_ee_scene.cpp: the names of their Check)
-PIECES = ["matrix product", "sphere vs triangles", "point by matrix", "point by place", "on screen", "occluded", "frames", "packet room", "anim node", "anim blend"]
+PIECES = ["matrix product", "sphere vs triangles", "point by matrix", "point by place", "on screen", "occluded", "frames", "packet room", "anim node", "anim blend", "particles moved", "particles drawn"]
 
 
 def counts(reply):
@@ -47,7 +47,7 @@ DRAWN = ("gs_draws", "gs_verts", "gs_path2", "draws", "verts")
 
 def drawn_alike(a, check):
     """A game without the comparison: the counts of DRAWN with the C++ versions on and off, in turn."""
-    with gamectl.HiddenGame(a.exe, a.iso, a.data, a.port, env=dict(gamectl.PERF_ENV, **{"SA_ANIM_NODE_NATIVE": "1", "SA_ANIM_BLEND_NATIVE": "1"}), save=a.save, keep=a.keep, prefix="ee_verify_") as g:
+    with gamectl.HiddenGame(a.exe, a.iso, a.data, a.port, env=dict(gamectl.PERF_ENV, **{"SA_ANIM_NODE_NATIVE": "1", "SA_ANIM_BLEND_NATIVE": "1", "SA_PARTICLES_NATIVE": "1"}), save=a.save, keep=a.keep, prefix="ee_verify_") as g:
         g.boot()
         for command in ("trainer god 1", "trainer weather 1", "trainer time 12 0 freeze"):
             g.send(command)
@@ -70,7 +70,7 @@ def main():
     ap = gamectl.hidden_parser(__doc__, 47655, keep=True, save="outside")
     ap.add_argument("--seconds", type=float, default=8.0)
     a = ap.parse_args()
-    env = dict(gamectl.PERF_ENV, SA_EE_VERIFY="1", PS2X_IOP_RPC_ASYNC="0", SA_ANIM_NODE_NATIVE="1", SA_ANIM_BLEND_NATIVE="1")  # the animation pieces are off by default
+    env = dict(gamectl.PERF_ENV, SA_EE_VERIFY="1", PS2X_IOP_RPC_ASYNC="0", SA_ANIM_NODE_NATIVE="1", SA_ANIM_BLEND_NATIVE="1", SA_PARTICLES_NATIVE="1")  # off by default
     check, seen, status = gamectl.Checks(), {}, ""
     try:
         with gamectl.HiddenGame(a.exe, a.iso, a.data, a.port, env=env, save=a.save, keep=a.keep, prefix="ee_verify_") as g:

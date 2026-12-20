@@ -17,6 +17,7 @@
 // Every other line (comments, other keys) is kept as it is. A damaged line is skipped (counted in Doc::damaged), never fatal.
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -62,8 +63,20 @@ namespace gtasa::modkeymap
     std::string padTarget(const std::vector<std::string> &buttons); // canonical text ("pad:l1+r1+cross"), "" when none is a known button
     std::vector<std::string> padButtons(const std::string &target); // the known buttons of a pad target, in canonical order
     std::string targetLabel(const std::string &target);           // "F7" / "L1 + R1 + Cross"
-    // Names a launcher (or any place without a key capture) can offer: letters, digits, F1-F12, the keypad, arrows, Space ... in platform::keyName's spelling.
-    const std::vector<std::string> &keyNameChoices();
+
+    // ---- waiting for the player's key ----
+    // The rules of "press the key you want", one step per frame, for the game's Keys page and the launcher's: nothing counts until everything
+    // held at the start was let go; Esc cancels; a key is taken as it goes down; pad buttons are collected while held and taken when all are
+    // let go. A key the caller refuses (reserved) changes nothing: keep calling.
+    struct KeyCapture
+    {
+        enum class Step { Waiting, Cancelled, Key, Pad };
+        bool armed = false;
+        uint32_t pad = 0;   // bit i = padButtonNames()[i]
+        int key = 0;        // Step::Key
+        std::string target; // Step::Pad ("pad:l1+cross")
+        Step frame(const std::vector<int> &pressedKeys, int escapeKey, uint32_t padHeld, bool anyKeyHeld);
+    };
 
     // ---- what the mod itself says about a key ----
     // The first line of `text` (a readme, an ini) that names the key as a whole word, trimmed to ~100 characters; "" when none. A key named by one

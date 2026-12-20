@@ -78,6 +78,7 @@ Map	Mapa
 On foot	A pé
 Opens the pause menu's map and closes it again.	Abre o mapa do menu de pausa e o fecha de novo.
 PS2 buttons	Botões do PS2
+Progress since your last save is lost.	O que você jogou desde o último save será perdido.
 Reset all	Redefinir tudo
 Save as new	Salvar como novo
 Saved layouts	Layouts salvos
@@ -200,6 +201,7 @@ CJ takes no damage while it is on: bullets, falls, fire and explosions leave his
 CLEO scripts	Scripts CLEO
 CRT filter	Filtro CRT
 Camera	Câmera
+Camera centres behind CJ	Câmera centraliza atrás de CJ
 Camera follows the player	A câmera segue o jogador
 Camera sensitivity	Sensibilidade da câmera
 Camera smoothing	Suavização da câmera
@@ -409,6 +411,7 @@ FIND A MOD	ACHAR UM MOD
 FPS counter size	Tamanho do contador de FPS
 FPS counter text	Texto do contador de FPS
 FSR 1 (sharp)	FSR 1 (nítido)
+Fair enemy aim on foot	Mira inimiga justa a pé
 Far streets and cars glow at night.	Ruas e carros distantes brilham à noite.
 Fast loading screens	Telas de carregamento rápidas
 File: {0}	Arquivo: {0}
@@ -496,6 +499,13 @@ Graphics	Gráficos
 Graphics card	Placa de vídeo
 Greyed because Render scale (F2 > Graphics > Quality) is not "Match window": the other scales draw at a fixed multiple of 640x448 (the upscaler enlarges those too). The row "Match window and 67 %" below switches Render scale to Match window and sets 67 % in one step.	Esmaecido porque a Escala de render (F2 > Gráficos > Qualidade) não está em "Igual à janela": as outras escalas desenham em um múltiplo fixo de 640x448 (o upscaler também amplia essas). A linha "Igual à janela e 67 %" abaixo muda a Escala de render para Igual à janela e define 67 % de uma vez.
 Grow model memory when needed	Aumentar a memória de modelos quando precisar
+Gyro aiming	Mira por giroscópio
+Turn the controller to aim. Needs a pad with a gyro, or a phone.	Gire o controle para mirar. Precisa de um controle com giroscópio ou de um celular.
+While aiming	Ao mirar
+Gyro sensitivity	Sensibilidade do giroscópio
+How far the camera turns for a turn of the controller. 5 is one to one.	Quanto a câmera gira para uma volta do controle. 5 é um para um.
+Invert gyro vertical	Inverter giroscópio vertical
+Tilting the controller up looks down.	Inclinar o controle para cima olha para baixo.
 HESOYAM: health, armour, $250,000	HESOYAM: vida, colete, $250.000
 HUD	HUD
 HUD layout	Layout do HUD
@@ -804,7 +814,6 @@ Nodes of the world's sector lists for buildings, objects and peds. Scaled with t
 None	Nenhum
 None (stock)	Nenhum (original)
 Normal weather cycle	Ciclo de clima normal
-Not available in SA yet: the game keeps running in the background.	Ainda não disponível no SA: o jogo continua rodando em segundo plano.
 Not changed: 	Não mudou: 
 Not changed: the script's own key.	Sem alteração: a tecla do próprio script.
 Not changed: {0}	Não mudou: {0}
@@ -1270,7 +1279,7 @@ Stops every script and starts the mods' scripts again from their files.	Para tod
 Stops game time (day and night stay as they are).	Para o tempo do jogo (dia e noite ficam como estão).
 Stored in the mod's own file {0} ({1}).	Salvo no próprio arquivo do mod {0} ({1}).
 Stream cap	Limite de streaming
-Streamed models and textures in memory against the budget (Graphics > Draw distance > Model memory).	Modelos e texturas carregados em relação ao limite (Gráficos > Distância de visão > Memória de modelos).
+Streamed models and textures in memory against the budget (Graphics > Advanced > Model memory).	Modelos e texturas carregados em relação ao limite (Gráficos > Avançado > Memória de modelos).
 Stretch	Esticar
 Strong	Forte
 Style	Estilo
@@ -1526,7 +1535,7 @@ Weather	Clima
 Weather lock off	Trava do clima desligada
 Weather locked: {0}	Clima travado: {0}
 Weather: {0}	Clima: {0}
-What happens when another window is in front.	O que acontece quando outra janela está na frente.
+What happens when another window is in front. A multiplayer game is only muted, never paused.	O que acontece quando outra janela está na frente. Uma partida multijogador só fica sem som, nunca em pausa.
 What it changes: {0}	O que ele muda: {0}
 What it does	O que faz
 What the debug overlay shows.	O que o overlay de debug mostra.
@@ -1756,6 +1765,7 @@ English	English
 A snapshot is taken before every profile switch.	Um instantâneo é feito antes de cada troca de perfil.
 A soft glow around lit brake, reverse, turn signal and emergency lamps.	Um brilho suave em volta das luzes acesas de freio, ré, seta e emergência.
 Advanced	Avançado
+After you get out of a car, enemies aim like they do when you never drove. Off is the PS2.	Depois de sair de um carro, os inimigos miram como se você nunca tivesse dirigido. Desligado é o jeito do PS2.
 CLEO scripts are switched off.	Os scripts CLEO estão desligados.
 CONFLICT {0}	CONFLITO {0}
 Clock position	Posição do relógio
@@ -1964,6 +1974,7 @@ Loses	Perde
 Movement	Movimento
 Next drive-by weapon. Shift + wheel up works too.	Próxima arma para atirar do carro. Shift + roda para cima também funciona.
 Next weapon (vehicle)	Próxima arma (veículo)
+On foot the camera swings back behind CJ as he runs, a moment after you stop moving the mouse or touch.	A pé, a câmera volta para trás de CJ pouco depois de você soltar o mouse ou o toque.
 On foot: L1 (the game's "fire when targeting" button; also part of the cheat codes).	A pé: L1 (o botão "atirar ao mirar" do jogo; também faz parte dos códigos de cheat).
 On foot: R3. In a vehicle: L2 + R2 together. The middle mouse button does the same.	A pé: R3. Num veículo: L2 + R2 juntos. O botão do meio do mouse faz o mesmo.
 On foot: crouch (left stick click, L3).	A pé: agachar (clique no analógico esquerdo, L3).
@@ -1999,8 +2010,6 @@ REPLACED	SUBSTITUÍDO
 Race each other	Apostar corrida
 Fight each other	Lutar entre vocês
 Opens the fight menu: how many kills, which weapons, which place. The others get an invitation. Weapons, money and place are as before afterwards.	Abre o menu de lutas: quantas mortes, quais armas, qual lugar. Os outros recebem um convite. Depois, armas, dinheiro e lugar ficam como antes.
-All games for several players.	Todos os jogos para vários jogadores.
-More games	Mais jogos
 {0} Made by {1}.	{0} Criado por {1}.
 {0} players	{0} jogadores
 {0} to {1} players	{0} a {1} jogadores
@@ -2047,7 +2056,6 @@ Full	Cheio
 Game of {0}	Jogo de {0}
 Games on the same Wi-Fi or cable network show up here by themselves.	Jogos na mesma rede Wi-Fi ou a cabo aparecem aqui sozinhos.
 How many can play, you included. Four is the usual choice. 5 to 8 ask more of the host: a fast line and a strong device.	Quantos podem jogar, contando você. O normal são quatro. De 5 a 8 exigem mais do anfitrião: uma conexão rápida e um aparelho potente.
-How others join	Como os outros entram
 In the same network your game is found by itself. Over the internet a VPN such as Tailscale or ZeroTier puts both in one network.	Na mesma rede seu jogo é encontrado sozinho. Pela internet, uma VPN como Tailscale ou ZeroTier coloca os dois em uma rede.
 In your car	No seu carro
 It ended.	Acabou.
@@ -2084,7 +2092,7 @@ The host has version {0}, you have {1}. Both need the same one.	O anfitrião tem
 The invite is copied. Paste it into a message to your friends.	O convite foi copiado. Cole em uma mensagem para seus amigos.
 The share menu does not open. Copy the invite instead.	O menu de compartilhar não abre. Copie o convite.
 Try again: Settings > Multiplayer	Tente de novo: Configurações > Multijogador
-Up to eight people in one San Andreas, each with their own disc. From the moment you host or join, achievements are off until you close the game.	Até oito pessoas em um só San Andreas, cada uma com o seu disco. Ao abrir ou entrar em um jogo, as conquistas ficam desligadas até você fechar o jogo.
+From the moment you host or join, achievements are off until you close the game.	Ao abrir ou entrar em um jogo, as conquistas ficam desligadas até você fechar o jogo.
 You have not copied an invite yet. Copy the host's whole message, then press this again.	Você ainda não copiou um convite. Copie a mensagem inteira do anfitrião e aperte aqui de novo.
 Your addresses and the join code in one message. Send it to your friends: they press Paste invite.	Seus endereços e o código de entrada em uma mensagem. Envie aos seus amigos: eles apertam Colar convite.
 Your game is open, but its address is another one now. Send a new invite: Settings > Multiplayer	Seu jogo está aberto, mas o endereço agora é outro. Envie um novo convite: Configurações > Multijogador
@@ -2103,7 +2111,6 @@ Play with friends in your network: start a game or join one. Opens its own page.
 Play with up to seven friends in your network: start a game for others or join one.	Jogue com até sete amigos na sua rede: abra um jogo para os outros ou entre em um.
 Player {0}	Jogador {0}
 Press again	Aperte de novo
-Start a game	Abrir um jogo
 Start the game for others	Abrir o jogo para os outros
 Tell it to the people you play with.	Passe para as pessoas com quem você joga.
 That is no address. It looks like 192.168.1.20	Isso não é um endereço. Ele é assim: 192.168.1.20
@@ -2294,6 +2301,19 @@ Unblock	Desbloquear
 Waiting for your friend's game...	Esperando o jogo do seu amigo...
 Who can find this game?	Quem pode achar este jogo?
 Who may join	Quem pode entrar
+Host a game	Criar um jogo
+Who can join, how many, and the rules.	Quem pode entrar, quantos, e as regras.
+Your name, joining by address, and a test of the connection.	Seu nome, entrar pelo endereço e um teste da conexão.
+Games nearby	Jogos por perto
+Change name	Mudar nome
+Invite a friend	Convidar um amigo
+The code, and a message to send.	O código e uma mensagem para enviar.
+Race, fight and more	Corrida, luta e mais
+Everybody gets an invitation and can say no.	Todos recebem um convite e podem recusar.
+Host settings	Ajustes do anfitrião
+Who may join, and what is allowed.	Quem pode entrar e o que é permitido.
+The host chooses them.	O anfitrião escolhe.
+Connection	Conexão
 You and this player see each other's network address. Is it really your friend? The four signs behind the name stay the same for one player.	Você e este jogador veem o endereço de rede um do outro. É mesmo seu amigo? Os quatro sinais depois do nome não mudam para um mesmo jogador.
 Your Wi-Fi, and a VPN such as Tailscale. Nobody else gets an answer. For friends in other homes choose Friends with my code.	Seu Wi-Fi e uma VPN como o Tailscale. Mais ninguém recebe resposta. Para amigos em outras casas, escolha Amigos com meu código.
 No direct connection between your two networks. A VPN or a security app such as Kaspersky can cause this: pause it and join again. Otherwise use the same Wi-Fi, or Tailscale on both devices.	Não há conexão direta entre as duas redes. Uma VPN ou um app de segurança como o Kaspersky pode ser a causa: pause-o e entre de novo. Se não der, usem o mesmo Wi-Fi ou o Tailscale nos dois aparelhos.
@@ -2372,3 +2392,29 @@ Import icon pack	Importar pacote de ícones
 A zip of .svg pictures named after what the buttons do (docs: Icon packs).	Um zip de imagens .svg com o nome do que os botões fazem (documentação: Icon packs).
 Choose file	Escolher arquivo
 Built-in	Incluídos
+OK	OK
+ENTER TEXT	DIGITE UM TEXTO
+ENTER A NUMBER	DIGITE UM NÚMERO
+Far	Longe
+Very far	Muito longe
+Custom	Personalizado
+How far you see the world in full detail. Farther costs frame rate.	Até onde você vê o mundo com todos os detalhes. Mais longe custa quadros por segundo.
+Gamepad layout	Layout do controle
+Modern: the triggers are gas and brake in cars and on motorbikes.	Moderno: em carros e motos, os gatilhos são acelerador e freio.
+Classic	Clássico
+Modern	Moderno
+Aimed ped's health	Saúde do alvo
+Arrow	Seta
+Bar	Barra
+Bar: a health bar over the person you aim at. Arrow: a small arrow, green to red with their health.	Barra: uma barra de vida sobre a pessoa mirada. Seta: uma seta pequena, de verde a vermelho conforme a vida.
+Grass	Grama
+Faster frames	Quadros mais rápidos
+Draws a frame while the game works on the next one. Helps when the processor is too slow for your frame rate. Off in multiplayer.	Desenha um quadro enquanto o jogo prepara o próximo. Ajuda quando o processador é lento demais para a sua taxa de quadros. Desligado no multijogador.
+Off on this computer: it has too few processor cores.	Desligado neste computador: ele tem poucos núcleos de processador.
+Off on this computer: it has too little memory.	Desligado neste computador: ele tem pouca memória.
+Off on handhelds.	Desligado em portáteis.
+Off until the next start: it had a problem.	Desligado até a próxima inicialização: houve um problema.
+Resting: it makes nothing faster here right now.	Em pausa: não acelera nada aqui no momento.
+At work now.	Em uso agora.
+Resting: not needed right now.	Em pausa: não é preciso agora.
+The grass that grows on the ground. Simple is easier on a weak graphics chip.	A grama que cresce no chão. Simples exige menos de um chip gráfico fraco.

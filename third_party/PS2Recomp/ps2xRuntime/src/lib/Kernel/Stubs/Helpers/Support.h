@@ -1,4 +1,5 @@
 #include <algorithm>
+#include "runtime/ps2_side_executor.h" // [sa]
 #include "runtime/ps2_disc_image.h"
 #include <cctype>
 
@@ -1924,7 +1925,7 @@ namespace
     {
         if (!runtime || !runtime->syncCoreSubsystems())
             return;
-        auto &regs = runtime->memory().gs();
+        auto &regs = ps2MainOf(runtime)->memory().gs(); // [sa] ps2_side_executor.h
         regs.pmode = env.pmode;
         regs.smode2 = env.smode2;
         regs.dispfb1 = env.dispfb;
@@ -1940,7 +1941,7 @@ namespace
             return;
         for (size_t i = 0; i < pairCount; ++i)
         {
-            runtime->gs().writeRegister(static_cast<uint8_t>(pairs[i].reg & 0xFFu), pairs[i].value);
+            ps2MainOf(runtime)->gs().writeRegister(static_cast<uint8_t>(pairs[i].reg & 0xFFu), pairs[i].value);
         }
     }
 

@@ -171,7 +171,7 @@ function M.editing(points)
   pills("editing", top + 4 + h + 9, can)
 end
 
--- The way into the menu for a finger in a game without others. With them it is in Settings > Multiplayer, and the screen stays free.
+-- The way into the menu for a finger in a game without others. With them it is on the Multiplayer page (the two people at the top), and the screen stays free.
 function M.free() if touch and not multiplayer.active() then pills("free", top + 5, { { "menu", T"Race" } }) end end
 
 return M

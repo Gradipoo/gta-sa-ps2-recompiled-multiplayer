@@ -1,4 +1,5 @@
 #include "runtime/gs/gs_frontend.h"
+#include "runtime/ps2_render_memory.h" // [sa]
 #include "runtime/gs/gs_draw_source.h" // [gta-recomp]
 #include "runtime/gs/gs_gpu.h"
 #include "runtime/gs/gs_cpu_backend.h"
@@ -210,6 +211,7 @@ namespace
         kGsImage = 5, // [gta-recomp] an interned IMAGE payload: a = GSImageBytes * (one reference)
         kGsMeshRelease = 6, // [sa] SA_WORLD_MESH_HINT: payload = the keys (uint64_t each), GSRasterBackend::ReleaseWorldMeshes
         kGsKeepContext1 = 7,    // [sa] GS::keepContext1
+        kGsGifRef = 9,          // [sa] a GIF packet that stays where it is (GifDataStays): a = its address, b = bytes; payload: none, or a copy to compare
         kGsRestoreContext1 = 8, // [sa] GS::restoreContext1: payload = seen ALPHA_1, ZBUF_1; a = what | 0x100 exact
     };
     std::atomic<uint64_t> g_ctx1Restores{0}, g_ctx1StaleAlpha{0}, g_ctx1StaleZbuf{0}, g_ctx1TexRestores{0}, g_ctx1TexChanged{0}; // [sa] GS::context1Stats
@@ -242,6 +244,20 @@ namespace
         }
     }
 
+    thread_local bool t_gifDataStays = false; // [sa] gsSetGifDataStays
+
+    // [sa] PS2X_PATH3_BY_REF=2: the bytes the stage reads beside a copy made when the packet was sent
+    void checkReferencedPacket(const uint8_t *packet, const uint8_t *copy, uint32_t bytes)
+    {
+        static uint64_t s_checked = 0, s_differ = 0, s_bytes = 0; // the GS stage only
+        if (std::memcmp(packet, copy, bytes) != 0 && ++s_differ <= 8u)
+            std::fprintf(stderr, "[gif-path3] packet by reference of %u bytes differs\n", bytes);
+        s_bytes += bytes;
+        if ((++s_checked & 0x3FFFu) == 0u)
+            std::fprintf(stderr, "[gif-path3] %llu packets by reference (%llu MB) checked, %llu differ\n", (unsigned long long)s_checked,
+                         (unsigned long long)(s_bytes >> 20), (unsigned long long)s_differ);
+    }
+
     void gsStageHandler(const ps2_render_worker::GsCommand &c, const uint8_t *payload)
     {
         g_currentGifPath = static_cast<uint8_t>(c.gifPath);
@@ -269,6 +285,14 @@ namespace
         case kGsGif:
             gs.processGIFPacket(payload, c.bytes);
             break;
+        case kGsGifRef: // [sa]
+        {
+            const uint8_t *const packet = reinterpret_cast<const uint8_t *>(static_cast<uintptr_t>(c.a));
+            if (c.bytes)
+                checkReferencedPacket(packet, payload, c.bytes);
+            gs.processGIFPacket(packet, static_cast<uint32_t>(c.b));
+            break;
+        }
         case kGsPackedKick:
             if (!gs.submitPackedKick(payload, c.bytes))
                 gs.processGIFPacket(payload, c.bytes);
@@ -335,6 +359,27 @@ namespace
         return true;
     }
 }
+
+// [sa] runtime/ps2_render_memory.h
+namespace
+{
+    int path3ByRefAtStart()
+    {
+        static const int mode = [] {
+            const char *e = std::getenv("PS2X_PATH3_BY_REF");
+            return e && *e ? std::clamp(std::atoi(e), 0, 2) : 0;
+        }();
+        return mode;
+    }
+    std::atomic<int> g_path3ByRef{-1}; // -1: as at start
+}
+int gsPath3ByRef()
+{
+    const int mode = g_path3ByRef.load(std::memory_order_relaxed);
+    return mode < 0 ? path3ByRefAtStart() : mode;
+}
+void gsSetPath3ByRef(int mode) { g_path3ByRef.store(std::min(mode, 2), std::memory_order_relaxed); }
+void gsSetGifDataStays(bool stays) { t_gifDataStays = stays; }
 
 void gsSubmitImageShared(GSImageBytes *image)
 {
@@ -952,6 +997,12 @@ static bool packedVertexRegs(uint64_t regs, uint32_t nreg)
 
 void GS::processGIFPacket(const uint8_t *data, uint32_t sizeBytes)
 {
+    if (t_gifDataStays && ps2_render_worker::gsStage() && data && sizeBytes >= 16u) // [sa]
+    {
+        const bool compare = gsPath3ByRef() == 2;
+        if (toGsStage(kGsGifRef, compare ? data : nullptr, compare ? sizeBytes : 0u, static_cast<uint64_t>(reinterpret_cast<uintptr_t>(data)), sizeBytes))
+            return;
+    }
     if (ps2_render_worker::gsStage() && data && sizeBytes >= 16u && toGsStage(kGsGif, data, sizeBytes, 0u, 0u)) // [gta-recomp]
         return;
     std::lock_guard<ps2x::RecursiveMutex> lock(m_stateMutex);

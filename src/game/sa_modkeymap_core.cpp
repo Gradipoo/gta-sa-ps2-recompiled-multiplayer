@@ -281,31 +281,37 @@ namespace gtasa::modkeymap
         {
             for (char &c : b)
                 c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-            if (b.size() > 2) // "CROSS" -> "Cross"
+            if (b.size() > 2 || b == "UP") // "CROSS" -> "Cross"; L1, R3 stay
                 for (size_t i = 1; i < b.size(); ++i)
                     b[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(b[i])));
             s += (s.empty() ? "" : " + ") + b;
         }
         return s.empty() ? target : s;
     }
-    const std::vector<std::string> &keyNameChoices()
+
+    // ---- the capture ----
+    KeyCapture::Step KeyCapture::frame(const std::vector<int> &pressedKeys, int escapeKey, uint32_t padHeld, bool anyKeyHeld)
     {
-        static const std::vector<std::string> v = [] {
-            std::vector<std::string> n;
-            for (char c = 'A'; c <= 'Z'; ++c)
-                n.push_back(std::string(1, c));
-            for (char c = '0'; c <= '9'; ++c)
-                n.push_back(std::string(1, c));
-            for (int i = 1; i <= 12; ++i)
-                n.push_back("F" + std::to_string(i));
-            for (int i = 0; i <= 9; ++i)
-                n.push_back("Keypad " + std::to_string(i));
-            const std::string rest = "Keypad +|Keypad -|Keypad *|Keypad /|Keypad .|Space|Tab|Insert|Delete|Home|End|Page Up|Page Down|Up|Down|Left|Right|Shift|Ctrl|Alt|,|.|/|;|'|[|]|-|=|`|\\";
-            for (const std::string &name : sa_util::splitParts(rest, '|'))
-                n.push_back(name);
-            return n;
-        }();
-        return v;
+        if (!armed)
+        {
+            armed = !anyKeyHeld && padHeld == 0;
+            return Step::Waiting;
+        }
+        if (!pressedKeys.empty())
+        {
+            key = pressedKeys.front();
+            return key == escapeKey ? Step::Cancelled : Step::Key;
+        }
+        pad |= padHeld;
+        if (padHeld != 0 || pad == 0)
+            return Step::Waiting;
+        std::vector<std::string> names;
+        for (size_t i = 0; i < padButtonNames().size(); ++i)
+            if (pad >> i & 1u)
+                names.push_back(padButtonNames()[i]);
+        pad = 0;
+        target = padTarget(names);
+        return target.empty() ? Step::Waiting : Step::Pad;
     }
 
     // ---- mentions ----

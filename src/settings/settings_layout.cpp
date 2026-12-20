@@ -71,18 +71,21 @@ namespace settings::layout
             R("display.colour", "Graphics", "Quality"),
             R("graphics.crt_filter", "Graphics", "Filters"), // [sa] render/crt.h
             R("graphics.filter_strength", "Graphics", "Filters"),
-            R("graphics.lod_distance", "Graphics", "Draw distance"),
-            R("graphics.view_distance", "Graphics", "Draw distance"),
-            R("graphics.foliage_distance", "Graphics", "Draw distance"),
-            R("graphics.model_memory", "Graphics", "Draw distance"),
+            R("graphics.draw_distance", "Graphics", "Draw distance"), // [sa] stands for the three under Advanced
+            R("graphics.grass", "Graphics", "Grass"),
             R("graphics.light_distance", "Graphics", "Lights"),
             R("graphics.distant_lights", "Graphics", "Lights"),
             R("graphics.distant_light_count", "Graphics", "Lights"),
+            R("graphics.draw_ahead", "Graphics", "Performance"), // [sa] game/sa_pardraw.h, not in builds made with SA_PARDRAW_BUILD=0
             RL("profile.battery", "Graphics", "Performance", "Performance: battery"),
             RL("profile.balanced", "Graphics", "Performance", "Performance: balanced"),
             RL("profile.high", "Graphics", "Performance", "Performance: high"),
             RL("presets.authentic", "Graphics", "Presets", "Original (PS2) look"), // [sa] both hidden: only their control names are left
             RL("presets.balanced", "Graphics", "Presets", "Balanced look"),
+            A("graphics.lod_distance", "Graphics", "Draw distance"),
+            A("graphics.view_distance", "Graphics", "Draw distance"),
+            A("graphics.foliage_distance", "Graphics", "Draw distance"),
+            A("graphics.model_memory", "Graphics", "Memory"),
             AL("graphics.model_memory_auto", "Graphics", "Memory", "Grow model memory when needed"),
             AL("display.gpu", "Graphics", "Hardware", "Graphics card"),
             A("display.renderer", "Graphics", "Hardware"), // [sa] builds with more than one renderer (Windows with Vulkan)
@@ -120,9 +123,14 @@ namespace settings::layout
             RL("controls.mouse_look", "Controls", "Mouse", "Mouse look"),
             R("controls.mouse_sens", "Controls", "Mouse"),
             R("controls.mouse_invert_y", "Controls", "Mouse"),
+            R("controls.camera_centre", "Controls", "Mouse"), // [sa] CAMCENTRE
             RL("controls.radio_wheel", "Controls", "Mouse", "Mouse wheel changes radio"),
             R("controls.vehicle_weapon_keys", "Controls", "Mouse"),
             R("controls.mouse_recapture", "Controls", "Mouse"),
+            R("controls.gyro_mode", "Controls", "Gyro aiming"), // [sa] GYRO
+            R("controls.gyro_sens", "Controls", "Gyro aiming"),
+            R("controls.gyro_invert_y", "Controls", "Gyro aiming"),
+            R("controls.pad_layout", "Controls", "Gamepad"), // [sa] PADLAYOUT: gas and brake on the triggers
             R("controls.pad_roles", "Controls", "Gamepad"),
             R("controls.pad_menu_chord", "Controls", "Gamepad"), // [sa] Select + Start opens the F5 menu
             R("controls.pad_chord_hold", "Controls", "Gamepad"), // [sa] PADCHORD2: the chord's two buttons
@@ -200,7 +208,9 @@ namespace settings::layout
             R("controls.auto_lock", "Gameplay", "Aiming"),
             RL("controls.aim_mode", "Gameplay", "Aiming", "Aim mode"),
             R("controls.aim_health_bar", "Gameplay", "Aiming"),
+            R("controls.aim_bar_style", "Gameplay", "Aiming"), // [sa] AIMSTYLE
             R("controls.mouse_driveby", "Gameplay", "Aiming"),
+            R("game.fair_aim", "Gameplay", "Aiming"), // [sa] FAIRAIM
             R("vehicles.steering_wheel", "Gameplay", "Vehicles"),
             R("vehicles.lights", "Gameplay", "Vehicles"),
             R("vehicles.indicators", "Gameplay", "Vehicles"),

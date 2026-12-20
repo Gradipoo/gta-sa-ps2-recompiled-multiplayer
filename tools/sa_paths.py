@@ -88,15 +88,24 @@ def sdl3_source(given=None, default_too=True):
     """An SDL3 source tree (has include/SDL3/SDL.h) for the launcher checks' compiles: `given`, deps/sdl3 (always when
     default_too, else only without `given`), then a CMake download in build/*/_deps/sdl3-src here or in the main
     checkout. None when there is none."""
+    return _library_source("sdl3", os.path.join("include", "SDL3", "SDL.h"), given, default_too)
+
+
+def rcheevos_source(given=None):
+    """An rcheevos source tree (has include/rc_client.h), looked for in the same places."""
+    return _library_source("rcheevos", os.path.join("include", "rc_client.h"), given)
+
+
+def _library_source(name, header, given=None, default_too=True):
     candidates = [given] if given else []
     if default_too or not given:
-        candidates += [os.path.join(ROOT, "deps", "sdl3")]
-    candidates += sorted(glob.glob(os.path.join(ROOT, "build", "*", "_deps", "sdl3-src")))
+        candidates += [os.path.join(ROOT, "deps", name)]
+    candidates += sorted(glob.glob(os.path.join(ROOT, "build", "*", "_deps", name + "-src")))
     main = main_checkout()
     if main != ROOT:
-        candidates += sorted(glob.glob(os.path.join(main, "build", "*", "_deps", "sdl3-src")))
+        candidates += sorted(glob.glob(os.path.join(main, "build", "*", "_deps", name + "-src")))
     for c in candidates:
-        if c and os.path.isfile(os.path.join(c, "include", "SDL3", "SDL.h")):
+        if c and os.path.isfile(os.path.join(c, header)):
             return c
     return None
 

@@ -8,6 +8,7 @@ One instruction per line: a hex opcode (prefix `!` for the negated condition for
   12  -5  0x1F        integer (stored as int8 / int16 / int32, whichever fits)
   1.5f  2.0           float
   @3                  local variable 3          $12   global variable at byte offset 12
+  @3s  @3v            string in local variables: 8 bytes from variable 3 on, 16 bytes
   @name               jump target (label defined on its own line as `:name`); stored as -offset (CLEO style)
   @+name              the same as a positive offset (the form of Sanny Builder's file headers)
   'LABEL'             8-byte text label          "text"  text of variable length
@@ -39,6 +40,9 @@ def operand(tok, labels, fixups, out):
         if name.isdigit():
             out.append(0x03)
             out.extend(struct.pack("<H", int(name)))
+        elif re.fullmatch(r"\d+[sv]", name):
+            out.append(0x0B if name[-1] == "s" else 0x11)
+            out.extend(struct.pack("<H", int(name[:-1])))
         else:
             out.append(0x01)
             fixups.append((len(out), name))  # @+name: a positive offset (Sanny Builder header style)

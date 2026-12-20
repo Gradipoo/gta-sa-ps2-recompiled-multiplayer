@@ -817,6 +817,8 @@ namespace screens
             fs::path source;
             std::string name;
             int slot = 0; // 2..5
+            App::LanguageFile info;
+            fs::path inspected; // the source `info` is about
         };
         LanguagePick g_langPick;
 
@@ -844,7 +846,11 @@ namespace screens
         {
             divider(r, y);
             eyebrowRow(r, y, tr("Add a language"));
-            para(r, y, tr("Add your own .gxt translation to a spare slot. Pick the slot that has your accents."), theme::kFaint);
+            para(r, y, tr("Got San Andreas on PC? Look in its text folder for french.gxt, german.gxt, italian.gxt or spanish.gxt."), theme::kText);
+            para(r, y, tr("On Steam, right-click the game, then Manage > Browse local files."), theme::kFaint);
+            para(r, y, tr("It has to be the old San Andreas. The Definitive Edition doesn't have these files."), theme::kFaint);
+            para(r, y, tr("European PS2 discs have them too, in the TEXT folder."), theme::kFaint);
+            para(r, y, tr("Fan translations work as well. Pick the language that has the same accents as yours."), theme::kFaint);
             if (action(r, y, tr("Choose a text file..."), ButtonStyle::Secondary, theme::icon::kOpenFile))
                 pickLanguageSource(false);
             if (action(r, y, tr("Choose a folder..."), ButtonStyle::Ghost, theme::icon::kFolder))
@@ -853,6 +859,13 @@ namespace screens
             const unsigned have = app.gameLanguagesAvailable();
             if (g_langPick.source.empty())
                 return y;
+            if (g_langPick.inspected != g_langPick.source)
+            {
+                g_langPick.inspected = g_langPick.source;
+                g_langPick.info = app.inspectGameLanguage(g_langPick.source);
+                if (g_langPick.info.slot) // french.gxt: the French slot
+                    g_langPick.slot = g_langPick.info.slot;
+            }
             if (g_langPick.slot < 2 || g_langPick.slot > 5 || (onDisc >> (g_langPick.slot - 1) & 1u))
             {
                 g_langPick.slot = 0; // the first slot the disc does not have, empty ones first
@@ -862,6 +875,8 @@ namespace screens
                             g_langPick.slot = v;
             }
             para(r, y, trf("File: {0}", {launcher::documents::displayName(g_langPick.source)}), theme::kText);
+            if (g_langPick.info.pc)
+                para(r, y, tr("This file is from the PC game. That's fine, you'll still see the right buttons."), theme::kFaint);
             ui::textField("#langname", {r.x, y, r.w, px(theme::tap(36))}, g_langPick.name, tr("Its name, e.g. Português (empty: the slot's name)"), 60);
             y += px(theme::tap(36) + 8);
             for (int v = 2; v <= 5; ++v)
@@ -986,7 +1001,7 @@ namespace screens
         float gameLanguage(App &app, Rect r)
         {
             float y = r.y;
-            para(r, y, tr("The USA disc is English only. For other languages, add your own text file."), theme::kFaint);
+            para(r, y, tr("The USA disc only has English. You can add another language below."), theme::kFaint);
             const int now = app.gameLanguage();
             const bool locked = app.gameRunning;
             const unsigned have = app.gameLanguagesAvailable();
@@ -1177,6 +1192,13 @@ namespace screens
                     y += row({r.x, y, r.w, 0}, tr("GPU driver"), device->driverLine());
                 std::vector<ui::RowButton> actions{{tr("Show the check") + "##device", ButtonStyle::Ghost}};
                 std::vector<std::function<void()>> run{device->check};
+                if (device->storage && device->storageLine) // where the mods live: the phone or an SD card
+                {
+                    y += row({r.x, y, r.w, 0}, tr("Mod storage"), device->storageLine());
+                    // not while an install or another job works on the mods folder, or the game reads it
+                    actions.push_back({tr("Mod storage") + "##device", ButtonStyle::Ghost, 0, !app.busy() && !app.gameRunning});
+                    run.push_back(device->storage);
+                }
                 if (device->driver)
                     actions.push_back({tr("GPU driver") + "##device", ButtonStyle::Ghost}), run.push_back(device->driver);
                 if (device->problem)

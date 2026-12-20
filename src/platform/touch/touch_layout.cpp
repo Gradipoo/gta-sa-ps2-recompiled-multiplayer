@@ -299,6 +299,7 @@ namespace touch
                                : a == "settings_menu" ? TopAction::SettingsMenu
                                : a == "trainer"       ? TopAction::Trainer
                                : a == "edit_layout"   ? TopAction::EditLayout
+                               : a == "multiplayer"   ? TopAction::Multiplayer
                                                       : TopAction::None;
                     if (!a.empty() && s.action == TopAction::None)
                         return error = "top_row button \"" + s.id + "\": unknown action \"" + a + "\"", false;
@@ -555,10 +556,11 @@ namespace touch
         topsOff.assign(s.top.size(), false);
         for (size_t i = 0; i < off.size(); ++i)
             off[i] = edits.controls[i].off;
-        const auto noButton = [&](size_t i) { return sc.noTrainer && s.top[i].action == TopAction::Trainer; };
-        size_t nTop = 0, at = 0;
+        const auto guest = [&](size_t i) { return s.top[i].action == TopAction::Multiplayer; }; // comes and goes while somebody plays
+        const auto noButton = [&](size_t i) { return (sc.noTrainer && s.top[i].action == TopAction::Trainer) || (sc.noMultiplayer && guest(i)); };
+        size_t nTop = 0, at = 0; // the row is centred without the guest
         for (size_t i = 0; i < tops.size(); ++i)
-            nTop += !noButton(i);
+            nTop += !noButton(i) && !guest(i);
         const bool foldDown = sc.hasFold() && sc.foldB - sc.foldT > sc.foldR - sc.foldL && sc.foldL < w / 2.0f && sc.foldR > w / 2.0f;
         for (size_t i = 0; i < tops.size(); ++i)
         {

@@ -51,11 +51,5 @@ namespace gtasa::toolkeys
     // The port's keys for the Mod keys page and `modkeys reserved`, built from the table: Esc, the menu key, F5 / Insert, and the
     // tool keys that are plain keys in Plain mode (in Chord mode they are Ctrl+Shift chords no mod script can bind; in Off
     // mode they are free). `control`: CJ reacts to it (Esc).
-    struct Reserved
-    {
-        int key = 0;
-        std::string what, setting; // setting: the sa.ini key, "" for a fixed key
-        bool control = false;
-    };
-    std::vector<Reserved> reservedKeys();
+    std::vector<Reserved> reservedKeys(); // struct Reserved: sa_toolkeys_core.h
 }

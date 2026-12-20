@@ -3,13 +3,18 @@
 #include "game/sa_addr.h"
 #include "game/sa_cleo_holds.h"
 #include "game/sa_cleo_plus.h"
+#include "game/sa_cleo_urbanize.h"
+#include "game/sa_keygen.h"
+#include "game/sa_wideids.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <sstream>
 
 using namespace gtasa::cleo::plus;
@@ -79,6 +84,141 @@ namespace
         void reset() { in.clear(); txt.clear(); out.clear(); outTxt.clear(); labels.clear(); condSet = false; condVal = false; jumpedTo = -1; err.clear(); }
     };
 
+    // a game memory with one person, one object, a task, a model: the commands of sa_cleo_ext.cpp and the stand-in of sa_cleo_urbanize.cpp
+    void testExt()
+    {
+        namespace ad = gtasa::addr;
+        namespace ax = gtasa::addr::byfile::cleoext;
+        struct World : Fake
+        {
+            std::vector<uint8_t> bytes = std::vector<uint8_t>(0x0A000000u);
+            gtasa::cleo::memshim::Guest guest() override { return {bytes.data(), static_cast<uint32_t>(bytes.size())}; }
+            void w(uint32_t a, uint32_t v) { std::memcpy(bytes.data() + a, &v, 4); }
+        };
+        auto fp = std::make_unique<World>();
+        World &f = *fp;
+        constexpr uint32_t kPool = 0x01000000u, kFlags = 0x01001000u, kPeds = 0x01010000u, kObjs = 0x01200000u, kPed = kPeds + 0x810u, kObj = kObjs;
+        f.w(ad::kPedPoolPtr, kPool), f.w(kPool, kPeds), f.w(kPool + 4, kFlags), f.w(kPool + 8, 4);
+        f.w(ad::kObjPoolPtr, kPool + 0x40), f.w(kPool + 0x40, kObjs), f.w(kPool + 0x44, kFlags + 0x10), f.w(kPool + 0x48, 2);
+        std::memset(f.bytes.data() + kFlags, 0x80, 0x20);
+        f.bytes[kFlags + 1] = 5; // person 0x105
+        f.bytes[kFlags + 0x10] = 2; // object 0x002
+        f.bytes[kPed + ax::kPedCreatedBy] = 1;
+        constexpr uint32_t kStats = 0x01300000u, kBrain = 0x01301000u, kTask = 0x01302000u, kTable = 0x01303000u, kCode = 0x01304000u, kInfo = 0x01305000u;
+        f.w(ax::kStatsPtr, kStats), f.w(kPed + ad::net::kPedStats, kStats + 26 * ax::kStatsBytes);
+        f.w(kPed + ax::kPedIntelligence, kBrain), f.w(kBrain + ax::kTaskSlots + 4 * 3, kTask), f.w(kTask, kTable);
+        f.w(kTable + ax::kTaskGetType, kCode), f.w(kCode, 0x03E00008u), f.w(kCode + 4, 0x24020191u); // jr ra; addiu v0, zero, 401
+        f.w(kTable + ax::kTaskGetSub, kCode + 0x20), f.w(kCode + 0x20, 0x03E00008u);
+        f.w(gtasa::wideids::kModelInfoPtrs + 4 * 1280, kInfo), f.w(kInfo + 4, gtasa::keygen::uppercaseKey("parkbench1"));
+        std::memcpy(f.bytes.data() + kObj + 0x22, "\x00\x05", 2); // model 1280
+        State a, b;
+        b.lists = a.lists;
+        b.owner = 2;
+        const auto go = [&](State &st, uint16_t id, std::vector<uint32_t> in, std::vector<std::string> txt = {}) { f.reset(); f.in = std::move(in); f.txt = std::move(txt); return run(f, st, id); };
+
+        go(a, 0x0E72, {0, 0});
+        const uint32_t list = f.out[1];
+        check(go(b, 0x0E74, {list, 9}) == Res::Ok && go(a, 0x0E77, {list, 0}) == Res::Ok && f.out[1] == 1, "ext: a list is shared with another script");
+        a.lists->release(1);
+        check(go(b, 0x0E74, {list, 9}) == Res::Fail, "ext: the lists of a script that ended are gone");
+
+        check(go(a, 0x0E14, {0x105, 0, 10}, {"", "URBA"}) == Res::Ok && f.condVal, "ext: numbers for a person: made");
+        go(a, 0x0E15, {0x105, 0, 3, 77}, {"", "urba"});
+        go(b, 0x0E16, {0x105, 0, 3, 0}, {"", "URBA"});
+        check(f.condVal && f.out[3] == 77, "ext: ... another script reads them");
+        go(a, 0x0E16, {0x106, 0, 3, 0}, {"", "URBA"});
+        check(!f.condVal, "ext: ... somebody else has none");
+        go(a, 0x0EB1, {0x105, 0});
+        check(f.out[1] == 26, "ext: kind of person", std::to_string(f.out[1]));
+        go(a, 0x0E42, {0x105, 401});
+        const bool doing = f.condVal;
+        go(a, 0x0E42, {0x105, 400});
+        check(doing && !f.condVal, "ext: the task's number is read from its class");
+        go(a, 0x0E4C, {0x105, 0});
+        const bool withoutAnims = f.condVal;
+        go(a, 0x0E4C, {0x105, 3});
+        check(!withoutAnims && f.condVal, "ext: a script's animation counts as a task when it is asked for");
+        go(a, 0x0EA7, {0, 0, 0});
+        const uint32_t at = f.out[1];
+        check(f.condVal && f.out[2] == 0x105, "ext: the people one by one");
+        go(a, 0x0EA7, {at, 0, 0});
+        check(!f.condVal && f.out[1] == 0, "ext: ... and the end");
+        go(a, 0x0E9C, {0, 0}, {"PARKBENCH1"});
+        check(f.condVal && f.out[1] == 1280, "ext: a model by its name");
+        check(go(a, 0x0E01, {1280, 0, 0, 0, 1, 0, 0}) == Res::Call && f.forward.id == 0x0107 && f.forward.args.size() == 4 && f.forward.out == 6, "ext: an object is made by the game's own command");
+        check(go(a, 0x0E0B, {0x105}) == Res::Call && f.forward.fn == ax::kFnPedCreatedBy, "ext: a person becomes the script's");
+        go(a, 0x0E27, {floatBits(0), floatBits(0), floatBits(-1), floatBits(0), 0});
+        check(std::fabs(flt(f.out[4]) - 90.0f) < 0.01f, "ext: west is 90 degrees", std::to_string(flt(f.out[4])));
+        go(a, 0x0E1F, {floatBits(0.5f), 0, 0, 0});
+        check(std::fabs(flt(f.out[3]) - 0.25f) < 0.001f, "ext: an easing curve");
+        {
+            namespace zn = gtasa::addr::worldrender::quicksave;
+            const uint16_t n = 3;
+            std::memcpy(f.bytes.data() + zn::kZoneCount, &n, 2);
+            const int16_t big[6] = {-100, -100, -100, 100, 100, 100}, small[6] = {-10, -10, -10, 10, 10, 10};
+            std::memcpy(f.bytes.data() + zn::kZones + zn::kZoneSize + zn::kZoneBox, big, 12);
+            std::memcpy(f.bytes.data() + zn::kZones + 2 * zn::kZoneSize + zn::kZoneBox, small, 12);
+            f.bytes[zn::kZones + 2 * zn::kZoneSize + ax::kZoneInfoIndex] = 4;
+            f.bytes[ax::kZoneInfo + 4 * ax::kZoneInfoBytes + 1] = 30;
+            const float p[3] = {1, 2, 3};
+            uint8_t v[17];
+            gangStrengths(f.guest(), p, v);
+            check(v[1] == 30, "ext: the gangs of the smallest zone around a point");
+        }
+        go(a, 0x0EF7, {static_cast<uint32_t>(-5), 1, 100, 0});
+        check(f.out[3] == 1, "ext: clamp");
+
+        // ---- the stand-in: made-up lists, the format of the mod's
+        namespace ur = gtasa::cleo::urbanize;
+        const fs::path dir = fs::temp_directory_path() / "cleo_urbanize_test", home = dir / "CLEO" / "Urbanize";
+        fs::remove_all(dir);
+        for (const char *d : {"LS", "OBJ", "PED", "IN", "_Models"})
+            fs::create_directories(home / d);
+        const auto put = [&](const fs::path &p, const std::string &s) { std::ofstream(p, std::ios::binary) << s; };
+        put(home / "Urbanize.dat", "# text\nEXCLUSION\n500.0 0.0 0.0 20.0 2 # shut\nEnd\nLS\nAAAA 10.0 0.0 0.0 50.0 3 1.5\nBBBB 505.0 0.0 0.0 50.0\nEnd\nIN\nROOM 0.0 30.0 0.0 50.0 7 8\nEnd\n"
+                                   "OBJ\nSEAT parkbench1 100\nEnd\nPED\nBEG 0x30000 0x8 100\nEnd\n");
+        put(home / "_Models" / "_Default Peds.dat", "# words\n# 0\nVendor\nAAA\nEnd\n\n# 5\nWorker\nparkbench1\nEnd\n");
+        for (const char *s : {"LS/AAAA", "LS/BBBB", "OBJ/SEAT", "PED/BEG", "IN/ROOM", "Root"})
+            put(home / (std::string(s) + ".cs"), "xx");
+        check(ur::isPart(home / "LS" / "AAAA.cs", dir) && !ur::isPart(home / "Root.cs", dir), "urbanize: the scripts of places wait, the root starts");
+        {
+            ur::Lists nl;
+            ur::readLists("NODE\nCHAT1 0x0 0x8 7\nSWEEP 0x5FF15 0x41 3\nEnd\n", nl);
+            check(nl.nodes.size() == 2 && nl.nodes[0].script == "CHAT1" && nl.nodes[0].all == 8 && nl.nodes[0].chance == 7 && nl.nodes[1].any == 0x5FF15 && nl.places.empty(),
+                  "urbanize: the street scenes (NODE) are read, not taken for places");
+        }
+        ur::Director d;
+        check(d.open(dir) && d.lists().places.size() == 3 && d.lists().zones.size() == 1 && d.lists().peds.at(5).size() == 1, "urbanize: the lists are read");
+        ur::Now now;
+        now.guest = f.guest(), now.root = 0x60000000u, now.ms = 1000;
+        auto s = d.poll(now, 9);
+        const auto has = [&](const char *key) { return std::find_if(s.begin(), s.end(), [&](const ur::Start &x) { return x.key == key; }); };
+        check(s.size() == 3 && has("LS:0") != s.end() && has("OBJ:2") != s.end() && has("PED:261") != s.end(), "urbanize: near the place, the bench and the tramp", std::to_string(s.size()));
+        check(has("LS:0")->locals.size() == 7 && has("LS:0")->locals[5] == 3 && flt(has("LS:0")->locals[6]) == 1.5f && has("OBJ:2")->locals[0] == 2, "urbanize: what the scripts are given");
+        check(d.poll(now, 9).empty(), "urbanize: each one once");
+        d.ended("LS:0", false, now.ms, 500);
+        check(d.poll(now, 9).empty(), "urbanize: a place rests after a fault");
+        now.ms = 2000;
+        check(d.poll(now, 9).size() == 1, "urbanize: ... and comes back");
+        d.ended("LS:0", false), d.done("LS:0");
+        const bool waits = d.poll(now, 9).empty();
+        now.camera[0] = 400.0f, d.poll(now, 9), now.camera[0] = 0;
+        check(waits && d.poll(now, 9).size() == 1, "urbanize: a scene that is over comes back when the player left and returns");
+        d.ended("LS:0", false);
+        d.call("Ext_SetMessedPlace", {floatBits(0), floatBits(0), floatBits(10)}, now.guest, now.ms, {});
+        check(d.poll(now, 9).empty(), "urbanize: a place that was shot up stays empty");
+        now.area = 7;
+        s = d.poll(now, 9);
+        check(s.size() == 1 && s[0].locals[5] == 7 && s[0].locals[6] == 8, "urbanize: a room");
+        now.area = 0, now.camera[0] = 500.0f;
+        check(d.poll(now, 9).empty(), "urbanize: nothing in an exclusion zone");
+        const uint32_t none = static_cast<uint32_t>(-1);
+        check(d.has("Ext_GetCharModel") && !d.has("ForcePedHelmet"), "urbanize: which functions there are");
+        check(d.call("Ext_GetCharModel", {none, none, 0}, now.guest, 0, {}) == 7 && d.call("Ext_GetCharModelByStyleUsingIndex", {0, 5}, now.guest, 0, {}) == 1280, "urbanize: a person by style, last argument first");
+        check(d.call("Ext_GetObjectModelChances", {1280}, now.guest, 0, {}) == 100, "urbanize: an object's chance");
+        fs::remove_all(dir);
+    }
+
     // what a stopped script gives back (src/game/sa_cleo_holds.h)
     void testHolds()
     {
@@ -125,6 +265,23 @@ namespace
         did(h, 0x01B4, {0, 0});
         h.givenBack(changeOf(0x01B4, {0, 1}, kNone, kPlayer)); // another script
         check(ids(h).empty(), "controls another script gave back are not held any more", ids(h));
+        // red markers and on-screen timers: the handle / the global variable the command was given
+        did(h, 0x03BC, {0, 0, 0, floatBits(2.0f)}, 65539);
+        did(h, 0x03BC, {0, 0, 0, floatBits(2.0f)}, 65540);
+        did(h, 0x03BD, {65539});
+        did(h, 0x014E, {400, 1});
+        did(h, 0x04F7, {404, 0, 1});
+        {
+            const std::vector<Undo> u = Held(h).release();
+            check(u.size() == 3 && u[0].id == 0x0151 && u[0].global && u[0].args == std::vector<uint32_t>{404} && u[1].id == 0x014F && u[1].global && !u[2].global,
+                  "a counter and a timer are cleared by their variable");
+        }
+        check(ids(h) == "0151,404 014F,400 03BD,65540", "the marker that is left is removed", ids(h));
+        did(h, 0x014F, {400});
+        did(h, 0x0151, {404});
+        did(h, 0x03BD, {65540});
+        did(h, 0x03BC, {0, 0, 0, 0}, kNone);
+        check(ids(h).empty(), "cleared and removed by the script itself: nothing held", ids(h));
         check(!about(0x00E1) && about(0x08D4), "a button test is no such command");
     }
 }
@@ -136,6 +293,27 @@ int main()
     f.dir = fs::temp_directory_path() / "cleo_plus_test";
     fs::remove_all(f.dir);
     fs::create_directories(f.dir);
+
+    // ---- folders and copies inside the mod folder (FOG's DYOM#.cs: AUTOBACKUP, mission packs)
+    {
+        auto op = [&](uint16_t id, std::vector<std::string> t, std::vector<uint32_t> n = {}) {
+            f.reset();
+            f.txt = t;
+            f.in = n;
+            f.in.resize(t.size() + n.size());
+            if (!n.empty())
+                f.in[t.size()] = n[0];
+            const Res r = run(f, st, id);
+            return r == Res::Ok && f.condSet && f.condVal;
+        };
+        { std::ofstream(f.dir / "DYOM1.dat") << "mission"; }
+        check(!op(0x0AE4, {"AUTOBACKUP"}) && op(0x0AE5, {"AUTOBACKUP"}) && op(0x0AE4, {"AUTOBACKUP"}), "0AE5 makes a folder, 0AE4 sees it");
+        check(op(0x0B04, {"DYOM1.dat", "AUTOBACKUP/DYOM1.dat"}) && fs::file_size(f.dir / "AUTOBACKUP/DYOM1.dat") == 7, "0B04 copies a file");
+        check(!op(0x0B04, {"none.dat", "AUTOBACKUP/x.dat"}), "0B04 of a missing file is false");
+        check(op(0x0B00, {"AUTOBACKUP/DYOM1.dat"}) && !fs::exists(f.dir / "AUTOBACKUP/DYOM1.dat"), "0B00 deletes a file");
+        check(!op(0x0B01, {"."}, {1}) && fs::exists(f.dir / "DYOM1.dat"), "0B01 never deletes the mod folder itself");
+        check(op(0x0B01, {"AUTOBACKUP"}, {1}) && !fs::exists(f.dir / "AUTOBACKUP"), "0B01 deletes a folder");
+    }
 
     // ---- switch: 3 cases in the first line, 9 in a continuation, 75 maximum
     auto sw = [&](int32_t value, uint32_t count, bool def) {
@@ -289,6 +467,7 @@ int main()
     f.reset(); f.in = {0, 77}; f.txt = {"SomePlugin.asi", ""}; run(f, st, 0x0EFE);
     check(!f.condVal && f.out[1] == 0, "a loaded PC library: none, false and 0");
     testHolds();
+    testExt();
     int hits = 0;
     for (int i = 0; i < 2000; ++i)
         hits += loc(0x0E4D, {30}) ? 1 : 0;
@@ -298,6 +477,15 @@ int main()
     const uint32_t r1 = f.out[3];
     f.reset(); f.in = {7, 10, 20, 0}; run(f, st, 0x0EBC);
     check(f.out[3] == r1 && r1 >= 10 && r1 < 20, "random with seed: same seed, same value, inside the range", std::to_string(r1));
+
+    // ---- SCAN_STRING: text, format, how many, the variables
+    auto scan = [&](const std::string &t, const std::string &how, size_t vars) { f.reset(); f.in.assign(3 + vars, 0); f.txt = {t, how}; return run(f, st, 0x0AD4); };
+    check(scan("car 411 at -2.5", "car %d at %f", 2) == Res::Ok && f.out[2] == 2 && f.out[3] == 411 && flt(f.out[4]) == -2.5f && f.condVal, "scan: numbers");
+    check(scan("x=1F;Grove Street", "x=%x;%[^;]", 2) == Res::Ok && f.out[3] == 0x1F && f.outTxt[4] == "Grove Street", "scan: hex and a set");
+    check(scan("5 car", "%d %d", 2) == Res::Ok && f.out[2] == 1 && f.out[3] == 5 && !f.out.count(4) && !f.condVal, "scan: stops where the text does not fit, the rest is left alone");
+    check(scan("12345", "%2d%*1d%hd", 2) == Res::Ok && f.out[3] == 12 && f.out[4] == 45, "scan: width, a dropped field");
+    check(scan(std::string(5000, 'a'), "%s", 1) == Res::Ok && f.outTxt[3].size() == 255 && scan(std::string(5000, 'a'), "%99999999999s", 1) == Res::Ok && f.outTxt[3].size() == 255, "scan: an endless word is cut");
+    check(scan("1", "%d%n", 2) == Res::Fail && scan("1", "%p", 1) == Res::Fail && scan("1", "%", 1) == Res::Fail && scan("1", "%[a", 1) == Res::Fail && scan("1 2", "%d %d", 1) == Res::Fail, "scan: bad formats stop the script");
 
     // ---- key edge: a key held over frames is "just pressed" once
     f.down = false; f.fr = 10;

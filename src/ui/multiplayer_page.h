@@ -5,7 +5,7 @@
 // typed in the text form (ui/text_form.h), which works with a keyboard, a phone's keyboard and a pad. What it remembers (sa.ini):
 // net.name, net.players, net.code, net.codetime, net.address, net.joincode, net.who, net.online, net.ask, net.blocked, net.key.
 //
-// Control channel: `mppage open|close|state|sel N|go|left|right` (state lists the rows).
+// Control channel: `mppage open|close|state|sel N|go|left|right|back` (state lists the rows of the page shown, `view=` says which).
 #pragma once
 
 #include <string>

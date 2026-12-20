@@ -411,7 +411,7 @@ namespace touch
         }
 
         // the top row: small glass pills with a neon outline, each with our own glyph - three dots (hide / show), a gear
-        // (settings), a four-point spark (trainer)
+        // (settings), a four-point spark (trainer), two people (multiplayer)
         void topRow(const Pen &p, const Layout &l, const Schema &s, const Controller &ctl)
         {
             const float th = std::max(p.line, 1.5f * p.dp);
@@ -426,6 +426,7 @@ namespace touch
                 const uint32_t rgb = id == "hide"       ? kNeonL1
                                      : id == "settings" ? kNeonL2
                                      : id == "trainer"  ? kNeonR1
+                                     : id == "multiplayer" ? kNeonR2
                                                         : kNeonWhite;
                 p.dl->AddRectFilled(ImVec2(x - hw, y - hh), ImVec2(x + hw, y + hh), p.c(0.5f * ta, kBody), hh);
                 if (t > 0.01f)
@@ -460,6 +461,14 @@ namespace touch
                     p.dl->AddConcavePolyFilled(pts, 8, inkc);
                     p.dl->AddCircleFilled(ImVec2(x + tr * 0.42f, y - tr * 0.34f), tr * 0.1f, p.c(0.95f * ta, kNeonR2), 12);
                 }
+                else if (id == "multiplayer")
+                    for (int d = -1; d <= 1; d += 2) // a head and shoulders each
+                    {
+                        const float px = x + d * tr * 0.36f, foot = y + tr * 0.46f, sh = tr * 0.29f;
+                        p.dl->AddCircleFilled(ImVec2(px, y - tr * 0.2f), tr * 0.2f, inkc, 16);
+                        p.dl->PathArcTo(ImVec2(px, foot), sh, kPi, 2.0f * kPi, 12);
+                        p.dl->PathFillConvex(inkc);
+                    }
             }
         }
 

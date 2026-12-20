@@ -43,6 +43,7 @@
 //   ... --keyboard-height N                    dp the soft keyboard covers while a text field has focus (a test's keyboard)
 //   ... --touch-script "d:X,Y@T;m:X,Y@T;u:X,Y@T"   a finger's path in a screenshot run (dp, seconds on its clock);
 //                                              "t:TEXT@T" types TEXT (printable ASCII, no ';') into the field that has the focus,
+//                                              "k:VK@T" presses one key (its Windows key number: 84 is T, 27 is Esc),
 //                                              "f:PATH@T" drops a file or folder on the window
 //   GTASALauncher --screenshot F.png           the window rendered offscreen and saved (tests, docs; never a window):
 //       [--screen S] [--demo D] [--mobile-fixture F.json]                what is shown (screens/screens.h: setup:disc, home, task, sheet:saves,
@@ -209,7 +210,7 @@ namespace
         for (const std::string &part : core::splitParts(text, ';'))
         {
             Display::Step s{};
-            if (part.size() > 2 && (part.compare(0, 2, "t:") == 0 || part.compare(0, 2, "f:") == 0) && part.rfind('@') != std::string::npos && part.rfind('@') >= 2)
+            if (part.size() > 2 && (part.compare(0, 2, "t:") == 0 || part.compare(0, 2, "f:") == 0 || part.compare(0, 2, "k:") == 0) && part.rfind('@') != std::string::npos && part.rfind('@') >= 2)
             {
                 const size_t at = part.rfind('@');
                 s.kind = part[0];
@@ -293,6 +294,12 @@ namespace
             if (step.kind == 'f')
             {
                 in.dropped.push_back(fs::path(step.text));
+                continue;
+            }
+            if (step.kind == 'k')
+            {
+                if (const int vk = std::atoi(step.text.c_str()); vk > 0 && vk < 256)
+                    in.keyPressed[vk] = true;
                 continue;
             }
             if (step.kind == 't')

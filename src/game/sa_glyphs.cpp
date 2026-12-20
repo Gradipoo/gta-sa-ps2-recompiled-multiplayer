@@ -11,6 +11,7 @@
 #include "platform/platform.h"
 #include "platform/touch/touch.h"   // the on-screen controls (Device::Touch: pressCount, touchPrimary)
 #include "runtime/ps2_control.h"
+#include "runtime/ps2_side_executor.h"
 #include "settings/settings.h"
 #include "util/settings_rows.h"
 #include "game/sa_addr.h"
@@ -207,6 +208,27 @@ namespace gtasa::glyphs
             }
         }
 
+        // [sa] PADLAYOUT: the pad button that does `b`'s job now. For the game's own texts only: our menus keep Cross = select.
+        Button padButtonFor(Button b)
+        {
+            if (!controls::modernPadNow())
+                return b;
+            switch (b)
+            {
+            case Button::Cross: return Button::R2;
+            case Button::R2: return Button::Cross;
+            case Button::Square: return Button::L2;
+            case Button::L2: return Button::Square;
+            default: return b;
+            }
+        }
+
+        // A button as the game's texts name it on `d`.
+        std::string promptName(Button b, Device d)
+        {
+            return name(d == Device::Keyboard || d == Device::Touch ? b : padButtonFor(b), d);
+        }
+
         bool isDpad(Button b) { return b == Button::Up || b == Button::Down || b == Button::Left || b == Button::Right; }
 
         // In the air, on a bike and in a car the left stick's up and down are the arrow keys (sa_controls.cpp, arrowsTilt).
@@ -315,7 +337,7 @@ namespace gtasa::glyphs
             if (!g_on.load(std::memory_order_relaxed))
                 return;
             const Device d = active();
-            if (d == Device::PlayStation || d == Device::Touch)
+            if (d == Device::Touch || (d == Device::PlayStation && !controls::modernPadNow()))
                 return;
             const uint32_t ptr = GPR_U32(ctx, reg) & 0x1FFFFFFFu;
             if (ptr == 0u || ptr >= PS2_RAM_SIZE)
@@ -335,7 +357,7 @@ namespace gtasa::glyphs
                 return;
             if (!g_ring && !g_ringFailed)
             {
-                g_ring = runtime->guestMalloc(kSlotSize * kSlots, 16u);
+                g_ring = ps2MainOf(runtime)->guestMalloc(kSlotSize * kSlots, 16u);
                 g_ringFailed = g_ring == 0u;
                 if (g_ringFailed)
                     std::fprintf(stderr, "[sa-glyphs] no guest memory for the rewritten text: PS2 symbols stay\n");
@@ -376,9 +398,12 @@ namespace gtasa::glyphs
             const Device d = active();
             Button b;
             if (!g_on.load(std::memory_order_relaxed) || d == Device::PlayStation || d == Device::Touch)
+            {
+                rewriteArg(rdram, ctx, runtime, 4); // [sa] PADLAYOUT: another symbol, as wide
                 return g_origPrint(rdram, ctx, runtime);
+            }
             const int64_t now = sa_clock::nowMs();
-            if (!loneButton(rdram, GPR_U32(ctx, 4), b) || name(b, d).empty())
+            if (!loneButton(rdram, GPR_U32(ctx, 4), b) || promptName(b, d).empty())
             {
                 for (const Gap &g : g_gaps)
                     if (g.ms && now - g.ms <= kGapMs && ctx->f[12] > g.x && ctx->f[12] < g.x + kGapWidth && std::fabs(ctx->f[13] - g.y) < kGapLine)
@@ -392,7 +417,7 @@ namespace gtasa::glyphs
             float scale[2], small[2];
             std::memcpy(scale, rdram + addr::kFontScaleX, sizeof(scale));
             small[0] = scale[0] * kGapScale, small[1] = scale[1];
-            const float wide = static_cast<float>(name(b, d).size() + 2) * scale[0] * kGapScale * 20.0f;
+            const float wide = static_cast<float>(promptName(b, d).size() + 2) * scale[0] * kGapScale * 20.0f;
             g_gaps[g_nextGap++ % 4u] = {ctx->f[12], ctx->f[13], std::max(0.0f, wide - 26.0f), now};
             std::memcpy(rdram + addr::kFontScaleX, small, sizeof(small));
             rewriteArg(rdram, ctx, runtime, 4);
@@ -457,6 +482,26 @@ namespace gtasa::glyphs
 
     std::string rewrite(const std::string &text, Device d)
     {
+        if (d == Device::PlayStation && controls::modernPadNow()) // [sa] PADLAYOUT: the symbols of the buttons that do it now
+        {
+            std::string out = text;
+            for (size_t i = 0; i + 2 < out.size(); ++i)
+            {
+                Button b;
+                if (out[i] != '~' || out[i + 2] != '~' || !tokenButton(out[i + 1], b))
+                    continue;
+                switch (padButtonFor(b))
+                {
+                case Button::Cross: out[i + 1] = 'x'; break;
+                case Button::Square: out[i + 1] = 'q'; break;
+                case Button::L2: out[i + 1] = 'm'; break;
+                case Button::R2: out[i + 1] = 'v'; break;
+                default: break;
+                }
+                i += 2;
+            }
+            return out;
+        }
         if (d == Device::PlayStation || d == Device::Touch) // the touch controls show the PS2 symbols: the game's own tokens
             return text;
         std::string out;
@@ -467,7 +512,7 @@ namespace gtasa::glyphs
             if (text[i] == '~' && i + 2 < text.size() && text[i + 2] == '~' && tokenButton(text[i + 1], b) &&
                 !isDpad(b)) // the D-pad's arrows: right for a gamepad, and the arrow keys are the D-pad on the keyboard
             {
-                const std::string n = name(b, d);
+                const std::string n = promptName(b, d);
                 if (!n.empty()) // a keyboard without a key for it: the PS2 symbol stays
                 {
                     // the game's fonts draw '[' and ']' as other symbols; parentheses are in every font

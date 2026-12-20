@@ -77,8 +77,8 @@ namespace ui::rowpage
                 return m_cmdOpen = verb == "open" ? 1 : 2, reply("ok");
             if (verb == "sel")
                 return m_cmdSel = std::atoi(rest.c_str()), reply("ok");
-            if (verb == "go" || verb == "left" || verb == "right")
-                return m_cmdGo = verb == "go" ? 1 : verb == "left" ? 2 : 3, reply("ok");
+            if (verb == "go" || verb == "left" || verb == "right" || verb == "back")
+                return m_cmdGo = verb == "go" ? 1 : verb == "left" ? 2 : verb == "right" ? 3 : 4, reply("ok");
             if (extra && extra(verb, rest, reply))
                 return;
             std::lock_guard<std::mutex> l(m_stateMu);
@@ -105,6 +105,22 @@ namespace ui::rowpage
         const Content content = make(fresh);
         const std::vector<Row> &rows = content.rows;
         bool follow = false;
+        if (fresh)
+            m_view = content.view;
+        else if (content.view != m_view)
+        {
+            if (m_view == 0)
+                m_firstLabel = m_selLabel;
+            m_view = content.view;
+            m_off = 0.0f, follow = true;
+            const auto was = [&](const Row &r) { return pickable(r) && r.label == m_firstLabel; };
+            const auto does = [](const Row &r) { return r.kind == Row::Action || r.kind == Row::Choice; };
+            auto to = m_view == 0 ? std::find_if(rows.begin(), rows.end(), was) : content.question ? rows.end() - 1 : rows.end();
+            if (to == rows.end())
+                to = std::find_if(rows.begin(), rows.end(), does);
+            m_sel = to == rows.end() ? 0 : static_cast<int>(to - rows.begin());
+            m_selLabel = rows[static_cast<size_t>(m_sel)].label;
+        }
         if (const int n = m_cmdSel.exchange(-1); n >= 0)
             m_sel = n;
         else if (!fresh && (m_sel >= static_cast<int>(rows.size()) || rows[static_cast<size_t>(m_sel)].label != m_selLabel)) // rows came or went: the same one stays selected
@@ -153,16 +169,17 @@ namespace ui::rowpage
         ImGui::PushStyleColor(ImGuiCol_Border, ImGui::ColorConvertU32ToFloat4(P.controlLine));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
-        bool close = false;
+        bool close = false, stepBack = cmd == 4;
         if (ImGui::Begin((std::string("##") + m_name).c_str(), nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav))
         {
             ImDrawList *dl = ImGui::GetWindowDrawList();
             const float ix0 = x0 + inset, ix1 = x1 - inset;
             const float headH = touchy ? tm::targetSize() * 0.8f : body * 2.0f;
             tm::Rect back, shut;
-            tm::headerButtons(x0, y0 + inset * 0.5f, x1, headH, false, P.accent, back, shut);
-            th::bold(dl, body, ix0, y0 + inset * 0.5f + (headH - body) * 0.5f, P.accent, m_title);
+            tm::headerButtons(x0, y0 + inset * 0.5f, x1, headH, static_cast<bool>(content.back), P.accent, back, shut);
+            th::bold(dl, body, content.back ? back.x1 + inset * 0.5f : ix0, y0 + inset * 0.5f + (headH - body) * 0.5f, P.accent, content.title ? content.title : m_title);
             close = tapped && shut.contains(m_gesture.downX(), m_gesture.downY());
+            stepBack = stepBack || (tapped && back.contains(m_gesture.downX(), m_gesture.downY()));
             float y = y0 + headH + inset;
             const std::string head = m_notice.empty() ? content.head : gametext::trs(m_notice);
             const ImU32 headColour = m_notice.empty() ? content.headColour : m_noticeGood ? P.green : P.red;
@@ -199,7 +216,13 @@ namespace ui::rowpage
                 }
                 if (k == m_sel)
                     th::selected(dl, area.x0, top, area.x1 - fs * 0.6f, bottom - 2.0f);
-                const float ty = top + (bottom - top - body) * 0.5f, right = area.x1 - fs * 1.2f;
+                const float ty = top + (bottom - top - body) * 0.5f, right = area.x1 - fs * (r.leads ? 2.0f : 1.2f);
+                if (r.leads)
+                {
+                    const float s = fs * 0.28f, cx = area.x1 - fs * 1.2f, cy = (top + bottom) * 0.5f;
+                    const ImVec2 arrow[3] = {{cx - s * 0.5f, cy - s}, {cx + s * 0.5f, cy}, {cx - s * 0.5f, cy + s}};
+                    dl->AddPolyline(arrow, 3, P.accent, 0, std::max(1.5f, fs * 0.1f));
+                }
                 if (r.tone != Row::Usual)
                 {
                     th::wrapped(dl, toneSize(r), area.x0 + fs * 0.6f, top + fs * 0.3f, right, bottom, r.tone == Row::Warning ? IM_COL32(255, 152, 0, 255) : P.text, gametext::trs(r.label));
@@ -226,7 +249,7 @@ namespace ui::rowpage
             dl->PopClipRect();
             const ImVec2 at = ImGui::GetMainViewport()->Pos, all = ImGui::GetMainViewport()->Size;
             const auto place = [&](float x, float py) { return sa_str::fmt<48>(" %.4f,%.4f", (x - at.x) / all.x, (py - at.y) / all.y); };
-            std::string places = "close" + place(shut.cx(), shut.cy());
+            std::string places = "close" + place(shut.cx(), shut.cy()) + (content.back ? " | back" + place(back.cx(), back.cy()) : "");
             for (int k = first; k <= last; ++k)
                 if (const float mid = (view.itemTop(k) + view.itemBottom(k)) * 0.5f; mid > area.y0 && mid < area.y1)
                     places += " | " + std::to_string(k) + place((area.x0 + area.x1) * 0.5f, mid);
@@ -254,6 +277,8 @@ namespace ui::rowpage
             m_notice.clear(), r.turn(turn);
         else if (go && r.go)
             m_notice.clear(), r.go();
+        if (stepBack && content.back)
+            m_notice.clear(), content.back();
         if (close)
             leave();
     }

@@ -7,6 +7,18 @@
 
 namespace gtasa::addr
 {
+    // PC addresses a mod's main.scm passes to 0AA5 / 0AA8 (sa_cleo_scm.inc). Only compared with the script's argument,
+    // never read or called: PC 1.0, then 1.01, as published in the PC address lists.
+    namespace pc
+    {
+        constexpr uint32_t kStrcpy = 0x00718600u, kStrcpy101 = 0x00718E90u;
+        constexpr uint32_t kSetHelpMessage = 0x00588BE0u, kSetHelpMessage101 = 0x005893B0u; // CHud::SetHelpMessage
+        constexpr uint32_t kGetGxtString = 0x006A0050u, kGetGxtString101 = 0x006A0870u;     // CText::Get
+        // the code section of the PC executable (gta_sa.exe 1.0 .text, 0x401000 up to its .rdata at 0x858000): a CLEO write
+        // there patches PC machine code (sa_cleo_memshim.cpp). Never read or written here.
+        constexpr uint32_t kCodeStart = 0x00401000u, kCodeEnd = 0x00858000u;
+    }
+
     // CCamera (TheCamera) is at 0x6FE530.
     // m_mCameraMatrix: right, forward, up, position (0x10 apart; the position is at +0x30). guestfn.py 0x6FEEB0: named
     // kCamMatrix in 7 source files, in .data / .bss.
@@ -34,6 +46,8 @@ namespace gtasa::addr
     constexpr uint32_t kMissionLocals = 0x006F3AC0u; // the local variables of the mission script (others: in the script, +0x3C)
     constexpr uint32_t kSlideObjectRa = 0x00311B20u, kRotateObjectRa = 0x003112A8u; // 034E / 034D after their object lookup (0x1FFB30), before they read the speeds
     constexpr uint32_t kActiveScripts = 0x0066B508u; // CTheScripts::pActiveScripts ($gp+0x418): head of the active script list (next at +0). guestfn: .data / .bss; VERIFIED
+    constexpr uint32_t kNumberOfUsedObjects = 0x0066B51Cu; // CTheScripts::NumberOfUsedObjects: entries of main.scm's object list. guestfn: .data / .bss; VERIFIED (390 with DYOM's main.scm, its header says 390)
+    constexpr uint32_t kUsedObjectArray = 0x006F67A0u;     // CTheScripts::UsedObjectArray: 28-byte entries, name[24] then model id; model -N in a script = entry N. guestfn: .data / .bss; VERIFIED (entry 112 = K_POOLBALL8 3106, live peek)
     constexpr uint32_t kOnMissionOfsVar = 0x0066B510u; // $gp+0x420: byte offset of the ONMISSION variable inside ScriptSpace. guestfn: .data / .bss; named in src only (sa_trainer_quest.inc)
     namespace freeroam // sa_net_freeroam.cpp
     {
@@ -49,12 +63,24 @@ namespace gtasa::addr
     constexpr uint32_t kOldWeather = 0x0066BD24u; // CWeather::OldWeatherType (int16). guestfn: .data / .bss; VERIFIED / CONFIRMED
     constexpr uint32_t kNewWeather = 0x0066BD28u; // CWeather::NewWeatherType (int16). guestfn: .data / .bss; VERIFIED / CONFIRMED
     constexpr uint32_t kForcedWeather = 0x0066BD2Cu; // CWeather::ForcedWeatherType (int16). guestfn: .data / .bss; VERIFIED / CONFIRMED
+    // [sa] CSkidmarks::Render's colours (CRGBA, $gp-0x42B0..-0x42A0): default, blood (type 3), mud (type 1), sand (type 2), type 0. Read in
+    // the code 0x2D0148-0x2D0264 (lwc1 by type); the same four values as the PC's table 0x8D5D78-0x8D5D84 (SLUS_209.46 bytes, 2026-12-21)
+    constexpr uint32_t kSkidColourMud = 0x00666E48u, kSkidColourSand = 0x00666E4Cu;
+    // [sa] CWeather::AddRain builds the sandstorm particle's colour (FxPrtMult_c 0.67 / 0.65 / 0.55, immediates) and calls
+    // FxPrtMult_c::FxPrtMult_c (0x3D6C70) at 0x2BE16C: the call returns to 0x2BE174 (generated fn_002BDF60, 2026-12-21)
+    constexpr uint32_t kFnFxPrtMultCtor = 0x003D6C70u, kSandstormPrtMultReturn = 0x002BE174u;
     constexpr uint32_t kWeatherInList = 0x0066BD34u; // CWeather::WeatherTypeInList (u32, the forecast position). guestfn: .data / .bss; named in src only (sa_trainer_world.cpp)
     constexpr uint32_t kWeatherWind = 0x0066BD64u; // CWeather::Wind ($gp+0xC74, float). guestfn: .data / .bss; named in src only (sa_timing_sky.cpp)
     constexpr uint32_t kFadeValue = 0x0066B1FCu; // CDraw::FadeValue. guestfn: .data / .bss; named in src only (sa_trainer_world.cpp)
     constexpr uint32_t kPrefsLanguage = 0x006FF9CCu; // FrontEndMenuManager.m_nPrefsLanguage: 0 American, 1 French, 2 German, 3 Italian, 4 Spanish. guestfn: .data / .bss; named in src only (sa_textmod.cpp)
     constexpr uint32_t kRadarTrace = 0x00701F00u; // CRadar::ms_RadarTrace (175 tRadarTrace of 0x28 bytes): found by ADD_SPRITE_BLIP_FOR_COORD + a RAM search. guestfn: .data / .bss; named in src only (sa_trainer_player.inc)
     constexpr uint32_t kCheatTable = 0x0064A4D0u; // CCheat's function table: 92 pointers, void (). guestfn: .data / .bss; named in src only (sa_trainer.cpp)
+    // CCheat's active flags: 92 bytes (0 / 1), one per cheat in the order of kCheatTable (the PC has the same list at 0x969130).
+    // Disassembly 2026-12-19: 0x59D230 clears the 92 bytes; every cheat reads and writes base + its number (e.g. 73 at 0x59F9A0).
+    constexpr uint32_t kCheatsActive = 0x0088D700u;
+    // CTheScripts' spheres (ADD_SPHERE): 16 entries of 0x18 bytes, byte 0 = in use. Disassembly 2026-12-19: 0x316B80 looks for a free
+    // one without a check that there is one, 0x316C80 removes.
+    constexpr uint32_t kScriptSpheres = 0x006F92E0u, kScriptSphereSize = 0x18u, kScriptSphereCount = 16u;
     constexpr uint32_t kFrontendAudioEntity = 0x00899D34u; // the frontend audio entity the pause menu's sounds go to (first argument of kFnFrontendAudioEvent). guestfn: .data / .bss; named in src only (sa_trainer.cpp)
     // ---- trainer: guest functions ----
     constexpr uint32_t kFnCheatPadPoll = 0x0059CF70u; // CCheat's pad poll (reads the pad history for the cheat codes): once per game frame; the trainer's frame hook. guestfn: function start; named in src only
@@ -147,6 +173,83 @@ namespace gtasa::addr
     constexpr uint32_t kFnPaletteLock = 0x0035B240u, kFnPaletteUnlock = 0x0035B2F8u; // the same for the palette
     constexpr uint32_t kRasterLockFlags = 0x22u; // RwRaster's byte: 2 read, 4 written; palette 8 read, 0x10 written. Set when a lock is done, cleared by its unlock. same
     constexpr uint32_t kPcDmaKickGif = 0x0034D2A8u; // sw 0x104 -> D2_CHCR: the GIF channel's texture chain, kicked just before kPcDmaKickChain2. guestfn: inside 0x34D028; named in src only
+    // The main loop 0x246610 cut where drawing starts (sa_pardraw.cpp): RwCameraClear and RwCameraBeginUpdate, the two calls of
+    // the first in the loop (return addresses), where the loop goes on after RwCameraShowRaster, and CTimer::Update's return
+    constexpr uint32_t kFnCameraClear = 0x0033D8A0u, kFnCameraBegin = 0x0039B340u;
+    // What drawing must not do by itself while the next tick runs: CMemoryMgr::Malloc(size), operator delete(ptr),
+    // CStreaming::RequestModel(id, flags), RemoveModel(id); and CVisibilityPlugins' four alpha lists (0x60 apart)
+    constexpr uint32_t kFnHeapMalloc = 0x001005E0u, kFnOperatorDelete = 0x001018E0u, kFnStreamRequest = 0x002C1420u, kFnStreamRemove = 0x002C1840u;
+    constexpr uint32_t kAlphaLists = 0x007B7680u;
+    // CShadows: shadows stored to be drawn (a count), the static shadows (+0x3A: asked for this frame), and giving one's polygons back
+    constexpr uint32_t kShadowsToDraw = 0x0066B230u, kStaticShadow = 0x00683E80u, kStaticShadows = 48u, kStaticShadowSize = 0x40u, kFnStaticShadowFree = 0x0011C5E0u;
+    constexpr uint32_t kShadowGroupsFree = 0x0066B234u, kShadowGroupNext = 0x54u; // the free polygon groups (a list)
+    constexpr uint32_t kShadowGroups = 0x0067AC40u, kShadowGroupSize = 0x68u, kShadowGroupCount = 360u; // all of them, up to the static shadows
+    // the queue of packets to send (0x34D028): next and end, and a count while it waits for a flip
+    constexpr uint32_t kPacketQueueNext = 0x0066C1E8u, kPacketQueueEnd = 0x0066C1ECu, kPacketQueueWaits = 0x0066C1E0u;
+    // RenderWare's texture cache: what is in GS memory. A ring of entries (12 bytes, the raster first); the raster's own data (at the
+    // offset in $gp+0x1118) points back at its entry. Release (raster a0) takes one out: the next draw sends it again.
+    constexpr uint32_t kTexCache = 0x00601080u, kTexCacheAll = 0xCu, kTexCacheRing = 0x10u, kTexCacheEntries = 0x14u, kTexCacheEntrySize = 12u;
+    constexpr uint32_t kTexCacheExt = 0x0066C208u, kTexCacheBack = 0x58u, kFnTexCacheRelease = 0x00368CE8u;
+    // RenderWare's packet buffers, send queue and pending flip ($gp+0x1080..0x110C): written by 0x34D028..0x34F2F0 only
+    constexpr uint32_t kSendState = 0x0066C170u, kSendStateEnd = 0x0066C1FCu;
+    // the GS registers RenderWare's Sky driver set last (alpha, test, clamp, tex1, prim ..): skyTest_1 0x667930, skyClamp_1 0x667948, skyPrim_State 0x667968. name table
+    constexpr uint32_t kSkyRegisters = 0x00667920u, kSkyRegistersEnd = 0x00667980u;
+    // gives an entity without a matrix (+0x14) one of the shared list (0x44 / 0x48: links, 0x40: whose it is), the oldest user's if none is free
+    constexpr uint32_t kFnStaticMatrix = 0x00260090u, kMatrixOwner = 0x40u, kMatrixSize = 0x50u;
+    // CAnimBlendAssociation::SetCurrentTime(this, float): takes the length (+0x10 the hierarchy, +0x10 in it) off until the time is below it,
+    // for ever when that is 0. +0x1C: the time, +0x2A: flags
+    constexpr uint32_t kFnAnimSetTime = 0x0010A970u, kAnimHierarchy = 0x10u, kAnimLength = 0x10u, kAnimFlags = 0x28u, kAnimLooped = 2u << 16;
+    constexpr uint32_t kFnClearScanCodes = 0x002842E0u; // CWorld: sets the scan mark (+0x2C) of everything in the sector lists to 0
+    constexpr uint32_t kPacketMemory = 0x00AE7000u, kPacketMemoryEnd = 0x00C62000u, kPacketsTop = 0x00C62B00u; // the two frames of DMA packets, 0xAE7300 and 0xBA4F00, 0xBDC00 each ($gp+0x10B8..0x10C0): the whole pages of it, and their end (the page before holds the end of the texture cache's table)
+    // CMemoryMgr::Free(ptr); RwFreeListAlloc(pool, hint), RwFreeListFree(pool, entry)
+    constexpr uint32_t kFnHeapFree = 0x00100780u, kFnPoolAlloc = 0x00335FB8u, kFnPoolFree = 0x00336528u;
+    constexpr uint32_t kFnHeapMallocEnd = 0x00100780u, kFnHeapFreeEnd = 0x00100850u; // CMemoryMgr::Malloc keeps its caller's $ra at $sp+0x40, Free (0x100780) at $sp+0x10
+    // TidyUpMemoryPerFrame(), the first thing CGame::Process does: moves some blocks down with MoveMemory; CStreaming::LoadRequestedModels() as CStreaming::Update
+    // calls it, the second thing. SetLightsWithTimeOfDayColour(world): the main loop's first call behind the tick (its only caller). Process
+    // runs under memory id 0x12 (CMemoryMgr::PushMemId / PopMemId)
+    constexpr uint32_t kFnTidyMemory = 0x002449A0u, kRaTidyInProcess = 0x0024338Cu, kFnLoadRequested = 0x002C3BD0u, kRaLoadInUpdate = 0x002BFF10u;
+    // CStreaming::PurgeRequestList(): the last thing CStreaming::Update does (its only caller), it takes every request without a flag off the list. The list:
+    // CStreamingInfo::ms_pArrayBase, CStreaming::ms_pStartRequestedList / ms_pEndRequestedList; an entry's next (an index, -1 none) at +2, flags and state at +6
+    constexpr uint32_t kFnPurgeRequests = 0x002C0020u, kStreamArrayBase = 0x0066BDE0u, kRequestedEnd = 0x0066BE00u, kRequestedStart = 0x0066BE04u, kStreamKeepFlags = 0x78u;
+    constexpr uint32_t kFnSetLights = 0x00111330u, kFnPushMemId = 0x00101670u, kFnPopMemId = 0x001016C0u, kMemIdProcess = 0x12u;
+    // who takes or gives back a block that one thing in the world has for itself (the address behind the call): the matrices of a ped's or a car's skeleton
+    // (RpHAnimHierarchyCreate 0x39DEB0, RpHAnimHierarchyDestroy 0x39E1A8), its frames (RtAnimInterpolatorCreate 0x3C1020, 0x3C10C8), a collision model's planes (0x12BCA0, 0x12BDC0), a clip unpacked when it is first
+    // played and packed again (CAnimBlendHierarchy::Uncompress 0x10C800, RemoveUncompressedData 0x10CAC0)
+    constexpr uint32_t kOneOwnerBlocks[] = {0x0039DF4Cu, 0x0039DF88u, 0x0039E1F0u, 0x0039E200u, 0x003C1054u, 0x003C10E0u, 0x0012BCD4u, 0x0012BDE4u, 0x0010C8ACu, 0x0010C910u, 0x0010CB84u, 0x0010CBE8u};
+    constexpr uint32_t kFnHeapMove = 0x0010DD70u; // CMemoryHeap move (heap, payload): new payload or the same; called by MoveMemory 0x100FD0
+    // C3dMarkers: 32 markers; byte +0x4A in use, +0x4B draw it this frame, +0x40 its model. disassembly 0x2F7320
+    constexpr uint32_t kMarkers = 0x00818820u, kMarkerSize = 0xA0u, kMarkerCount = 32u, kMarkerModel = 0x40u, kMarkerUsed = 0x4Au;
+    // What the two halves of a frame share (sa_pardraw.cpp; found by a scan of the code, each checked in the disassembly 2026-12-20)
+    constexpr uint32_t kMarkerType = 0x48u, kMarkerActive = 0x4Bu, kMarkerOwner = 0x4Cu, kMarkerTime = 0x58u, kMarkerFree = 0x101u; // ended as 0x2F76A0 does
+    constexpr uint32_t kFnPlaceMarker = 0x002F7830u, kFnFrameDestroy = 0x0033FA20u; // C3dMarkers::PlaceMarker(id, type, pos *, size, r, g, b, a, ..); RwFrameDestroy(frame)
+    constexpr uint32_t kCheckpoints = 0x00819C20u, kCheckpointSize = 0x38u, kCheckpointCount = 32u, kCheckpointUsed = 2u, kCheckpointPos = 0x10u; // pos is handed to PlaceMarker
+    // CStreaming's ring of drawn entities: RenderEntity(link) puts a link {entity, +4, +8} behind the last one put there; the entity has its link at +0x28
+    constexpr uint32_t kFnDrawnTouch = 0x002C57E0u, kDrawnRing = 0x007FE970u, kDrawnPlace = 0x0066BE84u, kEntDrawnLink = 0x28u;
+    // CCollision::CalculateTrianglePlanes(data): +4 s16 triangles, +0x1C their planes; a list of ready ones. 0x12BCA0 only makes them
+    constexpr uint32_t kFnPlanesReady = 0x0011EF30u, kFnPlanesMake = 0x0012BCA0u, kColTriangles = 4u, kColPlanes = 0x1Cu, kPlaneList = 0x00685B70u, kPlaneListEnd = 0x00685BB0u;
+    constexpr uint32_t kFnAirstripBlips = 0x0026BE90u, kFnFillBoatList = 0x00161EE0u, kWakeBoats = 0x0068AA60u; // both without arguments; 4 pointers to boats
+    // lists the tick fills and drawing empties: a count, or a mark in each entry
+    constexpr uint32_t kBrightLights = 0x0066BFF0u, kShinyTexts = 0x0066BFF4u, kPickupTexts = 0x0066BF48u; // s32, s32, u16
+    constexpr uint32_t kWaterTriangles = 0x00697400u, kWaterTriangleSize = 8u, kWaterTriangleMark = 6u, kWaterTriangleCount = 0x0066B344u; // mark: bit 0, to be drawn
+    constexpr uint32_t kWaterQuads = 0x00697430u, kWaterQuadSize = 10u, kWaterQuadMark = 8u, kWaterQuadCount = 0x0066B348u;
+    // what drawing sets for its own use: options of the line tests, memory owner marks, last collision area, text work areas
+    constexpr uint32_t kLineTestOptions = 0x0066BA80u, kLineTestOptionsEnd = 0x0066BAA4u;
+    constexpr uint32_t kMemoryMark = 0x0066B184u, kMemoryMarkCopy1 = 0x0066CCC4u, kMemoryMarkCopy2 = 0x0066CD14u, kMemoryMarks = 0x0066CD70u, kMemoryMarksEnd = 0x0066CDB4u;
+    constexpr uint32_t kLastColArea = 0x0066C320u, kTextWork1 = 0x0069FD20u, kTextWork1End = 0x006A0140u, kTextWork2 = 0x006FF600u, kTextWork2End = 0x006FF8C0u;
+    // a frame drawn by the game itself while one of these is set: a photo, its frozen picture, script menus (2 bytes), water cannons
+    constexpr uint32_t kTakePhoto = 0x0066B298u, kSnapShot = 0x0066C014u, kPhotoSaves = 0x0066C780u, kScriptMenus = 0x0066C83Cu;
+    constexpr uint32_t kFnRegisterCorona = 0x00299380u, kFnStoreShadow = 0x001141D0u; // CCoronas::RegisterCorona, CShadows::StoreShadowToBeRendered: called by CHeli::SearchLightCone while it is drawn
+    constexpr uint32_t kWaterCannons = 0x0081B320u, kWaterCannonSize = 0x3DCu, kWaterCannonCount = 3u;
+    // calls drawing makes once in a while that only the tick may make: AddBigMessage, AddToPreviousBriefArray, FxManager_c::CreateFxSystem (2)
+    constexpr uint32_t kFnAddBigMessage = 0x0018BCD0u, kFnAddPreviousBrief = 0x0018C270u, kFnCreateFx1 = 0x003D4530u, kFnCreateFx2 = 0x003D4760u;
+    // the HUD's messages (zone and vehicle names, help, big messages), the garage's, the crosshairs; CDraw's fade value
+    constexpr uint32_t kHudState = 0x0066BC04u, kHudStateEnd = 0x0066BC3Cu, kHudTexts = 0x007C2790u, kHudTextsEnd = 0x007C32F0u;
+    constexpr uint32_t kGarageMessage = 0x0066BF6Cu, kGarageMessageEnd = 0x0066BF88u, kCrossHairs = 0x00688250u, kCrossHairsEnd = 0x006882A8u;
+    // the raster plugin's destructor (0x355848) flushes the packets until no packet waits that uses the texture: its count is at $s1
+    constexpr uint32_t kRaRasterWait1 = 0x003558B0u, kRaRasterWait2 = 0x003558B8u;
+    constexpr uint32_t kFnHeapResize = 0x0010D460u; // CMemoryHeap resize (heap, payload, size): called by the realloc 0x100320 only
+    constexpr uint32_t kFnRasterDestroy = 0x00342EA0u; // RwRasterDestroy(raster): called by the texture destructor 0x3464A0, runs the plugins' destructors, frees a pool entry
+    constexpr uint32_t kRaLoopClear1 = 0x002468C4u, kRaLoopClear2 = 0x00246944u, kPcLoopTimer = 0x00246ABCu, kRaLoopTimer = 0x00246AC4u;
     constexpr uint32_t kPcDmaKickChain2 = 0x0034D2FCu; // sw 0x145 -> D1_CHCR: the VIF1 chain kicked with a texture chain. guestfn: inside 0x34D028; named in src only
     constexpr uint32_t kPcDmaKickChain = 0x0034D428u; // sw 0x145 -> D1_CHCR: a VIF1 chain alone. guestfn: inside 0x34D028; named in src only
     constexpr uint32_t kDmaQueueRead = 0x0066C1E8u, kDmaQueueWrite = 0x0066C1ECu; // $gp+0x10F8, +0x10FC: RenderWare's DMA queue, 8 bytes an entry (kind, address). guestfn: .data / .bss; named in src only (sa_timing.cpp)
@@ -223,6 +326,7 @@ namespace gtasa::addr
     // building and the dummy pool is 0x38 (56) bytes, NOT 64: read live (vtable pattern of the elements at a 56-byte step, ~10100
     // used of 16000 buildings); sa_rwcheck, sa_lodlights, sa_lodcheck and sa_foliage index them with this one constant.
     constexpr uint32_t kPoolVehicle = kGp + 0x82Cu, kPoolBuilding = kGp + 0x830u, kPoolObject = kGp + 0x834u, kPoolDummy = kGp + 0x838u;
+    constexpr uint32_t kCutsceneObjectTable = 0x00663010u; // a cutscene object's first word (its function table); live game, mission 66's scene 2026-12-20
     constexpr uint32_t kBuildingElementSize = 0x38u; // buildings and dummies
     constexpr uint32_t kVehicleElementSize = 0xA80u, kObjectElementSize = 0x19Cu;
     // CDraw's aspect ratio (float, $gp + 0xFC). Named kDrawAspect in sa_aimbar / sa_dbgoverlay ("CDraw's aspect ratio").
@@ -308,7 +412,10 @@ namespace gtasa::addr
     // [sa] AIMRELEASE: TheCamera byte: a follow camera that starts over keeps its angles instead of going behind the player.
     // Cleared at the start of every CCamera::CamControl (0x214F08), read by Process_FollowPed 0x207ED0 / the vehicle camera 0x209C90.
     constexpr uint32_t kCamKeepAngles = 0x28u;
-    // The CCheat byte "full weapon aiming while driving", and CTaskSimpleGangDriveBy's vtable. guestfn.py: sa_controls.cpp
+    // TheCamera: two bytes that make the vehicle camera's next update (read at 0x20A4C8 / 0x20A4D8 of 0x209C90, cleared at its end) start
+    // over behind / in front of the vehicle. The first is set as the drive-by's camera takes over (seen live).
+    constexpr uint32_t kCamSetBehind = 0x1Au;
+    // The CCheat byte "full weapon aiming while driving" (kCheatsActive + 73), and CTaskSimpleGangDriveBy's vtable. guestfn.py: sa_controls.cpp
     // (docs/PS2RECOMP_PATCHES.md drive-by row).
     constexpr uint32_t kDriveByCheat = 0x0088D749u, kDriveByVtbl = 0x0065EC20u;
     constexpr uint32_t kUseGunVtbl = 0x0065EE40u; // the task of a person on foot who holds a gun up or fires it (seen live in CPedIntelligence's sixth slot)
@@ -491,6 +598,7 @@ namespace gtasa::addr::worldrender // (one namespace for the block: `using names
         constexpr uint32_t kIplFileNumber = kGp + 0x1978u, kIplArrayCount = kGp + 0x14BCu; // [sa] running number of the text IPL file; entity arrays made so far
         constexpr uint32_t kIplArrays = 0x00858410u; // [sa] u32[40], other data right behind it
         constexpr uint32_t kFnLinkListForAll = 0x003790D8u; // [sa] RpClumpForAllAtomics-style walk: head a0, first node at a0+8, node = object + 0x40, callback a1(object, a2)
+        constexpr uint32_t kFnAnimClumpInit = 0x00102260u; // RpAnimBlendClumpInit (clump a0): gives it its animation data
         constexpr uint32_t kInstances = kRwInstances; // CStreaming::ms_rwObjectInstances (CLinkList<CEntity*>)
         constexpr uint32_t kKeyGenTable = 0x00626330u; // CKeyGen's CRC table (256 u32)
     }
@@ -512,6 +620,7 @@ namespace gtasa::addr::worldrender // (one namespace for the block: `using names
         constexpr uint32_t kCoronaTex = 0x007BFA80u; // coronastar
         constexpr uint32_t kEffectStore = 0x007A6E70u;
         constexpr uint32_t kCamMatrixPtr = 0x006FE544u, kCamPos = 0x006FE534u; // TheCamera's matrix / placement
+        constexpr uint32_t kFogStart = 0x00706808u; // the time cycle's current fog start (the far clip is the word before; sa_drawdist.cpp)
     }
     namespace population // was in sa_population.cpp
     {
@@ -529,6 +638,22 @@ namespace gtasa::addr::worldrender // (one namespace for the block: `using names
         constexpr uint32_t kPedDensity = 0x006650ACu; // CPopulation::PedDensityMultiplier (float)
         constexpr uint32_t kMaxPeds = 0x006650B4u; // CPopulation::MaxNumberOfPedsInUse (int, 25)
         constexpr uint32_t kMaxPedsInt = 0x006650B8u; // ... in interiors (40)
+        // [sa] How many people there are by kind, kept by CPopulation::UpdatePedCount (0x1ADF30, jump tables 0x64BF40 / 0x64BEC0) and summed by
+        // CPopulation::Update (0x1A85A8..0x1A8628): men, women, police, others, dealers (not in the sum); gangs: kGangPeds + 4 x ped type
+        // (types 7..16, 10 ints at 0x6A1660); sums: men + women, gangs, all. Source: disassembly 2026-12-20.
+        constexpr uint32_t kPedsMen = kGp + 0x310u, kPedsWomen = kGp + 0x314u, kPedsCops = kGp + 0x318u, kPedsOther = kGp + 0x31Cu, kPedsDealers = kGp + 0x320u;
+        constexpr uint32_t kGangPeds = 0x006A1644u, kPedsCivSum = kGp + 0x328u, kPedsGangSum = kGp + 0x32Cu;
+        // CPed, ManagePed 0x1A8CF0 / UpdatePedCount: +0x4A8 bit 3 = fading out (removed at alpha 0, 0x1A8DFC), +0x4AC bit 2 = counted,
+        // +0x7D0 float its distance is multiplied by; gang types get 30 units more
+        constexpr uint32_t kPedFadeByte = 0x4A8u, kPedCountedByte = 0x4ACu, kPedDistScale = 0x7D0u;
+        constexpr uint32_t kPedTypeField = 0x5D8u;
+        // the player's data: first word = his CWanted: +0x19 police on foot allowed, +0x2C stars (read by AddToPopulation 0x1AA588..0x1AA5E0)
+        constexpr uint32_t kPedPlayerData = 0x4B8u, kWantedStars = 0x2Cu;
+        // [sa] A clump's opacity 0..255 (CVisibilityPlugins::GetClumpAlpha 0x292080): int at clump (entity +0x18) + [this] + 4. Once a frame
+        // CPed::ProcessControl adds 16, or takes 8 from a person who is fading out (0x194CC8)
+        constexpr uint32_t kClumpAlphaOffset = kGp - 0x44D8u, kEntityClump = 0x18u;
+        // [sa] RenderPedCB 0x291BF0 draws nobody further from *kVisCamPos than this (the square; 60 units x LODDistMultiplier, 0x291E28)
+        constexpr uint32_t kPedDrawDistSq = kGp + 0xA18u, kVisCamPos = kGp + 0xA04u;
         constexpr uint32_t kCarDensity = 0x00665134u; // CCarCtrl::CarDensityMultiplier (float)
         constexpr uint32_t kMaxCars = 0x00665138u; // CCarCtrl::MaxNumberOfCarsInUse (int, 12)
         // [sa] A traffic car's autopilot (CVehicle + 0x398): +0xC the time it entered its current path curve (ms, CTimer), +0x10 the
@@ -537,6 +662,18 @@ namespace gtasa::addr::worldrender // (one namespace for the block: `using names
         // Source: disassembly 2026-11-29 (both read 0x924($gp) = kTimerMs, the curve position is (now - entered) / time, unsigned).
         // Callers of 0x1B6760: 0x1C65A0, 0x1C7610, 0x1CC710. guestfn: function start, no name before this.
         constexpr uint32_t kFnCarCurveSetup = 0x001B6760u;
+        // [sa] CCarCtrl::GenerateCarCreationCoors2(position, forward?, out position, out node, out node, out share, f12 f13 direction, f14 cosine,
+        // f15 radius in view, f16 radius out of view (38)): walks from the road node nearest to the player (four kept node addresses, refreshed every
+        // 10 units / 5 s) from node to node, at most 20 of them and 180 units (0x1C0448), until a road crosses a radius. Disassembly 2026-12-20.
+        constexpr uint32_t kFnCarCreationCoors = 0x001BEB80u;
+        constexpr uint32_t kWalkStart[4] = {kGp + 0x3C0u, kGp + 0x3C8u, kGp + 0x3D0u, kGp + 0x3D8u};
+        // CPathFind's nodes per map area (28 bytes: x y z at +8 as s16 / 8); a node address is area | node << 16
+        constexpr uint32_t kPathNodes = 0x006A6984u, kPathNodeBytes = 28u;
+        // CVehicle: +0x430 bit 0 police car, +0x432 bit 2 fading out (PossiblyRemoveVehicle 0x1C5DF4 / 0x1C60D8; the opacity as a person's, 0x173EC0),
+        // +0x4AC who made it (1 traffic)
+        constexpr uint32_t kVehPoliceByte = 0x430u, kVehFadeByte = 0x432u, kVehMadeBy = 0x4ACu, kVehBytes = 0xA80u;
+        // VehicleVisibilityCB 0x291E70 draws no car further than this (the square; 150 units x GenerationDistMultiplier, 0x291E10)
+        constexpr uint32_t kVehDrawDistSq = kGp + 0xA10u;
         constexpr uint32_t kVehAutopilotEntered = 0x3A4u, kAutopilotEntered = 0xCu;
     }
     namespace popspawn // was in sa_popspawn.cpp
@@ -561,6 +698,9 @@ namespace gtasa::addr::worldrender // (one namespace for the block: `using names
         // sectors (50 units) up to 300 (lui 0x4396 at 0x270C48: far corners x 300 / far plane) with ScanSectorList_Sub 0x2725E0, the LOD
         // sectors (200 units) up to the far plane with 0x272B60.
         constexpr uint32_t kFnScanWorld = 0x00270A00u;
+        constexpr uint32_t kFnRenderFadedEntity = 0x002922B0u; // CVisibilityPlugins::RenderEntity(entity, f12 distance). guestfn: function start; this change
+        constexpr uint32_t kFnEntityDeleteRw = 0x0022EDB0u; // CEntity::DeleteRwObject(entity). guestfn: function start
+        constexpr uint32_t kFnScanBigList = 0x00272B60u; // CRenderer::ScanBigBuildingList(x, y): one LOD sector, called by the second scan
         // The world sectors are physguard::kWorldSectors (0x709970, CWorld::ms_aSectors[120][120], 8 bytes: buildings (single-link list)
         // +0, dummies (double-link list) +4; node: entity +0, next +4; index y * 120 + x, x = floor(px / 50 + 60): ScanSectorList_Sub
         // 0x272780 - 0x2727A8, lui 0x71 / addiu -0x6690). Checked live 2026-11-29 (the wrong 0x70F970 gave entities 3000 units away).
@@ -569,6 +709,7 @@ namespace gtasa::addr::worldrender // (one namespace for the block: `using names
         constexpr uint32_t kNoRequestFlag = kGp + 0x8C4u;     // u8: ... nor while this is set (0x2728B4)
         constexpr uint32_t kPriorityFlag = kGp + 0x8C0u, kPriorityCount = kGp + 0xD18u; // u8 / s32: far requests wait while both are set (0x272920)
         constexpr uint32_t kRwCamViewWindow = 0x68u, kRwCamFarPlane = 0x84u; // RwCamera fields ScanWorld reads (0x270A40, 0x270A48)
+        using drawdist::kFnAddToLodRenderList;
         using drawdist::kFnAddEntityToRenderList; // (entity, f12 distance): what ScanSectorList_Sub does with a visible entity
         using drawdist::kAlphaEntityList;
         using population::kFnIsOnScreen;
@@ -581,6 +722,9 @@ namespace gtasa::addr::worldrender // (one namespace for the block: `using names
         constexpr uint32_t kPlantEntCache = 0x0066C430u; // $gp + 0x1340: list of cached entities: entity +0, location triangle per collision triangle (array) +4, count u16 +8, next +0xC
         constexpr uint32_t kPlantSurfTab = 0x00847A60u, kPlantSurfCount = 0xB2u; // 0x48DB40: surface id -> plant properties (0 = the surface grows nothing)
         constexpr uint32_t kFnPlantRelease = 0x0048B520u; // one location triangle back to the free list (0x48AD80 unlink by +0x50 / +0x4C), its list from the surface (0x48DB40 -> u16) or 0x8406CC; ELF disassembly 2026-11-29
+        constexpr uint32_t kPlantFar2 = 0x00667F48u, kPlantClose2 = 0x00667F4Cu; // CGrassRenderer: squared distances where a plant is gone (3600) / solid (900), read by 0x48BAB0 for the VU1 program; ELF disassembly 2026-12-20
+        constexpr uint32_t kPlantBuffer = 0x00846A80u, kPlantBufferSet = 0xFC4u, kPlantBufferMax = 48u; // queued descriptors: count +0, 0x54 bytes each from +4, plant model set +0xFC4; 0x48CAD0 sends it at 48; ELF disassembly 2026-12-20
+        constexpr uint32_t kPlantQueueRetAddr = 0x00489A58u; // CPlantMgr::Render after its 0x48C790 call: $s3 = the location triangle, $s0 = which of its three plants
         constexpr uint32_t kFnPlantRender = 0x00489380u;  // CPlantMgr render: walks the 4 lists at kPlantListHeads by +0x4C (sole caller 0x246BA0); ELF disassembly 2026-11-29
     }
     namespace overrides // was in sa_overrides.cpp
@@ -746,10 +890,17 @@ namespace gtasa::addr::worldrender
         constexpr uint32_t kFnLoadedVehAdd1 = 0x002CA8D0u; // the two writers of CStreaming::ms_vehiclesLoaded (relocated to 64 slots)
         constexpr uint32_t kFnLoadedVehAdd2 = 0x002CE690u; // (the second)
         constexpr uint32_t kFnPedListSwap = 0x002CF280u; // (const int models[8]): a place's own pedestrians take the list (casino, bar and strip club doors, pedestrian cheats)
+        constexpr uint32_t kFnHandSignalControl = 0x003FE8E0u; // CTaskComplexPlayHandSignalAnim::ControlSubTask: takes its hand model when it is loaded, the destructor gives it back
         constexpr uint32_t kFnVehModelInfoCtor = 0x0028D260u; // CVehicleModelInfo constructor (also the vehicle store's entry constructor; was kFnVehInfoCtor too)
         constexpr uint32_t kFnModGarageAcceptUpgrade = 0x004F27D0u; // the mod garage accepting an upgrade (carmods)
         constexpr uint32_t kFnAddImageToList = 0x002BFB20u; // CStreaming::AddImageToList(name, notPlayerImg)
         constexpr uint32_t kFnOperatorNew = 0x00101700u; // operator new (the enlarged model stores' heap blocks)
+        // animation files. Read in their code 2026-12-20: RegisterAnimBlock(name) -> index, LoadAnimFile(stream, ...) keeps a block's first
+        // animation when its number is already set and raises the number of animations to first + number at its end
+        constexpr uint32_t kFnRegisterAnimBlock = 0x00108900u, kFnLoadAnimFile = 0x00108A90u;
+        constexpr uint32_t kAnimTable = 0x0066D040u, kAnimBytes = 24u, kAnimTableSize = 1850u; // CAnimManager::ms_aAnimations, up to the blocks
+        constexpr uint32_t kAnimBlocks = 0x00677DB0u, kAnimBlockBytes = 32u, kAnimBlockFirst = 0x14u, kAnimBlockCount = 0x18u; // ms_aAnimBlocks, 180
+        constexpr uint32_t kAnimCount = 0x0066B1A4u; // ms_numAnimations ($gp+0xB4)
         constexpr uint32_t kFnVehAudioSettings = 0x00574D10u; // (out, audio entity, short model)
         constexpr uint32_t kFnVehAudioUpdate = 0x0056FE60u;   // (audio entity, vehicle)
         constexpr uint32_t kFnDarkelCarBlownUp = 0x002D1D40u; // (vehicle, player)
@@ -828,6 +979,21 @@ namespace gtasa::addr::byfile
         constexpr uint32_t kHardware = 0x00876990u;     // AEAudioHardware (CAEAudioHardware). guestfn: .data / .bss; named in src only
         constexpr uint32_t kAttenTable = 0x0062B300u;   // DistanceAttenuation's dB table, float[1280]. guestfn: .data; named in src only
         constexpr uint32_t kFnInitialise = 0x00569F60u; // CAESound::Initialise. guestfn: function start (0x569F60 .. 0x56A090)
+    }
+    namespace missionwait // sa_missionwait.cpp. guestfn: function starts; fields from the disassembly of these functions and 0x56A5E0, live-checked 2026-12-20
+    {
+        // CAudioEngine (a0 = this, a1 = slot 0..3): what the commands 03CF / 03D0 / 03D1 / 03D2 / 040D call. Each is a jump into its
+        // CAEScriptAudioEntity function (0x58E880 ...) inside the generated code: a hook there would not be called
+        constexpr uint32_t kFnPreload = 0x00581600u, kFnStatus = 0x00581610u, kFnPlay = 0x00581620u, kFnEnded = 0x00581630u, kFnClear = 0x00581660u;
+        constexpr uint32_t kFnRadioVolumes = 0x005661B0u, kFnRadioVolumesEnd = 0x005665D0u; // CAERadioTrackManager::UpdateRadioVolumes asks kFnEnded too, every frame
+        constexpr uint32_t kEntity = 0x2ACu; // CAudioEngine: its CAEScriptAudioEntity
+        constexpr uint32_t kEntityStep = 0x24u, kEntityBank = 0xACu, kEntitySound = 0xB0u; // per slot: the line asked for, -1 none
+        constexpr uint32_t kFirstMissionSlot = 27u;                                         // the bank slot of mission slot 0
+        // CAESoundManager: the sounds, and where each one's loop starts (s16, -1 not looped)
+        constexpr uint32_t kFirstSound = 0x2204u, kSoundSize = 0x74u, kLoopStarts = 0x7E40u;
+        constexpr uint32_t kSoundSlot = 0x00u, kSoundActive = 0x58u, kSoundTime = 0x5Au, kSoundOnChannel = 0x5Cu, kSoundSpeed = 0x64u, kSoundLength = 0x70u;
+        constexpr uint32_t kScriptName = 0x08u, kScriptBase = 0x10u, kScriptIp = 0x14u, kScriptIsMission = 0xDCu; // CRunningScript (sa_scriptguard.cpp)
+        constexpr uint32_t kCameraBars = 0x3Du; // CCamera: the black bars are on (SetWideScreenOn 0x2208F0)
     }
     namespace language // was in sa_language.cpp
     {
@@ -911,6 +1077,29 @@ namespace gtasa::addr::byfile
                                              0x00201720u, 0x001B0F40u, 0x0022D5D0u, ::gtasa::addr::worldrender::newids::kFnColAlloc,
                                              0x003FC9A0u, 0x003DE1D0u, 0x004D63F0u, 0x004D6410u, 0x004D6430u, 0x004F6540u};
     }
+    // [sa] what the CLEO+ commands read (sa_cleo_ext.cpp, sa_cleo_memshim.cpp, sa_cleo_urbanize.cpp). Source: disassembly 2026-12-20 of the functions that
+    // use them, next to the PC layout as published (a person's block from PC +0x540 on is +0x40 here).
+    namespace cleoext
+    {
+        constexpr uint32_t kRain = 0x0066BD5Cu;            // CWeather::Rain (float, 0-1)
+        constexpr uint32_t kDayNight = 0x0066C560u;        // CCustomBuildingDNPipeline's day / night balance (float, 1 = night)
+        constexpr uint32_t kStatsPtr = 0x0066B3ECu;        // CPedStats::ms_apPedStats: the entries of pedstats.dat, +0 number, +0x20 fear
+        constexpr uint32_t kStatsBytes = 0x34u, kStatsCount = 43u, kStatsFear = 0x20u;
+        constexpr uint32_t kWeaponInfo = 0x006882B0u;      // aWeaponInfo; 0x1410B0 (GetWeaponInfo) picks the entry
+        constexpr uint32_t kWeaponInfoBytes = 0x70u, kWeaponClip = 0x20u;
+        constexpr uint32_t kFnPedCreatedBy = 0x00190DA0u;  // CPed::SetCharCreatedBy(ped, 1 the game / 2 a script)
+        constexpr uint32_t kFnVehCreatedBy = 0x0017EE90u;  // CVehicle::SetVehicleCreatedBy(vehicle, the same)
+        constexpr uint32_t kPedCreatedBy = 0x4BCu, kVehCreatedBy = 0x4ACu, kEntityType = 0x36u; // bytes; the type in the low 3 bits
+        constexpr uint32_t kPedState = 0x568u, kPedMove = 0x56Cu, kPedMaxHealth = 0x584u, kPedFire = 0x770u;
+        constexpr uint32_t kPedDamageWeapon = 0x7A0u, kPedDamageBy = 0x7A4u, kPedDamageTime = 0x7A8u;
+        constexpr uint32_t kPedWeapons = 0x5E0u, kPedWeaponSlot = 0x758u; // 13 of 0x1C bytes; which one is in hand
+        constexpr uint32_t kPedIntelligence = 0x4B4u, kTaskSlots = 4u, kTaskPrimary = 5u, kTaskSecondary = 6u; // CTaskManager at +4: 5 + 6 tasks
+        constexpr uint32_t kTaskGetSub = 0x10u, kTaskGetType = 0x18u; // in a task's table of functions
+        constexpr uint32_t kModelPedType = 0x24u, kModelStat = 0x28u; // CPedModelInfo
+        constexpr uint32_t kObjectKind = 0x138u;           // CObject: 2 a script's, 6 a script's that the mission cleanup leaves
+        constexpr uint32_t kVehEngineByte = 0x430u, kVehEngineBit = 0x10u;
+        constexpr uint32_t kZoneInfo = 0x007BA7F0u, kZoneInfoBytes = 17u, kZoneInfoIndex = 0x1Cu; // CTheZones: 10 gangs' strengths first; the index (u16) is in the zone (GetZoneInfo)
+    }
     // was in sa_cleo_arity.cpp. Its MIPS interpreter runs the game code as loaded from the ELF, so these are the ORIGINAL
     // addresses that code holds (lui / addiu pairs), never a relocated table (see kModelInfo there). guestfn: every one
     // is a function start (kParams: .data); the names of the research doc are given where it has them.
@@ -928,6 +1117,9 @@ namespace gtasa::addr::byfile
         constexpr uint32_t kVarPtr = 0x001F8300u;  // GetPointerToScriptVariable. VERIFIED SA_SCRIPT_ENGINE_ADDRESSES.md:18
         constexpr uint32_t kText = 0x001F7200u;    // ReadTextLabel / string parameter. VERIFIED SA_SCRIPT_ENGINE_ADDRESSES.md:17
         constexpr uint32_t kCond = 0x003077F0u;    // UpdateCompareFlag. VERIFIED SA_SCRIPT_ENGINE_ADDRESSES.md:19
+        // reads one global variable operand (types 2 and 7 only) and answers its byte offset in the globals. guestfn: function
+        // start; disassembly 2026-12-19
+        constexpr uint32_t kGlobalVar = 0x001F8250u;
         // the pools' GetAt for peds / vehicles / objects. VERIFIED SA_SCRIPT_ENGINE_ADDRESSES.md:31
         constexpr uint32_t kPed = 0x001FFBB0u, kVeh = 0x001FFB70u, kObj = 0x001FFB30u;
         constexpr uint32_t kParams = 0x006FDFB0u; // ScriptParams. VERIFIED SA_SCRIPT_ENGINE_ADDRESSES.md:14
@@ -1053,6 +1245,8 @@ namespace gtasa::addr::net
     constexpr uint32_t kClumpAnimsOfs = 0xC8u; // $gp + this: where a clump keeps its list of animations (disassembly 0x1024D0)
     // CWeapon::DoBulletImpact (its four calls in FireInstantHit 0x1346E0): a0 weapon, a1 shooter, a2 victim or 0, a3 start, t0 end, t1 point of the hit
     constexpr uint32_t kFnBulletImpact = 0x00136AF0u;
+    // CWeapon::TargetWeaponRangeMultiplier(target, shooter) (0x13F140): x3 on the range when the target ped's vehicle pointer (+0x5CC) is set, in a car or not
+    constexpr uint32_t kFnTargetRangeMult = 0x0013F140u;
     // CWeapon::Fire (its call in 0x411BC0): a0 weapon, a1 shooter, a2 and a3 the muzzle, t0 whom, t1 the point it goes to, t2 where a bullet out of
     // a car starts (outside it). CPed::GetBonePosition(ped, out, bone, false) (its call in 0x4124A0). CPed's muzzle flash (its
     // call in 0x411BC0): ped, ms, false.
@@ -1136,6 +1330,25 @@ namespace gtasa::addr::eenative
     // whose time ran out (left to the game's code). guestfn: found by reading the converted code of each
     constexpr uint32_t kFnQuatMatrix = 0x0010E8D0u, kFnAnimNode = 0x00105BA0u, kFnAnimBlend = 0x00103080u, kFnAnimSlerp = 0x00107650u,
                        kFnAnimAdvance = 0x00105E30u;
+    // An effect's particles (sa_ee_particles.cpp). guestfn: function starts; all found by reading the converted code of each.
+    // (emitter, f12 = step) -> how many there were; (emitter, camera, a2, a3 = only those with heat haze, f12 = brightness): both called through
+    // the emitter's table alone
+    constexpr uint32_t kFnPrtUpdate = 0x003CA6C0u, kFnPrtRender = 0x003CA7C0u;
+    constexpr uint32_t kFnPrtUnlink = 0x003D3EC0u, kFnPrtReturn = 0x003D4B80u, kPrtManager = 0x0083E560u; // (list, particle), (manager, particle)
+    constexpr uint32_t kFnWaterLevel = 0x00180D80u; // (height out, 1, 0, f12 .. f14 = place) -> is there water
+    // what a property does to a particle (the entry +0x10 of its table); every other one is called as the game does
+    constexpr uint32_t kFnFxNoise = 0x003CFD00u, kFnFxForce = 0x003CFFB0u, kFnFxFriction = 0x003D00E0u, kFnFxWind = 0x003D0AA0u, kFnFxJitter = 0x003D0C00u,
+                       kFnFxRotSpeed = 0x003D0E20u, kFnFxColour = 0x003D1020u, kFnFxSize = 0x003D1160u, kFnFxSpriteRect = 0x003D1290u, kFnFxTrail = 0x003D1410u,
+                       kFnFxFlat = 0x003D1530u, kFnFxDir = 0x003D1660u, kFnFxAnimTexture = 0x003D1790u, kFnFxColourRange = 0x003D1890u,
+                       kFnFxSelfLit = 0x003D1B40u, kFnFxColourBright = 0x003D1BE0u, kFnFxSmoke = 0x003D1E30u;
+    constexpr uint32_t kFxWindDir = 0x0083E58Cu, kFxWindForce = 0x0083E590u; // pointers: x y z, a number
+    constexpr uint32_t kFnVecNormalize = 0x00338E18u, kFnVecTransform = 0x00339020u; // (out, in), (out, in, count, matrix)
+    constexpr uint32_t kFnFxMatrix = 0x003D6700u; // (system, matrix out)
+    constexpr uint32_t kRwSetState = 0x00824FD0u, kFxBlendModes = 0x00624AA0u; // a pointer to (state, value); words
+    constexpr uint32_t kFxLastCamera = 0x006FEF20u, kFxStepGp = 0x940u;          // the camera's movement of the last frame; $gp + : the step x 50
+    constexpr uint32_t kFxSines = 0x00824440u;                                  // 256 of a whole turn
+    // The sprites waiting to be drawn: their number, the sprites from +0x10, their kind (u8) at +0x6810; room for 0x100
+    constexpr uint32_t kSprites = 0x00836170u, kSpriteKind = 0x6810u, kFnSpritesFlush = 0x003C4DD0u, kFnSpritesBegin = 0x003C4DB0u, kSpriteFog = 0x00706808u;
     // RwFrame: its parent, its objects (a ring of links; -8 = the object, the function at +0x10 of that is called after the frame moved)
     constexpr uint32_t kFrameParent = 0x4u, kFrameFlags = 0x3u, kFrameObjects = 0x90u, kObjectSync = 0x10u;
     // Functions with a `jal` into themselves (recursion, a local subroutine): start and end (functions.csv), found by searching the recompiled

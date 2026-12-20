@@ -1039,7 +1039,6 @@
    "tools/launcher_sdl3_check.py",
    "tools/mods_parity_check.py",
    "tools/pack_status_check.py",
-   "tools/tests/scm_convert_test.py",
    "tools/trailer/assemble.py"
   ],
   "buildPage": [

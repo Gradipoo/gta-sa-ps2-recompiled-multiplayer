@@ -37,6 +37,7 @@ Results: **WORKS** = installs and shows / sounds / runs as intended. **PARTIAL**
 | Franklin House Vinewood | interior / house + CLEO | not run (predicted NOT SUPPORTED) | new object ids 12498+ and ~40 new models (`Parts/Frank_*.dff`) without an id map; 2 CLEO scripts; the archive also carries ASI loader, limit adjuster, CLEO installer (all skipped) | new objects + remap |
 | LS Property Pack | map + CLEO | not run (predicted NOT SUPPORTED) | 83 files; 259 of 5766 IPL instances use ids the PS2 game does not have (guard drops text ones, binary stream IPLs are not guarded); PC ids again; `.fxt` text | id remap + binary IPL guard |
 | The lost island | map (IPL + gta.dat) | NOT SUPPORTED (not run) | 6 IPLs with 292 of 1519 instances on ids above 15079; its `gta.dat` names IPL files in `DATA\` that are not shipped as loose disc files; `images.rar` inside is only screenshots | read new IPL / IDE files named by `gta.dat` lines; id remap |
+| Urbanize 12-25 (added 2026-12-20, not one of the 24) | map objects + CLEO (180 scripts) | PARTIAL | props, people and most scenes appear, alone and with Project Props; carried things are not drawn, street chats and a few scenes do not start (docs/MOD_INDEX.md, docs/CLEO.md "Urbanize") | a command to draw a model on a person's bone (`0E2E` and others) |
 | Misterix 3 | - | not in this survey | tried separately | - |
 
 Count (23 rows): WORKS 7 (two of them loaded but not heard / seen), PARTIAL 4, NOT SUPPORTED 8, CRASH 1, not run 3 (predicted not supported).

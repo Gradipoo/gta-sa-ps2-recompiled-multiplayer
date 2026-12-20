@@ -132,23 +132,10 @@ namespace gtasa::toolkeys
 
     std::vector<Reserved> reservedKeys()
     {
-        std::vector<Reserved> r;
-        if (const int mk = settings::value("controls.menu_key"); mk > 0)
-            r.push_back({mk, "Settings menu", "controls.menu_key", false});
-        if (const int tk = settings::value("controls.trainer_key"); tk > 0)
-            r.push_back({tk, "Trainer menu", "controls.trainer_key", false});
-        r.push_back({platform::KEY_INSERT, "Trainer menu", "", false});
-        if (const int k = settings::value("controls.map_key"); k > 0)
-            r.push_back({k, "Map", "controls.map_key", false});
-        for (const auto &[what, setting] : {std::pair{"Quick save", "controls.quicksave_key"}, std::pair{"Quick load", "controls.quickload_key"}})
-            if (const int k = settings::value(setting); k > 0 && quicksave::inUse())
-                r.push_back({k, what, setting, false});
-        r.push_back({platform::KEY_ESCAPE, "Pause menu", "", true});
-        if (toolMode() == Mode::Plain) // a plain tool key is the port's; a chord is not a key a mod script can bind
-            for (int i = 0; i < kToolCount; ++i)
-                if (const int k = toolKey(static_cast<Tool>(i)); k > 0)
-                    r.push_back({k, toolInfo(static_cast<Tool>(i)).label, toolInfo(static_cast<Tool>(i)).setting, false});
-        return r;
+        int keys[kToolCount];
+        for (int i = 0; i < kToolCount; ++i)
+            keys[i] = toolKey(static_cast<Tool>(i));
+        return reservedKeysFrom([](const char *setting, int) { return settings::value(setting); }, toolMode(), keys, quicksave::inUse()); // [sa] one list for the game and the launcher
     }
 
     void registerSettings()

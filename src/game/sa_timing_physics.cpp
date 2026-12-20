@@ -83,6 +83,7 @@
 // - Bunny hop (0x3DD010, ApplyMoveForce at 0x3DD134): like the jump above, 0.79 m at 30 fps and 0.84 / 0.87 / 0.88 at 16 / 8 / 5 ms frames.
 //   Corrected the same way: 0.80. SA_TIMING_PHYS_HOP=0: off.
 // SA_TIMING_PHYS=0: all off.
+#include "game/sa_ramview.h"
 #include "game/sa_timing.h"
 #include "game/sa_addr.h" // game addresses (SLUS_209.46)
 #include "game/sa_guest.h" // guest RAM readers (inRam, rd32Masked, load, store)
@@ -116,7 +117,7 @@ namespace gtasa::timing
         // max(step, 0.5) sites: at steps below 0.5 these used 0.5 (SA_TIMING_PHYS_CLAMP=0: as they are)
         constexpr float kFloor = 0.5f;
 
-        uint8_t *g_ram = nullptr;
+        gtasa::RamPtr g_ram; // game/sa_ramview.h
         PS2Runtime::RecompiledFunction g_origDrive = nullptr, g_origMoveForce = nullptr, g_origPowf = nullptr, g_origTurnForce = nullptr;
         PS2Runtime::RecompiledFunction g_origGunMoveCmd = nullptr, g_origGunMoveAnim = nullptr;
         PS2Runtime::RecompiledFunction g_origCarWheel = nullptr, g_origBikeWheel = nullptr, g_origAirResistance = nullptr, g_origStoreParams = nullptr, g_origFlying = nullptr, g_origBikeControl = nullptr, g_origTimers = nullptr;

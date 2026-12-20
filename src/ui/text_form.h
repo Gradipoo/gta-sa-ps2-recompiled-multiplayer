@@ -26,6 +26,7 @@ namespace ui::textform
         std::function<void()> onClose;                                      // called once when the form goes away (saved or not)
     };
     void openForm(Form form);
+    void requestForm(Form form); // from another thread (the game's): opened at the next draw()
     bool formOpen();
     void closeForm();   // without saving
     bool blocksKeys();  // open, or its keys still held: the game takes no input

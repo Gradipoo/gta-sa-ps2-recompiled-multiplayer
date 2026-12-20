@@ -18,6 +18,7 @@ cd "$top" || exit 1
 # a hook runs with GIT_DIR / GIT_INDEX_FILE set; the tools (and the unit tests' scratch trees) run git themselves
 unset $(git rev-parse --local-env-vars) 2>/dev/null
 PY=${PYTHON:-python3}
+"$PY" -c "" 2>/dev/null || [ -n "$PYTHON" ] || PY=python # Windows: python3 is only a link to the store there
 if [ ! -f tools/run_gates.py ]; then
     echo "pre-merge-gates: tools/run_gates.py is missing in $top: this tree is older than the gate runner; nothing was checked"
     exit 0

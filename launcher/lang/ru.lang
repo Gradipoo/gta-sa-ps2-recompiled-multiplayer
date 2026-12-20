@@ -67,7 +67,12 @@ Add the game pack first	Сначала добавьте пакет игры
 Add the language	Добавить язык
 Add your Apple ID in Xcode > Settings > Accounts, then check again.	Добавьте свой Apple ID в Xcode > Settings > Accounts и проверьте снова.
 Add your Apple ID in Xcode. With a free one, the app stops after 7 days.	Добавьте свой Apple ID в Xcode. С бесплатным приложение перестаёт работать через 7 дней.
-Add your own .gxt translation to a spare slot. Pick the slot that has your accents.	Добавьте свой перевод .gxt в свободный слот. Выберите слот с нужными вам буквами.
+Got San Andreas on PC? Look in its text folder for french.gxt, german.gxt, italian.gxt or spanish.gxt.	Есть San Andreas на ПК? Поищите french.gxt, german.gxt, italian.gxt или spanish.gxt в её папке text.
+On Steam, right-click the game, then Manage > Browse local files.	В Steam: правый клик по игре, затем Управление > Просмотреть локальные файлы.
+It has to be the old San Andreas. The Definitive Edition doesn't have these files.	Нужна старая San Andreas. В Definitive Edition этих файлов нет.
+European PS2 discs have them too, in the TEXT folder.	На европейских дисках для PS2 они тоже есть, в папке TEXT.
+Fan translations work as well. Pick the language that has the same accents as yours.	Фанатские переводы тоже подойдут. Выберите язык с теми же буквами, что и в вашем.
+This file is from the PC game. That's fine, you'll still see the right buttons.	Этот файл из игры для ПК. Ничего страшного, кнопки всё равно будут правильные.
 Address {0}, but no code. That works only if your friend plays without one.	Адрес {0}, но без кода. Это сработает, только если друг играет без кода.
 Adds a frame between two game frames. Needs macOS 26; best at 45 FPS or more.	Добавляет кадр между двумя кадрами игры. Нужна macOS 26; лучше при 45 FPS и выше.
 After the install	После установки
@@ -440,7 +445,6 @@ Drop your .iso here	Перетащите сюда свой .iso
 ELF ONLY	ТОЛЬКО ELF
 Each press shows the next page: performance, target, info, boxes	Каждое нажатие показывает следующую страницу: производительность, цель, сведения, рамки
 Each setting is in the game: F2 > Graphics.	Все настройки по отдельности есть в игре: F2 > Graphics.
-Earlier	Раньше
 Edit name, category and note	Изменить название, категорию и заметку
 Edit {0}	Изменить {0}
 Empty: the mod's own name	Пусто: собственное название мода
@@ -515,13 +519,11 @@ Game pack built. Open the app.	Пакет игры собран. Откройт�
 Game pack imported	Пакет игры импортирован
 Game status and a problem report	Состояние игры и отчёт о проблеме
 Get DLSS files...	Получить файлы DLSS...
-Get Git	Получить Git
 Get the newest release by hand if GitHub is blocked.	Если GitHub заблокирован, загрузите новейший релиз вручную.
 Get the update	Получить обновление
 Getting the DLSS files	Получение файлов DLSS
 Getting the DLSS files...	Получение файлов DLSS...
 Getting the compiler ready.	Подготовка компилятора.
-Git missing	Git не найден
 Go back to the previous version	Вернуться к прежней версии
 Google's installer for the Android SDK, version 21.0: newer ones no longer accept the licences. On a Mac or Linux, put mac or linux in place of win in the address.	Установщик Google для Android SDK, версия 21.0: новые версии больше не принимают лицензии. На Mac или Linux замените win в адресе на mac или linux.
 Google's licences	Лицензии Google
@@ -658,18 +660,14 @@ Last check	Последняя проверка
 Last problem	Последняя проблема
 Last report	Последний отчёт
 Last updated {0}.	Обновлено: {0}.
-Later	Позже
 Latest main	Свежий main
 Latest main needs the main branch checked out.	Для свежего main нужна ветка main.
 Less input delay on an NVIDIA RTX card. Frame generation turns it on by itself.	Меньше задержка ввода на видеокарте NVIDIA RTX. Генерация кадров включает это сама.
 Libraries	Библиотеки
 Light	Светлая
 Listing backups	Просмотр копий
-Load order	Порядок загрузки
 Loaded {0}. Your old settings are backed up.	Загружено: {0}. Ваши прежние настройки сохранены в копии.
 Loading...	Загрузка...
-Loads later: it wins over the mods before it	Загружается позже: побеждает моды перед собой
-Loads sooner: the mods after it win over it	Загружается раньше: моды после него побеждают его
 Location	Расположение
 Locked	Осталось
 Log copied, without your name or device ids.	Журнал скопирован, без вашего имени и ID устройств.
@@ -724,6 +722,7 @@ Missing: {0}	Не хватает: {0}
 Mobile	Телефон
 Mod names and profiles (*.json)	Названия модов и профили (*.json)
 Mod pack (*.zip, *.7z, *.rar)	Пакет модов (*.zip, *.7z, *.rar)
+Mod storage	Хранилище модов
 Mod {0} of {1}	Мод {0} из {1}
 Models	Модели
 Mods	Моды
@@ -833,7 +832,6 @@ Not chosen yet.	Не выбрано.
 Not enough free space	Не хватает свободного места
 Not enough space: free {0} GB, then press Continue.	Не хватает места: освободите {0} ГБ и нажмите «Продолжить».
 Not in it:	Чего в нём нет:
-Not installed	Не установлен
 Not installed from here yet	Отсюда ещё не установлено
 Not installed: {0}	Не установлено: {0}
 Not known yet	Пока неизвестно
@@ -853,7 +851,6 @@ Nothing here is required on this system	В этой системе здесь н
 Nothing in it is a mod this game can use.	В нём нет модов, которые эта игра может использовать.
 Nothing leaves this device unless you send it	Ничего не покидает это устройство, пока вы сами не отправите
 Nothing locked: everything is unlocked.	Здесь пусто: получены все достижения.
-Nothing of it shows, so it is switched off.	Из него ничего не видно, поэтому он выключен.
 Nothing of this kind yet.	Такого пока нет.
 Nothing the game loads	Ничего, что загружает игра
 Nothing to build	Нечего собирать
@@ -983,8 +980,6 @@ Preparing the game and the phone pack	Подготовка игры и паке�
 Preparing the pack...	Подготовка пакета...
 Press again to stop	Нажмите ещё раз, чтобы остановить
 Press again: go back (the launcher restarts)	Нажмите ещё раз: назад (лаунчер перезапустится)
-Priority {0}	Приоритет {0}
-Priority {0}  ·  position {1} of {2}	Приоритет {0}  ·  позиция {1} из {2}
 Privacy	Приватность
 Processor	Процессор
 Processor too old	Процессор слишком старый
@@ -1001,7 +996,7 @@ Put the file in this folder without unpacking it.	Положите файл в �
 Put the mods in place	Размещение модов
 Put your .iso on the device (AirDrop, iCloud Drive or Files). The app asks for it.	Положите свой .iso на устройство (AirDrop, iCloud Drive или «Файлы»). Приложение его запросит.
 Python 3 wasn't found. Install Apple's Command Line Tools (xcode-select --install).	Python 3 не найден. Установите Command Line Tools от Apple (xcode-select --install).
-Python 3 wasn't found. Install Python from python.org and tick "Add python.exe to PATH".	Python 3 не найден. Установите Python с python.org и отметьте «Add python.exe to PATH».
+Python is missing. Unpack the whole download again, or run start-windows.bat: it can install Python for you.	Python отсутствует. Распакуйте весь архив заново или запустите start-windows.bat: он может установить Python за вас.
 Python 3 wasn't found. Install your distribution's python3 package (Python 3.8 or newer).	Python 3 не найден. Установите пакет python3 вашего дистрибутива (Python 3.8 или новее).
 Python stopped with an error. Open the log.	Python остановился с ошибкой. Откройте журнал.
 Quick	Быстро
@@ -1056,7 +1051,6 @@ Report page	Страница отчёта
 Report this problem	Сообщить об этой проблеме
 Report zip made: {0}	Zip с отчётом создан: {0}
 Reset	Сбросить
-Reset all keys of this mod	Сбросить все клавиши этого мода
 Restart it normally, then try again.	Перезапустите его как обычно и повторите.
 Restart the phone normally, then look again.	Перезапустите телефон как обычно и нажмите «Искать снова».
 Restarting to rebuild the launcher	Перезапуск для пересборки лаунчера
@@ -1231,7 +1225,7 @@ The Android tools are missing. Set them up first.	Инструментов Andro
 The C++ Clang tools are missing	Нет инструментов C++ Clang
 The C++ compiler for the Windows game.	Компилятор C++ для игры на Windows.
 The Command Line Tools didn't install	Command Line Tools не установились
-The USA disc is English only. For other languages, add your own text file.	Диск USA только на английском. Для других языков добавьте свой текстовый файл.
+The USA disc only has English. You can add another language below.	На диске USA только английский. Другой язык можно добавить ниже.
 The address is copied.	Адрес скопирован.
 The app	Приложение
 The app and the pack are from the same version.	Приложение и пакет из одной версии.
@@ -1321,6 +1315,7 @@ The launcher can't open that page.	Лаунчер не открывает эту
 The launcher couldn't restart itself	Лаунчер не смог перезапуститься сам
 The licences couldn't be accepted	Лицензии не удалось принять
 The link is under DOWNLOAD, far down the page.	Ссылка находится в разделе DOWNLOAD, ближе к концу страницы.
+Version 1.4, September 2026. The older version from MixMods installs too.	Версия 1.4, сентябрь 2026. Более старая версия с MixMods тоже устанавливается.
 The list comes from RetroAchievements when you open this page.	Список загружается с RetroAchievements, когда вы открываете эту страницу.
 The list of packs is missing.	Нет списка пакетов.
 The log of the running task	Журнал выполняемой задачи
@@ -1363,11 +1358,9 @@ The readme is long. Only the start is shown.	Readme длинный. Показа
 The recording is a separate file.	Запись — отдельный файл.
 The report is gone. Make it again.	Отчёта больше нет. Создайте его снова.
 The report is ready.	Отчёт готов.
-The same as pressing A on the mod in the game's mod manager. Applies at the next start.	То же, что нажать A на моде в менеджере модов игры. Применится при следующем запуске.
 The signing key step failed	Шаг с ключом подписи не удался
 The source changed since the last build	Исходники изменились с последней сборки
 The source couldn't be replaced	Не удалось заменить исходники
-The switch turns the whole pack off. On again, the mods that were on come back.	Переключатель выключает весь пакет. При включении вернутся те моды, что были включены.
 The task	Задача
 The window as you see it, in Media	Окно таким, каким вы его видите, в «Медиа»
 There is already a profile with that name.	Профиль с таким именем уже есть.
@@ -1819,6 +1812,7 @@ Join code	Код входа
 Ask your friend for the join code. It is in the invite too.	Попросите у друга код входа. Он есть и в приглашении.
 Looking for games in your network...	Ищем игры в вашей сети...
 None yet. The host's game has to be running, in the same Wi-Fi. Guest Wi-Fi and firewalls can hide it.	Пока ничего. Игра хоста должна быть запущена, в той же сети Wi-Fi. Гостевой Wi-Fi и брандмауэры могут её скрыть.
+Windows asks whether friends may reach the game. Say yes.	Windows спрашивает, можно ли друзьям подключаться к игре. Ответь «Да».
 Windows, Mac and iPhone ask the host once whether to allow the game. It needs a yes.	Windows, Mac и iPhone один раз спрашивают хоста, разрешить ли игру. Ответ должен быть «да».
 Build now	Собрать сейчас
 Build the game once more?	Собрать игру ещё раз?
@@ -1832,6 +1826,7 @@ The game pack has to be made once more: {0}.	Пакет игры нужно со
 Until then you can play with the old one.	До этого можно играть со старым.
 this version fixes a fault in the game's code	эта версия исправляет ошибку в коде игры
 this version fixes a freeze at the casino doors	эта версия исправляет зависание у дверей казино
+this version fixes a freeze when memory runs low	эта версия исправляет зависание при нехватке памяти
 Delete this save?	Удалить это сохранение?
 This can't be undone.	Это нельзя отменить.
 QUICK SAVES AND AUTOSAVES	БЫСТРЫЕ И АВТОМАТИЧЕСКИЕ СОХРАНЕНИЯ
@@ -1944,9 +1939,85 @@ More	Ещё
 No mods yet. Press Add mod and choose a .zip.	Модов пока нет. Нажмите «Добавить мод» и выберите .zip.
 No mods yet. Drop a .zip / .7z / .rar here or press Add mod.	Модов пока нет. Перетащите сюда .zip / .7z / .rar или нажмите «Добавить мод».
 Keys	Клавиши
-Mod's own key: {0}	Клавиша мода: {0}
 Thousands of extra props on the map: trees, signs, rubbish, street furniture and small scenes.	Тысячи дополнительных объектов на карте: деревья, знаки, мусор, уличная мебель и небольшие сценки.
+More life in the streets: people who sit, talk, work and queue at hundreds of places, and 16,000 extra props.	Больше жизни на улицах: люди сидят, болтают, работают и стоят в очередях в сотнях мест, плюс 16 000 дополнительных объектов.
+Junior_Djjr also thanks Ezekiel, Mixamo, GTA IV, Keri and Crazed.	Junior_Djjr также благодарит Ezekiel, Mixamo, GTA IV, Keri и Crazed.
+Things people hold, such as phones, cigarettes and umbrellas, do not show.	То, что люди держат в руках (телефоны, сигареты, зонты), не видно.
+A few scenes do not appear: gas stations and broken-down cars.	Некоторых сцен нет: заправок и сломанных машин.
+For fewer or more people, copy Urbanize.ini from a folder in (settings) into CLEO/Urbanize of the installed mod.	Чтобы людей было меньше или больше, скопируйте Urbanize.ini из папки в (settings) в CLEO/Urbanize установленного мода.
+Not tried with the rest of this pack yet, so it is switched off.	Ещё не проверялось вместе с остальными частями этой сборки, поэтому выключено.
 The file is under Releases, on the right of the page or below the files.	Файл находится в разделе Releases: справа на странице или под списком файлов.
 Only for use with another mod, so it is switched off at first.	Нужно только вместе с другим модом, поэтому сначала выключено.
-Seen in three places so far. Long play is not tried.	Пока проверено в трёх местах. Долгая игра не проверялась.
 Made with the mod's community; the mappers are named in the files of the mod.	Сделано вместе с сообществом мода; авторы карт названы в файлах мода.
+Aim	Прицеливание
+Also: {0}	Также: {0}
+Back / brake	Назад / тормоз
+Back to {0}	Вернуть {0}
+Camera mode	Режим камеры
+Choose a key	Выбрать клавишу
+Choose buttons	Выберите кнопки
+Controller buttons	Кнопки геймпада
+Crouch	Присесть
+Cycle weapon left / look left	Предыдущее оружие / взгляд влево
+Cycle weapon right / look right	Следующее оружие / взгляд вправо
+Enter / exit vehicle	Сесть / выйти из машины
+Fire / attack	Огонь / удар
+Fire when targeting (L1)	Огонь при прицеливании (L1)
+Forward / accelerate	Вперёд / газ
+Handbrake	Ручной тормоз
+Horn	Гудок
+Jump	Прыжок
+Key {0}	Клавиша {0}
+Left / steer left	Влево / руль влево
+Look behind	Взгляд назад
+Map	Карта
+Move	Переместить
+Next weapon (vehicle)	Следующее оружие (машина)
+Performance log (CSV)	Журнал производительности (CSV)
+Press a key	Нажмите клавишу
+Previous weapon (vehicle)	Предыдущее оружие (машина)
+Quick load	Быстрая загрузка
+Reset all	Сбросить всё
+Right / steer right	Вправо / руль вправо
+Settings menu	Меню настроек
+Sprint	Бег
+The other mod	Другой мод
+This mod	Этот мод
+Trainer menu	Меню трейнера
+Untested	Не проверено
+Untested add-ons	Непроверенные дополнения
+Use these buttons	Взять эти кнопки
+Vehicle mission	Миссия на машине
+Which one wins?	Чей файл главнее?
+{0} is taken: {1}	{0} занята: {1}
+{0} now also wins over {1}	{0} теперь главнее и {1}
+A mission editor inside the game: make your own missions, save them and play missions made by others. It takes the place of the story script.	Редактор миссий прямо в игре: создавай свои миссии, сохраняй их и играй в чужие. Он заменяет сюжетный скрипт.
+Made by PatrickW and Dutchy3010.	Авторы: PatrickW и Dutchy3010.
+The story is replaced while the mod is on. Your story saves are kept apart.	Пока мод включён, сюжет заменён. Сохранения сюжета хранятся отдельно.
+Saved missions (DYOM files) install as a mod of their own.	Сохранённые миссии (файлы DYOM) устанавливаются отдельным модом.
+Objects that only the PC game has are left out of a mission.	Объекты, которые есть только в игре для ПК, в миссии не появляются.
+A set of eight missions for DYOM, with their own voices and characters. Install DYOM too.	Набор из восьми миссий для DYOM со своими голосами и персонажами. Установи и DYOM.
+Made by Dmitry Lisov.	Автор: Дмитрий Лисов.
+Some objects of the PC game are missing from the missions.	В миссиях нет некоторых объектов игры для ПК.
+The missions are in Russian, shown in Latin letters.	Миссии на русском, но показаны латинскими буквами.
+Missions 4, 5 and 7 are not tried. Sound is not listened to.	Миссии 4, 5 и 7 не проверялись. Звук не прослушивался.
+Thousands of repairs to the map and its models: gaps, wrong textures, floating objects.	Тысячи исправлений карты и её моделей: дыры, неверные текстуры, висящие в воздухе объекты.
+Built by MixMods and its community. The authors are named on the mod's page.	Сделано MixMods и сообществом. Авторы указаны на странице мода.
+The mod's optional extras, switched off at first.	Дополнения мода по желанию, сначала выключены.
+Some cutscene movements stay as in the original game.	Некоторые движения в роликах остаются как в оригинальной игре.
+ProperFixes.asi	ProperFixes.asi
+Christmas in Los Santos: trees and lights, parties on Grove Street and at OG Loc's, Santa's island and a gift truck mission.	Рождество в Лос-Сантосе: ёлки и огни, вечеринки на Гроув-стрит и у OG Loc, остров Санты и миссия с грузовиком подарков.
+A collection by frank06n. The authors of each part are named in the mod's read me.	Сборник от frank06n. Авторы каждой части указаны в файле readme мода.
+No snow: that is a separate mod.	Снега нет: это отдельный мод.
+The Santa hat may not show.	Шапка Санты может не отображаться.
+Lights with moving pictures stand still.	Огни с движущимися картинками неподвижны.
+The gift truck mission has not been played here.	Миссия с грузовиком подарков здесь не пройдена.
+Winter for the whole map: snow on roads, roofs and trees, and people in warm clothes.	Зима на всей карте: снег на дорогах, крышах и деревьях, люди в тёплой одежде.
+Put together by MixMods. The authors of each part are named in the mod's files.	Собрано MixMods. Авторы каждой части указаны в файлах мода.
+Does not run here, so it is switched off at first.	Здесь не работает, поэтому сначала выключено.
+Snow falls only while the part "SA Snow Conversion - Effects" is switched on.	Снег идёт, только пока включена часть "SA Snow Conversion - Effects".
+No breath steam and no icy water (Cold Steam, Cold Water).	Нет пара от дыхания и нет льда на воде (Cold Steam, Cold Water).
+On a computer the launcher asks for the password. A phone cannot open a copy with one.	На компьютере лаунчер спросит пароль. Телефон не может открыть копию с паролем.
+{0} has a password. Type it to install it.	У {0} есть пароль. Введите его, чтобы установить.
+The password does not fit {0}. Try again.	Пароль не подходит к {0}. Попробуйте ещё раз.
+The archive's comment names one; it is filled in. Check it.	Комментарий архива называет пароль; он уже вписан. Проверьте его.

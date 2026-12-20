@@ -119,7 +119,7 @@ class Tour:
         self.note("pause menu")
 
     def missions(self):
-        from mission_start_check import start_mission
+        from mission_start_check import end_mission, start_mission
         for number in MISSIONS[:1] if self.short else MISSIONS:
             ok = start_mission(self.g, number)
             for _ in range(10):
@@ -127,6 +127,9 @@ class Tour:
                 self.ask("press Shift 150")
             self.hold(8, "W")
             self.note("mission %d%s" % (number, "" if ok else " (did not start)"))
+            if not self.short:
+                end_mission(self.g)  # two at once overwrite each other
+                self.ask("trainer god on")
 
     def run(self):
         self.ask("trainer god on")

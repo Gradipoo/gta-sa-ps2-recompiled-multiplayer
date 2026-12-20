@@ -26,6 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import bugreport as br  # noqa: E402
+import headless  # noqa: E402
 
 failures = []
 
@@ -67,9 +68,10 @@ def build(tmp):
     if not cxx:
         print("no C++ compiler")
         sys.exit(2)
-    cmd = [cxx, "-std=c++20", "-O1", "-Wall", "-Wextra", "-I", os.path.join(ROOT, "src"),
+    zflags, zlibs = headless.zlib_args("debug_bundle_check")
+    cmd = [cxx, "-std=c++20", "-O1", "-Wall", "-Wextra", "-I", os.path.join(ROOT, "src"), *zflags,
            os.path.join(ROOT, "tools", "tests", "bundle_test.cpp"), os.path.join(ROOT, "src", "debug", "scrub.cpp"),
-           os.path.join(ROOT, "src", "debug", "bundle.cpp"), "-lz", "-o", exe]
+           os.path.join(ROOT, "src", "debug", "bundle.cpp"), *zlibs, "-o", exe]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode:
         print(r.stdout + r.stderr)

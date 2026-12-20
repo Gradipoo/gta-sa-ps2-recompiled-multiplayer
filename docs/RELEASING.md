@@ -97,7 +97,7 @@ Run all of these on the machine that makes the release and fix anything red befo
 
 | Command | What it proves |
 |---|---|
-| `python3 tools/check_docs.py` | every relative Markdown link and every `path/file.ext` mention in the docs points at something that exists |
+| `python3 tools/check_docs.py` | every relative Markdown link, picture and `path/file.ext` mention in the docs points at something that exists, and `docs/README.md` links every page |
 | `python3 tools/check_platform_rules.py` | the platform rules (`docs/PLATFORM_RULES.md`): gameplay stays in `src/`, platform folders stay thin shims |
 | `python3 tools/generated_command_check.py` (after a Mac build) | the converted code's compile command has nothing new in it since the last release: else every player's update compiles the whole game again |
 | `python3 tools/deploy_check.py` | `tools/deploy.py` (build folder into `build/play_release`, `.prev_` copies, `build_info.json` always copied, the exe the launcher runs per `launcher_state.json` updated and verified by sha1) on fake folders |
@@ -148,7 +148,7 @@ before every release step; all must pass (without `--set merge` only the fast co
 |---|---|---|
 | duplicates | `tools/check_duplicates.py` | no new clone of existing code, no new copy of a helper, no hard-coded game address outside the address headers (`docs/HELPERS.md`) |
 | platform_rules | `tools/check_platform_rules.py` | the platform rules (above) |
-| docs | `tools/check_docs.py` | every link and file mention in the docs exists |
+| docs | `tools/check_docs.py` | every link, picture and file mention in the docs exists, and the index names every page |
 | offline_setup | `tools/gen_offline_setup.py --check` | the Manual setup manifest (what the project downloads) is current |
 | features | `tools/gen_features.py --check` | the list of features is current; add what is new to `docs/features.json` before a release |
 | i18n | `tools/i18n.py check` | the launcher's translations have every key, with matching placeholders |
@@ -187,6 +187,7 @@ ones start the game hidden and need a built game and your own disc.
 | `tools/hudplace_check.py`, `screen2_layout_check.py`, `overlaymath_check.py`, `pad_assign_check.py`, `toolkeys_check.py`, `wheel_decode_check.py`, `ped_pose_check.py`, `sfxmod_remap_check.py` | headless: HUD block and minimap corners, the F3 target pick, which controller is player 1 / 2, the tool keys and menu input lock, the mouse wheel decode, PC ped posing, PC to console sound numbering |
 | `tools/perf_check.py`, `upscale_check.py`, `framegen_window_check.py`, `heathaze_check.py`, `crt_check.py`, `weaponwheel_check.py`, `rig_gamethread_check.py`, `toolkeys_live.py`, `touch_menus_live.py`, `unified_menu_live.py` | hidden (`framegen_window_check.py` opens a window): render time against this machine's baseline, every upscaler, windowed frame generation, the heat haze, the CRT filter, the weapon wheel, the debug rig on the game thread, the tool keys, touch in the menus, the unified menu |
 | `tools/cooling_check.py` | headless: the rules of "30 fps when hot" on Android |
+| `tools/popsight_check.py` | headless: how often realistic spawning asks for the line of sight, at 20 to 120 fps |
 | `tools/frame_limit_check.py` | headless: a limit of 30 fps never makes a slow device slower (a model with a made-up clock) |
 | `tools/package_paths_check.py` | no CMake file needs a path that a package leaves out (`tests/`, most of `examples/`): such a package does not build (gate `package_paths`) |
 | `tools/record_ffmpeg_check.py` | headless (needs ffmpeg): the recording's ffmpeg encoder, also when ffmpeg ends early or cannot join |
@@ -311,7 +312,8 @@ LINUX.md list what to try.
 | `...-macOS.zip` | `tools/package_bundle.py macos` | 39 MB | nothing, apart from Apple's Command Line Tools when they are missing |
 | `...-Linux-source.zip` | `tools/package_bundle.py linux` | 27 MB | the distribution's compiler and development packages |
 | the AppImages (x64 and ARM64) | above | about 170 MB each | nothing |
-| the Windows files | `tools/package_recomplauncher.py` | 8 MB | everything: nothing is packed for Windows |
+| `...-Windows-x64.zip` | `tools/package_recomplauncher.py` (or `tools/package_bundle.py windows`, the same file) | 37 MB | the compiler (llvm-mingw), CMake, Ninja and FFmpeg; NVIDIA's files when DLSS is ticked. No Python and no Git on the PC |
+| `...-Linux-x64.tar.gz`, `...-Linux-arm64.tar.gz` | `tools/package_recomplauncher.py` | 12 MB | as a git clone |
 | the APK, with `SA_PHONE_TOOLS=1` | section 5 | about 75 MB | nothing |
 
 ```sh
@@ -320,9 +322,14 @@ python3 tools/package_bundle.py linux
 python3 tools/bundle_check.py --package build/bundle-dist/GTA-SA-PS2-Recompiled-<version>-macOS.zip     # minutes, no disc needed
 ```
 
-The zip is the source plus a folder `bundled/`: CMake, Ninja and the sources of the libraries, one `.tar.xz` each. The build looks there
+The Windows zip also has `python/`: python.org's embeddable 64-bit CPython, unchanged, with its licence. Its version and SHA-256 are
+`PYTHON_WINDOWS` in `tools/package_bundle.py`. Before a release look for a newer 3.14.x, take the SHA-256 from python.org's
+`<file>.spdx.json`, and run `lock`. That Python ignores every `PYTHON...` variable and does not find a script's neighbours by itself, so
+every tool puts its own folder on `sys.path` and is started with `-I -X utf8`. It has the standard library only, without tkinter, venv and pip.
+
+The zip is the source plus a folder `bundled/`: CMake, Ninja (not in the Windows one) and the sources of the libraries, one `.tar.xz` each. The build looks there
 first (`tools/bundled.py`) and checks every item against `tools/bundled_lock.json`; what is missing, damaged or of another version
-is downloaded as from a clone. Deleting the folder is always safe. An update from inside the launcher keeps it and
+is downloaded as from a clone; on a computer without Git the libraries come as their projects' archives, checked against the same lock. Deleting the folder is always safe. An update from inside the launcher keeps it and
 fetches only the items whose version changed. The check builds the launcher, the shader compilers, FFmpeg and the recompiler from
 the package with every proxy closed, a Git that fails and no CMake or Ninja.
 

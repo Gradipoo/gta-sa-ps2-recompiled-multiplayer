@@ -26,7 +26,7 @@
   },
   "platforms": {
     "windows": "untested",
-    "macos": "works_in_part",
+    "macos": "works",
     "linux": "untested",
     "android": "untested",
     "ios": "untested"
@@ -63,13 +63,10 @@
     {
       "match": null,
       "main": true,
-      "status": "partly",
+      "status": "works",
       "note": null
     }
   ],
   "never_installed": [],
-  "known_issues": [
-    "Seen in three places so far. Long play is not tried."
-  ],
   "source": "docs/MOD_INDEX.md#map-mods"
 }

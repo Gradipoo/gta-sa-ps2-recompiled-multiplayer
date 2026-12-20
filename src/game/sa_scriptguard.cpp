@@ -12,13 +12,27 @@
 //    an address without a function while that command is still running (same stack, the frame with its return address is there),
 //    the registers go back to what they were, the script goes on behind the command. Nothing else is caught: a missing target
 //    outside a script command ends the thread and is reported as before.
+// 4. All missions are read into the same block of memory. 0417 (start a mission) while another mission's thread still lives puts the
+//    new mission's code under the old thread, which goes on at its old place in the middle of other commands; sooner or later it
+//    reads a command number the game has no group for and jumps to a wild address (__ptmf_scall, 0x55667C). The main script
+//    looks at ONMISSION first; a test or a mod's script may not. Such a 0417 waits until the other mission's thread has ended,
+//    30 s of game time at most; then it is skipped. Of the three ways out that one does least harm: letting it through is the wild
+//    jump, ending the other thread throws away a mission the player may be in and leaves its people and cars behind. Skipped, the
+//    running mission goes on, ONMISSION stays set and is cleared by that mission's own end. A thread with the mission flag whose
+//    code lies outside the block is in nobody's way and does not count. SA_MISSION_GUARD=0: off.
+// 5. CREATE_OBJECT (0107) / CREATE_OBJECT_NO_OFFSET (029B) with a model this game does not have (a PC-only map object, a DYOM
+//    mission made on the PC): the object would be half made (its model is looked at only after it is in the pool) and later
+//    code calls through its missing model (CObject::CanBeUsedToTakeCoverBehind, the game ends). The command is skipped and its
+//    handle variable set to -1 (no object). SA_OBJECT_MODEL_GUARD=0: off.
 #include "game/sa_scriptguard.h"
 #include "game/sa_addr.h" // game addresses (SLUS_209.46)
 #include "game/sa_cleo.h" // commandBytes
 #include "game/sa_diag.h" // plugin health (docs/REPORTING.md)
 #include "game/sa_guest.h" // guest RAM view (rd32 / inRam)
 #include "game/sa_hook.h" // sa_hook::replace
+#include "game/sa_missionwait.h" // a scene that stands still is named in the log
 #include "game/sa_trainer.h" // heldOnMission
+#include "game/sa_wideids.h" // the model-info table (where it lives, how many ids)
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "util/strfmt.h" // sa_str::fmt
 
@@ -33,6 +47,7 @@
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -44,12 +59,13 @@ namespace gtasa::scriptguard
         using sa_guest::rd32, sa_guest::rd8, sa_guest::inRam;
         constexpr uint32_t kFrame = 0x220u, kFrameRa = 0x90u; // ProcessOneCommand's stack frame and where its return address is
         constexpr uint32_t kMostStack = 0x8000u;              // a command's own calls stay well within this
-        constexpr uint32_t kName = 0x08u, kIp = 0x14u, kLocals = 0x3Cu, kIsMission = 0xDCu; // CRunningScript (sa_cleo.cpp)
+        constexpr uint32_t kName = 0x08u, kBase = 0x10u, kIp = 0x14u, kLocals = 0x3Cu, kIsMission = 0xDCu; // CRunningScript (sa_cleo.cpp)
         constexpr int kKeptGpr[] = {16, 17, 18, 19, 20, 21, 22, 23, 28, 29, 30, 31}; // $s0-$s7, $gp, $sp, $fp, $ra
         constexpr int kFirstKeptFpr = 20;                                            // $f20-$f31
 
         PS2Runtime::RecompiledFunction g_orig = nullptr;
-        std::atomic<uint32_t> g_skipped{0}, g_lastId{0}, g_lastSource{0}, g_noSlot{0};
+        std::atomic<uint32_t> g_skipped{0}, g_lastId{0}, g_lastSource{0}, g_noSlot{0}, g_overlaps{0}, g_gaveUp{0};
+        bool g_overlapGuard = false; // set once by install(), before the game runs
 
         // ---- 1. the pools' GetAt (0x1FFBB0 ped, 0x1FFB70 vehicle, 0x1FFB30 object), with the size looked at ----
         template <uint32_t Size>
@@ -102,6 +118,84 @@ namespace gtasa::scriptguard
             return false;
         }
 
+        // ---- 5. an object of a model the game does not have ----
+        bool g_modelGuard = false; // set once by install()
+        // operand at `p`: its value, and where a variable keeps it (0: not a plain variable)
+        bool readOperandAt(const uint8_t *rdram, uint32_t script, uint32_t &p, uint32_t &v, uint32_t &at)
+        {
+            if (!inRam(p, 9u))
+                return false;
+            const uint8_t type = rdram[p++];
+            at = 0;
+            auto raw = [&](uint32_t n) {
+                uint32_t x = 0;
+                std::memcpy(&x, rdram + p, n);
+                p += n;
+                return x;
+            };
+            switch (type)
+            {
+            case 1: case 6: v = raw(4); return true;
+            case 2: at = kScriptSpace + raw(2); break;
+            case 3: at = (rd8(script + kIsMission) ? addr::kMissionLocals : script + kLocals) + 4u * raw(2); break;
+            case 7: case 8: // array element: base, index variable, size, flags (0x80: the index is a global variable)
+            {
+                const uint32_t base = raw(2), idxVar = raw(2), size = raw(1), flags = raw(1);
+                const uint32_t locals = rd8(script + kIsMission) ? addr::kMissionLocals : script + kLocals;
+                const uint32_t idxAt = (flags & 0x80u) ? kScriptSpace + idxVar : locals + 4u * idxVar;
+                if (!inRam(idxAt, 4u))
+                    return false;
+                const uint32_t idx = rd32(idxAt);
+                if (size && idx >= size)
+                    return false;
+                at = (type == 7 ? kScriptSpace + base : locals + 4u * base) + 4u * idx;
+                break;
+            }
+            case 4: v = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(raw(1)))); return true;
+            case 5: v = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(raw(2)))); return true;
+            default: return false; // texts: not looked at
+            }
+            if (!inRam(at, 4u))
+                return false;
+            v = rd32(at);
+            return true;
+        }
+        // the command at `ip` makes an object of a model this game does not have: its handle variable is set to -1
+        bool missingObjectModel(const uint8_t *rdram, uint32_t script, uint32_t ip, uint32_t id)
+        {
+            if (!g_modelGuard || (id != 0x0107u && id != 0x029Bu))
+                return false;
+            uint32_t p = ip + 2, model = 0, at = 0, v = 0;
+            if (!readOperandAt(rdram, script, p, model, at))
+                return false;
+            int32_t m = static_cast<int32_t>(model);
+            if (m < 0) // an object the script names (main.scm's own list)
+            {
+                const uint32_t i = static_cast<uint32_t>(-m);
+                if (i >= rd32(addr::kNumberOfUsedObjects))
+                    return false;
+                m = static_cast<int32_t>(rd32(addr::kUsedObjectArray + i * 28u + 24u));
+            }
+            if (m >= 0 && static_cast<uint32_t>(m) < wideids::kModelSlots && rd32(wideids::kModelInfoPtrs + 4u * static_cast<uint32_t>(m)))
+                return false;
+            for (int k = 0; k < 3; ++k) // x, y, z
+                if (!readOperandAt(rdram, script, p, v, at))
+                    return false;
+            if (!readOperandAt(rdram, script, p, v, at) || !at)
+                return false;
+            sa_guest::wr32(at, 0xFFFFFFFFu);
+            char name[9] = {};
+            std::memcpy(name, rdram + script + kName, 8);
+            if (g_skipped.fetch_add(1) < 16)
+                std::fprintf(stderr, "[sa-scriptguard] script \"%s\" at %u: command %04X makes an object of model %d, which this game does not have: skipped\n", name, ip - kScriptSpace, id,
+                             static_cast<int>(model));
+            gtasa::diag::health::note("scriptguard", sa_str::fmt<128>("an object of model %d (not in this game), skipped", static_cast<int>(model)));
+            g_lastId = id;
+            g_lastSource = 0;
+            sa_guest::wr32(script + kIp, p);
+            return true;
+        }
+
         struct Command // the one running now (game thread)
         {
             bool running = false;
@@ -124,7 +218,17 @@ namespace gtasa::scriptguard
                 len = cleo::commandBytes(code);
             }
             if (!len)
+            {
+                // the game ends here: the report says which script it was, where, and what it read
+                char name[9] = {}, bytes[2 * 24 + 1] = {};
+                std::memcpy(name, rdram + script + kName, 8);
+                for (uint32_t i = 0; i < 24 && inRam(ip - 8u, 24u); ++i) // 8 bytes before the place, 16 from it on
+                    std::snprintf(bytes + 2 * i, 3, "%02x", rdram[ip - 8u + i]);
+                std::fprintf(stderr, "[sa-scriptguard] script \"%s\" (mission %u, base 0x%x) found no command at %d; from 8 bytes before it: %s\n", name, rd8(script + kIsMission),
+                             rd32(script + kBase), static_cast<int>(ip - kScriptSpace), bytes);
+                gtasa::diag::health::note("scriptguard", sa_str::fmt<96>("script \"%s\" found no command at %d", name, static_cast<int>(ip - kScriptSpace)));
                 return false;
+            }
             sa_guest::wr32(script + kIp, ip + len);
             g_lastId = id;
             g_lastSource = source;
@@ -136,6 +240,66 @@ namespace gtasa::scriptguard
                          source ? sa_str::fmt<256>(" (call to 0x%x at 0x%x, callers%s)", target, source, callers.c_str()).c_str() : "");
             gtasa::diag::health::note("scriptguard", sa_str::fmt<128>("command %04X on an object that does not exist, skipped", id));
             return true;
+        }
+
+        // ---- 4. a mission started over another one ----
+        constexpr uint16_t kStartMission = 0x0417u;
+        // what the game reads of main.scm, then the one block every mission is read into (the sizes sa_mods.cpp checks a mod's against)
+        constexpr uint32_t kMissionBlock = kScriptSpace + 200000u, kMissionBlockSize = 69000u;
+        constexpr uint32_t kMostWaitMs = 30000u, kNewWaitMs = 1000u; // game time
+        // the thread of a mission other than `self` that the next mission would overwrite, 0: none. The mission flag alone is not
+        // enough: a mod can set it on a thread whose code lies elsewhere, and that one is in nobody's way
+        uint32_t otherMission(uint32_t self)
+        {
+            const auto inBlock = [](uint32_t at) { return at - kMissionBlock < kMissionBlockSize; };
+            uint32_t s = rd32(addr::kActiveScripts);
+            for (int i = 0; i < 100 && inRam(s, 0xE0u); ++i, s = rd32(s))
+                if (s != self && rd8(s + kIsMission) && (inBlock(rd32(s + kBase)) || inBlock(rd32(s + kIp))))
+                    return s;
+            return 0;
+        }
+        struct Wait
+        {
+            uint32_t since, last; // game time
+        };
+        std::map<uint32_t, Wait> g_waits; // by the script whose 0417 waits (game thread)
+        enum class Start { Now, Wait, Never };
+        Start missionStart(const uint8_t *rdram, uint32_t script, uint32_t ip)
+        {
+            const uint32_t other = otherMission(script), now = rd32(addr::kTimerMs);
+            auto w = g_waits.find(script);
+            if (w != g_waits.end() && now - w->second.last > kNewWaitMs) // left from before a save was loaded
+                w = (g_waits.erase(w), g_waits.end());
+            if (!other)
+            {
+                if (w == g_waits.end())
+                    return Start::Now;
+                g_waits.erase(w); // the mission before it has cleared ONMISSION meanwhile; the starter had set it
+                if (const uint32_t at = kScriptSpace + rd32(addr::kOnMissionOfsVar); inRam(at, 4u))
+                    sa_guest::wr32(at, 1u);
+                return Start::Now;
+            }
+            const auto say = [&](const char *what) {
+                char by[9] = {}, name[9] = {};
+                std::memcpy(by, rdram + script + kName, 8);
+                std::memcpy(name, rdram + other + kName, 8);
+                std::fprintf(stderr, "[sa-scriptguard] script \"%s\" at %u starts a mission while mission \"%s\" still runs: %s\n", by, ip - kScriptSpace, name, what);
+                gtasa::diag::health::note("scriptguard", sa_str::fmt<128>("a mission start while mission \"%s\" still runs: %s", name, what));
+            };
+            if (w == g_waits.end())
+            {
+                g_waits[script] = {now, now};
+                if (g_overlaps.fetch_add(1) < 16)
+                    say("it waits for that one's end");
+                return Start::Wait;
+            }
+            w->second.last = now;
+            if (now - w->second.since < kMostWaitMs)
+                return Start::Wait;
+            g_waits.erase(w);
+            if (g_gaveUp.fetch_add(1) < 16)
+                say("not started after 30 s");
+            return Start::Never;
         }
 
         PS2_GUEST_CC void commandHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -158,8 +322,11 @@ namespace gtasa::scriptguard
             if (inRam(c.ip, 0x100u))
             {
                 const uint32_t id = (rdram[c.ip] | rdram[c.ip + 1] << 8) & 0x7FFFu;
-                if (id < g_blind.size() && g_blind[id] && deadHandle(rdram, c.script, c.ip, g_blind[id]) &&
-                    skipped(rdram, c.script, c.ip, 0u, 0u, ""))
+                if (id == 0x0001u) // WAIT
+                    missionwait::atWait(c.script, c.ip);
+                if ((id < g_blind.size() && g_blind[id] && deadHandle(rdram, c.script, c.ip, g_blind[id]) &&
+                     skipped(rdram, c.script, c.ip, 0u, 0u, "")) ||
+                    missingObjectModel(rdram, c.script, c.ip, id))
                 {
                     c.running = false;
                     SET_GPR_U32(ctx, 2, 0u); // the next command
@@ -167,6 +334,16 @@ namespace gtasa::scriptguard
                     return;
                 }
             }
+            if (g_overlapGuard && inRam(c.ip, 0x100u) && (rdram[c.ip] | rdram[c.ip + 1] << 8) == kStartMission)
+                if (const Start start = missionStart(rdram, c.script, c.ip); start != Start::Now)
+                {
+                    if (start == Start::Never)
+                        sa_guest::wr32(c.script + kIp, c.ip + cleo::commandBytes(std::vector<uint8_t>(rdram + c.ip, rdram + c.ip + 0x100u)));
+                    c.running = false;
+                    SET_GPR_U32(ctx, 2, start == Start::Wait ? 1u : 0u); // 1: enough for this frame, the same command again in the next
+                    ctx->pc = c.ra;
+                    return;
+                }
             for (size_t i = 0; i < std::size(kKeptGpr); ++i)
                 c.gpr[i] = ctx->r[kKeptGpr[i]];
             std::copy(ctx->f + kFirstKeptFpr, ctx->f + 32, c.fpr);
@@ -204,6 +381,8 @@ namespace gtasa::scriptguard
         const bool on = sa_env::defaultOn("SA_SCRIPT_GUARD");
         gtasa::diag::health::add("scriptguard", "script commands on an object that does not exist are skipped (SA_SCRIPT_GUARD=0: off)", on);
         const bool hooked = on && sa_hook::replace(runtime, kFnProcessOneCommand, &commandHook, g_orig, "scriptguard", "scriptguard");
+        g_overlapGuard = hooked && sa_env::defaultOn("SA_MISSION_GUARD");
+        g_modelGuard = hooked && sa_env::defaultOn("SA_OBJECT_MODEL_GUARD");
         if (hooked)
         {
             namespace at = gtasa::addr::byfile::cleo_arity;
@@ -215,7 +394,7 @@ namespace gtasa::scriptguard
         }
         // scriptguard -> counters
         ps2control::addCommand("scriptguard", [hooked](const std::string &, ps2control::Reply reply) {
-            reply(sa_str::fmt<128>("ok on=%d skipped=%u last_command=%04X last_source=0x%x no_slot=%u", hooked ? 1 : 0, g_skipped.load(), g_lastId.load(), g_lastSource.load(), g_noSlot.load()));
+            reply(sa_str::fmt<160>("ok on=%d skipped=%u last_command=%04X last_source=0x%x no_slot=%u overlaps=%u gave_up=%u", hooked ? 1 : 0, g_skipped.load(), g_lastId.load(), g_lastSource.load(), g_noSlot.load(), g_overlaps.load(), g_gaveUp.load()));
         });
     }
 }

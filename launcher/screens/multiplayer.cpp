@@ -8,6 +8,7 @@
 
 #include "core/i18n.h"
 #include "model/netplay.h"
+#include "model/process.h"
 #include "model/system.h"
 #include "model/text_share.h"
 #include "net/firewall.h"
@@ -22,6 +23,7 @@
 #include <ctime>
 #include <cmath>
 #include <fstream>
+#include <memory>
 
 namespace screens
 {
@@ -57,6 +59,8 @@ namespace screens
             bool online = false, explained = false, chosen = false; // App::NetChoice
             std::vector<sa_net::Address> own;
             double ownAt = -100;
+            std::unique_ptr<launcher::Process> question; // Windows' firewall question is open (askWindowsFirst); leaving the page drops it
+            double askedAt = 0;
             bool low = false;       // a low window: what is on top is drawn tighter
             bool noticed = false;   // the join page has shown its notice about addresses
             float viewH = 0; // what scrolls: the height of its view
@@ -150,6 +154,7 @@ namespace screens
         {
             g.part = part;
             g.more = g.trouble = false;
+            g.question.reset();
             ui::clearFieldFocus();
         }
         // Host: where the friends are is asked once and kept; "Change" asks again
@@ -200,12 +205,47 @@ namespace screens
             para({in.x + s + px(10), y, in.w - s - px(10), 0}, y, text, color == theme::kTeal ? theme::kText : color, 0, gap);
         }
 
+        sa_net::Firewall gameFirewall(const App &app)
+        {
+            if (const int test = sa_env::intOr("SA_LAUNCHER_TEST_FIREWALL", 0); test && offscreen()) // a check, a picture
+                return static_cast<sa_net::Firewall>(test);
+            return sa_net::firewallNow(launcher::pathText(app.gameBuild() / app.gameExe()), sa_net::kDefaultPort);
+        }
+
+        // Windows asks about the game when the game listens, which is behind its full screen and after loading. So, once, the game's program is started
+        // for this question alone (net/firewall.h askFirewall) and the game after it. False: nothing to ask, or it does not work; the game starts as ever.
+        // Windows only (the others report Unknown, never NotAsked); SA_ASK_FIREWALL=0 switches it off.
+        bool askWindowsFirst(App &app)
+        {
+            if (!sa_env::defaultOn("SA_ASK_FIREWALL"))
+                return false;
+            const std::string exe = launcher::pathText(app.gameBuild() / app.gameExe());
+            if (!launcher::caps().spawnsGame || app.gameRunning || !app.disc.ok || app.settings.askedFirewall == exe || gameFirewall(app) != sa_net::Firewall::NotAsked)
+                return false;
+            app.settings.askedFirewall = exe;
+            app.saveSettings();
+            launcher::Process::Options options;
+            options.cwd = app.gameBuild();
+            std::string error;
+            g.question = std::make_unique<launcher::Process>();
+            g.askedAt = ui::state.wall;
+            if (!g.question->start({exe, sa_net::kAskFirewallArg}, options, error))
+                g.question.reset();
+            return g.question != nullptr;
+        }
+        // the question is answered, or nobody has for a while
+        bool questionOver()
+        {
+            if (!g.question)
+                return false;
+            ui::wakeAt(ui::state.wall + 0.25);
+            return !g.question->running() || ui::state.wall - g.askedAt > sa_net::kAskFirewallMs / 1000.0 + 5;
+        }
+
         // Windows can say whether its firewall lets friends in to the game. The other systems ask when the game starts: one line.
         void hostPermission(App &app, Rect in, float &y)
         {
-            sa_net::Firewall f = sa_net::firewallNow(launcher::pathText(app.gameBuild() / app.gameExe()), sa_net::kDefaultPort);
-            if (const int test = sa_env::intOr("SA_LAUNCHER_TEST_FIREWALL", 0); test && offscreen()) // a check, a picture
-                f = static_cast<sa_net::Firewall>(test);
+            const sa_net::Firewall f = gameFirewall(app);
             if (f == sa_net::Firewall::Blocked || f == sa_net::Firewall::Partly)
             {
                 iconLine(in, y, theme::kAmber, theme::icon::kWarning,
@@ -891,7 +931,8 @@ namespace screens
             else if (g.part == Part::Host)
             {
                 f.label = tr("Start and host");
-                f.note = save ? tr("The game starts. Load your save, then your friends can join.") : tr("The game starts and waits for your friends.");
+                f.enabled = !g.question || ui::state.wall - g.askedAt > 10; // then a press goes on without an answer
+                f.note = g.question ? tr("Windows asks whether friends may reach the game. Say yes.") : save ? tr("The game starts. Load your save, then your friends can join.") : tr("The game starts and waits for your friends.");
             }
             else if (g.part == Part::Join)
             {
@@ -925,6 +966,10 @@ namespace screens
                 how.players = g.players;
                 how.code = g.code;
                 if (g.online && ui::state.wall - g.renewedAt < 1.0) // pressed for the code that was there a moment ago
+                    return;
+                if (g.question)
+                    g.question.reset(); // answered: now the game
+                else if (askWindowsFirst(app))
                     return;
                 return startWith(app, how);
             }
@@ -1065,7 +1110,8 @@ namespace screens
         ui::endScroll(scroll, y + px(16));
         if (g.part != part) // another page now: drawn with the next frame
             return ui::keepAnimating();
-        if (f.shown && (mainButton(foot, f) || enter))
+        const bool pressed = f.shown && (mainButton(foot, f) || enter);
+        if (pressed || questionOver())
             mainAction(app);
     }
 }

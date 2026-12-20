@@ -14,7 +14,7 @@
 //    runtime/ps2_fast_functions.h). `fastfuncs on|off` (control channel) changes between them and the first versions while the game
 //    runs, to measure both at one spot.
 // 5. The frame hierarchy, the visibility tests and the room in a packet (SA_FRAMES_NATIVE, SA_VISIBLE_NATIVE, SA_PACKETS_NATIVE):
-//    sa_ee_scene.cpp.
+//    sa_ee_scene.cpp. An effect's particles (SA_PARTICLES_NATIVE): sa_ee_particles.cpp.
 // 6. The animation blend chain (SA_ANIM_NODE_NATIVE, SA_ANIM_BLEND_NATIVE): sa_ee_scene.cpp, sa_ee_anim.h.
 // `natives touch|frames|visible|packets|node|blend|all on|off` (control channel) does the same for these.
 // SA_EE_VERIFY=1 runs 2, 3 and 5 next to the game's own code and compares the registers a caller can read and the memory, from time to
@@ -29,6 +29,7 @@
 #include "util/env.h"
 
 #include "runtime/ps2_fast_functions.h" // the second versions (tools/fast_functions.py)
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <chrono>
@@ -80,7 +81,7 @@ namespace gtasa::eenative
             if (readable(address, bytes) && writable(address, bytes))
                 return rdram + address;
             const uint32_t offset = address - PS2_SCRATCHPAD_BASE;
-            return offset < PS2_SCRATCHPAD_SIZE && bytes <= PS2_SCRATCHPAD_SIZE - offset ? g_ps2ScratchpadHost + offset : nullptr;
+            return offset < PS2_SCRATCHPAD_SIZE && bytes <= PS2_SCRATCHPAD_SIZE - offset ? ps2GetScratchpadHostPtr() + offset : nullptr;
         }
 
         // ---- 2. the matrix product --------------------------------------------------------------------------------------
@@ -475,7 +476,8 @@ namespace gtasa::eenative
         if (g_checking || began < check.wholeUntil || (check.pause > 1.0 && (dice() & 63u) != 0u))
             return false;
         const Checking checking;
-        constexpr size_t kBytes = PS2_RAM_SIZE;
+        // SA_EE_VERIFY_MB=64 with SA_RAM_MB=64: only the part the game's heap is in, four times as many checks in the same time
+        static const size_t kBytes = std::min<size_t>(PS2_RAM_SIZE, static_cast<size_t>(std::max(32, sa_env::intOr("SA_EE_VERIFY_MB", 4096))) << 20);
         static std::vector<uint8_t> before(kBytes), mine(kBytes);
         static uint8_t padBefore[PS2_SCRATCHPAD_SIZE], padMine[PS2_SCRATCHPAD_SIZE];
         static R5900Context start, result;
@@ -618,7 +620,7 @@ namespace gtasa::eenative
         if (sa_env::defaultOn("SA_COL_NATIVE"))
             sa_hook::replace(runtime, ad::kFnSphereTriangles, &spheresHook, g_spheres, "collision");
         installScene(runtime);
-        ps2control::addCommand("natives", [](const std::string &args, ps2control::Reply reply) { // natives touch|frames|visible|packets|all|time on|off
+        ps2control::addCommand("natives", [](const std::string &args, ps2control::Reply reply) { // natives touch|frames|visible|packets|particles|all|time on|off
             const auto has = [&args](const char *word) { return args.find(word) != std::string::npos; };
             const bool on = has(" on"), off = has(" off");
             if (args == "check") // tools/ee_verify_check.py
@@ -668,12 +670,14 @@ namespace gtasa::eenative
                 g_switches.visible = on;
             if (has("packets") || has("all"))
                 g_switches.packets = on;
+            if (has("particles") || has("all"))
+                g_switches.particles = on;
             if (has("node") || has("all"))
                 g_switches.node = on && sceneNeedsStart(true, false).empty();
             if (has("blend") || has("all"))
                 g_switches.blend = on && sceneNeedsStart(false, true).empty();
             reply(std::string("ok touch=") + (g_switches.touch ? "1" : "0") + " frames=" + (g_switches.frames ? "1" : "0") + " visible=" + (g_switches.visible ? "1" : "0") +
-                  " packets=" + (g_switches.packets ? "1" : "0") + " node=" + (g_switches.node ? "1" : "0") +
+                  " packets=" + (g_switches.packets ? "1" : "0") + " particles=" + (g_switches.particles ? "1" : "0") + " node=" + (g_switches.node ? "1" : "0") +
                   " blend=" + (g_switches.blend ? "1" : "0"));
         });
     }

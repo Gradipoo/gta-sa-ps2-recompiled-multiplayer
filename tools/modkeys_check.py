@@ -10,6 +10,7 @@ Also runs tools/modkeymap_check.py (the stored key changes of the same page: rul
 Exits non-zero on a failure.
 """
 import os
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -17,7 +18,7 @@ import headless  # noqa: E402
 
 if __name__ == "__main__":
     here = os.path.dirname(os.path.abspath(__file__))
-    if os.system('"%s" "%s"' % (sys.executable, os.path.join(here, "modkeymap_check.py"))) != 0:
+    if subprocess.call([sys.executable, os.path.join(here, "modkeymap_check.py")]) != 0:  # not os.system: cmd.exe mangles a quoted program path
         sys.exit(1)
     headless.run_check(__doc__, "modkeys_check", ["tests/modkeys/modkeys_check.cpp", "src/game/sa_modkeys_scan.cpp"],
                        label="modkeys-check",

@@ -159,6 +159,7 @@
 namespace gtasa::wideids
 {
     constexpr uint32_t kOriginalModelInfoPtrs = 0x007A8780u;     // where the PS2 game keeps the table
+    constexpr uint32_t kHandModelFirst = 394u, kHandModelCount = 4u; // the hands of the gang signs (sa_newids.cpp handSignalControlHook)
     constexpr uint32_t kModelInfoPtrs = SA_MODELINFO_PTRS_BASE;  // where this build's recompiled code reads it
     constexpr uint32_t kOriginalStreamingInfo = 0x007C3C70u;     // CStreamingInfo[0x4DD3], 12 bytes each
     constexpr uint32_t kStreamingInfo = SA_STREAMINFO_BASE;       // where this build's recompiled code reads it

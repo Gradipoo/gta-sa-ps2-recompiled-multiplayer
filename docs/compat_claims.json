@@ -59,13 +59,13 @@
   {
    "id": "mod_index.packs:Urbanize alone",
    "place": "docs/MOD_INDEX.md, row \"Urbanize alone\"",
-   "text_sha": "62251ab278d4",
+   "text_sha": "9d2b660e4cfc",
    "status": "in part",
    "proof": "seen in game",
-   "evidence": "hidden run of the quick build of 81eb5e6e + w-mapstall, outside test save, empty data folder, jumps to Los Santos, San Fierro, Las Venturas and the countryside with a picture each, looked at; the save's blocks were read; same picture as without mods",
-   "version": "0.1.2",
-   "commit": "81eb5e6e",
-   "date": "2026-12-12"
+   "evidence": "hidden runs on Windows with the mod's own download (12-25), quick and optimised builds: 32 places by day and night, 20 minutes of moving, clubs, one mission, once with Project Props; pictures looked at, `cleo list`, `cleo owned`, `cleo log` read. Not the copy in the pack.",
+   "version": "0.1.3",
+   "commit": "26f4fd8a",
+   "date": "2026-12-20"
   },
   {
    "id": "mod_index.packs:RoSA Project Evolved (11.7 GB)",
@@ -81,13 +81,13 @@
   {
    "id": "mod_index.packs:RoSA Project Evolved alone",
    "place": "docs/MOD_INDEX.md, row \"RoSA Project Evolved alone\"",
-   "text_sha": "7b9c2da475ce",
-   "status": "in part",
-   "proof": "seen in game",
-   "evidence": "three hidden runs of a quick build on a 24 GB Mac, outside test save ('[mapsave] SAVE LOADED: all 28 blocks read'), only RoSA in the mods folder: the 2021 folder twice, the newer parts once; texture counts from texmod; pictures with and without the textures of Los Santos, San Fierro, Las Venturas and Angel Pine looked at; what gta3.img holds read from its directory (devlog 2026-12-12_launcher-texts)",
-   "version": "0.1.2",
-   "commit": "0abd6b14",
-   "date": "2026-12-12"
+   "text_sha": "b5ea4d4a5b26",
+   "status": "works",
+   "proof": "reported by a player",
+   "evidence": "the author played with it on a Mac and said it works (2026-12-19; with Evolved v1.4 of September 2026, the parts Exterior, Interior and Cutscene); an agent did not re-check it for this record. Before that: three hidden runs of a quick build on a 24 GB Mac, outside test save ('[mapsave] SAVE LOADED: all 28 blocks read'), only RoSA in the mods folder: the 2021 folder twice, the newer parts once; texture counts from texmod; pictures with and without the textures of Los Santos, San Fierro, Las Venturas and Angel Pine looked at; what gta3.img holds read from its directory (devlog 2026-12-12_launcher-texts)",
+   "version": "0.1.3",
+   "commit": "d2aa009a",
+   "date": "2026-12-19"
   },
   {
    "id": "mod_index.packs:Character, weapon, UI, sound, vegetation parts",
@@ -114,10 +114,10 @@
   {
    "id": "mod_index.packs:CLEO scripts (190 files, 11 mods; 177 are one mod, Urbanize)",
    "place": "docs/MOD_INDEX.md, row \"CLEO scripts (190 files, 11 mods; 177 are one mod, Urbanize)\"",
-   "text_sha": "fd092d41851b",
+   "text_sha": "3c80e2994ca7",
    "status": "in part",
    "proof": "seen in game",
-   "evidence": "hidden runs of the quick build of b1c9c461, outside test save: the pack's menu script with key and gamepad, pictures before / after looked at; the 10 script mods together and the whole installed pack (without RoSA), `cleo list` read; the Bayside lighthouse light seen in two pictures. The effect of Vinewood Sign, Flying Stuff and Faster Clothes Change was not seen.",
+   "evidence": "hidden runs of the quick build of b1c9c461, outside test save: the pack's menu script with key and gamepad, pictures before / after looked at; the 10 script mods together and the whole installed pack (without RoSA), `cleo list` read; the Bayside lighthouse light seen in two pictures. The effect of Vinewood Sign, Flying Stuff and Faster Clothes Change was not seen. Urbanize's scripts: see \"Urbanize alone\" (2026-12-20).",
    "version": "0.1.2",
    "commit": "b1c9c461",
    "date": "2026-12-12"

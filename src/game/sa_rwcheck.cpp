@@ -33,6 +33,7 @@
 // (the freeze in the first mission with Game memory 32 MB, pc 0x346640 ra 0x3016c4).
 // SA_TXD_CHECK=1: before every RwTexDictionaryFindNamedTexture the dictionary's texture list is checked; a broken one (the
 // search would never end) is logged with the streaming state. `txdscan` control command: the same check on every TXD slot.
+#include "game/sa_ramview.h"
 #include "game/sa_rwcheck.h"
 #include "game/sa_hook.h" // [sa] sa_hook::replace
 #include "game/sa_guest.h" // [sa] bugs3: inSpan / load / store
@@ -76,7 +77,7 @@ namespace gtasa::rwcheck
             {"object", 0x834u, ::gtasa::addr::kObjectElementSize}, {"dummy", 0x838u, ::gtasa::addr::kBuildingElementSize},
         };
 
-        uint8_t *g_ram = nullptr;
+        gtasa::RamPtr g_ram; // game/sa_ramview.h
         bool g_sharedGuard = true, g_loopGuard = true, g_check = false, g_debug = false;
         PS2Runtime::RecompiledFunction g_origSync = nullptr, g_origAdd = nullptr, g_origAtomic = nullptr, g_origClump = nullptr;
         std::atomic<uint32_t> g_kept{0}, g_saved{0}, g_full{0}, g_loops{0}, g_stale{0}, g_destroys{0};
@@ -484,6 +485,47 @@ namespace gtasa::rwcheck
             ctx->pc = GPR_U32(ctx, 31);
         }
 
+        // `cutcheck`: the parts of a cutscene's actors and things whose matrix cannot be one (not a number, or not of length 1). Such a part
+        // is a wedge across the screen or is not there at all.
+        std::string cutsceneCheck()
+        {
+            const uint32_t pool = r32(kGp + 0x834u), base = r32(pool), flags = r32(pool + 4), size = r32(pool + 8);
+            int objects = 0, bad = 0;
+            std::string out;
+            for (uint32_t i = 0; pool && i < size && i < 2000u; ++i)
+            {
+                const uint32_t e = base + i * ::gtasa::addr::kObjectElementSize, clump = r32(e + 0x18u);
+                if ((r32((flags + i) & ~3u) >> (8u * ((flags + i) & 3u)) & 0x80u) || r32(e) != ::gtasa::addr::kCutsceneObjectTable || !clump || (r32(clump) & 0xFFu) != 2u)
+                    continue;
+                ++objects;
+                uint32_t n = 0;
+                for (uint32_t l = r32(clump + 8u); l != clump + 8u && l && n < 60u; l = r32(l), ++n)
+                {
+                    const uint32_t frame = r32(l - 0x40u + 4u);
+                    float m[16];
+                    for (uint32_t k = 0; k < 16u; ++k)
+                    {
+                        const uint32_t v = r32(frame + 80u + 4u * k);
+                        std::memcpy(&m[k], &v, 4);
+                    }
+                    bool ok = true;
+                    for (int r = 0; r < 12; r += 4)
+                    {
+                        const float q = m[r] * m[r] + m[r + 1] * m[r + 1] + m[r + 2] * m[r + 2];
+                        ok = ok && q > 0.5f && q < 2.0f;
+                    }
+                    ok = ok && m[12] > -20000.0f && m[12] < 20000.0f && m[13] > -20000.0f && m[13] < 20000.0f && m[14] > -2000.0f && m[14] < 5000.0f;
+                    if (ok)
+                        continue;
+                    ++bad;
+                    out += " | model " + std::to_string(r32(e + 0x20u) >> 16) + " atomic " + std::to_string(n) + ":";
+                    for (const float v : m)
+                        out += " " + std::to_string(v);
+                }
+            }
+            return "ok objects " + std::to_string(objects) + " bad " + std::to_string(bad) + out;
+        }
+
         std::string txdScan()
         {
             const uint32_t pool = txdPool();
@@ -548,6 +590,7 @@ namespace gtasa::rwcheck
         if (g_txdGuard)
             ok = hook(runtime, kFnTxdFindCallback, &txdCallbackHook, g_origTxdCallback) && ok;
         ps2control::addCommand("txdscan", [](const std::string &, ps2control::Reply reply) { reply(txdScan()); });
+        ps2control::addCommand("cutcheck", [](const std::string &, ps2control::Reply reply) { reply(cutsceneCheck()); });
         std::fprintf(stderr, "[sa-rwguard] shared RwObject guard %s, dirty frame list guard %s%s%s\n", g_sharedGuard ? "on" : "off (SA_RW_SHARED_GUARD=0)",
                      g_loopGuard ? "on" : "off (SA_RW_LOOP_GUARD=0)", g_check ? ", dangling RwObject check on (SA_RW_CHECK=1)" : "",
                      ok ? "" : " (a hook failed)");

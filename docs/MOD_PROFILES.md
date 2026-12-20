@@ -195,7 +195,7 @@ kept).
 - **A mod's details**: your category, tags and note, and **Edit name, category and note**: a sheet with the display name
   (empty: the mod's own), the category (one of the list, or a new one), tags (a comma between them) and the note. The
   folder is never renamed.
-- The load order stays the **Earlier** / **Later** buttons of the details (`tools/mods.py earlier / later`).
+- The load order: **Which one wins?** in a mod's details, or drag a row (docs/LAUNCHER.md; `tools/mods.py order NAME...`).
 - The phone layout is unchanged apart from the display names, the chips and the notes.
 
 The check: `python3 tools/mod_meta_check.py` runs the C++ model (tests/mod_meta/) and `tools/mods.py` on the same scratch

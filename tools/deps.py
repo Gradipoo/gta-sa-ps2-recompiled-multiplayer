@@ -30,9 +30,9 @@ import subprocess
 import sys
 import tarfile
 import time
-import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fetch_url  # noqa: E402
 import toolchain as tc  # noqa: E402
 import filehash  # noqa: E402
 import sa_paths  # noqa: E402  rmtree_readonly
@@ -109,7 +109,7 @@ def _download_progress(url, out, size):
     """download() with a progress event per ~1 % (the launcher's task bar) and a download_failed code when the network
     or a proxy refuses (the launcher then offers Manual setup's streamline-windows entry)."""
     try:
-        with urllib.request.urlopen(url, timeout=120) as r, open(out + ".part", "wb") as f:
+        with fetch_url.open_url(url) as r, open(out + ".part", "wb") as f:
             done, shown = 0, -1
             while True:
                 chunk = r.read(1 << 20)
@@ -248,7 +248,7 @@ def _move(src, dst):
 
 
 def download(url, out):
-    with urllib.request.urlopen(url, timeout=120) as r, open(out + ".part", "wb") as f:
+    with fetch_url.open_url(url) as r, open(out + ".part", "wb") as f:
         shutil.copyfileobj(r, f, 1 << 20)
     os.replace(out + ".part", out)
 

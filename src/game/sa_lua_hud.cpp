@@ -16,6 +16,7 @@
 #include "util/env.h"
 
 #include "imgui.h"
+#include "imgui_internal.h" // ImTextCharFromUtf8
 
 #include <algorithm>
 #include <atomic>
@@ -23,6 +24,7 @@
 #include <cmath>
 #include <cstdio>
 #include <iterator>
+#include <memory>
 #include <mutex>
 
 namespace gtasa::luahud
@@ -37,8 +39,41 @@ namespace gtasa::luahud
         Box g_boxes[3];                             // where the HUD was drawn last
         std::vector<touch::KeepOut::Rect> g_filled; // main thread: the boxes scripts drew in the last picture
         std::vector<touch::KeepOut::Rect> g_controls; // and the touch controls, in the same coordinates
+        std::shared_ptr<const std::vector<float>> g_letters; // the width of each letter in a text 1 high
+        float g_pixel = 1.0f;                                // theme::Metrics::px of the last picture
         constexpr float kFingerUnits = 9.0f / 25.4f * 135.0f; // 9 mm in the touch controls' units (touch::uiUnit)
         constexpr uint64_t kMouse = 1ull << 60;               // the mouse as a finger of Buttons
+
+        // what textSize needs on the game's thread: where the HUD is, and the font's widths (they grow evenly with the size)
+        void noteText(const Box (&boxes)[3], ImFont *font, float pixel)
+        {
+            static ImFont *done = nullptr;
+            static std::shared_ptr<const std::vector<float>> letters;
+            if (done != font)
+            {
+                constexpr float kRef = 64.0f;
+                ImFontBaked *baked = font->GetFontBaked(kRef);
+                if (!baked)
+                    return;
+                const float missing = baked->GetCharAdvance(0xFFFF); // never a letter: what is drawn for one the font does not have
+                const bool before = baked->LoadNoRenderOnLayout;
+                baked->LoadNoRenderOnLayout = true; // widths only: no picture of every letter
+                auto all = std::make_shared<std::vector<float>>(0x10000);
+                for (uint32_t c = 1; c < 0x10000; ++c)
+                {
+                    const ImWchar letter = static_cast<ImWchar>(c);
+                    const float wide = letter == '\t' || font->IsGlyphInFont(letter) ? baked->GetCharAdvance(letter) : missing;
+                    (*all)[c] = wide / baked->Size;
+                }
+                baked->LoadNoRenderOnLayout = before;
+                done = font, letters = std::move(all);
+            }
+            std::lock_guard<std::mutex> lock(g_placeMutex);
+            std::copy(std::begin(boxes), std::end(boxes), g_boxes);
+            g_letters = letters, g_pixel = pixel;
+        }
+        // the pixels a text of this size is drawn with: theme::snap, at least 6
+        float textPixels(const Box &b, float size, float pixel) { return std::max(pixel, std::round(std::max(6.0f, mapSize(b, size)) / pixel) * pixel); }
 
         // how large a finger is on this screen, and what is taken
         void noteScreen(const Box (&boxes)[3], const ImVec2 &origin)
@@ -53,7 +88,6 @@ namespace gtasa::luahud
             for (touch::KeepOut::Rect &r : ko.boxes)
                 r.l += origin.x, r.r += origin.x, r.t += origin.y, r.b += origin.y;
             std::lock_guard<std::mutex> lock(g_placeMutex);
-            std::copy(std::begin(boxes), std::end(boxes), g_boxes);
             g_controls = std::move(ko.boxes);
         }
         // the mouse taps the buttons too, while the game does not use it to look around
@@ -89,6 +123,27 @@ namespace gtasa::luahud
         const Box &b = g_boxes[std::clamp(anchor, 0, 2)];
         const float x0 = mapX(b, x), x1 = mapX(b, x + w), y0 = mapY(b, y), y1 = mapY(b, y + h);
         return std::any_of(g_controls.begin(), g_controls.end(), [&](const auto &r) { return x0 < r.r && x1 > r.l && y0 < r.b && y1 > r.t; });
+    }
+    bool textSize(const std::string &text, float size, float wrap, float &w, float &h)
+    {
+        Box b;
+        float pixel = 1.0f;
+        std::shared_ptr<const std::vector<float>> letters;
+        {
+            std::lock_guard<std::mutex> lock(g_placeMutex);
+            b = g_boxes[AnchorCentre], pixel = g_pixel, letters = g_letters; // (the three boxes differ in their place only)
+        }
+        if (!letters || b.w <= 0.0f || b.h <= 0.0f)
+            return false;
+        const float px = textPixels(b, size, pixel);
+        const auto next = [](const char *&p, const char *end) {
+            unsigned int c = 0;
+            p += std::max(1, ImTextCharFromUtf8(&c, p, end));
+            return static_cast<uint32_t>(c);
+        };
+        const TextExtent t = textExtent(text, px, wrap * b.w / kW, next, [&](uint32_t c) { return (*letters)[c < letters->size() ? c : IM_UNICODE_CODEPOINT_INVALID] * px; });
+        w = t.w * kW / b.w, h = t.h * kH / b.h;
+        return true;
     }
     float belowScriptBoxes(float x0, float x1, float y0, float h)
     {
@@ -133,16 +188,18 @@ namespace gtasa::lua
         using namespace gtasa::luahud;
         static const bool enabled = sa_env::defaultOn("SA_LUA_HUD");
         g_filled.clear();
-        if (!enabled || !hud::hudShown())
-        {
-            touch::setScriptMenu(false);
-            return g_buttons.show({}, 0);
-        }
         const ui::theme::Metrics &m = ui::theme::metrics();
         const int layout = hud::layout();
         Box boxes[3];
         for (int a = 0; a < 3; ++a)
             boxes[a] = boxFor(m.x0, m.y0, m.x1, m.y1, layout, a);
+        ImFont *font = ImGui::GetFont();
+        noteText(boxes, font, m.px);
+        if (!enabled || !hud::hudShown())
+        {
+            touch::setScriptMenu(false);
+            return g_buttons.show({}, 0);
+        }
         noteScreen(boxes, ImGui::GetMainViewport()->Pos);
         ImVec2 pic0, pic1; // the game's picture: on an upright phone at the top, while the HUD's box is in the middle of the screen
         {
@@ -166,15 +223,13 @@ namespace gtasa::lua
         std::vector<Buttons::Area> areas;
         bool menuShown = false;
         ImDrawList *dl = ImGui::GetBackgroundDrawList(); // over the game, under our own menus and pages
-        ImFont *font = ImGui::GetFont();
 
         // one text: x, y script units; alpha scales the colour (messages fade)
         auto drawText = [&](const Box &b, float x, float y, float size, float wrapW, uint8_t align, bool shadow, ImU32 col, ImU32 shadowCol,
                             const std::string &text) {
-            const float px = ui::theme::snap(std::max(6.0f, mapSize(b, size)));
+            const float px = textPixels(b, size, m.px);
             const float wrap = wrapW > 0.0f ? wrapW * b.w / kW : 0.0f;
-            // figures of one width, so that a running clock or a speed does not shake; a text that wraps stays the font's own
-            const bool even = wrap <= 0.0f && text.find('\n') == std::string::npos && std::any_of(text.begin(), text.end(), [](char c) { return c >= '0' && c <= '9'; });
+            const bool even = evenFigures(text, wrap);
             const ImVec2 ts = even ? evenText(nullptr, font, px, {}, 0, text) : font->CalcTextSizeA(px, FLT_MAX, wrap, text.c_str());
             float sx = mapX(b, x);
             sx -= align == AlignCentre ? ts.x * 0.5f : align == AlignRight ? ts.x : 0.0f;

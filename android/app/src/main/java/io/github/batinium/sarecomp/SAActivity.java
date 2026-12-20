@@ -148,7 +148,11 @@ public class SAActivity extends SDLActivity {
         }
         super.onCreate(state);
         AchievementsHttp.init(); // the achievements' HTTPS and token sealing (src/android/https_android.cpp); nothing is sent by this
-        if (getIntent().getBooleanExtra(EXTRA_QUIT, false)) { // a Stop game that found no game: nothing to show
+        // a Stop game that found no game: nothing to show; or the recent apps list while the mods are being moved: the launcher first
+        boolean moving = StorageMove.marker(GameFiles.dataDir(this)).exists();
+        if (moving || getIntent().getBooleanExtra(EXTRA_QUIT, false)) {
+            if (moving)
+                startActivity(new Intent(this, LauncherActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             finish();
             return;
         }

@@ -175,6 +175,105 @@ namespace gtasa::luahud
     inline float mapY(const Box &b, float vy) { return b.y + vy * b.h / kH; }
     inline float mapSize(const Box &b, float v) { return v * b.h / kH; } // sizes follow the height (text stays upright in any layout)
 
+    // How large a text is drawn (hud.textSize), in pixels. Dear ImGui's own measuring loads letters as it goes and belongs to the thread that draws,
+    // scripts ask on the game's: these are its rules (1.92, CalcTextSizeA without flags) over a table of letter widths. `next` reads one UTF-8 letter
+    // (const char *&p, const char *end) -> its code, `wide` gives a letter's width at `px`.
+    struct TextExtent
+    {
+        float w = 0, h = 0;
+    };
+    // figures of one width, so that a running clock or a speed does not shake; a text that wraps stays the font's own
+    inline bool evenFigures(const std::string &text, float wrap)
+    {
+        return wrap <= 0.0f && text.find('\n') == std::string::npos && std::any_of(text.begin(), text.end(), [](char c) { return c >= '0' && c <= '9'; });
+    }
+    // where the line that starts at s ends when it may be `room` wide
+    template <class Next, class Wide>
+    const char *lineEnd(const char *s, const char *end, float room, Next &&next, Wide &&wide)
+    {
+        enum { Other, Blank, Stop };
+        const char *const start = s, *cut = s; // cut: behind the last word that fits
+        float line = 0.0f, blanks = 0.0f, word = 0.0f;
+        for (int before = Other; s < end;)
+        {
+            const char *p = s;
+            const uint32_t c = next(p, end);
+            if (c == '\n')
+                return s;
+            if (c == '\r')
+            {
+                s = p;
+                continue;
+            }
+            const int now = c == ' ' || c == '\t' || c == 0x3000 ? Blank : c == '.' || c == ',' || c == ';' || c == '!' || c == '?' || c == '"' || c == 0x3001 || c == 0x3002 ? Stop : Other;
+            if (now == Blank)
+            {
+                if (before != Blank)
+                    cut = s, line += word, word = 0.0f;
+                blanks += wide(c);
+            }
+            else
+            {
+                if (before == Stop && now != Stop && !(c >= '0' && c <= '9'))
+                    cut = s, line += word + blanks, word = blanks = 0.0f;
+                word += wide(c);
+            }
+            if (word + blanks + line > room)
+            {
+                if (word + blanks > room)
+                    break; // a word wider than the line is cut
+                return cut;
+            }
+            before = now, s = p;
+        }
+        if (s == start && s < end)
+            next(s, end); // one letter at least
+        return s;
+    }
+    template <class Next, class Wide>
+    TextExtent textExtent(const std::string &text, float px, float wrap, Next &&next, Wide &&wide)
+    {
+        TextExtent t;
+        float line = 0.0f;
+        const char *s = text.c_str(), *const end = s + text.size();
+        if (evenFigures(text, wrap))
+        {
+            float cell = 0.0f;
+            for (uint32_t d = '0'; d <= '9'; ++d)
+                cell = std::max(cell, wide(d));
+            while (s < end)
+                if (const uint32_t c = next(s, end); c != '\r')
+                    t.w += c >= '0' && c <= '9' ? cell : wide(c);
+            return t.h = px, t;
+        }
+        const auto newLine = [&] { t.w = std::max(t.w, line), t.h += px, line = 0.0f; };
+        for (const char *eol = nullptr; s < end;)
+        {
+            if (wrap > 0.0f)
+            {
+                if (!eol)
+                    eol = lineEnd(s, end, wrap - line, next, wide);
+                if (s >= eol)
+                {
+                    newLine();
+                    while (s < end && (*s == ' ' || *s == '\t'))
+                        ++s;
+                    s += s < end && *s == '\n';
+                    eol = nullptr;
+                    continue;
+                }
+            }
+            const uint32_t c = next(s, end);
+            if (c == '\n')
+                newLine();
+            else if (c != '\r')
+                line += wide(c);
+        }
+        if (line > 0.0f || t.h == 0.0f) // a line break at the end adds nothing
+            newLine();
+        return t;
+    }
+
     class Model
     {
     public:

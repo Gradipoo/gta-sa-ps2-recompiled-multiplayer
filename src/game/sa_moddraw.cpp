@@ -1,4 +1,5 @@
 // [sa] Host-side model drawer for PC-format mod models: see sa_moddraw.h.
+#include "game/sa_ramview.h"
 #include "game/sa_carlogic_ctl.h"
 #include "util/clock.h" // sa_clock::nowNs
 #include "game/sa_keygen.h" // the game's model key (CKeyGen)
@@ -14,6 +15,7 @@
 #include "game/sa_mods.h"
 #include "game/sa_imgtxd.h" // [sa] dictionaries inside a mod's .img archive
 #include "game/sa_paintjobs.h"
+#include "game/sa_pardraw.h"
 #include "game/sa_pedpose.h" // [sa] PC peds posed with their own skeleton
 #include "game/sa_rwpc.h"
 #include "game/sa_vehfeat.h"
@@ -64,7 +66,7 @@ namespace sa::moddraw
         template <class T>
         unsigned long long ull(const std::atomic<T> &a) { return (unsigned long long)a.load(); }
 
-        uint8_t *g_ram = nullptr;
+        gtasa::RamPtr g_ram; // game/sa_ramview.h
         bool g_installed = false; // the chain hooks (game thread)
         std::atomic<bool> g_enabled{true};
         std::atomic<uint64_t> g_rearCoronasDropped{0}; // [sa] DOUBLELAMPS: counted in ownsRearLamps' callers ownsRearLamps
@@ -3303,16 +3305,19 @@ namespace sa::moddraw
             auto v = std::make_shared<KickView>();
             v->reg = current();
             v->active = modelsInUse(v->reg);
-            v->rest = !g_drawn.queued;
+            const bool side = gtasa::t_ramView != nullptr; // SA_PARDRAW: one state, the one it draws
+            v->rest = !side && !g_drawn.queued;
             v->frame = v->rest ? g_drawn.frame : guestFrame();
-            g_drawn.queued = true;
+            if (!side)
+                g_drawn.queued = true;
             if (!v->active)
                 return v;
             v->hide = g_hide.load(std::memory_order_relaxed);
             v->world = g_world.load(std::memory_order_relaxed);
             v->peds = g_peds.load(std::memory_order_relaxed);
             v->carId = g_carId.load(std::memory_order_relaxed);
-            v->drawn = g_drawn.state;
+            if (!side)
+                v->drawn = g_drawn.state;
             v->queued = gameState();
             static const bool one = sa_env::is1("SA_MODDRAW_ONEVIEW"); // a test of the tests: the state at the queue only
             if (one)
@@ -6290,7 +6295,7 @@ namespace sa::moddraw
 
     void frameDrawn()
     {
-        if (!g_installed)
+        if (!g_installed || gtasa::pardraw::frameIsOut()) // SA_PARDRAW: the drawing thread's copy holds still meanwhile (makeView)
             return;
         g_drawn.state = modelsInUse(current()) ? gameState() : GameState{};
         g_drawn.frame = guestFrame();
@@ -6358,6 +6363,8 @@ namespace sa::moddraw
                     return false;
                 }
                 note = "read when first drawn";
+                if (clumpStart(f.data->data(), f.data->size()) > 0)
+                    note += "; it has a moving texture, which stands still here";
                 return true;
             };
             formats::registerHandler(h);

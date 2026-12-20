@@ -29,7 +29,7 @@ namespace
                               {"display.aniso", 0}, {"display.msaa", 1}, {"graphics.lod_distance", 100}, {"graphics.view_distance", 100},
                               {"graphics.foliage_distance", 100}, {"graphics.light_distance", 100}, {"graphics.distant_lights", 0}};
     const Values kComputer = {{"graphics.motion_blur", 0}, {"graphics.heat_haze", 1}, {"graphics.glow", 1}, {"graphics.film_grain", 1},
-                              {"display.aniso", 2}, {"display.msaa", 1}, {"graphics.lod_distance", 125}, {"graphics.view_distance", 125},
+                              {"display.aniso", 8}, {"display.msaa", 1}, {"graphics.lod_distance", 125}, {"graphics.view_distance", 125},
                               {"graphics.foliage_distance", 100}, {"graphics.light_distance", 300}, {"graphics.distant_lights", 0}};
 
     Values with(Values v, const Values &changes)

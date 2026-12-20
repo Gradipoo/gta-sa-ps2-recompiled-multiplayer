@@ -89,8 +89,9 @@ perf_*.csv
 
 # release artifacts and the offline sources tools/deps.py fetch writes
 /deps/
-# what a macOS / Linux package carries (tools/package_bundle.py)
+# what a package carries (tools/package_bundle.py)
 /bundled/
+/python/
 # [sa] the NVIDIA Streamline SDK (tools/deps.py streamline): never in git
 /deps-nvidia/
 *.dmg

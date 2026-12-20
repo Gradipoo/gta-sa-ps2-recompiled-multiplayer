@@ -25,15 +25,17 @@ Everything else is under *More options*: how many can play, and the world you pl
 
 In a running game, load a save or start a new game first, then open **Settings > Multiplayer** (F2, or the gear on a touch screen).
 
-- **To host:** *Start a game*, choose how many can play, press *Start the game for others*. Then press **Copy invite** and send the message to
+- **To host:** *Host a game*, choose how many can play, press *Start the game for others*. Then press **Copy invite** and send the message to
   your friends (*Share invite* on a phone). It holds your addresses, the eight-letter **join code** and the game's version.
 - **To join:** copy the host's whole message and press **Paste invite**. The game tries every address in it until one answers. Games on the
-  same Wi-Fi or cable network are also listed by themselves: choose one and type the code.
-- **By hand:** the host's page shows the addresses too: *Your address* for the same network, *In another network* for a hotspot your phone or
-  computer has opened, *In your VPN* for Tailscale, ZeroTier and the like. The friend types one under *Join by address*, with the code.
-- **Your name** is made up at first, such as `pickle16`. Change it on the same page.
+  same Wi-Fi or cable network are also listed by themselves under *Games nearby*: choose one and type the code.
+- **By hand:** the host's *Invite a friend* shows the addresses too: *Your address* for the same network, *In another network* for a hotspot your phone or
+  computer has opened, *In your VPN* for Tailscale, ZeroTier and the like. The friend types one under *More > Join by address*, with the code.
+- **Your name** is made up at first, such as `pickle16`. Change it under *More*, or in a game on your own line in the list.
 - **Over the internet:** [the code alone](#join-with-the-code-alone), or a VPN that puts you in one network, such as Tailscale or ZeroTier, and the invite.
   [More ways, and a game that stays open](#over-the-internet-and-a-game-that-stays-open).
+- **In a game** the page shows who is here. *Race, fight and more* starts a game for all, *Invite a friend* has the code and the message, and *Host settings*
+  has who may join and the rules (a guest reads them under *Rules*).
 
 ### Over the internet, and a game that stays open
 
@@ -57,7 +59,7 @@ The host's line carries everything, and with more players it needs much more upl
 ### Join with the code alone
 
 Two homes cannot find each other by themselves. A very small server, the *meeting point*, tells each game where the other one is; then they talk directly. With it
-the Multiplayer page has one more choice, **Who can find this game?**
+*Host a game* (later *Host settings*) has one more choice, **Who can find this game?**
 
 | | Who gets in | What goes out |
 |---|---|---|
@@ -102,7 +104,7 @@ How the server works, what it stores, and how to run your own: [server/meeting](
 
 ### Who may join
 
-The host decides, on the same page, with or without the internet:
+The host decides, with or without the internet. The players are on the page itself, the rest under *Host settings*:
 
 - **The dot** before a name is the connection: green good, yellow slow, red no answer for some seconds. The words beside it say the same.
 - **Press a player** in the list: *Kick* (out now, may come back after a minute) or *Block* (out, and never again into your games). The host sees a sign such as `#4F2A` behind each name, so that two
@@ -113,7 +115,7 @@ The host decides, on the same page, with or without the internet:
 - **Lock the game**: nobody new. Who has been in comes back, for instance after a crash.
 - **Ask me before somebody joins**: on at the start. A message over the game says who wants in: press **Y**, hold D-pad right on a pad, or tap it, and the page opens with the question.
   After half a minute it shrinks to one line and stays until answered. Opening the page does not answer by itself. Who has been in this game comes back without asking.
-- **New code** (under the code, or under *Copy invite*): the old one opens nothing any more, who is in stays.
+- **New code** (under *Invite a friend*): the old one opens nothing any more, who is in stays.
 
 A block goes by a key that each installation makes for itself and proves, not by the name. Every host sees another key, so two hosts cannot compare their guests, and the meeting
 point sees none. The address counts only for the next ten minutes, as whole homes and mobile providers share one. Who installs the game anew has a new key: then a new code is the
@@ -146,10 +148,11 @@ Good to know:
 ### It does not connect
 
 After ten seconds without an answer the game says why, as far as it can know, and what to check (F2 > Multiplayer). It goes on asking meanwhile. **Check connection**,
-on the launcher's Join page and in F2 > Multiplayer, asks your friend's game once and says *Reached, 12 ms* or the reason. You do not join by it.
+on the launcher's Join page and in F2 > Multiplayer > More, asks your friend's game once and says *Reached, 12 ms* or the reason. You do not join by it.
 
 1. **The host's game has to run**, past the loading screen, on a phone in front.
 2. **The host's system has to allow it.** Windows, Mac and iPhone ask once whether the game may be reached or use the local network.
+   - Windows asks when you press *Start and host* in the launcher the first time, before the game starts. Say yes.
    - Windows, after a No: *Allow an app through Windows Firewall*, find the game, tick private and public. The host's page says when Windows blocks the game and
      opens that page.
    - Mac: System Settings > Privacy & Security > Local Network. iPhone: Settings > Apps > the game > Local Network.
@@ -191,7 +194,9 @@ else has taken, ends it at once. The streets start anew, and everybody has what 
 
 ### On a phone, or with a controller
 
-Nothing needs a keyboard. On a touch screen the gear at the top opens the settings; every row of the page is one tap, the cross closes it. *Paste
+Nothing needs a keyboard. While you host or are in somebody's game, the touch controls have a button with **two people** at the top: it opens this page,
+and closes it. It can be moved or switched off like every other button (*Edit layout*). Before that, the gear at the top opens the settings. Every row of the page is one tap, the arrow
+leads back, the cross closes it. *Paste
 invite* joins without typing. To type an address or a code, tap the field: the form stays in the upper half, above the phone's keyboard. With a controller
 you pick letters with the D-pad.
 
@@ -271,8 +276,8 @@ welcome, most of all from eight people on eight computers.
 ## Races
 
 While you are connected, press **R**. With a controller hold **Select** (View, Create, Minus) and press **up** on the D-pad;
-with touch controls tap the line with your place and time during a race (**Leave**).
-*F2 > Multiplayer > Race each other* opens the same menu. There is nothing to install, and it works with *Start without mods* too, in free roam and in a story save.
+with touch controls tap the two people at the top, then *Race, fight and more > Race each other*, or during a race the line with your place and time (**Leave**).
+*F2 > Multiplayer > Race, fight and more > Race each other* opens the same menu. There is nothing to install, and it works with *Start without mods* too, in free roam and in a story save.
 
 - **Race to my map marker**: put the target on the pause menu's map first. The race goes there along real roads.
 - **Ready-made tracks**: ten, each with a small map before you choose it, at least three in each part of the map: short streets, hills, the country, laps, and Mount Chiliad by bike.
@@ -313,7 +318,7 @@ Your tracks, best times and options are in the folder `races` of the data folder
 
 ## Fights
 
-A small deathmatch, for two to eight. *F2 > Multiplayer > Fight each other* opens its menu, and so does the last row of the race menu (**R**, Select + up).
+A small deathmatch, for two to eight. *F2 > Multiplayer > Race, fight and more > Fight each other* opens its menu, and so does the last row of the race menu (**R**, Select + up).
 Nothing to install, as with the races.
 
 - **Until**: first to 5, 10 or 20 kills, or 5 or 10 minutes.
@@ -337,7 +342,7 @@ At the end everybody sees the table; **Y** asks all for another round. Not durin
 
 ## Other games
 
-Below *Race each other* and *Fight each other* the page lists every other game that is built in, with how many can play it; a few are on the page, the rest behind *More games*.
+*Race, fight and more* lists every other game that is built in below *Race each other* and *Fight each other*, with how many can play it.
 Whoever starts one chooses in its menu and asks the others. They join with **Y** or say no with **N**, by tap on a phone. One game at a time: while a race, a fight or another game goes on, no
 second one begins for the same player. You get your place, car, weapons, money and health back afterwards. Who comes later can still join. If the one who started it leaves, it goes on.
 
@@ -689,7 +694,7 @@ computer is too slow for the game.
 again and waits for the guest to come back. `--new-game` checks that nothing starts before the first mission is over.
 `--free-roam` mixes free roam and story saves, and makes sure that a start without multiplayer is as it always was.
 
-`net_phone_check.py` goes through the page without a keyboard: the host is a window in a phone's shape that only fingers touch, the guest has only a
+`mp_button_check.py` plays the page and the touch button to it with one game and a stand-in for the friend. `net_phone_check.py` goes through the page without a keyboard: the host is a window in a phone's shape that only fingers touch, the guest has only a
 controller. Then the host's game stands still, as when another app is in front, and is put to sleep.
 
 `net_live_check.py` measures how exact the movement is. `--link DELAY JITTER LOSS` makes every datagram 50 to 70 ms late and loses 5 %. It prints

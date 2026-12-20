@@ -37,6 +37,8 @@ FIRST_START = ("First start: this downloads the build tools and the libraries (i
                "game later from your disc took about 6 minutes on a fast Mac and takes longer on slower computers.")
 FIRST_START_BUNDLED = FIRST_START.replace("this downloads the build tools and the libraries (internet needed, about 1 GB on Windows) and",
                                           "the build tools and the libraries came with this download. This")
+# the Windows zip has Python and the libraries, not the compiler
+FIRST_START_WINDOWS = FIRST_START.replace("the build tools and the libraries (internet", "the build tools (internet")
 
 
 def newest_log(build=None, now=None, max_age=86400):
@@ -120,7 +122,7 @@ def main(argv=None):
     if args.first_start:
         if not os.path.isfile(os.path.join(tc.BUILD, "launcher", "build.ninja")):
             import bundled
-            print(FIRST_START_BUNDLED if bundled.present() else FIRST_START)
+            print((FIRST_START_WINDOWS if tc.IS_WINDOWS else FIRST_START_BUNDLED) if bundled.present() else FIRST_START)
         return 0
     if args.check_platform:
         if tc.steamos() and not (shutil.which("clang++") or shutil.which("g++")):  # an unlocked Deck with a compiler goes on

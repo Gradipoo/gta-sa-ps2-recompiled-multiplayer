@@ -76,6 +76,7 @@ Map	Harita
 On foot	Yaya
 Opens the pause menu's map and closes it again.	Duraklatma menüsündeki haritayı açar ve yeniden kapatır.
 PS2 buttons	PS2 düğmeleri
+Progress since your last save is lost.	Son kayıttan beri oynadıkların kaybolur.
 Reset all	Hepsini sıfırla
 Save as new	Yeni olarak kaydet
 Saved layouts	Kayıtlı yerleşimler
@@ -202,6 +203,7 @@ CLEO script data, not installed (a script reads it itself)	CLEO betik verisi, ku
 CLEO scripts	CLEO betikleri
 CRT filter	CRT filtresi
 Camera	Kamera
+Camera centres behind CJ	Kamera CJ'nin arkasına döner
 Camera follows the player	Kamera oyuncuyu izler
 Camera sensitivity	Kamera hassasiyeti
 Camera smoothing	Kamera yumuşatma
@@ -411,6 +413,7 @@ FIND A MOD	MOD BUL
 FPS counter size	FPS sayacı boyutu
 FPS counter text	FPS sayacı yazısı
 FSR 1 (sharp)	FSR 1 (keskin)
+Fair enemy aim on foot	Yürürken adil düşman nişanı
 Far streets and cars glow at night.	Uzak sokaklar ve arabalar geceleri parlar.
 Fast loading screens	Hızlı yükleme ekranları
 File: {0}	Dosya: {0}
@@ -498,6 +501,13 @@ Graphics	Grafik
 Graphics card	Ekran kartı
 Greyed because Render scale (F2 > Graphics > Quality) is not "Match window": the other scales draw at a fixed multiple of 640x448 (the upscaler enlarges those too). The row "Match window and 67 %" below switches Render scale to Match window and sets 67 % in one step.	Soluk, çünkü Çizim ölçeği (F2 > Grafik > Kalite) "Pencereye uy" değil: diğer ölçekler 640x448'in sabit bir katında çizer (ölçekleyici onları da büyütür). Aşağıdaki "Pencereye uy ve %67" satırı Çizim ölçeği'ni Pencereye uy yapar ve %67'yi tek adımda ayarlar.
 Grow model memory when needed	Gerekince model belleğini büyüt
+Gyro aiming	Jiroskopla nişan alma
+Turn the controller to aim. Needs a pad with a gyro, or a phone.	Nişan almak için kolu çevir. Jiroskopu olan bir kol ya da bir telefon gerekir.
+While aiming	Nişan alırken
+Gyro sensitivity	Jiroskop hassasiyeti
+How far the camera turns for a turn of the controller. 5 is one to one.	Kol çevrildiğinde kameranın ne kadar döneceği. 5, bire bir demektir.
+Invert gyro vertical	Jiroskop dikeyini ters çevir
+Tilting the controller up looks down.	Kolu yukarı eğmek aşağı bakar.
 HESOYAM: health, armour, $250,000	HESOYAM: can, zırh, 250.000 $
 HUD	HUD
 HUD layout	HUD yerleşimi
@@ -816,7 +826,6 @@ None	Yok
 None (stock)	Yok (orijinal)
 Normal	Normal
 Normal weather cycle	Normal hava döngüsü
-Not available in SA yet: the game keeps running in the background.	SA'da henüz yok: oyun arka planda çalışmaya devam eder.
 Not changed: 	Değişmeyen:
 Not changed: the script's own key.	Değişmedi: betiğin kendi tuşu.
 Not changed: {0}	Değişmeyen: {0}
@@ -1288,7 +1297,7 @@ Stops every script and starts the mods' scripts again from their files.	Her beti
 Stops game time (day and night stay as they are).	Oyun zamanını durdurur (gece ve gündüz olduğu gibi kalır).
 Stored in the mod's own file {0} ({1}).	Modun kendi dosyasında saklanır: {0} ({1}).
 Stream cap	Akış sınırı
-Streamed models and textures in memory against the budget (Graphics > Draw distance > Model memory).	Bellekteki akış modelleri ve dokuları, bütçeye göre (Grafik > Çizim mesafesi > Model belleği).
+Streamed models and textures in memory against the budget (Graphics > Advanced > Model memory).	Bellekteki akış modelleri ve dokuları, bütçeye göre (Grafik > Gelişmiş > Model belleği).
 Stretch	Genişlet
 Strong	Güçlü
 Style	Stil
@@ -1544,7 +1553,7 @@ Weather	Hava
 Weather lock off	Hava kilidi kapalı
 Weather locked: {0}	Hava kilitlendi: {0}
 Weather: {0}	Hava: {0}
-What happens when another window is in front.	Başka bir pencere öndeyken ne olur.
+What happens when another window is in front. A multiplayer game is only muted, never paused.	Başka bir pencere öndeyken ne olur. Çok oyunculu oyunun yalnızca sesi kesilir, oyun duraklatılmaz.
 What it changes: {0}	Neyi değiştirir: {0}
 What it does	Ne yapar
 What the debug overlay shows.	Hata ayıklama katmanının ne gösterdiği.
@@ -1756,6 +1765,7 @@ English	English
 A snapshot is taken before every profile switch.	Her profil değişiminden önce bir anlık görüntü alınır.
 A soft glow around lit brake, reverse, turn signal and emergency lamps.	Yanan fren, geri vites, sinyal ve acil durum lambalarının çevresinde yumuşak bir parıltı.
 Advanced	Gelişmiş
+After you get out of a car, enemies aim like they do when you never drove. Off is the PS2.	Araçtan indikten sonra düşmanlar hiç araç kullanmamışsın gibi nişan alır. Kapalı PS2 usulüdür.
 CLEO scripts are switched off.	CLEO betikleri kapalı.
 CONFLICT {0}	ÇAKIŞMA {0}
 Clock position	Saat konumu
@@ -1964,6 +1974,7 @@ Loses	Kaybeder
 Movement	Hareket
 Next drive-by weapon. Shift + wheel up works too.	Sonraki araçtan ateş silahı. Shift + tekerlek yukarı da çalışır.
 Next weapon (vehicle)	Sonraki silah (araç)
+On foot the camera swings back behind CJ as he runs, a moment after you stop moving the mouse or touch.	Yürürken kamera, fareyi ya da dokunmayı bıraktıktan kısa süre sonra CJ'nin arkasına döner.
 On foot: L1 (the game's "fire when targeting" button; also part of the cheat codes).	Yürürken: L1 (oyunun "nişan alırken ateş" tuşu; hile kodlarının da parçası).
 On foot: R3. In a vehicle: L2 + R2 together. The middle mouse button does the same.	Yürürken: R3. Araçta: L2 + R2 birlikte. Fare orta tuşu da aynı işi yapar.
 On foot: crouch (left stick click, L3).	Yürürken: çömel (sol çubuğa basma, L3).
@@ -1999,8 +2010,6 @@ REPLACED	YERİNİ BAŞKASI ALDI
 Race each other	Yarışın
 Fight each other	Dövüşün
 Opens the fight menu: how many kills, which weapons, which place. The others get an invitation. Weapons, money and place are as before afterwards.	Dövüş menüsünü açar: kaç öldürme, hangi silahlar, neresi. Diğerlerine davet gider. Sonunda silahların, paran ve yerin eskisi gibi olur.
-All games for several players.	Birden fazla oyuncu için tüm oyunlar.
-More games	Daha fazla oyun
 {0} Made by {1}.	{0} Yapan: {1}.
 {0} players	{0} oyuncu
 {0} to {1} players	{0} - {1} oyuncu
@@ -2047,7 +2056,6 @@ Full	Dolu
 Game of {0}	{0} adlı oyuncunun oyunu
 Games on the same Wi-Fi or cable network show up here by themselves.	Aynı Wi-Fi ya da kablolu ağdaki oyunlar burada kendiliğinden görünür.
 How many can play, you included. Four is the usual choice. 5 to 8 ask more of the host: a fast line and a strong device.	Sen dahil kaç kişi oynayabilir. Olağan seçim dörttür. 5 ila 8 kişi, oyunu kurandan daha fazlasını ister: hızlı bir bağlantı ve güçlü bir cihaz.
-How others join	Diğerleri nasıl katılır
 In the same network your game is found by itself. Over the internet a VPN such as Tailscale or ZeroTier puts both in one network.	Aynı ağda oyunun kendiliğinden bulunur. İnternet üzerinden Tailscale ya da ZeroTier gibi bir VPN ikinizi aynı ağa koyar.
 In your car	Senin arabanda
 It ended.	Bitti.
@@ -2084,7 +2092,7 @@ The host has version {0}, you have {1}. Both need the same one.	Oyunu kuranda s�
 The invite is copied. Paste it into a message to your friends.	Davet kopyalandı. Arkadaşlarına bir mesaja yapıştır.
 The share menu does not open. Copy the invite instead.	Paylaşma menüsü açılmıyor. Onun yerine daveti kopyala.
 Try again: Settings > Multiplayer	Tekrar dene: Ayarlar > Çok oyunculu
-Up to eight people in one San Andreas, each with their own disc. From the moment you host or join, achievements are off until you close the game.	Tek San Andreas'ta sekiz kişiye kadar, herkes kendi diskiyle. Oyun kurduğun ya da katıldığın andan oyunu kapatana kadar başarımlar kapalıdır.
+From the moment you host or join, achievements are off until you close the game.	Oyun kurduğun ya da katıldığın andan oyunu kapatana kadar başarımlar kapalıdır.
 You have not copied an invite yet. Copy the host's whole message, then press this again.	Henüz bir davet kopyalamadın. Oyunu kuranın mesajının tamamını kopyala, sonra buna tekrar bas.
 Your addresses and the join code in one message. Send it to your friends: they press Paste invite.	Adreslerin ve katılma kodu tek mesajda. Arkadaşlarına gönder: onlar Daveti yapıştır'a basar.
 Your game is open, but its address is another one now. Send a new invite: Settings > Multiplayer	Oyunun açık ama adresi değişti. Yeni bir davet gönder: Ayarlar > Çok oyunculu
@@ -2103,7 +2111,6 @@ Play with friends in your network: start a game or join one. Opens its own page.
 Play with up to seven friends in your network: start a game for others or join one.	Ağındaki en fazla yedi arkadaşınla oyna: başkaları için oyun kur ya da birine katıl.
 Player {0}	Oyuncu {0}
 Press again	Tekrar bas
-Start a game	Oyun kur
 Start the game for others	Oyunu diğerlerine aç
 Tell it to the people you play with.	Birlikte oynadığın kişilere söyle.
 That is no address. It looks like 192.168.1.20	Bu bir adres değil. Şuna benzer: 192.168.1.20
@@ -2294,6 +2301,19 @@ Unblock	Engeli kaldır
 Waiting for your friend's game...	Arkadaşının oyunu bekleniyor...
 Who can find this game?	Bu oyunu kim bulabilir?
 Who may join	Kim katılabilir
+Host a game	Oyun kur
+Who can join, how many, and the rules.	Kim katılabilir, kaç kişi ve kurallar.
+Your name, joining by address, and a test of the connection.	Adın, adresle katılma ve bağlantı denemesi.
+Games nearby	Yakındaki oyunlar
+Change name	Adını değiştir
+Invite a friend	Arkadaşını davet et
+The code, and a message to send.	Kod ve gönderilecek bir mesaj.
+Race, fight and more	Yarış, dövüş ve dahası
+Everybody gets an invitation and can say no.	Herkes davet alır ve hayır diyebilir.
+Host settings	Kuranın ayarları
+Who may join, and what is allowed.	Kim katılabilir ve neye izin var.
+The host chooses them.	Onları oyunu kuran seçer.
+Connection	Bağlantı
 You and this player see each other's network address. Is it really your friend? The four signs behind the name stay the same for one player.	Sen ve bu oyuncu birbirinizin ağ adresini görürsünüz. Gerçekten arkadaşın mı? Adın arkasındaki dört işaret bir oyuncu için hep aynı kalır.
 Your Wi-Fi, and a VPN such as Tailscale. Nobody else gets an answer. For friends in other homes choose Friends with my code.	Wi-Fi ağın ve Tailscale gibi bir VPN. Başka kimse yanıt almaz. Başka evlerdeki arkadaşların için Kodumu bilen arkadaşlar'ı seç.
 No direct connection between your two networks. A VPN or a security app such as Kaspersky can cause this: pause it and join again. Otherwise use the same Wi-Fi, or Tailscale on both devices.	İki ağınız arasında doğrudan bağlantı kurulamıyor. Nedeni bir VPN ya da Kaspersky gibi bir güvenlik uygulaması olabilir: duraklat ve yeniden katıl. Olmazsa aynı Wi-Fi'ı ya da iki cihazda da Tailscale kullanın.
@@ -2372,3 +2392,29 @@ Import icon pack	Simge paketi ekle
 A zip of .svg pictures named after what the buttons do (docs: Icon packs).	Düğmelerin yaptığı işe göre adlandırılmış .svg resimlerinden bir zip (belgeler: Icon packs).
 Choose file	Dosya seç
 Built-in	Hazır
+OK	Tamam
+ENTER TEXT	METİN GİR
+ENTER A NUMBER	SAYI GİR
+Far	Uzak
+Very far	Çok uzak
+Custom	Özel
+How far you see the world in full detail. Farther costs frame rate.	Dünyayı tam ayrıntıyla ne kadar uzağa kadar göreceğin. Uzaklaştıkça kare hızı düşer.
+Gamepad layout	Oyun kolu düzeni
+Modern: the triggers are gas and brake in cars and on motorbikes.	Modern: arabalarda ve motosikletlerde tetikler gaz ve frendir.
+Classic	Klasik
+Modern	Modern
+Aimed ped's health	Hedefteki kişinin canı
+Arrow	Ok
+Bar	Çubuk
+Bar: a health bar over the person you aim at. Arrow: a small arrow, green to red with their health.	Çubuk: nişan aldığın kişinin üstünde can çubuğu. Ok: canına göre yeşilden kırmızıya dönen küçük bir ok.
+Grass	Çimen
+Faster frames	Daha hızlı kareler
+Draws a frame while the game works on the next one. Helps when the processor is too slow for your frame rate. Off in multiplayer.	Oyun sıradaki kareyi hesaplarken bir kareyi çizer. İşlemci seçtiğin kare hızına yetişemediğinde işe yarar. Çok oyunculuda kapalı.
+Off on this computer: it has too few processor cores.	Bu bilgisayarda kapalı: işlemci çekirdeği sayısı yetersiz.
+Off on this computer: it has too little memory.	Bu bilgisayarda kapalı: bellek yetersiz.
+Off on handhelds.	El konsollarında kapalı.
+Off until the next start: it had a problem.	Bir sorun oldu, oyun yeniden açılana kadar kapalı.
+Resting: it makes nothing faster here right now.	Beklemede: şu an burada bir şey hızlandırmıyor.
+At work now.	Şu an çalışıyor.
+Resting: not needed right now.	Beklemede: şu an gerek yok.
+The grass that grows on the ground. Simple is easier on a weak graphics chip.	Yerde büyüyen çimen. Basit, zayıf bir ekran kartını daha az yorar.

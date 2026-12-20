@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -36,5 +37,10 @@ namespace sa_net
     Firewall readFirewall(const std::string &program, int port);
     // The same from a thread of its own, looked up again every few seconds while somebody asks; Unknown until the first answer.
     Firewall firewallNow(const std::string &program, int port);
+    // Windows asks about a program when that program listens. This opens `port` and keeps it open while `read` says NotAsked, limitMs at most,
+    // and gives the last answer. Nobody is answered, no rule is made. BLOCKS: for `sa.exe --ask-firewall` (main.cpp), started by the launcher.
+    constexpr const char *kAskFirewallArg = "--ask-firewall";
+    constexpr int kAskFirewallMs = 60000;
+    Firewall askFirewall(uint16_t port, int limitMs, const std::function<Firewall()> &read);
     bool openFirewallPage(); // Windows' own "Allowed apps" page; false elsewhere
 }

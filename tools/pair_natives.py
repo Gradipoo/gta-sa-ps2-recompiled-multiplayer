@@ -172,7 +172,7 @@ def main():
         return 0
     if other_game():
         sys.exit("a game (sa.exe) is running: not started")
-    env = dict(gamectl.PERF_ENV, SA_ANIM_NODE_NATIVE="1", SA_ANIM_BLEND_NATIVE="1", PS2X_GIF_CHAIN_ASYNC="1")  # off by default: installed here so both sides exist
+    env = dict(gamectl.PERF_ENV, SA_ANIM_NODE_NATIVE="1", SA_ANIM_BLEND_NATIVE="1", SA_PARTICLES_NATIVE="1", PS2X_GIF_CHAIN_ASYNC="1")  # off by default: installed here so both sides exist
     env.update(e.split("=", 1) for e in a.env)
     results, bad = [], []
     deadline = time.time() + 1.5 * need + 120
