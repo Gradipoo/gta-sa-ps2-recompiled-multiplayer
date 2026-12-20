@@ -65,7 +65,8 @@
             int arg = 0;        // TeleportList: region index, -1 = all places
             int col = 0;        // [sa] its place in g_stack (0 = the tab's page): the column it is drawn in when pages cascade
             bool peek = false;  // [sa] cascading pages: opened by the mouse's hover only; the keys stay on the page under it until the mouse goes in
-            std::string selLabel; // [sa] the selected row's label when last drawn: a row added above it (Teleport's "recent") keeps the same row selected
+            std::string selLabel; // [sa] the selected row's label when last drawn, and how many rows there were: when a row is added above it
+            int rowsSeen = -1;    // (Teleport's "recent"), the same row stays selected
         };
         struct Row
         {
@@ -1021,11 +1022,13 @@
         {
             g_stack.resize(activeDepth());
         }
-        // [sa] the rows changed under the selection (a teleport adds a "recent" row above): select the same row again, by its label
+        // [sa] the rows changed under the selection (a teleport adds a "recent" row above): select the same row again, by its label.
+        // Only when the number of rows changed: a hover or a key that moved the selection keeps it.
         template <class R>
         void keepSel(Level &l, const std::vector<R> &rows)
         {
-            if (l.selLabel.empty() || (l.sel >= 0 && l.sel < static_cast<int>(rows.size()) && rows[static_cast<size_t>(l.sel)].label == l.selLabel))
+            if (l.selLabel.empty() || l.rowsSeen < 0 || l.rowsSeen == static_cast<int>(rows.size()) ||
+                (l.sel >= 0 && l.sel < static_cast<int>(rows.size()) && rows[static_cast<size_t>(l.sel)].label == l.selLabel))
                 return;
             for (size_t i = 0; i < rows.size(); ++i)
                 if (rows[i].label == l.selLabel)
@@ -1038,6 +1041,7 @@
         void noteSel(Level &l, const std::vector<R> &rows)
         {
             l.selLabel = l.sel >= 0 && l.sel < static_cast<int>(rows.size()) ? rows[static_cast<size_t>(l.sel)].label : std::string();
+            l.rowsSeen = static_cast<int>(rows.size());
         }
 
         // ---- drawing (own style: slate panel, amber accent, pill switches) ----
@@ -1191,7 +1195,7 @@
             ui::menufit::Need &need = ui::menufit::trainerNeed();
             // [sa] cascading pages: one width for every column of the tab (the widest page seen), so hovering does not make the columns jump
             if (begin)
-                need.begin(cascade().on ? g_nav.tab() + "/cascade"
+                need.begin(ui::unified::cascadeMenus(ui::touchmenu::touchMode()) ? g_nav.tab() + "/cascade"
                                         : g_nav.tab() + fmt<64>("/%d/%d/%d", static_cast<int>(g_stack.size()), static_cast<int>(lv.id), lv.arg));
             PanelGeo g = panelGeo(lv, static_cast<int>(rows.size()));
             g.x0 = 0.0f;
