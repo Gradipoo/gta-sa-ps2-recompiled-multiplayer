@@ -495,7 +495,7 @@ namespace update
     // ---- what an update never touches -----------------------------------------------------------------------------------
     std::vector<std::string> protectedTopLevel()
     {
-        return {".git", ".sa-build-dir", ".env", "build", "build_*", "deps", "disc", "gamefiles", "generated*", "mods", "logs", "crashes",
+        return {".git", ".sa-build-dir", ".env", "build", "build_*", "deps", "python", "disc", "gamefiles", "generated*", "mods", "logs", "crashes",
                 "captures", "reports", "screenshots", "recordings", "out", "GTASALauncher", "GTASALauncher.app", "GTASALauncher.exe",
                 "sa.ini", "launcher.ini", "update_check.json", "SLUS_*", "SLES_*", "SCUS_*", "third_party/parallel-gs"};
     }
@@ -507,7 +507,7 @@ namespace update
             return false;
         const size_t slash = rel.find('/');
         const std::string top = rel.substr(0, slash);
-        static const char *exact[] = {".git", ".sa-build-dir", ".env", "build", "deps", "disc", "gamefiles", "mods", "logs", "crashes",
+        static const char *exact[] = {".git", ".sa-build-dir", ".env", "build", "deps", "python", "disc", "gamefiles", "mods", "logs", "crashes",
                                       "captures", "reports", "screenshots", "recordings", "out", "gtasalauncher", "gtasalauncher.app",
                                       "gtasalauncher.exe", "sa.ini", "launcher.ini", "update_check.json"};
         for (const char *e : exact)

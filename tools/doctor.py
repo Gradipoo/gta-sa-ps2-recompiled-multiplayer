@@ -7,8 +7,8 @@
 
 Checks: the folder (where the game is built: write access, synced / network folders, path length, free space), the
 memory, the processor (which build it gets: AVX2, AVX or SSE4 - toolchain.cpu_level), the compiler (Windows: llvm-mingw, or that the build
-downloads it - with SA_TOOLCHAIN=msvc Visual Studio with the C++ tools and its clang-cl; Linux: build.py --check-deps), git
-when the dependencies aren't bundled (deps/), the disc (tools/sa_disc.py check), and the state of the build:
+downloads it - with SA_TOOLCHAIN=msvc Visual Studio with the C++ tools and its clang-cl; Linux: build.py --check-deps), whether
+the dependencies are bundled (deps/; the build downloads them otherwise, no git needed), the disc (tools/sa_disc.py check), and the state of the build:
 whether generated code is current (recompile.py's stamp) and whether build/sa.exe matches the source (build/build_info.json,
 file times). "next" says what to do: disc, tools, build or play. In a git checkout also the platform rules
 (docs/PLATFORM_RULES.md, tools/check_platform_rules.py). Nothing here changes anything.
@@ -298,13 +298,12 @@ def check_llvm_mingw():
 
 
 def check_downloads():
+    """The libraries the game's build needs: deps/ when there, else the build downloads them (GitHub tarballs,
+    toolchain.ensure_deps: no git needed)."""
     bundled = os.path.isdir(tc.DEPS_DIR)
     git = shutil.which("git")
-    ok = bundled or bool(git)
-    return {"bundled": bundled, "git": git or "", "ok": ok,
-            "message": "dependencies bundled (deps/)" if bundled else "git found: the first build downloads the "
-                       "dependencies" if git else "git not found: the first build needs it to download the dependencies "
-                       "(https://git-scm.com), or use a release, which bundles them"}
+    return {"bundled": bundled, "git": git or "", "ok": True,
+            "message": "dependencies bundled (deps/)" if bundled else "the first build downloads the dependencies"}
 
 
 def check_disc(given):
@@ -412,11 +411,18 @@ def check_platform_rules():
             "message": "ok" if not problems else "%d problem(s): python3 tools/check_platform_rules.py" % len(problems)}
 
 
+def python_bundled():
+    """Running on the Python a release carries (python\\ next to the launcher: tools/bundle_python.py) or the one
+    tools/get_python.cmd put into the source folder."""
+    exe = os.path.normcase(os.path.abspath(sys.executable or ""))
+    return exe.startswith(os.path.normcase(os.path.join(tc.ROOT, "python")) + os.sep) or \
+        os.path.isfile(os.path.join(os.path.dirname(exe), "VERSION.txt"))
+
+
 def run(given_iso):
     report = {"root": tc.ROOT, "game": {"id": tc.GAME, "title": tc.GAME_TITLE},
               "python": {"version": sys.version.split()[0], "path": sys.executable,
-                                          "bundled": os.path.normcase(sys.executable).startswith(
-                                              os.path.normcase(os.path.join(tc.ROOT, "python")))}}
+                                          "bundled": python_bundled()}}
     report["folder"] = check_folder()
     report["home"] = {k: tc.PATHS[k] for k in ("mode", "why", "home", "build", "data", "generated", "android", "disc")}
     ram = total_ram()

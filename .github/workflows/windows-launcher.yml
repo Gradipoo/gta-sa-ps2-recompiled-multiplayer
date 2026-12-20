@@ -54,16 +54,39 @@ jobs:
           SA_NO_SLOT: "1"
         run: python tools/build.py --launcher --bundle-source --no-docs
 
+      # The Python the player's computer runs the tools with: python.org's build, pinned (tools/bundle_python.py)
+      - name: Bundle Python
+        run: python tools/bundle_python.py build/launcher-dist/python
+
       - name: Check the bundle
         run: |
           $dist = "build/launcher-dist"
           if (-not (Test-Path "$dist/GTASALauncher.exe")) { throw "no GTASALauncher.exe in $dist" }
           if (-not (Test-Path "$dist/source/tools/build.py")) { throw "no source/ next to the launcher" }
+          if (-not (Test-Path "$dist/python/python.exe")) { throw "no python/ next to the launcher" }
           $bad = Get-ChildItem -Recurse $dist -Include *.iso,*.bin,*.cue,*.chd,*.cso,*.elf,*.img,SLUS_*,SLES_*,SCUS_* -File
           if ($bad) { $bad | ForEach-Object { Write-Error "game data in the bundle: $($_.FullName)" }; throw "game data in the bundle" }
           if (Test-Path "$dist/source/generated") { throw "generated code in the bundle" }
           $n = (Get-ChildItem -Recurse -File $dist).Count
           Write-Host "bundle: $n files"
+
+      # The bundled Python runs the player's tools from the bundled source, with no Python or git of the machine's:
+      # the doctor, and the library download (GitHub tarballs, no git) into a scratch folder
+      - name: Bundled Python runs the tools without git
+        run: |
+          $py = (Resolve-Path build/launcher-dist/python/python.exe).Path
+          Push-Location build/launcher-dist/source
+          $env:PATH = ($env:PATH -split ';' | Where-Object { -not (Test-Path (Join-Path $_ 'git.exe')) }) -join ';'
+          if (Get-Command git -ErrorAction SilentlyContinue) { throw "git is still on PATH" }
+          & $py -I -c "import ssl, sqlite3, json, urllib.request, tarfile, zipfile, lzma, hashlib; print('modules ok')"
+          if ($LASTEXITCODE -ne 0) { throw "the bundled Python is missing a module" }
+          & $py -I tools/doctor.py --json | Out-Null
+          if ($LASTEXITCODE -gt 1) { throw "doctor.py did not run with the bundled Python ($LASTEXITCODE)" }
+          & $py -I tools/deps.py fetch $env:RUNNER_TEMP/deps-check
+          if ($LASTEXITCODE -ne 0) { throw "deps.py fetch failed without git" }
+          & $py -I tools/deps.py check $env:RUNNER_TEMP/deps-check
+          if ($LASTEXITCODE -ne 0) { throw "deps.py check failed" }
+          Pop-Location
 
       # The game itself is built on the player's computer (it needs their disc), so CI cannot link it. The online
       # co-op files need no generated code: compile them for Windows with the same llvm-mingw the game uses.

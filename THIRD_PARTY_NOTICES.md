@@ -50,6 +50,12 @@ The exact pins are in the CMake files (`src/platform`, `src/rhi`, `third_party/P
 Android-only ones (SDL's Java sources, libadrenotools), in `tools/android.py`; `python3
 tools/deps.py list` prints them.
 
+## In the Windows launcher zip
+
+| Component | What | Licence |
+|---|---|---|
+| CPython 3.13 for Windows (x64) by the Python Software Foundation, from its `python` package on nuget.org (`tools/bundle_python.py`; `tools/get_python.cmd` downloads the same into a clone), with the Microsoft Visual C++ runtime (`vcruntime140.dll`, `vcruntime140_1.dll`), OpenSSL, SQLite, libffi, bzip2, xz and expat it ships with | `python/`: runs the build tools | PSF License Agreement (Python); the texts of Python and of the components it carries are in `python/LICENSE.txt` |
+
 ## In the Android APK, for building the game pack on the phone
 
 | Component | What | Licence |

@@ -36,9 +36,8 @@ if [ "$(uname)" = "Darwin" ] && ! xcode-select -p >/dev/null 2>&1; then
     exit 1
 fi
 python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)' || { echo "Python 3.8 or newer is needed: install python3 with your package manager (for example: sudo apt install python3 git)"; exit 1; }
-# git is only needed for the first build (it downloads the libraries into deps/); an update from the launcher (Settings > Updates)
-# replaces the source from a tarball and needs no git
-[ -d deps ] || command -v git >/dev/null || echo "[!] git not found: the first build downloads the libraries with it (for example: sudo apt install git)"
+# no git needed: the first build downloads the libraries as GitHub tarballs into deps/ (tools/deps.py), and an update from
+# the launcher (Settings > Updates) replaces the source from a tarball; git is only for "pull" in a git clone
 if [ "$PULL" = 1 ]; then
     [ -d .git ] || { echo "This folder is not a git clone, so there is nothing to pull: update it from the launcher (Settings > Updates)."; exit 1; }
     git pull --ff-only

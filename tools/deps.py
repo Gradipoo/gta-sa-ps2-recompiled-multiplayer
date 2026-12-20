@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """The open-source libraries the build downloads, bundled so a release builds without git or internet.
+fetch takes GitHub's tarball of each pinned tag (no git needed); git clone only for a repository elsewhere, or when
+the tarball fails and git is there. tools/build.py runs fetch itself before a fresh build (toolchain.ensure_deps).
 
     python tools/deps.py list [--platform windows|linux|macos]   what that build fetches (read from the CMake files)
-    python tools/deps.py fetch [DIR] [--platform P]        each one into DIR (default deps/): a shallow clone at its
-                                         pin without .git, on Windows the FFmpeg archive; DIR/manifest.json records the
+    python tools/deps.py fetch [DIR] [--platform P]        each one into DIR (default deps/): the tarball of its
+                                         pin (a shallow clone without .git), on Windows the FFmpeg archive; DIR/manifest.json records the
                                          pins and the platform
     python tools/deps.py check [DIR] [--platform P]        is DIR complete and at this source's pins? (exit 0 / 1)
     python tools/deps.py streamline [DIR] [--game-dir GAME]  [sa] the optional NVIDIA Streamline SDK (DLSS, Windows) into
@@ -238,6 +240,32 @@ def download(url, out):
     os.replace(out + ".part", out)
 
 
+def tarball_url(repo, tag):
+    """The tarball of tag for a github.com repository URL (None for another host: cloned with git)."""
+    m = re.match(r"https://github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/?$", repo)
+    if not m or not re.match(r"^[\w.+-]+$", tag):
+        return None
+    return "https://codeload.github.com/%s/%s/tar.gz/refs/tags/%s" % (m.group(1), m.group(2), tag)
+
+
+def _unpack_url(url, target, key):
+    """The archive at url (one top folder, .tar.gz or .tar.xz) unpacked as the folder target; key: its pin in HASHES."""
+    tmp = target + ".tar"
+    download(url, tmp)
+    if key:
+        verify(tmp, key)
+    with tarfile.open(tmp) as t:
+        if hasattr(tarfile, "data_filter"):  # Python 3.12 / backports; macOS' own python3 is 3.9
+            t.extractall(target + ".x", filter="data")  # py-ok: behind hasattr
+        else:
+            t.extractall(target + ".x")
+    os.remove(tmp)
+    inner = os.listdir(target + ".x")  # the archive holds one folder
+    _move(os.path.join(target + ".x", inner[0]) if len(inner) == 1 else target + ".x", target)
+    if os.path.isdir(target + ".x"):
+        _remove_tree(target + ".x")
+
+
 def fetch(out_dir, platform=None):
     platform = platform or this_platform()
     deps, ffmpeg = declared(platform)
@@ -253,20 +281,22 @@ def fetch(out_dir, platform=None):
         if archive:
             url = archive.format(tag=dep["tag"])
             print("[deps] %s %s (%s)" % (dep["name"], dep["tag"], url))
-            tmp = target + ".tar.xz"
-            download(url, tmp)
-            verify(tmp, "%s@%s" % (archive.rsplit("/", 1)[1], dep["tag"]))
-            with tarfile.open(tmp) as t:
-                if hasattr(tarfile, "data_filter"):  # Python 3.12 / backports; macOS' own python3 is 3.9
-                    t.extractall(target + ".x", filter="data")  # py-ok: behind hasattr
-                else:
-                    t.extractall(target + ".x")
-            os.remove(tmp)
-            inner = os.listdir(target + ".x")  # the archive holds one folder
-            _move(os.path.join(target + ".x", inner[0]) if len(inner) == 1 else target + ".x", target)
-            if os.path.isdir(target + ".x"):
-                _remove_tree(target + ".x")
+            _unpack_url(url, target, "%s@%s" % (archive.rsplit("/", 1)[1], dep["tag"]))
             continue
+        # GitHub's tarball of the pinned tag: the same files a shallow clone gives, without git (a player needs no git)
+        url = tarball_url(dep["repo"], dep["tag"])
+        if url:
+            print("[deps] %s %s (%s)" % (dep["name"], dep["tag"], url))
+            try:
+                _unpack_url(url, target, None)
+                continue
+            except (OSError, ValueError, tarfile.TarError) as e:
+                if not shutil.which("git"):
+                    tc.fail("downloading %s failed: %s" % (url, e), "download_failed")
+                print("[deps] %s: the tarball failed (%s), cloning with git instead" % (dep["name"], e))
+                for leftover in (target, target + ".x"):
+                    if os.path.isdir(leftover):
+                        _remove_tree(leftover)
         print("[deps] %s %s (%s)" % (dep["name"], dep["tag"], dep["repo"]))
         cmd = ["git", "-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1", "--branch", dep["tag"],
                dep["repo"], target]

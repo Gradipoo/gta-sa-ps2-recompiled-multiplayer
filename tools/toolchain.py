@@ -1309,8 +1309,9 @@ def configure(env, force=False, build_dir=BUILD_DIR, defines=None):
     streamline = {"1": "ON", "0": "OFF"}.get(os.environ.get("SA_STREAMLINE", "").strip())
     if streamline and streamline != cached_value(build_dir, "SA_STREAMLINE"):
         defines = dict(defines or {}, SA_STREAMLINE=streamline)
-    if configured and not force and not defines:
+    if configured and not force and not defines and not deps_stale():
         return
+    ensure_deps(configured)
     cmd = ["cmake", "-S", ROOT, "-B", build_dir, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DPS2X_ENABLE_AGRESSIVE_LOGS=OFF"]
     cmd += ["-D%s=%s" % (k, v) for k, v in (defines or {}).items()]
     cmd += compiler_defines(env) + ccache_defines() + deps_defines() + python_defines()
@@ -1376,6 +1377,43 @@ def drop_other_compiler(build_dir, env):
 
 
 DEPS_DIR = os.path.join(ROOT, "deps")
+
+
+def deps_stale():
+    """A complete deps/ (tools/deps.py fetch) made for other pins than this source's: an update changed them."""
+    if os.environ.get("SA_NO_DEPS", "").strip() == "1" or not os.path.isfile(os.path.join(DEPS_DIR, "manifest.json")):
+        return False
+    import deps  # here: deps.py imports this module
+    return bool(deps.check(DEPS_DIR))
+
+
+def ensure_deps(configured):
+    """deps/ (tools/deps.py fetch) made or refreshed before CMake runs, so a build needs no git: on a fresh tree (or
+    with no git on this computer) when it is missing, and whenever a complete one no longer matches the source's pins
+    (an update changed them). A configured tree without deps/ and with git keeps downloading as before. SA_NO_DEPS=1:
+    never (CMake's FetchContent clones with git)."""
+    if os.environ.get("SA_NO_DEPS", "").strip() == "1":
+        return
+    import deps  # here: deps.py imports this module
+    if os.path.isfile(os.path.join(DEPS_DIR, "manifest.json")):
+        problems = deps.check(DEPS_DIR)
+        if not problems:
+            return
+        print("[deps] %s no longer matches this source (%s): fetching again" % (show(DEPS_DIR), problems[0]))
+    elif os.path.isdir(DEPS_DIR) or (configured and shutil.which("git")):
+        return  # a hand-made deps/ (see deps_defines), or a clone's tree that FetchContent keeps up to date
+    else:
+        print("[deps] downloading the libraries the build needs into " + show(DEPS_DIR))
+    fresh = DEPS_DIR + ".new"
+    for old in (fresh, DEPS_DIR + ".old"):
+        if os.path.isdir(old):
+            sa_paths.rmtree_readonly(old)
+    deps.fetch(fresh)
+    if os.path.isdir(DEPS_DIR):
+        os.replace(DEPS_DIR, DEPS_DIR + ".old")
+    os.replace(fresh, DEPS_DIR)
+    if os.path.isdir(DEPS_DIR + ".old"):
+        sa_paths.rmtree_readonly(DEPS_DIR + ".old")
 
 
 def deps_defines(deps_dir=DEPS_DIR):
