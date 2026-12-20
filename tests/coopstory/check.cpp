@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 using namespace gtasa::coopstory;
 
@@ -88,6 +89,29 @@ int main()
     const uint8_t fl[] = {6, 0, 0, 0x80, 0x3F};
     check(floatOperand(fl, sizeof fl, f, len) && f == 1.0f && len == 5, "float operand (SET_CUTSCENE_OFFSET)");
     check(!floatOperand(i8, sizeof i8, f, len), "an int is not a float");
+
+    // mission triggers: a 00FF on-foot marker check ($PLAYER_ACTOR global, three floats, three floats, int8 1), then a 0417 11
+    {
+        std::vector<uint8_t> img(64, 0x00);
+        auto put = [&](std::initializer_list<int> b) { for (int x : b) img.push_back((uint8_t)x); };
+        auto fl = [&]() { put({6, 0, 0, 0x80, 0x3F}); };
+        const size_t locAt = img.size();
+        put({0xFF, 0x00, 2, 0x30, 0x00}); fl(); fl(); fl(); fl(); fl(); fl(); put({4, 1});
+        put({0x4D, 0x00, 1, 0, 0, 0, 0}); // GOTO_IF_FALSE
+        const size_t launchAt = img.size();
+        put({0x17, 0x04, 4, 11});
+        // a marker check that is not drawn (int8 0) and one far from any launch
+        put({0xFF, 0x00, 2, 0x30, 0x00}); fl(); fl(); fl(); fl(); fl(); fl(); put({4, 0});
+        size_t l = 0;
+        check(markerLocate(img.data() + locAt, img.size() - locAt, l) && l == 2 + 3 + 6 * 5 + 2, "00FF with its marker drawn is a marker check");
+        check(!markerLocate(img.data() + launchAt, img.size() - launchAt, l), "0417 is not a marker check");
+        const auto t = missionTriggers(img.data(), 0, img.size());
+        check(t.size() == 1 && t[0] == locAt, "the marker check before 0417 is a mission trigger, the undrawn one after it is not");
+        std::vector<uint8_t> far(img.begin(), img.begin() + (long)launchAt);
+        far.insert(far.end(), 2000, 0);
+        far.insert(far.end(), {0x17, 0x04, 4, 11});
+        check(missionTriggers(far.data(), 0, far.size()).empty(), "a marker check 2000 bytes before a launch is not claimed");
+    }
 
     // wire
     StateMsg s{};

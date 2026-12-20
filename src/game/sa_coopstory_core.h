@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstring>
 #include <set>
+#include <vector>
 
 namespace gtasa::coopstory
 {
@@ -174,5 +175,85 @@ namespace gtasa::coopstory
         default:
             return false;
         }
+    }
+    // ---- the story's mission triggers, found in the main script (sa_coopstory.cpp holds them back on joiners) ----
+    // The length of the operand at `p` (its type byte first), 0 when it is not one this reader knows.
+    inline size_t operandLen(const uint8_t *p, size_t n)
+    {
+        if (n == 0)
+            return 0;
+        size_t len = 0;
+        switch (p[0])
+        {
+        case 1: case 6: len = 5; break;              // int32, float
+        case 2: case 3: case 10: case 11: len = 3; break; // global / local (text) variables
+        case 4: len = 2; break;                      // int8
+        case 5: len = 3; break;                      // int16
+        case 7: case 8: case 12: case 13: len = 7; break; // arrays
+        case 9: len = 9; break;                      // 8-byte text
+        case 14: len = n > 1 ? 2u + p[1] : 0; break; // text with its length
+        case 15: len = 17; break;                    // 16-byte text
+        default: return 0;
+        }
+        return len <= n ? len : 0;
+    }
+
+    // A LOCATE_CHAR_* check (on foot / in a car / any means, 2D or 3D) that draws its marker (the last operand, int 1): the commands
+    // a story mission's trigger waits on. `p` is at its opcode; true with its length.
+    inline bool markerLocate(const uint8_t *p, size_t n, size_t &len)
+    {
+        if (n < 2)
+            return false;
+        const uint16_t op = (uint16_t)((p[0] | (p[1] << 8)) & 0x7FFF);
+        int params = 0;
+        if (op >= 0x00EC && op <= 0x00EE)
+            params = 6; // char, x, y, rx, ry, sphere
+        else if (op >= 0x00FE && op <= 0x0100)
+            params = 8; // char, x, y, z, rx, ry, rz, sphere
+        else
+            return false;
+        size_t at = 2;
+        for (int k = 0; k < params; ++k)
+        {
+            const size_t l = operandLen(p + at, n - at);
+            if (!l)
+                return false;
+            if (k == 0 && p[at] != 2 && p[at] != 3)
+                return false; // the char: a variable
+            if (k > 0 && k < params - 1 && p[at] != 6 && p[at] != 2 && p[at] != 3)
+                return false; // coordinates and radii: floats or variables
+            if (k == params - 1 && !(p[at] == 4 && p[at + 1] == 1))
+                return false; // the marker is drawn: int8 1
+            at += l;
+        }
+        len = at;
+        return true;
+    }
+
+    // The offsets in `img[from, to)` of the marker checks that lead to a story mission: each 0417 LOAD_AND_LAUNCH_MISSION <int> claims
+    // the marker checks in the `window` bytes before it (and after the 0417 before it).
+    inline std::vector<uint32_t> missionTriggers(const uint8_t *img, size_t from, size_t to, size_t window = 1536)
+    {
+        std::vector<uint32_t> locs, out;
+        size_t lastLaunch = from;
+        for (size_t o = from; o + 4 < to; ++o)
+        {
+            size_t len = 0;
+            if (markerLocate(img + o, to - o, len))
+            {
+                locs.push_back((uint32_t)o);
+                continue;
+            }
+            int32_t idx = 0;
+            if (img[o] == 0x17 && img[o + 1] == 0x04 && intOperand(img + o + 2, to - o - 2, idx, len) && idx > 0 && idx < 400)
+            {
+                for (uint32_t l : locs)
+                    if (l >= lastLaunch && l + window >= o)
+                        out.push_back(l);
+                locs.clear();
+                lastLaunch = o;
+            }
+        }
+        return out;
     }
 }

@@ -16,6 +16,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <unordered_set>
 
 namespace gtasa::coopstory
 {
@@ -92,6 +93,29 @@ namespace gtasa::coopstory
         } A;
         std::atomic<bool> g_cutLoaded{false}; // 02E5's answer (a script call's callback: no g_mu there)
         std::atomic<uint32_t> g_cutsPlayed{0}, g_cutsCleared{0}, g_textsShown{0};
+        // a joiner's own story missions held back: the main script's marker checks that lead to a 0417 (missionTriggers), found once;
+        // the one that just ran is answered "not there" when its script's next command starts (game thread)
+        std::unordered_set<uint32_t> g_triggers;
+        bool g_triggersFound = false;
+        uint32_t g_holdPending = 0;
+        std::atomic<uint32_t> g_triggersHeld{0}, g_triggerCount{0};
+        constexpr uint32_t kOffScriptCond = 0xC5;
+        void findTriggers()
+        {
+            g_triggersFound = true;
+            const uint32_t base = addr::kScriptSpace;
+            const uint32_t seg1 = r32(base + 3);
+            if (!ram() || ram()[base] != 0x02 || seg1 < 16 || seg1 > 0x20000)
+                return;
+            const uint32_t seg2 = r32(base + seg1 + 3);
+            const uint32_t mainSize = seg2 > seg1 && seg2 < 0x100000 ? r32(base + seg2 + 8) : 0;
+            if (mainSize <= seg1 || mainSize > 0x40000 || !span(base, mainSize))
+                return;
+            for (uint32_t o : missionTriggers(ram() + base, seg1, mainSize))
+                g_triggers.insert(base + o);
+            g_triggerCount.store((uint32_t)g_triggers.size());
+            std::fprintf(stderr, "[coopstory] %zu story mission triggers found in the main script (held back on joiners)\n", g_triggers.size());
+        }
         uint8_t g_hostShownVotes = 0xFF;
         Clock::time_point g_sentAt{};
         uint32_t g_sent = 0, g_received = 0, g_votesIn = 0;
@@ -347,10 +371,10 @@ namespace gtasa::coopstory
             char b[768];
             std::snprintf(b, sizeof b,
                           "ok online=%d host=%d me=%d players=%d mission=%d missionSeq=%u textSeq=%u inCut=%d cut=%s cutSeq=%u votes=%d/%d passed=%d "
-                          "ended=%u | hostState=%d hostMission=%d hostFlags=%u hostCut=%u hostVotes=%u/%u myVote=%u frozen=%u cutHere=%d cutsPlayed=%u cutsCleared=%u texts=%u | sent=%u received=%u votesIn=%u",
+                          "ended=%u | hostState=%d hostMission=%d hostFlags=%u hostCut=%u hostVotes=%u/%u myVote=%u frozen=%u cutHere=%d cutsPlayed=%u cutsCleared=%u texts=%u triggers=%u triggersHeld=%u | sent=%u received=%u votesIn=%u",
                           g_online, g_host, g_myId, playersLocked(), L.mission, L.missionSeq, L.textSeq, L.inCut, L.cutName[0] ? L.cutName : "-", L.cutSeq,
                           g_vote.votes(), votesNeeded(playersLocked()), g_vote.passed(), L.ended, g_heard, H.mission, H.flags, H.cutSeq, H.votes,
-                          H.needed, g_myVoteCut, A.frozenCut, (int)A.cut, g_cutsPlayed.load(), g_cutsCleared.load(), g_textsShown.load(), g_sent, g_received,
+                          H.needed, g_myVoteCut, A.frozenCut, (int)A.cut, g_cutsPlayed.load(), g_cutsCleared.load(), g_textsShown.load(), g_triggerCount.load(), g_triggersHeld.load(), g_sent, g_received,
                           g_votesIn);
             return b;
         }
@@ -361,6 +385,27 @@ namespace gtasa::coopstory
         if (!ram() || !span(script, 0xE0))
             return;
         const uint32_t ip = r32(script + kOffScriptIp);
+        if (g_joinedA.load(std::memory_order_relaxed))
+        {
+            // a joiner plays the host's story: its own mission markers answer "not there" (the condition byte only, between two
+            // commands of one tick, as the front-door hold in sa_networld: nothing reaches a save)
+            if (g_holdPending == script)
+            {
+                g_holdPending = 0;
+                if (trainer::guestRam()[script + kOffScriptCond] != 0)
+                {
+                    trainer::guestRam()[script + kOffScriptCond] = 0;
+                    if (g_triggersHeld.fetch_add(1) == 0)
+                        std::fprintf(stderr, "[coopstory] a story mission marker held back on this joiner (the host's story is the group's)\n");
+                }
+            }
+            if (!g_triggersFound)
+                findTriggers();
+            if (g_triggers.count(ip))
+                g_holdPending = script;
+        }
+        else
+            g_holdPending = 0;
         if (!span(ip, 24))
             return;
         const uint16_t op = r16(ip) & 0x7FFFu;
