@@ -53,6 +53,7 @@ namespace gtasa::coopstory
             int16_t mission = -1;
             uint32_t missionSeq = 0, cutSeq = 0;
             bool inCut = false, sawThread = false;
+            bool shared = false; // the mission was started while this game hosted: its cutscenes are everyone's
             uint8_t ended = 0;
             char cutName[9] = {};
             int quiet = 0; // frames with no mission thread and ONMISSION clear
@@ -114,7 +115,7 @@ namespace gtasa::coopstory
             if (!g_online)
                 return false;
             if (g_host)
-                return L.inCut && playersLocked() > 1;
+                return L.inCut && L.shared && playersLocked() > 1;
             return g_heard && (H.flags & kInCutscene) && Clock::now() - g_heardAt < std::chrono::milliseconds(kHostQuietMs);
         }
         std::string cutLabel(const char *name) { return name[0] ? std::string(name) : std::string("the cutscene"); }
@@ -219,14 +220,14 @@ namespace gtasa::coopstory
                 if (L.quiet >= kEndQuietFrames)
                 {
                     std::fprintf(stderr, "[coopstory] mission %d ended\n", L.mission);
-                    L.mission = -1, L.sawThread = false, L.quiet = 0, ++L.ended, g_dirty = true;
+                    L.mission = -1, L.sawThread = false, L.quiet = 0, ++L.ended, g_dirty = true, L.shared = false;
                     if (L.inCut)
                         L.inCut = false;
                 }
             }
             if (g_online && g_host)
             {
-                if (L.inCut && playersLocked() > 1)
+                if (L.inCut && L.shared && playersLocked() > 1)
                 {
                     g_vote.keepOnly(g_players);
                     if (g_vote.passNow(playersLocked()))
@@ -310,7 +311,10 @@ namespace gtasa::coopstory
                 if (!A.frozenCut)
                     control(false);
                 A.frozenCut = H.cutSeq, A.votes = 0xFF;
-                if (g_playCuts && name[0])
+                const bool ownStory = L.mission >= 0 || L.inCut; // this game's own mission or cutscene: never a second one on top
+                if (ownStory)
+                    std::fprintf(stderr, "[coopstory] not playing the host's cutscene here: this game is in its own %s\n", L.inCut ? "cutscene" : "mission");
+                if (g_playCuts && name[0] && !ownStory)
                 {
                     if (A.cut != Applied::kNone)
                         cutClearLocked("the host is on its next cutscene");
@@ -374,6 +378,7 @@ namespace gtasa::coopstory
             if (!intOperand(p, 20, idx, len))
                 return;
             L.mission = (int16_t)idx, L.sawThread = false, L.quiet = 0, ++L.missionSeq, g_dirty = true;
+            L.shared = g_online && g_host;
             std::fprintf(stderr, "[coopstory] mission %d starts (%s)\n", idx, g_online ? (g_host ? "host: shared" : "joined: own story") : "offline");
             break;
         }
@@ -427,7 +432,7 @@ namespace gtasa::coopstory
             L.inCut = true, ++L.cutSeq, g_dirty = true, L.cutArea = L.area;
             g_vote.begin(L.cutSeq);
             std::fprintf(stderr, "[coopstory] cutscene %s starts (#%u)%s\n", L.cutName[0] ? L.cutName : "?", L.cutSeq,
-                         g_online && g_host && playersLocked() > 1 ? ": skipping is a vote" : "");
+                         g_online && g_host && L.shared && playersLocked() > 1 ? ": skipping is a vote" : "");
             break;
         case kOpClearCutscene:
             if (L.inCut)
@@ -499,8 +504,11 @@ namespace gtasa::coopstory
                 return;
             StateMsg s{};
             s.sub = kSubState;
-            s.flags = (uint8_t)((L.mission >= 0 ? kOnMission : 0) | (L.inCut ? kInCutscene : 0) | (g_skipCut || g_vote.passed() ? kSkipping : 0));
-            s.mission = L.mission, s.missionSeq = L.missionSeq, s.cutSeq = L.cutSeq;
+            // only a mission started while hosting is the group's (not the host's own opening PROLOG1 still playing when a friend
+            // joins: a joiner loading that copy on top of its own crashed in CWorld::Remove, seen live)
+            const bool shared = L.mission >= 0 && L.shared;
+            s.flags = (uint8_t)((shared ? kOnMission : 0) | (shared && L.inCut ? kInCutscene : 0) | (g_skipCut || g_vote.passed() ? kSkipping : 0));
+            s.mission = shared ? L.mission : (int16_t)-1, s.missionSeq = L.missionSeq, s.cutSeq = L.cutSeq;
             s.votes = (uint8_t)g_vote.votes(), s.needed = (uint8_t)votesNeeded((int)players.size()), s.ended = L.ended;
             s.x = x, s.y = y, s.z = z;
             std::memcpy(s.cutName, L.cutName, 8);
