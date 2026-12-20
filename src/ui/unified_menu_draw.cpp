@@ -59,7 +59,11 @@ namespace ui::unified
         }
         p.railX0 = x;
         p.railW = railW;
-        if (compactPages() && !railFocus && !cascadeMenus(touch)) // [sa] inside a page: no rail, the page starts at the left edge (cascading pages keep it)
+        // [sa] cascading pages keep the rail where two pages fit beside it (the trainer's cascade() asks the same of the room)
+        const float cascadeRight = m.x1 - availW * 0.02f;
+        const float cascadePageW = std::min(pageW, availW * 0.95f - railW - gap);
+        const bool cascade = cascadeMenus(touch) && x + railW + gap + 2.0f * cascadePageW + gap <= cascadeRight;
+        if (compactPages() && !railFocus && !cascade) // [sa] inside a page: no rail, the page starts at the left edge
         {
             p.showRail = false;
             p.pageX0 = x;

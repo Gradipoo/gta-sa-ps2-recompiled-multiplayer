@@ -40,7 +40,10 @@ theme, rows, switches, focus, toasts and touch rules.
   it, like a desktop menu's submenus, instead of replacing it. Hovering a row that opens a page shows that page beside (the
   keys stay on the page you were on until the mouse goes into the new one); hovering another rail tab shows that tab's page,
   and the mouse can then hover and click its rows straight away. Right opens the highlighted page beside, Left closes the
-  last column; Enter, Backspace / Esc and the pad work as before. When the columns do not all fit, the deepest stay in view.
+  last column; Enter, Backspace / Esc and the pad work as before. While a page is open beside, the hover moves to another
+  row or tab only once the mouse rests there a moment (0.3 s), so a diagonal path to the page beside does not close it. When
+  the columns do not all fit, the deepest stay in view; where not even two pages fit beside the rail (a small window, large
+  text), pages open one at a time as before.
   Pages that start something (the tuning garage) still open only on a click. `SA_MENU_CASCADE=0` gives one page at a time.
 - **Layout** (docs/UX_MENUS.md): the page is as wide as its rows (Interface > Menus > *Menu rows*: Compact by default or
   Roomy; `SA_MENU_FIT=2|1`), and on a phone or tablet held upright it is a bottom sheet under the

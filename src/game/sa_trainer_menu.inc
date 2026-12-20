@@ -65,6 +65,7 @@
             int arg = 0;        // TeleportList: region index, -1 = all places
             int col = 0;        // [sa] its place in g_stack (0 = the tab's page): the column it is drawn in when pages cascade
             bool peek = false;  // [sa] cascading pages: opened by the mouse's hover only; the keys stay on the page under it until the mouse goes in
+            std::string selLabel; // [sa] the selected row's label when last drawn: a row added above it (Teleport's "recent") keeps the same row selected
         };
         struct Row
         {
@@ -981,12 +982,33 @@
                 return c;
             const ui::theme::Metrics &m = ui::theme::metrics();
             const float gap = std::round(fs * 0.5f), right = m.x1 - (m.x1 - m.x0) * 0.02f;
-            const int fit = std::max(1, static_cast<int>((right - pl.pageX0 + gap) / (pl.pageW + gap)));
+            const int fit = static_cast<int>((right - pl.pageX0 + gap) / (pl.pageW + gap));
+            if (fit < 2) // [sa] a small window (or large text): a page beside would cover this one; one page at a time, as before
+                return c;
             c.on = true;
             c.first = std::max(0, static_cast<int>(g_stack.size()) - fit);
             c.step = pl.pageW + gap;
             return c;
         }
+        // [sa] cascading pages: the hover changes what is open only once the mouse rests on a row (or tab) a moment, so a diagonal
+        // path to the page beside, across other rows, does not close it (a desktop menu's submenu delay)
+        struct Dwell
+        {
+            int key = -1;
+            double since = 0.0;
+            bool held(int k, double t)
+            {
+                if (key != k)
+                {
+                    key = k;
+                    since = t;
+                }
+                return t - since >= 0.3;
+            }
+            void reset() { key = -1; }
+            bool waiting() const { return key >= 0; }
+        };
+        Dwell g_rowDwell, g_railDwell;
         // the pages the keys work on: the stack without the hover-opened pages at its end
         size_t activeDepth()
         {
@@ -998,6 +1020,24 @@
         void dropPeeks()
         {
             g_stack.resize(activeDepth());
+        }
+        // [sa] the rows changed under the selection (a teleport adds a "recent" row above): select the same row again, by its label
+        template <class R>
+        void keepSel(Level &l, const std::vector<R> &rows)
+        {
+            if (l.selLabel.empty() || (l.sel >= 0 && l.sel < static_cast<int>(rows.size()) && rows[static_cast<size_t>(l.sel)].label == l.selLabel))
+                return;
+            for (size_t i = 0; i < rows.size(); ++i)
+                if (rows[i].label == l.selLabel)
+                {
+                    l.sel = static_cast<int>(i);
+                    return;
+                }
+        }
+        template <class R>
+        void noteSel(Level &l, const std::vector<R> &rows)
+        {
+            l.selLabel = l.sel >= 0 && l.sel < static_cast<int>(rows.size()) ? rows[static_cast<size_t>(l.sel)].label : std::string();
         }
 
         // ---- drawing (own style: slate panel, amber accent, pill switches) ----
@@ -1516,7 +1556,10 @@
             for (int c = cc.first; cc.on && c + 1 < static_cast<int>(g_stack.size()); ++c)
             {
                 out.emplace_back();
-                buildRows(g_stack[static_cast<size_t>(c)], out.back(), s);
+                Level &l = g_stack[static_cast<size_t>(c)];
+                buildRows(l, out.back(), s);
+                keepSel(l, out.back());
+                noteSel(l, out.back());
             }
             return out;
         }
@@ -1530,6 +1573,8 @@
             for (size_t i = 0; i < before.size(); ++i)
                 noteNeed(before[i], g_stack[static_cast<size_t>(cc.first) + i], false);
             const Shell sh = shellGeo(lv, total);
+            if (!g_stack.empty() && &g_stack.back() == &lv)
+                noteSel(g_stack.back(), rows);
             const bool railFocus = g_nav.railFocus();
             if (sh.plan.showRail)
                 ui::unified::drawRail(sh.rail, g_nav, railFocus, sh.page.fs, g_panelAlpha);
@@ -1597,22 +1642,27 @@
             // [sa] cascading pages: the rail stays beside the page, and hovering another tab shows that tab's page (the rail takes the
             // keys again, as on the first screen); hovering the tab already open leaves its pages as they are
             const bool cascadeHover = !g_nav.railFocus() && cascade().on;
-            if (!p.touch && p.moved && (g_nav.railFocus() || cascadeHover) && !g_gesture.dragging())
+            if (!cascadeHover)
+                g_railDwell.reset();
+            if (!p.touch && (p.moved || (cascadeHover && g_railDwell.waiting())) && (g_nav.railFocus() || cascadeHover) && !g_gesture.dragging())
             {
                 const Shell hs = shellGeo(*lv, n);
-                if (hs.plan.showRail)
-                    if (const int ti = ui::unified::railHit(hs.rail, p.x, p.y); ti >= 0)
+                const int ti = hs.plan.showRail ? ui::unified::railHit(hs.rail, p.x, p.y) : -1;
+                const std::string id = ti >= 0 ? ui::unified::tabs()[static_cast<size_t>(ti)].id : std::string();
+                if (ti >= 0 && !cascadeHover)
+                    g_nav.select(id);
+                else if (ti >= 0 && id != g_nav.tab())
+                {
+                    if (g_railDwell.held(ti, p.t)) // the mouse rests on another tab: its page replaces the open ones
                     {
-                        const std::string &id = ui::unified::tabs()[static_cast<size_t>(ti)].id;
-                        if (!cascadeHover)
-                            g_nav.select(id);
-                        else if (id != g_nav.tab())
-                        {
-                            g_nav.select(id);
-                            g_nav.focusRail();
-                            g_helpCard.open = false;
-                        }
+                        g_railDwell.reset();
+                        g_nav.select(id);
+                        g_nav.focusRail();
+                        g_helpCard.open = false;
                     }
+                }
+                else
+                    g_railDwell.reset();
             }
             if (!g_gesture.tapped())
                 return false;
@@ -1677,7 +1727,9 @@
             if (!cc.on || g_stack.empty())
                 return false;
             const bool tap = g_gesture.tapped();
-            const bool hover = !p.touch && p.moved && !g_gesture.dragging() && !g_helpCard.open;
+            const bool hover = !p.touch && (p.moved || g_rowDwell.waiting()) && !g_gesture.dragging() && !g_helpCard.open;
+            if (tap)
+                g_rowDwell.reset();
             if (!tap && !hover)
                 return false;
             const float px = tap ? g_gesture.downX() : p.x, py = tap ? g_gesture.downY() : p.y;
@@ -1708,12 +1760,19 @@
                     break; // pointerFrame takes the tap on this column
                 }
                 if (h < 0)
+                {
+                    g_rowDwell.reset();
                     return c != last; // on the column's header, chips or help: nothing to select (the last column's: pointerFrame's)
+                }
                 if (h == L.sel && static_cast<int>(g_stack.size()) > c + 1)
                 {
+                    g_rowDwell.reset();
                     L.peek = false; // the row whose page is open beside: the mouse is on its way there, nothing else changes
                     return true;
                 }
+                if (static_cast<int>(g_stack.size()) > c + 1 && !g_rowDwell.held(c * 4096 + h, p.t))
+                    return true; // a page is open right of this column: wait until the mouse rests here
+                g_rowDwell.reset();
                 g_stack.resize(static_cast<size_t>(c) + 1);
                 Level &K = g_stack.back();
                 K.peek = false;
@@ -1730,7 +1789,10 @@
                 break;
             }
             if (!hit)
+            {
+                g_rowDwell.reset();
                 return false;
+            }
             lv = &g_stack.back();
             buildRows(*lv, rows, s);
             n = static_cast<int>(rows.size());
@@ -1944,6 +2006,8 @@
             std::vector<Row> rows;
             Level *lv = &g_stack.back();
             buildRows(*lv, rows, s);
+            keepSel(*lv, rows); // [sa] a row added above the selection does not move it
+            const Level *frameLv = lv; // the page the keys start on (below: after a hover-opened page is set aside)
             // [uipolish2] `trainer goto A/B/C` (tests): from the main page, open the pages by their names
             {
                 std::string path;
@@ -2087,6 +2151,7 @@
                 clampSel();
             }
             const int selBefore = lv->sel;
+            frameLv = lv;
             const bool cascadeKeys = cascade().on;
 
             {
@@ -2132,7 +2197,9 @@
             // that Left / Right adjust the number on the Model id / Ammo row (Tab, L1 and R1 still work there)
             if (ck >= 0)
             {
-                const bool onNumber = n && lv->sel < n && (rows[static_cast<size_t>(lv->sel)].left || rows[static_cast<size_t>(lv->sel)].right);
+                // [sa] cascading pages: on a row that opens a page (Weapons > Ammo set) Right opens it, the category stays
+                const bool onNumber = n && lv->sel < n && (rows[static_cast<size_t>(lv->sel)].left || rows[static_cast<size_t>(lv->sel)].right ||
+                                                           (cascadeKeys && ck != PK_Mod && rows[static_cast<size_t>(lv->sel)].kind == Row::Sub));
                 const bool shift = g_keys.now[platform::KEY_LEFT_SHIFT] || g_keys.now[platform::KEY_RIGHT_SHIFT];
                 const bool tab = g_keys.edge(platform::KEY_TAB);
                 int chipStep = 0;
@@ -2180,7 +2247,7 @@
                     r.left();
                 if (kRight && r.right)
                     r.right();
-                else if (kRight && cascadeKeys && ck < 0 && r.kind == Row::Sub && r.enter) // [sa] cascading pages: Right opens the page beside, as in a desktop menu
+                else if (kRight && cascadeKeys && ck != PK_Mod && r.kind == Row::Sub && r.enter) // [sa] cascading pages: Right opens the page beside, as in a desktop menu
                 {
                     const std::function<void()> f = r.enter; // a copy: it may rebuild the rows
                     f();
@@ -2235,6 +2302,8 @@
                 return;
             lv = &g_stack.back(); // a submenu may have been pushed / popped
             buildRows(*lv, rows, s);
+            if (lv != frameLv) // [sa] back on a page whose rows may have changed meanwhile (a teleport's "recent" row)
+                keepSel(*lv, rows);
             n = static_cast<int>(rows.size());
             clampSel();
             drawShell(rows, *lv, n, s);
