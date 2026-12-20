@@ -9,7 +9,7 @@ host switches the mod on.
 
 1. The game puts the mod folder into the mods folder by itself at start (`<data folder>/mods/trash-talk`, see
    [MODS.md](MODS.md#where); a copy of `examples/mods/trash-talk/mod.ini` built into the game, written only when the folder is
-   missing, Enabled off). The host opens F5 > Mods > CJ Trash Talk > Settings and turns **Enabled** on (or the CJ Trash Talk switch on the Play online page).
+   missing, Enabled off). The host opens F5 > Mods > CJ Trash Talk > Settings and turns **Enabled** on (or the CJ Trash Talk switch at the top of F5 > Mods).
    Friends who join need nothing: the host's switch and settings count for the whole game, the way the host's time and
    weather do, friends already playing included ([the co-op mods list](mods/wingman.md#the-host-switches-the-co-op-mods-for-everyone)).
 2. Walk up to another CJ (both on foot, within 8 m) and press **T** (Settings > Taunt key). Your CJ throws a gesture and a line

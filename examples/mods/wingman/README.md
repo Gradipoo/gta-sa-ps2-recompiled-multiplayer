@@ -10,7 +10,7 @@ an existing one up.
 
 Install: nothing to do. The game puts this folder into your mods folder (`<data folder>/mods/wingman`) by itself when it is
 missing (after editing this mod.ini, run `python3 tools/coopmods_bundled_check.py --write`). Then F5 > Mods > Wingman > Settings >
-**Enabled** (or the Play online page's Wingman switch). Only the host needs it: the host's switch and settings count for
+**Enabled** (or the Wingman switch at the top of F5 > Mods). Only the host needs it: the host's switch and settings count for
 the whole game, friends already playing included.
 
 Off (the default, or the mod removed or switched off), the game sends nothing new and does nothing different.

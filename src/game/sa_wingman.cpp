@@ -120,6 +120,7 @@ namespace gtasa::wingman
             const int f = g_force.load();
             const bool mine = f >= 0 ? f == 1 : on;
             coopmods::setLocal(coopmods::kWingman, mine);
+            coopmods::setKey(coopmods::kWingman, key);
             g_on.store(f >= 0 && !coopmods::hostDecides() ? f == 1 : coopmods::on(coopmods::kWingman, false)); // [sa] a joiner: the host's, whatever `force` says
             std::lock_guard<std::mutex> lock(g_setMu);
             g_localCfg = c, g_key = key;

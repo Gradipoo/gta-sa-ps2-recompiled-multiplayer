@@ -6,7 +6,7 @@ buddies, Handshake). The street reacts to it, it stacks up when several CJs do t
 dance, and flipping off a gang group can end in a gang war. Every player sees the same thing on their own screen.
 
 The mod is **off by default**. Turn it on in the settings file (`sa.ini`): `coop.emotes=1`, or F2 > Gameplay > Emotes >
-*Emotes NPCs react to*, or the Emotes switch on the Play online page. Offline it is your own switch. **Online, the host's
+*Emotes NPCs react to*, or the Emotes switch at the top of F5 > Mods. Offline it is your own switch. **Online, the host's
 switch counts for everyone** ([the co-op mods list](wingman.md#the-host-switches-the-co-op-mods-for-everyone)): a joiner
 runs the mod exactly when the host has it on, and a change on the host reaches players already in the game within about a
 second. (A joiner of an older host that sends no list keeps its own switch.) Off, the game is exactly as on main: no key is

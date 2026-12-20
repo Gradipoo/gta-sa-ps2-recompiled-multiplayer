@@ -22,6 +22,7 @@ namespace gtasa::coopmods
         constexpr int kEveryMs = 1000, kChangeRepeats = 3;
 
         std::atomic<uint16_t> g_local{0};      // this game's own switches
+        std::atomic<int> g_keys[kModCount] = {}; // each mod's key (setKey)
         std::mutex g_mu;                       // the rest
         bool g_online = false, g_host = false;
         uint16_t g_hostBits = 0;               // a joiner: the host's list
@@ -74,6 +75,12 @@ namespace gtasa::coopmods
             return local(mod);
         return g_heardAny ? (runBitsLocked() >> mod & 1u) != 0 : fallback;
     }
+    void setKey(int mod, int k)
+    {
+        if (mod >= 0 && mod < kModCount)
+            g_keys[mod].store(k);
+    }
+    int key(int mod) { return mod >= 0 && mod < kModCount ? g_keys[mod].load() : 0; }
     bool hostDecides()
     {
         std::lock_guard<std::mutex> lock(g_mu);

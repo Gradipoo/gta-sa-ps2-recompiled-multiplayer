@@ -11,7 +11,8 @@
 // runs that mod off (with a note), since the two games would not understand each other's messages. A host that sends no numbers
 // (older than the numbers) counts as version 1 for every mod.
 // A mod's `force` test command counts only while the game decides for itself (offline, the host); a joiner follows the host.
-// The Play online page shows the list: the host's switches as toggles while hosting, the host's choice (read only) while joined.
+// The top of F5 > Add-ons > Mods shows the list (sa_menu_tabs.cpp coopModRows), each with its key (setKey): the host's switches as
+// toggles while hosting, the host's choice (read only) while joined. The Play online page has one row that leads there.
 // Control channel: `coopmods` (status), `coopmods set emotes|trashtalk|wingman on|off` (the host's switch, as the page's toggle).
 #pragma once
 
@@ -33,6 +34,10 @@ namespace gtasa::coopmods
     // A mod's own switch on this game (any thread; each mod calls it whenever it reads its settings).
     void setLocal(int mod, bool on);
     bool local(int mod);
+    // [sa] The key that starts the mod on this game (platform key code; 0 = not known yet), for the toggles' labels ("Emotes (G)").
+    // Each mod calls it where it reads its settings.
+    void setKey(int mod, int key);
+    int key(int mod);
     // Does the mod run on this game? Offline or hosting: its own switch. Joined: the host's, and only when this game's version of the mod
     // is the host's (`fallback` when no list was heard in this game: an older host).
     bool on(int mod, bool fallback);

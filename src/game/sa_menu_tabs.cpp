@@ -4,6 +4,7 @@
 #include "util/str.h" // sa_util::lower
 
 #include "game/sa_cleo.h"
+#include "game/sa_coopmods.h" // [sa] the co-op mods' switches (the host's count for everyone)
 #include "game/sa_modkeys.h"
 #include "game/sa_modmgr.h"
 #include "game/sa_modmgr_catalog.h"
@@ -14,6 +15,7 @@
 #include "game/sa_modprofiles.h"
 #include "game/sa_modsettings_host.h"
 #include "game/sa_mods.h"
+#include "game/sa_net.h" // [sa] co-op mods: hosting or joined
 #include "game/sa_trainer.h"
 #include "platform/platform.h"
 #include "runtime/ps2_control.h"
@@ -1049,6 +1051,69 @@ namespace gtasa::menu
         }
     } // namespace
 
+    // [sa] The co-op mods (sa_coopmods.h) at the top of the Mods tab, each with the key that starts it: "Emotes (G)". When you host,
+    // your switch counts for everyone in the game; joined, the host's choice shows read only.
+    void coopModRows(std::vector<Row> &rows)
+    {
+        const net::Status st = net::status();
+        const bool joinedOnly = st.running && st.joined && !st.hosting;
+        for (int m = 0; m < coopmods::kModCount; ++m)
+        {
+            const int k = coopmods::key(m);
+            const std::string label = std::string(coopmods::name(m)) + (k > 0 ? std::string(" (") + platform::keyName(k) + ")" : "");
+            Row r;
+            r.label = label;
+            r.sub = "Co-op mod";
+            if (joinedOnly)
+            {
+                const bool decides = coopmods::hostDecides();
+                const bool on = coopmods::on(m, m == coopmods::kEmotes && coopmods::local(m));
+                r.kind = Row::Info;
+                r.value = decides ? (on ? "on (host)" : "off (host)") : (on ? "on" : "off");
+                r.help = decides ? "The host switches the co-op mods for everyone in the game; a change reaches you within a second."
+                                 : "This host's game does not send its mods (an older version): Emotes follows your own switch, the others stay off.";
+            }
+            else if (!coopmods::available(m))
+            {
+                const char *folder = m == coopmods::kTrashTalk ? "trash-talk" : "wingman";
+                const modmgr::Card *card = nullptr;
+                for (const modmgr::Card &c : g_c.cards)
+                    if (lower(c.folder) == folder)
+                        card = &c;
+                r.kind = Row::Info;
+                if (card && !card->enabled)
+                {
+                    // the folder is there but switched off in the list below: Enter switches it on
+                    const std::string f = card->folder;
+                    r.kind = Row::Item;
+                    r.value = "mod off";
+                    r.enter = [f] { toggleMod(f, false); };
+                    r.help = "Its mod folder is switched off in the mod list. Press Enter to switch it on, then use this switch.";
+                }
+                else
+                {
+                    r.value = "not installed";
+                    r.help = std::string("The game puts the ") + folder + " folder into the mods folder at start. Restart the game, or copy examples/mods/" + folder + " into the mods folder.";
+                }
+            }
+            else
+            {
+                const bool on = coopmods::local(m);
+                r.kind = Row::Toggle;
+                r.on = on;
+                r.value = on ? "on" : "off";
+                r.enter = r.left = r.right = [m, on] {
+                    const std::string why = coopmods::flip(m, !on);
+                    trainer::showToast(why.empty() ? std::string(coopmods::name(m)) + (on ? " off" : " on") + (net::status().hosting ? " for everyone in the game" : "") : why);
+                };
+                r.help = "Co-op mod. When you host, your switch counts for everyone in the game, friends already playing too; they need nothing installed.";
+            }
+            if (k > 0)
+                r.help += std::string("\n\nKey: ") + platform::keyName(k) + ".";
+            rows.push_back(std::move(r));
+        }
+    }
+
     void modsRows(int arg, std::vector<Row> &rows)
     {
         const int pg = arg & 0xFF;
@@ -1136,6 +1201,7 @@ namespace gtasa::menu
             on += c.enabled ? 1u : 0u;
         rows.push_back(info("Installed mods", std::to_string(on) + " on",
                             std::to_string(g_c.cards.size()) + " mods installed, " + std::to_string(on) + " on.\n\nOne folder is one mod. Some changes apply at the next start."));
+        coopModRows(rows); // [sa] the co-op mods' switches (moved here from Play online)
         if (modmgr::available())
             rows.push_back(profileHomeRow());
         rows.push_back(action("Rescan the mods folder", [] {
