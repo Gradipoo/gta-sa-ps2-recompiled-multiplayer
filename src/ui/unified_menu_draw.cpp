@@ -59,7 +59,7 @@ namespace ui::unified
         }
         p.railX0 = x;
         p.railW = railW;
-        if (compactPages() && !railFocus) // [sa] inside a page: no rail, the page starts at the left edge
+        if (compactPages() && !railFocus && !cascadeMenus(touch)) // [sa] inside a page: no rail, the page starts at the left edge (cascading pages keep it)
         {
             p.showRail = false;
             p.pageX0 = x;

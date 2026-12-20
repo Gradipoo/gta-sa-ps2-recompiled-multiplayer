@@ -101,4 +101,8 @@ namespace ui::unified
     // [sa] Compact pages: inside a page the tab rail is hidden (the page and the description move left, the game stays more visible);
     // Back / Esc / the header's back button bring the rail back. Default on; SA_MENU_COMPACT=0 keeps the rail beside the page.
     bool compactPages();
+    // [sa] Cascading pages (desktop, the mouse and keys; not touch): the rail stays, and a page opened from a page appears to the
+    // right of it, like a desktop menu's submenus. Hovering a page row opens it beside; the earlier pages stay usable. Default on;
+    // SA_MENU_CASCADE=0 keeps one page at a time (and the compact rule above).
+    bool cascadeMenus(bool touch);
 }
