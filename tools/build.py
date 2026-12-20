@@ -248,7 +248,7 @@ NEVER_IN_BUNDLE = (".iso", ".bin", ".cue", ".chd", ".cso", ".elf", ".img", ".mcd
 
 def source_files():
     """The files of this source: git's list when this is a clone (nothing ignored can come along: no disc, no
-    generated code, no build output), else the tree without build*/ generated*/ .git."""
+    generated code, no build output), else the tree without build*/ generated*/ .git, deps/ and python/ (downloads)."""
     try:
         out = subprocess.run(["git", "ls-files", "-z"], cwd=tc.ROOT, capture_output=True, check=True).stdout
         return [f for f in out.decode("utf-8").split("\0") if f]
@@ -256,7 +256,8 @@ def source_files():
         files = []
         for d, dirs, names in os.walk(tc.ROOT):
             rel = os.path.relpath(d, tc.ROOT)
-            dirs[:] = [x for x in dirs if not (rel == "." and (x.startswith(("build", "generated", ".")) or x.endswith(".app")))]
+            dirs[:] = [x for x in dirs if not (rel == "." and (x.startswith(("build", "generated", ".")) or x.endswith(".app") or
+                                                              x in ("deps", "python")))]
             files += [os.path.normpath(os.path.join(rel, n)) for n in names]
         return files
 

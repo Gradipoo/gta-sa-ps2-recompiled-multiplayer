@@ -118,7 +118,6 @@ def run_build(cmd, env, progress):
 
 
 def prepare(iso, home, env):
-    import shutil
     import sa_disc
     say(0.0, "Checking your disc")
     if not iso or not os.path.isfile(iso):
@@ -132,10 +131,6 @@ def prepare(iso, home, env):
     os.makedirs(home, exist_ok=True)
     if os.path.isfile(ready):  # gone until this run has finished: a cancelled build never looks finished
         os.remove(ready)
-    if not os.path.isdir(os.path.join(ROOT, "deps")) and not shutil.which("git"):
-        print("Git is needed to download the libraries the build uses. Install it from https://git-scm.com, then press "
-              "Set Up again.", flush=True)
-        return 1
     progress = Progress()
     code = run_build([sys.executable, "-I", os.path.join(HERE, "prepare.py"), os.path.abspath(iso), "--progress", "json"],
                      env, progress)

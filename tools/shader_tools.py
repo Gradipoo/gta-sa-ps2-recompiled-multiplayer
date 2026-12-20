@@ -69,6 +69,7 @@ def ensure(env, rebuild=False):
            "-DCMAKE_MAKE_PROGRAM=" + tools["ninja"].replace(os.sep, "/")]
     if tc.IS_MACOS:
         cmd += tc.macos_compiler_defines()
+    tc.ensure_deps(os.path.isfile(os.path.join(build, "CMakeCache.txt")))  # no git needed for glslang / SPIRV-Cross
     cmd += tc.deps_defines()
     log = os.path.join(OUT, "configure.log")
     if tc.run_with_progress(cmd, log, "[shader-tools] configure", env=env) != 0:

@@ -426,13 +426,6 @@ namespace screens
                      d["python"]["version"].str() + (d["python"]["bundled"].boolean() ? "  (" + tr("bundled") + ")" : "  (" + app.pythonText + ")"));
             checkRow(body, y, "#memory", status(d["memory"]["ok"].boolean(), false), tr("Memory"), d["memory"]["message"].str());
             y += px(12);
-            if (!dl["ok"].boolean() && !cached && launcher::os::kWindows) // Linux: git is one of the packages
-            {
-                const std::string gitL = tr("Get Git");
-                if (ui::button(gitL, {body.x, y, ui::buttonWidth(gitL, theme::icon::kOpen), px(38)}, ButtonStyle::Secondary, theme::icon::kOpen))
-                    launcher::openUrl("https://git-scm.com/download/win");
-                y += px(50);
-            }
             {
                 const std::string manual = tr("Downloads blocked? Install manually");
                 if (ui::button(manual, {body.x, y, ui::buttonWidth(manual, theme::icon::kDownload), px(theme::tap(38))}, ButtonStyle::Ghost, theme::icon::kDownload))

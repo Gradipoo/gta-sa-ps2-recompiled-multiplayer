@@ -94,6 +94,14 @@ namespace launcher
         // Microsoft Store's python.exe stub only opens the Store)
         std::vector<std::vector<std::string>> candidates;
 #ifdef _WIN32
+        // first the Python a release carries (python.org's embeddable CPython in python\ next to the exe, or in the
+        // source folder of a clone): a player installs nothing (tools/bundle_python.py)
+        for (const fs::path &dir : {exePath().parent_path(), root})
+        {
+            std::error_code ec;
+            if (!dir.empty() && fs::is_regular_file(dir / "python" / "python.exe", ec))
+                candidates.push_back({pathText(dir / "python" / "python.exe")});
+        }
         if (std::string exe = findOnPath("python.exe"); !exe.empty() && exe.find("WindowsApps") == std::string::npos)
             candidates.push_back({exe});
         if (std::string py = findOnPath("py.exe"); !py.empty())

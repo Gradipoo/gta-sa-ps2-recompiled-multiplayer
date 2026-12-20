@@ -882,7 +882,7 @@ without a network by `tools/update_check.py` and end to end by `tools/update_job
    next to the install (`<install>.update`). The unpacked tree must look like this project (`VERSION`, `CMakeLists.txt`,
    `tools/build.py`, `launcher/CMakeLists.txt`, `start.sh`), carry the release's version, and hold no link that points outside it.
 4. *Swap*: the old source entries are moved to `<install>.prev`, the new ones moved in, a journal written in `.prev`. Only
-   source is swapped. **Never touched** (`update::protectedPath`): `build/`, `deps/`, `.git`, the launcher program itself
+   source is swapped. **Never touched** (`update::protectedPath`): `build/`, `deps/`, `python/`, `.git`, the launcher program itself
    (`GTASALauncher`, `.app`, `.exe`), `sa.ini`, `launcher.ini`, `mods/`, `logs/`, `crashes/`, `captures/`, `screenshots/`,
    `generated*/`, discs and packs and memory cards (`*.iso`, `*.sapack`, `mc0/`, `*.mcd` ...), signing keys, and
    `third_party/parallel-gs` (a git submodule that GitHub's tarballs omit: the copy from the first setup is kept, so a release that
@@ -974,7 +974,7 @@ What still has to be on the computer, because the game is compiled there from yo
 | | |
 |---|---|
 | macOS | Apple's Command Line Tools (compiler, git, Python 3): the launcher opens Apple's installer (`xcode-select --install`). CMake and Ninja are downloaded by the build when missing; the shader compilers are built once |
-| Windows | Python 3 (python.org); the compiler (llvm-mingw) and CMake / Ninja are downloaded by the first build (about 1 GB); the build folder must be short (the 260-character path limit: the build stops before downloading if it is too deep) |
+| Windows | nothing: the release zip carries Python (`python\` next to the exe, python.org's build: `tools/bundle_python.py`), and from a clone or source zip `start-windows.bat` downloads the same into `python\` when the computer has no Python 3.8+ (`tools/get_python.cmd`). No git: the libraries come as GitHub tarballs (`tools/deps.py`). The compiler (llvm-mingw) and CMake / Ninja are downloaded by the first build (about 1 GB); the build folder must be short (the 260-character path limit: the build stops before downloading if it is too deep) |
 | Linux | the distribution's packages (compiler, CMake, Ninja, SDL's libraries): "Install packages" asks for your password (`build.py --install-deps`) |
 | Android pack | JDK 17+ and the Android SDK command-line tools (or Android Studio); the launcher installs the NDK, CMake and platform with `sdkmanager` |
 

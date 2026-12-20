@@ -8,12 +8,15 @@ if defined RECOMPLAUNCHER_DATA set "SA_HOME=%RECOMPLAUNCHER_DATA%\h"
 call start-windows.bat
 exit /b
 :step
+rem Python: the one in python\ (a release carries it), else this computer's, else python.org's build downloaded into python\
 set "PY="
-python -c "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)" >nul 2>nul && set "PY=python"
+if exist "%~dp0python\python.exe" set "PY="%~dp0python\python.exe""
+if not defined PY python -c "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)" >nul 2>nul && set "PY=python"
 if not defined PY py -3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)" >nul 2>nul && set "PY=py -3"
 if not defined PY goto nopython
 %PY% -I tools\recomplauncher.py %*
 exit /b %errorlevel%
 :nopython
-echo Python 3.8 or newer is needed: install it from https://www.python.org/downloads/ with "Add python.exe to PATH" ticked, then press Set Up again.
-exit /b 1
+call "%~dp0tools\get_python.cmd" || exit /b 1
+"%~dp0python\python.exe" -I tools\recomplauncher.py %*
+exit /b %errorlevel%
