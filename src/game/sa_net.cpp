@@ -1,6 +1,7 @@
 // [sa] Online co-op over UDP: see sa_net.h.
 #include "game/sa_net.h"
 #include "game/sa_coopmods.h"
+#include "game/sa_coopstory.h"
 #include "game/sa_coopprofile.h"
 #include "game/sa_emotes.h"
 #include "game/sa_networld.h"
@@ -21,6 +22,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -479,6 +481,9 @@ namespace gtasa::net
         constexpr uint8_t kWingType = 14, kModsType = 15;
         // [v7] a joiner's ping (body: its steady clock in ns, 8 bytes) and the host's answer (the same body)
         constexpr uint8_t kPing = 16, kPong = 17;
+        // [sa] story missions with friends (sa_coopstory.h): type 18, the host's story state to every joiner and a joiner's skip vote
+        // to the host (not relayed). New without a version change: an older game drops it and plays its own story as before.
+        constexpr uint8_t kStoryType = 18;
         void coopModsTick()
         {
             std::vector<coopmods::Packet> list;
@@ -496,6 +501,15 @@ namespace gtasa::net
             std::vector<wingman::Packet> out;
             wingman::netTick(true, g_host, g_myId, wp, out);
             sendBodies(kWingType, out);
+            std::set<int> players{g_myId};
+            for (int id = 0; id < kMaxPlayers; ++id)
+                if (id != g_myId && g_remotes[id].active)
+                    players.insert(id);
+            puppet::LocalState me;
+            const bool haveMe = puppet::localState(me);
+            std::vector<coopstory::Packet> story;
+            coopstory::netTick(true, g_host, g_myId, players, haveMe ? me.x : 0.0f, haveMe ? me.y : 0.0f, haveMe ? me.z : 0.0f, story);
+            sendBodies(kStoryType, story);
         }
 
         // test only: SA_NET_TEST_REORDER=1 holds back every 10th incoming State packet and delivers it after the
@@ -708,6 +722,11 @@ namespace gtasa::net
                     }
                     if (h.type == kModsType) // [sa] the host's list goes one way only
                         return;
+                    if (h.type == kStoryType) // [sa] a joiner's skip vote, for the host only
+                    {
+                        coopstory::netReceived(cid, buf + sizeof(Header), (size_t)n - sizeof(Header));
+                        return;
+                    }
                     if (h.type == kHit && n == (int)(sizeof(Header) + sizeof(networld::Hit)))
                     {
                         networld::Hit hit;
@@ -809,6 +828,11 @@ namespace gtasa::net
                 if (h.type == kModsType) // [sa] the host's co-op mods
                 {
                     coopmods::netReceived(h.id, buf + sizeof(Header), (size_t)n - sizeof(Header));
+                    return;
+                }
+                if (h.type == kStoryType) // [sa] the host's story state
+                {
+                    coopstory::netReceived(h.id, buf + sizeof(Header), (size_t)n - sizeof(Header));
                     return;
                 }
                 if (h.type == kWorld && n >= (int)sizeof(Header) + 1 && h.id < kMaxPlayers && h.id != g_myId)
@@ -1112,6 +1136,8 @@ namespace gtasa::net
                 const wingman::NetPlayer wnone[kMaxPlayers] = {};
                 std::vector<wingman::Packet> w;
                 wingman::netTick(false, false, -1, wnone, w);
+                std::vector<coopstory::Packet> st; // [sa] offline again: a joiner held by the host's cutscene gets its controls back
+                coopstory::netTick(false, false, -1, {}, 0.0f, 0.0f, 0.0f, st);
             }
             {
                 std::lock_guard<std::mutex> lock(g_mu);
