@@ -97,6 +97,12 @@ target_include_directories(sa_platform PUBLIC "${CMAKE_SOURCE_DIR}/src"
                            PRIVATE "${imgui_SOURCE_DIR}/backends" "${zlib_SOURCE_DIR}" "${zlib_BINARY_DIR}"
                                    "${CMAKE_CURRENT_BINARY_DIR}/touch_gen")
 target_link_libraries(sa_platform PUBLIC imgui PRIVATE SDL3::SDL3-static zlibstatic)
+# [sa] BGFREEZE: macOS App Nap off while the game runs (macos_activity.mm)
+if(APPLE AND NOT IOS)
+    target_sources(sa_platform PRIVATE macos_activity.mm)
+    set_source_files_properties(macos_activity.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(sa_platform PRIVATE "-framework Foundation")
+endif()
 # [android] The on-screen controls' JNI bridge (docs/ANDROID.md "Touch controls"): in the platform library, so the
 # graphics test and the game both have it (platform_sdl3.cpp's references pull it, and its JNI entry points, out of the
 # archive). The stats overlay's numbers (platform::beginFrame counts the frames), the controller chooser and power and
