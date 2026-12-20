@@ -4,7 +4,7 @@
 // sends its CJ's state about 30 times a second: position, controller, camera heading, health, and a look version; the
 // whole look (clothes description, fat, muscle, starting character) goes out once a second and whenever it changes. The
 // host relays what each client sends to the other clients. Packets carry whole state, so a lost one is replaced by the next.
-// Not yet synced: vehicles, NPCs, damage between players. [sa] Story missions: type 18 (sa_coopstory.h), the host's story for everyone.
+// Cars, their radio and damage, the shared world (sa_networld.h) and health are synced too. [sa] Story missions: type 18 (sa_coopstory.h), the host's story for everyone.
 // [sa] Message type 12 carries CJ Trash Talk (sa_trashtalk.h), sent only while the host has that mod on.
 // [sa] Type 13 the emotes mod (sa_emotes.h), 14 Wingman (sa_wingman.h), 15 the host's list of co-op mods (sa_coopmods.h): the host's
 // switches count for everyone in the game.
@@ -15,6 +15,7 @@
 // The in-game menu's Play online page uses the functions below.
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 namespace gtasa::net
@@ -36,4 +37,7 @@ namespace gtasa::net
     void leave();
     int character();        // the starting look used when hosting or joining (puppet::characters())
     void setCharacter(int c);
+    // [sa] the pad's buttons as the game will read them (active low): a passenger in another player's car has the radio buttons
+    // (D-pad up / down, which the mouse wheel also presses) held back, so only the driver changes the station (sa_controls.cpp)
+    void padFilter(uint16_t &buttons, uint16_t up, uint16_t down);
 }

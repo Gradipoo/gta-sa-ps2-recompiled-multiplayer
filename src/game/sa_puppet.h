@@ -27,7 +27,10 @@ namespace gtasa::puppet
     // a player's controller as the network carries it
     enum Button : uint16_t
     {
-        kCross = 1, kSquare = 2, kCircle = 4, kTriangle = 8, kL1 = 16, kR1 = 32, kL2 = 64, kR2 = 128
+        kCross = 1, kSquare = 2, kCircle = 4, kTriangle = 8, kL1 = 16, kR1 = 32, kL2 = 64, kR2 = 128,
+        // [sa] L3 (left stick click): the horn in a vehicle. New in the state's spare bits, no wire change: an older game ignores it.
+        // A puppet gets it only in a vehicle (on foot L3 is crouch, which the network does not carry).
+        kL3 = 256
     };
     struct NetInput
     {
@@ -47,6 +50,13 @@ namespace gtasa::puppet
         float pos[3] = {};
         float move[3] = {}, turn[3] = {}; // CPhysical move / turn speed (per 1/50 s)
         float health = 1000;
+        // [sa] its visible damage (automobiles: CDamageManager at +0x5E0, see sa_vehfeat.cpp): tyres (+0x05, 0 ok, 1 burst, 2 gone),
+        // doors (+0x09: bonnet, boot, front left, front right, rear left, rear right; 0 shut, 1 open, 2 bashed, 3 bashed and open,
+        // 4 gone), lights (+0x10, 2 bits each), panels (+0x14, 4 bits each: wings, windscreen, bumpers; 0 ok .. 3 gone). The
+        // driver's game owns it; a copy is damaged and repaired the game's own way (script commands) until it matches.
+        bool hasDamage = false;
+        uint8_t wheels[4] = {}, doors[6] = {};
+        uint32_t lights = 0, panels = 0;
         // when this state was the car's: this machine's clock (for a remote car: estimated from the sender's sample age and the
         // network delay, sa_net.cpp). The copy is moved on from here by its speed. Unset (zero): when setCar is called.
         std::chrono::steady_clock::time_point at{};
@@ -97,6 +107,9 @@ namespace gtasa::puppet
     // (or the last one it drove is reused), the puppet is put in, and the copy follows the remote one from then on.
     // A passenger is put in the car of the puppet / local player named by driverIsMe / driverPuppet.
     void setCar(int index, const NetCar *car, bool driverIsMe = false, int driverPuppet = -1);
+    // [sa] when a puppet last got into or out of a vehicle on this machine (any thread; car radio: sa_net.cpp). The game takes
+    // a puppet for a player, so its getting in / out can retune or stop the one radio this machine plays.
+    std::chrono::steady_clock::time_point lastCarChange();
     // a puppet, a puppet's car copy, or a car a puppet sits in (game thread; the shared world leaves these out)
     bool isPlayerEntity(uint32_t ent);
     // [sa] the puppet's ped as a script handle (pool slot << 8 | flags), 0 when there is none (game thread: reads the ped pool)

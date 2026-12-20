@@ -5,6 +5,7 @@
 #include "game/sa_hook.h"
 #include "game/sa_keygen.h"
 #include "game/sa_lookgate.h"
+#include "game/sa_networld.h"
 #include "game/sa_overlays.h"
 #include "game/sa_script.h"
 #include "game/sa_trainer.h"
@@ -56,6 +57,13 @@ namespace gtasa::puppet
         constexpr uint32_t kVehDriver = 0x468u;  // CVehicle::m_pDriver; passengers follow (+0x46C ...)
         constexpr uint32_t kVehColours = ::gtasa::addr::kVehColours, kVehHealth = 0x4C8u;
         constexpr uint32_t kMoveSpeed = 0x44u; // CPhysical::m_vecMoveSpeed (x, y, z floats)
+        // [sa] car damage (sa_vehfeat.cpp): the vehicle type (+0x5D0) and an automobile's CDamageManager (+0x5E0): tyres +0x05,
+        // doors +0x09, lights +0x10, panels +0x14
+        constexpr uint32_t kVehType = 0x5D0u, kDmgWheels = 0x5E5u, kDmgDoors = 0x5E9u, kDmgLights = 0x5F0u, kDmgPanels = 0x5F4u;
+        bool hasDamageManager(uint32_t veh);
+        // a car copy a puppet drives is steered to its driver's and takes its health and damage from there: its own bumps (two
+        // cars meeting where the copy was made, scenery while it catches up) are not real, and they blew the copy up
+        constexpr uint8_t kCopyProofs = 0x10u | 0x80u; // collision and explosion proof (sa_addr.h kPhysProofs), as the shared world's copies
         // CPed health / max health / armour (sa_aimbar, sa_cleo_memshim: verified), m_nPedState (+0x568: 1 alive, 0x37 after KILL_CHAR, measured)
         constexpr uint32_t kPedHealth = 0x580u, kPedMaxHealth = 0x584u, kPedArmour = 0x588u, kPedState = 0x568u;
         constexpr uint32_t kPedStateIdle = 1u, kPedStateDie = 54u, kPedStateDead = 55u;
@@ -78,6 +86,7 @@ namespace gtasa::puppet
         {
             int16_t lx = 0, ly = 0, rx = 0, ry = 0;
             bool cross = false, square = false, circle = false, triangle = false, l1 = false, r1 = false, l2 = false, r2 = false;
+            bool l3 = false; // [sa] the horn (in a vehicle only)
             // the heading (radians, atan2 of its forward y / x) of the camera the stick was pushed against: the remote player's.
             // The game reads a player's left stick against the local camera, so on foot the stick is turned by the difference.
             // NaN: no camera sent, the stick is used as it is
@@ -122,9 +131,17 @@ namespace gtasa::puppet
             uint32_t carRetryAt = 0, boards = 0, warpsOut = 0, carSnaps = 0;
             bool outWaiting = false;
             std::chrono::steady_clock::time_point outSince{}, warpRetryAt{};
+            // [sa] the car copy it drives: proofs this code added (taken off again once it is out), blown up once its driver's was,
+            // when its damage was last matched, and whether it sat in a vehicle last frame (car radio: lastCarChange)
+            uint32_t proofVeh = 0;
+            uint8_t proofAdded = 0;
+            bool carBlown = false, wasInCar = false;
+            uint32_t damageAt = 0;
+            uint8_t dmgWant[17] = {}, dmgTries[17] = {}; // per door (6), panel (7), tyre (4): what was asked, how often (at most 2)
         };
         std::mutex g_mu;
         std::vector<Puppet> g_puppets;
+        std::atomic<int64_t> g_lastCarChange{0}; // [sa] steady_clock ticks: a puppet got into or out of a vehicle (lastCarChange)
         uint32_t g_frame = 0; // local player frames (CPlayerInfo::Process of player 1)
         uint32_t r32(uint32_t a);
         bool inRam(uint32_t a);
@@ -172,6 +189,7 @@ namespace gtasa::puppet
             const uint32_t pv = vehicleOf(p.ped);
             const bool triangle = !p.wantCar && pv != 0 && !isRcVehicle(pv) && ((p.processed & 3u) == 0u);
             st[14] = p.in.square ? 255 : 0, st[15] = triangle ? 255 : 0, st[16] = p.in.cross ? 255 : 0, st[17] = p.in.circle ? 255 : 0;
+            st[18] = p.in.l3 && pv ? 255 : 0; // [sa] the horn: L3 in a vehicle (on foot it would crouch)
             std::memcpy(p.pad, st, kPadStateSize);
             p.pad[0x6E] = 0; // DisablePlayerControls
         }
@@ -431,6 +449,29 @@ namespace gtasa::puppet
         }
         uint32_t pedHandle(uint32_t ped) { return handle(::gtasa::addr::kPedPoolPtr, kPedPoolSize, ped); }
         uint32_t vehHandle(uint32_t veh) { return handle(::gtasa::addr::kVehPoolPtr, kVehPoolSize, veh); }
+        // [sa] the car of that model nearest (x, y, z), within 6 m and not a wreck (a passenger whose driver is no player: a story
+        // ride, an AI ped's car, as this game has it - the shared world's copy, the mission's own car); 0: none here
+        uint32_t carNear(int16_t model, const float pos[3])
+        {
+            const uint32_t pool = r32(::gtasa::addr::kVehPoolPtr), objs = r32(pool), flags = r32(pool + 4), n = r32(pool + 8);
+            if (!inRam(pool) || !inRam(objs) || !inRam(flags) || n > 0x1000u)
+                return 0;
+            uint32_t best = 0;
+            float bestD = 6.0f * 6.0f;
+            for (uint32_t i = 0; i < n; ++i)
+            {
+                if (ram()[flags + i] & 0x80u)
+                    continue;
+                const uint32_t v = objs + i * kVehPoolSize;
+                if ((int16_t)(r32(v + 0x22u) & 0xFFFFu) != model || rf(v + kVehHealth) <= 0.0f)
+                    continue;
+                const uint32_t pa = posAddr(v);
+                const float dx = rf(pa) - pos[0], dy = rf(pa + 4) - pos[1], dz = rf(pa + 8) - pos[2], d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 < bestD)
+                    bestD = d2, best = v;
+            }
+            return best;
+        }
 
         void placeCar(uint32_t veh, const NetCar &c, bool all)
         {
@@ -457,6 +498,95 @@ namespace gtasa::puppet
             wf(veh + kVehHealth, c.health);
         }
 
+        // [sa] the copy a puppet drives: collision and explosion proof while it does (kCopyProofs); only the bits this code added
+        // come off again (unprotect), so a mission car's own proofs stay
+        std::atomic<uint32_t> g_claims{0}, g_blown{0}, g_damageFixes{0};
+        void protectCopy(Puppet &p, uint32_t veh)
+        {
+            if (!inRam(veh + ::gtasa::addr::kPhysProofs) || p.proofVeh == veh)
+                return;
+            uint8_t *pr = const_cast<uint8_t *>(ram()) + veh + ::gtasa::addr::kPhysProofs;
+            p.proofVeh = veh, p.proofAdded = (uint8_t)(kCopyProofs & ~*pr), p.carBlown = rf(veh + kVehHealth) <= 0.0f;
+            *pr |= kCopyProofs;
+        }
+        void unprotect(Puppet &p)
+        {
+            if (p.proofVeh && vehHandle(p.proofVeh) && inRam(p.proofVeh + ::gtasa::addr::kPhysProofs))
+                const_cast<uint8_t *>(ram())[p.proofVeh + ::gtasa::addr::kPhysProofs] &= (uint8_t)~p.proofAdded;
+            p.proofVeh = 0, p.proofAdded = 0;
+        }
+        bool hasDamageManager(uint32_t veh)
+        {
+            // automobiles (sa_vehfeat.cpp): car, monster truck, quad, helicopter, plane, the two flying types, trailer; not bikes, boats, trains
+            const uint32_t t = inRam(veh + kVehType) ? ram()[veh + kVehType] : 0xFFu; // a byte (sa_vehfeat.cpp)
+            return t <= 4u || t == 7u || t == 8u || t == 11u;
+        }
+        // [sa] the driver's damage on the copy, the game's own way (doors and panels change their models, tyres their state): a few
+        // script commands each time, until the two match. Lights are only a state: copied. g_mu held (the commands are queued).
+        void matchDamage(Puppet &p, uint32_t veh)
+        {
+            const NetCar &c = p.car;
+            if (!c.hasDamage || !hasDamageManager(veh) || g_frame < p.damageAt)
+                return;
+            p.damageAt = g_frame + 10;
+            const uint32_t h = vehHandle(veh);
+            if (!h)
+                return;
+            uint8_t *rd = const_cast<uint8_t *>(ram());
+            std::memcpy(rd + veh + kDmgLights, &c.lights, 4);
+            using gtasa::script::Arg;
+            int budget = 4;
+            auto cmd = [&](uint16_t op, std::vector<Arg> args) {
+                --budget, g_damageFixes.fetch_add(1, std::memory_order_relaxed);
+                gtasa::script::call(op, std::move(args), [](const gtasa::script::Result &) {});
+            };
+            const Arg car = Arg::integer((int32_t)h);
+            // one component at most twice for what the driver's shows (a command that does not give that state is not repeated)
+            auto tryOnce = [&](int k, uint8_t want) {
+                if (p.dmgWant[k] != want)
+                    p.dmgWant[k] = want, p.dmgTries[k] = 0;
+                return p.dmgTries[k] < 2 ? (++p.dmgTries[k], true) : false;
+            };
+            for (int d = 0; d < 6 && budget > 0; ++d)
+            {
+                const uint8_t want = c.doors[d], have = rd[veh + kDmgDoors + (uint32_t)d];
+                if (want == have || want > 4 || !tryOnce(d, want))
+                    continue;
+                if (want == 4)
+                    cmd(0x0689, {car, Arg::integer(d), Arg::integer(1)}); // POP_CAR_DOOR (it falls off, seen)
+                else if (want >= 2 && have < 2)
+                    cmd(0x073C, {car, Arg::integer(d)}); // DAMAGE_CAR_DOOR
+                else if (want < 2 && have >= 2)
+                    cmd(0x068A, {car, Arg::integer(d)}); // FIX_CAR_DOOR (a respray, a repair)
+                else if (have == 4)
+                    cmd(0x068A, {car, Arg::integer(d)}); // back on first, damaged on the next pass
+            }
+            uint32_t havePanels;
+            std::memcpy(&havePanels, rd + veh + kDmgPanels, 4);
+            for (int i = 0; i < 7 && budget > 0; ++i)
+            {
+                const uint32_t want = (c.panels >> (4 * i)) & 0xFu, have = (havePanels >> (4 * i)) & 0xFu;
+                if (want == have || !tryOnce(6 + i, (uint8_t)want))
+                    continue;
+                if (want == 0)
+                    cmd(0x0698, {car, Arg::integer(i)}); // FIX_CAR_PANEL
+                else if (want >= 3 && have < 3)
+                    cmd(0x0697, {car, Arg::integer(i), Arg::integer(1)}); // POP_CAR_PANEL (it drops)
+                else if (have == 0)
+                    cmd(0x0730, {car, Arg::integer(i)}); // DAMAGE_CAR_PANEL
+            }
+            for (int w = 0; w < 4 && budget > 0; ++w)
+            {
+                const uint8_t want = c.wheels[w], have = rd[veh + kDmgWheels + (uint32_t)w];
+                if ((want != 0) == (have != 0) || !tryOnce(13 + w, want))
+                    continue;
+                if (want)
+                    cmd(0x04FE, {car, Arg::integer(w)}); // BURST_CAR_TYRE
+                else
+                    cmd(0x0699, {car, Arg::integer(w)}); // FIX_CAR_TYRE
+            }
+        }
+
         // after the copy's own update: steered toward where the remote car is now (its last position moved on by its speed),
         // through its speed so the wheels and the collision stay the game's; far off (a teleport, a lost run of packets) at once
         void followCar(Puppet &p, uint32_t veh)
@@ -467,6 +597,22 @@ namespace gtasa::puppet
             const uint32_t m = r32(veh + 0x14u);
             if (!inRam(m))
                 return;
+            protectCopy(p, veh);
+            // [sa] the driver's car blew up: this one too, once (it is explosion proof only against its own bumps). A wreck is not steered.
+            if (p.car.health <= 0.0f)
+            {
+                if (!p.carBlown)
+                {
+                    p.carBlown = true;
+                    g_blown.fetch_add(1, std::memory_order_relaxed);
+                    unprotect(p);
+                    wf(veh + kVehHealth, 0.0f);
+                    if (const uint32_t h = vehHandle(veh))
+                        gtasa::script::call(0x020B, {gtasa::script::Arg::integer((int32_t)h)}, [](const gtasa::script::Result &) {}); // EXPLODE_CAR
+                }
+                return;
+            }
+            matchDamage(p, veh);
             const float steps = std::min(0.5f, std::chrono::duration<float>(std::chrono::steady_clock::now() - p.carHeard).count()) * 50.0f;
             float err[3], d2 = 0;
             for (int k = 0; k < 3; ++k)
@@ -515,34 +661,63 @@ namespace gtasa::puppet
                 {
                     // a passenger: WARP_CHAR_INTO_CAR_AS_PASSENGER in the first free seat of the driver's car
                     const uint32_t dped = mine ? r32(::gtasa::addr::kPlayersPed) : (drv >= 0 && drv < (int)g_puppets.size() ? g_puppets[(size_t)drv].ped : 0u);
-                    const uint32_t v = vehicleOf(dped), hv = inRam(v) ? vehHandle(v) : 0u, hp = pedHandle(p.ped);
+                    // [sa] no player drives it (a story ride): the car of that model where its player sits, if this game has one
+                    const uint32_t v = !mine && drv < 0 ? carNear(car.model, car.pos) : vehicleOf(dped);
+                    const uint32_t hv = inRam(v) ? vehHandle(v) : 0u, hp = pedHandle(p.ped);
                     if (!hv || !hp)
                         return finish(0);
-                    int seat = -1;
-                    for (int i = 0; i < 3 && seat < 0; ++i)
-                        if (!r32(v + kVehDriver + 4u + 4u * (uint32_t)i))
-                            seat = i;
-                    if (seat < 0)
-                        return finish(0);
-                    gtasa::script::call(0x0430, {gtasa::script::Arg::integer((int32_t)hp), gtasa::script::Arg::integer((int32_t)hv), gtasa::script::Arg::integer(seat)},
-                                        [index, v](const gtasa::script::Result &) {
+                    // [sa] the first free seat the vehicle has: GET_MAXIMUM_NUMBER_OF_PASSENGERS first. A bike has one passenger
+                    // seat and a BMX none; warping a second rider into a seat a bike does not have crashed the game.
+                    p.carRetryAt = g_frame + 20;
+                    const bool asked = gtasa::script::call(0x01EA, {gtasa::script::Arg::integer((int32_t)hv), gtasa::script::Arg::out()},
+                                        [index, v, hv, hp](const gtasa::script::Result &r) {
                                             std::lock_guard<std::mutex> lock(g_mu);
-                                            if (index < (int)g_puppets.size())
-                                                g_puppets[(size_t)index].carVeh = v;
+                                            if (index >= (int)g_puppets.size())
+                                                return;
+                                            Puppet &q = g_puppets[(size_t)index];
+                                            q.carBusy = false;
+                                            const int seats = r.ok && !r.out.empty() ? std::clamp(r.out[0].asInt(), 0, 3) : 0;
+                                            if (vehHandle(v) != hv || pedHandle(q.ped) != hp || vehicleOf(q.ped))
+                                                return;
+                                            int seat = -1;
+                                            for (int i = 0; i < seats && seat < 0; ++i)
+                                                if (!r32(v + kVehDriver + 4u + 4u * (uint32_t)i))
+                                                    seat = i;
+                                            if (seat < 0)
+                                                return; // no seat for it (a full car, a BMX): it stays on foot by the car
+                                            ++q.boards;
+                                            gtasa::script::call(0x0430, {gtasa::script::Arg::integer((int32_t)hp), gtasa::script::Arg::integer((int32_t)hv), gtasa::script::Arg::integer(seat)},
+                                                                [index, v](const gtasa::script::Result &) {
+                                                                    std::lock_guard<std::mutex> lock(g_mu);
+                                                                    if (index < (int)g_puppets.size())
+                                                                        g_puppets[(size_t)index].carVeh = v;
+                                                                });
                                         });
-                    ++p.boards;
-                    p.carBusy = false;
+                    if (!asked)
+                        p.carBusy = false;
                     return gs;
                 }
                 if (stage == 0)
                 {
                     // the copy it drove last, when it is still a car of that model, empty and near
-                    if (reuse && vehHandle(reuse) && (int16_t)(r32(reuse + 0x22u) & 0xFFFFu) == car.model && !r32(reuse + kVehDriver))
+                    if (reuse && vehHandle(reuse) && (int16_t)(r32(reuse + 0x22u) & 0xFFFFu) == car.model && !r32(reuse + kVehDriver) &&
+                        rf(reuse + kVehHealth) > 0.0f)
                     {
                         const uint32_t m = r32(reuse + 0x14u);
                         const float dx = rf(m + 0x30u) - car.pos[0], dy = rf(m + 0x34u) - car.pos[1];
                         if (inRam(m) && dx * dx + dy * dy < 50.0f * 50.0f)
                             *veh = reuse;
+                    }
+                    // [sa] the car already there: this game's copy of the owner's car, or its own car the remote player got into
+                    // (networld::claimCar). A second one made on top of it pushed the two apart and blew one up.
+                    if (!*veh)
+                    {
+                        std::vector<uint32_t> skip;
+                        for (const Puppet &q : g_puppets)
+                            if (&q != &p && q.carVeh)
+                                skip.push_back(q.carVeh);
+                        if (const uint32_t c = gtasa::networld::claimCar(car.model, car.pos[0], car.pos[1], car.pos[2], skip))
+                            *veh = c, p.carVeh = c, ++g_claims;
                     }
                     if (!*veh)
                     {
@@ -558,6 +733,7 @@ namespace gtasa::puppet
                 }
                 if (stage <= 1)
                 {
+                    protectCopy(p, *veh);
                     placeCar(*veh, car, true);
                     for (uint32_t off = 0; off < 0x40; off += 4)
                         std::memset(const_cast<uint8_t *>(ram()) + scratch + 0x100 + off, 0, 4);
@@ -872,6 +1048,10 @@ namespace gtasa::puppet
             {
                 const uint32_t v = vehicleOf(ped);
                 const auto now = std::chrono::steady_clock::now();
+                if ((v != 0) != p->wasInCar) // [sa] car radio: the game may have retuned or stopped this machine's radio for it
+                    p->wasInCar = v != 0, g_lastCarChange.store(now.time_since_epoch().count(), std::memory_order_relaxed);
+                if (p->proofVeh && v != p->proofVeh) // [sa] out of its copy: the copy's proofs back as they were
+                    unprotect(*p);
                 if (p->wantCar && !v && !p->carBusy && g_frame >= p->carRetryAt)
                     board((int)(p - g_puppets.data()));
                 bool wrongCar = false;
@@ -912,7 +1092,10 @@ namespace gtasa::puppet
                 resolveHierarchy(ped, p->clump, p->hier, p->findAt);
             // on foot, pulled toward where its player is: far off (a teleport, a lost packet run) at once, else a tenth of the
             // way each frame so the walk animation the input drives stays in step
-            if (p->hasTarget && !vehicleOf(ped))
+            // [sa] not while its player sits in a vehicle: the last place it was sent to is in the seat, and pulled there before it
+            // was put in the car, the car's collision pushed it up onto the roof ("people on top of cars")
+            const bool byPlace = p->wantCar && !p->car.driver && !p->carIsMine && p->carDriverPuppet < 0; // a story ride (applyRemotes)
+            if (p->hasTarget && !vehicleOf(ped) && (!p->wantCar || (byPlace && !carNear(p->car.model, p->car.pos))))
             {
                 const uint32_t pa = posAddr(ped);
                 const float dx = p->tx - rf(pa), dy = p->ty - rf(pa + 4), dz = p->tz - rf(pa + 8);
@@ -1182,7 +1365,7 @@ namespace gtasa::puppet
             std::memcpy(pad, rd + ::gtasa::addr::kPad0, sizeof pad);
             st.in.lx = pad[0], st.in.ly = pad[1], st.in.rx = pad[2], st.in.ry = pad[3];
             const struct { int word; uint16_t bit; } map[] = {{16, kCross}, {14, kSquare}, {17, kCircle}, {15, kTriangle},
-                                                               {4, kL1}, {6, kR1}, {5, kL2}, {7, kR2}};
+                                                               {4, kL1}, {6, kR1}, {5, kL2}, {7, kR2}, {18, kL3}};
             for (auto &m : map)
                 if (pad[m.word] > 0)
                     st.in.buttons |= m.bit;
@@ -1202,6 +1385,14 @@ namespace gtasa::puppet
                 for (int k = 0; k < 3; ++k)
                     c.pos[k] = rf(pa + 4u * (uint32_t)k), c.move[k] = rf(veh + 0x44u + 4u * (uint32_t)k), c.turn[k] = rf(veh + 0x50u + 4u * (uint32_t)k);
                 c.health = rf(veh + kVehHealth);
+                if (hasDamageManager(veh)) // [sa] its visible damage, for the others' copies
+                {
+                    c.hasDamage = true;
+                    std::memcpy(c.wheels, rd + veh + kDmgWheels, 4);
+                    std::memcpy(c.doors, rd + veh + kDmgDoors, 6);
+                    std::memcpy(&c.lights, rd + veh + kDmgLights, 4);
+                    std::memcpy(&c.panels, rd + veh + kDmgPanels, 4);
+                }
                 const uint32_t driver = r32(veh + kVehDriver);
                 c.driver = driver == cj;
                 if (!c.driver)
@@ -1288,6 +1479,7 @@ namespace gtasa::puppet
         i.cross = in.buttons & kCross, i.square = in.buttons & kSquare, i.circle = in.buttons & kCircle;
         i.triangle = in.buttons & kTriangle, i.l1 = in.buttons & kL1, i.r1 = in.buttons & kR1;
         i.l2 = in.buttons & kL2, i.r2 = in.buttons & kR2;
+        i.l3 = in.buttons & kL3;
         i.cam = in.cam;
     }
 
@@ -1309,6 +1501,11 @@ namespace gtasa::puppet
             return;
         Puppet &p = g_puppets[index];
         p.th = std::clamp(health, 0.0f, 1000.0f), p.ta = std::clamp(armour, 0.0f, 1000.0f), p.hasHealth = true;
+    }
+
+    std::chrono::steady_clock::time_point lastCarChange()
+    {
+        return std::chrono::steady_clock::time_point(std::chrono::steady_clock::duration(g_lastCarChange.load(std::memory_order_relaxed)));
     }
 
     bool isPlayerEntity(uint32_t ent)
@@ -1525,6 +1722,8 @@ namespace gtasa::puppet
                     std::snprintf(row, sizeof row, " rides=%u want=%d model=%d boards=%u snaps=%u out=%u carpos=%.1f,%.1f,%.1f driver=%d", g_rides.load(), q.wantCar ? 1 : 0, q.car.model, q.boards,
                                   q.carSnaps, q.warpsOut, inRam(vm) ? rf(vm + 0x30u) : 0.0f, inRam(vm) ? rf(vm + 0x34u) : 0.0f, inRam(vm) ? rf(vm + 0x38u) : 0.0f,
                                   inRam(v) && r32(v + kVehDriver) == ped ? 1 : 0);
+                    out += row;
+                    std::snprintf(row, sizeof row, " claims=%u blown=%u dmgcmds=%u proof=%08x", g_claims.load(), g_blown.load(), g_damageFixes.load(), q.proofVeh);
                     out += row;
                 }
                 return reply(out);

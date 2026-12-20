@@ -166,6 +166,7 @@ namespace gtasa::networld
         int g_authority = -1;           // whose streets these are: -1 our own, else that player's id
         uint32_t g_made = 0, g_removed = 0, g_cleared = 0, g_snaps = 0, g_hitsSent = 0, g_hitsApplied = 0, g_taken = 0;
 
+        std::map<uint32_t, Clock::time_point> g_claimed; // [sa] car records (recKey) a puppet's car took over (claimCar): no new copy until then
         std::set<uint32_t> g_held; // [sa] emotes: copies (owner << 16 | id) the shared world leaves where they are (setHold)
         bool held(int owner, uint16_t id) { return !g_held.empty() && g_held.count((uint32_t)owner << 16 | id); }
 
@@ -654,8 +655,11 @@ namespace gtasa::networld
             }
             // new copies, nearest first
             std::vector<std::pair<float, uint32_t>> todo;
+            const auto nowc = Clock::now();
+            for (auto it = g_claimed.begin(); it != g_claimed.end();)
+                it = nowc >= it->second ? g_claimed.erase(it) : std::next(it);
             for (auto &h : heard)
-                if (!g_copies.count(h.first) && wanted(h.second))
+                if (!g_copies.count(h.first) && !g_claimed.count(h.first) && wanted(h.second))
                 {
                     const float dx = h.second.rec.pos[0] - me[0], dy = h.second.rec.pos[1] - me[1];
                     todo.push_back({dx * dx + dy * dy, h.first});
@@ -691,6 +695,68 @@ namespace gtasa::networld
                           g_hitsApplied, g_taken);
             return buf;
         }
+    }
+
+    uint32_t claimCar(int model, float x, float y, float z, const std::vector<uint32_t> &skip)
+    {
+        if (!ram())
+            return 0;
+        constexpr float kNear2 = 5.0f * 5.0f;
+        auto near = [&](uint32_t e) {
+            const uint32_t pa = posAddr(e);
+            const float dx = rf(pa) - x, dy = rf(pa + 4) - y, dz = rf(pa + 8) - z;
+            return dx * dx + dy * dy + dz * dz < kNear2;
+        };
+        auto empty = [&](uint32_t v) {
+            for (uint32_t i = 0; i < 4; ++i)
+                if (r32(v + kVehDriver + 4u * i))
+                    return false;
+            return true;
+        };
+        auto usable = [&](uint32_t v) {
+            return v && r16(v + 0x22u) == model && rf(v + kVehHealth) > 0.0f && near(v) &&
+                   std::find(skip.begin(), skip.end(), v) == skip.end();
+        };
+        const auto until = Clock::now() + std::chrono::seconds(4);
+        uint32_t best = 0;
+        // this game's copy of the owner's car: the owner stopped sharing it when its player got in
+        for (auto &kv : g_copies)
+        {
+            Copy &c = *kv.second;
+            if (c.kind != 1 || c.released || c.making || !c.handle)
+                continue;
+            const uint32_t e = carOf(c.handle);
+            if (!usable(e))
+                continue;
+            const uint32_t de = c.driverHandle ? pedOf(c.driverHandle) : 0u;
+            c.released = true; // the frame's pass drops the entry without deleting the car (deleteCopy does nothing now)
+            g_ours.erase(e);
+            g_claimed[kv.first] = until;
+            if (!best && !de && empty(e))
+            {
+                best = e;
+                continue;
+            }
+            // a copy with its driver (or a second one): it goes, the puppet's car is made in its place
+            if (de)
+                g_ours.erase(de), script::call(0x009B, {Arg::integer((int32_t)c.driverHandle)}, [](const script::Result &) {});
+            script::call(0x00A6, {Arg::integer((int32_t)c.handle)}, [](const script::Result &) {});
+            ++g_removed;
+        }
+        if (best)
+            return best;
+        // this game's own car (a remote player got into it on their screen): the one already there, not a second one
+        const uint32_t cj = r32(::gtasa::addr::kPlayersPed);
+        float bestD = kNear2;
+        walk(::gtasa::addr::kVehPoolPtr, kVehSize, [&](uint32_t veh, uint32_t) {
+            if (!usable(veh) || g_ours.count(veh) || !empty(veh) || vehicleOf(cj) == veh || isTrain(model))
+                return;
+            const uint32_t pa = posAddr(veh);
+            const float dx = rf(pa) - x, dy = rf(pa + 4) - y, dz = rf(pa + 8) - z, d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 < bestD)
+                bestD = d2, best = veh;
+        });
+        return best;
     }
 
     void noteTrainerCar(uint32_t veh)
