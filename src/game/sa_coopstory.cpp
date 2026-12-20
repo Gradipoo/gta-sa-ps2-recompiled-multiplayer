@@ -30,7 +30,7 @@ namespace gtasa::coopstory
         constexpr uint16_t kOpCutsceneOffset = 0x0244, kOpMissionText = 0x054C, kOpPrintNow = 0x00BC, kOpPrintBig = 0x00BA, kOpPrintHelp = 0x03E5;
         constexpr uint16_t kOpCutsceneLoaded = 0x06B9, kOpSelectInterior = 0x04BB, kOpRestoreCamera = 0x02EB, kOpFade = 0x016A;
         constexpr int kCutLoadMs = 20000, kCutPollFrames = 5;
-        constexpr float kHostJumpM = 40.0f; // between two looks at the host's state (a frame apart, or a state 0.5 s later)
+        constexpr float kHostJumpM = 30.0f; // between two looks at the host's state (a frame apart, or a state 0.5 s later)
         constexpr uint16_t kOpLoadSpecial = 0x023C, kOpUnloadSpecial = 0x0296, kOpLoadAllModels = 0x038B;
 
         const uint8_t *ram() { return trainer::guestRam(); }
@@ -96,6 +96,8 @@ namespace gtasa::coopstory
             enum Cut { kNone, kLoading, kPlaying } cut = kNone;
             uint32_t cutFor = 0; // the host's cutSeq it is for
             float hostAt[3] = {};  // where the host was at the last state this game looked at
+            Clock::time_point cutEndedAt{}; // the host's last cutscene ended here: regroup checks follow
+            int regroups = 0;
             bool hostAtValid = false;
             Clock::time_point cutAt{};
             int poll = 0;
@@ -387,6 +389,19 @@ namespace gtasa::coopstory
                 }
             }
             A.hostAt[0] = H.x, A.hostAt[1] = H.y, A.hostAt[2] = H.z, A.hostAtValid = true;
+            // after a cutscene the mission often walks or drives the host on by itself (live: 30 m over 20 s after INTRO1B): two
+            // looks, 6 s and 25 s after it ended, bring this player back if it was left more than 20 m behind
+            if ((H.flags & kOnMission) && !(H.flags & kInCutscene) && A.regroups < 2 && A.cutEndedAt != Clock::time_point{} &&
+                Clock::now() - A.cutEndedAt > std::chrono::seconds(A.regroups == 0 ? 6 : 25))
+            {
+                ++A.regroups;
+                const float dx = H.x - g_pos[0], dy = H.y - g_pos[1];
+                if (dx * dx + dy * dy > 20.0f * 20.0f)
+                {
+                    std::fprintf(stderr, "[coopstory] %.0f m behind the host after its cutscene: beside the host\n", std::sqrt(dx * dx + dy * dy));
+                    besideHostLocked();
+                }
+            }
             if (A.cut != Applied::kNone)
                 cutStepLocked((H.flags & kInCutscene) != 0);
             if (!(H.flags & kInCutscene) && A.frozenCut)
@@ -395,6 +410,7 @@ namespace gtasa::coopstory
                 control(true);
                 A.frozenCut = 0;
                 besideHostLocked();
+                A.cutEndedAt = Clock::now(), A.regroups = 0;
             }
             if (A.frozenCut && H.votes != A.votes)
             {

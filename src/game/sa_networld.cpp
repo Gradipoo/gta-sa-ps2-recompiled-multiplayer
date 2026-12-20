@@ -136,7 +136,10 @@ namespace gtasa::networld
             int owner;
             Clock::time_point at;
         };
-        std::map<uint32_t, Heard> g_heard; // owner << 16 | id
+        // a record's key: kind << 24 | owner << 16 | id. People and cars come from separate pools, so the same id can be both (live:
+        // Big Smoke and a BMX were both 0xa05 on the host, and one hid the other on every friend's game)
+        uint32_t recKey(int kind, int owner, uint16_t id) { return (uint32_t)(kind & 0xFF) << 24 | (uint32_t)(owner & 0xFF) << 16 | id; }
+        std::map<uint32_t, Heard> g_heard; // recKey
         Rec g_clock{};
         bool g_clockNew = false;
         std::vector<Hit> g_hitsOut, g_hitsIn;
@@ -700,7 +703,7 @@ namespace gtasa::networld
 
     uint32_t copyHandle(int owner, uint16_t id)
     {
-        const auto it = g_copies.find((uint32_t)owner << 16 | id);
+        const auto it = g_copies.find(recKey(0, owner, id));
         return it != g_copies.end() && it->second->kind == 0 && !it->second->released ? it->second->handle : 0u;
     }
     bool isCopy(uint32_t ent) { return g_ours.count(ent) != 0; }
@@ -733,7 +736,7 @@ namespace gtasa::networld
                     g_clock = recs[i], g_clockNew = true;
             }
             else
-                g_heard[(uint32_t)owner << 16 | recs[i].id] = Heard{recs[i], owner, now};
+                g_heard[recKey(recs[i].kind, owner, recs[i].id)] = Heard{recs[i], owner, now};
     }
 
     void takeHits(std::vector<Hit> &out)
