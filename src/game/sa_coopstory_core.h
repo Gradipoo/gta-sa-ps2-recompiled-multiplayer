@@ -21,7 +21,7 @@ namespace gtasa::coopstory
         uint32_t cutSeq;    // +1 for each cutscene the host starts
         uint8_t votes, needed; // the skip vote of cutscene cutSeq
         uint8_t ended;      // the host's missions ended so far (mod 256): a change is one more ended
-        uint8_t reserved;
+        uint8_t cutArea;    // the interior the host's cutscene plays in (its last SELECT_INTERIOR 04BB before START_CUTSCENE)
         float x, y, z;      // the host's CJ
         char cutName[8];    // the cutscene's name (LOAD_CUTSCENE), not terminated when 8 long
         float cutOffset[3]; // where the cutscene plays (SET_CUTSCENE_OFFSET 0244); all 0: not given

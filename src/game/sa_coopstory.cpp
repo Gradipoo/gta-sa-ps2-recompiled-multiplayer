@@ -26,7 +26,7 @@ namespace gtasa::coopstory
         constexpr uint32_t kOffScriptIp = 0x14, kScriptIsMission = 0xDC;
         constexpr uint16_t kOpLaunchMission = 0x0417, kOpLoadCutscene = 0x02E4, kOpStartCutscene = 0x02E7, kOpClearCutscene = 0x02EA;
         constexpr uint16_t kOpCutsceneOffset = 0x0244, kOpMissionText = 0x054C, kOpPrintNow = 0x00BC, kOpPrintBig = 0x00BA, kOpPrintHelp = 0x03E5;
-        constexpr uint16_t kOpCutsceneLoaded = 0x02E5, kOpRestoreCamera = 0x02EB, kOpFade = 0x016A;
+        constexpr uint16_t kOpCutsceneLoaded = 0x06B9, kOpSelectInterior = 0x04BB, kOpRestoreCamera = 0x02EB, kOpFade = 0x016A;
         constexpr int kCutLoadMs = 20000, kCutPollFrames = 5;
 
         const uint8_t *ram() { return trainer::guestRam(); }
@@ -63,6 +63,7 @@ namespace gtasa::coopstory
             int16_t textFlag = 0;
             int32_t textTime = 0;
             char textLabel[9] = {};
+            uint8_t area = 0, cutArea = 0; // the interior its scripts last selected; the one its cutscene plays in
         } L;
         SkipVote g_vote; // the host's
         bool g_dirty = false;
@@ -139,7 +140,8 @@ namespace gtasa::coopstory
             teleport(x, y, H.z + 0.5f);
         }
 
-        // The host's cutscene on this game: LOAD_CUTSCENE <name> (+ SET_CUTSCENE_OFFSET), START_CUTSCENE once HAS_CUTSCENE_LOADED,
+        // The host's cutscene on this game: its interior (04BB), LOAD_CUTSCENE <name> (+ SET_CUTSCENE_OFFSET), START_CUTSCENE once 06B9 says
+        // it is loaded (02E5 answers no condition on this build, seen live) and a fade in,
         // and CLEAR_CUTSCENE, RESTORE_CAMERA_JUMPCUT and a fade in when the host's ends (what a mission script does after one).
         // Script calls only queue; their callbacks run later on the game thread and take no lock (g_cutLoaded).
         void cutLoadLocked()
@@ -147,6 +149,8 @@ namespace gtasa::coopstory
             char name[9] = {};
             std::memcpy(name, H.cutName, 8);
             g_cutLoaded.store(false);
+            // the host's interior first: without it the scene plays in the dark (live: CJ's living room only showed with 04BB 3)
+            script::call(kOpSelectInterior, {script::Arg::integer(H.cutArea)}, [](const script::Result &) {});
             script::call(kOpLoadCutscene, {script::Arg::text(name)}, [](const script::Result &r) {
                 if (!r.ok)
                     std::fprintf(stderr, "[coopstory] LOAD_CUTSCENE failed: %s\n", r.error.c_str());
@@ -160,6 +164,7 @@ namespace gtasa::coopstory
         void cutClearLocked(const char *why)
         {
             script::call(kOpClearCutscene, {}, [](const script::Result &) {});
+            script::call(kOpSelectInterior, {script::Arg::integer(0)}, [](const script::Result &) {}); // back outside, by the host
             script::call(kOpRestoreCamera, {}, [](const script::Result &) {});
             script::call(kOpFade, {script::Arg::integer(500), script::Arg::integer(1)}, [](const script::Result &) {});
             std::fprintf(stderr, "[coopstory] the host's cutscene cleared here (%s)\n", why);
@@ -171,11 +176,14 @@ namespace gtasa::coopstory
         {
             if (A.cut == Applied::kLoading)
             {
-                if (g_cutLoaded.load())
+                if (!hostInCut || H.cutSeq != A.cutFor)
+                    cutClearLocked("the host's ended before it loaded here"); // not left dark until the 20 s give-up
+                else if (g_cutLoaded.load())
                 {
                     if (hostInCut && H.cutSeq == A.cutFor)
                     {
                         script::call(kOpStartCutscene, {}, [](const script::Result &) {});
+                        script::call(kOpFade, {script::Arg::integer(500), script::Arg::integer(1)}, [](const script::Result &) {});
                         A.cut = Applied::kPlaying;
                         g_cutsPlayed.fetch_add(1);
                         std::fprintf(stderr, "[coopstory] playing the host's cutscene (#%u)\n", A.cutFor);
@@ -353,7 +361,7 @@ namespace gtasa::coopstory
             return;
         const uint16_t op = r16(ip) & 0x7FFFu;
         if (op != kOpLaunchMission && op != kOpLoadCutscene && op != kOpStartCutscene && op != kOpClearCutscene && op != kOpCutsceneOffset &&
-            op != kOpMissionText && op != kOpPrintNow && op != kOpPrintBig && op != kOpPrintHelp)
+            op != kOpMissionText && op != kOpPrintNow && op != kOpPrintBig && op != kOpPrintHelp && op != kOpSelectInterior)
             return;
         std::lock_guard<std::mutex> lock(g_mu);
         const uint8_t *p = ram() + ip + 2;
@@ -407,8 +415,16 @@ namespace gtasa::coopstory
             L.textOp = op, L.textTime = time, L.textFlag = (int16_t)flag, ++L.textSeq, g_dirty = true;
             break;
         }
+        case kOpSelectInterior:
+        {
+            int32_t area = 0;
+            size_t len = 0;
+            if (intOperand(p, 20, area, len) && area >= 0 && area < 256)
+                L.area = (uint8_t)area;
+            break;
+        }
         case kOpStartCutscene:
-            L.inCut = true, ++L.cutSeq, g_dirty = true;
+            L.inCut = true, ++L.cutSeq, g_dirty = true, L.cutArea = L.area;
             g_vote.begin(L.cutSeq);
             std::fprintf(stderr, "[coopstory] cutscene %s starts (#%u)%s\n", L.cutName[0] ? L.cutName : "?", L.cutSeq,
                          g_online && g_host && playersLocked() > 1 ? ": skipping is a vote" : "");
@@ -489,6 +505,7 @@ namespace gtasa::coopstory
             s.x = x, s.y = y, s.z = z;
             std::memcpy(s.cutName, L.cutName, 8);
             std::memcpy(s.cutOffset, L.cutOffset, sizeof s.cutOffset);
+            s.cutArea = L.cutArea;
             std::memcpy(s.missionText, L.missionText, 8);
             s.textSeq = L.textSeq, s.textOp = L.textOp, s.textFlag = L.textFlag, s.textTime = L.textTime;
             std::memcpy(s.textLabel, L.textLabel, 8);
