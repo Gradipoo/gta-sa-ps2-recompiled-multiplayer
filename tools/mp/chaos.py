@@ -4,7 +4,7 @@ Scenarios run in order in one session (SCEN=comma list to pick): vehicles, door,
 Then, online, every run plays CJ's front door (frontdoor): the host's story is the group's, so a joiner on the marker is held
 back, and the host on it starts "Big Smoke" (INTRO1) for everyone: the joiners lose control during the host's cutscenes,
 their Cross presses are skip votes that must skip them, and afterwards every game has control again with the joiners beside
-the host. Only the host may load cutscene.nm after joining. CHAOS_FRONTDOOR=block runs the games with SA_MP_INTRO_BLOCK=1 instead and requires the
+the host. The joiners play the host's cutscenes on their own games too and see its mission texts. CHAOS_FRONTDOOR=block runs the games with SA_MP_INTRO_BLOCK=1 instead and requires the
 marker check to be held back and no cutscene at all.
 After each one, every game must still run, and every other game's view of each player (net seat and puppet) must be
 within FOLLOW m of where that player is (outside interiors). Logs are scanned for asserts / crashes / stale states.
@@ -159,6 +159,7 @@ def frontdoor_coop(d, marks):
     time.sleep(3)
     h = 0
     hmark = log_size(h)
+    texts_before = int(story(games[h]).get("textSeq", "0"))
     tp(games[h], 2495.21, -1687.03, GZ)
     started, t0 = False, time.time()
     while time.time() - t0 < 60 and not started:
@@ -217,6 +218,8 @@ def frontdoor_coop(d, marks):
         bad.append("the host is not back on foot after Big Smoke's cutscenes (ctx %s)" % ctx)
     cuts = {i: log_since(i, marks[i], "[sa-overlay] load cutscene.nm") for i in joined}
     EXPECTED_CUTS[h] = EXPECTED_CUTS.get(h, 0) + cuts.get(h, 0)
+    story_cuts = os.environ.get("SA_COOP_CUTSCENES", "1") != "0"
+    host_texts = int(story(games[h]).get("textSeq", "0")) - texts_before  # Big Smoke's own texts
     for o in others:
         st = story(games[o])
         ol = lambda needle: log_since(o, marks[o], needle)  # noqa: E731
@@ -229,8 +232,15 @@ def frontdoor_coop(d, marks):
             bad.append("c%d kept its controls during the host's cutscene" % o)
         if st.get("frozen", "0") != "0" or not ol("control back"):
             bad.append("c%d did not get its controls back after the host's cutscenes (%s)" % (o, st.get("frozen")))
-        if cuts.get(o):
-            bad.append("c%d loaded cutscene.nm %d time(s): only the host plays Big Smoke's cutscenes" % (o, cuts[o]))
+        EXPECTED_CUTS[o] = EXPECTED_CUTS.get(o, 0) + cuts.get(o, 0)  # the joiners play the host's cutscenes too
+        if story_cuts and int(st.get("cutsPlayed", "0")) < 1:
+            bad.append("c%d never played the host's cutscene (cutsPlayed %s, cutsCleared %s)" % (o, st.get("cutsPlayed"), st.get("cutsCleared")))
+        if int(st.get("cutsPlayed", "0")) > int(st.get("cutsCleared", "0")) or st.get("cutHere", "0") != "0":
+            bad.append("c%d still has the host's cutscene going (played %s, cleared %s, cutHere %s)" % (o, st.get("cutsPlayed"), st.get("cutsCleared"), st.get("cutHere")))
+        if overlay(games[o]) == "cutscene.nm":
+            bad.append("c%d still has cutscene.nm loaded after the host's cutscenes" % o)
+        if host_texts and int(st.get("texts", "0")) < 1:
+            bad.append("c%d was shown none of the host's %d mission texts" % (o, host_texts))
         if not octx.startswith("ok foot"):
             bad.append("c%d is not on foot after the host's cutscenes (ctx %s)" % (o, octx))
         # a log line is not enough (a game stopped on the disc error screen had logged "control back"): CJ must walk

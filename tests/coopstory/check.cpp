@@ -76,6 +76,19 @@ int main()
     cutsceneName(t14, sizeof t14, name);
     check(std::string(name) == "ABC", "type 14 text with its length");
 
+    char lab[9];
+    const uint8_t pn[] = {9, 'i', 'n', 't', '1', '_', 'a', 0, 0, 4, 0x10};
+    check(labelOperand(pn, sizeof pn, lab, len) && std::string(lab) == "INT1_A" && len == 9, "PRINT_NOW's label: type 9, 9 bytes");
+    check(intOperand(pn + len, sizeof pn - len, i, len) && i == 16, "then its time");
+    const uint8_t rawl[] = {'H', 'E', 'L', 'P', '1', 0, 0, 0, 4, 1};
+    check(labelOperand(rawl, sizeof rawl, lab, len) && std::string(lab) == "HELP1" && len == 8, "raw 8-byte label");
+    const uint8_t notl[] = {4, 1};
+    check(!labelOperand(notl, sizeof notl, lab, len), "an int is not a label");
+    float f = 0;
+    const uint8_t fl[] = {6, 0, 0, 0x80, 0x3F};
+    check(floatOperand(fl, sizeof fl, f, len) && f == 1.0f && len == 5, "float operand (SET_CUTSCENE_OFFSET)");
+    check(!floatOperand(i8, sizeof i8, f, len), "an int is not a float");
+
     // wire
     StateMsg s{};
     s.sub = kSubState, s.flags = kOnMission | kInCutscene, s.mission = 11, s.cutSeq = 2, s.votes = 1, s.needed = 2;
@@ -83,7 +96,7 @@ int main()
     std::memcpy(buf, &s, sizeof s);
     StateMsg r;
     std::memcpy(&r, buf, sizeof r);
-    check(sizeof(StateMsg) == 36 && r.mission == 11 && r.cutSeq == 2 && (r.flags & kInCutscene), "state message round trip (36 bytes)");
+    check(sizeof(StateMsg) == 76 && r.mission == 11 && r.cutSeq == 2 && (r.flags & kInCutscene), "state message round trip (76 bytes)");
     check(sizeof(VoteMsg) == 8, "vote message 8 bytes");
 
     std::printf(g_fail ? "FAIL: %d\n" : "PASS\n", g_fail);

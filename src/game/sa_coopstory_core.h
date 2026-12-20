@@ -24,6 +24,13 @@ namespace gtasa::coopstory
         uint8_t reserved;
         float x, y, z;      // the host's CJ
         char cutName[8];    // the cutscene's name (LOAD_CUTSCENE), not terminated when 8 long
+        float cutOffset[3]; // where the cutscene plays (SET_CUTSCENE_OFFSET 0244); all 0: not given
+        char missionText[8]; // the mission's text table (LOAD_MISSION_TEXT 054C): the texts below and the cutscene's subtitles
+        uint32_t textSeq;   // +1 for each text the host's mission shows
+        uint16_t textOp;    // the command that showed it: 00BC PRINT_NOW, 00BA PRINT_BIG, 03E5 PRINT_HELP
+        int16_t textFlag;   // its third operand (PRINT_NOW / PRINT_BIG: the style or flag)
+        int32_t textTime;   // its time in ms
+        char textLabel[8];  // its key in the text table
     };
     struct VoteMsg // joiner -> host
     {
@@ -32,7 +39,7 @@ namespace gtasa::coopstory
         uint32_t cutSeq; // the cutscene voted on
     };
 #pragma pack(pop)
-    static_assert(sizeof(StateMsg) == 36 && sizeof(VoteMsg) == 8, "wire sizes");
+    static_assert(sizeof(StateMsg) == 76 && sizeof(VoteMsg) == 8, "wire sizes");
     constexpr uint8_t kSubState = 1, kSubVote = 2;
     constexpr uint8_t kOnMission = 1, kInCutscene = 2, kSkipping = 4;
 
@@ -103,25 +110,45 @@ namespace gtasa::coopstory
         y = hy + 2.0f * d[1];
     }
 
-    // The cutscene name from LOAD_CUTSCENE's operand bytes `p` (at most `n`): a raw 8-byte label, or type 9 (8 bytes) / 14 (length
-    // byte, then text) / 15 (16 bytes). Upper case, terminated in `out` (9 bytes).
-    inline void cutsceneName(const uint8_t *p, size_t n, char out[9])
+    // A text label operand at `p` (at most `n` bytes): a raw 8-byte label, or type 9 (8 bytes) / 14 (length byte, then text) / 15
+    // (16 bytes). Its upper-case text in `out` (9 bytes, at most 8 characters kept) and its length in the script; false when unknown.
+    inline bool labelOperand(const uint8_t *p, size_t n, char out[9], size_t &len)
     {
         std::memset(out, 0, 9);
         if (n == 0)
-            return;
-        size_t at = 0, len = 8;
+            return false;
+        size_t at = 0, width = 8;
         if (p[0] == 9)
-            at = 1;
+            at = 1, width = 8;
         else if (p[0] == 14 && n > 1)
-            at = 2, len = std::min<size_t>(p[1], 8);
+            at = 2, width = p[1];
         else if (p[0] == 15)
-            at = 1;
-        for (size_t i = 0; i < len && at + i < n && p[at + i]; ++i)
+            at = 1, width = 16;
+        else if (p[0] < 32)
+            return false; // another operand type
+        len = at + width;
+        for (size_t i = 0; i < width && i < 8 && at + i < n && p[at + i]; ++i)
         {
             const char c = (char)p[at + i];
             out[i] = (c >= 'a' && c <= 'z') ? (char)(c - 32) : c;
         }
+        return len <= n;
+    }
+
+    // The cutscene name from LOAD_CUTSCENE's operand bytes `p` (at most `n`): see labelOperand.
+    inline void cutsceneName(const uint8_t *p, size_t n, char out[9])
+    {
+        size_t len = 0;
+        labelOperand(p, n, out, len);
+    }
+
+    // A float operand at `p` (type 6: 4 bytes): false for anything else.
+    inline bool floatOperand(const uint8_t *p, size_t n, float &v, size_t &len)
+    {
+        if (n < 5 || p[0] != 6)
+            return false;
+        std::memcpy(&v, p + 1, 4), len = 5;
+        return true;
     }
 
     // An integer operand at `p` (type byte, then the value): its value and its length, false for a variable or anything else.
