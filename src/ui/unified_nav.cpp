@@ -164,6 +164,12 @@ namespace ui::unified
         return on;
     }
 
+    bool cascadeMenus(bool touch)
+    {
+        static const bool on = sa_env::defaultOn("SA_MENU_CASCADE");
+        return on && !touch;
+    }
+
     Layout layoutFor(float availW, float fs)
     {
         // rail 11 fs, page 24 fs, description from 12 fs (17 when there is room), with gaps

@@ -35,6 +35,16 @@ theme, rows, switches, focus, toasts and touch rules.
   hidden and only the rail and the page show.
   **Compact pages** (default): inside a page the rail is hidden too, and the page and the description panel start at the left edge, so more of the
   game shows; the page's back button (its header), Backspace / Esc / Circle or Left bring the rail back. `SA_MENU_COMPACT=0` keeps the rail beside the page.
+  **Cascading pages** (default with the mouse and keys; not on touch, the narrow layout or the bottom sheet): the rail stays
+  beside the page, and a page opened from a page (Weapons > Ammo set, World > Weather ...) opens in a column to the right of
+  it, like a desktop menu's submenus, instead of replacing it. Hovering a row that opens a page shows that page beside (the
+  keys stay on the page you were on until the mouse goes into the new one); hovering another rail tab shows that tab's page,
+  and the mouse can then hover and click its rows straight away. Right opens the highlighted page beside, Left closes the
+  last column; Enter, Backspace / Esc and the pad work as before. While a page is open beside, the hover moves to another
+  row or tab only once the mouse rests there a moment (0.3 s), so a diagonal path to the page beside does not close it. When
+  the columns do not all fit, the deepest stay in view; where not even two pages fit beside the rail (a small window, large
+  text), pages open one at a time as before.
+  Pages that start something (the tuning garage) still open only on a click. `SA_MENU_CASCADE=0` gives one page at a time.
 - **Layout** (docs/UX_MENUS.md): the page is as wide as its rows (Interface > Menus > *Menu rows*: Compact by default or
   Roomy; `SA_MENU_FIT=2|1`), and on a phone or tablet held upright it is a bottom sheet under the
   game picture (*Bottom sheet on phones*, `SA_MENU_SHEET=0` = the left column). In the tuning garage the camera puts the car in
