@@ -389,10 +389,12 @@ namespace gtasa::coopstory
                 }
             }
             A.hostAt[0] = H.x, A.hostAt[1] = H.y, A.hostAt[2] = H.z, A.hostAtValid = true;
-            // after a cutscene the mission often walks or drives the host on by itself (live: 30 m over 20 s after INTRO1B): two
-            // looks, 6 s and 25 s after it ended, bring this player back if it was left more than 20 m behind
-            if ((H.flags & kOnMission) && !(H.flags & kInCutscene) && A.regroups < 2 && A.cutEndedAt != Clock::time_point{} &&
-                Clock::now() - A.cutEndedAt > std::chrono::seconds(A.regroups == 0 ? 6 : 25))
+            // after a cutscene the mission often walks or drives the host on by itself (live: 30 m over 20 s after INTRO1B):
+            // three looks, 8, 16 and 25 s after it ended, bring this player back if it was left more than 20 m behind (live: 20 m behind
+            // after about 17 s)
+            static const int kRegroupS[] = {8, 16, 25};
+            if ((H.flags & kOnMission) && !(H.flags & kInCutscene) && A.regroups < 3 && A.cutEndedAt != Clock::time_point{} &&
+                Clock::now() - A.cutEndedAt > std::chrono::seconds(kRegroupS[A.regroups]))
             {
                 ++A.regroups;
                 const float dx = H.x - g_pos[0], dy = H.y - g_pos[1];
