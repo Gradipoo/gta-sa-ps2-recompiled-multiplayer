@@ -460,17 +460,35 @@ namespace gtasa::networld
             }
         }
 
+        // [sa] JOINFREEZE: a car within this of our CJ is never cleared. The delete is queued (a script call) and runs frames
+        // later, so "nobody is in it" can be stale by then: CJ getting on a bike next to him (a mission's BMX, a car just
+        // left by a mission that ended) lost it mid-way, and was left with no task at all; the game's follow camera then called
+        // a virtual on that missing task and the game thread ended (Windows joiner, 0.4.1: "[guest-branch:missing-target]
+        // source=0x209418" right after "[coopstory] mission 2 ended").
+        constexpr float kKeepNearCj = 12.0f;
+        // CPed::m_nCreatedBy (sa_puppet: the byte at +0x4BC), 2: made by a script (a mission's people)
+        constexpr uint32_t kPedCreatedBy = 0x4BCu;
+        constexpr uint8_t kCreatedByMission = 2u;
+
         // while another player's streets stand in for ours: our own people and cars go (a few each pass), except the
-        // police and crews there for our player
+        // police and crews there for our player, the people and cars our own scripts made (a joiner's own mission), and
+        // whatever is right next to our CJ
         void clearLocal(uint32_t cj)
         {
             int budget = 4;
             const uint32_t p2 = r32(::gtasa::addr::kPlayersPed + 0x1BCu);
             const bool wanted = wantedLevel(cj) > 0;
+            const uint32_t cp = posAddr(cj), cjVeh = r32(cj + kPedVehicle); // the car CJ is in, getting in or last left
+            const float me[3] = {rf(cp), rf(cp + 4), rf(cp + 8)};
+            auto nearCj = [&](uint32_t e) {
+                const uint32_t pa = posAddr(e);
+                const float dx = rf(pa) - me[0], dy = rf(pa + 4) - me[1], dz = rf(pa + 8) - me[2];
+                return dx * dx + dy * dy + dz * dz < kKeepNearCj * kKeepNearCj;
+            };
             walk(::gtasa::addr::kVehPoolPtr, kVehSize, [&](uint32_t veh, uint32_t h) {
                 const int model = r16(veh + 0x22u);
                 if (budget <= 0 || g_ours.count(veh) || g_localCars.count(veh) || puppet::isPlayerEntity(veh) || isTrain(model) || playerIn(veh, cj, p2) ||
-                    keptCar(veh, h))
+                    keptCar(veh, h) || veh == cjVeh || nearCj(veh))
                     return;
                 const uint32_t drv = r32(veh + kVehDriver);
                 if ((drv && g_ours.count(drv)) || (wanted && (emergencyCar(model) || (inRam(drv) && emergencyPed(r16(drv + 0x22u))))))
@@ -480,7 +498,7 @@ namespace gtasa::networld
             });
             walk(::gtasa::addr::kPedPoolPtr, kPedSize, [&](uint32_t ped, uint32_t h) {
                 if (budget <= 0 || ped == cj || ped == p2 || g_ours.count(ped) || vehicleOf(ped) || puppet::isPlayerEntity(ped) ||
-                    (wanted && emergencyPed(r16(ped + 0x22u))))
+                    (wanted && emergencyPed(r16(ped + 0x22u))) || ram()[ped + kPedCreatedBy] == kCreatedByMission)
                     return;
                 --budget, ++g_cleared;
                 script::call(0x009B, {Arg::integer((int32_t)h)}, [](const script::Result &) {});
