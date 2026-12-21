@@ -828,12 +828,13 @@ namespace
         s.choices = {{"30 fps (PS2)", 30}, {"60 fps", 60}, {"90 fps", 90}, {"120 fps", 120}, {"144 fps", 144}, {"165 fps", 165},
                      {"180 fps", 180}, {"240 fps", 240}, {"Match display", gtasa::timing::kCapMatchDisplay},
                      {"Unlimited", gtasa::timing::kCapUnlimited}};
-        // [sa] defaults.version 3: Unlimited on a computer (with V-sync on the monitor's refresh rate is the limit, no tearing),
-        // 60 fps on a phone or tablet (heat); an sa.ini from before keeps 30
+        // [sa] defaults.version 3: a computer gets more than 30, 60 fps on a phone or tablet (heat); an sa.ini from before keeps 30.
+        // 0.1.3: Match display on a computer instead of Unlimited (with V-sync off or a driver that ignores it, Unlimited ran the
+        // game at 500 fps and more for players). A file that names Unlimited keeps it: only a player's choice writes it.
 #if defined(__ANDROID__) || defined(SA_IOS)
         s.defaultValue = 60;
 #else
-        s.defaultValue = gtasa::timing::kCapUnlimited;
+        s.defaultValue = gtasa::timing::kCapMatchDisplay;
 #endif
         s.legacyDefault = 30;
         s.changedIn = 3;
