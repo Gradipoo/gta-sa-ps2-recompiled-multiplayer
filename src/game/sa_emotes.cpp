@@ -1339,7 +1339,7 @@ namespace gtasa::emotes
             if (g_frame % 30 == 1)
                 readSettings();
             const bool on = g_on.load();
-            const bool safe = trainer::playerReady() && sa_overlays::activeName() != "cutscene.nm" && !trainer::locksGame();
+            const bool safe = trainer::playerReady() && sa_overlays::sceneName() != "cutscene.nm" && !trainer::locksGame();
             if (!on || !safe)
             {
                 if (g_wasActive && !on) // switched off: let everything go (once the game is safe to touch)

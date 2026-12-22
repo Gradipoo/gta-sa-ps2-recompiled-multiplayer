@@ -613,7 +613,9 @@ class HiddenGame:
         while time.time() < end:
             try:
                 words = self.send("hotreload overlay", 30).split()
-                if len(words) > 1 and words[0] == "overlay" and words[1].lower() == "cutscene.nm":
+                # [sa fork] the name stays after CUTSCENE.NM is unloaded (upstream's issue #33 fix): the game's load state says whether it is in use
+                loaded = "cutscene" not in words or words[words.index("cutscene") + 1:words.index("cutscene") + 2] != ["0"]
+                if len(words) > 1 and words[0] == "overlay" and words[1].lower() == "cutscene.nm" and loaded:
                     since = None
                     self.send("press Shift 400", 30)
                 elif since is None:

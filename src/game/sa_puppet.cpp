@@ -1290,7 +1290,7 @@ namespace gtasa::puppet
         bool rebuildMayRunNow()
         {
             const bool menuUp = inRam(::gtasa::addr::kMenuActive) && g_ram[::gtasa::addr::kMenuActive] != 0;
-            return sa_lookgate::rebuildMayRun(sa_overlays::activeName(), menuUp);
+            return sa_lookgate::rebuildMayRun(sa_overlays::sceneName(), menuUp);
         }
         // key: -1 the local CJ's look, -2 its character, else the puppet's ped; done runs when the look is finally applied (or with
         // false when a newer one for the same key replaces it)
@@ -1308,7 +1308,7 @@ namespace gtasa::puppet
             }
             if (replaced)
                 replaced();
-            std::fprintf(stderr, "[puppet] %s held back while %s is loaded (%zu waiting, #%u)\n", what, sa_overlays::activeName().c_str(), waiting,
+            std::fprintf(stderr, "[puppet] %s held back while %s is loaded (%zu waiting, #%u)\n", what, sa_overlays::sceneName().c_str(), waiting,
                          g_looksHeld.fetch_add(1, std::memory_order_relaxed) + 1);
         }
         // a trainer frame callback (game thread, before the job queue): the held-back looks posted again once a rebuild may run

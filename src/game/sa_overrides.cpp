@@ -608,6 +608,13 @@ std::string sa_overlays::activeName()
     std::lock_guard<std::mutex> lock(g_overlayNameMutex);
     return g_overlayName;
 }
+std::string sa_overlays::sceneName()
+{
+    std::string n = activeName();
+    if (n == "cutscene.nm" && sa_guest::rd32(::gtasa::addr::kCutsceneLoadStatus) == 0u) // [sa fork] unloaded, its name left behind
+        n.clear();
+    return n;
+}
 
 // [sa] sa_overlays.h: CUTSCENE.NM's recompiled functions, for hooks through ps2_overlay::wrap
 #ifndef SA_SPLIT_RUNTIME // the split runtime (libmain.so): pack_loader.cpp forwards to the pack

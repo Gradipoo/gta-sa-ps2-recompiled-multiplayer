@@ -339,7 +339,8 @@ namespace gtasa::hotreload
             if (verb == "status")
                 return reply(status());
             if (verb == "overlay")
-                return reply("overlay " + sa_overlays::activeName() + " first words " + fmt<64>("%08x %08x", sa_guest::rd32(hr::kOverlayBase), sa_guest::rd32(hr::kOverlayBase + 8)));
+                return reply("overlay " + sa_overlays::activeName() + " first words " + fmt<64>("%08x %08x", sa_guest::rd32(hr::kOverlayBase), sa_guest::rd32(hr::kOverlayBase + 8)) +
+                             fmt<64>(" cutscene %u", sa_guest::rd32(gtasa::addr::kCutsceneLoadStatus))); // [sa fork] the game's own word (sa_overlays::sceneName)
             if (verb == "hash" && w.size() >= 3) // hotreload hash ADDR LEN (hex): FNV-1a of a guest RAM range (the live check compares tables)
             {
                 const uint32_t a = static_cast<uint32_t>(std::strtoul(w[1].c_str(), nullptr, 16)), n = static_cast<uint32_t>(std::strtoul(w[2].c_str(), nullptr, 16));

@@ -1526,7 +1526,7 @@ namespace gtasa::wingman
             else if (g_force.load() < 0 || coopmods::hostDecides()) // the host's switch every frame: 30 frames can be seconds on a slow computer
                 g_on.store(coopmods::on(coopmods::kWingman, false));
             const bool on = g_on.load();
-            const bool safe = trainer::playerReady() && sa_overlays::activeName() != "cutscene.nm" && !trainer::locksGame();
+            const bool safe = trainer::playerReady() && sa_overlays::sceneName() != "cutscene.nm" && !trainer::locksGame();
             const int64_t now = msNow();
             {
                 std::lock_guard<std::mutex> lock(g_mu);
@@ -1617,7 +1617,7 @@ namespace gtasa::wingman
         std::string statusText()
         {
             std::string out;
-            std::string overlayNow = sa_overlays::activeName(); // cutscene.nm: the mod sits out (a test waits until no game has it)
+            std::string overlayNow = sa_overlays::sceneName(); // cutscene.nm: the mod sits out (a test waits until no game has it)
             if (overlayNow.empty())
                 overlayNow = "-";
             {
