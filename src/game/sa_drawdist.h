@@ -20,6 +20,7 @@ namespace gtasa::drawdist
     //  far: the far clip / view distance from the time cycle (and so how far the world is scanned for models)
     void setLodPercent(int percent);
     void setFarPercent(int percent);
+    int lodPercent(); // the setting, 100 with SA_DRAWDIST=0
     // Streaming guard: when the game has to drop the models behind the camera (no model left to free), the LOD scale is
     // pulled back towards 100% for a few seconds.
     void setGuard(bool on);

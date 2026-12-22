@@ -41,6 +41,7 @@ namespace
     constexpr uint32_t kPedPoolPtr = 0x0066B918u, kVehPoolPtr = 0x0066B91Cu, kObjPoolPtr = 0x0066B924u, kPlayer = 0x007095D0u;
     constexpr uint32_t kPedPool = 0x00800000u, kPedFlags = 0x00800100u, kPeds = 0x00900000u;
     constexpr uint32_t kVehPool = 0x00800200u, kVehFlags = 0x00800300u, kVehs = 0x00A00000u;
+    constexpr uint32_t kObjPool = 0x00800400u, kObjFlags = 0x00800500u, kObjs = 0x00B00000u;
     constexpr uint32_t kMats = 0x00C00000u;
     uint32_t ped(int slot) { return kPeds + 0x810u * slot; }
     uint32_t veh(int slot) { return kVehs + 0xA80u * slot; }
@@ -79,7 +80,13 @@ namespace
         g_ram[kVehFlags + 1] = 0x80;
         wf(veh(0) + 0x4C8, 1000.0f);
         w32(veh(0) + 0x468, ped(0));
-        w32(kObjPoolPtr, 0);
+        w32(kObjPoolPtr, kObjPool);
+        w32(kObjPool, kObjs);
+        w32(kObjPool + 4, kObjFlags);
+        w32(kObjPool + 8, 2);
+        g_ram[kObjFlags] = 0x05;
+        g_ram[kObjFlags + 1] = 0x80;
+        g_ram[kObjs + 0x138] = 2; // CObject::m_nObjectType: a script's object
         g_ram[0x0066BD24u] = 8; // CWeather::OldWeatherType = 8 (rain)
     }
 }
@@ -132,9 +139,34 @@ int main()
     check(write(G, p0 + 0x540, 4, bits(std::nanf("")), w) == Res::Refused, "a NaN health refused", w);
     check(write(G, p0 + 0x540, 2, 0, w) == Res::Refused, "a partial write refused", w);
     check(write(G, p1 + 0x484, 1, 1, w) == Res::Refused && g_ram[ped(1) + 0x4BC] == 2, "created-by is read-only", w);
-    check(write(G, 0xC81320u, 2, 1, w) == Res::Refused, "weather is read-only", w);
+    check(write(G, 0xC81320u, 2, 9, w) == Res::Ok && read(G, st, 0xC81320u, 2, v, w) == Res::Ok && v == 9, "old weather written (snow mods)", w);
+    check(write(G, 0xC8131Cu, 2, 23, w) == Res::Refused && write(G, 0xC81318u, 2, 1, w) == Res::Refused, "weather 23 / forced weather refused", w);
+    check(write(G, 0x8D5D7Cu, 4, 0xAA736A68u, w) == Res::Ok && read(G, st, 0x8D5D7Cu, 4, v, w) == Res::Ok && v == 0xAA736A68u, "sand skid colour", w);
+    {
+        float rgb[3];
+        resetCodeNumbers();
+        check(!sandstormColour(rgb), "no sandstorm colour before a write", w);
+        check(write(G, 0x72A83Fu, 4, bits(1.0f), w) == Res::Ok && write(G, 0x72A83Fu, 4, bits(2.0f), w) == Res::Refused, "sandstorm red 1, 2 refused", w);
+        check(sandstormColour(rgb) && rgb[0] == 1.0f && rgb[2] == 0.55f, "sandstorm colour: red set, blue the PC's", w);
+        resetCodeNumbers();
+    }
     check(write(G, 0xC378D4u, 4, 1, w) == Res::Unknown, "a write to an unknown PC address is refused", w);
+    check(write(G, 0x6DADE8u, 1, 0xEB, w) == Res::Ok && g_ram[0x6DADE8u] == 0 && read(G, st, 0x6DADE8u, 1, v, w) == Res::Unknown,
+          "a patch of PC code is left out (nothing written), reading code stays refused", w);
     check(write(G, veh(0) + 0x4C0, 4, bits(250.0f), w) == Res::Ok && rf(veh(0) + 0x4C8) == 250.0f, "write vehicle health", w);
+
+    // one entry of the PC's active cheats (infinite oxygen), 0 or 1 only; its neighbours stay closed
+    check(write(G, 0x96916Eu, 1, 1, w) == Res::Ok && g_ram[0x0088D73Eu] == 1 && read(G, st, 0x96916Eu, 1, v, w) == Res::Ok && v == 1, "cheat 62 on", w);
+    check(write(G, 0x96916Eu, 1, 2, w) == Res::Refused && write(G, 0x96916Eu, 4, 1, w) != Res::Ok && g_ram[0x0088D73Eu] == 1, "cheat 62: 2 / a wider write refused", w);
+    check(write(G, 0x96916Eu, 1, 0, w) == Res::Ok && g_ram[0x0088D73Eu] == 0, "cheat 62 off", w);
+    check(write(G, 0x96916Du, 1, 1, w) == Res::Unknown && write(G, 0x96916Fu, 1, 1, w) == Res::Unknown && g_ram[0x0088D73Du] == 0 && g_ram[0x0088D73Fu] == 0, "the cheats next to it stay refused", w);
+
+    // an object's type byte: PC +0x13C is console +0x138; a script may only write the 6 the game itself stores for an object it keeps
+    const uint32_t o0 = pointerOf(G, 'j', 0x0005);
+    check(o0 == kObjs && read(G, st, o0 + 0x13C, 1, v, w) == Res::Ok && v == 2, "object +0x13C type -> +0x138", w);
+    check(write(G, o0 + 0x13C, 1, 6, w) == Res::Ok && g_ram[kObjs + 0x138] == 6 && g_ram[kObjs + 0x13C] == 0, "write object type 6", w);
+    check(write(G, o0 + 0x13C, 1, 3, w) == Res::Refused && write(G, o0 + 0x13C, 4, 6, w) != Res::Ok && g_ram[kObjs + 0x138] == 6, "another type / a wider write refused", w);
+    check(read(G, st, o0 + 0x140, 4, v, w) == Res::Unknown && write(G, kObjs + 0x19C + 0x13C, 1, 6, w) == Res::Unknown, "other object fields / a free slot refused", w);
 
     // handles
     uint32_t h = 0;

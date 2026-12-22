@@ -19,7 +19,7 @@
 #include "runtime/gs/gs_draw_source.h"
 #include "runtime/gs/gs_frontend.h"
 #include "runtime/ps2_vu1_tap.h"
-#include "runtime/ps2_vu1_untimed.h"
+#include "runtime/ps2_vu1_fast.h" // vu1RunUntimed
 
 #include <chrono>
 #include <algorithm>
@@ -168,7 +168,7 @@ namespace sa::hlewater
                 st.kick = &captureChunk;
                 st.kickCtx = &j.out[i];
                 st.error = false;
-                if (j.prog->fn(st, 0x0110u, kMaxPairs) != Vu1UntimedResult::Ended)
+                if (vu1RunUntimed(*j.prog, st, 0x0110u, kMaxPairs) != Vu1UntimedResult::Ended)
                     j.failed.store(true);
                 j.done.fetch_add(1u);
             }
@@ -216,7 +216,7 @@ namespace sa::hlewater
         {
             const bool canSplit = kThreads > 1 && (startPc == 0x0000u || startPc == 0x0390u);
             if (!canSplit)
-                return p.fn(g_u, startPc, kMaxPairs);
+                return vu1RunUntimed(p, g_u, startPc, kMaxPairs);
             // set-up: 34 pairs from 0x0000, 6 pairs from the continuation at 0x0390 (B 0x00f0, XTOP / XITOP), up to 0x0110
             const Vu1UntimedResult pre = p.fn(g_u, startPc, startPc == 0u ? 34u : 6u);
             // stops on the pair limit before the pair at 0x0110 (errorPc keeps the start: s.pc is only written at branches)
@@ -229,7 +229,7 @@ namespace sa::hlewater
             ptr &= 0xFFFFu;
             count &= 0xFFFFu;
             if (count < 8u || count > 4096u)
-                return p.fn(g_u, 0x0110u, kMaxPairs);
+                return vu1RunUntimed(p, g_u, 0x0110u, kMaxPairs);
             startPool();
             Job &j = g_job;
             j.prog = &p;
@@ -258,7 +258,7 @@ namespace sa::hlewater
             void *const realCtx = g_u.kickCtx;
             g_u.kick = &captureChunk;
             g_u.kickCtx = &j.out[j.nchunks - 1u];
-            const Vu1UntimedResult r = p.fn(g_u, 0x0110u, kMaxPairs);
+            const Vu1UntimedResult r = vu1RunUntimed(p, g_u, 0x0110u, kMaxPairs);
             g_u.kick = realKick;
             g_u.kickCtx = realCtx;
             while (j.done.load(std::memory_order_acquire) + 1u < j.nchunks)

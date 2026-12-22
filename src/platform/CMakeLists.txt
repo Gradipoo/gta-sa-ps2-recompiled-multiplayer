@@ -51,6 +51,9 @@ FetchContent_MakeAvailable(zlib)
 # The touch controls (docs/PLATFORM_RULES.md): one implementation for every platform; their layout (layouts/default.json)
 # is compiled in as a string.
 set(_sa_touch_json "${CMAKE_CURRENT_SOURCE_DIR}/touch/layouts/default.json")
+if(SA_TOUCH_LAYOUT_FILE) # another game's buttons (games/<name>/game.cmake)
+    set(_sa_touch_json "${SA_TOUCH_LAYOUT_FILE}")
+endif()
 set(_sa_touch_inc "${CMAKE_CURRENT_BINARY_DIR}/touch_gen/touch_layout_default.inc")
 add_custom_command(OUTPUT "${_sa_touch_inc}"
                    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/touch_gen"
@@ -58,6 +61,16 @@ add_custom_command(OUTPUT "${_sa_touch_inc}"
                            -P "${CMAKE_CURRENT_SOURCE_DIR}/touch/embed_layout.cmake"
                    DEPENDS "${_sa_touch_json}" "${CMAKE_CURRENT_SOURCE_DIR}/touch/embed_layout.cmake"
                    COMMENT "Embedding the touch controls' layout" VERBATIM)
+
+# [sa] TOUCHICONS: the buttons' action icons (touch/icons/*.svg), compiled in the same way.
+file(GLOB _sa_touch_svgs CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/touch/icons/*.svg")
+set(_sa_icons_inc "${CMAKE_CURRENT_BINARY_DIR}/touch_gen/touch_icons.inc")
+add_custom_command(OUTPUT "${_sa_icons_inc}"
+                   COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/touch_gen"
+                   COMMAND "${CMAKE_COMMAND}" "-DIN=${CMAKE_CURRENT_SOURCE_DIR}/touch/icons" "-DOUT=${_sa_icons_inc}"
+                           -P "${CMAKE_CURRENT_SOURCE_DIR}/touch/embed_icons.cmake"
+                   DEPENDS ${_sa_touch_svgs} "${CMAKE_CURRENT_SOURCE_DIR}/touch/embed_icons.cmake"
+                   COMMENT "Embedding the touch controls' icons" VERBATIM)
 
 # The overlay UI's font (ui_font.h): Inter (SIL Open Font License 1.1, THIRD_PARTY_NOTICES.md), compiled in as bytes.
 set(_sa_ui_font "${CMAKE_SOURCE_DIR}/launcher/fonts/Inter-Regular.ttf")
@@ -76,13 +89,16 @@ add_custom_command(OUTPUT "${_sa_ui_font_inc}"
 add_library(sa_platform STATIC
     platform_sdl3.cpp
     exit_game.cpp
+    second_screen.cpp
     ui_font.cpp
     "${_sa_ui_font_inc}"
     input_router.cpp
     pad_assign.cpp
     share.cpp
+    cpu.cpp
     memory.cpp
     env_file.cpp
+    orientation.cpp
     touch/touch.cpp
     touch/touch_controller.cpp
     touch/touch_editor.cpp
@@ -90,13 +106,27 @@ add_library(sa_platform STATIC
     touch/touch_json.cpp
     touch/touch_layout.cpp
     touch/touch_overlay.cpp
+    touch/touch_icon_pack.cpp
+    touch/touch_icons.cpp
     "${_sa_touch_inc}"
+    "${_sa_icons_inc}"
     "${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp"
 )
 target_include_directories(sa_platform PUBLIC "${CMAKE_SOURCE_DIR}/src"
                            PRIVATE "${imgui_SOURCE_DIR}/backends" "${zlib_SOURCE_DIR}" "${zlib_BINARY_DIR}"
                                    "${CMAKE_CURRENT_BINARY_DIR}/touch_gen")
-target_link_libraries(sa_platform PUBLIC imgui PRIVATE SDL3::SDL3-static zlibstatic)
+# ON: the program is a library that is loaded into another one that has SDL and the phone's glue (src/android) already; both
+# come from there, one copy for the process. The library must be linked so that these names may stay open.
+option(SA_PLATFORM_HOSTED "SDL and src/android come from the program this library is loaded into" OFF)
+if(SA_PLATFORM_HOSTED)
+    target_link_libraries(sa_platform PUBLIC imgui PRIVATE SDL3::Headers zlibstatic)
+else()
+    target_link_libraries(sa_platform PUBLIC imgui PRIVATE SDL3::SDL3-static zlibstatic)
+endif()
+if(IOS)
+    target_sources(sa_platform PRIVATE "${CMAKE_SOURCE_DIR}/src/ios/ios_orientation.mm")
+    set_source_files_properties("${CMAKE_SOURCE_DIR}/src/ios/ios_orientation.mm" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+endif()
 # [sa] BGFREEZE: macOS App Nap off while the game runs (macos_activity.mm)
 if(APPLE AND NOT IOS)
     target_sources(sa_platform PRIVATE macos_activity.mm)
@@ -107,13 +137,14 @@ endif()
 # graphics test and the game both have it (platform_sdl3.cpp's references pull it, and its JNI entry points, out of the
 # archive). The stats overlay's numbers (platform::beginFrame counts the frames), the controller chooser and power and
 # heat (ADPF hints, thermal readings from platform::waitNextFrame) likewise.
-if(ANDROID)
+if(ANDROID AND NOT SA_PLATFORM_HOSTED)
     target_sources(sa_platform PRIVATE "${CMAKE_SOURCE_DIR}/src/android/touch_controls.cpp"
                                        "${CMAKE_SOURCE_DIR}/src/android/stats.cpp"
                                        "${CMAKE_SOURCE_DIR}/src/android/gamepads.cpp"
                                        "${CMAKE_SOURCE_DIR}/src/android/power.cpp"
                                        "${CMAKE_SOURCE_DIR}/src/android/device_status.cpp"
                                        "${CMAKE_SOURCE_DIR}/src/android/share.cpp"
+                                       "${CMAKE_SOURCE_DIR}/src/android/second_screen.cpp"
                                        "${CMAKE_SOURCE_DIR}/src/android/gpu_driver.cpp")
     target_link_libraries(sa_platform PRIVATE android log)
     # Custom GPU drivers on Adreno (src/android/gpu_driver.h): libadrenotools (BSD-2-Clause, THIRD_PARTY_NOTICES.md),

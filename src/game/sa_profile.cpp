@@ -1,13 +1,15 @@
 // [sa] See sa_profile.h.
 #include "game/sa_profile.h"
+#include "core/display/first_start.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "game/sa_profile_pick.h"
 #include "game/sa_trainer.h"
 
 #include "platform/platform.h"
 #include "render/presenter.h"
-#include "rhi/rhi.h"
+#include "settings/look_registry.h"
 #include "settings/settings.h"
+#include "ui/gametext.h"
 #include "util/settings_rows.h"
 
 #include <cstdio>
@@ -21,18 +23,14 @@ namespace gtasa::profile
     {
         constexpr const char *kStateKey = "profile.first_pick"; // sa.ini: the profile the first start picked
 
-        std::string gpuName()
-        {
-            rhi::Device *d = present::device();
-            return d ? d->adapterName() : std::string();
-        }
+        using core::display::firststart::devicePick;
 
-        Pick devicePick() { return recommend(gpuName(), platform::systemRamMb()); }
-
-        void apply(Level level, const char *why)
+        // `keepLook`: the settings of a look the player picked before the first start (the launcher) stay
+        void apply(Level level, const char *why, bool keepLook = false)
         {
             for (const Value &v : values(level))
-                settings::set(v.key, v.value);
+                if (!keepLook || !settings::look::partOfLook(v.key))
+                    settings::set(v.key, v.value);
             std::fprintf(stderr, "[profile] %s applied (%s)\n", name(level), why);
             gtasa::trainer::notify(std::string("Performance profile: ") + name(level));
         }
@@ -60,7 +58,7 @@ namespace gtasa::profile
             s.onChange = [level](int) { apply(level, "chosen in the menu"); };
             s.helpExtra = [] {
                 const Pick p = devicePick();
-                return std::string(" Now: ") + name(current()) + ". For this device (" + p.reason + "): " + name(p.level) + ".";
+                return ui::gametext::tagged("Now: {0}. For this device ({1}): {2}.", {name(current()), p.reason, name(p.level)});
             };
             settings::add(s);
         }
@@ -77,7 +75,7 @@ namespace gtasa::profile
                     {{"30 fps", 30}, {"60 fps", 60}}, 30);
         rows.toggle("extfg.hide_touch", "Hide the on-screen controls",
                     "Turns the touch buttons off while applying, so they are not smoothed or stretched with the picture "
-                    "(play with a gamepad; the top row of hide / pause / settings stays).",
+                    "(play with a gamepad; the top row of hide / settings / trainer stays).",
                     0);
         settings::Spec s = rows.spec("extfg.apply", "External frame generation / scaling",
                                      "Sets the game up for a frame generation or upscaling app you installed yourself (Lossless "
@@ -96,6 +94,13 @@ namespace gtasa::profile
         settings::add(s);
     }
 #endif
+
+    namespace
+    {
+        bool g_newInstall = false;
+    }
+
+    void noteNewInstall(bool newInstall) { g_newInstall = newInstall; }
 
     void registerSettings()
     {
@@ -123,10 +128,25 @@ namespace gtasa::profile
                 apply(l, "SA_PROFILE");
             return;
         }
-        if (!platform::handheld() || !settings::state(kStateKey).empty())
+        if (!platform::handheld()) // a computer's first start: the render scale for this window and graphics chip
+        {
+            if (g_newInstall)
+            {
+                core::display::firststart::pickScale("[profile]");
+                // [sa] 0.1.3: Grass Simple on a gentle start (M chip, 8 GB or less): one pass without depth, about a quarter less
+                // pixels; the file's own choice stays
+                if (core::display::firststart::gentleStart() && settings::state("graphics.grass").empty())
+                {
+                    settings::set("graphics.grass", 2);
+                    std::fprintf(stderr, "[profile] first start on a small Apple chip: Grass Simple\n");
+                }
+            }
+            return;
+        }
+        if (!settings::state(kStateKey).empty())
             return;
         const Pick p = devicePick();
-        apply(p.level, ("first start on " + p.reason).c_str());
+        apply(p.level, ("first start on " + p.reason).c_str(), settings::look::chosen());
         settings::setState({{kStateKey, name(p.level)}});
     }
 }

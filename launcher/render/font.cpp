@@ -1,4 +1,5 @@
 #include "font.h"
+#include "core/game.h"
 
 #include "draw.h"
 #include "font_raster.h"
@@ -232,8 +233,8 @@ namespace render
         // Pricedown's licence (Typodermic's desktop EULA) lets each person install it on their own PC, not ship it in
         // software: it is used when installed, never bundled (the launcher this one grew from decided so). SA_BRAND_FONT: a font file of
         // the player's own instead of an installed one (tests).
-        int brand = raster::loadFace({R{"Pricedown", 900}, R{"Pricedown Black", 400}, R{"Pricedown Bl", 400}});
-        if (const char *file = std::getenv("SA_BRAND_FONT"); brand < 0 && file && *file)
+        int brand = core::kGame.brandFont ? raster::loadFace({R{"Pricedown", 900}, R{"Pricedown Black", 400}, R{"Pricedown Bl", 400}}) : -1;
+        if (const char *file = std::getenv("SA_BRAND_FONT"); core::kGame.brandFont && brand < 0 && file && *file)
             brand = raster::loadFaceFile(file);
         g_brandFound = brand >= 0;
         if (ui < 0)

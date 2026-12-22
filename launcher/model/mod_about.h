@@ -1,5 +1,5 @@
 // What the install-time description of a mod says about itself, for the Mods page (read only). The installers write it
-// (src/game/sa_modmgr_meta.h): `description=` and `description_source=` (and `edited=` when the player changed fields) in the
+// (src/core/mods/mod_meta.h): `description=` and `description_source=` (and `edited=` when the player changed fields) in the
 // mod's mod.ini, and readme_modbay.txt (summary, the readme's file name, its normalised text). This reads them back through
 // that header's own parsers, so the format has one reader. Nothing is written. Never throws.
 #pragma once

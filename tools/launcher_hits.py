@@ -28,11 +28,17 @@ Hit = collections.namedtuple("Hit", "path label x y w h on")
 def launcher_exe(argv=None):
     """The launcher a check runs: its first argument that is not a switch, else GTASALauncher.app in the repository root
     (macOS), else GTASALauncher[.exe] there (the path even when it is not built: the caller says so)."""
-    args = [a for a in (sys.argv if argv is None else argv)[1:] if not a.startswith("--")]
+    argv = sys.argv if argv is None else argv
+    args = [a for a in argv[1:] if not a.startswith("--")]
     if args:
-        return args[0]
-    mac = os.path.join(ROOT, "GTASALauncher.app", "Contents", "MacOS", "GTASALauncher")
-    return mac if os.path.isfile(mac) else os.path.join(ROOT, "GTASALauncher.exe" if os.name == "nt" else "GTASALauncher")
+        exe = args[0]
+    else:
+        mac = os.path.join(ROOT, "GTASALauncher.app", "Contents", "MacOS", "GTASALauncher")
+        exe = mac if os.path.isfile(mac) else os.path.join(ROOT, "GTASALauncher.exe" if os.name == "nt" else "GTASALauncher")
+    if os.path.exists(exe):  # one loud line when it is not built from this tree; --strict / SA_FRESH_STRICT=1: stop (tools/freshness.py)
+        import freshness
+        freshness.guard("launcher", exe, strict=True if "--strict" in argv else None)
+    return exe
 
 
 def pop_option(args, name):
@@ -128,7 +134,7 @@ def scratch_env(scratch, **extra):
             f.write("{}")
     env = dict(os.environ, SA_HOME=home, SA_HOME_DEFAULT=default, HOME=fakehome, USERPROFILE=fakehome,
                LOCALAPPDATA=os.path.join(fakehome, "AppData", "Local"), XDG_DATA_HOME=os.path.join(fakehome, ".local", "share"),
-               SA_UPDATE_CHECK="0", SA_LANG="en")
+               SA_UPDATE_CHECK="0", SA_LANG="en", SA_NET_MEET="0")
     for k in ("SA_BUILD_DIR", "SA_DATA_DIR", "SA_MODS_META"):
         env.pop(k, None)
     env.update(extra)

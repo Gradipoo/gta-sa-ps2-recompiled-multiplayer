@@ -117,6 +117,7 @@ namespace ps2control
                 {"mousemiddle", platform::KEY_MOUSE_MIDDLE}, {"mouse4", platform::KEY_MOUSE_X1}, {"mouse5", platform::KEY_MOUSE_X2},
                 {"wheelup", platform::KEY_WHEEL_UP}, {"wheeldown", platform::KEY_WHEEL_DOWN},
                 {"insert", platform::KEY_INSERT}, {"slash", platform::KEY_SLASH}, // [sa] trainer menu keys
+                {"backslash", platform::KEY_BACKSLASH}, {"leftbracket", platform::KEY_LEFT_BRACKET}, // [sa] keys PC scripts ask for
                 {"period", platform::KEY_PERIOD}, {"comma", platform::KEY_COMMA}, {"pageup", platform::KEY_PAGE_UP}, {"pagedown", platform::KEY_PAGE_DOWN}, // [sa] comma: the turn signal key
                 {"rshift", platform::KEY_RIGHT_SHIFT}, {"rctrl", platform::KEY_RIGHT_CONTROL}, {"kpenter", platform::KEY_KP_ENTER},
                 {"kpadd", platform::KEY_KP_ADD}, {"kpsubtract", platform::KEY_KP_SUBTRACT}, // [sa] the keypad's menu keys (kp0 .. kp9 below)

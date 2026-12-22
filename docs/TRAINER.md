@@ -14,19 +14,31 @@ theme, rows, switches, focus, toasts and touch rules.
 | Weapons | ammo, ammo set, weapon list | |
 | World | Weather, Pedestrians, People (nearest / aimed), Camera / cheats / debug (free camera, original cheats, status, screen fading), the clock, Clear the area | |
 | Teleport | your position, save here, saved places, recent places, the map marker, places by region, all places, Mod places, mark / return to a spot | |
-| Two players | pads, start / end co-op, controller mode, two-player markers | |
+| Local 2 players | pads, start / end co-op, controller mode, two-player markers | |
 | Experimental | Missions (replay mode); only when `SA_TRAINER_EXPERIMENTAL` is not 0 | |
 | **Add-ons** | | |
 | Mods | every mod with a switch and what it changes (counts by kind); Enter opens the mod's page (what it replaces, who wins, keys, Rename); Find, Install all, Install from a path, Rescan, Open the mods folder, Conflicts, Load order, Card view (the full-page Mod Bay) | |
 | CLEO | scripts on request and running ones, each with a start / stop switch, Reload all scripts, Stop all running scripts | |
 | **More** | | |
-| Settings | All settings (F2), Controls (keys, mouse, pad: rebinding and the pad remap, `SA_CONTROLS_PAGE=0` off), toast messages, trainer beep, panel opacity and size | F2 (rebindable) |
-| Reports | opens the report page | F10 (rebindable) |
+| Settings | All settings (F2), Controls (keys, mouse, pad: rebinding and the pad remap, `SA_CONTROLS_PAGE=0` off), toast messages, trainer beep, panel opacity and size, Quit the game (asks first; `SA_F5_QUIT=0` off) | F2 (rebindable) |
+| Reports | opens the report page | no key on a new install (bind one in F2 > Controls > Tool keys; an old sa.ini keeps F10) |
 
 - **F5 / Insert** opens the menu on the tab list with the cursor on the tab you used last (never Mods / CLEO), nothing entered, and closes it.
-  F5 is **the one menu key**: Mods, CLEO, the tuning garage, teleports, Settings (F2) and Reports (F10) are all reachable from it.
-  F6 and F7 are free: they belong to mods. The F2 and F10 keys and their rebinding in F2 > Controls stay as they were,
+  F5 is **the one menu key**: Mods, CLEO, the tuning garage, teleports, Settings (F2) and Reports are all reachable from it.
+  F6 and F7 are quick save and quick load ([SAVES.md](SAVES.md#quick-saves-and-autosaves)). The F2 key, the report page's key (if set) and their rebinding in F2 > Controls stay as they were,
   and the rail shows them.
+- **Switching the menu off** (F2 > Interface > Menus > *Trainer menu (F5)*, `ui.trainer_menu`, `SA_TRAINER_MENU=0`; on by default): the
+  menu cannot be opened by the player any more - F5 (or the key you chose), Insert, the pad chord (Select + Start) and the touch screen's
+  trainer button do nothing, the button leaves the top row, and the Mods, CLEO and Tools pages (they live inside the menu) go with it:
+  manage mods and CLEO scripts from the launcher. F2 has no way into the menu either. What keeps working: F2, the report key
+  (the report key, if you set one), the toasts, mod scripts (Lua and CLEO) and their keys, mod settings, vehicle and mod hotkeys, co-op, and
+  Select + R3 (Capture now). Only the menu is switched off, not the trainer's hook (that is `SA_TRAINER=0`, which also stops the scripts,
+  the toasts and everything that runs on the game thread). A menu that is open when you switch it off closes and gives the game its
+  input back. No-clip and the free camera end with it, because only the
+  menu can end them and they take the movement keys. Other cheats already on (god mode ...) stay on: switch the menu back on to
+  change them. The trainer has no
+  hotkeys of its own beyond the menu: no-clip and the free camera take the movement keys only while they are on. The control
+  channel's `trainer ...` commands (tests) still work: they are not player input.
 - Focus: the **tab list has it when you open the menu with F5 / Insert** (`trainer open TAB` goes straight into a page).
   Up / Down (D-pad, wheel) change the tab, Enter / Right / Cross enter it (Reports and Settings > All settings open their windows).
   Inside a page, **Left / D-pad left** on a first page with nothing to adjust, or **Backspace / Esc / Circle**, goes back to the
@@ -109,6 +121,26 @@ it; 0 is CJ), **Mod peds (new ids)** (the new peds mods add, by name) and the st
 Pedestrians page (Enter on one). The game's own script commands do it (REQUEST_MODEL, LOAD_ALL_MODELS_NOW, SET_PLAYER_MODEL, and
 BUILD_PLAYER_MODEL for CJ), so streaming and the animation group follow. Not in a vehicle: the menu says "Get out of the vehicle
 first". Control channel: `trainer skin ID | NAME | cj` (`trainer skin` alone says the current model). `SA_TRAINER_SKIN=0` removes the page.
+New clothes, a haircut, fat or muscles show once you are CJ again (`SA_TRAINER_SKIN_CLOTHES=0`: the game's own way, which breaks the skin's
+model). In multiplayer the others see the skin you picked. It changes the looks and the walk only: you are as strong and as easily hurt
+as CJ (`SA_SKIN_STATS=0`: with the numbers of that person, as the game does it).
+
+### Wardrobe (clothes, haircut, tattoos)
+
+Player > **Wardrobe (clothes)** changes what CJ wears from anywhere, not only in a shop or at the wardrobe in a safe house. The pieces are the
+ones the game's own price list sells (DATA/SHOPPING.DAT, as the game reads it, so a mod's list counts), with the names the shop signs show.
+The page has a row for each body part: **Haircut**, **Torso**, **Legs**, **Shoes**, **Hat**, **Glasses and masks**, **Necklace**, **Watch** and
+**Costume** (the cop, pimp, valet suits and the others), then **Tattoos** (nine rows, one for each part of the body), **Outfits** and **Take
+everything off**. On a row Left / Right put the next piece on at once, Enter opens the whole list of that part (a tap does too): Enter on a piece
+wears it, the first row of a list takes the piece off (the torso, haircut, legs and shoes have no "off": they go back to the plain piece in the list).
+
+Under the hood it is what the shops do: GIVE_PLAYER_CLOTHES (0784) with the keys of the texture and the model name, then BUILD_PLAYER_MODEL
+(070D). Several changes in a row make one rebuild, which waits while CJ is in a vehicle or a cutscene runs. The clothes are CJ's own
+(CPedClothesDesc), so the game saves them with the game as for bought clothes, and the cutscenes use them. While you wear another skin the
+clothes change but show when you are CJ again. **Outfits** keeps how CJ looks now in one of five slots (`outfits.ini` next to `sa.ini`,
+`SA_TRAINER_OUTFITS=path` uses another file) and puts it on again later. The trainer changes the first player only; in multiplayer the others
+do not see the clothes. Control channel: `trainer wardrobe state | items PART | wear PART TEXTURE|none | cycle PART +1|-1 | strip | save N | outfit N | rebuild`
+(PART 0 torso, 1 haircut, 2 legs, 3 shoes, 4 to 12 tattoos, 13 necklace, 14 watch, 15 glasses, 16 hat, 17 costume). `SA_TRAINER_WARDROBE=0` removes the page.
 
 ### Player options
 
@@ -136,7 +168,7 @@ kill him.
 `trainer player` shows the state of these options (never wanted, cleared levels, wanted level and chaos points, marker position). `SA_TRAINER_PLAYER=0` hides them (the wanted rows stay): the old behaviour.
 Menus: Player (god mode, no-clip, health, armour, money), Vehicle (spawn list, "Sit in the driver's seat" switch, spawn by model id, Tuning garage, Vehicle tools), Tuning garage (see below), Pedestrians (spawn list, model id), Wanted, Weapons (ammo, list), Teleport (places by region incl. a few interiors, all places, remember / go back to a position), World / Time (clock, freeze), Weather, Misc / Debug (free camera, original cheats, status), Settings (toast messages, panel opacity and size).
 
-A teleport selects the target interior first (0 = outside, so leaving a house or shop by teleport loads the street again; `SA_TRAINER_TP_INTERIOR=0` leaves the interior untouched, the old behaviour).
+A teleport selects the target interior first (0 = outside, so leaving a house or shop by teleport loads the street again; `SA_TRAINER_TP_INTERIOR=0` leaves the interior untouched, the old behaviour). Leaving an interior also turns off the extra colour set the story switches on inside many of them, as walking out would; otherwise the street stays dim and grey (`SA_TRAINER_TP_EXTRACOLOUR=0` keeps the old behaviour). Entering an interior does not set one: the light there is the street's.
 
 The place regions of the Teleport page: Los Santos, San Fierro, Las Venturas, Countryside / desert (Mount Chiliad summit, Sherman Dam, Hunter Quarry,
 Lil' Probe Inn, Big Ear ...), Airports (the four airports, the runways, Verdant Meadows, Area 69), Safehouses (the exteriors), Interiors and the two-player
@@ -151,7 +183,9 @@ Trainer beep: every toast (trainer action or F2 setting change) also plays the g
 
 The "Sit in the driver's seat" switch is on by default; the choice is kept in `sa.ini` (`trainer.drive_in`, a missing key means on).
 
-Switches: `SA_TRAINER_EXPERIMENTAL=0` (no Experimental page), `SA_TRAINER_FREECAM=0`, `SA_TRAINER_TOASTS=0`, `SA_TRAINER_DRIVE_IN=0`, `SA_TRAINER_DRIVE_CLEAR=0` (spawn into the seat without ending what CJ was doing), `SA_TRAINER_DRIVE_CAM=0` (no camera restore after swapping vehicles; fixes the camera staying on a bicycle / bike), `SA_TRAINER_BEEP=0`.
+Switches: `SA_TRAINER_EXPERIMENTAL=0` (no Experimental page), `SA_TRAINER_QUEST_PLACE=0` (a mission starts where you stand), `SA_TRAINER_FREECAM=0`, `SA_TRAINER_TOASTS=0`, `SA_TRAINER_DRIVE_IN=0`, `SA_TRAINER_DRIVE_CLEAR=0` (spawn into the seat without ending what CJ was doing), `SA_TRAINER_DRIVE_CAM=0` (no camera restore after swapping vehicles; fixes the camera staying on a bicycle / bike), `SA_TRAINER_BEEP=0`.
+
+The seat of a car or bike is taken a few game frames after the vehicle appears (`SA_TRAINER_SPAWN_SETTLE=0`: at once): a bike needs its first frames alone to get its handling right, else it lifts its front wheel too easily.
 
 Spawning a vehicle with the driver switch on while already driving another one moves the player into the new vehicle (`SA_TRAINER_DRIVE_SWAP=0` keeps the old behaviour: the player stays in the old one).
 
@@ -205,7 +239,8 @@ Lists the story missions by the game's own titles (Los Santos, Badlands, San Fie
 | Backup | the memory card folder is copied to `<data>/backups/trainer-missions/<date>-<time>-<hash8>/` (toast shows the name). If the card is byte-identical (SHA-256) to an existing backup, that one is reused ("Backup unchanged, reused ..."): ten starts from one save make one backup. At most the newest 5 distinct backups (and 512 MB in total) are kept, oldest deleted first |
 | Snapshot | the main script's global variable block (story flow, mission counters, unlocks, triggers), the player's money, health, armour, wanted level, weapons, position and interior |
 | Save block | while a trainer mission runs or its state is being put back, the memory card refuses writes (open for writing, mkdir, delete, rename): saving from the pause menu or a safehouse fails with the game's own error and a toast explains why. Reading (loading) is not affected |
-| Restore | when the mission thread ends (passed, failed, died) or on **Abort mission & restore**: the global variables go back, so progression, counters and triggers are as before; money, health, armour, weapons and the position come back too. "Keep rewards" keeps money and weapons; "Return to my position after" can be switched off. Abort ends the mission thread the way the script does (cleanup of the entities it created, then the thread ends) |
+| Restore | when the mission thread ends (passed, failed, died) or on **Abort mission & restore**: the global variables go back, so progression, counters and triggers are as before; money, health, armour, weapons and the position come back too. "Keep rewards" keeps money and weapons; "Return to my position after" can be switched off. Abort takes a running cutscene down and sends the mission to its own cleanup, as after a death (remote control, counters on the screen, the entities it created), then the thread ends |
+| Start place | the player is taken to the mission's own marker first (out of the vehicle, the map and its ground loaded; indoors for the few markers that are inside), then the mission starts there. The place is read from the mission's trigger in the loaded script, for every story mission. "High Stakes, Low-rider" also needs the player in a lowrider: you get a Blade. "Return to my position after" brings you back to where you were. A mission without a known marker (Courier) starts where you stand. A city the story has not opened yet gives no wanted level while the mission runs. `SA_TRAINER_QUEST_PLACE=0`: every mission does |
 | Hint | each mission's own trigger in the main script (`IF $flow == N` before 0417) is read from the loaded script; when your save's flag differs, the row says "flag differs" and the first Enter only warns, the second starts it anyway |
 
 **Replay vs advance.** Only replay mode exists. "Advance story (marks as passed)" is not offered: keeping what a mission wrote, for a mission that is out of order in your save, leaves story flags no real playthrough can reach (triggers that never fire, cutscenes that never play); there is no safe way to do that on the user's only save. Copy the save first if you want to experiment by hand.

@@ -1,6 +1,7 @@
 // [sa] Button prompts, the drawing half (prompts.h).
 #include "ui/prompts.h"
 
+#include "ui/gametext.h"
 #include "ui/menu_touch.h"
 #include "ui/prompts_menus.h"
 #include "ui/theme.h"
@@ -115,13 +116,13 @@ namespace ui::prompts
         }
 
         // an item's width with its label cut to `room` (0: as it is)
-        float widthOf(const Item &it, float size) { return (it.cap.empty() ? 0.0f : capWidth(it, size) + (it.label.empty() ? 0.0f : size * kGap)) + textW(size, it.label); }
+        float widthOf(const Item &it, float size) { return (it.cap.empty() ? 0.0f : capWidth(it, size) + (it.label.empty() ? 0.0f : size * kGap)) + textW(size, gametext::tr(it.label)); }
     }
 
     Device device()
     {
-        Device d = gtasa::glyphs::active();
-        if (!gtasa::glyphs::padPrompts()) // SA_GLYPHS=0: active() says PlayStation, our menus keep their keyboard hints
+        Device d = core::prompts::active();
+        if (!core::prompts::padPrompts()) // SA_GLYPHS=0: active() says PlayStation, our menus keep their keyboard hints
             d = Device::Keyboard;
         if (d == Device::Keyboard && ui::touchmenu::touchMode())
             return Device::Touch; // the menus are in touch mode (a finger last, or forced) and no pad is the chosen prompt style
@@ -133,13 +134,13 @@ namespace ui::prompts
         const Device d = device();
         if (d == Device::Touch)
             return "Tap";
-        const std::string n = gtasa::glyphs::name(Button::Cross, d);
+        const std::string n = core::prompts::name(Button::Cross, d);
         return n.empty() ? "Enter" : d == Device::Keyboard ? "Enter" : n;
     }
 
     NameFn defaultNames()
     {
-        return [](Button b, Device d) { return gtasa::glyphs::name(b, d); };
+        return [](Button b, Device d) { return core::prompts::name(b, d); };
     }
 
     std::vector<Item> items(const std::vector<Hint> &hints, Device d)
@@ -240,7 +241,7 @@ namespace ui::prompts
                     break;
                 const std::string full = cut.label;
                 cut.label = ui::theme::ellipsize(full, size, maxX - cx - badgeW);
-                ui::theme::noteClip(full, textW(size, full), maxX - cx - badgeW);
+                ui::theme::noteClip(full, textW(size, gametext::tr(full)), maxX - cx - badgeW);
                 w = widthOf(cut, size);
             }
             const float cy1 = cy + lineH * static_cast<float>(line);
@@ -250,7 +251,7 @@ namespace ui::prompts
                 tx += drawBadge(dl, cx, cy1, size, cut) + (cut.label.empty() ? 0.0f : size * kGap);
             }
             if (!cut.label.empty())
-                dl->AddText(fnt(), size, ImVec2(std::round(tx), std::round(cy1 - size * 0.5f - size * 0.04f)), col, cut.label.c_str());
+                dl->AddText(fnt(), size, ImVec2(std::round(tx), std::round(cy1 - size * 0.5f - size * 0.04f)), col, gametext::tr(cut.label).c_str());
             cx += w + size * kSep;
         }
         return lineH * static_cast<float>(line + 1);

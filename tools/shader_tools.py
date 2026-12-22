@@ -2,7 +2,8 @@
 """The shader compilers of the macOS build: glslang (HLSL -> SPIR-V) and SPIRV-Cross (SPIR-V -> MSL), built once from
 the pinned sources in tools/shader_tools/CMakeLists.txt into build/build-tools/shader-tools (about a minute) - nothing
 to install (docs/MACOS.md). tools/toolchain.py calls ensure() before configuring the game or the launcher on
-macOS and passes the two programs to CMake (SA_GLSLANG, SA_SPIRV_CROSS).
+macOS and passes the two programs to CMake (SA_GLSLANG, SA_SPIRV_CROSS). The same on Windows when the Vulkan renderer is
+built in (SA_RHI_VULKAN=1: the launcher's Renderer choice, or DLSS; docs/LAUNCHER.md "Graphics"): the Vulkan shaders need glslang.
 
     python3 tools/shader_tools.py [--rebuild]     build them (or say where they are)
 
@@ -69,8 +70,11 @@ def ensure(env, rebuild=False):
            "-DCMAKE_MAKE_PROGRAM=" + tools["ninja"].replace(os.sep, "/")]
     if tc.IS_MACOS:
         cmd += tc.macos_compiler_defines()
-    tc.ensure_deps(os.path.isfile(os.path.join(build, "CMakeCache.txt")))  # no git needed for glslang / SPIRV-Cross
-    cmd += tc.deps_defines()
+    elif tc.IS_WINDOWS:  # the compiler the game is built with (llvm-mingw / clang-cl), not whatever CMake finds first
+        cmd += tc.compiler_defines(env)
+    elif tc.bundled_tools():  # the AppImage's compiler and sysroot
+        cmd += tc.bundled_defines(tc.bundled_tools())
+    cmd += tc.deps_defines(vulkan=tc.IS_WINDOWS, build_dir=build)
     log = os.path.join(OUT, "configure.log")
     if tc.run_with_progress(cmd, log, "[shader-tools] configure", env=env) != 0:
         print(tc.tail(log, 30))

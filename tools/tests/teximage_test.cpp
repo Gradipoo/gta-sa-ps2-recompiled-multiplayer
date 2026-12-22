@@ -1,12 +1,12 @@
-// Unit test for src/game/sa_teximage.cpp (texture mod images and the PS2 dictionary walker). Standalone, all inputs made
+// Unit test for src/core/rw/teximage.cpp (texture mod images and the PS2 dictionary walker). Standalone, all inputs made
 // here (no game data):
-//   clang++ -std=c++20 -O1 -I src tools/tests/teximage_test.cpp src/game/sa_teximage.cpp src/game/sa_rwpc.cpp -lz -o <out>/teximage_test
+//   clang++ -std=c++20 -O1 -I src tools/tests/teximage_test.cpp src/core/rw/teximage.cpp src/core/rw/rwpc.cpp -lz -o <out>/teximage_test
 //   <out>/teximage_test [image files ...]
 // Without arguments it checks PNG (RGBA, palette 4 bit, grey + tRNS), TGA (plain and RLE, bottom-up), DDS (BGRA masks, DXT1)
 // and a two-texture PS2 dictionary with GIF headers (level-0 and palette payloads found at the right offsets, mip count).
 // With files it decodes each and prints its size and first pixel (tools/tests/make_texmod_test.py writes test pictures).
 // Exit code 1 on any failure.
-#include "game/sa_teximage.h"
+#include "core/rw/teximage.h"
 #include "platform/platform.h"
 #include "util/bytes.h" // putBe32 / putLe16 / putLe32 / putLe64
 
@@ -39,7 +39,7 @@ namespace platform
     }
 }
 
-using namespace sa::teximage;
+using namespace core::rw::teximage;
 
 static int g_fail = 0;
 #define CHECK(c, ...) do { if (!(c)) { ++g_fail; std::printf("  FAIL %s:%d: ", __FILE__, __LINE__); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)

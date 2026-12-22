@@ -32,6 +32,13 @@ namespace gtasa::controls
 
     // The context the last pad poll saw (any thread).
     Context context();
+    // [sa] TOUCHICONS, from the last pad poll, on foot only: the weapon in hand (eWeaponType, 0 = fists), and whether the
+    // get-in button has a use (a vehicle close, a tutorial box up, or the game holds the controls). Any thread.
+    int weaponInHand();
+    bool vehicleNear();
+    // [sa] PADLAYOUT: the Modern gamepad layout is in force (a car or motorbike, controls.pad_layout): the triggers are Cross and Square,
+    // Cross and Square the triggers. The button prompts ask. Any thread.
+    bool modernPadNow();
     const char *contextName(Context c);
 
     // [sa] For the camera trace (game thread, after a camera update): bit 0 the mouse turned the camera in the last
@@ -48,6 +55,13 @@ namespace gtasa::controls
     // [sa] The aim button is held on foot with a firearm in hand and free aim is on (no lock-on): the health bar of the ped under
     // the crosshair (sa_aimbar.h) asks. Any thread.
     bool freeAimActive();
+    bool driveByHeld();    // the aim button is held in a vehicle (the game does not see it as L1: the free aim has it)
+    bool driveByRunning(); // the player leans out of a vehicle with a gun (game thread)
+
+    // The last input came from a gamepad or the touch controls, not from the keyboard / mouse.
+    bool padUsedLast();
+    bool heldByScene(); // the game has switched the controls off (a scripted scene)
+    uint32_t flying(bool &helicopter, bool &remote); // the aircraft the player flies, by remote control too; 0: none
 
     // [sa] The old (PS2-style) keyboard layout: SA_KEYMAP=legacy / ps2 / 1 (any other non-empty value: the new one), else the
     // controls.keymap setting = 1. The button prompts (sa_glyphs.cpp) ask too. Any thread.

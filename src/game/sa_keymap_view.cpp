@@ -715,7 +715,8 @@ namespace gtasa::keymap::view
         const float margin = std::max(8.0f, fs * 0.6f);
         const float topInset = tm::topInset();
         float px0 = M.x0 + margin, px1 = M.x1 - margin;
-        const float py0 = M.y0 + margin + topInset, py1 = M.y1 - margin;
+        const float py0 = std::max(M.y0, ImGui::GetMainViewport()->Pos.y + topInset) + margin, // topInset is from the screen's top
+                     py1 = M.y1 - margin;
         const bool remap = controlsPageOn();
         if (g_view != View::Picture)
         {

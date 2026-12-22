@@ -1,0 +1,314 @@
+#!/usr/bin/env python3
+"""More friends than seats, and the radio in a shared car (docs/MULTIPLAYER.md), with three real hidden games.
+
+    python3 tools/net_seats_check.py --exe build/sa --iso GAME.iso --data EMPTY_FOLDER [--link 25 5 1] [--only radio,full]
+
+Radio: the passengers hear the driver's station, follow a change and "off", cannot change it themselves, nothing starts over while nothing
+changes, and afterwards each has a radio of their own again. Seats: a full car at every door, the last seat for two at the same moment, a
+passenger or the driver who gets out or leaves the game, a seat one of the game's own people has. Exits non-zero when a check fails.
+"""
+import os
+import re
+import struct
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gamectl  # noqa: E402
+from mission_start_check import guest_bytes  # noqa: E402
+from net_harm_check import lua, target_mod  # noqa: E402
+from net_hard_check import Pair, stopped  # noqa: E402
+from net_live_check import SPOT, parse_net  # noqa: E402
+from net_play_check import field, together, waitFor  # noqa: E402
+
+ADDRESS = "127.0.0.1:7845"
+RADIO, STARTED = 0x881940, 0x5C  # the radio, and when its track was started
+OFF = 12
+INFERNUS, SULTAN, POLICE, BIKE = 411, 560, 596, 522
+
+
+class Party:
+    def __init__(self, games, check):
+        self.games, self.check = games, check
+        self.host, self.a, self.b = games
+        self.p = Pair(games[:2], check)
+
+    def how(self, g):
+        return self.p.how(g)
+
+    def all_how(self):
+        return [self.how(g) for g in self.games]
+
+    def at(self, g):
+        here = parse_net(g.send("net"))
+        return here["me"][1:4] if here and here["me"] else (0, 0, 0)
+
+    def number(self, g):
+        m = re.search(r" id=(\d)", g.send("net"))
+        return int(m.group(1)) if m else -1
+
+    def model(self, g):
+        return int(float(lua(g, "local v = player.vehicle() return v and vehicle.model(v) or 0") or 0))
+
+    def radio(self, g):
+        return int(field(g, "radio") or 0)
+
+    def started(self, g):
+        return struct.unpack("<I", guest_bytes(g, RADIO + STARTED, 4))[0]
+
+    def full_lines(self, g):
+        return open(g.log_path, errors="replace").read().count("[net] the car is full")
+
+    def foot(self, *of):
+        """everybody on foot on the empty runway, 8 m apart"""
+        for k, g in enumerate(self.games):
+            if of and g not in of:
+                continue
+            waitFor(lambda: self.how(g), 40)
+            if self.how(g) != "foot":
+                g.send("native 0362 1 %ff %ff %ff" % (SPOT[0], SPOT[1] + 8 * k, SPOT[2]))
+                waitFor(lambda: self.how(g) == "foot", 6)
+            lua(g, "if V then pcall(world.deleteVehicle, V) end V = nil")  # the streets are shared: left here, the others could get into it
+            g.send("trainer tp %f %f %f" % (SPOT[0] - 12, SPOT[1] + 8 * k, SPOT[2]))
+        time.sleep(1)
+
+    def drive(self, g, model):
+        lua(g, "player.setHeading(0)")
+        time.sleep(0.5)
+        g.send("trainer veh %d drive" % model)
+        waitFor(lambda: self.how(g) == "car", 10)
+        lua(g, "V = player.vehicle()")
+        n = self.number(g)
+        return waitFor(lambda: all(o is g or self.p.sees(o, n) == "car" for o in self.games), 15)
+
+    def beside(self, g, driver, dx, dy=0.0):
+        """`g` stands dx to the right and dy ahead of the driver's car, as the world's axes go (the car points north)"""
+        x, y, z = self.at(driver)
+        g.send("trainer tp %f %f %f" % (x + dx, y + dy, SPOT[2]))
+        time.sleep(1.5)
+
+    def board(self, g, driver, dx=2.5):
+        self.beside(g, driver, dx)
+        g.send("press F 200")
+        return waitFor(lambda: self.how(g) == "ride", 5)
+
+    def moves(self, g):
+        """whoever stayed on foot is not stuck"""
+        x, y, _ = self.at(g)
+        for key in ("W", "S", "A"):
+            g.send("press %s 900" % key)
+            time.sleep(1.3)
+            u, v, _ = self.at(g)
+            if abs(u - x) + abs(v - y) > 1.0:
+                return True
+        return False
+
+    def well(self, what):
+        ok = self.check(not any(stopped(g) for g in self.games), "%s: all three games run" % what)
+        self.foot()
+        return ok and self.check(waitFor(lambda: all(self.p.sees(g, self.number(o)) == "foot" for g in self.games for o in self.games if o is not g), 20),
+                                 "%s: everybody stands there for everybody" % what)
+
+
+def radio(t):
+    check = t.check
+    driver, a, b = t.games
+
+    def same(seconds=12):
+        return waitFor(lambda: 0 < t.radio(driver) == t.radio(a) == t.radio(b), seconds)
+
+    def stations():
+        return " / ".join(str(t.radio(g)) for g in t.games)
+
+    t.drive(driver, SULTAN)
+    check(t.board(a, driver) and t.board(b, driver, -2.5), "radio: two friends in the driver's car")
+    check(same(), "radio: all hear the same station: " + stations())
+    time.sleep(6)
+    before = [t.started(g) for g in t.games]
+    was = t.radio(driver)
+    a.send("press Up 150")
+    time.sleep(7)
+    check([t.radio(g) for g in t.games] == [was] * 3, "radio: a passenger's button changes nothing: " + stations())
+    check([t.started(g) for g in t.games] == before, "radio: and the music goes on in every game")
+    driver.send("press Up 150")
+    check(waitFor(lambda: t.radio(driver) != was, 5) and same(), "radio: the driver changes it, the others follow: %d to %s" % (was, stations()))
+    time.sleep(6)
+    check(same(1) and all(x != y for x, y in zip(before, [t.started(g) for g in t.games])), "radio: and it plays in every game: " + stations())
+    driver.send("native 041E %d" % (OFF - 1))
+    check(waitFor(lambda: t.radio(driver) == OFF, 8) and same(), "radio: the driver switches it off: " + stations())
+    driver.send("native 041E 4")
+    check(waitFor(lambda: t.radio(driver) == 5, 8) and same(), "radio: and on again: " + stations())
+    time.sleep(5)
+    a.send("press F 200")
+    check(waitFor(lambda: t.how(a) == "foot", 8) and waitFor(lambda: t.radio(a) == 0, 5), "radio: who gets out hears none")
+    t.foot(a)
+    t.drive(a, INFERNUS)
+    time.sleep(6)
+    own = t.radio(a)
+    check(own > 0, "radio: in a car of their own they have their own: %d" % own)
+    a.send("press Up 150")
+    check(waitFor(lambda: t.radio(a) not in (0, own), 5), "radio: and their buttons work again: %d to %d" % (own, t.radio(a)))
+    check(t.radio(driver) == t.radio(b) == 5, "radio: the other car does not mind")
+    t.foot()
+    for name, model in (("police car", POLICE), ("motorbike", BIKE)):
+        t.drive(driver, model)
+        t.board(a, driver)
+        time.sleep(6)
+        check(t.how(a) == "ride" and t.radio(a) == t.radio(driver), "radio: %s: %d / %d" % (name, t.radio(driver), t.radio(a)))
+        t.foot()
+    t.well("radio")
+
+
+def full(t):
+    check = t.check
+    driver, a, b = t.games
+
+    def left_alone():
+        return t.all_how() == ["car", "ride", "foot"]
+
+    t.drive(driver, INFERNUS)
+    check(t.board(a, driver), "two-seater: a friend rides along")
+    before = t.full_lines(b)
+    for name, dx, dy in (("driver's door", -1.8, 0.0), ("passenger's door", 1.8, 0.0), ("front", 0.0, 3.3), ("back", 0.5, -3.3), ("8 m away", 8.0, 0.0)):
+        t.beside(b, driver, dx, dy)
+        for _ in range(3):
+            b.send("press F 200")
+            time.sleep(1.2)
+        time.sleep(2)
+        check(left_alone(), "two-seater, full: the third at the %s: %s" % (name, " / ".join(t.all_how()))) or print("     the third sits in a", t.model(b))
+    # an empty car of the host's streets in front of the full one: that one is free to take
+    x, y, _ = t.at(driver)
+    lua(driver, "T = world.spawnVehicle(%d, %f, %f, %f, 0)" % (SULTAN, x, y + 8.5, SPOT[2]))
+    time.sleep(3)
+    t.beside(b, driver, -1.8, 7.5)
+    b.send("press F 200")
+    waitFor(lambda: t.how(b) == "car", 8)
+    check(t.all_how() == ["car", "ride", "car"] and t.model(b) == SULTAN, "an empty car next to it can be taken: %s, %d" % (" / ".join(t.all_how()), t.model(b)))
+    lua(b, "V = player.vehicle()")
+    t.foot(b)
+    lua(driver, "pcall(world.deleteVehicle, T) T = nil")
+    time.sleep(2)
+    t.beside(b, driver, -1.8)
+    b.send("press F 3000")
+    time.sleep(5)
+    check(left_alone(), "the button held for three seconds: %s" % " / ".join(t.all_how()))
+    check(t.full_lines(b) > before, "the third reads that the car is full")
+    check(t.moves(b), "the third can walk")
+    b.send("trainer weapon 22 100")
+    time.sleep(1.5)
+    b.send("key Ctrl down")
+    check(waitFor(lambda: int((field(driver, "g2") or "0,0,0,0").split(",")[3]) & 1, 6), "and shoot")
+    b.send("key Ctrl up")
+    time.sleep(1.5)
+    check(left_alone(), "the other two sit there as before")
+    t.foot(b)
+    lua(b, "T = world.spawnVehicle(400, %f, %f, %f, 0)" % (SPOT[0] - 9, SPOT[1] + 16, SPOT[2]))
+    time.sleep(2)
+    b.send("press F 200")
+    check(waitFor(lambda: t.how(b) == "car", 10), "and get into another car")
+    t.foot(b)
+    lua(b, "world.deleteVehicle(T) T = nil")
+
+    for k in range(3):
+        if t.how(a) == "ride":
+            a.send("press F 200")
+        if t.how(b) == "ride":
+            b.send("press F 200")
+        waitFor(lambda: t.all_how() == ["car", "foot", "foot"], 8)
+        t.beside(a, driver, 2.5)
+        t.beside(b, driver, -2.5)
+        together(*[lambda g=g: g.send("press F 200") for g in (a, b)])
+        time.sleep(6)
+        ways = t.all_how()
+        check(sorted(ways[1:]) == ["foot", "ride"], "the last seat for two at once, try %d: %s" % (k + 1, " / ".join(ways)))
+        said = [t.p.sees(driver, t.number(g)) for g in (a, b)]
+        check(said == ways[1:], "and the driver's game says the same: %s" % " / ".join(said))
+        out = b if ways[1] == "ride" else a
+        check(t.p.sees(out, t.number(a if out is b else b)) == "ride", "and the other one's: the friend sits there")
+        check(t.moves(out), "the one without a seat can walk")
+
+    sits, stands = (a, b) if t.how(a) == "ride" else (b, a)
+    sits.send("press F 200")
+    check(waitFor(lambda: t.how(sits) == "foot", 8), "the passenger gets out")
+    t.foot(sits)
+    check(t.board(stands, driver), "and the other one gets the seat")
+    sits, stands = stands, sits
+    sits.send("net leave")
+    time.sleep(3)
+    check(t.how(sits) == "foot", "a passenger leaves the game: on the street")
+    check(t.board(stands, driver), "and the seat is free for the next")
+    sits.send("net join %s ABCD2345" % ADDRESS)
+    check(waitFor(lambda: "joined id=" in sits.send("net"), 15), "the one who left is back")
+    t.foot(sits)
+    driver.send("press F 200")
+    check(waitFor(lambda: t.how(driver) == "foot" and t.how(stands) == "foot", 12), "the driver gets out: so does the passenger: %s" % " / ".join(t.all_how()))
+    t.well("two-seater")
+
+    t.drive(a, INFERNUS)
+    check(t.board(driver, a), "a guest drives, the host rides along")
+    a.send("net leave")
+    check(waitFor(lambda: t.how(driver) == "foot", 12), "the driver leaves the game: the passenger stands in the street")
+    check(t.moves(driver), "and can walk")
+    a.send("net join %s ABCD2345" % ADDRESS)
+    check(waitFor(lambda: "joined id=" in a.send("net"), 15), "the driver is back")
+    t.well("driver gone")
+
+    t.drive(driver, SULTAN)
+    check(t.board(a, driver) and t.board(b, driver, -2.5), "four-seater: all three")
+    time.sleep(2)
+    seats = [field(g, "seat") for g in (a, b)]
+    check(len(set(seats)) == 2 and "0" not in seats, "everybody in a seat of their own: %s" % " and ".join(seats))
+    check(all(t.p.sees(g, t.number(o)) == ("car" if o is driver else "ride") for g in t.games for o in t.games if o is not g), "and everybody sees it so")
+    t.well("four-seater")
+
+    t.drive(driver, INFERNUS)
+    lua(driver, "T = world.spawnPed(7, 4, %f, %f, %f)" % (SPOT[0] + 20, SPOT[1] + 20, SPOT[2]))
+    time.sleep(1)
+    lua(driver, "game.native(0x0430, T, player.vehicle(), 0)")
+    time.sleep(2)
+    check(not t.board(a, driver) and t.how(a) == "foot", "one of the game's own people has the seat: no place for a friend")
+    check(t.moves(a), "who can walk")
+    lua(driver, "world.deletePed(T) T = nil")
+    time.sleep(2)
+    check(t.board(a, driver), "the seat is empty again: the friend gets in")
+    t.well("somebody's seat")
+
+
+CASES = (("radio", radio), ("full", full))
+
+
+def main():
+    ap = gamectl.hidden_parser(__doc__, 48010, keep=True, save="outside")
+    ap.add_argument("--link", type=int, nargs=3, metavar=("DELAY", "JITTER", "LOSS"))
+    ap.add_argument("--only", help="the cases to run: " + ", ".join(n for n, _ in CASES))
+    a = ap.parse_args()
+    only = [n.strip() for n in a.only.split(",")] if a.only else [n for n, _ in CASES]
+    check = gamectl.Checks()
+    mod = target_mod(os.path.join(a.data if os.access(a.data, os.W_OK) else ".", "..", "seats_mod"))
+    games = [gamectl.HiddenGame(a.exe, a.iso, a.data, a.port + i, mods=[mod], keep=a.keep, prefix="seats_%d_" % i, save=a.save) for i in range(3)]
+    t = Party(games, check)
+    try:
+        together(*[g.boot for g in games])
+        for g in games:
+            g.run("trainer god 1", "trainer neverwanted 1", "trainer weather 1", "trainer time 12 0 freeze", "density 0 0")
+        games[0].send("net host %s ABCD2345" % ADDRESS)
+        for g in games[1:]:
+            g.send("net join %s ABCD2345" % ADDRESS)
+        if not check(waitFor(lambda: all("players=7 " in g.send("net") for g in games), 40), "three games are in one session"):
+            return 1
+        if a.link:
+            for g in games:
+                g.send("net link %d %d %d" % tuple(a.link))
+        t.foot()
+        for name, case in CASES:
+            if name in only:
+                case(t)
+    finally:
+        for g in games:
+            g.close()
+    print("%d failed" % len(check.fails))
+    return 1 if check.fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

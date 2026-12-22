@@ -129,7 +129,7 @@ bool PSPadBackend::readState(int port, int /*slot*/, uint8_t *data, size_t size)
     float lx = 0.0f, ly = 0.0f, rx = 0.0f, ry = 0.0f;
 
     const bool physical = ps2control::physicalInputOn(); // [gta-recomp] off in hidden test runs
-    if ((physical || platform::testGamepadOn()) && platform::gamepadConnected()) // [sa] + the test pad
+    if ((physical || (platform::testGamepadOn() && !ps2control::gameInputBlocked())) && platform::gamepadConnected()) // [sa] + the test pad, kept out by an open menu like a real one
     {
         press(platform::gamepadButton(platform::GAMEPAD_DPAD_UP), PAD_UP);
         press(platform::gamepadButton(platform::GAMEPAD_DPAD_DOWN), PAD_DOWN);

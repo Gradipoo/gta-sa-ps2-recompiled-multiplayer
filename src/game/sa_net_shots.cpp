@@ -1,0 +1,134 @@
+// [sa] See sa_net_shots.h.
+#include "game/sa_net_shots.h"
+
+#include "game/sa_addr.h"
+#include "core/guest/hook.h"
+#include "game/sa_net_world.h"
+#include "game/sa_trainer.h"
+#include "util/clock.h"
+
+#include <algorithm>
+#include <deque>
+
+namespace gtasa::net::shots
+{
+    namespace
+    {
+        using namespace world;
+
+        uint32_t g_peds[sa_net::kMaxPlayers] = {};
+        int g_own = -1;
+        Shot g_last[sa_net::kMaxPlayers];
+        PS2Runtime::RecompiledFunction g_impact = nullptr, g_fire = nullptr;
+        std::deque<Fired> g_mine;
+        uint32_t g_shown = 0; // the muzzle's address while fireCopy() lets a copy shoot
+
+        int playerOf(uint32_t ped)
+        {
+            for (int p = 0; ped && p < sa_net::kMaxPlayers; ++p)
+                if (g_peds[p] == ped)
+                    return p;
+            return -1;
+        }
+        // CWeapon::DoBulletImpact(weapon, shooter, victim or 0, start, end, point of the hit, ...)
+        PS2_GUEST_CC void impactHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const int p = ctx->pc == n::kFnBulletImpact ? playerOf(getRegU32(ctx, 5)) : -1; // another pc: it goes on after a pause
+            if (p < 0)
+                return g_impact(rdram, ctx, runtime);
+            const uint32_t victim = getRegU32(ctx, 6);
+            Shot &s = g_last[p];
+            const double now = sa_clock::nowMsF();
+            const bool pellet = now - s.at < 5.0;
+            ++s.count, s.at = now, s.victim = victim;
+            readVec(getRegU32(ctx, 7), s.from);
+            readVec(getRegU32(ctx, victim ? 9 : 8), s.to);
+            if (const uint32_t weapon = rd32(getRegU32(ctx, 4)); p == g_own && !pellet && isGun(weapon) && g_mine.size() < 32)
+                g_mine.push_back({static_cast<uint8_t>(weapon), {s.to[0], s.to[1], s.to[2]}});
+            const uint32_t kind = victim ? static_cast<uint32_t>(sa_guest::rd8(victim + n::kEntType)) & n::kEntTypeMask : 0;
+            if (p != g_own && (kind == n::kEntVehicle || kind == n::kEntPed))
+            {
+                ctx->pc = getRegU32(ctx, 31);
+                return;
+            }
+            g_impact(rdram, ctx, runtime);
+        }
+        // CWeapon::Fire(weapon, shooter, muzzle, muzzle, whom, the point it goes to, where it starts)
+        PS2_GUEST_CC void fireHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const int p = ctx->pc == n::kFnWeaponFire ? playerOf(getRegU32(ctx, 5)) : -1;
+            const uint32_t weapon = p >= 0 ? rd32(getRegU32(ctx, 4)) : 0;
+            if (p >= 0 && p != g_own && isGun(weapon))
+            {
+                if (!g_shown || getRegU32(ctx, 6) != g_shown) // the copy's own idea: it looks as if, and nothing leaves the gun
+                {
+                    SET_GPR_U32(ctx, 2, 1);
+                    ctx->pc = getRegU32(ctx, 31);
+                    return;
+                }
+                // a job of the trainer's queue can only give four arguments
+                SET_GPR_U32(ctx, 8, 0);
+                SET_GPR_U32(ctx, 9, g_shown + 0x10u);
+                SET_GPR_U32(ctx, 10, g_shown + 0x20u);
+                g_shown = 0;
+            }
+            g_fire(rdram, ctx, runtime);
+        }
+    }
+
+    void install(PS2Runtime &runtime)
+    {
+        core::hook::replace(runtime, n::kFnBulletImpact, &impactHook, g_impact, "net");
+        core::hook::replace(runtime, n::kFnWeaponFire, &fireHook, g_fire, "net");
+    }
+    void watch(const uint32_t peds[sa_net::kMaxPlayers], int own)
+    {
+        std::copy(peds, peds + sa_net::kMaxPlayers, g_peds), g_own = own;
+        if (own < 0)
+            g_mine.clear();
+    }
+    const Shot &last(int player) { return g_last[player]; }
+    bool takeOwn(Fired &out)
+    {
+        if (g_mine.empty())
+            return false;
+        out = g_mine.front();
+        g_mine.pop_front();
+        return true;
+    }
+    void fireCopy(int32_t handle, const Fired &shot, bool car)
+    {
+        trainer::postGuest([handle, shot, car](uint32_t scratch, uint32_t, int stage) {
+            trainer::GuestStep s;
+            const uint32_t ped = pedOf(handle), slot = ped ? static_cast<uint32_t>(sa_guest::rd8(ped + n::kPedWeaponSlot)) : n::kWeaponSlots;
+            const uint32_t held = ped + n::kPedWeapons + slot * n::kWeaponStride, muzzle = (scratch + 0x1Fu) & ~0xFu;
+            if (slot >= n::kWeaponSlots || rd32(held) != shot.weapon || rd32(ped + a::kEntRwObject) == 0)
+                return s; // gone, or it does not hold that gun yet
+            s.done = false;
+            if (stage == 0)
+            {
+                s.addr = n::kFnBonePosition, s.a[0] = ped, s.a[1] = muzzle, s.a[2] = n::kBoneRightHand, s.a[3] = 0;
+            }
+            else if (stage == 1)
+            {
+                float from[3], way[3], start[3], length = 0;
+                readVec(muzzle, from);
+                for (int k = 0; k < 3; ++k)
+                    way[k] = shot.to[k] - from[k], length += way[k] * way[k];
+                length = std::fmax(0.1f, std::sqrt(length));
+                for (int k = 0; k < 3; ++k) // the gun in the hand is a little longer than the hand; out of a car: past its door
+                    from[k] += way[k] / length * 0.3f, start[k] = from[k] + way[k] / length * std::fmin(car ? 1.2f : 0.0f, 0.5f * length);
+                writeVec(muzzle, from), writeVec(muzzle + 0x10u, shot.to), writeVec(muzzle + 0x20u, start);
+                sa_guest::wr32(held + n::kWeaponState, 0), sa_guest::wr32(held + n::kWeaponClip, 10), sa_guest::wr32(held + n::kWeaponAmmo, 30000);
+                sa_guest::wr32(ped + n::kPedArms, rd32(ped + n::kPedArms) | n::kArmOnTarget);
+                g_shown = muzzle;
+                s.addr = n::kFnWeaponFire, s.a[0] = held, s.a[1] = ped, s.a[2] = s.a[3] = muzzle;
+            }
+            else if (stage == 2)
+                g_shown = 0, s.addr = n::kFnMuzzleFlash, s.a[0] = ped, s.a[1] = 100, s.a[2] = 0;
+            else
+                s.done = true;
+            return s;
+        });
+    }
+}

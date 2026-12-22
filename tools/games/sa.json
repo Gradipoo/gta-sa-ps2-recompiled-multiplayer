@@ -1,0 +1,137 @@
+{
+  "id": "sa",
+  "name": "San Andreas",
+  "product": "GTA San Andreas PS2 Recompiled",
+  "repository": "batinium/gta-sa-ps2-recompiled",
+  "version_file": "VERSION",
+  "assets": "GTA-SA-PS2-Recompiled",
+  "tools": "tools",
+  "report_title": "GTA SA PS2 Recompiled",
+  "longest_folder": 100,
+  "disc_module": "sa_disc",
+  "disc_title": "GTA: San Andreas (USA)",
+  "build_folder": {
+    "settings": "sa.ini",
+    "program": "sa",
+    "name": "SA-build",
+    "pointer": ".sa-build-dir",
+    "variable": "SA_BUILD_DIR"
+  },
+  "card": "BASLUS-20946",
+  "report_short": "GTA SA Recompiled",
+  "report_name": "GTA San Andreas Recompiled",
+  "launcher": "GTASALauncher",
+  "launcher_command": [
+    "tools/build.py",
+    "--launcher"
+  ],
+  "discs": [
+    "GTA San Andreas for the PlayStation 2, USA version 1.03, SLUS-20946"
+  ],
+  "icon": "launcher/launcher.png",
+  "comment": "Builds the game from your own disc and plays it",
+  "folder": "gta-sa-recompiled",
+  "data_home": true,
+  "packages": {
+    "bundle": {
+      "macos": "macOS.zip",
+      "linux": "Linux-source.zip",
+      "windows": "Windows-x64.zip"
+    },
+    "tar": [
+      "Linux-x64.tar.gz",
+      "Linux-arm64.tar.gz"
+    ],
+    "appimage": "Linux-{arch}.AppImage"
+  },
+  "never": [],
+  "release_json": false,
+  "needed": [
+    "recomplauncher.json",
+    "recomplauncher.cmd",
+    "recomplauncher.sh",
+    "tools/recomplauncher.py",
+    "VERSION"
+  ],
+  "recomplauncher": [
+    "packages",
+    "appimage"
+  ],
+  "phone": {
+    "apk": "Android-arm64.apk",
+    "id": "io.github.batinium.sarecomp",
+    "label": "GTA San Andreas Recompiled",
+    "name": "GTA SA Recompiled",
+    "files": "GTASARecompiled",
+    "pack": "sapack",
+    "settings": "sa.ini",
+    "env": "SA",
+    "key": {
+      "folder": "gta-sa-recompiled",
+      "alias": "sarecomp",
+      "owner": "Personal release key",
+      "env": [
+        "SA_KEYSTORE",
+        "SA_KEYSTORE_PASS",
+        "SA_KEY_ALIAS"
+      ]
+    },
+    "features": [
+      "mods",
+      "achievements",
+      "phone_build",
+      "moved_tables"
+    ],
+    "pack_build": {
+      "scripts": [
+        "sa_overlays",
+        "relocate_tables",
+        "fast_functions",
+        "vu1_fast"
+      ],
+      "files": [
+        "tools/fast_functions.txt"
+      ],
+      "entry": "src/android/pack_entry.cpp"
+    }
+  },
+  "checks": {
+    "platform_dirs": [
+      "android",
+      "ios",
+      "src/ios"
+    ],
+    "platform_allow": {
+      "android/app/src/main/java/io/github/batinium/sarecomp/TouchControls.java": "retired Java touch overlay, kept as a fallback until the native controls are verified on phones",
+      "android/app/src/main/java/io/github/batinium/sarecomp/TouchLayout.java": "retired Java touch layout (the fallback's), to be deleted with TouchControls.java",
+      "android/app/src/test/java/io/github/batinium/sarecomp/TouchLayoutCheck.java": "the retired Java layout's check, to be deleted with TouchLayout.java"
+    },
+    "privacy_sources": [
+      "launcher/model/offline_data.h",
+      "launcher/model/phone_build.h",
+      "tools/deps.py",
+      "tools/toolchain.py",
+      "tools/android_env.py",
+      "tools/ios.py",
+      "tools/linux_packages.py",
+      "tools/phonebuild/termux_fetch.py",
+      "tools/gen_offline_setup.py",
+      "src/util/update_check.cpp",
+      "src/util/update_apply.cpp",
+      "src/core/achievements/net.h",
+      "src/net/meet_address.h",
+      "launcher/core/game_sa.h"
+    ],
+    "gradle": [
+      "android/settings.gradle"
+    ]
+  },
+  "privacy": "docs/PRIVACY.md",
+  "catalogue": {
+    "packs": "launcher/data/mod_packs",
+    "mods": "launcher/data/mods",
+    "header": "launcher/model/mod_packs_data.h",
+    "site": "site/catalogue.json",
+    "index": "docs/MOD_INDEX.md"
+  }
+}

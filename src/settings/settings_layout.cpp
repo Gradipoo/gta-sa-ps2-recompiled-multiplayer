@@ -33,7 +33,10 @@ namespace settings::layout
             R("display.hud_clock", "Display", "HUD"),
             R("display.hud_money", "Display", "HUD"),
             R("display.hud_wanted", "Display", "HUD"),
+            R("display.hud_help", "Display", "HUD"),
+            R("display.hud_stats", "Display", "HUD"),
             R("display.hud_reset", "Display", "HUD"),
+            R("display.second_screen", "Display", "Second screen"), // [sa] with a second display only
             R("display.vsync", "Display", "Frame rate"),
             R("display.frame_cap", "Display", "Frame rate"),
             R("display.low_latency", "Display", "Frame rate"), // [sa] Windows, Vulkan renderer
@@ -57,27 +60,36 @@ namespace settings::layout
             R("lsfg.remove", "Display", "Frame generation"),
 
             // ---- Graphics: how the picture looks and what it costs ----
-            RL("presets.authentic", "Graphics", "Presets", "Original (PS2) look"),
-            RL("presets.balanced", "Graphics", "Presets", "Balanced look"),
+            R("graphics.look", "Graphics", "Look"), // [sa] settings/look.h
+            R("graphics.motion_blur", "Graphics", "Effects"),
+            R("graphics.heat_haze", "Graphics", "Effects"),
+            R("graphics.glow", "Graphics", "Effects"),
+            R("graphics.film_grain", "Graphics", "Effects"),
             R("display.scale", "Graphics", "Quality"),
             R("display.msaa", "Graphics", "Quality"),
             R("display.aniso", "Graphics", "Quality"),
-            R("graphics.motion_blur", "Graphics", "Quality"),
-            R("graphics.heat_haze", "Graphics", "Quality"),
-            R("graphics.colour_filter_soft", "Graphics", "Quality"),
+            R("graphics.colour_filter_soft", "Graphics", "Quality"), // [sa fork] the colour filter blur fix (PR 25)
             R("display.colour", "Graphics", "Quality"),
-            R("graphics.lod_distance", "Graphics", "Draw distance"),
-            R("graphics.view_distance", "Graphics", "Draw distance"),
-            R("graphics.foliage_distance", "Graphics", "Draw distance"),
-            R("graphics.model_memory", "Graphics", "Draw distance"),
+            R("graphics.crt_filter", "Graphics", "Filters"), // [sa] render/crt.h
+            R("graphics.filter_strength", "Graphics", "Filters"),
+            R("graphics.draw_distance", "Graphics", "Draw distance"), // [sa] stands for the three under Advanced
+            R("graphics.grass", "Graphics", "Grass"),
             R("graphics.light_distance", "Graphics", "Lights"),
             R("graphics.distant_lights", "Graphics", "Lights"),
             R("graphics.distant_light_count", "Graphics", "Lights"),
+            R("graphics.draw_ahead", "Graphics", "Performance"), // [sa] game/sa_pardraw.h, not in builds made with SA_PARDRAW_BUILD=0
             RL("profile.battery", "Graphics", "Performance", "Performance: battery"),
             RL("profile.balanced", "Graphics", "Performance", "Performance: balanced"),
             RL("profile.high", "Graphics", "Performance", "Performance: high"),
+            RL("presets.authentic", "Graphics", "Presets", "Original (PS2) look"), // [sa] both hidden: only their control names are left
+            RL("presets.balanced", "Graphics", "Presets", "Balanced look"),
+            A("graphics.lod_distance", "Graphics", "Draw distance"),
+            A("graphics.view_distance", "Graphics", "Draw distance"),
+            A("graphics.foliage_distance", "Graphics", "Draw distance"),
+            A("graphics.model_memory", "Graphics", "Memory"),
             AL("graphics.model_memory_auto", "Graphics", "Memory", "Grow model memory when needed"),
             AL("display.gpu", "Graphics", "Hardware", "Graphics card"),
+            A("display.renderer", "Graphics", "Hardware"), // [sa] builds with more than one renderer (Windows with Vulkan)
 
             // ---- Audio ----
             RL("audio.volume", "Audio", "Volume", "Volume"),
@@ -106,23 +118,28 @@ namespace settings::layout
             R("controls.k_camera", "Controls", "Vehicle keys"),
             R("controls.k_veh_weapon_prev", "Controls", "Vehicle keys"),
             R("controls.k_veh_weapon_next", "Controls", "Vehicle keys"),
-            R("controls.k_signal_left", "Controls", "Vehicle keys"),
-            R("controls.k_signal_right", "Controls", "Vehicle keys"),
-            R("controls.k_hazard", "Controls", "Vehicle keys"),
+            R("controls.k_signal_left", "Controls", "Turn signal keys"),
+            R("controls.k_signal_right", "Controls", "Turn signal keys"),
+            R("controls.k_hazard", "Controls", "Turn signal keys"),
             RL("controls.mouse_look", "Controls", "Mouse", "Mouse look"),
             R("controls.mouse_sens", "Controls", "Mouse"),
             R("controls.mouse_invert_y", "Controls", "Mouse"),
+            R("controls.camera_centre", "Controls", "Mouse"), // [sa] CAMCENTRE
             RL("controls.radio_wheel", "Controls", "Mouse", "Mouse wheel changes radio"),
             R("controls.vehicle_weapon_keys", "Controls", "Mouse"),
             R("controls.mouse_recapture", "Controls", "Mouse"),
+            R("controls.gyro_mode", "Controls", "Gyro aiming"), // [sa] GYRO
+            R("controls.gyro_sens", "Controls", "Gyro aiming"),
+            R("controls.gyro_invert_y", "Controls", "Gyro aiming"),
+            R("controls.pad_layout", "Controls", "Gamepad"), // [sa] PADLAYOUT: gas and brake on the triggers
             R("controls.pad_roles", "Controls", "Gamepad"),
             R("controls.pad_menu_chord", "Controls", "Gamepad"), // [sa] Select + Start opens the F5 menu
             R("controls.pad_chord_hold", "Controls", "Gamepad"), // [sa] PADCHORD2: the chord's two buttons
             R("controls.pad_chord_open", "Controls", "Gamepad"),
             R("ui.pad_nav", "Controls", "Gamepad"),             // [sa] one pad map for every menu
             R("controls.prompts", "Controls", "Gamepad"),
-            R("coop.start", "Controls", "Gamepad"),
-            R("coop.end", "Controls", "Gamepad"),
+            R("coop.start", "Controls", "Local 2 players"),
+            R("coop.end", "Controls", "Local 2 players"),
             R("controls.pad_slot1", "Controls", "Players"), // [sa] PADASSIGN: which controller plays which player
             R("controls.pad_slot2", "Controls", "Players"),
             R("controls.pad_slot3", "Controls", "Players"),
@@ -160,9 +177,16 @@ namespace settings::layout
             R("touch.edit", "Controls", "Touch layout"),
             R("touch.reset", "Controls", "Touch layout"),
             R("touch.layout", "Controls", "Touch layout"),
+            R("touch.icons", "Controls", "Touch layout"), // [sa] TOUCHICONS
+            R("touch.icons_import", "Controls", "Touch layout"),
+            R("touch.top_scale", "Controls", "Touch layout"),
+            R("touch.top_opacity", "Controls", "Touch layout"),
             R("controls.keymap_page", "Controls", "Menu keys"),
             R("controls.menu_key", "Controls", "Menu keys"),
+            R("controls.map_key", "Controls", "Menu keys"),
             R("controls.trainer_key", "Controls", "Menu keys"),
+            R("controls.quicksave_key", "Controls", "Menu keys"),
+            R("controls.quickload_key", "Controls", "Menu keys"),
             R("controls.screenshot_key", "Controls", "Tool keys"),
             R("controls.record_key", "Controls", "Tool keys"),
             R("controls.bugshot_key", "Controls", "Tool keys"),
@@ -174,6 +198,9 @@ namespace settings::layout
             A("ui.menu_locks_input", "Controls", "Menus"),
 
             // ---- Gameplay ----
+            R("save.auto", "Gameplay", "Saving"),
+            R("save.mission", "Gameplay", "Saving"),
+            R("save.before", "Gameplay", "Saving"),
             R("game.traffic_density", "Gameplay", "Population"),
             R("game.ped_density", "Gameplay", "Population"),
             R("game.spawn_distance", "Gameplay", "Population"),
@@ -182,7 +209,9 @@ namespace settings::layout
             R("controls.auto_lock", "Gameplay", "Aiming"),
             RL("controls.aim_mode", "Gameplay", "Aiming", "Aim mode"),
             R("controls.aim_health_bar", "Gameplay", "Aiming"),
+            R("controls.aim_bar_style", "Gameplay", "Aiming"), // [sa] AIMSTYLE
             R("controls.mouse_driveby", "Gameplay", "Aiming"),
+            R("game.fair_aim", "Gameplay", "Aiming"), // [sa] FAIRAIM
             R("vehicles.steering_wheel", "Gameplay", "Vehicles"),
             R("vehicles.lights", "Gameplay", "Vehicles"),
             R("vehicles.indicators", "Gameplay", "Vehicles"),
@@ -201,6 +230,7 @@ namespace settings::layout
             R("coop.emote_war_gun_chance", "Gameplay", "Emote gang wars"),
             R("coop.emote_bigger_war", "Gameplay", "Emote gang wars"),
             R("coop.emote_fans_fight", "Gameplay", "Emote gang wars"),
+            R("mods.fonts", "Gameplay", "Mods"),
             A("trainer.lock_weather", "Gameplay", "Trainer state"),
             A("trainer.lock_time", "Gameplay", "Trainer state"),
             A("trainer.no_fade", "Gameplay", "Trainer state"),
@@ -209,9 +239,13 @@ namespace settings::layout
             R("ui.scale", "Interface", "Menus"),
             R("ui.menu_fit", "Interface", "Menus"),
             R("ui.help_panel", "Interface", "Menus"),
+            R("ui.language", "Interface", "Menus"), // [sa] the menus' language (ui/gametext.h)
+            R("ui.trainer_menu", "Interface", "Menus"), // [sa] F5 / Insert / the pad chord / the touch button: the trainer menu on or off
             R("touch.menus", "Interface", "Menus"),
             R("audio.trainer_beep", "Interface", "Menus"),
             A("ui.menu_sheet", "Interface", "Menus"),
+            A("ui.achievement_popups", "Interface", "Menus"), // [sa] hidden for now (docs/UX_MENUS.md "Achievement pop-ups")
+            A("audio.achievement_sound", "Interface", "Menus"), // [sa] hidden for now
             A("ui.tune_chips", "Interface", "Menus"),
 
             // ---- Language ----
@@ -307,6 +341,8 @@ namespace settings::layout
             return t;
         }
 
+        std::unordered_map<std::string, Place> g_gameRows;
+
         // an old page name -> its category (and the sub-category to open)
         struct PageAlias
         {
@@ -328,8 +364,20 @@ namespace settings::layout
         return c;
     }
 
+    void setGameRows(const std::vector<GameRow> &rows)
+    {
+        int rank = -static_cast<int>(rows.size());
+        for (const GameRow &r : rows)
+        {
+            Place &p = g_gameRows[r.key];
+            p.cat = r.cat, p.sub = r.sub, p.group = r.group, p.rank = rank++, p.mapped = true;
+        }
+    }
+
     const Place &placeOf(const Spec &s)
     {
+        if (const auto own = g_gameRows.find(s.key); own != g_gameRows.end())
+            return own->second;
         const auto &t = layoutTable();
         if (auto it = t.find(s.key); it != t.end())
             return it->second;

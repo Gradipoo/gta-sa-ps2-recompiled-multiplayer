@@ -29,8 +29,8 @@ import cliargs  # noqa: E402
 MAX_MB = 100
 TEXT_NAMES = ("crash.txt", "log.txt", "state.txt", "frames.txt")
 # never in the zip, whatever a folder holds (disc, programs, saves, caches)
-NEVER_EXT = {".iso", ".bin", ".img", ".elf", ".exe", ".dll", ".so", ".dylib", ".mcd", ".ps2", ".sav", ".max", ".psu"}
-NEVER_DIRS = {"mc0", "mc1", "cache", "saves", "memcard"}
+NEVER_EXT = {".iso", ".chd", ".bin", ".img", ".elf", ".exe", ".dll", ".so", ".dylib", ".mcd", ".ps2", ".sav", ".max", ".psu"}
+NEVER_DIRS = {"mc0", "mc1", "cache", "saves", "memcard", "achievements"}  # achievements: the RetroAchievements token store and settings (src/core/achievements/store.h)
 MOD_LIST_MAX = 20000
 
 
@@ -61,8 +61,14 @@ _PHONE_RULES = [
     (re.compile(r"/sdcard/[^\s:;,)]+"), "/sdcard/<file>"),
     (re.compile(r"/data/(?:user|data)/\d*/?[^\s/]+"), "<app>"),
     (re.compile(r"/data/app/[^\s:;,)]+"), "<apk>"),
-    (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "<email>"),
 ]
+# takes every word once and then looks for the "@...": a search for the whole address starts again at every letter (36 seconds for a
+# line of 200000 letters)
+_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+(@[A-Za-z0-9.-]+\.[A-Za-z]{2,})?")
+
+
+# token=..., "password": "...", passwd=...: the whole field (src/debug/scrub.cpp matchSecretField is the same rule)
+_SECRET_FIELD = re.compile(r"(?i)\b(?:token|password|passwd)\b[\"']?\s*[:=]\s*[\"']?[^\s\"',;&]+")
 
 
 def scrub_text(text, home=None, user=None, iso_paths=()):
@@ -72,7 +78,7 @@ def scrub_text(text, home=None, user=None, iso_paths=()):
     for iso in sorted((p for p in iso_paths if p), key=len, reverse=True):
         text = text.replace(iso, "<disc image>")
     # any other path to a disc image
-    text = re.sub(r"(?:\b[A-Za-z]:)?[\\/][^\s\"'=]*?\.(?:iso|ISO|bin|BIN)\b", "<disc image>", text)
+    text = re.sub(r"(?:\b[A-Za-z]:)?[\\/][^\s\"'=]*?\.(?:iso|ISO|bin|BIN|chd|CHD)\b", "<disc image>", text)
     for h in home_dirs(home, user):
         text = text.replace(h, "~")
     for rx in _USER_PATHS:
@@ -81,12 +87,18 @@ def scrub_text(text, home=None, user=None, iso_paths=()):
         text = re.sub(r"(?<![A-Za-z0-9])" + re.escape(user) + r"(?![A-Za-z0-9])", "<user>", text)
     for rx, repl in _PHONE_RULES:
         text = rx.sub(repl, text)
-    return text
+    if "@" in text:
+        text = _EMAIL.sub(lambda m: "<email>" if m.group(1) else m.group(), text)
+    return _SECRET_FIELD.sub("<secret removed>", text)  # defence in depth: nothing logs a token or a password, but if one did, it is gone here
+
+
+# multiplayer's join codes, addresses and names; new net.* keys too, until named here (src/debug/scrub.cpp privateNetLine)
+_NET_LINE = re.compile(r"\s*net\.(?!(?:players|trainer|hurt)\s*=)", re.IGNORECASE)
 
 
 def scrub_ini(text, **kw):
-    """sa.ini without the disc image's line, scrubbed."""
-    lines = [l for l in text.splitlines() if not re.match(r"\s*iso\s*=", l, re.IGNORECASE)]
+    """sa.ini without the disc image's line and multiplayer's codes, addresses and names, scrubbed."""
+    lines = [l for l in text.splitlines() if not re.match(r"\s*iso\s*=", l, re.IGNORECASE) and not _NET_LINE.match(l)]
     return scrub_text("\n".join(lines) + ("\n" if text.endswith("\n") else ""), **kw)
 
 
@@ -105,7 +117,7 @@ def iso_paths_from(text):
 def allowed(path):
     """False for anything that must never be in a report (disc, programs, saves, caches)."""
     parts = {p.lower() for p in re.split(r"[\\/]", path)}
-    if parts & NEVER_DIRS:
+    if parts & NEVER_DIRS or any(p.startswith("mc0_") for p in parts):  # mc0_*: free roam's card, a mod script's
         return False
     return os.path.splitext(path)[1].lower() not in NEVER_EXT
 
@@ -200,12 +212,12 @@ def read_text(path):
 
 
 # ---- the zip -----------------------------------------------------------------------------------------------------
-def build(base, report, out, max_bytes, dry_run=False, home=None, user=None):
-    """Writes the zip (unless dry_run); returns (entries [(name, bytes)], notes)."""
+def build(base, report, out, max_bytes, dry_run=False, home=None, user=None, settings="sa.ini", iso_paths=()):
+    """Writes the zip (unless dry_run); returns (entries [(name, bytes)], notes). `settings`: the game's settings file in `base`."""
     entries, notes = [], []
-    ini_path = os.path.join(base, "sa.ini")
+    ini_path = os.path.join(base, settings)
     ini = read_text(ini_path) if os.path.isfile(ini_path) else ""
-    isos = iso_paths_from(ini)
+    isos = iso_paths_from(ini) + list(iso_paths)
     kw = {"home": home, "user": user, "iso_paths": isos}
     logs = run_logs(base)
     log = log_of(report, logs)
@@ -223,7 +235,7 @@ def build(base, report, out, max_bytes, dry_run=False, home=None, user=None):
         if before:
             texts.append(("logs/" + os.path.basename(before[-1]), read_text(before[-1])))
     if ini:
-        texts.append(("sa.ini", None))
+        texts.append((settings, None))
     # the newest camera trace (SA_CAMTRACE=1, docs/REPORTING.md "Camera trace"), when there is one
     cap_dir = os.path.join(base, "captures")
     traces = sorted(f for f in os.listdir(cap_dir) if f.startswith("camtrace-") and f.endswith(".csv")) if os.path.isdir(cap_dir) else []
@@ -235,7 +247,7 @@ def build(base, report, out, max_bytes, dry_run=False, home=None, user=None):
     elif folder:
         notes.append("mods folder %s not found: no file list" % folder)
     for name, text in texts:
-        data = (scrub_ini(ini, **kw) if name == "sa.ini" else scrub_text(text, **kw)).encode("utf-8")
+        data = (scrub_ini(ini, **kw) if name == settings else scrub_text(text, **kw)).encode("utf-8")
         entries.append((name, data))
     # frames (binary, not scrubbed: pictures of the game) last, newest first, as long as they fit
     frames = []

@@ -16,6 +16,7 @@ namespace ui
     {
         Primary,   // the hot pink gradient: the one thing to do next
         Secondary, // a raised control
+        Second,    // beside a Primary and as tall: the other way to start (Multiplayer), in the dusk's plum
         Ghost,     // text until hovered
         Danger,
     };
@@ -60,6 +61,9 @@ namespace ui
     bool choiceRow(std::string_view idLabel, Rect r, std::string_view title, std::string_view detail, bool selected,
                    bool enabled = true);
 
+    // the press area of a row that opens and closes what is under it, with its arrow centred on x: true when pressed
+    bool foldRow(std::string_view idLabel, Rect r, float arrowX, bool open);
+
     // ---- surfaces and marks ---------------------------------------------------------------------------------------
     void card(Rect r, Color fill = 0, Color edge = 0); // 0: the theme's surface; edge: a coloured left edge
     float pillWidth(std::string_view text);
@@ -96,6 +100,8 @@ namespace ui
     // brings the rows [top, bottom] (as drawn, like endScroll's contentBottom) into the view the next frame: a text field
     // that has the soft keyboard in front of it
     void scrollIntoView(Id id, float top, float bottom);
+    void scrollBy(Id id, float distance); // a drag near the edge of the list: it runs on, down for a positive distance
+    Rect scrollView(Id id);               // where the area was drawn last
     bool scrolledToEnd(Id id);
     std::string_view shownText(std::string_view label); // the part of a label before "##"
 

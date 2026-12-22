@@ -18,9 +18,18 @@
 // SA_TEXMOD=0: off (loose images are listed as before, nothing is indexed). Control command `texmod`.
 #pragma once
 
+#include <cstdint>
+#include <set>
+#include <string>
+
 namespace sa::texmod
 {
+    // A mod's loose pictures (paths inside it, lower case) whose name no texture of the game has, so they replace nothing: empty until the
+    // table is ready. tableGeneration() changes with the table. Any thread.
+    std::set<std::string> spareImages(const std::string &mod);
+    uint64_t tableGeneration();
     // before the mods folder is first scanned: loose images become texture mods in the mod loader's file table
+    void registerSettings(); // [sa] Gameplay > Mods: mods.fonts
     void registerFormats();
     // after gtasa::mods::install: the worker, the renderer hook and the `texmod` control command
     void install();

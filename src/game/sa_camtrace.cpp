@@ -7,15 +7,17 @@
 // (its forward / up rows), alpha / beta (the active CCam's angles, +0xBC / +0xAC), src_x/y/z (its Source, +0x19C),
 // tgt_x/y/z (+0x148), ply_x/y/z and ply_vx/vy/vz (the player's vehicle, else the ped: position, speed +0x44), lodmult
 // (TheCamera.LODDistMultiplier 0x6FE620), farclip (CRenderer::ms_fFarClipPlane), vis / vislod (the visible entity lists
-// of the last render list).
+// of the last render list), fov (the active CCam's, degrees), ped_head (the player ped's heading, radians),
+// ped_aim (the heading the aim camera starts from, ped +0x598) and glide (ms left of the game's own glide between two cameras, 0 or less: none).
 //
 // Reading it: a shake shows as cam_z (or fwd_z) changing sign from one frame to the next with the player steady; the
 // step column says whether it goes with the frame time.
+#include "game/sa_ramview.h"
 #include "game/sa_camtrace.h"
 #include "game/sa_addr.h"
 #include "game/sa_guest.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
-#include "game/sa_bugshot.h"
+#include "core/capture/problem_capture.h"
 #include "game/sa_controls.h"
 
 #include "runtime/ps2_control.h"
@@ -44,7 +46,7 @@ namespace gtasa::camtrace
         constexpr uint32_t kTimeStep = addr::kTimerTimeStep, kTimeMs = addr::kTimerMs;
         constexpr uint32_t kPedFlags = 0x4A4u, kPedVehicle = 0x5CCu; // flag 0x100: in a vehicle
 
-        uint8_t *g_ram = nullptr;
+        gtasa::RamPtr g_ram; // game/sa_ramview.h
         PS2Runtime::RecompiledFunction g_orig = nullptr;
         std::mutex g_mutex; // the file (game thread writes, control thread opens / closes)
         FILE *g_file = nullptr;
@@ -69,7 +71,7 @@ namespace gtasa::camtrace
             g_frame = g_lines = 0;
             g_t0 = std::chrono::steady_clock::now();
             std::fprintf(g_file, "frame,host_ms,step,clock_ms,mode,mouse,cam_x,cam_y,cam_z,fwd_x,fwd_y,fwd_z,up_x,up_y,up_z,alpha,beta,"
-                                 "src_x,src_y,src_z,tgt_x,tgt_y,tgt_z,ply_x,ply_y,ply_z,ply_vx,ply_vy,ply_vz,lodmult,farclip,vis,vislod\n");
+                                 "src_x,src_y,src_z,tgt_x,tgt_y,tgt_z,ply_x,ply_y,ply_z,ply_vx,ply_vy,ply_vz,lodmult,farclip,vis,vislod,fov,ped_head,ped_aim,glide\n");
             g_on.store(true);
             return true;
         }
@@ -96,6 +98,7 @@ namespace gtasa::camtrace
             for (int i = 0; i < 16; ++i)
                 m[i] = rdf(kCamMatrix + 4u * i);
             const uint32_t ped = rd32(kPlayersPed) & 0x1FFFFFFFu;
+            const bool hasPed = ped && inRam(ped, 0x600);
             uint32_t ent = ped;
             if (ped && inRam(ped, 0x600) && (rd32(ped + kPedFlags) & 0x100u))
             {
@@ -116,11 +119,14 @@ namespace gtasa::camtrace
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - g_t0).count();
             std::fprintf(g_file,
                          "%llu,%.3f,%.5f,%u,%d,%d,%.4f,%.4f,%.4f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,"
-                         "%.4f,%.4f,%.4f,%.5f,%.5f,%.5f,%.3f,%.1f,%u,%u\n",
+                         "%.4f,%.4f,%.4f,%.5f,%.5f,%.5f,%.3f,%.1f,%u,%u,%.4f,%.5f,%.5f,%d\n",
                          static_cast<unsigned long long>(g_frame++), ms, rdf(kTimeStep), rd32(kTimeMs), mode, controls::mouseLookState(), m[12],
                          m[13], m[14], m[4], m[5], m[6], m[8], m[9], m[10], rdf(cam + 0xBCu), rdf(cam + 0xACu), rdf(cam + 0x19Cu),
                          rdf(cam + 0x1A0u), rdf(cam + 0x1A4u), rdf(cam + 0x148u), rdf(cam + 0x14Cu), rdf(cam + 0x150u), p[0], p[1], p[2], v[0],
-                         v[1], v[2], rdf(kLodDistMult), rdf(kFarClipPlane), rd32(kNumVisible), rd32(kNumVisibleLods));
+                         v[1], v[2], rdf(kLodDistMult), rdf(kFarClipPlane), rd32(kNumVisible), rd32(kNumVisibleLods),
+                         rdf(cam + 0xB4u), hasPed ? rdf(ped + addr::net::kPedHeading) : 0.0f,
+                         hasPed ? rdf(ped + 0x598u) : 0.0f,
+                         static_cast<int>(rd32(addr::kCamGlideBegan) + rd32(addr::kCamGlideMs) - rd32(kTimeMs)));
             if ((++g_lines & 127u) == 0u)
                 std::fflush(g_file);
         }
@@ -139,7 +145,7 @@ namespace gtasa::camtrace
             char stamp[32];
             const std::time_t t = std::time(nullptr);
             std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", std::localtime(&t));
-            std::string dir = bugshot::capturesFolder();
+            std::string dir = core::capture::capturesFolder();
             if (!dir.empty() && dir.back() != '/' && dir.back() != '\\')
                 dir += '/';
             return dir + "camtrace-" + stamp + ".csv";

@@ -41,7 +41,7 @@ def parse_mlook(line):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    gamectl.add_hidden_args(ap, 47963, keep=False, required=False)
+    gamectl.add_hidden_args(ap, 47963, keep=False, required=False, save="outside")
     ap.add_argument("--out")
     ap.add_argument("--shots", help="keep the screenshots here")
     ap.add_argument("--selftest", action="store_true")
@@ -54,7 +54,7 @@ def main():
     from PIL import Image
 
     g = gamectl.HiddenGame(a.exe, a.iso, a.data, a.port, env={"PS2X_CAPTURE_SIZE": "960x672"}, keep=bool(a.shots),
-                           prefix="sniper_check_", skip=("mods*", "recordings"), kept_note=None)
+                           prefix="sniper_check_", save=a.save, skip=("mods*", "recordings"), kept_note=None)
     shots = a.shots or os.path.join(g.work, "shots")
     os.makedirs(shots, exist_ok=True)
     c = g.send

@@ -70,6 +70,10 @@ namespace ui
         int topLayer = 0, topLayerNext = 0; // the highest layer that wants input
         int disabled = 0;         // > 0: drawn without input (a group fading out)
 
+        // a widget that waits for a key (grabKeys): the keyboard is its own until it stops asking
+        bool keysGrabbed = false;
+        std::vector<int> grabbedKeys;
+
         bool animating = false;
         double wakeAt = 0;        // the earliest time something wants a frame (0: none)
         platform::Cursor cursor = platform::Cursor::Arrow;
@@ -132,6 +136,10 @@ namespace ui
     bool mouseOver(Rect r);      // r under the mouse, and the layer takes input
     void blockInput(Rect r);     // nothing beneath r is hovered (a card the mouse is over)
     void requestFocus(Id id);
+
+    // The widget that waits for "press a key" calls this every frame it waits: from the next frame on every key press comes to it (the
+    // returned key numbers) and reaches nothing else, no Tab, no Escape, no typing. Ends by itself when it is not called.
+    const std::vector<int> &grabKeys();
 
     // a raised layer for an overlay: everything below stops taking input while it is up (blocking); a non-blocking
     // layer only says where its widgets stand (the title bar stays usable under a sheet, not under a dialog)

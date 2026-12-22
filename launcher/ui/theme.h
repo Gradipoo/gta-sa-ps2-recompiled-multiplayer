@@ -5,6 +5,7 @@
 // launcher this one grew from.)
 #pragma once
 
+#include "core/game.h"
 #include "core/math.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
@@ -31,6 +32,7 @@ namespace theme
         Color pinkHi; // its gradients' lighter end
         Color onPink; // text and marks on pink
         Color teal, amber, red;
+        Color second, secondHi, secondLine, secondText; // the button beside the primary (Multiplayer)
         // what is laid over surfaces at an alpha: hover tints, hairlines, dividers (its own alpha scales them)
         Color ink;
         Color shadow; // its alpha scales every shadow
@@ -61,6 +63,10 @@ namespace theme
         .teal = rgb(0x4CC27A),
         .amber = rgb(0xF2D04B),
         .red = rgb(0xF0605A),
+        .second = rgb(0x4A2450),
+        .secondHi = rgb(0x5C2E63),
+        .secondLine = rgb(0xC98BD0),
+        .secondText = rgb(0xF9ECF8),
         .ink = rgb(0xFFFFFF),
         .shadow = rgb(0x000000),
         .scrim = rgb(0x07050A, 185),
@@ -98,6 +104,10 @@ namespace theme
         .teal = rgb(0x1F8F4E),
         .amber = rgb(0xB08A00),
         .red = rgb(0xCC2F2F),
+        .second = rgb(0x70426F),
+        .secondHi = rgb(0x82507F),
+        .secondLine = rgb(0x55305A),
+        .secondText = rgb(0xFFFFFF),
         .ink = rgb(0x3A2010, 200),
         .shadow = rgb(0x7A3A10, 80),
         .scrim = rgb(0xFBF4EA, 160), // light: the content behind washes out
@@ -120,6 +130,10 @@ namespace theme
         .contrail = rgb(0xFFFFFF),
     };
 
+}
+#include "theme_faces.h" // the other faces' palettes, and kFaces
+namespace theme
+{
     // the palette in use: between the two while it changes (apply)
     inline Palette current = kDarkPalette;
     inline float darkness = 1; // 1 dark, 0 light
@@ -148,16 +162,25 @@ namespace theme
         return look;
     }
 
-    // every colour, blended: 0 is light, 1 is dark (a switch crossfades)
+    inline core::Face faceWas = core::kTitles[0].face, faceNow = core::kTitles[0].face; // another title opened: from one to the other
+    inline float faceMix = 1;
+    // how much of a face is in what is drawn now: 1 it alone, 0 nothing of it
+    inline float faceShare(core::Face f) { return (faceNow == f ? faceMix : 0) + (faceWas == f ? 1 - faceMix : 0); }
+
+    // every colour, blended: 0 is light, 1 is dark (a switch crossfades), and from the last title's face to the open one's
     inline void apply(float dark)
     {
         static_assert(sizeof(Palette) % sizeof(Color) == 0);
         constexpr int n = int(sizeof(Palette) / sizeof(Color));
-        const Color *a = reinterpret_cast<const Color *>(&kLightPalette);
-        const Color *b = reinterpret_cast<const Color *>(&kDarkPalette);
+        auto colours = [](const Palette *p) { return reinterpret_cast<const Color *>(p); };
+        const FacePalettes &now = kFaces[int(faceNow)], &was = kFaces[int(faceWas)];
         Color *out = reinterpret_cast<Color *>(&current);
         for (int i = 0; i < n; ++i)
-            out[i] = core::mix(a[i], b[i], dark);
+        {
+            out[i] = core::mix(colours(now.light)[i], colours(now.dark)[i], dark);
+            if (faceMix < 1)
+                out[i] = core::mix(core::mix(colours(was.light)[i], colours(was.dark)[i], dark), out[i], faceMix);
+        }
         if (const int look = backdropLook(); look > 0)
         {
             const BackdropLook &L = kBackdropLooks[look];
@@ -187,6 +210,10 @@ namespace theme
     inline Color &kTeal = current.teal;
     inline Color &kAmber = current.amber;
     inline Color &kRed = current.red;
+    inline Color &kSecond = current.second;
+    inline Color &kSecondHi = current.secondHi;
+    inline Color &kSecondLine = current.secondLine;
+    inline Color &kSecondText = current.secondText;
     inline Color &kScrim = current.scrim;
     inline Color &kErrorFill = current.errorFill;
     inline Color &kDoneFill = current.doneFill;
@@ -291,6 +318,12 @@ namespace theme
         constexpr char32_t kKeyboard = 0xE765; // a keyboard: the game's keys
         constexpr char32_t kSearch = 0xE721;   // a lens: a search field
         constexpr char32_t kFilter = 0xE71C;   // three shortening bars: filters
+        constexpr char32_t kTrophy = 0xE7BE;   // a cup: Achievements
+        constexpr char32_t kPeople = 0xE716;   // two people: Multiplayer
+        constexpr char32_t kWifi = 0xE701;     // waves over a dot: the same network (Multiplayer)
+        constexpr char32_t kShare = 0xE72D;    // an arrow out of a box: the system's share menu
+        constexpr char32_t kCopy = 0xE8C8;     // two pages
         constexpr char32_t kMore = 0xE712;     // three dots: more actions
+        constexpr char32_t kGrip = 0xE784;     // six dots: the place to hold a row by
     }
 }

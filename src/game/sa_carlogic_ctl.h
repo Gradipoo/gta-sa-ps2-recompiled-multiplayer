@@ -40,8 +40,10 @@ namespace sa::carlogic
     // The stand-in of the PC file `path` (size / stamp as the scan saw them) for the disc model `name`; cached per file path, size and
     // modification time. `discEntry` fills the disc's gta3.img entry bytes (only called on a cache miss). ok = false: keep the disc entry
     // (info.note says why).
+    // dup-ok: only the declaration; its `= {}` default reads as a body to the check
     Built standInFor(const std::string &path, uint64_t size, int64_t stamp, const std::string &name, const std::string &mod,
-                     const std::function<bool(std::vector<uint8_t> &)> &discEntry);
+                     const std::function<bool(std::vector<uint8_t> &)> &discEntry,
+                     const std::function<bool(std::vector<uint8_t> &)> &pcBytes = {}); // set: reads the PC file (an .img entry), `path` is its key
 
     // the models of the scan just finished (replaces the previous list), and the counters
     void publish(std::vector<Served> list);

@@ -3,8 +3,8 @@
 Design note for the menu UX round of 2026-11-29 (playtest feedback on the trainer, the tuning garage and the settings menu,
 desktop and phone). It records what the menus looked like before, what they look like now, which keys open what, and what
 can be switched back. The code: `src/ui/menu_fit.h` (sizes, widths, placement: plain C++, tested by
-`python3 tools/menu_fit_check.py`), `src/ui/unified_menu_draw.cpp` (rail and page plan), `src/game/sa_trainer_menu.inc`
-(the trainer's page), `src/ui/settings_menu.cpp` (F2).
+`python3 tools/menu_fit_check.py`), `src/ui/unified_menu_draw.cpp` (rail and page plan), `src/ui/tab_menu.cpp` (the trainer's
+window; its pages are the game's: `src/game/sa_trainer_menu.inc`), `src/ui/settings_menu.cpp` (F2).
 
 ## 1. Before (audit of the code at d8ce7d6b)
 
@@ -229,8 +229,8 @@ fed by the theme's safe area and the presenter's picture rectangle; touches go t
 |---|---|---|
 | F2 | settings | settings (also F5 > Settings > All settings) |
 | F5 / Insert | trainer, tab list | **the hub**: every page below is a tab or a row of it |
-| F6 | trainer at Mods | free (F5 > Mods) |
-| F7 | trainer at CLEO | free (F5 > CLEO) |
+| F6 | trainer at Mods | quick save (F5 > Mods has the mods) |
+| F7 | trainer at CLEO | quick load, pressed twice (F5 > CLEO has the scripts) |
 | F10 | report page | **no key on a new install**: *Report a problem* is F5 > Tools (an sa.ini from before `defaults.version` 5 keeps F10). Bind a key in F2 > Controls > Tool keys > Report a problem page (`controls.report_key`; Delete or a right click on the key box = no key) |
 | F3 / F4 / F8 / F9 / F12 | debug overlay / CSV / screenshot / bug capture / video | **Ctrl+Shift+F3 / F4 / F8 / F9 / F12** on a new install (*Tool keys* = Chord); the plain F-keys are free for mods. An sa.ini from before `defaults.version` 5 keeps the plain keys (`controls.tool_keys` = 2, `SA_TOOL_KEYS=2` brings them back) |
 | Esc / F2 / F5 / Insert | pause, settings, hub | the port's: never handed to a mod script |
@@ -241,9 +241,16 @@ install) = Ctrl+Shift plus the tool's key, *Plain F-keys* (2, the old behaviour;
 gets), *Off* (0, no direct tool keys: the tools are reached from F5). The chord is *Tool keys chord* (`controls.tool_chord`:
 Ctrl+Shift, Alt+Shift, Ctrl+Alt; Ctrl+Shift avoids Alt+F4 on Windows and the macOS Ctrl+F-key shortcuts). The per-tool keys
 (`controls.screenshot_key`, `bugshot_key`, `record_key`, `report_key`, and the new `dbg_key` F3 and `perf_key` F4) keep their
-meaning: the mode only adds the modifiers, so a key you chose yourself stays. ONE dispatcher (`src/game/sa_toolkeys.*`) reads all
+meaning: the mode only adds the modifiers, so a key you chose yourself stays. ONE dispatcher (`src/core/input/tool_keys.*`) reads all
 six tool keys; a toast names the new keys when the mode is changed. On a Mac whose function row is the media keys, hold Fn too, or
 use F5 (the tools' rows).
+
+**The trainer menu can be switched off** (`ui.trainer_menu`, `SA_TRAINER_MENU=0`, F2 > Interface > Menus > *Trainer menu (F5)*, default on). One gate
+decides: `trainer::draw()` (src/game/sa_trainer.cpp) drops the key press (F5 or the rebound key, Insert), the pad chord's request and the touch
+button's request before the menu sees them, and `trainer::openTab()` (what the Controls page and the mod text forms call when they close) refuses.
+The touch top row has no trainer button, the pad chord's toast and the help texts that name F5 (the report page, the mod list's messages, the key
+rows) say where to go instead (the launcher for mods and CLEO scripts). Switching it off closes an open menu at once. F2, F10, toasts, mod
+scripts and co-op are not touched. The control channel (`trainer open`) is not player input and still opens it.
 
 **Menus lock the game's controls** (`ui.menu_locks_input`, `SA_MENU_LOCKS_INPUT=0`: off; F2 > Controls > Menu keys): while
 F2 or the F5 hub is open, CJ gets no keyboard, mouse or pad input at all (a pad's every button and both sticks, not only the
@@ -251,7 +258,7 @@ buttons the hub uses). Off: the hub leaves what it does not use (Square, L2 / R2
 as before.
 
 Reachable from F5: Player, Vehicle (spawn, **Tuning garage**, vehicle tools), Weapons,
-World, **Teleport**, Two players, Experimental, **Mods** (a switch and a what-it-changes line per mod, Enter opens the mod's page, install, conflicts, load order, Mod Bay (card view)), **CLEO**,
+World, **Teleport**, Local 2 players, Experimental, **Mods** (a switch and a what-it-changes line per mod, Enter opens the mod's page, install, conflicts, load order, Mod Bay (card view)), **CLEO**,
 **Tools** (see below), **Settings** (the trainer's options, *Controls (keys, mouse, pad)* = the remap page, and *All settings* = F2 with Display, Controls, Sound ...). The F2
 menu itself keeps its key: it is the one menu the game's own pause menu does not replace.
 
@@ -279,12 +286,12 @@ the help card, **L1 / R1 switch the tab** (F5) or the page (F2) from anywhere, *
 with chips, Select goes to the tab list / page list, Start closes. Once per frame `ui/pad_nav.cpp` turns the pad (the real one, the touch
 controls' virtual one, and the control channel's `padnav press|hold <acts>`) into the fourteen acts; F2, the keyboard map and the report
 page (Dear ImGui's focus keys are fed from the acts) read that tracker, the F5 menu gets the same acts through the pad mapping
-(`sa_padlock.h`, which also hides them from the game). The change: L1 / R1 were categories (F5) and page up / down (F2); the categories
+(`src/core/input/pad_lock.h`, which also hides them from the game). The change: L1 / R1 were categories (F5) and page up / down (F2); the categories
 are L2 / R2 now. The report page's note is typed with the letter picker (`ui/pad_typer.h`) when a pad is in use.
 
 **Opening a menu with a pad** (`controls.pad_menu_chord`, `SA_PAD_CHORD=0`: off): hold Select, press Start = the F5 menu on its tab list;
 Select + R3 = Capture now (docs/CONTROLS.md "Opening the menus with a pad"). The decisions (a Select tap is delayed to the release and handed to
-the game, a layer press is not, Start alone is the game's) are `src/game/sa_padchord_core.h`, checked by `tools/pad_nav_check.py`. A menu the pad
+the game, a layer press is not, Start alone is the game's) are `src/core/input/pad_chord_core.h`, checked by `tools/pad_nav_check.py`. A menu the pad
 opened owns the whole pad until it closes.
 
 **Dead ends** (`tools/menu_deadend_check.py`): every F5 page and every F2 page has a row the cursor can stand on (the F5 menu's cursor also stops on info rows, so a read-only list scrolls and a page that shows only information still has a way out) and is left by Backspace / Esc one level
@@ -418,26 +425,26 @@ Now the first level is **nine fixed categories** and every setting is in exactly
 
 ```
 Display    Window | Frame rate | Upscaling | Frame generation
-Graphics   Presets | Quality | Draw distance | Lights | Performance | Advanced
+Graphics   Look | Effects | Quality | Draw distance | Lights | Performance | Advanced
 Audio      Volume
-Controls   Movement keys | Action keys | Vehicle keys | Mouse | Gamepad | Players | Pad buttons | Pad shoulders and D-pad | Touch | Touch camera | Touch layout | Menu keys | Tool keys | Advanced
-Gameplay   Population | Aiming | Vehicles | Advanced
+Controls   Movement keys | Action keys | Vehicle keys | Turn signal keys | Mouse | Gamepad | Players | Pad buttons | Pad shoulders and D-pad | Touch | Touch camera | Touch layout | Menu keys | Tool keys | Advanced
+Gameplay   Population | Aiming | Vehicles | Saving | Advanced
 Interface  Menus | Advanced
 Language   Game language
 Profiles   Profiles | Advanced
 System     Start-up | Memory and limits | Recording | Advanced
 ```
 
-- **Folds.** A category with more than 8 rows lists its sub-categories as rows marked `+` (closed) / `-` (open) with the number of
-  rows they hold; the first one starts open. **Enter**, a **tap** or a click, **Right** (pad: D-pad right) opens, **Left** closes - the same
-  keys and the same one tap as a page. A category of 8 rows or fewer shows its sub-categories as plain headings. Open or closed is
+- **Folds.** A category with more than one sub-category lists them as rows marked `+` (closed) / `-` (open) with the number of
+  rows they hold; all start closed (in Graphics *Look*, a single row, stands on top without a fold). **Enter**, a **tap** or a click, **Right** (pad: D-pad right) opens, **Left** closes - the same
+  keys and the same one tap as a page. Only when every sub-category holds a single row are they plain headings. Open or closed is
   remembered until the game is closed.
 - **Advanced** is the last row of a category that has rare, technical or testing rows (capacity counters, bug capture and report
   limits, the stats overlay, environment overrides, the trainer's frozen weather, profile export / import). It starts closed and
   has small headings inside.
 - **Order:** most used first (Display: Window before Frame rate; Controls: movement before the menu keys), the same order on a
   keyboard, a pad and the phone's bottom sheet. Row labels are plain words; a label that was used twice in a page was told apart
-  (Aim / Aim mode, the two Balanced buttons: *Balanced look* and *Performance: balanced*).
+  (Aim / Aim mode, *Performance: balanced*).
 - **Same navigation:** rows, folds and pages are the same list; Up / Down, the pad's D-pad, a drag and the wheel move as before; the
   footer counts the fold rows too; on the phone's sheet a fold is a row of 44 pt like any other; Compact width measures the rows
   of the open page (a closed fold adds no width). *Reset this page to defaults* resets the whole category, closed folds included.
@@ -451,16 +458,16 @@ Where the rows went (old page > section -> new category > sub-category), by grou
 | Old | New |
 |---|---|
 | Display > Screen, Pacing | Display > Window, Frame rate; Frame interpolation and Frame generation: Display > Frame generation |
-| Display > Presets, Performance profile | Graphics > Presets, Performance |
+| Display > Presets, Performance profile | no row any more (Graphics > Look instead; the keys `presets.*` still work), Graphics > Performance |
 | Display > Menus (size, layout, help panel, bottom sheet, tuning categories) | Interface > Menus / Advanced |
-| Image > Clarity, Effects | Graphics > Quality; Video card: Graphics > Advanced |
+| Image > Clarity, Effects | Graphics > Quality, Effects; Video card: Graphics > Advanced |
 | Image > Upscaling | Display > Upscaling |
-| Image > Distance | Graphics > Draw distance (Model memory), Lights (the three light rows); Raise model memory: Advanced |
+| Image > Distance | Graphics > Draw distance (one row for the three distances), Lights (the three light rows); the three distances, Model memory and Raise model memory: Advanced |
 | Sound > Levels, Sound output | Audio > Volume; Trainer beep: Interface > Menus; the three frozen-state rows (no row of their own): Gameplay > Advanced |
 | Game > Launch | Language (game language); System > Start-up (splash videos, fast loading); Display > Window (when unfocused) |
 | Game > Limits, Capacity in use | System > Memory and limits; System > Advanced > Capacity in use |
 | Game > Population, Vehicle features | Gameplay > Population, Vehicles |
-| Keyboard & mouse > Movement, Actions, Vehicles, Turn signals | Controls > Movement keys, Action keys, Vehicle keys |
+| Keyboard & mouse > Movement, Actions, Vehicles, Turn signals | Controls > Movement keys, Action keys, Vehicle keys, Turn signal keys |
 | Keyboard & mouse > Mouse | Controls > Mouse; Auto lock-on, Aim, Health bar on aimed ped, Free drive-by aiming: Gameplay > Aiming |
 | Keyboard & mouse > Menus | Controls > Menu keys |
 | Keyboard & mouse > Button prompts; Controllers | Controls > Gamepad; Which controller: Players; Remap: Pad buttons, Pad shoulders and D-pad |
@@ -506,6 +513,9 @@ Where the rows went (old page > section -> new category > sub-category), by grou
   the F5 hub tab by tab (`trainer tab ID` + `trainer tab content`: with the tab list focused the keys moved the tab), each tab
   breadth-first and once per page (a visited set of the pages a `trainer goto` reached), so nested paths no longer multiply:
   31 pages at 1280x720 in about 3 minutes.
+- `python3 tools/gametext_check.py` (plain C++) and `python3 tools/i18n.py check-game` (the menus' texts per language): the lookup, the
+  English fallback, `{0}` patterns, tagged toasts and the search that finds the translated and the English word; the `.lang` files'
+  placeholders. `ui_audit.py --env SA_MENU_LANG=de` (or `tr`) is the clip check in another language (docs/SETTINGS.md "Menu language").
 - `python3 tools/keymap_check.py`: the keyboard map's rules (owners under the Tool keys modes, clashes, the picture's cells,
   key-to-key steps), headless. In a hidden run `keymap list`, `keymap key F9`, `keymap open` + `keymap state`, and
   `python3 tools/ui_audit.py --only keymap` (the page at each window size: clipped text, picture and list).
@@ -513,6 +523,59 @@ Where the rows went (old page > section -> new category > sub-category), by grou
   `python3 tools/menu_deadend_check.py --port N` (a hidden run): the dead-end audit, the pad map, the chord and the Tools tab.
 - `python3 tools/modkeys_check.py`: the Mod keys scanner (CLEO bytes, Lua text, ini text, mod.ini `keys =`) on synthetic input, headless. In a
   hidden run `modkeys` lists the page's rows and `trainer tab mods` + `trainer goto mod keys` opens it.
+
+### Menus on a second screen (2026-12-13)
+
+With a second display (docs/ANDROID.md "A second screen") the F2 menu, the trainer, the achievements, the keyboard map, the mod pages and
+the report page are drawn there. No menu knows about it: `platform::second::Scope` around its draw call makes the main viewport,
+`theme::metrics()` and the touch sizes those of the second screen. Toasts, achievement pop-ups and the Lua HUD stay on the
+main screen. Opened with the pad or a key, a menu owns the pad; opened by a finger on the second screen it does not
+(`ui::overlay::setTouchOwned`), so the game can be played beside it. A new overlay that should be there needs the Scope around its draw
+call and its id in `menuOpen()` (src/game/sa_screen2.cpp).
+
+### The Multiplayer page
+
+`src/game/sa_multiplayer_page.{h,cpp}`, overlay id `multiplayer`. Entry: F2's first page ("Multiplayer") and the F5 Link tab. Three states: not connected
+(Paste invite, Join with a code, Games nearby; behind a row: Host a game, More), hosting (who is here; behind a row: Race, fight and more, Invite a friend, Host settings; End the game) and
+joined (the same with Rules instead of the host's two, Leave the game). One level deep; a new row goes behind one of these rows unless most
+players need it each time. Who wants to join and a running vote stand on top of every page. The touch controls' button to it (`TopAction::Multiplayer`) is there while `net::withOthers()`. What went wrong stands at the bottom in a full sentence. A guest without an answer for ten
+seconds reads the reason and what to check (`src/net/reach.h`). Typing uses the text form (`textform`). Test command:
+`mppage open|close|state|sel N|go|left|right|back`; tools/mp_button_check.py and net_play_check.py play through it.
+
+### The Saves page
+`src/ui/saves_page.{h,cpp}` (shared; each game hands in a `Host`), overlay id `saves`. Entry: F2's first page ("Saves", Session section, above Multiplayer). Not in F5: the trainer can be
+off, and a host can forbid it. Rows: Quick save now; the quick saves and autosaves, newest first, then the player's own eight (a first press asks, a second loads); the eight slots to save in;
+when the game saves by itself. A red line on top says why a save is not possible now. Test command: `savespage open|close|state|sel N|go|left|right`.
+
+Saves and Multiplayer are drawn by one page, `src/ui/row_page.{h,cpp}` (`ui::rowpage::Page`): rows with a value and a help line, for pad, keys,
+mouse and finger. A new page of plain rows takes it and only says what its rows are.
+
+### Achievements page (2026-12-12)
+`src/core/achievements/page.{h,cpp}`, overlay id `achievements`. Entry: F2's first page ("Achievements", Session section; the trainer may be off) and the F5 Link tab "Achievements" (Enter / tap); closing returns to F2 / the F5 Player tab. A window like the keyboard map: header with A- / A+ / X, summary line, one state line (a button next to it for Turn on / Sign in), the cheat rule line, chips All / Locked / Unlocked / Account (Tab or L1 / R1 cycle them), a virtual list (`ui::list::ListView`, uniform rows, touch drag and wheel) and a key hint. On a touch screen the page is compact so the list keeps the room: title, counts and account in one slim header (text at 85 %, buttons at 3/4 of a touch target), small chips that also take taps just around them, full width, no key hint, the cheat rule line on the Account page only. The sign-in box is its own ImGui window at the top of the screen (clear of a phone's keyboard); Esc / B / Start close the box first. Details and the password rules: docs/ACHIEVEMENTS.md.
+
+### Achievement pop-ups (2026-12-12)
+`src/core/achievements/card.{h,cpp}` draws the cards; `achievement_card_core.{h,cpp}` is the plain C++ half (queue, text cut, size, place;
+`python3 tools/achcards_check.py`). `push(Card)` from any thread, `draw()` once per host frame (after the toasts, in `drawSettingsMenu`).
+No RetroAchievements code here: the achievements core only calls `push`. Kinds: Unlocked (badge or a drawn star, "Achievement unlocked",
+title up to 2 lines, description up to 2 lines then cut with an ellipsis, points at the right), Progress (small, 3 s, replaces an older
+Progress card), SignedIn ("12 of 261 unlocked"), Locked ("Cheats used: achievements are off until you restart the game", 3 lines so it is
+never cut), Connection (lost / back).
+- **Queue**: one card at a time, one after another, none dropped; each is shown for less time when many wait (5 s alone, 1.8 s with 9 waiting).
+  Time stands still while the pause menu, a loading screen / the title or a fade to black hides the picture (`trainer::pictureCovered`).
+- **Look**: the toasts' own (slate panel, edge, a stripe in the kind's colour: gold, orange, green, red); text sizes are the menus' body size
+  (so Menu size, phones and 4K scale together); slides in from the nearer screen edge and fades. No input, nothing paused, nothing drawn
+  and a flag test per frame while the list is empty.
+- **Place**: inside the safe area. First a band outside the game's picture (a portrait phone: above or under it), else the top centre of
+  the picture, narrower if needed (the text wraps more); only when the top is taken, under the HUD block. It keeps clear of the HUD
+  (money / weapon / clock / stars, radar, help text, mission timers, subtitles: the boxes of `sa_hudplace.h`, squeezed for the
+  picture's aspect and HUD layout, or `hud::blockBoxes` when the layout moved them), the touch controls and the top row
+  (`touch::hudKeepOut`, `topRowReserve`) and the toast stack (`trainer::toastRect`).
+- **Sound**: the game's frontend sound 1 (the pause menu's "select") through the trainer beep's path (`trainer::playFrontendSound`), for
+  Unlocked cards only.
+- **Settings** (Interface > Menus, hidden rows for now): `ui.achievement_popups` (`SA_ACH_POPUPS`), `audio.achievement_sound`
+  (`SA_ACH_SOUND`), both default on. The in-game menus are English only, so are the cards (strings in `achievement_card_core.cpp`).
+- **Control channel**: `achcard demo unlock|progress|signedin|locked|offline|online|many|long|badge` (made-up names), `achcard state`,
+  `achcard clear`. `python3 tools/achcards_live.py --exe ... --iso ... --data ... --shots DIR` is the hidden run with screenshots.
 
 ## 6. Decisions of the second round (2026-11-29, UX2)
 

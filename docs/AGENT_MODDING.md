@@ -41,11 +41,20 @@ Against a running game (control channel, `tools/gamectl.py`; a windowed or hidde
 | `mods report [MOD]` | what the loader did with every file: loaded / merged / overridden / pc-format / unsupported / planned. The first thing to read |
 | `mods list`, `mods conflicts`, `mods reload` | the mods and their files, conflicts, rescan |
 | `mods install PATH [one]` | install now (blocking) |
-| `mods allow NAME`, `mods deny NAME` | the "Allow" step for script access; never allowed silently |
+| `mods allow NAME`, `mods deny NAME` | give or take back script access (on for every mod until the player revokes it) |
 | `lua list`, `lua log [MOD]`, `lua reload [MOD]` | script mods, their log, restart |
 | `lua exec MOD CODE` | run Lua inside a running mod: `lua exec my-mod return player.position()` |
 | `native list`, `native OPCODE ARG...` | the game commands `game.native` knows |
 | `cleo list` | CLEO scripts and why one stopped |
+
+Without a running game (the mods folder only; an agent can do all of this from a shell):
+
+```bash
+python3 tools/mods.py list
+```
+
+`enable NAME`, `disable NAME`, `install FILE`, `allow NAME`, `revoke NAME` work the same way (`python3 tools/mods.py --help`);
+`python3 tools/mod_packs.py list` prints the catalogue's recipes.
 
 Hidden-run recipe (no window, a scratch copy of the data, nothing in your real folders): see the docstring of
 `tools/gamectl.py` (`HiddenGame`) and for the whole harness `python3 tools/find_helper.py gamectl`. In short:
@@ -58,9 +67,15 @@ with gamectl.HiddenGame(exe, iso, data, port, mods=["path/to/my-mod"]) as g:   #
     print(g.send("lua list"))
 ```
 
+A mod may be as big as the disk allows; what the game's own tables hold is in [MODS.md](MODS.md) "Limits".
+
 Run one game at a time, give the boot a long timeout (a run can queue behind others), and keep `SA_LUA_WATCHDOG_MS` /
 `SA_LUA_MEM_MB` at their defaults when you test a script. Before writing a helper or using a game address, search for an
 existing one: [HELPERS.md](HELPERS.md) (`python3 tools/find_helper.py WORDS`).
+
+## Got a mod working? Offer it in the launcher
+
+Add it to **Mods > Catalogue**: follow [MOD_CATALOGUE.md](MOD_CATALOGUE.md), also when it only works in part.
 
 ## Public rules for a mod and a pull request
 
@@ -70,8 +85,8 @@ existing one: [HELPERS.md](HELPERS.md) (`python3 tools/find_helper.py WORDS`).
 - No `.asi`, `.dll`, `.exe` or `.cleo` plug-in, in a mod or as a download. They are native PC code and never run here.
 - PC model ids go through the name remap: write models by name, do not assume a PC id is the same model on this game (the
   same model has different ids in the two games). See [MODS_IDS.md](MODS_IDS.md) and [MODS_MAPS.md](MODS_MAPS.md).
-- A Lua script touches only what the API gives it: no `io`, no `os`, no files outside its mod folder. Do not ask for
-  `permissions=native_any` unless the mod cannot work without it, and say why in the README.
+- A Lua script touches only what the API gives it: no `io`, no `os`, no files outside its mod folder. `game.native` with a
+  numeric opcode outside `native list` is not checked: use one only when the mod cannot work without it, and say why in the README.
 - Every mod states what it replaces, the `game.api` version it needs, and the game build it was tried on.
 
 ## Checklist before you submit or hand a mod back
@@ -89,25 +104,25 @@ existing one: [HELPERS.md](HELPERS.md) (`python3 tools/find_helper.py WORDS`).
 
 ## Host calls PC mods need that are missing
 
-The Lua API (`game.api` "0.5", [MODS.md](MODS.md)) covers spawning, the player, vehicles, peds, objects, time, weather,
+The Lua API (`game.api` "0.9", [MODS.md](MODS.md)) covers spawning, the player, vehicles, peds, objects, time, weather,
 text (the game's boxes and free text), drawing on the HUD (text, boxes, list menus), a basic camera, keys, the pad's buttons,
-events, timers and a few state queries (`vehicle.isInAir`, `ped.vehicle`, `player.isOnFoot`, `world.distance`). What popular PC ASI / CLEO mods use beyond that, ranked by how many of the mods tried in
+events, timers, multiplayer (the other players, messages between games), the map (the marker, roads and routes, blips, race checkpoints) and a few state queries (`vehicle.isInAir`, `ped.vehicle`, `player.isOnFoot`, `world.distance`). What popular PC ASI / CLEO mods use beyond that, ranked by how many of the mods tried in
 [MODS_COMPAT.md](MODS_COMPAT.md) ("What is missing") and by how often they turn up on PC mod sites. None of these exists yet
 (the part of a row that 0.3 / 0.4 / 0.5 did is named in its note); a request for one is a feature request (a GitHub issue naming the mod).
 
 | Rank | Missing call | Needed by | Note |
 |---|---|---|---|
-| 1 | **HUD sprites**: images from a mod `.txd` / loose image file, icons on the radar | fuel and speed mods with art, minimap add-ons, kill counters | 0.3 has `hud.text`, `hud.rect` and `ui.menu` (gauges from boxes); no images, no text measuring |
+| 1 | **HUD sprites**: images from a mod `.txd` / loose image file, icons on the radar | fuel and speed mods with art, minimap add-ons, kill counters | 0.3 has `hud.text`, `hud.rect` and `ui.menu` (gauges from boxes); 0.9 `hud.textSize`; no images |
 | 2 | **Camera control, the rest**: field of view, first person, free position and rotation each frame, camera shake | first person camera, cinematic and photo mods, vehicle cameras | 0.3 has `camera.setFixed` / `pointAt` / `restore` (the game's fixed-camera commands) |
-| 3 | **Route line and blips**: a GPS line on the map / radar, create and remove blips and map markers | GPS mods, mission and race mods | |
+| 3 | **Route line**: a GPS line on the map / radar | GPS mods | 0.7 has the way itself (`map.route`), blips (`map.addBlip`), the marker and race checkpoints; no line is drawn |
 | 4 | **Function hooks**: run Lua before / after a game function (damage, vehicle enter, ped created, render) | most ASI mods; gravity gun, auto-aim, "on every damage" mods | derived events (`vehicle_enter`, `money_change` ...) cover only a few cases |
 | 5 | **Runtime model and texture swap**: change a ped's, car's or object's model / texture while playing, from a script | clothes and skin switchers, paint and body-kit mods, damage models | files in the mod folder replace models at load only |
 | 6 | **Handling and vehicle edits at runtime**: read and set handling values, suspension, tyres, lights, doors, components | realistic handling, tuning mods, nitro / hydraulics | `handling.cfg` merging covers the static case |
 | 7 | **World queries**: nearest ped / vehicle, ray cast / line of sight, pools walk, ground and water height, ped / vehicle lists | gravity gun, auto-aim, aggro and crowd mods | 0.5 added `world.distance` and the ped / vehicle state queries; `world.groundZ` is still the only lookup in the world (no nearest-ped or ray cast) |
-| 8 | **Input beyond keys and buttons**: sticks, mouse position and wheel, blocking one control | first person, drive-by, custom controls | 0.3 has `pad.down` (buttons of the first pad) and `keys.onUp`; no sticks, no mouse |
+| 8 | **Input beyond keys and buttons**: sticks, mouse position and wheel, blocking one control | first person, drive-by, custom controls | 0.3 has `pad.down` (buttons of the first pad, L2 / R2 / L3 / R3 from 0.9) and `keys.onUp`; no sticks, no mouse |
 | 9 | **Player and ped tasks**: tasks, animations by name, clothes, relationships, gang and group control | companions, gang mods, animation menus | |
 | 10 | **Sound**: play a file of the mod, 3D positioned sound, radio control | music players, custom sirens, radio mods | |
 | 11 | **Text**: adding text (GXT) entries the game itself shows | any mod with its own messages | 0.4 did the per-mod settings (`settings.*`, a page, `settings.ini`); `fs.write` below `save/` covers any other file; 0.3 free text is drawn by the port, not a game text entry |
-| 12 | **Mission and script state**: read the story's globals and flags safely | cheat menus, mission skippers | the CLEO layer has the PC memory reads stopped on purpose |
+| 12 | **Mission and script state**: read the story's globals and flags safely | cheat menus, mission skippers | the CLEO layer translates a table of PC memory reads and a few writes ([CLEO.md](CLEO.md) "PC memory compatibility"); any other address stops the script on purpose; a script may write the main script's globals |
 
-Out of scope on purpose: reading and writing the PC game's memory, calling PC addresses, loading native code.
+Out of scope on purpose: reading and writing the PC game's memory beyond the compatibility table ([CLEO.md](CLEO.md) "PC memory compatibility"), calling PC addresses, loading native code.

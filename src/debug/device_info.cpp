@@ -27,7 +27,8 @@
 #include <thread>
 #include <vector>
 
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__FreeBSD__)
+#include <sys/types.h>
 #include <sys/sysctl.h>
 #include <sys/utsname.h>
 #elif !defined(_WIN32)
@@ -84,7 +85,7 @@ namespace sa_debug::device
 #endif
         }
 
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__FreeBSD__)
         std::string sysctlString(const char *name)
         {
             size_t n = 0;
@@ -142,7 +143,11 @@ namespace sa_debug::device
 #elif defined(_WIN32)
             s.os = "Windows";
 #else
+#if defined(__FreeBSD__)
+            s.os = "FreeBSD";
+#else
             s.os = "Linux";
+#endif
             std::string line;
             std::istringstream rel(readSmall("/etc/os-release"));
             while (std::getline(rel, line))
@@ -226,6 +231,8 @@ namespace sa_debug::device
                 c.cores.push_back(fmt<512>("performance cores x%u", static_cast<unsigned>(p)));
             if (const uint64_t e = sysctlU64("hw.perflevel1.logicalcpu"))
                 c.cores.push_back(fmt<512>("efficiency cores x%u", static_cast<unsigned>(e)));
+#elif defined(__FreeBSD__)
+            c.model = sysctlString("hw.model");
 #elif defined(__linux__) || defined(__ANDROID__)
             // an allow-list of /proc/cpuinfo's keys: the file also holds a "Serial" line on some phones
             std::istringstream in(readSmall("/proc/cpuinfo", 1 << 20));
@@ -349,6 +356,8 @@ namespace sa_debug::device
             return platform::handheld() ? "iOS" : "macOS";
 #elif defined(_WIN32)
             return "Windows";
+#elif defined(__FreeBSD__)
+            return "FreeBSD";
 #else
             return "Linux";
 #endif
@@ -477,6 +486,13 @@ namespace sa_debug::device
         j.raw("gpu_events", rhi::gpuEventsJson());
         j.end();
         return scrubbed(j.text()) + "\n";
+    }
+
+    // [sa] achievements: the system part of the User-Agent, "macOS 15.6" / "Android 15 (API 35)" / "Linux Ubuntu 24.04" ("Windows": no version read yet)
+    std::string osNameVersion()
+    {
+        const System s = system();
+        return s.os + (s.osVersion.empty() ? std::string() : " " + s.osVersion);
     }
 
     std::string oneLine()

@@ -1,13 +1,13 @@
-// Checks the mod categories (src/game/sa_modmgr_meta.h: classifyFile / classifyFiles / classifyFolder): fake mod folders made of
+// Checks the mod categories (src/core/mods/mod_meta.h: classifyFile / classifyFiles / classifyFolder): fake mod folders made of
 // small files, the primary category, several categories in one mod, the mod.ini `category=` override and that the order of the
 // files never matters. No game, no disc, a scratch folder only (argv[1], default: the temp folder).
-#include "game/sa_modmgr_meta.h"
+#include "core/mods/mod_meta.h"
 #include "../test_files.h"
 
 #include <cstdio>
 
 namespace fs = std::filesystem;
-using namespace gtasa::modmgr::meta;
+using namespace core::modmeta;
 
 static int g_fail = 0;
 #define CHECK(c)                                                     \

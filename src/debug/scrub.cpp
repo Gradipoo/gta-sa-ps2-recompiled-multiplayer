@@ -92,7 +92,8 @@ namespace sa_debug
                 if (isSpace(c) || c == '"' || c == '\'' || c == '=')
                     return 0;
                 if (c == '.' &&
-                    (startsAt(t, q + 1, "iso") || startsAt(t, q + 1, "ISO") || startsAt(t, q + 1, "bin") || startsAt(t, q + 1, "BIN")) &&
+                    (startsAt(t, q + 1, "iso") || startsAt(t, q + 1, "ISO") || startsAt(t, q + 1, "bin") || startsAt(t, q + 1, "BIN") ||
+                     startsAt(t, q + 1, "chd") || startsAt(t, q + 1, "CHD")) &&
                     (q + 4 >= t.size() || !isWord(static_cast<unsigned char>(t[q + 4]))))
                     return q + 4 - i;
             }
@@ -230,6 +231,38 @@ namespace sa_debug
             return 0;
         }
 
+        // (?i)\b(?:token|password|passwd)\b["']?\s*[:=]\s*["']?[^\s"',;&]+  : the whole field (tools/bugreport.py _SECRET_FIELD)
+        bool wordChar(unsigned char c) { return isAlnum(c) || c == '_'; }
+        size_t matchSecretField(const std::string &t, size_t i)
+        {
+            if (i > 0 && wordChar(static_cast<unsigned char>(t[i - 1])))
+                return 0;
+            size_t k = 0;
+            for (const char *w : {"token", "password", "passwd"})
+                if (startsAtNoCase(t, i, w))
+                {
+                    k = std::char_traits<char>::length(w);
+                    break;
+                }
+            if (!k || (i + k < t.size() && wordChar(static_cast<unsigned char>(t[i + k]))))
+                return 0;
+            size_t p = i + k;
+            auto quote = [&](size_t q) { return q < t.size() && (t[q] == '"' || t[q] == '\'') ? q + 1 : q; };
+            auto skipSpace = [&](size_t q) {
+                while (q < t.size() && isSpace(static_cast<unsigned char>(t[q])))
+                    ++q;
+                return q;
+            };
+            p = skipSpace(quote(p));
+            if (p >= t.size() || (t[p] != ':' && t[p] != '='))
+                return 0;
+            p = quote(skipSpace(p + 1));
+            const size_t from = p;
+            while (p < t.size() && !isSpace(static_cast<unsigned char>(t[p])) && t[p] != '"' && t[p] != '\'' && t[p] != ',' && t[p] != ';' && t[p] != '&')
+                ++p;
+            return p > from ? p - i : 0;
+        }
+
         bool isoLine(const std::string &line)
         {
             size_t a = 0;
@@ -241,6 +274,27 @@ namespace sa_debug
             while (b < line.size() && isSpace(static_cast<unsigned char>(line[b])))
                 ++b;
             return b < line.size() && line[b] == '=';
+        }
+
+        // multiplayer's join codes, the address joined last and the player's name: nobody else's business. New net.* keys are
+        // left out too, until they are named here (tools/bugreport.py _NET_LINE is the same rule)
+        bool privateNetLine(const std::string &line)
+        {
+            size_t a = 0;
+            while (a < line.size() && isSpace(static_cast<unsigned char>(line[a])))
+                ++a;
+            if (!startsAtNoCase(line, a, "net."))
+                return false;
+            for (const char *shown : {"net.players", "net.trainer", "net.hurt", "net.map"})
+                if (startsAtNoCase(line, a, shown))
+                {
+                    size_t b = a + std::string(shown).size();
+                    while (b < line.size() && isSpace(static_cast<unsigned char>(line[b])))
+                        ++b;
+                    if (b < line.size() && line[b] == '=')
+                        return false;
+                }
+            return true;
         }
     }
 
@@ -320,7 +374,7 @@ namespace sa_debug
             text = applyRule(text, matchDataApp, "<apk>");
             text = applyRule(text, matchEmail, "<email>");
         }
-        return text;
+        return applyRule(text, matchSecretField, "<secret removed>"); // after everything else, so it also covers the phone's text
     }
 
     std::vector<std::string> isoPathsFromIni(const std::string &text)
@@ -366,7 +420,7 @@ namespace sa_debug
             std::string line = text.substr(i, end - i);
             if (!line.empty() && line.back() == '\r')
                 line.pop_back(); // str.splitlines drops the \r of \r\n
-            if (!isoLine(line))
+            if (!isoLine(line) && !privateNetLine(line))
             {
                 kept += line;
                 kept += '\n';
@@ -382,8 +436,8 @@ namespace sa_debug
 
     bool allowedName(const std::string &path)
     {
-        static const char *const never[] = {"mc0", "mc1", "cache", "saves", "memcard"};
-        static const char *const ext[] = {".iso", ".bin", ".img", ".elf", ".exe", ".dll", ".so", ".dylib", ".mcd", ".ps2", ".sav", ".max", ".psu"};
+        static const char *const never[] = {"mc0", "mc1", "cache", "saves", "memcard", "achievements"};
+        static const char *const ext[] = {".iso", ".chd", ".bin", ".img", ".elf", ".exe", ".dll", ".so", ".dylib", ".mcd", ".ps2", ".sav", ".max", ".psu"};
         size_t i = 0;
         while (i <= path.size())
         {
@@ -396,6 +450,8 @@ namespace sa_debug
             for (const char *n : never)
                 if (part == n)
                     return false;
+            if (part.rfind("mc0_", 0) == 0) // the other cards: free roam's, a mod script's
+                return false;
             i = e + 1;
         }
         const size_t slash = path.find_last_of("/\\");

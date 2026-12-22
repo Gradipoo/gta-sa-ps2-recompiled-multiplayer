@@ -5,7 +5,7 @@ class PS2Runtime;
 
 namespace gtasa::heathaze
 {
-    // F2 Graphics > Quality: graphics.heat_haze (SA_HEAT_HAZE = 0|1) and the `heathaze` control command
+    // F2 Graphics > Effects: graphics.heat_haze (SA_HEAT_HAZE = 0|1) and the `heathaze` control command
     void registerSettings();
     // 0 Off, 1 as the game; any thread, live from the next frame
     void setHazeMode(int mode);

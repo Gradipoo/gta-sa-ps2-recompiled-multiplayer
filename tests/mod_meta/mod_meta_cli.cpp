@@ -8,7 +8,7 @@
 //   mod_meta_cli ROOT SEED take REASON | restore ID [--with-meta] [--dry-run] | export FILE | import FILE [--dry-run]
 #include "model/mod_meta.h"
 
-#include "game/sa_modmgr_meta.h" // splitCommas
+#include "core/mods/mod_meta.h" // splitCommas
 #include "util/u8path.h"
 
 #include <cstdio>
@@ -180,7 +180,7 @@ int main(int argc, char **argv)
         if (const std::string *v = option(a, "--note"))
             e.note = *v;
         if (const std::string *v = option(a, "--tags"))
-            e.tags = gtasa::modmgr::meta::splitCommas(*v);
+            e.tags = core::modmeta::splitCommas(*v);
         if (const std::string *v = option(a, "--order"))
             e.order = std::stoi(*v);
         r = store.setMeta(arg0, e);

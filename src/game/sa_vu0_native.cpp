@@ -7,9 +7,11 @@
 // (runtime/ps2_vu1_compiled.h): results bit-identical to the interpreter. Registered by code hash: they only run
 // while VU0 code memory holds exactly that overlay. SA_VU0_NATIVE=0 (or PS2X_VU0_NATIVE=0): interpreted, as before;
 // PS2X_VU0_VERIFY=1 runs both and reports any difference in VF / VI / ACC / VU0 data.
+#include "game/sa_vu0_native.h"
 #include "ps2_runtime.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "runtime/ps2_vu0_native.h"
+#include "runtime/ps2_host_std.h" // fpControl
 #include "runtime/ps2_vu1_compiled.h"
 
 #include <cmath>
@@ -105,28 +107,27 @@ namespace
             store<0xFu>(r.vf[n], vu1v::intToFloat(load(r.vf[n])));
         }
         // ACC.w / dest.w = the sum of v.xyz (MULAx.w, MADDAy.w, MADDz.w with vf0.w = 1)
-        void dotW(int dest, int v)
+        VU1_FORCEINLINE void dotW(int dest, int v)
         {
-            store<0x8u>(r.acc, mul(vf(0), lane(v, 0)));
-            store<0x8u>(r.acc, fused<0x8u, false>(acc(), vf(0), lane(v, 1)));
-            store<0x8u>(r.vf[dest], fused<0x8u, false>(acc(), vf(0), lane(v, 2)));
+            const float sum = addW(vu1fast::operand(r.vf[v][0]), r.vf[v][1]);
+            r.acc[3] = sum;
+            r.vf[dest][3] = addW(sum, r.vf[v][2]);
         }
+        // acc + 1 * value: the product is exact, so clamping the float sum is the exact check (vu1fast::plainResult)
+        static VU1_FORCEINLINE float addW(float sum, float value) { return vu1fast::plainResult(sum + vu1fast::operand(value)); }
         // the MAC sign flags FMAND sees for a result written to `lanes` (bit 0 = x ... bit 3 = w): x 0x80 ... w 0x10
         uint16_t signs(int n, unsigned lanes) const
         {
-            uint16_t m = 0;
-            for (int c = 0; c < 4; ++c)
-                if ((lanes & (1u << c)) && std::signbit(r.vf[n][c]))
-                    m |= static_cast<uint16_t>(0x80 >> c);
-            return m;
+            return macSigns(r.vf[n], lanes);
         }
         uint16_t accSigns(unsigned lanes) const
         {
-            uint16_t m = 0;
-            for (int c = 0; c < 4; ++c)
-                if ((lanes & (1u << c)) && std::signbit(r.acc[c]))
-                    m |= static_cast<uint16_t>(0x80 >> c);
-            return m;
+            return macSigns(r.acc, lanes);
+        }
+        static VU1_FORCEINLINE uint16_t macSigns(const float *v, unsigned lanes)
+        {
+            constexpr uint8_t kMac[16] = {0x00, 0x80, 0x40, 0xC0, 0x20, 0xA0, 0x60, 0xE0, 0x10, 0x90, 0x50, 0xD0, 0x30, 0xB0, 0x70, 0xF0};
+            return kMac[static_cast<unsigned>(_mm_movemask_ps(_mm_loadu_ps(v))) & lanes];
         }
         // CLIPw.xyz fs, ft.w (as VU1Interpreter: the bit patterns against |w|), shifted into the clip flags
         void clipW(int fs, int ft)
@@ -170,7 +171,7 @@ namespace
 
         // the triangle's edges and the point vf1 against its corners (upper halves of 0168..0190 / 0490..04b8, in program order):
         // vf5 / vf6 / vf7 = vf15 - vf14, vf16 - vf15, vf14 - vf16; vf8 / vf9 / vf10 = vf1 - vf14, vf1 - vf15, vf1 - vf16
-        void edgeVectors()
+        VU1_FORCEINLINE void edgeVectors()
         {
             store<0x7u>(r.vf[5], sub(vf(15), vf(14)));
             store<0x7u>(r.vf[8], sub(vf(1), vf(14)));
@@ -181,7 +182,7 @@ namespace
         }
         // the three edge cross products (OPMULA / OPMSUB, upper halves of 0198..01c0 / 04c8..04f0) into vf18..vf20: their sign
         // flags (mac) say on which side of each edge vf1 is
-        void edgeSides(uint16_t mac[3])
+        VU1_FORCEINLINE void edgeSides(uint16_t mac[3])
         {
             for (int e = 0; e < 3; ++e)
             {
@@ -196,7 +197,7 @@ namespace
         void exit(int16_t vi1) { r.vi[1] = vi1; }
 
         // the fixed-point inputs (0x020..0x060 / 0x3A0..0x3E0): vf17.xyz in 1/4096, the rest in 1/128
-        void convertInputs()
+        VU1_FORCEINLINE void convertInputs()
         {
             itof0(17), itof0(14), itof0(15), itof0(16);                       // ITOF0 | LOI 1/4096
             i = vu1fast::fromBits(0x397FFFD5u);
@@ -341,12 +342,10 @@ namespace
         store<0x7u>(r.vf[17], CV::add(v.vf(17), v.vf(0)));                  // 03f0 ADD vf17 (sets its sign flags)
         const uint16_t mac03f0 = v.signs(17, 0x7u);
         store<0x1u>(r.vf[13], CV::add(v.vf(0), v.lane(12, 3)));             // 03f8 ADDw.x vf13 = radius
-        store<0x8u>(r.acc, CV::mul(v.vf(0), v.lane(2, 0)));                 // 0408 MULAx.w | IADDIU vi6, 224
-        r.vi[6] = 224;
-        store<0x8u>(r.acc, fused<0x8u, false>(v.acc(), v.vf(0), v.lane(2, 1))); // 0410 MADDAy.w | FMAND vi5 (03f0)
-        r.vi[5] = static_cast<int16_t>(r.vi[6] & mac03f0);
-        store<0x8u>(r.acc, fused<0x8u, false>(v.acc(), v.vf(0), v.lane(2, 2))); // 0418 MADDAz.w
-        store<0x8u>(r.vf[2], fused<0x8u, true>(v.acc(), v.vf(0), v.vf(17))); // 0420 MSUB.w vf2: signed distance
+        r.vi[6] = 224;                                                      // 0408 MULAx.w | IADDIU vi6, 224
+        r.vi[5] = static_cast<int16_t>(r.vi[6] & mac03f0);                  // 0410 MADDAy.w | FMAND vi5 (03f0)
+        r.acc[3] = CV::addW(CV::addW(vu1fast::operand(r.vf[2][0]), r.vf[2][1]), r.vf[2][2]); // 0418 MADDAz.w
+        r.vf[2][3] = CV::addW(r.acc[3], -vu1fast::operand(r.vf[17][3]));    // 0420 MSUB.w vf2: signed distance
         v.move(4, 3);                                                       // 0428 MOVE vf4, vf3 (before the upper)
         store<0x8u>(r.vf[3], CV::mul(v.vf(0), splat(vu1fast::operand(v.i)))); // 0428 MULi.w vf3 = 0.1
         v.clipW(13, 2);                                                     // 0440 CLIPw vf13 vs vf2.w
@@ -380,12 +379,10 @@ namespace
         r.vi[6] = static_cast<int16_t>(r.vi[2] + r.vi[3]);                  // 04e0 IADD vi6
         r.vi[6] = static_cast<int16_t>(r.vi[6] + r.vi[4]);                  // 04e8 IADD vi6
         r.vi[2] = static_cast<int16_t>(r.vi[6] & mac[0]);                   // 04f0 FMAND (04d0)
-        store<0x8u>(r.acc, CV::mul(v.vf(0), v.lane(3, 0)));                 // 04f8 MULAx.w | IAND vi5
+        v.dotW(3, 3);                                                       // 04f8 MULAx.w, 0500 MADDAy.w, 0508 MADDz.w vf3
         r.vi[5] = static_cast<int16_t>(r.vi[5] & r.vi[6]);
-        store<0x8u>(r.acc, fused<0x8u, false>(v.acc(), v.vf(0), v.lane(3, 1))); // 0500 MADDAy.w | FMAND vi3 (04e0)
-        r.vi[3] = static_cast<int16_t>(r.vi[6] & mac[1]);
-        store<0x8u>(r.vf[3], fused<0x8u, false>(v.acc(), v.vf(0), v.lane(3, 2))); // 0508 MADDz.w vf3 | IADDIU vi8, 3
-        r.vi[8] = 3;
+        r.vi[3] = static_cast<int16_t>(r.vi[6] & mac[1]);                   // 0500 FMAND vi3 (04e0)
+        r.vi[8] = 3;                                                        // 0508 IADDIU vi8, 3
         r.vi[4] = static_cast<int16_t>(r.vi[6] & mac[2]);                   // 0510 FMAND vi4 (04f0)
         v.rsqrt(0, 3, 3, 3);                                                // 0528 RSQRT Q (delay slot of 0520)
         if (r.vi[2] == r.vi[5])                                             // 0520 IBNE vi2, vi5 -> 0538
@@ -463,6 +460,10 @@ namespace
         v.finish(ctx);                                                      // 0710 E
     }
 
+    // the collision overlay's code from 0x000 (exits, subroutine and the programs: 245 pairs)
+    constexpr uint64_t kOverlayHash = 0xBD552AA3D758E079ull;
+    constexpr uint32_t kOverlayBytes = 0x7A8u;
+
     struct Registrar
     {
         Registrar()
@@ -472,12 +473,200 @@ namespace
                 std::fprintf(stderr, "[sa-vu0] collision programs interpreted (SA_VU0_NATIVE=0)\n");
                 return;
             }
-            // the collision overlay's code from 0x000 (exits, subroutine and the programs: 245 pairs)
-            constexpr uint64_t kOverlayHash = 0xBD552AA3D758E079ull;
-            ps2RegisterVu0NativeRange(0x0020u, 0x0000u, 0x7A8u, kOverlayHash, &segmentTriangle, "SA VU0 segment vs triangle (0x020)");
-            ps2RegisterVu0NativeRange(0x0068u, 0x0000u, 0x7A8u, kOverlayHash, &segmentTriangleFloat,
+            ps2RegisterVu0NativeRange(0x0020u, 0x0000u, kOverlayBytes, kOverlayHash, &segmentTriangle, "SA VU0 segment vs triangle (0x020)");
+            ps2RegisterVu0NativeRange(0x0068u, 0x0000u, kOverlayBytes, kOverlayHash, &segmentTriangleFloat,
                                       "SA VU0 segment vs triangle, float inputs (0x068)");
-            ps2RegisterVu0NativeRange(0x03A0u, 0x0000u, 0x7A8u, kOverlayHash, &sphereTriangle, "SA VU0 sphere vs triangle (0x3A0)");
+            ps2RegisterVu0NativeRange(0x03A0u, 0x0000u, kOverlayBytes, kOverlayHash, &sphereTriangle, "SA VU0 sphere vs triangle (0x3A0)");
         }
     } registrar;
+}
+
+namespace gtasa::vu0native
+{
+    bool collisionOverlayLoaded(PS2Runtime &runtime)
+    {
+        static const bool allowed = !sa_env::off("SA_VU0_NATIVE") && !sa_env::firstIs("PS2X_VU0_NATIVE", '0') && !sa_env::isSet("PS2X_VU0_VERIFY");
+        if (!allowed)
+            return false;
+        static thread_local uint64_t generation = ~0ull; // (SA_PARDRAW: two threads, each with a VU0 memory)
+        static thread_local bool loaded = false;
+        const uint64_t now = runtime.memory().getVU0CodeGeneration();
+        if (now != generation)
+        {
+            const uint8_t *code = runtime.memory().getVU0Code();
+            loaded = code && ps2Vu0CodeHash(code, kOverlayBytes) == kOverlayHash;
+            generation = now;
+        }
+        return loaded;
+    }
+
+    void sphereVsTriangle(R5900Context *ctx)
+    {
+        static const Ps2Vu0NativeFn volatile program = &sphereTriangle; // a call the compiler cannot move its maths out of
+        program(ctx, nullptr, 0u);
+    }
+
+    namespace
+    {
+    void reachesPlanes(const float sphere[4], const int16_t (*planes)[4], uint32_t count, uint8_t *reaches)
+    {
+        using CV = CollisionVu;
+        const vu1v::V cx = splat(vu1fast::operand(sphere[0])), cy = splat(vu1fast::operand(sphere[1])), cz = splat(vu1fast::operand(sphere[2]));
+        const vu1v::V scale = splat(vu1fast::fromBits(0x397FFFD5u)), scaleW = splat(0.0078125f), one = splat(1.0f);
+        alignas(16) float radius[4];
+        store<0xFu>(radius, vu1v::abs(CV::add(splat(0.0f), splat(vu1fast::operand(sphere[3])))));
+        int32_t radiusBits;
+        std::memcpy(&radiusBits, radius, 4);
+        for (uint32_t at = 0; at < count; at += 4u)
+        {
+            alignas(16) int32_t lanes[4][4] = {}; // the planes' x, y, z, w by column
+            const uint32_t n = count - at < 4u ? count - at : 4u;
+            for (uint32_t p = 0; p < n; ++p)
+                for (int c = 0; c < 4; ++c)
+                    lanes[c][p] = planes[at + p][c];
+            auto axis = [&lanes](int c, vu1v::V by) {
+                float bits[4];
+                std::memcpy(bits, lanes[c], 16);
+                return CV::mul(operand(vu1v::intToFloat(load(bits))), by); // 03a0..03e0
+            };
+            const vu1v::V nx = axis(0, scale), ny = axis(1, scale), nz = axis(2, scale), nw = axis(3, scaleW);
+            vu1v::V acc = CV::mul(one, CV::mul(cx, nx));                             // 03e8, 0408
+            acc = operand(fused<0xFu, false>(acc, one, CV::mul(cy, ny)));            // 0410
+            acc = operand(fused<0xFu, false>(acc, one, CV::mul(cz, nz)));            // 0418
+            alignas(16) uint32_t distance[4];
+            float stored[4];
+            store<0xFu>(stored, fused<0xFu, true>(acc, one, nw));                    // 0420
+            std::memcpy(distance, stored, 16);
+            for (uint32_t p = 0; p < n; ++p)                                         // 0440 CLIPw, 0460 FCAND 3
+                reaches[at + p] = radiusBits > ((distance[p] & 0x7F800000u) != 0u ? static_cast<int32_t>(distance[p] & 0x7FFFFFFFu) : (1 << 23) - 1) ? 1u : 0u;
+        }
+    }
+
+    // The same program for four triangles at a time, as far as it decides touching or not. Every step is the program's own operation on
+    // floats, rounded toward zero; what its rules for tiny, huge and denormal numbers would change cannot come up: the sphere's numbers are
+    // zero or between 2^-20 and 2^17, corners are multiples of 1/128, and a lane with a factor below 2^-40 is left to the program
+    // (products of larger factors are multiples of 2^-126, so even a difference of two is exactly zero or a normal number).
+    void touchFour(const float sphere[4], const int16_t (*const corners[3])[4], const int16_t (*planes)[4], uint32_t n, uint8_t *kind, float (*squares)[4])
+    {
+        using V = __m128;
+        const V c[3] = {splat(sphere[0]), splat(sphere[1]), splat(sphere[2])}, radius = splat(sphere[3]);
+        const V signBit = _mm_set1_ps(-0.0f), zero = _mm_setzero_ps();
+        V unsure = zero;
+        auto wide = [&unsure, signBit, zero](V v) { // .. a factor: not tiny, or exactly zero
+            unsure = _mm_or_ps(unsure, _mm_and_ps(_mm_cmplt_ps(_mm_andnot_ps(signBit, v), _mm_set1_ps(0x1p-40f)), _mm_cmpneq_ps(v, zero)));
+            return v;
+        };
+        auto pick = [](V mask, V yes, V no) { return _mm_or_ps(_mm_and_ps(mask, yes), _mm_andnot_ps(mask, no)); };
+        auto sum3 = [](V x, V y, V z) { return _mm_add_ps(_mm_add_ps(x, y), z); };
+        auto column = [n](const int16_t (*v)[4], int axis) {
+            alignas(16) int32_t lane[4];
+            for (uint32_t t = 0; t < 4u; ++t)
+                lane[t] = v[t < n ? t : 0u][axis];
+            return _mm_cvtepi32_ps(_mm_load_si128(reinterpret_cast<const __m128i *>(lane)));
+        };
+        const V unit = splat(0.0078125f), normalUnit = splat(vu1fast::fromBits(0x397FFFD5u));
+        V normal[3], v[3][3], p[3]; // v: corner, axis; p: the centre on the plane (03e8 .. 0458)
+        for (int a = 0; a < 3; ++a)
+        {
+            normal[a] = _mm_mul_ps(column(planes, a), normalUnit);
+            for (int k = 0; k < 3; ++k)
+                v[k][a] = _mm_mul_ps(column(corners[k], a), unit);
+        }
+        const V distance = wide(_mm_sub_ps(sum3(_mm_mul_ps(c[0], normal[0]), _mm_mul_ps(c[1], normal[1]), _mm_mul_ps(c[2], normal[2])), _mm_mul_ps(column(planes, 3), unit)));
+        V away[3]; // 0480, 04c0 .. 0508: vf3
+        for (int a = 0; a < 3; ++a)
+        {
+            p[a] = _mm_sub_ps(c[a], _mm_mul_ps(normal[a], distance));
+            const V d = _mm_sub_ps(c[a], p[a]);
+            away[a] = _mm_mul_ps(d, d);
+        }
+        const V awayW = sum3(away[0], away[1], away[2]);
+        V counts[3]; // which of the normal's axes the program looks at (0448, 0478 .. 04e8)
+        for (int a = 0; a < 3; ++a)
+            counts[a] = _mm_cmpgt_ps(_mm_andnot_ps(signBit, normal[a]), splat(vu1fast::fromBits(0x3DCCCCCDu)));
+        V edge[3][3], inside[3];
+        for (int k = 0; k < 3; ++k)
+        {
+            V q[3];
+            for (int a = 0; a < 3; ++a)
+            {
+                edge[k][a] = _mm_sub_ps(v[(k + 1) % 3][a], v[k][a]);
+                q[a] = wide(_mm_sub_ps(p[a], v[k][a]));
+            }
+            V differs = zero;
+            for (int a = 0; a < 3; ++a) // 04c8 .. 04f0
+            {
+                const int y = (a + 1) % 3, z = (a + 2) % 3;
+                const V cross = _mm_sub_ps(_mm_mul_ps(q[y], edge[k][z]), _mm_mul_ps(edge[k][y], q[z]));
+                differs = _mm_or_ps(differs, _mm_and_ps(counts[a], _mm_xor_ps(cross, normal[a])));
+            }
+            inside[k] = _mm_castsi128_ps(_mm_cmpgt_epi32(_mm_castps_si128(differs), _mm_set1_epi32(-1))); // the signs agree
+        }
+        const V all = _mm_and_ps(_mm_and_ps(inside[0], inside[1]), inside[2]);
+        const V two = _mm_andnot_ps(all, _mm_or_ps(_mm_or_ps(_mm_and_ps(inside[0], inside[1]), _mm_and_ps(inside[1], inside[2])), _mm_and_ps(inside[0], inside[2])));
+        const V none = _mm_andnot_ps(_mm_or_ps(_mm_or_ps(inside[0], inside[1]), inside[2]), _mm_castsi128_ps(_mm_set1_epi32(-1)));
+        // outside two edges: the corner between them (0530, 0548, 0560: the last edge it is inside of decides), 0648 .. 0698
+        V cornerSquares[3], a0[3], along[3], start[3];
+        for (int a = 0; a < 3; ++a)
+        {
+            const V corner = pick(inside[2], v[1][a], pick(inside[1], v[0][a], v[2][a]));
+            const V d = _mm_sub_ps(corner, c[a]);
+            cornerSquares[a] = _mm_mul_ps(d, d);
+            // outside one: the nearest point of that edge (05a0 .. 0638, subroutine 0228)
+            start[a] = pick(inside[0], pick(inside[1], v[2][a], v[1][a]), v[0][a]);
+            along[a] = pick(inside[0], pick(inside[1], edge[2][a], edge[1][a]), edge[0][a]);
+            a0[a] = wide(_mm_sub_ps(c[a], start[a]));
+        }
+        const V length = sum3(_mm_mul_ps(along[0], along[0]), _mm_mul_ps(along[1], along[1]), _mm_mul_ps(along[2], along[2]));
+        const V dot = sum3(_mm_mul_ps(a0[0], along[0]), _mm_mul_ps(a0[1], along[1]), _mm_mul_ps(a0[2], along[2]));
+        unsure = _mm_or_ps(unsure, _mm_and_ps(two, _mm_cmpeq_ps(length, zero)));
+        const V t = wide(_mm_div_ps(dot, length));
+        const V before = _mm_castsi128_ps(_mm_srai_epi32(_mm_castps_si128(dot), 31)), after = _mm_cmpgt_ps(t, splat(1.0f));
+        V nearSquares[3];
+        for (int a = 0; a < 3; ++a)
+        {
+            const V d = pick(after, _mm_sub_ps(_mm_add_ps(start[a], along[a]), c[a]), _mm_sub_ps(_mm_add_ps(start[a], _mm_mul_ps(along[a], t)), c[a]));
+            nearSquares[a] = pick(before, _mm_mul_ps(a0[a], a0[a]), _mm_mul_ps(d, d));
+        }
+        V squared[3];
+        for (int a = 0; a < 3; ++a)
+            squared[a] = pick(two, nearSquares[a], cornerSquares[a]);
+        const V least = sum3(squared[0], squared[1], squared[2]);
+        const V touches = _mm_or_ps(all, _mm_cmpgt_ps(_mm_mul_ps(radius, radius), least)); // 0580, 06b8 / 0740
+        const int run = _mm_movemask_ps(touches), open = _mm_movemask_ps(_mm_or_ps(none, unsure));
+        V rows[4] = {least, away[1], away[2], awayW};
+        _MM_TRANSPOSE4_PS(rows[0], rows[1], rows[2], rows[3]);
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            kind[i] = static_cast<uint8_t>((open >> i) & 1 ? kTouchOutsideAll : (run >> i) & 1 ? kTouchRun : kTouchMiss);
+            _mm_storeu_ps(squares[i], rows[i]);
+        }
+    }
+    }
+
+    bool touchable(const float sphere[4])
+    {
+        for (int i = 0; i < 4; ++i)
+            if (const float m = std::fabs(sphere[i]); !(m < 0x1p17f && (m == 0.0f || m >= 0x1p-20f)))
+                return false;
+        return sphere[3] > 0.0f;
+    }
+
+    void sphereTouches(const float sphere[4], const int16_t (*const corners[3])[4], const int16_t (*planes)[4], uint32_t n, uint8_t *kind, float (*squares)[4])
+    {
+        static void (*const volatile four)(const float[4], const int16_t (*const[3])[4], const int16_t (*)[4], uint32_t, uint8_t *, float (*)[4]) = &touchFour;
+        four(sphere, corners, planes, n, kind, squares);
+    }
+
+    __m128 missedVf3(const float squares[4])
+    {
+        static float (*const volatile root)(float) = [](float v) { return vu1fast::result(std::sqrt(v)); }; // 0740 / 06b8 SQRT, 0768 / 06e0
+        return _mm_setr_ps(root(squares[0]), squares[1], squares[2], squares[3]);
+    }
+
+    void sphereReachesPlanes(const float sphere[4], const int16_t (*planes)[4], uint32_t count, uint8_t *reaches)
+    {
+        static void (*const volatile test)(const float[4], const int16_t (*)[4], uint32_t, uint8_t *) = &reachesPlanes;
+        test(sphere, planes, count, reaches);
+    }
 }

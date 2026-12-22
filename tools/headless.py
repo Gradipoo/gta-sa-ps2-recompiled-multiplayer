@@ -22,6 +22,38 @@ def compiler():
     return next((n for n in (os.environ.get("CXX"), "c++", "clang++", "g++") if n and shutil.which(n)), None)
 
 
+def zlib_args(tag):
+    """-> (compiler flags, link items) for a check that includes <zlib.h>. Where zlib is a system library: ([], ["-lz"]). Windows has none: zlib is
+    compiled from deps/zlib (the same source the game's build takes; once, into build/zlib_check) and its objects are linked. Neither there: exits
+    77 ("could not run", tools/run_gates.py reports a SKIP with the reason), never a pass."""
+    if os.name != "nt":
+        return [], ["-lz"]
+    cxx = compiler()
+    src = os.path.join(ROOT, "deps", "zlib")
+    sources = sorted(glob.glob(os.path.join(src, "*.c")))
+    config = os.path.join(src, "zconf.h.included")  # FetchContent's copy of zconf.h: the build keeps its own, with the same contents
+    if not cxx or not sources or not os.path.exists(config):
+        print("%s: no zlib: Windows has none, and deps/zlib is not in this tree (python tools/deps.py fetches it)" % tag)
+        sys.exit(77)
+    out = os.path.join(ROOT, "build", "zlib_check")
+    os.makedirs(os.path.join(out, "include"), exist_ok=True)
+    header = os.path.join(out, "include", "zconf.h")
+    if not os.path.exists(header):
+        shutil.copyfile(config, header)
+    objects = []
+    for c in sources:
+        obj = os.path.join(out, os.path.basename(c)[:-2] + ".o")
+        if not os.path.exists(obj) or os.path.getmtime(obj) < os.path.getmtime(c):
+            if subprocess.run([cxx, "-x", "c", "-O2", "-w", "-I", src, "-I", os.path.join(out, "include"), "-c", c, "-o", obj]).returncode:
+                sys.exit("%s: zlib does not build" % tag)
+        objects.append(obj)
+    return ["-I", src, "-I", os.path.join(out, "include")], objects
+
+
+# the sources of the mod installer (core::modinstall::install), for every check that links it
+MOD_INSTALLER = ("src/core/mods/mod_install.cpp", "src/core/mods/mod_clickteam.cpp", "src/util/unarc.cpp", "src/platform/memory.cpp")
+
+
 def build_test(tag, sources, exe_name=None, out_dir=None, deps=(), flags=FLAGS, includes=(), libs=(), label=None,
                fail_hint="", incremental=True, windows_exe=True):
     """Compiles `sources` (paths from the repository root; src/ and `includes` on the include path, then `libs`) into

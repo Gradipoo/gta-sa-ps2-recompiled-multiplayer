@@ -22,7 +22,6 @@ namespace sa_android
         std::atomic<bool> g_lookWanted{false};
         std::atomic<bool> g_realGamepad{false};
         std::atomic<bool> g_panelOpen{false};
-        std::atomic<bool> g_hostPaused{false};
         std::atomic<uint32_t> g_realButtons{0};
         std::atomic<float> g_realAxes[platform::AXIS_COUNT]{};
         std::mutex g_keyMutex;
@@ -45,13 +44,6 @@ namespace sa_android
             std::fprintf(stderr, "[panel] %s\n", open ? "open" : "closed");
     }
     bool panelOpen() { return g_panelOpen.load(std::memory_order_relaxed); }
-
-    void setHostPaused(bool paused)
-    {
-        if (g_hostPaused.exchange(paused, std::memory_order_relaxed) != paused)
-            std::fprintf(stderr, "[panel] game %s\n", paused ? "paused" : "resumed");
-    }
-    bool hostPaused() { return g_hostPaused.load(std::memory_order_relaxed); }
 
     void noteRealPad(uint32_t buttons, const float axes[platform::AXIS_COUNT])
     {
@@ -133,9 +125,9 @@ extern "C"
 {
     // on: the overlay is shown (off: the pad reads as not there, nothing held); buttons: 1 << platform::GamepadButton;
     // sticks -1..1 (down / right +), triggers 0..1
-    JNIEXPORT void JNICALL Java_io_github_batinium_sarecomp_TouchControls_nativeSetPad(JNIEnv *, jclass, jboolean on, jint buttons,
-                                                                                       jfloat lx, jfloat ly, jfloat rx, jfloat ry,
-                                                                                       jfloat lt, jfloat rt)
+    JNIEXPORT void JNICALL Java_io_github_batinium_recomp_NativeBridge_setPad(JNIEnv *, jclass, jboolean on, jint buttons,
+                                                                              jfloat lx, jfloat ly, jfloat rx, jfloat ry,
+                                                                              jfloat lt, jfloat rt)
     {
         input::VirtualPad pad;
         pad.on = on != JNI_FALSE;
@@ -149,51 +141,51 @@ extern "C"
     }
 
     // a camera drag, in mouse counts (the view scales the finger's movement)
-    JNIEXPORT void JNICALL Java_io_github_batinium_sarecomp_TouchControls_nativeLook(JNIEnv *, jclass, jfloat dx, jfloat dy)
+    JNIEXPORT void JNICALL Java_io_github_batinium_recomp_NativeBridge_look(JNIEnv *, jclass, jfloat dx, jfloat dy)
     {
         input::addLook(dx, dy);
     }
 
-    JNIEXPORT jboolean JNICALL Java_io_github_batinium_sarecomp_TouchControls_nativeLookWanted(JNIEnv *, jclass)
+    JNIEXPORT jboolean JNICALL Java_io_github_batinium_recomp_NativeBridge_lookWanted(JNIEnv *, jclass)
     {
         return g_lookWanted.load(std::memory_order_relaxed) ? JNI_TRUE : JNI_FALSE;
     }
 
-    JNIEXPORT jboolean JNICALL Java_io_github_batinium_sarecomp_TouchControls_nativeRealGamepad(JNIEnv *, jclass)
+    JNIEXPORT jboolean JNICALL Java_io_github_batinium_recomp_NativeBridge_realGamepad(JNIEnv *, jclass)
     {
         return g_realGamepad.load(std::memory_order_relaxed) ? JNI_TRUE : JNI_FALSE;
     }
 
     // the settings button: opens the game's settings menu, or closes it when open
-    JNIEXPORT void JNICALL Java_io_github_batinium_sarecomp_TouchControls_nativeToggleMenu(JNIEnv *, jclass)
+    JNIEXPORT void JNICALL Java_io_github_batinium_recomp_NativeBridge_toggleMenu(JNIEnv *, jclass)
     {
         input::request(input::Request::SettingsMenu);
     }
 
     // the trainer button: opens the trainer, or closes it when open
-    JNIEXPORT void JNICALL Java_io_github_batinium_sarecomp_TouchControls_nativeToggleTrainer(JNIEnv *, jclass)
+    JNIEXPORT void JNICALL Java_io_github_batinium_recomp_NativeBridge_toggleTrainer(JNIEnv *, jclass)
     {
         input::request(input::Request::Trainer);
     }
 
     // the game's state for the controls' layout (GameStateBits): in a vehicle, aiming, a menu open...
-    JNIEXPORT jint JNICALL Java_io_github_batinium_sarecomp_TouchControls_nativeGameState(JNIEnv *, jclass)
+    JNIEXPORT jint JNICALL Java_io_github_batinium_recomp_NativeBridge_gameState(JNIEnv *, jclass)
     {
         return g_gameState.load(std::memory_order_relaxed);
     }
 
     // Which on-screen controls this run uses: the native ones (src/platform/touch; Java's view steps aside) or, with the
     // "java_touch" preference, the retired Java overlay (the native ones step aside). Called once when the view is made.
-    JNIEXPORT void JNICALL Java_io_github_batinium_sarecomp_TouchControls_nativeUseNativeControls(JNIEnv *, jclass, jboolean on)
+    JNIEXPORT void JNICALL Java_io_github_batinium_recomp_NativeBridge_useNativeControls(JNIEnv *, jclass, jboolean on)
     {
         touch::setEnabled(on != JNI_FALSE);
     }
 
     // The launcher's Controls settings (SharedPreferences "touch_controls") and the Java editor's group moves (6 groups,
     // x / y in layout units), at game start: the native controls take them when they changed since the last time.
-    JNIEXPORT void JNICALL Java_io_github_batinium_sarecomp_TouchControls_nativeSyncPrefs(JNIEnv *env, jclass, jint mode, jint size,
-                                                                                         jint opacity, jboolean haptics,
-                                                                                         jfloatArray offsets)
+    JNIEXPORT void JNICALL Java_io_github_batinium_recomp_NativeBridge_syncPrefs(JNIEnv *env, jclass, jint mode, jint size,
+                                                                                jint opacity, jboolean haptics,
+                                                                                jfloatArray offsets)
     {
         float buf[32] = {};
         int n = 0;
@@ -206,20 +198,20 @@ extern "C"
     }
 
     // the hinge's angle (degrees; -1: no hinge sensor) and the display's rotation (Surface.ROTATION_*: 0..3)
-    JNIEXPORT void JNICALL Java_io_github_batinium_sarecomp_SAActivity_nativeFold(JNIEnv *, jclass, jfloat angle, jint rotation)
+    JNIEXPORT void JNICALL Java_io_github_batinium_recomp_NativeBridge_fold(JNIEnv *, jclass, jfloat angle, jint rotation)
     {
         g_foldAngle.store(angle, std::memory_order_relaxed);
         g_foldRotation.store(rotation, std::memory_order_relaxed);
     }
 
     // the display's rounded corners' radius in pixels (0: none or unknown)
-    JNIEXPORT void JNICALL Java_io_github_batinium_sarecomp_SAActivity_nativeCornerRadius(JNIEnv *, jclass, jfloat px)
+    JNIEXPORT void JNICALL Java_io_github_batinium_recomp_NativeBridge_cornerRadius(JNIEnv *, jclass, jfloat px)
     {
         g_cornerPx.store(px > 0.0f && px < 400.0f ? px : 0.0f, std::memory_order_relaxed);
     }
 
     // [sa] TOUCHGAP: the display cutout's safe insets in pixels (left, top, right, bottom) as the screen is turned now
-    JNIEXPORT void JNICALL Java_io_github_batinium_sarecomp_SAActivity_nativeCutout(JNIEnv *, jclass, jint l, jint t, jint r, jint b)
+    JNIEXPORT void JNICALL Java_io_github_batinium_recomp_NativeBridge_cutout(JNIEnv *, jclass, jint l, jint t, jint r, jint b)
     {
         const jint v[4] = {l, t, r, b};
         bool changed = false;
@@ -233,7 +225,7 @@ extern "C"
     }
 
     // the game's vibration now: low << 16 | high (0..65535 each)
-    JNIEXPORT jint JNICALL Java_io_github_batinium_sarecomp_SAActivity_nativeRumbleLevel(JNIEnv *, jclass)
+    JNIEXPORT jint JNICALL Java_io_github_batinium_recomp_NativeBridge_rumbleLevel(JNIEnv *, jclass)
     {
         return static_cast<jint>(g_rumble.load(std::memory_order_relaxed));
     }

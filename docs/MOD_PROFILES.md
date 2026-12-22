@@ -68,10 +68,10 @@ python3 tools/mods.py export ~/mods-backup.zip
   `modmanager.ini`). When the profile has an `order` and the mods are not already in that order, the `[priority]`
   values are rewritten: the folders the order leaves out keep their order and load first, then the profile's folders in
   its order, spread over 1..100 (distinct up to 100 mods; above that some share a value and the game goes by name). The
-  `[allow]` permissions (e.g. `cleo_globals`) are kept as they are. A folder the profile names that is not in the mods
+  `[allow]` lines (a revoked script access) are kept as they are. A folder the profile names that is not in the mods
   folder is listed as missing; nothing is created.
 - **restore** puts back the switches and priorities of the snapshot for the folders that still exist (the current
-  `[allow]` permissions stay). It takes a snapshot of the current state first, so a restore can be undone too.
+  `[allow]` lines stay). It takes a snapshot of the current state first, so a restore can be undone too.
 - **import** merges: per mod the imported fields win (the other fields stay), categories are joined, a profile of the
   same name is replaced. The active profile and the switches do not change. Folders the export names that are not here
   are listed as missing and kept in the file (in case you install them later); none is created.
@@ -195,7 +195,7 @@ kept).
 - **A mod's details**: your category, tags and note, and **Edit name, category and note**: a sheet with the display name
   (empty: the mod's own), the category (one of the list, or a new one), tags (a comma between them) and the note. The
   folder is never renamed.
-- The load order stays the **Earlier** / **Later** buttons of the details (`tools/mods.py earlier / later`).
+- The load order: **Which one wins?** in a mod's details, or drag a row (docs/LAUNCHER.md; `tools/mods.py order NAME...`).
 - The phone layout is unchanged apart from the display names, the chips and the notes.
 
 The check: `python3 tools/mod_meta_check.py` runs the C++ model (tests/mod_meta/) and `tools/mods.py` on the same scratch

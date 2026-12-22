@@ -13,6 +13,9 @@
 // A resident program's registers live in g_u between its set-up batch (MSCAL at 0x0000) and its continuations (MSCNT); a
 // continuation without that set-up goes to the VU1.
 //
+// Each program has two versions: the one tools/vu1_recomp.py writes and a faster one with the same results (tools/vu1_fast.py,
+// runtime/ps2_vu1_fast.h). SA_UNTIMED_FAST=0 / `untimed fast 0`: the first only; =verify / `untimed fast 2`: both, compared.
+//
 // SA_UNTIMED=0: all off (the VU1 runs these as before). SA_UNTIMED_ONLY=name,name: only these. SA_UNTIMED_SKIP=name,...:
 // all but these. SA_UNTIMED_VERIFY=1: both run, the VU1's result is used and the untimed GS packets / data memory are
 // compared with it (differences on stderr; SA_UNTIMED_DUMP=<dir> keeps the first ones). SA_UNTIMED_STAT=1: every 5 s the
@@ -23,7 +26,7 @@
 #include "runtime/gs/gs_draw_source.h"
 #include "runtime/gs/gs_frontend.h"
 #include "runtime/ps2_vu1_tap.h"
-#include "runtime/ps2_vu1_untimed.h"
+#include "runtime/ps2_vu1_fast.h" // vu1RunUntimed
 
 #include <algorithm>
 #include <atomic>
@@ -38,8 +41,6 @@
 #include <vector>
 
 extern void *g_saVu1StatePtr; // ps2_runtime.cpp: the VU1's registers
-
-uint32_t g_vu1UntimedFlagLat = 4u, g_vu1UntimedQAdj = 0u;
 
 namespace sa::hleuntimed
 {
@@ -302,7 +303,20 @@ namespace sa::hleuntimed
                 if (e.resident)
                     return &e;
             }
-            return nullptr;
+            // Behind a building program the code memory keeps pieces of whatever was loaded before, so the same program comes in ever new
+            // images (the Las Venturas Strip): one whose words that can run are all there is that program. SA_UNTIMED_USED=0: whole images only
+            static const bool byUsed = sa_env::defaultOn("SA_UNTIMED_USED");
+            static uint64_t s_gen = ~0ull;
+            static Entry *s_found = nullptr;
+            if (c.codeGeneration != s_gen)
+            {
+                s_gen = c.codeGeneration;
+                s_found = nullptr;
+                for (Entry &e : g_entries)
+                    if (byUsed && !s_found && e.prog && vu1UsedWordsMatch(*e.prog, c.vuCode))
+                        s_found = &e;
+            }
+            return s_found && s_found->enabled && !s_found->broken ? s_found : nullptr;
         }
 
         // the program runs long after the previous one ended: whatever was still in flight has landed
@@ -342,6 +356,8 @@ namespace sa::hleuntimed
                              static_cast<uint32_t>(kv.first.first >> 32), static_cast<uint32_t>(kv.first.first), kv.first.second,
                              (unsigned long long)kv.second.first, (unsigned long long)kv.second.second);
             g_vu1Left.clear();
+            std::fprintf(stderr, "[sa-untimed] fast versions %s: %llu runs, %llu ended by the first version\n", g_vu1FastMode ? "on" : "off",
+                         (unsigned long long)g_vu1FastRuns.load(), (unsigned long long)g_vu1FastLeft.load());
         }
     }
 
@@ -462,7 +478,7 @@ namespace sa::hleuntimed
         g_callerRounding = std::fegetround();
         const uint64_t kicks0 = g_kickCount;
         std::fesetround(FE_TOWARDZERO); // the VU's rounding, as VU1Interpreter::runLoop sets it
-        const Vu1UntimedResult r = e->prog->fn(g_u, startPc, kMaxPairs);
+        const Vu1UntimedResult r = vu1RunUntimed(*e->prog, g_u, startPc, kMaxPairs);
         std::fesetround(g_callerRounding);
         if (g_traceName && std::strcmp(g_traceName, e->name) == 0)
             traceEnd();

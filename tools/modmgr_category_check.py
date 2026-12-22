@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The mod categories, checked headless (tests/modmgr_category/modmgr_category_check.cpp, src/game/sa_modmgr_meta.h): fake mod
+"""The mod categories, checked headless (tests/modmgr_category/modmgr_category_check.cpp, src/core/mods/mod_meta.h): fake mod
 folders are classified (vehicles, weapons, skins, maps, audio, scripts, interface, other), a mod with several kinds of files
 has the biggest share as its primary category, `category=` in mod.ini overrides it, and the file order never matters.
 Builds with this computer's C++ compiler; no game, no disc, a scratch folder only.

@@ -19,9 +19,16 @@ namespace gtasa::trainer
     // Main thread, once per host frame inside the Dear ImGui frame: F5 toggles, draws the window when open.
     void draw();
     // [sa] A toast at the right edge (the same popups the trainer's actions show); the F2 settings menu uses it for its changes.
-    void notify(const std::string &text);
+    void notify(const std::string &text, float seconds = 0.0f);
     // [sa] The trainer menu: opens it at a tab ("mods", "cleo", "player" ...) from the next frame. Any thread.
     bool openTab(const std::string &tab);
+    // [sa] The same, and into one of the Mods tab's pages (menu::ModsPage).
+    bool openModsPage(int page);
+    // [sa] Multiplayer: the host has switched the trainer off for everybody. Its actions, its permanent switches (god mode, never wanted, the
+    // frozen clock: they come back afterwards), no-clip, the free camera and the game's own cheat codes do nothing then. Mods are not touched.
+    void setForbidden(bool on); // game thread
+    bool forbidden();           // any thread
+    void setShield(bool on);    // a fight of players (sa_net_fight.h): the two kills that ignore the proofs are skipped, as with god mode
     void registerSettings(); // [sa] audio.trainer_beep (F2 Sound page); call with the other add()s
     // The panel is on screen: the touch controls show the menu buttons and leave the screen to it.
     bool panelOpen();
@@ -57,17 +64,30 @@ namespace gtasa::trainer
     };
     using GuestStepFn = std::function<GuestStep(uint32_t scratch, uint32_t v0, int stage)>;
     bool guestAvailable();                 // the trainer hook is installed (SA_TRAINER=0 turns it off)
+    uint32_t heldOnMission();              // the address of the script variable ONMISSION while it must stay 1 (a trainer mission is taken back), else 0
     uint8_t *guestRam();                   // guest RAM base, PS2_RAM_SIZE bytes (null when not installed)
-    bool postGuest(GuestStepFn step);      // false: not installed or the queue is full
+    // false: not installed or the queue is full. changesGame: the trainer's own world actions pass true (they lock the achievements
+    // session, docs/ACHIEVEMENTS.md); Lua, CLEO, the mod pages and the other host modules post with the default (not wired yet).
+    bool postGuest(GuestStepFn step, bool changesGame = false);
 
     // [sa] M3 (mod scripts, sa_lua.h): `fn` runs on the game thread once per game frame, before the job queue is drained (jobs it
     // posts run in the same frame). showToast: a toast at the right edge regardless of the trainer's toast setting.
     void addFrameCallback(std::function<void()> fn);
     void showToast(const std::string &text);
     void showToast(const std::string &text, float seconds); // [sa] shown for `seconds` (longer prompts)
+    int modelOfWeapon(int type); // the model a weapon type (eWeaponType) is held with, 0 for none: to request it before it is given
+    bool skinKeepsStats(); // whoever wears a skin has CJ's line of pedstats.dat, not the skin's: this player and the others' copies (sa_net.cpp)
     bool playerReady(); // the player ped exists (in game, not loading)
     // [sa] the CWeaponInfo model of a weapon type, to load before CPed::GiveWeapon (0: none to load: fists, the parachute ...)
     int weaponModel(int type);
+    bool missionReplay(); // a story mission is replayed (Experimental > Missions): the script's state is put back after it
+    // [sa] Achievement pop-ups (core/achievements/card.h): a frontend sound of the game's own menu bank through the trainer beep's path
+    // (a game-thread job; not without a player ped); true when it was sent. And: the game's picture is hidden by a full-screen menu,
+    // a loading screen / the title or a fade to black (the pop-ups wait). False without the hook (SA_TRAINER=0).
+    bool playFrontendSound(int event);
+    bool pictureCovered();
+    // The toasts' stack as drawn last frame (screen pixels), false when none is shown.
+    bool toastRect(float &l, float &t, float &r, float &b);
 
     // [sa] An upright entity matrix facing the unit forward vector (fx, fy, 0): writes the right, forward, up rows (0x10 apart)
     // of the CMatrix at `m` through the caller's float writer `wrf(addr, value)`, row by row. The position (+0x30) is untouched.

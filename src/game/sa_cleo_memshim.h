@@ -13,7 +13,10 @@
 // Native code (0AA5 ...) is never called. Docs: docs/CLEO.md "PC memory compatibility".
 #pragma once
 
+#include "game/sa_addr.h"
+
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -24,6 +27,14 @@ namespace gtasa::cleo::memshim
     {
         uint8_t *ram = nullptr;
         uint32_t size = 0;
+        template <class T> T get(uint32_t a) const // 0 outside the game's memory
+        {
+            T v{};
+            a &= 0x1FFFFFFFu;
+            if (ram && a >= ::gtasa::addr::kGuestRamLow && a <= size - sizeof v)
+                std::memcpy(&v, ram + a, sizeof v);
+            return v;
+        }
     };
 
     enum class Res
@@ -53,6 +64,15 @@ namespace gtasa::cleo::memshim
     bool randomInSphere(const Guest &g, ScriptState &st, char kind, float x, float y, float z, float r, bool next, bool passDead,
                         uint32_t &handle);
 
+    // the live entity at or after pool place `slot`: its handle and pointer, slot = the place after it; false at the end
+    bool nextEntity(const Guest &g, char kind, uint32_t &slot, uint32_t &handle, uint32_t &ptr);
+
     // the field table as text (`cleo memshim table`)
     std::string tableText();
+
+    // [sa] Numbers inside the PC game's code that scripts write (the sandstorm particle's colour, which SA Snow Conversion's
+    // Snow Tweaks turns white): the console has them as immediates in its generated code, so a write is kept here and a hook
+    // of the function that uses them (sa_cleo.cpp installScm) applies it. False: no script wrote one, the game's colour stays.
+    bool sandstormColour(float rgb[3]);
+    void resetCodeNumbers(); // tests
 }

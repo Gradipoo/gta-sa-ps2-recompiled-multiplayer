@@ -27,7 +27,7 @@ namespace sa_util
     // One scanline unfiltered: `src` = the row's `stride` filtered bytes (after the filter byte `filter`), `dst` = the
     // unfiltered row written here, `up` = the unfiltered row above (nullptr for the top row: zeros), `bpp` = bytes per pixel.
     // Filters 1 Sub, 2 Up, 3 Average, 4 Paeth; any other value copies the bytes.
-    // The one copy: src/game/sa_teximage.cpp decodePng and the Mod Bay thumbnails call it.
+    // The one copy: src/core/rw/teximage.cpp decodePng and the Mod Bay thumbnails call it.
     inline void pngUnfilterRow(int filter, const uint8_t *src, uint8_t *dst, const uint8_t *up, size_t stride, size_t bpp)
     {
         for (size_t x = 0; x < stride; ++x)

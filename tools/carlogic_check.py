@@ -19,8 +19,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import headless  # noqa: E402
 
 ROOT = headless.ROOT
-SOURCES = ["tools/tests/carlogic_test.cpp", "src/game/sa_carlogic.cpp", "src/game/sa_rwpc.cpp", "src/disc/iso_image.cpp"]
-HEADERS = ["src/game/sa_carlogic.h", "src/game/sa_rwpc.h", "src/disc/iso_image.h"]
+SOURCES = ["tools/tests/carlogic_test.cpp", "src/game/sa_carlogic.cpp", "src/core/rw/rwpc.cpp", "src/disc/iso_image.cpp",
+           "src/disc/chd_reader.cpp"]
+HEADERS = ["src/game/sa_carlogic.h", "src/core/rw/rwpc.h", "src/disc/iso_image.h", "src/disc/chd_reader.h"]
 
 
 def main():

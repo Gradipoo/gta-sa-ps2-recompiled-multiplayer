@@ -8,7 +8,7 @@
 #pragma once
 
 #include "game/sa_mods.h"
-#include "game/sa_modmgr_meta.h"
+#include "core/mods/mod_meta.h"
 #include "game/sa_modmgr_verdict.h"
 
 #include <cstdint>
@@ -18,13 +18,15 @@
 
 namespace gtasa::modmgr
 {
+    namespace meta = ::core::modmeta; // mod.ini and the categories: shared with the launcher (core/mods/mod_meta.h)
+
     enum class Category { Vehicle, Weapon, Script, Data, Texture, Animation, Other };
     constexpr int kCategoryCount = 7;
     const char *categoryName(Category c);
     // Texture and animation mods are listed as categories but the loader cannot use them yet.
     bool categoryPlanned(Category c);
 
-    enum class Badge { Loaded, LoadedWithSkips, NeedsDrawer, Planned, Unsupported, Overridden, Nothing, Off, Permission, Check };
+    enum class Badge { Loaded, LoadedWithSkips, NeedsDrawer, Planned, Unsupported, Overridden, Nothing, Off, Permission, Neutral };
     struct Replace
     {
         std::string text;    // "Cadrona (vehicle 527): model, textures"
@@ -34,7 +36,7 @@ namespace gtasa::modmgr
     {
         std::string folder, name, author, version, description, pack, preview;
         Category category = Category::Other; // the loader's view: picks the placeholder icon
-        meta::CategoryInfo cats; // [sa] the shared categories (sa_modmgr_meta.h: file names + mod.ini category=), as the launcher shows them
+        meta::CategoryInfo cats; // [sa] the shared categories (core/mods/mod_meta.h: file names + mod.ini category=), as the launcher shows them
         bool planned = false;
         Badge badge = Badge::Nothing;
         std::string badgeText, subtitle;
@@ -73,6 +75,7 @@ namespace gtasa::modmgr
         std::vector<uint8_t> rgba;
     };
     bool decodePng(const std::string &path, Thumbnail &out, std::string &why); // downscaled to at most 256 px
+    bool decodePngBytes(const std::vector<uint8_t> &png, Thumbnail &out, std::string &why); // the same from bytes (the achievement badges)
     // Asked for cards without a preview picture, on the main thread, once per card (until invalidateThumbnail). May return false.
     using ThumbnailProvider = std::function<bool(const Card &card, const mods::ModDisc::ModReport &mod, Thumbnail &out)>;
     void registerThumbnailProvider(ThumbnailProvider provider);

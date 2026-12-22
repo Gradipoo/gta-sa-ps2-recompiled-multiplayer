@@ -560,7 +560,7 @@ namespace sa_android
 extern "C"
 {
     // SAActivity: the display's refresh rate, at the start and whenever the display changes (a mode switch, a fold)
-    JNIEXPORT void JNICALL Java_io_github_batinium_sarecomp_SAActivity_nativeDisplayRefresh(JNIEnv *, jclass, jfloat hz)
+    JNIEXPORT void JNICALL Java_io_github_batinium_recomp_NativeBridge_displayRefresh(JNIEnv *, jclass, jfloat hz)
     {
         sa_android::noteDisplayRefresh(hz);
     }

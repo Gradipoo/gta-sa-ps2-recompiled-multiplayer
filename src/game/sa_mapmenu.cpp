@@ -1,8 +1,10 @@
 // [sa] The pause menu's map screen with the mouse, keyboard, gamepad and touch. See sa_mapmenu.h.
+#include "game/sa_ramview.h"
 #include "game/sa_mapmenu.h"
 #include "game/sa_addr.h" // the map screen's guest addresses
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
+#include "core/input/picture_mouse.h"
 #include "game/sa_controls.h"
 #include "platform/platform.h"
 #include "render/presenter.h"
@@ -29,6 +31,9 @@ namespace gtasa::mapmenu
         constexpr uint32_t kTraceSize = 0x28u, kTraceCount = 175u;
         using ::gtasa::addr::kMenuActive;
         constexpr uint16_t PAD_R1 = 0x0800u, PAD_R2 = 0x0200u, PAD_L2 = 0x0100u, PAD_CIRCLE = 0x2000u, PAD_CROSS = 0x4000u;
+        constexpr uint16_t PAD_START = 0x0008u, PAD_TRIANGLE = 0x1000u;
+        using ::gtasa::addr::kMenuPage;
+        constexpr uint8_t kMapPage = 5u;
         constexpr uint32_t kRamSize = PS2_RAM_SIZE; // [sa] was a fixed 32 MB
         // a world unit on the screen: x_picture = origin + world * zoom / 3000 (fitted on hidden runs, within 3 px)
         constexpr float kWorldPerZoom = 3000.0f;
@@ -56,16 +61,19 @@ namespace gtasa::mapmenu
         }
         void wrf(uint8_t *ram, uint32_t a, float v) { std::memcpy(ram + a, &v, 4); }
 
-        struct Pointer // the mouse in the game's 640 x 448 picture
-        {
-            bool valid = false;
-            float x = 0, y = 0;
-            int buttons = 0; // 1 left, 2 right, 4 middle
-        };
+        using core::picturemouse::Pointer; // the mouse in the game's 640 x 448 picture
         // hidden runs: `mapmouse X Y B` (-1: the real mouse)
         std::atomic<int> g_injOn{0}, g_injX{0}, g_injY{0}, g_injButtons{0};
 
-        uint8_t *g_ram = nullptr; // the guest RAM, as the last apply() saw it (the test command `mapcursor`)
+        // the map key: open the menu, then its zoomed map (Cross on the Map page); close it with Start
+        struct Hotkey
+        {
+            enum Step { Idle, Opening, Closing } step = Idle;
+            int polls = 0;
+            bool held = false, opened = false; // the menu on screen is one this key opened
+        } g_key;
+
+        gtasa::RamPtr g_ram; // game/sa_ramview.h // the guest RAM, as the last apply() saw it (the test command `mapcursor`)
 
         struct State
         {
@@ -91,22 +99,8 @@ namespace gtasa::mapmenu
                 p.buttons = g_injButtons.load(std::memory_order_relaxed);
                 return p;
             }
-            float mx = 0, my = 0;
-            int w = 0, h = 0;
-            platform::windowSize(w, h);
-            if (!platform::mousePosition(mx, my) || w <= 0 || h <= 0)
-                return p;
             // the 4:3 picture of a menu inside the game's frame, as the presenter places it
-            float x0 = 0, y0 = 0, fw = 0, fh = 0;
-            present::fitRect(present::displayAspect(false), present::displayAspect(true), static_cast<float>(w), static_cast<float>(h), x0, y0, fw, fh);
-            if (fw <= 1.0f || fh <= 1.0f)
-                return p;
-            p.x = (mx - x0) * 640.0f / fw;
-            p.y = (my - y0) * 448.0f / fh;
-            p.valid = p.x >= 0.0f && p.x < 640.0f && p.y >= 0.0f && p.y < 448.0f;
-            p.buttons = (platform::mouseDown(platform::MOUSE_LEFT) ? 1 : 0) | (platform::mouseDown(platform::MOUSE_RIGHT) ? 2 : 0) |
-                        (platform::mouseDown(platform::MOUSE_MIDDLE) ? 4 : 0);
-            return p;
+            return core::picturemouse::mouseInPicture(present::displayAspect(false), present::displayAspect(true));
         }
 
         bool markerSet(const uint8_t *ram) { return rdu(ram, kTargetBlip) != 0u; }
@@ -127,6 +121,55 @@ namespace gtasa::mapmenu
             }
         }
         return false;
+    }
+
+    void hotkey(const uint8_t *ram, uint16_t &btns, bool held, bool canOpen)
+    {
+        Hotkey &k = g_key;
+        const bool edge = held && !k.held;
+        k.held = held;
+        if (g_off || !ram)
+            return;
+        const bool menu = ram[kMenuActive] != 0, map = menu && rdu(ram, kMapActive) != 0u;
+        if (k.step == Hotkey::Idle)
+        {
+            if (!menu)
+                k.opened = false;
+            if (edge && (menu ? map || k.opened : canOpen))
+            {
+                k.step = menu ? Hotkey::Closing : Hotkey::Opening;
+                k.polls = 0;
+            }
+        }
+        if (k.step == Hotkey::Idle)
+            return;
+        auto press = [&](uint16_t mask) { btns = static_cast<uint16_t>(btns & ~mask); };
+        const int t = k.polls++;
+        if (k.step == Hotkey::Opening)
+        {
+            if (!menu)
+            {
+                if (t < 3)
+                    press(PAD_START);
+                else if (t > 90) // the game would not pause
+                    k.step = Hotkey::Idle;
+                return;
+            }
+            k.opened = true;
+            if ((map && t >= 10) || ram[kMenuPage] != kMapPage || t > 150) // up (the flag is stale at first), or the player went elsewhere
+                k.step = Hotkey::Idle;
+            else if (t >= 10 && (t - 10) % 12 < 3) // Cross until the zoomed map is up (not at once: the menu is still coming in)
+                press(PAD_CROSS);
+        }
+        else
+        {
+            if (!menu || t > 90)
+                k.step = Hotkey::Idle;
+            else if (t < 3 || (t >= 45 && t < 48))
+                press(PAD_START);
+            else if (t >= 30 && t < 33) // Start did not close it: back out of the zoomed map first
+                press(PAD_TRIANGLE);
+        }
     }
 
     bool apply(uint8_t *ram, uint16_t &btns, float &lx, float &ly, bool (*keyDown)(int))

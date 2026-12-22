@@ -1,9 +1,15 @@
 // SDL3 implementation of platform.h.
 #include "platform/platform.h"
+#include "platform/key_name.h"
+#include "platform/second_screen.h" // [sa] a two-screen handheld's other display
 #include "util/clock.h" // sa_clock: the one steady clock
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
+#if !defined(_WIN32) && !defined(__APPLE__)
+#include "util/exe_path.h"
+#endif
 #include "platform/ui_font.h"
 #include "platform/pad_assign.h" // [sa] PADASSIGN: which controller plays which player
+#include "platform/gyro_aim.h" // [sa] GYRO: the pad's / the phone's gyroscope as a camera turn
 #include "platform/wheel_decode.h" // [sa] wheel events -> notches (Shift + wheel on macOS, touchpad swipes)
 
 #include <SDL3/SDL.h>
@@ -97,6 +103,7 @@ namespace platform
         int g_headlessW = 640, g_headlessH = 448; // [stories] its size (windowSize)
         uint64_t g_nextFrameNs = 0;
         std::atomic<uint64_t> g_framePeriodNs{1000000000ull / 60u}; // setFrameRate
+        std::atomic<bool> g_frameGrid{false};                       // setFrameRate: keepGrid
 
         std::array<std::atomic<bool>, KEY_COUNT> g_keys{};
         std::array<bool, KEY_COUNT> g_keysPrev{}; // main thread
@@ -198,6 +205,13 @@ namespace platform
         bool g_captured = false;
         std::mutex g_motionMutex;
         float g_motionX = 0.0f, g_motionY = 0.0f;
+        // [sa] GYRO: samples of the pad's gyroscope (player 1) or, with none, the phone's own, summed as angles (gyro_aim.h)
+        std::mutex g_gyroMutex;
+        gyro::Integrator g_gyroSum;                  // under g_gyroMutex
+        std::atomic<bool> g_gyroWanted{false};       // setGyroWanted: the sensors run only while a setting asks for them
+        SDL_Sensor *g_phoneGyro = nullptr;           // the phone's own gyroscope (mobile builds), main thread
+        bool g_phoneGyroOn = false, g_sensorsUp = false; // main thread: it was asked for; SDL's sensors are started
+        SDL_JoystickID g_gyroPad = 0;                // main thread: the pad whose gyroscope runs (0: none)
         struct WheelPulses // one direction's notches, played out as short presses
         {
             int pending = 0;
@@ -316,6 +330,57 @@ namespace platform
             g_openPads.push_back(o);
             std::fprintf(stderr, "[platform] gamepad: %s (%s)\n", o.dev.name.c_str(), padassign::baseId(o.dev.name, o.dev.vendor, o.dev.product).c_str());
             notePadChange(true, name); // [sa]
+        }
+
+        // [sa] GYRO: one gyroscope runs, and only while the setting asks for it and the app is in front: player 1's pad when it has
+        // one, else on a phone its own. With the setting off nothing here calls SDL. Main thread, each pump, after assignPads.
+        void syncGyro()
+        {
+            const bool want = g_gyroWanted.load(std::memory_order_relaxed) && !g_inBackground;
+            SDL_Gamepad *pad = want && g_gamepad && SDL_GamepadHasSensor(g_gamepad, SDL_SENSOR_GYRO) ? g_gamepad : nullptr;
+            const SDL_JoystickID id = pad ? SDL_GetGamepadID(pad) : 0;
+            bool changed = false;
+            if (id != g_gyroPad)
+            {
+                if (SDL_Gamepad *before = g_gyroPad ? SDL_GetGamepadFromID(g_gyroPad) : nullptr) // null: unplugged
+                    SDL_SetGamepadSensorEnabled(before, SDL_SENSOR_GYRO, false);
+                if (pad)
+                    SDL_SetGamepadSensorEnabled(pad, SDL_SENSOR_GYRO, true);
+                g_gyroPad = id;
+                changed = true;
+            }
+#if defined(__ANDROID__) || defined(SA_IOS)
+            const bool phone = want && !pad;
+            if (phone != g_phoneGyroOn)
+            {
+                g_phoneGyroOn = phone; // asked once: a phone without one is not searched at every pump
+                changed = true;
+                if (!phone)
+                {
+                    if (g_phoneGyro)
+                        SDL_CloseSensor(g_phoneGyro);
+                    g_phoneGyro = nullptr;
+                    if (g_sensorsUp)
+                        SDL_QuitSubSystem(SDL_INIT_SENSOR);
+                    g_sensorsUp = false;
+                }
+                else if ((g_sensorsUp = SDL_InitSubSystem(SDL_INIT_SENSOR)))
+                {
+                    int n = 0;
+                    SDL_SensorID *ids = SDL_GetSensors(&n);
+                    for (int i = 0; ids && i < n && !g_phoneGyro; ++i)
+                        if (SDL_GetSensorTypeForID(ids[i]) == SDL_SENSOR_GYRO)
+                            g_phoneGyro = SDL_OpenSensor(ids[i]);
+                    SDL_free(ids);
+                    std::fprintf(stderr, "[platform] gyro aiming: %s\n", g_phoneGyro ? "the phone's own gyroscope" : "this phone has no gyroscope");
+                }
+            }
+#endif
+            if (changed)
+            {
+                std::lock_guard<std::mutex> lock(g_gyroMutex);
+                g_gyroSum.reset(); // another clock: its first sample must not join the last one
+            }
         }
 
         // [sa] PADASSIGN: which pad plays player 1 / 2 now (g_gamepad, g_gamepad2, g_testSlot), and the list for
@@ -577,6 +642,22 @@ namespace platform
 
         // Puts the new (still hidden) window at the start placement, inside its monitor's usable area (the taskbar left
         // out) with the frame on screen, so a changed resolution cannot strand it. False when the monitor is gone.
+        // [shared] The first window, and the one full screen goes back to on a new install: three quarters of the screen's free area
+        // across, 16:10, in its middle
+        void firstWindowSize()
+        {
+#if !defined(__ANDROID__) && !defined(SA_IOS) // their window is the screen
+            SDL_Rect usable{};
+            if (!SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(g_window), &usable) || usable.w < 900 || usable.h < 640)
+                return; // a small or unknown screen: the size asked for
+            int w = usable.w * 3 / 4, h = w * 10 / 16;
+            if (h > usable.h * 85 / 100)
+                h = usable.h * 85 / 100, w = h * 16 / 10;
+            SDL_SetWindowSize(g_window, w, h);
+            SDL_SetWindowPosition(g_window, usable.x + (usable.w - w) / 2, usable.y + (usable.h - h) / 2);
+#endif
+        }
+
         bool placeWindow(const WindowPlacement &p)
         {
             const SDL_DisplayID display = findDisplay(p);
@@ -690,12 +771,17 @@ namespace platform
 
     void setStartPlacement(const WindowPlacement &placement)
     {
+        // [shared] 640x448 is what every first window had until 2026-12-22 (the PS2's picture, a stamp on today's screens) and what
+        // full-screen players' files still say: no size anyone chose, so the first window's size below
+        if (placement.width == 640 && placement.height == 448)
+            return;
         g_startPlacement = placement;
         g_hasStartPlacement = true;
     }
 
     void onPlacementChanged(PlacementChanged callback) { g_placementChanged = callback; }
 
+    // dup-ok: the real one; the other is a headless check's stand-in (tests/bully_settings)
     void setFullscreen(bool on)
     {
         if (on == g_fullscreen)
@@ -711,7 +797,44 @@ namespace platform
         std::fprintf(stderr, "[platform] %s\n", on ? "full screen" : "windowed");
     }
 
+    // dup-ok: the real one; the other is a headless check's stand-in (tests/bully_settings)
     bool fullscreen() { return g_fullscreen; }
+
+    // dup-ok: the launcher reads the same SDL locale list in its own platform layer; the two programs share no platform code
+
+    std::string systemLanguage()
+    {
+        int n = 0;
+        SDL_Locale **list = SDL_GetPreferredLocales(&n);
+        std::string out = "en";
+        if (list && n > 0 && list[0] && list[0]->language)
+        {
+            out = list[0]->language;
+            if (list[0]->country && *list[0]->country)
+                out += std::string("-") + list[0]->country;
+        }
+        SDL_free(list);
+        return out;
+    }
+
+#if defined(_WIN32)
+    extern "C" __declspec(dllimport) void *__stdcall GetCurrentProcess();
+    extern "C" __declspec(dllimport) int __stdcall SetProcessInformation(void *process, int what, void *data, unsigned long bytes);
+
+    // [sa] SA_HIGH_QOS=1: Windows never runs the game's threads at its power-saving speed. Off: Windows decides, and gives a game in front
+    // the full speed anyway; measured on a handheld, hidden, there was no difference (docs/PERFORMANCE.md "Windows' power saving").
+    void askHighQos()
+    {
+        if (!sa_env::flag("SA_HIGH_QOS", false))
+            return;
+        struct
+        {
+            unsigned long version = 1, controlMask = 1 /* execution speed */, stateMask = 0 /* not throttled */;
+        } state;
+        const bool ok = SetProcessInformation(GetCurrentProcess(), 4 /* ProcessPowerThrottling */, &state, sizeof(state)) != 0;
+        std::fprintf(stderr, "[platform] full speed asked of Windows (SA_HIGH_QOS): %s\n", ok ? "ok" : "refused");
+    }
+#endif
 
     bool init(const WindowDesc &desc)
     {
@@ -751,6 +874,13 @@ namespace platform
         macKeepAwake(); // [sa] BGFREEZE: no App Nap in the background (macos_activity.mm)
 #endif
 
+#if defined(_WIN32)
+        askHighQos();
+#endif
+
+#if defined(__APPLE__) && !defined(SA_IOS)
+        SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0"); // [shared] or Command + W sends a quit of its own (pumpEvents)
+#endif
         // created hidden, placed, then shown: no flash at the default place
         SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN | (desc.vulkan ? SDL_WINDOW_VULKAN : 0);
 #if defined(__APPLE__)
@@ -791,6 +921,8 @@ namespace platform
             if (g_hasStartPlacement && !placed)
                 std::fprintf(stderr, "[platform] monitor '%s' not found: window at the default place\n",
                              g_startPlacement.display.c_str());
+            if (!placed)
+                firstWindowSize();
             if (g_fullscreen) // on the monitor the window was placed on; leaving it restores that place
             {
                 SDL_SetWindowFullscreen(g_window, true);
@@ -799,6 +931,19 @@ namespace platform
             g_mouseMovedNs = SDL_GetTicksNS();
             SDL_ShowWindow(g_window);
             SDL_SyncWindow(g_window);
+#if defined(_WIN32)
+            // The launcher minimizes itself at Play: Windows hands the focus to some other window before this one exists, and a new
+            // window does not get it back by itself (no keys, no gamepad until a click).
+            if (!(SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS))
+            {
+                SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "1");
+                SDL_RaiseWindow(g_window);
+                SDL_SyncWindow(g_window);
+                SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "0");
+                std::fprintf(stderr, "[platform] the window opened without the focus: asked for it, %s\n",
+                             (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS) ? "got it" : "not given");
+            }
+#endif
             if (!placed)
                 notePlacement();
             currentPlacement(g_reported);
@@ -868,6 +1013,7 @@ namespace platform
     }
 
     bool windowHidden() { return g_hiddenWindow; }
+    bool windowMinimized() { return g_window && !g_hiddenWindow && (SDL_GetWindowFlags(g_window) & SDL_WINDOW_MINIMIZED) != 0; }
     bool hosted() { return false; }
 
 #if defined(_WIN32)
@@ -1267,12 +1413,7 @@ namespace platform
                 exe = buf;
         }
 #else
-        {
-            char buf[4096];
-            const ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
-            if (n > 0)
-                exe.assign(buf, static_cast<size_t>(n));
-        }
+        exe = sa_util::selfExePath();
 #endif
         if (exe.empty())
             return false;
@@ -1365,7 +1506,7 @@ namespace platform
             const bool taken = touch::handleFinger(t);
             if (t.phase == touch::Phase::Down)
             {
-                if (!taken && g_mouseFinger == 0)
+                if (!taken && g_mouseFinger == 0 && !second::secondFingerDown()) // [sa] a finger on the second screen is the pointer
                 {
                     g_mouseFinger = f.fingerID;
                     touchMouseEvent(SDL_EVENT_MOUSE_MOTION, t.x, t.y);
@@ -1590,6 +1731,14 @@ namespace platform
                g_wheelInjDown[key == KEY_WHEEL_UP ? 0 : 1].load(std::memory_order_relaxed);
     }
 
+    // For a report of "the game loses focus": when it went and when it came back (the first 40 changes of a run).
+    static void noteFocus(bool gained)
+    {
+        static int n = 0;
+        if (n++ < 40)
+            std::fprintf(stderr, "[platform] %.1f s: window %s the focus\n", SDL_GetTicks() / 1000.0, gained ? "got" : "lost");
+    }
+
     void pumpEvents(bool frameStart)
     {
         if (g_headless) // [stories] the queue is the front's: nothing read here, nothing held
@@ -1612,6 +1761,19 @@ namespace platform
             {
             case SDL_EVENT_QUIT:
             case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+#if defined(__APPLE__)
+                // [shared] The menu bar's Close is Command + W, and W is walk forward: Command pressed while walking (a screenshot is
+                // Command + Shift + 4) closed the game in the middle of play. The red button and Command + Q close it.
+                if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && (SDL_GetModState() & SDL_KMOD_GUI))
+                {
+                    std::fprintf(stderr, "[platform] Command + W: not closing the game (Command + Q does)\n");
+                    break;
+                }
+#endif
+                if (!g_quit) // which of the two, for a report of a game that "just closed"
+                    std::fprintf(stderr, "[platform] %.1f s: %s\n", SDL_GetTicks() / 1000.0,
+                                 e.type == SDL_EVENT_QUIT ? "asked to quit (Command + Q, the Dock, the launcher or the system)"
+                                                          : "the window's close button");
                 g_quit = true;
                 quitWatchdog("window closed"); // [launcherfix] even if the loop below never gets to look
                 break;
@@ -1742,7 +1904,11 @@ namespace platform
             case SDL_EVENT_DID_ENTER_FOREGROUND: // [android] watchNativeWindow decides about the surface
                 std::fprintf(stderr, "[platform] back in the foreground\n");
                 break;
+            case SDL_EVENT_WINDOW_FOCUS_GAINED:
+                noteFocus(true);
+                break;
             case SDL_EVENT_WINDOW_FOCUS_LOST:
+                noteFocus(false);
                 if (g_captured) // Alt+Tab: the cursor is free while the window is in the background
                 {
                     SDL_SetWindowRelativeMouseMode(g_window, false);
@@ -1751,6 +1917,29 @@ namespace platform
                 break;
             case SDL_EVENT_GAMEPAD_ADDED:
                 openGamepad(e.gdevice.which);
+                break;
+            case SDL_EVENT_GAMEPAD_SENSOR_UPDATE: // [sa] GYRO: player 1's pad only
+                if (e.gsensor.sensor == SDL_SENSOR_GYRO && g_gamepad && e.gsensor.which == SDL_GetGamepadID(g_gamepad))
+                {
+                    float yaw, pitch;
+                    gyro::padAxes(e.gsensor.data, yaw, pitch);
+                    std::lock_guard<std::mutex> lock(g_gyroMutex);
+                    g_gyroSum.sample(e.gsensor.sensor_timestamp ? e.gsensor.sensor_timestamp : SDL_GetTicksNS(), yaw, pitch);
+                }
+                break;
+            case SDL_EVENT_SENSOR_UPDATE: // [sa] GYRO: the phone's own gyroscope (opened only when the pad has none)
+                if (g_phoneGyro && e.sensor.which == SDL_GetSensorID(g_phoneGyro))
+                {
+                    float yaw, pitch;
+                    const SDL_DisplayID display = g_window ? SDL_GetDisplayForWindow(g_window) : 0;
+                    int turned = display ? gyro::quarterTurns(SDL_GetCurrentDisplayOrientation(display)) : 0;
+#if defined(__ANDROID__) // its axes are those of the device's natural way up, which is sideways on many tablets
+                    turned -= display ? gyro::quarterTurns(SDL_GetNaturalDisplayOrientation(display)) : 0;
+#endif
+                    gyro::phoneAxes(turned, e.sensor.data, yaw, pitch);
+                    std::lock_guard<std::mutex> lock(g_gyroMutex);
+                    g_gyroSum.sample(e.sensor.sensor_timestamp ? e.sensor.sensor_timestamp : SDL_GetTicksNS(), yaw, pitch);
+                }
                 break;
             case SDL_EVENT_GAMEPAD_REMOVED:
                 // [sa] PADASSIGN: closed and forgotten; assignPads() gives its player to the next pad (as before: player
@@ -1871,6 +2060,7 @@ namespace platform
                 g_testPadSnap = g_testPad;
             }
             assignPads(); // [sa] PADASSIGN
+            syncGyro();   // [sa] GYRO
             int n = 0;
             for (int slot = 0; slot < 2; ++slot) // player 1's pad, then player 2's
             {
@@ -1917,6 +2107,7 @@ namespace platform
                            std::memory_order_release);
     }
 
+    // dup-ok: the real one; the other is a headless check's stand-in (tests/bully_settings)
     int64_t inputSnapshotNs() { return g_snapshotNs.load(std::memory_order_acquire); }
 
     bool quitRequested() { return g_quit; }
@@ -1929,6 +2120,8 @@ namespace platform
 
     static std::atomic<void (*)()> g_quitHook{nullptr}; // [sa]
     void setQuitHook(void (*hook)()) { g_quitHook.store(hook); }
+    static std::atomic<void (*)()> g_exitHook{nullptr}; // [sa]
+    void setExitHook(void (*hook)()) { g_exitHook.store(hook); }
 
     void quitWatchdog(const char *why)
     {
@@ -1963,6 +2156,8 @@ namespace platform
     void exitNow(int code)
     {
         std::fflush(nullptr);
+        if (auto hook = g_exitHook.load())
+            hook();
 #if defined(_WIN32)
         TerminateProcess(GetCurrentProcess(), static_cast<unsigned>(code)); // windows.h is kept out of this file
         for (;;)
@@ -2001,6 +2196,7 @@ namespace platform
         if (!g_imgui)
             return;
         ImGui_ImplSDL3_NewFrame();
+        second::feedTouches(); // [sa] fingers on the second screen (one relaxed load without)
         ImGui::NewFrame();
     }
 
@@ -2012,8 +2208,9 @@ namespace platform
             ImGui::Render();
     }
 
-    void setFrameRate(double hz)
+    void setFrameRate(double hz, bool keepGrid)
     {
+        g_frameGrid.store(keepGrid, std::memory_order_relaxed);
         g_framePeriodNs.store(static_cast<uint64_t>(1e9 / std::clamp(hz, 24.0, 1000.0)), std::memory_order_relaxed);
     }
 
@@ -2032,6 +2229,16 @@ namespace platform
         return mb > 0 ? static_cast<uint64_t>(mb) : 0;
     }
 
+    void displaySize(int &width, int &height)
+    {
+        const SDL_DisplayID display = g_window ? SDL_GetDisplayForWindow(g_window) : SDL_GetPrimaryDisplay();
+        const SDL_DisplayMode *mode = display ? SDL_GetDesktopDisplayMode(display) : nullptr;
+        const float density = mode && mode->pixel_density > 0.0f ? mode->pixel_density : 1.0f;
+        width = mode ? static_cast<int>(static_cast<float>(mode->w) * density) : 0;
+        height = mode ? static_cast<int>(static_cast<float>(mode->h) * density) : 0;
+    }
+
+    // dup-ok: the real one; the other is a headless check's stand-in (tests/bully_settings)
     double displayRefreshHz()
     {
         const SDL_DisplayID display = g_window ? SDL_GetDisplayForWindow(g_window) : SDL_GetPrimaryDisplay();
@@ -2045,6 +2252,22 @@ namespace platform
         {
 #if defined(__ANDROID__)
             sleepNs(ns); // [android] power: one sleep, no spin
+#elif defined(_WIN32) || defined(__linux__)
+            // [sa] one sleep to shortly before the time and a spin of the rest. SDL_DelayPrecise (SA_PRECISE_SLEEP=1) sleeps 1 ms at a time and spins
+            // for the worst oversleep it has seen: a third of a core on a handheld at a 60 cap
+            static const bool sdl = sa_env::flag("SA_PRECISE_SLEEP", false);
+            if (sdl)
+                return SDL_DelayPrecise(ns);
+#if defined(_WIN32)
+            constexpr uint64_t kSpinNs = 500000u; // its best timer wakes 0.5 ms late; a longer spin cost a tenth of a core at 120 fps
+#else
+            constexpr uint64_t kSpinNs = 300000u;
+#endif
+            const uint64_t until = SDL_GetTicksNS() + ns;
+            if (ns > kSpinNs)
+                SDL_DelayNS(ns - kSpinNs);
+            while (SDL_GetTicksNS() < until)
+                SDL_CPUPauseInstruction();
 #else
             SDL_DelayPrecise(ns);
 #endif
@@ -2068,9 +2291,13 @@ namespace platform
         g_nextFrameNs = g_nextFrameNs ? g_nextFrameNs + kPeriodNs : now + kPeriodNs;
         g_leadRan = false;
         g_slept = false;
+        const bool grid = g_frameGrid.load(std::memory_order_relaxed);
+        if (grid && g_nextFrameNs < now && now - g_nextFrameNs < kPeriodNs)
+            g_nextFrameNs += kPeriodNs; // less than two periods of work: the next one on the grid
         if (g_nextFrameNs < now)
         {
-            g_nextFrameNs = now; // fell behind: don't try to catch up
+            // fell behind: don't try to catch up
+            g_nextFrameNs = grid ? now - (now - g_nextFrameNs) % kPeriodNs : now;
             return;
         }
         g_slept = true;
@@ -2099,8 +2326,9 @@ namespace platform
 
     bool frameSlept() { return g_slept; }
 
-    UiScreen uiScreen() { return g_uiScreen; }
+    UiScreen uiScreen() { return second::inScope() ? second::outputUiScreen() : g_uiScreen; } // [sa] a menu on the second screen
 
+    // dup-ok: the real one; the other is a headless check's stand-in (tests/bully_settings)
     void windowSize(int &width, int &height)
     {
         width = height = 0;
@@ -2127,7 +2355,9 @@ namespace platform
         return g_window && !g_hiddenWindow && (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
     }
 
+    // dup-ok: the real one; the other is a headless check's stand-in (tests/bully_settings)
     bool keyDown(int key) { return key >= 0 && key < KEY_COUNT && g_keys[key].load(std::memory_order_relaxed); }
+    // dup-ok: the real one; the other is a headless check's stand-in (tests/bully_settings)
     bool keyPressed(int key) { return key >= 0 && key < KEY_COUNT && g_keysPressed[key]; }
     bool mouseDown(MouseButton button) { return g_mouse[button].load(std::memory_order_relaxed); }
     bool mousePosition(float &x, float &y)
@@ -2261,6 +2491,14 @@ namespace platform
         g_realMouseActivity.store(g_realMouseActivity.load(std::memory_order_relaxed) + counts, std::memory_order_relaxed);
     }
 
+    void setGyroWanted(bool on) { g_gyroWanted.store(on, std::memory_order_relaxed); }
+
+    void takeGyro(float &yawRad, float &pitchRad)
+    {
+        std::lock_guard<std::mutex> lock(g_gyroMutex);
+        g_gyroSum.take(yawRad, pitchRad);
+    }
+
     void takeMouseMotion(float &dx, float &dy)
     {
         if (g_headless) // [stories] the drags (and the mouse) are the game in front's: never taken here
@@ -2281,62 +2519,7 @@ namespace platform
     const char *keyName(int key)
     {
         static thread_local char buffer[16];
-        if ((key >= KEY_A && key <= KEY_Z) || (key >= KEY_ZERO && key <= KEY_NINE))
-            return (buffer[0] = static_cast<char>(key), buffer[1] = 0, buffer);
-        if (key >= KEY_F1 && key <= KEY_F12)
-            return (std::snprintf(buffer, sizeof(buffer), "F%d", key - KEY_F1 + 1), buffer);
-        if (key >= KEY_KP_0 && key <= KEY_KP_9)
-            return (std::snprintf(buffer, sizeof(buffer), "Keypad %d", key - KEY_KP_0), buffer);
-        switch (key)
-        {
-        case KEY_SPACE: return "Space";
-        case KEY_GRAVE: return "`";
-        case KEY_MINUS: return "-";
-        case KEY_EQUAL: return "=";
-        case KEY_LEFT_BRACKET: return "[";
-        case KEY_RIGHT_BRACKET: return "]";
-        case KEY_BACKSLASH: return "\\";
-        case KEY_SEMICOLON: return ";";
-        case KEY_APOSTROPHE: return "'";
-        case KEY_COMMA: return ",";
-        case KEY_PERIOD: return ".";
-        case KEY_SLASH: return "/";
-        case KEY_ESCAPE: return "Escape";
-        case KEY_ENTER: return "Enter";
-        case KEY_TAB: return "Tab";
-        case KEY_BACKSPACE: return "Backspace";
-        case KEY_INSERT: return "Insert";
-        case KEY_DELETE: return "Delete";
-        case KEY_RIGHT: return "Right";
-        case KEY_LEFT: return "Left";
-        case KEY_DOWN: return "Down";
-        case KEY_UP: return "Up";
-        case KEY_HOME: return "Home";
-        case KEY_END: return "End";
-        case KEY_PAGE_UP: return "Page Up";
-        case KEY_PAGE_DOWN: return "Page Down";
-        case KEY_CAPS_LOCK: return "Caps Lock";
-        case KEY_KP_DECIMAL: return "Keypad .";
-        case KEY_KP_DIVIDE: return "Keypad /";
-        case KEY_KP_MULTIPLY: return "Keypad *";
-        case KEY_KP_SUBTRACT: return "Keypad -";
-        case KEY_KP_ADD: return "Keypad +";
-        case KEY_KP_ENTER: return "Keypad Enter";
-        case KEY_LEFT_SHIFT: return "Shift"; // control bindings accept either side
-        case KEY_LEFT_CONTROL: return "Ctrl";
-        case KEY_LEFT_ALT: return "Alt";
-        case KEY_RIGHT_SHIFT: return "Right Shift";
-        case KEY_RIGHT_CONTROL: return "Right Ctrl";
-        case KEY_RIGHT_ALT: return "Right Alt";
-        case KEY_MOUSE_LEFT: return "Left mouse";
-        case KEY_MOUSE_RIGHT: return "Right mouse";
-        case KEY_MOUSE_MIDDLE: return "Middle mouse";
-        case KEY_MOUSE_X1: return "Mouse 4";
-        case KEY_MOUSE_X2: return "Mouse 5";
-        case KEY_WHEEL_UP: return "Wheel up";
-        case KEY_WHEEL_DOWN: return "Wheel down";
-        default: return "?";
-        }
+        return keyNameOf(key, buffer);
     }
 
     bool audioAvailable() { return (SDL_WasInit(SDL_INIT_AUDIO) & SDL_INIT_AUDIO) != 0; }

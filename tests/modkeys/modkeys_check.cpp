@@ -1,7 +1,7 @@
-// Plain C++ check of the Mod keys scan (src/game/sa_modkeys_scan.*, docs/MODS.md "Mod keys"): CLEO bytes, Lua text and ini
+// Plain C++ check of the Mod keys scan (src/core/mods/mod_keys_scan.*, docs/MODS.md "Mod keys"): CLEO bytes, Lua text and ini
 // text written here byte by byte (synthetic, no mod's files), the keys and the kinds the scan must report, and what it must
 // not. No game, no SDL (platform::keyName is the game's: this check passes its own small name table).
-#include "game/sa_modkeys_scan.h"
+#include "core/mods/mod_keys_scan.h"
 #include "platform/platform.h"
 
 #include <algorithm>
@@ -19,7 +19,7 @@ static int g_fail = 0;
         }                                                                                         \
     } while (0)
 
-using namespace gtasa::modkeys;
+using namespace core::modkeys;
 
 static int testKeyNames(const std::string &n)
 {

@@ -37,7 +37,8 @@ import make_fixture  # noqa: E402
 
 failures = []
 USER = "fakeuser"
-SECRETS = [USER, "EMULATOR5554SERIAL", "hunter2", "abcdef123456", "mailbox.test", "/Users/", "gta-sa.iso"]
+SECRETS = [USER, "EMULATOR5554SERIAL", "hunter2", "abcdef123456", "mailbox.test", "/Users/", "gta-sa.iso",
+           "FAKE0TOKEN7c1d0e", "fake-pass-9f3k-not-real", "FakePlayer"]  # + the made-up RetroAchievements token, password and user (tests/report_panel/make_fixture.py plants them)
 
 
 def check(ok, what):
@@ -211,7 +212,8 @@ def main():
 
     # ---- the summary and the issue page ----
     s = results[True].get("summary", "")
-    check(all(w in s for w in ("GTA SA Recompiled", "0.1.0", "Android 15", "Fakecorp FC-1 Pro", "Fake GPU 7", "fake-driver v42.0.1", "last error:", "crash-20261124-140000_signal")),
+    version = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "VERSION")).read().strip()
+    check(all(w in s for w in ("GTA SA Recompiled", version, "Android 15", "Fakecorp FC-1 Pro", "Fake GPU 7", "fake-driver v42.0.1", "last error:", "crash-20261124-140000_signal")),
           "the summary has version, OS, device, GPU, driver and the last error")
     check(USER not in s and "/Users" not in s and len(s) < 400, "the summary has no names and is short")
     check(results[True].get("issue", "").startswith("https://github.com/") and results[True]["issue"].endswith("/issues/new"), "the issue page is on https://github.com/")

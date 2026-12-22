@@ -13,6 +13,7 @@
 // boxes, vertices, face groups and faces, without the shadow mesh.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -80,6 +81,23 @@ namespace gtasa::mods::conv
     // taken out; `data` is the file as it was when none is too big, else the file without them (padding after the last entry kept
     // out). Not a collision file: nothing changes.
     std::vector<std::string> limitColEntries(std::vector<uint8_t> &data, size_t maxEntryBytes);
+    // The game reads a .col entry of an archive whole sectors at a time, as many as the directory says, and LoadCollisionFile (0x3C78A0)
+    // reports "not loaded" when 2 KB or more are left after the last entry: the file is then read again every frame. A replacement that
+    // is shorter than the disc's entry (a converted COL3, its shadow mesh dropped) leaves such a rest. This fills the rest of `region`
+    // bytes with one entry of a name no model has, which the game skips. true: an entry was added (or bytes after the last entry replaced).
+    bool padColEntry(std::vector<uint8_t> &data, size_t region);
+    // [sa] A face's light byte (day in the low 4 bits, night in the high ones) lights what stands on it: CJ, peds, cars. PC map editors
+    // leave it 0 on every face, and CJ is drawn black there. In a COL2 entry whose faces ALL say 0 every face gets kUnlitFaceLight (a
+    // value the disc's own collision uses a lot); an entry with any lit face is left as it is. Returns the number of entries changed.
+    constexpr uint8_t kUnlitFaceLight = 0x2F;
+    int lightUnlitCol(std::vector<uint8_t> &data);
+    // [sa] the bounds in an entry's header, in the order the game's CColModel keeps them: box min, box max, sphere centre, radius
+    struct ColBounds
+    {
+        std::string name; // as written
+        std::array<float, 10> box{};
+    };
+    std::vector<ColBounds> colEntryBounds(const std::vector<uint8_t> &data);
     // the names (as written, up to 22 characters) of the entries of a collision file
     std::vector<std::string> colEntryNames(const std::vector<uint8_t> &data);
 }

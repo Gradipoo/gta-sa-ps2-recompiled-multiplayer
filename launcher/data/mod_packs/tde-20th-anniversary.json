@@ -1,0 +1,49 @@
+{
+  "format": 1,
+  "id": "tde-20th-anniversary",
+  "name": "True Definitive Edition for GTA San Andreas (20th Anniversary)",
+  "version": "2.0.2",
+  "authors": ["Lethality5001"],
+  "page": "https://gist.github.com/Lethality5001/07b3c2ab2e955db2e5dfeb1c9e7a91d6",
+  "page_note": "The link is under DOWNLOAD, far down the page.",
+  "summary": "Cars, characters, weapons, menus, sounds and map fixes.",
+  "download_mb": 12360,
+  "unpacked_mb": 3015,
+  "min_memory_mb": null,
+  "recognise": {
+    "layout": "game_folder",
+    "folder_names": ["rosa", "proper fixes", "proper vehicles retex", "proper player retex", "revamped vehicle", "urbanize", "project 2dfx", "nextgen", "atmosphere"],
+    "min_names": 2,
+    "file_names": ["true definitive", "20th anniversary", "tde"],
+    "size_mb_min": null,
+    "size_mb_max": null
+  },
+  "platforms": {
+    "windows": "works_in_part",
+    "macos": "works_in_part",
+    "linux": "untested",
+    "android": "limited",
+    "ios": "limited"
+  },
+  "replaces": ["RoSA Project", "RoSA Evolved"],
+  "parts": [
+    {"match": "Proper Fixes", "main": true, "status": "partly", "note": "About 300 objects are missing."},
+    {"match": "RoSA", "main": true, "status": "partly", "choice": true, "unpacked_mb": 11180, "memory_mb": 16384, "note": "Streets and buildings show in HD."},
+    {"match": "Proper Vehicles Retex", "main": true, "status": "works", "note": null},
+    {"match": "Revamped Vehicle", "main": false, "status": "works", "note": null},
+    {"match": "Proper Player Retex", "main": true, "status": "works", "note": null},
+    {"match": "NeXtGen", "main": false, "status": "works", "note": null},
+    {"match": "Atmosphere", "main": false, "status": "works", "note": null},
+    {"match": "Map Improvements", "main": false, "status": "partly", "note": "No extra lights at night."},
+    {"match": "Urbanize", "main": false, "status": "untested", "leave_off": true, "note": "Not tried with the rest of this pack yet, so it is switched off."},
+    {"match": "CLEO scripts", "main": false, "status": "partly", "note": "The Interaction Menu works (backslash key or D-pad down). RadarZoom, Reload Mod, Amazing Screenshot and the tram scripts do not."},
+    {"match": "Project 2DFX", "main": false, "status": "untested", "note": null},
+    {"match": null, "main": false, "status": "works", "note": null}
+  ],
+  "never_installed": [
+    {"what": "PC plug-ins (.asi)", "note": "They only run in the PC game."}
+  ],
+  "performance_note": "About 25 to 40% fewer fps.",
+  "credits": "RoSA Project Evolved is by Jéssica Natália (Firefly).",
+  "source": "docs/MOD_INDEX.md#packs"
+}

@@ -33,6 +33,8 @@ namespace gtasa::overlaysync
     bool shownRows(uint32_t ent, float m[4][3]);
     // The position row only (shownRows()[3]).
     bool shownPosition(uint32_t ent, float p[3]);
+    // Where a person's head is in the picture, without the nodding of each step.
+    bool shownHead(uint32_t ped, float p[3]);
 
     // `overlaysync`: counters since the last reset.
     std::string report(bool reset);

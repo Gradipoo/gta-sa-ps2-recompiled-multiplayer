@@ -8,7 +8,9 @@ Covers semantic version parsing / ordering, the answers a release query can give
 offline, malformed, drafts, pre-releases), the once-a-day schedule and the banner rules, the Latest main answer, and the
 self-update's logic (tests/update/update_apply.cpp: SHA-256, the hash a release lists, download URL rules, tarball entry
 checks, the protected-path list, the source swap and its rollback on temp folders, the git-or-tarball choice). Then the
-hand-off helper (tools/update_handoff.py) rolls back a swap the C++ made. Exits non-zero on a failure.
+hand-off helper (tools/update_handoff.py) rolls back a swap the C++ made.
+Also: the banner rules (stays until updated, offline from the saved state, the phone's newer-APK rule, the pack line), the
+"New in" rules, and that NEWS (the sentence that ships with the build) is for VERSION. Exits non-zero on a failure.
 """
 import json
 import os
@@ -103,7 +105,26 @@ def handoff_checks(apply_exe):
             fail("a launcher that did not end was not handled: %r" % n)
 
 
+def news_check():
+    """NEWS (next to VERSION) is "X.Y.Z: one sentence": X.Y.Z must be VERSION's, or a release would say nothing (or the old
+    sentence) in "New in" (docs/RELEASING.md)."""
+    def first_line(name):
+        with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+            return f.readline().strip()
+    version, news = first_line("VERSION"), first_line("NEWS")
+    head, _, sentence = news.partition(":")
+    if head.strip() != version:
+        fail("NEWS is for %r, VERSION is %r: write the sentence for this release" % (head.strip(), version))
+    elif ";" in sentence or '"' in sentence or "\\" in sentence:
+        fail("NEWS: no ; \" or backslash in the sentence (it is compiled into the Android app)")
+    elif not 8 <= len(sentence.strip()) <= 130:
+        fail("NEWS: one sentence of 8 to 130 characters after the version")
+    else:
+        print("news: NEWS matches VERSION %s" % version)
+
+
 def main():
+    news_check()
     cxx = headless.compiler()
     if not cxx:
         sys.exit("update_check: no C++ compiler (set CXX)")

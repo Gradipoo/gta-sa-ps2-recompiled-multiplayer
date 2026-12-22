@@ -192,7 +192,14 @@ namespace rhi
 #endif
     }
 
-    std::unique_ptr<Device> createDevice(const DeviceDesc &desc, std::string &error)
+    static std::atomic<uint64_t> g_cardMemory{0}; // [sa] cardMemoryBytes
+
+    static std::atomic<uint32_t> g_textureSide{16384u}; // [sa] maxTextureSide
+
+    uint64_t cardMemoryBytes() { return g_cardMemory.load(); }
+    uint32_t maxTextureSide() { return g_textureSide.load(); }
+
+    static std::unique_ptr<Device> makeDevice(const DeviceDesc &desc, std::string &error)
     {
         switch (desc.backend)
         {
@@ -210,6 +217,14 @@ namespace rhi
         }
         error = std::string("the ") + backendName(desc.backend) + " renderer is not part of this build";
         return nullptr;
+    }
+
+    std::unique_ptr<Device> createDevice(const DeviceDesc &desc, std::string &error)
+    {
+        std::unique_ptr<Device> made = makeDevice(desc, error);
+        if (made)
+            g_cardMemory = made->ownMemoryBytes(), g_textureSide = made->maxTextureSide();
+        return made;
     }
 
     // [sa] readTextureAsync for backends without an asynchronous copy: read now (one GPU wait), hand back the result

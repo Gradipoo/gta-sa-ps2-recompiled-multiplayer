@@ -229,21 +229,30 @@ namespace rhi::vkreport
         VkPhysicalDeviceVulkan13Properties p13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_PROPERTIES};
         VkPhysicalDeviceVulkan12Properties p12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES};
         VkPhysicalDeviceVulkan11Properties p11{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_PROPERTIES};
-        p12.pNext = &p13;
-        p11.pNext = &p12;
         VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
-        p2.pNext = &p11;
         getProps2(in.physical, &p2);
+        // only the structs this device (and application) has
+        const uint32_t api = in.apiVersion ? std::min(in.apiVersion, p2.properties.apiVersion) : p2.properties.apiVersion;
+        if (api >= VK_API_VERSION_1_2)
+        {
+            p11.pNext = &p12;
+            p12.pNext = api >= VK_API_VERSION_1_3 ? &p13 : nullptr;
+            p2.pNext = &p11;
+            getProps2(in.physical, &p2);
+        }
         const VkPhysicalDeviceProperties &p = p2.properties;
         const VkPhysicalDeviceLimits &lim = p.limits;
 
         VkPhysicalDeviceVulkan13Features f13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
         VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
         VkPhysicalDeviceVulkan11Features f11{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES};
-        f12.pNext = &f13;
-        f11.pNext = &f12;
         VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
-        f2.pNext = &f11;
+        if (api >= VK_API_VERSION_1_2)
+        {
+            f12.pNext = api >= VK_API_VERSION_1_3 ? &f13 : nullptr;
+            f11.pNext = &f12;
+            f2.pNext = &f11;
+        }
         getFeat2(in.physical, &f2);
         const VkPhysicalDeviceFeatures &f = f2.features;
 

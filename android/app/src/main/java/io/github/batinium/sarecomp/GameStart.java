@@ -9,9 +9,9 @@ final class GameStart {
     /** How long a game that was started may take to show up among the processes before it counts as ended */
     static final long STARTING_GRACE_MS = 15000;
 
-    /** The launcher's own switches only (SA_NATIVE_WORLD, SA_HOME...): upper-case names starting SA_ or PS2X_ */
-    static boolean envAllowed(String name) {
-        return name != null && name.matches("(SA|PS2X)_[A-Z0-9_]+");
+    /** The launcher's own switches only (SA_NATIVE_WORLD, SA_HOME...): upper-case names starting SA_, PS2X_ or `own`_, the game's (BULLY) */
+    static boolean envAllowed(String name, String own) {
+        return name != null && name.matches("(SA|PS2X|" + own + ")_[A-Z0-9_]+");
     }
 
     /** Whether the game's process is running, as the launcher's polling sees it */

@@ -20,11 +20,14 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import games  # noqa: E402
+
+GAME = games.use_tools()["build_folder"]["program"]  # sa, vcs
 import toolchain as tc  # noqa: E402
 
 PROTECTED = [
     "release", "tools", "build-tools", "analyzer", "iop_tests", "elf", "vu1", "analysis",
-    "rig/saves", "regress/baseline", "scenes/reference", "pgo/sa.profdata", "msvc_env.json",
+    "rig/saves", "regress/baseline", "scenes/reference", "pgo/%s.profdata" % GAME, "msvc_env.json",
 ]
 
 
@@ -54,7 +57,7 @@ writable_retry = tc.sa_paths.writable_retry  # rmtree's handler: read-only files
 def is_game_file(name):
     """The game at the top of build/: sa.exe, its symbols, its DLLs and the player's sa.ini (build.py)."""
     lower = name.lower()
-    return lower in ("sa", "sa.exe", "sa.pdb", "sa.ini") or lower.endswith(".dll")
+    return lower in (GAME, GAME + ".exe", GAME + ".pdb", GAME + ".ini") or lower.endswith(".dll")
 
 
 def candidates(build, protected, keep_after):

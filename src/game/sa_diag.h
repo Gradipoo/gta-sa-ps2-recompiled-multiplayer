@@ -69,6 +69,12 @@ namespace gtasa::diag
     void onFatalSignal(int sig, const void *hostPc, const void *faultAddress);
     // [sa] the folder the signal handler wrote ("" before one): the crash prompt helper is told it
     const char *lastCrashDir();
+    // [sa] Windows: the same from the exception filter / abort / terminate. Makes crashes/crash-<time>_exception/crash.txt and names it in
+    // the marker; crashLine adds a line (the host stack as it is walked). No allocation, no CRT stream. Elsewhere both do nothing.
+    void onFatalException(const char *what, unsigned long code, const void *hostPc, const void *faultAddress);
+    void crashLine(const char *line);
+    // [sa] Before _Exit, on Windows: waits (a second at most) until what went to stderr has come out of the run log's pipe. Elsewhere nothing
+    void finishCrashOutput();
 
     namespace health
     {

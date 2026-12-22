@@ -103,7 +103,10 @@ DARKEL_BOUND_PCS = {
 INVLIST_BOUND_PCS = {
     0x272AF0,  # CRenderer::ScanSectorList_Sub (`slti $at, $v1, 0x95`)
 }
-# Exact PCs of `slti/addiu ..., 0x8` bounding CStreaming::ms_vehiclesLoaded[8].
+# (Whole-line comments are free to change here; a trailing comment is part of tools/pack_content.py's ids, and changing one makes every
+# player convert the disc again. So wrong names in trailing comments are corrected in a line above.)
+# Exact PCs of `slti/addiu ..., 0x8` bounding CStreaming::ms_pedsLoaded[8] (0x7FE6B0, the loaded pedestrian models; "loadedveh" and the
+# ms_vehiclesLoaded at TABLES are a wrong first reading: the vehicle list is 0x7FE680, 23 x int16_t, not relocated).
 LOADEDVEH_BOUND_PCS = {
     0x1ACE44,  # fn_001ACB70
     0x1AD27C,  # fn_001AD050
@@ -117,7 +120,6 @@ LOADEDVEH_BOUND_PCS = {
     0x2CCA44,  # fn_002CC800
     0x2CCC5C,  # fn_002CC800
     0x2CEF24,  # fn_002CE690
-    0x2CF014,  # fn_002CE690
     0x2CF0BC,  # fn_002CF050
     0x2CF6E4,  # fn_002CF280
     0x2CF96C,  # fn_002CF710
@@ -128,12 +130,28 @@ LOADEDVEH_BOUND_PCS = {
 LOADEDVEH_FOLDED_PCS = {
     0x2CEACC,  # fn_002CE690 (`lw $a0, 0x0($s0)`, slot 0)
 }
+# The list holds the loaded PEDESTRIAN models (RemoveModel clears a slot for model type 7). Two functions fill it from something that
+# has 8 entries whatever the list's size is, so their loops must not simply run to the new capacity:
+# - 0x2CF280(const int models[8]): the doors of the bars, strip clubs and casinos (0x4BD550) and the pedestrian cheats (0x59EFA0..0x59FA20)
+#   swap the list for their own models (-1: keep the slot, -2: empty it). In 0.1.0 and 0.1.1 its loop read 56 words of the stack
+#   behind the table as model numbers: the list of requests broke and the game stood still at the door of the Four Dragons (issue #40).
+#   Slots past the table are emptied, as the whole list is swapped on the PS2, or kept when the table ends in "keep". A number that is no
+#   model is "keep" too: the cheat at 0x59F410 has only 7 numbers on the disc, its 8th is whatever the stack held. That was often 0 = CJ:
+#   the next swap then took the "stay in memory" mark off CJ's own model and textures, and when the memory was full they were removed while
+#   he was being dressed (a cheat, the barber, a wardrobe): the game stopped.
+# - 0x2CE690, the people of a house (case 2): the fill loop at 0x2CF014 keeps its 8 (not in LOADEDVEH_BOUND_PCS); the loop that empties runs on.
+LOADEDVEH_CODE_PCS = {
+    0x2CF2A8: "{ constexpr uint32_t ps2AccessPc = 0x2cf2a8u; const uint32_t slot = GPR_U32(ctx, 18), at = GPR_U32(ctx, 17); "
+              "const int32_t model = (int32_t)READ32(slot < 8u ? at : at - 4u * (slot - 7u)); "
+              "SET_GPR_S32(ctx, 4, slot >= 8u ? (model == -1 ? -1 : -2) : model != 0 && model < 15080 ? model : -1); }",  # `lw $a0, 0x0($s1)`
+}
 LOADEDVEH_MASK_PCS = {
     0x2CF070,  # fn_002CF050 (`andi $v0, $a1, 0x7` -> cap - 1)
 }
 LOADEDVEH_WRAP_PCS = {
     0x2CF07C,  # fn_002CF050 (`addiu $v0, $v0, -0x8` -> -cap)
 }
+# 0x2CB390, "CPopCycle::Update" below, is CStreaming::StreamZoneModels_Gangs: it requests the gangs' people and cars.
 # Exact PCs for widening CPopulation::m_CarGroups[34][23] -> [64][64] (cap 63 members, stride 128 B).
 CARGRP_BOUND_PCS = {
     0x895F10,  # LoadCarGroups (`slti $v0, $s0, 0x17`)
@@ -211,6 +229,8 @@ TXD_BOUND_PCS = {
     0x244E10,  # TXD cyclic counter wrap (`slti $a1, $a1, 0xE1A`)
     0x8942F8,  # ovl_fileload CStreaming::Init2 TXD flag loop (`slti $v0, $v1, 0xE1A`)
 }
+# The functions, where a name below is wrong: 0x39F330 LoadCol, 0x39FBF0 EnsureCollisionIsInMemory, 0x39FE40 RequestCollision, 0x3A0000
+# HasCollisionLoaded, 0x3A0220 RemoveAllCollision, 0x3A0320 LoadAllCollision, 0x3A03B0 BoundingBoxesPostProcess (all CColStore).
 # Exact PCs of `addiu $a1, $zero, 0xFF` (255) and `slti $reg, $idx, 0xFF` (255) bounding CColStore's 255-slot pool.
 COL_BOUND_PCS = {
     0x39F0A8,  # CColStore::Initialise (`addiu $a1, $zero, 0xFF`)
@@ -261,6 +281,11 @@ STREAMSAVE_PCS = {
 STREAMSAVE_DECL = ('extern "C" uint32_t saStreamSaveBound(); extern "C" uint32_t saStreamSaveEntry(uint32_t, uint32_t); '
                    'extern "C" uint32_t saStreamLoadBound(uint8_t *, uint32_t, uint32_t, uint32_t); ' + "/*[sa-reloc]*/")
 SHIFT_EXCLUDE_PCS = {0x895268, 0x8952EC}  # see STREAMSAVE_PCS: the save format keeps the PS2 count
+# A table access whose `lui` comes over a branch from far away, which scan() (straight down the code) cannot see: pc -> the lui's value.
+# A walk over every function's branches (20 Dec 2026) found this one and nothing else.
+FAR_LUI_PCS = {
+    0x16B774: 0x7C0000,  # 0x16B610 (a car's driver leaves): is the golf club (333) loaded? `lbu 0x4C12($at)`, lui at 0x16B698; the Caddy never gave it
+}
 OLD_BASE = TABLES["ptrs"][0]
 OLD_END = OLD_BASE + TABLES["ptrs"][1]
 DEFAULT_BASE = TABLES["ptrs"][2]
@@ -303,10 +328,16 @@ def scan(path, lo, hi):
     lui = {}
     out = []
     has7b = False  # the function loads 0x7B0000 somewhere (the flow-insensitive fallback below needs it)
+    # A delay slot is written twice in a row (for a resume in it, and for the branch): both copies see the registers from before it.
+    # A call's slot still runs before the callee: the registers are forgotten behind it, not at the call. Until 20 Dec 2026 they were
+    # forgotten at the call, and the AddRef / RemoveRef of the hand models (ids 394..397: `jal` + `lw $a0, id * 4($at)` in its slot, 0x3FE540
+    # and 0x3FE8E0) read the game's old, empty table: address 0 was counted, the models went while peds were using them.
+    called, last_pc, before = False, None, {}
     for i, line in enumerate(lines):
         if line.startswith("// Function:") or line.startswith("PS2_GUEST_CC void"):
             lui = {}
-            has7b = False
+            has7b = called = False
+            last_pc = None
             continue
         m = INS.search(line)
         if not m:
@@ -314,13 +345,20 @@ def scan(path, lo, hi):
         pc = int(m.group(1), 16)
         mn, ops = m.group(2), m.group(3).replace("(Delay Slot)", "").strip()
         p = [x.strip() for x in ops.split(",")]
+        if called and "(Delay Slot)" not in line:  # (the recompiler writes the slot twice: for a resume in it, and for the call)
+            lui = {}
+            called = False
+        if pc == last_pc:
+            lui = dict(before)
+        else:
+            last_pc, before = pc, dict(lui)
         if mn == "lui":
             v = parse_imm(p[1].split()[0]) if len(p) > 1 else None
             if v is not None:
                 lui[p[0]] = v << 16
                 has7b = has7b or v == 0x7B
             continue
-        e = imm = None
+        e = imm = mm = None
         if mn in ("addiu", "ori") and len(p) == 3 and p[1] in lui:
             imm = parse_imm(p[2])
             if imm is not None:
@@ -330,13 +368,16 @@ def scan(path, lo, hi):
             if mm and mm.group(2) in lui:
                 imm = parse_imm(mm.group(1))
                 e = (lui[mm.group(2)] + imm) & 0xFFFFFFFF
+        if e is None and pc in FAR_LUI_PCS and mm:
+            imm = parse_imm(mm.group(1))
+            e = FAR_LUI_PCS[pc] + imm
         if e is None and mn == "addiu" and len(p) == 3 and has7b and parse_imm(p[2]) == -0x7880:
             # the `lui` is on another path (a branch's delay slot, a label): the table's base idiom is unmistakable
             imm, e = -0x7880, OLD_BASE
         if e is not None and lo <= e < hi and not (mn == "ori" and e == 0x7F7F7F) and not (pc in OBJECTDAT_EXCLUDE_PCS and 0x6A2F70 <= e < 0x6A6170) and e not in DARKEL_EXCLUDE_ADDRS:  # 0x7F7F7F: grey colour; 0x1AA22C: end sentinel of 0x6A2970..0x6A2F70; 0x8020D0: CStats::StatTypesInt - 120*4
             out.append((i, mn, ops, imm, e))
         if mn in CALLS:
-            lui = {}
+            called = True
         elif mn not in STORES and mn not in NODEST and p and p[0].startswith("$"):
             lui.pop(p[0], None)
     return lines, out
@@ -616,6 +657,7 @@ def check(root, tables=None, col_extra=0, txd_extra=0):
         bound_checks.append((LOADEDVEH_MASK_PCS, None, "7 loadedveh mask"))
         bound_checks.append((LOADEDVEH_WRAP_PCS, None, "-8 loadedveh wrap"))
         bound_checks.append((LOADEDVEH_FOLDED_PCS, None, "folded loadedveh slot 0 literal"))
+        bound_checks.append((set(LOADEDVEH_CODE_PCS), None, "loadedveh table of 8"))
     if "cargrp" in tables and CARGRP_RELOC_MEMBERS != 23:
         bound_checks.append((CARGRP_BOUND_PCS, "ovl_init.cpp", "23 cargrp bound"))
         bound_checks.append((CARGRP_STRIDE_PCS, "ovl_init.cpp", "46 cargrp stride"))
@@ -918,25 +960,35 @@ def _replace_pc_lines(path, lines, pcs_map, line_ok, why, ops_ok=None):
     return patched, problems
 
 
-def _apply_carmods_wide(root):
-    """Route CVehicleModelInfo::m_anUpgrades (+0x86) writes in LoadCarMods and script reads through saCarmods{Write,Read}Upgrade."""
+def _apply_code_pcs(root, pcs_of, line_ok, why):
+    """_replace_pc_lines over every file; `pcs_of`(file name) is that file's {pc: C++ statement}."""
     patched = 0
     problems = []
     for path in files(root):
-        bn = os.path.basename(path)
-        pcs_map = CARMODS_WRITE_PCS if bn == "ovl_fileload.cpp" else (CARMODS_READ_PCS if not bn.startswith("ovl_") else {})
+        pcs_map = pcs_of(os.path.basename(path))
         if not pcs_map:
             continue
         with open(path, errors="replace") as fh:
             lines = fh.read().split("\n")
-        n, pr = _replace_pc_lines(path, lines, pcs_map, lambda ln: "WRITE16(" in ln or "READ16(" in ln,
-                                  "carmods access line not found once")
+        n, pr = _replace_pc_lines(path, lines, pcs_map, line_ok, why)
         patched += n
         problems += pr
         if n:
             with open(path, "w") as fh:
                 fh.write("\n".join(lines))
     return patched, problems
+
+
+def _apply_carmods_wide(root):
+    """Route CVehicleModelInfo::m_anUpgrades (+0x86) writes in LoadCarMods and script reads through saCarmods{Write,Read}Upgrade."""
+    return _apply_code_pcs(root, lambda bn: CARMODS_WRITE_PCS if bn == "ovl_fileload.cpp" else {} if bn.startswith("ovl_") else CARMODS_READ_PCS,
+                           lambda ln: "WRITE16(" in ln or "READ16(" in ln, "carmods access line not found once")
+
+
+def _apply_loadedveh_tables(root):
+    """LOADEDVEH_CODE_PCS: a caller's table of 8 stays 8 long"""
+    return _apply_code_pcs(root, lambda bn: {} if bn.startswith("ovl_") else LOADEDVEH_CODE_PCS,
+                           lambda ln: "SET_GPR_" in ln, "loadedveh: register write not found once")
 
 
 def _apply_folded_pcs(root, pcs, old_addr, new_addr):
@@ -1043,7 +1095,9 @@ def main():
             print("[relocate] loadedveh bounds (8 -> %d): %d/%d/%d site(s)" % (LOADEDVEH_RELOC_CAP, lvn, lmn, lwn))
             lfn, lfp = _apply_folded_pcs(root, LOADEDVEH_FOLDED_PCS, TABLES["loadedveh"][0], bases["loadedveh"])
             print("[relocate] loadedveh folded literals: %d site(s)" % lfn)
-            pr = pr + lvp + lmp + lwp + lfp
+            lcn, lcp = _apply_loadedveh_tables(root)
+            print("[relocate] loadedveh tables of 8: %d site(s)" % lcn)
+            pr = pr + lvp + lmp + lwp + lfp + lcp
         if "cargrp" in bases and CARGRP_RELOC_MEMBERS != 23:
             cbn, csn, cfn, cmn, cpr = _apply_cargrp_wide(root, CARGRP_RELOC_MEMBERS, bases["cargrp"])
             print("[relocate] cargrp wide (23 -> 63 members, stride 46 -> %d): %d/%d/%d/%d site(s)" % (CARGRP_RELOC_MEMBERS * 2, cbn, csn, cfn, cmn))

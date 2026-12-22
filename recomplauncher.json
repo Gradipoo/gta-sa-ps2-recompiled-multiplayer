@@ -3,6 +3,7 @@
   "format": 1,
   "name": "GTA San Andreas PS2 Recompiled",
   "repo": "Gradipoo/gta-sa-ps2-recompiled-multiplayer",
+  "retroachievements": true,
   "inputs": [
     {
       "id": "game",
@@ -17,6 +18,25 @@
     "args": ["prepare"],
     "env": { "SA_ISO": "{input:game}" },
     "label": "Building the game from your disc. The first time takes a long while and downloads the build tools.",
+    "options": [
+      {
+        "id": "vulkan",
+        "label": "Add the Vulkan renderer",
+        "note": "Direct3D 11 works on every PC. Vulkan is worth a try if it gives you trouble. The build takes a few minutes longer. You can switch in the game: F2 > Graphics > Advanced.",
+        "args": ["--vulkan"],
+        "os": ["windows"],
+        "default": false
+      },
+      {
+        "id": "dlss",
+        "label": "Add NVIDIA DLSS and frame generation",
+        "note": "Downloads 276 MB from NVIDIA and adds Vulkan, which DLSS needs.",
+        "args": ["--dlss"],
+        "os": ["windows"],
+        "gpu": "nvidia",
+        "license": { "name": "NVIDIA RTX SDKs License", "url": "https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt" }
+      }
+    ],
     "done": ["{data}/h/recomplauncher-ready.txt"]
   },
   "start": {

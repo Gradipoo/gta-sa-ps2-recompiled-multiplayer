@@ -32,7 +32,7 @@ namespace ui::menufit
     // to one line, the rest a tap / click away), and the panel stays inside the screen at every Menu size (stackRows); 0: the
     // help block keeps its height, at least 3 rows even off the bottom of the screen, as before.
     bool rowsFirstOn();
-    void registerSettings(); // the settings (Interface > Menus); with the other add()s
+    void registerSettings(bool tuningGarage = true); // tuningGarage: the game has one (its row) // the settings (Interface > Menus); with the other add()s
     // Tests: -1 = by the setting, 0.. = forced.
     void setForTests(int style, int sheet, int helpPanel);
 

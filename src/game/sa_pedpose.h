@@ -11,10 +11,10 @@
 // skeleton does (or squashes it to nothing) does not hold this ped's bone: some palette slots read that way in the game
 // (both clavicles and the right thigh standing, the face bones of the dead). Such a bone keeps its rest pose under its
 // parent, and its children take their rotation relative to the nearest ancestor that read right.
-// No game code, no runtime: tools/ped_pose_check.py builds it alone with sa_rwpc.cpp.
+// No game code, no runtime: tools/ped_pose_check.py builds it alone with rwpc.cpp.
 #pragma once
 
-#include "game/sa_rwpc.h"
+#include "core/rw/rwpc.h"
 
 #include <cstdint>
 #include <functional>
@@ -22,7 +22,7 @@
 
 namespace sa::pedpose
 {
-    using rwpc::Mat;
+    using core::rw::pc::Mat;
 
     struct Rig
     {
@@ -49,7 +49,7 @@ namespace sa::pedpose
     };
 
     // slotOf(node id): the console palette slot that carries that bone (-1: not posed by the console)
-    bool buildRig(const rwpc::Clump &pc, const rwpc::Clump &console, const std::vector<Mat> &consoleInvBind,
+    bool buildRig(const core::rw::pc::Clump &pc, const core::rw::pc::Clump &console, const std::vector<Mat> &consoleInvBind,
                   const std::function<int(int)> &slotOf, Rig &out);
 
     // palette[slot]: the console's matrix of that slot (live pose * inverse rest), valid[slot]: it read sane.

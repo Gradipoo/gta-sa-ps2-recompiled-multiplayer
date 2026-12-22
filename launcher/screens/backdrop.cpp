@@ -6,8 +6,10 @@
 // when the window isn't focused), slow enough to cost almost nothing; standing still with reduce motion on. Every other
 // screen draws once and sleeps. The jets, clouds and windows are the Vice City scene's of the launcher this one grew
 // from; the rest is San Andreas' own.
+#include "scene.h"
 #include "shell.h"
 
+#include "model/game_part.h"
 #include "platform/platform.h"
 
 #include <algorithm>
@@ -21,7 +23,8 @@ namespace screens
     using core::mix;
     using core::withAlpha;
 
-    namespace
+    // the pieces every backdrop is made of (scene.h)
+    namespace scene
     {
         // the same "random" numbers every frame: a hash of an index into [0, 1)
         float hash(uint32_t n)
@@ -40,17 +43,26 @@ namespace screens
             return t * t * (3 - 2 * t);
         }
 
-        struct Scene
+        Scene begin(Rect r)
         {
-            float w = 0, h = 0, s = 0; // size, and the smaller side (what the scene scales with)
-            float horizon = 0;
-            float t = 0;               // the ambient clock, seconds
-            bool mirror = false;       // drawing the reflection: y flips about the horizon
-            float y(float v) const { return mirror ? 2 * horizon - v : v; }
-        };
+            Scene S;
+            S.w = r.w;
+            S.h = r.h;
+            S.s = std::min(r.w, r.h);
+            S.horizon = std::round(r.h * 0.70f);
+            // the ambient clock: real time (a still frame with reduce motion on)
+            S.t = ui::state.motion > 0 ? float(std::fmod(ui::state.wall + shell.options.clock, 3600.0)) : 20.0f;
+            return S;
+        }
+
+        void nextFrame(bool alive)
+        {
+            if (alive && ui::state.motion > 0)
+                ui::wakeAt(ui::state.wall + (platform::window.focused ? 1.0 / 30.0 : 1.0 / 15.0));
+        }
 
         // a rectangle standing on the scene (mirrored in the sea when reflecting)
-        void block(const Scene &S, Rect r, Color c, Corners radius = {})
+        void block(const Scene &S, Rect r, Color c, Corners radius)
         {
             if (S.mirror)
             {
@@ -59,20 +71,6 @@ namespace screens
             }
             rect(r, c, radius);
         }
-
-        // the towers of the beach: art deco - setbacks, parapets, a spire
-        struct Tower
-        {
-            float x;      // left edge, a fraction of the width
-            float width;  // fractions of the scene's size
-            float height;
-            int style;    // 0 flat, 1 stepped, 2 a parapet, 3 spire
-        };
-        constexpr Tower kTowers[] = {
-            {0.585f, 0.040f, 0.090f, 0}, {0.622f, 0.046f, 0.150f, 3}, {0.664f, 0.052f, 0.118f, 2},
-            {0.712f, 0.038f, 0.176f, 3}, {0.746f, 0.050f, 0.104f, 1}, {0.792f, 0.044f, 0.132f, 2},
-            {0.832f, 0.036f, 0.080f, 0},
-        };
 
         void tower(const Scene &S, const Tower &T, Color c, Rect &body)
         {
@@ -222,27 +220,6 @@ namespace screens
             }
         }
 
-        // the sun: a big disc going down behind the mountains, a glow around it, thin bands of haze drifting slowly
-        // across its lower half
-        void sun(const Scene &S, float cx, float cy, float radius)
-        {
-            shadow({cx - radius * 1.4f, cy - radius * 1.3f, radius * 2.8f, radius * 2.6f}, withAlpha(theme::kPinkHi, 0.18f), radius * 0.7f, radius);
-            shadow({cx - radius * 1.05f, cy - radius * 1.05f, radius * 2.1f, radius * 2.1f}, withAlpha(theme::kPink, 0.24f), radius * 0.2f, radius);
-            const Rect disc{cx - radius, cy - radius, radius * 2, radius * 2};
-            const Color top = mix(theme::kPinkHi, core::rgb(0xFFF4D0), 0.45f), bottom = theme::kPink;
-            pushClip({0, 0, S.w, S.horizon});
-            gradient(disc, top, bottom, radius);
-            for (int k = 0; k < 4; ++k)
-            {
-                float u = 0.15f * float(k) + S.t * 0.012f;
-                u -= std::floor(u);
-                const float y = cy + radius * (0.08f + 0.9f * u);
-                const float th = std::max(px(1.5f), radius * (0.018f + 0.03f * u));
-                rect({disc.x - radius * 0.2f, y, disc.w + radius * 0.4f, th}, withAlpha(theme::kHorizon, 0.55f * (0.4f + 0.6f * u)));
-            }
-            popClip();
-        }
-
         // streaks across the sun, coming and going: one appears every 10 s or so at a random place around the sun,
         // fades in, drifts right for 35-55 s and fades out, so three to five are in the sky at any time and the sky never
         // runs out of them. Each has its own height, length, thickness, pace and maybe a thinner one riding above it
@@ -302,15 +279,37 @@ namespace screens
                 }
         }
 
+        // a hill line: y at x (the sum of a few slow waves), filled down to `bottom` in narrow quads
+        float hillY(float x, float base, float amp, float seed, float s)
+        {
+            const float u = x / s;
+            return base - amp * (0.55f * std::sin(u * 5.1f + seed) + 0.30f * std::sin(u * 11.7f + seed * 2.1f) +
+                                 0.15f * std::sin(u * 23.0f + seed * 0.7f));
+        }
+
+        void hills(const Scene &S, float base, float amp, float seed, float bottom, Color c, Color rim)
+        {
+            const float step = std::max(px(5), S.w / 240.0f);
+            for (float x = 0; x < S.w; x += step)
+            {
+                const float x1 = std::min(S.w, x + step + 0.5f);
+                const float y0 = hillY(x, base, amp, seed, S.s), y1 = hillY(x1, base, amp, seed, S.s);
+                const float q[8] = {x, y0, x1, y1, x1, bottom, x, bottom};
+                quad(q, c);
+                if (rim)
+                    line(x, y0, x1, y1, std::max(1.0f, px(1.6f)), rim);
+            }
+        }
+
         // the towers; once on the sky, once mirrored in the sea (lights off, sunk toward the sea's colour by `faded`:
         // opaque, so where pieces overlap nothing shows darker)
-        void skyline(const Scene &S, bool lights, float faded = 0)
+        void skyline(const Scene &S, const std::vector<Tower> &towers, float from, float to, bool lights, float faded)
         {
             const Color near = mix(theme::kSkyline, theme::kSea, faded);
             // far towers, lower and paler in the haze, their windows smaller and dimmer
             const Color far = mix(mix(theme::kSkyline, theme::kHorizon, 0.55f), theme::kSea, faded);
-            float x = S.w * 0.52f;
-            for (uint32_t i = 0; x < S.w * 0.92f; ++i)
+            float x = S.w * from;
+            for (uint32_t i = 0; x < S.w * to; ++i)
             {
                 const float bw = S.s * (0.022f + 0.03f * hash(i * 13 + 1));
                 const float bh = S.s * (0.016f + 0.045f * hash(i * 13 + 2));
@@ -323,10 +322,10 @@ namespace screens
 
             float tallest = 0;
             Rect beacon{};
-            for (uint32_t b = 0; b < std::size(kTowers); ++b)
+            for (uint32_t b = 0; b < towers.size(); ++b)
             {
                 Rect body;
-                tower(S, kTowers[b], near, body);
+                tower(S, towers[b], near, body);
                 if (body.h > tallest)
                 {
                     tallest = body.h;
@@ -343,27 +342,38 @@ namespace screens
                 circle(bx, by, px(1.5f), theme::kPinkHi);
             }
         }
+    }
 
-        // a hill line: y at x (the sum of a few slow waves), filled down to `bottom` in narrow quads
-        float hillY(float x, float base, float amp, float seed, float s)
-        {
-            const float u = x / s;
-            return base - amp * (0.55f * std::sin(u * 5.1f + seed) + 0.30f * std::sin(u * 11.7f + seed * 2.1f) +
-                                 0.15f * std::sin(u * 23.0f + seed * 0.7f));
-        }
+    namespace
+    {
+        using namespace scene;
 
-        void hills(const Scene &S, float base, float amp, float seed, float bottom, Color c, Color rim = 0)
+        // downtown
+        const std::vector<Tower> kTowers = {
+            {0.585f, 0.040f, 0.090f, 0}, {0.622f, 0.046f, 0.150f, 3}, {0.664f, 0.052f, 0.118f, 2},
+            {0.712f, 0.038f, 0.176f, 3}, {0.746f, 0.050f, 0.104f, 1}, {0.792f, 0.044f, 0.132f, 2},
+            {0.832f, 0.036f, 0.080f, 0},
+        };
+
+        // the sun: a big disc going down behind the mountains, a glow around it, thin bands of haze drifting slowly
+        // across its lower half
+        void sun(const Scene &S, float cx, float cy, float radius)
         {
-            const float step = std::max(px(5), S.w / 240.0f);
-            for (float x = 0; x < S.w; x += step)
+            shadow({cx - radius * 1.4f, cy - radius * 1.3f, radius * 2.8f, radius * 2.6f}, withAlpha(theme::kPinkHi, 0.18f), radius * 0.7f, radius);
+            shadow({cx - radius * 1.05f, cy - radius * 1.05f, radius * 2.1f, radius * 2.1f}, withAlpha(theme::kPink, 0.24f), radius * 0.2f, radius);
+            const Rect disc{cx - radius, cy - radius, radius * 2, radius * 2};
+            const Color top = mix(theme::kPinkHi, core::rgb(0xFFF4D0), 0.45f), bottom = theme::kPink;
+            pushClip({0, 0, S.w, S.horizon});
+            gradient(disc, top, bottom, radius);
+            for (int k = 0; k < 4; ++k)
             {
-                const float x1 = std::min(S.w, x + step + 0.5f);
-                const float y0 = hillY(x, base, amp, seed, S.s), y1 = hillY(x1, base, amp, seed, S.s);
-                const float q[8] = {x, y0, x1, y1, x1, bottom, x, bottom};
-                quad(q, c);
-                if (rim)
-                    line(x, y0, x1, y1, std::max(1.0f, px(1.6f)), rim);
+                float u = 0.15f * float(k) + S.t * 0.012f;
+                u -= std::floor(u);
+                const float y = cy + radius * (0.08f + 0.9f * u);
+                const float th = std::max(px(1.5f), radius * (0.018f + 0.03f * u));
+                rect({disc.x - radius * 0.2f, y, disc.w + radius * 0.4f, th}, withAlpha(theme::kHorizon, 0.55f * (0.4f + 0.6f * u)));
             }
+            popClip();
         }
 
         // the mountains behind the city, in the haze; a higher peak on the left
@@ -463,14 +473,9 @@ namespace screens
 
     void drawBackdrop(Rect r, float hero, bool alive)
     {
-        Scene S;
-        S.w = r.w;
-        S.h = r.h;
-        S.s = std::min(r.w, r.h);
-        S.horizon = std::round(r.h * 0.70f);
-        // the ambient clock: real time (a still frame with reduce motion on)
-        S.t = ui::state.motion > 0 ? float(std::fmod(ui::state.wall + shell.options.clock, 3600.0)) : 20.0f;
-
+        if (launcher::gamePart().drawBackdrop(r, hero, alive))
+            return;
+        Scene S = scene::begin(r);
         sky(S, hero);
         if (hero <= 0.01f)
             return;
@@ -484,13 +489,11 @@ namespace screens
         jets(S); // in front of the sun; behind the cloud streaks, the mountains and the towers
         clouds(S, cx, radius);
         mountains(S);
-        skyline(S, true);
+        skyline(S, kTowers, 0.52f, 0.92f, true);
         ground(S);
         ridge(S);
         popOpacity();
 
-        // the next frame of the scene; never while the game runs (it wants the GPU) or with reduce motion on
-        if (alive && ui::state.motion > 0)
-            ui::wakeAt(ui::state.wall + (platform::window.focused ? 1.0 / 30.0 : 1.0 / 15.0));
+        scene::nextFrame(alive);
     }
 }

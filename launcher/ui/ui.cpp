@@ -123,6 +123,17 @@ namespace ui
         state.focusOrderPrev.swap(state.focusOrder);
         state.focusOrder.clear();
 
+        state.grabbedKeys.clear();
+        if (state.keysGrabbed)
+        {
+            for (int vk = 1; vk < 256; ++vk)
+                if (platform::input.keyPressed[vk])
+                    state.grabbedKeys.push_back(vk);
+            std::fill(std::begin(platform::input.keyPressed), std::end(platform::input.keyPressed), false);
+            platform::input.text.clear();
+        }
+        state.keysGrabbed = false;
+
         const platform::Input &in = platform::input;
         if (in.pressed[platform::kMouseLeft])
             state.focusVisible = false;
@@ -307,6 +318,12 @@ namespace ui
         if (out.hovered && !state.touch)
             state.cursor = platform::Cursor::Hand;
         return out;
+    }
+
+    const std::vector<int> &grabKeys()
+    {
+        state.keysGrabbed = true;
+        return state.grabbedKeys;
     }
 
     void requestFocus(Id id) { state.focusRequest = id; }

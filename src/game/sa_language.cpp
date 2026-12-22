@@ -1,7 +1,7 @@
 // [sa] The game's text language (sa_language.h).
 #include "game/sa_language.h"
 #include "game/sa_addr.h" // its guest addresses
-#include "game/sa_hook.h" // [sa] sa_hook::tryReplace / replace
+#include "core/guest/hook.h" // [sa] core::hook::tryReplace / replace
 
 #include "game/sa_mods.h"
 
@@ -73,7 +73,7 @@ namespace sa::language
 
         bool hook(PS2Runtime &runtime, uint32_t addr, PS2Runtime::RecompiledFunction &orig, PS2Runtime::RecompiledFunction fn)
         {
-            if (sa_hook::tryReplace(runtime, addr, fn, orig))
+            if (core::hook::tryReplace(runtime, addr, fn, orig))
                 return true;
             std::fprintf(stderr, "[sa-language] cannot hook 0x%x: the game's own language stays\n", addr);
             return false;

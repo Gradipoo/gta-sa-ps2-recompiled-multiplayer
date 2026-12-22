@@ -21,8 +21,6 @@ namespace sa_android
     // the pad stays blocked until every button is let go (platform_sdl3.cpp), so the press that closed it is not the game's.
     void setPanelOpen(bool open);
     bool panelOpen();
-    void setHostPaused(bool paused);
-    bool hostPaused();
     // The real gamepad as SDL reads it (snapshotGamepad, before the merge): 1 << GamepadButton, plus kGuideBit for its
     // Home / Guide button.
     constexpr uint32_t kGuideBit = 1u << 16;

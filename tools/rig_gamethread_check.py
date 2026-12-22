@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hidden control-channel check of the rig commands that run on the game thread (src/debug/rig.cpp, bugs3).
+"""Hidden control-channel check of the rig commands that run on the game thread (src/game/sa_rig.cpp, bugs3).
 
     python3 tools/rig_gamethread_check.py --exe <quick build>/sa --iso <iso> --data <dir with cache/ mc0/ mc1/> [--port 49060]
 

@@ -18,12 +18,22 @@ namespace settings::profiles
 {
     namespace J = touch::json;
 
+    namespace
+    {
+        std::vector<Member> g_gameMembers; // useMembers(): another game's files
+    }
+
+    void useMembers(std::vector<Member> files) { g_gameMembers = std::move(files); }
+
     const std::vector<Member> &members()
     {
+        if (!g_gameMembers.empty())
+            return g_gameMembers;
         static const std::vector<Member> m = {
             {"sa.ini", false, true},
             {"launcher.ini", false, true},
             {"trainer.ini", false, true},
+            {"modkeys.ini", false, true}, // [sa] the keys the player changed for mods (core/mods/mod_keymap_core.h): per profile like the rest
             {"touch_controls.json", true, false},
         };
         return m;
@@ -266,6 +276,8 @@ namespace settings::profiles
                 return true;
         if (k.rfind("window.", 0) == 0) // placement: this computer's screens
             return true;
+        if (k.rfind("net.", 0) == 0) // multiplayer: the player's name, join codes, a friend's address
+            return true;
         for (const char *tail : {"dir", "path", "folder", "iso", "file"})
         {
             const std::string t = tail;
@@ -295,6 +307,14 @@ namespace settings::profiles
                 out.emplace_back(k, v);
         }
         return out;
+    }
+
+    bool needsDefaultsMark(const std::string &iniText)
+    {
+        for (const auto &[k, v] : parseIni(iniText))
+            if (k == "defaults.version" || k != "iso")
+                return false;
+        return true;
     }
 
     std::string setKeys(const std::string &text, const std::vector<std::pair<std::string, std::string>> &values)

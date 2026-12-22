@@ -49,7 +49,7 @@ def spirv_to_msl(spirv_cross, words, stage, source, entry, workdir):
             f.write(struct.pack("<%dI" % len(words), *words))
         cmd = [spirv_cross, patched, "--msl", "--msl-version", MSL_VERSION, "--msl-decoration-binding",
                "--rename-entry-point", "main", ENTRY, stage]
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        result = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
         if result.returncode != 0:
             raise hlsl_spirv.ShaderError("SPIRV-Cross failed on %s %s" % (source, entry), result.stdout + result.stderr)
         return result.stdout

@@ -10,11 +10,16 @@
 // the top row. Styles (Settings::style): Neon (the default) - dark translucent glass, a glowing neon outline in the
 // button's own colour; Minimal - faint glass, thin lines, no glow; Outline - the neon lines only, no fill. Every style:
 // faint while idle, bright while held, a short press animation (the control sinks, its glass fills with its colour and
-// the line goes white-hot, then fades back). The layout editor adds its panel (touch_editor.h), the selection's frame and, while
+// the line goes white-hot, then fades back). The layout editor adds its bar, tools and sheet (touch_editor.h), the selection's frame and, while
 // dragging with snapping on, the grid.
 #include "platform/touch/touch.h"
+#include "platform/touch/touch_icons.h"
 #include "platform/touch/touch_internal.h"
 
+#include <map>
+#include <cstring>
+#include <string>
+#include <vector>
 #include "imgui.h"
 #include "imgui_internal.h"
 
@@ -64,10 +69,18 @@ namespace touch
             ImFont *font = nullptr;
             float opacity = 0.65f, line = 1.5f, dp = 1.0f;
             int style = Neon;
+            bool muted = false; // [sa] TOUCHICONS: with action icons the button colours are faded and nothing glows
 
             ImU32 c(float a, uint32_t rgb) const
             {
                 const float al = std::clamp(a, 0.0f, 1.0f);
+                if (muted) // most of the way to a soft grey; white and the dark glass hardly move
+                {
+                    const uint32_t r = rgb >> 16 & 0xFF, g = rgb >> 8 & 0xFF, b = rgb & 0xFF;
+                    const uint32_t grey = (r * 30 + g * 59 + b * 11) / 100;
+                    const auto fade = [grey](uint32_t v) { return (v * 35 + grey * 65) / 100; };
+                    rgb = fade(r) << 16 | fade(g) << 8 | fade(b);
+                }
                 return IM_COL32(rgb >> 16 & 0xFF, rgb >> 8 & 0xFF, rgb & 0xFF, static_cast<int>(al * 255.0f + 0.5f));
             }
             // the state's strength: faint while idle, bright while held (t: the press animation)
@@ -76,7 +89,7 @@ namespace touch
                 const float idle = opacity * 0.85f, held = std::min(1.0f, opacity + 0.3f);
                 return idle + (held - idle) * t;
             }
-            bool glows() const { return style != Minimal; }
+            bool glows() const { return style != Minimal && !muted; }
 
             // a word centred at (x, y), shrunk to fit maxW (the shoulder marks: L1, R2 ...)
             void word(const char *s, float x, float y, float maxW, float size, ImU32 col) const
@@ -92,6 +105,13 @@ namespace touch
                 }
                 // whole pixels for the baseline: crisper glyphs
                 dl->AddText(f, size, ImVec2(std::round(x - ts.x * 0.5f), std::round(y - ts.y * 0.5f)), col, s);
+            }
+
+            // the same from x on
+            void wordLeft(const char *s, float x, float y, float maxW, float size, ImU32 col) const
+            {
+                const float w = (font ? font : ImGui::GetFont())->CalcTextSizeA(size, FLT_MAX, 0.0f, s).x;
+                word(s, x + std::min(w, maxW) * 0.5f, y, maxW, size, col);
             }
 
             int segments(float r) const { return std::clamp(static_cast<int>(r * 0.5f), 24, 96); }
@@ -160,8 +180,101 @@ namespace touch
             }
         }
 
+        // [sa] TOUCHICONS: every icon in one texture, made on first use
+        constexpr int kIconPx = 128, kIconCols = 10;
+        struct Icon
+        {
+            ImVec2 uv0, uv1;
+        };
+        struct IconAtlas
+        {
+            ImGuiContext *owner = nullptr;
+            std::string pack;
+            int version = 0;
+            ImTextureData *tex = nullptr;
+            std::map<std::string, Icon> icons;
+        } g_atlas;
+
+        std::vector<ImTextureData *> g_oldAtlases; // until the renderer is done with them
+
+        void buildIcons(const std::string &pack)
+        {
+            for (size_t i = 0; i < g_oldAtlases.size();)
+                if (g_oldAtlases[i]->Status == ImTextureStatus_Destroyed)
+                {
+                    ImGui::UnregisterUserTexture(g_oldAtlases[i]);
+                    IM_DELETE(g_oldAtlases[i]);
+                    g_oldAtlases.erase(g_oldAtlases.begin() + static_cast<long>(i));
+                }
+                else
+                    ++i;
+            const bool sameContext = g_atlas.owner == ImGui::GetCurrentContext();
+            if (sameContext && g_atlas.pack == pack && g_atlas.version == detail::iconVersion)
+                return;
+            if (sameContext && g_atlas.tex) // another pack: the old texture goes
+            {
+                ImTextureData *t = g_atlas.tex;
+                t->Status = t->Status == ImTextureStatus_WantCreate ? ImTextureStatus_Destroyed : ImTextureStatus_WantDestroy;
+                t->UnusedFrames = 1;
+                g_oldAtlases.push_back(t);
+            }
+            if (!sameContext)
+                g_oldAtlases.clear();
+            g_atlas = IconAtlas{};
+            g_atlas.owner = ImGui::GetCurrentContext();
+            g_atlas.pack = pack;
+            g_atlas.version = detail::iconVersion;
+            const std::vector<std::string> &names = touch::icons::builtinNames();
+            if (names.empty())
+                return;
+            const int w = kIconCols * kIconPx, h = (static_cast<int>(names.size()) + kIconCols - 1) / kIconCols * kIconPx;
+            ImTextureData *td = IM_NEW(ImTextureData)();
+            td->Create(ImTextureFormat_RGBA32, w, h);
+            std::memset(td->Pixels, 0, static_cast<size_t>(w) * h * 4);
+            const std::string packs = pack.empty() ? std::string() : iconPacksDir();
+            const std::string dir = packs.empty() ? std::string() : packs + "/" + pack;
+            std::vector<uint8_t> a;
+            constexpr int kInner = kIconPx - 4; // a clear edge, so neighbours never bleed in
+            for (size_t i = 0; i < names.size(); ++i)
+            {
+                if (!touch::icons::load(names[i], dir, kInner, a))
+                    continue;
+                const int ox = static_cast<int>(i) % kIconCols * kIconPx + 2, oy = static_cast<int>(i) / kIconCols * kIconPx + 2;
+                for (int y = 0; y < kIconPx - 4; ++y)
+                {
+                    uint8_t *to = static_cast<uint8_t *>(td->GetPixelsAt(ox - 2, oy + y));
+                    std::memset(to, 0, 8);
+                    for (int x = 0; x < kInner; ++x)
+                    {
+                        uint8_t *px = to + (x + 2) * 4;
+                        px[0] = px[1] = px[2] = 255;
+                        px[3] = a[static_cast<size_t>(y) * kInner + x];
+                    }
+                }
+                g_atlas.icons[names[i]] = {ImVec2(static_cast<float>(ox) / w, static_cast<float>(oy) / h),
+                                           ImVec2(static_cast<float>(ox + kInner) / w, static_cast<float>(oy + kInner) / h)};
+            }
+            ImGui::RegisterUserTexture(td);
+            g_atlas.tex = td;
+        }
+
+        const Icon *iconFor(const std::string &label)
+        {
+            const auto it = g_atlas.icons.find(touch::icons::iconName(label));
+            return it == g_atlas.icons.end() ? nullptr : &it->second;
+        }
+
+        // g = half its size
+        void drawButtonIcon(const Pen &p, const Icon &ic, float x, float y, float g, ImU32 col, bool mirrored = false)
+        {
+            ImVec2 uv0 = ic.uv0, uv1 = ic.uv1;
+            if (mirrored)
+                std::swap(uv0.x, uv1.x);
+            p.dl->AddImage(g_atlas.tex->GetTexRef(), ImVec2(x - g, y - g), ImVec2(x + g, y + g), uv0, uv1, col);
+        }
+
         // a round button: the glass, the neon ring in its colour, the face symbol or the button's mark (R1, L3 ...)
-        void disc(const Pen &p, const ControlSpec &c, const Placed &k, float t)
+        void disc(const Pen &p, const ControlSpec &c, const Placed &k, float t, const Icon *ic)
         {
             const float sink = 1.0f - 0.05f * t; // a press sinks it a little
             const float x = k.cx, y = k.cy, r = k.r * sink, a = p.alpha(t);
@@ -170,6 +283,11 @@ namespace touch
             p.glassDisc(x, y, r, rgb, a, t);
             const float th = std::max(p.line * 1.2f, r * 0.07f);
             p.ring(x, y, r - th, rgb, a, t, th);
+            if (ic) // the ring keeps the button's colour, so a "press triangle" tip still finds it
+            {
+                drawButtonIcon(p, *ic, x, y, r * 0.58f, p.c(std::min(1.0f, a + 0.3f), kNeonWhite));
+                return;
+            }
             switch (gl)
             {
             case Glyph::Triangle:
@@ -186,7 +304,7 @@ namespace touch
         }
 
         // a shoulder button (L1 / L2 / R1 / R2, both triggers): a rounded tab with its mark
-        void pill(const Pen &p, const ControlSpec &c, const Placed &k, float t)
+        void pill(const Pen &p, const ControlSpec &c, const Placed &k, float t, const Icon *ic)
         {
             const float sink = 1.0f - 0.04f * t;
             const float x = k.cx, y = k.cy, hw = k.halfW() * sink, hh = k.halfH() * sink, a = p.alpha(t);
@@ -198,7 +316,24 @@ namespace touch
             // a trigger (L2 / R2) has a second, inner line along its top: the PS2's deeper trigger
             if (gl == Glyph::L2 || gl == Glyph::R2 || gl == Glyph::L2R2)
                 p.seg(ImVec2(x - hw * 0.55f, y - hh * 0.62f), ImVec2(x + hw * 0.55f, y - hh * 0.62f), rgb, a * 0.5f, t, p.line);
-            p.word(controlGlyphName(gl), x, y + hh * 0.04f, hw * 1.45f, hh * 1.05f, p.c(std::min(1.0f, a + 0.3f), rgb));
+            const ImU32 ink = p.c(std::min(1.0f, a + 0.3f), rgb);
+            if (ic)
+            {
+                const bool left = touch::icons::iconName(c.label) == "look_l";
+                if (c.arrow) // the weapon buttons: the arrow at the outer end, the icon beside it
+                {
+                    const float ax = x + c.arrow * hw * 0.55f, s = hh * 0.34f;
+                    const ImVec2 pts[3] = {ImVec2(ax - c.arrow * s * 0.5f, y - s), ImVec2(ax + c.arrow * s * 0.5f, y), ImVec2(ax - c.arrow * s * 0.5f, y + s)};
+                    p.dl->AddPolyline(pts, 3, ink, 0, p.line * 1.4f);
+                }
+                drawButtonIcon(p, *ic, x - c.arrow * hw * 0.16f, y, hh * 0.82f, p.c(std::min(1.0f, a + 0.3f), kNeonWhite), left);
+            }
+            else if (gl == Glyph::Start) // the marks on the PS2's own buttons: a right-pointing triangle, a flat bar
+                p.dl->AddTriangleFilled(ImVec2(x - hh * 0.36f, y - hh * 0.44f), ImVec2(x + hh * 0.46f, y), ImVec2(x - hh * 0.36f, y + hh * 0.44f), ink);
+            else if (gl == Glyph::Select)
+                p.dl->AddRectFilled(ImVec2(x - hh * 0.52f, y - hh * 0.2f), ImVec2(x + hh * 0.52f, y + hh * 0.2f), ink, hh * 0.15f);
+            else
+                p.word(controlGlyphName(gl), x, y + hh * 0.04f, hw * 1.45f, hh * 1.05f, ink);
         }
 
         void stick(const Pen &p, const ControlSpec &c, const Placed &k, const Controller &ctl, float t)
@@ -267,21 +402,23 @@ namespace touch
             p.poly(outline, 12, true, kNeonDpad, a, held ? std::max(t, 0.5f) : 0.0f, std::max(p.line * 1.2f, r * 0.045f));
         }
 
-        // the top row: small glass pills with a neon outline, each with our own glyph - three dots (hide / show), the
-        // Start mark (pause: a right-pointing triangle), the Select mark (camera: a flat bar), a gear (settings), a
-        // four-point spark (trainer), a pencil (edit)
+        // the top row: small glass pills with a neon outline, each with our own glyph - three dots (hide / show), a gear
+        // (settings), a four-point spark (trainer), two people (multiplayer)
         void topRow(const Pen &p, const Layout &l, const Schema &s, const Controller &ctl)
         {
-            const float hw = l.topHalfW, hh = l.topHalfH, tr = hh * 1.15f, ta = ctl.hidden() ? 0.7f : 1.0f, y = l.topY;
             const float th = std::max(p.line, 1.5f * p.dp);
-            for (size_t i = 0; i < l.topX.size(); ++i)
+            for (size_t i = 0; i < l.tops.size(); ++i)
             {
-                const float x = l.topX[i], t = i < 16 ? g_top[i] : 0.0f;
+                if (!l.topShown(static_cast<int>(i), ctl.editing() ? -1 : ctl.context()))
+                    continue;
+                const float hw = l.tops[i].halfW(), hh = l.tops[i].halfH(), tr = hh * 1.15f, x = l.tops[i].cx, y = l.tops[i].cy;
+                const float ta = (l.topsOff[i] ? 0.3f : ctl.hidden() ? 0.7f : 1.0f) * ctl.options().topOpacity;
+                const float t = i < 16 ? g_top[i] : 0.0f;
                 const std::string &id = s.top[i].id;
                 const uint32_t rgb = id == "hide"       ? kNeonL1
                                      : id == "settings" ? kNeonL2
                                      : id == "trainer"  ? kNeonR1
-                                     : id == "edit"     ? kNeonR2
+                                     : id == "multiplayer" ? kNeonR2
                                                         : kNeonWhite;
                 p.dl->AddRectFilled(ImVec2(x - hw, y - hh), ImVec2(x + hw, y + hh), p.c(0.5f * ta, kBody), hh);
                 if (t > 0.01f)
@@ -295,10 +432,6 @@ namespace touch
                     if (ctl.hidden())
                         p.dl->AddLine(ImVec2(x - hw * 0.6f, y + hh * 0.55f), ImVec2(x + hw * 0.6f, y - hh * 0.55f), p.c(0.85f, kNeonWhite), th);
                 }
-                else if (id == "pause") // Start
-                    p.dl->AddTriangleFilled(ImVec2(x - tr * 0.3f, y - tr * 0.36f), ImVec2(x + tr * 0.38f, y), ImVec2(x - tr * 0.3f, y + tr * 0.36f), inkc);
-                else if (id == "camera") // Select
-                    p.dl->AddRectFilled(ImVec2(x - tr * 0.42f, y - tr * 0.15f), ImVec2(x + tr * 0.42f, y + tr * 0.15f), inkc, tr * 0.15f);
                 else if (id == "settings")
                 {
                     p.dl->AddCircle(ImVec2(x, y), tr * 0.3f, inkc, 20, th);
@@ -307,15 +440,6 @@ namespace touch
                         const float a = k * kPi / 4.0f, ca = std::cos(a), sa = std::sin(a);
                         p.dl->AddLine(ImVec2(x + ca * tr * 0.36f, y + sa * tr * 0.36f), ImVec2(x + ca * tr * 0.52f, y + sa * tr * 0.52f), inkc, th * 1.2f);
                     }
-                }
-                else if (id == "edit")
-                {
-                    // a pencil: a slanted body, its tip and a short line under it
-                    const ImVec2 a(x + tr * 0.36f, y - tr * 0.36f), b(x - tr * 0.22f, y + tr * 0.22f);
-                    p.dl->AddLine(a, b, inkc, th * 2.2f);
-                    p.dl->AddTriangleFilled(ImVec2(b.x - tr * 0.2f, b.y + tr * 0.2f), ImVec2(b.x - tr * 0.02f, b.y - tr * 0.1f),
-                                            ImVec2(b.x + tr * 0.1f, b.y + tr * 0.02f), inkc);
-                    p.dl->AddLine(ImVec2(x - tr * 0.1f, y + tr * 0.42f), ImVec2(x + tr * 0.4f, y + tr * 0.42f), inkc, th);
                 }
                 else if (id == "trainer")
                 {
@@ -329,6 +453,14 @@ namespace touch
                     p.dl->AddConcavePolyFilled(pts, 8, inkc);
                     p.dl->AddCircleFilled(ImVec2(x + tr * 0.42f, y - tr * 0.34f), tr * 0.1f, p.c(0.95f * ta, kNeonR2), 12);
                 }
+                else if (id == "multiplayer")
+                    for (int d = -1; d <= 1; d += 2) // a head and shoulders each
+                    {
+                        const float px = x + d * tr * 0.36f, foot = y + tr * 0.46f, sh = tr * 0.29f;
+                        p.dl->AddCircleFilled(ImVec2(px, y - tr * 0.2f), tr * 0.2f, inkc, 16);
+                        p.dl->PathArcTo(ImVec2(px, foot), sh, kPi, 2.0f * kPi, 12);
+                        p.dl->PathFillConvex(inkc);
+                    }
             }
         }
 
@@ -355,80 +487,176 @@ namespace touch
             p.dl->AddLine(ImVec2(x + r * 0.08f, y - r * 0.3f), ImVec2(x + r * 0.22f, y - r * 0.5f), ink, th);
         }
 
-        // the editor's panel (touch_editor.h)
-        void panel(const Pen &p, const EditorPanel &ep)
+        // ---- the layout editor (touch_editor.h), in the menus' colours (ui/theme.h's palette) ----
+        constexpr uint32_t kPanel = 0x120E16, kControl = 0x2A2231, kControlLine = 0x4A3E52, kDim = 0xB0A69F, kOnAccent = 0x1E0F04, kRed = 0xF0605A;
+
+        // an arc from a0 to a1 (radians, clockwise) with an arrow head at its end
+        void arcArrow(const Pen &p, float x, float y, float r, float a0, float a1, ImU32 col, float th)
+        {
+            p.dl->PathArcTo(ImVec2(x, y), r, a0, a1, 24);
+            p.dl->PathStroke(col, 0, th);
+            const float d = a1 > a0 ? 1.0f : -1.0f, ex = x + std::cos(a1) * r, ey = y + std::sin(a1) * r;
+            const float tx = -std::sin(a1) * d, ty = std::cos(a1) * d, nx = std::cos(a1), ny = std::sin(a1), h = r * 0.62f;
+            p.dl->AddTriangleFilled(ImVec2(ex + tx * h, ey + ty * h), ImVec2(ex + nx * h * 0.85f, ey + ny * h * 0.85f),
+                                    ImVec2(ex - nx * h * 0.85f, ey - ny * h * 0.85f), col);
+        }
+
+        // g: half the icon's size
+        void editorIcon(const Pen &p, PanelIcon icon, float cx, float cy, float g, ImU32 col)
+        {
+            const float th = std::max(1.5f, g * 0.24f);
+            auto line = [&](float x0, float y0, float x1, float y1) { p.dl->AddLine(ImVec2(cx + x0 * g, cy + y0 * g), ImVec2(cx + x1 * g, cy + y1 * g), col, th); };
+            auto chevron = [&](float dx, float dy) {
+                const ImVec2 pts[3] = {ImVec2(cx - dx * g * 0.35f - dy * g * 0.7f, cy - dy * g * 0.35f - dx * g * 0.7f), ImVec2(cx + dx * g * 0.35f, cy + dy * g * 0.35f),
+                                       ImVec2(cx - dx * g * 0.35f + dy * g * 0.7f, cy - dy * g * 0.35f + dx * g * 0.7f)};
+                p.dl->AddPolyline(pts, 3, col, 0, th);
+            };
+            switch (icon)
+            {
+            case PanelIcon::Grip:
+                for (int k = 0; k < 6; ++k)
+                    p.dl->AddCircleFilled(ImVec2(cx + (k % 2 ? 0.3f : -0.3f) * g, cy + static_cast<float>(k / 2 - 1) * 0.62f * g), g * 0.13f, col, 12);
+                break;
+            case PanelIcon::Minus: line(-0.8f, 0, 0.8f, 0); break;
+            case PanelIcon::Plus: line(-0.8f, 0, 0.8f, 0), line(0, -0.8f, 0, 0.8f); break;
+            case PanelIcon::Left: chevron(-1, 0); break;
+            case PanelIcon::Right: chevron(1, 0); break;
+            case PanelIcon::Down: chevron(0, 1); break;
+            case PanelIcon::Undo: // back along an arch
+                p.dl->PathLineTo(ImVec2(cx - g * 0.5f, cy - g * 0.4f));
+                p.dl->PathArcTo(ImVec2(cx + g * 0.3f, cy + g * 0.15f), g * 0.55f, -kPi / 2.0f, kPi / 2.0f, 20);
+                p.dl->PathLineTo(ImVec2(cx - g * 0.45f, cy + g * 0.7f));
+                p.dl->PathStroke(col, 0, th);
+                p.dl->AddTriangleFilled(ImVec2(cx - g, cy - g * 0.4f), ImVec2(cx - g * 0.35f, cy - g * 0.9f), ImVec2(cx - g * 0.35f, cy + g * 0.1f), col);
+                break;
+            case PanelIcon::More: // sliders
+                for (int k = 0; k < 2; ++k)
+                {
+                    const float y = k ? 0.42f : -0.42f, knob = k ? -0.35f : 0.35f;
+                    line(-0.9f, y, knob - 0.28f, y), line(knob + 0.28f, y, 0.9f, y);
+                    p.dl->AddCircle(ImVec2(cx + knob * g, cy + y * g), g * 0.26f, col, 20, th);
+                }
+                break;
+            case PanelIcon::Group: // four buttons held together
+                for (int k = 0; k < 4; ++k)
+                    p.dl->AddCircleFilled(ImVec2(cx + (k % 2 ? 0.38f : -0.38f) * g, cy + (k / 2 ? 0.38f : -0.38f) * g), g * 0.24f, col, 16);
+                p.dl->AddRect(ImVec2(cx - g * 0.95f, cy - g * 0.95f), ImVec2(cx + g * 0.95f, cy + g * 0.95f), col, g * 0.35f, 0, th * 0.8f);
+                break;
+            case PanelIcon::Eye:
+            case PanelIcon::EyeOff:
+                p.dl->PathArcTo(ImVec2(cx, cy + g * 0.62f), g * 1.15f, -kPi * 0.82f, -kPi * 0.18f, 20);
+                p.dl->PathArcTo(ImVec2(cx, cy - g * 0.62f), g * 1.15f, kPi * 0.18f, kPi * 0.82f, 20);
+                p.dl->PathStroke(col, ImDrawFlags_Closed, th * 0.9f);
+                p.dl->AddCircleFilled(ImVec2(cx, cy), g * 0.28f, col, 20);
+                if (icon == PanelIcon::EyeOff)
+                    line(-0.8f, 0.8f, 0.8f, -0.8f);
+                break;
+            case PanelIcon::Reset: arcArrow(p, cx, cy, g * 0.68f, -kPi * 0.35f, -kPi * 1.95f, col, th); break;
+            default: break;
+            }
+        }
+
+        void editorCard(const Pen &p, const PanelRect &r, float round, float solid, float a)
+        {
+            for (int i = 1; i <= 3; ++i) // a soft shadow
+                p.dl->AddRect(ImVec2(r.x0 - i * p.dp, r.y0 - i * p.dp), ImVec2(r.x1 + i * p.dp, r.y1 + i * p.dp), p.c((0.2f - 0.05f * i) * a, 0), round + i * p.dp, 0, p.dp * 1.5f);
+            p.dl->AddRectFilled(ImVec2(r.x0, r.y0), ImVec2(r.x1, r.y1), p.c(solid * a, kPanel), round);
+            p.dl->AddRect(ImVec2(r.x0, r.y0), ImVec2(r.x1, r.y1), p.c(0.14f * a, 0xFFFFFF), round, 0, std::max(1.0f, p.dp * 0.8f));
+        }
+
+        // `a`: the bar while a finger moves a control: faint
+        void panel(const Pen &p, const EditorPanel &ep, float a, int held)
         {
             if (ep.items.empty())
                 return;
             const float rr = ep.target * 0.22f;
-            const PanelRect &f = ep.frame;
-            p.dl->AddRectFilled(ImVec2(f.x0, f.y0), ImVec2(f.x1, f.y1), p.c(0.9f, kGlass), rr * 1.4f);
-            p.dl->AddRect(ImVec2(f.x0, f.y0), ImVec2(f.x1, f.y1), p.c(0.5f, kGold), rr * 1.4f, 0, p.line);
-            for (const PanelItem &it : ep.items)
+            if (ep.toast.shown() && !ep.status.empty())
             {
+                editorCard(p, ep.toast, ep.toast.h() * 0.5f, 0.92f, a);
+                p.word(ep.status.c_str(), (ep.toast.x0 + ep.toast.x1) * 0.5f, (ep.toast.y0 + ep.toast.y1) * 0.5f, ep.toast.w() - ep.target * 0.5f, ep.target * 0.36f,
+                       p.c(a, kInk));
+            }
+            for (const PanelRect *r : {&ep.bar, &ep.tools})
+                if (r->shown())
+                    editorCard(p, *r, rr * 1.3f, 0.92f, a);
+            const float accentLine = std::max(1.5f, p.dp * 1.4f);
+            for (size_t i = 0; i < ep.items.size(); ++i)
+            {
+                if (i == ep.sheetFrom)
+                    editorCard(p, ep.sheet, rr * 1.3f, 1.0f, a);
+                const PanelItem &it = ep.items[i];
                 const PanelRect &r = it.r;
-                const float cx = (r.x0 + r.x1) / 2.0f, cy = (r.y0 + r.y1) / 2.0f;
+                const float cy = (r.y0 + r.y1) / 2.0f, t = r.h(), size = t * 0.4f, g = t * 0.24f, side = t * 0.3f;
+                float cx = (r.x0 + r.x1) / 2.0f;
                 if (it.field)
                 {
                     p.dl->AddRectFilled(ImVec2(r.x0, r.y0), ImVec2(r.x1, r.y1), p.c(0.95f, kInk), rr);
                     continue;
                 }
-                if (it.act == PanelAct::None)
+                const float on = a * (it.enabled ? 1.0f : 0.35f);
+                const bool plain = it.act == PanelAct::None || it.act == PanelAct::Grip;
+                const bool filled = it.primary || it.danger || (it.on && !it.toggle);
+                if (!plain)
                 {
-                    p.word(it.label.c_str(), cx, cy, r.w(), ep.fontSize, p.c(0.95f, kInk));
+                    const uint32_t fill = it.danger ? kRed : it.primary ? kGreen : it.on && !it.toggle ? kOrange : kControl;
+                    p.dl->AddRectFilled(ImVec2(r.x0, r.y0), ImVec2(r.x1, r.y1), p.c((filled ? 1.0f : 0.85f) * on, fill), rr);
+                    if (static_cast<int>(i) == held)
+                        p.dl->AddRectFilled(ImVec2(r.x0, r.y0), ImVec2(r.x1, r.y1), p.c(0.16f, 0xFFFFFF), rr);
+                    if (it.picked && !it.on)
+                        p.dl->AddRect(ImVec2(r.x0, r.y0), ImVec2(r.x1, r.y1), p.c(on, kOrange), rr, 0, accentLine);
+                }
+                const ImU32 col = p.c(on, filled ? kOnAccent : it.act == PanelAct::Grip ? kDim : kInk);
+                float room = r.w() - t * 0.3f;
+                if (it.toggle) // the switch at the right
+                {
+                    const float sw = t * 0.78f, sh = t * 0.42f, x1 = r.x1 - side, x0 = x1 - sw, k = it.on ? x1 - sh / 2.0f : x0 + sh / 2.0f;
+                    p.dl->AddRectFilled(ImVec2(x0, cy - sh / 2.0f), ImVec2(x1, cy + sh / 2.0f), p.c(on, it.on ? kGreen : kControlLine), sh / 2.0f);
+                    p.dl->AddCircleFilled(ImVec2(k, cy), sh * 0.38f, p.c(on, kInk), 24);
+                    room = x0 - r.x0 - 2.0f * side;
+                }
+                else if (it.icon != PanelIcon::None && !it.label.empty()) // a word and a chevron
+                {
+                    editorIcon(p, it.icon, r.x1 - side - g * 0.4f, cy, g * 0.75f, col);
+                    room = r.w() - 2.2f * side - g;
+                    cx = r.x0 + side * 0.7f + room / 2.0f;
+                }
+                else if (it.icon != PanelIcon::None)
+                {
+                    editorIcon(p, it.icon, cx, cy, g, col);
                     continue;
                 }
-                const float a = it.enabled ? 1.0f : 0.35f;
-                const uint32_t fill = it.primary ? kGreen : it.on ? kOrange : 0x3A3442;
-                p.dl->AddRectFilled(ImVec2(r.x0, r.y0), ImVec2(r.x1, r.y1), p.c(0.95f * a, fill), rr);
-                p.dl->AddRect(ImVec2(r.x0, r.y0), ImVec2(r.x1, r.y1), p.c(0.45f * a, kInk), rr, 0, p.line * 0.8f);
-                const ImU32 col = it.primary || it.on ? p.c(a, kGlass) : p.c(a, kInk);
-                const float g = ep.target * 0.18f, th = std::max(p.line * 1.4f, ep.target * 0.06f);
-                switch (it.icon)
-                {
-                case PanelIcon::Minus: p.dl->AddLine(ImVec2(cx - g, cy), ImVec2(cx + g, cy), col, th); break;
-                case PanelIcon::Plus:
-                    p.dl->AddLine(ImVec2(cx - g, cy), ImVec2(cx + g, cy), col, th);
-                    p.dl->AddLine(ImVec2(cx, cy - g), ImVec2(cx, cy + g), col, th);
-                    break;
-                case PanelIcon::Left:
-                case PanelIcon::Right:
-                {
-                    const float d = it.icon == PanelIcon::Left ? -1.0f : 1.0f;
-                    const ImVec2 pts[3] = {ImVec2(cx - d * g * 0.5f, cy - g), ImVec2(cx + d * g * 0.5f, cy), ImVec2(cx - d * g * 0.5f, cy + g)};
-                    p.dl->AddPolyline(pts, 3, col, 0, th);
-                    break;
-                }
-                default: p.word(it.label.c_str(), cx, cy, r.w() - ep.pad, ep.fontSize, col); break;
-                }
+                if (it.left)
+                    p.wordLeft(it.label.c_str(), r.x0 + (plain ? side * 0.4f : side), cy, room, size, col);
+                else
+                    p.word(it.label.c_str(), cx, cy, room, size, col);
             }
         }
 
-        // The layout name's text field (the panel in its rename mode): an ImGui input, which raises the platform's keyboard
+        // The layout name's text field (the sheet's rename page): an ImGui input, which raises the platform's keyboard
         // (SDL text input) on a phone. Enter keeps the name like OK.
         void nameField(const Pen &p, detail::State &s)
         {
-            if (!s.renaming)
+            if (s.panelPage != PanelPage::Rename)
                 return;
             for (const PanelItem &it : s.panel.items)
             {
                 if (!it.field)
                     continue;
                 const PanelRect &r = it.r;
-                const float fs = s.panel.fontSize * 1.1f;
+                const float fs = r.h() * 0.44f;
                 ImGui::SetNextWindowPos(ImVec2(r.x0, r.y0));
                 ImGui::SetNextWindowSize(ImVec2(r.w(), r.h()));
                 ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
                 ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-                ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(s.panel.pad, std::max(0.0f, (r.h() - fs) / 2.0f)));
-                ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, s.panel.target * 0.22f);
+                ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(r.h() * 0.25f, std::max(0.0f, (r.h() - fs) / 2.0f)));
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, r.h() * 0.22f);
                 ImGui::PushStyleColor(ImGuiCol_FrameBg, ImGui::ColorConvertU32ToFloat4(p.c(1.0f, kInk)));
                 ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(p.c(1.0f, kGlass)));
                 const ImGuiWindowFlags wf = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                                             ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoNav;
                 if (ImGui::Begin("##touch_layout_name", nullptr, wf))
                 {
-                    ImGui::PushFont(g_font, fs);
+                    ImGui::PushFont(p.font, fs);
                     ImGui::SetNextItemWidth(r.w());
                     if (s.renameFocus)
                         ImGui::SetKeyboardFocusHere();
@@ -525,13 +753,18 @@ namespace touch
         p.dp = dp;
         p.line = std::max(1.5f, 1.4f * dp);
         p.style = std::clamp(s.settings.style, 0, 2);
-        animate(ctl, l.controls.size(), l.topX.size());
-        if (ctl.topRowShown())
-        {
+        p.muted = s.settings.icons == 0;
+        animate(ctl, l.controls.size(), l.tops.size());
+        if (ctl.topRowShown() || ctl.editing())
             topRow(p, l, s.schema, ctl);
+        if (ctl.topRowShown())
             debugButton(p, ctl);
-        }
         const int ctx = ctl.context();
+        // [sa] TOUCHICONS: menus keep the PS2 marks, their own prompts name those
+        const bool actions = s.settings.icons == 0 &&
+                             !(ctx >= 0 && ctx < static_cast<int>(s.schema.contexts.size()) && s.schema.contexts[ctx].symbols);
+        if (actions)
+            buildIcons(s.settings.iconPack);
         if (ctl.visible() && !ctl.hidden())
         {
             for (size_t i = 0; i < l.controls.size(); ++i)
@@ -541,12 +774,26 @@ namespace touch
                 const ControlSpec &c = s.schema.controls[i];
                 const Placed &k = l.controls[i];
                 const float t = g_press[i];
+                p.opacity = ctl.options().opacity * (l.off[i] ? 0.3f : 1.0f); // off: only the editor gets here
+                const bool onFoot = ctx >= 0 && ctx < static_cast<int>(s.schema.contexts.size()) && s.schema.contexts[ctx].id == "on_foot";
+                const Icon *ic = nullptr;
+                if (actions && g_atlas.tex)
+                {
+                    if (onFoot && c.weapon && s.game.weaponIcon)
+                        ic = iconFor(s.game.weaponIcon);
+                    if (!ic)
+                        ic = iconFor(c.iconIn(ctx));
+                }
                 switch (c.shape)
                 {
                 case Shape::Stick: stick(p, c, k, ctl, t); break;
-                case Shape::Disc: disc(p, c, k, t); break;
-                case Shape::Pill: pill(p, c, k, t); break;
-                case Shape::Dpad: dpad(p, k, ctl.held(static_cast<int>(i)), t); break;
+                case Shape::Disc: disc(p, c, k, t, ic); break;
+                case Shape::Pill: pill(p, c, k, t, ic); break;
+                case Shape::Dpad:
+                    dpad(p, k, ctl.held(static_cast<int>(i)), t);
+                    if (ic) // in a vehicle: the radio, in the middle of the cross
+                        drawButtonIcon(p, *ic, k.cx, k.cy, k.r * 0.3f, p.c(std::min(1.0f, p.alpha(0.0f) + 0.3f), kNeonWhite));
+                    break;
                 }
             }
         }
@@ -554,6 +801,7 @@ namespace touch
             return;
         ImDrawList *fg = ImGui::GetForegroundDrawList();
         Pen e = p;
+        e.muted = false; // the editor keeps its own colours
         e.dl = fg;
         // the grid while a drag snaps to it, the fold to keep clear
         if (ctl.snap() && ctl.editDragging())
@@ -566,23 +814,24 @@ namespace touch
         }
         if (l.screen.hasFold())
             fg->AddRectFilled(ImVec2(l.screen.foldL, l.screen.foldT), ImVec2(l.screen.foldR, l.screen.foldB), e.c(0.18f, kGold));
-        // the selection: its frame, its name and size
-        const int sel = ctl.editControl(), g = ctl.editGroup();
-        if (sel >= 0 || g >= 0)
+        // the selection: its frame; its size while two fingers pinch (else the tools show it)
+        if (const Box b = ctl.editBox(); b.valid)
         {
-            const Box b = ctl.editWhole() || sel < 0 ? l.groupBox(g, 1u << ctx) : l.controlBox(sel);
-            if (b.valid)
+            const float m = 4.0f * u;
+            fg->AddRect(ImVec2(b.l - m, b.t - m), ImVec2(b.r + m, b.b + m), e.c(0.95f, kOrange), 8.0f * u, 0, e.line * 1.3f);
+            if (ctl.editPinching())
             {
-                const float m = 5.0f * u;
-                fg->AddRect(ImVec2(b.l - m, b.t - m), ImVec2(b.r + m, b.b + m), e.c(0.95f, kGold), 8.0f * u, 0, e.line * 1.4f);
-                char text[96];
-                std::snprintf(text, sizeof text, "%s  %d %%", ctl.editWhole() || sel < 0 ? s.schema.groups[g].name.c_str() : s.schema.controls[sel].id.c_str(),
-                              static_cast<int>(std::lround(ctl.selectionSize() * 100.0f)));
-                const float fs = 13.0f * u, ty = b.t - m - fs * 0.8f;
-                e.word(text, (b.l + b.r) * 0.5f, ty > fs ? ty : b.b + m + fs * 0.8f, 400.0f * u, fs, e.c(1.0f, kGold));
+                char text[16];
+                std::snprintf(text, sizeof text, "%d %%", static_cast<int>(std::lround(ctl.selectionSize() * 100.0f)));
+                const float fs = 16.0f * u, ty = b.t - m - fs * 0.8f;
+                e.word(text, (b.l + b.r) * 0.5f, ty > fs ? ty : b.b + m + fs * 0.8f, 100.0f * u, fs, e.c(1.0f, kInk));
             }
         }
-        panel(e, s.panel);
+        if (s.translated)
+            e.font = ImGui::GetFont(); // in the game: the menus' font
+        if (s.panelPage == PanelPage::Rename)
+            e.dl = p.dl; // the name field is an ImGui window: on the foreground list the panel would hide its text
+        panel(e, s.panel, ctl.editDragging() || ctl.editPinching() ? 0.35f : 1.0f, s.panelFingerDown && !s.barDragged ? s.panelItem : -1);
         nameField(e, s);
         if (g_editorOverlay)
             g_editorOverlay();

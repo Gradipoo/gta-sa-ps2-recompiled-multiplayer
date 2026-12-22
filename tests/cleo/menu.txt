@@ -1,0 +1,49 @@
+; A menu script in the shape PC compilers give it (tools/cleo_holds_live.py): the main loop is `while true`, written as IS_PC_VERSION
+; (0485) + jump if false, and the menu subroutine lies right behind the loop. With the console's own answer (false) the script
+; falls into that subroutine in its first frame: the menu is on screen from the start.
+; Opens with VK 220 (the \ key) when the player uses the keyboard, with pad button 9 (D-pad down) when a gamepad; closes with
+; button 15 (triangle). Shared: 40 = menu open (1 / 0), 41 = times it was opened, 42 = IS_PLAYER_CONTROL_ON every frame.
+03A4 'CLEOMNU'
+0006 @5 0
+:loop
+00D6 0
+0485
+004D @open
+0001 0
+00D6 0
+09E7 0
+004D @locked
+0AB3 42 1
+0002 @keys
+:locked
+0AB3 42 0
+:keys
+00D6 1
+0AB0 220
+!0A4B
+004D @pad
+0050 @open
+0002 @loop
+:pad
+00D6 1
+00E1 0 9
+0A4B
+004D @loop
+0050 @open
+0002 @loop
+:open
+000A @5 1
+0AB3 40 1
+0AB3 41 @5
+08D4 'DUMMY' 90.0 180.0 150.0 1 1 1 1 @1
+08DB @1 0 'DUMMY' 'FEM_ON' 'FEM_OFF' 'DUMMY' 'DUMMY' 'DUMMY' 'DUMMY' 'DUMMY' 'DUMMY' 'DUMMY' 'DUMMY' 'DUMMY' 'DUMMY'
+01B4 0 0
+:opened
+0001 0
+00D6 0
+00E1 0 15
+004D @opened
+08DA @1
+01B4 0 1
+0AB3 40 0
+0051

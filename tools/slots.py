@@ -6,7 +6,7 @@
 
 A slot is a flock on /tmp/sa_slots/KIND.<i> (released by the OS when the process dies, even when killed). Counts: game 2
 (env SA_GAME_SLOTS), build 2 (SA_BUILD_SLOTS). The game itself takes a "game" slot when it runs hidden (PS2X_HIDDEN=1,
-src/game/sa_testslot.cpp; PS2X_NO_SLOT=1 skips it), so every hidden test harness is covered without changes.
+src/core/session/test_slot.cpp; PS2X_NO_SLOT=1 skips it), so every hidden test harness is covered without changes.
 `python3 tools/slots.py --status` lists who holds what."""
 import os
 import sys

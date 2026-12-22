@@ -21,12 +21,15 @@
 // own draw distance: no remap (dd <= 299), the fade band (10 + dd / 15) and the model's streaming request grow with M, and
 // the cut is where dd x M says. At M = 1 nothing is changed. `SA_FOLIAGE=0`: the wrapper only observes (`foliage track`).
 
+#include "game/sa_ramview.h"
 #include "game/sa_wideids.h" // [sa] wide ids: the model-info table's address
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
+#include "util/clock.h" // sa_clock::nowNs
 #include "game/sa_foliage.h"
 #include "game/sa_addr.h" // [sa] game addresses (stage 4: the named constants of this file)
 #include "game/sa_guest.h" // guest RAM readers (inSpan / load / store)
-#include "game/sa_hook.h" // sa_hook::replace
+#include "game/sa_entgeom.h" // [sa] entity rows / collision box / triangle in world space (shared with sa_lodcheck)
+#include "core/guest/hook.h" // core::hook::replace
 #include "util/atomic_util.h" // [sa] storeZero (the far scan counters)
 
 #include "game/sa_drawdist.h"
@@ -35,6 +38,7 @@
 #include "settings/settings.h"
 #include "util/settings_rows.h" // settings::Rows
 #include "ps2_runtime.h"
+#include "runtime/gs/gs_hw_host.h" // gsHwSetGrassFlat
 #include "ps2_runtime_macros.h"
 
 #include <algorithm>
@@ -64,7 +68,7 @@ namespace gtasa::foliage
         std::atomic<uint32_t> g_scaled{0};
         std::atomic<float> g_lastM{1.0f};
 
-        uint8_t *g_ram = nullptr;
+        gtasa::RamPtr g_ram; // game/sa_ramview.h
         PS2Runtime::RecompiledFunction g_origSetup = nullptr;
 
         std::mutex g_mutex;
@@ -79,6 +83,20 @@ namespace gtasa::foliage
         std::atomic<uint64_t> g_trackEnd{0}; // 0: not tracking
         std::string g_trackFile;
         size_t g_trackRows = 0;
+        // ---- Visible-model watch (SA_FOLIAGE_WATCH=1, `foliage watch`; diagnosis of issue 58) --------------------------------------
+        // One log line for every entity that the previous frame drew and that now loses its model (CEntity::DeleteRwObject, with the
+        // caller), and for every one that is in view and in range but not loaded any more, so that it blinks and fades in again.
+        bool g_watch = false;
+        struct Drawn
+        {
+            uint64_t frame = 0; // last frame in a render list
+            float dist = 0.0f;
+            uint8_t alpha = 0, lost = 0;
+        };
+        std::unordered_map<uint32_t, Drawn> g_drawn; // game thread
+        std::atomic<uint32_t> g_watchDel{0}, g_watchGone{0}, g_watchGoneTree{0}, g_watchBlink{0};
+        constexpr uint64_t kWatchBlinkFrames = 60u;
+        PS2Runtime::RecompiledFunction g_origDeleteRw = nullptr;
         bool g_inFarScan = false; // [sa] the far scan's own SetupEntityVisibility calls (game thread; `foliage track` marks them ret | 0x80)
 
         // guest RAM through this file's RDRAM pointer: KSEG-folded address, [a, a + 4) inside PS2_RAM_SIZE (sa_guest.h)
@@ -93,6 +111,44 @@ namespace gtasa::foliage
         {
             const uint32_t mi = rd32(kModelInfoPtrs + 4u * static_cast<uint32_t>(id)) & 0x1FFFFFFFu;
             return mi && rdf(mi + 0x18) <= 300.0f;
+        }
+
+        // ---- Detailed buildings (0.1.3) ----
+        // The 300 remap above holds for every model, not only vegetation: a building with a draw distance of 299 switched to its
+        // low-detail version at 300 units whatever the detail distance was, and one of 150 stopped gaining at 200%. Buildings and
+        // dummies (entity type, low 3 bits of +0x36: 1 and 5) with a draw distance of at most 300 that ask for more than 300 units
+        // take the same way round as the trees, with LODDistMultiplier alone as M. Low-detail models (draw distance above 300) and
+        // everything at 100% keep the game's own handling. SA_DETAIL_FAR=0 / `foliage detail off`: the game's limit.
+        std::atomic<bool> g_detailOn{true};
+        std::atomic<uint32_t> g_detailScaled{0}, g_farEarly{0};
+        bool detailOn() { return g_detailOn.load(std::memory_order_relaxed); }
+
+        // Small bushes, potted palms and cacti have draw distances of 22 - 50 units, tall grass and scrub 59: beyond 100% they are all
+        // gone at the same distance as the latter (draw distance + 20, the end of the game's fade; so is the ground grass, kGrassEnd).
+        // SA_FOLIAGE_EVEN=0 / `foliage even off`: each its own distance.
+        constexpr float kEvenReach = 59.0f, kGameFade = 20.0f;
+        std::atomic<bool> g_evenOn{true};
+        float evenReach(float m, float dd)
+        {
+            if (!g_evenOn.load(std::memory_order_relaxed) || m <= 1.0f || dd <= 0.0f || dd >= kEvenReach)
+                return m;
+            return m * (1.0f + ((kEvenReach + kGameFade) / (dd + kGameFade) - 1.0f) * std::min(1.0f, 2.0f * (m - 1.0f)));
+        }
+
+        // how many times its own draw distance `ent` may be away; 0: the game's own handling
+        float reachFactor(uint32_t ent, int16_t id, float lodMult)
+        {
+            if (id >= kFoliageFirst && id <= kFoliageLast && foliageModel(id))
+                return evenReach(lodMult * (static_cast<float>(g_pct.load(std::memory_order_relaxed)) / 100.0f),
+                                 rdf((rd32(kModelInfoPtrs + 4u * static_cast<uint32_t>(id)) & 0x1FFFFFFFu) + 0x18u));
+            if (!detailOn() || id < 0)
+                return 0.0f;
+            const uint32_t type = sa_guest::rd8(ent + 0x36u) & 7u;
+            if (type != 1u && type != 5u)
+                return 0.0f;
+            const uint32_t mi = rd32(kModelInfoPtrs + 4u * static_cast<uint32_t>(id)) & 0x1FFFFFFFu;
+            const float dd = mi ? rdf(mi + 0x18) : 0.0f;
+            return dd > 0.0f && dd <= 300.0f && dd * lodMult > 300.0f ? lodMult : 0.0f;
         }
 
         // where the game measures D to: the entity's LOD object when it has one, else the entity (0x271878 - 0x271918)
@@ -110,11 +166,131 @@ namespace gtasa::foliage
         }
 
 
+        // ---- The game's own fade at the end of the draw distance (0.1.3) ----
+        // SetupEntityVisibility fades a model without a low-detail version (trees, street objects) over the last 10 + dd / 15 units
+        // (20 for dd <= 150): it sets bit 7 of +0x1D, puts the entity into the render list itself (0x271130, or 0x273CF0 for one of
+        // several near versions of a low-detail model) with the distance in $f12 and returns 0. CVisibilityPlugins::RenderEntity
+        // (0x2922B0) then works out the opacity: (20 + limit - $f12) / band, limit = min(dd x multiplier, far clip + radius).
+        // With the distance divided by M during the call (setupHook) the list got D / M, which at drawing time, with the real
+        // multiplier, is far inside the limit: full opacity, so trees came and went at once as soon as the detail distance was not
+        // 100%. Now the lists get the real distance, and for such an entity $f12 is replaced by the distance at which the game's
+        // formula gives the opacity that D / M has. SA_FOLIAGE_FADE=0 / `foliage fade off`: as before.
+        std::atomic<bool> g_fadeOn{true};
+        std::atomic<uint32_t> g_faded{0};
+        float g_setupScale = 0.0f; // M while the game's SetupEntityVisibility runs on a divided distance (game thread), else 0
+        PS2Runtime::RecompiledFunction g_origRenderEntity = nullptr, g_origAddVisible = nullptr, g_origAddLodScratch = nullptr;
+
+        void watchLine(const char *what, uint32_t ent, const Drawn &d, uint32_t arg);
+        uint32_t watchedModel(uint32_t ent)
+        {
+            return rd32(kModelInfoPtrs + 4u * sa_guest::rd16(ent + 0x22u)) & 0x1FFFFFFFu;
+        }
+        void watchDrawn(uint32_t ent, float dist)
+        {
+            if (!g_watch || !ent)
+                return;
+            const uint32_t mi = watchedModel(ent);
+            const Drawn now{gtasa::drawdist::frameCount(), dist, static_cast<uint8_t>(mi ? sa_guest::rd8(mi + 0xCu) : 0), 0};
+            Drawn &was = g_drawn[ent];
+            // what the player sees as a blink: it stood there solid a moment ago and now begins to fade in again
+            if (was.frame && was.alpha == 255u && now.alpha < 128u && was.frame + kWatchBlinkFrames >= now.frame && (sa_guest::rd8(ent + 0x36u) & 7u) != 3u)
+            {
+                g_watchBlink.fetch_add(1, std::memory_order_relaxed);
+                watchLine("blink", ent, was, 0);
+            }
+            was = now;
+        }
+        void watchLine(const char *what, uint32_t ent, const Drawn &d, uint32_t arg)
+        {
+            const uint32_t mi = watchedModel(ent), id = sa_guest::rd16(ent + 0x22u);
+            std::fprintf(stderr, "[sa-watch] %s frame %llu (drawn %llu) entity %08x type %u model %u refs %d alpha %u -> %u dist %.1f of %.0f x %.2f far %.0f arg %08x\n",
+                         what, static_cast<unsigned long long>(gtasa::drawdist::frameCount()), static_cast<unsigned long long>(d.frame), ent,
+                         static_cast<uint32_t>(sa_guest::rd8(ent + 0x36u)) & 7u, id, mi ? static_cast<int16_t>(sa_guest::rd16(mi + 8u)) : 0, d.alpha,
+                         static_cast<uint32_t>(mi ? sa_guest::rd8(mi + 0xCu) : 0), d.dist, mi ? rdf(mi + 0x18u) : 0.0f, rdf(kLodDistMult), rdf(kFarClip), arg);
+        }
+        // SetupEntityVisibility's answer: 1 and 0 with a model = drawn (or in a list), 2 = out of view / range, 3 = wanted, not loaded
+        void watchSetup(uint32_t ent, uint32_t ret, float dist)
+        {
+            if (ret == 1u)
+                return watchDrawn(ent, dist);
+            if (ret != 3u)
+                return;
+            const auto it = g_drawn.find(ent);
+            const uint64_t now = gtasa::drawdist::frameCount();
+            if (it == g_drawn.end() || it->second.lost || it->second.frame + 1u < now)
+                return;
+            it->second.lost = 1;
+            g_watchGone.fetch_add(1, std::memory_order_relaxed);
+            const uint32_t id = sa_guest::rd16(ent + 0x22u);
+            if (id >= static_cast<uint32_t>(kFoliageFirst) && id <= static_cast<uint32_t>(kFoliageLast))
+                g_watchGoneTree.fetch_add(1, std::memory_order_relaxed);
+            watchLine("gone", ent, it->second, sa_guest::rd32(ent + 0x1Cu));
+        }
+        PS2_GUEST_CC void deleteRwHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t ent = GPR_U32(ctx, 4) & 0x1FFFFFFFu;
+            const auto it = g_drawn.find(ent);
+            if (it != g_drawn.end() && it->second.frame + 1u >= gtasa::drawdist::frameCount() && sa_guest::rd32(ent + 0x18u))
+            {
+                g_watchDel.fetch_add(1, std::memory_order_relaxed);
+                watchLine("model taken", ent, it->second, GPR_U32(ctx, 31));
+            }
+            g_origDeleteRw(rdram, ctx, runtime);
+        }
+
+        // (entity, $f12 distance): the two lists an entity enters from inside SetupEntityVisibility
+        // the distance an entity is added with is scaled, and the entity is noted as drawn
+        void scaleAndWatch(R5900Context *ctx)
+        {
+            if (g_setupScale > 0.0f)
+                ctx->f[12] *= g_setupScale;
+            watchDrawn(GPR_U32(ctx, 4) & 0x1FFFFFFFu, ctx->f[12]);
+        }
+        PS2_GUEST_CC void addVisibleHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            scaleAndWatch(ctx);
+            g_origAddVisible(rdram, ctx, runtime);
+        }
+        PS2_GUEST_CC void addLodScratchHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            scaleAndWatch(ctx);
+            g_origAddLodScratch(rdram, ctx, runtime);
+        }
+
+        PS2_GUEST_CC void renderEntityHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t ent = GPR_U32(ctx, 4) & 0x1FFFFFFFu;
+            if (g_on.load(std::memory_order_relaxed) && g_fadeOn.load(std::memory_order_relaxed) && ent && ent + 0x40u <= PS2_RAM_SIZE &&
+                (sa_guest::rd8(ent + 0x1Du) & 0x81u) == 0x80u)
+            {
+                const int16_t id = static_cast<int16_t>(sa_guest::rd16(ent + 0x22u));
+                const float lodMult = rdf(kLodDistMult);
+                const float m = id >= 0 ? reachFactor(ent, id, lodMult) : 0.0f;
+                if (m > 0.0f && std::fabs(m - 1.0f) > 1e-3f)
+                {
+                    const uint32_t mi = rd32(kModelInfoPtrs + 4u * static_cast<uint32_t>(id)) & 0x1FFFFFFFu;
+                    const uint32_t col = rd32(mi + 0x14u) & 0x1FFFFFFFu;
+                    const float dd = rdf(mi + 0x18u), farLimit = rdf(kFarClip) + (col ? rdf(col + 0x24u) : 0.0f);
+                    const bool lod = rd32(ent + 0x30u) != 0u;
+                    const auto band = [&](float limit) { // 0x292330 - 0x29239C
+                        const float r = std::min(dd, limit);
+                        return !lod && r > 150.0f ? 10.0f + r / 15.0f : 20.0f;
+                    };
+                    const float limitThen = std::min(dd, farLimit), limitNow = std::min(dd * lodMult, farLimit);
+                    const float opacity = std::clamp((20.0f + limitThen - ctx->f[12] / m) / band(limitThen), 0.0f, 1.0f);
+                    if (opacity < 1.0f)
+                        g_faded.fetch_add(1, std::memory_order_relaxed);
+                    ctx->f[12] = 20.0f + limitNow - opacity * band(limitNow);
+                }
+            }
+            g_origRenderEntity(rdram, ctx, runtime);
+        }
+
         // ---- Plants (CPlantMgr: ground grass, plant models; plants.dat) -------------------------------------------------
         // CPlantMgr::Update (0x4890B0, every frame) keeps "location triangles" (CPlantLocTri, 0x54 bytes, a static pool of 256 at
         // 0x8406D0, free list head at 0x66C428 = $gp + 0x1338, next at +0x4C): the ground triangles of the colliding entities
-        // near the camera that carry plants. The VU1 plant program (random numbers, no distance logic) scatters the blades of each
-        // triangle, so the triangles' reach is the whole grass distance. How the game picks them (all found in the ELF, checked
+        // near the camera that carry plants. The VU1 plant program scatters the blades of each triangle
+        // and fades them with the distance (see "Ground grass that follows" below), so both have to reach further. How the game picks them (all found in the ELF, checked
         // with SA_FNTRACE counts and a dump of the pool):
         // - entities come from the entity cache (radius 340 around the camera, 0x489AF0);
         // - for each one, the sections of its collision model that touch a sphere of radius 80 around the camera (0x48A350:
@@ -137,6 +313,7 @@ namespace gtasa::foliage
         constexpr uint32_t kPlantScratch = 0x000BF000u; // unused guest RAM (the runtime's malloc heap, dropped for SA): the camera vector of a call
         std::atomic<bool> g_plantsOn{true};
         bool g_plantsEnvOff = false; // SA_PLANTS=0
+        std::atomic<bool> g_grassShown{true}; // graphics.grass / SA_GRASS / `plants show|hide`: the ground grass is drawn at all
         std::atomic<float> g_plantK{1.0f}; // the factor in force this frame (1 = the game's own radii)
         std::atomic<bool> g_plantRoomy{true};
         std::atomic<int> g_plantFree{256};
@@ -144,8 +321,29 @@ namespace gtasa::foliage
         uint32_t g_extraWanted = 0;
         std::atomic<uint32_t> g_plantProtected{0}, g_plantSphere{0}, g_plantStaleCalls{0}, g_plantSphereCalls{0}, g_plantAddCalls{0}, g_plantAdds{0}, g_plantTested{0}, g_plantHits{0}, g_plantFallback{0};
         PS2Runtime::RecompiledFunction g_origPlantUpdate = nullptr, g_origPlantStale = nullptr, g_origPlantAdd = nullptr, g_origSphere = nullptr, g_origPlantQueue = nullptr;
-        std::atomic<float> g_thinExp{2.5f};
+        std::atomic<float> g_thinExp{2.5f}, g_thinNew{2.5f}; // the old way's, the gentle grass's; SA_PLANT_THIN sets both
         std::atomic<uint32_t> g_plantThinned{0}, g_plantPlantsIn{0}, g_plantPlantsOut{0};
+
+        // ---- Ground grass that follows the draw distance and comes in gently (0.1.3) ------------------------------------------
+        // The VU1 plant program does know the distance: every plant's opacity is (far^2 - d^2) / (far^2 - close^2), and far is 60 units,
+        // close 30 (CGrassRenderer's squares at 0x667F48 / 0x667F4C, in the setup packet). So however far the triangles reached, the
+        // blades beyond 60 units were drawn fully transparent. With the new way (k > 1):
+        // - far = kGrassEnd x k, close = kGrassFull x k, inside the radius where triangles are kept (80 k); both numbers and k travel in guest RAM;
+        // - a triangle's plants are queued in lots of 8, each lot where the game would put those 8 plants (SeedJump) and with its own distance at
+        //   which it leaves: 64 / q^(1/e) for a share q that the lots spread evenly over 0 - 1, so (64 / d)^e of them are left at d, and it
+        //   fades over the last 53 percent: everything is there up to 30 units, as in the game. A triangle no longer gains 8 plants at once;
+        // - a triangle is taken up anywhere inside 80 k, not only in the ring: the collision of fast-passing ground is often loaded later
+        //   than its ring. It fades in over kGrassBirth seconds from when the drawing first sees it;
+        // - a pool that runs full makes k shrink slowly instead of dropping everything beyond 80 at once.
+        // SA_PLANTS_FADE=0 / `plants fade off`: as before. At k = 1 (Original) nothing of this runs.
+        // Do not compare the two right after a teleport: the old way takes triangles up in its ring (195 - 240 units at 300 percent) only,
+        // so the ground stays bare for 200 units around the place, also while walking. The game itself grows its wheat there.
+        constexpr float kGrassEnd = 78.0f, kGrassFull = 40.0f, kGrassThinFrom = 64.0f, kGrassLotFade = 0.53f, kGrassBirth = 1.0f;
+        constexpr float kGameGrassEnd = 60.0f, kGameGrassFull = 30.0f;
+        constexpr uint32_t kGrassKScratch = kPlantScratch + 0x30u; // float: k while the new way is on, else 0 (the game thread writes, the drawing reads)
+        std::atomic<bool> g_grassFade{true};
+        bool grassFadeNow() { return g_grassFade.load(std::memory_order_relaxed) && g_plantsOn.load(std::memory_order_relaxed); }
+        std::atomic<uint32_t> g_lateAdds{0}, g_lateObjects{0};
 
         int plantFreeCount()
         {
@@ -334,32 +532,22 @@ namespace gtasa::foliage
         };
         std::atomic<int> g_fixLog{0}; // `plants fix log N`: the next N analyses with an overlap are written to the run log
 
-        // the world matrix rows (right, forward, up, position) of an entity: its matrix, else the simple transform (position, heading)
-        bool entityRows(uint32_t ent, float m[4][3])
-        {
-            const uint32_t mat = rd32(ent + 0x14) & 0x1FFFFFFFu;
-            if (mat && mat + 0x40 <= PS2_RAM_SIZE)
-            {
-                for (int r = 0; r < 4; ++r)
-                    for (int c = 0; c < 3; ++c)
-                        m[r][c] = rdf(mat + 0x10u * static_cast<uint32_t>(r) + 4u * static_cast<uint32_t>(c));
-                return true;
-            }
-            const float h = rdf(ent + 0x10), cs = std::cos(h), sn = std::sin(h);
-            const float rows[4][3] = {{cs, sn, 0}, {-sn, cs, 0}, {0, 0, 1}, {rdf(ent + 4), rdf(ent + 8), rdf(ent + 0xC)}};
-            std::memcpy(m, rows, sizeof(rows));
-            return true;
-        }
-
         // Every static entity that has collision (the buildings and dummies pools: roads, pavements, kerbs, floors are buildings; the
         // plant manager's own cache holds only entities that have plant surfaces): world box + address, rebuilt in slices
-        // (kFixIndexSlice slots a frame) every kFixIndexEvery frames. Pool = CPool at $gp + 0x830 / 0x838: +0 elements (64 bytes), +4 flag bytes (bit 7 free), +8 size.
+        // (kFixIndexSlice slots a frame) every kFixIndexEvery frames. Pool = CPool at $gp + 0x830 / 0x838: +0 elements (kBuildingElementSize = 56 bytes), +4 flag bytes (bit 7 free), +8 size.
         struct WEnt
         {
             uint32_t ent;
             float lo[3], hi[3];
         };
-        constexpr uint32_t kIndexPools[2] = {0x830u, 0x838u}, kIndexStride = 64u;
+        constexpr uint32_t kIndexPools[2] = {0x830u, 0x838u};
+        // The element step of the index. The pools' real element size is ::gtasa::addr::kBuildingElementSize (56); this index has always
+        // used 64, which reads only every 8th entity right (the others are garbage that fails the collision test): ~260 of ~2000 entities.
+        // The pavement fix was tuned and looked at with that index; with all 2000 entities the lawn also loses a 1-2 m band of grass beside
+        // every kerb. So 64 stays the default until that is decided; SA_FOLIAGE_INDEX_STRIDE56=1 /
+        // `plants index64 off` use the real size.
+        std::atomic<uint32_t> g_indexStride{64u};
+        std::atomic<uint64_t> g_wIndexUs{0};
         constexpr uint32_t kFixIndexSlice = 1500, kFixIndexEvery = 120;
         std::vector<WEnt> g_wIdx, g_wBuild;
         int g_wPool = 2; // 2: not building
@@ -379,44 +567,6 @@ namespace gtasa::foliage
             return cm ? (rd32(cm + 0x2C) & 0x1FFFFFFFu) : 0u;
         }
 
-        // the world box of the CColModel cm's bounding box (8 corners) under the entity rows m
-        void cornerBox(uint32_t cm, const float m[4][3], float lo[3], float hi[3])
-        {
-            for (int a = 0; a < 3; ++a)
-            {
-                lo[a] = 1e9f;
-                hi[a] = -1e9f;
-            }
-            for (int k = 0; k < 8; ++k)
-            {
-                const float cx = rdf(cm + ((k & 1) ? 0x0C : 0x00)), cy = rdf(cm + ((k & 2) ? 0x10 : 0x04)), cz = rdf(cm + ((k & 4) ? 0x14 : 0x08));
-                for (int a = 0; a < 3; ++a)
-                {
-                    const float w = cx * m[0][a] + cy * m[1][a] + cz * m[2][a] + m[3][a];
-                    lo[a] = std::min(lo[a], w);
-                    hi[a] = std::max(hi[a], w);
-                }
-            }
-        }
-
-        // collision triangle t (8 bytes: three u16 vertex indices, the surface at +6) of a model with the vertex array verts
-        // (int16 x3 in 1/128) in world space under the entity rows m: the corners' x, y, z
-        void colTriWorld(uint32_t tris, uint32_t verts, uint32_t t, const float m[4][3], float x[3], float y[3], float z[3])
-        {
-            const uint32_t tp = tris + 8u * t;
-            for (int v = 0; v < 3; ++v)
-            {
-                uint16_t vi = 0;
-                std::memcpy(&vi, g_ram + tp + 2u * static_cast<uint32_t>(v), 2);
-                int16_t q[3];
-                std::memcpy(q, g_ram + verts + 6u * vi, 6);
-                const float px = q[0] / 128.0f, py = q[1] / 128.0f, pz = q[2] / 128.0f;
-                x[v] = px * m[0][0] + py * m[1][0] + pz * m[2][0] + m[3][0];
-                y[v] = px * m[0][1] + py * m[1][1] + pz * m[2][1] + m[3][1];
-                z[v] = px * m[0][2] + py * m[1][2] + pz * m[2][2] + m[3][2];
-            }
-        }
-
         bool entityCol(uint32_t ent, uint32_t &cm, uint32_t &col, uint32_t &verts, uint32_t &tris, uint32_t &nt)
         {
             const int16_t id = static_cast<int16_t>(rd32(ent + 0x20) >> 16);
@@ -434,9 +584,9 @@ namespace gtasa::foliage
         // the entity's world box from its model's bounding box (8 corners)
         bool entityBox(uint32_t ent, uint32_t cm, float lo[3], float hi[3], float m[4][3])
         {
-            if (!entityRows(ent, m))
+            if (!sa_entgeom::entityRows(g_ram, ent, m))
                 return false;
-            cornerBox(cm, m, lo, hi);
+            sa_entgeom::cornerBox(g_ram, cm, m, lo, hi);
             return std::isfinite(lo[0] + hi[0] + lo[1] + hi[1] + lo[2] + hi[2]);
         }
 
@@ -450,6 +600,7 @@ namespace gtasa::foliage
                 g_wPool = 0;
                 g_wCursor = 0;
             }
+            const uint32_t stride = g_indexStride.load(std::memory_order_relaxed);
             const uint32_t pool = rd32(kGp + kIndexPools[g_wPool]) & 0x1FFFFFFFu;
             const uint32_t objs = rd32(pool) & 0x1FFFFFFFu, flags = rd32(pool + 4) & 0x1FFFFFFFu, size = std::min<uint32_t>(rd32(pool + 8), 60000u);
             uint32_t end = std::min(size, g_wCursor + kFixIndexSlice);
@@ -458,11 +609,11 @@ namespace gtasa::foliage
                 {
                     if (g_ram[flags + i] & 0x80)
                         continue;
-                    const uint32_t ent = objs + kIndexStride * i;
+                    const uint32_t ent = objs + stride * i;
                     uint32_t cm, col, verts, tris, nt;
                     WEnt w;
                     float m[4][3];
-                    if (ent + kIndexStride > PS2_RAM_SIZE || !entityCol(ent, cm, col, verts, tris, nt) || !entityBox(ent, cm, w.lo, w.hi, m))
+                    if (ent + stride > PS2_RAM_SIZE || !entityCol(ent, cm, col, verts, tris, nt) || !entityBox(ent, cm, w.lo, w.hi, m))
                         continue;
                     w.ent = ent;
                     g_wBuild.push_back(w);
@@ -487,7 +638,7 @@ namespace gtasa::foliage
         {
             uint32_t cm, col, verts, tris, nt;
             float m[4][3];
-            if (!entityCol(ent, cm, col, verts, tris, nt) || !entityRows(ent, m))
+            if (!entityCol(ent, cm, col, verts, tris, nt) || !sa_entgeom::entityRows(g_ram, ent, m))
                 return;
             for (uint32_t t = 0; t < nt && t < 30000 && n < maxOut; ++t)
             {
@@ -715,7 +866,7 @@ namespace gtasa::foliage
             fx.state = fx.pieces.empty() ? 1 : 2;
         }
 
-        // 0: queue as the game does, 1: nothing, 2: the pieces of *out
+        // 0: queue as the game does, 1: nothing, 2: the pieces of *out, 3: not analysed yet (nothing this frame)
         int fixLookup(const float P[3][3], const Fix **out)
         {
             uint64_t key = 1469598103934665603ull;
@@ -733,7 +884,9 @@ namespace gtasa::foliage
             {
                 g_fixBudgetFrame = frame;
                 g_fixBudgetUsed = 0.0;
+                const auto t0 = std::chrono::steady_clock::now();
                 fixIndexStep(frame);
+                g_wIndexUs.fetch_add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count()), std::memory_order_relaxed);
                 if ((frame & 255u) == 0 && g_fix.size() > 512)
                     for (auto i2 = g_fix.begin(); i2 != g_fix.end();)
                         i2 = (frame - i2->second.lastUse > 600) ? g_fix.erase(i2) : std::next(i2);
@@ -755,7 +908,7 @@ namespace gtasa::foliage
                     return it->second.state == 0 ? 0 : (it->second.state == 1 ? 1 : 2);
                 }
                 g_fixSkipped.fetch_add(1, std::memory_order_relaxed);
-                return 1; // not analysed yet: not drawn this frame (it is analysed within a few frames)
+                return 3; // not analysed yet: not drawn this frame (it is analysed within a few frames)
             }
             const auto t0 = std::chrono::steady_clock::now();
             Fix &fx = g_fix[key];
@@ -774,6 +927,360 @@ namespace gtasa::foliage
 
         bool callOriginal(PS2Runtime::RecompiledFunction fn, uint32_t entry, uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
 
+        // how many lots of 8 of a triangle's `cnt` plants each piece gets (give[], zeroed by the caller); the number of pieces
+        size_t fixShare(const Fix &fx, uint16_t cnt, uint32_t *give)
+        {
+            // A triangle's plants come in units of 8 (the caller's count is 8 or 16). The units are spread over the pieces by their
+            // area (whole shares first, the rest by a lottery); the count is kept as it was while at least half of the triangle is left (the same plants on
+            // less ground) and falls in proportion below that; the fractional unit is decided by the triangle's fixed random number.
+            const float units = static_cast<float>(cnt) / 8.0f * std::min(1.0f, 2.0f * fx.kept);
+            uint32_t total = static_cast<uint32_t>(units + fx.u0);
+            const size_t np = std::min<size_t>(fx.pieces.size(), kFixMaxPieces);
+            uint32_t used = 0;
+            for (size_t i = 0; i < np; ++i)
+            {
+                const float ideal = static_cast<float>(total) * fx.pieces[i].frac / std::max(fx.kept, 1e-6f);
+                give[i] = static_cast<uint32_t>(ideal);
+                used += give[i];
+            }
+            for (uint32_t k = 0; used < total && np && k < 64; ++k, ++used) // the rest by a lottery weighted by area (the triangle's fixed number, stepped by the golden ratio)
+            {
+                const float r = std::fmod(fx.u0 * 7.31f + 0.618034f * static_cast<float>(k + 1), 1.0f) * fx.kept;
+                float acc = 0.0f;
+                size_t pick = np - 1;
+                for (size_t i = 0; i < np; ++i)
+                {
+                    acc += fx.pieces[i].frac;
+                    if (r < acc)
+                    {
+                        pick = i;
+                        break;
+                    }
+                }
+                ++give[pick];
+            }
+            return np;
+        }
+
+        // ---- The drawing's side of the gentle grass. All of it belongs to the thread that draws (guest RAM through g_ram) --------
+        int plantNodeIndex(uint32_t p);
+        constexpr uint32_t kGrassRecords = kPlantPoolCount + kExtraMax, kPopLots = 24u;
+        struct GrassRecord
+        {
+            uint32_t key[3] = {}; // its first corner and its random number: another triangle took the record when they change
+            double born = 0.0;    // drawing clock when the drawing first saw it (or when its pavement cut was ready)
+            uint64_t bornFrame = 0;
+            struct
+            {
+                uint64_t frame = 0; // last drawn frame in view
+                uint32_t lots = 0;
+                float opacity[kPopLots] = {}; // per lot of 8 plants (`plants pop`)
+            } seen[3];
+        };
+        GrassRecord g_grass[kGrassRecords];
+        double g_grassClock = 0.0; // seconds of drawing, a pause counts as one frame
+        uint64_t g_grassFrame = 0;
+
+        // `plants pop`: plants whose opacity changes by more than kPopStep from one frame to the next while their triangle stays in view
+        constexpr float kPopStep = 0.05f;
+        std::atomic<bool> g_popOn{false};
+        std::atomic<uint64_t> g_popIn{0}, g_popOut{0}, g_popDist{0}, g_popFrames{0}, g_popDrawn{0}, g_popSeen{0}, g_popFarthest{0}, g_popNear{0};
+        std::atomic<double> g_popSince{0.0};
+        std::string popReport(const std::string &how)
+        {
+            const double secs = std::max(1e-3, (sa_clock::nowMsF() - g_popSince.load()) / 1000.0);
+            const uint64_t in = g_popIn.load(), out = g_popOut.load(), frames = std::max<uint64_t>(1, g_popFrames.load());
+            char b[400];
+            std::snprintf(b, sizeof(b), "ok secs=%.1f frames=%llu in_per_s=%.1f out_per_s=%.1f at=%.1f drawn=%.0f visible=%.0f farthest=%.1f late=%u late_objects=%u near=%.0f", secs,
+                          static_cast<unsigned long long>(frames), static_cast<double>(in) / secs, static_cast<double>(out) / secs,
+                          static_cast<double>(g_popDist.load()) / static_cast<double>(std::max<uint64_t>(1, in + out)), static_cast<double>(g_popDrawn.load()) / static_cast<double>(frames),
+                          static_cast<double>(g_popSeen.load()) / static_cast<double>(frames), static_cast<double>(g_popFarthest.load()), g_lateAdds.load(), g_lateObjects.load(),
+                          static_cast<double>(g_popNear.load()) / static_cast<double>(frames));
+            if (how != "pop")
+            {
+                for (auto *c : {&g_popIn, &g_popOut, &g_popDist, &g_popFrames, &g_popDrawn, &g_popSeen, &g_popFarthest, &g_popNear})
+                    c->store(0);
+                g_lateAdds.store(0);
+                g_lateObjects.store(0);
+                g_popSince.store(sa_clock::nowMsF());
+                g_popOn.store(how == "pop reset");
+            }
+            return b;
+        }
+        void popStep(float was, float now, float dist)
+        {
+            if (std::fabs(now - was) <= kPopStep)
+                return;
+            (now > was ? g_popIn : g_popOut).fetch_add(8, std::memory_order_relaxed);
+            g_popDist.fetch_add(static_cast<uint64_t>(dist * 8.0f), std::memory_order_relaxed);
+        }
+        // the opacity the VU1 program gives a plant at `d`
+        float grassOpacity(float d)
+        {
+            const float f2 = rdf(kPlantFar2), c2 = rdf(kPlantClose2);
+            return std::clamp((f2 - d * d) / std::max(1.0f, f2 - c2), 0.0f, 1.0f);
+        }
+        void popNote(GrassRecord *r, uint32_t slot, const float *opacity, uint32_t lots, float dist)
+        {
+            lots = std::min(lots, kPopLots);
+            uint32_t seen = 0;
+            for (uint32_t i = 0; i < lots; ++i)
+                seen += opacity[i] > 0.02f ? 8u : 0u;
+            g_popDrawn.fetch_add(8u * lots, std::memory_order_relaxed);
+            g_popSeen.fetch_add(seen, std::memory_order_relaxed);
+            if (seen && static_cast<uint64_t>(dist) > g_popFarthest.load(std::memory_order_relaxed))
+                g_popFarthest.store(static_cast<uint64_t>(dist), std::memory_order_relaxed);
+            if (!r || slot > 2u)
+                return;
+            auto &s = r->seen[slot];
+            const bool compare = s.frame + 1u == g_grassFrame || (s.frame != g_grassFrame && r->bornFrame == g_grassFrame);
+            for (uint32_t i = 0; i < kPopLots; ++i)
+            {
+                const float now = i < lots ? opacity[i] : 0.0f, was = s.frame + 1u == g_grassFrame && i < s.lots ? s.opacity[i] : 0.0f;
+                if (compare && (i < lots || i < s.lots))
+                    popStep(was, now, dist);
+                s.opacity[i] = now;
+            }
+            s.lots = lots;
+            s.frame = g_grassFrame;
+        }
+
+        // once a drawn frame, before the plants: which records hold another triangle than in the last one
+        void grassSeen() // the clock stops during a hitch, so that no plant jumps in opacity
+        {
+            static auto last = std::chrono::steady_clock::now();
+            static uint8_t live[kGrassRecords];
+            const auto now = std::chrono::steady_clock::now();
+            g_grassClock += std::min(0.03, std::chrono::duration<double>(now - last).count());
+            last = now;
+            const bool pop = g_popOn.load(std::memory_order_relaxed);
+            const uint64_t before = g_grassFrame++;
+            std::memset(live, 0, sizeof(live));
+            const float cx = rdf(kCamMatrix + 0x30u), cy = rdf(kCamMatrix + 0x34u);
+            const auto gone = [&](const GrassRecord &r) {
+                for (const auto &s : r.seen)
+                    for (uint32_t i = 0; pop && s.frame == before && before && i < s.lots; ++i)
+                        popStep(s.opacity[i], 0.0f, std::hypot(sa_guest::asFloat(r.key[0]) - cx, sa_guest::asFloat(r.key[1]) - cy));
+            };
+            for (uint32_t li = 0; li < 4; ++li)
+            {
+                uint32_t p = rd32(kPlantListHeads + 4u * li) & 0x1FFFFFFFu;
+                for (uint32_t n = 0; p && n < kGrassRecords; ++n, p = rd32(p + 0x4C) & 0x1FFFFFFFu)
+                {
+                    const int i = plantNodeIndex(p);
+                    if (i < 0)
+                        break;
+                    live[i] = 1;
+                    GrassRecord &r = g_grass[i];
+                    const uint32_t key[3] = {rd32(p), rd32(p + 4), rd32(p + 0x34)};
+                    if (std::memcmp(key, r.key, sizeof(key)) == 0)
+                        continue;
+                    gone(r);
+                    r = GrassRecord{};
+                    std::memcpy(r.key, key, sizeof(key));
+                    r.born = g_grassClock;
+                    r.bornFrame = g_grassFrame;
+                }
+            }
+            for (uint32_t i = 0; i < kGrassRecords; ++i)
+                if (!live[i] && (g_grass[i].key[0] | g_grass[i].key[1] | g_grass[i].key[2]))
+                {
+                    gone(g_grass[i]);
+                    g_grass[i] = GrassRecord{};
+                }
+            if (pop)
+                g_popFrames.fetch_add(1, std::memory_order_relaxed);
+        }
+        // the record of the triangle CPlantMgr::Render is queueing (it keeps it in $s3)
+        GrassRecord *grassRecord(R5900Context *ctx, uint32_t d0)
+        {
+            const uint32_t p = GPR_U32(ctx, 19) & 0x1FFFFFFFu;
+            const int i = GPR_U32(ctx, 31) == kPlantQueueRetAddr ? plantNodeIndex(p) : -1;
+            return i >= 0 && rd32(p) == rd32(d0) && rd32(p + 4) == rd32(d0 + 4) ? &g_grass[i] : nullptr;
+        }
+        float centreDistance(uint32_t d0)
+        {
+            const float gx = (rdf(d0) + rdf(d0 + 0x0C) + rdf(d0 + 0x18)) / 3.0f, gy = (rdf(d0 + 4) + rdf(d0 + 0x10) + rdf(d0 + 0x1C)) / 3.0f;
+            return std::hypot(rdf(kCamMatrix + 0x30u) - gx, rdf(kCamMatrix + 0x34u) - gy);
+        }
+        // the distance on the ground from (px, py) to the triangle P (0 on it)
+        float groundDistance(const float P[3][3], float px, float py)
+        {
+            float best = 1e18f;
+            int side = 0;
+            for (int i = 0; i < 3; ++i)
+            {
+                const float *a = P[i], *b = P[(i + 1) % 3];
+                const float ex = b[0] - a[0], ey = b[1] - a[1], x = px - a[0], y = py - a[1];
+                const float t = std::clamp((x * ex + y * ey) / std::max(1e-6f, ex * ex + ey * ey), 0.0f, 1.0f);
+                best = std::min(best, (x - t * ex) * (x - t * ex) + (y - t * ey) * (y - t * ey));
+                side += ex * y - ey * x >= 0.0f ? 1 : -1;
+            }
+            return side == 3 || side == -3 ? 0.0f : std::sqrt(best);
+        }
+
+        // `plants pop` near=: plants a frame on the triangles that come within 30 units of the camera
+        void popNear(uint32_t d0, uint32_t plants)
+        {
+            float P[3][3];
+            for (uint32_t v = 0; v < 3; ++v)
+                for (uint32_t c = 0; c < 3; ++c)
+                    P[v][c] = rdf(d0 + 12u * v + 4u * c);
+            if (groundDistance(P, rdf(kCamMatrix + 0x30u), rdf(kCamMatrix + 0x34u)) < 30.0f)
+                g_popNear.fetch_add(plants, std::memory_order_relaxed);
+        }
+        void popNoteOld(R5900Context *ctx, uint32_t d0, uint32_t plants)
+        {
+            float o[kPopLots];
+            const float d = centreDistance(d0);
+            popNear(d0, plants);
+            std::fill(std::begin(o), std::end(o), std::min(1.0f, grassOpacity(d) * static_cast<float>(g_ram[d0 + 0x3B]) / 128.0f));
+            popNote(grassRecord(ctx, d0), GPR_U32(ctx, 16), o, plants / 8u, d);
+        }
+
+        // The seed with which the plant program scatters the plants 8 n .. 8 n + 7 of a triangle that has the seed `seed` where it would
+        // put them if it drew the triangle in one go. The seed starts VU1's random register, a 23-bit shift register, and the program
+        // takes a fixed number of steps: 98 from the first 8 plants of a batch to the second, 4582 from a batch of 16 to the next
+        // (96 for each 8, 274 for drawing each plant, the rest between them). The register is linear, so a jump is a table look-up.
+        constexpr uint32_t kRandomBits = (1u << 23) - 1u;
+        struct SeedJump
+        {
+            uint32_t t[3][256];
+            explicit SeedJump(uint32_t steps)
+            {
+                uint32_t column[23];
+                for (uint32_t b = 0; b < 23; ++b)
+                {
+                    uint32_t v = 1u << b;
+                    for (uint32_t n = 0; n < steps; ++n)
+                        v = ((v << 1) ^ ((v >> 4) & 1u) ^ ((v >> 22) & 1u)) & kRandomBits; // RNEXT
+                    column[b] = v;
+                }
+                for (uint32_t part = 0; part < 3; ++part)
+                    for (uint32_t i = 0; i < 256; ++i)
+                    {
+                        t[part][i] = 0;
+                        for (uint32_t b = 0; b < 8 && 8 * part + b < 23; ++b)
+                            t[part][i] ^= (i >> b) & 1u ? column[8 * part + b] : 0u;
+                    }
+            }
+            uint32_t operator()(uint32_t v) const { return t[0][v & 0xFFu] ^ t[1][(v >> 8) & 0xFFu] ^ t[2][(v >> 16) & 0x7Fu]; }
+        };
+
+        // Lots that wait for the game's descriptor buffer. They are written straight into it; only the one that fills it goes through
+        // the game's own function (which sends the buffer off). If an EE checkpoint cuts that call short, the rest goes out with the
+        // next triangle, so no lot is missing for a frame.
+        struct Lot
+        {
+            uint8_t bytes[kPlantTriSize];
+        };
+        std::vector<Lot> g_lots;
+        size_t g_lotAt = 0;
+        uint32_t g_lotSet = 0;
+
+        void grassQueue(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t d0, uint32_t set, uint32_t ra)
+        {
+            if (g_lotAt < g_lots.size() && g_lotSet != set)
+                g_lotAt = g_lots.size();
+            if (g_lotAt >= g_lots.size())
+            {
+                g_lots.clear();
+                g_lotAt = 0;
+            }
+            g_lotSet = set;
+            const float k = rdf(kGrassKScratch), end = kGrassEnd * k;
+            float P[3][3];
+            bool sane = true;
+            for (int v = 0; v < 3; ++v)
+                for (int c = 0; c < 3; ++c)
+                {
+                    P[v][c] = rdf(d0 + 12u * static_cast<uint32_t>(v) + 4u * static_cast<uint32_t>(c));
+                    sane = sane && std::isfinite(P[v][c]) && std::fabs(P[v][c]) < 20000.0f;
+                }
+            uint16_t cnt = 0;
+            std::memcpy(&cnt, g_ram + d0 + 0x26, 2);
+            if (sane && cnt)
+            {
+                GrassRecord *r = grassRecord(ctx, d0);
+                const float d = groundDistance(P, rdf(kCamMatrix + 0x30u), rdf(kCamMatrix + 0x34u));
+                const bool fix = g_grassFix.load(std::memory_order_relaxed);
+                const Fix *fx = nullptr;
+                const auto t0 = std::chrono::steady_clock::now();
+                const int act = fix ? fixLookup(P, &fx) : 0; // also beyond the end: the cut is ready when the grass begins to show
+                if (act == 3 && r)
+                    r->born = g_grassClock;
+                float opacity[kPopLots];
+                uint32_t noted = 0;
+                if (act != 1 && act != 3 && d < end)
+                {
+                    Lot lot;
+                    std::memcpy(lot.bytes, g_ram + d0, sizeof(lot.bytes));
+                    float seed;
+                    std::memcpy(&seed, lot.bytes + 0x40, 4);
+                    const float u = std::fmod(std::fabs(seed) * 997.0f, 1.0f), far = grassOpacity(centreDistance(d0));
+                    const float birth = r ? std::clamp(static_cast<float>((g_grassClock - r->born) / kGrassBirth), 0.0f, 1.0f) : 1.0f;
+                    const float alpha = static_cast<float>(lot.bytes[0x3B]) * birth * birth * (3.0f - 2.0f * birth);
+                    uint32_t give[kFixMaxPieces] = {}, i = 0;
+                    const size_t np = act == 2 ? fixShare(*fx, cnt, give) : 1u;
+                    if (act != 2)
+                        give[0] = (cnt + 7u) / 8u;
+                    const uint16_t eight = 8;
+                    std::memcpy(lot.bytes + 0x26, &eight, 2);
+                    for (size_t pi = 0; pi < np; ++pi)
+                    {
+                        if (act == 2)
+                            std::memcpy(lot.bytes, fx->pieces[pi].v, 36);
+                        static const SeedJump toSecond(98), toNextBatch(4582);
+                        uint32_t batch = 0;
+                        std::memcpy(&batch, g_ram + d0 + 0x40, 4);
+                        batch &= kRandomBits;
+                        for (uint32_t n = 0; n < give[pi]; ++n, ++i)
+                        {
+                            if (n && !(n & 1u))
+                                batch = toNextBatch(batch);
+                            const float q = std::max(1e-3f, std::fmod(u + 0.618034f * static_cast<float>(i), 1.0f));
+                            const float last = kGrassThinFrom * std::pow(q, -1.0f / g_thinNew.load(std::memory_order_relaxed));
+                            const float a = alpha * std::clamp((last - d) / (kGrassLotFade * last), 0.0f, 1.0f);
+                            if (noted < kPopLots)
+                                opacity[noted++] = std::min(1.0f, a / 128.0f * far);
+                            if (a * far < 2.0f) // under 2 percent: not worth its vertices
+                                continue;
+                            lot.bytes[0x3B] = static_cast<uint8_t>(a);
+                            const uint32_t at = 0x3F800000u | (n & 1u ? toSecond(batch) : batch);
+                            std::memcpy(lot.bytes + 0x40, &at, 4);
+                            g_lots.push_back(lot);
+                        }
+                    }
+                    g_plantPlantsIn.fetch_add(cnt, std::memory_order_relaxed);
+                }
+                if (g_popOn.load(std::memory_order_relaxed) && noted)
+                    popNear(d0, cnt);
+                if (g_popOn.load(std::memory_order_relaxed))
+                    popNote(r, GPR_U32(ctx, 16), opacity, noted, centreDistance(d0));
+                g_fixQueueUs.fetch_add(static_cast<uint64_t>(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count()), std::memory_order_relaxed);
+            }
+            while (g_lotAt < g_lots.size())
+            {
+                const Lot &lot = g_lots[g_lotAt++];
+                g_plantPlantsOut.fetch_add(8, std::memory_order_relaxed);
+                const uint32_t have = rd32(kPlantBuffer);
+                if (rd32(kPlantBuffer + kPlantBufferSet) == set && have + 1u < kPlantBufferMax)
+                {
+                    std::memcpy(g_ram + kPlantBuffer + 4u + have * kPlantTriSize, lot.bytes, sizeof(lot.bytes));
+                    wr32(kPlantBuffer, have + 1u);
+                    continue;
+                }
+                std::memcpy(g_ram + d0, lot.bytes, sizeof(lot.bytes));
+                SET_GPR_U32(ctx, 4, d0);
+                SET_GPR_U32(ctx, 5, set);
+                SET_GPR_U32(ctx, 31, ra);
+                if (!callOriginal(g_origPlantQueue, kFnPlantQueue, rdram, ctx, runtime))
+                    return; // cut short by a checkpoint: the scheduler resumes the call, the rest follows with the next triangle
+            }
+            SET_GPR_U32(ctx, 31, ra);
+            ctx->pc = ra;
+        }
+
         // Plants of the triangles beyond the game's 80: the VU1 program scatters `count` plants over the triangle, so a triangle
         // three times as far, covering nine times the ground, would cost nine times the vertices for blades a pixel high. The
         // count in the queued descriptor is cut by (80 / d) ^ e (e = 2.5 by default; 2 = the same number of plants per ring; SA_PLANT_THIN), rounded up to the program's
@@ -784,6 +1291,8 @@ namespace gtasa::foliage
             if (!d0 || d0 + 0x54 > PS2_RAM_SIZE)
                 return g_origPlantQueue(rdram, ctx, runtime);
             const uint32_t ra = GPR_U32(ctx, 31), a1 = GPR_U32(ctx, 5);
+            if (rdf(kGrassKScratch) > 0.0f)
+                return grassQueue(rdram, ctx, runtime, d0, a1, ra);
             if (!g_plantsEnvOff) // any triangle beyond 80 is one of ours (also while the setting is lowered and they are being removed)
             {
                 const float cx = rdf(kCamMatrix + 0x30u), cy = rdf(kCamMatrix + 0x34u); // the camera position
@@ -812,11 +1321,19 @@ namespace gtasa::foliage
                     }
                     g_plantPlantsIn.fetch_add(n, std::memory_order_relaxed);
                     g_plantPlantsOut.fetch_add(m, std::memory_order_relaxed);
+                    if (g_popOn.load(std::memory_order_relaxed))
+                        popNoteOld(ctx, d0, m);
                     if (m == 0)
                     {
                         ctx->pc = ra; // nothing to draw for this triangle: the call returns at once
                         return;
                     }
+                }
+                else if (g_popOn.load(std::memory_order_relaxed))
+                {
+                    uint16_t n = 0;
+                    std::memcpy(&n, g_ram + d0 + 0x26, 2);
+                    popNoteOld(ctx, d0, n);
                 }
             }
             if (g_grassFix.load(std::memory_order_relaxed))
@@ -837,7 +1354,7 @@ namespace gtasa::foliage
                     uint16_t cnt = 0;
                     std::memcpy(&cnt, g_ram + d0 + 0x26, 2);
                     g_fixPlantsIn.fetch_add(cnt, std::memory_order_relaxed);
-                    if (act == 1)
+                    if (act == 1 || act == 3)
                     {
                         ctx->pc = ra;
                         return;
@@ -847,36 +1364,8 @@ namespace gtasa::foliage
                         uint8_t saved[0x24];
                         std::memcpy(saved, g_ram + d0, sizeof(saved));
                         g_fixQueued.fetch_add(1, std::memory_order_relaxed);
-                        // A triangle's plants come in units of 8 (the caller's count is 8 or 16). The units are spread over the pieces by their
-                        // area (whole shares first, the rest by a lottery); the count is kept as it was while at least half of the triangle is left (the same plants on
-                        // less ground) and falls in proportion below that; the fractional unit is decided by the triangle's fixed random number.
-                        const float units = static_cast<float>(cnt) / 8.0f * std::min(1.0f, 2.0f * fx->kept);
-                        uint32_t total = static_cast<uint32_t>(units + fx->u0);
                         uint32_t give[kFixMaxPieces] = {};
-                        const size_t np = std::min<size_t>(fx->pieces.size(), kFixMaxPieces);
-                        uint32_t used = 0;
-                        for (size_t i = 0; i < np; ++i)
-                        {
-                            const float ideal = static_cast<float>(total) * fx->pieces[i].frac / std::max(fx->kept, 1e-6f);
-                            give[i] = static_cast<uint32_t>(ideal);
-                            used += give[i];
-                        }
-                        for (uint32_t k = 0; used < total && np && k < 64; ++k, ++used) // the rest by a lottery weighted by area (the triangle's fixed number, stepped by the golden ratio)
-                        {
-                            const float r = std::fmod(fx->u0 * 7.31f + 0.618034f * static_cast<float>(k + 1), 1.0f) * fx->kept;
-                            float acc = 0.0f;
-                            size_t pick = np - 1;
-                            for (size_t i = 0; i < np; ++i)
-                            {
-                                acc += fx->pieces[i].frac;
-                                if (r < acc)
-                                {
-                                    pick = i;
-                                    break;
-                                }
-                            }
-                            ++give[pick];
-                        }
+                        const size_t np = fixShare(*fx, cnt, give);
                         for (size_t pi = 0; pi < np; ++pi)
                         {
                             const FixPiece &pc = fx->pieces[pi];
@@ -1097,12 +1586,21 @@ namespace gtasa::foliage
         PS2_GUEST_CC void plantRenderHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             plantCheck("render", 0);
+            if (!g_grassShown.load(std::memory_order_relaxed)) // the lists are only read by the drawing, the manager goes on as usual
+            {
+                ctx->pc = getRegU32(ctx, 31);
+                return;
+            }
             if (g_plantGuard.load(std::memory_order_relaxed))
             {
                 const std::string f = plantListsFault();
                 if (!f.empty())
                     plantRebuildLists(f.c_str());
             }
+            if (rdf(kGrassKScratch) > 0.0f || g_popOn.load(std::memory_order_relaxed))
+                grassSeen();
+            g_lots.clear();
+            g_lotAt = 0;
             g_origPlantRender(rdram, ctx, runtime);
         }
 
@@ -1116,7 +1614,24 @@ namespace gtasa::foliage
             bool roomy = g_plantRoomy.load(std::memory_order_relaxed);
             roomy = roomy ? freeN >= kReserveLow : freeN >= kReserveHigh;
             g_plantRoomy.store(roomy, std::memory_order_relaxed);
-            const float k = roomy ? plantFactor() : 1.0f;
+            float k = roomy ? plantFactor() : 1.0f;
+            const bool fade = grassFadeNow() && plantFactor() > 1.001f;
+            static float cap = kPlantMaxK; // what the pool has room for
+            if (fade)
+            {
+                if (freeN < kReserveLow)
+                    cap = std::max(1.0f, std::min(cap, g_plantK.load(std::memory_order_relaxed)) * 0.98f);
+                else if (freeN > 2 * kReserveHigh)
+                    cap = std::min(kPlantMaxK, cap + 0.004f);
+                k = std::min(plantFactor(), cap);
+            }
+            if (!g_plantsEnvOff)
+            {
+                const float end = fade ? k * kGrassEnd : kGameGrassEnd, full = fade ? k * kGrassFull : kGameGrassFull;
+                wrf(kPlantFar2, end * end);
+                wrf(kPlantClose2, full * full);
+                wrf(kGrassKScratch, fade ? k : 0.0f);
+            }
             g_plantK.store(k, std::memory_order_relaxed);
             g_origPlantUpdate(rdram, ctx, runtime);
             plantCheck("update-out", 0);
@@ -1149,6 +1664,14 @@ namespace gtasa::foliage
             return true;
         }
 
+        // collision triangles (their address) the game was asked to add and did not: they grow nothing. Game thread only
+        struct Refused
+        {
+            uint32_t tri, frame;
+        };
+        constexpr uint32_t kRefused = 16384u, kRefusedFrames = 1200u;
+        Refused g_refused[kRefused];
+
         // 0x48A7D0 for k > 1 (see the comment above): (list, camera, slice, first triangle, last triangle)
         PS2_GUEST_CC void plantAddHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
@@ -1172,10 +1695,10 @@ namespace gtasa::foliage
             const bool warm = rdf(kPlantAddR2) <= 0.0f; // the manager's warm-up passes (the float is 0): everything inside 80
             const float cx = rdf(a1), cy = rdf(a1 + 4);
             float m[4][3];
-            for (int r = 0; r < 4; ++r)
-                for (int c = 0; c < 3; ++c)
-                    m[r][c] = rdf(mat + 0x10u * static_cast<uint32_t>(r) + 4u * static_cast<uint32_t>(c));
+            sa_entgeom::matrixRows(g_ram, mat, m);
             const float rin = kPlantAddR * k, rout = kPlantStaleR * k;
+            const bool anywhere = grassFadeNow();
+            const uint32_t now = static_cast<uint32_t>(gtasa::drawdist::frameCount());
             for (int32_t t = first; t <= last; ++t)
             {
                 if ((static_cast<uint32_t>(t) & 7u) != (a2 & 7u))
@@ -1185,6 +1708,9 @@ namespace gtasa::foliage
                 const uint32_t tp = tris + 8u * static_cast<uint32_t>(t);
                 if (tp + 8 > PS2_RAM_SIZE)
                     continue;
+                Refused &no = g_refused[(tp >> 3) % kRefused];
+                if (anywhere && no.tri == tp && now - no.frame < kRefusedFrames)
+                    continue; // asked not long ago: it grows nothing
                 g_plantTested.fetch_add(1, std::memory_order_relaxed);
                 float w[3][2];
                 for (int v = 0; v < 3; ++v)
@@ -1205,11 +1731,12 @@ namespace gtasa::foliage
                                      0.5f * (w[2][0] + w[0][0]), gx};
                 const float sy[7] = {w[0][1], w[1][1], w[2][1], 0.5f * (w[0][1] + w[1][1]), 0.5f * (w[1][1] + w[2][1]),
                                      0.5f * (w[2][1] + w[0][1]), gy};
-                bool hit = false;
-                for (int i = 0; i < 7 && !hit; ++i)
+                bool hit = false, late = anywhere && !warm;
+                for (int i = 0; i < 7 && (!hit || late); ++i)
                 {
                     const float d = std::hypot(cx - sx[i], cy - sy[i]);
-                    hit = warm ? d < rout : (d > rin && d < rout);
+                    hit = hit || (warm || anywhere ? d < rout : (d > rin && d < rout));
+                    late = late && d < rin;
                 }
                 if (!hit)
                     continue;
@@ -1234,11 +1761,22 @@ namespace gtasa::foliage
                 SET_GPR_U32(ctx, 6, a2);
                 SET_GPR_U32(ctx, 7, static_cast<uint32_t>(t));
                 SET_GPR_U32(ctx, 8, static_cast<uint32_t>(t));
+                const bool room = rd32(kPlantFreeHead) != 0u;
                 if (!callOriginal(g_origPlantAdd, kFnPlantAdd, rdram, ctx, runtime))
                     return; // cut short by a checkpoint: the scheduler resumes the call
                 plantCheck("add", static_cast<uint32_t>(t));
-                if (rd32(arr + 4u * static_cast<uint32_t>(t)))
+                if (const uint32_t made = rd32(arr + 4u * static_cast<uint32_t>(t)) & 0x1FFFFFFFu; made)
+                {
                     g_plantAdds.fetch_add(1, std::memory_order_relaxed);
+                    if (late)
+                    {
+                        g_lateAdds.fetch_add(1, std::memory_order_relaxed);
+                        if (g_ram[made + 0x48] & 4u) // it made small objects too (0x5116D0)
+                            g_lateObjects.fetch_add(1, std::memory_order_relaxed);
+                    }
+                }
+                else if (room)
+                    no = {tp, now};
             }
             SET_GPR_U32(ctx, 31, ra);
             ctx->pc = ra;
@@ -1300,10 +1838,11 @@ namespace gtasa::foliage
             float saved[3];
             bool scaled = false;
             float lodMult = 0.0f;
-            if (g_on.load(std::memory_order_relaxed) && id >= kFoliageFirst && id <= kFoliageLast && foliageModel(id))
+            float m = 0.0f;
+            if (g_on.load(std::memory_order_relaxed) && ent)
             {
                 lodMult = rdf(kLodDistMult);
-                const float m = lodMult * (static_cast<float>(g_pct.load(std::memory_order_relaxed)) / 100.0f);
+                m = reachFactor(ent, id, lodMult);
                 float p[3];
                 if (m > 0.0f && std::fabs(m - 1.0f) > 1e-3f && lodMult > 0.0f && entityPos(ent, p))
                 {
@@ -1319,11 +1858,16 @@ namespace gtasa::foliage
                             wrf(kCameraPos + 4u * i, p[i] + (saved[i] - p[i]) * k);
                         wrf(kLodDistMult, 1.0f);
                         scaled = true;
-                        g_lastM.store(m, std::memory_order_relaxed);
+                        if (id >= kFoliageFirst && id <= kFoliageLast)
+                            g_lastM.store(m, std::memory_order_relaxed);
+                        else
+                            g_detailScaled.fetch_add(1, std::memory_order_relaxed);
                     }
                 }
             }
+            g_setupScale = scaled && g_fadeOn.load(std::memory_order_relaxed) ? m : 0.0f;
             g_origSetup(rdram, ctx, runtime);
+            g_setupScale = 0.0f;
             if (scaled)
             {
                 for (int i = 0; i < 3; ++i)
@@ -1332,10 +1876,11 @@ namespace gtasa::foliage
                 g_scaled.fetch_add(1, std::memory_order_relaxed);
                 // *distPtr is D / m now: the callers and the sorted lists get the real distance back
                 const float dk = rdf(distPtr);
-                const float m = lodMult * (static_cast<float>(g_pct.load(std::memory_order_relaxed)) / 100.0f);
                 if (dk > 0.0f && m > 0.0f)
                     wrf(distPtr, dk * m);
             }
+            if (g_watch && ent)
+                watchSetup(ent, GPR_U32(ctx, 2), rdf(distPtr));
             if (const uint64_t te = g_trackEnd.load(std::memory_order_relaxed); te)
             {
                 const uint64_t fr = gtasa::drawdist::frameCount();
@@ -1393,7 +1938,7 @@ namespace gtasa::foliage
         // RequestModel calls itself for a model's TXD; that inner call is generated as a goto, so its `jr $ra` leaves the C
         // function at the outer call's return address and the scheduler finished the scan from its own loop, past this hook: no
         // far pass that frame (and the far pass's own RequestModel calls ended the pass the same way). Now the hook runs the call
-        // on to its return address itself (sa_hook::finishGuestCall, still with checkpoints deferred). SA_FOLIAGE_FINISH=0 /
+        // on to its return address itself (core::hook::finishGuestCall, still with checkpoints deferred). SA_FOLIAGE_FINISH=0 /
         // `foliage scan finish off`: the old stop. Counters: finish= (calls finished here) finish_fail= (left to the scheduler).
         std::atomic<bool> g_farFinish{true};
         std::atomic<uint32_t> g_finishOk{0}, g_finishFail{0};
@@ -1401,11 +1946,11 @@ namespace gtasa::foliage
         {
             if (g_checkpointUnwind || ctx->pc == ra || !g_farFinish.load(std::memory_order_relaxed))
                 return !g_checkpointUnwind && ctx->pc == ra;
-            const bool ok = sa_hook::finishGuestCall(ra, rdram, ctx, runtime);
+            const bool ok = core::hook::finishGuestCall(ra, rdram, ctx, runtime);
             (ok ? g_finishOk : g_finishFail).fetch_add(1, std::memory_order_relaxed);
             return ok;
         }
-        // [sa] WHEELFLICKER: the far pass runs with EE checkpoints deferred (sa_hook::CheckpointDefer), so a guest call it makes
+        // [sa] WHEELFLICKER: the far pass runs with EE checkpoints deferred (core::hook::CheckpointDefer), so a guest call it makes
         // is never cut short. Before, a checkpoint inside one of its calls ended the pass for that frame: every tree it had not
         // reached yet was missing from that one frame (the far trees blinking). SA_FOLIAGE_DEFER=0: the old cut-and-stop.
         std::atomic<bool> g_farDefer{true};
@@ -1493,18 +2038,51 @@ namespace gtasa::foliage
             return true;
         }
 
+        // the far pass reaches 300 x this: the trees' factor, or the buildings' when that is larger
+        float farFactor()
+        {
+            const float lodMult = rdf(kLodDistMult);
+            const float trees = lodMult * (static_cast<float>(g_pct.load(std::memory_order_relaxed)) / 100.0f);
+            return detailOn() ? std::max(trees, lodMult) : trees;
+        }
+
+        void farPass(uint32_t ra, uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
+
+        // ScanWorld scans the world sectors first and the LOD sectors (ScanBigBuildingList) after them. A low-detail model with one
+        // near version is left out when that version was drawn earlier in the same scan (counter +0x35), so a far pass after
+        // ScanWorld would come one frame late: both versions for a frame, then none for a frame. The pass runs before the first LOD
+        // sector instead. Only with checkpoints deferred (a pass that is cut here could not be resumed); else after ScanWorld.
+        bool g_farPending = false; // game thread
+        PS2Runtime::RecompiledFunction g_origBigList = nullptr;
+        PS2_GUEST_CC void bigListHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (g_farPending)
+            {
+                g_farPending = false;
+                const uint32_t a0 = GPR_U32(ctx, 4), a1 = GPR_U32(ctx, 5), ra = GPR_U32(ctx, 31), pc = ctx->pc;
+                farPass(ra, rdram, ctx, runtime);
+                SET_GPR_S32(ctx, 4, static_cast<int32_t>(a0));
+                SET_GPR_S32(ctx, 5, static_cast<int32_t>(a1));
+                SET_GPR_U32(ctx, 31, ra);
+                ctx->pc = pc;
+                g_farEarly.fetch_add(1, std::memory_order_relaxed);
+            }
+            g_origBigList(rdram, ctx, runtime);
+        }
+
         PS2_GUEST_CC void scanWorldHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const uint32_t ra = GPR_U32(ctx, 31);
-            const bool farWanted = g_on.load(std::memory_order_relaxed) && g_scanOn.load(std::memory_order_relaxed) &&
-                                   rdf(kLodDistMult) * (static_cast<float>(g_pct.load(std::memory_order_relaxed)) / 100.0f) > 1.001f;
+            const bool farWanted = g_on.load(std::memory_order_relaxed) && g_scanOn.load(std::memory_order_relaxed) && farFactor() > 1.001f;
+            const bool early = farWanted && g_origBigList && detailOn() && g_farDefer.load(std::memory_order_relaxed);
+            g_farPending = early;
             {
                 // [sa] WHEELFLICKER: a checkpoint inside the game's own scan sends it back to the scheduler, which resumes it and
                 // returns past this hook: no far pass at all that frame (measured: ~1% of the frames, 25x the cuts inside the pass).
                 // So while the far pass is wanted the game's scan runs with checkpoints deferred too (pure CPU, no wait inside;
                 // host time per scan in `foliage scan` scanworld_us / max). SA_FOLIAGE_DEFER=0: as before.
                 const bool deferScan = farWanted && g_farDefer.load(std::memory_order_relaxed);
-                sa_hook::CheckpointDefer defer(deferScan ? &runtime->eeScheduler() : nullptr);
+                core::hook::CheckpointDefer defer(deferScan ? &runtime->eeScheduler() : nullptr);
                 const auto s0 = std::chrono::steady_clock::now();
                 g_origScanWorld(rdram, ctx, runtime);
                 if (farWanted) // [sa] TREEFLICK: back early from a self-call inside RequestModel: run on to `ra` here
@@ -1538,14 +2116,20 @@ namespace gtasa::foliage
                 }
                 return;
             }
-            if (!farWanted)
+            if (!farWanted || (early && !g_farPending)) // done before the LOD sectors
                 return;
-            const float m = rdf(kLodDistMult) * (static_cast<float>(g_pct.load(std::memory_order_relaxed)) / 100.0f);
+            g_farPending = false;
+            farPass(ra, rdram, ctx, runtime);
+        }
+
+        void farPass(uint32_t ra, uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const float m = farFactor();
             const uint32_t cam = gtasa::drawdist::rwCamera() & 0x1FFFFFFFu;
             if (!(m > 1.001f) || !cam || cam + 0x90u > PS2_RAM_SIZE)
                 return;
             const float far = rdf(cam + kRwCamFarPlane);
-            const float r = std::min(kGameScan * m, far);
+            const float r = std::min((kGameScan + 20.0f) * m, far); // + 20: where the game's fade ends
             g_farR.store(r, std::memory_order_relaxed);
             if (!(r > kGameScan + 10.0f) || !(far > 0.0f))
                 return;
@@ -1555,7 +2139,7 @@ namespace gtasa::foliage
             const auto t0 = std::chrono::steady_clock::now();
             g_farFrames.fetch_add(1, std::memory_order_relaxed);
             // [sa] WHEELFLICKER: no checkpoint inside the pass (SA_FOLIAGE_DEFER=0: the old cut-and-stop)
-            sa_hook::CheckpointDefer defer(g_farDefer.load(std::memory_order_relaxed) ? &runtime->eeScheduler() : nullptr);
+            core::hook::CheckpointDefer defer(g_farDefer.load(std::memory_order_relaxed) ? &runtime->eeScheduler() : nullptr);
             FarLogScope logScope;
             g_farLogging = g_farLogEnd.load(std::memory_order_relaxed) != 0;
             if (g_farLogging)
@@ -1599,6 +2183,7 @@ namespace gtasa::foliage
             const uint16_t code = static_cast<uint16_t>(sa_guest::rd16(kScanCode));
             const bool streamOk = sa_guest::rd8(kStreamingDisabled) == 0 && sa_guest::rd8(kNoRequestFlag) == 0 &&
                                   !(sa_guest::rd8(kPriorityFlag) != 0 && static_cast<int32_t>(rd32(kPriorityCount)) > 0);
+            const float lodMult = rdf(kLodDistMult);
             int alphaRoom = gtasa::drawdist::alphaListCapacity() - kAlphaReserve - alphaUsed();
             int added = 0, tested = 0, sectors = 0;
             bool stop = false;
@@ -1639,8 +2224,18 @@ namespace gtasa::foliage
                             if (!ent || ent + 0x40u > PS2_RAM_SIZE || sa_guest::rd16(ent + 0x2Cu) == code)
                                 continue;
                             const int16_t id = static_cast<int16_t>(sa_guest::rd16(ent + 0x22u));
-                            if (id < kFoliageFirst || id > kFoliageLast || !foliageModel(id))
+                            const bool tree = id >= kFoliageFirst && id <= kFoliageLast;
+                            const float reach = reachFactor(ent, id, lodMult);
+                            if (!(reach > 0.0f))
                                 continue;
+                            if (!tree) // too far for its model: no need to ask the game (most buildings of the far sectors)
+                            {
+                                float p[3];
+                                const uint32_t mi = rd32(kModelInfoPtrs + 4u * static_cast<uint32_t>(id)) & 0x1FFFFFFFu;
+                                const float most = rdf(mi + 0x18) * reach + 60.0f * reach;
+                                if (!entityPos(ent, p) || (p[0] - cx) * (p[0] - cx) + (p[1] - cy) * (p[1] - cy) > most * most)
+                                    continue;
+                            }
                             // ScanSectorList_Sub: the scan code, offscreen flag (bit 1 of +0x1E) cleared, then the visibility
                             sa_guest::wr16(ent + 0x2Cu, code);
                             setOffscreen(ent, false);
@@ -1675,7 +2270,10 @@ namespace gtasa::foliage
                                     g_farLogCur.added = added;
                                     g_farLogCur.ents.push_back(ent);
                                 }
-                                --alphaRoom; // counted as transparent: most vegetation is (a solid one only leaves more room)
+                                if (tree)
+                                    --alphaRoom; // counted as transparent: most vegetation is (a solid one only leaves more room)
+                                else if ((added & 15) == 0) // buildings are mostly solid: count what really went into the list
+                                    alphaRoom = gtasa::drawdist::alphaListCapacity() - kAlphaReserve - alphaUsed();
                             }
                             else if (vis == 2u) // offscreen: the flag back (the invisible list wants entities within 30 units)
                                 setOffscreen(ent, true);
@@ -1723,10 +2321,13 @@ namespace gtasa::foliage
     void registerSettings()
     {
         const settings::Rows imageDistance{"Image", "Distance"}; // util/settings_rows.h
-        imageDistance.choice("graphics.foliage_distance", "Foliage distance",
-                             "How far trees and plants are drawn.",
-                             settings::distanceSteps("100% (as detail distance)"),
-                             100, "SA_FOLIAGE_DIST", [](int v) { setPercent(v); });
+        imageDistance.lookRow("graphics.foliage_distance", "Foliage distance", "How far trees and plants are drawn.",
+                              settings::distanceSteps("100% (as detail distance)"), [](int v) { setPercent(v); });
+        imageDistance.choice("graphics.grass", "Grass", "The grass that grows on the ground. Simple is easier on a weak graphics chip.",
+                             {{"Off", 0}, {"Simple", 2}, {"On", 1}}, 1, "SA_GRASS", [](int v) {
+                                 g_grassShown.store(v != 0);
+                                 gsHwSetGrassFlat(v == 2);
+                             });
     }
 
     void install(PS2Runtime &runtime)
@@ -1734,10 +2335,18 @@ namespace gtasa::foliage
         const bool disabled = sa_env::off("SA_FOLIAGE");
         gtasa::diag::health::add("foliage", "tree / bush / plant draw distance (SA_FOLIAGE=0: off)", !disabled);
         g_envOff = disabled;
+        g_detailOn.store(!disabled && sa_env::defaultOn("SA_DETAIL_FAR"));
         g_on.store(!disabled);
         g_ram = runtime.memory().getRDRAM();
-        if (!sa_hook::replace(runtime, kFnSetupVisibility, &setupHook, g_origSetup, "foliage", nullptr)) // "[sa-foliage] cannot hook 0x..."
+        if (!core::hook::replace(runtime, kFnSetupVisibility, &setupHook, g_origSetup, "foliage", nullptr)) // "[sa-foliage] cannot hook 0x..."
             return;
+        g_evenOn.store(sa_env::defaultOn("SA_FOLIAGE_EVEN"));
+        g_fadeOn.store(!disabled && sa_env::defaultOn("SA_FOLIAGE_FADE"));
+        if (!core::hook::replace(runtime, kFnAddEntityToRenderList, &addVisibleHook, g_origAddVisible, "foliage", nullptr) ||
+            !core::hook::replace(runtime, kFnAddToLodRenderList, &addLodScratchHook, g_origAddLodScratch, "foliage", nullptr) ||
+            !core::hook::replace(runtime, kFnRenderFadedEntity, &renderEntityHook, g_origRenderEntity, "foliage", nullptr))
+            g_fadeOn.store(false); // all three or none
+        g_watch = sa_env::is1("SA_FOLIAGE_WATCH") && core::hook::replace(runtime, kFnEntityDeleteRw, &deleteRwHook, g_origDeleteRw, "foliage", nullptr);
         if (disabled)
             std::fprintf(stderr, "[sa-foliage] off (SA_FOLIAGE=0): the game's own culling, only `foliage track` is available\n");
 
@@ -1752,25 +2361,33 @@ namespace gtasa::foliage
         if (disabled || g_scanEnvOff)
             g_scanOn.store(false);
         else if (!g_origAddToList || !g_origRequest || !g_origOnScreen ||
-                 !sa_hook::replace(runtime, kFnScanWorld, &scanWorldHook, g_origScanWorld, "foliage", nullptr))
+                 !core::hook::replace(runtime, kFnScanWorld, &scanWorldHook, g_origScanWorld, "foliage", nullptr))
         {
             g_scanOn.store(false);
             std::fprintf(stderr, "[sa-foliage] far scan not installed\n");
         }
+        if (g_scanOn.load() && !core::hook::replace(runtime, kFnScanBigList, &bigListHook, g_origBigList, "foliage", nullptr))
+            g_origBigList = nullptr; // the far pass stays after ScanWorld
         gtasa::diag::health::add("foliage_scan", "trees beyond the game's 300-unit scan (SA_FOLIAGE_SCAN=0: off)", g_scanOn.load());
 
         // plants: the same setting scales the ground triangles of the plant manager (SA_PLANTS=0: the game's radii)
         {
             g_plantsEnvOff = sa_env::off("SA_PLANTS");
             g_plantsOn.store(!g_plantsEnvOff && !disabled);
+            g_grassFade.store(sa_env::defaultOn("SA_PLANTS_FADE"));
             g_grassFixEnvOff = sa_env::off("SA_GRASS_PAVEMENT_FIX");
             g_grassFix.store(!g_grassFixEnvOff);
+            if (sa_env::nonZero("SA_FOLIAGE_INDEX_STRIDE56"))
+                g_indexStride.store(::gtasa::addr::kBuildingElementSize);
             g_origPlantUpdate = runtime.lookupFunction(kFnPlantUpdate);
             g_origPlantStale = runtime.lookupFunction(kFnPlantStale);
             g_origPlantAdd = runtime.lookupFunction(kFnPlantAdd);
             g_origPlantQueue = runtime.lookupFunction(kFnPlantQueue);
             if (sa_env::isSet("SA_PLANT_THIN"))
+            {
                 g_thinExp.store(std::clamp(static_cast<float>(sa_env::doubleOr("SA_PLANT_THIN", 0.0)), 0.0f, 3.0f));
+                g_thinNew.store(std::max(0.5f, g_thinExp.load()));
+            }
             g_origSphere = runtime.lookupFunction(kFnSphere);
             if (g_origPlantUpdate && g_origPlantStale && g_origPlantAdd && g_origSphere && g_origPlantQueue)
             {
@@ -1783,11 +2400,10 @@ namespace gtasa::foliage
                 g_plantGuard.store(sa_env::defaultOn("SA_PLANT_GUARD"));
                 if (g_plantCheck.load())
                 {
-                    sa_hook::replace(runtime, kFnPlantRelease, &plantReleaseHook, g_origPlantRelease, "plants", nullptr);
+                    core::hook::replace(runtime, kFnPlantRelease, &plantReleaseHook, g_origPlantRelease, "plants", nullptr);
                     std::fprintf(stderr, "[sa-plants] list check on (SA_PLANT_CHECK=1)\n");
                 }
-                if (g_plantCheck.load() || g_plantGuard.load())
-                    sa_hook::replace(runtime, kFnPlantRender, &plantRenderHook, g_origPlantRender, "plants", nullptr);
+                core::hook::replace(runtime, kFnPlantRender, &plantRenderHook, g_origPlantRender, "plants", nullptr);
             }
             else
                 std::fprintf(stderr, "[sa-foliage] cannot hook the plant manager\n");
@@ -1799,6 +2415,16 @@ namespace gtasa::foliage
                         return reply("error off for this run (SA_PLANTS=0)");
                     g_plantsOn.store(args[1] == 'n');
                     return reply(g_plantsOn.load() ? "ok on" : "ok off");
+                }
+                if (args == "simple" || args == "full")
+                {
+                    gsHwSetGrassFlat(args == "simple");
+                    return reply("ok " + args);
+                }
+                if (args == "show" || args == "hide")
+                {
+                    g_grassShown.store(args == "show");
+                    return reply(args == "show" ? "ok shown" : "ok hidden");
                 }
                 if (args == "break") // diagnostics: links the last record of the longest render list back to its first (the 11-29 freeze's cycle)
                 {
@@ -1819,6 +2445,24 @@ namespace gtasa::foliage
                     wr32(last + 0x4C, first);
                     return reply("ok list " + std::to_string(best) + " of " + std::to_string(bestN) + " records now a cycle");
                 }
+                if (args.rfind("index64", 0) == 0) // index64 [on|off]: the 64-byte element step of the entity index (default) or the real 56 (off); resets the index
+                {
+                    if (args == "index64 on" || args == "index64 off")
+                    {
+                        g_indexStride.store(args == "index64 on" ? 64u : ::gtasa::addr::kBuildingElementSize);
+                        g_wLast = 0;
+                        g_wPool = 2;
+                        g_wIdx.clear(); // rebuilt in slices; read by the game thread only (this command runs on it)
+                    }
+                    return reply("ok stride=" + std::to_string(g_indexStride.load()) + " index=" + std::to_string(g_wCount.load()) + " index_us=" + std::to_string(g_wIndexUs.load()));
+                }
+                if (args == "fade on" || args == "fade off")
+                {
+                    g_grassFade.store(args == "fade on");
+                    return reply("ok " + args);
+                }
+                if (args == "pop" || args == "pop reset" || args == "pop off") // what appears or goes at once, see popNote
+                    return reply(popReport(args));
                 if (args.rfind("fix", 0) == 0) // fix [on|off|clear|status]: the ground grass under pavement (SA_GRASS_PAVEMENT_FIX=0: off)
                 {
                     const std::string a = args.size() > 4 ? args.substr(4) : std::string();
@@ -1853,10 +2497,10 @@ namespace gtasa::foliage
                                 const uint32_t col = modelCol(id, cm);
                                 const uint32_t verts = col ? (rd32(col + 0x14) & 0x1FFFFFFFu) : 0u, tris = col ? (rd32(col + 0x18) & 0x1FFFFFFFu) : 0u;
                                 float m[4][3];
-                                if (!verts || !tris || !entityRows(ent, m))
+                                if (!verts || !tris || !sa_entgeom::entityRows(g_ram, ent, m))
                                     continue;
                                 float bl[3], bh[3];
-                                cornerBox(cm, m, bl, bh);
+                                sa_entgeom::cornerBox(g_ram, cm, m, bl, bh);
                                 if (bh[0] < qx - 6 || bl[0] > qx + 6 || bh[1] < qy - 6 || bl[1] > qy + 6)
                                     continue;
                                 ++ents;
@@ -1865,7 +2509,7 @@ namespace gtasa::foliage
                                 {
                                     const uint32_t tp = tris + 8u * t;
                                     float x[3], y[3], z[3];
-                                    colTriWorld(tris, verts, t, m, x, y, z);
+                                    sa_entgeom::colTriWorld(g_ram, tris, verts, t, m, x, y, z);
                                     if (std::min({x[0], x[1], x[2]}) - 4.0f < qx && std::max({x[0], x[1], x[2]}) + 4.0f > qx && std::min({y[0], y[1], y[2]}) - 4.0f < qy && std::max({y[0], y[1], y[2]}) + 4.0f > qy)
                                     {
                                         const uint8_t surf = g_ram[tp + 6];
@@ -1911,13 +2555,13 @@ namespace gtasa::foliage
                             const uint32_t col = modelCol(id, cm);
                             const uint32_t verts = col ? (rd32(col + 0x14) & 0x1FFFFFFFu) : 0u, tris = col ? (rd32(col + 0x18) & 0x1FFFFFFFu) : 0u;
                             float m[4][3];
-                            if (!verts || !tris || !entityRows(ent, m))
+                            if (!verts || !tris || !sa_entgeom::entityRows(g_ram, ent, m))
                                 continue;
                             for (uint32_t t = 0; t < nt && t < 30000; ++t)
                             {
                                 const uint32_t tp = tris + 8u * t;
                                 float x[3], y[3], z[3];
-                                colTriWorld(tris, verts, t, m, x, y, z);
+                                sa_entgeom::colTriWorld(g_ram, tris, verts, t, m, x, y, z);
                                 const bool in = std::min({x[0], x[1], x[2]}) - 4.0f < qx && std::max({x[0], x[1], x[2]}) + 4.0f > qx &&
                                                 std::min({y[0], y[1], y[2]}) - 4.0f < qy && std::max({y[0], y[1], y[2]}) + 4.0f > qy;
                                 if (!in)
@@ -2096,6 +2740,25 @@ namespace gtasa::foliage
                 g_farLogEnd.store(gtasa::drawdist::frameCount() + static_cast<uint64_t>(n));
                 return reply(std::string("ok logging defer=") + (g_farDefer.load() ? "1" : "0"));
             }
+            if (args == "even on" || args == "even off") // small bushes reach as far as tall grass
+            {
+                g_evenOn.store(args == "even on");
+                return reply("ok " + args);
+            }
+            if (args.rfind("detail", 0) == 0) // foliage detail [on|off]: full-detail buildings beyond 300 units
+            {
+                if (args == "detail on" || args == "detail off")
+                    g_detailOn.store(args == "detail on");
+                char b[160];
+                std::snprintf(b, sizeof(b), "ok detail=%d scaled=%u early=%u factor=%.2f", detailOn() ? 1 : 0, g_detailScaled.load(), g_farEarly.load(), farFactor());
+                return reply(b);
+            }
+            if (args.rfind("fade", 0) == 0) // foliage fade [on|off]: the game's fade at the end of the draw distance
+            {
+                if (args == "fade on" || args == "fade off")
+                    g_fadeOn.store(args == "fade on");
+                return reply(std::string("ok fade=") + (g_fadeOn.load() ? "1" : "0") + " drawn=" + std::to_string(g_faded.exchange(0)));
+            }
             if (args.rfind("scan", 0) == 0) // foliage scan [on|off|reset]: the far scan (state and counters)
             {
                 const std::string a = args.size() > 5 ? args.substr(5) : std::string();
@@ -2138,6 +2801,13 @@ namespace gtasa::foliage
                     return reply("error off for this run (SA_FOLIAGE=0)");
                 g_on.store(args[1] == 'n');
                 return reply(g_on.load() ? "ok on" : "ok off");
+            }
+            if (args == "watch") // the counters of SA_FOLIAGE_WATCH=1 (since the last call)
+            {
+                char b[160];
+                std::snprintf(b, sizeof(b), "ok watch=%d taken=%u gone=%u gone_trees=%u blink=%u", g_watch ? 1 : 0, g_watchDel.exchange(0), g_watchGone.exchange(0),
+                              g_watchGoneTree.exchange(0), g_watchBlink.exchange(0));
+                return reply(b);
             }
             if (args == "status" || args.empty())
                 {

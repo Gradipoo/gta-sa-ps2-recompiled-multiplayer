@@ -7,7 +7,8 @@
 namespace sa_android
 {
     // Once, at the start of main (SDL_main). Lines are sent as they end; a line longer than the buffer is split.
-    void redirectStdioToLogcat(const char *tag);
+    // keepRuns: how many runs' logs stay beside game.log (game.prev.log, game.prev2.log, ...).
+    void redirectStdioToLogcat(const char *tag, int keepRuns = 1);
     // [sa] Each finished line also goes to `hook` (the game's guest-fault check, diag::noteLogLine), on the pump's thread.
     void setLineHook(void (*hook)(const char *line, size_t n));
 }

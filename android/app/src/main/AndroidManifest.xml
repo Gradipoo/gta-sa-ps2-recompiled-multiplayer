@@ -15,7 +15,7 @@
          phone, after being told the size and the server (BuildService, docs/PRIVACY.md). Nothing else is sent or fetched;
          the update check is the desktop launcher's. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- That build runs for about an hour: a foreground service that keeps the processor awake, with its notification -->
+    <!-- That build runs for about an hour on a fast phone and for several on an older one: a foreground service that keeps the processor awake, with its notification -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -63,7 +63,7 @@
         <!-- [android] The files of a debug capture handed to the share sheet (ShareProvider: files/share and files/captures,
              read only, only through a grant the app gives) -->
         <provider
-            android:name=".ShareProvider"
+            android:name="io.github.batinium.recomp.ShareProvider"
             android:authorities="${applicationId}.share"
             android:exported="false"
             android:grantUriPermissions="true" />

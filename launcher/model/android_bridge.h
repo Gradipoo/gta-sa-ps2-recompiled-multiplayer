@@ -7,7 +7,11 @@
 //   pack::PackImporter    the game pack read from the picked document's descriptor, streamed
 //   HandoverHooks         Play: the device check, then SAActivity (its own process) with the launch as the Intent's extras
 //   phone::DeviceHooks    the device check, the GPU driver and the last problem, for Settings
+//   phone::UpdateHooks    the update check's one GET (UpdateFetch.java), for the banner on Home
 #pragma once
+
+#include <string>
+#include <vector>
 
 namespace launcher::android
 {
@@ -17,5 +21,10 @@ namespace launcher::android
 
     // A pack copied with adb into Android/data/<app>/files/ (development, or a phone without a file manager) is imported when
     // the launcher starts, again when the file changed. True when one was imported (or refused: the log says which).
-    bool importPushedPack();
+    bool importPushedPack(); // the shown title's
+    bool importPushedPacks(); // every title's
+
+    // A command of the game's own Java part (GamePart.tool in the folder tools/games/<game>.json names): its answer as JSON, "" for
+    // none. Off the UI thread.
+    std::string gameTool(const std::vector<std::string> &args);
 }

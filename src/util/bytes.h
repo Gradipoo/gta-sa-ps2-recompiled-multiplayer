@@ -15,6 +15,8 @@ namespace sa_util
         return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) | (static_cast<uint32_t>(p[2]) << 16) |
                (static_cast<uint32_t>(p[3]) << 24);
     }
+    // little endian 64 bits at p (zip64)
+    inline uint64_t le64(const uint8_t *p) { return le32(p) | (static_cast<uint64_t>(le32(p + 4)) << 32); }
     // big endian 32 bits at p (PNG)
     inline uint32_t be32(const uint8_t *p)
     {

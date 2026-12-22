@@ -12,6 +12,9 @@
 //                         backed up first and never overwritten
 //   export DEST           the save folder as a .zip (DEST is the file, or a folder: GTASA-saves-<date>.zip goes into it)
 //
+// Another game (setCard): its saves are files of one folder that belong together (Bully: BullyFile1..6 and their table), so an import
+// puts the whole folder in the place of the one on the card, after the backup, and there is no export of a single one.
+//
 // Nothing here uses the launcher's types, so tests/saves_native builds it on its own (tools/saves_native_check.py).
 #pragma once
 
@@ -28,8 +31,15 @@ namespace launcher::savesnative
     // Blocking: call it off the UI thread. Never throws. `dataDir` is the game's data folder (it holds mc0 and backups).
     Outcome run(const std::filesystem::path &dataDir, const std::vector<std::string> &args);
 
+    // The game whose saves these are: how its folders on the card start, its own folder there, how an exported file's name starts, and
+    // how its save files' names start when they belong together (null: San Andreas' save files, each on its own).
+    struct CardGame
+    {
+        const char *prefix = "BASLUS-20946", *folder = "BASLUS-20946GTA50000", *exportName = "GTASA", *saveFile = nullptr;
+    };
+    void setCard(const CardGame &game); // before run(); San Andreas' without it
+
     // What a PS2 save looks like (the checks import makes), for the tests and for the file picker's hints
     constexpr unsigned kSaveSize = 202752;
     constexpr int kMaxSlots = 8;
-    extern const char *const kSaveFolder; // "BASLUS-20946GTA50000": the game's folder on the card
 }

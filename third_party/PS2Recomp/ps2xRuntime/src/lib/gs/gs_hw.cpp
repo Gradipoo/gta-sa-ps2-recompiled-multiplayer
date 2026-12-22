@@ -1,21 +1,29 @@
 // [gta-recomp] Hardware GS renderer (D3D11 through the RHI). See runtime/gs/gs_hw.h.
 #include "runtime/ps2_pad.h" // [gta-recomp] the frame's input time
+#include "runtime/ps2_frame_input.h"
+#include "runtime/ps2_frame_stamp.h"
 #include "runtime/ps2_present.h" // [gta-recomp] ps2NoteFramesTaken
 #include "runtime/ps2_perf.h" // [gta-recomp]
+#include "runtime/ps2_render_worker.h" // [sa] noteIdle
 #include "runtime/gs/gs_hw.h"
+#include "runtime/gs/gs_hw_host.h" // [sa]
 #include "runtime/gs/gs_dualworld.h" // [gta-recomp] dual world seams
 #include "runtime/gs/gs_bridge.h"    // [gta-recomp] Stories bridge
 #include "runtime/gs/ps2_gs_memory.h" // [gta-recomp] RectBlocks (lazy uploads)
 #include "runtime/gs/gs_cpu_backend.h"
 #include "runtime/gs/gs_draw_source.h" // [gta-recomp] DrawSources
+#include "runtime/gs/gs_frontend.h" // [sa] gsZbufReport
 
 #include "runtime/ps2_control.h" // [gta-recomp] keys: physical or injected
 
 #include "render/gs_shaders.h" // [gta-recomp] D3D11 (RHI) execution
+#include "render/gs_hud_second.h" // [sa] the HUD on a second screen
 #include "rhi/rhi.h"
 #include "runtime/ps2_hle_survey.h"
 #include "runtime/ps2_chain_observer.h" // [sa] gsHwUploadHashes
+#include "runtime/gs/gs_keyed.h"        // [sa] FlatMap64, KeyedObjects, StableQueue
 #include "interp_pair.h"                // [sa] frame interpolation: the pairing
+#include "gs_fx_trim.h"                 // [sa] smoke and fire sprites cut to what shows
 #include "util/env.h"                    // [sa] sa_env (SA_MV_ZBIAS)
 #include "util/numeric.h"                // [sa] motion vectors: halton (jitter), halfToFloat (read-back statistics)
 
@@ -49,6 +57,8 @@ namespace
     std::atomic<float> g_hudSqueezeY{1.0f}; // [gta-recomp] gsHwSetHudSqueezeVertical (Vert+)
     std::atomic<GSHwAnchorFn> g_hudClassifier{nullptr}; // [gta-recomp] gsHwSetHudClassifier
     std::atomic<bool> g_hudLayer{false};                // [gta-recomp] gsHwSetHudLayer
+    std::atomic<bool> g_hudSecond{false};               // [sa] gs_hud_second::setOn
+    thread_local int t_hudSecondPart = 0;               // [sa] gs_hud_second::setPart
     std::atomic<GSHwAnchorExFn> g_hudClassifierEx{nullptr}; // [sa] gsHwSetHudClassifierEx
     std::atomic<uint64_t> g_hudClassified{0}, g_hudHidden{0}; // [sa] gsHwHudStats
     // [sa] SA_HUD_CLASSIFY=0: the HUD classifier is not asked about PATH1 draws and the ZTST rule is off (as before B2)
@@ -130,7 +140,18 @@ namespace
         uint64_t generation = 0;
         bool reloadable = false;  // [sa] the owner can make the pixels again: they are dropped once the GPU has the texture
         bool reloadAsked = false; // [sa] the reload hook was called for this generation
+        uint8_t minAlpha = 0;     // [sa] rhi::Texture::minAlpha
     };
+    // [sa] rhi::Texture::minAlpha. A mip chain's levels are means of these texels: never below it either
+    uint8_t lowestAlpha(const std::vector<uint32_t> &texels)
+    {
+        uint32_t low = 0xFFFFFFFFu;
+        for (uint32_t t : texels)
+            low = std::min(low, t);
+        return texels.empty() ? uint8_t(0) : static_cast<uint8_t>(low >> 24);
+    }
+    uint8_t lowestAlpha(const std::shared_ptr<const std::vector<uint32_t>> &texels) { return texels ? lowestAlpha(*texels) : uint8_t(0); }
+    sa_env::CompareSwitch g_grassFlat{"PS2X_HW_GRASS_FLAT", false}; // [sa] gsHwSetGrassFlat. Live `gsgrass flat 0|1`
     std::atomic<GSHwHostReloadFn> g_hostReload{nullptr}; // [sa] gsHwSetHostTextureReload
     std::atomic<uint64_t> g_hostDropped{0}, g_hostDroppedBytes{0}, g_hostReloadsAsked{0}, g_defTexCap{0}, g_defMeshCap{0}; // [sa]
     std::mutex g_hostTexMutex;
@@ -146,6 +167,12 @@ namespace
         const char *e = std::getenv("SA_TEXMOD_GS"); // SA_TEXMOD_GS=0: the GS stage never replaces (the old behaviour)
         return !(e && e[0] == '0');
     }()};
+    std::atomic<bool> g_texPick{[] { // gsHwSetTexturePick
+        const char *e = std::getenv("SA_TEXMOD_PICK");
+        return !(e && e[0] == '0');
+    }()};
+    GSHwTexPickStats g_texPickStats;                               // under g_texReplMutex
+    std::unordered_map<uint64_t, uint32_t> g_texPickFlips;         // under g_texReplMutex: texture -> changes of its picture
     std::unordered_map<uint32_t, uint64_t> g_texReplHits; // under g_texReplMutex: binds per id since the last reset
     uint64_t g_texReplHitTotal = 0;
     std::atomic<bool> g_texProbe{false};
@@ -163,6 +190,7 @@ namespace
     std::atomic<uint64_t> g_mbConsumed{0}, g_mbDrawn{0}; // [sa] blended frame copies skipped / drawn (gsHwMotionBlurStats)
     std::atomic<bool> g_softColourFilter{false};         // [sa] gsHwSetSoftColourFilter: true = the colour filter's shifted copy as the game
     std::atomic<uint64_t> g_cfAligned{0};                // [sa] colour filter copies read in place (gsHwColourFilterAligned)
+    std::atomic<float> g_fxScreens{0.0f}, g_fxHalfScreens{0.0f}, g_fxScale{0.0f}; // [sa] `gsfx`: times the last frame's effects cover the picture
     std::atomic<uint64_t> g_blurHazeDraws{0};             // [sa] heat haze draws told apart from the speed blur (gsHwHeatHazeDraws)
     std::atomic<bool> g_reducedPostFx{false};           // [gta-recomp] gsHwSetReducedPostFx
     std::atomic<bool> g_postFullRes{false};             // [gta-recomp] gsHwSetPostFullResolution
@@ -170,6 +198,9 @@ namespace
     std::atomic<int> g_renderPct{100};                  // [sa] gsHwSetRenderPercent (docs/UPSCALING.md)
     std::atomic<bool> g_displayAtFrame{false};          // [sa] gsHwSetDisplayAtFrameSize
     std::atomic<bool> g_hudless{false};                 // [sa] P3 gsHwSetHudless
+    std::atomic<int> g_mirrorScene{0};                  // [bully] gsHwSetMirrorScene: flags, and when they were asked for (steady ns)
+    std::atomic<int64_t> g_mirrorSceneAt{0};
+    std::atomic<uint64_t> g_mirrorScenes{0};            // [bully] frames whose 3D picture was mirrored
     std::atomic<uint64_t> g_hudlessShots{0}, g_hudlessShown{0}; // [sa] P3 snapshots taken / pictures handed over with one
     std::atomic<int> g_motionFlags{0};                  // [sa] gsHwSetMotion (docs/UPSCALING.md): GsHwMotion* bits
     std::atomic<int> g_jitterPhases{8};                 // [sa] ... the jitter's sequence length
@@ -304,6 +335,25 @@ void gsHwSetRenderPercent(int percent) { g_renderPct.store(std::clamp(percent, 2
 int gsHwRenderPercent() { return g_renderPct.load(std::memory_order_relaxed); }
 void gsHwSetDisplayAtFrameSize(bool on) { g_displayAtFrame.store(on, std::memory_order_relaxed); }
 void gsHwSetHudless(bool on) { g_hudless.store(on, std::memory_order_relaxed); } // [sa] P3
+// [bully] gsHwSetMirrorScene
+void gsHwSetMirrorScene(int flags)
+{
+    g_mirrorSceneAt.store(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(),
+                          std::memory_order_relaxed);
+    g_mirrorScene.store(flags & 3, std::memory_order_relaxed);
+}
+uint64_t gsHwMirroredScenes() { return g_mirrorScenes.load(std::memory_order_relaxed); }
+namespace
+{
+    int mirrorSceneFlags() // asked for again within 0.25 s, else it has ended
+    {
+        const int flags = g_mirrorScene.load(std::memory_order_relaxed);
+        if (!flags)
+            return 0;
+        const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        return now - g_mirrorSceneAt.load(std::memory_order_relaxed) < 250'000'000 ? flags : 0;
+    }
+}
 void gsHwHudlessStats(uint64_t &shots, uint64_t &shown)
 {
     shots = g_hudlessShots.load(std::memory_order_relaxed);
@@ -386,6 +436,7 @@ uint64_t gsHwHeatHazeDraws() { return g_blurHazeDraws.load(); } // [sa]
 void gsHwSetSoftColourFilter(bool soft) { g_softColourFilter.store(soft, std::memory_order_relaxed); } // [sa]
 uint64_t gsHwColourFilterAligned() { return g_cfAligned.load(std::memory_order_relaxed); } // [sa]
 void gsHwSetMotionBlurMode(int mode) { g_motionBlurMode.store(std::clamp(mode, 0, 2), std::memory_order_relaxed); } // [sa]
+void gsHwSetGrassFlat(bool on) { g_grassFlat.prefer(on); } // [sa]
 void gsHwSetReducedPostFx(bool on) { g_reducedPostFx.store(on, std::memory_order_relaxed); }
 void gsHwSetPostFullResolution(bool on) { g_postFullRes.store(on, std::memory_order_relaxed); }
 
@@ -396,6 +447,10 @@ static int64_t steadyNs()
 }
 // [gta-recomp] gsHwFrameBuildNs: input snapshot -> frame ready for the window (game, render worker, GS stage), the 95th
 // percentile of the last 64 frames - the frame lead's estimate (docs/PERFORMANCE.md 19). GS stage thread writes.
+static int64_t g_frameInputNs = 0; // [sa] gsHwSetFrameInput (GS stage thread)
+void gsHwSetFrameInput(int64_t inputNs) { g_frameInputNs = inputNs; }
+static int64_t g_vblankStampNs = 0; // [sa] ps2_frame_stamp.h (GS stage thread)
+void gsHwSetVBlankStamp(int64_t stampNs) { g_vblankStampNs = stampNs; }
 static std::atomic<int64_t> g_frameBuildNs{0};
 static void noteFrameBuild(int64_t inputNs, int64_t readyNs)
 {
@@ -410,6 +465,8 @@ static void noteFrameBuild(int64_t inputNs, int64_t readyNs)
     std::nth_element(sorted, sorted + n * 95 / 100, sorted + n);
     g_frameBuildNs.store(sorted[n * 95 / 100], std::memory_order_relaxed);
 }
+static std::atomic<int64_t> g_frameWaitedNs{-1}; // [sa]
+int64_t gsHwFrameWaitedNs() { return g_frameWaitedNs.load(std::memory_order_relaxed); }
 int64_t gsHwFrameBuildNs() { return g_frameBuildNs.load(std::memory_order_relaxed); }
 
 // PS2X_RHI_STATS=1: where a shown frame's input delay goes before the GPU, every 5 s (the RHI reports the total)
@@ -509,13 +566,29 @@ void gsHwSetFrameInterpolation(bool on)
         std::fprintf(stderr, "[gs-hw] frame interpolation %s\n", on ? "on" : "off");
 }
 bool gsHwFrameInterpolation() { return g_interp.load(std::memory_order_relaxed); }
-bool gsHwFrameInterpolationActive() // [sa] CAMSTRAFE: as the executor decides it (interpOn)
+static std::atomic<bool> g_interpPaused{false}; // [sa] gsHwPauseInterpolation
+void gsHwPauseInterpolation(bool on) { g_interpPaused.store(on, std::memory_order_relaxed); }
+bool gsHwFrameInterpolationActive() // [sa] CAMSTRAFE: the one place that decides it
 {
-    return g_interp.load(std::memory_order_relaxed) && g_showEveryFrame.load(std::memory_order_relaxed);
+    return g_interp.load(std::memory_order_relaxed) && g_showEveryFrame.load(std::memory_order_relaxed) && !g_interpPaused.load(std::memory_order_relaxed);
 }
 int64_t gsHwShownStampNs() { return g_shownStampNs.load(std::memory_order_relaxed); }
 int64_t gsHwStartToShowNs() { return g_startToShowNs.load(std::memory_order_relaxed); }
 static std::atomic<uint64_t> g_shownSerial{0};
+// [sa] render/gs_hud_second.h
+namespace gs_hud_second
+{
+    void setOn(bool on) { g_hudSecond.store(on, std::memory_order_relaxed); }
+    bool on() { return g_hudSecond.load(std::memory_order_relaxed); }
+    void setPart(int part) { t_hudSecondPart = part; }
+    int takePart()
+    {
+        const int p = t_hudSecondPart;
+        t_hudSecondPart = None;
+        return p;
+    }
+}
+
 uint64_t gsHwShownSerial() { return g_shownSerial.load(std::memory_order_relaxed); }
 static std::atomic<bool> g_lastBatchBlank{false}; // [sa] CAMSTRAFE
 bool gsHwLastBatchBlank() { return g_lastBatchBlank.load(std::memory_order_relaxed); }
@@ -676,8 +749,10 @@ void gsHwSetGlyphAtlas(uint32_t width, uint32_t height, std::shared_ptr<const st
 uint64_t gsHwGlyphDraws() { return g_glyphDraws.load(std::memory_order_relaxed); }
 void gsHwRegisterHostTexture(uint64_t key, uint32_t width, uint32_t height, std::shared_ptr<const std::vector<uint32_t>> pixels) // [sa]
 {
+    const uint8_t minAlpha = lowestAlpha(pixels);
     std::lock_guard<std::mutex> lock(g_hostTexMutex);
     HostTexture &t = g_hostTextures[key];
+    t.minAlpha = minAlpha;
     t.w = width;
     t.h = height;
     t.pixels = std::move(pixels);
@@ -686,32 +761,64 @@ void gsHwRegisterHostTexture(uint64_t key, uint32_t width, uint32_t height, std:
     t.generation = ++g_hostTexGeneration;
     g_hostTexChanges.fetch_add(1, std::memory_order_release); // [sa]
 }
-void gsHwRegisterHostTextureMips(uint64_t key, uint32_t width, uint32_t height, std::shared_ptr<const std::vector<uint32_t>> pixels,
-                                 std::shared_ptr<const std::vector<uint32_t>> mips) // [sa]
-{
-    std::lock_guard<std::mutex> lock(g_hostTexMutex);
-    HostTexture &t = g_hostTextures[key];
-    t.w = width;
-    t.h = height;
-    t.pixels = std::move(pixels);
-    t.mips = std::move(mips);
-    t.reloadable = t.reloadAsked = false;
-    t.generation = ++g_hostTexGeneration;
-    g_hostTexChanges.fetch_add(1, std::memory_order_release);
-}
-void gsHwRegisterHostTextureReloadable(uint64_t key, uint32_t width, uint32_t height, std::shared_ptr<const std::vector<uint32_t>> pixels) // [sa]
+static bool hostTexDropOn() // [sa]
 {
     static const bool drop = []() {
         const char *e = std::getenv("SA_HOST_TEX_DROP");
         return !(e && e[0] == '0');
     }();
+    return drop;
+}
+// [sa] the GPU has the texture (or the frame's copy of it): the CPU copy of a reloadable one goes
+static void dropHostPixels(uint64_t key, uint64_t generation)
+{
+    std::lock_guard<std::mutex> lock(g_hostTexMutex);
+    const auto it = g_hostTextures.find(key);
+    if (it == g_hostTextures.end() || it->second.generation != generation || !it->second.pixels || !it->second.reloadable)
+        return;
+    g_hostDropped.fetch_add(1, std::memory_order_relaxed);
+    g_hostDroppedBytes.fetch_add(it->second.pixels->size() * 4u, std::memory_order_relaxed);
+    it->second.pixels.reset();
+    it->second.mips.reset();
+}
+bool gsHwHostTextureLost(uint64_t key) // [sa]
+{
+    std::lock_guard<std::mutex> lock(g_hostTexMutex);
+    const auto it = g_hostTextures.find(key);
+    return it != g_hostTextures.end() && it->second.reloadAsked;
+}
+void gsHwRegisterHostTextureMips(uint64_t key, uint32_t width, uint32_t height, std::shared_ptr<const std::vector<uint32_t>> pixels,
+                                 std::shared_ptr<const std::vector<uint32_t>> mips, bool reloadable) // [sa]
+{
+    const uint8_t minAlpha = lowestAlpha(pixels);
     std::lock_guard<std::mutex> lock(g_hostTexMutex);
     HostTexture &t = g_hostTextures[key];
+    t.minAlpha = minAlpha;
+    t.w = width;
+    t.h = height;
+    t.pixels = std::move(pixels);
+    t.mips = std::move(mips);
+    t.reloadable = reloadable && hostTexDropOn();
+    t.reloadAsked = false;
+    t.generation = ++g_hostTexGeneration;
+    g_hostTexChanges.fetch_add(1, std::memory_order_release);
+}
+void gsHwRegisterHostTextureMips(uint64_t key, uint32_t width, uint32_t height, std::shared_ptr<const std::vector<uint32_t>> pixels,
+                                 std::shared_ptr<const std::vector<uint32_t>> mips) // [sa]
+{
+    gsHwRegisterHostTextureMips(key, width, height, std::move(pixels), std::move(mips), false);
+}
+void gsHwRegisterHostTextureReloadable(uint64_t key, uint32_t width, uint32_t height, std::shared_ptr<const std::vector<uint32_t>> pixels) // [sa]
+{
+    const uint8_t minAlpha = lowestAlpha(pixels);
+    std::lock_guard<std::mutex> lock(g_hostTexMutex);
+    HostTexture &t = g_hostTextures[key];
+    t.minAlpha = minAlpha;
     t.w = width;
     t.h = height;
     t.pixels = std::move(pixels);
     t.mips.reset();
-    t.reloadable = drop;
+    t.reloadable = hostTexDropOn();
     t.reloadAsked = false;
     t.generation = ++g_hostTexGeneration;
     g_hostTexChanges.fetch_add(1, std::memory_order_release);
@@ -752,6 +859,21 @@ void gsHwSetTextureReplaceEnabled(bool on) // [sa]
 {
     g_texReplOn.store(on);
     g_texReplGen.fetch_add(1, std::memory_order_release);
+}
+void gsHwSetTexturePick(bool on) // [sa]
+{
+    g_texPick.store(on);
+    g_texReplGen.fetch_add(1, std::memory_order_release);
+}
+GSHwTexPickStats gsHwTexturePickTake() // [sa]
+{
+    std::lock_guard<std::mutex> lock(g_texReplMutex);
+    GSHwTexPickStats out = std::exchange(g_texPickStats, {});
+    out.textures = g_texPickFlips.size();
+    for (const auto &[tex, n] : g_texPickFlips)
+        out.flipping += n > 1u;
+    g_texPickFlips.clear();
+    return out;
 }
 std::vector<std::pair<uint32_t, uint64_t>> gsHwTextureReplaceHits(bool reset, uint64_t &total) // [sa]
 {
@@ -809,10 +931,17 @@ void gsHwSetOutputSize(uint32_t width, uint32_t height)
 namespace
 {
     std::atomic<int> g_liveScale{-1}, g_liveMsaa{-1}, g_liveAniso{-1};
+    // [sa] below 1x (PS2X_HW_SCALE=75 / 50, gsHwSetInternalScale): the percent of the 640x448 frame the picture's targets get; 100 = off
+    std::atomic<int> g_fracPct{100};
     std::atomic<uint32_t> g_liveGen{0};
 }
 void gsHwSetInternalScale(int scale)
 {
+    // [sa] 10..99 = a percent of 1x (75, 50): the integer scale 1 with a smaller frame (executeAndGetDisplay)
+    const int pct = scale >= 10 && scale < 100 ? std::clamp(scale, 25, 99) : 100;
+    g_fracPct.store(pct, std::memory_order_relaxed);
+    if (pct < 100)
+        scale = 1;
     g_liveScale.store(scale <= 0 ? 0 : std::min(scale, 8), std::memory_order_relaxed);
     g_liveGen.fetch_add(1u, std::memory_order_release);
 }
@@ -826,6 +955,29 @@ void gsHwSetAnisotropy(int anisotropy)
     g_liveAniso.store(anisotropy > 1 ? std::min(anisotropy, 16) : 0, std::memory_order_relaxed);
     g_liveGen.fetch_add(1u, std::memory_order_release);
 }
+// [sa] HDSHARP (gs_hw.h): the replacement textures' anisotropy, 0 = as before; the environment's value wins
+namespace
+{
+    std::atomic<int> g_replAniso{0}, g_replAnisoLive{-1};
+    uint32_t replacementAnisotropy() // `replaniso N` on the control channel wins over both (A/B in one session)
+    {
+        static const int env = [] {
+            ps2control::addCommand("replaniso", [](const std::string &args, ps2control::Reply reply) {
+                g_replAnisoLive.store(args.empty() ? -1 : std::clamp(std::atoi(args.c_str()), 0, 16));
+                reply("ok replaniso " + std::to_string(g_replAnisoLive.load()));
+            });
+            const char *e = std::getenv("PS2X_HW_REPL_ANISO");
+            return e && *e ? std::clamp(std::atoi(e), 0, 16) : -1;
+        }();
+        const int live = g_replAnisoLive.load(std::memory_order_relaxed);
+        const int v = live >= 0 ? live : env >= 0 ? env : g_replAniso.load(std::memory_order_relaxed);
+        return v > 1 ? static_cast<uint32_t>(v) : 0u;
+    }
+}
+void gsHwSetReplacementAnisotropy(int anisotropy)
+{
+    g_replAniso.store(std::clamp(anisotropy, 0, 16), std::memory_order_relaxed);
+}
 
 GSHwOptions GSHwOptions::fromEnvironment()
 {
@@ -833,7 +985,12 @@ GSHwOptions GSHwOptions::fromEnvironment()
     if (const char *s = std::getenv("PS2X_HW_SCALE"))
     {
         // [gta-recomp] 0: the native frame (the picture's targets at the window's resolution, the rest at 1x)
-        const int v = std::atoi(s);
+        int v = std::atoi(s);
+        if (v >= 10 && v < 100) // [sa] 75 / 50: below 1x
+        {
+            g_fracPct.store(std::clamp(v, 25, 99), std::memory_order_relaxed);
+            v = 1;
+        }
         o.nativeFrame = v == 0 && s[0] == '0';
         o.scale = o.nativeFrame ? 1u : std::clamp<uint32_t>(static_cast<uint32_t>(v), 1u, 8u);
     }
@@ -898,6 +1055,7 @@ namespace
         MeshDelete,
         NativeDraw,
         HudDraw, // [gta-recomp] a DrawCmd for the native HUD layer (gsHwSetHudLayer)
+        HudSecond, // [sa] a DrawCmd for the second screen's HUD only (render/gs_hud_second.h)
     };
 
     struct Cmd
@@ -920,10 +1078,15 @@ namespace
         // the part's corner (userCX / userCY, before the squeeze), then moved by userDX / userDY (scale 1, no move: none).
         // On the HUD layer's own draws: x' = x * userScale + userDX (the corner folded in, appendHudDraw).
         float userCX = 0.0f, userCY = 0.0f, userDX = 0.0f, userDY = 0.0f, userScale = 1.0f;
+        uint32_t secondPart = 0u; // [sa] a HudSecond's gs_hud_second::Part
+        // [sa] ground grass (trimGrass): the vertices of its first pass, what can pass the alpha test; kAllPass: all of them
+        static constexpr uint32_t kAllPass = ~0u;
+        uint32_t passFirst = 0u, passCount = kAllPass;
         bool user() const { return userScale != 1.0f || userDX != 0.0f || userDY != 0.0f; }
         bool sameUser(const DrawCmd &o) const
         {
-            return userCX == o.userCX && userCY == o.userCY && userDX == o.userDX && userDY == o.userDY && userScale == o.userScale;
+            return userCX == o.userCX && userCY == o.userCY && userDX == o.userDX && userDY == o.userDY && userScale == o.userScale &&
+                   secondPart == o.secondPart;
         }
     };
 
@@ -947,6 +1110,7 @@ namespace
         std::vector<uint32_t> pixels;
         std::vector<uint32_t> mips; // [gta-recomp] anisotropic filtering: levels 1.. after each other (buildMipChain)
         std::shared_ptr<EarlyTexture> early; // [gta-recomp] being made on a helper thread (pixels moved there)
+        uint8_t minAlpha = 0;                // [sa] rhi::Texture::minAlpha
     };
 
     // [gta-recomp] The levels of a texture: level 0 (pixels) then its mips, as createTextureLevels takes them.
@@ -1048,7 +1212,7 @@ namespace
     };
     static_assert(sizeof(WorldMeshVertex) == 48, "WorldMeshVertex must be 48 bytes");
 
-    static uint32_t buildWorldMesh(const int32_t *raw, uint32_t count, std::vector<uint8_t> *out)
+    static uint32_t buildWorldMesh(const int32_t *raw, uint32_t count, std::vector<uint8_t> *out, uint8_t *minAlpha = nullptr)
     {
         auto det3 = [](const double *r0, const double *r1, const double *r2) {
             return r0[0] * (r1[1] * r2[2] - r1[2] * r2[1]) - r0[1] * (r1[0] * r2[2] - r1[2] * r2[0]) + r0[2] * (r1[0] * r2[1] - r1[1] * r2[0]);
@@ -1060,6 +1224,7 @@ namespace
             return tris;
         out->resize(size_t(tris) * 3u * sizeof(WorldMeshVertex));
         WorldMeshVertex *w = reinterpret_cast<WorldMeshVertex *>(out->data());
+        uint32_t low = 255u;
         for (uint32_t i = 2; i < count; ++i)
         {
             if (raw[i * 12 + 3] != 0)
@@ -1088,8 +1253,11 @@ namespace
                 }
                 v.pad = 0;
                 std::memcpy(v.plane, plane, sizeof(plane));
+                low = std::min({low, v.day >> 24, v.night >> 24});
             }
         }
+        if (minAlpha)
+            *minAlpha = static_cast<uint8_t>(low);
         return tris;
     }
 
@@ -1099,6 +1267,7 @@ namespace
         uint64_t key = 0;
         uint32_t stride = 0, count = 0;
         std::vector<uint8_t> bytes;
+        uint8_t minAlpha = 0; // [sa] a world mesh: the smallest alpha of its day and night colours (rhi::Buffer::minAlpha)
     };
 
     struct NativeDrawCmd
@@ -1109,8 +1278,37 @@ namespace
         bool transient = false;
         bool worldMesh = false;       // [sa] a raw d806 batch drawn from a persistent mesh (GSNativeDraw::rawWorld)
         uint32_t transientOffset = 0; // bytes into the frame's nativeBytes
+        uint32_t vertexCount = 0;     // [sa] transient: how many are there (drawCount of them are drawn)
+        uint32_t firstIndex = 0;      // [sa] indexed: drawCount entries of the frame's nativeIndices, counted from transientOffset
+        bool indexed = false;
+        bool onePass = false;         // [sa] transient: no pixel can fail its alpha test (everyPixelPasses)
+        bool solid = false;           // [sa] transient: ... and every pixel is opaque (RhiExecutor::opaquePixels)
         float constants[128] = {};    // the kind's 124 + (XYOFFSET x, y in pixels, Z scale, 0)
         uint64_t dwTag = 0;           // [gta-recomp][dwlag] the game frame's tag when recorded (gsdw::setFrameTag)
+    };
+
+    // [sa] Explosions, smoke, fire, glows: a see-through textured sprite that is tested against the depth and writes none, blended by its
+    // alpha (Cs*C + Cd*(1-C)) or added (Cs*C + Cd). Where it adds nothing it can be left out (trimEffects)
+    static bool effectSprite(const HwState &s)
+    {
+        return s.tme && !s.texIsRt && !s.fst && s.abe && s.zte && s.ztst >= 2u && s.zmsk && s.fbw == 10u && s.fbmsk == 0u && s.tfx == 0u && s.tcc &&
+               s.ba == 0u && s.bd == 1u && ((s.bb == 1u && s.bc == 0u) || (s.bb == 2u && (s.bc == 0u || (s.bc == 2u && !s.fge))));
+    }
+    static inline sa_env::CompareSwitch s_fxTrim{"PS2X_HW_FX_TRIM"}; // 0: whole sprites, as before. Live `gsfx trim 0|1`
+    static inline sa_env::CompareSwitch s_fxHalf{"PS2X_HW_FX_HALF"}; // 0: never at half size. Live `gsfx half 0|1`
+    // [sa] The ground grass (VU1 plant program): see-through, the pixels that fail its alpha test write colour without depth
+    static bool grassDraw(const HwState &s, uint32_t source)
+    {
+        return s.tme && !s.texIsRt && !s.fst && s.abe && s.zte && s.ztst >= 2u && !s.zmsk && s.fbw == 10u && s.fbmsk == 0u && s.tfx == 0u && s.tcc &&
+               s.ba == 0u && s.bb == 1u && s.bc == 0u && s.bd == 1u && s.ate && s.atst == 5u && s.aref && s.afail == 3u && s.mode == 0u &&
+               gsDrawSourcePath(source) == 1u && !gsDrawSourceNative(source) && gsDrawSourceProgram(source) == 0u;
+    }
+    static inline sa_env::CompareSwitch s_grassPass{"PS2X_HW_GRASS_PASS"};     // 0: every plant in both passes, as before. Live `gsgrass pass 0|1`
+    static inline sa_env::CompareSwitch s_grassShader{"PS2X_HW_GRASS_SHADER"}; // 0: the shader for everything. Live `gsgrass shader 0|1`
+    struct EffectRun // consecutive effect draws that cover the picture many times over (beginHalfEffects)
+    {
+        uint32_t first = 0, last = 0; // commands
+        float screens = 0.0f;
     };
 
     struct Frame
@@ -1119,6 +1317,7 @@ namespace
         std::vector<Cmd> cmds;
         std::vector<HwVertex> vertices;
         std::vector<DrawCmd> draws;
+        std::vector<EffectRun> effectRuns; // [sa]
         std::vector<TexCreate> textures;
         std::vector<uint64_t> texDeletes;
         std::vector<RtUpload> rtUploads;
@@ -1129,11 +1328,13 @@ namespace
         std::vector<uint64_t> meshDeletes;
         std::vector<NativeDrawCmd> nativeDraws;
         std::vector<uint8_t> nativeBytes; // transient native vertices
+        std::vector<uint16_t> nativeIndices; // [sa] and the strips over them (kGsIndexedStrip)
         uint64_t nativeVertices = 0;
         bool had3d = false; // [gta-recomp] any depth-tested or native draw (widescreen presentation)
         int64_t inputNs = 0; // [gta-recomp] the input snapshot the game read for this frame (gsHwShownInputNs)
         int64_t queuedNs = 0, takenNs = 0; // [gta-recomp] put in / taken from the queue (PS2X_RHI_STATS: input delay by stage)
         int64_t builtNs = 0; // [gta-recomp] the game finished recording it (before any queue wait): the motion blur's clock
+        int64_t vblankStampNs = 0; // [sa] gsHwSetVBlankStamp
         int64_t stampNs = 0, startNs = 0; // [sa] the game time and host start of its game frame (setFrameStamp; 0 = none)
         // [sa] frame interpolation: the draw descriptions and their sorted keys, made on the GS stage thread when the frame is
         // finished (describeNative / interppair::sortedStrictKeys, pure functions of the frame); the main thread's prepareInterp takes them
@@ -1410,6 +1611,26 @@ namespace
         return on;
     }
 
+    // [stories] PS2X_HW_RT_SNAP=2: also what is drawn with a depth test (recordPrimitive), as before 2026-12-22
+    bool rtSnapTested()
+    {
+        static const bool on = [] {
+            const char *e = std::getenv("PS2X_HW_RT_SNAP");
+            return e && e[0] == '2';
+        }();
+        return on;
+    }
+
+    // [sa] PS2X_HW_2D_SNAP=0: fills keep their edges (recordPrimitive)
+    bool rtSnap2D()
+    {
+        static const bool on = [] {
+            const char *e = std::getenv("PS2X_HW_2D_SNAP");
+            return !(e && e[0] == '0');
+        }();
+        return on;
+    }
+
     float gsPixelCentreOffset()
     {
         static const float offset = [] {
@@ -1418,6 +1639,29 @@ namespace
         }();
         return offset;
     }
+
+    // [sa] extendFillToEdge: see the call in recordPrimitive
+    void extendFillToEdge(HwVertex *v, uint32_t n)
+    {
+        float x0 = v[0].x, x1 = v[0].x, y0 = v[0].y, y1 = v[0].y;
+        for (uint32_t i = 1; i < n; ++i)
+        {
+            x0 = std::min(x0, v[i].x), x1 = std::max(x1, v[i].x);
+            y0 = std::min(y0, v[i].y), y1 = std::max(y1, v[i].y);
+        }
+        if (x1 - x0 < 320.0f && y1 - y0 < 224.0f)
+            return;
+        const float o = gsPixelCentreOffset();
+        const bool left = x0 > -1.0f && x0 < 1.0f, top = y0 > -1.0f && y0 < 1.0f;
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            if (left && v[i].x == x0)
+                v[i].x -= o;
+            if (top && v[i].y == y0)
+                v[i].y -= o;
+        }
+    }
+
 
     // GS page geometry per PSM: 8 KiB pages.
     // [gta-recomp] PS2X_HW_LOG_DROPS, read once (it is tested per upload - thousands of times a second)
@@ -1439,7 +1683,7 @@ namespace
     // [gta-recomp] PS2X_GPU_TIMING (the RHI's GPU timer): a marker around each draw, named by its kind and target
     bool gpuTimingMarkers()
     {
-        static const bool on = std::getenv("PS2X_GPU_TIMING") != nullptr;
+        static const bool on = [] { const char *e = std::getenv("PS2X_GPU_TIMING"); return e && std::strcmp(e, "frame") != 0; }(); // [sa] "frame": the passes only
         return on;
     }
 
@@ -1527,6 +1771,7 @@ namespace
         rhi::BlendFactor dstAlpha = rhi::BlendFactor::Zero;
         bool cInAlpha = false; // the shader writes C into o0.a (DUAL_SOURCE=2 pixel shader)
         bool constant = false; // the blend uses the blend constant (singleSourceConstant)
+        bool keepAlpha = false; // [sa] the alpha channel is blended by srcAlpha / dstAlpha (beginHalfEffects)
     };
 
     // [android] Blending without dual-source blending (Arm Mali: no dualSrcBlend; ported from the Stories port's
@@ -1800,12 +2045,18 @@ namespace
         }
     }
 
+#include "gs_framewatch.h" // [sa] SA_FRAMEWATCH
+
     class RhiExecutor
     {
     public:
         RhiExecutor(rhi::Device &device, uint32_t scale, uint32_t msaa, uint32_t anisotropy)
             : m_dev(device), m_scale(scale), m_msaa(msaa), m_anisotropy(anisotropy > 1u ? anisotropy : 0u)
         {
+#if defined(_WIN32)
+            s_lowersClock = device.sharesProcessor();
+            chooseOnePass();
+#endif
             const render::GsShaders &sh = shaderSet(); // [gta-recomp] the device's backend (DXBC / SPIR-V)
             m_drawCb = m_dev.createBuffer({sizeof(DrawConstants), rhi::BufferUsage::Constant, true, "gs draw constants"});
             m_quadCb = m_dev.createBuffer({sizeof(QuadConstants), rhi::BufferUsage::Constant, true, "gs quad constants"});
@@ -1831,6 +2082,24 @@ namespace
             q.pixel = sh.blitPS;
             q.name = "gs blit";
             m_blit = m_dev.createPipeline(q);
+            if (sh.fxDownPS.size && sh.fxUpPS.size) // [sa] beginHalfEffects
+            {
+                rhi::PipelineDesc e = q;
+                e.pixel = sh.fxDownPS;
+                e.depth = {true, true, rhi::Compare::Always};
+                e.name = "gs effects down";
+                m_fxDown = m_dev.createPipeline(e);
+                e.pixel = sh.fxUpPS; // the colour added, the alpha how much of the picture stays
+                e.depth = {};
+                e.blend.enable = true;
+                e.blend.srcColor = rhi::BlendFactor::One;
+                e.blend.dstColor = rhi::BlendFactor::SrcAlpha;
+                e.blend.srcAlpha = rhi::BlendFactor::Zero;
+                e.blend.dstAlpha = rhi::BlendFactor::One;
+                e.blend.writeMask = 7u;
+                e.name = "gs effects up";
+                m_fxUp = m_dev.createPipeline(e);
+            }
             q.pixel = sh.fillColorPS;
             q.name = "gs fill colour";
             m_fillColor = m_dev.createPipeline(q);
@@ -1899,6 +2168,12 @@ namespace
                              forced ? "PS2X_NO_DUAL_SOURCE=1" : "the GPU has no dual-source blend");
         }
 
+        ~RhiExecutor()
+        {
+            if (hudSecondExecutor() == this) // [sa] gs_hud_second
+                hudSecondExecutor() = nullptr;
+        }
+
         bool ready() const { return m_ready; }
 
         // [gta-recomp] The options changed while playing (gsHwSetInternalScale / Msaa / Anisotropy), between two frames:
@@ -1934,9 +2209,10 @@ namespace
         void setFrameSize(uint32_t w, uint32_t h)
         {
             m_frameScale = (w >= 64u && h >= 64u && w <= 8192u && h <= 8192u) ? Scale{w / 640.0f, h / 448.0f} : Scale{0.0f, 0.0f};
+            g_fxScale.store(m_frameScale.y > 0.0f ? m_frameScale.y : static_cast<float>(m_scale), std::memory_order_relaxed); // [sa] trimEffects
         }
-        rhi::Device &device() { return m_dev; }
         rhi::Texture *display() const { return m_display.get(); }
+        rhi::Device &device() { return m_dev; }
         uint32_t displayWidth() const { return m_display ? m_display->desc().width : m_displayW * m_scale; }
         uint32_t displayHeight() const { return m_display ? m_display->desc().height : m_displayH * m_scale; }
 
@@ -2041,8 +2317,9 @@ namespace
             if (f.dwTag) // [farsea] the tag of a frame that drew nothing natively too (its picture's camera): the native draws set the same
                 m_dwTag = f.dwTag;
             m_execWide = f.shown != 0; // [gta-recomp] the shape the frame's drawing is for (shapeOf)
+            ++m_warmFrame;             // [sa] warmPipelines: its share of time is per frame
             m_curFrame = &f;           // [gta-recomp] passArea: draw bounds from its vertices
-            beginMotionFrame(ip);      // [sa] motion vectors / jitter (gsHwSetMotion; off: nothing)
+            beginMotionFrame(f, ip);   // [sa] motion vectors / jitter (gsHwSetMotion; off: nothing)
             m_dev.pushMarker("gs frame");
             const size_t bytes = f.vertices.size() * sizeof(HwVertex);
             if (bytes)
@@ -2050,7 +2327,7 @@ namespace
                 if (!m_vb || m_vbCapacity < bytes)
                 {
                     m_vbCapacity = std::max<size_t>(bytes + bytes / 2, 1u << 20);
-                    m_vb = m_dev.createBuffer({m_vbCapacity, rhi::BufferUsage::Vertex, true, "gs vertices"});
+                    m_vb = m_dev.createBuffer({m_vbCapacity, rhi::BufferUsage::Vertex, true, "gs vertices", true});
                 }
                 m_dev.updateBuffer(*m_vb, f.vertices.data(), bytes);
             }
@@ -2059,21 +2336,38 @@ namespace
                 if (!m_nativeVb || m_nativeVbCapacity < f.nativeBytes.size())
                 {
                     m_nativeVbCapacity = std::max<size_t>(f.nativeBytes.size() + f.nativeBytes.size() / 2, 1u << 20);
-                    m_nativeVb = m_dev.createBuffer({m_nativeVbCapacity, rhi::BufferUsage::Vertex, true, "gs native transient vertices"});
+                    m_nativeVb = m_dev.createBuffer({m_nativeVbCapacity, rhi::BufferUsage::Vertex, true, "gs native transient vertices", true});
                 }
                 m_dev.updateBuffer(*m_nativeVb, f.nativeBytes.data(), f.nativeBytes.size());
+            }
+            if (const size_t indexBytes = f.nativeIndices.size() * sizeof(uint16_t)) // [sa]
+            {
+                if (!m_nativeIb || m_nativeIb->desc().size < indexBytes)
+                    m_nativeIb = m_dev.createBuffer({std::max<size_t>(indexBytes + indexBytes / 2, 1u << 18), rhi::BufferUsage::Index, true,
+                                                     "gs native transient indices", true});
+                m_dev.updateBuffer(*m_nativeIb, f.nativeIndices.data(), indexBytes);
             }
             std::lock_guard<std::mutex> sourcesLock(g_drawSourcesMutex); // [gta-recomp] DrawSources
             DrawSources &sources = g_drawSources;
             GsSkipDbg &skipDbg = gsSkipDbg(); // [sa] gsskip (diagnostics)
             (void)grainBlendMode(); // [sa] registers `grainblend` before the first rain frame
             int dbgOrd = 0, dbgNat = 0;
+            size_t fxRun = 0;       // [sa] the next of f.effectRuns
+            bool fxHalf = false;    // ... is being drawn at half size
             const bool dbgList = f.cmds.size() > 64u && skipDbg.list.load(std::memory_order_relaxed) && skipDbg.list.exchange(0);
             if (dbgList)
                 std::fprintf(stderr, "[gsskip] --- frame %zu cmds ---\n", f.cmds.size());
+            // [bully] gsHwSetMirrorScene: the frame's 3D picture is mirrored right after its last 3D draw, before the 2D drawn over it
+            const int mirrorFlags = f.had3d ? mirrorSceneFlags() : 0;
+            size_t mirrorAfter = mirrorFlags ? last3dDraw(f) : SIZE_MAX;
             for (size_t ci = 0; ci < f.cmds.size(); ++ci)
             {
                 const Cmd &c = f.cmds[ci];
+                if (ci > mirrorAfter) // [bully]
+                {
+                    mirrorScene(f, f.cmds[mirrorAfter], mirrorFlags);
+                    mirrorAfter = SIZE_MAX;
+                }
                 if (!m_motionDraws.empty() && motionEnds(f, c)) // [sa] the frame's 3D is complete: its motion vectors now
                     flushMotion();
                 // [gta-recomp] VCS's bloom / trails chains as native passes (nativePost): the commands it took are done
@@ -2090,6 +2384,15 @@ namespace
                 if (m_replaying && (c.type == CmdType::TexCreate || c.type == CmdType::TexDelete || c.type == CmdType::RtDrop ||
                                     c.type == CmdType::MeshCreate || c.type == CmdType::MeshDelete))
                     continue; // [sa] done when the frame first ran
+                while (!fxHalf && fxRun < f.effectRuns.size() && ci > f.effectRuns[fxRun].first) // nativePost took it
+                    ++fxRun;
+                if (!fxHalf && fxRun < f.effectRuns.size() && ci == f.effectRuns[fxRun].first)
+                {
+                    fxHalf = s_fxHalf.mode() && !logDraws && beginHalfEffects(f, f.draws[c.index]);
+                    if (!fxHalf)
+                        ++fxRun;
+                }
+                const bool fxLast = fxHalf && ci == f.effectRuns[fxRun].last;
                 switch (c.type)
                 {
                 case CmdType::TexCreate:
@@ -2107,15 +2410,25 @@ namespace
                     if (t.early) // [gta-recomp] made on a helper thread (makeTextureEarly): usually done long before
                     {
                         t.early->done.wait(false);
-                        m_textures[t.key] = std::move(t.early->made);
+                        if (t.early->made)
+                            t.early->made->minAlpha = t.minAlpha;
+                        m_textures.set(t.key, std::move(t.early->made));
                     }
                     else if (!t.mips.empty()) // [gta-recomp] the chain built on the GS stage: one plain creation (buildMipChain)
                     {
                         const void *levels[16];
-                        m_textures[t.key] = m_dev.createTextureLevels(d, levels, mipLevels(t.pixels, t.mips, t.w, t.h, levels));
+                        auto made = m_dev.createTextureLevels(d, levels, mipLevels(t.pixels, t.mips, t.w, t.h, levels));
+                        if (made)
+                            made->minAlpha = t.minAlpha;
+                        m_textures.set(t.key, std::move(made));
                     }
                     else
-                        m_textures[t.key] = m_dev.createTexture(d, t.pixels.data(), t.w * 4u);
+                    {
+                        auto made = m_dev.createTexture(d, t.pixels.data(), t.w * 4u);
+                        if (made)
+                            made->minAlpha = t.minAlpha;
+                        m_textures.set(t.key, std::move(made));
+                    }
                     ps2perf::add(ps2perf::Counter::TexCreateUs, static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
                                                                     ps2x::hostNow() - createStart).count()));
                     ps2perf::add(ps2perf::Counter::TexKBytes,
@@ -2145,12 +2458,8 @@ namespace
                         m_deferTex.push_back(f.texDeletes[c.index]);
                     else if (!m_motionDraws.empty()) // [sa] a recorded motion draw may still read it (flushMotion releases it)
                     {
-                        auto it = m_textures.find(f.texDeletes[c.index]);
-                        if (it != m_textures.end())
-                        {
-                            m_motionKeepTex.push_back(std::move(it->second));
-                            m_textures.erase(it);
-                        }
+                        if (auto kept = m_textures.take(f.texDeletes[c.index]))
+                            m_motionKeepTex.push_back(std::move(kept));
                     }
                     else
                         m_textures.erase(f.texDeletes[c.index]);
@@ -2193,6 +2502,22 @@ namespace
                     appendHudDraw(layer, f, d);
                     break;
                 }
+                case CmdType::HudSecond: // [sa] the second screen's HUD: nothing of it goes into the frame's buffers
+                {
+                    const DrawCmd &d = f.draws[c.index];
+                    sources.hudDraw();
+                    if (!m_hudSecondFresh) // the frame's first: the last frame's HUD is replaced
+                    {
+                        m_hudSecondFresh = true;
+                        m_hudSecond.vertices.clear();
+                        m_hudSecond.draws.clear();
+                    }
+                    const size_t before = m_hudSecond.draws.size();
+                    appendHudDraw(m_hudSecond, f, d);
+                    for (size_t i = before; i < m_hudSecond.draws.size(); ++i)
+                        m_hudSecond.draws[i].secondPart = d.secondPart;
+                    break;
+                }
                 case CmdType::DepthFill:
                     depthFill(f.depthFills[c.index], logDraws);
                     break;
@@ -2222,6 +2547,8 @@ namespace
                         break;
                     // [sa] 16 skips draws that sample render target FBP 210 (SA's screen-effect buffer) into the frame (FBP 70)
                     if ((skip & 16u) && ds.texIsRt && ds.rtFbp == 210u && ds.fbp == 70u)
+                        break;
+                    if (depthAsAlpha(f, f.draws[c.index])) // [sa] a depth buffer read as picture data
                         break;
                     // [sa] SA_SUN_CONE=0 (diagnostics): skip the white / alpha-gradient 32x32 PSMT8 cone (alpha tested, GEQUAL without
                     // Z write). It is SA's own 3D arrow marker (the rotating, bobbing objective arrow over a target, here the BMX of
@@ -2284,7 +2611,7 @@ namespace
                             draw(ds, f.draws[c.index].first + k, 6u, nullptr);
                     }
                     else
-                    draw(*dsp, f.draws[c.index].first, f.draws[c.index].count, nullptr);
+                    draw(*dsp, f.draws[c.index].first, f.draws[c.index].count, nullptr, fxHalf ? &m_fxLayer : nullptr, &f.draws[c.index]);
                     if (timed)
                     {
                         endPass();
@@ -2318,7 +2645,10 @@ namespace
                     const MeshCreate &m = f.meshes[c.index];
                     if (!m_deferMesh.empty())
                         m_deferMesh.erase(std::remove(m_deferMesh.begin(), m_deferMesh.end(), m.key), m_deferMesh.end());
-                    m_meshes[m.key] = m_dev.createBuffer({m.bytes.size(), rhi::BufferUsage::Vertex, false, "gs native mesh"}, m.bytes.data());
+                    auto mesh = m_dev.createBuffer({m.bytes.size(), rhi::BufferUsage::Vertex, false, "gs native mesh"}, m.bytes.data());
+                    if (mesh)
+                        mesh->minAlpha = m.minAlpha;
+                    m_meshes.set(m.key, std::move(mesh));
                     break;
                 }
                 case CmdType::MeshDelete:
@@ -2326,12 +2656,8 @@ namespace
                         m_deferMesh.push_back(f.meshDeletes[c.index]);
                     else if (!m_motionDraws.empty()) // [sa] see TexDelete
                     {
-                        auto it = m_meshes.find(f.meshDeletes[c.index]);
-                        if (it != m_meshes.end())
-                        {
-                            m_motionKeepMesh.push_back(std::move(it->second));
-                            m_meshes.erase(it);
-                        }
+                        if (auto kept = m_meshes.take(f.meshDeletes[c.index]))
+                            m_motionKeepMesh.push_back(std::move(kept));
                     }
                     else
                         m_meshes.erase(f.meshDeletes[c.index]);
@@ -2389,7 +2715,23 @@ namespace
                     break;
                 }
                 }
+                if (fxLast)
+                {
+                    endHalfEffects();
+                    fxHalf = false;
+                    ++fxRun;
+                }
             }
+            if (mirrorAfter != SIZE_MAX) // [bully] the last command was the last 3D draw
+                mirrorScene(f, f.cmds[mirrorAfter], mirrorFlags);
+            if (fxHalf)
+                endHalfEffects();
+            if (!m_hudSecondFresh && !m_hudSecond.draws.empty() && (!f.draws.empty() || !f.nativeDraws.empty()))
+            { // [sa] a drawn frame without that HUD (a menu, a cutscene, switched off); an empty VBlank frame shows the last one again
+                m_hudSecond.vertices.clear();
+                m_hudSecond.draws.clear();
+            }
+            m_hudSecondFresh = false;
             flushMotion(); // [sa] (nothing recorded: nothing)
             endMotionFrame();
             sources.endFrame();
@@ -2399,8 +2741,73 @@ namespace
             m_replaying = false;
         }
 
+        // [sa] gs_hud_second: the executor the main thread draws with, and its second-screen HUD into `target`
+        static RhiExecutor *&hudSecondExecutor()
+        {
+            static RhiExecutor *e = nullptr;
+            return e;
+        }
+        uint32_t hudSecondVertices() const { return static_cast<uint32_t>(m_hudSecond.vertices.size()); }
+        bool drawHudSecond(rhi::Texture &target, const gs_hud_second::Place (&places)[gs_hud_second::kParts])
+        {
+            const size_t bytes = m_hudSecond.vertices.size() * sizeof(HwVertex);
+            if (!bytes)
+                return false;
+            const float o = pixelCentreOffset();
+            // every part on its own: its vertices and scissors about the part's own place. LayerTarget's user transform
+            // (x' = x * k + ax) is in target units / scale: the target's scale is the part's aspect, k its height
+            m_hudShifted = m_hudSecond.vertices;
+            for (const DrawCmd &d : m_hudSecond.draws)
+            {
+                const gs_hud_second::Place &p = places[d.secondPart < gs_hud_second::kParts ? d.secondPart : 0u];
+                if (p.kx <= 0.0f || p.ky <= 0.0f)
+                    continue;
+                const float sx = p.kx / p.ky, ax = p.x / sx - p.px * p.ky, ay = p.y - p.py * p.ky;
+                for (uint32_t i = d.first; i < d.first + d.count; ++i)
+                {
+                    m_hudShifted[i].x = (m_hudShifted[i].x + o) * p.ky + ax - o;
+                    m_hudShifted[i].y = (m_hudShifted[i].y + o) * p.ky + ay - o;
+                }
+            }
+            if (!m_hudSecondVb || m_hudSecondVbCapacity < bytes)
+            {
+                m_hudSecondVbCapacity = std::max<size_t>(bytes + bytes / 2, 256u << 10);
+                m_hudSecondVb = m_dev.createBuffer({m_hudSecondVbCapacity, rhi::BufferUsage::Vertex, true, "gs second hud vertices"});
+            }
+            const uint32_t w = target.desc().width, h = target.desc().height;
+            if (!m_hudSecondDepth || m_hudSecondDepth->desc().width != w || m_hudSecondDepth->desc().height != h)
+            {
+                endPass();
+                m_hudSecondDepth = m_dev.createTexture({w, h, rhi::Format::D32F, rhi::UsageDepth, "gs second hud depth"});
+            }
+            if (!m_hudSecondVb || !m_hudSecondDepth)
+                return false;
+            m_dev.updateBuffer(*m_hudSecondVb, m_hudShifted.data(), bytes);
+            fill(nullptr, m_hudSecondDepth.get(), 0, 0, w, h, {0, 0, 0, 0}, 0.0f); // as drawHudLayer: the game clears Z before its HUD
+            m_dev.pushMarker("gs second hud");
+            for (const DrawCmd &d : m_hudSecond.draws)
+            {
+                const gs_hud_second::Place &p = places[d.secondPart < gs_hud_second::kParts ? d.secondPart : 0u];
+                if (p.kx <= 0.0f || p.ky <= 0.0f)
+                    continue;
+                LayerTarget t;
+                t.color = &target;
+                t.depth = m_hudSecondDepth.get();
+                t.vertices = m_hudSecondVb.get();
+                t.scaleX = p.kx / p.ky;
+                t.userK = p.ky;
+                t.userX = p.x / t.scaleX - p.px * p.ky;
+                t.userY = p.y - p.py * p.ky;
+                draw(d.s, d.first, d.count, nullptr, &t);
+            }
+            m_dev.popMarker();
+            endPass();
+            return true;
+        }
+
         void composeDisplay(const Frame &f)
         {
+            hudSecondExecutor() = this; // [sa]
             m_hlShown = false; // [sa] P3
             m_displayW = f.displayW;
             m_displayH = f.displayH;
@@ -2412,7 +2819,7 @@ namespace
             // (gsHwSetDisplayAtFrameSize): the display keeps the frame's own size and the presenter enlarges it (its upscaler,
             // docs/UPSCALING.md) instead of the bilinear blit here
             const bool atRenderSize = m_frameScale.x > 0.0f && !g_hudLayer.load(std::memory_order_relaxed) &&
-                                      (g_renderPct.load(std::memory_order_relaxed) < 100 ||
+                                      (g_renderPct.load(std::memory_order_relaxed) < 100 || g_fracPct.load(std::memory_order_relaxed) < 100 ||
                                        g_displayAtFrame.load(std::memory_order_relaxed));
             if (atRenderSize && w && h)
             {
@@ -2492,14 +2899,19 @@ namespace
                 const float x0 = f.displayX * rs.x, y0 = f.displayY * rs.y;
                 const float sw = m_displayW * rs.x, sh = m_displayH * rs.y;
                 const bool scaled = std::fabs(w - sw) > 0.5f || std::fabs(h - sh) > 0.5f;
+                // [sa] The shown buffer's texture is larger than the picture in it (640x2048 for 640x448), so enlarging the
+                // picture bilinearly mixed the rows below it (never drawn: black, or what was there before) into its last half row.
+                // Not with a native HUD layer (VCS / LCS: as before). PS2X_HW_SHOW_CLAMP=0: as before
+                static const bool showClamp = sa_env::defaultOn("PS2X_HW_SHOW_CLAMP");
+                const bool inside = scaled && showClamp && !g_hudLayer.load(std::memory_order_relaxed);
                 if (dualWorld(f, rt, x0, y0, sw, sh)) // [gta-recomp] composited into the target: read it again
                 {
                     rhi::Texture &again = readable(rt);
-                    blit(again, {x0 / tw, y0 / th, (x0 + sw) / tw, (y0 + sh) / th}, *m_display, 0, 0, w, h, scaled, true);
+                    blit(again, {x0 / tw, y0 / th, (x0 + sw) / tw, (y0 + sh) / th}, *m_display, 0, 0, w, h, scaled, true, nullptr, nullptr, inside);
                 }
                 else
                 {
-                    blit(shown, {x0 / tw, y0 / th, (x0 + sw) / tw, (y0 + sh) / th}, *m_display, 0, 0, w, h, scaled, true);
+                    blit(shown, {x0 / tw, y0 / th, (x0 + sw) / tw, (y0 + sh) / th}, *m_display, 0, 0, w, h, scaled, true, nullptr, nullptr, inside);
                     // [sa] P3: the same region of the picture as it was before the HUD (gsHwSetHudless)
                     // [sa] M1: the snapshot may be smaller than the shown buffer (4:3: the scene target is 1280x896 texels, the buffer it is
                     // copied into 2048x4096): it holds the shown region at the same origin, so the region is cut from it by its own size
@@ -2521,7 +2933,9 @@ namespace
                 }
                 if (layer)
                     drawHudLayer(*layer, f.displayX, f.displayY);
-                if (m_motionOn) // [sa] the temporal upscaler's inputs for this picture (gsHwMotionFrame)
+                // [sa] the temporal upscaler's inputs for this picture (gsHwMotionFrame). Not when another of the buffers the game draws
+                // its 3D into is on show: the motion is the next picture's (a frame cut off at the VBlank, before the flip)
+                if (m_motionOn && (f.displayFbp == m_motionFbp || !m_motionFbps.count(f.displayFbp)))
                     publishMotion(static_cast<uint32_t>(std::lround(x0)), static_cast<uint32_t>(std::lround(y0)), w, h,
                                   scaled || layer);
                 else
@@ -2609,6 +3023,9 @@ namespace
             std::unique_ptr<rhi::Texture> resolved;  // multisampled: what reads see (readable)
             bool dirty = false;                      // multisampled: drawn since the last resolve
             uint32_t extW = 0, extH = 0;             // [gta-recomp] texels written so far from (0, 0) (passArea)
+            bool depthAlpha = false;                 // [sa] its alpha was made from the depth (depthAsAlpha)
+            // [sa] PS2X_HW_RT_FIT (growRt): the largest size (PS2 pixels) ever asked for at another scale [0] / at the frame's scale [1]
+            uint32_t askedW[2] = {0u, 0u}, askedH[2] = {0u, 0u};
         };
         struct Depth
         {
@@ -2623,7 +3040,7 @@ namespace
         // before: motionPrevOf); flushMotion draws them again into the motion target once the frame's 3D is complete (before a
         // draw reads the frame, a depth fill, the end of the frame); composeDisplay hands the shown part over (publishMotion).
         // Off (gsHwSetMotion(0), the default): beginMotionFrame clears two flags and nothing else here runs.
-        void beginMotionFrame(const ExecInterp *ip)
+        void beginMotionFrame(const Frame &f, const ExecInterp *ip)
         {
             const int flags = g_motionFlags.load(std::memory_order_relaxed);
             m_motionOn = (flags & GsHwMotionVectors) != 0;
@@ -2642,7 +3059,16 @@ namespace
                 return;
             }
             m_motionDraws.clear();
+            // the frame's own target: where most of its depth-writing native draws go (the reflection map's go elsewhere). Taken from
+            // this frame, not the last one: a game without a copy of its picture (Bully) draws into its two buffers in turn
             m_motionFbpCount.clear();
+            uint32_t most = 0;
+            for (const NativeDrawCmd &n : f.nativeDraws)
+                if (n.s.zte && !n.s.zmsk && n.s.fbw == 10u)
+                    if (const uint32_t count = ++m_motionFbpCount[n.s.fbp]; count > most)
+                        most = count, m_motionFbp = n.s.fbp;
+            if (most)
+                m_motionFbps.insert(m_motionFbp);
             m_motionDepth = nullptr;
             m_motionHaveCam = ip && ip->haveCam;
             if (m_motionHaveCam)
@@ -2666,11 +3092,6 @@ namespace
         {
             if (!m_motionOn && !m_jitterOn)
                 return;
-            // the target the most depth-writing native draws went to is next frame's (the reflection map's draws go elsewhere)
-            uint32_t best = 0;
-            for (const auto &[fbp, n] : m_motionFbpCount)
-                if (n > best)
-                    best = n, m_motionFbp = fbp;
             if (m_motionOn)
                 ++g_motionCounters.frames;
             g_motionCounters.cuts += m_motionCut ? 1u : 0u;
@@ -2724,7 +3145,6 @@ namespace
                           rhi::Buffer *vertices, uint32_t vertexOffset, uint32_t count, int x0, int y0, int x1, int y1, Rt &rt,
                           Depth &depth)
         {
-            ++m_motionFbpCount[s.fbp];
             if (!m_motionOn)
                 return;
             if (s.fbp != m_motionFbp)
@@ -3719,6 +4139,23 @@ namespace
             return nullptr;
         }
 
+        // [sa] `from` (rt's texture, or its resolved copy) into `to`, a texture of the same size: only the part drawn into (Rt::extW /
+        // extH; the rest is clear) and what an earlier copy left in `to`. The result is the whole target's copy, without moving the rows
+        // below the picture (a 640x2048 target for a 640x448 picture). PS2X_HW_PASS_AREA=0: the whole target, as before
+        struct HeldArea
+        {
+            uint32_t w = 0, h = 0; // texels of the last copy's drawn part; 0: new, its contents unknown
+        };
+        void copyDrawn(rhi::Texture &to, HeldArea &held, rhi::Texture &from, const Rt &rt)
+        {
+            const uint32_t fw = from.desc().width, fh = from.desc().height;
+            const bool whole = !passArea() || !held.w || !rt.extW || !rt.extH;
+            m_dev.copyTexture(to, 0, 0, from, 0, 0, whole ? fw : std::min(fw, std::max(held.w, rt.extW)),
+                              whole ? fh : std::min(fh, std::max(held.h, rt.extH)));
+            held.w = passArea() && rt.extW ? rt.extW : fw;
+            held.h = passArea() && rt.extH ? rt.extH : fh;
+        }
+
         // color null + depth: depth only. bx, by: the draw's bound in the colour target's texels (~0u: anywhere)
         void bindPass(rhi::Texture *color, rhi::Texture *depth, uint32_t bx = ~0u, uint32_t by = ~0u, Rt *rt = nullptr)
         {
@@ -3775,8 +4212,9 @@ namespace
 
         // src (uv rect, 0..1) -> dst pixel rect, point or bilinear; opaque: alpha written as 1
         // [tone] pipeline / color: another quad shader (the dual world's unfog: its fog colour in `color`)
+        // [sa] inside (only with the plain blit shader): the filter never reaches past the uv rect (composeDisplay)
         void blit(rhi::Texture &src, std::array<float, 4> uv, rhi::Texture &dst, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
-                  bool linear, bool opaque, rhi::Pipeline *pipeline = nullptr, const float *color = nullptr)
+                  bool linear, bool opaque, rhi::Pipeline *pipeline = nullptr, const float *color = nullptr, bool inside = false)
         {
             m_passName = "gs blit";
             bindPass(&dst, nullptr, x + w, y + h);
@@ -3787,6 +4225,13 @@ namespace
             q.params[1] = opaque ? 1.0f : 0.0f;
             if (color)
                 std::memcpy(q.color, color, sizeof(q.color));
+            else if (inside)
+            {
+                // the centres of the region's first and last texels (gs_util.hlsl ps_blit)
+                const float tx = 0.5f / static_cast<float>(src.desc().width), ty = 0.5f / static_cast<float>(src.desc().height);
+                q.color[0] = uv[0] + tx, q.color[1] = uv[1] + ty, q.color[2] = uv[2] - tx, q.color[3] = uv[3] - ty;
+                q.params[3] = 1.0f;
+            }
             m_dev.setScissor(0, 0, static_cast<int>(dst.desc().width), static_cast<int>(dst.desc().height));
             m_dev.setPipeline(pipeline ? *pipeline : *m_blit);
             m_dev.updateBuffer(*m_quadCb, &q, sizeof(q));
@@ -3865,15 +4310,46 @@ namespace
 
         // grows the target to at least w x h (PS2 pixels) at scale s, keeping its contents (rescaled when s changed:
         // the native frame follows the window)
+        // [sa] PS2X_HW_RT_FIT: a target made again anyway (its scale or its samples change) for the native frame's scale takes the
+        // largest size ever asked for at that scale, not a size it got from requests at another scale. Those came from draws in
+        // another memory layout (another FBW: scaleFor gives the frame's scale to FBW 10 and to the roles only), whose pixels no
+        // draw at the frame's scale reads where they lie. Seen in Bully: a request at page 0 with FBW 16 and 1024 rows (all 4 MiB
+        // of GS memory, at 1x: most likely a clear at boot), and the 640-wide frame target there, its depth buffer and through
+        // the shared depth buffer the second frame target then stayed 1024 x 1024 at the window's scale with MSAA (5760x5166 x2 texels for a 3600x2260
+        // picture: 2.6x the memory; every whole-target clear, copy and resolve with it). Only at a re-creation, so never more new
+        // textures than before. Sizes asked for at the frame's scale are all kept (the rows a draw below the picture asks for, a
+        // window resize, the roles' targets with two FBWs), and without a native frame scale nothing changes.
+        // PS2X_HW_RT_FIT=0: every size it had, as before
+        bool frameScaled(Scale s) const { return m_frameScale.x > 0.0f && s == m_frameScale; }
+        static bool rtFit()
+        {
+            static const bool on = sa_env::defaultOn("PS2X_HW_RT_FIT");
+            return on;
+        }
         void growRt(Rt &rt, uint32_t w, uint32_t h, Scale s, uint32_t samples)
         {
+            const int cls = frameScaled(s) ? 1 : 0; // [sa] PS2X_HW_RT_FIT (a depth buffer's size counts too)
+            rt.askedW[cls] = std::max(rt.askedW[cls], w), rt.askedH[cls] = std::max(rt.askedH[cls], h);
             if (rt.color && rt.w >= w && rt.h >= h && rt.scale == s && rt.samples == samples)
                 return;
+            // [sa] PS2X_HW_RT_FIT: made again for the frame's scale or a new sample count while larger than ever asked for there
+            const bool fit = cls == 1 && rtFit() && rt.color && (rt.scale != s || rt.samples != samples) &&
+                             (rt.w > rt.askedW[1] || rt.h > rt.askedH[1]);
             Rt grown;
-            grown.w = std::max(rt.w, w);
-            grown.h = std::max(rt.h, h);
+            grown.w = std::max(fit ? rt.askedW[1] : rt.w, w);
+            grown.h = std::max(fit ? rt.askedH[1] : rt.h, h);
             grown.scale = s;
             grown.samples = samples;
+            grown.depthAlpha = rt.depthAlpha;
+            for (int i = 0; i < 2; ++i)
+                grown.askedW[i] = rt.askedW[i], grown.askedH[i] = rt.askedH[i];
+            if (fit)
+            {
+                static int logged = 0;
+                if (logged++ < 20)
+                    std::fprintf(stderr, "[gs-hw] target fitted: %ux%u -> %ux%u PS2 pixels (scale %.2f x %.2f, %u samples; PS2X_HW_RT_FIT=0: as before)\n",
+                                 rt.w, rt.h, grown.w, grown.h, s.x, s.y, samples);
+            }
             grown.color = makeTarget(grown.w, grown.h, false, s, samples);
             grown.dirty = true;
             if (rt.color && rt.scale == s && rt.samples == 1u && samples == 1u)
@@ -3890,7 +4366,9 @@ namespace
                 // [gta-recomp] passArea: only the part written (MSAA turned on at the frame's first 3D draw: the
                 // whole 640x2048 target made the pass area all of it)
                 const uint32_t ow = rt.color->desc().width, oh = rt.color->desc().height;
-                const uint32_t ew = std::min(rt.extW, ow), eh = std::min(rt.extH, oh);
+                uint32_t ew = std::min(rt.extW, ow), eh = std::min(rt.extH, oh);
+                if (fit) // [sa] PS2X_HW_RT_FIT: only the part that is still inside
+                    ew = std::min(ew, px(static_cast<float>(grown.w), rt.scale.x)), eh = std::min(eh, px(static_cast<float>(grown.h), rt.scale.y));
                 rhi::Texture &old = readable(rt);
                 const bool same = rt.scale == s;
                 const uint32_t dw = same ? ew : std::max(1u, px(ew / rt.scale.x, s.x)), dh = same ? eh : std::max(1u, px(eh / rt.scale.y, s.y));
@@ -3903,12 +4381,53 @@ namespace
                 const uint32_t ow = rt.color->desc().width, oh = rt.color->desc().height;
                 rhi::Texture &old = readable(rt);
                 const bool same = rt.scale == s;
-                const uint32_t dw = same ? ow : px(static_cast<float>(rt.w), s.x), dh = same ? oh : px(static_cast<float>(rt.h), s.y);
-                blit(old, {0.0f, 0.0f, 1.0f, 1.0f}, *grown.color, 0, 0, dw, dh, !same, false);
+                uint32_t dw = same ? ow : px(static_cast<float>(rt.w), s.x), dh = same ? oh : px(static_cast<float>(rt.h), s.y);
+                std::array<float, 4> uv = {0.0f, 0.0f, 1.0f, 1.0f};
+                if (fit) // [sa] PS2X_HW_RT_FIT: only the part that is still inside
+                {
+                    const uint32_t cw = std::min(ow, px(static_cast<float>(grown.w), rt.scale.x)), ch = std::min(oh, px(static_cast<float>(grown.h), rt.scale.y));
+                    uv = {0.0f, 0.0f, static_cast<float>(cw) / ow, static_cast<float>(ch) / oh};
+                    dw = same ? cw : px(static_cast<float>(std::min(rt.w, grown.w)), s.x);
+                    dh = same ? ch : px(static_cast<float>(std::min(rt.h, grown.h)), s.y);
+                }
+                blit(old, uv, *grown.color, 0, 0, dw, dh, !same, false);
                 grown.extW = std::min(dw, grown.color->desc().width), grown.extH = std::min(dh, grown.color->desc().height);
             }
             spareTarget(std::move(rt.color)); // [gta-recomp] its texture for the next target of its size
             rt = std::move(grown);
+        }
+
+        // [sa] The rows a draw needs of a picture target (640 wide). SA's 2D draws leave the scissor open (2048 rows), which made the
+        // frame, the shown copy and the depth buffer 2048 rows tall for a picture of 448: 4.5 times the memory, and D3D11 resolves
+        // a multisampled target whole (8x with 4x MSAA: 9.5 GB). A draw that starts inside the picture and hangs out below it (a sprite
+        // near the camera) needs the picture's rows only: nothing shows or reads the rest. One that lies wholly below gets the scissor's
+        // rows, as before, at once: growing in steps would clear the depth buffer each time (depthFor).
+        // PS2X_HW_TARGET_ROWS=0: always the scissor's rows; `targetrows 0` the same from now on (targets only grow: 1 needs new ones)
+        uint32_t rowsDrawn(const HwState &s, const HwVertex *v, uint32_t count) const
+        {
+            static std::atomic<bool> on{[] {
+                ps2control::addCommand("targetrows", [](const std::string &args, ps2control::Reply reply) {
+                    if (!args.empty())
+                        on = args[0] != '0';
+                    reply(std::string("ok ") + (on ? "1" : "0"));
+                });
+                return sa_env::defaultOn("PS2X_HW_TARGET_ROWS");
+            }()};
+            const uint32_t rows = s.scy1 + 1u;
+            if (!on || rows <= 512u || s.fbw != 10u || !v || !count)
+                return rows;
+            float top = v[0].y;
+            for (uint32_t i = 1; i < count; ++i)
+                top = std::min(top, v[i].y);
+            if (top >= 448.0f)
+                return rows;
+            // 512 is what every target has (rtFor). At a Render scale that is not whole (Match window) the texture's height is rounded, and
+            // the picture is stretched by that: 5/4, 3/2 or 2 pictures of rows, the first that is whole in texels, keep it exact
+            const float scale = scaleFor(s.fbp, s.fbw).y;
+            for (const uint32_t r : {512u, 560u, 672u})
+                if (std::fabs(r * scale - std::round(r * scale)) < 0.01f)
+                    return r;
+            return 896u;
         }
 
         Rt &rtFor(uint32_t fbp, uint32_t fbw, uint32_t minH)
@@ -3978,9 +4497,151 @@ namespace
                      px(static_cast<float>(u.y + u.h), s.y) - y0, false, false);
         }
 
+        // [sa] A depth buffer's memory used as picture data, for a depth of field: three draws the GS does in place and a GPU
+        // cannot, taken together here. PS2X_HW_DEPTH_ALPHA=0: drawn as they come, without the depth.
+        //   1. the depth page as a 24-bit colour target, a white sheet blended (Cs - Cd): Z becomes ~Z
+        //   2. a sheet that writes only depth where its Z is greater: no Z below that
+        //   3. the page read as a 16-bit texture, strips 8 pixels wide into the next 8 of every 16 of a 32-bit picture seen as
+        //      16-bit: the upper halfword of each pixel takes the lower halfword of its Z, of which the mask leaves the alpha
+        // 1 and 2 are remembered, 3 is one pass over the picture. True: the draw is dealt with
+        bool depthAsAlpha(const Frame &f, const DrawCmd &d)
+        {
+            const HwState &s = d.s;
+            if (s.fbp == s.zbp && s.fpsm == 1u && !s.tme)
+            {
+                static const bool on = sa_env::defaultOn("PS2X_HW_DEPTH_ALPHA");
+                if (!on || d.count != 6u)
+                    return false;
+                const HwVertex &v = f.vertices[d.first], &w = f.vertices[d.first + 4u];
+                if (v.x > s.scx0 + 0.5f || v.y > s.scy0 + 0.5f || w.x < s.scx1 || w.y < s.scy1) // not the whole sheet
+                    return false;
+                if (s.zmsk && s.abe && s.ba == 0u && s.bb == 1u && s.bc == 2u && s.bd == 2u && s.fix == 128u &&
+                    (v.r & v.g & v.b) == 255u)
+                {
+                    m_depthData = {true, s.zbp, 0.0f};
+                    return true;
+                }
+                if (m_depthData.inverted && m_depthData.page == s.zbp && !s.zmsk && s.ate && s.atst == 0u && s.afail == 2u &&
+                    s.ztst >= 2u)
+                {
+                    m_depthData.least = v.z;
+                    return true;
+                }
+                return false;
+            }
+            if (!m_depthData.inverted || !s.tme || !s.texIsRt || s.rtFbp != m_depthData.page || s.tpsm != GS_PSM_Z16S || s.fpsm != 10u ||
+                s.fbmsk != 0x3FFFu || s.tfx != 1u || !s.tcc || (s.abe && !(s.ba == 0u && s.bb == 2u && s.bc == 2u && s.bd == 2u)))
+                return false;
+            const HwVertex &v = f.vertices[d.first], &w = f.vertices[d.first + 4u];
+            auto it = m_rts.find(s.fbp);
+            if (d.count < 6u || w.x - v.x != 8.0f || std::fabs(v.x + pixelCentreOffset() - v.s - 8.0f) > 0.51f || it == m_rts.end())
+                return false;
+            Rt &rt = it->second;
+            const Depth *depth = nullptr;
+            for (const auto &[key, z] : m_depth)
+                if ((key & 0x3FFFFFFFu) == s.zbp && z.tex && z.scale == rt.scale && z.samples == rt.samples)
+                    depth = &z;
+            if (!depth || !ensureDepthAlpha())
+                return false;
+            endPass();
+            const rhi::TextureDesc &cd = rt.color->desc(), &dd = depth->tex->desc();
+            // the draw is in 16-bit pixels: two rows for one of the picture
+            const uint32_t w0 = std::min({cd.width, dd.width, px(s.scx1 + 1.0f, rt.scale.x)});
+            const uint32_t h0 = std::min({cd.height, dd.height, px((s.scy1 + 1u) / 2u, rt.scale.y)});
+            const bool readable = rt.samples <= 1u || m_dev.resolvesDepth();
+            if (readable)
+            {
+                // the same size as the buffer: a resolve takes the whole of it
+                if (!m_depthCopy || m_depthCopy->desc().width != dd.width || m_depthCopy->desc().height != dd.height)
+                    m_depthCopy = m_dev.createTexture({dd.width, dd.height, rhi::Format::D32F, rhi::UsageDepth | rhi::UsageSampled, "gs depth read"});
+                if (!m_depthCopy)
+                    return false;
+                if (rt.samples > 1u)
+                    m_dev.resolveTexture(*m_depthCopy, *depth->tex, w0, h0);
+                else
+                    m_dev.copyTexture(*m_depthCopy, 0, 0, *depth->tex, 0, 0, w0, h0);
+            }
+            else if (!m_depthAlphaReported)
+            {
+                m_depthAlphaReported = true;
+                std::fprintf(stderr, "[gs-hw] this device cannot read a multisampled depth buffer: no depth of field with MSAA\n");
+            }
+            m_passName = "gs depth to alpha";
+            bindPass(rt.color.get(), nullptr, w0, h0, &rt);
+            m_dev.setScissor(0, 0, static_cast<int>(w0), static_cast<int>(h0));
+            QuadConstants q{};
+            q.rect[0] = -1.0f, q.rect[1] = 1.0f, q.rect[2] = 1.0f, q.rect[3] = -1.0f;
+            q.params[0] = 16777216.0f;
+            q.params[1] = 1.0f;
+            q.params[2] = m_depthData.least * 16777216.0f;
+            q.params[3] = s.abe ? static_cast<float>(s.fix) : 128.0f;
+            if (readable) // alpha 0 otherwise (q.color): nothing blurred
+                q.color[0] = s.tta0, q.color[1] = s.tta1;
+            m_dev.setPipeline(readable ? *m_depthAlpha : *m_alphaClear);
+            m_dev.updateBuffer(*m_quadCb, &q, sizeof(q));
+            m_dev.setConstants(0, *m_quadCb);
+            if (readable)
+                m_dev.setTexture(0, m_depthCopy.get(), m_point.get());
+            m_dev.draw(4);
+            m_dev.setTexture(0, nullptr, nullptr);
+            rt.dirty = true;
+            rt.depthAlpha = true;
+            m_depthData.inverted = false;
+            return true;
+        }
+
+        bool ensureDepthAlpha()
+        {
+            if (m_depthAlpha)
+                return true;
+            const render::GsShaders &sh = shaderSet();
+            if (!sh.depthAlphaPS.size)
+                return false;
+            rhi::PipelineDesc q;
+            q.vertex = sh.quadVS;
+            q.topology = rhi::Topology::TriangleStrip;
+            q.scissor = true;
+            q.blend.writeMask = 0x8;
+            q.pixel = sh.fillColorPS;
+            q.name = "gs alpha clear";
+            m_alphaClear = m_dev.createPipeline(q);
+            // the two halves of a blend by the target's alpha (GS: 128 is 1, the GPU: 255 is 1): A * 255 / 128, and back.
+            // 0 to 128 comes back as it was
+            q.blend.enable = true;
+            q.blend.srcAlpha = rhi::BlendFactor::DstAlpha;
+            q.blend.dstAlpha = rhi::BlendFactor::One;
+            q.name = "gs alpha to unit";
+            m_alphaUp = m_dev.createPipeline(q);
+            q.blend.srcAlpha = rhi::BlendFactor::Zero;
+            q.blend.dstAlpha = rhi::BlendFactor::SrcAlpha;
+            q.name = "gs alpha from unit";
+            m_alphaDown = m_dev.createPipeline(q);
+            q.blend.enable = false;
+            q.pixel = sh.depthAlphaPS;
+            q.name = "gs depth to alpha";
+            m_depthAlpha = m_dev.createPipeline(q);
+            if (!m_alphaClear || !m_alphaUp || !m_alphaDown)
+                m_depthAlpha.reset();
+            return m_depthAlpha != nullptr;
+        }
+
+        // one of those halves, in the open pass and inside its scissor
+        void scaleAlpha(bool up)
+        {
+            QuadConstants q{};
+            q.rect[0] = -1.0f, q.rect[1] = 1.0f, q.rect[2] = 1.0f, q.rect[3] = -1.0f;
+            q.color[3] = up ? 127.0f / 128.0f : 128.0f / 255.0f;
+            m_dev.setPipeline(up ? *m_alphaUp : *m_alphaDown);
+            m_dev.updateBuffer(*m_quadCb, &q, sizeof(q));
+            m_dev.setConstants(0, *m_quadCb);
+            m_dev.draw(4);
+        }
+
         void clear(const ClearCmd &cl)
         {
-            Rt &rt = rtFor(cl.s.fbp, cl.s.fbw, cl.s.scy1 + 1u);
+            HwVertex top{};
+            top.y = cl.s.scy0;
+            Rt &rt = rtFor(cl.s.fbp, cl.s.fbw, rowsDrawn(cl.s, &top, 1u));
             rt.dirty = true;
             const std::array<float, 4> rgba = {(cl.rgba & 0xFF) / 255.0f, ((cl.rgba >> 8) & 0xFF) / 255.0f, ((cl.rgba >> 16) & 0xFF) / 255.0f,
                                                ((cl.rgba >> 24) & 0xFF) / 255.0f};
@@ -4108,15 +4769,28 @@ namespace
             }
         }
 
+        // [sa] beginHalfEffects: the target's alpha is multiplied by what the blend leaves of the colour behind (added: all of it)
+        static void keepBehind(GsBlend &b)
+        {
+            b.srcAlpha = rhi::BlendFactor::Zero;
+            b.dstAlpha = b.dst;
+            b.keepAlpha = true;
+        }
+
         rhi::Pipeline &drawPipeline(const GsBlend &b, uint8_t mask, bool depthTest, uint32_t ztst, bool zwrite, uint8_t mode,
-                                    uint8_t sample = 0)
+                                    uint8_t sample = 0, bool solid = false, bool grass = false)
         {
             const bool dual = usesSrc1(b);
             const uint32_t key = (b.enable ? 1u : 0u) | (static_cast<uint32_t>(b.src) << 1) | (static_cast<uint32_t>(b.dst) << 5) |
                                  (static_cast<uint32_t>(b.op) << 9) | (uint32_t(mask & 0xF) << 12) | ((depthTest ? 1u : 0u) << 16) |
                                  ((ztst & 3u) << 17) | ((zwrite ? 1u : 0u) << 19) | (uint32_t(mode & 7u) << 20) | ((dual ? 1u : 0u) << 23) |
                                  (uint32_t(sample & 7u) << 24) |
-                                 ((b.cInAlpha ? 1u : 0u) << 27); // [android] single-source, C in o0.a (alpha factors follow)
+                                 ((b.cInAlpha ? 1u : 0u) << 27) | // [android] single-source, C in o0.a (alpha factors follow)
+                                 ((solid ? 1u : 0u) << 28) |      // [sa] gs_draw.hlsl SOLID
+                                 ((b.keepAlpha ? 1u : 0u) << 29) | // [sa] its factors follow from the colour's
+                                 ((grass ? 1u : 0u) << 30);        // [sa] gs_draw.hlsl ps_grass
+            if (m_lastPipeline && key == m_lastPipelineKey) // [sa] mostly the one before
+                return *m_lastPipeline;
             std::unique_ptr<rhi::Pipeline> &p = m_drawPipelines[key];
             if (!p)
             {
@@ -4126,6 +4800,10 @@ namespace
                 // [gta-recomp] ... and without the depth output where the rasterised depth does (shaderDepth)
                 d.pixel = (shaderDepth() ? sh.drawPS : sh.drawPSNoDepth)[sample < render::GsShaders::kSampleModes ? sample : 0]
                                                                              [b.cInAlpha ? 2 : dual ? 1 : 0]; // [android] 2: C in o0.a
+                if (solid)
+                    d.pixel = sh.drawPSSolid[sample < render::GsShaders::kSampleModes ? sample : 0];
+                if (grass)
+                    d.pixel = sh.drawPSGrass[sample == 5u ? 1 : 0][b.cInAlpha ? 1 : 0];
                 drawLayout(d, sh, mode);
                 d.blend.enable = b.enable;
                 d.blend.srcColor = b.src;
@@ -4149,6 +4827,80 @@ namespace
                                  m_drawPipelines.size());
             }
             return *p;
+        }
+
+        // [sa] The draw pipelines San Andreas uses (PS2X_HW_LOG_PIPELINES=1 over the Strip, Grove Street, San Fierro, the
+        // countryside and downtown), made in the first frames instead of at their first draw mid-game: the drivers compile a
+        // pipeline when it is first drawn with (Vulkan and Metal per pass format, D3D11 in the driver), which is a stall of the
+        // frame. Each is drawn once with three equal vertices - a triangle without area, no pixel - right after a real
+        // draw, so the pass and what is bound are the game's own; at most ~4 ms of it a frame. PS2X_HW_WARM_PIPELINES=0: as before
+        void warmPipelines()
+        {
+            static constexpr uint32_t kKeys[] = {
+                0x01027035u, 0x0102f002u, 0x0105f023u, 0x010b0002u, 0x010bf021u, 0x010bf023u, 0x013df002u, 0x015df002u,
+                0x0182742du, 0x0182f0edu, 0x0185f0edu, 0x018df0edu, 0x01ddf0edu, 0x020df023u, 0x023df023u, 0x0282f0edu,
+                0x0285f0edu, 0x028df0edu, 0x02b5f0edu, 0x02bdf0edu, 0x03027002u, 0x03027023u, 0x0385f0edu, 0x038df0edu,
+                0x03b5f0edu, 0x03bdf0edu, 0x0502f023u, 0x0505f023u, 0x0555f023u, 0x055df023u, 0x0582f0edu, 0x058570edu,
+                0x0585f0edu, 0x058df0edu, 0x05b3f0edu, 0x05b5f0edu, 0x05bbf0edu, 0x05bdf0edu, 0x05d5f0edu, 0x05ddf0edu,
+                0x06027002u, 0x06027003u, 0x0602f002u, 0x0602f003u, 0x0602f023u, 0x0685f0edu, 0x0405f023u, 0x0485f0edu,
+                0x2405f023u, 0x2485f0edu, // [sa] beginHalfEffects
+            };
+            constexpr uint32_t kCount = sizeof(kKeys) / sizeof(kKeys[0]);
+            if (m_warmNext == 0)
+            {
+                static const bool on = sa_env::defaultOn("PS2X_HW_WARM_PIPELINES");
+                if (on)
+                {
+                    const std::vector<uint8_t> zero(std::max<size_t>(3u * 64u, 128u * sizeof(float)), 0);
+                    m_warmVb = m_dev.createBuffer({zero.size(), rhi::BufferUsage::Vertex, false, "gs warm-up vertices"}, zero.data());
+                    m_warmCb = m_dev.createBuffer({128u * sizeof(float), rhi::BufferUsage::Constant, true, "gs warm-up constants"});
+                    if (m_warmCb)
+                        m_dev.updateBuffer(*m_warmCb, zero.data(), 128u * sizeof(float));
+                }
+                if (!m_warmVb || !m_warmCb)
+                {
+                    m_warmNext = ~0u;
+                    return;
+                }
+            }
+            if (m_warmFrame == m_warmFrameDone)
+                return;
+            const auto t0 = ps2x::hostNow();
+            const auto spent = [&t0] { return std::chrono::duration<double, std::milli>(ps2x::hostNow() - t0).count(); };
+            m_dev.setVertexBuffer(*m_warmVb, 0);
+            m_dev.setConstants(1, *m_warmCb);
+            do
+            {
+                const uint32_t key = kKeys[m_warmNext++];
+                GsBlend b;
+                b.enable = (key & 1u) != 0;
+                b.src = static_cast<rhi::BlendFactor>((key >> 1) & 15u);
+                b.dst = static_cast<rhi::BlendFactor>((key >> 5) & 15u);
+                b.op = static_cast<rhi::BlendOp>((key >> 9) & 7u);
+                const auto one = [&](GsBlend blend) {
+                    if ((key >> 29) & 1u)
+                        keepBehind(blend);
+                    m_dev.setPipeline(drawPipeline(blend, static_cast<uint8_t>((key >> 12) & 15u), ((key >> 16) & 1u) != 0, (key >> 17) & 3u,
+                                                   ((key >> 19) & 1u) != 0, static_cast<uint8_t>((key >> 20) & 7u),
+                                                   static_cast<uint8_t>((key >> 24) & 7u), ((key >> 28) & 1u) != 0));
+                    m_dev.draw(3, 0);
+                };
+                if (!m_dualSource && usesSrc1(b)) // both single-source forms: C = As, and C = Ad / FIX
+                {
+                    GsBlend fixed = b;
+                    toSingleSource(fixed, 2);
+                    one(fixed);
+                    toSingleSource(b, 0);
+                }
+                one(b);
+            } while (m_warmNext < kCount && spent() < 4.0);
+            m_warmFrameDone = m_warmFrame;
+            m_warmMs += spent();
+            if (m_warmNext >= kCount)
+            {
+                m_warmNext = ~0u;
+                std::fprintf(stderr, "[gs-hw] %u draw pipelines made ahead in %.1f ms\n", kCount, m_warmMs);
+            }
         }
 
         // [gta-recomp] Native HUD layer (gsHwSetHudLayer): per frame buffer, the HUD primitives of the latest frame drawn
@@ -4175,7 +4927,102 @@ namespace
             rhi::Texture *texture = nullptr;    // read instead of the draw's texture, as a plain texture
             rhi::Texture *rtTexture = nullptr;  // read instead of render target s.rtFbp, as it (same scale): blurHistoryPick
             rhi::Buffer *vertices = nullptr;    // null: the HUD layer's
+            bool effects = false;               // [sa] beginHalfEffects: alpha = how much of the picture behind still shows
         };
+
+        // [sa] Effects at half the picture's width and height (trimEffects: runs that cover it more than kHalfFrom times). The picture so far and
+        // its depth go into half-size targets (ps_fx_down: the depth of the nearest and the farthest pixel of each 2x2 block in turns), the
+        // sprites are drawn over them with the game's own blending, then ps_fx_up takes them back: what they added, and the picture behind in
+        // full detail as far as it shows. Each pixel takes it from the half-size ones at its own distance, so the smoke ends where a wall
+        // begins. Not with MSAA (its depth cannot be read here) and not below twice the PS2's size. PS2X_HW_FX_HALF=0: as before
+        struct HalfEffects
+        {
+            std::unique_ptr<rhi::Texture> scene, color, depth, full; // half: before, with the effects, its depth; the frame's depth
+            uint32_t w = 0, h = 0;                                   // the picture's part of the frame
+            uint32_t fbp = 0;
+        } m_fx;
+        LayerTarget m_fxLayer;
+        std::unique_ptr<rhi::Pipeline> m_fxDown, m_fxUp;
+
+        bool beginHalfEffects(const Frame &f, const DrawCmd &d)
+        {
+            const HwState &s = d.s;
+            const auto it = m_rts.find(s.fbp);
+            if (!m_fxDown || !m_fxUp || it == m_rts.end() || !it->second.color || it->second.samples > 1u || it->second.scale.y < 2.0f)
+                return false;
+            const Scale scale = it->second.scale;
+            Depth &depth = depthFor(s.zbp, it->second.w, it->second.h, scale, 1u);
+            growRt(it->second, depth.w, depth.h, scale, 1u);
+            Rt &rt = it->second;
+            const rhi::TextureDesc cd = rt.color->desc(), dd = depth.tex->desc();
+            const uint32_t w = std::min(cd.width, px(s.scx1 + 1.0f, scale.x)), h = std::min(cd.height, px(std::min(s.scy1 + 1.0f, 512.0f), scale.y));
+            const uint32_t hw = (w + 1u) / 2u, hh = (h + 1u) / 2u;
+            endPass();
+            if (!m_fx.color || m_fx.color->desc().width != hw || m_fx.color->desc().height != hh)
+            {
+                m_fx.scene = m_dev.createTexture({hw, hh, rhi::Format::RGBA8, rhi::UsageSampled, "gs effects scene"});
+                m_fx.color = m_dev.createTexture({hw, hh, rhi::Format::RGBA8, rhi::UsageRenderTarget | rhi::UsageSampled, "gs effects half"});
+                m_fx.depth = m_dev.createTexture({hw, hh, rhi::Format::D32F, rhi::UsageDepth | rhi::UsageSampled, "gs effects half depth"});
+            }
+            if (!m_fx.full || m_fx.full->desc().width != dd.width || m_fx.full->desc().height != dd.height)
+                m_fx.full = m_dev.createTexture({dd.width, dd.height, rhi::Format::D32F, rhi::UsageDepth | rhi::UsageSampled, "gs effects depth"});
+            if (!m_fx.scene || !m_fx.color || !m_fx.depth || !m_fx.full)
+            {
+                m_fx = {};
+                return false;
+            }
+            m_fx.w = w, m_fx.h = h, m_fx.fbp = s.fbp;
+            m_dev.copyTexture(*m_fx.full, 0, 0, *depth.tex, 0, 0, dd.width, dd.height); // all of it: Direct3D 11 copies no part of a depth buffer
+            m_passName = "gs effects down";
+            bindPass(m_fx.color.get(), m_fx.depth.get());
+            QuadConstants q{};
+            q.rect[0] = -1.0f, q.rect[1] = 1.0f, q.rect[2] = 1.0f, q.rect[3] = -1.0f;
+            q.params[0] = static_cast<float>(w), q.params[1] = static_cast<float>(h);
+            m_dev.setScissor(0, 0, static_cast<int>(hw), static_cast<int>(hh));
+            m_dev.setPipeline(*m_fxDown);
+            m_dev.updateBuffer(*m_quadCb, &q, sizeof(q));
+            m_dev.setConstants(0, *m_quadCb);
+            m_dev.setTexture(0, rt.color.get(), m_point.get());
+            m_dev.setTexture(1, m_fx.full.get(), m_point.get());
+            m_dev.draw(4);
+            m_dev.setTexture(0, nullptr, nullptr);
+            m_dev.setTexture(1, nullptr, nullptr);
+            endPass();
+            m_dev.copyTexture(*m_fx.scene, 0, 0, *m_fx.color, 0, 0, hw, hh);
+            m_fxLayer = {};
+            m_fxLayer.color = m_fx.color.get();
+            m_fxLayer.depth = m_fx.depth.get();
+            m_fxLayer.scaleX = scale.x * 0.5f, m_fxLayer.scaleY = scale.y * 0.5f;
+            m_fxLayer.opaque = false;
+            m_fxLayer.vertices = m_vb.get();
+            m_fxLayer.effects = true;
+            return true;
+        }
+        void endHalfEffects()
+        {
+            const auto it = m_rts.find(m_fx.fbp);
+            if (it == m_rts.end() || !it->second.color)
+                return;
+            endPass();
+            rhi::Texture &target = *it->second.color;
+            m_passName = "gs effects up";
+            bindPass(&target, nullptr, m_fx.w, m_fx.h, &it->second);
+            it->second.dirty = true;
+            QuadConstants q{};
+            ndcRect(0.0f, 0.0f, static_cast<float>(m_fx.w), static_cast<float>(m_fx.h), static_cast<float>(target.desc().width),
+                    static_cast<float>(target.desc().height), q.rect);
+            q.params[0] = static_cast<float>(m_fx.color->desc().width), q.params[1] = static_cast<float>(m_fx.color->desc().height);
+            m_dev.setScissor(0, 0, static_cast<int>(m_fx.w), static_cast<int>(m_fx.h));
+            m_dev.setPipeline(*m_fxUp);
+            m_dev.updateBuffer(*m_quadCb, &q, sizeof(q));
+            m_dev.setConstants(0, *m_quadCb);
+            rhi::Texture *from[4] = {m_fx.color.get(), m_fx.full.get(), m_fx.scene.get(), m_fx.depth.get()};
+            for (uint32_t i = 0; i < 4; ++i)
+                m_dev.setTexture(i, from[i], m_point.get());
+            m_dev.draw(4);
+            for (uint32_t i = 0; i < 4; ++i)
+                m_dev.setTexture(i, nullptr, nullptr);
+        }
 
         // A HUD draw into its layer. Textured quads (two triangles over one rectangle of a clamped texture) sample only
         // the texels inside their own rectangle (REGION_CLAMP): the HUD's fonts and icons are atlases with cells side by
@@ -4537,7 +5384,10 @@ namespace
                 const char *e = std::getenv("PS2X_HW_BLUR_HISTORY");
                 return !(e && e[0] == '0');
             }();
-            return on && !g_reducedPostFx.load(std::memory_order_relaxed); // gsHwSetReducedPostFx: as before
+            // [sa] motion blur Off (gsHwSetMotionBlurMode(0)): its blend is not drawn, so nothing reads the kept pictures. Each was a
+            // copy of the whole frame target every frame (4K: 150 MB, 4.5 times the picture's rows), in up to 24 textures of that size
+            return on && g_motionBlurMode.load(std::memory_order_relaxed) != 0 &&
+                   !g_reducedPostFx.load(std::memory_order_relaxed); // gsHwSetReducedPostFx: as before
         }
         static constexpr int64_t kPs2FrameNs = 33366667; // NTSC: two fields of 59.94 Hz
         // the motion blur's strength above 30 fps or 1x, over the game's (nativeFrameCopy)
@@ -4556,11 +5406,14 @@ namespace
             std::unique_ptr<rhi::Texture> tex;
             int64_t ns = 0; // when the frame that finished this picture was built; 0: free
             Scale scale;
+            HeldArea held; // [sa] copyDrawn
         };
 
         // the frame target's finished picture (frame `src`, built at m_blurLastNs) kept, at the copy into the shown buffer
         void blurHistoryKeep(const Frame &f, Rt &src, uint32_t srcFbp, uint32_t shownFbp)
         {
+            if (!blurHistoryOn())
+                m_blurHistory.clear(); // [sa] switched off while playing: the pictures' memory goes back
             if (!blurHistoryOn() || f.builtNs <= 0 || m_replaying) // [sa] a frame drawn again (interpolation) is not kept
                 return;
             const int64_t pictureNs = m_blurLastNs;
@@ -4588,6 +5441,7 @@ namespace
             {
                 endPass();
                 slot->tex = m_dev.createTexture({d.width, d.height, rhi::Format::RGBA8, rhi::UsageSampled, "gs blur history"});
+                slot->held = {};
                 if (!slot->tex)
                 {
                     slot->ns = 0;
@@ -4595,7 +5449,7 @@ namespace
                 }
             }
             endPass();
-            m_dev.copyTexture(*slot->tex, 0, 0, from, 0, 0, d.width, d.height);
+            copyDrawn(*slot->tex, slot->held, from, src);
             slot->ns = pictureNs;
             slot->scale = src.scale;
         }
@@ -4683,7 +5537,7 @@ namespace
                 g_mbDrawn.fetch_add(1, std::memory_order_relaxed);
             const bool decal = s.tfx == 1u && s.tcc;
             const bool plain = !s.abe && !s.ate && !s.fge && decal && (!s.zte || (s.ztst == 1u && s.zmsk));
-            Rt &dst = rtFor(s.fbp, s.fbw, s.scy1 + 1u);
+            Rt &dst = rtFor(s.fbp, s.fbw, rowsDrawn(s, v, d->count));
             hudOnDraw(s);
             if (plain)
                 blurHistoryKeep(f, src->second, s.rtFbp, s.fbp); // [gta-recomp] the finished picture, for the motion blur
@@ -4901,6 +5755,60 @@ namespace
             m_hlFbp = ds.fbp;
             g_hudlessShots.fetch_add(1, std::memory_order_relaxed);
         }
+        // [bully] gsHwSetMirrorScene: the index of the frame's last 3D draw (native, or depth-tested) into a target as wide as the
+        // shown picture; SIZE_MAX: none
+        size_t last3dDraw(const Frame &f) const
+        {
+            const uint32_t shownW = f.displayW ? f.displayW : m_displayW;
+            const uint32_t fbw = shownW ? (shownW + 63u) / 64u : 10u;
+            for (size_t ci = f.cmds.size(); ci-- > 0;)
+            {
+                const Cmd &c = f.cmds[ci];
+                const HwState *s = c.type == CmdType::NativeDraw ? &f.nativeDraws[c.index].s
+                                   : c.type == CmdType::Draw     ? &f.draws[c.index].s
+                                                                 : nullptr;
+                if (!s || s->fbw != fbw)
+                    continue;
+                // 3D as the widescreen presentation counts it: depth-tested and not at the far plane (the radar's map is)
+                if (c.type == CmdType::NativeDraw || (s->zte && s->ztst >= 2u && !s->texIsRt && !s->zFar))
+                    return ci;
+            }
+            return SIZE_MAX;
+        }
+        // [bully] the shown part of that draw's target, mirrored in place (1 left to right, 2 upside down)
+        void mirrorScene(const Frame &f, const Cmd &c, int flags)
+        {
+            const HwState &s = c.type == CmdType::NativeDraw ? f.nativeDraws[c.index].s : f.draws[c.index].s;
+            auto it = m_rts.find(s.fbp);
+            if (it == m_rts.end() || !it->second.color)
+                return;
+            Rt &rt = it->second;
+            endPass();
+            rhi::Texture &src = readable(rt);
+            const rhi::TextureDesc &sd = src.desc();
+            const uint32_t shownW = f.displayW ? f.displayW : m_displayW, shownH = f.displayH ? f.displayH : m_displayH;
+            const uint32_t w = std::min(px(static_cast<float>(shownW ? shownW : rt.w), rt.scale.x), sd.width);
+            const uint32_t h = std::min(px(static_cast<float>(shownH ? shownH : rt.h), rt.scale.y), sd.height);
+            if (!w || !h)
+                return;
+            if (!m_mirrorTex || m_mirrorTex->desc().width < w || m_mirrorTex->desc().height < h)
+                m_mirrorTex = m_dev.createTexture({std::max(w, sd.width), std::max(h, sd.height), rhi::Format::RGBA8,
+                                                   rhi::UsageRenderTarget | rhi::UsageSampled, "gs mirror"});
+            if (!m_mirrorTex)
+                return;
+            m_dev.copyTexture(*m_mirrorTex, 0, 0, src, 0, 0, w, h);
+            const float tw = static_cast<float>(m_mirrorTex->desc().width), th = static_cast<float>(m_mirrorTex->desc().height);
+            std::array<float, 4> uv = {0.0f, 0.0f, w / tw, h / th};
+            if (flags & 1)
+                std::swap(uv[0], uv[2]);
+            if (flags & 2)
+                std::swap(uv[1], uv[3]);
+            blit(*m_mirrorTex, uv, *rt.color, 0, 0, w, h, false, true);
+            endPass();
+            rt.dirty = true;
+            g_mirrorScenes.fetch_add(1, std::memory_order_relaxed);
+        }
+
         void hudlessScene(uint32_t fbp)
         {
             if (m_hlValid && fbp == m_hlFbp)
@@ -5006,7 +5914,8 @@ namespace
             last.assign(static_cast<const uint8_t *>(data), static_cast<const uint8_t *>(data) + size);
         }
 
-        void draw(const HwState &s, uint32_t first, uint32_t count, const NativeDrawCmd *native, const LayerTarget *layer = nullptr)
+        void draw(const HwState &s, uint32_t first, uint32_t count, const NativeDrawCmd *native, const LayerTarget *layer = nullptr,
+                  const DrawCmd *cmd = nullptr) // [sa] cmd: the recorded draw, for the ground grass
         {
             rhi::Buffer *vertices = layer ? (layer->vertices ? layer->vertices : m_hudVb.get()) : m_vb.get();
             uint32_t vertexOffset = 0;
@@ -5021,8 +5930,7 @@ namespace
             }
             else if (native)
             {
-                auto mesh = m_meshes.find(native->meshKey);
-                vertices = mesh != m_meshes.end() ? mesh->second.get() : nullptr;
+                vertices = m_meshes.get(native->meshKey);
                 if (vertices)
                     updateConstants(*m_worldCb, native->constants, sizeof(native->constants), m_worldCbLast, 1);
             }
@@ -5051,7 +5959,8 @@ namespace
             {
                 if (depthOn && s.fbw == 10u) // [gta-recomp] msaa3dOnly
                     noteMsaa3d(s.fbp);
-                Rt &rt = rtFor(s.fbp, s.fbw, s.scy1 + 1u);
+                const bool cpuVertices = !native && m_curFrame && vertices == m_vb.get() && first + count <= m_curFrame->vertices.size();
+                Rt &rt = rtFor(s.fbp, s.fbw, rowsDrawn(s, cpuVertices ? m_curFrame->vertices.data() + first : nullptr, count));
                 Depth *depth = nullptr;
                 if (depthOn)
                 {
@@ -5095,14 +6004,13 @@ namespace
                         {
                             tex = &readable(it->second); // multisampled: a resolved copy, not the bound target
                             if (s.rtFbp == s.fbp && it->second.samples <= 1u)
-                                tex = feedbackCopy(*tex);
+                                tex = feedbackCopy(*tex, it->second);
                         }
                     }
                 }
                 else
                 {
-                    auto it = m_textures.find(s.texKey);
-                    tex = it != m_textures.end() ? it->second.get() : nullptr;
+                    tex = m_textures.get(s.texKey);
                 }
             }
 
@@ -5178,8 +6086,20 @@ namespace
                 return !(e && e[0] == '0');
             }();
             const bool anisoDraw = !aniso3dOnly || native || (s.zte && s.ztst >= 2u);
+            // [sa] HDSHARP (gsHwSetReplacementAnisotropy): replacement textures get their own anisotropic sampler, their mip level by
+            // their own size; then the game-texture path below (TEX1's bias, made for the disc's size) leaves them out
+            const uint32_t replAniso = replacementAnisotropy();
+            if (replAniso != m_replAnisoMade)
+            {
+                m_replAnisoMade = replAniso;
+                for (int u = 0; u < 2; ++u)
+                    for (int v = 0; v < 2; ++v)
+                        m_replSampler[u][v] = m_dev.createSampler({rhi::Filter::Linear, u ? rhi::Wrap::Repeat : rhi::Wrap::Clamp,
+                                                                   v ? rhi::Wrap::Repeat : rhi::Wrap::Clamp, replAniso});
+            }
+            const bool ownReplSampling = replAniso && (s.texKey >> 48) == 0xF2F4u;
             rhi::Sampler *hwSampler = nullptr;
-            if (m_anisotropy && anisoDraw && s.tme && s.linear && !s.texIsRt && !plainTexture && tex && s.wms <= 1u && s.wmt <= 1u &&
+            if (m_anisotropy && anisoDraw && !ownReplSampling && s.tme && s.linear && !s.texIsRt && !plainTexture && tex && s.wms <= 1u && s.wmt <= 1u &&
                 tex->desc().mipLevels != 1u)
             {
                 hwSampler = m_anisoSampler[s.wms == 0u ? 1 : 0][s.wmt == 0u ? 1 : 0].get();
@@ -5209,7 +6129,20 @@ namespace
             {
                 hwSampler = m_replSampler[s.wms == 0u ? 1 : 0][s.wmt == 0u ? 1 : 0].get();
                 if (hwSampler)
+                {
                     c.linearIipFgeAte[0] = 2;
+                    // [sa] SHARPREPL: a mip level sharper than the natural one, which reads soft beside the disc's own textures
+                    // (those have no mips). `replbias N` on the control channel, SA_REPL_LOD_BIAS=<hundredths> (0 = as before)
+                    static std::atomic<float> replBias{[] {
+                        ps2control::addCommand("replbias", [](const std::string &args, ps2control::Reply reply) {
+                            replBias.store(std::strtof(args.c_str(), nullptr));
+                            reply("ok " + std::to_string(replBias.load()));
+                        });
+                        const char *e = std::getenv("SA_REPL_LOD_BIAS");
+                        return e && *e ? std::strtof(e, nullptr) / 100.0f : -1.0f;
+                    }()};
+                    c.dstScale[2] = replBias.load(std::memory_order_relaxed);
+                }
             }
             // [gta-recomp] the same bilinear-filtered textures (power-of-two, no mip chain) on the exact path: the 2x2 texels by
             // Gather through a nearest sampler with their wrapping instead of four loads with the wrap worked out per tap -
@@ -5293,6 +6226,36 @@ namespace
             c.rtOrigin[0] = s.rtOx;
             c.rtOrigin[1] = s.rtOy;
             c.rtOrigin[2] = pixelCentreOffset();
+            // [sa] GRADEALIGN: the second layer of SA's colour grade (buffer 210 added to the frame, Cs * FIX + Cd) reads the picture half
+            // a PS2 pixel off, bilinear: a soft 2x2 blend at 1x, but a second picture beside the first above 1x (2 pixels off at 4x),
+            // which takes a third of the textures' detail (players called it blurry at every scale, issue 8). Above 1x it is read in
+            // place; 1x stays the disc's picture. SA_GRADE_ALIGN=0: as the PS2; `gradealign 0|1` live
+            const bool gradeLayer2 = s.texIsRt && s.rtFull == 1u && s.fst && s.linear && s.rtFbp == 210u && s.fbp == 70u && s.abe &&
+                                     s.ba == 0u && s.bb == 2u && s.bc == 2u && s.bd == 1u;
+            // [sa] Half a pixel off, that layer also reads past column 639 and row 447 of the buffer, where nothing is drawn: the last
+            // target pixels of the picture got no second layer (darker and bluer; a line at the right edge at 2x in 16:9). It
+            // reads the last column / row there instead. SA_GRADE_EDGE=0: as before
+            static const bool gradeEdge = sa_env::defaultOn("SA_GRADE_EDGE");
+            if (gradeLayer2 && gradeEdge)
+            {
+                c.texSizeWrap[2] = c.texSizeWrap[3] = 2; // REGION_CLAMP
+                c.region[0] = 0, c.region[1] = 639, c.region[2] = 0, c.region[3] = 447;
+            }
+            if (gradeLayer2 && rtScale.y > 1.001f && !native && m_curFrame && vertices == m_vb.get() &&
+                first < m_curFrame->vertices.size())
+            {
+                static std::atomic<int> align{[] {
+                    ps2control::addCommand("gradealign", [](const std::string &args, ps2control::Reply reply) {
+                        align.store(std::atoi(args.c_str()));
+                        reply("ok " + std::to_string(align.load()));
+                    });
+                    const char *e = std::getenv("SA_GRADE_ALIGN");
+                    return e && *e ? std::atoi(e) : 1;
+                }()};
+                const HwVertex &v = m_curFrame->vertices[first];
+                if (align.load(std::memory_order_relaxed) != 0 && std::fabs(v.s - v.x - 1.0f) < 0.02f && std::fabs(v.t - v.y - 1.0f) < 0.02f)
+                    c.rtOrigin[0] -= 0.5f, c.rtOrigin[1] -= 0.5f;
+            }
             c.rtOrigin[3] = rtScale.y;
             c.fogColor[0] = s.fogR;
             c.fogColor[1] = s.fogG;
@@ -5305,12 +6268,27 @@ namespace
                 c.jitter[1] = -2.0f * m_jitterPx[1] / static_cast<float>(colorTarget->desc().height);
             }
 
+            const bool effects = layer && layer->effects; // [sa] beginHalfEffects
+            if (effects && m_jitterOn && s.fbp == m_motionFbp && !s.zFar)
+            {
+                c.jitter[0] = m_jitterPx[0] / static_cast<float>(colorTarget->desc().width); // half as many target pixels
+                c.jitter[1] = -m_jitterPx[1] / static_cast<float>(colorTarget->desc().height);
+            }
             GsBlend b;
             if (!gsBlend(s, b))
             {
                 b.enable = false;
                 if (m_reportedBlend.insert(s.ba | (s.bb << 2) | (s.bd << 6)).second)
                     std::fprintf(stderr, "[gs-hw] unsupported blend A=%u B=%u C=%u D=%u (drawn opaque)\n", s.ba, s.bb, s.bc, s.bd);
+            }
+            // [sa] C = Ad is taken as 1 (gs_draw.hlsl), but for a target whose alpha is known to be the GS's: Cs * Ad + Cd * (1 - Ad)
+            // by the real one (depthAsAlpha; only with the alpha masked, which scaleAlpha changes and puts back)
+            const bool blendByAlpha = drawRt && drawRt->depthAlpha && s.bc == 1u && b.enable && b.src == rhi::BlendFactor::Src1Alpha &&
+                                      b.dst == rhi::BlendFactor::InvSrc1Alpha && !b.premul && (s.fbmsk >> 24) == 0xFFu && m_alphaUp;
+            if (blendByAlpha)
+            {
+                b.src = rhi::BlendFactor::DstAlpha;
+                b.dst = rhi::BlendFactor::InvDstAlpha;
             }
             c.blendCPremul[0] = s.bc;
             c.blendCPremul[1] = b.premul;
@@ -5347,17 +6325,26 @@ namespace
             const uint8_t mr = (s.fbmsk & 0xFFu) != 0xFFu, mg = (s.fbmsk & 0xFF00u) != 0xFF00u, mb = (s.fbmsk & 0xFF0000u) != 0xFF0000u,
                           ma = (s.fbmsk & 0xFF000000u) != 0xFF000000u;
             uint8_t mask = static_cast<uint8_t>(mr | (mg << 1) | (mb << 2) | (ma << 3));
+            if (effects) // [sa] what is behind shows through as far as the sprite's own blending leaves it
+            {
+                keepBehind(b);
+                mask = 15u;
+            }
             if (layer && layer->opaque)
                 mask &= 7u; // the shown picture stays opaque (the GS writes the source alpha, the window would show it)
             bool zwrite = depthOn && !s.zmsk;
             if (native && m_motionNext.set) // [sa] motion vectors: drawn again into the motion target after the frame's 3D
             {
                 m_motionNext.set = false;
-                if (!target && drawRt && drawDepth && zwrite && s.fbw == 10u)
+                if (!target && drawRt && drawDepth && zwrite && s.fbw == 10u && !native->indexed) // (indexed: recorded before it was switched on)
                     recordMotion(s, *native, c, tex, hwSampler, vertices, vertexOffset, count, scX0, scY0, scX1, scY1, *drawRt, *drawDepth);
             }
 
             // pass 1: pixels passing the alpha test (or all of them)
+            const bool grass = cmd && !layer && !native && grassDraw(s, cmd->source); // [sa]
+            const bool plainShader = grass && s_grassShader.mode() && !shaderDepth() && c.dstFormat[0] == 0 && c.blendCPremul[1] == 0 && // [sa] ps_grass
+                                     (drawSampleMode(c) == 4u || drawSampleMode(c) == 5u);
+            uint32_t from = first, vertexCount = count; // [sa] a pass can have its own
             auto submit = [&](rhi::Pipeline &pipeline)
             {
                 m_dev.setPipeline(pipeline);
@@ -5367,12 +6354,86 @@ namespace
                 if (native)
                     m_dev.setConstants(1, *m_worldCb);
                 m_dev.setTexture(0, tex, hwSampler);
-                m_dev.draw(count, first);
+                if (native && native->indexed) // [sa]
+                {
+                    m_dev.setIndexBuffer(*m_nativeIb, false);
+                    m_dev.drawIndexed(count, native->firstIndex);
+                }
+                else
+                    m_dev.draw(vertexCount, from);
             };
-            if (s.ate && s.atst != 1u && s.afail != 0u)
+            // [sa] An opaque surface (opaquePixels: C is 1 everywhere, so Cs*C + Cd*(1-C) is Cs) is drawn without blending and with a
+            // shader that has no discard: the same picture, and Apple's GPUs then shade only the nearest surface of a pixel instead of
+            // every one under it. The game leaves blending and the alpha test on for the whole world.
+            if (native && !layer && s_solid.mode() && m_clipDistance == 1 && !shaderDepth() && !b.pre && !b.post &&
+                (!b.enable || (s.ba == 0u && s.bb == 1u && s.bc == 0u && s.bd == 1u)) &&
+                (native->solid || opaqueMesh(s, *native, vertices, tex, plainTexture)))
+            {
+                const bool verify = s_solid.mode() == 2;
+                b = GsBlend{};
+                c.linearIipFgeAte[3] = 0;
+                c.blendCPremul[1] = 0;
+                if (gpuTimingMarkers())
+                    m_dev.pushMarker("draw solid");
+                submit(drawPipeline(b, mask, depthOn, s.ztst, zwrite, s.mode, drawSampleMode(c), true));
+                if (gpuTimingMarkers())
+                    m_dev.popMarker();
+                if (verify) // PS2X_HW_SOLID=verify: every pixel that was not opaque (alpha below 127: one step for the rounding) in white
+                {
+                    c.linearIipFgeAte[3] = 1, c.atstArefAfailRt[0] = 2, c.atstArefAfailRt[1] = 127, c.atstArefAfailRt[2] = 0;
+                    c.linearIipFgeAte[2] = 0;
+                    c.blendCPremul[0] = 2, c.blendCPremul[1] = 3, c.targetRtFix[3] = 128.0f;
+                    submit(drawPipeline(b, 7u, depthOn, depthOn ? 2u : 1u, false, s.mode, drawSampleMode(c)));
+                }
+                if (m_warmNext != ~0u && m_inPass && m_passColor && m_passDepth)
+                    warmPipelines();
+                return;
+            }
+            const bool timedDraw = native && gpuTimingMarkers(); // what kind of draw it is, for the GPU timer
+            if (timedDraw)
+            {
+                char name[96];
+                const bool two = s.ate && s.atst != 1u && s.afail != 0u;
+                std::snprintf(name, sizeof(name), "draw kind %u%s%s%s%s", native->kind, native->worldMesh ? " world" : "", b.enable ? " blend" : "",
+                              two ? " two-pass?" : "", zwrite ? "" : " nozwrite");
+                if (two) // [sa] the test and what happens to a failing pixel (ATST, AREF, AFAIL)
+                    std::snprintf(name + std::strlen(name), sizeof(name) - std::strlen(name), " a%u/%u/%u", s.atst, s.aref, s.afail);
+                m_dev.pushMarker(name);
+            }
+            bool leftOut = false;
+            // [sa] The test only keeps failing pixels out of a buffer this draw does not write (Z, or the masked alpha): every pixel
+            // is written alike, so one pass, which also keeps the order of overlapping triangles (a text over its own outline).
+            // PS2X_HW_TEST_IDLE=0: two passes
+            static const bool testIdle = sa_env::defaultOn("PS2X_HW_TEST_IDLE");
+            if (testIdle && s.ate && s.atst != 1u && !zwrite && (s.afail == 1u || (s.afail == 3u && !(mask & 8u))))
+                c.linearIipFgeAte[3] = 0;
+            else if (s.ate && s.atst != 1u && s.afail != 0u && native && !layer &&
+                (native->onePass || (native->worldMesh && s_onePass.mode() && !plainTexture &&
+                                     everyPixelPasses(s, native->constants, vertices->minAlpha, !s.tme ? 0u : textureAlpha(s, tex), true)) ||
+                 (!native->worldMesh && !native->transient && s_onePass.mode() && s_modOpaque.mode() && opaqueMesh(s, *native, vertices, tex, plainTexture))))
+            {
+                c.linearIipFgeAte[3] = 0; // [sa] no pixel can fail the test: the second pass below would draw nothing
+                leftOut = s_onePass.mode() == 2;
+            }
+            else if (s.ate && s.atst != 1u && s.afail == 1u && !zwrite && !b.pre && !b.post && s_flatPass.mode())
+            {
+                // [sa] FB_ONLY without a depth write: a failing pixel is drawn just like a passing one, so the test changes nothing. Clouds,
+                // fog, smoke, water and glows are such draws and were shaded twice, every pixel of every layer
+                c.linearIipFgeAte[3] = 0;
+            }
+            else if (grass && g_grassFlat.mode()) // [sa] Grass: Simple
+            {
+                c.linearIipFgeAte[3] = 0;
+                zwrite = false;
+            }
+            else if (s.ate && s.atst != 1u && s.afail != 0u)
             {
                 // AFAIL other than KEEP: draw the passing pixels normally, the failing ones with the AFAIL mask
-                submit(drawPipeline(b, mask, depthOn, s.ztst, zwrite, s.mode, drawSampleMode(c)));
+                if (grass && cmd->passCount != DrawCmd::kAllPass) // [sa] trimGrass
+                    from = cmd->passFirst, vertexCount = cmd->passCount;
+                if (vertexCount)
+                    submit(drawPipeline(b, mask, depthOn, s.ztst, zwrite, s.mode, drawSampleMode(c), false, plainShader));
+                from = first, vertexCount = count;
                 c.atstArefAfailRt[2] = 1;
                 if (s.afail == 1u) zwrite = false;                      // FB_ONLY
                 else if (s.afail == 2u) mask = 0;                       // ZB_ONLY
@@ -5406,16 +6467,113 @@ namespace
                 b.dst = rhi::BlendFactor::One;
                 c.blendCPremul[1] = 3;
             }
-            submit(drawPipeline(b, mask, depthOn, s.ztst, zwrite, s.mode, drawSampleMode(c)));
+            if (blendByAlpha)
+                scaleAlpha(true);
+            submit(drawPipeline(b, mask, depthOn, s.ztst, zwrite, s.mode, drawSampleMode(c), false, plainShader));
+            if (blendByAlpha)
+                scaleAlpha(false);
+            if (leftOut) // [sa] PS2X_HW_ONE_PASS=verify: the second pass after all, in white over everything
+            {
+                c.linearIipFgeAte[3] = 1;
+                c.atstArefAfailRt[2] = 1;
+                c.linearIipFgeAte[2] = 0;
+                c.blendCPremul[0] = 2, c.blendCPremul[1] = 3, c.targetRtFix[3] = 128.0f;
+                submit(drawPipeline(GsBlend{}, 7u, depthOn, 1u, false, s.mode, drawSampleMode(c)));
+            }
+            if (timedDraw)
+                m_dev.popMarker();
+            if (m_warmNext != ~0u && m_inPass && m_passColor && m_passDepth) // [sa] (the buffers stay: the GPU may still read them)
+                warmPipelines();
         }
 
+        // [sa] A native draw's alpha test (A >= AREF, A > AREF) that no pixel can fail: from the smallest alpha of its texture and of
+        // its vertex colours, worked out as vs_world, vs_world_mesh and ps_main do. The game leaves the test on for the whole world
+        // and the cars with "failing pixels: colour only", so every wall, road and door was drawn twice. One step of 255 is taken off at each stage for the
+        // GPU's rounding. PS2X_HW_ONE_PASS=0: always both passes; =1: always one; =verify: the left-out pass drawn in white. Live `gsonepass 0|1|2`
+      public:
+        static inline sa_env::CompareSwitch s_onePass{"PS2X_HW_ONE_PASS"};
+        // Windows gives a processor with the GPU in it a lower clock when one pass leaves it less to do: above 60 fps that cost more
+        // than the pass (docs/PERFORMANCE.md "Fewer calls per draw"). Everywhere else one pass is the faster one
+        static inline std::atomic<bool> s_fewFrames{false}, s_lowersClock{false};
+        static void chooseOnePass() { s_onePass.prefer(s_fewFrames.load() || !s_lowersClock.load()); }
+
+        // [sa] A mod's texture is as opaque as its pixels are, like the disc's. 0: never, as before (two passes with blending for every
+        // surface a mod retextures). Live `gsmodopaque 0|1`
+        static inline sa_env::CompareSwitch s_modOpaque{"SA_MOD_OPAQUE"};
+        static bool modTexture(uint64_t key) { return (key >> 48) == 0xF2F4u || (key >> 32) == 0xF2000000u; } // sa_texmod.cpp, sa_moddraw.cpp
+
+        // the smallest alpha a draw can read from its texture (0: nothing known, or a texel outside of it, which reads as 0)
+        static uint32_t textureAlpha(const HwState &s, uint32_t low, uint32_t width, uint32_t height)
+        {
+            if (modTexture(s.texKey)) // any size: read with normalised coordinates (draw())
+                return s.texIsRt || s.wms > 1u || s.wmt > 1u || !s_modOpaque.mode() ? 0u : low;
+            return s.texIsRt || s.wms > 1u || s.wmt > 1u || width < s.tw || height < s.th ? 0u : low;
+        }
+        static uint32_t textureAlpha(const HwState &s, const rhi::Texture *tex)
+        {
+            return tex ? textureAlpha(s, tex->minAlpha, tex->desc().width, tex->desc().height) : 0u;
+        }
+        // nat: the draw's constants; worldMesh: its colours are blended between day and night
+        static bool everyPixelPasses(const HwState &s, const float *nat, uint32_t vertexAlpha, uint32_t texAlpha, bool worldMesh)
+        {
+            const float blend = worldMesh ? nat[15 * 4 + 3] : 0.0f, scale = nat[7 * 4 + 3], offset = nat[8 * 4 + 3], top = nat[9 * 4 + 3];
+            if ((s.atst != 5u && s.atst != 6u) || !(blend >= 0.0f && blend <= 1.0f) || !(scale >= 0.0f))
+                return false;
+            const float vertex = std::floor(std::min(offset + scale * (static_cast<float>(vertexAlpha) - 1.0f), top)) - 1.0f;
+            float a = vertex;
+            if (s.tme && s.tcc)
+            {
+                const float texel = static_cast<float>(texAlpha);
+                a = s.tfx == 0u ? texel * vertex / 128.0f : s.tfx == 2u ? texel + vertex : texel;
+            }
+            a = std::floor(std::min(a, 255.0f)) - 1.0f;
+            return vertex >= 0.0f && (s.atst == 5u ? a >= static_cast<float>(s.aref) : a > static_cast<float>(s.aref));
+        }
+
+        // [sa] PS2X_HW_SOLID=1: opaque native draws without blending and discard (draw()). Off until a Mac run shows a gain; =verify: pixels that were not
+        // opaque after all in white. Live `gssolid 0|1|2`
+        static inline sa_env::CompareSwitch s_solid{"PS2X_HW_SOLID"};
+        // [sa] PS2X_HW_FLAT_PASS: one pass where the alpha test makes no difference (draw()). 0: two, as before. Live `gsflatpass 0|1`
+        static inline sa_env::CompareSwitch s_flatPass{"PS2X_HW_FLAT_PASS"};
+        // every pixel passes the alpha test and has an alpha of 128 or more. vertexAlpha: the smallest one after the vertex shader
+        static bool opaquePixels(const HwState &s, float vertexAlpha, uint32_t texAlpha)
+        {
+            float a = std::floor(vertexAlpha + 1.0f / 64.0f); // (255 * (128 / 255) is a hair below 128)
+            if (s.tme && s.tcc)
+            {
+                const float texel = static_cast<float>(texAlpha);
+                a = s.tfx == 0u ? std::floor(texel * a / 128.0f) : s.tfx == 2u ? texel + a : texel;
+            }
+            // (two steps for the GPU's rounding, as everyPixelPasses)
+            return vertexAlpha >= 0.0f && a >= 128.0f &&
+                   (!s.ate || s.atst == 1u || ((s.atst == 5u || s.atst == 6u) && static_cast<float>(s.aref) < std::min(a, 255.0f) - 2.0f));
+        }
+        static bool opaqueWorld(const HwState &s, const float *nat, uint32_t vertexAlpha, uint32_t texAlpha, bool worldMesh)
+        {
+            const float blend = worldMesh ? nat[15 * 4 + 3] : 0.0f, scale = nat[7 * 4 + 3], offset = nat[8 * 4 + 3], top = nat[9 * 4 + 3];
+            return blend >= 0.0f && blend <= 1.0f && scale >= 0.0f &&
+                   opaquePixels(s, std::min(offset + scale * static_cast<float>(vertexAlpha), top), texAlpha);
+        }
+        // a draw from a mesh of its own: the world's batches and mods' map objects (the mesh knows its smallest alpha), lit models (one alpha for all of it)
+        static bool opaqueMesh(const HwState &s, const NativeDrawCmd &n, const rhi::Buffer *vertices, const rhi::Texture *tex, bool plainTexture)
+        {
+            if (plainTexture || (n.kind != GSNativeDraw::VcsLit && !n.worldMesh && !(n.kind == GSNativeDraw::VcsWorld && !n.transient && vertices->minAlpha)))
+                return false;
+            const uint32_t texAlpha = s.tme ? textureAlpha(s, tex) : 0u;
+            return n.kind != GSNativeDraw::VcsLit ? opaqueWorld(s, n.constants, vertices->minAlpha, texAlpha, n.worldMesh) : opaquePixels(s, n.constants[21 * 4], texAlpha);
+        }
+
+      private:
         // a draw that samples its own target reads a copy (D3D cannot sample a bound render target)
-        rhi::Texture *feedbackCopy(rhi::Texture &target)
+        rhi::Texture *feedbackCopy(rhi::Texture &target, const Rt &rt)
         {
             const rhi::TextureDesc &td = target.desc();
             if (!m_feedback || m_feedback->desc().width != td.width || m_feedback->desc().height != td.height)
+            {
                 m_feedback = m_dev.createTexture({td.width, td.height, rhi::Format::RGBA8, rhi::UsageSampled, "gs feedback copy"});
-            m_dev.copyTexture(*m_feedback, 0, 0, target, 0, 0, td.width, td.height);
+                m_feedbackHeld = {};
+            }
+            copyDrawn(*m_feedback, m_feedbackHeld, target, rt);
             if (m_feedbackReported++ == 0)
                 std::fprintf(stderr, "[gs-hw] a draw samples its own render target: reading a copy\n");
             return m_feedback.get();
@@ -5443,10 +6601,16 @@ namespace
             return m_clipDistance ? render::gsShaders(m_dev.backend()) : render::gsShadersNoClip(m_dev.backend());
         }
         int m_clipDistance = -1;
+        HudLayer m_hudSecond;             // [sa] the second screen's HUD of the newest frame (drawHudSecond)
+        bool m_hudSecondFresh = false;    // the executing frame has put something into it
+        std::unique_ptr<rhi::Buffer> m_hudSecondVb;
+        size_t m_hudSecondVbCapacity = 0;
+        std::unique_ptr<rhi::Texture> m_hudSecondDepth;
         std::unique_ptr<rhi::Buffer> m_vb, m_drawCb, m_quadCb, m_worldCb;
         std::vector<uint8_t> m_drawCbLast, m_worldCbLast; // [gta-recomp] updateConstants: what the two buffers hold
-        std::unordered_map<uint64_t, std::unique_ptr<rhi::Buffer>> m_meshes; // native draws' vertex data
+        ps2x::gs::KeyedObjects<rhi::Buffer> m_meshes; // native draws' vertex data
         std::unique_ptr<rhi::Buffer> m_nativeVb; // transient native vertices of the frame
+        std::unique_ptr<rhi::Buffer> m_nativeIb; // [sa] and its indices
         size_t m_nativeVbCapacity = 0;
         size_t m_vbCapacity = 0;
         std::unique_ptr<rhi::Sampler> m_point, m_linear;
@@ -5457,7 +6621,19 @@ namespace
         std::unique_ptr<rhi::Sampler> m_anisoSampler[2][2]; // [gta-recomp] [U repeat][V repeat]
         std::unique_ptr<rhi::Sampler> m_gatherSampler[2][2]; // [gta-recomp] nearest, [U repeat][V repeat]: gs_draw.hlsl mode 3
         std::unique_ptr<rhi::Sampler> m_replSampler[2][2];   // [sa] replacement textures: trilinear, [U repeat][V repeat]
+        uint32_t m_replAnisoMade = 0;                        // [sa] HDSHARP: the anisotropy m_replSampler was made with
         std::unique_ptr<rhi::Pipeline> m_blit, m_fillColor, m_fillDepth;
+        // [sa] depthAsAlpha
+        struct DepthData
+        {
+            bool inverted = false;
+            uint32_t page = 0;
+            float least = 0.0f; // of the inverted depth, 0..1
+        };
+        DepthData m_depthData;
+        std::unique_ptr<rhi::Pipeline> m_depthAlpha, m_alphaClear, m_alphaUp, m_alphaDown;
+        std::unique_ptr<rhi::Texture> m_depthCopy;
+        bool m_depthAlphaReported = false;
         // [gta-recomp] dual world (dualWorld)
         std::unique_ptr<rhi::Pipeline> m_dwComposite, m_dwSkyAlpha, m_dwAlpha, m_dwFade, m_dwDeep;
         std::unique_ptr<rhi::Pipeline> m_dwFogSlice, m_dwUnfog; // [tone] dwFogSlices
@@ -5509,6 +6685,12 @@ namespace
         uint64_t m_dwBackdropSeq = ~0ull;
         std::vector<uint8_t> m_dwSinkPixels;
         std::unordered_map<uint32_t, std::unique_ptr<rhi::Pipeline>> m_drawPipelines;
+        rhi::Pipeline *m_lastPipeline = nullptr; // [sa] drawPipeline
+        uint32_t m_lastPipelineKey = 0;
+        std::unique_ptr<rhi::Buffer> m_warmVb, m_warmCb; // [sa] warmPipelines
+        uint32_t m_warmNext = 0;                         // its next key (~0: finished, or off)
+        uint64_t m_warmFrame = 0, m_warmFrameDone = 0;
+        double m_warmMs = 0.0;
         std::unordered_map<uint32_t, Rt> m_rts;
         std::vector<std::unique_ptr<rhi::Texture>> m_spareTargets; // [gta-recomp] spareTarget / makeTarget
         struct DroppedSize
@@ -5518,13 +6700,14 @@ namespace
         };
         std::unordered_map<uint32_t, DroppedSize> m_droppedSize; // [gta-recomp] dropRt / rtFor
         std::unordered_map<uint32_t, Depth> m_depth;
-        std::unordered_map<uint64_t, std::unique_ptr<rhi::Texture>> m_textures;
+        ps2x::gs::KeyedObjects<rhi::Texture> m_textures;
         // [sa] frame interpolation (setDeferDeletes / execute's ExecInterp)
         bool m_deferDeletes = false, m_replaying = false;
         uint32_t m_natExec = 0, m_natSkipped = 0; // [sa] native draws run / dropped in the last execute()
         std::vector<uint64_t> m_deferTex, m_deferMesh;
         NativeDrawCmd m_lerped;
         std::unique_ptr<rhi::Texture> m_display, m_feedback;
+        HeldArea m_feedbackHeld; // [sa] copyDrawn
         std::unordered_map<uint32_t, HudLayer> m_hud; // [gta-recomp] native HUD layer per frame buffer
         // [gta-recomp] Per frame buffer, the shape (wide or 4:3) of the frame that last drew into it; a plain copy carries
         // it along like the HUD layer. VCS shows the previous frame (its finished picture is copied into the displayed
@@ -5559,6 +6742,7 @@ namespace
         std::unique_ptr<rhi::Texture> m_hudDepth;
         // [sa] P3: hudlessBeforeDraw / composeDisplay
         std::unique_ptr<rhi::Texture> m_hlTex, m_hlDisplay;
+        std::unique_ptr<rhi::Texture> m_mirrorTex; // [bully] mirrorScene's copy of the picture
         uint32_t m_hlFbp = ~0u;
         bool m_hlValid = false, m_hlShown = false;
         uint32_t m_displayW = 640, m_displayH = 448;
@@ -5594,7 +6778,8 @@ namespace
         } m_motionNext;
         std::vector<MotionDraw> m_motionDraws;
         std::unordered_map<uint32_t, uint32_t> m_motionFbpCount; // this frame: depth-writing native draws per target
-        uint32_t m_motionFbp = ~0u;    // the frame's own target (last frame's most drawn)
+        uint32_t m_motionFbp = ~0u;    // the frame's own target (its most drawn)
+        std::unordered_set<uint32_t> m_motionFbps; // every target that was one
         Depth *m_motionDepth = nullptr;
         bool m_motionOn = false, m_jitterOn = false, m_motionDrawn = false, m_motionCamDone = false, m_motionCut = true;
         bool m_motionCamSet = false; // [sa] motionCamera ran for this frame
@@ -5612,112 +6797,6 @@ namespace
         std::vector<std::unique_ptr<rhi::Buffer>> m_motionKeepMesh;
     };
 
-    // [gta-recomp][lcs] uint64 -> uint64 map, open addressing (linear probing, backward-shift erase), for the GS stage's
-    // per-draw lookups (the native draws' mesh LRU): an unordered_map's find there - a division and a node pointer chase
-    // per draw, the node cold in cache with ~10,000 meshes - was ~6% of the GS stage in Fort Staunton. The table grows
-    // at half full. Key 0 has its own slot. Iteration order differs from unordered_map's (only evictMeshes iterates: it
-    // sorts by age, and which of equally old meshes goes first was never fixed - a cache either way).
-    class FlatMap64
-    {
-    public:
-        uint64_t *find(uint64_t key)
-        {
-            if (key == 0u)
-                return m_hasZero ? &m_zero : nullptr;
-            if (m_slots.empty())
-                return nullptr;
-            for (size_t i = slot(key);; i = (i + 1u) & m_mask)
-            {
-                if (m_slots[i].first == key)
-                    return &m_slots[i].second;
-                if (m_slots[i].first == 0u)
-                    return nullptr;
-            }
-        }
-        uint64_t &operator[](uint64_t key)
-        {
-            if (uint64_t *v = find(key))
-                return *v;
-            if (key == 0u)
-            {
-                m_hasZero = true;
-                ++m_count;
-                m_zero = 0u;
-                return m_zero;
-            }
-            if ((m_count + 1u) * 2u > m_slots.size())
-                grow();
-            size_t i = slot(key);
-            while (m_slots[i].first != 0u)
-                i = (i + 1u) & m_mask;
-            m_slots[i] = {key, 0u};
-            ++m_count;
-            return m_slots[i].second;
-        }
-        void erase(uint64_t key)
-        {
-            if (key == 0u)
-            {
-                if (m_hasZero)
-                    --m_count;
-                m_hasZero = false;
-                return;
-            }
-            if (m_slots.empty())
-                return;
-            size_t i = slot(key);
-            while (m_slots[i].first != key)
-            {
-                if (m_slots[i].first == 0u)
-                    return;
-                i = (i + 1u) & m_mask;
-            }
-            --m_count;
-            for (size_t j = (i + 1u) & m_mask;; j = (j + 1u) & m_mask) // backward shift: no tombstones
-            {
-                if (m_slots[j].first == 0u)
-                    break;
-                const size_t home = slot(m_slots[j].first);
-                // j's entry may move to the hole at i unless its home lies cyclically in (i, j]
-                if (((j - home) & m_mask) >= ((j - i) & m_mask))
-                {
-                    m_slots[i] = m_slots[j];
-                    i = j;
-                }
-            }
-            m_slots[i] = {0u, 0u};
-        }
-        size_t size() const { return m_count; }
-        template <class F> void forEach(F f) const
-        {
-            if (m_hasZero)
-                f(uint64_t(0), m_zero);
-            for (const auto &s : m_slots)
-                if (s.first != 0u)
-                    f(s.first, s.second);
-        }
-
-    private:
-        size_t slot(uint64_t key) const { return static_cast<size_t>((key * 0x9E3779B97F4A7C15ull) >> 32) & m_mask; }
-        void grow()
-        {
-            std::vector<std::pair<uint64_t, uint64_t>> old = std::move(m_slots);
-            m_slots.assign(old.empty() ? 1024u : old.size() * 2u, {0u, 0u});
-            m_mask = m_slots.size() - 1u;
-            for (const auto &s : old)
-                if (s.first != 0u)
-                {
-                    size_t i = slot(s.first);
-                    while (m_slots[i].first != 0u)
-                        i = (i + 1u) & m_mask;
-                    m_slots[i] = s;
-                }
-        }
-        std::vector<std::pair<uint64_t, uint64_t>> m_slots;
-        size_t m_mask = 0, m_count = 0;
-        bool m_hasZero = false;
-        uint64_t m_zero = 0;
-    };
 
     // ------------------------------------------------------------------------------------------------------
     class HwBackend final : public GSHwBackendHandle, public GSHwPresenter
@@ -5739,7 +6818,7 @@ namespace
             if (batch.vertexCount == 0u)
                 return;
             HwState s{};
-            if (!buildState(batch, s))
+            if (!buildState(batch.state, s))
                 return;
             const uint8_t type = batch.state.prim.type;
             const auto &ctx = batch.state.context;
@@ -5930,10 +7009,8 @@ namespace
             const bool lines = type == GS_PRIM_LINE || type == GS_PRIM_LINESTRIP; // [gta-recomp] Im2D's lines (FULLY_NATIVE.md 5e)
             if (type != GS_PRIM_TRIANGLE && type != GS_PRIM_TRISTRIP && type != GS_PRIM_TRIFAN && !lines)
                 return false;
-            GSPrimitiveBatch batch{};
-            batch.state = state;
             HwState s{};
-            if (!buildState(batch, s))
+            if (!buildState(state, s))
                 return true; // ZTST NEVER: Submit draws nothing either
             if (lines) // as Submit draws a line: its two vertices, mode 1, one primitive at a time
             {
@@ -5971,7 +7048,7 @@ namespace
                 }
                 return true;
             }
-            if (!s.tme && !s.abe && s.fbmsk == 0u && depthBufferAt(s.fbp))
+            if (!s.tme && !s.abe && s.fbmsk == 0u && fillsDepth(s.fbp))
                 return false;
             s.mode = 0;
             const auto &ctx = state.context;
@@ -5988,15 +7065,16 @@ namespace
             // primitive): what recordPrimitive does per triangle - flat colour, the 3D flag - inline, then one state
             // check for the whole packet and its triangles appended at once (was a state copy + memcmp per triangle,
             // ~10% of the render worker in the city). The same draws and vertices as the per-primitive path.
-            const bool wide = (g_hudSqueeze.load(std::memory_order_relaxed) < 0.9999f ||
-                               g_hudSqueezeY.load(std::memory_order_relaxed) < 0.9999f) && frameWide(); // [gta-recomp] or Vert+
-            if (!classify && !s.texIsRt && !(wide && s.fbw == 10u))
+            // [sa] In a widescreen frame too: there recordPrimitive moves only triangles at the far plane (and the Im2D programs' at ZTST
+            // ALWAYS). A triangle at the far plane (also its zFar) sends the whole packet through the loop below instead
+            const bool im2dRule = g_hudIm2dHook && gsDrawSourceIm2D(source);
+            if (!classify && !s.texIsRt && !im2dRule)
             {
                 Frame &f = *m_frame;
                 const size_t firstVertex = f.vertices.size();
                 const bool depthTested = s.zte && s.ztst >= 2u;
-                bool had3d = false;
-                for (uint32_t i = 2; i < count; ++i)
+                bool had3d = false, atFar = false;
+                for (uint32_t i = 2; i < count && !atFar; ++i)
                 {
                     if ((type == GS_PRIM_TRIANGLE && i % 3u != 2u) || !kick[i])
                         continue;
@@ -6010,31 +7088,36 @@ namespace
                             out[k].b = out[2].b;
                             out[k].a = out[2].a;
                         }
-                    if (depthTested && !(out[0].z >= 0.99999f && out[1].z >= 0.99999f && out[2].z >= 0.99999f))
-                        had3d = true;
+                    atFar = out[0].z >= 0.99999f && out[1].z >= 0.99999f && out[2].z >= 0.99999f;
+                    had3d = had3d || (depthTested && !atFar);
                     f.vertices.insert(f.vertices.end(), out, out + 3);
                 }
                 const uint32_t added = static_cast<uint32_t>(f.vertices.size() - firstVertex);
                 if (added == 0u)
                     return true;
-                if (had3d)
-                    f.had3d = true;
-                if (f.draws.empty() || f.cmds.empty() || f.cmds.back().type != CmdType::Draw || f.draws.back().source != source ||
-                    std::memcmp(&f.draws.back().s, &s, sizeof(HwState)) != 0)
+                if (!atFar)
                 {
-                    f.cmds.push_back({CmdType::Draw, static_cast<uint32_t>(f.draws.size())});
-                    f.draws.push_back({s, static_cast<uint32_t>(firstVertex), 0u, source});
+                    if (had3d)
+                        f.had3d = true;
+                    if (f.draws.empty() || f.cmds.empty() || f.cmds.back().type != CmdType::Draw || f.draws.back().source != source ||
+                        std::memcmp(&f.draws.back().s, &s, sizeof(HwState)) != 0)
+                    {
+                        f.cmds.push_back({CmdType::Draw, static_cast<uint32_t>(f.draws.size())});
+                        f.draws.push_back({s, static_cast<uint32_t>(firstVertex), 0u, source});
+                    }
+                    f.draws.back().count += added;
+                    ps2hle::g_gsVerticesRecorded += added;
+                    if (s.zte && s.ztst != 1u && s.zbp != s.fbp)
+                        noteDepthBuffer(s);
+                    noteTarget(s.fbp, s.fbw, s.fpsm, f.vertices.data() + firstVertex, added, s.scy1); // [sa] only what is drawn
+                    return true;
                 }
-                f.draws.back().count += added;
-                ps2hle::g_gsVerticesRecorded += added;
-                if (s.zte && s.ztst != 1u && s.zbp != s.fbp)
-                    noteDepthBuffer(s);
-                noteTarget(s.fbp, s.fbw, s.fpsm, hv.data(), count, s.scy1);
-                return true;
+                f.vertices.resize(firstVertex);
             }
             GSPrimitiveBatch prim{};
             prim.state = state;
             prim.vertexCount = 3;
+            HwVertex drawn{}; // [sa] the lowest row drawn (noteTarget): vertices without a kick do not count, as in Submit
             bool any = false;
             for (uint32_t i = 2; i < count; ++i)
             {
@@ -6051,20 +7134,31 @@ namespace
                     prim.vertices[1] = vertices[i - 1u];
                     prim.vertices[2] = vertices[i];
                 }
+                drawn.y = std::max({drawn.y, out[0].y, out[1].y, out[2].y});
                 recordPrimitive(s, out, 3u, classify ? &prim : nullptr, ofx, ofy, source, false);
             }
             if (any)
             {
                 if (s.zte && s.ztst != 1u && s.zbp != s.fbp)
                     noteDepthBuffer(s);
-                noteTarget(s.fbp, s.fbw, s.fpsm, hv.data(), count, s.scy1);
+                noteTarget(s.fbp, s.fbw, s.fpsm, &drawn, 1u, s.scy1);
             }
             return true;
         }
 
         void noteDepthBuffer(const HwState &s) // a depth buffer in real use (tested against)
         {
-            DepthInfo &di = m_depthBufs[s.zbp];
+            const auto [entry, isNew] = m_depthBufs.try_emplace(s.zbp);
+            DepthInfo &di = entry->second;
+            if (std::find(m_sceneFbps.begin(), m_sceneFbps.end(), s.fbp) == m_sceneFbps.end()) // [sa] fillsDepth
+                m_sceneFbps.push_back(s.fbp);
+            if (isNew && m_depthBufs.size() <= 16u) // [sa] a game names one or two: any more is worth a line in a report's log
+            {
+                const uint32_t source = gsCurrentDrawSource();
+                std::fprintf(stderr, "[gs-hw] depth buffer %zu: page %u (format %u, %u wide, to row %u) for the picture at page %u, path %u program %04x native %u%s%s\n",
+                             m_depthBufs.size(), s.zbp, s.zpsm, s.fbw * 64u, s.scy1 + 1u, s.fbp, gsDrawSourcePath(source), gsDrawSourceProgram(source),
+                             gsDrawSourceNative(source) ? 1u : 0u, m_depthBufs.size() > 1u ? "; " : "", m_depthBufs.size() > 1u ? gsZbufReport().c_str() : "");
+            }
             di.zpsm = s.zpsm;
             di.fbw = s.fbw;
             di.height = std::max<uint32_t>(di.height, std::min<uint32_t>(s.scy1 + 1u, 1024u));
@@ -6187,6 +7281,7 @@ namespace
             const bool wide = widescreen && frameWide();
             bool keep = false; // [sa] the classifier kept the primitive out of the HUD rules
             int userPart = -1;                                    // [gta-recomp] [android] gsHwSetHudPart's part
+            uint32_t secondPart = 0u;                             // [sa] gs_hud_second::Part
             float appliedPivotX = 0.0f, appliedSqueezeX = 1.0f;   // what the direct path did to out[] (not the layer)
             float appliedPivotY = 0.0f, appliedSqueezeY = 1.0f;
             if ((wide || classify) && s.fbw == 10u)
@@ -6210,6 +7305,11 @@ namespace
                                                 static_cast<uint8_t>(far ? 1 : 0), static_cast<uint16_t>(s.tw), static_cast<uint16_t>(s.th),
                                                 static_cast<uint16_t>(s.scx0), static_cast<uint16_t>(s.scx1), static_cast<uint16_t>(s.scy0), static_cast<uint16_t>(s.scy1)};
                         anchor = classifyEx(xy, count, info);
+                        if (const int part = gs_hud_second::takePart(); part > 0 && part < gs_hud_second::kParts && g_hudSecond.load(std::memory_order_relaxed))
+                        {
+                            secondPart = static_cast<uint32_t>(part); // [sa] for the second screen: unsqueezed, not in the picture
+                            anchor = GSHwAnchorStretch;
+                        }
                     }
                     else
                         anchor = classifyGeo(xy, count);
@@ -6273,7 +7373,7 @@ namespace
                             }
                         }
                     }
-                    hud = anchor != GSHwAnchorNone && g_hudLayer.load(std::memory_order_relaxed);
+                    hud = secondPart || (anchor != GSHwAnchorNone && g_hudLayer.load(std::memory_order_relaxed));
                     // [sa] HUD layout: a numbered part first (GSHwAnchorPartIndex)
                     userPart = (anchor & GSHwAnchorPartIndex) ? (anchor & GSHwAnchorPartIndex) >> GSHwAnchorPartShift
                                : (anchor & GSHwAnchorPartRadar) ? 0 : (anchor & GSHwAnchorPartCluster) ? 1 : -1;
@@ -6387,8 +7487,9 @@ namespace
                 noteTarget(s.fbp, s.fbw, s.fpsm, out, n, s.scy1);
             }
             Frame &f = *m_frame;
-            const CmdType cmdType = hud ? CmdType::HudDraw : CmdType::Draw;
+            const CmdType cmdType = secondPart ? CmdType::HudSecond : hud ? CmdType::HudDraw : CmdType::Draw;
             DrawCmd rec{s, static_cast<uint32_t>(f.vertices.size()), 0u, source, hudPivot, hudSqueeze, hudPivotY, hudSqueezeY};
+            rec.secondPart = secondPart;
             if (hud) // [gta-recomp] [android] the layer applies the player's HUD layout (appendHudDraw)
             {
                 rec.userCX = userCX;
@@ -6413,7 +7514,20 @@ namespace
             // pixel into that pixel's target pixels (1 at 3x, 1-2 at the widened 3.9x): every pass left a line of them
             // unwritten at the top and the left, showing what the buffer held before (a grey line, or a line of an older
             // picture that changed from frame to frame). At 1x the same pixels as before. PS2X_HW_RT_SNAP=0: as before
-            if (s.texIsRt && !hud && rtSnap())
+            // [sa] The game's own 2D drawn straight into the picture (SA has no HUD layer): a fill (a fade, a cinematic
+            // bar, a copy strip; 320 PS2 pixels wide or 224 tall at least) whose left / top edge lies within one GS pixel of
+            // the picture's edge has that edge moved out by the pixel-centre offset, so it reaches the real edge: above 1x
+            // it stopped half a GS pixel short, and a thin line of the 3D picture showed beside the bars (GitHub issue
+            // 14). The texture coordinates stay, every other edge and every other 2D draw are untouched (text and sprites
+            // keep their sub-pixel positions). PS2X_HW_2D_SNAP=0: as before
+            if (!hud && !s.texIsRt && s.mode == 0u && rtSnap2D() && s.fbw == 10u && s.ztst == 1u &&
+                (gsDrawSourcePath(source) == 2u || im2dAsk || spriteAsk))
+                extendFillToEdge(f.vertices.data() + firstOut, n);
+            // [stories] Not a model that is painted with a render target (the reflection pass over a car: textured from the
+            // reflection map, tested against the depth of the same car's paint): with its corners moved, the pass's triangles lay in
+            // front of and behind the paint in turn, and hard triangles and hatching ran over every car. A screen effect draws
+            // without a depth test; a depth-tested draw keeps its corners. PS2X_HW_RT_SNAP=2: it moves too, as before
+            if (s.texIsRt && !hud && rtSnap() && (rtSnapTested() || !s.zte || s.ztst < 2u))
             {
                 const uint32_t kept = RhiExecutor::snapVertices(f.vertices, firstOut, s.mode);
                 f.vertices.resize(firstOut + kept);
@@ -6541,7 +7655,7 @@ namespace
         // vanished wherever the camera had moved (ground and sky gone when driving, after camera cuts).
         bool depthFill(const GSPrimitiveBatch &batch, const HwState &s, const HwVertex *v, uint32_t n)
         {
-            if (!depthBufferAt(s.fbp) || s.tme || s.abe || s.fbmsk != 0u)
+            if (s.tme || s.abe || s.fbmsk != 0u || !fillsDepth(s.fbp))
                 return false;
             if (s.fpsm != GS_PSM_CT32 && s.fpsm != GS_PSM_CT24 && s.fpsm != GS_PSM_CT16 && s.fpsm != GS_PSM_CT16S)
                 return false;
@@ -6576,6 +7690,22 @@ namespace
                 fillDepthPages(s.zbp, s.fbw, s.zpsm, y0, y1, [&](uint32_t) { return z; });
             }
             return true;
+        }
+
+        // [sa] A flat fill at `fbp` is a clear of the depth buffer there - unless depth-tested draws put their colours at `fbp`:
+        // then it is a picture, whatever depth buffer claims its pages. One draw with a wrong ZBUF (page 0, context 2) was enough
+        // to take SA's frame (page 70) for depth memory for the rest of the session: every opaque untextured fill was lost (the
+        // health bar, fades, the black behind the menus, whose pages then piled up: GitHub issue 19). PS2X_HW_FILL_SCENE=0: as before
+        bool fillsDepth(uint32_t fbp) const
+        {
+            static const bool sceneFirst = [] {
+                const char *e = std::getenv("PS2X_HW_FILL_SCENE");
+                return !(e && e[0] == '0');
+            }();
+            if (!depthBufferAt(fbp))
+                return false;
+            // a fill at a depth buffer's own first page stays a clear, whatever else was drawn there
+            return !sceneFirst || m_depthBufs.count(fbp) != 0u || std::find(m_sceneFbps.begin(), m_sceneFbps.end(), fbp) == m_sceneFbps.end();
         }
 
         // The depth buffer whose pages contain `page`, if any.
@@ -6920,6 +8050,59 @@ namespace
             return true;
         }
 
+        bool clutMiss(uint32_t why, const GSTex0Reg &tex0, const GSTransferCommand *c) // [sa] PS2X_HW_UPSTATS=1: what they were
+        {
+            static const bool stats = std::getenv("PS2X_HW_UPSTATS") != nullptr;
+            if (stats && m_clutMiss[why]++ % 20000u == 0u)
+            {
+                std::fprintf(stderr, "[upload] palette not from the queue (%u): cbp %u cpsm %u csm %u psm %u tbp %u", why, tex0.cbp, tex0.cpsm, tex0.csm, tex0.psm, tex0.tbp0);
+                if (c)
+                    std::fprintf(stderr, "; upload dbp %u dbw %u dpsm %u at %u,%u size %ux%u", c->bitbltbuf.dbp, c->bitbltbuf.dbw, c->bitbltbuf.dpsm, c->trxpos.dsax, c->trxpos.dsay, c->trxreg.rrw, c->trxreg.rrh);
+                for (uint16_t b : m_scratchRead)
+                    std::fprintf(stderr, " [%u pending %u]", b, m_blockPending[b]);
+                std::fprintf(stderr, "\n");
+            }
+            return false;
+        }
+
+        // [sa] Where a CSM1 palette (w x h entries from block `cbp`) lies in an upload sent to another base: SA sends a T8 raster's palette
+        // to a later line of the raster's own base. Its blocks must be neighbours in the upload as they are in the palette; inside a
+        // block the two have one layout. Without this, every upload that shares a block with it was written into VRAM for the load.
+        static bool clutInsideUpload(const GSTransferCommand &c, uint32_t cbp, uint32_t w, uint32_t h, uint32_t &ox, uint32_t &oy)
+        {
+            const uint32_t psm = c.bitbltbuf.dpsm, bw = psm == GS_PSM_CT16 ? 16u : 8u, ph = psm == GS_PSM_CT16 ? 64u : 32u;
+            const uint32_t dbw = std::max<uint32_t>(c.bitbltbuf.dbw, 1u);
+            auto bitOf = [psm](uint32_t bp, uint32_t width, uint32_t x, uint32_t y) {
+                uint32_t bit = 0, bits = 0;
+                GSMem::PixelBits(psm, bp, width, x, y, bit, bits);
+                return bit;
+            };
+            const uint32_t away = (cbp - c.bitbltbuf.dbp) & (kBlocks - 1u);
+            static const std::array<std::array<std::pair<uint8_t, uint8_t>, 32>, 2> corners = [] { // a page's blocks: where each starts
+                std::array<std::array<std::pair<uint8_t, uint8_t>, 32>, 2> at{};
+                for (uint32_t f = 0; f < 2u; ++f)
+                    for (uint32_t i = 0; i < 32u; ++i)
+                    {
+                        const uint32_t x = f ? i % 4u * 16u : i % 8u * 8u, y = f ? i / 4u * 8u : i / 8u * 8u;
+                        uint32_t bit = 0, bits = 0;
+                        GSMem::PixelBits(f ? GS_PSM_CT16 : GS_PSM_CT32, 0u, 1u, x, y, bit, bits);
+                        at[f][(bit / 2048u) & 31u] = {static_cast<uint8_t>(x), static_cast<uint8_t>(y)};
+                    }
+                return at;
+            }();
+            const auto &corner = corners[psm == GS_PSM_CT16 ? 1 : 0][away & 31u];
+            const uint32_t px = (away >> 5) % dbw * 64u + corner.first, py = (away >> 5) / dbw * ph + corner.second;
+            if (px < c.trxpos.dsax || py < c.trxpos.dsay || px + w > c.trxpos.dsax + c.trxreg.rrw || py + h > c.trxpos.dsay + c.trxreg.rrh)
+                return false;
+            for (uint32_t y = 0; y < h; y += 8u)
+                for (uint32_t x = 0; x < w; x += bw)
+                    if (bitOf(c.bitbltbuf.dbp, dbw, px + x, py + y) != bitOf(cbp, 1u, x, y))
+                        return false;
+            ox = px - c.trxpos.dsax;
+            oy = py - c.trxpos.dsay;
+            return true;
+        }
+
         // [gta-recomp] docs/FULLY_NATIVE.md step 3: a CLUT load reads its palette from the queued upload that wrote it - the
         // linear rectangle the game sent - instead of writing that upload (and every queued upload overlapping it) into
         // CPU VRAM to read it back. VCS uploads each texture's CLUT with the texture on every bind, so this was ~80% of
@@ -6945,14 +8128,19 @@ namespace
             rectBlocks(tex0.cpsm, tex0.cbp, bw, x0, y0, w, h, m_scratchRead, nullptr);
             const PendingUpload *source = soleQueuedWriter(m_scratchRead);
             if (!source)
-                return false;
+                return clutMiss(0, tex0, nullptr);
             const GSTransferCommand &c = source->cmd;
-            if (c.bitbltbuf.dbp != tex0.cbp || c.bitbltbuf.dpsm != tex0.cpsm || c.trxpos.dsax != 0u || c.trxpos.dsay != 0u ||
-                (c.bitbltbuf.dpsm != GS_PSM_CT32 && c.bitbltbuf.dpsm != GS_PSM_CT16))
-                return false;
-            const int loaded = m_cpu.LoadClutFromRect(tex0, texclut, source->bytes(), c.trxreg.rrw, c.trxreg.rrh);
+            uint32_t ox = 0, oy = 0; // [sa] where the palette starts in the upload's rectangle
+            if (c.bitbltbuf.dpsm != tex0.cpsm || (c.bitbltbuf.dpsm != GS_PSM_CT32 && c.bitbltbuf.dpsm != GS_PSM_CT16))
+                return clutMiss(1, tex0, &c);
+            if ((c.bitbltbuf.dbp != tex0.cbp || c.trxpos.dsax != 0u || c.trxpos.dsay != 0u) &&
+                (csm2 || !stageSwitches().clut.load(std::memory_order_relaxed) || !clutInsideUpload(c, tex0.cbp, w, h, ox, oy)))
+                return clutMiss(2, tex0, &c);
+            const size_t start = (size_t(oy) * c.trxreg.rrw + ox) * (c.bitbltbuf.dpsm == GS_PSM_CT16 ? 2u : 4u);
+            const int loaded = m_cpu.LoadClutFromRect(tex0, texclut, source->bytes() + start, c.trxreg.rrw, c.trxreg.rrh - oy);
             if (loaded < 0)
-                return false;
+                return clutMiss(3, tex0, &c);
+            m_clutInside += (ox | oy) || c.bitbltbuf.dbp != tex0.cbp;
             ++m_clutFromUpload;
             if (verify && loaded > 0)
             {
@@ -7054,6 +8242,16 @@ namespace
             uint32_t first = 0, last = 0;
             pageRange(t.bitbltbuf.dbp, t.bitbltbuf.dbw, t.bitbltbuf.dpsm, t.trxpos.dsax, t.trxpos.dsay, t.trxreg.rrw, t.trxreg.rrh,
                       first, last);
+            // [sa] a base inside a page counts one page more than it may touch; in the last page (SA's palettes at block 16380) that was
+            // one past the end, so the upload was never recorded. The blocks say whether it really wraps. SA_TEXMOD_PICK=0: as before
+            if (last == kPages + 1u && g_texPick.load(std::memory_order_relaxed))
+            {
+                m_scratchRead.clear();
+                rectBlocks(t.bitbltbuf.dpsm, t.bitbltbuf.dbp, t.bitbltbuf.dbw, t.trxpos.dsax, t.trxpos.dsay, t.trxreg.rrw, t.trxreg.rrh,
+                           m_scratchRead, nullptr);
+                if (!m_scratchRead.empty() && *std::min_element(m_scratchRead.begin(), m_scratchRead.end()) >= t.bitbltbuf.dbp)
+                    last = kPages;
+            }
             const uint64_t bitsPerPixel = transferBitsPerPixel(t.bitbltbuf.dpsm);
             const bool wholeTransfer = bitsPerPixel != 0u && last <= kPages &&
                                        static_cast<uint64_t>(t.trxreg.rrw) * t.trxreg.rrh * bitsPerPixel / 8u == sizeBytes;
@@ -7109,7 +8307,8 @@ namespace
                 (dpsm == GS_PSM_T4 || dpsm == GS_PSM_T8 || dpsm == GS_PSM_CT32 || dpsm == GS_PSM_CT16) && !overlapsRenderTarget(first, last))
             {
                 m_uploadRaster = raster;
-                deferUpload(data, sizeBytes, image);
+                deferUpload(data, sizeBytes, image || sizeBytes < 512u || !stageSwitches().keep.load(std::memory_order_relaxed) ? image
+                                                                                                                     : keptUpload(data, sizeBytes, dataHash));
             }
             else
             {
@@ -7289,6 +8488,32 @@ namespace
             return m_cpu.GetTransferSnapshot();
         }
 
+        // [sa] savings of 2026-12-20 (docs/PERFORMANCE.md "GS stage: palettes and texture bytes"), off until tried in cutscenes, loading and on
+        // every system: PS2X_HW_CLUT_INSIDE=1 (clutInsideUpload), PS2X_HW_UPLOAD_KEEP=1 (keptUpload).
+        // Live: `gsstage clut|keep 0|1`
+        struct StageSwitches
+        {
+            std::atomic<bool> clut{sa_env::is1("PS2X_HW_CLUT_INSIDE")}, keep{sa_env::is1("PS2X_HW_UPLOAD_KEEP")};
+            StageSwitches()
+            {
+                ps2control::addCommand("gsstage", [this](const std::string &args, ps2control::Reply reply) {
+                    const size_t at = args.find(' ');
+                    const std::string name = args.substr(0, at);
+                    std::atomic<bool> *const which = name == "clut" ? &clut : name == "keep" ? &keep : nullptr;
+                    if (which && at != std::string::npos && at + 1u < args.size())
+                        which->store(args[at + 1u] != '0');
+                    else if (!args.empty())
+                        return reply("error usage: gsstage [clut|keep 0|1]");
+                    reply(std::string("ok clut ") + (clut ? "1" : "0") + " keep " + (keep ? "1" : "0"));
+                });
+            }
+        };
+        static StageSwitches &stageSwitches()
+        {
+            static StageSwitches s;
+            return s;
+        }
+
         // ---- [gta-recomp] lazy texture uploads ---------------------------------------------------------------------
         // VCS re-sends its T4/T8 model textures into shared VRAM every frame (~20 MB/s). The GPU side finds them in
         // its content-keyed texture cache, so the swizzled copy in CPU VRAM is only needed when something reads those
@@ -7408,6 +8633,64 @@ namespace
             }
         }
 
+        // [sa] PS2X_HW_UPLOAD_KEEP: the game sends the same textures every frame, and nearly no queued upload is ever read. The bytes of one
+        // that came in an earlier frame too are kept (by the hash its texture is keyed with) and the queue refers to them, not to a
+        // copy of its own. Null: not one of those. At most 32 MB; what did not come for 120 frames goes. PS2X_HW_UPLOAD_KEEP_VERIFY=1 compares
+        struct KeptUpload
+        {
+            uint64_t hash = 0, frame = 0;
+            GSImageBytes *image = nullptr; // null: seen once
+        };
+        std::vector<KeptUpload> m_keptUploads;
+        size_t m_keptBytes = 0;
+        void dropKept(KeptUpload &k)
+        {
+            if (k.image)
+            {
+                m_keptBytes -= k.image->bytes.size();
+                k.image->release();
+            }
+            k = KeptUpload{};
+        }
+        GSImageBytes *keptUpload(const uint8_t *data, uint32_t size, uint64_t hash)
+        {
+            static constexpr size_t kSlots = 4096u;
+            if (m_keptUploads.empty())
+                m_keptUploads.resize(kSlots);
+            KeptUpload &old = m_keptUploads[static_cast<size_t>(++m_keptLook % kSlots)]; // one slot looked at for each upload
+            if (old.image && old.frame + 120u < m_frameIndex)
+                dropKept(old);
+            KeptUpload &k = m_keptUploads[static_cast<size_t>(hash % kSlots)];
+            if (k.hash != hash)
+            {
+                if (k.hash && k.frame + 2u >= m_frameIndex) // the slot's own texture is in use
+                    return nullptr;
+                dropKept(k);
+                k.hash = hash;
+                k.frame = m_frameIndex;
+                return nullptr;
+            }
+            if (!k.image)
+            {
+                if (k.frame == m_frameIndex || m_keptBytes + size > (32u << 20))
+                    return nullptr;
+                k.image = new GSImageBytes();
+                k.image->hash = hash;
+                k.image->bytes.assign(data, data + size);
+                m_keptBytes += size;
+            }
+            k.frame = m_frameIndex;
+            static const bool verify = sa_env::is1("PS2X_HW_UPLOAD_KEEP_VERIFY");
+            if (verify && (++m_keptChecked % 100000u == 0u || k.image->bytes.size() != size || std::memcmp(k.image->bytes.data(), data, size) != 0))
+            {
+                m_keptWrong += k.image->bytes.size() != size || std::memcmp(k.image->bytes.data(), data, size) != 0;
+                std::fprintf(stderr, "[gs-hw] kept uploads checked: %llu, %llu differ; %zu KB kept\n", (unsigned long long)m_keptChecked,
+                             (unsigned long long)m_keptWrong, m_keptBytes >> 10);
+            }
+            return k.image->bytes.size() == size ? k.image : nullptr;
+        }
+        uint64_t m_keptLook = 0, m_keptChecked = 0, m_keptWrong = 0;
+
         void deferUpload(const uint8_t *data, uint32_t sizeBytes, GSImageBytes *image = nullptr)
         {
             const GSTransferCommand &t = m_transfer;
@@ -7515,8 +8798,8 @@ namespace
             if (++m_wantGeneration == 0u)
             {
                 std::fill(m_wantStamp.begin(), m_wantStamp.end(), 0u);
-                for (PendingUpload &u : m_pendingUploads)
-                    u.takeStamp = 0u;
+                for (size_t at = 0; at < m_pendingUploads.size(); ++at)
+                    m_pendingUploads[at].takeStamp = 0u;
                 m_wantGeneration = 1u;
             }
             const uint32_t stamp = m_wantGeneration;
@@ -7704,6 +8987,10 @@ namespace
             std::fprintf(stderr, "[upload] clut loads from the queued upload: %llu; textures decoded from it: %llu (%llu in another format, %llu straight from its pixels); from VRAM: %llu\n",
                          (unsigned long long)m_clutFromUpload, (unsigned long long)m_decodeFromUpload, (unsigned long long)m_decodeCrossFormat,
                          (unsigned long long)m_decodeFast, (unsigned long long)m_decodeFromVram);
+            std::fprintf(stderr, "[upload] palettes inside another upload: %llu; not from the queue: no one writer %llu, format %llu, place %llu, size %llu\n",
+                         (unsigned long long)m_clutInside, (unsigned long long)m_clutMiss[0], (unsigned long long)m_clutMiss[1],
+                         (unsigned long long)m_clutMiss[2], (unsigned long long)m_clutMiss[3]); // [sa]
+            m_clutInside = m_clutMiss[0] = m_clutMiss[1] = m_clutMiss[2] = m_clutMiss[3] = 0;
             std::fprintf(stderr, "[upload] textures made: %llu named by their raster, %llu not (%zu rasters known)\n",
                          (unsigned long long)m_texNamed, (unsigned long long)m_texUnnamed, g_rasterTextures.size());
             // [gta-recomp] cache sizes (memory-growth checks, tools/lcs_memsoak.py): textures / meshes are capped by count
@@ -7741,6 +9028,8 @@ namespace
             std::memcpy(f.privRegs, privRegs, sizeof(f.privRegs));
             f.stampNs = m_pendingStampNs; // [sa] setFrameStamp
             f.startNs = m_pendingStartNs;
+            f.vblankStampNs = std::exchange(g_vblankStampNs, 0); // [sa] gsHwSetVBlankStamp
+            const int64_t ownInputNs = std::exchange(g_frameInputNs, 0); // [sa] gsHwSetFrameInput
             m_pendingStampNs = m_pendingStartNs = 0;
             if (m_probeBinds[0] | m_probeBinds[1]) // [sa] gsHwTextureProbeTake
             {
@@ -7748,6 +9037,20 @@ namespace
                 g_texProbeBinds[0] += m_probeBinds[0];
                 g_texProbeBinds[1] += m_probeBinds[1];
                 m_probeBinds[0] = m_probeBinds[1] = 0;
+            }
+            if (m_pickStats.lookups) // [sa] gsHwTexturePickTake
+            {
+                std::lock_guard<std::mutex> lock(g_texReplMutex);
+                g_texPickStats.lookups += m_pickStats.lookups;
+                g_texPickStats.remembered += m_pickStats.remembered;
+                g_texPickStats.unmatched += m_pickStats.unmatched;
+                g_texPickStats.flips += m_pickStats.flips;
+                if (g_texPickFlips.size() > 65536u)
+                    g_texPickFlips.clear();
+                for (const auto &[texture, n] : m_pickFlips)
+                    g_texPickFlips[texture] += n;
+                m_pickStats = {};
+                m_pickFlips.clear();
             }
             if (!m_replHits.empty()) // [sa] gsHwTextureReplaceHits
             {
@@ -7807,12 +9110,14 @@ namespace
                         f.cpuDisplay[static_cast<size_t>(y) * w + x] = v | 0xFF000000u;
                     }
             }
+            trimEffects(f); // [sa]
+            trimGrass(f);   // [sa]
             ps2perf::add(ps2perf::Counter::Draws, f.draws.size() + f.nativeDraws.size()); // [gta-recomp] once per frame
             ps2perf::add(ps2perf::Counter::Vertices, f.vertices.size() + f.nativeVertices);
             ps2perf::add(ps2perf::Counter::TexUploads, f.textures.size());
             ++m_frameIndex;
             shrinkTargets(); // [gta-recomp]
-            if (((g_interp.load(std::memory_order_relaxed) && g_showEveryFrame.load(std::memory_order_relaxed)) ||
+            if ((gsHwFrameInterpolationActive() ||
                  (g_motionFlags.load(std::memory_order_relaxed) & GsHwMotionVectors)) && // [sa] motion vectors pair the same way
                 interpProduceOn())
             { // [sa] frame interpolation: the draw descriptions and their sorted keys here, off the main thread (SA_INTERP_FAST=0: there)
@@ -7832,17 +9137,26 @@ namespace
                 // still carried from several frames back (SA at 60 fps: 70-80 ms instead of ~15), so the estimate was above
                 // the host period and the frame lead never ran (one host frame of extra input delay at every host-paced
                 // cap). PS2X_LEAD_ESTIMATE=old: as before.
-                static const bool oldEstimate = [] {
+                // [sa] That snapshot comes with the frame (gsHwSetFrameInput). The pad's last read is the next frame's when the game has gone on
+                // while this one was in the render worker or the GS stage: 6-9 ms instead of ~17 at a 60 cap, so the lead started every
+                // frame too late and every second one was dropped (LV on a handheld: 30 fps). PS2X_LEAD_ESTIMATE=pad: the last read.
+                static const char estimate = [] {
                     const char *e = std::getenv("PS2X_LEAD_ESTIMATE");
-                    return e && std::strcmp(e, "old") == 0;
+                    return e ? *e : '\0';
                 }();
+                const bool oldEstimate = estimate == 'o';
                 if (!oldEstimate)
-                    m_frame->inputNs = PSPadBackend::lastInputNs();
+                    m_frame->inputNs = ownInputNs > 0 && estimate != 'p' ? ownInputNs : PSPadBackend::lastInputNs();
                 noteFrameBuild(m_frame->inputNs, m_frame->builtNs); // [gta-recomp] input -> ready (gsHwFrameBuildNs), before any queue wait
                 std::unique_lock<std::mutex> lock(m_queueMutex);
                 // Don't let the game run more than a few frames ahead of the main thread.
                 const size_t depth = frameQueueDepth(); // [gta-recomp] gsHwSetShowEveryFrame
-                ps2x::waitFor(m_queueCv, lock, std::chrono::milliseconds(100), [&] { return m_queue.size() < depth; });
+                if (m_queue.size() >= depth) // [sa] the wait for the main thread is no work of the GS stage: out of gs_ms
+                {
+                    const int64_t waitStart = steadyNs();
+                    ps2x::waitFor(m_queueCv, lock, std::chrono::milliseconds(100), [&] { return m_queue.size() < depth; });
+                    ps2_render_worker::noteIdle(static_cast<uint64_t>(std::max<int64_t>(steadyNs() - waitStart, 0)));
+                }
                 if (oldEstimate)
                     m_frame->inputNs = PSPadBackend::lastInputNs();
                 m_frame->queuedNs = steadyNs();
@@ -7871,7 +9185,7 @@ namespace
         void dropAllTextures()
         {
             Frame &f = *m_frame;
-            for (const auto &[key, frame] : m_texLru)
+            for (const auto &[key, frame] : m_texLru.entries())
             {
                 f.cmds.push_back({CmdType::TexDelete, static_cast<uint32_t>(f.texDeletes.size())});
                 f.texDeletes.push_back(key);
@@ -7907,6 +9221,7 @@ namespace
             f.cmds.clear();
             f.vertices.clear();
             f.draws.clear();
+            f.effectRuns.clear();
             f.textures.clear(); // owns pixel vectors; their memory goes with them
             f.texDeletes.clear();
             f.rtUploads.clear();
@@ -7917,6 +9232,7 @@ namespace
             f.meshDeletes.clear();
             f.nativeDraws.clear();
             f.nativeBytes.clear();
+            f.nativeIndices.clear();
             f.nativeVertices = 0;
             f.interpDescribed = false; // [sa]
             f.had3d = false;
@@ -7938,10 +9254,169 @@ namespace
                    draw.constantCount <= 124u;
         }
 
+        // [sa] A car's or a person's mesh comes in VU1 batches of some 20-80 vertices, each a draw of its own with the same state and
+        // constants: its strip goes on at the end of the draw before, bridged by degenerate triangles as bridgeStrip does (the
+        // triangles, their order and their corners stay). Not with frame interpolation / motion vectors (they pair the batches one by
+        // one), nor where one draw takes two passes. SA_JOIN_STRIPS=0 / `gsjoin 0`: a draw each, as before.
+        // Live switches for comparing: `gsjoin 0|1`, `d3dbatch 0|1` (rhi::d3dBatching).
+        bool joinStrip(Frame &f, const GSDrawState &state, const GSNativeDraw &draw, const HwState &s, uint32_t vertexCount, const uint16_t *indices, bool onePass, bool solid)
+        {
+            static std::atomic<bool> on{[] {
+                ps2control::addCommand("gsjoin", [](const std::string &args, ps2control::Reply reply) {
+                    if (!args.empty())
+                        on.store(args[0] != '0');
+                    reply(on.load() ? "ok gsjoin on" : "ok gsjoin off");
+                });
+                ps2control::addCommand("gsonepass", [](const std::string &args, ps2control::Reply reply) {
+                    RhiExecutor::s_onePass.set(args.empty() ? -1 : std::atoi(args.c_str()));
+                    reply("ok gsonepass " + std::to_string(RhiExecutor::s_onePass.mode()));
+                });
+#if defined(__APPLE__)
+                RhiExecutor::s_solid.prefer(true); // [sa] Apple's GPUs skip what is hidden behind an opaque draw: 5 to 23 % less GPU time in ten places
+#else
+                RhiExecutor::s_solid.prefer(false); // a desktop card gains nothing
+#endif
+                ps2control::addCommand("gsflatpass", [](const std::string &args, ps2control::Reply reply) {
+                    RhiExecutor::s_flatPass.set(args.empty() ? -1 : std::atoi(args.c_str()));
+                    reply("ok gsflatpass " + std::to_string(RhiExecutor::s_flatPass.mode()));
+                });
+                ps2control::addCommand("gsmodopaque", [](const std::string &args, ps2control::Reply reply) {
+                    RhiExecutor::s_modOpaque.set(args.empty() ? -1 : std::atoi(args.c_str()));
+                    reply("ok gsmodopaque " + std::to_string(RhiExecutor::s_modOpaque.mode()));
+                });
+                ps2control::addCommand("gsgrass", [](const std::string &args, ps2control::Reply reply) { // [sa]
+                    char what[8] = {};
+                    int v = 0;
+                    if (std::sscanf(args.c_str(), "%7s %d", what, &v) == 2)
+                        (what[0] == 'p' ? s_grassPass : what[0] == 's' ? s_grassShader : g_grassFlat).set(v);
+                    reply("ok gsgrass pass " + std::to_string(s_grassPass.mode()) + " shader " + std::to_string(s_grassShader.mode()) + " flat " +
+                          std::to_string(g_grassFlat.mode()));
+                });
+                ps2control::addCommand("gssolid", [](const std::string &args, ps2control::Reply reply) {
+                    RhiExecutor::s_solid.set(args.empty() ? -1 : std::atoi(args.c_str()));
+                    reply("ok gssolid " + std::to_string(RhiExecutor::s_solid.mode()));
+                });
+                ps2control::addCommand("d3dbatch", [](const std::string &args, ps2control::Reply reply) {
+                    rhi::d3dBatching.store(args.empty() ? -1 : args[0] != '0' ? 1 : 0);
+                    reply("ok");
+                });
+                return sa_env::defaultOn("SA_JOIN_STRIPS");
+            }()};
+            if (f.cmds.empty() || f.cmds.back().type != CmdType::NativeDraw || draw.hostTexture || draw.kind != GSNativeDraw::VcsWorld ||
+                (!indices && vertexCount != draw.drawCount) || !on.load(std::memory_order_relaxed))
+                return false;
+            NativeDrawCmd &last = f.nativeDraws.back();
+            const size_t stride = draw.vertexStride;
+            if (!last.transient || last.kind != draw.kind || last.indexed != (indices != nullptr) ||
+                last.transientOffset + last.vertexCount * stride != f.nativeBytes.size() ||
+                std::memcmp(&last.s, &s, sizeof(HwState)) != 0 || std::memcmp(last.constants, draw.constants, sizeof(draw.constants)) != 0 ||
+                last.constants[124] != state.context.xyoffset.ofx / 16.0f || last.constants[125] != state.context.xyoffset.ofy / 16.0f ||
+                last.dwTag != g_dwFrameTag.load(std::memory_order_relaxed))
+                return false;
+            if (s.texIsRt || (s.ate && s.atst != 1u && s.afail != 0u && !onePass) || last.onePass != onePass || pairsDraws())
+                return false;
+            GsBlend b;
+            if (!gsBlend(s, b) || b.pre || b.post)
+                return false;
+            last.solid = last.solid && solid; // [sa]
+            const uint32_t bridge = 2u + (last.drawCount & 1u); // the strip's winding starts over at an even place
+            const auto *vertices = static_cast<const uint8_t *>(draw.vertices);
+            if (indices)
+            {
+                if (last.vertexCount + vertexCount > 0xFFFFu || last.firstIndex + last.drawCount != f.nativeIndices.size())
+                    return false;
+                const uint32_t base = last.vertexCount;
+                const size_t at = f.nativeIndices.size();
+                f.nativeIndices.resize(at + bridge + draw.drawCount);
+                uint16_t *out = f.nativeIndices.data() + at;
+                for (uint32_t i = 0; i + 1u < bridge; ++i)
+                    *out++ = f.nativeIndices[at - 1u];
+                *out++ = static_cast<uint16_t>(base + indices[0]);
+                for (uint32_t i = 0; i < draw.drawCount; ++i)
+                    out[i] = static_cast<uint16_t>(base + indices[i]);
+                f.nativeBytes.insert(f.nativeBytes.end(), vertices, vertices + vertexCount * stride);
+                last.vertexCount += vertexCount;
+            }
+            else
+            {
+                const size_t at = f.nativeBytes.size();
+                f.nativeBytes.resize(at + (bridge + vertexCount) * stride);
+                uint8_t *out = f.nativeBytes.data() + at;
+                for (uint32_t i = 0; i + 1u < bridge; ++i, out += stride)
+                    std::memcpy(out, f.nativeBytes.data() + at - stride, stride);
+                std::memcpy(out, vertices, stride);
+                std::memcpy(out + stride, vertices, vertexCount * stride);
+                last.vertexCount += bridge + vertexCount;
+            }
+            last.drawCount += bridge + draw.drawCount;
+            f.nativeVertices += draw.drawCount;
+            ps2hle::g_gsVerticesRecorded += draw.drawCount;
+            return true;
+        }
+
+        static uint8_t lowestVertexAlpha(const uint8_t *vertices, uint32_t count, uint32_t stride) // [sa] VcsWorld's layout
+        {
+            uint8_t low = 255u;
+            for (const uint8_t *a = vertices + sizeof(float) * 6u + 3u; count; --count, a += stride)
+                low = std::min(low, *a);
+            return low;
+        }
+
+        // [sa] a strip drawn with an alpha test none of its pixels can fail (RhiExecutor::everyPixelPasses)
+        // solid: ... and whose every pixel is opaque (RhiExecutor::opaquePixels)
+        bool noPixelFails(const HwState &s, const GSNativeDraw &draw, uint32_t vertexCount, bool &solid)
+        {
+            solid = false;
+            const bool tested = s.ate && s.atst != 1u && s.afail != 0u;
+            if ((!tested && !RhiExecutor::s_solid.mode()) || draw.kind != GSNativeDraw::VcsWorld || draw.hostTexture ||
+                draw.vertexStride < sizeof(float) * 6u + sizeof(uint32_t) || !vertexCount || !RhiExecutor::s_onePass.mode())
+                return false;
+            uint32_t texAlpha = 0;
+            if (s.tme && s.tcc)
+            {
+                const uint64_t *t = s.texIsRt ? nullptr : m_texAlpha.find(s.texKey);
+                texAlpha = t ? RhiExecutor::textureAlpha(s, *t & 0xFFu, static_cast<uint32_t>(*t >> 8) & 0xFFFFFFu, static_cast<uint32_t>(*t >> 32)) : 0u;
+            }
+            if (tested ? !RhiExecutor::everyPixelPasses(s, draw.constants, 255u, texAlpha, false) // not even with the best vertices
+                       : !RhiExecutor::opaqueWorld(s, draw.constants, 255u, texAlpha, false))
+                return false;
+            const uint32_t low = lowestVertexAlpha(static_cast<const uint8_t *>(draw.vertices), vertexCount, draw.vertexStride);
+            solid = RhiExecutor::s_solid.mode() && RhiExecutor::opaqueWorld(s, draw.constants, low, texAlpha, false);
+            return tested && RhiExecutor::everyPixelPasses(s, draw.constants, low, texAlpha, false);
+        }
+
+        // [sa] frame interpolation and motion vectors look at a frame's draws one by one, with their vertices in drawing order
+        static bool pairsDraws() { return g_interp.load(std::memory_order_relaxed) || g_motionFlags.load(std::memory_order_relaxed); }
+
+        // [sa] kGsIndexedStrip as a plain strip, for those
+        GSNativeDraw withoutIndices(const GSNativeDraw &draw, uint32_t vertexCount, const uint16_t *indices)
+        {
+            const size_t stride = draw.vertexStride;
+            m_plainStrip.resize(draw.drawCount * stride);
+            for (uint32_t i = 0; i < draw.drawCount; ++i)
+                if (indices[i] < vertexCount)
+                    std::memcpy(m_plainStrip.data() + i * stride, static_cast<const uint8_t *>(draw.vertices) + indices[i] * stride, stride);
+            GSNativeDraw plain = draw;
+            plain.vertices = m_plainStrip.data();
+            plain.vertexCount = draw.drawCount;
+            plain.worldResidency = 0;
+            return plain;
+        }
+        std::vector<uint8_t> m_plainStrip;
+
         bool SubmitNative(const GSDrawState &state, const GSNativeDraw &draw) override
         {
             if (!AcceptsNative(draw)) // (the only refusal: the GS stage relies on it)
                 return false;
+            uint32_t vertexCount = draw.vertexCount;
+            const uint16_t *indices = nullptr; // [sa] kGsIndexedStrip
+            if (draw.transient && draw.worldResidency == kGsIndexedStrip)
+            {
+                vertexCount -= gsIndexRows(draw.drawCount, draw.vertexStride);
+                indices = reinterpret_cast<const uint16_t *>(static_cast<const uint8_t *>(draw.vertices) + size_t(vertexCount) * draw.vertexStride);
+                if (pairsDraws())
+                    return SubmitNative(state, withoutIndices(draw, vertexCount, indices));
+            }
             if (draw.rawWorld && draw.worldResidency)
             {
                 // [sa] SA_WORLD_MESH_HINT: the submitter owns the mesh. It is made (residency 1) or found (2) BEFORE anything that can
@@ -7958,7 +9433,7 @@ namespace
                     MeshCreate mc;
                     mc.key = draw.meshKey;
                     mc.stride = sizeof(WorldMeshVertex);
-                    mc.count = buildWorldMesh(static_cast<const int32_t *>(draw.vertices), draw.vertexCount, &mc.bytes) * 3u;
+                    mc.count = buildWorldMesh(static_cast<const int32_t *>(draw.vertices), draw.vertexCount, &mc.bytes, &mc.minAlpha) * 3u;
                     wf.cmds.push_back({CmdType::MeshCreate, static_cast<uint32_t>(wf.meshes.size())});
                     wf.meshes.push_back(std::move(mc));
                     m_meshLru[draw.meshKey] = m_frameIndex | kWorldMeshFlag;
@@ -7972,29 +9447,33 @@ namespace
                     ++m_worldMeshCount;
                 }
             }
-            GSPrimitiveBatch batch{};
-            batch.state = state;
             HwState s{};
-            if (!buildState(batch, s))
+            if (!buildState(state, s)) // [sa] the state itself, not a copy of it in a primitive batch
                 return true; // ZTST NEVER: nothing drawn
             s.mode = draw.kind == GSNativeDraw::VcsLit ? 4 : draw.rawWorld ? 5 : 3; // native strip kinds (pipeline / merge key only); 5 = [sa] world mesh (triangle list)
             if (s.zte && s.ztst != 1u && s.zbp != s.fbp)
-            {
-                DepthInfo &di = m_depthBufs[s.zbp];
-                di.zpsm = s.zpsm;
-                di.fbw = s.fbw;
-                di.height = std::max<uint32_t>(di.height, std::min<uint32_t>(s.scy1 + 1u, 1024u));
-            }
+                noteDepthBuffer(s);
             HwVertex extent{};
             extent.y = static_cast<float>(s.scy1); // the scissor bounds what the draw can touch
             noteTarget(s.fbp, s.fbw, s.fpsm, &extent, 1, s.scy1);
             Frame &f = *m_frame;
-            uint32_t transientOffset = 0;
+            uint32_t transientOffset = 0, firstIndex = 0;
+            bool solid = false; // [sa]
+            const bool onePass = draw.transient && noPixelFails(s, draw, vertexCount, solid);
+            if (draw.transient && joinStrip(f, state, draw, s, vertexCount, indices, onePass, solid))
+                return true;
             if (draw.transient)
             {
                 transientOffset = static_cast<uint32_t>(f.nativeBytes.size());
                 const auto *bytes = static_cast<const uint8_t *>(draw.vertices);
-                f.nativeBytes.insert(f.nativeBytes.end(), bytes, bytes + size_t(draw.vertexStride) * draw.vertexCount);
+                f.nativeBytes.insert(f.nativeBytes.end(), bytes, bytes + size_t(draw.vertexStride) * vertexCount);
+                if (indices)
+                {
+                    if (f.nativeIndices.size() & 1u) // Metal reads them from multiples of four bytes
+                        f.nativeIndices.push_back(0);
+                    firstIndex = static_cast<uint32_t>(f.nativeIndices.size());
+                    f.nativeIndices.insert(f.nativeIndices.end(), indices, indices + draw.drawCount);
+                }
             }
             uint64_t *lru = draw.transient ? nullptr : m_meshLru.find(draw.meshKey);
             if (!draw.transient && !lru && !draw.vertices) // [sa] a host model mesh the renderer no longer has: sent again next time
@@ -8017,7 +9496,7 @@ namespace
                 if (draw.rawWorld)
                 {
                     mc.stride = sizeof(WorldMeshVertex);
-                    mc.count = buildWorldMesh(static_cast<const int32_t *>(draw.vertices), draw.vertexCount, &mc.bytes) * 3u;
+                    mc.count = buildWorldMesh(static_cast<const int32_t *>(draw.vertices), draw.vertexCount, &mc.bytes, &mc.minAlpha) * 3u;
                 }
                 else
                 {
@@ -8025,6 +9504,8 @@ namespace
                     mc.count = draw.vertexCount;
                     const auto *bytes = static_cast<const uint8_t *>(draw.vertices);
                     mc.bytes.assign(bytes, bytes + size_t(draw.vertexStride) * draw.vertexCount);
+                    if (draw.kind == GSNativeDraw::VcsWorld && draw.vertexStride == 32u) // [sa] a mod's map object: its smallest vertex alpha
+                        mc.minAlpha = lowestVertexAlpha(bytes, draw.vertexCount, draw.vertexStride);
                 }
                 f.cmds.push_back({CmdType::MeshCreate, static_cast<uint32_t>(f.meshes.size())});
                 f.meshes.push_back(std::move(mc));
@@ -8043,7 +9524,7 @@ namespace
             {
                 *lru = m_frameIndex | (*lru & kWorldMeshFlag); // [sa] the submitter-owned flag stays
             }
-            NativeDrawCmd nd;
+            NativeDrawCmd &nd = f.nativeDraws.emplace_back(); // [sa] written in place (it is over 600 bytes)
             nd.s = s;
             nd.meshKey = draw.meshKey;
             nd.kind = draw.kind;
@@ -8051,6 +9532,11 @@ namespace
             nd.transient = draw.transient;
             nd.worldMesh = draw.rawWorld;
             nd.transientOffset = transientOffset;
+            nd.vertexCount = vertexCount;
+            nd.indexed = indices != nullptr;
+            nd.firstIndex = firstIndex;
+            nd.onePass = onePass;
+            nd.solid = solid;
             std::memcpy(nd.constants, draw.constants, sizeof(float) * draw.constantCount);
             const float zs = (s.zpsm == GS_PSM_Z32) ? (1.0f / 4294967296.0f)
                            : (s.zpsm == GS_PSM_Z16 || s.zpsm == GS_PSM_Z16S) ? (1.0f / 65536.0f)
@@ -8065,7 +9551,10 @@ namespace
                 // the Z format's maximum (the clip loops' near plane is w = 0.3, where Z = Zmax; vertices at 0.1 <= w < 0.3 had
                 // their depth clamped per vertex) keeps its exact clip-space z too
                 static const float zOver = sa_env::defaultOn("SA_NATIVE_WORLD_ZOVER") ? 1.0f : 0.0f;
-                nd.constants[127] = clipFix + clipFix * zOver;
+                // [sa] W0FIX: SA_NATIVE_W0FIX (default on, 0 = as before): a vertex with w = 0 keeps its side of the picture (the
+                // fraction is its flag: the two above are read as > 0.5 and > 1.5)
+                static const float w0Fix = sa_env::defaultOn("SA_NATIVE_W0FIX") ? 0.25f : 0.0f;
+                nd.constants[127] = clipFix + clipFix * zOver + clipFix * w0Fix;
             }
             nd.dwTag = g_dwFrameTag.load(std::memory_order_relaxed); // [gta-recomp][dwlag]
             {
@@ -8082,8 +9571,7 @@ namespace
                 }
                 ++run;
             }
-            f.cmds.push_back({CmdType::NativeDraw, static_cast<uint32_t>(f.nativeDraws.size())});
-            f.nativeDraws.push_back(nd);
+            f.cmds.push_back({CmdType::NativeDraw, static_cast<uint32_t>(f.nativeDraws.size() - 1u)});
             f.nativeVertices += draw.drawCount;
             f.had3d = true;
             ps2hle::g_gsVerticesRecorded += draw.drawCount;
@@ -8126,6 +9614,7 @@ namespace
                 tc.key = key;
                 tc.w = t.w;
                 tc.h = t.h;
+                tc.minAlpha = t.minAlpha;
                 if (!makeHostTextureEarly(tc, t.pixels)) // [sa] on the texture helpers (SA_HOST_TEX_EARLY=0: here and on the main thread)
                 {
                     tc.pixels = *t.pixels;
@@ -8135,18 +9624,8 @@ namespace
                 Frame &f = *m_frame;
                 f.cmds.push_back({CmdType::TexCreate, static_cast<uint32_t>(f.textures.size())});
                 f.textures.push_back(std::move(tc));
-                if (t.reloadable) // [sa] the pixels now live in the frame's copy, then on the GPU: the CPU copy is dropped (SA_HOST_TEX_DROP=0 keeps it)
-                {
-                    std::lock_guard<std::mutex> lock(g_hostTexMutex);
-                    auto it = g_hostTextures.find(key);
-                    if (it != g_hostTextures.end() && it->second.generation == t.generation && it->second.pixels)
-                    {
-                        g_hostDropped.fetch_add(1, std::memory_order_relaxed);
-                        g_hostDroppedBytes.fetch_add(it->second.pixels->size() * 4u, std::memory_order_relaxed);
-                        it->second.pixels.reset();
-                        it->second.mips.reset();
-                    }
-                }
+                if (t.reloadable) // [sa] the pixels now live in the frame's copy, then on the GPU (SA_HOST_TEX_DROP=0 keeps them)
+                    dropHostPixels(key, t.generation);
             }
             s.tme = 1;
             s.texKey = key;
@@ -8332,7 +9811,14 @@ namespace
                     return !(e && e[0] == '0');
                 }();
                 const float r = g_aspectWidening.load(std::memory_order_relaxed);
-                if (wide && r > 1.0001f)
+                const int fracPct = g_fracPct.load(std::memory_order_relaxed);
+                if (fracPct < 100 && m_scale == 1u) // [sa] below 1x: 75 % / 50 % of 640x448 (widened / tall like the integer scales)
+                {
+                    const double f = fracPct / 100.0, rw = wide && r > 1.0001f ? r : 1.0, rh = wide && r < 0.9999f && r > 0.0f ? 1.0 / r : 1.0;
+                    m_rhi->setFrameSize(std::min<uint32_t>(8192u, static_cast<uint32_t>(std::lround(640.0 * f * rw))),
+                                        std::min<uint32_t>(8192u, static_cast<uint32_t>(std::lround(448.0 * f * rh))));
+                }
+                else if (wide && r > 1.0001f)
                     m_rhi->setFrameSize(std::min<uint32_t>(8192u, static_cast<uint32_t>(std::lround(640.0 * m_scale * r))), 448u * m_scale);
                 else if (wide && r < 0.9999f && r > 0.0f) // [gta-recomp] Vert+: as many times taller as the view is
                     m_rhi->setFrameSize(640u * m_scale, std::min<uint32_t>(8192u, static_cast<uint32_t>(std::lround(448.0 * m_scale / r))));
@@ -8340,7 +9826,7 @@ namespace
                     m_rhi->setFrameSize(0u, 0u);
             }
             // [sa] frame interpolation: only where every frame is shown on its own (host pacing)
-            const bool interpOn = g_interp.load(std::memory_order_relaxed) && g_showEveryFrame.load(std::memory_order_relaxed);
+            const bool interpOn = gsHwFrameInterpolationActive();
             const int64_t callNs = steadyNs();
             if (m_lastCallNs && callNs - m_lastCallNs < 100000000ll)
                 m_hostPeriodNs = m_hostPeriodNs ? m_hostPeriodNs + (callNs - m_lastCallNs - m_hostPeriodNs) / 8 : callNs - m_lastCallNs;
@@ -8408,6 +9894,8 @@ namespace
                         std::fprintf(stderr, "[draw] --- frame (%zu draws, %zu native, 3d %d) ---\n", frame->draws.size(),
                                      frame->nativeDraws.size(), frame->had3d ? 1 : 0);
                     decideShape(*frame);
+                    if (FrameWatch::folder())
+                        m_frameWatch.record(*frame); // [sa] SA_FRAMEWATCH
                     { // [sa] SA_NATIVE_SIG=<file> (diagnostics): one line per native draw of each executed frame, to diff what a frame lacks
                         static FILE *sig = [] {
                             const char *e = std::getenv("SA_NATIVE_SIG");
@@ -8456,7 +9944,7 @@ namespace
                         if (last)
                         {
                             m_lastAlpha = ip.alpha;
-                            noteShown(ip.alpha);
+                            noteShown(shownTime(ip.alpha));
                             if (frame->startNs > 0)
                                 g_startToShowNs.store(callNs - frame->startNs, std::memory_order_relaxed);
                             if (m_interpActive)
@@ -8493,7 +9981,7 @@ namespace
                         m_rhi->execute(*frame, logThis, mv ? &mip : nullptr);
                         if (frame == frames.back())
                         {
-                            g_shownStampNs.store(frame->stampNs, std::memory_order_relaxed);
+                            noteShown(frame->stampNs ? frame->stampNs : frame->vblankStampNs);
                             if (frame->startNs > 0)
                                 g_startToShowNs.store(callNs - frame->startNs, std::memory_order_relaxed);
                         }
@@ -8520,10 +10008,14 @@ namespace
                     std::memcpy(m_lastShownRegs, l.privRegs, sizeof(m_lastShownRegs));
                 }
                 m_rhi->composeDisplay(*frames.back());
+                if (FrameWatch::folder())
+                    m_frameWatch.shown(m_rhi->device(), m_rhi->display());
                 g_shownInputNs.store(frames.back()->inputNs, std::memory_order_relaxed); // [gta-recomp] gsHwShownInputNs
                 if (!g_lastBatchBlank.load(std::memory_order_relaxed))
                     g_shownSerial.fetch_add(1, std::memory_order_relaxed); // [sa] gsHwShownSerial
                 noteDelayStages(frames.back()->inputNs, frames.back()->queuedNs, takenNs);
+                if (!g_lastBatchBlank.load(std::memory_order_relaxed))
+                    g_frameWaitedNs.store(takenNs - frames.back()->builtNs, std::memory_order_relaxed);
                 // [gta-recomp] the shape on screen is the displayed picture's own (shapeOf), not the newest frame's
                 {
                     const Frame &shown = *frames.back();
@@ -8633,7 +10125,7 @@ namespace
                         m_kindInfo = b;
                     }
                     m_lastAlpha = alpha;
-                    noteShown(alpha);
+                    noteShown(shownTime(alpha));
                     std::lock_guard<std::mutex> lock(g_interpStatsMutex);
                     ++g_interpStats.replays;
                     g_interpStats.alphaSum += alpha;
@@ -8657,10 +10149,122 @@ namespace
         }
 
     private:
-        // ---- recording helpers (game thread) -----------------------------------------------------------------
-        bool buildState(const GSPrimitiveBatch &batch, HwState &s)
+        // [sa] Smoke and fire near the camera: 30 to 60 layers over the whole picture, 5 times the pixels of everything else. Each sprite
+        // is cut to the part of its texture that changes a pixel (gs_fx_trim.h), then the runs that still cover the picture more than
+        // kHalfFrom times are marked for half size (beginHalfEffects). GS stage thread, at the end of a frame
+        // (the two passes and the copies cost about as much as ten pictures of sprites)
+        static constexpr float kHalfFrom = 12.0f;
+        void trimEffects(Frame &f)
         {
-            const GSDrawState &d = batch.state;
+            static const bool reg = [] {
+                ps2control::addCommand("gsfx", [](const std::string &args, ps2control::Reply reply) {
+                    char what[8] = {};
+                    int v = 0;
+                    if (std::sscanf(args.c_str(), "%7s %d", what, &v) == 2)
+                        (what[0] == 't' ? s_fxTrim : s_fxHalf).set(v);
+                    reply("ok gsfx trim " + std::to_string(s_fxTrim.mode()) + " half " + std::to_string(s_fxHalf.mode()) + " screens " +
+                          std::to_string(g_fxScreens.load()) + " at half " + std::to_string(g_fxHalfScreens.load()));
+                });
+                return true;
+            }();
+            (void)reg;
+            const bool trim = s_fxTrim.mode() != 0;
+            EffectRun run;
+            bool open = false;
+            float all = 0.0f, half = 0.0f;
+            const auto close = [&] {
+                if (open && run.screens >= kHalfFrom)
+                    f.effectRuns.push_back(run), half += run.screens;
+                open = false;
+            };
+            const size_t own = f.vertices.size();
+            for (uint32_t ci = 0; ci < f.cmds.size(); ++ci)
+            {
+                const Cmd &c = f.cmds[ci];
+                if (c.type == CmdType::TexCreate || c.type == CmdType::TexDelete || c.type == CmdType::MeshCreate || c.type == CmdType::MeshDelete)
+                    continue;
+                if (c.type != CmdType::Draw || !effectSprite(f.draws[c.index].s) || f.draws[c.index].s.mode != 0u)
+                {
+                    close();
+                    continue;
+                }
+                DrawCmd &d = f.draws[c.index];
+                if (d.count < 3u || d.count % 3u || size_t(d.first) + d.count > own)
+                {
+                    close();
+                    continue;
+                }
+                const auto it = trim ? m_fxShapes.find(d.s.texKey) : m_fxShapes.end();
+                const fxtrim::Shape *shape = it != m_fxShapes.end() && it->second.w == d.s.tw && it->second.h == d.s.th && d.s.wms <= 1u && d.s.wmt <= 1u
+                                                 ? &it->second
+                                                 : nullptr;
+                m_fxVertices.clear();
+                const fxtrim::Result r = fxtrim::trim(f.vertices.data() + d.first, d.count, d.s.tw, d.s.th, shape, d.s.bc == 2u, 640.0f, 448.0f, g_fxScale.load(std::memory_order_relaxed) * 0.5f,
+                                                      shape ? &m_fxVertices : nullptr);
+                if (shape)
+                {
+                    d.first = static_cast<uint32_t>(f.vertices.size());
+                    d.count = static_cast<uint32_t>(m_fxVertices.size());
+                    f.vertices.insert(f.vertices.end(), m_fxVertices.begin(), m_fxVertices.end());
+                }
+                const float screens = r.area / (640.0f * 448.0f);
+                all += screens;
+                // at half size only what is magnified (nothing is lost) and has no hard edge of an alpha test
+                if (r.largeArea < 0.9f * r.area || (d.s.ate && d.s.atst != 1u && d.s.afail != 1u))
+                {
+                    close();
+                    continue;
+                }
+                if (open && (f.draws[f.cmds[run.first].index].s.fbp != d.s.fbp || f.draws[f.cmds[run.first].index].s.zbp != d.s.zbp))
+                    close();
+                if (!open)
+                    run = {ci, ci, 0.0f}, open = true;
+                run.last = ci;
+                run.screens += screens;
+            }
+            close();
+            g_fxScreens.store(all, std::memory_order_relaxed);
+            g_fxHalfScreens.store(half, std::memory_order_relaxed);
+        }
+        std::vector<HwVertex> m_fxVertices; // trimEffects
+
+        // [sa] The ground grass takes two passes: the pixels that pass the alpha test (they write the depth), then the others. Its plants are half
+        // see-through at best, and most are too faint for any pixel to pass. The first pass gets only the triangles that can, both get only those
+        // inside the picture: the same pixels in the same order. (Cutting the empty edges off the plants as trimEffects does would save 6 percent
+        // more, but the new corners are rounded, and here and there a pixel changes sides.) GS stage thread, at the end of a frame
+        void trimGrass(Frame &f)
+        {
+            if (!s_grassPass.mode())
+                return;
+            for (DrawCmd &d : f.draws)
+            {
+                const size_t added = f.vertices.size();
+                if (!grassDraw(d.s, d.source) || d.count % 3u || size_t(d.first) + d.count > added)
+                    continue;
+                const auto it = m_grassAlpha.find(d.s.texKey);
+                const uint32_t most = it != m_grassAlpha.end() ? it->second : 255u; // the texture's largest alpha
+                const float x0 = d.s.scx0 - 2.0f, y0 = d.s.scy0 - 2.0f, x1 = d.s.scx1 + 3.0f, y1 = d.s.scy1 + 3.0f;
+                uint32_t kept = d.first;
+                for (uint32_t i = d.first; i < d.first + d.count; i += 3u)
+                {
+                    const HwVertex t[3] = {f.vertices[i], f.vertices[i + 1u], f.vertices[i + 2u]};
+                    if (std::max({t[0].x, t[1].x, t[2].x}) < x0 || std::min({t[0].x, t[1].x, t[2].x}) > x1 || std::max({t[0].y, t[1].y, t[2].y}) < y0 ||
+                        std::min({t[0].y, t[1].y, t[2].y}) > y1)
+                        continue;
+                    if (std::max({t[0].a, t[1].a, t[2].a}) * most >= d.s.aref * 128u)
+                        f.vertices.insert(f.vertices.end(), t, t + 3);
+                    std::copy(t, t + 3, f.vertices.begin() + kept);
+                    kept += 3u;
+                }
+                d.count = kept - d.first;
+                d.passFirst = static_cast<uint32_t>(added);
+                d.passCount = static_cast<uint32_t>(f.vertices.size() - added);
+            }
+        }
+
+        // ---- recording helpers (game thread) -----------------------------------------------------------------
+        bool buildState(const GSDrawState &d, HwState &s)
+        {
             const GSContext &c = d.context;
             s.fbp = c.frame.fbp;
             s.fbw = std::max<uint32_t>(1u, c.frame.fbw);
@@ -8752,8 +10356,11 @@ namespace
             m_texReplGen = gen;
             {
                 std::lock_guard<std::mutex> lock(g_texReplMutex);
+                if (m_replTable != g_texRepl)
+                    m_pickOf.clear(); // it points into the table
                 m_replTable = g_texRepl;
             }
+            m_pickOn = g_texPick.load();
             m_replOn = g_texReplOn.load() && m_replTable && !m_replTable->byUpload.empty();
             m_probeOn = g_texProbe.load();
             ++m_replVersion; // the bind memo's matches are made again
@@ -8768,6 +10375,14 @@ namespace
             const uint64_t key = full ? r.fullKey : r.fitKey;
             if (!key)
                 return;
+            static const bool fitLog = std::getenv("PS2X_HW_REPL_LOG") != nullptr; // [sa] HDSHARP: how many binds take the fitted (PS2-size) copy
+            if (fitLog)
+            {
+                static uint64_t n[2] = {};
+                if (++n[full ? 0 : 1] % 2000u == 0u || (!full && n[1] < 4u))
+                    std::fprintf(stderr, "[gs-hw] replacement binds: full size %llu, fitted to the original's size (region wrap) %llu\n",
+                                 (unsigned long long)n[0], (unsigned long long)n[1]);
+            }
             const uint64_t changes = g_hostTexChanges.load(std::memory_order_acquire);
             if (changes != m_replChangesSeen)
             {
@@ -8780,14 +10395,26 @@ namespace
             else
             {
                 HostTexture t;
+                bool onGpu = false;
                 {
                     std::lock_guard<std::mutex> lock(g_hostTexMutex);
                     const auto h = g_hostTextures.find(key);
-                    if (h != g_hostTextures.end() && h->second.pixels)
-                        t = h->second;
+                    if (h != g_hostTextures.end())
+                    {
+                        const auto have = m_hostTexHave.find(key);
+                        onGpu = have != m_hostTexHave.end() && have->second == h->second.generation;
+                        if (h->second.pixels)
+                            t = h->second;
+                        else if (!onGpu && !h->second.reloadAsked) // the GPU's copy is gone as well: asked for once more (gsHwHostTextureLost)
+                        {
+                            h->second.reloadAsked = true;
+                            m_replRequested.erase(r.id);
+                            g_hostReloadsAsked.fetch_add(1, std::memory_order_relaxed);
+                        }
+                    }
                 }
-                ready = t.pixels != nullptr;
-                if (ready)
+                ready = t.pixels || onGpu;
+                if (t.pixels)
                 {
                     uint64_t &have = m_hostTexHave[key];
                     if (have != t.generation)
@@ -8797,6 +10424,8 @@ namespace
                         tc.key = key;
                         tc.w = t.w;
                         tc.h = t.h;
+                        tc.minAlpha = t.minAlpha;
+                        m_texAlpha[key] = tc.minAlpha | (uint64_t(tc.w) << 8) | (uint64_t(tc.h) << 32); // noPixelFails
                         tc.pixels = *t.pixels;
                         if (t.mips)
                             tc.mips = *t.mips;
@@ -8806,8 +10435,10 @@ namespace
                         f.cmds.push_back({CmdType::TexCreate, static_cast<uint32_t>(f.textures.size())});
                         f.textures.push_back(std::move(tc));
                     }
+                    if (t.reloadable)
+                        dropHostPixels(key, t.generation);
                 }
-                else if (m_replRequested.insert(r.id).second)
+                else if (!ready && m_replRequested.insert(r.id).second)
                 {
                     if (GSHwTexReplaceRequestFn fn = g_texReplRequest.load())
                         fn(r.id);
@@ -8951,22 +10582,77 @@ namespace
                     m_texBlocksByLayout.clear();
                 m_scratchTexBlocks.clear();
                 rectBlocks(t.psm, t.tbp0, t.tbw, 0u, 0u, w, h, m_scratchTexBlocks, nullptr);
+                std::sort(m_scratchTexBlocks.begin(), m_scratchTexBlocks.end()); // [sa] (the walk below)
                 cached = m_texBlocksByLayout.emplace(layout, m_scratchTexBlocks).first;
             }
             const std::vector<uint16_t> &texBlocks = cached->second;
             if (texBlocks.empty())
                 return false;
+            size_t at = 0; // [sa] both in order: one walk instead of a search per block
             for (uint16_t b : texBlocks)
             {
-                const auto it = std::lower_bound(blocks.begin(), blocks.end(), b);
-                if (it == blocks.end() || *it != b || m_blockGen[b % kBlocks] != gens[size_t(it - blocks.begin())])
+                while (at < blocks.size() && blocks[at] < b)
+                    ++at;
+                if (at == blocks.size() || blocks[at] != b || m_blockGen[b % kBlocks] != gens[at])
                     return false;
             }
             return true;
         }
 
+        struct UploadInfo; // below, with the members
+        struct PickMemory;
+        // [sa] true when VRAM block `block` still holds what upload `u` wrote there
+        bool blockIntact(const UploadInfo &u, uint32_t block) const
+        {
+            if (u.blocks.empty()) // no block lists (blockContentKeys off): by its page
+            {
+                const uint32_t page = block / 32u;
+                return page >= u.first && page - u.first < u.gens.size() && m_pageGen[page] == u.gens[page - u.first];
+            }
+            for (size_t i = 0; i < u.blocks.size(); ++i)
+                if (u.blocks[i] == block)
+                    return m_blockGen[block % kBlocks] == u.blockGens[i];
+            return false;
+        }
+        // [sa] the loaded palette entries a texture reads, hashed. ClutHash covers the whole CLUT buffer: for a 4-bit texture that is
+        // mostly what other textures left there
+        uint64_t paletteHash(const GSTex0Reg &t, uint64_t clutHash) const
+        {
+            if (t.psm == GS_PSM_T8 || t.psm == GS_PSM_T8H)
+                return clutHash;
+            const bool wide = t.cpsm != GS_PSM_CT16 && t.cpsm != GS_PSM_CT16S; // 32-bit entries: the high halves 256 further
+            const uint32_t base = (uint32_t(t.csa) & (wide ? 0x0Fu : 0x1Fu)) * 16u;
+            const auto &e = m_cpu.ClutEntries();
+            uint64_t h = 0x7A11E77Eull ^ t.cpsm;
+            for (uint32_t half = 0; half < (wide ? 2u : 1u); ++half)
+            {
+                uint64_t v[4];
+                std::memcpy(v, e.data() + base + half * 256u, sizeof(v));
+                for (uint64_t x : v)
+                    h = mix64(h, x);
+            }
+            return h;
+        }
+        // [sa] counts for gsHwTexturePickTake, handed over once a frame (endFrame). Only a change to or from a picture that no palette
+        // upload matched counts as a flip: two disc textures may hold the same pixels and the same 16 colours and differ in what their
+        // palette's upload carries behind them (a 4-bit palette goes up as 96 bytes), each then has its own picture rightly
+        void notePick(uint64_t texture, PickMemory &m, const GSHwTexReplacement *shown, bool matched)
+        {
+            const uint64_t key = shown ? shown->fullKey : 0u;
+            ++m_pickStats.lookups;
+            uint32_t &flips = m_pickFlips[texture];
+            if (m.drawn && m.lastKey != key && !(matched && m.lastMatched))
+            {
+                ++m_pickStats.flips;
+                ++flips;
+            }
+            m.drawn = true;
+            m.lastKey = key;
+            m.lastMatched = matched;
+        }
+
         // [sa] the replacement of a texture keyed by its upload's content (m_uncachedRepl), and the probe's record of it
-        void findReplacement(const GSTex0Reg &t, bool paletted, uint64_t contentHash)
+        void findReplacement(const GSTex0Reg &t, bool paletted, uint64_t contentHash, uint64_t clutHash)
         {
             if (m_probeOn)
             {
@@ -8981,7 +10667,53 @@ namespace
                 return;
             const std::vector<GSHwTexReplacement> &v = it->second;
             const GSHwTexReplacement *pick = nullptr;
-            if (v.size() > 1u) // the same index data with other palettes: the CLUT's upload tells them apart
+            if (v.size() > 1u && paletted && m_pickOn)
+            {
+                // the same index data with other palettes: the upload that wrote the palette tells them apart - the last one at the
+                // palette's address only while its block is still as it wrote it (SA's texture cache reuses the place at once: a
+                // record of another texture matched nothing, and the first entry was drawn for some frames), else the palette sent
+                // to another position of the texture's own base (SA's T8)
+                uint64_t clut = 0;
+                if (const UploadInfo *cu = m_uploadAt.find(t.cbp); cu && cu->x == 0u && cu->y == 0u && blockIntact(*cu, t.cbp))
+                    clut = cu->hash;
+                else if (const UploadInfo *tu = m_uploadAt.find(t.tbp0); tu && (tu->x | tu->y) && tu->w * tu->h <= 256u)
+                    clut = tu->hash;
+                if (clut)
+                    for (const GSHwTexReplacement &r : v)
+                        if (r.clutHash == clut)
+                        {
+                            pick = &r;
+                            break;
+                        }
+                // no match: what this texture (index data and loaded palette) matched before; never seen: the disc's own picture
+                const uint64_t texture = mix64(contentHash, paletteHash(t, clutHash));
+                if (m_pickOf.size() > 65536u)
+                    m_pickOf.clear();
+                PickMemory &m = m_pickOf[texture];
+                const bool matched = pick != nullptr;
+                if (pick)
+                    m.pick = pick;
+                else if (m.pick)
+                {
+                    pick = m.pick;
+                    ++m_pickStats.remembered;
+                }
+                else
+                {
+                    ++m_pickStats.unmatched;
+                    for (const GSHwTexReplacement &r : v)
+                        if (!r.clutHash) // an entry for any palette
+                        {
+                            pick = &r;
+                            break;
+                        }
+                }
+                m_uncachedRepl = pick && pick->fullKey ? pick : nullptr;
+                notePick(texture, m, m_uncachedRepl, matched);
+                return;
+            }
+            bool matchedOld = false;
+            if (v.size() > 1u) // SA_TEXMOD_PICK=0, or no palette
             {
                 uint64_t clut = 0;
                 if (paletted)
@@ -8997,6 +10729,9 @@ namespace
                         pick = &r;
                         break;
                     }
+                matchedOld = pick != nullptr;
+                if (!pick && paletted)
+                    ++m_pickStats.unmatched;
                 if (!pick)
                     for (const GSHwTexReplacement &r : v)
                         if (!r.clutHash)
@@ -9008,6 +10743,11 @@ namespace
             m_uncachedRepl = pick ? pick : &v.front();
             if (!m_uncachedRepl->fullKey) // [sa] an entry without keys: a disc texture of the same index data that keeps its own look
                 m_uncachedRepl = nullptr;
+            if (v.size() > 1u && paletted)
+            {
+                const uint64_t texture = mix64(contentHash, paletteHash(t, clutHash));
+                notePick(texture, m_pickOf[texture], m_uncachedRepl, matchedOld);
+            }
         }
 
         bool bindTextureUncached(const GSDrawState &d, HwState &s)
@@ -9139,7 +10879,7 @@ namespace
             s.texKey = key;
             m_uncachedKeyed = contentHash != 0; // [sa]
             if (contentHash && (m_replOn || m_probeOn)) // [sa] gsHwSetTextureReplacements
-                findReplacement(t, paletted, contentHash);
+                findReplacement(t, paletted, contentHash, clutHash);
             else if (m_probeOn) // [sa] a texture no replacement can match (not made from one intact upload)
             {
                 std::lock_guard<std::mutex> lock(g_texReplMutex);
@@ -9149,11 +10889,10 @@ namespace
             if (raster) // [gta-recomp] step 3d: the texture by the raster it came from
                 g_rasterTextures[raster] = key;
             ++m_bindLookups;
-            auto it = m_texLru.find(key);
-            if (it != m_texLru.end())
+            if (uint64_t *const used = m_texLru.find(key))
             {
                 ++m_bindLookupHits;
-                it->second = m_frameIndex;
+                *used = m_frameIndex;
                 return true;
             }
             ++(raster ? m_texNamed : m_texUnnamed);
@@ -9198,6 +10937,17 @@ namespace
             // GPU queue (PS2X_HW_CPU_MIPS=0: a render-target texture and GenerateMips each, as before)
             const bool mipChain = m_anisotropy > 1u && cpuMipsOn() && tc.w <= 4096u && tc.h <= 4096u &&
                                   tc.pixels.size() == size_t(tc.w) * tc.h;
+            tc.minAlpha = lowestAlpha(tc.pixels);
+            if (tc.w && tc.h && tc.w <= fxtrim::kMaxSize && tc.h <= fxtrim::kMaxSize && tc.pixels.size() == size_t(tc.w) * tc.h && effectSprite(s))
+                m_fxShapes[key] = fxtrim::shapeOf(tc.pixels.data(), tc.w, tc.h); // [sa] trimEffects
+            if (grassDraw(s, gsCurrentDrawSource())) // [sa] trimGrass
+            {
+                uint32_t most = 0;
+                for (uint32_t t : tc.pixels)
+                    most = std::max(most, t >> 24);
+                m_grassAlpha[key] = static_cast<uint8_t>(most);
+            }
+            m_texAlpha[key] = tc.minAlpha | (uint64_t(tc.w) << 8) | (uint64_t(tc.h) << 32); // [sa] textureAlpha
             if (!makeTextureEarly(tc, mipChain) && mipChain)
                 buildMipChain(tc.pixels, tc.w, tc.h, tc.mips);
             ps2perf::add(ps2perf::Counter::TexDecodeUs, static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
@@ -9337,7 +11087,7 @@ namespace
         void evictTextures()
         {
             ++m_texEvictions;
-            std::vector<std::pair<uint64_t, uint64_t>> byAge(m_texLru.begin(), m_texLru.end());
+            std::vector<std::pair<uint64_t, uint64_t>> byAge = m_texLru.entries();
             std::sort(byAge.begin(), byAge.end(), [](auto &a, auto &b) { return a.second < b.second; });
             Frame &f = *m_frame;
             // [sa] SA_TEX_CAP_MB: past the byte cap the oldest go until the total is back under 3/4 of it (always at least the oldest quarter)
@@ -9353,6 +11103,9 @@ namespace
                 ++m_texEvictedTotal;
                 ++m_texStateVersion;
                 m_texLru.erase(byAge[i].first);
+                m_texAlpha.erase(byAge[i].first);
+                m_fxShapes.erase(byAge[i].first);
+                m_grassAlpha.erase(byAge[i].first); // [sa]
                 if (const auto bo = m_texBytesOf.find(byAge[i].first); bo != m_texBytesOf.end())
                 {
                     m_texBytesTotal -= bo->second;
@@ -9880,12 +11633,11 @@ namespace
             return on;
         }
         uint64_t m_skippedUploads = 0;
-        std::unordered_map<uint64_t, uint64_t> m_texLru;  // key -> last frame used
         // [gta-recomp] native draws' meshes: key -> last frame used ([lcs] FlatMap64; PS2X_HW_FLAT_MAPS=0: unordered_map)
         struct MeshLru
         {
             const bool flat = flatMapsEnabled();
-            FlatMap64 fm;
+            ps2x::gs::FlatMap64 fm;
             std::unordered_map<uint64_t, uint64_t> node;
             uint64_t *find(uint64_t key)
             {
@@ -9897,6 +11649,7 @@ namespace
             uint64_t &operator[](uint64_t key) { return flat ? fm[key] : node[key]; }
             void erase(uint64_t key) { flat ? fm.erase(key) : static_cast<void>(node.erase(key)); }
             size_t size() const { return flat ? fm.size() : node.size(); }
+            void clear() { flat ? fm.clear() : node.clear(); }
             std::vector<std::pair<uint64_t, uint64_t>> entries() const
             {
                 std::vector<std::pair<uint64_t, uint64_t>> out;
@@ -9909,6 +11662,10 @@ namespace
             }
         };
         MeshLru m_meshLru;
+        MeshLru m_texLru;   // key -> last frame used
+        std::unordered_map<uint64_t, fxtrim::Shape> m_fxShapes; // [sa] trimEffects, by texture key
+        std::unordered_map<uint64_t, uint8_t> m_grassAlpha; // [sa] trimGrass: a grass texture's largest alpha
+        MeshLru m_texAlpha; // [sa] a decoded texture's smallest alpha | width << 8 | height << 32
         static constexpr uint64_t kWorldMeshFlag = 1ull << 63; // [sa] m_meshLru value: the submitter owns this world mesh (SA_WORLD_MESH_HINT)
         size_t m_worldMeshCount = 0;                           // [sa] meshes in m_meshLru with that flag
         std::unordered_map<uint32_t, RtInfo> m_rts;       // fbp -> extent (game thread's view)
@@ -9928,6 +11685,17 @@ namespace
         std::shared_ptr<const GSHwTexReplaceTable> m_replTable;
         uint64_t m_texReplGen = 0, m_replVersion = 0, m_replChangesSeen = ~0ull;
         bool m_replOn = false, m_probeOn = false;
+        // [sa] findReplacement, per texture (index data + loaded palette)
+        struct PickMemory
+        {
+            const GSHwTexReplacement *pick = nullptr; // the last entry its palette's upload matched (points into m_replTable)
+            uint64_t lastKey = 0;                     // what was drawn last (0: the disc's picture), for the flip count
+            bool drawn = false, lastMatched = false;
+        };
+        std::unordered_map<uint64_t, PickMemory> m_pickOf;
+        bool m_pickOn = true; // gsHwSetTexturePick
+        GSHwTexPickStats m_pickStats;
+        std::unordered_map<uint64_t, uint32_t> m_pickFlips;
         const GSHwTexReplacement *m_bindRepl = nullptr, *m_bindOutRepl = nullptr, *m_uncachedRepl = nullptr;
         bool m_bindKeyed = false, m_bindOutKeyed = false, m_uncachedKeyed = false;
         uint64_t m_probeBinds[2] = {0, 0}; // content-keyed, other (flushed at endFrame)
@@ -9951,7 +11719,7 @@ namespace
         uint64_t m_texEvictedTotal = 0;
         uint64_t m_texEvictions = 0; // [gta-recomp] evictTextures ran: bindTexture's memo
         uint64_t m_bindMemoHits = 0;
-        std::deque<PendingUpload> m_pendingUploads;       // [gta-recomp] lazy uploads, in submission order
+        ps2x::gs::StableQueue<PendingUpload> m_pendingUploads;       // [gta-recomp] lazy uploads, in submission order
         uint64_t m_pendingFrontId = 0;                    // id of m_pendingUploads.front()
         std::vector<uint16_t> m_blockPending = std::vector<uint16_t>(kBlocks, 0u); // queued uploads touching each block
         std::vector<std::vector<uint64_t>> m_blockWriters = std::vector<std::vector<uint64_t>>(kBlocks); // their ids
@@ -9966,12 +11734,14 @@ namespace
         std::vector<uint8_t> m_scratchTake;
         size_t m_pendingBytes = 0;
         uint64_t m_lazyDeferred = 0, m_lazyWritten = 0, m_lazyDropped = 0;
+        uint64_t m_clutMiss[4]{}, m_clutInside = 0; // [sa] loadClutFromQueuedUpload: why not (no one writer queued, format, place, size); clutInsideUpload
         uint64_t m_clutFromUpload = 0, m_clutVerifySame = 0, m_clutVerifyDiffer = 0; // [gta-recomp] loadClutFromQueuedUpload
         uint64_t m_decodeFromUpload = 0, m_decodeVerifySame = 0, m_decodeVerifyDiffer = 0; // [gta-recomp] decodeFromQueuedUpload
         uint64_t m_decodeCrossFormat = 0, m_decodeFromVram = 0, m_decodeFast = 0;
         std::vector<int32_t> m_scratchPixelAt; // decodeFromQueuedUpload: upload pixel index by VRAM address
         uint64_t m_lazyWhy[4]{}; // what forced queued uploads out: clut load, texture decode, direct upload, other
         std::unordered_map<uint32_t, DepthInfo> m_depthBufs; // zbp -> format / width
+        std::vector<uint32_t> m_sceneFbps; // [sa] fillsDepth: the targets depth-tested draws write their colours to
 
         std::mutex m_queueMutex;
         std::condition_variable m_queueCv;
@@ -10001,6 +11771,7 @@ namespace
         bool m_mvCut = true, m_mvHaveCam = false; // [sa] motion vectors: the last prepareInterp's cut / camera motion (motionInterp)
         float m_mvCamInv[16] = {};
         float m_lastAlpha = 1.0f;
+        FrameWatch m_frameWatch; // [sa] SA_FRAMEWATCH
         int64_t m_prevStampNs = 0, m_curStampNs = 0, m_arrivalNs = 0, m_interpD = 0;
         int64_t m_lastCallNs = 0, m_hostPeriodNs = 0;
 
@@ -10326,12 +12097,20 @@ namespace
             const double a = double(nowNs - m_arrivalNs + m_hostPeriodNs) / double(m_interpD);
             return static_cast<float>(std::clamp(a, 0.0, 1.0));
         }
-        void noteShown(float alpha)
+        int64_t shownTime(float alpha) const
         {
-            const int64_t shown = (m_interpActive && m_prevStampNs > 0 && m_curStampNs > 0 && alpha < 1.0f)
-                                      ? m_prevStampNs + static_cast<int64_t>(double(m_curStampNs - m_prevStampNs) * alpha)
-                                      : m_curStampNs;
-            g_shownStampNs.store(shown, std::memory_order_relaxed);
+            return m_interpActive && m_prevStampNs > 0 && m_curStampNs > 0 && alpha < 1.0f
+                       ? m_prevStampNs + static_cast<int64_t>(double(m_curStampNs - m_prevStampNs) * alpha)
+                       : m_curStampNs;
+        }
+        // No time of its own: a VBlank ended the frame because the game took more than 100 ms for it (presentGpuVBlank). No flip came, so the
+        // buffer on show is still the one before, as it was drawn last: its time stays.
+        void noteShown(int64_t stampNs)
+        {
+            if (stampNs > 0)
+                g_shownStampNs.store(stampNs, std::memory_order_relaxed);
+            std::lock_guard<std::mutex> lock(m_infoMutex);
+            m_stampInfo = stampNs > 0 ? " time=own" : " time=kept";
         }
         void releaseHeld()
         {
@@ -10424,10 +12203,11 @@ namespace
         std::string lastFrameInfo() const override
         {
             std::lock_guard<std::mutex> lock(m_infoMutex);
-            return m_lastInfo + m_kindInfo;
+            return m_lastInfo + m_kindInfo + m_stampInfo;
         }
         mutable std::mutex m_infoMutex; // [gta-recomp] lastFrameInfo
         std::string m_lastInfo;
+        std::string m_stampInfo; // [sa] noteShown: the picture's game time is its own, or the one before's
         std::string m_kindInfo; // [sa] what this host frame showed: a new game frame, a replay of the held one, or nothing new
     };
 }
@@ -10452,4 +12232,21 @@ void gsHwUploadHashes(const uint8_t *data, uint32_t size, uint64_t &plain, uint6
 {
     plain = HwBackend::hashBytes(data, size);
     interned = ps2chain::chainImageHashOf(data, size);
+}
+
+// [sa] render/gs_hud_second.h: the main thread's half (the executor is known from here on)
+namespace gs_hud_second
+{
+    bool available() { return RhiExecutor::hudSecondExecutor() && RhiExecutor::hudSecondExecutor()->hudSecondVertices() != 0u; }
+    uint32_t drawn() { return RhiExecutor::hudSecondExecutor() ? RhiExecutor::hudSecondExecutor()->hudSecondVertices() : 0u; }
+    bool draw(rhi::Texture &target, const Place (&places)[kParts])
+    {
+        return RhiExecutor::hudSecondExecutor() && RhiExecutor::hudSecondExecutor()->drawHudSecond(target, places);
+    }
+}
+
+void gsHwFewFrames(bool few) // [sa]
+{
+    RhiExecutor::s_fewFrames = few;
+    RhiExecutor::chooseOnePass();
 }

@@ -18,10 +18,13 @@
 //    CDraw's FOV (0x664B80) is put back right after; the LOD distances (70 / FOV) do not change.
 // At 4:3 nothing changes (the menu's Widescreen still gives its anamorphic 16:9 view, as on the PS2).
 // SA_HORPLUS=0 / `horplus 0`: the game's view as before (stretched).
+// The CameraSize and CalculateDerivedValues hooks are shared with Bully: src/core/rw/widescreen (Width::Display, the addresses
+// handed in below). CalculateAspectRatio, the switch and the `horplus` command are San Andreas' own and stay here.
 #include "game/sa_display.h"
 #include "game/sa_addr.h" // [sa] game addresses (cleanup F1: the named constants of this file)
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
+#include "core/rw/widescreen.h" // [sa] the CameraSize / planes hooks, shared with Bully
 #include "render/presenter.h"
 #include "runtime/ps2_control.h"
 #include "ps2_runtime.h"
@@ -33,6 +36,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <string>
 
 namespace gtasa::display
@@ -43,10 +47,9 @@ namespace gtasa::display
         using namespace ::gtasa::addr::worldrender::display;
         using ::gtasa::addr::kDrawAspect; // CDraw's aspect ($gp + 0xFC)
 
-        PS2Runtime::RecompiledFunction g_origAspect = nullptr, g_origSize = nullptr, g_origDerived = nullptr;
+        PS2Runtime::RecompiledFunction g_origAspect = nullptr;
         std::atomic<bool> g_on{true};
-        std::atomic<float> g_sx{1.0f}, g_sy{1.0f}; // the scale the last CameraSize got
-        std::atomic<uint32_t> g_sizeCalls{0}, g_menuWide{0}, g_derivedCalls{0};
+        std::atomic<uint32_t> g_menuWide{0};
 
         float rdf(const uint8_t *rdram, uint32_t a)
         {
@@ -78,45 +81,6 @@ namespace gtasa::display
                 g_menuWide.fetch_add(1, std::memory_order_relaxed);
             }
         }
-
-        PS2_GUEST_CC void cameraSize(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
-        {
-            const uint32_t ra = GPR_U32(ctx, 31);
-            if (std::find(std::begin(kRaFrameStart), std::end(kRaFrameStart), ra) != std::end(kRaFrameStart))
-            {
-                const float w = widening();
-                const float sx = std::max(w, 1.0f), sy = std::min(w, 1.0f);
-                if (w != 1.0f && ctx->f[12] > 0.0f && ctx->f[13] > 0.0f)
-                {
-                    ctx->f[12] *= sx;
-                    ctx->f[13] *= w;
-                    g_sizeCalls.fetch_add(1, std::memory_order_relaxed);
-                }
-                g_sx.store(w != 1.0f ? sx : 1.0f, std::memory_order_relaxed);
-                g_sy.store(w != 1.0f ? sy : 1.0f, std::memory_order_relaxed);
-            }
-            g_origSize(rdram, ctx, runtime);
-        }
-
-        PS2_GUEST_CC void derivedValues(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
-        {
-            const float w = widening();
-            const float fov = rdf(rdram, kDrawFov), k = rdf(rdram, kDegToRad);
-            if (w == 1.0f || !(fov > 1.0f && fov < 170.0f) || !(k > 0.0f && k < 1.0f))
-                return g_origDerived(rdram, ctx, runtime);
-            const float m = std::max(w, 1.0f / w);
-            const float wide = 2.0f * std::atan(std::tan(fov * k * 0.5f) * m) / k;
-            wrf(rdram, kDrawFov, std::min(wide, 170.0f)); // degrees, as CDraw keeps it
-            g_origDerived(rdram, ctx, runtime);
-            wrf(rdram, kDrawFov, fov);
-            g_derivedCalls.fetch_add(1, std::memory_order_relaxed);
-        }
-    }
-
-    void viewScale(float &sx, float &sy)
-    {
-        sx = g_sx.load(std::memory_order_relaxed);
-        sy = g_sy.load(std::memory_order_relaxed);
     }
 
     void install(PS2Runtime &runtime)
@@ -124,23 +88,36 @@ namespace gtasa::display
         if (sa_env::off("SA_HORPLUS"))
             g_on = false;
         g_origAspect = runtime.lookupFunction(kFnCalcAspect);
-        g_origSize = runtime.lookupFunction(kFnCameraSize);
-        g_origDerived = runtime.lookupFunction(kFnDerived);
-        const bool ok = g_origAspect && g_origSize && g_origDerived;
+        core::rw::widescreen::Game view;
+        view.cameraSize = kFnCameraSize;
+        view.cameraSizeOriginal = runtime.lookupFunction(kFnCameraSize);
+        view.frameCalls = kRaFrameStart; // the four start-of-frame calls
+        view.frameCallCount = std::size(kRaFrameStart);
+        view.width = core::rw::widescreen::Width::Display; // the game asks for 4:3 (CalculateAspectRatio below): Hor+ / Vert+
+        view.planes = kFnDerived; // every call
+        view.planesOriginal = runtime.lookupFunction(kFnDerived);
+        view.fov = kDrawFov;
+        view.degToRad = kDegToRad;
+        view.fovAbove = 170.0f;
+        view.fovMost = 170.0f;
+        view.widening = &widening;
+        const bool ok = g_origAspect && view.cameraSizeOriginal && view.planesOriginal;
         if (ok)
         {
             runtime.replaceFunction(kFnCalcAspect, &calcAspect);
-            runtime.replaceFunction(kFnCameraSize, &cameraSize);
-            runtime.replaceFunction(kFnDerived, &derivedValues);
+            core::rw::widescreen::install(runtime, view);
         }
         std::fprintf(stderr, "[display] 3D view follows the display aspect (Hor+ / Vert+): %s\n",
                      ok ? (g_on ? "on" : "off (SA_HORPLUS=0)") : "not hooked");
         ps2control::addCommand("horplus", [](const std::string &args, ps2control::Reply reply) {
             if (!args.empty() && (args[0] == '0' || args[0] == '1'))
                 g_on = args[0] == '1';
+            float sx = 1.0f, sy = 1.0f;
+            core::rw::widescreen::viewScale(sx, sy);
+            const core::rw::widescreen::Counts n = core::rw::widescreen::counts();
             char t[192];
             std::snprintf(t, sizeof(t), "ok horplus=%d widening=%.3f sx=%.3f sy=%.3f size_calls=%u menu16x9=%u derived=%u", g_on ? 1 : 0,
-                          widening(), g_sx.load(), g_sy.load(), g_sizeCalls.load(), g_menuWide.load(), g_derivedCalls.load());
+                          widening(), sx, sy, n.sizeCalls, g_menuWide.load(), n.planeCalls);
             reply(t);
         });
     }

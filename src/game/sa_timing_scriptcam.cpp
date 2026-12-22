@@ -1,7 +1,7 @@
 // [sa] SCRIPTCAM60: the script camera's timed moves on a long-running game clock (SLUS_209.46 v1.03; $gp = 0x66B0F0).
 //
-// The script's camera moves (0936 vector move of the position, 0920 vector track of the point looked at, the FOV lerp and
-// one more timed lerp) keep their start and end as FLOATS of CTimer::m_snTimeInMilliseconds (TheCamera +0xCC8 / +0xCCC,
+// The script's camera moves (0936 vector move of the position, 0920 vector track of the point looked at, the camera shake
+// and the FOV lerp) keep their start and end as FLOATS of CTimer::m_snTimeInMilliseconds (TheCamera +0xCC8 / +0xCCC,
 // +0xC68 / +0xC6C, +0xCA0 / +0xCA4, +0xCB0 / +0xCB4), and every frame CCamera::Process (through 0x227560) runs
 //     if (float(now) <= end) apply((float(now) - start) / (end - start));
 // (0x226C30, 0x226BA0, 0x226CC0, 0x226D40). The game clock is saved with the game, so it keeps growing over the hours a

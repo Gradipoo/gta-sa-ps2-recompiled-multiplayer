@@ -1,35 +1,54 @@
 // [sa] CLEO scripts: see sa_cleo.h and docs/CLEO.md. Addresses: SLUS_209.46 v1.03 (script engine layout checked in the ELF).
+#include "ps2_runtime.h" // [sa] first: windows.h (core/mods/mod_external.h) defines EXCEPTION_BREAKPOINT, which breaks ps2_runtime.h when it comes later
 #include "game/sa_wideids.h" // [sa] wide ids: the model-info table's address
 #include "game/sa_guest.h" // guest RAM view (inRam / rd32 / load / store)
+#include "core/mods/mod_install.h" // scriptsRevoked
 #include "util/str.h" // sa_util string helpers (trimChars, splitVerb)
 #include "util/strfmt.h" // sa_str::fmt
 #include "game/sa_addr.h" // game addresses (SLUS_209.46)
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
+#include <algorithm>
+#include <vector>
 #include "game/sa_cleo.h"
+#include "game/sa_achievements.h" // [sa] a running CLEO script locks the achievements session
 #include "game/sa_diag.h" // [sa] plugin health (docs/REPORTING.md)
 
 #include "game/sa_cleo_arity.h"
 #include "game/sa_cleo_audio.h"
+#include "game/sa_cleo_scm_core.h" // [sa] CLEO commands of a replacement main.scm (sa_cleo_scm.inc)
+#include "game/sa_cleo_holds.h"   // [sa] menus / locked controls a stopped script leaves (SA_CLEO_UNDO_HOLDS)
 #include "game/sa_cleo_memshim.h" // [sa] PC-memory compatibility (SA_CLEO_MEMSHIM)
+#include "game/sa_cleo_plus.h"    // [sa] CLEO+ / plug-in commands
+#include "game/sa_cleo_urbanize.h" // [sa] the stand-in for the plug-in of the mod "Urbanize"
 
+#include "game/sa_controls.h" // padUsedLast
+#include "core/guest/hook.h" // core::hook::replace
+#include "game/sa_mapmenu.h" // waypoint (0AB6)
 #include "game/sa_modmgr.h"
 #include "game/sa_modplaces.h"
 #include "game/sa_mods.h"
 #include "game/sa_modscript.h" // once, keysForGame (shared with the other script host)
 #include "game/sa_modkeys.h" // [sa] the Mod keys page: keys scripts test at run time
-#include "game/sa_vk.h"
+#include "game/sa_modkeymap.h" // [sa] the player's changes to a mod's keys (answered here)
+#include "core/input/vk.h"
 #include "game/sa_script.h" // liveHandle
 #include "game/sa_textmod.h"
 #include "game/sa_trainer.h"
 #include "platform/platform.h"
+#include "ps2_runtime.h"
+#include "ps2_runtime_macros.h"
 #include "runtime/ps2_control.h"
 #include "runtime/ps2_disc_image.h" // [sa] ps2_disc::image(): what the game's CD file open finds (SA_CLEO_TXD_CHECK)
 #include "runtime/ps2_memory.h" // PS2_RAM_SIZE
+#include "ui/text_form.h" // [sa] the host's text form (main.scm text entry on a pad or touch screen)
+#include "util/u8path.h" // u8 / pathOf: a path as UTF-8 text and back
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <exception>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -65,6 +84,7 @@ namespace gtasa::cleo
         const Op kOps[] = {
 #define CLEO_OP(id, name, sig, cls) {id, name, sig, cls},
 #include "game/sa_cleo_opcodes.inc"
+#include "game/sa_cleo_plus_opcodes.inc" // [sa] CLEO+ / plug-in commands (sa_cleo_plus.cpp)
 #undef CLEO_OP
         };
         const Op *findOp(uint16_t id)
@@ -89,7 +109,7 @@ namespace gtasa::cleo
         bool g_cmdsReady = false;
         std::deque<std::string> g_derivedNames;
         std::unordered_map<uint16_t, Op> g_derived;
-        // the derived entry of a command (nullptr: none, or `special` set: its handler reads the operands itself)
+        // the derived entry of a command (nullptr: none, or `special` set: its handler moves the instruction pointer itself)
         const Op *derivedOp(uint16_t id, bool &special)
         {
             special = false;
@@ -121,12 +141,12 @@ namespace gtasa::cleo
                 return "reads or writes PC game memory (addresses of the PC executable do not exist here)";
             case 0x0AA2: case 0x0AA3: case 0x0AA4: case 0x0AA5: case 0x0AA6: case 0x0AA7: case 0x0AA8:
                 return "calls native PC code";
-            case 0x004F: case 0x00D7: case 0x0417: case 0x00D8:
+            case 0x004F: case 0x00D7: case 0x0417: case 0x00D8: case 0x0913:
                 return "starts game threads / missions";
             case 0x0459:
                 return "terminates game threads";
-            case 0x0871: case 0x0872:
-                return "switch tables are not supported";
+            case 0x0180:
+                return "moves the game's own mission flag";
             default:
                 return "not supported";
             }
@@ -135,6 +155,7 @@ namespace gtasa::cleo
         // ---- guest addresses ----
         constexpr uint32_t kRamSize = PS2_RAM_SIZE; // [sa] the guest RAM size of this build (32 or 64 MB)
         constexpr uint32_t kGlobalLimit = 0x10000u;    // bytes of globals a script may address (the main.scm block is 43768 here)
+        constexpr uint32_t kScmGlobalLimit = 0x20000u; // [sa] a replacement main.scm has its own block (sa_cleo_scm.inc)
         constexpr uint32_t kModelInfoPtrs = ::gtasa::wideids::kModelInfoPtrs, kModelCount = ::gtasa::wideids::kModelSlots;
         // CRunningScript (sizeof 0xE0)
         constexpr uint32_t kSize = 0xE0, kOffName = 0x08, kOffBaseIp = 0x10, kOffIp = 0x14, kOffStack = 0x18, kOffSp = 0x38,
@@ -168,10 +189,8 @@ namespace gtasa::cleo
         // ---- settings ----
         int g_maxSteps = 4000;        // instructions per thread per frame (a loop without WAIT then yields: logged once)
         double g_frameBudgetMs = 4.0; // all CLEO threads together per frame
-        bool g_allowGlobals = false;  // SA_CLEO_GLOBALS=1: every mod may write the game's global variables
-        bool g_allowAny = false;      // SA_CLEO_ANY=1: game commands that are not in the table run unchecked (every mod)
-        bool g_allowMemory = false;   // SA_CLEO_MEMORY=1: WRITE_MEM_ADDR (0DD9) allowed for every mod
-        constexpr size_t kMaxFileBytes = 1u << 20, kMaxCallDepth = 32;
+        using plus::kMaxFileBytes;
+        constexpr size_t kMaxCallDepth = 32;
         // [sa] threads alive at once (ended ones do not count; SA_CLEO_MAX_THREADS). Scripts over the cap wait and start when
         // others end; scripts of mods without models / textures (CLEO packs) start before those bundled with model packs.
         size_t g_maxThreads = 64;
@@ -183,9 +202,19 @@ namespace gtasa::cleo
         // [sa] entities a script made are released (MARK_*_AS_NO_LONGER_NEEDED) when it ends, as a mission's cleanup does:
         // they stay in the world and the game removes them later like its own. SA_CLEO_RELEASE=0: kept for ever (old).
         bool g_releaseOnEnd = true;
+        // [sa] a menu, locked controls, a frozen player ... that a script holds (sa_cleo_holds.h) are given back when the script is
+        // stopped. SA_CLEO_UNDO_HOLDS=0: they stay (old).
+        bool g_undoHolds = true;
+        // [sa] IS_PC_VERSION (0485) is true for a PC script: PC compilers write it for a plain "true" (`while true`, `return_true`), and
+        // the console's own answer, false, sent such a script past its main loop into its subroutines (a menu open from the first
+        // second, "RETURN without GOSUB"). SA_CLEO_PC_VERSION=0: the console's answer (old).
+        bool g_pcVersion = true;
         // [sa] pad numbers other than 0 / 1 (CLEO for Android: pad 3) do not exist on the console game: the game would read
         // memory past its two pads. IS_BUTTON_PRESSED is false for them; other pad commands stop. SA_CLEO_PAD_CHECK=0: off.
         bool g_padCheck = true;
+        // [sa] GIVE_MELEE_ATTACK_TO_CHAR (07FE) with a fighting style outside 4-16 freezes the game (it loads an animation block
+        // from past its table: a PC script passes 0). The command is skipped. SA_CLEO_MELEE_CHECK=0: it runs as before.
+        bool g_meleeCheck = true;
         // [sa] CLEO for Android's "touch zone" pad (pad 3, buttons 1-9: the CALL PED scripts' "2+6") reads the digit keys 1-9 here;
         // SA_CLEO_PAD3_KEYS=0 leaves pad 3 false as before.
         bool g_pad3Keys = true;
@@ -212,6 +241,7 @@ namespace gtasa::cleo
             {
             case 0x0A8C: case 0x0A8D: case 0x0A96: case 0x0A97: case 0x0A98: case 0x0AEA: case 0x0AEB: case 0x0AEC:
             case 0x0AE1: case 0x0AE2: case 0x0AE3:
+            case 0x0A9F: case 0x0AA4: case 0x0AA5: case 0x0AA7: case 0x0AAA: case 0x0AC6: case 0x0AC7: case 0x0AC8: case 0x0AC9: // sa_cleo_ptr.inc
                 return true;
             default:
                 return false;
@@ -243,22 +273,42 @@ namespace gtasa::cleo
         // [sa] which CLEO flavour a file name stands for ("" for the plain .cs / .csa / .csi kinds)
         const char *flavourOf(const std::string &file)
         {
-            const std::string e = lower(fs::path(file).extension().string());
+            const std::string e = lower(sa_util::u8(fs::path(file).extension()));
             return e == ".cs3" ? "CLEO3 script" : e == ".cs4" ? "CLEO4 script" : e == ".cm" ? "CLEO custom mission" : "";
         }
 
+        // a script's bytes: a file's, or a window on the game's script space (main.scm threads)
+        struct Image
+        {
+            const uint8_t *p = nullptr;
+            size_t n = 0;
+            Image(const uint8_t *p_, size_t n_) : p(p_), n(n_) {}
+            Image(const std::vector<uint8_t> &v) : p(v.data()), n(v.size()) {}
+            const uint8_t *data() const { return p; }
+            size_t size() const { return n; }
+            uint8_t operator[](size_t i) const { return p[i]; }
+        };
+
         // ---- threads ----
-        struct Script
+        struct Script : std::enable_shared_from_this<Script>
         {
             std::string mod, rel; // rel: file inside the mod folder
             fs::path modDir, file;
-            bool allowGlobals = false, allowAny = false, allowMemory = false;
-            std::shared_ptr<const std::vector<uint8_t>> image;
+            bool access = true; // script access: see kAccessOff
+            std::shared_ptr<std::vector<uint8_t>> image; // its own copy: a script may keep data behind a label and write there (0AC6)
+            // [sa] a game thread of a replacement main.scm (sa_cleo_scm.inc): one command at a time on the game's own memory
+            bool gameThread = false;
+            uint32_t gameScript = 0, localCount = 34;
+            const uint8_t *codeAt = nullptr; // the command, ip = 0
+            uint32_t codeSize = 0;
+            uint32_t *guestLocals = nullptr;
+            Image code() const { return gameThread ? Image(codeAt, codeSize) : Image(*image); }
             uint32_t ip = 0;
             uint8_t st[kSize] = {}; // the CRunningScript between commands; IP / base unused, stack entries hold offsets
             bool done = false, stopped = false;
             std::string why;
             uint64_t executed = 0, gameCalls = 0, overruns = 0;
+            uint64_t serial = [] { static std::atomic<uint64_t> n{0}; return ++n; }(); // [sa] its number (g_places)
             int steps = 0; // this frame
             struct Frame
             {
@@ -269,11 +319,20 @@ namespace gtasa::cleo
             std::map<int, std::shared_ptr<std::fstream>> files;
             int nextFile = 1;
             bool loggedD8 = false;
-            bool loggedPad = false;
+            bool loggedPad = false, loggedMelee = false;
             std::vector<std::pair<char, uint32_t>> owned; // [sa] ('c' ped / 'v' vehicle / 'j' object, handle) it created
+            holds::Held held; // [sa] menus, locked controls ... it has not given back
             bool mission = false; // [sa] started by 0A94 (a custom mission, one at a time)
             memshim::ScriptState shim;        // [sa] search cursors / matrices of the PC-memory shim
+            plus::State plusState;            // [sa] lists, key edges of the CLEO+ commands (sa_cleo_plus.cpp)
             std::set<std::string> shimLogged; // [sa] translations already logged for this script
+            int slot = -1;                    // [sa] its place in g_pointerOf (sa_cleo_ptr.inc)
+            uint32_t zoneBlock = 0;           // [sa] the block a zone's numbers are copied to
+            std::string part;                 // [sa] a script the Urbanize stand-in started: the key of its place
+            bool quiet = false;               // [sa] a part that stops because there is no room for more people: not a fault
+            modkeymap::Cache keymap;          // [sa] this script's key changes (sa_modkeymap.h)
+            uint64_t typedUsed = 0;           // [sa] typed characters this script has already used for a word (each script sees a word once)
+            uint64_t startFrame = 0, stopFrame = 0; // [sa] g_frame at its start / when it was stopped by a fault
             const char *flavour() const { return flavourOf(rel); }
             std::string who() const
             {
@@ -281,9 +340,20 @@ namespace gtasa::cleo
                 std::memcpy(n, st + kOffName, 8);
                 return mod + "/" + rel + (n[0] ? std::string(" '") + n + "'" : "");
             }
-            uint32_t &local(int i) { return *reinterpret_cast<uint32_t *>(st + kOffLocals + 4 * i); }
+            uint32_t &local(int i) { return guestLocals ? guestLocals[i] : *reinterpret_cast<uint32_t *>(st + kOffLocals + 4 * i); }
         };
         std::vector<std::shared_ptr<Script>> g_scripts;
+        const std::shared_ptr<plus::Lists> g_lists = std::make_shared<plus::Lists>(); // [sa] CLEO+ lists of all scripts
+        urbanize::Director g_urbanize; // [sa] sa_cleo_urbanize.h: the mod, its root script, the functions its scripts asked for
+        std::string g_urbanizeMod;
+        std::weak_ptr<Script> g_urbanizeRoot;
+        std::vector<std::string> g_functions;
+        std::shared_ptr<Script> urbanizeRoot()
+        {
+            auto r = g_urbanizeRoot.lock();
+            return r && !r->done ? r : nullptr;
+        }
+        void forgetMemory(uint64_t serial); // [sa] a script's blocks (sa_cleo_ptr.inc)
         std::map<std::string, std::string> g_modSig; // mod -> signature of its script files
         std::unordered_map<std::string, std::string> g_labels; // 0ADF text labels
         int32_t g_shared[1024] = {};
@@ -299,6 +369,8 @@ namespace gtasa::cleo
         std::mutex g_runningMutex;
         std::vector<std::string> g_running; // "mod/file" of the threads alive, lower case (the CLEO tab)
         std::vector<std::string> g_stoppedByError; // "mod/file: reason" (stoppedScripts), same mutex
+        std::vector<ScriptState> g_states; // [sa] scriptStates(), same mutex
+        std::atomic<uint64_t> g_stateRev{0};
         std::chrono::steady_clock::time_point g_jobStart; // the frame budget counts from here
         uint64_t g_jobFrame = 0;
         size_t g_rr = 0; // round robin start
@@ -314,23 +386,48 @@ namespace gtasa::cleo
 
         // [sa] entities of ended scripts waiting to be released by the next frame job (kind, handle)
         std::deque<std::pair<char, uint32_t>> g_release;
+        std::deque<holds::Undo> g_undo; // [sa] what stopped scripts held of the player: commands for the next frame job
         uint64_t g_released = 0, g_refused = 0;
         std::atomic<bool> g_sessionOff{false}; // [sa] switched off after too many errors (sa_diag.h): every script stops
 
-        void stop(Script &s, const std::string &why, bool error = true)
+        // error: it was stopped for a fault. byScript: a script ended it (itself or another one), as on the PC: what it set stays.
+        const char *const kSceneOver = "the scene is over";
+        void stop(Script &s, const std::string &why, bool error = true, bool byScript = false)
         {
             if (s.done)
                 return;
+            if (s.gameThread) // [sa] the game's thread is not ours to stop: scmStep skips the command and logs why
+            {
+                s.why = why;
+                return;
+            }
             s.done = true;
             s.stopped = error;
+            s.stopFrame = g_frame;
             s.why = why;
             s.files.clear();
+            g_lists->release(s.serial);
+            forgetMemory(s.serial);
+            if (!s.part.empty())
+            {
+                const bool lacks = error && !s.quiet && (why.find("refused") != std::string::npos || why.find("not supported") != std::string::npos || why.find("opcode 0A94") != std::string::npos);
+                g_urbanize.ended(s.part, lacks, r32(addr::kTimerMs), error ? 30000u : 0u); // a scene that went wrong or found no room: again after a while
+            }
             audio::removeOwner(&s);
             if (g_releaseOnEnd)
                 g_release.insert(g_release.end(), s.owned.begin(), s.owned.end());
             s.owned.clear();
-            logLine(s.who(), (error ? "stopped: " : "ended: ") + why + fmt<512>(" (offset 0x%X, %llu instructions)", s.ip,
+            if (g_undoHolds && !byScript)
+                for (holds::Undo &u : s.held.release())
+                {
+                    logLine(s.who(), fmt<512>("gives back what it held of the player (command %04X)", u.id));
+                    g_undo.push_back(std::move(u));
+                }
+            if (why != kSceneOver)
+                logLine(s.who(), (error ? "stopped: " : "ended: ") + why + fmt<512>(" (offset 0x%X, %llu instructions)", s.ip,
                                                                                static_cast<unsigned long long>(s.executed)));
+            if (!s.part.empty()) // [sa] one scene of many: the log line is enough
+                return;
             // [sa] health: an opcode this build does not run is a refusal; a script that went wrong is an error
             if (error && (why.find("refused") != std::string::npos || why.find("not supported") != std::string::npos ||
                           why.find("not handled") != std::string::npos || why.find("by command") != std::string::npos ||
@@ -345,60 +442,23 @@ namespace gtasa::cleo
 
         bool scriptExt(const fs::path &p, bool startup)
         {
-            const std::string e = lower(p.extension().string());
+            const std::string e = lower(sa_util::u8(p.extension()));
             // .cs / .csa start with the game (CLEO: .csa = San Andreas only); .cs3 / .cs4 are CLEO3 / CLEO4 scripts (the same
             // bytecode, the same loader); .csi only when another script starts it (0A92) and .cm (a custom mission) only
             // when a script launches it (0A94)
             return e == ".cs" || e == ".csa" || e == ".cs3" || e == ".cs4" || (!startup && (e == ".csi" || e == ".cm"));
         }
 
-        // mod.ini: permissions=cleo_globals,cleo_any,cleo_memory
-        bool modAllows(const fs::path &dir, const char *what)
+        // Script access is on for every mod until the player revokes it (modmanager.ini [allow] <folder>=no_globals): the game's script
+        // variables, its memory (the console's 32 MB, never this program's) and commands that are not in the table.
+        constexpr const char *kAccessOff = "script access is off for this mod (revoked)";
+        // a script's file has no room for `n` more bytes at `pos`: the disk's reserve (asked every 64 KB), or the 2 GB a script can count to
+        bool fileFull(const fs::path &dir, std::streamoff pos, size_t n)
         {
-            std::ifstream in(dir / "mod.ini");
-            std::string l;
-            while (std::getline(in, l))
-            {
-                l = lower(l);
-                if (l.rfind("permissions", 0) == 0 && l.find(what) != std::string::npos)
-                    return true;
-            }
-            // [sa] granted in the manager (Mod Bay "Allow"): modmanager.ini [allow] <folder>=perm,perm in the mods folder
-            // (SA_MODS_ALLOW=0: mod.ini only)
-            static const bool viaManager = sa_env::defaultOn("SA_MODS_ALLOW");
-            if (viaManager)
-            {
-                fs::path root = dir.parent_path();
-                if (lower(root.filename().string()) == "modloader")
-                    root = root.parent_path();
-                std::ifstream mm(root / "modmanager.ini");
-                bool in_allow = false;
-                const std::string folder = lower(dir.filename().string());
-                while (std::getline(mm, l))
-                {
-                    while (!l.empty() && (l.back() == '\r' || l.back() == ' '))
-                        l.pop_back();
-                    l = lower(l);
-                    if (!l.empty() && l[0] == '[')
-                    {
-                        in_allow = l == "[allow]";
-                        continue;
-                    }
-                    const size_t eq = l.find('=');
-                    if (in_allow && eq != std::string::npos)
-                    {
-                        std::string k = l.substr(0, eq);
-                        while (!k.empty() && k.back() == ' ')
-                            k.pop_back();
-                        if (k == folder && l.find(what, eq) != std::string::npos)
-                            return true;
-                    }
-                }
-            }
-            return false;
+            const uint64_t at = pos > 0 ? static_cast<uint64_t>(pos) : 0, end = at + n;
+            return end > kMaxFileBytes || (at >> 16 != end >> 16 && core::modinstall::diskRunsOut(end, dir));
         }
-        bool modAllowsGlobals(const fs::path &dir) { return modAllows(dir, "cleo_globals"); }
-        std::shared_ptr<Script> makeScript(const std::string &mod, const fs::path &modDir, const fs::path &file, bool allowGlobals,
+        std::shared_ptr<Script> makeScript(const std::string &mod, const fs::path &modDir, const fs::path &file, bool access,
                                            std::string &err)
         {
             std::error_code ec;
@@ -417,18 +477,22 @@ namespace gtasa::cleo
             }
             auto s = std::make_shared<Script>();
             s->mod = mod;
+            s->startFrame = g_frame;
+            s->plusState.lists = g_lists;
+            s->plusState.owner = s->serial;
             s->modDir = modDir;
             s->file = file;
-            s->rel = fs::relative(file, modDir, ec).generic_string();
-            s->allowGlobals = allowGlobals || g_allowGlobals;
-            s->allowAny = g_allowAny || modAllows(modDir, "cleo_any");
-            s->allowMemory = g_allowMemory || modAllows(modDir, "cleo_memory");
+            s->rel = sa_util::u8Generic(fs::relative(file, modDir, ec));
+            s->access = access;
             s->image = img;
-            std::string stem = file.stem().string();
+            std::string stem = sa_util::u8(file.stem());
             for (char &c : stem)
                 c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
             std::memcpy(s->st + kOffName, stem.c_str(), std::min<size_t>(7, stem.size()));
             s->st[kOffActive] = 1;
+            // [sa] achievements: a CLEO script is loaded and about to run (any start: mod load, started by another script, the list, the
+            // control command). It may write memory or run any command, so from here the session is locked (docs/ACHIEVEMENTS.md).
+            gtasa::achievements::ruleHit("cleo-script");
             return s;
         }
 
@@ -438,17 +502,26 @@ namespace gtasa::cleo
         {
             std::vector<fs::path> out;
             std::error_code ec;
+            std::map<fs::path, bool> parts; // [sa] folders whose scripts wait for the Urbanize stand-in
+            const auto waits = [&](const fs::path &p) {
+                const auto [it, fresh] = parts.try_emplace(p.parent_path());
+                if (fresh)
+                    it->second = urbanize::isPart(p, dir);
+                return it->second;
+            };
             for (fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec))
             {
                 if (assets && !*assets && it->is_regular_file(ec))
                 {
-                    const std::string e = lower(it->path().extension().string());
+                    const std::string e = lower(sa_util::u8(it->path().extension()));
                     *assets = e == ".dff" || e == ".txd" || e == ".img";
                 }
                 if (it->is_regular_file(ec) && scriptExt(it->path(), true))
                 {
-                    const std::string rel = lower(fs::relative(it->path(), dir, ec).generic_string());
-                    if (rel.rfind("save/", 0) != 0 && rel.rfind("_disabled/", 0) != 0)
+                    const std::string rel = lower(sa_util::u8Generic(fs::relative(it->path(), dir, ec)));
+                    // [sa] "(extras)" and "(settings)": what MixMods packs leave for the player to copy in by hand
+                    const bool byHand = rel.rfind("(extra", 0) == 0 || rel.rfind("(setting", 0) == 0;
+                    if (rel.rfind("save/", 0) != 0 && rel.rfind("_disabled/", 0) != 0 && !byHand && !waits(it->path()))
                         out.push_back(it->path());
                 }
             }
@@ -456,19 +529,19 @@ namespace gtasa::cleo
             // a mod that ships one script twice (foo.cs for the PC, foo.csa for the mobile CLEO): only the .cs runs
             std::map<std::string, int> csStems;
             for (const auto &p : out)
-                if (lower(p.extension().string()) == ".cs")
-                    ++csStems[lower(p.stem().string())];
+                if (lower(sa_util::u8(p.extension())) == ".cs")
+                    ++csStems[lower(sa_util::u8(p.stem()))];
             out.erase(std::remove_if(out.begin(), out.end(),
-                                     [&](const fs::path &p) { return lower(p.extension().string()) == ".csa" && csStems.count(lower(p.stem().string())); }),
+                                     [&](const fs::path &p) { return lower(sa_util::u8(p.extension())) == ".csa" && csStems.count(lower(sa_util::u8(p.stem()))); }),
                       out.end());
             // [sa] the same for foo.cs3 / foo.cs4 next to foo.cs (or each other): one copy runs, the newest flavour (.cs, .cs4, .cs3)
             std::map<std::string, int> cs4Stems;
             for (const auto &p : out)
-                if (lower(p.extension().string()) == ".cs4")
-                    ++cs4Stems[lower(p.stem().string())];
+                if (lower(sa_util::u8(p.extension())) == ".cs4")
+                    ++cs4Stems[lower(sa_util::u8(p.stem()))];
             out.erase(std::remove_if(out.begin(), out.end(),
                                      [&](const fs::path &p) {
-                                         const std::string e = lower(p.extension().string()), st = lower(p.stem().string());
+                                         const std::string e = lower(sa_util::u8(p.extension())), st = lower(sa_util::u8(p.stem()));
                                          return ((e == ".cs3" || e == ".cs4") && csStems.count(st)) || (e == ".cs3" && cs4Stems.count(st));
                                      }),
                       out.end());
@@ -479,7 +552,7 @@ namespace gtasa::cleo
             std::string sig;
             std::error_code ec;
             for (const auto &f : files)
-                sig += f.generic_string() + ":" + std::to_string(static_cast<unsigned long long>(fs::file_size(f, ec))) + ":" +
+                sig += sa_util::u8Generic(f) + ":" + std::to_string(static_cast<unsigned long long>(fs::file_size(f, ec))) + ":" +
                        std::to_string(static_cast<long long>(fs::last_write_time(f, ec).time_since_epoch().count())) + ";";
             return sig;
         }
@@ -487,14 +560,14 @@ namespace gtasa::cleo
         // [sa] threads alive (ended / stopped ones do not count against g_maxThreads)
         size_t aliveCount()
         {
-            return static_cast<size_t>(std::count_if(g_scripts.begin(), g_scripts.end(), [](const auto &s) { return !s->done; }));
+            return static_cast<size_t>(std::count_if(g_scripts.begin(), g_scripts.end(), [](const auto &s) { return !s->done && s->part.empty(); }));
         }
         // scripts that found no free thread: started when others end
         struct Deferred
         {
             std::string mod;
             fs::path dir, file;
-            bool globals = false;
+            bool access = true;
         };
         std::deque<Deferred> g_deferred;
 
@@ -506,33 +579,40 @@ namespace gtasa::cleo
             g_scripts.erase(std::remove_if(g_scripts.begin(), g_scripts.end(), [&](const auto &s) { return s->mod == mod; }), g_scripts.end());
             g_deferred.erase(std::remove_if(g_deferred.begin(), g_deferred.end(), [&](const Deferred &d) { return d.mod == mod; }), g_deferred.end());
         }
-        bool startFile(const std::string &mod, const fs::path &dir, const fs::path &f, bool globals, const char *how)
+        bool startFile(const std::string &mod, const fs::path &dir, const fs::path &f, bool access, const char *how)
         {
             std::string err;
-            auto s = makeScript(mod, dir, f, globals, err);
+            auto s = makeScript(mod, dir, f, access, err);
             if (!s)
             {
-                logLine(mod, f.filename().string() + ": " + err);
+                logLine(mod, sa_util::u8(f.filename()) + ": " + err);
                 return false;
             }
-            logLine(s->who(), fmt<512>("%s (%zu bytes)%s%s%s%s", how, s->image->size(), *s->flavour() ? (std::string(" [") + s->flavour() + "]").c_str() : "", s->allowGlobals ? " (may write globals)" : "",
-                                  s->allowAny ? " (unchecked game commands)" : "", s->allowMemory ? " (may write memory)" : ""));
+            logLine(s->who(), fmt<512>("%s (%zu bytes)%s%s", how, s->image->size(), *s->flavour() ? (std::string(" [") + s->flavour() + "]").c_str() : "",
+                                  s->access ? "" : " (script access is off)"));
             g_scripts.push_back(s);
+            std::error_code ec;
+            if (urbanize::standIn() && fs::exists(f.parent_path() / "Urbanize.dat", ec) && !urbanizeRoot() && g_urbanize.open(dir)) // [sa]
+            {
+                g_urbanizeMod = mod;
+                g_urbanizeRoot = s;
+                logLine(mod, fmt<512>("the stand-in for its plug-in runs: %zu places, %zu kinds of objects", g_urbanize.lists().places.size(), g_urbanize.lists().objects.size()));
+            }
             return true;
         }
         void loadMod(const std::string &mod, const fs::path &dir, const std::vector<fs::path> &files)
         {
-            const bool globals = modAllowsGlobals(dir);
+            const bool access = !core::modinstall::scriptsRevoked(dir);
             std::vector<std::string> waiting;
             for (const auto &f : files)
             {
                 if (aliveCount() >= g_maxThreads)
                 {
-                    g_deferred.push_back({mod, dir, f, globals});
-                    waiting.push_back(f.filename().string());
+                    g_deferred.push_back({mod, dir, f, access});
+                    waiting.push_back(sa_util::u8(f.filename()));
                     continue;
                 }
-                startFile(mod, dir, f, globals, "loaded");
+                startFile(mod, dir, f, access, "loaded");
             }
             if (!waiting.empty())
             {
@@ -552,7 +632,7 @@ namespace gtasa::cleo
             {
                 Deferred d = std::move(g_deferred.front());
                 g_deferred.pop_front();
-                startFile(d.mod, d.dir, d.file, d.globals, "started (a thread became free)");
+                startFile(d.mod, d.dir, d.file, d.access, "started (a thread became free)");
             }
         }
 
@@ -691,13 +771,22 @@ namespace gtasa::cleo
         bool isOut(char k) { return k == 'I' || k == 'F' || k == 'N' || k == 'C' || k == 'V' || k == 'J' || k == 'S' || k == 'w'; }
 
         // reads one operand at p; false: bad bytes (err set)
-        bool readOpd(const std::vector<uint8_t> &d, uint32_t &p, char kind, Opd &o, std::string &err)
+        bool readOpd(const Image &d, uint32_t &p, char kind, Opd &o, std::string &err)
         {
             o = {};
             o.kind = kind;
             o.pos = p;
             if (p >= d.size())
                 return err = "operand past the end of the file", false;
+            if (kind == 'r') // 128 raw bytes, no type byte
+            {
+                if (d.size() - p < 128u)
+                    return err = "operand past the end of the file", false;
+                o.type = 0x0E;
+                o.len = 128;
+                p += 128;
+                return true;
+            }
             const uint8_t t = d[p];
             auto need = [&](uint32_t n) {
                 if (p + n > d.size())
@@ -736,6 +825,8 @@ namespace gtasa::cleo
             }
             if (t > 8 && t != 0x0E && kind != 's' && kind != 'S' && kind != '*' && kind != 'n' && kind != 'N' && kind != 'w')
                 return err = fmt<512>("text operand (type 0x%02X) where a number is expected", t), false;
+            if (kind == 'g' && t != 2 && t != 7) // the game's reader takes these two only
+                return err = "a global number variable is expected (the game keeps its address; a local one does not work)", false;
             if (!need(1 + n))
                 return false;
             o.type = t;
@@ -760,7 +851,7 @@ namespace gtasa::cleo
         }
 
         // decodes the instruction at ip: operands per the table signature; false: err set
-        bool decodeAt(const std::vector<uint8_t> &d, uint32_t ip, const Op &op, std::vector<Opd> &out, uint32_t &len, std::string &err)
+        bool decodeAt(const Image &d, uint32_t ip, const Op &op, std::vector<Opd> &out, uint32_t &len, std::string &err)
         {
             out.clear();
             uint32_t p = ip + 2;
@@ -814,13 +905,13 @@ namespace gtasa::cleo
                 uint32_t idx;
                 if (o.arrFlags & 0x80)
                 {
-                    if (o.arrIdx + 4u > kGlobalLimit)
+                    if (o.arrIdx + 4u > (s.gameThread ? kScmGlobalLimit : kGlobalLimit))
                         return err = "array index variable out of range", false;
                     idx = r32(addr::kScriptSpace + o.arrIdx);
                 }
                 else
                 {
-                    if (o.arrIdx >= kLocals)
+                    if (o.arrIdx >= s.localCount)
                         return err = "array index variable out of range", false;
                     idx = s.local(o.arrIdx);
                 }
@@ -832,7 +923,7 @@ namespace gtasa::cleo
             }
             else
                 return err = "not a variable", false;
-            if (l.global ? (l.at + 4u * l.words > kGlobalLimit) : (l.at + l.words > kLocals))
+            if (l.global ? (l.at + 4u * l.words > (s.gameThread ? kScmGlobalLimit : kGlobalLimit)) : (l.at + l.words > s.localCount))
                 return err = l.global ? fmt<512>("global variable at byte %u is out of range", l.at) : fmt<512>("local variable %u is out of range (0-33)", l.at), false;
             return true;
         }
@@ -859,17 +950,76 @@ namespace gtasa::cleo
                 return false;
             if (l.global)
             {
-                if (!s.allowGlobals)
-                    return err = fmt<512>("writes global variable at byte %u (mod.ini permissions=cleo_globals allows it)", l.at), false;
+                if (!s.access)
+                    return err = std::string("writes a game script variable: ") + kAccessOff, false;
                 w32(addr::kScriptSpace + l.at, v);
             }
             else
                 s.local(static_cast<int>(l.at)) = v;
             return true;
         }
+        // [sa] 0A9D / 0A9E with more than 4 bytes: the bytes from the variable on (a DYOM mission file reads a whole
+        // array of 100 numbers this way). SA_CLEO_FILE_BLOCKS=0: only the first 4 bytes, as before.
+        bool blockFiles()
+        {
+            static const bool on = sa_env::defaultOn("SA_CLEO_FILE_BLOCKS");
+            return on;
+        }
+        bool varBlock(Script &s, const Opd &o, std::vector<uint8_t> &b, bool store, std::string &err)
+        {
+            Loc l;
+            if (!locate(s, o, l, err))
+                return false;
+            const uint32_t n = static_cast<uint32_t>(b.size());
+            if (l.global)
+            {
+                if (l.at + uint64_t{n} > (s.gameThread ? kScmGlobalLimit : kGlobalLimit))
+                    return err = fmt<512>("%u bytes from global variable at byte %u go past the variables", n, l.at), false;
+                if (store && !s.access)
+                    return err = std::string("writes a game script variable: ") + kAccessOff, false;
+                for (uint32_t i = 0; i < n; i += 4)
+                {
+                    const uint32_t at = addr::kScriptSpace + l.at + i, k = std::min<uint32_t>(4, n - i);
+                    uint32_t v = r32(at);
+                    if (store)
+                        std::memcpy(&v, b.data() + i, k), w32(at, v);
+                    else
+                        std::memcpy(b.data() + i, &v, k);
+                }
+                return true;
+            }
+            if (l.at * 4u + uint64_t{n} > 4u * static_cast<uint32_t>(s.localCount))
+                return err = fmt<512>("%u bytes from local variable %u go past the local variables", n, l.at), false;
+            for (uint32_t i = 0; i < n; i += 4)
+            {
+                uint32_t &v = s.local(static_cast<int>(l.at + i / 4));
+                const uint32_t k = std::min<uint32_t>(4, n - i);
+                if (store)
+                    std::memcpy(&v, b.data() + i, k);
+                else
+                    std::memcpy(b.data() + i, &v, k);
+            }
+            return true;
+        }
+        bool scmString(Script &s, uint32_t ptr, std::string &out, std::string &err); // sa_cleo_scm.inc
+        bool scmPutString(Script &s, uint32_t ptr, const std::string &t, std::string &err);
+        bool isScriptAddress(uint32_t at); // sa_cleo_ptr.inc
+        uint8_t *scriptMemory(const Script &asks, uint32_t at, uint32_t n);
+        bool textAt(const Script &s, uint32_t at, std::string &out);
+        bool isNumberVar(uint8_t t) { return t == 2 || t == 3 || t == 7 || t == 8; }
         bool text(Script &s, const Opd &o, std::string &out, std::string &err)
         {
-            const auto &d = *s.image;
+            const Image d = s.code();
+            if (s.gameThread && isNumberVar(o.type)) // [sa] a number variable holding the text's address
+            {
+                uint32_t ptr = 0;
+                return readVar(s, o, ptr, err) && scmString(s, ptr, out, err);
+            }
+            if (uint32_t at = 0; isNumberVar(o.type) && readVar(s, o, at, err) && (!at || isScriptAddress(at))) // [sa] an address of the script's own memory
+            {
+                out.clear();
+                return !at || textAt(s, at, out) || (err = fmt<512>("no text at address 0x%X", at), false);
+            }
             const uint32_t pos = o.pos & 0x7FFFFFFFu;
             auto fromBytes = [&](const uint8_t *b, size_t n) {
                 out.assign(reinterpret_cast<const char *>(b), n);
@@ -902,14 +1052,30 @@ namespace gtasa::cleo
         }
         bool writeText(Script &s, const Opd &o, const std::string &t, std::string &err)
         {
+            if (s.gameThread && isNumberVar(o.type))
+            {
+                uint32_t ptr = 0;
+                return readVar(s, o, ptr, err) && scmPutString(s, ptr, t, err);
+            }
+            if (isNumberVar(o.type)) // it holds the address of a label or a block of memory of the script
+            {
+                uint32_t at = 0;
+                if (!readVar(s, o, at, err))
+                    return false;
+                uint8_t *p = isScriptAddress(at) ? scriptMemory(s, at, static_cast<uint32_t>(t.size()) + 1) : nullptr;
+                if (!p)
+                    return err = "the number variable for the text does not hold an address with room for it", false;
+                std::memcpy(p, t.c_str(), t.size() + 1);
+                return true;
+            }
             if (!(o.type == 0x0B || o.type == 0x11 || o.type == 0x0A || o.type == 0x10 || o.type == 0x0C || o.type == 0x0D || o.type == 0x12 ||
                   o.type == 0x13))
                 return err = "a string variable (@s / @v) was expected", false;
             Loc l;
             if (!locate(s, o, l, err))
                 return false;
-            if (l.global && !s.allowGlobals)
-                return err = "writes a global string variable", false;
+            if (l.global && !s.access)
+                return err = std::string("writes a game script variable: ") + kAccessOff, false;
             uint8_t b[16] = {};
             std::memcpy(b, t.data(), std::min<size_t>(t.size(), static_cast<size_t>(4 * l.words - 1)));
             for (int i = 0; i < l.words; ++i)
@@ -976,6 +1142,8 @@ namespace gtasa::cleo
             const int set = k == 'c' ? g_maxPeds : k == 'v' ? g_maxVehicles : g_maxObjects;
             if (set >= 0)
                 return set;
+            if (k == 'c' && urbanizeRoot()) // [sa] a mod that fills the streets counts its people itself (its density goes to 0 at 65)
+                return static_cast<int>(size / 2);
             return static_cast<int>(k == 'c' ? size * 2 / 7 : k == 'v' ? size / 7 : size / 6);
         }
         // free slots left to the game (population, missions, the player's car): 20 of 140 peds, 10 vehicles, 60 objects
@@ -995,6 +1163,57 @@ namespace gtasa::cleo
             size_t n = 0;
             for (const auto &sp : g_scripts)
                 n += static_cast<size_t>(std::count_if(sp->owned.begin(), sp->owned.end(), [k](const auto &e) { return e.first == k; }));
+            return n;
+        }
+
+        // ---- [sa] the identity of what a command draws ----
+        // A corona and a marker sphere belong to "the script + the place of the command in it" (their handlers add the thread's address
+        // and its instruction pointer: 59 commands, found with tools/cleo_arity.py). All CLEO scripts run from one scratch copy, so
+        // two commands of the same length were one and the same corona. Where a command ends in the copy window is therefore its own
+        // number: per script and offset, the one used longest ago is given away when there are more than kPlaces.
+        bool drawsByPlace(uint16_t id)
+        {
+            const auto in = [id](uint16_t a, uint16_t b) { return id >= a && id <= b; };
+            return in(0x00A3, 0x00A4) || in(0x00B0, 0x00B1) || in(0x00EC, 0x00F4) || in(0x00FE, 0x0106) || in(0x01A1, 0x01B0) || in(0x0202, 0x0207) ||
+                   id == 0x024F || id == 0x02D6 || id == 0x03A1 || in(0x0471, 0x0476) || id == 0x04D5 || in(0x04E5, 0x04E6) || in(0x04E9, 0x04EA);
+        }
+        // ADD_SPHERE's identity is that sum plus the number of its entry (0-15), kept while the marker is there: one end for all of them
+        constexpr uint32_t kSphereEnd = 0x60, kFirstPlaceEnd = kSphereEnd + addr::kScriptSphereCount, kPlaces = kWindow - kFirstPlaceEnd;
+        struct Place
+        {
+            uint64_t script = 0, frame = 0;
+            uint32_t ip = 0;
+        };
+        Place g_places[kPlaces];
+        // how far into the copy window the command at ip starts (0: anywhere will do)
+        uint32_t windowOffset(const Script &s, uint16_t id, uint32_t len)
+        {
+            static const bool on = sa_env::defaultOn("SA_CLEO_PLACES"); // 0 = every command from the start of the window (old)
+            if (!on)
+                return 0;
+            if (id == 0x03BC)
+                return len <= kSphereEnd ? kSphereEnd - len : 0;
+            if (!drawsByPlace(id) || len > kFirstPlaceEnd)
+                return 0;
+            uint32_t pick = 0;
+            for (uint32_t i = 0; i < kPlaces; ++i)
+            {
+                if (g_places[i].script == s.serial && g_places[i].ip == s.ip)
+                {
+                    pick = i;
+                    break;
+                }
+                if (g_places[i].frame < g_places[pick].frame)
+                    pick = i;
+            }
+            g_places[pick] = {s.serial, g_frame, s.ip};
+            return kFirstPlaceEnd + pick - len;
+        }
+        uint32_t spheresInUse()
+        {
+            uint32_t n = 0;
+            for (uint32_t i = 0; i < addr::kScriptSphereCount; ++i)
+                n += ram()[addr::kScriptSpheres + i * addr::kScriptSphereSize] != 0;
             return n;
         }
 
@@ -1022,7 +1241,7 @@ namespace gtasa::cleo
         }
 
         // ---- keys ----
-        int vkToKey(uint32_t vk) { return vk::toKey(vk); } // game/sa_vk.h (the Mod keys page reads the same table)
+        int vkToKey(uint32_t vk) { return core::vk::toKey(vk); } // core/input/vk.h (the Mod keys page reads the same table)
         using modscript::keysForGame; // sa_modscript.h
         bool keyDown(uint32_t vk)
         {
@@ -1037,8 +1256,20 @@ namespace gtasa::cleo
                 return ps2control::keyDown(platform::KEY_LEFT_ALT) || ps2control::keyDown(platform::KEY_RIGHT_ALT);
             return ps2control::keyDown(k);
         }
+        // [sa] the key test of a script: the player's change for this script's ask first (sa_modkeymap.h; one atomic read when there is none)
+        bool scriptKeyDown(Script &s, uint32_t vk)
+        {
+            if (modkeymap::anyChange())
+            {
+                bool down = false;
+                if (const int k = vkToKey(vk); k && modkeymap::askKey(s.keymap, s.mod, s.rel, false, k, down))
+                    return down;
+            }
+            return keyDown(vk);
+        }
         // typed characters for TEST_CHEAT (letters and digits, newest last)
         std::string g_typed;
+        uint64_t g_typedCount = 0; // characters ever typed (g_typed keeps the last 32)
         std::vector<uint8_t> g_keyPrev;
         void pollTyped()
         {
@@ -1052,6 +1283,7 @@ namespace gtasa::cleo
                 if (down && !g_keyPrev[c])
                 {
                     g_typed.push_back(static_cast<char>(c));
+                    ++g_typedCount;
                     if (g_typed.size() > 32)
                         g_typed.erase(0, g_typed.size() - 32);
                 }
@@ -1123,47 +1355,69 @@ namespace gtasa::cleo
         }
 
         // ---- files (inside the mod folder) ----
+        // [sa] a file name a script names: its 8-bit text as UTF-8 with '/' (a Russian mod's name in Windows-1251 made the
+        // game stop on Windows: a std::filesystem path must be UTF-8 there)
+        std::string scriptFileName(const std::string &rel)
+        {
+            std::string r = sa_util::eightBitToUtf8(rel);
+            std::replace(r.begin(), r.end(), '\\', '/');
+            return r;
+        }
         bool safeRel(const std::string &rel)
         {
             if (rel.empty() || rel.size() > 200 || rel[0] == '/' || rel[0] == '\\' || rel.find(':') != std::string::npos)
                 return false;
-            std::string r = rel;
-            std::replace(r.begin(), r.end(), '\\', '/');
-            for (const auto &part : fs::path(r))
+            for (const auto &part : sa_util::pathOf(scriptFileName(rel)))
                 if (part == "..")
                     return false;
             return true;
         }
+        // where a main.scm also reads files from: the other enabled mods, so a pack of saved missions is a mod of its own that
+        // can be switched off. Nothing is written there.
+        std::vector<fs::path> otherModDirs(const Script &s)
+        {
+            std::vector<fs::path> out;
+            if (s.gameThread)
+                if (const auto *md = mods::current())
+                    for (const auto &e : md->enabledMods())
+                        if (e.dir != s.modDir)
+                            out.push_back(e.dir);
+            return out;
+        }
         fs::path modPath(Script &s, const std::string &rel)
         {
-            std::string r = rel;
-            std::replace(r.begin(), r.end(), '\\', '/');
+            const fs::path r = sa_util::pathOf(scriptFileName(rel));
             const fs::path local = s.file.parent_path() / r;
             std::error_code ec;
             if (fs::exists(local, ec))
                 return local;
+            if (!fs::exists(s.modDir / r, ec))
+                for (const fs::path &dir : otherModDirs(s))
+                    if (fs::exists(dir / r, ec))
+                        return dir / r;
             return s.modDir / r;
         }
 
         // a file a script names (CLEO paths are relative to the game folder: "CLEO\\x.mp3"): looked up, ignoring case, next
-        // to the script, in the mod folder, and without a leading "cleo\\"; it must stay inside the mod folder
-        bool findModFile(Script &s, const std::string &name, fs::path &out)
+        // to the script, in the mod folder, and without a leading "cleo\\"; it must stay inside the mod folder. others: a main.scm's
+        // thread also looks into the other switched-on mods (only for reading)
+        bool findModFile(Script &s, const std::string &name, fs::path &out, bool others = true)
         {
-            std::string r = name;
-            std::replace(r.begin(), r.end(), '\\', '/');
+            std::string r = scriptFileName(name);
             while (!r.empty() && r[0] == '/')
                 r.erase(0, 1);
             if (!safeRel(r))
                 return false;
+            fs::path inside = s.modDir; // what a found file has to stay in
             auto lookup = [&](const fs::path &base, const std::string &rel) {
                 fs::path cur = base;
                 std::error_code ec;
-                for (const auto &part : fs::path(rel))
+                for (const auto &part : sa_util::pathOf(rel))
                 {
-                    const std::string want = lower(part.string());
+                    const std::string want = lower(sa_util::u8(part));
                     bool found = false;
                     for (fs::directory_iterator it(cur, ec), end; !ec && it != end; it.increment(ec))
-                        if (lower(it->path().filename().string()) == want)
+                        if (lower(sa_util::u8(it->path().filename())) == want)
                         {
                             cur = it->path();
                             found = true;
@@ -1174,8 +1428,8 @@ namespace gtasa::cleo
                 }
                 if (!fs::is_regular_file(cur, ec))
                     return false;
-                const fs::path canon = fs::weakly_canonical(cur, ec), root = fs::weakly_canonical(s.modDir, ec);
-                const std::string c = canon.generic_string(), rt = root.generic_string();
+                const fs::path canon = fs::weakly_canonical(cur, ec), root = fs::weakly_canonical(inside, ec);
+                const std::string c = sa_util::u8Generic(canon), rt = sa_util::u8Generic(root);
                 if (c.compare(0, rt.size(), rt) != 0)
                     return false;
                 out = canon;
@@ -1183,8 +1437,14 @@ namespace gtasa::cleo
             };
             const std::string lr = lower(r);
             const std::string noCleo = lr.rfind("cleo/", 0) == 0 ? r.substr(5) : r;
-            return lookup(s.file.parent_path(), r) || lookup(s.modDir, r) || lookup(s.file.parent_path(), noCleo) || lookup(s.modDir, noCleo) ||
-                   lookup(s.modDir / "cleo", noCleo);
+            if (lookup(s.file.parent_path(), r) || lookup(s.modDir, r) || lookup(s.file.parent_path(), noCleo) || lookup(s.modDir, noCleo) ||
+                lookup(s.modDir / "cleo", noCleo))
+                return true;
+            if (others)
+                for (const fs::path &dir : otherModDirs(s))
+                    if (inside = dir, lookup(dir, r))
+                        return true;
+            return false;
         }
 
         // entity address from a handle (pool objects + slot * size), 0 when not live
@@ -1246,15 +1506,187 @@ namespace gtasa::cleo
             char created = 0, released = 0; // [sa] a creation command (its output operand: out) / a release of relHandle
             Opd out;
             uint32_t relHandle = 0;
+            uint32_t next = 0;  // [sa] set: a command of CLEO+ that the game does (plus::Env::forward); the script goes on there
+            plus::Env::Forward forward;
+            uint8_t cond[4] = {}; // the condition before it, and its NOT
+            bool holds = false; // [sa] a command about what the script holds of the player (its number operands: nums)
+            std::vector<uint32_t> nums;
         } g_pending;
-        bool g_releaseInFlight = false; // [sa] the job's game call is a release of an ended script's entity
+        bool g_releaseInFlight = false; // [sa] the job's game call cleans up after an ended script
 
         uint32_t jumpTarget(uint32_t raw) { const int32_t v = static_cast<int32_t>(raw); return static_cast<uint32_t>(v < 0 ? -v : v); }
 
+        // [sa] what a CLEO+ command (sa_cleo_plus.cpp) sees of its thread
+        struct PlusEnv : plus::Env
+        {
+            Script &s;
+            const std::vector<Opd> &a;
+            const Image d;
+            uint32_t nextIp;
+            bool notFlag, jumped = false;
+            PlusEnv(Script &s_, const std::vector<Opd> &a_, uint32_t next_, bool nf) : s(s_), a(a_), d(s_.code()), nextIp(next_), notFlag(nf) {}
+            size_t count() const override { return a.size(); }
+            bool num(size_t i, uint32_t &v) override { return i < a.size() && eval(s, a[i], v, err); }
+            bool text(size_t i, std::string &t) override { return i < a.size() && cleo::text(s, a[i], t, err); }
+            bool store(size_t i, uint32_t v) override { return i < a.size() && writeVar(s, a[i], v, err); }
+            bool storeText(size_t i, const std::string &t) override { return i < a.size() && writeText(s, a[i], t, err); }
+            uint32_t label(size_t i) override { return i < a.size() ? jumpTarget(a[i].raw) : 0; }
+            void cond(bool r) override { setCond(s, r, notFlag); }
+            bool jump(uint32_t off) override
+            {
+                if (off >= d.size())
+                    return err = fmt<512>("jump to 0x%X outside the script", off), false;
+                s.ip = off;
+                jumped = true;
+                return true;
+            }
+            uint32_t next() const override { return nextIp; }
+            bool operandsAt(uint32_t off, uint16_t id, std::vector<uint32_t> &vals, uint32_t &len) override
+            {
+                uint16_t raw = 0;
+                if (off + 2 > d.size())
+                    return false;
+                std::memcpy(&raw, d.data() + off, 2);
+                const Op *op = findOp(id);
+                std::vector<Opd> o;
+                if ((raw & 0x7FFF) != id || !op || !decodeAt(d, off, *op, o, len, err))
+                    return false;
+                vals.clear();
+                for (const Opd &x : o)
+                {
+                    uint32_t v = x.raw;
+                    if (x.kind != 'l' && !eval(s, x, v, err))
+                        return false;
+                    vals.push_back(v);
+                }
+                return true;
+            }
+            bool resolve(const std::string &rel, bool forWrite, fs::path &out) override
+            {
+                if (!safeRel(rel))
+                    return false;
+                // [sa] a write stays in the script's own mod: a main.scm's thread no longer writes into another mod that has a file
+                // of that name (SA_CLEO_FOLDERS=0: as before)
+                static const bool own = sa_env::defaultOn("SA_CLEO_FOLDERS");
+                if (findModFile(s, rel, out, !(forWrite && own)))
+                    return true;
+                if (!forWrite)
+                    return false;
+                if (!own)
+                    return out = modPath(s, rel), true;
+                const fs::path r = sa_util::pathOf(scriptFileName(rel));
+                std::error_code ec;
+                const fs::path local = s.file.parent_path() / r;
+                out = fs::exists(local, ec) ? local : s.modDir / r;
+                return true;
+            }
+            bool keyDown(uint32_t vk) override { modkeys::noteScriptKey(s.mod, s.rel, vk); return scriptKeyDown(s, vk); } // [sa] SA_MODKEYS, the player's change included
+            uint64_t frame() const override { return g_frame; }
+            bool padInUse() override { return controls::padUsedLast(); }
+            bool entityPos(char kind, uint32_t h, float p[3]) override { return cleo::entityPos(entityPtr(kind, h), p); }
+            uint32_t rd32(uint32_t at) override { return inRam(at, 4) && !(at & 3u) ? r32(at) : 0; }
+            memshim::Guest guest() override { return {ram(), kRamSize}; }
+            uint64_t serial() const override { return s.serial; }
+            bool memory(uint32_t base, uint32_t offset, uint32_t size, uint32_t &v, bool write) override;
+            bool library(const std::string &name, uint32_t &h) override;
+        };
+#include "game/sa_cleo_ptr.inc" // [sa] addresses of a script's own memory
+        void forgetMemory(uint64_t serial)
+        {
+            for (auto it = g_heap.begin(); it != g_heap.end();)
+                it = it->second.owner == serial ? g_heap.erase(it) : std::next(it);
+        }
+        bool PlusEnv::memory(uint32_t base, uint32_t offset, uint32_t size, uint32_t &v, bool write) { return memoryAccess(s, base + offset, size, v, write, err); }
+        bool PlusEnv::library(const std::string &name, uint32_t &h)
+        {
+            const bool urban = name == urbanize::kLibrary && s.mod == g_urbanizeMod && urbanizeRoot();
+            h = urban ? kLibUrbanize : name == "cleo+.cleo" ? kLibCleoPlus : 0;
+            return h != 0;
+        }
+
+        Step run(Script &s, uint32_t scratch);
+#include "game/sa_cleo_scm.inc" // [sa] main.scm threads
+
+        // [sa] the entity guard: may the script make one more person / vehicle / object? why: what the log says when not
+        bool roomFor(Script &s, char kind, std::string &why)
+        {
+            pruneOwned();
+            const PoolCount pc = poolCount(kind);
+            const size_t mine = ownedCount(kind);
+            const int cap = entityCap(kind, pc.size);
+            const uint32_t reserve = entityReserve(kind, pc.size);
+            if (!pc.size || (static_cast<int64_t>(mine) < cap && pc.free > reserve))
+                return true;
+            s.quiet = !s.part.empty();
+            if (!g_refused++ && !s.quiet)
+                trainer::showToast(std::string("CLEO: too many ") + kindName(kind) + ", a script was stopped");
+            why = fmt<512>("refused: CLEO scripts have %zu %s (cap %d) and the game's pool has %u of %u slots free (%u kept "
+                           "for the game); the thread stops and what it created is released",
+                           mine, kindName(kind), cap, pc.free, pc.size, reserve);
+            return false;
+        }
+
+        // [sa] what a CLEO+ command asks the game for (plus::Env::forward): a script command of the game, put together here, or one of its functions
+        void prepareForward(Script &s, uint32_t scratch, const plus::Env::Forward &f, const Opd *out, uint32_t next, bool notFlag)
+        {
+            g_pending = {&s, s.ip, 0, 0, f.id, false, s.st[kOffSp]};
+            g_pending.next = next;
+            g_pending.forward = f;
+            g_pending.cond[0] = s.st[kOffCond];
+            std::memcpy(g_pending.cond + 1, s.st + kOffLogicalOp, 2);
+            g_pending.cond[3] = notFlag;
+            if (out)
+                g_pending.out = *out;
+            ++s.gameCalls;
+            if (f.fn)
+                return;
+            const uint32_t code = scratch + kScratchCode, script = scratch + kScratchScript;
+            std::vector<uint8_t> b(2 + 5 * f.args.size());
+            std::memcpy(b.data(), &f.id, 2);
+            for (size_t i = 0; i < f.args.size(); ++i)
+            {
+                b[2 + 5 * i] = 1; // a 32-bit number
+                std::memcpy(b.data() + 3 + 5 * i, &f.args[i], 4);
+            }
+            if (f.out >= 0 && out) // the script's own operand
+            {
+                const Image d = s.code();
+                b.insert(b.end(), d.data() + out->pos, d.data() + out->pos + out->len);
+            }
+            std::memset(ram() + code, 0, kWindow);
+            std::memcpy(ram() + code, b.data(), std::min<size_t>(b.size(), kWindow));
+            g_pending.len = static_cast<uint32_t>(b.size());
+            g_pending.base = code - s.ip;
+            std::memcpy(ram() + script, s.st, kSize);
+            std::memset(ram() + script + kOffLogicalOp, 0, 2); // its test is not part of the script's IF
+            w32(script + kOffBaseIp, g_pending.base);
+            w32(script + kOffIp, code);
+            for (int i = 0; i < kStackDepth; ++i)
+            {
+                uint32_t off;
+                std::memcpy(&off, s.st + kOffStack + 4 * i, 4);
+                w32(script + kOffStack + 4u * i, g_pending.base + off);
+            }
+        }
+
         // runs host commands of s until one needs the game (CallGame, the scratch is prepared), it yields, or it ends
+        Step runSteps(Script &s, uint32_t scratch);
+        // [sa] a command that throws (a file system error on a name: it ended the whole game on Windows) stops only its script
         Step run(Script &s, uint32_t scratch)
         {
-            const auto &d = *s.image;
+            try
+            {
+                return runSteps(s, scratch);
+            }
+            catch (const std::exception &e)
+            {
+                stop(s, std::string("stopped by an error: ") + e.what());
+                return Step::Yield;
+            }
+        }
+        Step runSteps(Script &s, uint32_t scratch)
+        {
+            const Image d = s.code();
             std::vector<Opd> a;
             std::string err;
             for (;;)
@@ -1283,13 +1715,13 @@ namespace gtasa::cleo
                 std::memcpy(&raw, d.data() + s.ip, 2);
                 const uint16_t id = raw & 0x7FFF;
                 const bool notFlag = raw & 0x8000;
-                const Op *op = findOp(id);
+                const Op *op = s.gameThread && scmOp(id) ? scmOp(id) : findOp(id);
                 bool special = false;
                 if (!op && id <= 0x0A49)
                     op = derivedOp(id, special);
-                if (!op && s.allowAny && id <= 0x0A49)
+                if (!op && s.access && id <= 0x0A49)
                 {
-                    // not in the table: the game reads the operands itself; nothing is checked (permissions=cleo_any)
+                    // not in the table: the game reads the operands itself; nothing is checked 
                     ++s.steps;
                     ++s.executed;
                     const uint32_t code = scratch + kScratchCode, script = scratch + kScratchScript;
@@ -1317,7 +1749,7 @@ namespace gtasa::cleo
                 }
                 if (!op)
                 {
-                    stop(s, special ? fmt<512>("opcode %04X reads its operands itself (a list or a jump): not supported", id)
+                    stop(s, special ? fmt<512>("opcode %04X moves the instruction pointer itself (a list or a jump): not supported", id)
                                     : id <= 0x0A49 && g_cmdsReady && !g_cmds.empty() ? fmt<512>("opcode %04X is not a command of this game", id)
                                     : id >= 0x0A8C && id <= 0x0B3F
                                         ? fmt<512>("opcode %04X is a CLEO command this build does not have (CLEO3 / CLEO4 / CLEO5 additions such as file "
@@ -1340,6 +1772,11 @@ namespace gtasa::cleo
                 ++s.executed;
                 const uint32_t next = s.ip + len;
                 auto fail = [&](const std::string &e) {
+                    if (s.gameThread) // [sa] one line in scmStep
+                    {
+                        s.why = e;
+                        return Step::Yield;
+                    }
                     stop(s, fmt<512>("opcode %04X %s: %s", id, op->name, e.c_str()));
                     return Step::Yield;
                 };
@@ -1347,6 +1784,7 @@ namespace gtasa::cleo
 
                 if (op->cls == Game)
                 {
+                    bool skipped = false;
                     // checks the game's handler does not make
                     for (const Opd &o : a)
                     {
@@ -1362,8 +1800,8 @@ namespace gtasa::cleo
                             Loc l;
                             if (!locate(s, o, l, err))
                                 return fail(err);
-                            if (l.global && isOut(o.kind) && !s.allowGlobals)
-                                return fail(fmt<512>("writes global variable at byte %u (mod.ini permissions=cleo_globals allows it)", l.at));
+                            if (l.global && (isOut(o.kind) || o.kind == 'g') && !s.access)
+                                return fail(std::string("writes a game script variable: ") + kAccessOff);
                         }
                         if (isOut(o.kind) && !isVarType(o.type))
                             return fail("an output operand is not a variable");
@@ -1381,7 +1819,20 @@ namespace gtasa::cleo
                                 // the game's handler checks the lookup for null (found in its code at start-up): a stale
                                 // handle inside the pool's range is passed on, as on the PC
                                 const auto ci = g_cmds.find(id);
-                                const bool inRange = (v >> 8) < r32(r32(pp) + 8);
+                                // -1 makes the lookup read the byte before the pool's flags; anything but FF there answers null
+                                const bool inRange = (v >> 8) < r32(r32(pp) + 8) || (v == 0xFFFFFFFFu && ram()[r32(r32(pp) + 4) - 1] != 0xFFu);
+                                const size_t at = static_cast<size_t>(&o - a.data());
+                                if (v == 0xFFFFFFFFu && ci != g_cmds.end() && at < 32 && ((ci->second.minusOk >> at) & 1u))
+                                    continue;
+                                if (id == 0x03CA || id == 0x056D || id == 0x056E) // [sa] "does it exist": no, whatever the number is
+                                {
+                                    setCond(s, false, notFlag);
+                                    s.ip = next;
+                                    if (s.gameThread)
+                                        return Step::Next;
+                                    skipped = true;
+                                    break;
+                                }
                                 if (!(ci != g_cmds.end() && ci->second.nullSafe && inRange))
                                     return fail(fmt<512>("%s handle 0x%X is not a live %s", o.kind == 'c' ? "ped" : o.kind == 'v' ? "vehicle" : "object", v,
                                                     o.kind == 'c' ? "ped" : o.kind == 'v' ? "vehicle" : "object"));
@@ -1391,6 +1842,23 @@ namespace gtasa::cleo
                             return fail(fmt<512>("model %d does not exist", static_cast<int32_t>(v)));
                         if (o.kind == 'p' && v > 1)
                             return fail(fmt<512>("player number %d", static_cast<int32_t>(v)));
+                    }
+                    if (skipped)
+                        continue;
+                    if (g_meleeCheck && id == 0x07FE && a.size() > 1)
+                    {
+                        uint32_t style = 0;
+                        if (val(1, style) && (style < 4 || style > 16))
+                        {
+                            if (!s.loggedMelee)
+                            {
+                                s.loggedMelee = true;
+                                logLine(s.who(), fmt<512>("%s: there is no fighting style %d (4-16); skipped (logged once)", op->name,
+                                                 static_cast<int32_t>(style)));
+                            }
+                            s.ip = next;
+                            continue;
+                        }
                     }
                     // [sa] pad 2 / 3 do not exist here (the game reads past its two pads): see g_padCheck
                     if (g_padCheck && (id == 0x00E1 || id == 0x00E2 || id == 0x0494) && !a.empty())
@@ -1407,7 +1875,7 @@ namespace gtasa::cleo
                                     logLine(s.who(), fmt<512>("pad 3 (CLEO for Android's touch zones) reads the digit keys 1-9 here (SA_CLEO_PAD3_KEYS=0: always false)"));
                                 }
                                 modkeys::noteScriptKey(s.mod, s.rel, 0x30u + btn); // [sa] SA_MODKEYS
-                                setCond(s, keyDown(0x30u + btn), notFlag);
+                                setCond(s, scriptKeyDown(s, 0x30u + btn), notFlag);
                                 s.ip = next;
                                 continue;
                             }
@@ -1427,22 +1895,8 @@ namespace gtasa::cleo
                     }
                     // [sa] the entity guard: refuse a creation that would pass the CLEO cap or eat the game's reserve of free slots
                     const char created = g_entityGuard ? createdKind(id) : 0;
-                    if (created)
-                    {
-                        pruneOwned();
-                        const PoolCount pc = poolCount(created);
-                        const size_t mine = ownedCount(created);
-                        const int cap = entityCap(created, pc.size);
-                        const uint32_t reserve = entityReserve(created, pc.size);
-                        if (pc.size && (static_cast<int64_t>(mine) >= cap || pc.free <= reserve))
-                        {
-                            if (!g_refused++)
-                                trainer::showToast(std::string("CLEO: too many ") + kindName(created) + ", a script was stopped");
-                            return fail(fmt<512>("refused: CLEO scripts have %zu %s (cap %d) and the game's pool has %u of %u slots free (%u kept "
-                                            "for the game); the thread stops and what it created is released",
-                                            mine, kindName(created), cap, pc.free, pc.size, reserve));
-                        }
-                    }
+                    if (std::string why; created && !roomFor(s, created, why))
+                        return fail(why);
                     // [sa] Mod places (sa_modplaces.h): note what the script creates and where (CREATE_CHAR 009A, CREATE_CAR 00A5, CREATE_OBJECT 0107 / 029B)
                     if ((id == 0x009A || id == 0x00A5 || id == 0x0107 || id == 0x029B) && a.size() >= (id == 0x009A ? 5u : 4u))
                     {
@@ -1489,6 +1943,25 @@ namespace gtasa::cleo
                             return fail("texture dictionary models\\txd\\" + name + ".txd is not on the disc: the game would wait for it for "
                                         "ever (LOAD_TXD_DICTIONARY; the .txd files of PC CLEO mods are not supported)");
                     }
+                    // [sa] what the handlers do not check themselves (read in their code)
+                    if (id == 0x03BC && spheresInUse() >= addr::kScriptSphereCount)
+                        return fail(fmt<512>("refused: all %u markers of the game are in use", addr::kScriptSphereCount));
+                    if (id == 0x04F7 && a.size() > 2)
+                    {
+                        uint32_t line = 0;
+                        if (!val(2, line))
+                            return fail(err);
+                        if (line < 1 || line > 4)
+                            return fail(fmt<512>("counter line %d is out of range (1-4)", static_cast<int32_t>(line)));
+                    }
+                    if ((id == 0x04D0 || id == 0x0656) && !a.empty())
+                    {
+                        uint32_t angle = 0;
+                        if (!val(id == 0x04D0 ? 1 : 0, angle))
+                            return fail(err);
+                        if (!(std::fabs(asF(angle)) <= 1.0e6f)) // not a number, too
+                            return fail("the angle is out of range");
+                    }
                     if (id == 0x0050 && s.st[kOffSp] >= kStackDepth)
                         return fail("GOSUB stack full (8)");
                     if (id == 0x0051 && s.st[kOffSp] == 0)
@@ -1511,11 +1984,12 @@ namespace gtasa::cleo
                     if (len > kWindow)
                         return fail("instruction longer than the copy window");
                     // the scratch: this instruction and what follows, then the script with IP on it
-                    const uint32_t code = scratch + kScratchCode, script = scratch + kScratchScript;
+                    const uint32_t shift = windowOffset(s, id, len); // [sa] see drawsByPlace
+                    const uint32_t code = scratch + kScratchCode + shift, script = scratch + kScratchScript;
                     if (!inRam(scratch, 0x3F0)) // a scratch the checked writes below would skip: never run the command then
                         return fail(fmt<512>("the job scratch 0x%X is outside guest RAM", scratch));
-                    const uint32_t n = std::min<uint32_t>(kWindow, static_cast<uint32_t>(d.size()) - s.ip);
-                    std::memset(ram() + code, 0, kWindow);
+                    const uint32_t n = std::min<uint32_t>(kWindow - shift, static_cast<uint32_t>(d.size()) - s.ip);
+                    std::memset(ram() + code, 0, kWindow - shift);
                     std::memcpy(ram() + code, d.data() + s.ip, n);
                     // a positive jump operand would go into main.scm: CLEO files mean "from the start of the file"
                     for (const Opd &o : a)
@@ -1553,8 +2027,48 @@ namespace gtasa::cleo
                     }
                     if (const char rk = releasedKind(id); rk && !a.empty() && val(0, g_pending.relHandle))
                         g_pending.released = rk;
+                    if (g_undoHolds && holds::about(id))
+                    {
+                        g_pending.holds = true;
+                        for (const Opd &o : a)
+                        {
+                            uint32_t v = 0;
+                            Loc l;
+                            if (isOut(o.kind))
+                                g_pending.out = o;
+                            else if (o.kind == 'g')
+                            {
+                                if (locate(s, o, l, err))
+                                    g_pending.nums.push_back(l.at);
+                            }
+                            else if (o.type <= 8 && eval(s, o, v, err))
+                                g_pending.nums.push_back(v);
+                        }
+                    }
                     ++s.gameCalls;
                     return Step::CallGame;
+                }
+
+                if (s.gameThread) // [sa] main.scm threads: what differs from a .cs script
+                {
+                    const int r = scmCommand(s, id, a, notFlag, err);
+                    if (r < 0)
+                        return fail(err);
+                    if (r > 0)
+                    {
+                        s.ip = next;
+                        return Step::Next;
+                    }
+                }
+
+                if (const int r = pointerCommand(s, id, a, notFlag, err)) // [sa] sa_cleo_ptr.inc
+                {
+                    if (r < 0)
+                        return fail(err);
+                    s.ip = next;
+                    if (s.gameThread)
+                        return Step::Next;
+                    continue;
                 }
 
                 // ---- host commands ----
@@ -1563,7 +2077,7 @@ namespace gtasa::cleo
                 {
                 case 0x004E:
                 case 0x0A93:
-                    stop(s, "the script ended itself", false);
+                    stop(s, "the script ended itself", false, true);
                     return Step::Yield;
                 case 0x0A95:
                 case 0x0A99:
@@ -1631,11 +2145,14 @@ namespace gtasa::cleo
                 case 0x0AA9:
                     setCond(s, true, notFlag);
                     break;
+                case 0x0485: // [sa] IS_PC_VERSION: see g_pcVersion (a .csa is a script of the mobile CLEO: the console's answer)
+                    setCond(s, g_pcVersion && lower(sa_util::u8(sa_util::pathOf(s.rel).extension())) != ".csa", notFlag);
+                    break;
                 case 0x0AB0:
                     if (!val(0, x))
                         return fail(err);
                     modkeys::noteScriptKey(s.mod, s.rel, x); // [sa] SA_MODKEYS
-                    setCond(s, keyDown(x), notFlag);
+                    setCond(s, scriptKeyDown(s, x), notFlag);
                     break;
                 case 0x0ADC:
                 {
@@ -1645,9 +2162,12 @@ namespace gtasa::cleo
                     std::string up = t;
                     for (char &c : up)
                         c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-                    const bool hit = !up.empty() && g_typed.size() >= up.size() && g_typed.compare(g_typed.size() - up.size(), up.size(), up) == 0;
-                    if (hit)
-                        g_typed.clear();
+                    const bool remapped = modkeymap::anyChange() && !up.empty() && modkeymap::askWord(s.keymap, s.mod, s.rel, up); // [sa] the player's own trigger for this word
+                    // [sa] the typed buffer is not cleared by a reader: each script uses the characters once (typedUsed)
+                    const bool typedHit = !up.empty() && g_typed.size() >= up.size() && g_typedCount - s.typedUsed >= up.size() && g_typed.compare(g_typed.size() - up.size(), up.size(), up) == 0;
+                    const bool hit = remapped || typedHit;
+                    if (typedHit && !remapped)
+                        s.typedUsed = g_typedCount;
                     setCond(s, hit, notFlag);
                     break;
                 }
@@ -1771,7 +2291,7 @@ namespace gtasa::cleo
                     std::string e2;
                     if (aliveCount() >= g_maxThreads)
                         return fail(fmt<512>("too many CLEO scripts running (%zu, SA_CLEO_MAX_THREADS)", g_maxThreads));
-                    auto ns = makeScript(s.mod, s.modDir, p, s.allowGlobals, e2);
+                    auto ns = makeScript(s.mod, s.modDir, p, s.access, e2);
                     if (!ns)
                         return fail("cannot start '" + t + "': " + e2);
                     for (size_t i = 1; i < a.size() && i <= 32; ++i)
@@ -1785,8 +2305,7 @@ namespace gtasa::cleo
                 {
                     // [sa] custom missions: the .cm (CLEO's mission script, the same bytecode) runs as one more host thread, one at a
                     // time; its own commands decide what a mission does (00D8 ends nothing here, 0A93 / 004E end it). It is NOT a game
-                    // mission: the game's mission state ($ONMISSION, cleanup, save) is not touched unless the script writes it
-                    // (mod.ini permissions=cleo_globals). Started from a main.scm (a script of the game itself) it is not reachable:
+                    // mission: the game's mission state ($ONMISSION, cleanup, save) is not touched unless the script writes it. Started from a main.scm (a script of the game itself) it is not reachable:
                     // the game's own engine does not know 0A94 (needs a main.scm hook: not supported).
                     std::string t;
                     if (a[0].type == 1 || a[0].type == 4 || a[0].type == 5)
@@ -1795,16 +2314,17 @@ namespace gtasa::cleo
                         return fail(err);
                     if (!safeRel(t))
                         return fail("bad mission file name '" + t + "'");
-                    const std::string base = lower(fs::path(t).extension().string()) == ".cm" ? t : t + ".cm";
+                    t = scriptFileName(t);
+                    const std::string base = lower(sa_util::u8(sa_util::pathOf(t).extension())) == ".cm" ? t : t + ".cm";
                     fs::path p;
                     bool found = findModFile(s, base, p) || findModFile(s, "cleo_missions/" + base, p);
                     if (!found)
                     {
                         std::error_code ec2;
-                        const std::string want = lower(fs::path(base).filename().string());
+                        const std::string want = lower(sa_util::u8(sa_util::pathOf(base).filename()));
                         for (fs::recursive_directory_iterator it(s.modDir, fs::directory_options::skip_permission_denied, ec2), end;
                              !ec2 && it != end; it.increment(ec2))
-                            if (it->is_regular_file(ec2) && lower(it->path().filename().string()) == want)
+                            if (it->is_regular_file(ec2) && lower(sa_util::u8(it->path().filename())) == want)
                             {
                                 p = it->path();
                                 found = true;
@@ -1826,7 +2346,7 @@ namespace gtasa::cleo
                     if (aliveCount() >= g_maxThreads)
                         return fail(fmt<512>("too many CLEO scripts running (%zu, SA_CLEO_MAX_THREADS)", g_maxThreads));
                     std::string e2;
-                    auto ns = makeScript(s.mod, s.modDir, p, s.allowGlobals, e2);
+                    auto ns = makeScript(s.mod, s.modDir, p, s.access, e2);
                     if (!ns)
                         return fail("cannot start mission '" + base + "': " + e2);
                     ns->mission = true;
@@ -1847,7 +2367,7 @@ namespace gtasa::cleo
                         char n[9] = {};
                         std::memcpy(n, o->st + kOffName, 8);
                         if (lower(n) == lower(t) && !o->done)
-                            stop(*o, "ended by " + s.rel, false);
+                            stop(*o, "ended by " + s.rel, false, true);
                     }
                     if (s.done)
                         return Step::Yield;
@@ -1879,6 +2399,36 @@ namespace gtasa::cleo
                 {
                     std::string f, out;
                     if (!text(s, a[1], f, err) || !format(s, f, a, 2, out, err) || !writeText(s, a[0], out, err))
+                        return fail(err);
+                    break;
+                }
+                case 0x0AB6: // the marker on the map: x, y and 0 (the map has no height); the variables stay as they are without one
+                {
+                    float mx = 0, my = 0;
+                    const bool set = mapmenu::waypoint(ram(), mx, my);
+                    if (set && (!writeVar(s, a[0], fromF(mx), err) || !writeVar(s, a[1], fromF(my), err) || !writeVar(s, a[2], fromF(0.0f), err)))
+                        return fail(err);
+                    setCond(s, set, notFlag);
+                    break;
+                }
+                case 0x0ADE: // "" for a key nobody has
+                {
+                    std::string k, t;
+                    Loc l;
+                    if (!text(s, a[0], k, err) || !locate(s, a[1], l, err))
+                        return fail(err);
+                    if (const auto it = g_labels.find(lower(k)); it != g_labels.end())
+                        t = it->second;
+                    else
+                        sa::textmod::gameText(k, t);
+                    size_t room = 4u * static_cast<size_t>(l.words) - 1u;
+                    if (t.size() > room) // not inside a letter
+                    {
+                        while (room > 0 && (static_cast<unsigned char>(t[room]) & 0xC0) == 0x80)
+                            --room;
+                        t.resize(room);
+                    }
+                    if (!writeText(s, a[1], t, err))
                         return fail(err);
                     break;
                 }
@@ -1921,7 +2471,7 @@ namespace gtasa::cleo
                     if (safeRel(t) && s.files.size() < 16)
                     {
                         const bool write = mode.find('w') != std::string::npos || mode.find('a') != std::string::npos;
-                        const fs::path p = write ? s.modDir / t : modPath(s, t);
+                        const fs::path p = write ? s.modDir / sa_util::pathOf(scriptFileName(t)) : modPath(s, t);
                         std::ios::openmode om = std::ios::binary;
                         om |= write ? std::ios::out : std::ios::in;
                         if (mode.find('a') != std::string::npos)
@@ -2024,19 +2574,15 @@ namespace gtasa::cleo
                     const bool rd = id == 0x0A8D;
                     if (!val(0, addr) || !val(1, size) || (!rd && !val(2, v)))
                         return fail(err);
-                    const memshim::Guest g{ram(), kRamSize};
-                    std::string what;
-                    const memshim::Res r = rd ? memshim::read(g, s.shim, addr, size, v, what) : memshim::write(g, addr, size, v, what);
-                    if (r != memshim::Res::Ok)
+                    if (!memoryAccess(s, addr, size, v, !rd, err))
+                        return fail(err);
+                    // [sa] Urbanize reads the people density of the game and multiplies its own with it: none while there is no room for more
+                    if (rd && addr == 0x8D2530u && !s.mod.empty() && s.mod == g_urbanizeMod) // dup-ok: an address of the PC game
                     {
-                        shimCount(g_shimMisses, fmt<512>("%s 0x%X (%u): ", rd ? "read" : "write", addr, size) + what);
-                        stop(s, fmt<512>("opcode %04X %s refused: %s 0x%X (%u bytes): %s (PC memory compatibility table, docs/CLEO.md)", id, op->name,
-                                    rd ? "read of" : "write to", addr, size, what.c_str()));
-                        return Step::Yield;
+                        const PoolCount pc = poolCount('c');
+                        if (static_cast<int>(ownedCount('c')) + 8 >= entityCap('c', pc.size) || pc.free <= entityReserve('c', pc.size) + 8)
+                            v = 0;
                     }
-                    shimCount(g_shimHits, (rd ? "read " : "write ") + what);
-                    if (s.shimLogged.size() < 64 && s.shimLogged.insert((rd ? "r" : "w") + what).second)
-                        logLine(s.who(), fmt<512>("memshim: %s 0x%X (%u bytes) = %s", rd ? "read" : "write", addr, size, what.c_str()));
                     if (rd && !writeVar(s, a[3], v, err))
                         return fail(err);
                     break;
@@ -2106,8 +2652,8 @@ namespace gtasa::cleo
                     }
                     else
                     {
-                        if (!s.allowMemory)
-                            return fail("memory writes need permissions=cleo_memory in mod.ini");
+                        if (!s.access)
+                            return fail(std::string("writes the game's memory: ") + kAccessOff);
                         std::memcpy(ram() + addr, &v, size);
                     }
                     break;
@@ -2133,6 +2679,15 @@ namespace gtasa::cleo
                     {
                         if (!val(1, y))
                             return fail(err);
+                        if (y > 4 && blockFiles()) // [sa] CLEO reads that many bytes into the variable and the ones after it (a whole array)
+                        {
+                            std::vector<uint8_t> b(y, 0);
+                            f.read(reinterpret_cast<char *>(b.data()), y);
+                            f.clear();
+                            if (!varBlock(s, a[2], b, true, err))
+                                return fail(err);
+                            break;
+                        }
                         uint32_t v = 0;
                         f.read(reinterpret_cast<char *>(&v), std::min<uint32_t>(y, 4));
                         f.clear();
@@ -2145,18 +2700,79 @@ namespace gtasa::cleo
                         if (!val(1, y) || !val(2, v))
                             return fail(err);
                         const auto pos = f.tellp();
-                        if (pos >= 0 && static_cast<size_t>(pos) + 4 > kMaxFileBytes)
-                            return fail("file larger than 1 MB");
+                        if (fileFull(s.modDir, pos, std::max<uint32_t>(y, 4)))
+                            return fail("no room for the file");
+                        if (y > 4 && blockFiles()) // [sa] CLEO writes that many bytes from the variable on (a whole array)
+                        {
+                            std::vector<uint8_t> b(y, 0);
+                            if (!varBlock(s, a[2], b, false, err))
+                                return fail(err);
+                            f.write(reinterpret_cast<const char *>(b.data()), y);
+                            f.flush();
+                            break;
+                        }
                         f.write(reinterpret_cast<const char *>(&v), std::min<uint32_t>(y, 4));
                         f.flush();
                     }
                     break;
                 }
                 default:
-                    return fail("host command not implemented");
+                {
+                    // [sa] CLEO+ and plug-in commands live in sa_cleo_plus.cpp
+                    PlusEnv env(s, a, next, notFlag);
+                    const plus::Res r = plus::run(env, s.plusState, id);
+                    if (r == plus::Res::Fail)
+                        return fail(env.err.empty() ? "failed" : env.err);
+                    if (r == plus::Res::Jumped)
+                        continue;
+                    if (r == plus::Res::Call)
+                    {
+                        if (s.gameThread || !inRam(scratch, 0x3F0))
+                            return fail("not possible here");
+                        if (std::string why; g_entityGuard && env.forward.then == plus::Env::Forward::Keep && !roomFor(s, env.forward.kind, why))
+                            return fail(why);
+                        prepareForward(s, scratch, env.forward, env.forward.then == plus::Env::Forward::Blocked ? &a.back() : env.forward.out >= 0 ? &a[static_cast<size_t>(env.forward.out)] : nullptr, next,
+                                       notFlag);
+                        return Step::CallGame;
+                    }
+                    if (r == plus::Res::NotMine)
+                        return fail("host command not implemented");
+                    break;
+                }
                 }
                 s.ip = next;
+                if (s.gameThread)
+                    return Step::Next;
             }
+        }
+
+        // [sa] a command of CLEO+ that the game did for us
+        void finishForward(Script &s)
+        {
+            using F = plus::Env::Forward;
+            const F &f = g_pending.forward;
+            const bool result = s.st[kOffCond] != 0;
+            s.st[kOffCond] = g_pending.cond[0];
+            std::memcpy(s.st + kOffLogicalOp, g_pending.cond + 1, 2);
+            s.ip = g_pending.next;
+            std::string err;
+            uint32_t h = 0;
+            if (f.then == F::Blocked)
+            {
+                writeVar(s, g_pending.out, result ? 0u : 1u, err); // not an entity: "something"
+                setCond(s, !result, g_pending.cond[3]);
+            }
+            else if (f.then == F::Keep && eval(s, g_pending.out, h, err))
+            {
+                const uint32_t p = entityPtr(f.kind, h);
+                if (!p)
+                    return;
+                s.owned.push_back({f.kind, h});
+                if (f.kind == 'j')
+                    ram()[p + addr::byfile::cleoext::kObjectKind] = 6;
+            }
+            else if (f.then == F::Needed && std::find(s.owned.begin(), s.owned.end(), std::make_pair(f.kind, f.handle)) == s.owned.end())
+                s.owned.push_back({f.kind, f.handle});
         }
 
         // after ProcessOneCommand: the copy back into the host thread
@@ -2166,6 +2782,11 @@ namespace gtasa::cleo
             const uint32_t script = scratch + kScratchScript, base = g_pending.base;
             const int ret = static_cast<int8_t>(v0 & 0xFF);
             const Op *op = findOp(g_pending.id);
+            if (g_pending.forward.fn) // [sa] a function, not a command: the thread's copy was not used
+            {
+                finishForward(s);
+                return true;
+            }
             if (ret == -1)
             {
                 stop(s, fmt<512>("opcode %04X %s is not handled by this game", g_pending.id, op ? op->name : "?"));
@@ -2186,7 +2807,7 @@ namespace gtasa::cleo
                 stop(s, fmt<512>("opcode %04X (not in the table) did not advance", g_pending.id));
                 return false;
             }
-            if (newIp < 0 || newIp >= size)
+            if (!g_pending.next && (newIp < 0 || newIp >= size))
             {
                 stop(s, fmt<512>("opcode %04X: jump outside the script", g_pending.id));
                 return false;
@@ -2210,6 +2831,18 @@ namespace gtasa::cleo
                 }
                 std::memcpy(s.st + kOffStack + 4 * i, &off, 4);
             }
+            if (g_pending.next)
+            {
+                finishForward(s);
+                return ret == 0;
+            }
+            if (uint32_t wake; !s.part.empty() && g_pending.id == 0x0001 && (std::memcpy(&wake, s.st + kOffWake, 4), static_cast<int32_t>(wake - r32(addr::kTimerMs)) > 0x3FFFFFFF))
+            {
+                const std::string key = s.part;
+                stop(s, kSceneOver, false);
+                g_urbanize.done(key); // [sa] "WAIT for ever"
+                return false;
+            }
             // [sa] what the script owns now (the entity guard; released when it ends)
             if (g_pending.created)
             {
@@ -2222,6 +2855,17 @@ namespace gtasa::cleo
             {
                 const std::pair<char, uint32_t> e{g_pending.released, g_pending.relHandle};
                 s.owned.erase(std::remove(s.owned.begin(), s.owned.end(), e), s.owned.end());
+            }
+            if (g_pending.holds)
+            {
+                uint32_t out = ~0u;
+                std::string e;
+                if (g_pending.out.kind)
+                    eval(s, g_pending.out, out, e);
+                const holds::Change c = holds::changeOf(g_pending.id, g_pending.nums, out, r32(addr::kScriptSpace + 12));
+                for (auto &o : g_scripts)
+                    o->held.givenBack(c);
+                s.held.note(c);
             }
             return ret == 0; // non-zero: the command asked the thread to wait (WAIT sets the wake time)
         }
@@ -2260,29 +2904,48 @@ namespace gtasa::cleo
                     if (!cont)
                         ++st->i; // yielded or stopped: next thread
                 }
-                // [sa] entities of ended scripts: MARK_*_AS_NO_LONGER_NEEDED through the game's own handler, on a blank thread
+                // [sa] after ended scripts: one command through the game's own handler, on a blank thread
+                const auto blankCall = [&](uint16_t opc, const std::vector<uint32_t> &args, bool global = false) {
+                    const uint32_t code = scratch + kScratchCode, script = scratch + kScratchScript;
+                    std::memset(ram() + code, 0, kWindow);
+                    std::memcpy(ram() + code, &opc, 2);
+                    if (global && !args.empty()) // one global variable: type 2 and its byte offset
+                    {
+                        ram()[code + 2] = 0x02;
+                        std::memcpy(ram() + code + 3, &args[0], 2);
+                    }
+                    for (size_t i = 0; i < args.size() && !global; ++i)
+                    {
+                        ram()[code + 2 + 5 * i] = 0x01; // a 32-bit number
+                        std::memcpy(ram() + code + 3 + 5 * i, &args[i], 4);
+                    }
+                    std::memset(ram() + script, 0, kSize);
+                    std::memcpy(ram() + script + kOffName, "cleorel", 7);
+                    ram()[script + kOffActive] = 1;
+                    w32(script + kOffBaseIp, code);
+                    w32(script + kOffIp, code);
+                    g_releaseInFlight = true;
+                    gs.done = false;
+                    gs.addr = addr::kFnProcessOneCommand;
+                    gs.a[0] = script;
+                };
+                // what stopped scripts held of the player (menus, locked controls ...)
+                if (!g_undo.empty() && inRam(scratch, 0x3F0))
+                {
+                    const holds::Undo u = std::move(g_undo.front());
+                    g_undo.pop_front();
+                    blankCall(u.id, u.args, u.global);
+                    return gs;
+                }
+                // their entities: MARK_*_AS_NO_LONGER_NEEDED
                 while (!g_release.empty() && inRam(scratch, 0x3F0))
                 {
                     const auto [kind, h] = g_release.front();
                     g_release.pop_front();
                     if (!liveHandle(poolPtrOf(kind), h))
                         continue;
-                    const uint16_t opc = kind == 'c' ? 0x01C2 : kind == 'v' ? 0x01C3 : 0x01C4;
-                    const uint32_t code = scratch + kScratchCode, script = scratch + kScratchScript;
-                    std::memset(ram() + code, 0, kWindow);
-                    std::memcpy(ram() + code, &opc, 2);
-                    ram()[code + 2] = 0x01; // a 32-bit number
-                    std::memcpy(ram() + code + 3, &h, 4);
-                    std::memset(ram() + script, 0, kSize);
-                    std::memcpy(ram() + script + kOffName, "cleorel", 7);
-                    ram()[script + kOffActive] = 1;
-                    w32(script + kOffBaseIp, code);
-                    w32(script + kOffIp, code);
                     ++g_released;
-                    g_releaseInFlight = true;
-                    gs.done = false;
-                    gs.addr = addr::kFnProcessOneCommand;
-                    gs.a[0] = script;
+                    blankCall(kind == 'c' ? 0x01C2 : kind == 'v' ? 0x01C3 : 0x01C4, {h});
                     return gs;
                 }
                 const uint32_t now = r32(addr::kTimerMs);
@@ -2299,6 +2962,12 @@ namespace gtasa::cleo
                         gs.done = false;
                         gs.addr = addr::kFnProcessOneCommand;
                         gs.a[0] = scratch + kScratchScript;
+                        if (const auto &f = g_pending.forward; f.fn) // [sa]
+                        {
+                            gs.addr = f.fn;
+                            for (size_t i = 0; i < f.args.size() && i < 4; ++i)
+                                gs.a[i] = f.args[i];
+                        }
                         return gs;
                     }
                 }
@@ -2309,6 +2978,48 @@ namespace gtasa::cleo
                 g_jobInFlight = false;
         }
 
+        ScriptState scriptStateOf(const Script &s);
+
+        // [sa] Urbanize (sa_cleo_urbanize.h): a look around every 10 frames, at most 3 new scenes at a time
+        void startUrbanizeParts()
+        {
+            constexpr size_t kMost = 48, kAtOnce = 3;
+            const auto root = urbanizeRoot();
+            if (!root || g_frame % 10 || g_urbanize.running() >= kMost)
+                return;
+            const uint32_t me = structPointer(*root);
+            const float density = asF(root->calls.empty() ? root->local(31) : root->calls.front().locals[31]); // 0 until its lists are there, or when there are enough people
+            if (!me || !(density > 0))
+                return;
+            urbanize::Now now;
+            now.guest = {ram(), kRamSize};
+            for (int i = 0; i < 3; ++i)
+                now.camera[i] = asF(r32(addr::kCameraMatrix + 0x30u + 4u * i));
+            now.area = static_cast<int>(r32(addr::kCurrArea));
+            now.ms = r32(addr::kTimerMs);
+            now.root = me;
+            now.rain = asF(r32(addr::byfile::cleoext::kRain)) > 0.2f;
+            now.hour = static_cast<int>(r32(addr::kClockHours) & 0xFFu);
+            if (!std::isfinite(now.camera[0]))
+                return;
+            for (const urbanize::Start &w : g_urbanize.poll(now, std::min(kAtOnce, kMost - g_urbanize.running())))
+            {
+                std::string err;
+                const auto s = makeScript(root->mod, root->modDir, w.script, root->access, err);
+                if (!s)
+                {
+                    logLine(root->mod, sa_util::u8(w.script.filename()) + ": " + err);
+                    g_urbanize.ended(w.key, true);
+                    continue;
+                }
+                s->part = w.key;
+                if (w.key.rfind("NODE:", 0) == 0 && w.locals.size() > 3) // [sa] a street scene: one line in `cleo log`, where
+                    logLine(root->mod, fmt<256>("%s: a street scene at %.0f %.0f %.0f", sa_util::u8(w.script.stem()).c_str(), asF(w.locals[1]), asF(w.locals[2]), asF(w.locals[3])));
+                for (size_t i = 0; i < w.locals.size() && i < 32; ++i)
+                    s->local(static_cast<int>(i)) = w.locals[i];
+                g_scripts.push_back(s);
+            }
+        }
         // ---- once per game frame (game thread) ----
         void tick()
         {
@@ -2345,6 +3056,8 @@ namespace gtasa::cleo
                     audio::removeAll();
                     g_jobInFlight = false;
                 }
+                if (!g_undo.empty() && !g_jobInFlight && trainer::playerReady())
+                    postFrameJob(); // no script runs any more: only what they held is given back
                 return;
             }
             if (!trainer::playerReady() || !r32(addr::kActiveScripts))
@@ -2367,8 +3080,10 @@ namespace gtasa::cleo
                             stop(*s, "the game was loaded again", false);
                     g_scripts.clear();
                     g_deferred.clear();
+                    g_undo.clear();    // the load put the controls, the camera and the menus back itself
                     g_release.clear(); // the loaded game has its own peds and vehicles: the old handles mean nothing now
                     g_modSig.clear();
+                    plus::forgetAll();
                     audio::removeAll();
                     g_jobInFlight = false;
                     logLine("game", std::string("a game was loaded (") + g_reloadWhy + "): CLEO scripts start again");
@@ -2386,13 +3101,17 @@ namespace gtasa::cleo
                         const auto t0 = std::chrono::steady_clock::now();
                         g_cmds = analyseCommands(ram());
                         size_t special = 0, nullSafe = 0;
+                        std::string noRow;
                         for (const auto &[id, c] : g_cmds)
                         {
                             special += c.special || c.error;
+                            if ((c.special || c.error) && !findOp(id)) // such a command stops a script: name it
+                                noRow += fmt<16>(" %04X", id);
                             nullSafe += c.nullSafe;
                         }
-                        logLine("game", fmt<512>("operand lists of %zu script commands read from the game's code in %.0f ms (%zu read their operands themselves, %zu cope with stale handles)",
-                                            g_cmds.size(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), special, nullSafe));
+                        logLine("game", fmt<512>("operand lists of %zu script commands read from the game's code in %.0f ms (%zu not readable this way, %zu cope with stale handles)%s%s",
+                                            g_cmds.size(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), special, nullSafe,
+                                            noRow.empty() ? "" : "; not usable by scripts:", noRow.c_str()));
                     }
                 }
                 g_started = true;
@@ -2428,6 +3147,8 @@ namespace gtasa::cleo
                 s->steps = 0;
             }
             // drop threads that ended long ago (kept a while for `cleo list`)
+            g_scripts.erase(std::remove_if(g_scripts.begin(), g_scripts.end(), [](const auto &s) { return s->done && !s->part.empty(); }), g_scripts.end());
+            startUrbanizeParts();
             if (g_scripts.size() > g_maxThreads / 2)
                 g_scripts.erase(std::remove_if(g_scripts.begin(), g_scripts.end(), [](const auto &s) { return s->done && !s->stopped; }),
                                 g_scripts.end());
@@ -2438,21 +3159,53 @@ namespace gtasa::cleo
                 g_running.clear();
                 g_stoppedByError.clear();
                 for (const auto &s : g_scripts)
-                    if (!s->done)
+                    if (!s->part.empty()) // [sa] the player knows the mod, not its scenes
+                        continue;
+                    else if (!s->done)
                         g_running.push_back(lower(s->mod + "/" + s->rel));
                     else if (s->stopped)
                         g_stoppedByError.push_back(lower(s->mod + "/" + s->rel) + ": " + s->why);
+                if (g_frame % 30 == 0)
+                {
+                    std::vector<ScriptState> now;
+                    for (const auto &s : g_scripts)
+                        if (s->part.empty())
+                            now.push_back(scriptStateOf(*s));
+                    if (!(now == g_states))
+                        g_states = std::move(now), ++g_stateRev;
+                }
             }
             if (g_jobInFlight && g_frame - g_jobFrame > 1200)
                 g_jobInFlight = false; // the trainer watchdog dropped it
             if (!g_deferred.empty())
                 startDeferred();
-            if (!g_jobInFlight && (!g_release.empty() || std::any_of(g_scripts.begin(), g_scripts.end(), [](const auto &s) { return !s->done; })))
+            if (!g_jobInFlight && (!g_release.empty() || !g_undo.empty() || std::any_of(g_scripts.begin(), g_scripts.end(), [](const auto &s) { return !s->done; })))
                 postFrameJob();
         }
 
         using modscript::once; // sa_modscript.h
+
+        // [sa] what became of one script. A command only the PC game has within a minute of play is the script's end here; after that it did run
+        ScriptState scriptStateOf(const Script &s)
+        {
+            ScriptState o{s.mod, s.rel, ScriptState::Runs, ""};
+            if (!s.done || !s.stopped || s.why == "stopped by command")
+                return o;
+            o.why = s.why;
+            const auto says = [&s](const char *part) { return s.why.find(part) != std::string::npos; };
+            constexpr uint64_t kAMinute = 60 * 30; // game frames
+            const bool pcOnly = says("refused") || says("not supported") || says("not handled") || says("not in the table");
+            o.state = says(kAccessOff) ? ScriptState::NeedsAccess : pcOnly && s.stopFrame - s.startFrame < kAMinute ? ScriptState::Cannot : ScriptState::Stopped;
+            return o;
+        }
     } // namespace
+
+    std::vector<ScriptState> scriptStates()
+    {
+        std::lock_guard<std::mutex> lock(g_runningMutex);
+        return g_states;
+    }
+    uint64_t scriptStatesRevision() { return g_stateRev.load(); }
 
     std::vector<MenuItem> menuItems()
     {
@@ -2469,12 +3222,12 @@ namespace gtasa::cleo
         for (const auto &e : md->enabledMods())
             for (fs::recursive_directory_iterator it(e.dir, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec))
             {
-                if (!it->is_regular_file(ec) || lower(it->path().extension().string()) != ".csi")
+                if (!it->is_regular_file(ec) || lower(sa_util::u8(it->path().extension())) != ".csi")
                     continue;
                 MenuItem m;
                 m.mod = e.name;
-                m.rel = fs::relative(it->path(), e.dir, ec).generic_string();
-                std::string t = it->path().stem().string();
+                m.rel = sa_util::u8Generic(fs::relative(it->path(), e.dir, ec));
+                std::string t = sa_util::u8(it->path().stem());
                 for (const char *pre : {"sa_", "gtasa_", "sa.", "gtasa."})
                     if (lower(t).rfind(pre, 0) == 0 && t.size() > std::strlen(pre))
                         t = t.substr(std::strlen(pre));
@@ -2506,11 +3259,11 @@ namespace gtasa::cleo
                 if (e.name == mod)
                 {
                     std::string err;
-                    auto s = makeScript(e.name, e.dir, e.dir / rel, modAllowsGlobals(e.dir), err);
+                    auto s = makeScript(e.name, e.dir, e.dir / sa_util::pathOf(rel), !core::modinstall::scriptsRevoked(e.dir), err);
                     if (!s)
                         return logLine(mod, rel + ": " + err);
                     logLine(s->who(), "started from the list");
-                    trainer::showToast("CLEO: " + fs::path(rel).stem().string() + " started");
+                    trainer::showToast("CLEO: " + sa_util::u8(sa_util::pathOf(rel).stem()) + " started");
                     g_scripts.push_back(s);
                     return;
                 }
@@ -2523,7 +3276,7 @@ namespace gtasa::cleo
                 if (!s->done && s->mod == mod && lower(s->rel) == lower(rel))
                 {
                     stop(*s, "stopped from the list", false);
-                    trainer::showToast("CLEO: " + fs::path(rel).stem().string() + " stopped");
+                    trainer::showToast("CLEO: " + sa_util::u8(sa_util::pathOf(rel).stem()) + " stopped");
                 }
         });
     }
@@ -2568,6 +3321,122 @@ namespace gtasa::cleo
         return g_stoppedByError;
     }
 
+    // [sa] Commands a script file needs that this version does not run: the file is walked command by command from offset 0,
+    // following jumps / GOSUBs / CLEO calls / switch tables (the same walk as tools/cleo_opcodes.py). A command is "missing" when it
+    // is not in the tables, is refused (and not run by the PC-memory shim), or is a CLEO-range id nobody knows; the walk of a path
+    // ends there when its operands cannot be read. Names come from sa_cleo_plus_names.inc, otherwise the id.
+    uint32_t commandBytes(const std::vector<uint8_t> &code)
+    {
+        if (code.size() < 2)
+            return 0;
+        const uint16_t id = static_cast<uint16_t>((code[0] | code[1] << 8) & 0x7FFF);
+        bool special = false;
+        const Op *op = derivedOp(id, special);
+        std::vector<Opd> operands;
+        uint32_t len = 0;
+        std::string err;
+        return op && decodeAt(code, 0, *op, operands, len, err) ? len : 0u;
+    }
+
+    bool commandsKnown() { return g_cmdsReady; }
+    const char *blindObjectKinds(uint16_t id)
+    {
+        const auto c = g_cmds.find(id);
+        if (c == g_cmds.end() || c->second.special || c->second.error || c->second.cond || c->second.nullSafe ||
+            c->second.kinds.find_first_of("cvj") == std::string::npos)
+            return nullptr;
+        return c->second.kinds.c_str();
+    }
+
+    std::vector<std::string> missingCommands(const std::vector<uint8_t> &image)
+    {
+        static const std::unordered_map<uint16_t, const char *> names = {
+#define CLEO_NAME(id, name) {id, name},
+#include "game/sa_cleo_plus_names.inc"
+#undef CLEO_NAME
+        };
+        std::vector<std::string> out;
+        std::set<uint16_t> seenIds;
+        std::set<uint32_t> seen;
+        std::vector<uint32_t> work{0};
+        std::vector<Opd> a;
+        std::string err;
+        size_t steps = 0;
+        auto note = [&](uint16_t id, const char *known) {
+            if (!seenIds.insert(id).second)
+                return;
+            if (known)
+                out.push_back(known);
+            else if (auto it = names.find(id); it != names.end())
+                out.push_back(it->second);
+            else
+                out.push_back(fmt<32>("%04X", id));
+        };
+        while (!work.empty() && steps < 200000)
+        {
+            uint32_t ip = work.back();
+            work.pop_back();
+            while (ip + 2 <= image.size() && seen.insert(ip).second && ++steps < 200000)
+            {
+                uint16_t raw;
+                std::memcpy(&raw, image.data() + ip, 2);
+                const uint16_t id = raw & 0x7FFF;
+                const Op *op = findOp(id);
+                bool special = false;
+                if (!op && id <= 0x0A49)
+                    op = derivedOp(id, special);
+                if (!op)
+                {
+                    if (id > 0x0A49)
+                        note(id, nullptr); // CLEO range: a command this build has no table row for
+                    break;                 // (a game command without an operand list: the walk of this path ends)
+                }
+                uint32_t len = 0;
+                if (!decodeAt(image, ip, *op, a, len, err))
+                    break;
+                if (op->cls == Deny && !(g_memshim && shimOp(id)))
+                    note(id, op->name);
+                for (size_t i = 0; i < a.size(); ++i)
+                    if (a[i].kind == 'l' && a[i].type <= 8)
+                    {
+                        const uint32_t t = jumpTarget(a[i].raw);
+                        if (t < image.size())
+                            work.push_back(t);
+                    }
+                if (id == 0x0002 || id == 0x004E || id == 0x0A93 || id == 0x0051 || id == 0x0AB2)
+                    break;
+                ip += len;
+            }
+        }
+        return out;
+    }
+
+    namespace
+    {
+        // [sa] The sandstorm particle colour a script wrote into the PC game's code (memshim kCode rows; SA Snow Conversion's Snow
+        // Tweaks makes it white for its blizzard): the console has it as immediates of CWeather::AddRain, so the colour arguments of
+        // that one FxPrtMult_c constructor call are replaced. Other callers run as they are. SA_CLEO_PC_CODE=0: off.
+        PS2Runtime::RecompiledFunction g_prtMultOrig = nullptr;
+        PS2_GUEST_CC void prtMultHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            float rgb[3];
+            if (GPR_U32(ctx, 31) == addr::kSandstormPrtMultReturn && memshim::sandstormColour(rgb))
+                for (int i = 0; i < 3; ++i)
+                    ctx->f[12 + i] = rgb[i];
+            g_prtMultOrig(rdram, ctx, runtime);
+        }
+    }
+
+    void installScm(PS2Runtime &runtime)
+    {
+        const bool on = enabled() && sa_env::defaultOn("SA_SCM_CLEO") && trainer::guestAvailable() && mods::current();
+        diag::health::add("scmcleo", "CLEO commands in a mod's main.scm (SA_SCM_CLEO=0: off)", on);
+        if (on)
+            core::hook::replace(runtime, addr::kFnProcessOneCommand, &scmHook, g_scmOrig, "scmcleo", "scmcleo");
+        if (enabled() && trainer::guestAvailable() && mods::current() && sa_env::defaultOn("SA_CLEO_PC_CODE"))
+            core::hook::replace(runtime, addr::kFnFxPrtMultCtor, &prtMultHook, g_prtMultOrig, "cleo-pccode");
+    }
+
     bool enabled()
     {
         return sa_env::defaultOn("SA_CLEO");
@@ -2583,12 +3452,6 @@ namespace gtasa::cleo
             g_maxSteps = std::max(10, sa_env::intOr("SA_CLEO_STEPS", 0));
         if (sa_env::isSet("SA_CLEO_FRAME_MS"))
             g_frameBudgetMs = std::max(0.5, sa_env::doubleOr("SA_CLEO_FRAME_MS", 0.0));
-        if (sa_env::isSet("SA_CLEO_GLOBALS"))
-            g_allowGlobals = sa_env::is1("SA_CLEO_GLOBALS");
-        if (sa_env::isSet("SA_CLEO_ANY"))
-            g_allowAny = sa_env::is1("SA_CLEO_ANY");
-        if (sa_env::isSet("SA_CLEO_MEMORY"))
-            g_allowMemory = sa_env::is1("SA_CLEO_MEMORY");
         if (const int e = sa_env::intOr("SA_CLEO_MAX_THREADS", 0); e > 0)
             g_maxThreads = static_cast<size_t>(std::min(1024, e));
         if (const auto v = sa_env::optSet("SA_CLEO_ENTITY_GUARD"))
@@ -2603,11 +3466,15 @@ namespace gtasa::cleo
             g_releaseOnEnd = *v;
         if (const auto v = sa_env::optSet("SA_CLEO_PAD3_KEYS"))
             g_pad3Keys = *v;
+        if (const auto v = sa_env::optSet("SA_CLEO_MELEE_CHECK"))
+            g_meleeCheck = *v;
         if (const auto v = sa_env::optSet("SA_CLEO_PAD_CHECK"))
             g_padCheck = *v;
         if (const auto v = sa_env::optSet("SA_CLEO_MEMSHIM"))
             g_memshim = *v;
         g_txdCheck = sa_env::defaultOn("SA_CLEO_TXD_CHECK");
+        g_undoHolds = sa_env::defaultOn("SA_CLEO_UNDO_HOLDS");
+        g_pcVersion = sa_env::defaultOn("SA_CLEO_PC_VERSION");
         trainer::addFrameCallback(tick);
         ps2control::addCommand("cleo", [](const std::string &args, ps2control::Reply reply) {
             std::string verb, rest;
@@ -2643,6 +3510,19 @@ namespace gtasa::cleo
                         if (!s->why.empty())
                             out += " why=" + s->why;
                     }
+                    r(out);
+                });
+            if (verb == "owned") // [sa] everything the scripts made: kind, handle, place, script
+                return onGame([r] {
+                    pruneOwned();
+                    std::string out = "ok";
+                    for (const auto &s : g_scripts)
+                        for (const auto &[kind, h] : s->owned)
+                            if (const uint32_t p = entityPtr(kind, h))
+                            {
+                                const uint32_t m = r32(p + 0x14), at = m ? m + 0x30 : p + 4;
+                                out += fmt<512>(" ;; %c %u %.2f %.2f %.2f %s", kind, h, asF(r32(at)), asF(r32(at + 4)), asF(r32(at + 8)), sa_util::u8(sa_util::pathOf(s->rel).stem()).c_str());
+                            }
                     r(out);
                 });
             if (verb == "reload")
@@ -2693,10 +3573,10 @@ namespace gtasa::cleo
                                 return r("error not a CLEO script (.cs / .csa / .cs3 / .cs4 / .csi / .cm)");
                             if (aliveCount() >= g_maxThreads)
                                 return r(fmt<512>("error too many CLEO scripts running (%zu)", g_maxThreads));
-                            auto s = makeScript(e.name, e.dir, p, modAllowsGlobals(e.dir), err);
+                            auto s = makeScript(e.name, e.dir, p, !core::modinstall::scriptsRevoked(e.dir), err);
                             if (!s)
                                 return r("error " + err);
-                            if (lower(p.extension().string()) == ".cm")
+                            if (lower(sa_util::u8(p.extension())) == ".cm")
                                 s->mission = true;
                             logLine(s->who(), "started by command");
                             g_scripts.push_back(s);
@@ -2704,6 +3584,12 @@ namespace gtasa::cleo
                         }
                     r("error no enabled mod " + mod);
                 });
+            if (verb == "scm") // [sa] main.scm threads: commands run here, the last text entry
+            {
+                std::lock_guard<std::mutex> lock(g_scm.formMutex);
+                return r(fmt<512>("ok commands=%llu failed=%llu form=%d keys=%zu shown=%s", static_cast<unsigned long long>(g_scm.run.load()),
+                                  static_cast<unsigned long long>(g_scm.failed.load()), g_scm.formOpen ? 1 : 0, g_scm.keys.queue.size(), g_scm.shown.c_str()));
+            }
             if (verb == "shared")
                 return onGame([r] {
                     std::string out = "ok";
@@ -2729,7 +3615,7 @@ namespace gtasa::cleo
                         out += fmt<512>(" ;; refused %llu x ", static_cast<unsigned long long>(n)) + k;
                     r(out);
                 });
-            r("error usage: cleo list | reload [MOD] | start MOD/FILE | stop MOD[/FILE] | log [N] | shared | memshim [table]");
+            r("error usage: cleo list | reload [MOD] | start MOD/FILE | stop MOD[/FILE] | log [N] | shared | memshim [table] | scm");
         });
     }
 }

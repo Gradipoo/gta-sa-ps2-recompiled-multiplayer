@@ -4,7 +4,7 @@
 #include "util/bytes.h" // putLe32
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
-#include "game/sa_rwpc.h"
+#include "core/rw/rwpc.h"
 
 #include <algorithm>
 #include <cmath>
@@ -302,7 +302,7 @@ namespace sa::carlogic
         return sa_env::defaultOn("SA_CARLOGIC_DAMOK");
     }
 
-    int okSibling(const sa::rwpc::Clump &c, int frame)
+    int okSibling(const core::rw::pc::Clump &c, int frame)
     {
         const std::string &n = c.frames[size_t(frame)].name;
         if (n.size() < 5 || n.compare(n.size() - 4, 4, "_dam") != 0)
@@ -314,10 +314,10 @@ namespace sa::carlogic
         return -1;
     }
 
-    int damagedAtOk(sa::rwpc::Clump &c)
+    int damagedAtOk(core::rw::pc::Clump &c)
     {
         int changed = 0;
-        std::vector<sa::rwpc::Mat> local(c.frames.size());
+        std::vector<core::rw::pc::Mat> local(c.frames.size());
         for (size_t i = 0; i < c.frames.size(); ++i)
         {
             const int ok = okSibling(c, int(i));
@@ -337,7 +337,7 @@ namespace sa::carlogic
         {
             c.frames[i].local = local[i];
             const int p = c.frames[i].parent;
-            c.frames[i].ltm = p < 0 ? sa::rwpc::Mat{} : sa::rwpc::mul(c.frames[size_t(p)].ltm, local[i]);
+            c.frames[i].ltm = p < 0 ? core::rw::pc::Mat{} : core::rw::pc::mul(c.frames[size_t(p)].ltm, local[i]);
         }
         return changed;
     }
@@ -368,25 +368,28 @@ namespace sa::carlogic
             why = name + ": " + m;
             return false;
         };
+        // a UV animation dictionary in front of the clump: the collision and the frames are in the clump
+        if (const size_t at = core::rw::pc::clumpStart(pcDff.data(), pcDff.size()); at > 0 && at < pcDff.size())
+            return buildStandIn(std::vector<uint8_t>(pcDff.begin() + static_cast<std::ptrdiff_t>(at), pcDff.end()), discEntry, name, out, report, why);
         std::string err;
         Layout dl, pl;
         if (!layoutOf(discEntry, dl, err))
             return fail("disc DFF: " + err);
         if (!layoutOf(pcDff, pl, err))
             return fail("PC DFF: " + err);
-        if (sa::rwpc::dffPlatform(discEntry.data(), discEntry.size()) != "PS2")
+        if (core::rw::pc::dffPlatform(discEntry.data(), discEntry.size()) != "PS2")
             return fail("the disc entry is not a console DFF");
-        if (sa::rwpc::dffPlatform(pcDff.data(), pcDff.size()) != "PC")
+        if (core::rw::pc::dffPlatform(pcDff.data(), pcDff.size()) != "PC")
             return fail("the mod file is not a PC DFF");
         if (!dl.hasCol)
             return fail("the disc DFF has no embedded collision chunk");
         if (!parseCollBody(discEntry.data() + dl.col.body, dl.col.size, R.discCol, err))
             return fail("disc collision body does not parse: " + err);
 
-        sa::rwpc::Clump disc, pc;
-        if (!sa::rwpc::parseDff(discEntry.data(), discEntry.size(), disc, err))
+        core::rw::pc::Clump disc, pc;
+        if (!core::rw::pc::parseDff(discEntry.data(), discEntry.size(), disc, err))
             return fail("disc DFF: " + err);
-        if (!sa::rwpc::parseDff(pcDff.data(), pcDff.size(), pc, err))
+        if (!core::rw::pc::parseDff(pcDff.data(), pcDff.size(), pc, err))
             return fail("PC DFF: " + err);
         if (disc.frames.size() != dl.frames || pc.frames.size() != pl.frames)
             return fail("frame lists disagree with their structs");
@@ -417,16 +420,16 @@ namespace sa::carlogic
             }
         }
         std::vector<uint8_t> dff(discEntry.begin(), discEntry.begin() + std::min(discEntry.size(), dl.clumpEnd));
-        std::vector<sa::rwpc::Mat> abs(disc.frames.size());
+        std::vector<core::rw::pc::Mat> abs(disc.frames.size());
         for (size_t i = 0; i < disc.frames.size(); ++i)
         {
             const auto &f = disc.frames[i];
-            sa::rwpc::Mat local = f.local;
+            core::rw::pc::Mat local = f.local;
             if (f.parent >= 0 && pcOf[i] >= 0)
             {
-                const sa::rwpc::Mat want = pc.frames[size_t(pcOf[i])].ltm;
-                const sa::rwpc::Mat par = abs[size_t(f.parent)];
-                local = sa::rwpc::mul(sa::rwpc::inverse(par), want);
+                const core::rw::pc::Mat want = pc.frames[size_t(pcOf[i])].ltm;
+                const core::rw::pc::Mat par = abs[size_t(f.parent)];
+                local = core::rw::pc::mul(core::rw::pc::inverse(par), want);
                 bool ok = true;
                 float diff = 0;
                 const float *a = &local.right[0], *b = &f.local.right[0];
@@ -453,7 +456,7 @@ namespace sa::carlogic
             {
                 R.discOnlyNames.push_back(f.name.empty() ? std::string("(unnamed ") + std::to_string(i) + ")" : f.name);
             }
-            abs[i] = f.parent < 0 ? sa::rwpc::Mat{} : sa::rwpc::mul(abs[size_t(f.parent)], local);
+            abs[i] = f.parent < 0 ? core::rw::pc::Mat{} : core::rw::pc::mul(abs[size_t(f.parent)], local);
         }
         for (size_t i = 0; i < pc.frames.size(); ++i)
             if (pc.frames[i].parent >= 0 && !pcTaken[i])
@@ -478,7 +481,7 @@ namespace sa::carlogic
                 {
                     const float p[3] = {(c & 1 ? g.boundsMax : g.boundsMin)[0], (c & 2 ? g.boundsMax : g.boundsMin)[1], (c & 4 ? g.boundsMax : g.boundsMin)[2]};
                     float o[3];
-                    sa::rwpc::apply(f.ltm, p, o);
+                    core::rw::pc::apply(f.ltm, p, o);
                     for (int i = 0; i < 3; ++i)
                     {
                         R.bodyMin[i] = any ? std::min(R.bodyMin[i], o[i]) : o[i];
@@ -557,8 +560,8 @@ namespace sa::carlogic
 
         // ---- self check: the output parses, has the PC's absolute frame positions and the intended collision
         {
-            sa::rwpc::Clump chk;
-            if (!sa::rwpc::parseDff(out.data(), out.size(), chk, err) || chk.frames.size() != disc.frames.size())
+            core::rw::pc::Clump chk;
+            if (!core::rw::pc::parseDff(out.data(), out.size(), chk, err) || chk.frames.size() != disc.frames.size())
             {
                 out.clear();
                 return fail("stand-in does not parse back: " + err);

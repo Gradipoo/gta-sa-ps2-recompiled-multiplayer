@@ -2,6 +2,7 @@
 // the game's own files with src/debug/bundle.h (scrubbed like tools/bugreport.py: src/debug/scrub.h). A computer uses
 // tools/report.py; `GTASALauncher --report-test --native-report` runs this one there, for the test. Nothing is uploaded.
 #include "report_plan.h"
+#include "phone_build.h"
 
 #include "core/files.h"
 #include "core/text.h"
@@ -93,6 +94,8 @@ namespace launcher::report
             t += "platform: Apple (iOS or macOS)\n";
 #elif defined(_WIN32)
             t += "platform: Windows\n";
+#elif defined(__FreeBSD__)
+            t += "platform: FreeBSD\n";
 #else
             t += "platform: Linux\n";
 #endif
@@ -142,6 +145,10 @@ namespace launcher::report
                 add("logs/launcher/" + entries[i].name, p, sa_debug::Item::Text);
             }
             r.inIt.push_back("the launcher's newest task logs (what each setup, install or pack printed; device ids and tokens removed)");
+            if (const phonebuild::Control *c = phonebuild::control(); c && c->root) // a pack build on this phone that stopped or failed
+                for (const char *n : {"build.log", "status.txt"})
+                    if (const std::string body = core::readTail(c->root() / n, 2u << 20); !body.empty())
+                        add(std::string("logs/phone-build/") + n, stageText(std::string("phone-build-") + n, tasklog::scrub(body)), sa_debug::Item::Text);
         }
         if (plan.crashes)
         {
@@ -150,7 +157,7 @@ namespace launcher::report
             {
                 for (sa_debug::Item &it : sa_debug::itemsFromFolder(pathText(folder), "crash/" + core::pathLeaf(folder) + "/"))
                     items.push_back(std::move(it));
-                r.inIt.push_back("the newest crash, freeze or F9 capture report (" + core::pathLeaf(folder) + "): the state and its frames");
+                r.inIt.push_back("the newest crash, freeze or bug capture report (" + core::pathLeaf(folder) + "): the state and its frames");
             }
         }
         if (plan.device)
@@ -160,6 +167,8 @@ namespace launcher::report
             for (const char *n : {"last_failure.txt", "launch_state.txt", "driver_fallback.txt"})
                 if (fs::exists(f.logs / n))
                     add(std::string("device/") + n, f.logs / n, sa_debug::Item::Text);
+            if (fs::exists(f.build / "pack" / "pack.json")) // which pack: its version, interface and where it was built
+                add("device/pack.json", f.build / "pack" / "pack.json", sa_debug::Item::Text);
             add("device-launcher.txt", stageText("device-launcher.txt", launcherDevice(f)), sa_debug::Item::Text);
             r.inIt.push_back("the device and system: make, model, OS, GPU and driver (no serial numbers, accounts or addresses)");
         }
@@ -169,6 +178,8 @@ namespace launcher::report
                 add("sa.ini", f.build / "sa.ini", sa_debug::Item::Ini);
             if (fs::exists(f.build / "launcher.ini"))
                 add("launcher.ini", f.build / "launcher.ini", sa_debug::Item::Ini);
+            if (const fs::path touch = f.memoryCard.parent_path() / "touch_controls.json"; fs::exists(touch))
+                add("touch_controls.json", touch, sa_debug::Item::Text);
             r.inIt.push_back("the settings (sa.ini, launcher.ini) without the disc's path");
         }
         if (plan.mods)

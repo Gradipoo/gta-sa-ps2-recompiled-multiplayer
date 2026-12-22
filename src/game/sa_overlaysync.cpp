@@ -60,6 +60,7 @@ namespace gtasa::overlaysync
         bool g_ok = false; // the picture's frames found
         Rec g_a, g_b;
         float g_alpha = 1.0f;
+        int64_t g_drawnFor = 0; // the picture time g_a and g_b were found for
         camview::View g_live{}, g_shown{};
         std::vector<uint32_t> g_req;
 
@@ -91,6 +92,59 @@ namespace gtasa::overlaysync
             return r;
         }
 
+        // ---- heads: watched as the person's address + 1 ----
+        constexpr uint32_t kHead = 1u;
+        struct Head
+        {
+            uint32_t ped = 0;
+            int64_t stamp = 0;
+            float off[3] = {}; // from the person's middle to the head, calmed
+        };
+        Head g_heads[16]; // game thread
+
+        // From the first bone (the person's own place) to the head's joint. The bones may be one or more frames old; both are equally old.
+        bool headFromRoot(uint32_t ped, float off[3])
+        {
+            const uint32_t clump = rd32(ped + addr::kEntRwObject), link = inRam(clump, 0x10) ? rd32(clump + addr::kClumpAtomics) : 0;
+            if (!inRam(link, 0x10) || link == clump + addr::kClumpAtomics)
+                return false;
+            const uint32_t skin = link - addr::kAtomicLink + rd32(addr::kHAnimInSkin), h = inRam(skin, 4) ? rd32(skin) : 0;
+            if (!inRam(h, 0x14))
+                return false;
+            const uint32_t n = std::min(rd32(h + 4u), 64u), matrices = rd32(h + 8u), ids = rd32(h + 0x10u);
+            if (!n || !inRam(matrices, 0x40u * n) || !inRam(ids, 0x10u * n))
+                return false;
+            for (uint32_t i = 1; i < n; ++i)
+                if (rd32(ids + 0x10u * i) == addr::kBoneHead)
+                {
+                    for (uint32_t k = 0; k < 3; ++k)
+                        off[k] = rdf(matrices + 0x40u * i + 0x30u + 4u * k) - rdf(matrices + 0x30u + 4u * k);
+                    return std::hypot(off[0], off[1]) < 1.2f && std::fabs(off[2]) < 1.2f;
+                }
+            return false;
+        }
+
+        Rows readHead(uint32_t ped, int64_t stamp)
+        {
+            Rows r = readRows(ped);
+            Head &h = *std::min_element(std::begin(g_heads), std::end(g_heads), [&](const Head &a, const Head &b) {
+                return a.ped == ped ? b.ped != ped : b.ped != ped && a.stamp < b.stamp; // its own place, else the one not used for the longest time
+            });
+            const double ms = h.ped == ped ? double(stamp - h.stamp) / 1e6 : -1.0;
+            const bool known = ms >= 0.0 && ms < 250.0;
+            const float k = known ? 1.0f - std::exp(static_cast<float>(-ms) / 120.0f) : 1.0f;
+            float off[3] = {};
+            if (!headFromRoot(ped, off))
+                off[0] = off[1] = 0.0f, off[2] = 0.68f; // standing
+            for (int i = 0; i < 3; ++i)
+            {
+                h.off[i] = known ? h.off[i] + (off[i] - h.off[i]) * k : off[i];
+                r.m[3][i] += h.off[i];
+            }
+            h.ped = ped, h.stamp = stamp;
+            return r;
+        }
+
         // the frame just updated: its camera and the watched entities, with its game time stamp (game thread)
         void recordFrame()
         {
@@ -119,7 +173,7 @@ namespace gtasa::overlaysync
                 if (r.n < kMaxEnts && inRam(e, 0x40))
                 {
                     r.ent[r.n] = e;
-                    r.rows[r.n] = readRows(e);
+                    r.rows[r.n] = e & kHead ? readHead(e - kHead, stamp) : readRows(e);
                     ++r.n;
                 }
             ++g_next;
@@ -154,6 +208,17 @@ namespace gtasa::overlaysync
 
     bool syncActive() { return g_on; }
 
+    // the view of g_a, g_b and g_alpha
+    static void showRecords()
+    {
+        g_ok = g_a.camOk && g_b.camOk;
+        g_shown = g_live;
+        if (!g_ok)
+            return;
+        const Rows c = overlaymath::blend(g_camMatrix ? g_a.camMatrix : g_a.cam, g_camMatrix ? g_b.camMatrix : g_b.cam, g_alpha);
+        g_shown = toView(c, g_a.tanH + (g_b.tanH - g_a.tanH) * g_alpha, g_a.tanV + (g_b.tanV - g_a.tanV) * g_alpha, g_b.mode, true);
+    }
+
     void syncFrame()
     {
         const int id = ImGui::GetCurrentContext() ? ImGui::GetFrameCount() : -1;
@@ -161,10 +226,12 @@ namespace gtasa::overlaysync
             return;
         g_frameId = id;
         g_live = camview::readView();
-        g_shown = g_live;
-        g_ok = false;
         if (!g_on)
+        {
+            g_shown = g_live;
+            g_ok = false;
             return;
+        }
         std::sort(g_req.begin(), g_req.end());
         g_req.erase(std::unique(g_req.begin(), g_req.end()), g_req.end());
         if (g_req.size() > static_cast<size_t>(kMaxEnts))
@@ -196,39 +263,43 @@ namespace gtasa::overlaysync
                         g_b = g_ring[idx[br.b]];
                     else
                         g_b = g_a;
+                    g_drawnFor = shown;
+                }
+                // A picture whose time is not known: what the last one was drawn with, else the frame before the newest. Not the live
+                // state, which is one or more pictures ahead: the names would jump there and back.
+                else if (!(g_ok && g_drawnFor <= newest && newest - g_drawnFor < 500000000ll))
+                {
+                    g_a = g_b = g_ring[idx[std::max(cnt - 2, 0)]];
+                    g_alpha = 1.0f;
+                    g_drawnFor = 0;
                 }
             }
         }
         g_req.clear();
         std::lock_guard<std::mutex> lock(g_statMu);
         ++g_st.frames;
-        if (shown <= 0)
-        {
-            ++g_st.noStamp;
-            return;
-        }
         if (!newest)
         {
             ++g_st.empty;
+            g_shown = g_live;
+            g_ok = false;
             return;
         }
+        if (shown <= 0)
+            ++g_st.noStamp;
+        else if (!br.ok)
+            ++g_st.outside;
+        if (!br.ok)
+            return showRecords();
         const double lead = double(newest - shown) / 1e6;
         g_st.leadMs += lead;
         g_st.leadMax = std::max(g_st.leadMax, lead);
-        if (!br.ok)
-        {
-            ++g_st.outside;
-            return;
-        }
-        g_ok = g_a.camOk && g_b.camOk;
+        g_alpha = br.alpha;
+        showRecords();
         if (!g_ok)
             return;
         ++g_st.synced;
-        g_alpha = br.alpha;
         g_st.alphaSum += g_alpha;
-        const Rows &ca = g_camMatrix ? g_a.camMatrix : g_a.cam, &cb = g_camMatrix ? g_b.camMatrix : g_b.cam;
-        const Rows c = overlaymath::blend(ca, cb, g_alpha);
-        g_shown = toView(c, g_a.tanH + (g_b.tanH - g_a.tanH) * g_alpha, g_a.tanV + (g_b.tanV - g_a.tanV) * g_alpha, g_b.mode, true);
         // how far the cam in use and TheCamera's matrix are apart (the A/B of SA_OVERLAY_CAM_MATRIX)
         const double dpos = overlaymath::apart(g_b.cam.m[3], g_b.camMatrix.m[3]);
         const double dot = std::clamp(double(g_b.cam.m[1][0] * g_b.camMatrix.m[1][0] + g_b.cam.m[1][1] * g_b.camMatrix.m[1][1] + g_b.cam.m[1][2] * g_b.camMatrix.m[1][2]), -1.0, 1.0);
@@ -262,7 +333,7 @@ namespace gtasa::overlaysync
         if (g_use)
             std::memcpy(m, r.m, sizeof r.m);
         // the on-screen difference to the live read (what the overlay drew before), in pixels of a 1920-wide picture
-        const Rows live = readRows(ent);
+        const Rows live = readRows(ent & ~kHead);
         float x0, y0, x1, y1;
         std::lock_guard<std::mutex> lock(g_statMu);
         ++g_st.ents;
@@ -280,6 +351,8 @@ namespace gtasa::overlaysync
         p[0] = m[3][0], p[1] = m[3][1], p[2] = m[3][2];
         return true;
     }
+
+    bool shownHead(uint32_t ped, float p[3]) { return ped && shownPosition(ped + kHead, p); }
 
     std::string report(bool reset)
     {

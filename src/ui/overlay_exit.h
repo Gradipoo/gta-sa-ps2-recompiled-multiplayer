@@ -35,6 +35,11 @@ namespace ui::overlay
     // would otherwise open the pause menu behind it).
     void closed();
     bool holdsInput();
+    // [sa] The open menu was opened by a finger on the second screen: the keys, the pad and the game's input stay the game's, the
+    // menu is worked by touch alone (no Back, Close or D-pad from the pad). A menu opened with the pad or a key owns them as
+    // everywhere. sa_screen2.cpp sets it and takes it back when the menu closes. Main thread.
+    void setTouchOwned(bool on);
+    bool touchOwned();
 
     // The registry. `open` / `close` are what the control channel and the test use; `back` (optional) is "one level up" and
     // returns false when already at the top. `levels` is a free word for the list ("page", "tab list").

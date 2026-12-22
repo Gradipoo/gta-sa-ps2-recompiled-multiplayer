@@ -8,6 +8,7 @@
 // - Win32 runs a modal loop while the window is moved or resized and while a file dialog is up, which starves the
 //   main loop: a timer, WM_SIZE and wakes draw frames through the modal frame meanwhile.
 #include "platform.h"
+#include "core/game.h"
 
 #include <windows.h>
 #include <dwmapi.h>
@@ -697,7 +698,11 @@ namespace platform
             SetCursor(g_cursors[int(cursor)]);
     }
 
-    void minimize() { ShowWindow(g_hwnd, SW_MINIMIZE); }
+    void minimize()
+    {
+        AllowSetForegroundWindow(ASFW_ANY); // the game, started a moment ago, may take the focus when its window opens
+        ShowWindow(g_hwnd, SW_MINIMIZE);
+    }
     void toggleMaximize() { ShowWindow(g_hwnd, IsZoomed(g_hwnd) ? SW_RESTORE : SW_MAXIMIZE); }
 
     // dup-ok: one platform:: interface function, one implementation per platform backend (only one is linked)
@@ -852,7 +857,7 @@ namespace platform
 
     void errorBox(const std::string &text)
     {
-        MessageBoxW(nullptr, wide(text.c_str()).c_str(), L"GTA San Andreas Recompiled", MB_ICONERROR);
+        MessageBoxW(nullptr, wide(text.c_str()).c_str(), wide(core::kGame.name).c_str(), MB_ICONERROR);
     }
 }
 

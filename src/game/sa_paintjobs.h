@@ -27,7 +27,7 @@ namespace sa::paintjobs
     // The material's name must start with "remap". "" when none fits.
     std::string pickTexture(const std::vector<std::string> &dictTextures, const std::string &model, int n, const std::string &matTex);
 
-    // Processing thread: the paintjob of a vehicle, 1 for the first. 0 none. ram: guest RAM.
+    // Game thread: the paintjob of a vehicle, 1 for the first. 0 none. ram: guest RAM. (The drawer: vehfeat::Car::paintjob)
     int indexOf(const uint8_t *ram, uint32_t veh);
 
     // Paintjobs added by PC mods beyond the game's: the host's choice for a vehicle (garage / trainer), 0 = the game's

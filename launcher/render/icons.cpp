@@ -493,10 +493,46 @@ namespace render::icons
                 c.line(6.5f, 12, 17.5f, 12);
                 c.line(9.5f, 17.5f, 14.5f, 17.5f);
                 return true;
+            case 0xE7BE: // trophy: a cup with two handles, a stem and a foot (Achievements; a plain drawing of our own)
+                c.polyline({{7, 3.5f}, {17, 3.5f}, {17, 9.5f}, {14.5f, 12.8f}, {9.5f, 12.8f}, {7, 9.5f}}, true);
+                c.polyline({{7, 5.5f}, {3.5f, 5.5f}, {3.5f, 8.2f}, {7.2f, 10.2f}});
+                c.polyline({{17, 5.5f}, {20.5f, 5.5f}, {20.5f, 8.2f}, {16.8f, 10.2f}});
+                c.line(12, 12.8f, 12, 17.5f);
+                c.line(8.5f, 20.5f, 15.5f, 20.5f);
+                c.line(9.5f, 17.5f, 14.5f, 17.5f);
+                return true;
+            case 0xE716: // people: one in front, a second half behind
+                c.circle(9, 8, 3.6f);
+                c.arc(9, 20.5f, 6.5f, 180, 180);
+                c.line(2.5f, 20.5f, 15.5f, 20.5f);
+                c.arc(15.2f, 8, 3.4f, 285, 150);
+                c.arc(14.7f, 20.5f, 6.5f, 296, 64);
+                c.line(18.6f, 20.5f, 21.2f, 20.5f);
+                return true;
+            case 0xE701: // Wi-Fi: three waves over a dot (Multiplayer: friends in the same network)
+                c.disc(12, 18.6f, 1.6f);
+                c.arc(12, 18.6f, 5.2f, 225, 90);
+                c.arc(12, 18.6f, 9.4f, 225, 90);
+                c.arc(12, 18.6f, 13.6f, 225, 90);
+                return true;
+            case 0xE72D: // share: an arrow up out of a box
+                c.polyline({{8.5f, 9.5f}, {5, 9.5f}, {5, 20.5f}, {19, 20.5f}, {19, 9.5f}, {15.5f, 9.5f}});
+                c.line(12, 15, 12, 3.8f);
+                c.arrowhead(12, 3.3f, 0, -1, 4.2f);
+                return true;
+            case 0xE8C8: // copy: a page in front of another
+                c.box(8.5f, 8.5f, 20, 20.5f, 2);
+                c.polyline({{5.5f, 15.5f}, {4, 15.5f}, {4, 3.5f}, {15.5f, 3.5f}, {15.5f, 5.5f}});
+                return true;
             case 0xE712: // more: three dots in a row
                 c.disc(5.5f, 12, 1.7f);
                 c.disc(12, 12, 1.7f);
                 c.disc(18.5f, 12, 1.7f);
+                return true;
+            case 0xE784: // grip: two columns of three dots
+                for (const float x : {9.0f, 15.0f})
+                    for (const float y : {6.0f, 12.0f, 18.0f})
+                        c.disc(x, y, 1.6f);
                 return true;
             default:
                 return false;

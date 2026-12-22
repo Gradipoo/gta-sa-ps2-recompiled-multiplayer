@@ -1,7 +1,7 @@
 #include "mod_meta.h"
 
-#include "game/sa_mod_install.h"  // readManagerIni / managerIniText: the one modmanager.ini reader and text form
-#include "game/sa_modmgr_meta.h"  // iniGet / splitCommas: mod.ini values (the Mod Bay's reader)
+#include "core/mods/mod_install.h"  // readManagerIni / managerIniText: the one modmanager.ini reader and text form
+#include "core/mods/mod_meta.h"  // iniGet / splitCommas: mod.ini values (the Mod Bay's reader)
 #include "util/clock.h"           // localStamp
 #include "util/env.h"             // SA_MODS_META
 #include "util/file_io.h"         // readFile / writeFileAtomic
@@ -17,8 +17,8 @@
 
 namespace launcher::modmeta
 {
-    namespace mi = gtasa::modinstall;
-    namespace mm = gtasa::modmgr::meta;
+    namespace mi = core::modinstall;
+    namespace mm = core::modmeta;
     using sa_util::lowerAscii;
     using sa_util::pathOf;
     using sa_util::trim;

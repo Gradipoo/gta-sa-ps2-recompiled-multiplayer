@@ -1,6 +1,6 @@
 // [sa] Button prompts for our own menus, the plain C++ half (no Dear ImGui, checked on a computer by tests/ui_prompts via
 // tools/ui_prompts_check.py). A menu lists what its buttons do as semantic hints ("confirm: open", "back: close"); this turns
-// the list into what the active device shows (game/sa_glyphs.h Device):
+// the list into what the active device shows (core/input/prompt_device.h Device):
 //   PlayStation  a circled Cross / Circle / Square / Triangle (the game's own pause-menu look), pills for the rest (L1, Start)
 //   Xbox, Nintendo  coloured circled letters (A B X Y), pills for the rest (LB, Menu)
 //   Keyboard     key caps (Enter, Backspace, Esc, or the key the caller names)
@@ -8,7 +8,7 @@
 // The look is drawn by prompts.h; this half decides WHAT is shown, so the tests can read it as text.
 #pragma once
 
-#include "game/sa_glyphs.h"
+#include "core/input/prompt_device.h"
 
 #include <functional>
 #include <string>
@@ -16,8 +16,8 @@
 
 namespace ui::prompts
 {
-    using gtasa::glyphs::Button;
-    using gtasa::glyphs::Device;
+    using core::prompts::Button;
+    using core::prompts::Device;
 
     // What a hint stands for. Confirm / Back / Close / Square / Triangle are single buttons; Change (left / right), Move
     // (up / down) and Tab (L1 / R1) are pairs; Text is a plain line with no button (or, with a key, a keyboard-only shortcut).
@@ -64,7 +64,7 @@ namespace ui::prompts
         std::string label; // what it does
     };
 
-    // A button's name on a device; prompts.h defaults it to game/sa_glyphs.h name().
+    // A button's name on a device; prompts.h defaults it to core/input/prompt_device.h name().
     using NameFn = std::function<std::string(Button, Device)>;
 
     // The hints as this device shows them: a hint with no way to press it on the device is left out (Touch: every hint

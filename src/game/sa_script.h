@@ -62,6 +62,11 @@ namespace gtasa::script
     const Command *find(uint16_t opcode);          // null: not in the table (still callable, operands are passed as given)
     const std::vector<Command> &table();
     const char *refusal(uint16_t opcode);          // null: callable; else why not
+    // [sa] Achievements (docs/ACHIEVEMENTS.md "What counts"): does the command change the game itself? False for the commands that only
+    // read (GET_ / IS_ / HAS_ / STORE_ queries), stream models or collision, give a handle back (MARK_*_AS_NO_LONGER_NEEDED), print text,
+    // move the camera or change the paint. True for everything else, and for a command this table does not know (a Lua mod calling it
+    // locks the achievements session). The list is `kHarmless` in sa_script.cpp; every entry of table() is in it or counts.
+    bool changesGame(uint16_t opcode);
 
     void install(); // control command `native` (after the trainer hook is installed)
 

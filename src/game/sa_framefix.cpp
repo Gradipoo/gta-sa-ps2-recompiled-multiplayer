@@ -31,7 +31,7 @@ namespace sa::framefix
         using sa_guest::inRam;
         using sa_guest::rd32;
         using sa_guest::rdf;
-        using Frames = std::vector<sa::rwpc::Frame>;
+        using Frames = std::vector<core::rw::pc::Frame>;
 
         std::atomic<uint64_t> g_jobs{0}, g_moved{0}, g_clumps{0}, g_ambiguous{0}, g_paired{0}, g_evicted{0};
         // [sa] FIX2: models fixed after their mod went off, while the game still has the stand-in: id -> the model's RpClump then.
@@ -97,7 +97,7 @@ namespace sa::framefix
             }
             static bool samePos(const float *a, const float *b) { return dist3(a, b) < 1e-4f; }
             // [sa] MODREVERT: the whole local matrix (orientation too) when the switch is on, else the position only
-            static bool sameLocal(const sa::rwpc::Mat &a, const sa::rwpc::Mat &b)
+            static bool sameLocal(const core::rw::pc::Mat &a, const core::rw::pc::Mat &b)
             {
                 if (!samePos(a.pos, b.pos))
                     return false;
@@ -156,7 +156,7 @@ namespace sa::framefix
                 // dummies keep the game's own rotation (steering, spin) and their suspension z.
                 const bool wheel = from[size_t(pick)].name.rfind("wheel", 0) == 0;
                 const bool rot = g_rot.load(std::memory_order_relaxed) && !(car && wheel);
-                const sa::rwpc::Mat &tw = to[size_t(pick)].local;
+                const core::rw::pc::Mat &tw = to[size_t(pick)].local;
                 float want[3] = {tw.pos[0], tw.pos[1], tw.pos[2]};
                 if (car && wheel)
                     want[2] = p[2] + tw.pos[2] - from[size_t(pick)].local.pos[2]; // keep the game's suspension offset
@@ -345,7 +345,7 @@ namespace sa::framefix
         }
     }
 
-    bool postMove(int id, const std::string &name, std::vector<sa::rwpc::Frame> from, std::vector<sa::rwpc::Frame> to, bool modOff)
+    bool postMove(int id, const std::string &name, std::vector<core::rw::pc::Frame> from, std::vector<core::rw::pc::Frame> to, bool modOff)
     {
         if (!g_on.load(std::memory_order_relaxed) || id < 0 || from.size() != to.size() || from.empty() || !::gtasa::trainer::guestAvailable())
             return false;

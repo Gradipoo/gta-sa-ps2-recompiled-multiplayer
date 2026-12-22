@@ -42,7 +42,7 @@ def from_iso(iso):
 
 
 def find_icn(iso):
-    cands = [iso] if iso else [os.environ.get("SA_ISO")] + sorted(glob.glob(os.path.join(ROOT, "build", "iso", "*.iso")))
+    cands = [iso] if iso else [os.environ.get("SA_ISO")] + sorted(glob.glob(os.path.join(ROOT, "build", "iso", "*.iso"))) + sorted(glob.glob(os.path.join(ROOT, "build", "iso", "*.chd")))
     for c in cands:
         if c and os.path.isfile(c):
             try:

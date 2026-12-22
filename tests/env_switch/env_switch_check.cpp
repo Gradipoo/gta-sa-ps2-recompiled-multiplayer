@@ -113,6 +113,14 @@ int main()
         CHECK("nonEmpty", sa_env::nonEmpty(n) == (e && *e ? e : nullptr));
         CHECK("firstNonEmpty", sa_env::firstNonEmpty({"SA_ENVCHECK_UNSET_A", n}) == (e && *e ? std::string(e) : std::string()));
     }
+    {
+        // what a log or report shows of the environment: no address of another player, no join code
+        const char *v = nullptr;
+        CHECK("forReport", sa_env::forReport("SA_NET_JOIN=192.168.1.20:7777,100.101.102.103:7777") == "SA_NET_JOIN=(set)");
+        CHECK("forReport", sa_env::forReport("SA_NET_HOST=192.168.1.20:7777") == "SA_NET_HOST=(set)");
+        CHECK("forReport", sa_env::forReport("SA_NET_CODE=ABCD2345") == "SA_NET_CODE=(set)");
+        CHECK("forReport", sa_env::forReport("SA_NET_PLAYERS=3") == "SA_NET_PLAYERS=3");
+    }
     std::printf("env_switch_check: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

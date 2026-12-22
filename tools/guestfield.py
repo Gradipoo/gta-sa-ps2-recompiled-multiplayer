@@ -6,6 +6,7 @@
     python3 tools/guestfield.py ped 0x58C --pc      a PC offset (e.g. from a PC mod / CLEO script) -> console offset
     python3 tools/guestfield.py vehicle health      search by field name
     python3 tools/guestfield.py --structs           the struct names known
+    python3 tools/guestfield.py ped --game vcs      another game's layout: sa (default), bully, vcs, lcs, stories; see guestfn.py --help
 
 Struct names: ped / CPed, veh / vehicle / car / CVehicle, entity / CEntity, physical, object, weapon, wanted, camera,
 script / CRunningScript, playerinfo, pool, matrix (any C-name works too). Base-class fields are included (an offset of
@@ -32,9 +33,13 @@ def parse_off(s):
     return None
 
 
-def struct_fields(st, root):
+def is_const(row):
+    return row["status"].startswith("constant in")
+
+
+def struct_fields(st, root, game="sa"):
     chain = [st] + db.STRUCT_BASES.get(st, [])
-    return [f for f in db.fields(root) if f["struct"] in chain]
+    return [f for f in db.fields(root, game) if f["struct"] in chain and f["off"] is not None]
 
 
 def fmt_field(f):
@@ -53,14 +58,25 @@ def consensus(rows):
     return sorted(by.items())
 
 
-def answer(st, off, use_pc, root, as_json):
-    rows = struct_fields(st, root)
+def other_layouts(st, root, game, hit):
+    """'known in another game only' lines for the rows `hit` picks."""
+    out = []
+    for g in db.GAMES:
+        rows = [r for r in struct_fields(st, root, g) if hit(r)] if g != game else []
+        if rows:
+            out.append("!! NOT KNOWN HERE, only in %s: %s. Another game's layout: do not use it here" % (
+                db.GAMES[g].name, "; ".join(sorted({"+0x%X %s" % (r["off"], r["name"]) for r in rows})[:4])))
+    return out
+
+
+def answer(st, off, use_pc, root, as_json, game="sa"):
+    rows = struct_fields(st, root, game)
     for r in rows:
         r["_inherited"] = r["struct"] != st
-    out = {"struct": st, "query": "+0x%X" % off, "pc": use_pc}
+    out = {"game": game, "struct": st, "query": "+0x%X" % off, "pc": use_pc}
     lines = []
     if use_pc:
-        w = db.wrong(off, "off", st)
+        w = db.wrong(off, "off", st, game)
         pcs = [r for r in rows if r.get("pc_off") == off]
         if pcs:
             for r in pcs:
@@ -75,26 +91,27 @@ def answer(st, off, use_pc, root, as_json):
             out["lines"] = lines
             print(json.dumps(out, indent=1))
         return 0
-    w = db.wrong(off, "off", st)
+    w = db.wrong(off, "off", st, game)
     if w:
         lines.append("!! WRONG for this game: %s" % w)
     hits = [r for r in rows if r["off"] == off]
     if hits:
         names = sorted({r["name"] for r in hits})
         lines.append("%s +0x%X:" % (st, off))
-        for r in sorted(hits, key=lambda r: (r["status"] == "constant in src", r["source"])):
+        for r in sorted(hits, key=lambda r: (is_const(r), r["source"])):
             lines.append("  " + fmt_field(r))
-        srcs = [r for r in hits if r["status"] == "constant in src"]
+        srcs = [r for r in hits if is_const(r)]
         if len(srcs) > 2:
             lines.append("  (%d copies of this constant in src: one shared header would do, docs/HELPERS.md)" % len(srcs))
     else:
         lines.append("unknown: no source documents %s +0x%X" % (st, off))
+        lines += other_layouts(st, root, game, lambda r: r["off"] == off)
     # the same number used as a PC offset somewhere?
     pc_same = [r for r in rows if r.get("pc_off") == off and r["off"] != off]
     for r in pc_same:
         lines.append("!! +0x%X is the PC offset of %s; on the console it is +0x%X [%s]" % (off, r["name"], r["off"], r["source"]))
     # other constants with the same name but a different value (drift)
-    names = {r["name"] for r in hits if r["status"] == "constant in src"}
+    names = {r["name"] for r in hits if is_const(r)}
     for n in sorted(names):
         vals = sorted({r["off"] for r in rows if r["name"] == n})
         if len(vals) > 1:
@@ -115,8 +132,8 @@ def answer(st, off, use_pc, root, as_json):
     return 0
 
 
-def listing(st, root, word=None):
-    rows = struct_fields(st, root)
+def listing(st, root, word=None, game="sa"):
+    rows = struct_fields(st, root, game)
     for r in rows:
         r["_inherited"] = r["struct"] != st
     if word:
@@ -124,12 +141,13 @@ def listing(st, root, word=None):
         rows = [r for r in rows if wl in r["name"].lower() or wl in (r.get("note") or "").lower()]
     if not rows:
         print("unknown: no documented %s field%s" % (st, (" matching %r" % word) if word else ""))
+        print("\n".join(other_layouts(st, root, game, lambda r: not word or word.lower() in r["name"].lower())))
         return 1
     print("%s (console offsets; PC offset where documented; constants in src are grouped)" % st)
     for off, rs in consensus(rows):
-        doc = [r for r in rs if r["status"] != "constant in src"]
-        consts = [r for r in rs if r["status"] == "constant in src"]
-        w = db.wrong(off, "off", st)
+        doc = [r for r in rs if not is_const(r)]
+        consts = [r for r in rs if is_const(r)]
+        w = db.wrong(off, "off", st, game)
         for r in doc:
             print("  " + fmt_field(r))
         if consts:
@@ -148,20 +166,29 @@ def main():
     ap.add_argument("--pc", action="store_true", help="the offset is a PC SA v1.0 offset: give the console one")
     ap.add_argument("--structs", action="store_true")
     ap.add_argument("--json", action="store_true")
+    db.add_game_arg(ap)
     a = ap.parse_args()
-    root = db.ROOT
+    games = db.pick_games(a.game)
+    if a.pc and games != ["sa"]:
+        ap.error("--pc: the PC offsets known are San Andreas'")
+    return min([one_game(a, db.ROOT, g) for g in games])
+
+
+def one_game(a, root, game):
+    if not a.json:
+        print("[%s]" % db.title(game))
     if a.structs or not a.struct:
-        known = sorted({f["struct"] for f in db.fields(root)})
+        known = sorted({f["struct"] for f in db.fields(root, game)})
         print("known structs: " + ", ".join(known))
         print("aliases: " + ", ".join("%s=%s" % kv for kv in sorted(db.STRUCT_ALIASES.items()) if kv[0] != kv[1].lower()))
         return 0
     st = db.canon_struct(a.struct)
     if a.offset is None:
-        return listing(st, root)
+        return listing(st, root, game=game)
     off = parse_off(a.offset)
     if off is None:
-        return listing(st, root, a.offset)
-    return answer(st, off, a.pc, root, a.json)
+        return listing(st, root, a.offset, game)
+    return answer(st, off, a.pc, root, a.json, game)
 
 
 if __name__ == "__main__":

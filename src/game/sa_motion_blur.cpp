@@ -30,10 +30,9 @@ namespace gtasa::motionblur
     void registerSettings()
     {
         const settings::Rows imageEffects{"Image", "Effects"}; // util/settings_rows.h
-        imageEffects.choice("graphics.motion_blur", "Motion blur",
-                            "The blur when driving fast. Off looks like the PC version.",
-                            {{"Off", 0}, {"PS2 (as the game)", 1}, {"Strong", 2}}, 0, "SA_MOTION_BLUR",
-                            [](int v) { setMode(v); });
+        imageEffects.lookRow("graphics.motion_blur", "Motion blur",
+                             "The blur when driving fast. Off looks like the PC version.",
+                             {{"Off", 0}, {"PS2 (as the game)", 1}, {"Strong", 2}}, [](int v) { setMode(v); });
         setMode(0); // before the settings are applied: the default
         // [sa] The colour filter's second copy of the frame, read half a PS2 pixel up-left (gsHwSetSoftColourFilter)
         imageEffects.choice("graphics.colour_filter_soft", "Colour filter",

@@ -7,7 +7,7 @@
 #include "game/sa_puppet.h"
 #include "game/sa_script.h"
 #include "game/sa_trainer.h"
-#include "game/sa_hook.h"
+#include "core/guest/hook.h"
 #include "game/sa_net.h"
 #include "util/env.h"
 
@@ -1016,7 +1016,7 @@ namespace gtasa::networld
     {
         trainer::addFrameCallback(frame);
         g_introBlock = sa_env::nonZero("SA_MP_INTRO_BLOCK"); // off by default: story missions play online
-        sa_hook::replace(runtime, ::gtasa::addr::kFnProcessOneCommand, &hProcessOneCommand, o_processOneCommand, "intro");
+        core::hook::replace(runtime, ::gtasa::addr::kFnProcessOneCommand, &hProcessOneCommand, o_processOneCommand, "intro");
         ps2control::addCommand("networld", [](const std::string &, ps2control::Reply reply) {
             if (!trainer::postGuest([reply](uint32_t, uint32_t, int) { // on the game thread: the copies are its
                     reply(describe());

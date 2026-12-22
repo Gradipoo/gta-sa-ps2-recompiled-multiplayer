@@ -2,7 +2,7 @@
 #include "game/sa_puppet.h"
 #include "game/sa_addr.h"
 #include "game/sa_guest.h"
-#include "game/sa_hook.h"
+#include "core/guest/hook.h"
 #include "game/sa_keygen.h"
 #include "game/sa_lookgate.h"
 #include "game/sa_networld.h"
@@ -286,10 +286,10 @@ namespace gtasa::puppet
             // Temporarily hide by=2 so 0x19D2C0 calls SetPedState(0) instead of SetPedState(0x37 = PEDSTATE_DEAD)
             rdram[(ped + kCreatedBy) & sa_guest::kKsegMask] = 1u;
             {
-                sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
+                core::hook::CheckpointDefer defer(&runtime->eeScheduler());
                 g_origFlagToDestroy(rdram, ctx, runtime);
                 if (!g_checkpointUnwind && ctx->pc != ra)
-                    sa_hook::finishGuestCall(ra, rdram, ctx, runtime);
+                    core::hook::finishGuestCall(ra, rdram, ctx, runtime);
             }
             rdram[(ped + kCreatedBy) & sa_guest::kKsegMask] = (uint8_t)kCreatedByMission;
             rdram[(ped + 0x1Du) & sa_guest::kKsegMask] = (uint8_t)((rdram[(ped + 0x1Du) & sa_guest::kKsegMask] & ~0x08u) | (prevFlags1D & 0x08u));
@@ -342,7 +342,7 @@ namespace gtasa::puppet
                 return;
             int n = 0;
             for (size_t i = 0; i < sizeof(kFlagWriters) / sizeof(kFlagWriters[0]); ++i)
-                n += sa_hook::tryReplace(runtime, kFlagWriters[i], flagWriterHook, g_flagOrig[i]) ? 1 : 0;
+                n += core::hook::tryReplace(runtime, kFlagWriters[i], flagWriterHook, g_flagOrig[i]) ? 1 : 0;
             std::fprintf(stderr, "[puppet] SA_PUPPET_REMOVELOG: %d flag writers wrapped"  "\n", n);
         }
 
@@ -357,7 +357,7 @@ namespace gtasa::puppet
             g_origInfo(rdram, ctx, runtime);
             if (info != ::gtasa::addr::kPlayersPed || g_checkpointUnwind)
                 return;
-            // TREEFLICK (sa_hook::finishGuestCall): player 1's Process can come back here before it has finished (pc inside a
+            // TREEFLICK (core::hook::finishGuestCall): player 1's Process can come back here before it has finished (pc inside a
             // callee, e.g. 0x18DB14 at sp 0x0FFFFCA0) with its frames below entry.sp still live. The puppets' runs below would
             // overwrite them (its saved ra -> 0, a jump to 0 once the scheduler resumes it: the main thread goes dormant), so it
             // runs on to its end first; cut short, the scheduler finishes it and the puppets wait for the next frame.
@@ -367,7 +367,7 @@ namespace gtasa::puppet
                 const uint32_t n = g_infoUnfinished.fetch_add(1, std::memory_order_relaxed) + 1;
                 std::fprintf(stderr, "[puppet] CPlayerInfo::Process returned unfinished (pc=0x%08x sp=0x%08x, #%u): finishing it before the puppets\n",
                              ctx->pc, GPR_U32(ctx, 29), n);
-                if (!sa_hook::finishGuestCall(entryRa, rdram, ctx, runtime))
+                if (!core::hook::finishGuestCall(entryRa, rdram, ctx, runtime))
                 {
                     std::fprintf(stderr, "[puppet] CPlayerInfo::Process finish cut short (pc=0x%08x, #%u): the scheduler finishes it, puppets skip this frame\n", ctx->pc, n);
                     return;
@@ -393,10 +393,10 @@ namespace gtasa::puppet
                 SET_GPR_U32(c, 31, ::gtasa::addr::kTrainerReturnPad);
                 cc.pc = kFnPlayerInfoProcess;
                 {
-                    sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
+                    core::hook::CheckpointDefer defer(&runtime->eeScheduler());
                     g_origInfo(rdram, &cc, runtime);
                     if (!g_checkpointUnwind && cc.pc != ::gtasa::addr::kTrainerReturnPad)
-                        sa_hook::finishGuestCall(::gtasa::addr::kTrainerReturnPad, rdram, &cc, runtime);
+                        core::hook::finishGuestCall(::gtasa::addr::kTrainerReturnPad, rdram, &cc, runtime);
                 }
                 if (g_checkpointUnwind || cc.pc != ::gtasa::addr::kTrainerReturnPad)
                     g_infoCut.fetch_add(1, std::memory_order_relaxed);
@@ -442,10 +442,10 @@ namespace gtasa::puppet
             rmWatch(rdram, p->ped, "before its vehicle's ProcessControl");
             Swap swap(rdram, *p, false);
             const uint32_t ra = GPR_U32(ctx, 31);
-            sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
+            core::hook::CheckpointDefer defer(&runtime->eeScheduler());
             orig(rdram, ctx, runtime);
             if (!g_checkpointUnwind && ctx->pc != ra)
-                sa_hook::finishGuestCall(ra, rdram, ctx, runtime);
+                core::hook::finishGuestCall(ra, rdram, ctx, runtime);
             g_vehSwaps.fetch_add(1, std::memory_order_relaxed);
             rmWatch(rdram, p->ped, "after its vehicle's ProcessControl");
         }
@@ -832,7 +832,7 @@ namespace gtasa::puppet
                 if (e.first == fn)
                     return;
             PS2Runtime::RecompiledFunction orig = nullptr;
-            if (sa_hook::replace(*g_runtime, fn, vehHook, orig, "puppet"))
+            if (core::hook::replace(*g_runtime, fn, vehHook, orig, "puppet"))
             {
                 g_vehOrig.push_back({fn, orig});
                 std::fprintf(stderr, "[puppet] vehicle class ProcessControl 0x%x hooked (vtable 0x%x)\n", fn, vt);
@@ -1085,12 +1085,12 @@ namespace gtasa::puppet
                 rmWatch(rdram, ped, "before its ProcessControl");
                 Swap swap(rdram, *p, true);
                 // the whole update runs with the puppet's state swapped in: no EE checkpoint may cut it short (the scheduler
-                // would resume the rest later, after the swap back) - sa_hook::CheckpointDefer, as the foliage and LOS hooks do
+                // would resume the rest later, after the swap back) - core::hook::CheckpointDefer, as the foliage and LOS hooks do
                 const uint32_t ra = GPR_U32(ctx, 31);
-                sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
+                core::hook::CheckpointDefer defer(&runtime->eeScheduler());
                 g_origProcess(rdram, ctx, runtime);
                 if (!g_checkpointUnwind && ctx->pc != ra)
-                    sa_hook::finishGuestCall(ra, rdram, ctx, runtime);
+                    core::hook::finishGuestCall(ra, rdram, ctx, runtime);
             }
             if (g_checkpointUnwind)
                 g_unwound.fetch_add(1, std::memory_order_relaxed);
@@ -2107,10 +2107,10 @@ namespace gtasa::puppet
     {
         g_ram = runtime.memory().getRDRAM();
         g_runtime = &runtime;
-        sa_hook::replace(runtime, kFnPlayerProcessControl, processHook, g_origProcess, "puppet");
-        sa_hook::replace(runtime, kFnPlayerInfoProcess, infoHook, g_origInfo, "puppet");
-        sa_hook::replace(runtime, kFnHAnimUpdateMatrices, hanimHook, g_origHAnim, "puppet");
-        sa_hook::replace(runtime, kFnFlagToDestroy, flagToDestroyHook, g_origFlagToDestroy, "puppet");
+        core::hook::replace(runtime, kFnPlayerProcessControl, processHook, g_origProcess, "puppet");
+        core::hook::replace(runtime, kFnPlayerInfoProcess, infoHook, g_origInfo, "puppet");
+        core::hook::replace(runtime, kFnHAnimUpdateMatrices, hanimHook, g_origHAnim, "puppet");
+        core::hook::replace(runtime, kFnFlagToDestroy, flagToDestroyHook, g_origFlagToDestroy, "puppet");
         hookFlagWriters(runtime);
         gtasa::trainer::addFrameCallback(drainLooks); // FREEZEA: held-back looks
         gtasa::trainer::addFrameCallback(gearFrame);  // [sa] weapons, phones, blips, the hospital step aside

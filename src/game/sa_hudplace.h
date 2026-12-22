@@ -1,7 +1,7 @@
 // [sa] HUD layout (Settings > Display > HUD): where the radar and the blocks of SA's top-right cluster go - the weapon (icon and
 // ammo), the bars (health, armour, breath), the clock, the money and the wanted stars. Each block has a corner; a layout preset
-// gives the corners not set by hand (PS2: SA's places; Mobile: the radar top right with the rest beside it, the default on
-// touch screens, where the left stick sits over SA's radar). Plain C++ (no renderer, no game memory), so
+// gives the corners not set by hand (PS2: SA's places; Mobile: the radar top left and the rest top right, at the picture's edges
+// whatever the HUD position says, the default on touch screens, where the left stick sits over SA's radar). Plain C++ (no renderer, no game memory), so
 // tools/tests/hudplace_test.cpp checks it on this computer.
 //
 // Units: the guest's 640x448 frame as the renderer finally places it on the picture ("P units": after the HUD squeeze, so in a
@@ -10,24 +10,17 @@
 // answers those numbers. The caller hands in the picture's safe area and the touch controls' boxes in P units.
 #pragma once
 
+#include "ui/rect.h" // Rect, overlaps, inside: the menus' rectangle (plain C++)
+
 #include <algorithm>
 #include <cmath>
 #include <vector>
 
 namespace gtasa::hudplace
 {
-    struct Rect
-    {
-        float l = 0.0f, t = 0.0f, r = 0.0f, b = 0.0f;
-        float w() const { return r - l; }
-        float h() const { return b - t; }
-        bool valid() const { return r > l && b > t; }
-        Rect grown(float g) const { return {l - g, t - g, r + g, b + g}; }
-        Rect moved(float x, float y) const { return {l + x, t + y, r + x, b + y}; }
-        Rect united(const Rect &o) const { return valid() ? Rect{std::min(l, o.l), std::min(t, o.t), std::max(r, o.r), std::max(b, o.b)} : o; }
-    };
-    inline bool overlaps(const Rect &a, const Rect &b) { return a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b; }
-    inline bool inside(const Rect &a, const Rect &outer) { return a.l >= outer.l - 0.01f && a.t >= outer.t - 0.01f && a.r <= outer.r + 0.01f && a.b <= outer.b + 0.01f; }
+    using Rect = ::ui::Rect;
+    using ::ui::inside;
+    using ::ui::overlaps;
 
     // The HUD's blocks (sa_hud.cpp elementOf names each draw's block).
     enum Block : int
@@ -76,6 +69,29 @@ namespace gtasa::hudplace
     // y <= 130 band), mission timers and counters at the right edge (Right), subtitles and the area / vehicle names (Centre |
     // Bottom, y >= 372).
     constexpr Rect kHelpBox{20.0f, 12.0f, 280.0f, 130.0f};
+    // The help box as it is drawn: one untextured quad from (29, 21), 206 wide, as high as its lines (a short text: to 50). It moves
+    // out of the way of a radar in its place (Result::help).
+    constexpr Rect kHelpDrawn{27.0f, 19.0f, 238.0f, 112.0f};
+    // A box is told by the range each edge of its quad is drawn in (the limits not included).
+    struct BoxEdges
+    {
+        Rect lowest, highest;
+        bool match(float x0, float y0, float x1, float y1) const
+        {
+            return x0 > lowest.l && x0 < highest.l && y0 > lowest.t && y0 < highest.t && x1 > lowest.r && x1 < highest.r && y1 > lowest.b && y1 < highest.b;
+        }
+    };
+    constexpr BoxEdges kHelpEdges{{27.0f, 19.0f, 232.0f, 40.0f}, {31.0f, 23.0f, 238.0f, 330.0f}};
+    // The stats box (Respect, Stamina, ...; held button), in the minimap's place while it is open: one untextured quad (40, 314)-(210, 426),
+    // its title a little above it. Its bars are small enough to pass for pieces of the minimap: what is inside goes with the box.
+    constexpr BoxEdges kStatsEdges{{37.0f, 260.0f, 207.0f, 422.0f}, {43.0f, 360.0f, 213.0f, 430.0f}};
+    inline bool inStatsBox(float boxTop, float x0, float y0, float x1, float y1)
+    {
+        return x0 >= 36.0f && x1 <= 216.0f && y0 >= boxTop - 24.0f && y1 <= 432.0f;
+    }
+    // The stats box with its title, as high as it is usually drawn (its place in the layout).
+    constexpr Rect kStatsDrawn{37.0f, 290.0f, 213.0f, 430.0f};
+    constexpr float kStatsTitle = 20.0f; // the title's height above the box's quad
     constexpr Rect kTimers{470.0f, 138.0f, 620.0f, 200.0f};
     constexpr Rect kSubtitles{150.0f, 372.0f, 490.0f, 440.0f};
 
@@ -84,18 +100,21 @@ namespace gtasa::hudplace
     // The corner of every block: a block's own setting, else the preset's (Auto: Mobile on a touch screen).
     inline void resolveCorners(int preset, bool touch, const int setting[kBlocks], int out[kBlocks])
     {
-        const bool mobile = preset == PresetMobile || (preset == PresetAuto && touch);
+        const bool mobile = preset == PresetMobile || (preset == PresetAuto && touch); // mobilePreset()
         for (int b = 0; b < kBlocks; ++b)
-            out[b] = setting[b] != FromLayout ? setting[b] : (mobile ? TopRight : ps2Corner(b));
+            out[b] = setting[b] != FromLayout ? setting[b] : (mobile && b == Radar ? TopLeft : ps2Corner(b));
     }
+    inline bool mobilePreset(int preset, bool touch) { return preset == PresetMobile || (preset == PresetAuto && touch); }
 
     struct Input
     {
         int corner[kBlocks] = {BottomLeft, TopRight, TopRight, TopRight, TopRight, TopRight}; // resolved (resolveCorners())
         int layout = 2;          // display.hud: 0 keep 4:3, 1 stretch, 2 screen edges
-        // [sa] a block whose corner was chosen by hand (not the preset's) goes to the picture's real corner even with HUD Keep 4:3
-        // (display.hud_corner_edges, SA_HUD_CORNER_EDGES=0: it stays in the 4:3 frame as before)
+        // [sa] a block that goes to the picture's real corner even with HUD Keep 4:3: the Mobile preset's, and one whose corner was
+        // chosen by hand (display.hud_corner_edges, SA_HUD_CORNER_EDGES=0: that one stays in the 4:3 frame as before)
         bool edge[kBlocks] = {};
+        // the corner was chosen by hand: the block is put there even under the touch controls
+        bool hand[kBlocks] = {};
         float sx = 1.0f, sy = 1.0f; // the HUD squeeze across and down (1: none)
         Rect allowed{0.0f, 0.0f, 640.0f, 448.0f}; // the picture's safe area (P units)
         std::vector<Rect> keepOut;                // the touch controls (P units, grown by the gap already)
@@ -115,6 +134,7 @@ namespace gtasa::hudplace
     struct Result
     {
         Part part[kBlocks];
+        Part help; // the help box (kHelpDrawn), beside or under the radar when that is in its place; dx = dy = 0: not moved
         bool moved = false; // a block is not at its PS2 place: the classifier gives every block its corner's anchor and its part
     };
 
@@ -137,7 +157,7 @@ namespace gtasa::hudplace
 
     // The free place nearest to `pref`, moved by steps of one unit across (dirX; 0: either way) and down (dirY), at a cost of wx
     // per unit across and wy per unit down; inside `allowed`, off every box of `keep`. False when there is none.
-    inline bool search(const Rect &pref, int dirX, int dirY, float wx, float wy, const Rect &allowed, const std::vector<Rect> &keep, Rect &out)
+    inline bool search(const Rect &pref, int dirX, int dirY, float wx, float wy, const Rect &allowed, const std::vector<Rect> &keep, Rect &out, float *cost = nullptr)
     {
         Rect p = pref;
         if (p.r > allowed.r)
@@ -166,8 +186,8 @@ namespace gtasa::hudplace
                 const int n = dirX != 0 ? i : (i + 1) / 2;
                 if (dirX != 0 && i >= nx)
                     break;
-                const float cost = wx * n + wy * j;
-                if (cost >= best)
+                const float away = wx * n + wy * j;
+                if (away >= best)
                     break;
                 const Rect c = row.moved(static_cast<float>(side * n), 0.0f);
                 if (!inside(c, allowed))
@@ -186,12 +206,14 @@ namespace gtasa::hudplace
                     }
                 if (free)
                 {
-                    best = cost;
+                    best = away;
                     out = c;
                     break; // the nearest on this row
                 }
             }
         }
+        if (cost)
+            *cost = best;
         return best < 1e30f;
     }
 
@@ -210,26 +232,33 @@ namespace gtasa::hudplace
     }
 
     // A group (blocks drawn together, their PS2 arrangement kept): at `pref` (its size, scaled by k keeping the corner it hugs),
-    // else the nearest free place, else smaller (85 %, 70 %), else at `pref` (clear = false).
+    // else the nearest free place; a little smaller (to 85 %) when that keeps it clearly nearer to its corner (1 % of the size
+    // for 2.5 units); 70 % only when nothing else fits; else at `pref` (clear = false).
     inline Part placeGroup(const Rect &natural, const Rect &pref, int corner, float wx, float wy, const Rect &allowed, const std::vector<Rect> &keep)
     {
         int dirX = 0, dirY = 0;
         dirs(corner, dirX, dirY);
         Part part;
-        for (const float k : {1.0f, 0.85f, 0.7f})
+        float best = 1e30f;
+        for (const float k : {1.0f, 0.95f, 0.9f, 0.85f, 0.7f})
         {
+            if (k < 0.8f && best < 1e30f)
+                break;
             const float w = pref.w() * k, h = pref.h() * k;
             const float l = dirX < 0 ? pref.r - w : dirX == 0 ? pref.l + 0.5f * (pref.w() - w) : pref.l, t = dirY < 0 ? pref.b - h : pref.t;
             Rect got;
-            if (search({l, t, l + w, t + h}, dirX, dirY, wx, wy, allowed, keep, got))
+            float away = 0.0f;
+            if (search({l, t, l + w, t + h}, dirX, dirY, wx, wy, allowed, keep, got, &away) && away + 250.0f * (1.0f - k) < best)
             {
+                best = away + 250.0f * (1.0f - k);
                 part.k = k;
                 part.box = got;
                 part.dx = got.l - natural.l;
                 part.dy = got.t - natural.t;
-                return part;
             }
         }
+        if (best < 1e30f)
+            return part;
         part.clear = false;
         part.box = pref;
         part.dx = pref.l - natural.l;
@@ -261,27 +290,30 @@ namespace gtasa::hudplace
             return a.valid() ? a : frame;
         };
         // SA's margins: the radar's from the left and bottom edges, the cluster's from the right and top ones
-        const float m[4] = {kBox[Radar].l * sx, kCluster.t * sy, (640.0f - kCluster.r) * sx, (448.0f - kBox[Radar].b) * sy};
+        // (beside touch controls half the top one: the room between them is low)
+        const float m[4] = {kBox[Radar].l * sx, kCluster.t * sy * (in.keepOut.empty() ? 1.0f : 0.5f), (640.0f - kCluster.r) * sx, (448.0f - kBox[Radar].b) * sy};
         const bool edges = in.layout == 2;
         // keep: the blocks already placed (always kept clear). touch: the touch controls. text: where the HUD's texts go (help box,
         // timers, subtitles). The preset's places keep clear of all three; a corner the player chose by hand is where they asked:
         // at the picture's corner, under the touch buttons if need be (they are drawn over the picture) and not pushed down by the
         // help box's reserved area (so a top-left radar stays at the top left instead of dropping to the middle).
         std::vector<Rect> keep, touch = in.keepOut, text;
-        text.push_back(squeezed(kHelpBox, 320.0f, edges ? 0.0f : 224.0f, sx, sy).grown(in.gap));
+        const Rect help = squeezed(kHelpBox, 320.0f, edges ? 0.0f : 224.0f, sx, sy);
         text.push_back(squeezed(kTimers, edges ? 640.0f : 320.0f, 224.0f, sx, sy).grown(in.gap));
         text.push_back(squeezed(kSubtitles, 320.0f, edges ? 448.0f : 224.0f, sx, sy).grown(in.gap));
         if (!edges && std::any_of(in.edge, in.edge + kBlocks, [](bool v) { return v; }))
         {
-            // blocks set by hand sit at the picture's edges: keep clear of the texts' edge places too
-            text.push_back(squeezed(kHelpBox, 320.0f, 0.0f, sx, sy).grown(in.gap));
+            // blocks at the picture's edges: keep clear of the texts' edge places too
             text.push_back(squeezed(kTimers, 640.0f, 224.0f, sx, sy).grown(in.gap));
             text.push_back(squeezed(kSubtitles, 320.0f, 448.0f, sx, sy).grown(in.gap));
         }
-        auto keepFor = [&](bool byHand) {
+        // the help box makes room for what is in the top left corner (below); the other corners' blocks keep clear of it
+        auto keepFor = [&](bool byHand, int corner) {
             std::vector<Rect> k = keep;
             if (!byHand)
             {
+                if (corner != TopLeft)
+                    k.push_back(help.grown(in.gap));
                 k.insert(k.end(), touch.begin(), touch.end());
                 k.insert(k.end(), text.begin(), text.end());
             }
@@ -296,7 +328,7 @@ namespace gtasa::hudplace
         const Rect radarNat = squeezed(kBox[Radar], px, py, sx, sy);
         Part &radar = res.part[Radar];
         const Rect radarFrame = frameOf(radarLayout);
-        radar = placeGroup(radarNat, inCorner(rc, radarFrame, radarNat.w(), radarNat.h(), m), rc, 1.0f, 1.0f, allowedOf(radarFrame), keepFor(in.edge[Radar]));
+        radar = placeGroup(radarNat, inCorner(rc, radarFrame, radarNat.w(), radarNat.h(), m), rc, 1.0f, 1.0f, allowedOf(radarFrame), keepFor(in.hand[Radar], rc));
         radar.cx = kBox[Radar].l;
         radar.cy = kBox[Radar].t;
         keep.push_back(radar.box.grown(in.gap));
@@ -334,9 +366,9 @@ namespace gtasa::hudplace
             }
             bool byHand = true;
             for (int b = 1; b < kBlocks; ++b)
-                if (member(b) && !in.edge[b])
+                if (member(b) && !in.hand[b])
                     byHand = false;
-            Part g = placeGroup(nat, pref, c, 1.0f, 1.0f, allowed, keepFor(byHand));
+            Part g = placeGroup(nat, pref, c, 1.0f, 1.0f, allowed, keepFor(byHand, c));
             keep.push_back(g.box.grown(in.gap));
             for (int b = 1; b < kBlocks; ++b)
                 if (member(b))
@@ -351,6 +383,125 @@ namespace gtasa::hudplace
                              g.box.t + (own.b - nat.t) * g.k};
                 }
         }
+        // the help box: a block in its place moves it to that block's right, or under it when the top right blocks leave no room
+        const Rect drawn = squeezed(kHelpDrawn, 320.0f, edges ? 0.0f : 224.0f, sx, sy);
+        res.help.cx = kHelpDrawn.l;
+        res.help.cy = kHelpDrawn.t;
+        res.help.box = drawn;
+        Rect under;
+        for (const Part &p : res.part)
+            if (overlaps(p.box.grown(in.gap), drawn) && p.box.l < drawn.l + 0.5f * drawn.w())
+                under = under.united(p.box);
+        if (under.valid())
+        {
+            const Rect right = drawn.moved(under.r + in.gap - drawn.l, 0.0f), below = drawn.moved(0.0f, under.b + in.gap - drawn.t);
+            bool room = right.r <= in.allowed.r;
+            for (const Part &p : res.part)
+                room = room && !overlaps(p.box, right);
+            res.help.box = room ? right : below;
+            res.help.dx = res.help.box.l - drawn.l;
+            res.help.dy = res.help.box.t - drawn.t;
+        }
         return res;
+    }
+
+    // The help box or the stats box put in a corner by the player (display.hud_help, display.hud_stats). Their height is known only
+    // when they are drawn: placeBox() finds the place for the usual height, alignBox() moves the box drawn to it.
+    struct BoxPlace
+    {
+        int corner = FromLayout; // FromLayout: not placed here
+        int layout = 2;          // pivot(): 2 the picture's corner, else the 4:3 area's
+        Rect natural;            // 4:3 units
+        Rect target, allowed;    // P units
+        float k = 1.0f;
+        bool on() const { return corner != FromLayout; }
+    };
+    inline bool bottomCorner(int corner) { return corner == BottomLeft || corner == BottomRight; }
+
+    // `keep`: what the box stays clear of (blocks, the other box). The touch controls (in.keepOut) too when a free place is near.
+    inline BoxPlace placeBox(const Input &in, int corner, bool edges, const Rect &natural, std::vector<Rect> keep)
+    {
+        BoxPlace out;
+        out.corner = corner;
+        out.layout = edges ? 2 : in.layout;
+        out.natural = natural;
+        const Rect whole{0.0f, 0.0f, 640.0f, 448.0f};
+        const Rect frame = out.layout == 0 ? squeezed(whole, 320.0f, 224.0f, in.sx, in.sy) : whole;
+        out.allowed = {std::max(frame.l, in.allowed.l), std::max(frame.t, in.allowed.t), std::min(frame.r, in.allowed.r), std::min(frame.b, in.allowed.b)};
+        if (!out.allowed.valid())
+            out.allowed = frame;
+        float px = 0.0f, py = 0.0f;
+        pivot(corner, out.layout, px, py);
+        const Rect nat = squeezed(natural, px, py, in.sx, in.sy);
+        const float m[4] = {kBox[Radar].l * in.sx, kCluster.t * in.sy, (640.0f - kCluster.r) * in.sx, (448.0f - kBox[Radar].b) * in.sy};
+        const Rect pref = inCorner(corner, frame, nat.w(), nat.h(), m);
+        for (Rect &r : keep)
+            r = r.grown(in.gap);
+        std::vector<Rect> all = keep;
+        all.insert(all.end(), in.keepOut.begin(), in.keepOut.end());
+        Part p = placeGroup(nat, pref, corner, 1.0f, 1.0f, out.allowed, all);
+        constexpr float kNear = 200.0f; // further than this it is no longer the corner asked for
+        if (!in.keepOut.empty() && (!p.clear || std::fabs(p.box.l - pref.l) + std::fabs(p.box.t - pref.t) > kNear))
+            p = placeGroup(nat, pref, corner, 1.0f, 1.0f, out.allowed, keep);
+        out.target = p.box;
+        out.k = p.k;
+        return out;
+    }
+    // The HUD part that puts the box drawn from y0 to y1 (4:3 units) there: its top at the target's top, in a bottom corner its
+    // bottom at the target's bottom; a box higher than usual stays inside the safe area.
+    inline Part alignBox(const BoxPlace &b, float y0, float y1, float sx, float sy)
+    {
+        float px = 0.0f, py = 0.0f;
+        pivot(b.corner, b.layout, px, py);
+        const Rect now = squeezed({b.natural.l, y0, b.natural.r, y1}, px, py, sx, sy);
+        const float h = now.h() * b.k;
+        Part p;
+        p.k = b.k;
+        p.cx = b.natural.l;
+        p.dx = b.target.l - now.l;
+        float top = 0.0f;
+        if (bottomCorner(b.corner))
+        {
+            top = std::max(b.target.b - h, b.allowed.t);
+            p.cy = y1;
+            p.dy = top + h - now.b;
+        }
+        else
+        {
+            top = std::max(std::min(b.target.t, b.allowed.b - h), b.allowed.t);
+            p.cy = y0;
+            p.dy = top - now.t;
+        }
+        p.box = {b.target.l, top, b.target.l + now.w() * b.k, top + h};
+        return p;
+    }
+
+    // The HUD as the achievement pop-ups keep clear of it (ui::achcard::Env::hud; was achievement_card_core's hudZones): the cluster
+    // (weapon, bars, clock, money, stars) and the radar, the help box, the mission timers and the subtitles, in the picture's 640 x 448
+    // units. `pic` is the picture on the screen (its shape gives the squeeze), `hudLayout` display.hud (0 keep 4:3, 1 stretch, 2 screen
+    // edges); `moved` (hud::blockBoxes): the blocks are where `movedBoxes` (kBlocks of them) says, not at SA's places.
+    inline std::vector<Rect> cardZones(const Rect &pic, int hudLayout, bool moved, const Rect *movedBoxes)
+    {
+        std::vector<Rect> z;
+        const float aspect = pic.valid() ? pic.w() / pic.h() : 4.0f / 3.0f;
+        const float sx = hudLayout == 1 ? 1.0f : std::min(1.0f, (4.0f / 3.0f) / std::max(0.2f, aspect));
+        auto sq = [&](const Rect &r, int side) { // side: 0 left, 1 right, 2 middle
+            float px = 320.0f;
+            if (hudLayout == 2)
+                px = side == 0 ? 0.0f : side == 1 ? 640.0f : 320.0f;
+            return squeezed(r, px, 0.0f, sx, 1.0f);
+        };
+        if (moved && movedBoxes)
+            for (int b = 0; b < kBlocks; ++b)
+                z.push_back(movedBoxes[b]);
+        else
+        {
+            z.push_back(sq(kCluster, 1));
+            z.push_back(sq(kBox[Radar], 0));
+        }
+        z.push_back(sq(kHelpBox, 0));
+        z.push_back(sq(kTimers, 1));
+        z.push_back(sq(kSubtitles, 2));
+        return z;
     }
 }

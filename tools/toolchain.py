@@ -42,6 +42,7 @@ if GAME not in GAMES:
 # The data home (tools/sa_paths.py): the per-user folder outside the source that holds the build, the settings, the
 # saves and the recompiled code. A source folder set up before it (a build/ with a game in it, or .sa-build-dir) keeps
 # using build/ until the player copies their data over (sa_paths.py migrate / the launcher's "Move my data").
+import progress  # noqa: E402
 import sa_paths  # noqa: E402
 PATHS = sa_paths.PATHS
 HOME_MODE = sa_paths.home_mode(PATHS)
@@ -62,15 +63,12 @@ def show(path):
 IS_WINDOWS = platform.system() == "Windows"
 # macOS: Apple Silicon only, Apple's clang and linker from the Command Line Tools (docs/MACOS.md)
 IS_MACOS = platform.system() == "Darwin"
+# FreeBSD: the base system's clang (19+ since 14.3) or one from pkg; the rest from pkg (docs/FREEBSD.md)
+IS_FREEBSD = platform.system() == "FreeBSD"
 
-# our progress lines and the tools' output interleave in order even when stdout is a pipe. UTF-8 whatever the
-# console's code page: the launcher reads UTF-8, and its PYTHONIOENCODING / PYTHONUTF8 do nothing under -I (isolated
-# mode ignores PYTHON* variables), so a disc named with a character cp1252 lacks ("꞉") stopped the build with a
-# UnicodeEncodeError on Windows (issue 62). errors="replace": printing a name never stops a tool.
-for _stream in (sys.stdout, sys.stderr):
-    if hasattr(_stream, "reconfigure"):
-        _stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=_stream is sys.stdout or None)
-ISO_GLOB = "*San Andreas*.iso"
+# our progress lines and the tools' output interleave in order even when stdout is a pipe, in UTF-8
+progress.utf8_output()
+ISO_GLOB = "*San Andreas*.iso"  # or the same disc compressed: .chd (tools/chd.py)
 GAME_TITLE = "San Andreas"
 ISO_ENV = "SA_ISO"
 
@@ -109,8 +107,10 @@ OLD_GAME_DIR = os.path.join(BUILD_DIR, "third_party", "PS2Recomp", "ps2xRuntime"
 SA_EXE = os.environ.get("SA_EXE") or game_exe(BUILD_DIR)
 RECOMP_EXE = exe(os.path.join(BUILD_DIR, "third_party", "PS2Recomp", "ps2xRecomp", "ps2_recomp"))
 # SA_EXEC_LINKER (tools/device_pack.py inside the Android app): programs the app unpacked can only be started through the
-# system's linker, Python itself too; -I would ignore the PYTHONHOME it needs there
-PY = [os.environ["SA_EXEC_LINKER"], sys.executable] if os.environ.get("SA_EXEC_LINKER") else [sys.executable, "-I"]
+# system's linker, Python itself too; -I would ignore the PYTHONHOME it needs there. -X utf8: files, names and pipes are UTF-8 in every
+# tool whatever the computer's code page (a Windows user named in Cyrillic); PYTHONUTF8 does it for tools started without -I
+os.environ.setdefault("PYTHONUTF8", "1")
+PY = [os.environ["SA_EXEC_LINKER"], sys.executable] if os.environ.get("SA_EXEC_LINKER") else [sys.executable, "-I", "-X", "utf8"]
 
 
 def tool(name):
@@ -137,6 +137,20 @@ def fail(message, code="error", log=None):
     sys.exit("error: " + message)
 
 
+def remember_error(code):
+    """build/last-error.txt: the message a tool stopped with (a SystemExit carrying text), for the start scripts' report
+    (tools/setup_report.py) when no log holds it. Called by tools/build.py when it ends, never by fail() itself: a check
+    that catches fail() (doctor) has not failed."""
+    if not isinstance(code, str):
+        return
+    try:
+        os.makedirs(BUILD, exist_ok=True)
+        with open(os.path.join(BUILD, "last-error.txt"), "w", encoding="utf-8") as f:
+            f.write("%s\n(%s)\n" % (code, time.strftime("%Y-%m-%d %H:%M")))
+    except OSError:
+        pass
+
+
 def ini_value(path, key):
     """`key=value` from an ini-style file (sa.ini), None when absent."""
     try:
@@ -157,7 +171,7 @@ ROOT_INI = os.path.join(ROOT, "sa.ini")
 
 def find_iso(given=None):
     """The disc image: `given`, SA_ISO, iso=... in build/sa.ini (the one sa.exe reads) or the repository root's
-    sa.ini, or a '*San Andreas*.iso' in the repository root."""
+    sa.ini, or a '*San Andreas*.iso' (then .chd) in the repository root."""
     if given:
         if not os.path.isfile(given):
             fail("disc image not found: " + given, "disc_not_found")
@@ -168,7 +182,8 @@ def find_iso(given=None):
         value = ini_value(ini, "iso")
         if value:
             return find_iso(value)
-    found = sorted(glob.glob(os.path.join(PATHS["disc"], "*.iso"))) + sorted(glob.glob(os.path.join(ROOT, ISO_GLOB)))
+    found = [f for ext in (".iso", ".chd") for where in (os.path.join(PATHS["disc"], "*.iso"), os.path.join(ROOT, ISO_GLOB))
+             for f in sorted(glob.glob(where.replace(".iso", ext)))]
     if found:
         return found[0]
     fail("no disc image: pass your %s (USA) .iso, set %s, or put the .iso in the repository root" % (GAME_TITLE, ISO_ENV),
@@ -192,7 +207,9 @@ def source_version():
 # flags. Docs, tests, the launcher, the other tools, README files and git data are not in it: changing them never
 # makes the game out of date. src/android and src/ios belong to the phone builds only (the desktop game does not
 # compile them; the Android pack has its own record, tools/android.py).
-GAME_INPUT_PATHS = ["CMakeLists.txt", "VERSION", "src", "game", "third_party", "tools/build.py", "tools/toolchain.py"]
+RACES_SOURCE = "examples/mods/multiplayer-race"  # the example mod that is built into the game (CMakeLists.txt, race_data.cpp)
+MODES_SOURCE = "modes"  # the other multiplayer modes and what they share, the same way (modes_data.cpp)
+GAME_INPUT_PATHS = ["CMakeLists.txt", "VERSION", "src", "game", "third_party", "tools/build.py", "tools/toolchain.py", RACES_SOURCE, MODES_SOURCE]
 GAME_INPUT_SKIP_DIRS = ("src/android", "src/ios")
 _INPUT_SKIP_NAMES = {"__pycache__", ".git", ".DS_Store"}
 _INPUT_SKIP_EXT = (".md", ".pyc", ".orig", ".rej")
@@ -519,7 +536,18 @@ def run_with_progress(cmd, log, label, cwd=ROOT, env=None):
 # prints anything (a report from a Xeon E5-2687W, 2026-10-30: "recompiling fails in 1 second", empty log).
 CPU_LEVELS = ("AVX2", "AVX", "SSE4", "ARM64")
 CPU_TEXT = {"AVX2": "AVX2 (Haswell / Zen and newer)", "AVX": "AVX (Sandy Bridge class, no AVX2)",
-            "SSE4": "SSE4.2 (no AVX)", "ARM64": "Apple Silicon (arm64)"}
+            "SSE4": "SSE4.2 (no AVX)", "ARM64": "Apple Silicon (arm64)" if IS_MACOS else "64-bit ARM (ARMv8.0 and newer)"}
+
+
+def linux_arm64():
+    """A 64-bit ARM Linux (Raspberry Pi 4 / 5, ARM handhelds). A 32-bit system on a 64-bit kernel also says aarch64: its
+    Python is a 32-bit one, and neither the tools nor the game run there."""
+    return platform.system() == "Linux" and platform.machine().lower() in ("aarch64", "arm64") and sys.maxsize > 2 ** 32
+
+
+def linux_triplet():
+    """The name Debian and Ubuntu give this computer's library folders (/usr/lib/<triplet>), also the AppImage's sysroot."""
+    return "aarch64-linux-gnu" if linux_arm64() else "x86_64-linux-gnu"
 
 
 def cpu_features():
@@ -536,6 +564,8 @@ def cpu_features():
         flags = {36: "ssse3", 37: "sse4.1", 38: "sse4.2", 39: "avx", 40: "avx2"}
         found = {name for pf, name in flags.items() if present(pf)}
         return found or None
+    if IS_FREEBSD:
+        return _freebsd_cpu_features()
     try:
         with open("/proc/cpuinfo", encoding="utf-8", errors="replace") as f:
             for line in f:
@@ -551,12 +581,30 @@ def cpu_features():
     return None
 
 
+def _freebsd_cpu_features(path="/var/run/dmesg.boot"):
+    """cpu_features from the boot messages' "Features...=0x...<A,B,C>" lines (no /proc/cpuinfo on FreeBSD)."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lists = re.findall(r"^\s+[\w ]*Features\d?=0x[0-9a-f]+<([^>]*)>", f.read(), re.M)
+    except OSError:
+        return None
+    flags = {name for names in lists for name in names.split(",")}
+    if not flags:
+        return None
+    found = {name for flag, name in (("SSE4.2", "sse4.2"), ("AVX", "avx")) if flag in flags}
+    if {"AVX2", "FMA", "BMI1", "BMI2"} <= flags:
+        found.add("avx2")
+    return found
+
+
 def cpu_level():
     """The PS2X_CPU this PC builds for: "AVX2", "AVX" or "SSE4"; None for a CPU without SSE4.2 (not supported).
     SA_CPU=AVX2|AVX|SSE4 chooses (e.g. to build and test an older CPU's build on a newer one). When the features can't
     be read the default stays (AVX2)."""
     if IS_MACOS:  # Apple Silicon only (an Intel Mac: check_cpu stops)
         return "ARM64" if platform.machine().lower() in ("arm64", "aarch64") else None
+    if not IS_WINDOWS and platform.machine().lower().startswith(("arm", "aarch64")):
+        return "ARM64" if linux_arm64() else None  # (a 32-bit ARM system: check_cpu stops)
     forced = os.environ.get("SA_CPU", "").strip().upper()
     if forced:
         if forced not in CPU_LEVELS:
@@ -576,9 +624,10 @@ def cpu_level():
 
 def cpu_name():
     """The CPU's name for messages ("" when unknown)."""
-    if IS_MACOS:
+    if IS_MACOS or IS_FREEBSD:
+        key = "machdep.cpu.brand_string" if IS_MACOS else "hw.model"
         try:
-            return subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True,
+            return subprocess.run(["sysctl", "-n", key], capture_output=True, text=True, errors="replace",
                                   timeout=10).stdout.strip()
         except (OSError, subprocess.SubprocessError):
             return ""
@@ -596,18 +645,29 @@ def cpu_name():
                     return " ".join(line.partition(":")[2].split())
     except OSError:
         pass
-    return ""
+    try:  # ARM's cpuinfo has no name; the board's is here ("Raspberry Pi 5 Model B Rev 1.0")
+        with open("/proc/device-tree/model", encoding="utf-8", errors="replace") as f:
+            return " ".join(f.read().replace("\0", " ").split())
+    except OSError:
+        return ""
+
+
+def cpu_unsupported_text():
+    """Why this computer can't run the game (cpu_level() is None), for a message."""
+    name = cpu_name() or "unknown"
+    if platform.machine().lower().startswith(("arm", "aarch64")):
+        return "this is a 32-bit ARM system (%s): the game needs a 64-bit one (on a Raspberry Pi, the 64-bit Raspberry Pi OS)" % name
+    return "this PC's processor (%s) has no SSE4.2: the game needs a CPU from 2008 or later (Intel Core i / AMD Bulldozer or newer)" % name
 
 
 def check_cpu():
-    """The CPU level, or stop: a CPU without SSE4.2 can't run the game (code cpu_unsupported)."""
+    """The CPU level, or stop: a CPU without SSE4.2, or a 32-bit ARM system, can't run the game (code cpu_unsupported)."""
     level = cpu_level()
     if level is None and IS_MACOS:
         fail("this Mac's processor (%s) is an Intel one: the macOS build is for Apple Silicon only (M1 or newer)"
              % (cpu_name() or "unknown"), "cpu_unsupported")
     if level is None:
-        fail("this PC's processor (%s) has no SSE4.2: the game needs a CPU from 2008 or later (Intel Core i / AMD "
-             "Bulldozer or newer)" % (cpu_name() or "unknown"), "cpu_unsupported")
+        fail(cpu_unsupported_text(), "cpu_unsupported")
     return level
 
 
@@ -640,6 +700,11 @@ CRASH_CODES = {
 }
 
 
+def on_android():
+    """True in a program the Android app runs on the phone (the on-phone pack build): the app's environment has ANDROID_ROOT."""
+    return "ANDROID_ROOT" in os.environ or hasattr(sys, "getandroidapilevel")
+
+
 def describe_exit(code):
     """A line saying how a program ended: "exit code 1", or "exit code 0xC000001D (illegal instruction: ...)"."""
     if code is None:
@@ -650,7 +715,8 @@ def describe_exit(code):
             name = signal.Signals(-code).name
         except ValueError:
             name = "signal %d" % -code
-        hint = {"SIGILL": "an instruction this CPU doesn't have: built for a newer CPU?", "SIGSEGV": "the program crashed",
+        hint = {"SIGILL": "this phone's processor lacks an instruction the program uses: update the app" if on_android()
+                else "an instruction this CPU doesn't have: built for a newer CPU?", "SIGSEGV": "the program crashed",
                 "SIGKILL": "killed (out of memory?)", "SIGABRT": "the program stopped itself"}.get(name, "")
         return "killed by %s%s" % (name, " (%s)" % hint if hint else "")
     status = code & 0xFFFFFFFF
@@ -688,7 +754,7 @@ def _vs_root():
     if not os.path.isfile(vswhere):
         fail("vswhere.exe not found: install Visual Studio 2022 or newer with the C++ workload", "no_vs")
     out = subprocess.run([vswhere, "-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
-                          "-property", "installationPath"], capture_output=True, text=True).stdout.strip()
+                          "-property", "installationPath"], capture_output=True, text=True, errors="replace").stdout.strip()
     if not out:
         fail("no Visual Studio with the C++ x64 toolset found", "no_cpp_tools")
     return out.splitlines()[0]
@@ -700,17 +766,92 @@ MIN_CLANG = 19  # PS2_GUEST_CC's preserve_none (ps2_guest_cc.h)
 def clang_version(clang):
     """The major version of a clang binary, 0 when it doesn't run."""
     try:
-        out = subprocess.run([clang, "--version"], capture_output=True, text=True, timeout=30).stdout
+        out = subprocess.run([clang, "--version"], capture_output=True, text=True, errors="replace", timeout=30).stdout
     except (OSError, subprocess.SubprocessError):
         return 0
     m = re.search(r"clang version (\d+)", out)
     return int(m.group(1)) if m else 0
 
 
+# ---- the AppImage's toolchain (tools/package_appimage.py, docs/LINUX.md "AppImage") --------------------------------------
+# A Linux computer without a compiler (the Steam Deck) builds the game with the tools the AppImage carries: clang, lld, a
+# sysroot (glibc 2.35 and libstdc++ 12), CMake, Ninja, make, pkgconf, Python. AppRun puts them behind a link in the
+# data home (SA_BUNDLED_TOOLS=<home>/appimage-tools) that always names the folder of the AppImage running now: the
+# build trees record that link, never the folder the AppImage was unpacked or mounted in (it can change on every start),
+# so a new place costs no rebuild. Without SA_BUNDLED_TOOLS nothing here is used. [sa]
+BUNDLED_GCC = "12"
+
+
+def bundled_tools():
+    """The AppImage's tool folder (SA_BUNDLED_TOOLS) when it is there, else None. Linux only."""
+    root = (os.environ.get("SA_BUNDLED_TOOLS") or "").strip()
+    if root and platform.system() == "Linux" and os.path.isfile(os.path.join(root, "llvm", "bin", "clang")):
+        return root
+    return None
+
+
+def bundled_flags(root):
+    """The compiler's flags for the bundled sysroot: the C library and libstdc++ come from it (any computer's own headers
+    are never looked at); -no-canonical-prefixes keeps the compiler's own folders (its headers, ld.lld) under the link."""
+    sysroot = os.path.join(root, "sysroot")
+    gcc = os.path.join(sysroot, "usr", "lib", "gcc", linux_triplet(), BUNDLED_GCC)
+    return "--sysroot=%s --gcc-install-dir=%s -no-canonical-prefixes" % (sysroot, gcc)
+
+
+def bundled_env(env, root):
+    """`env` for the bundled tools: their folders first on PATH, pkg-config looking only into the sysroot, and nothing of the
+    parent's library environment (Steam sets LD_LIBRARY_PATH / LD_PRELOAD for games; the tools find their libraries by RUNPATH)."""
+    env["PATH"] = os.pathsep.join([os.path.join(root, d) for d in ("llvm/bin", "bin", "cmake/bin", "python/bin")]
+                                  + [env.get("PATH", "")])
+    sysroot = os.path.join(root, "sysroot")
+    env["PKG_CONFIG_LIBDIR"] = os.pathsep.join([os.path.join(sysroot, "usr", "lib", linux_triplet(), "pkgconfig"),
+                                                os.path.join(sysroot, "usr", "share", "pkgconfig")])
+    env["PKG_CONFIG_SYSROOT_DIR"] = sysroot
+    env.pop("PKG_CONFIG_PATH", None)
+    for name in ("LD_LIBRARY_PATH", "LD_PRELOAD", "PYTHONHOME", "PYTHONPATH", "PYTHONSTARTUP"):
+        env.pop(name, None)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    return env
+
+
+def bundled_defines(root):
+    """CMake's side of the bundled toolchain (the game, the launcher and the shader tools): the compiler and archiver by
+    their link paths, the sysroot's flags, and no RPATH - what is built finds the computer's own libraries and holds no
+    path into the AppImage (a mount such as /tmp/.mount_xxx is gone at the next start)."""
+    llvm = os.path.join(root, "llvm", "bin")
+    flags = bundled_flags(root)
+    defines = ["-DCMAKE_C_COMPILER=" + os.path.join(llvm, "clang"), "-DCMAKE_CXX_COMPILER=" + os.path.join(llvm, "clang++"),
+               "-DCMAKE_AR=" + os.path.join(llvm, "llvm-ar"), "-DCMAKE_RANLIB=" + os.path.join(llvm, "llvm-ranlib"),
+               "-DCMAKE_NM=" + os.path.join(llvm, "llvm-nm"), "-DCMAKE_OBJCOPY=" + os.path.join(llvm, "llvm-objcopy"),
+               "-DCMAKE_STRIP=" + os.path.join(llvm, "llvm-strip"),
+               # CMake asks the compiler for these and gets the real path of the mounted image (a folder that is gone later)
+               "-DCMAKE_C_COMPILER_AR=" + os.path.join(llvm, "llvm-ar"), "-DCMAKE_CXX_COMPILER_AR=" + os.path.join(llvm, "llvm-ar"),
+               "-DCMAKE_C_COMPILER_RANLIB=" + os.path.join(llvm, "llvm-ranlib"),
+               "-DCMAKE_CXX_COMPILER_RANLIB=" + os.path.join(llvm, "llvm-ranlib"),
+               "-DCMAKE_C_FLAGS=" + flags, "-DCMAKE_CXX_FLAGS=" + flags, "-DCMAKE_SKIP_RPATH=ON",
+               "-DCMAKE_CXX_SCAN_FOR_MODULES=OFF",  # no C++ modules: the scan rules would hold clang's real resource-dir path
+               "-DCMAKE_LINKER_TYPE=LLD",  # the bundled lld, never the computer's GNU ld (the launcher and the shader tools)
+               "-DCMAKE_SYSROOT=" + os.path.join(root, "sysroot"), "-DCMAKE_FIND_ROOT_PATH=" + os.path.join(root, "sysroot"),
+               "-DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER",
+               # SDL takes the computer's liburing.h when the sysroot has none, then fails to compile it. The second define
+               # replaces the path an earlier configure cached, which SDL still reads with SDL_LIBURING off.
+               "-DSDL_LIBURING=OFF", "-DHAVE_LIBURING_H=OFF"]
+    return defines
+
+
+def bundled_sdl_hint(root):
+    """The newer wayland-protocols the sysroot carries (the launcher's staging protocols)."""
+    return os.path.join(root, "sysroot", "usr", "share", "wayland-protocols")
+
+
 def _linux_llvm_bin(env):
-    """The bin folder of the newest LLVM >= MIN_CLANG: /usr/lib/llvm-<N>/bin (Debian / Ubuntu) or clang on PATH."""
+    """The bin folder of the newest LLVM >= MIN_CLANG: /usr/lib/llvm-<N>/bin (Debian / Ubuntu),
+    /usr/local/llvm<N>/bin (FreeBSD) or clang on PATH."""
+    root = bundled_tools()
+    if root:
+        return os.path.join(root, "llvm", "bin")
     found = []
-    for d in glob.glob("/usr/lib/llvm-*/bin") + glob.glob("/usr/lib64/llvm*/bin"):
+    for d in glob.glob("/usr/local/llvm*/bin") if IS_FREEBSD else glob.glob("/usr/lib/llvm-*/bin") + glob.glob("/usr/lib64/llvm*/bin"):
         clang = os.path.join(d, "clang")
         if os.path.isfile(clang):
             found.append((clang_version(clang), d))
@@ -779,6 +920,9 @@ def build_env():
     if IS_MACOS:
         return env  # Apple's clang through xcrun (compiler_defines); Homebrew's LLVM is never taken
     if not IS_WINDOWS:
+        root = bundled_tools()
+        if root:
+            return bundled_env(env, root)
         llvm = _linux_llvm_bin(env)
         if llvm:
             env["PATH"] = os.pathsep.join([llvm, env.get("PATH", "")])
@@ -804,7 +948,8 @@ def build_env():
     if loaded is None:
         vcvars = os.path.join(vs, "VC", "Auxiliary", "Build", "vcvars64.bat")
         # one string: CreateProcess passes it to cmd as written (cmd's own quoting rules, no list escaping)
-        result = subprocess.run(f'cmd /s /c ""{vcvars}" >nul 2>nul && set"', capture_output=True, text=True)
+        # /u: `set` writes UTF-16, so PATH and TEMP of a user named in any alphabet arrive whole
+        result = subprocess.run(f'cmd /u /s /c ""{vcvars}" >nul 2>nul && set"', capture_output=True, encoding="utf-16-le", errors="replace")
         if result.returncode != 0:
             fail("vcvars64.bat failed", "vcvars_failed")
         loaded = {}
@@ -859,7 +1004,8 @@ def _is_cmake(cmd):
 # run, from env's PATH first and then from the places those leave them, and downloads the projects' own builds (pinned,
 # SHA-256 checked) into build/build-tools when none will do. The build runs them by full path (resolve,
 # compiler_defines' CMAKE_MAKE_PROGRAM), never by name. SA_CMAKE / SA_NINJA choose them by hand.
-MIN_CMAKE = (3, 21)  # cmake_minimum_required in CMakeLists.txt and launcher/
+# cmake_minimum_required in CMakeLists.txt and launcher/. On Windows 3.23: CMAKE_IGNORE_PREFIX_PATH (foreign_prefixes) needs it
+MIN_CMAKE = (3, 23) if IS_WINDOWS else (3, 21)
 MIN_NINJA = (1, 10)
 TOOLS_DIR = os.path.join(BUILD, "build-tools")
 # platform: (url, sha256, the folder it is unpacked to). The versions the dev machine builds with (2026-10-31); the
@@ -927,7 +1073,7 @@ def _probe(tool, path, run):
 def cmake_version(path):
     """(major, minor, patch) of a CMake that runs and makes Ninja builds, else None."""
     def run(path):
-        caps = json.loads(subprocess.run([path, "-E", "capabilities"], capture_output=True, text=True,
+        caps = json.loads(subprocess.run([path, "-E", "capabilities"], capture_output=True, text=True, errors="replace",
                                          timeout=60).stdout)
         if not any(g.get("name") == "Ninja" for g in caps.get("generators", [])):
             return None
@@ -939,7 +1085,7 @@ def cmake_version(path):
 def ninja_version(path):
     """(major, minor, patch) of a Ninja that runs, else None."""
     def run(path):
-        out = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=60).stdout
+        out = subprocess.run([path, "--version"], capture_output=True, text=True, errors="replace", timeout=60).stdout
         m = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", out.strip())
         return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)) if m else None
     return _probe("ninja", path, run)
@@ -963,7 +1109,7 @@ def _visual_studios():
     if os.path.isfile(vswhere):
         try:
             out = subprocess.run([vswhere, "-all", "-products", "*", "-prerelease", "-property", "installationPath"],
-                                 capture_output=True, text=True, timeout=60).stdout
+                                 capture_output=True, text=True, errors="replace", timeout=60).stdout
             found += [line.strip() for line in out.splitlines() if line.strip()]
         except (OSError, subprocess.SubprocessError):
             pass
@@ -1075,14 +1221,14 @@ def _download_archive(title, url, sha256, archive, need, hint, code):
     blocked download (antivirus, proxy, certificate) has a way out that needs no network."""
     import hashlib
     import http.client
-    import urllib.request
+    import fetch_url
     print("[toolchain] no %s found: downloading %s" % (need, url))
     manual = ("; if an antivirus or proxy blocks it, download %s in a browser and put it in %s (launcher: Manual setup, "
               "docs/OFFLINE_SETUP.md)" % (url.rsplit("/", 1)[1], TOOLS_DIR))
     try:
         os.makedirs(TOOLS_DIR, exist_ok=True)
         digest = hashlib.sha256()
-        with urllib.request.urlopen(url, timeout=120) as r, open(archive + ".part", "wb") as f, \
+        with fetch_url.open_url(url) as r, open(archive + ".part", "wb") as f, \
                 Progress("[toolchain] " + title) as progress:
             total = int(r.headers.get("Content-Length") or 0)
             done = 0
@@ -1117,6 +1263,16 @@ def _download_tool(title, downloads, probe, minimum, names, hint=CMAKE_HINT, cod
     target = os.path.join(TOOLS_DIR, folder)
     archive = os.path.join(TOOLS_DIR, url.rsplit("/", 1)[1])
     unpacked = target + ".unpack"
+    import bundled  # what the package carries (tools/bundled.py); a clone carries nothing
+    item = bundled.tool_item(url)
+    if item:
+        stage("unpack_" + title.lower(), "Unpacking " + title)
+        print("[toolchain] %s: unpacking the package's copy (bundled/%s.tar.xz)" % (title, item["id"]))
+        os.makedirs(TOOLS_DIR, exist_ok=True)
+        if bundled.unpack_tool(item, long_path(target)):
+            path = _tool_program(target, names, probe, minimum)
+            if path:
+                return path
     stage("download_" + title.lower(), "Downloading " + title)
     # [sa] OFFLINE: the archive was saved here by hand (the launcher's Manual setup page, docs/OFFLINE_SETUP.md): used when its
     # SHA-256 is the pinned one, no network at all. A file that does not match is left alone and the download below runs.
@@ -1154,7 +1310,15 @@ def _download_tool(title, downloads, probe, minimum, names, hint=CMAKE_HINT, cod
     else:
         shutil.copytree(source, target)
     shutil.rmtree(unpacked, ignore_errors=True)
-    target = os.path.join(TOOLS_DIR, folder)  # the plain form again: the program goes on PATH and into CMake
+    # the plain form again: the program goes on PATH and into CMake
+    path = _tool_program(os.path.join(TOOLS_DIR, folder), names, probe, minimum)
+    if not path:
+        fail("the downloaded %s (%s) does not run" % (title, os.path.join(TOOLS_DIR, folder)), code)
+    return path
+
+
+def _tool_program(target, names, probe, minimum):
+    """The program of a tool unpacked into `target` that runs and is new enough, None when there is none."""
     for d in [os.path.join(target, sub) for sub in TOOL_BIN_DIRS]:
         for name in names:
             path = os.path.join(d, exe(name))
@@ -1163,7 +1327,7 @@ def _download_tool(title, downloads, probe, minimum, names, hint=CMAKE_HINT, cod
                     os.chmod(path, 0o755)  # zip keeps no file modes
                 if (probe(path) or ()) >= minimum:
                     return path
-    fail("the downloaded %s (%s) does not run" % (title, target), code)
+    return None
 
 
 def build_tools(env, download=True):
@@ -1220,7 +1384,7 @@ def stale_tools(build_dir):
 # clock set back) are newer than anything a build writes: Ninja re-runs CMake for ever ("manifest 'build.ninja' still
 # dirty after 100 tries") and doctor.py sees newer sources than the game after every build. The build sets them to now.
 FUTURE_SLACK = 60  # seconds: a file written a moment ago on a drive with its own clock (network, FAT) is no problem
-_NO_DATE_CHECK = {".git", "build", "generated", "generated-sa", "python"}  # ours (written by this machine), or no build input
+_NO_DATE_CHECK = {".git", "build", "generated", "generated-sa", "python", "bundled"}  # ours (written by this machine), or no build input
 
 
 def future_files(root=ROOT):
@@ -1275,19 +1439,24 @@ def _ahead(seconds):
 
 
 # ---- CMake ------------------------------------------------------------------------------------------------------
-def configure(env, force=False, build_dir=BUILD_DIR, defines=None):
+def configure(env, force=False, build_dir=BUILD_DIR, defines=None, afresh=False):
     """CMake configure of `build_dir` (first time, when forced, or with `defines`: {"PS2X_LTO": "THIN", ...}). The
     CPU baseline follows this PC (cpu_level): a tree set up for another CPU - or from before PS2X_CPU, i.e. AVX2 - is
-    configured again for this one, which rebuilds everything."""
-    force = drop_foreign_cache(build_dir, ROOT) or stale_tools(build_dir) or python_changed(build_dir) or force
+    configured again for this one, which rebuilds everything. A tree that was set up before and now fails is set up
+    once more without its cache (`afresh`: straight away)."""
+    import bundled
+    force = drop_foreign_cache(build_dir, ROOT) or foreign_paths_dropped(build_dir, env) or stale_tools(build_dir) or python_changed(build_dir) or \
+        bundled.outdated(build_dir, LIBS_DIR) or force
     kept = drop_other_compiler(build_dir, env)
     if kept is not None:
         force, defines = True, dict(kept, **(defines or {}))
+    if afresh:
+        force, defines = True, dict(reset_cache(build_dir), **(defines or {}))
     level = check_cpu()
     configured = os.path.isfile(os.path.join(build_dir, "build.ninja"))
     cached = cached_value(build_dir, "PS2X_CPU") or "AVX2"  # CMakeLists.txt's default
     if not configured or cached != level:
-        if configured:
+        if configured and not afresh:
             print("[build] %s was built for %s CPUs; this PC's is %s: building it again for this one"
                   % (show(build_dir), CPU_TEXT.get(cached, cached), CPU_TEXT[level]))
         defines = dict(defines or {}, PS2X_CPU=level)
@@ -1299,6 +1468,10 @@ def configure(env, force=False, build_dir=BUILD_DIR, defines=None):
         fail("SA_SANITIZE=%s: address (or empty: off)" % sanitize, "bad_sanitize")
     if sanitize != (cached_value(build_dir, "SA_SANITIZE") or ""):
         defines = dict(defines or {}, SA_SANITIZE=sanitize)
+    # SA_PARDRAW_BUILD=0: without the scratchpad per thread that Faster frames needs (CMakeLists.txt; on by default, phones never)
+    pardraw = "OFF" if os.environ.get("SA_PARDRAW_BUILD", "").strip() == "0" else "ON"
+    if pardraw != (cached_value(build_dir, "SA_PARDRAW_BUILD") or "ON"):
+        defines = dict(defines or {}, SA_PARDRAW_BUILD=pardraw)
     # SA_RHI_VULKAN=1 / 0: the Vulkan renderer built in / left out where it is not the default (Windows next to D3D11,
     # macOS through MoltenVK) to compare the backends (docs/BACKEND_PARITY.md); unset: the tree keeps what it has
     vulkan = {"1": "ON", "0": "OFF"}.get(os.environ.get("SA_RHI_VULKAN", "").strip())
@@ -1309,13 +1482,20 @@ def configure(env, force=False, build_dir=BUILD_DIR, defines=None):
     streamline = {"1": "ON", "0": "OFF"}.get(os.environ.get("SA_STREAMLINE", "").strip())
     if streamline and streamline != cached_value(build_dir, "SA_STREAMLINE"):
         defines = dict(defines or {}, SA_STREAMLINE=streamline)
+    # SA_STREAMLINE_DIR: the unpacked SDK somewhere else than deps-nvidia/streamline (RecompLauncher: the player's data folder)
+    sdk = os.environ.get("SA_STREAMLINE_DIR", "").strip()
+    if sdk and os.path.normcase(os.path.abspath(sdk)) != os.path.normcase(os.path.abspath(cached_value(build_dir, "SA_STREAMLINE_DIR") or ".")):
+        defines = dict(defines or {}, SA_STREAMLINE_DIR=os.path.abspath(sdk).replace(os.sep, "/"))
+    if bundled_tools() and cached_value(build_dir, "SA_FFMPEG") != "bundled":  # the AppImage: FFmpeg built from its source
+        defines = dict(defines or {}, SA_FFMPEG="bundled")
     if configured and not force and not defines and not deps_stale():
         return
-    ensure_deps(configured)
+    ensure_deps(configured)  # [sa fork] players need no git: deps/ from GitHub tarballs before CMake runs
     cmd = ["cmake", "-S", ROOT, "-B", build_dir, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DPS2X_ENABLE_AGRESSIVE_LOGS=OFF"]
     cmd += ["-D%s=%s" % (k, v) for k, v in (defines or {}).items()]
-    cmd += compiler_defines(env) + ccache_defines() + deps_defines() + python_defines()
-    if IS_MACOS or vulkan == "ON":  # the Metal / Vulkan shaders' compilers (built once from pinned sources)
+    vulkan_on = (vulkan or cached_value(build_dir, "SA_RHI_VULKAN") or "").upper() == "ON"
+    cmd += compiler_defines(env) + ccache_defines() + deps_defines(vulkan=IS_WINDOWS and vulkan_on, build_dir=build_dir) + python_defines()
+    if IS_MACOS or vulkan_on or bundled_tools():  # the Metal / Vulkan shaders' compilers (built once from pinned sources)
         import shader_tools
         cmd += shader_tools.cmake_defines(env)
     if os.path.normcase(os.path.abspath(build_dir)) == os.path.normcase(BUILD_DIR):
@@ -1324,7 +1504,10 @@ def configure(env, force=False, build_dir=BUILD_DIR, defines=None):
     stage("configure", "Configuring the build (CMake)")
     log = os.path.join(BUILD, "configure.log")
     if run_with_progress(cmd, log, "[build] configure", env=env) != 0:
-        print(tail(log, 30))
+        show_failure(log)
+        if configured and not afresh:
+            print("[build] configuring " + show(build_dir) + " once more without its old CMake cache")
+            return configure(env, True, build_dir, defines, afresh=True)
         fail("CMake configure failed (full log: %s)" % show(log), configure_failure(log), log)
 
 
@@ -1345,9 +1528,30 @@ def drop_foreign_cache(build_dir, source):
     if not home or os.path.normcase(os.path.abspath(home)) == os.path.normcase(os.path.abspath(source)):
         return False
     print("[build] %s was set up from another source folder (%s): setting it up again" % (show(build_dir), home))
-    os.remove(cache)
-    shutil.rmtree(os.path.join(build_dir, "CMakeFiles"), ignore_errors=True)
+    drop_cache(build_dir)
     return True
+
+
+def drop_cache(build_dir):
+    """The tree's CMake cache and CMakeFiles go, so it is set up anew; the objects stay."""
+    os.remove(os.path.join(build_dir, "CMakeCache.txt"))
+    shutil.rmtree(os.path.join(build_dir, "CMakeFiles"), ignore_errors=True)
+
+
+def reset_cache(build_dir):
+    """drop_cache for a set-up that failed. Returns the project's own settings the cache held, for the new set-up:
+    build.py passes only what a cache lacks. PS2X_CPU is left out: configure() works it out again."""
+    kept = {}
+    try:
+        with open(os.path.join(build_dir, "CMakeCache.txt"), encoding="utf-8", errors="replace") as f:
+            for line in f:
+                m = re.match(r"((?:SA_|PS2X_LTO\b|PS2X_PGO\b)\w*):(?!INTERNAL|STATIC)\w+=(.*)", line.rstrip("\n"))
+                if m:
+                    kept[m.group(1)] = m.group(2)
+        drop_cache(build_dir)
+    except OSError:
+        pass
+    return kept
 
 
 KEPT_ON_RESET = ("PS2X_LTO", "PS2X_PGO")  # the build's optimisation (build.py --opt) survives a new compiler
@@ -1371,16 +1575,22 @@ def drop_other_compiler(build_dir, env):
     kept = {k: cached_value(build_dir, k) for k in KEPT_ON_RESET}
     print("[build] %s was set up with another compiler (%s): setting it up again for %s - everything is rebuilt"
           % (show(build_dir), cached, "Visual Studio's clang-cl" if windows_toolchain() == "msvc" else "llvm-mingw"))
-    os.remove(os.path.join(build_dir, "CMakeCache.txt"))
-    shutil.rmtree(os.path.join(build_dir, "CMakeFiles"), ignore_errors=True)
+    drop_cache(build_dir)
     return {k: v for k, v in kept.items() if v is not None}
 
 
 DEPS_DIR = os.path.join(ROOT, "deps")
 
 
+# [sa] FetchContent names of the Vulkan renderer's sources (src/rhi: headers, volk, VMA; tools/shader_tools: glslang, SPIRV-Cross)
+VULKAN_DEPS = ("VulkanHeaders", "volk", "VulkanMemoryAllocator", "glslang", "spirv_cross")
+
+
+LIBS_DIR = os.path.join(BUILD, "libs")  # the libraries tools/bundled.py unpacked
+
+
 def deps_stale():
-    """A complete deps/ (tools/deps.py fetch) made for other pins than this source's: an update changed them."""
+    """[sa fork] A complete deps/ (tools/deps.py fetch) made for other pins than this source's: an update changed them."""
     if os.environ.get("SA_NO_DEPS", "").strip() == "1" or not os.path.isfile(os.path.join(DEPS_DIR, "manifest.json")):
         return False
     import deps  # here: deps.py imports this module
@@ -1388,10 +1598,9 @@ def deps_stale():
 
 
 def ensure_deps(configured):
-    """deps/ (tools/deps.py fetch) made or refreshed before CMake runs, so a build needs no git: on a fresh tree (or
-    with no git on this computer) when it is missing, and whenever a complete one no longer matches the source's pins
-    (an update changed them). A configured tree without deps/ and with git keeps downloading as before. SA_NO_DEPS=1:
-    never (CMake's FetchContent clones with git)."""
+    """[sa fork] deps/ (tools/deps.py fetch) made or refreshed before CMake runs, so a build needs no git: on a fresh tree
+    (or with no git on this computer) when it is missing, and whenever a complete one no longer matches the source's pins.
+    A package's bundled/ or a configured tree with git keeps working as upstream's. SA_NO_DEPS=1: never."""
     if os.environ.get("SA_NO_DEPS", "").strip() == "1":
         return
     import deps  # here: deps.py imports this module
@@ -1400,8 +1609,8 @@ def ensure_deps(configured):
         if not problems:
             return
         print("[deps] %s no longer matches this source (%s): fetching again" % (show(DEPS_DIR), problems[0]))
-    elif os.path.isdir(DEPS_DIR) or (configured and shutil.which("git")):
-        return  # a hand-made deps/ (see deps_defines), or a clone's tree that FetchContent keeps up to date
+    elif os.path.isdir(DEPS_DIR) or os.path.isdir(os.path.join(ROOT, "bundled")) or (configured and shutil.which("git")) or shutil.which("git"):
+        return  # a hand-made deps/, a package's bundled/, or git there to let FetchContent download as upstream does
     else:
         print("[deps] downloading the libraries the build needs into " + show(DEPS_DIR))
     fresh = DEPS_DIR + ".new"
@@ -1416,13 +1625,18 @@ def ensure_deps(configured):
         sa_paths.rmtree_readonly(DEPS_DIR + ".old")
 
 
-def deps_defines(deps_dir=DEPS_DIR):
+def deps_defines(deps_dir=DEPS_DIR, vulkan=False, build_dir=None):
     """A release carries the sources CMake would download (deps/, made by tools/deps.py): each folder there replaces
     its FetchContent download (FETCHCONTENT_SOURCE_DIR_<NAME>), the FFmpeg archive its URL - no git, no internet.
-    Nothing when deps/ is absent: a clone downloads as before."""
+    Nothing when deps/ is absent: a clone downloads as before. vulkan (Windows, where the Vulkan renderer is optional): a
+    deps/ made without its libraries (`deps.py fetch --vulkan`) is not "complete" for this build, so the few it lacks
+    download as in a clone instead of stopping the configure.
+    What deps/ does not have comes from the package's bundled/ (tools/bundled.py; `build_dir`: the tree being set up)."""
+    import bundled
+    extra = bundled.library_defines(build_dir, LIBS_DIR, deps_dir, vulkan)
     if not os.path.isdir(deps_dir):
-        return []
-    defines = []
+        return extra
+    defines = extra
     for name in sorted(os.listdir(deps_dir)):
         path = os.path.join(deps_dir, name)
         if os.path.isdir(path):
@@ -1432,7 +1646,8 @@ def deps_defines(deps_dir=DEPS_DIR):
         elif name.startswith("ffmpeg-") and name.endswith(".tar.xz"):  # macOS: the source FFmpeg is built from
             defines.append("-DFFMPEG_SOURCE_URL=" + path.replace(os.sep, "/"))
     if os.path.isfile(os.path.join(deps_dir, "manifest.json")):  # complete (tools/deps.py fetch): never download
-        defines.append("-DFETCHCONTENT_FULLY_DISCONNECTED=ON")
+        if not (vulkan and not all(os.path.isdir(os.path.join(deps_dir, n)) for n in VULKAN_DEPS)):
+            defines.append("-DFETCHCONTENT_FULLY_DISCONNECTED=ON")
     return defines
 
 
@@ -1483,6 +1698,101 @@ def ccache_defines():
     return ["-DCMAKE_C_COMPILER_LAUNCHER=" + exe, "-DCMAKE_CXX_COMPILER_LAUNCHER=" + exe]
 
 
+# Windows prefixes of other compilers and package managers. CMake searches its own install prefix and the parent of every
+# PATH folder for headers and libraries (find_package(ZLIB), find_library ...): with MSYS2's CMake, or C:\msys64\mingw64\bin
+# on PATH, llvm-mingw's clang then compiled against C:/msys64/mingw64/include (its zlib.h, libstdc++ / libc++ clashes:
+# issue 11, "<cwchar> tried including <wchar.h> but didn't find libc++'s <wchar.h>"). Everything the build needs comes
+# from deps/ or the compiler's own sysroot, so these are told to CMake as ignored (CMAKE_IGNORE_PREFIX_PATH).
+FOREIGN_ROOTS = (
+    ("SystemDrive", "msys64", "mingw64"), ("SystemDrive", "msys64", "ucrt64"), ("SystemDrive", "msys64", "clang64"),
+    ("SystemDrive", "msys64", "clangarm64"), ("SystemDrive", "msys64", "mingw32"), ("SystemDrive", "msys64", "clang32"),
+    ("SystemDrive", "msys64", "usr"), ("SystemDrive", "msys32", "mingw32"), ("SystemDrive", "msys32", "mingw64"),
+    ("SystemDrive", "Strawberry", "c"), ("SystemDrive", "Strawberry", "perl"), ("SystemDrive", "MinGW"),
+    ("SystemDrive", "mingw64"), ("SystemDrive", "mingw32"), ("SystemDrive", "cygwin64", "usr"),
+    ("SystemDrive", "vcpkg", "installed"), ("ProgramFiles", "Git", "mingw64"), ("ProgramW6432", "Git", "mingw64"),
+    ("USERPROFILE", "vcpkg", "installed"), ("USERPROFILE", "scoop", "apps", "mingw", "current"),
+    ("USERPROFILE", "scoop", "apps", "gcc", "current"), ("USERPROFILE", "scoop", "apps", "perl", "current", "c"),
+)
+
+
+def foreign_prefixes(env, cmake=None, own=()):
+    """The install prefixes CMake must not search while the build uses its own compiler: the places in FOREIGN_ROOTS
+    that exist, VCPKG_ROOT's installed/, the prefix of `cmake` (a CMake of MSYS2 / Strawberry Perl brings its own), and
+    the parent of every PATH folder that holds another gcc / clang. Never `own` (llvm-mingw's folder and the downloaded
+    tools) or a folder inside one. Forward slashes, ready for -DCMAKE_IGNORE_PREFIX_PATH. Nothing is read but
+    directories and file names."""
+    def key(path):
+        return os.path.normcase(os.path.abspath(path))
+    mine = [key(o) for o in own if o]
+
+    def inside_own(path):
+        k = key(path)
+        return any(k == m or k.startswith(m + os.sep) or m.startswith(k + os.sep) for m in mine)
+
+    candidates = []
+    for root in FOREIGN_ROOTS:
+        base = env.get(root[0]) or ("C:" if root[0] == "SystemDrive" else "")
+        if base:  # SystemDrive is "C:" (a bare drive letter)
+            candidates.append(os.path.join(base + (os.sep if base.endswith(":") else ""), *root[1:]))
+    if env.get("VCPKG_ROOT"):
+        candidates.append(os.path.join(env["VCPKG_ROOT"], "installed"))
+    if cmake:
+        candidates.append(os.path.dirname(os.path.dirname(os.path.abspath(cmake))))
+    for folder in env.get("PATH", "").split(os.pathsep):
+        folder = folder.strip().strip('"')
+        if folder and any(os.path.isfile(os.path.join(folder, name)) for name in ("gcc.exe", "g++.exe", "clang.exe", "cc.exe")):
+            candidates.append(os.path.dirname(os.path.abspath(folder)))
+    found, seen = [], set()
+    for c in candidates:
+        if c and key(c) not in seen and os.path.isdir(c) and not inside_own(c):
+            seen.add(key(c))
+            found.append(c.replace("\\", "/"))
+    return found
+
+
+def foreign_prefix_defines(env, cmake, own=()):
+    """-DCMAKE_IGNORE_PREFIX_PATH / -DCMAKE_SYSTEM_IGNORE_PREFIX_PATH for foreign_prefixes (none: no argument)."""
+    prefixes = foreign_prefixes(env, cmake, own)
+    if not prefixes:
+        return []
+    print("[toolchain] CMake will not search (another compiler's or package manager's files): " + ", ".join(prefixes))
+    value = ";".join(prefixes)
+    return ["-DCMAKE_IGNORE_PREFIX_PATH=" + value, "-DCMAKE_SYSTEM_IGNORE_PREFIX_PATH=" + value]
+
+
+def drop_foreign_paths(build_dir, prefixes):
+    """A build tree set up before CMAKE_IGNORE_PREFIX_PATH (or before the other compiler was installed) keeps the headers
+    and libraries it found in `prefixes`: CMake never looks again for what its cache holds, so an update unzipped over the
+    old folder would still fail (issue 11). Such a cache goes and the tree is set up again. True when that happened."""
+    roots = [p.replace("\\", "/").rstrip("/").lower() + "/" for p in prefixes]
+    cache = os.path.join(build_dir, "CMakeCache.txt")
+    if not roots or not os.path.isfile(cache):
+        return False
+    with open(cache, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            name, sep, value = line.partition("=")
+            if not sep or line[:1] in "#/" or name.startswith("CMAKE_"):  # CMake's own place and what it was told to ignore
+                continue
+            parts = [part.strip().replace("\\", "/").lower() + "/" for part in value.split(";")]
+            # headers and libraries only: a Python or git out of such a folder is fine, and found there every time
+            if any(part.startswith(r) and ("/include/" in part or "/lib/" in part) for part in parts for r in roots):
+                print("[build] %s was set up with files of another compiler (%s): setting it up again" % (show(build_dir), value.strip()[:120]))
+                break
+        else:
+            return False
+    drop_cache(build_dir)
+    return True
+
+
+def foreign_paths_dropped(build_dir, env):
+    """drop_foreign_paths for this computer's build: Windows with llvm-mingw only, where the prefixes are ignored."""
+    if not IS_WINDOWS or windows_toolchain() == "msvc":
+        return False
+    clang = _which("clang", env)
+    own = ((os.path.dirname(os.path.dirname(clang)),) if clang else ()) + (TOOLS_DIR,)
+    return drop_foreign_paths(build_dir, foreign_prefixes(env, build_tools(env)["cmake"], own))
+
+
 def compiler_defines(env):
     """-DCMAKE_C(XX)_COMPILER for a fresh build tree: clang-cl on Windows, clang 19+ elsewhere (build_env put it first
     on PATH); and build_tools' Ninja (CMAKE_MAKE_PROGRAM: by name it would be looked up on PATH)."""
@@ -1498,15 +1808,19 @@ def compiler_defines(env):
         # inside, no DLL of llvm-mingw's needed to run it
         return ["-DCMAKE_%s_COMPILER=%s" % (lang, tools[name].replace(os.sep, "/"))
                 for lang, name in (("C", "clang"), ("CXX", "clang++"), ("RC", "llvm-windres"))] + \
-               ["-DCMAKE_EXE_LINKER_FLAGS=-static"] + ninja
+               ["-DCMAKE_EXE_LINKER_FLAGS=-static"] + ninja + \
+               foreign_prefix_defines(env, build_tools(env)["cmake"], (os.path.dirname(os.path.dirname(tools["clang"])), TOOLS_DIR))
     if IS_MACOS:
         return macos_compiler_defines() + ninja
+    root = bundled_tools()
+    if root:  # the AppImage's compiler, sysroot and archiver
+        return bundled_defines(root) + ninja
     clang, clangxx = _which("clang", env), _which("clang++", env)
     if not clang or not clangxx or clang_version(clang) < MIN_CLANG:
-        fail("clang %d or newer not found - install it (docs/LINUX.md; e.g. sudo apt install clang-20 lld-20 llvm-20), "
-             "or run python tools/build.py --check-deps" % MIN_CLANG)
+        fail("clang %d or newer not found - install it (docs/LINUX.md); python3 tools/build.py --check-deps "
+             "names the packages" % MIN_CLANG)
     if not _which("ld.lld", env):
-        fail("ld.lld not found (the LLVM linker, next to clang): e.g. sudo apt install lld-%d" % clang_version(clang))
+        fail("ld.lld %d not found (the LLVM linker, next to clang): python3 tools/build.py --check-deps names its package" % clang_version(clang))
     defines = ["-DCMAKE_C_COMPILER=" + clang, "-DCMAKE_CXX_COMPILER=" + clangxx] + ninja
     gcc = _gcc_with_libstdcxx(clangxx)
     if gcc:
@@ -1520,7 +1834,7 @@ def _gcc_with_libstdcxx(clangxx):
     libgcc-14-dev but not libstdc++-14-dev, and links fail with "cannot find -lstdc++". The newest GCC folder that has
     libstdc++ then, or None when clang's own choice is fine."""
     try:
-        out = subprocess.run([clangxx, "-v"], capture_output=True, text=True, timeout=30).stderr
+        out = subprocess.run([clangxx, "-v"], capture_output=True, text=True, errors="replace", timeout=30).stderr
     except (OSError, subprocess.SubprocessError):
         return None
     m = re.search(r"^Selected GCC installation: (.+)$", out, re.M)
@@ -1548,7 +1862,7 @@ def macos_developer_dir():
     """The active developer folder (Command Line Tools or Xcode), None when there is none: without one /usr/bin/clang,
     git and python3 are stubs that open Apple's installer."""
     try:
-        r = subprocess.run(["xcode-select", "-p"], capture_output=True, text=True, timeout=30)
+        r = subprocess.run(["xcode-select", "-p"], capture_output=True, text=True, errors="replace", timeout=30)
     except (OSError, subprocess.SubprocessError):
         return None
     path = r.stdout.strip()
@@ -1560,7 +1874,7 @@ def xcrun_find(tool):
     if not macos_developer_dir():
         return None
     try:
-        r = subprocess.run(["xcrun", "-f", tool], capture_output=True, text=True, timeout=60)
+        r = subprocess.run(["xcrun", "-f", tool], capture_output=True, text=True, errors="replace", timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
     path = r.stdout.strip()
@@ -1600,52 +1914,97 @@ def llvm_profdata(env):
 
 
 # ---- Linux packages ---------------------------------------------------------------------------------------------
-# (what is checked, how, the package per distro family: Debian / Ubuntu, Fedora, Arch)
+# (what is checked, how, the package per distro family: Debian / Ubuntu, Fedora, Arch, FreeBSD)
 LINUX_DEPS = [  # CMake and Ninja: build_tools (any new enough, else downloaded) - not needed as packages
-    ("git", "git", ("git", "git", "git")),
-    ("pkg-config", "pkg-config", ("pkg-config", "pkgconf-pkg-config", "pkgconf")),
-    ("glslangValidator", "glslangValidator", ("glslang-tools", "glslang", "glslang")),
+    ("git", "git", ("git", "git", "git", "git")),
+    ("pkg-config", "pkg-config", ("pkg-config", "pkgconf-pkg-config", "pkgconf", "pkgconf")),
+    ("glslangValidator", "glslangValidator", ("glslang-tools", "glslang", "glslang", "glslang")),
     ("FFmpeg (movies)", "pc:libavcodec libavformat libavutil libswscale libswresample",
-     ("libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev", "ffmpeg-free-devel", "ffmpeg")),
+     ("libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev", "ffmpeg-free-devel", "ffmpeg",
+      "ffmpeg")),
     # SDL3 is built from source (src/platform): without these it builds, silently, without a video / audio / input backend
     ("X11 (SDL3)", "pc:x11 xext xrandr xcursor xi xfixes xscrnsaver",
      ("libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev",
       "libX11-devel libXext-devel libXrandr-devel libXcursor-devel libXi-devel libXfixes-devel libXScrnSaver-devel",
-      "libx11 libxext libxrandr libxcursor libxi libxfixes libxss")),
+      "libx11 libxext libxrandr libxcursor libxi libxfixes libxss",
+      "libX11 libXext libXrandr libXcursor libXi libXfixes libXScrnSaver")),
     ("Wayland (SDL3)", "pc:wayland-client wayland-protocols xkbcommon",
      ("libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev", "wayland-devel wayland-protocols-devel "
-      "libxkbcommon-devel libdecor-devel", "wayland wayland-protocols libxkbcommon libdecor")),
+      "libxkbcommon-devel libdecor-devel", "wayland wayland-protocols libxkbcommon libdecor",
+      "wayland wayland-protocols libxkbcommon libdecor")),
     ("audio (SDL3)", "pc:libpipewire-0.3 libpulse alsa",
      ("libpipewire-0.3-dev libpulse-dev libasound2-dev", "pipewire-devel pulseaudio-libs-devel alsa-lib-devel",
-      "pipewire libpulse alsa-lib")),
-    ("gamepads (SDL3)", "pc:libudev dbus-1", ("libudev-dev libdbus-1-dev", "systemd-devel dbus-devel", "systemd-libs dbus")),
+      "pipewire libpulse alsa-lib", "pipewire pulseaudio alsa-lib")),
+    ("gamepads (SDL3)", "pc:libudev dbus-1", ("libudev-dev libdbus-1-dev", "systemd-devel dbus-devel", "systemd-libs dbus",
+                                             "libudev-devd evdev-proto dbus")),
 ]
 
 
+DEBIAN_VERSION = "/etc/debian_version"  # on Debian and the systems made from it, also when their os-release does not say so
+
+
 def _linux_family():
+    """0 Debian / Ubuntu, 1 Fedora, 2 Arch, 3 FreeBSD and the systems based on them; None: no package list for this one
+    (openSUSE, Alpine...). SA_OS_RELEASE names another file (tests)."""
+    if IS_FREEBSD:
+        return 3
     try:
-        with open("/etc/os-release", encoding="utf-8") as f:
+        with open(os.environ.get("SA_OS_RELEASE") or "/etc/os-release", encoding="utf-8", errors="replace") as f:
             text = f.read().lower()
     except OSError:
-        return 0
+        text = ""
     like = " ".join(re.findall(r"^(?:id|id_like)=\"?([^\"\n]*)", text, re.M))
     if any(w in like for w in ("fedora", "rhel", "centos")):
         return 1
     if any(w in like for w in ("arch", "manjaro", "endeavouros")):
         return 2
-    return 0
+    if any(w in like for w in ("debian", "ubuntu")) or os.path.isfile(DEBIAN_VERSION):
+        return 0
+    return None
+
+
+NO_PACKAGE_LIST_TEXT = ("There is no install command for this Linux system: the package names are only known for Debian / Ubuntu, "
+                        "Fedora and Arch. Install what is missing with your own package manager (the names on your system can "
+                        "differ a little), then check again. Or use the AppImage of the game: it carries the compiler and the "
+                        "build tools and needs none of these packages, only glibc 2.35 or newer (Alpine has none).")
+
+
+def _package_names(packages, family):
+    """The names for this distro out of (Debian, Fedora, Arch, FreeBSD); without a list for it, two that it can be told from."""
+    return packages[family] if family is not None else "Debian: %s; Fedora: %s" % tuple(packages[:2])
+
+
+STEAMOS_TEXT = ("SteamOS (the Steam Deck) has a read-only system without a compiler, so the game cannot be built on it as it is, "
+                "and a package install such as pacman does not work there. Use the AppImage of the game: it carries the compiler "
+                "and every build tool, so nothing is installed (tried so far in x86-64 Linux containers that have no compiler; "
+                "not yet on a Deck itself: docs/LINUX.md, section 'AppImage'). Or build on another Linux computer, or work inside a "
+                "distrobox container that has the build tools and run ./start.sh from inside it: the recipe is in "
+                "docs/LINUX.md, section 'Steam Deck (SteamOS)'.")
+
+
+def steamos(os_release=None):
+    """True on SteamOS (a Steam Deck): a read-only system without a compiler. Inside a distrobox container the file is the
+    container's, so this is False there. recomplauncher.py's reason() and start.sh (through tools/setup_report.py) use it;
+    SA_OS_RELEASE names another file (tests)."""
+    try:
+        with open(os_release or os.environ.get("SA_OS_RELEASE") or "/etc/os-release", encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return False
+    return any(line.strip().replace('"', "") in ("ID=steamos", "ID_LIKE=steamos") for line in text.splitlines())
 
 
 # what the launcher needs on top (launcher/CMakeLists.txt): its Vulkan headers (the game fetches its own) and fonts;
 # X11, Wayland, xkbcommon and D-Bus come with the game's list
 LAUNCHER_LINUX_DEPS = [
     ("Vulkan headers (launcher)", "pc:vulkan", ("libvulkan-dev", "vulkan-headers vulkan-loader-devel",
-                                                "vulkan-headers vulkan-icd-loader")),
+                                                "vulkan-headers vulkan-icd-loader",
+                                                "vulkan-headers vulkan-loader")),
     ("fonts (launcher)", "pc:freetype2 fontconfig", ("libfreetype-dev libfontconfig-dev", "freetype-devel fontconfig-devel",
-                                                     "freetype2 fontconfig")),
+                                                     "freetype2 fontconfig", "freetype2 fontconfig")),
 ]
 
-PACKAGE_MANAGERS = ("apt", "dnf", "pacman")  # by _linux_family()
+PACKAGE_MANAGERS = ("apt", "dnf", "pacman", "pkg")  # by _linux_family()
 
 
 def _fedora_ffmpeg_devel(quiet=False):
@@ -1667,6 +2026,8 @@ def linux_missing(env, deps=None, quiet=False):
     the default) or LAUNCHER_LINUX_DEPS. CMake / Ninja / LLVM are checked with the game's list only."""
     if IS_MACOS:
         return macos_missing() if deps is None else []
+    if bundled_tools():  # the AppImage carries all of it (and the shader compilers are built from its sources)
+        return []
     family = _linux_family()
     missing = []
     for label, check, packages in (LINUX_DEPS if deps is None else deps):
@@ -1676,7 +2037,7 @@ def linux_missing(env, deps=None, quiet=False):
         else:
             ok = bool(_which(check, env))
         if not ok:
-            names = packages[family]
+            names = _package_names(packages, family)
             if names == "ffmpeg-free-devel":
                 names = _fedora_ffmpeg_devel(quiet)
             missing.append((label, names))
@@ -1684,8 +2045,8 @@ def linux_missing(env, deps=None, quiet=False):
         return missing
     tools = build_tools(env, download=False)
     for tool, title, minimum, packages, downloads in (
-            ("cmake", "CMake", MIN_CMAKE, ("cmake", "cmake", "cmake"), CMAKE_DOWNLOADS),
-            ("ninja", "Ninja", MIN_NINJA, ("ninja-build", "ninja-build", "ninja"), NINJA_DOWNLOADS)):
+            ("cmake", "CMake", MIN_CMAKE, ("cmake", "cmake", "cmake", "cmake"), CMAKE_DOWNLOADS),
+            ("ninja", "Ninja", MIN_NINJA, ("ninja-build", "ninja-build", "ninja", "ninja"), NINJA_DOWNLOADS)):
         if tools[tool]:
             continue
         if download_platform() in downloads:
@@ -1693,12 +2054,14 @@ def linux_missing(env, deps=None, quiet=False):
                 print("[deps] no %s %s or newer found: the build downloads one (%s)" % (
                     title, _version_text(minimum), downloads[download_platform()][0].rsplit("/", 1)[1]))
         else:
-            missing.append(("%s %s+" % (title, _version_text(minimum)), packages[family]))
+            missing.append(("%s %s+" % (title, _version_text(minimum)), _package_names(packages, family)))
     llvm = _linux_llvm_bin(env)
     if not llvm:
-        missing.append(("clang %d+ / lld / llvm" % MIN_CLANG, ("clang-20 lld-20 llvm-20", "clang lld llvm", "clang lld llvm")[family]))
+        missing.append(("clang %d+ / lld / llvm" % MIN_CLANG, _package_names(
+            ("clang-20 lld-20 llvm-20", "clang lld llvm", "clang lld llvm", "llvm20"), family)))
     elif not os.path.isfile(os.path.join(llvm, "ld.lld")) and not _which("ld.lld", env):
-        missing.append(("lld", ("lld-%d" % clang_version(os.path.join(llvm, "clang")), "lld", "lld")[family]))
+        missing.append(("lld", _package_names(
+            ("lld-%d" % clang_version(os.path.join(llvm, "clang")), "lld", "lld", "llvm20"), family)))
     return missing
 
 
@@ -1720,7 +2083,7 @@ def apt_llvm_repo(missing):
         return None
     try:
         out = subprocess.run(["apt-cache", "policy", "clang-%d" % LLVM_PACKAGE_VERSION], capture_output=True,
-                             text=True, timeout=60).stdout
+                             text=True, errors="replace", timeout=60).stdout
     except (OSError, subprocess.SubprocessError):
         return None
     m = re.search(r"Candidate:\s*(\S+)", out)
@@ -1733,7 +2096,10 @@ def apt_llvm_repo(missing):
 
 def linux_packages_command(missing, elevate="sudo"):
     """tools/linux_packages.py install for the missing packages (with LLVM's repository when this release needs it),
-    through sudo (a terminal) or pkexec (the desktop's password prompt). A list."""
+    through sudo (a terminal) or pkexec (the desktop's password prompt). A list, empty on a system without a package
+    list (NO_PACKAGE_LIST_TEXT)."""
+    if _linux_family() is None:
+        return []
     python = _which("python3", os.environ) or "/usr/bin/python3"
     cmd = [elevate, python, "-I", os.path.join(ROOT, "tools", "linux_packages.py"), "install"]
     repo = apt_llvm_repo(missing)
@@ -1749,6 +2115,9 @@ def launcher_compiler_defines(env):
     if IS_WINDOWS or IS_MACOS:
         return compiler_defines(env)
     defines = ["-DCMAKE_MAKE_PROGRAM=" + build_tools(env)["ninja"].replace(os.sep, "/")]
+    root = bundled_tools()
+    if root:
+        return defines + bundled_defines(root) + ["-DSA_WAYLAND_PROTOCOLS_DIR=" + bundled_sdl_hint(root)]
     clang, clangxx = _which("clang", env), _which("clang++", env)
     if clang and clangxx:
         defines += ["-DCMAKE_C_COMPILER=" + clang, "-DCMAKE_CXX_COMPILER=" + clangxx]
@@ -1766,6 +2135,8 @@ def linux_install_command(packages, sudo="sudo"):
         cmd += ["apt", "install"] if sudo == "sudo" else ["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y"]
     elif family == 1:
         cmd += ["dnf", "install"] + ([] if sudo == "sudo" else ["-y"])
+    elif family == 3:
+        cmd += ["pkg", "install"] + ([] if sudo == "sudo" else ["-y"])
     else:
         cmd += ["pacman", "-S", "--needed"] + ([] if sudo == "sudo" else ["--noconfirm"])
     return cmd + " ".join(packages).split()
@@ -1785,8 +2156,15 @@ def check_linux_deps(env, deps=None):
         llvm = _linux_llvm_bin(env) if deps is None else None
         print("[deps] all build dependencies found" + (" (LLVM: %s)" % llvm if llvm else ""))
         return True
-    for label, _ in missing:
-        print("[deps] missing: " + label)
+    unknown = _linux_family() is None
+    for label, names in missing:
+        print("[deps] missing: " + label + (" (%s)" % names if unknown else ""))
+    if unknown:
+        print("[deps] " + NO_PACKAGE_LIST_TEXT)
+        return False
+    if steamos():  # no package install can work here
+        print("[deps] " + STEAMOS_TEXT)
+        return False
     if apt_llvm_repo(missing):
         print("[deps] this release's clang is too old for the game: LLVM's repository (apt.llvm.org) comes first")
         print("[deps] install them with:\n    " + " ".join(linux_packages_command(missing)))
@@ -1795,7 +2173,20 @@ def check_linux_deps(env, deps=None):
     return False
 
 
-_INTERESTING = re.compile(r"error|FAILED|Linking|warning: unused")
+_INTERESTING = re.compile(r"error|CMake Error|FAILED|Linking|warning: unused")
+
+
+def show_failure(log, lines=30):
+    """A failed CMake / Ninja run on screen: each "CMake Error" above the log's end with its message (indented lines),
+    then the last lines."""
+    text = tail(log, 10 ** 6).splitlines()
+    start = max(0, len(text) - lines)
+    inside = False
+    for line in text[:start]:
+        inside = "CMake Error" in line or (inside and (not line or line[0] == " "))
+        if inside:
+            print(line)
+    print("\n".join(text[start:]))
 
 
 _NINJA_STEP = re.compile(r"^\[(\d+)/(\d+)\] (\S+)")
@@ -1857,24 +2248,27 @@ class _GameLink:
 
 
 def _crash_retry_jobs(attempt):
-    """Ninja's -j for the build's retry `attempt` (1, 2) after a compiler crash: fewer jobs each time, so a PC that is
+    """[sa fork] Ninja's -j for the build's retry `attempt` (1, 2) after a compiler crash: fewer jobs each time, so a PC that is
     unstable under full load (memory, heat, an overclock) gets through. None: no more tries."""
     cpus = os.cpu_count() or 4
     return (max(1, cpus // 2), max(1, cpus // 4))[attempt - 1] if attempt <= 2 else None
 
 
-def cmake_build(env, target, log_name, verbose=False, build_dir=BUILD_DIR, link=None):
+_COMPILER_CRASH = re.compile(r"failed due to signal|internal compiler error|exception code: 0xc0000005")
+
+
+def cmake_build(env, target, log_name, verbose=False, build_dir=BUILD_DIR, link=None, again=False):
     """Builds `target` under a progress line (Ninja's [done/total]); prints errors and link steps (everything with
-    verbose). link=(kind, title): the game's link becomes a stage of its own (_GameLink). False on failure.
-    A compiler that crashed (not a compile error) is tried again, up to twice, with fewer jobs: Ninja picks up where
-    it stopped, and such a crash usually does not come back (the same file builds on its own)."""
+    verbose). link=(kind, title): the game's link becomes a stage of its own (_GameLink). False on failure. When Ninja's
+    own CMake re-run fails in the game's tree, the tree is configured afresh and built once more.
+    [sa fork] A compiler that crashed (not a compile error) is tried again, up to twice, with fewer jobs: Ninja picks up
+    where it stopped, and such a crash usually does not come back (the same file builds on its own)."""
     log = os.path.join(BUILD, log_name)
     os.makedirs(BUILD, exist_ok=True)
     attempt = 0
     while True:
         jobs = _crash_retry_jobs(attempt) if attempt else None
-        cmd = resolve(["cmake", "--build", build_dir, "--target", target] + (["--parallel", str(jobs)] if jobs else []),
-                      env)
+        cmd = resolve(["cmake", "--build", build_dir, "--target", target] + (["--parallel", str(jobs)] if jobs else []), env)
         with open(log, "a" if attempt else "w", encoding="utf-8") as f, Progress("[build] " + target) as progress:
             if attempt:
                 f.write("\n[build] the compiler crashed: building again with %d jobs (try %d)\n" % (jobs, attempt + 1))
@@ -1905,6 +2299,12 @@ def cmake_build(env, target, log_name, verbose=False, build_dir=BUILD_DIR, link=
     if ok:
         print(progress.summary() if progress.total else "[build] %s up to date" % target)
     else:
+        if not verbose:
+            show_failure(log)
+        if not again and build_dir == BUILD_DIR and "rebuilding 'build.ninja': subcommand failed" in tail(log, 50):
+            print("[build] CMake's re-run failed: setting " + show(build_dir) + " up afresh")
+            configure(env, build_dir=build_dir, afresh=True)
+            return cmake_build(env, target, log_name, verbose, build_dir, link, again=True)
         print(f"[build] {target} failed (full log: {show(log)})")
         code = build_failure(log)
         if code == "compiler_crashed" and not crashed:
@@ -1942,9 +2342,6 @@ def ninja_logged(cmd, log, title):
     return ok, progress
 
 
-_COMPILER_CRASH = re.compile(r"failed due to signal|internal compiler error|exception code: 0xc0000005")
-
-
 def build_failure(log):
     """The launcher's name for why a build failed, read from its log."""
     text = tail(log, 400).lower()
@@ -1954,10 +2351,10 @@ def build_failure(log):
         return "path_too_long"
     if "being used by another process" in text or "permission denied" in text or "access is denied" in text:
         return "file_locked"
+    if _COMPILER_CRASH.search(text):  # [sa fork]
+        return "compiler_crashed"
     if "out of memory" in text or "bad_alloc" in text or "not enough memory" in text:
         return "out_of_memory"
-    if _COMPILER_CRASH.search(text):
-        return "compiler_crashed"  # clang/gcc died on a signal: not a compile error (cmake_build tries again)
     if "still dirty after" in text:
         return "file_dates"  # Ninja re-running CMake for ever: files dated in the future (fix_future_files)
     return "build_failed"

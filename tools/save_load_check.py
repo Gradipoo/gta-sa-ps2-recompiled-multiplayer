@@ -9,9 +9,10 @@ backups) into a scratch folder, puts the save's folder (the .b with its icon fil
 starts the game hidden (PS2X_HIDDEN, PS2X_AUDIO_SIM, own control port), presses Shift at the boot menu (with a save on mc0 it
 opens on LOAD GAME, so 6 presses load slot 1), waits until CJ is on foot, waits for the world to settle and then measures game
 frames, presented flips and VBlanks over two 5 s windows.
-Pass: the game read the save's blocks (the "[savecompat] STREAMING block" line: a save the game refuses restarts into a new
-game, which also puts CJ on foot at the cap), flips per game frame <= 1.3 (a save whose streaming block is read wrong re-runs LoadAllRequestedModels with the
-loading box three times a frame: 3.9-4.1) and game fps >= 85 % of the cap. With --expect-fail the verdict is inverted (to
+Pass: the game took the save: the log has "[mapsave] SAVE LOADED: all 28 blocks read" (no "SAVE REFUSED") and `trainer status` does
+not show CJ at the spot where a new game starts (a save the game refuses restarts into a new game without a word, which also puts
+CJ on foot at the cap; the "[savecompat] STREAMING block" line comes in both cases and proves nothing), flips per game frame <= 1.3
+(a save whose streaming block is read wrong re-runs LoadAllRequestedModels with the loading box three times a frame: 3.9-4.1) and game fps >= 85 % of the cap. With --expect-fail the verdict is inverted (to
 prove the check catches a known-bad build). The original save and data folder are never written.
 """
 import argparse
@@ -121,6 +122,7 @@ def main():
             time.sleep(2.0)
         else:
             res["error"] = "CJ never on foot"
+        res["player"] = gamectl.send("trainer status", a.port, 60)
         time.sleep(a.settle)
         res["windows"] = [rates(a.port) for _ in range(max(1, a.windows))]
     finally:
@@ -128,14 +130,17 @@ def main():
     with open(g.log_path, errors="replace") as fh:
         text = fh.read()
     res["savecompat"] = [ln.strip() for ln in text.splitlines() if "[savecompat]" in ln][:4]
-    # an opened file proves nothing (the version check reads it too): only a load reaches the STREAMING block
-    res["loaded_save"] = any("STREAMING block" in ln for ln in res["savecompat"])
+    # the STREAMING block is read before the game finds that a later block is wrong: only the end of the load counts
+    res["save_verdict"] = gamectl.save_verdict(text, res.get("player", ""))
+    res["mapsave"] = [ln.strip() for ln in text.splitlines() if "[mapsave]" in ln][:4]
+    res["loaded_save"] = res["save_verdict"] == "loaded"
     fpf = max(w["flips_per_frame"] for w in res["windows"]) if res["windows"] else float("nan")
     fps = min(w["fps"] for w in res["windows"]) if res["windows"] else 0.0
     good = "error" not in res and res["loaded_save"] and fpf <= MAX_FLIPS_PER_FRAME and fps >= MIN_FPS_SHARE * a.cap
     res["pass"] = good != a.expect_fail
     res["verdict"] = "%s: flips/frame %.2f (<= %.1f), fps %.1f (>= %.1f)%s" % (
-        "ok" if good else "SLOW" if res["loaded_save"] else "NOT LOADED", fpf, MAX_FLIPS_PER_FRAME, fps, MIN_FPS_SHARE * a.cap,
+        "ok" if good else "SLOW" if res["loaded_save"] else "NOT LOADED (save %s)" % res["save_verdict"],
+        fpf, MAX_FLIPS_PER_FRAME, fps, MIN_FPS_SHARE * a.cap,
         " [expected to fail]" if a.expect_fail else "")
     print(json.dumps(res, indent=1))
     if a.out:

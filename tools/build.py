@@ -11,14 +11,16 @@
     python tools/build.py --launcher            build the launcher (GTASALauncher.app / GTASALauncher[.exe] in the
                                                 repository root; no disc, no generated code)
     python tools/build.py --check-deps          Linux: list the missing packages and the command that installs them
-    python tools/build.py --opt none|lto|pgo    optimisation of the game, kept until changed: lto (default; ThinLTO),
-                                                none (= --quick), pgo (ThinLTO + profile-guided)
+    python tools/build.py --opt none|lto|pgo    optimisation of the game, kept until changed: lto (default; ThinLTO with the
+                                                profile that comes with the source), none (= --quick), pgo (ThinLTO with a
+                                                profile trained here: --train; docs/PERFORMANCE.md)
+    python tools/build.py --no-profile          ThinLTO without any profile (also SA_PGO=0), kept until --opt lto
     python tools/build.py [--game sa] [--generated DIR] [--recompile ISO] [--quick]
 
 The optimisation is kept in the CMake cache: after --quick every build stays quick until `--opt lto`. Switching
 recompiles the whole game (~6-10 min). The last line of each build says which one was built.
 
-ISO defaults to SA_ISO, iso=... in build/sa.ini or sa.ini, or a '*San Andreas*.iso' in the repository root.
+ISO defaults to SA_ISO, iso=... in build/sa.ini or sa.ini, or a '*San Andreas*.iso' (or .chd) in the repository root.
 """
 import argparse
 import filecmp
@@ -32,8 +34,13 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
+import bundled  # noqa: E402
 import progress  # noqa: E402
 
+if __name__ == "__main__" and "--launcher" in sys.argv[1:]:
+    import games  # noqa: E402  the launcher of the game this source is for (tools/games/*.json): another one's own script builds it
+    if games.load()["id"] != "sa":
+        sys.exit(subprocess.call([sys.executable, "-I", "-X", "utf8"] + games.load()["launcher_command"], cwd=games.ROOT))
 if __name__ == "__main__":
     progress.apply_game_arg()  # --game NAME -> SA_TOOLS_GAME before toolchain reads it
 import toolchain as tc  # noqa: E402
@@ -58,7 +65,8 @@ def main():
                     help="with --bundle-source: leave the documentation out of the package (it is in the repository)")
     ap.add_argument("--opt", choices=("none", "lto", "pgo"), help="optimisation of the game (kept until changed)")
     ap.add_argument("--quick", action="store_true", help="same as --opt none: fast rebuilds, slower game")
-    ap.add_argument("--train", action="store_true", help="with --opt pgo: train a new profile first")
+    ap.add_argument("--train", action="store_true", help="with --opt pgo: train a new profile first (about 25 minutes)")
+    ap.add_argument("--no-profile", action="store_true", help="ThinLTO without the profile that comes with the source")
     ap.add_argument("--check-deps", action="store_true", help="Linux: check the build dependencies and stop")
     ap.add_argument("--install-deps", action="store_true",
                     help="Linux: install the missing packages (pkexec: the desktop's password prompt) and stop")
@@ -77,6 +85,10 @@ def main():
         if a.opt not in (None, "none"):
             ap.error("--quick is --opt none; it can't be combined with --opt " + a.opt)
         a.opt = "none"
+    if a.no_profile:
+        if a.opt not in (None, "lto"):
+            ap.error("--no-profile is for --opt lto")
+        a.opt = "lto"
     if a.recompile is not None and a.recompile_if_needed is not None:
         ap.error("--recompile and --recompile-if-needed: one or the other")
 
@@ -89,6 +101,8 @@ def main():
         sys.exit(0 if tc.check_linux_deps(env) else 1)
     if a.install_deps:
         sys.exit(install_deps(env))
+    import source_times
+    source_times.date_files()  # an updated source: what changed is compiled, the rest not
     if a.launcher:  # its own CMake project: no generated code, no disc
         if a.bundle_source:
             os.environ["SA_NEUTRAL_ICON"] = "1"  # tools/make_icon.py: a package to hand on carries nothing from the disc
@@ -128,15 +142,21 @@ def main():
     defines = None
     if a.opt == "none":
         defines = {"PS2X_LTO": "OFF", "PS2X_PGO": ""}
-    elif a.opt == "lto":
-        defines = {"PS2X_LTO": "THIN", "PS2X_PGO": ""}
+    elif a.opt == "lto" or (a.opt is None and follows_shipped_profile()):
+        import pgo_profile
+        # OFF: switched off by hand, kept; "" : no profile that fits (an older source, an older compiler)
+        profile = "OFF" if a.no_profile else pgo_profile.shipped(env) if a.target == "ps2EntryRunner" else ""
+        if a.opt == "lto" or profile != (tc.cached_value(tc.BUILD_DIR, "PS2X_PGO") or ""):
+            defines = {"PS2X_LTO": "THIN", "PS2X_PGO": profile}
     elif a.opt == "pgo":
         if a.train or not os.path.isfile(PROFDATA):
-            train(env, a.verbose)
+            train(env, a.verbose, a.game, gen, a.recompile or a.recompile_if_needed)
         defines = {"PS2X_LTO": "THIN", "PS2X_PGO": PROFDATA.replace(os.sep, "/")}
     game_defines = recompile.cmake_game_defines(tc.BUILD_DIR, a.game, gen)
     if game_defines:
         defines = dict(defines or {}, **game_defines)
+    import fast_functions
+    fast_functions.make_fast(gen)  # second versions of the busiest functions, from the generated code as it is now
     tc.configure(env, force=a.reconfigure or configured_without_game(gen), defines=defines)
     print(f"[build] building {a.target}")
     tc.stage("compile", "Compiling the game" if a.target == "ps2EntryRunner" else "Building " + a.target)
@@ -165,7 +185,8 @@ def write_build_info(iso, game="sa", gen=None):
     import recompile
     gen = gen or recompile.generated_root(game)
     stamp = recompile.read_stamp(gen) or {}
-    info = {"source": tc.source_version(), "inputs_hash": tc.game_inputs_hash(), "generated_inputs": stamp.get("inputs", ""), "opt": built_opt(),
+    info = {"source": tc.source_version(), "inputs_hash": tc.game_inputs_hash(), "generated_inputs": stamp.get("inputs", ""),
+            "generated_revision": int(stamp.get("revision") or 0), "opt": built_opt(),
             "cpu": tc.cached_value(tc.BUILD_DIR, "PS2X_CPU") or "AVX2", "iso": iso or "", "time": int(time.time()),
             "game": game, "generated": gen}
     # [sa] what the launcher's Graphics block offers (launcher/model/graphics.h): the Vulkan renderer next to D3D11 and
@@ -200,15 +221,17 @@ LAUNCHER_BUILD = os.path.join(tc.BUILD, "launcher")
 LAUNCHER_NAME = "GTASALauncher"
 
 
-def build_launcher(env, verbose):
+def build_launcher(env, verbose, game="sa", program=LAUNCHER_NAME):
     """launcher/ is a CMake project of its own (no generated code, no disc): built in build/launcher, the app in the
-    repository root (next to tools/, which it runs)."""
+    repository root (next to tools/, which it runs). Another game than San Andreas (games/bully/bully.py launcher) gives its
+    LAUNCHER_GAME and the launcher's file name."""
     tc.stage("launcher", "Building the launcher")
-    subprocess.run([sys.executable, os.path.join(tc.ROOT, "tools", "make_icon.py")], check=False)  # the player's own disc's picture, when there is a disc
+    if game == "sa":
+        subprocess.run(tc.PY + [tool("make_icon.py")], check=False)  # the player's own disc's picture, when there is a disc
     if not tc.IS_WINDOWS and not tc.IS_MACOS and not tc.check_linux_deps(env, tc.LAUNCHER_LINUX_DEPS):
         tc.fail("missing packages for the launcher (above)", "missing_packages")
     # CMake decides at configure time which icon the .icns depends on: when that changes, configure and draw it again
-    icon = "disc" if os.path.isfile(os.path.join(tc.ROOT, "build", "icon", "icon_1024.png")) else "drawn"
+    icon = "disc" if game == "sa" and os.path.isfile(os.path.join(tc.ROOT, "build", "icon", "icon_1024.png")) else "drawn"
     mark = os.path.join(LAUNCHER_BUILD, "icon_source")
     was = ""
     if os.path.isfile(mark):
@@ -218,12 +241,15 @@ def build_launcher(env, verbose):
         for name in ("build.ninja", os.path.join("shaders", "launcher.icns"), os.path.join("shaders", "launcher_icon.h")):
             if os.path.isfile(os.path.join(LAUNCHER_BUILD, name)):
                 os.remove(os.path.join(LAUNCHER_BUILD, name))
-    if tc.drop_foreign_cache(LAUNCHER_BUILD, os.path.join(tc.ROOT, "launcher")) or tc.stale_tools(LAUNCHER_BUILD) or \
+    if tc.drop_foreign_cache(LAUNCHER_BUILD, os.path.join(tc.ROOT, "launcher")) or tc.foreign_paths_dropped(LAUNCHER_BUILD, env) or \
+            tc.stale_tools(LAUNCHER_BUILD) or \
             tc.drop_other_compiler(LAUNCHER_BUILD, env) is not None or tc.python_changed(LAUNCHER_BUILD) or \
+            bundled.outdated(LAUNCHER_BUILD, tc.LIBS_DIR) or \
             not os.path.isfile(os.path.join(LAUNCHER_BUILD, "build.ninja")):
         cmd = ["cmake", "-S", os.path.join(tc.ROOT, "launcher"), "-B", LAUNCHER_BUILD, "-G", "Ninja",
-               "-DCMAKE_BUILD_TYPE=Release"] + tc.launcher_compiler_defines(env) + tc.ccache_defines() + tc.python_defines()
-        if tc.IS_MACOS:  # its Metal shader's compilers (built once from pinned sources)
+               "-DCMAKE_BUILD_TYPE=Release", "-DLAUNCHER_GAME=" + game] + tc.launcher_compiler_defines(env) + tc.ccache_defines() + tc.python_defines()
+        cmd += tc.deps_defines(build_dir=LAUNCHER_BUILD)  # a release's deps/ or bundled/ (rcheevos, SDL3, ...): the launcher needs no git and no network either
+        if tc.IS_MACOS or tc.bundled_tools():  # its Metal / Vulkan shader's compilers (built once from pinned sources)
             import shader_tools
             cmd += shader_tools.cmake_defines(env)
         if os.environ.get("SA_WAYLAND_PROTOCOLS_DIR"):
@@ -232,11 +258,13 @@ def build_launcher(env, verbose):
         if tc.run_with_progress(cmd, log, "[build] configure launcher", env=env) != 0:
             print(tc.tail(log, 30))
             tc.fail("CMake configure of the launcher failed (build/configure_launcher.log)", tc.configure_failure(log), log)
-    if not tc.cmake_build(env, LAUNCHER_NAME, "build_launcher.log", verbose, build_dir=LAUNCHER_BUILD):
+    if not tc.cmake_build(env, program, "build_launcher.log", verbose, build_dir=LAUNCHER_BUILD):
         return False
     with open(mark, "w", encoding="utf-8") as f:
         f.write(icon)
-    exe = LAUNCHER_NAME + ".app" if tc.IS_MACOS else tc.exe(LAUNCHER_NAME)
+    exe = program + ".app" if tc.IS_MACOS else tc.exe(program)
+    import freshness  # the stamp tools/release_check.py and the live checks compare with the tree
+    freshness.record_stamp(os.path.join(LAUNCHER_BUILD, "launcher_info.json"), "launcher", tc.ROOT, freshness.LAUNCHER_INPUTS)
     print("[build] ok: " + exe)
     tc.event(result="ok", exe=exe)
     return True
@@ -246,9 +274,17 @@ def build_launcher(env, verbose):
 NEVER_IN_BUNDLE = (".iso", ".bin", ".cue", ".chd", ".cso", ".elf", ".img", ".mcd", ".ps2")
 
 
+def not_needed(rel):
+    """Whether a file of the source is left out of a package that builds the game (bundle_source, tools/package_appimage.py): the tests
+    and the example mods, which carry game-like file names. Not the one example that is part of the game."""
+    low = rel.lower()
+    return low.startswith(("examples/", "tests/")) and not low.startswith(tc.RACES_SOURCE + "/")
+
+
 def source_files():
     """The files of this source: git's list when this is a clone (nothing ignored can come along: no disc, no
-    generated code, no build output), else the tree without build*/ generated*/ .git, deps/ and python/ (downloads)."""
+    generated code, no build output), else the tree without build*/ generated*/ .git and what a package adds
+    (bundled/)."""
     try:
         out = subprocess.run(["git", "ls-files", "-z"], cwd=tc.ROOT, capture_output=True, check=True).stdout
         return [f for f in out.decode("utf-8").split("\0") if f]
@@ -257,7 +293,7 @@ def source_files():
         for d, dirs, names in os.walk(tc.ROOT):
             rel = os.path.relpath(d, tc.ROOT)
             dirs[:] = [x for x in dirs if not (rel == "." and (x.startswith(("build", "generated", ".")) or x.endswith(".app") or
-                                                              x in ("deps", "python")))]
+                                                               x in ("bundled", "python")))]
             files += [os.path.normpath(os.path.join(rel, n)) for n in names]
         return files
 
@@ -281,10 +317,10 @@ def sign_app(app, identity=None, entitlements=None):
     # the main executable first, then the bundle (Resources/source holds scripts, no code to sign separately)
     exe = os.path.join(app, "Contents", "MacOS", LAUNCHER_NAME)
     for target in (exe, app):
-        r = subprocess.run(cmd + [target], capture_output=True, text=True)
+        r = subprocess.run(cmd + [target], capture_output=True, text=True, errors="replace")
         if r.returncode != 0:
             tc.fail("codesign failed on %s:\n%s" % (tc.show(target), (r.stderr or r.stdout).strip()), "codesign_failed")
-    r = subprocess.run(["codesign", "--verify", "--deep", "--strict", "--verbose=2", app], capture_output=True, text=True)
+    r = subprocess.run(["codesign", "--verify", "--deep", "--strict", "--verbose=2", app], capture_output=True, text=True, errors="replace")
     if r.returncode != 0:
         tc.fail("the signature of %s doesn't verify:\n%s" % (tc.show(app), (r.stderr or r.stdout).strip()), "codesign_failed")
     label = "signed: " + identity if identity else "ad hoc signature (not a Developer ID: Gatekeeper will ask on other Macs)"
@@ -306,7 +342,7 @@ def bundle_source(docs=True):
     count = size = 0
     for rel in source_files():
         low = rel.lower()
-        if low.startswith(("examples/", "tests/")):  # not needed to build; example mods carry game-like file names
+        if not_needed(rel):
             continue
         # private to the development checkout: the same folders the public tree leaves out
         if low.startswith(("internal/", ".claude/", "docs/media/", "docs/trailer/", "tools/trailer/")) or                 rel == "docs/HELPERS.md":
@@ -351,7 +387,11 @@ def install_deps(env):
     packages = [p for _, p in missing]
     for label, pkgs in missing:
         print("[deps] missing: %s (%s)" % (label, pkgs))
+    if tc.steamos():  # pacman cannot write to the read-only system: the advice of --check-deps instead
+        tc.fail(tc.STEAMOS_TEXT, "missing_packages")
     terminal = " ".join(tc.linux_packages_command(missing))
+    if not terminal:
+        tc.fail(tc.NO_PACKAGE_LIST_TEXT, "missing_packages")
     if not shutil.which("pkexec"):
         tc.fail("pkexec isn't installed: run this in a terminal, then check again:\n    " + terminal, "no_polkit")
     cmd = tc.linux_packages_command(missing, elevate="pkexec")
@@ -451,8 +491,7 @@ def game_link_stage():
     lto = tc.cached_value(tc.BUILD_DIR, "PS2X_LTO") or "OFF"
     if lto.upper() not in ("THIN", "FULL"):
         return None
-    pgo = tc.cached_value(tc.BUILD_DIR, "PS2X_PGO") or ""
-    if pgo and pgo != "GEN":
+    if (tc.cached_value(tc.BUILD_DIR, "PS2X_PGO") or "") not in NO_PROFILE:
         return "pgo", "Linking and optimising the game (ThinLTO + profile)"
     return lto.lower(), "Linking and optimising the game (%s)" % ("ThinLTO" if lto.upper() == "THIN" else "LTO")
 
@@ -470,7 +509,7 @@ def built_opt():
         return "optimisation unknown"
     cpu = tc.cached_value(tc.BUILD_DIR, "PS2X_CPU") or "AVX2"
     cpu = "" if cpu == "AVX2" else ", for %s CPUs" % cpu
-    if cache.get("PS2X_PGO") and cache["PS2X_PGO"] != "GEN":
+    if cache.get("PS2X_PGO", "") not in NO_PROFILE and cache.get("PS2X_LTO") == "THIN":
         return "optimised: ThinLTO + profile-guided" + cpu
     if cache.get("PS2X_LTO") == "THIN":
         return "optimised: ThinLTO" + cpu
@@ -484,29 +523,37 @@ PROFDATA = os.path.join(PGO_DIR, "sa.profdata")
 PGO_BUILD = os.path.join(tc.BUILD, "pgo-gen")
 
 
-def train(env, verbose):
-    """Instrumented build (build/pgo-gen), training runs, build/pgo/sa.profdata."""
-    import glob
-    import shutil
-    tc.configure(env, build_dir=PGO_BUILD, defines={"PS2X_LTO": "OFF", "PS2X_PGO": "GEN"})
+NO_PROFILE = ("", "OFF", "GEN")  # values of PS2X_PGO that are not a profile
+
+
+def follows_shipped_profile():
+    """Without --opt a tree keeps its choice: one that is new or built with ThinLTO takes the profile of the source (a new one after an
+    update); a quick build, a profile trained here and --no-profile stay."""
+    pgo = tc.cached_value(tc.BUILD_DIR, "PS2X_PGO") or ""
+    return (tc.cached_value(tc.BUILD_DIR, "PS2X_LTO") or "THIN").upper() == "THIN" and \
+        (pgo == "" or os.path.basename(pgo).startswith("shipped-"))
+
+
+def train(env, verbose, game="sa", gen=None, iso=None):
+    """Instrumented build (build/pgo-gen), the training tour (tools/pgo_train.py), build/pgo/sa.profdata."""
+    import recompile
+    import tempfile
+    defines = dict(recompile.cmake_game_defines(PGO_BUILD, game, gen) or {}, PS2X_LTO="OFF", PS2X_PGO="GEN")
+    tc.configure(env, build_dir=PGO_BUILD, defines=defines)
     print("[build] building the instrumented game (build/pgo-gen)")
     if not tc.cmake_build(env, "ps2EntryRunner", "build_pgo_gen.log", verbose, build_dir=PGO_BUILD):
         sys.exit(1)
-    raw = os.path.join(PGO_DIR, "raw")
-    shutil.rmtree(raw, ignore_errors=True)
-    os.makedirs(raw)
-    run_env = dict(os.environ)
-    run_env["SA_EXE"] = tc.game_exe(PGO_BUILD)
-    run_env["LLVM_PROFILE_FILE"] = os.path.join(raw, "sa-%p.profraw")
-    for cmd in ([tool("bench.py"), "--name", "pgo-train"], [tool("scenes.py"), "capture", os.path.join(PGO_DIR, "scenes")]):
-        print("[build] training: " + " ".join(os.path.basename(c) if i == 0 else c for i, c in enumerate(cmd)))
-        subprocess.call([sys.executable] + cmd, env=run_env)
-    profiles = glob.glob(os.path.join(raw, "*.profraw"))
-    if not profiles:
-        tc.fail("training wrote no profiles (build/pgo/raw)")
-    profdata = tc.llvm_profdata(env)
-    subprocess.check_call([profdata, "merge", "-o", PROFDATA] + profiles, env=env)
-    print("[build] profile: " + tc.show(PROFDATA) + " from %d runs" % len(profiles))
+    raw = os.path.join(PGO_DIR, "sa.profraw")
+    if os.path.isfile(raw):
+        os.remove(raw)
+    with tempfile.TemporaryDirectory(prefix="sa_pgo_data_") as data:  # never the player's own saves
+        code = subprocess.call(tc.PY + [tool("pgo_train.py"), "--exe", tc.game_exe(PGO_BUILD), "--iso", tc.find_iso(iso or None),
+                                "--data", data, "--out", raw])
+    if code != 0 or not os.path.isfile(raw):
+        tc.fail("the training run wrote no profile (build/pgo/sa.profraw)")
+    subprocess.check_call([tc.llvm_profdata(env), "merge", "-o", PROFDATA, raw], env=env)
+    os.remove(raw)
+    print("[build] profile: " + tc.show(PROFDATA) + " (tools/pgo_profile.py --pack puts it into the source)")
 
 
 def tool(name):
@@ -528,4 +575,8 @@ def iop_tests(env):
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit as stop:
+        tc.remember_error(stop.code)  # for tools/setup_report.py
+        raise

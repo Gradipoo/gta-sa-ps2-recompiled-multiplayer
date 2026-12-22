@@ -58,12 +58,20 @@ static void dump(const char *name, const Verdict &v)
         std::printf("    [%s%s] %s %s\n", groupTitle(w.group), w.harmless ? ", harmless" : "", w.text.c_str(), whyExamples(w).c_str());
 }
 // the mod's verdict, printed under `name` (the log the check shows)
-static Verdict judged(const char *name, const Disc::ModReport &m)
+static Verdict judged(const char *name, const Disc::ModReport &m, const Extras &ex = Extras())
 {
-    const Verdict v = judgeMod(m);
+    const Verdict v = judgeMod(m, ex);
     dump(name, v);
     return v;
 }
+
+static Extras scripts(std::initializer_list<ScriptFact> facts)
+{
+    Extras ex;
+    ex.scripts = facts;
+    return ex;
+}
+static const char *const kCleo = "CLEO script: runs through the CLEO layer (see cleo list)";
 
 static Disc::ModReport misterix()
 {
@@ -80,36 +88,57 @@ static Disc::ModReport misterix()
     add(m, "models/loading_screens_backup/a.dff", FS::Duplicate, "", "duplicate in the same mod, kept models/a.dff");
     add(m, "SilentPatchSA.asi", FS::Unsupported, "", "PC plug-in (native code for the PC game): not used here");
     add(m, "readme.txt", FS::Unmatched, "", "matches no file of the disc");
-    m.wants.push_back("cleo_globals");
+    m.hasScripts = true;
     return m;
 }
 
 int main()
 {
-    // 1. Misterix-like: scripts held until allowed
+    // 0. a texture pack: its archives are read in place, a small one is unpacked and its files count, a whole-game one is left out
+    {
+        Disc::ModReport m = mod("Map textures");
+        add(m, "models/tex_a.img", FS::Loaded, "", "texture archive: 628 dictionaries replace the disc's textures by name, read from the archive");
+        add(m, "models/gta_int.img", FS::Unsupported, "", "IMG archive of 2 entries: unpacked into _unpacked_gta_int/ (2 files), they are matched like loose files");
+        add(m, "models/_unpacked_gta_int/a.dff", FS::Loaded, "gta_int.img/a.dff");
+        Verdict v = judged("texture pack", m);
+        CHECK(v.kind == VerdictKind::Works && v.leftOut == 0 && v.status.why == "all_used");
+        CHECK(hasGroup(v, WhyGroup::Note, "used one by one", true) && !hasGroup(v, WhyGroup::NotSupported));
+        add(m, "models/gta3.img", FS::Unsupported, "", "whole-game IMG with 13557 entries (a vanilla copy would replace everything): not unpacked; mod.ini img_full=1 unpacks it, or switch it off");
+        v = judged("texture pack + gta3.img", m);
+        CHECK(v.kind == VerdictKind::Partly && v.leftOut == 1 && v.status.why == "archive_left" && v.status.name == "gta3.img");
+        CHECK(hasGroup(v, WhyGroup::NotSupported, "whole-game IMG"));
+    }
+    // 1. Misterix-like: the player took the script access away
     {
         Disc::ModReport m = misterix();
-        const Verdict v = judged("misterix (not allowed)", m);
-        CHECK(v.kind == VerdictKind::NeedsPermission);
-        CHECK(v.chip == "NEEDS PERMISSION");
+        const Verdict w = judged("misterix (main menu)", m); // no script has started yet
+        CHECK(w.kind == VerdictKind::NotTried && w.status.why == "scripts_wait");
+        m.scriptAccess = false;
+        const Extras stops = scripts({{"script0.cs", ScriptFact::Runs, ""}, {"script1.cs", ScriptFact::NeedsAccess, "writes global variable at byte 40: script access is off for this mod (revoked)"}});
+        const Verdict v = judged("misterix (revoked)", m, stops);
+        CHECK(v.kind == VerdictKind::NeedsAccess && v.chip == "SCRIPT ACCESS OFF" && v.status.name == "script1.cs");
         CHECK(hasGroup(v, WhyGroup::NeedsOk, "script access"));
         CHECK(hasGroup(v, WhyGroup::NotSupported, "PC plug-ins", true));
         CHECK(hasGroup(v, WhyGroup::Note, "same file twice", true));
         CHECK(hasGroup(v, WhyGroup::LeftOut, "binary IPL", true));
         CHECK(hasKind(v, "scripts") && hasKind(v, "models") && hasKind(v, "map"));
-        CHECK(v.leftOut == 0); // nothing harmless counts
-        m.allowed.push_back("cleo_globals");
-        const Verdict a = judged("misterix (allowed)", m);
-        CHECK(a.kind == VerdictKind::Check); // total conversion + remapped ids: worth a look, not a defect
+        m.scriptAccess = true;
+        const Verdict a = judged("misterix (on)", m, scripts({{"script0.cs", ScriptFact::Runs, ""}, {"script1.cs", ScriptFact::Runs, ""}}));
+        CHECK(a.kind == VerdictKind::Works && a.status.why == "plugin_left" && a.status.name == "SilentPatchSA.asi");
+        CHECK(a.leftOut == 0); // nothing harmless counts
         CHECK(hasGroup(a, WhyGroup::Note, "total conversion", true));
         CHECK(!hasGroup(a, WhyGroup::NeedsOk));
-        // the CLEO line carries the count and 3 example names
-        for (const Why &w : v.why)
-            if (w.group == WhyGroup::NeedsOk)
-            {
-                CHECK(w.count == 30);
-                CHECK(w.examples.size() == 3);
-            }
+    }
+    // 1b. an .img read in place is not "left out" and not "not run"; one with nothing used still is
+    {
+        Disc::ModReport m = mod("archive");
+        add(m, "models/gta3.img", FS::Unsupported, "", "IMG archive of 10 entries: 9 used (read from the archive), 1 the same as the disc's left out; mod.ini ignorefiles or switching the mod off turns it off");
+        add(m, "a.dff", FS::Loaded, "gta3.img/a.dff");
+        const Verdict v = judged("archive read in place", m);
+        CHECK(v.leftOut == 0);
+        CHECK(!hasGroup(v, WhyGroup::NotSupported));
+        add(m, "models/gta_int.img", FS::Unsupported, "", "IMG archive of 10 entries: 0 used (read from the archive), 10 the same as the disc's left out");
+        CHECK(judged("archive with nothing used", m).leftOut == 1);
     }
     // 2. a car mod: PC models drawn by the host, a readme
     {
@@ -141,7 +170,7 @@ int main()
         add(m, "data/maps/lae_stream0.ipl", FS::Skipped, "", "binary IPL with PC model ids (no names to translate them): left out, the disc's stream stays");
         add(m, "models/ramp.dff", FS::Loaded, "MODELS/MODADD.IMG/ramp.dff", "new model entry in MODELS/MODADD.IMG (control command newids lists it)");
         const Verdict v = judged("map", m);
-        CHECK(v.kind == VerdictKind::Check);
+        CHECK(v.kind == VerdictKind::Works);
         CHECK(v.leftOut == 0);
         CHECK(hasKind(v, "map") && hasKind(v, "models"));
         CHECK(hasGroup(v, WhyGroup::Note, "remapped", true));
@@ -158,7 +187,7 @@ int main()
         CHECK(hasGroup(v, WhyGroup::NotSupported, "native PC code"));
         CHECK(v.applied == 0);
     }
-    // 6. a weapon pack: models fine, loose .png icons are planned
+    // 6. a weapon pack: models fine, loose pictures it ships are no loss
     {
         Disc::ModReport m = mod("Weapon pack");
         add(m, "models/ak47.dff", FS::Loaded, "gta3.img/ak47.dff");
@@ -167,10 +196,9 @@ int main()
         for (int i = 0; i < 3; ++i)
             add(m, "hud/icon" + std::to_string(i) + ".png", FS::Planned, "", "loose texture (replaces a named texture of a dictionary): planned, not loaded yet");
         const Verdict v = judged("weapon pack", m);
-        CHECK(v.kind == VerdictKind::Partly);
-        CHECK(v.chip == "PARTLY: 3 LEFT OUT");
-        CHECK(v.applied == 3 && v.leftOut == 3);
-        CHECK(hasGroup(v, WhyGroup::LeftOut, "loose texture"));
+        CHECK(v.kind == VerdictKind::Works);
+        CHECK(v.applied == 3 && v.leftOut == 0);
+        CHECK(hasGroup(v, WhyGroup::Note, "pictures", true));
         // groups are ordered Applied first, Good to know last
         CHECK(v.why.front().group == WhyGroup::Applied);
     }
@@ -184,32 +212,80 @@ int main()
         Disc::ModReport lost = mod("Lost");
         add(lost, "a.dff", FS::Overridden, "gta3.img/a.dff", "replaced by Other (higher priority)", "Other");
         const Verdict lv = judged("overridden", lost);
-        CHECK(lv.kind == VerdictKind::Check);
+        CHECK(lv.kind == VerdictKind::Replaced && lv.status.why == "all_replaced" && lv.status.name == "Other");
+
+        // 34 of 40 files replaced by other mods: load order, not a fault
+        Disc::ModReport some = mod("Some replaced");
+        for (int i = 0; i < 40; ++i)
+            add(some, "t" + std::to_string(i) + ".txd", i < 34 ? FS::Overridden : FS::Loaded, "gta3.img", "", i < 34 ? "Other" : "");
+        const Verdict sv = judged("some overridden", some);
+        CHECK(sv.kind == VerdictKind::Works && sv.leftOut == 0 && sv.status.why == "some_replaced" && sv.status.n == 34 && sv.status.name == "Other");
 
         Disc::ModReport other = mod("Another game");
         add(other, "models/x.dff", FS::Unmatched, "", "no file or archive entry of that name on the disc (a model id the PS2 game does not have?)");
         add(other, "models/y.dff", FS::Unmatched, "", "no file or archive entry of that name on the disc (a model id the PS2 game does not have?)");
         const Verdict ov = judged("other game", other);
         CHECK(ov.kind == VerdictKind::NotSupported);
-        CHECK(hasGroup(ov, WhyGroup::NotSupported, "another game"));
+        CHECK(ov.status.why == "no_match" && hasGroup(ov, WhyGroup::LeftOut, "no file or archive entry"));
 
         Disc::ModReport rar = mod("Archive inside");
         add(rar, "models.rar", FS::Unsupported, "", "an archive inside a mod: unpack it first");
         const Verdict rv = judged("archive", rar);
         CHECK(rv.kind == VerdictKind::NotSupported);
 
-        // a CLEO mod whose scripts stopped on PC memory (the running game's words) and one model: partly
+        // a script that stops: at once at something only the PC has, later by a fault, beside a model, beside another script
         Disc::ModReport gg = mod("Gravity Gun");
-        add(gg, "cleo/gravity.cs", FS::Script, "", "CLEO script: runs through the CLEO layer (see cleo list)");
+        add(gg, "cleo/gravity.cs", FS::Script, "", kCleo);
+        const ScriptFact early{"gravity.cs", ScriptFact::Cannot, "0A8D refused: reads PC memory"}, late{"gravity.cs", ScriptFact::Stopped, "division by zero"};
+        CHECK(judgeMod(gg).status.why == "scripts_wait");
+        CHECK(judged("script that can't run", gg, scripts({early})).status.why == "scripts_cannot" && judgeMod(gg, scripts({early})).kind == VerdictKind::NotSupported);
+        CHECK(judged("script that stops later", gg, scripts({late})).status.why == "script_late" && judgeMod(gg, scripts({late})).kind == VerdictKind::Partly);
+        CHECK(judged("script that runs", gg, scripts({{"gravity.cs", ScriptFact::Runs, ""}})).kind == VerdictKind::Works);
+        CHECK(judgeMod(gg, scripts({{"gravity.cs", ScriptFact::Runs, ""}, early})).kind == VerdictKind::NotSupported); // two threads of one file: the worst counts
+        gg.hasScripts = true;
+        CHECK(judgeMod(gg, scripts({{"gravity.cs", ScriptFact::Runs, ""}})).kind == VerdictKind::Works);
+        gg.scriptAccess = false;
+        CHECK(judgeMod(gg, scripts({{"gravity.cs", ScriptFact::NeedsAccess, "writes global variable"}})).kind == VerdictKind::NeedsAccess);
+        gg.scriptAccess = true;
         add(gg, "models/gun.dff", FS::Loaded, "gta3.img/gun.dff");
-        gg.wants.push_back("cleo_globals"), gg.allowed.push_back("cleo_globals");
-        Extras ex;
-        ex.cleoStopped.push_back("gravity.cs: reads PC executable address 0A8D");
-        const Verdict gv = judgeMod(gg, ex);
-        dump("gravity gun", gv);
-        CHECK(gv.kind == VerdictKind::Partly);
-        CHECK(hasGroup(gv, WhyGroup::NotSupported, "memory addresses"));
-        CHECK(judgeMod(gg).kind == VerdictKind::Works); // without the game's words it is what the loader knows
+        const Verdict gv = judged("gravity gun", gg, scripts({early}));
+        CHECK(gv.kind == VerdictKind::Partly && gv.status.why == "scripts_some" && hasGroup(gv, WhyGroup::NotSupported, "PC memory"));
+        Disc::ModReport pick = mod("Started by hand");
+        add(pick, "cleo/a.csi", FS::Script, "", "CLEO script: started on request (the CLEO tab)");
+        CHECK(judgeMod(pick).kind == VerdictKind::NotTried && judgeMod(pick).status.why == "on_request");
+        CHECK(judgeMod(pick, scripts({{"a.csi", ScriptFact::Runs, ""}})).kind == VerdictKind::Works);
+        Disc::ModReport lua = mod("Lua mod");
+        add(lua, "scripts/main.lua", FS::Script, "", "Lua script");
+        Extras lx;
+        CHECK(judgeMod(lua, lx).kind == VerdictKind::NotTried);
+        lx.lua = Extras::LuaRuns;
+        CHECK(judgeMod(lua, lx).kind == VerdictKind::Works);
+        lx.lua = Extras::LuaStopped, lx.luaWhy = "main.lua:3: syntax error";
+        CHECK(judgeMod(lua, lx).kind == VerdictKind::Partly && judgeMod(lua, lx).status.why == "script_late");
+
+        // sounds the game has no reader for; a readme and a picture; a picture no texture has the name of
+        Disc::ModReport flac = mod("Flac sounds");
+        add(flac, "a.flac", FS::Unmatched, "", "matches no file of the disc"), add(flac, "readme.txt", FS::Unmatched);
+        CHECK(judged("unknown sounds", flac).kind == VerdictKind::NotSupported && judgeMod(flac).status.why == "unknown_format" && judgeMod(flac).status.name == "a.flac");
+        Disc::ModReport doc = mod("Readme only");
+        add(doc, "readme.txt", FS::Unmatched), add(doc, "leiame.txt", FS::Unmatched), add(doc, "image.png", FS::Loaded, "", "loose texture");
+        Extras dx;
+        dx.spareImages.insert("image.png");
+        CHECK(judged("readme only", doc, dx).kind == VerdictKind::NoFiles);
+        // an .asi beside models that work
+        Disc::ModReport both = mod("Asi and models");
+        add(both, "a.dff", FS::Loaded, "gta3.img/a.dff"), add(both, "ImgLimitAdjuster.asi", FS::Unsupported, "", "PC plug-in");
+        CHECK(judged("asi + models", both).kind == VerdictKind::Works && judgeMod(both).status.why == "plugin_left");
+        // 1 in 20: a few refused models are a note, many are a part that is missing; spare texture dictionaries only count when they are most of it
+        Disc::ModReport few = mod("Few left");
+        for (int i = 0; i < 100; ++i)
+            add(few, "m" + std::to_string(i) + ".dff", i < 5 ? FS::Unmatched : FS::Loaded);
+        CHECK(judgeMod(few).kind == VerdictKind::Works && judgeMod(few).status.why == "few_left");
+        add(few, "x.dff", FS::Unmatched);
+        CHECK(judgeMod(few).kind == VerdictKind::Partly && judgeMod(few).status.why == "files_left");
+        Disc::ModReport need = both;
+        need.missing.push_back("Base Pack");
+        CHECK(judged("needs a mod", need).kind == VerdictKind::Partly && judgeMod(need).status.why == "needs_mod");
 
         // a refused file counts
         Disc::ModReport ref = mod("Big script");
@@ -224,7 +300,7 @@ int main()
         Extras pageEx;
         pageEx.settings = 3;
         CHECK(judgeMod(page, pageEx).kind == VerdictKind::Works);
-        CHECK(judgeMod(page, pageEx).chip == "SETTINGS ONLY");
+        CHECK(judgeMod(page, pageEx).status.why == "settings_only");
         CHECK(judgeMod(page).kind == VerdictKind::NotSupported);
         page.enabled = false;
         CHECK(judgeMod(page, pageEx).kind == VerdictKind::Off);
@@ -240,6 +316,18 @@ int main()
         Disc::ModReport packed = mod("Still packed");
         add(packed, "mod.rar", FS::Unsupported, "", "archive, not unpacked");
         CHECK(judgeMod(packed).kind == VerdictKind::NotSupported);
+
+        CHECK(judgeMod(packed).status.why == "packed");
+
+        // the file the launcher reads: what is written is what is read
+        namespace ms = core::modstatus;
+        ms::Record rec;
+        rec.status = {ms::Chip::Partly, "files_left", 4, "a b.dff"};
+        rec.print = "1-2-3", rec.scripts = true;
+        const ms::Records back = ms::parseRecords("; a note\n" + ms::recordText("My Mod", rec));
+        CHECK(back.size() == 1 && back.count("my mod") && back.at("my mod").status == rec.status && back.at("my mod").print == rec.print && back.at("my mod").scripts && !back.at("my mod").access);
+        for (const ms::ChipText &t : ms::kChips)
+            CHECK(ms::chipForKey(t.key) == t.chip);
 
         // deterministic
         const Verdict a = judgeMod(misterix()), b = judgeMod(misterix());

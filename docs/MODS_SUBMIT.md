@@ -24,7 +24,7 @@ the manifest links to. The fields:
 | `replaces` | what it replaces or adds (`vehicle` `infernus`, `data` `handling.cfg`, `script` `new` ...), so conflicts show before install |
 | `game_api` | the `game.api` version its scripts need ([MODS.md](MODS.md) "Scripts"); `0.0` without scripts |
 | `game_build` | the release or commit you tried it on |
-| `permissions`, `requires`, `conflicts` | optional: `cleo_globals` / `native_any`, other catalog ids |
+| `requires`, `conflicts` | optional: other catalog ids |
 | `readme`, `source` | links; `source` is expected for a Lua mod |
 
 The README says what the mod does, how to use it, what it replaces, what it needs, how you tested it and the license. If it
@@ -93,8 +93,7 @@ This part is a plan. Nothing here exists in the game or the launcher today; the 
 - **Hash-checked download through the existing installer**: choosing a mod downloads its file (only the https host the manifest
   names), checks `sha256` and `size`, and hands it to the same installer a dropped `.zip` goes through. A file whose hash does
   not match is deleted and reported.
-- **No silent installs**: nothing is downloaded until you press Install, and a mod that asks for script access still shows the
-  **Allow** step ([MODS.md](MODS.md) "Permissions"); nothing is allowed for you. Updates are offered, never applied by themselves.
+- **No silent installs**: nothing is downloaded until you press Install. Updates are offered, never applied by themselves.
 - **Privacy line** (to be added to [PRIVACY.md](PRIVACY.md) with the feature): the index fetch and the downloads are plain
   requests to the catalog's host and the mod's host; those hosts see your IP address like any web server does; nothing about
   you, your game or your mods is sent.

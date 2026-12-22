@@ -1,0 +1,50 @@
+{
+  "format": 1,
+  "id": "xmas-megapack",
+  "needs_launcher": "0.1.3",
+  "name": "Xmas MegaPack",
+  "version": "2023-12-30",
+  "authors": [
+    "frank06n"
+  ],
+  "page": "https://libertycity.net/files/gta-san-andreas/202133-xmas-megapack.html",
+  "page_is": "mod",
+  "summary": "Christmas in Los Santos: trees and lights, parties on Grove Street and at OG Loc's, Santa's island and a gift truck mission.",
+  "credits": "A collection by frank06n. The authors of each part are named in the mod's read me.",
+  "download_mb": 25,
+  "unpacked_mb": 52,
+  "recognise": {
+    "layout": "any",
+    "file_names": [
+      "xmas megapack",
+      "xmas-megapack"
+    ],
+    "inside": [
+      "cleo/gifttruck_mission.cs",
+      "cleo/xmas_island.cs"
+    ]
+  },
+  "platforms": {
+    "windows": "untested",
+    "macos": "works",
+    "linux": "untested",
+    "android": "untested",
+    "ios": "untested"
+  },
+  "parts": [
+    {
+      "match": null,
+      "main": true,
+      "status": "works",
+      "note": null
+    }
+  ],
+  "never_installed": [],
+  "known_issues": [
+    "No snow: that is a separate mod.",
+    "The Santa hat may not show.",
+    "Lights with moving pictures stand still.",
+    "The gift truck mission has not been played here."
+  ],
+  "source": "docs/MOD_INDEX.md#map-mods"
+}

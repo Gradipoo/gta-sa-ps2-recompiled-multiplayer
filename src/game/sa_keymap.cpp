@@ -3,7 +3,7 @@
 
 #include "game/sa_keymap_view.h"
 #include "game/sa_modkeys.h"
-#include "game/sa_toolkeys.h"
+#include "core/input/tool_keys.h"
 #include "platform/platform.h"
 #include "runtime/ps2_control.h"
 #include "settings/settings.h"
@@ -86,8 +86,8 @@ namespace gtasa::keymap
     Inputs gatherInputs(bool scanNow)
     {
         Inputs in;
-        in.mode = toolkeys::toolMode(); // the dispatcher's own mode and chord: one source
-        in.chord = toolkeys::chordName(toolkeys::chord());
+        in.mode = core::toolkeys::toolMode(); // the dispatcher's own mode and chord: one source
+        in.chord = core::toolkeys::chordName(core::toolkeys::chord());
         chordKeysOf(in.chord, in.chordKeys);
         // the bindings the settings menu lists: controls.k_* (game), the key settings of the "keys" group (the port's)
         for (const settings::Spec &s : settings::all())
@@ -96,13 +96,13 @@ namespace gtasa::keymap
                 continue;
             Binding b;
             b.key = effectiveKey(s);
-            if (b.key <= 0)
+            if (b.key <= 0 || (s.key == "controls.trainer_key" && !ui::prompts::trainerMenuOn()))
                 continue;
             b.setting = s.key;
             b.what = s.label + (s.hidden ? " (second key)" : "");
             if (s.group == "keys")
             {
-                b.owner = s.key == "controls.menu_key" || s.key == "controls.trainer_key" ? Owner::Menu : Owner::Tool;
+                b.owner = s.key == "controls.menu_key" || s.key == "controls.trainer_key" || s.key == "controls.map_key" ? Owner::Menu : Owner::Tool;
                 b.followsMode = b.owner == Owner::Tool;
             }
             else
@@ -110,10 +110,15 @@ namespace gtasa::keymap
             in.bindings.push_back(std::move(b));
         }
         // fixed keys: the port's menu keys, the debug keys the runtime hard-codes, the game controls with no setting
-        fixed(in, platform::KEY_INSERT, Owner::Menu, "Trainer menu (the hub)");
+        if (ui::prompts::trainerMenuOn())
+            fixed(in, platform::KEY_INSERT, Owner::Menu, "Trainer menu (the hub)");
         fixed(in, platform::KEY_ESCAPE, Owner::Menu, "Pause menu (Start)");
         for (int k : {platform::KEY_UP, platform::KEY_DOWN, platform::KEY_LEFT, platform::KEY_RIGHT})
             fixed(in, k, Owner::Game, "D-pad (gang commands, radio, menus)");
+        for (int k : {platform::KEY_UP, platform::KEY_KP_8})
+            fixed(in, k, Owner::Game, "Flying: nose down (helicopter: forward); bike: lean forward");
+        for (int k : {platform::KEY_DOWN, platform::KEY_KP_2})
+            fixed(in, k, Owner::Game, "Flying: nose up (helicopter: back); bike: lean back (wheelie)");
         fixed(in, platform::KEY_ENTER, Owner::Game, "Select in menus (Alt + Enter: full screen)");
         fixed(in, platform::KEY_BACKSPACE, Owner::Game, "Back in menus");
         fixed(in, platform::KEY_LEFT_CONTROL, Owner::Game, "Fire / attack (the same as the Fire key)");

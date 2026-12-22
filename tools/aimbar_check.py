@@ -73,13 +73,13 @@ def acquire(c, state):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    gamectl.add_hidden_args(ap, 47965, keep=False)
+    gamectl.add_hidden_args(ap, 47965, keep=False, save="outside")
     ap.add_argument("--shots")
     a = ap.parse_args()
     from PIL import Image
 
     g = gamectl.HiddenGame(a.exe, a.iso, a.data, a.port, env={"PS2X_CAPTURE_SIZE": "960x672"}, keep=bool(a.shots),
-                           prefix="aimbar_check_", unset=("SA_AUTO_LOCK", "SA_AIM_HEALTHBAR", "SA_FREEAIM"),
+                           prefix="aimbar_check_", save=a.save, unset=("SA_AUTO_LOCK", "SA_AIM_HEALTHBAR", "SA_FREEAIM"),
                            skip=("mods*", "recordings", "backups"), stop="kill", kept_note=None)
     shots = a.shots or os.path.join(g.work, "shots")
     os.makedirs(shots, exist_ok=True)
@@ -100,6 +100,7 @@ def main():
         c("trainer weapon 22 500")
         c("setting controls.auto_lock 0")
         c("setting controls.aim_health_bar 1")
+        c("setting controls.aim_bar_style 0")  # the bar: the check looks for its red (Arrow is the default)
         time.sleep(1)
         r = c("trainer ped 105")
         print(r)

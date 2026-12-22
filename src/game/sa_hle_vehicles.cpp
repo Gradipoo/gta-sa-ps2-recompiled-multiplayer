@@ -3,10 +3,11 @@
 #include "util/bytes.h" // sa_util::le32
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "game/sa_gsreg.h" // one GS register through A+D
-#include "game/sa_vu1_window.h" // [sa] the VU1 setup fold + VcsWorld constants (shared with sa_hle_world / sa_moddraw)
+#include "core/vu1/vu1_window.h" // [sa] the VU1 setup fold + VcsWorld constants (shared with sa_hle_world / sa_moddraw)
 
 #include "runtime/gs/gs_backend.h"
 #include "runtime/gs/gs_frontend.h"
+#include "runtime/gs/gs_hw_host.h" // kGsIndexedStrip
 
 #include <algorithm>
 #include <atomic>
@@ -34,13 +35,13 @@ namespace sa::hlevehicles
             uint32_t w1038 = 0, w00b0 = 0;
             std::memcpy(&w1038, c.vuCode + 0x1038u, 4);
             std::memcpy(&w00b0, c.vuCode + 0x00b0u, 4);
-            if (vu1win::helperProgram(w00b0))
+            if (core::vu1win::helperProgram(w00b0))
                 return P_NONE;
-            if (w1038 == vu1win::kCode1038CarCe54)
+            if (w1038 == core::vu1win::kCode1038CarCe54)
                 return P_CE54;
-            if (w1038 == vu1win::kCode1038CarDa89)
+            if (w1038 == core::vu1win::kCode1038CarDa89)
                 return P_DA89;
-            if (w1038 == vu1win::kCode1038PedDd4c)
+            if (w1038 == core::vu1win::kCode1038PedDd4c)
                 return P_DD4C; // skinned ped pipeline: the car family's setup + lighting with a bone-blend pre-pass
             return P_NONE;
         }
@@ -174,14 +175,15 @@ namespace sa::hlevehicles
         };
         static_assert(sizeof(NativeVertex) == 32, "NativeVertex must be 32 bytes");
 
-        struct RawVertex
+        struct RawVertex // three rows of four lanes, written whole by shadeBatch
         {
             float x, y, z;
+            int32_t adc;
             float u, v, u2, v2;
             float nx, ny, nz;
             uint8_t col[4];
-            int32_t adc;
         };
+        static_assert(sizeof(RawVertex) == 48, "RawVertex: three rows");
 
         // [sa] frame interpolation: the batch's identity, a hash of its input positions as the VU1 gets them (before
         // skinning and culling, so the same from frame to frame), passed as GSNativeDraw::meshKey of transient draws
@@ -190,12 +192,63 @@ namespace sa::hlevehicles
         inline uint32_t packCol(const uint8_t *c) { return sa_util::le32(c); } // RGBA bytes as one word (util/bytes.h)
         inline uint8_t toByte(float v) { return v <= 0.0f ? 0 : v >= 255.0f ? 255 : uint8_t(v); }
 
+        // SA_NATIVE_VEHICLES_STRIP / `hle vehstrip 0|1|2`: the ped back-face test and the strips without a branch per triangle
+        // (which triangles are culled cannot be predicted): 0 the plain loops, verify / 2 both, compared
+        sa_env::CompareSwitch s_stripSwitch{"SA_NATIVE_VEHICLES_STRIP"};
+        // SA_INDEXED_STRIPS / `hle vehindex 0|1|2`: the strips sent as vertices and indices (1), as whole vertices (0), checked (verify / 2)
+        sa_env::CompareSwitch s_indexSwitch{"SA_INDEXED_STRIPS"};
+        std::atomic<uint64_t> s_stripChecked{0}, s_stripDiffer{0};
+        void countStripCheck(bool same, const char *what, uint32_t n)
+        {
+            const uint64_t checked = s_stripChecked.fetch_add(1) + 1;
+            if (!same && s_stripDiffer.fetch_add(1) < 8)
+                std::fprintf(stderr, "[sa-vstrip] %s differs, n %u\n", what, n);
+            if (checked % 200000u == 0u)
+                std::fprintf(stderr, "[sa-vstrip] %llu strips / back-face passes checked, %llu differ\n", (unsigned long long)checked,
+                             (unsigned long long)s_stripDiffer.load());
+        }
+
+        // core::vu1win::bridgeStrip's vertex order as indices: every triangle writes the five entries of a restart (or itself first, when
+        // the one before was kept) and the write position moves by 0, 1 or 5. The first restart has no strip to leave: its two
+        // leading entries are skipped. out: 5 * n + 5 entries; returns the first index, count = how many
+        const uint16_t *stripOrder(const RawVertex *rv, uint32_t n, uint16_t *out, uint32_t &count)
+        {
+            uint16_t *o = out;
+            uint32_t last = 0, before = 0; // the last kept triangle's vertex; whether the triangle before was kept
+            for (uint32_t i = 2; i < n; ++i)
+            {
+                const uint32_t kept = rv[i].adc == 0 ? 1u : 0u;
+                o[0] = static_cast<uint16_t>(before ? i : last);
+                o[1] = o[2] = static_cast<uint16_t>(i - 2u);
+                o[3] = static_cast<uint16_t>(i - 1u);
+                o[4] = static_cast<uint16_t>(i);
+                o += kept * (5u - 4u * before);
+                last = kept ? i : last;
+                before = kept;
+            }
+            count = o == out ? 0u : static_cast<uint32_t>(o - out) - 2u;
+            return out + 2;
+        }
+
+        // NativeVertex of each vertex (position, its own uv, 1, colour, 0), by rows of four lanes
+        void packRows(const RawVertex *from, uint32_t n, NativeVertex *to)
+        {
+            typedef int32_t Row __attribute__((vector_size(16)));
+            constexpr Row keep = {-1, 0, -1, 0}, one = {0, 0x3F800000, 0, 0};
+            for (uint32_t i = 0; i < n; ++i)
+            {
+                Row in[3];
+                std::memcpy(in, &from[i], sizeof(in));
+                const Row out[2] = {__builtin_shufflevector(in[0], in[1], 0, 1, 2, 4), (__builtin_shufflevector(in[1], in[2], 1, 1, 7, 7) & keep) | one};
+                std::memcpy(&to[i], out, sizeof(out));
+            }
+        }
+
         // one strip (with ADC restarts bridged by degenerate triangles) as a single VcsWorld draw; uvMode 0 = vertex uv, 1 = env uv
         bool submitStrip(const ps2hle::MscalContext &c, const std::vector<RawVertex> &rv, const float *k, uint64_t prim, bool fog, const float *clipZW,
                          const std::vector<float> *envUv, uint32_t envColor, const std::vector<uint32_t> *envCols, const float *clipRows = nullptr)
         {
-            static thread_local std::vector<NativeVertex> out;
-            out.clear();
+            static thread_local std::vector<NativeVertex> out, quick;
             const uint32_t n = static_cast<uint32_t>(rv.size());
             auto mk = [&](uint32_t i) {
                 NativeVertex v;
@@ -207,16 +260,89 @@ namespace sa::hlevehicles
                 v.pad = 0;
                 return v;
             };
-            vu1win::bridgeStrip(out, n, [&](uint32_t i) { return rv[i].adc; }, mk);
-            if (out.empty())
+            const int how = s_stripSwitch.mode(), indexed = s_indexSwitch.mode();
+            const NativeVertex *vertices = nullptr;
+            uint32_t count = 0, rows = 0; // rows: what is sent, the vertices and their indices
+            if (how == 1 && indexed != 0)
+            {
+                // each vertex once and the strip's order as indices behind them, in one block (kGsIndexedStrip)
+                static thread_local std::vector<uint16_t> order;
+                if (order.size() < size_t(n) * 5u + 5u)
+                    order.resize(size_t(n) * 5u + 5u);
+                const uint16_t *const at = stripOrder(rv.data(), n, order.data(), count);
+                if (count == 0u)
+                    return true;
+                rows = n + gsIndexRows(count, sizeof(NativeVertex));
+                if (quick.size() < rows)
+                    quick.resize(rows);
+                NativeVertex *const to = quick.data();
+                if (!envUv && !envCols)
+                    packRows(rv.data(), n, to);
+                else
+                    for (uint32_t i = 0; i < n; ++i)
+                        to[i] = mk(i);
+                std::memcpy(to + n, at, count * sizeof(uint16_t));
+                vertices = to;
+                if (indexed == 2) // the strip the indices stand for, beside the plain loop's
+                {
+                    out.clear();
+                    out.reserve(size_t(n) * 5u);
+                    core::vu1win::bridgeStrip(out, n, [&](uint32_t i) { return rv[i].adc; }, mk);
+                    bool same = count == out.size();
+                    for (uint32_t j = 0; j < count && same; ++j)
+                    {
+                        uint16_t index;
+                        std::memcpy(&index, reinterpret_cast<const uint8_t *>(to + n) + j * sizeof(uint16_t), sizeof(index));
+                        same = index < n && std::memcmp(&to[index], &out[j], sizeof(NativeVertex)) == 0;
+                    }
+                    countStripCheck(same, "indexed strip", n);
+                }
+            }
+            else if (how != 0)
+            {
+                static thread_local std::vector<uint16_t> order;
+                if (order.size() < size_t(n) * 5u + 5u)
+                    order.resize(size_t(n) * 5u + 5u);
+                const uint16_t *const at = stripOrder(rv.data(), n, order.data(), count);
+                if (quick.size() < count)
+                    quick.resize(count);
+                // the vertices once each, then whole ones by the order (a strip with restarts names each about three times)
+                static thread_local std::vector<NativeVertex> each;
+                if (each.size() < n)
+                    each.resize(n);
+                NativeVertex *const one = each.data();
+                for (uint32_t i = 0; i < n; ++i)
+                    one[i] = mk(i);
+                NativeVertex *const to = quick.data();
+                for (uint32_t j = 0; j < count; ++j)
+                    std::memcpy(&to[j], &one[at[j]], sizeof(NativeVertex));
+                vertices = to;
+            }
+            if (how != 1)
+            {
+                rows = 0;
+                out.clear();
+                out.reserve(size_t(n) * 5u); // the longest bridged strip: the writer below never grows it
+                core::vu1win::bridgeStrip(out, n, [&](uint32_t i) { return rv[i].adc; }, mk);
+                if (how == 2)
+                    countStripCheck(count == out.size() && (count == 0u || std::memcmp(vertices, out.data(), count * sizeof(NativeVertex)) == 0), "strip", n);
+                vertices = out.data();
+                count = static_cast<uint32_t>(out.size());
+            }
+            if (count == 0u)
                 return true;
             GSNativeDraw d;
-            vu1win::transientStrip(d, out.data(), static_cast<uint32_t>(out.size()), t_batchKey);
+            core::vu1win::transientStrip(d, vertices, count, t_batchKey);
+            if (rows)
+            {
+                d.vertexCount = rows;
+                d.worldResidency = kGsIndexedStrip;
+            }
             float *kk = d.constants;
-            vu1win::windowTex(kk, k);
-            vu1win::colourFinal(kk); // colour = trunc(min(0 + 1 * c, 255)): the bytes are final
+            core::vu1win::windowTex(kk, k);
+            core::vu1win::colourFinal(kk); // colour = trunc(min(0 + 1 * c, 255)): the bytes are final
             if (fog)
-                vu1win::fog(kk, clipZW);
+                core::vu1win::fog(kk, clipZW);
             if (clipRows)
                 std::memcpy(kk + 44, clipRows, 16 * sizeof(float)); // clip loops (mode&2): the GPU clips against the VU's near / far planes
             else
@@ -258,10 +384,10 @@ namespace sa::hlevehicles
         // both paths run, so the native point / spot formulas are compared against the microcode without a night scene (test only)
         void injectFakeLights(uint8_t *vd, const char *spec)
         {
-            const float *d976 = vu1win::vuRow(vd, 976);
-            const float *d977 = vu1win::vuRow(vd, 977);
-            const float *d978 = vu1win::vuRow(vd, 978);
-            const float *d979 = vu1win::vuRow(vd, 979);
+            const float *d976 = core::vu1win::vuRow(vd, 976);
+            const float *d977 = core::vu1win::vuRow(vd, 977);
+            const float *d978 = core::vu1win::vuRow(vd, 978);
+            const float *d979 = core::vu1win::vuRow(vd, 979);
             const float s = d976[3];
             if (!(std::fabs(s) > 1e-6f))
                 return;
@@ -271,7 +397,7 @@ namespace sa::hlevehicles
             for (int i = 0; i < 3; ++i)
                 for (int j = 0; j < 3; ++j)
                     B[i][j] = double(s) * rows[j][i];
-            const double D = vu1win::det3d(B);
+            const double D = core::vu1win::det3d(B);
             if (std::fabs(D) < 1e-12)
                 return;
             auto solve = [&](const double *rhs, float *out) {
@@ -281,7 +407,7 @@ namespace sa::hlevehicles
                     for (int i = 0; i < 3; ++i)
                         for (int j = 0; j < 3; ++j)
                             M[i][j] = (j == c) ? rhs[i] : B[i][j];
-                    out[c] = float(vu1win::det3d(M) / D);
+                    out[c] = float(core::vu1win::det3d(M) / D);
                 }
             };
             int q = 980;
@@ -346,11 +472,16 @@ namespace sa::hlevehicles
         std::atomic<int> s_ctx2Override{-1};
         std::atomic<uint64_t> s_zbuf2Poke{0}; // bit 63: pending
         std::atomic<uint64_t> s_ctx2Fixes{0};
+        // a switch's value: the run-time one when set (0 / 1), else the environment's
+        bool switchOn(const std::atomic<int> &live, bool env)
+        {
+            const int o = live.load(std::memory_order_relaxed);
+            return o < 0 ? env : o != 0;
+        }
         bool ctx2On()
         {
             static const bool env = sa_env::defaultOn("SA_CTX2_DEPTH");
-            const int o = s_ctx2Override.load(std::memory_order_relaxed);
-            return o < 0 ? env : o != 0;
+            return switchOn(s_ctx2Override, env);
         }
         constexpr uint8_t kRegZbuf2 = 0x4F;
         void syncContext2Depth()
@@ -394,8 +525,9 @@ namespace sa::hlevehicles
                 if (s.why.load(std::memory_order_relaxed) == why && s.prog.load(std::memory_order_relaxed) == p &&
                     s.res.load(std::memory_order_relaxed) == r && s.cnt.load(std::memory_order_relaxed) == (mscnt ? 1 : 0))
                 {
-                    s.batches.fetch_add(1, std::memory_order_relaxed);
-                    s.verts.fetch_add(verts, std::memory_order_relaxed);
+                    // one thread counts here at a time; a locked add waits for every store before it (6% of the render worker)
+                    s.batches.store(s.batches.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+                    s.verts.store(s.verts.load(std::memory_order_relaxed) + verts, std::memory_order_relaxed);
                     return;
                 }
             }
@@ -424,6 +556,305 @@ namespace sa::hlevehicles
             s.batches = 1;
             s.verts = verts;
             s_pathUsed.store(n + 1, std::memory_order_release);
+        }
+
+        // one batch's vertices for the native draw: decoded, skinned (peds) and lit on the host. Two versions with the same
+        // results bit for bit: shadeScalar, one vertex as written from the microcode, and shadeBatch, its rows at once.
+        // SA_NATIVE_VEHICLES_SIMD=0 / `hle vehsimd 0`: the scalar one; =verify / `hle vehsimd 2`: both, compared.
+        struct PointLight { int type; float col[3], pos[3], dir[3], invRad, rad, cone; };
+        struct ShadeIn
+        {
+            const uint8_t *vd;
+            uint32_t top, n;
+            bool ped, lit;
+            int nDir, nPs;
+            const float (*ldir)[3], (*lcol)[3];
+            const PointLight *pl;
+            float amb[3];
+            const float *scale; // data 1019
+        };
+        constexpr uint64_t batchKeySeed(uint32_t n) { return 1469598103934665603ull ^ (uint64_t(n) << 32); }
+
+        inline void addPointLight(const PointLight &o, const RawVertex &v, float &r, float &g, float &b)
+        {
+            const float dx = o.pos[0] - v.x, dy = o.pos[1] - v.y, dz = o.pos[2] - v.z;
+            const float d2 = dx * dx + dy * dy + dz * dz;
+            const float invd = d2 > 0.0f ? 1.0f / std::sqrt(d2) : 0.0f;
+            const float nd = std::fmax(v.nx * dx + v.ny * dy + v.nz * dz, 0.0f);
+            const float att = invd - o.invRad; // vf12 * (vf04.w + Q), vf04.w = -1 / radius
+            float k0 = 1.0f;
+            if (o.type == 129)
+            {
+                const float cosd = (dx * o.dir[0] + dy * o.dir[1] + dz * o.dir[2]) * invd;
+                if (o.cone - cosd < 0.0f)
+                    k0 = 0.0f; // outside the cone: the VU branches past the add (MAC sign of vf20.w)
+            }
+            else if (o.type == 130)
+            {
+                const float cosd = (dx * o.dir[0] + dy * o.dir[1] + dz * o.dir[2]) * invd;
+                k0 = std::fmax(o.cone * o.rad - o.rad * cosd, 0.0f);
+            }
+            r += std::fmax(o.col[0] * nd * att, 0.0f) * k0; // MAXx.xyz clamps each channel before the cone factor
+            g += std::fmax(o.col[1] * nd * att, 0.0f) * k0;
+            b += std::fmax(o.col[2] * nd * att, 0.0f) * k0;
+        }
+
+        uint64_t shadeScalar(const ShadeIn &in, RawVertex *rv, bool &skinBad)
+        {
+            const uint32_t n = in.n, top = in.top;
+            const bool ped = in.ped;
+            uint64_t batchKey = batchKeySeed(n);
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            const uint32_t a0 = ((top + 4 * i + 0) & 0x3FFu) * 16u;
+            const uint32_t a1 = ((top + 4 * i + 1) & 0x3FFu) * 16u;
+            const uint32_t a3 = ((top + 4 * i + (ped ? 2 : 3)) & 0x3FFu) * 16u; // ped: normal at +2, bone indices / weights at +3
+            int32_t p[4], t[4], nn[4];
+            std::memcpy(p, in.vd + a0, 16);
+            batchKey = (batchKey ^ uint32_t(p[0])) * 1099511628211ull;
+            batchKey = (batchKey ^ uint32_t(p[1])) * 1099511628211ull;
+            batchKey = (batchKey ^ uint32_t(p[2])) * 1099511628211ull;
+            std::memcpy(t, in.vd + a1, 16);
+            std::memcpy(nn, in.vd + a3, 16);
+            RawVertex &v = rv[i];
+            v.x = float(p[0]) * (1.0f / 1024.0f);
+            v.y = float(p[1]) * (1.0f / 1024.0f);
+            v.z = float(p[2]) * (1.0f / 1024.0f);
+            v.adc = p[3];
+            v.u = float(t[0]) * (1.0f / 4096.0f);
+            v.v = float(t[1]) * (1.0f / 4096.0f);
+            v.u2 = float(t[2]) * (1.0f / 4096.0f);
+            v.v2 = float(t[3]) * (1.0f / 4096.0f);
+            v.nx = float(nn[0]) * 0.0078125f;
+            v.ny = float(nn[1]) * 0.0078125f;
+            v.nz = float(nn[2]) * 0.0078125f;
+            if (ped)
+            {
+                // VU1 0x1e8..0x348: blend the 4 bone matrices (data[716 + idx .. 719 + idx]: columns x, y, z, translation) by the
+                // weights, then pos' = T + C0 * x + C1 * y + C2 * z and n' = C0 * nx + C1 * ny + C2 * nz (no renormalisation).
+                // q3 words: low bits = qword offset of the bone (VU ILW), the same word as a float = the weight.
+                const uint32_t a4 = ((top + 4 * i + 3) & 0x3FFu) * 16u;
+                uint32_t bw[4];
+                std::memcpy(bw, in.vd + a4, 16);
+                float C0[3] = {0, 0, 0}, C1[3] = {0, 0, 0}, C2[3] = {0, 0, 0}, T[3] = {0, 0, 0};
+                for (int k = 0; k < 4; ++k)
+                {
+                    float w;
+                    std::memcpy(&w, &bw[k], 4);
+                    if (std::fabs(w) < 1e-30f)
+                        continue; // unused slot (weight 0, index 0): its matrix may hold garbage; the VU's 0 * x = 0 (no NaN there)
+                    // VU addressing: (716 + vi) & 0x3FF qwords; the index sits in the weight's low mantissa bits, the rest of the
+                    // low 16 bits is mantissa noise that the 10-bit address wrap removes (idx is a multiple of 4)
+                    const uint32_t base = (716u + bw[k]) & 0x3FFu;
+                    const float *m0 = reinterpret_cast<const float *>(in.vd + ((base + 0) & 0x3FFu) * 16);
+                    const float *m1 = reinterpret_cast<const float *>(in.vd + ((base + 1) & 0x3FFu) * 16);
+                    const float *m2 = reinterpret_cast<const float *>(in.vd + ((base + 2) & 0x3FFu) * 16);
+                    const float *m3 = reinterpret_cast<const float *>(in.vd + ((base + 3) & 0x3FFu) * 16);
+                    for (int j = 0; j < 3; ++j)
+                    {
+                        C0[j] += w * m0[j]; C1[j] += w * m1[j]; C2[j] += w * m2[j]; T[j] += w * m3[j];
+                    }
+                }
+                const float px = v.x, py = v.y, pz = v.z, qx = v.nx, qy = v.ny, qz = v.nz;
+                v.x = T[0] + C0[0] * px + C1[0] * py + C2[0] * pz;
+                v.y = T[1] + C0[1] * px + C1[1] * py + C2[1] * pz;
+                v.z = T[2] + C0[2] * px + C1[2] * py + C2[2] * pz;
+                v.nx = C0[0] * qx + C1[0] * qy + C2[0] * qz;
+                v.ny = C0[1] * qx + C1[1] * qy + C2[1] * qz;
+                v.nz = C0[2] * qx + C1[2] * qy + C2[2] * qz;
+                if (!(std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z)))
+                    skinBad = true;
+            }
+            float r = 0, g = 0, b = 0, a = 255.0f;
+            if (in.lit)
+            {
+                for (int l = 0; l < in.nDir; ++l)
+                {
+                    float dot = v.nx * in.ldir[l][0] + v.ny * in.ldir[l][1] + v.nz * in.ldir[l][2];
+                    if (dot < 0.0f)
+                        dot = 0.0f;
+                    r += in.lcol[l][0] * dot;
+                    g += in.lcol[l][1] * dot;
+                    b += in.lcol[l][2] * dot;
+                }
+                for (int l = 0; l < in.nPs; ++l)
+                    addPointLight(in.pl[l], v, r, g, b);
+                r += in.amb[0]; g += in.amb[1]; b += in.amb[2];
+                r = std::fmin(r, 255.0f) * in.scale[0];
+                g = std::fmin(g, 255.0f) * in.scale[1];
+                b = std::fmin(b, 255.0f) * in.scale[2];
+                a = std::fmin(a, 255.0f) * in.scale[3];
+            }
+            v.col[0] = toByte(r); v.col[1] = toByte(g); v.col[2] = toByte(b); v.col[3] = toByte(a);
+        }
+            return batchKey;
+        }
+
+        typedef float F4 __attribute__((vector_size(16)));
+        typedef int32_t I4 __attribute__((vector_size(16)));
+        inline F4 splat(float v) { return F4{v, v, v, v}; }
+        inline F4 loadF4(const uint8_t *p)
+        {
+            F4 v;
+            std::memcpy(&v, p, 16);
+            return v;
+        }
+        inline F4 pickRows(I4 mask, F4 a, F4 b) { return F4((I4(a) & mask) | (I4(b) & ~mask)); }
+
+        uint64_t shadeBatch(const ShadeIn &in, RawVertex *rv, bool &skinBad)
+        {
+            const uint32_t n = in.n;
+            uint64_t key = batchKeySeed(n);
+            // the directional lights four at a time: their object-space directions by component
+            F4 lx[2] = {}, ly[2] = {}, lz[2] = {}, colour[kMaxDirCap];
+            for (int l = 0; l < in.nDir; ++l)
+            {
+                lx[l >> 2][l & 3] = in.ldir[l][0];
+                ly[l >> 2][l & 3] = in.ldir[l][1];
+                lz[l >> 2][l & 3] = in.ldir[l][2];
+                colour[l] = F4{in.lcol[l][0], in.lcol[l][1], in.lcol[l][2], 0.0f};
+            }
+            const F4 ambient = {in.amb[0], in.amb[1], in.amb[2], 0.0f}, full = splat(255.0f), zero = splat(0.0f);
+            const F4 scale = {in.scale[0], in.scale[1], in.scale[2], in.scale[3]};
+            const uint32_t normalAt = in.ped ? 2u : 3u; // ped: normal at +2, bone indices / weights at +3
+            for (uint32_t i = 0; i < n; ++i)
+            {
+                const uint32_t at = in.top + 4u * i;
+                I4 p, t, nn;
+                std::memcpy(&p, in.vd + (at & 0x3FFu) * 16u, 16);
+                std::memcpy(&t, in.vd + ((at + 1u) & 0x3FFu) * 16u, 16);
+                std::memcpy(&nn, in.vd + ((at + normalAt) & 0x3FFu) * 16u, 16);
+                key = (key ^ uint32_t(p[0])) * 1099511628211ull;
+                key = (key ^ uint32_t(p[1])) * 1099511628211ull;
+                key = (key ^ uint32_t(p[2])) * 1099511628211ull;
+                RawVertex &v = rv[i];
+                F4 pos = __builtin_convertvector(p, F4) * splat(1.0f / 1024.0f);
+                const F4 uv = __builtin_convertvector(t, F4) * splat(1.0f / 4096.0f);
+                F4 normal = __builtin_convertvector(nn, F4) * splat(0.0078125f);
+                if (in.ped) // (the blend of shadeScalar)
+                {
+                    uint32_t bw[4];
+                    std::memcpy(bw, in.vd + ((at + 3u) & 0x3FFu) * 16u, 16);
+                    F4 c0 = zero, c1 = zero, c2 = zero, tr = zero;
+                    for (int b = 0; b < 4; ++b)
+                    {
+                        float w;
+                        std::memcpy(&w, &bw[b], 4);
+                        if (std::fabs(w) < 1e-30f)
+                            continue;
+                        const uint32_t base = (716u + bw[b]) & 0x3FFu;
+                        const F4 weight = splat(w);
+                        c0 += weight * loadF4(in.vd + base * 16u);
+                        c1 += weight * loadF4(in.vd + ((base + 1u) & 0x3FFu) * 16u);
+                        c2 += weight * loadF4(in.vd + ((base + 2u) & 0x3FFu) * 16u);
+                        tr += weight * loadF4(in.vd + ((base + 3u) & 0x3FFu) * 16u);
+                    }
+                    const F4 px = splat(pos[0]), py = splat(pos[1]), pz = splat(pos[2]);
+                    const F4 qx = splat(normal[0]), qy = splat(normal[1]), qz = splat(normal[2]);
+                    pos = tr + c0 * px + c1 * py + c2 * pz;
+                    normal = c0 * qx + c1 * qy + c2 * qz;
+                    if (!(std::isfinite(pos[0]) && std::isfinite(pos[1]) && std::isfinite(pos[2])))
+                        skinBad = true;
+                }
+                std::memcpy(&v.x, &pos, 16);
+                v.adc = p[3];
+                std::memcpy(&v.u, &uv, 16);
+                std::memcpy(&v.nx, &normal, 16); // (its fourth lane is the colour's place, written below)
+                F4 c = {0.0f, 0.0f, 0.0f, 255.0f};
+                if (in.lit)
+                {
+                    const F4 nx = splat(normal[0]), ny = splat(normal[1]), nz = splat(normal[2]);
+                    for (int l = 0; l < in.nDir; l += 4)
+                    {
+                        F4 dot = nx * lx[l >> 2] + ny * ly[l >> 2] + nz * lz[l >> 2];
+                        dot = pickRows(dot < zero, zero, dot);
+                        const int end = in.nDir - l < 4 ? in.nDir - l : 4;
+                        for (int k = 0; k < end; ++k)
+                            c += colour[l + k] * splat(dot[k]);
+                    }
+                    if (in.nPs)
+                    {
+                        float r = c[0], g = c[1], b = c[2];
+                        for (int l = 0; l < in.nPs; ++l)
+                            addPointLight(in.pl[l], v, r, g, b);
+                        c = F4{r, g, b, 255.0f};
+                    }
+                    c += ambient;
+                    c[3] = 255.0f; // (0 * an infinite dot)
+                    c = pickRows(c < full, c, full) * scale;
+                }
+                // toByte: 0 at or below 0, 255 at or above it, else truncated
+                c = pickRows(c > zero, c, zero);
+                c = pickRows(c < full, c, full);
+                const I4 bytes = __builtin_convertvector(c, I4);
+                for (int k = 0; k < 4; ++k)
+                    v.col[k] = static_cast<uint8_t>(bytes[k]);
+            }
+            return key;
+        }
+
+        std::atomic<int> s_clipOverride{-1};
+        sa_env::CompareSwitch s_shadeSwitch{"SA_NATIVE_VEHICLES_SIMD"}; // 0 scalar, 1 rows, 2 rows compared with scalar
+        std::atomic<uint64_t> s_shadeChecked{0}, s_shadeDiffer{0};
+        bool vehicleClipOn()
+        {
+            // off: where a car is cut, its shine differs from the VU1's by up to ~8 of 255 (the program rounds at the cut)
+            static const bool env = sa_env::defaultOn("SA_NATIVE_VEHICLES_CLIP");
+            return switchOn(s_clipOverride, env);
+        }
+        void verifyShade(const ShadeIn &in, const std::vector<RawVertex> &rv, bool skinBad, uint64_t key)
+        {
+            static thread_local std::vector<RawVertex> want;
+            want.resize(in.n);
+            bool bad = false;
+            const uint64_t wantKey = shadeScalar(in, want.data(), bad);
+            bool same = wantKey == key && bad == skinBad;
+            if (!bad) // (a batch with broken bones goes to the VU1 whole)
+                for (uint32_t i = 0; i < in.n && same; ++i)
+                    same = std::memcmp(&rv[i], &want[i], sizeof(RawVertex)) == 0;
+            const uint64_t checked = s_shadeChecked.fetch_add(1) + 1;
+            if (!same && s_shadeDiffer.fetch_add(1) < 8)
+                std::fprintf(stderr, "[sa-vshade] batch differs: %s n %u lights %d + %d\n", in.ped ? "ped" : "car", in.n, in.nDir, in.nPs);
+            if (checked % 200000u == 0u)
+                std::fprintf(stderr, "[sa-vshade] %llu batches checked, %llu differ\n", (unsigned long long)checked,
+                             (unsigned long long)s_shadeDiffer.load());
+        }
+
+        // The ped back-face pass (handleBatch), four triangles at a time: the same products and sums in the same order
+        void cullBackFaces(std::vector<RawVertex> &rv, const float *k)
+        {
+            static thread_local std::vector<float> rows;
+            const uint32_t n = static_cast<uint32_t>(rv.size()), stride = n + 8u;
+            rows.resize(size_t(stride) * 3u);
+            float *const X = rows.data(), *const Y = X + stride, *const W = Y + stride;
+            const F4 one = splat(1.0f);
+            auto load = [](const float *p) { return loadF4(reinterpret_cast<const uint8_t *>(p)); };
+            for (uint32_t i = 0; i < n; i += 4u)
+            {
+                const RawVertex &a = rv[i], &b = rv[std::min(i + 1u, n - 1u)], &c = rv[std::min(i + 2u, n - 1u)], &d = rv[std::min(i + 3u, n - 1u)];
+                const F4 x = {a.x, b.x, c.x, d.x}, y = {a.y, b.y, c.y, d.y}, z = {a.z, b.z, c.z, d.z};
+                const F4 hx = splat(k[0]) * x + splat(k[4]) * y + splat(k[8]) * z + splat(k[12]) + one;
+                const F4 hy = splat(k[1]) * x + splat(k[5]) * y + splat(k[9]) * z + splat(k[13]) + one;
+                const F4 hw = splat(k[3]) * x + splat(k[7]) * y + splat(k[11]) * z + splat(k[15]);
+                std::memcpy(X + i, &hx, 16);
+                std::memcpy(Y + i, &hy, 16);
+                std::memcpy(W + i, &hw, 16);
+            }
+            for (uint32_t j = n; j < n + 4u; ++j) // read by the last group, never used
+                X[j] = Y[j] = W[j] = 0.0f;
+            const F4 zero = splat(0.0f);
+            const I4 even = {0x8000, 0, 0x8000, 0}, odd = {0, 0x8000, 0, 0x8000};
+            for (uint32_t i = 2; i < n; i += 4u)
+            {
+                const F4 a0 = load(X + i - 2), a1 = load(Y + i - 2), a2 = load(W + i - 2);
+                const F4 b0 = load(X + i - 1), b1 = load(Y + i - 1), b2 = load(W + i - 1);
+                const F4 c0 = load(X + i), c1 = load(Y + i), c2 = load(W + i);
+                const F4 det = a0 * (b1 * c2 - b2 * c1) - a1 * (b0 * c2 - b2 * c0) + a2 * (b0 * c1 - b1 * c0); // core::vu1win::stripDet
+                const I4 cull = ((det > zero) & even) | ((det < zero) & odd);
+                const uint32_t end = std::min(4u, n - i);
+                for (uint32_t j = 0; j < end; ++j)
+                    rv[i + j].adc |= cull[j];
+            }
         }
 
         // returns RES_*; reason text in s_why
@@ -488,8 +919,13 @@ namespace sa::hlevehicles
             static const bool s_pedClip = sa_env::defaultOn("SA_NATIVE_PEDS_CLIP");
             static const bool s_pedCull = sa_env::defaultOn("SA_NATIVE_PEDS_CULL");
             const bool clipLoop = (mode & 2u) != 0;
+            // [sa] car clip loops, the variant with the clipper (mode&8, !mode&4: ce54 0x1520, da89 0x13d0 - the world's 0xfe8 and the
+            // peds' 0x1888): the same strip, fog always, the extra passes over the clipped triangles. The GPU clips instead, in every
+            // pass. Every car close to the camera or at the picture's edge took the microcode for it (a quarter of the render
+            // worker's work in a busy street). On by default (vehicleClipOn, the user 2026-12-17); SA_NATIVE_VEHICLES_CLIP=0 / `hle vehclip 0`.
+            const bool carClip = clipLoop && !ped && (mode & 12u) == 8u && vehicleClipOn();
             // mode&2 && !mode&8 && !mode&4 (VU1 0x2210): no clipper, triangles that touch the guard band / near / far are dropped (ADC)
-            if (clipLoop && !(ped && s_pedClip && (mode & 4u) == 0))
+            if (clipLoop && !carClip && !(ped && s_pedClip && (mode & 4u) == 0))
                 return fail("mode&2 clip loop");
             if (ped && (mode & 4u) != 0 && !clipLoop && s_pedCull)
                 return fail("mode&4 triangle list");
@@ -536,11 +972,11 @@ namespace sa::hlevehicles
             if (((top + 4 * n) & 0x3FFu) < top && top + 4 * n > 0x400u)
                 return fail("wraps vu mem");
 
-            const float *d976 = vu1win::vuRow(c.vuData, 976);
-            const float *d977 = vu1win::vuRow(c.vuData, 977);
-            const float *d978 = vu1win::vuRow(c.vuData, 978);
-            const float *d1019 = vu1win::vuRow(c.vuData, 1019);
-            const float *d1020 = vu1win::vuRow(c.vuData, 1020);
+            const float *d976 = core::vu1win::vuRow(c.vuData, 976);
+            const float *d977 = core::vu1win::vuRow(c.vuData, 977);
+            const float *d978 = core::vu1win::vuRow(c.vuData, 978);
+            const float *d1019 = core::vu1win::vuRow(c.vuData, 1019);
+            const float *d1020 = core::vu1win::vuRow(c.vuData, 1020);
 
             // light directions into object space: Lobj = -(row0 * s * dx + row1 * s * dy + row2 * s * dz)
             const float s = d976[3];
@@ -573,8 +1009,8 @@ namespace sa::hlevehicles
             }
             // point / spot lights (VU1 0x690 / 0x920 / 0xc38): position into object space (same rows as the directional, plus data[979]),
             // direction rotated (no negate), radius * s
-            const float *d979 = vu1win::vuRow(c.vuData, 979);
-            struct PL { int type; float col[3], pos[3], dir[3], invRad, rad, cone; } pl[6];
+            const float *d979 = core::vu1win::vuRow(c.vuData, 979);
+            PointLight pl[6];
             for (int l = 0; l < L.nPs; ++l)
             {
                 const auto &P = L.ps[l];
@@ -594,113 +1030,17 @@ namespace sa::hlevehicles
 
             static thread_local std::vector<RawVertex> rv;
             rv.resize(n);
+            ShadeIn in;
+            in.vd = c.vuData; in.top = top; in.n = n; in.ped = ped; in.lit = L.any;
+            in.nDir = L.nDir; in.ldir = ldir; in.lcol = lcol;
+            in.nPs = L.nPs; in.pl = pl;
+            in.amb[0] = amb0; in.amb[1] = amb1; in.amb[2] = amb2;
+            in.scale = d1019;
             bool skinBad = false;
-            uint64_t batchKey = 1469598103934665603ull ^ (uint64_t(n) << 32);
-            for (uint32_t i = 0; i < n; ++i)
-            {
-                const uint32_t a0 = ((top + 4 * i + 0) & 0x3FFu) * 16u;
-                const uint32_t a1 = ((top + 4 * i + 1) & 0x3FFu) * 16u;
-                const uint32_t a3 = ((top + 4 * i + (ped ? 2 : 3)) & 0x3FFu) * 16u; // ped: normal at +2, bone indices / weights at +3
-                int32_t p[4], t[4], nn[4];
-                std::memcpy(p, c.vuData + a0, 16);
-                batchKey = (batchKey ^ uint32_t(p[0])) * 1099511628211ull;
-                batchKey = (batchKey ^ uint32_t(p[1])) * 1099511628211ull;
-                batchKey = (batchKey ^ uint32_t(p[2])) * 1099511628211ull;
-                std::memcpy(t, c.vuData + a1, 16);
-                std::memcpy(nn, c.vuData + a3, 16);
-                RawVertex &v = rv[i];
-                v.x = float(p[0]) * (1.0f / 1024.0f);
-                v.y = float(p[1]) * (1.0f / 1024.0f);
-                v.z = float(p[2]) * (1.0f / 1024.0f);
-                v.adc = p[3];
-                v.u = float(t[0]) * (1.0f / 4096.0f);
-                v.v = float(t[1]) * (1.0f / 4096.0f);
-                v.u2 = float(t[2]) * (1.0f / 4096.0f);
-                v.v2 = float(t[3]) * (1.0f / 4096.0f);
-                v.nx = float(nn[0]) * 0.0078125f;
-                v.ny = float(nn[1]) * 0.0078125f;
-                v.nz = float(nn[2]) * 0.0078125f;
-                if (ped)
-                {
-                    // VU1 0x1e8..0x348: blend the 4 bone matrices (data[716 + idx .. 719 + idx]: columns x, y, z, translation) by the
-                    // weights, then pos' = T + C0 * x + C1 * y + C2 * z and n' = C0 * nx + C1 * ny + C2 * nz (no renormalisation).
-                    // q3 words: low bits = qword offset of the bone (VU ILW), the same word as a float = the weight.
-                    const uint32_t a4 = ((top + 4 * i + 3) & 0x3FFu) * 16u;
-                    uint32_t bw[4];
-                    std::memcpy(bw, c.vuData + a4, 16);
-                    float C0[3] = {0, 0, 0}, C1[3] = {0, 0, 0}, C2[3] = {0, 0, 0}, T[3] = {0, 0, 0};
-                    for (int k = 0; k < 4; ++k)
-                    {
-                        float w;
-                        std::memcpy(&w, &bw[k], 4);
-                        if (std::fabs(w) < 1e-30f)
-                            continue; // unused slot (weight 0, index 0): its matrix may hold garbage; the VU's 0 * x = 0 (no NaN there)
-                        // VU addressing: (716 + vi) & 0x3FF qwords; the index sits in the weight's low mantissa bits, the rest of the
-                        // low 16 bits is mantissa noise that the 10-bit address wrap removes (idx is a multiple of 4)
-                        const uint32_t base = (716u + bw[k]) & 0x3FFu;
-                        const float *m0 = reinterpret_cast<const float *>(c.vuData + ((base + 0) & 0x3FFu) * 16);
-                        const float *m1 = reinterpret_cast<const float *>(c.vuData + ((base + 1) & 0x3FFu) * 16);
-                        const float *m2 = reinterpret_cast<const float *>(c.vuData + ((base + 2) & 0x3FFu) * 16);
-                        const float *m3 = reinterpret_cast<const float *>(c.vuData + ((base + 3) & 0x3FFu) * 16);
-                        for (int j = 0; j < 3; ++j)
-                        {
-                            C0[j] += w * m0[j]; C1[j] += w * m1[j]; C2[j] += w * m2[j]; T[j] += w * m3[j];
-                        }
-                    }
-                    const float px = v.x, py = v.y, pz = v.z, qx = v.nx, qy = v.ny, qz = v.nz;
-                    v.x = T[0] + C0[0] * px + C1[0] * py + C2[0] * pz;
-                    v.y = T[1] + C0[1] * px + C1[1] * py + C2[1] * pz;
-                    v.z = T[2] + C0[2] * px + C1[2] * py + C2[2] * pz;
-                    v.nx = C0[0] * qx + C1[0] * qy + C2[0] * qz;
-                    v.ny = C0[1] * qx + C1[1] * qy + C2[1] * qz;
-                    v.nz = C0[2] * qx + C1[2] * qy + C2[2] * qz;
-                    if (!(std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z)))
-                        skinBad = true;
-                }
-                float r = 0, g = 0, b = 0, a = 255.0f;
-                if (L.any)
-                {
-                    for (int l = 0; l < L.nDir; ++l)
-                    {
-                        float dot = v.nx * ldir[l][0] + v.ny * ldir[l][1] + v.nz * ldir[l][2];
-                        if (dot < 0.0f)
-                            dot = 0.0f;
-                        r += lcol[l][0] * dot;
-                        g += lcol[l][1] * dot;
-                        b += lcol[l][2] * dot;
-                    }
-                    for (int l = 0; l < L.nPs; ++l)
-                    {
-                        const auto &o = pl[l];
-                        const float dx = o.pos[0] - v.x, dy = o.pos[1] - v.y, dz = o.pos[2] - v.z;
-                        const float d2 = dx * dx + dy * dy + dz * dz;
-                        const float invd = d2 > 0.0f ? 1.0f / std::sqrt(d2) : 0.0f;
-                        const float nd = std::fmax(v.nx * dx + v.ny * dy + v.nz * dz, 0.0f);
-                        const float att = invd - o.invRad; // vf12 * (vf04.w + Q), vf04.w = -1 / radius
-                        float k0 = 1.0f;
-                        if (o.type == 129)
-                        {
-                            const float cosd = (dx * o.dir[0] + dy * o.dir[1] + dz * o.dir[2]) * invd;
-                            if (o.cone - cosd < 0.0f)
-                                k0 = 0.0f; // outside the cone: the VU branches past the add (MAC sign of vf20.w)
-                        }
-                        else if (o.type == 130)
-                        {
-                            const float cosd = (dx * o.dir[0] + dy * o.dir[1] + dz * o.dir[2]) * invd;
-                            k0 = std::fmax(o.cone * o.rad - o.rad * cosd, 0.0f);
-                        }
-                        r += std::fmax(o.col[0] * nd * att, 0.0f) * k0; // MAXx.xyz clamps each channel before the cone factor
-                        g += std::fmax(o.col[1] * nd * att, 0.0f) * k0;
-                        b += std::fmax(o.col[2] * nd * att, 0.0f) * k0;
-                    }
-                    r += amb0; g += amb1; b += amb2;
-                    r = std::fmin(r, 255.0f) * d1019[0];
-                    g = std::fmin(g, 255.0f) * d1019[1];
-                    b = std::fmin(b, 255.0f) * d1019[2];
-                    a = std::fmin(a, 255.0f) * d1019[3];
-                }
-                v.col[0] = toByte(r); v.col[1] = toByte(g); v.col[2] = toByte(b); v.col[3] = toByte(a);
-            }
+            const int shade = s_shadeSwitch.mode();
+            const uint64_t batchKey = shade != 0 ? shadeBatch(in, rv.data(), skinBad) : shadeScalar(in, rv.data(), skinBad);
+            if (shade == 2)
+                verifyShade(in, rv, skinBad, batchKey);
 
             t_batchKey = batchKey;
             if (skinBad)
@@ -723,7 +1063,7 @@ namespace sa::hlevehicles
 
             // GS window matrix, folded as in sa_hle_world.cpp (VU1 setup 0x00..0x138)
             float k[16];
-            const vu1win::Setup win = vu1win::windowFromData(c.vuData, k);
+            const core::vu1win::Setup win = core::vu1win::windowFromData(c.vuData, k);
             const float *clipZW = win.clipZW;
             const float ox = win.ox;
             const float oy = win.oy;
@@ -732,38 +1072,53 @@ namespace sa::hlevehicles
             // [sa] ped back-face pass (VU1 0x1270..0x1418, strip variant; the pre-pass runs for every ped batch): for the strip triangle
             // (i-2, i-1, i) the homogeneous (x, y, w) determinant: even i culled when > 0, odd i when < 0 (as the world's 0x770); the
             // flag is ORed into vertex i's ADC word. The VU adds 1.0 to the xy translation (ADDw.xy vf05 = vf31.xy + 1)
-            static thread_local std::vector<float> dbgDet, dbgMag;
-            dbgDet.assign(n, 0.0f); dbgMag.assign(n, 0.0f);
+            static thread_local std::vector<float> dbgDet, dbgMag; // verify mode only
             static thread_local std::vector<int32_t> inAdc; // the vertex's own adc word, before the cull / clip passes (diagnostics)
-            inAdc.resize(n);
-            for (uint32_t i = 0; i < n; ++i)
-                inAdc[i] = rv[i].adc;
-            if (ped && s_pedCull && n >= 3)
+            if (verify)
+            {
+                dbgDet.assign(n, 0.0f); dbgMag.assign(n, 0.0f);
+                inAdc.resize(n);
+                for (uint32_t i = 0; i < n; ++i)
+                    inAdc[i] = rv[i].adc;
+            }
+            const int stripHow = s_stripSwitch.mode();
+            static thread_local std::vector<RawVertex> quickCull; // s_stripSwitch 2: the quick pass's result
+            if (ped && s_pedCull && n >= 3 && !verify && stripHow != 0)
+            {
+                if (stripHow == 2)
+                    quickCull = rv;
+                cullBackFaces(stripHow == 2 ? quickCull : rv, k);
+            }
+            if (ped && s_pedCull && n >= 3 && (verify || stripHow != 1))
             {
                 static thread_local std::vector<float> hv;
                 hv.resize(n * 3);
                 for (uint32_t i = 0; i < n; ++i)
                 {
-                    vu1win::homXYW(k, rv[i].x, rv[i].y, rv[i].z, &hv[i * 3]);
+                    core::vu1win::homXYW(k, rv[i].x, rv[i].y, rv[i].z, &hv[i * 3]);
                     hv[i * 3 + 0] += 1.0f;
                     hv[i * 3 + 1] += 1.0f;
                 }
                 for (uint32_t i = 2; i < n; ++i)
                 {
                     const float *a = &hv[(i - 2) * 3], *b = &hv[(i - 1) * 3], *cc = &hv[i * 3];
-                    const float det = vu1win::stripDet(a, b, cc);
+                    const float det = core::vu1win::stripDet(a, b, cc);
                     if ((i & 1u) == 0u ? (det > 0.0f) : (det < 0.0f))
                         rv[i].adc |= 0x8000;
+                    if (!verify)
+                        continue;
                     dbgDet[i] = det;
                     dbgMag[i] = std::fabs(a[0] * b[1] * cc[2]) + std::fabs(a[2] * b[0] * cc[1]) + std::fabs(a[1] * b[2] * cc[0]);
                 }
+                if (stripHow == 2 && !verify)
+                    countStripCheck(std::memcmp(rv.data(), quickCull.data(), n * sizeof(RawVertex)) == 0, "back-face pass", n);
             }
             if (clipLoop && (mode & 8u) == 0)
             {
                 // 0x2210 loop: CLIPw of (x * d1021.y, y * d1022.y, d1021.z + d1022.z * w) against w for the three vertices of each strip
                 // triangle (the window matrix without the offset); any flag drops the triangle (ADC on vertex i)
-                const float *c1021 = vu1win::vuRow(c.vuData, 1021);
-                const float *c1022 = vu1win::vuRow(c.vuData, 1022);
+                const float *c1021 = core::vu1win::vuRow(c.vuData, 1021);
+                const float *c1022 = core::vu1win::vuRow(c.vuData, 1022);
                 static thread_local std::vector<uint8_t> out;
                 out.assign(n, 0);
                 for (uint32_t i = 0; i < n; ++i)
@@ -788,11 +1143,11 @@ namespace sa::hlevehicles
                 {
                     clipRows[r * 4 + 0] = 0.0f; clipRows[r * 4 + 1] = 0.0f;
                 }
-                vu1win::clipRowsZW(clipRows, c.vuData, k);
+                core::vu1win::clipRowsZW(clipRows, c.vuData, k);
             }
 
             const uint32_t stateQ = (prog == P_CE54) ? 963u : 973u;
-            const uint64_t prim0 = vu1win::primOf(c.vuData);
+            const uint64_t prim0 = core::vu1win::primOf(c.vuData);
 
             if (verify && clipLoop)
             {
@@ -832,17 +1187,18 @@ namespace sa::hlevehicles
             }
             if (!ped) // the ped program kicks no state packet of its own (its GS state comes in over PATH2)
                 sendGifState(stateQ, c.vuData);
-            if (!submitStrip(c, rv, k, prim0, fog, clipZW, nullptr, 0, nullptr, (clipLoop && (mode & 8u) != 0) ? clipRows : nullptr))
+            const float *const rowsOrNull = (clipLoop && (mode & 8u) != 0) ? clipRows : nullptr;
+            if (!submitStrip(c, rv, k, prim0, fog, clipZW, nullptr, 0, nullptr, rowsOrNull))
                 return fail("submit failed");
 
             if (passA || passC)
             {
                 if (!s_noEnv)
                 {
-                    const float *d972 = vu1win::vuRow(c.vuData, 972);
-                    const float *d973 = vu1win::vuRow(c.vuData, 973);
-                    const float *d974 = vu1win::vuRow(c.vuData, 974);
-                    const float *d975 = vu1win::vuRow(c.vuData, 975);
+                    const float *d972 = core::vu1win::vuRow(c.vuData, 972);
+                    const float *d973 = core::vu1win::vuRow(c.vuData, 973);
+                    const float *d974 = core::vu1win::vuRow(c.vuData, 974);
+                    const float *d975 = core::vu1win::vuRow(c.vuData, 975);
                     static thread_local std::vector<float> uv;
                     uv.resize(n * 2);
                     for (uint32_t i = 0; i < n; ++i)
@@ -867,18 +1223,18 @@ namespace sa::hlevehicles
                     std::memcpy(d967, c.vuData + 967 * 16, 16);
                     const uint64_t prim1 = (((uint64_t)d967[0] | ((uint64_t)d967[1] << 32)) >> 47) & 0x7FFu;
                     sendGifState(960u, c.vuData);
-                    if (!submitStrip(c, rv, k, prim1, fog, clipZW, &uv, packCol(ec), nullptr))
+                    if (!submitStrip(c, rv, k, prim1, fog, clipZW, &uv, packCol(ec), nullptr, rowsOrNull))
                         return fail("submit env failed");
                 }
             }
             if (passB && !s_noEnv)
             {
                 // pass B (0x35a8): highlight lookup from the light direction data[971]
-                const float *d968 = vu1win::vuRow(c.vuData, 968);
-                const float *d969f = vu1win::vuRow(c.vuData, 969);
-                const float *d970 = vu1win::vuRow(c.vuData, 970);
-                const float *d971 = vu1win::vuRow(c.vuData, 971);
-                const float *d973 = vu1win::vuRow(c.vuData, 973);
+                const float *d968 = core::vu1win::vuRow(c.vuData, 968);
+                const float *d969f = core::vu1win::vuRow(c.vuData, 969);
+                const float *d970 = core::vu1win::vuRow(c.vuData, 970);
+                const float *d971 = core::vu1win::vuRow(c.vuData, 971);
+                const float *d973 = core::vu1win::vuRow(c.vuData, 973);
                 static thread_local std::vector<float> uv;
                 static thread_local std::vector<uint32_t> cols;
                 uv.resize(n * 2);
@@ -893,7 +1249,7 @@ namespace sa::hlevehicles
                     uv[i * 2 + 0] = (d971[0] + 1.0f) * 0.5f - nwx * dot;
                     uv[i * 2 + 1] = (d971[1] + 1.0f) * 0.5f - nwy * dot;
                     const float wh = k[3] * rv[i].x + k[7] * rv[i].y + k[11] * rv[i].z + k[15];
-                    const float q = 1.0f / wh;
+                    const float q = 1.0f / (carClip ? std::fabs(wh) : wh); // (behind the camera: the clipped edge's side of the sign)
                     const float zres = (d971[2] * 0.5f - nwz * dot) * q; // MSUBz.z: its sign flag (FMAND mask 0x20) picks the lit vertices
                     if (zres < 0.0f)
                     {
@@ -907,7 +1263,7 @@ namespace sa::hlevehicles
                 std::memcpy(d967, c.vuData + 967 * 16, 16);
                 const uint64_t prim1 = (((uint64_t)d967[0] | ((uint64_t)d967[1] << 32)) >> 47) & 0x7FFu;
                 sendGifState(957u, c.vuData);
-                if (!submitStrip(c, rv, k, prim1, fog, clipZW, &uv, 0u, &cols))
+                if (!submitStrip(c, rv, k, prim1, fog, clipZW, &uv, 0u, &cols, rowsOrNull))
                     return fail("submit spec failed");
             }
             startsNative = true;
@@ -1089,6 +1445,10 @@ namespace sa::hlevehicles
     }
 
     void setContext2Depth(int on) { s_ctx2Override.store(on < 0 ? -1 : (on ? 1 : 0)); }
+    void setVehicleClip(int on) { s_clipOverride.store(on < 0 ? -1 : (on ? 1 : 0)); }
+    void setStripMode(int mode) { s_stripSwitch.set(mode); }
+    void setIndexedStrips(int mode) { s_indexSwitch.set(mode); }
+    void setShadeMode(int mode) { s_shadeSwitch.set(mode); }
     void pokeZbuf2(uint64_t value) { s_zbuf2Poke.store(value | (1ull << 63)); }
 
     std::string pathReport(bool reset)
@@ -1129,6 +1489,13 @@ namespace sa::hlevehicles
                       (unsigned long long)off[P_DA89], (unsigned long long)total[P_DD4C], (unsigned long long)off[P_DD4C],
                       (unsigned long long)s_pathOverflow.load(), ctx2On() ? "on" : "off", (unsigned long long)s_ctx2Fixes.load());
         std::string out = head;
+        if (const uint64_t checked = s_shadeChecked.load())
+        {
+            char line[96];
+            std::snprintf(line, sizeof(line), "\n    host shading: %llu batches compared, %llu differ", (unsigned long long)checked,
+                          (unsigned long long)s_shadeDiffer.load());
+            out += line;
+        }
         for (const Row &r : rows)
         {
             char line[200];

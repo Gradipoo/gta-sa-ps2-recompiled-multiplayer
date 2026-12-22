@@ -46,7 +46,7 @@ function(sa_shader source entry profile name header)
         endif()
         add_custom_command(
             OUTPUT "${out}"
-            COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_SOURCE_DIR}/tools/hlsl_dxbc.py" --profile ${profile}
+            COMMAND "${Python3_EXECUTABLE}" -I -X utf8 "${CMAKE_SOURCE_DIR}/tools/hlsl_dxbc.py" --profile ${profile}
                     --entry ${entry} --name ${name} --out "${out}" ${defines} ${check} "${src}"
             DEPENDS "${src}" "${CMAKE_SOURCE_DIR}/tools/hlsl_dxbc.py"
             COMMENT "hlsl_dxbc ${source} ${entry}"
@@ -55,6 +55,10 @@ function(sa_shader source entry profile name header)
     endif()
     if(SA_RHI_VULKAN)
         set(out "${SA_SHADER_OUT}/spirv/${header}")
+        set(legacy --legacy) # also for the path below Vulkan 1.3 (rhi/vulkan/shader_pair.h)
+        if(ANDROID) # no such path there: the headers hold what they always did
+            set(legacy "")
+        endif()
         string(SUBSTRING "${profile}" 0 2 kind)
         if(kind STREQUAL "vs")
             set(stage vert)
@@ -67,8 +71,8 @@ function(sa_shader source entry profile name header)
         endforeach()
         add_custom_command(
             OUTPUT "${out}"
-            COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_SOURCE_DIR}/tools/hlsl_spirv.py" --glslang "${SA_GLSLANG}"
-                    --stage ${stage} --entry ${entry} --name ${name}_spv --out "${out}" ${defines} "${src}"
+            COMMAND "${Python3_EXECUTABLE}" -I -X utf8 "${CMAKE_SOURCE_DIR}/tools/hlsl_spirv.py" --glslang "${SA_GLSLANG}"
+                    --stage ${stage} --entry ${entry} --name ${name}_spv ${legacy} --out "${out}" ${defines} "${src}"
             DEPENDS "${src}" "${CMAKE_SOURCE_DIR}/tools/hlsl_spirv.py"
             COMMENT "glslang ${source} ${entry}"
             VERBATIM)
@@ -88,7 +92,7 @@ function(sa_shader source entry profile name header)
         endforeach()
         add_custom_command(
             OUTPUT "${out}"
-            COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_SOURCE_DIR}/tools/hlsl_msl.py" --glslang "${SA_GLSLANG}"
+            COMMAND "${Python3_EXECUTABLE}" -I -X utf8 "${CMAKE_SOURCE_DIR}/tools/hlsl_msl.py" --glslang "${SA_GLSLANG}"
                     --spirv-cross "${SA_SPIRV_CROSS}" --stage ${stage} --entry ${entry} --name ${name}_msl --out "${out}"
                     ${defines} "${src}"
             DEPENDS "${src}" "${CMAKE_SOURCE_DIR}/tools/hlsl_msl.py" "${CMAKE_SOURCE_DIR}/tools/hlsl_spirv.py"
@@ -116,6 +120,13 @@ foreach(mode RANGE 0 6)
     # [android] ... and with the blend factor C in the colour's alpha (no dual-source blending: Mali; gs_hw.cpp toSingleSource)
     sa_shader(shaders/gs_draw.hlsl ps_main ps_5_0 kGsDrawPS${mode}CA gs_draw_ps${mode}_ca.h DUAL_SOURCE=2 SAMPLE_MODE=${mode})
     sa_shader(shaders/gs_draw.hlsl ps_main ps_5_0 kGsDrawPS${mode}CANoZ gs_draw_ps${mode}_ca_noz.h DUAL_SOURCE=2 SAMPLE_MODE=${mode} SHADER_DEPTH=0)
+    # [sa] ... and for opaque draws: no blend factor, no discard (gs_hw.cpp solidPixels)
+    sa_shader(shaders/gs_draw.hlsl ps_main ps_5_0 kGsDrawPS${mode}Solid gs_draw_ps${mode}_solid.h DUAL_SOURCE=0 SAMPLE_MODE=${mode} SHADER_DEPTH=0 SOLID=1)
+endforeach()
+# [sa] the ground grass (gs_hw.cpp grassDraw)
+foreach(mode RANGE 4 5)
+    sa_shader(shaders/gs_draw.hlsl ps_grass ps_5_0 kGsGrassPS${mode} gs_grass_ps${mode}.h DUAL_SOURCE=1 SAMPLE_MODE=${mode} SHADER_DEPTH=0)
+    sa_shader(shaders/gs_draw.hlsl ps_grass ps_5_0 kGsGrassPS${mode}CA gs_grass_ps${mode}_ca.h DUAL_SOURCE=2 SAMPLE_MODE=${mode} SHADER_DEPTH=0)
 endforeach()
 sa_shader(shaders/gs_util.hlsl vs_main vs_5_0 kGsQuadVS gs_quad_vs.h)
 sa_shader(shaders/gs_util.hlsl ps_blit ps_5_0 kGsBlitPS gs_blit_ps.h)
@@ -131,6 +142,11 @@ sa_shader(shaders/gs_draw.hlsl vs_lit_motion vs_5_0 kGsLitMotionVS gs_lit_motion
 sa_shader(shaders/gs_draw.hlsl ps_motion ps_5_0 kGsMotionPS gs_motion_ps.h DUAL_SOURCE=0 SAMPLE_MODE=0 SHADER_DEPTH=0)
 sa_shader(shaders/gs_util.hlsl ps_motion_camera ps_5_0 kGsMotionCameraPS gs_motion_camera_ps.h)
 sa_shader(shaders/gs_util.hlsl ps_motion_view ps_5_0 kGsMotionViewPS gs_motion_view_ps.h)
+# [sa] a depth buffer copied into the picture's alpha (gs_hw.cpp depthAsAlpha)
+sa_shader(shaders/gs_util.hlsl ps_depth_alpha ps_5_0 kGsDepthAlphaPS gs_depth_alpha_ps.h)
+# [sa] smoke and fire at half size (gs_hw.cpp beginHalfEffects)
+sa_shader(shaders/gs_util.hlsl ps_fx_down ps_5_0 kGsFxDownPS gs_fx_down_ps.h)
+sa_shader(shaders/gs_util.hlsl ps_fx_up ps_5_0 kGsFxUpPS gs_fx_up_ps.h)
 # [sa] the spatial upscaler (render/upscaler.cpp, docs/UPSCALING.md)
 # [sa] the vertex shaders without clip distances (gs_draw.hlsl NO_CLIP_DISTANCE; Arm Mali has none): Vulkan, and Metal so
 # the path can be tried on a Mac (PS2X_NO_CLIP_DISTANCE=1). The pixel shaders are the same ones
@@ -152,24 +168,39 @@ sa_shader(shaders/upscale.hlsl ps_rcas ps_5_0 kUpscaleRcasPS upscale_rcas_ps.h)
 if((SA_STREAMLINE AND WIN32) OR SA_RHI_METAL)
     sa_shader(shaders/upscale.hlsl ps_hud ps_5_0 kUpscaleHudPS upscale_hud_ps.h)
 endif()
+# [sa] the CRT filter (render/crt.cpp)
+sa_shader(shaders/crt.hlsl vs_main vs_5_0 kCrtVS crt_vs.h)
+sa_shader(shaders/crt.hlsl ps_main ps_5_0 kCrtPS crt_ps.h)
 sa_shader(shaders/ui.hlsl vs_main vs_5_0 kUiVS ui_vs.h)
 sa_shader(shaders/ui.hlsl ps_main ps_5_0 kUiPS ui_ps.h)
 
 add_library(sa_render STATIC
     presenter.cpp
+    second_screen.cpp
     gs_shaders.cpp
     upscaler.cpp
     upscale_shaders.cpp
+    crt.cpp
     ui_renderer.cpp
     ${SA_SHADER_HEADERS}
 )
 target_include_directories(sa_render PUBLIC "${CMAKE_SOURCE_DIR}/src" PRIVATE "${SA_SHADER_OUT}")
 target_link_libraries(sa_render PUBLIC sa_rhi sa_platform imgui)
 
+# The Vulkan 1.1 path's headless check (tools/vk_legacy_check.py builds and runs it). Not part of `all`.
+# The AppImage and the app bundles leave tests/ out (tools/build.py not_needed): no check.cpp, no target.
+if(SA_RHI_VULKAN AND NOT ANDROID AND EXISTS "${CMAKE_SOURCE_DIR}/tests/vk_legacy/check.cpp")
+    FetchContent_GetProperties(volk)
+    add_executable(vk_legacy_check EXCLUDE_FROM_ALL "${CMAKE_SOURCE_DIR}/tests/vk_legacy/check.cpp" ${SA_SHADER_HEADERS})
+    target_include_directories(vk_legacy_check PRIVATE "${SA_SHADER_OUT}/spirv" "${volk_SOURCE_DIR}")
+    target_compile_definitions(vk_legacy_check PRIVATE VK_NO_PROTOTYPES)
+    target_link_libraries(vk_legacy_check PRIVATE sa_rhi sa_platform Vulkan::Headers)
+endif()
+
 # Every shader above (and the launcher's) for every backend this machine can compile, validated (docs/SHADERS.md):
 # `cmake --build <dir> --target sa_shaders_check`. Not part of `all`; the merge gate "shaders" runs the same.
 add_custom_target(sa_shaders_check
-    COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_SOURCE_DIR}/tools/shaderc.py" --check
+    COMMAND "${Python3_EXECUTABLE}" -I -X utf8 "${CMAKE_SOURCE_DIR}/tools/shaderc.py" --check
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     COMMENT "shaderc --check"
     VERBATIM)

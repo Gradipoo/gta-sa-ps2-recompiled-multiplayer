@@ -9,6 +9,14 @@ class PS2Runtime;
 
 namespace gtasa::limits
 {
+    // [sa] A full pool is asked again and again (issue 49: 194,000 times in one load): the first kFullLogLines refusals of each
+    // pool are written out, the rest are only counted (`limits`: FULLx<n>). `hit` counts from 1.
+    constexpr uint32_t kFullLogLines = 3;
+    constexpr bool fullHitLogged(uint32_t hit) { return hit >= 1u && hit <= kFullLogLines; }
+    // [sa] A pool's toast: the first refusal, then at most one in 900 game frames. `lastPlusOne` is the frame of the last one + 1
+    // (0: none yet), so that refusals before the first frame (the loading screen) do not each make one.
+    constexpr bool fullToastDue(uint64_t frame, uint64_t lastPlusOne) { return lastPlusOne == 0u || frame + 1u > lastPlusOne + 900u; }
+
     // Main thread, after the ELF is loaded and before the game runs: hooks the heap set-up and the pool constructors,
     // the pool-full checks, and adds the `limits` control command. Reads SA_RAM_MB / SA_LIMITS (or the settings).
     void install(PS2Runtime &runtime);

@@ -252,6 +252,11 @@ namespace core
         if (!in)
             return false;
         const std::vector<uint8_t> f((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        return readPngBytes(f, width, height, rgba);
+    }
+
+    bool readPngBytes(const std::vector<uint8_t> &f, int &width, int &height, std::vector<uint8_t> &rgba)
+    {
         static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
         if (f.size() < 33 || !std::equal(sig, sig + 8, f.begin()))
             return false;

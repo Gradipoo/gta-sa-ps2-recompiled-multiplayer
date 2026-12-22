@@ -1,13 +1,20 @@
-// [android] The app (docs/ANDROID.md): SDL3's Java activity, our launcher and the on-screen controls in Java; the native
+// [android] The app of every game (docs/ANDROID.md), one project: which game's it is (-PrecompGame) decides the names, the
+// version, the id and what the app has, all read from tools/games/<game>.json. SDL3's Java activity, our launcher and the on-screen controls in Java; the native
 // libraries (libmain.so: SDL, the runtime and our code; libsmoke.so: the graphics test) are built beforehand by
 // python3 tools/android.py with the NDK and packaged from -PsaJniLibs. The APK holds no disc data and no code from a
 // disc: the player picks their own disc image and imports the game pack they prepared on their computer.
+import groovy.json.JsonSlurper
+
 plugins {
     id 'com.android.application'
 }
 
 def repoRoot = file('../..').canonicalPath
 def outDir = (project.findProperty('saOutDir') ?: "${repoRoot}/build/android").toString()
+def gameId = (project.findProperty('recompGame') ?: 'sa').toString()
+def game = new JsonSlurper().parse(file("${repoRoot}/tools/games/${gameId}.json"), 'UTF-8')
+def phone = game.phone
+def has = { String feature -> phone.features.contains(feature) }
 def sdlDir = project.findProperty('saSdlDir')
 if (!sdlDir)
     throw new GradleException("No SDL sources: build with python3 tools/android.py (it passes -PsaSdlDir)")
@@ -32,14 +39,17 @@ def buildTag = {
     def dirty = git('status', '--porcelain', '--untracked-files=no') ? '+dirty' : ''
     return "${branch}@${commit}${dirty}"
 }()
-def upstreamVersion = file("${repoRoot}/VERSION").text.trim()
-// versionCode from VERSION (major * 10000 + minor * 100 + patch: 0.1.0 is 100; -PsaVersionCode overrides it): a newer
-// source always installs over an older build signed with the same key
+def upstreamVersion = file("${repoRoot}/${game.version_file}").text.trim()
+// versionCode from the game's version file (major * 10000 + minor * 100 + patch: 0.1.0 is 100; -PsaVersionCode overrides it): a newer
+// source always installs over an older build signed with the same key. "version_code" (phone): that number "times" so much, plus the
+// one in the "build_number" file, for a game whose published app counted so
 def versionCodeOf = { String v ->
     def m = (v =~ /^(\d+)\.(\d+)\.(\d+)/)
     if (!m.find())
-        throw new GradleException("VERSION '${v}' is not major.minor.patch")
-    return m.group(1).toInteger() * 10000 + m.group(2).toInteger() * 100 + m.group(3).toInteger()
+        throw new GradleException("${game.version_file} '${v}' is not major.minor.patch")
+    def code = m.group(1).toInteger() * 10000 + m.group(2).toInteger() * 100 + m.group(3).toInteger()
+    def rule = phone.version_code
+    return rule ? code * rule.times + file("${repoRoot}/${rule.build_number}").text.trim().toInteger() : code
 }
 // Release signing from the environment (tools/android.py keygen --auto makes the key; docs/SIDELOAD.md): SA_KEYSTORE (path),
 // SA_KEYSTORE_PASS, SA_KEY_ALIAS, SA_KEY_PASS (defaults to the keystore's). Without SA_KEYSTORE a release build falls
@@ -64,9 +74,9 @@ android {
     ndkVersion = '28.2.13676358'
 
     defaultConfig {
-        // the id lives in tools/app_ids.py; tools/android.py passes it (the Java package above is separate)
-        applicationId = (project.findProperty('saAppId') ?: 'io.github.batinium.sarecomp').toString()
-        resValue 'string', 'app_name', 'GTA San Andreas Recompiled'
+        // the game's own id (the Java package above is separate, and the same for every game)
+        applicationId = (project.findProperty('saAppId') ?: phone.id).toString()
+        resValue 'string', 'app_name', phone.label
         // The lowest Android the app installs on (tools/android_pins.py MIN_SDK; evidence in docs/ANDROID.md "Which
         // Android versions"). Installing is not running: DeviceCheck / LaunchGuard refuse a phone without Vulkan 1.3
         // with a plain message, and the manifest asks for Vulkan 1.3 (uses-feature) too.
@@ -79,6 +89,15 @@ android {
         buildConfigField 'boolean', 'SA_USES_PACK', "${hasGame && nativeMode == 'runtime'}"
         buildConfigField 'String', 'SA_PACK_ABI', "\"${packAbi}\""
         buildConfigField 'boolean', 'SA_ADRENOTOOLS', "${adrenotools}"
+        // what the Java code asks about the game (GAME_SETTINGS: in the app's folder; GAME_ENV: what its own switches start with)
+        buildConfigField 'String', 'GAME_ID', "\"${game.id}\""
+        buildConfigField 'String', 'GAME_LABEL', "\"${phone.label}\""
+        buildConfigField 'String', 'GAME_NAME', "\"${phone.name}\""
+        buildConfigField 'String', 'GAME_SETTINGS', "\"${phone.settings}\""
+        buildConfigField 'String', 'GAME_ENV', "\"${phone.env}\""
+        buildConfigField 'boolean', 'HAS_MODS', "${has('mods')}"
+        buildConfigField 'boolean', 'HAS_ACHIEVEMENTS', "${has('achievements')}"
+        buildConfigField 'boolean', 'HAS_PHONE_FEEL', "${has('phone_feel')}"
         ndk {
             abiFilters 'arm64-v8a'
         }
@@ -87,9 +106,16 @@ android {
     sourceSets {
         main {
             java.srcDirs += "${sdlDir}/android-project/app/src/main/java"
+            java.srcDirs += "${repoRoot}/android/shared/java" // the Java every game's app uses
+            java.srcDirs += phone.java ? "${repoRoot}/${phone.java}" : 'src/nopart/java' // GamePart: the game's own Java, or none
             jniLibs.srcDirs += jniLibsDir
             res.srcDirs += iconRes // the launcher icon, drawn by launcher/make_icon.py at build time
             assets.srcDirs += "${outDir}/assets" // the on-phone pack build's kit (tools/android_phonebuild.py)
+            (phone.assets ?: []).each { assets.srcDirs += "${repoRoot}/${it}" }
+        }
+        if (!has('phone_build')) { // no pack build on the phone: without its service and its permissions
+            debug.manifest.srcFile 'src/nophonebuild/AndroidManifest.xml'
+            release.manifest.srcFile 'src/nophonebuild/AndroidManifest.xml'
         }
     }
 
@@ -104,7 +130,7 @@ android {
             release {
                 storeFile file(ksPath)
                 storePassword System.getenv('SA_KEYSTORE_PASS')
-                keyAlias System.getenv('SA_KEY_ALIAS') ?: 'sarecomp'
+                keyAlias System.getenv('SA_KEY_ALIAS') ?: phone.key.alias
                 keyPassword System.getenv('SA_KEY_PASS') ?: System.getenv('SA_KEYSTORE_PASS')
             }
         }

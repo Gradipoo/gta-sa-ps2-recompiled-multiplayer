@@ -4,6 +4,8 @@
 // SA_TRAINER_WORLD=0 hides all of it (the pages and rows are not offered, the locks are not applied).
 #pragma once
 
+#include "ui/tab_menu.h"
+
 #include <functional>
 #include <string>
 #include <vector>
@@ -24,11 +26,7 @@ namespace gtasa::trainer::world
         std::string help; // the unified menu's description panel (sa_menu_tabs.cpp); "" = the registry's / the kind's generic text
         // [sa] a two-line row (the Mods tab): a dim second line, status marks at the end of that line, a state stripe on the left edge.
         // tone: 0 dim, 1 teal, 2 green, 3 amber, 4 red, 5 blue, 6 purple (sa_modmgr_view.h Tone); stripe -1 = none
-        struct Mark
-        {
-            std::string text;
-            int tone = 0;
-        };
+        using Mark = ui::tabmenu::Row::Mark;
         std::string sub;
         std::vector<Mark> marks;
         int stripe = -1;
@@ -42,9 +40,10 @@ namespace gtasa::trainer::world
     };
 
     // pages this module owns
-    enum Page { kSavedPlaces = 0, kSavedPlace, kPeople, kClearArea, kAmmoSet, kModPlaces, kModPlace, kModSpawn, kModGroup, kPageCount }; // [sa] the last four: sa_modplaces.h
+    enum Page { kSavedPlaces = 0, kSavedPlace, kPeople, kClearArea, kAmmoSet, kModPlaces, kModPlace, kModSpawn, kModGroup, // [sa] the four after kAmmoSet: sa_modplaces.h
+                kWardrobe, kWardrobeSlot, kWardrobeTattoos, kWardrobeOutfits, kPageCount }; // [sa] sa_wardrobe.h: F5 > Player > Wardrobe
     bool enabled();
-    const char *pageTitle(int page);
+    const char *pageTitle(int page, int arg = 0); // arg: the page's argument (the wardrobe's body part)
     // The trainer's own files: the path the variable envName holds, else fileName next to sa.ini (saved_places.ini,
     // trainer.ini).
     std::string iniFolderFile(const char *envName, const char *fileName);

@@ -14,6 +14,7 @@
 Resumable: each step skips what is done (the recompile when the generated code is current, the build what is built).
 Stop it any time and start it again. Where it all goes: tools/sa_paths.py (the data home).
 """
+import importlib
 import json
 import os
 import subprocess
@@ -21,11 +22,12 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cliargs  # noqa: E402
+import games  # noqa: E402
 import progress  # noqa: E402  the launcher's @sa progress lines (event / stage / die)
 import sa_paths  # noqa: E402
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-PY = [sys.executable, "-I"]
+GAME = games.use_tools()  # `import toolchain` gives the game's own (Bully)
+PY = [sys.executable, "-I", "-X", "utf8"]  # UTF-8 whatever the code page: tools/toolchain.py PY
 
 
 event = progress.event
@@ -40,7 +42,7 @@ def fail(msg, code="error"):
 
 
 def run(args, plan):
-    cmd = PY + [os.path.join(HERE, args[0])] + args[1:]
+    cmd = PY + [os.path.join(games.ROOT, *GAME.tool(args[0]).split("/"))] + args[1:]
     if plan:
         print("[prepare] would run: " + " ".join(cmd[2:]))
         return 0
@@ -69,21 +71,21 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.progress == "json":
         os.environ["SA_PROGRESS"] = "json"
-    paths = sa_paths.PATHS
     import toolchain as tc  # after SA_PROGRESS
-    import sa_disc
+    paths = tc.PATHS
+    disc = importlib.import_module(GAME["disc_module"])
 
     stage("home", "Setting up your data folder")
     print("[prepare] data: %s (%s)" % (paths["build"], paths["why"]))
-    if sa_paths.home_mode(paths) and not a.plan:
+    if GAME["data_home"] and sa_paths.home_mode(paths) and not a.plan:
         sa_paths.init_home(paths["home"])
 
     stage("disc", "Checking your disc")
     iso = os.path.abspath(a.iso) if a.iso else tc.find_iso(None)
-    r = sa_disc.check(iso)
+    r = disc.check(iso)
     if not r.get("ok"):
         fail("%s: %s" % (iso, r.get("message")), r.get("code") or "wrong_disc")
-    print("[prepare] disc ok: %s (SLUS_209.46 sha1 %s)" % (iso, r.get("sha1", "")[:12]))
+    print("[prepare] disc ok: %s (%s sha1 %s)" % (iso, disc.ELF_NAME, r.get("sha1", "")[:12]))
     tree = sa_paths.inside_git_tree(iso)
     if tree and os.path.normcase(tree) == os.path.normcase(tc.ROOT):
         print("[prepare] note: the disc is inside the source folder (%s): it is kept out of git, but its place is "
@@ -92,7 +94,7 @@ def main(argv=None):
         remember_iso(tc.GAME_INI, iso)
 
     stage("tools", "Checking the build tools")
-    doctor = subprocess.run(PY + [os.path.join(HERE, "doctor.py"), "--json", "--iso", iso], capture_output=True, text=True)
+    doctor = subprocess.run(PY + [os.path.join(games.ROOT, *GAME.tool("doctor.py").split("/")), "--json", "--iso", iso], capture_output=True, text=True, errors="replace")
     try:
         report = json.loads(doctor.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
@@ -100,6 +102,8 @@ def main(argv=None):
     if report["next"] == "cpu":
         fail(report["cpu"]["message"], "cpu_unsupported")
     if report["next"] == "tools":
+        if report["compiler"].get("advice"):
+            fail("build tools are missing (%s). %s" % (report["compiler"]["message"], report["compiler"]["advice"]), "missing_packages")
         if not a.install_deps or tc.IS_WINDOWS:
             fail("build tools are missing (%s): run again with --install-deps, or the launcher's Install button" %
                  report["compiler"]["message"], "no_clt" if tc.IS_MACOS else "missing_packages")

@@ -7,8 +7,8 @@ One hidden, silent game (tools/gamectl.py HiddenGame, a scratch copy of the data
   * settings (no game, `--dump-settings-json`): a new install has Chord tool keys and no report key; an sa.ini from before
     defaults.version 5 keeps Plain keys and F10; SA_TOOL_KEYS overrides;
   * the F3 debug overlay as the probe of the dispatcher: Chord (plain F3 does nothing, Ctrl+Shift+F3 steps the page), Plain
-    (plain F3 steps it), Off (neither); `modkeys reserved` lists the tool keys only in Plain mode, F6 / F7 never, Esc / F5 / Insert
-    always;
+    (plain F3 steps it), Off (neither); `modkeys reserved` lists the tool keys only in Plain mode, F6 / F7 always (quick save and
+    load keep them while bound, docs/CONTROLS.md "Menu keys"), Esc / F5 / Insert always;
   * the menu lock (ui.menu_locks_input): with the F5 menu open or the F2 menu open, W / Shift / Space injected over the control
     channel reach the game's pad as nothing (`pad`); closed they move the stick; with the switch off the F5 menu leaves them to
     the game (the old behaviour);
@@ -106,7 +106,7 @@ def main():
             res = send("modkeys reserved")
             check(("F5;" in res and "Insert;" in res and "Escape;" in res) or ("F5" in res and "Insert" in res), "%s: F5 / Insert / Esc reserved" % name)
             check(("F3;" in res) == (mode == 2), "%s: the tool keys are reserved only in Plain (%s)" % (name, "F3 listed" if "F3;" in res else "F3 not listed"))
-            check("F6;" not in res and "F7;" not in res, "%s: F6 / F7 are not in the reserved list" % name)
+            check("F6;" in res and "F7;" in res, "%s: F6 / F7 reserved for quick save and load" % name)
         send("setting controls.tool_keys 1")
         send("dbg f3 off")
 

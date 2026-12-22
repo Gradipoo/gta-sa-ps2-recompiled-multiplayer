@@ -24,6 +24,11 @@
 #ifndef SHADER_DEPTH
 #define SHADER_DEPTH 1
 #endif
+// [sa] SOLID=1: for a draw whose every pixel is opaque and passes the alpha test (gs_hw.cpp solidPixels): no discard anywhere in
+// the shader, so a tile-based GPU (Apple) shades only the nearest of the surfaces over a pixel. Only with hardware clip distances.
+#ifndef SOLID
+#define SOLID 0
+#endif
 
 cbuffer Draw : register(b0)
 {
@@ -169,7 +174,13 @@ void nativePosition(float4 S, float4 C, float3 st, inout VSOut o)
     // triangle got a depth too far, and what lies behind it (the pavement on the other side of a wall) won the depth test at
     // some camera angles. The rasteriser clamps per pixel instead (depthClip off for the native draws), as the VU clip does
     const bool behind = nat[31].w > 0.5 && S.w < 0.1;
-    const float q = 1.0 / (behind && abs(S.w) < 1e-6 ? 1e-6 : S.w);
+    // [sa] W0FIX (nat[31].w has a fraction, SA_NATIVE_W0FIX): a vertex ON the plane through the eye (|S.w| < 1e-6) was divided by
+    // +1e-6 whatever the sign of its w, so one just behind it came out on the opposite side of the picture and its triangles
+    // covered the whole view for one frame (a car's wheel beside the camera: 11000 vertices across that plane every frame). The
+    // divisor keeps the sign, and the clip-space position below is the undivided one
+    const bool w0fix = frac(nat[31].w) > 0.1;
+    const float tiny = w0fix && S.w < 0.0 ? -1e-6 : 1e-6;
+    const float q = 1.0 / (behind && abs(S.w) < 1e-6 ? tiny : S.w);
     const float3 s = S.xyz * q;
     const bool nearV = behind || (nat[31].w > 1.5 && s.z * nat[31].z > 1.0);
     // XYZF2 from FTOI4: X / Y in 12.4 fixed point, Z the integer part
@@ -178,6 +189,11 @@ void nativePosition(float4 S, float4 C, float3 st, inout VSOut o)
     const float depth = nearV ? s.z * nat[31].z : min(z * nat[31].z, 1.0);
     const float2 p = (xy + rtOrigin.z) / targetRtFix.xy;
     o.pos = float4((p.x * 2.0 - 1.0) * S.w, (1.0 - p.y * 2.0) * S.w, nearV ? S.z * nat[31].z : depth * S.w, S.w);
+    [flatten] if (behind && w0fix)
+    {
+        const float2 c = (S.xy + (rtOrigin.z - nat[31].xy) * S.w) / targetRtFix.xy; // p * S.w without the division
+        o.pos.xy = float2(c.x * 2.0 - S.w, S.w - c.y * 2.0);
+    }
     o.pos.xy += jitter.xy * S.w; // [sa] temporal upscaler (0 otherwise)
     o.depth = depth;
     setClip(o, float2(C.z + C.w, C.w - C.z)); // the PS2 clip test's near / far planes
@@ -193,6 +209,20 @@ float nativeFog(float4 fog, float w)
     if (fog.x > 0.5)
         f = clamp(fog.z * w + fog.y, 0.0, 255.0);
     return floor(trunc(f * 16.0) / 16.0) / 255.0;
+}
+
+// [sa] issue #39: the batches of the clip loop (their clip rows are not the plain (0, 0, 0, 1)) have triangles with a corner behind
+// the camera. Such a corner lands on the other side of the picture, so a colour blended across the picture ran the wrong way
+// there: the walls beside the camera went black or too bright, the wider the picture the more. Colour and fog go out divided by
+// w, as the texture coordinates do, and the pixel shader takes the w out again. Its mark is colFlat.x - 2 (a colour is never < 0)
+void clippedColour(inout VSOut o)
+{
+    if (o.stq.z != 0.0 && (any(nat[11] != 0.0) || any(nat[12] != 0.0) || any(nat[13] != 0.0)))
+    {
+        o.col *= o.stq.z; // 1 / w: the world's third texture coordinate is 1
+        o.fog *= o.stq.z;
+        o.colFlat.x -= 2.0;
+    }
 }
 
 struct WorldIn
@@ -215,7 +245,7 @@ VSOut nativeWorld(WorldIn i)
     o.fog = nativeFog(nat[10], S.w);
     return o;
 }
-VSOut vs_world(WorldIn i) { return nativeWorld(i); } // [sa] the body is shared with the motion variant below (an entry point cannot be called)
+VSOut vs_world(WorldIn i) { VSOut o = nativeWorld(i); clippedColour(o); return o; } // [sa] the body is shared with the motion variant below (an entry point cannot be called)
 
 // [sa] Prelit world from a PERSISTENT GPU mesh (SA_WORLD_GPU_MESH, sa_hle_world.cpp / gs_hw.cpp worldMesh): the triangle list of
 // one VU1 batch (static ADC drops applied once when the mesh is made), uploaded once. The day / night blend (d806: night +
@@ -252,7 +282,7 @@ VSOut nativeWorldMesh(WorldMeshIn i)
     o.fog = nativeFog(nat[10], S.w);
     return o;
 }
-VSOut vs_world_mesh(WorldMeshIn i) { return nativeWorldMesh(i); } // [sa] the body is shared with the motion variant below (an entry point cannot be called)
+VSOut vs_world_mesh(WorldMeshIn i) { VSOut o = nativeWorldMesh(i); clippedColour(o); return o; } // [sa] the body is shared with the motion variant below (an entry point cannot be called)
 
 struct LitIn
 {
@@ -580,7 +610,7 @@ struct PSOut
 PSOut ps_main(PSIn i)
 {
     PSOut o;
-#if SA_SPIRV
+#if SA_SPIRV && !SOLID
     if (any(i.clipv < 0.0)) // [sa] behind a clip plane (NO_CLIP_DISTANCE vertex shaders; never otherwise)
         discard;
 #endif
@@ -590,7 +620,15 @@ PSOut ps_main(PSIn i)
 #if SHADER_DEPTH
     o.depth = i.depth;
 #endif
-    const float4 vc = floor((linearIipFgeAte.y == 1 ? i.col : i.colFlat) * 255.0 + 0.5);
+    float4 shaded = i.col, flatCol = i.colFlat;
+    float fog = i.fog;
+    if (flatCol.x < -0.5) // [sa] clippedColour
+    {
+        shaded = saturate(shaded / i.stq.z);
+        fog = saturate(fog / i.stq.z);
+        flatCol.x += 2.0;
+    }
+    const float4 vc = floor((linearIipFgeAte.y == 1 ? shaded : flatCol) * 255.0 + 0.5);
     float4 c = vc;
 #if SAMPLE_MODE != 1
     if (tmeTfxTccFst.x == 1)
@@ -608,9 +646,10 @@ PSOut ps_main(PSIn i)
     c = clamp(floor(c), 0.0, 255.0);
     if (linearIipFgeAte.z == 1)
     {
-        const float f = floor(i.fog * 255.0 + 0.5);
+        const float f = floor(fog * 255.0 + 0.5);
         c.rgb = floor((c.rgb * f + fogColor.rgb * (255.0 - f)) / 255.0);
     }
+#if !SOLID
     bool passed = true;
     if (linearIipFgeAte.w == 1)
     {
@@ -626,6 +665,7 @@ PSOut ps_main(PSIn i)
     }
     if (atstArefAfailRt.z == 0 && !passed) discard;
     if (atstArefAfailRt.z == 1 && passed) discard;
+#endif
     const int bc = blendCPremul.x;
     const float cf = (bc == 0) ? c.a / 128.0 : ((bc == 2) ? targetRtFix.w / 128.0 : 1.0);
     float3 rgb = c.rgb;
@@ -643,6 +683,32 @@ PSOut ps_main(PSIn i)
     o.blend = min(cf, 1.0).xxxx;
 #elif DUAL_SOURCE == 2
     o.color.a = min(cf, 1.0); // [android] C (ALPHA.C = As here): the single-source blend factor
+#endif
+    return o;
+}
+
+// [sa] ps_main for the ground grass (gs_hw.cpp grassDraw), which lies 10 to 30 times over every pixel of a field: a recorded draw with
+// STQ, MODULATE with the texture's alpha, A >= AREF, (Cs - Cd) * As + Cd, a 32-bit frame. The same arithmetic without the choices.
+PSOut ps_grass(PSIn i)
+{
+    PSOut o;
+    const float4 t = sampleTex((i.stq.xy / i.stq.z) * float2(texSizeWrap.xy));
+    float4 c = clamp(floor(t * floor(i.col * 255.0 + 0.5) / 128.0), 0.0, 255.0);
+    if (linearIipFgeAte.w == 1 && (c.a >= float(atstArefAfailRt.y)) == (atstArefAfailRt.z == 1))
+        discard;
+    if (linearIipFgeAte.z == 1)
+    {
+        const float f = floor(i.fog * 255.0 + 0.5);
+        c.rgb = floor((c.rgb * f + fogColor.rgb * (255.0 - f)) / 255.0);
+    }
+    o.color = c / 255.0;
+#if DUAL_SOURCE == 1
+    o.blend = min(c.a / 128.0, 1.0).xxxx;
+#elif DUAL_SOURCE == 2
+    o.color.a = min(c.a / 128.0, 1.0);
+#endif
+#if SHADER_DEPTH
+    o.depth = i.depth;
 #endif
     return o;
 }

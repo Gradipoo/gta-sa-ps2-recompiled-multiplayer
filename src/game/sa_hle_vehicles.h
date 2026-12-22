@@ -19,5 +19,11 @@ namespace sa::hlevehicles
     // [sa] SEETHRU2: the context-2 depth fix (SA_CTX2_DEPTH) on / off at run time (-1: the environment's); a ZBUF_2 value
     // written at the next car-pipeline mesh start (tests: the state the fix repairs)
     void setContext2Depth(int on);
+    // [sa] run-time switches for tests (-1 = the environment's): `hle vehclip 0|1|env` the cars' clip loops as native draws
+    // (SA_NATIVE_VEHICLES_CLIP), `hle vehsimd 0|1|2|env` the host shading (SA_NATIVE_VEHICLES_SIMD; 2 = compared)
+    void setVehicleClip(int on);
+    void setShadeMode(int mode);
+    void setStripMode(int mode); // likewise for the strips and the ped back-face test (SA_NATIVE_VEHICLES_STRIP)
+    void setIndexedStrips(int mode); // and for the strips sent with indices (SA_INDEXED_STRIPS)
     void pokeZbuf2(uint64_t value);
 }

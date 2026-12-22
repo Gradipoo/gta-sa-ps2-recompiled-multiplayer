@@ -1,0 +1,20 @@
+; A script that is stopped while it holds the player (tools/cleo_holds_live.py): after VK 219 (the [ key) it opens a menu, locks the
+; controls, freezes the player and switches the black bars on, waits 4 seconds and runs a command no CLEO layer here has.
+; Shared: 50 = 1 while it holds them.
+03A4 'CLEOHLD'
+:loop
+0001 0
+00D6 0
+0AB0 219
+004D @loop
+01F5 0 @0
+08D4 'DUMMY' 90.0 180.0 150.0 1 1 1 1 @1
+08DB @1 0 'DUMMY' 'FEM_ON' 'FEM_OFF' 'DUMMY' 'DUMMY' 'DUMMY' 'DUMMY' 'DUMMY' 'DUMMY' 'DUMMY' 'DUMMY' 'DUMMY' 'DUMMY'
+01B4 0 0
+04D7 @0 1
+02A3 1
+0AB3 50 1
+0001 4000
+0AB3 50 0
+0AA2 "NoSuch.dll" @2
+0A93

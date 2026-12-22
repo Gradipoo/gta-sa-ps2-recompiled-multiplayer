@@ -74,22 +74,26 @@ def main():
             dd = cmd("drawdist")
             gs = cmd("gsdraws").replace("ok ", "", 1).split(" ;; ")
             cmd("gsdraws reset")
-            g = lambda k, t: (re.search(k + r"=([^ ]+)", t) or [0, None])[1]
+            field = lambda k, t: (re.search(k + r"=([^ ]+)", t) or [0, None])[1]
             try:
                 slices = open(work + "/game.log", errors="ignore").read().count("ran past one slice")
             except Exception:
                 slices = -1
             row = {"t": round(time.time() - t0), "place": place, "game_fps": perf.get("game_fps"), "game_ms": perf.get("game_ms"),
                    "worker_ms": perf.get("worker_ms"), "gs_ms": perf.get("gs_ms"), "gs_verts": perf.get("gs_verts"),
-                   "gs_draws": perf.get("gs_draws"), "draws": perf.get("draws"), "heap_free": g("free", lim), "largest": g("largest", lim),
-                   "blocks": g("blocks", lim), "stream": g("stream", lim), "makespace": g("makespace", dd), "thrash": g("thrash", dd),
-                   "capped": g("capped", dd), "lru": g("lru", dd), "ptr_single": g("ptr_nodes_\\(single\\)", lim),
+                   "gs_draws": perf.get("gs_draws"), "draws": perf.get("draws"), "heap_free": field("free", lim), "largest": field("largest", lim),
+                   "blocks": field("blocks", lim), "stream": field("stream", lim), "makespace": field("makespace", dd), "thrash": field("thrash", dd),
+                   "capped": field("capped", dd), "lru": field("lru", dd), "ptr_single": field("ptr_nodes_\\(single\\)", lim),
                    "slices": slices, "top": top(gs), "limits": lim[:700], "drawdist": dd[:500]}
+            row["starved"] = field("starved", dd)  # models asked for over 5 s that do not load: now / most
             f.write(json.dumps(row) + "\n")
             f.flush()
             print("%4ds %-9s fps=%s game=%s worker=%s verts=%s free=%s mk=%s thr=%s cap=%s slices=%s" % (
                 row["t"], place, row["game_fps"], row["game_ms"], row["worker_ms"], row["gs_verts"], row["heap_free"], row["makespace"],
                 row["thrash"], row["capped"], slices), flush=True)
+            if int((row["starved"] or "0/0").split("/")[1]):
+                print("ERROR: models asked for over 5 s do not load (starved=%s): far versions next to the player, holes in the ground" % row["starved"], flush=True)
+                cmd("drawdist reset")
     print("work", work)
 
 

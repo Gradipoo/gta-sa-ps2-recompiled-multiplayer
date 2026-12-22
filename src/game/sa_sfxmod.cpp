@@ -63,7 +63,7 @@ namespace sa::sfxmod
         constexpr size_t kKeyBytes = 64;     // bytes hashed at a key-on
         constexpr size_t kCompareBytes = 2048; // bytes compared from the voice's start to tell sounds apart
         constexpr size_t kMaxMidCandidates = 8; // a key shared by more mid-sound windows than this is not indexed further
-        constexpr uint64_t kMaxFileBytes = 64ull << 20;
+        constexpr uint64_t kMaxFileBytes = 0x7FFFFFFFull; // what the decoders take
 
         using sa_util::lower; // util/str.h
         using sa_util::u8, sa_util::pathOf; // util/u8path.h: a path as UTF-8 text and back

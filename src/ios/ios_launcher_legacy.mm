@@ -62,7 +62,7 @@ namespace
     {
         NSString *docs = @(sa_ios::documentsDir().c_str());
         for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:docs error:nil])
-            if ([name.pathExtension.lowercaseString isEqualToString:@"iso"])
+            if ([name.pathExtension.lowercaseString isEqualToString:@"iso"] || [name.pathExtension.lowercaseString isEqualToString:@"chd"])
                 return [docs stringByAppendingPathComponent:name].UTF8String;
         return {};
     }
@@ -260,7 +260,7 @@ namespace
 
 namespace sa_ios
 {
-    bool runLauncher(std::string &discPath)
+    bool runLauncher(std::string &discPath, const char *, const char *)
     {
         SDL_Window *window = SDL_CreateWindow("GTA San Andreas Recompiled", 0, 0,
                                               SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY);

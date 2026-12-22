@@ -13,7 +13,6 @@ CLEO scripts, copied read-only into the scratch mods) runs for --soak seconds an
 """
 import argparse
 import os
-import re
 import shutil
 import struct
 import subprocess
@@ -39,11 +38,6 @@ def cmd(c, timeout=30.0):
 
 def f(bits):
     return struct.unpack("<f", struct.pack("<I", bits & 0xFFFFFFFF))[0]
-
-
-def shared():
-    r = cmd("cleo shared")
-    return {int(k): int(v) for k, v in re.findall(r"(\d+)=(-?\d+)", r)}
 
 
 def make_data(src, work, pcmods):
@@ -103,7 +97,7 @@ def main():
         sv = {}
         t1 = time.time()
         while time.time() - t1 < 90:
-            sv = shared()
+            sv = gamectl.cleo_shared(cmd("cleo shared"))
             if sv.get(30) in (4242, -1) or (a.off and "memshim.cs" in cmd("cleo list") and "stopped" in cmd("cleo list")):
                 break
             time.sleep(2.0)
@@ -137,7 +131,7 @@ def main():
             check(bool(mine) and "stopped" in mine[0] and "0xC378D4" in mine[0],
                   "the unknown PC address stops the script with a reason (%s)" % (mine[0][:220] if mine else "not listed"))
             # [sa] the model operand check (src/game/sa_cleo_arity.cpp finds the model-table load in the game's code)
-            sv = shared()
+            sv = gamectl.cleo_shared(cmd("cleo shared"))
             lst = cmd("cleo list")
             mc = [x for x in lst.split(" ;; ") if "modelcheck.cs" in x]
             check(sv.get(50) == 1 and sv.get(51) is None and bool(mc) and "stopped" in mc[0] and "does not exist" in mc[0],

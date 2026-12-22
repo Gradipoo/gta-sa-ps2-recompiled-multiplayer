@@ -50,6 +50,15 @@ namespace
         check(approx(mapX(k, 320), 960) && approx(mapY(k, 224), 540) && approx(mapX(k, 0), 240), "mapping the centre and the corner");
         check(approx(mapSize(k, 448), 1080) && approx(mapSize(k, 18), 18 * 1080.0f / 448.0f), "sizes follow the height");
 
+        // letters of one width (half the size), figures of another: what hud.textSize counts
+        const auto letter = [](const char *&p, const char *) { return static_cast<uint32_t>(static_cast<unsigned char>(*p++)); };
+        const auto wide = [](uint32_t c) { return c == '1' ? 4.0f : c == 'i' ? 2.0f : 10.0f; };
+        const auto size = [&](const char *t, float wrap) { return textExtent(t, 20.0f, wrap, letter, wide); };
+        check(approx(size("abc", 0).w, 30) && approx(size("abc", 0).h, 20) && approx(size("abi\nab", 0).w, 22) && approx(size("ab\nab", 0).h, 40), "text size: lines");
+        check(approx(size("111", 0).w, size("888", 0).w) && size("111", 200).w < size("888", 200).w, "text size: figures of one width, not where a text wraps");
+        check(approx(size("aaa bbb ccc", 75).h, 40) && approx(size("aaa bbb ccc", 75).w, 70), "text size: wraps at a word");
+        check(approx(size("aaaaaaaaaa", 45).h, 60) && approx(size("", 0).h, 20), "text size: a long word is cut, an empty text is a line");
+
         Model m;
         auto item = [](const char *t) {
             Item i;
@@ -67,9 +76,25 @@ namespace
         check(count(5, 0) == 3, "three items of frame 5 shown in frame 5");
         check(count(8, 0) == 3 && count(9, 0) == 0, "items stay kStaleFrames frames, then nothing");
         m.submit("a", 6, item("y"));
-        check(m.itemCount("a") == 1 && count(6, 0) == 1, "a newer frame replaces what the mod drew before");
+        check(m.itemCount("a") == 1 && count(7, 0) == 1, "a newer frame replaces what the mod drew before");
         m.submit("a", 6, item("z"));
-        check(count(6, 0) == 2, "same frame adds");
+        check(count(7, 0) == 2, "same frame adds");
+        {
+            // a picture in the middle of a frame's drawing shows the whole frame before, not the pieces so far
+            Model half;
+            auto names = [&](uint32_t frame) {
+                std::string s;
+                half.forEach(frame, 0, [&](const Item &it) { s += it.text; }, [](const Message &, uint64_t) {});
+                return s;
+            };
+            half.submit("a", 1, item("x"));
+            half.submit("a", 1, item("y"));
+            check(names(2) == "xy", "half a frame: the finished one");
+            half.submit("a", 2, item("X"));
+            check(names(2) == "xy", "half a frame: still the one before");
+            half.submit("a", 2, item("Y"));
+            check(names(3) == "XY", "half a frame: the new one when it is done");
+        }
         for (int i = 0; i < 400; ++i)
             m.submit("b", 1, item("q"));
         check(m.itemCount("b") == kMaxItems, "items per mod and frame are capped");
@@ -97,6 +122,20 @@ namespace
         check(m.messageCount("a") == 0, "clearMessages");
         for (int i = 0; i < 30; ++i)
             m.submit("mod" + std::to_string(i), 1, item("x"));
+        // the buttons of scripts: down and up on the same one, not on one that has just come, each mod gets its own
+        Buttons t;
+        const std::string ann = std::string("ann") + Buttons::kSep + "go", bob = std::string("bob") + Buttons::kSep + "go";
+        t.show({{ann, 0, 0, 50, 50}, {bob, 60, 0, 110, 50}}, 1000);
+        check(t.down(7, 10, 10, 1100) && t.owns(7) && t.up(7, 10, 10, false) && t.take("ann").empty(), "a button that has just come: the finger is taken, no tap");
+        t.show({{ann, 0, 0, 50, 50}, {bob, 60, 0, 110, 50}}, 1400);
+        check(t.down(7, 10, 10, 1400) && t.pressed(ann) && t.up(7, 12, 12, false) && !t.owns(7), "a tap");
+        check(t.take("bob").empty() && t.take("ann") == std::vector<std::string>{"go"} && t.take("ann").empty(), "the tap goes to its mod, once");
+        check(!t.down(7, 55, 10, 1400) && !t.up(7, 55, 10, false), "beside it: not ours");
+        check(t.down(7, 70, 10, 1400) && t.up(7, 10, 10, false) && t.take("bob").empty() && t.take("ann").empty(), "slid off: no tap");
+        check(t.down(8, 70, 10, 1400) && t.up(8, 70, 10, true) && t.take("bob").empty(), "cancelled: no tap");
+        t.down(9, 70, 10, 1400);
+        t.show({}, 1500);
+        check(t.up(9, 70, 10, false) && t.take("bob").empty(), "the button went away under the finger: no tap");
         check(!m.submit("one-too-many", 1, item("x")), "the number of mods is capped");
     }
 
@@ -111,18 +150,32 @@ local function check(c, what) if not c then fails = fails + 1; print("FAIL: " ..
 local calls, drawn, said = {}, {}, {}
 local held, pads, now, locks = {}, {}, 1000, {}
 game = { frame = function() return 1 end }
+map = {} -- 0.7: map.marker, map.road and map.route are the host's
 local ret = {} -- canned results per command name: ret.NAME = { values ... } (default: true)
-game.native = function(name, ...) calls[#calls + 1] = { name, ... }; local r = ret[name]; if r then return table.unpack(r) end return true end
+game.native = function(name, ...) calls[#calls + 1] = { name, ... }; local r = ret[name]; if r then return table.unpack(r, 1, r.n or #r) end return true end
 game._toast = function() end
+local german = {}
+game._tr = function(s) return german[s] or s end
 game._keydown = function(k) return held[k] or false end
+game._noteKey = function() end
 game._padDown = function(k) return pads[k] or false end
+local device, finger = "keyboard", 0
+game._padDevice = function() return device end
+game._padLabel = function(b) return b:upper() end
+game._finger = function() return finger, finger > 0 and 30 or 0 end
 game._hud = function(kind, x, y, w, h, size, round, rgba, flags, text) drawn[#drawn + 1] = { kind, x, y, w, h, size, round, rgba, flags, text }; return true end
 game._say = function(kind, text, ms) said[#said + 1] = { kind, text, ms } end
 game._lock = function(on) locks[#locks + 1] = on end
 game._weather = function() return 7 end
 game._vehColours = function() return 3, 9 end
-game._track = function() end
+local tracked = {}
+game._track = function(kind, h, on) tracked[kind .. h] = on ~= false or nil end
 game.ms = function() return now end
+local mpId, mpPlayers, mpSent = nil, {}, {}
+game._mpId = function() return mpId end
+game._mpPlayer = function(n) return mpPlayers[n] end
+game._mpEventId = function(ch, ev) return string.lower(ch) .. ":" .. ev end
+game._mpSend = function(to, id, ...) mpSent[#mpSent + 1] = { to, id, ... }; return true end
 wait = function() end
 thread = function(fn, ...) local ok, e = xpcall(fn, _traceback, ...); if not ok then print("thread error: " .. tostring(e)); fails = fails + 1 end end
 _traceback = function(m) return m end
@@ -131,6 +184,21 @@ mod = { name = "t" }
 PRELUDE()
 local function last(t) return t[#t] end
 local function reset() for _, t in ipairs({ calls, drawn, said }) do for i = #t, 1, -1 do t[i] = nil end end end
+
+-- 0.7: blips and checkpoints, and what is to be taken away when the mod ends
+ret.ADD_BLIP_FOR_COORD, ret.CREATE_CHECKPOINT = { 65540 }, { 9 }
+local blip = map.addBlip(1.0, 2.0, 3.0, 0xFF8000)
+check(blip == 65540 and calls[2][1] == "CHANGE_BLIP_COLOUR" and calls[2][3] == math.tointeger(0xFF8000FF - 0x100000000) and last(calls)[3] == 3 and tracked.b65540, "map.addBlip: colour as RRGGBBAA in 32 bits, size 3")
+map.removeBlip(blip)
+check(last(calls)[1] == "REMOVE_BLIP" and not tracked.b65540, "map.removeBlip")
+local ring = world.addCheckpoint(1.0, 2.0, 3.0, 5, 4.0, 5.0, 6.0)
+check(ring == 9 and last(calls)[2] == 0 and last(calls)[6] == 4.0 and last(calls)[9] == 5.0 and tracked.p9, "world.addCheckpoint with the next one")
+world.addCheckpoint(1.0, 2.0, 3.0)
+check(last(calls)[2] == 1 and last(calls)[6] == 1.0 and last(calls)[9] == 6.0, "without: a finish, radius 6")
+world.removeCheckpoint(ring)
+check(last(calls)[1] == "DELETE_CHECKPOINT" and not tracked.p9, "world.removeCheckpoint")
+ret.ADD_BLIP_FOR_COORD, ret.CREATE_CHECKPOINT = nil, nil
+reset()
 
 -- free text: a key goes to the game, anything else to the host
 hud.print("PRINT1", 1500)
@@ -161,6 +229,12 @@ r = last(drawn)
 check(r[6] == 2 and r[7] == 4 and r[8] == 0x010203FF and r[9] == (2 << 2), "rect: outline, round, table colour, right anchor")
 hud.rect(0, 0, 5, 5, { r = 255, g = 0, b = 0, a = 128 })
 check(last(drawn)[8] == 0xFF000080, "rect: named colour fields with alpha")
+hud.tint({ 200, 20, 10, 70 })
+r = last(drawn)
+check(r[1] == 1 and r[8] == 0xC8140A46 and r[9] == 32, "tint: a rect over the whole picture")
+hud.tapAnywhere(function() end, "next")
+r = last(drawn)
+check(r[1] == 2 and r[9] == 32 and r[10] == "next", "a tap anywhere: a button's place over the whole picture")
 hud.text(100, 50, "abc", 24, 0x00FF00, { align = "center", anchor = "left", wrap = 200 })
 r = last(drawn)
 check(r[1] == 0 and r[4] == 200 and r[6] == 24 and r[8] == 0x00FF00FF and r[9] == (1 | (1 << 2) | 16) and r[10] == "abc", "text: size, colour, align, anchor, shadow on by default")
@@ -212,7 +286,7 @@ local function frame() reset(); _dispatch("frame") end
 frame()
 check(#drawn > 0, "the menu draws every frame")
 local labels = {}
-for _, d in ipairs(drawn) do if d[1] == 0 then labels[d[10]] = true end end
+for _, d in ipairs(drawn) do if d[1] == 0 or d[1] == 6 then labels[d[10]] = true end end
 check(labels.one and labels.two and labels.three and labels.Test, "menu text: title and rows")
 held.Down = true; now = now + 20; frame()
 check(m.index == 2, "Down moves")
@@ -244,6 +318,19 @@ held.Enter = true; now = now + 20; frame(); held.Enter = nil; frame()
 check(n == 1 and ui.isOpen(), "returning true keeps the menu open")
 pads.circle = true; now = now + 20; frame(); pads.circle = nil
 check(not ui.isOpen() and cancelled == true, "Circle / Backspace cancel and call on_cancel")
+do -- the menu's own words are in the language of the game's menus, and its width is counted in letters
+  german = { ["Up/Down  Enter  Back"] = "Hoch/Runter  Enter  Zurück" }
+  local a = ui.menu("Test", { ("a"):rep(30) }, function() end).width
+  local b = ui.menu("Test", { ("ü"):rep(30) }, function() end)
+  check(a == b.width and a > 220, "a row of thirty letters is as wide with two bytes each")
+  drawn = {}
+  _dispatch("frame")
+  local said_it = false
+  for _, d in ipairs(drawn) do said_it = said_it or d[10] == "Hoch/Runter  Enter  Zurück" end
+  check(said_it, "the line below the rows is translated")
+  b.close()
+  german = {}
+end
 -- a second menu replaces the first; a long list scrolls
 local m1 = ui.menu("One", { "a" }, function() end)
 local m2 = ui.menu("Two", { "b" }, function() end, { lock = false })
@@ -259,6 +346,35 @@ labels = {}
 for _, d in ipairs(drawn) do if d[1] == 0 then labels[d[10]] = true end end
 check(m.index == 8 and labels.item8 and not labels.item1, "the row window follows the selection")
 m.close()
+
+-- 0.7: for a finger every row is a button of at least the size asked for, the X closes, more rows than fit are turned over
+do
+  device, finger = "touch", 62
+  local got, back
+  local function areas() local l = {} for _, d in ipairs(drawn) do if d[1] == 2 then l[d[10]] = d end end return l end
+  m = ui.menu("Long", items, function(i) got = i end, { on_cancel = function() back = true end })
+  drawn = {} frame()
+  local a = areas()
+  local rows, low = 0, true
+  for id, d in pairs(a) do if id:find(" row ") then rows = rows + 1 end low = low and d[5] >= 41 and d[4] >= 62 and d[3] + d[5] <= 448 and d[3] >= 30 end
+  check(rows >= 4 and rows < 25 and low, "touch: " .. rows .. " rows, all on the screen and large enough")
+  _dispatch("hud_button", "Long down") drawn = {} frame()
+  check(areas()["Long row " .. rows + 1] and not areas()["Long row 1"], "Down: the next rows")
+  _dispatch("hud_button", "Long row " .. rows + 1)
+  check(got == rows + 1 and not ui.isOpen(), "a tap picks")
+  m = ui.menu("Short", { "a" }, function() end, { on_cancel = function() back = true end })
+  drawn = {} frame()
+  check(areas()["Short row 1"] and not areas()["Short down"], "few rows: no arrows")
+  _dispatch("hud_button", "Short close")
+  check(back and not ui.isOpen(), "the X closes")
+  device, finger = "keyboard", 0
+  held.Up = true -- a key still held from opening the menu does not move in it
+  m = ui.menu("Held", { "a", "b" }, function() end)
+  frame()
+  check(m.index == 1, "held while opening: no step")
+  held.Up = nil
+  m.close()
+end
 
 -- settings (0.4): the prelude's settings.register / get / set over stubbed host functions
 do
@@ -345,6 +461,49 @@ do
   local ids = 0
   for i = 1, 70 do if timer.after(10, function() end) then ids = ids + 1 end end
   check(ids < 70, "the number of timers is capped")
+end
+
+-- 0.6: multiplayer
+do
+  check(not multiplayer.active() and multiplayer.id() == nil and not multiplayer.isHost() and #multiplayer.players() == 0, "multiplayer: not connected")
+  mpId, mpPlayers = 2, { [1] = { id = 1, name = "Ann", ped = 55 }, [3] = { id = 3, name = "Bob", vehicle = 66 } }
+  check(multiplayer.active() and multiplayer.id() == 2 and not multiplayer.isHost(), "multiplayer: a guest")
+  local l = multiplayer.players()
+  check(#l == 2 and l[1].name == "Ann" and l[2].name == "Bob", "multiplayer.players leaves no hole for a free place")
+  check(multiplayer.ped(1) == 55 and multiplayer.ped(2) == nil and multiplayer.vehicle(3) == 66, "multiplayer.ped / vehicle")
+  multiplayer.send("hit", 1, 2.5)
+  check(last(mpSent)[1] == 0 and last(mpSent)[2] == "t:hit" and last(mpSent)[4] == 2.5, "multiplayer.send goes to everybody under the mod's own name")
+  multiplayer.sendTo(8, "hit", 9)
+  check(last(mpSent)[1] == 8, "multiplayer.sendTo, up to the eighth player")
+  check(not pcall(multiplayer.sendTo, 0, "hit") and not pcall(multiplayer.sendTo, 9, "hit") and not pcall(multiplayer.send), "a wrong player or no name is an error")
+  local got = {}
+  local off = multiplayer.on("hit", function(from, a, b) got[#got + 1] = { from, a, b } end)
+  _mpNews("t:hit", 3, 7, 8); _mpNews("t:other", 3, 1); _mpNews("x:hit", 3, 1)
+  check(#got == 1 and got[1][1] == 3 and got[1][3] == 8, "multiplayer.on gets its own event only")
+  off(); _mpNews("t:hit", 3, 1)
+  check(#got == 1, "the function on() returns removes the handler")
+  local ch = multiplayer.channel("Shared")
+  ch.on("a", function(from) got[#got + 1] = from end)
+  ch.send("a")
+  check(last(mpSent)[2] == "shared:a", "a channel of another name")
+  _mpNews("shared:a", 4)
+  check(last(got) == 4, "a channel hears its events")
+  local joined
+  events.on("player_joined", function(n) joined = n end)
+  _dispatch("player_joined", 2)
+  check(joined == 2, "player_joined")
+end
+
+do -- 0.9
+  vehicle.setEngine(7, true)
+  check(table.concat(last(calls), " ") == "SET_CAR_ENGINE_ON 7 1", "vehicle.setEngine on")
+  vehicle.setEngine(7, false)
+  check(table.concat(last(calls), " ") == "SET_CAR_ENGINE_ON 7 0", "vehicle.setEngine off")
+  vehicle.setSiren(7, true)
+  check(table.concat(last(calls), " ") == "SWITCH_CAR_SIREN 7 1", "vehicle.setSiren on")
+  ret.SET_CAR_ENGINE_ON = { n = 2, nil, "gone" }
+  local done, why = vehicle.setEngine(7, true)
+  check(done == nil and why == "gone", "vehicle.setEngine: a vehicle that is gone")
 end
 return fails
 )LUA";

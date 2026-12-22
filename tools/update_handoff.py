@@ -5,12 +5,12 @@ The launcher has swapped the source tree and now has to rebuild itself, which it
 exe). It starts this script and exits. The script:
 
   1. waits for the launcher's process to end,
-  2. builds the launcher from the new source (what start.sh does: python tools/build.py --launcher),
+  2. builds the launcher from the new source (what start.sh does: python tools/build.py --launcher, or the game's own build tool),
   3. starts the new launcher, which then offers "Update the build" for the game as it always does,
   4. when the build fails: puts the previous source back (<install>.prev, from the journal the swap wrote), starts the
      old launcher, and says so in a note file the launcher shows.
 
-    python3 tools/update_handoff.py --pid N --root INSTALL --exe LAUNCHER --note FILE [--prev DIR]
+    python3 tools/update_handoff.py --pid N --root INSTALL --exe LAUNCHER --note FILE [--prev DIR] [--build BUILD.PY]
 
 Nothing here touches the player's data: the journal lists only source entries (the protected list is in
 src/util/update_apply.cpp). Rolling back by hand: python3 tools/update_handoff.py --rollback-only --root INSTALL
@@ -111,6 +111,11 @@ def wait_for_exit(pid, seconds):
 
 def start_launcher(exe, root):
     env = dict(os.environ, SA_UPDATE_JUST_UPDATED="1")
+    if env.get("SA_SYNC_INCREMENTAL") == "1":
+        # an AppImage: its mount (the compiler the new launcher builds with) stays while the handles this process inherited
+        # are open, so the new launcher takes this process's place instead of starting beside it
+        os.chdir(root)
+        os.execve(exe, [exe], env)
     if sys.platform == "darwin" and exe.endswith(".app"):
         subprocess.Popen(["open", exe], env=env)
     elif os.name == "nt":
@@ -136,10 +141,12 @@ def main(argv=None):
     ap.add_argument("--root", required=True, help="the install folder (the source tree)")
     ap.add_argument("--pid", type=int, default=0, help="the launcher's process id: wait for it to end")
     ap.add_argument("--exe", default="", help="the launcher to start afterwards (GTASALauncher, .exe, or the .app)")
+    ap.add_argument("--fallback", default="", help="started when --exe is not there (an AppImage's own launcher)")
     ap.add_argument("--note", default="", help="a file the new launcher reads once: what happened")
     ap.add_argument("--prev", default="", help="the previous version's folder (default: <root>.prev)")
     ap.add_argument("--rollback-only", action="store_true", help="only put the previous source back")
     ap.add_argument("--no-launch", action="store_true", help="do not start the launcher (tests)")
+    ap.add_argument("--build", default="", help="the game's build tool (default: <root>/tools/build.py)")
     ap.add_argument("--build-cmd", default="", help="replaces the launcher build (tests)")
     ap.add_argument("--wait", type=float, default=120.0, help="seconds to wait for the launcher to end")
     a = ap.parse_args(argv)
@@ -157,7 +164,8 @@ def main(argv=None):
         return 1
 
     env = dict(os.environ, SA_NO_SLOT="1", PYTHONUTF8="1")
-    cmd = shlex.split(a.build_cmd) if a.build_cmd else [sys.executable, "-I", os.path.join(root, "tools", "build.py"), "--launcher"]
+    cmd = [t[1:-1] if len(t) > 1 and t[0] == t[-1] == '"' else t for t in shlex.split(a.build_cmd, posix=False)] if a.build_cmd and os.name == "nt" else \
+        shlex.split(a.build_cmd) if a.build_cmd else [sys.executable, "-I", "-X", "utf8", a.build or os.path.join(root, "tools", "build.py"), "--launcher"]
     print("--- building the launcher from the new source ---", flush=True)
     code = subprocess.call(cmd, cwd=root, env=env)
     if code == 0:
@@ -169,8 +177,9 @@ def main(argv=None):
     print("the launcher did not build (exit %d): putting the previous version back" % code, flush=True)
     ok, message = rollback(root, prev)
     write_note(a.note, ok=False, stage="build", message="The new version did not build, so the previous one was put back. " + (message if ok else "Rolling back failed: " + message))
-    if a.exe and not a.no_launch and os.path.exists(a.exe):
-        start_launcher(a.exe, root)
+    old = a.exe if os.path.exists(a.exe) else a.fallback
+    if old and not a.no_launch and os.path.exists(old):
+        start_launcher(old, root)
     return 1
 
 

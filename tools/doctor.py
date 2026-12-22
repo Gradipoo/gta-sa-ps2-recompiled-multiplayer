@@ -7,14 +7,15 @@
 
 Checks: the folder (where the game is built: write access, synced / network folders, path length, free space), the
 memory, the processor (which build it gets: AVX2, AVX or SSE4 - toolchain.cpu_level), the compiler (Windows: llvm-mingw, or that the build
-downloads it - with SA_TOOLCHAIN=msvc Visual Studio with the C++ tools and its clang-cl; Linux: build.py --check-deps), whether
-the dependencies are bundled (deps/; the build downloads them otherwise, no git needed), the disc (tools/sa_disc.py check), and the state of the build:
+downloads it - with SA_TOOLCHAIN=msvc Visual Studio with the C++ tools and its clang-cl; Linux: build.py --check-deps), git
+when the dependencies aren't bundled (deps/), the disc (tools/sa_disc.py check), and the state of the build:
 whether generated code is current (recompile.py's stamp) and whether build/sa.exe matches the source (build/build_info.json,
 file times). "next" says what to do: disc, tools, build or play. In a git checkout also the platform rules
 (docs/PLATFORM_RULES.md, tools/check_platform_rules.py). Nothing here changes anything.
 """
 import argparse
 import ctypes
+import importlib
 import json
 import os
 import shutil
@@ -24,10 +25,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
+import games  # noqa: E402
 import progress  # noqa: E402
 
 if __name__ == "__main__":
     progress.apply_game_arg()  # --game NAME -> SA_TOOLS_GAME before toolchain reads it
+GAME = games.use_tools()  # `import toolchain` and `import recompile` give the game's own where it has them (Bully)
 import toolchain as tc  # noqa: E402
 
 GB = 1 << 30
@@ -80,7 +83,7 @@ def long_path_message(path, what):
     else:
         head = ("%s's path is %d characters, and the build writes files under it that are about twice as long "
                 "(estimated %d; Windows' classic limit is 260). The game may still build, but if the build stops with "
-                "'path too long', move the folder to a short one such as C:\\sa or C:\\Games\\GTAStories and run again"
+                "'path too long', move the folder to a short one such as C:\\sa or C:\\Games\\SA and run again"
                 % (what, n, deepest))
     return "%s. %s." % (head, state)
 
@@ -98,7 +101,7 @@ def place_warnings(path, what):
         base = os.environ.get(var)
         if base and low.startswith(base.lower().rstrip("\\") + "\\"):
             warn("program_files", "%s is under Program Files, where programs can't write without admin rights: move it, "
-                                  "e.g. to C:\\Games\\GTAStories" % what)
+                                  "e.g. to C:\\sa" % what)
             break
     synced = [os.environ.get(v) for v in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial")]
     if any(s and low.startswith(s.lower().rstrip("\\") + "\\") for s in synced) or any(
@@ -116,7 +119,11 @@ def place_warnings(path, what):
     try:
         path.encode("ascii")
     except UnicodeEncodeError:
-        warn("non_ascii", "%s's path has non-English letters; some build tools don't handle them" % what)
+        warn("non_ascii", "%s's path has letters outside A-Z (accents or another alphabet); some build tools may stop on "
+                          "them. If the build fails, move the folder to a short plain path such as C:\\sa (Windows) or ~/sa" % what)
+    if " " in path:
+        warn("space", "%s's path has a space. That usually works; if a build step fails on it, move the folder to a path "
+                      "without spaces such as C:\\sa (Windows) or ~/sa" % what, "info")
     if not os.access(existing(path), os.W_OK):
         warn("read_only", "%s can't be written to" % what)
     return warnings
@@ -143,12 +150,11 @@ def check_folder():
                                                            "recompiled code (0.2 GB) is kept there"})
     # game files inside the source folder (gitignored, but the player's: the data home is their place, sa_paths.py)
     import sa_paths
-    inside = sa_paths.repo_game_files(root, limit=5)
+    inside = sa_paths.repo_game_files(root, limit=5) if GAME["data_home"] else []
     if inside:
         warnings.append({"code": "game_files_in_source", "level": "info",
-                         "message": "%d of your game file(s) are inside the source folder (%s%s). That works. They are "
-                         "safer in the data home, apart from the source, so updating or deleting the source never "
-                         "touches them: \"Move my data\" in Settings copies them there" % (
+                         "message": "%d of your game file(s) are in the source folder (%s%s) and would go with it if you delete it. "
+                         "\"Move my data\" in Settings copies them to the data folder" % (
                              len(inside), tc.show(inside[0]), ", ..." if len(inside) > 1 else "")})
     future = tc.future_files()
     if future:
@@ -185,7 +191,7 @@ def check_cpu():
     name = tc.cpu_name()
     if level is None:
         return {"name": name, "level": "", "ok": False, "code": "cpu_unsupported",
-                "message": "%s has no SSE4.2: the game needs a processor from 2008 or later" % (name or "this processor")}
+                "message": tc.cpu_unsupported_text()}
     forced = bool(os.environ.get("SA_CPU"))
     message = "%s: built for %s" % (name or "processor", tc.CPU_TEXT[level]) + (" (SA_CPU)" if forced else "")
     if level == "SSE4" and not forced:  # the four-lane VU helpers need AVX (ps2_vu1_compiled.h): per lane here
@@ -241,8 +247,10 @@ def check_compiler():
         if not missing:
             return {"ok": True, "code": "ok", "message": "clang and every package the build needs"}
         packages = [p for _, p in missing]
+        command = " ".join(tc.linux_packages_command(missing))
         return {"ok": False, "code": "missing_packages", "missing": [label for label, _ in missing],
-                "packages": packages, "command": " ".join(tc.linux_packages_command(missing)),
+                "packages": packages, "command": command,
+                "advice": "" if command else tc.NO_PACKAGE_LIST_TEXT + " python3 " + GAME.tool("build.py") + " --check-deps lists the package names.",  # no install command for this system
                 "llvm_repo": tc.apt_llvm_repo(missing) or "",
                 "message": "%d package%s missing: %s" % (len(missing), "" if len(missing) == 1 else "s",
                                                           ", ".join(label for label, _ in missing))}
@@ -298,23 +306,18 @@ def check_llvm_mingw():
 
 
 def check_downloads():
-    """The libraries the game's build needs: deps/ when there, else the build downloads them (GitHub tarballs,
-    toolchain.ensure_deps: no git needed)."""
-    bundled = os.path.isdir(tc.DEPS_DIR)
-    git = shutil.which("git")
-    return {"bundled": bundled, "git": git or "", "ok": True,
-            "message": "dependencies bundled (deps/)" if bundled else "the first build downloads the dependencies"}
+    import bundled
+    return bundled.downloads(tc.DEPS_DIR)
 
 
 def check_disc(given):
-    import sa_disc
     try:
         iso = tc.find_iso(given) if given else _quiet_find_iso()
     except SystemExit:
         iso = given
     if not iso:
         return {"ok": False, "code": "no_disc", "path": "", "message": "no disc image chosen"}
-    return dict(sa_disc.check(iso), path=os.path.abspath(iso))
+    return dict(importlib.import_module(GAME["disc_module"]).check(iso), path=os.path.abspath(iso))
 
 
 def _quiet_find_iso():
@@ -330,7 +333,25 @@ def newest_input():
     return newest, os.path.join(tc.ROOT, which) if which else ""
 
 
+VULKAN_BUILD_REASON = "the Vulkan renderer you chose is not built in yet"  # launcher/model/graphics.h kVulkanBuildReason
+
+
+def vulkan_missing(info, ini_path, windows=None):
+    """[sa] Windows: the player chose Vulkan (display.renderer=1: Setup's Renderer row, Settings > Graphics) and the game was
+    built without it (build_info.json "rhi_vulkan" false). A build that does not say (an older build_info.json) is not
+    judged. The fix is a new build that adds Vulkan, not a recompile of the game's code."""
+    windows = tc.IS_WINDOWS if windows is None else windows
+    return bool(windows and info and info.get("rhi_vulkan") is False and tc.ini_value(ini_path, "display.renderer") == "1")
+
+
+def dlss_missing(info, windows=None):
+    """Windows: this build was asked for DLSS (SA_STREAMLINE=1: tools/recomplauncher.py --dlss) and the game has none."""
+    windows = tc.IS_WINDOWS if windows is None else windows
+    return bool(windows and info and info.get("streamline") is False and os.environ.get("SA_STREAMLINE", "").strip() == "1")
+
+
 def check_build(cpu_level=None):
+    import pack_content
     import recompile
     source = tc.source_version()
     inputs_hash = tc.game_inputs_hash()
@@ -371,12 +392,18 @@ def check_build(cpu_level=None):
         if cpu_level and built_for != cpu_level:
             reasons.append("the game was built for %s processors; this PC's is %s" % (
                 tc.CPU_TEXT.get(built_for, built_for), tc.CPU_TEXT.get(cpu_level, cpu_level)))
+        if vulkan_missing(info, tc.GAME_INI):
+            reasons.append(VULKAN_BUILD_REASON)
+        if dlss_missing(info):
+            reasons.append("the NVIDIA DLSS you chose is not built in yet")
         # with a hash the content decides (a tarball update touches every file); only an older build is judged by mtime
         newest, which = newest_input() if not (info or {}).get("inputs_hash") else (0, "")
         if newest > os.path.getmtime(exe) + 2:
             reasons.append("newer source files than the game (%s)" % tc.show(which))
     return {"exe": tc.show(exe), "built": os.path.isfile(exe), "info": info, "source": source,
             "recompile": why_recompile or "", "current": not reasons, "reasons": reasons,
+            # the fixes in the converted code (pack_content.REVISION): the launcher says what an older build lacks and asks before Play
+            "revision": int((info or {}).get("generated_revision") or 0), "revision_wanted": getattr(recompile, "revision", pack_content.made_with)(),
             "notes": [] if reasons else not_game_changes(info)}
 
 
@@ -387,7 +414,7 @@ def not_game_changes(info):
     if not commit or not os.path.exists(os.path.join(tc.ROOT, ".git")):
         return []
     try:
-        out = subprocess.run(["git", "diff", "--name-only", commit], cwd=tc.ROOT, capture_output=True, text=True, timeout=20)
+        out = subprocess.run(["git", "diff", "--name-only", commit], cwd=tc.ROOT, capture_output=True, text=True, errors="replace", timeout=20)
     except (OSError, subprocess.SubprocessError):
         return []
     files = [x for x in out.stdout.splitlines() if x.strip()] if out.returncode == 0 else []
@@ -411,18 +438,31 @@ def check_platform_rules():
             "message": "ok" if not problems else "%d problem(s): python3 tools/check_platform_rules.py" % len(problems)}
 
 
-def python_bundled():
-    """Running on the Python a release carries (python\\ next to the launcher: tools/bundle_python.py) or the one
-    tools/get_python.cmd put into the source folder."""
-    exe = os.path.normcase(os.path.abspath(sys.executable or ""))
-    return exe.startswith(os.path.normcase(os.path.join(tc.ROOT, "python")) + os.sep) or \
-        os.path.isfile(os.path.join(os.path.dirname(exe), "VERSION.txt"))
+def check_hooks():
+    """In a git checkout (a developer's): are the merge-gate hooks installed (tools/install_hooks.py --status)? Missing hooks
+    mean a branch can be merged with failing gates and nobody notices."""
+    if not os.path.exists(os.path.join(tc.ROOT, ".git")):
+        return None
+    try:
+        import install_hooks as ih
+        rows = ih.status_rows(tc.ROOT, ih.DEFAULT_HOOKS)
+        here = [r for r in rows if os.path.realpath(r[0]) == os.path.realpath(tc.ROOT)]
+        states = (here or rows)[0][3] if rows else {}
+    except SystemExit as e:  # git failed
+        return {"ok": None, "message": "not checked (%s)" % e}
+    except Exception as e:  # a broken checker must not stop the doctor
+        return {"ok": None, "message": "not checked (%s)" % e}
+    bad = {k: v for k, v in states.items() if v != "installed"}
+    return {"ok": not bad, "states": states,
+            "message": "gate hooks installed" if not bad else "gate hooks %s: python3 tools/install_hooks.py <main checkout> (python3 tools/install_hooks.py . --status)"
+            % ", ".join("%s %s" % (k, v) for k, v in bad.items())}
 
 
 def run(given_iso):
     report = {"root": tc.ROOT, "game": {"id": tc.GAME, "title": tc.GAME_TITLE},
               "python": {"version": sys.version.split()[0], "path": sys.executable,
-                                          "bundled": python_bundled()}}
+                                          "bundled": os.path.normcase(sys.executable).startswith(
+                                              os.path.normcase(os.path.join(tc.ROOT, "python")))}}
     report["folder"] = check_folder()
     report["home"] = {k: tc.PATHS[k] for k in ("mode", "why", "home", "build", "data", "generated", "android", "disc")}
     ram = total_ram()
@@ -435,6 +475,7 @@ def run(given_iso):
     report["disc"] = check_disc(given_iso)
     report["build"] = check_build(report["cpu"]["level"] or None)
     report["platform_rules"] = check_platform_rules()
+    report["hooks"] = check_hooks()
     if not report["cpu"]["ok"]:
         nxt = "cpu"
     elif not report["disc"]["ok"]:
@@ -461,6 +502,9 @@ def show(report):
     line(report["memory"]["ok"], "memory", report["memory"]["message"])
     line(report["cpu"]["ok"], "processor", report["cpu"]["message"])
     line(report["compiler"]["ok"], "compiler", report["compiler"]["message"])
+    if report["compiler"].get("advice"):
+        print("".join("               - %s: %s\n" % pair for pair in zip(report["compiler"]["missing"], report["compiler"]["packages"])) +
+              "               " + report["compiler"]["advice"])
     line(report["downloads"]["ok"], "downloads", report["downloads"]["message"])
     disc = report["disc"]
     line(disc["ok"], "disc", disc["message"] + (" (%s)" % disc["path"] if disc.get("path") else ""))
@@ -471,10 +515,13 @@ def show(report):
         print("               - " + note)
     if report.get("platform_rules"):
         line(report["platform_rules"]["ok"], "rules", "platform rules " + report["platform_rules"]["message"])
+    if report.get("hooks"):
+        line(report["hooks"]["ok"], "hooks", report["hooks"]["message"])
+    build_tool = "python " + GAME.tool("build.py")
     advice = {"cpu": "this processor can't run the game",
-              "disc": "choose your disc in the launcher, or run: python tools/build.py --recompile \"your.iso\"",
+              "disc": "choose your disc in the launcher, or run: " + build_tool + " --recompile \"your.iso\"",
               "tools": "install what's missing above" + (" (python tools/setup_vs.py)" if tc.IS_WINDOWS and tc.windows_toolchain() == "msvc" else ""),
-              "build": "python tools/build.py --recompile-if-needed",
+              "build": build_tool + " --recompile-if-needed",
               "play": "start %s" % tc.show(tc.SA_EXE)}
     print("next: " + advice[report["next"]])
 

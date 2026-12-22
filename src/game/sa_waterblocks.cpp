@@ -16,7 +16,7 @@
 #include "game/sa_waterblocks.h"
 #include "game/sa_addr.h"  // game addresses: namespace worldrender::waterblocks
 #include "game/sa_guest.h" // guest RAM readers (rd32 / rdf / store)
-#include "game/sa_hook.h"  // sa_hook::replace / callGuest
+#include "core/guest/hook.h"  // core::hook::replace / callGuest
 #include "game/sa_diag.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
@@ -161,7 +161,7 @@ namespace gtasa::waterblocks
                     if (!loop1Args(b, part, ctx, detail))
                         continue;
                     ++g_drawn1;
-                    if (!sa_hook::callGuest(detail ? g_detail : g_flat, detail ? kFnDetailBlock : kFnFlatBlock, kSiteLoop1End, rdram, ctx, runtime))
+                    if (!core::hook::callGuest(detail ? g_detail : g_flat, detail ? kFnDetailBlock : kFnFlatBlock, kSiteLoop1End, rdram, ctx, runtime))
                     {
                         g_cuts.fetch_add(1, std::memory_order_relaxed);
                         return; // resumed, the call returns to the jal at 0x182B78: this hook again
@@ -203,7 +203,7 @@ namespace gtasa::waterblocks
                     SET_GPR_U32(ctx, 10, sp + 0x90u);
                     SET_GPR_U32(ctx, 11, sp + 0x80u);
                     ++g_drawn2;
-                    if (!sa_hook::callGuest(g_rect, kFnRect, kSiteLoop2End, rdram, ctx, runtime))
+                    if (!core::hook::callGuest(g_rect, kFnRect, kSiteLoop2End, rdram, ctx, runtime))
                     {
                         g_cuts.fetch_add(1, std::memory_order_relaxed);
                         return; // resumed, the call returns to the jal at 0x183978: this hook again
@@ -241,11 +241,11 @@ namespace gtasa::waterblocks
             g_flat = runtime.lookupFunction(kFnFlatBlock);
             g_rect = runtime.lookupFunction(kFnRect);
             ok = g_detail && g_flat && g_rect &&
-                 sa_hook::replace(runtime, kFnScanBlocks, &scanHook, g_origScan, "water") &&
-                 sa_hook::replace(runtime, kFnBlockCallback, &callbackHook, g_origCallback, "water") &&
-                 sa_hook::replace(runtime, kFnRenderWater, &renderWaterHook, g_origRender, "water") &&
-                 sa_hook::replace(runtime, kFnLoop1End, &loop1EndHook, g_origLoop1End, "water") &&
-                 sa_hook::replace(runtime, kFnLoop2End, &loop2EndHook, g_origLoop2End, "water");
+                 core::hook::replace(runtime, kFnScanBlocks, &scanHook, g_origScan, "water") &&
+                 core::hook::replace(runtime, kFnBlockCallback, &callbackHook, g_origCallback, "water") &&
+                 core::hook::replace(runtime, kFnRenderWater, &renderWaterHook, g_origRender, "water") &&
+                 core::hook::replace(runtime, kFnLoop1End, &loop1EndHook, g_origLoop1End, "water") &&
+                 core::hook::replace(runtime, kFnLoop2End, &loop2EndHook, g_origLoop2End, "water");
             if (!ok)
                 std::fprintf(stderr, "[sa-water] sea blocks: not installed\n");
         }

@@ -11,6 +11,8 @@ from plain shapes: no game, Rockstar or console art, no logo or typeface. Standa
                                                   C header - launcher/CMakeLists.txt runs it on Linux
     python launcher/make_icon.py --icns OUT.icns  only the macOS app icon (PNG entries 16 - 1024 px) - launcher/CMakeLists.txt
                                                   runs it on macOS for GTASALauncher.app
+    python launcher/make_icon.py --art FILE ...   another game's drawing: FILE is Python with a scene() like the one here
+                                                  (games/stories/launcher/icon.py); --out DIR: where the .ico and .png go
     python launcher/make_icon.py --android RES    only the Android app icon: RES/mipmap-<density>/ic_launcher.png
                                                   (48 - 192 px) - tools/android.py runs it for the APK
 
@@ -18,6 +20,7 @@ The scene is laid out on a 108 x 108 grid; the icon shows its middle 72 x 72 squ
 rectangles, circles, polygons and quadratic Bezier strokes the rasteriser below fills with exact coverage. Small sizes
 draw less (no lit windows below 40 px, no palm fronds' second layer below 32).
 """
+import importlib.util
 import math
 import os
 import struct
@@ -36,8 +39,11 @@ ICON_SOURCE = ""
 # tools/make_icon.py makes build/icon/icon_1024.png from the player's own disc (never committed). When it exists it is the
 # icon, otherwise the drawn scene stays: a clone without a disc builds with the neutral art.
 _MADE = os.path.join(os.path.dirname(HERE), "build", "icon", "icon_1024.png")
-if not ICON_SOURCE and os.path.isfile(_MADE):
+if not ICON_SOURCE and os.path.isfile(_MADE) and "--drawn" not in sys.argv:  # --drawn: the launcher of another game
     ICON_SOURCE = os.path.relpath(_MADE, HERE)
+ART = os.path.abspath(sys.argv[sys.argv.index("--art") + 1]) if "--art" in sys.argv else ""
+if ART:
+    ICON_SOURCE = ""
 
 
 def rgb(v):
@@ -92,30 +98,50 @@ def hill_points(x0, x1, base, amp, seed, n=28):
     return pts
 
 
+def each_tower(specs, foot, bodies, rims, rim):
+    """Every tower of a skyline: its body down to `foot`, then (number, left, right, top, crown, roofs) for the caller to build its
+    crown and windows, then a rim of light `rim` high on each roof."""
+    for b, (x0, x1, top, crown) in enumerate(specs):
+        bodies.append(("rect", x0, top, x1, foot))
+        tops = [(x0, x1, top)]
+        yield b, x0, x1, top, crown, tops
+        rims += [("rect", a, y, c, y + rim) for a, c, y in tops]
+
+
+def setback(bodies, tops, x0, x1, top, inset, up):
+    """A narrower storey on a tower: its rectangle, and its roof for the rim of light."""
+    w = x1 - x0
+    bodies.append(("rect", x0 + w * inset, top - up, x1 - w * inset, top + 0.1))
+    tops.append((x0 + w * inset, x1 - w * inset, top - up))
+
+
+def lit_windows(b, x0, w, top, until, margin, pitch, size, step, salt, chance):
+    """The lit windows of tower number b: a grid from `top` down to `until`, `chance` of them on (the same ones every time)."""
+    out = []
+    ww, wh = size
+    cols = max(1, int((w - margin) / pitch))
+    left = x0 + (w - (cols - 1) * pitch - ww) / 2
+    y, row = top, 0
+    while y < until:
+        for c in range(cols):
+            if hash01(b * 131 + row * 17 + c + salt) < chance:
+                wx = round(left + c * pitch, 2)
+                out.append(("rect", wx, round(y, 2), round(wx + ww, 2), round(y + wh, 2)))
+        y += step
+        row += 1
+    return out
+
+
 def towers():
     bodies, rims, windows = [], [], []
-    for b, (x0, x1, top, crown) in enumerate(TOWERS):
+    for b, x0, x1, top, crown, tops in each_tower(TOWERS, HORIZON + 1, bodies, rims, 0.7):
         w = x1 - x0
-        bodies.append(("rect", x0, top, x1, HORIZON + 1))
-        tops = [(x0, x1, top)]
         if crown == 1:
-            bodies.append(("rect", x0 + w * 0.22, top - 2.4, x1 - w * 0.22, top + 0.1))
-            tops.append((x0 + w * 0.22, x1 - w * 0.22, top - 2.4))
+            setback(bodies, tops, x0, x1, top, 0.22, 2.4)
         elif crown == 2:
-            bodies += [("rect", x0 + w * 0.25, top - 3.4, x1 - w * 0.25, top + 0.1),
-                       ("rect", x0 + w * 0.5 - 0.35, top - 9.0, x0 + w * 0.5 + 0.35, top + 0.1)]
-            tops.append((x0 + w * 0.25, x1 - w * 0.25, top - 3.4))
-        rims += [("rect", a, y, c, y + 0.7) for a, c, y in tops]
-        cols = max(1, int((w - 1.4) / 1.8))
-        left = x0 + (w - (cols - 1) * 1.8 - 0.8) / 2
-        y, row = top + 2.0, 0
-        while y < HORIZON - 3.0:
-            for c in range(cols):
-                if hash01(b * 131 + row * 17 + c + 5) < 0.38:
-                    wx = round(left + c * 1.8, 2)
-                    windows.append(("rect", wx, round(y, 2), round(wx + 0.8, 2), round(y + 1.1, 2)))
-            y += 2.5
-            row += 1
+            setback(bodies, tops, x0, x1, top, 0.25, 3.4)
+            bodies.append(("rect", x0 + w * 0.5 - 0.35, top - 9.0, x0 + w * 0.5 + 0.35, top + 0.1))
+        windows += lit_windows(b, x0, w, top + 2.0, HORIZON - 3.0, 1.4, 1.8, (0.8, 1.1), 2.5, 5, 0.38)
     return bodies, rims, windows
 
 
@@ -249,6 +275,12 @@ def paint(fill, x, y):
     """(rgb, alpha) of a fill at (x, y) in the icon's grid."""
     if fill[0] == "solid":
         return fill[1], 1.0
+    if fill[0] == "hblend":  # two fills, the left one up to x0, the right one from x1, smoothly between
+        _, x0, x1, left, right = fill
+        u = min(1.0, max(0.0, (x - x0) / (x1 - x0)))
+        u = u * u * (3 - 2 * u)
+        (ca, aa), (cb, ab) = paint(left, x, y), paint(right, x, y)
+        return tuple(p + (q - p) * u for p, q in zip(ca, cb)), aa + (ab - aa) * u
     if fill[0] == "vgrad":
         _, y0, y1, stops = fill
         t = min(1.0, max(0.0, (y - y0) / (y1 - y0)))
@@ -329,6 +361,15 @@ def source_pixels(size):
     return R, G, B, A
 
 
+def art_scene():
+    """The shapes of --art's file (it takes rgb and hash01 from here)."""
+    sys.modules.setdefault("make_icon", sys.modules[__name__])
+    spec = importlib.util.spec_from_file_location("icon_art", ART)
+    art = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(art)
+    return getattr(art, "app_scene", art.scene)()  # app_scene: the app's icon when it is another one than the desktop's
+
+
 def render(size, pixels_only=False, shapes=None):
     """The icon: the 72-unit view of the scene in a rounded square, as PNG bytes (or raw RGBA)."""
     view, span = 18.0, 72.0
@@ -337,7 +378,7 @@ def render(size, pixels_only=False, shapes=None):
     n = size * size
     R, G, B, A = [0.0] * n, [0.0] * n, [0.0] * n, [0.0] * n
     if shapes is None:
-        shapes = [] if ICON_SOURCE else scene()
+        shapes = [] if ICON_SOURCE else art_scene() if ART else scene()
     if ICON_SOURCE:
         R, G, B, A = source_pixels(size)
     for shape in shapes:
@@ -447,10 +488,11 @@ def main():
         for s, data in zip(SIZES, images):
             with open(os.path.join(folder, "launcher_%d.png" % s), "wb") as f:
                 f.write(data)
-    write_ico(os.path.join(HERE, "launcher.ico"), images)
-    with open(os.path.join(HERE, "launcher.png"), "wb") as f:
+    out = sys.argv[sys.argv.index("--out") + 1] if "--out" in sys.argv else HERE
+    write_ico(os.path.join(out, "launcher.ico"), images)
+    with open(os.path.join(out, "launcher.png"), "wb") as f:
         f.write(images[-1])
-    print("wrote " + os.path.normpath(os.path.join(HERE, "launcher.png")))
+    print("wrote " + os.path.normpath(os.path.join(out, "launcher.png")))
 
 
 if __name__ == "__main__":

@@ -7,71 +7,15 @@
 // (the game thread reads the pad).
 #pragma once
 
+#include "key_codes.h" // relative: the launcher has a platform/ folder of its own
+
 #include <cstdint>
 #include <string>
 #include <vector>
 
 namespace platform
 {
-    // Key codes: the values raylib / GLFW use, so existing call sites and the control channel keep their numbers.
-    enum Key : int
-    {
-        KEY_NULL = 0,
-        KEY_SPACE = 32,
-        KEY_APOSTROPHE = 39,
-        KEY_COMMA = 44,
-        KEY_MINUS = 45,
-        KEY_PERIOD = 46,
-        KEY_SLASH = 47,
-        KEY_ZERO = 48, KEY_ONE, KEY_TWO, KEY_THREE, KEY_FOUR, KEY_FIVE, KEY_SIX, KEY_SEVEN, KEY_EIGHT, KEY_NINE,
-        KEY_SEMICOLON = 59,
-        KEY_EQUAL = 61,
-        KEY_A = 65, KEY_B, KEY_C, KEY_D, KEY_E, KEY_F, KEY_G, KEY_H, KEY_I, KEY_J, KEY_K, KEY_L, KEY_M, KEY_N, KEY_O,
-        KEY_P, KEY_Q, KEY_R, KEY_S, KEY_T, KEY_U, KEY_V, KEY_W, KEY_X, KEY_Y, KEY_Z,
-        KEY_LEFT_BRACKET = 91,
-        KEY_BACKSLASH = 92,
-        KEY_RIGHT_BRACKET = 93,
-        KEY_GRAVE = 96,
-        KEY_ESCAPE = 256,
-        KEY_ENTER = 257,
-        KEY_TAB = 258,
-        KEY_BACKSPACE = 259,
-        KEY_INSERT = 260,
-        KEY_DELETE = 261,
-        KEY_RIGHT = 262,
-        KEY_LEFT = 263,
-        KEY_DOWN = 264,
-        KEY_UP = 265,
-        KEY_PAGE_UP = 266,
-        KEY_PAGE_DOWN = 267,
-        KEY_HOME = 268,
-        KEY_END = 269,
-        KEY_CAPS_LOCK = 280,
-        KEY_F1 = 290, KEY_F2, KEY_F3, KEY_F4, KEY_F5, KEY_F6, KEY_F7, KEY_F8, KEY_F9, KEY_F10, KEY_F11, KEY_F12,
-        KEY_KP_0 = 320, KEY_KP_1, KEY_KP_2, KEY_KP_3, KEY_KP_4, KEY_KP_5, KEY_KP_6, KEY_KP_7, KEY_KP_8, KEY_KP_9,
-        KEY_KP_DECIMAL = 330,
-        KEY_KP_DIVIDE = 331,
-        KEY_KP_MULTIPLY = 332,
-        KEY_KP_SUBTRACT = 333,
-        KEY_KP_ADD = 334,
-        KEY_KP_ENTER = 335,
-        KEY_LEFT_SHIFT = 340,
-        KEY_LEFT_CONTROL = 341,
-        KEY_LEFT_ALT = 342,
-        KEY_RIGHT_SHIFT = 344,
-        KEY_RIGHT_CONTROL = 345,
-        KEY_RIGHT_ALT = 346,
-        // Mouse buttons and wheel notches as keys, so a control binding can be either (keyDown works for them; a wheel
-        // notch is a short press: down 50 ms, then up 50 ms before the next one).
-        KEY_MOUSE_LEFT = 400,
-        KEY_MOUSE_RIGHT = 401,
-        KEY_MOUSE_MIDDLE = 402,
-        KEY_MOUSE_X1 = 403,
-        KEY_MOUSE_X2 = 404,
-        KEY_WHEEL_UP = 405,
-        KEY_WHEEL_DOWN = 406,
-        KEY_COUNT = 512,
-    };
+    using Key = KeyCode; // platform/key_codes.h
 
     enum MouseButton : int
     {
@@ -147,6 +91,10 @@ namespace platform
     void setFullscreen(bool on);
     bool fullscreen();
 
+    // The operating system's first preferred language as a code ("en", "pt-BR", "de"); "en" when it cannot tell. The menus'
+    // language when neither the launcher nor the player chose one (ui/gametext.h).
+    std::string systemLanguage();
+
     // Main thread. Creates the window (no graphics API attached: the renderer makes its swapchain on
     // nativeWindow()) and the Dear ImGui context with its input backend; the ImGui renderer belongs to the RHI.
     bool init(const WindowDesc &desc);
@@ -155,6 +103,7 @@ namespace platform
     void *nativeWindow(); // HWND on Windows, null elsewhere
 
     bool windowHidden(); // made with WindowDesc::hidden (or hidden by setWindowShown)
+    bool windowMinimized(); // [sa] main thread; false for a hidden window
     // [stories] the window is a child of the one-process host's frame (stories.exe, platform/stories_child.h)
     bool hosted();
     // [dualworld] Main thread: the window hidden, or shown and raised to the front with the keyboard focus - at x, y
@@ -213,6 +162,8 @@ namespace platform
     void quitWatchdog(const char *why);
     // [sa] called (once, on the guard's thread) before the guard ends the process: the run log's "ended normally" marker.
     void setQuitHook(void (*hook)());
+    // [sa] called by exitNow after the output is flushed (Windows: the run log's pipes run empty, sa_diag.cpp)
+    void setExitHook(void (*hook)());
     // The process ends now, without the loader's DLL detach (ExitProcess can hang in a driver's): output flushed first.
     [[noreturn]] void exitNow(int code);
     void beginFrame();
@@ -225,7 +176,10 @@ namespace platform
     void setFrameLead(uint64_t leadNs, FrameLead atLead);
     bool frameLeadRan();
     bool frameSlept(); // the last waitNextFrame waited for its time (false: the host frame took the whole period or more)
-    void setFrameRate(double hz); // host frames per second for waitNextFrame (any thread; 60 by default)
+    // Host frames per second for waitNextFrame (any thread; 60 by default). keepGrid: after a late host frame the next ones stay at
+    // the times they would have had (a frame limit of half this rate: its pictures stay evenly spaced); else they start from now.
+    void setFrameRate(double hz, bool keepGrid = false);
+    void displaySize(int &width, int &height); // [sa] the window's monitor in pixels (0, 0 when unknown)
     double displayRefreshHz();    // the window's monitor's refresh rate (60 when unknown)
     // A phone or tablet (Android, iOS): the game's first start picks a performance profile for it (game/sa_profile.h)
     bool handheld();
@@ -346,6 +300,12 @@ namespace platform
     void setRawMouseInput(bool on);
     // Mouse motion since the last call, in mouse counts (any thread; one consumer).
     void takeMouseMotion(float &dx, float &dy);
+    // [sa] GYRO: gyro aiming (gyro_aim.h). setGyroWanted: the sensors run only while this is on (player 1's pad when it has a gyroscope,
+    // else on a phone its own; switched at the next pumpEvents). takeGyro: the camera turn in radians since the last call (yaw left
+    // positive, pitch up positive; drift dead zone applied, summed from the samples' timestamps so the poll rate does not matter).
+    // Any thread; one consumer.
+    void setGyroWanted(bool on);
+    void takeGyro(float &yawRad, float &pitchRad);
     // [sa] Real mouse use (|dx| + |dy| counts, a button press adds 8) since the last call, whether or not the mouse is captured
     // and whether or not anything took the motion (fingers' mouse events are not counted). One consumer: the button prompts.
     float takeRealMouseActivity();

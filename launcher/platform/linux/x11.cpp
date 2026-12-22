@@ -3,6 +3,7 @@
 // files dropped through XDND, the scale from Xft.dpi and the desktop's style from XSETTINGS (XFCE, MATE, Cinnamon
 // keep their theme, animation and double-click settings there).
 #include "backend.h"
+#include "core/game.h"
 
 #include "launcher_icon.h" // make_icon.py --header: 32, 64 and 128 px
 
@@ -89,7 +90,7 @@ namespace platform::linux_
                 }
 
                 // names, class (the .desktop file's StartupWMClass), protocols
-                XClassHint cls{const_cast<char *>("GTASALauncher"), const_cast<char *>("GTASALauncher")};
+                XClassHint cls{const_cast<char *>(core::kGame.launcher), const_cast<char *>(core::kGame.launcher)};
                 XSetClassHint(m_display, m_window, &cls);
                 XStoreName(m_display, m_window, title);
                 XChangeProperty(m_display, m_window, m_atoms.netWmName, m_atoms.utf8String, 8, PropModeReplace,

@@ -452,6 +452,17 @@ namespace rhi
                 return gpuId(0x106Bu, static_cast<uint32_t>(r ^ (r >> 32)), 0);
             }
 
+            // [sa] M1: MetalFX frame interpolation on this system and GPU (macOS 26 / iOS 26)
+            static bool interpolationSupported(id<MTLDevice> d)
+            {
+#if SA_HAVE_METALFX && defined(__MAC_26_0)
+                if (@available(macOS 26.0, iOS 26.0, *))
+                    return NSClassFromString(@"MTLFXFrameInterpolatorDescriptor") && [MTLFXFrameInterpolatorDescriptor supportsDevice:d];
+#endif
+                (void)d;
+                return false;
+            }
+
             // [sa] what MetalFX offers on this system and GPU (docs/UPSCALING.md): one line at start-up
             static void logMetalFx(id<MTLDevice> d)
             {
@@ -464,11 +475,7 @@ namespace rhi
                     if (NSClassFromString(@"MTLFXTemporalScalerDescriptor"))
                         temporal = [MTLFXTemporalScalerDescriptor supportsDevice:d];
                 }
-#if defined(__MAC_26_0) // the interpolator's classes are in the macOS 26 SDK only
-                if (@available(macOS 26.0, iOS 26.0, *))
-                    if (NSClassFromString(@"MTLFXFrameInterpolatorDescriptor"))
-                        interp = [MTLFXFrameInterpolatorDescriptor supportsDevice:d];
-#endif
+                interp = interpolationSupported(d); // [sa] the class is only in the macOS 26 SDK: one guarded place asks for it
                 std::fprintf(stderr, "[rhi] metal: MetalFX spatial %s, temporal %s, frame interpolation %s\n", spatial ? "yes" : "no",
                              temporal ? "yes" : "no", interp ? "yes" : "no");
 #else
@@ -476,17 +483,6 @@ namespace rhi
                 (void)spatial, (void)temporal, (void)interp;
                 std::fprintf(stderr, "[rhi] metal: MetalFX not in this build's SDK\n");
 #endif
-            }
-
-            // [sa] M1: MetalFX frame interpolation on this system and GPU (macOS 26 / iOS 26)
-            static bool interpolationSupported(id<MTLDevice> d)
-            {
-#if SA_HAVE_METALFX && defined(__MAC_26_0)
-                if (@available(macOS 26.0, iOS 26.0, *))
-                    return NSClassFromString(@"MTLFXFrameInterpolatorDescriptor") && [MTLFXFrameInterpolatorDescriptor supportsDevice:d];
-#endif
-                (void)d;
-                return false;
             }
 
             void logGpus(NSArray<id<MTLDevice>> *all, id<MTLDevice> used)
@@ -681,6 +677,8 @@ namespace rhi
                     destinationOrigin:MTLOriginMake(dstX, dstY, 0)];
             }
 
+            bool resolvesDepth() const override { return true; } // [sa]
+
             void resolveTexture(Texture &dst, Texture &src, uint32_t width, uint32_t height) override
             {
                 const AutoreleaseScope pool; // [fork]
@@ -797,8 +795,13 @@ namespace rhi
                 size = std::min(size, b.desc().size);
                 if (b.desc().dynamic)
                 {
-                    std::memcpy(b.shadow.data(), data, size);
-                    placeBuffer(b, size);
+                    if (b.desc().everyFrame) // [sa] straight into the frame's memory
+                        placeBytes(b, data, size, std::max<size_t>(size, 4u));
+                    else
+                    {
+                        std::memcpy(b.shadow.data(), data, size);
+                        placeBuffer(b, size);
+                    }
                     m_uploadBytes += size;
                     markBufferRebind(&b);
                     return;
@@ -2413,16 +2416,21 @@ namespace rhi
                 return static_cast<uint8_t *>([c.buffer contents]);
             }
 
-            void placeBuffer(MtlBuffer &b, size_t size)
+            void placeBytes(MtlBuffer &b, const void *data, size_t size, size_t room)
             {
                 id<MTLBuffer> buf;
                 size_t offset;
-                // constant buffers whole (the shader may read past what was written), others what was written
-                const size_t bytes = b.desc().usage == BufferUsage::Constant ? b.shadow.size() : std::max<size_t>(size, 4u);
-                std::memcpy(ringAlloc(bytes, buf, offset), b.shadow.data(), std::min(bytes, b.shadow.size()));
+                std::memcpy(ringAlloc(room, buf, offset), data, size);
                 b.placed = buf;
                 b.placedOffset = offset;
                 b.placedFrame = m_frameSerial;
+            }
+
+            void placeBuffer(MtlBuffer &b, size_t size)
+            {
+                // constant buffers whole (the shader may read past what was written), others what was written
+                const size_t bytes = b.desc().usage == BufferUsage::Constant ? b.shadow.size() : std::max<size_t>(size, 4u);
+                placeBytes(b, b.shadow.data(), std::min(bytes, b.shadow.size()), bytes);
             }
 
             void resolveBuffer(MtlBuffer &b, __strong id<MTLBuffer> &buf, size_t &offset)

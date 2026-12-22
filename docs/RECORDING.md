@@ -1,6 +1,6 @@
 # Recording gameplay video
 
-Press **F12** to start recording, F12 again to stop. The video shows the game window as you see it - the game, the
+Press **Ctrl+Shift+F12** to start recording and again to stop (a new install; an old sa.ini with the Plain F-keys mode uses F12 alone, and *Tool keys* = Off has the Record video row in F5 > Tools). The video shows the game window as you see it - the game, the
 HUD, the pause menu, the settings menu (F2), the trainer and other overlays - and has the game's sound as you hear it
 (music, speech, effects, cutscene and movie sound, CLEO and sound-mod sounds). It is saved as an `.mp4` file (H.264
 video, AAC sound) that plays in any video player, browser or editor and can be uploaded as it is.
@@ -27,6 +27,9 @@ off the game does no work for it at all.
 | macOS | `~/Library/Application Support/GTASARecomp/SA/recordings/` |
 | Windows | `%LOCALAPPDATA%\GTASARecomp\SA\recordings\` |
 | Linux | the data folder's `recordings/` (see docs/LINUX.md) |
+
+Set up from a release download, they are in `data/recordings/` of the data home, for example
+`%LOCALAPPDATA%\GTASARecompiled\data\recordings\` ([The data home](LAUNCHER.md#the-data-home)).
 
 Settings (F2) > System > Recording > Recordings folder shows the folder in use and the free space, and its button opens it.
 Another folder: `record.dir=<folder>` in `sa.ini` (or `SA_RECORD_DIR=<folder>` for one run).
@@ -65,6 +68,8 @@ install) the key is pressed with Ctrl+Shift: Ctrl+Shift+F12 (docs/CONTROLS.md "T
   `SA_RECORD_FFMPEG=<path to ffmpeg>`. The picture goes to ffmpeg as raw frames (H.264 with libx264, the `veryfast`
   preset) into `<name>.video.mp4` and the sound into `<name>.audio.wav`; at the stop they are put together into
   `<name>.mp4` and the two parts are deleted. If that fails (or the game crashes) the two parts are kept: both play.
+  When ffmpeg ends during a recording (a full disk, an ffmpeg without libx264), the recording stops at once, what there is becomes
+  the `.mp4`, and the message at the top names the files and ffmpeg's own words; they are also in `<name>.ffmpeg.txt`.
   Without ffmpeg the key shows `Recording: no ffmpeg found` and nothing starts. The Encoder setting's help line says
   which ffmpeg was found.
 
@@ -101,6 +106,9 @@ sound 17-22 ms ahead of the picture at 30 fps); the sound in the file matches wh
 0.998 against a dump of the output). A game killed after 9 s of recording left a file that plays its first 8 s.
 
 ## Checking (developers)
+
+`python3 tools/record_ffmpeg_check.py` runs the ffmpeg encoder without the game: sizes, names with spaces and quotes, a gap, an ffmpeg that
+ends early, one that cannot join and one that does not start.
 
 `tools/gamectl.py record start|stop|status|dir [folder]` drives it in an automated run: `start` answers `ok recording
 <file>`, `stop` answers when the file is finished (`ok <file> seconds=.. frames=.. dropped=.. mb=..`), `status` shows

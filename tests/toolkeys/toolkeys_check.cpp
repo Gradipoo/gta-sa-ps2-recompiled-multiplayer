@@ -1,8 +1,8 @@
-// Plain C++ check of the tool keys and the menu's input lock (src/game/sa_toolkeys_core.h, sa_padlock.h, ui/key_repeat.h):
+// Plain C++ check of the tool keys and the menu's input lock (src/core/input/tool_keys_core.h, core/input/pad_lock.h, ui/key_repeat.h):
 // the mode x chord x key matrix of the dispatcher, what a mod script must not see, the pad filter of the F5 menu and the
 // numpad aliases of the menus. No game, no SDL (key names are not needed).
-#include "game/sa_padlock.h"
-#include "game/sa_toolkeys_core.h"
+#include "core/input/pad_lock.h"
+#include "core/input/tool_keys_core.h"
 #include "ui/key_repeat.h"
 
 #include <cstdio>
@@ -19,7 +19,7 @@ static int g_fail = 0;
         }                                                              \
     } while (0)
 
-using namespace gtasa::toolkeys;
+using namespace core::toolkeys;
 
 static void testDispatcher()
 {
@@ -98,7 +98,7 @@ static void testModsAndPortKeys()
 
 static void testPadLock()
 {
-    using namespace gtasa::padlock;
+    using namespace core::padlock;
     // all buttons released (1 = released), sticks centred
     uint16_t b = 0xFFFFu;
     float lx = 0.0f, ly = 0.0f, rx = 0.0f, ry = 0.0f;
@@ -175,8 +175,27 @@ static void testNumpad()
     CHECK(k.edge(platform::KEY_UP));
 }
 
+// the keys of the port, for the game's Keys page and the launcher's: from the settings, tool keys only in Plain mode
+static void testReserved()
+{
+    const int tools[kToolCount] = {platform::KEY_F8, 0, 0, 0, 0, 0};
+    auto value = [](const char *setting, int def) { return std::string(setting) == "controls.map_key" ? 0 : std::string(setting) == "controls.trainer_key" ? int(platform::KEY_G) : def; };
+    auto who = [](const std::vector<Reserved> &r, int key) {
+        for (const Reserved &p : r)
+            if (p.key == key)
+                return p.what;
+        return std::string();
+    };
+    const std::vector<Reserved> r = reservedKeysFrom(value, Mode::Chord, tools, true);
+    CHECK(who(r, platform::KEY_F2) == "Settings menu" && who(r, platform::KEY_G) == "Trainer menu" && who(r, platform::KEY_INSERT) == "Trainer menu");
+    CHECK(who(r, platform::KEY_F5).empty() && who(r, platform::KEY_M).empty()); // moved, switched off
+    CHECK(who(r, platform::KEY_F6) == "Quick save" && who(reservedKeysFrom(value, Mode::Chord, tools, false), platform::KEY_F6).empty());
+    CHECK(who(r, platform::KEY_F8).empty() && who(reservedKeysFrom(value, Mode::Plain, tools, true), platform::KEY_F8) == "Screenshot");
+}
+
 int main()
 {
+    testReserved();
     testDispatcher();
     testModsAndPortKeys();
     testPadLock();

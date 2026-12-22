@@ -53,6 +53,7 @@ namespace rhi
     public:
         virtual ~Texture() = default;
         const TextureDesc &desc() const { return m_desc; }
+        uint8_t minAlpha = 0; // [sa] no texel's alpha is below it, as far as its maker knows (0: not looked at)
 
     protected:
         TextureDesc m_desc;
@@ -83,6 +84,7 @@ namespace rhi
         BufferUsage usage = BufferUsage::Vertex;
         bool dynamic = true; // rewritten by the CPU (whole buffer per update)
         const char *name = nullptr;
+        bool everyFrame = false; // [sa] vertices / indices written in every frame that draws them: no copy is kept for later frames
     };
 
     class Buffer
@@ -90,6 +92,7 @@ namespace rhi
     public:
         virtual ~Buffer() = default;
         const BufferDesc &desc() const { return m_desc; }
+        uint8_t minAlpha = 0; // [sa] a mesh: no vertex colour's alpha is below it (0: not looked at)
 
     protected:
         BufferDesc m_desc;
@@ -303,6 +306,9 @@ namespace rhi
     // where it is built (Windows), else Vulkan; software renderers left out. Empty when none can be listed.
     std::vector<Gpu> listGpus();
 
+    // [sa] Direct3D 11: a pass's draws handed over together (PS2X_D3D11_BATCH). Live, from the next frame on: -1 as started, 0, 1
+    inline std::atomic<int> d3dBatching{-1};
+
     struct DeviceDesc
     {
         Backend backend = defaultBackend();
@@ -338,6 +344,13 @@ namespace rhi
         // [sa] PS2X_MEM_STATS: bytes the graphics driver has allocated for this device (Metal: MTLDevice.currentAllocatedSize, which
         // is unified memory and counts in the process footprint); 0 where the backend cannot say
         virtual uint64_t allocatedBytes() const { return 0; }
+        // [sa] the card's own memory in bytes; 0 where the GPU shares the computer's memory (phones, Apple, integrated graphics)
+        // or the backend cannot say. src/game/sa_texmod.cpp limits texture packs by it
+        virtual uint64_t ownMemoryBytes() const { return 0; }
+        // [sa] the longest side a 2D texture may have
+        virtual uint32_t maxTextureSide() const { return 16384u; }
+        // [sa] the GPU sits in the processor and shares its power
+        virtual bool sharesProcessor() const { return ownMemoryBytes() == 0u; }
 
         // ---- resources --------------------------------------------------------------------------------------------
         // `data`: initial contents, rows top-down, `rowPitch` bytes apart (0 = tightly packed).
@@ -347,7 +360,7 @@ namespace rhi
         // Waits for the GPU and copies a region out (RGBA8 / R32F only). Slow: screenshots, dumps, tests.
         virtual bool readTexture(Texture &texture, uint32_t x, uint32_t y, uint32_t width, uint32_t height, void *out,
                                  uint32_t rowPitch = 0) = 0;
-        // [sa] Gameplay recording (game/sa_record.h): an RGBA8 region copied out without waiting - the copy is queued
+        // [sa] Gameplay recording (core/capture/record.h): an RGBA8 region copied out without waiting - the copy is queued
         // with this frame's work and done() turns true when the GPU has run it (a frame or two later). Data and done()
         // may be read from any thread; the result may outlive nothing but the device. Backends without their own
         // (D3D11, Vulkan, null for now) read synchronously here (one GPU wait) and hand back a finished result.
@@ -357,6 +370,8 @@ namespace rhi
         // a multisampled texture averaged into a single-sampled one of the same size and format
         // [gta-recomp] width / height > 0: only [0, width) x [0, height) (the rest of dst keeps its contents; D3D11: all of it)
         virtual void resolveTexture(Texture &dst, Texture &src, uint32_t width = 0, uint32_t height = 0) = 0;
+        // [sa] ... and a multisampled depth buffer too (D32F)
+        virtual bool resolvesDepth() const { return false; }
         // the mip chain of a texture made with mipLevels 0, from level 0
         virtual void generateMips(Texture &texture) = 0;
         // A sampled RGBA8 texture with its mip chain given: `levels[i]` is level i (max(1, width >> i) x max(1, height >>
@@ -468,6 +483,24 @@ namespace rhi
         // the surface and make them again from the window. Between frames, main thread. A no-op where the surface lives
         // as long as the window (D3D11, Metal, the null backend, Vulkan off-screen).
         virtual bool recreateSurface() { return true; }
+        // [sa] A second output (a two-screen handheld's other display; docs/ANDROID.md "A second screen"): a texture of ours shown on
+        // another native window (Android: ANativeWindow *, width x height its size). Main thread, between frames (after
+        // present). Nothing exists until it is opened, and it never waits: showSecondOutput skips the picture when the
+        // display has no image free. Lost: the window is gone, close it. Only Vulkan has one.
+        enum class SecondShow : uint8_t
+        {
+            Shown,
+            Skipped,
+            Lost,
+        };
+        virtual bool openSecondOutput(void *nativeWindow, uint32_t width, uint32_t height, std::string &why)
+        {
+            (void)nativeWindow, (void)width, (void)height;
+            why = "this renderer has no second output";
+            return false;
+        }
+        virtual SecondShow showSecondOutput(Texture &picture) { return (void)picture, SecondShow::Lost; }
+        virtual void closeSecondOutput() {}
         // The input snapshot time (steady_clock ns) of the frame about to be presented: a backend that can tell when the
         // GPU finished it reports the input-to-screen delay (Vulkan: PS2X_RHI_STATS). Before present.
         virtual void setFrameInputTime(int64_t) {}
@@ -504,6 +537,10 @@ namespace rhi
     // The device of desc.backend. Null with `error` set when that backend isn't built or no device / swapchain could be
     // made.
     std::unique_ptr<Device> createDevice(const DeviceDesc &desc, std::string &error);
+    // [sa] Device::ownMemoryBytes of the last device made, readable on any thread (0 before the first one)
+    uint64_t cardMemoryBytes();
+    // [sa] Device::maxTextureSide of the last device made, the same way (16384 before the first one)
+    uint32_t maxTextureSide();
 
     // The backends (rhi.cpp calls them; each exists only when built).
     std::unique_ptr<Device> createD3D11Device(const DeviceDesc &desc, std::string &error);

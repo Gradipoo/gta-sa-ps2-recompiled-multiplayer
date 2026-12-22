@@ -1,7 +1,9 @@
 // [sa] See sa_trainer.h.
+#include "game/sa_ramview.h"
 #include "game/sa_wideids.h" // [sa] wide ids: the model-info table's address
 #include "game/sa_guest.h" // guest RAM accessors
-#include "game/sa_hook.h" // [sa] sa_hook::tryReplace / replace
+#include "core/guest/hook.h" // [sa] core::hook::tryReplace / replace
+#include "util/clock.h"
 #include "util/strfmt.h" // sa_str::fmt
 #include "util/str.h" // sa_util::lower (the .inc parts)
 #include "util/sha256.h" // the mission backup hash (sa_trainer_quest.inc)
@@ -9,26 +11,38 @@
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include <deque>
 #include "game/sa_trainer.h"
-#include "game/sa_padlock.h" // [sa] ui.menu_locks_input: the pad filter
+#include "ui/achievement_card_core.h" // sanitizeText: a text cut between letters
+#include "game/sa_modkeymap.h" // [sa] "Choose another key" waits for the next key in the menu (captureGlue)
+#include "game/sa_achievements.h" // [sa] achievements: cheatUsed (the session lock)
+#include "core/input/noclip.h"
+#include "core/input/pad_lock.h" // [sa] ui.menu_locks_input: the pad filter
+#include "platform/second_screen.h" // [sa] the menu on a second screen
+#include "game/sa_screen2.h"
+#include "ui/overlay_exit.h" // touchOwned
 #include "platform/input_router.h" // the touch controls' trainer button
 
 #include "game/sa_controls.h"
 #include "game/sa_coop.h" // [sa] Two players page
-#include "game/sa_net.h"    // [sa] Play online page
-#include "game/sa_networld.h" // [sa] the shared world keeps the vehicles the trainer spawns
-#include "game/sa_coopmods.h" // [sa] Play online page: the co-op mods the host switches for everyone
-#include "game/sa_coopprofile.h" // [sa] Play online page: the saved character
-#include "game/sa_puppet.h" // [sa] Play online page: the starting looks
+#include "game/sa_net_watch.h" // [sa] multiplayer: the camera of who watches
+#include "core/input/prompt_device.h"
+#include "game/sa_fork.h" // [sa fork] SA_FORK_COOP: our co-op modules (parked while they move onto upstream's network)
+#if SA_FORK_COOP
+#include "game/sa_networld.h" // [sa fork] the shared world keeps the vehicles the trainer spawns
+#include "game/sa_coopmods.h" // [sa fork] Play online page: the co-op mods the host switches for everyone
+#include "game/sa_coopprofile.h" // [sa fork] Play online page: the saved character
+#include "game/sa_puppet.h" // [sa fork] Play online page: the starting looks
+#endif
 #include "game/sa_glyphs.h"
 #include "game/sa_script.h"
 #include "game/sa_lua.h"
+#include "game/sa_lua_hud.h" // [sa] messages keep clear of a script's boxes
 #include "game/sa_cleo.h"
 #include "game/sa_mods.h"
 #include "game/sa_newids.h"
 #include "game/sa_modmgr.h"
 #include "game/sa_diag.h"      // [sa] unified menu: the Tools tab opens the report page
 #include "game/sa_padchord.h"  // [sa] a menu opened by the pad owns the whole pad
-#include "game/sa_toolkeys.h"  // [sa] unified menu: the Tools tab's key labels
+#include "core/input/tool_keys.h"  // [sa] unified menu: the Tools tab's key labels
 #include "game/sa_keymap.h" // [sa] CONTROLS PAGE: controlsPageOn()
 #include "game/sa_keymap_view.h" // [sa] F5 > Settings > Controls
 #include "game/sa_menu_tabs.h" // [sa] unified menu: Mods / CLEO pages, the entry registry
@@ -36,6 +50,7 @@
 #include "game/sa_modplaces.h"
 #include "game/sa_trainer_places.h"
 #include "game/sa_trainer_world.h" // [sa] saved places, clear area, weather lock, People, ammo set
+#include "game/sa_wardrobe.h" // [sa] Player > Wardrobe
 #include "game/sa_trainer_vehicle.h" // [sa] Tuning garage / Vehicle tools pages
 #include "game/sa_tuning.h"
 #include "game/sa_carlogic_ctl.h"
@@ -45,8 +60,12 @@
 #include "runtime/ps2_control.h"
 #include "settings/settings.h"
 #include "util/settings_rows.h"
+#include "core/achievements/page.h" // [sa] F5 > Achievements opens the page
+#include "game/sa_multiplayer_page.h" // [sa] F5 > Multiplayer opens the page
+#include "ui/saves_page.h" // [sa] F5 > Saves opens the page
 #include "ui/help_card.h"  // [sa] the help line's "more" and the help card (shared with F2)
-#include "ui/key_repeat.h" // the trainer menu's key tracker (sa_trainer_menu.inc)
+#include "ui/toast.h"
+#include "ui/tab_menu.h" // the trainer's window, rows and keys (sa_trainer_menu.inc)
 #include "ui/overlay_exit.h"
 #include "ui/pad_nav.h"   // [sa] the shared pad acts (the injected ones reach this menu too)
 #include "ui/text_form.h"
@@ -55,8 +74,10 @@
 #include "ui/menu_touch.h" // [sa] touch in the panel: arrows, switches, Go, drag scroll
 #include "ui/theme.h"      // [uipolish] the shared look and text sizes
 #include "ui/settings_menu.h"
+#include "game/sa_ask_card.h" // [sa] F5 > Settings > Quit the game asks first
 #include "ui/unified_menu.h" // [sa] unified menu: rail, description panel
 #include "ui/menu_fit.h"     // [sa] fitted width, bottom sheet,  (docs/UX_MENUS.md)
+#include "ui/gametext.h"    // [sa] the menus' language: the English text is looked up where it is drawn
 
 #include "imgui.h"
 
@@ -84,6 +105,8 @@ namespace ps2_stubs
 {
     void setMemoryCardWriteBlock(bool block, void (*onBlocked)()); // [sa] third_party/PS2Recomp MemoryCard.cpp (trainer missions)
 }
+
+namespace gt = ui::gametext; // [sa] tr(), trs(), tagged(): the English text is the key (ui/gametext.h)
 
 namespace gtasa::trainer
 {
@@ -149,31 +172,21 @@ namespace gtasa::trainer
 
 
         // ---- [sa] toasts: short messages at the right edge for trainer actions; fade out. SA_TRAINER_TOASTS=0 = off (old behaviour) ----
-        struct Toast
-        {
-            std::string text;
-            std::chrono::steady_clock::time_point born;
-            float seconds = 3.0f; // [sa] showToast(text, seconds): longer prompts (two-player mode)
-        };
-        std::mutex g_toastMutex;
-        std::deque<Toast> g_toasts;
         std::atomic<bool> g_toastsOn{sa_env::defaultOn("SA_TRAINER_TOASTS")}; // also a menu setting
-        constexpr float kToastSeconds = 3.0f, kToastFade = 0.8f;
+        using ui::toast::kSeconds;
         void beepForText(const std::string &text); // [sa] below: the game's own frontend sound for a trainer action
         // [sa] SKINHEAP: every trainer message also goes to the run log (SA_TRAINER_LOG=0: not), so a crash report shows the skin
         // changes, spawns and teleports that came before it (the heap-exhausted crash of 2026-12-03 had none of them in its log)
         const bool g_toastLog = sa_env::defaultOn("SA_TRAINER_LOG");
-        void toast(const std::string &text, bool force = false, float seconds = kToastSeconds)
+        void toast(const std::string &text, bool force = false, float seconds = kSeconds)
         {
+            const std::string english = gt::plainText(text); // [sa] a text with values (gt::tagged) is English here: the log, the beep's choice
             if (g_toastLog)
-                std::fprintf(stderr, "[trainer] %s\n", text.c_str());
+                std::fprintf(stderr, "[trainer] %s\n", english.c_str());
             if (!g_toastsOn.load() && !force)
                 return;
-            beepForText(text);
-            std::lock_guard<std::mutex> lock(g_toastMutex);
-            g_toasts.push_back({text, std::chrono::steady_clock::now(), seconds});
-            while (g_toasts.size() > 6)
-                g_toasts.pop_front();
+            beepForText(english);
+            ui::toast::show(text, seconds);
         }
         const char *itemName(const std::vector<lists::Item> &items, int id)
         {
@@ -195,8 +208,16 @@ namespace gtasa::trainer
             uint32_t addr = 0, a[4] = {};
             bool hasF = false; // [sa] f12 / f13 are set for the call (float arguments of the o32 / EE ABI)
             float f12 = 0, f13 = 0;
+            int wait = 0; // [sa] not done and no call: the job rests this many game frames, then its next step runs (no v0 change)
         };
-        Step done(std::string m = "ok") { return Step{true, std::move(m), 0, {}, false, 0, 0}; }
+        Step done(std::string m = "ok") { return Step{true, std::move(m), 0, {}, false, 0, 0, 0}; }
+        Step waitFrames(int n)
+        {
+            Step s;
+            s.done = false;
+            s.wait = n;
+            return s;
+        }
         Step call(uint32_t addr, uint32_t a0 = 0, uint32_t a1 = 0, uint32_t a2 = 0, uint32_t a3 = 0)
         {
             Step s;
@@ -222,6 +243,7 @@ namespace gtasa::trainer
             StepFn step;
             ps2control::Reply reply;
             bool reported = false; // watchdog already answered
+            bool changes = true;   // [sa] achievements: the job changes the game (a cheat): the session lock. False: a sound, a read, a mod reload, a backup
         };
         uint32_t g_lastSpawned = 0, g_swapFrom = 0, g_prevVeh = 0; // g_prevVeh: the vehicle ridden when the spawn began (before the task clear); g_swapFrom: the vehicle the player left for a newly spawned one
         bool g_driveIn = true; // spawn a vehicle and sit in it (UI checkbox / `trainer drivein`); on by default, the choice is kept in sa.ini (trainer.drive_in)
@@ -232,18 +254,34 @@ namespace gtasa::trainer
         }
         std::mutex g_mutex;
         std::deque<Job> g_jobs;
+        constexpr size_t kMostJobs = 192; // a frame runs them all. Seven other players who appear at once ask for some ninety (sa_net.cpp); what does not fit is lost
+        std::atomic<bool> g_forbidden{false}; // setForbidden()
+        std::atomic<bool> g_shield{false};    // setShield()
+        const char *const kForbidden = "error the host has switched the trainer off";
+        // an action that may not be: says so once in a while; `reply` gets the reason
+        void refuseAction(const ps2control::Reply &reply)
+        {
+            static std::atomic<double> quiet{0.0};
+            if (const double now = sa_clock::nowMsF(); now >= quiet.load())
+            {
+                quiet = now + 1500.0;
+                toast(TR_NOOP("The host has switched the trainer off"), true);
+            }
+            if (reply)
+                reply(kForbidden);
+        }
 
-        void postSteps(StepFn f, ps2control::Reply reply = nullptr)
+        void postSteps(StepFn f, ps2control::Reply reply = nullptr, bool changes = true)
         {
             std::lock_guard<std::mutex> lock(g_mutex);
-            if (g_jobs.size() < 64)
-                g_jobs.push_back({std::move(f), std::move(reply)});
+            if (g_jobs.size() < kMostJobs)
+                g_jobs.push_back({std::move(f), std::move(reply), false, changes});
             else if (reply)
                 reply("error trainer queue full");
         }
-        void post(std::function<std::string(Game &)> f, ps2control::Reply reply = nullptr)
+        void post(std::function<std::string(Game &)> f, ps2control::Reply reply = nullptr, bool changes = true)
         {
-            postSteps([f](Game &g, uint32_t, int) { return done(f(g)); }, std::move(reply));
+            postSteps([f](Game &g, uint32_t, int) { return done(f(g)); }, std::move(reply), changes);
         }
 
         // ---- [sa] trainer beep: the game's own frontend sound (the menu's), through the game's audio engine ----
@@ -299,7 +337,7 @@ namespace gtasa::trainer
                     return callF(addr::kFnFrontendAudioEvent, addr::kFrontendAudioEntity, static_cast<uint32_t>(event), 0.0f, 1.0f);
                 g_beepSent.fetch_add(1);
                 return done();
-            });
+            }, nullptr, false); // a sound: no cheat
         }
         // classifies a toast text: "... off" / "... disabled" = off, "did not" / "cannot" / "failed" / "error" = error, else on
         void beepForText(const std::string &text)
@@ -332,6 +370,7 @@ namespace gtasa::trainer
             bool hasJob = false;
             int stage = 0;
             uint32_t v0 = 0, scratch = 0;
+            int wait = 0; // [sa] game frames the job still rests (Step::wait)
             std::chrono::steady_clock::time_point started; // [sa] when the current job began (trainer watchdog)
         } g_run;
 
@@ -355,18 +394,39 @@ namespace gtasa::trainer
                 }
                 if (!g_run.hasJob)
                 {
-                    std::lock_guard<std::mutex> lock(g_mutex);
+                    std::unique_lock<std::mutex> lock(g_mutex);
                     if (g_jobs.empty())
                         return true;
                     g_run.job = std::move(g_jobs.front());
                     g_jobs.pop_front();
+                    if (g_run.job.changes && g_forbidden.load(std::memory_order_relaxed))
+                    {
+                        const ps2control::Reply reply = std::move(g_run.job.reply);
+                        g_run.job = Job{};
+                        lock.unlock(); // the message's beep is a job too
+                        refuseAction(reply);
+                        continue;
+                    }
+                    if (g_run.job.changes) // [sa] achievements: the one place a trainer action reaches the game (docs/ACHIEVEMENTS.md "The session lock")
+                        gtasa::achievements::ruleHit("trainer-action");
                     g_run.hasJob = true;
                     g_run.started = std::chrono::steady_clock::now();
                     g_run.stage = 0;
                     g_run.v0 = 0;
+                    g_run.wait = 0;
+                }
+                if (g_run.wait > 0) // [sa] a step asked to rest: one frame less, and the frame goes on without it
+                {
+                    --g_run.wait;
+                    return true;
                 }
                 Game game{g_run.scratch};
                 const Step s = g_run.job.step(game, g_run.v0, g_run.stage++);
+                if (!s.done && s.wait > 0)
+                {
+                    g_run.wait = s.wait;
+                    return true;
+                }
                 if (s.done)
                 {
                     if (g_run.job.reply)
@@ -485,6 +545,14 @@ namespace gtasa::trainer
             if (!g_p.freecam.load())
             {
                 g_fc.have = false;
+                if (float src[3], front[3], up[3]; !g_checkpointUnwind && cam == addr::kTheCamera + kCamArray + kCamStride * rd8(addr::kTheCamera + 0x59u) &&
+                                                   gtasa::net::watch::camera(src, front, up)) // [sa] multiplayer: another player is watched
+                    for (int i = 0; i < 3; ++i)
+                    {
+                        wrf(cam + kCamSource + 4u * i, src[i]);
+                        wrf(cam + kCamFront + 4u * i, front[i]);
+                        wrf(cam + kCamUp + 4u * i, up[i]);
+                    }
                 // [sa] tuning garage: its orbit camera replaces the active camera's view the same way (sa_tuning.h)
                 if (gtasa::tuning::inputActive() && !g_checkpointUnwind &&
                     cam == addr::kTheCamera + kCamArray + kCamStride * rd8(addr::kTheCamera + 0x59u))
@@ -547,7 +615,9 @@ namespace gtasa::trainer
 
         void noclipTick();
         void setNoclip(bool on);
+        void plForbidden(); // [sa] "never wanted" gives the game its wanted level back
         void plTick(); // [sa] player options, sa_trainer_player.inc
+        void rcTick(); // [sa] the player in an RC vehicle, sa_trainer_rc.inc
         void plTeleportMarker(ps2control::Reply reply = nullptr); // [sa] the Teleport page row; defined in sa_trainer_player.inc
         void questTick(); // [sa] Experimental > Missions, sa_trainer_quest.inc
         void modEvictTick(); // [sa] live model refresh after a mod rescan (defined below modReload)
@@ -563,7 +633,7 @@ namespace gtasa::trainer
         void godTick(uint32_t ped)
         {
             static const bool proofs = sa_env::defaultOn("SA_TRAINER_GOD_PROOFS");
-            const bool on = ped && g_p.god.load();
+            const bool on = ped && g_p.god.load() && !g_forbidden.load();
             if (g_godPed && (!on || g_godPed != ped))
             {
                 if (g_godPed == ped) // god mode off: CJ's own bits back (a new player ped keeps its own)
@@ -591,7 +661,7 @@ namespace gtasa::trainer
         // event is simply not acted on (nothing of it was applied yet). SA_TRAINER_GOD_KILLS=0: as before (he dies).
         PS2Runtime::RecompiledFunction g_origDeathResponse = nullptr, g_origEventAdd = nullptr;
         std::atomic<uint32_t> g_godKillsSkipped{0};
-        bool godShields(uint32_t ped) { return ped && ped == playerPed() && g_p.god.load(); }
+        bool godShields(uint32_t ped) { return ped && ped == playerPed() && (g_shield.load() || (g_p.god.load() && !g_forbidden.load())); }
         void skipCall(R5900Context *ctx)
         {
             setReturnU32(ctx, 0);
@@ -622,18 +692,24 @@ namespace gtasa::trainer
 
         void tickPersistent()
         {
+            // [sa] achievements: a switch that keeps changing the game (god mode, no-clip, the frozen clock, never wanted, infinite armour,
+            // regeneration; also when sa.ini restored it at start) locks the session. Free camera and the menu itself do not count.
+            const bool allowed = !g_forbidden.load();
+            if (allowed && (g_p.god.load() || g_p.noclip.load() || g_p.freezeClock.load())) // the player page's switches lock in plTick
+                gtasa::achievements::ruleHit("trainer-switch");
             godTick(playerPed());
             if (g_p.noclip.load() && !g_ncPending)
             {
                 g_ncPending = true;
                 noclipTick();
             }
-            if (g_p.freezeClock.load())
+            if (allowed && g_p.freezeClock.load())
             {
                 wr8(addr::kClockHours, static_cast<uint8_t>(g_p.fh.load()));
                 wr8(addr::kClockMinutes, static_cast<uint8_t>(g_p.fm.load()));
             }
             plTick();
+            rcTick();
             questTick();
             tpSettleTick();
             modEvictTick();
@@ -696,7 +772,7 @@ namespace gtasa::trainer
                 if (!ped)
                     return std::string(kNoPed);
                 wrf(ped + kPedHealth, v);
-                toast(fmt<256>("Health set: %.0f", v));
+                toast(gt::tagged("Health set: {0}", {fmt<48>("%.0f", v)}));
                 return std::string("ok");
             });
         }
@@ -707,7 +783,7 @@ namespace gtasa::trainer
                 if (!ped)
                     return std::string(kNoPed);
                 wrf(ped + kPedArmour, v);
-                toast(fmt<256>("Armour set: %.0f", v));
+                toast(gt::tagged("Armour set: {0}", {fmt<48>("%.0f", v)}));
                 return std::string("ok");
             });
         }
@@ -718,7 +794,7 @@ namespace gtasa::trainer
                 const int32_t now = add ? cur + v : v;
                 wr32(addr::kPlayerMoney, static_cast<uint32_t>(now));
                 wr32(addr::kPlayerDisplayMoney, static_cast<uint32_t>(now));
-                toast(fmt<256>("Money: %d", now));
+                toast(gt::tagged("Money: {0}", {fmt<48>("%d", now)}));
                 return fmt<256>("ok %d", now);
             });
         }
@@ -730,7 +806,7 @@ namespace gtasa::trainer
                     return done(kNoPed);
                 if (stage == 0)
                     return call(addr::kFnSetWantedLevel, ped, static_cast<uint32_t>(std::clamp(level, 0, 6)));
-                toast(fmt<256>("Wanted level: %d", std::clamp(level, 0, 6)));
+                toast(gt::tagged("Wanted level: {0}", {fmt<48>("%d", std::clamp(level, 0, 6))}));
                 return done();
             }, std::move(reply));
         }
@@ -744,7 +820,7 @@ namespace gtasa::trainer
                 wr8(addr::kClockHours, static_cast<uint8_t>(g_p.fh.load()));
                 wr8(addr::kClockMinutes, static_cast<uint8_t>(g_p.fm.load()));
                 wr16(addr::kClockSeconds, 0);
-                toast(fmt<256>("Time set: %02d:%02d", g_p.fh.load(), g_p.fm.load()));
+                toast(gt::tagged("Time set: {0}:{1}", {fmt<48>("%02d", g_p.fh.load()), fmt<48>("%02d", g_p.fm.load())}));
                 return std::string("ok");
             });
         }
@@ -763,11 +839,24 @@ namespace gtasa::trainer
                 if (stage == 0)
                     return call(addr::kFnForceWeatherNow, static_cast<uint32_t>(id));
                 const char *wn = itemName(lists::weather(), id);
-                toast(fmt<256>("Weather: %s", wn ? wn : "?"));
+                toast(gt::tagged("Weather: {0}", {std::string(wn ? wn : "?")}));
                 return done();
             }, std::move(reply));
         }
         // the teleport before the safe one below (SA_TRAINER_TP_SAFE=0)
+        // [sa] Leaving an interior for the outside: the game's own exit turns the interior's extra colour set off (CTimeCycle::StopExtraColour(0)
+        // = flag 0, blend 0.0, nothing else). A trainer jump skipped that, so the whole outside kept the interior's dim grey light and a
+        // sky fading to black. Only when the area really goes from an interior to 0: outside-to-outside keeps whatever the story set.
+        // SA_TRAINER_TP_EXTRACOLOUR=0 = the old behaviour (left on).
+        void leaveInteriorLight(uint32_t oldArea, int newArea)
+        {
+            static const bool on = sa_env::defaultOn("SA_TRAINER_TP_EXTRACOLOUR");
+            if (!on || oldArea == 0 || newArea != 0)
+                return;
+            wr32(addr::kExtraColourOn, 0u);
+            wr32(addr::kExtraColourInter, 0u);
+        }
+
         void teleportOld(float x, float y, float z, ps2control::Reply reply, const char *label, int interior)
         {
             const std::string what = label ? fmt<256>("Teleport: %s", label) : fmt<256>("Teleported: %.0f, %.0f, %.0f", x, y, z);
@@ -785,6 +874,7 @@ namespace gtasa::trainer
                 {
                     if (stage == 0)
                     {
+                        leaveInteriorLight(rdu(addr::kCurrArea), interior);
                         wr32(addr::kCurrArea, static_cast<uint32_t>(interior));
                         wr8(ped + kEntityArea, static_cast<uint8_t>(interior));
                         if (driving)
@@ -928,7 +1018,9 @@ namespace gtasa::trainer
             h.probeBusy = true;
             const uint32_t seq = h.seq;
             const float x = h.x, y = h.y, z = h.z;
-            const bool queued = script::call(kOpTpGroundZ, {script::Arg::real(x), script::Arg::real(y), script::Arg::real(z + 3.0f), script::Arg::out()},
+            // inside a building 3 m up is the floor above: CJ came back on top of the room (Johnson house)
+            const float from = z + (rdu(addr::kCurrArea) ? 0.5f : 3.0f);
+            const bool queued = script::call(kOpTpGroundZ, {script::Arg::real(x), script::Arg::real(y), script::Arg::real(from), script::Arg::out()},
                                              [seq, x, y, z](const script::Result &r) {
                 TpHold &hh = g_tpHold;
                 if (!hh.active || hh.seq != seq)
@@ -987,6 +1079,7 @@ namespace gtasa::trainer
                     if (interior >= 0)
                     {
                         changed = rdu(addr::kCurrArea) != static_cast<uint32_t>(interior);
+                        leaveInteriorLight(rdu(addr::kCurrArea), interior);
                         wr32(addr::kCurrArea, static_cast<uint32_t>(interior));
                         wr8(ped + kEntityArea, static_cast<uint8_t>(interior));
                         if (driving)
@@ -1074,7 +1167,7 @@ namespace gtasa::trainer
                 if (stage == 1 && !noEquip)
                     return call(addr::kFnSetCurrentWeapon, ped, static_cast<uint32_t>(type));
                 const char *wn = itemName(lists::weapons(), type);
-                toast(fmt<256>("Weapon given: %s", wn ? wn : "?"));
+                toast(gt::tagged("Weapon given: {0}", {std::string(wn ? wn : "?")}));
                 return done();
             }, std::move(reply));
         }
@@ -1087,12 +1180,13 @@ namespace gtasa::trainer
                 if (stage == 0)
                     return call(fn);
                 const char *cn = itemName(lists::cheats(), index);
-                toast(fmt<256>("Cheat activated: %s", cn ? cn : "?"));
+                toast(gt::tagged("Cheat activated: {0}", {std::string(cn ? cn : "?")}));
                 return done();
             }, std::move(reply));
         }
         uint32_t plPedHandle(uint32_t ped); // sa_trainer_player.inc
         constexpr uint16_t kOpClearTasksNow = 0x0792; // CLEAR_CHAR_TASKS_IMMEDIATELY
+        constexpr uint16_t kOpWarpFromCar = 0x0362; // WARP_CHAR_FROM_CAR_TO_COORD
         void spawnVehicleSteps(int model, ps2control::Reply reply, bool drive);
 
         // [sa] drive = true: afterwards the player is warped into the driver's seat (the game's own CTaskSimpleCarSetPedInAsDriver::ProcessPed
@@ -1106,7 +1200,7 @@ namespace gtasa::trainer
             // vehicle (sa_newids.h) has one.
             if ((model < 400 || model > 611) && gtasa::newids::vehicleDonor(model) < 0)
             {
-                toast(fmt<256>("Vehicle %d does not exist", model));
+                toast(gt::tagged("Vehicle {0} does not exist", {fmt<48>("%d", model)}));
                 if (reply)
                     reply(fmt<256>("error model %d is not a vehicle model (400-611, or a mod's new vehicle: newids cars)", model));
                 return;
@@ -1138,8 +1232,20 @@ namespace gtasa::trainer
 
         void spawnVehicleSteps(int model, ps2control::Reply reply, bool drive)
         {
-            postSteps([model, drive](Game &g, uint32_t v0, int stage) {
-                if (stage >= 2)
+            // [sa] SETTLE (public issue 56): a bike spawned and seated in the same frame never ran one frame of its own before the
+            // player sat on it: its +0xAC (centre of mass height) kept the constructor's 0.1 instead of the handling's value (-0.09 on the
+            // Sanchez, set by the first physics frame of a bike nobody rides) and its front wheel lifted about 40 % more, in the
+            // acceleration and under braking, until CJ got off and on again. The seat of a car, bike or bicycle waits kSettle game frames
+            // (SA_TRAINER_SPAWN_SETTLE=0: seated at once, the old behaviour).
+            static const int kSettle = sa_env::intClamped("SA_TRAINER_SPAWN_SETTLE", 3, 0, 30);
+            struct Flow
+            {
+                int fin = 2;          // the stage at which the seat call has returned
+                bool placed = false;  // the car is turned, noted and owned (done once, the wait comes after it)
+            };
+            auto flow = std::make_shared<Flow>();
+            postSteps([model, drive, flow](Game &g, uint32_t v0, int stage) {
+                if (stage >= flow->fin)
                 {
                     // stage 2: the warp call has returned
                     const uint32_t ped = playerPed();
@@ -1179,16 +1285,17 @@ namespace gtasa::trainer
                     return call(addr::kFnVehicleCheat, static_cast<uint32_t>(model));
                 if (!v0)
                 {
-                    toast(fmt<256>("Vehicle %d did not spawn", model));
+                    toast(gt::tagged("Vehicle {0} did not spawn", {fmt<48>("%d", model)}));
                     return done(fmt<256>("error model %d did not spawn", model));
                 }
+                if (!flow->placed)
                 {
                     const char *vn = itemName(lists::vehicles(), model);
-                    toast(fmt<256>("Car spawned: %s", vn ? vn : "?"));
+                    toast(gt::tagged("Car spawned: {0}", {std::string(vn ? vn : "?")}));
                 }
                 // the game places it across the player's heading; turn it to face the same way (flat, upright, at rest)
                 const uint32_t ped = playerPed(), m = rdu(v0 + 0x14), pm = rdu(ped + 0x14);
-                if (inRam(m, 0x40) && inRam(pm, 0x40))
+                if (!flow->placed && inRam(m, 0x40) && inRam(pm, 0x40))
                 {
                     float fx = rdf(pm + 0x10), fy = rdf(pm + 0x14);
                     const float len = std::sqrt(fx * fx + fy * fy);
@@ -1202,7 +1309,24 @@ namespace gtasa::trainer
                     }
                 }
                 g_lastSpawned = v0;
-                gtasa::networld::noteTrainerCar(v0); // [sa] a joiner near the host clears its own street cars; keep this one
+                // [sa] the spawned car is the player's own: without this bit the game's seat code takes CJ sitting in it as car theft
+                // and raises the wanted level (public issue 55). SA_TRAINER_SPAWN_OWNED=0 = old behaviour.
+                static const bool owned = sa_env::defaultOn("SA_TRAINER_SPAWN_OWNED");
+                if (owned)
+                    wr8(v0 + addr::kVehFlags432, static_cast<uint8_t>(rd8(v0 + addr::kVehFlags432) | addr::kVehFlag432Taken));
+                // helicopters, planes and boats showed no such difference (checked +0xAC of seated-at-once and parked ones); they are
+                // seated at once, as before (type byte +0x5D0, eVehicleType: 3 heli, 4 plane, 5 boat, 7 / 8 the fixed-wing / rotor stand-ins FHELI / FPLANE)
+                const uint8_t vtype = rd8(v0 + 0x5D0u);
+                const bool afloatOrAir = vtype == 3 || vtype == 4 || vtype == 5 || vtype == 7 || vtype == 8;
+                if (drive && kSettle > 0 && !afloatOrAir && !flow->placed)
+                {
+                    flow->placed = true;
+                    flow->fin = 3; // the seat is the next stage's call, the finish the one after
+                    return waitFrames(kSettle);
+                }
+#if SA_FORK_COOP
+                gtasa::networld::noteTrainerCar(v0); // [sa fork] a joiner near the host clears its own street cars; keep this one
+#endif
                 uint32_t cur = 0;
                 // [sa] Already driving another vehicle (the usual case when spawning several in a row): leave it first, the way the
                 // game's own seat code leaves things (driver slot empty, ped not "in vehicle"), then sit in the new one. Before this the
@@ -1387,13 +1511,13 @@ namespace gtasa::trainer
                         if (plan->pos < plan->calls.size())
                             return next(plan->pos);
                         plan->phase = 3;
-                        toast(fmt<256>("Reloaded: %s", t.name.c_str()));
+                        toast(gt::tagged("Reloaded: {0}", {std::string(t.name.c_str())}));
                         if (plan->respawn)
                             spawnVehicle(t.model);
                         return done(plan->msg);
                     }
                 }
-            }, std::move(reply));
+            }, std::move(reply), false); // [sa] a mod reload (visual mods are no cheat)
         }
 
 
@@ -1435,7 +1559,7 @@ namespace gtasa::trainer
                 if (pos < ids.size())
                     return call(addr::kFnRemoveModel, ids[pos++]);
                 return done(fmt<256>("ok evicted %u model(s) of changed mod files", static_cast<unsigned>(ids.size())));
-            }, std::move(reply));
+            }, std::move(reply), false); // [sa] a mod reload (visual mods are no cheat)
         }
         void modEvictTick() // game thread, every frame: a rescan happened -> evict once the game has been still for ~1 s
         {
@@ -1489,10 +1613,10 @@ namespace gtasa::trainer
                 default:
                     if (!v0)
                     {
-                        toast(fmt<256>("Ped %s did not spawn", name.c_str()));
+                        toast(gt::tagged("Ped {0} did not spawn", {std::string(name.c_str())}));
                         return done(fmt<256>("error %s did not spawn (slot %d)", name.c_str(), slotModel));
                     }
-                    toast(fmt<256>("Ped spawned: %s", name.c_str()));
+                    toast(gt::tagged("Ped spawned: {0}", {std::string(name.c_str())}));
                     return done(fmt<256>("ok ped %08x %s slot %d", v0, name.c_str(), slotModel));
                 }
             }, std::move(reply));
@@ -1505,7 +1629,7 @@ namespace gtasa::trainer
                 const std::string name = gtasa::newids::virtualPedName(model);
                 if (name.empty())
                 {
-                    toast(fmt<256>("Ped %d does not exist", model));
+                    toast(gt::tagged("Ped {0} does not exist", {fmt<48>("%d", model)}));
                     if (reply)
                         reply(fmt<256>("error model %d is not a new ped (newids lists them)", model));
                     return;
@@ -1521,14 +1645,14 @@ namespace gtasa::trainer
             // vtable (JALR 0x0 at 0x2C16A4, main thread dormant = frozen game). Only the ids of the ped list are accepted.
             if (!allowSpecial && !(model >= 290 && model <= 299) && !itemName(lists::peds(), model))
             {
-                toast(fmt<256>("Ped %d does not exist", model));
+                toast(gt::tagged("Ped {0} does not exist", {fmt<48>("%d", model)}));
                 if (reply)
                     reply(fmt<256>("error model %d is not a ped model", model));
                 return;
             }
             if (model >= 290 && model <= 299 && !allowSpecial)
             {
-                toast(fmt<256>("Ped %d is a special-character slot (needs a model name)", model));
+                toast(gt::tagged("Ped {0} is a special-character slot (needs a model name)", {fmt<48>("%d", model)}));
                 if (reply)
                     reply(fmt<256>("error model %d is a special-character slot, not spawnable by id", model));
                 return;
@@ -1563,12 +1687,12 @@ namespace gtasa::trainer
                 {
                     if (!v0)
                     {
-                        toast(fmt<256>("Ped %d did not spawn", model));
+                        toast(gt::tagged("Ped {0} did not spawn", {fmt<48>("%d", model)}));
                         return done(fmt<256>("error model %d did not spawn", model));
                     }
                     {
                         const char *pn = itemName(lists::peds(), model);
-                        toast(fmt<256>("Ped spawned: %s", pn ? pn : "?"));
+                        toast(gt::tagged("Ped spawned: {0}", {std::string(pn ? pn : "?")}));
                     }
                     // face the player
                     const uint32_t m = rdu(ped + 0x14), pm = rdu(v0 + 0x14);
@@ -1603,6 +1727,29 @@ namespace gtasa::trainer
         {
             const uint32_t ped = playerPed();
             return ped ? static_cast<int>(rd16(ped + 0x22)) : -1;
+        }
+        // CJ's clothes, fat or muscles changed while another skin is worn: the game would build CJ into that skin's model, which stays a
+        // body lying in the air until the game is started again. Left out; going back to CJ builds him with whatever he wears by then.
+        // SA_TRAINER_SKIN_CLOTHES=0: as the game does it.
+        PS2Runtime::RecompiledFunction g_origRebuildPlayer = nullptr;
+        PS2_GUEST_CC void rebuildPlayerHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t ped = getRegU32(ctx, 4);
+            if (ctx->pc == addr::byfile::rwcheck::kFnRebuildPlayer && ped && ped == playerPed() && itemName(lists::peds(), rd16(ped + 0x22)) && rd16(ped + 0x22) != 0)
+            {
+                ctx->pc = getRegU32(ctx, 31);
+                return;
+            }
+            g_origRebuildPlayer(rdram, ctx, runtime);
+        }
+        // With the skin the game gives CJ the new model's line of pedstats.dat: he turns slower, and his temper is written into the line all people
+        // of that kind share. He keeps his own (line 0); the looks and the walk are the skin's.
+        PS2Runtime::RecompiledFunction g_origSetPedStats = nullptr;
+        PS2_GUEST_CC void setPedStatsHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (sa_guest::rd32(getRegU32(ctx, 4) + addr::net::kPedType) < 2u)
+                SET_GPR_U32(ctx, 5, 0u);
+            g_origSetPedStats(rdram, ctx, runtime);
         }
         void changeSkin(int model, ps2control::Reply reply = nullptr)
         {
@@ -1658,7 +1805,7 @@ namespace gtasa::trainer
                 {
                     g_skinBusy = false;
                     const char *pn = model == 0 ? "CJ" : itemName(lists::peds(), model);
-                    toast(fmt<256>("Skin: %s", pn ? pn : gtasa::newids::virtualPedName(model).c_str()));
+                    toast(gt::tagged("Skin: {0}", {std::string(pn ? pn : gtasa::newids::virtualPedName(model).c_str())}));
                     if (reply)
                         reply(fmt<256>("ok skin %d (model now %d)", model, playerSkinNow()));
                     return;
@@ -1718,12 +1865,8 @@ namespace gtasa::trainer
                         g_ncs.have = true;
                         g_ncs.ent = ent;
                     }
-                    const float speed = g_nc.fast.load() ? 45.0f : 9.0f;
                     g_ncs.heading -= g_nc.turn.load() * 2.4f * dt;
-                    const float h = g_ncs.heading, f = g_nc.fwd.load() * speed * dt, sd = g_nc.side.load() * speed * dt;
-                    g_ncs.pos[0] += -std::sin(h) * f + std::cos(h) * sd;
-                    g_ncs.pos[1] += std::cos(h) * f + std::sin(h) * sd;
-                    g_ncs.pos[2] += g_nc.vert.load() * speed * dt;
+                    core::noclip::flyStep(g_ncs.pos, g_ncs.heading, {g_nc.fwd.load(), g_nc.side.load(), g_nc.vert.load(), g_nc.fast.load()}, dt);
                     return call(addr::kFnWorldRemove, ent);
                 }
                 if (stage == 1)
@@ -1748,6 +1891,8 @@ namespace gtasa::trainer
 
         void setFreecam(bool on)
         {
+            if (on && g_forbidden.load())
+                return refuseAction(nullptr);
             if (on)
                 setNoclip(false);
             g_fc.have = false;
@@ -1759,6 +1904,8 @@ namespace gtasa::trainer
 
         void setNoclip(bool on)
         {
+            if (on && g_forbidden.load())
+                return refuseAction(nullptr);
             if (on)
                 g_p.freecam = false;
             g_ncs.have = false;
@@ -1858,48 +2005,18 @@ namespace gtasa::trainer
             bool haveSaved = false;
         } g_ui;
 
-        // right edge, top to bottom; newest at the bottom of the stack
         void drawToasts()
         {
-            std::lock_guard<std::mutex> lock(g_toastMutex);
-            const auto now = std::chrono::steady_clock::now();
-            g_toasts.erase(std::remove_if(g_toasts.begin(), g_toasts.end(),
-                                          [&](const Toast &t) { return std::chrono::duration<float>(now - t.born).count() > t.seconds; }),
-                           g_toasts.end());
-            if (g_toasts.empty())
-                return;
-            // [sa] drawn on the foreground list in the Field Kit look (slate card, amber stripe), the same for the trainer and the F2 menu
-            // [uipolish] the shared look and text size (ui/theme.h), inside the safe area
-            const ui::theme::Metrics &m = ui::theme::metrics();
-            const ui::theme::Palette &P = ui::theme::palette();
-            ImDrawList *dl = ImGui::GetForegroundDrawList();
-            ImFont *font = ImGui::GetFont();
-            const float fs = ui::theme::bodySize(0.95f);
-            const float padX = fs * 0.8f, padY = fs * 0.5f, gap = fs * 0.35f, bar = std::max(3.0f * m.px, ui::theme::snap(fs * 0.16f));
-            float y = m.y0 + (m.y1 - m.y0) * 0.28f; // below the HUD's money / health block
-            for (const Toast &t : g_toasts)
-            {
-                const float age = std::chrono::duration<float>(now - t.born).count();
-                const float a = std::clamp((t.seconds - age) / kToastFade, 0.0f, 1.0f);
-                const float maxW = std::max(fs * 14.0f, (m.x1 - m.x0) * 0.4f);
-                const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, maxW, t.text.c_str());
-                const float w = ts.x + padX * 2.0f + bar, h = ts.y + padY * 2.0f;
-                const float x1 = m.x1 - fs * 0.7f, x0 = x1 - w;
-                const float r = ui::theme::snap(fs * 0.4f);
-                dl->AddRectFilled(ImVec2(x0, y + fs * 0.08f), ImVec2(x1, y + h + fs * 0.16f), ui::theme::rgba(0, 0, 0, 0.25f * a), r);
-                dl->AddRectFilled(ImVec2(x0, y), ImVec2(x1, y + h), ui::theme::withAlpha(P.panel, 0.94f * a), r);
-                dl->AddRect(ImVec2(x0, y), ImVec2(x1, y + h), ui::theme::withAlpha(P.edge, a), r, 0, std::max(1.0f, m.px));
-                dl->AddRectFilled(ImVec2(x0, y), ImVec2(x0 + bar, y + h), ui::theme::withAlpha(P.accent, a), r, ImDrawFlags_RoundCornersLeft);
-                dl->AddText(font, fs, ImVec2(x0 + bar + padX, y + padY), ui::theme::withAlpha(P.text, a), t.text.c_str(), nullptr, maxW);
-                y += h + gap;
-            }
+            // below what a script drew there (the score list)
+            ui::toast::draw(&luahud::belowScriptBoxes);
         }
-        struct Row; // [sa] the Player page's options (sa_trainer_player.inc, after the menu)
+        using ui::tabmenu::Row; // [sa] the Player page's options (sa_trainer_player.inc, after the menu)
         void plRowsTop(std::vector<Row> &rows, const Status &s);
         void plRowsBottom(std::vector<Row> &rows, const Status &s);
 #include "game/sa_trainer_quest.inc" // [sa] Experimental page: Start a mission (replay mode)
 #include "game/sa_trainer_menu.inc"
 #include "game/sa_trainer_player.inc"
+#include "game/sa_trainer_rc.inc"
     }
 
     void install(PS2Runtime &runtime)
@@ -1918,15 +2035,20 @@ namespace gtasa::trainer
         g_installed = true;
         plInit();
         g_driveIn = settings::state("trainer.drive_in") != "0"; // a missing key means on
-        if (!sa_hook::tryReplace(runtime, addr::kFnFrontendAudioEvent, &frontendHook, g_origFrontend))
+        questInstall(runtime); // [sa] Experimental > Missions
+        if (!core::hook::tryReplace(runtime, addr::kFnFrontendAudioEvent, &frontendHook, g_origFrontend))
             std::fprintf(stderr, "[sa-trainer] cannot hook the frontend audio event; trainer beep off\n");
-        sa_hook::tryReplace(runtime, addr::kFnFrontendAudioThunk, &frontendThunkHook, g_origFrontendThunk);
-        if (sa_env::defaultOn("SA_TRAINER_GOD_KILLS") && (!sa_hook::tryReplace(runtime, addr::kFnDeathEventResponse, &deathResponseHook, g_origDeathResponse) ||
-                                                          !sa_hook::tryReplace(runtime, addr::kFnEventGroupAdd, &eventAddHook, g_origEventAdd)))
+        core::hook::tryReplace(runtime, addr::kFnFrontendAudioThunk, &frontendThunkHook, g_origFrontendThunk);
+        if (sa_env::defaultOn("SA_TRAINER_SKIN_CLOTHES"))
+            core::hook::replace(runtime, addr::byfile::rwcheck::kFnRebuildPlayer, &rebuildPlayerHook, g_origRebuildPlayer, "trainer");
+        if (skinKeepsStats())
+            core::hook::replace(runtime, addr::net::kFnSetPedStats, &setPedStatsHook, g_origSetPedStats, "trainer");
+        if (sa_env::defaultOn("SA_TRAINER_GOD_KILLS") && (!core::hook::tryReplace(runtime, addr::kFnDeathEventResponse, &deathResponseHook, g_origDeathResponse) ||
+                                                          !core::hook::tryReplace(runtime, addr::kFnEventGroupAdd, &eventAddHook, g_origEventAdd)))
             std::fprintf(stderr, "[sa-trainer] cannot hook the death response / event add; god mode does not stop vehicle-explosion and script kills\n");
         if (sa_env::defaultOn("SA_TRAINER_FREECAM"))
         {
-            if (!sa_hook::tryReplace(runtime, addr::kFnCamProcess, &camHook, g_origCam))
+            if (!core::hook::tryReplace(runtime, addr::kFnCamProcess, &camHook, g_origCam))
                 std::fprintf(stderr, "[sa-trainer] cannot hook CCam::Process; free camera off\n");
         }
         // [exit] every overlay screen, for the audit (ui/overlay_exit.h; tools/overlay_exits_check.py, tools/overlay_exits_live.py)
@@ -1967,7 +2089,7 @@ namespace gtasa::trainer
                     return reply("error no player ped");
                 return postSteps([ev](Game &, uint32_t, int stage) {
                     return stage == 0 ? callF(addr::kFnFrontendAudioEvent, addr::kFrontendAudioEntity, static_cast<uint32_t>(ev), 0.0f, 1.0f) : done();
-                }, reply);
+                }, reply, false);
             }
             if (is("goto")) // [uipolish2] trainer goto A/B: open the pages by name from the main page ("/" = the main page)
             {
@@ -1989,7 +2111,7 @@ namespace gtasa::trainer
                 return reply(out);
             }
             if (is("help")) // [uipolish2] the help line drawn for the highlighted row
-                return reply("ok " + g_panelHelp);
+                return reply("ok " + ui::tabmenu::panelHelp());
             if (is("open") || is("close"))
             {
                 g_open = is("open");
@@ -2027,15 +2149,15 @@ namespace gtasa::trainer
                 if (!g_stack.empty() && chipKindOf(g_stack.back()) >= 0)
                 {
                     const int k = chipKindOf(g_stack.back());
-                    out += " chip=" + chipName(k, currentChip(k));
+                    out += " chip=" + gt::plainText(chipName(k, currentChip(k)));
                     if (k == PK_Tune) // [sa] the garage's categories (tools/menu_ux_live.py)
                     {
                         out += " chips=";
                         for (int c = 0; c < chipCount(k); ++c)
-                            out += (c ? "," : "") + chipName(k, c);
+                            out += (c ? "," : "") + gt::plainText(chipName(k, c));
                     }
                 }
-                return reply(out + " " + ui::theme::describe() + (g_open ? g_shellInfo + g_panelInfo : std::string()));
+                return reply(out + " " + ui::theme::describe() + (g_open ? ui::tabmenu::shellInfo() + ui::tabmenu::panelInfo() : std::string()));
             }
             // trainer pad up|down|left|right|south|east|north|west|l1|r1|l2|r2|start|select|none ...: injected pad buttons for the panel (tests; held until "none")
             if (is("pad"))
@@ -2074,12 +2196,12 @@ namespace gtasa::trainer
                 if (n < 2)
                 {
                     for (int c = kChipAll; c < chipCount(k); ++c)
-                        out += fmt<256>(" %s=%d;", chipName(k, c).c_str(), static_cast<int>(pkRows(k, c).size()));
+                        out += fmt<256>(" %s=%d;", gt::plainText(chipName(k, c)).c_str(), static_cast<int>(pkRows(k, c).size()));
                     return reply(out);
                 }
                 int chip = -1;
                 for (int c = 0; c < chipCount(k); ++c)
-                    if (lower(chipName(k, c)) == lower(chipArg))
+                    if (lower(gt::plainText(chipName(k, c))) == lower(chipArg))
                         chip = c;
                 if (chip < 0)
                     return reply("error unknown chip");
@@ -2338,18 +2460,55 @@ namespace gtasa::trainer
     }
 
     bool guestAvailable() { return g_installed; }
+    uint32_t heldOnMission() { return quest::g_heldOnMission.load(std::memory_order_relaxed); }
     void addFrameCallback(std::function<void()> fn) { g_frameCallbacks.push_back(std::move(fn)); }
     void showToast(const std::string &text) { toast(text, true); }
     void showToast(const std::string &text, float seconds) { toast(text, true, seconds); }
+    int modelOfWeapon(int type) { return weaponModel(type); }
+    bool skinKeepsStats()
+    {
+        static const bool on = sa_env::defaultOn("SA_SKIN_STATS"); // 0: as the game does it
+        return on;
+    }
     bool playerReady() { return g_installed && playerPed() != 0; }
-    uint8_t *guestRam() { return g_installed ? g_ram : nullptr; }
-    bool postGuest(GuestStepFn step)
+    bool missionReplay() { return quest::active(); }
+    bool playFrontendSound(int event)
+    {
+        if (!g_installed || !g_origFrontend || playerPed() == 0)
+            return false;
+        postBeep(event);
+        return true;
+    }
+    bool pictureCovered()
+    {
+        if (!g_installed || !g_ram)
+            return false;
+        return g_ram[addr::kMenuActive] != 0 || playerPed() == 0 || g_ram[addr::kFadeValue] > 200; // [sa] pause menu / loading / title / a fade to black
+    }
+    bool toastRect(float &l, float &t, float &r, float &b)
+    {
+        return ui::toast::rect(l, t, r, b);
+    }
+    bool forbidden() { return g_forbidden.load(std::memory_order_relaxed); }
+    void setShield(bool on) { g_shield = on; }
+    void setForbidden(bool on)
+    {
+        if (g_forbidden.exchange(on) == on || !on)
+            return;
+        if (g_p.noclip.load())
+            setNoclip(false);
+        if (g_p.freecam.load())
+            setFreecam(false);
+        plForbidden();
+    }
+    uint8_t *guestRam() { return t_ramView ? t_ramView : g_installed ? g_ram : nullptr; } // t_ramView: game/sa_ramview.h
+    bool postGuest(GuestStepFn step, bool changesGame)
     {
         if (!g_installed)
             return false;
         {
             std::lock_guard<std::mutex> lock(g_mutex);
-            if (g_jobs.size() >= 64)
+            if (g_jobs.size() >= kMostJobs)
                 return false;
         }
         postSteps([step = std::move(step)](Game &g, uint32_t v0, int stage) {
@@ -2360,7 +2519,7 @@ namespace gtasa::trainer
             s.addr = gs.addr;
             std::copy(gs.a, gs.a + 4, s.a);
             return s;
-        });
+        }, nullptr, changesGame);
         return true;
     }
 
@@ -2371,19 +2530,33 @@ namespace gtasa::trainer
         const int key = settings::value("controls.trainer_key");
         bool toggle = platform::keyPressed(key) || ps2control::keyPressed(key);
         toggle = input::takeRequest(input::Request::Trainer) || toggle; // the touch controls' trainer button (no F5 on a phone)
-        const bool ins = platform::keyPressed(platform::KEY_INSERT) || ps2control::keyPressed(platform::KEY_INSERT);
+        bool ins = platform::keyPressed(platform::KEY_INSERT) || ps2control::keyPressed(platform::KEY_INSERT);
+        // [sa] ui.trainer_menu off: THE gate for the player's ways in (the key, Insert, the pad chord, the touch button all end
+        // here as `toggle`). The requests above are still taken so none waits for the setting to come back on. The control channel
+        // (`trainer open`, tests) is not a player and sets g_open itself.
+        if (!ui::prompts::trainerMenuOn())
+            toggle = ins = false;
         drawToasts();
+        platform::second::Scope there(screen2::menusThere()); // [sa] on the second screen, when there is one; the toasts are not
         menuFrame(toggle || ins);
     }
 
-    void notify(const std::string &text) { toast(text); }
+    void notify(const std::string &text, float seconds) { toast(text, false, seconds > 0.0f ? seconds : kSeconds); }
 
     bool openTab(const std::string &tab)
     {
-        if (!g_installed)
+        if (!g_installed || !ui::prompts::trainerMenuOn()) // [sa] ui.trainer_menu off: the pages that return here (keymap, text form) stay shut
             return false;
         cmdNav(tab, "");
         g_open = true;
+        return true;
+    }
+
+    bool openModsPage(int page)
+    {
+        if (!openTab("mods"))
+            return false;
+        g_pendingModsPage = page;
         return true;
     }
 
@@ -2395,6 +2568,27 @@ namespace gtasa::trainer
             "audio.trainer_beep", "Trainer beep",
             "A short sound when a menu action is done.",
             1, "SA_TRAINER_BEEP");
+        // [sa] ui.trainer_menu (SA_TRAINER_MENU=0: off): the player cannot open the trainer menu. Only the menu is gated: the hook, the toasts,
+        // the mod scripts and the job queue stay (SA_TRAINER=0 removes those too). Switching it off closes an open menu.
+        settings::Rows{"Keyboard & mouse", "Menus"}.toggle(
+            "ui.trainer_menu", "Trainer menu (F5)",
+            "Lets you open the trainer menu (F5, Insert, pad chord, touch button). Off: the menu and its Mods, CLEO and Tools pages "
+            "are closed, so manage mods and CLEO scripts from the launcher. F2, scripts and toasts keep working. Ends no-clip and free camera; other cheats stay on.",
+            1, "SA_TRAINER_MENU", [](int on) {
+                ui::prompts::setTrainerMenuOn(on != 0);
+                if (!on && g_installed && g_open) // closes cleanly: the next menuFrame() releases the game's input
+                {
+                    g_open = false;
+                    g_takeUntil = 0.0;
+                }
+                if (!on) // these two take the game's controls and only the menu ends them: the player would be stuck in them
+                {
+                    if (freecamActive())
+                        setFreecam(false);
+                    if (noclipActive())
+                        setNoclip(false);
+                }
+            });
         // [sa] Menus lock the game's controls (docs/UX_MENUS.md): F2 and the F5 menu take the keyboard, the mouse and the pad
         settings::Rows{"Keyboard & mouse", "Menus"}.toggle(
             "ui.menu_locks_input", "Menus lock the game's controls",
@@ -2426,8 +2620,8 @@ namespace gtasa::trainer
             g_padHeld = 0;
             return;
         }
-        // [exit] Start closes the menu: the game must not pause behind it (padlock::kStart is in the mask)
-        g_padHeld = padlock::filter(btns, lx, ly, rx, ry, settings::value("ui.menu_locks_input") != 0 || padchord::openedByChord()); // [sa] a menu the pad opened owns the whole pad
+        // [exit] Start closes the menu: the game must not pause behind it (core::padlock::kStart is in the mask)
+        g_padHeld = core::padlock::filter(btns, lx, ly, rx, ry, settings::value("ui.menu_locks_input") != 0 || padchord::openedByChord()); // [sa] a menu the pad opened owns the whole pad
     }
 
     bool noclipActive() { return g_installed && g_p.noclip.load(); }

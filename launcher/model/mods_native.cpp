@@ -1,14 +1,18 @@
+#include "util/env.h"
 #include "mods_native.h"
 #include "json.h"
 
-#include "game/sa_mod_external.h" // SA_MODEXT_RUNS, isAllFailedError: whether this device runs an installed unpacker
-#include "game/sa_mod_install.h"
+#include "core/mods/mod_clickteam.h" // an Install Creator installer waits like an archive
+#include "core/mods/mod_external.h" // SA_MODEXT_RUNS: whether this is a computer
+#include "core/mods/mod_install.h"
+#include "core/mods/mod_pack.h"   // which parts of a pack stay off
+#include "core/mods/mod_meta.h" // packKey
+#include "core/mods/mod_status.h" // the chip of a mod: does it work
 #include "util/u8path.h" // u8 / pathOf
-#include "util/file_io.h" // uniqueDir
 #include "util/kv.h"  // truthy: the shared key=value helpers
 #include "util/str.h" // lower / trim: the shared string helpers
 #ifdef SA_MODS_ZLIB
-#include "game/sa_mod_install_zlib.h"
+#include "core/mods/mod_install_zlib.h"
 #endif
 
 #include <algorithm>
@@ -27,7 +31,8 @@
 namespace launcher::modsnative
 {
     namespace fs = std::filesystem;
-    namespace mi = gtasa::modinstall;
+    namespace mi = core::modinstall;
+    namespace ms = core::modstatus;
 
     namespace
     {
@@ -41,14 +46,14 @@ namespace launcher::modsnative
 
         using sa_util::lower;
         using sa_util::trim;
-        std::string extOf(const fs::path &p) { return lower(p.extension().string()); }
+        std::string extOf(const fs::path &p) { return lower(sa_util::u8(p.extension())); }
         using sa_util::pathOf; // UTF-8 text as a path (src/util/u8path.h)
         using sa_util::u8;     // a path as UTF-8 text
 
         // ---- JSON text out ----
         // ---- the file kinds (tools/mods.py) ----
         using sa_util::isOneOf; // e is one of the names (src/util/str.h)
-        using mi::isAudio; // the loader's file kinds: src/game/sa_mod_install.h
+        using mi::isAudio; // the loader's file kinds: src/core/mods/mod_install.h
         using mi::isData;
         using mi::isDisc;
         bool isScript(const std::string &e) { return e == ".lua"; }
@@ -60,7 +65,7 @@ namespace launcher::modsnative
             std::error_code ec;
             for (const fs::directory_entry &d : fs::directory_iterator(dir, ec))
                 out.push_back(d.path());
-            std::sort(out.begin(), out.end(), [](const fs::path &a, const fs::path &b) { return a.string() < b.string(); });
+            std::sort(out.begin(), out.end(), [](const fs::path &a, const fs::path &b) { return sa_util::u8(a) < sa_util::u8(b); });
             return out;
         }
         // the folders the lists show: not hidden, not the inbox
@@ -70,7 +75,7 @@ namespace launcher::modsnative
             std::error_code ec;
             for (const fs::path &p : children(root))
             {
-                const std::string n = p.filename().string();
+                const std::string n = sa_util::u8(p.filename());
                 if (fs::is_directory(p, ec) && !n.empty() && n[0] != '.' && n != kInbox)
                     out.push_back(p);
             }
@@ -79,7 +84,7 @@ namespace launcher::modsnative
 
         // ---- modmanager.ini ----
         using Pairs = std::vector<std::pair<std::string, std::string>>;
-        using State = mi::ManagerIni; // the one reader / text form: src/game/sa_mod_install.h
+        using State = mi::ManagerIni; // the one reader / text form: src/core/mods/mod_install.h
         void writeState(const fs::path &root, const State &st)
         {
             const fs::path tmp = root / ".modmanager.ini.tmp";
@@ -135,8 +140,10 @@ namespace launcher::modsnative
         struct Described
         {
             std::set<std::string> kinds;
-            long files = 0, unsupported = 0;
+            long files = 0, plugins = 0; // plugins: PC code (.asi .dll .exe .cleo)
             long long size = 0;
+            ms::Print print;
+            ms::Guess guess;
             std::set<std::string> names; // what the mod replaces (lower-case file names), for conflicts
         };
         Described describe(const fs::path &folder)
@@ -148,12 +155,17 @@ namespace launcher::modsnative
                 std::error_code e2;
                 if (!it->is_regular_file(e2) && !it->is_symlink(e2))
                     continue;
-                const std::string name = it->path().filename().string(), e = extOf(it->path());
+                const std::string name = sa_util::u8(it->path().filename()), e = extOf(it->path());
                 ++d.files;
                 const auto sz = fs::file_size(it->path(), e2);
                 if (!e2)
                     d.size += (long long)sz;
-                if (isScript(e))
+                d.guess.add(sa_util::lowerAscii(u8(it->path().filename())));
+                if (const auto time = fs::last_write_time(it->path(), e2); !e2)
+                    d.print.add(ms::slashed(u8(it->path().lexically_relative(folder))), (unsigned long long)sz, ms::unixSeconds(time));
+                if (isOneOf(e, {".asi", ".dll", ".exe", ".cleo"}))
+                    ++d.plugins;
+                else if (isScript(e) || isProgram(e))
                     d.kinds.insert("script");
                 else if (isOneOf(e, {".dff", ".txd", ".col"}))
                     d.kinds.insert("model");
@@ -161,10 +173,13 @@ namespace launcher::modsnative
                     d.kinds.insert("data");
                 else if (e == ".ifp")
                     d.kinds.insert("animation");
-                else if (isProgram(e) || isAudio(e))
-                    ++d.unsupported;
+                else if (isAudio(e))
+                    d.kinds.insert("sound");
+                else if (core::modkinds::isOfGame(e))
+                    d.kinds.insert("data");
                 const std::string l = lower(name);
-                if ((isDisc(e) || isData(e) || isScript(e) || isProgram(e) || isAudio(e)) && l != "mod.ini" && l != "readme.txt")
+                // not .lua: a mod runs its own main.lua, nobody else's
+                if ((isDisc(e) || isData(e) || isProgram(e) || isAudio(e) || core::modkinds::isOfGame(e)) && l != "mod.ini" && l != "readme.txt")
                     d.names.insert(l);
             }
             return d;
@@ -196,11 +211,11 @@ namespace launcher::modsnative
                 std::vector<fs::path> names = children(folder);
                 for (const fs::path &p : names)
                 {
-                    const std::string e = extOf(p), n = p.filename().string();
+                    const std::string e = extOf(p), n = sa_util::u8(p.filename());
                     unsigned long long size = 0;
                     if (folder != root && fs::is_directory(p, ec) && !n.empty() && n[0] != '.')
                         size = folderBytes(p);
-                    else if (fs::is_regular_file(p, ec) && (e == ".zip" || e == ".7z" || e == ".rar"))
+                    else if (fs::is_regular_file(p, ec) && (e == ".zip" || e == ".7z" || e == ".rar" || (e == ".exe" && core::clickteam::isInstaller(p))))
                     {
                         size = (unsigned long long)fs::file_size(p, ec);
                         if (ec)
@@ -208,13 +223,22 @@ namespace launcher::modsnative
                     }
                     else
                         continue;
-                    const std::string why = mi::inboxFailure(root, p); // a phone's game could not install it
+                    const std::string why = mi::inboxFailure(root, p); // it was tried on this phone and could not be installed
                     o += std::string(first ? "" : ", ") + "{\"name\": " + jsonQuote(n) + ", \"size\": " + std::to_string(size) +
-                         (why.empty() ? std::string() : ", \"error\": " + jsonQuote(why) + ", \"cannot_unpack\": " + (mi::cannotUnpackHere(why) ? "true" : "false")) + "}";
+                         (why.empty() ? std::string() : ", \"error\": " + jsonQuote(why)) + "}";
                     first = false;
                 }
             }
             return o + "]";
+        }
+
+        // is it on: the mod manager's switch, else its own mod.ini
+        bool modIsOn(const std::map<std::string, std::string> &ini, const std::map<std::string, std::string> &switches, const std::string &folder)
+        {
+            if (const auto it = switches.find(lower(folder)); it != switches.end())
+                return truthy(it->second);
+            const std::string own = get(ini, "enabled", "1");
+            return !(own == "0" || own == "false" || own == "no" || own == "off");
         }
 
         std::string listing(const fs::path &root)
@@ -222,28 +246,27 @@ namespace launcher::modsnative
             std::error_code ec;
             const State st = mi::readManagerIni(root / kState);
             const auto switches = lowerMap(st.enabled), order = lowerMap(st.priority), allowed = lowerMap(st.allow);
+            const core::modpack::LeftOff leftOff = core::modpack::readLeftOff(root);
             struct Mod
             {
-                std::string name, title, pack, author, version, path, description, homepage, allowed;
+                std::string name, title, pack, packId, packVersion, author, version, path, description, homepage, allowed, id;
                 bool enabled = true, wantsScript = false;
                 Described d;
                 int priority = 50;
                 double added = 0;
                 std::vector<std::string> conflicts;
                 size_t conflictFiles = 0;
+                ms::Status status;
             };
             std::vector<Mod> mods;
             if (fs::is_directory(root, ec))
                 for (const fs::path &p : modFolders(root))
                 {
                     Mod m;
-                    m.name = p.filename().string();
+                    m.name = sa_util::u8(p.filename());
                     const auto ini = modIni(p);
                     m.title = get(ini, "name").empty() ? m.name : get(ini, "name");
-                    const std::string own = get(ini, "enabled", "1");
-                    m.enabled = !(own == "0" || own == "false" || own == "no" || own == "off");
-                    if (auto it = switches.find(lower(m.name)); it != switches.end())
-                        m.enabled = truthy(it->second);
+                    m.enabled = modIsOn(ini, switches, m.name);
                     m.d = describe(p);
                     const auto t = fs::last_write_time(p, ec);
                     if (!ec)
@@ -256,6 +279,8 @@ namespace launcher::modsnative
                     auto pr = order.find(lower(m.name));
                     m.priority = toInt(pr != order.end() ? pr->second : get(ini, "priority", "50"), 50);
                     m.pack = get(ini, "pack");
+                    m.packId = get(ini, "pack_id");
+                    m.packVersion = get(ini, "pack_version");
                     m.author = get(ini, "author");
                     m.version = get(ini, "version");
                     m.path = u8(p);
@@ -263,7 +288,9 @@ namespace launcher::modsnative
                     m.homepage = get(ini, "homepage");
                     if (auto a = allowed.find(lower(m.name)); a != allowed.end())
                         m.allowed = a->second;
-                    m.wantsScript = fs::is_directory(p / "cleo", ec) || get(ini, "permissions").find("cleo_globals") != std::string::npos;
+                    m.id = get(ini, "id");
+                    m.wantsScript = fs::is_directory(p / "cleo", ec) || fs::is_regular_file(p / "scripts" / "main.lua", ec);
+                    m.allowed = ms::accessRevoked(m.allowed) ? "" : ms::kPermissions;
                     mods.push_back(std::move(m));
                 }
             for (Mod &m : mods)
@@ -286,6 +313,20 @@ namespace launcher::modsnative
                 std::sort(m.conflicts.begin(), m.conflicts.end());
                 m.conflictFiles = shared.size();
             }
+            // does it work: the game's own answer of its last start, else a guess (src/core/mods/mod_status.h)
+            const ms::Records records = ms::readRecords(root);
+            std::set<std::string> on;
+            for (const Mod &m : mods)
+                if (m.enabled)
+                    for (const std::string &n : {m.name, m.title, m.id})
+                        if (!n.empty())
+                            on.insert(sa_util::lowerAscii(n));
+            for (Mod &m : mods)
+            {
+                const auto rec = records.find(sa_util::lowerAscii(m.name));
+                m.status = ms::shownStatus(rec == records.end() ? nullptr : &rec->second, {m.enabled, !m.allowed.empty(), m.d.print.text()},
+                                      [&on](const std::string &name) { return on.count(sa_util::lowerAscii(name)) != 0; }, m.d.guess);
+            }
             std::sort(mods.begin(), mods.end(), [](const Mod &a, const Mod &b) {
                 if (a.added != b.added)
                     return a.added > b.added;
@@ -301,10 +342,13 @@ namespace launcher::modsnative
                 std::vector<std::string> kinds(m.d.kinds.begin(), m.d.kinds.end());
                 o += std::string(i ? ", " : "") + "{\"name\": " + jsonQuote(m.name) + ", \"title\": " + jsonQuote(m.title) + ", \"enabled\": " +
                      (m.enabled ? "true" : "false") + ", \"kinds\": " + jsonList(kinds) + ", \"files\": " + std::to_string(m.d.files) +
-                     ", \"size\": " + std::to_string(m.d.size) + ", \"unsupported\": " + std::to_string(m.d.unsupported) +
-                     ", \"pack\": " + jsonQuote(m.pack) + ", \"author\": " + jsonQuote(m.author) + ", \"version\": " + jsonQuote(m.version) + ", \"path\": " + jsonQuote(m.path) +
+                     ", \"size\": " + std::to_string(m.d.size) + ", \"unsupported\": " + std::to_string(m.d.plugins) +
+                     ", \"pack\": " + jsonQuote(m.pack) + ", \"pack_id\": " + jsonQuote(m.packId) + ", \"pack_version\": " + jsonQuote(m.packVersion) +
+                     ", \"left_off\": " + (core::modpack::staysOff(leftOff, core::modmeta::packKey(m.pack), m.name) ? "true" : "false") + ", \"author\": " + jsonQuote(m.author) + ", \"version\": " + jsonQuote(m.version) + ", \"path\": " + jsonQuote(m.path) +
                      ", \"description\": " + jsonQuote(m.description) + ", \"homepage\": " + jsonQuote(m.homepage) + ", \"priority\": " + std::to_string(m.priority) +
                      ", \"added\": " + added + ", \"allowed\": " + jsonQuote(m.allowed) + ", \"wants_script\": " + (m.wantsScript ? "true" : "false") +
+                     ", \"chip\": " + jsonQuote(ms::chipKey(m.status.chip)) + ", \"why\": " + jsonQuote(m.status.why) + ", \"why_n\": " + std::to_string(m.status.n) +
+                     ", \"why_name\": " + jsonQuote(m.status.name) +
                      ", \"conflicts\": " + jsonList(m.conflicts) + ", \"conflict_files\": " + std::to_string(m.conflictFiles) + "}";
             }
             return o + "], \"inbox\": " + inboxJson(root) + "}";
@@ -328,19 +372,42 @@ namespace launcher::modsnative
                    ", \"message\": " + jsonQuote(message) + "}";
         }
 
+        // before `names` are switched off together: a pack that is off as a whole then keeps which parts were off already
+        void noteLeftOff(const fs::path &root, const State &st, const std::vector<std::string> &names)
+        {
+            const auto switches = lowerMap(st.enabled);
+            std::vector<core::modpack::PartState> all;
+            for (const fs::path &p : modFolders(root))
+            {
+                const auto ini = modIni(p);
+                const std::string folder = sa_util::u8(p.filename());
+                all.push_back({folder, core::modmeta::packKey(get(ini, "pack")), modIsOn(ini, switches, folder)});
+            }
+            core::modpack::LeftOff l = core::modpack::readLeftOff(root);
+            if (core::modpack::rememberLeftOff(l, all, names))
+                core::modpack::writeLeftOff(root, l);
+        }
+
         std::string switchAll(const fs::path &root, bool on)
         {
             State st = mi::readManagerIni(root / kState);
+            const auto folders = modFolders(root);
+            if (!on)
+            {
+                std::vector<std::string> names;
+                for (const fs::path &p : folders)
+                    names.push_back(sa_util::u8(p.filename()));
+                noteLeftOff(root, st, names);
+            }
             std::set<std::string> seen;
             for (auto &kv : st.enabled)
             {
                 kv.second = on ? "1" : "0";
                 seen.insert(lower(kv.first));
             }
-            const auto folders = modFolders(root);
             for (const fs::path &p : folders)
-                if (!seen.count(lower(p.filename().string())))
-                    st.enabled.emplace_back(p.filename().string(), on ? "1" : "0");
+                if (!seen.count(lower(sa_util::u8(p.filename()))))
+                    st.enabled.emplace_back(sa_util::u8(p.filename()), on ? "1" : "0");
             writeState(root, st);
             return done(on ? "enable-all" : "disable-all", "",
                         "All " + std::to_string(folders.size()) + " mods are " + (on ? "on" : "off") + ": applies at the next start");
@@ -365,31 +432,15 @@ namespace launcher::modsnative
                         name + " is " + (on ? "on" : "off") + ": applies at the next start (or press R in the game's mod manager)");
         }
 
-        // allow / revoke: the [allow] line the in-game manager writes (tools/mods.py switch_script_access, sa_mods.cpp setPermission)
+        // allow / revoke: the [allow] line the in-game manager writes (tools/mods.py switch_script_access, sa_mods.cpp setScriptAccess)
         std::string scriptAccess(const fs::path &root, const std::string &name, bool on)
         {
             findMod(root, name);
             State st = mi::readManagerIni(root / kState);
-            const std::string perm = "cleo_globals";
-            std::string joined;
-            size_t at = st.allow.size();
-            for (size_t i = 0; i < st.allow.size(); ++i)
-                if (lower(st.allow[i].first) == lower(name))
-                    at = i;
-            if (at < st.allow.size())
-            {
-                std::stringstream ss(st.allow[at].second);
-                std::string t;
-                while (std::getline(ss, t, ','))
-                    if (!trim(t).empty() && lower(trim(t)) != perm)
-                        joined += (joined.empty() ? "" : ",") + trim(t);
-            }
-            if (on)
-                joined += (joined.empty() ? "" : ",") + perm;
-            if (at < st.allow.size())
-                st.allow[at].second = joined;
-            else
-                st.allow.emplace_back(name, joined);
+            auto it = std::find_if(st.allow.begin(), st.allow.end(), [&](const auto &a) { return lower(a.first) == lower(name); });
+            if (it == st.allow.end())
+                it = st.allow.insert(it, {name, std::string()});
+            it->second = ms::accessLine(it->second, on);
             writeState(root, st);
             return done(on ? "allow" : "revoke", name, name + ": script access " + (on ? "allowed" : "revoked") + ": applies at the next start");
         }
@@ -400,6 +451,8 @@ namespace launcher::modsnative
             for (const std::string &n : names)
                 findMod(root, n);
             State st = mi::readManagerIni(root / kState);
+            if (!on)
+                noteLeftOff(root, st, names);
             for (const std::string &n : names)
             {
                 bool found = false;
@@ -418,69 +471,81 @@ namespace launcher::modsnative
                         std::to_string(names.size()) + " mods are " + (on ? "on" : "off") + ": applies at the next start");
         }
 
-        // load order: step -1 earlier (lower priority, applied first), +1 later (wins); distinct priorities are written
+        // the mods in load order; one whose priority is 0 or less is switched off by it: not listed, unless it is `keep`
+        std::vector<std::string> loadEntries(const fs::path &root, const State &st, const std::string &keep = {})
+        {
+            const auto saved = lowerMap(st.priority);
+            std::vector<std::tuple<int, std::string, std::string>> entries; // priority, lower-case name, name
+            for (const fs::path &p : modFolders(root))
+            {
+                const std::string n = sa_util::u8(p.filename());
+                const auto it = saved.find(lower(n));
+                const int priority = toInt(it != saved.end() ? it->second : get(modIni(p), "priority", "50"), 50);
+                if (priority > 0 || n == keep)
+                    entries.emplace_back(priority, lower(n), n);
+            }
+            std::sort(entries.begin(), entries.end());
+            std::vector<std::string> names;
+            for (const auto &e : entries)
+                names.push_back(std::get<2>(e));
+            return names;
+        }
+        // distinct priorities in this order: steps of two from 10 while they fit under 100, else one by one (no two the same)
+        void writePriorities(const fs::path &root, State &st, const std::vector<std::string> &names)
+        {
+            std::set<std::string> listed;
+            for (const std::string &n : names)
+                listed.insert(lower(n));
+            std::error_code ec;
+            st.priority.erase(std::remove_if(st.priority.begin(), st.priority.end(),
+                                             [&](const auto &kv) { return listed.count(lower(kv.first)) || !fs::is_directory(root / pathOf(kv.first), ec); }),
+                              st.priority.end());
+            for (size_t i = 0; i < names.size(); ++i)
+                st.priority.emplace_back(names[i], std::to_string(names.size() <= 46 ? 10 + i * 2 : 1 + i));
+            writeState(root, st);
+        }
+
+        // load order: step -1 earlier (lower priority, applied first), +1 later (wins)
         std::string move(const fs::path &root, const std::string &name, int step)
         {
             findMod(root, name);
             State st = mi::readManagerIni(root / kState);
-            const auto saved = lowerMap(st.priority);
-            struct Entry
-            {
-                int priority;
-                std::string lowerName, name;
-            };
-            std::vector<Entry> entries;
-            for (const fs::path &p : modFolders(root))
-            {
-                const std::string n = p.filename().string();
-                const auto it = saved.find(lower(n));
-                entries.push_back({toInt(it != saved.end() ? it->second : get(modIni(p), "priority", "50"), 50), lower(n), n});
-            }
-            std::sort(entries.begin(), entries.end(), [](const Entry &a, const Entry &b) {
-                return std::tie(a.priority, a.lowerName, a.name) < std::tie(b.priority, b.lowerName, b.name);
-            });
-            size_t at = 0;
-            while (at < entries.size() && entries[at].name != name)
-                ++at;
-            const long to = long(at) + step;
-            if (at < entries.size() && to >= 0 && to < long(entries.size()))
-                std::swap(entries[at], entries[size_t(to)]);
-            st.priority.clear();
-            for (size_t i = 0; i < entries.size(); ++i)
-                st.priority.emplace_back(entries[i].name, std::to_string(std::min<size_t>(100, 10 + i * 2)));
-            writeState(root, st);
+            std::vector<std::string> names = loadEntries(root, st, name);
+            const long at = std::find(names.begin(), names.end(), name) - names.begin(), to = at + step;
+            if (at < long(names.size()) && to >= 0 && to < long(names.size()))
+                std::swap(names[size_t(at)], names[size_t(to)]);
+            writePriorities(root, st, names);
             return done(step > 0 ? "later" : "earlier", name, name + " now loads " + (step > 0 ? "later (wins more files)" : "earlier"));
         }
 
-        using sa_util::uniqueDir; // dir / name, else name-2, name-3 ... (src/util/file_io.h)
+        // load order in one write: the named mods take the places they hold now in the order given; every other mod keeps its place
+        std::string order(const fs::path &root, const std::vector<std::string> &given)
+        {
+            for (const std::string &n : given)
+                findMod(root, n);
+            State st = mi::readManagerIni(root / kState);
+            std::vector<std::string> names = loadEntries(root, st), wanted;
+            for (const std::string &n : given)
+                if (std::find(names.begin(), names.end(), n) != names.end() && std::find(wanted.begin(), wanted.end(), n) == wanted.end())
+                    wanted.push_back(n);
+            const std::set<std::string> moved(wanted.begin(), wanted.end());
+            size_t next = 0;
+            for (std::string &n : names)
+                if (moved.count(n))
+                    n = wanted[next++];
+            writePriorities(root, st, names);
+            return done("order", given.front(), "The load order is changed: applies at the next start");
+        }
 
         // moved beside the mods folder (<data>/mods-removed), nothing is deleted
         std::string removeMod(const fs::path &root, const std::string &name)
         {
             const fs::path path = findMod(root, name);
             std::error_code ec;
-            const fs::path bin = fs::absolute(root, ec).parent_path() / "mods-removed";
-            fs::create_directories(bin, ec);
-            char stamp[32];
-            const std::time_t now = std::time(nullptr);
-            std::tm tmv{};
-#ifdef _WIN32
-            localtime_s(&tmv, &now);
-#else
-            localtime_r(&now, &tmv);
-#endif
-            std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &tmv);
-            const fs::path target = uniqueDir(bin, name + "-" + stamp);
-            fs::rename(path, target, ec);
-            if (ec) // another volume
-            {
-                ec.clear();
-                fs::copy(path, target, fs::copy_options::recursive, ec);
-                if (!ec)
-                    fs::remove_all(path, ec);
-            }
-            if (ec)
-                throw Fail{"error", "cannot remove " + name + ": " + ec.message()};
+            std::string error;
+            const fs::path target = mi::moveToRemoved(root, path, name + "-" + mi::removedStamp(), error);
+            if (target.empty())
+                throw Fail{"error", "cannot remove " + name + ": " + error};
             State st = mi::readManagerIni(root / kState);
             auto drop = [&](Pairs &v) {
                 v.erase(std::remove_if(v.begin(), v.end(), [&](const auto &kv) { return lower(kv.first) == lower(name); }), v.end());
@@ -492,15 +557,71 @@ namespace launcher::modsnative
             return done("remove", name, "Removed " + name + " (moved to " + u8(target) + ")", ", \"moved_to\": " + jsonQuote(u8(target)));
         }
 
+        // every mod of a pack (mod.ini pack_id= or pack= equal to `key`, case ignored), moved like `remove` moves one
+        std::string removePack(const fs::path &root, const std::string &packKey)
+        {
+            const std::string key = trim(packKey);
+            if (key.empty()) // every mod without a pack has an empty pack name
+                throw Fail{"bad_arguments", "remove-pack needs the name or the id of a pack"};
+            std::vector<std::string> names;
+            std::error_code ec;
+            for (const fs::path &p : modFolders(root))
+            {
+                const auto ini = modIni(p);
+                if (lower(key) == lower(get(ini, "pack_id")) || lower(key) == lower(get(ini, "pack")))
+                    names.push_back(sa_util::u8(p.filename()));
+            }
+            if (names.empty())
+                throw Fail{"no_mod", "no mods of the pack " + key + " in " + u8(root)};
+            for (const std::string &n : names)
+                removeMod(root, n);
+            return done("remove-pack", "", "Removed " + std::to_string(names.size()) + " mods of " + key, ", \"names\": " + jsonList(names));
+        }
+
         // ---- install ----
-        constexpr const char *kAskBig = "mod_ask_big"; // the message is a question: the same command with --big is the yes
-        mi::Options installOptions(bool one, bool big = false)
+        // The events of the running install (Outcome run(..., sink)): same JSON as tools/mods.py's `@sa` lines
+        const Sink *g_sink = nullptr;
+
+        const char *stageTitle(const std::string &id)
+        {
+            if (id == "check")
+                return "Checking the archive";
+            if (id == "space")
+                return "Checking the free space";
+            if (id == "unpack")
+                return "Unpacking";
+            if (id == "sort")
+                return "Putting the mods in place";
+            return "Finishing";
+        }
+
+        bool sendProgress(const mi::Progress &p)
+        {
+            static thread_local std::string lastStage;
+            if (g_sink && g_sink->event)
+            {
+                if (p.stage != lastStage)
+                {
+                    lastStage = p.stage;
+                    g_sink->event("{\"stage\": " + jsonQuote(p.stage) + ", \"title\": " + jsonQuote(stageTitle(p.stage)) + "}");
+                }
+                if (p.stage == "unpack" || p.stage == "sort")
+                    g_sink->event("{\"progress\": " + std::to_string(p.bytesDone >> 20) + ", \"total\": " + std::to_string(p.bytesTotal >> 20) + ", \"note\": " +
+                                  jsonQuote(p.mod) + ", \"bytes_done\": " + std::to_string(p.bytesDone) + ", \"bytes_total\": " + std::to_string(p.bytesTotal) +
+                                  ", \"mods_done\": " + std::to_string(p.modsDone) + ", \"mods_total\": " + std::to_string(p.modsTotal) + ", \"mod\": " + jsonQuote(p.mod) + "}");
+            }
+            return !(g_sink && g_sink->cancelled && g_sink->cancelled->load());
+        }
+
+        mi::Options installOptions(bool one)
         {
             mi::Options o;
             o.onePack = one;
-            o.allowBig = big;
+            if (g_sink)
+                o.progress = sendProgress;
 #ifdef SA_MODS_ZLIB
-            o.inflate = mi::inflateZlib;
+            o.inflate = mi::inflateZipEntry;
+            o.inflateStream = mi::inflateZlibStream;
 #endif
             return o;
         }
@@ -511,42 +632,17 @@ namespace launcher::modsnative
                 return "not_found";
             if (message.rfind("no mod files found", 0) == 0)
                 return "mod_empty";
+            if (message == "cancelled")
+                return "cancelled";
+            if (message.rfind("not enough disk space", 0) == 0)
+                return "no_space";
+            if (message.rfind("unsafe path", 0) == 0 || message.find(" holds a link (") != std::string::npos)
+                return "mod_unsafe";
+            if (message.find("password") != std::string::npos) // the plain refusal, in its own words; a computer's launcher asks for it
+                return "mod_password";
+            if (message.rfind("damaged ", 0) == 0 || message.rfind("not a zip file", 0) == 0 || message.rfind("the archive is damaged", 0) == 0)
+                return "mod_bad_archive";
             return "mod_failed";
-        }
-
-        // [sa] A computer unpacks a .7z / .rar itself with an unpacker that is already installed (src/game/sa_mod_external.h, called
-        // by mi::install; SA_MODS_EXTERNAL=0 turns that off). A phone has none: there the archive waits in the inbox for the game.
-        constexpr bool kUnpacksHere = SA_MODEXT_RUNS != 0;
-
-        bool isArchive7r(const fs::path &p)
-        {
-            std::error_code ec;
-            const std::string e = extOf(p);
-            return (e == ".7z" || e == ".rar") && fs::is_regular_file(p, ec);
-        }
-
-        // the installer says no unpacker was found / none could open it: the archive stays in the inbox for a later try
-        bool noUnpackerYet(const std::string &message)
-        {
-            return mi::cannotUnpackHere(message) || gtasa::modext::isAllFailedError(message);
-        }
-
-        // a .7z / .rar that cannot be opened here: it waits in the inbox (a phone: the game unpacks it when it starts)
-        std::string queue(const fs::path &root, const fs::path &source)
-        {
-            std::error_code ec;
-            const fs::path inbox = root / kInbox;
-            fs::create_directories(inbox, ec);
-            const fs::path target = inbox / source.filename();
-            if (!mi::inboxFailure(root, target).empty())
-                fs::remove(target, ec); // added again after it failed: the new file, and the game gets another try
-            mi::inboxForget(root, source.filename().string());
-            ec.clear();
-            if (!fs::exists(target, ec))
-                fs::copy_file(source, target, ec);
-            if (ec)
-                throw Fail{"error", "cannot copy " + source.filename().string() + " into the inbox: " + ec.message()};
-            return source.filename().string();
         }
 
         // an inbox item the player gives up on: moved beside the mods folder like a removed mod, nothing is deleted
@@ -555,29 +651,18 @@ namespace launcher::modsnative
             const bool plain = !name.empty() && name[0] != '.' && name.find('/') == std::string::npos &&
                                name.find('\\') == std::string::npos && name.find('\0') == std::string::npos;
             std::error_code ec;
-            const fs::path bin = fs::absolute(root, ec).parent_path() / "mods-removed";
             int moved = 0;
             for (const fs::path &folder : {root / kInbox, root})
             {
                 const fs::path p = folder / pathOf(name);
                 const std::string e = extOf(p);
-                const bool archive = e == ".zip" || e == ".7z" || e == ".rar";
+                const bool archive = e == ".zip" || e == ".7z" || e == ".rar" || e == ".exe";
                 // (a folder directly in the mods folder is an installed mod, not an inbox item)
                 if (!plain || !fs::exists(p, ec) || (folder == root && !(archive && fs::is_regular_file(p, ec))))
                     continue;
-                fs::create_directories(bin, ec);
-                const fs::path target = uniqueDir(bin, name);
-                ec.clear();
-                fs::rename(p, target, ec);
-                if (ec) // another volume
-                {
-                    ec.clear();
-                    fs::copy(p, target, fs::copy_options::recursive, ec);
-                    if (!ec)
-                        fs::remove_all(p, ec);
-                }
-                if (ec)
-                    throw Fail{"error", "cannot remove " + name + ": " + ec.message()};
+                std::string error;
+                if (mi::moveToRemoved(root, p, name, error).empty())
+                    throw Fail{"error", "cannot remove " + name + ": " + error};
                 ++moved;
             }
             if (!moved)
@@ -586,165 +671,117 @@ namespace launcher::modsnative
             return done("remove-inbox", name, "Removed " + name + " from the inbox");
         }
 
-        // `held`: why a queued archive was not unpacked here (a computer: no unpacker, with the install hint)
-        std::string installMessage(const std::vector<std::string> &made, const std::vector<std::string> &queued, const std::string &single,
-                                   const std::vector<std::string> &held)
-        {
-            if (!single.empty())
-                return single;
-            std::string m;
-            if (!made.empty())
-                m = made.size() == 1 ? "Installed " + made[0] : "Installed " + std::to_string(made.size()) + " mods";
-            if (!queued.empty())
-            {
-                if (!m.empty())
-                    m += ". ";
-                if (kUnpacksHere)
-                {
-                    m += (queued.size() == 1 ? queued[0] + " was not installed" : std::to_string(queued.size()) + " archives were not installed") +
-                         " and stay" + (queued.size() == 1 ? "s" : "") + " in the inbox";
-                    if (!held.empty())
-                        m += ": " + held[0]; // the unpacker's hint, once
-                }
-                else
-                    m += (queued.size() == 1 ? queued[0] + " is queued" : std::to_string(queued.size()) + " archives are queued") +
-                         ": the game tries to unpack " + (queued.size() == 1 ? "it" : "them") + " when it starts (if it cannot, use a .zip)";
-            }
-            return m.empty() ? "Nothing to install" : m;
-        }
-
         std::string installMany(const fs::path &root, const std::vector<std::string> &args)
         {
-            bool one = false, big = false;
+            bool one = false;
             std::vector<fs::path> sources;
+            mi::PackOptions pack;
             for (size_t i = 1; i < args.size(); ++i)
                 if (args[i] == "--one")
                     one = true;
                 else if (args[i] == "--big")
-                    big = true;
+                    ; // older scripts: there is nothing to ask any more
+                else if (args[i] == "--pack-id" && i + 1 < args.size())
+                    pack.id = args[++i];
+                else if (args[i] == "--pack-name" && i + 1 < args.size())
+                    pack.name = args[++i];
+                else if (args[i] == "--pack-version" && i + 1 < args.size())
+                    pack.version = args[++i];
+                else if (args[i] == "--leave-off" && i + 1 < args.size())
+                    pack.leaveOff.push_back(args[++i]);
+                else if (args[i] == "--skip" && i + 1 < args.size())
+                    pack.skip.push_back(args[++i]);
+                else if (args[i] == "--leave-out" && i + 1 < args.size())
+                    pack.leaveOut.push_back(args[++i]);
+                else if (args[i] == "--replace" && i + 1 < args.size())
+                    pack.replace.push_back(args[++i]);
+                else if (args[i] == "--priority" && i + 1 < args.size())
+                {
+                    const std::string v = args[++i];
+                    const size_t eq = v.rfind('=');
+                    if (eq != std::string::npos && eq + 1 < v.size() && v.find_first_not_of("0123456789", eq + 1) == std::string::npos)
+                        pack.priority.emplace_back(v.substr(0, eq), std::min(100, std::atoi(v.c_str() + eq + 1)));
+                }
                 else
                     sources.push_back(pathOf(args[i]));
+            std::vector<mi::LeftOut> leftAll;
+            std::vector<std::string> leftOffAll, replacedAll, notes;
+            std::string packName;
             if (sources.empty())
                 throw Fail{"error", "install: no path given"};
-            std::vector<std::string> made, queued, held;
+            std::vector<std::string> made;
             std::string single;
             std::error_code ec;
-            if (!big && kUnpacksHere) // asked before anything is installed: the yes runs the whole command again
-                for (const fs::path &s : sources)
-                    if (fs::is_directory(s, ec))
-                        if (const unsigned long long n = folderBytes(s); n > mi::kMaxTotalBytes)
-                            throw Fail{kAskBig, mi::bigQuestion(u8(s.filename()), n)};
             for (const fs::path &s : sources)
             {
                 if (!fs::exists(s, ec))
                     throw Fail{"not_found", "not found: " + u8(s)};
-                if (isArchive7r(s) && !kUnpacksHere)
-                {
-                    queued.push_back(queue(root, s));
-                    continue;
-                }
-                const mi::Result r = mi::install(s, root, installOptions(one, big));
+                mi::Options opt = installOptions(one);
+                opt.pack = pack;
+                const mi::Result r = mi::install(s, root, opt);
                 if (!r.ok)
-                {
-                    if (r.askBig)
-                        throw Fail{kAskBig, r.message};
-                    if (isArchive7r(s) && noUnpackerYet(r.message)) // kept in the inbox, with the hint
-                    {
-                        queued.push_back(queue(root, s));
-                        held.push_back(r.message);
-                        continue;
-                    }
                     throw Fail{failCode(r.message), r.message};
-                }
                 made.insert(made.end(), r.mods.begin(), r.mods.end());
+                leftAll.insert(leftAll.end(), r.left.begin(), r.left.end());
+                notes.insert(notes.end(), r.notes.begin(), r.notes.end());
+                leftOffAll.insert(leftOffAll.end(), r.leftOff.begin(), r.leftOff.end());
+                replacedAll.insert(replacedAll.end(), r.replaced.begin(), r.replaced.end());
+                if (!r.pack.empty())
+                    packName = r.pack;
                 single = sources.size() == 1 ? r.message : "";
+#ifdef __ANDROID__ // the app's own copy of a chosen file (LauncherBridge.stage, cache/picked): installed, so its gigabytes go
+                if (const fs::path dir = s.parent_path(); dir.filename() == "picked" && dir.parent_path().filename() == "cache")
+                    fs::remove_all(s, ec);
+#endif
             }
-            const std::string message = installMessage(made, queued, single, held);
-            return done("install", "", message, ", \"mods\": " + jsonList(made) + ", \"queued\": " + jsonList(queued) + ", \"root\": " + jsonQuote(u8(root)));
+            const std::string message = !single.empty() ? single : "Installed " + std::to_string(made.size()) + " mods";
+            std::string leftJson = "[";
+            for (size_t i = 0; i < leftAll.size(); ++i)
+                leftJson += std::string(i ? ", " : "") + "{\"what\": " + jsonQuote(leftAll[i].what) + ", \"files\": " + std::to_string(leftAll[i].files) + ", \"bytes\": " +
+                            std::to_string(leftAll[i].bytes) + ", \"why\": " + jsonQuote(leftAll[i].why) + "}";
+            leftJson += "]";
+            if (!pack.name.empty())
+                packName = pack.name;
+            return done("install", "", message,
+                        ", \"mods\": " + jsonList(made) + ", \"queued\": [], \"root\": " + jsonQuote(u8(root)) + ", \"left\": " + leftJson +
+                            ", \"replaced\": " + jsonList(replacedAll) + ", \"left_off\": " + jsonList(leftOffAll) + ", \"notes\": " + jsonList(notes) + ", \"pack\": " + jsonQuote(made.empty() ? "" : packName) +
+                            ", \"pack_id\": " + jsonQuote(pack.id) + ", \"pack_version\": " + jsonQuote(pack.version));
         }
 
-        // A scratch folder OUTSIDE the mods folder (the installer refuses a source inside it). The system temp folder is not
-        // writable on a phone (no TMPDIR: /data/local/tmp), so the folder beside the mods folder comes first.
-        fs::path scratchFolder(const fs::path &root)
+        // What a killed install left is undone, or finished when its mods were all in place (mi::recover). Never called while an install runs.
+        std::string cleanUp(const fs::path &root)
         {
-            std::error_code ec;
-            const std::string tag = "sa-inbox-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
-            std::vector<fs::path> where;
-            where.push_back(fs::absolute(root, ec).parent_path() / ".sa-inbox-tmp");
-            const fs::path sys = fs::temp_directory_path(ec);
-            if (!ec && !sys.empty())
-                where.push_back(sys);
-            for (const fs::path &w : where)
-            {
-                const fs::path dir = w / tag;
-                ec.clear();
-                fs::create_directories(dir, ec);
-                if (!ec && fs::is_directory(dir, ec))
-                    return dir;
-            }
-            return {};
+            bool clear = true;
+            const bool did = mi::recover(root, clear);
+            return done("cleanup", "", !clear ? "A file in the mods folder is in use: the stopped install is undone at the next try"
+                                       : did  ? "Cleaned up what the stopped install left behind"
+                                              : "Nothing to clean up");
         }
 
-        // the items waiting in the inbox now. A computer installs all of them, a .7z / .rar with an installed unpacker (see
-        // kUnpacksHere); a phone only the .zip files and folders (the game takes a .7z / .rar at its next start; those stay). A
-        // failed item stays in the inbox and the others still go; the first failure is reported at the end.
-        std::string installInbox(const fs::path &root, bool big)
+        // the items waiting in the inbox now: .zip, .7z, .rar and folders. A failed item stays in the inbox and the others still go; the
+        // first failure is reported at the end. On a phone the reason is kept (the list shows it) when trying again cannot help.
+        std::string installInbox(const fs::path &root)
         {
             std::vector<std::string> made;
-            int items = 0, waiting = 0; // waiting: .7z / .rar, which only the game can try (at its next start)
-            int gaveUp = 0;             // ... and those it has tried and could not
+            int items = 0;
             Fail firstFail;
             bool failed = false;
-            std::string question; // the first folder over the size limit
             for (const mi::InboxItem &item : mi::inboxScan(root, 0))
             {
-                if (!kUnpacksHere && !item.folder && extOf(item.path) != ".zip") // a phone: only the game can try a .7z / .rar
-                {
-                    ++(mi::inboxFailure(root, item.path).empty() ? waiting : gaveUp);
-                    continue;
-                }
                 ++items;
                 std::string err;
                 if (!item.duplicate)
                 {
-                    std::error_code ec;
-                    mi::Result r;
-                    const fs::path tmp = item.folder ? fs::path() : scratchFolder(root);
-                    if (item.folder) // read where it is: a folder can be gigabytes
-                    {
-                        mi::Options o = installOptions(false, big);
-                        o.fromInbox = true;
-                        r = mi::install(item.path, root, o);
-                    }
-                    else if (tmp.empty())
-                    {
-                        if (!failed)
-                            firstFail = {"error", "cannot make a scratch folder to unpack " + item.name};
-                        failed = true;
-                        continue;
-                    }
-                    if (!item.folder)
-                    {
-                        fs::copy(item.path, tmp / item.path.filename(), fs::copy_options::recursive, ec);
-                        if (ec)
-                            r = {false, "cannot copy " + item.name + ": " + ec.message(), {}, {}};
-                        else
-                            r = mi::install(tmp / item.path.filename(), root, installOptions(false));
-                        fs::remove_all(tmp, ec);
-                        fs::remove(tmp.parent_path(), ec); // the .sa-inbox-tmp folder, when empty
-                    }
-                    if (r.askBig) // it waits for the person's yes; the others go on
-                    {
-                        question = question.empty() ? r.message : question;
-                        --items;
-                        continue;
-                    }
+                    mi::Options o = installOptions(false);
+                    o.fromInbox = true; // read where it is: it can be gigabytes
+                    const mi::Result r = mi::install(item.path, root, o);
                     if (!r.ok)
                     {
-                        // an archive no installed unpacker could open (or none installed): it stays, the message has the hint
-                        const bool held = isArchive7r(item.path) && noUnpackerYet(r.message);
+                        const bool hopeless = mi::cannotUnpackHere(r.message);
+                        if (hopeless && !SA_MODEXT_RUNS)
+                            mi::inboxMarkFailed(root, item.path, r.message);
                         if (!failed)
-                            firstFail = {failCode(r.message), item.name + ": " + r.message + (held ? " (it stays in the inbox)" : "")};
+                            firstFail = {failCode(r.message), item.name + ": " + r.message + (hopeless ? " (it stays in the inbox)" : "")};
                         failed = true;
                         continue;
                     }
@@ -757,23 +794,14 @@ namespace launcher::modsnative
                     failed = true;
                 }
             }
-            if (!question.empty() && made.empty())
-                throw Fail{kAskBig, question};
             if (failed && made.empty())
                 throw firstFail;
             std::string message = items ? "Installed " + std::to_string(made.size()) + " mod" + (made.size() == 1 ? "" : "s") + " from " +
                                               std::to_string(items) + " item" + (items == 1 ? "" : "s") + " in the inbox"
                                         : "Nothing to install in the inbox";
-            if (waiting)
-                message = (items ? message + ". " : std::string()) + std::to_string(waiting) + " .rar / .7z file" + (waiting == 1 ? "" : "s") +
-                          " still waiting: press Play and the game tries to unpack. If it cannot, repack as .zip on a computer";
-            if (gaveUp)
-                message = (items || waiting ? message + ". " : std::string()) + std::to_string(gaveUp) + " file" + (gaveUp == 1 ? "" : "s") +
-                          " the game could not unpack: repack as .zip on a computer";
             if (failed)
                 message += ". Not installed: " + firstFail.message;
-            return done("install-inbox", "", message, ", \"mods\": " + jsonList(made) + ", \"queued\": []" +
-                                                          (question.empty() ? std::string() : ", \"ask_big\": " + jsonQuote(question)));
+            return done("install-inbox", "", message, ", \"mods\": " + jsonList(made) + ", \"queued\": []");
         }
     }
 
@@ -799,9 +827,10 @@ namespace launcher::modsnative
         return value.empty() ? fallback : pathOf(value);
     }
 
-    Outcome run(const fs::path &modsRoot, const std::vector<std::string> &args)
+    Outcome run(const fs::path &modsRoot, const std::vector<std::string> &args, const Sink *sink)
     {
         Outcome out;
+        g_sink = sink;
         try
         {
             if (args.empty())
@@ -813,7 +842,7 @@ namespace launcher::modsnative
             else if (cmd == "install")
                 out.json = installMany(modsRoot, args);
             else if (cmd == "install-inbox")
-                out.json = installInbox(modsRoot, args.size() > 1 && args[1] == "--big");
+                out.json = installInbox(modsRoot);
             else if (cmd == "enable-all" || cmd == "disable-all")
                 out.json = switchAll(modsRoot, cmd == "enable-all");
             else if ((cmd == "enable" || cmd == "disable") && args.size() > 2)
@@ -824,10 +853,16 @@ namespace launcher::modsnative
                 out.json = scriptAccess(modsRoot, name, cmd == "allow");
             else if (cmd == "earlier" || cmd == "later")
                 out.json = move(modsRoot, name, cmd == "later" ? 1 : -1);
+            else if (cmd == "order" && args.size() > 1)
+                out.json = order(modsRoot, {args.begin() + 1, args.end()});
             else if (cmd == "remove")
                 out.json = removeMod(modsRoot, name);
             else if (cmd == "remove-inbox")
                 out.json = removeInbox(modsRoot, name);
+            else if (cmd == "remove-pack")
+                out.json = removePack(modsRoot, name);
+            else if (cmd == "cleanup") // an install here undoes itself when it is stopped; only a crash or a power cut leaves something
+                out.json = cleanUp(modsRoot);
             else
                 throw Fail{"error", "unknown mods command: " + cmd};
             out.ok = true;

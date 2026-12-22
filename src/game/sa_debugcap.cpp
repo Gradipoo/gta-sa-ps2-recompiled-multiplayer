@@ -3,9 +3,9 @@
 
 #include "debug/bundle.h"
 #include "debug/device_info.h"
-#include "game/sa_bugshot.h"
+#include "core/capture/problem_capture.h"
 #include "game/sa_diag.h"
-#include "game/sa_record.h"
+#include "core/capture/record.h"
 #include "game/sa_trainer.h"
 #include "platform/input_router.h"
 #include "platform/platform.h"
@@ -22,6 +22,7 @@
 #include "ui/theme.h"
 
 #include "imgui.h"
+#include "ui/gametext.h"
 
 #include <algorithm>
 #include <atomic>
@@ -86,7 +87,7 @@ namespace gtasa::debugcap
         {
             std::string m = "GTA San Andreas Recompiled - debug capture marker\n";
             m += "pressed: " + sa_clock::localStamp("%Y-%m-%d %H:%M:%S %z") + "\n";
-            m += "recording: " + gtasa::record::statusText() + "\n";
+            m += "recording: " + core::record::statusText() + "\n";
             m += "frames: the ones just before the press are frame_000 on (frames.txt says which are before / after)\n";
             m += "note: a screen recording running at the time (docs/RECORDING.md) shows the same moment; its length so far is above\n";
             return m;
@@ -295,7 +296,7 @@ namespace gtasa::debugcap
             g_pressedAt = now();
             const std::string marker = g_marker, text = reportTextNow();
             double age = 0.0;
-            const std::string last = reuse ? bugshot::lastCapture(age) : std::string();
+            const std::string last = reuse ? core::capture::lastCapture(age) : std::string();
             std::error_code ec;
             if (!last.empty() && age < kFreshCaptureS && fs::is_directory(pathOf(last), ec))
             {
@@ -306,7 +307,7 @@ namespace gtasa::debugcap
             }
             g_state = State::Capturing;
             trainer::showToast("Debug capture: saving...");
-            const bool started = bugshot::captureNow([marker, text](const std::string &folder, const std::string &error) {
+            const bool started = core::capture::captureNow([marker, text](const std::string &folder, const std::string &error) {
                 if (!folder.empty())
                 {
                     std::thread(bundle, folder, marker, text).detach(); // the zip: off the writer's thread
@@ -332,7 +333,7 @@ namespace gtasa::debugcap
             return;
         }
         trainer::showToast("Capture: saving...");
-        bugshot::captureNow([](const std::string &folder, const std::string &error) {
+        core::capture::captureNow([](const std::string &folder, const std::string &error) {
             if (!folder.empty())
                 return; // bugshot's own toast names it ("Captured to ...")
             Result r;
@@ -363,7 +364,7 @@ namespace gtasa::debugcap
         if (g_state == State::Bundling)
             return "Making the zip ...";
         double age = 0.0;
-        const std::string last = bugshot::lastCapture(age);
+        const std::string last = core::capture::lastCapture(age);
         if (last.empty())
             return "No capture yet this run (the bug capture key, or Capture now)";
         return "Last capture: " + std::to_string(static_cast<int>(age)) + " s ago" + (age >= kFreshCaptureS ? " (older than 5 minutes: the report takes a new one)" : "");
@@ -439,7 +440,7 @@ namespace gtasa::debugcap
         s.button = "Capture now";
         s.helpExtra = [] {
             const std::string zip = lastBundle();
-            return zip.empty() ? std::string() : "Last: " + u8(pathOf(zip).filename());
+            return zip.empty() ? std::string() : ui::gametext::tagged("Last: {0}", {u8(pathOf(zip).filename())});
         };
         s.onChange = [](int) { capture(); };
         settings::add(s);

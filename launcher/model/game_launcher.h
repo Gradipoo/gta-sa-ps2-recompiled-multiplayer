@@ -45,6 +45,9 @@ namespace launcher
         virtual int exitCode() = 0;      // valid once running() is false
         virtual void requestClose() = 0; // Stop game: asks as a player's Cmd+Q does
         virtual void kill() = 0;         // what follows when it did not close
+        // the game's window to the front, from a launcher that is shown while it runs (Android's app icon after Home)
+        virtual bool canShow() const { return false; }
+        virtual void show() {}
     };
 
     std::unique_ptr<GameLauncher> makeSpawnLauncher();    // game_launcher.cpp: the desktop's way (Process)
@@ -54,13 +57,14 @@ namespace launcher
 
     // What the platform supplies to a handover. iOS: `enter` stores the launch for the game's entry (ios_main.mm) and
     // the launcher's loop ends; the game then runs in this process. Android: `enter` starts SAActivity with the
-    // launch as its Intent extras; `alive` asks whether its process still is, `close` and `kill` end it.
+    // launch as its Intent extras; `alive` asks whether its process still is, `close` and `kill` end it, `show` goes back to it.
     struct HandoverHooks
     {
         std::function<bool(const GameLaunch &, std::string &error)> enter;
         std::function<bool()> alive;  // absent: the game runs until this process ends
         std::function<void()> close;  // absent: nothing to ask
         std::function<void()> kill;
+        std::function<void()> show;   // absent: the launcher has no way to it
     };
     void setHandoverHooks(HandoverHooks hooks);
     bool hasHandoverHooks();

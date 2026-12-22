@@ -1,11 +1,13 @@
 // The launcher's OS pieces on Linux (model/system.h): XDG folders, xdg-open, the file manager over D-Bus
 // (org.freedesktop.FileManager1), .desktop shortcuts, logind's sleep inhibitor.
 #include "system.h"
+#include "core/game.h"
 // attachParentConsole / lastErrorText / redirectOutput / freeBytes / processCpuSeconds / processId /
 // closeInheritedFdsOnExec (close_range first on Linux)
 #include "system_posix.h"
 
 #include "platform/linux/dbus.h"
+#include "util/exe_path.h"
 
 #include <cctype>
 #include <cerrno>
@@ -20,6 +22,12 @@
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#if defined(__FreeBSD__)
+#include <csignal>
+#include <sys/proc.h>
+#include <sys/sysctl.h>
+#include <sys/user.h>
+#endif
 
 namespace fs = std::filesystem;
 
@@ -144,9 +152,7 @@ namespace launcher
 
     fs::path exePath()
     {
-        std::error_code ec;
-        fs::path p = fs::read_symlink("/proc/self/exe", ec);
-        return ec ? fs::path() : p;
+        return sa_util::selfExePath();
     }
 
     fs::path knownFolder(Folder which)
@@ -204,6 +210,23 @@ namespace launcher
         return false;
     }
 
+    // dup-ok: one definition per platform of the declaration in model/system.h
+    std::string pasteText()
+    {
+        for (const char *cmd : {"wl-paste --no-newline 2>/dev/null", "xclip -selection clipboard -o 2>/dev/null", "xsel -ob 2>/dev/null"})
+            if (FILE *p = popen(cmd, "r"))
+            {
+                std::string out;
+                char buf[512];
+                size_t n;
+                while ((n = fread(buf, 1, sizeof(buf), p)) > 0 && out.size() < 4096)
+                    out.append(buf, n);
+                if (pclose(p) == 0)
+                    return out;
+            }
+        return std::string();
+    }
+
     void openFile(const fs::path &file) { spawnDetached({"xdg-open", pathText(file)}); }
 
     bool createShortcut(const fs::path &link, const fs::path &target, const fs::path &workingDir,
@@ -212,7 +235,7 @@ namespace launcher
         const fs::path icon = workingDir / "launcher" / "launcher.png";
         std::string entry = "[Desktop Entry]\n"
                             "Type=Application\n"
-                            "Name=GTA: San Andreas\n"
+                            "Name=" + std::string(core::kTitleCount > 1 ? core::kGame.name : core::kTitles[0].discName) + "\n"
                             "Comment=" + description + "\n"
                             "Exec=" + desktopExecArg(pathText(target)) + "\n"
                             "Path=" + pathText(workingDir) + "\n";
@@ -221,7 +244,7 @@ namespace launcher
             entry += "Icon=" + pathText(icon) + "\n";
         entry += "Terminal=false\n"
                  "Categories=Game;\n"
-                 "StartupWMClass=GTASALauncher\n";
+                 "StartupWMClass=" + std::string(core::kGame.launcher) + "\n";
         // the Desktop (the link asked for) and the applications menu
         const fs::path menu = knownFolder(Folder::LocalAppData) / "applications" / link.filename();
         bool wrote = false;
@@ -275,7 +298,7 @@ namespace launcher
     {
         // logind holds the inhibitor while we hold its file descriptor
         if (on && g_inhibitFd < 0)
-            g_inhibitFd = dbus::inhibitSleep("GTA San Andreas Recompiled", "Building the game");
+            g_inhibitFd = dbus::inhibitSleep(core::kGame.name, "Building the game");
         else if (!on && g_inhibitFd >= 0)
         {
             ::close(g_inhibitFd);
@@ -286,6 +309,17 @@ namespace launcher
     void waitForProcessExit(unsigned long pid, double seconds)
     {
         // not our child: polled. A zombie (ended, its parent not reaping it yet) counts as gone
+#if defined(__FreeBSD__)
+        int mib[] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, static_cast<int>(pid)};
+        for (double waited = 0; waited < seconds; waited += 0.05)
+        {
+            kinfo_proc info{};
+            size_t size = sizeof(info);
+            if (::sysctl(mib, 4, &info, &size, nullptr, 0) != 0 || size == 0 || info.ki_stat == SZOMB)
+                return;
+            ::usleep(50 * 1000);
+        }
+#else
         const std::string stat = "/proc/" + std::to_string(pid) + "/stat";
         for (double waited = 0; waited < seconds; waited += 0.05)
         {
@@ -298,5 +332,6 @@ namespace launcher
                 return;
             ::usleep(50 * 1000);
         }
+#endif
     }
 }

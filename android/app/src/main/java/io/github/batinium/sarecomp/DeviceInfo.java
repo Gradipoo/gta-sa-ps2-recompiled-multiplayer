@@ -257,6 +257,6 @@ final class DeviceInfo {
         String fail = failure;
         if (exits != null)
             fail = (fail == null ? "" : fail.trim() + "\n") + "Android's exit reasons (game process):\n" + exits;
-        return DeviceReport.report(p, r, fail, logTail(c, 40));
+        return DeviceReport.report(BuildConfig.GAME_LABEL, p, r, fail, logTail(c, 40));
     }
 }

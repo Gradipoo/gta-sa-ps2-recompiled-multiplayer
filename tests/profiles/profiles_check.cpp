@@ -31,6 +31,8 @@ static void testFilter()
     CHECK(P::isPersonalKey("iso", "x.iso"));
     CHECK(P::isPersonalKey("mods_dir", "x"));
     CHECK(P::isPersonalKey("window.x", "5"));
+    for (const char *k : {"net.code", "net.joincode", "net.address", "net.name"})
+        CHECK(P::isPersonalKey(k, "ABCD2345"));
     CHECK(P::isPersonalKey("whatever", "/Users/someone/foo"));
     CHECK(P::isPersonalKey("whatever", "C:\\Users\\a"));
     CHECK(!P::isPersonalKey("display.aspect", "2"));

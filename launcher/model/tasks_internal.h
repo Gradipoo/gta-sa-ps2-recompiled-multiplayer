@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/files.h"
+#include "core/game.h"
 #include "os.h"
 #include "system.h"
 
@@ -12,7 +13,13 @@
 
 namespace launcher
 {
-    inline std::string toolPath(const std::filesystem::path &root, const char *name) { return pathText(root / "tools" / name); }
+    // a tool: the game's own (core/game.h toolsFolder) when it has one of that name, else the shared one
+    inline std::string toolPath(const std::filesystem::path &root, const char *name)
+    {
+        std::error_code ec;
+        const std::filesystem::path own = root / core::kGame.toolsFolder / name;
+        return pathText(std::filesystem::is_regular_file(own, ec) ? own : root / "tools" / name);
+    }
 
     using core::readFile; // the whole file (core/files.h)
 

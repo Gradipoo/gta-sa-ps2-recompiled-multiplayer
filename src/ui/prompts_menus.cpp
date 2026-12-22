@@ -1,6 +1,8 @@
 // [sa] The hint lists of our menus (prompts_menus.h).
 #include "ui/prompts_menus.h"
 
+#include <atomic>
+
 namespace ui::prompts
 {
     namespace
@@ -40,7 +42,14 @@ namespace ui::prompts
         }
     }
 
-    std::string modsKeyName() { return "F5 > Mods"; }
+    namespace
+    {
+        std::atomic<bool> g_trainerMenu{true};
+    }
+    bool trainerMenuOn() { return g_trainerMenu.load(std::memory_order_relaxed); }
+    void setTrainerMenuOn(bool on) { g_trainerMenu.store(on, std::memory_order_relaxed); }
+
+    std::string modsKeyName() { return trainerMenuOn() ? "F5 > Mods" : "the launcher"; }
 
     std::vector<Hint> settingsFooter(int level, bool capturing, bool anyRestart)
     {
@@ -142,12 +151,14 @@ namespace ui::prompts
         h.push_back(shortcut("G", "also touches"));
         if (canAllow && (!single || detail))
             h.push_back(shortcut("A", "script access"));
+        if (!single || detail)
+            h.push_back(shortcut("K", "keys"));
         if (!single)
             h.push_back(shortcut("PgUp / PgDn, Shift+Up / Down", "scroll details"));
         h.push_back(text("", "", "right stick, L2 / R2: scroll details"));
         h.push_back(text("", "", "R3: more actions"));
         h.push_back(act(Act::Back, "back", "", "Esc"));
-        h.push_back(act(Act::Close, "close", "", "")); // Start on a pad (a keyboard closes with Esc, above)
+        h.push_back(act(Act::Close, "close", "", "-")); // Start on a pad only: a keyboard closes with Esc, above
         return h;
     }
 
@@ -188,7 +199,9 @@ namespace ui::prompts
 
     std::string reportPageWhere(Device d, const std::string &menuKey)
     {
-        return d == Device::Keyboard ? (menuKey.empty() ? "F10" : menuKey) : "the menu's Tools tab";
+        if (!trainerMenuOn()) // no Tools tab: the report key (Controls > Tool keys) is the only way
+            return menuKey.empty() ? "the report key (F2 > Controls > Tool keys)" : menuKey;
+        return d == Device::Keyboard ? (menuKey.empty() ? "F5 > Tools" : menuKey) : "the menu's Tools tab";
     }
 
     std::vector<Named> everything()
@@ -202,7 +215,7 @@ namespace ui::prompts
         v.push_back({"trainer list footer", trainerFooter(true)});
         v.push_back({"mods tab footer", modsTabFooter()});
         v.push_back({"trainer keys", trainerKeys()});
-        v.push_back({"report header", reportHeader("F10")});
+        v.push_back({"report header", reportHeader("Ctrl+Shift+F10")});
         v.push_back({"layout editor", editorHints()});
         v.push_back({"mod bay wide", modBayHints(false, false, true)});
         v.push_back({"mod bay list", modBayHints(true, false, false)});

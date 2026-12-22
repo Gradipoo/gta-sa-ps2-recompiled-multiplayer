@@ -126,6 +126,22 @@ namespace launcher
         return ok;
     }
 
+    // dup-ok: one definition per platform of the declaration in model/system.h
+    std::string pasteText()
+    {
+        std::string out;
+        if (!OpenClipboard(nullptr))
+            return out;
+        if (HANDLE h = GetClipboardData(CF_UNICODETEXT))
+            if (const wchar_t *w = static_cast<const wchar_t *>(GlobalLock(h)))
+            {
+                out = narrow(std::wstring(w));
+                GlobalUnlock(h);
+            }
+        CloseClipboard();
+        return out;
+    }
+
     void openUrl(const std::string &url)
     {
         ShellExecuteW(nullptr, L"open", widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -178,11 +194,26 @@ namespace launcher
 
     bool attachParentConsole()
     {
+        // a file or a pipe the caller gave ("... --check > report.txt") stays: only an output that goes nowhere becomes the console's.
+        // Looked at first, because attaching replaces the handles
+        const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE), err = GetStdHandle(STD_ERROR_HANDLE);
+        const auto redirected = [](HANDLE h)
+        {
+            const DWORD type = h && h != INVALID_HANDLE_VALUE ? GetFileType(h) : FILE_TYPE_UNKNOWN;
+            return type == FILE_TYPE_DISK || type == FILE_TYPE_PIPE;
+        };
+        const bool keepOut = redirected(out), keepErr = redirected(err);
         if (!AttachConsole(ATTACH_PARENT_PROCESS))
             return false;
         FILE *f = nullptr;
-        freopen_s(&f, "CONOUT$", "w", stdout);
-        freopen_s(&f, "CONOUT$", "w", stderr);
+        if (keepOut)
+            SetStdHandle(STD_OUTPUT_HANDLE, out);
+        else
+            freopen_s(&f, "CONOUT$", "w", stdout);
+        if (keepErr)
+            SetStdHandle(STD_ERROR_HANDLE, err);
+        else
+            freopen_s(&f, "CONOUT$", "w", stderr);
         SetConsoleOutputCP(CP_UTF8);
         return true;
     }

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <ctime>
 #include <fstream>
 #include <iterator>
 #include <sstream>
@@ -23,7 +24,6 @@ namespace launcher::updatejob
 {
     namespace
     {
-        constexpr const char *kEvent = "@sa ";
         constexpr uintmax_t kMaxDownload = 1024ull * 1024 * 1024; // a source tarball is tens of MB: a gigabyte is not one
         constexpr uint64_t kNeedFree = 600ull * 1024 * 1024;      // the download, its unpacked copy, and room to swap
 
@@ -51,7 +51,7 @@ namespace launcher::updatejob
                     else if (!(lineStart && c == ' '))
                         one += c, lineStart = false;
                 }
-                say(kEvent + one);
+                say(events->eventPrefix + one);
             }
             void stage(const std::string &id, const std::string &title) const
             {
@@ -452,6 +452,22 @@ namespace launcher::updatejob
                 return run.out;
             }
             fs::remove_all(prev, ec); // the version before the last update: no longer needed
+            if (fs::exists(fs::symlink_status(prev, ec)))
+            {
+                // [sa] it could not be removed (a file in it still open, a read-only file): the swap would refuse with "the folder
+                // for the previous version already exists" and players deleted it by hand. Move it aside; it goes next time.
+                fs::path aside = prev;
+                aside += ".old-" + std::to_string(static_cast<long long>(std::time(nullptr)));
+                fs::rename(prev, aside, ec);
+                run.say(ec ? "the folder of the previous version could not be removed or moved: " + prev.string()
+                           : "the folder of the previous version is moved aside: " + aside.string());
+            }
+            for (const fs::directory_entry &e : fs::directory_iterator(prev.parent_path(), ec)) // ones moved aside before
+                if (e.path().filename().string().rfind(prev.filename().string() + ".old-", 0) == 0)
+                {
+                    std::error_code ignored;
+                    fs::remove_all(e.path(), ignored);
+                }
             std::string error;
             if (!update::applySwap(plan, root, tree, prev, request.installedVersion, run.out.to, error))
             {
