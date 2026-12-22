@@ -89,18 +89,29 @@ namespace gtasa::net::crowd
             const auto where = [&](int p) { return p == at.own ? &at.me : &at.others[p]; };
             const auto near = [&](int p, int q, float within) { return where(p)->area == where(q)->area && metresApart(where(p)->pos, where(q)->pos) < within; };
             int now = -1;
-            for (int p = 0; at.connected && p <= at.own; ++p)
+            // [sa fork] shared police: wanted players come first (by number), then the rest, so the police after a player are made by
+            // that player's game and everyone near sees them as copies. Every game sees the same flags, so all agree on the order.
+            const auto wantedP = [&](int p) { return (where(p)->flags & PlayerState::Wanted) != 0; };
+            int order[sa_net::kMaxPlayers], count = 0;
+            for (const bool w : {true, false})
+                for (int p = 0; at.connected && p < sa_net::kMaxPlayers; ++p)
+                    if ((p == at.own || at.seen[p]) && wantedP(p) == w)
+                        order[count++] = p;
+            for (int k = 0; k < count; ++k)
             {
-                if (p != at.own && (!at.seen[p] || at.others[p].flags & (PlayerState::Paused | PlayerState::NoStreets))) // a game that stands still makes nobody, nor does one in a race
+                const int p = order[k];
+                if (p != at.own && at.others[p].flags & (PlayerState::Paused | PlayerState::NoStreets)) // a game that stands still makes nobody, nor does one in a race
                     continue;
                 leads[p] = true;
-                for (int q = 0; q < p && leads[p]; ++q)
-                    if (leads[q] && near(p, q, p == at.own && q == with ? kShareUntil : kShareWithin))
+                for (int j = 0; j < k && leads[p]; ++j)
+                    if (const int q = order[j]; leads[q] && near(p, q, p == at.own && q == with ? kShareUntil : kShareWithin))
                     {
                         leads[p] = false;
                         if (p == at.own)
                             now = q;
                     }
+                if (p == at.own)
+                    break;
             }
             with = now;
             g_makesOwn = with < 0 && !g_empty;

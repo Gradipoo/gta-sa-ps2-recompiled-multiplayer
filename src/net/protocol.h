@@ -77,7 +77,7 @@ namespace sa_net
     // what a player does; all of it is the sender's own business: nobody else simulates this player
     struct PlayerState
     {
-        enum : uint16_t { Dead = 1, InAir = 2, InVehicle = 4, Aiming = 8, Firing = 16, Crouched = 32, Paused = 64, Through = 128, Watching = 256, NoStreets = 512, AllFlags = 1023 }; // Paused: their game stands still;
+        enum : uint16_t { Dead = 1, InAir = 2, InVehicle = 4, Aiming = 8, Firing = 16, Crouched = 32, Paused = 64, Through = 128, Watching = 256, NoStreets = 512, Wanted = 1024, AllFlags = 2047 }; // Paused: their game stands still; [sa fork] Wanted: the police are after them (their game leads the streets near them);
         // Through: nothing between this player and the others touches or hurts (they have finished a race), and the others do not see them;
         // NoStreets: this game makes no traffic and no people now (a race); Watching, only with Through: they are not there, `pos` is what they look at
         uint8_t id = 0;         // which player

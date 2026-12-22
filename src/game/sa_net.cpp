@@ -343,6 +343,12 @@ namespace gtasa::net
                 s.flags |= PlayerState::Crouched;
             if (!(health > 0.0f))
                 s.flags |= PlayerState::Dead;
+            { // [sa fork] shared police: a wanted player's game makes the streets near them, so its police reach everyone as copies
+                namespace pop = ::gtasa::addr::worldrender::population;
+                const uint32_t data = sa_guest::rd32(ped + pop::kPedPlayerData), wanted = data ? sa_guest::rd32(data) : 0u;
+                if (wanted && sa_guest::inSpan(wanted + pop::kWantedStars, 4) && sa_guest::rd32(wanted + pop::kWantedStars) > 0)
+                    s.flags |= PlayerState::Wanted;
+            }
             s.heading = facingOf(ped);
             {
                 // where it points a weapon: the way the camera looks
