@@ -1,0 +1,41 @@
+// [sa fork] Our co-op mods on upstream's multiplayer (upstream merge, step 3). CJ Trash Talk (sa_trashtalk.h), Emotes (sa_emotes.h),
+// Wingman (sa_wingman.h) and the host's co-op mod switches (sa_coopmods.h) were written for our old network (src/game/coop_legacy/):
+// each hands over whole messages of a few dozen bytes ("bodies", our old message types 12 to 15) and takes the others'. Here those
+// bodies ride upstream's mod events (net/protocol.h ModEvent: they always arrive, in order; the host passes a guest's on): one body
+// is one or more events of the id kEventBase + its old type, 56 bytes each. No change to upstream's protocol.
+//
+// Where the mods asked our old puppets and shared streets (sa_puppet.h, sa_networld.h, out of the build), this file answers from
+// upstream's: a player's puppet is that player's ghost (sa_net.cpp), a street person's copy is sa_net_crowd's (its sharedName()).
+// Game thread, from sa_net.cpp's frame.
+#pragma once
+
+#include "net/protocol.h"
+
+#include <cstdint>
+#include <vector>
+
+namespace gtasa::net::coop
+{
+    constexpr uint32_t kEventBase = 0x53464300u; // "SFC" << 8: + our old message type (12 Trash Talk, 13 Emotes, 14 Wingman, 15 the mod list)
+    inline bool isCoopEvent(uint32_t id) { return id >= kEventBase + 1 && id <= kEventBase + 31; }
+
+    // a player as this frame knows them (index = player id; this game's own included)
+    struct Seat
+    {
+        bool here = false;      // in the game and heard from
+        bool inVehicle = false;
+        float x = 0, y = 0, z = 0, health = 0;
+        bool firing = false;    // their attack button (a punch on foot)
+        int32_t ped = 0, car = 0; // the ghost's script handles on this game (0: none, or this game's own player)
+    };
+    // `in`: hosting or joined; `own`: this game's player id. `arrived`: the coop events that came this frame. `send`: what to send.
+    void frame(bool in, int own, const Seat (&seats)[sa_net::kMaxPlayers], const std::vector<sa_net::ModEvent> &arrived, std::vector<sa_net::ModEvent> &send);
+
+    // for the puppet / street answers (game thread): a player's ghost on foot, its seat, this game's id (-1: not in a game)
+    int32_t ghostPedOf(int player);
+    const Seat &seatOf(int player);
+    int ownId();
+
+    // the parts of a body (exposed for tests): one ModEvent each
+    std::vector<sa_net::ModEvent> split(uint8_t type, uint16_t seq, const std::vector<uint8_t> &body, uint8_t to);
+}

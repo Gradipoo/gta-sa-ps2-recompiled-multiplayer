@@ -28,6 +28,7 @@
 #include "platform/share.h"
 #include "game/sa_newids.h"
 #include "game/sa_overlaysync.h"
+#include "game/sa_coop_bridge.h" // [sa fork] our co-op mods' bodies over mod events
 #include "game/sa_portmap.h" // [sa fork] the router opens the host's port (UPnP, NAT-PMP, PCP)
 #include "game/sa_radar.h"
 #include "game/sa_trainer.h"
@@ -220,7 +221,11 @@ namespace gtasa::net
             ++g_mapGen;
             g_publicAt = {}, g_routerNote.clear();
             if (g_mapped)
-                std::thread([] { gtasa::portmap::closeUdp(); }).detach(); // the router's answer can take a moment
+                std::thread([] { // the router's answer can take a moment
+                    std::fprintf(stderr, "[sa-net] router: closing the port\n");
+                    gtasa::portmap::closeUdp();
+                    std::fprintf(stderr, "[sa-net] router: port closed (or it closes itself within the hour)\n");
+                }).detach();
             g_mapped = false;
         }
         sa_net::Phase g_lastPhase = sa_net::Phase::Off;
@@ -1534,7 +1539,7 @@ namespace gtasa::net
             bool in = false;
             uint8_t players = 0;
             std::vector<sa_net::CrowdPart> parts;
-            std::vector<sa_net::ModEvent> events, hits, shown, thrown;
+            std::vector<sa_net::ModEvent> events, hits, shown, thrown, coopIn, coopOut; // coop: [sa fork] sa_coop_bridge.h
             {
                 std::lock_guard<std::mutex> lock(g_mutex);
                 if (!g_session)
@@ -1576,7 +1581,9 @@ namespace gtasa::net
                 for (sa_net::CrowdPart c; g_session->takeCrowd(c);)
                     parts.push_back(std::move(c));
                 for (sa_net::ModEvent e; g_session->takeEvent(e);)
-                    if (e.id == crowd::kEventMap)
+                    if (coop::isCoopEvent(e.id))
+                        coopIn.push_back(e);
+                    else if (e.id == crowd::kEventMap)
                     {
                         if (g_noticesOf[e.from].take(now, 4, 0.5))
                             compareMods(e);
@@ -1694,7 +1701,23 @@ namespace gtasa::net
                 events.insert(events.end(), g_pushes.begin(), g_pushes.end());
                 g_pushes.clear();
             }
+            { // [sa fork] Trash Talk, Emotes, Wingman and the host's mod switches (sa_coop_bridge.h)
+                coop::Seat seats[sa_net::kMaxPlayers];
+                for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                {
+                    const PlayerState &s = p == own ? me : others[p];
+                    if (!(p == own ? sendable : seen[p]) || !(players >> p & 1))
+                        continue;
+                    const Ghost &g = g_ghosts[p];
+                    seats[p] = {true, (s.flags & PlayerState::InVehicle) != 0, s.pos[0], s.pos[1], s.pos[2], static_cast<float>(s.health), (s.flags & PlayerState::Firing) != 0,
+                                p != own && !g.busy && !g.dead && (g.body == Body::Foot || g.body == Body::Ride) && pedOf(g.ped) ? g.ped : 0,
+                                p != own && !g.busy && g.body == Body::Car && carOf(g.car) ? g.car : 0};
+                }
+                coop::frame(in && here, own, seats, coopIn, coopOut);
+            }
             std::lock_guard<std::mutex> lock(g_mutex);
+            for (const sa_net::ModEvent &e : coopOut) // [sa fork]
+                g_session->sendEvent(e);
             if (!mine.empty())
                 g_session->sendCrowd(mine, now);
             if (here)
@@ -2398,6 +2421,8 @@ namespace gtasa::net
                 refused = sa_net::localNetworkRefused(), online = sa_net::ownOnline(), next = now + 3000.0;
             s.online = online, s.firewall = sa_net::firewallNow("", g_hostAt.port);
             s.notAllowed = refused || g_session->cannotAnswer(), s.asked = g_session->asked();
+            if (g_publicAt.port && (s.firewall == sa_net::Firewall::Blocked || s.firewall == sa_net::Firewall::Partly)) // [sa fork]
+                s.routerNote = "Your router opened the port, but Windows' firewall still keeps friends out (see below).";
         }
         for (int p = 0; p < sa_net::kMaxPlayers; ++p)
             if (g_session->players() >> p & 1)

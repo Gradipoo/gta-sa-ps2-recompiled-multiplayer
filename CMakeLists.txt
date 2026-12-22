@@ -154,7 +154,7 @@ option(SA_FORK_COOP "our co-op modules on the old network (they do not build aga
 if(SA_FORK_COOP)
     add_compile_definitions(SA_FORK_COOP=1)
 else()
-    list(FILTER SA_SOURCES EXCLUDE REGEX "/src/game/sa_(puppet|networld|emotes|trashtalk|wingman|coopprofile)\\.cpp$")
+    list(FILTER SA_SOURCES EXCLUDE REGEX "/src/game/sa_(puppet|networld|coopprofile)\\.cpp$") # [sa fork] Trash Talk, Emotes, Wingman: back since step 3 (sa_coop_bridge.cpp)
 endif()
 # The code both games share (src/core, src/ui, src/settings, src/util, src/debug, src/disc; docs/SHARED_CODE.md) is the object
 # library recomp_core (src/core/core.cmake), made by the runtime with the runner's flags and linked into the game on every platform

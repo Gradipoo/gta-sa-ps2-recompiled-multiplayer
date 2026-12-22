@@ -101,14 +101,14 @@
 #include "game/sa_coop.h"      // [sa] two-player mode: Controller mode, prompts, Start co-op now
 #include "game/sa_fork.h"
 #include "game/sa_coopmods_bundled.h" // [sa fork] the shipped co-op mod folders
-#if SA_FORK_COOP
-#include "game/sa_puppet.h"     // [sa] online co-op spike: puppet player peds
 #include "game/sa_emotes.h"     // [sa] online co-op mod: emotes NPCs react to (coop.emotes, off by default)
-#include "game/sa_coopprofile.h" // [sa] online co-op: each player's own saved character
-#include "game/sa_networld.h"   // [sa] online co-op: the shared world (people, traffic, parked cars)
 #include "game/sa_trashtalk.h"  // [sa] online co-op: CJ Trash Talk
 #include "game/sa_wingman.h"    // [sa] online co-op: Wingman
 #include "game/sa_coopmods.h"   // [sa] online co-op: the mods the host switches for everyone
+#if SA_FORK_COOP
+#include "game/sa_puppet.h"     // [sa] online co-op spike: puppet player peds
+#include "game/sa_coopprofile.h" // [sa] online co-op: each player's own saved character
+#include "game/sa_networld.h"   // [sa] online co-op: the shared world (people, traffic, parked cars)
 #include "game/sa_coopstory.h"  // [sa] online co-op: story missions with friends, the cutscene skip vote
 #endif
 #include "game/sa_loading.h"    // [sa] fast loading screens, load time line
@@ -903,9 +903,7 @@ namespace
         gtasa::envpage::registerSettings(envFilePath()); // [sa] Overrides page: env.txt
         gtasa::limits::registerSettings(); // [sa] Game > Limits: EE RAM for the heap (game.ram_mb), pool sizes (game.limits)
         gtasa::population::registerSettings(); // [sa] Game > Population: traffic / ped density, spawn distance
-#if SA_FORK_COOP
         gtasa::emotes::registerSettings(); // [sa] Gameplay > Online co-op: emotes NPCs react to (off by default)
-#endif
         gtasa::profile::registerSettings(); // [sa] Display > Performance profile (phones: picked at the first start)
         gtasa::lsfg::registerSettings(); // [sa] Display > Frame generation: Lossless Scaling's (the player's own Lossless.dll)
         sa::vehfeat::registerSettings(); // [sa] Game > Vehicle features; Keyboard & mouse > Turn signals
@@ -1200,15 +1198,16 @@ int main(int argc, char *argv[])
         gtasa::coop::install(); // [sa] `coop` / `pad2` commands (two-player mode, a stand-in pad for tests)
         gtasa::net::install(runtime, SA_BUILD_VERSION); // [sa] multiplayer (docs/MULTIPLAYER.md): off unless SA_NET_HOST / SA_NET_JOIN; `net`
         gtasa::net::freeroam::install(runtime); // [sa] SA_NET_FREEROAM=1: a new game without the opening mission; `freeroam`
-#if SA_FORK_COOP
-        gtasa::puppet::install(runtime); // [sa] online co-op spike: `puppet` player peds outside CWorld::Players
+        // [sa fork] our co-op mods, over upstream's multiplayer (sa_coop_bridge.h)
         gtasa::emotes::install();        // [sa] online co-op mod: emotes NPCs react to (`emotes`; off unless coop.emotes)
-        gtasa::coopprofile::install(runtime); // [sa] online co-op: the co-op profile (<data>/coop/profile.txt)
-        gtasa::networld::install(runtime);      // [sa] online co-op: the host's people and cars shown to joiners
         gtasa::trashtalk::install();     // [sa] online co-op: CJ Trash Talk (examples/mods/trash-talk; off unless the host turns it on)
         gtasa::wingman::install();       // [sa] online co-op: Wingman (examples/mods/wingman; off unless the host turns it on)
-        gtasa::coopstory::install();     // [sa] online co-op: story missions with friends, the cutscene skip vote (`coopstory`)
         gtasa::coopmods::install();      // [sa] online co-op: `coopmods`; the host's mod switches count for everyone
+#if SA_FORK_COOP
+        gtasa::puppet::install(runtime); // [sa] online co-op spike: `puppet` player peds outside CWorld::Players
+        gtasa::coopprofile::install(runtime); // [sa] online co-op: the co-op profile (<data>/coop/profile.txt)
+        gtasa::networld::install(runtime);      // [sa] online co-op: the host's people and cars shown to joiners
+        gtasa::coopstory::install();     // [sa] online co-op: story missions with friends, the cutscene skip vote (`coopstory`)
 #endif
         gtasa::fntrace::install(runtime); // [sa] SA_FNTRACE=<list>: debug call counters (off by default)
         gtasa::loading::install(runtime); // [sa] loading screens end when the load is done (SA_LOADSCREEN=0: timed); SA_LOAD_LOG=1
