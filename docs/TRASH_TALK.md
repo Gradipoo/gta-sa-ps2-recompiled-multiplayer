@@ -62,8 +62,10 @@ Bystanders: each game moves only its own people (the shared world's rule: the st
 run, or none), its spot around the ring and its cheer are picked from the feud's seed and the owner and id the shared world
 already gives that person, so the same person does the same thing on every screen.
 
-Two things are not exact: which recording of a speech line plays (the game picks one of several for a line, on each machine),
-and a punch's damage. Damage between players is not synced by co-op yet; each CJ's own game counts the punches it takes. When an
+The CJs' own lines (a taunt, the crowd hype, "fight!", the winner's gloat) play the same recording on every screen: the game
+picks one of several recordings for a line with its `rand()`, and each game seeds it for that one line from what the host sent
+(the taunt's number, who and which line; the brawl's id), then puts its own sequence back (`script::callSeeded`). Bystanders'
+lines are each game's own pick. One thing is not exact: a punch's damage. Damage between players is not synced by co-op yet; each CJ's own game counts the punches it takes. When an
 opponent swings at you up close (their pad, as sent with their state) and your game took no health for it, the mod takes 5
 (`trashtalk punch off` turns this back-up off for testing).
 

@@ -86,6 +86,10 @@ namespace gtasa::net
             // 0.4 without a version change: a game that does not know it drops it (the host does not relay unknown types), and the
             // host sends it only while its Trash Talk mod is on.
             kTalk = 12,
+            // [sa] what a player holds: the weapon in their hand and their phone (GearMsg, relayed by the host). New without a
+            // version change: a game that does not know it drops it (an older host does not relay it), and its puppets hold
+            // nothing, as before.
+            kGear = 19,
         };
 
 #pragma pack(push, 1)
@@ -124,6 +128,17 @@ namespace gtasa::net
             uint16_t ageMs;
             uint16_t reserved2;
         };
+        struct GearMsg
+        {
+            Header h;
+            uint32_t seq;
+            uint8_t weapon; // the weapon type in their hand (0: fists)
+            uint8_t flags;  // kGearPhone: their phone is out
+            uint16_t reserved;
+        };
+        static_assert(sizeof(GearMsg) == 16, "GearMsg is on the wire");
+        constexpr uint8_t kGearPhone = 1;
+        constexpr int kGearEveryMs = 500; // sent when it changes, and this often anyway (UDP drops some)
         struct LookMsg
         {
             Header h;
@@ -144,6 +159,8 @@ namespace gtasa::net
             bool hasLook = false;
             CarMsg car{};
             bool hasCar = false;
+            GearMsg gear{};
+            bool hasGear = false;
             Clock::time_point carHeard;
             Clock::time_point carAt;  // when the car state was the sender's, on this machine's clock (ageMs and the delay)
             uint32_t lookApplied = 0;
@@ -379,9 +396,18 @@ namespace gtasa::net
         // queue game-thread work themselves)
         void applyRemotes()
         {
+            puppet::setRespawnSlot(g_myId); // [sa] the step aside at the hospital (sa_puppet.h)
             for (int id = 0; id < kMaxPlayers; ++id)
             {
                 Remote &r = g_remotes[id];
+                // [sa] the green blip: while its player is in the game
+                if (r.puppet >= 0)
+                {
+                    const bool here = r.active && r.hasState && id != g_myId;
+                    puppet::setBlip(r.puppet, here);
+                    if (!here && !r.active)
+                        puppet::setGear(r.puppet, 0, false); // left: it stands there empty-handed
+                }
                 if (!r.active || !r.hasState || id == g_myId)
                     continue;
                 const bool stale = Clock::now() - r.heard > std::chrono::milliseconds(1000);
@@ -438,6 +464,8 @@ namespace gtasa::net
                 if (r.hasLook && r.look.lookVersion != r.lookApplied && !r.state.inVehicle)
                     if (puppet::setLook(r.puppet, r.look.clothes, r.look.character))
                         r.lookApplied = r.look.lookVersion;
+                if (r.hasGear) // [sa] an older game sends none: its puppet holds nothing, as before
+                    puppet::setGear(r.puppet, r.gear.weapon, (r.gear.flags & kGearPhone) != 0 && r.state.health > 0.0f);
             }
         }
 
@@ -579,6 +607,12 @@ namespace gtasa::net
             std::memcpy(&seq, buf + offsetof(CarMsg, seq), sizeof seq);
             return acceptSeq(r.hasCar, seq, r.car.seq);
         }
+        bool acceptGear(const Remote &r, const uint8_t *buf)
+        {
+            uint32_t seq;
+            std::memcpy(&seq, buf + offsetof(GearMsg, seq), sizeof seq);
+            return acceptSeq(r.hasGear, seq, r.gear.seq);
+        }
 
         void receiveOne(uint8_t *buf, int n, const sockaddr_in &from);
 
@@ -628,6 +662,36 @@ namespace gtasa::net
         {
             r.carHeard = Clock::now();
             r.carAt = r.carHeard - std::chrono::milliseconds((int)r.car.ageMs + halfRttMs());
+        }
+
+        // a player's own message (state, look, car, gear) stored in its seat; false: not one of those, or older than what is
+        // there (UDP reorders) (g_mu held)
+        bool storePlayerMsg(Remote &r, uint8_t type, const uint8_t *buf, int n, int id)
+        {
+            if (type == kState && n == (int)sizeof(StateMsg))
+            {
+                if (!acceptState(r, buf))
+                    return false;
+                noteStaleState(r, buf, id);
+                std::memcpy(&r.state, buf, sizeof(StateMsg)), r.hasState = true, ++r.states;
+            }
+            else if (type == kLook && n == (int)sizeof(LookMsg))
+                std::memcpy(&r.look, buf, sizeof(LookMsg)), r.hasLook = true, ++r.looks;
+            else if (type == kCar && n == (int)sizeof(CarMsg))
+            {
+                if (!acceptCar(r, buf))
+                    return false;
+                std::memcpy(&r.car, buf, sizeof(CarMsg)), r.hasCar = true, noteCarTime(r);
+            }
+            else if (type == kGear && n == (int)sizeof(GearMsg))
+            {
+                if (!acceptGear(r, buf))
+                    return false;
+                std::memcpy(&r.gear, buf, sizeof(GearMsg)), r.hasGear = true;
+            }
+            else
+                return false;
+            return true;
         }
 
         void receiveOne(uint8_t *buf, int n, const sockaddr_in &from)
@@ -694,7 +758,7 @@ namespace gtasa::net
                     if (h.type == kBye)
                     {
                         r.active = false;
-                        r.hasState = r.hasLook = r.hasCar = false;
+                        r.hasState = r.hasLook = r.hasCar = r.hasGear = false;
                         return;
                     }
                     if (h.type == kPing && n == (int)(sizeof(Header) + 8)) // [v7] back at once, the joiner's time stamp as it came
@@ -752,21 +816,8 @@ namespace gtasa::net
                                 sendTo(buf, (size_t)n, g_remotes[id].addr), ++g_relayed;
                         return;
                     }
-                    if (h.type == kState && n == (int)sizeof(StateMsg) && !acceptState(r, buf))
-                        return; // older than what we have: do not apply, and do not pass it on
-                    if (h.type == kCar && n == (int)sizeof(CarMsg) && !acceptCar(r, buf))
-                        return;
-                    if (h.type == kState && n == (int)sizeof(StateMsg))
-                    {
-                        noteStaleState(r, buf, cid);
-                        std::memcpy(&r.state, buf, sizeof(StateMsg)), r.hasState = true, ++r.states;
-                    }
-                    else if (h.type == kLook && n == (int)sizeof(LookMsg))
-                        std::memcpy(&r.look, buf, sizeof(LookMsg)), r.hasLook = true, ++r.looks;
-                    else if (h.type == kCar && n == (int)sizeof(CarMsg))
-                        std::memcpy(&r.car, buf, sizeof(CarMsg)), r.hasCar = true, noteCarTime(r);
-                    else
-                        return;
+                    if (!storePlayerMsg(r, h.type, buf, n, cid))
+                        return; // not a player's own message, or older than what we have: do not apply, and do not pass it on
                     for (int id = 1; id < kMaxPlayers; ++id)
                         if (id != cid && g_remotes[id].active)
                             sendTo(buf, (size_t)n, g_remotes[id].addr), ++g_relayed;
@@ -813,7 +864,7 @@ namespace gtasa::net
                 {
                     g_status = "the host closed the game";
                     for (Remote &r : g_remotes)
-                        r.active = false, r.hasState = r.hasCar = false;
+                        r.active = false, r.hasState = r.hasCar = r.hasGear = false;
                     return;
                 }
                 if (h.type == kEmoteType) // [sa] Emotes
@@ -864,29 +915,17 @@ namespace gtasa::net
                 // silent for over a second that then sends an older seq is a new session, not a late packet.
                 const bool silent = Clock::now() - r.heard > std::chrono::milliseconds(kSeatSilentMs);
                 if (!r.active)
-                    r.hasState = r.hasCar = false; // a new player in this seat: forget the last one's seq
+                    r.hasState = r.hasCar = r.hasGear = false, r.lookApplied = 0; // a new player in this seat: forget the last one's seq (and look again)
                 else if (silent && h.type == kState && n == (int)sizeof(StateMsg))
                 {
                     uint32_t seq;
                     std::memcpy(&seq, buf + offsetof(StateMsg, seq), sizeof seq);
                     if (r.hasState && (int32_t)(seq - r.state.seq) <= 0)
-                        r.hasState = r.hasCar = false;
+                        r.hasState = r.hasCar = r.hasGear = false, r.lookApplied = 0;
                 }
                 r.active = true;
                 r.heard = Clock::now();
-                if (h.type == kState && n == (int)sizeof(StateMsg) && !acceptState(r, buf))
-                    return;
-                if (h.type == kCar && n == (int)sizeof(CarMsg) && !acceptCar(r, buf))
-                    return;
-                if (h.type == kState && n == (int)sizeof(StateMsg))
-                {
-                    noteStaleState(r, buf, h.id);
-                    std::memcpy(&r.state, buf, sizeof(StateMsg)), r.hasState = true, ++r.states;
-                }
-                else if (h.type == kLook && n == (int)sizeof(LookMsg))
-                    std::memcpy(&r.look, buf, sizeof(LookMsg)), r.hasLook = true, ++r.looks;
-                else if (h.type == kCar && n == (int)sizeof(CarMsg))
-                    std::memcpy(&r.car, buf, sizeof(CarMsg)), r.hasCar = true, noteCarTime(r);
+                storePlayerMsg(r, h.type, buf, n, h.id);
             }
         }
 
@@ -956,6 +995,8 @@ namespace gtasa::net
             auto lastLook = Clock::now() - std::chrono::seconds(10), lastHello = lastLook, lastWorld = lastLook, lastPing = lastLook;
             std::vector<networld::Rec> world;
             uint32_t lastLookVersion = 0;
+            auto lastGear = lastLook;
+            int lastGearKey = -1;
             int helloTries = 0;
             while (g_run.load())
             {
@@ -1013,7 +1054,7 @@ namespace gtasa::net
                         if (r.active && id != g_myId && t0 - r.heard > std::chrono::milliseconds(kTimeoutMs))
                         {
                             r.active = false;
-                            r.hasState = r.hasLook = r.hasCar = false;
+                            r.hasState = r.hasLook = r.hasCar = r.hasGear = false;
                             if (r.puppet >= 0)
                                 puppet::setInput(r.puppet, puppet::NetInput{});
                         }
@@ -1095,6 +1136,16 @@ namespace gtasa::net
                             std::memcpy(l.clothes, me.clothes, kClothesDescSize);
                             lastLook = t0, lastLookVersion = s.lookVersion;
                         }
+                        // [sa] what CJ holds: on a change at once, else every kGearEveryMs
+                        GearMsg gear{};
+                        gear.h = header(kGear, g_myId);
+                        gear.seq = s.seq;
+                        gear.weapon = (uint8_t)std::clamp(me.weapon, 0, 255);
+                        gear.flags = me.phone ? kGearPhone : 0;
+                        const int gearKey = gear.weapon | gear.flags << 8;
+                        const bool gearDue = gearKey != lastGearKey || t0 - lastGear > std::chrono::milliseconds(kGearEveryMs);
+                        if (gearDue)
+                            lastGear = t0, lastGearKey = gearKey;
                         if (g_host)
                         {
                             for (int id = 1; id < kMaxPlayers; ++id)
@@ -1105,6 +1156,8 @@ namespace gtasa::net
                                         sendTo(&car, sizeof car, g_remotes[id].addr);
                                     if (lookDue)
                                         sendTo(&l, sizeof l, g_remotes[id].addr);
+                                    if (gearDue)
+                                        sendTo(&gear, sizeof gear, g_remotes[id].addr);
                                 }
                         }
                         else
@@ -1114,6 +1167,8 @@ namespace gtasa::net
                                 sendTo(&car, sizeof car, g_hostAddr);
                             if (lookDue)
                                 sendTo(&l, sizeof l, g_hostAddr);
+                            if (gearDue)
+                                sendTo(&gear, sizeof gear, g_hostAddr);
                         }
                     }
                     applyRemotes();
@@ -1159,11 +1214,16 @@ namespace gtasa::net
             closeSocket(g_sock);
             g_sock = kNoSocket;
             std::lock_guard<std::mutex> lock(g_mu);
+            puppet::setRespawnSlot(-1);
             for (Remote &r : g_remotes)
             {
                 if (r.puppet >= 0)
+                {
                     puppet::setInput(r.puppet, puppet::NetInput{});
-                r.active = r.hasState = r.hasLook = r.hasCar = false; // puppets stay (reused on the next game), standing still
+                    puppet::setBlip(r.puppet, false);
+                    puppet::setGear(r.puppet, 0, false);
+                }
+                r.active = r.hasState = r.hasLook = r.hasCar = r.hasGear = false; // puppets stay (reused on the next game), standing still
             }
             g_status = "off";
             g_code.clear();

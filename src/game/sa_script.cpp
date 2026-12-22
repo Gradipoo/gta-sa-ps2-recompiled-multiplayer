@@ -307,7 +307,28 @@ namespace gtasa::script
         return nullptr;
     }
 
+    namespace
+    {
+        // [sa] the game's rand() state (newlib's 64-bit _rand_next: *kRandReentPtr + 0xA8, as saRand in sa_overrides.cpp keeps it)
+        uint32_t randStateAddr()
+        {
+            const uint32_t reent = r32(::gtasa::addr::worldrender::overrides::kRandReentPtr) & 0x1FFFFFFFu;
+            return inRam(reent + 0xA8u, 8) ? reent + 0xA8u : 0u;
+        }
+    }
+    bool callImpl(uint16_t opcode, std::vector<Arg> args, Done done, bool allowRefused, bool seeded, uint64_t seed);
+
     bool call(uint16_t opcode, std::vector<Arg> args, Done done, bool allowRefused)
+    {
+        return callImpl(opcode, std::move(args), std::move(done), allowRefused, false, 0);
+    }
+
+    bool callSeeded(uint16_t opcode, std::vector<Arg> args, uint64_t seed, Done done)
+    {
+        return callImpl(opcode, std::move(args), std::move(done), false, true, seed);
+    }
+
+    bool callImpl(uint16_t opcode, std::vector<Arg> args, Done done, bool allowRefused, bool seeded, uint64_t seed)
     {
         if (!gtasa::trainer::guestAvailable())
             return false;
@@ -324,7 +345,7 @@ namespace gtasa::script
         if (const std::string e = validate(cmd, args); !e.empty())
             return fail(e);
 
-        struct State { std::vector<Arg> args; uint32_t len = 0; uint32_t script = 0, code = 0; };
+        struct State { std::vector<Arg> args; uint32_t len = 0; uint32_t script = 0, code = 0; uint32_t randAt = 0; uint64_t randSaved = 0; };
         auto st = std::make_shared<State>();
         st->args = std::move(args);
         return gtasa::trainer::postGuest([=](uint32_t scratch, uint32_t v0, int stage) {
@@ -357,11 +378,19 @@ namespace gtasa::script
                 w8(script + kOffCond, 2); // "not set": UpdateCompareFlag writes 0 / 1 (LogicalOp 0 = the plain result)
                 st->script = script;
                 st->code = code;
+                if (seeded && (st->randAt = randStateAddr()) != 0)
+                {
+                    // the command's random picks come from the seed; the game's own sequence is put back right after it
+                    std::memcpy(&st->randSaved, ram() + st->randAt, 8);
+                    std::memcpy(ram() + st->randAt, &seed, 8);
+                }
                 gs.done = false;
                 gs.addr = addr::kFnProcessOneCommand;
                 gs.a[0] = script;
                 return gs;
             }
+            if (st->randAt)
+                std::memcpy(ram() + st->randAt, &st->randSaved, 8), st->randAt = 0;
             Result r;
             const int ret = static_cast<int8_t>(v0 & 0xFF);
             const uint32_t ip = r32(st->script + kOffIp), end = st->code + st->len;

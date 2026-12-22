@@ -14,6 +14,7 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <memory>
 #include <mutex>
@@ -57,6 +58,12 @@ namespace gtasa::coopprofile
         std::chrono::steady_clock::time_point g_lastSave;
         Profile g_story; // the single-player CJ as he was before going online: put back on leaving
         bool g_storyValid = false;
+        // [sa] the profile's look is on CJ (setSelfLook / setSelfCharacter answered). Until then a save keeps the look the profile
+        // file has (g_loaded), or waits (a new profile): CJ may still wear the single-player look (a session started in a car,
+        // a loading screen), and saving that lost the player's character on the next join.
+        std::atomic<bool> g_lookApplied{false};
+        Profile g_loaded;
+        bool g_loadedValid = false; // g_mu
 
         uint32_t r32(uint32_t a)
         {
@@ -186,17 +193,17 @@ namespace gtasa::coopprofile
             if (!capture(p))
                 return false;
             std::lock_guard<std::mutex> lock(g_mu);
+            if (!g_lookApplied.load())
+            {
+                if (!g_loadedValid)
+                    return false; // a new profile whose starting look is not on CJ yet
+                p.character = g_loaded.character;
+                std::memcpy(p.clothes, g_loaded.clothes, kClothesDescSize);
+            }
             g_lastSave = std::chrono::steady_clock::now();
             return write(p);
         }
 
-        int weaponModel(int type) // as the trainer's table (CWeaponInfo model ids)
-        {
-            static const int kModel[47] = {0,   331, 333, 334, 335, 336, 337, 338, 339, 341, 321, 322, 323, 0,   325, 326,
-                                           342, 343, 344, 0,   0,   0,   346, 347, 348, 349, 350, 351, 352, 353, 355, 356,
-                                           372, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 371};
-            return type > 0 && type < 47 ? kModel[type] : 0;
-        }
 
         // the weapons: the ones CJ has now are removed (REMOVE_ALL_CHAR_WEAPONS), then each model is loaded and given
         void giveWeapons(std::vector<std::pair<int, int32_t>> weapons)
@@ -212,7 +219,7 @@ namespace gtasa::coopprofile
                         const uint32_t cj = r32(::gtasa::addr::kPlayersPed);
                         if (i >= list->size() || !inRam(cj))
                             return gs;
-                        const int type = (*list)[i].first, model = weaponModel(type);
+                        const int type = (*list)[i].first, model = trainer::weaponModel(type);
                         gs.done = false;
                         switch (stage % 3)
                         {
@@ -234,7 +241,7 @@ namespace gtasa::coopprofile
             });
         }
 
-        void apply(const Profile &p)
+        void apply(const Profile &p, std::function<void(bool)> lookDone = nullptr)
         {
             Profile copy = p;
             trainer::postGuest([copy](uint32_t, uint32_t, int) {
@@ -249,7 +256,7 @@ namespace gtasa::coopprofile
                         std::memcpy(g_ram + kIntStats + 4u * (uint32_t)s.first, &s.second, 4);
                 return gs;
             });
-            puppet::setSelfLook(copy.clothes, copy.character, nullptr);
+            puppet::setSelfLook(copy.clothes, copy.character, std::move(lookDone));
             giveWeapons(copy.weapons);
         }
 
@@ -308,12 +315,22 @@ namespace gtasa::coopprofile
             return trainer::GuestStep{};
         });
         Profile p;
-        if (read(p))
-            apply(p);
+        g_lookApplied.store(false);
+        auto applied = [](bool ok) {
+            if (ok)
+                g_lookApplied.store(true);
+        };
+        const bool have = read(p);
+        {
+            std::lock_guard<std::mutex> lock(g_mu);
+            g_loaded = p, g_loadedValid = have;
+        }
+        if (have)
+            apply(p, applied);
         else
         {
-            puppet::setSelfCharacter(startCharacter, nullptr);
-            g_firstSaveIn.store(150); // about five seconds: after the rebuild
+            puppet::setSelfCharacter(startCharacter, applied);
+            g_firstSaveIn.store(150); // about five seconds after the starting look is on CJ
         }
         g_lastSave = std::chrono::steady_clock::now();
         g_session.store(true);
@@ -358,6 +375,8 @@ namespace gtasa::coopprofile
             if (!g_session.load())
                 return;
             const int first = g_firstSaveIn.load();
+            if (first > 0 && !g_lookApplied.load())
+                return; // the starting look is not on CJ yet (he is in a car, or loading): wait for it
             if (first > 0)
             {
                 if (g_firstSaveIn.fetch_sub(1) == 1)
