@@ -12,6 +12,9 @@
 #include <SDL3/SDL_metal.h>
 namespace platform
 {
+#if !defined(SA_IOS)
+    void macKeepAwake(); // [sa] BGFREEZE: macos_activity.mm
+#endif
     namespace
     {
         SDL_MetalView g_metalView = nullptr; // the Metal renderer's view and layer (metalLayer)
@@ -744,6 +747,9 @@ namespace platform
         }
         if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
             std::fprintf(stderr, "[platform] no audio: %s\n", SDL_GetError());
+#if defined(__APPLE__) && !defined(SA_IOS)
+        macKeepAwake(); // [sa] BGFREEZE: no App Nap in the background (macos_activity.mm)
+#endif
 
         // created hidden, placed, then shown: no flash at the default place
         SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN | (desc.vulkan ? SDL_WINDOW_VULKAN : 0);

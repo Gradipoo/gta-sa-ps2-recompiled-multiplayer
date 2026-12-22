@@ -978,11 +978,13 @@ namespace rhi
                     }
                     else if (m_layer)
                     {
-                        if (!m_drawable)
+                        if (!m_drawable && mayAcquireDrawable())
                         {
                             const int64_t acqT0 = presentlog::nowNs(); // [sa] present timeline: drawable acquisition and its wait
                             m_drawable = [m_layer nextDrawable];
-                            presentlog::noteAcquire(acqT0, presentlog::nowNs() - acqT0);
+                            const int64_t waited = presentlog::nowNs() - acqT0;
+                            presentlog::noteAcquire(acqT0, waited);
+                            noteAcquireWait(waited, m_drawable != nil);
                         }
                         if (!m_drawable)
                             m_passSkip = true; // occluded or minimised: nothing to draw into this frame
@@ -1486,7 +1488,7 @@ namespace rhi
                     {
                         if (m_layer.framebufferOnly) // the generated picture is blitted into its drawable
                             m_layer.framebufferOnly = NO;
-                        id<CAMetalDrawable> gen = [m_layer nextDrawable];
+                        id<CAMetalDrawable> gen = mayAcquireDrawable() ? [m_layer nextDrawable] : nil; // [sa] BGFREEZE
                         auto *mo = static_cast<MtlTexture *>(out);
                         if (gen && gen.texture.width == mo->desc().width && gen.texture.height == mo->desc().height &&
                             gen.texture.pixelFormat == mo->texture.pixelFormat)
@@ -1549,6 +1551,60 @@ namespace rhi
                     m_fgWhy = why;
                     std::fprintf(stderr, "[rhi] metal: frame generation stopped: %s\n", why);
                 }
+            }
+
+            // [sa] BGFREEZE: a window another window covers whole (Cmd+Tab to a full-screen app, a browser over it) gets no
+            // drawables back from the compositor: nextDrawable then waits its whole timeout (1 s) and returns nil, on the
+            // host thread that also runs the game's frames. The game stood still at 1 frame a second until the window was
+            // in front again, and online the other players saw it frozen and out of sync. Now no drawable is asked for while
+            // the window is occluded or minimised (the frame is drawn into nothing, as for a nil drawable before): the game
+            // keeps its own pace in the background. A wait of 250 ms or more (an occlusion the window did not report) also
+            // stops the asking for 2 s. SA_METAL_OCCLUDED_SKIP=0: the old behaviour.
+            bool windowOccluded()
+            {
+#if defined(SA_IOS)
+                return false;
+#else
+                if (!m_layer)
+                    return false;
+                // the layer's delegate is SDL's Metal view (an NSView); AppKit stays out of this file: key-value coding
+                id view = m_layer.delegate;
+                if (!view || ![view respondsToSelector:@selector(window)])
+                    return false;
+                id win = [view valueForKey:@"window"];
+                if (!win || ![win respondsToSelector:@selector(occlusionState)])
+                    return false;
+                const NSUInteger state = [[win valueForKey:@"occlusionState"] unsignedIntegerValue];
+                constexpr NSUInteger kVisible = 1u << 1; // NSWindowOcclusionStateVisible
+                return (state & kVisible) == 0;
+#endif
+            }
+
+            bool mayAcquireDrawable()
+            {
+                static const bool on = sa_env::defaultOn("SA_METAL_OCCLUDED_SKIP");
+                if (!on)
+                    return true;
+                const double now = CACurrentMediaTime();
+                bool hidden = now < m_acquireBackoffUntil;
+                if (!hidden)
+                    hidden = windowOccluded();
+                if (hidden != m_acquireSkipping)
+                {
+                    m_acquireSkipping = hidden;
+                    std::fprintf(stderr, "[rhi] metal: window %s: %s\n", hidden ? "hidden" : "visible again",
+                                 hidden ? "no drawables, the game keeps running" : "drawing again");
+                }
+                return !hidden;
+            }
+
+            void noteAcquireWait(int64_t waitedNs, bool got)
+            {
+                if (waitedNs < 250'000'000)
+                    return;
+                std::fprintf(stderr, "[rhi] metal: waited %.0f ms for a drawable (%s)\n", waitedNs / 1e6, got ? "got one" : "none");
+                if (!got)
+                    m_acquireBackoffUntil = CACurrentMediaTime() + 2.0;
             }
 
             // after present(): the real frames are at least m_fgLimitUs apart (Reflex's frame limit on Vulkan)
@@ -2462,6 +2518,8 @@ namespace rhi
             id<MTLCommandQueue> m_queue = nil;
             CAMetalLayer *m_layer = nil;
             id<CAMetalDrawable> m_drawable = nil;
+            double m_acquireBackoffUntil = 0.0; // [sa] BGFREEZE: no drawable asked for before this (CACurrentMediaTime)
+            bool m_acquireSkipping = false;     // [sa] BGFREEZE: the last check found the window hidden (logged on change)
             id<MTLTexture> m_offscreenBack = nil;
             id<MTLTexture> m_dummyTexture = nil;
             id<MTLSamplerState> m_defaultSampler = nil;
