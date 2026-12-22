@@ -86,6 +86,14 @@ namespace gtasa::networld
     };
     void peopleNear(float x, float y, float z, float radius, std::vector<Person> &out);
 
+    // [sa] A puppet is about to get into its player's car here (sa_puppet.cpp board) at (x, y, z): an empty, unwrecked car of that
+    // model already within a few metres - this game's copy of the owner's car (the host got into a parked car), or this game's own
+    // car a remote player got into - becomes the puppet's car, instead of a second car made on top of it (the two pushed each other
+    // apart and the copy blew up on everyone else's screen). A copy of that model there with a driver is removed. Copies of a
+    // claimed record are not made again for a few seconds (the owner's last snapshots still name it). Returns the car, 0: none
+    // (make one). skip: cars that are already a puppet's. Game thread.
+    uint32_t claimCar(int model, float x, float y, float z, const std::vector<uint32_t> &skip);
+
     // [sa] The F5 trainer spawned this vehicle (its entity address): the shared world keeps it, like a script's car, when this game
     // clears its own street cars near a player with a lower id. Game thread.
     void noteTrainerCar(uint32_t veh);
