@@ -108,6 +108,8 @@ perf_*.csv
 
 # [sa] multiplayer harness output (tools/mp)
 /tools/mp/runs/
+# decision logs of long agent runs (.claude/skills/show-me-your-work)
+/.audit/
 
 # the Python start-windows.bat / tools\get_python.cmd puts here (a release zip carries it next to the launcher)
 /python/
