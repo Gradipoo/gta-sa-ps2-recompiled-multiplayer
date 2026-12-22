@@ -248,18 +248,21 @@ void endCrew(Snapshot &s, uint32_t id, bool hanging, int hangingWho)
         for (int p : c.roster)
         {
             const uint32_t ped = playerPed(s, p);
-            if (!ped || (c.emote == kCrewLine && p == c.leader))
-                continue; // the leader keeps dancing on his own
             if (hanging && p == hangingWho)
             {
-                // left hanging: arm still out a moment, then a head shake and an insult
-                playAnim(ped, kBeckon, false, 1500, 500);
-                sayLine(ped, say::kInsultMale, -1, 900);
+                // left hanging: arm still out a moment, then a head shake and an insult. [sa fork] Counted on every game even
+                // where the player's body is not there this moment (on upstream's network a ghost can be between two bodies)
+                if (ped)
+                    playAnim(ped, kBeckon, false, 1500, 500), sayLine(ped, say::kInsultMale, -1, 900);
+                else
+                    std::fprintf(stderr, "[emotes] left hanging: player %d has no body here\n", p);
                 ++g_hanging;
                 if (p == ownerId(s))
                     trainer::showToast("Left hanging...", 3.0f);
                 continue;
             }
+            if (!ped || (c.emote == kCrewLine && p == c.leader))
+                continue; // the leader keeps dancing on his own
             dropJobsOf(ped), clearTasks(ped);
         }
     if (slotOf(c, ownerId(s)) >= 0 && c.emote == kCrewLine && g_dancers[ownerId(s)].on && g_dancers[ownerId(s)].crewLead >= 0)
