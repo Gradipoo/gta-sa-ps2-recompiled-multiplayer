@@ -400,8 +400,7 @@ namespace gtasa::networld
     }
     // our puppets' parked-car takeover: upstream's ghosts make their own car copies (sa_net.cpp), puppets are not driven online
     uint32_t claimCar(int, float, float, float, const std::vector<uint32_t> &) { return 0; }
-    // upstream's streets have no hold yet: a copy an emote fight holds keeps following its owner (plan step 5, street rules)
-    void setHold(int, uint16_t, bool) {}
+    void setHold(int owner, uint16_t id, bool on) { net::crowd::hold(static_cast<uint32_t>(owner) << 16 | id, on); }
     void peopleNear(float x, float y, float z, float radius, std::vector<Person> &out)
     {
         out.clear();

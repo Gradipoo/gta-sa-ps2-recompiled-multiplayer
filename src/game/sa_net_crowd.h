@@ -50,6 +50,9 @@ namespace gtasa::net::crowd
     // a car or person of the streets, ours or a copy: the player who looks after it << 16 | that player's number for it; false: none of them
     bool sharedName(uint32_t entity, int own, uint32_t &which);
     uint32_t entityNamed(uint32_t which, int own); // its address here, 0: not (yet) there
-    void worldGone();        // the world they stood in is gone
+    void worldGone();
+    // [sa fork] a copy of another game's person (`which` as sharedName gives it) that the streets stop moving while on: a co-op mod
+    // (Emotes, Wingman) has it fight or dance here. Game thread.
+    void hold(uint32_t which, bool on);        // the world they stood in is gone
     std::string report(); // for `net`: " streets=own|shared mine=N copies=N"
 }

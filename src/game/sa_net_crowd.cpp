@@ -74,7 +74,8 @@ namespace gtasa::net::crowd
         // forgotten; told to the others as this game's own in that moment, each of them would copy the copy, and so on.
         std::unordered_set<int32_t> g_foreignPeds, g_foreignCars;
         uint32_t g_world = 0, g_round = 0;
-        uint16_t g_nextId = 1;
+        std::set<uint32_t> g_held; // [sa fork] copies (owner << 16 | number) the shared streets do not move (hold)
+        uint16_t g_nextId = 0x80; // [sa fork] cars: numbers with bit 7 set (numberFor)
         int g_making = 0;
         size_t g_told = 0;
         double g_nextTell = 0;
@@ -154,11 +155,17 @@ namespace gtasa::net::crowd
         }
 
         // ---- telling the others ----
+        // [sa fork] A person's number is its script handle (slot << 8 | the pool's flag byte, whose bit 7 is always clear for a live
+        // one): our co-op mods (Emotes, Wingman, Trash Talk) name this game's people by handle in their messages, and the others find
+        // the copy by that name. A car's number always has bit 7 set, so the two never meet.
         uint16_t numberFor(uint32_t key)
         {
-            auto [it, fresh] = g_mine.try_emplace(key, Mine{g_nextId, g_round});
-            if (fresh && ++g_nextId == 0)
-                g_nextId = 1;
+            const bool car = key & kCarBit;
+            auto [it, fresh] = g_mine.try_emplace(key, Mine{car ? g_nextId : static_cast<uint16_t>(key), g_round});
+            if (fresh && car)
+                do
+                    ++g_nextId;
+                while (!(g_nextId & 0x80u));
             it->second.round = g_round;
             return it->second.id;
         }
@@ -486,7 +493,7 @@ namespace gtasa::net::crowd
                     placeCar(entity, s.pos, s.vel, s.quat), touch::wasPlaced(c.soft, entity);
                 return seatDriver(key, c, at.now);
             }
-            if (loose)
+            if (loose || g_held.count(key)) // [sa fork] held: a co-op mod has it fight here (its health still goes both ways)
                 return;
             const float heading = 2.0f * std::atan2(s.quat[2], s.quat[3]);
             turnPerson(entity, sa_net::Interpolator::wrapAngle(heading));
@@ -621,6 +628,13 @@ namespace gtasa::net::crowd
     void emptyStreets(bool on) { g_empty = on; }
     bool emptied() { return g_empty; }
     bool makesOwn() { return g_makesOwn.load(std::memory_order_relaxed); }
+    void hold(uint32_t which, bool on)
+    {
+        if (on)
+            g_held.insert(which);
+        else
+            g_held.erase(which);
+    }
     bool copiesLeft() { return !g_copies.empty() || !g_adopted.empty(); }
     bool sharedName(uint32_t entity, int own, uint32_t &which)
     {
@@ -648,7 +662,7 @@ namespace gtasa::net::crowd
     void worldGone()
     {
         ++g_world;
-        g_copies.clear(), g_gone.clear(), g_adopted.clear(), g_mine.clear(), g_foreignPeds.clear(), g_foreignCars.clear();
+        g_copies.clear(), g_gone.clear(), g_adopted.clear(), g_mine.clear(), g_foreignPeds.clear(), g_foreignCars.clear(), g_held.clear();
         g_making = 0, g_told = 0;
         g_makesOwn = true;
     }
