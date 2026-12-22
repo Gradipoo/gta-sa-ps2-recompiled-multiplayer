@@ -12,6 +12,8 @@ namespace core
     inline constexpr Game kGame = {
         gtasa::kGameInfo.id, "GRAND THEFT AUTO", "GTA San Andreas Recompiled", "Grand Theft Auto", "F2", gtasa::kGameInfo.settingsFile,
         gtasa::kGameInfo.settingsFile, "SA_SKIP_MOVIES", nullptr, nullptr, true,
-        false, true, .modCatalogue = true, .cleoFilter = true, .catalogueUrl = "https://batinium.github.io/gta-sa-ps2-recompiled/catalogue.json",
+        // [sa fork] the Catalogue (upstream's one-click mod packs and its online list from upstream's website) is hidden at first, by the
+        // person's choice (upstream merge, Dec 2026); true and the URL bring it back
+        false, true, .modCatalogue = false, .cleoFilter = true, .catalogueUrl = nullptr,
         .achievementsHash = "fe8b1b6c64c24e7eaaef6de8af1aeb9e"}; // dataFolder / dataEnv null: its data is in the data home (src/util/sa_home.h), not a folder of the game's own
 }

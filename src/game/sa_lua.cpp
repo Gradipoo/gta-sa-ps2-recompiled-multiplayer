@@ -32,6 +32,7 @@
 #include "game/sa_modplaces.h"
 #include "game/sa_modsettings_host.h" // [sa] 0.4: the `settings` API (per-mod settings page)
 #include "game/sa_mods.h"
+#include "game/sa_fork.h" // [sa fork] upstream's races and modes hidden at first
 #include "game/sa_modmgr.h"
 #include "game/sa_achievements.h" // [sa] a script that changes the game locks the achievements session
 #include "game/sa_script.h"
@@ -1609,6 +1610,8 @@ namespace gtasa::lua
                 return;
             }
             static bool looked = false; // once a connection: does the player have a copy
+            if (!fork::upstreamExtras()) // [sa fork] upstream's races are hidden at first
+                return;
             if (!connected || looked)
             {
                 looked = connected;
@@ -1623,6 +1626,8 @@ namespace gtasa::lua
         // The mod that is this mode: the player's, or the built-in one, which is loaded for it. nullptr: this game does not have it (or it has stopped)
         Mod *modeFor(int32_t id)
         {
+            if (!fork::upstreamExtras()) // [sa fork] upstream's modes (capture the flag ...) are hidden at first
+                return nullptr;
             for (const auto &m : g_mods)
                 if (m->mode && m->mode->id == id && (!m->builtin || !m->stopped))
                     return m->stopped ? nullptr : m.get();
@@ -1642,6 +1647,12 @@ namespace gtasa::lua
             std::string code = ui::gametext::codeNow();
             std::replace(code.begin(), code.end(), '-', '_');
             std::vector<ModeRow> rows;
+            if (!fork::upstreamExtras()) // [sa fork] hidden at first: the Multiplayer page lists none
+            {
+                std::lock_guard<std::mutex> lock(g_modesMutex);
+                g_modeRows.clear();
+                return;
+            }
             const auto add = [&](const Mode &m, const std::string &words) { rows.push_back({m.id, inWords(words, m.name), inWords(words, m.about), m.author, m.least, m.most}); };
             for (const Mode &m : builtinModes())
             {
