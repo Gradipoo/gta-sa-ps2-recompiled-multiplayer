@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The achievements core on a computer (tests/achievements/check.cpp, src/game/sa_achievements_core.*, sa_achievements_tables.h):
+"""The achievements core on a computer (tests/achievements/check.cpp, src/core/achievements/client.*, sa_achievements_tables.h):
 made-up memory, made-up achievements through the real rc_client (rcheevos v12.5.0, MIT) and a fake server with canned JSON.
 No account, no network (the rcheevos source is the only download, from the official repository at its pinned tag, and only when
 deps/rcheevos or a build tree has none), no game data.
@@ -69,8 +69,8 @@ if __name__ == "__main__":
     argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
     src = source_dir()
     exe = headless.build_test(
-        "achievements_check", ["tests/achievements/check.cpp", "src/game/sa_achievements_core.cpp", "src/game/sa_achievements_journal.cpp"],
-        deps=["src/game/sa_achievements_*.h", "src/game/sa_wideids.h"], libs=objects(src) + ["-lpthread"],
+        "achievements_check", ["tests/achievements/check.cpp", "src/core/achievements/client.cpp", "src/core/achievements/journal.cpp"],
+        deps=["src/core/achievements/*.h", "src/game/sa_achievements_*.h", "src/game/sa_wideids.h"], libs=objects(src) + ["-lpthread"],
         includes=[os.path.relpath(os.path.join(src, "include"), ROOT)], label="achievements-check",
         flags=headless.FLAGS + ("-Wno-sign-compare",), incremental=False)
     sys.exit(subprocess.call([exe]))

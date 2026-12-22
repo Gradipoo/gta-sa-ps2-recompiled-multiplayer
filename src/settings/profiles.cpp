@@ -18,13 +18,22 @@ namespace settings::profiles
 {
     namespace J = touch::json;
 
+    namespace
+    {
+        std::vector<Member> g_gameMembers; // useMembers(): another game's files
+    }
+
+    void useMembers(std::vector<Member> files) { g_gameMembers = std::move(files); }
+
     const std::vector<Member> &members()
     {
+        if (!g_gameMembers.empty())
+            return g_gameMembers;
         static const std::vector<Member> m = {
             {"sa.ini", false, true},
             {"launcher.ini", false, true},
             {"trainer.ini", false, true},
-            {"modkeys.ini", false, true}, // [sa] the keys the player changed for mods (sa_modkeymap_core.h): per profile like the rest
+            {"modkeys.ini", false, true}, // [sa] the keys the player changed for mods (core/mods/mod_keymap_core.h): per profile like the rest
             {"touch_controls.json", true, false},
         };
         return m;

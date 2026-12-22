@@ -42,6 +42,7 @@ using BYTE = unsigned char; // fxc's /Fh headers declare `const BYTE name[]`
 #include "dxbc/gs_motion_ps.h" // [sa] motion vectors (docs/UPSCALING.md)
 #include "dxbc/gs_motion_camera_ps.h" // [sa] motion vectors (docs/UPSCALING.md)
 #include "dxbc/gs_motion_view_ps.h" // [sa] motion vectors (docs/UPSCALING.md)
+#include "dxbc/gs_depth_alpha_ps.h"
 #include "dxbc/gs_fx_down_ps.h" // [sa]
 #include "dxbc/gs_fx_up_ps.h" // [sa]
 #include "dxbc/gs_grass_ps4.h" // [sa]
@@ -129,6 +130,7 @@ using BYTE = unsigned char; // fxc's /Fh headers declare `const BYTE name[]`
 #include "spirv/gs_motion_ps.h" // [sa] motion vectors (docs/UPSCALING.md)
 #include "spirv/gs_motion_camera_ps.h" // [sa] motion vectors (docs/UPSCALING.md)
 #include "spirv/gs_motion_view_ps.h" // [sa] motion vectors (docs/UPSCALING.md)
+#include "spirv/gs_depth_alpha_ps.h"
 #include "spirv/gs_fx_down_ps.h" // [sa]
 #include "spirv/gs_fx_up_ps.h" // [sa]
 #include "spirv/gs_grass_ps4.h" // [sa]
@@ -214,6 +216,7 @@ using BYTE = unsigned char; // fxc's /Fh headers declare `const BYTE name[]`
 #include "msl/gs_motion_ps.h" // [sa] motion vectors (docs/UPSCALING.md)
 #include "msl/gs_motion_camera_ps.h" // [sa] motion vectors (docs/UPSCALING.md)
 #include "msl/gs_motion_view_ps.h" // [sa] motion vectors (docs/UPSCALING.md)
+#include "msl/gs_depth_alpha_ps.h"
 #include "msl/gs_fx_down_ps.h" // [sa]
 #include "msl/gs_fx_up_ps.h" // [sa]
 #include "msl/gs_grass_ps4.h" // [sa]
@@ -300,6 +303,7 @@ namespace render
             {kGsMotionPS, sizeof(kGsMotionPS)},
             {kGsMotionCameraPS, sizeof(kGsMotionCameraPS)},
             {kGsMotionViewPS, sizeof(kGsMotionViewPS)},
+            {kGsDepthAlphaPS, sizeof(kGsDepthAlphaPS)},
             { // [sa]
                 {kGsDrawPS0Solid, sizeof(kGsDrawPS0Solid)},
                 {kGsDrawPS1Solid, sizeof(kGsDrawPS1Solid)},
@@ -358,6 +362,7 @@ namespace render
             {kGsMotionPS_spv, sizeof(kGsMotionPS_spv)},
             {kGsMotionCameraPS_spv, sizeof(kGsMotionCameraPS_spv)},
             {kGsMotionViewPS_spv, sizeof(kGsMotionViewPS_spv)},
+            {kGsDepthAlphaPS_spv, sizeof(kGsDepthAlphaPS_spv)},
             { // [sa]
                 {kGsDrawPS0Solid_spv, sizeof(kGsDrawPS0Solid_spv)},
                 {kGsDrawPS1Solid_spv, sizeof(kGsDrawPS1Solid_spv)},
@@ -416,6 +421,7 @@ namespace render
             {kGsMotionPS_msl, sizeof(kGsMotionPS_msl)},
             {kGsMotionCameraPS_msl, sizeof(kGsMotionCameraPS_msl)},
             {kGsMotionViewPS_msl, sizeof(kGsMotionViewPS_msl)},
+            {kGsDepthAlphaPS_msl, sizeof(kGsDepthAlphaPS_msl)},
             { // [sa]
                 {kGsDrawPS0Solid_msl, sizeof(kGsDrawPS0Solid_msl)},
                 {kGsDrawPS1Solid_msl, sizeof(kGsDrawPS1Solid_msl)},

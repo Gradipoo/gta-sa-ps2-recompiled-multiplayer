@@ -235,12 +235,13 @@ def read_stamp(root=GENERATED):
         return None
 
 
-def why_recompile(game="sa", root=None):
-    """None when generated code came from this source's recompiler and config, else the reason."""
+def why_recompile(game="sa", root=None, source="game/sa", inputs=None, made_with=None):
+    """None when generated code came from this source's recompiler and config, else the reason. Another game (Bully) gives the folder its
+    config is in, the hash of what its code depends on, and the newest fix in that code."""
     root = root or generated_root(game)
     if not os.path.isfile(os.path.join(root, "ee", "register_functions.cpp")):
         return "no generated code yet"
-    if os.path.isfile(os.path.join(tc.ROOT, "game", "sa", "vu1_uploads.txt")) and \
+    if os.path.isfile(os.path.join(tc.ROOT, source, "vu1_uploads.txt")) and \
             not os.path.isfile(os.path.join(root, "vu1", "vu1_compiled.cpp")):
         return "no compiled VU1 microcode yet"
     stamp = read_stamp(root)
@@ -248,10 +249,10 @@ def why_recompile(game="sa", root=None):
         return "the generated code has no stamp (made before stamps existed)"
     if stamp.get("game", "sa") != game:
         return "the generated code is %s's, not %s's" % (stamp.get("game", "sa"), game)
-    if int(stamp.get("revision") or 0) < pack_content.made_with():
+    if int(stamp.get("revision") or 0) < (pack_content.made_with() if made_with is None else made_with):
         return "this version has a fix in the converted code that this build lacks"
-    if stamp.get("inputs") != inputs_hash(game):
-        return "the recompiler, its config or the function map changed (game/sa)"
+    if stamp.get("inputs") != (inputs or inputs_hash(game)):
+        return "the recompiler, its config or the function map changed (%s)" % source
     if stamp.get("files") != generated_files(root):
         return "the generated code is not the one its stamp was written for"
     return None

@@ -1,6 +1,6 @@
 // [sa] Mod Bay verdict: ONE primary chip per mod (does it work, partly, not at all, does its script need your OK) and the reasons
 // behind it in plain words, computed from what the loader reported (sa_mods.h ModReport: every file's FileStatus and detail) and what the
-// running game knows (Extras: which scripts run, which stopped and why). The chips and the one-line reasons are sa_mod_status.h's, the
+// running game knows (Extras: which scripts run, which stopped and why). The chips and the one-line reasons are core/mods/mod_status.h's, the
 // same in the launcher. No ImGui, no file access, no clock: the same report always gives the same verdict, so
 // tools/modmgr_verdict_check.py can test it on canned reports. The rules, in plain words, are in docs/MODS.md "Does it work? The chip".
 //
@@ -11,7 +11,7 @@
 // Always PARTLY: the archive of the whole game's files that is not unpacked, a refused main.scm, a stopped script, a missing mod.
 #pragma once
 
-#include "game/sa_mod_status.h"
+#include "core/mods/mod_status.h"
 #include "game/sa_mods.h"
 
 #include <set>
@@ -20,7 +20,7 @@
 
 namespace gtasa::modmgr
 {
-    using VerdictKind = modstatus::Chip;
+    using VerdictKind = core::modstatus::Chip;
     enum class WhyGroup { Applied, LeftOut, NotSupported, NeedsOk, Note };
     const char *groupTitle(WhyGroup g); // "Applied", "Left out because", "Not supported because", "Needs your OK", "Good to know"
 
@@ -35,7 +35,7 @@ namespace gtasa::modmgr
     struct Verdict
     {
         VerdictKind kind = VerdictKind::NotTried;
-        modstatus::Status status;        // the chip again with its one-line reason: what the launcher shows too
+        core::modstatus::Status status;        // the chip again with its one-line reason: what the launcher shows too
         std::string chip;                // "WORKS", "PARTLY", ...
         std::string headline;            // one sentence under the chip (status.why filled in, English)
         std::vector<std::string> kinds;  // secondary chips: "models", "sounds", "scripts", "map", "text", "animations", "data"
@@ -62,5 +62,5 @@ namespace gtasa::modmgr
     Verdict judgeMod(const mods::ModDisc::ModReport &mod, const Extras &extras = Extras());
     // "3 files, e.g. a.dff, b.dff, c.dff" for a Why line (the sentence itself is Why::text); "" when the line is not about files
     std::string whyExamples(const Why &w);
-    void setStatus(Verdict &v, const modstatus::Status &s); // the chip, its sentence and kind from `s`
+    void setStatus(Verdict &v, const core::modstatus::Status &s); // the chip, its sentence and kind from `s`
 }

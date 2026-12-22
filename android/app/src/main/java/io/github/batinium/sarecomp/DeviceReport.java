@@ -49,9 +49,9 @@ final class DeviceReport {
      * then the last failure's lines and a scrubbed log tail when given. Nothing personal: no serial, IMEI, account,
      * phone number or file names.
      */
-    static String report(DeviceCheck.Probe p, DeviceCheck.Result r, String failure, String logTail) {
+    static String report(String app, DeviceCheck.Probe p, DeviceCheck.Result r, String failure, String logTail) {
         StringBuilder b = new StringBuilder();
-        b.append("GTA San Andreas Recompiled - device report\n");
+        b.append(app).append(" - device report\n");
         b.append("App: ").append(p.appVersion).append('\n');
         b.append("Phone: ").append(p.manufacturer).append(' ').append(p.model)
                 .append(p.soc.isEmpty() ? "" : " (SoC " + p.soc + ")").append('\n');

@@ -22,7 +22,7 @@ namespace screens
         void told(bool saved)
         {
             if (!saved)
-                toast(tr("Couldn't save the choice. Is sa.ini read-only?"), theme::kAmber);
+                toast(trf("Couldn't save the choice. Is {0} read-only?", {core::kGame.settingsFile}), theme::kAmber);
             else
                 toast(tr("Saved. It applies the next time the game starts."), 0);
         }

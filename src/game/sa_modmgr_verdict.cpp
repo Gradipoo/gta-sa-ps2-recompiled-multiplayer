@@ -26,7 +26,7 @@ namespace gtasa::modmgr
         using sa_util::isOneOf;
         bool pictureExt(const std::string &ext) { return isOneOf(ext, {".png", ".bmp", ".tga", ".dds", ".jpg", ".jpeg", ".gif"}); }
         // a file the game could load by its kind: a readme, a settings file or a script's saved state is none
-        bool gameFile(const std::string &ext) { return modstatus::countsForChange("a" + ext); }
+        bool gameFile(const std::string &ext) { return core::modstatus::countsForChange("a" + ext); }
         // a model, collision, animation, map, sound or text file: left out, a player can miss it (a spare texture dictionary or data file is not seen)
         bool missable(const std::string &ext) { return gameFile(ext) && !isOneOf(ext, {".txd", ".dat", ".cfg"}); }
         // what a file is, for the secondary chips and the "applied" lines
@@ -110,12 +110,12 @@ namespace gtasa::modmgr
         }
         return "";
     }
-    void setStatus(Verdict &v, const modstatus::Status &st)
+    void setStatus(Verdict &v, const core::modstatus::Status &st)
     {
         v.status = st;
         v.kind = st.chip;
-        v.chip = modstatus::chipText(st.chip);
-        v.headline = modstatus::reasonText(st.why);
+        v.chip = core::modstatus::chipText(st.chip);
+        v.headline = core::modstatus::reasonText(st.why);
         const std::string values[2] = {std::to_string(st.n), st.name};
         for (int i = 0; i < 2; ++i)
         {
@@ -138,7 +138,7 @@ namespace gtasa::modmgr
 
     Verdict judgeMod(const Disc::ModReport &m, const Extras &ex)
     {
-        using modstatus::Chip;
+        using core::modstatus::Chip;
         Verdict v;
         v.total = static_cast<int>(m.entries.size());
         if (!m.enabled)
@@ -150,7 +150,7 @@ namespace gtasa::modmgr
         }
         Collector col;
         std::map<std::string, std::pair<int, std::vector<std::string>>> appliedBy; // kind -> count, examples
-        modstatus::Guess names;                                                    // what the file names alone say
+        core::modstatus::Guess names;                                                    // what the file names alone say
         std::map<std::string, int> winners;                                        // mods that replace files of this one
         int missed = 0, spare = 0, pictures = 0, overridden = 0, cleo = 0, lua = 0, others = 0; // others: files in use that are no script and no text
         std::set<std::string> onRequest; // .csi scripts: the player starts them
@@ -236,7 +236,8 @@ namespace gtasa::modmgr
                     innerArchives.push_back(leaf);
                     continue;
                 }
-                if (contains(f.detail, ": unpacked into ")) // its files are entries of their own (sa_mods.cpp), used like loose ones
+                // an .img whose entries are used one by one (sa_mods.cpp): the archive file's own row is not something left out
+                if (startsWith(f.detail, "IMG archive of ") && !contains(f.detail, ": 0 used"))
                 {
                     col.add(WhyGroup::Note, true, "an archive whose files are used one by one, as if they lay in the mod's folder", leaf);
                     continue;
@@ -314,7 +315,6 @@ namespace gtasa::modmgr
         for (const ScriptFact &f : ex.scripts)
             if (const auto it = byFile.find(f.file); it == byFile.end() || it->second.state < f.state)
                 byFile[f.file] = f;
-        const bool allowed = std::find(m.allowed.begin(), m.allowed.end(), "cleo_globals") != m.allowed.end() || std::find(m.allowed.begin(), m.allowed.end(), "cleo_any") != m.allowed.end();
         int cannot = 0, stopped = 0, waitsForAccess = 0, running = lua > 0 && ex.lua == Extras::LuaRuns ? lua : 0;
         std::string badScript;
         for (const auto &[file, f] : byFile)
@@ -327,7 +327,7 @@ namespace gtasa::modmgr
             }
             if (badScript.empty())
                 badScript = file;
-            if (f.state == ScriptFact::NeedsAccess && !allowed)
+            if (f.state == ScriptFact::NeedsAccess && !m.scriptAccess)
             {
                 if (!waitsForAccess++)
                     badScript = file;
@@ -336,9 +336,9 @@ namespace gtasa::modmgr
                 ++cannot;
             else
                 ++stopped;
-            line(f.state == ScriptFact::NeedsAccess && !allowed ? WhyGroup::NeedsOk : WhyGroup::NotSupported, 1,
-                 f.state == ScriptFact::NeedsAccess && !allowed
-                     ? std::string("it stopped because it writes the game's script variables. Allow script access: press A on the mod, or set permissions=cleo_globals in mod.ini")
+            line(f.state == ScriptFact::NeedsAccess && !m.scriptAccess ? WhyGroup::NeedsOk : WhyGroup::NotSupported, 1,
+                 f.state == ScriptFact::NeedsAccess && !m.scriptAccess
+                     ? std::string("it stopped because you took this mod's script access away. Allow script access gives it back")
                      : "the script stopped: " + f.why,
                  {file}, false);
         }
@@ -432,7 +432,7 @@ namespace gtasa::modmgr
                 return say(Chip::Works, "settings_only", ex.settings); // examples/mods/settings-for-ini: no game files by design
             if (pictures > 0 && missed + spare == 0 && plugin.empty() && innerArchives.empty())
                 return say(Chip::NoFiles, "no_files");
-            const modstatus::Status byName = names.status();
+            const core::modstatus::Status byName = names.status();
             if (byName.chip != Chip::NotTried)
             {
                 setStatus(v, byName);

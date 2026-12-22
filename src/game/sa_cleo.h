@@ -49,7 +49,7 @@ namespace gtasa::cleo
         enum State
         {
             Runs,        // running, or it ended by itself / was ended by the player
-            NeedsAccess, // it writes the game's script variables and the mod may not
+            NeedsAccess, // the player took the mod's script access away
             Cannot,      // soon after its start it reached something only the PC game has
             Stopped      // a fault, or such a command after it had run for a while
         };

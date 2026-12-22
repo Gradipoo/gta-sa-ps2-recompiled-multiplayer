@@ -21,7 +21,11 @@ SA_TEX_ARENA=0
 - It works the same on Windows, macOS, Linux, Android and iOS. `env.txt` lives where `sa.ini` lives (the data folder, or next to the
   game in an older layout). `SA_ENV_FILE=<path>` uses another file.
 
-The switches themselves are described next to the feature they change; `docs/PS2RECOMP_PATCHES.md` lists each one with what it does.
+The switches themselves are described next to the feature they change; `docs/SA_PATCHES.md` (San Andreas' own) and `docs/PS2RECOMP_PATCHES.md` (the runtime and the shared code) list each one with what it does.
+
+**Bully** reads the same file (`env.txt` in its data folder next to `settings.json`; `BULLY_ENV_FILE=<path>` uses another one) and also
+takes `BULLY_*` names; `BULLY_DATA_DIR` and `BULLY_ENV_FILE` cannot be set there. Its Overrides page lists a few of its own switches
+(skip the movies, timing fixes, drawing from the game's models).
 
 ## In the game: F2 > System > Advanced > Overrides
 

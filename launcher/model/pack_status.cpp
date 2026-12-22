@@ -1,5 +1,6 @@
 #include "pack_status.h"
 
+#include "core/game.h"
 #include "core/i18n.h"
 #include "fixes.h"
 #include "json.h"
@@ -14,10 +15,12 @@
 #include <iterator>
 #include <memory>
 
+#include "util/file_io.h" // openRead: a picked document's descriptor
+#include "util/str.h"
 #include "util/sha256.h" // SHA-256: the one copy
 #include "util/zip.h"    // the zip central directory: the shared reader
 #if defined(SA_MODS_ZLIB)
-#include "../../src/game/sa_mod_install_zlib.h"
+#include "../../src/core/mods/mod_install_zlib.h"
 #endif
 
 #ifndef _WIN32
@@ -35,6 +38,18 @@ namespace launcher::pack
     {
         Expect g_expect;
         bool g_expectSet = false;
+        bool g_expectGiven = false; // setExpected: a test's own
+        std::string g_contents;     // SA_PACK_CONTENT as given: one id, or "<title>=<id>,..." when there are several titles
+
+        std::string contentOf(const std::string &title)
+        {
+            if (!core::kSeveralTitles)
+                return g_contents;
+            for (const std::string &one : sa_util::splitParts(g_contents, ','))
+                if (one.rfind(title + "=", 0) == 0)
+                    return one.substr(title.size() + 1);
+            return {};
+        }
 
         using Sha256 = sa_util::Sha256; // src/util/sha256.h: the one copy
 
@@ -53,7 +68,7 @@ namespace launcher::pack
             // false: not a zip (code "not_pack"), or unreadable
             bool open(const fs::path &path)
             {
-                m_in.open(path, std::ios::binary);
+                m_in = sa_util::openRead(path);
                 if (!m_in)
                     return false;
                 m_in.seekg(0, std::ios::end);
@@ -212,6 +227,15 @@ namespace launcher::pack
         }
     }
 
+    std::string fileEnding() { return fs::path(core::packFileName()).extension().string(); }
+
+    fs::path installedIn(const fs::path &app)
+    {
+        const std::string given = sa_env::strOr("SA_PACK_DIR");
+        const fs::path base = given.empty() ? app / "pack" : sa_util::pathOf(given);
+        return core::kSeveralTitles ? base / core::packGame() : base;
+    }
+
     std::string packArch(const std::string &arch) { return arch.empty() ? "armv8.2" : arch; }
 
     std::string cpuBaseline()
@@ -236,7 +260,7 @@ namespace launcher::pack
             g_expect.abi = SA_PACK_ABI;
 #endif
 #ifdef SA_PACK_CONTENT
-            g_expect.content = SA_PACK_CONTENT;
+            g_contents = SA_PACK_CONTENT;
 #endif
 #ifdef SA_PACK_LAYOUT
             g_expect.layout = SA_PACK_LAYOUT;
@@ -248,12 +272,19 @@ namespace launcher::pack
             g_expect.revision = SA_PACK_REVISION;
 #endif
             g_expect.abi = sa_env::strOr("SA_PACK_ABI", g_expect.abi);
-            g_expect.content = sa_env::strOr("SA_PACK_CONTENT", g_expect.content);
+            g_contents = sa_env::strOr("SA_PACK_CONTENT", g_contents);
             g_expect.layout = sa_env::strOr("SA_PACK_LAYOUT", g_expect.layout);
             g_expect.minRevision = sa_env::intOr("SA_PACK_MIN_REVISION", g_expect.minRevision);
             g_expect.revision = sa_env::intOr("SA_PACK_REVISION", g_expect.revision);
             g_expect.cpu = cpuBaseline();
             g_expectSet = true;
+        }
+        if (!g_expectGiven)
+        {
+            g_expect.game = core::packGame();
+            g_expect.elfSha1 = core::openTitle().elfSha1;
+            g_expect.library = "lib" + g_expect.game + "_game.so";
+            g_expect.content = contentOf(g_expect.game);
         }
         return g_expect;
     }
@@ -261,13 +292,13 @@ namespace launcher::pack
     void setExpected(const Expect &expect)
     {
         g_expect = expect;
-        g_expectSet = true;
+        g_expectSet = g_expectGiven = true;
     }
 
     Inflater defaultInflater()
     {
 #if defined(SA_MODS_ZLIB)
-        return gtasa::modinstall::inflateZlib;
+        return core::modinstall::inflateZipEntry;
 #else
         return {};
 #endif
@@ -352,7 +383,12 @@ namespace launcher::pack
         std::error_code ec;
         const fs::path lib = packDir / expect.library;
         if (!fs::is_regular_file(lib, ec))
-            return Status(); // none
+        {
+            Status none;
+            if (const char *before = core::openTitle().oldPack; before && fs::is_regular_file(packDir.parent_path().parent_path() / before, ec))
+                none.state = State::Old, none.code = "before";
+            return none;
+        }
         std::ifstream in(packDir / kInfoName, std::ios::binary);
         if (!in)
             return failure(State::Bad, "no_info");
@@ -583,7 +619,7 @@ namespace launcher::pack
         switch (s.state)
         {
         case State::None:
-            return tr("Make the pack on a computer (Mobile > Prepare game pack), copy the .sapack file here and choose it.");
+            return trf("Make the pack on a computer (Mobile > Prepare game pack), copy the {0} file here and choose it.", {fileEnding()});
         case State::Ready:
             if (s.fixWanted)
                 return trf("The game pack has to be made once more: {0}.", {fixes::lacking(s.revision, s.fixWanted)}) + " " + tr("Until then you can play with the old one.");
@@ -593,6 +629,8 @@ namespace launcher::pack
         case State::Old:
             if (s.code == "arch")
                 return tr("This pack was made for phones with a newer processor than this one, and would crash it. Make it again with this version of the app, then choose it.");
+            if (s.code == "before")
+                return trf("This update needs a new game pack. Your saves, settings and disc are still here. Make the pack on a computer (Mobile > Prepare game pack), copy the {0} file here and choose it.", {fileEnding()});
             if (s.code == "revision" || s.code == "layout")
                 return tr("This version of the app needs a newer pack. Make it again with this version, then choose it.");
             return tr("This pack is from another version. Prepare it again with a matching launcher.");
@@ -602,10 +640,10 @@ namespace launcher::pack
         if (c == "size" || c == "damaged" || c == "not_elf")
             return tr("The pack is damaged. Copy it here again.");
         if (c == "elf")
-            return tr("Only GTA: San Andreas PS2 USA v1.03 works.");
+            return trf("Only {0} PS2 USA {1} works.", {core::openTitle().discName, core::openTitle().version});
         if (c == "no_space" || c == "store")
             return tr("Free some space and try again.");
-        return tr("Choose the .sapack file the launcher made on your computer.");
+        return trf("Choose the {0} file the launcher made on your computer.", {fileEnding()});
     }
 
     std::string reason(const Status &s)
@@ -619,6 +657,7 @@ namespace launcher::pack
                                                : "ok";
         case State::Old: return s.code == "revision" ? "the app needs a pack with a newer content revision than this one's: make it again with this version"
                          : s.code == "layout"        ? "the pack's tables sit at other guest addresses than the app's: make it again with this version"
+                         : s.code == "before"      ? "only an older app's game file is there, which this one can't use: the pack has to be made"
                          : s.code == "arch"        ? "the pack was built for " + s.arch + " processors, this phone's is older (armv8.0: no LSE atomics): make it again with this version of the app"
                                                    : "the pack was prepared for another version of the app";
         case State::Bad: break;
@@ -627,7 +666,7 @@ namespace launcher::pack
         if (c == "no_info") return "the pack has no description (pack.json)";
         if (c == "format") return "the pack has another format";
         if (c == "game") return "the pack is for another game";
-        if (c == "elf") return "the pack was not made from GTA San Andreas (USA, v1.03)";
+        if (c == "elf") return std::string("the pack was not made from ") + core::openTitle().discName + " (USA, " + core::openTitle().version + ")";
         if (c == "library") return "the pack names another library";
         if (c == "no_library") return "the pack has no library in it";
         if (c == "not_elf") return "the pack's library is not an Android library";

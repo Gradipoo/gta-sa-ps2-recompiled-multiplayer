@@ -10,7 +10,7 @@
     python tools/deps.py streamline [DIR] [--game-dir GAME]  [sa] the optional NVIDIA Streamline SDK (DLSS, Windows) into
                                          DIR (default deps-nvidia/, gitignored): headers, signed DLLs, licences (see
                                          STREAMLINE); --game-dir also copies the 4 DLLs next to GAME's sa.exe (the launcher)
-`--platform android` fetches the Android build's own set (tools/android_pins.py: SDL, FreeType, imgui, zlib, sse2neon,
+`--platform android` fetches the Android build's own set (tools/android_pins.py: SDL, FreeType, imgui, zlib, sse2neon, rcheevos, libchdr,
 libadrenotools - each at a pinned COMMIT, checked - and the Gradle distribution, SHA-256 checked) into DIR/android; with
 SA_DEPS_DIR=DIR the Android build uses it and, with SA_OFFLINE=1 (or `android.py --offline`), never touches the network.
 The platform is this machine's unless given: Linux adds the Vulkan backend's (headers, volk, VMA) and takes FFmpeg from
@@ -43,7 +43,8 @@ CMAKE_FILES = [
     "src/platform/CMakeLists.txt",
     "third_party/PS2Recomp/ps2xRecomp/CMakeLists.txt",
     "third_party/PS2Recomp/ps2xAnalyzer/CMakeLists.txt",
-    "third_party/rcheevos/CMakeLists.txt",  # [sa] achievements core (src/game/sa_achievements*)
+    "third_party/rcheevos/CMakeLists.txt",  # [sa] achievements core (src/core/achievements)
+    "third_party/libchdr/CMakeLists.txt",  # [sa] compressed disc images (src/disc/chd_reader.cpp)
 ]
 # ... and on Linux the Vulkan backend's too (src/rhi: Vulkan-Headers, volk, VMA)
 CMAKE_FILES_LINUX = CMAKE_FILES + ["src/rhi/CMakeLists.txt"]
@@ -253,8 +254,14 @@ def download(url, out):
     os.replace(out + ".part", out)
 
 
+def is_commit(tag):
+    """Is a pin a commit and not a tag?"""
+    return bool(re.fullmatch(r"[0-9a-f]{40}", tag))
+
+
 def fetch_library(dep, target):
-    """One library at its pin into the folder target: a shallow clone of its tag without .git, or its pinned archive."""
+    """One library at its pin into the folder target: a shallow clone of its tag (or that one commit) without .git, or its
+    pinned archive."""
     archive = ARCHIVES.get(dep["name"].lower())
     if archive:
         url = archive.format(tag=dep["tag"])
@@ -274,9 +281,13 @@ def fetch_library(dep, target):
             _remove_tree(target + ".x")
         return
     print("[deps] %s %s (%s)" % (dep["name"], dep["tag"], dep["repo"]))
-    cmd = ["git", "-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1", "--branch", dep["tag"],
-           dep["repo"], target]
-    if subprocess.run(cmd).returncode != 0:
+    git = ["git", "-c", "advice.detachedHead=false"]
+    if is_commit(dep["tag"]):  # `clone --branch` takes no commit; the server gives one by its number
+        cmds = [git + ["init", "--quiet", target], git + ["-C", target, "fetch", "--quiet", "--depth", "1", dep["repo"], dep["tag"]],
+                git + ["-C", target, "checkout", "--quiet", "FETCH_HEAD"]]
+    else:
+        cmds = [git + ["clone", "--quiet", "--depth", "1", "--branch", dep["tag"], dep["repo"], target]]
+    if any(subprocess.run(cmd).returncode != 0 for cmd in cmds):
         tc.fail("git clone of %s %s failed" % (dep["repo"], dep["tag"]), "download_failed")
     _remove_tree(os.path.join(target, ".git"))
 

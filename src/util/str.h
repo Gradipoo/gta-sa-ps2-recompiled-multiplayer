@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cstdint>
 #include <initializer_list>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -63,6 +64,18 @@ namespace sa_util
 
     // part occurs somewhere in s (std::string::find; an empty part is always found)
     inline bool contains(std::string_view s, std::string_view part) { return s.find(part) != std::string_view::npos; }
+
+    // every `from` in s becomes `to`; whether there was one
+    inline bool replaceEvery(std::string &s, std::string_view from, std::string_view to)
+    {
+        bool any = false;
+        for (size_t at = from.empty() ? std::string::npos : s.find(from); at != std::string::npos; at = s.find(from, at + to.size()))
+        {
+            s.replace(at, from.size(), to);
+            any = true;
+        }
+        return any;
+    }
 
     // whether s is UTF-8 (ASCII is)
     inline bool validUtf8(const std::string &s)
@@ -194,6 +207,16 @@ namespace sa_util
             if (s == w)
                 return true;
         return false;
+    }
+
+    // the blank-separated words of a text ("a  b\tc" gives a, b, c)
+    inline std::vector<std::string> splitWords(const std::string &text)
+    {
+        std::vector<std::string> out;
+        std::istringstream in(text);
+        for (std::string w; in >> w;)
+            out.push_back(w);
+        return out;
     }
 
     // the part of a path (as text, either separator) after the last slash

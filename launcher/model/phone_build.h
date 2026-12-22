@@ -6,6 +6,9 @@
 //                names, each checked against the index's SHA-256), unpacks them and the app's own kit, and runs tools/device_pack.py. Writes status.txt as it goes.
 //   the screen   buildState(): in the launcher. Where the job is, from status.txt and whether the service lives.
 //
+// An app with several games (GTA Stories' two cities) has a folder for each below that one, files/phonebuild/<title>, with its own
+// progress, kept files and pack; the build tools are in files/phonebuild for all of them. One build runs at a time.
+//
 // The platform gives what C++ can't do there (HTTPS, xz), so all the rest runs in the desktop check too
 // (tools/phone_build_check.py).
 #pragma once
@@ -68,13 +71,21 @@ namespace launcher::phonebuild
 
     struct Job
     {
-        std::filesystem::path root;      // files/phonebuild
+        std::filesystem::path root;      // files/phonebuild, or the title's folder below it
         std::filesystem::path kit;       // the app's kit as a tar (headers, tools, sysroot)
         std::string programs;            // where libps2recomp.so, libps2analyzer.so and libmain.so are
         std::string linker;              // /system/bin/linker64; "" starts programs directly (the check)
         std::string source = kSource;
         int disc = -1;                   // the disc image, open for reading
     };
+    // where the build tools are for the build in `root`: root itself, or the folder above when root is a title's
+    std::filesystem::path sharedFolder(const std::filesystem::path &root);
+    // the title `root` is for, "" in an app with one game
+    std::string buildTitle(const std::filesystem::path &root);
+    // Which title the build service works for: written before it starts, so another title's screen doesn't take the build for its own.
+    void markCurrent(const std::filesystem::path &root);
+    // the service runs for another title than root's: that title, else ""
+    std::string otherRunning(const std::filesystem::path &root, bool serviceRunning);
     // Does everything; true when work/phone.sapack is there. status.txt says what happened either way.
     bool run(const Job &job, const Hooks &hooks);
 

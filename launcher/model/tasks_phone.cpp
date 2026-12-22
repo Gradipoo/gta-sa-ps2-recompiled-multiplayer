@@ -35,6 +35,8 @@ namespace launcher
     void App::removeUpdatePrev() {}
 
     void App::startBuild() {}
+    void App::startBuildOf(const core::Title &) {}
+    std::vector<std::string> App::titleTool(const char *, const std::vector<std::string> &) const { return {}; }
     void App::startDlssGet() {}
     void App::startPrepare(bool) {}
     void App::startPhoneStatus() {}
@@ -54,6 +56,7 @@ namespace launcher
     void App::startKeyBackup(const std::filesystem::path &) {}
     void App::startIosStatus() {}
     void App::startIosProvision() {}
+    void App::startIosFile() {}
     void App::startIosBuild() {}
     void App::startIosInstall() {}
     void App::startIosRun() {}

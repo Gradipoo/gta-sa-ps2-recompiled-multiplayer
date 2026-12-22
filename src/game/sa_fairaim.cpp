@@ -4,7 +4,7 @@
 
 #include "game/sa_addr.h"
 #include "game/sa_guest.h"
-#include "game/sa_hook.h"
+#include "core/guest/hook.h"
 #include "settings/settings.h"
 #include "util/settings_rows.h"
 
@@ -67,6 +67,6 @@ namespace gtasa::fairaim
     void install(PS2Runtime &runtime)
     {
         g_on.store(settings::value("game.fair_aim") != 0);
-        sa_hook::replace(runtime, n::kFnTargetRangeMult, &targetRangeHook, g_orig, "fairaim");
+        core::hook::replace(runtime, n::kFnTargetRangeMult, &targetRangeHook, g_orig, "fairaim");
     }
 }

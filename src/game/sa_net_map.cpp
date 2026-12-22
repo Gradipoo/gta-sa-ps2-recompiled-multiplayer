@@ -5,7 +5,7 @@
 
 #include "game/sa_addr.h"
 #include "game/sa_guest.h"
-#include "game/sa_hook.h"
+#include "core/guest/hook.h"
 #include "game/sa_net_world.h"
 #include "game/sa_trainer.h"
 #include "ui/gametext.h"
@@ -179,5 +179,5 @@ namespace gtasa::net::wholemap
         return t;
     }
 
-    void install(PS2Runtime &runtime) { sa_hook::replace(runtime, m::kFnClosedPolice, &policeHook, g_police, "net"); }
+    void install(PS2Runtime &runtime) { core::hook::replace(runtime, m::kFnClosedPolice, &policeHook, g_police, "net"); }
 }

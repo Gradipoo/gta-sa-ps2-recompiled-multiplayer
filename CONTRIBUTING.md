@@ -9,6 +9,9 @@ changes are easiest to review.
   or decompile listings, no extracted assets, no screenshots of the game. Mods you want to discuss: link them, do not add them.
 - **One codebase for every platform:** gameplay, menus, input mapping, touch layouts and settings are written once, in C++, in
   `src/` and `launcher/` ([Platform rules](docs/PLATFORM_RULES.md)). `android/` and `ios/` are thin shims.
+- **One copy for both games:** San Andreas and Bully share everything that does not depend on one game. Use the other
+  game's code instead of writing your own; move it to a shared folder first if it sits in the other game's folder
+  ([Shared code](docs/SHARED_CODE.md)).
 - **Search before you write a helper or use a game address:** [Search before you write](docs/HELPERS.md)
   (`python3 tools/find_helper.py <words>`, `tools/guestfn.py`, `tools/guestfield.py`).
 - **Every new text a player sees** goes through `tr()` and needs a line in every language file (`launcher/lang/`,

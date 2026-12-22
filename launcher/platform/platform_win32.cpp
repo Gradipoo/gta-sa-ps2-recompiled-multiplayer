@@ -8,6 +8,7 @@
 // - Win32 runs a modal loop while the window is moved or resized and while a file dialog is up, which starves the
 //   main loop: a timer, WM_SIZE and wakes draw frames through the modal frame meanwhile.
 #include "platform.h"
+#include "core/game.h"
 
 #include <windows.h>
 #include <dwmapi.h>
@@ -856,7 +857,7 @@ namespace platform
 
     void errorBox(const std::string &text)
     {
-        MessageBoxW(nullptr, wide(text.c_str()).c_str(), L"GTA San Andreas Recompiled", MB_ICONERROR);
+        MessageBoxW(nullptr, wide(text.c_str()).c_str(), wide(core::kGame.name).c_str(), MB_ICONERROR);
     }
 }
 

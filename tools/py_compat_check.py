@@ -44,6 +44,9 @@ OPTIONAL = {"msvcrt", "winreg", "_winapi", "winsound", "fcntl", "termios", "pwd"
             "readline", "lzma", "bz2", "ssl", "tkinter", "_ctypes", "ctypes", "posix", "nt", "syslog",
             "PIL", "numpy", "capstone"}
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from parked import is_parked  # noqa: E402  tools/parked_paths.txt: folders not yet ported onto the shared code
+
 
 def tracked_python():
     try:
@@ -56,8 +59,8 @@ def tracked_python():
         for top in ("tools", "tests", "launcher"):
             for base, _, names in os.walk(os.path.join(ROOT, top)):
                 files += [os.path.relpath(os.path.join(base, n), ROOT) for n in names if n.endswith(".py")]
-    return sorted(os.path.join(ROOT, f) for f in files
-                  if not f.startswith("internal/") and os.path.isfile(os.path.join(ROOT, f)))
+    return sorted(os.path.join(ROOT, f) for f in files  # parked folders (tools/parked_paths.txt) wait for their port stage
+                  if not f.startswith("internal/") and not is_parked(f, "old_python") and os.path.isfile(os.path.join(ROOT, f)))
 
 
 def local_modules(files):

@@ -1,7 +1,7 @@
 // [sa] See sa_net_legs.h.
 #include "game/sa_net_legs.h"
 
-#include "game/sa_hook.h"
+#include "core/guest/hook.h"
 #include "game/sa_net_world.h"
 #include "util/env.h"
 #include "util/strfmt.h"
@@ -39,7 +39,7 @@ namespace gtasa::net::legs
         float towards(float from, float to, float most) { return from + std::fmax(-most, std::fmin(most, to - from)); }
     }
 
-    void install(PS2Runtime &runtime) { sa_hook::replace(runtime, n::kFnSetMoveAnim, &moveAnimHook, g_moveAnim, "net"); }
+    void install(PS2Runtime &runtime) { core::hook::replace(runtime, n::kFnSetMoveAnim, &moveAnimHook, g_moveAnim, "net"); }
 
     void stepWithGun(int player, uint32_t ped, const float vel[3], float heading, const float point[3], Stride &stride)
     {

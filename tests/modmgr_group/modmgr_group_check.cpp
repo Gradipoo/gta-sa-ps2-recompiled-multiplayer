@@ -73,20 +73,20 @@ int main()
         CHECK(gm::packPartName(t[4], all) == "ECG - VehicleTXD"); // alone in its folder: no set
         t[2].name = "HQ VC Fire"; // the launcher's installer writes the short name into mod.ini
         CHECK(gm::packPartName(t[2], all) == "Bonus - HQ VC Fire");
-        CHECK(gtasa::modpack::setCaption("Proper Player Retex 3.0") == "Proper Player Retex 3.0" && gtasa::modpack::shortPartName("Bonus - ", "Bonus") == "Bonus -");
+        CHECK(core::modpack::setCaption("Proper Player Retex 3.0") == "Proper Player Retex 3.0" && core::modpack::shortPartName("Bonus - ", "Bonus") == "Bonus -");
     }
 
     // off and on again: the parts that were off stay off
     {
-        gtasa::modpack::LeftOff l;
-        std::vector<gtasa::modpack::PartState> all = {{"A", "p", true}, {"B", "p", true}, {"Urbanize", "p", false}, {"X", "q", true}, {"Y", "q", true}, {"Solo", "", true}};
-        CHECK(!gtasa::modpack::rememberLeftOff(l, all, {"A"}) && !gtasa::modpack::rememberLeftOff(l, all, {"X", "A"}) && l.empty()); // not a whole pack
-        CHECK(gtasa::modpack::rememberLeftOff(l, all, {"a", "B", "Urbanize"}) && l.size() == 1);
-        CHECK(gtasa::modpack::staysOff(l, "p", "URBANIZE") && !gtasa::modpack::staysOff(l, "p", "A") && !gtasa::modpack::staysOff(l, "q", "X"));
+        core::modpack::LeftOff l;
+        std::vector<core::modpack::PartState> all = {{"A", "p", true}, {"B", "p", true}, {"Urbanize", "p", false}, {"X", "q", true}, {"Y", "q", true}, {"Solo", "", true}};
+        CHECK(!core::modpack::rememberLeftOff(l, all, {"A"}) && !core::modpack::rememberLeftOff(l, all, {"X", "A"}) && l.empty()); // not a whole pack
+        CHECK(core::modpack::rememberLeftOff(l, all, {"a", "B", "Urbanize"}) && l.size() == 1);
+        CHECK(core::modpack::staysOff(l, "p", "URBANIZE") && !core::modpack::staysOff(l, "p", "A") && !core::modpack::staysOff(l, "q", "X"));
         all[0].on = all[1].on = false;
-        CHECK(!gtasa::modpack::rememberLeftOff(l, all, {"A", "B", "Urbanize"}) && gtasa::modpack::staysOff(l, "p", "Urbanize")); // off already: kept as it was
-        CHECK(gtasa::modpack::parseLeftOff(gtasa::modpack::leftOffText(l)) == l);
-        CHECK(gtasa::modpack::rememberLeftOff(l, all, {"X", "Y", "Solo"}) && l.at("q").empty()); // nothing was off: an empty list
+        CHECK(!core::modpack::rememberLeftOff(l, all, {"A", "B", "Urbanize"}) && core::modpack::staysOff(l, "p", "Urbanize")); // off already: kept as it was
+        CHECK(core::modpack::parseLeftOff(core::modpack::leftOffText(l)) == l);
+        CHECK(core::modpack::rememberLeftOff(l, all, {"X", "Y", "Solo"}) && l.at("q").empty()); // nothing was off: an empty list
     }
 
     // tie in categories goes to the earlier category

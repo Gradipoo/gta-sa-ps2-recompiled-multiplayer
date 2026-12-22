@@ -31,7 +31,7 @@ PLAIN_KEY = re.compile(r"(?<![+\w])F(3|4|8|9|10|12)(?![\w])")
 MODE_WORDS = re.compile(r"Ctrl\+Shift|Alt\+Shift|Ctrl\+Alt|[Cc]hord|[Pp]lain|old mode|defaults\.version|Tool keys|SA_TOOL_KEYS|tool_keys")
 # player docs: every file of docs/ except the ones about mods (their F-keys are the mods' own: examples, scripts), the agent / internal
 # notes and the trailer's shot list (a production plan, not a player text)
-DOC_SKIP = re.compile(r"^docs/(MOD|CLEO|AGENT|trailer/|PS2RECOMP|HELPERS|PLATFORM_RULES|RELEASING)|^docs/.*(DEEP|AUDIT)")
+DOC_SKIP = re.compile(r"^docs/(MOD|CLEO|AGENT|trailer/|PS2RECOMP|SA_PATCHES|HELPERS|PLATFORM_RULES|RELEASING)|^docs/.*(DEEP|AUDIT)")
 # string literals that are NOT texts shown to a player: the key tables of the keymap / toolkeys code, csv header comments
 SRC_SKIP = {"src/game/sa_keymap_core.cpp"}
 
@@ -99,6 +99,8 @@ def text_problems():
                 if PLAIN_KEY.search(t) and not MODE_WORDS.search(para):
                     say("%s:%d" % (f, n), t)
         elif f.startswith("src/") and f.endswith((".cpp", ".h", ".inc", ".mm")) and f not in SRC_SKIP:
+            if not os.path.isfile(path):  # moved or deleted, not yet committed
+                continue
             for i, line in enumerate(open(path, encoding="utf-8", errors="replace").read().split("\n"), 1):
                 code = re.sub(r"//.*", "", line)
                 for m in re.finditer(r'"((?:[^"\\]|\\.)*)"', code):

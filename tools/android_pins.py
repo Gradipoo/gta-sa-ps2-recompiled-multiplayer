@@ -20,6 +20,7 @@ BUILD_TOOLS = "36.0.0"  # the version AGP 8.13 uses; pinned so Gradle never down
 # The lowest Android version the APK installs on, and the API level the native libraries are built for. The evidence is
 # in docs/ANDROID.md "Which Android versions"; the real gate is the device check (Vulkan 1.3), not this number.
 MIN_SDK = 29
+MIN_ANDROID = "10"  # its name, for people
 GRADLE_VERSION = "8.14.3"
 GRADLE_URL = "https://services.gradle.org/distributions/gradle-%s-bin.zip" % GRADLE_VERSION
 GRADLE_SHA256 = "bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531"
@@ -60,8 +61,10 @@ SOURCES = {
     "imgui": ("https://github.com/ocornut/imgui.git", "v1.92.7-docking", "b1bcb12a624af7509894c8e77dd47416997777fa"),
     "zlib": ("https://github.com/madler/zlib.git", "v1.3.1", "51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf"),
     "sse2neon": ("https://github.com/DLTcollab/sse2neon.git", "v1.9.1", "92f6de174717aef09033ad21568d5bb9e5470404"),
-    # [sa] RetroAchievements' client library (MIT; third_party/rcheevos/CMakeLists.txt, src/game/sa_achievements*)
+    # [sa] RetroAchievements' client library (MIT; third_party/rcheevos/CMakeLists.txt, src/core/achievements)
     "rcheevos": ("https://github.com/RetroAchievements/rcheevos.git", "v12.5.0", "1433173220a7eaede6a9ed7a18e94117be1821e0"),
+    # [sa] compressed disc images (BSD-3-Clause; third_party/libchdr/CMakeLists.txt, src/disc/chd_reader.cpp)
+    "libchdr": ("https://github.com/rtissera/libchdr.git", "master 2026-11-28", "72db197125ab29f1ef3bec4066884ec0e10851c8"),
 }
 # libadrenotools (BSD-2-Clause): custom GPU drivers on Adreno; its liblinkernsbypass submodule has a commit of its own
 ADRENOTOOLS = ("https://github.com/bylaws/libadrenotools.git", "master 2024-09-10", "8fae8ce254dfc1344527e05301e43f37dea2df80")

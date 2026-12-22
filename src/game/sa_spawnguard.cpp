@@ -29,7 +29,7 @@
 #include "game/sa_addr.h" // game addresses (SLUS_209.46)
 #include "game/sa_diag.h" // plugin health (docs/REPORTING.md)
 #include "game/sa_guest.h" // guest RAM view (rd32 / inRam)
-#include "game/sa_hook.h" // sa_hook::replace
+#include "core/guest/hook.h" // core::hook::replace
 #include "game/sa_wideids.h" // the model-info table's address
 #include "util/strfmt.h" // sa_str::fmt
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
@@ -216,13 +216,13 @@ namespace gtasa::spawnguard
         if (on)
         {
             if (!worldOnly)
-                ped = sa_hook::replace(runtime, kFnAddPed, &addPedHook, g_origAddPed, "spawnguard", "spawnguard");
-            add = sa_hook::replace(runtime, kFnWorldAdd, &worldAddHook, g_origWorldAdd, "spawnguard", "spawnguard");
-            add = sa_hook::replace(runtime, kFnFrameForAllObjects, &forAllObjectsHook, g_origForAllObjects, "spawnguard", "spawnguard") && add;
-            add = sa_hook::replace(runtime, kFnActiveTask, &activeTaskHook, g_origActiveTask, "spawnguard", "spawnguard") && add;
+                ped = core::hook::replace(runtime, kFnAddPed, &addPedHook, g_origAddPed, "spawnguard", "spawnguard");
+            add = core::hook::replace(runtime, kFnWorldAdd, &worldAddHook, g_origWorldAdd, "spawnguard", "spawnguard");
+            add = core::hook::replace(runtime, kFnFrameForAllObjects, &forAllObjectsHook, g_origForAllObjects, "spawnguard", "spawnguard") && add;
+            add = core::hook::replace(runtime, kFnActiveTask, &activeTaskHook, g_origActiveTask, "spawnguard", "spawnguard") && add;
             g_slotGuard = sa_env::defaultOn("SA_TASK_SLOT_GUARD");
             if (g_slotGuard)
-                add = sa_hook::replace(runtime, kFnSimplestActiveTask, &simplestTaskHook, g_origSimplestTask, "spawnguard", "spawnguard") && add;
+                add = core::hook::replace(runtime, kFnSimplestActiveTask, &simplestTaskHook, g_origSimplestTask, "spawnguard", "spawnguard") && add;
         }
         std::fprintf(stderr, "[sa-spawnguard] %s\n",
                      !on ? "off (SA_SPAWN_GUARD=0)" : !(ped && add) ? "on, a hook failed" : worldOnly ? "CWorld::Add check only (SA_SPAWN_GUARD=2)" : "on");

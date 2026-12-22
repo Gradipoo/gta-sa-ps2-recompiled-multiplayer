@@ -33,7 +33,8 @@ namespace update
     bool sha256File(const std::filesystem::path &file, std::string &hex); // streams the file
     // The expected SHA-256 of the source tarball, from the release notes (markdown): a line like
     //     sha256: 0123...cdef            or    - SHA256 (source tarball): `0123...cdef`  [name]
-    // `fileName` empty: the line must name no file (or "source"). A named one must match `fileName`. "" when none.
+    // `fileName` empty: the line must name no file (or "source"), and one that says "source" wins. A bare line whose digest another
+    // line gives to a file (GTA Stories' APK, for its phone app) is that file's. A named one must match `fileName`. "" when none.
     std::string hashFromNotes(const std::string &markdown, const std::string &fileName = "");
     // a .sha256 file's text: "<hex>  name" or "SHA256 (name) = <hex>" -> the hex, else ""
     std::string hashFromSidecar(const std::string &text);

@@ -1,9 +1,11 @@
 // Is a file the supported disc? The check the game makes at start-up (src/disc/sa_disc_id.h: SLUS_209.46 and its
-// SHA-1), plus the reasons a player can act on: another game or release, an archive or a .bin / .chd that needs
-// converting. tools/sa_disc.py check is the same for the command line. A bare SLUS_209.46 (the executable copied off
+// SHA-1), plus the reasons a player can act on: another game or release, an archive or a .bin that needs
+// converting. An .iso and the same disc as a .chd both do. tools/sa_disc.py check is the same for the command line. A bare SLUS_209.46 (the executable copied off
 // the disc) is recognised too: it is the right file, but the game also reads the disc's data while it runs, so only a
 // disc image can be used to build and play.
 #pragma once
+
+#include "core/game.h"
 
 #include <filesystem>
 #include <string>
@@ -17,8 +19,8 @@ namespace launcher
         std::string code;    // ok, not_found, not_iso, not_ps2, other_release, unsupported_build, elf_only
         std::string message; // for the player
         std::string boot;    // SYSTEM.CNF's executable
-        std::string game;    // "sa" when it is the supported game (a wrong build of it too)
-        // code "truncated": the file's size and what the image says it should be (a copy that did not finish)
+        std::string game;    // the id of the title the disc is (core/game.h), a wrong build of it too; empty for any other game
+        // code "truncated": the file's size and what the image says it should be (a copy that did not finish); want is 0 when the file cannot tell
         uint64_t haveBytes = 0, wantBytes = 0;
     };
 
@@ -31,10 +33,10 @@ namespace launcher
     // Deletes a disc image the app owns: false with `error` for a file outside `folders`, a document address, or a failure.
     bool deleteDiscFile(const std::filesystem::path &file, const std::vector<std::filesystem::path> &folders, std::string &error);
 
-    // "San Andreas"
+    // the open title: "San Andreas"
     const char *gameTitle();
 
-    // .iso files where players keep them: the launcher's folder, its build folder, Downloads and Documents (and one
+    // .iso and .chd files where players keep them: the launcher's folder, its build folder, Downloads and Documents (and one
     // level below each), sized like a DVD image. Not checked yet; names that say "San Andreas" first.
-    std::vector<std::filesystem::path> discCandidates(const std::filesystem::path &root);
+    std::vector<std::filesystem::path> discCandidates(const std::filesystem::path &root, const core::Title &title = core::openTitle());
 }

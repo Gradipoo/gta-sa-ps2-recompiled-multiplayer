@@ -14,8 +14,8 @@
 #include "util/str.h"
 #include "util/u8path.h"
 
-#include "../../src/game/sa_mod_install.h"
-#include "../../src/game/sa_mod_limits.h"
+#include "../../src/core/mods/mod_install.h"
+#include "../../src/core/mods/mod_limits.h"
 #include "../../src/platform/memory.h"
 
 #include <algorithm>
@@ -33,7 +33,7 @@ namespace screens::modpacks
     using ui::ButtonStyle;
     namespace fs = std::filesystem;
     namespace mp = launcher::modpacks;
-    namespace mi = gtasa::modinstall;
+    namespace mi = core::modinstall;
 
     namespace
     {
@@ -185,7 +185,7 @@ namespace screens::modpacks
             std::error_code ec;
             c.problem.clear();
             c.readable = mp::packFileNames(p, c.names, c.size, &sizes, &c.problem);
-            c.parts = mp::packParts(c.names, sizes, !fs::is_directory(p, ec), c.bytes);
+            c.parts = mp::packParts(c.names, sizes, c.bytes);
             c.match = mp::Match::No;
             c.why.clear();
         }
@@ -229,7 +229,7 @@ namespace screens::modpacks
             std::vector<const mp::Part *> out;
             if (r && c.match != mp::Match::No)
                 for (const mp::Part &p : r->parts)
-                    if (const auto [bytes, fits] = mp::partBytes(c.parts, p.match); p.choice && bytes && fits)
+                    if (p.choice && mp::partBytes(c.parts, p.match))
                         out.push_back(&p);
             return out;
         }
@@ -239,7 +239,7 @@ namespace screens::modpacks
             uint64_t n = c.bytes;
             for (const mp::Part *p : choices(c, r))
                 if (const auto it = c.include.find(p->match); it != c.include.end() && !it->second)
-                    n -= std::min(n, mp::partBytes(c.parts, p->match).first);
+                    n -= std::min(n, mp::partBytes(c.parts, p->match));
             return n;
         }
         // a choice starts on where the disk has room for it and the computer has the memory, and it is not installed from elsewhere
@@ -256,8 +256,7 @@ namespace screens::modpacks
 
         std::vector<std::string> chosenInstallArgs(const Card &c, const mp::Recipe *r)
         {
-            // --big: the page has said what it takes and what is free, so the installer does not ask again
-            std::vector<std::string> a = {"install", launcher::pathText(c.file), "--big"};
+            std::vector<std::string> a = {"install", launcher::pathText(c.file)};
             if (r && c.match != mp::Match::No)
             {
                 const std::vector<std::string> extra = mp::recipeInstallArgs(*r);
@@ -545,7 +544,7 @@ namespace screens::modpacks
 
         // ---- one card --------------------------------------------------------------------------------------------------
         // The row: what is always there. A press opens or closes the card.
-        // on again: without the parts that were off before, or that the recipe left off (`left_off`, src/game/sa_mod_pack.h)
+        // on again: without the parts that were off before, or that the recipe left off (`left_off`, src/core/mods/mod_pack.h)
         void switchParts(App &app, const std::vector<const Json *> &parts, bool anyOn, const std::string &name)
         {
             std::vector<std::string> all, back;
@@ -948,7 +947,7 @@ namespace screens::modpacks
                     {
                         const std::string title = trf("Include {0}", {p->match});
                         const std::string elsewhere = installedElsewhere(app, r->id, p->match);
-                        std::string detail = trf("{0} more on the disk.", {core::sizeText(double(mp::partBytes(cd.parts, p->match).first))});
+                        std::string detail = trf("{0} more on the disk.", {core::sizeText(double(mp::partBytes(cd.parts, p->match)))});
                         if (p->memoryMb > 0)
                             detail += " " + trf("Needs {0} of memory.", {mp::recipeMbText(p->memoryMb)});
                         if (!memoryEnough(*p))
@@ -1116,9 +1115,9 @@ namespace screens::modpacks
                            : std::vector<std::string>{"modloader/Proper Fixes/a.dff", "modloader/Proper Vehicles Retex/b.dff", "modloader/RoSA Project Evolved/c.img", "models/a.txd",
                        "audio/a.dat", "gta_sa.exe", "CLEO/a.cs"};
             if (!big)
-                c.parts = mp::packParts(c.names, {uint64_t(8700) << 20, uint64_t(2250) << 20}, true, c.bytes);
+                c.parts = mp::packParts(c.names, {uint64_t(8700) << 20, uint64_t(2250) << 20}, c.bytes);
             else
-                c.parts = mp::packParts(c.names, {700u << 20, 2300u << 20, uint64_t(11180) << 20, 1 << 20, 1 << 20, 1 << 20, 1 << 20}, true, c.bytes);
+                c.parts = mp::packParts(c.names, {700u << 20, 2300u << 20, uint64_t(11180) << 20, 1 << 20, 1 << 20, 1 << 20, 1 << 20}, c.bytes);
             if (recognise && r)
                 classifyChosen(c, r);
             g.touched = key;
@@ -1238,9 +1237,11 @@ namespace screens::modpacks
         };
         {
             // the search box and, beside it, "Refresh catalogue" (the last press's answer goes under them)
-            const float h = px(theme::tap(44)), sw = cardW - h - px(8);
+            // (a game without a website has its list built in: no button)
+            const bool refresh = core::kGame.catalogueUrl != nullptr;
+            const float h = px(theme::tap(44)), sw = refresh ? cardW - h - px(8) : cardW;
             ui::textField("#cat-search", {x, y, sw, h}, g.search, tr("Search"), 80);
-            if (ui::iconButton("#cat-refresh", theme::icon::kRefresh, {x + sw + px(8), y, h, h}, tr("Refresh catalogue"), !app.catalogueRefreshing(), px(18)))
+            if (refresh && ui::iconButton("#cat-refresh", theme::icon::kRefresh, {x + sw + px(8), y, h, h}, tr("Refresh catalogue"), !app.catalogueRefreshing(), px(18)))
                 app.refreshCatalogue();
             y += h + px(10);
             if (!app.catalogueStatus.empty())

@@ -2,6 +2,8 @@
 // the doctor check. Desktop only (Caps::runsTools): a phone cannot spawn a process, and its launcher has none of these.
 // The result of a run is read in tasks_core.cpp (App::update, handleLine, finishTask).
 #include "tasks.h"
+
+#include "game_part.h"
 #include "tasks_internal.h"
 #include "util/env.h" // sa_env::isSet: the one parser (docs/HELPERS.md)
 
@@ -25,7 +27,20 @@ namespace launcher
         constexpr const char *kTools[] = {"doctor.py", "build.py", "toolchain.py", "recompile.py", "sa_disc.py",
                                           "vu1_recomp.py", "backup.py", "report.py", "mods.py", "build_dir.py",
                                           "rip_disc.py", "android.py", "sa_paths.py", "phone.py", "prepare.py",
-                                          "bugreport.py", "ios.py"};
+                                          "bugreport.py", "ios.py", "data_dir.py"};
+
+        // a launcher without the page a tool is for does not ask for the tool
+        bool needed(std::string_view tool)
+        {
+            const Caps &c = caps();
+            if (tool == "android.py" || tool == "phone.py" || tool == "ios.py")
+                return c.hasPhoneInstall;
+            if (tool == "sa_paths.py" || tool == "sa_disc.py" || tool == "vu1_recomp.py" || tool == "bugreport.py")
+                return c.hasDataHome;
+            if (tool == "mods.py")
+                return c.hasModsPage;
+            return tool != "data_dir.py" || c.hasDataChoice;
+        }
 
         std::string findOnPath(const char *name)
         {
@@ -77,14 +92,14 @@ namespace launcher
             std::string missing;
             int count = 0;
             for (const char *tool : kTools)
-                if (!fs::is_regular_file(root / "tools" / tool))
+                if (needed(tool) && !fs::is_regular_file(pathFrom(toolPath(root, tool))))
                 {
                     missing += std::string(count ? ", " : "") + tool;
                     ++count;
                 }
             if (count)
                 toolsProblem = trf("Files are missing from {0} ({1}). Update the folder or build the launcher again.",
-                                   {os::kTools, missing});
+                                   {std::string(core::kGame.toolsFolder) + "/", missing});
         }
     }
 
@@ -189,7 +204,9 @@ namespace launcher
             return;
         }
         std::vector<std::string> argv = python;
-        argv.insert(argv.end(), {"-I", "-X", "utf8", toolPath(root, "doctor.py"), "--json"});
+        argv.insert(argv.end(), {"-I", "-X", "utf8"});
+        const std::vector<std::string> ask = titleTool("doctor.py", {"--json"});
+        argv.insert(argv.end(), ask.begin(), ask.end());
         if (disc.ok && !iso.empty())
             argv.insert(argv.end(), {"--iso", pathText(iso)});
         Process::Options options;
@@ -225,6 +242,8 @@ namespace launcher
         options.env = {{"SA_PROGRESS", "json"}, {"PYTHONUTF8", "1"}, {"PYTHONIOENCODING", "utf-8"}, {"PYTHONUNBUFFERED", "1"}};
         for (const auto &kv : homeEnv())
             options.env.push_back(kv);
+        if (core::kGame.progressEnv)
+            options.env.push_back({core::kGame.progressEnv, "json"});
         for (const auto &kv : m_toolEnv) // a password for tools/mods.py: only its environment; the task log lists the NAMES only (envKeys)
             options.env.push_back(kv);
         // the Android build's Vulkan shaders: the glslang tools/shader_tools.py built for this project, when there is one
@@ -238,7 +257,7 @@ namespace launcher
         // [sa] the Vulkan renderer joins the build when the player chose it (Setup's Renderer row, Settings > Graphics) or the game
         // has it already, and with DLSS when the player fetched NVIDIA's Streamline SDK (Get DLSS files): model/graphics.h
         // buildEnv; Direct3D 11 is in every Windows build and the default. A value in the launcher's own environment wins.
-        if (kind == "build")
+        if (kind == "build" && caps().hasGamePages)
             for (const auto &kv : graphics::buildEnv(root, os::kWindows, graphics::wantsVulkanBuild(graphicsProbe())))
                 if (!sa_env::isSet(kv.first.c_str()))
                     options.env.push_back(kv);
@@ -269,7 +288,33 @@ namespace launcher
     // the one button: tools/prepare.py sets up the data home, checks the disc, the build tools (installing them where
     // the system allows: Apple's installer, the Linux password prompt), recompiles and builds - one build type, the
     // optimised one (ThinLTO). Resumable: each step skips what is done.
-    void App::startBuild() { startPrepare(false); }
+    void App::startBuild() { startBuildOf(core::openTitle()); }
+
+    std::vector<std::string> App::titleTool(const char *name, const std::vector<std::string> &args) const
+    {
+        std::vector<std::string> out = {toolPath(root, name)};
+        if (core::kTitleCount > 1)
+            out.insert(out.end(), {"--game", gameId});
+        out.insert(out.end(), args.begin(), args.end());
+        return out;
+    }
+
+    // a game built in the source folder: its build.py recompiles the disc when the code isn't current, then builds. The one
+    // with a data home has prepare.py for all of it
+    void App::startBuildOf(const core::Title &title)
+    {
+        if (!core::kGame.buildFolder)
+            return startPrepare(false);
+        m_lastBuild = &title;
+        std::vector<std::string> args = {toolPath(root, "build.py")};
+        if (core::kTitleCount > 1)
+            args.insert(args.end(), {"--game", title.id});
+        args.insert(args.end(), {"--recompile-if-needed", pathText(knownDisc(title)), "--progress", "json"});
+        gamePart().buildArgs(*this, title, args);
+        runTool("build", trf("Building {0}", {title.discName}), args);
+        if (busy())
+            keepAwake(true);
+    }
 
     // Get DLSS files (Settings > Graphics, Setup's DLSS row): NVIDIA's Streamline SDK as tools/deps.py streamline fetches it
     // (size and SHA-256 checked; an archive already in deps-nvidia/download is used), then its 4 DLLs next to the game
@@ -285,7 +330,7 @@ namespace launcher
             args.push_back("--install-deps");
         if (android)
             args.push_back("--android");
-        runTool("build", android ? tr("Preparing the game and the phone pack") : tr("Building GTA: San Andreas"), args);
+        runTool("build", android ? tr("Preparing the game and the phone pack") : trf("Building {0}", {core::openTitle().discName}), args);
         if (busy())
             keepAwake(true);
     }
@@ -295,7 +340,7 @@ namespace launcher
         phoneAsked = true;
         if (mobileFixture)
             return; // canned answers (tests, screenshots): no tool is asked
-        std::vector<std::string> args = {toolPath(root, "phone.py"), "status", "--json"};
+        std::vector<std::string> args = titleTool("phone.py", {"status", "--json"});
         if (!apkPath.empty())
             args.insert(args.end(), {"--apk", apkPath});
         runTool("phone_status", tr("Looking for the phone"), args);
@@ -383,7 +428,7 @@ namespace launcher
 
     void App::startPhoneInstall(bool dryRun)
     {
-        std::vector<std::string> args = {toolPath(root, "phone.py"), "install"};
+        std::vector<std::string> args = titleTool("phone.py", {"install"});
         if (!apkPath.empty())
             args.insert(args.end(), {"--apk", apkPath});
         if (!phoneChosen.empty())
@@ -395,7 +440,7 @@ namespace launcher
 
     void App::startPhoneCopy(const fs::path &folder)
     {
-        runTool("phone_copy", tr("Copying the app and the pack"), {toolPath(root, "phone.py"), "copy-to", pathText(folder)});
+        runTool("phone_copy", tr("Copying the app and the pack"), titleTool("phone.py", {"copy-to", pathText(folder)}));
     }
 
     void App::startPhoneLog() { runTool("phone_log", tr("The phone's log"), {toolPath(root, "phone.py"), "log"}); }
@@ -407,6 +452,14 @@ namespace launcher
         if (homeMode()) // the recompiled code is in the data home
             args.insert(args.end(), {"--generated", pathText(paths.generated)});
         runTool("ios_status", tr("Checking Xcode, signing and the device"), args);
+    }
+
+    void App::startIosFile()
+    {
+        std::vector<std::string> args = titleTool("ios.py", {"insert", "--shell", pathText(iosShellFile), pathText(iso), "--progress", "json"});
+        runTool("ios_file", tr("Making your iPhone app"), args);
+        if (busy())
+            keepAwake(true);
     }
 
     void App::startIosProvision()
@@ -445,11 +498,11 @@ namespace launcher
         runTool("ios_run", tr("Opening the game on the device"), args);
     }
 
-    // where ios.py build puts the app (build/ios/out, or out-nolto for --opt quick): is it there?
+    // where ios.py build puts the app (out, or out-nolto for --opt quick): is it there?
     bool App::iosAppBuilt() const
     {
         std::error_code ec;
-        return fs::is_directory(root / "build" / "ios" / (iosOpt == "quick" ? "out-nolto" : "out") / "GTASARecompiled.app", ec);
+        return fs::is_directory(root / core::kGame.iosBuild / (iosOpt == "quick" ? "out-nolto" : "out") / core::kGame.iosApp, ec);
     }
 
     void App::startIosPushDisc()
@@ -470,12 +523,15 @@ namespace launcher
         runTool(dryRun ? "home_plan" : "home_migrate", tr("Copying your data"), args);
     }
 
+    // the data home (tools/sa_paths.py), or a game's own data folder (tools/data_dir.py)
+    std::string App::dataTool() const { return toolPath(root, caps().hasDataChoice ? "data_dir.py" : "sa_paths.py"); }
+
     void App::startHomeSet(const fs::path &path)
     {
-        runTool("home_set", tr("Changing the data folder"), {toolPath(root, "sa_paths.py"), "set", pathText(path)});
+        runTool("home_set", tr("Changing the data folder"), {dataTool(), "set", pathText(path)});
     }
 
-    void App::startHomeReset() { runTool("home_set", tr("Changing the data folder"), {toolPath(root, "sa_paths.py"), "reset"}); }
+    void App::startHomeReset() { runTool("home_set", tr("Changing the data folder"), {dataTool(), "reset"}); }
 
     void App::startCopyDisc()
     {
@@ -489,7 +545,10 @@ namespace launcher
     void App::startInstallTools()
     {
 #ifdef _WIN32
-        runTool("tools", tr("Checking the build tools"), {toolPath(root, "doctor.py")});
+        if (const fs::path own = root / core::kGame.toolsFolder / "setup_vs.py"; fs::is_regular_file(own)) // Microsoft's installer
+            runTool("tools", tr("Installing the build tools"), {pathText(own), "install"});
+        else
+            runTool("tools", tr("Checking the build tools"), {toolPath(root, "doctor.py")});
 #elif defined(__APPLE__)
         // Apple's Command Line Tools: build.py --install-deps runs xcode-select --install (macOS' own installer)
         runTool("tools", tr("Installing Apple's Command Line Tools"), {toolPath(root, "build.py"), "--install-deps", "--progress", "json"});
@@ -500,18 +559,20 @@ namespace launcher
 #endif
     }
 
-    void App::startBackup() { runTool("backup", tr("Backing up your saves"), {toolPath(root, "backup.py"), "create"}); }
+    void App::startBackup() { runTool("backup", tr("Backing up your saves"), titleTool("backup.py", {"create"})); }
 
-    void App::startBackupList() { runTool("backup_list", tr("Listing backups"), {toolPath(root, "backup.py"), "list"}); }
+    void App::startBackupList() { runTool("backup_list", tr("Listing backups"), titleTool("backup.py", {"list"})); }
 
     void App::startRestore(const std::string &name)
     {
-        runTool("restore", tr("Restoring your saves"), {toolPath(root, "backup.py"), "restore", name});
+        runTool("restore", tr("Restoring your saves"), titleTool("backup.py", {"restore", name}));
     }
 
     void App::startReport(bool withSaves, const std::vector<std::string> &choices)
     {
-        std::vector<std::string> args = {toolPath(root, "report.py"), "--progress", "json"};
+        std::vector<std::string> args = titleTool("report.py");
+        if (caps().hasReportPanel) // (its events are asked for by the environment too)
+            args.insert(args.end(), {"--progress", "json"});
         if (withSaves)
             args.push_back("--with-saves");
         args.insert(args.end(), choices.begin(), choices.end());
@@ -523,7 +584,7 @@ namespace launcher
     void App::startAndroidPack()
     {
         runTool("android_pack", tr("Preparing the Android pack"),
-                {toolPath(root, "android.py"), "pack", "--recompile-if-needed", pathText(iso), "--progress", "json"});
+                titleTool("android.py", {"pack", "--recompile-if-needed", pathText(iso), "--progress", "json"}));
         if (busy())
             keepAwake(true);
     }

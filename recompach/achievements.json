@@ -1,0 +1,343 @@
+{
+  "format": 1,
+  "game": "TODO-recomplauncher-id",
+  "source": "memory",
+  "console": "ps2",
+  "copies": [
+    "SLUS-20946"
+  ],
+  "versions": ">=0.1.3",
+  "achievements": [
+    {
+      "id": 1,
+      "title": "Back on the Block",
+      "description": "Pass Big Smoke, the first mission",
+      "points": 5,
+      "type": "progression",
+      "icon": "flag",
+      "trigger": "0xX66bef0=1381256777_0xX66bef4=3235663"
+    },
+    {
+      "id": 2,
+      "title": "Grove for Life",
+      "description": "Pass Grove 4 Life",
+      "points": 10,
+      "type": "progression",
+      "icon": "together:green",
+      "trigger": "0xX66bef0=1448038983_0xX66bef4=3301189"
+    },
+    {
+      "id": 3,
+      "title": "Out of the City",
+      "description": "Pass The Green Sabre",
+      "points": 10,
+      "type": "progression",
+      "icon": "map",
+      "trigger": "0xX66bef0=1177633100_0xX66bef4=3296841"
+    },
+    {
+      "id": 4,
+      "title": "Westward",
+      "description": "Pass Are you going to San Fierro?",
+      "points": 10,
+      "type": "progression",
+      "icon": "compass",
+      "trigger": "0xX66bef0=1414877780_0xX66bef4=3301192"
+    },
+    {
+      "id": 5,
+      "title": "Loose Ends in the Bay",
+      "description": "Pass Yay Ka-Boom-Boom",
+      "points": 25,
+      "type": "progression",
+      "icon": "bomb",
+      "trigger": "0xX66bef0=1145985363_0xX66bef4=14175"
+    },
+    {
+      "id": 6,
+      "title": "Desert Wings",
+      "description": "Pass Green Goo",
+      "points": 10,
+      "type": "progression",
+      "icon": "rocket",
+      "trigger": "0xX66bef0=1163085124_0xX66bef4=3158354"
+    },
+    {
+      "id": 7,
+      "title": "The House Always Loses",
+      "description": "Pass Breaking the Bank at Caligula's",
+      "points": 25,
+      "type": "progression",
+      "icon": "coins:gold",
+      "trigger": "0xX66bef0=1397310792_0xX66bef4=3759956"
+    },
+    {
+      "id": 8,
+      "title": "Back in Los Santos",
+      "description": "Pass Home Coming",
+      "points": 10,
+      "type": "progression",
+      "icon": "steps",
+      "trigger": "0xX66bef0=1598964045_0xX66bef4=51"
+    },
+    {
+      "id": 9,
+      "title": "City on Fire",
+      "description": "Pass Riot",
+      "points": 10,
+      "type": "progression",
+      "icon": "flame:red",
+      "trigger": "0xX66bef0=1414482258_0xX66bef4=12639"
+    },
+    {
+      "id": 10,
+      "title": "End of an Era",
+      "description": "Pass End Of The Line, the last story mission",
+      "points": 50,
+      "type": "win",
+      "icon": "trophy:gold",
+      "trigger": "0xX66bef0=1414482258_0xX66bef4=13407"
+    },
+    {
+      "id": 11,
+      "title": "Getting Busy",
+      "description": "Pass 25 missions",
+      "points": 10,
+      "icon": "done",
+      "trigger": "0xX80231c>=25"
+    },
+    {
+      "id": 12,
+      "title": "Working Overtime",
+      "description": "Pass 75 missions",
+      "points": 25,
+      "icon": "done:blue",
+      "trigger": "0xX80231c>=75"
+    },
+    {
+      "id": 13,
+      "title": "All of San Andreas",
+      "description": "Reach 100% progress",
+      "points": 50,
+      "icon": "crown:gold",
+      "trigger": "fF802160>=fF802164_fF802164>f0.0"
+    },
+    {
+      "id": 14,
+      "title": "Seven Figures",
+      "description": "Have $1,000,000 in your pocket",
+      "points": 10,
+      "icon": "coins",
+      "trigger": "0xX7096b4>=1000000"
+    },
+    {
+      "id": 15,
+      "title": "Night Shift",
+      "description": "Reach level 12 in the vigilante missions",
+      "points": 25,
+      "icon": "shield:blue",
+      "trigger": "0xX802344>=12"
+    },
+    {
+      "id": 16,
+      "title": "First Responder",
+      "description": "Reach level 12 in the paramedic missions",
+      "points": 25,
+      "icon": "heart:red",
+      "trigger": "0xX802348>=12"
+    },
+    {
+      "id": 17,
+      "title": "Hose Down",
+      "description": "Reach level 12 in the firefighter missions",
+      "points": 25,
+      "icon": "flame:orange",
+      "trigger": "0xX80234c>=12"
+    },
+    {
+      "id": 18,
+      "title": "Meter Running",
+      "description": "Drop off 50 taxi passengers",
+      "points": 10,
+      "icon": "car:gold",
+      "trigger": "0xX802328>=50"
+    },
+    {
+      "id": 19,
+      "title": "Long Haul",
+      "description": "Pass all 8 trucking missions",
+      "points": 25,
+      "icon": "car:gray",
+      "trigger": "0xX802354>=8"
+    },
+    {
+      "id": 20,
+      "title": "Management",
+      "description": "Reach pimping level 10",
+      "points": 10,
+      "icon": "gem:pink",
+      "trigger": "0xX802418>=10"
+    },
+    {
+      "id": 21,
+      "title": "Export Business",
+      "description": "Deliver all 30 cars on the export lists",
+      "points": 25,
+      "icon": "anchor",
+      "trigger": "0xX802424>=30"
+    },
+    {
+      "id": 22,
+      "title": "Sharpshooter",
+      "description": "Pass all 4 levels at the Ammu-Nation shooting range",
+      "points": 10,
+      "icon": "target",
+      "trigger": "0xX802388>=4"
+    },
+    {
+      "id": 23,
+      "title": "Fresh Coat",
+      "description": "Respray a car",
+      "points": 5,
+      "icon": "build",
+      "trigger": "0xX8022f8>=1"
+    },
+    {
+      "id": 24,
+      "title": "Cat Burglar",
+      "description": "Burgle a house",
+      "points": 5,
+      "icon": "key",
+      "trigger": "0xX8023cc>=1"
+    },
+    {
+      "id": 25,
+      "title": "Date Night",
+      "description": "Take a girl on a date",
+      "points": 5,
+      "icon": "heart:pink",
+      "trigger": "0xX8023b8>=1"
+    },
+    {
+      "id": 26,
+      "title": "Our Turf",
+      "description": "Take over a gang territory",
+      "points": 5,
+      "icon": "flag:green",
+      "trigger": "0xX802478>=1"
+    },
+    {
+      "id": 27,
+      "title": "Painting the Map Green",
+      "description": "Hold 20 territories at once",
+      "points": 25,
+      "icon": "map:green",
+      "trigger": "0xX802484>=20"
+    },
+    {
+      "id": 28,
+      "title": "Street Artist",
+      "description": "Spray all 100 tags",
+      "points": 25,
+      "icon": "sparkles:green",
+      "trigger": "0xX8025d8>=100"
+    },
+    {
+      "id": 29,
+      "title": "Shutterbug",
+      "description": "Take all 50 snapshots",
+      "points": 25,
+      "icon": "star:blue",
+      "trigger": "0xX80246c>=50"
+    },
+    {
+      "id": 30,
+      "title": "Lucky Streak",
+      "description": "Collect all 50 horseshoes",
+      "points": 25,
+      "icon": "gem:gold",
+      "trigger": "0xX802494>=50"
+    },
+    {
+      "id": 31,
+      "title": "Pearl Diver",
+      "description": "Collect all 50 oysters",
+      "points": 25,
+      "icon": "fish:cyan",
+      "trigger": "0xX80249c>=50"
+    },
+    {
+      "id": 32,
+      "title": "Stunt Double",
+      "description": "Complete all 70 unique stunt jumps",
+      "points": 25,
+      "icon": "bolt",
+      "trigger": "0xX802314>=70"
+    },
+    {
+      "id": 33,
+      "title": "Road Ready",
+      "description": "Max out driving skill",
+      "points": 10,
+      "icon": "car",
+      "trigger": "0xX802350>=1000"
+    },
+    {
+      "id": 34,
+      "title": "Sky Ready",
+      "description": "Max out flying skill",
+      "points": 10,
+      "icon": "rocket:blue",
+      "trigger": "0xX80244c>=1000"
+    },
+    {
+      "id": 35,
+      "title": "Two Wheels",
+      "description": "Max out bike and cycling skill",
+      "points": 10,
+      "icon": "fast",
+      "trigger": "0xX802464>=1000_0xX802468>=1000"
+    },
+    {
+      "id": 36,
+      "title": "Peak Condition",
+      "description": "Max out stamina and muscle",
+      "points": 25,
+      "icon": "mountain",
+      "trigger": "fF8021b8>=f1000.0_fF8021bc>=f1000.0"
+    },
+    {
+      "id": 37,
+      "title": "Deep Breath",
+      "description": "Max out lung capacity",
+      "points": 10,
+      "icon": "fish",
+      "trigger": "0xX802454>=1000"
+    },
+    {
+      "id": 38,
+      "title": "Hitman",
+      "description": "Reach Hitman level with the pistol",
+      "points": 10,
+      "icon": "crosshair",
+      "trigger": "fF802274>=f999.0"
+    },
+    {
+      "id": 39,
+      "title": "Full Auto",
+      "description": "Reach Hitman level with the AK-47 and the M4",
+      "points": 25,
+      "icon": "swords",
+      "trigger": "fF802294>=f999.0_fF802298>=f999.0"
+    },
+    {
+      "id": 40,
+      "title": "High Roller",
+      "description": "Win $100,000 in a single bet",
+      "points": 10,
+      "bonus": true,
+      "icon": "dice:purple",
+      "trigger": "fF8021f8>=f100000.0"
+    }
+  ]
+}

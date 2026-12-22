@@ -4,7 +4,7 @@
 
 #include <string>
 
-#include "game/sa_hook.h"
+#include "core/guest/hook.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 
@@ -45,7 +45,7 @@ namespace gtasa::eenative
         uint64_t runs = 0, differed = 0, whole = 0; // whole: of them with all memory compared
         uint32_t wholeShown = 0;                    // lines written for a difference that all of memory showed
         double wholeUntil = 0.0;
-        // `natives status`: is the hook in the function table (the result of sa_hook::replace), how often the game called it, how often the
+        // `natives status`: is the hook in the function table (the result of core::hook::replace), how often the game called it, how often the
         // C++ version did the call (outside SA_EE_VERIFY=1; there `runs` are the calls it did)
         bool installed = false;
         uint64_t entered = 0, native = 0;
@@ -70,7 +70,7 @@ namespace gtasa::eenative
         const bool ours;
 
     private:
-        sa_hook::CheckpointDefer m_defer; // else the game's version stops for the scheduler half way and ends outside the measurement
+        core::hook::CheckpointDefer m_defer; // else the game's version stops for the scheduler half way and ends outside the measurement
         Check &m_check;
         std::chrono::steady_clock::time_point m_began;
     };

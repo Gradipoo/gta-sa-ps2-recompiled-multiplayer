@@ -13,7 +13,7 @@ namespace gtasa::modmgr::group
     {
         std::set<std::string> g_open;
 
-        using meta::packKey; // sa_modmgr_meta.h, shared with the launcher's list
+        using meta::packKey; // core/mods/mod_meta.h, shared with the launcher's list
         std::string countOf(int n, const char *one, const char *many)
         {
             return std::to_string(n) + " " + (n == 1 ? one : many);
@@ -56,7 +56,7 @@ namespace gtasa::modmgr::group
             p.category = best < 0 ? 0 : best;
             for (const std::string &f : p.folders)
                 p.sets.add(f);
-            p.name = modpack::shownPackName(p.name, p.folders.front(), p.sets);
+            p.name = core::modpack::shownPackName(p.name, p.folders.front(), p.sets);
         }
         return out;
     }
@@ -65,8 +65,8 @@ namespace gtasa::modmgr::group
     {
         const std::string set = p.sets.of(c.folder);
         if (set.empty())
-            return modpack::singleSpaces(c.name);
-        return (p.sets.single() ? "" : modpack::setCaption(set) + " - ") + modpack::shortPartName(c.name, set);
+            return core::modpack::singleSpaces(c.name);
+        return (p.sets.single() ? "" : core::modpack::setCaption(set) + " - ") + core::modpack::shortPartName(c.name, set);
     }
 
     int packOf(const std::vector<Pack> &packs, int card)

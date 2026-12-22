@@ -82,6 +82,21 @@
 //   Planes and helicopters: see above. SA_TIMING_PHYS_SPIN=0: off.
 // - Bunny hop (0x3DD010, ApplyMoveForce at 0x3DD134): like the jump above, 0.79 m at 30 fps and 0.84 / 0.87 / 0.88 at 16 / 8 / 5 ms frames.
 //   Corrected the same way: 0.80. SA_TIMING_PHYS_HOP=0: off.
+// - Cars standing still (CAutomobile::ProcessControl 0x14A960). Two rules counted FRAMES; together they froze a car above 80 fps before it
+//   had settled, with a wheel in the air. (1) The same stop as for bikes, 0.005 on every axis with the gas at 0 and a wheel on the ground
+//   (0x14D330): no frame's gravity got past it, so the height stood still while the car went on tilting. Corrected: the stop comes once per
+//   30 fps frame, in between the car keeps its speed as for bikes, or while it still rocks. (2) An empty
+//   car that is quiet for 11 frames is held where it is (counter +0xB8): 367 ms at 30 fps, 92 ms at 120. Its averages halve a frame, its
+//   speed limits follow the step, its limit for the distance moved does not. Corrected: 11 frames of 30 fps, with that frame's averages and
+//   limits. SA_TIMING_PHYS_REST=0: both off.
+// - Dampers (0x257620, the car kinds): each takes damping x step of its wheel's speed away. That leaves 0.75 of it after one 30 fps frame, but
+//   0.78 after the same time in eight: cars rocked longer the higher the frame rate. Corrected: what a 30 fps frame leaves, to the power of
+//   step / kRefStep. SA_TIMING_PHYS_DAMPER=0: off.
+// - Hard landings (CAutomobile's collision 0x154790): a wheel pushed up by more than 0.1 m in ONE frame gets a second, soft contact that takes
+//   0.4 of the speed it comes down with; that is 3 m/s at 30 fps, 12 at 120, so cars bounced on after a kerb or a drop. Corrected: 0.1 m in a
+//   30 fps frame, and 0.4 per 30 fps frame of contact. SA_TIMING_PHYS_LANDING=0: off.
+// - A car on its side pushes itself back over (0x15C9F4): the same push every frame. Corrected: x step / kRefStep.
+//   SA_TIMING_PHYS_ROLLBACK=0: off.
 // SA_TIMING_PHYS=0: all off.
 #include "game/sa_ramview.h"
 #include "game/sa_timing.h"
@@ -121,8 +136,9 @@ namespace gtasa::timing
         PS2Runtime::RecompiledFunction g_origDrive = nullptr, g_origMoveForce = nullptr, g_origPowf = nullptr, g_origTurnForce = nullptr;
         PS2Runtime::RecompiledFunction g_origGunMoveCmd = nullptr, g_origGunMoveAnim = nullptr;
         PS2Runtime::RecompiledFunction g_origCarWheel = nullptr, g_origBikeWheel = nullptr, g_origAirResistance = nullptr, g_origStoreParams = nullptr, g_origFlying = nullptr, g_origBikeControl = nullptr, g_origTimers = nullptr;
-        bool g_drive = true, g_jump = true, g_clamp = true, g_boat = true, g_reverse = true, g_aimWalk = true, g_burnout = true, g_carStart = true, g_fly = true, g_spin = true, g_roll = true, g_hop = true, g_still = true;
-        float g_beforeStill[4] = {}; // the bike's speed and its turning about the upright axis right before that test
+        PS2Runtime::RecompiledFunction g_origCarControl = nullptr, g_origCarCollision = nullptr, g_origSoftContact = nullptr, g_origDamper = nullptr;
+        bool g_drive = true, g_jump = true, g_clamp = true, g_boat = true, g_reverse = true, g_aimWalk = true, g_burnout = true, g_carStart = true, g_fly = true, g_spin = true, g_roll = true, g_hop = true, g_still = true, g_rest = true, g_landing = true, g_rollBack = true, g_damper = true;
+        float g_beforeStill[4] = {}; // the bike's or car's speed and its turning about the upright axis right before that test
         bool g_beforeStillSet = false;
         uint32_t g_reverseCount = 0; // frames reverseFromStop scaled (diagnostics: `timing phys`)
         uint32_t g_aimWalkKept = 0;  // move commands aimWalkAnim kept (diagnostics: `timing phys`)
@@ -132,6 +148,13 @@ namespace gtasa::timing
         float rdF(uint32_t a) { return sa_guest::load<float>(g_ram, a, sa_guest::inRam(a, 4)); }
         void wrF(uint32_t a, float f) { sa_guest::store(g_ram, a, sa_guest::inRam(a, 4), f); }
         float step() { return rdF(addr::kTimerTimeStep); }
+        uint32_t frameCounter()
+        {
+            uint32_t f = 0;
+            std::memcpy(&f, g_ram + addr::kFrameCounter, 4);
+            return f;
+        }
+
 
         // 0x166730 (a0 transmission, a1 gas pedal*, a2 gear*, a3 gear change*, t0 speed*, t1 rev*, t2 inertia*, t3 all
         // wheels on the ground, stack: handling cheat). On the ground it ends with: d = (rev target - *t1) x cheat factor;
@@ -270,6 +293,28 @@ namespace gtasa::timing
                 wrF(force + 4u * i, f[i] * k);
         }
 
+        // a guest vector times k for one call, put back after it
+        struct ScaledVector
+        {
+            uint32_t at;
+            float v[3];
+            ScaledVector(uint32_t guest, float k) : at(guest & PS2_RAM_MASK)
+            {
+                for (int i = 0; i < 3; ++i)
+                {
+                    v[i] = rdF(at + 4u * i);
+                    wrF(at + 4u * i, v[i] * k);
+                }
+            }
+            ~ScaledVector()
+            {
+                for (int i = 0; i < 3; ++i)
+                    wrF(at + 4u * i, v[i]);
+            }
+            ScaledVector(const ScaledVector &) = delete;
+            ScaledVector &operator=(const ScaledVector &) = delete;
+        };
+
         // 0x24C580, ApplyMoveForce: the jump launch's impulse and a boat's planing lift (see the top of the file)
         PS2_GUEST_CC void moveForce(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
@@ -287,6 +332,11 @@ namespace gtasa::timing
                 return;
             }
             const uint32_t from = GPR_U32(ctx, 31);
+            if (g_rollBack && from == addr::kCarRollBackMoveRa && s > 0.0f && s < kRefStep * 0.999f)
+            {
+                const ScaledVector push(GPR_U32(ctx, 5), s / kRefStep);
+                return g_origMoveForce(rdram, ctx, runtime);
+            }
             if (!((g_jump && from == addr::kJumpLaunchRa) || (g_hop && from == addr::kBunnyHopRa)) || !(s > 0.0f) || s >= kRefStep)
                 return g_origMoveForce(rdram, ctx, runtime);
             const uint32_t ent = GPR_U32(ctx, 4) & PS2_RAM_MASK, force = GPR_U32(ctx, 5) & PS2_RAM_MASK;
@@ -341,28 +391,6 @@ namespace gtasa::timing
             g_origPowf(rdram, ctx, runtime);
         }
 
-        // a guest vector times k for one call, put back after it
-        struct ScaledVector
-        {
-            uint32_t at;
-            float v[3];
-            ScaledVector(uint32_t guest, float k) : at(guest & PS2_RAM_MASK)
-            {
-                for (int i = 0; i < 3; ++i)
-                {
-                    v[i] = rdF(at + 4u * i);
-                    wrF(at + 4u * i, v[i] * k);
-                }
-            }
-            ~ScaledVector()
-            {
-                for (int i = 0; i < 3; ++i)
-                    wrF(at + 4u * i, v[i]);
-            }
-            ScaledVector(const ScaledVector &) = delete;
-            ScaledVector &operator=(const ScaledVector &) = delete;
-        };
-
         // ApplyTurnForce: 0x171840's force scaled with max(step, 0.5); a car's burnout turn, which has no step in it
         PS2_GUEST_CC void turnForce(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
@@ -372,6 +400,8 @@ namespace gtasa::timing
             if (g_clamp && ra == addr::kTurnForceRa && s > 0.0f && s < kFloor)
                 k = s / kFloor;
             else if (g_burnout && ra == addr::kCarBurnoutTurnRa && s > 0.0f && s < kRefStep * 0.999f)
+                k = s / kRefStep;
+            else if (g_rollBack && ra == addr::kCarRollBackTurnRa && s > 0.0f && s < kRefStep * 0.999f)
                 k = s / kRefStep;
             if (k == 1.0f)
                 return g_origTurnForce(rdram, ctx, runtime);
@@ -472,10 +502,10 @@ namespace gtasa::timing
                     wrF(v + kTurnSpeed + 4u * k, rdF(v + kTurnSpeed + 4u * k) + add * rdF(axis + 4u * k));
             }
         }
-        // 0x16ADA0 (vehicle) from a bike's control: its speed now is the one the test for standing still sees
+        // 0x16ADA0 (vehicle) from a bike's or a car's control: its speed now is the one the test for standing still sees
         PS2_GUEST_CC void vehicleTimers(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
-            if (GPR_U32(ctx, 31) == addr::kBikeTimersRa)
+            if (GPR_U32(ctx, 31) == addr::kBikeTimersRa || GPR_U32(ctx, 31) == addr::kCarTimersRa)
             {
                 const uint32_t v = GPR_U32(ctx, 4) & PS2_RAM_MASK;
                 for (uint32_t i = 0; i < 3u; ++i)
@@ -485,17 +515,11 @@ namespace gtasa::timing
             }
             g_origTimers(rdram, ctx, runtime);
         }
-        // 0x325200 (bike): standing still is 0.005 for a 30 fps frame's push (see the top of the file)
-        PS2_GUEST_CC void bikeControl(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        // the stop has just taken the speed g_beforeStill away: given back when a 30 fps frame's push would have been past the limit
+        void moveOnAgain(uint32_t v, float s)
         {
-            const uint32_t v = GPR_U32(ctx, 4) & PS2_RAM_MASK;
-            const float s = step();
-            g_beforeStillSet = false;
-            g_origBikeControl(rdram, ctx, runtime);
-            if (!g_still || !g_beforeStillSet || !(s > 0.0f) || s >= kRefStep * 0.999f)
-                return;
             constexpr uint32_t kPinned = 0x0Cu;                                                             // +0x40: both bits: held by a script or in a replay
-            if (rdF(v + kVehGas) != 0.0f || rdF(v + kHitImpulse) > 0.0f || (rdram[v + 0x40u] & kPinned) == kPinned) // the game has let it move
+            if (rdF(v + kHitImpulse) > 0.0f || (g_ram[v + 0x40u] & kPinned) == kPinned) // the game has let it move
                 return;
             const float fastest = std::max({std::fabs(g_beforeStill[0]), std::fabs(g_beforeStill[1]), std::fabs(g_beforeStill[2])});
             if (!(fastest < kStillSpeed) || fastest < kStillSpeed * s / kRefStep)
@@ -503,6 +527,112 @@ namespace gtasa::timing
             for (uint32_t i = 0; i < 3u; ++i)
                 wrF(v + kMoveSpeed + 4u * i, rdF(v + kMoveSpeed + 4u * i) + g_beforeStill[i]);
             wrF(v + kTurnSpeed + 8u, rdF(v + kTurnSpeed + 8u) + g_beforeStill[3]);
+        }
+        // 0x325200 (bike): standing still is 0.005 for a 30 fps frame's push (see the top of the file)
+        PS2_GUEST_CC void bikeControl(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t v = GPR_U32(ctx, 4) & PS2_RAM_MASK;
+            const float s = step();
+            g_beforeStillSet = false;
+            g_origBikeControl(rdram, ctx, runtime);
+            if (!g_still || !g_beforeStillSet || !(s > 0.0f) || s >= kRefStep * 0.999f || rdF(v + kVehGas) != 0.0f)
+                return;
+            moveOnAgain(v, s);
+        }
+        // CAutomobile's counter of quiet frames (see the top of the file): the 30 fps frames that have passed, one clock for all cars
+        bool referenceTick(float s)
+        {
+            static uint32_t frame = 0;
+            static float passed = 0.0f;
+            static bool tick = false;
+            if (const uint32_t now = frameCounter(); now != frame)
+            {
+                frame = now;
+                passed += s;
+                tick = passed >= kRefStep;
+                if (tick)
+                    passed = std::min(passed - kRefStep, kRefStep);
+            }
+            return tick;
+        }
+        // 0x14A960 (car; planes, helicopters and the other kinds call it too): standing still, for 30 fps frames
+        PS2_GUEST_CC void carControl(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            constexpr float kRocking = 0.0005f; // turn speed about the level axes: 1.4 degrees a second
+            constexpr uint32_t kStatus = 0x36u, kAverages = 0x74u, kQuiet = 0xB8u, kMoved = 0xD4u; // status 4: left by its driver, 5: wrecked
+            const uint32_t v = GPR_U32(ctx, 4) & PS2_RAM_MASK;
+            const float s = step();
+            if (!g_rest || !(s > 0.0f) || s >= kRefStep * 0.999f || !sa_guest::inRam(v, kVehType + 4u))
+                return g_origCarControl(rdram, ctx, runtime);
+            const float k = s / kRefStep;
+            const bool tick = referenceTick(s);
+            const uint32_t status = rdram[v + kStatus] >> 3;
+            const bool counts = status == 4u || status == 5u;
+            const uint8_t quiet = rdram[v + kQuiet];
+            const float moved = rdF(v + kMoved);
+            float average[6] = {};
+            if (counts)
+            {
+                // the game halves (average + speed now) and compares it with limit x step: what it is given makes that the 30 fps average x k
+                const float keep = std::pow(0.5f, k);
+                for (uint32_t i = 0; i < 6u; ++i)
+                {
+                    const float now = rdF(v + kMoveSpeed + 4u * i);
+                    average[i] = rdF(v + kAverages + 4u * i) * keep + now * (1.0f - keep);
+                    wrF(v + kAverages + 4u * i, 2.0f * average[i] * k - now);
+                }
+                wrF(v + kMoved, moved / k);
+            }
+            g_beforeStillSet = false;
+            g_origCarControl(rdram, ctx, runtime);
+            if (counts)
+            {
+                for (uint32_t i = 0; i < 6u; ++i)
+                    wrF(v + kAverages + 4u * i, average[i]);
+                if (rdF(v + kMoved) == moved / k)
+                    wrF(v + kMoved, moved);
+                if (!tick && rdram[v + kQuiet] == quiet + 1u)
+                    rdram[v + kQuiet] = quiet;
+            }
+            // Stopped: right once per 30 fps frame. In between a car that still rocks keeps the speed its tyres give it sideways (they take their
+            // slip out at once, so stopping it more often makes them brake the rocking more often), any other what gravity gives it.
+            const auto rocks = [v] { return std::fabs(rdF(v + kTurnSpeed)) + std::fabs(rdF(v + kTurnSpeed + 4u)) > kRocking; };
+            if (!tick && g_beforeStillSet && rdF(v + kMoveSpeed) == 0.0f && rdF(v + kMoveSpeed + 4u) == 0.0f && rdF(v + kMoveSpeed + 8u) == 0.0f)
+                moveOnAgain(v, rocks() ? 0.0f : s);
+        }
+        // 0x154790 (car, the other thing): how far a wheel may be pushed up in this frame before it counts as a hard landing
+        PS2_GUEST_CC void carCollision(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const float s = step(), rise = rdF(addr::kWheelHardRise);
+            if (!g_landing || !(s > 0.0f) || s >= kRefStep * 0.999f)
+                return g_origCarCollision(rdram, ctx, runtime);
+            wrF(addr::kWheelHardRise, rise * (s / kRefStep));
+            g_origCarCollision(rdram, ctx, runtime);
+            wrF(addr::kWheelHardRise, rise);
+        }
+        // 0x257620 (physical, ..., f12 the handling's damping): one wheel's damper, the share a 30 fps frame leaves to the power of the step
+        PS2_GUEST_CC void damper(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            constexpr float kMostShare = 0.25f; // a frame, the game's own limit (0x6661F4)
+            const uint32_t v = GPR_U32(ctx, 4) & PS2_RAM_MASK;
+            const float s = step(), damping = ctx->f[12];
+            if (g_damper && s > 0.0f && s < kRefStep * 0.999f && damping > 0.0f && sa_guest::inRam(v, kVehType + 4u) && rdram[v + kVehType] != 9u && rdram[v + kVehType] != 10u)
+            {
+                const float heavy = (rdram[v + 0x40u] & 1u) ? 2.0f : 1.0f; // the game doubles it
+                const float share = std::min(damping * kRefStep * heavy, kMostShare);
+                ctx->f[12] = (1.0f - std::pow(1.0f - share, s / kRefStep)) / (s * heavy);
+            }
+            g_origDamper(rdram, ctx, runtime);
+        }
+        // 0x254450 (physical, ...): the soft contact's answer; what it takes of a wheel's speed a frame
+        PS2_GUEST_CC void softContact(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const float s = step(), share = rdF(addr::kWheelHardShare);
+            if (!g_landing || !(s > 0.0f) || s >= kRefStep * 0.999f)
+                return g_origSoftContact(rdram, ctx, runtime);
+            wrF(addr::kWheelHardShare, 1.0f - std::pow(1.0f - share, s / kRefStep));
+            g_origSoftContact(rdram, ctx, runtime);
+            wrF(addr::kWheelHardShare, share);
         }
         // 0x16C9F0 (vehicle, kind of flight): the fall speed (+0x4C) as a 30 fps frame's gravity leaves it, for the call
         PS2_GUEST_CC void flyingControl(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -570,13 +700,6 @@ namespace gtasa::timing
             float sum; // |x| + |y| of the stick's target
         };
         std::unordered_map<uint32_t, GunTarget> g_gunTargets; // by task, game thread only
-
-        uint32_t frameCounter()
-        {
-            uint32_t f = 0;
-            std::memcpy(&f, g_ram + addr::kFrameCounter, 4);
-            return f;
-        }
 
         // 0x405910 (task, CVector2D *target): note the target of this frame's move command
         PS2_GUEST_CC void gunMoveCommand(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -650,14 +773,23 @@ namespace gtasa::timing
                 g_hop = on != 0;
             else if (!std::strcmp(name, "still"))
                 g_still = on != 0;
+            else if (!std::strcmp(name, "rest"))
+                g_rest = on != 0;
+            else if (!std::strcmp(name, "landing"))
+                g_landing = on != 0;
+            else if (!std::strcmp(name, "rollback"))
+                g_rollBack = on != 0;
+            else if (!std::strcmp(name, "damper"))
+                g_damper = on != 0;
             else if (!std::strcmp(name, "all"))
-                g_drive = g_jump = g_clamp = g_boat = g_reverse = g_aimWalk = g_burnout = g_carStart = g_fly = g_spin = g_roll = g_hop = g_still = on != 0;
+                g_drive = g_jump = g_clamp = g_boat = g_reverse = g_aimWalk = g_burnout = g_carStart = g_fly = g_spin = g_roll = g_hop = g_still = g_rest = g_landing = g_rollBack = g_damper = on != 0;
         }
         char buf[320];
-        std::snprintf(buf, sizeof buf, "ok drive=%d jump=%d clamp=%d boat=%d reverse=%d reversed=%u aimwalk=%d kept=%u burnout=%d wheels=%u carstart=%d held=%u fly=%d spin=%d roll=%d hop=%d still=%d", g_drive ? 1 : 0,
+        std::snprintf(buf, sizeof buf, "ok drive=%d jump=%d clamp=%d boat=%d reverse=%d reversed=%u aimwalk=%d kept=%u burnout=%d wheels=%u carstart=%d held=%u fly=%d spin=%d roll=%d hop=%d still=%d rest=%d landing=%d rollback=%d damper=%d", g_drive ? 1 : 0,
                       g_jump ? 1 : 0, g_clamp ? 1 : 0, g_boat ? 1 : 0, g_reverse ? 1 : 0, g_reverseCount, g_aimWalk ? 1 : 0, g_aimWalkKept,
                       g_burnout ? 1 : 0, g_burnoutWheels, g_carStart ? 1 : 0, g_carStartHeld, g_fly ? 1 : 0,
-                      g_spin ? 1 : 0, g_roll ? 1 : 0, g_hop ? 1 : 0, g_still ? 1 : 0);
+                      g_spin ? 1 : 0, g_roll ? 1 : 0, g_hop ? 1 : 0, g_still ? 1 : 0,
+                      g_rest ? 1 : 0, g_landing ? 1 : 0, g_rollBack ? 1 : 0, g_damper ? 1 : 0);
         return buf;
     }
 
@@ -682,8 +814,17 @@ namespace gtasa::timing
         g_roll = sa_env::defaultOn("SA_TIMING_PHYS_ROLL");
         g_hop = sa_env::defaultOn("SA_TIMING_PHYS_HOP");
         g_still = sa_env::defaultOn("SA_TIMING_PHYS_STILL");
-        if (hookIfFound(runtime, addr::kFnBikeControl, g_origBikeControl, &bikeControl))
+        g_rest = sa_env::defaultOn("SA_TIMING_PHYS_REST");
+        g_landing = sa_env::defaultOn("SA_TIMING_PHYS_LANDING");
+        g_rollBack = sa_env::defaultOn("SA_TIMING_PHYS_ROLLBACK");
+        g_damper = sa_env::defaultOn("SA_TIMING_PHYS_DAMPER");
+        hookIfFound(runtime, addr::kFnDamper, g_origDamper, &damper);
+        const bool bikes = hookIfFound(runtime, addr::kFnBikeControl, g_origBikeControl, &bikeControl);
+        const bool cars = hookIfFound(runtime, addr::kFnCarControl, g_origCarControl, &carControl);
+        if (bikes || cars)
             hookIfFound(runtime, addr::kFnVehicleTimers, g_origTimers, &vehicleTimers);
+        if (hookIfFound(runtime, addr::kFnSoftContact, g_origSoftContact, &softContact))
+            hookIfFound(runtime, addr::kFnCarCollision, g_origCarCollision, &carCollision);
         hookIfFound(runtime, addr::kFnWheelForces, g_origCarWheel, &carWheel);
         hookIfFound(runtime, addr::kFnBikeWheelForces, g_origBikeWheel, &bikeWheel);
         hookIfFound(runtime, addr::kFnAirResistance, g_origAirResistance, &airResistance);
@@ -698,12 +839,13 @@ namespace gtasa::timing
             hookIfFound(runtime, addr::kFnGunSetMoveAnim, g_origGunMoveAnim, &aimWalkAnim);
         if (!g_origGunMoveAnim)
             g_aimWalk = false;
-        std::fprintf(stderr, "[timing] frame-rate physics fixes below the 30 fps step: drive inertia %s, jump %s, step clamps %s, boat lift %s, bike reverse %s, aim-walk start %s, burnout %s, car start %s, flying %s, vehicle turning %s, rolling %s, bicycle hop %s, bikes standing still %s\n",
+        std::fprintf(stderr, "[timing] frame-rate physics fixes below the 30 fps step: drive inertia %s, jump %s, step clamps %s, boat lift %s, bike reverse %s, aim-walk start %s, burnout %s, car start %s, flying %s, vehicle turning %s, rolling %s, bicycle hop %s, bikes standing still %s, cars standing still %s, hard landings %s, rolling back over %s, dampers %s\n",
                      g_drive && g_origDrive ? "on" : "off", g_jump && g_origMoveForce ? "on" : "off",
                      g_clamp && g_origPowf && g_origTurnForce ? "on" : "off", g_boat && g_origMoveForce ? "on" : "off",
                      g_reverse && g_origDrive ? "on" : "off", g_aimWalk ? "on" : "off",
                      g_burnout && g_origCarWheel && g_origBikeWheel && g_origAirResistance && g_origTurnForce ? "on" : "off", g_carStart && g_origStoreParams ? "on" : "off", g_fly && g_origAirResistance && g_origFlying ? "on" : "off",
                      g_spin && g_origAirResistance ? "on" : "off", g_roll && g_origCarWheel && g_origBikeWheel ? "on" : "off", g_hop && g_origMoveForce ? "on" : "off",
-                     g_still && g_origTimers ? "on" : "off");
+                     g_still && g_origTimers ? "on" : "off", g_rest && g_origCarControl && g_origTimers ? "on" : "off",
+                     g_landing && g_origCarCollision ? "on" : "off", g_rollBack && g_origMoveForce && g_origTurnForce ? "on" : "off", g_damper && g_origDamper ? "on" : "off");
     }
 }

@@ -1,7 +1,7 @@
 // [sa] See sa_modmgr_detail.h.
 #include "game/sa_modmgr_detail.h"
 
-#include "game/sa_modmgr_meta.h"
+#include "core/mods/mod_meta.h"
 #include "ui/gametext.h"
 #include "util/str.h"
 
@@ -11,6 +11,7 @@
 
 namespace gtasa::modmgr::detail
 {
+    namespace meta = ::core::modmeta; // the shared categories (core/mods/mod_meta.h)
     namespace
     {
         using Disc = mods::ModDisc;

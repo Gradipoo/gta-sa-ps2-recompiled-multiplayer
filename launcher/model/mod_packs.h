@@ -1,12 +1,12 @@
 // The Mods page's "Mod packs": what the launcher knows about a pack the player downloads from its author (docs/MOD_PACKS.md).
-// The recipes are data (launcher/data/mod_packs/*.json, made into mod_packs_data.h by tools/mod_packs.py header): no code, no
+// The recipes are data (each game's own: tools/games/<game>.json "catalogue", made into its header by tools/mod_packs.py header): no code, no
 // commands, links https only. This file reads them, says which one a .zip or folder is (by the names inside, never a hash alone),
 // finds a candidate in the Downloads folder by file NAME only, and works out the arguments of the `mods install` command.
 // The rules are tools/mod_packs.py's; tools/mod_packs_check.py runs both on the same vectors. Standard C++ and launcher/model/json.h,
 // so a phone has it too and the parity test builds it on its own.
 #pragma once
 
-#include "../../src/game/sa_mod_install.h"
+#include "../../src/core/mods/mod_install.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -55,8 +55,8 @@ namespace launcher::modpacks
     };
     const std::vector<Waiting> &newerEntries();
 
-    constexpr const char *kCatalogueUrl = "https://batinium.github.io/gta-sa-ps2-recompiled/catalogue.json";
-    constexpr const char *kCatalogueHost = "batinium.github.io";
+    // the host of an https link ("" when it is none): the only one a fetch of the catalogue may reach (core::Game::catalogueUrl)
+    std::string linkHost(const std::string &url);
 
     // The list "Refresh catalogue" fetches (site/catalogue.json, published with the website). Its text is used only when its
     // serial is higher than the built-in one: then it replaces the built-in list, so an entry taken out online goes away too. An
@@ -97,9 +97,9 @@ namespace launcher::modpacks
     std::vector<std::string> recipeInstallArgs(const Recipe &r);
     // what an install of these files (packFileNames) writes, by part of a PC game folder; `total` is all of it, and the whole source
     // when it is not a game folder (then no part is listed)
-    std::vector<gtasa::modinstall::GamePart> packParts(const std::vector<std::string> &names, const std::vector<uint64_t> &sizes, bool archived, uint64_t &total);
-    // the part(s) of `parts` a recipe's `match` names: {bytes, fits on this device}; {0, true} when the pack does not hold it
-    std::pair<uint64_t, bool> partBytes(const std::vector<gtasa::modinstall::GamePart> &parts, const std::string &match);
+    std::vector<core::modinstall::GamePart> packParts(const std::vector<std::string> &names, const std::vector<uint64_t> &sizes, uint64_t &total);
+    // the part(s) of `parts` a recipe's `match` names, in bytes; 0 when the pack does not hold it
+    uint64_t partBytes(const std::vector<core::modinstall::GamePart> &parts, const std::string &match);
 
     // MB, "1.5 GB"
     std::string recipeMbText(long mb);

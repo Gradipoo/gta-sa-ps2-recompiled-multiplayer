@@ -63,6 +63,7 @@ namespace launcher::modlog
 
     bool interesting(const std::string &line)
     {
+        // dup-ok: a list of words, alike only in shape to the other word lists
         static const char *words[] = {"[mods", "mod ", "mods:", "cleo", "lua", "script", "fault", "crash", "freeze", "hang",
                                       "fatal", "error", "fail", "exception", "signal", "abort", "assert", "watchdog", "[quit]",
                                       "txd", "overflow", "out of memory", "refused", "not found", "missing", "[boot", "[disc"};
@@ -110,9 +111,9 @@ namespace launcher::modlog
             if (m["conflicts"].size())
                 flags += " conflicts with " + std::to_string(m["conflicts"].size());
             if (m["wants_script"].boolean())
-                flags += m["allowed"].str().empty() ? " script (not allowed yet)" : " script (allowed)";
+                flags += m["allowed"].str().empty() ? " script (access revoked)" : " script";
             if (const std::string chip = m["chip"].str(); !chip.empty() && chip != "works" && chip != "off")
-                flags += " " + chip + " (" + m["why"].str() + ")"; // keys of src/game/sa_mod_status.h
+                flags += " " + chip + " (" + m["why"].str() + ")"; // keys of src/core/mods/mod_status.h
             Row row{m["name"].str(), int(m["priority"].num(50)), flags};
             (m["enabled"].boolean() ? on : off).push_back(row);
         }

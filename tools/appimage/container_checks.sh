@@ -10,13 +10,14 @@ set -u
 APPDIR=$1; shift
 export APPDIR
 export HOME=${HOME:-/root}
+eval "$(grep -E '^APP_[A-Z_]+=' "$APPDIR/AppRun")"  # which game: its folder and launcher
 fail() { echo "FAIL: $*"; exit 1; }
 pass() { echo "PASS: $*"; }
 # a scratch data home (never the person's own), in a folder with a space in its name like RecompLauncher's "Recomp Library".
 # AppRun and the steps below use the link without one that tools/sa_paths.py build-home makes
 GIVEN_HOME="/work/Recomp Library/h"
 mkdir -p "$GIVEN_HOME" || fail "no /work"
-SA_HOME=$(SA_HOME="$GIVEN_HOME" "$APPDIR/usr/lib/sa-tools/python/bin/python3" -I -B "$APPDIR/usr/share/gta-sa-recompiled/source/tools/sa_paths.py" build-home)
+SA_HOME=$(SA_HOME="$GIVEN_HOME" "$APPDIR/usr/lib/sa-tools/python/bin/python3" -I -B "$APPDIR/usr/share/$APP_FOLDER/source/tools/sa_paths.py" build-home)
 case $SA_HOME in ""|*" "*) fail "sa_paths.py build-home gave '$SA_HOME'" ;; esac
 [ "$(readlink -f "$SA_HOME")" = "$GIVEN_HOME" ] || fail "$SA_HOME is not $GIVEN_HOME"
 export SA_HOME SA_HOME_DEFAULT=$SA_HOME
@@ -75,9 +76,9 @@ for step in "$@"; do
     launcher)
         # the launcher is built by the bundled toolchain (the image can also carry one built the same way)
         start=$(date +%s)
-        "$RUN" --tool build.py --launcher 2>&1 | tail -25
-        L=$src/GTASALauncher
-        [ -x "$L" ] || L=$(find "$SA_HOME/" -name GTASALauncher -type f | head -1)
+        "$RUN" --build-launcher 2>&1 | tail -25
+        L=$src/$APP_LAUNCHER
+        [ -x "$L" ] || L=$(find "$SA_HOME/" -name "$APP_LAUNCHER" -type f | head -1)
         [ -x "$L" ] || fail "no launcher binary"
         pass "launcher built in $(( $(date +%s) - start )) s: $L ($(wc -c < "$L") bytes)"
         "$LINK/llvm/bin/llvm-readobj" --dynamic-table --needed-libs "$L" | grep -E 'RPATH|RUNPATH|NeededLibraries|^ *lib' | head -20
@@ -92,7 +93,7 @@ for step in "$@"; do
     loads)
         # the launcher binary starts: the shared libraries a Deck / desktop has (X11, Wayland, FreeType, fontconfig, D-Bus) are
         # installed into the container, as the computer would have them; the image brings none of them
-        L=$src/GTASALauncher
+        L=$src/$APP_LAUNCHER
         [ -x "$L" ] || fail "no launcher (run the launcher step first)"
         if command -v pacman >/dev/null 2>&1; then
             pacman -Sy --noconfirm libx11 libxcursor libxrandr libxkbcommon wayland freetype2 fontconfig dbus >/work/pkgs.log 2>&1 || { tail -5 /work/pkgs.log; fail "installing the runtime libraries"; }
@@ -108,8 +109,8 @@ for step in "$@"; do
         out=$(timeout 600 env -i HOME=/work/home2 SA_HOME=$SA_HOME SA_BUNDLED_TOOLS=$LINK SA_CMAKE=$LINK/cmake/bin/cmake SA_NINJA=$LINK/ninja \
               PATH=$LINK/python/bin:$LINK/llvm/bin:$LINK/bin:$LINK/cmake/bin:/usr/bin:/bin "$L" --self-test 2>&1); code=$?
         echo "$out" | tail -25
-        [ $code -eq 0 ] || fail "GTASALauncher --self-test exited $code"
-        pass "GTASALauncher --self-test passed (repository, tools, disc check, the packaging guard, renderer and fonts offscreen)"
+        [ $code -eq 0 ] || fail "$APP_LAUNCHER --self-test exited $code"
+        pass "$APP_LAUNCHER --self-test passed (repository, tools, disc check, the packaging guard, renderer and fonts offscreen)"
         ;;
     build)
         # CMake configure of the game's tree (with no generated code CMake configures the recompiler and analyzer only), then
@@ -243,7 +244,7 @@ EOC
         # starts what was built, in a Debian container with the libraries a computer has, a virtual X display and the software Vulkan
         # (lavapipe): the launcher's pictures, then the game hidden from the test save "outside" (docs/LINUX.md "AppImage"); the proof is
         # "[mapsave] SAVE LOADED" in the game's log. /iso/sa.iso (disc) and /saves (the private test saves) are mounted read-only.
-        L=$src/GTASALauncher; exe=$SA_HOME/build/sa
+        L=$src/$APP_LAUNCHER; exe=$SA_HOME/build/sa
         [ -x "$exe" ] || exe=$(find "$SA_HOME/" -maxdepth 3 -name sa -type f | head -1)
         [ -x "$exe" ] || fail "no game binary (run the game step first)"
         { apt-get update && apt-get install -y --no-install-recommends xvfb xauth libvulkan1 mesa-vulkan-drivers libx11-6 libxcursor1 libxrandr2 \

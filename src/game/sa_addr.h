@@ -282,6 +282,15 @@ namespace gtasa::addr
     constexpr uint32_t kFnBikeControl = 0x00325200u; // CBike::ProcessControl (a0 bike), the bicycles' 0x3DAF60 calls it too; with no gas it stands still below 0.005 on every axis (0x329110). guestfn: function start; disassembly 2026-12-17
     constexpr uint32_t kFnVehicleTimers = 0x0016ADA0u; // (vehicle): its timers; the last call of 0x325200 before that test that always runs. guestfn: function start; disassembly 2026-12-17
     constexpr uint32_t kBikeTimersRa = 0x00328B38u; // return address of that call. guestfn: inside fn_00325200 (+0x3938)
+    constexpr uint32_t kFnCarControl = 0x0014A960u; // CAutomobile::ProcessControl (a0 car); planes, helicopters and the rest of its kinds call it too. guestfn: function start; read from the ELF (vtable 0x65B690)
+    constexpr uint32_t kCarTimersRa = 0x001465F0u; // return address of the kFnVehicleTimers call every frame of kFnCarControl makes, before its test for standing still (0x14D330). guestfn: inside fn_00145BB0 (+0xA40)
+    constexpr uint32_t kFnCarCollision = 0x00154790u; // (car, the other thing): the car's collision, refreshes its wheels' ground contact +0x830. guestfn: function start; read from the ELF (vtable 0x65B6C0)
+    constexpr uint32_t kFnSoftContact = 0x00254450u; // (physical, ...): the answer to a soft contact, a landing wheel's too. guestfn: function start; read from the ELF
+    constexpr uint32_t kFnDamper = 0x00257620u; // (physical, ..., f12 damping, f13 the spring's push): one wheel's damper: takes damping x step, at most 0.25, of the contact's speed. guestfn: function start; read from the ELF, 4 callers
+    constexpr uint32_t kWheelHardRise = 0x00664D58u; // float 0.1 ($gp-0x6398): a wheel pushed up by more in one frame landed hard (0x154ED0, its only reader). guestfn: .data / .bss; read from the ELF
+    constexpr uint32_t kWheelHardShare = 0x006661F0u; // float 0.4 ($gp-0x4F00): what such a contact takes of the wheel's speed (0x254878, its only reader). guestfn: .data / .bss; read from the ELF
+    constexpr uint32_t kCarRollBackTurnRa = 0x0015CC18u; // the ApplyTurnForce call of a car on its side pushing itself back over. guestfn: inside fn_0015C1B0 (+0xA68)
+    constexpr uint32_t kCarRollBackMoveRa = 0x0015CC90u; // the ApplyMoveForce call next to it. guestfn: inside fn_0015C1B0 (+0xAE0)
     constexpr uint32_t kRollingFriction = 0x0068ABF4u; // float, the handling manager's +4: a wheel that rolls freely loses about this / mass a frame (0x1692C8, bikes 0x169C78). guestfn: .bss; read from the disassembly, only those two functions read it
     constexpr uint32_t kBunnyHopRa = 0x003DD13Cu; // return address of the ApplyMoveForce call in the bicycles' hop 0x3DD010. guestfn: inside fn_003DD010 (+0x12C)
     constexpr uint32_t kWheelSlipSpeed = 0x0066389Cu; // float 0.15 ($gp-0x7854): above this rolling speed a driven car wheel spins only at twice the push (0x169408). guestfn: .data / .bss; read from the ELF

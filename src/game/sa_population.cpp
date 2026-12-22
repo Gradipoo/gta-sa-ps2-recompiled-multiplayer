@@ -46,8 +46,8 @@
 // SA_POP_GUARD=0 turns the pool guard off. SA_REALISTIC_SPAWN=0 / F2 Game > Population > Realistic spawning (sa_popspawn.cpp). Control channel: `density` (state, pools, counters), `density reset`.
 #include "game/sa_ramview.h"
 #include "game/sa_population.h"
-#include "game/game_functions.h" // ps2GameFunction
-#include "game/sa_hook.h" // [sa] sa_hook::replace
+#include "core/guest/game_function.h" // ps2GameFunction
+#include "core/guest/hook.h" // [sa] core::hook::replace
 #include "game/sa_addr.h" // [sa] game addresses (stage 4: the named constants of this file)
 #include "game/sa_guest.h" // guest RAM readers (inSpan / load / store)
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
@@ -466,7 +466,7 @@ namespace gtasa::population
                 // between the lock and its give-back left the lock taken and the main thread waited on it for good at its next
                 // allocation (the tp_sweep freeze, idle pc 0x245e94, main thread waiting on sema 3 in MoveMemory). Checkpoints are
                 // deferred for the call (it never waits: the lock is free when it starts, the main thread is its only user).
-                sa_hook::CheckpointDefer defer(g_losDefer ? &h->runtime->eeScheduler() : nullptr);
+                core::hook::CheckpointDefer defer(g_losDefer ? &h->runtime->eeScheduler() : nullptr);
                 fn(h->rdram, c, h->runtime);
             }
             if (c->pc != ::gtasa::addr::kTrainerReturnPad || g_checkpointUnwind)
@@ -662,6 +662,18 @@ namespace gtasa::population
             }
             applyGen();
             g_origCarGen(rdram, ctx, runtime);
+            if (!g_checkpointUnwind && (GPR_U32(ctx, 2) & 0xFFu) && !sa_guest::onMission()) // [sa] quiet traffic (not in a mission: its car must be there): in range, but its place is in plain sight: not now, the player looks away first
+            {
+                const uint32_t gen = GPR_U32(ctx, 4) & sa_guest::kKsegMask;
+                if (inRam(gen, 16u))
+                {
+                    const uint32_t xy = rd32(gen + 4u);
+                    const float at[3] = {static_cast<int16_t>(xy & 0xFFFFu) / 8.0f, static_cast<int16_t>(xy >> 16) / 8.0f, static_cast<int16_t>(rd32(gen + 8u) & 0xFFFFu) / 8.0f};
+                    HookScope scope(rdram, ctx, runtime);
+                    if (spawn::parkedCarInSight(at))
+                        SET_GPR_U32(ctx, 2, 0u);
+                }
+            }
         }
 
         // AddToPopulation reads both multipliers (cars: whether to add the occupants of passing cars)
@@ -838,7 +850,7 @@ namespace gtasa::population
 
         bool hook(PS2Runtime &runtime, uint32_t addr, PS2Runtime::RecompiledFunction fn, PS2Runtime::RecompiledFunction &orig)
         {
-            return sa_hook::replace(runtime, addr, fn, orig, "population", "population");
+            return core::hook::replace(runtime, addr, fn, orig, "population", "population");
         }
 
         // `density peds`: the player's x,y,z, then per person of the streets on foot: pool handle, distance, height above the player, upward speed, clump

@@ -1,12 +1,12 @@
 // [sa] See sa_profile.h.
 #include "game/sa_profile.h"
+#include "core/display/first_start.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "game/sa_profile_pick.h"
 #include "game/sa_trainer.h"
 
 #include "platform/platform.h"
 #include "render/presenter.h"
-#include "rhi/rhi.h"
 #include "settings/look_registry.h"
 #include "settings/settings.h"
 #include "ui/gametext.h"
@@ -23,13 +23,7 @@ namespace gtasa::profile
     {
         constexpr const char *kStateKey = "profile.first_pick"; // sa.ini: the profile the first start picked
 
-        std::string gpuName()
-        {
-            rhi::Device *d = present::device();
-            return d ? d->adapterName() : std::string();
-        }
-
-        Pick devicePick() { return recommend(gpuName(), platform::systemRamMb()); }
+        using core::display::firststart::devicePick;
 
         // `keepLook`: the settings of a look the player picked before the first start (the launcher) stay
         void apply(Level level, const char *why, bool keepLook = false)
@@ -104,25 +98,6 @@ namespace gtasa::profile
     namespace
     {
         bool g_newInstall = false;
-
-        // a computer's first start: the render scale for this window and graphics chip
-        void pickScale()
-        {
-            constexpr const char *kKey = "display.scale";
-            if (!g_newInstall || !settings::state(kKey).empty())
-                return;
-            int w = 0, h = 0;
-            platform::windowSize(w, h);
-            int screenW = 0, screenH = 0;
-            platform::displaySize(screenW, screenH);
-            if (int64_t(screenW) * screenH > int64_t(w) * h)
-                w = screenW, h = screenH;
-            const uint64_t cardMb = present::device()->ownMemoryBytes() >> 20;
-            const int scale = startScale(gpuName(), cardMb, w, h);
-            std::fprintf(stderr, "[profile] first start on %s (own memory %llu MB), %dx%d pixels: render scale %s\n", gpuName().c_str(),
-                         static_cast<unsigned long long>(cardMb), w, h, scale ? (std::to_string(scale) + "x").c_str() : "Match window");
-            settings::set(kKey, scale);
-        }
     }
 
     void noteNewInstall(bool newInstall) { g_newInstall = newInstall; }
@@ -153,8 +128,21 @@ namespace gtasa::profile
                 apply(l, "SA_PROFILE");
             return;
         }
-        if (!platform::handheld())
-            return pickScale();
+        if (!platform::handheld()) // a computer's first start: the render scale for this window and graphics chip
+        {
+            if (g_newInstall)
+            {
+                core::display::firststart::pickScale("[profile]");
+                // [sa] 0.1.3: Grass Simple on a gentle start (M chip, 8 GB or less): one pass without depth, about a quarter less
+                // pixels; the file's own choice stays
+                if (core::display::firststart::gentleStart() && settings::state("graphics.grass").empty())
+                {
+                    settings::set("graphics.grass", 2);
+                    std::fprintf(stderr, "[profile] first start on a small Apple chip: Grass Simple\n");
+                }
+            }
+            return;
+        }
         if (!settings::state(kStateKey).empty())
             return;
         const Pick p = devicePick();

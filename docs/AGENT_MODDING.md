@@ -41,7 +41,7 @@ Against a running game (control channel, `tools/gamectl.py`; a windowed or hidde
 | `mods report [MOD]` | what the loader did with every file: loaded / merged / overridden / pc-format / unsupported / planned. The first thing to read |
 | `mods list`, `mods conflicts`, `mods reload` | the mods and their files, conflicts, rescan |
 | `mods install PATH [one]` | install now (blocking) |
-| `mods allow NAME`, `mods deny NAME` | give or take back script access (on by default; the other permissions stay off) |
+| `mods allow NAME`, `mods deny NAME` | give or take back script access (on for every mod until the player revokes it) |
 | `lua list`, `lua log [MOD]`, `lua reload [MOD]` | script mods, their log, restart |
 | `lua exec MOD CODE` | run Lua inside a running mod: `lua exec my-mod return player.position()` |
 | `native list`, `native OPCODE ARG...` | the game commands `game.native` knows |
@@ -67,6 +67,8 @@ with gamectl.HiddenGame(exe, iso, data, port, mods=["path/to/my-mod"]) as g:   #
     print(g.send("lua list"))
 ```
 
+A mod may be as big as the disk allows; what the game's own tables hold is in [MODS.md](MODS.md) "Limits".
+
 Run one game at a time, give the boot a long timeout (a run can queue behind others), and keep `SA_LUA_WATCHDOG_MS` /
 `SA_LUA_MEM_MB` at their defaults when you test a script. Before writing a helper or using a game address, search for an
 existing one: [HELPERS.md](HELPERS.md) (`python3 tools/find_helper.py WORDS`).
@@ -83,8 +85,8 @@ Add it to **Mods > Catalogue**: follow [MOD_CATALOGUE.md](MOD_CATALOGUE.md), als
 - No `.asi`, `.dll`, `.exe` or `.cleo` plug-in, in a mod or as a download. They are native PC code and never run here.
 - PC model ids go through the name remap: write models by name, do not assume a PC id is the same model on this game (the
   same model has different ids in the two games). See [MODS_IDS.md](MODS_IDS.md) and [MODS_MAPS.md](MODS_MAPS.md).
-- A Lua script touches only what the API gives it: no `io`, no `os`, no files outside its mod folder. Do not ask for
-  `permissions=native_any` unless the mod cannot work without it, and say why in the README.
+- A Lua script touches only what the API gives it: no `io`, no `os`, no files outside its mod folder. `game.native` with a
+  numeric opcode outside `native list` is not checked: use one only when the mod cannot work without it, and say why in the README.
 - Every mod states what it replaces, the `game.api` version it needs, and the game build it was tried on.
 
 ## Checklist before you submit or hand a mod back
@@ -121,6 +123,6 @@ events, timers, multiplayer (the other players, messages between games), the map
 | 9 | **Player and ped tasks**: tasks, animations by name, clothes, relationships, gang and group control | companions, gang mods, animation menus | |
 | 10 | **Sound**: play a file of the mod, 3D positioned sound, radio control | music players, custom sirens, radio mods | |
 | 11 | **Text**: adding text (GXT) entries the game itself shows | any mod with its own messages | 0.4 did the per-mod settings (`settings.*`, a page, `settings.ini`); `fs.write` below `save/` covers any other file; 0.3 free text is drawn by the port, not a game text entry |
-| 12 | **Mission and script state**: read the story's globals and flags safely | cheat menus, mission skippers | the CLEO layer translates a table of PC memory reads and a few writes ([CLEO.md](CLEO.md) "PC memory compatibility"); any other address stops the script on purpose, and with `permissions=cleo_globals` a script may write the main script's globals |
+| 12 | **Mission and script state**: read the story's globals and flags safely | cheat menus, mission skippers | the CLEO layer translates a table of PC memory reads and a few writes ([CLEO.md](CLEO.md) "PC memory compatibility"); any other address stops the script on purpose; a script may write the main script's globals |
 
 Out of scope on purpose: reading and writing the PC game's memory beyond the compatibility table ([CLEO.md](CLEO.md) "PC memory compatibility"), calling PC addresses, loading native code.

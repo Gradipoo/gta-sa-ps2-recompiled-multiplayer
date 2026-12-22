@@ -42,8 +42,6 @@
 
 extern void *g_saVu1StatePtr; // ps2_runtime.cpp: the VU1's registers
 
-uint32_t g_vu1UntimedFlagLat = 4u, g_vu1UntimedQAdj = 0u;
-
 namespace sa::hleuntimed
 {
     namespace

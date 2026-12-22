@@ -30,7 +30,7 @@ namespace launcher::modcat
         if (it != g_cache.end() && now - it->second.at < std::chrono::seconds(30))
             return it->second.info;
         Cached &c = g_cache[key];
-        c.info = gtasa::modmgr::meta::classifyFolder(modFolder);
+        c.info = core::modmeta::classifyFolder(modFolder);
         c.at = now;
         return c.info; // std::map nodes are stable; a refresh overwrites in place (the UI thread is the only reader)
     }

@@ -92,7 +92,7 @@ namespace launcher::mobile
     struct WStep
     {
         std::string id;     // "computer", "disc", "app", "pack", "phone", "install", "ready"; iOS: "mac", "signing", "device",
-                            // "build", "install", "disc", "ready"
+                            // "build", "install", "disc", "ready"; without Xcode: "disc", "shell", "file", "sideload"
         std::string title;  // the rail's name for it
         std::string detail; // where it stands, in words
         bool done = false;
@@ -140,6 +140,8 @@ namespace launcher::mobile
     };
     IosFlow iosEvaluate(const IosInputs &in);
     Wizard iosWizard(const IosFlow &flow);
+    // the way without Xcode (App::startIosFile): the disc, the app without a game, the player's own file, the device
+    Wizard iosFileWizard(bool discOk, const std::string &shell, const std::string &made);
 
     // the signing key (the maintainer section): present, fingerprint
     struct Key

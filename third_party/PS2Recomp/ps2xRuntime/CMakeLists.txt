@@ -646,6 +646,14 @@ add_library(ps2_runtime STATIC
 # [gta-recomp] GS on the graphics card: paraLLEl-GS (Vulkan compute, LGPLv3+). Integration ported from
 # BigDaddyJRich/PS2Recomp (hctp branch, GPL-3.0). Without PS2X_PARALLEL_GS_DIR only the CPU renderer exists.
 set(PS2X_PARALLEL_GS_DIR "" CACHE PATH "paraLLEl-GS source tree (optional Vulkan GS renderer)")
+# [sa] runtime/ps2_vu1.h names size_t without including <cstddef> (the header stays as it is: pack interface id). libstdc++/libc++ on
+# SteamOS give it only through other headers, so a file that includes it first (ps2_vu1_fast.cpp) failed there (#66, #52).
+# C++ files only (C sources of the targets that link it must not get a C++ header); SHELL: keeps "-include cstddef" two arguments.
+if(MSVC)
+    target_compile_options(ps2_runtime PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:/FIcstddef>")
+else()
+    target_compile_options(ps2_runtime PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include cstddef>")
+endif()
 target_sources(ps2_runtime PRIVATE src/lib/gs/gs_gpu.cpp src/lib/gs/gs_hw.cpp)
 if(PS2X_PARALLEL_GS_DIR AND EXISTS "${PS2X_PARALLEL_GS_DIR}/gs/gs_interface.hpp" AND WIN32)
     # paraLLEl-GS picks the static C runtime when none is set; everything else uses the DLL one
@@ -823,10 +831,42 @@ target_link_libraries(ps2EntryRunner
 )
 target_include_directories(ps2EntryRunner PRIVATE "${PS2X_RUNNER_SOURCE_DIR}")
 
+# [sa] PS2X_RUNNER_CORE_SOURCES: the code the parent's games share (gta-recomp: src/core, src/ui, src/settings, src/util, src/debug,
+# src/disc; its docs/SHARED_CODE.md) as the object library recomp_core, linked into ps2EntryRunner. Made here so it is compiled
+# with this folder's flags and definitions and EnableFastReleaseMode's (below) as the runner's own sources are; no unity batches
+# and no precompiled header (the parent keeps its sources out of both). The parent adds its include folders. Empty (as upstream):
+# no such library, every source goes through PS2X_RUNNER_EXTRA_SOURCES.
+set(PS2X_RUNNER_CORE_SOURCES "" CACHE STRING "Sources of the parent's shared code: an object library (recomp_core) in ps2EntryRunner")
+if(PS2X_RUNNER_CORE_SOURCES)
+    add_library(recomp_core OBJECT ${PS2X_RUNNER_CORE_SOURCES})
+    set_target_properties(recomp_core PROPERTIES UNITY_BUILD OFF)
+    get_target_property(_ps2x_runner_type ps2EntryRunner TYPE)
+    if(_ps2x_runner_type STREQUAL "SHARED_LIBRARY") # [android] libmain.so
+        set_target_properties(recomp_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    endif()
+    if(MSVC)
+        target_compile_options(recomp_core PRIVATE /FS)
+    endif()
+    # the runtime's headers and definitions and the host layer's (PS2X_HOST_PLATFORM_TARGET, Dear ImGui); the runner links them anyway
+    target_link_libraries(recomp_core PRIVATE ps2_runtime)
+    # and the runner's own definitions, as its sources have them: PS2X_SPLIT_RUNTIME changes ps2_runtime.h (where the function
+    # table is), the parent's (its table addresses, the iOS launcher choice) come along
+    target_compile_definitions(recomp_core PRIVATE $<TARGET_PROPERTY:ps2EntryRunner,COMPILE_DEFINITIONS>)
+    target_link_libraries(ps2EntryRunner PRIVATE recomp_core)
+endif()
+
 # [gta-recomp] [android] The split build's two libraries. libmain.so exports the whole runtime (the game library's code
 # calls into it: every object of the runtime's archives, all exported), and the game library links against it.
 if(PS2X_SPLIT_RUNTIME)
     target_compile_definitions(ps2EntryRunner PRIVATE PS2X_SPLIT_RUNTIME=1)
+    if(APPLE)
+        # [stories] [ios] The same split on iOS: the app's executable holds the whole runtime and exports it (-force_load,
+        # -export_dynamic); the game library (a dylib in the bundle, signed with the app) leaves the runtime's symbols
+        # undefined (-undefined dynamic_lookup, below) and finds them in the executable when it is dlopen'd. Its inline
+        # globals (weak definitions) coalesce with the executable's.
+        target_link_options(ps2EntryRunner PRIVATE "LINKER:-force_load,$<TARGET_FILE:ps2_runtime>"
+                            "LINKER:-force_load,$<TARGET_FILE:ps2_iop>" "LINKER:-export_dynamic")
+    else()
     target_link_options(ps2EntryRunner PRIVATE "LINKER:--whole-archive" "$<TARGET_FILE:ps2_runtime>"
                         "$<TARGET_FILE:ps2_iop>" "LINKER:--no-whole-archive" "LINKER:--export-dynamic"
                         # DF_1_GLOBAL: the game library's lookups find this library first. Its own copies of the
@@ -834,6 +874,7 @@ if(PS2X_SPLIT_RUNTIME)
                         # bind to the runtime's: loaded by System.loadLibrary, libmain.so is otherwise not in the
                         # global group, and the game library's own copy came first (2026-11-17: a null scratchpad)
                         "LINKER:-z,global")
+    endif()
     if(PS2X_GAME_LIBRARY_SOURCES)
         add_library(ps2GameLibrary SHARED ${PS2X_GAME_LIBRARY_SOURCES})
         set_target_properties(ps2GameLibrary PROPERTIES OUTPUT_NAME "vcs_game")
@@ -861,7 +902,12 @@ if(PS2X_SPLIT_RUNTIME)
         endif()
         target_include_directories(ps2GameLibrary PRIVATE "${PS2X_GAME_LIBRARY_SOURCE_DIR}")
         # the runtime's headers and definitions, not its code: that is libmain.so's (DT_NEEDED, resolved at load)
-        target_link_libraries(ps2GameLibrary PRIVATE ps2EntryRunner "$<COMPILE_ONLY:ps2_runtime>")
+        if(APPLE) # [stories] [ios] no link to the executable: its symbols are looked up when the dylib is loaded
+            target_link_libraries(ps2GameLibrary PRIVATE "$<COMPILE_ONLY:ps2_runtime>")
+            target_link_options(ps2GameLibrary PRIVATE "LINKER:-undefined,dynamic_lookup")
+        else()
+            target_link_libraries(ps2GameLibrary PRIVATE ps2EntryRunner "$<COMPILE_ONLY:ps2_runtime>")
+        endif()
         if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
             EnableFastReleaseMode(ps2GameLibrary)
         endif()
@@ -906,6 +952,9 @@ endif()
 if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
     EnableFastReleaseMode(ps2_runtime)
     EnableFastReleaseMode(ps2EntryRunner)
+    if(TARGET recomp_core) # [sa] the runner's flags (LTO, PGO, the CPU) for the shared code too
+        EnableFastReleaseMode(recomp_core)
+    endif()
 
     if(WIN32 AND NOT PS2X_SHOW_WINDOWS_CONSOLE)
         if(MSVC)

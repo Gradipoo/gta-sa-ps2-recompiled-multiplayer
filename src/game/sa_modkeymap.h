@@ -1,6 +1,6 @@
 // [sa] Changing a mod's keys (F5 > Mods > the mod > Keys, F5 > Mods > Mod keys; docs/MODS.md "Changing a mod's keys"). The game's own script hosts
 // answer a script's key test, so they translate there: "script S of mod M asks for key X" -> "true while the player's key Y (or pad buttons) is
-// down". The mod's files are never edited. What the player chose is stored by sa_modkeymap_core.* in modkeys.ini next to sa.ini.
+// down". The mod's files are never edited. What the player chose is stored by core/mods/mod_keymap_core.* in modkeys.ini next to sa.ini.
 //
 // Covered: CLEO 0AB0 (also a key held in a variable: the value asked at run time is looked up), pad 3 digit zones (the digit key), 0ADC TEST_CHEAT
 // (a typed word: one key / pad combination fires it for that script only, typing it still works), Lua keys.down / keys.on / events "key".
@@ -11,7 +11,7 @@
 // SA_MODKEYMAP=0: no translating, no pages (the old read-only Mod keys). Control command: `modkeymap [list | set | word | pad | reset | press | state | ...]`.
 #pragma once
 
-#include "game/sa_modkeymap_core.h"
+#include "core/mods/mod_keymap_core.h"
 
 #include <atomic>
 #include <cstdint>
@@ -21,6 +21,8 @@
 
 namespace gtasa::modkeymap
 {
+    using namespace ::core::modkeymap; // the stored rules (core/mods/mod_keymap_core.h, shared with the launcher): Doc, Rule, Kind ...
+
     bool keymapOn(); // SA_MODKEYMAP (default on)
     // Any rule or any press exists: the script hosts look at their translation only then (one relaxed atomic load).
     bool anyChange();

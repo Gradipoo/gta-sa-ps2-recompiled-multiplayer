@@ -245,6 +245,25 @@ int main(int argc, char **argv)
     offline = false;
     check(pb::run(carried, hooks) && pb::buildState(carried.root, false).tools, "... and takes its place");
 
+    // an app with several games: each has its own folder, the tools are there once
+    check(pb::sharedFolder(job.root) == job.root && pb::buildTitle(job.root).empty() && pb::otherRunning(job.root, true).empty(), "one game: one folder, nobody else's build");
+    fs::remove_all(job.root, ec);
+    pb::Job one = job, two = job;
+    one.root = job.root / "one", two.root = job.root / "two";
+    check(pb::run(one, hooks) && fs::exists(job.root / "tools" / "ok", ec) && !fs::exists(one.root / "tools", ec), "a title's build: the tools go to the shared folder");
+    check(sa_util::readFile(one.root / "build.log").find("--title one") != std::string::npos, "... the runner is told which title");
+    const int sofar = fetched;
+    const bool both = pb::run(two, hooks);
+    check(both && fetched == sofar && pb::buildState(two.root, false).state == "done", "the other title's build fetches nothing");
+    check(pb::buildState(one.root, false).state == "done" && fs::exists(pb::packFile(one.root), ec) && fs::exists(pb::packFile(two.root), ec), "... and leaves the first one's pack alone");
+    std::ofstream(one.root / "status.txt") << "building\ncompile\n3\n10\n\n\n";
+    check(pb::otherRunning(one.root, true) == "two" && pb::otherRunning(two.root, true).empty() && pb::otherRunning(one.root, false).empty(), "which title the service works for");
+    check(pb::buildState(one.root, true).state == "stopped", "a build that runs for one title is not the other's");
+    pb::markCurrent(one.root);
+    check(pb::buildState(one.root, true).state == "building", "... until its own starts");
+    pb::clearWork(two.root);
+    check(!fs::exists(two.root / "work", ec) && pb::buildState(two.root, false).tools && fs::exists(one.root / "work", ec), "clearing one title keeps the tools and the other's work");
+
     std::printf("phone_build_check: %s\n", failures ? "FAILED" : "ok");
     return failures ? 1 : 0;
 }

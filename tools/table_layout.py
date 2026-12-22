@@ -165,7 +165,7 @@ def known_trees():
     """The CMake trees of the app in this checkout's build folder."""
     import glob
     out = []
-    for pattern in ("android/cxx", "android/cxx-runtime*", "android/cxx-pack*", "ios/device*", "ios/sim*", "release"):
+    for pattern in ("android/cxx", "android/cxx-runtime*", "android/cxx-pack*", "ios/runtime/*", "release"):
         for tree in sorted(glob.glob(os.path.join(ROOT, "build", *pattern.split("/")))):
             if os.path.isfile(os.path.join(tree, "compile_commands.json")):
                 out.append(tree)

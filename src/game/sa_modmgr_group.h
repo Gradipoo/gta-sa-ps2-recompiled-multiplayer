@@ -4,7 +4,7 @@
 // A pack with one mod is just that mod. The per-part switches stay; the filters work on the parts (a group shows when any part matches).
 #pragma once
 
-#include "game/sa_mod_pack.h"
+#include "core/mods/mod_pack.h"
 #include "game/sa_modmgr_catalog.h"
 #include "game/sa_modmgr_view.h"
 
@@ -16,12 +16,12 @@ namespace gtasa::modmgr::group
 {
     struct Pack
     {
-        std::string key, name;    // key: trimmed, lower case (two spellings of one name are one pack); name: as the first part wrote it (modpack::shownPackName)
+        std::string key, name;    // key: trimmed, lower case (two spellings of one name are one pack); name: as the first part wrote it (core::modpack::shownPackName)
         std::vector<int> parts;   // indexes into the cards, in card order
         int on = 0, off = 0;
         int category = 0;         // a meta::Category index: the most common primary category of the parts (a tie goes to the earlier one)
         std::vector<std::string> folders; // the parts' folders
-        modpack::Sets sets;               // which parts came from one folder of the pack
+        core::modpack::Sets sets;               // which parts came from one folder of the pack
     };
     // The packs of a card list: a pack name used by two or more mods.
     std::vector<Pack> packs(const std::vector<Card> &cards);

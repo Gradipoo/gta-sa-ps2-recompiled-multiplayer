@@ -6,6 +6,7 @@
 
 #include "core/i18n.h"
 #include "model/fixes.h"
+#include "model/game_part.h"
 #include "model/phone_hooks.h"
 #include "model/readiness.h"
 #include "model/system.h"
@@ -366,7 +367,6 @@ namespace screens
             return s == ui::Status::Good ? theme::kTeal : s == ui::Status::Failed ? theme::kRed : theme::kAmber;
         }
 
-        constexpr const char *kDiscordInvite = "https://batinium.github.io/gta-sa-ps2-recompiled/discord.html"; // site/discord.html: sends the browser on to the invite, which can change there without a new version
 
         // A phone's or a tablet's cards: only what the tab strip has no way to (the disc or Setup, the game pack) and, as on a
         // computer, Report a problem while something needs the player. Mods, Saves and Report are tabs. The cards are a
@@ -490,6 +490,8 @@ namespace screens
     void drawHome(Rect r)
     {
         App &app = *shell.app;
+        if (app.partTab)
+            return launcher::gamePart().drawTab(app, r);
         applyPackDemo(app);
         updatePanel(app, r);
         updateNote(app, r);
@@ -507,8 +509,12 @@ namespace screens
         float y = touch ? r.y + (low ? px(8) : std::max(px(16), r.h * (beside ? 0.06f : 0.09f))) : desk.heroTop;
 
         pushReveal(since, 0);
-        ui::eyebrow(left, y, theme::kPink, "GRAND THEFT AUTO");
-        updatePill(app, left, left + (touch ? colW : std::min(colW, px(400))), y);
+        const float titlesW = touch ? drawTitleSwitch(left, y - px(low ? 16 : 12), colW) : 0;
+        if (titlesW > 0 && !low)
+            y += px(44);
+        if (titlesW <= 0 || !low) // no height to spare: the titles stand in the small line's place
+            ui::eyebrow(left, y, theme::kPink, core::kGame.eyebrow);
+        updatePill(app, left + (low ? titlesW : 0), left + (touch ? colW : std::min(colW, px(400))), y);
         popReveal();
         y += px(low ? 18 : 24);
         pushReveal(since, 1);
@@ -581,6 +587,17 @@ namespace screens
         // cannot be pressed now, and the reason
         auto sideButtons = [&](Rect playB, const std::string &why) {
             const float gap = px(12), rowGap = px(10);
+            if (!launcher::caps().hasGamePages) // no Multiplayer page
+            {
+                if (!core::kGame.discord)
+                    return playB;
+                const bool below = playB.right() + gap + chatW > colRight + 1;
+                const Rect d = below ? Rect{playB.x, playB.bottom() + rowGap, chatW, px(theme::tap(40))} : Rect{playB.right() + gap, playB.y, chatW, playB.h};
+                if (ui::button(chatL, d, ButtonStyle::Secondary, theme::icon::kOpen, true, multiSize))
+                    launcher::openUrl(core::kGame.discord);
+                ui::tooltip(ui::id(chatL), d, tr("Chat and ask for help (opens your browser)"));
+                return Rect{playB.x, playB.y, d.right() - playB.x, std::max(playB.bottom(), d.bottom()) - playB.y};
+            }
             const bool beneath = phoneUpright() || playB.right() + gap + multiW > colRight + 1;
             const float lineW = std::min(colW, std::max(playB.w, multiW + gap + chatW)), spare = std::max(0.0f, lineW - multiW - gap - chatW);
             const bool pair = beneath ? lineW >= multiW + gap + chatW : playB.right() + gap + multiW + gap + chatW <= colRight + 1;
@@ -592,7 +609,7 @@ namespace screens
                 openSheet(Sheet::Multiplayer);
             ui::tooltip(ui::id(multiL), m, why.empty() ? tr("Play with up to seven friends") : why);
             if (ui::button(chatL, d, ButtonStyle::Secondary, theme::icon::kOpen, true, multiSize))
-                launcher::openUrl(kDiscordInvite);
+                launcher::openUrl(core::kGame.discord);
             ui::tooltip(ui::id(chatL), d, tr("Chat and find people to play with (opens your browser)"));
             return Rect{playB.x, playB.y, std::max(m.right(), d.right()) - playB.x, std::max(m.bottom(), d.bottom()) - playB.y};
         };
@@ -609,6 +626,8 @@ namespace screens
             stopGameButton(app, {big.x, big.y, px(300), big.h});
             below = app.canShowGame() ? trf("Playing  \xC2\xB7  {0}", {duration(ui::state.wall - app.gameStart)}) : tr("This window comes back when the game ends.");
         }
+        else if (launcher::gamePart().drawPlay(app, big, below))
+            ;
         else if (!app.doctorDone || app.doctorCached)
         {
             // the last answer is on screen; this run's check is still out: nothing to press yet
@@ -703,7 +722,7 @@ namespace screens
                 ui::label(kFontBody, px(theme::smallText()), {left, y, colW, px(20)}, belowColor, below);
         }
         // RetroAchievements: one quiet line when signed in or when the sign-in has run out; nothing when they are off
-        const float achH = low ? 0.0f : achievementsHomeLine({left, y + px(22), colW, 0});
+        const float achH = low || !launcher::caps().hasAchievements ? 0.0f : achievementsHomeLine({left, y + px(22), colW, 0});
         popReveal();
         y += px(40) + (achH > 0 ? px(10) : 0.0f);
 

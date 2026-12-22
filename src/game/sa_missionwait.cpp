@@ -16,7 +16,7 @@
 #include "game/sa_addr.h"
 #include "game/sa_diag.h"
 #include "game/sa_guest.h"
-#include "game/sa_hook.h"
+#include "core/guest/hook.h"
 #include "util/clock.h"
 #include "util/env.h"
 #include "util/strfmt.h"
@@ -151,10 +151,10 @@ namespace gtasa::missionwait
                 return;
             nameWait(g_ends, missionText() + " waited for the end of a line that does not end, it goes on without it. " + slotText(entity, slot));
             const R5900Context kept = *ctx;
-            const sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
+            const core::hook::CheckpointDefer defer(&runtime->eeScheduler());
             SET_GPR_U32(ctx, 4, engine);
             SET_GPR_U32(ctx, 5, slot);
-            (void)(sa_hook::callGuest(g_clear, kFnClear, ra, rdram, ctx, runtime) || sa_hook::finishGuestCall(ra, rdram, ctx, runtime));
+            (void)(core::hook::callGuest(g_clear, kFnClear, ra, rdram, ctx, runtime) || core::hook::finishGuestCall(ra, rdram, ctx, runtime));
             *ctx = kept;
             g_slot[slot] = {};
             SET_GPR_U32(ctx, 2, 1u);
@@ -187,11 +187,11 @@ namespace gtasa::missionwait
         g_on = sa_env::defaultOn("SA_MISSION_WAIT");
         gtasa::diag::health::add("missionwait", "a mission goes on when a spoken line never loads or never ends (SA_MISSION_WAIT=0: off)", g_on);
         if (g_on)
-            g_on = sa_hook::replace(runtime, kFnClear, &newLineHook<&g_clear>, g_clear, "missionwait", "missionwait") &&
-                   sa_hook::replace(runtime, kFnPreload, &newLineHook<&g_preload>, g_preload, "missionwait", "missionwait") &&
-                   sa_hook::replace(runtime, kFnPlay, &newLineHook<&g_play>, g_play, "missionwait", "missionwait") &&
-                   sa_hook::replace(runtime, kFnStatus, &statusHook, g_status, "missionwait", "missionwait") &&
-                   sa_hook::replace(runtime, kFnEnded, &endedHook, g_ended, "missionwait", "missionwait");
+            g_on = core::hook::replace(runtime, kFnClear, &newLineHook<&g_clear>, g_clear, "missionwait", "missionwait") &&
+                   core::hook::replace(runtime, kFnPreload, &newLineHook<&g_preload>, g_preload, "missionwait", "missionwait") &&
+                   core::hook::replace(runtime, kFnPlay, &newLineHook<&g_play>, g_play, "missionwait", "missionwait") &&
+                   core::hook::replace(runtime, kFnStatus, &statusHook, g_status, "missionwait", "missionwait") &&
+                   core::hook::replace(runtime, kFnEnded, &endedHook, g_ended, "missionwait", "missionwait");
         // missionwait -> counters
         ps2control::addCommand("missionwait", [](const std::string &, ps2control::Reply reply) {
             reply(sa_str::fmt<96>("ok on=%d loads=%u ends=%u scenes=%u", g_on ? 1 : 0, g_loads.load(), g_ends.load(), g_scenes.load()));

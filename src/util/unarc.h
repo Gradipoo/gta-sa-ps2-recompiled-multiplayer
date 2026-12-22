@@ -54,7 +54,7 @@ namespace sa_util::unarc
 
     struct Options
     {
-        size_t maxEntries = 200000;
+        size_t maxEntries = ~size_t(0); // the archive's own list of files bounds it already
         uint64_t maxMemory = 256ull << 20; // for the decoders' dictionaries; a bigger one is refused
     };
 

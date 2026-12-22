@@ -485,16 +485,25 @@ namespace ps2x::iop::detail
             return done;
         }
 
+        // [sa] The budget is for this code's own instructions. What other threads and interrupts do while it waits is not counted:
+        // an RPC handler that waited beside a busy thread was cut off in the middle, and its caller got a wrong answer.
+        // PS2X_IOP_BUDGET_ALL=1: counted as well, as before.
         uint32_t runCpu(CpuState &cpu, uint32_t instructionBudget)
         {
+            static const bool countAll = [] {
+                const char *e = std::getenv("PS2X_IOP_BUDGET_ALL");
+                return e && *e == '1';
+            }();
             CpuState *previous = activeCpu;
             activeCpu = &cpu;
-            const uint64_t start = totalInstructions;
-            while (!cpu.stopped && !cpu.yielded && totalInstructions - start < instructionBudget)
+            const uint64_t start = totalInstructions, outerNested = nestedInstructions;
+            nestedInstructions = 0;
+            const auto spent = [&] { return totalInstructions - start - (countAll ? 0u : nestedInstructions); };
+            while (!cpu.stopped && !cpu.yielded && spent() < instructionBudget)
             {
                 if (plainMode != PlainMode::Off)
-                    runPlain(cpu, instructionBudget - (totalInstructions - start));
-                if (totalInstructions - start >= instructionBudget)
+                    runPlain(cpu, static_cast<uint32_t>(instructionBudget - spent()));
+                if (spent() >= instructionBudget)
                     break;
                 if (!step(cpu))
                     break;
@@ -504,7 +513,9 @@ namespace ps2x::iop::detail
                     servicePendingGuestCallbacks();
             }
             activeCpu = previous;
-            return static_cast<uint32_t>(totalInstructions - start);
+            const uint64_t all = totalInstructions - start;
+            nestedInstructions = outerNested + all;
+            return static_cast<uint32_t>(all);
         }
 
         uint32_t callFunction(uint32_t address,
@@ -574,10 +585,18 @@ namespace ps2x::iop::detail
         // signalled a semaphore / event flag: on the IOP the woken thread would now get CPU time while the server
         // thread waits, so run the ready threads until they block before the handler continues. (CDSTREAM posts a
         // read to its worker and then polls the channel; without this the worker never runs and the handler spins.)
+        // [sa] PS2X_IOP_YIELD_URGENT=1: only threads at least as urgent as the one that serves the handler, as on the console,
+        // for a game with a thread that never blocks (it used up the handler's instructions). Not the default: on the console
+        // the others run as soon as the handler ends, which costs no time here, and San Andreas' sound threads got none.
         void yieldFromCall(IopCpuState &cpu)
         {
             if (rpcCallDepth == 0u || callYieldDepth >= 2u || kernel.isThreadCpu(cpu))
                 return;
+            static const bool urgentOnly = [] {
+                const char *e = std::getenv("PS2X_IOP_YIELD_URGENT");
+                return e && *e == '1';
+            }();
+            const uint32_t lowestPriority = urgentOnly ? rpc.handlerPriority() : UINT32_MAX;
             ++callYieldDepth;
             try
             {
@@ -587,7 +606,7 @@ namespace ps2x::iop::detail
                     servicePendingDmaInterrupts();
                     servicePendingGuestCallbacks();
                     timrman.serviceDue(totalCycles, *this);
-                    IopThread *next = kernel.beginNextReady(totalCycles);
+                    IopThread *next = kernel.beginNextReady(totalCycles, lowestPriority);
                     if (!next)
                         break;
                     const uint64_t before = totalCycles;
@@ -881,6 +900,7 @@ namespace ps2x::iop::detail
         uint32_t moduleCursor = kModuleLoadBase;
         uint64_t totalCycles = 0;
         uint64_t totalInstructions = 0;
+        uint64_t nestedInstructions = 0; // [sa] of totalInstructions: by code that ran inside the running code (runCpu)
         uint64_t eeCycleCarry = 0;
         CpuState *activeCpu = nullptr;
         std::string lastError;

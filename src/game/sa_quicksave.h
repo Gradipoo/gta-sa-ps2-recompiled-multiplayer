@@ -7,6 +7,7 @@
 // SA_QUICKSAVE=0: off. Control command `quicksave`.
 #pragma once
 
+#include "ui/saves_page.h"
 #include "util/quicksave_file.h"
 
 #include <array>
@@ -32,6 +33,8 @@ namespace gtasa::quicksave
     void saveTo(int slot); // 1..8: over the player's own save in it
     void load(const std::filesystem::path &file);
     void loadNewest(); // the newest quick save; asks for a second press first, as what was played since is lost
+
+    ui::savespage::Host pageHost(); // what the shared Saves page (ui/saves_page.h) asks
 
     bool ownsKey(int key);     // the quick save or the quick load key: a mod script does not see it
     std::string saveKeyText(); // "F6", "" without a key or on a phone

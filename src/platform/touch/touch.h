@@ -52,7 +52,7 @@ namespace touch
     void cancelAll();
     // [sa] Buttons that a game script draws on the HUD (hud.button): asked before the controls; true: the finger is the script's. Not while
     // a menu of ours is open.
-    void setCardFinger(bool (*fn)(const Finger &)); // [sa] the same for our own question card (ui/ask_card.h), asked first
+    void setCardFinger(bool (*fn)(const Finger &)); // [sa] the same for our own question card (game/sa_ask_card.h), asked first
     // [sa] ui.menu of a script is open: like our own menus it takes fingers directly, so only the top row stays (main thread)
     void setScriptMenu(bool shown);
     void setScriptFinger(bool (*fn)(const Finger &));
@@ -71,7 +71,8 @@ namespace touch
     {
         GameContext context = GameContext::OnFoot;
         bool game = false;         // a game runs (false in the graphics test)
-        int weaponSlot = 0;        // [sa] TOUCHICONS: on foot, the weapon slot in hand (0 fists): the fire button's picture
+        const char *weaponIcon = nullptr; // [sa] TOUCHICONS: on foot, the picture of what is in hand (icons/<name>.svg; text that stays), nullptr:
+                                          // the layout's own, for the control with "weapon"
         bool vehicleNear = false;  // [sa] TOUCHICONS: on foot by a vehicle: the get-in button lights up
         bool settingsMenu = false; // our settings menu is open: only the top row
         bool trainer = false;      // the trainer, Mod Bay or CLEO list is open: only the top row ("panel"; else "menu")

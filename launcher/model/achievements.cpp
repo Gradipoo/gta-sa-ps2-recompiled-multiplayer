@@ -1,9 +1,10 @@
 #include "model/achievements.h"
 
+#include "core/game.h" // kGame: which disc and which name
 #include "core/i18n.h"
-#include "game/sa_achievements_account.h"
-#include "game/sa_achievements_catalog.h"
-#include "game/sa_achievements_journal.h" // read only: how many unlocks the game kept for sending
+#include "core/achievements/account.h"
+#include "core/achievements/catalog.h"
+#include "core/achievements/journal.h" // read only: how many unlocks the game kept for sending
 #include "util/env.h"
 #include "util/https.h"
 
@@ -24,7 +25,7 @@
 
 namespace launcher::achievements
 {
-    using namespace gtasa::ach;
+    using namespace core::ach;
 
     namespace
     {
@@ -71,6 +72,7 @@ namespace launcher::achievements
 #endif
         g_impl = std::make_shared<Impl>();
         std::shared_ptr<Impl> impl = g_impl;
+        setProduct(::core::kGame.achievementsProduct); // its own User-Agent and its own place for the sign-in key
         const std::string origin = testOriginFrom(sa_env::strOr("SA_ACHIEVEMENTS_SERVER"));
         const std::string version = std::to_string(SA_VERSION_MAJOR) + "." + std::to_string(SA_VERSION_MINOR) + "." + std::to_string(SA_VERSION_PATCH);
         std::thread([impl, dir, origin, version] {
@@ -82,6 +84,7 @@ namespace launcher::achievements
             Catalog::Options co;
             co.dir = dir;
             co.account = account.get();
+            co.hash = ::core::kGame.achievementsHash;
             auto catalog = std::make_unique<Catalog>(co);
             catalog->loadCache();
             if (impl->quit.load()) // the launcher closed before this was ready: it is simply dropped
@@ -301,9 +304,9 @@ namespace launcher::achievements
         cached = 0;
         if (!user.empty() && std::filesystem::exists(g_dir / "journal.dat"))
         {
-            gtasa::ach::Journal j(g_dir / "journal.dat");
+            core::ach::Journal j(g_dir / "journal.dat");
             j.load();
-            cached = uint32_t(j.count(user, gtasa::ach::Catalog::Options().hash));
+            cached = uint32_t(j.count(user, ::core::kGame.achievementsHash));
         }
         return cached;
     }
@@ -403,7 +406,7 @@ namespace launcher::achievements
                     if (i % 3 == 0)
                         unlocks += (unlocks.back() == '[' ? "" : ",") + std::to_string(1000 + i);
                 unlocks += "]}";
-                gtasa::ach::parseCatalog(demoSets(n, true), unlocks, g_demoList);
+                core::ach::parseCatalog(demoSets(n, true), unlocks, g_demoList);
                 g_demoList.user = "FakePlayer";
                 g_demoList.score = 120;
                 g_demoList.fetchedAt = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count() - 7 * 60;

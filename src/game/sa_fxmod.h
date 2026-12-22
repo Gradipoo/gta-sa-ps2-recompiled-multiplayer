@@ -7,10 +7,10 @@
 // bits a pixel, at most kMaxSide pixels a side (the GS has 4 MB; the game uploads them like its own). Both files are read by
 // the game at start, so a change needs a restart. SA_MODS_FX=0: .fxs files are not used (as before).
 // The file format is the disc's own: the console's EFFECTS.FXP is the same text as the PC's effects.fxp (version 109).
-// Header-only apart from the picture decoder (sa_teximage.cpp); test: tools/tests/fxmod_test.cpp (tools/fxmod_check.py).
+// Header-only apart from the picture decoder (core/rw/teximage.cpp); test: tools/tests/fxmod_test.cpp (tools/fxmod_check.py).
 #pragma once
 
-#include "game/sa_teximage.h"
+#include "core/rw/teximage.h"
 #include "util/bytes.h" // le32 / putLe32 / putLe64
 #include "util/str.h"   // lower / trim / split
 
@@ -24,6 +24,7 @@
 
 namespace sa::fxmod
 {
+    namespace teximage = ::core::rw::teximage; // core/rw/teximage.h
     constexpr uint32_t kMaxSide = 128;   // the largest side of a texture made from a mod's picture (a 512 picture is made 128)
     constexpr size_t kMaxNameChars = 31; // RenderWare's texture name field holds 32 bytes
 

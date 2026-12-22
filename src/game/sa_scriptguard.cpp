@@ -29,7 +29,7 @@
 #include "game/sa_cleo.h" // commandBytes
 #include "game/sa_diag.h" // plugin health (docs/REPORTING.md)
 #include "game/sa_guest.h" // guest RAM view (rd32 / inRam)
-#include "game/sa_hook.h" // sa_hook::replace
+#include "core/guest/hook.h" // core::hook::replace
 #include "game/sa_missionwait.h" // a scene that stands still is named in the log
 #include "game/sa_trainer.h" // heldOnMission
 #include "game/sa_wideids.h" // the model-info table (where it lives, how many ids)
@@ -380,7 +380,7 @@ namespace gtasa::scriptguard
     {
         const bool on = sa_env::defaultOn("SA_SCRIPT_GUARD");
         gtasa::diag::health::add("scriptguard", "script commands on an object that does not exist are skipped (SA_SCRIPT_GUARD=0: off)", on);
-        const bool hooked = on && sa_hook::replace(runtime, kFnProcessOneCommand, &commandHook, g_orig, "scriptguard", "scriptguard");
+        const bool hooked = on && core::hook::replace(runtime, kFnProcessOneCommand, &commandHook, g_orig, "scriptguard", "scriptguard");
         g_overlapGuard = hooked && sa_env::defaultOn("SA_MISSION_GUARD");
         g_modelGuard = hooked && sa_env::defaultOn("SA_OBJECT_MODEL_GUARD");
         if (hooked)
@@ -388,9 +388,9 @@ namespace gtasa::scriptguard
             namespace at = gtasa::addr::byfile::cleo_arity;
             ps2x::setMissingTargetHook(&missingTarget);
             static PS2Runtime::RecompiledFunction own[3]; // never called: the hooks are the whole function
-            sa_hook::replace(runtime, at::kPed, &getAtHook<0x810u>, own[0], "scriptguard", "scriptguard");
-            sa_hook::replace(runtime, at::kVeh, &getAtHook<0xA80u>, own[1], "scriptguard", "scriptguard");
-            sa_hook::replace(runtime, at::kObj, &getAtHook<0x19Cu>, own[2], "scriptguard", "scriptguard");
+            core::hook::replace(runtime, at::kPed, &getAtHook<0x810u>, own[0], "scriptguard", "scriptguard");
+            core::hook::replace(runtime, at::kVeh, &getAtHook<0xA80u>, own[1], "scriptguard", "scriptguard");
+            core::hook::replace(runtime, at::kObj, &getAtHook<0x19Cu>, own[2], "scriptguard", "scriptguard");
         }
         // scriptguard -> counters
         ps2control::addCommand("scriptguard", [hooked](const std::string &, ps2control::Reply reply) {

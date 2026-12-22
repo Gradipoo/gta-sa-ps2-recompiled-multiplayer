@@ -2,7 +2,7 @@
 // Synthetic files made here: one triangle, no mod or game content. Run: python3 tools/uvdict_check.py
 #include "game/sa_carlogic.h"
 #include "game/sa_mod_formats.h"
-#include "game/sa_rwpc.h"
+#include "core/rw/rwpc.h"
 
 #include <cstdio>
 #include <cstring>
@@ -31,6 +31,7 @@ namespace
         std::memcpy(&v, &f, 4);
         leWord(b, v);
     }
+    // dup-ok: a test's own chunk writer; clothestex_test.cpp, another program, has the like
     Bytes rwChunk(uint32_t type, const Bytes &body)
     {
         Bytes b;
@@ -96,7 +97,7 @@ int main()
     const Bytes dict = rwChunk(0x2B, glueAll({rwChunk(0x1, ints({1})), rwChunk(0x1B, Bytes(120, 0))}));
     const Bytes pc = clump(0), ps2 = clump(0x01000000u), pcUv = glueAll({dict, pc, Bytes(64, 0)}), ps2Uv = glueAll({dict, ps2});
 
-    const auto start = [](const Bytes &b) { return sa::rwpc::clumpStart(b.data(), b.size()); };
+    const auto start = [](const Bytes &b) { return core::rw::pc::clumpStart(b.data(), b.size()); };
     check(start(pc) == 0 && start(pcUv) == dict.size(), "the clump is found at 0 / behind the dictionary");
     check(start(dict) == dict.size(), "a dictionary alone has no clump");
     Bytes wild = pcUv;
@@ -105,18 +106,18 @@ int main()
 
     for (const Bytes *b : {&pc, &pcUv})
     {
-        sa::rwpc::Clump c;
+        core::rw::pc::Clump c;
         std::string err;
-        const bool ok = sa::rwpc::parseDff(b->data(), b->size(), c, err);
+        const bool ok = core::rw::pc::parseDff(b->data(), b->size(), c, err);
         check(ok && c.geometries.size() == 1 && c.atomics.size() == 1 && c.frames.size() == 1, std::string(b == &pc ? "plain file" : "file with a dictionary") + " is read " + err);
     }
     for (size_t n = 0; n < pcUv.size(); ++n) // every cut-off file: an answer, never a read past the end (the sanitizer watches)
     {
         const Bytes cut(pcUv.begin(), pcUv.begin() + static_cast<long>(n));
-        sa::rwpc::Clump c;
+        core::rw::pc::Clump c;
         std::string err;
-        sa::rwpc::parseDff(cut.data(), cut.size(), c, err);
-        sa::rwpc::dffPlatform(cut.data(), cut.size());
+        core::rw::pc::parseDff(cut.data(), cut.size(), c, err);
+        core::rw::pc::dffPlatform(cut.data(), cut.size());
     }
     check(true, "cut-off files at every length");
 

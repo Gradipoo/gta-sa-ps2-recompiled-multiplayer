@@ -1,6 +1,6 @@
 # Platform rules
 
-The game runs on Windows, macOS, Linux, Android and iOS from one source tree. These rules keep it one game: a feature
+The games run on Windows, macOS, Linux, Android and iOS from one source tree. These rules keep each of them one game: a feature
 is written once, in C++, and every platform gets it the same day. They apply to every change, by anyone.
 
 ## Where code lives
@@ -20,7 +20,7 @@ is written once, in C++, and every platform gets it the same day. They apply to 
 2. **Platform folders are thin shims.** A Java / Kotlin / Objective-C / Swift file stays under 400 lines and holds no
    layout data, no pad mapping and no game rules. If a shim grows, the logic moves to `src/`.
 3. **Nothing is duplicated per platform.** One layout file (`src/platform/touch/layouts/default.json`), one hit test,
-   one settings registry, one set of button names (`src/game/sa_glyphs.*`). A second copy for another platform is a bug.
+   one settings registry, one set of button names (`src/core/input/prompt_device.*`, `prompt_names.cpp`). A second copy for another platform is a bug.
 4. **All input goes through one router.** Keyboard, mouse and gamepads are read by the platform layer
    (`src/platform/platform.h`); every other source - the touch controls, a bridge from Java or Objective-C, synthetic
    test input - goes through `src/platform/input_router.h` and reaches the game as the same virtual pad, camera drags

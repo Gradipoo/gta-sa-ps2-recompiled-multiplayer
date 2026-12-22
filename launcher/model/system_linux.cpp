@@ -1,6 +1,7 @@
 // The launcher's OS pieces on Linux (model/system.h): XDG folders, xdg-open, the file manager over D-Bus
 // (org.freedesktop.FileManager1), .desktop shortcuts, logind's sleep inhibitor.
 #include "system.h"
+#include "core/game.h"
 // attachParentConsole / lastErrorText / redirectOutput / freeBytes / processCpuSeconds / processId /
 // closeInheritedFdsOnExec (close_range first on Linux)
 #include "system_posix.h"
@@ -234,7 +235,7 @@ namespace launcher
         const fs::path icon = workingDir / "launcher" / "launcher.png";
         std::string entry = "[Desktop Entry]\n"
                             "Type=Application\n"
-                            "Name=GTA: San Andreas\n"
+                            "Name=" + std::string(core::kTitleCount > 1 ? core::kGame.name : core::kTitles[0].discName) + "\n"
                             "Comment=" + description + "\n"
                             "Exec=" + desktopExecArg(pathText(target)) + "\n"
                             "Path=" + pathText(workingDir) + "\n";
@@ -243,7 +244,7 @@ namespace launcher
             entry += "Icon=" + pathText(icon) + "\n";
         entry += "Terminal=false\n"
                  "Categories=Game;\n"
-                 "StartupWMClass=GTASALauncher\n";
+                 "StartupWMClass=" + std::string(core::kGame.launcher) + "\n";
         // the Desktop (the link asked for) and the applications menu
         const fs::path menu = knownFolder(Folder::LocalAppData) / "applications" / link.filename();
         bool wrote = false;
@@ -297,7 +298,7 @@ namespace launcher
     {
         // logind holds the inhibitor while we hold its file descriptor
         if (on && g_inhibitFd < 0)
-            g_inhibitFd = dbus::inhibitSleep("GTA San Andreas Recompiled", "Building the game");
+            g_inhibitFd = dbus::inhibitSleep(core::kGame.name, "Building the game");
         else if (!on && g_inhibitFd >= 0)
         {
             ::close(g_inhibitFd);

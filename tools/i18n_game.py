@@ -27,8 +27,8 @@ STR = i18n.STR
 LIT = re.compile(r'L?"((?:[^"\\]|\\.)*)"')
 
 # where texts live (everything under src/ that builds a menu, a toast, a registry)
-SCAN_DIRS = ["src/ui", "src/game", "src/settings", "src/platform/touch", "src/util/settings_rows.h"]
-SCAN_FILES = ["src/main.cpp", "src/net/reach.cpp"]
+SCAN_DIRS = ["src/ui", "src/core", "src/game", "src/settings", "src/platform/touch", "src/util/settings_rows.h"]
+SCAN_FILES = ["src/main.cpp", "src/net/reach.cpp", "src/android/feel.cpp"]
 SKIP = ("sa_fntrace", "sa_cleo_opcodes", "sa_lua_prelude")
 
 # file -> [(what starts the table or the function: the next { } block is read, {options})]: every literal in it that looks like a text.
@@ -40,25 +40,25 @@ TABLES = {
     "sa_limits.cpp": [(r"constexpr CapInfo kCaps\[kNumCaps\] =", {"not": r"[a-z_]+$"})],
     "sa_controls.cpp": [(r"constexpr PadMapEntry kPadMap\[16\] =", {}), (r"const targets\[16\] =", {"prefix": "Remap "}), (r"const targets\[16\] =", {"plus": tuple("Remap " + b for b in ("L1", "L2", "L3", "R1", "R2", "R3"))}), (r"sources\.push_back\((?=\{\")", {})],
     "sa_padchord.cpp": [(r"const kButtonNames\[\] =", {})],
-    "sa_toolkeys_core.h": [(r"const ToolInfo table\[kToolCount\] =", {"not": r"[a-z]+$"})],
-    "sa_toolkeys.cpp": [(r"s\.choices =", {"not": r"[A-Z][a-z]+\+[A-Z][a-z]+$"})],
+    "tool_keys_core.h": [(r"const ToolInfo table\[kToolCount\] =", {"not": r"[a-z]+$"})],
+    "tool_keys.cpp": [(r"s\.choices =", {"not": r"[A-Z][a-z]+\+[A-Z][a-z]+$"})],
     "sa_dbgoverlay.cpp": [(r"s\.choices =", {})],
     "sa_foliage.cpp": [(r"lookRow\(\"graphics\.foliage_distance\"", {"plus": ("100% (as detail distance)",)})],
-    "sa_upscale.cpp": [(r"const char \*kUpscalerHelp =", {"plus": ("How a smaller picture is enlarged to the window.",)})],
+    "upscale_settings.cpp": [(r"const char \*kUpscalerHelp =", {"plus": ("How a smaller picture is enlarged to the window.",)})],
     "sa_profile.cpp": [(r"addButton\(kBattery,", {"plus": ("Battery", "30 fps and PS2 detail. Cool and long on battery.", "30 fps at twice the resolution, light texture filtering, a little more traffic.",
                                                            "60 fps and more detail, for fast phones and tablets.")})],
-    "sa_padchoice.cpp": [(r"\"Controller \" \+", {"plus": tuple("Controller %d" % i for i in range(1, 5))})],
+    "pad_choice.cpp": [(r"\"Controller \" \+", {"plus": tuple("Controller %d" % i for i in range(1, 5))})],
     "menu_touch_draw.cpp": [(r"void drawGo\(", {"plus": ("Go",)})],
     "touch_slots.cpp": [(r"\"Custom \" \+", {"plus": tuple("Custom %d" % i for i in range(1, 9))})],
     "sa_coop.cpp": [(r"const char \*modeName\(int m\)", {}), (r'"Two players: pad = player 2"', {"plus": ("Two players: pad = player 2", "Shared: keyboard + pad = player 1")})],
-    "sa_achievements_net.cpp": [(r"const char \*failureMessage\(Failure f\)", {})],
+    "net.cpp": [(r"const char \*failureMessage\(Failure f\)", {})],
     "sa_modmgr_verdict.cpp": [(r"const char \*groupTitle\(WhyGroup g\)", {}), (r"appliedText\(const std::string &kind\)", {"only": r".* .*"})],
     "sa_modmgr_detail.cpp": [(r"kindWords\(Kind k\)", {})],
     "sa_modmgr_catalog.cpp": [(r"const char \*categoryName\(Category c\)", {})],
     "sa_trainer_lists.cpp": [(r"std::vector<Cat> c =", {}), (r"kModVehicles =(?=[^;]*;)", {"plus": ("Mod vehicles", "a mod's new vehicle")}), (r"const char \*weaponCategory\(int id\)", {}),
                              (r"&pedCategories\(\)", {}), (r"&weather\(\)", {}), (r"&cheats\(\)", {})],
     "sa_trainer_places.cpp": [(r'"Countryside / desert"', {"plus": ("Countryside / desert", "Airports", "Safehouses", "Interiors", "Two-player markers")})],
-    "sa_modmgr_meta.h": [(r"static const char \*const l\[\] =(?= \{\"Vehicles\")", {})],
+    "mod_meta.h": [(r"static const char \*const l\[\] =(?= \{\"Vehicles\")", {})],
     "sa_trainer_vehicle.cpp": [(r"kCatName\[\w*\] =", {})],
     "sa_tuning.cpp": [(r"const char \*slotName\(int slot\)", {})],
     "sa_menu_tabs.cpp": [(r"kTitles\[kModsPageCount\] =", {})],
@@ -149,7 +149,7 @@ def sourceFiles():
         for ext in ("cpp", "h", "inc", "mm"):
             out += glob.glob(os.path.join(p, "**", "*." + ext), recursive=True)
     out += [os.path.join(ROOT, f) for f in SCAN_FILES]
-    return sorted(f for f in set(out) if not any(k in os.path.basename(f) for k in SKIP) and os.path.basename(f) not in ("gametext.cpp", "gametext.h") and os.sep + "lang" + os.sep not in f)
+    return sorted(f for f in set(out) if os.path.isfile(f) and not any(k in os.path.basename(f) for k in SKIP) and os.path.basename(f) not in ("gametext.cpp", "gametext.h") and os.sep + "lang" + os.sep not in f)
 
 
 def blank_comments(text):
@@ -276,7 +276,7 @@ def collect():
         for m in re.finditer(r"s\.choices\.push_back\(\{\s*" + STR, text):
             add(decode(m.group(1)), path)
         # trainer rows (first argument, and a help argument where the builder takes one)
-        if base.startswith(("sa_trainer", "sa_menu_tabs", "sa_modplaces", "sa_modmgr", "sa_modkeys", "sa_keymap_view", "sa_coop", "sa_trainer_world")):
+        if base.startswith(("sa_trainer", "sa_menu_tabs", "sa_modplaces", "sa_modmgr", "sa_modkeys", "sa_keymap_view", "sa_coop", "sa_trainer_world", "sa_wardrobe")):
             for m in re.finditer(r"(?<![\w.:>])(?:%s)\(\s*" % "|".join(ROW_CALLS), text):
                 args = split_args(text, text.index("(", m.start()) + 1)
                 for a in args:
@@ -293,7 +293,7 @@ def collect():
                             for k in literal_texts(text[args[i][0]:args[i][1]]) or []:
                                 add(k, path)
         # the key bindings table: {"id", SECTION, LABEL, HELP, default key}
-        if base == "sa_control_keys.h":
+        if base == "control_keys.h":
             for m in re.finditer(r"\{\"[a-z0-9_]+\"\s*,\s*" + STR + r"\s*,\s*" + STR + r"\s*,\s*" + STR + r"\s*,\s*(?:platform::|Key::)", text):
                 for g in (1, 2, 3):
                     add(decode(m.group(g)), path)

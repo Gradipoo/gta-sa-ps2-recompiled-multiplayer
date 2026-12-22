@@ -3,7 +3,7 @@
 #include "util/bytes.h" // sa_util::le32
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "game/sa_gsreg.h" // one GS register through A+D
-#include "game/sa_vu1_window.h" // [sa] the VU1 setup fold + VcsWorld constants (shared with sa_hle_world / sa_moddraw)
+#include "core/vu1/vu1_window.h" // [sa] the VU1 setup fold + VcsWorld constants (shared with sa_hle_world / sa_moddraw)
 
 #include "runtime/gs/gs_backend.h"
 #include "runtime/gs/gs_frontend.h"
@@ -35,13 +35,13 @@ namespace sa::hlevehicles
             uint32_t w1038 = 0, w00b0 = 0;
             std::memcpy(&w1038, c.vuCode + 0x1038u, 4);
             std::memcpy(&w00b0, c.vuCode + 0x00b0u, 4);
-            if (vu1win::helperProgram(w00b0))
+            if (core::vu1win::helperProgram(w00b0))
                 return P_NONE;
-            if (w1038 == vu1win::kCode1038CarCe54)
+            if (w1038 == core::vu1win::kCode1038CarCe54)
                 return P_CE54;
-            if (w1038 == vu1win::kCode1038CarDa89)
+            if (w1038 == core::vu1win::kCode1038CarDa89)
                 return P_DA89;
-            if (w1038 == vu1win::kCode1038PedDd4c)
+            if (w1038 == core::vu1win::kCode1038PedDd4c)
                 return P_DD4C; // skinned ped pipeline: the car family's setup + lighting with a bone-blend pre-pass
             return P_NONE;
         }
@@ -208,7 +208,7 @@ namespace sa::hlevehicles
                              (unsigned long long)s_stripDiffer.load());
         }
 
-        // vu1win::bridgeStrip's vertex order as indices: every triangle writes the five entries of a restart (or itself first, when
+        // core::vu1win::bridgeStrip's vertex order as indices: every triangle writes the five entries of a restart (or itself first, when
         // the one before was kept) and the write position moves by 0, 1 or 5. The first restart has no strip to leave: its two
         // leading entries are skipped. out: 5 * n + 5 entries; returns the first index, count = how many
         const uint16_t *stripOrder(const RawVertex *rv, uint32_t n, uint16_t *out, uint32_t &count)
@@ -287,7 +287,7 @@ namespace sa::hlevehicles
                 {
                     out.clear();
                     out.reserve(size_t(n) * 5u);
-                    vu1win::bridgeStrip(out, n, [&](uint32_t i) { return rv[i].adc; }, mk);
+                    core::vu1win::bridgeStrip(out, n, [&](uint32_t i) { return rv[i].adc; }, mk);
                     bool same = count == out.size();
                     for (uint32_t j = 0; j < count && same; ++j)
                     {
@@ -323,7 +323,7 @@ namespace sa::hlevehicles
                 rows = 0;
                 out.clear();
                 out.reserve(size_t(n) * 5u); // the longest bridged strip: the writer below never grows it
-                vu1win::bridgeStrip(out, n, [&](uint32_t i) { return rv[i].adc; }, mk);
+                core::vu1win::bridgeStrip(out, n, [&](uint32_t i) { return rv[i].adc; }, mk);
                 if (how == 2)
                     countStripCheck(count == out.size() && (count == 0u || std::memcmp(vertices, out.data(), count * sizeof(NativeVertex)) == 0), "strip", n);
                 vertices = out.data();
@@ -332,17 +332,17 @@ namespace sa::hlevehicles
             if (count == 0u)
                 return true;
             GSNativeDraw d;
-            vu1win::transientStrip(d, vertices, count, t_batchKey);
+            core::vu1win::transientStrip(d, vertices, count, t_batchKey);
             if (rows)
             {
                 d.vertexCount = rows;
                 d.worldResidency = kGsIndexedStrip;
             }
             float *kk = d.constants;
-            vu1win::windowTex(kk, k);
-            vu1win::colourFinal(kk); // colour = trunc(min(0 + 1 * c, 255)): the bytes are final
+            core::vu1win::windowTex(kk, k);
+            core::vu1win::colourFinal(kk); // colour = trunc(min(0 + 1 * c, 255)): the bytes are final
             if (fog)
-                vu1win::fog(kk, clipZW);
+                core::vu1win::fog(kk, clipZW);
             if (clipRows)
                 std::memcpy(kk + 44, clipRows, 16 * sizeof(float)); // clip loops (mode&2): the GPU clips against the VU's near / far planes
             else
@@ -384,10 +384,10 @@ namespace sa::hlevehicles
         // both paths run, so the native point / spot formulas are compared against the microcode without a night scene (test only)
         void injectFakeLights(uint8_t *vd, const char *spec)
         {
-            const float *d976 = vu1win::vuRow(vd, 976);
-            const float *d977 = vu1win::vuRow(vd, 977);
-            const float *d978 = vu1win::vuRow(vd, 978);
-            const float *d979 = vu1win::vuRow(vd, 979);
+            const float *d976 = core::vu1win::vuRow(vd, 976);
+            const float *d977 = core::vu1win::vuRow(vd, 977);
+            const float *d978 = core::vu1win::vuRow(vd, 978);
+            const float *d979 = core::vu1win::vuRow(vd, 979);
             const float s = d976[3];
             if (!(std::fabs(s) > 1e-6f))
                 return;
@@ -397,7 +397,7 @@ namespace sa::hlevehicles
             for (int i = 0; i < 3; ++i)
                 for (int j = 0; j < 3; ++j)
                     B[i][j] = double(s) * rows[j][i];
-            const double D = vu1win::det3d(B);
+            const double D = core::vu1win::det3d(B);
             if (std::fabs(D) < 1e-12)
                 return;
             auto solve = [&](const double *rhs, float *out) {
@@ -407,7 +407,7 @@ namespace sa::hlevehicles
                     for (int i = 0; i < 3; ++i)
                         for (int j = 0; j < 3; ++j)
                             M[i][j] = (j == c) ? rhs[i] : B[i][j];
-                    out[c] = float(vu1win::det3d(M) / D);
+                    out[c] = float(core::vu1win::det3d(M) / D);
                 }
             };
             int q = 980;
@@ -849,7 +849,7 @@ namespace sa::hlevehicles
                 const F4 a0 = load(X + i - 2), a1 = load(Y + i - 2), a2 = load(W + i - 2);
                 const F4 b0 = load(X + i - 1), b1 = load(Y + i - 1), b2 = load(W + i - 1);
                 const F4 c0 = load(X + i), c1 = load(Y + i), c2 = load(W + i);
-                const F4 det = a0 * (b1 * c2 - b2 * c1) - a1 * (b0 * c2 - b2 * c0) + a2 * (b0 * c1 - b1 * c0); // vu1win::stripDet
+                const F4 det = a0 * (b1 * c2 - b2 * c1) - a1 * (b0 * c2 - b2 * c0) + a2 * (b0 * c1 - b1 * c0); // core::vu1win::stripDet
                 const I4 cull = ((det > zero) & even) | ((det < zero) & odd);
                 const uint32_t end = std::min(4u, n - i);
                 for (uint32_t j = 0; j < end; ++j)
@@ -972,11 +972,11 @@ namespace sa::hlevehicles
             if (((top + 4 * n) & 0x3FFu) < top && top + 4 * n > 0x400u)
                 return fail("wraps vu mem");
 
-            const float *d976 = vu1win::vuRow(c.vuData, 976);
-            const float *d977 = vu1win::vuRow(c.vuData, 977);
-            const float *d978 = vu1win::vuRow(c.vuData, 978);
-            const float *d1019 = vu1win::vuRow(c.vuData, 1019);
-            const float *d1020 = vu1win::vuRow(c.vuData, 1020);
+            const float *d976 = core::vu1win::vuRow(c.vuData, 976);
+            const float *d977 = core::vu1win::vuRow(c.vuData, 977);
+            const float *d978 = core::vu1win::vuRow(c.vuData, 978);
+            const float *d1019 = core::vu1win::vuRow(c.vuData, 1019);
+            const float *d1020 = core::vu1win::vuRow(c.vuData, 1020);
 
             // light directions into object space: Lobj = -(row0 * s * dx + row1 * s * dy + row2 * s * dz)
             const float s = d976[3];
@@ -1009,7 +1009,7 @@ namespace sa::hlevehicles
             }
             // point / spot lights (VU1 0x690 / 0x920 / 0xc38): position into object space (same rows as the directional, plus data[979]),
             // direction rotated (no negate), radius * s
-            const float *d979 = vu1win::vuRow(c.vuData, 979);
+            const float *d979 = core::vu1win::vuRow(c.vuData, 979);
             PointLight pl[6];
             for (int l = 0; l < L.nPs; ++l)
             {
@@ -1063,7 +1063,7 @@ namespace sa::hlevehicles
 
             // GS window matrix, folded as in sa_hle_world.cpp (VU1 setup 0x00..0x138)
             float k[16];
-            const vu1win::Setup win = vu1win::windowFromData(c.vuData, k);
+            const core::vu1win::Setup win = core::vu1win::windowFromData(c.vuData, k);
             const float *clipZW = win.clipZW;
             const float ox = win.ox;
             const float oy = win.oy;
@@ -1095,14 +1095,14 @@ namespace sa::hlevehicles
                 hv.resize(n * 3);
                 for (uint32_t i = 0; i < n; ++i)
                 {
-                    vu1win::homXYW(k, rv[i].x, rv[i].y, rv[i].z, &hv[i * 3]);
+                    core::vu1win::homXYW(k, rv[i].x, rv[i].y, rv[i].z, &hv[i * 3]);
                     hv[i * 3 + 0] += 1.0f;
                     hv[i * 3 + 1] += 1.0f;
                 }
                 for (uint32_t i = 2; i < n; ++i)
                 {
                     const float *a = &hv[(i - 2) * 3], *b = &hv[(i - 1) * 3], *cc = &hv[i * 3];
-                    const float det = vu1win::stripDet(a, b, cc);
+                    const float det = core::vu1win::stripDet(a, b, cc);
                     if ((i & 1u) == 0u ? (det > 0.0f) : (det < 0.0f))
                         rv[i].adc |= 0x8000;
                     if (!verify)
@@ -1117,8 +1117,8 @@ namespace sa::hlevehicles
             {
                 // 0x2210 loop: CLIPw of (x * d1021.y, y * d1022.y, d1021.z + d1022.z * w) against w for the three vertices of each strip
                 // triangle (the window matrix without the offset); any flag drops the triangle (ADC on vertex i)
-                const float *c1021 = vu1win::vuRow(c.vuData, 1021);
-                const float *c1022 = vu1win::vuRow(c.vuData, 1022);
+                const float *c1021 = core::vu1win::vuRow(c.vuData, 1021);
+                const float *c1022 = core::vu1win::vuRow(c.vuData, 1022);
                 static thread_local std::vector<uint8_t> out;
                 out.assign(n, 0);
                 for (uint32_t i = 0; i < n; ++i)
@@ -1143,11 +1143,11 @@ namespace sa::hlevehicles
                 {
                     clipRows[r * 4 + 0] = 0.0f; clipRows[r * 4 + 1] = 0.0f;
                 }
-                vu1win::clipRowsZW(clipRows, c.vuData, k);
+                core::vu1win::clipRowsZW(clipRows, c.vuData, k);
             }
 
             const uint32_t stateQ = (prog == P_CE54) ? 963u : 973u;
-            const uint64_t prim0 = vu1win::primOf(c.vuData);
+            const uint64_t prim0 = core::vu1win::primOf(c.vuData);
 
             if (verify && clipLoop)
             {
@@ -1195,10 +1195,10 @@ namespace sa::hlevehicles
             {
                 if (!s_noEnv)
                 {
-                    const float *d972 = vu1win::vuRow(c.vuData, 972);
-                    const float *d973 = vu1win::vuRow(c.vuData, 973);
-                    const float *d974 = vu1win::vuRow(c.vuData, 974);
-                    const float *d975 = vu1win::vuRow(c.vuData, 975);
+                    const float *d972 = core::vu1win::vuRow(c.vuData, 972);
+                    const float *d973 = core::vu1win::vuRow(c.vuData, 973);
+                    const float *d974 = core::vu1win::vuRow(c.vuData, 974);
+                    const float *d975 = core::vu1win::vuRow(c.vuData, 975);
                     static thread_local std::vector<float> uv;
                     uv.resize(n * 2);
                     for (uint32_t i = 0; i < n; ++i)
@@ -1230,11 +1230,11 @@ namespace sa::hlevehicles
             if (passB && !s_noEnv)
             {
                 // pass B (0x35a8): highlight lookup from the light direction data[971]
-                const float *d968 = vu1win::vuRow(c.vuData, 968);
-                const float *d969f = vu1win::vuRow(c.vuData, 969);
-                const float *d970 = vu1win::vuRow(c.vuData, 970);
-                const float *d971 = vu1win::vuRow(c.vuData, 971);
-                const float *d973 = vu1win::vuRow(c.vuData, 973);
+                const float *d968 = core::vu1win::vuRow(c.vuData, 968);
+                const float *d969f = core::vu1win::vuRow(c.vuData, 969);
+                const float *d970 = core::vu1win::vuRow(c.vuData, 970);
+                const float *d971 = core::vu1win::vuRow(c.vuData, 971);
+                const float *d973 = core::vu1win::vuRow(c.vuData, 973);
                 static thread_local std::vector<float> uv;
                 static thread_local std::vector<uint32_t> cols;
                 uv.resize(n * 2);

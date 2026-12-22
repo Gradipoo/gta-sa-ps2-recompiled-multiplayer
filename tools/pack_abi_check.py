@@ -16,16 +16,17 @@ import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RELEASED_ABI = "c91e44be5dd8e24e"  # the packs of 0.1.0 and 0.1.1
+RELEASED_ABI = "ddefcad556494216"  # not released yet: since pmfhl.lw was put right (the packs of 0.1.0 to 0.1.2: c91e44be5dd8e24e)
 HEADERS = "third_party/PS2Recomp/ps2xRuntime/include"
 OWN = "src/android/pack_abi.h"
 
 
-def interface_id(root):
+def interface_id(root, *own):
+    """`own`: the header(s) of the game's pack (San Andreas' by default; src/core/pack_interface.cmake makes the same id)"""
     files = [os.path.join(d, n) for d, _, names in os.walk(os.path.join(root, HEADERS)) for n in names]
     files = sorted(os.path.relpath(f, root).replace(os.sep, "/") for f in files if not f.endswith(".DS_Store"))
     text = ""
-    for rel in sorted(files + [OWN]):
+    for rel in sorted(files + list(own or (OWN,))):
         with open(os.path.join(root, rel), "rb") as f:
             text += "%s %s\n" % (rel, hashlib.sha1(f.read().replace(b"\r\n", b"\n")).hexdigest())
     return hashlib.sha1(text.encode()).hexdigest()[:16]

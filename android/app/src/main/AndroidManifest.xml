@@ -63,7 +63,7 @@
         <!-- [android] The files of a debug capture handed to the share sheet (ShareProvider: files/share and files/captures,
              read only, only through a grant the app gives) -->
         <provider
-            android:name=".ShareProvider"
+            android:name="io.github.batinium.recomp.ShareProvider"
             android:authorities="${applicationId}.share"
             android:exported="false"
             android:grantUriPermissions="true" />

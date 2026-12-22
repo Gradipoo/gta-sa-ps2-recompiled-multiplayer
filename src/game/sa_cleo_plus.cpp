@@ -1,6 +1,7 @@
 // [sa] CLEO+ and plug-in commands (see sa_cleo_plus.h). Behaviour follows the public command lists named in docs/CLEO.md.
 #include "game/sa_cleo_plus.h"
 
+#include "core/mods/mod_limits.h" // the disk's reserve
 #include "game/sa_addr.h"
 #include "game/sa_modsettings.h"
 #include "util/env.h"
@@ -122,7 +123,7 @@ namespace gtasa::cleo::plus
             return true;
         }
 
-        // COPY_FILE from to: the condition says whether it was copied (an existing file is replaced; 16 MB at most)
+        // COPY_FILE from to: the condition says whether it was copied (an existing file is replaced)
         bool copyFile(Env &e)
         {
             std::string from, to;
@@ -131,7 +132,7 @@ namespace gtasa::cleo::plus
                 return false;
             std::error_code ec;
             bool ok = e.resolve(from, false, a) && e.resolve(to, true, b) && fs::is_regular_file(a, ec) &&
-                      fs::file_size(a, ec) <= 16u * kMaxFileBytes && !ec;
+                      core::modinstall::spaceProblem(fs::file_size(a, ec), b).empty() && !ec;
             if (ok && fs::exists(b, ec) && fs::equivalent(a, b, ec))
                 ok = true; // a file onto itself: nothing to do
             else if (ok)
@@ -267,8 +268,8 @@ namespace gtasa::cleo::plus
                 return Res::Ok;
             }
             const std::string out = modsettings::iniWith(text, sec + ":" + key, value);
-            if (out.size() > kMaxFileBytes)
-                return fail("ini file larger than 1 MB");
+            if (out.size() > kMaxFileBytes || core::modinstall::diskRunsOut(out.size(), p))
+                return fail("the ini file does not fit on the disk");
             std::ofstream f(p, std::ios::binary | std::ios::trunc);
             f.write(out.data(), static_cast<std::streamsize>(out.size()));
             e.cond(static_cast<bool>(f));

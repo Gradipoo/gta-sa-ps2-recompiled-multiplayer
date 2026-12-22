@@ -236,7 +236,7 @@ public final class DeviceCheckTest {
                 + "[x] content://com.android.providers.downloads.documents/document/42\n"
                 + "[x] files at /data/user/0/io.github.batinium.sarecomp/files/pack\n"
                 + "[x] mail someone@example.com\n";
-        String rep = DeviceReport.report(p, r, "what: The graphics could not start\nwhy: vkCreateDevice failed", log);
+        String rep = DeviceReport.report("GTA San Andreas Recompiled", p, r, "what: The graphics could not start\nwhy: vkCreateDevice failed", log);
         check(rep.contains("Adreno (TM) 740") && rep.contains(push) && rep.contains("Verdict: WARN"), "report: GPU and verdict");
         check(!rep.contains("Download") && !rep.contains("my games") && !rep.contains("document/42")
                 && !rep.contains("someone@") && !rep.contains("io.github.batinium.sarecomp/files"), "report: scrubbed\n" + rep);

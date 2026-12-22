@@ -46,6 +46,10 @@ namespace spawn
     void removalBegin(int kind, uint32_t entity, int by);
     void removalEnd(int kind, uint32_t entity);
 
+    // [sa] Quiet traffic: true when a parked car generator at `at` would make its car in plain sight (in view, not hidden by the map, within the
+    // distance cars are drawn): the caller puts the making off until the player looks away (SA_CAR_QUIET, SA_CAR_PARKED).
+    bool parkedCarInSight(const float at[3]);
+
     // PossiblyRemoveVehicle(vehicle): true = skip the call (policy on, the vehicle is in view: removal deferred).
     bool deferVehicleRemoval(uint32_t vehicle);
     // CEntity::GetIsOnScreen(entity) called from `site` (return address): -1 = not ours, the game's answer stands; else

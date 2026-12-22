@@ -3,8 +3,8 @@
 
     python3 tools/mods_bigzip_check.py       (tools/mods_parity_check.py runs it too, so it is in the merge gates)
 
-An .img over 1 GB comes out of a zip whole, with the bar moving inside it; a zip64 directory is read; a zip whose mods are over 2 GB
-asks first; a part the player skipped is left out and named; a size that lies (either way), a zip bomb, a full disk (said beforehand
+An .img over 1 GB comes out of a zip whole, with the bar moving inside it; a zip64 directory is read; a part the player
+skipped is left out and named; nothing is refused or asked about for its size; a size that lies (either way), a full disk (said beforehand
 and found while writing), a Cancel in the middle of the big file and a killed install leave nothing but the mods that were there.
 The big file is zeros with a little noise, so the zip is small; about 1.2 GB of disk is used for a moment, once per installer.
 """
@@ -25,7 +25,7 @@ GB = 1 << 30
 BIG = 1100 << 20  # over the 1 GB that used to be the most
 PACK = ["--pack-id", "big-pack", "--pack-name", "Big Pack", "--pack-version", "1"]
 NOISE = os.urandom(24 << 10)
-BLOCK = NOISE + bytes((1 << 20) - len(NOISE))  # packs to about 1/40: a real texture archive's is 1.5 to 4, the bomb rule starts at 500
+BLOCK = NOISE + bytes((1 << 20) - len(NOISE))  # packs to about 1/40
 failures = []
 
 
@@ -189,12 +189,13 @@ def run_side(side, scratch, zips):
     check(side.cancel(root, ["install", zips["big"], *PACK]), step("Cancel in the middle of the big file stops the install"))
     check(mods_picture(root) == before, step("...and nothing is left of it"), mods_picture(root))
 
-    refused("over 2 GB asks first", ["install", zips["huge"], *PACK], "mod_ask_big", "Install it anyway?")
+    refused("a file that says 2.3 GB and is 20 MB", ["install", zips["huge"], *PACK], "mod_bad_archive", "damaged")
     refused("a full disk is said before anything is written", ["install", zips["big"], *PACK], "no_space", "1.1 GB", {"SA_MODS_FREE_BYTES": str(GB)})
-    refused("an .img over 8 GB is too big", ["install", zips["over8"], "--one", "--big"], side.toobig, "larger than 8192 MB")
+    refused("an .img of 9 GB: only the disk counts (--big of older scripts is still taken)", ["install", zips["over8"], "--one", "--big"], "no_space", "9.0 GB",
+            {"SA_MODS_FREE_BYTES": str(5 * GB)})
     refused("a file that says 5 MB and is 20", ["install", zips["says_less"], *PACK], "mod_bad_archive", "damaged")
     refused("a file that says 60 MB and is 20", ["install", zips["says_more"], *PACK], "mod_bad_archive")
-    refused("a file that says 3.9 GB and is 20 MB (a bomb's ratio)", ["install", zips["bomb"], *PACK, "--big"], "mod_failed", "suspicious compression ratio")
+    refused("a file that says 3.9 GB and is 20 MB, packed", ["install", zips["bomb"], *PACK], "mod_bad_archive", "damaged")
     # what a killed install leaves: the staging folder; `cleanup` takes it away
     root, before = fresh_mods(os.path.join(scratch, side.name))
     os.makedirs(os.path.join(root, ".staging", "0-1", "x"))
@@ -210,11 +211,10 @@ def bigzip_cases(exe, phone_exe, scratch):
     zips = {"big": game_zip(os.path.join(scratch, "big.zip"), BIG, zip64=True)}
     for name, says in (("says_less", 5 << 20), ("says_more", 60 << 20), ("bomb", 0xF9000000)):
         zips[name] = lying_zip(os.path.join(scratch, name + ".zip"), 20, says)
-    # more than 2 GB in all and, next, an .img over 8 GB: only the directory says so (both are refused before a byte is read)
+    # more than 2 GB in all and, next, an .img over 8 GB: only the directory says so
     zips["huge"] = lying_zip(os.path.join(scratch, "huge.zip"), 20, (20 << 20) * 120, packed=False)
     zips["over8"] = over8(os.path.join(scratch, "over8.zip"))
     sides = [Python(), Native(exe)]
-    sides[0].toobig, sides[1].toobig = "mod_too_big", "mod_failed"
     try:
         for side in sides:
             run_side(side, scratch, zips)

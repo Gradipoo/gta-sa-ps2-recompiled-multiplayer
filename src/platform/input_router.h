@@ -50,7 +50,7 @@ namespace input
     {
         SettingsMenu, // open / close the settings menu (ui/settings_menu.cpp)
         Trainer,      // open / close the trainer (game/sa_trainer.cpp)
-        Multiplayer,  // open / close the Multiplayer page (ui/multiplayer_page.cpp)
+        Multiplayer,  // open / close the Multiplayer page (game/sa_multiplayer_page.cpp)
         Debug,        // the Debug button (docs/DEBUGGING.md): save a debug capture (game/sa_debugcap.cpp)
         Count,
     };

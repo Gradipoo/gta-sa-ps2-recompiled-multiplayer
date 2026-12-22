@@ -23,6 +23,8 @@ typedef struct sa_launcher_host
      * Returns 1 when the sheet is up (or queued to the main thread), 0 when it could not be shown. May be NULL: the launcher
      * then offers no Share button. Any thread. Nothing is uploaded by the launcher: the player chooses where the files go. */
     int (*share)(void *user, const char *const *paths, int count, const char *mime, const char *title);
+    /* Why the game cannot start (the app has no game code yet): shown when Play is pressed, and the launcher stays. NULL: it can. */
+    const char *blocked;
 } sa_launcher_host;
 
 typedef struct sa_launcher_result

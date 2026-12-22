@@ -5,7 +5,7 @@
 #include "game/sa_modsettings_host.h"
 #include "game/sa_modscript.h"
 #include "game/sa_mods.h"
-#include "game/sa_toolkeys.h"
+#include "game/sa_portkeys.h"
 #include "game/sa_trainer.h"
 #include "game/sa_trainer_world.h"
 #include "platform/platform.h"
@@ -210,7 +210,7 @@ namespace gtasa::modkeymap
     {
         if (key == platform::KEY_ESCAPE)
             return "Esc cancels here and is the menu's key: scripts never see it";
-        for (const toolkeys::Reserved &p : toolkeys::reservedKeys())
+        for (const portkeys::Reserved &p : portkeys::reservedKeys())
             if (!p.control && p.key == key)
                 return std::string(platform::keyName(key)) + " is " + p.what + ": scripts never see it";
         return {};

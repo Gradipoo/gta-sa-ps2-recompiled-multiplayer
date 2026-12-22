@@ -1,5 +1,7 @@
 # Documentation
 
+The pages of GTA San Andreas PS2 Recompiled.
+
 | Page | What it covers |
 |---|---|
 | [GETTING_STARTED.md](GETTING_STARTED.md) | first run on a computer and on a phone, in one page |
@@ -21,6 +23,7 @@
 | [AI_CONTRIBUTING.md](AI_CONTRIBUTING.md) | sending a change made with an AI coding agent: a prompt to start from, what to run, what is not accepted |
 | [TASKS.md](TASKS.md) | what we need other people for: playing on your device, races and modes, languages, mods, hard problems |
 | [PLATFORM_RULES.md](PLATFORM_RULES.md) | where code lives so every platform gets a feature the same day, and the checks that keep it so |
+| [SHARED_CODE.md](SHARED_CODE.md) | one copy of game-neutral code for every game: where shared code lives, how a game plugs in, the shared-code check |
 | [HELPERS.md](HELPERS.md) | generated: where shared helpers live, and the helpers that are still copied around |
 | [SAVES.md](SAVES.md) | quick saves, autosaves, trying a failed mission again; importing and exporting PS2 saves on every platform |
 | [ACHIEVEMENTS.md](ACHIEVEMENTS.md) | RetroAchievements: signing in, what counts, offline, how it is built |
@@ -60,13 +63,14 @@
 | [RECORDING.md](RECORDING.md) | recording gameplay (Ctrl+Shift+F12) |
 | [DEBUGGING.md](DEBUGGING.md) | for testers: the Debug button, the zip it makes, the device report (GPU, driver, features), sharing from Android, iOS and a computer |
 | [REPORTING.md](REPORTING.md) | reporting a problem: run logs, crash / freeze reports, the plugin health table (the report page), safe mode, `tools/bugreport.py` |
-| [PS2RECOMP_PATCHES.md](PS2RECOMP_PATCHES.md) | every change to the runtime, with its switch and why it exists |
+| [PS2RECOMP_PATCHES.md](PS2RECOMP_PATCHES.md) | every change to the runtime and the shared code, with its switch and why it exists |
+| [SA_PATCHES.md](SA_PATCHES.md) | San Andreas' changes to its own code, in the same form |
 
 Renderers: the two main ones are **Vulkan** (Windows, Linux, Android) and **Metal** (macOS, iOS); each carries its own upscaler and
 frame generator (DLSS on Vulkan, MetalFX on Metal; [UPSCALING.md](UPSCALING.md)). D3D11 stays as a frozen fallback on Windows:
 it still works, but new graphics features are not added to it.
 
 Top level: [`README.md`](../README.md) (build and run), [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md), `LICENSE`.
-Rows of `PS2RECOMP_PATCHES.md` that mention files or documents from the fork base which this repository does not
+Rows of `PS2RECOMP_PATCHES.md` and `SA_PATCHES.md` that mention files or documents from the fork base which this repository does not
 carry are history of that base and have no counterpart here; the launcher is in `launcher/` again (`LAUNCHER.md`), and
 the Android host is back in `src/android/` and `android/` (`ANDROID.md`).

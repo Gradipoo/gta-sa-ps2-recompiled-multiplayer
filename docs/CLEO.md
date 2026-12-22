@@ -64,8 +64,8 @@ missions, the save game or the game's 96 script slots.
 - **After a game command** the number of operand bytes the game read is compared with the table: a mismatch stops the
   script (a table error can never make the thread run off into operand bytes).
 - **Global variables.** A script may read the game's global variables (`$PLAYER_CHAR`, `$PLAYER_ACTOR` ...). Writing
-  one is allowed for a mod's scripts unless the player revoked it for that mod ([MODS.md](MODS.md) "Script access");
-  with `SA_MODS_ALLOW=0` it stops the script unless `mod.ini` says `permissions=cleo_globals` (or `SA_CLEO_GLOBALS=1`).
+  one is allowed for a mod's scripts unless the player revoked it for that mod ([MODS.md](MODS.md) "Script access"):
+  then the script stops at its first write.
 - **Instruction budget.** A thread runs at most 4000 instructions per frame (`SA_CLEO_STEPS`); a loop without `WAIT`
   is continued next frame instead of freezing the game (logged once). All CLEO threads together get 4 ms of a frame
   (`SA_CLEO_FRAME_MS`). At most 64 threads alive at once (`SA_CLEO_MAX_THREADS`); scripts that find no free
@@ -108,7 +108,7 @@ missions, the save game or the game's 96 script slots.
   CLEO mods bring their own PC .txd, which the console game cannot load anyway). `SA_CLEO_TXD_CHECK=0`: the command runs.
   Any other file a script or mod names that the disc lacks (a .txd through another command, a .dat / .ide / .img line ...)
   no longer hangs either: the game's file open fails with a `[sa-cdfile] ... is not on the disc` line (`SA_CD_MISSING_CHECK=0`: old).
-- **Files.** File commands only reach files inside the mod folder (1 MB per file, 16 open files per script).
+- **Files.** File commands only reach files inside the mod folder (16 open files per script), and writing stops before the disk is full.
 
 ### PC memory compatibility
 
@@ -152,8 +152,8 @@ an explicit table:
 Scripts that walk a pool with the PC entry size (`objects + i * 0x7C4`), read PC code or data the table does not have, or call
 PC functions stay refused.
 
-`permissions=cleo_any` (or `SA_CLEO_ANY=1`) lets game commands that are not in the table run without the checks above
-(the game reads the operands itself). Use it for testing scripts: a stale handle in such a command can crash the game.
+Game commands that are not in the table run without the checks above (the game reads the operands itself): a stale handle in such a
+command can crash the game. For a mod whose script access was revoked they stop the script.
 
 ## Supported commands
 
@@ -191,7 +191,7 @@ CLEO commands run by the host:
 | 00D8 | mission has finished | no effect on a CLEO script (logged once) |
 | 0B10-0B1D | bit operations, modulo | |
 | 0DD5-0DD7 | platform (2), game version (0), image base (0) | console / mobile CLEO commands |
-| 0DD8, 0DD9 | read / write game memory | PS2 addresses, 32 MB bounds; writes need `permissions=cleo_memory` |
+| 0DD8, 0DD9 | read / write game memory | PS2 addresses, only the game's own memory; no writes for a mod whose script access was revoked |
 | 0DDC, 0DDD | mutex variables | |
 
 Translated by the PC memory compatibility layer (see "PC memory compatibility" above): `0A8C`, `0A8D` (tabled addresses
@@ -211,7 +211,7 @@ With `SA_CLEO_MEMSHIM=0` the translated commands (`0A8C`, `0A8D`, `0A96`-`0A98`,
 `0AC6` (label), `0AC7` (variable), `0A9F` / `0AAA` (script structure) and `0AC8` / `0AC9` (allocate, free) give a script a number
 that stands for its own memory. `0A8C`, `0A8D`, `0D37`, `0D38`, `0D4E`, `0E28`, `0EE2`, `0EE3` and every command that takes a text
 from a number variable understand it, also in another script of the same game (`src/game/sa_cleo_ptr.inc`). A label's bytes can be
-written: each running script has its own copy of its file. Limits: 1 MB a block, 8 MB for all scripts. The blocks of a script that ends are freed.
+written: each running script has its own copy of its file. Limit: 128 MB for all scripts together. The blocks of a script that ends are freed.
 An address outside the script's memory stops the script.
 
 ### Urbanize
@@ -245,7 +245,7 @@ the lists say nothing (what a list does with a repeated value) the choice is wri
 | Opcode | Command | Here |
 |---|---|---|
 | 0871, 0872 | SWITCH_START / SWITCH_CONTINUED | the case value picks the label; no match: the default label, or the line after the table; 75 cases at most |
-| 0AF0-0AF5 | read / write int, float, string in an ini file | file inside the mod folder (1 MB); section and key any case; a missing file or key: the test is false and the result is 0 (or ""); a write keeps the other lines |
+| 0AF0-0AF5 | read / write int, float, string in an ini file | file inside the mod folder; section and key any case; a missing file or key: the test is false and the result is 0 (or ""); a write keeps the other lines |
 | 0AE4, 0AE5, 0B00, 0B01, 0B04 | folder exists, make a folder, delete a file, delete a folder, copy a file (CLEO 4) | inside the script's own mod folder; the test says whether it worked; a copy replaces the file and is at most 16 MB; the mod folder itself is never deleted. `SA_CLEO_FOLDERS=0`: refused as before (and an ini write may then land in another mod that has the file) |
 | 0E72-0E7D | lists: create, delete, add, remove value / index / range, size, value by index, reset, string entries | 64 lists a script, of 16384 entries at most; another script may use a list whose number it was given, until its maker ends; removing a value removes every copy; an index outside the list stops the script |
 | 0EEA, 0EEB, 0EEC, 0EE4-0EE9 | LOCATE_xxx_DISTANCE_TO_xxx | true when the 3D distance of the two positions is at most the radius; an entity that is not live is false |
@@ -309,7 +309,7 @@ with arguments that arrive in the mission's local variables like `0A92`'s. Here 
 `cleo/CLEO_Missions/`) and then anywhere in the mod folder, case does not matter, and it runs as one more CLEO thread
 (`cleo list`: `kind=custom_mission`). One custom mission runs at a time; a second `0A94` while one runs is logged and does
 nothing. It is **not** a game mission: the game's mission state (`$ONMISSION`, the mission cleanup, the mission text, saving) is
-not started, so a `.cm` that sets its own flags needs `permissions=cleo_globals` like any script that writes the main script's
+not started, so a `.cm` sets its own flags by writing the main script's
 globals; `00D8` (mission finished) has no effect, `004E` / `0A93` end the thread, and what it created is released like any CLEO
 script's. `.cm` files are only started this way (or by hand with `cleo start MOD/FILE`). **Not supported**: `0A94` issued by a
 `main.scm` thread (see below) and CLEO's mission launcher menu.

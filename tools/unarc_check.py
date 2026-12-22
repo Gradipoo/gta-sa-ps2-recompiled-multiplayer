@@ -6,7 +6,7 @@
   * the same .rar files with another reader (unar) when --cross is given: it says whether our .rar writer is right
   * what cannot be unpacked (a password, one part of several, a method nobody here knows, too much memory, damage) gives its message
   * the phone's installer (launcher/model/mods_native.cpp built with SA_MODEXT_RUNS=0) with .7z / .rar: names that leave the folder,
-    links, native code, too big, too many, a damaged file in the middle: refused, and nothing is left half installed
+    links, a size that lies, a damaged file in the middle: refused, and nothing is left half installed; a program inside is left out
   * --fuzz N: N broken archives through a build with the address and undefined-behaviour checks (clang or gcc, not on Windows)
 
     python3 tools/unarc_check.py [--fuzz 20000] [--seed 1] [--cross] [--keep FOLDER]
@@ -30,7 +30,6 @@ import headless  # noqa: E402
 
 READER = "src/util/unarc.cpp"
 HEADERS = ["src/util/unarc*.h", "src/util/crc32.h", "src/util/bytes.h"]
-MAX_FILE, MAX_FILES = 8192 << 20, 200000  # src/game/sa_mod_limits.h
 # tests/unarc/unarc_cli.cpp: 10 + the Code
 DAMAGED, PASSWORD, PARTS, UNSUPPORTED, MEMORY = 11, 12, 13, 14, 15
 
@@ -232,8 +231,9 @@ def installer(run):
         install("a name with a drive", run.rar("drive", s, {"C:/evil.dff": dff}), "unsafe path")
         install("a full path", run.rar("full", s, {"/etc/evil.dff": dff}), "unsafe path")
         install("a link", run.rar("link", s + "link=1", {"Car/link.dff": b"/etc/passwd", "Car/ok.dff": dff}), "holds a link")
-        install("native code under a mod's name", run.rar("native", s, {"Car/a.txd": dff, "Car/ok.dff": b"\x7fELF" + dff}), "native code")
-        install("a file that says 9 GB", run.rar("big", s + "size=%d" % (MAX_FILE + (1 << 30)), {"Car/car.dff": random.Random(3).randbytes(20 << 20)}), "Install it anyway?" if v == 5 else "damaged")
+        root = install("a program under a mod's name is left out", run.rar("native", s, {"Car/a.txd": dff, "Car/ok.dff": b"\x7fELF" + dff}), mods=["Car"])
+        run.check(sorted(f for f in os.listdir(os.path.join(root, "Car")) if f.endswith((".txd", ".dff"))) == ["a.txd"], "phone, rar%d: only the mod's file is there (%s)" % (v, os.listdir(os.path.join(root, "Car"))))
+        install("a file that says 9 GB", run.rar("big", s + "size=%d" % (9 << 30), {"Car/car.dff": random.Random(3).randbytes(20 << 20)}), "damaged")
         install("a damaged file in the middle", run.rar("bad", s + "badcrc=1", {"Car/a.dff": dff, "Car/b.dff": dff}), "damaged")
         install("a password", run.rar("lock", s + "password=1", {"Car/a.dff": dff}), "Repack it as a .zip without a password on a computer")
         install("one part of several", run.rar("parts", s + "parts=1", {"Car/a.dff": dff}), "repack them as one .zip on a computer")
@@ -251,16 +251,19 @@ def installer(run):
     run.zip7("split", ["-v1k", "-m0=copy"], src, "Nice Car")
     for part in ("001", "002"):
         install("7z part %s of several" % part, os.path.join(run.work, "split.7z." + part), "repack them as one .zip on a computer")
-    many = os.path.join(run.work, "many", "Many")
-    os.makedirs(many)
-    for i in range(MAX_FILES + 1):
-        open(os.path.join(many, "%d.dff" % i), "wb").close()
-    install("7z with 200 001 files", run.zip7("many", ["-mx1"], os.path.dirname(many), "Many"), "more than 200000")
+    if run.big:
+        many = os.path.join(run.work, "many", "Many")
+        os.makedirs(many)
+        for i in range(200001):
+            open(os.path.join(many, "%d.dff" % i), "wb").close()
+        install("7z with 200 001 files", run.zip7("many", ["-mx1"], os.path.dirname(many), "Many"), mods=["Many"])
+    else:
+        run.skip("7z with 200 001 files (--big makes it)")
     bomb = os.path.join(run.work, "bomb", "Bomb")
     os.makedirs(bomb)
     with open(os.path.join(bomb, "a.dff"), "wb") as f:
         f.truncate(200 << 20)
-    install("7z of nothing but zeros", run.zip7("bomb", ["-mx1"], os.path.dirname(bomb), "Bomb"), "suspicious compression")
+    install("7z of nothing but zeros", run.zip7("bomb", ["-mx1"], os.path.dirname(bomb), "Bomb"), mods=["Bomb"])
 
 
 def fuzz(run, runs, seed):
@@ -286,7 +289,7 @@ def main():
     ap.add_argument("--fuzz", type=int, default=0, metavar="N", help="N broken archives through a build with the address checks")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--cross", action="store_true", help="read the made .rar files with unar too")
-    ap.add_argument("--big", action="store_true", help="also make a .7z that needs 600 MB (about 2 GB of memory for 7-Zip)")
+    ap.add_argument("--big", action="store_true", help="also make a .7z that needs 600 MB (about 2 GB of memory for 7-Zip) and one with 200 001 files")
     ap.add_argument("--keep", metavar="FOLDER", help="work there and keep it")
     a = ap.parse_args()
     check = gamectl.Checks()

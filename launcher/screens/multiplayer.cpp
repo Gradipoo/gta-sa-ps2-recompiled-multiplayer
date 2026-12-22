@@ -908,7 +908,7 @@ namespace screens
                 y += px(4);
                 const std::string how = tr("How it works");
                 if (ui::button(how, {r.x - px(theme::touchFirst ? 0 : 8), y, ui::buttonWidth(how, theme::icon::kHelp), px(theme::tap(34))}, ButtonStyle::Ghost, theme::icon::kHelp))
-                    openHelp("MULTIPLAYER.md#play");
+                    openHelp("docs/MULTIPLAYER.md#play");
                 y += px(theme::tap(34) + 8);
                 foldShown(top, y);
             }

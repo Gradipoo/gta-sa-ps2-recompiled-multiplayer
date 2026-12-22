@@ -31,10 +31,10 @@ int main()
     CHECK(installedVersion("0.1.0\n").ok && installedVersion("0.1.0\r\nx").text == "0.1.0");
 
     // url: one constant, an override, no injection
-    CHECK(url(false) == "https://api.github.com/repos/batinium/gta-sa-ps2-recompiled/releases/latest");
-    CHECK(url(true, "a/b").find("/repos/a/b/releases?per_page=10") != std::string::npos);
-    CHECK(url(false, "a/b?x=1").find("batinium") != std::string::npos);
-    CHECK(url(false, "../x").find("batinium") != std::string::npos);
+    CHECK(url() == "https://api.github.com/repos/batinium/gta-sa-ps2-recompiled/releases?per_page=30");
+    CHECK(url("a/b").find("/repos/a/b/releases?per_page=30") != std::string::npos);
+    CHECK(url("a/b?x=1").find("batinium") != std::string::npos);
+    CHECK(url("../x").find("batinium") != std::string::npos);
 
     // evaluate
     Result r = evaluate(200, kLatest, V("0.1.0"), false);
@@ -67,6 +67,14 @@ int main()
     Result b = evaluate(200, list, V("0.1.0"), true);
     CHECK(b.outcome == Outcome::Available && b.release.tag == "v0.4.0-rc.1" && b.release.prerelease);
     CHECK(evaluate(200, list, V("0.4.0"), true).outcome == Outcome::UpToDate); // rc.1 is older than 0.4.0
+    // GTA Stories' list: a release of the Android app alone is GitHub's latest; the desktop's is still found, and never the app's
+    const char *phoneFirst = R"([
+      {"tag_name":"android-v0.4.0-1","prerelease":false,"draft":false,"html_url":"https://github.com/o/r/releases/tag/android-v0.4.0-1"},
+      {"tag_name":"v0.3.3","prerelease":false,"draft":false,"html_url":"https://github.com/o/r/releases/tag/v0.3.3"},
+      {"tag_name":"v0.3.4","prerelease":false,"draft":false,"html_url":"https://github.com/o/r/releases/tag/v0.3.4"}])";
+    Result p = evaluate(200, phoneFirst, V("0.3.3"), false);
+    CHECK(p.outcome == Outcome::Available && p.release.tag == "v0.3.4");
+    CHECK(evaluate(200, phoneFirst, V("0.3.4"), false).outcome == Outcome::UpToDate);
     const char *onlyPre = R"({"tag_name":"v2.0.0-beta","prerelease":true,"html_url":"https://github.com/o/r/x"})";
     CHECK(evaluate(200, onlyPre, V("0.1.0"), false).outcome == Outcome::NoReleases);
 

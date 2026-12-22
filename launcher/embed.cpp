@@ -68,7 +68,13 @@ extern "C" int sa_launcher_run(const sa_launcher_host *host, sa_launcher_result 
     // Play: the game's entry point runs in this process once the launcher's loop has ended, so "enter" keeps what it needs
     // and asks the loop to end (the window closes, the renderer's GPU memory goes back before the game takes the device)
     launcher::HandoverHooks hooks;
-    hooks.enter = [](const launcher::GameLaunch &launch, std::string &) {
+    const std::string blocked = host && host->blocked ? host->blocked : "";
+    hooks.enter = [blocked](const launcher::GameLaunch &launch, std::string &error) {
+        if (!blocked.empty())
+        {
+            error = blocked;
+            return false;
+        }
         for (const auto &kv : launch.env)
             setenv(kv.first.c_str(), kv.second.c_str(), 1);
         handover.disc = launcher::pathText(launch.disc);

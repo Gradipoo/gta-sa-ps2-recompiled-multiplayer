@@ -1,6 +1,8 @@
 // [sa] Which parts of guest RAM the write watch has to look at. The only reader of the page generations is the chain image
 // store (ps2_memory.cpp): the textures the VIF1 chains upload. Asking the OS about all 256 MB at every kick cost 5-6% of the
 // game thread on Windows; only the 1 MB blocks that hold such a texture matter.
+// A game whose own code reads generations (a replay of draws whose memory is unchanged) calls watchEverything() once: then
+// every kick scans all of guest RAM and touch() has nothing to do.
 //
 // Rules (they make a page's generation mean the same as with a scan of everything):
 // - The first touch() of a kick scans every active block: pages written since the last scan get a new generation.
@@ -20,9 +22,11 @@ namespace ps2writewatch
 {
     // The write watch of guest RAM (ps2_write_watch.h) for the pages somebody asks about, on the thread that walks the chain:
     // beginKick() once per chain (costs nothing by itself), touch() before the generations of these pages are read and before
-    // their bytes are copied. With PS2X_WRITE_WATCH_RANGES=0 beginKick() is fold() (all of it at every kick, as before).
+    // their bytes are copied. After watchEverything(), or with PS2X_WRITE_WATCH_RANGES=0, beginKick() is fold() (all of it at
+    // every kick); PS2X_WRITE_WATCH_RANGES=1: only the asked pages, whatever the game says.
     void beginKick();
     void touch(uint32_t firstPage, uint32_t pages);
+    void watchEverything(); // somebody reads generation() / unchangedSince() of pages without touch(); call it before the first chain
 
     class Ranges
     {

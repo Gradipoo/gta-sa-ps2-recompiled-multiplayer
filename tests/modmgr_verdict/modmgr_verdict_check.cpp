@@ -88,7 +88,7 @@ static Disc::ModReport misterix()
     add(m, "models/loading_screens_backup/a.dff", FS::Duplicate, "", "duplicate in the same mod, kept models/a.dff");
     add(m, "SilentPatchSA.asi", FS::Unsupported, "", "PC plug-in (native code for the PC game): not used here");
     add(m, "readme.txt", FS::Unmatched, "", "matches no file of the disc");
-    m.wants.push_back("cleo_globals");
+    m.hasScripts = true;
     return m;
 }
 
@@ -108,25 +108,37 @@ int main()
         CHECK(v.kind == VerdictKind::Partly && v.leftOut == 1 && v.status.why == "archive_left" && v.status.name == "gta3.img");
         CHECK(hasGroup(v, WhyGroup::NotSupported, "whole-game IMG"));
     }
-    // 1. Misterix-like: scripts held until allowed
+    // 1. Misterix-like: the player took the script access away
     {
         Disc::ModReport m = misterix();
         const Verdict w = judged("misterix (main menu)", m); // no script has started yet
         CHECK(w.kind == VerdictKind::NotTried && w.status.why == "scripts_wait");
-        const Extras stops = scripts({{"script0.cs", ScriptFact::Runs, ""}, {"script1.cs", ScriptFact::NeedsAccess, "writes global variable at byte 40 (mod.ini permissions=cleo_globals allows it)"}});
-        const Verdict v = judged("misterix (not allowed)", m, stops);
-        CHECK(v.kind == VerdictKind::NeedsAccess && v.chip == "NEEDS SCRIPT ACCESS" && v.status.name == "script1.cs");
+        m.scriptAccess = false;
+        const Extras stops = scripts({{"script0.cs", ScriptFact::Runs, ""}, {"script1.cs", ScriptFact::NeedsAccess, "writes global variable at byte 40: script access is off for this mod (revoked)"}});
+        const Verdict v = judged("misterix (revoked)", m, stops);
+        CHECK(v.kind == VerdictKind::NeedsAccess && v.chip == "SCRIPT ACCESS OFF" && v.status.name == "script1.cs");
         CHECK(hasGroup(v, WhyGroup::NeedsOk, "script access"));
         CHECK(hasGroup(v, WhyGroup::NotSupported, "PC plug-ins", true));
         CHECK(hasGroup(v, WhyGroup::Note, "same file twice", true));
         CHECK(hasGroup(v, WhyGroup::LeftOut, "binary IPL", true));
         CHECK(hasKind(v, "scripts") && hasKind(v, "models") && hasKind(v, "map"));
-        m.allowed.push_back("cleo_globals");
-        const Verdict a = judged("misterix (allowed)", m, scripts({{"script0.cs", ScriptFact::Runs, ""}, {"script1.cs", ScriptFact::Runs, ""}}));
+        m.scriptAccess = true;
+        const Verdict a = judged("misterix (on)", m, scripts({{"script0.cs", ScriptFact::Runs, ""}, {"script1.cs", ScriptFact::Runs, ""}}));
         CHECK(a.kind == VerdictKind::Works && a.status.why == "plugin_left" && a.status.name == "SilentPatchSA.asi");
         CHECK(a.leftOut == 0); // nothing harmless counts
         CHECK(hasGroup(a, WhyGroup::Note, "total conversion", true));
         CHECK(!hasGroup(a, WhyGroup::NeedsOk));
+    }
+    // 1b. an .img read in place is not "left out" and not "not run"; one with nothing used still is
+    {
+        Disc::ModReport m = mod("archive");
+        add(m, "models/gta3.img", FS::Unsupported, "", "IMG archive of 10 entries: 9 used (read from the archive), 1 the same as the disc's left out; mod.ini ignorefiles or switching the mod off turns it off");
+        add(m, "a.dff", FS::Loaded, "gta3.img/a.dff");
+        const Verdict v = judged("archive read in place", m);
+        CHECK(v.leftOut == 0);
+        CHECK(!hasGroup(v, WhyGroup::NotSupported));
+        add(m, "models/gta_int.img", FS::Unsupported, "", "IMG archive of 10 entries: 0 used (read from the archive), 10 the same as the disc's left out");
+        CHECK(judged("archive with nothing used", m).leftOut == 1);
     }
     // 2. a car mod: PC models drawn by the host, a readme
     {
@@ -230,9 +242,11 @@ int main()
         CHECK(judged("script that stops later", gg, scripts({late})).status.why == "script_late" && judgeMod(gg, scripts({late})).kind == VerdictKind::Partly);
         CHECK(judged("script that runs", gg, scripts({{"gravity.cs", ScriptFact::Runs, ""}})).kind == VerdictKind::Works);
         CHECK(judgeMod(gg, scripts({{"gravity.cs", ScriptFact::Runs, ""}, early})).kind == VerdictKind::NotSupported); // two threads of one file: the worst counts
-        gg.wants.push_back("cleo_globals"); // every mod with a script has this; a script that runs without access needs none
+        gg.hasScripts = true;
         CHECK(judgeMod(gg, scripts({{"gravity.cs", ScriptFact::Runs, ""}})).kind == VerdictKind::Works);
+        gg.scriptAccess = false;
         CHECK(judgeMod(gg, scripts({{"gravity.cs", ScriptFact::NeedsAccess, "writes global variable"}})).kind == VerdictKind::NeedsAccess);
+        gg.scriptAccess = true;
         add(gg, "models/gun.dff", FS::Loaded, "gta3.img/gun.dff");
         const Verdict gv = judged("gravity gun", gg, scripts({early}));
         CHECK(gv.kind == VerdictKind::Partly && gv.status.why == "scripts_some" && hasGroup(gv, WhyGroup::NotSupported, "PC memory"));
@@ -306,7 +320,7 @@ int main()
         CHECK(judgeMod(packed).status.why == "packed");
 
         // the file the launcher reads: what is written is what is read
-        namespace ms = gtasa::modstatus;
+        namespace ms = core::modstatus;
         ms::Record rec;
         rec.status = {ms::Chip::Partly, "files_left", 4, "a b.dff"};
         rec.print = "1-2-3", rec.scripts = true;

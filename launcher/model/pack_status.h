@@ -2,8 +2,8 @@
 // whole, and how a new one is imported. One implementation for every platform: the Android app's launcher is this one (its
 // old Java GamePack is gone).
 //
-// A pack is one file, GTASARecompiled-pack.sapack: a zip of pack.json (format, game, the interface id of the runtime it
-// was built against, the disc executable's SHA-1, the library's size and SHA-256) and libsa_game.so. Importing it puts
+// A pack is one file, GTASARecompiled-pack.sapack (another game's: core/game.h packFileName): a zip of pack.json (format, game, the interface id of the runtime it
+// was built against, the disc executable's SHA-1, the library's size and SHA-256) and lib<game>_game.so. Importing it puts
 // the library, read-only, and pack.json into the app's pack folder (Android: files/pack). The launcher reads that folder
 // for the Pack card and Setup step; the game's native side checks it once more when it loads the library.
 //
@@ -13,6 +13,8 @@
 // (launcher/model/android_bridge.cpp) opens the picked document's descriptor and hands it to this one. A deflated library is
 // inflated as a stream (zlib build): never held whole in memory.
 #pragma once
+
+#include "core/game.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -28,7 +30,7 @@ namespace launcher::pack
     struct Expect
     {
         uint32_t format = 1;                                                  // src/android/pack_abi.h kFormat
-        std::string game = "sa";
+        std::string game = core::kGame.id;
         std::string abi;
         // What the app does NOT hold a pack to: the commit, the version, the date. Only what really stops a pack from working
         // refuses it (checkInfo): format, game, `abi`, the processor baseline, `layout`, a `content_rev` below `minRevision`,
@@ -48,8 +50,8 @@ namespace launcher::pack
         // the fix a pack has to have (tools/pack_content.py PACK_REVISION, SA_PACK_REVISION; 0 = none): a pack with a lower
         // `content_rev` still plays, but Status::fixWanted is set and the player is told what it lacks (launcher/model/fixes.h)
         int revision = 0;
-        std::string elfSha1 = "f5f1965481d93dc1ff9d25a09ccc3fab0bede3bf";     // src/disc/sa_disc_id.h
-        std::string library = "libsa_game.so";                                // kLibraryName
+        std::string elfSha1 = core::kTitles[0].elfSha1;
+        std::string library = std::string("lib") + core::kGame.id + "_game.so"; // (with several titles all three are the shown one's: expected())
         std::string appVersion;                                               // VERSION's first line, for the text only
         // The processor this app runs on, for the pack's `arch` (pack.json): "armv8.0" = no LSE atomics or RDM (a Cortex-A53 /
         // A73 phone: Snapdragon 662, 680), then only a pack built for "armv8.0" runs; "armv8.2" = every pack runs; empty = not
@@ -66,7 +68,10 @@ namespace launcher::pack
     const Expect &expected();
     void setExpected(const Expect &expect);
 
-    constexpr const char *kFileName = "GTASARecompiled-pack.sapack";
+    // where the installed pack is: SA_PACK_DIR, else <app>/pack; a folder in it for each title when there are several
+    std::filesystem::path installedIn(const std::filesystem::path &app);
+    // how a pack's file name ends: ".sapack", ".bullypack"
+    std::string fileEnding();
     constexpr const char *kInfoName = "pack.json";
 
     enum class State
@@ -109,7 +114,7 @@ namespace launcher::pack
 
     // ---- a .sapack file ---------------------------------------------------------------------------------------------
     // Raw deflate (zip method 8) of `size` bytes into `out`, at most `limit` bytes: the same shape as
-    // src/game/sa_mod_install.h's Inflater, so the one zlib wrapper serves both. A stored entry needs none. Used for the
+    // src/core/mods/mod_install.h's Inflater, so the one zlib wrapper serves both. A stored entry needs none. Used for the
     // small entries (pack.json) and where this build has no zlib streaming; with SA_MODS_ZLIB the library is inflated in chunks.
     using Inflater = std::function<bool(const uint8_t *data, size_t size, size_t limit, std::vector<uint8_t> &out)>;
     // zlib's, when this build has it (SA_MODS_ZLIB), else empty

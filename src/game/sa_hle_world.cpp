@@ -2,7 +2,7 @@
 #include "game/sa_hle_world.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "game/sa_hle_vehicles.h"
-#include "game/sa_vu1_window.h" // [sa] the VU1 setup fold + VcsWorld constants (shared with sa_hle_vehicles / sa_moddraw)
+#include "core/vu1/vu1_window.h" // [sa] the VU1 setup fold + VcsWorld constants (shared with sa_hle_vehicles / sa_moddraw)
 #include "game/sa_hle_water.h"
 #include "game/sa_hle_untimed.h"
 #include "game/sa_moddraw.h"
@@ -35,10 +35,10 @@ namespace sa::hleworld
                 return false;
             uint32_t w1038 = 0, w00b0 = 0;
             std::memcpy(&w1038, c.vuCode + 0x1038u, sizeof(w1038));
-            if (w1038 != vu1win::kCode1038BuildingDN)
+            if (w1038 != core::vu1win::kCode1038BuildingDN)
                 return false;
             std::memcpy(&w00b0, c.vuCode + 0x00b0u, sizeof(w00b0));
-            if (vu1win::helperProgram(w00b0))
+            if (core::vu1win::helperProgram(w00b0))
                 return false;
             return true;
         }
@@ -373,7 +373,7 @@ namespace sa::hleworld
         // the PRIM value of the batch (VU data 1018: GIF tag, PRIM at bit 47)
         inline uint64_t d1018Prim(const ps2hle::MscalContext &c)
         {
-            return vu1win::primOf(c.vuData);
+            return core::vu1win::primOf(c.vuData);
         }
 
         bool nativeWorldLog()
@@ -596,7 +596,7 @@ namespace sa::hleworld
                 b.v[i].col = col;
             }
             float k[64] = {};
-            const float *clipZW = vu1win::windowFromData(c.vuData, k).clipZW;
+            const float *clipZW = core::vu1win::windowFromData(c.vuData, k).clipZW;
             // the output loops' cull: the strip triangle ending at vertex i gets ADC when the screen-space winding of (i-2, i-1, i) is
             // positive for even i, negative for odd i (det of the homogeneous x, y, w rows = w0 w1 w2 * the screen area). The clip loop
             // cuts at the near plane first, so every corner it looks at has w > 0: there the sign of det itself is the winding. Turned
@@ -609,12 +609,12 @@ namespace sa::hleworld
                 for (uint32_t i = 0; i < n; ++i)
                 {
                     const RawVertex &v = b.v[i];
-                    vu1win::homXYW(k, v.x, v.y, v.z, &hv[i * 3]);
+                    core::vu1win::homXYW(k, v.x, v.y, v.z, &hv[i * 3]);
                 }
                 for (uint32_t i = 2; i < n; ++i)
                 {
                     const float *a = &hv[(i - 2) * 3], *bb = &hv[(i - 1) * 3], *cc = &hv[i * 3];
-                    float det = vu1win::stripDet(a, bb, cc);
+                    float det = core::vu1win::stripDet(a, bb, cc);
                     if (!b.clipLoop && a[2] * bb[2] * cc[2] < 0.0f)
                         det = -det;
                     bool culled = (i & 1u) == 0u ? (det > 0.0f) : (det < 0.0f);
@@ -634,17 +634,17 @@ namespace sa::hleworld
                 for (int l = 0; l < 3; ++l)
                     batchKey = (batchKey ^ bits[l]) * 1099511628211ull;
             }
-            vu1win::bridgeStrip(outVerts, n, [&](uint32_t i) { return b.v[i].adc; }, [&](uint32_t i) { return makeNativeVertex(b.v[i]); });
+            core::vu1win::bridgeStrip(outVerts, n, [&](uint32_t i) { return b.v[i].adc; }, [&](uint32_t i) { return makeNativeVertex(b.v[i]); });
             if (outVerts.empty())
                 return B_EMPTY;
             GSNativeDraw dr;
-            vu1win::transientStrip(dr, outVerts.data(), static_cast<uint32_t>(outVerts.size()), batchKey);
+            core::vu1win::transientStrip(dr, outVerts.data(), static_cast<uint32_t>(outVerts.size()), batchKey);
             float *kk = dr.constants;
-            vu1win::windowTex(kk, k);
-            vu1win::colourFinal(kk); // the colour is final (d1019 applied in the light pass)
+            core::vu1win::windowTex(kk, k);
+            core::vu1win::colourFinal(kk); // the colour is final (d1019 applied in the light pass)
             if (b.doFog)
-                vu1win::fog(kk, clipZW);
-            vu1win::clip(kk, c.vuData, k, b.clipLoop);
+                core::vu1win::fog(kk, clipZW);
+            core::vu1win::clip(kk, c.vuData, k, b.clipLoop);
             dr.constantCount = 60;
             GS *gs = ps2hle::gs();
             const uint64_t prim = d1018Prim(c);
@@ -980,18 +980,18 @@ namespace sa::hleworld
             if (vertexCount > 256)
             { why = R_BIGCOUNT; return c.isMscnt; }
 
-            const float *d974 = vu1win::vuRow(c.vuData, 974);
+            const float *d974 = core::vu1win::vuRow(c.vuData, 974);
             const float tNightColor = isBld ? 0.0f : d974[0]; // sa_bld_a has no day / night blend: the raw byte
             const float tNightAlpha = isBld ? 0.0f : d974[1];
 
             const uint32_t top = c.top & 0x3FFu;
 
-            const float *surfProps = vu1win::vuRow(c.vuData, 975);
-            const float *matColor = vu1win::vuRow(c.vuData, 1020);
-            const float *scaleColor = vu1win::vuRow(c.vuData, 1019);
+            const float *surfProps = core::vu1win::vuRow(c.vuData, 975);
+            const float *matColor = core::vu1win::vuRow(c.vuData, 1020);
+            const float *scaleColor = core::vu1win::vuRow(c.vuData, 1019);
 
             float k[64] = {};
-            const float *clipZW = vu1win::windowFromData(c.vuData, k).clipZW;
+            const float *clipZW = core::vu1win::windowFromData(c.vuData, k).clipZW;
 
 
             // [sa] SA_WORLD_GPU_MESH (default on, 0 = the transient path below): the batch's RAW vertex quadwords are hashed and sent;
@@ -1121,11 +1121,11 @@ namespace sa::hleworld
                         d.worldResidency = 1;
                 }
                 float *kk = d.constants;
-                vu1win::windowTex(kk, k);
-                vu1win::colourScaled(kk, scaleColor, surfProps, matColor);
+                core::vu1win::windowTex(kk, k);
+                core::vu1win::colourScaled(kk, scaleColor, surfProps, matColor);
                 if (doFog)
-                    vu1win::fog(kk, clipZW);
-                vu1win::clip(kk, c.vuData, k, clipLoop);
+                    core::vu1win::fog(kk, clipZW);
+                core::vu1win::clip(kk, c.vuData, k, clipLoop);
                 // 60: the day / night factors (rgb, alpha); 64..67: Q, 68: back-face pass on (see cullPlane below)
                 kk[60] = kk[61] = kk[62] = tNightColor;
                 kk[63] = tNightAlpha;
@@ -1144,7 +1144,7 @@ namespace sa::hleworld
                         for (int r = 0; r < 3; ++r)
                             for (int q = 0; q < 3; ++q)
                                 m[r][q] = H[r][col[q]];
-                        const double det = vu1win::det3d(m);
+                        const double det = core::vu1win::det3d(m);
                         kk[64 + j] = float(s_cullSign < 0 ? -det : det);
                     }
                     kk[68] = 1.0f;
@@ -1240,12 +1240,12 @@ namespace sa::hleworld
                 for (uint32_t i = 0; i < vertexCount; ++i)
                 {
                     const RawVertex &v = rawVerts[i];
-                    vu1win::homXYW(k, v.x, v.y, v.z, &hv[i * 3]);
+                    core::vu1win::homXYW(k, v.x, v.y, v.z, &hv[i * 3]);
                 }
                 for (uint32_t i = 2; i < vertexCount; ++i)
                 {
                     const float *a = &hv[(i - 2) * 3], *b = &hv[(i - 1) * 3], *cc = &hv[i * 3];
-                    const float det = vu1win::stripDet(a, b, cc);
+                    const float det = core::vu1win::stripDet(a, b, cc);
                     bool culled = (i & 1u) == 0u ? (det > 0.0f) : (det < 0.0f);
                     if (s_cullSign < 0)
                         culled = !culled;
@@ -1278,7 +1278,7 @@ namespace sa::hleworld
                         {
                             const RawVertex &v = rawVerts[i];
                             float h[3];
-                            vu1win::homXYW(k, v.x, v.y, v.z, h);
+                            core::vu1win::homXYW(k, v.x, v.y, v.z, h);
                             const float sz = k[2] * v.x + k[6] * v.y + k[10] * v.z + k[14];
                             minW = std::min(minW, h[2]);
                             if (h[2] < 0.1f)
@@ -1296,7 +1296,7 @@ namespace sa::hleworld
                         if (minW < 3.0f)
                             std::fprintf(stderr, "[sa-probe] clip=%d mode=%x extra=%u n=%u live=%u behind=%u over=%u maxWover=%.3f minW=%.3f maxZ=%.3f c1021z=%.4f c1022z=%.4f\n",
                                          clipLoop ? 1 : 0, modeFlags, hasExtra, vertexCount, live, behind, over, maxWOver, minW, maxZ,
-                                         vu1win::vuRow(c.vuData, 1021)[2], vu1win::vuRow(c.vuData, 1022)[2]);
+                                         core::vu1win::vuRow(c.vuData, 1021)[2], core::vu1win::vuRow(c.vuData, 1022)[2]);
                     }
                 }
             }
@@ -1306,31 +1306,31 @@ namespace sa::hleworld
             outVerts.clear();
 
             // Gap: degenerate vertices bridge the restart; the odd count keeps the strip's winding parity
-            vu1win::bridgeStrip(outVerts, vertexCount, [&](uint32_t i) { return rawVerts[i].adc; },
+            core::vu1win::bridgeStrip(outVerts, vertexCount, [&](uint32_t i) { return rawVerts[i].adc; },
                                 [&](uint32_t i) { return makeNativeVertex(rawVerts[i]); });
 
             if (outVerts.empty())
             { why = R_EMPTY; return true; }
 
             GSNativeDraw d;
-            vu1win::transientStrip(d, outVerts.data(), static_cast<uint32_t>(outVerts.size()), batchKey);
+            core::vu1win::transientStrip(d, outVerts.data(), static_cast<uint32_t>(outVerts.size()), batchKey);
 
             float *kk = d.constants;
             // Texture matrix: identity for standard UVs
-            vu1win::windowTex(kk, k);
+            core::vu1win::windowTex(kk, k);
 
-            const uint64_t prim = vu1win::primOf(c.vuData);
+            const uint64_t prim = core::vu1win::primOf(c.vuData);
 
             // colour = trunc(min(offs + dn * scaleColor, 255)): scale = data[1019], offs = data[975].xyz * data[1020].x
-            vu1win::colourScaled(kk, scaleColor, surfProps, matColor);
+            core::vu1win::colourScaled(kk, scaleColor, surfProps, matColor);
 
             // fog F = clamp(zs * w - wOff * zs, 0, 255) (loop 0xb60: vf13.w clamped to [wOff*zs, wOff*zs + 255]); none in loop 0x940
             if (doFog)
-                vu1win::fog(kk, clipZW);
+                core::vu1win::fog(kk, clipZW);
 
             // The plain loops do not clip: the near / far planes are left open (C = (0, 0, 0, 1)). The clip loops (mode&2) clip
             // at C.z = d1021.z + d1022.z * w against +-w: near w = 0.1, far w = 400 (CLIPw in the 0xfe8 loop)
-            vu1win::clip(kk, c.vuData, k, clipLoop);
+            core::vu1win::clip(kk, c.vuData, k, clipLoop);
             d.constantCount = 60;
 
             GS *gs = ps2hle::gs();

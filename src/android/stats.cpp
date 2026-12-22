@@ -114,8 +114,6 @@ namespace sa_android
         }
 
         // [diag] for the heartbeat / watchdog (diagnostics.cpp): all host frames since the start, the longest gap since taken
-        std::atomic<uint64_t> g_totalFrames{0};
-        std::atomic<int64_t> g_hbMaxGap{0};
 
         constexpr int64_t kWindowNs = 500000000;   // a publish every half second
         constexpr int64_t kStaleNs = 1500000000;   // no host frame for this long (a load, the background): nothing to show
@@ -124,9 +122,6 @@ namespace sa_android
     void noteHostFrame()
     {
         const int64_t t = nowNs();
-        g_totalFrames.fetch_add(1, std::memory_order_relaxed);
-        if (g_lastFrame && t - g_lastFrame > g_hbMaxGap.load(std::memory_order_relaxed)) // this thread is the only writer of the max
-            g_hbMaxGap.store(t - g_lastFrame, std::memory_order_relaxed);
         logFrameGap(t, g_lastFrame ? t - g_lastFrame : 0, g_lastFrame && t - g_lastFrame < kStaleNs);
         if (g_lastFrame && t - g_lastFrame < kStaleNs)
         {
@@ -188,10 +183,6 @@ namespace sa_android
             g_logGpuMaxUs.store(us, std::memory_order_relaxed);
     }
 
-    uint64_t hostFrameTotal() { return g_totalFrames.load(std::memory_order_relaxed); }
-
-    int64_t takeMaxFrameGapNs() { return g_hbMaxGap.exchange(0, std::memory_order_relaxed); }
-
     // the overlay shows it, or the 30 s log line does (two timestamps a frame; SA_FPS_LOG=0 turns the log's off)
     bool gpuTimingWanted() { return g_gpuWanted.load(std::memory_order_relaxed) || fpsLogOn(); }
 }
@@ -201,9 +192,9 @@ using namespace sa_android;
 extern "C"
 {
     // out: presented fps, the game's fps (-1: no game), frame time ms (average), the longest frame ms, GPU ms a frame (-1:
-    // none), cooling (1: the frame rate held at 30 while the phone is hot, game/sa_cooling.cpp); false when nothing was
+    // none), cooling (1: the frame rate held at 30 while the phone is hot, the game's setCooling); false when nothing was
     // published lately (nothing presented: a load, the background)
-    JNIEXPORT jboolean JNICALL Java_io_github_batinium_sarecomp_StatsOverlay_nativeFrameStats(JNIEnv *env, jclass, jfloatArray out)
+    JNIEXPORT jboolean JNICALL Java_io_github_batinium_recomp_NativeBridge_frameStats(JNIEnv *env, jclass, jfloatArray out)
     {
         const int64_t at = g_pubAt.load(std::memory_order_relaxed);
         const bool fresh = at && nowNs() - at < kStaleNs + kWindowNs;
@@ -223,7 +214,7 @@ extern "C"
 
     // the overlay is on (the log gets its numbers every 15 s) / shows the GPU's time (the RHI writes a timestamp at each
     // frame's start and reads them back)
-    JNIEXPORT void JNICALL Java_io_github_batinium_sarecomp_StatsOverlay_nativeSetWanted(JNIEnv *, jclass, jboolean overlay, jboolean gpu)
+    JNIEXPORT void JNICALL Java_io_github_batinium_recomp_NativeBridge_setStatsWanted(JNIEnv *, jclass, jboolean overlay, jboolean gpu)
     {
         g_overlayOn.store(overlay != JNI_FALSE, std::memory_order_relaxed);
         if (g_gpuWanted.exchange(gpu != JNI_FALSE, std::memory_order_relaxed) != (gpu != JNI_FALSE))

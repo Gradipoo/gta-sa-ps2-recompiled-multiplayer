@@ -15,6 +15,7 @@ file times). "next" says what to do: disc, tools, build or play. In a git checko
 """
 import argparse
 import ctypes
+import importlib
 import json
 import os
 import shutil
@@ -24,10 +25,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
+import games  # noqa: E402
 import progress  # noqa: E402
 
 if __name__ == "__main__":
     progress.apply_game_arg()  # --game NAME -> SA_TOOLS_GAME before toolchain reads it
+GAME = games.use_tools()  # `import toolchain` and `import recompile` give the game's own where it has them (Bully)
 import toolchain as tc  # noqa: E402
 
 GB = 1 << 30
@@ -147,7 +150,7 @@ def check_folder():
                                                            "recompiled code (0.2 GB) is kept there"})
     # game files inside the source folder (gitignored, but the player's: the data home is their place, sa_paths.py)
     import sa_paths
-    inside = sa_paths.repo_game_files(root, limit=5)
+    inside = sa_paths.repo_game_files(root, limit=5) if GAME["data_home"] else []
     if inside:
         warnings.append({"code": "game_files_in_source", "level": "info",
                          "message": "%d of your game file(s) are in the source folder (%s%s) and would go with it if you delete it. "
@@ -247,7 +250,7 @@ def check_compiler():
         command = " ".join(tc.linux_packages_command(missing))
         return {"ok": False, "code": "missing_packages", "missing": [label for label, _ in missing],
                 "packages": packages, "command": command,
-                "advice": "" if command else tc.NO_PACKAGE_LIST_TEXT + " python3 tools/build.py --check-deps lists the package names.",  # no install command for this system
+                "advice": "" if command else tc.NO_PACKAGE_LIST_TEXT + " python3 " + GAME.tool("build.py") + " --check-deps lists the package names.",  # no install command for this system
                 "llvm_repo": tc.apt_llvm_repo(missing) or "",
                 "message": "%d package%s missing: %s" % (len(missing), "" if len(missing) == 1 else "s",
                                                           ", ".join(label for label, _ in missing))}
@@ -304,23 +307,17 @@ def check_llvm_mingw():
 
 def check_downloads():
     import bundled
-    git = shutil.which("git") or ""
-    if bundled.present():
-        return {"bundled": True, "git": git, "ok": True, "message": "dependencies came with this download (bundled/)"}
-    if os.path.isdir(tc.DEPS_DIR):
-        return {"bundled": True, "git": git, "ok": True, "message": "dependencies bundled (deps/)"}
-    return {"bundled": False, "git": git, "ok": True, "message": "the first build downloads the libraries"}
+    return bundled.downloads(tc.DEPS_DIR)
 
 
 def check_disc(given):
-    import sa_disc
     try:
         iso = tc.find_iso(given) if given else _quiet_find_iso()
     except SystemExit:
         iso = given
     if not iso:
         return {"ok": False, "code": "no_disc", "path": "", "message": "no disc image chosen"}
-    return dict(sa_disc.check(iso), path=os.path.abspath(iso))
+    return dict(importlib.import_module(GAME["disc_module"]).check(iso), path=os.path.abspath(iso))
 
 
 def _quiet_find_iso():
@@ -406,7 +403,7 @@ def check_build(cpu_level=None):
     return {"exe": tc.show(exe), "built": os.path.isfile(exe), "info": info, "source": source,
             "recompile": why_recompile or "", "current": not reasons, "reasons": reasons,
             # the fixes in the converted code (pack_content.REVISION): the launcher says what an older build lacks and asks before Play
-            "revision": int((info or {}).get("generated_revision") or 0), "revision_wanted": pack_content.made_with(),
+            "revision": int((info or {}).get("generated_revision") or 0), "revision_wanted": getattr(recompile, "revision", pack_content.made_with)(),
             "notes": [] if reasons else not_game_changes(info)}
 
 
@@ -520,10 +517,11 @@ def show(report):
         line(report["platform_rules"]["ok"], "rules", "platform rules " + report["platform_rules"]["message"])
     if report.get("hooks"):
         line(report["hooks"]["ok"], "hooks", report["hooks"]["message"])
+    build_tool = "python " + GAME.tool("build.py")
     advice = {"cpu": "this processor can't run the game",
-              "disc": "choose your disc in the launcher, or run: python tools/build.py --recompile \"your.iso\"",
+              "disc": "choose your disc in the launcher, or run: " + build_tool + " --recompile \"your.iso\"",
               "tools": "install what's missing above" + (" (python tools/setup_vs.py)" if tc.IS_WINDOWS and tc.windows_toolchain() == "msvc" else ""),
-              "build": "python tools/build.py --recompile-if-needed",
+              "build": build_tool + " --recompile-if-needed",
               "play": "start %s" % tc.show(tc.SA_EXE)}
     print("next: " + advice[report["next"]])
 

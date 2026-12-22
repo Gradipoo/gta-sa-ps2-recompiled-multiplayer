@@ -1,6 +1,6 @@
 // [sa] Multiplayer, the game's side (docs/MULTIPLAYER.md): reads what this player does, hands it to the session (src/net/session.h), and
 // shows every other player as a person the game walks, drives or seats in a car; their names, their dots on the radar and the map, the
-// host's time and weather. The cars and people of the streets are sa_net_crowd.h, the page is ui/multiplayer_page.h.
+// host's time and weather. The cars and people of the streets are sa_net_crowd.h, the page is game/sa_multiplayer_page.h.
 //
 // OFF until somebody hosts or joins (the page, or SA_NET_HOST=PORT / SA_NET_JOIN=ADDRESS:PORT[,ADDRESS:PORT...], SA_NET_PLAYERS=2..4,
 // SA_NET_CODE=...). SA_NET_WAIT=1 (the launcher): only once the player stands in the world, and the player is told what it waits for.

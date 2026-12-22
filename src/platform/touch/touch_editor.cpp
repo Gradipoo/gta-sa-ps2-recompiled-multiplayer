@@ -54,7 +54,7 @@ namespace touch
             return box;
         }
 
-        void addRows(std::vector<PanelItem> &items, const Rows &rows, const PanelRect &at)
+        void addRowItems(std::vector<PanelItem> &items, const Rows &rows, const PanelRect &at)
         {
             for (const auto &row : rows)
                 for (PanelItem it : row)
@@ -218,7 +218,7 @@ namespace touch
         }
         if (!m.busy)
             m_obstacles = m.obstacles;
-        addRows(items, rows, bar);
+        addRowItems(items, rows, bar);
     }
 
     void EditorPanel::moveBar(float x, float y)
@@ -259,7 +259,7 @@ namespace touch
             if (over(m_toolsAt, 0.03f) <= 0.0f && panelGap(m_toolsAt, m.selectionBox) < m_toolsApart + target)
             {
                 tools = m_toolsAt;
-                return addRows(items, rows, tools);
+                return addRowItems(items, rows, tools);
             }
         }
         float least = 0.0f;
@@ -285,7 +285,7 @@ namespace touch
         m_toolsApart = panelGap(m_toolsAt, m.selectionBox);
         tools = m_toolsAt;
         PanelRect box;
-        addRows(items, shape(m_toolsShape, box), tools);
+        addRowItems(items, shape(m_toolsShape, box), tools);
     }
 
     void EditorPanel::layoutSheet(const PanelModel &m)
@@ -412,7 +412,7 @@ namespace touch
             const float x = (bar.x0 + bar.x1 - box.w()) / 2.0f;
             const float y = m.page == PanelPage::Rename ? m_safe.y0 + pad : above > below ? bar.y0 - space - box.h() : bar.y1 + space;
             sheet = keptIn(x, y, box.w(), box.h(), m_safe);
-            addRows(items, rows, sheet);
+            addRowItems(items, rows, sheet);
             return;
         }
     }

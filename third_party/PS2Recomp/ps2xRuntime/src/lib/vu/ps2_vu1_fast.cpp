@@ -14,6 +14,8 @@ int g_vu1FastMode = [] {
     const char *e = std::getenv("SA_UNTIMED_FAST");
     return !e || !*e ? 1 : *e == 'v' ? 2 : *e == '0' ? 0 : 1;
 }();
+// The two latencies of the untimed code (runtime/ps2_vu1_untimed.h), at the hardware's values; a game may tune them
+uint32_t g_vu1UntimedFlagLat = 4u, g_vu1UntimedQAdj = 0u;
 std::atomic<uint64_t> g_vu1FastRuns{0}, g_vu1FastLeft{0};
 
 namespace

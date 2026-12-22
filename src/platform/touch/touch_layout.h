@@ -126,6 +126,9 @@ namespace touch
     {
         std::string id, label;
         std::vector<std::string> contextLabels; // per context index ("" = label)
+        std::string icon;                       // its picture's name (icons/<name>.svg); "": named after the label
+        std::vector<std::string> contextIcons;  // per context index ("" = by the context's label, then icon)
+        bool weapon = false;                    // on foot it shows what is in hand (GameState::weaponIcon)
         Shape shape = Shape::Disc;
         float size = 20.0f;   // units: a disc's radius, a pill's half width
         uint32_t bits = 0;    // PadBit
@@ -145,6 +148,7 @@ namespace touch
         float modernSize = 0.0f;
 
         const std::string &labelIn(int context) const;
+        const std::string &iconIn(int context) const; // a picture's name, or a label to make it from
     };
 
     struct GroupSpec

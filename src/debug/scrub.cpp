@@ -92,7 +92,8 @@ namespace sa_debug
                 if (isSpace(c) || c == '"' || c == '\'' || c == '=')
                     return 0;
                 if (c == '.' &&
-                    (startsAt(t, q + 1, "iso") || startsAt(t, q + 1, "ISO") || startsAt(t, q + 1, "bin") || startsAt(t, q + 1, "BIN")) &&
+                    (startsAt(t, q + 1, "iso") || startsAt(t, q + 1, "ISO") || startsAt(t, q + 1, "bin") || startsAt(t, q + 1, "BIN") ||
+                     startsAt(t, q + 1, "chd") || startsAt(t, q + 1, "CHD")) &&
                     (q + 4 >= t.size() || !isWord(static_cast<unsigned char>(t[q + 4]))))
                     return q + 4 - i;
             }
@@ -436,7 +437,7 @@ namespace sa_debug
     bool allowedName(const std::string &path)
     {
         static const char *const never[] = {"mc0", "mc1", "cache", "saves", "memcard", "achievements"};
-        static const char *const ext[] = {".iso", ".bin", ".img", ".elf", ".exe", ".dll", ".so", ".dylib", ".mcd", ".ps2", ".sav", ".max", ".psu"};
+        static const char *const ext[] = {".iso", ".chd", ".bin", ".img", ".elf", ".exe", ".dll", ".so", ".dylib", ".mcd", ".ps2", ".sav", ".max", ".psu"};
         size_t i = 0;
         while (i <= path.size())
         {

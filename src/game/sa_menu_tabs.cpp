@@ -11,7 +11,7 @@
 #include "game/sa_modmgr_catalog.h"
 #include "game/sa_modmgr_detail.h"
 #include "game/sa_modmgr_group.h"
-#include "game/sa_modmgr_meta.h"
+#include "core/mods/mod_meta.h"
 #include "game/sa_modmgr_view.h"
 #include "game/sa_modprofiles.h"
 #include "game/sa_modsettings_host.h"
@@ -63,7 +63,7 @@ namespace gtasa::menu
             std::vector<std::string> running;
         } g_c;
 
-        int g_modCat = -1; // the Mods tab's category chip: -1 = All, else a modmgr::meta::Category index
+        int g_modCat = -1; // the Mods tab's category chip: -1 = All, else a core::modmeta::Category index
 
         void refresh(bool force = false)
         {
@@ -151,8 +151,8 @@ namespace gtasa::menu
         std::string categoryNames(const modmgr::Card &c)
         {
             std::string out;
-            for (modmgr::meta::Category k : c.cats.all())
-                out += (out.empty() ? "" : ", ") + tagged("{0}", {modmgr::meta::categoryLabel(k)});
+            for (core::modmeta::Category k : c.cats.all())
+                out += (out.empty() ? "" : ", ") + tagged("{0}", {core::modmeta::categoryLabel(k)});
             return out;
         }
 
@@ -160,8 +160,8 @@ namespace gtasa::menu
         // sa_modmgr_view.cpp make the English ones); the other sentences are known texts or stay English
         std::string headlineText(const modmgr::Card &c)
         {
-            const modstatus::Status &st = c.verdict.status;
-            return c.enabled ? tagged(modstatus::reasonText(st.why), {std::to_string(st.n), st.name}) : c.verdict.headline;
+            const core::modstatus::Status &st = c.verdict.status;
+            return c.enabled ? tagged(core::modstatus::reasonText(st.why), {std::to_string(st.n), st.name}) : c.verdict.headline;
         }
         std::string markInMenu(const std::string &english)
         {
@@ -185,7 +185,7 @@ namespace gtasa::menu
             if (!c.summary.empty() && c.summary != c.description)
                 h += "\n" + tagged("What it changes: {0}", {c.summary}) + "\n";
             h += "\n" + tagged(c.planned ? "Type: {0} (not usable yet)" : "Type: {0}", {modmgr::categoryName(c.category)}) + "\n";
-            // [sa] the launcher's categories (sa_modmgr_meta.h), the same words as the Mod Bay card page's chips
+            // [sa] the launcher's categories (core/mods/mod_meta.h), the same words as the Mod Bay card page's chips
             if (const std::string cl = categoryNames(c); !cl.empty() && modmgr::view::newUi())
                 h += tagged("Category: {0}", {cl}) + "\n";
             h += tagged("Status: {0}", {c.badgeText.empty() ? std::string(c.enabled ? "on" : "off") : c.badgeText}) + "\n";
@@ -409,7 +409,7 @@ namespace gtasa::menu
                 return;
             }
             std::string why;
-            if (!modmgr::meta::saveMeta(r->dir, fields, why))
+            if (!core::modmeta::saveMeta(r->dir, fields, why))
             {
                 trainer::showToast(ui::gametext::tagged("Could not save: {0}", {why}));
                 return;
@@ -494,11 +494,10 @@ namespace gtasa::menu
         {
             Disc *m = mods::current();
             const Disc::ModReport *r = reportOf(folder);
-            if (!m || !r || r->wants.empty())
+            if (!m || !r || !r->hasScripts)
                 return;
-            const std::string perm = r->wants.front();
-            const bool on = std::find(r->allowed.begin(), r->allowed.end(), perm) != r->allowed.end();
-            if (!m->setPermission(folder, perm, !on))
+            const bool on = r->scriptAccess;
+            if (!m->setScriptAccess(folder, !on))
                 return;
             m->reload();
             cleo::requestReload();
@@ -863,7 +862,7 @@ namespace gtasa::menu
             r.on = modmgr::group::groupOn(p);
             r.value = packOnOff(p);
             r.sub = (e.open ? tagged("open", {}) + "  -  " : "") + tagged(p.parts.size() == 1 ? "{0} part" : "{0} parts", {std::to_string(p.parts.size())}) + "  -  " +
-                    tagged("{0}", {modmgr::meta::categoryLabel(static_cast<modmgr::meta::Category>(p.category))}) + "  -  " + packOnOff(p) +
+                    tagged("{0}", {core::modmeta::categoryLabel(static_cast<core::modmeta::Category>(p.category))}) + "  -  " + packOnOff(p) +
                     (e.matching != static_cast<int>(p.parts.size()) ? "  -  " + tagged("{0} of {1} match", {std::to_string(e.matching), std::to_string(p.parts.size())}) : "");
             for (const modmgr::view::Mark &m : modmgr::group::packMarks(p, cf))
                 r.marks.push_back({markInMenu(m.text), static_cast<int>(m.tone)});
@@ -913,7 +912,7 @@ namespace gtasa::menu
             return {};
         // "All 12" / "Vehicles 3"
         const modmgr::view::Chip &c = cs[static_cast<size_t>(chip)];
-        return c.cat < 0 ? tagged("All {0}", {std::to_string(c.count)}) : tagged("{0}", {modmgr::meta::categoryLabel(static_cast<modmgr::meta::Category>(c.cat))}) + " " + std::to_string(c.count);
+        return c.cat < 0 ? tagged("All {0}", {std::to_string(c.count)}) : tagged("{0}", {core::modmeta::categoryLabel(static_cast<core::modmeta::Category>(c.cat))}) + " " + std::to_string(c.count);
     }
     int modChipIndex()
     {
@@ -1023,16 +1022,16 @@ namespace gtasa::menu
                 r.help = "Left loads it earlier (wins less), Right later (wins more). Only matters where two mods change the same file.";
                 rows.push_back(std::move(r));
             }
-            if (!rep->wants.empty())
+            if (rep->hasScripts)
             {
-                const bool on = std::find(rep->allowed.begin(), rep->allowed.end(), rep->wants.front()) != rep->allowed.end();
+                const bool on = rep->scriptAccess;
                 Row r;
                 r.kind = Row::Toggle;
                 r.label = "Script access";
                 r.on = on;
-                r.value = on ? "allowed" : "asked";
+                r.value = on ? "on" : "off";
                 r.enter = r.left = r.right = [folder] { toggleScriptAccess(folder); };
-                r.help = "Big script packs need this. Changing it restarts the scripts.";
+                r.help = "On for every mod. Turn it off if you don't trust this mod's scripts: the ones that need it stop.";
                 rows.push_back(std::move(r));
             }
             rows.push_back(action("Rename...", [folder] { renameMod(folder); }, "",
@@ -1041,9 +1040,9 @@ namespace gtasa::menu
             {
                 // the first category is the main one (modmgr::view::categoryLine, alsoLine)
                 std::string main = tagged("{0}", {modmgr::view::categoryLine(*c)}), also;
-                for (modmgr::meta::Category k : c->cats.all())
+                for (core::modmeta::Category k : c->cats.all())
                     if (k != c->cats.primary)
-                        also += (also.empty() ? "" : ", ") + tagged("{0}", {modmgr::meta::categoryLabel(k)});
+                        also += (also.empty() ? "" : ", ") + tagged("{0}", {core::modmeta::categoryLabel(k)});
                 if (!also.empty())
                     also = tagged("also touches: {0}", {also});
                 Row r = info("Category", "", tagged("Main category: {0}", {main}) + (also.empty() ? "" : "\n" + also));
@@ -1251,10 +1250,7 @@ namespace gtasa::menu
                                 tagged("2. Put it in the mods folder: {0}", {modmgr::inboxPath()}) + "\n" +
                                 tagged("3. Choose \"Install all (inbox)\".", {}) + "\n" +
                                 tagged("4. Restart if the game asks.", {}) + "\n" +
-                                ui::prompts::keyOrWord(ui::prompts::device(), tagged("5. If the mod WANTS script access, open the Mod Bay ({0}), select it and press A.", {ui::prompts::modsKeyName()}),
-                                                       tagged("5. If the mod WANTS script access, open the Mod Bay from the Mods tab, select it and tap Allow script access.", {}),
-                                                       tagged("5. If the mod WANTS script access, open the Mod Bay from the Mods tab, select it, press R3 and choose Allow script access.", {})) +
-                                "\n\n" + tagged("PC plug-ins (.asi / .dll) are Windows code: they cannot run on this PS2 version and are skipped.", {})));
+                                "\n" + tagged("PC plug-ins (.asi / .dll) are Windows code: they cannot run on this PS2 version and are skipped.", {})));
         size_t on = 0;
         for (const modmgr::Card &c : g_c.cards)
             on += c.enabled ? 1u : 0u;

@@ -91,9 +91,10 @@ namespace update
         std::string message; // one line for a log; never shown as an error to the player
     };
 
-    // The URL to GET: .../releases/latest (GitHub leaves out drafts and pre-releases) or, with pre-releases opted
-    // in, .../releases?per_page=10. `repo` "owner/repo" or empty for the constant / SA_UPDATE_REPO.
-    std::string url(bool includePrerelease, const std::string &repo = "");
+    // The URL to GET: the list of the newest releases, of which evaluate() takes the highest version. Not releases/latest: a
+    // release of the Android app alone (GTA Stories' old tags android-v...) can be GitHub's latest and would hide the desktop's.
+    // `repo` "owner/repo" or empty for the constant / SA_UPDATE_REPO.
+    std::string url(const std::string &repo = "");
     // The origin every request goes to: "https://api.github.com", or, for tests only, the loopback address in SA_UPDATE_API
     // ("http://127.0.0.1:PORT" / "http://localhost:PORT"; anything else in it is ignored). A fixed test server then plays GitHub.
     std::string apiOrigin();
@@ -101,6 +102,8 @@ namespace update
     // "owner/repo" the checker and the updater talk to: the argument, else SA_UPDATE_REPO, else the constants; an unsafe
     // text falls back to the constants. THE pin: update_apply.h builds every download URL from this.
     std::string repoSlug(const std::string &repo = "");
+    // the repository of the launcher that is built for another game ("owner/repo"; core/game.h updateRepo), once at the start
+    void setDefaultRepo(const std::string &repo);
     // Main channel: GET this with "Accept: application/vnd.github.sha": the answer is the newest commit's sha as plain text
     std::string mainShaUrl(const std::string &repo = "");
     // `status`: the HTTP status, 0 when the request failed. `body`: the response text.

@@ -3,7 +3,7 @@
 
 #include "game/sa_keymap_view.h"
 #include "game/sa_modkeys.h"
-#include "game/sa_toolkeys.h"
+#include "core/input/tool_keys.h"
 #include "platform/platform.h"
 #include "runtime/ps2_control.h"
 #include "settings/settings.h"
@@ -86,8 +86,8 @@ namespace gtasa::keymap
     Inputs gatherInputs(bool scanNow)
     {
         Inputs in;
-        in.mode = toolkeys::toolMode(); // the dispatcher's own mode and chord: one source
-        in.chord = toolkeys::chordName(toolkeys::chord());
+        in.mode = core::toolkeys::toolMode(); // the dispatcher's own mode and chord: one source
+        in.chord = core::toolkeys::chordName(core::toolkeys::chord());
         chordKeysOf(in.chord, in.chordKeys);
         // the bindings the settings menu lists: controls.k_* (game), the key settings of the "keys" group (the port's)
         for (const settings::Spec &s : settings::all())

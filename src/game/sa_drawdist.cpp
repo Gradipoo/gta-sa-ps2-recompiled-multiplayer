@@ -52,7 +52,7 @@
 #include "util/atomic_util.h" // [sa] storeZero / atomicMax (the counters of the state line)
 #include "game/sa_drawdist.h"
 #include "game/sa_lodcheck.h" // [sa] `lodcheck`: drawn buildings without ground
-#include "game/sa_hook.h" // [sa] sa_hook::replace
+#include "core/guest/hook.h" // [sa] core::hook::replace
 #include "game/sa_addr.h" // [sa] game addresses (stage 4: the named constants of this file)
 #include "game/sa_guest.h" // guest RAM readers (inSpan / load / store)
 #include "game/sa_texarena.h"
@@ -2012,6 +2012,7 @@ namespace gtasa::drawdist
                 };
                 std::map<uint32_t, CallerAcc> by1;
                 std::map<std::pair<uint32_t, uint32_t>, CallerAcc> by12;
+                std::map<std::pair<uint32_t, uint64_t>, CallerAcc> byTag; // (tag, ra0 << 32 | ra1)
                 uint64_t unknownBytes = 0, usedBytes = 0, freeBytes = 0;
                 uint32_t unknownN = 0, blocks = 0, usedN = 0, freeN = 0;
                 uint32_t b = start;
@@ -2043,6 +2044,11 @@ namespace gtasa::drawdist
                             unknownBytes += sz, ++unknownN;
                         else
                         {
+                            if (tag >= 7u && tag <= 0xDu) // [sa] COPLAND: the streamed tags (ms_memoryUsed) by caller pair
+                            {
+                                CallerAcc &ct = byTag[{tag, (static_cast<uint64_t>(it->second.ra[0]) << 32) | it->second.ra[1]}];
+                                ct.bytes += sz, ++ct.n, ct.biggest = std::max(ct.biggest, sz);
+                            }
                             CallerAcc &c1 = by1[it->second.ra[0]];
                             c1.bytes += sz, ++c1.n, c1.biggest = std::max(c1.biggest, sz);
                             CallerAcc &c2 = by12[{it->second.ra[0], it->second.ra[1]}];
@@ -2081,6 +2087,15 @@ namespace gtasa::drawdist
                 std::sort(o2.rbegin(), o2.rend());
                 for (size_t i = 0; i < o2.size() && i < 15; ++i)
                     line("heap_by_caller12 #%zu ra=%08x<-%08x %.2fMB n=%u", i + 1, o2[i].second.first, o2[i].second.second, o2[i].first / 1048576.0, by12[o2[i].second].n);
+                {
+                    std::vector<std::pair<uint64_t, std::pair<uint32_t, uint64_t>>> ot;
+                    for (auto &[k, c] : byTag)
+                        ot.push_back({c.bytes, k});
+                    std::sort(ot.rbegin(), ot.rend());
+                    for (size_t i = 0; i < ot.size() && i < 20; ++i)
+                        line("heap_stream_tag_by_caller #%zu tag=0x%x ra=%08x<-%08x %.2fMB n=%u biggest=%.3fMB", i + 1, ot[i].second.first, static_cast<uint32_t>(ot[i].second.second >> 32),
+                             static_cast<uint32_t>(ot[i].second.second), ot[i].first / 1048576.0, byTag[ot[i].second].n, byTag[ot[i].second].biggest / 1048576.0);
+                }
                 // ---- [sa] txd pixels: walk loaded CTxdStore dictionaries and sum RwRaster pixel/palette heap blocks
                 {
                     const uint32_t txdPool = rd32(kGp + 0x0F64u);
@@ -2375,7 +2390,7 @@ namespace gtasa::drawdist
 
         bool hook(PS2Runtime &runtime, uint32_t addr, PS2Runtime::RecompiledFunction fn, PS2Runtime::RecompiledFunction &orig)
         {
-            return sa_hook::replace(runtime, addr, fn, orig, "drawdist", "drawdist");
+            return core::hook::replace(runtime, addr, fn, orig, "drawdist", "drawdist");
         }
     }
 

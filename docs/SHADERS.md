@@ -1,6 +1,6 @@
 # Shaders: one source, every backend
 
-Every shader of the game and the launcher is written once, in HLSL, and compiled at build time for each graphics
+Every shader of the games and the launcher is written once, in HLSL, and compiled at build time for each graphics
 backend the build has:
 
 | Backend | Output | Compiler | Script |

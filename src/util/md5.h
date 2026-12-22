@@ -1,5 +1,5 @@
 // MD5 (RFC 1321), header-only standard C++. Not for security: RetroAchievements identifies a PS2 game by the MD5 of its boot
-// file's name followed by the executable's bytes (sa_achievements_net / sa_achievements_session ps2GameHash).
+// file's name followed by the executable's bytes (core/achievements/net.h / sa_achievements_session ps2GameHash).
 #pragma once
 
 #include <algorithm>

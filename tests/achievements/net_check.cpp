@@ -1,11 +1,12 @@
 // [sa] The achievements' network, sign-in, token store and session on a computer, against the local fake server
 // (tests/achievements/fake_ra_server.py): every credential, token, game and set here is made up; nothing leaves 127.0.0.1.
 // Run: python3 tools/achievements_net_check.py (it starts the server and this program). Arguments: <port> <scratch folder>.
-#include "game/sa_achievements_account.h"
-#include "game/sa_achievements_journal.h"
-#include "game/sa_achievements_net.h"
-#include "game/sa_achievements_session.h"
-#include "game/sa_achievements_store.h"
+#include "core/achievements/account.h"
+#include "core/achievements/journal.h"
+#include "core/achievements/net.h"
+#include "core/achievements/session.h"
+#include "game/sa_achievements_rules.h" // San Andreas' hash and boot name
+#include "core/achievements/store.h"
 #include "util/file_io.h"
 #include "util/https.h"
 
@@ -21,7 +22,9 @@
 #include <memory>
 #include <thread>
 
-using namespace gtasa::ach;
+using namespace core::ach;
+using gtasa::ach::kBootName;
+using gtasa::ach::kSupportedHash;
 namespace fs = std::filesystem;
 
 namespace
@@ -301,6 +304,7 @@ namespace
         Fixture(const fs::path &dir, const std::string &hash, bool force = false)
         {
             Session::Options o;
+            o.expectedHash = kSupportedHash;
             o.dir = dir;
             o.version = "0.0.0";
             o.system = "net check";

@@ -1,13 +1,13 @@
 // [sa] Achievement pop-ups, the plain C++ half (no Dear ImGui, no game, no RetroAchievements code; checked on a computer by
 // tests/achcards via tools/achcards_check.py). What a card says (Card), the queue that shows them one after another
 // (Queue), how its text wraps and cuts (wrapLines), how big it is (layoutCard) and where it sits clear of the game's HUD,
-// the touch controls and the toasts (place). The drawing is achievement_card.h; docs/UX_MENUS.md "Achievement pop-ups".
+// the touch controls and the toasts (place). The drawing is San Andreas' core/achievements/card.h; docs/UX_MENUS.md "Achievement pop-ups".
 //
 // Units: pixels of the Dear ImGui screen. `fs` is the body text size of the menus (ui::theme::metrics().body, already times
 // the Menu size setting), so every size here scales with the same setting as the menus and the toasts.
 #pragma once
 
-#include "game/sa_hudplace.h" // Rect, overlaps: the HUD boxes are in the same type
+#include "ui/rect.h" // Rect, overlaps: San Andreas' HUD boxes (game/sa_hudplace.h) are the same type
 
 #include <cstdint>
 #include <functional>
@@ -61,8 +61,8 @@ namespace ui::achcard
     // The small heading above the title ("Achievement unlocked").
     const char *cardHeading(Kind kind);
 
-    using Rect = gtasa::hudplace::Rect; // l, t, r, b; w(), h(), valid(); overlaps(a, b)
-    using gtasa::hudplace::overlaps;
+    using Rect = ::ui::Rect; // l, t, r, b; w(), h(), valid(); overlaps(a, b)
+    using ::ui::overlaps;
 
     // ---- text ----
     // The width of `s` set at `size` (one line); the drawing side measures with the font, the tests with a fixed advance.
@@ -133,21 +133,17 @@ namespace ui::achcard
 
     // ---- place ----
     // What the card keeps clear of. `pic` is the game's picture on the screen, `safe` the safe area (notches), `blockers`
-    // the touch controls, the toasts and the like (screen pixels). The game's own HUD is read from the picture's shape.
+    // the touch controls, the toasts and the like (screen pixels). `hud`: the game's own HUD, from the game.
     struct Env
     {
         Rect screen, safe, pic;
         float topRowBottom = 0.0f; // the touch controls' top row ends here (0: not shown)
         float fs = 16.0f;
-        int hudLayout = 2;         // display.hud: 0 keep 4:3, 1 stretch, 2 screen edges
-        // The HUD blocks where the renderer put them, in the picture's 640 x 448 units (hud::blockBoxes); `moved` false: SA's places
-        bool hudMoved = false;
-        Rect hudBoxes[6];
+        // The game's HUD as rectangles in the picture's 640 x 448 units (they follow the picture), filled by the game (San Andreas:
+        // hudplace::cardZones, the cluster, radar, help box, mission timers and subtitles); empty: nothing of the HUD to keep clear of.
+        std::vector<Rect> hud;
         std::vector<Rect> blockers;
     };
-    // The game's HUD as rectangles in the picture's 640 x 448 units: the cluster (weapon, bars, clock, money, stars), the help
-    // box, the mission timers, the subtitles, the radar.
-    std::vector<Rect> hudZones(const Env &env);
     // Where a card of w x h goes. In a band of the screen outside the game's picture when there is room (a portrait phone: under
     // the picture), else inside the picture's top, in the first place clear of the HUD zones and `blockers` (the top, then under
     // each HUD zone). False: no clear place for this size. `rule`: 1 outside the picture, 2 at the top, 3 under a zone.

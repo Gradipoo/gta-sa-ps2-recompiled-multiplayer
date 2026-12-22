@@ -19,6 +19,9 @@ namespace launcher
 
     void App::runSavesNative(const std::string &kind, const std::string &title, const std::vector<std::string> &args)
     {
+        const core::Title &t = core::openTitle();
+        savesnative::setCard(t.cardFolder ? savesnative::CardGame{t.cardPrefix, t.cardFolder, t.savesName, t.saveFile}
+                                          : savesnative::CardGame{core::kGame.cardPrefix, core::kGame.cardFolder, core::kGame.savesName, core::kGame.saveFile});
         const fs::path data = savesFolder();
         runNativeJob(kind, title, "(in the launcher, no tool) saves " + sa_util::join(args, " "), [data, args](const modsnative::Sink *) { return savesnative::run(data, args); });
     }
@@ -90,7 +93,7 @@ namespace launcher
             {
                 const bool zip = sa_util::endsWith(sa_util::lower(path), ".zip");
                 const share::Result res = share::shareFiles({path}, zip ? "application/zip" : "application/octet-stream",
-                                                            tr("GTA San Andreas Recompiled: your saves"));
+                                                            trf("{0}: your saves", {core::kGame.name}));
                 if (res.how == share::Result::None && !res.message.empty())
                     savesNote += " " + res.message;
             }

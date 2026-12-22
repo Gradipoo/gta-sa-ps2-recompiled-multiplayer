@@ -110,5 +110,18 @@ numbered steps below are the same thing by hand.
    three apps at once and lacks the increased-memory entitlement; a paid membership signs for a year and has it
    (`docs/IOS.md` "Free Apple ID or paid membership").
 
-Third-party re-signing tools cannot help, and there is no `.ipa` export on purpose: an `.ipa` would carry code recompiled
-from a disc.
+If you install with a sideload tool instead of Xcode's: `python3 tools/ios.py ipa` writes your app as an unsigned `.ipa` and the tool
+signs it with your Apple ID. That file has code recompiled from your disc in it, so it is for your own devices only: never share it.
+
+### Without a Mac (not tried on a real device yet)
+
+GTA Stories' iPhone app has no game in it, and your computer puts yours in: Windows, Linux or a Mac, no Xcode. In its launcher open the
+**Mobile** tab, pick **iPhone / iPad** (on a Mac also press **No Xcode? Make a file**) and follow the four steps: choose your disc, choose the app
+(`.ipa`) from the release page, press **Make my iPhone app**, then install the new file with a sideload tool and your Apple ID.
+
+San Andreas and Bully can be made the same way, from the command line only, once their app without a game is published. Make the game's
+code from your disc first (San Andreas: `python3 tools/build.py --game sa --recompile /path/to/sa.iso`), then
+`python3 tools/ios.py insert --shell APP.ipa` (Bully: add `--game bully`) writes the `.ipa` with your game in it. Install it with a sideload
+tool.
+
+None of the three has been tried on a real iPhone or iPad this way. The way with a Mac above is the one that is known to work.

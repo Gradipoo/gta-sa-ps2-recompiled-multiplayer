@@ -1,6 +1,7 @@
 // Plain C++ check of the achievement pop-ups' queue, text cut and place (src/ui/achievement_card_core.*, docs/UX_MENUS.md
 // "Achievement pop-ups"): no Dear ImGui, no game, no RetroAchievements code. Run by tools/achcards_check.py.
 #include "ui/achievement_card_core.h"
+#include "game/sa_hudplace.h" // cardZones: San Andreas' HUD as the cards see it
 
 #include <cmath>
 #include <cstdio>
@@ -57,6 +58,7 @@ static Env makeEnv(float w, float h, float picW, float picH, float fs, bool top 
     const float l = (w - pw) / 2, t = top && h > w ? 0.0f : (h - ph) / 2;
     e.pic = {l, t, l + pw, t + ph};
     e.fs = fs;
+    e.hud = gtasa::hudplace::cardZones(e.pic, 2, false, nullptr); // San Andreas' HUD at its places, Screen edges
     return e;
 }
 
@@ -208,7 +210,7 @@ int main()
         CHECK(p.rule == 2);
         CHECK(p.rect.t >= 0 && p.rect.b < 300);
         CHECK(std::fabs((p.rect.l + p.rect.r) / 2 - 960) < 2);
-        for (const Rect &z : hudZones(e))
+        for (const Rect &z : e.hud)
         {
             const Rect s{e.pic.l + z.l / 640 * e.pic.w(), e.pic.t + z.t / 448 * e.pic.h(), e.pic.l + z.r / 640 * e.pic.w(), e.pic.t + z.b / 448 * e.pic.h()};
             CHECK(!overlaps(s, p.rect));
@@ -217,7 +219,7 @@ int main()
         Env e43 = makeEnv(1280, 960, 4, 3, 16);
         const Placed p43 = arrange(e43, makeUnlock("T", "d"), adv);
         CHECK(p43.rule >= 2);
-        for (const Rect &z : hudZones(e43))
+        for (const Rect &z : e43.hud)
         {
             const Rect s{e43.pic.l + z.l / 640 * e43.pic.w(), e43.pic.t + z.t / 448 * e43.pic.h(), e43.pic.l + z.r / 640 * e43.pic.w(), e43.pic.t + z.b / 448 * e43.pic.h()};
             CHECK(p43.rule == 5 || !overlaps(s, p43.rect));
@@ -258,10 +260,9 @@ int main()
         }
         // HUD zones follow the picture: wide picture, edges layout: the zones hug the sides and the middle is free
         Env w2 = makeEnv(2560, 1080, 64, 27, 18);
-        const std::vector<Rect> zw = hudZones(w2);
+        const std::vector<Rect> zw = w2.hud;
         CHECK(!zw.empty() && zw[0].l > 500.0f); // the cluster at the right (squeezed toward the right edge)
-        w2.hudLayout = 0; // keep 4:3: the HUD stays in the middle 4:3 frame
-        CHECK(hudZones(w2)[0].l > 400.0f);
+        CHECK(gtasa::hudplace::cardZones(w2.pic, 0, false, nullptr)[0].l > 400.0f); // keep 4:3: the HUD stays in the middle 4:3 frame
     }
     // ---- the card counter survives a reset (the stale-place bug: 09_touch_16x9 of the first live check) ----
     {

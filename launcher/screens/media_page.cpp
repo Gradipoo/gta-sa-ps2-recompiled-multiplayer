@@ -5,7 +5,7 @@
 #include "shell.h"
 
 #include "core/i18n.h"
-#include "game/sa_toolkeys_core.h"
+#include "core/input/tool_keys_core.h"
 #include "core/png.h"
 #include "model/media.h"
 #include "model/os.h"
@@ -50,6 +50,7 @@ namespace screens
         // the filter's options, in order: all, then one kind each
         constexpr int kFilterAll = -1;
         constexpr int kFilters[] = {kFilterAll, int(md::Kind::Screenshot), int(md::Kind::Photo), int(md::Kind::Video), int(md::Kind::Capture)};
+        constexpr int kPhotoFilter = 2; // left out where the game has no camera of this kind (App::photosFolder)
 
         // the item's thumbnail, read off the UI thread (and kept by model/thumbs.h, so it is there again after a scroll or a
         // return to the page); null while it is read or when it can't be. `visible`: on screen now, read before the rest.
@@ -215,8 +216,8 @@ namespace screens
             constexpr size_t kPhotos = 1; // made when it is opened: the game writes it only once a photo is taken
             const float lineH = px(theme::tap(34));
             std::vector<float> widths;
-            for (const Place &p : places)
-                widths.push_back(ui::buttonWidth(tr(p.label), theme::icon::kFolder));
+            for (const Place &p : places) // a kind the game does not have takes no room
+                widths.push_back(p.path.empty() ? 0 : ui::buttonWidth(tr(p.label), theme::icon::kFolder));
             std::vector<Rect> rects;
             const float h = flowRects(widths, r.x, y, r.w, lineH, &rects);
             for (size_t i = 0; i < std::size(places); ++i)
@@ -224,6 +225,8 @@ namespace screens
                 std::error_code ec;
                 const bool there = fs::is_directory(places[i].path, ec);
                 const std::string &label = tr(places[i].label);
+                if (i == kPhotos && places[i].path.empty())
+                    continue;
                 if (ui::button(label, rects[i], ButtonStyle::Ghost, i == kPhotos ? theme::icon::kCamera : theme::icon::kFolder,
                                there || (i == kPhotos && !places[i].path.empty())))
                 {
@@ -248,13 +251,18 @@ namespace screens
         }
         {
             const bool narrow = r.w < px(560);
-            const std::vector<std::string> options = {
+            std::vector<std::string> options = {
                 narrow ? trf("All {0}", {std::to_string(counts[0])}) : trf("All ({0})", {std::to_string(counts[0])}),
                 narrow ? trf("Shots {0}", {std::to_string(counts[1])}) : trf("Screenshots ({0})", {std::to_string(counts[1])}),
                 narrow ? trf("Photos {0}", {std::to_string(counts[2])}) : trf("Photos ({0})", {std::to_string(counts[2])}),
                 narrow ? trf("Videos {0}", {std::to_string(counts[3])}) : trf("Videos ({0})", {std::to_string(counts[3])}),
                 narrow ? trf("Bugs {0}", {std::to_string(counts[4])}) : trf("Bug captures ({0})", {std::to_string(counts[4])})};
-            ui::segmented("#media-filter", {r.x, y, std::min(r.w, px(760)), px(theme::tap(38))}, options, g.filter);
+            const bool photos = !g.roots.photos.empty();
+            int chosen = photos || g.filter < kPhotoFilter ? g.filter : g.filter - 1;
+            if (!photos)
+                options.erase(options.begin() + kPhotoFilter);
+            ui::segmented("#media-filter", {r.x, y, std::min(r.w, px(760)), px(theme::tap(38))}, options, chosen);
+            g.filter = photos || chosen < kPhotoFilter ? chosen : chosen + 1;
             y += px(theme::tap(38)) + px(10);
         }
         ui::label(kFontBody, px(theme::smallText()), {r.x, y, r.w, px(18)}, theme::kFaint,
@@ -436,7 +444,7 @@ namespace screens
             ui::card(box);
             drawIcon(kFontIcons, px(24), box.x + px(34), box.cy(), theme::kFaint, theme::icon::kOpenFile);
             ui::paragraph(kFontBody, px(theme::bodyText()), {box.x + px(66), box.y + px(16), box.w - px(82), 0}, theme::kDim,
-                          g.items.empty() ? trf("Nothing yet. In the game, {0} takes a screenshot and {1} records a video.", {app.toolKeyOrTrainer(int(gtasa::toolkeys::Tool::Screenshot)), app.toolKeyOrTrainer(int(gtasa::toolkeys::Tool::Record))})
+                          g.items.empty() ? trf("Nothing yet. In the game, {0} takes a screenshot and {1} records a video.", {app.toolKeyOrTrainer(int(core::toolkeys::Tool::Screenshot)), app.toolKeyOrTrainer(int(core::toolkeys::Tool::Record))})
                                           : tr("Nothing of this kind yet."));
             y += box.h + px(10);
         }
@@ -514,7 +522,7 @@ namespace screens
             ui::label(kFontBody, px(theme::smallText()), {pic.x + px(12), pic.cy() + px(8), pic.w - px(24), px(20)}, theme::kDim,
                       tr("No pictures yet"), ui::Align::Centre);
             ui::label(kFontBody, px(theme::smallText()), {pic.x, card.bottom() - px(36), pic.w, px(24)}, theme::kFaint,
-                      trf("{0} in the game takes a screenshot", {app.toolKeyOrTrainer(int(gtasa::toolkeys::Tool::Screenshot))}));
+                      trf("{0} in the game takes a screenshot", {app.toolKeyOrTrainer(int(core::toolkeys::Tool::Screenshot))}));
             gal = Gallery{};
         }
         else

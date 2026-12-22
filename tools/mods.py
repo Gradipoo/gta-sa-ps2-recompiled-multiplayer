@@ -2,14 +2,15 @@
 """The mods folder from outside the game: list, install, switch on / off, remove. Standard library only.
 
     python tools/mods.py list                      the mods, their state and kind (JSON with --progress json)
-    python tools/mods.py install PATH... [--one]   .zip files, folders and single mod files into the mods folder; a .7z / .rar goes
+    python tools/mods.py install PATH... [--one]   .zip files, folders and single mod files into the mods folder; a .7z / .rar
                                                    is unpacked with an installed unar / 7zz / 7z / unrar / bsdtar when there is one,
                                                    else it goes to the inbox (mods/_install): the game unpacks it when it starts
+                                                   (an Install Creator installer, .exe, always does; it is never run)
     python tools/mods.py enable-all | disable-all  every mod
     python tools/mods.py earlier NAME | later NAME  the load order (a later mod wins the files it shares)
     python tools/mods.py enable NAME | disable NAME   the switch the in-game manager (F6) has (mods/modmanager.ini);
                                                       several names: all of them at once (a pack's switch)
-    python tools/mods.py allow NAME | revoke NAME  script access (modmanager.ini [allow] NAME=cleo_globals, as the in-game manager writes it)
+    python tools/mods.py allow NAME | revoke NAME  script access: on for every mod; revoke takes it away (modmanager.ini [allow] NAME=no_globals)
     python tools/mods.py remove NAME               moves the mod out of the mods folder into mods-removed/ beside it
     python tools/mods.py where                     prints the mods folder
     python tools/mods.py profile list|show|new|save|switch|delete|rename   named sets of mods that are on (+ load order)
@@ -26,17 +27,16 @@ build/sa.ini, else <data>/mods (<data>: tools/backup.py). `install` lays a mod o
 (src/game/sa_modmgr.cpp place: wrapper folders such as "GTA San Andreas/" or a lone top folder are stripped, a
 "modloader/" folder holds one mod per sub folder, a folder whose sub folders each hold mod files is a pack split into one
 mod per part unless --one). It is unpacked into <mods>/.staging first and moved into place only when the layout is
-known. Zip entries with absolute paths, "..", drive letters or links are refused; limits: 200 000 entries, 8 GB per
-file, and a zip or folder whose mods are over 2 GB needs --big. A zip's big files go to the disk piece by piece:
-the free space is checked for what the zip's directory says before anything is written, no file gets more bytes than its entry says,
+known. Zip entries with absolute paths, "..", drive letters or links are refused. What fits on the disk is installed: there is
+no other limit on sizes or on the number of files. A zip's big files go to the disk piece by piece: the free space is checked for what the zip's directory says before anything is written, no file gets more bytes than its entry says,
 and a size or checksum that differs stops the install, which then leaves nothing. --skip PART leaves a part of a PC game folder's
 modloader/ out (its folder name holds the text). --replace TEXT: when this install brings a mod whose name holds it, the mods of other
 packs with it in their name are set aside (mods-removed). A .7z / .rar is unpacked by an unpacker that is already installed (unar, 7zz /
 7z / 7za, unrar, bsdtar, the system's tar on macOS and Windows; looked up in PATH, run with an argument list, never a shell, nothing
 downloaded; SA_MODS_EXTERNAL=0 turns it off). 7-Zip and bsdtar list it first: its names, links and sizes are checked and the free
-space too before anything is written, as for a zip. One that nothing here can list: 2 GB at most. It is unpacked into the staging
+space too before anything is written, as for a zip. One that nothing here can list is watched: it stops before the disk is full. It is unpacked into the staging
 folder and checked again there; without an unpacker, or when it fails, the archive is
-copied into the inbox and the game opens it with libarchive (and the same unpackers) before it starts. docs/MODS.md says
+copied into the inbox and the game opens it with its own reader before it starts. docs/MODS.md says
 what the game does with each file type.
 """
 import argparse
@@ -61,13 +61,7 @@ import backup  # noqa: E402  (data_dir)
 import mod_status  # noqa: E402
 import sa_paths  # noqa: E402  (free_bytes)
 
-MAX_ENTRIES = 200000
-MAX_FILE = 8192 << 20         # the size rules of src/game/sa_mod_limits.h (tools/imgtxd_check.py compares them)
-MAX_TOTAL = 2048 << 20        # over it: asked first (--big is the yes), then the free space counts; a .7z / .rar that cannot be listed: the most
-MAX_IMG_ARCHIVED = 8192 << 20  # an .img: the loader reads its entries one at a time, and a zip's is written piece by piece
-MAX_IMG_FOLDER = 8192 << 20
-DISK_RESERVE = 1024 << 20     # left free after a big copy
-ASK_BIG = "mod_ask_big"       # the failure code whose message is a question: the same command with --big is the yes
+DISK_RESERVE = 1024 << 20     # left free after a big copy: the one size rule (src/core/mods/mod_limits.h; tools/imgtxd_check.py compares them)
 ASK_PASSWORD = "mod_password"  # a copy with a password: the launcher asks for it and runs the command again with SA_MOD_PASSWORD set
 PASSWORD_ENV = "SA_MOD_PASSWORD"  # the password goes in by this environment variable (never an argument another program can list), read once by main()
 SECRET = {"password": ""}     # what the person typed; never printed, never logged, never passed to a tool in an argument
@@ -199,7 +193,6 @@ class Meter:
                  mods_done=self.mods_done, mods_total=self.mods_total, mod=self.mod)
 
 
-MAX_RATIO = 500  # an entry over 16 MB that packs better than this is no real file (src/game/sa_mod_install.cpp has the same rule)
 SLOW_MS = int(os.environ.get("SA_MODS_TEST_SLOW_MS", "0") or 0) if os.environ.get("SA_MODS_TEST_SLOW_MS", "").isdigit() else 0  # tests: a slow disk, so a Cancel lands in the middle
 METER = Meter()
 
@@ -249,15 +242,16 @@ def clean_name(name):
 
 def without_site_id(name):
     """Download sites put an id in front of the file name ("1294601349_tvr_sagaris"): dropped, as withoutSiteId in
-    src/game/sa_mod_install.cpp does."""
+    src/core/mods/mod_install.cpp does."""
     us = name.find("_")
     if 8 <= us <= 10 and us + 1 < len(name):
         ident = name[:us]
         digits = ident.isascii() and ident.isdigit()
         token = ident.isascii() and ident.isalnum() and any(c.isdigit() for c in ident) and any(c.isalpha() for c in ident)
         if digits or token:
-            return name[us + 1:]
-    return name
+            name = name[us + 1:]
+    nexus = re.fullmatch(r"(.*\S) \d+ \S+ \d{4}-\d\d-\d\dT\d\d-\d\dZ \w+", name, re.ASCII)  # Nexus Mods: behind the name
+    return nexus.group(1) if nexus else name
 
 
 def unique_dir(root, name):
@@ -288,13 +282,6 @@ def safe_member(name):
     return "/".join(parts)
 
 
-def check_archived_size(rel, size):
-    img = ext(rel) == ".img"
-    most = MAX_IMG_ARCHIVED if img else MAX_FILE
-    if size > most:
-        tc.fail("%s is larger than %d MB" % (rel, most >> 20), "mod_too_big")
-
-
 def game_folder_prefix(rels):
     """The folder that is a whole PC game folder holding modloader/, as a tuple of path parts (() = the top), else None.
     `rels`: file paths with '/'. It is one when modloader/ sits next to two of the game's own folders (audio, models ...) or
@@ -322,10 +309,10 @@ def skipped_part(part):
     return "/" in part and any(s and s.lower() in name for s in PACK.get("skip", []))
 
 
-def game_folder_plan(files, archived):
+def game_folder_plan(files):
     """`files`: [(rel, size)] of a zip or a folder. None when it is not a whole PC game folder. Else (kept, left): `kept` the
     set of rel paths that are mods (the parts of modloader/ and CLEO/), `left` [(what, files, bytes, why)] for the rest.
-    A part of modloader/ that holds a file over the size limit, or that the player skipped, is left out whole."""
+    A part of modloader/ that the player skipped is left out whole."""
     prefix = game_folder_prefix([r for r, _ in files])
     if prefix is None:
         return None
@@ -355,11 +342,8 @@ def game_folder_plan(files, archived):
         part = (parts[n] + "/" + parts[n + 1]) if side == "modloader" and len(parts) > n + 2 else parts[n]
         keep[rel] = part
         parts_size[part] = parts_size.get(part, 0) + size
-        most = (MAX_IMG_ARCHIVED if archived else MAX_IMG_FOLDER) if ext(rel) == ".img" else MAX_FILE
         if skipped_part(part):
             parts_bad[part] = NOT_CHOSEN
-        elif size > most:
-            parts_bad[part] = "%s is over %d MB" % (parts[-1], most >> 20)
     left = [(label, g[0], g[1], g[2]) for label, g in sorted(groups.items())]
     if natives[0]:
         left.append(("PC plug-ins (.asi .dll .exe .cleo)", natives[0], natives[1], "native PC code never runs here"))
@@ -485,10 +469,8 @@ def entry_name(info):
 
 def zip_plan(z):
     """What an install takes out of the open zip `z`, from its directory alone: (chosen [(info, rel)], {rel: part} or {}, what a whole
-    PC game folder leaves out or None, bytes). An entry that is unsafe, or over the size rules, stops the command (tc.fail)."""
+    PC game folder leaves out or None, bytes). An entry that is unsafe stops the command (tc.fail)."""
     infos = z.infolist()
-    if len(infos) > MAX_ENTRIES:
-        tc.fail("the zip has more than %d entries" % MAX_ENTRIES, "mod_too_big")
     items = []
     for info in infos:
         rel = safe_member(entry_name(info))
@@ -498,25 +480,12 @@ def zip_plan(z):
             tc.fail("the zip holds a link (%s): refused" % info.filename, "mod_unsafe")
         if rel and not info.is_dir():
             items.append((info, rel))
-    plan = game_folder_plan([(rel, info.file_size) for info, rel in items], True)
+    plan = game_folder_plan([(rel, info.file_size) for info, rel in items])
     chosen = [(info, rel) for info, rel in items if not plan or rel in plan[0]]
-    for info, rel in chosen:
-        check_archived_size(rel, info.file_size)
-        if info.file_size > 16 << 20 and info.file_size > MAX_RATIO * max(1, info.compress_size):
-            tc.fail("suspicious compression ratio in %s: refused" % rel, "mod_failed")
     return chosen, plan[0] if plan else {}, plan[1] if plan else None, sum(info.file_size for info, _ in chosen)
 
 
-def zip_bytes(path):
-    """What the mods in the zip `path` take on the disk; 0 when it cannot be read (the install says why)."""
-    try:
-        with zipfile.ZipFile(path) as z:
-            return zip_plan(z)[3]
-    except (OSError, zipfile.BadZipFile, UnicodeDecodeError):
-        return 0
-
-
-def unzip(path, dest, space_at=None, big=False):
+def unzip(path, dest, space_at=None):
     """Unpacks a zip into `dest`; a whole PC game folder only as far as modloader/ and CLEO/ go (game_folder_plan): what
     was left out is added to NOTES. Stages: check (the entries, the sizes), space, unpack (the meter). An entry of gigabytes goes to
     the disk in pieces; no entry gets more bytes than the directory says (what check_space was asked for)."""
@@ -534,8 +503,6 @@ def unzip(path, dest, space_at=None, big=False):
         if left:
             NOTES.append(left_out_text(left))
             LEFT[:] = left_out_data(left)
-        if total > MAX_TOTAL and not big:
-            tc.fail(big_question(os.path.basename(path), total), ASK_BIG)
         try:
             bad = z.testzip() if total < (64 << 20) else None  # small archives: every file is read once to find a damaged one
         except RuntimeError:  # ZipCrypto: the password's check byte does not fit
@@ -595,7 +562,7 @@ EXTERNAL_NAMES = ("unar", "7zz", "7z", "7za", "unrar", "bsdtar") + (("tar",) if 
 
 def external_tools():
     """The unpackers found on this computer, best first: [(name, path)]. Only these names, only in PATH and the usual install
-    folders (the same list as src/game/sa_mod_external.h). SA_MODS_EXTERNAL=0: none."""
+    folders (the same list as src/core/mods/mod_external.h). SA_MODS_EXTERNAL=0: none."""
     if os.environ.get("SA_MODS_EXTERNAL", "") == "0":
         return []
     dirs = [d for d in os.environ.get("PATH", "").split(os.pathsep) if d]
@@ -618,7 +585,7 @@ def external_tools():
 
 
 def external_argv(name, path, archive, out):
-    """The argument list (no shell) that unpacks `archive` into `out`; the same as src/game/sa_mod_external.h."""
+    """The argument list (no shell) that unpacks `archive` into `out`; the same as src/core/mods/mod_external.h."""
     if name == "unar":
         return [path, "-q", "-D", "-f", "-o", out, archive]
     if name == "unrar":
@@ -637,7 +604,7 @@ def external_env():
 
 
 def list_argv(name, path, archive):
-    """The argument list that lists `archive` with sizes; None for a tool that is not asked (the same as src/game/sa_mod_external.h)."""
+    """The argument list that lists `archive` with sizes; None for a tool that is not asked (the same as src/core/mods/mod_external.h)."""
     if name in ("7zz", "7z", "7za"):
         return [path, "l", "-slt", "-ba", "-sccUTF-8", "--", archive]
     return [path, "-t", "-v", "-f", archive] if name in ("bsdtar", "tar") else None
@@ -687,24 +654,16 @@ def list_external(archive):
     return None
 
 
-def archive_bytes(path):
-    """What an archive takes on the disk (zip_bytes; a .7z / .rar from its listing); 0 when it cannot be read here."""
-    return zip_bytes(path) if ext(path) == ".zip" else sum(size for _, size, _ in list_external(path) or ())
-
-
 def external_plan(archive):
     """The bytes a .7z / .rar unpacks to, from its listing, after the checks a zip gets; None when nothing here can list it."""
     files = list_external(archive)
     if files is None:
         return None
-    if len(files) > MAX_ENTRIES:
-        tc.fail("the archive has more than %d entries" % MAX_ENTRIES, "mod_too_big")
     for rel, size, kind in files:
         if safe_member(rel) is None:
             tc.fail("the archive holds an unsafe path (%s): refused" % rel[:60], "mod_unsafe")
         if kind == "link":
             tc.fail("the archive holds a link (%s): refused" % rel[:60], "mod_unsafe")
-        check_archived_size(rel, size)
     return sum(size for _, size, _ in files)
 
 
@@ -717,7 +676,7 @@ def archive_tools(archive):
 def keep_game_mods(folder):
     """An unpacked PC game folder: everything that is not a mod goes (game_folder_plan), as it is never taken out of a zip."""
     files = folder_files(folder)
-    plan = game_folder_plan([(rel, size) for rel, _, size in files], True)
+    plan = game_folder_plan([(rel, size) for rel, _, size in files])
     if not plan:
         return
     for rel, path, _ in files:
@@ -728,10 +687,9 @@ def keep_game_mods(folder):
 
 
 def tree_size(folder):
-    """(entries, bytes) of a tree without following links."""
-    entries = total = 0
-    for d, dirs, files in os.walk(folder):
-        entries += len(dirs) + len(files)
+    """The bytes of a tree without following links."""
+    total = 0
+    for d, _, files in os.walk(folder):
         for f in files:
             try:
                 st = os.lstat(os.path.join(d, f))
@@ -739,7 +697,7 @@ def tree_size(folder):
                     total += st.st_size
             except OSError:
                 pass
-    return entries, total
+    return total
 
 
 def no_unpacker_hint():
@@ -749,8 +707,9 @@ def no_unpacker_hint():
             "(macOS: brew install unar; Windows: winget install 7zip.7zip; Linux: sudo apt install unar). The launcher and the game unpack it without one" % fix)
 
 
-def run_external(argv, work, log, total, most, secret=""):
-    """Runs an unpacker and shows its progress by what it has written into `work`. (exit code, stopped because it wrote over `most`).
+def run_external(argv, work, log, total, secret=""):
+    """Runs an unpacker and shows its progress by what it has written into `work`. (exit code, why it was stopped or ""):
+    it wrote more than the archive's list said (`total`; None: there is no list), or the disk runs out.
     `secret` (a password) goes in on the tool's standard input, one line: never in `argv`, where any program could list it."""
     proc = subprocess.Popen(argv, stdin=subprocess.PIPE if secret else subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=external_env())
     if secret:
@@ -762,11 +721,13 @@ def run_external(argv, work, log, total, most, secret=""):
     try:
         while True:
             try:
-                return proc.wait(0.5), False
+                return proc.wait(0.5), ""
             except subprocess.TimeoutExpired:
-                n, b = tree_size(work)
-                if n > 2 * MAX_ENTRIES or b > most:
-                    return 1, True
+                b = tree_size(work)
+                if total is not None and b > total + (1 << 20):
+                    return 1, "mod_too_big"
+                if free_room(work) < space_reserve(b):
+                    return 1, "no_space"
                 if total:
                     METER.add(max(0, b - METER.done))
     finally:  # too much, or Cancel (SystemExit): the tool does not go on alone
@@ -775,10 +736,10 @@ def run_external(argv, work, log, total, most, secret=""):
             proc.wait()
 
 
-def unpack_external(archive, dest, space_at=None, big=False):
+def unpack_external(archive, dest, space_at=None):
     """Unpacks a .rar / .7z with the first installed unpacker that works into `dest` (empty), checking the tree like unzip.
     (True, ""): unpacked. (False, why): no tool, or none could open it (the caller keeps the archive in the inbox and says why).
-    An unsafe or too big archive stops the command (tc.fail), as a zip does."""
+    An unsafe archive stops the command (tc.fail), as a zip does."""
     tools = archive_tools(archive)
     secret = SECRET["password"]
     if secret:  # only the tools that read it from stdin
@@ -790,12 +751,9 @@ def unpack_external(archive, dest, space_at=None, big=False):
     tc.stage("check", "Checking the archive")
     total = external_plan(archive)  # None: no tool here can list it, so it is watched while it is unpacked
     if total is not None:
-        if total > MAX_TOTAL and not big:
-            tc.fail(big_question(os.path.basename(archive), total), ASK_BIG)
         check_space(space_at or dest, total)
     else:  # no tool here can say what is in it: at least its own size must fit
         check_space(space_at or dest, os.path.getsize(archive))
-    most = MAX_TOTAL if total is None else total + (1 << 20)
     tc.stage("unpack", "Unpacking")
     METER.reset(total or 0, 1)
     METER.mod = os.path.basename(archive)
@@ -808,22 +766,22 @@ def unpack_external(archive, dest, space_at=None, big=False):
         METER.done = 0
         with tempfile.TemporaryFile(dir=os.path.dirname(dest)) as log:  # beside the mods, like everything an install writes
             try:
-                code, over = run_external(external_argv(name, path, archive, work), work, log, total, most, secret if name in PASSWORD_TOOLS else "")
+                code, over = run_external(external_argv(name, path, archive, work), work, log, total, secret if name in PASSWORD_TOOLS else "")
             except OSError:
                 continue
             if code != 0:
                 log.seek(0)
                 said = log.read(1 << 16).decode("utf-8", "replace").lower()
                 locked = locked or any(w in said for w in ("password", "passphrase", "encrypted", "break signaled"))
-        if over:
-            tc.fail("the archive unpacks to more than %d MB or %d entries: unpack it yourself and install the folder" % (most >> 20, MAX_ENTRIES), "mod_too_big")
-        if code != 0 and free_room(dest) < 64 << 20:
+        if over == "mod_too_big":
+            tc.fail("the archive unpacks to more than it says (%s): refused" % gb_text(total), over)
+        if over or (code != 0 and free_room(dest) < 64 << 20):
             tc.fail("not enough disk space: the disk filled up while it was unpacked. Free some space and press Try again.", "no_space")
         if code != 0 or not os.listdir(work):
             continue
         if [n for n in os.listdir(dest) if n != ".sa-ext"]:  # a tool wrote "../x": outside the unpacking folder
             tc.fail("the archive holds an unsafe path (a file outside the unpacking folder): refused", "mod_unsafe")
-        count = size = 0
+        size = 0
         for d, dirs, files in os.walk(work):
             for n in dirs + files:
                 p = os.path.join(d, n)
@@ -831,16 +789,12 @@ def unpack_external(archive, dest, space_at=None, big=False):
                 if safe_member(rel) != rel:
                     tc.fail("the archive holds an unsafe path (%s): refused" % rel, "mod_unsafe")
                 st = os.lstat(p)
-                count += not stat.S_ISDIR(st.st_mode)
-                if count > MAX_ENTRIES:
-                    tc.fail("the archive has more than %d entries" % MAX_ENTRIES, "mod_too_big")
                 if stat.S_ISLNK(st.st_mode) or not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode)):
                     os.remove(p)  # links and special files are never kept
                 elif stat.S_ISREG(st.st_mode):
-                    check_archived_size(rel, st.st_size)
                     size += st.st_size
-                    if size > most:
-                        tc.fail("the archive unpacks to more than %d MB: unpack it yourself and install the folder" % (most >> 20), "mod_too_big")
+                    if total is not None and size > total + (1 << 20):
+                        tc.fail("the archive unpacks to more than it says (%s): refused" % gb_text(total), "mod_too_big")
         for n in os.listdir(work):
             shutil.move(os.path.join(work, n), os.path.join(dest, n))
         shutil.rmtree(work, ignore_errors=True)
@@ -864,12 +818,8 @@ def password_tool_hint():
 
 
 def gb_text(n):
-    """8.5 GB, 340 MB (gbText of src/game/sa_mod_limits.h)."""
+    """8.5 GB, 340 MB (gbText of src/core/mods/mod_limits.h)."""
     return "%.1f GB" % (n / (1 << 30)) if n >= 1000 << 20 else "%d MB" % ((n + (1 << 20) - 1) >> 20)
-
-
-def big_question(name, size):
-    return "%s is %s. Big mods take disk space and memory. Install it anyway?" % (name, gb_text(size))
 
 
 def clone_file(src, dst):
@@ -884,7 +834,7 @@ def clone_file(src, dst):
 
 
 def folder_files(src):
-    """[(rel, abs path, size)] of the regular files below `src` (no links followed), refusing more than MAX_ENTRIES."""
+    """[(rel, abs path, size)] of the regular files below `src` (no links followed)."""
     files = []
     for d, dirs, names in os.walk(src):
         dirs[:] = [x for x in dirs if not os.path.islink(os.path.join(d, x))]
@@ -893,21 +843,19 @@ def folder_files(src):
             if os.path.islink(p) or not os.path.isfile(p):
                 continue
             files.append((os.path.relpath(p, src).replace(os.sep, "/"), p, os.path.getsize(p)))
-            if len(files) > MAX_ENTRIES:
-                tc.fail("the folder has more than %d files" % MAX_ENTRIES, "mod_too_big")
     return files
 
 
 def folder_plan(src):
     """(files to copy [(rel, path, size)], what a whole PC game folder leaves out or None, {rel: part} or {}) for a folder."""
     files = folder_files(src)
-    plan = game_folder_plan([(rel, size) for rel, _, size in files], False)
+    plan = game_folder_plan([(rel, size) for rel, _, size in files])
     if plan:
         files = [f for f in files if f[0] in plan[0]]
     return files, plan[1] if plan else None, plan[0] if plan else {}
 
 
-def copy_folder(src, dest, big=False, space_at=None):
+def copy_folder(src, dest, space_at=None):
     tc.stage("check", "Looking through the folder")
     chosen, left, parts = folder_plan(src)
     if left:
@@ -916,12 +864,7 @@ def copy_folder(src, dest, big=False, space_at=None):
     total = 0
     for rel, p, size in chosen:
         os.makedirs(os.path.dirname(os.path.join(dest, rel)), exist_ok=True)
-        most = MAX_IMG_FOLDER if ext(rel) == ".img" else MAX_FILE
-        if size > most:
-            tc.fail("%s is larger than %d MB" % (os.path.basename(rel), most >> 20), "mod_too_big")
         total += size
-    if total > MAX_TOTAL and not big:
-        tc.fail(big_question(os.path.basename(src), total), ASK_BIG)
     if sys.platform != "darwin":  # APFS shares the blocks of a big file (clone_file): there the space is checked at the first real copy
         check_space(space_at or dest, total)
     else:
@@ -979,7 +922,7 @@ def cleo_parts(side):
     """The script sets in the CLEO/ of a whole PC game folder that are mods of their own: a sub folder with its own starting
     scripts, when other scripts stay outside it. It stays with the rest when the two belong together: a file outside has the
     folder's name, a script outside names a path in the folder, or one of its scripts names a file that lies loose in CLEO/.
-    Returns the folder names (cleoParts of src/game/sa_mod_install.cpp: the same rule)."""
+    Returns the folder names (cleoParts of src/core/mods/mod_install.cpp: the same rule)."""
     files = [(rel, p) for rel, p, _ in folder_files(side)]
     loose = [rel.lower() for rel, _ in files if "/" not in rel]
     texts = {}
@@ -1087,7 +1030,7 @@ MPACK_FILES = (("scr.scm", ("data", "script", "main.scm")), ("script.img", ("dat
 
 def pc_folders(staging):
     """PC-only folder shapes in the unpacked tree, laid out as a mod folder before it is placed (pcFolders of
-    src/game/sa_mod_install.cpp: the same rules)."""
+    src/core/mods/mod_install.cpp: the same rules)."""
     for base, dirs, files in list(os.walk(staging)):
         here = {n.lower(): n for n in files}
         if "scr.scm" in here:
@@ -1108,7 +1051,7 @@ def place(staging, fallback, root, one, source_name):
     remove_junk(staging)
     pc_folders(staging)
     top, candidate, via_modloader, into_mod, sides = staging, "", False, False, None
-    beside = []  # game-tree folders next to modloader/ (Effects Loader's models/effects/): one more mod each (sa_mod_install.cpp planLayout)
+    beside = []  # game-tree folders next to modloader/ (Effects Loader's models/effects/): one more mod each (src/core/mods/mod_install.cpp planLayout)
     for _ in range(5):
         dirs, other = [], False
         for c in children(top):
@@ -1450,7 +1393,7 @@ def finish_place(root, outs, prios, source_name):
     return made
 
 
-def install(source, one=False, keep=True, big=False, inbox=False):
+def install(source, one=False, keep=True, inbox=False):
     """One source; returns (names made, packs, archive not unpacked or None, why). A .7z / .rar that no installed unpacker could
     open is copied into the inbox (keep; the inbox installer passes False: it is there already) and named. Failures stop the
     whole command (tc.fail)."""
@@ -1475,20 +1418,22 @@ def install(source, one=False, keep=True, big=False, inbox=False):
         if os.path.isdir(source):
             if not inbox and os.path.commonpath([source, os.path.abspath(root)]) in (source, os.path.abspath(root)):
                 tc.fail("that folder is (or holds) the mods folder itself", "mod_unsafe")
-            copy_folder(source, os.path.join(staging, without_site_id(os.path.basename(source))), big, root)
+            copy_folder(source, os.path.join(staging, without_site_id(os.path.basename(source))), root)
         elif e == ".zip":
             try:
-                unzip(source, staging, root, big)
+                unzip(source, staging, root)
             except (zipfile.BadZipFile, UnicodeDecodeError):
                 tc.fail("%s is not a readable zip" % os.path.basename(source), "mod_bad_archive")
             except UseExternal:  # an AES zip: nothing was written yet
-                ok, why = unpack_external(source, staging, root, big)
+                ok, why = unpack_external(source, staging, root)
                 if not ok:
                     tc.fail(why, "mod_failed")
         elif archive_ext:
-            ok, why = unpack_external(source, staging, root, big)
-            if not ok:  # it stays in the inbox (the game also tries libarchive, then the same tools, when it starts)
+            ok, why = unpack_external(source, staging, root)
+            if not ok:  # it stays in the inbox (the game reads it itself when it starts)
                 return [], [], queue(source) if keep else os.path.basename(source), why
+        elif is_installer(source):  # read as an archive, never run: by the launcher and the game
+            return [], [], queue(source) if keep else os.path.basename(source), "the launcher (Mods) and the game read this installer"
         else:  # a single mod file: a mod of its own
             tc.stage("unpack", "Copying " + os.path.basename(source))
             size = os.path.getsize(source)
@@ -1504,23 +1449,16 @@ def install(source, one=False, keep=True, big=False, inbox=False):
     return made, packs, None, ""
 
 
-def install_many(sources, one=False, big=False):
+def install_many(sources, one=False):
     made, packs, queued, why = [], [], [], ""
     del NOTES[:]
     del LEFT[:]
     RESULT.clear()
-    for source in sources if not big else ():  # asked before anything is installed: the yes runs the whole command again
-        folder = os.path.isdir(source)
-        if not folder and ext(source) not in ARCHIVES:
-            continue
-        size = sum(f[2] for f in folder_plan(source)[0]) if folder else archive_bytes(source)  # a whole PC game folder: the size of its mods only
-        if size > MAX_TOTAL:
-            tc.fail(big_question(os.path.basename(os.path.abspath(source)), size), ASK_BIG)
     for source in sources:
         stop_if_asked()  # a Cancel that came while the mod before it was being finished
         while True:
             try:
-                m, p, q, w = install(source, one, big=big)
+                m, p, q, w = install(source, one)
                 break
             except PasswordNeeded as e:  # a terminal asks here; the launcher is told and runs the command again with the password
                 SECRET["password"] = ask_password(e)
@@ -1653,6 +1591,22 @@ def folder_bytes(path):
     return total
 
 
+def is_installer(path):
+    """A Clickteam Install Creator .exe (docs/MODS.md): an archive for src/core/mods/mod_clickteam.cpp, which looks closer."""
+    if ext(path) != ".exe":
+        return False
+    try:
+        with open(path, "rb") as f:
+            return b"wwgT)H" in f.read(8 << 20)
+    except OSError:
+        return False
+
+
+def waits(path):
+    """A file the inbox installs."""
+    return os.path.isfile(path) and (ext(path) in ARCHIVES or is_installer(path))
+
+
 def read_inbox(root):
     """What waits for the game to install it at its next start (docs/MODS.md, the inbox): archives in the inbox and in the
     mods folder, folders in the inbox (a folder in the mods folder itself is already a mod)."""
@@ -1664,7 +1618,7 @@ def read_inbox(root):
             continue
         for n in names:
             p = os.path.join(folder, n)
-            if os.path.isfile(p) and ext(n) in ARCHIVES:
+            if waits(p):
                 try:
                     waiting.append({"name": n, "size": os.path.getsize(p)})
                 except OSError:
@@ -1674,7 +1628,7 @@ def read_inbox(root):
     return waiting
 
 
-def install_inbox(big=False):
+def install_inbox():
     """Install what waits in the inbox now: archives in the mods folder and in `_install`, and folders in `_install`. A .7z / .rar
     is unpacked with an installed unpacker (unpack_external); with none, or none that can open it, it stays in the inbox and the
     message says why (the install hint). Any other failed item stays too; the others still go."""
@@ -1690,24 +1644,17 @@ def install_inbox(big=False):
             p = os.path.join(folder, n)
             if n.startswith("."):
                 continue
-            if (os.path.isfile(p) and ext(n) in ARCHIVES) or (os.path.isdir(p) and folder != root):
+            if waits(p) or (os.path.isdir(p) and folder != root):
                 items.append(p)
-    made, packs, held, why, installed, question = [], [], [], "", 0, ""
+    made, packs, held, why, installed = [], [], [], "", 0
     done = os.path.join(inbox, ".installed")
     for z in items:
         stop_if_asked()
         if os.path.isdir(z):  # read where it is: a folder can be gigabytes
-            size = 0 if big else folder_bytes(z)
-            if size > MAX_TOTAL:  # it waits for the person's yes; the others go on
-                question = question or big_question(os.path.basename(z), size)
-                continue
-            m, p, q, w = install(z, keep=False, big=big, inbox=True)
-        elif not big and archive_bytes(z) > MAX_TOTAL:
-            question = question or big_question(os.path.basename(z), archive_bytes(z))
-            continue
+            m, p, q, w = install(z, keep=False, inbox=True)
         else:  # an archive, read where it is: it can be gigabytes too
             try:
-                m, p, q, w = install(z, keep=False, big=big, inbox=True)
+                m, p, q, w = install(z, keep=False, inbox=True)
             except PasswordNeeded:  # no box in the inbox: it stays, and Add mod asks
                 m, p, q, w = [], [], os.path.basename(z), "it has a password: add it with Add mod and type the password there"
         if q:  # no unpacker (or none could open it): it stays in the inbox
@@ -1724,8 +1671,6 @@ def install_inbox(big=False):
         elif os.path.exists(target):
             os.remove(target)
         shutil.move(z, target)
-    if question and not installed:
-        tc.fail(question, ASK_BIG)
     parts = []
     if installed:
         parts.append("Installed %d mod%s from %d item%s in the inbox" % (len(made), "" if len(made) == 1 else "s", installed,
@@ -1738,17 +1683,14 @@ def install_inbox(big=False):
             tc.fail(parts[-1], "mod_failed")
     message = ". ".join(parts) or "Nothing to install in the inbox"
     print("[mods] " + message)
-    tc.event(result="ok", command="install-inbox", mods=made, queued=[], message=message, root=root,
-             **({"ask_big": question} if question else {}))
+    tc.event(result="ok", command="install-inbox", mods=made, queued=[], message=message, root=root)
 
 
-def access_of(granted, path):
-    """The [allow] line as the game reads it: script access is on for a mod with scripts unless revoked (no_globals)."""
-    parts = [t.strip() for t in granted.split(",") if t.strip()]
-    low = [t.lower() for t in parts]
-    if "no_globals" not in low and "cleo_globals" not in low and os.path.isdir(os.path.join(path, "cleo")) and os.environ.get("SA_MODS_ALLOW") != "0":
-        parts.append("cleo_globals")
-    return ",".join(t for t in parts if t.lower() != "no_globals")
+def access_of(granted):
+    """The [allow] line as the game reads it: every script permission is on unless the player revoked it (no_globals)."""
+    if "no_globals" in [t.strip().lower() for t in granted.split(",")]:
+        return ""
+    return ",".join(mod_status.PERMISSIONS)
 
 
 def listing():
@@ -1779,9 +1721,9 @@ def listing():
                      "left_off": mod_status.low(name) in left_off.get(pack_key(ini), ()),
                      "author": ini.get("author", ""), "version": ini.get("version", ""), "path": path,
                      "description": ini.get("description", ""), "homepage": ini.get("homepage", ""),
-                     "priority": priority, "added": added, "allowed": access_of(allowed.get(name.lower(), ""), path),
-                     "wants_script": os.path.isdir(os.path.join(path, "cleo")) or "cleo_globals" in ini.get("permissions", ""),
-                     "_files": mod_files(path), "_status": status, "_id": ini.get("id", ""), "_permissions": ini.get("permissions", "")})
+                     "priority": priority, "added": added, "allowed": access_of(allowed.get(name.lower(), "")),
+                     "wants_script": os.path.isdir(os.path.join(path, "cleo")) or os.path.isfile(os.path.join(path, "scripts", "main.lua")),
+                     "_files": mod_files(path), "_status": status, "_id": ini.get("id", "")})
     # conflicts: another mod that replaces the same file names; the higher priority (then the later name) wins
     for m in mods:
         m["conflicts"] = sorted(o["name"] for o in mods
@@ -1793,11 +1735,9 @@ def listing():
     on = {mod_status.low(n) for m in mods if m["enabled"] for n in (m["name"], m["title"], m["_id"]) if n}
     for m in mods:
         rec, status = records.get(mod_status.low(m["name"])), m["_status"]
-        access = any(p in (m["allowed"] + "," + m["_permissions"]).lower() for p in mod_status.PERMISSIONS)
         m["chip"], m["why"], m["why_n"], m["why_name"] = mod_status.decide(
-            rec, m["enabled"], access, status.print(), lambda name: mod_status.low(name) in on, status.guess())
-        m["wants_script"] = m["wants_script"] or m["chip"] == "needs_access"
-        for k in ("_files", "_status", "_id", "_permissions"):
+            rec, m["enabled"], bool(m["allowed"]), status.print(), lambda name: mod_status.low(name) in on, status.guess())
+        for k in ("_files", "_status", "_id"):
             del m[k]
     mods.sort(key=lambda m: (-m["added"], m["name"].lower()))
     inbox = read_inbox(root)
@@ -1814,7 +1754,7 @@ def switched_on(ini, switches, name):
     return truthy(own) if own is not None else ini.get("enabled", "1") not in ("0", "false", "no", "off")
 
 
-LEFT_OFF = "modpacks.ini"  # per pack the parts that stay off when it is switched on again (src/game/sa_mod_pack.h: the same file and rule)
+LEFT_OFF = "modpacks.ini"  # per pack the parts that stay off when it is switched on again (src/core/mods/mod_pack.h: the same file and rule)
 
 
 def pack_key(ini):
@@ -1944,7 +1884,7 @@ def set_order(given):
 
 
 def queue(source):
-    """A .7z / .rar the python tools cannot open: copied into the inbox, the game unpacks it before its next start."""
+    """A .7z / .rar or an installer the python tools cannot open: copied into the inbox, the game unpacks it before its next start."""
     root = mods_root()
     inbox = os.path.join(root, INBOX)
     os.makedirs(inbox, exist_ok=True)
@@ -1994,14 +1934,13 @@ def switch(names, on):
 
 
 def switch_script_access(name, on):
-    """allow / revoke: the same [allow] line the in-game manager writes (sa_mods.cpp setPermission): the folder name = cleo_globals;
-    revoke takes cleo_globals out (a line left empty is not written)."""
+    """allow / revoke: the same [allow] line the in-game manager writes (sa_mods.cpp setScriptAccess): every permission is on
+    for every mod; revoke writes no_globals (all of them off for this mod), allow takes it out again."""
     root, _ = find_mod(name)
     state = read_state(root)
-    perm = "cleo_globals"
     at = next((kv for kv in state["allow"] if kv[0].lower() == name.lower()), None)
-    parts = [t.strip() for t in (at[1] if at else "").split(",") if t.strip() and t.strip().lower() not in (perm, "no_globals")]
-    parts.append(perm if on else "no_globals")  # on by default: a revoke is written down
+    parts = [t.strip() for t in (at[1] if at else "").split(",") if t.strip() and t.strip().lower() != "no_globals"]
+    parts += [] if on else ["no_globals"]
     if at:
         at[1] = ",".join(parts)
     else:
@@ -2101,7 +2040,7 @@ def main():
     i.add_argument("--leave-out", action="append", default=[], help="a file of this name is not installed (repeatable)")
     i.add_argument("--replace", action="append", default=[], help="mods of other packs with this in their name are set aside when the install brings one (repeatable)")
     for p in (i, sub.add_parser("install-inbox", parents=[after])):
-        p.add_argument("--big", action="store_true", help="yes, install a zip or folder over %d MB" % (MAX_TOTAL >> 20))
+        p.add_argument("--big", action="store_true", help=argparse.SUPPRESS)  # older scripts: there is nothing to ask any more
     sub.add_parser("cleanup", parents=[after])
     sub.add_parser("remove-pack", parents=[after]).add_argument("name")
     sub.add_parser("enable-all", parents=[after])
@@ -2136,13 +2075,13 @@ def main():
                 tc.fail("--priority wants PART=NUMBER", "bad_arguments")
             prio[k] = int(v)
         PACK.update({"id": a.pack_id, "name": a.pack_name, "version": a.pack_version, "leave_off": a.leave_off, "priority": prio, "skip": a.skip, "replace": a.replace, "leave_out": a.leave_out})
-        install_many(a.path, a.one, a.big)
+        install_many(a.path, a.one)
     elif a.cmd == "cleanup":
         cleanup()
     elif a.cmd == "remove-pack":
         remove_pack(a.name)
     elif a.cmd == "install-inbox":
-        install_inbox(a.big)
+        install_inbox()
     elif a.cmd in ("enable-all", "disable-all"):
         switch_all(a.cmd == "enable-all")
     elif a.cmd in ("earlier", "later"):

@@ -7,11 +7,11 @@
 
 namespace sa::pedpose
 {
-    using namespace rwpc;
+    using namespace core::rw::pc;
 
     namespace
     {
-        constexpr auto dist = sa_util::dist3; // util/vec3.h; det3: sa_rwpc.h
+        constexpr auto dist = sa_util::dist3; // util/vec3.h; det3: rwpc.h
     }
 
     bool buildRig(const Clump &pc, const Clump &console, const std::vector<Mat> &consoleInvBind, const std::function<int(int)> &slotOf, Rig &out)

@@ -10,18 +10,87 @@ end has the details of the checks.
 
 ## What the app is, and why it is personal
 
-iOS runs only code that is signed together with the app: there is no loading of a separately made library at run time
-(Android's game pack, `docs/ANDROID.md`, can't work here), no JIT, nothing unsigned. So the code recompiled from your
-disc is linked into the app's own executable, and the app is signed with your certificate on your Mac. That makes the
+iOS runs only code that is signed together with the app: nothing can be added to an installed app (as Android's game pack is,
+`docs/ANDROID.md`), and nothing unsigned runs. So the code recompiled from your
+disc is a library inside the app (the game pack, below), and the app is signed with your certificate on your Mac. That makes the
 app itself personal, like the desktop build in `build/`:
 
-- **Never share the `.app`, never turn it into an `.ipa`, never upload it.** It contains code recompiled from your
-  disc. `tools/ios.py` has no export or archive command on purpose. Someone else gets the game by building their own
-  copy from their own disc: `docs/SIDELOAD.md` lists the steps.
+- **Never share the `.app` or the personal `.ipa`, never upload them.** They contain code recompiled from your disc. Someone else gets
+  the game by making their own copy from their own disc: `docs/SIDELOAD.md` lists the steps.
 - **No disc data inside it.** The app asks for your disc image and reads it in place; nothing from the disc is copied
   into the bundle or the repository.
 - Nothing about you is stored in the repository: your team, certificate and device live in `build/ios/local.json`
   (gitignored, this Mac only).
+
+## The game pack: shell app + `Frameworks/`
+
+The shared form for every game: a **shell** (the app with the runtime and no game code, which may be given to anyone) and a **game
+pack** (the code recompiled from a player's own disc, which may not). The pack goes into the shell on the player's computer, and the
+sideload tool signs the whole afterwards. San Andreas, Bully and GTA Stories are all built this way.
+
+One game is one library, `librecomp_game_<id>.dylib` (`<id>`: `sa`, `bully`, `vcs`, `lcs`), for iOS arm64,
+install name `@rpath/librecomp_game_<id>.dylib`. It exports:
+
+| Symbol | What it is |
+|---|---|
+| `recomp_game_stamp` | a C string: `recomp-game-pack format=1 abi=<n> headers=<16 hex digits> game=<id>`, and for a game whose tables the recompiler moves (San Andreas) ` layout=<16 hex digits>` |
+| `g_ps2RecompiledFunctionTable`, `...TableBase`, `...TableEnd`, `...TableSlotCount` | the generated function table (`ps2_runtime.h`) |
+| San Andreas: `sa_pack_info` | the code overlays, with Android's entry point (`src/android/pack_abi.h`) |
+| Bully: `bully_pack_overlay_function` | the same (`games/bully/pack_abi.h`) |
+
+The runtime's own symbols are left undefined and are found in the app's executable when the library is loaded
+(`-undefined dynamic_lookup`).
+
+**Pack file**, `<any name>.iospack`: a zip with two files at its top, `pack.json` and the library.
+
+```json
+{"format": 1, "platform": "ios", "arch": "arm64", "min_os": "16.0", "game": "vcs", "library": "librecomp_game_vcs.dylib",
+ "abi": 2, "headers": "0123456789abcdef", "size": 123, "sha256": "...", "made": 1766300000}
+```
+
+**Shell**: its `Info.plist` has the dictionary `RecompGamePack` = `format` (1), `abi` (number), `headers` (string), `layout` (string, San Andreas) and `games` (the ids it
+can run). To put a pack in: `format`, `abi` and `layout` must be equal (`layout` missing on both sides is equal), and `game` one of `games`; `size` and `sha256` must match the library. A
+different `headers` is only a warning. Then the library is copied to `Payload/<App>.app/Frameworks/<library>` and nothing else in the
+app changes. One library a game; two games in one app are two packs. **Sign after that**, never before: a library added to a signed app
+breaks its signature, and iOS loads only libraries signed by the same team as the app.
+
+**The memory right.** The shell's program carries an ad-hoc signature (`codesign -s -`: no identity, no key, nothing personal) that asks
+for `com.apple.developer.kernel.increased-memory-limit` and nothing else. The app around it stays unsigned. A sideload tool replaces that
+signature with the player's own; SideStore users report that the right is kept only when the program asks for it itself (read in their
+issue list, not tried here). `tools/ios_ipa.py check` refuses a shell without it, with more in it, or signed by somebody.
+
+**The oldest chip.** The app and the packs are compiled for the A9 (`-mcpu=apple-a9`, scheduled for newer ones): iPhones with iOS 16 start
+at the A11, iPads at the A9. It was the M1 before, with instructions an iPhone with an A11 does not have. `python3 tools/ios_arch_check.py FILE`
+(app, `.ipa`, pack) lists such instructions; `ios.py shell` runs it and writes no file when it finds one. Whether an A9 or A10 iPad
+draws the game fast enough, or at all, has not been tried.
+
+The app checks again at the start (`src/ios/game_pack.cpp`): the stamp, its `format`, `abi`, `game` and `layout`.
+
+Commands (nothing is signed, installed or uploaded; `tools/ios_ipa.py` has the parts that need no Mac):
+
+| Command | Writes |
+|---|---|
+| `python3 tools/ios.py shell`, with `--game bully` for Bully; `python3 games/stories/tools/ios.py shell` | the shell as an unsigned `.ipa`. Refused, and no file written, when it finds a library, a pack's stamp, recompiled functions, a disc's file, a signature or this computer's folder names in the app |
+| `python3 tools/ios.py pack [--game bully]`, `python3 games/stories/tools/ios.py pack --game vcs` | a player's own pack, built with Xcode |
+| `python3 games/stories/tools/ios.py ipa`, `python3 tools/ios.py ipa` | the player's own app with the game inside as an unsigned `.ipa`, for a sideload tool that signs it. Never share it |
+| `python3 tools/ios_ipa.py check FILE.ipa` | says whether a file is a clean shell |
+| `python3 tools/ios_pack.py build sa` (or `bully`, `vcs`, `lcs`) | the player's own pack, on Windows, Linux or a Mac, without Xcode |
+| `python3 tools/ios_pack.py insert SHELL.ipa lcs.iospack` | a new, unsigned `.ipa`: the shell with the pack in it. The shell file stays as it is |
+| `python3 tools/ios.py insert --shell SHELL.ipa [--game bully]`, `python3 games/stories/tools/ios.py insert --shell SHELL.ipa [DISC ...]` | both steps in one (Stories: with the disc made into code first when needed): what the launcher's **Make my iPhone app** runs, on Windows, Linux or a Mac |
+| `python3 tools/ios_pack.py info FILE` | what a pack or an `.ipa` holds |
+
+**Without a Mac.** `tools/ios_pack.py` compiles the pack with plain LLVM: the llvm-mingw a Windows build downloads anyway, pinned, the same
+version on every computer. Apple's licence ties the iOS SDK to Apple computers, so none of it is used: `tools/ios_pack_sdk/` has a small C
+header set of our own and the few names of the system libraries, and the C++ headers are LLVM's. What a game's pack is made of is
+`ios_pack.json` in the game's folder (San Andreas: `game/sa/`). Windows, Linux and a Mac make the same library, byte for byte; about a minute for Liberty City (24
+threads), 11 MB as a pack and 38 MB unpacked. The app's interface number must be the same, so a pack lasts until the app says it needs
+a new one. `python3 tools/ios_pack_check.py` checks putting a pack in; `--sdk` (a Mac with Xcode) compares the headers with the real SDK.
+
+A game moves to this form with `RECOMP_PACK_*` and `recomp_ios_pack_library()` in its `ios.cmake` (`src/ios/app.cmake`) and
+`PS2X_SPLIT_RUNTIME`, and an `ios_pack.json` that says what its pack is made of.
+
+The start-up is the same for San Andreas and Bully (`src/ios/ios_main.mm`); what a game adds is in `src/ios/ios_game.h`. Without a pack the
+launcher opens and Play says that the app has none.
 
 ## Requirements
 
@@ -46,13 +115,13 @@ python3 tools/ios.py run --console      # start it and show its output here
 
 The first build compiles the whole game for arm64 iOS (about 750 steps; the generated code is most of them; it takes
 roughly 10 to 15 minutes on an M5 Pro Mac). Later builds compile only what changed. The build is a CMake / Ninja tree for the iOS
-SDK (`build/ios/device`, `build/ios/sim`); it is Release with ThinLTO (about 6% more frames than without on an iPad Pro M4; `python3 tools/ios.py build --no-lto` makes the old build without LTO in `build/ios/out-nolto`, and the simulator build never uses LTO). SDL3 is the release the
+SDK (the app in `build/ios/runtime/device` or `sim`, the pack in `build/ios/sa/lib-device` or `lib-sim`); it is Release with ThinLTO (about 6% more frames than without on an iPad Pro M4; `python3 tools/ios.py build --no-lto` makes the old build without LTO in `build/ios/out-nolto`, and the simulator build never uses LTO). SDL3 is the release the
 desktop build pins (`src/platform/CMakeLists.txt`), cloned once into `build/ios/deps/`. FFmpeg (the movies) is built
 from the same pinned source release as on macOS, cross-built for the iOS SDK.
 
 `python3 tools/ios.py build --opt quick` (the same as `--no-lto`) skips link-time optimisation: the build ends without the long
 ThinLTO link, which is the right choice while trying changes, and the app is a little slower (see above). `--opt lto` is
-the default and the build to play with. The two keep their own build folders (`device` / `device-nolto`), so switching back
+the default and the build to play with. The two keep their own build folders (`device` / `device-nolto` at the end of their names), so switching back
 and forth recompiles nothing that was built before. The generated code is compiled in many small files of about the same
 size (the function table's registration and the VU1 code are split), so the compile step uses every core to its end.
 
@@ -90,7 +159,7 @@ Re-installing over the app keeps its data (saves, settings, the picked disc). De
 ## The disc
 
 The launcher (shown before the game) is the shared C++ launcher (below). It looks for a disc in this order: the one you
-chose before, then a `.iso` in the app's Documents folder. The **Disc** card's choose button opens the system's document
+chose before, then a `.iso` or `.chd` in the app's Documents folder. The **Disc** card's choose button opens the system's document
 picker (Files: On My iPad, iCloud Drive, a USB drive) and the image is **read in place**: the app keeps a security-scoped
 bookmark to it (`Library/Application Support/GTASARecomp/disc.bookmark`) and finds it again at the next start, also after
 the file was moved. Nothing is copied. To use a copy instead (a drive that is not always there), put the `.iso` into
@@ -113,7 +182,7 @@ entitlement when the profile allows it.
 A copy of the disc that stopped half way (a transfer to the tablet that failed at 1.9 GB of 4.5 GB) still looks like the disc at
 its front, so the game used to start and then stop with "error reading disk". The launcher now compares the file with the length
 the disc's own header gives and says so: **This disc image is cut off: 1.9 GB of 4.5 GB**, tag *CUT OFF* on the Disc card, and the
-automatic search for `Documents/*.iso` never picks such a file as the disc. A cut-off file in the app's own Documents folder has a
+automatic search for `Documents/*.iso` and `*.chd` never picks such a file as the disc. A cut-off file in the app's own Documents folder has a
 **Delete this file** button (it asks twice: *Really delete it? This can't be undone.*); a file outside the app (a disc read in
 place from Files) is never deleted from here, the card says to replace it or choose another. `docs/LAUNCHER.md` "A cut-off disc
 image" has the rule, `tools/launcher_disc_check.py` the check.
@@ -134,7 +203,7 @@ All inside the app's container; the app bundle itself is read-only.
 | What | Where | Visible in the Files app |
 |---|---|---|
 | The game's `sa.ini`, the launcher's `launcher.ini`, `env.txt`, `logs/game.log` (and `game.previous.log`), reports, screenshots | `Documents/` | yes: On My iPad > GTA SA Recomp |
-| A disc copied into the app or pushed with `push-disc` | `Documents/*.iso` | yes |
+| A disc copied into the app or pushed with `push-disc` | `Documents/*.iso`, `*.chd` | yes |
 | Mods (experimental; the launcher's Mods page installs them, or copy a mod folder in; its inbox is `Documents/mods/_install`) | `Documents/mods/` | yes |
 | Saves (memory cards: `SA/mc0/BASLUS-20946GTA50000/`), caches, the disc bookmark | `Library/Application Support/GTASARecomp/` | no: the launcher's Saves page imports and exports them (`docs/SAVES.md`) |
 
@@ -146,7 +215,7 @@ as on Android: for example `SA_SKIP_MOVIES=1`, or
 
 The screen shown before the game is not UIKit any more: it is the launcher of `launcher/` (docs/LAUNCHER.md "In an app"),
 the same screens, touch layout and Mods page as the other platforms, with the phone's capabilities plus `Caps::ios` (the
-game is inside the app, so there is no pack to import: iOS cannot load code that was not signed with the app). It is built as
+game's pack is inside the app, so there is none to import: iOS cannot load code that was not signed with the app). It is built as
 a static library (`sa_launcher`: SDL3 backend, Metal on the window's `CAMetalLayer`, the bundled font) and linked into the
 app by `src/ios/ios.cmake`. The Objective-C side is `src/ios/ios_launcher.mm` (about 150 lines): the document picker (SDL has
 no file dialog on iOS), the picked disc's bookmark, and the hand-over. Play ends the launcher's loop, which frees its window
@@ -215,7 +284,8 @@ sheets, dialogs and a focused text field stay as they were (docs/LAUNCHER.md "Tu
 
 The **game** turns too: the window's size changes, the renderer's swapchain, the picture's letterbox, the HUD, the menus and the
 touch controls follow it in the same frame (docs/CONTROLS.md "Turning the device"). Nothing gates it any more (`kGameLandscapeOnly`
-and `sa_ios::requestLandscape` are gone). iPad multitasking (Split View, Slide Over, Stage Manager windows) resizes the app at any
+and `sa_ios::requestLandscape` are gone); *Settings > Display > Orientation* (also in the launcher's Settings) keeps it upright or on
+its side for a player who wants that (`src/platform/orientation.cpp`, `src/ios/ios_orientation.mm`; *Auto* is the default). iPad multitasking (Split View, Slide Over, Stage Manager windows) resizes the app at any
 moment through the same path, so the app is no longer marked `UIRequiresFullScreen` (`SA_IOS_MULTITASKING`, on by default in
 `src/ios/ios.cmake`; `-DSA_IOS_MULTITASKING=OFF` brings the full-screen mark back).
 
@@ -260,7 +330,10 @@ the team's registered app ids and devices), then `build` and `install`.
 - The shared launcher builds for the simulator (library plus test host, `tools/ios_launcher_check.py`), draws Home on Metal in an
   iPhone 17 Pro simulator with a disc found in place and verified, and a tap on Play hands over (the host's window afterwards
   works).
-- In the simulator the game boots (log) but its screen stays black: use a device.
+- With the game as a pack (2026-12-21), San Andreas and Bully start in an iPhone 17 Pro simulator (iOS 26): the app loads a pack made by
+  `tools/ios_pack.py`, starts a new game and draws the first scenes. The simulator says nothing about speed.
+- Not tried yet: the app and pack of this form on a real device, installed with Xcode or with a sideload tool. The iPad results above are
+  from the app before the split.
 - Mods: the shared installer passes its desktop test (`tools/mod_install_check.py`).
 - Frame rate and peak memory differ between devices; no figures are promised.
 

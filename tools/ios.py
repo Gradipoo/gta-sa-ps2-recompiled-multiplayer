@@ -6,13 +6,21 @@
                                                   local settings (build/ios/local.json: team, bundle id, device)
     python3 tools/ios.py setup --provision        also lets Xcode create this app's provisioning profile (it registers
                                                   the app id and the device with your team; asks for nothing else)
-    python3 tools/ios.py build                    the app for a device: the recompiled game (generated-sa/) inside,
-                                                  signed -> build/ios/out/GTASARecompiled.app
+    python3 tools/ios.py build                    the app for a device, with the pack of your recompiled game
+                                                  (generated-sa/) in its Frameworks/, signed -> build/ios/out/GTASARecompiled.app
     python3 tools/ios.py build --simulator        the same for the iOS Simulator (arm64), not signed for a device
     python3 tools/ios.py build --opt quick        the build without LTO, for trying changes: a much shorter link, a little slower game (--opt lto is
                                                   the default; --no-lto is the same as --opt quick)
     python3 tools/ios.py build --no-lto           the old build without LTO (ThinLTO is the default; this one builds in build/ios/device-nolto -> out-nolto)
     python3 tools/ios.py build --legacy-launcher  the app with the old UIKit launcher (retired) instead of the shared C++ one
+    python3 tools/ios.py ipa [--out FILE]         the app without a signature as build/ios/out/<app>-personal.ipa, for a sideload tool
+                                                  that signs it. It holds the game: for your own devices only
+    python3 tools/ios.py shell [--out FILE]       the app without any game code as an unsigned .ipa; refused when something of a game
+                                                  is found inside (docs/IOS.md "The game pack")
+    python3 tools/ios.py pack [--out FOLDER]      your game's pack alone (.iospack), built with Xcode's compiler, to put into the shell
+                                                  (tools/ios_pack.py builds one without Xcode, on any computer)
+    python3 tools/ios.py insert --shell FILE.ipa  puts your game's pack into that shell and writes a new, unsigned .ipa. Windows, Linux or
+                                                  a Mac, no Xcode (tools/ios_pack.py)
     python3 tools/ios.py install                  installs the signed app on the device (devicectl)
     python3 tools/ios.py run [--console]          starts it on the device (--console: its output here until it ends)
     python3 tools/ios.py run --simulator          installs and starts the simulator build in the booted simulator
@@ -23,14 +31,15 @@
                                                   needs no Xcode, no device): a check of what build puts in the app
     python3 tools/ios.py devices                  the devices Xcode sees (paired, connected)
 
+    --game bully           Bully's app instead of San Andreas' (build/bully/ios/)
     --device <udid|name>   the device (default: the one in build/ios/local.json, else the only one connected)
     --generated DIR        the recompiled code (default generated-sa/ee)
     --progress json        progress and result events for the launcher, one '@sa {...}' line each
 
-The app contains the code recompiled from YOUR disc: iOS only runs code signed together with the app, so the game is
-linked into the app itself (no separate pack). Build it on your own Mac, install it on your own device, never share
-the .app, and there is no .ipa export: the game is inside the app, so nobody else may have it (docs/SIDELOAD.md and
-docs/IOS.md say how someone else builds their own). Needs Xcode (27 or newer tested) with an Apple ID signed in (Xcode > Settings >
+The app contains the code recompiled from YOUR disc: iOS only runs code signed together with the app, so the game's
+library is inside the app. Build it on your own Mac, install it on your own device, never share the .app or the
+personal .ipa: the game is inside, so nobody else may have it (docs/SIDELOAD.md and docs/IOS.md say how someone else
+builds their own). Nothing here uploads anything. Needs Xcode (27 or newer tested) with an Apple ID signed in (Xcode > Settings >
 Accounts), CMake 3.21+, Ninja and Python 3. Nothing here stores your team, certificate or device in the repository:
 build/ios/local.json is this machine's only.
 """
@@ -52,11 +61,18 @@ import progress  # noqa: E402  the launcher's @sa progress lines (event / stage 
 import pngio  # noqa: E402  PNG writer (tools/pngio.py)
 OUT = os.path.join(ROOT, "build", "ios")
 LOCAL = os.path.join(OUT, "local.json")
-APP_NAME = "GTASARecompiled.app"
-EXECUTABLE = "GTASARecompiled"
 SDL_TAG = "release-3.4.18"  # src/platform/CMakeLists.txt
 MIN_IOS = "16.0"
-from app_ids import IOS_BUNDLE_PREFIX as DEFAULT_BUNDLE  # noqa: E402  + ".<your team id>" (an app id is unique across all teams)
+import ios_ipa  # noqa: E402  the pack and the .ipa files
+from app_ids import IOS_BUNDLE_PREFIX as DEFAULT_BUNDLE, IOS_EXECUTABLE as EXECUTABLE  # noqa: E402  + ".<your team id>" (an app id is unique across all teams)
+APP_NAME = EXECUTABLE + ".app"
+# The game(s) of the app: San Andreas; use_game() for another one, and a tool of a game's own (games/stories/tools/ios.py) sets its own.
+GAMES = {"sa": {"name": "San Andreas"}}
+SPECS = {}      # their ios_pack.json (use_game)
+GENERATED = {}  # game: its recompiled code in another folder (--generated)
+RECOMPILE = "python3 tools/build.py --game sa --recompile /path/to/sa.iso"
+DISC_PICTURE = True  # the app's icon is the picture tools/make_icon.py makes from the player's disc
+SDL_DIR = os.path.join(OUT, "deps", "SDL-" + SDL_TAG)
 PROFILE_DIRS = ("~/Library/Developer/Xcode/UserData/Provisioning Profiles", "~/Library/MobileDevice/Provisioning Profiles")
 # what the app asks for beyond the basics, when the profile allows it (docs/IOS.md "Memory")
 WANTED_ENTITLEMENTS = ("com.apple.developer.kernel.increased-memory-limit",
@@ -83,6 +99,20 @@ def run(cmd, check=True, **kw):
     if check and r.returncode != 0:
         die("failed (%d): %s" % (r.returncode, " ".join(cmd[:3])))
     return r
+
+
+def run_on_device(cmd):
+    """`run` for devicectl: a locked iPhone / iPad gets a plain error, not a bare exit status."""
+    print("+ " + " ".join(cmd), flush=True)
+    r = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    said = []
+    for line in r.stdout:  # as it comes: `run --console` goes on until the game ends
+        print(line, end="", flush=True)
+        said = said[-50:] + [line]
+    if r.wait() != 0:
+        if "locked" in "".join(said).lower():
+            die("the device is locked: unlock it (and keep it awake), then run this again", "ios_locked")
+        die("failed (%d): %s" % (r.returncode, " ".join(cmd[:4])))
 
 
 def capture(cmd):
@@ -273,6 +303,13 @@ def pick_device(arg, cfg, required=True):
 
 # --- setup ---------------------------------------------------------------------------------------------------------
 
+def setup_code(_a):
+    """The recompiled code's line of setup: (what is missing, more fields for the ok event)."""
+    missing = [g for g in GAMES if not generated_dir(g, required=False)]
+    print("  recompiled code: %s" % ("MISSING - " + RECOMPILE if missing else ", ".join(generated_dir(g) for g in GAMES)))
+    return ["no recompiled code (%s)" % SPECS[g]["generated"] for g in missing], {}
+
+
 def setup(a):
     cfg = load_local()
     problems = []
@@ -340,10 +377,8 @@ def setup(a):
                                   ("device", dev["udid"] if dev else cfg.get("device"))) if v})
     save_local(cfg)
     print("  local settings: %s (this machine only)" % os.path.relpath(LOCAL, ROOT))
-    gen = generated_dir(a.generated, required=False)
-    print("  recompiled code: %s" % (gen or "MISSING - python3 tools/build.py --game sa --recompile /path/to/sa.iso"))
-    if not gen:
-        problems.append("no recompiled code (generated-sa/ee)")
+    missing, fields = setup_code(a)
+    problems += missing
     if problems:
         print("\nTo fix:")
         for p in problems:
@@ -351,7 +386,7 @@ def setup(a):
         event(result="problems", problems=problems)
         sys.exit(1)
     print("\nReady: python3 tools/ios.py build && python3 tools/ios.py install")
-    event(result="ok", team=team, bundle_id=bundle, device=dev["udid"] if dev else None)
+    event(result="ok", team=team, bundle_id=bundle, device=dev["udid"] if dev else None, **fields)
 
 
 def provision(team, bundle, dev):
@@ -391,7 +426,11 @@ set_target_properties(SAProvision PROPERTIES
     if r.returncode != 0:
         tail = "\n".join(l for l in r.stdout.splitlines() if "error" in l.lower())[-1500:]
         print(tail)
-        if "increased-memory-limit" in r.stdout or "extended-virtual-addressing" in r.stdout:
+        if dev and "needs to be unlocked" in r.stdout:  # a locked device is no destination: a profile for every device of the team
+            print("[ios] the device is locked (unlock it for a profile that lists it for sure): retrying for any iOS device")
+            cmd[cmd.index("-destination") + 1] = "generic/platform=iOS"
+            r = run(cmd, check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if r.returncode != 0 and ("increased-memory-limit" in r.stdout or "extended-virtual-addressing" in r.stdout):
             print("[ios] the team can't have the memory entitlements (a free Personal Team can't): retrying without")
             with open(os.path.join(work, "app.entitlements"), "wb") as f:
                 plistlib.dump({}, f)
@@ -404,16 +443,52 @@ set_target_properties(SAProvision PROPERTIES
 
 # --- build ---------------------------------------------------------------------------------------------------------
 
-def generated_dir(arg, required=True):
-    for d in ([arg] if arg else [os.path.join(ROOT, "generated-sa", "ee"), os.path.join(ROOT, "generated", "ee")]):
-        if d and os.path.isfile(os.path.join(d, "ee", "register_functions.cpp")):
-            d = os.path.join(d, "ee")
-        if d and os.path.isfile(os.path.join(d, "register_functions.cpp")):
-            return os.path.abspath(d)
+def generated_dir(game, required=True):
+    """The recompiled EE code of a game (--generated: another folder)"""
+    given = GENERATED.get(game)
+    home = os.path.join(ROOT, SPECS[game]["generated"])
+    for d in [given] if given else [home] + ([os.path.join(ROOT, "generated")] if game == "sa" else []):  # shared-ok: San Andreas' older folder name
+        for ee in (os.path.join(d, "ee"), d):
+            if os.path.isfile(os.path.join(ee, "register_functions.cpp")):
+                return os.path.abspath(ee)
     if required:
-        die("no recompiled code (generated-sa/ee): python3 tools/build.py --game sa --recompile /path/to/sa.iso first",
-            "no_generated_code")
+        die("no recompiled code for %s (%s): %s first" % (GAMES[game]["name"], given or SPECS[game]["generated"], RECOMPILE), "no_generated_code")
     return None
+
+
+def game_defines(tree, game, tables=None):
+    """The CMake settings of the app's own tree (game None) or of a game's pack. `tables`: the converted code the app is for, whose
+    places for the game's tables the host code must be compiled with (a standard conversion's without it)"""
+    import ios_pack
+    ours = game or next(iter(GAMES))
+    spec = SPECS[ours]
+    generated = generated_dir(game) if game else os.path.join(OUT, "no-generated", "ee")
+    defines = {"SA_GAME": ours, "SA_GENERATED_DIR": generated, "RECOMP_PACK_LAYOUT": ""}
+    if spec.get("legacy_launcher"):
+        defines["SA_IOS_LEGACY_LAUNCHER"] = "ON" if LEGACY_LAUNCHER else "OFF"
+    if game:
+        tables = os.path.dirname(generated)
+        ios_pack.prepare_generated(spec, tables)
+    if spec.get("layout"):
+        import table_layout
+        defines.update(table_layout.cmake_table_defines(tree, tables))
+        defines["RECOMP_PACK_LAYOUT"] = ios_pack.layout_id(spec, tables)
+    if game and spec.get("elf_sha1"):
+        defines["SA_PACK_ELF_SHA1"] = spec["elf_sha1"]
+    return defines
+
+
+def check_app_tree(tree, game, tables=None):
+    """After CMake: the app's code really has the converted code's numbers"""
+    if game or not SPECS[next(iter(GAMES))].get("layout"):
+        return
+    import table_layout
+    want = table_layout.generated_layout(tables) if tables else table_layout.standard_layout()
+    try:
+        if want:  # "": code recompiled with SA_RELOCATE_IDS=0
+            table_layout.require_tree(tree, want)
+    except table_layout.LayoutError as e:
+        die(str(e), "table_layout")
 
 
 def sdl_sources():
@@ -425,7 +500,7 @@ def sdl_sources():
         path = bundled.library_source(item, tc.LIBS_DIR)
         if path:
             return path
-    path = os.path.join(OUT, "deps", "SDL-" + SDL_TAG)
+    path = SDL_DIR
     if not os.path.isfile(os.path.join(path, "CMakeLists.txt")):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         run(["git", "clone", "--depth", "1", "--branch", SDL_TAG, "https://github.com/libsdl-org/SDL.git", path])
@@ -446,14 +521,12 @@ LTO = True
 LEGACY_LAUNCHER = False
 
 
-def tree_dir(simulator):
-    return os.path.join(OUT, "sim" if simulator else ("device" if LTO else "device-nolto"))
+def variant(simulator):
+    return "sim" if simulator else ("device" if LTO else "device-nolto")
 
 
-def configure(simulator, generated, bundle):
-    import source_times
-    source_times.date_files()  # an updated source: only what changed is compiled
-    tree = tree_dir(simulator)
+def common_defines(simulator, bundle):
+    """The CMake settings of every game's iOS build."""
     shaders = shader_programs()
     defines = {
         "CMAKE_SYSTEM_NAME": "iOS",
@@ -465,46 +538,66 @@ def configure(simulator, generated, bundle):
         "PS2X_LTO": "THIN" if LTO and not simulator else "OFF",
         "PS2X_CPU": "ARM64",
         "PS2X_ENABLE_AGRESSIVE_LOGS": "OFF",
-        "SA_GENERATED_DIR": generated,
         "SA_GLSLANG": shaders["glslang"],
         "SA_SPIRV_CROSS": shaders["spirv_cross"],
         "SA_IOS_BUNDLE_ID": bundle,
-        "SA_IOS_LEGACY_LAUNCHER": "ON" if LEGACY_LAUNCHER else "OFF",
         "FETCHCONTENT_SOURCE_DIR_SDL3": sdl_sources(),
         "Python3_EXECUTABLE": sys.executable,
     }
     if os.environ.get("SA_JOBS"):
         defines["SA_COMPILE_JOBS"] = os.environ["SA_JOBS"]
-    # where the recompiled code in this app has the game's tables: the host code gets the same numbers (0.1.0 / 0.1.1 did not)
-    import table_layout
-    tables = os.path.dirname(generated)
-    defines.update(table_layout.cmake_table_defines(tree, tables))
-    import fast_functions
-    fast_functions.make_fast(tables)
-    log = os.path.join(OUT, os.path.basename(tree) + "-configure.log")
-    tools = programs()
-    defines["CMAKE_MAKE_PROGRAM"] = tools["ninja"]
-    cmd = [tools["cmake"], "-S", ROOT, "-B", tree, "-G", "Ninja"] + ["-D%s=%s" % kv for kv in defines.items()]
+    return defines
+
+
+def run_cmake(tree, defines, log):
+    import source_times
+    source_times.date_files()  # an updated source: only what changed is compiled
     import bundled
     import toolchain as tc
+    tools = programs()
+    defines = dict(defines, CMAKE_MAKE_PROGRAM=tools["ninja"])
+    cmd = [tools["cmake"], "-S", ROOT, "-B", tree, "-G", "Ninja"] + ["-D%s=%s" % kv for kv in defines.items()]
     cmd += [d for d in bundled.library_defines(tree, tc.LIBS_DIR, tc.DEPS_DIR) if "_SDL3=" not in d]  # what the macOS package carries
     print("+ " + " ".join(cmd), flush=True)
     os.makedirs(OUT, exist_ok=True)
     with open(log, "w", encoding="utf-8") as f:
         if subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT).returncode != 0:
             die("setting up the iOS build failed (log: %s)" % os.path.relpath(log, ROOT), "configure_failed", log)
-    if table_layout.generated_layout(tables):  # "": code recompiled with SA_RELOCATE_IDS=0
-        try:
-            table_layout.require_tree(tree, table_layout.generated_layout(tables))
-        except table_layout.LayoutError as e:
-            die(str(e), "table_layout")
+
+
+def configure(simulator, bundle, game=None, tables=None):
+    """The app's tree (no game code), or a game's own tree for its pack library: a tree has one game's converted code."""
+    tree = os.path.join(OUT, game, "lib-" + variant(simulator)) if game else os.path.join(OUT, "runtime", variant(simulator))
+    run_cmake(tree, dict(common_defines(simulator, bundle), **game_defines(tree, game, tables)),
+              os.path.join(OUT, "%s-%s-configure.log" % (game or "runtime", variant(simulator))))
+    check_app_tree(tree, game, tables)
     return tree
 
 
-def ninja(tree, log):
+def build_library(game, simulator, bundle):
+    stage("configure-game", "Setting up %s's game pack" % GAMES[game]["name"])
+    tree = configure(simulator, bundle, game)
+    stage("build-game", "Compiling %s's game code (recompiled from your disc)" % GAMES[game]["name"])
+    ninja(tree, os.path.join(OUT, "%s-lib-%s-build.log" % (game, variant(simulator))), "ps2GameLibrary")
+    lib = os.path.join(tree, "lib", ios_ipa.library_name(game))
+    if not os.path.isfile(lib):
+        die("the build made no %s" % os.path.relpath(lib, ROOT), "build_failed")
+    return lib
+
+
+def build_app(simulator, bundle, tables=None):
+    """The app without game code; its CMake tree."""
+    stage("configure", "Setting up the %s build of the app" % ("simulator" if simulator else "device"))
+    tree = configure(simulator, bundle, tables=tables)
+    stage("build", "Compiling the app (the first build compiles SDL, FFmpeg and the renderer too, so it takes longer than later ones)")
+    ninja(tree, os.path.join(OUT, "runtime-%s-build.log" % variant(simulator)))
+    return tree
+
+
+def ninja(tree, log, target="ps2EntryRunner"):
     import toolchain as tc
     jobs = os.environ.get("SA_JOBS")
-    cmd = ["nice", "-n", "10", programs()["ninja"], "-C", tree] + (["-j", jobs] if jobs else []) + ["ps2EntryRunner"]
+    cmd = ["nice", "-n", "10", programs()["ninja"], "-C", tree] + (["-j", jobs] if jobs else []) + [target]
     ok, progress = tc.ninja_logged(cmd, log, "[ios] build")
     if not ok:
         die("the iOS build failed (log: %s)" % os.path.relpath(log, ROOT), tc.build_failure(log), log)
@@ -518,11 +611,14 @@ ICON_SIZES = (("AppIcon60x60@2x", 120), ("AppIcon60x60@3x", 180), ("AppIcon76x76
               ("AppIcon29x29@2x", 58), ("AppIcon29x29@3x", 87), ("AppIcon-marketing", 1024))
 
 
-def flat_icon(size):
+ICON_SCENE = None  # a game's own drawing: a function giving launcher/make_icon.py's shapes; None: the launcher's picture
+
+
+def flat_icon(size, own_art=False):
     """The launcher's icon (launcher/make_icon.py draws it, our own art) as an opaque PNG: iOS rounds the corners
-    itself and refuses transparency."""
-    made = os.path.join(ROOT, "build", "icon", "icon_1024.png")  # tools/make_icon.py: the player's own disc's picture
-    if os.path.isfile(made):
+    itself and refuses transparency. The player's own disc's picture when tools/make_icon.py has made it, never with own_art."""
+    made = os.path.join(ROOT, "build", "icon", "icon_1024.png")
+    if not own_art and DISC_PICTURE and not ICON_SCENE and os.path.isfile(made):
         try:
             import io
             from PIL import Image
@@ -532,7 +628,7 @@ def flat_icon(size):
         except ImportError:
             pass
     import make_icon
-    px = make_icon.render(size, pixels_only=True)
+    px = make_icon.render(size, pixels_only=True, shapes=ICON_SCENE() if ICON_SCENE else None)
     o = (size // 10 * size + size // 2) * 4
     bg = px[o:o + 3] if px[o + 3] else b"\x10\x14\x20"
     rows = bytearray()
@@ -545,14 +641,14 @@ def flat_icon(size):
     return pngio.encode(size, size, rows, colour=2)
 
 
-def write_icons(folder):
+def write_icons(folder, own_art=False):
     """Every size of ICON_SIZES into `folder`; the file bases (no @2x) Info.plist lists, iPhone first."""
     sys.path.insert(0, os.path.join(ROOT, "launcher"))
     os.makedirs(folder, exist_ok=True)
     cache, bases = {}, []
     for name, size in ICON_SIZES:
         if size not in cache:
-            cache[size] = flat_icon(size)
+            cache[size] = flat_icon(size, own_art)
         with open(os.path.join(folder, name + ".png"), "wb") as f:
             f.write(cache[size])
         base = name.split("@")[0]
@@ -561,10 +657,10 @@ def write_icons(folder):
     return bases
 
 
-def app_icons(app):
+def app_icons(app, own_art=False):
     """The icon at the sizes iOS asks for, named in Info.plist."""
     try:
-        bases = write_icons(app)
+        bases = write_icons(app, own_art)
     except ImportError:
         return
     info_path = os.path.join(app, "Info.plist")
@@ -605,6 +701,8 @@ def sign(app, cfg, udid):
     ent_path = os.path.join(OUT, "app.entitlements")
     with open(ent_path, "wb") as f:
         plistlib.dump(ents, f)
+    for lib in sorted(glob.glob(os.path.join(app, "Frameworks", "*.dylib"))):  # game packs first, signed by the same identity as the app
+        run(["codesign", "--force", "--sign", ident, "--timestamp=none", lib])
     run(["codesign", "--force", "--sign", ident, "--entitlements", ent_path, "--timestamp=none",
          "--generate-entitlement-der", app])
     print("[ios] signed with %s (%s); entitlements: %s" % (profile.get("Name"), profile["ExpirationDate"].date(),
@@ -612,38 +710,159 @@ def sign(app, cfg, udid):
     return profile
 
 
-def build(a):
-    cfg = load_local()
-    simulator = a.simulator
-    generated = generated_dir(a.generated)
-    bundle = cfg.get("bundle_id") or (DEFAULT_BUNDLE + "." + cfg["team"].lower() if cfg.get("team") else DEFAULT_BUNDLE)
-    started = time.time()
-    stage("configure", "Setting up the %s build" % ("simulator" if simulator else "device"))
-    tree = configure(simulator, generated, bundle)
-    stage("build", "Compiling (the first build compiles the whole game for arm64, so it takes longer than later ones)")
-    ninja(tree, os.path.join(OUT, os.path.basename(tree) + "-build.log"))
-    built = os.path.join(tree, "app", APP_NAME)
-    out_dir = os.path.join(OUT, "out-sim" if simulator else ("out" if LTO else "out-nolto"))
-    app = os.path.join(out_dir, APP_NAME)
-    stage("package", "Packaging " + os.path.relpath(app, ROOT))
-    shutil.rmtree(app, ignore_errors=True)
-    os.makedirs(out_dir, exist_ok=True)
-    shutil.copytree(built, app, symlinks=True)
-    subprocess.run([sys.executable, os.path.join(ROOT, "tools", "make_icon.py")], check=False)  # the player's own disc's picture, when there is a disc
-    app_icons(app)
-    os.makedirs(os.path.join(app, "licenses"), exist_ok=True)  # before signing: they are part of the bundle
+def app_folder(simulator):
+    return os.path.join(OUT, "out-sim" if simulator else ("out" if LTO else "out-nolto"), APP_NAME)
+
+
+def add_licences(app):
+    """The licence texts, part of the bundle (before signing)."""
+    os.makedirs(os.path.join(app, "licenses"), exist_ok=True)
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
         shutil.copyfile(os.path.join(ROOT, name), os.path.join(app, "licenses", name))
-    if simulator:
-        run(["codesign", "--force", "--sign", "-", "--timestamp=none", app])  # the simulator takes an ad-hoc signature
+
+
+def copy_app(tree, app):
+    """The built bundle from the CMake tree to `app`, with the licence texts."""
+    stage("package", "Packaging " + os.path.relpath(app, ROOT))
+    shutil.rmtree(app, ignore_errors=True)
+    os.makedirs(os.path.dirname(app), exist_ok=True)
+    shutil.copytree(os.path.join(tree, "app", APP_NAME), app, symlinks=True)
+    add_licences(app)
+
+
+def sign_finished_app(app, a, cfg, started):
+    """Signs the finished app (not with --no-sign) and says what it is."""
+    if a.simulator:  # the simulator takes an ad-hoc signature
+        for path in sorted(glob.glob(os.path.join(app, "Frameworks", "*.dylib"))) + [app]:
+            run(["codesign", "--force", "--sign", "-", "--timestamp=none", path])
     elif not a.no_sign:
         stage("sign", "Signing")
         sign(app, cfg, cfg.get("device"))
     size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(app) for f in fs)
     import toolchain as tc
     print("[ios] %s: %.0f MB, %s" % (os.path.relpath(app, ROOT), size / 1e6, tc._duration(time.time() - started)))
+    return size
+
+
+def ipa(a, make_app=None):
+    """The app with the game, without a signature, as an .ipa for the player's own sideload tool."""
+    a.no_sign, a.simulator = True, False
+    (make_app or build)(a)
+    out = a.out or os.path.join(OUT, "out", EXECUTABLE + "-personal.ipa")
+    stage("ipa", "Writing " + os.path.basename(out))
+    ask_for_memory(app_folder(False))
+    size = ios_ipa.write_ipa(app_folder(False), out)
+    print("[ios] %s: %.0f MB, unsigned. It holds code recompiled from your own disc: sign and install it on your own devices, "
+          "never share it." % (out, size / 1e6))
+    event(result="ok", path=out.replace(os.sep, "/"), size=size)
+
+
+def ask_for_memory(app):
+    """An ad-hoc signature (no identity, no key) on the app's program alone, with the memory right in it: sideload tools read there what
+    the app wants (docs/IOS.md "The game pack"). The program is signed outside the bundle, so the app itself stays unsigned."""
+    program = os.path.join(app, EXECUTABLE)
+    with open(os.path.join(app, "Info.plist"), "rb") as f:
+        bundle = plistlib.load(f)["CFBundleIdentifier"]
+    with tempfile.TemporaryDirectory(prefix="ios_program_") as d:
+        entitlements, copy = os.path.join(d, "program.entitlements"), os.path.join(d, EXECUTABLE)
+        with open(entitlements, "wb") as f:
+            plistlib.dump({ios_ipa.MEMORY: True}, f)
+        shutil.copy2(program, copy)
+        run(["codesign", "--force", "--sign", "-", "--identifier", bundle, "--entitlements", entitlements, "--generate-entitlement-der",
+             "--timestamp=none", copy])
+        shutil.copy2(copy, program)
+
+
+def write_shell(app, out):
+    """`app` (no signature) as an .ipa, only when it is a clean shell."""
+    import ios_arch_check
+    if ios_arch_check.report([os.path.join(app, EXECUTABLE)]):  # before strip: the names tell which code asks the chip first
+        die("the app has instructions an older iPhone or iPad does not have (above), so no file was written", "cpu_too_new")
+    # the debug map names this computer's folders; the exported symbols, which a game pack is loaded against, stay
+    run(["xcrun", "strip", "-S", "-x", os.path.join(app, EXECUTABLE)])
+    ask_for_memory(app)
+    problems = ios_ipa.shell_problems(app)
+    if problems:
+        die("this app is not a shell, so no file was written: " + "; ".join(problems[:8]), "not_a_shell")
+    size = ios_ipa.write_ipa(app, out)
+    print("[ios] %s: %.0f MB, unsigned, no game code inside" % (out, size / 1e6))
+    event(result="ok", path=out.replace(os.sep, "/"), size=size)
+
+
+def make_app(a, games, bundle):
+    """The app with the packs of `games` in its Frameworks/, signed (not with --no-sign)."""
+    cfg, started = load_local(), time.time()
+    first = generated_dir(games[0])
+    tree = build_app(a.simulator, bundle, os.path.dirname(first))
+    libraries = [build_library(g, a.simulator, bundle) for g in games]
+    app = app_folder(a.simulator)
+    copy_app(tree, app)
+    if DISC_PICTURE:  # the player's own disc's picture, when there is a disc
+        subprocess.run([sys.executable, os.path.join(ROOT, "tools", "make_icon.py")], check=False)
+    app_icons(app)
+    os.makedirs(os.path.join(app, "Frameworks"))
+    for lib in libraries:
+        shutil.copyfile(lib, os.path.join(app, "Frameworks", os.path.basename(lib)))
+    size = sign_finished_app(app, a, cfg, started)
     print("It holds code recompiled from your own disc: for your own devices only, never share it.")
-    event(result="ok", path=app.replace(os.sep, "/"), size=size)
+    event(result="ok", path=app.replace(os.sep, "/"), size=size, games=sorted(games))
+
+
+def app_bundle(a):
+    cfg = load_local()
+    return a.bundle_id or cfg.get("bundle_id") or (DEFAULT_BUNDLE + "." + cfg["team"].lower() if cfg.get("team") else DEFAULT_BUNDLE)
+
+
+def build(a):
+    make_app(a, list(GAMES), app_bundle(a))
+
+
+def shell(a):
+    app = os.path.join(OUT, "shell", APP_NAME)
+    copy_app(build_app(False, DEFAULT_BUNDLE), app)
+    app_icons(app, own_art=True)
+    write_shell(app, a.out or os.path.join(OUT, "shell", EXECUTABLE + "-shell.ipa"))
+
+
+def write_game_pack(a, game):
+    """One game's library, built with Xcode, as an .iospack."""
+    out = os.path.join(a.out or os.path.join(OUT, "out"), "%s-%s%s" % (EXECUTABLE, game, ios_ipa.PACK_SUFFIX))
+    info = ios_ipa.write_ios_pack(build_library(game, False, DEFAULT_BUNDLE), out, MIN_IOS)
+    print("[ios] %s: %s, interface %d. It holds code recompiled from your own disc: never share it." % (out, GAMES[game]["name"], info["abi"]))
+    event(result="ok", path=out.replace(os.sep, "/"), size=os.path.getsize(out), game=game)
+
+
+def insert_games(a, choose=None):
+    """The shell with the player's own packs, without Xcode (tools/ios_pack.py). `choose(takes)`: the games to put in, their converted
+    code made; every game of the app without it."""
+    import ios_pack
+    if not a.shell or not os.path.isfile(a.shell):
+        die("choose the app without a game first (--shell FILE.ipa)", "no_app_file")
+    try:
+        takes = ios_pack.shell_takes(a.shell)
+        packs = []
+        for g in choose(takes) if choose else list(GAMES):
+            check_app_takes(takes, g)
+            stage("pack-" + g, "Compiling %s for iPhone and iPad" % GAMES[g]["name"])
+            packs.append(ios_pack.build_ios_pack(g, os.path.dirname(generated_dir(g)), on_progress=lambda n, of: event(progress=n, total=of)))
+        stage("ipa", "Putting your game into the app")
+        out = ios_pack.insert(a.shell, packs, a.out or os.path.join(OUT, "out", EXECUTABLE + "-personal.ipa"))
+    except ios_pack.PackError as e:
+        die(str(e), "app_file")
+    event(result="ok", path=out.replace(os.sep, "/"), size=os.path.getsize(out))
+
+
+def check_app_takes(takes, game):
+    import ios_pack
+    if game not in takes["games"]:
+        die("this app does not run %s" % GAMES[game]["name"], "app_file")
+    if ios_pack.interface(ios_pack.game_spec(game))[0] != takes["abi"]:
+        die("this app and this version of the PC program do not belong together: take both from the same release", "app_file")
+
+
+def pack(a):
+    for game in GAMES:
+        write_game_pack(a, game)
 
 
 # --- device / simulator actions --------------------------------------------------------------------------------------
@@ -657,19 +876,19 @@ def bundle_id(cfg):
 
 def install(a):
     cfg = load_local()
-    app = os.path.join(OUT, "out" if LTO else "out-nolto", APP_NAME)
+    app = app_folder(False)
     if not os.path.isdir(app):
         die("no app at %s: python3 tools/ios.py build" % os.path.relpath(app, ROOT), "no_app")
     dev = pick_device(a.device, cfg)
     stage("install", "Installing on %s" % dev["name"])
-    run(["xcrun", "devicectl", "device", "install", "app", "--device", dev["udid"], app])
+    run_on_device(["xcrun", "devicectl", "device", "install", "app", "--device", dev["udid"], app])
     print("Installed. First start: Settings > General > VPN & Device Management > trust your developer certificate "
           "(once per certificate); Developer Mode must be on.")
     event(result="ok", device=dev["udid"])
 
 
 def simulator_run(cfg):
-    app = os.path.join(OUT, "out-sim", APP_NAME)
+    app = app_folder(True)
     if not os.path.isdir(app):
         die("no simulator app: python3 tools/ios.py build --simulator", "no_app")
     with open(os.path.join(app, "Info.plist"), "rb") as f:
@@ -687,7 +906,7 @@ def run_app(a):
     cmd = ["xcrun", "devicectl", "device", "process", "launch", "--device", dev["udid"], "--terminate-existing"]
     if a.console:
         cmd.append("--console")
-    run(cmd + [bundle_id(cfg)])
+    run_on_device(cmd + [bundle_id(cfg)])
 
 
 def log(a):
@@ -739,16 +958,33 @@ def list_devices(a):
     event(result="ok", devices=found)
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["setup", "build", "install", "run", "log", "push-disc", "devices", "icons"])
-    ap.add_argument("--out", help="icons: the folder for the icon files")
-    ap.add_argument("iso", nargs="?", help="push-disc: your disc image")
+def use_game(game):
+    """The app of `game`: its ios_pack.json, whose "app" is what differs from San Andreas' app."""
+    global OUT, LOCAL, EXECUTABLE, APP_NAME, DEFAULT_BUNDLE, GAMES, RECOMPILE, DISC_PICTURE
+    import ios_pack
+    try:
+        SPECS[game] = ios_pack.game_spec(game)
+    except ios_ipa.PackError as e:
+        die(str(e), "no_game")
+    app = SPECS[game].get("app")
+    if app:
+        OUT, EXECUTABLE, DEFAULT_BUNDLE = os.path.join(ROOT, *app["out"].split("/")), app["executable"], app["bundle"]
+        LOCAL, APP_NAME = os.path.join(OUT, "local.json"), EXECUTABLE + ".app"
+        GAMES, RECOMPILE, DISC_PICTURE = {game: {"name": app["name"]}}, app["recompile"], False
+
+
+def ios_parser(description, more=(), discs="?"):
+    # "resolve": a game's tool may give an option of its own in place of one of these
+    ap = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter, conflict_handler="resolve")
+    ap.add_argument("command", choices=["setup", "build", "ipa", "shell", "insert", "install", "run", "log", "push-disc", "devices", "icons", "pack", *more])
+    ap.add_argument("--out", help="icons: the folder for the icon files; ipa / shell / insert: the .ipa to write")
+    ap.add_argument("--shell", metavar="FILE.ipa", help="insert: the app without game code")
+    ap.add_argument("iso", nargs=discs, help="push-disc: your disc image" if discs == "?" else "build / ipa: your disc images, one a game; push-disc: the disc image")
     ap.add_argument("--device", help="the device: its id (UDID) or name")
     ap.add_argument("--json", action="store_true", help="devices: a JSON list (the launcher)")
     ap.add_argument("--simulators", action="store_true", help="devices: also this Mac's simulators (hidden by default)")
     ap.add_argument("--simulator", action="store_true", help="build / run: the iOS Simulator (arm64)")
-    ap.add_argument("--generated", help="the recompiled code's folder (generated-sa, or its ee/)")
+    ap.add_argument("--generated", help="the recompiled code in another folder (its ee/, or the folder above)")
     ap.add_argument("--no-lto", action="store_true", help="build / install: the build without LTO (own tree, build/ios/out-nolto; ~6%% fewer frames)")
     ap.add_argument("--opt", choices=("quick", "lto"), help="build / install: lto (default) = ThinLTO, quick = no LTO (same as --no-lto)")
     ap.add_argument("--legacy-launcher", action="store_true", help="build: the old UIKit launcher instead of the shared C++ one (retired; same tree, rebuilds a few files)")
@@ -759,8 +995,12 @@ def main():
     ap.add_argument("--console", action="store_true", help="run: stay attached and show the app's output")
     ap.add_argument("--follow", action="store_true", help="log: keep copying the log every few seconds")
     ap.add_argument("--progress", choices=("text", "json"), default="text", help="json: progress events (the launcher)")
-    a = ap.parse_args()
-    if sys.platform != "darwin" and a.command != "icons":
+    return ap
+
+
+def run_command(a, commands):
+    """Runs a.command; `commands`: a game's own ones instead of these."""
+    if sys.platform != "darwin" and a.command not in ("icons", "insert"):
         die("the iOS app is built on a Mac (Xcode)", "not_macos")
     global LTO, LEGACY_LAUNCHER
     LTO = not (a.no_lto or a.opt == "quick" or os.environ.get("SA_IOS_LTO") == "0")
@@ -769,8 +1009,18 @@ def main():
     LEGACY_LAUNCHER = a.legacy_launcher or os.environ.get("SA_IOS_LEGACY_LAUNCHER") == "1"
     if a.progress == "json":
         os.environ["SA_PROGRESS"] = "json"
-    {"setup": setup, "build": build, "install": install, "run": run_app, "log": log, "push-disc": push_disc,
-     "devices": list_devices, "icons": icons}[a.command](a)
+    {"setup": setup, "build": build, "ipa": ipa, "shell": shell, "insert": insert_games, "pack": pack, "install": install, "run": run_app, "log": log, "push-disc": push_disc,
+     "devices": list_devices, "icons": icons, **commands}[a.command](a)
+
+
+def main():
+    ap = ios_parser(__doc__)
+    ap.add_argument("--game", default="sa", help="the app of another game: bully (default: San Andreas)")
+    a = ap.parse_args()
+    use_game(a.game)
+    if a.generated:
+        GENERATED[a.game] = a.generated
+    run_command(a, {})
 
 
 if __name__ == "__main__":

@@ -366,6 +366,28 @@
     "macos"
    ],
    "required": true,
+   "marker": "include/libchdr/chd.h",
+   "kind": "folder",
+   "group": "libs",
+   "needs": "Needed to build the game",
+   "id": "lib-libchdr",
+   "title": "libchdr (compressed disc images)",
+   "why": "A library the build needs.",
+   "url": "https://github.com/rtissera/libchdr/archive/72db197125ab29f1ef3bec4066884ec0e10851c8.zip",
+   "filename": "libchdr-72db197125ab29f1ef3bec4066884ec0e10851c8.zip",
+   "targetDir": "{root}/deps/libchdr",
+   "extractSteps": "Unpack it and move the contents of its inner folder here."
+  },
+  {
+   "sha256": "",
+   "size": 0,
+   "approx": false,
+   "platforms": [
+    "windows",
+    "linux",
+    "macos"
+   ],
+   "required": true,
    "marker": "CMakeLists.txt",
    "kind": "folder",
    "group": "libs",
@@ -900,6 +922,28 @@
    "why": "A library the build needs.",
    "url": "https://github.com/RetroAchievements/rcheevos/archive/1433173220a7eaede6a9ed7a18e94117be1821e0.zip",
    "filename": "rcheevos-1433173220a7eaede6a9ed7a18e94117be1821e0.zip",
+   "targetDir": "{android}/deps",
+   "extractSteps": "Unzip it here and keep the folder it makes."
+  },
+  {
+   "sha256": "",
+   "size": 0,
+   "approx": false,
+   "platforms": [
+    "windows",
+    "macos",
+    "linux"
+   ],
+   "required": false,
+   "marker": "libchdr-72db197125ab/.sa-commit",
+   "kind": "folder",
+   "group": "phone",
+   "needs": "Only for building the Android app",
+   "id": "android-libchdr",
+   "title": "libchdr (compressed disc images, Android source)",
+   "why": "A library the build needs.",
+   "url": "https://github.com/rtissera/libchdr/archive/72db197125ab29f1ef3bec4066884ec0e10851c8.zip",
+   "filename": "libchdr-72db197125ab29f1ef3bec4066884ec0e10851c8.zip",
    "targetDir": "{android}/deps",
    "extractSteps": "Unzip it here and keep the folder it makes."
   },

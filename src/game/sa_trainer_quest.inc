@@ -1058,5 +1058,5 @@ void questTick() { quest::tick(); }
 void questInstall(PS2Runtime &runtime)
 {
     if (quest::enabled())
-        sa_hook::replace(runtime, addr::kFnForbiddenTerritories, &quest::forbiddenHook, quest::g_origForbidden, "trainer");
+        core::hook::replace(runtime, addr::kFnForbiddenTerritories, &quest::forbiddenHook, quest::g_origForbidden, "trainer");
 }

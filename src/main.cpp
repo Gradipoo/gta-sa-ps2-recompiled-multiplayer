@@ -6,7 +6,7 @@
 //   sa.exe [path\to\Grand Theft Auto - San Andreas (USA).iso]
 //
 // Without an argument it uses "iso=" from sa.ini next to the exe, then the
-// first *.iso in the exe's folder or the current folder.
+// first *.iso (or *.chd) in the exe's folder or the current folder.
 #include "ps2_runtime.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "runtime/gs/gs_hw.h"
@@ -15,32 +15,35 @@
 
 #include "debug/crash.h"
 #include "debug/profiler.h"
-#include "debug/rig.h"
+#include "game/sa_rig.h"
+#include "debug/watch.h" // SA_WATCH and its friends
 #include "debug/watchdog.h"
 #include "disc/iso_image.h"
 #include "disc/sa_disc_id.h"
-#include "disc/known_games.h" // the game this run is (game() below)
+#include "disc/known_games.h" // the game this run is (knownDisc() below)
 #include "game/sa_controls.h"  // [sa] keyboard + mouse controls by context
 #include "game/sa_fairaim.h" // [sa] Fair enemy aim on foot
 #include "game/sa_aimbar.h"    // [sa] health bar of the ped under the crosshair in free aim
 #include "game/sa_dbgoverlay.h" // [sa] F3 debug overlay pages
 #include "ui/pad_nav.h"          // [sa] one pad map for every menu
-#include "ui/ask_card.h" // [sa] a question over the game
-#include "ui/achievement_card.h" // [sa] achievement pop-ups: settings, control command
-#include "ui/achievements_page.h"
-#include "ui/multiplayer_page.h" // [sa] the Achievements page: control command
+#include "game/sa_ask_card.h" // [sa] a question over the game
+#include "core/achievements/card.h" // [sa] achievement pop-ups: settings, control command
+#include "core/achievements/page.h"
+#include "game/sa_multiplayer_page.h" // [sa] the Achievements page: control command
 #include "ui/saves_page.h"
 #include "ui/prompts_menus.h"
 #include "game/sa_padchord.h"   // [sa] Select + Start opens the F5 menu
-#include "game/sa_toolkeys.h"   // [sa] one dispatcher for the tool keys (F8 / F9 / F10 / F12 / F3 / F4, plain or Ctrl+Shift)
+#include "core/input/tool_keys.h"   // [sa] one dispatcher for the tool keys (F8 / F9 / F10 / F12 / F3 / F4, plain or Ctrl+Shift)
 #include "game/sa_glyphs.h"    // [sa] button prompts that follow the controller in use
 #ifndef SA_BUILD_VERSION
 #define SA_BUILD_VERSION "0"
 #endif
-#include "game/sa_profiles.h" // [sa] settings profiles: the Profiles page, `profile` command
+#include "core/settings/profiles_page.h" // [sa] settings profiles: the Profiles page, `profile` command
 #include "game/sa_touch.h"     // [sa] the on-screen touch controls: context, settings page, `touch` command
 #include "game/sa_skysprites.h" // [sa] sun / moon discs in the wide view
 #include "game/sa_display.h" // [sa] the 3D view follows the display aspect (Hor+ / Vert+)
+#include "core/display/orientation.h"
+#include "core/display/aspect.h" // [sa] the picture's shape: display.aspect, Match window (shared with Bully)
 #include "game/sa_motion_blur.h" // [sa] motion blur setting
 #include "game/sa_heat_haze.h" // [sa] heat haze setting
 #include "game/sa_screenfx.h" // [sa] glow and film grain settings
@@ -64,12 +67,16 @@
 #include "game/sa_camtrace.h" // [sa] SA_CAMTRACE=1: per-frame camera CSV, `camtrace` command
 #include "game/sa_audio3d.h"   // [sa] `audio3d` 3D sound report
 #include "game/sa_bugshot.h" // [sa] bug capture key (F9), `bugshot` command
+#include "core/capture/problem_capture.h" // the capture itself (both games)
 #include "game/sa_debugcap.h" // [sa] the Debug button / menu row: a bug capture as one shareable zip (docs/DEBUGGING.md)
 #include "game/sa_keymap.h" // [sa] keyboard map: the `keymap` command
 #include "game/sa_keymap_view.h" // [sa] F2 > Keyboard & mouse > Keyboard map
 #include "game/sa_diag.h"    // [sa] run log, crash / freeze reports, plugin health, safe mode (docs/REPORTING.md)
+#include "game/sa_addr.h" // kGuestRamLow / kRaScanEnd: the code range the write watch lists callers in
 #include "game/sa_photo.h" // [sa] Camera weapon photos (SA_PHOTO_DIR)
-#include "game/sa_record.h" // [sa] gameplay recording key (F10), `record` command
+#include "core/boot/start.h" // the start shared by every game: disc image, its executable, the window
+#include "core/host.h" // core::host::game(): the names of this game
+#include "core/capture/record.h" // [sa] gameplay recording key (F10), `record` command
 #include "game/sa_limits.h"    // [sa] EE RAM / pool limits, `limits` command
 #include "game/sa_envpage.h"   // [sa] F2 Overrides page (env.txt)
 #include "platform/env_file.h" // [sa] env.txt read at start
@@ -77,12 +84,13 @@
 #include "game/sa_mapsave.h"   // [sa] saves with map mods: the disc's buildings and spray tags keep their numbers
 #include "game/sa_quicksave.h" // [sa] quick save, quick load, autosave
 #include "game/sa_mapcol.h"    // [sa] collision slots for the map mods' placements, `mapcol` command
+#include "game/sa_portkeys.h" // [sa] the port's own keys (map key)
 #include "game/sa_population.h" // [sa] traffic / ped density and spawn distance, `density` command
 #include "game/sa_profile.h" // [sa] performance profiles (phones and tablets)
 #include "game/sa_lsfg.h"    // [sa] Lossless Scaling frame generation (the player's own Lossless.dll)
 #include "game/sa_pardraw.h"
 #include "game/sa_fntrace.h"   // [sa] SA_FNTRACE debug call counters
-#include "game/sa_playtime.h"  // [sa] the time played
+#include "core/session/play_time.h" // [sa] the time played
 #include "game/sa_screen2.h"   // [sa] a second display: the menus and the HUD there
 #include "game/sa_hud.h"       // [sa] B2: HUD classifier (screen-edge layout, hiding)
 #include "net/firewall.h"      // [sa] --ask-firewall
@@ -117,24 +125,19 @@
 #include "util/u8path.h"
 #include "ui/gametext.h"        // [sa] the menus' language (F2 > Interface > Menu language)
 #include "ui/prompts.h"
+#include "ui/menu_settings.h"
+#include "ui/touch_settings.h"
 #include "ui/settings_menu.h"
 #include "ui/theme.h"
 #include "runtime/ps2_audio_out.h"
 #include "runtime/ps2_control.h"
 #include "util/sha1.h"
-#if defined(__linux__) || defined(__FreeBSD__)
-#include "util/exe_path.h"
-#endif
 #include "util/sa_home.h" // [sa] the data home (tools/sa_paths.py)
 
 #include "imgui.h"
 
 #if defined(__ANDROID__)
 #include "android/touch_controls.h" // [android] the on-screen controls: the game's state for their layout
-#endif
-
-#if defined(__APPLE__)
-#include <mach-o/dyld.h> // _NSGetExecutablePath
 #endif
 
 #include <algorithm>
@@ -167,103 +170,35 @@ extern "C" int __llvm_profile_write_file(void); // clang's profile runtime (inst
 namespace fs = std::filesystem;
 bool ps2GameEndedUnexpectedly(uint32_t *pc, uint32_t *ra); // [sa] ps2_runtime.cpp: the game thread ended with no stop request
 
-namespace gtasa
-{
-    void configureWatch(uint8_t *rdram); // debug/watch.cpp
-}
 namespace
 {
     // The game this run is (disc/known_games.h): San Andreas, the only one.
-    const gtasa::disc::KnownGame &game() { return gtasa::disc::kGameSa; }
+    const gtasa::disc::KnownGame &knownDisc() { return gtasa::disc::kGameSa; }
 
-    class MappedDisc final : public IPS2DiscImage
+    // [sa] the mods folder's files over the disc (core/boot/start.h MappedDisc); null = SA_MODS=0, active only while override files exist
+    class ModLayer final : public core::boot::DiscLayer
     {
     public:
-        // mods: [sa] the mods folder's redirect (null = SA_MODS=0); it answers only while override files exist
-        MappedDisc(const gtasa::IsoImage &iso, gtasa::mods::ModDisc *mods) : m_iso(iso), m_mods(mods) {}
-
-        bool findFile(std::string_view ps2Path, uint32_t &lsn, uint32_t &sizeBytes, bool &isDirectory) const override
+        explicit ModLayer(const gtasa::mods::ModDisc &mods) : m_mods(mods) {}
+        bool active() const override { return m_mods.active(); }
+        void replace(const std::string &key, uint32_t &lsn, uint32_t &sizeBytes) const override { m_mods.findFile(key, lsn, sizeBytes); }
+        // [sa] new IDs: a file only a mod has (an archive of new models, MODELS/MYTHS.IMG); SA_NEWIDS=0: not found (old)
+        // [sa] a text table the disc lacks (TEXT/FRENCH.GXT from the languages folder) is found the same way, whatever SA_NEWIDS says
+        bool extra(const std::string &key, uint32_t &lsn, uint32_t &sizeBytes) const override
         {
-            gtasa::IsoEntry entry;
-            if (!m_iso.find(ps2Path, entry))
-            {
-                // [sa] new IDs: a file only a mod has (an archive of new models, MODELS/MYTHS.IMG); SA_NEWIDS=0: not found (old)
-                // [sa] a text table the disc lacks (TEXT/FRENCH.GXT from the languages folder) is found the same way, whatever SA_NEWIDS says
-                const std::string key = gtasa::IsoImage::normalizePath(ps2Path);
-                if (m_mods && m_mods->active() && (gtasa::newids::enabled() || key.rfind("TEXT/", 0) == 0) &&
-                    m_mods->findFile(gtasa::IsoImage::normalizePath(ps2Path), lsn, sizeBytes))
-                {
-                    isDirectory = false;
-                    return true;
-                }
-                return false;
-            }
-            lsn = entry.lba;
-            sizeBytes = entry.size;
-            isDirectory = entry.isDirectory;
-            if (m_mods && !isDirectory && m_mods->active()) // [sa] a mod's file in place of this one
-                m_mods->findFile(gtasa::IsoImage::normalizePath(ps2Path), lsn, sizeBytes);
-            return true;
+            return (gtasa::newids::enabled() || key.rfind("TEXT/", 0) == 0) && m_mods.findFile(key, lsn, sizeBytes);
         }
-
-        bool readBytes(uint64_t offset, size_t byteCount, void *destination) const override
-        {
-            if (m_mods && m_mods->active()) // [sa] disc bytes with the mods' files laid over them
-                return m_mods->read(offset, byteCount, destination);
-            return m_iso.readBytes(offset, byteCount, destination);
-        }
-
-        uint32_t totalSectors() const override { return m_mods && m_mods->active() ? m_mods->totalSectors() : m_iso.totalSectors(); }
-
-        bool listDirectory(std::string_view ps2Path, std::vector<DirEntry> &out) const override
-        {
-            const gtasa::IsoImage::Children *kids = m_iso.children(ps2Path);
-            if (!kids)
-                return false;
-            out.clear();
-            out.reserve(kids->size());
-            for (const auto &[name, entry] : *kids)
-                out.push_back(DirEntry{name, entry.lba, entry.size, entry.isDirectory});
-            if (m_mods && m_mods->active())
-                m_mods->patchListing(ps2Path, out); // [sa]
-            return true;
-        }
+        bool read(uint64_t offset, size_t byteCount, void *destination) const override { return m_mods.read(offset, byteCount, destination); }
+        uint32_t totalSectors() const override { return m_mods.totalSectors(); }
+        void patchListing(std::string_view ps2Path, std::vector<IPS2DiscImage::DirEntry> &out) const override { m_mods.patchListing(ps2Path, out); }
 
     private:
-        const gtasa::IsoImage &m_iso;
-        gtasa::mods::ModDisc *m_mods;
+        const gtasa::mods::ModDisc &m_mods;
     };
 
-    fs::path exeDirectory()
-    {
-#if defined(__ANDROID__) || defined(SA_IOS)
-        // [android] /proc/self/exe is the system's app_process: the app's own folder instead (SAActivity sets it), where
-        // sa.ini lives. [ios] the app bundle is read-only: its Documents folder (src/ios/ios_main.mm sets it)
-        if (const char *app = sa_env::nonEmpty("SA_APP_DIR"))
-            return fs::path(app);
-#endif
-#if defined(_WIN32)
-        wchar_t buffer[MAX_PATH];
-        const DWORD n = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
-        if (n > 0 && n < MAX_PATH)
-            return fs::path(buffer).parent_path();
-#elif defined(__linux__) || defined(__FreeBSD__)
-        if (const std::string self = sa_util::selfExePath(); !self.empty())
-            return fs::path(self).parent_path();
-#elif defined(__APPLE__)
-        uint32_t size = 0;
-        _NSGetExecutablePath(nullptr, &size);
-        std::string buffer(size, '\0');
-        if (_NSGetExecutablePath(buffer.data(), &size) == 0)
-        {
-            std::error_code ec;
-            const fs::path self = fs::canonical(fs::path(buffer.c_str()), ec);
-            if (!ec && !self.empty())
-                return self.parent_path();
-        }
-#endif
-        return fs::current_path();
-    }
+    // [android] /proc/self/exe is the system's app_process: the app's own folder instead (SAActivity sets it), where sa.ini lives.
+    // [ios] the app bundle is read-only: its Documents folder (src/ios/ios_main.mm sets it)
+    fs::path programFolder() { return core::boot::exeDirectory("SA_APP_DIR"); }
 
     fs::path defaultDataDirectory();
 
@@ -271,12 +206,12 @@ namespace
     // layout from before (sa.ini next to the game, saves in GTASARecomp/SA). SA_HOME_LEGACY=1 forces that.
     const fs::path &homeDirectory()
     {
-        static const fs::path home = sa_home::gameHome(exeDirectory());
+        static const fs::path home = sa_home::gameHome(programFolder());
         return home;
     }
 
     // [sa] where sa.ini is: the data home's, else next to the game
-    fs::path settingsDirectory() { return homeDirectory().empty() ? exeDirectory() : homeDirectory(); }
+    fs::path settingsDirectory() { return homeDirectory().empty() ? programFolder() : homeDirectory(); }
 
     // [sa] env.txt: SA_ENV_FILE, else next to the settings file (SA_SETTINGS_INI's folder in test runs, else sa.ini's)
     fs::path envFilePath()
@@ -291,30 +226,30 @@ namespace
     fs::path dataDirectory()
     {
         // SA_DATA_DIR: another save / cache folder (scripted test runs start from an empty memory card)
-        if (const char *dir = sa_env::nonEmpty("SA_DATA_DIR"))
+        if (const char *dir = sa_env::nonEmpty(core::host::game().dataEnv))
             return fs::path(dir);
         if (!homeDirectory().empty()) // [sa] the data home's data/
             return homeDirectory() / "data";
         const fs::path base = defaultDataDirectory();
         if (base.filename() == "userdata") // no home folder: next to the executable
             return base;
-        return base / "SA";
+        return base / core::host::game().dataSubfolder;
     }
 
     fs::path defaultDataDirectory()
     {
 #if defined(_WIN32)
         if (const char *local = sa_env::rawValue("LOCALAPPDATA"))
-            return fs::path(local) / "GTASARecomp";
+            return fs::path(local) / core::host::game().dataFolder;
 #elif defined(__APPLE__)
         if (const char *home = sa_env::rawValue("HOME"); home && *home == '/')
-            return fs::path(home) / "Library/Application Support/GTASARecomp";
+            return fs::path(home) / "Library/Application Support" / core::host::game().dataFolder;
 #endif
         if (const char *xdg = sa_env::rawValue("XDG_DATA_HOME"); xdg && *xdg == '/') // absolute only (the XDG spec)
-            return fs::path(xdg) / "GTASARecomp";
+            return fs::path(xdg) / core::host::game().dataFolder;
         if (const char *home = sa_env::rawValue("HOME"))
-            return fs::path(home) / ".local/share/GTASARecomp";
-        return exeDirectory() / "userdata";
+            return fs::path(home) / ".local/share" / core::host::game().dataFolder;
+        return programFolder() / "userdata";
     }
 
 #if defined(__ANDROID__)
@@ -336,25 +271,6 @@ namespace
         sa_android::noteGameState(bits);
     }
 #endif
-
-    fs::path isoFromIni(const fs::path &ini)
-    {
-        std::ifstream in(ini);
-        std::string line;
-        while (std::getline(in, line))
-        {
-            if (line.rfind("iso=", 0) == 0)
-            {
-                std::string value = line.substr(4);
-                while (!value.empty() && (value.back() == '\r' || value.back() == ' ' || value.back() == '"'))
-                    value.pop_back();
-                if (!value.empty() && value.front() == '"')
-                    value.erase(0, 1);
-                return fs::u8path(value);
-            }
-        }
-        return {};
-    }
 
     void setEnv(const char *name, const std::string &value)
     {
@@ -386,56 +302,11 @@ namespace
     // than that, an upright phone, the 4:3 picture is letterboxed. Wider than 32:9 is not checked (the horizontal view
     // reaches 124 degrees at 32:9).
     constexpr float kNarrowestAspect = 3.0f / 4.0f, kWidestAspect = 32.0f / 9.0f;
-    float g_appliedAspect = 0.0f;
 
-    // The window's shape for "Match window", false while there is no window (or it is minimised).
-    bool windowAspect(float &aspect)
+    // [sa] The setting display.aspect, Match window and the presenter's ratio are shared (core/display/aspect.h); after each
+    // new shape the HUD squeeze is San Andreas' own.
+    void hudForAspect(float aspect)
     {
-        int w = 0, h = 0;
-        platform::windowSize(w, h);
-        if (w <= 0 || h <= 0)
-            return false;
-        aspect = std::clamp(static_cast<float>(w) / static_cast<float>(h), kNarrowestAspect, kWidestAspect);
-        return true;
-    }
-
-    // display.aspect: 43, 1610, 169, 219, 329, 54, 11, 34, or 0 = the window's shape
-    float aspectFor(int code)
-    {
-        switch (code)
-        {
-        case 54: // Vert+ (narrower than 4:3)
-            return 5.0f / 4.0f;
-        case 11:
-            return 1.0f;
-        case 34:
-            return 3.0f / 4.0f;
-        case 1610:
-            return 16.0f / 10.0f;
-        case 169:
-            return 16.0f / 9.0f;
-        case 219:
-            return 21.0f / 9.0f;
-        case 329:
-            return 32.0f / 9.0f;
-        case 0:
-        {
-            float a = g_appliedAspect > 0.0f ? g_appliedAspect : 4.0f / 3.0f; // no window yet: followWindowAspect
-            windowAspect(a);
-            return a;
-        }
-        default:
-            return 4.0f / 3.0f;
-        }
-    }
-
-    // Display aspect: the presenter's ratio and HUD squeeze.
-    void applyAspect()
-    {
-        const float aspect = aspectFor(settings::value("display.aspect"));
-        g_appliedAspect = aspect;
-        present::setDisplayAspect(aspect);
-        gsHwSetAspectWidening(aspect / (4.0f / 3.0f)); // post effects keep their 4:3 proportions
         const int hud = settings::value("display.hud");
         // the HUD keeps its 4:3 shape: squeezed across in widescreen, up and down in Vert+ (1 = not squeezed)
         const float across = hud != 1 ? std::min(1.0f, (4.0f / 3.0f) / aspect) : 1.0f;
@@ -446,6 +317,9 @@ namespace
         gtasa::hud::setLayout(hud); // [sa] B2: 2 (screen edges) installs the HUD classifier
         std::fprintf(stderr, "[settings] display aspect %.3f, HUD %s\n", aspect, hud == 0 ? "4:3" : hud == 2 ? "screen edges" : "stretched");
     }
+
+    // Display aspect: the presenter's ratio and HUD squeeze.
+    void applyAspect() { core::display::aspect::chooseCode(settings::value("display.aspect")); }
 
     // Each host frame: Alt+Enter switches between full screen and the window (the game's pad leaves Enter alone while
     // Alt is held, so it does not also press Start). An environment override (SA_FULLSCREEN) switches for this run only.
@@ -468,7 +342,7 @@ namespace
     // menu waits for a key to bind.
     void screenshotKey()
     {
-        if (!gtasa::toolkeys::pressed(gtasa::toolkeys::Tool::Screenshot)) // [sa] the tool-key dispatcher (mode, chord)
+        if (!core::toolkeys::pressed(core::toolkeys::Tool::Screenshot)) // [sa] the tool-key dispatcher (mode, chord)
             return;
         const char *env = sa_env::nonEmpty("SA_SCREENSHOT_DIR");
         const fs::path dir = env ? fs::path(env) : settingsDirectory() / "screenshots";
@@ -496,14 +370,6 @@ namespace
             std::fprintf(stderr, "[screenshot] %s (%s, %.0f ms)\n", path.string().c_str(), size.c_str(),
                          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - asked).count());
         });
-    }
-
-    // Each host frame: "Match window" follows the window as it is resized, moved to another monitor or made full screen.
-    void followWindowAspect()
-    {
-        float aspect = 0.0f;
-        if (settings::value("display.aspect") == 0 && windowAspect(aspect) && std::fabs(aspect - g_appliedAspect) > 1e-3f)
-            applyAspect();
     }
 
     // Display / Graphics presets: the settings each one sets (the rest stay as they are, the frame rate too).
@@ -651,15 +517,13 @@ namespace
         s.read = [] { return platform::fullscreen() ? 1 : 0; };
         settings::add(s);
 
-        // default 0: [sa] new installs follow the window; players with an sa.ini keep 4:3 until they choose
-        s = displayScreen.spec("display.aspect", "Picture shape",
-                               "The shape of the picture. Match window follows your screen.",
-                               Type::Choice, 0, "SA_ASPECT");
-        s.choices = {{"4:3 (original)", 43}, {"16:10", 1610}, {"16:9", 169}, {"21:9", 219}, {"32:9", 329},
-                     {"5:4", 54},           {"1:1", 11},       {"3:4", 34},      {"Match window", 0}};
-        s.legacyDefault = 43;
-        s.onChange = [](int) { applyAspect(); };
-        settings::add(s);
+        // [sa] display.aspect "Picture shape" (Match window by default, SA_ASPECT): core/display/aspect.h, shared with Bully
+        core::display::aspect::Game shape;
+        shape.narrowest = kNarrowestAspect, shape.widest = kWidestAspect;
+        shape.applied = &hudForAspect;
+        core::display::aspect::setGame(shape);
+        core::display::aspect::registerSetting(displayScreen);
+        core::display::orientation::registerOrientation(displayScreen, platform::Orientation::Auto); // a phone or tablet
 
         // [sa] "Screen edges" (B2): gtasa::hud sorts the HUD's draws into elements (radar, weapon icon, clock, money, ...)
         // and the renderer moves each to the screen edge it is near. Without that (F2 audit) it drew like "Keep 4:3".
@@ -863,7 +727,7 @@ namespace
                                            "page).",
                                            Type::Choice, 0, "SA_FPS_COUNTER");
             fpsc.choices = {{"Off", 0}, {"Top left", 1}, {"Top right", 2}, {"Bottom left", 3}, {"Bottom right", 4}};
-            fpsc.helpExtra = [] { return gtasa::toolkeys::keyHint(gtasa::toolkeys::Tool::DebugOverlay, TR_NOOP("{0} opens the debug overlay.")); };
+            fpsc.helpExtra = [] { return core::toolkeys::keyHint(core::toolkeys::Tool::DebugOverlay, TR_NOOP("{0} opens the debug overlay.")); };
             settings::add(fpsc);
         }
         // [sa] P3: the counter's text size and what it says
@@ -873,20 +737,8 @@ namespace
                              "Detailed also shows the real frame rate when frame generation is on.",
                              {{"Simple", 0}, {"Detailed", 1}}, 0, "SA_FPS_COUNTER_STYLE");
 
-        // [uipolish] ui/theme.h: the text size of every overlay menu
-        // SA_UI_SCALE: tests
-        displayMenus.choice("ui.scale", "Menu size",
-                            "How big the menus are. Also: the A- and A+ buttons on top of a menu, or L3 / R3 on a pad (Mod Bay: R3 list).",
-                            {{"50 %", 50}, {"60 %", 60}, {"70 %", 70}, {"80 %", 80}, {"90 %", 90}, {"100 %", 100},
-                             {"110 %", 110}, {"125 %", 125}, {"150 %", 150}, {"175 %", 175}, {"200 %", 200},
-                             {"250 %", 250}, {"300 %", 300}},
-                            100, "SA_UI_SCALE");
-
-        // [uipolish2] ui/theme.h helpPanel: the focused row's long description beside the menu
-        // SA_UI_HELP_PANEL: tests
-        displayMenus.toggle("ui.help_panel", "Help panel",
-                            "Shows longer help beside the menu.",
-                            0, "SA_UI_HELP_PANEL"); // [sa] docs/UX_MENUS.md: one place for the help (was 1; SA_UI_HELP_PANEL=1 brings the card back)
+        ui::menusettings::registerSize(
+            TR_NOOP("How big the menus are. Also: the A- and A+ buttons on top of a menu, or L3 / R3 on a pad (Mod Bay: R3 list)."));
 
         s = gameLaunch.spec("display.skip_intro", "Skip splash videos",
                             "Skip the logos and the intro movie.",
@@ -997,16 +849,7 @@ namespace
             settings::add(s);
         }
 
-        s = keyboardMouseMenus.spec("controls.menu_key", "Settings menu", "Opens and closes this menu.", Type::Key,
-                                    platform::KEY_F2);
-        s.group = "keys";
-        settings::add(s);
-
-        s = keyboardMouseMenus.spec("controls.trainer_key", "Trainer menu", "Opens and closes the trainer menu. Insert always does too.",
-                                    Type::Key, platform::KEY_F5);
-        s.group = "keys";
-        s.helpExtra = [] { return ui::prompts::trainerMenuOn() ? std::string() : std::string(TR_NOOP("The trainer menu is switched off (Interface > Menus), so this key does nothing.")); };
-        settings::add(s);
+        ui::menusettings::registerKeys();
 
         s = keyboardMouseMenus.spec("controls.screenshot_key", "Screenshot",
                                     "Saves what is on screen (menus and overlays included) as a PNG in screenshots/.",
@@ -1016,15 +859,15 @@ namespace
 
         gtasa::trainer::registerSettings(); // [sa] audio.trainer_beep
         gtasa::fairaim::registerSettings(); // [sa] Gameplay > Aiming: game.fair_aim
-        ui::achcard::registerSettings();    // [sa] ui.achievement_popups, audio.achievement_sound (hidden rows)
+        gtasa::achievements::registerSettings(); // [sa] ui.achievement_popups, audio.achievement_sound (hidden rows)
         ui::gametext::registerSettings(); // [sa] Interface > Menus > Menu language
         gtasa::hotreload::registerSettings(); // [sa] Gameplay > Mods: mods.hot_reload_world
         sa::texmod::registerSettings();       // [sa] Gameplay > Mods: mods.fonts
         gtasa::controls::registerSettings(); // [sa] the key layout, per-action keys and the mouse (same page)
         gtasa::coop::registerSettings(); // [sa] Controllers page: Controller mode (two players), Start / End co-op
-        gtasa::glyphs::registerSettings(); // [sa] Keyboard & mouse > Button prompts
+        core::prompts::registerSettings(); // [sa] Controls > Gamepad > Button prompts (core/input/prompt_device.h)
         gtasa::touchui::registerSettings(); // [sa] Touch controls page
-        gtasa::profiles::registerSettings(); // [sa] Profiles page (settings profiles, docs/SETTINGS.md)
+        core::profiles::registerSettings({settings::reload}); // [sa] Profiles page (settings profiles, docs/SETTINGS.md)
         gtasa::drawdist::registerSettings(); // [sa] Image > Distance: detail (LOD) and view distance
         gtasa::motionblur::registerSettings(); // [sa] Image > Effects: motion blur
         gtasa::heathaze::registerSettings(); // [sa] Image > Effects: heat haze
@@ -1038,9 +881,10 @@ namespace
         gtasa::debugcap::registerSettings(); // [sa] Expert > Debug capture
         gtasa::keymap::view::registerSettings(); // [sa] Keyboard & mouse > Menus > Keyboard map (SA_KEYMAP_PAGE=0: none)
         gtasa::diag::registerSettings(); // [sa] Menus > Report page key, Expert > Reports
-        gtasa::record::registerSettings(); // [sa] Menus > Record video key, the Recording page
+        core::record::registerSettings(); // [sa] Menus > Record video key, the Recording page
         gtasa::quicksave::registerSettings(); // [sa] Gameplay > Saving: autosave; Menus > the quick save / load keys
-        gtasa::toolkeys::registerSettings(); // [sa] Menus > Tool keys, Tool keys chord, the debug overlay / performance log keys
+        core::toolkeys::registerSettings(); // [sa] Menus > Tool keys, Tool keys chord, the debug overlay / performance log keys
+        gtasa::portkeys::registerSettings(); // [sa] Menus > Map key (San Andreas' pause-menu map)
         ui::padnav::registerSettings(); // [sa] Controllers > Menus > Pad menu buttons (one pad map for every menu)
         gtasa::padchord::registerSettings(); // [sa] Controllers > Menus > Open the menus with the pad (Select + Start)
         gtasa::envpage::registerSettings(envFilePath()); // [sa] Overrides page: env.txt
@@ -1054,8 +898,8 @@ namespace
                              "Frame times and counters in the corner.",
                              Type::Toggle, 0, "SA_PERF_OVERLAY");
         s.helpExtra = [] { // the live keys of the debug overlay and the performance log (Tool keys setting), never fixed ones
-            return gtasa::toolkeys::keyHint(gtasa::toolkeys::Tool::DebugOverlay, TR_NOOP("{0} toggles it too.")) + " " +
-                   gtasa::toolkeys::keyHint(gtasa::toolkeys::Tool::PerfLog, TR_NOOP("{0} records a CSV."));
+            return core::toolkeys::keyHint(core::toolkeys::Tool::DebugOverlay, TR_NOOP("{0} toggles it too.")) + " " +
+                   core::toolkeys::keyHint(core::toolkeys::Tool::PerfLog, TR_NOOP("{0} records a CSV."));
         };
         s.onChange = [](int v) { ps2perf::setOverlay(v != 0); };
         s.read = [] { return ps2perf::overlayOn() ? 1 : 0; };
@@ -1076,93 +920,14 @@ namespace
         settings::add(s);
     }
 
-    // The window opens where it was last closed (monitor, position, size, maximized): window.* in sa.ini, written
-    // by the platform layer's callback whenever the window settles somewhere new. Deleting those lines resets it.
-    void restoreWindowPlacement()
+    // [sa] where the disc image is: the first argument, iso= in sa.ini, next to the game, a copy in the data home
+    // (tools/sa_paths.py copy-disc), the current folder
+    fs::path discImagePath(int argc, char *argv[])
     {
-        platform::WindowPlacement p;
-        p.display = settings::state("window.display");
-        p.displayX = std::atoi(settings::state("window.display_x").c_str());
-        p.displayY = std::atoi(settings::state("window.display_y").c_str());
-        p.x = std::atoi(settings::state("window.x").c_str());
-        p.y = std::atoi(settings::state("window.y").c_str());
-        p.width = std::atoi(settings::state("window.width").c_str());
-        p.height = std::atoi(settings::state("window.height").c_str());
-        p.maximized = settings::state("window.maximized") == "1";
-        if (!p.display.empty() && p.width > 0 && p.height > 0)
-            platform::setStartPlacement(p);
-        platform::onPlacementChanged([](const platform::WindowPlacement &now) {
-            settings::setState({
-                {"window.display", now.display},
-                {"window.display_x", std::to_string(now.displayX)},
-                {"window.display_y", std::to_string(now.displayY)},
-                {"window.x", std::to_string(now.x)},
-                {"window.y", std::to_string(now.y)},
-                {"window.width", std::to_string(now.width)},
-                {"window.height", std::to_string(now.height)},
-                {"window.maximized", now.maximized ? "1" : "0"},
-            });
-        });
-    }
-
-    fs::path firstIsoIn(const fs::path &dir)
-    {
-        std::error_code ec;
-        for (const auto &entry : fs::directory_iterator(dir, ec))
-        {
-            std::string ext = entry.path().extension().string();
-            for (char &c : ext)
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            if (entry.is_regular_file() && ext == ".iso")
-                return entry.path();
-        }
-        return {};
-    }
-
-    fs::path locateIso(int argc, char *argv[])
-    {
-        if (argc >= 2 && argv[1] && argv[1][0])
-            return fs::u8path(argv[1]);
-        if (fs::path p = isoFromIni(settingsDirectory() / "sa.ini"); !p.empty())
-            return p;
-        if (fs::path p = firstIsoIn(exeDirectory()); !p.empty())
-            return p;
-        if (!homeDirectory().empty()) // [sa] a copy of the disc in the data home (tools/sa_paths.py copy-disc)
-            if (fs::path p = firstIsoIn(homeDirectory() / "disc"); !p.empty())
-                return p;
-        return firstIsoIn(fs::current_path());
-    }
-
-    // Writes the guest ELF from the disc into the cache folder (runtime loads it from a file). 0, or sa.exe's exit
-    // code for the failure (sa_disc_id.h) with `error` set.
-    int stageElf(const gtasa::IsoImage &iso, const fs::path &out, std::string &error)
-    {
-        gtasa::IsoEntry entry;
-        if (!iso.find(game().elfName, entry))
-        {
-            error = std::string(game().elfName) + " not found: this is not " + game().title + " (USA)";
-            return gtasa::disc::kExitWrongDisc;
-        }
-        std::vector<uint8_t> elf(entry.size);
-        iso.readBytes(uint64_t(entry.lba) * gtasa::IsoImage::kSectorSize, elf.size(), elf.data());
-        const std::string sha1 = gtasa::sha1Hex(elf.data(), elf.size());
-        if (sha1 != game().elfSha1)
-        {
-            error = "unsupported game build (executable sha1 " + sha1 + ")";
-            return gtasa::disc::kExitWrongDisc;
-        }
-        std::error_code ec;
-        if (fs::exists(out, ec) && fs::file_size(out, ec) == elf.size())
-            return 0;
-        fs::create_directories(out.parent_path(), ec);
-        std::ofstream file(out, std::ios::binary);
-        file.write(reinterpret_cast<const char *>(elf.data()), static_cast<std::streamsize>(elf.size()));
-        if (!file.good())
-        {
-            error = "cannot write " + out.string();
-            return gtasa::disc::kExitError;
-        }
-        return 0;
+        core::boot::DiscSearch search;
+        search.ini = settingsDirectory() / core::host::game().settingsFile;
+        search.folders = {programFolder(), homeDirectory().empty() ? fs::path() : homeDirectory() / "disc", fs::current_path()};
+        return core::boot::locateIso(argc, argv, search);
     }
 }
 
@@ -1182,7 +947,12 @@ int main(int argc, char *argv[])
     gtasa::diag::installSink(); // [sa] every log line also into the run log's ring (SA_RUNLOG=0: off)
     for (const std::string &line : envReport.logLines(envFile))
         std::fprintf(stderr, "%s\n", line.c_str());
-    gtasa::installCrashHandlers();
+    gtasa::CrashHooks crashHooks; // [sa] the crash report folder crashes/crash-<time>/ (docs/REPORTING.md)
+    crashHooks.onFatalSignal = &gtasa::diag::onFatalSignal;
+    crashHooks.onFatalException = &gtasa::diag::onFatalException;
+    crashHooks.crashLine = &gtasa::diag::crashLine;
+    crashHooks.finishOutput = &gtasa::diag::finishCrashOutput;
+    gtasa::installCrashHandlers(crashHooks);
     gtasa::bugshot::installLog(); // [sa] stderr's last lines for the bug capture
     try
     {
@@ -1199,15 +969,12 @@ int main(int argc, char *argv[])
         // the background game of "both cities" takes the front game's settings from a file made for it; iso= is still
         // read from sa.ini next to the exe)
         const char *settingsIni = sa_env::nonEmpty("SA_SETTINGS_INI");
-        const fs::path iniPath = settingsIni ? fs::u8path(settingsIni) : settingsDirectory() / "sa.ini";
+        const fs::path iniPath = settingsIni ? fs::u8path(settingsIni) : settingsDirectory() / core::host::game().settingsFile;
         bool newInstall = false;
         { // [sa] versioned settings: a newer build backs the settings up and migrates them first; a missing sa.ini is
           // filled from the default profile (docs/SETTINGS.md). A SA_SETTINGS_INI run and test runs write nothing.
-            bool dumping = false;
-            for (int i = 1; i < argc; ++i)
-                dumping = dumping || (argv[i] && std::string(argv[i]) == "--dump-settings-json");
-            const bool readOnly = dumping || ps2control::hiddenMode() || sa_env::is1("SA_KEEP_SETTINGS") || (settingsIni && *settingsIni);
-            newInstall = gtasa::profiles::start(iniPath.parent_path(), dataDirectory(), SA_BUILD_VERSION, readOnly).firstRun;
+            const bool readOnly = core::boot::isSettingsDump(argc, argv) || ps2control::hiddenMode() || sa_env::is1("SA_KEEP_SETTINGS") || (settingsIni && *settingsIni);
+            newInstall = core::profiles::start(iniPath.parent_path(), dataDirectory(), SA_BUILD_VERSION, readOnly).firstRun;
         }
         settings::load(iniPath);
         newInstall = newInstall && !settings::hadOldFile(); // a player from before that record keeps their picture
@@ -1215,27 +982,15 @@ int main(int argc, char *argv[])
         // values sa.ini holds, as JSON on stdout or into FILE, then exit - nothing else starts (no window, no disc).
         // The PC launcher's Game settings sheet reads it (launcher/model/game_settings.cpp): one source for keys,
         // labels, help, ranges and choices.
-        for (int i = 1; i < argc; ++i)
-            if (argv[i] && std::string(argv[i]) == "--dump-settings-json")
-            {
-                const auto utf8 = [](const fs::path &p) {
-                    const std::u8string u = p.u8string();
-                    return std::string(u.begin(), u.end());
-                };
-                const std::vector<std::pair<std::string, std::string>> header = {
-                    {"game", game().id}, {"title", game().title}, {"ini", utf8(iniPath)},
-                    {"data", utf8(dataDirectory())}};
-                if (i + 1 < argc && argv[i + 1] && argv[i + 1][0] && argv[i + 1][0] != '-')
-                {
-                    std::ofstream file(fs::u8path(argv[i + 1]), std::ios::binary | std::ios::trunc);
-                    settings::writeJson(file, header);
-                    file.close(); // _Exit flushes nothing
-                    std::_Exit(file.good() ? 0 : 1);
-                }
-                settings::writeJson(std::cout, header);
-                std::cout.flush();
-                std::_Exit(0);
-            }
+        if (core::boot::isSettingsDump(argc, argv))
+        {
+            const auto utf8 = [](const fs::path &p) {
+                const std::u8string u = p.u8string();
+                return std::string(u.begin(), u.end());
+            };
+            core::boot::dumpSettingsAndExit(argc, argv, {{"game", knownDisc().id}, {"title", knownDisc().title}, {"ini", utf8(iniPath)},
+                                                         {"data", utf8(dataDirectory())}});
+        }
         // a test run never changes the player's settings: hidden, or shown (SA_KEEP_SETTINGS=1 from
         // toolchain.test_window when SA_TEST_VISIBLE=1)
         // [sa] SA_SETTINGS_WRITE=1 with SA_SETTINGS_INI (a scratch copy): the hidden run writes its settings file, so the round-trip check
@@ -1268,11 +1023,11 @@ int main(int argc, char *argv[])
             const int level = sa_env::intOr("SA_PRIORITY", 1);
             platform::setProcessPriority(level < 0 ? -1 : level > 0 ? 1 : 0);
         }
-        restoreWindowPlacement();
-        const fs::path isoPath = locateIso(argc, argv);
+        core::boot::restoreWindowPlacement();
+        const fs::path isoPath = discImagePath(argc, argv);
         if (isoPath.empty())
         {
-            std::cerr << "No disc image found. Pass your San Andreas (USA v1.03) .iso as the first argument,\n"
+            std::cerr << "No disc image found. Pass your San Andreas (USA v1.03) .iso or .chd as the first argument,\n"
                          "put iso=<path> in sa.ini next to sa.exe, or place the .iso next to sa.exe."
                       << std::endl;
             return gtasa::disc::kExitNoDisc;
@@ -1286,14 +1041,14 @@ int main(int argc, char *argv[])
         }
 
         const fs::path data = dataDirectory();
-        std::cout << "[" << game().id << "] data folder: " << data.string() << std::endl;
+        std::cout << "[" << knownDisc().id << "] data folder: " << data.string() << std::endl;
         { // [sa] the touch controls' layout file (touch_controls.json) there; test runs never write it
-            gtasa::touchui::start(data, ps2control::hiddenMode() || sa_env::is1("SA_KEEP_SETTINGS"));
-            gtasa::playtime::countIn(data, ps2control::hiddenMode() || sa_env::is1("SA_KEEP_SETTINGS")); // [sa] playtime.json there
+            ui::touchsettings::start(data, ps2control::hiddenMode() || sa_env::is1("SA_KEEP_SETTINGS"));
+            core::playtime::countIn(data, ps2control::hiddenMode() || sa_env::is1("SA_KEEP_SETTINGS")); // [sa] playtime.json there
         }
-        const fs::path elfPath = data / "cache" / game().elfName;
+        const fs::path elfPath = data / "cache" / knownDisc().elfName;
         std::string error;
-        if (const int code = stageElf(iso, elfPath, error))
+        if (const int code = core::boot::stageElf(iso, {knownDisc().title, knownDisc().elfName, knownDisc().elfSha1}, elfPath, error))
         {
             std::cerr << error << std::endl;
             return code;
@@ -1301,7 +1056,7 @@ int main(int argc, char *argv[])
 
         // [sa] mods folder (docs/MODS.md): <data folder>/mods, SA_MODS_DIR or mods_dir= in sa.ini; SA_MODS=0 = never
         std::unique_ptr<gtasa::mods::ModDisc> mods;
-        if (const fs::path modsRoot = gtasa::mods::rootDirectory(data, settingsDirectory() / "sa.ini"); !modsRoot.empty())
+        if (const fs::path modsRoot = gtasa::mods::rootDirectory(data, settingsDirectory() / core::host::game().settingsFile); !modsRoot.empty())
         {
             sa::moddraw::registerFormats(); // [sa] PC .dff / .txd go to the host drawer (before the first scan)
             sa::texmod::registerFormats(); // [sa] loose .png / .dds / .tga replace named textures (SA_TEXMOD=0: off)
@@ -1311,7 +1066,8 @@ int main(int argc, char *argv[])
             mods = std::make_unique<gtasa::mods::ModDisc>(iso, modsRoot, gtasa::mods::languagesDirectory(data));
             gtasa::mods::install(mods.get());
         }
-        MappedDisc disc(iso, mods.get());
+        std::unique_ptr<ModLayer> modLayer = mods ? std::make_unique<ModLayer>(*mods) : nullptr;
+        core::boot::MappedDisc disc(iso, modLayer.get());
         ps2_disc::setImage(&disc);
 
         // [sa] A mod that replaces main.scm needs its own memory card folder: the PS2 game's saves hold script state (instruction
@@ -1348,7 +1104,7 @@ int main(int argc, char *argv[])
                                         gtasa::glyphs::frame(); // [sa] the device used last (button prompts)
                                         gtasa::touchui::frame(); // [sa] the touch controls follow the controls context
                                         gtasa::screen2::frame(); // [sa] a second display (one relaxed load without)
-                                        gtasa::playtime::frame(); // [sa] the time played
+                                        core::playtime::frame(); // [sa] the time played
                                         gtasa::net::keepAlive(); // [sa] a multiplayer session stays up in the pause menu
                                         gtasa::hud::frame(); // [sa] MINIMAP: the minimap's corner, clear of the touch controls
                                         gtasa::profile::frame(); // [sa] the first start's performance profile (handhelds)
@@ -1356,10 +1112,10 @@ int main(int argc, char *argv[])
                                         screenshotKey();
                                         gtasa::photo::frame(settingsDirectory()); // [sa] the Camera weapon's shutter saves a photo
                                         gtasa::quicksave::frame(); // [sa] the quick save / load keys
-                                        gtasa::bugshot::frame(); // [sa] bug capture key, its toast
+                                        core::capture::problemFrame(); // [sa] bug capture key, its toast
                                         gtasa::debugcap::frame(); // [sa] the Debug button, its zip and window
-                                        gtasa::record::frame(); // [sa] record key, indicator
-                                        followWindowAspect();
+                                        core::record::frame(); // [sa] record key, indicator
+                                        core::display::aspect::frame(); // [sa] Match window follows the window
                                         gtasa::net::drawNames(); // [sa] multiplayer: the names over the heads, before what scripts draw (the races' lists) so that they lie behind it
                                         ui::drawSettingsMenu();
                                         ps2control::setGameInputBlocked(ui::settingsMenuBlocksInput());
@@ -1372,7 +1128,7 @@ int main(int argc, char *argv[])
 #endif
                                     },
                                     nullptr, nullptr);
-        if (!runtime.initialize(game().title))
+        if (!runtime.initialize(knownDisc().title))
         {
             std::cerr << "Failed to initialize runtime" << std::endl;
             return gtasa::disc::kExitInitFailed;
@@ -1384,20 +1140,21 @@ int main(int argc, char *argv[])
         }
 
         // loadELF points every root at the cache folder; keep saves in our data folder
-        // and route cdrom0: through the mapped disc (cdImage is used by the IOP fallback).
+        // and route cdrom0: through the mapped disc (cdImage is used by the IOP fallback, which reads the file's bytes as the
+        // disc's: never a .chd).
         PS2Runtime::IoPaths paths = PS2Runtime::getIoPaths();
-        paths.cdImage = isoPath;
+        paths.cdImage = iso.isCompressed() ? fs::path() : isoPath;
         paths.mcRoot = data / cardName;
         PS2Runtime::setIoPaths(paths);
 
         gtasa::eenative::install(runtime); // [sa] faster ways to run some game functions (SA_SELF_CALLS, SA_MTX_NATIVE, SA_COL_NATIVE = 0: off); before every other hook
-        gtasa::rig::install(runtime); // control-channel automation commands (debug/rig.h)
+        gtasa::rig::install(runtime); // control-channel automation commands (game/sa_rig.h)
         gtasa::bugshot::install(); // [sa] bug capture frames (frame hook) and the `bugshot` command
         gtasa::debugcap::install(); // [sa] the `debugcap` command
         gtasa::lua::setRacesFolder(data / "races"); // [sa] the built-in races of multiplayer
-        gtasa::record::install(data); // [sa] gameplay recording (frame hook, audio tap) and the `record` command
+        core::record::install(data, core::host::game().filePrefix); // [sa] gameplay recording (frame hook, audio tap) and the `record` command
         gtasa::controls::install(runtime); // [sa] pad mapping by context; ctx / pad / mouse commands
-        gtasa::profiles::install(); // [sa] `profile` command
+        core::profiles::install(); // [sa] `profile` command
         gtasa::touchui::install(runtime); // [sa] `touch` command: synthetic touches for hidden test runs
         gtasa::glyphs::install(runtime); // [sa] game text button symbols as the active device names them (SA_GLYPHS=0: off); `glyphs`
         sa::moddraw::install(runtime); // [sa] PC-format mod models drawn by the host (SA_MODDRAW=0: off)
@@ -1411,7 +1168,7 @@ int main(int argc, char *argv[])
         gtasa::aimbar::install(); // [sa] `aimbar` command
         gtasa::fairaim::install(runtime); // [sa] Fair enemy aim on foot (SA_FAIR_AIM=1, default off)
         gtasa::keymap::install(); // [sa] the `keymap` command (docs/CONTROLS.md "Keyboard map")
-        gtasa::toolkeys::install(); // [sa] the performance overlay asks the dispatcher for F3 / F4
+        core::toolkeys::install(); // [sa] the performance overlay asks the dispatcher for F3 / F4
         ui::padnav::install(); // [sa] the `padnav` command (hidden runs drive every menu with it)
         gtasa::padchord::install(); // [sa] the `padchord` command (the layer itself runs in the pad mapping)
         gtasa::dbgoverlay::install(); // [sa] F3 cycles the debug pages (the perf overlay's F3 hook); `dbg` command
@@ -1430,7 +1187,8 @@ int main(int argc, char *argv[])
         gtasa::newids::install(runtime); // [sa] new models from mods (SA_NEWIDS=0: off); `newids`
         gtasa::mapsave::install(runtime); // [sa] saves with map mods (SA_MAPSAVE=0: off)
         gtasa::quicksave::install(runtime); // [sa] quick save, quick load, autosave (SA_QUICKSAVE=0: off); `quicksave`
-        ui::savespage::install(); // [sa] the `savespage` control command (the Saves page)
+        if (gtasa::quicksave::inUse())
+            ui::savespage::install(gtasa::quicksave::pageHost()); // the `savespage` control command (the Saves page)
         gtasa::mapcol::install(runtime); // [sa] collision slots for map mods' placements (SA_MAPCOL=0: off); `mapcol`
         gtasa::limits::install(runtime); // [sa] 64 MB heap (SA_RAM_MB=32: the PS2's), pools (SA_LIMITS=0: the PS2's), pool-full reports; `limits`
         gtasa::texarena::install(runtime); // [sa] TXD pixel buffers in upper EE RAM (SA_TEX_ARENA=0: off); `texarena`
@@ -1498,13 +1256,13 @@ int main(int argc, char *argv[])
         ps2control::addCommand("ui", [](const std::string &args, ps2control::Reply reply) {
             if (args.rfind("prompts", 0) == 0) // [sa] ui prompts [keyboard|playstation|xbox|nintendo|touch]: every menu's hint text for a device
             {
-                using gtasa::glyphs::Device;
+                using core::prompts::Device;
                 const std::string w = args.size() > 8 ? args.substr(8) : "";
                 Device d = ui::prompts::device();
                 for (Device c : {Device::Keyboard, Device::PlayStation, Device::Xbox, Device::Nintendo, Device::Touch})
-                    if (w == gtasa::glyphs::deviceName(c))
+                    if (w == core::prompts::deviceName(c))
                         d = c;
-                return reply("ok " + std::string(gtasa::glyphs::deviceName(d)) + "\x1e" + ui::prompts::describeAll(d));
+                return reply("ok " + std::string(core::prompts::deviceName(d)) + "\x1e" + ui::prompts::describeAll(d));
             }
             if (args != "clipped")
                 return reply("error usage: ui clipped | ui prompts [device]");
@@ -1518,35 +1276,15 @@ int main(int argc, char *argv[])
             }
             reply(out);
         });
-        // menu <page>|close|scroll <0..1> -> ok: the settings menu opened on a page (screenshots of it in hidden runs)
-        ps2control::addCommand("menu", [](const std::string &args, ps2control::Reply reply) {
-            if (args == "close")
-                ui::closeSettingsMenu();
-            else if (args.rfind("scroll ", 0) == 0)
-                ui::scrollSettingsMenu(static_cast<float>(std::atof(args.c_str() + 7)));
-            else if (args.rfind("click ", 0) == 0) // [sa] click FX FY [right]: a mouse click at that point (fractions of the window)
-            {
-                float fx = 0.0f, fy = 0.0f;
-                char side[8] = {};
-                std::sscanf(args.c_str() + 6, "%f %f %7s", &fx, &fy, side);
-                ui::clickSettingsMenu(fx, fy, side[0] == 'r');
-            }
-            else if (args == "state")
-                return reply("ok " + ui::settingsMenuState());
-            else if (args == "rows") // [uipolish2] the page's rows with the length of their help text (tools/ui_audit.py)
-                return reply("ok " + ui::settingsMenuRows());
-            else
-                ui::openSettingsMenu(args);
-            reply("ok");
-        });
-        gtasa::configureWatch(runtime.memory().getRDRAM());
+        ui::installSettingsMenuCommand(); // `menu`
+        gtasa::configureWatch(runtime.memory().getRDRAM(), gtasa::addr::kGuestRamLow, gtasa::addr::kRaScanEnd);
         gtasa::startWatchdog(runtime);
         gtasa::startProfiler(runtime);
         gtasa::diag::ready(runtime); // [sa] log header (plugins, mods), report / crashtest / freezetest / runlog, freeze watchdog
         runtime.run();
         gtasa::net::shutdown(); // [sa] a multiplayer session: goodbye to the others
-        gtasa::record::shutdown(); // [sa] a recording in progress: its file finished
-        gtasa::playtime::shutdown(); // [sa] the time played since the last write
+        core::record::shutdown(); // [sa] a recording in progress: its file finished
+        core::playtime::shutdown(); // [sa] the time played since the last write
 #if defined(PS2X_PGO_GEN)
         __llvm_profile_write_file(); // instrumented build: _Exit skips the atexit handler that writes the profile
 #endif

@@ -84,7 +84,7 @@
   "category": "player model",
   "display": "Dragon Ball: CJ turns into Goku/Vegeta/Gohan",
   "flag": "Bundles tools identical to Franklin House 'Cosas'.",
-  "notes": "Docs: used to hang on the loading screen because its default.dat replaced DATA/DEFAULT.DAT; a mod default.dat is now refused and all 23 installed mods then reached gameplay (11-24); the mod's own effects were not verified. Wants cleo_globals script permission. Its bundled Mod Loader files are identical to Franklin House 'Cosas'.",
+  "notes": "Docs: used to hang on the loading screen because its default.dat replaced DATA/DEFAULT.DAT; a mod default.dat is now refused and all 23 installed mods then reached gameplay (11-24); the mod's own effects were not verified. Its bundled Mod Loader files are identical to Franklin House 'Cosas'.",
   "state": "installed",
   "status": "works with caveat",
   "summary": "Lets CJ become Goku, Vegeta or Teen Gohan with their transformations (readme); 4 models, 10 CLEO scripts, anims, sounds, 3 model archives, a gtaroot tree with Mod Loader / ASI files, and 2 optional .rar extras (ENB, HUD radar)."
@@ -154,7 +154,7 @@
   "category": "script (CLEO/.cs)",
   "display": "Gravity Gun (CLEO, NOT supported)",
   "flag": "",
-  "notes": "Docs: NOT SUPPORTED: it reads a PC memory variable and PC exe addresses (0A8D) and stops at its first command; the 11-24 notes say it stops after 5 instructions. Wants cleo_globals.",
+  "notes": "Docs: NOT SUPPORTED: it reads a PC memory variable and PC exe addresses (0A8D) and stops at its first command; the 11-24 notes say it stops after 5 instructions.",
   "state": "installed",
   "status": "broken",
   "summary": "A CLEO script (ggun.cs); right click plus scroll uses it (readme)."
@@ -164,7 +164,7 @@
   "category": "map/interior",
   "display": "Grove Street New Generation (map edit + script)",
   "flag": "",
-  "notes": "Docs: wants cleo_globals (workaround: add it under [allow] in modmanager.ini); conflicts with LS Property Pack on LAe2.IPL; the project notes name it a borderline case for the verdict sweep. It was disabled during a camera-jitter sweep. Tested alone 2026-11-29 (hidden run, LTO 9403fe67, ~45 s: teleport, weapon, car, drive): no fault.",
+  "notes": "Docs: conflicts with LS Property Pack on LAe2.IPL; the project notes name it a borderline case for the verdict sweep. It was disabled during a camera-jitter sweep. Tested alone 2026-11-29 (hidden run, LTO 9403fe67, ~45 s: teleport, weapon, car, drive): no fault.",
   "state": "installed",
   "status": "works",
   "summary": "A CLEO script (grove_street_new_generation.cs) with replacement LAe2 IDE/IPL. No readme, so what it changes in Grove Street is unknown."
@@ -264,7 +264,7 @@
   "category": "script (CLEO/.cs)",
   "display": "Iron Man suits + flying (CLEO menu)",
   "flag": "Part of a 2-folder pack.",
-  "notes": "Docs: PARTIAL: new peds added (trainer ids 20000+), menu and scripts run; armour .im files, .fxt text and the 15 CLEO mp3 effects are not used. Wants cleo_globals.",
+  "notes": "Docs: PARTIAL: new peds added (trainer ids 20000+), menu and scripts run; armour .im files, .fxt text and the 15 CLEO mp3 effects are not used.",
   "state": "installed",
   "status": "works with caveat",
   "summary": "Iron Man armours: 18 models, 23 textures, a CLEO menu script, animations and 15 sound effects; HUD files and a Setup folder come with it."
@@ -294,7 +294,7 @@
   "category": "map/interior",
   "display": "Los Santos property pack (houses to buy, map)",
   "flag": "Shares LAn2.ide with the stunt map.",
-  "notes": "Docs: map mods work after the 11-24 id remap (verified in game); binary stream IPLs stay out (disc streams stay). Wants cleo_globals. Conflicts with Grove Street New Generation on LAe2.IPL; its LAn2.ide is byte-identical to the stunt map's. Installing it into a running game froze the game once (new-model packs need a restart).",
+  "notes": "Docs: map mods work after the 11-24 id remap (verified in game); binary stream IPLs stay out (disc streams stay). Conflicts with Grove Street New Generation on LAe2.IPL; its LAn2.ide is byte-identical to the stunt map's. Installing it into a running game froze the game once (new-model packs need a restart).",
   "state": "installed",
   "status": "works with caveat",
   "summary": "Los Santos property additions: 36 models, 25 IPL files, 4 IDE, 7 .col, a CLEO script (LSApart.cs) and an .fxt text."
@@ -314,7 +314,7 @@
   "category": "script (CLEO/.cs)",
   "display": "Myths & legends hunt: Bigfoot, ghosts, UFOs (CLEO)",
   "flag": "",
-  "notes": "Docs: works once script access is allowed (33/33 scripts alive); PC main.scm/script.img refused by default; GXT text, mp3 streams, weapon/melee balance files, unlock progress and loading screens do not work; night scenes very dark. Myths verified at their spots (e.g. Red County Killer, Shadow People, Yeti). Its models include hunter, overlapping AH-64/Kamov (file lists).",
+  "notes": "Docs: works (33/33 scripts alive); PC main.scm/script.img refused by default; GXT text, mp3 streams, weapon/melee balance files, unlock progress and loading screens do not work; night scenes very dark. Myths verified at their spots (e.g. Red County Killer, Shadow People, Yeti). Its models include hunter, overlapping AH-64/Kamov (file lists).",
   "state": "installed",
   "status": "works with caveat",
   "summary": "Cryptid/myth hunt: 66 CLEO script files (33 .cs + 33 .csa), 32 models incl. new peds, 35 sounds/mp3, text, optional cars, a replacement main.scm and loading screens."
@@ -384,7 +384,7 @@
   "category": "script (CLEO/.cs)",
   "display": "Random Hunter: a ped stalks CJ (CLEO)",
   "flag": "",
-  "notes": "Docs: script runs (no stop); its F7 toggle key is also the trainer's CLEO tab key. Wants cleo_globals.",
+  "notes": "Docs: script runs (no stop); its F7 toggle key is also the trainer's CLEO tab key.",
   "state": "installed",
   "status": "works with caveat",
   "summary": "A CLEO script: a random hunter with an original-game ped skin stalks and attacks CJ; F7 toggles it (readme)."
@@ -444,7 +444,7 @@
   "category": "HUD/UI",
   "display": "Speedometer + fuel (CLEO, NOT supported)",
   "flag": "",
-  "notes": "Docs: NOT SUPPORTED: gasoline.cs writes a global (needs cleo_globals), draws its gauge with PC sprite textures (.bmp radar icons are only planned) and uses PC memory.",
+  "notes": "Docs: NOT SUPPORTED: gasoline.cs writes a global, draws its gauge with PC sprite textures (.bmp radar icons are only planned) and uses PC memory.",
   "state": "installed",
   "status": "broken",
   "summary": "Adds an analog and digital speedometer (km/h and mph) and fuel with petrol stations; replaces radar_impound textures (readme)."

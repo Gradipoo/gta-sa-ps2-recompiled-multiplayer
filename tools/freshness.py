@@ -2,6 +2,7 @@
 """Was this binary built from this tree? The one answer every live tool and tools/release_check.py share.
 
     python3 tools/freshness.py game [EXE] [--strict]         the game (build/build_info.json: inputs_hash, commit)
+    python3 tools/freshness.py bully [EXE] [--strict]        Bully (build/bully/bully_info.json, written by games/bully/tools/build.py)
     python3 tools/freshness.py launcher [PATH] [--strict]    the launcher (build/launcher/launcher_info.json, written by tools/build.py --launcher)
     python3 tools/freshness.py apk PATH [--strict]           the Android app (PATH.build_info.json, written by tools/android.py build / apk)
 
@@ -23,15 +24,38 @@ ROOT = os.path.dirname(TOOLS)
 HERE = TOOLS
 sys.path.insert(0, TOOLS)
 
+_SKIP_EXT = (".md", ".pyc", ".orig", ".rej")
+
 # what the launcher is built from (launcher/ is its own CMake project; it includes the header-only src/util)
 LAUNCHER_INPUTS = ["launcher", "src/util", "VERSION"]
 # what the Android app is built from: the game's own inputs plus the app's
+# what Bully is built from (games/bully/tools/build.py writes build/bully/bully_info.json): the shared source and Bully's own folder, without
+# its Python, its texts and what is the launcher's (changing hidden_run.py or the launcher does not make the game out of date)
+BULLY_INPUTS = ["CMakeLists.txt", "src", "games/bully", "third_party"]
+BULLY_SKIP_EXT = _SKIP_EXT + (".py",)
+BULLY_SKIP = tuple("games/bully/" + n for n in ("launcher", "docs/", "res/", "tests/", "tools/", "."))
+# what a GTA Stories game is built from (games/stories/tools/build.py writes the hash into build_info.json): not its docs, tests, tools
+# or launcher part, so a changed note does not ask the player to build again
+STORIES_INPUTS = ["CMakeLists.txt", "src", "third_party"] + ["games/stories/" + n for n in (
+    "VERSION", "game.cmake", "main.cpp", "common", "host", "lcs", "res", "src", "vcs")]
+STORIES_SKIP_EXT = _SKIP_EXT + (".py",)
 APK_INPUTS = ["CMakeLists.txt", "VERSION", "src", "game", "third_party", "android", "tools/android.py", "examples/mods/multiplayer-race", "modes"]
+# another game's app is built from its own folder besides the shared source
+APK_SHARED = ["CMakeLists.txt", "src", "launcher", "third_party", "android", "tools/android.py"]
+
+
+def apk_inputs(game):
+    """What the Android app of `game` (tools/games/<game>.json) is built from."""
+    if game["tools"] == "tools":
+        return APK_INPUTS
+    return APK_SHARED + ["tools/games/%s.json" % game["id"], os.path.dirname(game["tools"])]
+
+
 _SKIP_NAMES = {"__pycache__", ".git", ".DS_Store"}
-_SKIP_EXT = (".md", ".pyc", ".orig", ".rej")
 
 
-def files_of(root, paths):
+def files_of(root, paths, skip_ext=_SKIP_EXT, skip=()):
+    """The files below `paths`, relative and sorted, without those ending with `skip_ext` or starting with one of `skip`."""
     out = []
     for rel in paths:
         path = os.path.join(root, rel)
@@ -41,14 +65,14 @@ def files_of(root, paths):
         for d, dirs, names in os.walk(path):
             dirs[:] = sorted(x for x in dirs if x not in _SKIP_NAMES)
             drel = os.path.relpath(d, root).replace(os.sep, "/")
-            out += [drel + "/" + n for n in names if n not in _SKIP_NAMES and not n.lower().endswith(_SKIP_EXT)]
-    return sorted(out)
+            out += [drel + "/" + n for n in names if n not in _SKIP_NAMES and not n.lower().endswith(skip_ext)]
+    return sorted(rel for rel in out if not rel.startswith(tuple(skip)))
 
 
-def tree_hash(root, paths):
+def tree_hash(root, paths, skip_ext=_SKIP_EXT, skip=()):
     """sha256 over the sorted relative paths and the contents (line endings normalised) of the files below `paths`."""
     h = hashlib.sha256()
-    for rel in files_of(root, paths):
+    for rel in files_of(root, paths, skip_ext, skip):
         try:
             with open(os.path.join(root, rel), "rb") as f:
                 data = f.read().replace(b"\r\n", b"\n")
@@ -56,6 +80,10 @@ def tree_hash(root, paths):
             continue
         h.update(rel.encode() + b"\0" + data + b"\0")
     return h.hexdigest()
+
+
+def bully_hash(root=None):
+    return tree_hash(root or ROOT, BULLY_INPUTS, BULLY_SKIP_EXT, BULLY_SKIP)
 
 
 def head_commit(root=None):
@@ -66,10 +94,10 @@ def head_commit(root=None):
     return r.stdout.strip() if r.returncode == 0 else ""
 
 
-def record_stamp(path, kind, root=None, paths=None, extra=None):
+def record_stamp(path, kind, root=None, paths=None, extra=None, inputs_hash=None):
     """The build's own record, next to the binary: what it was made from."""
     root = root or ROOT
-    info = {"kind": kind, "commit": head_commit(root), "inputs_hash": tree_hash(root, paths or []), "time": int(time.time())}
+    info = {"kind": kind, "commit": head_commit(root), "inputs_hash": inputs_hash or tree_hash(root, paths or []), "time": int(time.time())}
     try:
         with open(os.path.join(root, "VERSION"), encoding="utf-8") as f:
             info["version"] = f.read().strip()
@@ -119,7 +147,7 @@ def game_info_path(exe=None, root=None):
 
 
 def check(kind, path=None, root=None, info_path=None):
-    """The state of one binary: kind game | launcher | apk. A missing binary is state "missing"."""
+    """The state of one binary: kind game | bully | launcher | apk. A missing binary is state "missing"."""
     root = root or ROOT
     commit = head_commit(root)
     if kind == "game":
@@ -128,6 +156,10 @@ def check(kind, path=None, root=None, info_path=None):
         tree = tc.game_inputs_hash(root, cache=(root == ROOT))
         ip = info_path or game_info_path(exe, root)
         what = "game " + os.path.basename(exe)
+    elif kind == "bully":
+        exe = path or os.path.join(root, "build", "bully", "bully.exe" if os.name == "nt" else "bully")
+        ip = info_path or os.path.join(os.path.dirname(os.path.abspath(exe)), "bully_info.json")
+        tree, what = bully_hash(root), "game " + os.path.basename(exe)
     elif kind == "launcher":
         exe = path or launcher_in_root(root)
         ip = info_path or launcher_info_path(exe, root)
@@ -192,7 +224,7 @@ def main(argv=None):
     a = list(sys.argv[1:] if argv is None else argv)
     strict = "--strict" in a
     a = [x for x in a if x != "--strict"]
-    if not a or a[0] not in ("game", "launcher", "apk") or (a[0] == "apk" and len(a) < 2):
+    if not a or a[0] not in ("game", "bully", "launcher", "apk") or (a[0] == "apk" and len(a) < 2):
         print(__doc__)
         return 2
     r = check(a[0], a[1] if len(a) > 1 else None)

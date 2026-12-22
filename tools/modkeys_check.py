@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The Mod keys scan check (tests/modkeys/modkeys_check.cpp, docs/MODS.md "Mod keys"): builds the plain C++ scanner of
-src/game/sa_modkeys_scan (CLEO bytes, Lua text, ini text to keys) with this computer's C++ compiler - no SDL, no game, no
+src/core/mods/mod_keys_scan (CLEO bytes, Lua text, ini text to keys) with this computer's C++ compiler - no SDL, no game, no
 mod files (the inputs are synthetic bytes written in the test) - and runs it.
 
     python3 tools/modkeys_check.py
@@ -20,6 +20,6 @@ if __name__ == "__main__":
     here = os.path.dirname(os.path.abspath(__file__))
     if subprocess.call([sys.executable, os.path.join(here, "modkeymap_check.py")]) != 0:  # not os.system: cmd.exe mangles a quoted program path
         sys.exit(1)
-    headless.run_check(__doc__, "modkeys_check", ["tests/modkeys/modkeys_check.cpp", "src/game/sa_modkeys_scan.cpp"],
+    headless.run_check(__doc__, "modkeys_check", ["tests/modkeys/modkeys_check.cpp", "src/core/mods/mod_keys_scan.cpp"],
                        label="modkeys-check",
-                       deps=["src/game/sa_modkeys_scan.h", "src/game/sa_vk.h", "src/util/kv.h", "src/util/str.h"])
+                       deps=["src/core/mods/mod_keys_scan.h", "src/core/input/vk.h", "src/util/kv.h", "src/util/str.h"])

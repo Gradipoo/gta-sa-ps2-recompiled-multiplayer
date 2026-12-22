@@ -80,12 +80,12 @@ namespace
 
 int main(int, char **)
 {
-    sa_android::redirectStdioToLogcat("sa");
+    sa_android::redirectStdioToLogcat(SA_SMOKE_TAG);
     std::fprintf(stderr, "[smoke] start\n");
     sa_android::startBlackScreenWatchdog(); // [android] device_status.h
 
     platform::WindowDesc wd;
-    wd.title = "GTA San Andreas Recompiled (Android graphics test)";
+    wd.title = SA_SMOKE_NAME " (Android graphics test)";
     wd.width = 1280;
     wd.height = 720;
     wd.vulkan = true;
@@ -166,7 +166,7 @@ int main(int, char **)
         {
             // top centre: clear of the on-screen controls (shoulders in the top corners, sticks and buttons at the sides)
             ImGui::SetNextWindowPos(ImVec2(w * 0.5f, h * 0.14f), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.0f));
-            ImGui::Begin("San Andreas Recompiled - graphics test");
+            ImGui::Begin(SA_SMOKE_NAME " - graphics test");
             ImGui::Text("GPU: %s", present::device()->adapterName().c_str());
             ImGui::Text("Window: %dx%d   %.1f fps", w, h, ImGui::GetIO().Framerate);
             ImGui::Text("Surface generation: %u", platform::surfaceGeneration());

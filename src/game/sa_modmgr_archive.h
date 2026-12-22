@@ -1,27 +1,17 @@
-// [sa] Mod manager: reading .zip / .7z / .rar (and tar, gz ...) archives through libarchive (BSD licence), loaded at run time.
-//
-// libarchive is NOT linked and not bundled: it is opened with dlopen / LoadLibrary the first time an archive is dropped
-// (macOS ships libarchive.2.dylib; Linux: libarchive.so.13 from the distribution; Windows: archive.dll next to the game, optional).
-// Without it .zip files still install (own extractor in sa_modmgr.cpp) and .7z / .rar go to the built-in reader (src/util/unarc.h).
-// Declarations of the few libarchive calls are repeated here (the C API is stable), so no header is needed to build.
+// [sa] Mod manager: what the running install (sa_modmgr.cpp) reports to the pages and to `mods status`.
 #pragma once
-
-#include "game/sa_mod_limits.h"
 
 #include <atomic>
 #include <cstdint>
-#include <filesystem>
 #include <mutex>
 #include <string>
-#include <vector>
 
 namespace gtasa::modmgr
 {
-    // What the running install reports to the UI and to `mods status`.
     struct Progress
     {
         std::atomic<bool> running{false};
-        std::atomic<uint64_t> done{0}, total{0}; // bytes of the archive consumed / archive size (extraction), then files (placing)
+        std::atomic<uint64_t> done{0}, total{0}; // bytes unpacked, then mods placed
         std::atomic<int> files{0}, skipped{0};
         std::atomic<bool> cancel{false};
         std::mutex mutex;
@@ -41,28 +31,4 @@ namespace gtasa::modmgr
         }
     };
     Progress &progress();
-
-    namespace archive
-    {
-        struct Limits
-        {
-            size_t maxEntries = modinstall::kMaxFiles;
-            uint64_t maxFileBytes = 1024ull * 1024 * 1024;      // one file
-            uint64_t maxTotalBytes = 6ull * 1024 * 1024 * 1024; // all files of one archive
-        };
-        // libarchive found and usable? `why` says what is missing.
-        bool available(std::string &why);
-        // Unpacks the archive into the empty folder `dest`. Skipped on the way (never written): links, devices, absolute or
-        // ".." paths (the archive is refused), Windows-only plugin files and folders (counted in `notes`). Returns "" or an error.
-        std::string extract(const std::filesystem::path &archive, const std::filesystem::path &dest, const Limits &limits, std::vector<std::string> &notes);
-        // The same for a .7z / .rar with the built-in reader (src/util/unarc.h): a phone's only one, a computer's when libarchive and the
-        // installed unpackers could not open it or are not there.
-        std::string extractPacked(const std::filesystem::path &archive, const std::filesystem::path &dest, const Limits &limits, std::vector<std::string> &notes);
-    }
-
-    // Windows-only plugin junk that is never extracted: .asi .dll .exe .eml .md .url .lnk, Thumbs.db, "Necessary Plugins" folders ...
-    // Returns a short category ("PC plugin / program") or "" for a file to keep. `rel` uses '/'.
-    std::string junkCategory(const std::string &rel);
-    // A path from an archive made safe: forward slashes, no empty / "." / ".." parts, no drive, no control characters. false = unsafe.
-    bool safeRelativePath(std::string name, std::string &out);
 }

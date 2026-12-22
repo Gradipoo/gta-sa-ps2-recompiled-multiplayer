@@ -331,7 +331,13 @@ namespace ps2x::iop::detail
             return address;
         }
 
-        uint32_t candidate = alignUp(m_heapCursor, alignment);
+        // [sa] The lowest free place that is large enough, as on the console, so memory that was given back is used again: a game
+        // that loads and frees sound banks all the time ran out of it. PS2X_IOP_HEAP_REUSE=0: always behind the last one, as before.
+        static const bool reuse = [] {
+            const char *e = std::getenv("PS2X_IOP_HEAP_REUSE");
+            return !(e && *e == '0');
+        }();
+        uint32_t candidate = alignUp(reuse ? HeapBase : m_heapCursor, alignment);
         for (;;)
         {
             bool overlap = false;
@@ -369,9 +375,33 @@ namespace ps2x::iop::detail
         return true;
     }
 
-    uint32_t IopMemory::maxFreeMemory() const
+    uint32_t IopMemory::maxFreeMemory() const // [sa] the largest free place
     {
-        return m_heapCursor < HeapLimit ? HeapLimit - m_heapCursor : 0u;
+        uint32_t largest = 0u;
+        forEachGap([&](uint32_t size) { largest = std::max(largest, size); });
+        return largest;
+    }
+
+    uint32_t IopMemory::totalFreeMemory() const // [sa]
+    {
+        uint32_t total = 0u;
+        forEachGap([&](uint32_t size) { total += size; });
+        return total;
+    }
+
+    void IopMemory::forEachGap(const std::function<void(uint32_t)> &gap) const
+    {
+        std::vector<Allocation> blocks = m_allocations;
+        std::sort(blocks.begin(), blocks.end(), [](const Allocation &a, const Allocation &b) { return a.address < b.address; });
+        uint32_t end = HeapBase;
+        for (const Allocation &block : blocks)
+        {
+            if (block.address > end)
+                gap(block.address - end);
+            end = std::max(end, block.address + block.size);
+        }
+        if (end < HeapLimit)
+            gap(HeapLimit - end);
     }
 
     std::optional<IopMemory::Allocation> IopMemory::allocationContaining(uint32_t address) const

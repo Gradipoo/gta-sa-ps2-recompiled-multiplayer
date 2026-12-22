@@ -24,7 +24,7 @@ The page list ends with a *Session* group (not settings: nothing in sa.ini): **E
 ## Categories (the menu's pages, 2026-11-30)
 
 The first level of F2 is nine fixed categories, most used first. Inside a category the settings are in sub-categories; when a category
-holds more than 8 rows its sub-categories are folded rows (Enter, a tap or Right opens one, Left closes it; the first one starts open),
+has more than one, its sub-categories are folded rows (Enter, a tap or Right opens one, Left closes it; all start closed),
 and rare, technical or testing settings sit in a folded **Advanced** row that starts closed. Every setting is in exactly one place.
 This changes where a setting is listed and what the row is called, nothing else: keys, `sa.ini` names, defaults, ranges and what a
 setting does are as before, so a saved `sa.ini` loads the same. *Reset this page to defaults* restores every setting of the category,
@@ -150,7 +150,11 @@ presets.balanced` still do what they did: picture shape, HUD position, render sc
 
 A new install starts with `Picture shape` Match window, `HUD` Screen edges, `Realistic spawning` off and free aim (`Auto lock-on` Off; On on Android and iOS). On a computer (Windows, macOS, Linux) it also starts with `Game frame rate` Match display with V-sync on (the monitor's refresh rate; it was Unlimited before 0.1.3, and a player who picked Unlimited keeps it), `Render scale` chosen for the screen (below), `Texture detail` anisotropic 8x, `Detail distance` and `View distance` 125 %, `Game memory` 256 MB on a computer with 8 GB of RAM or more (else 128 MB, which is also what phones and tablets start with; System > Memory and limits; 256 MB gives the heap ~247 MB and Model memory up to +160 MB, 128 MB ~119 MB and +80 MB; the memory is used only when the game fills it), `Raise model memory when needed` on (Model memory stays +24 MB) and `Skip splash videos` on. Edge smoothing, motion blur and the frame counter stay off. A phone or tablet differs only in the graphics set: 1x, bilinear, 100 % distances, V-sync as before, `Game frame rate` 60 fps (not Match display: heat), splash videos skipped on Android only.
 
-The first start of a new install on a computer chooses the `Render scale` from the graphics chip and from the window's or its screen's pixels, whichever has more (`startScale`, `src/game/sa_profile_pick.cpp`; one `[profile] first start on ...` line in the log): a 2x picture stretched over a big window looks blurred.
+GTA Stories starts the same way since 2026-12-22: Match window, HUD at the screen edges, the display's frame rate (`display.fps` -1, up to 240) with V-sync on, anisotropic 8x and the `Render scale` of the table below, one row down (its picture costs the graphics chip about twice as much: an M5 Pro ran Liberty City at about 100 fps at 2x, 55 at 3x and 35 at 4x in a hidden window), on a computer, even frame pacing off. A phone or tablet gets its level's values at the first start (Battery 30 fps, 1x; Balanced 30 fps, 2x, anisotropic 2x; High 60 fps, 2x, anisotropic 4x). Until then: 4:3, 1x, bilinear, 60 fps with even pacing on. A settings file holds only what the player changed, so players who changed nothing get the new values; what is in the file stays, and a file with the Authentic preset's timing keeps the whole PS2 picture. `defaults.first_pick` in the file: the pick was made (`src/core/display/first_start.h`).
+
+The first window (when not full screen) is three quarters of the screen's width, 16:10, in all games; a file that still says the old 640x448 gets it too.
+
+The first start of a new install on a computer chooses the `Render scale` from the graphics chip and from the window's or its screen's pixels, whichever has more (`startScale`, `src/core/display/gpu_pick.cpp`; one `[profile] first start on ...` line in the log): a 2x picture stretched over a big window looks blurred.
 
 | Graphics chip | Render scale |
 |---|---|
@@ -488,7 +492,7 @@ Details in docs/CONTROLS.md "Mouse".
 
 `Health bar on aimed ped` (`controls.aim_health_bar`, env `SA_AIM_HEALTHBAR`): On (the default of a new install; a player who already has an sa.ini keeps Off until they switch it on) draws a small health bar, with an armour bar above it when the ped has armour, over the ped under the crosshair while a firearm is aimed in free aim. It fades in and out in 150 ms, drains smoothly, stays for 0.3 s when the crosshair slips off and never shows for dead peds. With the game's lock-on the game's own marker is the indicator and nothing extra is drawn. Details in docs/CONTROLS.md "Health bar on the aimed ped".
 
-`Aimed ped's health` (`controls.aim_bar_style`, env `SA_AIM_BAR_STYLE`, **Bar** by default): Bar is the health bar above; Arrow draws a small arrow over the aimed ped instead, coloured by its health (green, yellow, red: the colours of the game's own lock-on marker) and smaller for a ped farther away. Applies to free aim only (a lock-on always shows the game's own marker) and only while `Health bar on aimed ped` is on.
+`Aimed ped's health` (`controls.aim_bar_style`, env `SA_AIM_BAR_STYLE`, **Arrow** by default since 2026-12-22, also for players who never chose; an sa.ini that says `controls.aim_bar_style=0` keeps the bar): Bar is the health bar above; Arrow draws a small arrow over the aimed ped instead, coloured by its health (green, yellow, red: the colours of the game's own lock-on marker) and smaller for a ped farther away. Applies to free aim only (a lock-on always shows the game's own marker) and only while `Health bar on aimed ped` is on.
 
 `Fair enemy aim on foot` (`game.fair_aim`, env `SA_FAIR_AIM=1`, default Off, as on the PS2): the game triples the range of a shot at the player (so the shot misses by a third as much) while he is in a car. It also does so after he got out, as long as that car still exists anywhere in the world, which makes enemies hit far more often. On counts a car only while the player really sits in it, for CJ, the second player in co-op and the other players in multiplayer. In a car nothing changes. Bikes never triple it, with or without the setting.
 
@@ -582,7 +586,7 @@ vehicle and ped batches it drew natively.
 ## Check for updates
 
 The launcher (macOS, Windows, Linux) checks once a day whether a newer release exists: a plain `GET` of
-`https://api.github.com/repos/<owner>/<repo>/releases/latest` with a 4 second limit, in the background, never before the game
+`https://api.github.com/repos/<owner>/<repo>/releases?per_page=30` with a 4 second limit, in the background, never before the game
 starts. The owner and repository are one constant (`src/util/update_check.h`); `SA_UPDATE_REPO=owner/repo` points a fork elsewhere.
 When the release is newer than `VERSION` Home shows "Update available: vX.Y.Z" with the first lines of its notes and a button
 with an Update button (docs/LAUNCHER.md, "Updating from GitHub": the new source is downloaded, checked and swapped in only when you press it; your data is never touched). `update_channel=releases|main` in `launcher.ini` picks published releases or the newest commit of `main`. Off: launcher Settings > Updates > Check for

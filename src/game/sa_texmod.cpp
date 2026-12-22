@@ -4,20 +4,23 @@
 #include "util/str.h" // sa_util string helpers
 #include "util/clock.h" // sa_clock: the one steady clock
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
+#include "game/sa_clothestex.h" // CJ's clothes of a PC player.img
 #include "game/sa_diag.h" // [sa] plugin health (docs/REPORTING.md)
 #include "game/sa_fontfill.h"
 #include "settings/settings.h"
 
 #include "game/sa_mod_formats.h"
 #include "game/sa_mods.h"
-#include "game/sa_rwpc.h"
+#include "core/rw/rwpc.h"
 #include "game/sa_modmgr_catalog.h"
 #include "game/sa_imgtxd.h" // [sa] dictionaries inside a mod's .img archive
-#include "game/sa_teximage.h"
+#include "core/rw/teximage.h"
+#include "core/rw/texture_host.h" // deviceLimitBytes, alphaRange, toPs2
 #include "game/sa_trainer.h"
-#include "rhi/rhi.h" // cardMemoryBytes
+#include "rhi/rhi.h" // maxTextureSide
 #include "runtime/gs/ps2_gs_memory.h"
 #include "runtime/gs/gs_hw_host.h"
+#include "runtime/ps2_disc_image.h"
 #include "runtime/ps2_control.h"
 
 #include <algorithm>
@@ -42,21 +45,9 @@
 #include <unordered_set>
 #include <vector>
 
-#if defined(__APPLE__)
-#include <sys/sysctl.h>
-#include <sys/types.h>
-#if defined(SA_IOS) && __has_include(<os/proc.h>)
-#include <os/proc.h>
-#define SA_TEXMOD_HAS_OS_PROC 1
-#endif
-#elif defined(_WIN32)
-#include <windows.h>
-#else
-#include <unistd.h>
-#endif
-
 namespace sa::texmod
 {
+    namespace teximage = ::core::rw::teximage; // core/rw/teximage.h
     namespace
     {
         namespace fs = std::filesystem;
@@ -147,38 +138,6 @@ namespace sa::texmod
             uint8_t clearPct = 0; // % of level-0 texels that are see-through (alpha < 1/2; 32-bit and 4/8-bit with a 32-bit palette)
         };
 
-        // Share of see-through texels of a disc texture (alpha below half of the PS2's 0x80): 32-bit pixels, or 4 / 8-bit
-        // indices through a 32-bit palette (8-bit palettes are stored CSM1-swizzled: index bits 3 and 4 swapped). The order
-        // of the pixels does not matter for a share, so swizzled uploads count the same. Other formats: 0 (unknown).
-        uint8_t clearPercent(const uint8_t *d, const teximage::Ps2Texture &t)
-        {
-            const uint8_t *px = d + t.pixelOffset;
-            uint64_t clear = 0, total = 0;
-            if (t.depth == 32 && !t.clutBytes)
-            {
-                for (size_t i = 3; i < t.pixelBytes; i += 4, ++total)
-                    clear += px[i] < 0x40u;
-            }
-            else if ((t.depth == 8 && t.clutBytes >= 1024) || (t.depth == 4 && t.clutBytes >= 64))
-            {
-                const uint8_t *clut = d + t.clutOffset;
-                bool seeThrough[256] = {};
-                const uint32_t entries = t.depth == 8 ? 256u : 16u;
-                for (uint32_t i = 0; i < entries; ++i)
-                {
-                    const uint32_t slot = t.depth == 8 ? ((i & ~0x18u) | ((i & 0x08u) << 1) | ((i & 0x10u) >> 1)) : i;
-                    seeThrough[i] = clut[slot * 4u + 3u] < 0x40u;
-                }
-                for (size_t i = 0; i < t.pixelBytes; ++i)
-                {
-                    if (t.depth == 8)
-                        clear += seeThrough[px[i]], ++total;
-                    else
-                        clear += seeThrough[px[i] & 0x0Fu] + seeThrough[px[i] >> 4], total += 2;
-                }
-            }
-            return total ? static_cast<uint8_t>(clear * 100u / total) : 0u;
-        }
         // [sa] a loose image with no see-through pixel is not used for a disc texture that has them (more than this %):
         // such images are not texture replacements but pictures that happen to share a texture's name (a CLEO pack's tool
         // icons fist.png / m4icon.png drew opaque white squares behind the HUD weapon icons). SA_TEXMOD_ALPHA_CHECK=0: used.
@@ -200,15 +159,15 @@ namespace sa::texmod
             auto idx = std::make_shared<Index>();
             std::vector<uint8_t> bytes;
             auto add = [&](const std::string &txdName) {
-                std::vector<teximage::Ps2Texture> list;
-                if (!teximage::listPs2Txd(bytes.data(), bytes.size(), list))
+                std::vector<core::rw::teximage::Ps2Texture> list;
+                if (!core::rw::teximage::listPs2Txd(bytes.data(), bytes.size(), list))
                 {
                     ++idx->unreadable;
                     return;
                 }
                 ++idx->dictionaries;
                 idx->bytes += bytes.size();
-                for (const teximage::Ps2Texture &t : list)
+                for (const core::rw::teximage::Ps2Texture &t : list)
                 {
                     IndexTex e;
                     e.txd = txdName;
@@ -217,7 +176,7 @@ namespace sa::texmod
                     e.h = static_cast<uint16_t>(t.height);
                     e.psm = static_cast<uint8_t>(t.psm);
                     gsHwUploadHashes(bytes.data() + t.pixelOffset, static_cast<uint32_t>(t.pixelBytes), e.pixP, e.pixI);
-                    e.clearPct = clearPercent(bytes.data(), t);
+                    e.clearPct = teximage::alphaRange(bytes.data(), t).clearPercent;
                     if (t.clutBytes)
                         gsHwUploadHashes(bytes.data() + t.clutOffset, static_cast<uint32_t>(t.clutBytes), e.clutP, e.clutI);
                     const uint32_t i = static_cast<uint32_t>(idx->tex.size());
@@ -342,68 +301,7 @@ namespace sa::texmod
         }
 
         // ---- memory: what the replacements cost, what the device can take ----
-        uint64_t physicalRam()
-        {
-#if defined(__APPLE__)
-            uint64_t mem = 0;
-            size_t n = sizeof(mem);
-            if (sysctlbyname("hw.memsize", &mem, &n, nullptr, 0) == 0)
-                return mem;
-            return 0;
-#elif defined(_WIN32)
-            MEMORYSTATUSEX st{};
-            st.dwLength = sizeof(st);
-            return GlobalMemoryStatusEx(&st) ? static_cast<uint64_t>(st.ullTotalPhys) : 0;
-#else
-            const long pages = sysconf(_SC_PHYS_PAGES), size = sysconf(_SC_PAGE_SIZE);
-            return pages > 0 && size > 0 ? uint64_t(pages) * uint64_t(size) : 0;
-#endif
-        }
-        // [sa] What the replacements may take before the warning: a conservative share of what the system gives the app.
-        // iOS: 60 % of os_proc_available_memory (the app's own limit); Android: 25 % of the RAM (the app's heap class is
-        // not known here, the system ends apps that use much more than that); desktop: 40 % of the RAM, and 6 GB of it are left alone. At least 512 MB.
-        // A graphics card with its own memory holds the textures there: at most 60 % of it (the picture, its effects and the game's
-        // own textures need the rest). SA_TEXMOD_CARD_MB=N stands in for the card's size (tests).
-        // SA_TEXMOD_DEVICE_MB=N overrides it all (tests, or a player who knows better). 0 / no RAM figure: 2048 MB.
-        uint64_t deviceLimitBytes(std::string *how = nullptr)
-        {
-            if (const long long e = sa_env::int64Or("SA_TEXMOD_DEVICE_MB", 0); e > 0)
-            {
-                if (how)
-                    *how = "SA_TEXMOD_DEVICE_MB";
-                return uint64_t(e) << 20;
-            }
-            constexpr uint64_t kMin = 512ull << 20;
-            uint64_t v = 0;
-            std::string h;
-#if defined(SA_TEXMOD_HAS_OS_PROC)
-            if (const size_t avail = os_proc_available_memory(); avail > 0)
-                v = uint64_t(avail) / 10 * 6, h = "60% of the memory iOS lets the app use";
-#endif
-            if (!v)
-            {
-                const uint64_t ram = physicalRam();
-#if defined(__ANDROID__) || defined(SA_IOS)
-                v = ram / 4, h = "25% of the device's memory";
-#else
-                // a small computer keeps 6 GB for the game itself (about 3 GB) and the system: 8 GB of memory leaves 2 GB, not 3.2
-                constexpr uint64_t kRest = 6ull << 30;
-                v = ram / 10 * 4, h = "40% of the computer's memory";
-                if (const uint64_t left = ram > kRest ? ram - kRest : 0; left < v)
-                    v = left, h = "the computer's memory less 6 GB for the game and the system";
-#endif
-                if (!ram)
-                    v = 2048ull << 20, h = "a default (memory size unknown)";
-            }
-            const long long cardMb = sa_env::int64Or("SA_TEXMOD_CARD_MB", 0);
-            const uint64_t card = cardMb > 0 ? uint64_t(cardMb) << 20 : rhi::cardMemoryBytes();
-            if (card && card / 10 * 6 < v)
-                v = card / 10 * 6, h = "60% of the graphics card's memory";
-            if (how)
-                *how = h;
-            return std::max(v, kMin);
-        }
-
+        using teximage::deviceLimitBytes;
         // texmod memory estimate (per mod), set by the worker after each rebuild; read by the Mod Bay and `texmod`
         struct ModMem
         {
@@ -449,8 +347,8 @@ namespace sa::texmod
             if (!fs::exists(p, ec))
                 return "the file is gone (removed after the scan)";
             const auto n = fs::file_size(p, ec);
-            if (!ec && n > (256ull << 20))
-                return "the file is over 256 MB (" + mbText(n) + "): too big to load";
+            if (!ec && n > sa::imgtxd::kFormatMax)
+                return "the file is over 4 GB (" + mbText(n) + "), more than its format can hold";
             return "the file cannot be read (permissions, or it is in use)";
         }
 
@@ -465,6 +363,95 @@ namespace sa::texmod
         bool weaponHudName(const std::string &txd, const std::string &name)
         {
             return name == txd + "icon" || name == txd + "crosshair";
+        }
+
+        // ---- CJ's clothes (sa_clothestex.h): PC dictionaries / models of a mod's player.img ----
+        sa::clothes::OverlayDisc *g_clothes = nullptr; // set once by install(), before the game runs; never freed
+        std::unordered_set<std::string> g_clothesNames; // the disc's PLAYER.IMG entries; fixed after install()
+        std::mutex g_clothesMutex;                      // g_clothesState
+        std::map<std::string, std::string> g_clothesState; // entry -> what became of it at its last read
+        std::atomic<size_t> g_clothesMeshes{0}, g_clothesDicts{0};
+
+        // A mod's PC file is one of CJ's: a PLAYER.IMG name that gta3.img does not have too, or one unpacked from player.img
+        bool clothesFile(const std::string &leaf, const ModDisc::PcFile &pf, const std::unordered_set<std::string> &gta3)
+        {
+            // read in place `path` is the .img itself (length: the entry's); unpacked (SA_MODS_IMG_INPLACE=0) its folder says it
+            const bool fromPlayer = pf.length ? lower(u8(pf.path.filename())) == "player.img"
+                                              : lower(u8(pf.path.parent_path().filename())) == "_unpacked_player";
+            return g_clothesNames.count(leaf) && (fromPlayer || !gta3.count(leaf));
+        }
+        std::unordered_set<std::string> gta3Names(const ModDisc &disc)
+        {
+            std::unordered_set<std::string> out;
+            if (!g_clothesNames.empty())
+                for (const char *ext : {".txd", ".dff"})
+                    for (std::string &n : disc.discImgNames(ext))
+                        out.insert(std::move(n));
+            return out;
+        }
+
+        // the game reads a PLAYER.IMG dictionary (game / IOP thread, under the overlay's lock): the mod's pictures go into it
+        bool patchClothes(const std::string &name, std::vector<uint8_t> &bytes)
+        {
+            ModDisc *disc = gtasa::mods::current();
+            if (!disc || !g_enabled || !endsWith(name, ".txd"))
+                return false;
+            const auto files = disc->pcFiles();
+            const auto f = files.find(name);
+            if (f == files.end() || !clothesFile(name, f->second, gta3Names(*disc)))
+                return false;
+            std::string state, err;
+            size_t done = 0;
+            try
+            {
+                std::vector<uint8_t> file;
+                std::vector<core::rw::pc::Texture> pc;
+                if (!sa::imgtxd::readFileOrRange(f->second.path, f->second.offset, f->second.length, sa::imgtxd::kFormatMax, file))
+                    state = "NOT APPLIED: " + readFailReason(f->second.path);
+                else if (!core::rw::pc::parseTxd(file.data(), file.size(), pc, err))
+                    state = "NOT APPLIED: " + (err.empty() ? std::string("not a readable PC texture dictionary") : err);
+                else
+                {
+                    std::vector<std::string> notes;
+                    done = sa::clothes::patchPs2Txd(bytes, pc, notes);
+                    state = (done ? std::to_string(done) + " textures applied" : std::string("NOT APPLIED")) + " (" + f->second.mod + ")";
+                    for (const std::string &n : notes)
+                        state += ", " + n;
+                }
+            }
+            catch (const std::exception &x)
+            {
+                state = std::string("NOT APPLIED: ") + x.what();
+                done = 0;
+            }
+            std::fprintf(stderr, "[sa-texmod] clothes %s: %s\n", name.c_str(), state.c_str());
+            std::lock_guard<std::mutex> lock(g_clothesMutex);
+            g_clothesState[name] = state;
+            return done != 0;
+        }
+
+        void installClothes()
+        {
+            static const bool on = sa_env::defaultOn("SA_TEXMOD_CLOTHES");
+            IPS2DiscImage *lowerDisc = ps2_disc::image();
+            if (!on || !lowerDisc)
+                return;
+            auto *overlay = new sa::clothes::OverlayDisc(
+                *lowerDisc, "MODELS/PLAYER.IMG",
+                [] {
+                    const ModDisc *d = gtasa::mods::current();
+                    return d ? (d->generation() << 1 | uint64_t(g_enabled.load())) : 0;
+                },
+                &patchClothes);
+            if (overlay->entries().empty())
+            {
+                delete overlay;
+                return;
+            }
+            for (const sa::clothes::ImgEntry &e : overlay->entries())
+                g_clothesNames.insert(e.name);
+            g_clothes = overlay;
+            ps2_disc::setImage(g_clothes);
         }
 
         // the sources of the enabled mods, later (higher priority) wins; loose images over PC dictionaries
@@ -490,12 +477,12 @@ namespace sa::texmod
             return out;
         }
         // ... and one of them made: the pictures at the size of the largest, one above the other
-        bool stackGrass(const std::vector<sa::rwpc::Texture> &dictionary, const std::string &sheet, teximage::Image &img)
+        bool stackGrass(const std::vector<core::rw::pc::Texture> &dictionary, const std::string &sheet, teximage::Image &img)
         {
             teximage::Image part[4];
             uint32_t w = 0, h = 0;
             for (int i = 0; i < 4; ++i)
-                for (const sa::rwpc::Texture &t : dictionary)
+                for (const core::rw::pc::Texture &t : dictionary)
                     if (lower(t.name) == grassPart(sheet, i) && t.width && t.rgba.size() == size_t(t.width) * t.height)
                     {
                         part[i].width = t.width, part[i].height = t.height, part[i].rgba = t.rgba, part[i].hasAlpha = t.hasAlpha;
@@ -530,8 +517,16 @@ namespace sa::texmod
                 if (endsWith(leaf, ".dff"))
                     pcModels.insert(leaf.substr(0, leaf.size() - 4));
             // PC dictionaries (the scan's winners)
+            const std::unordered_set<std::string> gta3 = gta3Names(disc);
+            size_t clothesDicts = 0, clothesMeshes = 0;
             for (const auto &[leaf, pf] : disc.pcFiles())
             {
+                if (clothesFile(leaf, pf, gta3)) // CJ's clothes: patched into the disc's data as it is read, not replaced by name
+                {
+                    clothesDicts += endsWith(leaf, ".txd");
+                    clothesMeshes += endsWith(leaf, ".dff");
+                    continue;
+                }
                 if (!endsWith(leaf, ".txd"))
                     continue;
                 const std::string base = leaf.substr(0, leaf.size() - 4);
@@ -548,7 +543,7 @@ namespace sa::texmod
                 std::vector<std::string> names;
                 // [sa] inside an .img archive: the chunk headers only (a pack's archives hold gigabytes)
                 if (pf.length ? !sa::imgtxd::textureNames(pf.path, pf.offset, pf.length, names)
-                              : !readFile(pf.path, bytes, 256ull << 20) || !sa::rwpc::listTxdNames(bytes.data(), bytes.size(), names))
+                              : !readFile(pf.path, bytes, sa::imgtxd::kFormatMax) || !core::rw::pc::listTxdNames(bytes.data(), bytes.size(), names))
                 {
                     log += "[sa-texmod] unreadable PC dictionary " + u8(pf.path) + "\n";
                     continue;
@@ -592,6 +587,11 @@ namespace sa::texmod
                     byKey[s.scope + "|" + s.name] = std::move(s);
                 }
             }
+            g_clothesDicts = clothesDicts;
+            g_clothesMeshes = clothesMeshes;
+            if (clothesDicts || clothesMeshes)
+                log += "[sa-texmod] clothes: " + std::to_string(clothesDicts) + " PC dictionaries of player.img are applied when the game reads them; " +
+                       std::to_string(clothesMeshes) + " PC clothing meshes are NOT applied (the game's meshes stay) (texmod clothes)\n";
             for (const ModDisc::ModReport &m : mods)
             {
                 if (!m.enabled)
@@ -648,7 +648,7 @@ namespace sa::texmod
                     std::vector<uint8_t> head;
                     uint32_t w = 0, h = 0;
                     std::string format, err;
-                    if (readFile(s.path, head, 256ull << 20, 4096) && teximage::probe(head.data(), head.size(), u8(s.path), w, h, format, err) && w && h)
+                    if (readFile(s.path, head, sa::imgtxd::kFormatMax, 4096) && core::rw::teximage::probe(head.data(), head.size(), u8(s.path), w, h, format, err) && w && h)
                     {
                         b = texBytes(w, h, g_maxDim);
                         dim = std::max(w, h);
@@ -1099,36 +1099,26 @@ namespace sa::texmod
             gsHwSetTextureReplacements(gs->byUpload.empty() ? nullptr : gs);
         }
 
-        // PS2 alpha (0..128) and the full variant's mip chain
-        std::shared_ptr<std::vector<uint32_t>> toPs2(const std::vector<uint32_t> &rgba)
-        {
-            auto out = std::make_shared<std::vector<uint32_t>>(rgba.size());
-            for (size_t i = 0; i < rgba.size(); ++i)
-            {
-                const uint32_t a = rgba[i] >> 24;
-                (*out)[i] = (rgba[i] & 0x00FFFFFFu) | (((a * 128u + 127u) / 255u) << 24);
-            }
-            return out;
-        }
+        using teximage::toPs2;
 
         // the PC dictionary parsed last (its textures are asked for one after another when a car first shows): path + stamp
         std::string g_pcCacheId;
-        std::vector<sa::rwpc::Texture> g_pcCache;
+        std::vector<core::rw::pc::Texture> g_pcCache;
         int64_t g_pcCacheUsed = 0;
 
         // [sa] FONTSTAR: the wanted stars are the character ']'. The PC game takes it from its second font sheet (a star there), the
         // console from the first, where a PC sheet has a plain bracket: with a PC font mod the stars were brackets. The star of the
         // mod's own second sheet goes into that cell (16 columns, rows of 5/64 of the height). Only when the first sheet's glyph is
         // narrow and the second's is wide, so a sheet made for the console keeps its own. SA_FONT_STAR=0: as before
-        void fontStar(sa::rwpc::Texture &font1, const sa::rwpc::Texture &font2)
+        void fontStar(core::rw::pc::Texture &font1, const core::rw::pc::Texture &font2)
         {
             static const bool on = sa_env::defaultOn("SA_FONT_STAR");
             struct Cell
             {
                 uint32_t x, y, w, h;
-                explicit Cell(const sa::rwpc::Texture &t) : x(t.width * 13 / 16), y(t.height * 15 / 64), w(t.width / 16), h(t.height * 5 / 64) {}
+                explicit Cell(const core::rw::pc::Texture &t) : x(t.width * 13 / 16), y(t.height * 15 / 64), w(t.width / 16), h(t.height * 5 / 64) {}
             };
-            const auto inkWidth = [](const sa::rwpc::Texture &t, const Cell &c) { // of the cell, 0..1
+            const auto inkWidth = [](const core::rw::pc::Texture &t, const Cell &c) { // of the cell, 0..1
                 uint32_t lo = c.w, hi = 0;
                 for (uint32_t j = 0; j < c.h; ++j)
                     for (uint32_t i = 0; i < c.w; ++i)
@@ -1136,7 +1126,7 @@ namespace sa::texmod
                             lo = std::min(lo, i), hi = std::max(hi, i + 1);
                 return hi > lo ? float(hi - lo) / float(c.w) : 0.0f;
             };
-            for (const sa::rwpc::Texture *t : {static_cast<const sa::rwpc::Texture *>(&font1), &font2})
+            for (const core::rw::pc::Texture *t : {static_cast<const core::rw::pc::Texture *>(&font1), &font2})
                 if (!on || t->width < 64 || t->height < 64 || t->rgba.size() != size_t(t->width) * t->height || !t->hasAlpha)
                     return;
             const Cell to(font1), from(font2);
@@ -1147,16 +1137,16 @@ namespace sa::texmod
                     font1.rgba[size_t(to.y + j) * font1.width + to.x + i] =
                         font2.rgba[size_t(from.y + j * from.h / to.h) * font2.width + from.x + i * from.w / to.w];
         }
-        void fontStar(std::vector<sa::rwpc::Texture> &dictionary)
+        void fontStar(std::vector<core::rw::pc::Texture> &dictionary)
         {
             const auto named = [&](const char *name) {
-                return std::find_if(dictionary.begin(), dictionary.end(), [&](const sa::rwpc::Texture &t) { return t.name == name; });
+                return std::find_if(dictionary.begin(), dictionary.end(), [&](const core::rw::pc::Texture &t) { return t.name == name; });
             };
             if (const auto a = named("font1"), b = named("font2"); a != dictionary.end() && b != dictionary.end())
                 fontStar(*a, *b);
         }
 
-        bool decodeSource(const Source &s, teximage::Image &img, std::string &format, std::string &err)
+        bool decodeSource(const Source &s, core::rw::teximage::Image &img, std::string &format, std::string &err)
         {
             if (!s.pcName.empty())
             {
@@ -1165,11 +1155,11 @@ namespace sa::texmod
                 if (s.length && s.bytes > (8ull << 20) && s.pcName != "font1" && s.rel != "plant1.txd") // font1 wants font2 as well (fontStar)
                 {
                     std::vector<uint8_t> bytes;
-                    if (!sa::imgtxd::readFileOrRange(s.path, s.offset, s.length, 256ull << 20, bytes))
+                    if (!sa::imgtxd::readFileOrRange(s.path, s.offset, s.length, sa::imgtxd::kFormatMax, bytes))
                         return err = readFailReason(s.path), false;
-                    std::vector<sa::rwpc::Texture> one;
+                    std::vector<core::rw::pc::Texture> one;
                     const std::unordered_set<std::string> only{s.pcName};
-                    if (!sa::rwpc::parseTxd(bytes.data(), bytes.size(), one, err, nullptr, &only) || one.empty())
+                    if (!core::rw::pc::parseTxd(bytes.data(), bytes.size(), one, err, nullptr, &only) || one.empty())
                         return err = err.empty() ? "texture not readable in the PC dictionary (format not supported)" : err, false;
                     img.width = one[0].width, img.height = one[0].height;
                     img.hasAlpha = one[0].hasAlpha;
@@ -1183,10 +1173,10 @@ namespace sa::texmod
                     g_pcCacheId.clear();
                     g_pcCache.clear();
                     std::vector<uint8_t> bytes;
-                    if (!sa::imgtxd::readFileOrRange(s.path, s.offset, s.length, 256ull << 20, bytes))
+                    if (!sa::imgtxd::readFileOrRange(s.path, s.offset, s.length, sa::imgtxd::kFormatMax, bytes))
                         return err = readFailReason(s.path), false;
                     std::vector<std::string> skipped;
-                    if (!sa::rwpc::parseTxd(bytes.data(), bytes.size(), g_pcCache, err, &skipped))
+                    if (!core::rw::pc::parseTxd(bytes.data(), bytes.size(), g_pcCache, err, &skipped))
                     {
                         if (err.empty())
                             err = "not a readable PC texture dictionary";
@@ -1201,7 +1191,7 @@ namespace sa::texmod
                     format = "PC txd grass";
                     return stackGrass(g_pcCache, s.pcName, img) || (err = "grass pictures not readable in the PC dictionary", false);
                 }
-                for (const sa::rwpc::Texture &t : g_pcCache)
+                for (const core::rw::pc::Texture &t : g_pcCache)
                     if (t.name == s.pcName)
                     {
                         img.width = t.width, img.height = t.height;
@@ -1213,14 +1203,12 @@ namespace sa::texmod
                 return err = "texture not readable in the PC dictionary (format not supported)", false;
             }
             std::vector<uint8_t> bytes;
-            if (!readFile(s.path, bytes, 256ull << 20))
+            if (!readFile(s.path, bytes, sa::imgtxd::kFormatMax))
                 return err = readFailReason(s.path), false;
             std::string ignored;
             uint32_t w = 0, h = 0;
-            teximage::probe(bytes.data(), bytes.size(), u8(s.path), w, h, format, ignored);
-            if (std::max(w, h) > 16384)
-                return err = "image is " + std::to_string(w) + "x" + std::to_string(h) + " px: over the 16384 px limit, too big to load", false;
-            if (!teximage::decode(bytes.data(), bytes.size(), u8(s.path), img, err))
+            core::rw::teximage::probe(bytes.data(), bytes.size(), u8(s.path), w, h, format, ignored);
+            if (!core::rw::teximage::decode(bytes.data(), bytes.size(), u8(s.path), img, err))
             {
                 if (err.empty())
                     err = "the image data is damaged or in a format that is not supported";
@@ -1230,31 +1218,27 @@ namespace sa::texmod
         }
 
         // decodeSource that never throws: a failed allocation is a reason, not a crash (the game's texture stays)
-        bool decodeGuarded(const Source &s, teximage::Image &img, std::string &format, std::string &err)
+        bool decodeGuarded(const Source &s, core::rw::teximage::Image &img, std::string &format, std::string &err)
         {
             try
             {
                 const bool ok = decodeSource(s, img, format, err);
-                // [sa] SA_TEXMOD_MAX_DIM: the longest side of a replacement is capped (aspect kept)
-                if (ok && g_maxDim && std::max(img.width, img.height) > g_maxDim)
-                {
-                    const double k = double(g_maxDim) / double(std::max(img.width, img.height));
-                    teximage::Image small;
-                    teximage::resample(img, std::max(1u, uint32_t(img.width * k)), std::max(1u, uint32_t(img.height * k)), small);
-                    format += " (" + std::to_string(img.width) + "x" + std::to_string(img.height) + " shrunk by SA_TEXMOD_MAX_DIM=" + std::to_string(g_maxDim) + ")";
-                    img = std::move(small);
-                }
+                // [sa] SA_TEXMOD_MAX_DIM: the longest side of a replacement is capped (aspect kept); always at what the graphics chip takes
+                const uint32_t chip = rhi::maxTextureSide(), side = g_maxDim ? std::min(g_maxDim, chip) : chip;
+                const std::string was = std::to_string(img.width) + "x" + std::to_string(img.height);
+                if (ok && core::rw::teximage::fitSide(img.width, img.height, img.rgba, side))
+                    format += " (" + was + " made smaller: " + (side == g_maxDim ? "SA_TEXMOD_MAX_DIM=" : "the graphics chip takes ") + std::to_string(side) + ")";
                 return ok;
             }
             catch (const std::bad_alloc &)
             {
-                img = teximage::Image{};
+                img = core::rw::teximage::Image{};
                 err = "out of memory while loading it: the system has no room left for this texture (use a smaller pack, or SA_TEXMOD_MAX_DIM=2048)";
                 return false;
             }
             catch (const std::exception &x)
             {
-                img = teximage::Image{};
+                img = core::rw::teximage::Image{};
                 err = std::string("loading it failed: ") + x.what();
                 return false;
             }
@@ -1328,7 +1312,7 @@ namespace sa::texmod
             });
             ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
             uint32_t loadedSource = ~0u;
-            teximage::Image img;
+            core::rw::teximage::Image img;
             std::string format, err;
             bool ok = false;
             int64_t ms = 0;
@@ -1347,7 +1331,7 @@ namespace sa::texmod
                 if (loadedSource != rep.source)
                 {
                     loadedSource = rep.source;
-                    img = teximage::Image{};
+                    img = core::rw::teximage::Image{};
                     err.clear();
                     format.clear();
                     const int64_t t0 = nowMs();
@@ -1397,8 +1381,8 @@ namespace sa::texmod
                         }
                         if (rep.fitKey != rep.fullKey)
                         {
-                            teximage::Image fit;
-                            teximage::resample(img, rep.w, rep.h, fit);
+                            core::rw::teximage::Image fit;
+                            core::rw::teximage::resample(img, rep.w, rep.h, fit);
                             auto px = toPs2(fit.rgba);
                             madeBytes[rep.fitKey] = px->size() * 4u;
                             gsHwRegisterHostTextureReloadable(rep.fitKey, rep.w, rep.h, px);
@@ -1626,6 +1610,15 @@ namespace sa::texmod
                 g_cv.notify_one();
                 return reply("ok probe " + args.substr(6));
             }
+            if (args == "clothes")
+            {
+                std::lock_guard<std::mutex> lock(g_clothesMutex);
+                std::string out = "ok " + std::string(g_clothes ? "on" : "off") + " pc_dictionaries=" + std::to_string(g_clothesDicts) +
+                                  " read=" + std::to_string(g_clothesState.size()) + " pc_meshes_not_applied=" + std::to_string(g_clothesMeshes);
+                for (const auto &[name, state] : g_clothesState)
+                    out += " ;; " + name + ": " + state;
+                return reply(out);
+            }
             std::lock_guard<std::mutex> lock(g_mutex);
             const std::shared_ptr<const Table> table = g_table;
             const std::shared_ptr<const Index> index = g_index;
@@ -1799,10 +1792,10 @@ namespace sa::texmod
                 std::vector<uint8_t> head;
                 uint32_t w = 0, hgt = 0;
                 std::string format, err;
-                if (!readFile(f.path, head, 256ull << 20, 4096) ||
-                    !teximage::probe(head.data(), head.size(), u8(f.path), w, hgt, format, err))
+                if (!readFile(f.path, head, sa::imgtxd::kFormatMax, 4096) ||
+                    !core::rw::teximage::probe(head.data(), head.size(), u8(f.path), w, hgt, format, err))
                 {
-                    note = "texture image not readable: " + (err.empty() ? std::string("unreadable or over 256 MB") : err);
+                    note = "texture image not readable: " + (err.empty() ? std::string("unreadable") : err);
                     return false;
                 }
                 const std::string scope = scopeOf(f.rel);
@@ -1820,7 +1813,7 @@ namespace sa::texmod
             h.hostDrawable = true;
             h.acceptPc = [](const formats::HostFile &f, std::string &note) {
                 std::vector<std::string> names;
-                if (!f.data || !sa::rwpc::listTxdNames(f.data->data(), f.data->size(), names))
+                if (!f.data || !core::rw::pc::listTxdNames(f.data->data(), f.data->size(), names))
                 {
                     note = "not readable";
                     return false;
@@ -1867,9 +1860,10 @@ namespace sa::texmod
                 }
             return {};
         });
+        installClothes(); // before the worker: it reads the entry names
         gsHwSetTextureReplaceRequest(&requestHook);
         std::thread(workerMain).detach();
-        // texmod [list|hits|find NAME|on|off|reload|probe on|off|probe]
+        // texmod [list|hits|find NAME|clothes|on|off|reload|probe on|off|probe]
         ps2control::addCommand("texmod", [](const std::string &args, ps2control::Reply reply) { command(args, std::move(reply)); });
     }
 }

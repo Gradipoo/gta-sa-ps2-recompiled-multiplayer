@@ -111,7 +111,7 @@ final class DeviceUi {
     private void copy(String text) {
         ClipboardManager cm = a.getSystemService(ClipboardManager.class);
         if (cm != null)
-            cm.setPrimaryClip(ClipData.newPlainText("GTA SA Recompiled device report", text));
+            cm.setPrimaryClip(ClipData.newPlainText(BuildConfig.GAME_NAME + " device report", text));
         Toast.makeText(a, "Report copied (no personal data in it)", Toast.LENGTH_SHORT).show();
     }
 
@@ -122,7 +122,7 @@ final class DeviceUi {
             return;
         }
         Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_SUBJECT, "GTA San Andreas Recompiled: device report")
+                .putExtra(Intent.EXTRA_SUBJECT, BuildConfig.GAME_LABEL + ": device report")
                 .putExtra(Intent.EXTRA_TEXT, DeviceInfo.report(a, failure));
         a.startActivity(Intent.createChooser(send, "Share the device report"));
     }

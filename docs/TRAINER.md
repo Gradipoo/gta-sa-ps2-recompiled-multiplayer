@@ -115,6 +115,23 @@ New clothes, a haircut, fat or muscles show once you are CJ again (`SA_TRAINER_S
 model). In multiplayer the others see the skin you picked. It changes the looks and the walk only: you are as strong and as easily hurt
 as CJ (`SA_SKIN_STATS=0`: with the numbers of that person, as the game does it).
 
+### Wardrobe (clothes, haircut, tattoos)
+
+Player > **Wardrobe (clothes)** changes what CJ wears from anywhere, not only in a shop or at the wardrobe in a safe house. The pieces are the
+ones the game's own price list sells (DATA/SHOPPING.DAT, as the game reads it, so a mod's list counts), with the names the shop signs show.
+The page has a row for each body part: **Haircut**, **Torso**, **Legs**, **Shoes**, **Hat**, **Glasses and masks**, **Necklace**, **Watch** and
+**Costume** (the cop, pimp, valet suits and the others), then **Tattoos** (nine rows, one for each part of the body), **Outfits** and **Take
+everything off**. On a row Left / Right put the next piece on at once, Enter opens the whole list of that part (a tap does too): Enter on a piece
+wears it, the first row of a list takes the piece off (the torso, haircut, legs and shoes have no "off": they go back to the plain piece in the list).
+
+Under the hood it is what the shops do: GIVE_PLAYER_CLOTHES (0784) with the keys of the texture and the model name, then BUILD_PLAYER_MODEL
+(070D). Several changes in a row make one rebuild, which waits while CJ is in a vehicle or a cutscene runs. The clothes are CJ's own
+(CPedClothesDesc), so the game saves them with the game as for bought clothes, and the cutscenes use them. While you wear another skin the
+clothes change but show when you are CJ again. **Outfits** keeps how CJ looks now in one of five slots (`outfits.ini` next to `sa.ini`,
+`SA_TRAINER_OUTFITS=path` uses another file) and puts it on again later. The trainer changes the first player only; in multiplayer the others
+do not see the clothes. Control channel: `trainer wardrobe state | items PART | wear PART TEXTURE|none | cycle PART +1|-1 | strip | save N | outfit N | rebuild`
+(PART 0 torso, 1 haircut, 2 legs, 3 shoes, 4 to 12 tattoos, 13 necklace, 14 watch, 15 glasses, 16 hat, 17 costume). `SA_TRAINER_WARDROBE=0` removes the page.
+
 ### Player options
 
 The Player page holds, besides god mode, no-clip, health, armour and money:

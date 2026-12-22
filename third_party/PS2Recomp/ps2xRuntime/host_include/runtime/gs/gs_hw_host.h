@@ -38,3 +38,15 @@ struct GSHwTexPickStats // since the last take; a lookup = a bind not served fro
 GSHwTexPickStats gsHwTexturePickTake();
 // [sa] Ground grass in one pass without depth (Grass: Simple): cheaper for the graphics chip, thick grass looks softer. Any thread.
 void gsHwSetGrassFlat(bool on);
+// [sa] HDSHARP: how replacement textures (gsHwSetTextureReplacements' full variants) are read, for a game that wants it apart from
+// gsHwSetAnisotropy: anisotropic filtering with up to `anisotropy` samples (2..16) over their own mip chain, the level chosen by their own
+// size; the game's TEX1 (made for the disc texture's size) is not applied to them. 0: as before (plain trilinear, or with
+// gsHwSetAnisotropy on the game's TEX1 bias). PS2X_HW_REPL_ANISO=<n> and `replaniso N` live win over it (0 = as before). Any thread.
+void gsHwSetReplacementAnisotropy(int anisotropy);
+
+// [bully] A mod script's mirror (the PC script loader's mirror mod): each 3D frame's picture mirrored right after its last 3D draw
+// (native, or depth-tested and not at the far plane), so the HUD and text drawn over it stay readable. 1 left to right, 2 upside
+// down, 3 both, 0 off; asked for again at least every 0.25 s, else it ends by itself. gsHwMirroredScenes: frames mirrored so far
+// (none: this renderer cannot, the caller mirrors the whole picture). Any thread.
+void gsHwSetMirrorScene(int flags);
+uint64_t gsHwMirroredScenes();

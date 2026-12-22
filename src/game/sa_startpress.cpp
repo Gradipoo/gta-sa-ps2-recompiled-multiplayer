@@ -11,7 +11,7 @@
 #include "game/sa_startpress.h"
 #include "game/sa_addr.h" // game addresses (SLUS_209.46)
 #include "game/sa_guest.h" // guest RAM view (rd32 / rd16 / rd8 / inRam)
-#include "game/sa_hook.h" // sa_hook::replace
+#include "core/guest/hook.h" // core::hook::replace
 #include "game/sa_trainer.h" // addFrameCallback
 #include "util/env.h" // environment switches
 
@@ -74,7 +74,7 @@ namespace gtasa::startpress
     void install(PS2Runtime &runtime)
     {
         const bool on = sa_env::defaultOn("SA_START_PRESS") &&
-                        sa_hook::replace(runtime, ::gtasa::addr::kFnScriptPadState, &padStateHook, g_origPadState, "startpress");
+                        core::hook::replace(runtime, ::gtasa::addr::kFnScriptPadState, &padStateHook, g_origPadState, "startpress");
         if (on)
             trainer::addFrameCallback(update);
         ps2control::addCommand("startpress", [on](const std::string &, ps2control::Reply reply) {

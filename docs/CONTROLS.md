@@ -105,7 +105,7 @@ the game's auto lock-on is switched off for pistols, SMGs, shotguns, assault rif
 launchers never locked), so the mouse aims; the lock-on search itself finds nothing, so no target marker shows, not even
 for a frame (`SA_LOCK_SEARCH=1`: the older clear-after-the-fact). Fists and thrown weapons keep their lock-on.
 
-**Health bar on the aimed ped** (Settings > Gameplay > Aiming > Health bar on aimed ped, `controls.aim_health_bar`, env `SA_AIM_HEALTHBAR=0|1`, On for a new install, Off for an existing sa.ini until chosen): the game only marks a lock-on target, so with free aim there was no feedback on who is hit. While the aim button is held on foot with a firearm and the game holds no lock, the ped nearest to the line through the crosshair (a thin cone that widens with distance, the nearest one in front, alive, within the weapon's range) gets a bar over its head in the look of the HUD's own health bar (armour above it when it has some). Mod peds work the same: the health comes from the ped itself. In multiplayer the bar over another player shows what that player's own game says, relative to their full health; the colour of the game's lock-on marker over them follows it too. The hidden-run command `aimbar` reports the target (model, name, source, health, armour, distance), the displayed fraction and whether the bar is visible. Line of sight through walls is not tested.
+**Health bar on the aimed ped** (Settings > Gameplay > Aiming > Health bar on aimed ped, `controls.aim_health_bar`, env `SA_AIM_HEALTHBAR=0|1`, On for a new install, Off for an existing sa.ini until chosen): the game only marks a lock-on target, so with free aim there was no feedback on who is hit. While the aim button is held on foot with a firearm and the game holds no lock, the ped nearest to the line through the crosshair (a thin cone that widens with distance, the nearest one in front, alive, within the weapon's range) gets a small arrow over its head, green to red with its health, or with `Aimed ped's health` on Bar a bar in the look of the HUD's own health bar (armour above it when it has some). Mod peds work the same: the health comes from the ped itself. In multiplayer the bar over another player shows what that player's own game says, relative to their full health; the colour of the game's lock-on marker over them follows it too. The hidden-run command `aimbar` reports the target (model, name, source, health, armour, distance), the displayed fraction and whether the bar is visible. Line of sight through walls is not tested.
 
 **Auto lock-on** (Settings > Gameplay > Aiming > Auto lock-on, `controls.auto_lock`, env `SA_AUTO_LOCK=0|1|2`) chooses
 between that free aim and the game's lock-on. **Off**: the free aim above, the mouse aims. **On**: the game's own PS2 lock-on
@@ -326,6 +326,11 @@ key, and the control channel's `ui prompts [device]` prints every menu's hints f
 symbols everywhere, keyboard hints in our menus). Control channel: `glyphs` (state), `glyphs on|off`, `glyphs last
 keyboard|playstation|xbox|nintendo|touch` (what Auto saw last), `glyphs text <device> TEXT` (a text rewritten), `glyphs sim mouse|pad` (one frame of mouse / gamepad use, for tests: `tools/glyphs_check.py`).
 
+The setting, Auto and the pads' names are shared with Bully (`src/core/input/prompt_device.h`): the same row, the same Auto and the same
+PlayStation / Xbox / Nintendo names in Bully's menu footers. What only San Andreas has is the text rewrite above (`src/game/sa_glyphs.cpp`,
+the CFont hooks, the keys for what CJ is doing). Bully shows its keys as pictures in place of the game's button pictures while the prompts name the
+keyboard (`games/bully/prompts.cpp`; `BULLY_BUTTON_PICTURES=auto|keyboard|ps2` is another name of this setting, and an older settings.json's `button_pictures` is moved to it).
+
 ## Gamepad: aim in a vehicle, button remap, menu chord
 
 - **Aim and weapon in a car or on a bike**: hold **L1** (the gamepad's, or the touch controls' AIM button) with a pistol or SMG:
@@ -384,7 +389,7 @@ controls, the settings menu (the gear), the trainer (the spark) and, only while 
 end, so the others stay where they are).
 
 **What they show.** By default each button shows what it does right now: a fist to attack, a runner to sprint, a car
-door to get in, a speedometer to accelerate. The attack button shows the kind of weapon in hand. The get-in button is
+door to get in, a speedometer to accelerate. The attack button shows the weapon in hand; in a vehicle it shows a gun. The get-in button is
 there only when it has a use: a vehicle within about 10 m, a help box on screen, aiming, or while the game has taken
 over the controls. The buttons also sit where phone games usually put them (attack or accelerate big at the bottom
 right, the others around it). The pictures are white; the ring keeps a faded tint of the PS2 button's colour. Menus keep
@@ -498,7 +503,7 @@ over the settings and trainer menus. Start and settings cannot both be switched 
 
 #### Tool keys
 
-The tools' keys are read in ONE place (`src/game/sa_toolkeys.*`) in one of three modes (F2 > Controls > Tool keys,
+The tools' keys are read in ONE place (`src/core/input/tool_keys.*`) in one of three modes (F2 > Controls > Tool keys,
 `controls.tool_keys`, `SA_TOOL_KEYS`): **Chord** (a new install): **Ctrl+Shift** plus the key - **F8** screenshot, **F9** bug capture,
 **F12** video, **F3** debug overlay, **F4** performance log; the plain F-keys are free for mods (CLEO / Lua scripts do not see a
 tool key while its chord is held). **Plain F-keys** (what an sa.ini from before `defaults.version` 5 keeps): the key alone, as before,
@@ -716,6 +721,8 @@ The log tail comes from the run log (`docs/REPORTING.md`): every line, C++ strea
 (`SA_RUNLOG=0`): when the game's output goes to a file (the launcher's `launcher_game.log`, `tools/run.py`), its
 last lines are read from there; in a terminal (macOS, Linux) the game keeps its last lines as they are printed
 (`SA_BUGSHOT_LOG=0`: not); on Windows with a console window the log tail is left out.
+
+Bully has the same capture (its bug capture key `controls.bugshot_key`, the same Expert > Bug capture rows, `SA_BUGSHOT_*` variables and `bugshot` command; the code is shared, `src/core/capture/problem_capture.cpp`): the frames, `frames.txt`, `device.json` and `state.txt` (Bully's own sections: game, settings, environment, computer, log) plus `screen.png`, in `captures/` of its data folder. Only San Andreas adds `jitter_history.csv` and the command answers.
 
 To send it: `python3 tools/bugreport.py` zips the newest capture (or crash report) with the run log and `sa.ini`,
 scrubbed of your home folder and disc path (`docs/REPORTING.md`).

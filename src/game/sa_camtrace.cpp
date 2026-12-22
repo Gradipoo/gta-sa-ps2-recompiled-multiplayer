@@ -17,7 +17,7 @@
 #include "game/sa_addr.h"
 #include "game/sa_guest.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
-#include "game/sa_bugshot.h"
+#include "core/capture/problem_capture.h"
 #include "game/sa_controls.h"
 
 #include "runtime/ps2_control.h"
@@ -145,7 +145,7 @@ namespace gtasa::camtrace
             char stamp[32];
             const std::time_t t = std::time(nullptr);
             std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", std::localtime(&t));
-            std::string dir = bugshot::capturesFolder();
+            std::string dir = core::capture::capturesFolder();
             if (!dir.empty() && dir.back() != '/' && dir.back() != '\\')
                 dir += '/';
             return dir + "camtrace-" + stamp + ".csv";

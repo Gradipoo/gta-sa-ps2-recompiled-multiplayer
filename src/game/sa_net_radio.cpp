@@ -1,7 +1,7 @@
 // [sa] See sa_net_radio.h.
 #include "game/sa_net_radio.h"
 
-#include "game/sa_hook.h"
+#include "core/guest/hook.h"
 #include "game/sa_net_world.h"
 
 namespace gtasa::net::radio
@@ -26,8 +26,8 @@ namespace gtasa::net::radio
 
     void install(PS2Runtime &runtime)
     {
-        sa_hook::replace(runtime, n::kFnRadioNext, &buttonHook<g_next>, g_next, "net");
-        sa_hook::replace(runtime, n::kFnRadioPrevious, &buttonHook<g_previous>, g_previous, "net");
+        core::hook::replace(runtime, n::kFnRadioNext, &buttonHook<g_next>, g_next, "net");
+        core::hook::replace(runtime, n::kFnRadioPrevious, &buttonHook<g_previous>, g_previous, "net");
     }
 
     uint8_t station()

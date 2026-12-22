@@ -22,7 +22,7 @@
 #include "game/sa_cdfile.h"
 #include "game/sa_addr.h"
 #include "game/sa_guest.h"
-#include "game/sa_hook.h"
+#include "core/guest/hook.h"
 #include "game/sa_keygen.h"
 #include "util/env.h"
 
@@ -149,7 +149,7 @@ namespace gtasa::cdfile
     {
         if (!sa_env::defaultOn("SA_CD_MISSING_CHECK"))
             return;
-        sa_hook::replace(runtime, kFnOpen, &openHook, g_origOpen, "cdfile");
-        sa_hook::replace(runtime, kFnTxdLoadByName, &txdHook, g_origTxd, "cdfile");
+        core::hook::replace(runtime, kFnOpen, &openHook, g_origOpen, "cdfile");
+        core::hook::replace(runtime, kFnTxdLoadByName, &txdHook, g_origTxd, "cdfile");
     }
 }

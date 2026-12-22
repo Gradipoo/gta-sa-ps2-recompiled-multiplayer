@@ -85,7 +85,7 @@ int main(int, char **)
         }).detach();
 
     std::string disc;
-    const bool play = sa_ios::runLauncher(disc);
+    const bool play = sa_ios::runLauncher(disc, "SA_ISO");
     std::fprintf(stderr, "[host] launcher returned play=%d disc=%s\n", play ? 1 : 0, disc.c_str());
     std::fprintf(stderr, "[host] env SA_NATIVE_WORLD=%s\n", std::getenv("SA_NATIVE_WORLD") ? std::getenv("SA_NATIVE_WORLD") : "(unset)");
 

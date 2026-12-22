@@ -138,7 +138,7 @@ class Python:
 
 
 class Native:
-    """launcher/model/mods_native.cpp + src/game/sa_mod_install.cpp as a command line, with tests/mods_crash/step_hook.c loaded."""
+    """launcher/model/mods_native.cpp + src/core/mods/mod_install.cpp as a command line, with tests/mods_crash/step_hook.c loaded."""
     hows = ("kill", "fail")
 
     def __init__(self, tree, work):

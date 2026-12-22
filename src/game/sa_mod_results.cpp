@@ -18,7 +18,7 @@ namespace gtasa::modmgr::results
 {
     namespace
     {
-        namespace ms = modstatus;
+        namespace ms = core::modstatus;
         using sa_util::lowerAscii;
 
         bool resultsOn()
@@ -57,7 +57,7 @@ namespace gtasa::modmgr::results
         {
             return std::any_of(m.entries.begin(), m.entries.end(), [](const auto &f) { return f.status == mods::ModDisc::FileStatus::Script && sa_util::startsWith(f.detail, "CLEO script"); });
         }
-        ms::Now nowOf(const mods::ModDisc::ModReport &m, const std::string &print) { return {m.enabled, !m.allowed.empty(), print}; }
+        ms::Now nowOf(const mods::ModDisc::ModReport &m, const std::string &print) { return {m.enabled, m.scriptAccess, print}; }
 
         // judges every mod and writes the file when a lasting answer changed (helper thread)
         void work(uint64_t gen)
@@ -89,7 +89,7 @@ namespace gtasa::modmgr::results
                 r.print = print[key];
                 r.status = judgeMod(m, facts(m)).status;
                 r.scripts = hasCleo(m);
-                r.access = !m.allowed.empty();
+                r.access = m.scriptAccess;
                 if (r.status.chip == ms::Chip::NotTried || r.status.chip == ms::Chip::Off) // nothing learned: what an earlier start found stays
                 {
                     std::lock_guard<std::mutex> lock(g_mutex);

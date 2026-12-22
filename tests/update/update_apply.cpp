@@ -124,7 +124,12 @@ int main(int argc, char **argv)
     CHECK(hashFromNotes("> sha256 = " + H + " source") == H);
     CHECK(hashFromNotes("sha256: " + H + "  app.dmg").empty());                    // names another file
     CHECK(hashFromNotes("sha256: " + H + "  app.dmg", "app.dmg") == H);
-    CHECK(hashFromNotes("sha256: " + H + "  app.dmg\nsha256: " + HU) == H);          // the next, unnamed line is the tarball's
+    const std::string HU2 = sha256Hex("apk", 3); // another file's
+    CHECK(hashFromNotes("sha256: " + HU2 + "  app.dmg\nsha256: " + HU) == H);         // the next, unnamed line is the tarball's
+    // GTA Stories' notes: the phone app reads the bare line (its APK), a line with a file name is for people; ours says "source"
+    CHECK(hashFromNotes("sha256 (source tarball): " + H + "\nsha256: " + HU2 + "  Game-1.0-android.apk\nsha256: " + HU2) == H);
+    CHECK(hashFromNotes("sha256: " + HU2 + "\nsha256 (source tarball): " + H) == H); // in either order
+    CHECK(hashFromNotes("sha256: " + HU2 + "\n```\n" + HU2 + "  Game-1.0-android.apk\n```").empty()); // the APK's alone
     CHECK(hashFromNotes("sha256: abc").empty() && hashFromNotes("sha256: " + H.substr(1)).empty() && hashFromNotes("").empty());
     CHECK(hashFromNotes("the sha256 of the tarball is " + H).empty());                 // not the documented form
     CHECK(hashFromNotes("sha256: " + H + "00").empty());                               // 66 digits
@@ -144,6 +149,10 @@ int main(int argc, char **argv)
         CHECK(sidecarAsset(r) && sidecarAsset(r)->name == "app.dmg.sha256"); // the only one
         r.assets.push_back({"tools.sha256", "https://github.com/batinium/gta-sa-ps2-recompiled/releases/download/v1/tools.sha256", 0});
         CHECK(!sidecarAsset(r));                                              // two, none named: ambiguous
+        Release zips; // a .zip's own checksum is not the tarball's
+        for (const char *name : {"app-source.zip", "app-source.zip.sha256"})
+            zips.assets.push_back({name, std::string("https://github.com/batinium/gta-sa-ps2-recompiled/releases/download/v1/") + name, 0});
+        CHECK(!sidecarAsset(zips));
         Release evil;
         evil.assets.push_back({"source.sha256", "https://evil.example/source.sha256", 0});
         CHECK(!sidecarAsset(evil));
@@ -215,9 +224,9 @@ int main(int argc, char **argv)
         CHECK(commitFromRootFolder("nodash").empty() && commitFromRootFolder("x-").empty() && commitFromRootFolder("").empty());
     }
 
-    // ---- what is protected ----
+    // ---- what is protected ----  dup-ok: a list of file names, it only looks like the other lists of words
     for (const char *p : {"build", "build/sa.ini", "build/release/x.o", "deps/sdl/a.h", "bundled/lib-sdl3.tar.xz", "python", "python/python314.dll", ".git", ".git/HEAD", "GTASALauncher", "GTASALauncher.app/Contents/x",
-                          "GTASALauncher.exe", "sa.ini", "launcher.ini", "mods/m/x.txt", "game.iso", "deep/dir/disc.ISO", "x/y/pack.sapack", "a/mc0/SLUS.ps2",
+                          "GTASALauncher.exe", "BullyLauncher", "sa.ini", "launcher.ini", "mods/m/x.txt", "game.iso", "deep/dir/disc.ISO", "x/y/pack.sapack", "a/mc0/SLUS.ps2",
                           "third_party/parallel-gs", "third_party/parallel-gs/a.cpp", "generated-sa/x.cpp", "generated/y", "logs/a.log", "crashes/c",
                           "my.keystore", "x/release.jks", "./build/x", "build_launcher/x", "SLUS_209.46", "tools/__pycache__/x.pyc", "screenshots/a.png",
                           "BUILD/x", "update_check.json", ".env", "deep/sub/sa.ini", "disc/game.bin", ".sa-source-stamp", ".sa-source-files"})

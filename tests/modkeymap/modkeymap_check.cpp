@@ -1,6 +1,6 @@
-// Plain C++ check of the stored part of the mod key remapping (src/game/sa_modkeymap_core.*, docs/MODS.md "Changing a mod's keys"): rules, words,
+// Plain C++ check of the stored part of the mod key remapping (src/core/mods/mod_keymap_core.*, docs/MODS.md "Changing a mod's keys"): rules, words,
 // pad targets, two mods sharing one key with different remaps, reset, a damaged file, the mentions in a readme. Synthetic text only.
-#include "game/sa_modkeymap_core.h"
+#include "core/mods/mod_keymap_core.h"
 
 #include <cstdio>
 #include <string>
@@ -16,7 +16,7 @@ static int g_fail = 0;
         }                                                              \
     } while (0)
 
-using namespace gtasa::modkeymap;
+using namespace core::modkeymap;
 
 int main()
 {

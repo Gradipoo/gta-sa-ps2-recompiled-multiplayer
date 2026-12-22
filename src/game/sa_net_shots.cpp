@@ -2,7 +2,7 @@
 #include "game/sa_net_shots.h"
 
 #include "game/sa_addr.h"
-#include "game/sa_hook.h"
+#include "core/guest/hook.h"
 #include "game/sa_net_world.h"
 #include "game/sa_trainer.h"
 #include "util/clock.h"
@@ -78,8 +78,8 @@ namespace gtasa::net::shots
 
     void install(PS2Runtime &runtime)
     {
-        sa_hook::replace(runtime, n::kFnBulletImpact, &impactHook, g_impact, "net");
-        sa_hook::replace(runtime, n::kFnWeaponFire, &fireHook, g_fire, "net");
+        core::hook::replace(runtime, n::kFnBulletImpact, &impactHook, g_impact, "net");
+        core::hook::replace(runtime, n::kFnWeaponFire, &fireHook, g_fire, "net");
     }
     void watch(const uint32_t peds[sa_net::kMaxPlayers], int own)
     {

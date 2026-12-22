@@ -4,11 +4,13 @@ installed last runs first, and one that does not call the function it found swit
 
     python3 tools/guesthooks.py          every function replaced more than once, and the places whose address is not known; exit 1 on a problem
     python3 tools/guesthooks.py --all    every replacement
+    python3 tools/guesthooks.py --game bully    another game's code (bully, vcs, lcs, or a file or folder of it); without it San Andreas, the gate's scope
 
-A text scan, no build. It starts at replaceFunction / registerFunction and finds the helpers around them by itself (sa_hook::replace,
+A text scan, no build. It starts at replaceFunction / registerFunction and finds the helpers around them by itself (core::hook::replace,
 hookIfFound, a file's own hook()): a function that hands its address parameter on is a helper. Addresses are read through the constants,
 aliases and tables of src/. The check is a rule of tools/check_duplicates.py (hook-twice, hook-unknown).
 """
+import argparse
 import os
 import re
 import sys
@@ -41,8 +43,6 @@ CHAINS = {
     0x2C1420: ((G + "sa_ee_native.cpp", G + "sa_drawdist.cpp"), "the streaming guard calls the self-call wrapper"),
     0x27B450: ((G + "sa_timing.cpp", G + "sa_pardraw.cpp"), "SA_PARDRAW only: the drawing thread's frame ends here, the game's goes on to the timer"),
     0x300050: ((G + "sa_loading.cpp", G + "sa_drawdist.cpp"), "the read is noted, then timed; the timed one (SA_LOAD_LOG) calls the game's own code: it has to stay first"),
-    0x34D028: ((G + "sa_timing.cpp", G + "sa_pardraw.cpp"), "SA_PARDRAW only: the frame that is out is waited for, then the queue goes on as ever"),
-    0x34DC80: ((G + "sa_timing.cpp", G + "sa_pardraw.cpp"), "SA_PARDRAW only: as 0x34D028"),
     0x344090: ((G + "sa_ee_scene.cpp", G + "sa_rwcheck.cpp", G + "sa_pardraw.cpp"), "a looped list is repaired before the native version walks it; SA_PARDRAW notes drawing's frames in it first"),
     0x3C7B20: ((G + "sa_newids.cpp", G + "sa_drawdist.cpp"), "old collision is freed, then the big buffer is used; that one calls the game's own code: it has to stay first"),
     0x3C7D70: ((G + "sa_newids.cpp", G + "sa_drawdist.cpp"), "as 0x3C7B20, the older file format"),
@@ -51,11 +51,25 @@ CHAINS = {
 }
 # Replacements whose address only a run knows: (file, address argument) -> why
 AT_RUN_TIME = {
+    ("src/core/rw/flip_pacing.cpp", "game.vblankHandler"): "shared RenderWare flip: the game hands its addresses in (San Andreas: sa_timing.cpp kFnFlipHandler)",
+    ("src/core/rw/flip_pacing.cpp", "game.dmaQueue"): "shared RenderWare flip (San Andreas: kFnDmaQueue 0x34D028; SA_PARDRAW's sa_pardraw.cpp replaces it again after it: the frame that is out is waited for, then the queue goes on as ever)",
+    ("src/core/rw/flip_pacing.cpp", "game.packetFlush"): "shared RenderWare flip (San Andreas: kFnPacketFlush 0x34DC80; SA_PARDRAW's sa_pardraw.cpp replaces it again after it, as 0x34D028)",
+    ("src/core/rw/widescreen.cpp", "game.cameraSize"): "shared RenderWare widescreen: the game hands its addresses in",
+    ("src/core/rw/widescreen.cpp", "game.planes"): "shared RenderWare widescreen: the game hands its addresses in",
+    ("src/core/guest/heap.cpp", "layout.afterSetupHeap"): "shared heap move: each game hands in the function crt0 calls after SetupHeap (San Andreas: kAfterSetupHeap in sa_addr.h)",
+    ("src/core/guest/heap.cpp", "layout.endOfHeap"): "shared heap move: the game's EndOfHeap stub, if it has one (San Andreas: kEndOfHeap in sa_addr.h)",
     (G + "sa_achievements.cpp", "fn"): "the game's button cheat table, read from its memory (functions of the cheats only)",
     (G + "sa_fntrace.cpp", "addr"): "the list of SA_FNTRACE, a debug tool",
     (G + "sa_lodlights.cpp", "addr"): "puts its own functions back when one of them could not be replaced",
     (G + "sa_pardraw.cpp", "Address"): "SA_PARDRAW only: the heap and streaming functions its install() lists as template arguments",
     (G + "sa_quicksave.cpp", "h.at"): "the six kFnCard* functions of the memory card code; sa_mapsave.cpp takes other ones there",
+}
+
+# What was looked at for each game: (CHAINS, AT_RUN_TIME). A game that is not here (Stories, not ported yet) is only listed, never judged.
+REVIEWED = {
+    "sa": (CHAINS, AT_RUN_TIME),
+    "bully": ({0x36C0C0: (("games/bully/timing_fights.cpp", "games/bully/direct_keys.cpp"), "which way a stick has to spin is noted, then the frame rate fix runs")},
+              {("games/bully/script_trace.cpp", "address"): "BULLY_TRACE_SCRIPT, a debug tool: the functions the game itself hands to Lua"}),
 }
 
 # name -> the places of the address and of the new function; ps2_overlay::wrap takes the function found at an address, not the address
@@ -92,8 +106,9 @@ def call_args(text, at, angles=False):
 
 
 class Scan:
-    def __init__(self, root, index):
-        self.index = {rel: d for rel, d in index.items() if rel.startswith("src/") and d["lang"] == "c"}
+    def __init__(self, root, index, game="sa"):
+        self.index = {rel: d for rel, d in index.items() if d["lang"] == "c" and
+                      (rel.startswith("src/") if game == "sa" else ci.in_game(rel, game) and rel.endswith(ci.C_EXT))}
         self.text, self.consts = {}, {}
         for rel, d in self.index.items():
             with open(os.path.join(root, rel), encoding="utf-8", errors="replace") as f:
@@ -169,8 +184,14 @@ class Scan:
 
     # ---- the addresses
     def headers(self, rel):
-        """The headers of src/ that file `rel` includes."""
-        return ["src/" + h for h in re.findall(r'^\s*#\s*include\s*"([^"]+)"', self.text[rel], re.M) if "src/" + h in self.index]
+        """The headers that file `rel` includes: of src/, or next to it, or (Stories' "game/x.h") of that name in the game."""
+        out = []
+        for h in re.findall(r'^\s*#\s*include\s*"([^"]+)"', self.text[rel], re.M):
+            if "src/" + h in self.index:
+                out.append("src/" + h)
+            elif not rel.startswith("src/"):
+                out += [r for r in self.index if r.endswith("/" + h.split("/")[-1])]
+        return out
 
     def constant(self, ref, rel):
         """(file, constant) that `ref` means in file `rel`; several when the name alone does not say which."""
@@ -239,9 +260,16 @@ class Scan:
         return []
 
 
-def replacements(root=ci.ROOT, index=None):
-    """[{call, arg, fn, file, line, addresses}]: every call in src/ that replaces or looks up a game function; addresses []: not known."""
-    return sorted(Scan(root, index if index is not None else ci.load(root)).found, key=lambda r: (r["file"], r["line"]))
+def replacements(root=ci.ROOT, index=None, game="sa"):
+    """[{call, arg, fn, file, line, addresses}]: every call in the game's code (San Andreas: src/) that replaces or looks up a game
+    function; addresses []: not known."""
+    if index is None:
+        index = ci.load(root) if game == "sa" else ci.load_with_games(root, game=game)
+    found = Scan(root, index, game).found
+    if game in ("vcs", "lcs"):  # code of both cities names the other one's addresses too
+        other = "Lcs" if game == "vcs" else "Vcs"
+        found = [r for r in found if not re.match(r"(?:\w+::)*k%s[A-Z]" % other, r["arg"])]
+    return sorted(found, key=lambda r: (r["file"], r["line"]))
 
 
 def hook_problems(found, chains=None, at_run_time=None):
@@ -274,18 +302,30 @@ def hook_problems(found, chains=None, at_run_time=None):
 
 
 def main():
-    found = [r for r in replacements() if r["call"] != "lookupFunction"]
-    if "--all" in sys.argv[1:]:
+    import guestdb  # noqa: E402  (it imports this module)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--all", action="store_true", help="every replacement")
+    guestdb.add_game_arg(ap)
+    a = ap.parse_args()
+    return max(show_game(g, a.all, guestdb.title(g)) for g in guestdb.pick_games(a.game))
+
+
+def show_game(game, every, title):
+    print("== %s ==" % title)
+    chains, at_run_time = REVIEWED.get(game, ({}, {}))
+    found = [r for r in replacements(game=game) if r["call"] != "lookupFunction"]
+    if every:
         for r in found:
             print("%-22s %s:%d  %s(%s, %s)" % (" ".join("0x%X" % a for a in r["addresses"][:6]) or "?", r["file"], r["line"], r["call"], r["arg"], r["fn"]))
-    bad, twice, unknown = hook_problems(found)
+    bad, twice, unknown = hook_problems(found, chains, at_run_time)
+    judged = game in REVIEWED
     for a, rs in twice.items():
-        print("0x%X  %s\n    %s" % (a, ", ".join("%s:%d %s" % (r["file"], r["line"], r["fn"]) for r in rs), CHAINS.get(a, ("", "NOT IN CHAINS"))[1]))
-    for p in bad:
+        print("0x%X  %s\n    %s" % (a, ", ".join("%s:%d %s" % (r["file"], r["line"], r["fn"]) for r in rs), chains.get(a, ("", "NOT IN CHAINS" if judged else "not looked at yet"))[1]))
+    for p in bad if judged else []:
         print("[%s] %s: %s" % (p["rule"], p["path"], p["message"]))
     print("guest hooks: %s (%d replacements, %d functions replaced more than once, %d addresses not known)"
-          % ("%d problem(s)" % len(bad) if bad else "ok", len(found), len(twice), unknown))
-    return 1 if bad else 0
+          % ("listed only, no chain of this game was reviewed" if not judged else "%d problem(s)" % len(bad) if bad else "ok", len(found), len(twice), unknown))
+    return 1 if bad and judged else 0
 
 
 if __name__ == "__main__":

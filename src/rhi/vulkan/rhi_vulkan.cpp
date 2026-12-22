@@ -26,6 +26,7 @@
 #include "android/stats.h" // [android] the stats overlay's GPU time a frame (GpuTimer, frameBegin / collectTimes)
 #include "android/device_status.h" // [android] the set-up's steps, a failure's message and report, frames shown
 #include "android/gpu_driver.h"    // [android] a custom GPU driver (libadrenotools)
+#include "rhi/vulkan/draw_ring.h"  // [android] the last draws, for the log when the device is lost
 #endif
 
 #include <volk.h>
@@ -875,6 +876,7 @@ namespace rhi
             Backend backend() const override { return Backend::Vulkan; }
             const std::string &adapterName() const override { return m_adapterName; }
             uint64_t ownMemoryBytes() const override { return m_ownMemory; } // [sa]
+            uint32_t maxTextureSide() const override { return m_textureSide; } // [sa]
 
             // ---- resources ----------------------------------------------------------------------------------------
             // The image and its views, no contents yet (layout undefined). Thread-safe: only device calls and VMA.
@@ -1453,6 +1455,7 @@ namespace rhi
                 if (!vertexCount || !prepareDraw(false))
                     return;
                 const int64_t t1 = spikeClock();
+                noteDraw(false, vertexCount, firstVertex, 0);
                 vkCmdDraw(m_cmd, vertexCount, 1, firstVertex, 0);
                 ++m_stats.draws;
                 if (t0)
@@ -1467,12 +1470,23 @@ namespace rhi
             {
                 if (!indexCount || !prepareDraw(true))
                     return;
+                noteDraw(true, indexCount, firstIndex, baseVertex);
                 vkCmdDrawIndexed(m_cmd, indexCount, 1, firstIndex, baseVertex, 0);
                 ++m_stats.draws;
             }
 
             void pushMarker(const char *name) override
             {
+#if defined(__ANDROID__)
+                m_ring.pushName(name);
+                DrawRing::Event e;
+                e.kind = DrawRing::Push;
+                e.frame = static_cast<uint32_t>(m_frameSerial);
+                e.width = m_passWidth;
+                e.height = m_passHeight;
+                DrawRing::copyName(e.marker, name);
+                m_ring.record(e);
+#endif
                 if (m_debugUtils && name)
                 {
                     VkDebugUtilsLabelEXT label{VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT};
@@ -1486,6 +1500,9 @@ namespace rhi
 
             void popMarker() override
             {
+#if defined(__ANDROID__)
+                m_ring.popName();
+#endif
                 if (m_debugUtils && m_markerDepth > 0)
                 {
                     vkCmdEndDebugUtilsLabelEXT(m_cmd);
@@ -1981,6 +1998,7 @@ namespace rhi
                                  props.deviceName,
                                  bestScore == 100 ? "" : " (no graphics card can be used: is its Vulkan driver installed?)");
                 m_adapterName = props.deviceName;
+                m_textureSide = props.limits.maxImageDimension2D; // [sa]
                 if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) // [sa] ownMemoryBytes: the largest heap on the card
                 {
                     VkPhysicalDeviceMemoryProperties mem{};
@@ -2089,6 +2107,9 @@ namespace rhi
                 qi.pQueuePriorities = &priority;
                 VkPhysicalDeviceProperties made{};
                 vkGetPhysicalDeviceProperties(m_core->physical, &made);
+                // [android] the Android emulator's driver (API 36.1) crashes when an object is given a name for the debugging tools
+                if (std::strstr(made.deviceName, "GFXStream"))
+                    m_debugUtils = false;
                 const std::string lacks = lacksFor13(m_core->physical, made);
                 m_legacy = legacyAsked() || !lacks.empty();
                 if (m_legacy)
@@ -3795,13 +3816,73 @@ namespace rhi
                              std::string(what) + " returned " + vkResultName(r) + " after " + std::to_string(m_stats.frames) + " frames");
                 std::fprintf(stderr, "[rhi] %s: %s%s\n", what, vkResultName(r), r == VK_ERROR_DEVICE_LOST ? " (graphics device lost)" : "");
 #if defined(__ANDROID__)
-                // [android] the GPU driver gave up (a crash or reset of the GPU): nothing more will be shown
+                // [android] which draw it was: the last ones recorded, in the log (and so in the shared report)
+                std::fprintf(stderr, "[rhi] gpu: %s, frame %llu, in '%s'\n", m_adapterName.c_str(),
+                             static_cast<unsigned long long>(m_frameSerial), m_ring.top());
+                m_ring.dump([](const char *line) { std::fprintf(stderr, "%s\n", line); });
+                // the GPU driver gave up (a crash or reset of the GPU): nothing more will be shown
                 if (r == VK_ERROR_DEVICE_LOST)
                     sa_android::rendererFailed("The GPU driver stopped working (device lost)",
                                                std::string(what) + " returned VK_ERROR_DEVICE_LOST (driver in use: " +
                                                    sa_android::driverDescription() + "). A custom GPU driver, or another "
                                                    "one, may help; the report says which driver was used. Graphics events: " +
                                                    gpuEventsText());
+#endif
+            }
+
+            // [android] one draw into the ring (draw_ring.h): plain stores, no allocation, no text
+            void noteDraw([[maybe_unused]] bool indexed, [[maybe_unused]] uint32_t count, [[maybe_unused]] uint32_t first,
+                          [[maybe_unused]] int32_t base)
+            {
+#if defined(__ANDROID__)
+                DrawRing::Event e;
+                e.kind = indexed ? DrawRing::DrawIndexed : DrawRing::Draw;
+                e.count = count;
+                e.first = first;
+                e.base = base;
+                e.frame = static_cast<uint32_t>(m_frameSerial);
+                e.width = m_passWidth;
+                e.height = m_passHeight;
+                if (m_pipeline)
+                {
+                    const PipelineDesc &d = m_pipeline->desc;
+                    e.topology = static_cast<uint8_t>(d.topology);
+                    e.blendOn = d.blend.enable;
+                    e.writeMask = d.blend.writeMask;
+                    e.srcColor = static_cast<uint8_t>(d.blend.srcColor);
+                    e.dstColor = static_cast<uint8_t>(d.blend.dstColor);
+                    e.colorOp = static_cast<uint8_t>(d.blend.colorOp);
+                    e.srcAlpha = static_cast<uint8_t>(d.blend.srcAlpha);
+                    e.dstAlpha = static_cast<uint8_t>(d.blend.dstAlpha);
+                    e.alphaOp = static_cast<uint8_t>(d.blend.alphaOp);
+                    e.depthTest = d.depth.test;
+                    e.depthWrite = d.depth.write;
+                    e.depthFunc = static_cast<uint8_t>(d.depth.func);
+                    e.stride = static_cast<uint16_t>(d.stride);
+                    e.attrs = static_cast<uint16_t>(d.attributes.size());
+                    DrawRing::copyName(e.pipeline, d.name);
+                }
+                if (m_passColor)
+                {
+                    e.colorFormat = static_cast<uint32_t>(m_passColor->format);
+                    e.samples = static_cast<uint8_t>(m_passColor->samples);
+                }
+                else if (m_passToBackbuffer)
+                    e.colorFormat = static_cast<uint32_t>(m_swapFormat);
+                if (m_passDepth)
+                    e.depthFormat = static_cast<uint32_t>(m_passDepth->format);
+                for (uint32_t i = 0; i < kTextureSlots && i < 8; ++i)
+                    if (m_textures[i])
+                        e.texMask |= static_cast<uint8_t>(1u << i);
+                if (m_vertexBuffer)
+                {
+                    e.vtxOffset = m_vertexOffset;
+                    e.vtxSize = static_cast<uint32_t>(m_vertexBuffer->desc().size);
+                }
+                if (indexed && m_indexBuffer)
+                    e.idxSize = static_cast<uint32_t>(m_indexBuffer->desc().size);
+                DrawRing::copyName(e.marker, m_ring.top());
+                m_ring.record(e);
 #endif
             }
 
@@ -4070,6 +4151,7 @@ namespace rhi
             float m_maxAnisotropy = 1.0f;
             std::string m_adapterName;
             uint64_t m_ownMemory = 0; // [sa] ownMemoryBytes
+            uint32_t m_textureSide = 4096; // [sa] maxTextureSide
             VkDescriptorSetLayout m_setLayout = VK_NULL_HANDLE;
             VkPipelineLayout m_pipelineLayout = VK_NULL_HANDLE;
             VkPipelineCache m_pipelineCache = VK_NULL_HANDLE;
@@ -4217,6 +4299,9 @@ namespace rhi
             std::unique_ptr<VkBuf> m_zeroBuffer;
 
             bool m_lostReported = false;
+#if defined(__ANDROID__)
+            DrawRing m_ring; // the last draws / markers (reportLost writes them down)
+#endif
             struct Stats
             {
                 uint64_t frames = 0, draws = 0, passes = 0, suspends = 0, barriers = 0, waits = 0, uploaded = 0, pipelines = 0;

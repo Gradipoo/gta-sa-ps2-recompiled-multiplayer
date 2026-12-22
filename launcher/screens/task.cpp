@@ -24,36 +24,33 @@ namespace screens
         double g_finishedAt = -1;
         const launcher::Task *g_seenTask = nullptr;
 
+        // what a finished job says, by its kind; the others are in doneMessage()
+        constexpr const char *kDone[][2] = {
+            {"self_update", TR_NOOP("Updated. The launcher restarts, then rebuild the game from Home.")},
+            {"report", TR_NOOP("The report is ready.")},
+            {"android_pack", TR_NOOP("The pack is ready. Copy it to your phone and import it in the app. Don't share it.")},
+            {"restore", TR_NOOP("Saves restored. Your previous saves are in a backup too.")},
+            {"android_apk", TR_NOOP("The Android app is built. It has no game code, so you can share it.")},
+            {"android_sdk", TR_NOOP("The Android build tools are installed.")},
+            {"home_migrate", TR_NOOP("Your data is copied. The old folders are untouched.")},
+            {"home_disc", TR_NOOP("The disc is copied to the data folder.")},
+            {"disc_shrink", TR_NOOP("The game now uses the smaller copy. Your .iso is still there: delete it yourself if you want the space.")},
+            {"ios_build", TR_NOOP("Built. It contains your game code, so don't share it.")},
+            {"ios_file", TR_NOOP("Your iPhone app is ready. Don't share it: your game is in it.")},
+            {"ios_run", TR_NOOP("Started. If it doesn't open, trust your Apple ID in Settings > General > VPN & Device Management.")},
+            {"ios_disc", TR_NOOP("The disc is on the device.")},
+            {"phone_install", TR_NOOP("Installed. Open the app on your phone.")},
+        };
+
         std::string doneMessage(const launcher::Task &t, double elapsed)
         {
             if (t.kind == "tools")
                 return t.result["message"].str().empty() ? tr("The build tools are installed.") : t.result["message"].str();
             if (t.kind == "rip")
                 return trf("Copied to {0}.", {t.result["iso"].str()});
-            if (t.kind == "self_update")
-                return tr("Updated. The launcher restarts, then rebuild the game from Home.");
-            if (t.kind == "report")
-                return tr("The report is ready.");
-            if (t.kind == "android_pack")
-                return tr("The pack is ready. Copy it to your phone and import it in the app. Don't share it.");
-            if (t.kind == "restore")
-                return tr("Saves restored. Your previous saves are in a backup too.");
-            if (t.kind == "android_apk")
-                return tr("The Android app is built. It has no game code, so you can share it.");
-            if (t.kind == "android_sdk")
-                return tr("The Android build tools are installed.");
-            if (t.kind == "home_migrate")
-                return tr("Your data is copied. The old folders are untouched.");
-            if (t.kind == "home_disc")
-                return tr("The disc is copied to the data folder.");
-            if (t.kind == "ios_build")
-                return tr("Built. It contains your game code, so don't share it.");
-            if (t.kind == "ios_run")
-                return tr("Started. If it doesn't open, trust your Apple ID in Settings > General > VPN & Device Management.");
-            if (t.kind == "ios_disc")
-                return tr("The disc is on the device.");
-            if (t.kind == "phone_install")
-                return tr("Installed. Open the app on your phone.");
+            for (const auto &[kind, text] : kDone)
+                if (t.kind == kind)
+                    return tr(text);
             return trf(t.kind == "build" ? "Done in {0}. The game is ready." : "Done in {0}.", {duration(elapsed)});
         }
 
@@ -182,7 +179,7 @@ namespace screens
                 ui::keepAnimating();
             const float textW = col.w - px(64);
             // the buttons, in order; they wrap to a second row when the window is narrow (a phone)
-            const bool retry = t.kind == "build" || t.kind == "tools" || t.kind == "android_pack" || t.kind == "ios_build";
+            const bool retry = t.kind == "build" || t.kind == "tools" || t.kind == "android_pack" || t.kind == "ios_build" || t.kind == "ios_file";
             enum Act { Again, Manual, OpenLog, CopyLog, ShowLogFile, Report, Close };
             struct Button
             {
@@ -301,13 +298,15 @@ namespace screens
                     return; // the task is gone
                 }
                 if (again && kind == "build")
-                    app.startBuild();
+                    app.startBuildAgain();
                 else if (again && kind == "tools")
                     app.startInstallTools();
                 else if (again && kind == "android_pack")
                     app.startAndroidPack();
                 else if (again && kind == "ios_build")
                     app.startIosBuild();
+                else if (again && kind == "ios_file")
+                    app.startIosFile();
                 else if (report && launcher::caps().hasReportPanel)
                     reportOpenFor(app, kind); // the Report page, with this task's log among what goes in
                 else if (report)
@@ -364,7 +363,7 @@ namespace screens
                         const std::string kind = t.kind;
                         app.dismissTask();
                         if (kind == "build")
-                            app.startBuild();
+                            app.startBuildAgain();
                         else
                             app.startInstallTools();
                         popReveal();

@@ -1,12 +1,12 @@
-// The PC text table made fit for the console (src/game/sa_gxt.h): tools/gxt_check.py builds and runs it.
+// The PC text table made fit for the console (src/core/text/gxt.h): tools/gxt_check.py builds and runs it.
 //   gxt_check                      small tables made here
 //   gxt_check PC.GXT [DISC.GXT]    also the player's own tables (read only, nothing is written)
-#include "game/sa_gxt.h"
+#include "core/text/gxt.h"
 
 #include <cstdio>
 #include "util/file_io.h"
 
-using namespace sa::gxt;
+using namespace core::gxt;
 
 static int g_fails = 0;
 static void check(bool ok, const char *what)

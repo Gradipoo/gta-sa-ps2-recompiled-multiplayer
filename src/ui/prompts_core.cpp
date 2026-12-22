@@ -77,7 +77,7 @@ namespace ui::prompts
                 {
                 case Act::Confirm: it.cap = h.key.empty() ? "Enter" : h.key; break;
                 case Act::Back: it.cap = h.key.empty() ? "Backspace" : h.key; break;
-                case Act::Close: it.cap = h.key.empty() ? "Esc" : h.key; break;
+                case Act::Close: it.cap = h.key.empty() ? "Esc" : h.key == "-" ? "" : h.key; break; // "-": pad only
                 case Act::Change: it.cap = h.key.empty() ? "Left/Right" : h.key; break;
                 case Act::Move: it.cap = h.key.empty() ? "Up/Down" : h.key; break;
                 case Act::Tab: it.cap = h.key.empty() ? "Tab" : h.key; break;

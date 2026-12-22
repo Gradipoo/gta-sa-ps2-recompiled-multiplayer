@@ -8,7 +8,56 @@
 # screens/ -> ui/ -> render/ -> platform/ -> core/; model/ is the state and the tools it runs.
 cmake_minimum_required(VERSION 3.21)
 project(sa_launcher LANGUAGES C CXX)
-set(SA_LAUNCHER GTASALauncher)
+# LAUNCHER_GAME: the game the launcher starts (core/game.h). bully: BullyLauncher, with the scene in games/bully/launcher.
+# stories: GTAStoriesLauncher, with the files of games/stories/launcher (model/game_part.h)
+set(LAUNCHER_GAME "sa" CACHE STRING "the game: sa, bully or stories")
+set_property(CACHE LAUNCHER_GAME PROPERTY STRINGS sa bully stories)
+set(SA_VERSION_FILE "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION")
+set(SA_ICON_ART "") # make_icon.py's options, and what it reads besides itself
+set(SA_ICON_FILES "")
+set(SA_ICON_ICO "${CMAKE_CURRENT_SOURCE_DIR}/launcher.ico")
+set(SA_GAME_HEADER "") # what core/game.h includes for this game, and the game's own launcher files
+set(SA_GAME_PART_SOURCES "")
+set(SA_CATALOGUE_HEADER "") # the game's Mods > Catalogue entries (tools/games/<game>.json "catalogue" header); none: no entries
+if(LAUNCHER_GAME STREQUAL "sa")
+    set(SA_LAUNCHER GTASALauncher)
+    set(SA_CATALOGUE_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/model/mod_packs_data.h")
+    set(SA_GAME_NAME "GTA San Andreas Recompiled")
+    set(SA_GAME_OWNED "Grand Theft Auto")
+    set(SA_BUNDLE_ID "io.github.gta-sa-recomp.launcher")
+elseif(LAUNCHER_GAME STREQUAL "bully")
+    set(SA_LAUNCHER BullyLauncher)
+    set(SA_GAME_NAME "Bully Recompiled")
+    set(SA_GAME_OWNED "Bully")
+    set(SA_BUNDLE_ID "io.github.gta-sa-recomp.bully-launcher")
+    set(_part "${CMAKE_CURRENT_SOURCE_DIR}/../games/bully")
+    set(SA_VERSION_FILE "${_part}/VERSION.txt")
+    set(SA_GAME_HEADER "${_part}/launcher.h")
+    set(SA_ICON_FILES "${_part}/launcher/icon.py")
+    set(SA_ICON_ART --art "${SA_ICON_FILES}")
+    set(SA_ICON_ICO "${_part}/res/launcher.ico")
+    set(SA_GAME_PART_SOURCES "${_part}/launcher/campus.cpp")
+    set(SA_CATALOGUE_HEADER "${_part}/launcher/mod_packs_data.h")
+elseif(LAUNCHER_GAME STREQUAL "stories" AND NOT IOS)
+    set(SA_LAUNCHER GTAStoriesLauncher)
+    set(SA_GAME_NAME "GTA Stories Recompiled")
+    set(SA_GAME_OWNED "Grand Theft Auto")
+    set(SA_BUNDLE_ID "io.github.batinium.gtastories.launcher")
+    set(_part "${CMAKE_CURRENT_SOURCE_DIR}/../games/stories")
+    set(SA_VERSION_FILE "${_part}/VERSION")
+    set(SA_GAME_HEADER "${_part}/launcher/game.h")
+    set(SA_ICON_FILES "${_part}/launcher/icon.py")
+    set(SA_ICON_ART --art "${SA_ICON_FILES}")
+    set(SA_ICON_ICO "${_part}/res/launcher.ico")
+    set(SA_GAME_PART_SOURCES
+        "${_part}/launcher/stories_part.cpp"
+        "${_part}/launcher/screens/backdrop.cpp"
+        "${_part}/launcher/screens/logo.cpp"
+        "${_part}/launcher/screens/mods.cpp"
+        "${_part}/launcher/screens/stories.cpp")
+else()
+    message(FATAL_ERROR "LAUNCHER_GAME is sa, bully or stories (not on iOS); not '${LAUNCHER_GAME}' here")
+endif()
 if(ANDROID)
     # the Android app's launcher is a library, libsa_launcher.so, which LauncherActivity (an SDLActivity) loads and whose
     # SDL_main is launcherMain; built in a tree of its own by tools/android.py (docs/ANDROID.md "The launcher")
@@ -132,6 +181,7 @@ endif()
 
 set(SA_LAUNCHER_COMMON
     main.cpp
+    ${SA_GAME_PART_SOURCES}
     core/png.cpp
     core/bundled_font.cpp
     ${SA_LAUNCHER_FONT_SOURCES}
@@ -164,6 +214,7 @@ set(SA_LAUNCHER_COMMON
     screens/media_page.cpp
     screens/offline_page.cpp
     screens/graphics_page.cpp
+    screens/game_settings.cpp
     screens/multiplayer.cpp
     model/media.cpp
     model/offline.cpp
@@ -175,6 +226,7 @@ set(SA_LAUNCHER_COMMON
     "${SA_ROOT}/src/debug/scrub.cpp"            # ... scrubbed like tools/bugreport.py
     model/tasks_core.cpp
     model/graphics.cpp
+    model/game_settings.cpp
     ${SA_LAUNCHER_TASKS}
     model/caps.cpp
     model/documents.cpp
@@ -186,6 +238,8 @@ set(SA_LAUNCHER_COMMON
     model/netplay.cpp
     model/process.cpp
     model/disc_check.cpp
+    model/build_clean.cpp
+    model/disc_shrink.cpp
     model/disc_icon.cpp
     model/release.cpp
     model/json.cpp
@@ -200,17 +254,19 @@ set(SA_LAUNCHER_COMMON
     model/save_convert.cpp
     model/tasks_saves.cpp
     model/mod_meta.cpp
-    "${SA_ROOT}/src/game/sa_mod_install.cpp"    # the phone installer (plain C++), shared
+    "${SA_ROOT}/src/core/mods/mod_install.cpp"  # the phone installer (plain C++), shared
+    "${SA_ROOT}/src/core/mods/mod_clickteam.cpp" # it reads an Install Creator installer (.exe) as an archive
     "${SA_ROOT}/src/util/unarc.cpp"             # its .7z / .rar reader
-    "${SA_ROOT}/src/game/sa_profile_pick.cpp"   # which GPUs are low end (Setup's "very slow" note), headless, shared with the game
+    "${SA_ROOT}/src/core/display/gpu_pick.cpp"  # which GPUs are low end (Setup's "very slow" note), headless, shared with the game
     "${SA_ROOT}/src/disc/iso_image.cpp"
+    "${SA_ROOT}/src/disc/chd_reader.cpp"
     "${SA_ROOT}/src/net/udp.cpp"                # this computer's own addresses for the invite; the launcher opens no port
     "${SA_ROOT}/src/net/reach.cpp"              # "Check connection": asks a friend's game whether it can be reached (shared with the game)
     "${SA_ROOT}/src/net/finder.cpp"             # the games in the home network, as the game's own page finds them
     "${SA_ROOT}/src/net/firewall.cpp"           # Windows: whether its firewall lets friends in to the game; only reads
     "${SA_ROOT}/src/settings/profiles.cpp"      # profiles, backups, migration (shared with the game)
-    "${SA_ROOT}/src/game/sa_modkeymap_core.cpp" # a mod's key changes (modkeys.ini): the one reader / writer, shared with the game
-    "${SA_ROOT}/src/game/sa_modkeys_scan.cpp"   # which keys a mod's scripts use (the mod's Settings)
+    "${SA_ROOT}/src/core/mods/mod_keymap_core.cpp" # a mod's key changes (modkeys.ini): the one reader / writer, shared with the game
+    "${SA_ROOT}/src/core/mods/mod_keys_scan.cpp"   # which keys a mod's scripts use (the mod's Settings)
     "${SA_ROOT}/src/settings/look.cpp"          # the Look choice: its table and rules (shared with the game)
     "${SA_ROOT}/src/platform/memory.cpp"        # the computer's memory (the Mod packs page says what a big part needs), shared
     "${SA_ROOT}/src/util/update_check.cpp"      # the update check's logic (shared)
@@ -219,19 +275,19 @@ set(SA_LAUNCHER_COMMON
     model/achievements.cpp                      # RetroAchievements: the switch, the sign-in, the list (docs/ACHIEVEMENTS.md "The launcher's page")
     screens/achievements_page.cpp
 )
-# The achievements module, shared with the game (src/game/sa_achievements_*, docs/ACHIEVEMENTS.md): the sign-in, the token store,
+# The achievements module, shared with the game (src/core/achievements/, docs/ACHIEVEMENTS.md): the sign-in, the token store,
 # the network and the read-only list; rcheevos (below) builds and parses its requests. The https function runs the system's curl
 # (a desktop) or the app's own client (Android: src/android/https_android.cpp; iOS: the game's, see below). On iOS the launcher's
 # objects are sealed into the game's app, which has all of this already: the launcher takes the game's copy (its symbols resolve at the
 # app's link; src/ios/ios_https.mm sets the backend there), so nothing of the module is compiled here for it.
 if(NOT IOS)
     list(APPEND SA_LAUNCHER_COMMON
-        "${SA_ROOT}/src/game/sa_achievements_account.cpp"
-        "${SA_ROOT}/src/game/sa_achievements_catalog.cpp"
-        "${SA_ROOT}/src/game/sa_achievements_core.cpp"
-        "${SA_ROOT}/src/game/sa_achievements_journal.cpp" # read only (the count of unlocks waiting to be sent)   # buildUserAgent and the server types (rc_client itself is never created here)
-        "${SA_ROOT}/src/game/sa_achievements_net.cpp"
-        "${SA_ROOT}/src/game/sa_achievements_store.cpp"
+        "${SA_ROOT}/src/core/achievements/account.cpp"
+        "${SA_ROOT}/src/core/achievements/catalog.cpp"
+        "${SA_ROOT}/src/core/achievements/client.cpp"  # buildUserAgent and the server types (rc_client itself is never created here)
+        "${SA_ROOT}/src/core/achievements/journal.cpp" # read only (the count of unlocks waiting to be sent)
+        "${SA_ROOT}/src/core/achievements/net.cpp"
+        "${SA_ROOT}/src/core/achievements/store.cpp"
         "${SA_ROOT}/src/ui/achievement_card_core.cpp"    # sanitizeText: the one sanitiser of website text
         "${SA_ROOT}/src/util/https.cpp"
         "${SA_ROOT}/src/util/spawn.cpp")
@@ -263,7 +319,7 @@ if(WIN32)
         launcher.rc
     )
     # the resource compiler doesn't report the files it embeds: a redrawn icon would otherwise not rebuild
-    set_source_files_properties(launcher.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/launcher.ico")
+    set_source_files_properties(launcher.rc PROPERTIES OBJECT_DEPENDS "${SA_ICON_ICO}")
     include("${SA_ROOT}/src/util/win_utf8.cmake") # paths and names in any alphabet
     sa_windows_utf8(${SA_LAUNCHER})
     target_link_libraries(${SA_LAUNCHER} PRIVATE d3d11 dxgi dwrite dwmapi ole32 shell32 uuid oleaut32 winmm advapi32 ws2_32 iphlpapi)
@@ -301,13 +357,13 @@ elseif(APPLE)
     set(SA_ICNS "${SA_LAUNCHER_SHADERS}/launcher.icns")
     # the picture tools/make_icon.py made from the player's own disc, when there is one
     set(SA_MADE_ICON "")
-    if(EXISTS "${CMAKE_SOURCE_DIR}/build/icon/icon_1024.png")
+    if(LAUNCHER_GAME STREQUAL "sa" AND EXISTS "${CMAKE_SOURCE_DIR}/build/icon/icon_1024.png")
         set(SA_MADE_ICON "${CMAKE_SOURCE_DIR}/build/icon/icon_1024.png")
     endif()
     add_custom_command(
         OUTPUT "${SA_ICNS}"
-        COMMAND "${Python3_EXECUTABLE}" -I -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/make_icon.py" --icns "${SA_ICNS}"
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/make_icon.py" ${SA_MADE_ICON}
+        COMMAND "${Python3_EXECUTABLE}" -I -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/make_icon.py" ${SA_ICON_ART} --icns "${SA_ICNS}"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/make_icon.py" ${SA_ICON_FILES} ${SA_MADE_ICON}
         COMMENT "make_icon.py --icns"
         VERBATIM)
     set_source_files_properties("${SA_ICNS}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
@@ -556,8 +612,8 @@ else()
     # the X11 window icon, drawn by make_icon.py (Wayland's comes from the .desktop entry: the app id)
     add_custom_command(
         OUTPUT "${SA_LAUNCHER_SHADERS}/launcher_icon.h"
-        COMMAND "${Python3_EXECUTABLE}" -I -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/make_icon.py" --header "${SA_LAUNCHER_SHADERS}/launcher_icon.h"
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/make_icon.py"
+        COMMAND "${Python3_EXECUTABLE}" -I -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/make_icon.py" ${SA_ICON_ART} --header "${SA_LAUNCHER_SHADERS}/launcher_icon.h"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/make_icon.py" ${SA_ICON_FILES}
         COMMENT "make_icon.py --header"
         VERBATIM)
 
@@ -667,6 +723,14 @@ if(NOT IOS)
     endif()
 endif()
 
+# libchdr (BSD-3-Clause, third_party/libchdr): compressed disc images (src/disc/chd_reader.cpp), as in the game
+if(NOT TARGET sa_chdr)
+    add_subdirectory("${SA_ROOT}/third_party/libchdr" libchdr_build)
+endif()
+target_link_libraries(${SA_LAUNCHER} PRIVATE sa_chdr)
+set_property(SOURCE "${SA_ROOT}/src/disc/chd_reader.cpp" APPEND PROPERTY COMPILE_DEFINITIONS "SA_HAVE_CHD=1")
+set_property(SOURCE "${SA_ROOT}/src/disc/chd_reader.cpp" APPEND PROPERTY INCLUDE_DIRECTORIES "$<TARGET_PROPERTY:sa_chdr,SA_HEADERS>")
+
 # the native mods code (model/mods_native.cpp, the phone installer): zip entries are deflated, so zlib (the system's) when
 # there is one; without it a .zip is refused with a message and folders and single files still install
 find_package(ZLIB QUIET)
@@ -695,12 +759,13 @@ elseif(WIN32)
 endif()
 # the installer is C++17 code (std::filesystem::u8path); the launcher is C++20, where that is deprecated
 if(NOT MSVC)
-    set_source_files_properties("${SA_ROOT}/src/game/sa_mod_install.cpp" PROPERTIES COMPILE_OPTIONS "-Wno-deprecated-declarations")
+    set_source_files_properties("${SA_ROOT}/src/core/mods/mod_install.cpp" PROPERTIES COMPILE_OPTIONS "-Wno-deprecated-declarations")
 endif()
 
-# the version (VERSION in the repository root, the one number of a release) in the exe's version information
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SA_ROOT}/VERSION")
-file(STRINGS "${SA_ROOT}/VERSION" SA_VERSION LIMIT_COUNT 1)
+# the version (VERSION in the repository root, the one number of a release; a game with releases of its own has its own file) in the exe's
+# version information
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SA_VERSION_FILE}")
+file(STRINGS "${SA_VERSION_FILE}" SA_VERSION LIMIT_COUNT 1)
 string(REGEX MATCH "^([0-9]+)\\.([0-9]+)\\.([0-9]+)" _sa_version_numbers "${SA_VERSION}")
 if(NOT _sa_version_numbers)
     message(FATAL_ERROR "VERSION must start with major.minor.patch (it holds '${SA_VERSION}')")
@@ -709,18 +774,38 @@ target_compile_definitions(${SA_LAUNCHER} PRIVATE SA_VERSION_MAJOR=${CMAKE_MATCH
                            SA_VERSION_PATCH=${CMAKE_MATCH_3})
 if(ANDROID)
     target_compile_definitions(${SA_LAUNCHER} PRIVATE "SA_LAUNCHER_VERSION=\"${SA_VERSION}\"")
-    # NEWS (next to VERSION): the one sentence "New in X.Y.Z" shows once after an update; an app without source carries it
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SA_ROOT}/NEWS")
-    file(STRINGS "${SA_ROOT}/NEWS" SA_NEWS LIMIT_COUNT 1)
+    # NEWS (next to the version file; a game need not have one): the one sentence "New in X.Y.Z" shows once after an update; an app
+    # without source carries it
+    get_filename_component(_sa_news "${SA_VERSION_FILE}" DIRECTORY)
+    set(_sa_news "${_sa_news}/NEWS")
+    set(SA_NEWS "")
+    if(EXISTS "${_sa_news}")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_sa_news}")
+        file(STRINGS "${_sa_news}" SA_NEWS LIMIT_COUNT 1)
+    endif()
     string(REPLACE "\\" "\\\\" SA_NEWS "${SA_NEWS}")
     string(REPLACE "\"" "\\\"" SA_NEWS "${SA_NEWS}")
     target_compile_definitions(${SA_LAUNCHER} PRIVATE "SA_LAUNCHER_NEWS=\"${SA_NEWS}\"")
 endif()
 # the text from a header: a quoted define on the command line loses its quotes in llvm-windres (llvm-mingw)
 file(CONFIGURE OUTPUT "${SA_LAUNCHER_SHADERS}/launcher_version.h" CONTENT "#define SA_VERSION_TEXT \"${SA_VERSION}\"
+#define SA_GAME_NAME \"${SA_GAME_NAME}\"
+#define SA_GAME_DESCRIPTION \"${SA_GAME_NAME} launcher\"
+#define SA_GAME_COPYRIGHT \"GPL-3.0. Unofficial; ${SA_GAME_OWNED} is property of Rockstar Games / Take-Two Interactive\"
+#define SA_LAUNCHER_FILE \"${SA_LAUNCHER}.exe\"
+#define SA_LAUNCHER_ICON \"${SA_ICON_ICO}\"
 ")
 
 target_include_directories(${SA_LAUNCHER} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${SA_ROOT}/src" "${SA_LAUNCHER_SHADERS}")
+if(SA_GAME_HEADER)
+    target_compile_definitions(${SA_LAUNCHER} PRIVATE "SA_LAUNCHER_GAME_HEADER=\"${SA_GAME_HEADER}\"")
+endif()
+if(SA_CATALOGUE_HEADER)
+    target_compile_definitions(${SA_LAUNCHER} PRIVATE "SA_LAUNCHER_CATALOGUE_HEADER=\"${SA_CATALOGUE_HEADER}\"")
+endif()
+if(SA_GAME_PART_SOURCES)
+    target_compile_definitions(${SA_LAUNCHER} PRIVATE SA_LAUNCHER_GAME_PART=1)
+endif()
 if(NOT LAUNCHER_BUNDLED_FONT)
     target_compile_definitions(${SA_LAUNCHER} PRIVATE SA_LAUNCHER_NO_BUNDLED_FONT=1)
 endif()

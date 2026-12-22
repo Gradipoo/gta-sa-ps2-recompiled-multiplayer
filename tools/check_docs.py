@@ -27,26 +27,29 @@ PICTURE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)"
                      r"|<(?:img|source)\b[^>]*?\ssrc(?:set)?\s*=\s*[\"']([^\"'\s,]+)", re.I)
 INLINE_CODE = re.compile(r"`[^`\n]*`")
 INDEX = "docs/README.md"
-# `path/to/file.ext` mentions of files in the repository (docs/PS2RECOMP_PATCHES.md is the history
-# of the fork base and names files this repository does not carry, so it is skipped)
+# `path/to/file.ext` mentions of files in the repository (the runtime patch lists, docs/PS2RECOMP_PATCHES.md and each game's, are
+# history: they name files of the fork base and files that have moved since, so they are skipped)
 REF = re.compile(r"`((?:docs|tools|src|launcher|android|examples|tests|game|cmake)/[\w./-]+\.(?:md|py|cpp|h|mm|java|json|cmake|txt|sh|ini|in|hlsl|toml|csv|lang))`")
-REF_SKIP = ("docs/PS2RECOMP_PATCHES.md",)
+REF_SKIP = ("docs/PS2RECOMP_PATCHES.md", "docs/SA_PATCHES.md", "games/bully/docs/PATCHES.md", "games/stories/docs/PATCHES.md")
 FENCE = re.compile(r"^(```|~~~).*?^\1", re.M | re.S)
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from parked import is_parked  # noqa: E402  tools/parked_paths.txt: folders not yet ported onto the shared code
 
 
 def tracked_markdown():
     try:
         out = subprocess.run(["git", "ls-files", "*.md"], cwd=ROOT, capture_output=True,
                              text=True, check=True).stdout.split()
-        if out:
-            return out
+        if out:  # parked folders (tools/parked_paths.txt) keep their old links until their port stage
+            return [f for f in out if not is_parked(f, "docs")]
     except (OSError, subprocess.CalledProcessError):
         pass
     found = []
     for base, dirs, files in os.walk(ROOT):
         dirs[:] = [d for d in dirs if d not in (".git", "build", "third_party", "deps")]
         found += [os.path.relpath(os.path.join(base, f), ROOT).replace(os.sep, "/") for f in files if f.endswith(".md")]
-    return found
+    return [f for f in found if not is_parked(f, "docs")]
 
 
 def slug(heading):

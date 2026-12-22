@@ -60,7 +60,7 @@ int main(int argc, char **argv)
     check(!mergeProject("garbage", add, out, replaced), "not a project");
 
     // a texture
-    sa::teximage::Image img;
+    core::rw::teximage::Image img;
     img.width = img.height = 300;
     img.rgba.assign(300 * 300, 0xFF00FF00u);
     NewTexture t = fromImage("Flake2", img);
@@ -74,11 +74,11 @@ int main(int argc, char **argv)
         auto p32 = [&](uint32_t x) { for (int i = 0; i < 4; ++i) txd.push_back(static_cast<uint8_t>(x >> (8 * i))); };
         p32(0x16), p32(16 + 12), p32(v), p32(1), p32(4), p32(v), p32(0x00060000u), p32(3), p32(0), p32(v);
     }
-    std::vector<sa::teximage::Ps2Texture> before, after;
-    sa::teximage::listPs2Txd(txd.data(), txd.size(), before);
+    std::vector<core::rw::teximage::Ps2Texture> before, after;
+    core::rw::teximage::listPs2Txd(txd.data(), txd.size(), before);
     std::string err;
     check(addTextures(txd, {t}, err), "add a texture to the dictionary");
-    check(sa::teximage::listPs2Txd(txd.data(), txd.size(), after) && after.size() == before.size() + 1 && after.back().name == "flake2" &&
+    check(core::rw::teximage::listPs2Txd(txd.data(), txd.size(), after) && after.size() == before.size() + 1 && after.back().name == "flake2" &&
               after.back().width == 128 && after.back().psm == 0 && after.back().pixelBytes == 128u * 128u * 4u,
           "the dictionary walker finds it: 128 x 128, PSMCT32, its pixels");
     check(txd[after.back().pixelOffset + 3] == 128, "alpha 255 is the console's 128");

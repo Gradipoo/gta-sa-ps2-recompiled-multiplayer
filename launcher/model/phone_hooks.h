@@ -8,7 +8,7 @@
 #include <functional>
 #include <string>
 
-#include "game/sa_profile_pick.h" // the one GPU classification (shared with the game), headless
+#include "core/display/gpu_pick.h" // the one GPU classification (shared with the game), headless
 
 namespace launcher::phone
 {
@@ -89,7 +89,7 @@ namespace launcher::phone
                     state.fix = text.substr(cut + 1);
             }
             else if ((state.level == 1 || state.level == 2) && device->gpuName)
-                state.slow = gtasa::profile::isKnownLowEndGpu(device->gpuName()); // the rule is C++ (sa_profile_pick.cpp), not Java
+                state.slow = core::profile::isKnownLowEndGpu(device->gpuName()); // the rule is C++ (core/display/gpu_pick.cpp), not Java
         }
         return state;
     }

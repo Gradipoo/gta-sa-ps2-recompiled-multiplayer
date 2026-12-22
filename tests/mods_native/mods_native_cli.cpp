@@ -1,7 +1,7 @@
 // The launcher's native mods operations (launcher/model/mods_native.h) as a command line, for tools/mods_parity_check.py:
 //   mods_native_cli MODS_DIR COMMAND [ARGS...]     prints the answer's JSON on one line; a failure prints {"error": ..., "message": ...}
 #include "model/mods_native.h"
-#include "game/sa_mod_install.h"
+#include "core/mods/mod_install.h"
 #include "util/env.h"
 
 #include <atomic>
@@ -20,7 +20,7 @@ int main(int argc, char **argv)
     std::vector<std::string> args(argv + 2, argv + argc);
     if (args.size() == 3 && args[0] == "mark-failed") // what a phone's game writes when it cannot install _install/NAME
     {
-        gtasa::modinstall::inboxMarkFailed(argv[1], std::filesystem::path(argv[1]) / "_install" / args[1], args[2]);
+        core::modinstall::inboxMarkFailed(argv[1], std::filesystem::path(argv[1]) / "_install" / args[1], args[2]);
         std::printf("{\"result\": \"ok\"}\n");
         return 0;
     }

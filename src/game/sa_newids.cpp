@@ -7,9 +7,9 @@
 #include "game/sa_newids.h"
 #include "game/sa_drawdist.h"
 #include "game/sa_diag.h" // [sa] plugin health (docs/REPORTING.md)
-#include "game/sa_hook.h"
+#include "core/guest/hook.h"
 
-#include "game/game_functions.h"
+#include "core/guest/game_function.h"
 #include "game/sa_mapmods.h"
 #include "game/sa_mods.h"
 #include "game/sa_trainer.h"
@@ -119,7 +119,7 @@ namespace gtasa::newids
                 ps2GameFunction<kFnRegisterAnimBlock>(rdram, ctx, runtime);
                 return;
             }
-            sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
+            core::hook::CheckpointDefer defer(&runtime->eeScheduler());
             ps2GameFunction<kFnRegisterAnimBlock>(rdram, ctx, runtime);
             const uint32_t index = GPR_U32(ctx, 2);
             uint8_t *block = rdram + kAnimBlocks + kAnimBlockBytes * index;
@@ -425,7 +425,7 @@ namespace gtasa::newids
             // inside that function, and addAtomicModelHook sent the game there a second time: its frame was taken off the stack twice, the
             // object lines went on with a wrong stack and the main thread ended in gta.dat (some starts with a map mod: the game hung
             // on the full loading bar)
-            sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
+            core::hook::CheckpointDefer defer(&runtime->eeScheduler());
             const int count = static_cast<int>(le32(rdram + s.countAddr));
             if (count < s.staticCap)
             {
@@ -501,7 +501,7 @@ namespace gtasa::newids
         // 0x290420 as the loader does it): the loader then fills it.
         PS2_GUEST_CC void addAtomicModelHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
-            sa_hook::CheckpointDefer defer(&runtime->eeScheduler()); // as in addExtraModelCore
+            core::hook::CheckpointDefer defer(&runtime->eeScheduler()); // as in addExtraModelCore
             const uint32_t id = GPR_U32(ctx, 4) & 0xFFFFu, ra = GPR_U32(ctx, 31);
             addExtraModelCore<kFnAddAtomicModel>(g_atomStore, atomExtraMax(), rdram, ctx, runtime);
             const uint32_t mi = GPR_U32(ctx, 2);
@@ -798,32 +798,6 @@ namespace gtasa::newids
     {
         static const bool on = sa_env::defaultOn("SA_NEWIDS");
         return on;
-    }
-
-    bool readImgDirectory(const std::vector<uint8_t> &img, std::vector<ImgItem> &out)
-    {
-        out.clear();
-        if (img.size() < 8 || std::memcmp(img.data(), "VER2", 4) != 0)
-            return false;
-        const uint32_t n = le32(&img[4]);
-        if (n == 0 || n > 100000 || 8ull + 32ull * n > img.size())
-            return false;
-        for (uint32_t i = 0; i < n; ++i)
-        {
-            const uint8_t *r = &img[8 + 32 * size_t(i)];
-            ImgItem it;
-            it.offset = le32(r);
-            it.sectors = uint32_t(r[4]) | uint32_t(r[5]) << 8;
-            if (it.sectors == 0) // the PC's second size field (archive size) when the streaming size is 0
-                it.sectors = uint32_t(r[6]) | uint32_t(r[7]) << 8;
-            char name[25] = {};
-            std::memcpy(name, r + 8, 24);
-            it.name = name;
-            if (it.name.empty() || static_cast<uint64_t>(it.offset + it.sectors) * kSector > img.size() + kSector)
-                continue;
-            out.push_back(it);
-        }
-        return true;
     }
 
     std::vector<uint8_t> buildImg(const std::vector<BuildItem> &items)

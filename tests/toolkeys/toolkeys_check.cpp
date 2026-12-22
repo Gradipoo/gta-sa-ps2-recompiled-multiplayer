@@ -1,8 +1,8 @@
-// Plain C++ check of the tool keys and the menu's input lock (src/game/sa_toolkeys_core.h, sa_padlock.h, ui/key_repeat.h):
+// Plain C++ check of the tool keys and the menu's input lock (src/core/input/tool_keys_core.h, core/input/pad_lock.h, ui/key_repeat.h):
 // the mode x chord x key matrix of the dispatcher, what a mod script must not see, the pad filter of the F5 menu and the
 // numpad aliases of the menus. No game, no SDL (key names are not needed).
-#include "game/sa_padlock.h"
-#include "game/sa_toolkeys_core.h"
+#include "core/input/pad_lock.h"
+#include "core/input/tool_keys_core.h"
 #include "ui/key_repeat.h"
 
 #include <cstdio>
@@ -19,7 +19,7 @@ static int g_fail = 0;
         }                                                              \
     } while (0)
 
-using namespace gtasa::toolkeys;
+using namespace core::toolkeys;
 
 static void testDispatcher()
 {
@@ -98,7 +98,7 @@ static void testModsAndPortKeys()
 
 static void testPadLock()
 {
-    using namespace gtasa::padlock;
+    using namespace core::padlock;
     // all buttons released (1 = released), sticks centred
     uint16_t b = 0xFFFFu;
     float lx = 0.0f, ly = 0.0f, rx = 0.0f, ry = 0.0f;

@@ -10,24 +10,17 @@
 // answers those numbers. The caller hands in the picture's safe area and the touch controls' boxes in P units.
 #pragma once
 
+#include "ui/rect.h" // Rect, overlaps, inside: the menus' rectangle (plain C++)
+
 #include <algorithm>
 #include <cmath>
 #include <vector>
 
 namespace gtasa::hudplace
 {
-    struct Rect
-    {
-        float l = 0.0f, t = 0.0f, r = 0.0f, b = 0.0f;
-        float w() const { return r - l; }
-        float h() const { return b - t; }
-        bool valid() const { return r > l && b > t; }
-        Rect grown(float g) const { return {l - g, t - g, r + g, b + g}; }
-        Rect moved(float x, float y) const { return {l + x, t + y, r + x, b + y}; }
-        Rect united(const Rect &o) const { return valid() ? Rect{std::min(l, o.l), std::min(t, o.t), std::max(r, o.r), std::max(b, o.b)} : o; }
-    };
-    inline bool overlaps(const Rect &a, const Rect &b) { return a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b; }
-    inline bool inside(const Rect &a, const Rect &outer) { return a.l >= outer.l - 0.01f && a.t >= outer.t - 0.01f && a.r <= outer.r + 0.01f && a.b <= outer.b + 0.01f; }
+    using Rect = ::ui::Rect;
+    using ::ui::inside;
+    using ::ui::overlaps;
 
     // The HUD's blocks (sa_hud.cpp elementOf names each draw's block).
     enum Block : int
@@ -481,5 +474,34 @@ namespace gtasa::hudplace
         }
         p.box = {b.target.l, top, b.target.l + now.w() * b.k, top + h};
         return p;
+    }
+
+    // The HUD as the achievement pop-ups keep clear of it (ui::achcard::Env::hud; was achievement_card_core's hudZones): the cluster
+    // (weapon, bars, clock, money, stars) and the radar, the help box, the mission timers and the subtitles, in the picture's 640 x 448
+    // units. `pic` is the picture on the screen (its shape gives the squeeze), `hudLayout` display.hud (0 keep 4:3, 1 stretch, 2 screen
+    // edges); `moved` (hud::blockBoxes): the blocks are where `movedBoxes` (kBlocks of them) says, not at SA's places.
+    inline std::vector<Rect> cardZones(const Rect &pic, int hudLayout, bool moved, const Rect *movedBoxes)
+    {
+        std::vector<Rect> z;
+        const float aspect = pic.valid() ? pic.w() / pic.h() : 4.0f / 3.0f;
+        const float sx = hudLayout == 1 ? 1.0f : std::min(1.0f, (4.0f / 3.0f) / std::max(0.2f, aspect));
+        auto sq = [&](const Rect &r, int side) { // side: 0 left, 1 right, 2 middle
+            float px = 320.0f;
+            if (hudLayout == 2)
+                px = side == 0 ? 0.0f : side == 1 ? 640.0f : 320.0f;
+            return squeezed(r, px, 0.0f, sx, 1.0f);
+        };
+        if (moved && movedBoxes)
+            for (int b = 0; b < kBlocks; ++b)
+                z.push_back(movedBoxes[b]);
+        else
+        {
+            z.push_back(sq(kCluster, 1));
+            z.push_back(sq(kBox[Radar], 0));
+        }
+        z.push_back(sq(kHelpBox, 0));
+        z.push_back(sq(kTimers, 1));
+        z.push_back(sq(kSubtitles, 2));
+        return z;
     }
 }

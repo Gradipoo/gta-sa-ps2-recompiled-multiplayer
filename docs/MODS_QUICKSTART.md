@@ -47,7 +47,8 @@ The list of mods tried so far is [MODS_COMPAT.md](MODS_COMPAT.md).
 4. Read the result card. If it says **restart needed**, press **X** (Restart now) or close the game and start it again.
    Data files (handling, vehicles.ide, carcols, weapon.dat) and new model ids are read once at start. Scripts, sounds, text and
    models of existing ids apply at once.
-5. If the card says the mod **wants** script access, press **A** on it to allow it. Nothing is allowed silently.
+
+Scripts run without asking. If you don't trust a mod's scripts, open the mod and press **Revoke script access**.
 
 **Before or while playing.** Drop the mod into the mods folder with the game closed: it is unpacked and installed at the very
 start, before the game reads its data, so it is active on that launch (a toast says what was installed; the enabled / disabled
@@ -88,7 +89,7 @@ last wins a conflict). To remove: delete its folder from the mods folder. Your s
 |---|---|
 | "Found" toast never appears | The file is still being copied, or it is not a .zip / .7z / .rar. Wait a few seconds; or press **R** (rescan). |
 | "damaged archive" | The download is broken or password protected. Download it again. |
-| A CLEO script mod does nothing | Details show **WANTS**: press **A** to allow script access. Some scripts need commands the console game lacks (`cleo list` and F5 > CLEO show why one stopped). |
+| A CLEO script mod does nothing | If you revoked its script access, the mod says **SCRIPT ACCESS OFF**: allow it again. Some scripts need commands the console game lacks (`cleo list` and F5 > CLEO show why one stopped). |
 | The game crashes after installing | Switch the newest mod off (F5 > Mods). The crash report lists the enabled mods, newest first, with the likely suspect marked. |
 | Two mods change the same file | Details show who wins. Move one up with **]**, or switch one off. |
 

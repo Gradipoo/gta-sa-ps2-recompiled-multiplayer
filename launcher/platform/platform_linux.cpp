@@ -9,6 +9,7 @@
 //   kdialog. They block the caller like Windows' do, with the launcher still drawing behind them.
 // - Desktop settings: the portal's colour scheme and animation setting; on X11 also XSETTINGS (XFCE, MATE, Cinnamon).
 #include "platform.h"
+#include "core/game.h"
 
 #include "platform/linux/backend.h"
 #include "platform/linux/dbus.h"
@@ -83,7 +84,7 @@ namespace platform
                 return 0x60 + int(sym - 0xffb0);
             switch (sym)
             {
-            // what a mod's key can be besides (src/game/sa_vk.h has the same numbers)
+            // what a mod's key can be besides (src/core/input/vk.h has the same numbers)
             case 0xffaa: return 0x6A; // KP_Multiply
             case 0xffab: return 0x6B; // KP_Add
             case 0xffad: return 0x6D; // KP_Subtract
@@ -763,13 +764,13 @@ namespace platform
 
     void errorBox(const std::string &text)
     {
-        std::fprintf(stderr, "GTA San Andreas Recompiled: %s\n", text.c_str());
+        std::fprintf(stderr, "%s: %s\n", core::kGame.name, text.c_str());
         if (isatty(2))
             return;
         // started from the desktop: nobody sees stderr
         std::string ignored;
-        if (runCapture({"zenity", "--error", "--title=GTA San Andreas Recompiled", "--no-markup", "--text=" + text}, ignored, nullptr) < 0)
-            runCapture({"kdialog", "--title", "GTA San Andreas Recompiled", "--error", text}, ignored, nullptr);
+        if (runCapture({"zenity", "--error", std::string("--title=") + core::kGame.name, "--no-markup", "--text=" + text}, ignored, nullptr) < 0)
+            runCapture({"kdialog", "--title", core::kGame.name, "--error", text}, ignored, nullptr);
     }
 }
 

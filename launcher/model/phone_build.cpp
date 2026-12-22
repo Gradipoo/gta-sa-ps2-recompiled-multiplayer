@@ -434,7 +434,7 @@ namespace launcher::phonebuild
             std::string best;
             long long number = -1;
             const size_t n = std::strlen(prefix);
-            for (const auto &e : fs::directory_iterator(root / "tools" / "usr" / "bin", ec))
+            for (const auto &e : fs::directory_iterator(sharedFolder(root) / "tools" / "usr" / "bin", ec))
             {
                 const std::string name = e.path().filename().string();
                 if (name.size() > n && startsWith(name, prefix) && name.find_first_not_of("0123456789", n) == std::string::npos &&
@@ -448,13 +448,14 @@ namespace launcher::phonebuild
         bool toolsComplete(const fs::path &root)
         {
             std::error_code ec;
-            return !numberedTool(root, "clang-").empty() && !numberedTool(root, "python3.").empty() && fs::exists(root / "tools" / "usr" / "bin" / "lld", ec);
+            return !numberedTool(root, "clang-").empty() && !numberedTool(root, "python3.").empty() &&
+                   fs::exists(sharedFolder(root) / "tools" / "usr" / "bin" / "lld", ec);
         }
 
         bool toolsThere(const fs::path &root)
         {
             std::error_code ec;
-            return fs::exists(root / "tools" / "ok", ec);
+            return fs::exists(sharedFolder(root) / "tools" / "ok", ec);
         }
 
         // The tools a release's app may carry in its kit (tools/phonebuild/pack_tools.py): files of the same packages, already chosen.
@@ -464,7 +465,7 @@ namespace launcher::phonebuild
         bool carriedTools(const Job &job, const Hooks &hooks)
         {
             std::error_code ec;
-            const fs::path tools = job.root / "tools", dir = job.root / "carried", packed = dir / kCarried, plain = dir / "tools.tar";
+            const fs::path tools = sharedFolder(job.root) / "tools", dir = job.root / "carried", packed = dir / kCarried, plain = dir / "tools.tar";
             fs::remove_all(dir, ec);
             fs::create_directories(dir, ec);
             const bool read = untar(job.kit, dir, [](const std::string &name, bool link) { return !link && (name == kCarried || name == kCarriedSum) ? name : std::string(); },
@@ -487,7 +488,7 @@ namespace launcher::phonebuild
                 if (ok)
                 {
                     replaceFile(tools / "ok", "");
-                    fs::remove_all(job.root / "download", ec); // what an older app had begun to fetch
+                    fs::remove_all(sharedFolder(job.root) / "download", ec); // what an older app had begun to fetch
                 }
             }
             fs::remove_all(dir, ec);
@@ -498,7 +499,7 @@ namespace launcher::phonebuild
         std::string getTools(const Job &job, const Hooks &hooks)
         {
             std::error_code ec;
-            const fs::path root = job.root, down = root / "download";
+            const fs::path root = job.root, down = sharedFolder(root) / "download";
             fs::create_directories(down, ec);
             std::vector<Package> want;
             auto readIndex = [&]() -> std::string {
@@ -552,7 +553,7 @@ namespace launcher::phonebuild
                 fs::rename(part, file, ec);
                 ++i;
             }
-            const fs::path tools = root / "tools";
+            const fs::path tools = sharedFolder(root) / "tools";
             fs::remove_all(tools, ec);
             fs::remove_all(root / "work", ec); // objects of another compiler
             const std::string prefix = (tools / "usr").string() + "/";
@@ -612,7 +613,7 @@ namespace launcher::phonebuild
             return false;
 #else
             std::error_code ec;
-            const fs::path root = job.root, usr = root / "tools" / "usr", work = root / "work";
+            const fs::path root = job.root, usr = sharedFolder(root) / "tools" / "usr", work = root / "work";
             fs::create_directories(root / "tmp", ec);
             fs::create_directories(work, ec);
             fs::remove(work / "pause", ec);
@@ -632,6 +633,8 @@ namespace launcher::phonebuild
                                              " --sysroot=" + (root / "sysroot").string() + " -B" + (usr / "bin").string(),
                                          std::string("--lld"), through + (usr / "bin" / "lld").string() + " -flavor gnu"})
                 argv.push_back(a);
+            if (const std::string title = buildTitle(root); !title.empty())
+                argv.insert(argv.end(), {"--title", title});
             argv.insert(argv.end(), {"--kept", keptFile(root).string()});
             argv.insert(argv.end(), {"--keep", std::to_string(kKeepReserve)});
             const std::vector<std::pair<const char *, std::string>> env{
@@ -697,6 +700,7 @@ namespace launcher::phonebuild
     {
         std::error_code ec;
         fs::create_directories(job.root, ec);
+        markCurrent(job.root);
         auto failed = [&](const std::string &code, const std::string &detail = {}) {
             const Record at = readRecord(job.root); // where it stopped, for the screen's list
             putStatus(job.root, "failed", at.stage, at.done, at.total, code, detail);
@@ -741,10 +745,33 @@ namespace launcher::phonebuild
         return true;
     }
 
+    static const char *const kCurrent = "current_title", *const kFolder = "phonebuild";
+
+    fs::path sharedFolder(const fs::path &root) { return root.parent_path().filename() == kFolder ? root.parent_path() : root; }
+    std::string buildTitle(const fs::path &root) { return sharedFolder(root) == root ? std::string() : root.filename().string(); }
+
+    void markCurrent(const fs::path &root)
+    {
+        std::error_code ec;
+        fs::create_directories(root, ec);
+        if (const std::string title = buildTitle(root); !title.empty())
+            replaceFile(sharedFolder(root) / kCurrent, title);
+    }
+
+    std::string otherRunning(const fs::path &root, bool serviceRunning)
+    {
+        const std::string title = buildTitle(root);
+        if (!serviceRunning || title.empty())
+            return {};
+        const std::string current = readFile(sharedFolder(root) / kCurrent);
+        return current == title ? std::string() : current;
+    }
+
     fs::path packFile(const fs::path &root) { return root / "work" / "phone.sapack"; }
 
     Status buildState(const fs::path &root, bool serviceRunning, long long now)
     {
+        serviceRunning = serviceRunning && otherRunning(root, serviceRunning).empty();
         const Record r = readRecord(root);
         Status s;
         s.state = r.state;

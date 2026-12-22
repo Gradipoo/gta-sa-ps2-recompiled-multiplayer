@@ -12,9 +12,11 @@
 // set aside at start and write(2). The heavier part (state.txt, the bug capture's frames) is asked of a helper thread
 // through a pipe, waited for at most a few seconds. Freezes and guest faults are found by the watchdog thread, which
 // writes the whole bundle itself.
+#include "core/guest/hook.h" // core::hook::setFailureReporter (end of this file)
 #include "game/sa_diag.h"
 #include "game/sa_screen2.h"
 #include "platform/second_screen.h"
+#include "util/file_io.h" // treeBytes
 #include "util/str.h" // sa_util string helpers (trimChars, splitVerb)
 #include "game/sa_addr.h"
 #include "game/sa_guest.h" // [sa] FREEZE: inSpan (the freeze report's stack scan)
@@ -25,13 +27,14 @@
 
 #include "debug/device_info.h"
 
+#include "core/capture/problem_capture.h"
 #include "game/sa_bugshot.h"
 #include "game/sa_debugcap.h"
 #include "platform/share.h"
-#include "game/sa_glyphs.h"
+#include "core/input/prompt_device.h"
 #include "game/sa_loading.h"
 #include "game/sa_mods.h"
-#include "game/sa_toolkeys.h"
+#include "core/input/tool_keys.h"
 #include "game/sa_trainer.h"
 #include "game/sa_unfocused.h"
 #include "platform/platform.h"
@@ -134,8 +137,8 @@ namespace gtasa::diag
         // [sa] Tool keys: the report key's label in the current mode ("Ctrl+Shift+F10"), or the menu path when it has no key (the default)
         std::string reportWhere()
         {
-            const std::string k = toolkeys::toolKeyLabel(toolkeys::Tool::Report);
-            return ui::prompts::reportPageWhere(gtasa::glyphs::active(), k.empty() ? (ui::prompts::trainerMenuOn() ? "F5 > Tools" : "") : k);
+            const std::string k = core::toolkeys::toolKeyLabel(core::toolkeys::Tool::Report);
+            return ui::prompts::reportPageWhere(core::prompts::active(), k.empty() ? (ui::prompts::trainerMenuOn() ? "F5 > Tools" : "") : k);
         }
 
         constexpr size_t kRingBytes = 4u << 20;      // lines not yet written + the tail for the bundles
@@ -672,18 +675,6 @@ namespace gtasa::diag
         }
 
         // ---- folders -----------------------------------------------------------------------------------------
-        uint64_t treeBytes(const fs::path &p)
-        {
-            std::error_code ec;
-            if (fs::is_regular_file(p, ec))
-                return fs::file_size(p, ec);
-            uint64_t n = 0;
-            for (auto it = fs::recursive_directory_iterator(p, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
-                if (it->is_regular_file(ec))
-                    n += it->file_size(ec);
-            return n;
-        }
-
         struct Entry
         {
             fs::path path;
@@ -721,7 +712,7 @@ namespace gtasa::diag
                 Entry e;
                 e.path = it->path();
                 e.when = fs::last_write_time(it->path(), ec);
-                e.bytes = treeBytes(it->path());
+                e.bytes = sa_util::treeBytes(it->path());
                 out.push_back(std::move(e));
             }
             std::sort(out.begin(), out.end(), olderFirst);
@@ -755,7 +746,7 @@ namespace gtasa::diag
             }
         }
 
-        std::string capturesDir() { return bugshot::capturesFolder(); }
+        std::string capturesDir() { return core::capture::capturesFolder(); }
 
         // crashes: newest 5; captures: newest 10; both together at most 100 MB, the oldest first (`keep` is never removed)
         void pruneBundles(const fs::path &keep = {})
@@ -1211,7 +1202,7 @@ namespace gtasa::diag
             if (frames)
             {
                 auto done = std::make_shared<std::atomic<int>>(0);
-                bugshot::captureInto(u8(dir), reason, [done](const std::string &a) { done->store(a.rfind("ok", 0) == 0 ? 1 : 2); });
+                core::capture::captureInto(u8(dir), reason, [done](const std::string &a) { done->store(a.rfind("ok", 0) == 0 ? 1 : 2); });
                 for (int i = 0; i < waitMs / 20 && !done->load(); ++i)
                     std::this_thread::sleep_for(std::chrono::milliseconds(20));
                 written = done->load() == 1;
@@ -1339,7 +1330,7 @@ namespace gtasa::diag
         {
             static const bool presentedCounts = sa_env::is1("SA_FREEZE_PRESENTED");
             uint32_t lastTicks = g_gameTicks.load(), lastGuest = guestFrameCounter();
-            unsigned long long lastFrames = bugshot::presentedFrames();
+            unsigned long long lastFrames = core::capture::presentedFrames();
             Clock::time_point lastProgress = Clock::now();
             bool fired = false;
             int faultBundles = 0, freezeBundles = 0;
@@ -1359,7 +1350,7 @@ namespace gtasa::diag
                         writeBundle("guest fault", line, true);
                 }
                 const uint32_t ticks = g_gameTicks.load(), guest = guestFrameCounter();
-                const unsigned long long frames = bugshot::presentedFrames();
+                const unsigned long long frames = core::capture::presentedFrames();
                 const bool loading = loading::screenUp() || unfocused::holding(); // paused behind another window: no frames either
                 const bool gameMoved = ticks != lastTicks || guest != lastGuest;
                 if (gameMoved || (presentedCounts && frames != lastFrames) || loading || ticks == 0)
@@ -1568,7 +1559,7 @@ namespace gtasa::diag
 
         void drawPage()
         {
-            if (toolkeys::pressed(toolkeys::Tool::Report) && !ui::settingsMenuOpen()) // [sa] the tool-key dispatcher (mode, chord)
+            if (core::toolkeys::pressed(core::toolkeys::Tool::Report) && !ui::settingsMenuOpen()) // [sa] the tool-key dispatcher (mode, chord)
                 g_pageOpen = !g_pageOpen;
             static bool declared = false;
             if (!declared) // [exit] listed for the overlay audit (ui/overlay_exit.h)
@@ -1634,7 +1625,7 @@ namespace gtasa::diag
                 ImGui::TextColored(v4(P.accent), "REPORT A PROBLEM");
                 ImGui::SameLine();
                 { // [sa] the button prompts of the device in use (ui/prompts.h): Start / Circle badges, F10 / Esc caps, none on touch (the X is there)
-                    const std::vector<ui::prompts::Item> its = ui::prompts::items(ui::prompts::reportHeader(toolkeys::toolKeyLabel(toolkeys::Tool::Report)));
+                    const std::vector<ui::prompts::Item> its = ui::prompts::items(ui::prompts::reportHeader(core::toolkeys::toolKeyLabel(core::toolkeys::Tool::Report)));
                     const float sz = ImGui::GetFontSize();
                     float need = 0.0f;
                     for (const ui::prompts::Item &it : its)
@@ -2536,7 +2527,7 @@ namespace gtasa::diag
 
     void registerSettings()
     {
-        // [sa] Tool keys (sa_toolkeys.h): a new install has no key for the report page (F5 > Tools, or bind one here); an sa.ini
+        // [sa] Tool keys (core/input/tool_keys.h): a new install has no key for the report page (F5 > Tools, or bind one here); an sa.ini
         // from before defaults.version 5 keeps F10
         {
             settings::Spec rk = settings::Rows{"Keyboard & mouse", "Menus"}.spec(
@@ -2869,4 +2860,14 @@ namespace gtasa::diag
             return s;
         }
     }
+}
+
+// [sa] core::hook::replace reports "cannot hook a game function" into this game's plugin health table (the callback is optional
+// in core; Bully sets none).
+namespace
+{
+    const bool g_hookFailureReporter = [] {
+        core::hook::setFailureReporter([](const char *plugin, const char *what) { gtasa::diag::health::error(plugin, what); });
+        return true;
+    }();
 }

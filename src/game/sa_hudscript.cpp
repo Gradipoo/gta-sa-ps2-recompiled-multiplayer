@@ -2,7 +2,7 @@
 #include "game/sa_hudscript.h"
 #include "game/sa_addr.h"
 #include "game/sa_guest.h"
-#include "game/sa_hook.h"
+#include "core/guest/hook.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 #include "util/env.h"
@@ -189,11 +189,11 @@ namespace gtasa::hudscript
         if (!g_on.load())
             return;
         // the list is only kept short by the HUD's draw: nothing is noted without it
-        if (!sa_hook::replace(runtime, addr::kFnHudDraw, &newHudFrame, g_origHud, "hud"))
+        if (!core::hook::replace(runtime, addr::kFnHudDraw, &newHudFrame, g_origHud, "hud"))
             return;
-        if (sa_hook::replace(runtime, addr::kFnFontPrintString, &printString, g_origPrint, "hud"))
-            sa_hook::replace(runtime, addr::kFnFontPrintLine, &printLine, g_origLine, "hud");
-        sa_hook::replace(runtime, addr::kFnDrawScriptSprites, &scriptSprites, g_origSprites, "hud");
-        sa_hook::replace(runtime, addr::kFnDrawBar, &counterBar, g_origBar, "hud");
+        if (core::hook::replace(runtime, addr::kFnFontPrintString, &printString, g_origPrint, "hud"))
+            core::hook::replace(runtime, addr::kFnFontPrintLine, &printLine, g_origLine, "hud");
+        core::hook::replace(runtime, addr::kFnDrawScriptSprites, &scriptSprites, g_origSprites, "hud");
+        core::hook::replace(runtime, addr::kFnDrawBar, &counterBar, g_origBar, "hud");
     }
 }

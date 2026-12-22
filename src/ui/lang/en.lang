@@ -37,9 +37,6 @@
 32 MB (PS2)	
 4. Restart if the game asks.	
 4:3 (original)	
-5. If the mod WANTS script access, open the Mod Bay ({0}), select it and press A.	
-5. If the mod WANTS script access, open the Mod Bay from the Mods tab, select it and tap Allow script access.	
-5. If the mod WANTS script access, open the Mod Bay from the Mods tab, select it, press R3 and choose Allow script access.	
 50 % (performance)	
 59 % (balanced)	
 60 fps and more detail, for fast phones and tablets.	
@@ -65,6 +62,7 @@ A quick spot to return to. Gone when the game closes.
 A red dot while recording. It is not in the video.	
 A replay can leave side effects. A backup is made first.	
 A sample form for the exit audit.	
+A script of it has a mistake and does not run: {1}	
 A script of the mod asks whether this key is down.	
 A script of the mod waits for this word to be typed, like a cheat code. A key can fire it instead.	
 A short game sound when an achievement is unlocked.	
@@ -75,6 +73,8 @@ A short vibration when a button is pressed (phones and tablets that can).
 A small server, the meeting point, helps your games find each other. It sees your internet address, not your code or your name, and you do not play through it.	
 A snapshot is taken before every profile switch.	
 A soft glow around lit brake, reverse, turn signal and emergency lamps.	
+A tattoo for each part of the body.	
+A tattoo for this part of the body. Left / Right try the next one, Enter opens the whole list.	
 A vehicle by its model number (400 to 611). Left / Right change it, Enter spawns it.	
 A vote needs at least three players.	
 A zip of .svg pictures named after what the buttons do (docs: Icon packs).	
@@ -101,6 +101,7 @@ Adds the amount to your money.
 Advanced	
 After you get out of a car, enemies aim like they do when you never drove. Off is the PS2.	
 Aim	
+Aim by turning the phone	
 Aim drive-bys with the mouse or right stick. Off is the PS2 way.	
 Aim mode	
 Aim or lock on. In a car with an SMG, aim a drive-by.	
@@ -161,6 +162,7 @@ Asking...
 Asks the game of your last invite or address whether it can be reached. You do not join.	
 Asks the others, for 30 seconds. More than half must say yes, without this player. Who is kicked can come back after five minutes.	
 Assault rifles	
+At 100 % the camera turns as far as the phone does.	
 At work now.	
 Audio	
 Auto	
@@ -175,6 +177,7 @@ Autosaved
 Back	
 Back / brake	
 Back online	
+Back to plain CJ: no tattoos, hats, glasses, chains, watches or costume, and the plain haircut, torso, legs and shoes.	
 Back to the game's own pedestrians, by category.	
 Back to the key the mod asks for ({0}).	
 Back to the page. Your friend's game hears nothing of it.	
@@ -198,7 +201,6 @@ Below 40 real fps
 Below 50 real fps	
 Below 60 real fps	
 Better lighting on HD vehicle parts. Applies after a restart.	
-Big script packs need this. Changing it restarts the scripts.	
 Bigger rows and buttons in menus. Auto turns it on for touch screens.	
 Bike	
 Bikes	
@@ -229,6 +231,7 @@ By {0}
 CHANGED	
 CJ takes no damage while it is on.	
 CJ takes no damage while it is on: bullets, falls, fire and explosions leave his health alone.	
+CJ's haircut. Left / Right try the next one, Enter opens the whole list.	
 CLEO	
 CLEO script	
 CLEO script data, not installed (a script reads it itself)	
@@ -249,6 +252,7 @@ Can't reach RetroAchievements. Check your connection.
 Cancel	
 Cancels what CJ is doing: use it when he is stuck in an animation.	
 Capacity in use	
+Caps, hats, helmets and bandanas. Left / Right try the next one, Enter opens the whole list.	
 Capture now	
 Car	
 Car spawned: {0}	
@@ -256,6 +260,8 @@ Cars and people appear and vanish only out of sight.
 Casual mode: unlocks are earned on this game only, never in hardcore.	
 Category	
 Category: {0}	
+Chains and necklaces. Left / Right try the next one, Enter opens the whole list.	
+Change CJ's clothes, haircut and tattoos from anywhere: every piece the shops sell, and outfits you keep.	
 Change name	
 Change weapon in vehicles	
 Changed: the script asks for {0}, you use {1}.	
@@ -341,6 +347,7 @@ Copy the host's message first. This reads the address and the code out of it and
 Corners at the picture's edges	
 Corners you pick below are corners of the whole picture, not of the 4:3 area.	
 Coronas	
+Costume	
 Could not save: {0}	
 Count texture memory against model streaming. Applies after a restart.	
 Countryside / desert	
@@ -547,6 +554,7 @@ For a game that is not found by itself: type the address the host sees on this p
 For a pad or a phone: closes this menu, then presses {0} for this script only, for a moment, as if you had pressed it. Nothing else sees it.	
 For friends in the same VPN, such as Tailscale. They type it under Join by address: games in a VPN are not found by themselves.	
 For motion sickness: the camera turns only when you turn it. Cutscenes are unchanged.	
+For the gyro only.	
 Forget	
 Forget controller choices	
 Forward / accelerate	
@@ -616,6 +624,8 @@ Gives the player's vehicle (or CJ) a push forward.
 Gives the weather back to the game's own forecast.	
 Gives the weather back to the game.	
 Gives your vehicle a burst of speed forwards.	
+Glasses and masks	
+Glasses, shades and face masks. Left / Right try the next one, Enter opens the whole list.	
 Glow	
 Go	
 Go back to before it and try again?	
@@ -634,13 +644,16 @@ Greyed because Render scale (F2 > Graphics > Quality) is not "Match window": the
 Grow model memory when needed	
 Gyro aiming	
 Gyro sensitivity	
+Gyro speed	
 HESOYAM: health, armour, $250,000	
 HUD	
 HUD layout	
 HUD position	
+Haircut	
 Handbrake	
 Handguns	
 Hardware	
+Hat	
 Hazard lights	
 Heading	
 Heal	
@@ -703,6 +716,7 @@ How see-through the trainer panel is (40 to 100 %).
 How solid the buttons are drawn.	
 How solid the small buttons at the top are drawn.	
 How strong the filter is. 0 % looks like Off.	
+How strongly the phone vibrates.	
 How to install	
 How tool keys work. Chord leaves the plain F-keys free for mods.	
 Hydraulics	
@@ -758,7 +772,6 @@ It works. Its PC plug-in is left out: {1}.
 Italian	
 Its script needs the PC game and can't run here: {1}.	
 Its script ran for a while and then stopped: {1}.	
-Its script stopped. It needs script access: {1}.	
 Its scripts start when you pick them in the CLEO tab.	
 Its scripts start when you play. Load a game to see if they work.	
 Join	
@@ -770,6 +783,8 @@ Joining...
 Joins this game. Your own world stays, the others appear in it.	
 Jump	
 Keep 4:3	
+Keep how CJ looks as outfit {0}	
+Keep how CJ looks now as an outfit and put it on again later.	
 Keep rewards	
 Keep rewards (money, weapons)	
 Keep running	
@@ -781,6 +796,7 @@ Keeps roads and walls sharp at a distance.
 Keeps the armour at full: it never runs down while this is on. Saved between runs.	
 Keeps the last 12 frames and the next 24 with the state of the game in a folder (captures/).	
 Keeps the weather you picked from changing.	
+Keeps what CJ wears now in this outfit. It replaces what was there and is kept between runs.	
 Kept out	
 Key	
 Key layout	
@@ -799,12 +815,14 @@ L3 (left stick click)
 LB / RB (L1 / R1): next field.  Start saves.	
 LOADED	
 LOSES	
+Landscape	
 Language	
 Large	
 Last mission: {0}.	
 Last: {0}	
 Launch	
 Layout	
+Leaning it	
 Leave the game	
 Leave the game you are in first.	
 Leave the multiplayer game first.	
@@ -815,13 +833,17 @@ Left / Right choose the amount, Enter sets it.
 Left / Right choose the hour for Apply the time.	
 Left / Right choose the minute (steps of 5) for Apply the time.	
 Left / steer left	
+Left chest	
 Left loads it earlier (wins less), Right later (wins more). Only matters where two mods change the same file.	
 Left loads it earlier, Right later. Later wins on the same file.	
+Left lower arm	
 Left out because	
 Left stick click (L3) in a vehicle.	
+Left upper arm	
 Left-handed	
 Left: back to the list	
 Left: tab list	
+Legs	
 Let the clock run again	
 Let {0} in	
 Lets you open the trainer menu (F5, Insert, pad chord, touch button). Off: the menu and its Mods, CLEO and Tools pages are closed, so manage mods and CLEO scripts from the launcher. F2, scripts and toasts keep working. Ends no-clip and free camera; other cheats stay on.	
@@ -851,6 +873,7 @@ Locks or unlocks the vehicle's doors.
 Longer draw lists for busy city areas. Applies after a restart.	
 Look	
 Look behind	
+Look left and right by	
 Looking for games in your network...	
 Looking for the game...	
 Looks for the game with the code alone. You see whose game it is before you join.	
@@ -858,6 +881,7 @@ Loses
 Lossless Scaling frame generation	
 Lossless.dll	
 Low latency	
+Lower back	
 Lowriders	
 Lua script	
 Lua scripts	
@@ -975,7 +999,6 @@ Muscle / Classic
 Mute	
 My own	
 NEEDS DRAWER	
-NEEDS SCRIPT ACCESS	
 NEEDS {0}	
 NEW PROFILE	
 NO GAME FILES	
@@ -992,6 +1015,7 @@ Names the mods that are on now (and their load order) as a profile, and makes it
 Nearest	
 Nearest vehicle: as passenger	
 Nearest vehicle: drive it	
+Necklace	
 Needs a mod	
 Needs a restart for its data files and new model ids; the rest applies at once.	
 Needs macOS 26 / iOS 26 or later and the Metal renderer.	
@@ -1046,7 +1070,9 @@ No multiplayer
 No network	
 No other enabled mod changes the same game files.	
 No parts for this vehicle	
+No player yet	
 No police stars while this is on.	
+No price list	
 No profiles yet	
 No quick save or autosave yet	
 No restart needed.	
@@ -1073,6 +1099,7 @@ Not changed:
 Not changed: the script's own key.	
 Not changed: {0}	
 Not in a vehicle	
+Not in the list	
 Not in the streets	
 Not reached	
 Not recording. Folder: {0}.	
@@ -1132,6 +1159,7 @@ On foot: move right. In a vehicle: steer right.
 On foot: next weapon (R2; the wheel too). In a vehicle: look right.	
 On foot: previous weapon (L2; the wheel too). In a vehicle: look left.	
 On foot: sprint (Cross). Also skips cutscenes. Does nothing in a vehicle.	
+On for every mod. Turn it off if you don't trust this mod's scripts: the ones that need it stop.	
 On-screen controls	
 On-screen controls. Auto shows them on phones and touch screens.	
 On: CJ goes back to where he stood before the mission started.	
@@ -1185,6 +1213,7 @@ Opens the system's share sheet with the last debug zip: send it to the person wh
 Opens the two-player page: start and end the second player and choose who plays which.	
 Opens the weather list: pick a weather and it starts at once.	
 Opens the {0} settings.	
+Orientation	
 Original (PS2)	
 Original (PS2) look	
 Original cheats	
@@ -1192,6 +1221,10 @@ Other
 Other files	
 Out for good. You can undo it under Blocked players.	
 Out now. Can come back after a minute.	
+Outfit {0} is empty	
+Outfit {0} on	
+Outfit {0} saved	
+Outfits	
 Outline	
 Outside the menus both the game and the mod see the press. Choose another key to avoid it.	
 Overall volume	
@@ -1253,6 +1286,7 @@ Performance profile
 Performance: balanced	
 Performance: battery	
 Performance: high	
+Phone	
 Pick a ready layout or one you saved.	
 Pick a vehicle from the list; categories with Left / Right or Tab, search by scrolling.	
 Pick letters with the pad. L1 / R1: other field. Square: blank. Triangle: show / hide. Start signs in.	
@@ -1263,6 +1297,7 @@ Picture width
 Placements	
 Places	
 Places the enabled mods use: their map areas and what their scripts created. Enter on one moves you there.	
+Plain CJ	
 Plain F-keys	
 Planes	
 Play as another pedestrian (any ped model, mod peds too) and back to CJ. Not in a vehicle.	
@@ -1289,6 +1324,7 @@ Pool limits
 Pop-up sound	
 Pop-ups	
 Population	
+Portrait	
 Position	
 Position, heading, health, money, speed, clock.	
 Presets	
@@ -1320,11 +1356,14 @@ Progress since your last save is lost.
 Prostitutes	
 Punch, shoot or fire the vehicle weapon. Left Ctrl works too.	
 Put a waypoint on the pause menu map here (the Teleport page's map marker row then goes there too).	
+Put on outfit {0}	
 Puts CJ in the driver's seat of the closest vehicle.	
 Puts CJ in the passenger seat of the closest vehicle.	
 Puts a second player beside CJ now. Player 2 uses the second gamepad (Settings > Controllers).	
 Puts every setting of this mod back to its default.	
 Puts every setting of this page back to its default (buttons and presets are not touched).	
+Puts it on CJ now. It stays in the game's save like clothes bought in a shop.	
+Puts on the clothes, haircut and tattoos kept in this outfit.	
 Puts the garage camera back to its first view.	
 Puts you in a passenger seat of the closest vehicle.	
 Puts you in the driver's seat of the closest vehicle.	
@@ -1334,6 +1373,7 @@ Quick save
 Quick save made	
 Quick save now	
 Quick saves and autosaves never replace one of your eight saves.	
+Quick saves and autosaves never replace your own saves.	
 Quit	
 Quit the game	
 Quit the game (reopen the app to return to the launcher)	
@@ -1459,8 +1499,13 @@ RetroAchievements is having trouble right now. Try again later.
 Return to my position after	
 Return to the marked spot	
 Reuse identical texture files to save slots. Applies after a restart.	
+Reverse left and right	
+Reverse up and down	
 Rifles	
 Right / steer right	
+Right chest	
+Right lower arm	
+Right upper arm	
 Right-handed	
 Right-handed: the stick on the left, the buttons on the right. Left-handed: mirrored.	
 Right: open the mod's page	
@@ -1472,6 +1517,7 @@ Rules
 Running	
 Running (started with the game)	
 SAVES	
+SCRIPT ACCESS OFF	
 SETTINGS	
 SIGN IN TO RETROACHIEVEMENTS	
 STOPPED: {0} does not run here: {1}	
@@ -1564,6 +1610,9 @@ Share this only with friends you trust
 Shared	
 Shared object dictionary	
 Shared: keyboard + pad = player 1	
+Shirts, jackets and tops. Left / Right try the next one, Enter opens the whole list.	
+Shoes	
+Shoes and boots. Left / Right try the next one, Enter opens the whole list.	
 Shops, gyms and houses you can step into. The place's interior loads when you arrive.	
 Shotguns	
 Show	
@@ -1666,6 +1715,7 @@ Stereo
 Stereo, swapped	
 Stock peds	
 Stock wheels	
+Stomach	
 Stop all running scripts	
 Stop recording	
 Stopped	
@@ -1707,6 +1757,8 @@ System: macOS's own H.264 / AAC encoders (hardware). ffmpeg: an installed ffmpeg
 TEST FORM	
 Tab: more	
 Tailscale or another VPN has to be on for both.	
+Take everything off	
+Take it off	
 Take money	
 Take the mouse back after menus	
 Take the mouse back by itself after a menu or another window.	
@@ -1716,6 +1768,7 @@ Takes the amount above from your money.
 Takes the amount away.	
 Takes the avoidable frames out of the queue to the screen (one frame in flight, two swapchain images with V-sync On): less delay from input to picture at the same speed on most computers. Vulkan renderer only. Frame generation keeps its own queue. Off if the frame rate drops.	
 Takes the second player out of the game.	
+Takes this piece off. CJ is built again with it gone.	
 Tap < > or the switch to change	
 Tap a chip: category	
 Tap a page	
@@ -1725,6 +1778,7 @@ Tap here to give up
 Tap the switch: on / off	
 Tap twice or Go: run	
 Target	
+Tattoos	
 Teleport	
 Teleport here	
 Teleport to the map marker	
@@ -1755,6 +1809,7 @@ The blur when driving fast. Off looks like the PC version.
 The button that then opens the F5 menu.	
 The button you hold first.	
 The buttons' size (100 % is the same size under the thumb on every screen).	
+The camera follows the phone's movement.	
 The camera swings behind you while walking, as on the PS2.	
 The cheat codes of the PS2 game, one entry each.	
 The clock: set the hour and minute, freeze it, or let it run.	
@@ -1788,6 +1843,8 @@ The game's frames per second in a corner of the screen (the debug overlay shows 
 The game's main memory (Game memory setting) in use, models and pools included.	
 The game's own cheat codes, one Enter each (money, weapons, vehicles, weather ...).	
 The game's own keys	
+The game's price list was not found	
+The game's shop price list could not be read, so there is nothing to choose from.	
 The graphics API the game draws with. D3D11 is the reference on Windows; Vulkan is the one on Linux. Takes effect at the next start: the window's device and everything made on it (the textures, shaders, the picture's targets, this menu) belong to one API.	
 The grass that grows on the ground. Simple is easier on a weak graphics chip.	
 The heap holds streaming up to {0} MB (+{1} MB) with {2} MB kept free.	
@@ -1805,6 +1862,7 @@ The host is being asked...
 The host said no.	
 The host sees the address and the join code on this page. Leave the code empty when there is none.	
 The host sees the address on this page.	
+The host turned the trainer off	
 The hour the clock is set to. Left / Right change it, Enter applies.	
 The intro movie and the other full-motion videos, relative to the master volume.	
 The invite is copied. Paste it into a message to your friends.	
@@ -1853,6 +1911,7 @@ The others see it over your head. Up to 15 letters.
 The others vote whether to kick you	
 The pad button that presses this PS2 button in the game.	
 The people near CJ or the one he aims at: look at them, give them tasks, change their weapons.	
+The phone vibrates where a controller would. A connected controller vibrates by itself.	
 The places in {0}. Pick one and Enter moves you there.	
 The players voted to kick you. You can come back in 5 minutes.	
 The players voted to kick {0}	
@@ -1890,6 +1949,7 @@ There is no mods folder to keep profiles for.
 There is no quick save yet.	
 There is only a readme or pictures in it.	
 There was a vote about this player. Wait five minutes.	
+These clothes are CJ's. They show when you are CJ again (Player > Skin > Reset to CJ).	
 These features can change or	
 They cannot join your games. The list stays on this device.	
 They install as separate mods, but show as ONE pack in F5 > Mods: one row, one switch for all of them, and each part keeps its own switch. Name the pack. Cancel installs them without a pack.	
@@ -1942,6 +2002,7 @@ Top buttons: size
 Top centre	
 Top left	
 Top right	
+Torso	
 Touch	
 Touch camera	
 Touch controls	
@@ -1958,6 +2019,7 @@ Trainer state
 Trains / Trams	
 Triangle (Y)	
 Triangle: get into a vehicle nearby, get out, and the other "use item" prompts.	
+Trousers and shorts. Left / Right try the next one, Enter opens the whole list.	
 Trucks / Heavy	
 Try again	
 Try again: Settings > Multiplayer	
@@ -1974,6 +2036,8 @@ Turn signal right
 Turn signals	
 Turn signals, on PC car models from mods only.	
 Turn the controller to aim. Needs a pad with a gyro, or a phone.	
+Turn the phone as if you looked around with it, or lean it like a steering wheel.	
+Turning it	
 Turns a vehicle that is on its roof or side back onto its wheels.	
 Turns the touch buttons off while applying, so they are not smoothed or stretched with the picture (play with a gamepad; the top row of hide / settings / trainer stays).	
 Turns this profile's mods on and every other mod off, in its load order: {0}. Data files apply at the next start.	
@@ -2007,6 +2071,7 @@ Up / Down: scroll   Tab (L1 / R1): filter   Enter (A): sign in or change   Esc (
 Up/Down  Enter  Back	
 Update page	
 Updated {0}.	
+Upper back	
 Upscaler	
 Upscaler sharpness	
 Upscaling	
@@ -2031,6 +2096,8 @@ Vehicles
 Vents	
 Very far	
 Vibrate on press	
+Vibrate the phone	
+Vibration strength	
 Video adapter	
 Video height. Applies to the next recording.	
 View distance	
@@ -2052,7 +2119,11 @@ Wanted level +2
 Wanted level now	
 Wanted level position	
 Wanted level: {0}	
+Wardrobe	
+Wardrobe (clothes)	
 Warn below 30 real fps	
+Watch	
+Watches. Left / Right try the next one, Enter opens the whole list.	
 Weapon	
 Weapon given: {0}	
 Weapon position	
@@ -2083,6 +2154,7 @@ Which button names the game shows. Auto follows what you used last.
 Which controller	
 Which controller plays player 1 and player 2.	
 Which graphics card draws the game. Applies at the next start.	
+Which way up you play. Auto turns with the phone.	
 While a menu is open, the game gets no input.	
 While aiming	
 Who can find this game?	
@@ -2091,6 +2163,7 @@ Who is kicked by a vote can come back after five minutes.
 Who may join	
 Who may join, and what is allowed.	
 Who plays which player: see Settings > Controllers.	
+Whole costumes, like the cop or the pimp suit. Left / Right try the next one, Enter opens the whole list.	
 Whole map open	
 Widescreen, HUD at the edges, 2x resolution and sharper textures.	
 Window	
@@ -2115,6 +2188,8 @@ You
 You and this player see each other's network address. Is it really your friend? The four signs behind the name stay the same for one player.	
 You are at	
 You are in. {0} ms. No missions while you play together.	
+You are not CJ	
+You are not CJ. The clothes show when you are CJ again.	
 You can start a vote every two minutes.	
 You can't load right now.	
 You can't save during a gang war.	
@@ -2130,6 +2205,7 @@ You have not copied an invite yet. Copy the host's whole message, then press thi
 You have voted	
 You keep playing as always. Others can join while your game runs.	
 You seem to be in another network than your friend.	
+You took its script access away, so its script stopped: {1}.	
 Your RetroAchievements: the list, your progress, sign in or out, and the pop-up settings. Cheats turn achievements off until the game is started again.	
 Your RetroAchievements: the list, your progress, sign in or out. Opens its own page.	
 Your Wi-Fi, and a VPN such as Tailscale. Nobody else gets an answer. For friends in other homes choose Friends with my code.	
@@ -2154,7 +2230,6 @@ active: {0}
 add	
 all {0} off	
 all {0} on	
-allowed	
 also touches	
 also touches: {0}	
 also used by: {0}	
@@ -2163,7 +2238,6 @@ and {0} more
 animation file	
 animation files	
 animation files applied	
-asked	
 back	
 blank	
 break your save.	
@@ -2171,6 +2245,7 @@ cancel
 category	
 change	
 changes nothing here	
+changes show later	
 choose	
 clash	
 click, Tab or Backspace: close	
@@ -2189,6 +2264,7 @@ done
 drag to scroll	
 drag: scroll	
 edit info	
+empty	
 erase	
 ffmpeg	
 fists	
@@ -2234,6 +2310,7 @@ none found
 none yet	
 not a vehicle model the garage knows	
 not available	
+not found	
 not loaded	
 not named by the mod	
 nothing	
@@ -2310,6 +2387,7 @@ view
 wanted	
 weapon	
 weapons	
+wearing	
 weather	
 wheel, Up / Down, stick: scroll	
 wins	
@@ -2420,3 +2498,4 @@ zip > mods folder > Install all
 {0}: {1} (next start)	
 {0}: {1} (the Mod keys page shows clashes)	
 {0}: {1}. Information only; nothing to press.	
+{0}: {1}. {2} lost this key.	

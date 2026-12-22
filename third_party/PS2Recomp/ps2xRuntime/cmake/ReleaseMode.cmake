@@ -24,6 +24,12 @@ elseif(PS2X_CPU STREQUAL "ARM64")
     # runs through sse2neon (../CMakeLists.txt, USE_SSE2NEON).
     set(_ps2x_arch_msvc "")
     set(_ps2x_arch_clang "-mcpu=apple-m1")
+    if(IOS)
+        # [ios] The A9 is the oldest chip iOS / iPadOS 16 runs on (iPad 5th generation, the first iPad Pro; iPhones start at the A11):
+        # ARMv8.0, no LSE atomics, no RDM, no fp16. Scheduled for the newer ones. tools/ios_pack.py uses the same, tools/ios_arch_check.py
+        # looks at the result.
+        set(_ps2x_arch_clang -mcpu=apple-a9 -mtune=apple-m1)
+    endif()
     if(UNIX AND NOT APPLE AND NOT ANDROID)
         # [sa] Linux on 64-bit ARM (docs/LINUX.md "ARM64"): ARMv8.0-A as on Android below - a Raspberry Pi 4 (Cortex-A72) has no LSE
         # atomics; -moutline-atomics picks them at run time where the CPU has them (a Raspberry Pi 5, the handhelds)

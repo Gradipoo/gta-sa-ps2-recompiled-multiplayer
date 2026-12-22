@@ -5,14 +5,16 @@
 
 #include "core/i18n.h"
 #include "core/text.h"
-#include "game/sa_toolkeys_core.h"
+#include "core/input/tool_keys_core.h"
 #include "model/documents.h"
+#include "model/game_part.h"
 #include "model/mobile_flow.h"
 #include "model/os.h"
 #include "model/phone_hooks.h"
 #include "model/report_plan.h"
 #include "model/report_share.h"
 #include "model/system.h"
+#include "model/thumbs.h"
 #include "platform/platform.h"
 #include "ui/text_field.h"
 #include "util/env.h"
@@ -35,6 +37,16 @@ namespace screens
     using core::withAlpha;
     using core::rgb;
     using ui::ButtonStyle;
+
+    std::string shrinkText(const App &app)
+    {
+        std::error_code ec;
+        uint64_t size = std::filesystem::file_size(app.iso, ec);
+        if (ec)
+            size = 4499767296; // a screenshot without a disc
+        return trf("Makes a smaller copy (.chd) next to your .iso, about {0} instead of {1}, and checks it. The game then uses the copy and plays the same. Your .iso stays.",
+                   {launcher::sizeLabel(size / 1000 * 645), launcher::sizeLabel(size)});
+    }
 
     namespace
     {
@@ -459,7 +471,9 @@ namespace screens
             {
                 const flow_ns::Key key = flow_ns::keyOf(app.mobileKey, app.mobileDoctor);
                 const std::filesystem::path apkDir = std::filesystem::path(apk["path"].str()).parent_path();
-                const std::filesystem::path releaseApk = apkDir / ("GTA-SA-PS2-Recompiled-" + app.installedVersionText() + "-Android-arm64.apk"); // tools/app_ids.py
+                std::string releaseName = core::kGame.phoneApk;
+                releaseName.replace(releaseName.find("{0}"), 3, app.installedVersionText());
+                const std::filesystem::path releaseApk = apkDir / releaseName;
                 std::error_code ec;
                 const bool haveRelease = !apk["path"].str().empty() && std::filesystem::is_regular_file(releaseApk, ec);
                 para(r, y, tr("To share your build, sign it with your own key. Back the key up and never share it."));
@@ -585,35 +599,13 @@ namespace screens
         }
 
         // ---- Saves: the memory card (tools/backup.py) ------------------------------------------------------------
-        float saves(App &app, Rect r)
+        // Import and export of San Andreas saves (model/saves_native.h): a PS2 save, a save folder, a zip, a PS2 memory card image
+        void transferRows(App &app, Rect r, float &y, bool free)
         {
-            float y = r.y;
-            if (!shell.backupsAsked && !app.busy())
-            {
-                shell.backupsAsked = true;
-                app.startBackupList();
-            }
-            eyebrowRow(r, y, tr("MEMORY CARD"));
-            y += row({r.x, y, r.w, 0}, tr("Folder"), launcher::pathText(app.savesFolder()));
-            if (const uint64_t s = app.playedSeconds(); s >= 60)
-                y += row({r.x, y, r.w, 0}, tr("Time played"), duration(double(s)));
-            y += px(6);
-            const std::string backUpLabel = tr("Back up now"), openLabel = tr("Open the folder");
-            const float w1 = ui::buttonWidth(backUpLabel, theme::icon::kSave);
-            if (ui::button(backUpLabel, {r.x, y, w1, px(theme::tap(38))}, ButtonStyle::Primary, theme::icon::kSave, !app.busy()))
-                app.startBackup();
-            if (launcher::caps().hasFileManager &&
-                ui::button(openLabel, {r.x + w1 + px(8), y, ui::buttonWidth(openLabel, theme::icon::kFolder), px(theme::tap(38))},
-                           ButtonStyle::Ghost, theme::icon::kFolder))
-                launcher::openFolder(app.savesFolder());
-            y += px(theme::tap(38) + 10);
-            divider(r, y);
-
-            // ---- import and export (model/saves_native.h): a PS2 save, a save folder, a zip, a PS2 memory card image ----
             eyebrowRow(r, y, tr("IMPORT AND EXPORT"));
-            para(r, y, tr("A save file, .psu, .max, .zip, memory card image or save folder. Your saves are backed up first."));
-            const bool free = !app.busy() && !app.gameRunning;
-            if (action(r, y, tr("Import a PS2 or PC save"), ButtonStyle::Primary, theme::icon::kDownload, free))
+            para(r, y, core::savesTogether() ? tr("A .psu, .max, .zip, memory card image or save folder. It replaces the saves you have now, which are backed up first.")
+                                            : tr("A save file, .psu, .max, .zip, memory card image or save folder. Your saves are backed up first."));
+            if (action(r, y, core::savesTogether() ? tr("Import a PS2 save") : tr("Import a PS2 or PC save"), ButtonStyle::Primary, theme::icon::kDownload, free))
                 savesDialog([&app] {
                     std::filesystem::path picked;
                     const std::string title = tr("Choose a save, a .psu file, a zip or a memory card image"), all = tr("All files");
@@ -659,6 +651,79 @@ namespace screens
             else if (!app.savesNote.empty())
                 para(r, y, app.savesNote, theme::kTeal);
             divider(r, y);
+        }
+
+        // a save the tool names by its slot (backup.py list): its picture, and Play from there when the game can start in it
+        void savedSlotRow(App &app, const launcher::Json &s, int index, Rect r, float &y)
+        {
+            const int slot = int(s["slot"].num());
+            const std::string number = trf("Slot {0}", {std::to_string(slot)});
+            const Rect item{r.x - px(10), y, r.w + px(20), px(66)};
+            ui::pushId(1000 + index);
+            rect(item, theme::ink(ui::mouseOver(item) ? 0.035f : 0.0f), px(10));
+            const Rect shot{item.x + px(10), item.y + px(6), px(96), px(54)};
+            std::shared_ptr<const launcher::thumbs::Mosaic> picture;
+            const auto state = s["shot"].str().empty() ? launcher::thumbs::State::Failed
+                                                       : launcher::thumbs::get(launcher::pathFrom(s["shot"].str()), uint64_t(s["shot_time"].num()), picture);
+            if (state == launcher::thumbs::State::Pending)
+                ui::keepAnimating();
+            if (picture)
+            {
+                drawMosaic(shot, *picture, 1.0f, px(6));
+                outline(shot, theme::ink(0.12f), 1, px(6));
+            }
+            else
+            {
+                rect(shot, theme::ink(0.05f), px(6));
+                ui::label(kFontSemibold, px(theme::bodyText()), shot, theme::kPink, std::to_string(slot), ui::Align::Centre);
+            }
+            const std::string playL = tr("Play");
+            const float bw = core::kGame.slotEnv ? ui::buttonWidth(playL, theme::icon::kPlay) : 0.0f;
+            const float tx = shot.right() + px(14), tw = item.right() - tx - bw - px(18);
+            ui::label(kFontSemibold, px(theme::bodyText()), {tx, item.y + px(12), tw, px(22)}, theme::kText, s["name"].str().empty() ? number : s["name"].str());
+            ui::label(kFontBody, px(theme::smallText()), {tx, item.y + px(35), tw, px(20)}, theme::kFaint, number + "  \xC2\xB7  " + launcher::report::whenText(s["time"].num()));
+            if (bw > 0)
+            {
+                const Rect pb{item.right() - bw - px(10), item.y + px(15), bw, px(36)};
+                if (ui::button(playL, pb, ButtonStyle::Ghost, theme::icon::kPlay, canPlay(app)))
+                {
+                    shell.sheet = Sheet::None;
+                    play(app, nullptr, slot);
+                }
+                ui::tooltip(ui::id(playL), pb, tr("Start the game and load this save"));
+            }
+            ui::popId();
+            y += item.h + px(4);
+        }
+
+        float saves(App &app, Rect r)
+        {
+            float y = r.y;
+            if (!shell.backupsAsked && !app.busy())
+            {
+                shell.backupsAsked = true;
+                app.startBackupList();
+            }
+            eyebrowRow(r, y, core::kTitleCount > 1 ? trf("MEMORY CARD: {0}", {app.title()}) : tr("MEMORY CARD")); // each title has its own
+            y += row({r.x, y, r.w, 0}, tr("Folder"), launcher::pathText(app.savesFolder()));
+            if (const uint64_t s = app.playedSeconds(); s >= 60)
+                y += row({r.x, y, r.w, 0}, tr("Time played"), duration(double(s)));
+            y += px(6);
+            const std::string backUpLabel = tr("Back up now"), openLabel = tr("Open the folder");
+            const float w1 = ui::buttonWidth(backUpLabel, theme::icon::kSave);
+            if (ui::button(backUpLabel, {r.x, y, w1, px(theme::tap(38))}, ButtonStyle::Primary, theme::icon::kSave, !app.busy()))
+                app.startBackup();
+            if (launcher::caps().hasFileManager &&
+                ui::button(openLabel, {r.x + w1 + px(8), y, ui::buttonWidth(openLabel, theme::icon::kFolder), px(theme::tap(38))},
+                           ButtonStyle::Ghost, theme::icon::kFolder))
+                launcher::openFolder(app.savesFolder());
+            y += px(theme::tap(38) + 10);
+            divider(r, y);
+
+            const bool free = !app.busy() && !app.gameRunning;
+            const bool native = launcher::caps().hasSaveTransfer; // the launcher reads the game's save files itself
+            if (native)
+                transferRows(app, r, y, free);
 
             eyebrowRow(r, y, tr("ON THE CARD"));
             if (!app.saves.size())
@@ -666,6 +731,11 @@ namespace screens
                                                                                                  "shows up here."), theme::kFaint);
             for (size_t i = 0; i < app.saves.size(); ++i)
             {
+                if (app.saves[i].has("slot"))
+                {
+                    savedSlotRow(app, app.saves[i], int(i), r, y);
+                    continue;
+                }
                 const launcher::Json &sv = app.saves[i];
                 const Rect item{r.x - px(10), y, r.w + px(20), px(50)};
                 ui::pushId(1000 + int(i));
@@ -716,7 +786,8 @@ namespace screens
             y += px(4);
             divider(r, y);
 
-            quickSaveRows(app, r, y, free);
+            if (native)
+                quickSaveRows(app, r, y, free);
 
             eyebrowRow(r, y, tr("BACKUPS"));
             if (app.busy() && (app.task->kind == "backup_list" || app.task->kind == "backup"))
@@ -992,7 +1063,7 @@ namespace screens
                 if (app.setLsfgChoice(c))
                     toast(tr("Saved. It applies the next time the game starts."), 0);
                 else
-                    toast(tr("Couldn't save the choice. Is sa.ini read-only?"), theme::kAmber);
+                    toast(trf("Couldn't save the choice. Is {0} read-only?", {core::kGame.settingsFile}), theme::kAmber);
             }
             if (locked)
                 para(r, y, tr("The game is running. Change these after you quit it."), theme::kFaint);
@@ -1017,7 +1088,7 @@ namespace screens
                 if (ui::choiceRow("#gamelang" + std::to_string(v), {r.x - px(10), y, r.w + px(20), h}, title, detail, now == v, !locked && (there || now == v)))
                 {
                     if (!app.setGameLanguage(v))
-                        toast(tr("Couldn't save the choice. Is sa.ini read-only?"), theme::kAmber);
+                        toast(trf("Couldn't save the choice. Is {0} read-only?", {core::kGame.settingsFile}), theme::kAmber);
                     else if (v != now)
                         toast(tr("Game language saved."), 0);
                 }
@@ -1048,7 +1119,7 @@ namespace screens
         float gameKeys(App &app, Rect r)
         {
             // the keys are the player's own (sa.ini: controls.tool_keys, tool_chord, the per-tool keys): Ctrl+Shift+F9 in a new install,
-            // F9 in the old plain mode, and "F5 > Tools" for a tool without a key (src/game/sa_toolkeys_core.h)
+            // F9 in the old plain mode, and "F5 > Tools" for a tool without a key (src/core/input/tool_keys_core.h)
             struct Key
             {
                 std::string key;
@@ -1059,7 +1130,7 @@ namespace screens
                 const char *title;
                 std::vector<Key> keys;
             };
-            using gtasa::toolkeys::Tool;
+            using core::toolkeys::Tool;
             auto tool = [&](Tool t) { return app.toolKeyOrTrainer(static_cast<int>(t)); };
             const Group groups[] = {
                 {TR_NOOP("MENUS"),
@@ -1098,8 +1169,41 @@ namespace screens
             return y;
         }
 
+        void aboutRows(const App &app, Rect r, float &y)
+        {
+            eyebrowRow(r, y, tr("ABOUT"));
+            y += row({r.x, y, r.w, 0}, tr("App"), core::kGame.name);
+            y += row({r.x, y, r.w, 0}, tr("Version"), app.sourceVersion);
+            if (launcher::caps().runsTools)
+            {
+                y += row({r.x, y, r.w, 0}, tr("Folder"), launcher::pathText(app.root));
+                y += row({r.x, y, r.w, 0}, "Python", app.pythonText);
+            }
+            y += px(6);
+            para(r, y, trf("Unofficial, GPL-3.0. {0} belongs to Rockstar Games / Take-Two. No game code or data is included.", {core::kGame.owned}),
+                 theme::kFaint);
+        }
+
+        // the way up the game is played (a phone or tablet; the same choice as in the game's settings)
+        void orientationRow(App &app, Rect r, float &y)
+        {
+            eyebrowRow(r, y, tr("GAME ORIENTATION"));
+            int now = app.gameOrientation();
+            if (ui::segmented("#orientation", {r.x, y, std::min(r.w, px(420)), px(theme::tap(38))}, {tr("Auto"), tr("Portrait"), tr("Landscape")}, now, !app.gameRunning))
+            {
+                if (app.setGameOrientation(now))
+                    toast(tr("Saved. It applies the next time the game starts."), 0);
+                else
+                    toast(trf("Couldn't save the choice. Is {0} read-only?", {core::kGame.settingsFile}), theme::kAmber);
+            }
+            y += px(theme::tap(38) + 8);
+            para(r, y, tr("Auto turns with the phone."), theme::kFaint);
+            divider(r, y);
+        }
+
         float settings(App &app, Rect r)
         {
+            const bool gamePages = launcher::caps().hasGamePages;
             float y = r.y;
             bool changed = false;
             eyebrowRow(r, y, tr("INTERFACE SIZE") + (r.w < px(440) ? " (%)" : ""));
@@ -1144,20 +1248,24 @@ namespace screens
                 const bool keys = sheetAvailable(Sheet::GameKeys); // a computer: what F2, F5, F8 ... do in the game
                 if (keys)
                     links.push_back({tr("Game keys"), ButtonStyle::Ghost, theme::icon::kKeyboard});
-                links.push_back({tr("Help"), ButtonStyle::Ghost, theme::icon::kHelp});
-                links.push_back({tr("Mods guide"), ButtonStyle::Ghost, theme::icon::kHelp});
-                const int hit = ui::buttonRow(r, y, links, theme::tap(34));
+                if (gamePages || launcher::caps().runsTools)
+                    links.push_back({tr("Help"), ButtonStyle::Ghost, theme::icon::kHelp});
+                if (gamePages)
+                    links.push_back({tr("Mods guide"), ButtonStyle::Ghost, theme::icon::kHelp});
+                const int hit = links.empty() ? -1 : ui::buttonRow(r, y, links, theme::tap(34));
                 const int first = theme::touchFirst ? 1 : 0, help = first + (keys ? 1 : 0);
                 if (theme::touchFirst && hit == 0)
                     openSheet(Sheet::Language);
                 else if (keys && hit == first)
                     openSheet(Sheet::GameKeys);
                 else if (hit == help)
-                    openHelp("GETTING_STARTED.md");
+                    openHelp(core::kGame.guide);
                 else if (hit == help + 1)
-                    openHelp("MODS_GUIDE.md");
+                    openHelp(core::kGame.modsGuide);
                 divider(r, y);
             }
+            if (launcher::caps().touchFirst)
+                orientationRow(app, r, y);
             if (launcher::caps().spawnsGame) // a game that replaces the launcher has no "after it starts"
             {
                 eyebrowRow(r, y, tr("WHEN THE GAME STARTS"));
@@ -1178,7 +1286,8 @@ namespace screens
                 divider(r, y);
             }
 
-            drawAchievementsSettings(app, r, y);
+            if (gamePages)
+                drawAchievementsSettings(app, r, y);
             eyebrowRow(r, y, tr("AT START-UP"));
             changed |= optionRow(r, y, "#skip-intro", tr("Skip the intro movies"), app.settings.skipIntro);
             divider(r, y);
@@ -1192,7 +1301,7 @@ namespace screens
                     y += row({r.x, y, r.w, 0}, tr("GPU driver"), device->driverLine());
                 std::vector<ui::RowButton> actions{{tr("Show the check") + "##device", ButtonStyle::Ghost}};
                 std::vector<std::function<void()>> run{device->check};
-                if (device->storage && device->storageLine) // where the mods live: the phone or an SD card
+                if (launcher::caps().hasModsPage && device->storage && device->storageLine) // where the mods live: the phone or an SD card
                 {
                     y += row({r.x, y, r.w, 0}, tr("Mod storage"), device->storageLine());
                     // not while an install or another job works on the mods folder, or the game reads it
@@ -1211,7 +1320,7 @@ namespace screens
             eyebrowRow(r, y, tr("YOUR DATA"));
             {
                 const bool locked = app.busy() || app.gameRunning;
-                if (launcher::caps().hasDiscInstall) // moving the data home is a desktop's business
+                if (launcher::caps().hasDataHome) // moving the data home is a desktop's business
                 {
                     if (!app.homeMode())
                         para(r, y, tr("Your game and settings are inside the source folder. Copy them to the data folder? Nothing is deleted."), theme::kFaint);
@@ -1273,13 +1382,40 @@ namespace screens
                         }
                     }
                 }
+                else if (launcher::caps().hasFileManager)
+                {
+                    // (a game built here has its saves elsewhere: both are named)
+                    y += row({r.x, y, r.w, 0}, launcher::caps().runsTools ? tr("Build folder") : tr("Data folder"), launcher::pathText(app.gameBuild()));
+                    if (launcher::caps().runsTools)
+                        y += row({r.x, y, r.w, 0}, launcher::caps().hasModsPage ? tr("Saves and mods") : tr("Saves"), launcher::pathText(app.savesFolder()));
+                    if (launcher::caps().hasDataChoice)
+                    {
+                        using Place = App::DataPlace;
+                        const Place place = app.dataPlace();
+                        para(r, y, place == Place::Fixed ? tr("Another program chose this folder, so it can't be changed here.")
+                                                         : tr("You can keep your saves somewhere else. They are copied there and nothing is deleted."),
+                             theme::kFaint);
+                        std::vector<ui::RowButton> buttons{{tr("Open") + "##home", ButtonStyle::Ghost, theme::icon::kFolder},
+                                                           {tr("Change folder") + "##home", ButtonStyle::Ghost, 0, !locked && place != Place::Fixed}};
+                        if (place == Place::Chosen)
+                            buttons.push_back({tr("Use the default") + "##home", ButtonStyle::Ghost, 0, !locked});
+                        const int hit = ui::buttonRow(r, y, buttons, theme::tap(38));
+                        if (hit == 0)
+                            launcher::openFolder(app.savesFolder());
+                        else if (hit == 1)
+                            pickFolder(tr("Choose the data folder"), app.savesFolder().parent_path(),
+                                       [&app](const std::filesystem::path &f) { app.startHomeSet(f); });
+                        else if (hit == 2)
+                            app.startHomeReset();
+                    }
+                }
                 // the disc: where it is, remembered; a copy into the data home only when asked
                 if (app.disc.ok)
                 {
                     y += row({r.x, y, r.w, 0}, tr("Disc"),
                                  launcher::documents::isUri(app.iso) ? launcher::documents::displayName(app.iso) : launcher::pathText(app.iso));
                     const bool inHome = launcher::pathText(app.iso).rfind(launcher::pathText(app.paths.disc), 0) == 0;
-                    if (app.homeMode() && !inHome && launcher::caps().hasDiscInstall)
+                    if (app.homeMode() && !inHome && launcher::caps().hasDataHome)
                     {
                         std::error_code ec;
                         const double size = double(std::filesystem::file_size(app.iso, ec));
@@ -1296,25 +1432,54 @@ namespace screens
                         else if (action(r, y, tr("Copy the disc to the data folder"), ButtonStyle::Ghost, theme::icon::kDisc, !locked))
                             g_confirm = "disc";
                     }
+                    if (app.discShrinkable())
+                    {
+                        if (g_confirm == "shrink")
+                        {
+                            para(r, y, shrinkText(app), theme::kText);
+                            if (action(r, y, tr("Make the smaller copy"), ButtonStyle::Primary, theme::icon::kDisc, !locked))
+                            {
+                                g_confirm.clear();
+                                app.startShrinkDisc();
+                            }
+                        }
+                        else if (action(r, y, tr("Make the disc image smaller"), ButtonStyle::Ghost, theme::icon::kDisc, !locked))
+                            g_confirm = "shrink";
+                    }
+                }
+                // the compiler's build folders: a big part of an install that the game does not need to run (model/build_clean.h)
+                if (launcher::caps().runsTools)
+                {
+                    if (app.buildFilesBytes == -1 && !app.busy())
+                        app.measureBuildFiles();
+                    if (app.buildFilesBytes > 0)
+                    {
+                        y += row({r.x, y, r.w, 0}, tr("Build files"), gigabytes(double(app.buildFilesBytes)));
+                        if (action(r, y, tr("Delete build files"), ButtonStyle::Ghost, theme::icon::kClose, app.canCleanBuild()))
+                            openDialog(Dialog::CleanBuild);
+                    }
                 }
             }
             divider(r, y);
 
-            drawLookSettings(app, r, y);
-            divider(r, y);
+            if (gamePages)
+            {
+                drawLookSettings(app, r, y);
+                divider(r, y);
+            }
 
-            if ((launcher::os::kWindows || launcher::graphics::windowsPreview()) && launcher::caps().spawnsGame) // the renderer, the upscaler, DLSS (graphics_page.cpp)
+            if (gamePages && (launcher::os::kWindows || launcher::graphics::windowsPreview()) && launcher::caps().spawnsGame) // the renderer, the upscaler, DLSS (graphics_page.cpp)
             {
                 drawGraphicsSettings(app, r, y);
                 divider(r, y);
             }
-            else if (launcher::os::kMac && launcher::caps().spawnsGame) // [sa] M1: the upscaler and MetalFX frame generation
+            else if (gamePages && launcher::os::kMac && launcher::caps().spawnsGame) // [sa] M1: the upscaler and MetalFX frame generation
             {
                 drawMacGraphicsSettings(app, r, y);
                 divider(r, y);
             }
 
-            if (launcher::os::kAndroid)
+            if (gamePages && launcher::os::kAndroid)
             {
                 drawLsfgSettings(app, r, y);
                 divider(r, y);
@@ -1418,8 +1583,9 @@ namespace screens
                 divider(r, y);
             }
 
-            eyebrowRow(r, y, tr("PROFILES"));
+            if (gamePages)
             {
+                eyebrowRow(r, y, tr("PROFILES"));
                 const bool busy = app.busy();
                 para(r, y, tr("A copy of your settings to keep or share. No saves or personal details in it."),
                      theme::kFaint);
@@ -1474,13 +1640,22 @@ namespace screens
                     app.profileAction("restore", "");
                 if (!app.profileMessage.empty())
                     para(r, y, app.profileMessage, theme::kTeal);
+                divider(r, y);
             }
-            divider(r, y);
             eyebrowRow(r, y, tr("THE GAME'S SETTINGS"));
             para(r, y, launcher::caps().touchFirst
                       ? tr("Graphics, sound and controls are in the game's pause menu.")
-                      : tr("Graphics, sound and controls are in the game: press F2."),
+                      : trf("Graphics, sound and controls are in the game: press {0}.", {core::kGame.settingsKey}),
                  theme::kFaint);
+            if (sheetAvailable(Sheet::GameSettings) && action(r, y, tr("Game settings"), ButtonStyle::Secondary, theme::icon::kSettings))
+                openSheet(Sheet::GameSettings);
+            if (const float h = launcher::gamePart().drawSettings(app, {r.x, y, r.w, 0}); h > 0)
+                y += h;
+            if (!launcher::caps().hasReport) // no Logs page to say it
+            {
+                divider(r, y);
+                aboutRows(app, r, y);
+            }
             if (changed)
                 app.saveSettings();
             return y;
@@ -1672,7 +1847,7 @@ namespace screens
             const bool showKeys = launcher::caps().hasFileManager; // keyboard keys: a phone has none (its caps stand for "a desktop")
             if (showKeys)
                 eyebrowRow(r, y, tr("KEYS"));
-            using gtasa::toolkeys::Tool;
+            using core::toolkeys::Tool;
             const std::string kScreenshot = app.toolKeyOrTrainer(int(Tool::Screenshot)), kBug = app.toolKeyOrTrainer(int(Tool::BugCapture)),
                               kReport = app.toolKeyOrTrainer(int(Tool::Report)), kRecord = app.toolKeyOrTrainer(int(Tool::Record)),
                               kDebug = app.toolKeyOrTrainer(int(Tool::DebugOverlay));
@@ -1693,6 +1868,8 @@ namespace screens
             for (size_t ki = 0; showKeys && ki < std::size(keys); ++ki)
             {
                 const auto &k = keys[ki];
+                if ((k.first == kDebug && !app.hasTool(int(Tool::DebugOverlay))) || (k.first == kReport && !app.hasTool(int(Tool::Report))))
+                    continue;
                 const float kw = measure(kFontSemibold, px(12), k.first) + px(16);
                 rectEx({r.x, y + px(3), kw, px(22)}, theme::kSurfaceHi, theme::kSurfaceHi, px(5), theme::ink(0.10f), ui::hairline());
                 ui::label(kFontSemibold, px(12), {r.x, y + px(3), kw, px(22)}, theme::kText, k.first, ui::Align::Centre);
@@ -1701,14 +1878,7 @@ namespace screens
             }
             if (showKeys)
                 divider(r, y);
-            eyebrowRow(r, y, tr("ABOUT"));
-            y += row({r.x, y, r.w, 0}, tr("App"), "GTA San Andreas Recompiled");
-            y += row({r.x, y, r.w, 0}, tr("Version"), app.sourceVersion);
-            y += row({r.x, y, r.w, 0}, tr("Folder"), launcher::pathText(app.root));
-            y += row({r.x, y, r.w, 0}, "Python", app.pythonText);
-            y += px(6);
-            para(r, y, tr("Unofficial, GPL-3.0. Grand Theft Auto belongs to Rockstar Games / Take-Two. No game code or data is included."),
-                 theme::kFaint);
+            aboutRows(app, r, y);
             return y;
         }
 
@@ -1793,6 +1963,7 @@ namespace screens
         case Sheet::Offline: title = TR_NOOP("Manual setup"); break;
         case Sheet::Achievements: title = TR_NOOP("Achievements"); break;
         case Sheet::Report: title = TR_NOOP("Report a problem"); break;
+        case Sheet::GameSettings: title = TR_NOOP("Game settings"); break;
         default: break;
         }
         const std::string titleText = title[0] ? tr(title) : std::string();
@@ -1841,6 +2012,7 @@ namespace screens
         {
         case Sheet::Saves: bottom = saves(app, content); break;
         case Sheet::Settings: bottom = settings(app, content); break;
+        case Sheet::GameSettings: bottom = drawGameSettings(app, content); break;
         case Sheet::Language: bottom = language(app, content); break;
         case Sheet::Logs: bottom = logs(app, content); break;
         case Sheet::Folder: bottom = folder(app, content); break;

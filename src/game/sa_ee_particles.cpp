@@ -693,7 +693,7 @@ namespace gtasa::eenative
         if (count)
         {
             const float step = ctx->f[12];
-            const sa_hook::CheckpointDefer defer(&runtime->eeScheduler()); // our place in the list is on our own stack
+            const core::hook::CheckpointDefer defer(&runtime->eeScheduler()); // our place in the list is on our own stack
             const Frame frame(g);
             for (uint32_t p = g.word(particles); p; ++turns)
             {
@@ -754,7 +754,7 @@ namespace gtasa::eenative
             }
             const uint32_t camera = GPR_U32(ctx, 5);
             const float brightness = ctx->f[12];
-            const sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
+            const core::hook::CheckpointDefer defer(&runtime->eeScheduler());
             const Frame frame(g);
             const uint32_t texture = g.word(g.word(emitter + kTextures));
             Drawing d{g, frame.at + kTemp, emitter, 0u, brightness, texture, GPR_U32(ctx, 21), true};

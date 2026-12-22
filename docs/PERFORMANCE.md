@@ -156,7 +156,8 @@ fast). A few places have a `step < 0.5` branch that never ran on the console and
   corrected.
 
 Other code does something once a frame and so more often at a higher rate (bikes that hung in the air at the top of a hop, cars
-and bikes that slowed down too soon without gas). `src/game/sa_timing_physics.cpp` makes these act as at 30 fps; its first lines
+and bikes that slowed down too soon without gas, cars that rocked too long and were parked with a wheel in the air).
+`src/game/sa_timing_physics.cpp` makes these act as at 30 fps; its first lines
 say what each one was. `timing phys` shows the list, `timing phys <name|all> 0|1` and `SA_TIMING_PHYS[_NAME]=0` turn them off.
 
 To test frame-rate effects without a fast machine: `SA_TIMING_STEP_MS=8` gives every frame exactly 8 ms of game time
@@ -399,6 +400,7 @@ checks which textures changed. That ran on the game thread; now a thread of its 
   `--only models --mods DIR`: PC cars and peds; the marks are compared too, and each car's matrix with the vehicle it was taken for.
 - The write watch (Windows) asks only about the memory blocks with textures in them: 138,482 chains compared, none differed; Las Vegas
   strip 87 to 100 fps on a Core Ultra 9, 72 to 80 on a Ryzen 7 8840U. `PS2X_WRITE_WATCH_RANGES=0`: all of the memory at every kick.
+  Code that reads the generations of other pages (Stories' replay of unchanged packets) calls `ps2writewatch::watchEverything()`.
 
 Not built: the next game tick beside the drawing pass ("build draw lists" on another thread). The drawing pass is guest code
 that reads the live world: it walks the visible entities, writes into them (visibility flags, distances, animation matrices,
@@ -1066,6 +1068,10 @@ in the picture (2026-12-20, gs_hw.cpp `trimGrass`, `grassDraw`):
 
 For weak chips, Grass: Simple (the Battery profile) draws one pass without depth: `PS2X_HW_GRASS_FLAT=1`, live `gsgrass flat 0|1`. Thick wheat
 looks softer, and patches of ground no longer show through it.
+
+On phones and tablets the Balanced profile (an A17 Pro iPad, Adreno 640 to 725, Mali-G7xx) starts with Grass: Simple too (0.1.3, issue 68: an iPad mini 7
+dropped frames walking in grass at render scale 2x and up). Wheat costs by pixels, and render scale 2x to 3x is four to nine times the pixels of a
+2266 x 1488 screen; the setting is the player's to change, and High keeps On.
 
 Windows PC, 2412 x 1508 drawn, stopped world, no mods, million pixels shaded by the grass in one frame:
 

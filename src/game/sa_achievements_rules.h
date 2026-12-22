@@ -6,19 +6,22 @@
 // Header-only, standard C++ (the headless check includes it).
 #pragma once
 
+#include "core/achievements/rules.h"
+
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
+#include <iterator>
+
+namespace gtasa::ach
+{
+    // Our disc's SLUS_209.46 as RetroAchievements lists it (core/achievements/session.h ps2GameHash)
+    inline constexpr const char *kSupportedHash = "fe8b1b6c64c24e7eaaef6de8af1aeb9e";
+    inline constexpr const char *kBootName = "SLUS_209.46";
+}
 
 namespace gtasa::ach::rules
 {
-    struct Rule
-    {
-        const char *id;     // the name a source passes to ruleHit
-        bool counts;        // true: using it locks the session
-        const char *reason; // the lock's reason text (the first one is kept and shown); "" for rows that do not count
-        const char *what;   // one line for the docs and the `ach rules` command
-    };
+    using ::core::ach::rules::Rule;
 
     // Decisions marked (proposal) are the ones the user has still to confirm.
     inline constexpr Rule kRules[] = {
@@ -43,19 +46,8 @@ namespace gtasa::ach::rules
         {"visual-mods", false, "", "textures, models, sounds, text and the camera, display and control settings; opening the trainer or F2 without using it"},
     };
 
-    inline const Rule *ruleById(const char *id)
-    {
-        for (const Rule &r : kRules)
-            if (std::strcmp(r.id, id) == 0)
-                return &r;
-        return nullptr;
-    }
-    // the lock's reason for `id`, or nullptr when the id does not count (or is not in the table)
-    inline const char *lockReasonFor(const char *id)
-    {
-        const Rule *r = ruleById(id);
-        return r && r->counts ? r->reason : nullptr;
-    }
+    inline const Rule *ruleById(const char *id) { return ::core::ach::rules::ruleNamed({kRules, std::size(kRules)}, id); }
+    inline const char *lockReasonFor(const char *id) { return ::core::ach::rules::reasonOf({kRules, std::size(kRules)}, id); }
 
     // The disc files whose replacement by an enabled mod counts (row "mod-gameplay-data"); normalized disc paths
     inline constexpr const char *kDataFiles[] = {"DATA/HANDLING.CFG", "DATA/WEAPON.DAT", "DATA/PED.DAT", "DATA/PEDSTATS.DAT"};

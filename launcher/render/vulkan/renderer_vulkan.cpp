@@ -17,6 +17,7 @@
 //   its current transform, the extent is swapped for 90 / 270 degrees as Android's pre-rotation guide says).
 // - SA_LAUNCHER_VK_DEBUG=1: the Khronos validation layer, its messages on stderr as [vulkan].
 #include "render/renderer.h"
+#include "core/game.h"
 
 #include "platform/platform.h"
 #include "render/draw.h"
@@ -389,7 +390,7 @@ namespace render
             }
 
             VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-            app.pApplicationName = "GTA San Andreas Recompiled";
+            app.pApplicationName = core::kGame.name;
             app.apiVersion = VK_API_VERSION_1_1;
             VkInstanceCreateInfo info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
             info.pApplicationInfo = &app;

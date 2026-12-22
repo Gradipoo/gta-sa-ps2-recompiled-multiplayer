@@ -42,6 +42,11 @@ VERY_SLOW = 600
 # ("game" = the built game). Keep the commit set as fast as it is: a gate that is slow or needs a build goes to merge only.
 GATES = [
     ("duplicates", "{py} tools/check_duplicates.py", ALL, SLOW, ["tools/check_duplicates.py"]),
+    # one copy of game-neutral code for both games (docs/SHARED_CODE.md): copies between games/<g>/ and the rest, a game using
+    # San Andreas' src/game/, a shared folder that knows a game
+    ("shared_code", "{py} tools/check_shared_code.py", ALL, SLOW, ["tools/check_shared_code.py", "tools/shared_code_baseline.json"]),
+    # the folders the gates above leave out until their port stage (tools/parked_paths.txt): well formed, and the list only shrinks
+    ("parked", "{py} tools/parked.py", ALL, SLOW, ["tools/parked.py", "tools/parked_paths.txt"]),
     ("platform_rules", "{py} tools/check_platform_rules.py --no-duplicates", ALL, SLOW, ["tools/check_platform_rules.py"]),
     ("docs", "{py} tools/check_docs.py", ALL, SLOW, ["tools/check_docs.py"]),
     ("offline_setup", "{py} tools/gen_offline_setup.py --check", ALL, SLOW, ["tools/gen_offline_setup.py"]),
@@ -99,7 +104,7 @@ ALLOWED_SKIPS = {
 GAME_TEXTS = ["=src/*.cpp", "=src/*.h", "=src/*.inc", "=src/*.mm", "=src/ui/lang/*"]
 INPUTS = {
     "duplicates": ["tools/check_duplicates.py", "=tools/*", "=src/*", "=launcher/*", "=tests/*"],
-    "old_python": ["tools/py_compat_check.py", "tests/tools/test_py_compat.py", "=*.py"],
+    "old_python": ["tools/py_compat_check.py", "tests/tools/test_py_compat.py", "=*.py", "=tools/parked_paths.txt"],
     "modes": ["tools/mode_check.py", "tests/race_mod/lua_main.cpp", "=tests/race_mod/*", "=modes/*", "=src/ui/lang/*", "=third_party/lua/*"],
     "race_mod": ["tools/race_mod_check.py", "tests/race_mod/lua_main.cpp", "=tests/race_mod/*", "=modes/lib/*", "=src/ui/lang/*", "=third_party/lua/*"],
     "f2_layout": ["tools/f2_layout_check.py", *GAME_TEXTS],

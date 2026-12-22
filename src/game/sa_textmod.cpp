@@ -1,8 +1,8 @@
 // [sa] See sa_textmod.h.
 #include "game/sa_textmod.h"
 #include "util/str.h" // sa_util string helpers (trimChars, splitVerb)
-#include "game/sa_hook.h" // [sa] sa_hook::tryReplace / replace
-#include "game/sa_gxt.h" // the GXT container, PC button tokens
+#include "core/guest/hook.h" // [sa] core::hook::tryReplace / replace
+#include "core/text/gxt.h" // the GXT container, PC button tokens
 #include "game/sa_addr.h" // game addresses (SLUS_209.46)
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
@@ -43,7 +43,7 @@ namespace sa::textmod
         constexpr uint32_t kMissionName = 0x24u;
         constexpr uint32_t kChunk = 64u * 1024u;
         constexpr uint32_t kMaxChunks = 64u; // 4 MB of host-made strings in guest memory at most
-        constexpr uint64_t kMaxFile = 64ull << 20;
+        constexpr uint64_t kMaxFile = 0x7FFFFFFFull;
         const char *const kLangName[] = {"American", "French", "German", "Italian", "Spanish"};
         const char *const kLangFile[] = {"TEXT/AMERICAN.GXT", "TEXT/FRENCH.GXT", "TEXT/GERMAN.GXT", "TEXT/ITALIAN.GXT", "TEXT/SPANISH.GXT"};
 
@@ -361,7 +361,7 @@ namespace sa::textmod
                 it.table = table;
                 it.key = key;
                 it.hash = hashKey(key);
-                it.text = sa::gxt::convertTokens(val, p.st.tokensMapped, p.st.tokensGeneric);
+                it.text = core::gxt::convertTokens(val, p.st.tokensMapped, p.st.tokensGeneric);
                 if (key.size() > 7)
                     ++p.longKeys;
                 ++p.perTable[table];
@@ -371,9 +371,9 @@ namespace sa::textmod
         }
 
         // ---- GXT (PC and PS2 share the layout: version 4, TABL / TKEY / TDAT) ----
-        using sa::gxt::RawGxt; // the GXT container and the PC button tokens: src/game/sa_gxt.h
-        using sa::gxt::RawTable;
-        using sa::gxt::readGxt;
+        using core::gxt::RawGxt; // the GXT container and the PC button tokens: src/core/text/gxt.h
+        using core::gxt::RawTable;
+        using core::gxt::readGxt;
 
         void parseGxt(const std::string &raw, Parsed &p)
         {
@@ -403,14 +403,14 @@ namespace sa::textmod
                             else
                                 s += static_cast<char>(c);
                         }
-                        it.text = sa::gxt::convertTokens(s, p.st.tokensMapped, p.st.tokensGeneric);
+                        it.text = core::gxt::convertTokens(s, p.st.tokensMapped, p.st.tokensGeneric);
                     }
                     else
                     {
                         std::string s;
                         for (size_t i = 0; i + 1 < bytes.size(); i += 2)
                             putGame(s, static_cast<char32_t>(static_cast<unsigned char>(bytes[i]) | (static_cast<unsigned char>(bytes[i + 1]) << 8)), p.st);
-                        it.text = sa::gxt::convertTokens(s, p.st.tokensMapped, p.st.tokensGeneric);
+                        it.text = core::gxt::convertTokens(s, p.st.tokensMapped, p.st.tokensGeneric);
                     }
                     p.items.push_back(std::move(it));
                 }
@@ -979,7 +979,7 @@ namespace sa::textmod
                                  !off && gtasa::mods::current(), [] { g_on = false; });
         if (off || !gtasa::mods::current())
             return;
-        if (!sa_hook::tryReplace(runtime, ::gtasa::addr::kFnTextGet, &getHook, g_orig))
+        if (!core::hook::tryReplace(runtime, ::gtasa::addr::kFnTextGet, &getHook, g_orig))
             std::fprintf(stderr, "[sa-textmod] cannot hook CText::Get 0x%x: text mods are listed but not applied\n", ::gtasa::addr::kFnTextGet);
         // textmod [status|list|get KEY [TABLE]|reload|on|off]
         ps2control::addCommand("textmod", [](const std::string &args, ps2control::Reply reply) { command(args, std::move(reply)); });

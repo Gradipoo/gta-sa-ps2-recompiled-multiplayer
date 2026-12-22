@@ -196,7 +196,7 @@ class Scripts(unittest.TestCase):
         self.assertEqual(check("ID=ubuntu\n", False), (0, ""))
         with open(os.path.join(REPO, "start.sh"), encoding="utf-8") as f:
             script = f.read()
-        self.assertLess(script.index("--check-platform || exit 1"), script.index("tools/build.py --launcher"))
+        self.assertLess(script.index("--check-platform || exit 1"), script.index('python3 "$GAME_SCRIPT"'))
 
     def test_windows_script_never_reads_path_inside_brackets(self):
         # issue 4: cmd fills %PATH% in while it reads a whole ( ) block; a quoted "C:\\Program Files (x86)\\..." there ends it
@@ -230,6 +230,7 @@ class Scripts(unittest.TestCase):
             os.makedirs(os.path.join(tree, "tools"))
             for name in ["start.sh", "VERSION"] + ["tools/" + f for f in os.listdir(os.path.join(REPO, "tools")) if f.endswith(".py")]:
                 shutil.copy2(os.path.join(REPO, name), os.path.join(tree, name))
+            shutil.copytree(os.path.join(REPO, "tools", "games"), os.path.join(tree, "tools", "games"))
             build = os.path.join(tmp, "build")
             os.makedirs(build)
             # the stub: writes a compiler failure into the launcher's build log and fails

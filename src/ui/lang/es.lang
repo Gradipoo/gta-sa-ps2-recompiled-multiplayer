@@ -157,7 +157,7 @@ Below 40 real fps	Por debajo de 40 fps reales
 Below 50 real fps	Por debajo de 50 fps reales
 Below 60 real fps	Por debajo de 60 fps reales
 Better lighting on HD vehicle parts. Applies after a restart.	Mejor iluminación en piezas de vehículos HD. Se aplica tras reiniciar.
-Big script packs need this. Changing it restarts the scripts.	Los paquetes grandes de scripts lo necesitan. Cambiarlo reinicia los scripts.
+On for every mod. Turn it off if you don't trust this mod's scripts: the ones that need it stop.	Activado en todos los mods. Apágalo si no te fías de los scripts de este mod: los que lo necesiten se detienen.
 Bigger rows and buttons in menus. Auto turns it on for touch screens.	Filas y botones más grandes en los menús. Auto lo activa en pantallas táctiles.
 Bikes	Motos y bicis
 Bilinear (original)	Bilineal (original)
@@ -1541,7 +1541,6 @@ a mod's new vehicle	vehículo nuevo de un mod
 add	añadir
 all {0} off	los {0} desactivados
 all {0} on	los {0} activados
-allowed	permitido
 also touches	también toca
 also touches: {0}	también toca: {0}
 also used by: {0}	también la usa: {0}
@@ -1550,7 +1549,6 @@ and {0} more	y {0} más
 animation file	archivo de animación
 animation files	archivos de animación
 animation files applied	archivos de animación aplicados
-asked	pedida
 back	atrás
 blank	vacío
 break your save.	dañar tu partida.
@@ -1672,6 +1670,7 @@ your sign-in expired.	tu sesión caducó.
 {0} thing(s) are left out by the loader (the mod's switch row says why).	El cargador omite {0} elemento(s) (la fila del interruptor del mod dice por qué).
 {0} toggles it too.	{0} también lo cambia.
 {0} unlock(s) could not be sent and were dropped.	{0} desbloqueo(s) no se pudieron enviar y se descartaron.
+{0}: {1}. {2} lost this key.	{0}: {1}. {2} ha perdido esta tecla.
 {0}: cleared	{0}: borrado
 {0}: defaults restored	{0}: valores predeterminados restaurados
 {0}: done	{0}: listo
@@ -1701,9 +1700,6 @@ your sign-in expired.	tu sesión caducó.
 32 MB (PS2)	32 MB (PS2)
 4. Restart if the game asks.	4. Reinicia si el juego lo pide.
 4:3 (original)	4:3 (original)
-5. If the mod WANTS script access, open the Mod Bay ({0}), select it and press A.	5. Si el mod PIDE acceso a scripts, abre la Mod Bay ({0}), selecciónalo y pulsa A.
-5. If the mod WANTS script access, open the Mod Bay from the Mods tab, select it and tap Allow script access.	5. Si el mod PIDE acceso a scripts, abre la Mod Bay en la pestaña Mods, selecciónalo y toca Permitir acceso a scripts.
-5. If the mod WANTS script access, open the Mod Bay from the Mods tab, select it, press R3 and choose Allow script access.	5. Si el mod PIDE acceso a scripts, abre la Mod Bay en la pestaña Mods, selecciónalo, pulsa R3 y elige Permitir acceso a scripts.
 Audio	Audio
 Auto	Auto
 CLEO	CLEO
@@ -2005,7 +2001,7 @@ Trucks / Heavy	Camiones / Pesados
 Vehicle mission	Misión de vehículo
 NOT TRIED YET	SIN PROBAR
 PARTLY	EN PARTE
-NEEDS SCRIPT ACCESS	NECESITA ACCESO A SCRIPTS
+SCRIPT ACCESS OFF	ACCESO A SCRIPTS QUITADO
 REPLACED	REEMPLAZADO
 Race each other	Echar una carrera
 Fight each other	Pelear entre vosotros
@@ -2024,13 +2020,14 @@ It works in part. Files the game can't use: {0}, for example {1}.	Funciona en pa
 It works in part. Its archive of the whole game's files is left out: {1}.	Funciona en parte. Se omite su archivo con los datos de todo el juego: {1}.
 It works in part. Scripts that stopped: {0}, for example {1}.	Funciona en parte. Scripts que se detuvieron: {0}, por ejemplo {1}.
 Its script ran for a while and then stopped: {1}.	Su script funcionó un rato y luego se detuvo: {1}.
+A script of it has a mistake and does not run: {1}	Uno de sus scripts tiene un error y no se ejecuta: {1}
 It needs another mod that is missing or off: {1}.	Necesita otro mod que falta o está desactivado: {1}.
 There are only PC plug-ins in it. They can't run here.	Solo contiene complementos de PC. Aquí no pueden funcionar.
 Its script needs the PC game and can't run here: {1}.	Su script necesita el juego de PC y no puede funcionar aquí: {1}.
 None of its files fit this game. It is for a PC plug-in or another game.	Ninguno de sus archivos sirve para este juego. Es para un complemento de PC o para otro juego.
 The game can't read this kind of file: {1}.	El juego no puede leer este tipo de archivo: {1}.
 It is still packed: {1}. Unpack it and install what is inside.	Aún está comprimido: {1}. Descomprímelo e instala lo que hay dentro.
-Its script stopped. It needs script access: {1}.	Su script se detuvo. Necesita acceso a scripts: {1}.
+You took its script access away, so its script stopped: {1}.	Le quitaste el acceso a scripts, así que su script se detuvo: {1}.
 Another mod replaces all its files: {1}. To use this one, let it load later.	Otro mod reemplaza todos sus archivos: {1}. Para usar este, haz que cargue después.
 There is only a readme or pictures in it.	Solo contiene un léeme o imágenes.
 The game has not loaded this mod yet. Start the game to see if it works.	El juego aún no ha cargado este mod. Inicia el juego para ver si funciona.
@@ -2375,6 +2372,7 @@ Saves where you stand. The save in this slot is replaced.	Guarda donde estás. L
 Saves where you stand.	Guarda donde estás.
 Save in one of your eight slots	Guardar en una de tus ocho ranuras
 Quick saves and autosaves never replace one of your eight saves.	Los guardados rápidos y automáticos nunca reemplazan una de tus ocho partidas.
+Quick saves and autosaves never replace your own saves.	Los guardados rápidos y los autoguardados nunca sustituyen a tus propias partidas.
 Tap here to give up	Toca aquí para dejarlo
 Press {0} to answer	Pulsa {0} para responder
 Hold {0} to answer	Mantén {0} para responder
@@ -2418,3 +2416,84 @@ Resting: it makes nothing faster here right now.	En pausa: ahora mismo aquí no 
 At work now.	Funcionando ahora.
 Resting: not needed right now.	En pausa: ahora no hace falta.
 The grass that grows on the ground. Simple is easier on a weak graphics chip.	La hierba que crece en el suelo. Simple exige menos a un chip gráfico débil.
+Orientation	Orientación
+Which way up you play. Auto turns with the phone.	En qué posición juegas. Auto gira con el teléfono.
+Portrait	Vertical
+Landscape	Horizontal
+Aim by turning the phone	Apuntar girando el móvil
+At 100 % the camera turns as far as the phone does.	Al 100 % la cámara gira tanto como el móvil.
+For the gyro only.	Solo para el giroscopio.
+Gyro speed	Velocidad del giroscopio
+How strongly the phone vibrates.	Con qué fuerza vibra el móvil.
+Leaning it	Inclinándolo
+Look left and right by	Mirar a los lados
+Phone	Móvil
+Reverse left and right	Invertir izquierda y derecha
+Reverse up and down	Invertir arriba y abajo
+The camera follows the phone's movement.	La cámara sigue el movimiento del móvil.
+The phone vibrates where a controller would. A connected controller vibrates by itself.	El móvil vibra cuando lo haría un mando. Un mando conectado vibra por sí mismo.
+Turn the phone as if you looked around with it, or lean it like a steering wheel.	Gira el móvil como si miraras con él, o inclínalo como un volante.
+Turning it	Girándolo
+Vibrate the phone	Vibrar el móvil
+Vibration strength	Fuerza de la vibración
+A tattoo for each part of the body.	Un tatuaje para cada parte del cuerpo.
+A tattoo for this part of the body. Left / Right try the next one, Enter opens the whole list.	Un tatuaje para esta parte del cuerpo. Izquierda / Derecha prueban el siguiente, Enter abre toda la lista.
+Back to plain CJ: no tattoos, hats, glasses, chains, watches or costume, and the plain haircut, torso, legs and shoes.	Vuelve al CJ básico: sin tatuajes, sombreros, gafas, cadenas, relojes ni disfraz, y con el corte de pelo, el torso, las piernas y los zapatos de siempre.
+CJ's haircut. Left / Right try the next one, Enter opens the whole list.	El corte de pelo de CJ. Izquierda / Derecha prueban el siguiente, Enter abre toda la lista.
+Caps, hats, helmets and bandanas. Left / Right try the next one, Enter opens the whole list.	Gorras, sombreros, cascos y bandanas. Izquierda / Derecha prueban el siguiente, Enter abre toda la lista.
+Chains and necklaces. Left / Right try the next one, Enter opens the whole list.	Cadenas y collares. Izquierda / Derecha prueban el siguiente, Enter abre toda la lista.
+Change CJ's clothes, haircut and tattoos from anywhere: every piece the shops sell, and outfits you keep.	Cambia la ropa, el pelo y los tatuajes de CJ desde cualquier sitio: todas las prendas de las tiendas y los conjuntos que guardes.
+Costume	Disfraz
+Glasses and masks	Gafas y máscaras
+Glasses, shades and face masks. Left / Right try the next one, Enter opens the whole list.	Gafas, gafas de sol y máscaras. Izquierda / Derecha prueban el siguiente, Enter abre toda la lista.
+Haircut	Corte de pelo
+Hat	Sombrero
+Keep how CJ looks as outfit {0}	Guardar el aspecto de CJ como conjunto {0}
+Keep how CJ looks now as an outfit and put it on again later.	Guarda el aspecto actual de CJ como conjunto y póntelo otra vez más tarde.
+Keeps what CJ wears now in this outfit. It replaces what was there and is kept between runs.	Guarda en este conjunto lo que CJ lleva ahora. Sustituye lo que había y se conserva al cerrar el juego.
+Left chest	Pecho izquierdo
+Left lower arm	Antebrazo izquierdo
+Left upper arm	Brazo izquierdo (arriba)
+Legs	Piernas
+Lower back	Zona lumbar
+Necklace	Collar
+No player yet	Todavía no hay jugador
+No price list	Sin lista de precios
+Not in the list	No está en la lista
+Outfit {0} is empty	El conjunto {0} está vacío
+Outfit {0} on	Conjunto {0} puesto
+Outfit {0} saved	Conjunto {0} guardado
+Outfits	Conjuntos
+Plain CJ	CJ básico
+Put on outfit {0}	Ponerse el conjunto {0}
+Puts it on CJ now. It stays in the game's save like clothes bought in a shop.	Se lo pone a CJ ya. Se queda en la partida guardada como la ropa comprada en una tienda.
+Puts on the clothes, haircut and tattoos kept in this outfit.	Pone la ropa, el pelo y los tatuajes guardados en este conjunto.
+Right chest	Pecho derecho
+Right lower arm	Antebrazo derecho
+Right upper arm	Brazo derecho (arriba)
+Shirts, jackets and tops. Left / Right try the next one, Enter opens the whole list.	Camisas, chaquetas y camisetas. Izquierda / Derecha prueban el siguiente, Enter abre toda la lista.
+Shoes	Zapatos
+Shoes and boots. Left / Right try the next one, Enter opens the whole list.	Zapatos y botas. Izquierda / Derecha prueban el siguiente, Enter abre toda la lista.
+Stomach	Estómago
+Take everything off	Quitarlo todo
+Take it off	Quitar
+Takes this piece off. CJ is built again with it gone.	Quita esta prenda. CJ se vuelve a montar sin ella.
+Tattoos	Tatuajes
+The game's price list was not found	No se encontró la lista de precios del juego
+The game's shop price list could not be read, so there is nothing to choose from.	No se pudo leer la lista de precios de las tiendas, así que no hay nada que elegir.
+The host turned the trainer off	El anfitrión apagó el trainer
+These clothes are CJ's. They show when you are CJ again (Player > Skin > Reset to CJ).	Esta ropa es de CJ. Se ve cuando vuelves a ser CJ (Jugador > Skin > Volver a CJ).
+Torso	Torso
+Trousers and shorts. Left / Right try the next one, Enter opens the whole list.	Pantalones y pantalones cortos. Izquierda / Derecha prueban el siguiente, Enter abre toda la lista.
+Upper back	Espalda
+Wardrobe	Armario
+Wardrobe (clothes)	Armario (ropa)
+Watch	Reloj
+Watches. Left / Right try the next one, Enter opens the whole list.	Relojes. Izquierda / Derecha prueban el siguiente, Enter abre toda la lista.
+Whole costumes, like the cop or the pimp suit. Left / Right try the next one, Enter opens the whole list.	Disfraces completos, como el de policía o el de proxeneta. Izquierda / Derecha prueban el siguiente, Enter abre toda la lista.
+You are not CJ	No eres CJ
+You are not CJ. The clothes show when you are CJ again.	No eres CJ. La ropa se verá cuando vuelvas a serlo.
+changes show later	se verá más tarde
+empty	vacío
+not found	no encontrado
+wearing	puesto

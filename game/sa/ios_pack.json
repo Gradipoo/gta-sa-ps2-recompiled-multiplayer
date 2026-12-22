@@ -1,0 +1,16 @@
+{
+  "about": "San Andreas' game pack for iPhone / iPad (tools/ios_pack.py) and its app (tools/ios.py). docs/IOS.md, The game pack.",
+  "games": {"sa": {"generated": "generated-sa"}},
+  "abi": {"file": "src/ios/pack_abi_sa.h", "name": "SA_IOS_PACK_ABI"},
+  "headers": {"own": "src/android/pack_abi.h"},
+  "elf_sha1": "f5f1965481d93dc1ff9d25a09ccc3fab0bede3bf",
+  "legacy_launcher": true,
+  "layout": "relocate_tables.json",
+  "before": ["tools/fast_functions.py"],
+  "light_vu1": true,
+  "folders": ["overlays", "fast"],
+  "sources": ["src/android/pack_entry.cpp"],
+  "defines": ["SA_PACK_HAVE_OVERLAYS=1", "sa_overlays=sa_overlays_pack", "SA_PACK_ABI=\"ios-{abi}\"",
+              "SA_PACK_ELF_SHA1=\"f5f1965481d93dc1ff9d25a09ccc3fab0bede3bf\""],
+  "includes": ["third_party/PS2Recomp/ps2xRuntime/host_include"]
+}

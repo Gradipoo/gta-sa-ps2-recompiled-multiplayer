@@ -1,11 +1,19 @@
 #include "mod_packs.h"
 
 #include "json.h"
-#include "mod_packs_data.h"
+#ifdef SA_LAUNCHER_CATALOGUE_HEADER
+#include SA_LAUNCHER_CATALOGUE_HEADER // this game's entries (tools/mod_packs.py header --game G; launcher/CMakeLists.txt SA_CATALOGUE_HEADER)
+#else
+namespace launcher::modpacks
+{ // a game without a catalogue: no entries
+    inline constexpr long kBundledSerial = 0;
+    inline const char *const kRecipePieces[] = {nullptr};
+}
+#endif
 
 #include "../core/text.h"
-#include "../../src/game/sa_mod_external.h"
-#include "../../src/game/sa_mod_install.h"
+#include "../../src/core/mods/mod_external.h"
+#include "../../src/core/mods/mod_install.h"
 #include "../../src/util/str.h"
 #include "../../src/util/update_check.h"
 #include "../../src/util/zip.h"
@@ -259,6 +267,14 @@ namespace launcher::modpacks
         return nullptr;
     }
 
+    std::string linkHost(const std::string &url)
+    {
+        if (!linkOk(url))
+            return {};
+        const size_t start = 8; // after "https://"
+        return url.substr(start, url.find_first_of(":/", start) - start);
+    }
+
     bool linkOk(const std::string &url)
     {
         static const std::string scheme = "https://";
@@ -357,11 +373,11 @@ namespace launcher::modpacks
         {
             std::vector<std::vector<std::string>> paths;
             for (const std::string &n : names)
-                if (gtasa::modinstall::isModFile(n))
+                if (core::modinstall::isModFile(n))
                     paths.push_back(pathParts(n));
-            if (paths.empty() || gtasa::modinstall::isGameFolder(names))
+            if (paths.empty() || core::modinstall::isGameFolder(names))
                 return false;
-            auto tree = [](const std::string &folder) { return gtasa::modinstall::isGameTreeFolder(lower(folder)); };
+            auto tree = [](const std::string &folder) { return core::modinstall::isGameTreeFolder(lower(folder)); };
             size_t common = paths[0].size() - 1; // the folders everything shares
             for (const auto &p : paths)
             {
@@ -415,9 +431,9 @@ namespace launcher::modpacks
         {
             if (onlyThisPack(r, names))
                 return Match::Sure;
-            return hint && !names.empty() && !gtasa::modinstall::isGameFolder(names) ? Match::Likely : Match::No;
+            return hint && !names.empty() && !core::modinstall::isGameFolder(names) ? Match::Likely : Match::No;
         }
-        const bool layout = r.layout == "game_folder" ? gtasa::modinstall::isGameFolder(names) : !names.empty();
+        const bool layout = r.layout == "game_folder" ? core::modinstall::isGameFolder(names) : !names.empty();
         std::set<std::string> kids;
         for (const std::string &n : names)
         {
@@ -460,7 +476,7 @@ namespace launcher::modpacks
         if (fs::is_directory(source, ec))
         {
             fs::recursive_directory_iterator it(source, fs::directory_options::skip_permission_denied, ec), end;
-            for (; !ec && it != end && names.size() < gtasa::modinstall::kMaxFiles; it.increment(ec))
+            for (; !ec && it != end; it.increment(ec))
             {
                 if (it->is_symlink(ec))
                 {
@@ -483,11 +499,11 @@ namespace launcher::modpacks
             return false;
         if (const std::string ext = lower(sa_util::u8(source.extension())); ext == ".7z" || ext == ".rar")
         {
-            std::vector<gtasa::modext::Listed> listed;
-            if (!gtasa::modinstall::packedFiles(source, listed, {}, why))
+            std::vector<core::modext::Listed> listed;
+            if (!core::modinstall::packedFiles(source, listed, {}, why))
                 return false;
             sizeBytes = static_cast<int64_t>(fs::file_size(source, ec));
-            for (const gtasa::modext::Listed &f : listed)
+            for (const core::modext::Listed &f : listed)
             {
                 names.push_back(f.rel);
                 std::replace(names.back().begin(), names.back().end(), '\\', '/');
@@ -502,7 +518,7 @@ namespace launcher::modpacks
         std::vector<uint8_t> dir;
         if (!in)
             return false;
-        if (!sa_util::zip::openArchive(in, fileSize, end, dir, gtasa::modinstall::kMaxFiles, 64u << 20, nullptr).empty()) // null: a zip over 4 GB too
+        if (!sa_util::zip::openArchive(in, fileSize, end, dir, ~0ull, ~0ull, nullptr).empty()) // null: a zip over 4 GB too
             return false;
         sizeBytes = static_cast<int64_t>(fileSize);
         size_t pos = 0;
@@ -594,7 +610,7 @@ namespace launcher::modpacks
         return a;
     }
 
-    std::vector<gtasa::modinstall::GamePart> packParts(const std::vector<std::string> &names, const std::vector<uint64_t> &sizes, bool archived, uint64_t &total)
+    std::vector<core::modinstall::GamePart> packParts(const std::vector<std::string> &names, const std::vector<uint64_t> &sizes, uint64_t &total)
     {
         std::vector<std::pair<std::string, uint64_t>> files;
         uint64_t all = 0;
@@ -603,23 +619,19 @@ namespace launcher::modpacks
             files.emplace_back(names[i], sizes[i]);
             all += sizes[i];
         }
-        std::vector<gtasa::modinstall::GamePart> parts = gtasa::modinstall::gameFolderParts(files, archived);
+        std::vector<core::modinstall::GamePart> parts = core::modinstall::gameFolderParts(files);
         total = parts.empty() ? all : 0;
         for (const auto &p : parts)
-            total += p.fits ? p.bytes : 0;
+            total += p.bytes;
         return parts;
     }
 
-    std::pair<uint64_t, bool> partBytes(const std::vector<gtasa::modinstall::GamePart> &parts, const std::string &match)
+    uint64_t partBytes(const std::vector<core::modinstall::GamePart> &parts, const std::string &match)
     {
-        std::pair<uint64_t, bool> out{0, true};
+        uint64_t bytes = 0;
         for (const auto &p : parts)
-            if (contains(lower(p.name), lower(match)))
-            {
-                out.first += p.bytes;
-                out.second = out.second && p.fits;
-            }
-        return out;
+            bytes += contains(lower(p.name), lower(match)) ? p.bytes : 0;
+        return bytes;
     }
 
     std::string recipeMbText(long mb)

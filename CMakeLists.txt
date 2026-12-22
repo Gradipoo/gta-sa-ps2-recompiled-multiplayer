@@ -22,8 +22,8 @@ endif()
 
 # Generated C++ from the user's own SLUS_209.46 (tools/recompile.py). Never committed.
 set(SA_GENERATED_DIR "${CMAKE_SOURCE_DIR}/generated/ee" CACHE PATH "Recompiled EE code")
-set(SA_GAME "sa" CACHE STRING "The game: sa")
-set_property(CACHE SA_GAME PROPERTY STRINGS sa)
+# Another game on the same recompiler, runtime and renderer: games/<name>/game.cmake (included below) has its sources.
+set(SA_GAME "sa" CACHE STRING "The game: sa, or the name of a folder in games/")
 
 set(PS2X_LTO "THIN" CACHE STRING "Link-time optimisation for the game: THIN (default, the game to play), OFF (quick dev builds), FULL")
 set(PS2X_PGO "" CACHE STRING "Profile-guided optimisation: empty (off), GEN (instrumented), or a .profdata path (tools/build.py --opt)")
@@ -101,39 +101,41 @@ endif()
 # code from the disc, and the recompiled code is a library of its own, libsa_game.so (the pack, target ps2GameLibrary),
 # built only when generated code is there and opened by the app at start. SA_ANDROID_PERSONAL: the old single library
 # (the recompiled code inside libmain.so, tools/android.py build --personal). The desktop builds never split.
+# [ios] The same split (docs/IOS.md "The game pack"): the app has no code from the disc, the pack is librecomp_game_sa.dylib in its
+# Frameworks/, with Android's entry point and loader (src/android/pack_entry.cpp, pack_loader.cpp).
 option(SA_ANDROID_PERSONAL "Android: the recompiled code inside libmain.so (a personal APK) instead of a game pack" OFF)
 set(SA_SPLIT OFF)
-if(ANDROID AND NOT SA_ANDROID_PERSONAL)
+if(IOS OR (ANDROID AND NOT SA_ANDROID_PERSONAL))
     set(SA_SPLIT ON)
 endif()
 set(SA_BUILD_GAME_RUNNER ${SA_HAVE_GENERATED})
 if(SA_SPLIT)
     set(SA_BUILD_GAME_RUNNER ON) # the runtime needs no generated code
-    # The pack's interface id (src/android/pack_abi.h): a hash of the runtime's headers, which fix the layout of everything
-    # the recompiled code touches, and of the pack's own interface. Both libraries get it; the app refuses a pack built
-    # from other headers. Written to sa_pack_abi.txt for tools/android.py (the APK's and the pack's metadata).
-    file(GLOB_RECURSE _sa_abi_files CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/third_party/PS2Recomp/ps2xRuntime/include/*")
-    list(APPEND _sa_abi_files "${CMAKE_SOURCE_DIR}/src/android/pack_abi.h")
-    list(SORT _sa_abi_files)
-    set(_sa_abi_text "")
-    foreach(_f IN LISTS _sa_abi_files)
-        file(READ "${_f}" _content)
-        string(REPLACE "\r\n" "\n" _content "${_content}") # a CRLF checkout is the same source
-        string(SHA1 _h "${_content}")
-        file(RELATIVE_PATH _rel "${CMAKE_SOURCE_DIR}" "${_f}")
-        string(APPEND _sa_abi_text "${_rel} ${_h}\n")
-    endforeach()
-    string(SHA1 _sa_abi "${_sa_abi_text}")
-    string(SUBSTRING "${_sa_abi}" 0 16 SA_PACK_ABI)
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_sa_abi_files})
+    # The pack's interface id (src/android/pack_abi.h): both libraries get it; the app refuses a pack built from other headers.
+    # Written to sa_pack_abi.txt for tools/android.py (the APK's and the pack's metadata).
+    include("${CMAKE_SOURCE_DIR}/src/core/pack_interface.cmake")
+    recomp_pack_interface(SA_PACK_ABI "src/android/pack_abi.h")
     file(WRITE "${CMAKE_BINARY_DIR}/sa_pack_abi.txt" "${SA_PACK_ABI}\n")
-    message(STATUS "Android: runtime / game pack split, pack interface ${SA_PACK_ABI}")
+    message(STATUS "Runtime / game pack split, pack interface ${SA_PACK_ABI}")
+    if(IOS) # there a number says which packs fit, and the id is a hint in the log (src/ios/pack_abi_sa.h)
+        set(RECOMP_PACK_HEADERS "${SA_PACK_ABI}")
+        recomp_pack_number(RECOMP_PACK_ABI "src/ios/pack_abi_sa.h" SA_IOS_PACK_ABI)
+        set(SA_PACK_ABI "ios-${RECOMP_PACK_ABI}")
+    endif()
     set(SA_PACK_ELF_SHA1 "" CACHE STRING "The pack: sha1 of the executable the generated code was recompiled from (tools/android.py pack)")
     set(SA_PACK_SOURCE "" CACHE STRING "The pack: the source version it was built from (tools/android.py pack)")
 endif()
 set(PS2X_RUNNER_SHARED OFF CACHE BOOL "" FORCE)
 set(PS2X_BUILD_RUNTIME ${SA_BUILD_GAME_RUNNER} CACHE BOOL "" FORCE)
 set(PS2X_SPLIT_RUNTIME ${SA_SPLIT} CACHE BOOL "" FORCE)
+
+if(NOT SA_GAME STREQUAL "sa")
+    if(NOT EXISTS "${CMAKE_SOURCE_DIR}/games/${SA_GAME}/game.cmake")
+        message(FATAL_ERROR "SA_GAME=${SA_GAME}: games/${SA_GAME}/game.cmake not found")
+    endif()
+    include("${CMAKE_SOURCE_DIR}/games/${SA_GAME}/game.cmake")
+    return() # everything below is San Andreas
+endif()
 
 file(GLOB_RECURSE SA_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_SOURCE_DIR}/src/*.cpp"
@@ -145,6 +147,12 @@ list(FILTER SA_SOURCES EXCLUDE REGEX "/src/(platform|rhi|render)/")
 list(FILTER SA_SOURCES EXCLUDE REGEX "/src/android/")
 # [ios] src/ios: the iOS app shell, added below for iOS only
 list(FILTER SA_SOURCES EXCLUDE REGEX "/src/ios/")
+# The code both games share (src/core, src/ui, src/settings, src/util, src/debug, src/disc; docs/SHARED_CODE.md) is the object
+# library recomp_core (src/core/core.cmake), made by the runtime with the runner's flags and linked into the game on every platform
+# (desktop, libmain.so, the iOS app); the mod manager's and RetroAchievements' files of src/core stay in this list.
+include(src/core/core.cmake)
+list(REMOVE_ITEM SA_SOURCES ${RECOMP_CORE_SOURCES})
+list(FILTER SA_SOURCES EXCLUDE REGEX "/src/core/scripts/") # the script mods' module: games with Lua 5.0 scripts (core.cmake)
 # [sa] The in-game menus' languages (src/ui/lang/*.lang, ui/gametext.h) are built into the game as text: every platform (desktop, the
 # .app, Android, iOS) has them with no file to find; a file in <data folder>/lang/ with the same code replaces one. A new file here is
 # one more language (the configure step runs again by itself).
@@ -282,6 +290,9 @@ if(SA_SPLIT)
     if(SA_HAVE_GENERATED)
         file(GLOB _sa_generated_ee CONFIGURE_DEPENDS "${SA_GENERATED_DIR}/*.cpp")
         list(APPEND SA_PACK_SOURCES ${_sa_generated_ee} "${CMAKE_SOURCE_DIR}/src/android/pack_entry.cpp")
+        if(IOS)
+            list(APPEND SA_PACK_SOURCES "${CMAKE_SOURCE_DIR}/src/ios/game_pack_stamp.cpp")
+        endif()
     else()
         set(SA_PACK_SOURCES "")
     endif()
@@ -294,6 +305,7 @@ endif()
 # [sa] F5 > Mods > Profile: the launcher's mods_meta.json model (the same file as tools/mod_profiles.py) is the game's too, not a second copy
 list(APPEND SA_SOURCES "${CMAKE_SOURCE_DIR}/launcher/model/mod_meta.cpp")
 set(PS2X_RUNNER_EXTRA_SOURCES "${SA_SOURCES}" CACHE STRING "" FORCE)
+set(PS2X_RUNNER_CORE_SOURCES "${RECOMP_CORE_SOURCES}" CACHE STRING "" FORCE)
 set(PS2X_RUNNER_MAIN "${CMAKE_SOURCE_DIR}/src/main.cpp" CACHE FILEPATH "" FORCE)
 
 set(PS2X_PARALLEL_GS_DIR "${CMAKE_SOURCE_DIR}/third_party/parallel-gs" CACHE PATH "" FORCE)
@@ -304,20 +316,10 @@ if(ANDROID)
     add_subdirectory(src/platform)
     add_subdirectory(src/rhi)
     add_subdirectory(src/render)
-    add_library(smoke SHARED src/android/smoke_main.cpp src/android/android_log.cpp)
-    target_include_directories(smoke PRIVATE "${CMAKE_SOURCE_DIR}/src")
-    target_link_libraries(smoke PRIVATE sa_render sa_platform "$<LINK_LIBRARY:WHOLE_ARCHIVE,SDL3::SDL3-static>" android log)
-    # libsaprobe.so: the launcher's device check (src/android/probe/vk_probe.cpp), run in a process of its own so a GPU
-    # driver that crashes can't take the launcher with it. Vulkan through the NDK's headers and dlopen; no SDL.
-    add_library(saprobe SHARED src/android/probe/vk_probe.cpp)
-    target_link_libraries(saprobe PRIVATE log ${CMAKE_DL_LIBS})
-    # libsa_buildmalloc.so: the compiler's allocator while the app builds the game pack (src/android/build_malloc.c); nothing links it
-    add_library(sa_buildmalloc SHARED src/android/build_malloc.c)
-    target_compile_options(sa_buildmalloc PRIVATE -O2 -fno-builtin-malloc -fno-builtin-calloc -fno-builtin-realloc -fno-builtin-free)
-    if(TARGET adrenotools)
-        target_link_libraries(saprobe PRIVATE adrenotools)
-        target_compile_definitions(saprobe PRIVATE SA_HAVE_ADRENOTOOLS=1)
-    endif()
+    include(src/android/app.cmake)
+    recomp_android_smoke("GTA San Andreas Recompiled" "sa")
+    recomp_android_probe()
+    recomp_android_build_malloc()
 endif()
 if(SA_BUILD_GAME_RUNNER)
     if(NOT ANDROID) # [android] added above
@@ -330,6 +332,7 @@ if(SA_BUILD_GAME_RUNNER)
     set(PS2X_HOST_PLATFORM_TARGET sa_host CACHE STRING "" FORCE)
 endif()
 add_subdirectory(third_party/PS2Recomp)
+recomp_core_finish() # its include folders
 if(TARGET ps2x_tests)
     target_sources(ps2x_tests PRIVATE "${CMAKE_SOURCE_DIR}/src/debug/watch.cpp")
 endif()
@@ -447,34 +450,27 @@ if(SA_BUILD_GAME_RUNNER)
     # [android] the game as libmain.so: SDL's activity calls SDL_main (src/android/game_main.cpp), which runs main.cpp's
     # main, renamed sa_game_main there (kept out of the unity batches, so the rename stays in it)
     if(ANDROID)
-        set_target_properties(ps2EntryRunner PROPERTIES OUTPUT_NAME "main")
-        target_sources(ps2EntryRunner PRIVATE src/android/game_main.cpp src/android/android_log.cpp src/android/https_android.cpp)
-        set_source_files_properties(src/main.cpp TARGET_DIRECTORY ps2EntryRunner PROPERTIES
-                                    COMPILE_DEFINITIONS "main=sa_game_main" SKIP_UNITY_BUILD_INCLUSION ON)
-        set_source_files_properties(src/android/game_main.cpp src/android/android_log.cpp src/android/https_android.cpp TARGET_DIRECTORY ps2EntryRunner
-                                    PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON SKIP_PRECOMPILE_HEADERS ON)
-        target_link_libraries(ps2EntryRunner PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,SDL3::SDL3-static>" android log)
+        recomp_android_main("${CMAKE_SOURCE_DIR}/src/main.cpp" sa_game_main
+                            "${CMAKE_SOURCE_DIR}/src/android/android_game_sa.cpp" "${CMAKE_SOURCE_DIR}/src/android/https_android.cpp")
     endif()
-    # [ios] the game as an app bundle (docs/IOS.md): one executable with the recompiled code inside - iOS runs only code
-    # signed with the app, so there is no separate pack. src/ios/ios_main.mm is the entry point (SDL's UIKit app
+    # [ios] the game as an app bundle (docs/IOS.md); the recompiled code is a library in it (SA_SPLIT), signed with the app, as
+    # iOS runs no other code. src/ios/ios_main.mm is the entry point (SDL's UIKit app
     # delegate calls it); main.cpp's main is renamed sa_game_main there, as on Android. tools/ios.py signs the bundle.
     if(IOS)
         include("${CMAKE_SOURCE_DIR}/src/ios/ios.cmake")
     endif()
     if(SA_SPLIT)
         # libmain.so: the pack loader, and the overlay dispatcher's calls compiled in (they reach the pack's overlays)
-        target_sources(ps2EntryRunner PRIVATE src/android/pack_loader.cpp)
-        set_source_files_properties(src/android/pack_loader.cpp TARGET_DIRECTORY ps2EntryRunner PROPERTIES
-                                    SKIP_UNITY_BUILD_INCLUSION ON SKIP_PRECOMPILE_HEADERS ON
-                                    COMPILE_DEFINITIONS "SA_PACK_ABI=\"${SA_PACK_ABI}\"")
-        set_property(SOURCE src/android/game_main.cpp TARGET_DIRECTORY ps2EntryRunner APPEND PROPERTY
-                     COMPILE_DEFINITIONS SA_ANDROID_SPLIT=1)
+        recomp_pack_loader()
+        target_sources(ps2EntryRunner PRIVATE src/android/pack_overlays_sa.cpp)
+        set_source_files_properties(src/android/pack_overlays_sa.cpp TARGET_DIRECTORY ps2EntryRunner PROPERTIES
+                                    SKIP_UNITY_BUILD_INCLUSION ON SKIP_PRECOMPILE_HEADERS ON)
         set_property(SOURCE "${CMAKE_SOURCE_DIR}/src/game/sa_overrides.cpp" TARGET_DIRECTORY ps2EntryRunner
                      APPEND PROPERTY COMPILE_DEFINITIONS "SA_HAVE_SA_OVERLAYS=1;SA_SPLIT_RUNTIME=1")
         if(TARGET ps2GameLibrary)
             # the pack: libsa_game.so. Its overlay registry's namespace renamed: libmain.so's sa_overlays:: functions
             # (pack_loader.cpp) are exported and would otherwise be bound in its place
-            set_target_properties(ps2GameLibrary PROPERTIES OUTPUT_NAME "sa_game")
+            set_target_properties(ps2GameLibrary PROPERTIES OUTPUT_NAME "sa_game") # iOS: recomp_ios_pack_library
             target_include_directories(ps2GameLibrary PRIVATE "${CMAKE_SOURCE_DIR}/src")
             set(_sa_pack_defs "SA_PACK_ABI=\"${SA_PACK_ABI}\"" "SA_PACK_ELF_SHA1=\"${SA_PACK_ELF_SHA1}\""
                               "SA_PACK_SOURCE=\"${SA_PACK_SOURCE}\"")
@@ -498,13 +494,17 @@ if(SA_BUILD_GAME_RUNNER)
                                         COMPILE_DEFINITIONS "${_sa_pack_defs}" SKIP_UNITY_BUILD_INCLUSION ON
                                         SKIP_PRECOMPILE_HEADERS ON)
             # every undefined symbol must be the runtime's (libmain.so): a missing one fails the link, not the phone
-            target_link_options(ps2GameLibrary PRIVATE "LINKER:--no-undefined")
+            if(IOS) # there the app's symbols are looked up when the library is loaded
+                recomp_ios_pack_library(sa)
+            else()
+                target_link_options(ps2GameLibrary PRIVATE "LINKER:--no-undefined")
+            endif()
         endif()
     elseif(EXISTS "${_sa_overlay_registry}")
         set_property(SOURCE "${CMAKE_SOURCE_DIR}/src/game/sa_overrides.cpp" TARGET_DIRECTORY ps2EntryRunner
                      APPEND PROPERTY COMPILE_DEFINITIONS "SA_HAVE_SA_OVERLAYS=1")
     endif()
-    # [sa] the build the bug capture's state.txt and the run log name (src/game/sa_bugshot.cpp, sa_diag.cpp): VERSION and the commit at configure time
+    # [sa] the build the bug capture's state.txt and the run log name (src/game/sa_bugshot.cpp, sa_diag.cpp; the capture itself is src/core/capture/problem_capture.cpp): VERSION and the commit at configure time
     file(STRINGS "${CMAKE_SOURCE_DIR}/VERSION" _sa_version LIMIT_COUNT 1)
     # a git checkout: git describe. A tree made by the launcher's update or a GitHub tarball has no .git (and may sit inside
     # somebody else's repository, which must not name it): the commit the update wrote to .sa-source-commit, else the one in the
@@ -540,20 +540,20 @@ if(SA_BUILD_GAME_RUNNER)
         target_compile_options(sa_lua PRIVATE -O2 -w)
     endif()
     target_link_libraries(ps2EntryRunner PRIVATE sa_lua)
-    # [sa] rcheevos (RetroAchievements client, MIT; src/game/sa_achievements*, docs/ACHIEVEMENTS.md): linked into the game / the phone's
+    # [sa] rcheevos (RetroAchievements client, MIT; src/core/achievements, docs/ACHIEVEMENTS.md): linked into the game / the phone's
     # host library (libmain.so), never into the game pack (ps2GameLibrary). Idle unless the achievements switch is on.
     add_subdirectory(third_party/rcheevos)
     target_link_libraries(ps2EntryRunner PRIVATE sa_rcheevos) # its headers: _sa_own below
-    # [sa] the token store's platform calls (src/game/sa_achievements_store.cpp): the Keychain / CoreFoundation (Apple), DPAPI (Windows)
+    # [sa] the token store's platform calls (src/core/achievements/store.cpp): the Keychain / CoreFoundation (Apple), DPAPI (Windows)
     if(APPLE)
         target_link_libraries(ps2EntryRunner PRIVATE "-framework Security" "-framework CoreFoundation")
     elseif(WIN32)
         target_link_libraries(ps2EntryRunner PRIVATE crypt32)
     endif()
-    # [sa] gameplay recording (src/game/sa_record.cpp, docs/RECORDING.md): macOS encodes with AVFoundation (H.264 / AAC)
+    # [sa] gameplay recording (src/core/capture/record.cpp, docs/RECORDING.md): macOS encodes with AVFoundation (H.264 / AAC)
     if(APPLE AND NOT IOS)
-        target_sources(ps2EntryRunner PRIVATE "${CMAKE_SOURCE_DIR}/src/game/sa_record_apple.mm")
-        set_source_files_properties("${CMAKE_SOURCE_DIR}/src/game/sa_record_apple.mm" TARGET_DIRECTORY ps2EntryRunner PROPERTIES
+        target_sources(ps2EntryRunner PRIVATE "${CMAKE_SOURCE_DIR}/src/core/capture/record_apple.mm")
+        set_source_files_properties("${CMAKE_SOURCE_DIR}/src/core/capture/record_apple.mm" TARGET_DIRECTORY ps2EntryRunner PROPERTIES
                                     COMPILE_OPTIONS "-fobjc-arc" SKIP_UNITY_BUILD_INCLUSION ON SKIP_PRECOMPILE_HEADERS ON)
         target_link_libraries(ps2EntryRunner PRIVATE "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo"
                               "-framework Accelerate" "-framework Foundation")
@@ -608,7 +608,7 @@ if(SA_RUNTIME_DEBUG_INFO AND MSVC)
         endif()
     endforeach()
     if(SA_BUILD_GAME_RUNNER)
-        set_source_files_properties(${SA_SOURCES} "${CMAKE_SOURCE_DIR}/src/main.cpp"
+        set_source_files_properties(${SA_SOURCES} ${RECOMP_CORE_SOURCES} "${CMAKE_SOURCE_DIR}/src/main.cpp"
             TARGET_DIRECTORY ps2EntryRunner PROPERTIES COMPILE_OPTIONS "/Z7")
         target_link_options(ps2EntryRunner PRIVATE /DEBUG)
         target_link_libraries(ps2EntryRunner PRIVATE dbghelp)
@@ -622,7 +622,7 @@ elseif(SA_RUNTIME_DEBUG_INFO AND MINGW)
         endif()
     endforeach()
     if(SA_BUILD_GAME_RUNNER)
-        set_source_files_properties(${SA_SOURCES} "${CMAKE_SOURCE_DIR}/src/main.cpp"
+        set_source_files_properties(${SA_SOURCES} ${RECOMP_CORE_SOURCES} "${CMAKE_SOURCE_DIR}/src/main.cpp"
             TARGET_DIRECTORY ps2EntryRunner PROPERTIES COMPILE_OPTIONS "-g;-gcodeview")
         target_link_options(ps2EntryRunner PRIVATE -g -Wl,--pdb=)
         target_link_libraries(ps2EntryRunner PRIVATE dbghelp)
@@ -636,7 +636,7 @@ elseif(SA_RUNTIME_DEBUG_INFO)
         endif()
     endforeach()
     if(SA_BUILD_GAME_RUNNER)
-        set_source_files_properties(${SA_SOURCES} "${CMAKE_SOURCE_DIR}/src/main.cpp"
+        set_source_files_properties(${SA_SOURCES} ${RECOMP_CORE_SOURCES} "${CMAKE_SOURCE_DIR}/src/main.cpp"
             TARGET_DIRECTORY ps2EntryRunner PROPERTIES COMPILE_OPTIONS "-gline-tables-only;-fno-omit-frame-pointer")
         target_link_options(ps2EntryRunner PRIVATE -rdynamic)
     endif()
@@ -659,7 +659,7 @@ if(SA_SANITIZE AND SA_BUILD_GAME_RUNNER AND NOT MSVC AND NOT ANDROID)
     endforeach()
     # our own sources in the runner (SA_SOURCES also lists the generated VU1 parts and overlays: those stay plain)
     set(_sa_san_sources "${CMAKE_SOURCE_DIR}/src/main.cpp")
-    foreach(_src IN LISTS SA_SOURCES)
+    foreach(_src IN LISTS SA_SOURCES RECOMP_CORE_SOURCES)
         if(_src MATCHES "^${CMAKE_SOURCE_DIR}/src/")
             list(APPEND _sa_san_sources "${_src}")
         endif()

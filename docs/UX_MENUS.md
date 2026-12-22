@@ -3,8 +3,8 @@
 Design note for the menu UX round of 2026-11-29 (playtest feedback on the trainer, the tuning garage and the settings menu,
 desktop and phone). It records what the menus looked like before, what they look like now, which keys open what, and what
 can be switched back. The code: `src/ui/menu_fit.h` (sizes, widths, placement: plain C++, tested by
-`python3 tools/menu_fit_check.py`), `src/ui/unified_menu_draw.cpp` (rail and page plan), `src/game/sa_trainer_menu.inc`
-(the trainer's page), `src/ui/settings_menu.cpp` (F2).
+`python3 tools/menu_fit_check.py`), `src/ui/unified_menu_draw.cpp` (rail and page plan), `src/ui/tab_menu.cpp` (the trainer's
+window; its pages are the game's: `src/game/sa_trainer_menu.inc`), `src/ui/settings_menu.cpp` (F2).
 
 ## 1. Before (audit of the code at d8ce7d6b)
 
@@ -241,7 +241,7 @@ install) = Ctrl+Shift plus the tool's key, *Plain F-keys* (2, the old behaviour;
 gets), *Off* (0, no direct tool keys: the tools are reached from F5). The chord is *Tool keys chord* (`controls.tool_chord`:
 Ctrl+Shift, Alt+Shift, Ctrl+Alt; Ctrl+Shift avoids Alt+F4 on Windows and the macOS Ctrl+F-key shortcuts). The per-tool keys
 (`controls.screenshot_key`, `bugshot_key`, `record_key`, `report_key`, and the new `dbg_key` F3 and `perf_key` F4) keep their
-meaning: the mode only adds the modifiers, so a key you chose yourself stays. ONE dispatcher (`src/game/sa_toolkeys.*`) reads all
+meaning: the mode only adds the modifiers, so a key you chose yourself stays. ONE dispatcher (`src/core/input/tool_keys.*`) reads all
 six tool keys; a toast names the new keys when the mode is changed. On a Mac whose function row is the media keys, hold Fn too, or
 use F5 (the tools' rows).
 
@@ -286,12 +286,12 @@ the help card, **L1 / R1 switch the tab** (F5) or the page (F2) from anywhere, *
 with chips, Select goes to the tab list / page list, Start closes. Once per frame `ui/pad_nav.cpp` turns the pad (the real one, the touch
 controls' virtual one, and the control channel's `padnav press|hold <acts>`) into the fourteen acts; F2, the keyboard map and the report
 page (Dear ImGui's focus keys are fed from the acts) read that tracker, the F5 menu gets the same acts through the pad mapping
-(`sa_padlock.h`, which also hides them from the game). The change: L1 / R1 were categories (F5) and page up / down (F2); the categories
+(`src/core/input/pad_lock.h`, which also hides them from the game). The change: L1 / R1 were categories (F5) and page up / down (F2); the categories
 are L2 / R2 now. The report page's note is typed with the letter picker (`ui/pad_typer.h`) when a pad is in use.
 
 **Opening a menu with a pad** (`controls.pad_menu_chord`, `SA_PAD_CHORD=0`: off): hold Select, press Start = the F5 menu on its tab list;
 Select + R3 = Capture now (docs/CONTROLS.md "Opening the menus with a pad"). The decisions (a Select tap is delayed to the release and handed to
-the game, a layer press is not, Start alone is the game's) are `src/game/sa_padchord_core.h`, checked by `tools/pad_nav_check.py`. A menu the pad
+the game, a layer press is not, Start alone is the game's) are `src/core/input/pad_chord_core.h`, checked by `tools/pad_nav_check.py`. A menu the pad
 opened owns the whole pad until it closes.
 
 **Dead ends** (`tools/menu_deadend_check.py`): every F5 page and every F2 page has a row the cursor can stand on (the F5 menu's cursor also stops on info rows, so a read-only list scrolls and a page that shows only information still has a way out) and is left by Backspace / Esc one level
@@ -435,9 +435,9 @@ Profiles   Profiles | Advanced
 System     Start-up | Memory and limits | Recording | Advanced
 ```
 
-- **Folds.** A category with more than 8 rows lists its sub-categories as rows marked `+` (closed) / `-` (open) with the number of
-  rows they hold; the first one starts open (in Graphics *Look*, a single row, stands on top without a fold and *Effects* under it starts open). **Enter**, a **tap** or a click, **Right** (pad: D-pad right) opens, **Left** closes - the same
-  keys and the same one tap as a page. A category of 8 rows or fewer shows its sub-categories as plain headings. Open or closed is
+- **Folds.** A category with more than one sub-category lists them as rows marked `+` (closed) / `-` (open) with the number of
+  rows they hold; all start closed (in Graphics *Look*, a single row, stands on top without a fold). **Enter**, a **tap** or a click, **Right** (pad: D-pad right) opens, **Left** closes - the same
+  keys and the same one tap as a page. Only when every sub-category holds a single row are they plain headings. Open or closed is
   remembered until the game is closed.
 - **Advanced** is the last row of a category that has rare, technical or testing rows (capacity counters, bug capture and report
   limits, the stats overlay, environment overrides, the trainer's frozen weather, profile export / import). It starts closed and
@@ -535,7 +535,7 @@ call and its id in `menuOpen()` (src/game/sa_screen2.cpp).
 
 ### The Multiplayer page
 
-`src/ui/multiplayer_page.{h,cpp}`, overlay id `multiplayer`. Entry: F2's first page ("Multiplayer") and the F5 Link tab. Three states: not connected
+`src/game/sa_multiplayer_page.{h,cpp}`, overlay id `multiplayer`. Entry: F2's first page ("Multiplayer") and the F5 Link tab. Three states: not connected
 (Paste invite, Join with a code, Games nearby; behind a row: Host a game, More), hosting (who is here; behind a row: Race, fight and more, Invite a friend, Host settings; End the game) and
 joined (the same with Rules instead of the host's two, Leave the game). One level deep; a new row goes behind one of these rows unless most
 players need it each time. Who wants to join and a running vote stand on top of every page. The touch controls' button to it (`TopAction::Multiplayer`) is there while `net::withOthers()`. What went wrong stands at the bottom in a full sentence. A guest without an answer for ten
@@ -543,7 +543,7 @@ seconds reads the reason and what to check (`src/net/reach.h`). Typing uses the 
 `mppage open|close|state|sel N|go|left|right|back`; tools/mp_button_check.py and net_play_check.py play through it.
 
 ### The Saves page
-`src/ui/saves_page.{h,cpp}`, overlay id `saves`. Entry: F2's first page ("Saves", Session section, above Multiplayer). Not in F5: the trainer can be
+`src/ui/saves_page.{h,cpp}` (shared; each game hands in a `Host`), overlay id `saves`. Entry: F2's first page ("Saves", Session section, above Multiplayer). Not in F5: the trainer can be
 off, and a host can forbid it. Rows: Quick save now; the quick saves and autosaves, newest first, then the player's own eight (a first press asks, a second loads); the eight slots to save in;
 when the game saves by itself. A red line on top says why a save is not possible now. Test command: `savespage open|close|state|sel N|go|left|right`.
 
@@ -551,10 +551,10 @@ Saves and Multiplayer are drawn by one page, `src/ui/row_page.{h,cpp}` (`ui::row
 mouse and finger. A new page of plain rows takes it and only says what its rows are.
 
 ### Achievements page (2026-12-12)
-`src/ui/achievements_page.{h,cpp}`, overlay id `achievements`. Entry: F2's first page ("Achievements", Session section; the trainer may be off) and the F5 Link tab "Achievements" (Enter / tap); closing returns to F2 / the F5 Player tab. A window like the keyboard map: header with A- / A+ / X, summary line, one state line (a button next to it for Turn on / Sign in), the cheat rule line, chips All / Locked / Unlocked / Account (Tab or L1 / R1 cycle them), a virtual list (`ui::list::ListView`, uniform rows, touch drag and wheel) and a key hint. On a touch screen the page is compact so the list keeps the room: title, counts and account in one slim header (text at 85 %, buttons at 3/4 of a touch target), small chips that also take taps just around them, full width, no key hint, the cheat rule line on the Account page only. The sign-in box is its own ImGui window at the top of the screen (clear of a phone's keyboard); Esc / B / Start close the box first. Details and the password rules: docs/ACHIEVEMENTS.md.
+`src/core/achievements/page.{h,cpp}`, overlay id `achievements`. Entry: F2's first page ("Achievements", Session section; the trainer may be off) and the F5 Link tab "Achievements" (Enter / tap); closing returns to F2 / the F5 Player tab. A window like the keyboard map: header with A- / A+ / X, summary line, one state line (a button next to it for Turn on / Sign in), the cheat rule line, chips All / Locked / Unlocked / Account (Tab or L1 / R1 cycle them), a virtual list (`ui::list::ListView`, uniform rows, touch drag and wheel) and a key hint. On a touch screen the page is compact so the list keeps the room: title, counts and account in one slim header (text at 85 %, buttons at 3/4 of a touch target), small chips that also take taps just around them, full width, no key hint, the cheat rule line on the Account page only. The sign-in box is its own ImGui window at the top of the screen (clear of a phone's keyboard); Esc / B / Start close the box first. Details and the password rules: docs/ACHIEVEMENTS.md.
 
 ### Achievement pop-ups (2026-12-12)
-`src/ui/achievement_card.{h,cpp}` draws the cards; `achievement_card_core.{h,cpp}` is the plain C++ half (queue, text cut, size, place;
+`src/core/achievements/card.{h,cpp}` draws the cards; `achievement_card_core.{h,cpp}` is the plain C++ half (queue, text cut, size, place;
 `python3 tools/achcards_check.py`). `push(Card)` from any thread, `draw()` once per host frame (after the toasts, in `drawSettingsMenu`).
 No RetroAchievements code here: the achievements core only calls `push`. Kinds: Unlocked (badge or a drawn star, "Achievement unlocked",
 title up to 2 lines, description up to 2 lines then cut with an ellipsis, points at the right), Progress (small, 3 s, replaces an older

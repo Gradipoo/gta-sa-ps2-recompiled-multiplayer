@@ -13,6 +13,7 @@
 #include "runtime/ps2_memory.h"
 #include "Kernel/Stubs/MemoryCard.h"
 #include "Kernel/Syscalls/Common.h"
+#include "Kernel/Syscalls/RPC.h"
 
 #include <algorithm>
 #include <chrono>
@@ -944,6 +945,11 @@ bool PS2IopHostAdapter::sendSifCommand(uint32_t commandId,
                                          commandId,
                                          packet,
                                          packetSize);
+}
+
+uint32_t PS2IopHostAdapter::eeRpcServer(uint32_t sid) const
+{
+    return ps2_syscalls::registeredRpcServer(sid);
 }
 
 void PS2IopHostAdapter::log(ps2x::iop::LogLevel level, std::string_view message)

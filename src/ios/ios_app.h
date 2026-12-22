@@ -34,20 +34,22 @@ namespace sa_ios
     // mods/_install when missing.
     std::string modsDir();
 
-    // The picked disc, kept as a security-scoped bookmark in Library/Application Support/GTASARecomp (Objective-C++ only).
+    // The picked disc, kept as a security-scoped bookmark in the private data folder (Objective-C++ only); an app
+    // with several games keeps one for each (`game`: its id).
     // resolveDiscBookmark() starts access to what it points at and returns it (nil: no disc was picked, or it is gone);
     // the access stays open until the app ends, as the game reads the disc all that time.
 #ifdef __OBJC__
-    NSURL *resolveDiscBookmark();
-    bool saveDiscBookmark(NSURL *url);
+    NSURL *resolveDiscBookmark(const std::string &game = std::string());
+    bool saveDiscBookmark(NSURL *url, const std::string &game = std::string());
 #endif
-    std::string discBookmarkPath();
-    void forgetDiscBookmark();
+    std::string discBookmarkPath(const std::string &game = std::string());
+    void forgetDiscBookmark(const std::string &game = std::string());
 
     // The launcher, shown before the game in the app's window (ios_launcher.mm: the shared C++ launcher, launcher/embed.h).
     // Returns true with the disc's path when Play was chosen, false when the app should end. SDL must be initialised
-    // (video); the launcher's window is gone when this returns, and the game makes its own.
-    bool runLauncher(std::string &discPath);
+    // (video); the launcher's window is gone when this returns, and the game makes its own. `discEnv`: the variable that names a disc for
+    // the launcher; `blocked`: said when Play is pressed, and the launcher stays (null: Play goes on to the game).
+    bool runLauncher(std::string &discPath, const char *discEnv, const char *blocked = nullptr);
 
 #if SA_IOS_LEGACY_LAUNCHER
     // RETIRED (ios_launcher_legacy.mm): the UIKit launcher, and its Mods button (ios_mods.mm): install from the document

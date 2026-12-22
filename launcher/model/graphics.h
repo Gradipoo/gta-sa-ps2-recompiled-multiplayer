@@ -11,7 +11,7 @@
 
 namespace launcher::graphics
 {
-    // sa.ini keys of the game (src/main.cpp "Render backend", src/game/sa_upscale.cpp "Upscaler")
+    // sa.ini keys of the game (src/main.cpp "Render backend", src/core/display/upscale_settings.cpp "Upscaler")
     inline constexpr const char *kRendererKey = "display.renderer"; // an rhi::Backend: 0 D3D11, 1 Vulkan
     inline constexpr const char *kUpscalerKey = "display.upscaler"; // an rhi::UpscalerKind: 0 off, 1 FSR 1, 10 DLSS
     inline constexpr int kD3D11 = 0, kVulkan = 1;

@@ -12,9 +12,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import headless  # noqa: E402
 
-SOURCES = ["tools/tests/uvdict_test.cpp", "src/game/sa_rwpc.cpp", "src/game/sa_mod_formats.cpp", "src/game/sa_modconv.cpp",
+SOURCES = ["tools/tests/uvdict_test.cpp", "src/core/rw/rwpc.cpp", "src/game/sa_mod_formats.cpp", "src/game/sa_modconv.cpp",
            "src/game/sa_carlogic.cpp"]
-HEADERS = ["src/game/sa_rwpc.h", "src/game/sa_mod_formats.h", "src/game/sa_carlogic.h"]
+HEADERS = ["src/core/rw/rwpc.h", "src/game/sa_mod_formats.h", "src/game/sa_carlogic.h"]
 
 if __name__ == "__main__":
     headless.run_check(__doc__, "uvdict_check", SOURCES, exe_name="uvdict_test", deps=HEADERS, label="uvdict-check")

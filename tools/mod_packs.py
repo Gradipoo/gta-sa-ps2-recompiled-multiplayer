@@ -7,6 +7,10 @@
     python3 tools/mod_packs.py args ID               the `tools/mods.py install` flags a recipe adds (pack id, name, parts left off)
     python3 tools/mod_packs.py header [--check]      launcher/model/mod_packs_data.h from the recipes (the launcher's copy of them)
     python3 tools/mod_packs.py publish               site/catalogue.json (the list "Refresh catalogue" fetches) and the header
+        --game NAME                                  whose catalogue (tools/games/<game>.json "catalogue"); without it San Andreas'
+
+Each game has its own catalogue: its folders of recipes, its generated header and, when it has a website, its published list. They are
+named in tools/games/<game>.json under "catalogue" (packs, mods, header, site, index: null when the game has none).
 
 A recipe is DATA: one JSON file, no code, no commands, no paths. Links are https only. We never host, repack, mirror or download a
 pack: the player gets the file from the author's page (opened in the browser on a press) and installs the file they got.
@@ -21,10 +25,25 @@ import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sa_paths import ROOT  # noqa: E402
-DATA = os.path.join(ROOT, "launcher", "data", "mod_packs")
-CATALOGUE = os.path.join(ROOT, "launcher", "data", "mods")     # the same recipe for one mod: Mods > Catalogue
-HEADER = os.path.join(ROOT, "launcher", "model", "mod_packs_data.h")
-SITE = os.path.join(ROOT, "site", "catalogue.json")             # published with the website (.github/workflows/site.yml)
+import games  # noqa: E402  where each game's catalogue lives
+
+
+def catalogue_paths(game=None):
+    """(packs, mods, header, site, index) of a game's catalogue, absolute; None for what it does not have. packs: its mod pack
+    recipes; mods: one recipe per mod (Mods > Catalogue); header: the launcher's copy; site: the list "Refresh catalogue" fetches,
+    published with the game's website; index: the page that names every entry with its version."""
+    cat = games.load(game).get("catalogue") or {}
+    return tuple(os.path.join(ROOT, *cat[k].split("/")) if cat.get(k) else None for k in ("packs", "mods", "header", "site", "index"))
+
+
+def select_game(game):
+    """From now on every command works on `game`'s catalogue."""
+    global DATA, CATALOGUE, HEADER, SITE, INDEX, GAME
+    DATA, CATALOGUE, HEADER, SITE, INDEX = catalogue_paths(game)
+    GAME = game
+
+
+select_game(None)
 FORMAT = 1
 STATUS = ("works", "partly", "not_yet", "untested")      # a part: plain words in the launcher
 PLATFORM = ("works", "works_in_part", "not_yet", "untested", "limited")
@@ -32,7 +51,7 @@ TOP = {"tag", "needs_launcher", "format", "id", "name", "version", "authors", "p
        "recognise", "platforms", "parts", "never_installed", "performance_note", "credits", "source", "known_issues", "steps"}
 LAYOUTS = ("game_folder", "any", "single")  # single: nothing but this pack's mods in it
 RECOGNISE = {"layout", "folder_names", "min_names", "file_names", "size_mb_min", "size_mb_max", "inside"}
-PART = {"match", "main", "status", "leave_off", "priority", "note", "choice", "unpacked_mb", "memory_mb"}
+PART = {"match", "main", "status", "leave_off", "priority", "note", "choice", "unpacked_mb", "memory_mb", "alternative"}
 NEVER = {"what", "note"}
 PLATFORMS = ("windows", "macos", "linux", "android", "ios")
 ARCHIVES = (".zip", ".7z", ".rar")
@@ -185,8 +204,10 @@ def validate_recipe(r, filename=None):
                     bad.append("%s.%s: a whole number of MB (leave it out when it is not known)" % (where, key))
             if p.get("choice") not in (None, True) or (p.get("choice") and not (m and "unpacked_mb" in p)):
                 bad.append(where + ".choice: true, on a named part with its unpacked_mb (the page says what it takes before it asks)")
-            if p.get("leave_off") and p.get("status") == "works":
-                bad.append(where + ": a part that works is not left off")
+            if p.get("alternative") not in (None, True) or (p.get("alternative") and not (m and p.get("leave_off") and not p.get("main"))):
+                bad.append(where + ".alternative: true, on a named part that is left off (another version of the mod: one at a time)")
+            if p.get("leave_off") and p.get("status") == "works" and not p.get("alternative"):
+                bad.append(where + ": a part that works is not left off (unless it is an alternative)")
             if p.get("status") == "not_yet" and p.get("match") and not p.get("leave_off"):
                 bad.append(where + ": a part that does not work yet must be left off at first (leave_off)")
         if sum(1 for p in parts if p.get("match") is None) > 1:
@@ -225,7 +246,7 @@ def load(path):
 def load_all(folder=None):
     """(file name, recipe) of every pack and every catalogue mod, or of one folder."""
     out = []
-    for d in [folder] if folder else [DATA, CATALOGUE]:
+    for d in [folder] if folder else [x for x in (DATA, CATALOGUE) if x]:
         for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:
             if n.endswith(".json"):
                 out.append((n, load(os.path.join(d, n))))
@@ -233,7 +254,7 @@ def load_all(folder=None):
 
 
 # ---- what a file is -------------------------------------------------------------------------------------------------------
-def names_of(path, limit=200000):
+def names_of(path):
     """The file paths inside a .zip or a folder, '/' separated, or a .7z / .rar an installed unpacker can list; None: cannot be read."""
     if os.path.isdir(path):
         out = []
@@ -241,15 +262,13 @@ def names_of(path, limit=200000):
             dirs[:] = [x for x in dirs if not os.path.islink(os.path.join(d, x))]
             for f in files:
                 out.append(os.path.relpath(os.path.join(d, f), path).replace(os.sep, "/"))
-                if len(out) >= limit:
-                    return out
         return out
     if path.lower().endswith((".7z", ".rar")):
-        listed = mods_tool().list_external(path)
-        return None if listed is None else [f[0].replace("\\", "/") for f in listed[:limit]]
+        listed = mods_tool().list_external(path) if mods_tool() else None
+        return None if listed is None else [f[0].replace("\\", "/") for f in listed]
     try:
         with zipfile.ZipFile(path) as z:
-            return [i.filename.replace("\\", "/") for i in z.infolist()[:limit] if not i.is_dir()]
+            return [i.filename.replace("\\", "/") for i in z.infolist() if not i.is_dir()]
     except (OSError, zipfile.BadZipFile):
         return None
 
@@ -267,12 +286,17 @@ def modloader_children(names):
 
 
 def mods_tool():
-    import mods  # here: the checks of the recipes alone need none of it
+    """tools/mods.py, or None where it is not (a game's public source without San Andreas' mod tool: then a .7z / .rar cannot be
+    listed and no file is a PC game folder; a .zip or a folder is read all the same)."""
+    try:
+        import mods  # here: the checks of the recipes alone need none of it
+    except ImportError:
+        return None
     return mods
 
 
 def is_game_folder(names):
-    return mods_tool().game_folder_prefix([n for n in names if n and not n.endswith("/")]) is not None
+    return mods_tool() is not None and mods_tool().game_folder_prefix([n for n in names if n and not n.endswith("/")]) is not None
 
 
 def plain(name):
@@ -295,6 +319,8 @@ def only_this_pack(recipe, names):
     each mod (a folder, or the files lying there) must hold one of the recipe's folder names in the name of a folder or a file;
     or the folders there are the recipe's parts, two of them at least ("Exterior", "Interior")."""
     mods = mods_tool()
+    if mods is None:
+        return []
     paths = [n.split("/") for n in names if mods.ext(n) in mods.USEFUL and mods.ext(n) not in mods.IMAGES]
     if not paths or is_game_folder(names):
         return []
@@ -379,11 +405,13 @@ def install_args(recipe):
 
 # ---- the launcher's copy ----------------------------------------------------------------------------------------------------
 def recipe_docs():
-    return [r for _, r in load_all(DATA)] + [dict(r, kind="mod") for _, r in load_all(CATALOGUE)]
+    return ([r for _, r in load_all(DATA)] if DATA else []) + ([dict(r, kind="mod") for _, r in load_all(CATALOGUE)] if CATALOGUE else [])
 
 
 def published():
-    """site/catalogue.json as it is, {} when there is none."""
+    """site/catalogue.json as it is, {} when there is none (or the game has no website)."""
+    if not SITE:
+        return {}
     try:
         return load(SITE)
     except (OSError, ValueError):
@@ -407,9 +435,11 @@ def recipes_header_text():
     docs = recipe_docs()
     text = json.dumps(docs, ensure_ascii=True, separators=(",", ":"))
     pieces = [text[i:i + 8000] for i in range(0, len(text), 8000)]
-    lines = ["// GENERATED by tools/mod_packs.py header from launcher/data/mod_packs/ and mods/: do not edit by hand.",
+    rel = lambda p: os.path.relpath(p, ROOT).replace(os.sep, "/") + "/"
+    made = " and ".join(rel(p) for p in (DATA, CATALOGUE) if p)
+    lines = ["// GENERATED by tools/mod_packs.py header%s from %s: do not edit by hand." % ("" if GAME in (None, "sa") else " --game " + GAME, made),
              "#pragma once", "", "namespace launcher::modpacks", "{",
-             "    inline constexpr long kBundledSerial = %d; // site/catalogue.json" % int(published().get("serial", 0)),
+             "    inline constexpr long kBundledSerial = %d; // %s" % (int(published().get("serial", 0)), rel(SITE)[:-1] if SITE else "no website: the list is built in"),
              "    inline const char *const kRecipePieces[] = {"]
     lines += ['        R"SAJSON(%s)SAJSON",' % p for p in pieces]
     lines += ["        nullptr};", "}", ""]
@@ -417,6 +447,13 @@ def recipes_header_text():
 
 
 def main(argv):
+    if "--game" in argv:
+        i = argv.index("--game")
+        select_game(argv[i + 1] if i + 1 < len(argv) else "")
+        argv = argv[:i] + argv[i + 2:]
+    if not HEADER:
+        print("%s has no mod catalogue (tools/games/%s.json)" % (GAME, GAME), file=sys.stderr)
+        return 2
     cmd = argv[1] if len(argv) > 1 else "list"
     if cmd == "list":
         for n, r in load_all():
@@ -454,10 +491,11 @@ def main(argv):
         if problems:
             print("\n".join(problems))
             return 1
-        text = site_text()
-        with open(SITE, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
-        print("wrote %s (serial %d)" % (SITE, published()["serial"]))
+        if SITE:
+            text = site_text()
+            with open(SITE, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+            print("wrote %s (serial %d)" % (SITE, published()["serial"]))
         return main([argv[0], "header"])
     if cmd == "header":
         text = recipes_header_text()

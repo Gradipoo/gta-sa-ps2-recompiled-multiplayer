@@ -29,6 +29,9 @@ namespace ui::touchmenu
         float cx() const { return (x0 + x1) * 0.5f; }
         float cy() const { return (y0 + y1) * 0.5f; }
     };
+    // A menu's list on the screen, from the menu's measures: x0, w, by (where the rows begin), rowH, shown (rows).
+    template <class Geo>
+    Rect listWindow(const Geo &g) { return {g.x0, g.by, g.x0 + g.w, g.by + g.rowH * static_cast<float>(g.shown)}; }
 
     // One pointer (a finger, or the mouse's left button) over one menu: taps, drags and the scroll they make.
     class Gesture

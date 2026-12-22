@@ -121,8 +121,8 @@ namespace ui::prompts
 
     Device device()
     {
-        Device d = gtasa::glyphs::active();
-        if (!gtasa::glyphs::padPrompts()) // SA_GLYPHS=0: active() says PlayStation, our menus keep their keyboard hints
+        Device d = core::prompts::active();
+        if (!core::prompts::padPrompts()) // SA_GLYPHS=0: active() says PlayStation, our menus keep their keyboard hints
             d = Device::Keyboard;
         if (d == Device::Keyboard && ui::touchmenu::touchMode())
             return Device::Touch; // the menus are in touch mode (a finger last, or forced) and no pad is the chosen prompt style
@@ -134,13 +134,13 @@ namespace ui::prompts
         const Device d = device();
         if (d == Device::Touch)
             return "Tap";
-        const std::string n = gtasa::glyphs::name(Button::Cross, d);
+        const std::string n = core::prompts::name(Button::Cross, d);
         return n.empty() ? "Enter" : d == Device::Keyboard ? "Enter" : n;
     }
 
     NameFn defaultNames()
     {
-        return [](Button b, Device d) { return gtasa::glyphs::name(b, d); };
+        return [](Button b, Device d) { return core::prompts::name(b, d); };
     }
 
     std::vector<Item> items(const std::vector<Hint> &hints, Device d)

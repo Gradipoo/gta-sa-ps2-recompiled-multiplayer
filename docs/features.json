@@ -126,6 +126,7 @@
 {"name": "Wanted level", "what": "Choose the number of stars, or never be wanted.", "where": "F5 > Player", "since": "0.1.0", "doc": "TRAINER.md#player-options"},
 {"name": "No-clip", "what": "Fly through walls.", "where": "F5 > Player", "since": "0.1.0", "doc": "TRAINER.md#player-options"},
 {"name": "Change your skin", "what": "Play as almost any person in the game.", "where": "F5 > Player", "since": "0.1.0", "doc": "TRAINER.md#skin-player-model"},
+{"name": "Wardrobe", "what": "Change CJ's clothes, haircut and tattoos anywhere, not only in a shop, and keep outfits.", "where": "F5 > Player > Wardrobe", "since": "0.1.3", "new": true, "doc": "TRAINER.md#wardrobe-clothes-haircut-tattoos"},
 {"name": "Unstick and nearest vehicle", "what": "Frees CJ when he hangs in an animation, gets him out of a car, or puts him into the closest one.", "where": "F5 > Player", "since": "0.1.0", "doc": "TRAINER.md#player-options"},
 {"name": "Spawn vehicles", "what": "Every vehicle by category or number, those of your mods too.", "where": "F5 > Vehicle", "since": "0.1.0", "doc": "TRAINER.md#vehicle-pedestrian-and-weapon-lists"},
 {"name": "Tuning garage", "what": "Parts, paint, wheels, nitro and hydraulics anywhere, with a camera that circles the car.", "where": "F5 > Vehicle > Tuning garage", "since": "0.1.0", "doc": "TRAINER.md#tuning-garage"},
@@ -188,6 +189,7 @@
 {"id": "launcher", "title": "Launcher and setup", "entries": [
 {"name": "Guided setup", "what": "Four steps: folder, disc, build tools, game. The build shows its progress and goes on after a break.", "where": "launcher, at the first start", "since": "0.1.0", "doc": "LAUNCHER.md#the-flow"},
 {"name": "Disc check", "what": "Says whether your disc image is the right one, and what is wrong if not, such as a copy that is cut off.", "where": "launcher > setup", "since": "0.1.0", "doc": "DISC.md"},
+{"name": "Smaller disc image", "what": "Makes a copy of your disc image that takes about a third less space (2.9 GB instead of 4.5 GB), checks it and plays from it. The game also takes a .chd you made yourself.", "where": "launcher > Settings > Your data; also offered once after the first setup", "since": "0.1.4", "doc": "DISC.md#a-compressed-image-chd"},
 {"name": "Updates", "what": "Says when a new version is out, installs it and builds only what changed. You can go back to the one before, or switch the check off.", "where": "launcher > Settings > Updates", "on": "Windows, Mac, Linux", "since": "0.1.0", "doc": "LAUNCHER.md#updating-from-github"},
 {"name": "Note about a new version on phones", "what": "The app tells you when a new version is out and, after it, what is new.", "where": "launcher > Home", "on": "Android, iPhone, iPad", "since": "0.1.2", "doc": "LAUNCHER.md#update-check"},
 {"name": "Move the data folder", "what": "Puts saves, mods and the built game on another drive.", "where": "launcher > Settings", "on": "Windows, Mac, Linux", "since": "0.1.0", "doc": "LAUNCHER.md#the-data-home"},

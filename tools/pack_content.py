@@ -61,6 +61,7 @@ REVISION = 2
 # (The app guards an old pack itself, src/game/sa_newids.cpp. Fix 1: SA_PEDLIST_GUARD, fix 2: SA_HANDMODEL_GUARD.)
 PACK_REVISION = 0
 
+GAME = "sa"  # whose files the ids here are made from; another game's pack: content_id_of
 DEFAULT_MARCH = "armv8-a"  # the -march of every Android native library and pack: ARMv8.0, with -moutline-atomics (LSE where there)
 RECOMPILE = "tools/recompile.py"
 GLUE = ("src/android/pack_entry.cpp", "tools/fast_functions.py", "tools/fast_functions.txt", "tools/vu1_fast.py")
@@ -169,6 +170,11 @@ def converter_id(root):
     has it: the disc is read and converted again only when this changes, not for a comment, a line ending, a date, a path or a
     script that only starts the programs."""
     return hashlib.sha1(("converter 2\n" + _files_digest(root, [f for f in content_files(root) if f not in GLUE])).encode()).hexdigest()
+
+
+def content_id_of(inputs, abi, flags):
+    """The content id of another game's pack: `inputs`, its recompile.py's inputs_hash(), says what its converted code is made with."""
+    return hashlib.sha1(("inputs %s\nabi %s\nflags %s\n" % (inputs, abi, " ".join(canonical_flags(flags)))).encode()).hexdigest()[:16]
 
 
 def content_id(root, abi, flags):

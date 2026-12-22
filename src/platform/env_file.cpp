@@ -13,6 +13,8 @@ namespace platform
     namespace
     {
         std::set<std::string> g_real; // names the real environment had at applyEnvFile()
+        std::string g_gamePrefix;      // allowGamePrefix(): another game's switches
+        std::set<std::string> g_gameLocators;
 
         // spaces, tabs and line ends off both ends (util/str.h; not std::isspace's '\v' / '\f')
         using sa_util::trimBlank; // util/str.h: " \t\r\n" off both ends
@@ -36,10 +38,19 @@ namespace platform
         }
     }
 
+    void allowGamePrefix(const std::string &prefix, const std::vector<std::string> &locators)
+    {
+        g_gamePrefix = prefix;
+        g_gameLocators = std::set<std::string>(locators.begin(), locators.end());
+    }
+
     bool envNameAllowed(const std::string &name)
     {
         const bool sa = name.rfind("SA_", 0) == 0, ps2x = name.rfind("PS2X_", 0) == 0;
-        if (!(sa || ps2x) || name.size() <= (sa ? 3u : 5u))
+        const bool game = !g_gamePrefix.empty() && name.rfind(g_gamePrefix, 0) == 0 && name.size() > g_gamePrefix.size();
+        if (g_gameLocators.count(name))
+            return false;
+        if (!(sa || ps2x || game) || (!game && name.size() <= (sa ? 3u : 5u)))
             return false;
         for (const char c : name)
             if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'))
@@ -73,7 +84,7 @@ namespace platform
             if (!envNameAllowed(name))
             {
                 if (ignored)
-                    ignored->push_back("line " + std::to_string(n) + ": " + name.substr(0, 40) + " is not an SA_* / PS2X_* switch");
+                    ignored->push_back("line " + std::to_string(n) + ": " + name.substr(0, 40) + " is not an SA_* / PS2X_*" + (g_gamePrefix.empty() ? std::string() : " / " + g_gamePrefix + "*") + " switch");
                 continue;
             }
             bool dup = false;

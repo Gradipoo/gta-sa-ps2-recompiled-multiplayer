@@ -9,4 +9,5 @@ namespace sa_android_https
     bool installed();
     // sets sa_https::setTransport and ach::setSealer when installed(); false when not (the achievements then cannot reach a server)
     bool installBackends();
+    void installForGame(); // installBackends() for a game's descriptor (android_game.h); says so in the log when it could not
 }

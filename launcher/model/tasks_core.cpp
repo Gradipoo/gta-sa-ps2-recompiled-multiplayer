@@ -3,13 +3,19 @@
 // readings of the mods folder. It never builds a command line: that is tasks_tools.cpp (the Python tools), which the
 // phones' launcher does not have.
 #include "tasks.h"
+
+#include "game_part.h"
 #include "util/playtime.h"
 #include "util/env.h"
+#include "util/file_io.h"
 #include "util/u8path.h"
 #include "util/str.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "tasks_internal.h"
 
 #include "core/i18n.h"
+#include "build_clean.h"
+#include "core/text.h"
+#include "disc_shrink.h"
 #include "documents.h"
 #include "os.h"
 #include "phone_home.h"
@@ -20,10 +26,12 @@
 #include "offline.h"
 #include "readiness.h"
 #include "disc/iso_image.h"
-#include "game/sa_gxt.h" // a text table of the PC version
-#include "game/sa_toolkeys_core.h"
+#include "core/text/gxt.h" // a text table of the PC version
+#include "core/input/tool_keys_core.h"
+#include "core/mods/mod_limits.h" // freeBytesAt
 #include "net/protocol.h"
 #include "platform/key_name.h"
+#include "platform/touch/touch_json.h" // a JSON file read and written
 #include "settings/profiles.h"
 
 #ifdef _WIN32
@@ -52,7 +60,7 @@ namespace launcher
 {
     namespace
     {
-        constexpr const char *kEventPrefix = "@sa "; // tools/toolchain.py EVENT_PREFIX
+        constexpr const char *kEventPrefix = core::kGame.eventPrefix; // the tools' toolchain.py EVENT_PREFIX
         constexpr size_t kLogLines = 4000;
 
         const std::map<std::string, ErrorHelp> kErrors = {
@@ -71,9 +79,15 @@ namespace launcher
             {"disc_not_found", {TR_NOOP("The disc image is gone"),
                  TR_NOOP("Choose your disc again on the Disc step.")}},
             {"wrong_disc", {TR_NOOP("This isn't the right disc"),
-                 TR_NOOP("Only GTA: San Andreas PS2 USA v1.03 works.")}},
+                 TR_NOOP("Only {0} PS2 USA {1} works.")}},
             {"download_failed", {TR_NOOP("A download failed"),
                  TR_NOOP("The first build downloads some libraries. Check your connection and try again.")}},
+            {"network", {TR_NOOP("No connection"),
+                 TR_NOOP("Check your internet connection, then try again.")}},
+            {"missing_dll", {TR_NOOP("A program is missing a library"),
+                 TR_NOOP("Build again. If it comes back, make a report to get help.")}},
+            {"vcvars_failed", {TR_NOOP("Visual Studio couldn't be used"),
+                 TR_NOOP("Open the Visual Studio Installer and choose More > Repair.")}},
             {"configure_failed", {TR_NOOP("Setting up the build failed"),
                  TR_NOOP("Open the log to see why, or make a report to get help.")}},
             {"disk_full", {TR_NOOP("The drive is full"),
@@ -108,6 +122,8 @@ namespace launcher
             {"build_failed", {TR_NOOP("The build failed"),
                  TR_NOOP("Open the log to see why, or make a report to get help.")}},
             {"recompiler_failed", {TR_NOOP("Recompiling the game failed"),
+                 TR_NOOP("Open the log to see why, or make a report to get help.")}},
+            {"no_game", {TR_NOOP("The game's code isn't ready yet"), // tools/ios.py: nothing known about how to make this game's app
                  TR_NOOP("Open the log to see why, or make a report to get help.")}},
             {"no_generated_code", {TR_NOOP("The game's code isn't ready yet"),
                  TR_NOOP("Choose your disc, then build again.")}},
@@ -215,6 +231,10 @@ namespace launcher
                  TR_NOOP("Unlock it and keep it unlocked while installing, then try again.")}},
             {"ios_failed", {TR_NOOP("The iPhone / iPad step failed"),
                  TR_NOOP("Open the log to see why, or make a report to get help.")}},
+            {"no_app_file", {TR_NOOP("Choose the iPhone app first"),
+                 TR_NOOP("It is the .ipa on the release page.")}},
+            {"app_file", {TR_NOOP("The iPhone app and your game don't fit together"),
+                 TR_NOOP("Take the .ipa and this program from the same release, then try again.")}},
             {"not_macos", {TR_NOOP("iOS builds need a Mac"),
                  TR_NOOP("The iPhone / iPad app is built and signed with Xcode, on a Mac.")}},
         };
@@ -262,7 +282,7 @@ namespace launcher
             case 0: return "";
             case 2: return textIn(translated, TR_NOOP("The game found no disc image. Choose your disc again."), {});
             case 3: return textIn(translated, TR_NOOP("The game couldn't read the disc image. Was it moved, or is its drive gone?"), {});
-            case 4: return textIn(translated, TR_NOOP("Only GTA: San Andreas PS2 USA v1.03 works."), {});
+            case 4: return textIn(translated, TR_NOOP("Only {0} PS2 USA {1} works."), {core::openTitle().discName, core::openTitle().version});
             case 5: return textIn(translated, TR_NOOP("The game couldn't start graphics or sound."), {});
             default: break;
             }
@@ -315,15 +335,17 @@ namespace launcher
             raw = it == kErrors.end() ? &kUnknown : &it->second;
         }
         static std::map<const ErrorHelp *, ErrorHelp> shown;
+        static std::map<const ErrorHelp *, std::string> fixes;
         ErrorHelp &e = shown[raw];
         e.title = tr(raw->title).c_str();
-        e.fix = tr(raw->fix).c_str();
+        fixes[raw] = trf(raw->fix, {core::openTitle().discName, core::openTitle().version}); // only the wrong disc's text has the two
+        e.fix = fixes[raw].c_str();
         return e;
     }
 
     std::vector<std::pair<std::string, std::string>> App::homeEnv() const
     {
-        std::vector<std::pair<std::string, std::string>> env;
+        std::vector<std::pair<std::string, std::string>> env = {{"RECOMP_GAME", core::kGame.id}}; // which game a shared tool works for (tools/games.py)
         if (homeMode() && !std::getenv("SA_HOME"))
             env.push_back({"SA_HOME", pathText(paths.home)});
         if (!bundledSource.empty())
@@ -356,19 +378,39 @@ namespace launcher
                 }
         // a phone's app carries no source and builds nothing: it is the game's own folder (SA_APP_DIR: the iOS app's
         // Documents, the Android app's private files/, where sa.ini lives) and no tools, so no source is not an error there
+        core::modkinds::use(core::kGame.modKinds); // the installer and the list count what the game counts
         const bool standalone = root.empty() && bundledSource.empty() && !caps().runsTools;
         if (root.empty() && bundledSource.empty() && !standalone)
         {
             error = trf("{0} can't find the game's source. Keep it in the project folder, or use the packaged app. Started from {1}.",
-                        {os::kLauncherExe, pathText(exePath().parent_path())});
+                        {os::launcherExe(), pathText(exePath().parent_path())});
             return false;
         }
         // where everything of the player's lives (src/util/sa_home.h; tools/sa_paths.py the same in Python)
-        if (standalone)
+        if (core::kGame.buildFolder && !standalone) // built in the source folder, its data where its program puts it
+        {
+            paths = sa_home::Paths();
+            paths.mode = "legacy"; // no data home of San Andreas
+            const std::string chosen = sa_env::strOr(core::kGame.buildEnv);
+            const std::string pointed = trim(readFile(root / core::kGame.buildPointer));
+            paths.android = root / core::kGame.phoneBuild;
+            paths.build = !chosen.empty() ? pathFrom(chosen) : !pointed.empty() ? pathFrom(pointed) : root / core::kGame.buildFolder;
+            paths.home = titleData(core::openTitle());
+            if (chosen.empty() && pointed.empty())
+                bringSettings(paths.build);
+        }
+        else if (core::kGame.dataFolder && !(standalone && os::kAndroid)) // a game with a folder of its own, the one its program uses
+        {
+            paths = sa_home::Paths();
+            paths.mode = "legacy"; // no data home of San Andreas
+            const std::string chosen = sa_env::strOr(core::kGame.dataEnv);
+            paths.build = paths.home = chosen.empty() ? knownFolder(Folder::LocalAppData) / core::kGame.dataFolder : pathFrom(chosen); // (a phone's app)
+        }
+        else if (standalone)
         {
             const char *appDir = std::getenv("SA_APP_DIR");
             paths = sa_home::Paths();
-            paths.mode = "legacy"; // sa.ini next to the game, the saves where the game puts them (no data home)
+            paths.mode = "legacy"; // the settings next to the game, the saves where the game puts them (no data home)
             const fs::path own = os::kAndroid ? knownFolder(Folder::LocalAppData) : knownFolder(Folder::Documents); // the game's folder (SAActivity: SA_APP_DIR)
             paths.build = paths.home = appDir && *appDir ? pathFrom(appDir) : own;
             if (os::kAndroid)
@@ -390,12 +432,187 @@ namespace launcher
         return true;
     }
 
+    // The first start with a build folder of the game's own (build/<game>): the settings its releases kept right in build/ come along,
+    // once, by copying. Only when a title's settings file is there: another game's build/ says nothing about this one.
+    void App::bringSettings(const fs::path &to) const
+    {
+        std::error_code ec;
+        const fs::path from = root / "build";
+        bool was = false;
+        auto bring = [&](const fs::path &rel) {
+            if (!fs::is_regular_file(from / rel, ec) || fs::exists(to / rel, ec))
+                return;
+            fs::create_directories((to / rel).parent_path(), ec);
+            fs::copy_file(from / rel, to / rel, ec);
+        };
+        for (const core::Title &t : core::kTitles)
+        {
+            const fs::path file = fs::path(t.buildFolder) / core::kGame.settingsFile;
+            was = was || fs::is_regular_file(from / file, ec);
+            bring(file);
+        }
+        if (was)
+            bring("launcher.ini");
+        if (const fs::path own = paths.home / "launcher.ini", now = to / "launcher.ini"; // Bully's first launchers kept theirs with the saves
+            core::kGame.playsInData && fs::is_regular_file(own, ec) && !fs::exists(now, ec))
+        {
+            fs::create_directories(to, ec);
+            fs::copy_file(own, now, ec);
+        }
+    }
+
+    // ---- the titles (core/game.h kTitles) ----------------------------------------------------------------------------------
+    fs::path App::titleBuild(const core::Title &t) const
+    {
+        if (!caps().runsTools) // a phone: one folder, one settings file
+            return build;
+        // (the variable names the shown title's own folder, as the tools read it)
+        if (!core::kGame.buildFolder || !*t.buildFolder || sa_env::isNonEmpty(core::kGame.buildEnv))
+            return build;
+        return build / t.buildFolder;
+    }
+
+    fs::path App::titleData(const core::Title &t) const
+    {
+        if (const std::string dir = sa_env::strOr(core::kGame.dataEnv); !dir.empty())
+            return pathFrom(dir);
+        if (os::kAndroid && !caps().runsTools) // the app's private folder
+            return build / t.phoneData;
+        // RecompLauncher's own folder for this game's data holds each title's
+        const std::string managed = *t.dataFolder ? sa_env::strOr("RECOMPLAUNCHER_DATA") : std::string();
+        const fs::path usual = knownFolder(Folder::LocalAppData) / core::kGame.dataFolder;
+        const fs::path base = !managed.empty() ? pathFrom(managed) : sa_home::userDataFolder(core::kGame.dataFolder, nullptr, usual); // (or the folder the player chose)
+        return *t.dataFolder ? base / t.dataFolder : base;
+    }
+
+    App::DataPlace App::dataPlace() const
+    {
+        if (sa_env::isNonEmpty(core::kGame.dataEnv) || (*core::openTitle().dataFolder && sa_env::isNonEmpty("RECOMPLAUNCHER_DATA")))
+            return DataPlace::Fixed;
+        const fs::path usual = knownFolder(Folder::LocalAppData) / core::kGame.dataFolder;
+        return sa_home::readTrimmed(usual / sa_home::kLocation).empty() ? DataPlace::Usual : DataPlace::Chosen;
+    }
+
+    bool App::hasTabs() const { return core::kTitleCount > 1 || gamePart().tab(); }
+
+    bool App::canSwitch(std::string *why) const
+    {
+        if (why && gameRunning)
+            *why = tr("Close the game first.");
+        else if (why && busy())
+            *why = trf("Wait for \"{0}\" to finish.", {task->title});
+        return !busy() && !gameRunning;
+    }
+
+    bool App::selectTitle(std::string_view id)
+    {
+        const core::Title *t = core::titleById(id);
+        if (!t || (id == gameId && !partTab))
+            return t != nullptr;
+        if (!canSwitch())
+            return false;
+        partTab = false;
+        m_titleChosen = true;
+        if (id == gameId)
+        {
+            saveSettings();
+            return true;
+        }
+        core::g_titleShown = int(t - core::kTitles);
+        gameId = t->id;
+        m_doctor.reset(); // a check still out was the other title's
+        doctorRunning = false;
+        m_knownDiscs.clear();
+        mods = modsResult = Json(); // each title has its own: read again by the Mods page
+        modsError.clear();
+        modsNote.clear();
+        gameEnded = false;
+        phoneAsked = phoneInstalledRun = false; // each title has its own game pack
+        if (caps().hasPackImport)
+            refreshPack();
+        dismissTask();
+        saveSettings();
+        loadGame();
+        refreshProfiles();
+        return true;
+    }
+
+    bool App::selectPartTab()
+    {
+        if (partTab || !gamePart().tab())
+            return partTab;
+        if (!canSwitch() || !selectTitle(core::kTitles[0].id)) // the first title is the one in front
+            return false;
+        partTab = true;
+        saveSettings();
+        return true;
+    }
+
+    fs::path App::knownDisc(const core::Title &t)
+    {
+        if (gameId == t.id)
+            return disc.ok ? iso : fs::path();
+        if (const auto it = m_knownDiscs.find(t.id); it != m_knownDiscs.end())
+            return it->second;
+        auto good = [&](const fs::path &p) {
+            if (p.empty())
+                return false;
+            const DiscResult r = checkDisc(p);
+            return r.ok && r.game == t.id;
+        };
+        fs::path found = savedIso(titleBuild(t), t);
+        if (!good(found))
+            found = pathFrom(sa_env::strOr(t.isoEnv));
+        if (!good(found))
+        {
+            found.clear();
+            for (const fs::path &candidate : discCandidates(root, t))
+                if (good(candidate))
+                {
+                    found = candidate;
+                    break;
+                }
+        }
+        m_knownDiscs[t.id] = found;
+        return found;
+    }
+
+    // "iso=" in the settings file; where the titles share one file (a phone), each has a line of its own
+    std::string App::isoKey(const core::Title &t) const
+    {
+        return core::kSeveralTitles && !caps().runsTools ? std::string("iso.") + t.id + "=" : "iso=";
+    }
+
+    // iso= in the settings file of a build folder
+    fs::path App::savedIso(const fs::path &folder, const core::Title &title) const
+    {
+        const std::string key = isoKey(title);
+        std::string value;
+        {
+            std::ifstream in(folder / core::kGame.isoFile);
+            std::string line;
+            while (std::getline(in, line))
+                if (line.rfind(key, 0) == 0)
+                    value = trim(line.substr(key.size()));
+        }
+        if (value.size() >= 2 && value.front() == '"')
+            value = value.substr(1, value.size() - 2);
+        if (value.empty())
+            return {};
+        fs::path path = pathFrom(value);
+        // a relative iso= (written by hand) is the build folder's, or the source folder's, not the launcher's cwd
+        std::error_code ec;
+        if (path.is_relative())
+            for (const fs::path &base : {folder, build, root})
+                if (fs::is_regular_file(base / path, ec))
+                    return base / path;
+        return path;
+    }
+
     // ---- the game pack (model/pack_status.h) ---------------------------------------------------------------------------
     fs::path App::packFolder() const
     {
-        if (const char *env = std::getenv("SA_PACK_DIR"); env && *env)
-            return pathFrom(env);
-        return build / "pack";
+        return pack::installedIn(build);
     }
 
     void App::refreshPack(bool deep)
@@ -428,7 +645,7 @@ namespace launcher
             checkToolScripts();
 
         // VERSION, and the clone's commit (the same number covers many commits)
-        sourceVersion = root.empty() ? std::string() : trim(readFile(root / "VERSION"));
+        sourceVersion = root.empty() ? std::string() : trim(readFile(root / core::kGame.versionFile));
         if (root.empty()) // an app without source: the version it was built as
         {
 #if defined(SA_LAUNCHER_VERSION)
@@ -467,7 +684,7 @@ namespace launcher
             else if (sourceVersion.empty())
                 sourceVersion = "development";
         }
-        if (!keepSettings) // versioned settings: a newer launcher backs them up and migrates (src/settings/profiles.h)
+        if (!keepSettings && caps().hasGamePages) // versioned settings: a newer launcher backs them up and migrates (src/settings/profiles.h)
         {
             const settings::profiles::Report rep = settings::profiles::startup(profileRoots(), sourceVersion.substr(0, sourceVersion.find(' ')));
             if (rep.appliedDefault)
@@ -476,10 +693,23 @@ namespace launcher
         loadSettings();
         readUpdateNote();
         loadGame();
+        // no title chosen yet and no disc of the shown one: a disc of another title decides
+        if (core::kTitleCount > 1 && !m_titleChosen && !disc.ok)
+            for (const core::Title &t : core::kTitles)
+                if (gameId != t.id && !knownDisc(t).empty())
+                {
+                    selectTitle(t.id);
+                    break;
+                }
         refreshProfiles();
     }
 
-    std::string App::gameExe() const { return os::kGameExe; }
+    std::string App::gameExe() const { return os::exeName(core::openTitle().program); }
+
+    fs::path App::gameProgram() const
+    {
+        return gameBuild() / gameExe();
+    }
 
     const char *App::title() const { return gameTitle(); }
 
@@ -491,37 +721,18 @@ namespace launcher
         doctor = backups = saves = Json();
         doctorDone = doctorCached = false;
         doctorError.clear();
-        // the disc the game would use: iso= in build/sa.ini
-        std::string iniIso;
-        {
-            std::ifstream in(gameBuild() / "sa.ini");
-            std::string line;
-            while (std::getline(in, line))
-                if (line.rfind("iso=", 0) == 0)
-                    iniIso = trim(line.substr(4));
-        }
-        if (!iniIso.empty() && iniIso.front() == '"')
-            iniIso = iniIso.substr(1, iniIso.size() - 2);
-        if (!iniIso.empty())
-        {
-            // a relative iso= (written by hand) is the build folder's, or the source folder's, not the launcher's cwd
-            fs::path isoPath = pathFrom(iniIso);
-            std::error_code ec;
-            if (isoPath.is_relative())
-                for (const fs::path &base : {gameBuild(), root})
-                    if (fs::is_regular_file(base / isoPath, ec))
-                    {
-                        isoPath = base / isoPath;
-                        break;
-                    }
-            iso = isoPath;
-            disc = checkDisc(isoPath);
-            discChecked = true;
-        }
+        // the disc the game would use: iso= in build/sa.ini (core::kGame.isoFile)
+        if (const fs::path isoPath = savedIso(gameBuild(), core::openTitle()); !isoPath.empty())
+            if (const DiscResult r = checkDisc(isoPath); !r.ok || r.game == gameId) // (another title's disc named here is left out)
+            {
+                iso = isoPath;
+                disc = r;
+                discChecked = true;
+            }
         if (!disc.ok)
         {
             // SA_ISO, as the tools read it (toolchain.find_iso), then the places players keep discs
-            if (const char *env = std::getenv("SA_ISO"); env && *env)
+            if (const char *env = std::getenv(core::openTitle().isoEnv); env && *env)
                 chooseDisc(pathFrom(env), true);
             if (!disc.ok)
                 scanForDisc();
@@ -571,12 +782,12 @@ namespace launcher
 
     void App::refreshCatalogue()
     {
-        if (m_catalogueGet)
+        if (m_catalogueGet || !core::kGame.catalogueUrl) // a game without a website: its list is built in
             return;
         sa_https::Request request;
         const char *test = sa_env::nonEmpty("SA_CATALOGUE_URL"); // tests: another address, http only on this computer
-        request.url = test ? test : modpacks::kCatalogueUrl;
-        request.allowHosts = {modpacks::kCatalogueHost};
+        request.url = test ? test : core::kGame.catalogueUrl;
+        request.allowHosts = {modpacks::linkHost(core::kGame.catalogueUrl)};
         if (test)
         {
             request.allowHosts.insert(request.allowHosts.end(), {"127.0.0.1", "localhost"});
@@ -706,6 +917,8 @@ namespace launcher
         }
 
         pollUpdateJob();
+        if (m_buildMeasure.valid() && m_buildMeasure.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+            buildFilesBytes = m_buildMeasure.get();
 
         const bool modsJobDone = m_modsJob && m_modsJob->done; // read first: its last lines are in the queue by then
         if (task && m_modsJob)
@@ -741,6 +954,8 @@ namespace launcher
             gameRunning = false;
             gameEnded = true;
             gameEnd = now;
+            if (gamePart().endsWhole(*this))
+                game->kill();
             game.reset();
             checkGameEnd(gameStopAsked > 0 || gameKilled);
             gameStopAsked = 0;
@@ -910,6 +1125,11 @@ namespace launcher
             if (t.ok() && std::find_if(std::begin(kQuiet), std::end(kQuiet), [&](const char *k) { return t.kind == k; }) != std::end(kQuiet))
                 t.logFile->discard();
         }
+        if (gamePart().taskEnded(*this, t)) // a task of the game part's own: done with
+        {
+            task.reset();
+            return refresh();
+        }
         if (t.kind == "build_dir_check" && t.result.has("path"))
         {
             buildDirCheck = t.result; // "can't use it" is an answer too (exit 1): the confirmation shows why
@@ -970,13 +1190,8 @@ namespace launcher
                 if (!change)
                     mods = t.result;
                 else
-                {
                     modsNote = t.result["message"].str().empty() ? tr("Done. It applies at the next start.") : t.result["message"].str();
-                    modsAsk = t.result["ask_big"].str(); // the others are installed, this one waits for a yes
-                }
             }
-            else if (change && t.errorCode == "mod_ask_big")
-                modsAsk = t.errorMessage;
             else if (change && t.errorCode == "mod_password" && canAskModsPassword() && !m_modsPassArgs.empty() && m_modsPassArgs[0] == "install")
             { // a copy with a password: the box asks for it (the hint is what its comment offers); a phone shows the refusal below
                 wipeSecret(modsPass.text);
@@ -986,7 +1201,7 @@ namespace launcher
                 modsPass.hint = t.passwordHint;
                 modsPass.text = t.passwordWrong ? std::string() : t.passwordHint;
                 modsPass.args = m_modsPassArgs;
-                modsPass.title = modsAskTitle;
+                modsPass.title = m_modsPassTitle;
                 modsError.clear();
             }
             else
@@ -1009,6 +1224,14 @@ namespace launcher
         }
         if (t.kind == "rip_list" && t.ok())
             drives = t.result["drives"];
+        // the first build on this computer went well (the checks from before it saw no game): the smaller disc image is offered once
+        if (t.kind == "build" && t.ok() && settings.discOffer.empty() && doctor.isObject() && !doctor["build"]["built"].boolean())
+        {
+            settings.discOffer = "due";
+            saveSettings();
+        }
+        if (t.kind == "disc_shrink" && t.ok())
+            chooseDisc(pathFrom(t.result["path"].str()));
         if (t.kind == "rip" && t.ok() && t.result.has("iso"))
             chooseDisc(pathFrom(t.result["iso"].str()));
         if (t.kind == "backup" && t.ok())
@@ -1110,6 +1333,8 @@ namespace launcher
             iosBuilt = true;
             iosInstalledRun = false; // what is on the device is not this build
         }
+        if (t.kind == "ios_file" && t.ok())
+            iosOwnFile = pathFrom(t.result["path"].str());
         if (t.kind == "ios_run" && t.ok())
             iosInstalledRun = true;
         if (t.kind == "ios_disc" && t.ok())
@@ -1137,7 +1362,10 @@ namespace launcher
             if ((t.kind == "home_migrate" || t.kind == "home_set") && t.ok())
             {
                 // the data home changed: everything is read again from there
-                paths = sa_home::resolve(bundledSource.empty() ? root : fs::path());
+                if (caps().hasDataChoice)
+                    paths.home = titleData(core::openTitle());
+                else
+                    paths = sa_home::resolve(bundledSource.empty() ? root : fs::path());
                 build = paths.build;
                 say(t.kind == "home_migrate" ? trf("Your data was copied to {0}. Nothing was deleted.", {pathText(paths.home)})
                                              : trf("The data folder is {0}", {pathText(paths.home)}));
@@ -1169,6 +1397,19 @@ namespace launcher
             reportPath = t.result["path"].str();
             say(trf("Report made: {0}", {reportPath}));
         }
+        if (t.kind == "clean_build")
+        {
+            if (t.ok())
+                say(trf("Deleted build files: {0} freed.", {core::sizeText(t.result["freed"].num())}));
+            else if (t.errorCode == "clean_in_use")
+                say(trf("Another program is using a file in {0}. Close it and try again. No build files were deleted.", {pathText(gameBuild())}));
+            else
+                say(trf("Couldn't delete the build files: {0}", {t.errorMessage}));
+            task.reset();
+            buildFilesBytes = -1; // looked at again when the page shows
+            refresh();
+            return;
+        }
         if ((t.kind == "backup_list" || t.kind == "rip_list" || t.kind == "backup" || t.kind == "restore" ||
              t.kind == "report") && t.ok())
         {
@@ -1178,6 +1419,8 @@ namespace launcher
                 startBackupList();
             return;
         }
+        if (buildFilesBytes != -2)
+            buildFilesBytes = -1; // a build fills its folders again: measured anew when the page shows
         refresh();
     }
 
@@ -1194,6 +1437,8 @@ namespace launcher
         std::string command = "(in the launcher, no tool)";
         for (const std::string &a : args)
             command += " " + a;
+        if (const auto own = gamePart().modsTool(*this))
+            return runNativeJob(kind, title, command, [own, args](const modsnative::Sink *) { return own(args); });
         const fs::path folder = modsFolder();
         runNativeJob(kind, title, command, [folder, args](const modsnative::Sink *sink) { return modsnative::run(folder, args, sink); });
     }
@@ -1223,12 +1468,13 @@ namespace launcher
 
     namespace
     {
-        // an install that has a .7z / .rar in it: only the C++ installer has a reader of its own for those (src/util/unarc.h)
+        // an install that has a .7z / .rar or an installer (.exe) in it: only the C++ installer has readers of its own for those
+        // (src/util/unarc.h, src/core/mods/mod_clickteam.h)
         bool needsArchiveReader(const std::vector<std::string> &args, const fs::path &mods)
         {
             const auto packed = [](const fs::path &p) {
                 const std::string e = sa_util::lowerAscii(pathText(p.extension()));
-                return e == ".7z" || e == ".rar";
+                return e == ".7z" || e == ".rar" || e == ".exe";
             };
             if (args.empty() || (args[0] != "install" && args[0] != "install-inbox"))
                 return false;
@@ -1243,7 +1489,7 @@ namespace launcher
         }
     }
 
-    // The Mods page's two entry points, on every build. Native (model/mods_native.h) on a phone, with --native-mods and for a .7z / .rar;
+    // The Mods page's two entry points, on every build. Native (model/mods_native.h) on a phone, with --native-mods and for a .7z / .rar / .exe;
     // else tools/mods.py, which a build without tasks_tools.cpp (SA_NO_TOOLS: the phone set) does not have.
     void App::startModsList()
     {
@@ -1262,7 +1508,7 @@ namespace launcher
         if (nativeMods())
             return runModsNative("mods_list", tr("Reading the mods"), {"list"});
 #ifndef SA_NO_TOOLS
-        runTool("mods_list", tr("Reading the mods"), {toolPath(root, "mods.py"), "list"});
+        runTool("mods_list", tr("Reading the mods"), titleTool("mods.py", {"list"}));
 #endif
     }
 
@@ -1274,7 +1520,7 @@ namespace launcher
         {
             namespace mp = launcher::modpacks;
             recognised.clear();
-            if (args.empty() || args[0] != "install")
+            if (args.empty() || args[0] != "install" || !core::kGame.modCatalogue)
                 return args;
             std::vector<std::string> sources;
             for (size_t i = 1; i < args.size(); ++i)
@@ -1314,13 +1560,10 @@ namespace launcher
         {
             modsNote.clear();
             modsError.clear();
-            modsAsk.clear();
-            modsAskArgs = args;
             m_modsPassArgs = args;
             modsPass.active = false;
             wipeSecret(modsPass.text);
-            modsAskArgs.insert(modsAskArgs.begin() + (args.empty() ? 0 : 1), "--big"); // used when the answer is a question
-            modsAskTitle = title;
+            m_modsPassTitle = title;
         }
         // a password is given (m_toolEnv): only tools/mods.py takes it, in its environment; the native reader has none
         if (m_toolEnv.empty() && (nativeMods() || needsArchiveReader(args, modsFolder())))
@@ -1331,9 +1574,7 @@ namespace launcher
             return;
         }
 #ifndef SA_NO_TOOLS
-        std::vector<std::string> argv = {toolPath(root, "mods.py")};
-        argv.insert(argv.end(), args.begin(), args.end());
-        runTool("mods", title, argv);
+        runTool("mods", title, titleTool("mods.py", args));
 #endif
         for (auto &kv : m_toolEnv)
             wipeSecret(kv.second); // runTool took its copy (or a task was running: nothing is kept)
@@ -1345,7 +1586,7 @@ namespace launcher
 #ifdef SA_NO_TOOLS
         return false;
 #else
-        return caps().runsTools;
+        return caps().runsTools && !caps().nativeMods;
 #endif
     }
 
@@ -1368,12 +1609,12 @@ namespace launcher
         modsPass = ModsPassword();
     }
 
-    fs::path App::androidPack() const { return paths.android / "out" / "GTASARecompiled-pack.sapack"; }
+    fs::path App::androidPack() const { return paths.android / "out" / core::packFileName(); }
 
     bool App::buildCustom() const
     {
         std::error_code ec;
-        return !fs::equivalent(build, root / "build", ec);
+        return !fs::equivalent(build, root / (core::kGame.buildFolder ? core::kGame.buildFolder : "build"), ec);
     }
 
     void App::cancelTask()
@@ -1433,6 +1674,8 @@ namespace launcher
         iosInstalledRun = j["ios_installed"].boolean();
         iosDiscPushed = j["ios_disc_done"].boolean();
         iosOpt = j["ios_opt"].str();
+        iosShellFile = pathFrom(j["ios_shell"].str());
+        iosOwnFile = pathFrom(j["ios_file"].str());
         disc.ok = j["disc"].boolean();
         phoneInstalledRun = j["installed"].boolean();
         phoneChosen = j["chosen"].str();
@@ -1444,6 +1687,18 @@ namespace launcher
     void App::chooseDisc(const fs::path &path, bool byScan)
     {
         DiscResult result = checkDisc(path);
+        if (result.ok && result.game != gameId) // the disc of another title of this launcher
+        {
+            if (byScan || gamePart().takeDisc(*this, path, result))
+                return;
+            const core::Title &other = *core::titleById(result.game);
+            if (std::string why; !canSwitch(&why))
+                return say(trf("This is the {0} disc. {1}", {other.title, why}));
+            selectTitle(result.game);
+            say(trf("This is the {0} disc, so {0} is open now.", {other.title}));
+        }
+        if (partTab && !result.ok) // the open title keeps its disc: the page shows both
+            return say(result.message);
         if (byScan && !result.ok)
         {
             // an image found by the scan that is cut off is still told to the player (nothing better was chosen): it is
@@ -1460,8 +1715,8 @@ namespace launcher
         disc = result;
         discChecked = true;
         discFound = byScan;
-        if (disc.ok && !writeIsoToIni(path))
-            say(trf("Couldn't write {0}. Is the folder read-only?", {pathText(gameBuild() / "sa.ini")}));
+        if (disc.ok)
+            writeIsoToIni(path, core::openTitle());
         if (!byScan)
         {
             // a check already out didn't know this disc yet: again, with it
@@ -1510,6 +1765,114 @@ namespace launcher
         return true;
     }
 
+    void App::measureBuildFiles()
+    {
+        if (m_buildMeasure.valid() || buildFilesBytes == -2)
+            return;
+        buildFilesBytes = -2;
+        m_buildMeasure = std::async(std::launch::async, [build = gameBuild()] {
+            return static_cast<long long>(buildclean::findBuildFiles(build).bytes);
+        });
+    }
+
+    bool App::canCleanBuild() const
+    {
+        return !busy() && !gameRunning && !m_updateJob && !m_buildMeasure.valid() && buildFilesBytes > 0;
+    }
+
+    void App::startCleanBuild()
+    {
+        if (!canCleanBuild())
+            return;
+        const fs::path build = gameBuild();
+        buildFilesBytes = -1;
+        runNativeJob("clean_build", tr("Deleting build files"), "delete the build folders in " + pathText(build),
+                     [build](const modsnative::Sink *) {
+                         modsnative::Outcome out;
+                         uint64_t freed = 0;
+                         std::string error;
+                         bool inUse = false;
+                         out.ok = buildclean::run(build, freed, error, inUse);
+                         if (out.ok)
+                             out.json = "{\"freed\": " + std::to_string(freed) + "}";
+                         else
+                         {
+                             out.errorCode = inUse ? "clean_in_use" : "clean_failed";
+                             out.errorMessage = error;
+                         }
+                         return out;
+                     });
+    }
+
+    bool App::discShrinkable() const
+    {
+        return caps().hasDiscInstall && disc.ok && !documents::isUri(iso) && sa_util::lowerAscii(pathText(iso.extension())) == ".iso";
+    }
+
+    bool App::shrinkOfferDue() const
+    {
+        if (settings.discOffer != "due" || keepSettings || !discShrinkable())
+            return false;
+        std::error_code ec;
+        // tools/recomplauncher.py READY: the file it leaves in a data folder it set up
+        if (sa_env::is1("RECOMPLAUNCHER") || fs::exists(build / "recomplauncher-ready.txt", ec) || fs::exists(paths.home / "recomplauncher-ready.txt", ec))
+            return false;
+        fs::path out = iso;
+        out.replace_extension(".chd");
+        const uint64_t size = fs::file_size(iso, ec);
+        return !ec && !fs::exists(out, ec) && core::modinstall::freeBytesAt(iso.parent_path()) >= shrinkSpaceNeeded(size);
+    }
+
+    void App::shrinkOfferShown()
+    {
+        settings.discOffer = "done";
+        saveSettings();
+    }
+
+    void App::startShrinkDisc()
+    {
+        if (settings.discOffer != "done")
+            shrinkOfferShown(); // found in Settings: no need to ask
+        fs::path out = iso;
+        out.replace_extension(".chd");
+        runNativeJob("disc_shrink", tr("Making the disc image smaller"), "compress-disc " + pathText(iso.filename()),
+                     [from = iso, out, writing = tr("Writing the smaller copy"), checking = tr("Comparing it with your disc image")](const modsnative::Sink *sink) {
+                         ShrinkProgress progress;
+                         modsnative::Outcome result;
+                         std::atomic<bool> over{false};
+                         std::thread work([&] {
+                             result.ok = shrinkDisc(from, out, progress, result.errorMessage);
+                             over = true;
+                         });
+                         auto stage = [&](const char *id, const std::string &title) {
+                             sink->event(std::string("{\"stage\": \"") + id + "\", \"title\": " + jsonQuote(title) + "}");
+                         };
+                         stage("write", writing);
+                         bool check = false;
+                         while (!over)
+                         {
+                             std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                             progress.stop = sink->cancelled->load();
+                             if (progress.checking && !check)
+                                 stage("check", checking);
+                             check = progress.checking;
+                             const uint64_t half = std::max<uint64_t>(progress.total / 2, 1), done = progress.done;
+                             sink->event("{\"progress\": " + std::to_string(std::min<uint64_t>(100, (check ? done - std::min(done, half) : done) * 100 / half)) +
+                                         ", \"total\": 100}");
+                             Process::wakeUi();
+                         }
+                         work.join();
+                         result.errorCode = result.ok ? "" : "disc_shrink";
+                         result.json = "{\"result\": \"ok\", \"path\": " + jsonQuote(pathText(out)) + "}";
+                         return result;
+                     });
+        if (m_modsJob)
+        {
+            m_modsJob->stopOnClose = true;
+            keepAwake(true);
+        }
+    }
+
     void App::scanForDisc()
     {
         for (const fs::path &candidate : discCandidates(root))
@@ -1520,27 +1883,38 @@ namespace launcher
         }
     }
 
-    bool App::writeIsoToIni(const fs::path &path)
+    bool App::rememberDisc(const core::Title &title, const fs::path &path)
+    {
+        if (!writeIsoToIni(path, title))
+            return false;
+        m_knownDiscs[title.id] = path;
+        return true;
+    }
+
+    bool App::writeIsoToIni(const fs::path &path, const core::Title &title)
     {
         if (keepSettings)
             return true; // the self-test and screenshots never write into the build folder
         // the game keeps every line of sa.ini it doesn't own (src/settings), iso= among them
-        const fs::path folder = gameBuild();
-        const fs::path ini = folder / "sa.ini";
+        const fs::path folder = titleBuild(title);
+        const fs::path ini = folder / core::kGame.isoFile;
+        const std::string key = isoKey(title);
         std::vector<std::string> lines;
         {
             std::ifstream in(ini);
             std::string line;
             while (std::getline(in, line))
-                if (line.rfind("iso=", 0) != 0)
+                if (line.rfind(key, 0) != 0)
                     lines.push_back(line);
         }
-        lines.push_back("iso=" + pathText(path));
+        lines.push_back(key + pathText(path));
         std::error_code ec;
         fs::create_directories(folder, ec);
         std::ofstream out(ini, std::ios::trunc | std::ios::binary);
         for (const auto &l : lines)
             out << (l.empty() || l.back() != '\r' ? l : l.substr(0, l.size() - 1)) << "\n";
+        if (!out)
+            say(trf("Couldn't write {0}. Is the folder read-only?", {pathText(ini)}));
         return bool(out);
     }
 
@@ -1561,11 +1935,16 @@ namespace launcher
             game->show();
     }
 
-    bool App::play(std::string &error, const netplay::Start *net)
+    bool App::play(std::string &error, const netplay::Start *net, int slot)
     {
         if (gameRunning)
             return true;
-        if (!disc.ok)
+        if (partTab)
+        {
+            if (!gamePart().canStart(*this, error))
+                return false;
+        }
+        else if (!disc.ok)
         {
             error = tr("Choose your disc image first");
             return false;
@@ -1573,8 +1952,8 @@ namespace launcher
         // how the game starts: a process of its own (the desktop), or a handover to the platform (a phone)
         std::unique_ptr<GameLauncher> starter = makeGameLauncher(caps());
         const bool spawns = std::string_view(starter->name()) == "spawn";
-        const fs::path exe = gameBuild() / gameExe();
-        if (spawns && !fs::is_regular_file(exe))
+        const fs::path exe = gameProgram();
+        if (spawns && !partTab && !fs::is_regular_file(exe))
         {
             error = trf("{0} isn't there. Build the game first.", {pathText(exe)});
             return false;
@@ -1618,9 +1997,18 @@ namespace launcher
                 return;
             launch.env.push_back({name, on ? "1" : "0"});
         };
-        flag("SA_SKIP_MOVIES", settings.skipIntro); // the start-up movies (the game's own "Skip splash videos" row is overridden)
+        flag(core::kGame.skipMoviesEnv, settings.skipIntro); // the start-up movies (the game's own "Skip splash videos" row is overridden)
         for (const auto &kv : homeEnv()) // the data home: the game's sa.ini, saves, mods, logs (src/util/sa_home.h)
             launch.env.push_back(kv);
+        if (!spawns && core::kSeveralTitles) // one app: which of its games, and that one's folder and pack
+        {
+            const std::string data = pathText(savesFolder());
+            launch.env.push_back({"SA_TITLE", gameId});
+            launch.env.push_back({"SA_DATA_DIR", data});
+            if (core::kGame.dataEnv)
+                launch.env.push_back({core::kGame.dataEnv, data});
+            launch.env.push_back({"SA_PACK_PATH", pathText(packFolder() / pack::expected().library)});
+        }
         if (os::kAndroid) // Lossless Scaling frame generation: the DLL the player chose here, and the switch when it is on. The
         {                 // app's own sa.ini is not this launcher's, so the choice travels as the game's own switches
             const sa_lsfg_store::Info dll = lsfgDll();
@@ -1648,7 +2036,11 @@ namespace launcher
         if (net) // the Multiplayer page's start: this one only (model/netplay.h)
             for (const auto &kv : netplay::startEnv(*net))
                 launch.env.push_back(kv);
+        if (slot >= 1 && slot <= 8 && core::kGame.slotEnv) // straight into that save
+            launch.env.push_back({core::kGame.slotEnv, std::to_string(slot)});
         launch.outputFile = gameLog;
+        gamePart().changeLaunch(*this, launch);
+        gameLog = launch.outputFile;
         game = std::move(starter);
         if (!game->start(launch, error))
         {
@@ -1660,15 +2052,16 @@ namespace launcher
         m_bootCommand = pathText(exe) + " <disc image>";
         m_bootPending = false;
         bootLog.clear();
-        if (!mods.isObject() && nativeMods()) // no tool to wait for: the list is read here (a folder's worth of stat calls)
+        const bool withMods = caps().hasModsPage && caps().hasGamePages;
+        if (withMods && !mods.isObject() && nativeMods()) // no tool to wait for: the list is read here (a folder's worth of stat calls)
         {
             const modsnative::Outcome list = modsnative::run(modsFolder(), {"list"});
             if (list.ok)
                 mods = Json::parse(list.json);
         }
-        if (mods.isObject() || !caps().runsTools)
+        if (withMods && (mods.isObject() || !caps().runsTools))
             writeBootLog();
-        else
+        else if (withMods)
         {
             m_bootPending = true;
             startModsList();
@@ -1699,7 +2092,7 @@ namespace launcher
         std::error_code ec;
         std::string why, whyEnglish; // the second goes to the boot log, a bug-report file that stays English
         // a crash or freeze bundle written during this run (the game's crashes/ next to its sa.ini)
-        for (const auto &e : fs::directory_iterator(gameBuild() / "crashes", ec))
+        for (const auto &e : fs::directory_iterator(crashesFolder(), ec))
         {
             const auto t = fs::last_write_time(e.path(), ec);
             const double secs = double(std::chrono::duration_cast<std::chrono::seconds>(
@@ -1734,9 +2127,10 @@ namespace launcher
         if (!why.empty())
         {
             abnormalReason = why;
-            abnormalAsk = true;
+            abnormalAsk = caps().hasReportPanel; // else Home alone says it
         }
-        modlog::finish(bootLog, gameLog, gameExit, whyEnglish, stoppedByLauncher, gameEnd - gameStart);
+        if (!bootLog.empty())
+            modlog::finish(bootLog, gameLog, gameExit, whyEnglish, stoppedByLauncher, gameEnd - gameStart);
     }
 
     fs::path App::exportReport(const fs::path &folder, std::string &error) const
@@ -1770,11 +2164,13 @@ namespace launcher
             error = tr("There's no Desktop folder.");
             return false;
         }
-        return createShortcut(desktop / os::kShortcutName, exePath(), root, "GTA San Andreas Recompiled - launcher", error);
+        return createShortcut(desktop / os::shortcutName(), exePath(), root, std::string(core::kGame.name) + " - launcher", error);
     }
 
     fs::path App::savesFolder() const
     {
+        if (core::kGame.dataFolder)
+            return titleData(core::openTitle());
         if (const char *dir = std::getenv("SA_DATA_DIR"); dir && *dir)
             return pathFrom(dir);
         if (homeMode()) // the data home's data/ (src/util/sa_home.h)
@@ -1833,6 +2229,8 @@ namespace launcher
                 settings.playedWithoutFix = std::atoi(value.c_str());
             else if (key == "asked_firewall")
                 settings.askedFirewall = value;
+            else if (key == "disc_offer")
+                settings.discOffer = value;
             else if (key == "reduce_motion")
                 settings.reduceMotion = value == "1";
             else if (key == "skip_intro")
@@ -1845,6 +2243,15 @@ namespace launcher
                 settings.updateChannel = value == "main" ? "main" : "releases";
             else if (key == "apk")
                 apkPath = value;
+            else if (key == "game" && hasTabs()) // the tab that was open: a title, or the game part's own (its value is the game's id)
+            {
+                partTab = gamePart().tab() && value == core::kGame.id;
+                if (const core::Title *t = core::titleById(value))
+                    core::g_titleShown = int(t - core::kTitles);
+                m_titleChosen = partTab || core::titleById(value);
+            }
+            else if (gamePart().readSetting(*this, key, value))
+                ;
             else if (key == "open_packs")
             {
                 settings.openPacks.clear();
@@ -1854,6 +2261,9 @@ namespace launcher
                         settings.openPacks.push_back(one);
             }
         }
+        if (gamePart().tab() && partTab)
+            core::g_titleShown = 0;
+        gameId = core::openTitle().id;
         applyLanguage();
     }
 
@@ -1882,7 +2292,7 @@ namespace launcher
         std::string packs;
         for (const std::string &p : settings.openPacks)
             packs += (packs.empty() ? "" : "|") + p;
-        const std::vector<std::pair<std::string, std::string>> mine = {
+        std::vector<std::pair<std::string, std::string>> mine = {
             {"open_packs", packs},
             {"after_launch", settings.afterLaunch},
             {"language", settings.language},
@@ -1892,15 +2302,19 @@ namespace launcher
             {"mp_without_mods", settings.mpWithoutMods ? "1" : "0"},
             {"played_without_fix", std::to_string(settings.playedWithoutFix)},
             {"asked_firewall", settings.askedFirewall},
+            {"disc_offer", settings.discOffer},
             {"reduce_motion", settings.reduceMotion ? "1" : "0"},
             {"skip_intro", settings.skipIntro ? "1" : "0"},
             {"check_updates", settings.checkUpdates ? "1" : "0"},
             {"update_prerelease", settings.updatePrerelease ? "1" : "0"},
             {"update_channel", settings.updateChannel},
             {"apk", apkPath}};
+        if (hasTabs() && m_titleChosen)
+            mine.push_back({"game", partTab ? core::kGame.id : gameId});
+        gamePart().writeSettings(*this, mine);
         std::string text = readFile(build / "launcher.ini");
         if (text.empty())
-            text = "# the launcher's own settings (the game's are in sa.ini)\n";
+            text = std::string("# the launcher's own settings (the game's are in ") + core::kGame.settingsFile + ")\n";
         text = settings::profiles::setKeys(text, mine);
         const fs::path tmp = build / "launcher.ini.tmp";
         {
@@ -1937,16 +2351,31 @@ namespace launcher
     }
 
     // ---- the game's tool keys (sa.ini controls.tool_keys ...) ---------------------------------------------------------------
+    bool App::hasTool(int tool) const
+    {
+        using namespace core::toolkeys;
+        const std::vector<std::string> own = core::kGame.toolKeys ? sa_util::splitWords(core::kGame.toolKeys) : std::vector<std::string>{};
+        return !core::kGame.toolKeys || std::find(own.begin(), own.end(), toolInfo(static_cast<Tool>(tool)).id) != own.end();
+    }
+
     void App::readToolKeys()
     {
-        const fs::path ini = profileRoots().settings / "sa.ini";
+        const fs::path ini = playFolder() / core::kGame.settingsFile;
         std::error_code ec;
         const auto stamp = fs::last_write_time(ini, ec);
         if (toolKeysRead && (keepSettings || (ec ? toolKeysStamp == fs::file_time_type{} : stamp == toolKeysStamp)))
             return;
         toolKeysRead = true;
         toolKeysStamp = ec ? fs::file_time_type{} : stamp;
-        const auto &pairs = gameIniPairs = settings::profiles::parseIni(readFile(ini));
+        auto &pairs = gameIniPairs;
+        pairs = ini.extension() == ".json" ? std::vector<std::pair<std::string, std::string>>{} : settings::profiles::parseIni(readFile(ini));
+        if (core::kGame.toolKeys && pairs.empty()) // settings.json: the registry's values under "settings"
+        {
+            const Json own = Json::parse(readFile(ini))["settings"];
+            for (int i = 0; i < core::toolkeys::kToolCount; ++i)
+                if (const char *key = core::toolkeys::toolInfo(static_cast<core::toolkeys::Tool>(i)).setting; own.has(key))
+                    pairs.emplace_back(key, std::to_string(int(own[key].num())));
+        }
         bool hasMark = false, onlyDisc = true;
         int fileVersion = 0;
         for (const auto &[k, v] : pairs)
@@ -1958,10 +2387,12 @@ namespace launcher
         }
         const bool legacy = settings::profiles::legacyFromMark(hasMark, fileVersion, onlyDisc) >= 0;
         gameIniLegacy = legacy;
-        const gtasa::toolkeys::Setup setup = gtasa::toolkeys::setupFromIni(pairs, legacy);
+        core::toolkeys::Setup setup = core::toolkeys::setupFromIni(pairs, legacy);
+        if (core::kGame.toolKeys)
+            setup.mode = core::toolkeys::Mode::Plain;
         char buf[16];
-        for (int i = 0; i < gtasa::toolkeys::kToolCount; ++i)
-            toolKeyTexts[i] = gtasa::toolkeys::setupLabel(setup, static_cast<gtasa::toolkeys::Tool>(i), platform::keyNameOf(setup.key[i], buf));
+        for (int i = 0; i < core::toolkeys::kToolCount; ++i)
+            toolKeyTexts[i] = !hasTool(i) ? std::string() : core::toolkeys::setupLabel(setup, static_cast<core::toolkeys::Tool>(i), platform::keyNameOf(setup.key[i], buf));
         auto keyOf = [&](const char *name, int def) {
             int v = def;
             for (const auto &[k, val] : pairs)
@@ -1984,7 +2415,7 @@ namespace launcher
     std::string App::toolKey(int tool)
     {
         readToolKeys();
-        return tool >= 0 && tool < gtasa::toolkeys::kToolCount ? toolKeyTexts[tool] : std::string();
+        return tool >= 0 && tool < core::toolkeys::kToolCount ? toolKeyTexts[tool] : std::string();
     }
 
     std::string App::toolKeyTrainer()
@@ -2204,7 +2635,7 @@ namespace launcher
         const uintmax_t size = fs::is_regular_file(source, ec) ? fs::file_size(source, ec) : 0;
         const std::string bytes = size >= 16 && size <= kMaxTableBytes ? readFile(source) : std::string();
         info.table = bytes.size() >= 16 && bytes.compare(4, 4, "TABL") == 0;
-        info.pc = info.table && sa::gxt::fromPc(bytes);
+        info.pc = info.table && core::gxt::fromPc(bytes);
         return info;
     }
 
@@ -2391,6 +2822,45 @@ namespace launcher
         return writeGameIni(settings::profiles::setKeys(text, keys));
     }
 
+    // a .json settings file has the game's values under "settings" (games/bully/settings_file.h), an .ini has key=value lines
+    static bool jsonSettings() { return fs::path(core::kGame.settingsFile).extension() == ".json"; }
+
+    int App::gameOrientation()
+    {
+        if (jsonSettings())
+            return std::clamp(int(Json::parse(readFile(playFolder() / core::kGame.settingsFile))["settings"]["display.orientation"].num()), 0, 2);
+        for (const auto &[k, v] : settings::profiles::parseIni(readFile(profileRoots().settings / core::kGame.settingsFile)))
+            if (k == "display.orientation")
+                return std::max(0, std::min(2, std::atoi(v.c_str())));
+        return 0;
+    }
+
+    bool App::setGameOrientation(int value)
+    {
+        if (jsonSettings()) // everything else in the file stays; one that cannot be read is the game's to mend
+        {
+            namespace json = touch::json;
+            const fs::path file = playFolder() / core::kGame.settingsFile;
+            const std::string before = readFile(file);
+            json::Value all = json::Value::makeObject();
+            std::string why;
+            if (!before.empty() && (!json::parse(before, all, why) || !all.isObject()))
+                return false;
+            const json::Value *old = all.find("settings");
+            json::Value values = old && old->isObject() ? *old : json::Value::makeObject();
+            values.set("display.orientation", json::Value::makeNumber(value));
+            all.set("settings", values);
+            std::error_code ec;
+            fs::create_directories(file.parent_path(), ec);
+            return sa_util::writeFileAtomic(file, json::write(all) + "\n");
+        }
+        const std::string text = readFile(profileRoots().settings / core::kGame.settingsFile);
+        std::vector<std::pair<std::string, std::string>> keys = {{"display.orientation", std::to_string(value)}};
+        if (settings::profiles::needsDefaultsMark(text))
+            keys.push_back({"defaults.version", std::to_string(settings::profiles::kDefaultsVersion)});
+        return writeGameIni(settings::profiles::setKeys(text, keys));
+    }
+
     sa_lsfg_store::Info App::lsfgDll() { return sa_lsfg_store::lsfgInfo(profileRoots().settings); }
 
     bool App::installLsfgDll(const fs::path &sourceIn, std::string &error)
@@ -2547,7 +3017,7 @@ namespace launcher
     {
         if (root.empty())
             return sourceVersion;
-        const std::string v = trim(readFile(root / "VERSION"));
+        const std::string v = trim(readFile(root / core::kGame.versionFile));
         return v.substr(0, v.find('\n'));
     }
 
@@ -2659,7 +3129,7 @@ namespace launcher
         {
             m_phoneGet = std::make_unique<PhoneGet>();
             PhoneGet *job = m_phoneGet.get();
-            const std::string url = update::url(settings.updatePrerelease);
+            const std::string url = update::url();
             job->thread = std::thread([job, phoneGet, url] {
                 int status = 0;
                 std::string body;
@@ -2680,7 +3150,7 @@ namespace launcher
                                          "--connect-timeout", std::to_string(update::kTimeoutSeconds - 1), "-A", update::kUserAgent, "-H",
                                          main ? "Accept: application/vnd.github.sha" : "Accept: application/vnd.github+json", "-o",
                                          pathText(m_updateBody), "-w", "%{http_code}",
-                                         main ? update::mainShaUrl() : update::url(settings.updatePrerelease)};
+                                         main ? update::mainShaUrl() : update::url()};
         m_update = std::make_unique<Process>();
         Process::Options options;
         std::string error;

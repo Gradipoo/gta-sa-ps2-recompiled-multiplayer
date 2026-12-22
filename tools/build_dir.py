@@ -23,11 +23,14 @@ import shutil
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import games  # noqa: E402
+
+NAMES = games.use_tools()["build_folder"]  # what this game calls its things (tools/games/*.json): San Andreas' are the ones above
 import doctor  # noqa: E402
 import toolchain as tc  # noqa: E402
 
-SUBFOLDER = "SA-build"
-CARRIED = ("sa.ini", "launcher.ini")  # settings that follow the build folder
+SUBFOLDER = NAMES["name"]
+CARRIED = (NAMES["settings"], "launcher.ini")  # settings that follow the build folder
 
 
 def norm(path):
@@ -36,7 +39,7 @@ def norm(path):
 
 def is_build_folder(path):
     """A folder a build was made in (by this or another source folder): its markers."""
-    return any(os.path.exists(os.path.join(path, m)) for m in ("build_info.json", "sa.ini", os.path.join("release", "CMakeCache.txt")))
+    return any(os.path.exists(os.path.join(path, m)) for m in ("build_info.json", NAMES["settings"], os.path.join("release", "CMakeCache.txt")))
 
 
 def resolve(path):
@@ -68,7 +71,7 @@ def writable(path):
         probe = os.path.dirname(probe)
     try:
         os.makedirs(path, exist_ok=True)
-        test = os.path.join(path, ".sa-write-test")
+        test = os.path.join(path, ".write-test")
         with open(test, "w", encoding="utf-8") as f:
             f.write("x")
         os.remove(test)
@@ -116,7 +119,7 @@ def set_dir(path):
     else:
         with open(tc.BUILD_POINTER, "w", encoding="utf-8") as f:
             f.write(target + "\n")
-    old_built = norm(target) != norm(old) and os.path.isfile(os.path.join(old, tc.exe("sa")))
+    old_built = norm(target) != norm(old) and os.path.isfile(os.path.join(old, tc.exe(NAMES["program"])))
     print("[build_dir] the game is built in %s from now on%s" % (target, " (the default)" if result["default"] else ""))
     if carried:
         print("[build_dir] brought along: " + ", ".join(carried))
@@ -152,7 +155,7 @@ def main():
         set_dir(tc.DEFAULT_BUILD)
     else:
         custom = norm(tc.BUILD) != norm(tc.DEFAULT_BUILD)
-        source = "SA_BUILD_DIR" if os.environ.get("SA_BUILD_DIR") else ".sa-build-dir" if custom else "the default"
+        source = NAMES["variable"] if os.environ.get(NAMES["variable"]) else NAMES["pointer"] if custom else "the default"
         print("%s (%s)" % (tc.BUILD, source))
 
 

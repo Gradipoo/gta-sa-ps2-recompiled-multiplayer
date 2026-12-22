@@ -5,7 +5,7 @@ happens in a temporary folder (SA_MODS_DIR, SA_MODS_META unset), nothing else is
 
     python3 tools/mod_meta_check.py [--keep]
 
-Builds tests/mod_meta/mod_meta_cli.cpp with launcher/model/mod_meta.cpp, src/game/sa_mod_install.cpp and
+Builds tests/mod_meta/mod_meta_cli.cpp with launcher/model/mod_meta.cpp, src/core/mods/mod_install.cpp and
 src/platform/touch/touch_json.cpp (build/mod_meta_check/), then checks:
   * the mods as each one describes them (display name + its source, category + its source, tags, note, order, on, priority)
   * Python's file read by C++ and C++'s written back: unknown keys at the top, in a mod and in a profile kept
@@ -27,9 +27,9 @@ import headless  # noqa: E402  (build_test; ROOT)
 
 ROOT = headless.ROOT
 
-SOURCES = ["tests/mod_meta/mod_meta_cli.cpp", "launcher/model/mod_meta.cpp", "src/game/sa_mod_install.cpp", "src/util/unarc.cpp",
+SOURCES = ["tests/mod_meta/mod_meta_cli.cpp", "launcher/model/mod_meta.cpp", *headless.MOD_INSTALLER,
            "src/platform/touch/touch_json.cpp"]
-DEPS = ["launcher/model/mod_meta.h", "src/util/*.h", "src/game/sa_mod_install.h", "src/game/sa_modmgr_meta.h",
+DEPS = ["launcher/model/mod_meta.h", "src/util/*.h", "src/core/mods/mod_install.h", "src/core/mods/mod_meta.h",
         "src/platform/touch/touch_json.h"]
 SEED = os.path.join(ROOT, "tools", "mod_index_seed.json")
 INDEXED = "1189002124_Express Train"  # a folder name the mod index knows (display + category)

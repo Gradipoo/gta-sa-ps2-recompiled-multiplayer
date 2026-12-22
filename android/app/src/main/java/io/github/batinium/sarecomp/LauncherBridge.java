@@ -183,7 +183,7 @@ final class LauncherBridge {
         if (LaunchGuard.safeGraphics(DeviceInfo.logsDir(a), BuildConfig.SA_BUILD_TAG)) // first: the launcher's own win
             Collections.addAll(allowed, LaunchGuard.SAFE_ENV);
         for (int k = 0; env != null && k + 1 < env.length; k += 2)
-            if (GameStart.envAllowed(env[k])) {
+            if (GameStart.envAllowed(env[k], BuildConfig.GAME_ENV)) {
                 allowed.add(env[k]);
                 allowed.add(env[k + 1]);
             }
@@ -265,13 +265,21 @@ final class LauncherBridge {
     /** How many files the system's share sheet was opened for (0: it could not be). Files under files/reports or files/share. */
     static int shareFiles(String[] paths, String mime, String title) {
         Activity a = activity;
-        return a == null ? 0 : ShareHelper.share(a, paths, mime, title);
+        return a == null ? 0 : io.github.batinium.recomp.ShareHelper.share(a, paths, mime, title);
     }
 
     /** The installed game pack as a .sapack in Downloads: its name there, "" when it was not saved (PackSaver; a worker thread) */
     static String savePack(String packDir, String library, String sha256, String name) {
         Activity a = activity;
         return a == null ? "" : PackSaver.save(a.getApplicationContext(), packDir, library, sha256, name);
+    }
+
+    // ---- the game's own launcher part (games/<game>/launcher) ----------------------------------------------------------------
+
+    /** GamePart.tool: a command's answer as JSON ("" for none). Off the UI thread. */
+    static String gameTool(String[] args) {
+        Activity a = activity;
+        return a == null ? "" : GamePart.tool(a.getApplicationContext(), args);
     }
 
     // ---- building the game pack on the phone (BuildService does it; launcher/model/phone_build.h) -------------------------
@@ -299,7 +307,7 @@ final class LauncherBridge {
         return a != null && BuildService.running(a);
     }
 
-    /** "disc\ntitle\ndone text\nfailed text": the texts are the notification's, in the launcher's language */
+    /** BuildService.REQUEST's texts and the stage names, a line each, in the launcher's language */
     static void buildStart(String request) {
         LauncherActivity a = activity;
         if (a != null)
@@ -351,7 +359,7 @@ final class LauncherBridge {
     /** Settings > Device: where the mods are kept now ("Phone (12.3 GB free)", "SD card (...)") */
     static String storageLine() {
         LauncherActivity a = activity;
-        return a == null ? "" : StorageChoice.line(a);
+        return a == null || !BuildConfig.HAS_MODS ? "" : StorageChoice.line(a);
     }
 
     static String driverLine() {
@@ -370,7 +378,7 @@ final class LauncherBridge {
                 d.showCheck();
             else if (which == 1)
                 d.driverMenu();
-            else if (which == 3)
+            else if (which == 3 && BuildConfig.HAS_MODS)
                 a.storage().choose();
             else
                 d.showProblem();

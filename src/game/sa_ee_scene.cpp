@@ -69,7 +69,7 @@ namespace gtasa::eenative
             Heading &h = g_headings[(bits * 0x9E3779B1u) >> 20];
             if (h.known && h.bits == bits)
                 return &h;
-            const sa_hook::CheckpointDefer defer(&g.runtime->eeScheduler());
+            const core::hook::CheckpointDefer defer(&g.runtime->eeScheduler());
             const R5900Context before = *g.ctx;
             g.ctx->f[12] = std::bit_cast<float>(bits);
             bool done = g.call(ad::kFnCos);
@@ -332,7 +332,7 @@ namespace gtasa::eenative
 
         bool syncFrames(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
-            const sa_hook::CheckpointDefer defer(&runtime->eeScheduler()); // the walk's place is on our own stack
+            const core::hook::CheckpointDefer defer(&runtime->eeScheduler()); // the walk's place is on our own stack
             FrameSync sync{{rdram, ctx, runtime}};
             const Guest &g = sync.g;
             for (uint32_t link = g.word(gtasa::addr::byfile::rwcheck::kDirtyFrames); link != gtasa::addr::byfile::rwcheck::kDirtyFrames && !sync.stopped; link = g.word(link), ++sync.turns)
@@ -528,7 +528,7 @@ namespace gtasa::eenative
         template <int P>
         void replacePiece(PS2Runtime &runtime)
         {
-            g_check[P].installed = sa_hook::replace(runtime, kInfo[P].address, &pieceHook<P>, g_game[P], "scene");
+            g_check[P].installed = core::hook::replace(runtime, kInfo[P].address, &pieceHook<P>, g_game[P], "scene");
         }
     }
 

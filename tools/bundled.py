@@ -47,6 +47,14 @@ def present():
     return os.path.isfile(os.path.join(DIR, "contents.json"))
 
 
+def downloads(deps_dir):
+    """doctor.py's answer about the libraries: with this package (bundled/, or an older one's deps/), or by the first build. Never a
+    problem: no setup needs git (library_defines)."""
+    message = "dependencies came with this download (bundled/)" if present() else \
+        "dependencies bundled (deps/)" if os.path.isdir(deps_dir) else ""
+    return {"bundled": bool(message), "git": shutil.which("git") or "", "ok": True, "message": message or "the first build downloads the libraries"}
+
+
 def archive(item_id):
     """The item's archive in bundled/, None when the package does not carry it."""
     path = os.path.join(DIR, item_id + ".tar.xz")

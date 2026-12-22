@@ -12,7 +12,7 @@ and have not been checked against specific downloads here.
 - **Text path.** The game's `CText::Get` is hooked: a mod's `.fxt` or PC `.gxt` is merged by key over the disc's table
   (`src/game/sa_textmod.cpp`), the disc file is never changed. The language comes from the game's own language variable, which
   `src/game/sa_language.cpp` can force (Auto, American, French, German, Italian, Spanish). A table of a European disc in the
-  `languages` folder is served as that disc's file; one of the PC version is converted first (button prompts, `src/game/sa_gxt.h`).
+  `languages` folder is served as that disc's file; one of the PC version is converted first (button prompts, `src/core/text/gxt.h`).
 - **Adding a language by hand.** The launcher's Game language panel ("Add a language") copies a `.gxt` table you pick into the
   `languages` folder as the file of one of the four spare slots and keeps the name you give it in `languages/names.ini`. This is
   today's form of the "language slot" below: the table can be any 8-bit text in the console layout (a translation made for the PS2

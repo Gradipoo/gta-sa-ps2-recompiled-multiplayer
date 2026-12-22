@@ -179,6 +179,24 @@ float4 ps_motion_view(VSOut i) : SV_Target0
     return float4(c, 1.0);
 }
 
+// [sa] The alpha a picture gets from its depth buffer when the game copies the memory of one into the other (gs_hw.cpp
+// depthAsAlpha; `source`: a copy of the depth). The picture's upper halfword takes the low halfword of Z as a 16-bit colour,
+// scaled by the blend's FIX; its two highest green bits, its blue and its alpha bit are the alpha's eight.
+// params: x Z's largest value + 1, y 1 = the depth inverted, z the least value after that, w FIX; color.xy: TEXA's TA0 and TA1
+float4 ps_depth_alpha(VSOut i) : SV_Target0
+{
+    const uint top = uint(params.x) - 1u;
+    uint z = min(uint(round(source.Load(int3(int2(i.pos.xy), 0)).r * params.x)), top);
+    if (params.y > 0.5)
+        z = top - z;
+    z = max(z, uint(params.z));
+    const uint fix = uint(params.w);
+    const uint green = min((((z >> 5) & 31u) << 3) * fix >> 7, 255u);
+    const uint blue = min((((z >> 10) & 31u) << 3) * fix >> 7, 255u);
+    const uint bit = uint((z & 0x8000u) != 0u ? color.y : color.x) & 0x80u;
+    return float4(0.0, 0.0, 0.0, float(bit | ((blue >> 3) << 2) | (green >> 6)) / 255.0);
+}
+
 // [sa] Effects at half size (gs_hw.cpp beginHalfEffects). Down: the picture's 2x2 blocks (`source`, its depth in `second`; params.xy: its size);
 // alpha 1 = all of it still shows. The depth is the nearest pixel's and the farthest one's in turns, so both sides of an edge are there
 Texture2D<float4> second : register(t1);

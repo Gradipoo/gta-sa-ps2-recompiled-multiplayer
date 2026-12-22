@@ -20,12 +20,14 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import bugreport as br  # noqa: E402  scrub_text
+import games  # noqa: E402
+
+GAME = games.use_tools()  # its names; `import report` and `import toolchain` give the game's own where it has them
 import report  # noqa: E402  scrub_task_log, system_info, tail_bytes
 import toolchain as tc  # noqa: E402
 
 LOGS = ["configure_launcher.log", "build_launcher.log", "configure.log", "build.log"]
-ISSUES = "https://github.com/batinium/gta-sa-ps2-recompiled/issues/new/choose"
+ISSUES = "https://github.com/%s/issues/new/choose" % GAME["repository"]
 FIRST = re.compile(r"(: (fatal )?error:|CMake Error|ld(\.lld)?: error|undefined reference|Could NOT find|ninja: error|"
                    r"No such file or directory)", re.IGNORECASE)
 FALLBACK = re.compile(r"(\berror\b|^FAILED:|Traceback)", re.IGNORECASE)
@@ -70,10 +72,10 @@ def facts(root):
     try:
         built = tc.build_tools(dict(os.environ), download=False)
         tools = {k: v for k, v in built.items() if k in ("cmake", "ninja", "cmake_version")}
-    except SystemExit:
+    except (SystemExit, OSError, KeyError):  # a report is still made without them
         pass
     out = {"folder_length": len(root), "folder_has_space": " " in root, "folder_non_ascii": any(ord(c) > 127 for c in root),
-           "git": tc.shutil.which("git") or "", "tools": tools,
+           "git": shutil.which("git") or "", "tools": tools,
            "foreign_prefixes": tc.foreign_prefixes(dict(os.environ), tools.get("cmake")) if tc.IS_WINDOWS else []}
     return out
 
@@ -81,17 +83,17 @@ def facts(root):
 def write_report(step, code, out=None, log=None):
     root = tc.ROOT
     out = out or REPORT
-    lines = ["GTA SA PS2 Recompiled: setup report (made by tools/setup_report.py; nothing was sent anywhere)",
+    lines = [GAME["report_title"] + ": setup report (made by tools/setup_report.py; nothing was sent anywhere)",
              "made: %s" % datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
-             "version: %s" % _version(), "step: %s" % step, "exit code: %s" % (code if code is not None else "unknown"), ""]
+             "version: %s" % (GAME.version(tc.ROOT) or "unknown"), "step: %s" % step, "exit code: %s" % (code if code is not None else "unknown"), ""]
     info = report.system_info()
     lines.append("system: " + ", ".join("%s=%s" % kv for kv in info.items()))
     lines.append("facts: %r" % (facts(root),))
-    doctor = subprocess.run(tc.PY + [tc.tool("doctor.py")], capture_output=True, cwd=root, encoding="utf-8", errors="replace")
+    doctor = subprocess.run(tc.PY + [os.path.join(tc.ROOT, *GAME.tool("doctor.py").split("/"))], capture_output=True, cwd=root, encoding="utf-8", errors="replace")
     lines += ["", "--- doctor ---", (doctor.stdout or doctor.stderr).strip()]
     last = os.path.join(tc.BUILD, "last-error.txt")
     if os.path.isfile(last) and datetime.datetime.now().timestamp() - os.path.getmtime(last) < 86400:
-        lines += ["", "--- last error line (build/last-error.txt) ---", br.read_text(last).strip()]
+        lines += ["", "--- last error line (build/last-error.txt) ---", "\n".join(read_lines(last)).strip()]
     if log:
         text = read_lines(log)
         hit = first_error(text)
@@ -101,14 +103,6 @@ def write_report(step, code, out=None, log=None):
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write(body)
     return out
-
-
-def _version():
-    try:
-        with open(os.path.join(tc.ROOT, "VERSION"), encoding="utf-8") as f:
-            return f.read().strip()
-    except OSError:
-        return "unknown"
 
 
 def main(argv=None):

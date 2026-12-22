@@ -35,7 +35,25 @@ import zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
+import games  # noqa: E402
+
+GAME = games.use_tools()  # `import toolchain` and `import backup` give the game's own where it has them
 import toolchain as tc  # noqa: E402
+
+SETTINGS = GAME.get("settings") or GAME["build_folder"]["settings"]  # sa.ini, settings.json (Bully), vcs.ini (Stories)
+NAME, SHORT = GAME.get("report_name") or GAME["product"], GAME.get("report_short") or GAME["product"]
+
+
+def play_folder():
+    """Where the game puts its settings, logs, crash reports and pictures: next to the program, or its data folder."""
+    return tc.PATHS["data"] if GAME.get("plays_in_data") else tc.BUILD
+
+
+def disc_paths():
+    """The iso= values of the launcher's settings: exact strings to take out of every text."""
+    import bugreport as br
+    return br.iso_paths_from(br.read_text(tc.GAME_INI)) if os.path.isfile(tc.GAME_INI) else []
+
 
 KEEP = 2 << 20
 TASK_LOGS = 5  # the launcher's task logs (logs/launcher/task-*.log) in a report: the newest
@@ -153,13 +171,15 @@ def system_info():
 
 IN_IT = ["the newest crash / freeze report or bug capture (crash.txt, log.txt, state.txt, its frames)",
          "the newest run logs of the game (logs/game-*.log: settings that differ from the defaults, environment, "
-         "plugins, mods, the last run's end)", "sa.ini (without the disc's path) and launcher.ini",
+         "plugins, mods, the last run's end)", SETTINGS + " (without the disc's path) and launcher.ini",
          "the mods' boot logs (mods-boot-logs/: what the launcher told the game to load and what it said, newest 5 starts)",
          "the game's output as the launcher started it (run/launcher_game.log: the first and last lines; repeated "
          "lines counted)", "the build's logs, build_info.json, the recompiled code's stamp (hashes only)",
          "the launcher's newest 5 task logs (logs/launcher/: the output of each build, setup, pack or install it ran, with how it "
          "ended; device ids and tokens removed)", "the newest performance CSV", "the mods folder's file list (names, sizes, SHA-256)",
          "the checks (doctor.json), the computer (system.json), the source version"]
+if not GAME.get("mods", True):
+    IN_IT = [t for t in IN_IT if not t.startswith("the mods")]
 NOT_IN_IT = ["your disc image, its executable or any file from it", "the recompiled code (generated*/)",
              "the game binary", "mod files themselves", "the cache folder",
              "your memory card (saves), unless you chose to include it",
@@ -223,28 +243,26 @@ class Choice:
 def make_report(out, with_saves=False, max_mb=100, data_dir=None, choice=None):
     import bugreport as br
     choice = choice or Choice()
-    base = tc.BUILD
+    base, play = tc.BUILD, play_folder()
     max_bytes = max_mb << 20
-    ini_path = os.path.join(base, "sa.ini")
-    ini = br.read_text(ini_path) if os.path.isfile(ini_path) else ""
-    kw = {"iso_paths": br.iso_paths_from(ini) + ([tc.find_iso(None)] if False else [])}
+    kw = {"iso_paths": disc_paths()}
     # the game's side: bugreport's own selection (report folder, its log and the one before, sa.ini, mods list)
-    report = br.newest_report(base) if choice.crash else None
-    entries, notes = br.build(base, report, out, max_bytes // 2, dry_run=True)
+    report = br.newest_report(play) if choice.crash else None
+    entries, notes = br.build(play, report, out, max_bytes // 2, dry_run=True, settings=SETTINGS, **kw)
     entries = [(n, d) for n, d in entries if n != "MANIFEST.txt"]
     # the game's side comes with its run logs, sa.ini and mods list: the groups the person left out are dropped from it
     drop = ()
     if not choice.logs:
         drop += ("logs/",)
     if not choice.settings:
-        drop += ("sa.ini",)
+        drop += (SETTINGS,)
     if not choice.mods:
         drop += ("mods-files.txt",)
     if not choice.crash:
         drop += ("camtrace/",)
     entries = [(n, d) for n, d in entries if not n.startswith(drop)] if drop else entries
     have = {n for n, _ in entries}
-    for log in (br.run_logs(base)[-RUN_LOGS:] if choice.logs else []):
+    for log in (br.run_logs(play)[-RUN_LOGS:] if choice.logs else []):
         name = "logs/" + os.path.basename(log)
         if name not in have:
             entries.append((name, br.scrub_text(br.read_text(log), **kw).encode("utf-8")))
@@ -282,7 +300,7 @@ def make_report(out, with_saves=False, max_mb=100, data_dir=None, choice=None):
         entries.append(("doctor.json", br.scrub_text(doctor.stdout or doctor.stderr, **kw).encode("utf-8")))
         system = system_info()
         entries.append(("system.json", br.scrub_text(json.dumps(system, indent=1), **kw).encode("utf-8")))
-        device_json = os.path.join(base, "logs", "device.json")  # the game's device report, when it ran on this machine
+        device_json = os.path.join(play, "logs", "device.json")  # the game's device report, when it ran on this machine
         if os.path.isfile(device_json):
             entries.append(("device.json", br.scrub_text(br.read_text(device_json), **kw).encode("utf-8")))
     entries.append(("source.json", json.dumps(tc.source_version(), indent=1).encode("utf-8")))
@@ -305,16 +323,16 @@ def make_report(out, with_saves=False, max_mb=100, data_dir=None, choice=None):
         entries[i] = (name, b"[... cut to fit the report ...]\n" + data[len(data) - keep:])
         notes.append("%s cut to fit %d MB" % (name, max_mb))
         total = sum(len(d) for _, d in entries + saves)
-    state = last_run_state(base)
+    state = last_run_state(play)
     src = tc.source_version()
     if choice.device:
-        summary = ("GTA SA Recompiled %s%s | %s | CPU %s | GPU %s | last run: %s | report: %s" % (
+        summary = ("%s %s%s | %s | CPU %s | GPU %s | last run: %s | report: %s" % (SHORT,
             src.get("version") or "dev", " (%s)" % src["commit"][:10] if src.get("commit") else "",
             system.get("macos") and "macOS " + system["macos"] or system.get("platform", ""), system.get("cpu", "?"),
             ", ".join(system["gpus"]) if isinstance(system.get("gpus"), list) else system.get("gpus", "?"), state,
             os.path.basename(report) if report else "no crash or capture"))
     else:  # the person left the device out: the summary says no more than the version and the last run
-        summary = "GTA SA Recompiled %s%s | last run: %s | report: %s" % (
+        summary = "%s %s%s | last run: %s | report: %s" % (SHORT,
             src.get("version") or "dev", " (%s)" % src["commit"][:10] if src.get("commit") else "", state,
             os.path.basename(report) if report else "no crash or capture")
     summary = br.scrub_text(summary, **kw)
@@ -353,8 +371,8 @@ def make_report(out, with_saves=False, max_mb=100, data_dir=None, choice=None):
         else:
             files.append(("recordings/" + os.path.basename(rec), rec))
             in_it.append("recordings/: the recording you chose")
-    manifest = ["GTA San Andreas Recompiled - problem report, made %s (nothing was uploaded)" %
-                datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), summary, binary, "", "IN IT:"]
+    manifest = ["%s - problem report, made %s (nothing was uploaded)" % (NAME,
+                datetime.datetime.now().strftime("%Y-%m-%d %H:%M")), summary, binary, "", "IN IT:"]
     manifest += ["  %10d  %s" % (len(d), n) for n, d in entries + saves]
     manifest += ["  %10d  %s" % (os.path.getsize(p), n) for n, p in files]
     manifest += ["", "WHAT THE FILES ARE:"] + ["  - " + t for t in in_it]
@@ -389,6 +407,7 @@ def main():
     ap.add_argument("--screenshot", action="append", default=[], help="a picture to put in (repeatable)")
     ap.add_argument("--recording", help="a recording (mp4...) to put in")
     ap.add_argument("--max-recording-mb", type=int, default=200)
+    ap.add_argument("--game", help=argparse.SUPPRESS)  # which of GTA Stories' games (games/stories/tools/report.py read it)
     ap.add_argument("--notes", help="a text file with the person's own words")
     a = ap.parse_args()
     if a.progress == "json":

@@ -7,8 +7,9 @@ import sys
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-FILES = ["src/game/" + n for n in ("sa_mod_install.cpp", "sa_mod_external.h", "sa_mod_limits.h", "sa_mod_pack.h", "sa_modmgr_meta.h", "sa_modmgr.cpp",
-                                   "sa_modmgr_archive.cpp", "sa_modmgr_catalog.cpp", "sa_modmgr_ui.cpp", "sa_mods.cpp", "sa_mods.h", "sa_lua.cpp", "sa_moddraw.cpp",
+FILES = ["src/core/mods/" + n for n in ("mod_install.cpp", "mod_external.h", "mod_limits.h", "mod_pack.h", "mod_meta.h")]
+FILES += ["src/game/" + n for n in ("sa_modmgr.cpp",
+                                   "sa_modmgr_catalog.cpp", "sa_modmgr_ui.cpp", "sa_mods.cpp", "sa_mods.h", "sa_lua.cpp", "sa_moddraw.cpp",
                                    "sa_modkeymap.cpp", "sa_modkeys.cpp", "sa_textmod.cpp", "sa_cleo.cpp")]
 FILES += ["launcher/" + n for n in ("model/mods_native.cpp", "model/mod_packs.cpp", "model/mod_about.cpp", "model/mod_category.cpp", "model/modlog.cpp",
                                     "screens/mods.cpp", "screens/mod_packs.cpp")]

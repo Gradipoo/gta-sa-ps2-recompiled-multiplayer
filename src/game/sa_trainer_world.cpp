@@ -8,6 +8,7 @@
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
 #include "game/sa_modplaces.h"
+#include "game/sa_wardrobe.h"
 #include "game/sa_script.h"
 #include "game/sa_trainer.h"
 #include "ui/gametext.h"
@@ -760,7 +761,7 @@ namespace gtasa::trainer::world
 
     bool enabled() { return g_installed && !g_off; }
 
-    const char *pageTitle(int page)
+    const char *pageTitle(int page, int arg)
     {
         switch (page)
         {
@@ -773,6 +774,10 @@ namespace gtasa::trainer::world
         case kModPlace: return modplaces::pageTitle(modplaces::kArea);
         case kModSpawn: return modplaces::pageTitle(modplaces::kSpawn);
         case kModGroup: return modplaces::pageTitle(modplaces::kGroup);
+        case kWardrobe: return wardrobe::wardrobePageTitle(wardrobe::kHome, arg);
+        case kWardrobeSlot: return wardrobe::wardrobePageTitle(wardrobe::kSlot, arg);
+        case kWardrobeTattoos: return wardrobe::wardrobePageTitle(wardrobe::kTattoos, arg);
+        case kWardrobeOutfits: return wardrobe::wardrobePageTitle(wardrobe::kOutfits, arg);
         }
         return "";
     }
@@ -785,6 +790,10 @@ namespace gtasa::trainer::world
         case kModPlace: return modplaces::buildPage(modplaces::kArea, arg, rows);
         case kModSpawn: return modplaces::buildPage(modplaces::kSpawn, arg, rows);
         case kModGroup: return modplaces::buildPage(modplaces::kGroup, arg, rows);
+        case kWardrobe: return wardrobe::buildWardrobePage(wardrobe::kHome, arg, rows);
+        case kWardrobeSlot: return wardrobe::buildWardrobePage(wardrobe::kSlot, arg, rows);
+        case kWardrobeTattoos: return wardrobe::buildWardrobePage(wardrobe::kTattoos, arg, rows);
+        case kWardrobeOutfits: return wardrobe::buildWardrobePage(wardrobe::kOutfits, arg, rows);
         case kSavedPlaces:
         {
             const std::vector<Saved> all = savedCopy();
@@ -972,6 +981,7 @@ namespace gtasa::trainer::world
             g_pickWeather = g_lockWeather.load();
         g_noFade = settings::value("trainer.no_fade") != 0;
         addFrameCallback(frameTick);
+        wardrobe::install();
     }
 
     void registerSettings()
@@ -994,6 +1004,8 @@ namespace gtasa::trainer::world
     {
         if (g_off)
             return false;
+        if (wardrobe::command(verb, rest, reply)) // [sa] trainer wardrobe ...
+            return true;
         const char *r = rest.c_str();
         auto arg = [&]() { return trimLine(rest); };
         int i1 = 0;

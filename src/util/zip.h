@@ -1,6 +1,6 @@
 // [sa] Reading a .zip through its central directory, the parts every reader shares (header-only, standard C++): the
 // end record, one directory record, where an entry's data starts. The policies (limits, unsafe names, what an error says,
-// inflating) stay with each reader: the game's installer (sa_modmgr.cpp), the phone installer (sa_mod_install.cpp) and the
+// inflating) stay with each reader: the game's installer (sa_modmgr.cpp), the phone installer (core/mods/mod_install.cpp) and the
 // launcher's pack check (launcher/model/pack_status.cpp). zip64 (a file over 4 GB, more than 65534 entries) is read only by a
 // caller that asks for it: openArchive with a null `zip64Text`; the others refuse it (End::zip64, DirEntry::zip64).
 #pragma once
@@ -190,7 +190,7 @@ namespace sa_util::zip
         return true;
     }
 
-    // ---- cleanup F6: the steps both mod installers (sa_modmgr.cpp, sa_mod_install.cpp) took the same way ----
+    // ---- cleanup F6: the steps both mod installers (sa_modmgr.cpp, core/mods/mod_install.cpp) took the same way ----
 
     // An installer's archive check: `fileSize` measured, the end record found and checked (zip64 markers, more than
     // `maxEntries` entries, the directory over `maxDir` bytes or outside the file), the directory read into `dir`. "" or

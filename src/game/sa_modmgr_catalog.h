@@ -8,7 +8,7 @@
 #pragma once
 
 #include "game/sa_mods.h"
-#include "game/sa_modmgr_meta.h"
+#include "core/mods/mod_meta.h"
 #include "game/sa_modmgr_verdict.h"
 
 #include <cstdint>
@@ -18,6 +18,8 @@
 
 namespace gtasa::modmgr
 {
+    namespace meta = ::core::modmeta; // mod.ini and the categories: shared with the launcher (core/mods/mod_meta.h)
+
     enum class Category { Vehicle, Weapon, Script, Data, Texture, Animation, Other };
     constexpr int kCategoryCount = 7;
     const char *categoryName(Category c);
@@ -34,7 +36,7 @@ namespace gtasa::modmgr
     {
         std::string folder, name, author, version, description, pack, preview;
         Category category = Category::Other; // the loader's view: picks the placeholder icon
-        meta::CategoryInfo cats; // [sa] the shared categories (sa_modmgr_meta.h: file names + mod.ini category=), as the launcher shows them
+        meta::CategoryInfo cats; // [sa] the shared categories (core/mods/mod_meta.h: file names + mod.ini category=), as the launcher shows them
         bool planned = false;
         Badge badge = Badge::Nothing;
         std::string badgeText, subtitle;

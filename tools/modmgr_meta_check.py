@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Mod Bay's text helpers, checked headless (tests/modmgr_meta/modmgr_meta_check.cpp, src/game/sa_modmgr_meta.h): readme
+"""The Mod Bay's text helpers, checked headless (tests/modmgr_meta/modmgr_meta_check.cpp, src/core/mods/mod_meta.h): readme
 encodings, readme choice, first useful paragraph, the generated summary, that describing the same fake mod twice (files
 created in a different order) gives byte-identical metadata, and that the player's edits in mod.ini are never overwritten.
 Builds with this computer's C++ compiler; no game, no disc, a scratch folder only.

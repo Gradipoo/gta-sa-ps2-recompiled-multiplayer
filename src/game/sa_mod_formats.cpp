@@ -2,7 +2,7 @@
 #include "game/sa_mod_formats.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "game/sa_modconv.h"
-#include "game/sa_rwpc.h" // clumpStart
+#include "core/rw/rwpc.h" // clumpStart
 
 #include <algorithm>
 #include <cctype>
@@ -31,7 +31,7 @@ namespace gtasa::mods::formats
             if (d.size() < 24)
                 return p;
             // (a UV animation dictionary may come first; the console's own files with one are played by the game)
-            const size_t clump = sa::rwpc::clumpStart(d.data(), d.size());
+            const size_t clump = core::rw::pc::clumpStart(d.data(), d.size());
             if (clump >= d.size())
                 return {Format::Invalid, u32(0) == 0x2B ? "a UV animation dictionary without a RenderWare clump behind it" : "not a RenderWare clump"};
             const size_t body = clump + 12;

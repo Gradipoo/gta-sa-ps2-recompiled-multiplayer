@@ -8,7 +8,7 @@ local server on 127.0.0.1 (SA_ACHIEVEMENTS_SERVER), no account, nothing leaves t
         made-up set by the disc's hash, one achievement unlocks (a poke makes its condition true) and is sent to the server;
         the game log and every file in the scratch folder are searched for the token (outside token.dat) and the password.
   run 2 (setting OFF, the same token store): not one request reaches the server.
-The fake server's token store is written here in the file format of src/game/sa_achievements_store.cpp (plain file kind, "P" + RA1
+The fake server's token store is written here in the file format of src/core/achievements/store.cpp (plain file kind, "P" + RA1
 text): the game has no sign-in over its control channel on purpose (a password never travels it), the sign-in itself is checked by
 tools/achievements_net_check.py."""
 import argparse

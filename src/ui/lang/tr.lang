@@ -33,9 +33,6 @@
 32 MB (PS2)	32 MB (PS2)
 4. Restart if the game asks.	4. Oyun isterse yeniden başlat.
 4:3 (original)	4:3 (orijinal)
-5. If the mod WANTS script access, open the Mod Bay ({0}), select it and press A.	5. Mod betik erişimi İSTERSE Mod Bay'i aç ({0}), modu seç ve A'ya bas.
-5. If the mod WANTS script access, open the Mod Bay from the Mods tab, select it and tap Allow script access.	5. Mod betik erişimi İSTERSE Modlar sekmesinden Mod Bay'i aç, modu seç ve Betik erişimine izin ver'e dokun.
-5. If the mod WANTS script access, open the Mod Bay from the Mods tab, select it, press R3 and choose Allow script access.	5. Mod betik erişimi İSTERSE Modlar sekmesinden Mod Bay'i aç, modu seç, R3'e bas ve Betik erişimine izin ver'i seç.
 50 % (performance)	%50 (performans)
 59 % (balanced)	%59 (dengeli)
 60 fps and more detail, for fast phones and tablets.	60 FPS ve daha çok ayrıntı, hızlı telefon ve tabletler için.
@@ -172,7 +169,7 @@ Below 40 real fps	Gerçek 40 fps altı
 Below 50 real fps	Gerçek 50 fps altı
 Below 60 real fps	Gerçek 60 fps altı
 Better lighting on HD vehicle parts. Applies after a restart.	HD araç parçalarında daha iyi aydınlatma. Yeniden başlatınca geçerli olur.
-Big script packs need this. Changing it restarts the scripts.	Büyük betik paketleri bunu ister. Değiştirmek betikleri yeniden başlatır.
+On for every mod. Turn it off if you don't trust this mod's scripts: the ones that need it stop.	Her modda açık. Bu modun betiklerine güvenmiyorsan kapat: ona ihtiyacı olanlar durur.
 Bigger rows and buttons in menus. Auto turns it on for touch screens.	Menülerde daha büyük satır ve düğmeler. Otomatik dokunmatik ekranlarda açar.
 Bikes	Motosikletler
 Bilinear (original)	Bilineer (orijinal)
@@ -1597,7 +1594,6 @@ a mod's new vehicle	bir modun yeni aracı
 add	ekle
 all {0} off	{0} modun hepsi kapalı
 all {0} on	{0} modun hepsi açık
-allowed	izinli
 also touches	ayrıca ona dokunur
 also touches: {0}	şunlara da dokunur: {0}
 also used by: {0}	bunu da kullanan: {0}
@@ -1606,7 +1602,6 @@ and {0} more	ve {0} daha
 animation file	animasyon dosyası
 animation files	animasyon dosyaları
 animation files applied	animasyon dosyaları uygulandı
-asked	istendi
 back	geri
 blank	boş
 break your save.	kaydını bozabilir.
@@ -1722,6 +1717,7 @@ your sign-in expired.	girişinin süresi doldu.
 {0} thing(s) are left out by the loader (the mod's switch row says why).	Yükleyici {0} öğeyi atlar (nedenini modun anahtar satırı söyler).
 {0} toggles it too.	{0} da açıp kapatır.
 {0} unlock(s) could not be sent and were dropped.	{0} başarım gönderilemedi ve atıldı.
+{0}: {1}. {2} lost this key.	{0}: {1}. {2} bu tuşu kaybetti.
 {0}: cleared	{0}: temizlendi
 {0}: defaults restored	{0}: varsayılanlar geri yüklendi
 {0}: done	{0}: bitti
@@ -2005,7 +2001,7 @@ Trucks / Heavy	Kamyonlar / Ağır
 Vehicle mission	Araç görevi
 NOT TRIED YET	HENÜZ DENENMEDİ
 PARTLY	KISMEN
-NEEDS SCRIPT ACCESS	BETİK ERİŞİMİ GEREKİYOR
+SCRIPT ACCESS OFF	BETİK ERİŞİMİ KAPALI
 REPLACED	YERİNİ BAŞKASI ALDI
 Race each other	Yarışın
 Fight each other	Dövüşün
@@ -2024,13 +2020,14 @@ It works in part. Files the game can't use: {0}, for example {1}.	Kısmen çalı
 It works in part. Its archive of the whole game's files is left out: {1}.	Kısmen çalışıyor. Tüm oyunun dosyalarını içeren arşiv dışarıda kalıyor: {1}.
 It works in part. Scripts that stopped: {0}, for example {1}.	Kısmen çalışıyor. Duran betikler: {0}, örneğin {1}.
 Its script ran for a while and then stopped: {1}.	Betiği bir süre çalıştı, sonra durdu: {1}.
+A script of it has a mistake and does not run: {1}	İçindeki bir betikte hata var, çalışmıyor: {1}
 It needs another mod that is missing or off: {1}.	Eksik ya da kapalı olan başka bir moda ihtiyacı var: {1}.
 There are only PC plug-ins in it. They can't run here.	İçinde yalnızca PC eklentileri var. Burada çalışamazlar.
 Its script needs the PC game and can't run here: {1}.	Betiğinin PC oyununa ihtiyacı var, burada çalışamaz: {1}.
 None of its files fit this game. It is for a PC plug-in or another game.	Hiçbir dosyası bu oyuna uymuyor. Bir PC eklentisi ya da başka bir oyun için yapılmış.
 The game can't read this kind of file: {1}.	Oyun bu tür dosyaları okuyamıyor: {1}.
 It is still packed: {1}. Unpack it and install what is inside.	Hala sıkıştırılmış: {1}. Arşivi aç ve içindekileri yükle.
-Its script stopped. It needs script access: {1}.	Betiği durdu. Betik erişimi gerekiyor: {1}.
+You took its script access away, so its script stopped: {1}.	Betik erişimini geri aldın, bu yüzden betiği durdu: {1}.
 Another mod replaces all its files: {1}. To use this one, let it load later.	Başka bir mod tüm dosyalarını değiştiriyor: {1}. Bunu kullanmak için daha sonra yüklenmesini sağla.
 There is only a readme or pictures in it.	İçinde yalnızca bir benioku ya da resimler var.
 The game has not loaded this mod yet. Start the game to see if it works.	Oyun bu modu henüz yüklemedi. Çalışıp çalışmadığını görmek için oyunu başlat.
@@ -2375,6 +2372,7 @@ Saves where you stand. The save in this slot is replaced.	Durduğun yerde kayded
 Saves where you stand.	Durduğun yerde kaydeder.
 Save in one of your eight slots	Sekiz yuvandan birine kaydet
 Quick saves and autosaves never replace one of your eight saves.	Hızlı ve otomatik kayıtlar sekiz kaydının hiçbirinin yerine geçmez.
+Quick saves and autosaves never replace your own saves.	Hızlı ve otomatik kayıtlar kendi kayıtlarının yerine geçmez.
 Tap here to give up	Vazgeçmek için buraya dokun
 Press {0} to answer	Yanıtlamak için {0} tuşuna bas
 Hold {0} to answer	Yanıtlamak için {0} tuşunu basılı tut
@@ -2418,3 +2416,84 @@ Resting: it makes nothing faster here right now.	Beklemede: şu an burada bir ş
 At work now.	Şu an çalışıyor.
 Resting: not needed right now.	Beklemede: şu an gerek yok.
 The grass that grows on the ground. Simple is easier on a weak graphics chip.	Yerde büyüyen çimen. Basit, zayıf bir ekran kartını daha az yorar.
+Orientation	Ekran yönü
+Which way up you play. Auto turns with the phone.	Oyunu hangi yönde oynadığın. Otomatik, telefonla birlikte döner.
+Portrait	Dikey
+Landscape	Yatay
+Aim by turning the phone	Telefonu çevirerek nişan al
+At 100 % the camera turns as far as the phone does.	100 %'de kamera telefon kadar döner.
+For the gyro only.	Yalnızca jiroskop için.
+Gyro speed	Jiroskop hızı
+How strongly the phone vibrates.	Telefonun ne kadar güçlü titreyeceği.
+Leaning it	Yana yatırarak
+Look left and right by	Sağa sola bakış
+Phone	Telefon
+Reverse left and right	Sağ ve solu ters çevir
+Reverse up and down	Yukarı ve aşağıyı ters çevir
+The camera follows the phone's movement.	Kamera telefonun hareketini izler.
+The phone vibrates where a controller would. A connected controller vibrates by itself.	Bir kolun titreyeceği yerde telefon titrer. Bağlı bir kol kendisi titrer.
+Turn the phone as if you looked around with it, or lean it like a steering wheel.	Telefonu etrafa bakar gibi çevir ya da direksiyon gibi yana yatır.
+Turning it	Çevirerek
+Vibrate the phone	Telefonu titret
+Vibration strength	Titreşim gücü
+A tattoo for each part of the body.	Vücudun her bölgesi için bir dövme.
+A tattoo for this part of the body. Left / Right try the next one, Enter opens the whole list.	Vücudun bu bölgesi için bir dövme. Sol / Sağ bir sonrakini dener, Enter tüm listeyi açar.
+Back to plain CJ: no tattoos, hats, glasses, chains, watches or costume, and the plain haircut, torso, legs and shoes.	Sade CJ'ye dön: dövme, şapka, gözlük, zincir, saat ya da kostüm yok; saç, gövde, bacak ve ayakkabı sade.
+CJ's haircut. Left / Right try the next one, Enter opens the whole list.	CJ'nin saç kesimi. Sol / Sağ bir sonrakini dener, Enter tüm listeyi açar.
+Caps, hats, helmets and bandanas. Left / Right try the next one, Enter opens the whole list.	Kasketler, şapkalar, kasklar ve bandanalar. Sol / Sağ bir sonrakini dener, Enter tüm listeyi açar.
+Chains and necklaces. Left / Right try the next one, Enter opens the whole list.	Zincirler ve kolyeler. Sol / Sağ bir sonrakini dener, Enter tüm listeyi açar.
+Change CJ's clothes, haircut and tattoos from anywhere: every piece the shops sell, and outfits you keep.	CJ'nin kıyafetlerini, saçını ve dövmelerini her yerden değiştir: dükkanların sattığı her parça ve sakladığın kombinler.
+Costume	Kostüm
+Glasses and masks	Gözlük ve maskeler
+Glasses, shades and face masks. Left / Right try the next one, Enter opens the whole list.	Gözlükler, güneş gözlükleri ve yüz maskeleri. Sol / Sağ bir sonrakini dener, Enter tüm listeyi açar.
+Haircut	Saç kesimi
+Hat	Şapka
+Keep how CJ looks as outfit {0}	CJ'nin görünüşünü {0}. kombin olarak sakla
+Keep how CJ looks now as an outfit and put it on again later.	CJ'nin şimdiki görünüşünü kombin olarak sakla, sonra tekrar giy.
+Keeps what CJ wears now in this outfit. It replaces what was there and is kept between runs.	CJ'nin şimdi giydiklerini bu kombinde saklar. Önceki içeriğin yerine geçer ve oyun kapansa da kalır.
+Left chest	Sol göğüs
+Left lower arm	Sol ön kol
+Left upper arm	Sol üst kol
+Legs	Bacaklar
+Lower back	Bel
+Necklace	Kolye
+No player yet	Henüz oyuncu yok
+No price list	Fiyat listesi yok
+Not in the list	Listede yok
+Outfit {0} is empty	{0}. kombin boş
+Outfit {0} on	{0}. kombin giyildi
+Outfit {0} saved	{0}. kombin saklandı
+Outfits	Kombinler
+Plain CJ	Sade CJ
+Put on outfit {0}	{0}. kombini giy
+Puts it on CJ now. It stays in the game's save like clothes bought in a shop.	Hemen CJ'ye giydirir. Dükkandan alınmış kıyafet gibi oyunun kaydında kalır.
+Puts on the clothes, haircut and tattoos kept in this outfit.	Bu kombinde saklanan kıyafet, saç ve dövmeleri giydirir.
+Right chest	Sağ göğüs
+Right lower arm	Sağ ön kol
+Right upper arm	Sağ üst kol
+Shirts, jackets and tops. Left / Right try the next one, Enter opens the whole list.	Gömlekler, ceketler ve üstlükler. Sol / Sağ bir sonrakini dener, Enter tüm listeyi açar.
+Shoes	Ayakkabılar
+Shoes and boots. Left / Right try the next one, Enter opens the whole list.	Ayakkabılar ve botlar. Sol / Sağ bir sonrakini dener, Enter tüm listeyi açar.
+Stomach	Karın
+Take everything off	Hepsini çıkar
+Take it off	Çıkar
+Takes this piece off. CJ is built again with it gone.	Bu parçayı çıkarır. CJ o parça olmadan yeniden oluşturulur.
+Tattoos	Dövmeler
+The game's price list was not found	Oyunun fiyat listesi bulunamadı
+The game's shop price list could not be read, so there is nothing to choose from.	Oyunun dükkan fiyat listesi okunamadı, bu yüzden seçilecek bir şey yok.
+The host turned the trainer off	Ev sahibi eğitimciyi kapattı
+These clothes are CJ's. They show when you are CJ again (Player > Skin > Reset to CJ).	Bu kıyafetler CJ'nin. Yine CJ olunca görünürler (Oyuncu > Kıyafet > CJ'ye dön).
+Torso	Gövde
+Trousers and shorts. Left / Right try the next one, Enter opens the whole list.	Pantolonlar ve şortlar. Sol / Sağ bir sonrakini dener, Enter tüm listeyi açar.
+Upper back	Sırt
+Wardrobe	Gardırop
+Wardrobe (clothes)	Gardırop (kıyafetler)
+Watch	Saat
+Watches. Left / Right try the next one, Enter opens the whole list.	Saatler. Sol / Sağ bir sonrakini dener, Enter tüm listeyi açar.
+Whole costumes, like the cop or the pimp suit. Left / Right try the next one, Enter opens the whole list.	Polis ya da pezevenk takımı gibi komple kostümler. Sol / Sağ bir sonrakini dener, Enter tüm listeyi açar.
+You are not CJ	CJ değilsin
+You are not CJ. The clothes show when you are CJ again.	CJ değilsin. Kıyafetler yine CJ olunca görünür.
+changes show later	değişiklikler sonra görünür
+empty	boş
+not found	bulunamadı
+wearing	giyili

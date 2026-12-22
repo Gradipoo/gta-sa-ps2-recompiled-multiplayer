@@ -9,7 +9,7 @@ the data home and HOME are scratch folders too (the player's own are never read)
 
   * "Install all" installs the inbox: both mods are folders in the mods folder, the inbox is empty
   * the switch of the first row turns it off: modmanager.ini says so
-  * a folder over 2 GB: the question first, installed after "Install anyway"
+  * a folder over 2 GB is installed like any other
   * a picked .rar is installed, one with a password leaves nothing behind
   * a mod's page, then Remove twice (the first press asks): the folder moves to mods-removed beside the mods folder
 
@@ -94,7 +94,7 @@ def main():
               "remove: the second mod left the mods folder, the first stayed")
         check(os.path.isdir(removed) and any("Beta Car" in n for n in os.listdir(removed)), "remove: it is in mods-removed")
 
-        # an unpacked folder over the size limit: a question, nothing installed before the yes (a sparse file: no disk space used)
+        # an unpacked folder of 2.5 GB: installed without a question (a sparse file: no disk space used)
         big = os.path.join(inbox, "Big Pack")
         os.makedirs(big)
         with open(os.path.join(big, "pack.img"), "wb") as f:
@@ -103,13 +103,9 @@ def main():
         with open(os.path.join(big, "car.dff"), "wb") as f:
             f.write(b"car" * 100)
         ask = tap_on(run(work, mods, "big-look", "", 1.5), "big", "Install all", 0.6)
-        hits = run(work, mods, "big-ask", ask, 5) if ask else []
-        check(not os.path.isdir(os.path.join(mods, "Big Pack")), "big: nothing is installed before the yes")
-        check(lh.find_hit(hits, "Not now") is not None, "big: the question has a no")
-        yes = tap_on(hits, "big", "Install anyway", 5)
-        if yes:
-            run(work, mods, "big-yes", lh.join(ask, yes), 9)
-        check(os.path.isfile(os.path.join(mods, "Big Pack", "pack.img")), "big: installed after the yes")
+        if ask:
+            run(work, mods, "big", ask, 9)
+        check(os.path.isfile(os.path.join(mods, "Big Pack", "pack.img")), "big: installed")
 
         # a picked .rar: installed with the built-in reader; one with a password says so and nothing is left behind
         add = tap_on(run(work, mods, "rar-look0", "", 1.5), "rar", "Add mod", 1.0)

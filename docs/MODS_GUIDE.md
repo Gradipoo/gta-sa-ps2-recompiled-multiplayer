@@ -14,8 +14,10 @@ often don't work yet. PC plugins and programs (`.asi`, `.dll`, `.exe`) never run
 
 1. Download it as a `.zip`, `.7z` or `.rar` and leave it packed.
 2. Add it on the launcher's **Mods** page, or copy it into the mods folder.
-3. If the mod asks for script access, allow it only if you trust where it came from.
-4. Restart the game if it asks you to.
+3. Restart the game if it asks you to.
+
+A mod may be as big as your disk allows. Its scripts run without asking and stay inside the game; if you don't trust them, open the mod
+and press **Revoke script access**.
 
 The folder for each system, and answers to common problems, are in the [quick start](MODS_QUICKSTART.md).
 

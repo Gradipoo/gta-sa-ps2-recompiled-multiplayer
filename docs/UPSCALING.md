@@ -103,7 +103,7 @@ FSR 1. The start-up log says what this machine has: `[rhi] metal: MetalFX spatia
 (reversed: `depthReversed`), motion RG16F (input pixels, current -> previous, y down: MetalFX's own convention, scale 1),
 the jitter in input pixels, `reset` on a cut / teleport / new size / a picture without inputs, no exposure (an LDR picture,
 `preExposure` 1). Made for the display texture's size and the output size; the used region is `inputContentWidth/Height`.
-`render/upscaler.cpp` gets the inputs from a motion source the game sets (`src/game/sa_upscale.cpp`: `gsHwMotionFrame`) and runs
+`render/upscaler.cpp` gets the inputs from a motion source the game sets (`src/core/display/upscale_settings.cpp`: `gsHwMotionFrame`) and runs
 the scaler once per new picture (a picture presented again shows the same result); a capture (screenshot, bug capture,
 recording) of the window's size takes the window's result, any other size FSR 1 (a second history would see every other
 frame only). A picture without inputs (a 2D frame: menus, loading screens; MSAA on) is enlarged by FSR 1 and the next
@@ -292,7 +292,7 @@ the start when DLSS **or** frame generation is chosen (`DeviceDesc::streamline`,
 `slvk::requestFrameGen`). Later changes of the multiplier, and Off, which pauses it, apply at once. Chosen while
 Streamline is not loaded, the `upscale` reply's `fg_why` says "restart needed".
 
-* **Without DLSS** (`sa_upscale.cpp applyKind`): frame generation keeps what DLSS would have: the GS renderer's motion vectors and
+* **Without DLSS** (`core/display/upscale_settings.cpp applyKind`): frame generation keeps what DLSS would have: the GS renderer's motion vectors and
   depth (`gsHwSetMotion` vectors, **no jitter**: the picture must not shake without a temporal upscaler), the picture at the
   frame's size (`gsHwSetDisplayAtFrameSize`) and the HUD-less copy (`gsHwSetHudless`). render/upscaler.cpp takes this frame's
   depth / motion from the motion source (`plainInputs`). FSR 1 then enlarges the HUD-less picture and the HUD goes after it

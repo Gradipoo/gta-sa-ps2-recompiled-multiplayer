@@ -1,5 +1,5 @@
 // RetroAchievements in the launcher (docs/ACHIEVEMENTS.md "The launcher's page"): the switch, the sign-in, the player's list. The
-// launcher is the main place to sign in; the game reads the same shared files (src/game/sa_achievements_{account,store,catalog}.*,
+// launcher is the main place to sign in; the game reads the same shared files (src/core/achievements/{account,store,catalog}.*,
 // <data home>/achievements/). Casual only. Nothing is sent while the setting is off.
 //
 // The Account (settings.ini, the token store) is made on a thread of its own at the start (a Secret Service can be slow to answer), the
@@ -7,14 +7,14 @@
 // Quitting cancels what is pending and does not wait for it.
 #pragma once
 
-#include "game/sa_achievements_catalog.h"
+#include "core/achievements/catalog.h"
 
 #include <string>
 
 namespace launcher::achievements
 {
-    using gtasa::ach::Failure;
-    using gtasa::ach::State;
+    using core::ach::Failure;
+    using core::ach::State;
 
     // Where the data home's achievements folder is (the game reads the same one): set once, by the app at start (App::build / "achievements").
     void init(const std::filesystem::path &dir);
@@ -46,8 +46,8 @@ namespace launcher::achievements
     void cancelSignIn();
     void forgetSignIn();
     // The player's list: kept answers first, a refresh on opening and on Refresh (not more often than every few minutes)
-    const gtasa::ach::CatalogData &catalogList();
-    gtasa::ach::Failure listFailure();
+    const core::ach::CatalogData &catalogList();
+    core::ach::Failure listFailure();
     bool refreshList(bool force = false); // a request started
     int64_t secondsUntilRefresh();
     int64_t clockNow();

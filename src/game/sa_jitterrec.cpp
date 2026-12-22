@@ -19,7 +19,6 @@
 #include "util/clock.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
-#include "game/sa_bugshot.h"
 #include "game/sa_controls.h"
 #include "game/sa_timing.h"
 

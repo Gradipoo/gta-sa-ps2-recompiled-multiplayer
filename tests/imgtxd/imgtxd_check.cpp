@@ -1,7 +1,7 @@
-// [sa] Headless check of src/game/sa_imgtxd.h (dictionaries read inside a mod's .img) and src/game/sa_mod_limits.h (the
+// [sa] Headless check of src/game/sa_imgtxd.h (dictionaries read inside a mod's .img) and src/core/mods/mod_limits.h (the
 // installers' size rules). Made-up data only. tools/imgtxd_check.py builds and runs it.
 #include "game/sa_imgtxd.h"
-#include "game/sa_mod_install.h"
+#include "core/mods/mod_install.h"
 
 #include <cstdio>
 
@@ -72,25 +72,21 @@ int main(int argc, char **argv)
     CHECK(parents.size() == 1 && parents[0].first == "lae2roads" && parents[0].second == "town_gene", "txdp: the host's parent is taken");
     CHECK(text.find("lae2roads") == std::string::npos && text.find("bar, discparent") != std::string::npos && text.find("1, town, town_gene") != std::string::npos, "txdp: the other lines stay");
 
-    // ---- the installers' size rules, with small limits ----
-    namespace mi = gtasa::modinstall;
+    // ---- the installers' size rule: what fits on the disk ----
+    namespace mi = core::modinstall;
     const fs::path mod = dir / "Big Pack", mods = dir / "mods";
     fs::create_directories(mod / "models");
     auto put = [&](const fs::path &p, size_t n) { std::ofstream(p, std::ios::binary) << std::string(n, 'x'); };
     put(mod / "models" / "pack.img", 5000);
     put(mod / "models" / "a.txd", 500);
+    fs::resize_file(mod / "models" / "pack.img", 5ull << 29); // 2.5 GB, a hole: no space used
     mi::Options o;
-    o.limits.maxFileBytes = 1000, o.limits.maxImgFolder = 6000, o.limits.maxTotalBytes = 4000;
     mi::Result r = mi::install(mod, mods, o);
-    CHECK(!r.ok && r.askBig && r.message.find("Install it anyway?") != std::string::npos, "a folder over the total: asked");
-    CHECK(!fs::exists(mods / "Big Pack") && !fs::exists(mods / ".staging"), "nothing copied before the yes");
-    o.allowBig = true;
-    r = mi::install(mod, mods, o);
-    CHECK(r.ok && fs::file_size(mods / "Big Pack" / "models" / "pack.img") == 5000, "installed after the yes, the .img over the file limit");
-    put(mod / "models" / "b.txd", 1001);
-    r = mi::install(mod, mods, o);
-    CHECK(!r.ok && !r.askBig && r.message.find("b.txd is larger than") != std::string::npos, "a loose file keeps its limit");
-    fs::remove(mod / "models" / "b.txd");
+    CHECK(r.ok && fs::file_size(mods / "Big Pack" / "models" / "pack.img") == 5ull << 29, "a folder over 2 GB installs without a question");
+    CHECK(r.message.find("2.5 GB") != std::string::npos, "and its size is in the answer");
+    fs::remove_all(mods / "Big Pack");
+    fs::resize_file(mod / "models" / "pack.img", 5000);
+    CHECK(mi::install(mod, mods, o).ok, "a small one");
     fs::create_directories(mods / "_install");
     fs::rename(mod, mods / "_install" / "Big Pack");
     CHECK(!mi::install(mods / "_install" / "Big Pack", mods, o).ok, "a folder inside the mods folder is refused");

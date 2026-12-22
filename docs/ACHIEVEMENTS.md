@@ -4,14 +4,31 @@ Status: the core, the frame rule, the cheat sources, the pop-up cards, the netwo
 
 ## How it works
 
-- `src/game/sa_achievements_core.{h,cpp}` is pure C++ (no game headers): it owns the `rc_client` of [rcheevos](https://github.com/RetroAchievements/rcheevos) v12.5.0, the memory map, the session lock and the event interface. `tests/achievements/check.cpp` tests it with made-up memory and made-up achievements (`python3 tools/achievements_check.py`, no account, no network, no game data).
-- `src/game/sa_achievements.{h,cpp}` is the game side: the per-VBlank evaluation, the memory provider (guest RAM, scratchpad), the game's cheat hooks, the events as pop-up cards (`src/ui/achievement_card*`) and the `ach` control command.
+- `src/core/achievements/client.{h,cpp}` is pure C++ (no game headers): it owns the `rc_client` of [rcheevos](https://github.com/RetroAchievements/rcheevos) v12.5.0, the memory map, the session lock and the event interface. `tests/achievements/check.cpp` tests it with made-up memory and made-up achievements (`python3 tools/achievements_check.py`, no account, no network, no game data).
+- `src/game/sa_achievements.{h,cpp}` is the game side: the per-VBlank evaluation, the memory provider (guest RAM, scratchpad), the game's cheat hooks, the events as pop-up cards (`src/core/achievements/card.*`, its plain half `src/ui/achievement_card_core.*`) and the `ach` control command.
 - **Casual only.** `rc_client_set_hardcore_enabled(0)` is the first call on the new client and nothing can turn hardcore on; the frame call turns it off again if it ever were on.
 - **Off costs nothing.** `SA_ACHIEVEMENTS` is unset (default): no `rc_client` is created, nothing reads guest memory, no VBlank hook is set (nothing runs per frame at all), the host's main loop does one atomic load per host frame. The session lock still works while off: every cheat source records itself from process start (a cheat typed before a later switch-on, or before a set is loaded, still locks that session).
 - **One evaluation per emulated video frame, in every game state** (see "Frames" below). Not per game frame, not per host frame.
 - **Events** leave through `ach::Listener` (unlock, progress, challenge shown / hidden, set loaded, server error, disconnected, reconnected). The core queues them and `pump()` delivers them on the game thread (or on the host's main thread while the game is halted); the game side logs them (`[sa-ach]`) and turns them into pop-up cards ("Pop-ups" below).
 - **The server** is `ach::Server::call(request, done)`. For a user it is `ach::HttpServer` ("The network" below). With `SA_ACHIEVEMENTS_DEBUG_SET=<file>` a local debug server answers canned JSON (login, game id, the set from the file, session, ping, award): it never opens a socket.
 - **User-Agent**: `GTASARecompiled/<VERSION> (<system and version>)` (`ach::buildUserAgent`, system from `sa_debug::device::osNameVersion()`), followed by rcheevos' own clause.
+
+## Which games
+
+The client, the network, the sign-in, the pop-ups, the list (F5 and F2) and the launcher's page are shared (`src/core/achievements/`). A
+game hands in a descriptor (`core::achievements::Game`, `src/core/achievements/game.h`): its name for the server, the disc's boot name,
+the hash its set belongs to, its table of what counts as cheating, when its memory is ready, and the ranges its build moved. The launcher
+reads the hash from the game's descriptor too (`achievementsHash`) and shows the page when there is one.
+
+| Game | Descriptor | Hash (md5 of the boot name and the executable) | What turns achievements off for the session |
+|---|---|---|---|
+| San Andreas, USA v1.03 | `src/game/sa_achievements.cpp` | `src/game/sa_achievements_rules.h` | "The session lock" below |
+| Bully, USA (SLUS-21269) | `games/bully/achievements.cpp` | `games/bully/achievements_id.h` | the trainer's memory writes, script calls that change something (mission start and skip included; the ones that only ask, `Get...`, `Is...`, do not), a mod that changes missions, scripts or data, multiplayer. Pictures from a mod, the frame rate and all display settings do not |
+| Stories | none yet | | Needs a descriptor, `recomp_core_achievements()` in its `game.cmake`, and the hash of each city's executable |
+
+Each game keeps its own sign-in in its own data folder: signing in for San Andreas does not sign in Bully. Bully's memory is the
+console's, nothing is moved. Its hash was computed from the disc by the site's rule; whether the site has a set for it can only be seen
+with an account.
 
 ## Frames
 
@@ -79,7 +96,7 @@ One table decides, `src/game/sa_achievements_rules.h` (`kRules[]`: id, counts or
 
 ## The network
 
-One C++ module, shared by the launcher and the game (`src/game/sa_achievements_{net,store,account,session}.*`, `src/util/https.*`, `src/util/spawn.*`, `src/util/md5.h`); the screens call it and never touch a socket.
+One C++ module, shared by the launcher and the game (`src/core/achievements/{net,store,account}.*`, `src/core/achievements/session.*`, `src/util/https.*`, `src/util/spawn.*`, `src/util/md5.h`); the screens call it and never touch a socket.
 
 - **One HTTPS function** (`sa_https::perform`, `src/util/https.h`): a POST with a form body or a GET; certificate checks always on (TLS 1.2 or newer; no way to switch them off); timeouts (connect and total: 15 s for the API, 10 s for a badge); a response size limit (4 MB API, 256 KB badge); redirects only within https and the same host, at most 2; only the hosts the request names. The User-Agent is `GTASARecompiled/<VERSION> (<system and version>)`.
 - **Per platform.** Desktop (macOS, Windows, Linux): the system `curl` as a child process; the whole request (URL, headers, form body) goes to its standard input as a config (`-K -`), so a password is never in a command line, an environment variable or a file. Android and iOS: `sa_https::setTransport` takes the app's own client (Java `HttpsURLConnection`, `NSURLSession`), called from a worker thread.
@@ -93,7 +110,7 @@ One C++ module, shared by the launcher and the game (`src/game/sa_achievements_{
 - The user types a name and a password once (`Session::signIn(user, password&)`). The password is held only for the request, is wiped from memory on every path (success, failure, a cancelled call), and never reaches a log, a file, a crash report, a capture, a command line, an environment variable or the control channel (the control channel has no sign-in command). The answer holds a token; the token is kept (below), the password is gone.
 - Every later start signs in with the token only. Sign out deletes the token. A token the server refuses (expired or revoked) gives the state `sign_in_again`, with the user name kept so the screen can ask for the password again.
 - **Plain messages** (`ach::failureMessage`): wrong name or password; no network; server trouble; too many tries (HTTP 429); this game version is not supported (nothing is sent for it); sign in again.
-- **Where the token is kept** (`sa_achievements_store.*`, never in `sa.ini` or `launcher.ini`):
+- **Where the token is kept** (`src/core/achievements/store.*`, never in `sa.ini` or `launcher.ini`):
 
 | Platform | Kind | Why |
 |---|---|---|
@@ -123,7 +140,7 @@ With the setting on and a token: sign in by the token, then the game's hash is c
 
 ## Offline
 
-An unlock the server has not confirmed is kept on disk the moment it happens, so a crash or `kill -9` loses nothing: `<data home>/achievements/journal.dat` (`sa_achievements_journal.{h,cpp}`). A line per unlock: the achievement id, the game hash, the unlock time (unix seconds), how often the server refused it, and the user name. **Never the token or the password.** The file is written atomically (`sa_util::writeFileAtomic`), at most 200 entries and 32 KB, ends with a CRC; a damaged file is ignored and renamed `journal.dat.bad`.
+An unlock the server has not confirmed is kept on disk the moment it happens, so a crash or `kill -9` loses nothing: `<data home>/achievements/journal.dat` (`src/core/achievements/journal.{h,cpp}`). A line per unlock: the achievement id, the game hash, the unlock time (unix seconds), how often the server refused it, and the user name. **Never the token or the password.** The file is written atomically (`sa_util::writeFileAtomic`), at most 200 entries and 32 KB, ends with a CRC; a damaged file is ignored and renamed `journal.dat.bad`.
 
 - **Written** by `Glue::server` just before an award request leaves (rc_client's own request, so the "playing" and unlock calls stay as rcheevos builds them). A locked (cheated) session writes nothing and sends nothing.
 - **Sent again** at the next signed-in start of the SAME user and the SAME game hash, and whenever the connection returns, through rcheevos' own request builder (`rc_api_init_award_achievement_request_hosted`) with `o=` the seconds since the unlock. An entry of another user or another hash is never sent.
@@ -141,7 +158,7 @@ An unlock the server has not confirmed is kept on disk the moment it happens, so
 
 ## Pop-ups
 
-The listener's events become cards (`src/ui/achievement_card.{h,cpp}`, `docs/UX_MENUS.md` "Achievement pop-ups"; `ui::achcard::push` is safe from any thread, the card queue is fed from the game thread, the host's main thread or a server thread alike):
+The listener's events become cards (`src/core/achievements/card.{h,cpp}`, `docs/UX_MENUS.md` "Achievement pop-ups"; `ui::achcard::push` is safe from any thread, the card queue is fed from the game thread, the host's main thread or a server thread alike):
 
 | Event | Card |
 |---|---|
@@ -155,7 +172,7 @@ The text comes from a website (titles, descriptions, user names, counters), so `
 
 ## The page and the in-game sign-in
 
-`src/ui/achievements_page.{h,cpp}`. Open it from **F2, first page, Achievements** (works with the trainer off) or **F5 > Achievements** (Enter or a tap on the tab): two steps from the game by pad or touch. Header: "12 of 261 unlocked, 85 of 2000 points, casual", then ONE state line (off, signed out, signing in, signed in as NAME, offline with n waiting to be sent, off for this session because of CHEAT with the reason, not supported, sign in again) and, before any cheat, one line: "Cheats turn achievements off until the game is started again." Chips: All, Locked, Unlocked, Account. The list is ordered almost there, locked, unlocked; each row has the badge (a drawn medal until the picture arrives), title, points, description, a progress bar or the unlock date. Only the visible rows are drawn and at most three badge pictures are made per frame (about 96 kept). All website text goes through `ui::achcard::sanitizeText`. **Account** has Achievements on/off, Sign in / Sign out (press twice), Pop-ups and Pop-up sound.
+`src/core/achievements/page.{h,cpp}`. Open it from **F2, first page, Achievements** (works with the trainer off) or **F5 > Achievements** (Enter or a tap on the tab): two steps from the game by pad or touch. Header: "12 of 261 unlocked, 85 of 2000 points, casual", then ONE state line (off, signed out, signing in, signed in as NAME, offline with n waiting to be sent, off for this session because of CHEAT with the reason, not supported, sign in again) and, before any cheat, one line: "Cheats turn achievements off until the game is started again." Chips: All, Locked, Unlocked, Account. The list is ordered almost there, locked, unlocked; each row has the badge (a drawn medal until the picture arrives), title, points, description, a progress bar or the unlock date. Only the visible rows are drawn and at most three badge pictures are made per frame (about 96 kept). All website text goes through `ui::achcard::sanitizeText`. **Account** has Achievements on/off, Sign in / Sign out (press twice), Pop-ups and Pop-up sound.
 
 Signing in: a box with user name, password (hidden, a Show button), Sign in and Cancel. The password lives in one fixed buffer, goes to `gtasa::achievements::signIn` (which wipes what it is given) and every buffer, including the text widget's own copies (`wipeTypedText`), is zeroed on submit, cancel and close. It is never on the control channel (`achpage` has no sign-in command; its `dummy` fills a placeholder for pictures), never in a log or `sa.ini`. While Show is on the box is left out of every capture (F9, Ctrl+Shift+F9, the control `screenshot`) by `present::setCaptureHiddenList(list, 1)`. Typing does not reach the game or the menus (`achpage::typing()`); a phone's on-screen keyboard works, and a pad types with the letter picker (`ui::padtype`).
 
@@ -167,11 +184,11 @@ Hardcore (never planned), the "n unlocks waiting to be sent" line of the launche
 
 ## The launcher's page
 
-The launcher (the main place to sign in, on computers and phones) has an **Achievements** page next to Mods / Media / Saves (`launcher/screens/achievements_page.cpp`, `launcher/model/achievements.*`). Settings > Achievements holds the same switch and a button to the page: one form, not two. It links the shared module (`sa_achievements_{account,catalog,core,net,store}`, `src/util/https`, `spawn`, `src/ui/achievement_card_core`, rcheevos) and never creates an `rc_client`.
+The launcher (the main place to sign in, on computers and phones) has an **Achievements** page next to Mods / Media / Saves (`launcher/screens/achievements_page.cpp`, `launcher/model/achievements.*`). Settings > Achievements holds the same switch and a button to the page: one form, not two. It links the shared module (`src/core/achievements/` (account, catalog, client, journal, net, store), `src/util/https`, `spawn`, `src/ui/achievement_card_core`, rcheevos) and never creates an `rc_client`.
 
 - **Signed out:** user name, password (hidden, with Show), Sign in, "No account? retroachievements.org" (opens the system browser only when pressed). Signing in shows progress and Cancel (`Account::cancelSignIn`). Each failure has its own plain message (`failureMessage`), and an expired token shows "sign in again". Enter in the password field signs in, Tab moves between the fields, Paste works.
 - **Signed in:** name and points, "12 of 261 unlocked, 85 of 2000 points, casual" (`ach::headerText`), filter All / Locked / Unlocked, Refresh, a state line ("Last updated ...", or "Offline. Showing the list from ..."), "Start the game", and the list (the same order as the in-game page: `ach::orderForList`; only the rows in view are drawn, so 300 entries are cheap). Website texts (titles, descriptions) are shown as they come, in English, after `ui::achcard::sanitizeText` (control characters, direction overrides, zero-width marks, over-long texts).
-- **Where the list comes from, without a game session** (`sa_achievements_catalog.*`): `login2` by token (the score), `achievementsets` by our known disc hash (the set), `unlocks` with `h=0` (casual only; ids only). Never `startsession`, `ping` or the hardcore list, so a launcher never starts or ends a session on the server. On opening and on Refresh, not more often than every 3 minutes; the last answers and the badges are kept in `<achievements folder>/catalog/` and `badges/` for offline viewing (no token in them; removed on sign-out; shown only for the same user). **Not possible without a session:** the unlock date and the measured progress of an achievement (the server gives them only in `startsession`); the launcher shows neither (the in-game page can, after a start).
+- **Where the list comes from, without a game session** (`src/core/achievements/catalog.*`): `login2` by token (the score), `achievementsets` by our known disc hash (the set), `unlocks` with `h=0` (casual only; ids only). Never `startsession`, `ping` or the hardcore list, so a launcher never starts or ends a session on the server. On opening and on Refresh, not more often than every 3 minutes; the last answers and the badges are kept in `<achievements folder>/catalog/` and `badges/` for offline viewing (no token in them; removed on sign-out; shown only for the same user). **Not possible without a session:** the unlock date and the measured progress of an achievement (the server gives them only in `startsession`); the launcher shows neither (the in-game page can, after a start).
 - **Nothing is sent while the switch is off.** Opening the page, Settings or Home with the switch off sends nothing.
 - **The password** is held in memory only: the field's buffer is filled by the key presses, never copied (no undo buffer, no copy for the draw, the typed characters are zeroed in the input queue after the field took them), wiped after Sign in, when the page is left (another page, another sheet), and never drawn as text in a test picture. It is not in a log, a launcher state file or a report. What stays out of reach: SDL's own event queue and the system's keyboard / IME while a character travels, and the glyph cache of a character that was drawn (the field draws dots, never the character).
 - **Phones:** the fields ask for a user-name keyboard and a password keyboard (no autocorrect, no suggestions, no capital; iOS content types, so the system's password manager may offer itself; **Android has no autofill hint through SDL: not done**). The page scrolls the focused field above the on-screen keyboard.
@@ -196,3 +213,25 @@ card's place, made before the touch overlay was on: over the touch top row. `Que
 now asks the main thread to drop the queue. Checks: `tools/achcards_check.py` (counter), `tools/achcards_live.py` (card top below
 `rownow`), `tools/achievements_live.py` (the whole set on a hidden game: evaluations per VBlank, unlock card, touch row, Lua lock,
 typed code, off).
+
+## Recomp Achievements (RecompLauncher): a draft list, not wired in
+
+RecompLauncher has its own achievements ([Recomp Achievements](https://github.com/elripalda/RecompAchievements)), separate from
+RetroAchievements: RetroAchievements unlocks never reach it. [recompach/achievements.json](../recompach/achievements.json) is a
+draft list in their format (`source: memory`, `console: ps2`): 40 achievements of our own, in our words (not RetroAchievements' set),
+one `win`, ten `progression`, one `bonus`. RecompLauncher hosts the list; the game would evaluate it. Nothing in the game uses it
+yet: that needs their library linked into the game (`rl_ach_init("ps2", reader)`, `rl_ach_frame()` from the VBlank hook,
+`rl_ach_save_loaded()`, `rl_ach_casual()` from the session lock). `game` and `versions` are to be filled in when that happens.
+
+Addresses (SLUS-20946, guest RAM, the same map as the RetroAchievements reader):
+
+- Stats, as `CStats::GetStatValue` (0x2D2980) reads them: id < 82 a float at `0x802160 + 4*id`, else a whole number at
+  `0x8020D0 + 4*id`. Stat names are the disc text's `STATnnn` keys (147 missions passed, 157-159 vigilante / paramedic /
+  firefighter level, 181 cities open, 322 tags sprayed ...). Live check 2026-12-21 (`outside` save): stat 1 (total progress) = 187.0.
+- Last mission passed: 8 characters at 0x66BEF0 (`$gp+0xE00`), written by script command 0318 (strncpy 8 at 0x30FFF4, which
+  also adds 1 to stat 147). The keys are the ones main.scm passes to 0318 (`RIOT_4` = End Of The Line).
+- Money: `kPlayerMoney` 0x7096B4.
+
+Each trigger was checked with rcheevos v12.5.0's runtime on made-up memory (fires at the value, not one below). Not checked in a
+real playthrough: the level a finished vigilante / paramedic / firefighter run leaves in its stat (12 assumed), the 1000 maximum of
+the skill stats, and the 999 Hitman threshold.

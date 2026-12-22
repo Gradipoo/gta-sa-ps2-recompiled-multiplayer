@@ -1,4 +1,4 @@
-# [sa] rcheevos (RetroAchievements' client library, MIT) for src/game/sa_achievements*: only what rc_client needs (the API
+# [sa] rcheevos (RetroAchievements' client library, MIT) for src/core/achievements: only what rc_client needs (the API
 # request builders / response parsers, the trigger runtime, rc_client itself and the md5 the unlock signature uses). Not
 # built: the file hashers (rhash/hash*.c, rc_client's RC_CLIENT_SUPPORTS_HASH off: the game computes its hash itself), the
 # RAIntegration / external client glue, rc_libretro. Nothing here runs unless the game creates an rc_client (off by default).

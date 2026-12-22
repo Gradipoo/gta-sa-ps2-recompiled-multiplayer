@@ -1,4 +1,4 @@
-// The performance profiles' pick (src/game/sa_profile_pick.cpp) for made-up devices, on a computer: no game, no SDL.
+// The performance profiles' pick (src/core/display/gpu_pick.cpp) for made-up devices, on a computer: no game, no SDL.
 // tools/profile_check.py builds and runs it; exits non-zero on a failure.
 #include "game/sa_profile_pick.h"
 
@@ -108,6 +108,14 @@ int main()
                 std::printf("FAIL profile %s: %s = %d\n", name(l), v.key, v.value);
                 ++g_failed;
             }
+    // Grass: Simple (2) on Battery and Balanced (a tablet's GPU pays most for wheat, issue 68), On (1) on High
+    for (Level l : {kBattery, kBalanced, kHigh})
+        for (const Value &v : values(l))
+            if (std::string(v.key) == "graphics.grass" && v.value != (l == kHigh ? 1 : 2))
+            {
+                std::printf("FAIL profile %s: graphics.grass = %d\n", name(l), v.value);
+                ++g_failed;
+            }
     // external frame generation: a fixed 30 / 60, v-sync on, nothing of the game's own in-between frames or upscaler
     for (int cap : {30, 60, 144, 0})
         for (bool hide : {false, true})
@@ -150,6 +158,13 @@ int main()
         std::printf("%s start scale %-36s %5llu MB %dx%d -> %d\n", got == t.want ? "ok  " : "FAIL", t.gpu, static_cast<unsigned long long>(t.cardMb), t.w, t.h, got);
         g_failed += got == t.want ? 0 : 1;
     }
+    // a game that costs the chip about twice as much: one row down
+    if (startScale("Apple M5 Pro", 0, 3600, 2260, true) != 3 || startScale("Apple M2", 0, 2880, 1800, true) != 2 || startScale("", 0, 1920, 1080, true) != 2)
+        std::printf("FAIL start scale, a heavy game\n"), ++g_failed;
+    // a small Apple chip with 8 GB or less starts gently (render scale 2x at most, Grass Simple); bigger ones and unknown memory do not
+    if (!isGentleStart("Apple M1", 8192) || !isGentleStart("Apple M2 GPU", 8192) || isGentleStart("Apple M1", 16384) || isGentleStart("Apple M1 Pro", 8192) ||
+        isGentleStart("Apple M3 Max", 0) || isGentleStart("Apple M1", 0) || isGentleStart("NVIDIA GeForce RTX 4070", 8192))
+        std::printf("FAIL gentle start\n"), ++g_failed;
     std::printf(g_failed ? "%d failure(s)\n" : "profile check: all passed\n", g_failed);
     return g_failed ? 1 : 0;
 }

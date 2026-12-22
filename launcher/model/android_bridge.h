@@ -10,6 +10,9 @@
 //   phone::UpdateHooks    the update check's one GET (UpdateFetch.java), for the banner on Home
 #pragma once
 
+#include <string>
+#include <vector>
+
 namespace launcher::android
 {
     // Sets the hooks above and the app's folders (SA_HOME, SA_DATA_DIR, SA_PACK_DIR: the game reads the same ones). Once, at
@@ -18,5 +21,10 @@ namespace launcher::android
 
     // A pack copied with adb into Android/data/<app>/files/ (development, or a phone without a file manager) is imported when
     // the launcher starts, again when the file changed. True when one was imported (or refused: the log says which).
-    bool importPushedPack();
+    bool importPushedPack(); // the shown title's
+    bool importPushedPacks(); // every title's
+
+    // A command of the game's own Java part (GamePart.tool in the folder tools/games/<game>.json names): its answer as JSON, "" for
+    // none. Off the UI thread.
+    std::string gameTool(const std::vector<std::string> &args);
 }

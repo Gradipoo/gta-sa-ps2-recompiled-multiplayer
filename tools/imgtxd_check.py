@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Texture dictionaries read inside a mod's .img (src/game/sa_imgtxd.h) and the mod installers' size rules
-(src/game/sa_mod_limits.h): builds and runs tests/imgtxd, and compares the numbers with tools/mods.py's.
+"""Texture dictionaries read inside a mod's .img (src/game/sa_imgtxd.h) and the mod installers' one size rule
+(src/core/mods/mod_limits.h): builds and runs tests/imgtxd, and compares the disk reserve with tools/mods.py's.
 
     python3 tools/imgtxd_check.py
 """
@@ -15,16 +15,12 @@ import mods  # noqa: E402
 
 
 def main():
-    text = open(os.path.join(headless.ROOT, "src", "game", "sa_mod_limits.h"), encoding="utf-8").read()
-    bad = 0
-    for name, mine in (("kMaxFileInstalled", mods.MAX_FILE), ("kMaxTotalBytes", mods.MAX_TOTAL), ("kMaxImgArchived", mods.MAX_IMG_ARCHIVED),
-                       ("kMaxImgFolder", mods.MAX_IMG_FOLDER), ("kDiskReserve", mods.DISK_RESERVE)):
-        theirs = int(re.search(r"%s = (?:SA_MODEXT_RUNS \? )?(\d+)ull << 20" % name, text).group(1)) << 20
-        bad += theirs != mine
-        print("%s %s is the same in tools/mods.py" % ("ok  " if theirs == mine else "FAIL", name))
+    text = open(os.path.join(headless.ROOT, "src", "core", "mods", "mod_limits.h"), encoding="utf-8").read()
+    bad = int(re.search(r"kDiskReserve = (\d+)ull << 20", text).group(1)) << 20 != mods.DISK_RESERVE
+    print("%s kDiskReserve is the same in tools/mods.py" % ("FAIL" if bad else "ok  "))
     out = os.path.join(headless.ROOT, "build", "imgtxd_check")
-    exe = headless.build_test("imgtxd_check", ["tests/imgtxd/imgtxd_check.cpp", "src/game/sa_mod_install.cpp", "src/util/unarc.cpp"], out_dir=out,
-                              deps=["src/game/sa_imgtxd.h", "src/game/sa_mod_limits.h", "src/game/sa_mod_install.h", "src/game/sa_mod_external.h"],
+    exe = headless.build_test("imgtxd_check", ["tests/imgtxd/imgtxd_check.cpp", *headless.MOD_INSTALLER], out_dir=out,
+                              deps=["src/game/sa_imgtxd.h", "src/core/mods/mod_limits.h", "src/core/mods/mod_install.h", "src/core/mods/mod_external.h"],
                               flags=headless.FLAGS + ("-Wextra",), label="imgtxd-check")
     sys.exit(subprocess.call([exe, os.path.join(out, "tmp")]) or bool(bad))
 

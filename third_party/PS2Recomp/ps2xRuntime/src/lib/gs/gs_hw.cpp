@@ -196,6 +196,9 @@ namespace
     std::atomic<int> g_renderPct{100};                  // [sa] gsHwSetRenderPercent (docs/UPSCALING.md)
     std::atomic<bool> g_displayAtFrame{false};          // [sa] gsHwSetDisplayAtFrameSize
     std::atomic<bool> g_hudless{false};                 // [sa] P3 gsHwSetHudless
+    std::atomic<int> g_mirrorScene{0};                  // [bully] gsHwSetMirrorScene: flags, and when they were asked for (steady ns)
+    std::atomic<int64_t> g_mirrorSceneAt{0};
+    std::atomic<uint64_t> g_mirrorScenes{0};            // [bully] frames whose 3D picture was mirrored
     std::atomic<uint64_t> g_hudlessShots{0}, g_hudlessShown{0}; // [sa] P3 snapshots taken / pictures handed over with one
     std::atomic<int> g_motionFlags{0};                  // [sa] gsHwSetMotion (docs/UPSCALING.md): GsHwMotion* bits
     std::atomic<int> g_jitterPhases{8};                 // [sa] ... the jitter's sequence length
@@ -330,6 +333,25 @@ void gsHwSetRenderPercent(int percent) { g_renderPct.store(std::clamp(percent, 2
 int gsHwRenderPercent() { return g_renderPct.load(std::memory_order_relaxed); }
 void gsHwSetDisplayAtFrameSize(bool on) { g_displayAtFrame.store(on, std::memory_order_relaxed); }
 void gsHwSetHudless(bool on) { g_hudless.store(on, std::memory_order_relaxed); } // [sa] P3
+// [bully] gsHwSetMirrorScene
+void gsHwSetMirrorScene(int flags)
+{
+    g_mirrorSceneAt.store(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(),
+                          std::memory_order_relaxed);
+    g_mirrorScene.store(flags & 3, std::memory_order_relaxed);
+}
+uint64_t gsHwMirroredScenes() { return g_mirrorScenes.load(std::memory_order_relaxed); }
+namespace
+{
+    int mirrorSceneFlags() // asked for again within 0.25 s, else it has ended
+    {
+        const int flags = g_mirrorScene.load(std::memory_order_relaxed);
+        if (!flags)
+            return 0;
+        const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        return now - g_mirrorSceneAt.load(std::memory_order_relaxed) < 250'000'000 ? flags : 0;
+    }
+}
 void gsHwHudlessStats(uint64_t &shots, uint64_t &shown)
 {
     shots = g_hudlessShots.load(std::memory_order_relaxed);
@@ -928,6 +950,29 @@ void gsHwSetAnisotropy(int anisotropy)
 {
     g_liveAniso.store(anisotropy > 1 ? std::min(anisotropy, 16) : 0, std::memory_order_relaxed);
     g_liveGen.fetch_add(1u, std::memory_order_release);
+}
+// [sa] HDSHARP (gs_hw.h): the replacement textures' anisotropy, 0 = as before; the environment's value wins
+namespace
+{
+    std::atomic<int> g_replAniso{0}, g_replAnisoLive{-1};
+    uint32_t replacementAnisotropy() // `replaniso N` on the control channel wins over both (A/B in one session)
+    {
+        static const int env = [] {
+            ps2control::addCommand("replaniso", [](const std::string &args, ps2control::Reply reply) {
+                g_replAnisoLive.store(args.empty() ? -1 : std::clamp(std::atoi(args.c_str()), 0, 16));
+                reply("ok replaniso " + std::to_string(g_replAnisoLive.load()));
+            });
+            const char *e = std::getenv("PS2X_HW_REPL_ANISO");
+            return e && *e ? std::clamp(std::atoi(e), 0, 16) : -1;
+        }();
+        const int live = g_replAnisoLive.load(std::memory_order_relaxed);
+        const int v = live >= 0 ? live : env >= 0 ? env : g_replAniso.load(std::memory_order_relaxed);
+        return v > 1 ? static_cast<uint32_t>(v) : 0u;
+    }
+}
+void gsHwSetReplacementAnisotropy(int anisotropy)
+{
+    g_replAniso.store(std::clamp(anisotropy, 0, 16), std::memory_order_relaxed);
 }
 
 GSHwOptions GSHwOptions::fromEnvironment()
@@ -1558,6 +1603,16 @@ namespace
         static const bool on = [] {
             const char *e = std::getenv("PS2X_HW_RT_SNAP");
             return !(e && e[0] == '0');
+        }();
+        return on;
+    }
+
+    // [stories] PS2X_HW_RT_SNAP=2: also what is drawn with a depth test (recordPrimitive), as before 2026-12-22
+    bool rtSnapTested()
+    {
+        static const bool on = [] {
+            const char *e = std::getenv("PS2X_HW_RT_SNAP");
+            return e && e[0] == '2';
         }();
         return on;
     }
@@ -2260,7 +2315,7 @@ namespace
             m_execWide = f.shown != 0; // [gta-recomp] the shape the frame's drawing is for (shapeOf)
             ++m_warmFrame;             // [sa] warmPipelines: its share of time is per frame
             m_curFrame = &f;           // [gta-recomp] passArea: draw bounds from its vertices
-            beginMotionFrame(ip);      // [sa] motion vectors / jitter (gsHwSetMotion; off: nothing)
+            beginMotionFrame(f, ip);   // [sa] motion vectors / jitter (gsHwSetMotion; off: nothing)
             m_dev.pushMarker("gs frame");
             const size_t bytes = f.vertices.size() * sizeof(HwVertex);
             if (bytes)
@@ -2298,9 +2353,17 @@ namespace
             const bool dbgList = f.cmds.size() > 64u && skipDbg.list.load(std::memory_order_relaxed) && skipDbg.list.exchange(0);
             if (dbgList)
                 std::fprintf(stderr, "[gsskip] --- frame %zu cmds ---\n", f.cmds.size());
+            // [bully] gsHwSetMirrorScene: the frame's 3D picture is mirrored right after its last 3D draw, before the 2D drawn over it
+            const int mirrorFlags = f.had3d ? mirrorSceneFlags() : 0;
+            size_t mirrorAfter = mirrorFlags ? last3dDraw(f) : SIZE_MAX;
             for (size_t ci = 0; ci < f.cmds.size(); ++ci)
             {
                 const Cmd &c = f.cmds[ci];
+                if (ci > mirrorAfter) // [bully]
+                {
+                    mirrorScene(f, f.cmds[mirrorAfter], mirrorFlags);
+                    mirrorAfter = SIZE_MAX;
+                }
                 if (!m_motionDraws.empty() && motionEnds(f, c)) // [sa] the frame's 3D is complete: its motion vectors now
                     flushMotion();
                 // [gta-recomp] VCS's bloom / trails chains as native passes (nativePost): the commands it took are done
@@ -2481,6 +2544,8 @@ namespace
                     // [sa] 16 skips draws that sample render target FBP 210 (SA's screen-effect buffer) into the frame (FBP 70)
                     if ((skip & 16u) && ds.texIsRt && ds.rtFbp == 210u && ds.fbp == 70u)
                         break;
+                    if (depthAsAlpha(f, f.draws[c.index])) // [sa] a depth buffer read as picture data
+                        break;
                     // [sa] SA_SUN_CONE=0 (diagnostics): skip the white / alpha-gradient 32x32 PSMT8 cone (alpha tested, GEQUAL without
                     // Z write). It is SA's own 3D arrow marker (the rotating, bobbing objective arrow over a target, here the BMX of
                     // the first mission: "Press Triangle to jump on the bike"), legit geometry, so the default draws it. Hiding it
@@ -2653,6 +2718,8 @@ namespace
                     ++fxRun;
                 }
             }
+            if (mirrorAfter != SIZE_MAX) // [bully] the last command was the last 3D draw
+                mirrorScene(f, f.cmds[mirrorAfter], mirrorFlags);
             if (fxHalf)
                 endHalfEffects();
             if (!m_hudSecondFresh && !m_hudSecond.draws.empty() && (!f.draws.empty() || !f.nativeDraws.empty()))
@@ -2862,7 +2929,9 @@ namespace
                 }
                 if (layer)
                     drawHudLayer(*layer, f.displayX, f.displayY);
-                if (m_motionOn) // [sa] the temporal upscaler's inputs for this picture (gsHwMotionFrame)
+                // [sa] the temporal upscaler's inputs for this picture (gsHwMotionFrame). Not when another of the buffers the game draws
+                // its 3D into is on show: the motion is the next picture's (a frame cut off at the VBlank, before the flip)
+                if (m_motionOn && (f.displayFbp == m_motionFbp || !m_motionFbps.count(f.displayFbp)))
                     publishMotion(static_cast<uint32_t>(std::lround(x0)), static_cast<uint32_t>(std::lround(y0)), w, h,
                                   scaled || layer);
                 else
@@ -2950,6 +3019,9 @@ namespace
             std::unique_ptr<rhi::Texture> resolved;  // multisampled: what reads see (readable)
             bool dirty = false;                      // multisampled: drawn since the last resolve
             uint32_t extW = 0, extH = 0;             // [gta-recomp] texels written so far from (0, 0) (passArea)
+            bool depthAlpha = false;                 // [sa] its alpha was made from the depth (depthAsAlpha)
+            // [sa] PS2X_HW_RT_FIT (growRt): the largest size (PS2 pixels) ever asked for at another scale [0] / at the frame's scale [1]
+            uint32_t askedW[2] = {0u, 0u}, askedH[2] = {0u, 0u};
         };
         struct Depth
         {
@@ -2964,7 +3036,7 @@ namespace
         // before: motionPrevOf); flushMotion draws them again into the motion target once the frame's 3D is complete (before a
         // draw reads the frame, a depth fill, the end of the frame); composeDisplay hands the shown part over (publishMotion).
         // Off (gsHwSetMotion(0), the default): beginMotionFrame clears two flags and nothing else here runs.
-        void beginMotionFrame(const ExecInterp *ip)
+        void beginMotionFrame(const Frame &f, const ExecInterp *ip)
         {
             const int flags = g_motionFlags.load(std::memory_order_relaxed);
             m_motionOn = (flags & GsHwMotionVectors) != 0;
@@ -2983,7 +3055,16 @@ namespace
                 return;
             }
             m_motionDraws.clear();
+            // the frame's own target: where most of its depth-writing native draws go (the reflection map's go elsewhere). Taken from
+            // this frame, not the last one: a game without a copy of its picture (Bully) draws into its two buffers in turn
             m_motionFbpCount.clear();
+            uint32_t most = 0;
+            for (const NativeDrawCmd &n : f.nativeDraws)
+                if (n.s.zte && !n.s.zmsk && n.s.fbw == 10u)
+                    if (const uint32_t count = ++m_motionFbpCount[n.s.fbp]; count > most)
+                        most = count, m_motionFbp = n.s.fbp;
+            if (most)
+                m_motionFbps.insert(m_motionFbp);
             m_motionDepth = nullptr;
             m_motionHaveCam = ip && ip->haveCam;
             if (m_motionHaveCam)
@@ -3007,11 +3088,6 @@ namespace
         {
             if (!m_motionOn && !m_jitterOn)
                 return;
-            // the target the most depth-writing native draws went to is next frame's (the reflection map's draws go elsewhere)
-            uint32_t best = 0;
-            for (const auto &[fbp, n] : m_motionFbpCount)
-                if (n > best)
-                    best = n, m_motionFbp = fbp;
             if (m_motionOn)
                 ++g_motionCounters.frames;
             g_motionCounters.cuts += m_motionCut ? 1u : 0u;
@@ -3065,7 +3141,6 @@ namespace
                           rhi::Buffer *vertices, uint32_t vertexOffset, uint32_t count, int x0, int y0, int x1, int y1, Rt &rt,
                           Depth &depth)
         {
-            ++m_motionFbpCount[s.fbp];
             if (!m_motionOn)
                 return;
             if (s.fbp != m_motionFbp)
@@ -4231,15 +4306,46 @@ namespace
 
         // grows the target to at least w x h (PS2 pixels) at scale s, keeping its contents (rescaled when s changed:
         // the native frame follows the window)
+        // [sa] PS2X_HW_RT_FIT: a target made again anyway (its scale or its samples change) for the native frame's scale takes the
+        // largest size ever asked for at that scale, not a size it got from requests at another scale. Those came from draws in
+        // another memory layout (another FBW: scaleFor gives the frame's scale to FBW 10 and to the roles only), whose pixels no
+        // draw at the frame's scale reads where they lie. Seen in Bully: a request at page 0 with FBW 16 and 1024 rows (all 4 MiB
+        // of GS memory, at 1x: most likely a clear at boot), and the 640-wide frame target there, its depth buffer and through
+        // the shared depth buffer the second frame target then stayed 1024 x 1024 at the window's scale with MSAA (5760x5166 x2 texels for a 3600x2260
+        // picture: 2.6x the memory; every whole-target clear, copy and resolve with it). Only at a re-creation, so never more new
+        // textures than before. Sizes asked for at the frame's scale are all kept (the rows a draw below the picture asks for, a
+        // window resize, the roles' targets with two FBWs), and without a native frame scale nothing changes.
+        // PS2X_HW_RT_FIT=0: every size it had, as before
+        bool frameScaled(Scale s) const { return m_frameScale.x > 0.0f && s == m_frameScale; }
+        static bool rtFit()
+        {
+            static const bool on = sa_env::defaultOn("PS2X_HW_RT_FIT");
+            return on;
+        }
         void growRt(Rt &rt, uint32_t w, uint32_t h, Scale s, uint32_t samples)
         {
+            const int cls = frameScaled(s) ? 1 : 0; // [sa] PS2X_HW_RT_FIT (a depth buffer's size counts too)
+            rt.askedW[cls] = std::max(rt.askedW[cls], w), rt.askedH[cls] = std::max(rt.askedH[cls], h);
             if (rt.color && rt.w >= w && rt.h >= h && rt.scale == s && rt.samples == samples)
                 return;
+            // [sa] PS2X_HW_RT_FIT: made again for the frame's scale or a new sample count while larger than ever asked for there
+            const bool fit = cls == 1 && rtFit() && rt.color && (rt.scale != s || rt.samples != samples) &&
+                             (rt.w > rt.askedW[1] || rt.h > rt.askedH[1]);
             Rt grown;
-            grown.w = std::max(rt.w, w);
-            grown.h = std::max(rt.h, h);
+            grown.w = std::max(fit ? rt.askedW[1] : rt.w, w);
+            grown.h = std::max(fit ? rt.askedH[1] : rt.h, h);
             grown.scale = s;
             grown.samples = samples;
+            grown.depthAlpha = rt.depthAlpha;
+            for (int i = 0; i < 2; ++i)
+                grown.askedW[i] = rt.askedW[i], grown.askedH[i] = rt.askedH[i];
+            if (fit)
+            {
+                static int logged = 0;
+                if (logged++ < 20)
+                    std::fprintf(stderr, "[gs-hw] target fitted: %ux%u -> %ux%u PS2 pixels (scale %.2f x %.2f, %u samples; PS2X_HW_RT_FIT=0: as before)\n",
+                                 rt.w, rt.h, grown.w, grown.h, s.x, s.y, samples);
+            }
             grown.color = makeTarget(grown.w, grown.h, false, s, samples);
             grown.dirty = true;
             if (rt.color && rt.scale == s && rt.samples == 1u && samples == 1u)
@@ -4256,7 +4362,9 @@ namespace
                 // [gta-recomp] passArea: only the part written (MSAA turned on at the frame's first 3D draw: the
                 // whole 640x2048 target made the pass area all of it)
                 const uint32_t ow = rt.color->desc().width, oh = rt.color->desc().height;
-                const uint32_t ew = std::min(rt.extW, ow), eh = std::min(rt.extH, oh);
+                uint32_t ew = std::min(rt.extW, ow), eh = std::min(rt.extH, oh);
+                if (fit) // [sa] PS2X_HW_RT_FIT: only the part that is still inside
+                    ew = std::min(ew, px(static_cast<float>(grown.w), rt.scale.x)), eh = std::min(eh, px(static_cast<float>(grown.h), rt.scale.y));
                 rhi::Texture &old = readable(rt);
                 const bool same = rt.scale == s;
                 const uint32_t dw = same ? ew : std::max(1u, px(ew / rt.scale.x, s.x)), dh = same ? eh : std::max(1u, px(eh / rt.scale.y, s.y));
@@ -4269,8 +4377,16 @@ namespace
                 const uint32_t ow = rt.color->desc().width, oh = rt.color->desc().height;
                 rhi::Texture &old = readable(rt);
                 const bool same = rt.scale == s;
-                const uint32_t dw = same ? ow : px(static_cast<float>(rt.w), s.x), dh = same ? oh : px(static_cast<float>(rt.h), s.y);
-                blit(old, {0.0f, 0.0f, 1.0f, 1.0f}, *grown.color, 0, 0, dw, dh, !same, false);
+                uint32_t dw = same ? ow : px(static_cast<float>(rt.w), s.x), dh = same ? oh : px(static_cast<float>(rt.h), s.y);
+                std::array<float, 4> uv = {0.0f, 0.0f, 1.0f, 1.0f};
+                if (fit) // [sa] PS2X_HW_RT_FIT: only the part that is still inside
+                {
+                    const uint32_t cw = std::min(ow, px(static_cast<float>(grown.w), rt.scale.x)), ch = std::min(oh, px(static_cast<float>(grown.h), rt.scale.y));
+                    uv = {0.0f, 0.0f, static_cast<float>(cw) / ow, static_cast<float>(ch) / oh};
+                    dw = same ? cw : px(static_cast<float>(std::min(rt.w, grown.w)), s.x);
+                    dh = same ? ch : px(static_cast<float>(std::min(rt.h, grown.h)), s.y);
+                }
+                blit(old, uv, *grown.color, 0, 0, dw, dh, !same, false);
                 grown.extW = std::min(dw, grown.color->desc().width), grown.extH = std::min(dh, grown.color->desc().height);
             }
             spareTarget(std::move(rt.color)); // [gta-recomp] its texture for the next target of its size
@@ -4375,6 +4491,146 @@ namespace
             if (tmp)
                 blit(*tmp, {0.0f, 0.0f, 1.0f, 1.0f}, *rt.color, x0, y0, px(static_cast<float>(u.x + u.w), s.x) - x0,
                      px(static_cast<float>(u.y + u.h), s.y) - y0, false, false);
+        }
+
+        // [sa] A depth buffer's memory used as picture data, for a depth of field: three draws the GS does in place and a GPU
+        // cannot, taken together here. PS2X_HW_DEPTH_ALPHA=0: drawn as they come, without the depth.
+        //   1. the depth page as a 24-bit colour target, a white sheet blended (Cs - Cd): Z becomes ~Z
+        //   2. a sheet that writes only depth where its Z is greater: no Z below that
+        //   3. the page read as a 16-bit texture, strips 8 pixels wide into the next 8 of every 16 of a 32-bit picture seen as
+        //      16-bit: the upper halfword of each pixel takes the lower halfword of its Z, of which the mask leaves the alpha
+        // 1 and 2 are remembered, 3 is one pass over the picture. True: the draw is dealt with
+        bool depthAsAlpha(const Frame &f, const DrawCmd &d)
+        {
+            const HwState &s = d.s;
+            if (s.fbp == s.zbp && s.fpsm == 1u && !s.tme)
+            {
+                static const bool on = sa_env::defaultOn("PS2X_HW_DEPTH_ALPHA");
+                if (!on || d.count != 6u)
+                    return false;
+                const HwVertex &v = f.vertices[d.first], &w = f.vertices[d.first + 4u];
+                if (v.x > s.scx0 + 0.5f || v.y > s.scy0 + 0.5f || w.x < s.scx1 || w.y < s.scy1) // not the whole sheet
+                    return false;
+                if (s.zmsk && s.abe && s.ba == 0u && s.bb == 1u && s.bc == 2u && s.bd == 2u && s.fix == 128u &&
+                    (v.r & v.g & v.b) == 255u)
+                {
+                    m_depthData = {true, s.zbp, 0.0f};
+                    return true;
+                }
+                if (m_depthData.inverted && m_depthData.page == s.zbp && !s.zmsk && s.ate && s.atst == 0u && s.afail == 2u &&
+                    s.ztst >= 2u)
+                {
+                    m_depthData.least = v.z;
+                    return true;
+                }
+                return false;
+            }
+            if (!m_depthData.inverted || !s.tme || !s.texIsRt || s.rtFbp != m_depthData.page || s.tpsm != GS_PSM_Z16S || s.fpsm != 10u ||
+                s.fbmsk != 0x3FFFu || s.tfx != 1u || !s.tcc || (s.abe && !(s.ba == 0u && s.bb == 2u && s.bc == 2u && s.bd == 2u)))
+                return false;
+            const HwVertex &v = f.vertices[d.first], &w = f.vertices[d.first + 4u];
+            auto it = m_rts.find(s.fbp);
+            if (d.count < 6u || w.x - v.x != 8.0f || std::fabs(v.x + pixelCentreOffset() - v.s - 8.0f) > 0.51f || it == m_rts.end())
+                return false;
+            Rt &rt = it->second;
+            const Depth *depth = nullptr;
+            for (const auto &[key, z] : m_depth)
+                if ((key & 0x3FFFFFFFu) == s.zbp && z.tex && z.scale == rt.scale && z.samples == rt.samples)
+                    depth = &z;
+            if (!depth || !ensureDepthAlpha())
+                return false;
+            endPass();
+            const rhi::TextureDesc &cd = rt.color->desc(), &dd = depth->tex->desc();
+            // the draw is in 16-bit pixels: two rows for one of the picture
+            const uint32_t w0 = std::min({cd.width, dd.width, px(s.scx1 + 1.0f, rt.scale.x)});
+            const uint32_t h0 = std::min({cd.height, dd.height, px((s.scy1 + 1u) / 2u, rt.scale.y)});
+            const bool readable = rt.samples <= 1u || m_dev.resolvesDepth();
+            if (readable)
+            {
+                // the same size as the buffer: a resolve takes the whole of it
+                if (!m_depthCopy || m_depthCopy->desc().width != dd.width || m_depthCopy->desc().height != dd.height)
+                    m_depthCopy = m_dev.createTexture({dd.width, dd.height, rhi::Format::D32F, rhi::UsageDepth | rhi::UsageSampled, "gs depth read"});
+                if (!m_depthCopy)
+                    return false;
+                if (rt.samples > 1u)
+                    m_dev.resolveTexture(*m_depthCopy, *depth->tex, w0, h0);
+                else
+                    m_dev.copyTexture(*m_depthCopy, 0, 0, *depth->tex, 0, 0, w0, h0);
+            }
+            else if (!m_depthAlphaReported)
+            {
+                m_depthAlphaReported = true;
+                std::fprintf(stderr, "[gs-hw] this device cannot read a multisampled depth buffer: no depth of field with MSAA\n");
+            }
+            m_passName = "gs depth to alpha";
+            bindPass(rt.color.get(), nullptr, w0, h0, &rt);
+            m_dev.setScissor(0, 0, static_cast<int>(w0), static_cast<int>(h0));
+            QuadConstants q{};
+            q.rect[0] = -1.0f, q.rect[1] = 1.0f, q.rect[2] = 1.0f, q.rect[3] = -1.0f;
+            q.params[0] = 16777216.0f;
+            q.params[1] = 1.0f;
+            q.params[2] = m_depthData.least * 16777216.0f;
+            q.params[3] = s.abe ? static_cast<float>(s.fix) : 128.0f;
+            if (readable) // alpha 0 otherwise (q.color): nothing blurred
+                q.color[0] = s.tta0, q.color[1] = s.tta1;
+            m_dev.setPipeline(readable ? *m_depthAlpha : *m_alphaClear);
+            m_dev.updateBuffer(*m_quadCb, &q, sizeof(q));
+            m_dev.setConstants(0, *m_quadCb);
+            if (readable)
+                m_dev.setTexture(0, m_depthCopy.get(), m_point.get());
+            m_dev.draw(4);
+            m_dev.setTexture(0, nullptr, nullptr);
+            rt.dirty = true;
+            rt.depthAlpha = true;
+            m_depthData.inverted = false;
+            return true;
+        }
+
+        bool ensureDepthAlpha()
+        {
+            if (m_depthAlpha)
+                return true;
+            const render::GsShaders &sh = shaderSet();
+            if (!sh.depthAlphaPS.size)
+                return false;
+            rhi::PipelineDesc q;
+            q.vertex = sh.quadVS;
+            q.topology = rhi::Topology::TriangleStrip;
+            q.scissor = true;
+            q.blend.writeMask = 0x8;
+            q.pixel = sh.fillColorPS;
+            q.name = "gs alpha clear";
+            m_alphaClear = m_dev.createPipeline(q);
+            // the two halves of a blend by the target's alpha (GS: 128 is 1, the GPU: 255 is 1): A * 255 / 128, and back.
+            // 0 to 128 comes back as it was
+            q.blend.enable = true;
+            q.blend.srcAlpha = rhi::BlendFactor::DstAlpha;
+            q.blend.dstAlpha = rhi::BlendFactor::One;
+            q.name = "gs alpha to unit";
+            m_alphaUp = m_dev.createPipeline(q);
+            q.blend.srcAlpha = rhi::BlendFactor::Zero;
+            q.blend.dstAlpha = rhi::BlendFactor::SrcAlpha;
+            q.name = "gs alpha from unit";
+            m_alphaDown = m_dev.createPipeline(q);
+            q.blend.enable = false;
+            q.pixel = sh.depthAlphaPS;
+            q.name = "gs depth to alpha";
+            m_depthAlpha = m_dev.createPipeline(q);
+            if (!m_alphaClear || !m_alphaUp || !m_alphaDown)
+                m_depthAlpha.reset();
+            return m_depthAlpha != nullptr;
+        }
+
+        // one of those halves, in the open pass and inside its scissor
+        void scaleAlpha(bool up)
+        {
+            QuadConstants q{};
+            q.rect[0] = -1.0f, q.rect[1] = 1.0f, q.rect[2] = 1.0f, q.rect[3] = -1.0f;
+            q.color[3] = up ? 127.0f / 128.0f : 128.0f / 255.0f;
+            m_dev.setPipeline(up ? *m_alphaUp : *m_alphaDown);
+            m_dev.updateBuffer(*m_quadCb, &q, sizeof(q));
+            m_dev.setConstants(0, *m_quadCb);
+            m_dev.draw(4);
         }
 
         void clear(const ClearCmd &cl)
@@ -5495,6 +5751,60 @@ namespace
             m_hlFbp = ds.fbp;
             g_hudlessShots.fetch_add(1, std::memory_order_relaxed);
         }
+        // [bully] gsHwSetMirrorScene: the index of the frame's last 3D draw (native, or depth-tested) into a target as wide as the
+        // shown picture; SIZE_MAX: none
+        size_t last3dDraw(const Frame &f) const
+        {
+            const uint32_t shownW = f.displayW ? f.displayW : m_displayW;
+            const uint32_t fbw = shownW ? (shownW + 63u) / 64u : 10u;
+            for (size_t ci = f.cmds.size(); ci-- > 0;)
+            {
+                const Cmd &c = f.cmds[ci];
+                const HwState *s = c.type == CmdType::NativeDraw ? &f.nativeDraws[c.index].s
+                                   : c.type == CmdType::Draw     ? &f.draws[c.index].s
+                                                                 : nullptr;
+                if (!s || s->fbw != fbw)
+                    continue;
+                // 3D as the widescreen presentation counts it: depth-tested and not at the far plane (the radar's map is)
+                if (c.type == CmdType::NativeDraw || (s->zte && s->ztst >= 2u && !s->texIsRt && !s->zFar))
+                    return ci;
+            }
+            return SIZE_MAX;
+        }
+        // [bully] the shown part of that draw's target, mirrored in place (1 left to right, 2 upside down)
+        void mirrorScene(const Frame &f, const Cmd &c, int flags)
+        {
+            const HwState &s = c.type == CmdType::NativeDraw ? f.nativeDraws[c.index].s : f.draws[c.index].s;
+            auto it = m_rts.find(s.fbp);
+            if (it == m_rts.end() || !it->second.color)
+                return;
+            Rt &rt = it->second;
+            endPass();
+            rhi::Texture &src = readable(rt);
+            const rhi::TextureDesc &sd = src.desc();
+            const uint32_t shownW = f.displayW ? f.displayW : m_displayW, shownH = f.displayH ? f.displayH : m_displayH;
+            const uint32_t w = std::min(px(static_cast<float>(shownW ? shownW : rt.w), rt.scale.x), sd.width);
+            const uint32_t h = std::min(px(static_cast<float>(shownH ? shownH : rt.h), rt.scale.y), sd.height);
+            if (!w || !h)
+                return;
+            if (!m_mirrorTex || m_mirrorTex->desc().width < w || m_mirrorTex->desc().height < h)
+                m_mirrorTex = m_dev.createTexture({std::max(w, sd.width), std::max(h, sd.height), rhi::Format::RGBA8,
+                                                   rhi::UsageRenderTarget | rhi::UsageSampled, "gs mirror"});
+            if (!m_mirrorTex)
+                return;
+            m_dev.copyTexture(*m_mirrorTex, 0, 0, src, 0, 0, w, h);
+            const float tw = static_cast<float>(m_mirrorTex->desc().width), th = static_cast<float>(m_mirrorTex->desc().height);
+            std::array<float, 4> uv = {0.0f, 0.0f, w / tw, h / th};
+            if (flags & 1)
+                std::swap(uv[0], uv[2]);
+            if (flags & 2)
+                std::swap(uv[1], uv[3]);
+            blit(*m_mirrorTex, uv, *rt.color, 0, 0, w, h, false, true);
+            endPass();
+            rt.dirty = true;
+            g_mirrorScenes.fetch_add(1, std::memory_order_relaxed);
+        }
+
         void hudlessScene(uint32_t fbp)
         {
             if (m_hlValid && fbp == m_hlFbp)
@@ -5772,8 +6082,20 @@ namespace
                 return !(e && e[0] == '0');
             }();
             const bool anisoDraw = !aniso3dOnly || native || (s.zte && s.ztst >= 2u);
+            // [sa] HDSHARP (gsHwSetReplacementAnisotropy): replacement textures get their own anisotropic sampler, their mip level by
+            // their own size; then the game-texture path below (TEX1's bias, made for the disc's size) leaves them out
+            const uint32_t replAniso = replacementAnisotropy();
+            if (replAniso != m_replAnisoMade)
+            {
+                m_replAnisoMade = replAniso;
+                for (int u = 0; u < 2; ++u)
+                    for (int v = 0; v < 2; ++v)
+                        m_replSampler[u][v] = m_dev.createSampler({rhi::Filter::Linear, u ? rhi::Wrap::Repeat : rhi::Wrap::Clamp,
+                                                                   v ? rhi::Wrap::Repeat : rhi::Wrap::Clamp, replAniso});
+            }
+            const bool ownReplSampling = replAniso && (s.texKey >> 48) == 0xF2F4u;
             rhi::Sampler *hwSampler = nullptr;
-            if (m_anisotropy && anisoDraw && s.tme && s.linear && !s.texIsRt && !plainTexture && tex && s.wms <= 1u && s.wmt <= 1u &&
+            if (m_anisotropy && anisoDraw && !ownReplSampling && s.tme && s.linear && !s.texIsRt && !plainTexture && tex && s.wms <= 1u && s.wmt <= 1u &&
                 tex->desc().mipLevels != 1u)
             {
                 hwSampler = m_anisoSampler[s.wms == 0u ? 1 : 0][s.wmt == 0u ? 1 : 0].get();
@@ -5955,6 +6277,15 @@ namespace
                 if (m_reportedBlend.insert(s.ba | (s.bb << 2) | (s.bd << 6)).second)
                     std::fprintf(stderr, "[gs-hw] unsupported blend A=%u B=%u C=%u D=%u (drawn opaque)\n", s.ba, s.bb, s.bc, s.bd);
             }
+            // [sa] C = Ad is taken as 1 (gs_draw.hlsl), but for a target whose alpha is known to be the GS's: Cs * Ad + Cd * (1 - Ad)
+            // by the real one (depthAsAlpha; only with the alpha masked, which scaleAlpha changes and puts back)
+            const bool blendByAlpha = drawRt && drawRt->depthAlpha && s.bc == 1u && b.enable && b.src == rhi::BlendFactor::Src1Alpha &&
+                                      b.dst == rhi::BlendFactor::InvSrc1Alpha && !b.premul && (s.fbmsk >> 24) == 0xFFu && m_alphaUp;
+            if (blendByAlpha)
+            {
+                b.src = rhi::BlendFactor::DstAlpha;
+                b.dst = rhi::BlendFactor::InvDstAlpha;
+            }
             c.blendCPremul[0] = s.bc;
             c.blendCPremul[1] = b.premul;
             if (!m_dualSource) // [android] no dual-source blending: the same blend with ordinary factors (toSingleSource)
@@ -6066,7 +6397,13 @@ namespace
                 m_dev.pushMarker(name);
             }
             bool leftOut = false;
-            if (s.ate && s.atst != 1u && s.afail != 0u && native && !layer &&
+            // [sa] The test only keeps failing pixels out of a buffer this draw does not write (Z, or the masked alpha): every pixel
+            // is written alike, so one pass, which also keeps the order of overlapping triangles (a text over its own outline).
+            // PS2X_HW_TEST_IDLE=0: two passes
+            static const bool testIdle = sa_env::defaultOn("PS2X_HW_TEST_IDLE");
+            if (testIdle && s.ate && s.atst != 1u && !zwrite && (s.afail == 1u || (s.afail == 3u && !(mask & 8u))))
+                c.linearIipFgeAte[3] = 0;
+            else if (s.ate && s.atst != 1u && s.afail != 0u && native && !layer &&
                 (native->onePass || (native->worldMesh && s_onePass.mode() && !plainTexture &&
                                      everyPixelPasses(s, native->constants, vertices->minAlpha, !s.tme ? 0u : textureAlpha(s, tex), true)) ||
                  (!native->worldMesh && !native->transient && s_onePass.mode() && s_modOpaque.mode() && opaqueMesh(s, *native, vertices, tex, plainTexture))))
@@ -6126,7 +6463,11 @@ namespace
                 b.dst = rhi::BlendFactor::One;
                 c.blendCPremul[1] = 3;
             }
+            if (blendByAlpha)
+                scaleAlpha(true);
             submit(drawPipeline(b, mask, depthOn, s.ztst, zwrite, s.mode, drawSampleMode(c), false, plainShader));
+            if (blendByAlpha)
+                scaleAlpha(false);
             if (leftOut) // [sa] PS2X_HW_ONE_PASS=verify: the second pass after all, in white over everything
             {
                 c.linearIipFgeAte[3] = 1;
@@ -6276,7 +6617,19 @@ namespace
         std::unique_ptr<rhi::Sampler> m_anisoSampler[2][2]; // [gta-recomp] [U repeat][V repeat]
         std::unique_ptr<rhi::Sampler> m_gatherSampler[2][2]; // [gta-recomp] nearest, [U repeat][V repeat]: gs_draw.hlsl mode 3
         std::unique_ptr<rhi::Sampler> m_replSampler[2][2];   // [sa] replacement textures: trilinear, [U repeat][V repeat]
+        uint32_t m_replAnisoMade = 0;                        // [sa] HDSHARP: the anisotropy m_replSampler was made with
         std::unique_ptr<rhi::Pipeline> m_blit, m_fillColor, m_fillDepth;
+        // [sa] depthAsAlpha
+        struct DepthData
+        {
+            bool inverted = false;
+            uint32_t page = 0;
+            float least = 0.0f; // of the inverted depth, 0..1
+        };
+        DepthData m_depthData;
+        std::unique_ptr<rhi::Pipeline> m_depthAlpha, m_alphaClear, m_alphaUp, m_alphaDown;
+        std::unique_ptr<rhi::Texture> m_depthCopy;
+        bool m_depthAlphaReported = false;
         // [gta-recomp] dual world (dualWorld)
         std::unique_ptr<rhi::Pipeline> m_dwComposite, m_dwSkyAlpha, m_dwAlpha, m_dwFade, m_dwDeep;
         std::unique_ptr<rhi::Pipeline> m_dwFogSlice, m_dwUnfog; // [tone] dwFogSlices
@@ -6385,6 +6738,7 @@ namespace
         std::unique_ptr<rhi::Texture> m_hudDepth;
         // [sa] P3: hudlessBeforeDraw / composeDisplay
         std::unique_ptr<rhi::Texture> m_hlTex, m_hlDisplay;
+        std::unique_ptr<rhi::Texture> m_mirrorTex; // [bully] mirrorScene's copy of the picture
         uint32_t m_hlFbp = ~0u;
         bool m_hlValid = false, m_hlShown = false;
         uint32_t m_displayW = 640, m_displayH = 448;
@@ -6420,7 +6774,8 @@ namespace
         } m_motionNext;
         std::vector<MotionDraw> m_motionDraws;
         std::unordered_map<uint32_t, uint32_t> m_motionFbpCount; // this frame: depth-writing native draws per target
-        uint32_t m_motionFbp = ~0u;    // the frame's own target (last frame's most drawn)
+        uint32_t m_motionFbp = ~0u;    // the frame's own target (its most drawn)
+        std::unordered_set<uint32_t> m_motionFbps; // every target that was one
         Depth *m_motionDepth = nullptr;
         bool m_motionOn = false, m_jitterOn = false, m_motionDrawn = false, m_motionCamDone = false, m_motionCut = true;
         bool m_motionCamSet = false; // [sa] motionCamera ran for this frame
@@ -7162,7 +7517,11 @@ namespace
             if (!hud && !s.texIsRt && s.mode == 0u && rtSnap2D() && s.fbw == 10u && s.ztst == 1u &&
                 (gsDrawSourcePath(source) == 2u || im2dAsk || spriteAsk))
                 extendFillToEdge(f.vertices.data() + firstOut, n);
-            if (s.texIsRt && !hud && rtSnap())
+            // [stories] Not a model that is painted with a render target (the reflection pass over a car: textured from the
+            // reflection map, tested against the depth of the same car's paint): with its corners moved, the pass's triangles lay in
+            // front of and behind the paint in turn, and hard triangles and hatching ran over every car. A screen effect draws
+            // without a depth test; a depth-tested draw keeps its corners. PS2X_HW_RT_SNAP=2: it moves too, as before
+            if (s.texIsRt && !hud && rtSnap() && (rtSnapTested() || !s.zte || s.ztst < 2u))
             {
                 const uint32_t kept = RhiExecutor::snapVertices(f.vertices, firstOut, s.mode);
                 f.vertices.resize(firstOut + kept);
@@ -9979,6 +10338,14 @@ namespace
             const uint64_t key = full ? r.fullKey : r.fitKey;
             if (!key)
                 return;
+            static const bool fitLog = std::getenv("PS2X_HW_REPL_LOG") != nullptr; // [sa] HDSHARP: how many binds take the fitted (PS2-size) copy
+            if (fitLog)
+            {
+                static uint64_t n[2] = {};
+                if (++n[full ? 0 : 1] % 2000u == 0u || (!full && n[1] < 4u))
+                    std::fprintf(stderr, "[gs-hw] replacement binds: full size %llu, fitted to the original's size (region wrap) %llu\n",
+                                 (unsigned long long)n[0], (unsigned long long)n[1]);
+            }
             const uint64_t changes = g_hostTexChanges.load(std::memory_order_acquire);
             if (changes != m_replChangesSeen)
             {

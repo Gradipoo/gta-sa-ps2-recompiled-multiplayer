@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <functional>
 #include <iosfwd>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -64,6 +65,9 @@ namespace settings
         std::vector<Choice> choices;   // Choice
         Apply apply = Apply::Live;
         std::string env;               // an environment variable that overrides it (testing), shown as such
+        // [sa] Optional: the value from its text in the file or in `env`, for a setting whose text is not a plain number (Bully's
+        // BULLY_FPS=unlimited, a share "67%"); nothing: the text is refused. Without it: the number (atoi), as always.
+        std::function<std::optional<int>(const std::string &)> parse;
         std::function<void(int)> onChange; // the new value; also called once by applyAll()
         std::function<int()> read;     // optional: the live value, when something else changes it too (a hotkey)
         // Optional: another setting decides this one for now (e.g. the cutscene bars at 4:3). The menu greys the row
@@ -106,11 +110,17 @@ namespace settings
         // [sa] A row that stands for other settings (graphics.look; set `transient` too): its value is worked out from theirs each
         // time it is asked for, and choosing one calls onChange, which sets them. Nothing is stored and nothing runs at start-up.
         std::function<int()> derived;
+        // A row that does nothing in this run (its feature is not in what runs): writeJson() marks it "otherGame", so a launcher
+        // that shows two games' rows together can leave it out. The menu greys it out only when `locked` says so too.
+        bool inert = false;
     };
 
     void add(Spec spec);
     const std::vector<Spec> &all();
     const Spec *byKey(const std::string &key); // [sa] the setting with this sa.ini key; nullptr when there is none
+    // Changes a registered row before load(): another default, range, help or lock for this run (a game with two editions of one
+    // feature). The value follows a changed default. The key itself stays. False when there is no such setting.
+    bool changeSpec(const std::string &key, const std::function<void(Spec &)> &edit);
     std::vector<std::string> pages(); // in registration order
     // [sa] A line the menu shows in a page's title bar: live state (e.g. the controller mode on Controls). Main thread.
     void setPageNote(const std::string &page, std::function<std::string()> note);
@@ -130,6 +140,9 @@ namespace settings
     void commitMigration();
     bool hadOldFile(); // [sa] after load: the file was from before this build's defaults.version (a new install's is not)
     void keepFile(); // after load: changes last for this run only, sa.ini is never rewritten (hidden test runs)
+    // A game that keeps the values in a file of its own (Bully's settings.json): called after a change instead of writing sa.ini. It
+    // reads them with all() / value() / overridden() and gives them back at the start with set().
+    void setSaver(std::function<void()> save);
     void applyAll();
     // [sa] Reads sa.ini again after a settings profile was loaded: every setting goes back to its default first, then the
     // file's values apply (Live settings call onChange, Restart ones keep their start-up value for "applies after
@@ -144,6 +157,9 @@ namespace settings
     // placement (window.*). Main thread, after load().
     std::string state(const std::string &key); // "" when absent
     void setState(const std::vector<std::pair<std::string, std::string>> &values); // one rewrite of sa.ini
+    // A game that keeps its values in a file of its own (setSaver) gives a state line it saved back at the start: state(key) then
+    // answers `text` until setState changes it. After load() (which forgets the lines), main thread. Nothing is written.
+    void seedState(const std::string &key, const std::string &text);
 
     // The registry as JSON (settings_json.cpp): {<header>..., "settings": [{otherGame, key, page, section, label, help, type,
     // default, value, min, max, format, apply, env, overridden, hidden, locked, lockedValue, lockedNote, button,

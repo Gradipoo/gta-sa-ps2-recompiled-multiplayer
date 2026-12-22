@@ -60,7 +60,6 @@ Build the release APK	Release-APK bauen
 Build tools	Build-Tools
 Build with Vulkan	Mit Vulkan bauen
 Building	Baue
-Building GTA: San Andreas	GTA: San Andreas wird gebaut
 Building for iPhone / iPad	iPhone / iPad wird gebaut
 Building the Android app	Android-App wird gebaut
 Building the release APK	Release-APK wird gebaut
@@ -113,7 +112,7 @@ Choose the APK file	APK-Datei wählen
 Choose the Android app (APK)	Android-App (APK) wählen
 Choose where to build the game	Wähle, wo das Spiel gebaut wird
 Choose your .iso	Deine .iso wählen
-Choose your GTA: San Andreas disc (PS2, USA, v1.03)	Wähle deine GTA: San Andreas-Disc (PS2, USA, v1.03)
+Choose your {0} disc (PS2, USA, {1})	Wähle deine {0}-Disc (PS2, USA, {1})
 Choose your disc	Disc wählen
 Choose your disc image first	Wähle zuerst dein Disc-Image
 Chosen and checked	Gewählt und geprüft
@@ -130,7 +129,6 @@ Connected and allowed: {0}, Android {1}	Verbunden und erlaubt: {0}, Android {1}
 Contents	Inhalt
 Continue	Weiter
 Continue setup	Setup fortsetzen
-Convert the .chd to .iso on a computer first with chdman (it comes with MAME): chdman extractdvd -i game.chd -o game.iso	Wandle das .chd zuerst am Computer mit chdman (liegt MAME bei) in .iso um: chdman extractdvd -i game.chd -o game.iso
 Convert this {0} image to .iso on a computer first (for example with AnyBurn or ImgBurn).	Wandle dieses {0}-Abbild zuerst am Computer in .iso um (zum Beispiel mit AnyBurn oder ImgBurn).
 Copied	Kopiert
 Copied to {0}	Kopiert nach {0}
@@ -194,7 +192,6 @@ Downloads	Downloads
 Drop .zip, .7z, .rar files, folders or mod files here	Zieh .zip-, .7z-, .rar-Dateien, Ordner oder Mod-Dateien hierher, so viele du willst
 Drop to install	Zum Installieren loslassen
 Drop to use it	Zum Verwenden loslassen
-Drop your .iso here	Zieh deine .iso hierher
 ELF ONLY	NUR ELF
 Enable all	Alle einschalten
 Everything is ready	Alles bereit
@@ -341,9 +338,8 @@ Mods (*.zip, *.7z, *.rar, *.dff, *.txd, *.ide, *.dat, *.cfg, *.ifp, *.col, *.lua
 More than one device is connected	Mehr als ein Gerät ist verbunden
 Moving {0}	{0} wird verschoben
 NEEDS AN UPDATE	BRAUCHT EIN UPDATE
-NEEDS SCRIPT ACCESS	BRAUCHT SKRIPTZUGRIFF
+SCRIPT ACCESS OFF	SKRIPTZUGRIFF AUS
 NEW	NEU
-NOT AN ISO	KEINE ISO
 NOT BUILT YET	NOCH NICHT GEBAUT
 NOT FOUND	NICHT GEFUNDEN
 NOT SUPPORTED	NICHT UNTERSTÜTZT
@@ -366,7 +362,6 @@ No release has been published yet	Es wurde noch kein Release veröffentlicht
 No script mods.	Keine Skript-Mods.
 None yet	Noch keiner
 None yet.	Noch nichts.
-Not an .iso	Keine .iso
 Not available in this mode.	In diesem Modus nicht verfügbar.
 Not built yet	Noch nicht gebaut
 Not checked yet.	Noch nicht geprüft.
@@ -407,7 +402,6 @@ Or click to choose it, or copy it from a DVD.	Oder klick zum Wählen, oder kopie
 Or click to choose it.	Oder klick zum Wählen.
 PC memory	PC-Speicher
 PROFILES	PROFILE
-PS2 disc image (*.iso)	PS2-Disc-Image (*.iso)
 Pack	Paket
 Packages the build needs are missing	Pakete für den Build fehlen
 Path copied	Pfad kopiert
@@ -592,7 +586,6 @@ This folder can't be opened.	Dieser Ordner lässt sich nicht öffnen.
 This is the default, next to the source.	Das ist der Standard, neben dem Quellcode.
 This isn't a PS2 game disc (no SYSTEM.CNF).	Das ist keine PS2-Spiele-Disc (keine SYSTEM.CNF).
 This isn't a disc image (.iso) or a PS2 executable.	Das ist weder ein Disc-Image (.iso) noch eine PS2-Programmdatei.
-This isn't a readable ISO image ({0}).	Das ist kein lesbares ISO-Image ({0}).
 This isn't the right disc	Das ist nicht die richtige Disc
 This one is an emulator, not a real phone.	Das hier ist ein Emulator, kein echtes Handy.
 This processor is too old for the game	Dieser Prozessor ist zu alt für das Spiel
@@ -611,7 +604,7 @@ Turning off {0}	{0} wird ausgeschaltet
 Turning on {0}	{0} wird eingeschaltet
 UP TO DATE	AKTUELL
 UPDATES	UPDATES
-USA v1.03, verified	USA v1.03, geprüft
+USA {0}, verified	USA {0}, geprüft
 Unlock it and keep it unlocked while installing, then try again.	Entsperre es und lass es während der Installation entsperrt, dann versuch es nochmal.
 Update Visual Studio	Visual Studio aktualisieren
 Update available: {0}	Update verfügbar: {0}
@@ -720,7 +713,7 @@ The app	Die App
 Another pack format	Anderes Paketformat
 Back to the disc	Zurück zur Disc
 Choose a game pack	Spielpaket wählen
-Choose the .sapack file the launcher made on your computer.	Wähle die .sapack-Datei, die der Launcher auf deinem Computer gemacht hat.
+Choose the {0} file the launcher made on your computer.	Wähle die {0}-Datei, die der Launcher auf deinem Computer gemacht hat.
 Choose the game pack	Spielpaket wählen
 Choose the game pack first.	Wähle zuerst das Spielpaket.
 Choose the pack	Paket wählen
@@ -728,7 +721,7 @@ Choose the phone to use below.	Wähle unten das Handy, das benutzt werden soll.
 Couldn't read the pack	Das Paket ließ sich nicht lesen
 Couldn't store the pack	Das Paket ließ sich nicht speichern
 Game pack	Spielpaket
-Game pack (*.sapack)	Spielpaket (*.sapack)
+Game pack (*{0})	Spielpaket (*{0})
 Game pack imported	Spielpaket importiert
 Made for another version	Für eine andere Version gemacht
 Made for another version of the app. Prepare it again.	Für eine andere Version der App gemacht. Bereite es neu vor.
@@ -796,7 +789,7 @@ Copy a short summary	Kurze Zusammenfassung kopieren
 Copy the path	Pfad kopieren
 Crash or freeze report	Absturz- oder Freeze-Bericht
 Device and system	Gerät und System
-GTA San Andreas Recompiled: problem report	GTA San Andreas Recompiled: Problembericht
+{0}: problem report	{0}: Problembericht
 Game logs	Spielprotokolle
 It will be about {0}.	Sie wird etwa {0} groß.
 Make it again	Nochmal erstellen
@@ -840,7 +833,7 @@ Couldn't open the share sheet. The report is still in its folder.	Das Teilen-Men
 WHAT HAPPENED?	WAS IST PASSIERT?
 WHAT TO INCLUDE	WAS DAZUKOMMT
 and {0} more (MANIFEST.txt lists them all)	und {0} weitere (MANIFEST.txt listet alle auf)
-sa.ini and launcher.ini, without the disc's path.	sa.ini und launcher.ini, ohne den Pfad der Disc.
+{0} and launcher.ini, without the disc's path.	{0} und launcher.ini, ohne den Pfad der Disc.
 {0} chosen ({1})	{0} gewählt ({1})
 3. Open the app. It asks for your disc: choose the .iso in Files.	3. Öffne die App. Sie fragt nach deiner Disc: wähle die .iso in Dateien.
 After the install	Nach der Installation
@@ -936,7 +929,7 @@ an earlier version	eine frühere Version
 git couldn't update this copy	git konnte diese Kopie nicht aktualisieren
 the build tools are missing	die Build-Tools fehlen
 Automatic	Automatisch
-Couldn't save the choice. Is sa.ini read-only?	Die Auswahl konnte nicht gespeichert werden. Ist sa.ini schreibgeschützt?
+Couldn't save the choice. Is {0} read-only?	Die Auswahl konnte nicht gespeichert werden. Ist {0} schreibgeschützt?
 Game language	Spielsprache
 The language of the game's text	Die Sprache des Spieltexts
 A download was blocked: save the files by hand	Ein Download wurde blockiert: Speicher die Dateien von Hand
@@ -1171,7 +1164,7 @@ Choose the save folder (or the memory card folder)	Spielstand-Ordner (oder Memor
 Export the saves to	Spielstände exportieren nach
 Importing a save	Spielstand wird importiert
 Exporting your saves	Deine Spielstände werden exportiert
-GTA San Andreas Recompiled: your saves	GTA San Andreas Recompiled: deine Spielstände
+{0}: your saves	{0}: deine Spielstände
 That did not work.	Das hat nicht geklappt.
 That file can't be read or is too big to be Lossless.dll.	Diese Datei lässt sich nicht lesen oder ist zu groß für eine Lossless.dll.
 Choose your Lossless.dll	Wähle deine Lossless.dll
@@ -1187,11 +1180,11 @@ Remove the copy	Kopie entfernen
 Lossless.dll removed. Your original file is untouched.	Lossless.dll entfernt. Deine Originaldatei bleibt unverändert.
 On	Ein
 The image is incomplete ({0} of {1}). Copy the whole file again.	Das Image ist unvollständig ({0} von {1}). Kopiere die ganze Datei neu.
-This disc is {0} ({1}). You need the PS2 USA version, v1.03.	Diese Disc ist {0} ({1}). Du brauchst die PS2-USA-Version v1.03.
+This disc is {0} ({1}). You need the PS2 USA version, {2}.	Diese Disc ist {0} ({1}). Du brauchst die PS2-USA-Version {2}.
 This file isn't in the app's folder, so delete it yourself.	Die Datei liegt nicht im App-Ordner, lösche sie selbst.
-Wrong program file (sha1 {0}). Only USA v1.03 works.	Falsche Programmdatei (sha1 {0}). Nur USA v1.03 läuft.
-Wrong game version (sha1 {0}). Only an unmodified v1.03 works.	Falsche Version (sha1 {0}). Nur eine unveränderte v1.03 läuft.
-Choose the whole disc image (.iso), not just SLUS_209.46.	Wähle das ganze Image (.iso), nicht nur SLUS_209.46.
+Wrong program file (sha1 {0}). Only USA {1} works.	Falsche Programmdatei (sha1 {0}). Nur USA {1} läuft.
+Wrong game version (sha1 {0}). Only an unmodified {1} works.	Falsche Version (sha1 {0}). Nur eine unveränderte {1} läuft.
+Choose the whole disc image (.iso), not just {0}.	Wähle das ganze Image (.iso), nicht nur {0}.
 Downloads the missing Android build tools into this app's folder. You accept Google's licence first.	Lädt fehlende Android-Werkzeuge in den App-Ordner. Vorher akzeptierst du Googles Lizenz.
 Build the app here, or use a ready-made APK.	Baue die App hier oder nimm eine fertige APK.
 Install CMake and Ninja: brew install cmake ninja	Installiere CMake und Ninja: brew install cmake ninja
@@ -1200,6 +1193,7 @@ Choose your team in Xcode > Settings > Accounts, then check again.	Wähle dein T
 Choosing Vulkan needs a new build (a few minutes).	Vulkan braucht einen neuen Build (ein paar Minuten).
 On the phone, tap Allow for USB debugging, then try again.	Erlaube am Handy das USB-Debugging und versuch es erneut.
 Installs the app and copies the game pack. Saves on the phone stay.	Installiert die App und kopiert das Spielpaket. Spielstände bleiben.
+In the app, choose Disc > Import game library. The file is in the phone's Downloads.	Wähle in der App Disc > Import game library. Die Datei liegt in den Downloads des Handys.
 The app asks for your disc, so put the .iso in the phone's Downloads first.	Die App fragt nach deiner Disc: Lege die .iso vorher in Downloads.
 Xcode still has to make the permission to install on your device.	Xcode muss noch die Installationserlaubnis für dein Gerät erstellen.
 Accept the question on the phone, then look again.	Bestätige die Frage am Handy und suche erneut.
@@ -1229,7 +1223,7 @@ The Android compiler and build tools, about 800 MB.	Android-Compiler und Werkzeu
 SDL source for the iPhone and iPad app.	SDL-Quellcode für die iPhone-/iPad-App.
 Get the newest release by hand if GitHub is blocked.	Lade die neue Version selbst, wenn GitHub blockiert ist.
 The game pack is ready. Press Play.	Das Spielpaket ist bereit. Drücke Spielen.
-Make the pack on a computer (Mobile > Prepare game pack), copy the .sapack file here and choose it.	Erstelle das Paket am Computer (Mobil > Spielpaket vorbereiten), kopiere die .sapack hierher und wähle sie.
+Make the pack on a computer (Mobile > Prepare game pack), copy the {0} file here and choose it.	Erstelle das Paket am Computer (Mobil > Spielpaket vorbereiten), kopiere die {0} hierher und wähle sie.
 This pack is from another version. Prepare it again with a matching launcher.	Das Paket stammt aus einer anderen Version. Erstelle es mit dem passenden Launcher neu.
 Add your Apple ID in Xcode > Settings > Accounts, then check again.	Füge deine Apple-ID in Xcode > Settings > Accounts hinzu und prüfe erneut.
 Check your internet connection and try again.	Prüfe deine Internetverbindung und versuch es erneut.
@@ -1332,7 +1326,7 @@ Your disc's code is compiled into {0}.	Der Code deiner Disc wird nach {0} kompil
 The launcher and recompiled code. Move the whole folder to move it.	Launcher und rekompilierter Code. Zum Verschieben den ganzen Ordner nehmen.
 Delete this file, then copy the whole disc image again.	Lösche die Datei und kopiere das ganze Image erneut.
 Replace this file with a complete copy, or choose another disc.	Ersetze die Datei durch eine vollständige Kopie oder wähle eine andere.
-Choose your own PS2 disc image of GTA: San Andreas (USA, v1.03).	Wähle dein eigenes PS2-Image von GTA: San Andreas (USA, v1.03).
+Choose your own PS2 disc image of {0} (USA, {1}).	Wähle dein eigenes PS2-Image von {0} (USA, {1}).
 {0}. Install them below; you'll be asked for your password. Command: {1}	{0}. Unten installieren; du wirst nach dem Passwort gefragt. Befehl: {1}
 {0}. Open Apple's installer below, then check again.	{0}. Öffne unten Apples Installer und prüfe erneut.
 {0}. Run Microsoft's installer below. Windows asks permission first.	{0}. Starte unten Microsofts Installer. Windows fragt vorher.
@@ -1352,6 +1346,8 @@ No phone found. Connect it by USB with USB debugging on.	Kein Handy gefunden. Pe
 Android needs the app and a game pack made from your disc on this computer.	Android braucht die App und ein hier aus deiner Disc erstelltes Spielpaket.
 To share your build, sign it with your own key. Back the key up and never share it.	Zum Teilen signierst du mit eigenem Schlüssel. Sichere ihn und gib ihn nie weiter.
 Graphics, sound and controls are in the game's pause menu.	Grafik, Ton und Steuerung sind im Pausenmenü.
+Graphics, sound and controls are in the game: press {0}.	Grafik, Ton und Steuerung sind im Spiel: {0}.
+The USA disc is English only. For other languages, add your own text file.	Die USA-Disc ist nur englisch. Für andere Sprachen füge deine Textdatei hinzu.
 Graphics, sound and controls are in the game: press F2.	Grafik, Ton und Steuerung sind im Spiel: F2.
 The USA disc only has English. You can add another language below.	Auf der USA-Disc gibt es nur Englisch. Weitere Sprachen kannst du unten hinzufügen.
 Languages folder (you can also copy FRENCH.GXT, GERMAN.GXT and so on here):	Sprachordner (FRENCH.GXT, GERMAN.GXT usw. kannst du auch hierher kopieren):
@@ -1360,7 +1356,7 @@ You can change most of these in the game (F2 > Controls).	Die meisten kannst du 
 Turns off animations.	Schaltet Animationen aus.
 Your game and settings are inside the source folder. Copy them to the data folder? Nothing is deleted.	Spiel und Einstellungen liegen im Quellordner. In den Datenordner kopieren? Nichts wird gelöscht.
 Back up this key and never share it. Without it you can't update your app, and users would lose their saves reinstalling.	Sichere den Schlüssel und teile ihn nie. Ohne ihn kein Update, und Neuinstallieren löscht Spielstände.
-Unofficial, GPL-3.0. Grand Theft Auto belongs to Rockstar Games / Take-Two. No game code or data is included.	Inoffiziell, GPL-3.0. Grand Theft Auto gehört Rockstar Games / Take-Two. Ohne Spielcode oder -daten.
+Unofficial, GPL-3.0. {0} belongs to Rockstar Games / Take-Two. No game code or data is included.	Inoffiziell, GPL-3.0. {0} gehört Rockstar Games / Take-Two. Ohne Spielcode oder -daten.
 Started. If it doesn't open, trust your Apple ID in Settings > General > VPN & Device Management.	Gestartet. Öffnet es nicht, vertraue deiner Apple-ID unter Allgemein > VPN & Geräteverwaltung.
 The Android app is built. It has no game code, so you can share it.	Die Android-App ist gebaut. Ohne Spielcode, du darfst sie teilen.
 The pack is ready. Copy it to your phone and import it in the app. Don't share it.	Das Paket ist fertig. Aufs Handy kopieren und in der App importieren. Nicht teilen.
@@ -1370,7 +1366,7 @@ Build the game again to add DLSS.	Baue das Spiel neu, um DLSS zu ergänzen.
 Several devices are connected. Choose one.	Mehrere Geräte sind verbunden. Wähle eines.
 Build the app or use a ready-made APK.	Baue die App oder nimm eine fertige APK.
 Made from your own disc. Nothing is uploaded.	Wird aus deiner Disc erstellt. Nichts wird hochgeladen.
-Only GTA: San Andreas PS2 USA v1.03 works.	Nur GTA: San Andreas PS2 USA v1.03 funktioniert.
+Only {0} PS2 USA {1} works.	Nur {0} PS2 USA {1} funktioniert.
 Free some space and try again.	Schaffe Platz und versuch es erneut.
 Choose File transfer on the phone, then try again.	Wähle am Handy Dateiübertragung und versuch es erneut.
 Choose your disc again on the Disc step.	Wähle deine Disc im Schritt Disc erneut.
@@ -1436,6 +1432,7 @@ mods_meta.json is newer. Update the launcher.	mods_meta.json ist neuer. Aktualis
 Google's installer for the Android SDK, version 21.0: newer ones no longer accept the licences. On a Mac or Linux, put mac or linux in place of win in the address.	Googles Installer für das Android-SDK, Version 21.0: neuere akzeptieren die Lizenzen nicht mehr. Auf einem Mac oder unter Linux steht in der Adresse mac bzw. linux statt win.
 Tap the ones that show the problem.	Tippe die an, die das Problem zeigen.
 The disc is copied to the data folder.	Die Disc liegt jetzt im Datenordner.
+No Bully .iso found yet.	Noch keine Bully-.iso gefunden.
 No San Andreas .iso found yet.	Noch keine San-Andreas-.iso gefunden.
 Close other programs and build again.	Schließe andere Programme und baue erneut.
 The previous version ({0}) is kept beside this one.	Die vorige Version ({0}) liegt daneben.
@@ -1476,6 +1473,7 @@ Put the file in this folder without unpacking it.	Lege die Datei unentpackt in d
 The disc image can't be opened. Choose it again.	Das Disc-Image lässt sich nicht öffnen. Wähle es erneut.
 This phone can't run the game. See Settings > Device.	Dieses Handy kann das Spiel nicht ausführen. Siehe Einstellungen > Gerät.
 Only {0} MB free: saving may fail.	Nur {0} MB frei: Speichern kann fehlschlagen.
+The pack for {0} is being built now. This one can start after it.	Das Paket für {0} wird gerade erstellt. Danach kann dieses starten.
 Building the game pack	Spielpaket wird erstellt
 Game pack built. Open the app.	Spielpaket fertig. Öffne die App.
 Game pack build stopped	Erstellen angehalten
@@ -1532,7 +1530,6 @@ Allowing script access for {0}	Skriptzugriff für {0} wird erlaubt
 Revoking script access for {0}	Skriptzugriff für {0} wird entzogen
 NVIDIA Reflex	NVIDIA Reflex
 On + Boost	An + Boost
-Install anyway	Trotzdem installieren
 The game may be very slow on this phone	Das Spiel könnte auf diesem Handy sehr langsam laufen
 One low-end phone ran it at about 5 frames per second. You can still go on.	Ein einzelnes einfaches Handy hat es mit etwa 5 Bildern pro Sekunde gespielt. Du kannst trotzdem weitermachen.
 Android's time limit for background work was reached. Open the app and press Continue: it goes on from where it was.	Das Zeitlimit von Android für Hintergrundarbeit wurde erreicht. Öffne die App und tippe auf „Weiter“: Es geht an derselben Stelle weiter.
@@ -1666,13 +1663,14 @@ It works in part. Files the game can't use: {0}, for example {1}.	Funktioniert t
 It works in part. Its archive of the whole game's files is left out: {1}.	Funktioniert teilweise. Das Archiv mit den Dateien des ganzen Spiels wird ausgelassen: {1}.
 It works in part. Scripts that stopped: {0}, for example {1}.	Funktioniert teilweise. Gestoppte Skripte: {0}, zum Beispiel {1}.
 Its script ran for a while and then stopped: {1}.	Das Skript lief eine Weile und stoppte dann: {1}.
+A script of it has a mistake and does not run: {1}	Ein Skript darin hat einen Fehler und läuft nicht: {1}
 It needs another mod that is missing or off: {1}.	Der Mod braucht einen anderen Mod, der fehlt oder aus ist: {1}.
 There are only PC plug-ins in it. They can't run here.	Darin sind nur PC-Plug-ins. Sie laufen hier nicht.
 Its script needs the PC game and can't run here: {1}.	Das Skript braucht das PC-Spiel und läuft hier nicht: {1}.
 None of its files fit this game. It is for a PC plug-in or another game.	Keine Datei passt zu diesem Spiel. Der Mod ist für ein PC-Plug-in oder ein anderes Spiel.
 The game can't read this kind of file: {1}.	Das Spiel kann diese Art von Datei nicht lesen: {1}.
 It is still packed: {1}. Unpack it and install what is inside.	Der Mod ist noch gepackt: {1}. Entpacke ihn und installiere den Inhalt.
-Its script stopped. It needs script access: {1}.	Das Skript hat gestoppt. Es braucht Skriptzugriff: {1}.
+You took its script access away, so its script stopped: {1}.	Du hast ihm den Skriptzugriff entzogen, deshalb hat das Skript gestoppt: {1}.
 Another mod replaces all its files: {1}. To use this one, let it load later.	Ein anderer Mod ersetzt alle Dateien: {1}. Lade diesen hier später, um ihn zu nutzen.
 There is only a readme or pictures in it.	Darin sind nur eine Readme oder Bilder.
 The game has not loaded this mod yet. Start the game to see if it works.	Das Spiel hat diesen Mod noch nicht geladen. Starte das Spiel, um zu sehen, ob er funktioniert.
@@ -1751,7 +1749,6 @@ Your saves on the phone stay.	Deine Spielstände auf dem Handy bleiben.
 Your unlocks count as casual. There is no hardcore mode.	Deine Erfolge zählen als Casual. Es gibt keinen Hardcore-Modus.
 holds too many files for the game	enthält zu viele Dateien für das Spiel
 the PC game's own files	die Dateien des PC-Spiels
-too big to install by itself: press "{0}"	zu groß für den Spielstart: Drück auf „{0}“
 with {0}: {1}	mit {0}: {1}
 your choice	deine Wahl
 {0} file the game cannot use	{0} Datei, die das Spiel nicht nutzen kann
@@ -2020,3 +2017,260 @@ On a computer the launcher asks for the password. A phone cannot open a copy wit
 {0} has a password. Type it to install it.	{0} hat ein Passwort. Gib es ein, um es zu installieren.
 The password does not fit {0}. Try again.	Das Passwort passt nicht zu {0}. Versuch es noch einmal.
 The archive's comment names one; it is filled in. Check it.	Der Kommentar des Archivs nennt eines; es ist eingetragen. Prüf es.
+GAME ORIENTATION	SPIELAUSRICHTUNG
+Portrait	Hochformat
+Landscape	Querformat
+Auto turns with the phone.	Auto dreht sich mit dem Handy.
+Auto	Auto
+Building {0}	{0} wird gebaut
+Couldn't start {0}: {1}	{0} konnte nicht gestartet werden: {1}
+Saved in {0}. A dot marks a setting changed from the game's default. Hover a name for its whole description.	Gespeichert in {0}. Ein Punkt markiert eine geänderte Einstellung. Zeige auf einen Namen für die ganze Beschreibung.
+Set by {0} in the launcher's environment.	Durch {0} in der Umgebung des Launchers festgelegt.
+The game doesn't take {0} for {1}	Das Spiel nimmt {0} für {1} nicht an
+{0} doesn't list its settings. Build the game again.	{0} nennt seine Einstellungen nicht. Baue das Spiel neu.
+{0}: back to the game's defaults.	{0}: wieder auf die Standardwerte des Spiels gesetzt.
+Ask the game again	Das Spiel noch einmal fragen
+Asking the game for its settings...	Das Spiel wird nach seinen Einstellungen gefragt...
+Build {0} first. The settings come from the game itself.	Baue zuerst {0}. Die Einstellungen kommen vom Spiel selbst.
+Changes apply the next time the game starts. While playing, press {0} to change them live. Key bindings and presets are there too.	Änderungen gelten ab dem nächsten Start. Im Spiel änderst du sie mit {0} sofort. Tastenbelegung und Vorlagen sind auch dort.
+Chat and ask for help (opens your browser)	Plaudern und um Hilfe bitten (öffnet den Browser)
+Controls	Steuerung
+Display	Anzeige
+World	Welt
+Game settings	Spieleinstellungen
+Installing the build tools	Die Build-Werkzeuge werden installiert
+MEMORY CARD: {0}	MEMORY CARD: {0}
+No Liberty City Stories .iso found yet.	Noch keine .iso von Liberty City Stories gefunden.
+No Vice City Stories .iso found yet.	Noch keine .iso von Vice City Stories gefunden.
+Nothing here for this game.	Für dieses Spiel gibt es hier nichts.
+Open {0}	{0} öffnen
+Reset {0} to defaults	{0} zurücksetzen
+Reset {0}: sure?	{0} zurücksetzen: sicher?
+Slot {0}	Platz {0}
+Start the game and load this save	Das Spiel starten und diesen Spielstand laden
+The game has no setting {0}	Das Spiel hat keine Einstellung {0}
+The game is running: change its settings there with {0}. Quit it to change them here.	Das Spiel läuft: Ändere die Einstellungen dort mit {0}. Beende es, um sie hier zu ändern.
+This is the {0} disc, so {0} is open now.	Das ist die Disc von {0}, deshalb ist jetzt {0} offen.
+This is the {0} disc. {1}	Das ist die Disc von {0}. {1}
+Wait for "{0}" to finish.	Warte, bis „{0}“ fertig ist.
+{0} ended with code {1} when asked for its settings. Build the game again.	{0} endete mit Code {1}, als nach den Einstellungen gefragt wurde. Baue das Spiel neu.
+{0} gave no answer about its settings	{0} hat keine Antwort zu seinen Einstellungen gegeben
+{0}: {1}. It applies when the game starts next.	{0}: {1}. Gilt ab dem nächsten Start.
+Two mods change this: it wins over {0}	Zwei Mods ändern das: Dieser gewinnt gegen {0}
+Two mods change this: it loses to {0}	Zwei Mods ändern das: {0} gewinnt
+DRIVES	FAHREN
+FIRES	FEUER
+LOOKS	AUSSEHEN
+FILE	DATEI
+DATA	DATEN
+Left out: another mod has this slot	Ausgelassen: Ein anderer Mod hat diesen Platz
+Not used until you pick a slot	Wird erst benutzt, wenn du einen Platz wählst
+Left out until its file is found	Ausgelassen, bis die Datei gefunden ist
+Was in the game at the last start	War beim letzten Start im Spiel
+The game left it out at the last start: {0}	Das Spiel hat ihn beim letzten Start ausgelassen: {0}
+In the game from the next start	Ab dem nächsten Start im Spiel
+Add a mod: choose its folder	Mod hinzufügen: Ordner wählen
+Add a mod: choose its file	Mod hinzufügen: Datei wählen
+Looking at the mod's files	Die Dateien des Mods werden angesehen
+PICK THE VEHICLE	FAHRZEUG WÄHLEN
+PICK THE WEAPON	WAFFE WÄHLEN
+The one you pick gets {0}. The others stay as they are.	Was du wählst, bekommt {0}. Der Rest bleibt, wie er ist.
+Changing the slot	Der Platz wird geändert
+{0} is added. It is in the game from the next start.	{0} ist dabei. Ab dem nächsten Start im Spiel.
+{0} is removed.	{0} ist entfernt.
+Couldn't make them: {0}	Das hat nicht geklappt: {0}
+Keep a copy	Kopie behalten
+Read it where it is	Dort lesen, wo er ist
+Don't move or delete the file: the mod is left out when it is gone.	Verschiebe oder lösche die Datei nicht: Ohne sie fehlt der Mod.
+You can delete the file you added afterwards.	Die hinzugefügte Datei kannst du danach löschen.
+Add a file	Datei hinzufügen
+Add a folder	Ordner hinzufügen
+YOUR MUSIC	DEINE MUSIK
+Put .mp3, .ogg, .flac or .wav files in the music folder to hear them on a radio station. {0} > Audio > User tracks picks the station.	Lege .mp3, .ogg, .flac oder .wav in den Musikordner, dann laufen sie auf einem Radiosender. Den Sender wählst du unter {0} > Audio > User tracks.
+Open the music folder	Musikordner öffnen
+SWIMMING	SCHWIMMEN
+Toni can swim with Vic's animations from your Vice City Stories disc. They are made before you play, or here.	Toni kann mit Vics Bewegungen von deiner Vice-City-Stories-Disc schwimmen. Sie entstehen vor dem Spielen oder hier.
+Make them again	Neu machen
+Make the animations	Bewegungen erstellen
+Choose your Vice City Stories disc first, on its tab.	Wähle zuerst deine Vice-City-Stories-Disc auf ihrem Tab.
+this car	dieses Auto
+Change slot	Platz ändern
+New values (the game's own): {0}	Neue Werte (die des Spiels): {0}
+What the game said at its last start:	Was das Spiel beim letzten Start gemeldet hat:
+Not used: {0}	Nicht benutzt: {0}
+Turning a mod on	Mod wird eingeschaltet
+Turning a mod off	Mod wird ausgeschaltet
+Read from {0}	Gelesen aus {0}
+From {0}	Aus {0}
+Its file is gone: {0}. The game leaves the mod out until you find it.	Die Datei ist weg: {0}. Das Spiel lässt den Mod aus, bis du sie findest.
+Its file is not the one you added: {0}.	Die Datei ist nicht mehr die, die du hinzugefügt hast: {0}.
+Find it	Suchen
+Find it and keep a copy	Suchen und Kopie behalten
+Hide values	Werte ausblenden
+Show values	Werte zeigen
+Remove: sure?	Entfernen: sicher?
+Removing a mod	Mod wird entfernt
+WHAT IS CHANGED	WAS GEÄNDERT IST
+When two mods change the same thing, the one added later wins. You can pick the other one here.	Ändern zwei Mods dasselbe, gewinnt der später hinzugefügte. Hier kannst du den anderen wählen.
+{0} is used. Take this one instead:	{0} wird benutzt. Stattdessen diesen nehmen:
+PC mods for GTA III, Vice City and San Andreas: a car, a weapon, or how one drives and fires. Changes are in the game from the next start; your saves stay as they are.	PC-Mods für GTA III, Vice City und San Andreas: ein Auto, eine Waffe oder wie sie fahren und schießen. Änderungen gelten ab dem nächsten Start; deine Spielstände bleiben, wie sie sind.
+Mods on	Mods an
+Off: the game starts without any mod.	Aus: Das Spiel startet ohne Mods.
+YOUR MODS	DEINE MODS
+AT THE LAST START	BEIM LETZTEN START
+Verified	Geprüft
+Made from your Vice City Stories disc	Aus deiner Vice-City-Stories-Disc gemacht
+{0} couldn't be made	{0} nicht erstellt
+{0} ready	{0} fertig
+Vic's swimming, Vice City's cars	Vics Schwimmen, Vice Citys Autos
+Getting the packs ready	Die Pakete werden vorbereitet
+They are made from your own discs, once. The game starts right after.	Sie entstehen einmal aus deinen eigenen Discs. Danach startet das Spiel.
+BOTH CITIES  ·  EXPERIMENTAL	BEIDE STÄDTE  ·  EXPERIMENTELL
+You start in Liberty City, and Vice City lies across the sea, east of Portland. Take the bridge or a boat. Missions in Vice City go on from your own Vice City save; without one you can still roam it freely.	Du startest in Liberty City; Vice City liegt übers Meer, östlich von Portland. Nimm die Brücke oder ein Boot. Die Missionen in Vice City gehen von deinem eigenen Vice-City-Spielstand weiter; ohne ihn kannst du dich dort frei bewegen.
+Each city's own	Je nach Stadt
+Toni in Liberty City, Vic in Vice City.	Toni in Liberty City, Vic in Vice City.
+You play as him in both cities. Cutscenes keep each city's own hero.	Du spielst ihn in beiden Städten. Zwischensequenzen behalten den Helden ihrer Stadt.
+Leaving fails the mission	Verlassen beendet die Mission
+Border closed in missions	Grenze in Missionen zu
+Save Vice City to its own card	Vice City auf eigener Karte speichern
+Your Vice City card is backed up first.	Deine Vice-City-Karte wird vorher gesichert.
+Your Vice City saves stay as they are.	Deine Vice-City-Spielstände bleiben, wie sie sind.
+One window for both (experimental)	Ein Fenster für beide (experimentell)
+No change of window at the border.	Kein Fensterwechsel an der Grenze.
+Vice City shows up on the horizon after about a minute.	Vice City erscheint nach etwa einer Minute am Horizont.
+Starting the next build	Der nächste Build startet
+Checking both cities	Beide Städte werden geprüft
+This PC's processor is too old	Der Prozessor dieses PCs ist zu alt
+The game needs a processor with AVX2.	Das Spiel braucht einen Prozessor mit AVX2.
+Choose the {0} disc	{0}-Disc wählen
+You need both discs. You can also drop an .iso on this window.	Du brauchst beide Discs. Du kannst eine .iso auch auf dieses Fenster ziehen.
+Two games run at once, so a strong computer helps.	Zwei Spiele laufen gleichzeitig, ein starker Computer hilft.
+Build and play	Bauen und spielen
+Build only	Nur bauen
+Made from your discs, one city after the other. This happens once and takes a while.	Aus deinen Discs, eine Stadt nach der anderen. Das passiert einmal und dauert etwas.
+A newer build is ready. You can also play what you have.	Es gibt einen neueren Build. Du kannst auch mit dem jetzigen spielen.
+Packs from your discs	Pakete aus deinen Discs
+Looked at before each Play	Vor jedem Spielen geprüft
+BUILD TYPE	BUILD-ART
+Normal	Normal
+The right one for almost everyone.	Für fast alle die richtige Wahl.
+Quick to build	Schnell gebaut
+Builds faster, but the game runs a little slower.	Baut schneller, aber das Spiel läuft etwas langsamer.
+Fastest game	Schnellstes Spiel
+Takes about 30 minutes more: Vice City Stories is played once in the background to tune it.	Dauert etwa 30 Minuten länger: Vice City Stories wird einmal im Hintergrund gespielt, um es abzustimmen.
+The next build uses it.	Gilt ab dem nächsten Build.
+The packs couldn't be checked, so the game plays without them: {0}	Die Pakete ließen sich nicht prüfen, das Spiel läuft ohne sie: {0}
+The game plays without {0}: {1}	Das Spiel läuft ohne {0}: {1}
+Made from your disc: {0}	Aus deiner Disc gemacht: {0}
+Making the swim animations	Die Schwimmbewegungen entstehen
+Choose the {0} disc first	Wähle zuerst die Disc von {0}
+Build {0} first	Baue zuerst {0}
+No connection	Keine Verbindung
+Check your internet connection, then try again.	Prüfe deine Internetverbindung und versuch es noch einmal.
+A program is missing a library	Einem Programm fehlt eine Bibliothek
+Build again. If it comes back, make a report to get help.	Baue noch einmal. Kommt es wieder, erstelle einen Bericht, dann helfen wir.
+Visual Studio couldn't be used	Visual Studio ließ sich nicht verwenden
+Open the Visual Studio Installer and choose More > Repair.	Öffne den Visual Studio Installer und wähle Mehr > Reparieren.
+Your own app	Deine eigene App
+With a sideload tool and your Apple ID	Mit einem Sideload-Programm und deiner Apple-ID
+Choose the iPhone app first	Wähle zuerst die iPhone-App
+It is the .ipa on the release page.	Das ist die .ipa auf der Release-Seite.
+The iPhone app and your game don't fit together	Die iPhone-App und dein Spiel passen nicht zusammen
+Take the .ipa and this program from the same release, then try again.	Nimm die .ipa und dieses Programm aus demselben Release und versuch es noch einmal.
+Making your iPhone app	Deine iPhone-App wird erstellt
+Choose the iPhone app (.ipa)	iPhone-App (.ipa) wählen
+iPhone app (*.ipa)	iPhone-App (*.ipa)
+Use Xcode instead	Stattdessen Xcode nutzen
+Download the iPhone app (.ipa) from the release page, then choose it here. It has no game in it yet.	Lade die iPhone-App (.ipa) von der Release-Seite und wähle sie hier. Noch ist kein Spiel darin.
+Choose the app (.ipa)	App (.ipa) wählen
+Puts your game into the app and saves it as a new file. You don't need a Mac for this.	Setzt dein Spiel in die App ein und speichert sie als neue Datei. Einen Mac brauchst du dafür nicht.
+Choose the iPhone app first.	Wähle zuerst die iPhone-App.
+Your game is in this file, so don't share it.	In dieser Datei steckt dein Spiel, gib sie also nicht weiter.
+Make my iPhone app	Meine iPhone-App erstellen
+Connect your iPhone or iPad, open a sideload tool such as iloader, sign in with your Apple ID and install your file.	Verbinde dein iPhone oder iPad, öffne ein Sideload-Programm wie iloader, melde dich mit deiner Apple-ID an und installiere deine Datei.
+THEN, ON THE DEVICE	DANACH AUF DEM GERÄT
+No Xcode? Make a file	Kein Xcode? Datei erstellen
+Your iPhone app is ready. Don't share it: your game is in it.	Deine iPhone-App ist fertig. Gib sie nicht weiter: Dein Spiel ist darin.
+Build files	Build-Dateien
+Delete build files	Build-Dateien löschen
+Delete build files?	Build-Dateien löschen?
+Deleting build files	Build-Dateien werden gelöscht
+Deleted build files: {0} freed.	Build-Dateien gelöscht: {0} frei.
+Couldn't delete the build files: {0}	Die Build-Dateien konnten nicht gelöscht werden: {0}
+This only frees disk space ({0}). It does not make the game faster.	Das gibt nur Speicherplatz frei ({0}). Das Spiel wird dadurch nicht schneller.
+The game keeps working, but the next update has to build everything again. That can take 10 to 30 minutes or more. Only do this if you need the space.	Das Spiel läuft weiter, aber das nächste Update muss alles neu bauen. Das kann 10 bis 30 Minuten oder länger dauern. Mach das nur, wenn du den Platz brauchst.
+Another program is using a file in {0}. Close it and try again. No build files were deleted.	Ein anderes Programm benutzt eine Datei in {0}. Schließe es und versuch es noch einmal. Es wurden keine Build-Dateien gelöscht.
+The build files were deleted, so everything is built again. That can take 10 to 30 minutes or more.	Die Build-Dateien wurden gelöscht, deshalb wird alles neu gebaut. Das kann 10 bis 30 Minuten oder länger dauern.
+Comparing it with your disc image	Vergleich mit deinem Disc-Image
+Couldn't write {0}. Is the drive full or read-only?	{0} konnte nicht geschrieben werden. Ist das Laufwerk voll oder schreibgeschützt?
+Drop your .iso or .chd here	Zieh deine .iso oder .chd hierher
+libchdr (compressed disc images)	libchdr (komprimierte Disc-Images)
+libchdr (compressed disc images, Android source)	libchdr (komprimierte Disc-Images, Android-Quelltext)
+Make the disc image smaller	Disc-Image verkleinern
+Make the smaller copy	Kleinere Kopie erstellen
+Makes a smaller copy (.chd) next to your .iso, about {0} instead of {1}, and checks it. The game then uses the copy and plays the same. Your .iso stays.	Erstellt neben deiner .iso eine kleinere Kopie (.chd), etwa {0} statt {1}, und prüft sie. Das Spiel nutzt dann die Kopie und läuft genauso. Deine .iso bleibt.
+Making the disc image smaller	Disc-Image wird verkleinert
+Not a disc image	Kein Disc-Image
+NOT A DISC IMAGE	KEIN DISC-IMAGE
+Not enough free space: this needs {0}, and {1} is free.	Nicht genug freier Speicher: Nötig sind {0}, frei sind {1}.
+PS2 disc image (*.iso, *.chd)	PS2-Disc-Image (*.iso, *.chd)
+The game now uses the smaller copy. Your .iso is still there: delete it yourself if you want the space.	Das Spiel nutzt jetzt die kleinere Kopie. Deine .iso ist noch da: Lösche sie selbst, wenn du den Platz brauchst.
+The image is incomplete. Copy the whole file again.	Das Image ist unvollständig. Kopiere die ganze Datei neu.
+The smaller copy didn't match your disc image, so it was removed. Your disc image is unchanged.	Die kleinere Kopie stimmte nicht mit deinem Disc-Image überein und wurde entfernt. Dein Disc-Image ist unverändert.
+The unfinished copy is thrown away. Your .iso stays as it is.	Die unfertige Kopie wird verworfen. Deine .iso bleibt, wie sie ist.
+This .chd can't be read. The copy may be damaged: copy it again, or choose your .iso.	Diese .chd lässt sich nicht lesen. Vielleicht ist die Kopie beschädigt: Kopiere sie neu oder wähle deine .iso.
+This .chd only holds the changes to another .chd, so it can't be used alone. Choose your .iso, or make a .chd from it without a parent.	Diese .chd enthält nur die Änderungen zu einer anderen .chd und lässt sich nicht allein nutzen. Wähle deine .iso oder mach daraus eine .chd ohne Parent.
+This .chd was made by a very old chdman. Choose your .iso, or make the .chd again with a current chdman.	Diese .chd stammt von einem sehr alten chdman. Wähle deine .iso oder erstelle die .chd mit einem aktuellen chdman neu.
+This disc image can't be made smaller.	Dieses Disc-Image lässt sich nicht verkleinern.
+This isn't a readable disc image ({0}).	Das ist kein lesbares Disc-Image ({0}).
+Writing the smaller copy	Kleinere Kopie wird geschrieben
+{0} can't be read. The copy may be damaged.	{0} lässt sich nicht lesen. Vielleicht ist die Kopie beschädigt.
+{0} is already there. Nothing was changed.	{0} ist schon da. Es wurde nichts geändert.
+Make the disc image smaller?	Disc-Image verkleinern?
+It takes a few minutes. You get the space once you delete the .iso yourself. You can also do this later in Settings > Your data.	Das dauert ein paar Minuten. Platz gewinnst du erst, wenn du die .iso selbst löschst. Das geht auch später unter Einstellungen > Deine Daten.
+Make it smaller	Verkleinern
+Skip	Überspringen
+Another program chose this folder, so it can't be changed here.	Ein anderes Programm hat diesen Ordner gewählt, daher kann er hier nicht geändert werden.
+You can keep your saves somewhere else. They are copied there and nothing is deleted.	Du kannst deine Spielstände woanders ablegen. Sie werden dorthin kopiert, und nichts wird gelöscht.
+A .psu, .max, .zip, memory card image or save folder. It replaces the saves you have now, which are backed up first.	Eine .psu-, .max- oder .zip-Datei, ein Speicherkarten-Abbild oder ein Spielstandordner. Ersetzt deine jetzigen Spielstände, die vorher gesichert werden.
+Import a PS2 save	PS2-Spielstand importieren
+The song is added.	Das Lied ist hinzugefügt.
+Add a song	Lied hinzufügen
+Copying the song	Das Lied wird kopiert
+Add .mp3, .ogg, .flac or .wav files to hear them on a radio station. In the game, Settings > Audio > User tracks picks the station.	Füge .mp3-, .ogg-, .flac- oder .wav-Dateien hinzu, um sie auf einem Radiosender zu hören. Den Sender wählst du im Spiel unter Einstellungen > Audio > User tracks.
+This update needs a new game pack. Your saves, settings and disc are still here. Make the pack on a computer (Mobile > Prepare game pack), copy the {0} file here and choose it.	Dieses Update braucht ein neues Spielpaket. Deine Spielstände, Einstellungen und die Disc sind noch da. Erstelle das Paket am Computer (Mobil > Spielpaket vorbereiten), kopiere die {0} hierher und wähle sie.
+A mod that changes missions wants a new game. Your old saves stay as they are.	Eine Mod, die Missionen ändert, braucht ein neues Spiel. Deine alten Spielstände bleiben, wie sie sind.
+They turn off until you start the game again when you use the trainer, or play with a mod that changes missions or data.	Sie gehen bis zum nächsten Spielstart aus, wenn du den Trainer benutzt oder mit einer Mod spielst, die Missionen oder Daten ändert.
+Sharper pictures and the PC version's new trees, buildings and ground, for the PS2 game. Most of the town and the school get them.	Schärfere Bilder und die neuen Bäume, Gebäude und Böden der PC-Version für das PS2-Spiel. Der Großteil der Stadt und der Schule bekommt sie.
+Made for the PC version, the Scholarship Edition. Take the file UPDT 0.5.1 and drop the .rar here as it is.	Für die PC-Version gemacht, die Scholarship Edition. Nimm die Datei UPDT 0.5.1 und zieh die .rar so, wie sie ist, hierher.
+By WilliamPortoDs.	Von WilliamPortoDs.
+The pictures and the PC version's world models are both used.	Die Bilder und die Weltmodelle der PC-Version werden beide benutzt.
+Its new trees, walls and planters keep the PS2 game's collision, so you can walk through some of them.	Ihre neuen Bäume, Mauern und Pflanzkübel behalten die Kollision des PS2-Spiels, daher kann man durch manche hindurchlaufen.
+Pictures and models load when they are first needed, so a new place may show the old ones for a few seconds.	Bilder und Modelle laden, wenn sie zum ersten Mal gebraucht werden. An einem neuen Ort können ein paar Sekunden lang noch die alten zu sehen sein.
+It takes about 4 GB on the disk once installed.	Installiert braucht sie etwa 4 GB auf der Festplatte.
+Big texture packs use a lot of memory. On a phone with little memory the game may close.	Große Texturpakete brauchen viel Arbeitsspeicher. Auf einem Handy mit wenig Speicher kann sich das Spiel schließen.
+Its models of people, clothes and bikes are not used yet.	Ihre Modelle für Personen, Kleidung und Fahrräder werden noch nicht benutzt.
+Missions with new parts and restored lines, new things to collect, and changes to the free roam, for the PS2 game. A new game starts and the first mission runs here. It has not been played through.	Missionen mit neuen Teilen und zurückgeholten Sätzen, neue Dinge zum Sammeln und Änderungen am freien Spiel, für das PS2-Spiel. Ein neues Spiel startet und die erste Mission läuft hier. Durchgespielt wurde sie nicht.
+Take the PS2 file of version 1.12. Its own steps say to rebuild the disc image: you do not need to, drop the .rar here.	Nimm die PS2-Datei der Version 1.12. Ihre eigene Anleitung sagt, das Disc-Image neu zu bauen: Das brauchst du nicht, zieh die .rar hierher.
+By tupakka1.	Von tupakka1.
+Start a new game for it: an old save keeps the missions as they were.	Starte dafür ein neues Spiel: Ein alter Spielstand behält die Missionen, wie sie waren.
+Only the start and the first mission have been played here.	Hier wurden nur der Anfang und die erste Mission gespielt.
+The whole world is mirrored left to right, and so are the controls. The HUD stays readable.	Die ganze Welt ist von links nach rechts gespiegelt, die Steuerung auch. Das HUD bleibt lesbar.
+A script for Derpy's Script Loader: drop the .zip here, you do not need the loader.	Ein Skript für Derpy's Script Loader: Zieh die .zip hierher, den Loader brauchst du nicht.
+By derpy54320.	Von derpy54320.
+The upscaler and the CRT filter rest while the picture is mirrored.	Der Upscaler und der CRT-Filter pausieren, solange das Bild gespiegelt ist.
+Jimmy mixes the fighting moves of the cliques, with new combos and grabs.	Jimmy mischt die Kampfstile der Cliquen, mit neuen Kombos und Griffen.
+Made for the PC; its files work here. Drop the .rar here: the main version is on, the other versions are on the Mods page.	Für den PC gemacht; seine Dateien laufen hier. Zieh die .rar hierher: Die Hauptversion ist an, die anderen Versionen findest du auf der Mods-Seite.
+By Devolzre.	Von Devolzre.
+Only one difficulty version at a time: each one changes the same file.	Immer nur eine Schwierigkeitsversion: Jede ändert dieselbe Datei.
+Start the game once with only the main version on.	Starte das Spiel einmal nur mit der Hauptversion.
+A mini game in three modes: find the bearded lady who ran away from the carnival. Your best time is kept.	Ein Minispiel mit drei Modi: Finde die bärtige Frau, die vom Jahrmarkt weggelaufen ist. Deine beste Zeit wird gespeichert.
+A script for Derpy's Script Loader: drop the .rar here, you do not need the loader.	Ein Skript für Derpy's Script Loader: Zieh die .rar hierher, den Loader brauchst du nicht.
+By Sycamore Tree.	Von Sycamore Tree.
+The game's clock runs slower, so a day lasts longer. Four speeds: Slow is on, switch to another on the Mods page.	Die Uhr im Spiel läuft langsamer, ein Tag dauert also länger. Vier Tempi: Langsam ist an, wechsle auf der Mods-Seite.
+Called Time Dilation on this page. Drop the .zip here: all four speeds are installed, Slow is on.	Heißt auf dieser Seite Time Dilation. Zieh die .zip hierher: Alle vier Tempi werden installiert, Langsam ist an.
+By SterlingC32.	Von SterlingC32.
+Keep only one speed on at a time.	Lass immer nur ein Tempo an.
+The radar's map is drawn mirrored on the left of the screen.	Die Karte des Radars wird gespiegelt links auf dem Bildschirm gezeichnet.
+The clock stands still in the opening; the slower clock has not been seen yet.	Im Intro steht die Uhr still; die langsamere Uhr wurde noch nicht gesehen.
+Only the start has been tried: a whole round of the game was not played.	Nur der Anfang wurde getestet: Eine ganze Runde des Spiels wurde nicht gespielt.

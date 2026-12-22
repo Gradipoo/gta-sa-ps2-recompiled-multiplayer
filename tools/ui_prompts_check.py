@@ -16,6 +16,7 @@ import headless  # noqa: E402
 
 SOURCES = [
     "tests/ui_prompts/ui_prompts_check.cpp",
+    "src/core/input/prompt_names.cpp",
     "src/ui/prompts_core.cpp",
     "src/ui/prompts_menus.cpp",
 ]

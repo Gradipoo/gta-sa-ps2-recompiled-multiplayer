@@ -31,13 +31,6 @@ namespace gtasa::newids
     bool enabled(); // SA_NEWIDS=0: off (new names stay "matches no file of the disc", as before)
 
     // ---- archives ----
-    struct ImgItem
-    {
-        std::string name; // as in the directory (case kept)
-        uint32_t offset = 0, sectors = 0;
-    };
-    // VER2 directory of an archive file's bytes (false: not a VER2 archive)
-    bool readImgDirectory(const std::vector<uint8_t> &img, std::vector<ImgItem> &out);
     struct BuildItem
     {
         std::string name;
@@ -99,7 +92,7 @@ namespace gtasa::newids
     // archive's directory, and scripts ask for it by name (04ED). The game's table of single animations has 1850 places and the disc's
     // files hold more than that between them, so a mod's block gets a table of its own in the game's heap.
     constexpr size_t kMaxAnimBlockName = 15; // characters; the game keeps 16 with the closing zero
-    constexpr size_t kMaxAnimBlocks = 16;    // the game has places for 180, the disc uses 155
+    constexpr size_t kMaxAnimBlocks = 25;    // the game has places for 180, the disc uses 155
     bool animBlocksEnabled();                // SA_NEWANIMS=0: off, such a file "matches no file of the disc" as before
     void setAnimBlocks(const std::map<std::string, uint32_t> &blocks); // lower-case name -> number of animations
 

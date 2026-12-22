@@ -39,6 +39,7 @@ namespace render
         rhi::ShaderCode motionPS;
         rhi::ShaderCode motionCameraPS;
         rhi::ShaderCode motionViewPS;
+        rhi::ShaderCode depthAlphaPS; // [sa] a depth buffer copied into the picture's alpha (gs_util.hlsl ps_depth_alpha)
         // [sa] SOLID=1: drawPSNoDepth without any discard, for draws that are opaque in every pixel (gs_hw.cpp solidPixels)
         rhi::ShaderCode drawPSSolid[kSampleModes];
         // [sa] smoke and fire at half size (gs_hw.cpp beginHalfEffects)

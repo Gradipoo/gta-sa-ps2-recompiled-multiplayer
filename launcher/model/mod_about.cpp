@@ -1,6 +1,6 @@
 #include "model/mod_about.h"
 
-#include "game/sa_modmgr_meta.h"
+#include "core/mods/mod_meta.h"
 #include "util/u8path.h" // u8 / pathOf: a path as UTF-8 text and back
 
 #include <chrono>
@@ -22,7 +22,7 @@ namespace launcher::modabout
 
     const About &read(const std::filesystem::path &modFolder)
     {
-        namespace meta = gtasa::modmgr::meta;
+        namespace meta = core::modmeta;
         static const About none;
         if (modFolder.empty())
             return none;
@@ -44,7 +44,7 @@ namespace launcher::modabout
             if (meta::readAbout(modFolder, raw))
             {
                 a.readmeName = raw.source;
-                a.readme = meta::trimmed(raw.readme);
+                a.readme = meta::trim(raw.readme);
                 if (a.readme.size() > kReadmeMax)
                 {
                     a.readmeCut = true;
@@ -72,7 +72,7 @@ namespace launcher::modabout
         std::string flat;
         for (char c : text)
             flat += (c == '\n' || c == '\t') ? ' ' : c;
-        flat = gtasa::modmgr::meta::trimmed(flat);
-        return flat.size() <= maxChars ? flat : gtasa::modmgr::meta::cutAtWord(flat, maxChars);
+        flat = core::modmeta::trim(flat);
+        return flat.size() <= maxChars ? flat : core::modmeta::cutAtWord(flat, maxChars);
     }
 }

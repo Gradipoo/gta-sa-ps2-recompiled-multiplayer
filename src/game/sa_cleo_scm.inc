@@ -310,8 +310,8 @@ int scmCommand(Script &s, uint16_t id, const std::vector<Opd> &a, bool notFlag, 
             t = out;
         }
         const auto pos = f.tellp();
-        if (pos >= 0 && static_cast<size_t>(pos) + t.size() > kMaxFileBytes)
-            return err = "file larger than 1 MB", -1;
+        if (fileFull(s.modDir, pos, t.size()))
+            return err = "no room for the file", -1;
         f << t;
         f.flush();
         return 1;
@@ -372,7 +372,6 @@ std::shared_ptr<Script> scmThread()
             s->file = e.dir / "data" / "script" / "main.scm";
             s->rel = "data/script/main.scm";
             s->gameThread = true;
-            s->allowGlobals = true; // it is the script itself
             gtasa::achievements::ruleHit("cleo-script");
             logLine(s->who(), "its CLEO commands run here (SA_SCM_CLEO=0: off)");
             return g_scm.thread = s;

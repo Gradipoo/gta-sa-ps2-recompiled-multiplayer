@@ -63,6 +63,12 @@ namespace update
 
         using sa_util::trim;
 
+        std::string &defaultRepo()
+        {
+            static std::string repo = std::string(kRepoOwner) + "/" + kRepoName;
+            return repo;
+        }
+
         std::string lowerText(std::string s)
         {
             for (char &c : s)
@@ -211,7 +217,7 @@ namespace update
             if (const char *e = sa_env::nonEmpty("SA_UPDATE_REPO"))
                 repo = e;
         if (repo.empty())
-            repo = std::string(kRepoOwner) + "/" + kRepoName;
+            repo = defaultRepo();
         // only owner/repo of letters, digits, - _ . : the text goes into a URL
         const size_t slash = repo.find('/');
         bool good = slash != std::string::npos && slash > 0 && slash + 1 < repo.size() && repo.find('/', slash + 1) == std::string::npos;
@@ -219,14 +225,13 @@ namespace update
             good = good && (std::isalnum((unsigned char)c) || c == '-' || c == '_' || c == '.' || c == '/');
         good = good && repo.find("..") == std::string::npos && repo[0] != '.' && repo[slash + 1] != '.';
         if (!good)
-            repo = std::string(kRepoOwner) + "/" + kRepoName;
+            repo = defaultRepo();
         return repo;
     }
 
-    std::string url(bool includePrerelease, const std::string &repoIn)
-    {
-        return apiOrigin() + "/repos/" + repoSlug(repoIn) + (includePrerelease ? "/releases?per_page=10" : "/releases/latest");
-    }
+    void setDefaultRepo(const std::string &repo) { defaultRepo() = repo; }
+
+    std::string url(const std::string &repoIn) { return apiOrigin() + "/repos/" + repoSlug(repoIn) + "/releases?per_page=30"; }
 
     std::string mainShaUrl(const std::string &repoIn) { return apiOrigin() + "/repos/" + repoSlug(repoIn) + "/commits/main"; }
 

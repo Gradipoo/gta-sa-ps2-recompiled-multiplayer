@@ -1,6 +1,6 @@
 // [sa] What each mod really did in this run, judged with everything the running game knows (sa_modmgr_verdict.h + the script layers + the
 // texture mods), and the file that keeps it for the launcher and the next start: <mods folder>/modresults.ini (format and reading rule:
-// sa_mod_status.h). Written by a helper thread when an answer changed, never while nothing does; never a file inside a mod's folder.
+// core/mods/mod_status.h). Written by a helper thread when an answer changed, never while nothing does; never a file inside a mod's folder.
 // SA_MODS_RESULTS=0: not written and not read.
 #pragma once
 

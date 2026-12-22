@@ -68,7 +68,7 @@ IS_FREEBSD = platform.system() == "FreeBSD"
 
 # our progress lines and the tools' output interleave in order even when stdout is a pipe, in UTF-8
 progress.utf8_output()
-ISO_GLOB = "*San Andreas*.iso"
+ISO_GLOB = "*San Andreas*.iso"  # or the same disc compressed: .chd (tools/chd.py)
 GAME_TITLE = "San Andreas"
 ISO_ENV = "SA_ISO"
 
@@ -171,7 +171,7 @@ ROOT_INI = os.path.join(ROOT, "sa.ini")
 
 def find_iso(given=None):
     """The disc image: `given`, SA_ISO, iso=... in build/sa.ini (the one sa.exe reads) or the repository root's
-    sa.ini, or a '*San Andreas*.iso' in the repository root."""
+    sa.ini, or a '*San Andreas*.iso' (then .chd) in the repository root."""
     if given:
         if not os.path.isfile(given):
             fail("disc image not found: " + given, "disc_not_found")
@@ -182,7 +182,8 @@ def find_iso(given=None):
         value = ini_value(ini, "iso")
         if value:
             return find_iso(value)
-    found = sorted(glob.glob(os.path.join(PATHS["disc"], "*.iso"))) + sorted(glob.glob(os.path.join(ROOT, ISO_GLOB)))
+    found = [f for ext in (".iso", ".chd") for where in (os.path.join(PATHS["disc"], "*.iso"), os.path.join(ROOT, ISO_GLOB))
+             for f in sorted(glob.glob(where.replace(".iso", ext)))]
     if found:
         return found[0]
     fail("no disc image: pass your %s (USA) .iso, set %s, or put the .iso in the repository root" % (GAME_TITLE, ISO_ENV),

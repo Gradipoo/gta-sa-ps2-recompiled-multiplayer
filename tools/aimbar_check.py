@@ -100,6 +100,7 @@ def main():
         c("trainer weapon 22 500")
         c("setting controls.auto_lock 0")
         c("setting controls.aim_health_bar 1")
+        c("setting controls.aim_bar_style 0")  # the bar: the check looks for its red (Arrow is the default)
         time.sleep(1)
         r = c("trainer ped 105")
         print(r)

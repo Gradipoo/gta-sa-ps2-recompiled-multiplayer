@@ -181,7 +181,7 @@ namespace touch
         }
 
         // [sa] TOUCHICONS: every icon in one texture, made on first use
-        constexpr int kIconPx = 128, kIconCols = 6;
+        constexpr int kIconPx = 128, kIconCols = 10;
         struct Icon
         {
             ImVec2 uv0, uv1;
@@ -262,14 +262,6 @@ namespace touch
         {
             const auto it = g_atlas.icons.find(touch::icons::iconName(label));
             return it == g_atlas.icons.end() ? nullptr : &it->second;
-        }
-
-        // the fire button's picture by the weapon slot in hand (CWeapon slots 0..12)
-        const Icon *weaponIcon(int slot)
-        {
-            static const char *kBySlot[] = {"fire",         "fire_melee", "fire_gun",   "fire_shotgun", "fire_smg",   "fire_rifle", "fire_sniper",
-                                            "fire_heavy",   "fire_thrown", "fire_spray"}; // gifts, goggles, detonator: the fist
-            return iconFor(slot > 0 && slot < 10 ? kBySlot[slot] : "fire");
         }
 
         // g = half its size
@@ -784,9 +776,14 @@ namespace touch
                 const float t = g_press[i];
                 p.opacity = ctl.options().opacity * (l.off[i] ? 0.3f : 1.0f); // off: only the editor gets here
                 const bool onFoot = ctx >= 0 && ctx < static_cast<int>(s.schema.contexts.size()) && s.schema.contexts[ctx].id == "on_foot";
-                const Icon *ic = !actions || !g_atlas.tex           ? nullptr
-                                 : onFoot && c.id == "CIRCLE" ? weaponIcon(s.game.weaponSlot)
-                                                                    : iconFor(c.labelIn(ctx));
+                const Icon *ic = nullptr;
+                if (actions && g_atlas.tex)
+                {
+                    if (onFoot && c.weapon && s.game.weaponIcon)
+                        ic = iconFor(s.game.weaponIcon);
+                    if (!ic)
+                        ic = iconFor(c.iconIn(ctx));
+                }
                 switch (c.shape)
                 {
                 case Shape::Stick: stick(p, c, k, ctl, t); break;

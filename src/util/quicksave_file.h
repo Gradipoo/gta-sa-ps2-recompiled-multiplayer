@@ -45,6 +45,17 @@ namespace sa_util::quicksave
         uint32_t playMs = 0;        // the game's own playing time
         int hour = 0, minute = 0;   // the game's clock
         float heading = -1.0f;      // where the player looked, degrees: the game's bytes do not hold it (below 0: not known)
+        std::string at;             // where the player stood, in the game's own numbers, when its bytes do not hold it (Bully: "area x y z"); empty: not kept
+    };
+
+    // What differs from game to game (Bully keeps its quick saves in the same way: games/bully/quicksave.cpp). A default Format is
+    // San Andreas' own: its size, its header check, its header offsets and its first trailer line.
+    struct Format
+    {
+        size_t size = kSaveSize;
+        const char *(*problem)(const std::string &) = nullptr;        // "" when the game would take the bytes; null: San Andreas' check
+        void (*header)(const std::string &, Info &) = nullptr;        // what the game's own bytes say (null: San Andreas' header)
+        const char *mark = kMark;                                     // the first line behind the game's bytes
     };
 
     // Why the game would not take these bytes as a save of its own ("" when it would): it starts a new game without a word then.
@@ -67,23 +78,28 @@ namespace sa_util::quicksave
         std::replace_if(value.begin(), value.end(), [](char c) { return static_cast<unsigned char>(c) < 0x20; }, ' ');
         return std::string(key) + "=" + value + "\n";
     }
-    inline std::string trailer(const Info &i)
+    inline std::string trailer(const Info &i, const char *mark = kMark)
     {
-        return kMark + lineOf("kind", kindWord(i.kind)) + lineOf("time", std::to_string(static_cast<long long>(i.time))) + lineOf("title", i.title) + lineOf("place", i.place) + lineOf("heading", std::to_string(i.heading)) + (i.school ? lineOf("school", std::to_string(i.school)) : "");
+        return std::string(mark) + lineOf("kind", kindWord(i.kind)) + lineOf("time", std::to_string(static_cast<long long>(i.time))) + lineOf("title", i.title) + lineOf("place", i.place) + lineOf("heading", std::to_string(i.heading)) + (i.at.empty() ? "" : lineOf("at", i.at)) + (i.school ? lineOf("school", std::to_string(i.school)) : "");
     }
 
     // What the file's bytes say; false when they are no save of this game. The time is 0 without our lines.
-    inline bool readSaveInfo(const std::string &bytes, Info &out)
+    inline bool readSaveInfo(const std::string &bytes, Info &out, const Format &f = Format{})
     {
-        if (*saveProblem(bytes))
+        if (*(f.problem ? f.problem : &saveProblem)(bytes))
             return false;
-        const auto *d = reinterpret_cast<const uint8_t *>(bytes.data());
-        constexpr size_t kHeader = 5; // behind the first "BLOCK": the game's version word, +4 title, +0x86 hour, +0x87 minute, +0x94 playing time
-        out.hour = d[kHeader + 0x86], out.minute = d[kHeader + 0x87], out.playMs = le32(d + kHeader + 0x94);
-        const std::string more = bytes.substr(kSaveSize);
-        if (more.rfind(kMark, 0) != 0)
+        if (f.header)
+            f.header(bytes, out);
+        else
+        {
+            const auto *d = reinterpret_cast<const uint8_t *>(bytes.data());
+            constexpr size_t kHeader = 5; // behind the first "BLOCK": the game's version word, +4 title, +0x86 hour, +0x87 minute, +0x94 playing time
+            out.hour = d[kHeader + 0x86], out.minute = d[kHeader + 0x87], out.playMs = le32(d + kHeader + 0x94);
+        }
+        const std::string more = bytes.substr(f.size);
+        if (more.rfind(f.mark, 0) != 0)
             return true;
-        for (size_t at = std::strlen(kMark), end; at < more.size(); at = end + 1)
+        for (size_t at = std::strlen(f.mark), end; at < more.size(); at = end + 1)
         {
             end = std::min(more.find('\n', at), more.size());
             const std::string line = more.substr(at, end - at);
@@ -104,6 +120,8 @@ namespace sa_util::quicksave
                 out.place = value;
             else if (key == "school")
                 out.school = std::clamp(std::atoi(value.c_str()), 0, static_cast<int>(Boat));
+            else if (key == "at")
+                out.at = value;
             else if (key == "heading")
                 out.heading = static_cast<float>(std::atof(value.c_str()));
         }
@@ -111,7 +129,7 @@ namespace sa_util::quicksave
     }
 
     // The saves in `folder`, newest first. Files the game would refuse are left out (and stay where they are).
-    inline std::vector<Info> listSaves(const std::filesystem::path &folder)
+    inline std::vector<Info> listSaves(const std::filesystem::path &folder, const Format &f = Format{})
     {
         std::vector<Info> found;
         std::error_code ec;
@@ -120,7 +138,7 @@ namespace sa_util::quicksave
             Info i;
             i.path = it->path();
             std::string bytes;
-            if (endsWith(u8(i.path.filename()), kEnding) && readFile(i.path, bytes) && readSaveInfo(bytes, i))
+            if (endsWith(u8(i.path.filename()), kEnding) && readFile(i.path, bytes) && readSaveInfo(bytes, i, f))
                 found.push_back(std::move(i));
         }
         std::sort(found.begin(), found.end(), [](const Info &a, const Info &b) { return a.time != b.time ? a.time > b.time : a.path > b.path; });
@@ -139,20 +157,20 @@ namespace sa_util::quicksave
     }
 
     // Writes the game's bytes as a new file of `folder`, then takes away what is more than kKeep of its kind. "" or the reason.
-    inline std::string storeSave(const std::filesystem::path &folder, const std::string &save, Info &info)
+    inline std::string storeSave(const std::filesystem::path &folder, const std::string &save, Info &info, const Format &f = Format{})
     {
-        if (save.size() != kSaveSize || *saveProblem(save))
+        if (save.size() != f.size || *(f.problem ? f.problem : &saveProblem)(save))
             return "the game's save is not complete";
         std::error_code ec;
         info.path = freshSavePath(folder, info);
-        if (!writeFileAtomic(info.path, save + trailer(info)))
+        if (!writeFileAtomic(info.path, save + trailer(info, f.mark)))
             return "the file could not be written";
         // half a file of a game that was ended while it saved
         for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
             if (std::error_code gone; u8(it->path().filename()).find(std::string(kEnding) + ".tmp-") != std::string::npos)
                 std::filesystem::remove(it->path(), gone);
         int kept = 0;
-        for (const Info &old : listSaves(folder))
+        for (const Info &old : listSaves(folder, f))
             if (old.kind == info.kind && ++kept > (info.kind == Kind::Mission ? 1 : kKeep))
                 std::filesystem::remove(old.path, ec);
         return "";

@@ -6,6 +6,7 @@
 // Sizes: SDL speaks points (a window's logical size) and 0..1 for fingers; the UI's client pixels are points times the
 // window's pixel density. The window is created hidden; show() brings it up after the first frame.
 #include "platform/platform.h"
+#include "core/game.h"
 #include "platform/platform_sdl3.h"
 #include "util/str.h" // splitParts (the --sdl-test-script steps)
 #include "util/env.h" // SA_LAUNCHER_KBD_RELEASE (the one env parser, docs/HELPERS.md)
@@ -88,7 +89,7 @@ namespace platform
             {
             case SDLK_BACKSPACE: return kKeyBackspace;
             case SDLK_DELETE: return 0x2E; // VK_DELETE
-            // what a mod's key can be besides (src/game/sa_vk.h has the same numbers)
+            // what a mod's key can be besides (src/core/input/vk.h has the same numbers)
             case SDLK_INSERT: return 0x2D;
             case SDLK_SEMICOLON: return 0xBA;
             case SDLK_EQUALS: return 0xBB;
@@ -689,7 +690,7 @@ namespace platform
     {
         std::fprintf(stderr, "error: %s\n", text.c_str());
         if (g_events && !g_dummyDriver)
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "GTA San Andreas Recompiled", text.c_str(), g_window);
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, core::kGame.name, text.c_str(), g_window);
     }
 
     // ---- events ------------------------------------------------------------------------------------------------------

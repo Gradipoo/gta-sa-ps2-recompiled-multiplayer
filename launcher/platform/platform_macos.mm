@@ -10,6 +10,7 @@
 // Waiting is NSApp's event queue (wake() posts an application-defined event); while macOS runs a loop of its own - a
 // live resize, an open / save panel - a timer in those run loop modes keeps frames coming (setModalFrame).
 #include "platform.h"
+#include "core/game.h"
 
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h> // kVK_* key codes
@@ -97,7 +98,7 @@ namespace platform
             case kVK_F10: return 0x79;
             case kVK_F11: return 0x7A;
             case kVK_F12: return 0x7B;
-            // what a mod's key can be besides (src/game/sa_vk.h has the same numbers)
+            // what a mod's key can be besides (src/core/input/vk.h has the same numbers)
             case kVK_Help: return 0x2D; // Insert on a PC keyboard
             case kVK_ANSI_Semicolon: return 0xBA;
             case kVK_ANSI_Equal: return 0xBB;
@@ -754,14 +755,14 @@ namespace platform
 
     void errorBox(const std::string &text)
     {
-        std::fprintf(stderr, "GTA San Andreas Recompiled: %s\n", text.c_str());
+        std::fprintf(stderr, "%s: %s\n", core::kGame.name, text.c_str());
         if (std::getenv("SA_LAUNCHER_NO_DIALOGS"))
             return;
         @autoreleasepool
         {
             [NSApplication sharedApplication];
             NSAlert *alert = [NSAlert new];
-            [alert setMessageText:@"GTA San Andreas Recompiled"];
+            [alert setMessageText:@(core::kGame.name)];
             [alert setInformativeText:[NSString stringWithUTF8String:text.c_str()]];
             [alert setAlertStyle:NSAlertStyleCritical];
             [alert runModal];

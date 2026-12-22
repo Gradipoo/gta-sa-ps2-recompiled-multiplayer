@@ -20,6 +20,14 @@ namespace settings::layout
         bool mapped = false; // false: the key is not in the table (it falls back to its registered page and section)
     };
 
+    // Another game's own settings: where they are listed, in this order, before the ones of the table. Once, before anything asks placeOf().
+    struct GameRow
+    {
+        std::string key, cat, sub;
+        std::string group = ""; // with sub "Advanced": the heading inside it
+    };
+    void setGameRows(const std::vector<GameRow> &rows);
+
     // The fixed list of categories, most used first.
     const std::vector<std::string> &categories();
     // Where a setting is listed (always the same answer for a key).

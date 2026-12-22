@@ -9,6 +9,7 @@
 #include "core/i18n.h"
 #include "model/os.h"
 #include "model/achievements.h"
+#include "model/game_part.h"
 #include "model/offline.h"
 #include "model/system.h"
 #include "platform/platform.h"
@@ -178,7 +179,7 @@ namespace screens
             app.task = std::make_unique<launcher::Task>();
             launcher::Task &t = *app.task;
             t.kind = "build";
-            t.title = "Building GTA: San Andreas";
+            t.title = std::string("Building ") + core::openTitle().discName;
             const double now = ui::state.wall;
             t.stages = {{"disc", "Extracting SLUS_209.46 and the overlays from your disc", now - 900, now - 899},
                         {"recompiler", "Building the recompiler", now - 899, now - 860},
@@ -256,6 +257,8 @@ namespace screens
                 return Mode::Task;
             if (shell.setupOpen)
                 return Mode::Setup;
+            if (app.partTab)
+                return Mode::Home; // the part's own page says what is missing
             if (!app.disc.ok)
                 return Mode::Setup;
             if (!launcher::caps().hasSetupPipeline)
@@ -395,8 +398,8 @@ namespace screens
         if (!app.discChecked)
             return tr("Not chosen yet");
         if (app.disc.ok)
-            return tr("USA v1.03, verified");
-        return tr(app.disc.code == "not_found" ? "File not found" : app.disc.code == "not_iso" ? "Not an .iso"
+            return trf("USA {0}, verified", {core::openTitle().version});
+        return tr(app.disc.code == "not_found" ? "File not found" : app.disc.code == "not_iso" ? "Not a disc image"
                   : app.disc.code == "elf_only"  ? "You need the .iso"
                                                  : "Not the right disc");
     }
@@ -453,11 +456,11 @@ namespace screens
         const bool quiet = t.kind == "backup_list" || t.kind == "backup" || t.kind == "report" || t.kind.rfind("mods", 0) == 0 ||
                            t.kind == "rip_list" || t.kind.rfind("build_dir", 0) == 0 || t.kind == "phone_status" ||
                            t.kind == "home_plan" || t.kind == "home_set" || t.kind == "phone_copy" || t.kind == "bugreport" ||
-                           t.kind == "ios_status" || t.kind == "ios_devices";
+                           t.kind == "ios_status" || t.kind == "ios_devices" || t.kind == "clean_build" || t.kind == "packs"; // packs: a game part's (model/game_part.h)
         return t.kind == "build" || t.kind == "tools" || t.kind == "self_update" || t.kind == "rip" || t.kind == "restore" || t.kind == "android_apk" ||
                t.kind == "android_pack" || t.kind == "android_sdk" || t.kind == "android_setup" || t.kind == "android_licences" ||
-               t.kind == "android_release" || t.kind == "android_key" || t.kind == "home_migrate" || t.kind == "home_disc" || t.kind == "phone_log" ||
-               t.kind == "phone_install" || t.kind == "ios_build" || t.kind == "ios_disc" || t.kind == "ios_install" ||
+               t.kind == "android_release" || t.kind == "android_key" || t.kind == "home_migrate" || t.kind == "home_disc" || t.kind == "disc_shrink" || t.kind == "phone_log" ||
+               t.kind == "phone_install" || t.kind == "ios_build" || t.kind == "ios_file" || t.kind == "ios_disc" || t.kind == "ios_install" ||
                t.kind == "ios_run" || t.kind == "ios_log" ||
                (!quiet && t.finished && !t.ok() && !t.cancelled);
     }
@@ -527,8 +530,8 @@ namespace screens
     {
         shell.pending = [] {
             fs::path picked;
-            if (platform::openFileDialog(picked, tr("Choose your GTA: San Andreas disc (PS2, USA, v1.03)").c_str(),
-                                         {{tr("PS2 disc image (*.iso)").c_str(), "*.iso"}, {tr("All files").c_str(), "*"}}))
+            if (platform::openFileDialog(picked, trf("Choose your {0} disc (PS2, USA, {1})", {core::openTitle().discName, core::openTitle().version}).c_str(),
+                                         {{tr("PS2 disc image (*.iso, *.chd)").c_str(), "*.iso;*.chd"}, {tr("All files").c_str(), "*"}}))
             {
                 shell.app->chooseDisc(picked);
                 if (!shell.app->disc.ok)
@@ -555,7 +558,7 @@ namespace screens
     {
         shell.pending = [] {
             fs::path picked;
-            const fs::path suggested = launcher::knownFolder(launcher::Folder::Documents) / "Grand Theft Auto - San Andreas (USA).iso";
+            const fs::path suggested = launcher::knownFolder(launcher::Folder::Documents) / core::openTitle().isoFileName;
             if (platform::saveFileDialog(picked, tr("Save the disc image as").c_str(), suggested, {{tr("Disc image (*.iso)").c_str(), "*.iso"}}, "iso"))
                 shell.app->startRip(shell.ripDrive, picked);
         };
@@ -576,7 +579,7 @@ namespace screens
 
     void installMods(const std::vector<fs::path> &paths)
     {
-        if (paths.empty())
+        if (paths.empty() || launcher::gamePart().installMods(*shell.app, paths))
             return;
         if (paths.size() == 1)
             return installMod(paths[0]);
@@ -612,8 +615,10 @@ namespace screens
         };
     }
 
-    void play(App &app, const launcher::netplay::Start *net)
+    void play(App &app, const launcher::netplay::Start *net, int slot)
     {
+        if (!net && launcher::gamePart().beforePlay(app, slot)) // something of the game's own runs first, and then plays
+            return;
         if (const int fix = app.missingFix().second; fix > app.settings.playedWithoutFix && !app.gameRunning)
         {
             shell.playNet = net ? std::optional(*net) : std::nullopt;
@@ -624,7 +629,7 @@ namespace screens
         shell.pinnedStep = -1;
         app.dismissTask();
         std::string error;
-        if (!app.play(error, net))
+        if (!app.play(error, net, slot))
         {
             toast(error, theme::kRed);
             return;
@@ -653,8 +658,12 @@ namespace screens
         case Sheet::Media: return c.hasMedia;
         case Sheet::Mods: return c.hasModsPage;
         case Sheet::Mobile: return c.hasPhoneInstall;
-        case Sheet::Folder: return c.hasDiscInstall;
-        case Sheet::GameKeys: return !c.touchFirst; // F keys: a computer's keyboard
+        case Sheet::Folder: return c.hasDataHome;
+        case Sheet::GameSettings: return core::kGame.settingsDump;
+        case Sheet::Achievements: return c.hasAchievements;
+        case Sheet::GameLanguage:
+        case Sheet::Multiplayer: return c.hasGamePages;
+        case Sheet::GameKeys: return c.hasGamePages && !c.touchFirst; // F keys: a computer's keyboard
         default: return true;
         }
     }
@@ -770,7 +779,8 @@ namespace screens
         shell = Shell();
         shell.app = &app;
         shell.options = options;
-        launcher::achievements::init(app.build / "achievements"); // the account is made on a thread of its own; nothing is sent while the switch is off
+        if (launcher::caps().hasAchievements) // next to the game's settings
+            launcher::achievements::init((core::kGame.playsInData ? app.playFolder() : app.build) / "achievements"); // the account is made on a thread of its own; nothing is sent while the switch is off
         if (!options.demo.empty())
             demoTask(app, options.demo);
         if (!options.screen.empty())
@@ -838,6 +848,7 @@ namespace screens
                       : which == "gamelanguage"            ? Sheet::GameLanguage
                       : which == "gamekeys"                ? Sheet::GameKeys
                       : which == "logs" || which == "help" ? Sheet::Logs
+                      : which == "gamesettings"            ? Sheet::GameSettings
                       : which == "mods"                    ? Sheet::Mods
                       : which == "media"                   ? Sheet::Media
                       : which == "android" || which == "mobile" ? Sheet::Mobile
@@ -847,6 +858,8 @@ namespace screens
             openSheet(Sheet::Mods);
             showModsSection(which);
         }
+        else if (kind == "gamesettings") // gamesettings:world
+            showGameSettingsGroup(which), openSheet(Sheet::GameSettings);
         else if (kind == "dialog")
         {
             if (which == "restore")
@@ -861,8 +874,10 @@ namespace screens
             }
             if (which == "crashed")
                 app.abnormalReason = "The game crashed (report crash-20261122-170044)";
-            openDialog(which == "restore" ? Dialog::Restore : which == "quit" ? Dialog::Quit : which == "report" ? Dialog::Report
-                       : which == "crashed" ? Dialog::Crashed : which == "again" ? Dialog::MakeAgain : Dialog::CancelTask);
+            if (which == "clean" && app.buildFilesBytes <= 0)
+                app.buildFilesBytes = 1700ll << 20; // a made-up size for the picture
+            openDialog(which == "clean" ? Dialog::CleanBuild : which == "restore" ? Dialog::Restore : which == "quit" ? Dialog::Quit : which == "report" ? Dialog::Report
+                       : which == "crashed" ? Dialog::Crashed : which == "again" ? Dialog::MakeAgain : which == "shrink" ? Dialog::ShrinkDisc : Dialog::CancelTask);
         }
         else if (kind == "gallery")
             g_forcedMode = 100;
@@ -884,8 +899,8 @@ namespace screens
         {
             namespace la = launcher::achievements;
             const la::View v = la::accountView();
-            return std::string(" ach=") + (v.ready ? gtasa::ach::accountStateName(v.state) : "starting") + " fail=" + gtasa::ach::failureName(v.failure) +
-                   " list=" + std::to_string(la::catalogList().entries.size()) + " listfail=" + gtasa::ach::failureName(la::listFailure()) +
+            return std::string(" ach=") + (v.ready ? core::ach::accountStateName(v.state) : "starting") + " fail=" + core::ach::failureName(v.failure) +
+                   " list=" + std::to_string(la::catalogList().entries.size()) + " listfail=" + core::ach::failureName(la::listFailure()) +
                    " sent=" + std::to_string(la::requestsSent());
         }
     }
@@ -908,6 +923,7 @@ namespace screens
         case Sheet::Media: sheet = "media"; break;
         case Sheet::Offline: sheet = "offline"; break;
         case Sheet::Achievements: sheet = "achievements"; break;
+        case Sheet::GameSettings: sheet = "gamesettings"; break;
         default: break;
         }
         const char *mode = shell.mode == Mode::Setup ? "setup" : shell.mode == Mode::Home ? "home" : "task";
@@ -944,7 +960,32 @@ namespace screens
         if (g_dark < 0)
             g_dark = dark ? 1.0f : 0.0f;
         ui::animate(g_dark, dark ? 1.0f : 0.0f, 14);
+        if (const core::Face face = core::openTitle().face; face != theme::faceNow) // another title's tab: its colours the same way
+        {
+            theme::faceWas = theme::faceNow;
+            theme::faceNow = face;
+            theme::faceMix = ui::state.motion > 0 ? 0.0f : 1.0f;
+        }
+        ui::animate(theme::faceMix, 1.0f, 9);
         theme::apply(g_dark);
+        launcher::gamePart().update(app);
+        // another tab (App::selectTitle): its own state, its page from the start
+        {
+            static std::string shownTab;
+            const std::string tab = app.partTab ? "#part" : app.gameId;
+            if (tab != shownTab && !shownTab.empty())
+            {
+                shell.backupsAsked = shell.modsAsked = false;
+                shell.pinnedStep = shell.walkStep = -1;
+                shell.gameErrorDismissed = shell.showDrives = shell.setupOpen = false;
+                if (shell.mode != Mode::Task)
+                {
+                    shell.previousMode = shell.mode = decideMode(app);
+                    shell.modeSince = shell.stepSince = ui::state.time;
+                }
+            }
+            shownTab = tab;
+        }
         platform::setDarkFrame(dark);
 
         // files dropped on the window: on the Mods sheet a mod to install, anywhere else a disc
@@ -961,6 +1002,8 @@ namespace screens
                 break;
             }
             app.chooseDisc(file);
+            if (app.partTab)
+                break; // the part has said what it did with it
             if (!app.disc.ok)
                 openSetup(kStepDisc);
             else
@@ -996,7 +1039,7 @@ namespace screens
         // Home's cards: the card's files and the mods, read once when the checks have answered and nothing runs
         {
             static int listsAsked = 0;
-            if (listsAsked < 2 && app.doctorDone && !app.doctorCached && !app.busy() && !app.gameRunning &&
+            if (launcher::caps().hasBackup && listsAsked < 2 && app.doctorDone && !app.doctorCached && !app.busy() && !app.gameRunning &&
                 g_forcedMode < 0 && shell.options.demo.empty())
             {
                 if (listsAsked == 0)

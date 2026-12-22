@@ -1,7 +1,7 @@
 // [android] The plain-Java half of picking a mod in the launcher (LauncherBridge.stage): copying a picked document into the
 // app's cache while the storage has room, and a name that is safe to show and to use for the copy. No Android classes, so it is checked
 // on a computer's JVM (ModImportCheck, python3 tools/android.py mods-check). What is safe to install, where it goes and the
-// mod list are decided by the shared C++ installer (src/game/sa_mod_install.h, the launcher's Mods page), not here.
+// mod list are decided by the shared C++ installer (src/core/mods/mod_install.h, the launcher's Mods page), not here.
 package io.github.batinium.sarecomp;
 
 import java.io.File;
@@ -14,7 +14,7 @@ import java.util.Locale;
 final class ModImport {
     private ModImport() {}
 
-    /** Left free on the phone after a copy: a full storage stops other apps too (the installer keeps as much, src/game/sa_mod_limits.h) */
+    /** Left free on the phone after a copy: a full storage stops other apps too (the installer keeps as much, src/core/mods/mod_limits.h) */
     static final long RESERVE = 1024L << 20;
 
     /** One copy under way, a file or a whole folder: how far it is, what may still be written, and Cancel from another thread */

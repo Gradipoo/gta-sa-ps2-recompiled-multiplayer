@@ -107,6 +107,9 @@ To stay small and never slow the game down:
 
 ### Crash and freeze reports
 
+GTA Stories writes a smaller one (`src/debug/crash_folder.h`): `crash.txt` with the reason, the log's end and the host stack, or
+`freeze.txt` with the guest's threads after 20 s without a game frame. The rest of this page is San Andreas'.
+
 A folder in `crashes/` is written when:
 
 - the game crashes (SIGSEGV, SIGBUS, SIGILL, SIGFPE, abort, an uncaught C++ exception): `crash.txt` has the signal,

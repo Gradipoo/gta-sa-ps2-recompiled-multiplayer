@@ -5,8 +5,6 @@
 #include "crash.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
-#include "game/sa_diag.h" // [sa] the crash report folder (docs/REPORTING.md)
-
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -48,13 +46,25 @@ namespace gtasa
 {
     namespace
     {
+        CrashHooks g_hooks; // [sa] the game's part of the report (San Andreas: its crash report folder, docs/REPORTING.md)
+
+        [[maybe_unused]] void hookSignal(int sig, const void *pc, const void *fault)
+        {
+            if (g_hooks.onFatalSignal)
+                g_hooks.onFatalSignal(sig, pc, fault);
+        }
+        [[maybe_unused]] void hookException(const char *what, unsigned long code, const void *pc, const void *fault)
+        {
+            if (g_hooks.onFatalException)
+                g_hooks.onFatalException(what, code, pc, fault);
+        }
+
         [[noreturn]] void crashExit(int code)
         {
             std::_Exit(code);
         }
 
-#if defined(_WIN32)
-        // [sa] one line of the report: the crash folder's crash.txt first, then stderr (whose lock another thread may hold)
+        // [sa] a piece of the report: the crash folder's crash.txt first, then stderr (whose lock another thread may hold)
         void crashReport(const char *format, ...)
         {
             static char line[1024]; // static: a stack overflow leaves little stack
@@ -62,10 +72,12 @@ namespace gtasa
             va_start(args, format);
             std::vsnprintf(line, sizeof(line), format, args);
             va_end(args);
-            gtasa::diag::crashLine(line);
+            if (g_hooks.crashLine)
+                g_hooks.crashLine(line);
             std::fputs(line, stderr);
         }
 
+#if defined(_WIN32)
         void printStack(CONTEXT *context)
         {
             HANDLE process = GetCurrentProcess();
@@ -103,7 +115,8 @@ namespace gtasa
                              haveLine ? line.LineNumber : 0ul);
             }
             std::fflush(stderr);
-            gtasa::diag::finishCrashOutput(); // [sa] stderr is a pipe to the run log
+            if (g_hooks.finishOutput) // [sa] stderr is a pipe to the run log
+                g_hooks.finishOutput();
         }
 
         // First-chance faults (seen before any handler or a later __fastfail): log the first few.
@@ -130,7 +143,7 @@ namespace gtasa
         void onInvalidParameter(const wchar_t *expression, const wchar_t *function, const wchar_t *file, unsigned int line,
                                 uintptr_t)
         {
-            gtasa::diag::onFatalException("CRT invalid parameter", 0, nullptr, nullptr); // [sa] crashes/crash-<time>/ first
+            hookException("CRT invalid parameter", 0, nullptr, nullptr); // [sa] crashes/crash-<time>/ first
             crashReport("[crash] CRT invalid parameter (%ls in %ls at %ls:%u)\n", expression ? expression : L"?",
                          function ? function : L"?", file ? file : L"?", line);
             printStack(nullptr);
@@ -141,7 +154,7 @@ namespace gtasa
         {
             const EXCEPTION_RECORD &e = *info->ExceptionRecord;
             const bool access = e.ExceptionCode == EXCEPTION_ACCESS_VIOLATION && e.NumberParameters >= 2;
-            gtasa::diag::onFatalException("unhandled exception", e.ExceptionCode, e.ExceptionAddress, // [sa] crashes/crash-<time>/ first
+            hookException("unhandled exception", e.ExceptionCode, e.ExceptionAddress, // [sa] crashes/crash-<time>/ first
                                           access ? reinterpret_cast<const void *>(e.ExceptionInformation[1]) : nullptr);
             crashReport("[crash] unhandled exception 0x%08lx at %p\n", e.ExceptionCode, e.ExceptionAddress);
             printStack(info->ContextRecord);
@@ -168,12 +181,12 @@ namespace gtasa
                 Dl_info info{};
                 const bool known = dladdr(frames[i], &info) != 0 && info.dli_fname;
                 const unsigned long long off = known ? reinterpret_cast<uintptr_t>(frames[i]) - reinterpret_cast<uintptr_t>(info.dli_fbase) : 0;
-                std::fprintf(stderr, "[crash]   #%02d %016llx %s+0x%llx", i - first,
+                crashReport("[crash]   #%02d %016llx %s+0x%llx", i - first,
                              static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(frames[i])), known ? info.dli_fname : "?", off);
                 if (known && info.dli_sname)
-                    std::fprintf(stderr, " (%s+0x%llx)", info.dli_sname,
+                    crashReport(" (%s+0x%llx)", info.dli_sname,
                                  static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(frames[i]) - reinterpret_cast<uintptr_t>(info.dli_saddr)));
-                std::fprintf(stderr, "\n");
+                crashReport("\n");
                 for (const char *&m : modules)
                     if (known && (!m || m == info.dli_fname))
                     {
@@ -191,12 +204,12 @@ namespace gtasa
                 for (int i = first; i < n; ++i)
                     if (dladdr(frames[i], &base) && base.dli_fname == m)
                         break;
-                std::fprintf(stderr, "[crash] file and line: atos -o %s -l 0x%llx", m,
+                crashReport("[crash] file and line: atos -o %s -l 0x%llx", m,
                              static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(base.dli_fbase)));
 #elif defined(__FreeBSD__)
-                std::fprintf(stderr, "[crash] file and line: addr2line -f -C -e %s", m); // in base
+                crashReport("[crash] file and line: addr2line -f -C -e %s", m); // in base
 #else
-                std::fprintf(stderr, "[crash] file and line: llvm-symbolizer -e %s", m);
+                crashReport("[crash] file and line: llvm-symbolizer -e %s", m);
 #endif
                 for (int i = first; i < n; ++i)
                 {
@@ -206,14 +219,14 @@ namespace gtasa
                         // the return address minus one: the call, not the instruction after it (not for the fault)
                         const uintptr_t back = i == first && faultPc ? 0 : 1;
 #if defined(__APPLE__)
-                        std::fprintf(stderr, " 0x%llx", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(frames[i]) - back));
+                        crashReport(" 0x%llx", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(frames[i]) - back));
 #else
-                        std::fprintf(stderr, " 0x%llx",
+                        crashReport(" 0x%llx",
                                      static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(frames[i]) - reinterpret_cast<uintptr_t>(info.dli_fbase) - back));
 #endif
                     }
                 }
-                std::fprintf(stderr, "\n");
+                crashReport("\n");
             }
             std::fflush(stderr);
         }
@@ -236,19 +249,19 @@ namespace gtasa
 #else
             void *pc = uc ? reinterpret_cast<void *>(uc->uc_mcontext.gregs[REG_RIP]) : nullptr;
 #endif
-            gtasa::diag::onFatalSignal(sig, pc, info ? info->si_addr : nullptr); // [sa] crashes/crash-<time>/ first
+            hookSignal(sig, pc, info ? info->si_addr : nullptr); // [sa] crashes/crash-<time>/ first
             const char *name = sig == SIGSEGV ? "SIGSEGV" : sig == SIGBUS ? "SIGBUS" : sig == SIGILL ? "SIGILL" : sig == SIGFPE ? "SIGFPE" : "signal";
-            std::fprintf(stderr, "[crash] %s at %p", name, pc);
+            crashReport("[crash] %s at %p", name, pc);
             if ((sig == SIGSEGV || sig == SIGBUS) && info)
-                std::fprintf(stderr, " %s address %p", info->si_code == SEGV_ACCERR ? "no access to" : "bad", info->si_addr);
+                crashReport(" %s address %p", info->si_code == SEGV_ACCERR ? "no access to" : "bad", info->si_addr);
 #if defined(__APPLE__)
             uint64_t tid = 0;
             pthread_threadid_np(nullptr, &tid);
-            std::fprintf(stderr, " (thread %llu)\n", static_cast<unsigned long long>(tid));
+            crashReport(" (thread %llu)\n", static_cast<unsigned long long>(tid));
 #elif defined(__FreeBSD__)
-            std::fprintf(stderr, " (thread %d)\n", pthread_getthreadid_np());
+            crashReport(" (thread %d)\n", pthread_getthreadid_np());
 #else
-            std::fprintf(stderr, " (thread %ld)\n", static_cast<long>(syscall(SYS_gettid)));
+            crashReport(" (thread %ld)\n", static_cast<long>(syscall(SYS_gettid)));
 #endif
             printStack(pc);
 #if defined(__ANDROID__)
@@ -265,11 +278,11 @@ namespace gtasa
         void onTerminate()
         {
 #if SA_CRASH_POSIX
-            gtasa::diag::onFatalSignal(0, nullptr, nullptr); // [sa] crash report folder
+            hookSignal(0, nullptr, nullptr); // [sa] crash report folder
 #elif defined(_WIN32)
-            gtasa::diag::onFatalException("std::terminate", 0, nullptr, nullptr);
+            hookException("std::terminate", 0, nullptr, nullptr);
 #endif
-            std::fprintf(stderr, "[crash] std::terminate");
+            crashReport("[crash] std::terminate");
             if (auto ep = std::current_exception())
             {
                 try
@@ -278,14 +291,14 @@ namespace gtasa
                 }
                 catch (const std::exception &e)
                 {
-                    std::fprintf(stderr, ": %s", e.what());
+                    crashReport(": %s", e.what());
                 }
                 catch (...)
                 {
-                    std::fprintf(stderr, ": non-std exception");
+                    crashReport(": non-std exception");
                 }
             }
-            std::fprintf(stderr, "\n");
+            crashReport("\n");
 #if defined(_WIN32) || SA_CRASH_POSIX
             printStack(nullptr);
 #endif
@@ -295,11 +308,11 @@ namespace gtasa
         void onAbort(int)
         {
 #if SA_CRASH_POSIX
-            gtasa::diag::onFatalSignal(SIGABRT, nullptr, nullptr); // [sa] crash report folder
+            hookSignal(SIGABRT, nullptr, nullptr); // [sa] crash report folder
 #elif defined(_WIN32)
-            gtasa::diag::onFatalException("abort()", 0, nullptr, nullptr);
+            hookException("abort()", 0, nullptr, nullptr);
 #endif
-            std::fprintf(stderr, "[crash] abort()\n");
+            crashReport("[crash] abort()\n");
 #if defined(_WIN32) || SA_CRASH_POSIX
             printStack(nullptr);
 #endif
@@ -307,8 +320,9 @@ namespace gtasa
         }
     }
 
-    void installCrashHandlers()
+    void installCrashHandlers(const CrashHooks &hooks)
     {
+        g_hooks = hooks;
         std::set_terminate(&onTerminate);
         std::signal(SIGABRT, &onAbort);
 #if defined(_WIN32)

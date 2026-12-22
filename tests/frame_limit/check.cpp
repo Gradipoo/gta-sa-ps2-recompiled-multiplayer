@@ -1,17 +1,17 @@
-// A frame limit must not make a slow device slower (src/game/sa_pace_core.h). A small model of the three things that share a
+// A frame limit must not make a slow device slower (src/core/timing/limit_schedule.h). A small model of the three things that share a
 // frame - the game, the renderer behind it, the main loop that shows the picture on a 60 Hz screen - on a made-up clock: the
 // rate with a limit of 30 against the rate without one, for devices of every speed, V-sync off and on. The PS2's own limit (a
 // flip at the 2nd VBlank or a later one, the game stopped at each VBlank until the renderer is done) has a model of its own: it
 // shows the fault the check is for. No game.
 // Run: python3 tools/frame_limit_check.py
-#include "game/sa_pace_core.h"
+#include "core/timing/limit_schedule.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <vector>
 
-using gtasa::timing::LimitSchedule;
+using core::timing::LimitSchedule;
 
 namespace
 {

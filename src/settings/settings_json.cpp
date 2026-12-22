@@ -62,7 +62,7 @@ namespace settings
             out << (first ? "\n" : ",\n");
             first = false;
             const bool locked = s.locked && s.locked();
-            out << "{\"otherGame\": false, ";
+            out << "{\"otherGame\": " << (s.inert ? "true" : "false") << ", ";
             out << "\"key\": " << quoted(s.key) << ", \"page\": " << quoted(s.page) << ", \"section\": " << quoted(s.section)
                 << ", \"f2Category\": " << quoted(layout::placeOf(s).cat) << ", \"f2Sub\": " << quoted(layout::placeOf(s).sub) << ", \"f2Group\": " << quoted(layout::placeOf(s).group)
                 << ", \"f2Label\": " << quoted(layout::placeOf(s).label) << ", \"f2Mapped\": " << (layout::placeOf(s).mapped ? "true" : "false")

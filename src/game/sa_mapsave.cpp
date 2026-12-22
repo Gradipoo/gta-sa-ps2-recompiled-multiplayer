@@ -3,7 +3,7 @@
 
 #include "game/sa_addr.h"
 #include "game/sa_guest.h"
-#include "game/sa_hook.h"
+#include "core/guest/hook.h"
 #include "game/sa_mapmods.h"
 #include "game/sa_lua.h"
 #include "game/sa_net.h"
@@ -121,7 +121,7 @@ namespace gtasa::mapsave
                 }
             const uint32_t tags = rd32(kTagCount);
             {
-                sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
+                core::hook::CheckpointDefer defer(&runtime->eeScheduler());
                 g_loadInstance(rdram, ctx, runtime);
             }
             if (isNew)
@@ -261,10 +261,10 @@ namespace gtasa::mapsave
 
     void install(PS2Runtime &runtime)
     {
-        sa_hook::replace(runtime, kFnSaveLoaded, &saveLoadedHook, g_saveLoaded, "mapsave");
+        core::hook::replace(runtime, kFnSaveLoaded, &saveLoadedHook, g_saveLoaded, "mapsave");
         if (!::gtasa::mapmods::saveOrderEnabled())
             return;
-        if (sa_hook::replace(runtime, kFnIsTag, &isTagHook, g_isTag, "mapsave"))
-            sa_hook::replace(runtime, kFnLoadInstance, &loadInstanceHook, g_loadInstance, "mapsave");
+        if (core::hook::replace(runtime, kFnIsTag, &isTagHook, g_isTag, "mapsave"))
+            core::hook::replace(runtime, kFnLoadInstance, &loadInstanceHook, g_loadInstance, "mapsave");
     }
 }

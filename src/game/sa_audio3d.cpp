@@ -16,7 +16,7 @@
 #include "game/sa_ramview.h"
 #include "game/sa_audio3d.h"
 #include "game/sa_addr.h" // its guest addresses
-#include "game/sa_hook.h" // [sa] sa_hook::tryReplace / replace
+#include "core/guest/hook.h" // [sa] core::hook::tryReplace / replace
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
 #include "ps2_runtime.h"
@@ -358,7 +358,7 @@ namespace gtasa::audio3d
                 return true;
             if (!g_runtime)
                 return false;
-            if (!sa_hook::tryReplace(*g_runtime, kFnService, &serviceHook, g_orig))
+            if (!core::hook::tryReplace(*g_runtime, kFnService, &serviceHook, g_orig))
             {
                 std::fprintf(stderr, "[audio3d] cannot wrap the sound manager (0x%x)\n", kFnService);
                 return false;

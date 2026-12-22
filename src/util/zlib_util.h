@@ -1,5 +1,5 @@
 // [sa] zlib inflate into a byte vector with a size limit: ONE copy (was platform_sdl3.cpp's platform::inflate and
-// game/sa_mod_install_zlib.h's inflateZlib, line for line the same). Header-only; needs zlib's <zlib.h>, so only code that
+// core/mods/mod_install_zlib.h's inflateZlib, line for line the same). Header-only; needs zlib's <zlib.h>, so only code that
 // links zlib includes it (the platform layer, the launcher, the mod-install test), never the standard-C++-only util headers.
 #pragma once
 

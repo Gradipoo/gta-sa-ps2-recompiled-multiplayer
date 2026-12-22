@@ -26,6 +26,9 @@ import zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
+import games  # noqa: E402
+
+GAME = games.use_tools()  # `import toolchain` gives the game's own (Bully)
 import toolchain as tc  # noqa: E402
 
 CARDS = ("mc0", "mc1", "mc0_freeroam")  # the last: multiplayer's free roam (docs/SAVES.md)
@@ -35,6 +38,8 @@ MANIFEST = "backup.json"
 def data_dir():
     """The game's data folder as the game picks it (src/util/sa_home.h): SA_DATA_DIR, the data home's data/
     (tools/sa_paths.py), else the folder from before the data home."""
+    if not GAME["data_home"]:
+        return games.saves_folder(GAME)
     if os.environ.get("SA_DATA_DIR"):
         return os.environ["SA_DATA_DIR"]
     if tc.HOME_MODE:
@@ -49,7 +54,7 @@ def data_dir():
     return os.path.join(base, "SA")
 
 
-CARD_PREFIX = "BASLUS-20946"  # the game's folders on the card (SLUS-20946)
+CARD_PREFIX = GAME["card"]  # the game's folders on the card (San Andreas: BASLUS-20946)
 SKIP = {"icon.sys", ".ps2x-order"}
 
 
@@ -160,7 +165,7 @@ def listing():
 
 
 def game_running():
-    name = "sa"
+    name = GAME["build_folder"]["program"]
     if not tc.IS_WINDOWS:
         return subprocess.run(["pgrep", "-x", name], capture_output=True).returncode == 0
     out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq %s.exe" % name, "/NH"], capture_output=True, text=True, errors="replace").stdout

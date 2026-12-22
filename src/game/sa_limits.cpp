@@ -57,13 +57,13 @@
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "game/sa_limits.h"
 #include "game/sa_addr.h" // [sa] game addresses (stage 4: the named constants of this file)
-#include "game/sa_hook.h"
+#include "core/guest/hook.h"
 #include "game/sa_guest.h" // guest RAM readers (load)
 #include "game/sa_drawdist.h" // [sa] streamCapMb for the `limits` line
 #include "game/sa_texarena.h" // [sa] reserve upper 64 MB for texture pixel arena
 #include "game/sa_diag.h" // [sa] plugin health (docs/REPORTING.md)
 
-#include "game/game_functions.h"
+#include "core/guest/game_function.h"
 #include "game/sa_lodlights.h"
 #include "game/sa_mapmods.h"
 #include "game/sa_newids.h"
@@ -522,7 +522,7 @@ namespace gtasa::limits
         bool addMatrixLinks(uint32_t n, uint32_t ra, uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             SET_GPR_U32(ctx, 4, n * kMatrixLinkBytes);
-            const bool done = sa_hook::callGuest(&ps2GameFunction<addr::worldrender::drawdist::kFnOperatorNewArray>,
+            const bool done = core::hook::callGuest(&ps2GameFunction<addr::worldrender::drawdist::kFnOperatorNewArray>,
                                                  addr::worldrender::drawdist::kFnOperatorNewArray, ra, rdram, ctx, runtime);
             const uint32_t block = GPR_U32(ctx, 2);
             if (!done || !block)
@@ -546,8 +546,8 @@ namespace gtasa::limits
         PS2_GUEST_CC void initMatrixHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const uint32_t ra = GPR_U32(ctx, 31);
-            const sa_hook::CheckpointDefer defer(&runtime->eeScheduler()); // the list and its extension in one go
-            if (!sa_hook::callGuest(&ps2GameFunction<Fn>, Fn, ra, rdram, ctx, runtime))
+            const core::hook::CheckpointDefer defer(&runtime->eeScheduler()); // the list and its extension in one go
+            if (!core::hook::callGuest(&ps2GameFunction<Fn>, Fn, ra, rdram, ctx, runtime))
                 return;
             const size_t lines = gtasa::mapmods::modIplInstLines();
             if (lines == 0 || sa_env::off("SA_LIMITS_MODS") || sa_env::off("SA_POOLS_SCALE") || sa_env::off("SA_POOLS_MATRICES"))
@@ -578,7 +578,7 @@ namespace gtasa::limits
             }
             static std::atomic<uint32_t> refills{0};
             const uint32_t ra = GPR_U32(ctx, 31);
-            const sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
+            const core::hook::CheckpointDefer defer(&runtime->eeScheduler());
             if (refills.load() < kMatrixRefillMax && addMatrixLinks(kMatrixRefill, ra, rdram, ctx, runtime))
                 std::fprintf(stderr, "[sa-limits] matrices: all held, %u more added (%u so far)\n", kMatrixRefill,
                              (refills.fetch_add(1) + 1u) * kMatrixRefill);

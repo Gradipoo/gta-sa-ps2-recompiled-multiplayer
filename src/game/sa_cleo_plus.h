@@ -17,7 +17,7 @@
 
 namespace gtasa::cleo::plus
 {
-    constexpr size_t kMaxFileBytes = 1u << 20; // the biggest file a script may load, read or write (scripts, their files, ini files)
+    constexpr size_t kMaxFileBytes = 0x7FFFFFFFu; // the biggest file a script may load, read or write: a script's file positions are signed 32-bit numbers
     // what one command of a script can see and do (implemented in sa_cleo.cpp over a thread and its decoded operands)
     class Env
     {

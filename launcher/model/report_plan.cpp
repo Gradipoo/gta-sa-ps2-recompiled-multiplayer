@@ -117,7 +117,7 @@ namespace launcher::report
             p.crashName = folder.empty() ? std::string() : core::pathLeaf(folder);
             p.bCrash = folder.empty() ? 0 : folderBytes(folder, true) + folderBytes(folder, false);
             p.bDevice = fileSize(f.logs / "device.json") + 4096; // (and the launcher's own lines)
-            p.bSettings = fileSize(f.build / "sa.ini") + fileSize(f.build / "launcher.ini");
+            p.bSettings = fileSize(f.settings) + fileSize(f.build / "launcher.ini");
             p.bMods = 0;
             {
                 std::error_code ec;
@@ -148,6 +148,7 @@ namespace launcher::report
         f.captures = app.capturesFolder();
         f.screenshots = app.screenshotsFolder();
         f.recordings = app.recordingsFolder();
+        f.settings = app.playFolder() / core::kGame.settingsFile;
         f.taskLogs = app.taskLogsFolder();
         f.mods = app.modsFolder();
         f.memoryCard = app.savesFolder() / "mc0";
@@ -159,10 +160,14 @@ namespace launcher::report
             if (const char *home = sa_env::nonEmpty("SA_HOME"))
             {
                 f.build = pathFrom(home);
+                if (core::kGame.playsInData) // its settings and captures are with its saves: as above
+                    f.settings = app.playFolder() / core::kGame.settingsFile;
+                else
+                    f.settings = f.build / core::kGame.settingsFile;
                 f.logs = f.build / "logs";
                 f.crashes = f.build / "crashes";
-                f.captures = f.build / "captures";
-                f.screenshots = f.build / "screenshots";
+                if (!core::kGame.playsInData)
+                    f.captures = f.build / "captures", f.screenshots = f.build / "screenshots";
             }
         return f;
     }
@@ -415,7 +420,7 @@ namespace launcher::report
         const std::string driverInfo = pick(device, {"graphics", "vulkan", "device", "driver_info"});
         if (!driverInfo.empty())
             driver += (driver.empty() ? "" : " ") + driverInfo;
-        std::string line = "GTA SA Recompiled " + version + " | " + osText;
+        std::string line = core::kGame.shortName + (" " + version) + " | " + osText;
         if (!machine.empty())
             line += " | " + machine;
         line += " | GPU " + (gpu.empty() ? std::string("unknown (no game run on this device yet)") : gpu);
@@ -433,7 +438,7 @@ namespace launcher::report
     std::string issueUrl()
     {
         // update::url() checks SA_UPDATE_REPO (owner/repo of letters, digits, - _ .) and falls back to the project's own
-        const std::string api = update::url(false);
+        const std::string api = update::url();
         const std::string head = "https://api.github.com/repos/";
         const size_t end = api.find("/releases");
         if (api.rfind(head, 0) != 0 || end == std::string::npos)

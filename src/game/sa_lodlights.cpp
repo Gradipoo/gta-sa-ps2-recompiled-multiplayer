@@ -59,7 +59,7 @@
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "util/atomic_util.h" // [sa] storeZero / atomicMax (the counters of the state line)
 #include "game/sa_lodlights.h"
-#include "game/sa_hook.h" // [sa] sa_hook::replace
+#include "core/guest/hook.h" // [sa] core::hook::replace
 #include "game/sa_moddraw.h" // [sa] ownsRearLamps (DOUBLELAMPS)
 #include "game/sa_addr.h" // [sa] game addresses (stage 4: the named constants of this file)
 #include "game/sa_guest.h" // guest RAM readers (inRam / load / store)
@@ -1566,7 +1566,7 @@ namespace gtasa::lodlights
 
         bool hook(PS2Runtime &runtime, uint32_t addr, PS2Runtime::RecompiledFunction fn, PS2Runtime::RecompiledFunction &orig)
         {
-            return sa_hook::replace(runtime, addr, fn, orig, "lodlights", "lodlights");
+            return core::hook::replace(runtime, addr, fn, orig, "lodlights", "lodlights");
         }
 
         std::string probe()

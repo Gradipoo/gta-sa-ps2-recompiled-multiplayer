@@ -49,6 +49,21 @@ namespace present
         const void *g_captureHidden[2] = {nullptr, nullptr}; // [sa] setCaptureHiddenList: slot 0 the recording indicator, slot 1 the sign-in box
         std::vector<uint8_t> g_captureRgba;
 
+        // [sa] mirrorPicture(): what a mod script asked for last, and when (steady clock, ns)
+        std::atomic<int> g_mirror{0};
+        std::atomic<int64_t> g_mirrorAt{0};
+        // the flags asked for (1, 2; 4: the renderer mirrored the picture already) while they are fresh, else 0
+        int mirrorAsked()
+        {
+            const int flags = g_mirror.load(std::memory_order_relaxed);
+            if (!flags)
+                return 0;
+            const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            return now - g_mirrorAt.load(std::memory_order_relaxed) < 250'000'000 ? flags : 0;
+        }
+        int mirrored() { return mirrorAsked() & 4 ? 0 : mirrorAsked() & 3; } // [bully] the quad turned here
+        bool mirrorOn() { return mirrorAsked() != 0; }                         // [bully] the upscaler and the CRT filter step aside
+
         // the RGB bytes of the width x height RGBA read back into g_captureRgba
         void captureRgb(int width, int height, std::vector<uint8_t> &rgb)
         {
@@ -73,6 +88,7 @@ namespace present
         }
 
         std::atomic<float> g_displayAspect{4.0f / 3.0f};
+        std::atomic<bool> g_menusWide{false}; // [sa] setMenusWide
         int g_backendSetting = -1; // rhi::Backend; -1: the default
         int g_frameGenSetting = 0; // [sa] P3: setDlssFrameGen (0 off, 2..4)
         uint32_t g_reflexLimitUs = 0; // [sa] P3: setReflexFrameLimitUs, given to the device when it is made
@@ -137,7 +153,7 @@ namespace present
                             float frameAspect, int slot, render::upscale::Prepared &up, int &upX, int &upY)
         {
             up = render::upscale::Prepared{};
-            if (render::upscale::kind() == rhi::UpscalerKind::None || !picture.texture || srcWidth <= 0 || srcHeight <= 0 ||
+            if (render::upscale::kind() == rhi::UpscalerKind::None || mirrorOn() || !picture.texture || srcWidth <= 0 || srcHeight <= 0 ||
                 targetWidth <= 0 || targetHeight <= 0 || aspect <= 0.0f)
                 return;
             float x0 = 0.0f, y0 = 0.0f, w = 0.0f, h = 0.0f;
@@ -167,7 +183,10 @@ namespace present
             auto ndcX = [&](float px) { return px / targetWidth * 2.0f - 1.0f; };
             auto ndcY = [&](float py) { return 1.0f - py / targetHeight * 2.0f; };
             const rhi::TextureDesc &td = picture.texture->desc();
-            const Params params{{ndcX(x0), ndcY(y0), ndcX(x0 + w), ndcY(y0 + h)},
+            const int mirror = mirrored(); // [sa] the quad's corners swapped: the picture's left edge drawn at the right
+            const float left = ndcX(mirror & 1 ? x0 + w : x0), right = ndcX(mirror & 1 ? x0 : x0 + w);
+            const float top = ndcY(mirror & 2 ? y0 + h : y0), bottom = ndcY(mirror & 2 ? y0 : y0 + h);
+            const Params params{{left, top, right, bottom},
                                 {static_cast<float>(srcWidth) / td.width, static_cast<float>(srcHeight) / td.height},
                                 {0.0f, 0.0f}};
             g_device->updateBuffer(*g_params, &params, sizeof(params));
@@ -184,7 +203,7 @@ namespace present
                                        float frameAspect, const render::upscale::Prepared &up, int upX, int upY, render::crt::Slot slot)
         {
             render::crt::Source s;
-            if (!render::crt::filterActive() || !picture.texture || srcWidth <= 0 || srcHeight <= 0 || targetWidth <= 0 || targetHeight <= 0 ||
+            if (!render::crt::filterActive() || mirrorOn() || !picture.texture || srcWidth <= 0 || srcHeight <= 0 || targetWidth <= 0 || targetHeight <= 0 ||
                 aspect <= 0.0f || !render::crt::pipelineReady(*g_device))
                 return s;
             s.window = slot == render::crt::kWindow;
@@ -441,9 +460,9 @@ namespace present
 
     void setGpu(int id) { g_gpuSetting = id; }
 
-    int backend() { return static_cast<int>(g_device ? g_device->backend() : chooseBackend()); }
+    int backend() { return static_cast<int>(g_device ? g_device->backend() : chooseBackend()); } // dup-ok: the real one; the other is a headless check's stand-in (tests/bully_settings)
 
-    bool backendNeedsVulkanWindow() { return chooseBackend() == rhi::Backend::Vulkan; }
+    bool backendNeedsVulkanWindow() { return chooseBackend() == rhi::Backend::Vulkan; } // dup-ok: the real one; the other is a headless check's stand-in (tests/bully_settings)
 
     // [sa] The Vulkan renderer could not start (the window could not be made for it: no Vulkan loader; or the device was
     // refused): true when another renderer is there to take over, which chooseBackend then answers. SA_RHI=vulkan is not hidden.
@@ -615,9 +634,12 @@ namespace present
             g_device->uiNewFrame();
     }
 
-    void setDisplayAspect(float aspect) { g_displayAspect.store(aspect, std::memory_order_relaxed); }
+    void setDisplayAspect(float aspect) { g_displayAspect.store(aspect, std::memory_order_relaxed); } // dup-ok: the real one; the other is a headless check's stand-in (tests/bully_settings)
 
-    float displayAspect(bool showing3d) { return showing3d ? g_displayAspect.load(std::memory_order_relaxed) : 4.0f / 3.0f; }
+    // dup-ok: the presenter's menu width switch; the test stand-in only stubs it
+    void setMenusWide(bool wide) { g_menusWide.store(wide, std::memory_order_relaxed); }
+
+    float displayAspect(bool showing3d) { return showing3d || g_menusWide.load(std::memory_order_relaxed) ? g_displayAspect.load(std::memory_order_relaxed) : 4.0f / 3.0f; }
 
     namespace
     {
@@ -659,6 +681,13 @@ namespace present
     }
 
     void setUprightPictureTop(bool top) { g_pictureTop.store(top, std::memory_order_relaxed); }
+
+    void mirrorPicture(int flags)
+    {
+        g_mirrorAt.store(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(),
+                         std::memory_order_relaxed);
+        g_mirror.store(flags & 7, std::memory_order_relaxed);
+    }
 
     void drawWindow(const Picture &picture, int srcWidth, int srcHeight, float aspect, int windowWidth, int windowHeight,
                     float frameAspect)

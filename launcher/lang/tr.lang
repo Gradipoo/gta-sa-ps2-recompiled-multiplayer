@@ -60,7 +60,6 @@ Build the release APK	Sürüm APK'sını derle
 Build tools	Derleme araçları
 Build with Vulkan	Vulkan ile derle
 Building	Derleniyor
-Building GTA: San Andreas	GTA: San Andreas derleniyor
 Building for iPhone / iPad	iPhone / iPad için derleniyor
 Building the Android app	Android uygulaması derleniyor
 Building the release APK	Sürüm APK'sı derleniyor
@@ -113,7 +112,7 @@ Choose the APK file	APK dosyasını seç
 Choose the Android app (APK)	Android uygulamasını (APK) seç
 Choose where to build the game	Oyunun nerede derleneceğini seç
 Choose your .iso	.iso dosyanı seç
-Choose your GTA: San Andreas disc (PS2, USA, v1.03)	GTA: San Andreas diskini seç (PS2, USA, v1.03)
+Choose your {0} disc (PS2, USA, {1})	{0} diskini seç (PS2, USA, {1})
 Choose your disc	Diskini seç
 Choose your disc image first	Önce disk imajını seç
 Chosen and checked	Seçildi ve kontrol edildi
@@ -130,7 +129,6 @@ Connected and allowed: {0}, Android {1}	Bağlı ve izinli: {0}, Android {1}
 Contents	İçerik
 Continue	Devam
 Continue setup	Kuruluma devam et
-Convert the .chd to .iso on a computer first with chdman (it comes with MAME): chdman extractdvd -i game.chd -o game.iso	Önce .chd dosyasını bir bilgisayarda chdman ile (MAME ile gelir) .iso'ya çevir: chdman extractdvd -i game.chd -o game.iso
 Convert this {0} image to .iso on a computer first (for example with AnyBurn or ImgBurn).	Bu {0} kalıbını önce bir bilgisayarda .iso'ya çevir (örneğin AnyBurn veya ImgBurn ile).
 Copied	Kopyalandı
 Copied to {0}	{0} içine kopyalandı
@@ -194,7 +192,6 @@ Downloads	İndirilenler
 Drop .zip, .7z, .rar files, folders or mod files here	.zip, .7z, .rar dosyalarını, klasörleri ya da mod dosyalarını bırak, istediğin kadar
 Drop to install	Kurmak için bırak
 Drop to use it	Kullanmak için bırak
-Drop your .iso here	.iso dosyanı buraya bırak
 ELF ONLY	SADECE ELF
 Enable all	Hepsini aç
 Everything is ready	Her şey hazır
@@ -341,9 +338,8 @@ Mods (*.zip, *.7z, *.rar, *.dff, *.txd, *.ide, *.dat, *.cfg, *.ifp, *.col, *.lua
 More than one device is connected	Birden fazla cihaz bağlı
 Moving {0}	{0} taşınıyor
 NEEDS AN UPDATE	GÜNCELLEME GEREKİYOR
-NEEDS SCRIPT ACCESS	BETİK ERİŞİMİ GEREKİYOR
+SCRIPT ACCESS OFF	BETİK ERİŞİMİ KAPALI
 NEW	YENİ
-NOT AN ISO	ISO DEĞİL
 NOT BUILT YET	HENÜZ DERLENMEDİ
 NOT FOUND	BULUNAMADI
 NOT SUPPORTED	DESTEKLENMİYOR
@@ -366,7 +362,6 @@ No release has been published yet	Henüz yayınlanmış sürüm yok
 No script mods.	Betik modu yok.
 None yet	Henüz yok
 None yet.	Henüz yok.
-Not an .iso	Bir .iso değil
 Not available in this mode.	Bu modda kullanılamaz.
 Not built yet	Henüz derlenmedi
 Not checked yet.	Henüz kontrol edilmedi.
@@ -407,7 +402,6 @@ Or click to choose it, or copy it from a DVD.	Ya da tıklayıp seç, ya da DVD'd
 Or click to choose it.	Ya da tıklayıp seç.
 PC memory	PC belleği
 PROFILES	PROFİLLER
-PS2 disc image (*.iso)	PS2 disk imajı (*.iso)
 Pack	Paket
 Packages the build needs are missing	Derlemenin ihtiyaç duyduğu paketler eksik
 Path copied	Yol kopyalandı
@@ -592,7 +586,6 @@ This folder can't be opened.	Bu klasör açılamıyor.
 This is the default, next to the source.	Varsayılan bu, kaynağın yanında.
 This isn't a PS2 game disc (no SYSTEM.CNF).	Bu bir PS2 oyun diski değil (SYSTEM.CNF yok).
 This isn't a disc image (.iso) or a PS2 executable.	Bu bir disk imajı (.iso) ya da PS2 çalıştırılabilir dosyası değil.
-This isn't a readable ISO image ({0}).	Bu okunabilir bir ISO imajı değil ({0}).
 This isn't the right disc	Bu doğru disk değil
 This one is an emulator, not a real phone.	Bu bir emülatör, gerçek bir telefon değil.
 This processor is too old for the game	Bu işlemci oyun için çok eski
@@ -611,7 +604,7 @@ Turning off {0}	{0} kapatılıyor
 Turning on {0}	{0} açılıyor
 UP TO DATE	GÜNCEL
 UPDATES	GÜNCELLEMELER
-USA v1.03, verified	USA v1.03, doğrulandı
+USA {0}, verified	USA {0}, doğrulandı
 Unlock it and keep it unlocked while installing, then try again.	Kilidini aç ve kurulum boyunca açık tut, sonra tekrar dene.
 Update Visual Studio	Visual Studio'yu güncelle
 Update available: {0}	Güncelleme var: {0}
@@ -720,7 +713,7 @@ The app	Uygulama
 Another pack format	Başka bir paket biçimi
 Back to the disc	Diske geri dön
 Choose a game pack	Oyun paketi seç
-Choose the .sapack file the launcher made on your computer.	Başlatıcının bilgisayarında oluşturduğu .sapack dosyasını seç.
+Choose the {0} file the launcher made on your computer.	Başlatıcının bilgisayarında oluşturduğu {0} dosyasını seç.
 Choose the game pack	Oyun paketini seç
 Choose the game pack first.	Önce oyun paketini seç.
 Choose the pack	Paketi seç
@@ -728,7 +721,7 @@ Choose the phone to use below.	Aşağıdan kullanılacak telefonu seç.
 Couldn't read the pack	Paket okunamadı
 Couldn't store the pack	Paket kaydedilemedi
 Game pack	Oyun paketi
-Game pack (*.sapack)	Oyun paketi (*.sapack)
+Game pack (*{0})	Oyun paketi (*{0})
 Game pack imported	Oyun paketi içe aktarıldı
 Made for another version	Başka bir sürüm için yapılmış
 Made for another version of the app. Prepare it again.	Uygulamanın başka bir sürümü için yapılmış. Yeniden hazırla.
@@ -796,7 +789,7 @@ Copy a short summary	Kısa özeti kopyala
 Copy the path	Yolu kopyala
 Crash or freeze report	Çökme veya donma raporu
 Device and system	Cihaz ve sistem
-GTA San Andreas Recompiled: problem report	GTA San Andreas Recompiled: sorun raporu
+{0}: problem report	{0}: sorun raporu
 Game logs	Oyun günlükleri
 It will be about {0}.	Yaklaşık {0} olacak.
 Make it again	Yeniden oluştur
@@ -840,7 +833,7 @@ Couldn't open the share sheet. The report is still in its folder.	Paylaşım say
 WHAT HAPPENED?	NE OLDU?
 WHAT TO INCLUDE	NELER EKLENECEK
 and {0} more (MANIFEST.txt lists them all)	ve {0} tane daha (MANIFEST.txt hepsini listeler)
-sa.ini and launcher.ini, without the disc's path.	sa.ini ve launcher.ini, diskin yolu olmadan.
+{0} and launcher.ini, without the disc's path.	{0} ve launcher.ini, diskin yolu olmadan.
 {0} chosen ({1})	{0} seçildi ({1})
 3. Open the app. It asks for your disc: choose the .iso in Files.	3. Uygulamayı aç. Diskini ister: .iso dosyasını Dosyalar'dan seç.
 After the install	Kurulumdan sonra
@@ -936,7 +929,7 @@ an earlier version	daha eski bir sürüm
 git couldn't update this copy	git bu kopyayı güncelleyemedi
 the build tools are missing	derleme araçları eksik
 Automatic	Otomatik
-Couldn't save the choice. Is sa.ini read-only?	Seçim kaydedilemedi. sa.ini salt okunur mu?
+Couldn't save the choice. Is {0} read-only?	Seçim kaydedilemedi. {0} salt okunur mu?
 Game language	Oyun dili
 The language of the game's text	Oyun metninin dili
 A download was blocked: save the files by hand	Bir indirme engellendi: dosyaları elle kaydet
@@ -1171,7 +1164,7 @@ Choose the save folder (or the memory card folder)	Kayıt klasörünü (ya da ha
 Export the saves to	Kayıtları şuraya aktar
 Importing a save	Kayıt içe aktarılıyor
 Exporting your saves	Kayıtların dışa aktarılıyor
-GTA San Andreas Recompiled: your saves	GTA San Andreas Recompiled: kayıtların
+{0}: your saves	{0}: kayıtların
 That did not work.	Bu olmadı.
 That file can't be read or is too big to be Lossless.dll.	Bu dosya okunamıyor ya da Lossless.dll olamayacak kadar büyük.
 Choose your Lossless.dll	Lossless.dll dosyanı seç
@@ -1187,11 +1180,11 @@ Remove the copy	Kopyayı kaldır
 Lossless.dll removed. Your original file is untouched.	Lossless.dll kaldırıldı. Asıl dosyana dokunulmadı.
 On	Açık
 The image is incomplete ({0} of {1}). Copy the whole file again.	İmaj eksik ({0} / {1}). Dosyanın tamamını yeniden kopyala.
-This disc is {0} ({1}). You need the PS2 USA version, v1.03.	Bu disk {0} ({1}). PS2 USA v1.03 sürümü gerekiyor.
+This disc is {0} ({1}). You need the PS2 USA version, {2}.	Bu disk {0} ({1}). PS2 USA {2} sürümü gerekiyor.
 This file isn't in the app's folder, so delete it yourself.	Dosya uygulama klasöründe değil, onu kendin sil.
-Wrong program file (sha1 {0}). Only USA v1.03 works.	Yanlış program dosyası (sha1 {0}). Yalnızca USA v1.03 çalışır.
-Wrong game version (sha1 {0}). Only an unmodified v1.03 works.	Yanlış sürüm (sha1 {0}). Yalnızca değiştirilmemiş v1.03 çalışır.
-Choose the whole disc image (.iso), not just SLUS_209.46.	Yalnızca SLUS_209.46 değil, tüm disk imajını (.iso) seç.
+Wrong program file (sha1 {0}). Only USA {1} works.	Yanlış program dosyası (sha1 {0}). Yalnızca USA {1} çalışır.
+Wrong game version (sha1 {0}). Only an unmodified {1} works.	Yanlış sürüm (sha1 {0}). Yalnızca değiştirilmemiş {1} çalışır.
+Choose the whole disc image (.iso), not just {0}.	Yalnızca {0} değil, tüm disk imajını (.iso) seç.
 Downloads the missing Android build tools into this app's folder. You accept Google's licence first.	Eksik Android araçlarını uygulama klasörüne indirir. Önce Google lisansını kabul edersin.
 Build the app here, or use a ready-made APK.	Uygulamayı burada derle ya da hazır bir APK kullan.
 Install CMake and Ninja: brew install cmake ninja	CMake ve Ninja kur: brew install cmake ninja
@@ -1200,6 +1193,7 @@ Choose your team in Xcode > Settings > Accounts, then check again.	Xcode > Setti
 Choosing Vulkan needs a new build (a few minutes).	Vulkan'ı seçmek yeni bir derleme gerektirir (birkaç dakika).
 On the phone, tap Allow for USB debugging, then try again.	Telefonda USB hata ayıklamaya izin ver ve tekrar dene.
 Installs the app and copies the game pack. Saves on the phone stay.	Uygulamayı kurar ve paketi kopyalar. Telefondaki kayıtlar kalır.
+In the app, choose Disc > Import game library. The file is in the phone's Downloads.	Uygulamada Disc > Import game library seç. Dosya telefonun İndirilenler klasöründe.
 The app asks for your disc, so put the .iso in the phone's Downloads first.	Uygulama diski sorar; önce .iso dosyasını telefonun İndirilenler'ine koy.
 Xcode still has to make the permission to install on your device.	Xcode'un cihazına kurulum izni oluşturması gerekiyor.
 Accept the question on the phone, then look again.	Telefondaki soruyu onayla, sonra tekrar bak.
@@ -1229,7 +1223,7 @@ The Android compiler and build tools, about 800 MB.	Android derleyicisi ve araç
 SDL source for the iPhone and iPad app.	iPhone ve iPad uygulaması için SDL kaynağı.
 Get the newest release by hand if GitHub is blocked.	GitHub engelliyse yeni sürümü elle indir.
 The game pack is ready. Press Play.	Oyun paketi hazır. Oyna'ya bas.
-Make the pack on a computer (Mobile > Prepare game pack), copy the .sapack file here and choose it.	Paketi bilgisayarda hazırla (Mobil > Paketi hazırla), .sapack dosyasını buraya kopyala ve seç.
+Make the pack on a computer (Mobile > Prepare game pack), copy the {0} file here and choose it.	Paketi bilgisayarda hazırla (Mobil > Paketi hazırla), {0} dosyasını buraya kopyala ve seç.
 This pack is from another version. Prepare it again with a matching launcher.	Paket başka sürümden. Aynı sürümdeki başlatıcıyla yeniden hazırla.
 Add your Apple ID in Xcode > Settings > Accounts, then check again.	Apple Kimliğini Xcode > Settings > Accounts'a ekle, sonra yeniden denetle.
 Check your internet connection and try again.	İnternet bağlantını denetle ve tekrar dene.
@@ -1332,7 +1326,7 @@ Your disc's code is compiled into {0}.	Diskindeki kod {0} içine derlenir.
 The launcher and recompiled code. Move the whole folder to move it.	Başlatıcı ve yeniden derlenen kod. Taşımak için tüm klasörü taşı.
 Delete this file, then copy the whole disc image again.	Bu dosyayı sil, sonra imajın tamamını yeniden kopyala.
 Replace this file with a complete copy, or choose another disc.	Dosyayı tam bir kopyayla değiştir ya da başka disk seç.
-Choose your own PS2 disc image of GTA: San Andreas (USA, v1.03).	Kendi GTA: San Andreas PS2 disk imajını seç (USA, v1.03).
+Choose your own PS2 disc image of {0} (USA, {1}).	Kendi {0} PS2 disk imajını seç (USA, {1}).
 {0}. Install them below; you'll be asked for your password. Command: {1}	{0}. Aşağıdan kur; parolan istenecek. Komut: {1}
 {0}. Open Apple's installer below, then check again.	{0}. Aşağıdan Apple yükleyicisini aç, sonra yeniden denetle.
 {0}. Run Microsoft's installer below. Windows asks permission first.	{0}. Aşağıdan Microsoft yükleyicisini çalıştır. Windows izin ister.
@@ -1352,6 +1346,8 @@ No phone found. Connect it by USB with USB debugging on.	Telefon yok. USB hata a
 Android needs the app and a game pack made from your disc on this computer.	Android için uygulama ve burada diskinden hazırlanan oyun paketi gerekir.
 To share your build, sign it with your own key. Back the key up and never share it.	Derlemeni paylaşmak için kendi anahtarınla imzala. Anahtarı yedekle, asla paylaşma.
 Graphics, sound and controls are in the game's pause menu.	Grafik, ses ve kontroller duraklatma menüsünde.
+Graphics, sound and controls are in the game: press {0}.	Grafik, ses ve kontroller oyunda: {0}'ye bas.
+The USA disc is English only. For other languages, add your own text file.	USA diski yalnızca İngilizce. Başka dil için kendi metin dosyanı ekle.
 Graphics, sound and controls are in the game: press F2.	Grafik, ses ve kontroller oyunda: F2'ye bas.
 The USA disc only has English. You can add another language below.	USA diskinde sadece İngilizce var. Aşağıdan başka bir dil ekleyebilirsin.
 Languages folder (you can also copy FRENCH.GXT, GERMAN.GXT and so on here):	Dil klasörü (FRENCH.GXT, GERMAN.GXT gibi dosyaları buraya da kopyalayabilirsin):
@@ -1360,7 +1356,7 @@ You can change most of these in the game (F2 > Controls).	Çoğunu oyunda deği�
 Turns off animations.	Animasyonları kapatır.
 Your game and settings are inside the source folder. Copy them to the data folder? Nothing is deleted.	Oyunun ve ayarların kaynak klasöründe. Veri klasörüne kopyalansın mı? Hiçbir şey silinmez.
 Back up this key and never share it. Without it you can't update your app, and users would lose their saves reinstalling.	Anahtarı yedekle, asla paylaşma. O olmadan güncelleyemezsin ve yeniden kurulum kayıtları siler.
-Unofficial, GPL-3.0. Grand Theft Auto belongs to Rockstar Games / Take-Two. No game code or data is included.	Resmi değil, GPL-3.0. Grand Theft Auto, Rockstar Games / Take-Two'ya aittir. Oyun kodu veya verisi içermez.
+Unofficial, GPL-3.0. {0} belongs to Rockstar Games / Take-Two. No game code or data is included.	Resmi değil, GPL-3.0. {0}, Rockstar Games / Take-Two'ya aittir. Oyun kodu veya verisi içermez.
 Started. If it doesn't open, trust your Apple ID in Settings > General > VPN & Device Management.	Başlatıldı. Açılmazsa Genel > VPN ve Aygıt Yönetimi'nden Apple Kimliğine güven.
 The Android app is built. It has no game code, so you can share it.	Android uygulaması hazır. Oyun kodu içermez, paylaşabilirsin.
 The pack is ready. Copy it to your phone and import it in the app. Don't share it.	Paket hazır. Telefona kopyalayıp uygulamada içe aktar. Paylaşma.
@@ -1370,7 +1366,7 @@ Build the game again to add DLSS.	DLSS eklemek için oyunu yeniden derle.
 Several devices are connected. Choose one.	Birden fazla cihaz bağlı. Birini seç.
 Build the app or use a ready-made APK.	Uygulamayı derle ya da hazır APK kullan.
 Made from your own disc. Nothing is uploaded.	Kendi diskinden hazırlanır. Hiçbir şey yüklenmez.
-Only GTA: San Andreas PS2 USA v1.03 works.	Yalnızca GTA: San Andreas PS2 USA v1.03 çalışır.
+Only {0} PS2 USA {1} works.	Yalnızca {0} PS2 USA {1} çalışır.
 Free some space and try again.	Biraz yer aç ve tekrar dene.
 Choose File transfer on the phone, then try again.	Telefonda Dosya aktarımı'nı seç, sonra tekrar dene.
 Choose your disc again on the Disc step.	Disk adımında diskini yeniden seç.
@@ -1436,6 +1432,7 @@ mods_meta.json is newer. Update the launcher.	mods_meta.json daha yeni. Başlat�
 Google's installer for the Android SDK, version 21.0: newer ones no longer accept the licences. On a Mac or Linux, put mac or linux in place of win in the address.	Google'ın Android SDK yükleyicisi, sürüm 21.0: daha yenileri lisansları artık kabul etmiyor. Mac veya Linux'ta adresteki win yerine mac ya da linux yazın.
 Tap the ones that show the problem.	Sorunu gösterenlere dokun.
 The disc is copied to the data folder.	Disk veri klasörüne kopyalandı.
+No Bully .iso found yet.	Bully .iso'su bulunamadı.
 No San Andreas .iso found yet.	San Andreas .iso'su bulunamadı.
 Close other programs and build again.	Diğer programları kapat ve yeniden derle.
 The previous version ({0}) is kept beside this one.	Önceki sürüm ({0}) yanında saklanıyor.
@@ -1476,6 +1473,7 @@ Put the file in this folder without unpacking it.	Dosyayı açmadan bu klasöre 
 The disc image can't be opened. Choose it again.	Disk görüntüsü açılamıyor. Yeniden seç.
 This phone can't run the game. See Settings > Device.	Bu telefon oyunu çalıştıramıyor. Ayarlar > Cihaz bölümüne bak.
 Only {0} MB free: saving may fail.	Yalnızca {0} MB boş: kayıt başarısız olabilir.
+The pack for {0} is being built now. This one can start after it.	Şu anda {0} paketi oluşturuluyor. Bu, ondan sonra başlayabilir.
 Building the game pack	Oyun paketi oluşturuluyor
 Game pack built. Open the app.	Oyun paketi hazır. Uygulamayı aç.
 Game pack build stopped	Paket oluşturma durdu
@@ -1532,7 +1530,6 @@ Allowing script access for {0}	{0} için betik erişimine izin veriliyor
 Revoking script access for {0}	{0} için betik erişimi geri alınıyor
 NVIDIA Reflex	NVIDIA Reflex
 On + Boost	Açık + Boost
-Install anyway	Yine de kur
 The game may be very slow on this phone	Oyun bu telefonda çok yavaş çalışabilir
 One low-end phone ran it at about 5 frames per second. You can still go on.	Düşük seviyeli tek bir telefon oyunu saniyede yaklaşık 5 kareyle çalıştırdı. Yine de devam edebilirsin.
 Android's time limit for background work was reached. Open the app and press Continue: it goes on from where it was.	Android'in arka plan işi için süre sınırına ulaşıldı. Uygulamayı aç ve Devam'a bas: kaldığı yerden sürer.
@@ -1666,13 +1663,14 @@ It works in part. Files the game can't use: {0}, for example {1}.	Kısmen çalı
 It works in part. Its archive of the whole game's files is left out: {1}.	Kısmen çalışıyor. Tüm oyunun dosyalarını içeren arşiv dışarıda kalıyor: {1}.
 It works in part. Scripts that stopped: {0}, for example {1}.	Kısmen çalışıyor. Duran betikler: {0}, örneğin {1}.
 Its script ran for a while and then stopped: {1}.	Betiği bir süre çalıştı, sonra durdu: {1}.
+A script of it has a mistake and does not run: {1}	İçindeki bir betikte hata var, çalışmıyor: {1}
 It needs another mod that is missing or off: {1}.	Eksik ya da kapalı olan başka bir moda ihtiyacı var: {1}.
 There are only PC plug-ins in it. They can't run here.	İçinde yalnızca PC eklentileri var. Burada çalışamazlar.
 Its script needs the PC game and can't run here: {1}.	Betiğinin PC oyununa ihtiyacı var, burada çalışamaz: {1}.
 None of its files fit this game. It is for a PC plug-in or another game.	Hiçbir dosyası bu oyuna uymuyor. Bir PC eklentisi ya da başka bir oyun için yapılmış.
 The game can't read this kind of file: {1}.	Oyun bu tür dosyaları okuyamıyor: {1}.
 It is still packed: {1}. Unpack it and install what is inside.	Hala sıkıştırılmış: {1}. Arşivi aç ve içindekileri yükle.
-Its script stopped. It needs script access: {1}.	Betiği durdu. Betik erişimi gerekiyor: {1}.
+You took its script access away, so its script stopped: {1}.	Betik erişimini geri aldın, bu yüzden betiği durdu: {1}.
 Another mod replaces all its files: {1}. To use this one, let it load later.	Başka bir mod tüm dosyalarını değiştiriyor: {1}. Bunu kullanmak için daha sonra yüklenmesini sağla.
 There is only a readme or pictures in it.	İçinde yalnızca bir benioku ya da resimler var.
 The game has not loaded this mod yet. Start the game to see if it works.	Oyun bu modu henüz yüklemedi. Çalışıp çalışmadığını görmek için oyunu başlat.
@@ -1751,7 +1749,6 @@ Your saves on the phone stay.	Telefondaki kayıtların kalır.
 Your unlocks count as casual. There is no hardcore mode.	Başarımların casual sayılır. Hardcore modu yok.
 holds too many files for the game	oyun için çok fazla dosya içeriyor
 the PC game's own files	PC oyununun kendi dosyaları
-too big to install by itself: press "{0}"	kendiliğinden kurulamayacak kadar büyük: "{0}" düğmesine bas
 with {0}: {1}	{0} ile: {1}
 your choice	senin seçimin
 {0} file the game cannot use	oyunun kullanamadığı {0} dosya
@@ -2020,3 +2017,260 @@ On a computer the launcher asks for the password. A phone cannot open a copy wit
 {0} has a password. Type it to install it.	{0} parolalı. Kurmak için parolayı yaz.
 The password does not fit {0}. Try again.	Parola {0} için uygun değil. Tekrar dene.
 The archive's comment names one; it is filled in. Check it.	Arşivin yorumu bir parola veriyor; yazıldı. Kontrol et.
+GAME ORIENTATION	OYUNUN YÖNÜ
+Portrait	Dikey
+Landscape	Yatay
+Auto turns with the phone.	Otomatik, telefonla birlikte döner.
+Auto	Otomatik
+Building {0}	{0} derleniyor
+Couldn't start {0}: {1}	{0} başlatılamadı: {1}
+Saved in {0}. A dot marks a setting changed from the game's default. Hover a name for its whole description.	{0} dosyasına kaydedildi. Nokta, değiştirilmiş bir ayarı gösterir. Açıklamanın tamamı için adın üzerine gel.
+Set by {0} in the launcher's environment.	Başlatıcının ortamındaki {0} belirliyor.
+The game doesn't take {0} for {1}	Oyun {1} için {0} değerini kabul etmiyor
+{0} doesn't list its settings. Build the game again.	{0} ayarlarını listelemiyor. Oyunu yeniden derle.
+{0}: back to the game's defaults.	{0}: oyunun varsayılanlarına dönüldü.
+Ask the game again	Oyuna yeniden sor
+Asking the game for its settings...	Oyunun ayarları okunuyor...
+Build {0} first. The settings come from the game itself.	Önce {0} oyununu derle. Ayarlar oyunun kendisinden gelir.
+Changes apply the next time the game starts. While playing, press {0} to change them live. Key bindings and presets are there too.	Değişiklikler oyun yeniden başladığında geçerli olur. Oynarken {0} ile anında değiştirebilirsin. Tuşlar ve hazır ayarlar da orada.
+Chat and ask for help (opens your browser)	Sohbet et, yardım iste (tarayıcını açar)
+Controls	Kontroller
+Display	Görüntü
+World	Dünya
+Game settings	Oyun ayarları
+Installing the build tools	Derleme araçları kuruluyor
+MEMORY CARD: {0}	HAFIZA KARTI: {0}
+No Liberty City Stories .iso found yet.	Henüz bir Liberty City Stories .iso dosyası bulunmadı.
+No Vice City Stories .iso found yet.	Henüz bir Vice City Stories .iso dosyası bulunmadı.
+Nothing here for this game.	Bu oyun için burada bir şey yok.
+Open {0}	{0} dosyasını aç
+Reset {0} to defaults	{0}: varsayılana dön
+Reset {0}: sure?	{0} sıfırlansın mı?
+Slot {0}	Yuva {0}
+Start the game and load this save	Oyunu başlat ve bu kaydı yükle
+The game has no setting {0}	Oyunda {0} ayarı yok
+The game is running: change its settings there with {0}. Quit it to change them here.	Oyun açık: ayarlarını orada {0} ile değiştir. Burada değiştirmek için oyunu kapat.
+This is the {0} disc, so {0} is open now.	Bu {0} diski, bu yüzden şimdi {0} açık.
+This is the {0} disc. {1}	Bu {0} diski. {1}
+Wait for "{0}" to finish.	"{0}" bitene kadar bekle.
+{0} ended with code {1} when asked for its settings. Build the game again.	Ayarları sorulunca {0}, {1} koduyla kapandı. Oyunu yeniden derle.
+{0} gave no answer about its settings	{0} ayarları için yanıt vermedi
+{0}: {1}. It applies when the game starts next.	{0}: {1}. Oyun yeniden başladığında geçerli olur.
+Two mods change this: it wins over {0}	Bunu iki mod değiştiriyor: {0} yerine bu geçerli
+Two mods change this: it loses to {0}	Bunu iki mod değiştiriyor: {0} geçerli
+DRIVES	SÜRÜŞ
+FIRES	ATEŞ
+LOOKS	GÖRÜNÜM
+FILE	DOSYA
+DATA	VERİ
+Left out: another mod has this slot	Dışarıda: bu yerde başka bir mod var
+Not used until you pick a slot	Bir yer seçene kadar kullanılmaz
+Left out until its file is found	Dosyası bulunana kadar dışarıda
+Was in the game at the last start	Son açılışta oyundaydı
+The game left it out at the last start: {0}	Oyun son açılışta bunu almadı: {0}
+In the game from the next start	Bir sonraki açılışta oyunda
+Add a mod: choose its folder	Mod ekle: klasörünü seç
+Add a mod: choose its file	Mod ekle: dosyasını seç
+Looking at the mod's files	Modun dosyalarına bakılıyor
+PICK THE VEHICLE	ARACI SEÇ
+PICK THE WEAPON	SİLAHI SEÇ
+The one you pick gets {0}. The others stay as they are.	Seçtiğin {0} alır. Diğerleri olduğu gibi kalır.
+Changing the slot	Yer değiştiriliyor
+{0} is added. It is in the game from the next start.	{0} eklendi. Bir sonraki açılışta oyunda.
+{0} is removed.	{0} kaldırıldı.
+Couldn't make them: {0}	Yapılamadı: {0}
+Keep a copy	Kopyasını sakla
+Read it where it is	Olduğu yerden oku
+Don't move or delete the file: the mod is left out when it is gone.	Dosyayı taşıma ve silme: dosya giderse mod dışarıda kalır.
+You can delete the file you added afterwards.	Eklediğin dosyayı sonra silebilirsin.
+Add a file	Dosya ekle
+Add a folder	Klasör ekle
+YOUR MUSIC	MÜZİĞİN
+Put .mp3, .ogg, .flac or .wav files in the music folder to hear them on a radio station. {0} > Audio > User tracks picks the station.	Müzik klasörüne .mp3, .ogg, .flac veya .wav koy, bir radyo kanalında çalsınlar. Kanalı {0} > Audio > User tracks seçer.
+Open the music folder	Müzik klasörünü aç
+SWIMMING	YÜZME
+Toni can swim with Vic's animations from your Vice City Stories disc. They are made before you play, or here.	Toni, Vice City Stories diskindeki Vic animasyonlarıyla yüzebilir. Oyundan önce ya da burada yapılırlar.
+Make them again	Yeniden yap
+Make the animations	Animasyonları yap
+Choose your Vice City Stories disc first, on its tab.	Önce kendi sekmesinde Vice City Stories diskini seç.
+this car	bu araba
+Change slot	Yerini değiştir
+New values (the game's own): {0}	Yeni değerler (oyunun kendisininki): {0}
+What the game said at its last start:	Oyunun son açılışta söylediği:
+Not used: {0}	Kullanılmayan: {0}
+Turning a mod on	Mod açılıyor
+Turning a mod off	Mod kapatılıyor
+Read from {0}	{0} yerinden okunuyor
+From {0}	Kaynak: {0}
+Its file is gone: {0}. The game leaves the mod out until you find it.	Dosyası yok: {0}. Sen bulana kadar oyun bu modu almaz.
+Its file is not the one you added: {0}.	Dosya senin eklediğin dosya değil: {0}.
+Find it	Bul
+Find it and keep a copy	Bul ve kopyasını sakla
+Hide values	Değerleri gizle
+Show values	Değerleri göster
+Remove: sure?	Kaldırılsın mı?
+Removing a mod	Mod kaldırılıyor
+WHAT IS CHANGED	NE DEĞİŞTİ
+When two mods change the same thing, the one added later wins. You can pick the other one here.	İki mod aynı şeyi değiştirirse sonra eklenen geçerli olur. Buradan diğerini seçebilirsin.
+{0} is used. Take this one instead:	{0} kullanılıyor. Onun yerine bunu kullan:
+PC mods for GTA III, Vice City and San Andreas: a car, a weapon, or how one drives and fires. Changes are in the game from the next start; your saves stay as they are.	GTA III, Vice City ve San Andreas için PC modları: bir araba, bir silah ya da sürüş ve atış biçimleri. Değişiklikler bir sonraki açılışta geçerli olur; kayıtların olduğu gibi kalır.
+Mods on	Modlar açık
+Off: the game starts without any mod.	Kapalı: oyun modsuz başlar.
+YOUR MODS	MODLARIN
+AT THE LAST START	SON AÇILIŞTA
+Verified	Doğrulandı
+Made from your Vice City Stories disc	Vice City Stories diskinden yapılır
+{0} couldn't be made	{0} tanesi yapılamadı
+{0} ready	{0} hazır
+Vic's swimming, Vice City's cars	Vic'in yüzmesi, Vice City'nin arabaları
+Getting the packs ready	Paketler hazırlanıyor
+They are made from your own discs, once. The game starts right after.	Kendi disklerinden bir kez yapılırlar. Oyun hemen ardından başlar.
+BOTH CITIES  ·  EXPERIMENTAL	İKİ ŞEHİR  ·  DENEYSEL
+You start in Liberty City, and Vice City lies across the sea, east of Portland. Take the bridge or a boat. Missions in Vice City go on from your own Vice City save; without one you can still roam it freely.	Liberty City'de başlarsın, Vice City denizin karşısında, Portland'ın doğusunda. Köprüden ya da tekneyle geç. Vice City görevleri kendi Vice City kaydından sürer; kayıt yoksa orada serbestçe gezebilirsin.
+Each city's own	Her şehrin kendisi
+Toni in Liberty City, Vic in Vice City.	Liberty City'de Toni, Vice City'de Vic.
+You play as him in both cities. Cutscenes keep each city's own hero.	İki şehirde de onunla oynarsın. Ara sahnelerde her şehrin kendi kahramanı kalır.
+Leaving fails the mission	Çıkarsan görev biter
+Border closed in missions	Görevde sınır kapalı
+Save Vice City to its own card	Vice City'yi kendi kartına kaydet
+Your Vice City card is backed up first.	Önce Vice City kartının yedeği alınır.
+Your Vice City saves stay as they are.	Vice City kayıtların olduğu gibi kalır.
+One window for both (experimental)	İkisi için tek pencere (deneysel)
+No change of window at the border.	Sınırda pencere değişmez.
+Vice City shows up on the horizon after about a minute.	Vice City yaklaşık bir dakika sonra ufukta belirir.
+Starting the next build	Sıradaki derleme başlıyor
+Checking both cities	İki şehir denetleniyor
+This PC's processor is too old	Bu bilgisayarın işlemcisi çok eski
+The game needs a processor with AVX2.	Oyun, AVX2 olan bir işlemci ister.
+Choose the {0} disc	{0} diskini seç
+You need both discs. You can also drop an .iso on this window.	İki disk de gerekli. Bu pencereye bir .iso da bırakabilirsin.
+Two games run at once, so a strong computer helps.	Aynı anda iki oyun çalışır, güçlü bir bilgisayar iyi olur.
+Build and play	Derle ve oyna
+Build only	Sadece derle
+Made from your discs, one city after the other. This happens once and takes a while.	Disklerinden, sırayla iki şehir derlenir. Bir kez olur ve biraz sürer.
+A newer build is ready. You can also play what you have.	Daha yeni bir derleme hazır. Elindekiyle de oynayabilirsin.
+Packs from your discs	Disklerinden paketler
+Looked at before each Play	Her oyundan önce bakılır
+BUILD TYPE	DERLEME TÜRÜ
+Normal	Normal
+The right one for almost everyone.	Neredeyse herkes için doğrusu.
+Quick to build	Çabuk derlenir
+Builds faster, but the game runs a little slower.	Daha çabuk derlenir ama oyun biraz daha yavaş çalışır.
+Fastest game	En hızlı oyun
+Takes about 30 minutes more: Vice City Stories is played once in the background to tune it.	Yaklaşık 30 dakika daha sürer: ayar için Vice City Stories arka planda bir kez oynanır.
+The next build uses it.	Sonraki derlemede geçerli olur.
+The packs couldn't be checked, so the game plays without them: {0}	Paketlere bakılamadı, oyun onlarsız çalışır: {0}
+The game plays without {0}: {1}	Oyun şunsuz çalışır: {0}. {1}
+Made from your disc: {0}	Diskinden yapıldı: {0}
+Making the swim animations	Yüzme animasyonları yapılıyor
+Choose the {0} disc first	Önce {0} diskini seç
+Build {0} first	Önce {0} oyununu derle
+No connection	Bağlantı yok
+Check your internet connection, then try again.	İnternet bağlantını denetle, sonra yeniden dene.
+A program is missing a library	Bir programın kitaplığı eksik
+Build again. If it comes back, make a report to get help.	Yeniden derle. Yine olursa yardım için bir rapor oluştur.
+Visual Studio couldn't be used	Visual Studio kullanılamadı
+Open the Visual Studio Installer and choose More > Repair.	Visual Studio Yükleyicisi'ni aç, Diğer > Onar'ı seç.
+Your own app	Kendi uygulaman
+With a sideload tool and your Apple ID	Bir sideload aracı ve Apple hesabınla
+Choose the iPhone app first	Önce iPhone uygulamasını seç
+It is the .ipa on the release page.	Sürüm sayfasındaki .ipa dosyası.
+The iPhone app and your game don't fit together	iPhone uygulaması ile oyunun birbirine uymuyor
+Take the .ipa and this program from the same release, then try again.	.ipa dosyasını ve bu programı aynı sürümden al, sonra yeniden dene.
+Making your iPhone app	iPhone uygulaman hazırlanıyor
+Choose the iPhone app (.ipa)	iPhone uygulamasını seç (.ipa)
+iPhone app (*.ipa)	iPhone uygulaması (*.ipa)
+Use Xcode instead	Bunun yerine Xcode kullan
+Download the iPhone app (.ipa) from the release page, then choose it here. It has no game in it yet.	iPhone uygulamasını (.ipa) sürüm sayfasından indir, sonra burada seç. İçinde daha oyun yok.
+Choose the app (.ipa)	Uygulamayı seç (.ipa)
+Puts your game into the app and saves it as a new file. You don't need a Mac for this.	Oyununu uygulamanın içine koyar ve yeni bir dosya olarak kaydeder. Bunun için Mac gerekmez.
+Choose the iPhone app first.	Önce iPhone uygulamasını seç.
+Your game is in this file, so don't share it.	Oyunun bu dosyanın içinde, o yüzden paylaşma.
+Make my iPhone app	iPhone uygulamamı yap
+Connect your iPhone or iPad, open a sideload tool such as iloader, sign in with your Apple ID and install your file.	iPhone'unu veya iPad'ini bağla, iloader gibi bir sideload aracı aç, Apple hesabınla giriş yap ve dosyanı kur.
+THEN, ON THE DEVICE	SONRA, CİHAZDA
+No Xcode? Make a file	Xcode yok mu? Dosya yap
+Your iPhone app is ready. Don't share it: your game is in it.	iPhone uygulaman hazır. Paylaşma: oyunun içinde.
+Build files	Derleme dosyaları
+Delete build files	Derleme dosyalarını sil
+Delete build files?	Derleme dosyaları silinsin mi?
+Deleting build files	Derleme dosyaları siliniyor
+Deleted build files: {0} freed.	Derleme dosyaları silindi: {0} boşaldı.
+Couldn't delete the build files: {0}	Derleme dosyaları silinemedi: {0}
+This only frees disk space ({0}). It does not make the game faster.	Bu yalnızca disk alanı açar ({0}). Oyunu hızlandırmaz.
+The game keeps working, but the next update has to build everything again. That can take 10 to 30 minutes or more. Only do this if you need the space.	Oyun çalışmaya devam eder ama sonraki güncelleme her şeyi baştan derlemek zorunda kalır. Bu 10 ila 30 dakika ya da daha uzun sürebilir. Bunu yalnızca yere ihtiyacın varsa yap.
+Another program is using a file in {0}. Close it and try again. No build files were deleted.	Başka bir program {0} içindeki bir dosyayı kullanıyor. Onu kapatıp tekrar dene. Hiçbir derleme dosyası silinmedi.
+The build files were deleted, so everything is built again. That can take 10 to 30 minutes or more.	Derleme dosyaları silindi, bu yüzden her şey baştan derleniyor. Bu 10 ila 30 dakika ya da daha uzun sürebilir.
+Comparing it with your disc image	Disk imajınla karşılaştırılıyor
+Couldn't write {0}. Is the drive full or read-only?	{0} yazılamadı. Sürücü dolu mu ya da salt okunur mu?
+Drop your .iso or .chd here	.iso veya .chd dosyanı buraya bırak
+libchdr (compressed disc images)	libchdr (sıkıştırılmış disk imajları)
+libchdr (compressed disc images, Android source)	libchdr (sıkıştırılmış disk imajları, Android kaynağı)
+Make the disc image smaller	Disk imajını küçült
+Make the smaller copy	Küçük kopyayı oluştur
+Makes a smaller copy (.chd) next to your .iso, about {0} instead of {1}, and checks it. The game then uses the copy and plays the same. Your .iso stays.	.iso dosyanın yanına daha küçük bir kopya (.chd) yapar, {1} yerine yaklaşık {0}, ve onu denetler. Oyun sonra kopyayı kullanır ve aynı çalışır. .iso dosyan kalır.
+Making the disc image smaller	Disk imajı küçültülüyor
+Not a disc image	Bir disk imajı değil
+NOT A DISC IMAGE	DİSK İMAJI DEĞİL
+Not enough free space: this needs {0}, and {1} is free.	Yeterli boş alan yok: {0} gerekiyor, {1} boş.
+PS2 disc image (*.iso, *.chd)	PS2 disk imajı (*.iso, *.chd)
+The game now uses the smaller copy. Your .iso is still there: delete it yourself if you want the space.	Oyun artık küçük kopyayı kullanıyor. .iso dosyan hala duruyor: yer açmak istersen kendin sil.
+The image is incomplete. Copy the whole file again.	İmaj eksik. Dosyanın tamamını yeniden kopyala.
+The smaller copy didn't match your disc image, so it was removed. Your disc image is unchanged.	Küçük kopya disk imajınla uyuşmadı, bu yüzden silindi. Disk imajın değişmedi.
+The unfinished copy is thrown away. Your .iso stays as it is.	Yarım kalan kopya silinir. .iso dosyan olduğu gibi kalır.
+This .chd can't be read. The copy may be damaged: copy it again, or choose your .iso.	Bu .chd okunamıyor. Kopya bozuk olabilir: yeniden kopyala ya da .iso dosyanı seç.
+This .chd only holds the changes to another .chd, so it can't be used alone. Choose your .iso, or make a .chd from it without a parent.	Bu .chd yalnızca başka bir .chd'ye göre değişiklikleri içeriyor, tek başına kullanılamaz. .iso dosyanı seç ya da ondan üst dosyasız (parent) bir .chd yap.
+This .chd was made by a very old chdman. Choose your .iso, or make the .chd again with a current chdman.	Bu .chd çok eski bir chdman ile yapılmış. .iso dosyanı seç ya da .chd'yi güncel bir chdman ile yeniden yap.
+This disc image can't be made smaller.	Bu disk imajı küçültülemez.
+This isn't a readable disc image ({0}).	Bu okunabilir bir disk imajı değil ({0}).
+Writing the smaller copy	Küçük kopya yazılıyor
+{0} can't be read. The copy may be damaged.	{0} okunamıyor. Kopya bozuk olabilir.
+{0} is already there. Nothing was changed.	{0} zaten var. Hiçbir şey değişmedi.
+Make the disc image smaller?	Disk imajı küçültülsün mü?
+It takes a few minutes. You get the space once you delete the .iso yourself. You can also do this later in Settings > Your data.	Birkaç dakika sürer. Yer ancak .iso dosyasını kendin silince açılır. Bunu daha sonra Ayarlar > Verilerin bölümünden de yapabilirsin.
+Make it smaller	Küçült
+Skip	Atla
+Another program chose this folder, so it can't be changed here.	Bu klasörü başka bir program seçti, bu yüzden buradan değiştirilemez.
+You can keep your saves somewhere else. They are copied there and nothing is deleted.	Kayıtlarını başka bir yerde tutabilirsin. Oraya kopyalanırlar ve hiçbir şey silinmez.
+A .psu, .max, .zip, memory card image or save folder. It replaces the saves you have now, which are backed up first.	Bir .psu, .max veya .zip dosyası, hafıza kartı görüntüsü veya kayıt klasörü. Şimdiki kayıtlarının yerine geçer; önce onlar yedeklenir.
+Import a PS2 save	PS2 kaydını içe aktar
+The song is added.	Şarkı eklendi.
+Add a song	Şarkı ekle
+Copying the song	Şarkı kopyalanıyor
+Add .mp3, .ogg, .flac or .wav files to hear them on a radio station. In the game, Settings > Audio > User tracks picks the station.	Bir radyo istasyonunda duymak için .mp3, .ogg, .flac ya da .wav dosyası ekle. İstasyonu oyunda Ayarlar > Ses > User tracks satırından seçersin.
+This update needs a new game pack. Your saves, settings and disc are still here. Make the pack on a computer (Mobile > Prepare game pack), copy the {0} file here and choose it.	Bu güncelleme yeni bir oyun paketi istiyor. Kayıtların, ayarların ve diskin hala burada. Paketi bilgisayarda hazırla (Mobil > Paketi hazırla), {0} dosyasını buraya kopyala ve seç.
+A mod that changes missions wants a new game. Your old saves stay as they are.	Görevleri değiştiren bir mod yeni oyun ister. Eski kayıtların olduğu gibi kalır.
+They turn off until you start the game again when you use the trainer, or play with a mod that changes missions or data.	Trainer'ı kullanırsan ya da görevleri veya verileri değiştiren bir modla oynarsan, oyunu yeniden başlatana kadar kapanırlar.
+Sharper pictures and the PC version's new trees, buildings and ground, for the PS2 game. Most of the town and the school get them.	PS2 oyunu için daha keskin resimler ve PC sürümünün yeni ağaçları, binaları ve zemini. Kasabanın ve okulun çoğu bunları alır.
+Made for the PC version, the Scholarship Edition. Take the file UPDT 0.5.1 and drop the .rar here as it is.	PC sürümü, Scholarship Edition için yapılmış. UPDT 0.5.1 dosyasını al ve .rar'ı olduğu gibi buraya bırak.
+By WilliamPortoDs.	WilliamPortoDs tarafından.
+The pictures and the PC version's world models are both used.	Resimler de PC sürümünün dünya modelleri de kullanılır.
+Its new trees, walls and planters keep the PS2 game's collision, so you can walk through some of them.	Yeni ağaçları, duvarları ve saksıları PS2 oyununun çarpışmasını kullanır, bu yüzden bazılarının içinden geçebilirsin.
+Pictures and models load when they are first needed, so a new place may show the old ones for a few seconds.	Resimler ve modeller ilk gerektiklerinde yüklenir, bu yüzden yeni bir yerde birkaç saniye eskileri görünebilir.
+It takes about 4 GB on the disk once installed.	Kurulunca diskte yaklaşık 4 GB yer kaplar.
+Big texture packs use a lot of memory. On a phone with little memory the game may close.	Büyük doku paketleri çok bellek kullanır. Belleği az olan bir telefonda oyun kapanabilir.
+Its models of people, clothes and bikes are not used yet.	İnsan, kıyafet ve bisiklet modelleri henüz kullanılmıyor.
+Missions with new parts and restored lines, new things to collect, and changes to the free roam, for the PS2 game. A new game starts and the first mission runs here. It has not been played through.	Yeni bölümleri ve geri getirilmiş replikleri olan görevler, toplanacak yeni şeyler ve serbest oyunda değişiklikler, PS2 oyunu için. Burada yeni oyun başlıyor ve ilk görev çalışıyor. Sonuna kadar oynanmadı.
+Take the PS2 file of version 1.12. Its own steps say to rebuild the disc image: you do not need to, drop the .rar here.	1.12 sürümünün PS2 dosyasını al. Kendi adımları disk kalıbını yeniden yapmanı söyler: gerek yok, .rar'ı buraya bırak.
+By tupakka1.	tupakka1 tarafından.
+Start a new game for it: an old save keeps the missions as they were.	Bunun için yeni oyun başlat: eski bir kayıt görevleri eski halleriyle tutar.
+Only the start and the first mission have been played here.	Burada yalnızca başlangıç ve ilk görev oynandı.
+The whole world is mirrored left to right, and so are the controls. The HUD stays readable.	Bütün dünya soldan sağa aynalanır, kontroller de. HUD okunur kalır.
+A script for Derpy's Script Loader: drop the .zip here, you do not need the loader.	Derpy's Script Loader için bir betik: .zip dosyasını buraya bırak, loader'a gerek yok.
+By derpy54320.	derpy54320 tarafından.
+The upscaler and the CRT filter rest while the picture is mirrored.	Görüntü aynalıyken büyütücü ve CRT filtresi devre dışı kalır.
+Jimmy mixes the fighting moves of the cliques, with new combos and grabs.	Jimmy çetelerin dövüş stillerini yeni kombolar ve tutuşlarla karıştırır.
+Made for the PC; its files work here. Drop the .rar here: the main version is on, the other versions are on the Mods page.	PC için yapıldı; dosyaları burada çalışır. .rar dosyasını buraya bırak: ana sürüm açık olur, diğer sürümler Modlar sayfasındadır.
+By Devolzre.	Devolzre tarafından.
+Only one difficulty version at a time: each one changes the same file.	Aynı anda tek bir zorluk sürümü: hepsi aynı dosyayı değiştirir.
+Start the game once with only the main version on.	Oyunu bir kez yalnızca ana sürüm açıkken başlat.
+A mini game in three modes: find the bearded lady who ran away from the carnival. Your best time is kept.	Üç modlu bir mini oyun: lunaparktan kaçan sakallı kadını bul. En iyi süren saklanır.
+A script for Derpy's Script Loader: drop the .rar here, you do not need the loader.	Derpy's Script Loader için bir betik: .rar dosyasını buraya bırak, loader'a gerek yok.
+By Sycamore Tree.	Sycamore Tree tarafından.
+The game's clock runs slower, so a day lasts longer. Four speeds: Slow is on, switch to another on the Mods page.	Oyunun saati daha yavaş işler, yani bir gün daha uzun sürer. Dört hız: Yavaş açık, Modlar sayfasından başka birine geç.
+Called Time Dilation on this page. Drop the .zip here: all four speeds are installed, Slow is on.	Bu sayfada adı Time Dilation. .zip dosyasını buraya bırak: dört hızın hepsi kurulur, Yavaş açık olur.
+By SterlingC32.	SterlingC32 tarafından.
+Keep only one speed on at a time.	Aynı anda yalnızca bir hızı açık tut.
+The radar's map is drawn mirrored on the left of the screen.	Radarın haritası ekranın solunda aynalanmış olarak çizilir.
+The clock stands still in the opening; the slower clock has not been seen yet.	Açılışta saat durur; yavaşlayan saat henüz görülmedi.
+Only the start has been tried: a whole round of the game was not played.	Yalnızca başlangıç denendi: oyunun tam bir turu oynanmadı.

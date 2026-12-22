@@ -27,7 +27,7 @@ import ps2max_parse  # noqa: E402
 from sa_paths import ROOT  # noqa: E402
 
 SOURCES = ["tests/saves_native/saves_native_cli.cpp", "launcher/model/saves_native.cpp", "launcher/model/saves_formats.cpp", "launcher/model/mods_native.cpp",
-           "launcher/model/json.cpp", "src/debug/bundle.cpp", "src/debug/scrub.cpp", "src/game/sa_mod_install.cpp", "src/util/unarc.cpp"]
+           "launcher/model/json.cpp", "src/debug/bundle.cpp", "src/debug/scrub.cpp", *headless.MOD_INSTALLER]
 FOLDER = "BASLUS-20946GTA50000"
 SIZE = 202752
 VERSION = 0x641DDC4C  # the word the game checks (PC 1.0 saves: 0x35DA8175)

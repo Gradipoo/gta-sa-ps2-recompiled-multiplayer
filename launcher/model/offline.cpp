@@ -11,6 +11,7 @@
 #include "tasks.h"
 
 #include "../../src/util/update_apply.h" // sha256File: the one hash the launcher uses
+#include "../../src/util/update_check.h" // where the releases are
 #include "util/str.h" // lower: the shared string helpers
 
 #include <algorithm>
@@ -25,15 +26,6 @@ namespace launcher::offline
 {
     namespace
     {
-        std::vector<std::string> words(const std::string &text)
-        {
-            std::vector<std::string> out;
-            std::istringstream in(text);
-            for (std::string w; in >> w;)
-                out.push_back(w);
-            return out;
-        }
-
         using sa_util::lower;
 
         using sa_util::contains; // text holds part (src/util/str.h)
@@ -59,8 +51,11 @@ namespace launcher::offline
                 const EntryData &d = kEntries[i];
                 Item it;
                 it.id = d.id, it.group = d.group, it.title = d.title, it.why = d.why, it.needs = d.needs, it.url = d.url;
+                if (const std::string shared = std::string(update::kPageHost) + update::kRepoOwner + "/" + update::kRepoName + "/";
+                    core::kGame.updateRepo && it.url.rfind(shared, 0) == 0) // the release page of this launcher's game
+                    it.url = update::kPageHost + std::string(core::kGame.updateRepo) + "/" + it.url.substr(shared.size());
                 it.filename = d.filename, it.sha256 = d.sha256, it.size = d.size, it.approx = d.approx, it.targetDir = d.targetDir;
-                it.marker = d.marker, it.kind = d.kind, it.steps = d.extractSteps, it.platforms = words(d.platforms), it.required = d.required;
+                it.marker = d.marker, it.kind = d.kind, it.steps = d.extractSteps, it.platforms = sa_util::splitWords(d.platforms), it.required = d.required;
                 out.push_back(std::move(it));
             }
             return out;
@@ -194,7 +189,7 @@ namespace launcher::offline
         std::vector<const Item *> out;
         const std::string host = hostKey();
         for (const Item &it : items())
-            if (appliesTo(it, host))
+            if (appliesTo(it, host) && (it.group != "phone" || caps().hasPhoneInstall))
                 out.push_back(&it);
         return out;
     }

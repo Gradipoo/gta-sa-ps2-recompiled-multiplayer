@@ -3,7 +3,7 @@
 
 #include "game/sa_addr.h"
 #include "game/sa_guest.h"
-#include "game/sa_hook.h"
+#include "core/guest/hook.h"
 #include "game/sa_cleo_memshim.h"
 #include "game/sa_mapsave.h"
 #include "game/sa_net.h"
@@ -13,13 +13,14 @@
 #include "game/sa_script.h"
 #include "game/sa_textmod.h"
 #include "game/sa_trainer.h"
-#include "game/sa_toolkeys.h"
+#include "core/input/tool_keys.h"
+#include "core/session/quick_save.h"
 #include "platform/platform.h"
 #include "ps2_runtime.h"
 #include "runtime/ps2_control.h"
 #include "runtime/ps2_overlay_table.h"
 #include "settings/settings.h"
-#include "ui/ask_card.h"
+#include "game/sa_ask_card.h"
 #include "ui/gametext.h"
 #include "ui/settings_menu.h"
 #include "util/clock.h"
@@ -48,8 +49,7 @@ namespace gtasa::quicksave
         using sa_str::fmt;
         using Fn = PS2Runtime::RecompiledFunction;
 
-        constexpr const char *kSaveKey = "controls.quicksave_key", *kLoadKey = "controls.quickload_key";
-        constexpr double kAskSeconds = 4.0;
+                constexpr double kAskSeconds = 4.0;
 
         bool g_on = false;
         PS2Runtime *g_runtime = nullptr;
@@ -354,7 +354,7 @@ namespace gtasa::quicksave
             ui::askcard::Ask ask;
             ask.title = g_beforeSchool ? TR_NOOP("Test failed") : TR_NOOP("Mission failed"), ask.text = TR_NOOP("Go back to before it and try again?");
             ask.yes = TR_NOOP("Try again"), ask.no = TR_NOOP("No");
-            ask.key = settings::value(kLoadKey);
+            ask.key = settings::value("controls.quickload_key");
             ask.onYes = [] {
                 g_retryOffer = false;
                 for (const Info &i : quickSaves())
@@ -603,35 +603,39 @@ namespace gtasa::quicksave
     std::string whyNotNow() { return unsafeNow(); }
     bool inUse() { return g_on; }
 
-    void registerSettings()
+    ui::savespage::Host pageHost()
     {
-        const settings::Rows saving{"Game", "Saving"};
-        saving.choice("save.auto", TR_NOOP("Autosave"), TR_NOOP("Saves by itself while you play, at a moment when that is safe. The three newest are kept, beside your own saves."),
-                      {{TR_NOOP("Off"), 0}, {TR_NOOP("Every 5 minutes"), 5}, {TR_NOOP("Every 10 minutes"), 10}, {TR_NOOP("Every 15 minutes"), 15}}, 10, "SA_AUTOSAVE");
-        saving.toggle("save.mission", TR_NOOP("Autosave after a mission"), TR_NOOP("Also saves after each mission you finish."), 1, "SA_AUTOSAVE_MISSION");
-        saving.toggle("save.before", TR_NOOP("Save before a mission"), TR_NOOP("Saves when you come near a mission letter on the map or a school. If the mission fails, you can go back and try again. Only the newest is kept."), 1, "SA_AUTOSAVE_BEFORE");
-        const settings::Rows keys{"Keyboard & mouse", "Menus"};
-        keys.menuKey(kSaveKey, TR_NOOP("Quick save"), TR_NOOP("Saves where you stand, beside your own saves."), platform::KEY_F6);
-        keys.menuKey(kLoadKey, TR_NOOP("Quick load"), TR_NOOP("Press it twice: loads the newest quick save."), platform::KEY_F7);
+        ui::savespage::Host h;
+        h.whyNotNow = [] { return whyNotNow(); };
+        h.saveKeyText = [] { return saveKeyText(); };
+        h.save = [] { save(); };
+        h.lookAgain = [] { lookAgain(); };
+        h.load = [](const std::filesystem::path &p) { load(p); };
+        h.quickSaves = [] { return quickSaves(); };
+        h.saveTo = [](int slot) { saveTo(slot); };
+        h.slots = [] { return slots(); };
+        h.beforeMission = true;
+        return h;
     }
 
-    bool ownsKey(int key) { return g_on && key > 0 && (key == settings::value(kSaveKey) || key == settings::value(kLoadKey)); }
-    std::string saveKeyText()
+    void registerSettings()
     {
-        const int k = settings::value(kSaveKey);
-        return k > 0 && !toolkeys::keylessScreen() ? platform::keyName(k) : "";
+        core::quicksave::registerAutosaveSettings();
+        const settings::Rows saving{"Game", "Saving"};
+        saving.toggle("save.before", TR_NOOP("Save before a mission"), TR_NOOP("Saves when you come near a mission letter on the map or a school. If the mission fails, you can go back and try again. Only the newest is kept."), 1, "SA_AUTOSAVE_BEFORE");
+        core::quicksave::registerQuickKeys();
     }
+
+    bool ownsKey(int key) { return g_on && core::quicksave::isQuickKey(key); }
+    std::string saveKeyText() { return core::quicksave::quickKeyText(); }
     void frame()
     {
-        if (!g_on || ui::settingsMenuWaitingForKey() || ui::settingsMenuBlocksInput())
+        if (!g_on)
             return;
-        const auto pressed = [](const char *setting) {
-            const int k = settings::value(setting);
-            return k > 0 && (platform::keyPressed(k) || ps2control::keyPressed(k));
-        };
-        if (pressed(kSaveKey))
+        const core::quicksave::Key key = core::quicksave::pressedKey();
+        if (key == core::quicksave::Key::Save)
             save();
-        else if (pressed(kLoadKey) && !ui::askcard::answerYes())
+        else if (key == core::quicksave::Key::Load && !ui::askcard::answerYes())
             loadNewest();
     }
 

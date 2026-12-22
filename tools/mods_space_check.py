@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-""".7z and .rar installs on a nearly full disk, and archives with names in other alphabets: tools/mods.py, the launcher's C++ installer
-(tests/mods_native) and the game's own archive reader (tests/mods_crash/archive_cli.cpp).
+""".7z and .rar installs on a nearly full disk, and archives with names in other alphabets: tools/mods.py and the launcher's C++
+installer (tests/mods_native), which is the game's too.
 
 On a Mac the mods folder is on a small disk image (120 MB, made here, never shown), so the disk really fills up:
   - an archive that says it needs more than there is: refused as "not enough disk space" before anything is written
@@ -68,15 +68,10 @@ def main():
     try:
         mods_parity_check.ROOT = os.path.abspath(a.tree)
         native = mods_parity_check.build(os.path.join(work, "native"))
-        reader = os.path.join(work, "archive_cli")
-        subprocess.check_call([headless.compiler(), "-std=c++20", "-O1", "-Wno-deprecated-declarations", "-I", os.path.join(a.tree, "src"),
-                               os.path.join(ROOT, "tests", "mods_crash", "archive_cli.cpp"), os.path.join(a.tree, "src/game/sa_modmgr_archive.cpp"),
-                               os.path.join(a.tree, "src/game/sa_mod_install.cpp"), os.path.join(a.tree, "src/util/unarc.cpp"),
-                               *([] if sys.platform == "darwin" else ["-ldl", "-lpthread"]), "-o", reader])
         small, big, dense, odd = (os.path.join(work, n) for n in ("Small.7z", "Big.7z", "Dense.7z", "Odd.7z"))
         seven_zip(small, {NAMES + "/models/" + NAMES + ".dff": b"d" * 1000, NAMES + "/b.txd": b"t"}, work)
         seven_zip(big, {"Big/big%d.txd" % i: b"\0" * (50 << 20) for i in range(4)}, work)
-        seven_zip(dense, {"Dense/d%d.txd" % i: os.urandom(1 << 20) * 50 for i in range(4)}, work)  # zeros alone are refused as a bomb
+        seven_zip(dense, {"Dense/d%d.txd" % i: os.urandom(1 << 20) * 50 for i in range(4)}, work)
         with open(odd, "wb") as f:  # nothing can list it; the made-up unpacker below "unpacks" it until the disk is full
             f.write(b"7z\xbc\xaf\x27\x1c" + b"?" * 1000)
         heavy = os.path.join(work, "Heavy.7z")
@@ -134,20 +129,6 @@ def main():
                         check(code == "no_space" and not content(home), "%s: the built-in reader refuses what does not fit (%s: %s)" % (label, code, message[:60]))
                 home, (code, message) = install(small, TMPDIR=os.path.join(work, "no such folder"))
                 check(not code and content(home) == ["b.txd", NAMES + ".dff"], "%s: names in other alphabets, no temp folder of the system (%s %s)" % (label, code, content(home) or message[:200]))
-        where = os.path.join(disk, "out")
-        shutil.rmtree(os.path.join(disk, "home"), ignore_errors=True)
-        for archive, good in ((small, "ok"), (big, "not enough disk space")):
-            if archive == big and not attached:
-                continue
-            shutil.rmtree(where, ignore_errors=True)
-            os.makedirs(where)
-            r = subprocess.run([reader, archive, where], stdout=subprocess.PIPE, env=dict(os.environ, LC_ALL="C"))
-            said = r.stdout.decode("utf-8", "replace").strip()
-            if r.returncode == 77:
-                print("SKIP the game's reader: " + said)
-                break
-            names = sorted(f for _, _, fs in os.walk(where) for f in fs)
-            check(said.startswith(good) and (archive == big or names == ["b.txd", NAMES + ".dff"]), "the game's reader, %s: %s %s" % (os.path.basename(archive), said[:110], names if archive == small else ""))
     finally:
         if attached:
             subprocess.call(["hdiutil", "detach", "-quiet", "-force", disk])

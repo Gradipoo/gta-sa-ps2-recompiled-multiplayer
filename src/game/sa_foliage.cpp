@@ -29,7 +29,7 @@
 #include "game/sa_addr.h" // [sa] game addresses (stage 4: the named constants of this file)
 #include "game/sa_guest.h" // guest RAM readers (inSpan / load / store)
 #include "game/sa_entgeom.h" // [sa] entity rows / collision box / triangle in world space (shared with sa_lodcheck)
-#include "game/sa_hook.h" // sa_hook::replace
+#include "core/guest/hook.h" // core::hook::replace
 #include "util/atomic_util.h" // [sa] storeZero (the far scan counters)
 
 #include "game/sa_drawdist.h"
@@ -239,18 +239,21 @@ namespace gtasa::foliage
         }
 
         // (entity, $f12 distance): the two lists an entity enters from inside SetupEntityVisibility
-        PS2_GUEST_CC void addVisibleHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        // the distance an entity is added with is scaled, and the entity is noted as drawn
+        void scaleAndWatch(R5900Context *ctx)
         {
             if (g_setupScale > 0.0f)
                 ctx->f[12] *= g_setupScale;
             watchDrawn(GPR_U32(ctx, 4) & 0x1FFFFFFFu, ctx->f[12]);
+        }
+        PS2_GUEST_CC void addVisibleHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            scaleAndWatch(ctx);
             g_origAddVisible(rdram, ctx, runtime);
         }
         PS2_GUEST_CC void addLodScratchHook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
-            if (g_setupScale > 0.0f)
-                ctx->f[12] *= g_setupScale;
-            watchDrawn(GPR_U32(ctx, 4) & 0x1FFFFFFFu, ctx->f[12]);
+            scaleAndWatch(ctx);
             g_origAddLodScratch(rdram, ctx, runtime);
         }
 
@@ -1935,7 +1938,7 @@ namespace gtasa::foliage
         // RequestModel calls itself for a model's TXD; that inner call is generated as a goto, so its `jr $ra` leaves the C
         // function at the outer call's return address and the scheduler finished the scan from its own loop, past this hook: no
         // far pass that frame (and the far pass's own RequestModel calls ended the pass the same way). Now the hook runs the call
-        // on to its return address itself (sa_hook::finishGuestCall, still with checkpoints deferred). SA_FOLIAGE_FINISH=0 /
+        // on to its return address itself (core::hook::finishGuestCall, still with checkpoints deferred). SA_FOLIAGE_FINISH=0 /
         // `foliage scan finish off`: the old stop. Counters: finish= (calls finished here) finish_fail= (left to the scheduler).
         std::atomic<bool> g_farFinish{true};
         std::atomic<uint32_t> g_finishOk{0}, g_finishFail{0};
@@ -1943,11 +1946,11 @@ namespace gtasa::foliage
         {
             if (g_checkpointUnwind || ctx->pc == ra || !g_farFinish.load(std::memory_order_relaxed))
                 return !g_checkpointUnwind && ctx->pc == ra;
-            const bool ok = sa_hook::finishGuestCall(ra, rdram, ctx, runtime);
+            const bool ok = core::hook::finishGuestCall(ra, rdram, ctx, runtime);
             (ok ? g_finishOk : g_finishFail).fetch_add(1, std::memory_order_relaxed);
             return ok;
         }
-        // [sa] WHEELFLICKER: the far pass runs with EE checkpoints deferred (sa_hook::CheckpointDefer), so a guest call it makes
+        // [sa] WHEELFLICKER: the far pass runs with EE checkpoints deferred (core::hook::CheckpointDefer), so a guest call it makes
         // is never cut short. Before, a checkpoint inside one of its calls ended the pass for that frame: every tree it had not
         // reached yet was missing from that one frame (the far trees blinking). SA_FOLIAGE_DEFER=0: the old cut-and-stop.
         std::atomic<bool> g_farDefer{true};
@@ -2079,7 +2082,7 @@ namespace gtasa::foliage
                 // So while the far pass is wanted the game's scan runs with checkpoints deferred too (pure CPU, no wait inside;
                 // host time per scan in `foliage scan` scanworld_us / max). SA_FOLIAGE_DEFER=0: as before.
                 const bool deferScan = farWanted && g_farDefer.load(std::memory_order_relaxed);
-                sa_hook::CheckpointDefer defer(deferScan ? &runtime->eeScheduler() : nullptr);
+                core::hook::CheckpointDefer defer(deferScan ? &runtime->eeScheduler() : nullptr);
                 const auto s0 = std::chrono::steady_clock::now();
                 g_origScanWorld(rdram, ctx, runtime);
                 if (farWanted) // [sa] TREEFLICK: back early from a self-call inside RequestModel: run on to `ra` here
@@ -2136,7 +2139,7 @@ namespace gtasa::foliage
             const auto t0 = std::chrono::steady_clock::now();
             g_farFrames.fetch_add(1, std::memory_order_relaxed);
             // [sa] WHEELFLICKER: no checkpoint inside the pass (SA_FOLIAGE_DEFER=0: the old cut-and-stop)
-            sa_hook::CheckpointDefer defer(g_farDefer.load(std::memory_order_relaxed) ? &runtime->eeScheduler() : nullptr);
+            core::hook::CheckpointDefer defer(g_farDefer.load(std::memory_order_relaxed) ? &runtime->eeScheduler() : nullptr);
             FarLogScope logScope;
             g_farLogging = g_farLogEnd.load(std::memory_order_relaxed) != 0;
             if (g_farLogging)
@@ -2335,15 +2338,15 @@ namespace gtasa::foliage
         g_detailOn.store(!disabled && sa_env::defaultOn("SA_DETAIL_FAR"));
         g_on.store(!disabled);
         g_ram = runtime.memory().getRDRAM();
-        if (!sa_hook::replace(runtime, kFnSetupVisibility, &setupHook, g_origSetup, "foliage", nullptr)) // "[sa-foliage] cannot hook 0x..."
+        if (!core::hook::replace(runtime, kFnSetupVisibility, &setupHook, g_origSetup, "foliage", nullptr)) // "[sa-foliage] cannot hook 0x..."
             return;
         g_evenOn.store(sa_env::defaultOn("SA_FOLIAGE_EVEN"));
         g_fadeOn.store(!disabled && sa_env::defaultOn("SA_FOLIAGE_FADE"));
-        if (!sa_hook::replace(runtime, kFnAddEntityToRenderList, &addVisibleHook, g_origAddVisible, "foliage", nullptr) ||
-            !sa_hook::replace(runtime, kFnAddToLodRenderList, &addLodScratchHook, g_origAddLodScratch, "foliage", nullptr) ||
-            !sa_hook::replace(runtime, kFnRenderFadedEntity, &renderEntityHook, g_origRenderEntity, "foliage", nullptr))
+        if (!core::hook::replace(runtime, kFnAddEntityToRenderList, &addVisibleHook, g_origAddVisible, "foliage", nullptr) ||
+            !core::hook::replace(runtime, kFnAddToLodRenderList, &addLodScratchHook, g_origAddLodScratch, "foliage", nullptr) ||
+            !core::hook::replace(runtime, kFnRenderFadedEntity, &renderEntityHook, g_origRenderEntity, "foliage", nullptr))
             g_fadeOn.store(false); // all three or none
-        g_watch = sa_env::is1("SA_FOLIAGE_WATCH") && sa_hook::replace(runtime, kFnEntityDeleteRw, &deleteRwHook, g_origDeleteRw, "foliage", nullptr);
+        g_watch = sa_env::is1("SA_FOLIAGE_WATCH") && core::hook::replace(runtime, kFnEntityDeleteRw, &deleteRwHook, g_origDeleteRw, "foliage", nullptr);
         if (disabled)
             std::fprintf(stderr, "[sa-foliage] off (SA_FOLIAGE=0): the game's own culling, only `foliage track` is available\n");
 
@@ -2358,12 +2361,12 @@ namespace gtasa::foliage
         if (disabled || g_scanEnvOff)
             g_scanOn.store(false);
         else if (!g_origAddToList || !g_origRequest || !g_origOnScreen ||
-                 !sa_hook::replace(runtime, kFnScanWorld, &scanWorldHook, g_origScanWorld, "foliage", nullptr))
+                 !core::hook::replace(runtime, kFnScanWorld, &scanWorldHook, g_origScanWorld, "foliage", nullptr))
         {
             g_scanOn.store(false);
             std::fprintf(stderr, "[sa-foliage] far scan not installed\n");
         }
-        if (g_scanOn.load() && !sa_hook::replace(runtime, kFnScanBigList, &bigListHook, g_origBigList, "foliage", nullptr))
+        if (g_scanOn.load() && !core::hook::replace(runtime, kFnScanBigList, &bigListHook, g_origBigList, "foliage", nullptr))
             g_origBigList = nullptr; // the far pass stays after ScanWorld
         gtasa::diag::health::add("foliage_scan", "trees beyond the game's 300-unit scan (SA_FOLIAGE_SCAN=0: off)", g_scanOn.load());
 
@@ -2397,10 +2400,10 @@ namespace gtasa::foliage
                 g_plantGuard.store(sa_env::defaultOn("SA_PLANT_GUARD"));
                 if (g_plantCheck.load())
                 {
-                    sa_hook::replace(runtime, kFnPlantRelease, &plantReleaseHook, g_origPlantRelease, "plants", nullptr);
+                    core::hook::replace(runtime, kFnPlantRelease, &plantReleaseHook, g_origPlantRelease, "plants", nullptr);
                     std::fprintf(stderr, "[sa-plants] list check on (SA_PLANT_CHECK=1)\n");
                 }
-                sa_hook::replace(runtime, kFnPlantRender, &plantRenderHook, g_origPlantRender, "plants", nullptr);
+                core::hook::replace(runtime, kFnPlantRender, &plantRenderHook, g_origPlantRender, "plants", nullptr);
             }
             else
                 std::fprintf(stderr, "[sa-foliage] cannot hook the plant manager\n");

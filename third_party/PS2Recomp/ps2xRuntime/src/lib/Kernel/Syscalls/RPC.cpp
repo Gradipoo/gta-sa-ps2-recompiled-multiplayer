@@ -864,6 +864,13 @@ namespace ps2_syscalls
         setReturnS32(ctx, 0);
     }
 
+    uint32_t registeredRpcServer(uint32_t sid)
+    {
+        std::lock_guard<std::mutex> lock(g_rpc_mutex);
+        const auto it = g_rpc_servers.find(sid);
+        return it != g_rpc_servers.end() ? it->second.sd_ptr : 0u;
+    }
+
     void SifCheckStatRpc(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         uint32_t clientPtr = getRegU32(ctx, 4);

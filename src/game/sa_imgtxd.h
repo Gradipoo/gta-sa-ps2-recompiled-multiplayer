@@ -19,10 +19,12 @@
 namespace sa::imgtxd
 {
     constexpr uint64_t kSector = 2048;
+    constexpr uint64_t kFormatMax = 0xFFFFFFFFull; // the size field of a dictionary, a model and a picture has 32 bits: no limit but that
 
     struct Entry
     {
         std::string name; // lowercase
+        std::string asWritten; // the name with the archive's own capitals
         uint64_t offset = 0, bytes = 0; // in the archive file
     };
 
@@ -72,7 +74,8 @@ namespace sa::imgtxd
                 sectors = sa_util::le16(r + 6);
             Entry e;
             const char *name = reinterpret_cast<const char *>(r + 8);
-            e.name = sa_util::lower(std::string(name, strnlen(name, 24)));
+            e.asWritten = std::string(name, strnlen(name, 24));
+            e.name = sa_util::lower(e.asWritten);
             e.offset = uint64_t(sa_util::le32(r)) * kSector;
             if (e.name.empty() || e.name.find_first_of("/\\") != std::string::npos || sectors == 0 || e.offset >= size)
                 continue;
@@ -121,8 +124,6 @@ namespace sa::imgtxd
                         fn(sa_util::lower(std::string(body + 8, strnlen(body + 8, 32))), in, at + 24, bytes);
                 }
             }
-            else if (size > (1u << 28))
-                break;
             at += 12ull + size;
         }
         return true;

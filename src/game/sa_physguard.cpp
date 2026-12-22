@@ -27,7 +27,7 @@
 
 #include "game/sa_trainer.h"
 #include "game/sa_guest.h" // guest RAM view (inRam)
-#include "game/sa_hook.h" // sa_hook::replace
+#include "core/guest/hook.h" // core::hook::replace
 #include "game/sa_addr.h" // game addresses (SLUS_209.46)
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
@@ -358,7 +358,7 @@ namespace gtasa::physguard
         bool hooked = false;
         if (g_mode != 0)
         {
-            hooked = sa_hook::replace(runtime, kFnCheckCollision, &checkCollisionHook, g_origCheck, "physguard", nullptr); // "[sa-physguard] cannot hook 0x..."
+            hooked = core::hook::replace(runtime, kFnCheckCollision, &checkCollisionHook, g_origCheck, "physguard", nullptr); // "[sa-physguard] cannot hook 0x..."
         }
         trainer::addFrameCallback(frameTick); // also carries the test requests when the guard is off
         std::fprintf(stderr, "[sa-physguard] speed / position guard %s%s\n",

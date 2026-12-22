@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The time played (src/game/sa_playtime.cpp) and the report's own lines in one hidden game, about a minute.
+"""The time played (src/core/session/play_time.cpp) and the report's own lines in one hidden game, about a minute.
 
     python3 tools/playtime_check.py --exe build/sa --iso DISC --data DATA [--port 48140]
 

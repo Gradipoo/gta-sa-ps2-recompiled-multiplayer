@@ -4,10 +4,10 @@
 #include "util/bytes.h" // sa_util::le32
 #include "game/sa_addr.h" // [sa] game addresses (cleanup F1: the named constants of this file)
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
-#include "game/sa_hook.h" // sa_hook::replace
+#include "core/guest/hook.h" // core::hook::replace
 #include "game/sa_mapcol.h"
 
-#include "game/game_functions.h"
+#include "core/guest/game_function.h"
 #include "game/sa_diag.h"
 #include "game/sa_mapmods.h"
 #include "game/sa_mods.h"
@@ -274,7 +274,7 @@ namespace gtasa::mapcol
             return;
         runtime.replaceFunction(kFnLoadCollision, &loadCollisionHook);
         if (sa_env::defaultOn("SA_MAPCOL_BOUNDS"))
-            sa_hook::replace(runtime, ::gtasa::addr::kFnWorldAdd, &boundsBeforeAddHook, g_origWorldAdd, "mapcol", "mapcol");
+            core::hook::replace(runtime, ::gtasa::addr::kFnWorldAdd, &boundsBeforeAddHook, g_origWorldAdd, "mapcol", "mapcol");
         ps2control::addCommand("mapcol", [](const std::string &, ps2control::Reply reply) {
             std::lock_guard<std::mutex> lock(g_mutex);
             std::string out = "ok ready=" + std::to_string(g_ready ? 1 : 0) + " calls=" + std::to_string(g_calls.load()) + " placements=" + std::to_string(g_placements.load()) +

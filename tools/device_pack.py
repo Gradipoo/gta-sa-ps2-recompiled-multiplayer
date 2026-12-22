@@ -4,11 +4,12 @@
 
     python3 tools/device_pack.py kit OUT --runtime-tree build/android/cxx-runtime
         copies what a build needs (these tools, game/sa, the runtime's headers, the pack's compile flags) into OUT:
-        no game code. The app would carry this folder.
+        no game code. The app carries this folder. San Andreas' kit; tools/android.py build makes every game's, from what
+        "pack_build" in tools/games/<game>.json says (kit_game).
     python3 OUT/tools/device_pack.py build --iso DISC --work DIR --out FILE.sapack --recomp ps2_recomp
         --analyzer ps2_analyzer --libmain libmain.so --cxx "clang++ ..." [--jobs N] [--memory MB]
         recompiles the disc (the same tools as the computer's), compiles the generated code with `--cxx` and links
-        libsa_game.so against the app's libmain.so. Run the kit's copy.
+        lib<game>_game.so against the app's libmain.so. Run the kit's copy. --title ID: for which disc, in an app with several.
 
 A stopped build goes on where it was: each compiled unit is kept with the checksums of its command, the compiler and every
 file it read (Objects). With --kept FILE --keep BYTES a finished build leaves them packed for the next one, which then converts
@@ -22,6 +23,7 @@ import ast
 import concurrent.futures
 import glob
 import hashlib
+import importlib
 import json
 import os
 import pack_content  # the content and layout ids of a pack (the kit carries it; HERE is on the path)
@@ -40,7 +42,6 @@ from filehash import file_hash
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 PACK_FORMAT = 1
-PACK_LIBRARY = "libsa_game.so"  # src/android/pack_abi.h kLibraryName
 DEFAULT_MARCH = pack_content.DEFAULT_MARCH  # the -march of every Android native library and pack: ARMv8.0, with -moutline-atomics
 arch_name, flags_arch = pack_content.arch_name, pack_content.flags_arch  # the baseline a pack says it was built for (pack.json "arch")
 POINTS = 10000  # the whole compile, in the progress it says
@@ -48,8 +49,8 @@ BATCH = 32  # files in a unity unit, as the computer's build has them
 MB_UNIT, MB_VU1, MB_SPARE = 500, 800, 1500  # memory of a compile, of a VU1 part (690 MB on a phone), left alone
 PCH_HEADERS = ("ps2_runtime_macros.h", "ps2_runtime.h", "ps2_recompiled_functions.h", "ps2_recompiled_stubs.h",
                "ps2_syscalls.h", "ps2_stubs.h")
-KIT_SCRIPTS = ("device_pack", "pack_content", "recompile", "sa_disc", "sa_overlays", "relocate_tables", "sync_generated", "vu1_recomp",
-               "find_functions", "make_config", "fast_functions", "vu1_fast")
+# what every game's kit has of tools/, each with what it imports; the game's own: "scripts" of its "pack_build"
+KIT_SCRIPTS = ("device_pack", "pack_content", "recompile", "sa_disc", "chd", "sync_generated", "vu1_recomp", "find_functions", "make_config")
 KIT_INCLUDES = ("src", "third_party/PS2Recomp/ps2xRuntime/include", "third_party/PS2Recomp/ps2xRuntime/src/lib/Kernel",
                 "third_party/PS2Recomp/ps2xIOP/include", "third_party/PS2Recomp/ps2xRuntime/host_include")
 
@@ -58,39 +59,106 @@ def say(**event):
     print("SA_PACK " + json.dumps(event), flush=True)
 
 
+def library_name(pack):
+    """The library in the pack of a game or title (src/android/pack_loader.cpp)."""
+    return "lib%s_game.so" % pack
+
+
 def write_pack(library, out, info):
-    """The .sapack: pack.json (read first by the app) and the library. `info` gets the size and checksum."""
+    """A game pack: pack.json (read first by the app) and the library. `info` gets the size and checksum, and says whose it is when it is
+    not San Andreas' (`game`)."""
+    game = info.get("game", "sa")
+    name = library_name(game)
     with open(library, "rb") as f:
         data = f.read()
-    info = dict(info, format=PACK_FORMAT, game="sa", library=PACK_LIBRARY, size=len(data),
+    info = dict(info, format=PACK_FORMAT, game=game, library=name, size=len(data),
                 sha256=hashlib.sha256(data).hexdigest(), made=int(time.time()))
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
     with zipfile.ZipFile(out + ".part", "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
         z.writestr("pack.json", json.dumps(info, indent=1))
-        z.writestr(PACK_LIBRARY, data)
+        z.writestr(name, data)
     os.replace(out + ".part", out)
     return info
 
 
+# ---- whose pack ---------------------------------------------------------------------------------------------------------
+# The computer's route (tools/android.py) and the phone's ask the same functions, so both make the same ids. `game`: what kit_game()
+# says, or the whole description; `recompile`: the game's own tools/recompile.py; `title`: "" for a game with one disc.
+
+def kit_game(description):
+    """What a build has to know about the game, out of tools/games/<game>.json: kit.json carries it to the phone."""
+    phone = description["phone"]
+    own = phone["pack_build"]
+    return {"id": description["id"], "tools": description["tools"], "disc_module": own.get("disc_module", description["disc_module"]),
+            "build_variable": description["build_folder"]["variable"], "titles": list(phone.get("titles", {}).get("ids", ())),
+            "title_variable": own.get("title_variable", ""), "entry": own["entry"], "includes": own.get("includes", []),
+            "moved_tables": "moved_tables" in phone["features"]}
+
+
+def shared_tools(game):
+    """Whether the game's tools are tools/ itself (San Andreas), not a folder of its own."""
+    return game["tools"] == "tools"
+
+
+def content_of(game, recompile, abi, flags, title=""):
+    """The content id (tools/pack_content.py) of what is converted and compiled now."""
+    if game["id"] == pack_content.GAME:
+        return pack_content.content_id(ROOT, abi, flags)
+    return pack_content.content_id_of(inputs_of(recompile, title), abi, flags)
+
+
+def inputs_of(recompile, title=""):
+    return recompile.inputs_hash(title) if title else recompile.inputs_hash()
+
+
+def revision_of(game, recompile):
+    """The newest fix in the code converted now: tools/pack_content.py for San Andreas, another game's recompile.py says its own."""
+    if game["id"] == pack_content.GAME:
+        return pack_content.made_with()
+    return recompile.revision() if hasattr(recompile, "revision") else 0
+
+
+def disc_to_code(game, recompile, tc, iso, env, pack, generated):
+    """The disc into C++ in `generated`. A game with tools and one disc of its own has one place for the code: tc.GENERATED."""
+    if shared_tools(game) or game["titles"]:
+        recompile.recompile(iso, env, game=pack, out_dir=generated)
+    else:
+        tc.GENERATED = generated
+        recompile.recompile(iso, env)
+
+
 # ---- the kit -----------------------------------------------------------------------------------------------------------
 
-def tool_modules(names):
-    """`names` and every module of tools/ they import, at any depth."""
-    seen, todo = set(), list(names)
+def tool_modules(names, own=()):
+    """The scripts (from the source's root) of `names` and of every module they import, at any depth. `own`: the game's folders; a script
+    there comes along with the one of the same name in tools/, which it usually loads (tools/games.py shared_module)."""
+    seen, found, todo = set(), set(), list(names)
     while todo:
         name = todo.pop()
-        path = os.path.join(HERE, name + ".py")
-        if name in seen or not os.path.isfile(path):
+        if name in seen:
             continue
         seen.add(name)
-        with open(path, encoding="utf-8") as f:
-            tree = ast.parse(f.read())
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                todo += [a.name for a in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                todo.append(node.module)
-    return sorted(seen)
+        for folder in tuple(own) + ("tools",):
+            rel = "%s/%s.py" % (folder, name)
+            path = os.path.join(ROOT, *rel.split("/"))
+            if rel in found or not os.path.isfile(path):
+                continue
+            found.add(rel)
+            with open(path, encoding="utf-8") as f:
+                tree = ast.parse(f.read())
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    todo += [a.name for a in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    todo.append(node.module)
+    return sorted(found)
+
+
+def kit_modules(description):
+    """The scripts in the kit of the game tools/games/<game>.json describes."""
+    tools = description["tools"]
+    own = () if tools == "tools" else (tools, os.path.dirname(tools))
+    return tool_modules(KIT_SCRIPTS + tuple(description["phone"]["pack_build"]["scripts"]), own)
 
 
 def codegen_flags(command):
@@ -103,9 +171,14 @@ def codegen_flags(command):
             and (not a.startswith("-DSA_") or a.startswith("-DSA_HAVE_"))]
 
 
-def make_kit(out, runtime_tree, sse2neon=None):
+def make_kit(out, runtime_tree, sse2neon=None, description=None):
+    """`description`: the game's, with its own tools already loaded (tools/games.py of_script); None: San Andreas'."""
     import recompile
     import toolchain as tc
+    if description is None:
+        with open(os.path.join(HERE, "games", pack_content.GAME + ".json"), encoding="utf-8") as f:
+            description = json.load(f)
+    game = kit_game(description)
     with open(os.path.join(runtime_tree, "compile_commands.json"), encoding="utf-8") as f:
         commands = json.load(f)
     command = next(c["command"] for c in commands if c["file"].endswith("/src/android/pack_loader.cpp"))
@@ -120,9 +193,13 @@ def make_kit(out, runtime_tree, sse2neon=None):
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         shutil.copy2(os.path.join(ROOT, rel), dest)
 
-    for name in tool_modules(KIT_SCRIPTS):
-        copy("tools/%s.py" % name)
-    for inp in recompile.stamp_inputs():
+    for rel in kit_modules(description):
+        copy(rel)
+    if game["titles"]:
+        inputs = sorted({i for title in game["titles"] for i in recompile.stamp_inputs(title)})
+    else:
+        inputs = recompile.stamp_inputs() if hasattr(recompile, "stamp_inputs") else recompile.STAMP_INPUTS
+    for inp in inputs:
         path = os.path.join(ROOT, inp)
         if os.path.isfile(path):
             copy(inp)
@@ -136,16 +213,24 @@ def make_kit(out, runtime_tree, sse2neon=None):
             for name in files:
                 if name.endswith((".h", ".hpp", ".inl")):
                     copy(os.path.relpath(os.path.join(d, name), ROOT))
-    for rel in ("src/android/pack_entry.cpp", "VERSION", "tools/fast_functions.txt"):
+    for base in game["includes"]:  # the game's own headers, for its entry file
+        for path in sorted(glob.glob(os.path.join(glob.escape(os.path.join(ROOT, base)), "*.h"))):
+            copy(os.path.relpath(path, ROOT))
+    for rel in [game["entry"], description["version_file"]] + description["phone"]["pack_build"].get("files", []):
         copy(rel)
+    if not shared_tools(game):  # what its tools read about the game (tools/games.py)
+        copy("tools/games/%s.json" % game["id"])
     os.makedirs(os.path.join(out, "sse2neon"), exist_ok=True)
     shutil.copy2(os.path.join(sse2neon, "sse2neon.h"), os.path.join(out, "sse2neon", "sse2neon.h"))
     src = tc.source_version()
     flags = codegen_flags(command)
     info = {"abi": abi, "commit": src.get("commit") or "", "version": src.get("version") or "", "flags": flags,
             "arch": flags_arch(flags),  # the pack made on the phone says which phones it runs on
-            "content": pack_content.content_id(ROOT, abi, flags), "content_rev": pack_content.made_with(),
-            "layout": pack_content.layout_from_flags(shlex.split(command))}  # where this app's own code expects the game's tables
+            "content": {t: content_of(game, recompile, abi, flags, t) for t in game["titles"]} or content_of(game, recompile, abi, flags),
+            "content_rev": revision_of(game, recompile),
+            # where this app's own code expects the game's tables
+            "layout": pack_content.layout_from_flags(shlex.split(command)) if game["moved_tables"] else "",
+            "game": game}
     with open(os.path.join(out, "kit.json"), "w", encoding="utf-8") as f:
         json.dump(info, f, indent=1)
     return info
@@ -337,7 +422,7 @@ FAST_VU1_FLAGS = ["-O2", "-fno-unroll-loops"] + [a for o in ("rotation-max-heade
                                                              "enable-pre=false") for a in ("-mllvm", "-" + o)]
 
 
-def plan_units(generated, work, kit, elf_sha1, batch=BATCH, light_vu1=True):
+def plan_units(generated, work, kit, elf_sha1, batch=BATCH, light_vu1=True, entry="src/android/pack_entry.cpp"):
     """The compile units, the slowest first: VU1 parts, then the overlays and tables, then the game's code in batches.
     With `light_vu1` the VU1 code is arranged for a short compile (vu1_lean.py)."""
     ee = sorted(glob.glob(os.path.join(glob.escape(generated), "ee", "*.cpp")))
@@ -366,7 +451,7 @@ def plan_units(generated, work, kit, elf_sha1, batch=BATCH, light_vu1=True):
     for p in overlays:
         extra = ["-Dsa_overlays=sa_overlays_pack"] if p.endswith("sa_overlay_registry.cpp") else []
         units.append(Unit(os.path.basename(p)[:-4], p, extra, [p]))
-    entry = os.path.join(kit, "src", "android", "pack_entry.cpp")
+    entry = os.path.join(kit, *entry.split("/"))
     defines = ['-DSA_PACK_ELF_SHA1="%s"' % elf_sha1] + (["-DSA_PACK_HAVE_OVERLAYS=1"] if overlays else [])
     units.append(Unit("pack_entry", entry, defines, [entry]))
     for p in tables:
@@ -544,14 +629,13 @@ def keep(path, work, units, reserve):
         return 0
 
 
-def restore_generated(kept, generated):
+def restore_generated(kept, generated, inputs, revision):
     """The converted code out of the kept file, its stamp last (tools/recompile.py then says whether it is current). Only when
-    this version's converter made it: else the disc is converted anyway."""
-    import recompile
+    this version's converter made it (`inputs`, `revision`): else the disc is converted anyway."""
     try:
         with zipfile.ZipFile(kept) as z:
             stamp = json.loads(z.read("generated/recompile_stamp.json"))
-            if stamp.get("inputs") != recompile.inputs_hash() or int(stamp.get("revision") or 0) < pack_content.made_with():
+            if stamp.get("inputs") != inputs or int(stamp.get("revision") or 0) < revision:
                 return
             shutil.rmtree(generated, ignore_errors=True)
             for name in (n for n in z.namelist() if n.startswith("generated/") and ".." not in n.split("/")):
@@ -595,23 +679,32 @@ def place_builtins(cxx, folder):
 
 def build_pack(a):
     work = os.path.abspath(a.work)
-    os.environ["SA_BUILD_DIR"] = os.path.join(work, "build")  # read when toolchain is imported
-    os.environ["SA_HOME"] = os.path.join(work, "home")
-    import recompile
-    import sa_disc
-    import toolchain as tc
-    started = time.time()
     with open(os.path.join(ROOT, "kit.json"), encoding="utf-8") as f:
         kit = json.load(f)
+    game, title = kit["game"], a.title
+    if title not in (game["titles"] or [""]):
+        raise SystemExit("device_pack: --title is one of: %s" % (", ".join(game["titles"]) or "none, this app has one game"))
+    pack = title or game["id"]
+    # read when toolchain is imported
+    os.environ[game["build_variable"]] = os.environ["SA_BUILD_DIR"] = os.path.join(work, "build")
+    os.environ["SA_HOME"] = os.path.join(work, "home")
+    if title:
+        os.environ[game["title_variable"]] = title
+    if not shared_tools(game):
+        sys.path.insert(0, os.path.join(ROOT, *game["tools"].split("/")))
+    import toolchain as tc  # first: a game's own puts its tools and folders in place
+    import recompile
+    disc_module = importlib.import_module(game["disc_module"])
+    started = time.time()
 
     say(stage="disc")
-    disc = sa_disc.check(a.iso)
+    disc = disc_module.check(a.iso, (title,)) if title else disc_module.check(a.iso)
     if not disc.get("ok"):
         raise SystemExit("device_pack: " + str(disc.get("message")))
     generated = os.path.join(work, "generated")
-    if a.kept and os.path.isfile(a.kept) and recompile.why_recompile("sa", generated):
-        restore_generated(a.kept, generated)
-    if recompile.why_recompile("sa", generated):
+    if a.kept and os.path.isfile(a.kept) and recompile.why_recompile(pack, generated):
+        restore_generated(a.kept, generated, inputs_of(recompile, title), revision_of(game, recompile))
+    if recompile.why_recompile(pack, generated):
         say(stage="recompile")
         # the recompiler and analyzer are the app's own programs, where the tools look for built ones
         for given, rel in ((a.recomp, "ps2xRecomp/ps2_recomp"), (a.analyzer, "ps2xAnalyzer/ps2_analyzer")):
@@ -622,7 +715,7 @@ def build_pack(a):
             os.symlink(os.path.abspath(given), link)
         tc.configure = lambda *args, **kw: None
         tc.cmake_build = lambda *args, **kw: True
-        recompile.recompile(a.iso, dict(os.environ), out_dir=generated)
+        disc_to_code(game, recompile, tc, a.iso, dict(os.environ), pack, generated)
 
     layout = pack_content.layout_from_json(os.path.join(generated, "relocate_tables.json"))
     if kit.get("layout") and layout != kit["layout"]:  # before an hour of compiling: this app would read other memory
@@ -632,7 +725,8 @@ def build_pack(a):
     cxx = shlex.split(a.cxx)
     if a.builtins:
         place_builtins(cxx, a.builtins)
-    include = [os.path.join(ROOT, "sse2neon"), os.path.join(generated, "ee")] + [os.path.join(ROOT, p) for p in KIT_INCLUDES]
+    include = [os.path.join(ROOT, "sse2neon"), os.path.join(generated, "ee")] + \
+        [os.path.join(ROOT, p) for p in KIT_INCLUDES + tuple(game["includes"])]
     base = cxx + kit["flags"] + ["-Dps2GameLibrary_EXPORTS", "-fPIC"] + ["-I" + p for p in include]
     source = (kit["version"] or "dev") + (" (%s)" % kit["commit"][:10] if kit["commit"] else "")
 
@@ -674,13 +768,15 @@ def build_pack(a):
     # the units depend on what the header holds, not on the file (clang writes dates into it)
     pch_content = hashlib.sha1(json.dumps([record["command"], sorted(record["deps"].items()), record["where"]]).encode()).hexdigest()
 
-    import fast_functions
-    fast_functions.make_fast(generated)
+    if game["moved_tables"]:  # the second versions of busy functions are San Andreas' (tools/android.py pack)
+        import fast_functions
+        fast_functions.make_fast(generated)
     units = plan_units(generated, work, ROOT, disc["sha1"],
-                       light_vu1=not a.vu1_o2 and os.environ.get("SA_PACK_VU1_O1") != "0")
+                       light_vu1=not a.vu1_o2 and os.environ.get("SA_PACK_VU1_O1") != "0", entry=game["entry"])
     for unit in units:  # the version and the interface id are in the pack's own entry, so only that file is new with every version
         if unit.name == "pack_entry":
-            unit.flags = unit.flags + ['-DSA_PACK_ABI="%s"' % kit["abi"], '-DSA_PACK_SOURCE="%s"' % source]
+            unit.flags = unit.flags + ['-DSA_PACK_ABI="%s"' % kit["abi"], '-DSA_PACK_SOURCE="%s"' % source] + \
+                (['-DSA_PACK_GAME="%s"' % title] if title else [])
     free = a.memory or (available_mb() or 8000) - MB_SPARE
     jobs = a.jobs or max(1, min(os.cpu_count() or 4, free // MB_UNIT))
     say(stage="compile", done=0, total=POINTS, units=len(units), jobs=jobs, memory_mb=free)
@@ -688,22 +784,22 @@ def build_pack(a):
     objects.close()
 
     say(stage="link")
-    library = os.path.join(work, PACK_LIBRARY)
+    library = os.path.join(work, library_name(pack))
     response = os.path.join(work, "objects.rsp")
     write_if_changed(response, "".join('"%s"\n' % o for o in compiled))
     target = [f for f in kit["flags"] if f.startswith("--target")]
     # libc++ is named here: Termux's clang would otherwise ask for libc++_shared, which the app does not load
-    link_library(cxx, target + ["-shared", "-nostdlib++", "-fuse-ld=lld", "-Wl,-soname," + PACK_LIBRARY,
+    link_library(cxx, target + ["-shared", "-nostdlib++", "-fuse-ld=lld", "-Wl,-soname," + library_name(pack),
                                 "-Wl,--no-undefined", "-Wl,--gc-sections", "-Wl,--strip-all", "-Wl,--build-id=sha1",
                                 "@" + response, os.path.abspath(a.libmain), "-lc++_static", "-lc++abi", "-latomic", "-lm",
                                 "-o", library], a.lld, os.path.join(work, "link.rsp"))
     stamp = recompile.read_stamp(generated) or {}
     # the content id again from the kit's own files: what is on this phone is what the pack was made from
-    content = pack_content.content_id(ROOT, kit["abi"], kit["flags"])
+    content = content_of(game, recompile, kit["abi"], kit["flags"], title)
     info = write_pack(library, os.path.abspath(a.out),
-                      {"abi": kit["abi"], "elf_sha1": disc["sha1"], "source": source, "commit": kit["commit"],
+                      {"game": pack, "abi": kit["abi"], "elf_sha1": disc["sha1"], "source": source, "commit": kit["commit"],
                        "version": kit["version"], "arch": kit.get("arch") or flags_arch(kit["flags"]), "generated_inputs": stamp.get("inputs", ""),
-                       "content": content, "content_rev": pack_content.made_with(),
+                       "content": content, "content_rev": revision_of(game, recompile),
                        "layout": layout})
     kept = 0
     if a.kept and a.keep >= 0:
@@ -723,6 +819,7 @@ def main():
     b = sub.add_parser("build")
     for name in ("--iso", "--work", "--out", "--recomp", "--analyzer", "--libmain", "--cxx"):
         b.add_argument(name, required=True)
+    b.add_argument("--title", default="", help="an app with several games: which one's disc this is")
     b.add_argument("--lld", help="start the linker with this command instead of letting clang do it")
     b.add_argument("--builtins", help="folder with clang's Android runtime library, for a clang without it")
     b.add_argument("--kept", help="the file an earlier build left (--keep): what is still right in it is not made again")

@@ -1,17 +1,20 @@
 // [sa] Opening the menus with a pad (docs/CONTROLS.md "Opening the menus with a pad", docs/UX_MENUS.md section 3): hold Select (View,
 // Create, Minus), press Start (Menu, Options, Plus) = the F5 menu on the tab list; Select + R3 = Capture now; Select + L3 = quick save. The decisions are in
-// sa_padchord_core.h (tested alone: tools/padchord_check.py); this file reads the setting, hands the requests to the menu and the tool
+// core/input/pad_chord_core.h (tested alone: tools/padchord_check.py); this file reads the setting, hands the requests to the menu and the tool
 // dispatcher, and tells a pad player the chord once per run. controls.pad_menu_chord (SA_PAD_CHORD=0: off): the pad has no way to open
 // a menu then, as before. Control command: `padchord [state | hold <hex report bits> | none]` (hidden runs have no physical pad).
 #pragma once
 
-#include "game/sa_padchord_core.h"
+#include "core/input/pad_chord_core.h"
 
 #include <cstdint>
 #include <string>
 
 namespace gtasa::padchord
 {
+    using core::padchord::Layer;
+    using core::padchord::Mode;
+    using core::padchord::Out;
     // Main thread, before settings::load(): controls.pad_menu_chord (F2 > Controllers).
     void registerSettings();
     // Main thread, before the control channel starts: the `padchord` command.

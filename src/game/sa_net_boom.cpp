@@ -2,7 +2,7 @@
 #include "game/sa_net_boom.h"
 
 #include "game/sa_addr.h"
-#include "game/sa_hook.h"
+#include "core/guest/hook.h"
 #include "game/sa_net_crowd.h"
 #include "game/sa_net_world.h"
 #include "game/sa_trainer.h"
@@ -395,15 +395,15 @@ namespace gtasa::net::boom
 
     void install(PS2Runtime &runtime)
     {
-        sa_hook::replace(runtime, n::kFnAddProjectile, &addHook, g_add, "net");
-        sa_hook::replace(runtime, n::kFnAddExplosion, &explodeHook, g_explode, "net");
-        sa_hook::replace(runtime, n::kFnBlast, &blastHook, g_blast, "net");
-        sa_hook::replace(runtime, n::kFnTearGas, &gasHook, g_gas, "net");
-        sa_hook::replace(runtime, n::kFnStartFire, &startFireHook, g_startFire, "net");
-        sa_hook::replace(runtime, n::kFnFireFrame, &fireFrameHook, g_fireFrame, "net");
-        sa_hook::replace(runtime, n::kFnBurnPeople, &burnHook<n::kFnBurnPeople, &g_burnPeople>, g_burnPeople, "net");
-        sa_hook::replace(runtime, n::kFnBurnCars, &burnHook<n::kFnBurnCars, &g_burnCars>, g_burnCars, "net");
-        sa_hook::replace(runtime, n::kFnBurnThings, &burnHook<n::kFnBurnThings, &g_burnThings>, g_burnThings, "net");
+        core::hook::replace(runtime, n::kFnAddProjectile, &addHook, g_add, "net");
+        core::hook::replace(runtime, n::kFnAddExplosion, &explodeHook, g_explode, "net");
+        core::hook::replace(runtime, n::kFnBlast, &blastHook, g_blast, "net");
+        core::hook::replace(runtime, n::kFnTearGas, &gasHook, g_gas, "net");
+        core::hook::replace(runtime, n::kFnStartFire, &startFireHook, g_startFire, "net");
+        core::hook::replace(runtime, n::kFnFireFrame, &fireFrameHook, g_fireFrame, "net");
+        core::hook::replace(runtime, n::kFnBurnPeople, &burnHook<n::kFnBurnPeople, &g_burnPeople>, g_burnPeople, "net");
+        core::hook::replace(runtime, n::kFnBurnCars, &burnHook<n::kFnBurnCars, &g_burnCars>, g_burnCars, "net");
+        core::hook::replace(runtime, n::kFnBurnThings, &burnHook<n::kFnBurnThings, &g_burnThings>, g_burnThings, "net");
     }
 
     std::vector<ModEvent> newsOfOwn(uint32_t ped, const Names &names, double now)

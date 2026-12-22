@@ -20,7 +20,7 @@
 The optimisation is kept in the CMake cache: after --quick every build stays quick until `--opt lto`. Switching
 recompiles the whole game (~6-10 min). The last line of each build says which one was built.
 
-ISO defaults to SA_ISO, iso=... in build/sa.ini or sa.ini, or a '*San Andreas*.iso' in the repository root.
+ISO defaults to SA_ISO, iso=... in build/sa.ini or sa.ini, or a '*San Andreas*.iso' (or .chd) in the repository root.
 """
 import argparse
 import filecmp
@@ -37,6 +37,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bundled  # noqa: E402
 import progress  # noqa: E402
 
+if __name__ == "__main__" and "--launcher" in sys.argv[1:]:
+    import games  # noqa: E402  the launcher of the game this source is for (tools/games/*.json): another one's own script builds it
+    if games.load()["id"] != "sa":
+        sys.exit(subprocess.call([sys.executable, "-I", "-X", "utf8"] + games.load()["launcher_command"], cwd=games.ROOT))
 if __name__ == "__main__":
     progress.apply_game_arg()  # --game NAME -> SA_TOOLS_GAME before toolchain reads it
 import toolchain as tc  # noqa: E402
@@ -217,15 +221,17 @@ LAUNCHER_BUILD = os.path.join(tc.BUILD, "launcher")
 LAUNCHER_NAME = "GTASALauncher"
 
 
-def build_launcher(env, verbose):
+def build_launcher(env, verbose, game="sa", program=LAUNCHER_NAME):
     """launcher/ is a CMake project of its own (no generated code, no disc): built in build/launcher, the app in the
-    repository root (next to tools/, which it runs)."""
+    repository root (next to tools/, which it runs). Another game than San Andreas (games/bully/bully.py launcher) gives its
+    LAUNCHER_GAME and the launcher's file name."""
     tc.stage("launcher", "Building the launcher")
-    subprocess.run(tc.PY + [tool("make_icon.py")], check=False)  # the player's own disc's picture, when there is a disc
+    if game == "sa":
+        subprocess.run(tc.PY + [tool("make_icon.py")], check=False)  # the player's own disc's picture, when there is a disc
     if not tc.IS_WINDOWS and not tc.IS_MACOS and not tc.check_linux_deps(env, tc.LAUNCHER_LINUX_DEPS):
         tc.fail("missing packages for the launcher (above)", "missing_packages")
     # CMake decides at configure time which icon the .icns depends on: when that changes, configure and draw it again
-    icon = "disc" if os.path.isfile(os.path.join(tc.ROOT, "build", "icon", "icon_1024.png")) else "drawn"
+    icon = "disc" if game == "sa" and os.path.isfile(os.path.join(tc.ROOT, "build", "icon", "icon_1024.png")) else "drawn"
     mark = os.path.join(LAUNCHER_BUILD, "icon_source")
     was = ""
     if os.path.isfile(mark):
@@ -241,7 +247,7 @@ def build_launcher(env, verbose):
             bundled.outdated(LAUNCHER_BUILD, tc.LIBS_DIR) or \
             not os.path.isfile(os.path.join(LAUNCHER_BUILD, "build.ninja")):
         cmd = ["cmake", "-S", os.path.join(tc.ROOT, "launcher"), "-B", LAUNCHER_BUILD, "-G", "Ninja",
-               "-DCMAKE_BUILD_TYPE=Release"] + tc.launcher_compiler_defines(env) + tc.ccache_defines() + tc.python_defines()
+               "-DCMAKE_BUILD_TYPE=Release", "-DLAUNCHER_GAME=" + game] + tc.launcher_compiler_defines(env) + tc.ccache_defines() + tc.python_defines()
         cmd += tc.deps_defines(build_dir=LAUNCHER_BUILD)  # a release's deps/ or bundled/ (rcheevos, SDL3, ...): the launcher needs no git and no network either
         if tc.IS_MACOS or tc.bundled_tools():  # its Metal / Vulkan shader's compilers (built once from pinned sources)
             import shader_tools
@@ -252,11 +258,11 @@ def build_launcher(env, verbose):
         if tc.run_with_progress(cmd, log, "[build] configure launcher", env=env) != 0:
             print(tc.tail(log, 30))
             tc.fail("CMake configure of the launcher failed (build/configure_launcher.log)", tc.configure_failure(log), log)
-    if not tc.cmake_build(env, LAUNCHER_NAME, "build_launcher.log", verbose, build_dir=LAUNCHER_BUILD):
+    if not tc.cmake_build(env, program, "build_launcher.log", verbose, build_dir=LAUNCHER_BUILD):
         return False
     with open(mark, "w", encoding="utf-8") as f:
         f.write(icon)
-    exe = LAUNCHER_NAME + ".app" if tc.IS_MACOS else tc.exe(LAUNCHER_NAME)
+    exe = program + ".app" if tc.IS_MACOS else tc.exe(program)
     import freshness  # the stamp tools/release_check.py and the live checks compare with the tree
     freshness.record_stamp(os.path.join(LAUNCHER_BUILD, "launcher_info.json"), "launcher", tc.ROOT, freshness.LAUNCHER_INPUTS)
     print("[build] ok: " + exe)

@@ -79,7 +79,7 @@ namespace gtasa::trainer
     bool skinKeepsStats(); // whoever wears a skin has CJ's line of pedstats.dat, not the skin's: this player and the others' copies (sa_net.cpp)
     bool playerReady(); // the player ped exists (in game, not loading)
     bool missionReplay(); // a story mission is replayed (Experimental > Missions): the script's state is put back after it
-    // [sa] Achievement pop-ups (ui/achievement_card.h): a frontend sound of the game's own menu bank through the trainer beep's path
+    // [sa] Achievement pop-ups (core/achievements/card.h): a frontend sound of the game's own menu bank through the trainer beep's path
     // (a game-thread job; not without a player ped); true when it was sent. And: the game's picture is hidden by a full-screen menu,
     // a loading screen / the title or a fade to black (the pop-ups wait). False without the hook (SA_TRAINER=0).
     bool playFrontendSound(int event);

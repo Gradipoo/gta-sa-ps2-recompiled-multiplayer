@@ -23,6 +23,9 @@
 // "accent" are still read (older files) and no longer drawn. The player's saved changes to a version 2 layout are kept:
 // GAS / BRAKE / FIRE_CAR / EXIT become CROSS_CAR / SQUARE_CAR / CIRCLE_CAR / TRIANGLE_CAR (touch_slots.cpp).
 //
+// A button's picture is icons/<label>.svg; "icon", and "icons" for each context, name another one. "weapon": on foot it shows
+// what the player holds.
+//
 // "top_row": the small buttons. "multiplayer" is there only while the player plays with others (and in the layout editor); it stands
 // behind the others, which do not move for it.
 {
@@ -106,7 +109,7 @@
      "group": "actions", "label": "ENTER", "symbol": true, "cluster": "diamond", "half": true, "modern": {"x": ["right", -46], "y": ["bottom", -192], "size": 26},
      "x": ["bar", 0], "y": ["bottom", -198.44]},
     {"id": "CIRCLE", "shape": "disc", "size": 27, "buttons": ["CIRCLE"], "when": ["on_foot", "menu"], "side": "right",
-     "group": "actions", "label": "FIRE", "symbol": true, "cluster": "diamond", "half": true, "modern": {"x": ["right", -48], "y": ["bottom", -104], "size": 34},
+     "group": "actions", "label": "FIRE", "weapon": true, "symbol": true, "cluster": "diamond", "half": true, "modern": {"x": ["right", -48], "y": ["bottom", -104], "size": 34},
      "x": ["bar", 46.44], "y": ["bottom", -152]},
     {"id": "CROSS", "shape": "disc", "size": 27, "buttons": ["CROSS"], "when": ["on_foot", "menu"], "side": "right",
      "group": "actions", "label": "SPRINT", "symbol": true, "cluster": "diamond", "half": true, "modern": {"x": ["right", -132], "y": ["bottom", -90], "size": 28},
@@ -121,7 +124,7 @@
      "label": "EXIT", "symbol": true, "cluster": "car_diamond", "modern": {"x": ["right", -46], "y": ["bottom", -178], "size": 23},
      "x": ["TRIANGLE", 0], "y": ["TRIANGLE", 0]},
     {"id": "CIRCLE_CAR", "shape": "disc", "size": 27, "buttons": ["CIRCLE"], "when": ["vehicle"], "side": "right", "group": "actions",
-     "label": "FIRE", "symbol": true, "cluster": "car_diamond", "modern": {"x": ["right", -122], "y": ["bottom", -130], "size": 25},
+     "label": "FIRE", "icon": "fire_smg", "icons": {"aircraft": "fire_machinegun"}, "symbol": true, "cluster": "car_diamond", "modern": {"x": ["right", -122], "y": ["bottom", -130], "size": 25},
      "x": ["CIRCLE", 0], "y": ["CIRCLE", 0]},
     {"id": "CROSS_CAR", "shape": "disc", "size": 27, "buttons": ["CROSS"], "when": ["vehicle"], "side": "right", "group": "actions",
      "label": "GAS", "labels": {"aircraft": "THRUST"}, "symbol": true, "cluster": "car_diamond", "modern": {"x": ["right", -48], "y": ["bottom", -84], "size": 34},

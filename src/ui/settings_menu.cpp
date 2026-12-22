@@ -15,15 +15,11 @@
 //   Gamepad        D-pad and A / B, as above
 // The game keeps running (and drawing) behind the panel; it only stops receiving input while the panel is open.
 #include "ui/settings_menu.h"
-#include "ui/achievement_card.h" // [sa] achievement pop-ups
-#include "ui/ask_card.h"         // [sa] a question over the game
-#include "ui/achievements_page.h"
-#include "ui/multiplayer_page.h" // [sa] the Achievements page (F2's first page opens it)
-#include "ui/saves_page.h"
 #include "ui/gametext.h" // [sa] the menus' language: texts are looked up where they are measured / drawn
 #include "ui/help_card.h" // [sa] the help block's "more" and the help card (shared with F5)
 #include "ui/key_repeat.h" // the key tracker's edges and auto-repeat
 #include "ui/list_scroll.h"
+#include "ui/menu_host.h" // what is a game's own: its other menus, its rows on the first page
 #include "ui/menu_fit.h" // [sa] Compact rows, the bottom sheet (docs/UX_MENUS.md)
 #include "ui/menu_touch.h"
 #include "ui/overlay_exit.h"
@@ -32,19 +28,9 @@
 #include "ui/prompts_menus.h"
 #include "ui/theme.h"
 
-#include "platform/second_screen.h" // [sa] the menus on a second screen
-#include "game/sa_quicksave.h"
-#include "game/sa_screen2.h"
-#include "game/sa_achievements.h" // [sa] hostFrame: idles the client while the whole game is halted
-#include "game/sa_modmgr.h" // [sa] the mod manager card page draws from here too
-#include "ui/text_form.h"
-#include "game/sa_keymap_view.h" // [sa] the keyboard map page
-#include "game/sa_lua.h"    // [sa] Lua mods draw text / boxes / menus (drawScriptHud)
-#include "game/sa_diag.h"   // [sa] the report page (F10)
-#include "game/sa_glyphs.h" // [sa] the footer names the gamepad's buttons when one is in use
-#include "game/sa_trainer.h" // [sa] G2: the F5 trainer draws from here (keeps src/main.cpp untouched); notify() = toast
 
 #include "platform/platform.h"
+#include "platform/second_screen.h" // [sa] the menus on a second screen
 #include "runtime/ps2_control.h"
 #include "settings/settings.h"
 #include "settings/settings_layout.h" // [sa] F2 categories (docs/UX_MENUS.md)
@@ -132,8 +118,10 @@ namespace ui
         // keys, a group of their own, may share the on-foot keys but not the menu keys). False (with the reason in
         // g_refusal) when refused.
         std::string g_refusal;
+        std::string g_takenFrom; // the control the key belonged to until now
         bool bindKey(const settings::Spec &s, int key)
         {
+            g_takenFrom.clear();
             if (key != 0 && !s.group.empty())
                 for (const settings::Spec &o : settings::all())
                     if (&o != &s && o.type == settings::Type::Key && !o.group.empty() &&
@@ -145,6 +133,8 @@ namespace ui
                             return false;
                         }
                         settings::set(o.key, 0);
+                        if (o.key != s.partner && s.key != o.partner)
+                            g_takenFrom = settings::layout::labelOf(o);
                     }
             g_refusal.clear();
             return settings::set(s.key, key);
@@ -262,7 +252,7 @@ namespace ui
                         return n;
             return {};
         }
-        std::map<std::string, bool> g_fold; // "category|sub-category" -> opened (absent: the first sub-category is open, the second too after a single row, Advanced is closed)
+        std::map<std::string, bool> g_fold; // "category|sub-category" -> opened (absent: closed)
         bool foldOpen(const std::string &key, bool def)
         {
             const auto it = g_fold.find(key);
@@ -318,30 +308,6 @@ namespace ui
             }();
             return s;
         }
-        // [sa] a row of F2's first page that opens a page of its own, which brings F2 back when it closes
-        settings::Spec pageSpec(const char *key, const char *label, const char *help, void (*open)())
-        {
-            settings::Spec e;
-            e.key = key;
-            e.label = label;
-            e.button = "Open";
-            e.type = settings::Type::Action;
-            e.help = help;
-            e.onChange = [open](int) { open(); };
-            return e;
-        }
-        // the rows "Achievements" (there with the trainer off too), "Multiplayer" and "Saves"
-        const settings::Spec kPageRows[] = {
-            pageSpec("game.achievements_page", TR_NOOP("Achievements"),
-                     TR_NOOP("Your RetroAchievements: the list, your progress, sign in or out, and the pop-up settings. Cheats turn achievements off until the game is started again."),
-                     [] { ui::achpage::showAchievements(true); }),
-            pageSpec("game.multiplayer_page", TR_NOOP("Multiplayer"),
-                     TR_NOOP("Play with up to seven friends in your network: start a game for others or join one."),
-                     [] { ui::mppage::showMultiplayer(true); }),
-            pageSpec("game.saves_page", TR_NOOP("Saves"),
-                     TR_NOOP("Save where you stand, load a quick save or an autosave, and choose when the game saves by itself."),
-                     [] { ui::savespage::showSaves(true); }),
-        };
         const settings::Spec &exitSpec()
         {
             static settings::Spec s = [] {
@@ -355,10 +321,7 @@ namespace ui
                 e.button = launcher ? "Exit" : "Quit";
                 e.type = settings::Type::Action;
                 e.confirm = true;
-                e.help = launcher ? "Ends the game and goes back to the launcher. Settings are saved; the game itself is saved from the pause "
-                                    "menu or at a save point."
-                                  : "Closes the game. Settings are saved; the game itself is saved from the pause menu or at a save point. "
-                                    "On an iPhone or iPad the launcher comes back when you open the app again.";
+                e.help = host::exitHelp(launcher);
                 e.onChange = [](int) {
                     close();
                     platform::exitGame("settings menu");
@@ -368,7 +331,7 @@ namespace ui
             return s;
         }
 
-        // [sa] A category's rows: its sub-categories (folds when the page holds more than 8 rows), then Advanced (closed by default).
+        // [sa] A category's rows: its sub-categories (folds, unless each holds a single row), then Advanced (closed by default).
         std::vector<MRow> buildCategoryRows(const std::string &cat)
         {
             struct Sub
@@ -394,7 +357,7 @@ namespace ui
                     subs.push_back({pl.sub, {}}), it = subs.end() - 1;
                 it->specs.push_back(s);
             }
-            const bool folds = subs.size() > 1 && plain > 8;
+            const bool folds = subs.size() > 1 && plain > static_cast<int>(subs.size());
             const bool touchEdit = cat == "Controls" && theme::metrics().touchDevice;
             std::vector<MRow> rows;
             auto addSpec = [&](const settings::Spec *s) {
@@ -422,7 +385,7 @@ namespace ui
                 const bool single = subs[i].specs.size() == 1 && (i == 0 || settings::layout::labelOf(*subs[i].specs[0]) == subs[i].name);
                 if (folds && !single)
                 {
-                    if (!addFold(subs[i].name, static_cast<int>(subs[i].specs.size()), i == 0 || (i == 1 && subs[0].specs.size() == 1) || (touchEdit && subs[i].name.rfind("Touch", 0) == 0 && subs[i].name != "Touch camera")))
+                    if (!addFold(subs[i].name, static_cast<int>(subs[i].specs.size()), false))
                         continue;
                 }
                 else if (subs.size() > 1 && !folds)
@@ -479,10 +442,10 @@ namespace ui
                 h.kind = MRow::Header;
                 h.label = "Session";
                 rows.push_back(std::move(h));
-                for (const settings::Spec *q : {&kPageRows[2], &kPageRows[1], &kPageRows[0], &editLayoutSpec(), &exitSpec()})
+                std::vector<const settings::Spec *> session = host::sessionRows();
+                session.insert(session.end(), {&editLayoutSpec(), &exitSpec()});
+                for (const settings::Spec *q : session)
                 {
-                    if (q == &kPageRows[2] && !gtasa::quicksave::inUse())
-                        continue;
                     if (q == &editLayoutSpec() && !theme::metrics().touchDevice)
                         continue; // a computer reaches the editor from the Touch controls page
                     MRow r;
@@ -552,7 +515,7 @@ namespace ui
         bool lockedBySetting(const settings::Spec &s) { return !lockedByEnv(s) && s.locked && s.locked(); }
         int shownValue(const settings::Spec &s) { return lockedBySetting(s) ? (s.lockedValueFn ? s.lockedValueFn() : s.lockedValue) : settings::value(s.key); }
 
-        void say(const std::string &text) { gtasa::trainer::notify(text); }
+        using host::say;
 
         // A change of a setting from the menu: the same toast whatever started it (key, click, gamepad).
         void changeTo(const settings::Spec &s, int v)
@@ -664,7 +627,8 @@ namespace ui
                     continue;
                 const std::string label = settings::layout::labelOf(*s);
                 if (bindKey(*s, key))
-                    say(gametext::tagged("{0}: {1}", {label, platform::keyName(key)}));
+                    say(g_takenFrom.empty() ? gametext::tagged("{0}: {1}", {label, platform::keyName(key)})
+                                            : gametext::tagged("{0}: {1}. {2} lost this key.", {label, platform::keyName(key), g_takenFrom}));
                 else
                     say(gametext::tagged("Not changed: {0}", {gametext::plainText(g_refusal)}));
                 g_capturing.clear();
@@ -917,7 +881,6 @@ namespace ui
         }
 
         // the rows' window on the screen and the layout inside it (every row, headings too, one row high)
-        touchmenu::Rect bodyRect(const Geo &g) { return {g.x0, g.by, g.x0 + g.w, g.by + g.rowH * static_cast<float>(g.shown)}; }
         const list::Layout &rowLayout(const Geo &g, int n)
         {
             static list::Layout l;
@@ -1139,8 +1102,33 @@ namespace ui
         return out;
     }
 
-    bool settingsMenuBlocksInput() { return !ui::overlay::touchOwned() && (g_open || g_releaseWait || gtasa::modmgr::blocksInput() || ui::textform::blocksKeys() || gtasa::diag::pageOpen() || gtasa::keymap::view::pageIsOpen() || ui::achpage::pageShown() || ui::mppage::multiplayerShown() || ui::savespage::savesShown() || ui::overlay::holdsInput() || touch::editing()); } // [sa] + the report page; [exit] + the keys of a close, held; [sa] not a menu worked by touch on the second screen
-    bool settingsMenuWaitingForKey() { return (g_open && !g_capturing.empty()) || ui::achpage::typing(); } // [sa] + typing in the Achievements sign-in box
+    void installSettingsMenuCommand()
+    {
+        // menu <page>|close|scroll <0..1> -> ok: the settings menu opened on a page (screenshots of it in hidden runs)
+        ps2control::addCommand("menu", [](const std::string &args, ps2control::Reply reply) {
+            if (args == "close")
+                closeSettingsMenu();
+            else if (args.rfind("scroll ", 0) == 0)
+                scrollSettingsMenu(static_cast<float>(std::atof(args.c_str() + 7)));
+            else if (args.rfind("click ", 0) == 0) // [sa] click FX FY [right]: a mouse click at that point (fractions of the window)
+            {
+                float fx = 0.0f, fy = 0.0f;
+                char side[8] = {};
+                std::sscanf(args.c_str() + 6, "%f %f %7s", &fx, &fy, side);
+                clickSettingsMenu(fx, fy, side[0] == 'r');
+            }
+            else if (args == "state")
+                return reply("ok " + settingsMenuState());
+            else if (args == "rows") // [uipolish2] the page's rows with the length of their help text (tools/ui_audit.py)
+                return reply("ok " + settingsMenuRows());
+            else
+                openSettingsMenu(args);
+            reply("ok");
+        });
+    }
+
+    bool settingsMenuBlocksInput() { return !ui::overlay::touchOwned() && (g_open || g_releaseWait || host::othersOpen() || ui::overlay::holdsInput() || touch::editing()); } // [sa] + the report page; [exit] + the keys of a close, held; [sa] not a menu worked by touch on the second screen
+    bool settingsMenuWaitingForKey() { return (g_open && !g_capturing.empty()) || host::typing(); } // [sa] + typing in another page of the game's
 
     namespace
     {
@@ -1175,25 +1163,8 @@ namespace ui
             overlay::declare({"settings", [] { return g_open; }, [] { openSettingsMenu(""); }, [] { closeSettingsMenu(); },
                               [] { return g_open && g_level >= 0 ? (g_level = -1, true) : false; }});
         }
-        {
-            platform::second::Scope there(gtasa::screen2::menusThere()); // [sa] the second screen's menus (nothing without one)
-            gtasa::modmgr::draw(); // [sa] mod manager: drops, installs, the card page
-            ui::textform::draw();  // [sa] the text form of the Mods pages (rename, find, install path)
-        }
-        gtasa::lua::drawScriptHud(); // [sa] Lua mods: text, boxes and menus a script draws (sa_lua_hud.cpp)
-        gtasa::trainer::draw(); // [sa] G2: F5 trainer (own window, own key); a hidden run draws it only when opened
-        gtasa::achievements::hostFrame(); // [sa] achievements: idle only while the whole game is halted (one atomic load while off)
-        ui::askcard::draw();    // [sa] a question over the game
-        ui::achcard::draw();    // [sa] achievement pop-ups (after the toasts: they keep clear of them); nothing while the list is empty
-        {
-            platform::second::Scope there(gtasa::screen2::menusThere());
-            gtasa::keymap::view::draw(); // [sa] F2 > Keyboard & mouse > Keyboard map
-            ui::achpage::draw();         // [sa] the Achievements page (F2's first page, F5 > Achievements)
-            ui::mppage::draw();          // [sa] the Multiplayer page (F2's first page, F5 > Multiplayer)
-            ui::savespage::draw();       // [sa] the Saves page (F2's first page)
-        }
-        gtasa::diag::frame(); // [sa] F10 report page, report toasts, plugins switched off after errors
-        platform::second::Scope there(gtasa::screen2::menusThere()); // [sa] the settings menu
+        host::drawOthers();
+        platform::second::Scope there(host::onSecondScreen()); // [sa] the settings menu
         touch::setEditorOverlay(&drawEditorHints); // drawn by the touch controls, beside the editor's bar
         touch::setTranslator(&ui::gametext::trs);
         if (ps2control::hiddenMode() && !g_open) // a hidden run opens it only through openSettingsMenu
@@ -1251,9 +1222,9 @@ namespace ui
                 int first = sel; // a heading right above the row stays in view
                 if (first > 0 && rows[static_cast<size_t>(first - 1)].kind == MRow::Header)
                     --first;
-                list::ListView(bodyRect(g), rowLayout(g, n), top).ensureVisible(first, sel);
+                list::ListView(touchmenu::listWindow(g), rowLayout(g, n), top).ensureVisible(first, sel);
             }
-            list::ListView(bodyRect(g), rowLayout(g, n), top).clamp();
+            list::ListView(touchmenu::listWindow(g), rowLayout(g, n), top).clamp();
         };
         if (g.fs != g_lastFs) // Menu size changed (live): the pixel position means something else now
             g_follow = true;
@@ -1262,7 +1233,7 @@ namespace ui
         settle(g_follow);
         if (g_scrollTo >= 0.0f)
         {
-            list::ListView lv(bodyRect(g), rowLayout(g, static_cast<int>(rows.size())), g_top[static_cast<size_t>(g_level + 1)]);
+            list::ListView lv(touchmenu::listWindow(g), rowLayout(g, static_cast<int>(rows.size())), g_top[static_cast<size_t>(g_level + 1)]);
             lv.setOffset(g_scrollTo * lv.maxOffset());
             g_scrollTo = -1.0f;
         }
@@ -1450,7 +1421,7 @@ namespace ui
             auto rowAt = [&](float x, float y) {
                 if (!inPanel(x, y) || y < g.by)
                     return -1;
-                const int i = list::ListView(bodyRect(g), rowLayout(g, n), top).itemAt(x, y);
+                const int i = list::ListView(touchmenu::listWindow(g), rowLayout(g, n), top).itemAt(x, y);
                 return i >= 0 && i < n && selectable(rows[static_cast<size_t>(i)]) ? i : -1;
             };
             if (!relayout)
@@ -1461,7 +1432,7 @@ namespace ui
                     helpcard::scrollCard(hcard, g_helpCard, g_gesture, inPanel(p.x, p.y) ? p.wheel : 0.0f, g.small);
                 else
                 {
-                    list::ListView lv(bodyRect(g), rowLayout(g, n), top);
+                    list::ListView lv(touchmenu::listWindow(g), rowLayout(g, n), top);
                     scrolled = lv.drag(g_gesture, touchmenu::Rect{g.x0, g.by, g.x0 + g.w, g.y0 + g.h}); // a drag from the help well scrolls too
                     if (p.wheel != 0.0f && inPanel(p.x, p.y))
                         lv.scrollBy(-p.wheel * 3.0f * g.rowH), scrolled = true;
@@ -1494,7 +1465,7 @@ namespace ui
                     const MRow &r = rows[static_cast<size_t>(h)];
                     const bool wasSel = h == sel;
                     const touchmenu::Kind kind = rowKind(r);
-                    const touchmenu::RowRects rr = rowRects(r, list::ListView(bodyRect(g), rowLayout(g, n), top).itemTop(h), g, wasSel);
+                    const touchmenu::RowRects rr = rowRects(r, list::ListView(touchmenu::listWindow(g), rowLayout(g, n), top).itemTop(h), g, wasSel);
                     const touchmenu::Do d = touchmenu::decide(kind, touchmenu::hit(rr, kind, tx, ty), wasSel);
                     if (!wasSel)
                         sel = h, g_slot = 0;
@@ -1550,7 +1521,7 @@ namespace ui
         // ================= drawing =================
         const int n = static_cast<int>(rows.size());
         const int sel = g_sel[static_cast<size_t>(g_level + 1)];
-        const list::ListView lview(bodyRect(g), rowLayout(g, n), g_top[static_cast<size_t>(g_level + 1)]);
+        const list::ListView lview(touchmenu::listWindow(g), rowLayout(g, n), g_top[static_cast<size_t>(g_level + 1)]);
         int vFirst = 0, vLast = -1;
         lview.visible(vFirst, vLast);
         const int top_ = lview.firstIndex();

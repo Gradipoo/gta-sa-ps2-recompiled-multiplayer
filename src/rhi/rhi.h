@@ -347,6 +347,8 @@ namespace rhi
         // [sa] the card's own memory in bytes; 0 where the GPU shares the computer's memory (phones, Apple, integrated graphics)
         // or the backend cannot say. src/game/sa_texmod.cpp limits texture packs by it
         virtual uint64_t ownMemoryBytes() const { return 0; }
+        // [sa] the longest side a 2D texture may have
+        virtual uint32_t maxTextureSide() const { return 16384u; }
         // [sa] the GPU sits in the processor and shares its power
         virtual bool sharesProcessor() const { return ownMemoryBytes() == 0u; }
 
@@ -358,7 +360,7 @@ namespace rhi
         // Waits for the GPU and copies a region out (RGBA8 / R32F only). Slow: screenshots, dumps, tests.
         virtual bool readTexture(Texture &texture, uint32_t x, uint32_t y, uint32_t width, uint32_t height, void *out,
                                  uint32_t rowPitch = 0) = 0;
-        // [sa] Gameplay recording (game/sa_record.h): an RGBA8 region copied out without waiting - the copy is queued
+        // [sa] Gameplay recording (core/capture/record.h): an RGBA8 region copied out without waiting - the copy is queued
         // with this frame's work and done() turns true when the GPU has run it (a frame or two later). Data and done()
         // may be read from any thread; the result may outlive nothing but the device. Backends without their own
         // (D3D11, Vulkan, null for now) read synchronously here (one GPU wait) and hand back a finished result.
@@ -368,6 +370,8 @@ namespace rhi
         // a multisampled texture averaged into a single-sampled one of the same size and format
         // [gta-recomp] width / height > 0: only [0, width) x [0, height) (the rest of dst keeps its contents; D3D11: all of it)
         virtual void resolveTexture(Texture &dst, Texture &src, uint32_t width = 0, uint32_t height = 0) = 0;
+        // [sa] ... and a multisampled depth buffer too (D32F)
+        virtual bool resolvesDepth() const { return false; }
         // the mip chain of a texture made with mipLevels 0, from level 0
         virtual void generateMips(Texture &texture) = 0;
         // A sampled RGBA8 texture with its mip chain given: `levels[i]` is level i (max(1, width >> i) x max(1, height >>
@@ -535,6 +539,8 @@ namespace rhi
     std::unique_ptr<Device> createDevice(const DeviceDesc &desc, std::string &error);
     // [sa] Device::ownMemoryBytes of the last device made, readable on any thread (0 before the first one)
     uint64_t cardMemoryBytes();
+    // [sa] Device::maxTextureSide of the last device made, the same way (16384 before the first one)
+    uint32_t maxTextureSide();
 
     // The backends (rhi.cpp calls them; each exists only when built).
     std::unique_ptr<Device> createD3D11Device(const DeviceDesc &desc, std::string &error);

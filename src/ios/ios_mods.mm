@@ -1,14 +1,14 @@
 // [ios] RETIRED with the UIKit launcher (ios_launcher_legacy.mm; built only with SA_IOS_LEGACY_LAUNCHER): its Mods
 // button (ios_app.h, docs/MODS.md "On Android and iPad"): install a mod from the document picker
 // (a .zip, a folder, or one mod file, opened in place), switch installed mods on / off, remove one. A thin shim: the
-// checks, the layout, the list and the switch are the shared installer's (src/game/sa_mod_install.h), the same code the
+// checks, the layout, the list and the switch are the shared installer's (src/core/mods/mod_install.h), the same code the
 // Android launcher calls. The mods folder is Documents/mods, so the Files app shows it too and a mod folder can simply be
 // dropped there.
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
-#include "game/sa_mod_install.h"
+#include "core/mods/mod_install.h"
 #include "ios/ios_app.h"
 #include "platform/platform.h"
 
@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace mi = gtasa::modinstall;
+namespace mi = core::modinstall;
 
 namespace
 {

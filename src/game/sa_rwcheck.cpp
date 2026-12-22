@@ -35,7 +35,7 @@
 // search would never end) is logged with the streaming state. `txdscan` control command: the same check on every TXD slot.
 #include "game/sa_ramview.h"
 #include "game/sa_rwcheck.h"
-#include "game/sa_hook.h" // [sa] sa_hook::replace
+#include "core/guest/hook.h" // [sa] core::hook::replace
 #include "game/sa_guest.h" // [sa] bugs3: inSpan / load / store
 #include "game/sa_wideids.h" // kStreamingInfo, kTxdBase
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
@@ -549,10 +549,10 @@ namespace gtasa::rwcheck
                    " finds_bad=" + std::to_string(g_txdBad.load()) + " below_zero=" + std::to_string(negative) + first;
         }
 
-        // "[sa-rwguard] cannot hook 0x..." on a failure (game/sa_hook.h)
+        // "[sa-rwguard] cannot hook 0x..." on a failure (core/guest/hook.h)
         bool hook(PS2Runtime &runtime, uint32_t addr, PS2Runtime::RecompiledFunction fn, PS2Runtime::RecompiledFunction &orig)
         {
-            return sa_hook::replace(runtime, addr, fn, orig, "rwguard");
+            return core::hook::replace(runtime, addr, fn, orig, "rwguard");
         }
     }
 

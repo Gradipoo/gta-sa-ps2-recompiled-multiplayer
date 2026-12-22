@@ -4,6 +4,7 @@
 #include "game/sa_addr.h" // the map screen's guest addresses
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
+#include "core/input/picture_mouse.h"
 #include "game/sa_controls.h"
 #include "platform/platform.h"
 #include "render/presenter.h"
@@ -60,12 +61,7 @@ namespace gtasa::mapmenu
         }
         void wrf(uint8_t *ram, uint32_t a, float v) { std::memcpy(ram + a, &v, 4); }
 
-        struct Pointer // the mouse in the game's 640 x 448 picture
-        {
-            bool valid = false;
-            float x = 0, y = 0;
-            int buttons = 0; // 1 left, 2 right, 4 middle
-        };
+        using core::picturemouse::Pointer; // the mouse in the game's 640 x 448 picture
         // hidden runs: `mapmouse X Y B` (-1: the real mouse)
         std::atomic<int> g_injOn{0}, g_injX{0}, g_injY{0}, g_injButtons{0};
 
@@ -103,22 +99,8 @@ namespace gtasa::mapmenu
                 p.buttons = g_injButtons.load(std::memory_order_relaxed);
                 return p;
             }
-            float mx = 0, my = 0;
-            int w = 0, h = 0;
-            platform::windowSize(w, h);
-            if (!platform::mousePosition(mx, my) || w <= 0 || h <= 0)
-                return p;
             // the 4:3 picture of a menu inside the game's frame, as the presenter places it
-            float x0 = 0, y0 = 0, fw = 0, fh = 0;
-            present::fitRect(present::displayAspect(false), present::displayAspect(true), static_cast<float>(w), static_cast<float>(h), x0, y0, fw, fh);
-            if (fw <= 1.0f || fh <= 1.0f)
-                return p;
-            p.x = (mx - x0) * 640.0f / fw;
-            p.y = (my - y0) * 448.0f / fh;
-            p.valid = p.x >= 0.0f && p.x < 640.0f && p.y >= 0.0f && p.y < 448.0f;
-            p.buttons = (platform::mouseDown(platform::MOUSE_LEFT) ? 1 : 0) | (platform::mouseDown(platform::MOUSE_RIGHT) ? 2 : 0) |
-                        (platform::mouseDown(platform::MOUSE_MIDDLE) ? 4 : 0);
-            return p;
+            return core::picturemouse::mouseInPicture(present::displayAspect(false), present::displayAspect(true));
         }
 
         bool markerSet(const uint8_t *ram) { return rdu(ram, kTargetBlip) != 0u; }

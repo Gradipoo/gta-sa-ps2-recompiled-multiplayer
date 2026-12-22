@@ -7,7 +7,7 @@ trainer places and reads `perf` for a while at each, per performance profile.
     python3 tools/android_perf.py --port 51031 --places 5,0,24 --settle 12 --samples 8 --keep-profile
 
 Scenes are trainer place indexes (`trainer place list`). The profile is applied with the same `setting` keys as
-src/game/sa_profile_pick.cpp. Output: one CSV row per (profile, scene) with medians of the 1 s readings, plus a table.
+src/core/display/gpu_pick.cpp and src/game/sa_profile_pick.cpp. Output: one CSV row per (profile, scene) with medians of the 1 s readings, plus a table.
 """
 import argparse
 import csv

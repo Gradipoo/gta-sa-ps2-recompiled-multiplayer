@@ -255,7 +255,7 @@ namespace screens
                 if (!current)
                 {
                     std::error_code ec;
-                    const bool built = fs::is_regular_file(app.build / launcher::os::kGameExe, ec);
+                    const bool built = fs::is_regular_file(app.gameBuild() / app.gameExe(), ec);
                     text.push_back({tr("The game is built again there. Settings and disc come along.") +
                                         (built ? " " + trf("The current build stays in {0} until you delete it.", {launcher::pathText(app.build)}) : std::string()),
                                     0});
@@ -276,6 +276,34 @@ namespace screens
         }
     }
 
+    // "Make the disc image smaller?": once, when the first setup is done and nothing else is going on. Being shown counts as asked.
+    static void offerShrink(App &app)
+    {
+        if (shell.shrinkWanted && !app.busy() && !app.gameRunning)
+        {
+            shell.shrinkWanted = false;
+            app.startShrinkDisc();
+            return;
+        }
+        if (app.settings.discOffer != "due")
+            return;
+        const bool calm = shell.dialog == Dialog::None && shell.dialogT <= 0.001f && shell.sheet == Sheet::None && shell.mode != Mode::Task &&
+                          !app.busy() && !app.updatePanelOpen && app.abnormalReason.empty() && !platform::window.minimized && canPlay(app);
+        if (!calm)
+            shell.shrinkChecked = false;
+        else if (ui::state.time - shell.modeSince < 0.8)
+            ui::keepAnimating(); // the page arrives first
+        else if (!shell.shrinkChecked)
+        {
+            shell.shrinkChecked = true;
+            if (app.shrinkOfferDue())
+            {
+                app.shrinkOfferShown();
+                openDialog(Dialog::ShrinkDisc);
+            }
+        }
+    }
+
     void drawDialogs(Rect window)
     {
         App &app = *shell.app;
@@ -291,6 +319,8 @@ namespace screens
             app.abnormalAsk = false;
             openDialog(Dialog::Crashed);
         }
+        else
+            offerShrink(app);
         if (shell.dialog != Dialog::None)
             shell.dialogShown = shell.dialog;
         if (shell.dialog == Dialog::None && shell.dialogT <= 0.001f)
@@ -309,6 +339,7 @@ namespace screens
         const bool leaving = shell.dialog == Dialog::None;
         if (leaving)
             ui::pushDisabled(); // drawn, not touchable
+        const bool copyLost = app.task && app.task->kind == "disc_shrink"; // this one starts again from the beginning
         switch (shell.dialogShown)
         {
         case Dialog::Restore:
@@ -336,11 +367,27 @@ namespace screens
                 shell.dialog = Dialog::None;
             break;
         }
+        case Dialog::CleanBuild:
+        {
+            const int r = dialogBox(window, t, tr("Delete build files?"),
+                                    {{trf("This only frees disk space ({0}). It does not make the game faster.",
+                                          {gigabytes(double(std::max<long long>(app.buildFilesBytes, 0)))}),
+                                      0},
+                                     {tr("The game keeps working, but the next update has to build everything again. That can take 10 to 30 minutes or more. Only do this if you need the space."),
+                                      theme::kAmber}},
+                                    {{tr("Delete"), ButtonStyle::Danger, 1}, {tr("Cancel"), ButtonStyle::Ghost, 0}});
+            if (r == 1)
+                app.startCleanBuild();
+            if (r >= 0)
+                shell.dialog = Dialog::None;
+            break;
+        }
         case Dialog::Quit:
         {
             const std::string what = app.task ? app.task->title : std::string(tr("A task"));
             const int r = dialogBox(window, t, tr("Stop and close?"),
-                                    {{trf("{0} is still running. Closing stops it, and it can resume later.", {what}), 0}},
+                                    {{copyLost ? tr("The unfinished copy is thrown away. Your .iso stays as it is.")
+                                                : trf("{0} is still running. Closing stops it, and it can resume later.", {what}), 0}},
                                     {{tr("Stop and close"), ButtonStyle::Danger, 1}, {tr("Keep it running"), ButtonStyle::Ghost, 0}});
             if (r == 1)
             {
@@ -354,7 +401,8 @@ namespace screens
         case Dialog::CancelTask:
         {
             const std::string what = app.task ? app.task->title : std::string(tr("The task"));
-            const std::string text = trf("{0} will stop now. It can resume later.", {what});
+            const std::string text = copyLost ? tr("The unfinished copy is thrown away. Your .iso stays as it is.")
+                                              : trf("{0} will stop now. It can resume later.", {what});
             const int r = dialogBox(window, t, tr("Stop now?"), {{text, 0}},
                                     {{tr("Stop"), ButtonStyle::Danger, 1}, {tr("Keep going"), ButtonStyle::Ghost, 0}});
             if (r == 1)
@@ -382,6 +430,17 @@ namespace screens
                 else
                     app.startReport(false);
             }
+            if (r >= 0)
+                shell.dialog = Dialog::None;
+            break;
+        }
+        case Dialog::ShrinkDisc:
+        {
+            const int r = dialogBox(window, t, tr("Make the disc image smaller?"),
+                                    {{shrinkText(app), theme::kText},
+                                     {tr("It takes a few minutes. You get the space once you delete the .iso yourself. You can also do this later in Settings > Your data."), 0}},
+                                    {{tr("Make it smaller"), ButtonStyle::Primary, 1}, {tr("Skip"), ButtonStyle::Ghost, 0}});
+            shell.shrinkWanted = shell.shrinkWanted || r == 1;
             if (r >= 0)
                 shell.dialog = Dialog::None;
             break;

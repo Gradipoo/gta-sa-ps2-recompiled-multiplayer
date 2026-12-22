@@ -221,7 +221,7 @@ build/sa /path/to/your/sa.iso
 ```
 
 Design notes are in [DESIGN](docs/DESIGN.md), changes to the runtime in
-[PS2Recomp patches](docs/PS2RECOMP_PATCHES.md), and everything else in the [documentation index](docs/README.md).
+[PS2Recomp patches](docs/PS2RECOMP_PATCHES.md), San Andreas' own in [SA patches](docs/SA_PATCHES.md), and everything else in the [documentation index](docs/README.md).
 
 ## Credits and licence
 

@@ -136,6 +136,7 @@ public:
                              uint32_t a3,
                              uint32_t *resultAddress) override;
     bool sendSifCommand(uint32_t commandId, const void *packet, size_t packetSize) override;
+    uint32_t eeRpcServer(uint32_t sid) const override; // [sa]
 
     void log(ps2x::iop::LogLevel level, std::string_view message) override;
 

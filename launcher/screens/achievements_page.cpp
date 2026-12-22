@@ -25,9 +25,9 @@ namespace screens
     using core::withAlpha;
     using ui::ButtonStyle;
     namespace ach = launcher::achievements;
-    using gtasa::ach::CatalogEntry;
-    using gtasa::ach::Failure;
-    using gtasa::ach::State;
+    using core::ach::CatalogEntry;
+    using core::ach::Failure;
+    using core::ach::State;
 
     namespace
     {
@@ -47,7 +47,7 @@ namespace screens
             std::string password;
             bool reveal = false;
             bool focusUser = false, focusPassword = false; // a Tab, an Enter: the focus moves on next frame
-            int filter = 0; // gtasa::ach::Filter
+            int filter = 0; // core::ach::Filter
             bool opened = false;
             std::string signInNote; // set when the page asked for a sign-in this frame (the field of the user stays)
             std::map<std::string, Badge> badges;
@@ -185,11 +185,11 @@ namespace screens
             divider(r, y);
             eyebrowRow(r, y, tr("ABOUT ACHIEVEMENTS"));
             para(r, y, tr("Your unlocks count as casual. There is no hardcore mode."), theme::kDim, 640);
-            para(r, y, tr("They turn off for the session when you use cheats, the trainer, the tuning garage, a CLEO script, or a data or Lua mod that changes the game."), theme::kDim, 640);
+            para(r, y, tr(core::kGame.achievementsOff ? core::kGame.achievementsOff : TR_NOOP("They turn off for the session when you use cheats, the trainer, the tuning garage, a CLEO script, or a data or Lua mod that changes the game.")), theme::kDim, 640);
             para(r, y, tr("What is sent, and only to retroachievements.org: your user name and password once, to sign in; then a sign-in key (not your password), the game's version, and your unlocks. Nothing is sent while this is off."), theme::kDim, 640);
             (void)app;
             if (ui::button(tr("Privacy"), {r.x, y, ui::buttonWidth(tr("Privacy"), theme::icon::kHelp), px(theme::tap(34))}, ButtonStyle::Ghost, theme::icon::kHelp))
-                openHelp("PRIVACY.md");
+                openHelp("docs/PRIVACY.md");
             y += px(theme::tap(34) + 6);
         }
 
@@ -373,13 +373,13 @@ namespace screens
             g.askedAtOpen = true;
             ach::refreshList();
         }
-        const gtasa::ach::CatalogData &list = ach::catalogList();
+        const core::ach::CatalogData &list = ach::catalogList();
         const bool narrow = r.w < px(520);
         if (list.valid)
         {
-            const gtasa::ach::CatalogTotals &t = list.totals;
+            const core::ach::CatalogTotals &t = list.totals;
             const std::string header =
-                trf("{0} of {1} unlocked, {2} of {3} points, casual", { // = gtasa::ach::kHeaderFormat (the extractor needs the literal here)
+                trf("{0} of {1} unlocked, {2} of {3} points, casual", { // = core::ach::kHeaderFormat (the extractor needs the literal here)
                     std::to_string(t.unlocked), std::to_string(t.total), std::to_string(t.points), std::to_string(t.pointsTotal)});
             const float hh = ui::paragraphHeight(kFontSemibold, px(theme::bodyText()), r.w, header);
             ui::paragraph(kFontSemibold, px(theme::bodyText()), {r.x, y, r.w, 0}, theme::kText, header, 1.25f);
@@ -442,7 +442,7 @@ namespace screens
             int shown = 0;
             for (const CatalogEntry &e : list.entries)
             {
-                if (!gtasa::ach::passes(e, gtasa::ach::Filter(g.filter)))
+                if (!core::ach::passes(e, core::ach::Filter(g.filter)))
                     continue;
                 const Rect row{r.x, y + float(shown) * (rowH + gap), r.w, rowH};
                 ++shown;

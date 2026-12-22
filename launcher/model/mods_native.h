@@ -1,7 +1,7 @@
 // The mods folder without Python: the same operations as tools/mods.py (list, install, install-inbox, enable, disable,
 // enable-all, disable-all, earlier, later, order, remove), in plain C++17 and the standard library, so a launcher that cannot
 // start a process (a phone: model/caps.h runsTools off) has a working Mods page. The installing is
-// src/game/sa_mod_install.cpp (the phone installer); the folder layout, modmanager.ini, the load order and the answers'
+// src/core/mods/mod_install.cpp (the phone installer); the folder layout, modmanager.ini, the load order and the answers'
 // JSON are tools/mods.py's. tools/mods_parity_check.py runs both on the same folders and compares.
 //
 // Nothing here uses the launcher's types, so the parity test builds it on its own (tests/mods_native/).

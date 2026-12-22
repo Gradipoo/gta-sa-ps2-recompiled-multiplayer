@@ -67,7 +67,7 @@
         {
             if (!g_farCarCall || g_checkpointUnwind)
                 return g_origCoors(rdram, ctx, runtime);
-            sa_hook::CheckpointDefer defer(&runtime->eeScheduler()); // the kept nodes below must be put back
+            core::hook::CheckpointDefer defer(&runtime->eeScheduler()); // the kept nodes below must be put back
             const R5900Context in = *ctx;
             const uint32_t pos = GPR_U32(ctx, 4) & sa_guest::kKsegMask, out = GPR_U32(ctx, 6) & sa_guest::kKsegMask;
             const uint32_t ends[2] = {GPR_U32(ctx, 7) & sa_guest::kKsegMask, GPR_U32(ctx, 8) & sa_guest::kKsegMask}, share = GPR_U32(ctx, 9) & sa_guest::kKsegMask;

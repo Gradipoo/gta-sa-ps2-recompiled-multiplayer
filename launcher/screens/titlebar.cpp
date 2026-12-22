@@ -3,6 +3,7 @@
 // and the system menu stay the OS's own. macOS: its own traffic lights stay (top left), so none are drawn here.
 #include "shell.h"
 
+#include "model/game_part.h"
 #include "core/i18n.h"
 #include "platform/platform.h"
 
@@ -56,6 +57,13 @@ namespace screens
             return in.clicked;
         }
 
+    }
+
+    // what Setup is called where the disc is all there is to set up
+    static const char *navText(bool setup, const char *text)
+    {
+        const launcher::Caps &c = launcher::caps();
+        return setup && !c.hasSetupPipeline && !c.hasPackImport ? TR_NOOP("Disc") : text;
     }
 
     // the mark: a low sun, cut by two thin bands of haze, sinking behind a ridge in Grove green (make_icon.py's scene,
@@ -156,6 +164,81 @@ namespace screens
         setLayer(previous);
     }
 
+    namespace
+    {
+        // the titles' tabs (core/game.h kTitles, and the game part's own): the open one bright on a pill, the others quiet until hovered
+        struct TitleTab
+        {
+            const char *name;
+            const core::Title *title; // null: the part's
+            float width;
+        };
+
+        std::vector<TitleTab> titleTabs(const App &app)
+        {
+            std::vector<TitleTab> out;
+            if (!app.hasTabs())
+                return out;
+            for (const core::Title &t : core::kTitles)
+                out.push_back({t.title, &t, 0});
+            if (const char *part = launcher::gamePart().tab())
+                out.push_back({part, nullptr, 0});
+            for (TitleTab &t : out)
+                t.width = measure(kFontSemibold, px(12.5f), t.name) + px(22);
+            return out;
+        }
+
+        bool titleTab(const TitleTab &tab, Rect r, bool active, bool enabled)
+        {
+            const ui::Interaction in = ui::interact(ui::id(tab.name), r, true);
+            ui::Widget &w = *in.w;
+            if (w.fresh)
+                w.t = active ? 1.0f : 0.0f;
+            ui::animate(w.t, active ? 1.0f : 0.0f, 16);
+            const Rect pillRect = r.inset(0, px(8));
+            rect(pillRect, theme::ink(0.10f * w.t + (enabled ? 0.05f * w.hover : 0.0f)), px(8));
+            const Color idle = enabled ? mix(theme::touchFirst ? theme::kDim : theme::kFaint, theme::kDim, w.hover) : theme::kFaint;
+            label(kFontSemibold, px(12.5f), {r.x + px(10), r.y, r.w - px(12), r.h},
+                  mix(idle, platform::window.focused ? theme::kText : theme::kDim, w.t), tab.name);
+            if (w.focus > 0.01f)
+                outline(pillRect.inset(-px(2)), withAlpha(theme::kPink, w.focus * 0.85f), px(2), px(9));
+            return in.clicked && enabled && !active;
+        }
+
+        void titleTabRow(App &app, const std::vector<TitleTab> &tabs, Rect &left, std::vector<Rect> *hits)
+        {
+            std::string why;
+            const bool can = app.canSwitch(&why);
+            for (const TitleTab &t : tabs)
+            {
+                const Rect tab = core::cutLeft(left, t.width);
+                const bool active = t.title ? !app.partTab && app.gameId == t.title->id : app.partTab;
+                if (hits)
+                    hits->push_back(tab);
+                if (titleTab(t, tab, active, can) && (t.title ? app.selectTitle(t.title->id) : app.selectPartTab()))
+                    shell.sheet = Sheet::None;
+                if (!can && !active)
+                    ui::tooltip(ui::id(t.name), tab, why);
+            }
+        }
+    }
+
+    float drawTitleSwitch(float x, float y, float w)
+    {
+        std::vector<TitleTab> tabs = titleTabs(*shell.app);
+        float all = 0;
+        for (const TitleTab &t : tabs)
+            all += t.width;
+        if (tabs.empty())
+            return 0;
+        for (TitleTab &t : tabs)
+            t.width *= std::min(1.0f, w / all);
+        const float inset = px(10); // the first name, not its pill, stands on the page's edge
+        Rect row{x - inset, y, std::min(w, all) + inset, px(theme::tap(40))};
+        titleTabRow(*shell.app, tabs, row, nullptr);
+        return std::min(w, all);
+    }
+
     float drawTitleBar(Rect window)
     {
         App &app = *shell.app;
@@ -198,8 +281,12 @@ namespace screens
                             {TR_NOOP("Mods"), theme::icon::kList, Sheet::Mods}};
         // What fits, from most to least room: every name and the version; every name; icons with Media still named (the
         // page people look for); icons alone; icons alone without the brand's words (a very narrow window: the mark stays).
-        const char *name = "GTA San Andreas Recompiled";
-        const float nameW = measure(kFontSemibold, px(12.5f), name);
+        const char *name = core::kGame.name;
+        const std::vector<TitleTab> tabs = titleTabs(app); // in place of the name, when there is more than one title
+        float tabsW = 0;
+        for (const TitleTab &t : tabs)
+            tabsW += t.width;
+        const float nameW = tabs.empty() ? measure(kFontSemibold, px(12.5f), name) : tabsW;
 #if defined(__APPLE__)
         const float rightLimit = bar.right() - px(10);
 #else
@@ -209,7 +296,7 @@ namespace screens
         for (const Nav &n : navs)
             if (sheetAvailable(n.sheet))
             {
-                const float wl = measure(kFontBody, px(theme::smallText()), tr(n.text)) + px(46);
+                const float wl = measure(kFontBody, px(theme::smallText()), tr(navText(n.setup, n.text))) + px(46);
                 fullW += wl + px(4);
                 iconsW += px(38) + px(4);
                 if (n.sheet == Sheet::Media)
@@ -220,10 +307,10 @@ namespace screens
         const bool showVersion = window.w > px(1040) && brandFull + px(260) + fullW <= room;
         const bool compact = brandFull + fullW > room;
         const bool mediaNamed = !compact || brandFull + iconsW + mediaW <= room;
-        const bool showName = brandFull + iconsW <= room;
+        const bool showName = !tabs.empty() || brandFull + iconsW <= room; // the tabs are never left out
         {
             const bool focused = platform::window.focused;
-            const float w = showName ? nameW : -px(20);
+            const float w = showName && tabs.empty() ? nameW : -px(20);
             // the logo and the name are the way home: they close any page and show the game (or Setup, while it is needed)
             const Rect brand{left.x - px(6), bar.y + px(7), px(26) + w + px(20), h - px(14)};
             hits.push_back(brand);
@@ -235,9 +322,15 @@ namespace screens
                 shell.setupOpen = false;
                 shell.pinnedStep = -1;
             }
-            sunLogo(left.x + px(9), bar.cy() - px(1), px(8));
+            if (!launcher::gamePart().drawLogo({left.x, bar.cy() - px(9), px(18), px(18)}))
+                sunLogo(left.x + px(9), bar.cy() - px(1), px(8));
             core::cutLeft(left, px(26));
-            if (showName)
+            if (!tabs.empty())
+            {
+                titleTabRow(app, tabs, left, &hits);
+                core::cutLeft(left, px(12));
+            }
+            else if (showName)
             {
                 label(kFontSemibold, px(12.5f), {left.x, bar.y, w + px(4), h}, focused ? theme::kText : theme::kDim, name);
                 core::cutLeft(left, w + px(12));
@@ -272,7 +365,7 @@ namespace screens
         {
             if (!sheetAvailable(n.sheet))
                 continue;
-            const std::string &text = tr(n.text);
+            const std::string &text = tr(navText(n.setup, n.text));
             const bool iconOnly = compact && !(n.sheet == Sheet::Media && mediaNamed);
             const float w = iconOnly ? px(38) : measure(kFontBody, px(theme::smallText()), text) + px(46);
             const Rect r = core::cutRight(right, w);

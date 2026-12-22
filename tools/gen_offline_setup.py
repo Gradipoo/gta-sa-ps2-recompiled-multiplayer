@@ -102,8 +102,8 @@ def pins_problems(entries):
             e = by_id.get("lib-" + d["name"].lower())
             if not e or p not in e["platforms"]:
                 out.append("lib-%s: missing, or not listed for %s" % (d["name"].lower(), p))
-            elif d["name"] != "nlohmann_json" and not e["url"].endswith("/refs/tags/%s.zip" % d["tag"]):
-                out.append("lib-%s: url is not the zip of tag %s" % (d["name"].lower(), d["tag"]))
+            elif d["name"] != "nlohmann_json" and not e["url"].endswith(("/archive/%s.zip" if deps.is_commit(d["tag"]) else "/refs/tags/%s.zip") % d["tag"]):
+                out.append("lib-%s: url is not the zip of %s" % (d["name"].lower(), d["tag"]))
             elif d["name"] == "nlohmann_json":
                 want("lib-nlohmann_json", sha256=deps.HASHES["json.tar.xz@%s" % d["tag"]])
         if ffmpeg:
@@ -149,6 +149,11 @@ def where(e):
     return d
 
 
+def script(path):
+    """A tool's name for the page; without its folder when this source (another game's public repository) does not have it."""
+    return "`%s`" % (path if os.path.exists(os.path.join(ROOT, path)) else os.path.basename(path))
+
+
 def doc_text(entries):
     L = []
     w = L.append
@@ -177,6 +182,10 @@ def doc_text(entries):
       "one for your setup. SHA-256 is a checksum: when one is listed, the launcher (and the build) compare the file with it, "
       "and a file that differs is not used (a blocked download often arrives cut short or replaced by a web page).")
     w("")
+    w("The folder names and the release pages under *Updates* are San Andreas'. For Bully, the launcher's **Open folder** button shows "
+      "where its files go, and its updates come from its own release page. GTA Stories has a page of its own for this, "
+      "`games/stories/docs/OFFLINE_SETUP.md`.")
+    w("")
     for g, title in GROUPS:
         items = [e for e in entries if e["group"] == g]
         if not items:
@@ -202,7 +211,8 @@ def doc_text(entries):
     w("")
     w("- Build tools (`<data>/build-tools`): `tools/toolchain.py` uses an archive that is already there when its SHA-256 is the pinned one, and unpacks it.")
     w("- Libraries (`<source>/deps/<Name>`): a folder there replaces the library's download (`tools/deps.py`, FETCHCONTENT_SOURCE_DIR). FFmpeg's archive is read from `deps/`.")
-    w("- Android (`<data>/android`): `tools/android_deps.py` adopts a GitHub zip of the pinned commit unzipped into `deps/`; `tools/android_env.py` unpacks a JDK or command-line tools archive saved in `env/downloads/`.")
+    w("- Android (`<data>/android`): %s adopts a GitHub zip of the pinned commit unzipped into `deps/`; %s unpacks a JDK or command-line tools archive saved in `env/downloads/`."
+      % (script("tools/android_deps.py"), script("tools/android_env.py")))
     w("- Another way for everything at once: on a computer that can download, run `python3 tools/deps.py fetch DIR` (add `--platform android` for the phone libraries) and copy DIR to `<source>/deps`.")
     w("")
     return "\n".join(L)

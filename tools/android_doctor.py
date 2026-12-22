@@ -36,6 +36,7 @@ import android_deps  # noqa: E402
 import android_env  # noqa: E402
 import android_keys  # noqa: E402
 import android_pins as pins  # noqa: E402
+import games  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXE = ".exe" if os.name == "nt" else ""
@@ -203,7 +204,7 @@ def item(item_id, name, ok, detail, fix=None, mb=0, needs_licence=False):
 
 def report(with_phones=True, check_licences=True, all_licences=False):
     sdk = android_env.find_sdk()
-    setup_cmd = "python3 tools/android.py setup"
+    setup_cmd = games.android_command("setup")
     items = []
     j_ok, j_detail = java_state()
     items.append(item("jdk", "Java %d+ (JDK)" % pins.JDK_MAJOR, j_ok, j_detail, setup_cmd, pins.JDK_MB))
@@ -219,7 +220,7 @@ def report(with_phones=True, check_licences=True, all_licences=False):
         items.append(item("licences", "Android SDK licences", lic["accepted"],
                           "accepted" if lic["accepted"] else ("%d to accept" % len(lic["pending"]) if lic["known"] else
                                                               lic.get("reason") or "not checked: Java or the command-line tools are missing"),
-                          "python3 tools/android.py licences  (read them), then python3 tools/android.py accept-licences"))
+                          games.android_command("licences") + "  (read them), then " + games.android_command("accept-licences")))
     g_ok, g_detail = gradle_state()
     items.append(item("gradle", "Gradle %s" % pins.GRADLE_VERSION, g_ok, g_detail, setup_cmd, 130))
     present = sum(1 for n, _, c in android_deps.all_items() if android_deps.find(n, c))
@@ -239,7 +240,7 @@ def report(with_phones=True, check_licences=True, all_licences=False):
     items.append({"id": "release_key", "name": "Release key (only for an APK to hand out)", "ok": key["exists"] and key["password_available"],
                   "optional": True, "detail": ("%s, certificate %s" % (key["keystore"], key["fingerprint_sha256"][:23] + "...")) if key["exists"]
                   else "none yet: only needed for `build --release`",
-                  "fix": None if key["exists"] and key["password_available"] else {"command": "python3 tools/android.py keygen --auto", "download_mb": 0, "needs_licence": False}})
+                  "fix": None if key["exists"] and key["password_available"] else {"command": games.android_command("keygen --auto"), "download_mb": 0, "needs_licence": False}})
     adb = shutil.which("adb") or (os.path.join(sdk, "platform-tools", "adb" + EXE) if sdk else "")
     phones = []
     if with_phones and adb and os.path.isfile(adb):
@@ -295,8 +296,8 @@ def setup(accept=False, dry_run=False, all_licences=False):
             lic = licences(sdk, all_licences)
             if not lic["accepted"]:
                 if not accept:
-                    return fail("licences_pending", "the Android SDK licences must be accepted first: python3 tools/android.py "
-                                "licences shows them, then run setup again with --accept-licenses",
+                    return fail("licences_pending", "the Android SDK licences must be accepted first: %s shows them, then run setup again "
+                                "with --accept-licenses" % games.android_command("licences"),
                                 licences=[l["id"] for l in lic["pending"]])
                 event(stage="licences", title="Accepting the Android SDK licences")
                 if not accept_licences(sdk, all_licences):
@@ -332,5 +333,5 @@ def main_licences(as_json, all_licences=False):
     else:
         for l in r["pending"]:
             print("== %s ==\n%s\n" % (l["id"], l["text"]))
-        print(r.get("reason") or "Accept them with: python3 tools/android.py accept-licences")
+        print(r.get("reason") or "Accept them with: " + games.android_command("accept-licences"))
     return 0 if r["accepted"] else 1

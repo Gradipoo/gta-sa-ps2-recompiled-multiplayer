@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hidden-run check of the achievement pop-ups (src/ui/achievement_card.*, docs/UX_MENUS.md "Achievement pop-ups"): one silent
+"""Hidden-run check of the achievement pop-ups (src/core/achievements/card.*, docs/UX_MENUS.md "Achievement pop-ups"): one silent
 hidden game (tools/gamectl.py HiddenGame), screenshots of the demo cards (`achcard demo ...`) on foot with the HUD up, in a
 car with the radar, with the touch overlay on, in a portrait phone window, at 4K, with a long German-length text and with
 `many`; the card's place and state are read back with `achcard state`.

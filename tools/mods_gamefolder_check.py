@@ -93,7 +93,7 @@ def installed(files, wrapper, as_zip):
     return root, made, list(mods.NOTES)
 
 
-def run_case(name, wrapper, as_zip, expect=("CLEO scripts", "Cars", "Fixes", "Weapons")):
+def run_case(name, wrapper, as_zip, expect=("Big Pack", "CLEO scripts", "Cars", "Fixes", "Weapons")):
     root, made, notes = installed(GAME, wrapper, as_zip)
     files = files_below(root)
     names = sorted(made)
@@ -114,50 +114,40 @@ def run_case(name, wrapper, as_zip, expect=("CLEO scripts", "Cars", "Fixes", "We
 
 
 def main():
-    saved = (mods.MAX_IMG_ARCHIVED, mods.MAX_IMG_FOLDER)
-    mods.MAX_IMG_ARCHIVED = 1000  # the synthetic stand-in for "an .img over 8 GB out of a zip"
+    for wrapper in ("Fake Game 20th Anniversary", ""):
+        run_case("zip %s" % (wrapper or "(no wrapper)"), wrapper, True)
+    run_case("folder", "Outer/Fake Game 20th Anniversary", False)
+    root, made, _ = installed(GAME, "Fake Game 20th Anniversary", False)
+    check("priority=30" in open(os.path.join(root, "Big Pack", "mod.ini")).read(), "folder: the big part keeps its pack priority 30")
+    # a pack that is not a game folder is laid out as before
+    plain = {"modloader/modloader.ini": b"[Profiles.Default.Priority]\nA = 80\n", "modloader/A/a.dff": b"d", "modloader/B/b.dff": b"d"}
+    root, made, notes = installed(plain, "", True)
+    check(sorted(made) == ["A", "B"] and "priority=80" in open(os.path.join(root, "A", "mod.ini")).read(),
+          "a plain modloader/ zip: one mod per folder, priority from modloader.ini (%s)" % sorted(made))
+    check(not any(n.startswith("Left out") for n in notes), "a plain modloader/ zip leaves nothing out")
+    loose = {"models/a.dff": b"d", "data/b.dat": b"x", "readme.txt": b"r"}
+    root, made, notes = installed(loose, "Some Mod", True)
+    check(len(made) == 1 and "models/a.dff" in files_below(os.path.join(root, made[0])) and not notes,
+          "a normal mod zip with models/ and data/ is one mod, nothing left out (%s)" % made)
+    for as_zip in (True, False):
+        how = "zip" if as_zip else "folder"
+        root, made, _ = installed(CLEO_SETS, "Fake Game", as_zip)
+        files = files_below(root)
+        check(sorted(made) == ["CLEO scripts", "Town Life", "Town Life - CLEO scripts"], "%s: a script set in CLEO/ is a mod of its own (%s)" % (how, sorted(made)))
+        check({"Town Life - CLEO scripts/Town Life/LS/one.cs", "Town Life - CLEO scripts/Town Life/life.ini", "Town Life - CLEO scripts/Town Life/root.cs3"} <= set(files),
+              "%s: the set keeps its folder inside the mod (its scripts name CLEO/<set>/...)" % how)
+        check({"CLEO scripts/" + f for f in ("menu.cs", "menu.ini", "cleo_text/menu.fxt", "Scripts/loose.cs", "Helped/x.cs", "Twin/t.cs", "twin.cs", "Reader/r.cs",
+                                              "Data/table.dat", "Sounds/a.mp3")} <= set(files), "%s: folders that belong to the other scripts stay with them" % how)
+    mods.PACK.update({"id": "town-pack", "name": "Town Pack", "leave_off": ["Town Life"]})
     try:
-        for wrapper in ("Fake Game 20th Anniversary", ""):
-            text = run_case("zip %s" % (wrapper or "(no wrapper)"), wrapper, True)
-            check("Big Pack" in text and "left" in text.lower() and " is over " in text,
-                  "zip: a part over the archive limit is left out with the reason")
-            root, made, _ = installed(GAME, wrapper, True)
-            check("Big Pack" not in made, "zip: the too big part is not installed")
-        mods.MAX_IMG_FOLDER = 1 << 30
-        run_case("folder", "Outer/Fake Game 20th Anniversary", False, ("Big Pack", "CLEO scripts", "Cars", "Fixes", "Weapons"))
-        root, made, _ = installed(GAME, "Fake Game 20th Anniversary", False)
-        check("priority=30" in open(os.path.join(root, "Big Pack", "mod.ini")).read(), "folder: the part a zip would refuse installs from a folder, with its pack priority 30")
-        # a pack that is not a game folder is laid out as before
-        plain = {"modloader/modloader.ini": b"[Profiles.Default.Priority]\nA = 80\n", "modloader/A/a.dff": b"d", "modloader/B/b.dff": b"d"}
-        root, made, notes = installed(plain, "", True)
-        check(sorted(made) == ["A", "B"] and "priority=80" in open(os.path.join(root, "A", "mod.ini")).read(),
-              "a plain modloader/ zip: one mod per folder, priority from modloader.ini (%s)" % sorted(made))
-        check(not any(n.startswith("Left out") for n in notes), "a plain modloader/ zip leaves nothing out")
-        loose = {"models/a.dff": b"d", "data/b.dat": b"x", "readme.txt": b"r"}
-        root, made, notes = installed(loose, "Some Mod", True)
-        check(len(made) == 1 and "models/a.dff" in files_below(os.path.join(root, made[0])) and not notes,
-              "a normal mod zip with models/ and data/ is one mod, nothing left out (%s)" % made)
-        for as_zip in (True, False):
-            how = "zip" if as_zip else "folder"
-            root, made, _ = installed(CLEO_SETS, "Fake Game", as_zip)
-            files = files_below(root)
-            check(sorted(made) == ["CLEO scripts", "Town Life", "Town Life - CLEO scripts"], "%s: a script set in CLEO/ is a mod of its own (%s)" % (how, sorted(made)))
-            check({"Town Life - CLEO scripts/Town Life/LS/one.cs", "Town Life - CLEO scripts/Town Life/life.ini", "Town Life - CLEO scripts/Town Life/root.cs3"} <= set(files),
-                  "%s: the set keeps its folder inside the mod (its scripts name CLEO/<set>/...)" % how)
-            check({"CLEO scripts/" + f for f in ("menu.cs", "menu.ini", "cleo_text/menu.fxt", "Scripts/loose.cs", "Helped/x.cs", "Twin/t.cs", "twin.cs", "Reader/r.cs",
-                                                  "Data/table.dat", "Sounds/a.mp3")} <= set(files), "%s: folders that belong to the other scripts stay with them" % how)
-        mods.PACK.update({"id": "town-pack", "name": "Town Pack", "leave_off": ["Town Life"]})
-        try:
-            root, made, _ = installed(CLEO_SETS, "Fake Game", True)
-            off = sorted(k for k, v in mods.read_state(root)["enabled"] if v == "0")
-            check(off == ["Town Life", "Town Life - CLEO scripts"], "a recipe that leaves the set off switches its scripts off too (%s)" % off)
-        finally:
-            mods.PACK.clear()
-        alone = {k: v for k, v in CLEO_SETS.items() if not k.startswith("CLEO/") or k.startswith("CLEO/Town Life/")}
-        root, made, _ = installed(alone, "Fake Game", True)
-        check(sorted(made) == ["CLEO scripts", "Town Life"], "a CLEO/ that holds one set only is not split (%s)" % sorted(made))
+        root, made, _ = installed(CLEO_SETS, "Fake Game", True)
+        off = sorted(k for k, v in mods.read_state(root)["enabled"] if v == "0")
+        check(off == ["Town Life", "Town Life - CLEO scripts"], "a recipe that leaves the set off switches its scripts off too (%s)" % off)
     finally:
-        mods.MAX_IMG_ARCHIVED, mods.MAX_IMG_FOLDER = saved
+        mods.PACK.clear()
+    alone = {k: v for k, v in CLEO_SETS.items() if not k.startswith("CLEO/") or k.startswith("CLEO/Town Life/")}
+    root, made, _ = installed(alone, "Fake Game", True)
+    check(sorted(made) == ["CLEO scripts", "Town Life"], "a CLEO/ that holds one set only is not split (%s)" % sorted(made))
     print("%d failure(s)" % len(failures) if failures else "all passed")
     sys.exit(1 if failures else 0)
 

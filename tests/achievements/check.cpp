@@ -1,8 +1,8 @@
-// [sa] The achievements core on a computer (src/game/sa_achievements_core.*, sa_achievements_tables.h): made-up memory, made-up
+// [sa] The achievements core on a computer (src/core/achievements/client.*, sa_achievements_tables.h): made-up memory, made-up
 // achievements loaded through the REAL rc_client, a fake server that answers canned JSON written here. No account, no network,
 // no game data. The user name and token below are labels of the fake server's canned answer, not credentials.
 // Run: python3 tools/achievements_check.py
-#include "game/sa_achievements_core.h"
+#include "core/achievements/client.h"
 #include "game/sa_achievements_tables.h"
 
 #include "rc_client.h"

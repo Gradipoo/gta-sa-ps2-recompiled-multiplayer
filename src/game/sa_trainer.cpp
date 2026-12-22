@@ -2,7 +2,7 @@
 #include "game/sa_ramview.h"
 #include "game/sa_wideids.h" // [sa] wide ids: the model-info table's address
 #include "game/sa_guest.h" // guest RAM accessors
-#include "game/sa_hook.h" // [sa] sa_hook::tryReplace / replace
+#include "core/guest/hook.h" // [sa] core::hook::tryReplace / replace
 #include "util/clock.h"
 #include "util/strfmt.h" // sa_str::fmt
 #include "util/str.h" // sa_util::lower (the .inc parts)
@@ -14,7 +14,8 @@
 #include "ui/achievement_card_core.h" // sanitizeText: a text cut between letters
 #include "game/sa_modkeymap.h" // [sa] "Choose another key" waits for the next key in the menu (captureGlue)
 #include "game/sa_achievements.h" // [sa] achievements: cheatUsed (the session lock)
-#include "game/sa_padlock.h" // [sa] ui.menu_locks_input: the pad filter
+#include "core/input/noclip.h"
+#include "core/input/pad_lock.h" // [sa] ui.menu_locks_input: the pad filter
 #include "platform/second_screen.h" // [sa] the menu on a second screen
 #include "game/sa_screen2.h"
 #include "ui/overlay_exit.h" // touchOwned
@@ -23,7 +24,7 @@
 #include "game/sa_controls.h"
 #include "game/sa_coop.h" // [sa] Two players page
 #include "game/sa_net_watch.h" // [sa] multiplayer: the camera of who watches
-#include "game/sa_glyphs.h"
+#include "core/input/prompt_device.h"
 #include "game/sa_script.h"
 #include "game/sa_lua.h"
 #include "game/sa_lua_hud.h" // [sa] messages keep clear of a script's boxes
@@ -33,7 +34,7 @@
 #include "game/sa_modmgr.h"
 #include "game/sa_diag.h"      // [sa] unified menu: the Tools tab opens the report page
 #include "game/sa_padchord.h"  // [sa] a menu opened by the pad owns the whole pad
-#include "game/sa_toolkeys.h"  // [sa] unified menu: the Tools tab's key labels
+#include "core/input/tool_keys.h"  // [sa] unified menu: the Tools tab's key labels
 #include "game/sa_keymap.h" // [sa] CONTROLS PAGE: controlsPageOn()
 #include "game/sa_keymap_view.h" // [sa] F5 > Settings > Controls
 #include "game/sa_menu_tabs.h" // [sa] unified menu: Mods / CLEO pages, the entry registry
@@ -41,6 +42,7 @@
 #include "game/sa_modplaces.h"
 #include "game/sa_trainer_places.h"
 #include "game/sa_trainer_world.h" // [sa] saved places, clear area, weather lock, People, ammo set
+#include "game/sa_wardrobe.h" // [sa] Player > Wardrobe
 #include "game/sa_trainer_vehicle.h" // [sa] Tuning garage / Vehicle tools pages
 #include "game/sa_tuning.h"
 #include "game/sa_carlogic_ctl.h"
@@ -50,11 +52,12 @@
 #include "runtime/ps2_control.h"
 #include "settings/settings.h"
 #include "util/settings_rows.h"
-#include "ui/achievements_page.h" // [sa] F5 > Achievements opens the page
-#include "ui/multiplayer_page.h" // [sa] F5 > Multiplayer opens the page
+#include "core/achievements/page.h" // [sa] F5 > Achievements opens the page
+#include "game/sa_multiplayer_page.h" // [sa] F5 > Multiplayer opens the page
 #include "ui/saves_page.h" // [sa] F5 > Saves opens the page
 #include "ui/help_card.h"  // [sa] the help line's "more" and the help card (shared with F2)
-#include "ui/key_repeat.h" // the trainer menu's key tracker (sa_trainer_menu.inc)
+#include "ui/toast.h"
+#include "ui/tab_menu.h" // the trainer's window, rows and keys (sa_trainer_menu.inc)
 #include "ui/overlay_exit.h"
 #include "ui/pad_nav.h"   // [sa] the shared pad acts (the injected ones reach this menu too)
 #include "ui/text_form.h"
@@ -63,7 +66,7 @@
 #include "ui/menu_touch.h" // [sa] touch in the panel: arrows, switches, Go, drag scroll
 #include "ui/theme.h"      // [uipolish] the shared look and text sizes
 #include "ui/settings_menu.h"
-#include "ui/ask_card.h" // [sa] F5 > Settings > Quit the game asks first
+#include "game/sa_ask_card.h" // [sa] F5 > Settings > Quit the game asks first
 #include "ui/unified_menu.h" // [sa] unified menu: rail, description panel
 #include "ui/menu_fit.h"     // [sa] fitted width, bottom sheet,  (docs/UX_MENUS.md)
 #include "ui/gametext.h"    // [sa] the menus' language: the English text is looked up where it is drawn
@@ -153,21 +156,13 @@ namespace gtasa::trainer
 
 
         // ---- [sa] toasts: short messages at the right edge for trainer actions; fade out. SA_TRAINER_TOASTS=0 = off (old behaviour) ----
-        struct Toast
-        {
-            std::string text;
-            std::chrono::steady_clock::time_point born;
-            float seconds = 3.0f; // [sa] showToast(text, seconds): longer prompts (two-player mode)
-        };
-        std::mutex g_toastMutex;
-        std::deque<Toast> g_toasts;
         std::atomic<bool> g_toastsOn{sa_env::defaultOn("SA_TRAINER_TOASTS")}; // also a menu setting
-        constexpr float kToastSeconds = 3.0f, kToastFade = 0.8f;
+        using ui::toast::kSeconds;
         void beepForText(const std::string &text); // [sa] below: the game's own frontend sound for a trainer action
         // [sa] SKINHEAP: every trainer message also goes to the run log (SA_TRAINER_LOG=0: not), so a crash report shows the skin
         // changes, spawns and teleports that came before it (the heap-exhausted crash of 2026-12-03 had none of them in its log)
         const bool g_toastLog = sa_env::defaultOn("SA_TRAINER_LOG");
-        void toast(const std::string &text, bool force = false, float seconds = kToastSeconds)
+        void toast(const std::string &text, bool force = false, float seconds = kSeconds)
         {
             const std::string english = gt::plainText(text); // [sa] a text with values (gt::tagged) is English here: the log, the beep's choice
             if (g_toastLog)
@@ -175,10 +170,7 @@ namespace gtasa::trainer
             if (!g_toastsOn.load() && !force)
                 return;
             beepForText(english);
-            std::lock_guard<std::mutex> lock(g_toastMutex);
-            g_toasts.push_back({text, std::chrono::steady_clock::now(), seconds}); // drawn through gt::tr()
-            while (g_toasts.size() > 6)
-                g_toasts.pop_front();
+            ui::toast::show(text, seconds);
         }
         const char *itemName(const std::vector<lists::Item> &items, int id)
         {
@@ -1860,12 +1852,8 @@ namespace gtasa::trainer
                         g_ncs.have = true;
                         g_ncs.ent = ent;
                     }
-                    const float speed = g_nc.fast.load() ? 45.0f : 9.0f;
                     g_ncs.heading -= g_nc.turn.load() * 2.4f * dt;
-                    const float h = g_ncs.heading, f = g_nc.fwd.load() * speed * dt, sd = g_nc.side.load() * speed * dt;
-                    g_ncs.pos[0] += -std::sin(h) * f + std::cos(h) * sd;
-                    g_ncs.pos[1] += std::cos(h) * f + std::sin(h) * sd;
-                    g_ncs.pos[2] += g_nc.vert.load() * speed * dt;
+                    core::noclip::flyStep(g_ncs.pos, g_ncs.heading, {g_nc.fwd.load(), g_nc.side.load(), g_nc.vert.load(), g_nc.fast.load()}, dt);
                     return call(addr::kFnWorldRemove, ent);
                 }
                 if (stage == 1)
@@ -2004,66 +1992,12 @@ namespace gtasa::trainer
             bool haveSaved = false;
         } g_ui;
 
-        // [sa] where the stack was drawn (main thread; the achievement pop-ups keep clear of it)
-        std::atomic<bool> g_toastShown{false};
-        float g_toastBox[4] = {};
-        // right edge, top to bottom; newest at the bottom of the stack
         void drawToasts()
         {
-            std::lock_guard<std::mutex> lock(g_toastMutex);
-            const auto now = std::chrono::steady_clock::now();
-            g_toasts.erase(std::remove_if(g_toasts.begin(), g_toasts.end(),
-                                          [&](const Toast &t) { return std::chrono::duration<float>(now - t.born).count() > t.seconds; }),
-                           g_toasts.end());
-            g_toastShown.store(!g_toasts.empty(), std::memory_order_relaxed);
-            if (g_toasts.empty())
-                return;
-            // [sa] drawn on the foreground list in the Field Kit look (slate card, amber stripe), the same for the trainer and the F2 menu
-            // [uipolish] the shared look and text size (ui/theme.h), inside the safe area
-            const ui::theme::Metrics &m = ui::theme::metrics();
-            const ui::theme::Palette &P = ui::theme::palette();
-            ImDrawList *dl = ImGui::GetForegroundDrawList();
-            ImFont *font = ImGui::GetFont();
-            const float fs = ui::theme::bodySize(0.95f);
-            const float padX = fs * 0.8f, padY = fs * 0.5f, gap = fs * 0.35f, bar = std::max(3.0f * m.px, ui::theme::snap(fs * 0.16f));
-            const float maxW = std::max(fs * 14.0f, (m.x1 - m.x0) * 0.4f);
-            struct Line
-            {
-                std::string text;
-                float alpha, w, h;
-            };
-            std::vector<Line> lines;
-            float wide = 0.0f, high = 0.0f;
-            for (const Toast &t : g_toasts)
-            {
-                const float age = std::chrono::duration<float>(now - t.born).count();
-                const std::string &shown = gt::tr(t.text); // [sa] looked up where it is drawn
-                const ImVec2 ts = font->CalcTextSizeA(fs, FLT_MAX, maxW, shown.c_str());
-                lines.push_back({shown, std::clamp((t.seconds - age) / kToastFade, 0.0f, 1.0f), ts.x + padX * 2.0f + bar, ts.y + padY * 2.0f});
-                wide = std::max(wide, lines.back().w), high += lines.back().h + gap;
-            }
-            const float x1 = m.x1 - fs * 0.7f;
-            // below the HUD's money / health block, and below what a script drew there (the score list); without room for all the oldest are left out
-            float y = luahud::belowScriptBoxes(x1 - wide, x1, m.y0 + (m.y1 - m.y0) * 0.28f, lines.back().h);
-            while (lines.size() > 1 && y + high > m.y1)
-                high -= lines.front().h + gap, lines.erase(lines.begin());
-            g_toastBox[0] = m.x1, g_toastBox[1] = y, g_toastBox[2] = m.x1, g_toastBox[3] = y;
-            for (const auto &[shown, a, w, h] : lines)
-            {
-                const float x0 = x1 - w;
-                const float r = ui::theme::snap(fs * 0.4f);
-                dl->AddRectFilled(ImVec2(x0, y + fs * 0.08f), ImVec2(x1, y + h + fs * 0.16f), ui::theme::rgba(0, 0, 0, 0.25f * a), r);
-                dl->AddRectFilled(ImVec2(x0, y), ImVec2(x1, y + h), ui::theme::withAlpha(P.panel, 0.94f * a), r);
-                dl->AddRect(ImVec2(x0, y), ImVec2(x1, y + h), ui::theme::withAlpha(P.edge, a), r, 0, std::max(1.0f, m.px));
-                dl->AddRectFilled(ImVec2(x0, y), ImVec2(x0 + bar, y + h), ui::theme::withAlpha(P.accent, a), r, ImDrawFlags_RoundCornersLeft);
-                dl->AddText(font, fs, ImVec2(x0 + bar + padX, y + padY), ui::theme::withAlpha(P.text, a), shown.c_str(), nullptr, maxW);
-                g_toastBox[0] = std::min(g_toastBox[0], x0);
-                g_toastBox[3] = y + h;
-                g_toastBox[2] = std::max(g_toastBox[2] == m.x1 ? x1 : g_toastBox[2], x1);
-                y += h + gap;
-            }
+            // below what a script drew there (the score list)
+            ui::toast::draw(&luahud::belowScriptBoxes);
         }
-        struct Row; // [sa] the Player page's options (sa_trainer_player.inc, after the menu)
+        using ui::tabmenu::Row; // [sa] the Player page's options (sa_trainer_player.inc, after the menu)
         void plRowsTop(std::vector<Row> &rows, const Status &s);
         void plRowsBottom(std::vector<Row> &rows, const Status &s);
 #include "game/sa_trainer_quest.inc" // [sa] Experimental page: Start a mission (replay mode)
@@ -2089,19 +2023,19 @@ namespace gtasa::trainer
         plInit();
         g_driveIn = settings::state("trainer.drive_in") != "0"; // a missing key means on
         questInstall(runtime); // [sa] Experimental > Missions
-        if (!sa_hook::tryReplace(runtime, addr::kFnFrontendAudioEvent, &frontendHook, g_origFrontend))
+        if (!core::hook::tryReplace(runtime, addr::kFnFrontendAudioEvent, &frontendHook, g_origFrontend))
             std::fprintf(stderr, "[sa-trainer] cannot hook the frontend audio event; trainer beep off\n");
-        sa_hook::tryReplace(runtime, addr::kFnFrontendAudioThunk, &frontendThunkHook, g_origFrontendThunk);
+        core::hook::tryReplace(runtime, addr::kFnFrontendAudioThunk, &frontendThunkHook, g_origFrontendThunk);
         if (sa_env::defaultOn("SA_TRAINER_SKIN_CLOTHES"))
-            sa_hook::replace(runtime, addr::byfile::rwcheck::kFnRebuildPlayer, &rebuildPlayerHook, g_origRebuildPlayer, "trainer");
+            core::hook::replace(runtime, addr::byfile::rwcheck::kFnRebuildPlayer, &rebuildPlayerHook, g_origRebuildPlayer, "trainer");
         if (skinKeepsStats())
-            sa_hook::replace(runtime, addr::net::kFnSetPedStats, &setPedStatsHook, g_origSetPedStats, "trainer");
-        if (sa_env::defaultOn("SA_TRAINER_GOD_KILLS") && (!sa_hook::tryReplace(runtime, addr::kFnDeathEventResponse, &deathResponseHook, g_origDeathResponse) ||
-                                                          !sa_hook::tryReplace(runtime, addr::kFnEventGroupAdd, &eventAddHook, g_origEventAdd)))
+            core::hook::replace(runtime, addr::net::kFnSetPedStats, &setPedStatsHook, g_origSetPedStats, "trainer");
+        if (sa_env::defaultOn("SA_TRAINER_GOD_KILLS") && (!core::hook::tryReplace(runtime, addr::kFnDeathEventResponse, &deathResponseHook, g_origDeathResponse) ||
+                                                          !core::hook::tryReplace(runtime, addr::kFnEventGroupAdd, &eventAddHook, g_origEventAdd)))
             std::fprintf(stderr, "[sa-trainer] cannot hook the death response / event add; god mode does not stop vehicle-explosion and script kills\n");
         if (sa_env::defaultOn("SA_TRAINER_FREECAM"))
         {
-            if (!sa_hook::tryReplace(runtime, addr::kFnCamProcess, &camHook, g_origCam))
+            if (!core::hook::tryReplace(runtime, addr::kFnCamProcess, &camHook, g_origCam))
                 std::fprintf(stderr, "[sa-trainer] cannot hook CCam::Process; free camera off\n");
         }
         // [exit] every overlay screen, for the audit (ui/overlay_exit.h; tools/overlay_exits_check.py, tools/overlay_exits_live.py)
@@ -2164,7 +2098,7 @@ namespace gtasa::trainer
                 return reply(out);
             }
             if (is("help")) // [uipolish2] the help line drawn for the highlighted row
-                return reply("ok " + g_panelHelp);
+                return reply("ok " + ui::tabmenu::panelHelp());
             if (is("open") || is("close"))
             {
                 g_open = is("open");
@@ -2210,7 +2144,7 @@ namespace gtasa::trainer
                             out += (c ? "," : "") + gt::plainText(chipName(k, c));
                     }
                 }
-                return reply(out + " " + ui::theme::describe() + (g_open ? g_shellInfo + g_panelInfo : std::string()));
+                return reply(out + " " + ui::theme::describe() + (g_open ? ui::tabmenu::shellInfo() + ui::tabmenu::panelInfo() : std::string()));
             }
             // trainer pad up|down|left|right|south|east|north|west|l1|r1|l2|r2|start|select|none ...: injected pad buttons for the panel (tests; held until "none")
             if (is("pad"))
@@ -2540,10 +2474,7 @@ namespace gtasa::trainer
     }
     bool toastRect(float &l, float &t, float &r, float &b)
     {
-        if (!g_toastShown.load(std::memory_order_relaxed))
-            return false;
-        l = g_toastBox[0], t = g_toastBox[1], r = g_toastBox[2], b = g_toastBox[3];
-        return true;
+        return ui::toast::rect(l, t, r, b);
     }
     bool forbidden() { return g_forbidden.load(std::memory_order_relaxed); }
     void setShield(bool on) { g_shield = on; }
@@ -2597,7 +2528,7 @@ namespace gtasa::trainer
         menuFrame(toggle || ins);
     }
 
-    void notify(const std::string &text, float seconds) { toast(text, false, seconds > 0.0f ? seconds : kToastSeconds); }
+    void notify(const std::string &text, float seconds) { toast(text, false, seconds > 0.0f ? seconds : kSeconds); }
 
     bool openTab(const std::string &tab)
     {
@@ -2676,8 +2607,8 @@ namespace gtasa::trainer
             g_padHeld = 0;
             return;
         }
-        // [exit] Start closes the menu: the game must not pause behind it (padlock::kStart is in the mask)
-        g_padHeld = padlock::filter(btns, lx, ly, rx, ry, settings::value("ui.menu_locks_input") != 0 || padchord::openedByChord()); // [sa] a menu the pad opened owns the whole pad
+        // [exit] Start closes the menu: the game must not pause behind it (core::padlock::kStart is in the mask)
+        g_padHeld = core::padlock::filter(btns, lx, ly, rx, ry, settings::value("ui.menu_locks_input") != 0 || padchord::openedByChord()); // [sa] a menu the pad opened owns the whole pad
     }
 
     bool noclipActive() { return g_installed && g_p.noclip.load(); }

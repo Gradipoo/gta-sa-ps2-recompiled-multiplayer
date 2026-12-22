@@ -11,6 +11,33 @@ Status: **early build**, run far less than the desktop game. **Only Snapdragon d
 a Snapdragon 8 Elite Gen 5); devices with other chips may not work. GPUs and drivers differ widely; "What is verified"
 below lists what the automated checks cover.
 
+## One app project, two games
+
+`android/app` and `tools/android.py` build San Andreas' app and Bully's. This page names San Andreas' files; for Bully every command takes
+`--game bully`:
+
+| | San Andreas | Bully (`--game bully`) |
+|---|---|---|
+| Application id | `io.github.batinium.sarecomp` | `io.github.batinium.bullyrecomp` |
+| Version | `VERSION` | `games/bully/VERSION.txt` |
+| Built in | `build/android` (or the data home) | `build/bully/android` |
+| The app | `GTASARecompiled-debug.apk` | `BullyRecompiled-debug.apk` |
+| The game pack | `GTASARecompiled-pack.sapack`, `libsa_game.so` | `BullyRecompiled-pack.bullypack`, `libbully_game.so` |
+| Settings in the app's folder | `sa.ini` | `userdata/settings.json` |
+| The pack is made | on a computer or on the phone | on a computer or on the phone |
+
+The names and the list of what an app has (`features`) are in `tools/games/<game>.json` under `phone`; Python reads them through
+`tools/app_ids.py`, Gradle directly (`-PrecompGame`), Java as `BuildConfig` fields, the launcher from the game's descriptor
+(`launcher/core/game.h`). In C++ a game fills `src/android/android_game.h`: San Andreas in `src/android/android_game_sa.cpp`, Bully in
+`games/bully/android_game.cpp` with `games/bully/android.cmake`. Without the feature `phone_build` the app has no builder, no service for
+one and none of the permissions only that needs (`android/app/src/nophonebuild`), and its Game pack step says to make the pack on a
+computer; all three games have it. GTA Stories (`games/stories/docs/ANDROID.md`) is one app for two cities: the title is
+chosen on Play, and each has its own disc, pack, folder and saves (`titles` in its `phone` block, `Title` in `launcher/core/game.h`;
+`--title` of `tools/android.py`). A game's own Java, when it needs any, is a class `GamePart` in the folder `phone.java` names (the
+empty one: `android/app/src/nopart`). `phone_feel` gives an app aiming by the gyroscope and vibration of the phone itself.
+
+The apps can be on one phone together. They share nothing there: each has its own folder, saves and pack, and refuses the other's pack.
+
 ## What the APK contains, and what it does not
 
 - `libmain.so`: SDL3, the PS2Recomp runtime, the Vulkan renderer, the platform layer, this project's code (`src/game`,
@@ -22,7 +49,7 @@ below lists what the automated checks cover.
 - `libsa_launcher.so`: the launcher, the same C++ program as the desktop's (`launcher/`) on SDL3 with a Vulkan renderer,
   FreeType and a bundled font - no code from any disc. The on-screen controls are C++ too (`src/platform/touch`, in
   `libmain.so`); Java is only the shim (below). The launcher's icon is drawn by `launcher/make_icon.py`.
-- **No disc data.** The app asks for your disc image (`.iso`) and reads it in place through Android's document picker;
+- **No disc data.** The app asks for your disc image (`.iso` or `.chd`) and reads it in place through Android's document picker;
   nothing is copied out of it into the APK or the repository.
 - For building the pack on the phone (below): the recompiler and analyzer (`libps2recomp.so`, `libps2analyzer.so`,
   without the Sony SDK symbol table) and `assets/phonebuild/kit.tar` (scripts, headers, the NDK's arm64 sysroot). The
@@ -85,7 +112,7 @@ is linked with `--no-undefined`, so a pack that needs something the runtime does
 the phone. A pack refused by the native check stops the game with a message saying why.
 
 The **interface id** is a hash of the runtime's headers (`third_party/PS2Recomp/ps2xRuntime/include`) and of
-`pack_abi.h`, made by CMake for both libraries (`sa_pack_abi.txt` in the build tree; the APK has it as
+`pack_abi.h` (Bully's also of `games/bully/pack_abi.h`), made by CMake for both libraries (`sa_pack_abi.txt` in the build tree; the APK has it as
 `BuildConfig.SA_PACK_ABI`, shown under About). A pack made for another interface id is refused ("prepare it again"). The
 commit and the version never decide: after an update the app keeps playing a pack made by an earlier version as long as the
 interface id (and the other hard checks below) fit.
@@ -156,7 +183,7 @@ phone is fine or works with a workaround, nothing is shown. The note goes by its
 installed and the check passes, with no restart.
 
 A phone that passes the check (green or yellow) but has a GPU of a known low-end class gets an amber note in the same two places:
-*The game may be very slow on this phone*. The class is `gtasa::profile::isKnownLowEndGpu` (`src/game/sa_profile_pick.cpp`,
+*The game may be very slow on this phone*. The class is `gtasa::profile::isKnownLowEndGpu` (`src/core/display/gpu_pick.cpp`,
 the same name table as the profile pick): Adreno 610-619 and Mali-G31 / G51 / G52 / G57, by the GPU's name alone. Memory, software
 renderers, PowerVR, unknown names and every newer GPU (Adreno 620 and up, Mali-G6x / G7x, Immortalis) do not trigger it, and the red
 note wins when both apply. Why: the one phone reported so far, a Mali-G52 MC2, runs the game at about 5 fps, and the check looks at
@@ -178,6 +205,22 @@ features, never at speed. Nothing is blocked and the buttons do not change. Evid
    units already compiled. Older Androids never call it.
 3. The next time the launcher is on screen it imports the pack like a chosen file and removes the generated code. The
    tools stay for the next update of the app, and the build files (below).
+
+**The three games.** One builder makes every game's pack; the text here names San Andreas' files. What differs is `pack_build` in
+`tools/games/<game>.json` (`tools/games.py` lists the fields): the game's own scripts for the kit, the pack's entry file, folders with
+headers of its own. The runner (`device_pack.kit_game`) gets it in `kit.json`, and the ids of a pack are made by the same functions as the
+computer's (`device_pack.content_of`), so both are accepted alike. In an app with several titles (GTA Stories) each title builds in
+`files/phonebuild/<title>`, with its own progress, kept files and pack; the build tools are in `files/phonebuild/tools` once. One build runs
+at a time: the other title's screen says whose pack is being built. A finished pack is taken over when its title is shown.
+Measured once each in the Android emulator on a Mac (8 cores, 8 GB, download included). **These are not phone times**, a phone takes many times longer:
+
+| | Bully | Liberty City Stories | Vice City Stories |
+|---|---|---|---|
+| Time | 3.5 min | 1.5 min | 2 min |
+| Memory: all compilers together / the biggest one | 2.2 GB / 710 MB | 1.9 GB / 480 MB | 1.9 GB / 460 MB |
+| Storage at the most, 0.3 GB of tools included | 1.2 GB | 0.8 GB | 1.05 GB |
+| Stays afterwards: the pack / the files for the next build | 102 / 131 MB | 39 / 51 MB | 57 / 77 MB |
+| The app grows by (debug APK) | 10.6 MB | 10.6 MB for both | |
 
 **Build files for faster updates.** Always, with nothing to set: a finished build leaves one packed
 file, `phonebuild/keep/build.zip`: the converted code, every object, and beside each object the checksums of the compile command, the
@@ -501,12 +544,13 @@ orientation|density`, `resizeableActivity="true"`, every way up with `fullSensor
 the new shape (`[touch] screen WxH: layout for ...`; docs/CONTROLS.md "Touch controls"). Android 16 may ignore the
 orientation request on a large screen (the unfolded inner screen): the near-square class handles it either way round.
 Turning is seamless: the swapchain follows the window each frame (`rhi::Device::resize`, no restart, the game thread
-never waits for it), the picture is letterboxed again at once (docs/CONTROLS.md "Turning the device"). The orientation
-is one switch: `GAME_ORIENTATION` in `SAActivity.java` and `android:screenOrientation` of `SAActivity` in the manifest
-(`fullSensor`; `sensorLandscape` in both brings the landscape lock back). The launcher and the retired Java layout
-editor keep their own orientation settings.
+never waits for it), the picture is letterboxed again at once (docs/CONTROLS.md "Turning the device"). *Settings > Display > Orientation* (`display.orientation`, `SA_ORIENTATION`; also in the launcher's Settings on the phone)
+keeps the game upright or on its side; *Auto*, the default, turns with the phone. A nearly square screen (an unfolded
+foldable) turns freely whatever is chosen, because Android letterboxes an app that asks for one way there. The code is
+`src/platform/orientation.cpp` and `android/shared` `ScreenOrientation.java`, which reads the choice before the first
+frame; the manifest's `fullSensor` is only what the activity starts with. The launcher itself always turns.
 The hinge: `SAActivity.java` reads the hinge-angle sensor (`Sensor.TYPE_HINGE_ANGLE`, on foldables that have one) and the
-display's rotation and passes both to native code (`nativeFold`); opened past 30 degrees the controls keep off the fold
+display's rotation and passes both to native code (`NativeBridge.fold`); opened past 30 degrees the controls keep off the fold
 (a book-style fold runs top to bottom in the display's natural orientation, across when turned). This uses the platform
 sensor, not Jetpack WindowManager (the app has no AndroidX); a device without the sensor gets no fold avoidance. The
 launcher is not locked to landscape by the code; the manifest's orientation for it is the system's.
@@ -514,7 +558,7 @@ launcher is not locked to landscape by the code; the manifest's orientation for 
 **Java's share** is a bridge only (docs/PLATFORM_RULES.md):
 
 - `TouchControls.java` (retired, below) hands the Java launcher's old Controls settings (mode, size, opacity, vibrate,
-  and moves made in the old Java editor) to the native controls when the game starts (`nativeSyncPrefs`); the shared
+  and moves made in the old Java editor) to the native controls when the game starts (`NativeBridge.syncPrefs`); the shared
   launcher has no such rows any more, so the game's own Settings > Touch controls (and its Edit layout) are the place, and
   the values already stored there stand.
 - `SAActivity.java` passes the editor flag (`SA_TOUCH_EDIT`), keeps the game's rumble on the phone's vibrator and
@@ -618,6 +662,7 @@ GPU families. What to expect, not a list of tested devices:
 | Adreno 5xx and older | no Vulkan 1.3 driver: not supported |
 | Mali / Immortalis (Arm), Xclipse (Samsung), PowerVR (Imagination) | should start when the device check is green or yellow (Mali: single-source blend and pixel-shader clipping). One Mali-G52 MC2 phone (Android 16, driver r49p1, no push descriptor, clip distance or depth clamp, but with dual-source blend) has run the game, at about 5 fps, reported by a player; no other Mali, Xclipse or PowerVR has been tried. Custom drivers are Adreno only |
 | The Android emulator (SwiftShader) | a software renderer: starts (no push descriptors: the fallback), far too slow to play |
+| The Android emulator on a Mac with `-gpu host` (API 36.1, "Goldfish GFXStream") | draws the game at about 27 to 37 pictures a second (Bully, 2026-12-21). Its driver crashes when objects get names for debugging tools, so none are given there |
 
 ### The device check
 
@@ -731,7 +776,7 @@ and its state - are kept in `device.json` (`gpu_events`) and the failure report'
 What the game does to run well on a phone, the switches for measuring it, and how to measure.
 
 **Performance profile.** Settings (F2) > Graphics > Performance > Performance profile has three buttons that set the frame rate,
-render scale, texture filtering, distances and crowds together (`src/game/sa_profile_pick.cpp`):
+render scale, texture filtering, distances and crowds together (`src/core/display/gpu_pick.cpp`):
 
 | | Battery | Balanced | High |
 |---|---|---|---|
@@ -741,7 +786,7 @@ render scale, texture filtering, distances and crowds together (`src/game/sa_pro
 | Edge smoothing (MSAA) | off | off | off |
 | Texture detail | bilinear | anisotropic 2x | anisotropic 4x |
 | View / detail distance | 100% / 100% | 100% / 100% | 125% / 125% |
-| Grass | simple | on | on |
+| Grass | simple | simple | on |
 | Traffic / pedestrians / spawn distance | 100% / 100% / 100% (the PS2's) | 125% / 125% / 100% | 175% / 150% / 125% (the computer's defaults) |
 
 On a phone or tablet the first start picks one from the GPU's name and the memory (`recommend`: Adreno 730 and newer,
@@ -935,6 +980,12 @@ From the same Android host as the Stories port, renamed for this project (`sa_an
   the game stopped at the disc (a stand-in file). `tools/android.py touch-check` passes.
 - The boot movies on the desktop (macOS, hidden run, movies on): both play in real time with their picture and sound
   and the boot reaches the intro cutscene; Start skips the intro (`tools/movie_check.py`).
+
+- Bully on the Android emulator (API 36.1, `-gpu host`, 2026-12-21): the disc and the pack chosen from Downloads with Android's picker, the
+  first cutscene, walking with the stick, the settings, the trainer, the button editor, turning to landscape, the launcher's orientation
+  choice. San Andreas' app from the same source over one built before it: installs as an update and keeps its files.
+- A picked file in Downloads can be read only through its descriptor; opening `/proc/self/fd/N` again is refused there.
+  `sa_util::openRead` (`src/util/file_io.h`) is the way to read one, `src/disc/iso_image.cpp` maps the disc the same way.
 
 - `tools/android.py device-check`: the device check's verdicts for made-up phones (an Adreno 740 with Vulkan 1.3 green;
   a Mali without push descriptors or dual-source blend yellow with the reason and a fix; Vulkan 1.1, a missing required

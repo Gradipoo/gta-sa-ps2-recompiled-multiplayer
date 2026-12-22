@@ -516,7 +516,7 @@ Guests talk to the host only; the host passes their states on.
 | [`src/game/sa_net_legs.h`](../src/game/sa_net_legs.h), `sa_net_legs.cpp` | the legs of a ghost that aims or fires while it moves |
 | [`src/game/sa_net_radio.h`](../src/game/sa_net_radio.h), `sa_net_radio.cpp` | the driver's station for everybody in the car |
 | [`src/game/sa_net_map.h`](../src/game/sa_net_map.h), `sa_net_map.cpp` | the rule *Whole map open*: no police and no roadblocks in closed parts |
-| [`src/ui/multiplayer_page.h`](../src/ui/multiplayer_page.h), `multiplayer_page.cpp` | the page |
+| [`src/game/sa_multiplayer_page.h`](../src/game/sa_multiplayer_page.h), `sa_multiplayer_page.cpp` | the page |
 
 There is no extra thread. The session is served once a frame on the game's thread, and from the window's loop while the game
 stands (pause menu, loading). With multiplayer off that is one read of a flag per frame, and no socket exists.

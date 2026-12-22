@@ -163,9 +163,9 @@ Build the release APK	Собрать релизный APK
 Build tools	Утилиты
 Build with Vulkan	Собрать с Vulkan
 Building	Сборка
-Building GTA: San Andreas	Сборка GTA: San Andreas
 Building for iPhone / iPad	Сборка для iPhone / iPad
 Building the Android app	Сборка приложения Android
+The pack for {0} is being built now. This one can start after it.	Сейчас создаётся пакет для {0}. Этот можно начать после него.
 Building the game pack	Сборка пакета игры
 Building the game piece by piece. This is the long part.	Игра собирается по частям. Это самый долгий этап.
 Building the release APK	Сборка релизного APK
@@ -254,7 +254,7 @@ Choose another Lossless.dll...	Выбрать другой Lossless.dll...
 Choose another folder for the build.	Выберите другую папку для сборки.
 With 5 or more, host on a computer with a fast line: your game sends everything to everybody.	Если вас 5 или больше, создавайте игру на компьютере с быстрым каналом: ваша игра отправляет всё всем.
 Choose one of the four slots.	Выберите один из четырёх слотов.
-Choose the .sapack file the launcher made on your computer.	Выберите файл .sapack, который лаунчер создал на вашем компьютере.
+Choose the {0} file the launcher made on your computer.	Выберите файл {0}, который лаунчер создал на вашем компьютере.
 Choose the APK file	Выберите файл APK
 Choose the Android app (APK)	Выберите приложение Android (APK)
 Choose the data folder	Выберите папку данных
@@ -266,18 +266,18 @@ Choose the pack	Выберите пакет
 Choose the phone to use below.	Ниже выберите телефон.
 Choose the save folder (or the memory card folder)	Выберите папку сохранения (или папку карты памяти)
 Choose the unpacked pack's folder	Выберите папку распакованного пакета
-Choose the whole disc image (.iso), not just SLUS_209.46.	Выберите образ диска целиком (.iso), а не только SLUS_209.46.
+Choose the whole disc image (.iso), not just {0}.	Выберите образ диска целиком (.iso), а не только {0}.
 Choose where to build the game	Выберите, где собрать игру
 Choose where to send the report.	Выберите, куда отправить отчёт.
 Choose your .iso	Выберите свой .iso
-Choose your GTA: San Andreas disc (PS2, USA, v1.03)	Выберите свой диск GTA: San Andreas (PS2, USA, v1.03)
+Choose your {0} disc (PS2, USA, {1})	Выберите свой диск {0} (PS2, USA, {1})
 Choose your Lossless.dll	Выберите свой Lossless.dll
 Choose your disc	Выберите свой диск
 Choose your disc again on the Disc step.	Выберите диск ещё раз на шаге «Диск».
 Choose your disc first.	Сначала выберите свой диск.
 Choose your disc image first	Сначала выберите образ диска
 Choose your disc, then build again.	Выберите свой диск и соберите снова.
-Choose your own PS2 disc image of GTA: San Andreas (USA, v1.03).	Выберите свой образ PS2-диска GTA: San Andreas (USA, v1.03).
+Choose your own PS2 disc image of {0} (USA, {1}).	Выберите свой образ PS2-диска {0} (USA, {1}).
 Choose your team in Xcode > Settings > Accounts, then check again.	Выберите свою команду в Xcode > Settings > Accounts и проверьте снова.
 Choosing Vulkan needs a new build (a few minutes).	Для выбора Vulkan нужна новая сборка (несколько минут).
 Chosen and checked	Выбрано и проверено
@@ -308,7 +308,6 @@ Connected and allowed: {0}, Android {1}	Подключено и разрешен
 Contents	Содержимое
 Continue	Продолжить
 Continue setup	Продолжить настройку
-Convert the .chd to .iso on a computer first with chdman (it comes with MAME): chdman extractdvd -i game.chd -o game.iso	Сначала преобразуйте .chd в .iso на компьютере с помощью chdman (он есть в MAME): chdman extractdvd -i game.chd -o game.iso
 Convert this {0} image to .iso on a computer first (for example with AnyBurn or ImgBurn).	Сначала преобразуйте этот образ {0} в .iso на компьютере (например, в AnyBurn или ImgBurn).
 Copied	Скопировано
 Copied to {0}	Скопировано в {0}
@@ -361,7 +360,7 @@ Couldn't open the share menu. Copy the invite instead.	Не удалось от�
 Couldn't open the share sheet. The report is still in its folder.	Не удалось открыть окно «Поделиться». Отчёт остался в своей папке.
 Couldn't reach the clipboard.	Нет доступа к буферу обмена.
 Couldn't read the pack	Не удалось прочитать пакет
-Couldn't save the choice. Is sa.ini read-only?	Не удалось сохранить выбор. Файл sa.ini только для чтения?
+Couldn't save the choice. Is {0} read-only?	Не удалось сохранить выбор. Файл {0} только для чтения?
 Couldn't start the report.	Не удалось начать отчёт.
 Couldn't store the pack	Не удалось сохранить пакет
 Couldn't write the file to the languages folder.	Не удалось записать файл в папку языков.
@@ -441,7 +440,6 @@ Downloads the missing Android build tools into this app's folder. You accept Goo
 Drop .zip, .7z, .rar files, folders or mod files here	Перетащите сюда файлы .zip, .7z, .rar, папки или файлы модов
 Drop to install	Отпустите, чтобы установить
 Drop to use it	Отпустите, чтобы использовать
-Drop your .iso here	Перетащите сюда свой .iso
 ELF ONLY	ТОЛЬКО ELF
 Each press shows the next page: performance, target, info, boxes	Каждое нажатие показывает следующую страницу: производительность, цель, сведения, рамки
 Each setting is in the game: F2 > Graphics.	Все настройки по отдельности есть в игре: F2 > Graphics.
@@ -504,8 +502,8 @@ From your languages folder	Из вашей папки языков
 GPU driver	Драйвер видеокарты
 GPU not checked	Видеокарта не проверена
 GRAPHICS	ГРАФИКА
-GTA San Andreas Recompiled: problem report	GTA San Andreas Recompiled: отчёт о проблеме
-GTA San Andreas Recompiled: your saves	GTA San Andreas Recompiled: ваши сохранения
+{0}: problem report	{0}: отчёт о проблеме
+{0}: your saves	{0}: ваши сохранения
 Gallery	Галерея
 Game	Игра
 Game keys	Клавиши игры
@@ -513,7 +511,7 @@ Game language	Язык игры
 Game language saved.	Язык игры сохранён.
 Game logs	Журналы игры
 Game pack	Пакет игры
-Game pack (*.sapack)	Пакет игры (*.sapack)
+Game pack (*{0})	Пакет игры (*{0})
 Game pack build stopped	Сборка остановлена
 Game pack built. Open the app.	Пакет игры собран. Откройте приложение.
 Game pack imported	Пакет игры импортирован
@@ -533,7 +531,7 @@ Got it	Понятно
 Gradle 8.14.3	Gradle 8.14.3
 Gradle and the Android tools run on Java 17.	Gradle и инструменты Android работают на Java 17.
 Graphics, sound and controls are in the game's pause menu.	Графика, звук и управление находятся в меню паузы игры.
-Graphics, sound and controls are in the game: press F2.	Графика, звук и управление находятся в игре: нажмите F2.
+Graphics, sound and controls are in the game: press {0}.	Графика, звук и управление находятся в игре: нажмите {0}.
 HD textures for the whole map.	HD-текстуры для всей карты.
 Have the file? Install manually	Есть файл? Установите вручную
 Heads up	Внимание
@@ -591,7 +589,6 @@ Install a mod: choose its folder	Установить мод: выберите �
 Install again	Установить снова
 Install all	Установить все
 Install and open	Установить и открыть
-Install anyway	Всё равно установить
 Install build tools	Установить инструменты сборки
 Install files...	Установить файлы...
 Install glslang (brew install glslang, or your Linux package), then try again.	Установите glslang (brew install glslang или пакет вашего Linux) и повторите.
@@ -701,7 +698,7 @@ Make it again	Создать снова
 Make it the default	Сделать основным
 Make the app and the game pack first, using the main button.	Сначала создайте приложение и пакет игры главной кнопкой.
 Make the pack	Создать пакет
-Make the pack on a computer (Mobile > Prepare game pack), copy the .sapack file here and choose it.	Создайте пакет на компьютере (Мобильное > Подготовить пакет игры), скопируйте файл .sapack сюда и выберите его.
+Make the pack on a computer (Mobile > Prepare game pack), copy the {0} file here and choose it.	Создайте пакет на компьютере (Мобильное > Подготовить пакет игры), скопируйте файл {0} сюда и выберите его.
 Make the report	Создать отчёт
 Making a report	Создание отчёта
 Making a report zip	Создание zip с отчётом
@@ -742,9 +739,8 @@ Multiplayer	Сетевая игра
 My own	Свой
 My saves (memory card)	Мои сохранения (карта памяти)
 NEEDS AN UPDATE	НУЖНО ОБНОВЛЕНИЕ
-NEEDS SCRIPT ACCESS	НУЖЕН ДОСТУП К СКРИПТАМ
+SCRIPT ACCESS OFF	ДОСТУП К СКРИПТАМ ВЫКЛЮЧЕН
 NEW	НОВОЕ
-NOT AN ISO	НЕ ISO
 NOT BUILT YET	ЕЩЁ НЕ СОБРАНО
 NOT FOUND	НЕ НАЙДЕНО
 NOT SUPPORTED	НЕ ПОДДЕРЖИВАЕТСЯ
@@ -778,6 +774,7 @@ No .gxt text file in that folder.	В этой папке нет текстово
 No .json files in {0}	В {0} нет файлов .json
 No DVD drive found on this computer.	На этом компьютере нет DVD-привода.
 No Lossless.dll chosen yet.	Lossless.dll ещё не выбран.
+No Bully .iso found yet.	Файл .iso с Bully пока не найден.
 No San Andreas .iso found yet.	Файл .iso с San Andreas пока не найден.
 No USB? Copy both files to the phone and import the pack in the app.	Нет USB? Скопируйте оба файла на телефон и импортируйте пакет в приложении.
 No Vulkan driver was found on this PC. The game starts with Direct3D 11.	На этом ПК нет драйвера Vulkan. Игра запустится с Direct3D 11.
@@ -822,7 +819,6 @@ None yet	Пока нет
 None yet.	Пока нет.
 None yet: save the mods that are on now as a profile.	Пока нет: сохраните включённые сейчас моды как профиль.
 Not a game pack	Это не пакет игры
-Not an .iso	Это не .iso
 Not available in this mode.	Недоступно в этом режиме.
 Not built yet	Не собрано
 Not checked yet	Ещё не проверено
@@ -880,7 +876,7 @@ On the disk: {0}	На диске: {0}
 On the phone, tap Allow for USB debugging, then try again.	На телефоне нажмите «Разрешить» для отладки по USB и повторите.
 One low-end phone ran it at about 5 frames per second. You can still go on.	На одном слабом телефоне игра шла примерно 5 кадров в секунду. Можно продолжить.
 One zip with logs, settings and any crash report. No disc or mod files, no user name. You send it yourself.	Один zip с журналами, настройками и отчётом о сбое, если он есть. Без диска и файлов модов, без имени пользователя. Вы отправляете его сами.
-Only GTA: San Andreas PS2 USA v1.03 works.	Работает только GTA: San Andreas PS2 USA v1.03.
+Only {0} PS2 USA {1} works.	Работает только {0} PS2 USA {1}.
 Only for DLSS in the Windows game. NVIDIA's licences are inside the download.	Только для DLSS в игре на Windows. Лицензии NVIDIA внутри загрузки.
 Only for DLSS on Windows	Только для DLSS в Windows
 Only for building the Android app	Только для сборки приложения Android
@@ -941,7 +937,6 @@ PC programs cannot run here	программы для ПК здесь не за�
 PC-like	Как на ПК
 PHOTO	ФОТО
 PROFILES	ПРОФИЛИ
-PS2 disc image (*.iso)	Образ диска PS2 (*.iso)
 Pack	Пакет
 Pack for another game	Пакет для другой игры
 Pack has no description	У пакета нет описания
@@ -1231,6 +1226,7 @@ The app	Приложение
 The app and the pack are from the same version.	Приложение и пакет из одной версии.
 The app and the pack are on the phone	Приложение и пакет на телефоне
 The app and the pack don't fit together	Приложение и пакет не подходят друг другу
+In the app, choose Disc > Import game library. The file is in the phone's Downloads.	В приложении выберите Disc > Import game library. Файл лежит в «Загрузках» телефона.
 The app asks for your disc, so put the .iso in the phone's Downloads first.	Приложение спросит диск, поэтому сначала положите .iso в «Загрузки» телефона.
 The app has no folder on the phone yet	У приложения на телефоне ещё нет папки
 The app is built	Приложение собрано
@@ -1387,7 +1383,7 @@ This computer may not use the phone	Этот компьютер, возможн�
 This copy came from a download: the first update installs the newest main.	Эта копия скачана: первое обновление установит новейший main.
 This copy can't be updated from here	Эту копию нельзя обновить отсюда
 This device can't start the game from here yet.	Это устройство пока не может запустить игру отсюда.
-This disc is {0} ({1}). You need the PS2 USA version, v1.03.	Этот диск: {0} ({1}). Нужна версия PS2 USA, v1.03.
+This disc is {0} ({1}). You need the PS2 USA version, {2}.	Этот диск: {0} ({1}). Нужна версия PS2 USA, {2}.
 This file can't be deleted from here.	Этот файл нельзя удалить отсюда.
 This file isn't in the app's folder, so delete it yourself.	Этого файла нет в папке приложения, удалите его сами.
 This folder can't be opened.	Не удаётся открыть эту папку.
@@ -1399,7 +1395,6 @@ This is large ({0}). Share the recording on its own.	Файл большой ({0
 This is the default, next to the source.	Это значение по умолчанию, рядом с исходниками.
 This isn't a PS2 game disc (no SYSTEM.CNF).	Это не игровой диск PS2 (нет SYSTEM.CNF).
 This isn't a disc image (.iso) or a PS2 executable.	Это не образ диска (.iso) и не исполняемый файл PS2.
-This isn't a readable ISO image ({0}).	Это не читаемый образ ISO ({0}).
 This isn't the right disc	Это не тот диск
 This one is an emulator, not a real phone.	Это эмулятор, а не настоящий телефон.
 This pack is from another version. Prepare it again with a matching launcher.	Этот пакет из другой версии. Подготовьте его снова подходящим лаунчером.
@@ -1444,13 +1439,13 @@ Type {0}	Наберите {0}
 UI / Textures	Интерфейс / Текстуры
 UP TO DATE	АКТУАЛЬНО
 UPDATES	ОБНОВЛЕНИЯ
-USA v1.03, verified	USA v1.03, проверен
+USA {0}, verified	USA {0}, проверен
 Undo: {0}	Отменить: {0}
 Unlock achievements in the game and keep them on your RetroAchievements account.	Открывайте достижения в игре и храните их в своём аккаунте RetroAchievements.
 Unlock it and keep it unlocked while installing, then try again.	Разблокируйте его и не блокируйте при установке, затем повторите.
 Unlock it and tap Trust on its screen.	Разблокируйте его и нажмите «Доверять» на экране.
 Unlocked	Получено
-Unofficial, GPL-3.0. Grand Theft Auto belongs to Rockstar Games / Take-Two. No game code or data is included.	Неофициально, GPL-3.0. Grand Theft Auto принадлежит Rockstar Games / Take-Two. Кода и данных игры здесь нет.
+Unofficial, GPL-3.0. {0} belongs to Rockstar Games / Take-Two. No game code or data is included.	Неофициально, GPL-3.0. {0} принадлежит Rockstar Games / Take-Two. Кода и данных игры здесь нет.
 Unpack and sort	Распаковка и сортировка
 Unpack it and move the contents of its inner folder here.	Распакуйте его и переместите сюда содержимое внутренней папки.
 Unpacking	Распаковка
@@ -1524,6 +1519,9 @@ Works	Работает
 Works in part	Частично
 Works; a newer pack is available	Работает; есть более новый пакет
 Worth fixing	Стоит исправить
+Written from what the mod changes	Составлено по тому, что меняет мод
+Wrong game version (sha1 {0}). Only an unmodified {1} works.	Не та версия игры (sha1 {0}). Подходит только неизменённая {1}.
+Wrong program file (sha1 {0}). Only USA {1} works.	Не тот файл программы (sha1 {0}). Подходит только USA {1}.
 Wrong game version (sha1 {0}). Only an unmodified v1.03 works.	Не та версия игры (sha1 {0}). Подходит только неизменённая v1.03.
 Wrong program file (sha1 {0}). Only USA v1.03 works.	Не тот файл программы (sha1 {0}). Подходит только USA v1.03.
 Wrong user name or password.	Неверное имя пользователя или пароль.
@@ -1630,7 +1628,7 @@ rcheevos v12.5.0 (Android source)	rcheevos v12.5.0 (исходный код дл
 rcheevos v12.5.0 (RetroAchievements client)	rcheevos v12.5.0 (клиент RetroAchievements)
 ready	готово
 ready to install	готово к установке
-sa.ini and launcher.ini, without the disc's path.	sa.ini и launcher.ini, без пути к диску.
+{0} and launcher.ini, without the disc's path.	{0} и launcher.ini, без пути к диску.
 segmentation fault	ошибка сегментации
 signal {0}	сигнал {0}
 size not listed	размер не указан
@@ -1642,7 +1640,6 @@ the PC game's own files	файлы самой игры для ПК
 the PC mod loader's own files	файлы самого загрузчика модов для ПК
 the build tools are missing	нет инструментов сборки
 toml11 v4.4.0	toml11 v4.4.0
-too big to install by itself: press "{0}"	слишком большой, сам не установится: нажмите «{0}»
 under a minute	меньше минуты
 unknown	неизвестно
 volk vulkan-sdk-1.4.350.1	volk vulkan-sdk-1.4.350.1
@@ -1743,13 +1740,14 @@ It works in part. Files the game can't use: {0}, for example {1}.	Работае
 It works in part. Its archive of the whole game's files is left out: {1}.	Работает частично. Архив с файлами всей игры пропущен: {1}.
 It works in part. Scripts that stopped: {0}, for example {1}.	Работает частично. Остановлено скриптов: {0}, например {1}.
 Its script ran for a while and then stopped: {1}.	Скрипт поработал и остановился: {1}.
+A script of it has a mistake and does not run: {1}	В одном из его скриптов ошибка, он не запускается: {1}
 It needs another mod that is missing or off: {1}.	Нужен другой мод, которого нет или который выключен: {1}.
 There are only PC plug-ins in it. They can't run here.	Внутри только ПК-плагины. Здесь они не работают.
 Its script needs the PC game and can't run here: {1}.	Скрипту нужна ПК-версия игры, здесь он не работает: {1}.
 None of its files fit this game. It is for a PC plug-in or another game.	Ни один файл не подходит к этой игре. Мод сделан для ПК-плагина или другой игры.
 The game can't read this kind of file: {1}.	Игра не умеет читать такие файлы: {1}.
 It is still packed: {1}. Unpack it and install what is inside.	Мод ещё в архиве: {1}. Распакуйте его и установите содержимое.
-Its script stopped. It needs script access: {1}.	Скрипт остановился. Ему нужен доступ к скриптам: {1}.
+You took its script access away, so its script stopped: {1}.	Доступ к скриптам отозван, поэтому скрипт остановился: {1}.
 Another mod replaces all its files: {1}. To use this one, let it load later.	Другой мод заменяет все его файлы: {1}. Чтобы использовать этот, загружайте его позже.
 There is only a readme or pictures in it.	Внутри только описание или картинки.
 The game has not loaded this mod yet. Start the game to see if it works.	Игра ещё не загружала этот мод. Запустите игру, чтобы узнать, работает ли он.
@@ -2021,3 +2019,260 @@ On a computer the launcher asks for the password. A phone cannot open a copy wit
 {0} has a password. Type it to install it.	У {0} есть пароль. Введите его, чтобы установить.
 The password does not fit {0}. Try again.	Пароль не подходит к {0}. Попробуйте ещё раз.
 The archive's comment names one; it is filled in. Check it.	Комментарий архива называет пароль; он уже вписан. Проверьте его.
+GAME ORIENTATION	ПОЛОЖЕНИЕ ЭКРАНА В ИГРЕ
+Portrait	Вертикально
+Landscape	Горизонтально
+Auto turns with the phone.	Авто поворачивается вместе с телефоном.
+Auto	Авто
+Building {0}	Сборка {0}
+Couldn't start {0}: {1}	Не удалось запустить {0}: {1}
+Saved in {0}. A dot marks a setting changed from the game's default. Hover a name for its whole description.	Сохранено в {0}. Точка отмечает изменённую настройку. Наведите на название, чтобы прочитать описание целиком.
+Set by {0} in the launcher's environment.	Задано через {0} в окружении лаунчера.
+The game doesn't take {0} for {1}	Игра не принимает {0} для {1}
+{0} doesn't list its settings. Build the game again.	{0} не выдаёт свои настройки. Соберите игру заново.
+{0}: back to the game's defaults.	{0}: возвращены значения игры по умолчанию.
+Ask the game again	Спросить игру ещё раз
+Asking the game for its settings...	Запрашиваю настройки у игры...
+Build {0} first. The settings come from the game itself.	Сначала соберите {0}. Настройки даёт сама игра.
+Changes apply the next time the game starts. While playing, press {0} to change them live. Key bindings and presets are there too.	Изменения действуют со следующего запуска. В игре нажмите {0}, чтобы менять их сразу. Клавиши и наборы настроек тоже там.
+Chat and ask for help (opens your browser)	Общение и помощь (откроется браузер)
+Controls	Управление
+Display	Экран
+World	Мир
+Game settings	Настройки игры
+Installing the build tools	Установка инструментов сборки
+MEMORY CARD: {0}	КАРТА ПАМЯТИ: {0}
+No Liberty City Stories .iso found yet.	Файл .iso Liberty City Stories пока не найден.
+No Vice City Stories .iso found yet.	Файл .iso Vice City Stories пока не найден.
+Nothing here for this game.	Для этой игры здесь ничего нет.
+Open {0}	Открыть {0}
+Reset {0} to defaults	Сбросить: {0}
+Reset {0}: sure?	Точно сбросить: {0}?
+Slot {0}	Слот {0}
+Start the game and load this save	Запустить игру и загрузить это сохранение
+The game has no setting {0}	В игре нет настройки {0}
+The game is running: change its settings there with {0}. Quit it to change them here.	Игра запущена: меняйте настройки в ней клавишей {0}. Закройте её, чтобы менять здесь.
+This is the {0} disc, so {0} is open now.	Это диск {0}, поэтому сейчас открыта {0}.
+This is the {0} disc. {1}	Это диск {0}. {1}
+Wait for "{0}" to finish.	Дождитесь окончания: «{0}».
+{0} ended with code {1} when asked for its settings. Build the game again.	{0} завершилась с кодом {1} при запросе настроек. Соберите игру заново.
+{0} gave no answer about its settings	{0} не ответила о своих настройках
+{0}: {1}. It applies when the game starts next.	{0}: {1}. Действует со следующего запуска.
+Two mods change this: it wins over {0}	Это меняют два мода: этот важнее, чем {0}
+Two mods change this: it loses to {0}	Это меняют два мода: важнее {0}
+DRIVES	ЕЗДА
+FIRES	СТРЕЛЬБА
+LOOKS	ВИД
+FILE	ФАЙЛ
+DATA	ДАННЫЕ
+Left out: another mod has this slot	Пропущен: место занял другой мод
+Not used until you pick a slot	Не используется, пока вы не выберете место
+Left out until its file is found	Пропущен, пока не найден его файл
+Was in the game at the last start	Был в игре при последнем запуске
+The game left it out at the last start: {0}	Игра пропустила его при последнем запуске: {0}
+In the game from the next start	В игре со следующего запуска
+Add a mod: choose its folder	Добавить мод: выберите его папку
+Add a mod: choose its file	Добавить мод: выберите его файл
+Looking at the mod's files	Просмотр файлов мода
+PICK THE VEHICLE	ВЫБЕРИТЕ ТРАНСПОРТ
+PICK THE WEAPON	ВЫБЕРИТЕ ОРУЖИЕ
+The one you pick gets {0}. The others stay as they are.	Выбранный получит {0}. Остальные не изменятся.
+Changing the slot	Смена места
+{0} is added. It is in the game from the next start.	{0}: добавлен. В игре со следующего запуска.
+{0} is removed.	{0}: удалён.
+Couldn't make them: {0}	Не удалось их сделать: {0}
+Keep a copy	Хранить копию
+Read it where it is	Читать на месте
+Don't move or delete the file: the mod is left out when it is gone.	Не переносите и не удаляйте файл: без него мод будет пропущен.
+You can delete the file you added afterwards.	Добавленный файл потом можно удалить.
+Add a file	Добавить файл
+Add a folder	Добавить папку
+YOUR MUSIC	ВАША МУЗЫКА
+Put .mp3, .ogg, .flac or .wav files in the music folder to hear them on a radio station. {0} > Audio > User tracks picks the station.	Положите файлы .mp3, .ogg, .flac или .wav в папку музыки, и они зазвучат на радио. Станция выбирается в {0} > Audio > User tracks.
+Open the music folder	Открыть папку музыки
+SWIMMING	ПЛАВАНИЕ
+Toni can swim with Vic's animations from your Vice City Stories disc. They are made before you play, or here.	Тони может плавать с анимациями Вика с вашего диска Vice City Stories. Они делаются перед игрой или здесь.
+Make them again	Сделать заново
+Make the animations	Сделать анимации
+Choose your Vice City Stories disc first, on its tab.	Сначала выберите диск Vice City Stories на его вкладке.
+this car	эта машина
+Change slot	Сменить место
+New values (the game's own): {0}	Новые значения (исходные в игре): {0}
+What the game said at its last start:	Что игра сообщила при последнем запуске:
+Not used: {0}	Не используется: {0}
+Turning a mod on	Включение мода
+Turning a mod off	Выключение мода
+Read from {0}	Читается из {0}
+From {0}	Из {0}
+Its file is gone: {0}. The game leaves the mod out until you find it.	Файл пропал: {0}. Игра пропускает мод, пока вы его не найдёте.
+Its file is not the one you added: {0}.	Файл не тот, что вы добавили: {0}.
+Find it	Найти
+Find it and keep a copy	Найти и хранить копию
+Hide values	Скрыть значения
+Show values	Показать значения
+Remove: sure?	Точно удалить?
+Removing a mod	Удаление мода
+WHAT IS CHANGED	ЧТО ИЗМЕНЕНО
+When two mods change the same thing, the one added later wins. You can pick the other one here.	Если два мода меняют одно и то же, важнее добавленный позже. Здесь можно выбрать другой.
+{0} is used. Take this one instead:	Используется {0}. Взять вместо него:
+PC mods for GTA III, Vice City and San Andreas: a car, a weapon, or how one drives and fires. Changes are in the game from the next start; your saves stay as they are.	Моды для ПК-версий GTA III, Vice City и San Andreas: машина, оружие или то, как они едут и стреляют. Изменения действуют со следующего запуска; сохранения не меняются.
+Mods on	Моды включены
+Off: the game starts without any mod.	Выключено: игра запустится без модов.
+YOUR MODS	ВАШИ МОДЫ
+AT THE LAST START	ПРИ ПОСЛЕДНЕМ ЗАПУСКЕ
+Verified	Проверен
+Made from your Vice City Stories disc	Делаются с вашего диска Vice City Stories
+{0} couldn't be made	Не удалось сделать: {0}
+{0} ready	Готово: {0}
+Vic's swimming, Vice City's cars	Плавание Вика, машины Вайс-Сити
+Getting the packs ready	Подготовка наборов
+They are made from your own discs, once. The game starts right after.	Они делаются один раз с ваших дисков. Сразу после этого запустится игра.
+BOTH CITIES  ·  EXPERIMENTAL	ОБА ГОРОДА  ·  ЭКСПЕРИМЕНТ
+You start in Liberty City, and Vice City lies across the sea, east of Portland. Take the bridge or a boat. Missions in Vice City go on from your own Vice City save; without one you can still roam it freely.	Вы начинаете в Либерти-Сити, а Вайс-Сити лежит за морем, к востоку от Портленда. Езжайте по мосту или плывите на лодке. Миссии в Вайс-Сити продолжаются с вашего сохранения; без него там можно свободно гулять.
+Each city's own	Свой в каждом
+Toni in Liberty City, Vic in Vice City.	Тони в Либерти-Сити, Вик в Вайс-Сити.
+You play as him in both cities. Cutscenes keep each city's own hero.	Вы играете им в обоих городах. В роликах остаётся герой своего города.
+Leaving fails the mission	Выезд — провал миссии
+Border closed in missions	В миссии граница закрыта
+Save Vice City to its own card	Сохранять Вайс-Сити на её карту
+Your Vice City card is backed up first.	Сначала делается копия вашей карты Вайс-Сити.
+Your Vice City saves stay as they are.	Ваши сохранения Вайс-Сити не меняются.
+One window for both (experimental)	Одно окно на оба города (эксперимент)
+No change of window at the border.	На границе окно не меняется.
+Vice City shows up on the horizon after about a minute.	Вайс-Сити появится на горизонте примерно через минуту.
+Starting the next build	Начинается следующая сборка
+Checking both cities	Проверка обоих городов
+This PC's processor is too old	Процессор этого ПК слишком старый
+The game needs a processor with AVX2.	Игре нужен процессор с AVX2.
+Choose the {0} disc	Выбрать диск {0}
+You need both discs. You can also drop an .iso on this window.	Нужны оба диска. Файл .iso можно и перетащить в это окно.
+Two games run at once, so a strong computer helps.	Работают сразу две игры, так что мощный компьютер пригодится.
+Build and play	Собрать и играть
+Build only	Только собрать
+Made from your discs, one city after the other. This happens once and takes a while.	Собирается с ваших дисков, город за городом. Это нужно один раз и займёт время.
+A newer build is ready. You can also play what you have.	Есть сборка новее. Можно играть и на той, что есть.
+Packs from your discs	Наборы с ваших дисков
+Looked at before each Play	Проверяются перед каждой игрой
+BUILD TYPE	ТИП СБОРКИ
+Normal	Обычная
+The right one for almost everyone.	Подходит почти всем.
+Quick to build	Быстро собирается
+Builds faster, but the game runs a little slower.	Собирается быстрее, но игра идёт чуть медленнее.
+Fastest game	Самая быстрая игра
+Takes about 30 minutes more: Vice City Stories is played once in the background to tune it.	Примерно на 30 минут дольше: Vice City Stories один раз проигрывается в фоне для настройки.
+The next build uses it.	Действует со следующей сборки.
+The packs couldn't be checked, so the game plays without them: {0}	Не удалось проверить наборы, игра идёт без них: {0}
+The game plays without {0}: {1}	Игра идёт без {0}: {1}
+Made from your disc: {0}	Сделано с вашего диска: {0}
+Making the swim animations	Создание анимаций плавания
+Choose the {0} disc first	Сначала выберите диск {0}
+Build {0} first	Сначала соберите {0}
+No connection	Нет соединения
+Check your internet connection, then try again.	Проверьте подключение к интернету и попробуйте снова.
+A program is missing a library	Программе не хватает библиотеки
+Build again. If it comes back, make a report to get help.	Соберите заново. Если повторится, создайте отчёт, чтобы получить помощь.
+Visual Studio couldn't be used	Не удалось использовать Visual Studio
+Open the Visual Studio Installer and choose More > Repair.	Откройте Visual Studio Installer и выберите «Ещё» > «Восстановить».
+Your own app	Ваше приложение
+With a sideload tool and your Apple ID	Программой для установки и вашим Apple ID
+Choose the iPhone app first	Сначала выберите приложение для iPhone
+It is the .ipa on the release page.	Это файл .ipa на странице релиза.
+The iPhone app and your game don't fit together	Приложение для iPhone и ваша игра не подходят друг другу
+Take the .ipa and this program from the same release, then try again.	Возьмите .ipa и эту программу из одного релиза и попробуйте снова.
+Making your iPhone app	Создаём ваше приложение для iPhone
+Choose the iPhone app (.ipa)	Выберите приложение для iPhone (.ipa)
+iPhone app (*.ipa)	Приложение для iPhone (*.ipa)
+Use Xcode instead	Использовать Xcode
+Download the iPhone app (.ipa) from the release page, then choose it here. It has no game in it yet.	Скачайте приложение для iPhone (.ipa) со страницы релиза и выберите его здесь. Игры в нём пока нет.
+Choose the app (.ipa)	Выбрать приложение (.ipa)
+Puts your game into the app and saves it as a new file. You don't need a Mac for this.	Помещает вашу игру в приложение и сохраняет его новым файлом. Mac для этого не нужен.
+Choose the iPhone app first.	Сначала выберите приложение для iPhone.
+Your game is in this file, so don't share it.	В этом файле ваша игра, поэтому не делитесь им.
+Make my iPhone app	Создать моё приложение для iPhone
+Connect your iPhone or iPad, open a sideload tool such as iloader, sign in with your Apple ID and install your file.	Подключите iPhone или iPad, откройте программу для установки, например iloader, войдите со своим Apple ID и установите свой файл.
+THEN, ON THE DEVICE	ЗАТЕМ НА УСТРОЙСТВЕ
+No Xcode? Make a file	Нет Xcode? Создать файл
+Your iPhone app is ready. Don't share it: your game is in it.	Ваше приложение для iPhone готово. Не делитесь им: в нём ваша игра.
+Build files	Файлы сборки
+Delete build files	Удалить файлы сборки
+Delete build files?	Удалить файлы сборки?
+Deleting build files	Удаление файлов сборки
+Deleted build files: {0} freed.	Файлы сборки удалены: освобождено {0}.
+Couldn't delete the build files: {0}	Не удалось удалить файлы сборки: {0}
+This only frees disk space ({0}). It does not make the game faster.	Это только освободит место на диске ({0}). Игра не станет быстрее.
+The game keeps working, but the next update has to build everything again. That can take 10 to 30 minutes or more. Only do this if you need the space.	Игра продолжит работать, но следующему обновлению придётся собрать всё заново. Это может занять от 10 до 30 минут или больше. Делай это, только если нужно место.
+Another program is using a file in {0}. Close it and try again. No build files were deleted.	Другая программа использует файл в {0}. Закройте её и попробуйте снова. Файлы сборки не удалены.
+The build files were deleted, so everything is built again. That can take 10 to 30 minutes or more.	Файлы сборки были удалены, поэтому всё собирается заново. Это может занять от 10 до 30 минут или больше.
+Comparing it with your disc image	Сравнение с вашим образом диска
+Couldn't write {0}. Is the drive full or read-only?	Не удалось записать {0}. Диск переполнен или только для чтения?
+Drop your .iso or .chd here	Перетащите сюда свой .iso или .chd
+libchdr (compressed disc images)	libchdr (сжатые образы дисков)
+libchdr (compressed disc images, Android source)	libchdr (сжатые образы дисков, исходный код для Android)
+Make the disc image smaller	Уменьшить образ диска
+Make the smaller copy	Создать уменьшенную копию
+Makes a smaller copy (.chd) next to your .iso, about {0} instead of {1}, and checks it. The game then uses the copy and plays the same. Your .iso stays.	Создаёт рядом с вашим .iso уменьшенную копию (.chd), около {0} вместо {1}, и проверяет её. Затем игра использует копию и работает так же. Ваш .iso остаётся.
+Making the disc image smaller	Уменьшение образа диска
+Not a disc image	Это не образ диска
+NOT A DISC IMAGE	НЕ ОБРАЗ ДИСКА
+Not enough free space: this needs {0}, and {1} is free.	Не хватает свободного места: нужно {0}, свободно {1}.
+PS2 disc image (*.iso, *.chd)	Образ диска PS2 (*.iso, *.chd)
+The game now uses the smaller copy. Your .iso is still there: delete it yourself if you want the space.	Теперь игра использует уменьшенную копию. Ваш .iso остался на месте: удалите его сами, если нужно место.
+The image is incomplete. Copy the whole file again.	Образ неполный. Скопируйте файл целиком снова.
+The smaller copy didn't match your disc image, so it was removed. Your disc image is unchanged.	Уменьшенная копия не совпала с вашим образом диска и была удалена. Ваш образ диска не изменён.
+The unfinished copy is thrown away. Your .iso stays as it is.	Незаконченная копия будет удалена. Ваш .iso останется как есть.
+This .chd can't be read. The copy may be damaged: copy it again, or choose your .iso.	Этот .chd не читается. Возможно, копия повреждена: скопируйте его снова или выберите свой .iso.
+This .chd only holds the changes to another .chd, so it can't be used alone. Choose your .iso, or make a .chd from it without a parent.	Этот .chd содержит только отличия от другого .chd, поэтому сам по себе не работает. Выберите свой .iso или сделайте из него .chd без родительского файла (parent).
+This .chd was made by a very old chdman. Choose your .iso, or make the .chd again with a current chdman.	Этот .chd сделан очень старой версией chdman. Выберите свой .iso или сделайте .chd заново в современной версии chdman.
+This disc image can't be made smaller.	Этот образ диска нельзя уменьшить.
+This isn't a readable disc image ({0}).	Это не читаемый образ диска ({0}).
+Writing the smaller copy	Запись уменьшенной копии
+{0} can't be read. The copy may be damaged.	{0} не читается. Возможно, копия повреждена.
+{0} is already there. Nothing was changed.	{0} уже есть. Ничего не изменено.
+Make the disc image smaller?	Уменьшить образ диска?
+It takes a few minutes. You get the space once you delete the .iso yourself. You can also do this later in Settings > Your data.	Это займёт несколько минут. Место освободится, когда вы сами удалите .iso. Это можно сделать и позже: Настройки > Ваши данные.
+Make it smaller	Уменьшить
+Skip	Пропустить
+Another program chose this folder, so it can't be changed here.	Эту папку выбрала другая программа, поэтому здесь её изменить нельзя.
+You can keep your saves somewhere else. They are copied there and nothing is deleted.	Сохранения можно держать в другом месте. Они копируются туда, и ничего не удаляется.
+A .psu, .max, .zip, memory card image or save folder. It replaces the saves you have now, which are backed up first.	Файл .psu, .max или .zip, образ карты памяти или папка сохранения. Заменяет ваши текущие сохранения; сначала делается их копия.
+Import a PS2 save	Импорт сохранения PS2
+The song is added.	Песня добавлена.
+Add a song	Добавить песню
+Copying the song	Копирование песни
+Add .mp3, .ogg, .flac or .wav files to hear them on a radio station. In the game, Settings > Audio > User tracks picks the station.	Добавьте файлы .mp3, .ogg, .flac или .wav, и они зазвучат на радиостанции. Станция выбирается в игре: Настройки > Audio > User tracks.
+This update needs a new game pack. Your saves, settings and disc are still here. Make the pack on a computer (Mobile > Prepare game pack), copy the {0} file here and choose it.	Этому обновлению нужен новый пакет игры. Ваши сохранения, настройки и диск на месте. Создайте пакет на компьютере (Мобильное > Подготовить пакет игры), скопируйте файл {0} сюда и выберите его.
+A mod that changes missions wants a new game. Your old saves stay as they are.	Мод, меняющий задания, требует новой игры. Старые сохранения останутся как есть.
+They turn off until you start the game again when you use the trainer, or play with a mod that changes missions or data.	Они отключаются до следующего запуска игры, если вы пользуетесь трейнером или играете с модом, который меняет миссии или данные.
+Sharper pictures and the PC version's new trees, buildings and ground, for the PS2 game. Most of the town and the school get them.	Более чёткие картинки и новые деревья, здания и земля из версии для ПК, для игры на PS2. Их получает большая часть города и школы.
+Made for the PC version, the Scholarship Edition. Take the file UPDT 0.5.1 and drop the .rar here as it is.	Сделано для версии на ПК, Scholarship Edition. Возьмите файл UPDT 0.5.1 и перетащите .rar сюда как есть.
+By WilliamPortoDs.	Автор: WilliamPortoDs.
+The pictures and the PC version's world models are both used.	Используются и картинки, и модели мира из версии для ПК.
+Its new trees, walls and planters keep the PS2 game's collision, so you can walk through some of them.	Его новые деревья, стены и клумбы сохраняют столкновения игры на PS2, поэтому сквозь некоторые можно пройти.
+Pictures and models load when they are first needed, so a new place may show the old ones for a few seconds.	Картинки и модели загружаются, когда нужны впервые, поэтому в новом месте несколько секунд могут быть видны старые.
+It takes about 4 GB on the disk once installed.	После установки занимает около 4 ГБ на диске.
+Big texture packs use a lot of memory. On a phone with little memory the game may close.	Большие наборы текстур занимают много памяти. На телефоне с небольшой памятью игра может закрыться.
+Its models of people, clothes and bikes are not used yet.	Его модели людей, одежды и велосипедов пока не используются.
+Missions with new parts and restored lines, new things to collect, and changes to the free roam, for the PS2 game. A new game starts and the first mission runs here. It has not been played through.	Миссии с новыми частями и возвращёнными репликами, новые предметы для сбора и изменения в свободной игре, для игры на PS2. Здесь новая игра начинается и первая миссия работает. До конца не пройдено.
+Take the PS2 file of version 1.12. Its own steps say to rebuild the disc image: you do not need to, drop the .rar here.	Возьмите файл для PS2 версии 1.12. Его собственная инструкция говорит пересобрать образ диска: этого не нужно, перетащите .rar сюда.
+By tupakka1.	Автор: tupakka1.
+Start a new game for it: an old save keeps the missions as they were.	Начните для него новую игру: старое сохранение оставляет миссии такими, какими они были.
+Only the start and the first mission have been played here.	Здесь сыграны только начало и первая миссия.
+The whole world is mirrored left to right, and so are the controls. The HUD stays readable.	Весь мир отражён слева направо, управление тоже. HUD остаётся читаемым.
+A script for Derpy's Script Loader: drop the .zip here, you do not need the loader.	Скрипт для Derpy's Script Loader: перетащи сюда .zip, сам загрузчик не нужен.
+By derpy54320.	Автор: derpy54320.
+The upscaler and the CRT filter rest while the picture is mirrored.	Пока картинка отражена, апскейлер и CRT-фильтр отключены.
+Jimmy mixes the fighting moves of the cliques, with new combos and grabs.	Джимми смешивает стили драки банд, с новыми комбо и захватами.
+Made for the PC; its files work here. Drop the .rar here: the main version is on, the other versions are on the Mods page.	Сделан для ПК; его файлы работают здесь. Перетащи сюда .rar: основная версия включена, остальные версии на странице модов.
+By Devolzre.	Автор: Devolzre.
+Only one difficulty version at a time: each one changes the same file.	Только одна версия сложности за раз: все они меняют один и тот же файл.
+Start the game once with only the main version on.	Запусти игру один раз только с основной версией.
+A mini game in three modes: find the bearded lady who ran away from the carnival. Your best time is kept.	Мини-игра в трёх режимах: найди бородатую женщину, сбежавшую из цирка. Твоё лучшее время сохраняется.
+A script for Derpy's Script Loader: drop the .rar here, you do not need the loader.	Скрипт для Derpy's Script Loader: перетащи сюда .rar, сам загрузчик не нужен.
+By Sycamore Tree.	Автор: Sycamore Tree.
+The game's clock runs slower, so a day lasts longer. Four speeds: Slow is on, switch to another on the Mods page.	Часы в игре идут медленнее, и день длится дольше. Четыре скорости: включена «Медленно», другую выбери на странице модов.
+Called Time Dilation on this page. Drop the .zip here: all four speeds are installed, Slow is on.	На этой странице называется Time Dilation. Перетащи сюда .zip: ставятся все четыре скорости, включена «Медленно».
+By SterlingC32.	Автор: SterlingC32.
+Keep only one speed on at a time.	Включай только одну скорость за раз.
+The radar's map is drawn mirrored on the left of the screen.	Карта радара рисуется отражённой в левой части экрана.
+The clock stands still in the opening; the slower clock has not been seen yet.	Во вступлении часы стоят; более медленные часы ещё не проверены.
+Only the start has been tried: a whole round of the game was not played.	Проверено только начало: целый раунд игры не сыгран.

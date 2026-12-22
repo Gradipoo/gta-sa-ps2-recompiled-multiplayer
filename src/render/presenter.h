@@ -75,6 +75,11 @@ namespace present
     void drawWindow(const Picture &picture, int srcWidth, int srcHeight, float aspect, int windowWidth, int windowHeight,
                     float frameAspect = 0.0f);
     void present();
+    // [sa] The game's picture mirrored, as a game's mod script asks (the PC script loader's mirror mod): 1 left to right, 2 upside
+    // down, 3 both, 0 as it is. Asked for again at least every 0.25 s, else it ends by itself. Meanwhile the upscaler and the CRT
+    // filter step aside (the plain picture is the one that can be drawn the other way round). Any thread.
+    // [bully] + 4: the game's renderer mirrored its 3D picture already (gsHwSetMirrorScene): only the upscaler and the filter step aside.
+    void mirrorPicture(int flags);
     // SA_PACE_LOG=<file.csv> (smoothness measurements): one line per event, any thread -
     // `kind,t_us,value` on the steady clock. present() writes P (after the swapchain's Present); the games' timing hooks
     // write S (the CTimer step they hand the game, in ms) and F (a game frame done, at the limiter). Off: one test.
@@ -94,14 +99,14 @@ namespace present
     bool capture(const Picture &picture, int srcWidth, int srcHeight, float aspect, int width, int height, std::vector<uint8_t> &rgb,
                  float frameAspect = 0.0f);
 
-    // [sa] Bug capture (game/sa_bugshot.h): capture()'s picture drawn into GPU target `slot` (0..255, made / remade at
+    // [sa] Problem capture (core/capture/problem_capture.h): capture()'s picture drawn into GPU target `slot` (0..255, made / remade at
     // width x height) and kept there, with no readback: cheap enough for every frame. readKept() reads one back (waits for
     // the GPU; RGB rows top-down); dropKept(n) frees the targets from slot n on.
     bool keep(int slot, const Picture &picture, int srcWidth, int srcHeight, float aspect, int width, int height, float frameAspect = 0.0f);
     bool readKept(int slot, std::vector<uint8_t> &rgb, int &width, int &height);
     void dropKept(int from);
 
-    // [sa] Gameplay recording (game/sa_record.h): capture()'s picture drawn into the recording target at width x height
+    // [sa] Gameplay recording (core/capture/record.h): capture()'s picture drawn into the recording target at width x height
     // and copied out without waiting (rhi::Device::readTextureAsync: done a frame or two later). Null when it cannot.
     std::shared_ptr<rhi::Readback> grab(const Picture &picture, int srcWidth, int srcHeight, float aspect, int width, int height,
                                         float frameAspect = 0.0f);
@@ -125,5 +130,7 @@ namespace present
     // Display aspect of the game picture (docs/SETTINGS_MENU_WIDESCREEN.md): 4:3 as on a PS2's TV, or the widescreen
     // ratio. displayAspect(false) is for frames without 3D (loading screens, menus): always 4:3. Any thread.
     void setDisplayAspect(float aspect);
+    // [sa] frames without 3D in the widescreen ratio too: for a game whose own 16:9 option already squeezes its menus (Bully)
+    void setMenusWide(bool wide);
     float displayAspect(bool showing3d);
 }

@@ -6,6 +6,12 @@ player downloads there. Players get new and changed entries with the page's **Re
 ([how it reaches them](#how-an-entry-reaches-players)). Anyone can propose one in a pull request. An entry is one JSON file in [`launcher/data/mods/`](../launcher/data/mods/). Example:
 [gta-dark-knight-begins.json](../launcher/data/mods/gta-dark-knight-begins.json).
 
+**Every game has its own catalogue**, on the same page and with the same rules: San Andreas' entries are in `launcher/data/mods/`,
+Bully's in `games/bully/launcher/data/mods/` (where each game keeps them: `catalogue` in `tools/games/<game>.json`). For another
+game, add `--game bully` to the `tools/mod_packs.py` and `tools/mod_packs_check.py` commands below, and name the mod in that
+game's mods page (Bully: the "Tried" table of [Bully's MODS.md](https://github.com/batinium/bully-ps2-recompiled/blob/main/games/bully/docs/MODS.md)) instead of MOD_INDEX.md.
+Bully has no website yet, so its list is built into the launcher and changes with a release (no **Refresh catalogue** button).
+
 ## Rules
 
 - **Never commit or host anything of the mod**: no files, no pieces, no screenshots of the game. The player gets it from the author.
@@ -33,7 +39,7 @@ The keys are those of a [mod pack recipe](MOD_PACKS.md#the-format-format-1). The
 something else by hand, treat it as a fault of the installer or the loader and fix it for every mod. Two real cases: a `.zip`
 of sounds inside the mod is now unpacked by the installer, and a PC `stream.ini` is now merged setting by setting. Data files
 are merged by the game already, so there is no step for that. A new kind of step is a code change in both installers
-(`tools/mods.py`, `src/game/sa_mod_install.cpp`) with a case in `tools/mods_parity_check.py`.
+(`tools/mods.py`, `src/core/mods/mod_install.cpp`) with a case in `tools/mods_parity_check.py`.
 
 **When an entry is applied.** From its card: always. From **Install files...** or a dropped file in the launcher: when the match
 is sure, which for a single mod means `recognise.inside`; a file name alone applies nothing. The launcher then says which mod it

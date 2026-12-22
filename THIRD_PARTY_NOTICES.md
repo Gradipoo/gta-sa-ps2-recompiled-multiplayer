@@ -13,6 +13,7 @@ package (the APK: `assets/licenses/`; the desktop launchers: next to the program
 | gta-vcs-recomp by gothamor: SDL3 host, GS hardware renderer, disc / build tools, runtime patches (this repository was forked from it) | `src/`, `tools/`, parts of `third_party/PS2Recomp` | GPL-3.0 |
 | The native launcher of gta-vcs-recomp (gothamor and contributors; its design by uppies), as extended in GTA Stories Recompiled: window, Metal / Direct3D 11 / Vulkan renderers, UI and the Setup / Home / Task flow. Modified here for San Andreas (flow, tools, sheets, packaging guard, palette, Home's scene, icon); `tools/backup.py` and `tools/report.py` follow the same projects' scripts | `launcher/`, `tools/backup.py`, `tools/report.py` | GPL-3.0 |
 | Lua 5.4 | `third_party/lua` (`LICENSE`) | MIT, Copyright 1994-2024 Lua.org, PUC-Rio |
+| Lua 5.0.2 (compiler and string library: Bully's script mods) | `third_party/lua50` (`COPYRIGHT`) | MIT, Copyright 2003-2004 Tecgraf, PUC-Rio |
 | dr_wav, dr_mp3, dr_flac by David Reid | `third_party/audio_decoders` | public domain or MIT-0 (choice stated in each header) |
 | stb_vorbis by Sean Barrett | `third_party/audio_decoders/stb_vorbis.c` | public domain |
 | LSFG frame generation (Android only, CMake option `SA_LSFG`, built into the Android app by default; idle without the player's own `Lossless.dll`): a C port of the frame generation of the Eden emulator (Eden Emulator Project) which builds on lsfg-vk (PancakeTAS); each file keeps its SPDX copyright lines. The shaders are not included: they are read at run time from the user's own copy of `Lossless.dll` (Lossless Scaling, proprietary), which is not part of this repository or of any APK | `src/rhi/vulkan/lsfg` (`LICENSE.md`, `COPYING`) | GPL-3.0-or-later |
@@ -23,7 +24,7 @@ package (the APK: `assets/licenses/`; the desktop launchers: next to the program
 | Ideas of crt-guest-advanced-ntsc by guest(r) and of the Retro Crisis GDV-NTSC presets made with it: the beam that widens with the light, more light in dark places, the soft colour of a composite cable. No code or values taken | `src/render/shaders/crt.hlsl` | theirs: GPL-2.0-or-later and GPL-3.0 |
 | paraLLEl-GS by Arntzen Software (optional Vulkan GS renderer, used on Windows only; a git submodule, empty unless you initialise it) | `third_party/parallel-gs` | MIT |
 | Inter 4.001 by The Inter Project Authors (Rasmus Andersson; https://github.com/rsms/inter): the font of the in-game menus, compiled into the game (`src/platform/ui_font.cpp`), and into the launcher's SDL3 / phone build (`launcher/core/bundled_font.cpp`; the desktop launcher uses the system's fonts) | `launcher/fonts/Inter-Regular.ttf` (`launcher/fonts/OFL.txt`) | SIL Open Font License 1.1 (text below) |
-| Touch button icons by Lorc, Delapouite, John Colburn, Skoll and Guard13007 from https://game-icons.net, recoloured and resized; compiled into the game | `src/platform/touch/icons/` (`CREDITS.md`: which icon is whose) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| Touch button icons by Lorc, Delapouite, John Colburn, Skoll, Sbed, DarkZaitzev and Guard13007 from https://game-icons.net, recoloured and resized; compiled into the game | `src/platform/touch/icons/` (`CREDITS.md`: which icon is whose) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 
 The symbol table of Sony's SDK libraries that older revisions of `ps2xAnalyzer` embedded is no longer part of the
 repository (CMake option `PS2X_WITH_SCE_SYMBOLS`, `docs/ANALYZER_SYMBOLS.md`). Likewise the proprietary Vita graphics
@@ -38,6 +39,7 @@ modules (`*.suprx`) are not bundled.
 | zlib | compression | zlib |
 | FFmpeg (only the MPEG-2 video decoder and swscale are enabled) | the game's in-game movies | LGPL-2.1-or-later (built without GPL parts) |
 | rcheevos v12.5.0 (RetroAchievements.org; https://github.com/RetroAchievements/rcheevos, tag pinned in `third_party/rcheevos/CMakeLists.txt` and `tools/android_pins.py`): the achievements client library (`rc_client`, the trigger runtime, the API request and response code and md5; not the file hashers). Linked into the game and the phone's host library, never the game pack. Off by default: no client is created and nothing is sent unless achievements are switched on (`docs/ACHIEVEMENTS.md`). Text below | the casual-mode achievements core (`src/game/sa_achievements*`) | MIT, Copyright (c) 2018 RetroAchievements.org |
+| libchdr by Romain Tisserand (https://github.com/rtissera/libchdr, commit 72db1971 of 2026-11-28, pinned in `third_party/libchdr/CMakeLists.txt` and `tools/android_pins.py`), with the CHD code by Aaron Giles and, inside it, the LZMA SDK 26.02 (Igor Pavlov), zstd 1.6.0's decoder, miniz 3.1.2 and dr_flac: reads compressed disc images (`.chd`). Linked into the game and the launcher | BSD-3-Clause; LZMA SDK: public domain; zstd: BSD-3-Clause; miniz: MIT; dr_flac: public domain or MIT-0 (texts below) |
 | ELFIO, toml11, nlohmann/json, fmt, rabbitizer | the recompiler and analyzer tools (`ps2xRecomp`, `ps2xAnalyzer`; build-time tools, not part of the game binary) | MIT |
 | libdwarf | the analyzer tool | LGPL-2.1 (with BSD-2-Clause parts) |
 | sse2neon (macOS, iOS, 64-bit ARM Linux) | SSE code on ARM processors | MIT |
@@ -198,6 +200,96 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## libchdr licences (compressed disc images, in every build)
+
+```
+Copyright Romain Tisserand
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in the
+      documentation and/or other materials provided with the distribution.
+    * Neither the name of the <organization> nor the
+      names of its contributors may be used to endorse or promote products
+      derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL <COPYRIGHT HOLDER> BE LIABLE FOR ANY
+DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+The CHD code in it:
+
+```
+Copyright Aaron Giles
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in
+      the documentation and/or other materials provided with the
+      distribution.
+    * Neither the name 'MAME' nor the names of its contributors may be
+      used to endorse or promote products derived from this software
+      without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY AARON GILES ''AS IS'' AND ANY EXPRESS OR
+IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL AARON GILES BE LIABLE FOR ANY DIRECT,
+INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
+IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+```
+
+miniz:
+
+```
+Copyright 2013-2014 RAD Game Tools and Valve Software
+Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
+All Rights Reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+zstd's BSD licence is below ("zstd 1.6.0"); dr_flac's with the sound decoders. The LZMA SDK is placed in the public domain.
 
 ## Inter licence (the menus' font, in every build)
 
@@ -487,6 +579,34 @@ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
 CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### Lua 5.0.2
+
+```
+Copyright (C) 2003-2004 Tecgraf, PUC-Rio.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+===============================================================================
+
+(end of COPYRIGHT)
 ```
 
 ### FFmpeg 7.1.2 (LGPL-2.1-or-later)
@@ -1477,7 +1597,7 @@ DEALINGS IN THE SOFTWARE.
 
 In the Android app (`org.tukaani:xz`), licensed 0BSD, which asks for no notice.
 
-### zstd 1.6.0 (only in an APK that carries the compiler)
+### zstd 1.6.0 (its decoder in every build, inside libchdr; all of it in an APK that carries the compiler)
 
 ```
 BSD License

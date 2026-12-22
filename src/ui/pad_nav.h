@@ -1,7 +1,7 @@
 // [sa] The pad navigation layer every menu reads (core and the act map: ui/pad_nav_core.h). Once per host frame (overlay::frame()) the
 // pad - the real one, the touch controls' virtual one, and what the control channel injects - becomes the fourteen menu acts with edges
 // and auto-repeat; F2, the keyboard map, the report page and the exit rules (ui/overlay_exit.h) read the same tracker, so a stick, a
-// shoulder or a trigger means the same thing on every screen. The F5 menu gets the same acts through the pad mapping (game/sa_padlock.h)
+// shoulder or a trigger means the same thing on every screen. The F5 menu gets the same acts through the pad mapping (core/input/pad_lock.h)
 // because it hides the pad from the game. ui.pad_nav (SA_PAD_NAV=0): the old per-menu pad maps (no stick, L1 / R1 = page).
 // Control command: `padnav [state | press <acts> | hold <acts> | none]` with act names up down left right accept back alt more tabprev tabnext
 // pageprev pagenext home close (hidden runs have no physical pad: this is how the tests drive every menu).

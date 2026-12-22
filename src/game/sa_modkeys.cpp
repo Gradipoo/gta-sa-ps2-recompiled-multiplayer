@@ -1,17 +1,18 @@
 // See sa_modkeys.h. Scan rules (what is exact, what is a guess): sa_modkeys_scan.h.
 #include "game/sa_modkeys.h"
-#include "game/sa_modkeys_files.h" // [sa] which files are scanned and how keys are named (the launcher too)
+#include "core/mods/mod_keys_files.h" // [sa] which files are scanned and how keys are named (the launcher too)
 
 #include "game/sa_modkeymap.h"
 #include "ui/gametext.h"
-#include "game/sa_modkeys_scan.h"
+#include "core/mods/mod_keys_scan.h"
 #include "game/sa_modsettings_host.h"
 #include "game/sa_mods.h"
 #include "game/sa_padchord.h"
-#include "game/sa_toolkeys.h"
+#include "game/sa_portkeys.h"
+#include "core/input/tool_keys.h"
 #include "game/sa_trainer.h"
 #include "game/sa_trainer_world.h"
-#include "game/sa_vk.h"
+#include "core/input/vk.h"
 #include "platform/platform.h"
 #include "runtime/ps2_control.h"
 #include "settings/settings.h"
@@ -192,17 +193,17 @@ namespace gtasa::modkeys
         std::vector<Reserved> rowsOfGameKeys()
         {
             std::vector<Reserved> r;
-            // [sa] Tool keys: the port's keys come from one table (sa_toolkeys.h): Esc, the settings menu key, F5 / Insert, and the tool
+            // [sa] Tool keys: the port's keys come from one table (core/input/tool_keys.h): Esc, the settings menu key, F5 / Insert, and the tool
             // keys only where they are plain keys (SA_TOOL_KEYS=2); the controls and the other key settings are listed here
             for (const settings::Spec &s : settings::all())
             {
-                if (s.type != settings::Type::Key || toolkeys::isPortSetting(s.key))
+                if (s.type != settings::Type::Key || portkeys::isPortSetting(s.key))
                     continue;
                 const int v = settings::value(s.key);
                 if (v > 0)
                     r.push_back({sameKey(v), s.label + (s.hidden ? " (second key)" : ""), s.key, sa_util::startsWith(s.key, "controls.k_")});
             }
-            for (const toolkeys::Reserved &p : toolkeys::reservedKeys())
+            for (const portkeys::Reserved &p : portkeys::reservedKeys())
                 r.push_back({sameKey(p.key), p.what, p.setting, p.control});
             return r;
         }
@@ -371,12 +372,12 @@ namespace gtasa::modkeys
             else if (it.tier == kFree)
             {
                 t = "No clash with the game's keys.";
-                if (toolkeys::toolMode() == toolkeys::Mode::Chord) // [sa] the tool keys are chords: the plain key is the mod's, the chord the port's
-                    for (int i = 0; i < toolkeys::kToolCount; ++i)
+                if (core::toolkeys::toolMode() == core::toolkeys::Mode::Chord) // [sa] the tool keys are chords: the plain key is the mod's, the chord the port's
+                    for (int i = 0; i < core::toolkeys::kToolCount; ++i)
                     {
-                        const toolkeys::Tool tool = static_cast<toolkeys::Tool>(i);
-                        if (it.u.key && !toolkeys::keylessScreen() && sameKey(toolkeys::toolKey(tool)) == sameKey(it.u.key))
-                            t += "\nPlain " + k + " is the mod's. " + toolkeys::toolKeyLabel(tool) + " is the port's " + toolkeys::toolInfo(tool).label +
+                        const core::toolkeys::Tool tool = static_cast<core::toolkeys::Tool>(i);
+                        if (it.u.key && !core::toolkeys::keylessScreen() && sameKey(core::toolkeys::toolKey(tool)) == sameKey(it.u.key))
+                            t += "\nPlain " + k + " is the mod's. " + core::toolkeys::toolKeyLabel(tool) + " is the port's " + core::toolkeys::toolInfo(tool).label +
                                  ": the mod does not see " + k + " while that chord is held.";
                     }
             }
@@ -449,12 +450,12 @@ namespace gtasa::modkeys
         if (!g_seenIds.insert(id).second || g_seen.size() >= 2048)
             return;
         Use u;
-        u.mod = mod, u.file = rel, u.how = How::ScriptKey, u.key = vk::toKey(vk), u.seen = true;
+        u.mod = mod, u.file = rel, u.how = How::ScriptKey, u.key = core::vk::toKey(vk), u.seen = true;
         if (!u.key)
             return;
         g_seen.push_back(std::move(u));
         ++g_seenStamp;
-        modkeymap::noteUse(mod, platform::keyName(vk::toKey(vk))); // [sa] the first time a mod with keys runs: "This mod uses F7. Change it in ..." (once per mod)
+        modkeymap::noteUse(mod, platform::keyName(core::vk::toKey(vk))); // [sa] the first time a mod with keys runs: "This mod uses F7. Change it in ..." (once per mod)
     }
 
     void noteLuaKey(const std::string &mod, int key)
@@ -697,14 +698,14 @@ namespace gtasa::modkeys
             rows.push_back(std::move(row));
         }
         // [sa] the tool keys that are chords (Tool keys = Chord) are not keys a mod can bind: listed so the page shows every key of the port
-        if (toolkeys::toolMode() == toolkeys::Mode::Chord)
-            for (int i = 0; i < toolkeys::kToolCount; ++i)
+        if (core::toolkeys::toolMode() == core::toolkeys::Mode::Chord)
+            for (int i = 0; i < core::toolkeys::kToolCount; ++i)
             {
-                const std::string label = toolkeys::toolKeyLabel(static_cast<toolkeys::Tool>(i));
+                const std::string label = core::toolkeys::toolKeyLabel(static_cast<core::toolkeys::Tool>(i));
                 if (!label.empty())
-                    rows.push_back(plainRow(label, toolkeys::toolInfo(static_cast<toolkeys::Tool>(i)).label,
+                    rows.push_back(plainRow(label, core::toolkeys::toolInfo(static_cast<core::toolkeys::Tool>(i)).label,
                                             ui::gametext::tagged("{0}: a chord of this port. The plain key stays free for mods; a mod does not see it while the chord is held.",
-                                                                 {toolkeys::toolInfo(static_cast<toolkeys::Tool>(i)).label})));
+                                                                 {core::toolkeys::toolInfo(static_cast<core::toolkeys::Tool>(i)).label})));
             }
         if (const std::string chord = padchord::chordText(); !chord.empty())
             rows.push_back(plainRow("Pad", "Open the menu", ui::gametext::tagged("Pad: {0} opens the F5 menu; Select + R3 is Capture now. The game does not see Select while the chord layer holds it; a mod that reads the pad's Select / Start itself still sees them, so avoid that pair in a mod.", {chord})));

@@ -4,7 +4,7 @@
 // GET_LABEL_POINTER, GET_VAR_POINTER, GET_THIS_SCRIPT_STRUCT, ALLOCATE_MEMORY. Here they live in the host, so a script gets a number above the
 // game's memory that stands for them, and the commands that take an address look it up (scriptMemory). Nothing else answers to these numbers.
 constexpr uint32_t kAtScripts = 0x60000000u, kAtHeap = 0x62000000u, kAtFunctions = 0x6F000000u, kAtLabels = 0x70000000u; // all positive: scripts compare them with 0
-constexpr uint32_t kPointerSlots = 256, kStructStep = 0x100u, kLabelStep = 1u << 20, kHeapBlock = 1u << 20, kHeapAll = 8u << 20;
+constexpr uint32_t kPointerSlots = 256, kStructStep = 0x100u, kLabelStep = 1u << 20, kHeapAll = 128u << 20;
 constexpr uint32_t kLibUrbanize = 0x10u, kLibCleoPlus = 0x11u; // GET_LOADED_LIBRARY's numbers
 std::weak_ptr<Script> g_pointerOf[kPointerSlots];
 struct HeapBlock
@@ -87,8 +87,8 @@ uint32_t allocate(const Script &s, uint32_t size, std::string &err)
     size_t all = 0;
     for (const auto &b : g_heap)
         all += b.second.bytes.size();
-    if (!size || size > kHeapBlock || all + size > kHeapAll)
-        return err = fmt<512>("a block of %u bytes (at most 1 MB, 8 MB for all scripts)", size), 0;
+    if (!size || size > kHeapAll || all + size > kHeapAll)
+        return err = fmt<512>("a block of %u bytes (128 MB for all scripts)", size), 0;
     const uint32_t step = (size + 31u) & ~15u;
     if (g_heapNext + step >= kAtFunctions) // after hundreds of MB: from the start again when everything was given back
     {
@@ -161,8 +161,8 @@ int pointerCommand(Script &s, uint16_t id, const std::vector<Opd> &a, bool notFl
         const int i = pointerSlot(s);
         if (i < 0)
             return noSlot();
-        if (off >= s.image->size())
-            return err = "label outside the script", -1;
+        if (off >= s.image->size() || off >= kLabelStep)
+            return err = off >= kLabelStep ? "no address for a label past the first MB of a script" : "label outside the script", -1;
         return put(a[1], kAtLabels + static_cast<uint32_t>(i) * kLabelStep + off);
     }
     case 0x0AC7: // GET_VAR_POINTER

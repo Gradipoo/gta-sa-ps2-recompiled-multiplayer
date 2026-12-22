@@ -677,6 +677,8 @@ namespace rhi
                     destinationOrigin:MTLOriginMake(dstX, dstY, 0)];
             }
 
+            bool resolvesDepth() const override { return true; } // [sa]
+
             void resolveTexture(Texture &dst, Texture &src, uint32_t width, uint32_t height) override
             {
                 const AutoreleaseScope pool; // [fork]

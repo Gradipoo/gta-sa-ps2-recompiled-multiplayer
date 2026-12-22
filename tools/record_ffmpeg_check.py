@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The recording's ffmpeg encoder without the game (tests/record_ffmpeg/check.cpp, src/game/sa_record_ffmpeg.cpp): sizes, a folder with a
+"""The recording's ffmpeg encoder without the game (tests/record_ffmpeg/check.cpp, src/core/capture/record_ffmpeg.cpp): sizes, a folder with a
 space and a quote in its name, a gap of 5 s in the pictures, an ffmpeg that ends early, one that cannot join, one that refuses the size
 and one that is not there. A recording must come out whole, or what there is of it with the reason. macOS / Linux, needs ffmpeg.
 
@@ -28,8 +28,8 @@ def main():
     if os.name == "nt" or not ffmpeg or not ffprobe:
         print("SKIP: needs macOS or Linux with ffmpeg and ffprobe on the PATH")
         return 0
-    exe = headless.build_test("record_ffmpeg", ["tests/record_ffmpeg/check.cpp", "src/game/sa_record_ffmpeg.cpp", "src/util/spawn.cpp"],
-                              deps=["src/util/spawn.h", "src/game/sa_record_encoder.h"],
+    exe = headless.build_test("record_ffmpeg", ["tests/record_ffmpeg/check.cpp", "src/core/capture/record_ffmpeg.cpp", "src/util/spawn.cpp"],
+                              deps=["src/util/spawn.h", "src/core/capture/record_encoder.h"],
                               label="record ffmpeg")
     check = gamectl.Checks("  ")
     top = tempfile.mkdtemp(prefix="record_ffmpeg_")

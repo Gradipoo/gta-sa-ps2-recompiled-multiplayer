@@ -1,6 +1,7 @@
 // The launcher's OS pieces on macOS (docs/LAUNCHER.md "macOS"): Finder through NSWorkspace, the user's folders, an
 // IOKit power assertion while a build runs, Terminal through AppleScript. Objective-C++ with ARC.
 #include "system.h"
+#include "core/game.h"
 #include "system_posix.h" // attachParentConsole / lastErrorText / redirectOutput / freeBytes / processCpuSeconds / processId /
                            // closeInheritedFdsOnExec
 
@@ -144,7 +145,7 @@ namespace launcher
     {
         if (on && g_awake == kIOPMNullAssertionID)
             IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep, kIOPMAssertionLevelOn,
-                                        CFSTR("Building GTA: San Andreas"), &g_awake);
+                                        (__bridge CFStringRef)[NSString stringWithFormat:@"%s: building the game", core::kGame.name], &g_awake);
         else if (!on && g_awake != kIOPMNullAssertionID)
         {
             IOPMAssertionRelease(g_awake);

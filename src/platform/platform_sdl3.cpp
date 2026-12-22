@@ -639,6 +639,22 @@ namespace platform
 
         // Puts the new (still hidden) window at the start placement, inside its monitor's usable area (the taskbar left
         // out) with the frame on screen, so a changed resolution cannot strand it. False when the monitor is gone.
+        // [shared] The first window, and the one full screen goes back to on a new install: three quarters of the screen's free area
+        // across, 16:10, in its middle
+        void firstWindowSize()
+        {
+#if !defined(__ANDROID__) && !defined(SA_IOS) // their window is the screen
+            SDL_Rect usable{};
+            if (!SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(g_window), &usable) || usable.w < 900 || usable.h < 640)
+                return; // a small or unknown screen: the size asked for
+            int w = usable.w * 3 / 4, h = w * 10 / 16;
+            if (h > usable.h * 85 / 100)
+                h = usable.h * 85 / 100, w = h * 16 / 10;
+            SDL_SetWindowSize(g_window, w, h);
+            SDL_SetWindowPosition(g_window, usable.x + (usable.w - w) / 2, usable.y + (usable.h - h) / 2);
+#endif
+        }
+
         bool placeWindow(const WindowPlacement &p)
         {
             const SDL_DisplayID display = findDisplay(p);
@@ -752,12 +768,17 @@ namespace platform
 
     void setStartPlacement(const WindowPlacement &placement)
     {
+        // [shared] 640x448 is what every first window had until 2026-12-22 (the PS2's picture, a stamp on today's screens) and what
+        // full-screen players' files still say: no size anyone chose, so the first window's size below
+        if (placement.width == 640 && placement.height == 448)
+            return;
         g_startPlacement = placement;
         g_hasStartPlacement = true;
     }
 
     void onPlacementChanged(PlacementChanged callback) { g_placementChanged = callback; }
 
+    // dup-ok: the real one; the other is a headless check's stand-in (tests/bully_settings)
     void setFullscreen(bool on)
     {
         if (on == g_fullscreen)
@@ -773,6 +794,7 @@ namespace platform
         std::fprintf(stderr, "[platform] %s\n", on ? "full screen" : "windowed");
     }
 
+    // dup-ok: the real one; the other is a headless check's stand-in (tests/bully_settings)
     bool fullscreen() { return g_fullscreen; }
 
     // dup-ok: the launcher reads the same SDL locale list in its own platform layer; the two programs share no platform code
@@ -850,6 +872,9 @@ namespace platform
         askHighQos();
 #endif
 
+#if defined(__APPLE__) && !defined(SA_IOS)
+        SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0"); // [shared] or Command + W sends a quit of its own (pumpEvents)
+#endif
         // created hidden, placed, then shown: no flash at the default place
         SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN | (desc.vulkan ? SDL_WINDOW_VULKAN : 0);
 #if defined(__APPLE__)
@@ -890,6 +915,8 @@ namespace platform
             if (g_hasStartPlacement && !placed)
                 std::fprintf(stderr, "[platform] monitor '%s' not found: window at the default place\n",
                              g_startPlacement.display.c_str());
+            if (!placed)
+                firstWindowSize();
             if (g_fullscreen) // on the monitor the window was placed on; leaving it restores that place
             {
                 SDL_SetWindowFullscreen(g_window, true);
@@ -1728,6 +1755,19 @@ namespace platform
             {
             case SDL_EVENT_QUIT:
             case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+#if defined(__APPLE__)
+                // [shared] The menu bar's Close is Command + W, and W is walk forward: Command pressed while walking (a screenshot is
+                // Command + Shift + 4) closed the game in the middle of play. The red button and Command + Q close it.
+                if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && (SDL_GetModState() & SDL_KMOD_GUI))
+                {
+                    std::fprintf(stderr, "[platform] Command + W: not closing the game (Command + Q does)\n");
+                    break;
+                }
+#endif
+                if (!g_quit) // which of the two, for a report of a game that "just closed"
+                    std::fprintf(stderr, "[platform] %.1f s: %s\n", SDL_GetTicks() / 1000.0,
+                                 e.type == SDL_EVENT_QUIT ? "asked to quit (Command + Q, the Dock, the launcher or the system)"
+                                                          : "the window's close button");
                 g_quit = true;
                 quitWatchdog("window closed"); // [launcherfix] even if the loop below never gets to look
                 break;
@@ -2061,6 +2101,7 @@ namespace platform
                            std::memory_order_release);
     }
 
+    // dup-ok: the real one; the other is a headless check's stand-in (tests/bully_settings)
     int64_t inputSnapshotNs() { return g_snapshotNs.load(std::memory_order_acquire); }
 
     bool quitRequested() { return g_quit; }
@@ -2191,6 +2232,7 @@ namespace platform
         height = mode ? static_cast<int>(static_cast<float>(mode->h) * density) : 0;
     }
 
+    // dup-ok: the real one; the other is a headless check's stand-in (tests/bully_settings)
     double displayRefreshHz()
     {
         const SDL_DisplayID display = g_window ? SDL_GetDisplayForWindow(g_window) : SDL_GetPrimaryDisplay();
@@ -2280,6 +2322,7 @@ namespace platform
 
     UiScreen uiScreen() { return second::inScope() ? second::outputUiScreen() : g_uiScreen; } // [sa] a menu on the second screen
 
+    // dup-ok: the real one; the other is a headless check's stand-in (tests/bully_settings)
     void windowSize(int &width, int &height)
     {
         width = height = 0;
@@ -2306,7 +2349,9 @@ namespace platform
         return g_window && !g_hiddenWindow && (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
     }
 
+    // dup-ok: the real one; the other is a headless check's stand-in (tests/bully_settings)
     bool keyDown(int key) { return key >= 0 && key < KEY_COUNT && g_keys[key].load(std::memory_order_relaxed); }
+    // dup-ok: the real one; the other is a headless check's stand-in (tests/bully_settings)
     bool keyPressed(int key) { return key >= 0 && key < KEY_COUNT && g_keysPressed[key]; }
     bool mouseDown(MouseButton button) { return g_mouse[button].load(std::memory_order_relaxed); }
     bool mousePosition(float &x, float &y)

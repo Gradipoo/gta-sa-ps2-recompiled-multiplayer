@@ -80,6 +80,14 @@ namespace launcher::android
             return out;
         }
 
+        jobjectArray textArray(JNIEnv *e, const std::vector<std::string> &list)
+        {
+            jobjectArray array = e->NewObjectArray(jsize(list.size()), e->FindClass("java/lang/String"), nullptr);
+            for (size_t i = 0; i < list.size(); ++i)
+                e->SetObjectArrayElement(array, jsize(i), e->NewStringUTF(list[i].c_str()));
+            return array;
+        }
+
         // (String) -> String
         std::string callText(const char *name, const std::string &arg)
         {
@@ -183,11 +191,7 @@ namespace launcher::android
             jmethodID m = method(e, "shareFiles", "([Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I");
             if (!m)
                 return 0;
-            jclass stringClass = e->FindClass("java/lang/String");
-            jobjectArray array = e->NewObjectArray(jsize(paths.size()), stringClass, nullptr);
-            for (size_t i = 0; i < paths.size(); ++i)
-                e->SetObjectArrayElement(array, jsize(i), e->NewStringUTF(paths[i].c_str()));
-            const jint n = e->CallStaticIntMethod(g_bridge, m, array, e->NewStringUTF(mime.c_str()), e->NewStringUTF(title.c_str()));
+            const jint n = e->CallStaticIntMethod(g_bridge, m, textArray(e, paths), e->NewStringUTF(mime.c_str()), e->NewStringUTF(title.c_str()));
             return failed(e) ? 0 : int(n);
         }
 
@@ -202,7 +206,7 @@ namespace launcher::android
             if (!m)
                 return {};
             jobject r = e->CallStaticObjectMethod(g_bridge, m, e->NewStringUTF(packDir.c_str()), e->NewStringUTF(library.c_str()),
-                                                  e->NewStringUTF(sha256.c_str()), e->NewStringUTF(pack::kFileName));
+                                                  e->NewStringUTF(sha256.c_str()), e->NewStringUTF(core::packFileName()));
             return failed(e) ? std::string() : text(e, static_cast<jstring>(r));
         }
 
@@ -255,7 +259,7 @@ namespace launcher::android
             if (request.kind != platform::sdl3::DialogRequest::OpenFile)
                 return false;
             for (const std::string &pattern : request.patterns)
-                if (pattern == "*.iso" || pattern == "*.sapack")
+                if (pattern.rfind("*.iso", 0) == 0 || pattern == "*" + pack::fileEnding())
                     return true;
             return false;
         }
@@ -390,7 +394,7 @@ namespace launcher::android
     void install()
     {
         // the app's folders, the ones the game reads too (SAActivity: SA_APP_DIR is files/, SA_DATA_DIR files/userdata): the
-        // launcher's data home is the app's private folder, so its sa.ini, saves, mods and pack are the game's own
+        // launcher's data home is the app's private folder, so its settings, saves, mods and pack are the game's own
         const char *internal = SDL_GetAndroidInternalStoragePath();
         if (internal && *internal)
         {
@@ -398,6 +402,8 @@ namespace launcher::android
             setEnvDefault("SA_HOME", home);
             setEnvDefault("SA_HOME_DEFAULT", home);
             setEnvDefault("SA_DATA_DIR", home + "/userdata");
+            if (core::kGame.dataEnv && !core::kSeveralTitles) // the game's own name for that folder (each title has its own: App::titleData)
+                setEnvDefault(core::kGame.dataEnv, home + "/userdata");
             setEnvDefault("SA_PACK_DIR", home + "/pack");
             // a temp folder the app may write (without TMPDIR the standard library says /data/local/tmp, which an app cannot use)
             const char *cache = SDL_GetAndroidCachePath();
@@ -444,7 +450,10 @@ namespace launcher::android
         phonebuild::Control build;
         build.available = [] { static const bool has = callBool("buildAvailable"); return has; };
         build.carriesTools = [] { static const bool has = callBool("buildToolsCarried"); return has; };
-        build.root = [] { return knownFolder(Folder::LocalAppData) / "phonebuild"; };
+        build.root = [] { // the shown title's own when there are several (phone_build.h)
+            const fs::path folder = knownFolder(Folder::LocalAppData) / "phonebuild";
+            return core::kSeveralTitles ? folder / core::packGame() : folder;
+        };
         build.running = [] { return callBool("buildRunning"); };
         build.start = [](const std::string &request) { callVoid("buildStart", request); };
         build.stop = [] { callVoid("buildStop"); };
@@ -452,14 +461,36 @@ namespace launcher::android
         phonebuild::setControl(std::move(build));
     }
 
+    std::string gameTool(const std::vector<std::string> &args)
+    {
+        JNIEnv *e = env();
+        if (!e || !g_bridge)
+            return {};
+        Frame frame(e);
+        jmethodID m = method(e, "gameTool", "([Ljava/lang/String;)Ljava/lang/String;");
+        if (!m)
+            return {};
+        jobject r = e->CallStaticObjectMethod(g_bridge, m, textArray(e, args));
+        return failed(e) ? std::string() : text(e, static_cast<jstring>(r));
+    }
+
+    bool importPushedPacks()
+    {
+        const int shown = core::g_titleShown;
+        bool any = false;
+        for (core::g_titleShown = 0; core::g_titleShown < core::kTitleCount; ++core::g_titleShown) // the pack of each title
+            any = importPushedPack() || any;
+        core::g_titleShown = shown;
+        return any;
+    }
+
     bool importPushedPack()
     {
         std::error_code ec;
-        const fs::path file = knownFolder(Folder::Desktop) / pack::kFileName; // the app's folder on shared storage
+        const fs::path file = knownFolder(Folder::Desktop) / core::packFileName(); // the app's folder on shared storage
         if (!fs::is_regular_file(file, ec))
             return false;
-        const char *dirEnv = std::getenv("SA_PACK_DIR");
-        const fs::path dir = dirEnv && *dirEnv ? fs::path(dirEnv) : knownFolder(Folder::LocalAppData) / "pack";
+        const fs::path dir = pack::installedIn(knownFolder(Folder::LocalAppData));
         const std::string stamp = std::to_string(fs::file_size(file, ec)) + ":" +
                                   std::to_string(std::chrono::duration_cast<std::chrono::seconds>(
                                                      fs::last_write_time(file, ec).time_since_epoch()).count());
@@ -473,7 +504,7 @@ namespace launcher::android
         }
         pack::PackSource source;
         source.path = file;
-        source.name = pack::kFileName;
+        source.name = core::packFileName();
         const pack::ImportResult r = pack::importer().importPack(source, dir, pack::expected());
         SDL_Log("launcher: the pack pushed with adb: %s (%s)", r.ok ? "imported" : "refused", r.status.code.c_str());
         fs::create_directories(dir, ec);

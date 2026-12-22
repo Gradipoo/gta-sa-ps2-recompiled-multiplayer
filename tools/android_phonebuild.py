@@ -17,6 +17,7 @@ import shutil
 import sys
 import tarfile
 
+import app_ids
 import device_pack
 import toolchain as tc
 
@@ -113,7 +114,7 @@ def sysroot_files(ndk, api):
 
 
 def make(t, out, runtime_tree, api, run, ninja):
-    """`run` and `ninja` are tools/android.py's own."""
+    """`run` and `ninja` are tools/android.py's own; the game is the one it builds."""
     clear(out)
     if os.environ.get("SA_PHONE_BUILD", "1") == "0":
         return
@@ -131,7 +132,7 @@ def make(t, out, runtime_tree, api, run, ninja):
         run([t["strip"], "--strip-all", "-o", os.path.join(out, "jniLibs", "arm64-v8a", name), os.path.join(tree, *rel.split("/"))])
 
     kit = os.path.join(out, "phonebuild-kit")
-    device_pack.make_kit(kit, runtime_tree)
+    device_pack.make_kit(kit, runtime_tree, description=app_ids.GAME)
     assets = os.path.join(out, "assets", "phonebuild")
     os.makedirs(assets, exist_ok=True)
     def old(info):  # every file dated 1970: nothing in the kit ever looks newer than code the phone generated from it

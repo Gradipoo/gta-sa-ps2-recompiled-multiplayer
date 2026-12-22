@@ -1,7 +1,6 @@
 // [sa] See achievement_card_core.h.
+#include "util/str.h"
 #include "ui/achievement_card_core.h"
-
-#include "game/sa_hudplace.h" // the HUD's boxes (plain C++)
 
 #include <algorithm>
 #include <cmath>
@@ -172,24 +171,7 @@ namespace ui::achcard
             }
             return out;
         }
-        std::vector<std::string> splitWords(const std::string &s)
-        {
-            std::vector<std::string> out;
-            std::string cur;
-            for (char ch : s)
-            {
-                if (ch == ' ' || ch == '\n' || ch == '\t')
-                {
-                    if (!cur.empty())
-                        out.push_back(cur), cur.clear();
-                }
-                else
-                    cur += ch;
-            }
-            if (!cur.empty())
-                out.push_back(cur);
-            return out;
-        }
+        using sa_util::splitWords; // blank-separated words (src/util/str.h)
         // `line` + "..." fitting `maxW`: whole words dropped first, then characters
         std::string withEllipsis(std::string line, float size, float maxW, const Measure &m)
         {
@@ -444,32 +426,6 @@ namespace ui::achcard
         }
     }
 
-    std::vector<Rect> hudZones(const Env &env)
-    {
-        namespace hp = gtasa::hudplace;
-        std::vector<Rect> z;
-        const float aspect = env.pic.valid() ? env.pic.w() / env.pic.h() : 4.0f / 3.0f;
-        const float sx = env.hudLayout == 1 ? 1.0f : std::min(1.0f, (4.0f / 3.0f) / std::max(0.2f, aspect));
-        auto sq = [&](const Rect &r, int side) { // side: 0 left, 1 right, 2 middle
-            float px = 320.0f;
-            if (env.hudLayout == 2)
-                px = side == 0 ? 0.0f : side == 1 ? 640.0f : 320.0f;
-            return hp::squeezed(r, px, 0.0f, sx, 1.0f);
-        };
-        if (env.hudMoved)
-            for (const Rect &b : env.hudBoxes)
-                z.push_back(b);
-        else
-        {
-            z.push_back(sq(hp::kCluster, 1));
-            z.push_back(sq(hp::kBox[hp::Radar], 0));
-        }
-        z.push_back(sq(hp::kHelpBox, 0));
-        z.push_back(sq(hp::kTimers, 1));
-        z.push_back(sq(hp::kSubtitles, 2));
-        return z;
-    }
-
     bool tryPlace(const Env &env, float w, float h, Rect &out, int *rule, bool topOnly)
     {
         auto done = [&](float x, float y, int r) {
@@ -502,7 +458,7 @@ namespace ui::achcard
         // 2. / 3. inside the picture: its top, then under each HUD zone
         std::vector<Rect> avoid = block;
         const float pw = pic.w(), ph = pic.h();
-        for (const Rect &z : hudZones(env))
+        for (const Rect &z : env.hud)
             avoid.push_back(grown({pic.l + z.l / 640.0f * pw, pic.t + z.t / 448.0f * ph, pic.l + z.r / 640.0f * pw, pic.t + z.b / 448.0f * ph}, g));
         std::vector<float> ys = {std::max(top, pic.t + margin)};
         std::vector<float> below;

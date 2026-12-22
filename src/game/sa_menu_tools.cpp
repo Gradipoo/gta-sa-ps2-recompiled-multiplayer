@@ -2,22 +2,22 @@
 // what the tool keys do without a chord - Report a problem, Capture now, Screenshot, Record video, Debug overlay, Performance log -
 // each with the key it has now ("Ctrl+Shift+F9", "F9", "" with no key), and the three choices that decide those keys (Tool keys,
 // the chord, the pad chord). Plain rows of the page builder (sa_menu_tabs.h); the actions go through the tool-key dispatcher
-// (toolkeys::startTool), so a tool starts exactly as if its key had been pressed.
+// (core::toolkeys::startTool), so a tool starts exactly as if its key had been pressed.
 #include "game/sa_menu_tabs.h"
 
 #include "game/sa_diag.h"
 #include "game/sa_keymap.h"
 #include "game/sa_keymap_view.h"
 #include "game/sa_modkeys.h"
-#include "game/sa_record.h"
-#include "game/sa_toolkeys.h"
+#include "core/capture/record.h"
+#include "core/input/tool_keys.h"
 #include "settings/settings.h"
 
 namespace gtasa::menu
 {
     namespace
     {
-        using toolkeys::Tool;
+        using core::toolkeys::Tool;
         std::function<void()> g_closeMenu;
 
         // a row that steps a Choice setting with Left / Right (Enter steps it too)
@@ -58,11 +58,11 @@ namespace gtasa::menu
             r.kind = Row::Item;
             r.label = label;
             r.help = help;
-            r.value = value.empty() ? toolkeys::toolKeyLabel(t) : std::move(value);
+            r.value = value.empty() ? core::toolkeys::toolKeyLabel(t) : std::move(value);
             r.enter = [t, closeFirst] {
                 if (closeFirst && g_closeMenu)
                     g_closeMenu(); // the picture should show the game, not this menu
-                toolkeys::startTool(t);
+                core::toolkeys::startTool(t);
             };
             return r;
         }
@@ -76,7 +76,7 @@ namespace gtasa::menu
             Row r;
             r.kind = Row::Item;
             r.label = "Report a problem";
-            r.value = toolkeys::toolKeyLabel(Tool::Report);
+            r.value = core::toolkeys::toolKeyLabel(Tool::Report);
             r.help = "The report page: capture, what happened, a zip to send, the plugin health and the run log.";
             r.enter = [] {
                 if (g_closeMenu)
@@ -89,7 +89,7 @@ namespace gtasa::menu
                                "Saves the recent frames and game state to captures/.", false));
         rows.push_back(toolRow(Tool::Screenshot, "Screenshot", "Saves the picture as shown, without this menu, to the screenshots folder.", true));
         {
-            const std::string st = record::statusText();
+            const std::string st = core::record::statusText();
             const bool on = st.rfind("not recording", 0) != 0;
             rows.push_back(toolRow(Tool::Record, on ? "Stop recording" : "Record video",
                                    "Starts or stops the video of the window and the sound (an MP4 in recordings/). Shows the time while it runs.", !on,

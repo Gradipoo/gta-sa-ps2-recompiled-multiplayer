@@ -1,5 +1,5 @@
 // [sa] Performance profiles (Display > Performance profile; docs/ANDROID.md "Speed on phones"): Battery, Balanced and
-// High set the frame rate, render scale, filtering, distances and densities together (the values: sa_profile_pick.cpp).
+// High set the frame rate, render scale, filtering, distances and densities together (the values: core/display/gpu_pick.cpp).
 // On a phone or tablet the first start picks one for the device (its GPU and memory) and says so; on a computer only the
 // render scale is picked (noteNewInstall). SA_PROFILE=battery|balanced|high applies one at the start of a run.
 #pragma once

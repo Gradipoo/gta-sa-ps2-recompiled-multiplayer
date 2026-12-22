@@ -13,7 +13,7 @@
 // Nothing else the build moved is in guest tables: globals, stats, mission flags and script variables keep their PS2 addresses.
 #pragma once
 
-#include "game/sa_achievements_core.h"
+#include "core/achievements/client.h"
 #include "game/sa_wideids.h"
 
 #include <cstdint>
@@ -22,6 +22,8 @@
 
 namespace gtasa::ach
 {
+    using namespace ::core::ach; // the shared module (src/core/achievements/client.h)
+
     // Where the build put each table, and the id shifts. fromBuild() reads sa_wideids.h (the CMake values); a test builds its own.
     struct TableConfig
     {

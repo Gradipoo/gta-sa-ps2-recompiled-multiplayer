@@ -1,11 +1,11 @@
 // [sa] See row_page.h.
 #include "ui/row_page.h"
 
-#include "game/sa_trainer.h"
 #include "platform/platform.h"
 #include "runtime/ps2_control.h"
 #include "ui/gametext.h"
 #include "ui/list_scroll.h"
+#include "ui/menu_host.h" // returnToTab: the game's F5 menu
 #include "ui/overlay_exit.h"
 #include "ui/pad_nav.h"
 #include "ui/settings_menu.h"
@@ -60,7 +60,7 @@ namespace ui::rowpage
         if (m_fromMenu)
             ui::openSettingsMenu("");
         else if (!m_backTab.empty())
-            gtasa::trainer::openTab(m_backTab);
+            ui::host::returnToTab(m_backTab);
         m_fromMenu = false;
         m_backTab.clear();
         std::lock_guard<std::mutex> l(m_stateMu);

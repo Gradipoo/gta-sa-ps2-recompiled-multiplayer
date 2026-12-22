@@ -62,17 +62,21 @@ def decode(literals):
 
 
 def sources():
-    yield os.path.join(ROOT, "src", "game", "sa_mod_status.h")  # the mod chips: the game shows the same texts
+    yield os.path.join(ROOT, "src", "core", "mods", "mod_status.h")  # the mod chips: the game shows the same texts
     yield os.path.join(ROOT, "src", "net", "reach.cpp")  # "Check connection": the game shows the same texts
     for ext in ("cpp", "mm", "h"):
         for p in glob.glob(os.path.join(LAUNCHER, "**", "*." + ext), recursive=True):
             if os.sep + "lang" + os.sep not in p and not p.endswith("i18n.h"):
                 yield p
+    games = os.path.join(ROOT, "games", "*")  # what a game adds to its launcher: its names (core/game.h), its part (model/game_part.h)
+    yield from glob.glob(os.path.join(games, "launcher.h"))
+    for ext in ("cpp", "h"):
+        yield from glob.glob(os.path.join(games, "launcher", "**", "*." + ext), recursive=True)
 
 
 def control_labels():
-    """The names of the game's controls (src/game/sa_control_keys.h): the Mods page says which one uses a mod's key."""
-    path = os.path.join(ROOT, "src", "game", "sa_control_keys.h")
+    """The names of the game's controls (src/core/mods/control_keys.h): the Mods page says which one uses a mod's key."""
+    path = os.path.join(ROOT, "src", "core", "mods", "control_keys.h")
     rows = re.finditer(r'\{"[a-z0-9_]+", "[^"]+", ' + STR + r", ", open(path, encoding="utf-8").read())
     return {decode(m.group(1)): os.path.relpath(path, ROOT) for m in rows}
 
@@ -116,7 +120,8 @@ def extract():
                     key = decode(g)
                     if key:
                         found.setdefault(key, os.path.relpath(p, ROOT))
-    for p in sorted(glob.glob(os.path.join(LAUNCHER, "data", "mod*", "*.json"))):  # the pack page shows these through tr(variable)
+    recipes = glob.glob(os.path.join(LAUNCHER, "data", "mod*", "*.json")) + glob.glob(os.path.join(ROOT, "games", "*", "launcher", "data", "mod*", "*.json"))
+    for p in sorted(recipes):  # the pack page shows these through tr(variable); each game's catalogue (tools/games/<game>.json)
         with open(p, encoding="utf-8") as f:
             r = json.load(f)
         notes = [r.get(k) for k in ("summary", "page_note", "performance_note", "credits")] + [x.get("note") for x in r["parts"]] + r.get("known_issues", [])

@@ -34,6 +34,28 @@ when Gatekeeper stops an unsigned copy, is in [MACOS.md](MACOS.md).
 
 Every command-line form is in "Command line" at the end.
 
+### The launcher of another game
+
+`-DLAUNCHER_GAME=bully` builds the same launcher for Bully (`games/bully`): `BullyLauncher`, made by
+`python3 games/bully/bully.py launcher`. The names, the disc, the folders, the release address and what the game has (mods, a phone app, which tool
+keys) are fields of its descriptor `games/bully/launcher.h` (San Andreas': `launcher/core/game_sa.h`; the fields:
+`launcher/core/game.h`). Its colours are the face `Campus` (`launcher/ui/theme_faces.h`), its scene and mark
+`games/bully/launcher/campus.cpp`, its icon `games/bully/launcher/icon.py`.
+
+What another game's launcher offers is `Caps::builds()` (`launcher/model/caps.h`): Setup, Saves, Media, Logs, Report a problem, Settings and the
+update check, without San Andreas' own pages (Multiplayer, Achievements, the game's language, keys, graphics and profiles). Mods and
+Mobile are there when the descriptor says that the game has them. The launcher runs the tool in the game's own tools folder when there is
+one (`games/bully/tools`, `games/stories/tools`), else the shared one in `tools/`, which reads what differs from `tools/games/<id>.json`.
+
+Such a game keeps its saves in a folder of its own in the system's place for program data. Settings > Your data can choose another one:
+`tools/data_dir.py` copies everything there, deletes nothing and leaves the choice in `location.txt` in the usual folder, where the
+launcher, the tools and the game (`src/util/sa_home.h`) read it.
+
+`-DLAUNCHER_GAME=stories` builds GTA Stories' (`games/stories`): `GTAStoriesLauncher`, made by
+`python3 games/stories/stories.py launcher`. Its descriptor lists two titles, each with its disc, program, build and data folder; the
+launcher then shows a tab per title. A game's own pages are files in its folder that implement `launcher/model/game_part.h`
+(`SA_GAME_PART_SOURCES` in `launcher/CMakeLists.txt`): GTA Stories' are described in its own LAUNCHER.md.
+
 ## The flow
 
 **Setup** is a guided sequence of four steps, shown until everything is ready:
@@ -43,8 +65,8 @@ Every command-line form is in "Command line" at the end.
 2. **Disc**: drop your disc image on the window or choose it. The launcher reads `SYSTEM.CNF` and checks
    `SLUS_209.46`'s SHA-1 against the one supported build (GTA: San Andreas, PS2, USA, v1.03; the same check as
    `tools/sa_disc.py check` and the game's own). It names other discs (a PAL release, another GTA) and archives,
-   `.bin` / `.chd` images that need converting first. A bare `SLUS_209.46` copied off the disc is recognised and
-   verified, but the game also reads the disc's data while it runs, so the `.iso` itself is what is used. The chosen
+   `.bin` images that need converting first. An `.iso` and the same disc as a `.chd` ([DISC.md](DISC.md)) are both right. A bare `SLUS_209.46` copied off the disc is recognised and
+   verified, but the game also reads the disc's data while it runs, so the disc image itself is what is used. The chosen
    disc is remembered where it is, as `iso=` in the data home's `sa.ini` (where `build.py` and the game look), and
    checked again at every start; it is copied only when you ask (Settings > Your data, 4.5 GB, free space shown first). A disc in `SA_ISO`, or an `.iso`
    with "San Andreas" in its name in this folder, `build/`, Downloads or Documents, is found by itself.
@@ -102,7 +124,7 @@ source or generated code changed since the last build, and the gallery tile (bel
 the game pack (see "Touch", Layouts); a card along the bottom shows up only when something needs you (Report a
 problem after a bad run, Manual setup after a blocked download). Next to Play sits **Multiplayer** (below, "Multiplayer") and
 **Discord**, which opens the project's server in the browser. Nothing else belongs there: the game's language is on the **Language** page, **Game keys** (on a computer) and Help are in Settings. Game keys opens a side panel with what the F keys do in the game
-(the keys the player really has, read from the game's `sa.ini` by the game's own rules - `src/game/sa_toolkeys_core.h`: F2 settings, F5 / Insert trainer (Mods and CLEO are its tabs), and the tools: on a new install Ctrl+Shift+F8 screenshot, +F9 bug capture, +F12 record, +F3 debug overlay and no key for the report page; plain F-keys in an old Plain F-keys mode; a tool without a key shows "F5 > Tools". Same in the logs sheet, the Media page and the report page texts. docs/CONTROLS.md "Tool keys"; `--screen sheet:gamekeys`). The button at the top of the Language page (the
+(the keys the player really has, read from the game's `sa.ini` by the game's own rules - `src/core/input/tool_keys_core.h`: F2 settings, F5 / Insert trainer (Mods and CLEO are its tabs), and the tools: on a new install Ctrl+Shift+F8 screenshot, +F9 bug capture, +F12 record, +F3 debug overlay and no key for the report page; plain F-keys in an old Plain F-keys mode; a tool without a key shows "F5 > Tools". Same in the logs sheet, the Media page and the report page texts. docs/CONTROLS.md "Tool keys"; `--screen sheet:gamekeys`). The button at the top of the Language page (the
 language's own name, or "Automatic") opens a side panel: a side panel lists Automatic, English, Français, Deutsch, Italiano and Español (a slot without a text file says so, and a language you added shows under the name you gave it) and writes `game.language`
 into sa.ini (docs/SETTINGS.md "Game language"). Below the list "Add a language" copies a `.gxt` text file (or the folder with one) into the languages folder as the file of a slot, under a name you give (`python3 tools/launcher_language_check.py` drives it; in a `--screenshot` run the pick comes from `SA_LAUNCHER_PICK_FILE`). It is the game's text, not the launcher's language. Play starts the built game
 with the disc, `SA_HOME` (in the data home) and
@@ -125,7 +147,7 @@ built opens on Home.
 | **Mods** | drop a `.zip`, a folder or a mod file on the window to install it; "Install a file / folder", "Open the mods folder"; each mod with a switch and Remove (moved to a `mods-removed` folder next to the mods folder, nothing deleted) | `tools/mods.py` |
 | **Saves** | the game's files on the memory card, "Back up now", the backups with Restore (the card as it is goes into a backup first; refused while the game runs); **Import a PS2 or PC save** (a PS2 save, a .psu or .max file, a save folder, a .zip, a PS2 memory card image: checked, the card backed up first, nothing overwritten, `.ps2x-order` written; a PC save is refused until the converter exists, one call site `convertPcSave`) with **Import a save folder**, and the exports: **Export my saves (zip)**, **Export as a memory card image (.ps2)** and **Export** on a save's row (that one save as a zip or a .psu) (a computer asks where, a phone shows its share sheet): `docs/SAVES.md`. On a phone the whole page runs in C++ | `tools/backup.py`, `launcher/model/saves_native.cpp`, `saves_formats.cpp` |
 | **Language** | the launcher's language: the system's or one of the built-in ones (see Languages below) | `launcher.ini` |
-| **Settings** | what the launcher does when the game starts, skipping the intro movies, Your data (the data home: open, choose another place, "Move my data to the data home", copy the disc into it), Look (PS2, PC-like, My own), Graphics on Windows (renderer, upscaler, DLSS: see "Graphics" below; Setup's build step has the Renderer choice too), light / dark / system, reduce motion | `launcher.ini`, `tools/sa_paths.py`, `sa.ini`, `tools/deps.py streamline` |
+| **Settings** | what the launcher does when the game starts, skipping the intro movies, Your data (the data home: open, choose another place, "Move my data to the data home", copy the disc into it, make the disc image smaller), Look (PS2, PC-like, My own), Graphics on Windows (renderer, upscaler, DLSS: see "Graphics" below; Setup's build step has the Renderer choice too), light / dark / system, reduce motion | `launcher.ini`, `tools/sa_paths.py`, `sa.ini`, `tools/deps.py streamline` |
 | **Logs** | the checks (`doctor.py`), the game's last run and the build logs; the folders: run logs, crash reports, bug captures, screenshots, recordings, the build folder; the launcher's task logs (what each build, setup or install printed: open, copy); "Make a report" (one scrubbed zip: the newest run logs, the newest crash / freeze report or bug capture, sa.ini, the game's output summarised, the build's logs, the newest 5 task logs, the checks; the memory card only with "Include my saves"), then the Report dialog: what is in it and what is not, Show in Finder / Explorer, Copy path, Copy summary, Export to Desktop, Export to... (`docs/REPORTING.md`). After a game that stopped unexpectedly (a crash or freeze report, an error code, its run left marked as running) the launcher offers the report itself | `tools/report.py` |
 | **Mobile** | one step at a time, like the first-run pages, for Android and for iPhone / iPad (macOS only; elsewhere it says iOS builds need a Mac with Xcode), chosen by a switch at the top; "Overview" is the whole checklist on one page. Android: your computer (tools, Google's licence), your disc, the app (build it or use a ready-made APK), the game pack, your phone (USB debugging steps, pick one), install, ready. iPhone / iPad: your Mac (Xcode), your Apple ID (signing, the app's provisioning profile, asked first), your device, build (optimised or quick), install, your disc (chosen on the device), ready (trust the certificate, Developer Mode, the 7-day limit). A folded "Share your APK" part (in Overview) makes and backs up a signing key and builds a release APK | `tools/android.py`, `tools/phone.py`, `tools/ios.py` |
 
@@ -428,8 +450,7 @@ GTASALauncher --screenshot m.png --screen sheet:mobile --mobile-fixture ios-at-b
 ```
 
 iPhone and iPad (macOS only, `docs/IOS.md`): iOS runs only code signed together with the app, so the app is a personal
-build with the game recompiled from your disc inside, built on your Mac and signed with your Apple ID - never share it
-or turn it into an .ipa. With a free Apple ID (Personal Team) it stops opening after 7 days: build and install again
+build with the game recompiled from your disc inside, built on your Mac and signed with your Apple ID - never share it. With a free Apple ID (Personal Team) it stops opening after 7 days: build and install again
 (saves stay on the device). The page shows what `tools/ios.py setup` finds (Xcode, signing identity, team, provisioning
 profile, devices with model and iOS version) and offers "Create the app's provisioning profile..." only behind a
 confirmation, since it registers the app id (and the device) with your team. "Build for iPhone / iPad" runs on the
@@ -488,7 +509,7 @@ question mark (an untested add-on of a pack); another mod that is off shows none
 title, one second line (the mark, then who wins between conflicting mods, or the category and author), a chevron, and the switch
 at the right end (60 x 48 dp, a hairline apart). A tap on the row opens the mod's page: its switch, the description, one line
 about what is wrong (only if something is), who wins, **Settings** and Remove. **Settings** holds what can be changed: the keys
-the mod's scripts use (read from the files with `src/game/sa_modkeys_files.h`, the game's own walk; written to `modkeys.ini`, as
+the mod's scripts use (read from the files with `src/core/mods/mod_keys_files.h`, the game's own walk; written to `modkeys.ini`, as
 F5 > Mods > Keys does), script access, the player's category and note. Back returns to the list at the same
 place and lights the row up for a moment (`ui::keepScroll`: each filter
 keeps its own place). The list is read again each time the page opens.
@@ -509,6 +530,7 @@ a feature instead of testing the platform, so one set of screens serves both:
 | `hasSetupPipeline` | yes | no | the four setup steps; without it Setup is the disc step alone, Home shows a Disc card |
 | `hasDiscInstall` | yes | no | copy the disc into the data home, copy from a DVD drive, moving the data home |
 | `hasPackImport` | no | yes | the game's code arrives as a prepared pack that is imported (a desktop makes the pack, it does not import one): the Game pack card on Home, the pack step after the disc in Setup, and Play waits for a ready pack |
+| `hasDataChoice` | no (yes in the launcher of another game) | no | the saves' folder of a game without a data home, shown and changed in Settings |
 | `hasModsPage`, `hasBackup`, `hasReport`, `hasPhoneInstall` | yes | mods only | the Mods, Saves, Logs and Mobile pages and their title bar (or tab strip) tabs |
 | `hasReportPanel` | yes | yes | the Report a problem page: a phone makes the zip in C++ and shares it |
 | `spawnsGame` | yes | no | "When the game starts" (the launcher steps aside); a phone's game replaces the launcher; also picks how Play starts it (see "How Play starts the game") |
@@ -826,6 +848,21 @@ settings, `sa.ini` and logs in `SA_APP_DIR` (iOS: Documents) as the game does. T
 `platform::` and more, so the objects are joined with `ld -r` exporting only `sa_launcher_run` and `sa_ios_fix_sdl_view_frame` (the rest becomes local): the two
 sets of names never meet at the app's link. docs/IOS.md has the iOS side and `tools/ios_launcher_check.py` the check.
 
+## A smaller disc image
+
+Settings > Your data > **Make the disc image smaller** (computers, while the chosen disc is an `.iso`; `App::startShrinkDisc`). `launcher/model/disc_shrink.cpp`
+writes a `.chd` next to the `.iso`: the format chdman calls DVD, one sector (2 KB) to a block, zlib at its best, equal sectors kept once. It works on
+all cores, asks for free space first, writes to `<name>.chd.part`, reads the whole file back through the game's reader (`src/disc/iso_image.h`) against
+the `.iso`, and only then gives it its name and makes it the chosen disc. Stopping, an error or a difference removes the `.part` file. The `.iso` is only
+read and never deleted; a `.chd` that is already there is not written over. What the format is and what else is read: [DISC.md](DISC.md).
+
+It is offered once, as a dialog (`Dialog::ShrinkDisc`, `screens/overlays.cpp` `offerShrink`), after the first setup. A build that ends well where the
+checks from before it found no game writes `disc_offer = due` to `launcher.ini`; an update of a built game does not. The dialog then comes up on Home or
+Setup when Play is ready and nothing else is open or running, so a player who presses Play at once sees it after the game. It needs an `.iso`, room for the
+copy, and no `.chd` of that name yet; until all that is so it waits. Being shown writes `disc_offer = done`, whatever the answer, as does starting it
+from Settings. Never on phones, and never in a data folder RecompLauncher set up (its `recomplauncher-ready.txt`, or `RECOMPLAUNCHER=1`), because that takes
+only the `.iso`.
+
 ## A cut-off disc image
 
 `checkDisc` (`model/disc_check.cpp`) also compares the file's length with the one the disc's own header says (the primary volume
@@ -838,6 +875,24 @@ address, never anything else) and asks twice; outside that folder it says the fi
 --check-disc FILE` and `--delete-disc FILE --within DIR` print the verdict and the delete's refusal as JSON;
 `python3 tools/launcher_disc_check.py` builds sparse fixtures, checks them and draws the card at phone and tablet sizes in English
 and German.
+
+## Delete build files
+
+Settings > Your data shows **Build files** (what the compiler's build folders hold, 1 to 1.6 GB after a setup) and a **Delete build files**
+button (desktop launcher only). It asks once, with the size, and warns that this only frees space, does not make the game faster, and that the next
+update builds everything again (10 to 30 minutes or more). Then it deletes `release` and `pgo-gen` directly inside the build folder (the data home, or `build/` of a clone;
+`launcher/model/build_clean.cpp`). Those are the CMake trees: object files, the link cache, the converter built for the recompile step.
+
+Everything else stays: the game (`sa`, its DLLs, `sa.ini`, `build_info.json` sit at the top of the build folder, not in `release`), the launcher's
+own build, `build-tools` (the downloaded compiler), `pgo` (the trained profile), the disc image, saves, settings, mods, packs, captures, logs.
+A folder that is a link or junction, or resolves to a place outside the build folder, is refused and never followed; a link inside a build folder
+is removed as a link. Both folders are first renamed to `<name>.deleting`: Windows refuses that while another program has a file of them open, and
+then nothing is deleted and the launcher says so. When the delete itself stops half way, the rest keeps that name: no build uses it, the next one deletes it.
+The button is off while a task, an update or the game runs. Nothing reads `release` to decide whether the game is built or
+current (the doctor reads `build_info.json` and `sa`), so Setup still says "Press Play". The next build configures and compiles from nothing
+(a clone without `deps/` downloads its libraries again); it also forgets a `--quick` choice, which lived in the cache of `release`.
+RecompLauncher's prepare step deletes nothing by itself. `GTASALauncher --clean-build DIR [--dry-run]` prints the plan (or the result) as JSON;
+`python3 tools/launcher_buildclean_check.py` checks that only the right folders go (links, look-alike names).
 
 ## The game's way back
 
@@ -910,8 +965,8 @@ or more) are one row: the name, the version, "69 mods, 66 on, 3 off", the size, 
 press (or Tab and Enter) opens it, and what is open is kept in `launcher.ini` (`open_packs`). A search or a filter opens every pack
 that has a hit, with only the parts that match; a pack closed by hand stays closed until the filter changes. Inside, the parts that
 came from one folder of the pack stand under its name (*Bonus*: *HQ VC Fire*); the names are shortened on the screen only
-(`src/game/sa_mod_pack.h`, the same in the game's menu). The mark is green while the parts that are on work (before the first start: when the
-catalogue says so), a quiet "i" when one works in part, the amber triangle when one does not work or waits for script access, red only when
+(`src/core/mods/mod_pack.h`, the same in the game's menu). The mark is green while the parts that are on work (before the first start: when the
+catalogue says so), a quiet "i" when one works in part, the amber triangle when one does not work or has its script access revoked, red only when
 nothing in the pack works. Beside the list, a chosen pack shows its untested add-ons (a recipe's parts that are `leave_off` and `untested`,
 with a yellow mark and a small switch each), the parts to look at and the parts that are off.
 The switch turns the whole pack off (`mods.py disable A B ...`, one command); on again, the parts that were on come back: what was off
@@ -921,7 +976,7 @@ before, or left off by a recipe, is remembered in `<mods>/modpacks.ini` and is `
 The title bar's **Mods** tab opens a page of its own (not a side panel), the same on macOS, Windows and Linux:
 
 - the two views, **My mods** and **Catalogue**, the search and the filter button as above; categories come from the mod's file
-  names (`classifyFolder` in `src/game/sa_modmgr_meta.h`, kept for 30 s by `launcher/model/mod_category.*`; `category=` in a
+  names (`classifyFolder` in `src/core/mods/mod_meta.h`, kept for 30 s by `launcher/model/mod_category.*`; `category=` in a
   mod's `mod.ini` overrides it, docs/MODS.md "Categories");
 - the list, in load order: one switch per mod, its mark, author, version, kind, size and the first sentences of its
   description; select a row for the card beside it: description, *Show the readme* (the installer's `readme_modbay.txt`, first
@@ -957,8 +1012,8 @@ python3 tools/mods.py list | install PATH [--one] | enable NAME | disable NAME |
 
 ## Update check
 
-Once a day (and on "Check now" in Settings > Updates) the launcher asks GitHub for the latest release: one plain `GET` of
-`https://api.github.com/repos/<owner>/<repo>/releases/latest`, a 4 second limit, started in the background after the window is up,
+Once a day (and on "Check now" in Settings > Updates) the launcher asks GitHub for the list of releases: one plain `GET` of
+`https://api.github.com/repos/<owner>/<repo>/releases?per_page=30`, a 4 second limit, started in the background after the window is up,
 so it never delays the start or Play. The logic is shared C++ (`src/util/update_check.{h,cpp}`: semantic version compare, the
 release JSON, the schedule, the banner rules) with tests on canned JSON (`python3 tools/update_check.py`); only the request itself
 is the launcher's (it runs `curl`, which macOS, Windows 10+ and most Linux have; without it the check quietly does nothing).
@@ -1163,11 +1218,13 @@ These print into the terminal; the window never opens (except for no argument).
 | `GTASALauncher --self-test [--iso X]` | the launcher's own checks: repository, Python, the scripts it runs, `doctor.py --json`, the disc check (and your disc with `--iso`), the packaging guard, the Metal renderer and fonts offscreen. Exit code 0 when all pass |
 | `GTASALauncher --check` | `tools/doctor.py`'s report |
 | `GTASALauncher --prepare [--iso X] [--android] [--phone] [--dry-run]` | `tools/prepare.py`, the one button: data home, disc check, build tools (installed where the system allows), recompile, build; `--android` also the phone's game pack; `--phone` installs app + pack on the connected phone (`--dry-run`: prints the adb commands only). `--build` is the same |
-| `GTASALauncher --home` | where everything is and why (`tools/sa_paths.py`) |
+| `GTASALauncher --clean-build DIR [--dry-run]` | what "Delete build files" would delete (or deletes) in the build folder DIR, as JSON: see "Delete build files" |
+| `GTASALauncher --home` | where everything is and why (`tools/sa_paths.py`; another game's launcher: `tools/data_dir.py`) |
 | `GTASALauncher --migrate [--dry-run]` | copy the data of a clone set up before the data home into it |
 | `GTASALauncher --phone` | `tools/phone.py status`: Android tools, APK and pack (interface ids), phones |
+| `GTASALauncher --compress-disc ISO --to FILE.chd` | a smaller copy of a disc image, compared with it sector for sector ("A smaller disc image") |
 | `GTASALauncher --play [--iso X] [--stop-after S]` | starts the game and waits for it |
-| `GTASALauncher --screenshot F.png [--screen S] [--demo D] [--theme light\|dark]` | renders the window offscreen into a PNG (docs, tests; screens: `setup:disc`, `home`, `task`, `sheet:mods`, `sheet:saves`, `sheet:settings`, `sheet:logs, mods[:cleo|conflicts|inbox|log]`, `sheet:mobile`, `sheet:multiplayer`, `dialog:report`, `dialog:crashed`, `gallery`...) |
+| `GTASALauncher --screenshot F.png [--screen S] [--demo D] [--theme light\|dark]` | renders the window offscreen into a PNG (docs, tests; screens: `setup:disc`, `home`, `task`, `sheet:mods`, `sheet:saves`, `sheet:settings`, `sheet:logs, mods[:cleo|conflicts|inbox|log]`, `sheet:mobile`, `sheet:multiplayer`, `dialog:report`, `dialog:crashed`, `dialog:shrink`, `gallery`...) |
 | `GTASALauncher --native-mods ...` | the Mods page without Python (`SA_LAUNCHER_NATIVE_MODS=1` too): see "Capabilities" |
 | `GTASALauncher --mobile-fixture F.json` / `--mobile-flow F.json` | the Mobile page's answers from a file (a screenshot) / the guided flow and both platforms' steps worked out as JSON: see "Mobile"; `--state` and `--fake-task SCRIPT [--fake-kind K]` (a screenshot run) say where the window is and show a page coming back from a task |
 | `GTASALauncher --caps mobile ...` | any of the above with the phone's feature set (`desktop` by default; `SA_LAUNCHER_CAPS` too): see "Capabilities" |

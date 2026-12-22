@@ -58,6 +58,10 @@ namespace settings::profiles
         bool ini;          // key=value text, filtered / merged by key (else kept whole)
     };
     const std::vector<Member> &members();
+    // Another game's files (Bully: settings.json kept whole, touch_controls.json): replaces the list above for this process. Before
+    // anything else here is called; the names are string literals. A game that never calls it has San Andreas' files. The start-up
+    // migration (startup) is for sa.ini; a game with other files does not call it (core/settings/profiles_page.h `migrate`).
+    void useMembers(std::vector<Member> files);
 
     // --- ini text ----------------------------------------------------------------------------------------------
     // A key that names the player or this computer (a path, the disc, the window's place, an account); never in a

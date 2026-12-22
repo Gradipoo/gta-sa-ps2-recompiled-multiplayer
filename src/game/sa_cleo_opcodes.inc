@@ -436,7 +436,7 @@ CLEO_OP(0x0B1D, "BIT_SHL_COMPOUND", "wn", Host)
 
 // ---- the console / mobile CLEO extension (ids shared by the Android, PSP and PS2 CLEO ports) ----
 // Operand order as those ports document it (result first). Memory access is limited to the game's 32 MB of RAM; writes
-// need permissions=cleo_memory in mod.ini (or SA_CLEO_MEMORY=1). Addresses are this game's (PS2 SLUS_209.46), so scripts
+// stop the script when the player revoked the mod's script access. Addresses are this game's (PS2 SLUS_209.46), so scripts
 // written for another port's memory map read other data.
 CLEO_OP(0x0DD0, "GET_LABEL_ADDR", "lI", Deny)                 // the script is not in game memory
 CLEO_OP(0x0DD5, "GET_PLATFORM", "I", Host)                    // 2 = PS2

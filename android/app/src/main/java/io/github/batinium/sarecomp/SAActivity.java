@@ -1,4 +1,5 @@
-// [android] The game's activity: SDL3's own (org.libsdl.app.SDLActivity) with the game's native library, the on-screen
+// [android] The game's activity, the same class for every game's app (what differs is in BuildConfig, from tools/games/<game>.json):
+// SDL3's own (org.libsdl.app.SDLActivity) with the game's native library, the on-screen
 // controls over its surface. Started by the launcher (LauncherActivity), never from the home screen; in a process of its
 // own (:game in the manifest), which ends with the game, so every Play starts clean.
 package io.github.batinium.sarecomp;
@@ -7,10 +8,6 @@ import android.view.View;
 import android.os.Build;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
-import android.hardware.Sensor;
-import android.hardware.SensorEvent;
-import android.hardware.SensorEventListener;
-import android.hardware.SensorManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -28,6 +25,11 @@ import android.content.Intent;
 import android.view.WindowManager;
 import android.widget.RelativeLayout;
 
+import io.github.batinium.recomp.NativeBridge;
+import io.github.batinium.recomp.PhoneFeel;
+import io.github.batinium.recomp.ScreenOrientation;
+import io.github.batinium.recomp.ScreenShape;
+import io.github.batinium.recomp.ShareHelper;
 import org.libsdl.app.SDLActivity;
 
 import java.io.File;
@@ -37,76 +39,21 @@ public class SAActivity extends SDLActivity {
     static final String EXTRA_SMOKE_TEST = "smokeTest";
     // [android] the custom GPU driver the launcher chose (GpuDrivers; none: the system's), for src/android/gpu_driver.h
     static final String EXTRA_DRIVER_DIR = "gpuDriverDir", EXTRA_DRIVER_LIB = "gpuDriverLib", EXTRA_DRIVER_NAME = "gpuDriverName";
-    // The game's orientation, one switch (with AndroidManifest.xml's SAActivity screenOrientation, keep the two the same):
-    // every way up. SCREEN_ORIENTATION_SENSOR_LANDSCAPE here and "sensorLandscape" there bring back the landscape lock.
-    static final int GAME_ORIENTATION = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR;
     static final String EXTRA_TOUCH_EDIT = "touchEdit"; // with the graphics test: the touch layout editor
     // what the launcher's Play hands over (LauncherBridge.startGame): the disc (a document's address or a path), the
     // launcher's environment switches as name, value pairs, and a request to end the game (Stop game)
     static final String EXTRA_DISC = "disc", EXTRA_ENV = "env", EXTRA_QUIT = "quit";
 
-    // native side: the display's refresh rate (src/android/power.cpp), the game's vibration (touch_controls.cpp)
-    private static native void nativeDisplayRefresh(float hz);
-    private static native int nativeRumbleLevel();
-    // a foldable's hinge for the touch layout (src/android/touch_controls.cpp): its angle (-1: none), the display's rotation
-    private static native void nativeFold(float angle, int rotation);
-    // the display's rounded corners' radius in pixels (0: square or unknown), for the touch layout's edge margin
-    private static native void nativeCornerRadius(float px);
-    // [sa] TOUCHGAP: the display cutout's safe insets in pixels as the screen is turned now (0s: none), for the touch layout:
-    // SDL's safe area also holds the system gesture zones, which pushed the controls in on some phones
-    private static native void nativeCutout(int left, int top, int right, int bottom);
 
     private ParcelFileDescriptor disc; // open for as long as the game runs: its fd is the game's disc path
     private TouchControls controls;
+    private ScreenOrientation orientation; // the player's choice (F2 > Display > Orientation), every way up by default
     private volatile SecondScreen second; // a two-screen handheld's other display
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Vibrator vibrator;
     private int lastRumble;
-    private SensorManager sensors;
-    private Sensor hinge;
-    private float hingeAngle = -1f;
-    // the hinge's angle as it changes: handed to native code with the rotation, which keeps the controls off the fold
-    private final SensorEventListener hingeListener = new SensorEventListener() {
-        @Override
-        public void onSensorChanged(SensorEvent e) {
-            hingeAngle = e.values[0];
-            sendFold();
-        }
-
-        @Override
-        public void onAccuracyChanged(Sensor s, int accuracy) {
-        }
-    };
-
-    private void sendFold() {
-        if (mBrokenLibraries)
-            return;
-        android.view.Display d = display();
-        try {
-            nativeFold(hinge != null ? hingeAngle : -1f, d != null ? d.getRotation() : 0);
-            nativeCornerRadius(cornerRadius(d));
-            android.view.DisplayCutout cut = d != null ? d.getCutout() : null; // Android 10+ (minSdk 29), for the rotation now
-            if (cut != null)
-                nativeCutout(cut.getSafeInsetLeft(), cut.getSafeInsetTop(), cut.getSafeInsetRight(), cut.getSafeInsetBottom());
-            else
-                nativeCutout(0, 0, 0, 0);
-        } catch (UnsatisfiedLinkError e) {
-            Log.w("sa", "nativeFold: " + e);
-        }
-    }
-
-    /** The largest of the display's four rounded corners' radii in pixels (Android 12+: Display.getRoundedCorner); 0 when it has none or the system does not say */
-    private static float cornerRadius(android.view.Display d) {
-        if (d == null || Build.VERSION.SDK_INT < 31)
-            return 0f;
-        float r = 0f;
-        for (int pos = 0; pos < 4; pos++) { // RoundedCorner.POSITION_TOP_LEFT .. POSITION_BOTTOM_LEFT
-            android.view.RoundedCorner c = d.getRoundedCorner(pos);
-            if (c != null)
-                r = Math.max(r, c.getRadius());
-        }
-        return r;
-    }
+    private PhoneFeel feel; // null for a game without it
+    private ScreenShape shape; // the hinge, the rounded corners and the cutout, for the on-screen controls
 
     private boolean smokeTest() {
         return getIntent().getBooleanExtra(EXTRA_SMOKE_TEST, false);
@@ -114,7 +61,7 @@ public class SAActivity extends SDLActivity {
 
     @Override
     protected void onCreate(Bundle state) {
-        Log.i("sa", "[android] GTA San Andreas Recompiled " + BuildConfig.VERSION_NAME + " (" + BuildConfig.SA_BUILD_TAG + ")");
+        Log.i("sa", "[android] " + BuildConfig.GAME_LABEL + " " + BuildConfig.VERSION_NAME + " (" + BuildConfig.SA_BUILD_TAG + ")");
         // Where main.cpp keeps sa.ini (SA_APP_DIR: "next to the exe" on the desktop) and the memory card / caches
         // (SA_DATA_DIR): the app's private folder. Set before SDL starts the native main.
         try {
@@ -122,12 +69,13 @@ public class SAActivity extends SDLActivity {
             data.mkdirs();
             Os.setenv("SA_APP_DIR", getFilesDir().getAbsolutePath(), true);
             Os.setenv("SA_DATA_DIR", data.getAbsolutePath(), true);
+            Os.setenv(BuildConfig.GAME_ENV + "_DATA_DIR", data.getAbsolutePath(), true); // the game's own name for it (BULLY_DATA_DIR)
             // the game pack the launcher imported (files/pack): libmain.so opens it at start (src/android/pack_loader.cpp)
-            Os.setenv("SA_PACK_PATH", new File(getFilesDir(), "pack/libsa_game.so").getAbsolutePath(), true);
+            Os.setenv("SA_PACK_PATH", new File(getFilesDir(), "pack/lib" + BuildConfig.GAME_ID + "_game.so").getAbsolutePath(), true);
             // the launcher's switches (Settings: native drawing...); only its own names (GameStart.envAllowed)
             String[] env = getIntent().getStringArrayExtra(EXTRA_ENV);
             for (int k = 0; env != null && k + 1 < env.length; k += 2)
-                if (GameStart.envAllowed(env[k]))
+                if (GameStart.envAllowed(env[k], BuildConfig.GAME_ENV))
                     Os.setenv(env[k], env[k + 1], true);
             // [android] a custom GPU driver (Adreno, libadrenotools: src/android/gpu_driver.h); a fresh process each Play
             String driverDir = getIntent().getStringExtra(EXTRA_DRIVER_DIR), driverLib = getIntent().getStringExtra(EXTRA_DRIVER_LIB);
@@ -142,14 +90,16 @@ public class SAActivity extends SDLActivity {
                 Os.setenv("SA_GPU_TMP_DIR", tmp.getAbsolutePath(), true);
                 Log.i("sa", "[android] custom GPU driver: " + driverDir + "/" + driverLib);
             }
+            GamePart.prepareGame(this);
             Os.setenv("SA_TOUCH_EDIT", getIntent().getBooleanExtra(EXTRA_TOUCH_EDIT, false) ? "1" : "0", true);
         } catch (ErrnoException e) {
             Log.e("sa", "setenv: " + e);
         }
         super.onCreate(state);
-        AchievementsHttp.init(); // the achievements' HTTPS and token sealing (src/android/https_android.cpp); nothing is sent by this
+        if (BuildConfig.HAS_ACHIEVEMENTS)
+            AchievementsHttp.init(); // the achievements' HTTPS and token sealing (src/android/https_android.cpp); nothing is sent by this
         // a Stop game that found no game: nothing to show; or the recent apps list while the mods are being moved: the launcher first
-        boolean moving = StorageMove.marker(GameFiles.dataDir(this)).exists();
+        boolean moving = BuildConfig.HAS_MODS && StorageMove.marker(GameFiles.dataDir(this)).exists();
         if (moving || getIntent().getBooleanExtra(EXTRA_QUIT, false)) {
             if (moving)
                 startActivity(new Intent(this, LauncherActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -159,7 +109,9 @@ public class SAActivity extends SDLActivity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         // never a secure window: a screen-capture app the player runs (frame generation / scaling) must be able to read it
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        setRequestedOrientation(GAME_ORIENTATION);
+        orientation = new ScreenOrientation(this, ScreenOrientation.read(new File(getFilesDir(), BuildConfig.GAME_SETTINGS), ScreenOrientation.AUTO),
+                ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
+        orientation.apply();
         hideBars();
         sendRefreshRate();
         if (!mBrokenLibraries && mLayout != null) {
@@ -168,9 +120,10 @@ public class SAActivity extends SDLActivity {
             vibrator = getSystemService(Vibrator.class);
             if (!smokeTest())
                 second = new SecondScreen(this);
-            sensors = getSystemService(SensorManager.class);
-            hinge = sensors != null ? sensors.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE) : null;
-            if (TouchControls.prefs(this).getBoolean("rumble", true))
+            shape = new ScreenShape(this);
+            if (BuildConfig.HAS_PHONE_FEEL)
+                feel = smokeTest() ? null : new PhoneFeel(this);
+            else if (TouchControls.prefs(this).getBoolean("rumble", true))
                 handler.post(rumble);
         }
     }
@@ -180,7 +133,7 @@ public class SAActivity extends SDLActivity {
         @Override
         public void run() {
             try {
-                int packed = nativeRumbleLevel(), level = Math.max(packed >>> 16, packed & 0xFFFF);
+                int packed = NativeBridge.rumbleLevel(), level = Math.max(packed >>> 16, packed & 0xFFFF);
                 if (vibrator != null && vibrator.hasVibrator()) {
                     if (level > 2000)
                         vibrator.vibrate(VibrationEffect.createOneShot(110, Math.max(1, Math.min(255, level >> 8))));
@@ -202,7 +155,7 @@ public class SAActivity extends SDLActivity {
         if (d == null)
             return;
         try {
-            nativeDisplayRefresh(d.getRefreshRate());
+            NativeBridge.displayRefresh(d.getRefreshRate());
         } catch (UnsatisfiedLinkError e) {
             Log.w("sa", "nativeDisplayRefresh: " + e);
         }
@@ -243,17 +196,20 @@ public class SAActivity extends SDLActivity {
 
     @Override
     public void setOrientationBis(int w, int h, boolean resizable, String hint) {
-        setRequestedOrientation(GAME_ORIENTATION); // the switch above, whatever SDL asks
+        if (orientation != null) // the player's choice, whatever SDL asks
+            orientation.apply();
     }
 
     @Override
     protected void onPause() {
         if (controls != null)
             controls.releaseAll(); // nothing stays held while the game is away
-        if (vibrator != null)
+        if (feel != null)
+            feel.pause();
+        else if (vibrator != null)
             vibrator.cancel();
-        if (hinge != null)
-            sensors.unregisterListener(hingeListener);
+        if (shape != null)
+            shape.pause();
         if (second != null)
             second.pause(); // before SDL stops the game's loop
         super.onPause();
@@ -269,7 +225,7 @@ public class SAActivity extends SDLActivity {
 
     @Override
     protected boolean onUnhandledMessage(int command, Object param) {
-        if (command == MSG_CHOOSE_MODS_FOLDER) {
+        if (command == MSG_CHOOSE_MODS_FOLDER && BuildConfig.HAS_MODS) {
             ModsFolder.choose(this);
             return true;
         }
@@ -279,34 +235,42 @@ public class SAActivity extends SDLActivity {
             finish();
             return true;
         }
+        if (command == ScreenOrientation.MSG_ORIENTATION && param instanceof Integer && orientation != null) {
+            orientation.choose((Integer) param);
+            return true;
+        }
         return super.onUnhandledMessage(command, param);
     }
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        ModsFolder.onResult(this, request, result, data);
+        if (BuildConfig.HAS_MODS)
+            ModsFolder.onResult(this, request, result, data);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        ModsFolder.sync(this);
+        if (BuildConfig.HAS_MODS)
+            ModsFolder.sync(this);
         hideBars();
         if (controls != null)
             controls.readSettings();
         if (second != null)
             second.resume();
-        if (hinge != null)
-            sensors.registerListener(hingeListener, hinge, SensorManager.SENSOR_DELAY_UI);
-        sendFold();
+        if (shape != null)
+            shape.resume();
+        if (feel != null)
+            feel.resume();
     }
 
     @Override
     public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c); // SDL resizes its surface; the touch layout follows on the next frame
-        sendFold();
-        handler.postDelayed(this::sendFold, 300); // the cutout once the turn has settled (the display may report it late)
+        setOrientationBis(0, 0, true, null); // the other screen of a foldable may have another shape
+        if (shape != null)
+            shape.changed();
     }
 
     // Back reaches the game as Escape (platform_sdl3.cpp): the pause menu (Start), as on a PC; it leaves the graphics test

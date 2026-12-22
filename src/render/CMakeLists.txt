@@ -142,6 +142,8 @@ sa_shader(shaders/gs_draw.hlsl vs_lit_motion vs_5_0 kGsLitMotionVS gs_lit_motion
 sa_shader(shaders/gs_draw.hlsl ps_motion ps_5_0 kGsMotionPS gs_motion_ps.h DUAL_SOURCE=0 SAMPLE_MODE=0 SHADER_DEPTH=0)
 sa_shader(shaders/gs_util.hlsl ps_motion_camera ps_5_0 kGsMotionCameraPS gs_motion_camera_ps.h)
 sa_shader(shaders/gs_util.hlsl ps_motion_view ps_5_0 kGsMotionViewPS gs_motion_view_ps.h)
+# [sa] a depth buffer copied into the picture's alpha (gs_hw.cpp depthAsAlpha)
+sa_shader(shaders/gs_util.hlsl ps_depth_alpha ps_5_0 kGsDepthAlphaPS gs_depth_alpha_ps.h)
 # [sa] smoke and fire at half size (gs_hw.cpp beginHalfEffects)
 sa_shader(shaders/gs_util.hlsl ps_fx_down ps_5_0 kGsFxDownPS gs_fx_down_ps.h)
 sa_shader(shaders/gs_util.hlsl ps_fx_up ps_5_0 kGsFxUpPS gs_fx_up_ps.h)

@@ -2,17 +2,17 @@
 // (read off the game's own controller page) and the key table in docs/CONTROLS.md.
 #include "game/sa_ramview.h"
 #include "game/sa_controls.h"
-#include "game/sa_hook.h" // [sa] sa_hook::tryReplace / replace
-#include "ui/ask_card.h"
+#include "core/guest/hook.h" // [sa] core::hook::tryReplace / replace
+#include "game/sa_ask_card.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "game/sa_addr.h"
-#include "game/sa_control_keys.h" // [sa] the table of the keys: the launcher reads it too
+#include "core/mods/control_keys.h" // [sa] the table of the keys: the launcher reads it too
 
 #include "game/sa_mapmenu.h"
 #include "game/sa_padchord.h" // [sa] Select + Start opens the F5 menu
 #include "game/sa_padlayout_core.h" // [sa] PADLAYOUT: gas and brake on the triggers
-#include "game/sa_padlock.h" // [sa] ui.menu_locks_input
-#include "game/sa_mousecap.h" // [sa] MOUSESTUCK: the capture's state machine
+#include "core/input/pad_lock.h" // [sa] ui.menu_locks_input
+#include "core/input/mouse_capture.h" // [sa] MOUSESTUCK: the capture's state machine
 #include "platform/gyro_aim.h" // [sa] GYRO
 #include "game/sa_timing.h" // [sa] `timing script`: the pad of a test run
 #include "game/sa_trainer.h"
@@ -53,6 +53,7 @@ namespace gtasa
 
 namespace gtasa::controls
 {
+    using namespace ::core::controlkeys; // the keys' table (core/mods/control_keys.h)
     namespace
     {
         // ---- guest memory (SLUS_209.46 v1.03; found by differential RAM dumps) ----
@@ -235,7 +236,7 @@ namespace gtasa::controls
         }
 
         // [sa] TOUCHICONS: for the touch buttons' pictures (touch_overlay.cpp)
-        std::atomic<int> g_weaponSlot{0};
+        std::atomic<int> g_weaponInHand{0};
         std::atomic<bool> g_vehicleNear{false};
 
         bool controlsDisabledByPad()
@@ -250,12 +251,15 @@ namespace gtasa::controls
             uint32_t ped = 0, matrix = 0, pool = 0, objs = 0, flags = 0, n = 0;
             if (ctx != Context::OnFoot || !rd32(kPlayersPed, ped) || !inRam(ped, 0x800) || !rd32(ped + 0x14u, matrix) || !inRam(matrix, 0x40))
             {
-                g_weaponSlot.store(0, std::memory_order_relaxed);
+                g_weaponInHand.store(0, std::memory_order_relaxed);
                 g_vehicleNear.store(false, std::memory_order_relaxed);
                 return;
             }
-            const int slot = g_ram[ped + kPedWeaponSlot];
-            g_weaponSlot.store(slot < static_cast<int>(addr::net::kWeaponSlots) ? slot : 0, std::memory_order_relaxed);
+            const uint32_t slot = g_ram[ped + kPedWeaponSlot];
+            uint32_t weapon = 0;
+            if (slot >= addr::net::kWeaponSlots || !rd32(ped + kPedWeapons + addr::net::kWeaponStride * slot, weapon))
+                weapon = 0;
+            g_weaponInHand.store(static_cast<int>(weapon), std::memory_order_relaxed);
 
             // Triangle also leaves shops and minigames and answers the tutorial boxes: the button stays then
             uint8_t help = 0;
@@ -298,7 +302,7 @@ namespace gtasa::controls
             A_COUNT
         };
         using platform::Key;
-        static_assert(A_COUNT == kControlCount, "sa_control_keys.h: one row per action, in this order");
+        static_assert(A_COUNT == kControlCount, "core/mods/control_keys.h: one row per action, in this order");
         const auto &kBindings = kControlBindings;
         std::string settingKey(int a) { return std::string("controls.k_") + kBindings[a].id; }
 
@@ -2128,7 +2132,7 @@ namespace gtasa::controls
             gtasa::padchord::apply(btns); // [sa] the pad's menu chord (Select + Start), before any menu reads the pad
             ui::askcard::takePad(btns); // [sa] a question over the game: D-pad right / left answer it
             gtasa::trainer::padFilter(btns, lx, ly, rx, ry); // [sa] the F5 menu takes the D-pad / Cross / Circle / Triangle / L1 / R1 / Start while it is open (all of the pad with ui.menu_locks_input)
-            const bool blocked = padlock::inputLocked(ps2control::gameInputBlocked(), gtasa::trainer::locksGame()); // [sa] + the F5 menu's lock (keys, mouse look)
+            const bool blocked = core::padlock::inputLocked(ps2control::gameInputBlocked(), gtasa::trainer::locksGame()); // [sa] + the F5 menu's lock (keys, mouse look)
             const Context ctx = readContext();
             g_context.store(static_cast<int>(ctx), std::memory_order_relaxed);
             applyPadLayout(btns, ctx); // [sa] PADLAYOUT
@@ -2547,14 +2551,14 @@ namespace gtasa::controls
             return true;
         }
 
-        // ---- mouse capture (main thread; the state machine: sa_mousecap.h) ----
-        mousecap::State g_cap;
+        // ---- mouse capture (main thread; the state machine: mouse_capture.h) ----
+        core::mousecap::State g_cap;
         std::mutex g_capMutex; // `mouse capture` reads it from the control channel's thread
     }
 
     Context context() { return static_cast<Context>(g_context.load(std::memory_order_relaxed)); }
     bool modernPadNow() { return modernPad(context()); }
-    int weaponSlot() { return g_weaponSlot.load(std::memory_order_relaxed); }
+    int weaponInHand() { return g_weaponInHand.load(std::memory_order_relaxed); }
     bool vehicleNear() { return g_vehicleNear.load(std::memory_order_relaxed); }
     int mouseLookState() { return g_camState.load(std::memory_order_relaxed); }
     void setTouchDragLook(bool on) { g_touchDragLook.store(on, std::memory_order_relaxed); }
@@ -2699,9 +2703,10 @@ namespace gtasa::controls
         s.legacyDefault = 0;
         settings::add(s);
 
-        mouse.choice("controls.aim_bar_style", "Aimed ped's health", // [sa] AIMSTYLE
+        // [sa] AIMSTYLE. Arrow since 2026-12-22, also for a player whose sa.ini names no style (no legacyDefault on purpose)
+        mouse.choice("controls.aim_bar_style", "Aimed ped's health",
                      "Bar: a health bar over the person you aim at. Arrow: a small arrow, green to red with their health.",
-                     {{"Bar", 0}, {"Arrow", 1}}, 0, "SA_AIM_BAR_STYLE");
+                     {{"Bar", 0}, {"Arrow", 1}}, 1, "SA_AIM_BAR_STYLE");
         mouse.toggle("controls.mouse_driveby", "Free drive-by aiming",
                      "Aim drive-bys with the mouse or right stick. Off is the PS2 way.",
                      1, "SA_MOUSE_DRIVEBY");
@@ -2711,7 +2716,7 @@ namespace gtasa::controls
         mouse.toggle("controls.vehicle_weapon_keys", "Change weapon in vehicles",
                      "Z / X and Shift + wheel switch drive-by weapons.",
                      1, "SA_VEH_WEAPON_KEYS");
-        mouse.toggle("controls.mouse_recapture", "Take the mouse back after menus", // [sa] MOUSESTUCK (sa_mousecap.h)
+        mouse.toggle("controls.mouse_recapture", "Take the mouse back after menus", // [sa] MOUSESTUCK (mouse_capture.h)
                      "Take the mouse back by itself after a menu or another window.",
                      1, "SA_MOUSE_RECAPTURE");
         mouse.toggle("controls.camera_centre", "Camera centres behind CJ", // [sa] CAMCENTRE
@@ -2744,12 +2749,12 @@ namespace gtasa::controls
         // the camera hook goes in before the trainer's (its free camera wraps whatever it finds at this address)
         if (sa_env::defaultOn("SA_CAMHOOK"))
         {
-            if (!sa_hook::tryReplace(runtime, kFnCamProcess, &camHook, g_origCam))
+            if (!core::hook::tryReplace(runtime, kFnCamProcess, &camHook, g_origCam))
                 std::fprintf(stderr, "[sa-controls] cannot hook CCam::Process; mouse look off\n");
         }
         if (g_origCam)
         {
-            if (!sa_hook::tryReplace(runtime, kFnCamCollision, &colHook, g_origCol))
+            if (!core::hook::tryReplace(runtime, kFnCamCollision, &colHook, g_origCol))
                 std::fprintf(stderr, "[sa-controls] cannot hook the follow camera's collision step; zoom-pulse fix off\n");
         }
         // [sa] A2/C3: free aim refuses the lock-on search itself (SA_LOCK_SEARCH=1 = the old after-the-fact clear only)
@@ -3011,12 +3016,12 @@ namespace gtasa::controls
         // mouse rate <counts/s x> <counts/s y> <ms> -> ok t0=<steady ns>: a mouse at a constant speed, whole counts (CAMFEEL)
         // mouse smooth [on|off|<tau ms, 0 = one camera update>] -> ok smooth=<0|1> tau_ms=<n> dt_ms=<n> updates=<n> wait_ms=<n>:
         // the sub-count smoothing (SA_MOUSE_SMOOTH); wait_ms = the mean extra delay of the counts so far (queue / rate)
-        // mouse capture -> ok want=.. captured=.. ... last=<why>@-<ms>,...: the capture state machine (sa_mousecap.h; F9 state.txt)
+        // mouse capture -> ok want=.. captured=.. ... last=<why>@-<ms>,...: the capture state machine (mouse_capture.h; F9 state.txt)
         ps2control::addCommand("mouse", [](const std::string &args, ps2control::Reply reply) {
             if (args.rfind("capture", 0) == 0)
             {
                 std::lock_guard<std::mutex> lock(g_capMutex);
-                return reply("ok " + mousecap::captureLine(g_cap, platform::mouseCaptured(), platform::windowFocused(),
+                return reply("ok " + core::mousecap::captureLine(g_cap, platform::mouseCaptured(), platform::windowFocused(),
                                                         ps2control::gameInputBlocked() || context() == Context::Menu,
                                                         settings::value("controls.mouse_recapture") != 0, sa_clock::nowNs() / 1000000));
             }
@@ -3074,8 +3079,8 @@ namespace gtasa::controls
     {
         // Esc: let go (it is also Start for the game); a lost focus, the settings menu, the pause menu or the window
         // being hidden: let go; a click in the focused window: capture; [sa] MOUSESTUCK: back by itself when the
-        // focus / menu cause ends (sa_mousecap.h, controls.mouse_recapture)
-        mousecap::In in;
+        // focus / menu cause ends (mouse_capture.h, controls.mouse_recapture)
+        core::mousecap::In in;
         in.hidden = ps2control::hiddenMode();
         in.focused = platform::windowFocused();
         in.menu = ps2control::gameInputBlocked() || context() == Context::Menu;
@@ -3089,7 +3094,7 @@ namespace gtasa::controls
         std::lock_guard<std::mutex> lock(g_capMutex);
         if (!platform::mouseCaptured() && (platform::keyPressed(platform::KEY_WHEEL_UP) || platform::keyPressed(platform::KEY_WHEEL_DOWN)))
             ++g_cap.wheelIgnored; // the mapper drops the wheel while not captured
-        mousecap::captureStep(g_cap, in);
+        core::mousecap::captureStep(g_cap, in);
         platform::setMouseCaptured(g_cap.want);
     }
 }

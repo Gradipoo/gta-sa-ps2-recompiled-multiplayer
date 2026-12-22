@@ -9,7 +9,8 @@
 // SA_MODKEYS=0: no page, no run-time log (the old menus). Control command: `modkeys [list | reserved | rescan]`.
 #pragma once
 
-#include "game/sa_modkeymap_core.h"
+#include "core/mods/mod_keymap_core.h"
+#include "core/mods/mod_keys_scan.h"
 
 #include <cstdint>
 #include <string>
@@ -22,6 +23,7 @@ namespace gtasa::trainer::world
 
 namespace gtasa::modkeys
 {
+    using namespace ::core::modkeys; // the file scan and the key names (core/mods/mod_keys_scan.h, mod_keys_files.h)
     bool switchedOn(); // SA_MODKEYS (default on)
     // Game thread, from the CLEO key test: script `rel` of mod `mod` asked for virtual key `vk`. Cheap after the first time.
     void noteScriptKey(const std::string &mod, const std::string &rel, uint32_t vk);
@@ -62,7 +64,7 @@ namespace gtasa::modkeys
     struct ModKey
     {
         enum class Type { Script, Word, Lua, Setting, Info } type = Type::Script;
-        modkeymap::Kind kind = modkeymap::Kind::Key; // Script / Word / Lua: the rule it takes
+        core::modkeymap::Kind kind = core::modkeymap::Kind::Key; // Script / Word / Lua: the rule it takes
         std::string mod, file;  // file: the script as the rule names it ("" for Lua)
         std::string shownFile;  // what the page shows ("scripts/main.lua", "garage.cs")
         std::string ask;        // "F7" / "HESOYAM": what the script asks for (the rule's `ask`)

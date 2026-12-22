@@ -85,8 +85,9 @@ def refusal(runs, name, cmd, build, now):
     return None
 
 
-def allow(exe, argv=None):
-    """called before a tool's first game; ends the tool when the run is one too many"""
+def allow(exe, argv=None, port=None):
+    """called before a tool's first game; ends the tool when the run is one too many. port: the game goes on after this tool has ended,
+    until another call quits the game on that control port and says so (ended)"""
     global _asked
     if _asked or not os.path.isfile(os.path.join(ROOT, "internal", "AGENTS.md")):
         return
@@ -104,8 +105,19 @@ def allow(exe, argv=None):
               "can change the result: SA_TEST_MORE=\"why\"" % why, flush=True)
         sys.exit(3)
     run = {"id": "%d-%d" % (now * 1000, os.getpid()), "branch": name, "cmd": cmd, "build": build, "start": now}
+    if port:
+        run["port"] = port
     note_run(dict(run, more=more) if why else run)
-    atexit.register(lambda: note_run({"id": run["id"], "min": round((time.time() - now) / 60, 1)}))
+    if not port:
+        atexit.register(lambda: note_run({"id": run["id"], "min": round((time.time() - now) / 60, 1)}))
+
+
+def ended(port):
+    """the game that allow(port=) let start has stopped"""
+    now, name = time.time(), branch()
+    for e in runs_today().values():
+        if (e.get("branch"), e.get("port")) == (name, port) and "min" not in e and "start" in e:
+            note_run({"id": e["id"], "min": round((now - e["start"]) / 60, 1)})
 
 
 def report():

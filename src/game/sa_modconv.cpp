@@ -36,7 +36,7 @@ namespace gtasa::mods::conv
         constexpr uint32_t kMaxAnims = 1850;     // the game's animation table (0x66D040, 24-byte entries up to 0x677DB0)
         constexpr uint32_t kMaxSequences = 256;  // a skeleton has 32 bones; disc files have up to 33 sequences
         constexpr uint32_t kMaxFrames = 65535;
-        constexpr uint32_t kMaxFrameData = 16u << 20;
+        constexpr uint32_t kMaxFrameData = 0x7FFFFFFFu;
     }
 
     bool parseIfp(const uint8_t *d, size_t size, Ifp &out, std::string &err)

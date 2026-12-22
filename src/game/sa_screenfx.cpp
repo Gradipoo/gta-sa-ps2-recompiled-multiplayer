@@ -9,7 +9,7 @@
 #include "game/sa_screenfx.h"
 #include "game/sa_addr.h"
 #include "game/sa_guest.h"
-#include "game/sa_hook.h"
+#include "core/guest/hook.h"
 #include "render/crt.h"
 #include "runtime/ps2_control.h"
 #include "util/settings_rows.h" // settings::Rows
@@ -99,8 +99,8 @@ namespace gtasa::screenfx
                 return reply("error usage: crt [time 0|1]");
             reply(render::crt::report());
         });
-        sa_hook::replace(runtime, kFnRadiosity, &effectHook<g_glow, g_otherGlow, kGlowRaLimits, kGlowRaFixed>, g_glow.orig, "screenfx", nullptr);
-        sa_hook::replace(runtime, kFnGrain, &effectHook<g_grain, g_goggles, kGrainRaRain, kGrainRaAlways>, g_grain.orig, "screenfx", nullptr);
+        core::hook::replace(runtime, kFnRadiosity, &effectHook<g_glow, g_otherGlow, kGlowRaLimits, kGlowRaFixed>, g_glow.orig, "screenfx", nullptr);
+        core::hook::replace(runtime, kFnGrain, &effectHook<g_grain, g_goggles, kGrainRaRain, kGrainRaAlways>, g_grain.orig, "screenfx", nullptr);
         // screenfx [glow|grain 0|1] -> ok glow=<0|1> glow_drawn= glow_skipped= glow_other= grain=<0|1> grain_drawn= grain_skipped=
         //   goggles=<grain calls of the goggles> goggles_on=<night><thermal> rain_grain=<0..128, CPostEffects' rain grain strength>
         ps2control::addCommand("screenfx", [](const std::string &args, ps2control::Reply reply) {

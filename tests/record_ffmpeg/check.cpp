@@ -1,14 +1,14 @@
-// The ffmpeg encoder of the recording (src/game/sa_record_ffmpeg.cpp) without the game. Run: python3 tools/record_ffmpeg_check.py
+// The ffmpeg encoder of the recording (src/core/capture/record_ffmpeg.cpp) without the game. Run: python3 tools/record_ffmpeg_check.py
 // argv: the folder to write in (its name has a space and a quote), then the programs: ffmpeg, one that stops early, one that does
 // not join. Prints one line per case; the tool looks at the files.
-#include "game/sa_record_encoder.h"
+#include "core/capture/record_encoder.h"
 
 #include <cstdio>
 #include <memory>
 #include <string>
 #include <vector>
 
-using namespace gtasa::record;
+using namespace core::record;
 
 static void makeRecording(const char *name, const std::string &dir, const std::string &ffmpeg, int w, int h, int frames, int gapAt = -1, int gap = 0)
 {

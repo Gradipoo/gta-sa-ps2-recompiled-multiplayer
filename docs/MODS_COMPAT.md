@@ -26,7 +26,7 @@ Results: **WORKS** = installs and shows / sounds / runs as intended. **PARTIAL**
 | SkatePark Remastered | map objects (Glen Park) | PARTIAL (not seen) | PC `.dff/.txd` of existing map objects, `lae_5.col` converted from COL3; loaded without errors, the park itself was not looked at (test scene too dark) | a screenshot pass |
 | Random Hunter Vanilla | CLEO script | PARTIAL | script runs (9 k instructions, no stop); its F7 toggle key was also the trainer's CLEO tab key; F7 is free since 2026-11-29 (docs/UX_MENUS.md) | - |
 | Gravity Gun | CLEO script | not checked again since 2026-11-28 | tried 2026-11-24, before the PC memory layer (`0A8D` at tabled PC addresses is translated since 2026-11-28; CLEO.md "PC memory compatibility"). Then: stopped at its first command: it checks a PC memory variable and then reads PC executable addresses (`0A8D`) | a Lua gravity gun (pick up with `world` / `vehicle` / `ped` calls) |
-| Speedometer + gasoline (LinkinDark) | CLEO + hud textures | not checked again since 2026-11-28 | tried 2026-11-24, before the PC memory layer (CLEO.md "PC memory compatibility"). Then: `gasoline.cs` writes a global variable (stopped unless `permissions=cleo_globals`), draws its gauge with PC sprite textures (`gasoline.txd`, `.bmp` radar icons are "planned" only) and uses PC memory | Lua speedometer reading `vehicle.speed`; `.bmp` loose textures |
+| Speedometer + gasoline (LinkinDark) | CLEO + hud textures | not checked again since 2026-11-28 | tried 2026-11-24, before the PC memory layer (CLEO.md "PC memory compatibility"). Then: `gasoline.cs` writes a global variable (stopped then, runs now), draws its gauge with PC sprite textures (`gasoline.txd`, `.bmp` radar icons are "planned" only) and uses PC memory | Lua speedometer reading `vehicle.speed`; `.bmp` loose textures |
 | GPS no Radar | ASI | NOT SUPPORTED | a single `SA_GPS.asi`; refused with "no mod files found" | a Lua / host GPS route line on the map |
 | FirstPerson v3 | ASI + dlls | NOT SUPPORTED | `Hooks.asi`, `*.dll`, `.cfg`, `.sp`; installs as an empty mod called "Paste in san root folder" (0 active) | a first person camera API in Lua / host |
 | Iron Man Mod Pack | CLEO + peds + Hulk | PARTIAL | 36 PC models went into MODADD.IMG as new peds (trainer ids 20000+, `trainer newped hulk` spawns the Hulk), the Iron Man menu and Hulk scripts run; the armour `.im` files, `.fxt` text and 15 CLEO `.mp3` effects are not used | GXT / FXT text, the PC armour plugin (`.cleo`) has no equivalent |
@@ -120,4 +120,4 @@ A PC mod that ships its whole PC file re-applies the PC game's own vanilla value
 - Drawer: the chain walk cache is keyed by a registry id, not its address.
 - `tools/cleo_survey.py` no longer crashes on a global read it cannot resolve.
 
-See `docs/PS2RECOMP_PATCHES.md` for the rows.
+See `docs/SA_PATCHES.md` for the rows.

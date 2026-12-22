@@ -56,6 +56,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import codeindex as ci  # noqa: E402
+import games  # noqa: E402
 import guesthooks  # noqa: E402
 import find_helper as fh  # noqa: E402
 
@@ -502,6 +503,8 @@ def compare(state, base, index, root, changed=None):
     """-> (problems, notes). problems: [{rule, path, message}]"""
     problems, notes = [], []
     changed = changed_files(root) if changed is None else changed
+    # one game's public repository: a table that the tree with all games groups with others stands alone there (tools/games/<game>.json)
+    alone = games.check_list("clones_alone", {}, root) if len(games.ids(root)) == 1 else {}
 
     def add(rule, path, msg):
         problems.append({"rule": "dup-" + rule, "path": path, "message": msg})
@@ -532,7 +535,7 @@ def compare(state, base, index, root, changed=None):
                     "that code (or its shared home) instead of copying it." %
                     (c["copies"], bcopies, c["tokens"], members_text(index, [x for x in c["members"] if x is not m])))
             continue
-        if any(has_marker(root, m[0], m[1], m[2]) for m in c["members"]):
+        if any(m[0] in alone for m in c["members"]) or any(has_marker(root, m[0], m[1], m[2]) for m in c["members"]):
             continue
         cand = [x for x in c["members"] if x[0] in changed]
         m = cand[-1] if cand else c["members"][-1]
@@ -850,14 +853,16 @@ def marker_report(index, root, state):
     return [(rel, n, r, any(a <= n <= b for a, b in spans.get(rel, ()))) for rel, n, r in dup_ok_markers(index, root)]
 
 
-def marker_problems(markers):
+def marker_problems(markers, whole=True):
+    """whole: False in a public repository, which has one game of several: the copy a marker is about can be in another's code, so
+    only the tree with all of them says which marker is stale."""
     out = []
     for rel, n, r, active in markers:
         if not reason_ok(r):
             out.append({"rule": "dup-ok-reason", "path": "%s:%d" % (rel, n),
                         "message": "a dup-ok marker without a reason sentence (%r): write `dup-ok: <why this copy must "
                                    "stay>` (>= %d words) or remove the copy" % (r, MIN_REASON_WORDS)})
-        elif not active:
+        elif not active and whole:
             out.append({"rule": "dup-ok-stale", "path": "%s:%d" % (rel, n),
                         "message": "a dup-ok marker that skips nothing (no clone / same-name / same-body / env / address "
                                    "finding at it): remove it, or it hides the next copy pasted here (reason: %s)" % r})
@@ -877,10 +882,15 @@ def check(root=ROOT, baseline=None, cache=True, index=None):
     problems, notes = compare(state, base, index, root)
     reasons = load_reasons(reasons_path(bpath))
     problems += reason_problems(base, reasons, os.path.relpath(reasons_path(bpath), root))
-    problems += marker_problems(marker_report(index, root, state))
-    hooked = guesthooks.replacements(root, index)
-    more, twice, unknown = guesthooks.hook_problems(hooked)
-    problems += more
+    here = games.ids(root)
+    problems += marker_problems(marker_report(index, root, state), whole=len(here) != 1)
+    twice, unknown = {}, 0
+    for game in [g for g in here or ["sa"] if g in guesthooks.REVIEWED]:  # another game's code: the hook rules only (its copies: check_shared_code.py)
+        found = guesthooks.replacements(root, index if game == "sa" else None, game)
+        more, two, not_known = guesthooks.hook_problems(found, *guesthooks.REVIEWED[game])
+        problems += more
+        if game == "sa":
+            twice, unknown = two, not_known
     notes.append("%d game functions replaced more than once, %d replacements with an address not known (python3 tools/guesthooks.py)" % (len(twice), unknown))
     rc = reason_counts(base, reasons)
     if rc["to_migrate"]:

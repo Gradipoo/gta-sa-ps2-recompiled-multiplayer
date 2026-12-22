@@ -43,6 +43,7 @@ namespace ps2x::iop::detail
         uint32_t waitMode = 0;
         uint32_t waitResultAddress = 0;
         int wakeupCount = 0;
+        int interruptedThread = 0; // [sa] the thread that was running when this one got its slice (inside a handler or interrupt), 0: none
     };
 
     class IopKernel
@@ -64,7 +65,7 @@ namespace ps2x::iop::detail
         void setCallContextWait(std::function<void(uint64_t)> wait) { m_callContextWait = std::move(wait); } // [gta-recomp]
         void delayCurrentUntil(uint64_t wakeCycle, IopCpuState &cpu);
 
-        [[nodiscard]] IopThread *beginNextReady(uint64_t currentCycle);
+        [[nodiscard]] IopThread *beginNextReady(uint64_t currentCycle, uint32_t lowestPriority = UINT32_MAX); // [sa] lowestPriority
         [[nodiscard]] uint64_t nextWakeCycle(uint64_t fallback) const;
         void endTimeslice(IopThread &thread, uint32_t returnSentinel);
         void cleanupDeadThreads();

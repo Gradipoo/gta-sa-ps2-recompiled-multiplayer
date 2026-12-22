@@ -7,11 +7,11 @@
 #include "mod_packs.h"
 #include "model/mod_packs.h"
 #include "model/mod_order.h"
-#include "../../src/game/sa_mod_limits.h" // kMaxTotalBytes: what the game installs without asking
 #include "mod_keys.h"
 
 #include "core/i18n.h"
 #include "core/text.h"
+#include "model/game_part.h"
 #include "model/mod_about.h"
 #include "model/mod_category.h"
 #include "model/modlog.h"
@@ -20,8 +20,8 @@
 #include "platform/platform.h"
 #include "ui/text_field.h"
 #include "util/env.h"
-#include "game/sa_mod_pack.h"   // a pack's name and its parts' names: the game's mods menu has the same
-#include "game/sa_mod_status.h" // the chips and their reasons: the game's mods menu has the same
+#include "core/mods/mod_pack.h"   // a pack's name and its parts' names: the game's mods menu has the same
+#include "core/mods/mod_status.h" // the chips and their reasons: the game's mods menu has the same
 #include "util/u8path.h" // u8 / pathOf: a path as UTF-8 text and back
 
 #include <algorithm>
@@ -64,7 +64,7 @@ namespace screens
             std::string search;
             bool searchFocus = false;
             int type = 0;                 // 0 all, 1 model, 2 script, 3 data, 4 animation
-            int category = -1;            // -1 all, else a gtasa::modmgr::meta::Category (the chips under the search)
+            int category = -1;            // -1 all, else a core::modmeta::Category (the chips under the search)
             std::string selected;         // a mod's folder name
             std::string confirmRemove;
             std::string settingsOpen;     // the mod (folder name) whose Settings are open in its details
@@ -131,7 +131,7 @@ namespace screens
         }
 
         using Cat = launcher::modcat::Category;
-        constexpr int kCats = gtasa::modmgr::meta::kCategoryCount;
+        constexpr int kCats = core::modmeta::kCategoryCount;
 
         // the translated label of a category (the English ones are the shared header's categoryLabel)
         std::string catLabel(Cat c)
@@ -143,7 +143,7 @@ namespace screens
             case Cat::Peds: return tr("Peds / Skins");
             case Cat::Maps: return tr("Maps / World");
             case Cat::Audio: return tr("Audio");
-            case Cat::Scripts: return tr("Scripts / CLEO");
+            case Cat::Scripts: return core::kGame.cleoFilter ? tr("Scripts / CLEO") : tr("Scripts");
             case Cat::UI: return tr("UI / Textures");
             default: return tr("Other");
             }
@@ -159,7 +159,7 @@ namespace screens
                 for (size_t i = 0; i < m["cats"].size(); ++i)
                 {
                     Cat c;
-                    if (gtasa::modmgr::meta::parseCategory(m["cats"][i].str(), c))
+                    if (core::modmeta::parseCategory(m["cats"][i].str(), c))
                         v.push_back(c);
                 }
             }
@@ -214,8 +214,8 @@ namespace screens
         // the mod named in another mod's line: a pack's part with its set once ("RoSA Project Evolved - Exterior")
         std::string mentionOf(const Json &m)
         {
-            const std::string set = m["pack"].str().empty() ? std::string() : gtasa::modpack::setOfFolder(m["name"].str());
-            return set.empty() ? titleOf(m) : gtasa::modpack::setCaption(set) + " - " + gtasa::modpack::shortPartName(titleOf(m), set);
+            const std::string set = m["pack"].str().empty() ? std::string() : core::modpack::setOfFolder(m["name"].str());
+            return set.empty() ? titleOf(m) : core::modpack::setCaption(set) + " - " + core::modpack::shortPartName(titleOf(m), set);
         }
 
         // the tile: a coloured square with the first kind's icon (no pictures: the renderer has no images)
@@ -375,32 +375,32 @@ namespace screens
         // A catalogue mod the game has not reported on yet (not tried): what the catalogue says of it ("" = nothing).
         std::string catalogueBadge(const Json &m)
         {
-            if (gtasa::modstatus::chipForKey(m["chip"].str()) != gtasa::modstatus::Chip::NotTried)
+            if (core::modstatus::chipForKey(m["chip"].str()) != core::modstatus::Chip::NotTried)
                 return {};
             const launcher::modpacks::Recipe *r = launcher::modpacks::recipeById(m["pack_id"].str());
             const std::string badge = r && r->mod ? launcher::modpacks::recipeBadge(*r) : std::string();
             return badge == "untested" || addonToTry(m) ? std::string() : badge;
         }
 
-        // the chip "does it work" (src/game/sa_mod_status.h says what each means) and its colour: grey says nothing is known, or nothing is wrong
-        gtasa::modstatus::Chip chipOf(const Json &m)
+        // the chip "does it work" (src/core/mods/mod_status.h says what each means) and its colour: grey says nothing is known, or nothing is wrong
+        core::modstatus::Chip chipOf(const Json &m)
         {
-            using gtasa::modstatus::Chip;
+            using core::modstatus::Chip;
             const std::string badge = catalogueBadge(m);
             if (!badge.empty())
                 return badge == "works" ? Chip::Works : badge == "not_yet" ? Chip::NotSupported : Chip::Partly;
-            return gtasa::modstatus::chipForKey(m["chip"].str());
+            return core::modstatus::chipForKey(m["chip"].str());
         }
         std::string modChipText(const Json &m)
         {
             const std::string badge = catalogueBadge(m); // in the catalogue card's own words
             if (!badge.empty())
                 return badge == "works" ? tr("Works") : badge == "not_yet" ? tr("Does not work") : tr("Works in part");
-            return tr(gtasa::modstatus::chipText(chipOf(m)));
+            return tr(core::modstatus::chipText(chipOf(m)));
         }
         Color chipColor(const Json &m)
         {
-            using gtasa::modstatus::Chip;
+            using core::modstatus::Chip;
             if (chipOf(m) == Chip::NotTried && addonToTry(m))
                 return theme::kAmber;
             switch (chipOf(m))
@@ -413,9 +413,9 @@ namespace screens
         }
         // the mark a status shows as: a tick, a cross, a question mark (not known), a quiet "i" for "in part" (the details say what is
         // missing); nothing for a mod that is off. The triangle is only for what the player can act on.
-        char32_t markOf(gtasa::modstatus::Chip c)
+        char32_t markOf(core::modstatus::Chip c)
         {
-            using gtasa::modstatus::Chip;
+            using core::modstatus::Chip;
             switch (c)
             {
             case Chip::Works: return theme::icon::kCheck;
@@ -430,9 +430,9 @@ namespace screens
         {
             if (!catalogueBadge(m).empty())
                 return tr("From the mod catalogue. The game has not run with it yet.");
-            if (chipOf(m) == gtasa::modstatus::Chip::NotTried && addonToTry(m))
+            if (chipOf(m) == core::modstatus::Chip::NotTried && addonToTry(m))
                 return tr("Untested");
-            const char *why = gtasa::modstatus::reasonText(m["why"].str());
+            const char *why = core::modstatus::reasonText(m["why"].str());
             return *why ? trf(why, {std::to_string(int(m["why_n"].num())), m["why_name"].str()}) : std::string();
         }
 
@@ -549,7 +549,7 @@ namespace screens
                 }
             }
             // what is wrong with it, in one line beside its mark (nothing when it works or is off)
-            if (const char32_t mark = markOf(chipOf(m)); mark && chipOf(m) != gtasa::modstatus::Chip::Works)
+            if (const char32_t mark = markOf(chipOf(m)); mark && chipOf(m) != core::modstatus::Chip::Works)
             {
                 drawIcon(kFontIcons, px(14), in.x + px(7), y + px(9), chipColor(m), mark);
                 const std::string why = chipReason(m);
@@ -646,10 +646,7 @@ namespace screens
                 ui::paragraph(kFontSemibold, px(theme::bodyText()), {item.x + px(54), item.y + px(5), nameW, 0}, theme::kText, itemName, 1.25f);
                 ui::label(kFontBody, px(theme::smallText()), {item.x + px(54), item.y + px(5) + nameH, nameW, px(18)}, theme::kFaint,
                           core::sizeText(inbox[i]["size"].num()) + "  \xC2\xB7  " +
-                              (!error.empty() ? tr("waiting")
-                               : inbox[i]["size"].num() > double(gtasa::modinstall::kMaxTotalBytes) // the game asks nobody, so it leaves it here
-                                   ? trf("too big to install by itself: press \"{0}\"", {tr("Install all")})
-                                   : tr("ready to install")));
+                              (error.empty() ? tr("ready to install") : tr("waiting")));
                 if (!note.empty())
                     ui::paragraph(kFontBody, px(theme::smallText()), {item.x + px(54), item.y + px(28) + nameH, nameW, 0},
                                   theme::kAmber, note, 1.3f);
@@ -692,10 +689,10 @@ namespace screens
                 g_page.logText = "GTA San Andreas Recompiled - mods boot log\nStarted:   2026-11-24 13:20:11\nLauncher:  1.0.3\nSource:    1.0.3 (2ad90f3b)\n"
                                  "Mods dir:  ~/Library/Application Support/GTASARecomp/SA/mods\n\n"
                                  "ENABLED MODS (5), in load order: the first is applied first, the last one wins\n  1. [40] HD Roads\n  2. [50] Franklin conflicts with 1\n"
-                                 "  3. [50] FirstPerson conflicts with 1 script (not allowed yet)\n  4. [50] Speedometer script (allowed)\n  5. [60] Handling Pack\n"
+                                 "  3. [50] FirstPerson conflicts with 1 script (access revoked)\n  4. [50] Speedometer script\n  5. [60] Handling Pack\n"
                                  "OFF (2): CJ Dance, AH 64D\nINBOX (1 archive(s) the game unpacks at this start)\n  Better Sky.zip (8.7 MB)\n\n"
                                  "--- the game starts ---\n\n--- the game's lines about mods, scripts, faults and crashes (launcher_game.log) ---\n"
-                                 "[mods] 5 mods, 41 files override the disc\n[mods] FirstPerson: script access not allowed yet\n"
+                                 "[mods] 5 mods, 41 files override the disc\n[mods] FirstPerson: script access is off for this mod (revoked)\n"
                                  "[mods] search TEXTURE.TXD in MODELS/GTA3.IMG\n  (the line above repeated 2210 more times)\n\n"
                                  "--- the end ---\nRan for:   74 s\nExit code: 137\nResult: stopped from the launcher. It ran over a minute and was stopped: a mod may stall the boot\n";
                 g_page.logPath = "demo";
@@ -932,12 +929,12 @@ namespace screens
             std::string key, name;
             std::vector<const Json *> parts; // in the list's order
             int on = 0;
-            gtasa::modpack::Sets sets;       // the folders of the pack its parts came from
+            core::modpack::Sets sets;       // the folders of the pack its parts came from
             std::string version;
             double bytes = 0;
         };
 
-        std::string modPackKey(const Json &m) { return gtasa::modmgr::meta::packKey(m["pack"].str()); }
+        std::string modPackKey(const Json &m) { return core::modmeta::packKey(m["pack"].str()); }
 
         std::vector<Pack> packsOf(const Json &list)
         {
@@ -961,7 +958,7 @@ namespace screens
             all.erase(std::remove_if(all.begin(), all.end(), [](const Pack &p) { return p.parts.size() < 2; }), all.end());
             for (Pack &p : all)
             {
-                const std::string name = gtasa::modpack::shownPackName(p.name, (*p.parts[0])["name"].str(), p.sets);
+                const std::string name = core::modpack::shownPackName(p.name, (*p.parts[0])["name"].str(), p.sets);
                 p.version = name == p.name ? (*p.parts[0])["pack_version"].str() : std::string(); // the bigger pack's version is not this one's
                 p.name = name;
             }
@@ -974,12 +971,12 @@ namespace screens
             if (const launcher::modpacks::Part *addon = addonToTry(m))
                 return addon->match; // "LOD Trees", not its folder's long name
             const std::string set = p.sets.of(m["name"].str());
-            return set.empty() ? gtasa::modpack::singleSpaces(titleOf(m)) : gtasa::modpack::shortPartName(titleOf(m), set);
+            return set.empty() ? core::modpack::singleSpaces(titleOf(m)) : core::modpack::shortPartName(titleOf(m), set);
         }
         std::string fullPartTitle(const Json &m, const Pack &p)
         {
             const std::string set = p.sets.of(m["name"].str());
-            return (set.empty() || p.sets.single() ? "" : gtasa::modpack::setCaption(set) + ": ") + partTitleOf(m, p);
+            return (set.empty() || p.sets.single() ? "" : core::modpack::setCaption(set) + ": ") + partTitleOf(m, p);
         }
 
         // One line of the list: a mod (alone or a part of an open pack), a pack's row, or the heading of a pack's set.
@@ -1068,7 +1065,7 @@ namespace screens
                         continue;
                     Line head;
                     head.pack = p;
-                    head.heading = gtasa::modpack::setCaption(pack.sets.of((*q)["name"].str()));
+                    head.heading = core::modpack::setCaption(pack.sets.of((*q)["name"].str()));
                     out.push_back(head);
                     for (const Json *o : mine)
                         if (setKey(o) == set)
@@ -1237,7 +1234,7 @@ namespace screens
         // a part the pack's chip counts: it is on and something of it does not work here, or waits for the player
         bool needsLook(const Json &m)
         {
-            using gtasa::modstatus::Chip;
+            using core::modstatus::Chip;
             return m["enabled"].boolean() && (chipOf(m) == Chip::NotSupported || chipOf(m) == Chip::NeedsAccess);
         }
         struct PackChip
@@ -1250,7 +1247,7 @@ namespace screens
         // (its own row says which), else green, or a quiet "partly". An untested add-on says so itself and does not change the pack's.
         PackChip chipOfPack(const Pack &p)
         {
-            using gtasa::modstatus::Chip;
+            using core::modstatus::Chip;
             int on = 0, red = 0, access = 0, partly = 0, unknown = 0, works = 0;
             for (const Json *q : p.parts)
             {
@@ -1266,7 +1263,7 @@ namespace screens
             }
             const launcher::modpacks::Recipe *r = launcher::modpacks::recipeById((*p.parts[0])["pack_id"].str());
             const bool known = r && launcher::modpacks::recipeBadge(*r) == "works"; // the game has not run with it: the catalogue's word
-            auto chip = [](Chip c, Color colour, char32_t mark) { return PackChip{tr(gtasa::modstatus::chipText(c)), colour, mark}; };
+            auto chip = [](Chip c, Color colour, char32_t mark) { return PackChip{tr(core::modstatus::chipText(c)), colour, mark}; };
             if (!on)
                 return chip(Chip::Off, theme::kDim, 0);
             if (red == on)
@@ -1310,7 +1307,7 @@ namespace screens
             return (p.version.empty() ? "" : "v" + p.version + "  \xC2\xB7  ") + packOnOffText(p) + packFound(p, matching) + "  \xC2\xB7  " + core::sizeText(p.bytes);
         }
         // The pack's switch: on while any part is on. Off takes every part; on again leaves the parts off that were off before (`left_off`
-        // of the list: src/game/sa_mod_pack.h).
+        // of the list: src/core/mods/mod_pack.h).
         void wholePackSwitch(App &app, const Pack &p, Rect r)
         {
             bool value = p.on > 0;
@@ -1793,15 +1790,17 @@ namespace screens
             y = panelHeading(ix, iw, y, tr("Show"));
             {
                 auto count = [](std::string label, int c) { return c > 0 ? label + " " + std::to_string(c) : label; };
-                const std::vector<std::string> names = {tr("All mods"), count(tr("CLEO scripts"), cleo), count(tr("Conflicts"), conflicts)};
-                const Section sections[] = {Section::All, Section::Cleo, Section::Conflicts};
+                std::vector<std::string> names = {tr("All mods"), count(tr("Conflicts"), conflicts)};
+                std::vector<Section> sections = {Section::All, Section::Conflicts};
+                if (core::kGame.cleoFilter)
+                    names.insert(names.begin() + 1, count(tr("CLEO scripts"), cleo)), sections.insert(sections.begin() + 1, Section::Cleo);
                 int selected = 0, picked = -1;
-                for (int i = 0; i < 3; ++i)
+                for (size_t i = 0; i < sections.size(); ++i)
                     if (sections[i] == pg.section)
-                        selected = i;
+                        selected = int(i);
                 y = chipFlow(ix, iw, y, names, selected, picked);
                 if (picked >= 0)
-                    pg.section = sections[picked];
+                    pg.section = sections[size_t(picked)];
             }
             std::set<int> cats;
             for (size_t i = 0; i < list.size(); ++i)
@@ -1932,27 +1931,10 @@ namespace screens
             return h + px(10);
         }
 
-        // a mod over the size limit: the installer's question and its two answers (yes = the same command with --big); its height
-        float askBigBar(App &app, float x, float y, float w)
+        // the box for a copy with a password, else what the catalogue knows of the file; its height
+        float installBar(App &app, float x, float y, float w)
         {
-            if (app.modsPass.active && !app.modsBusy())
-                return passwordBar(app, x, y, w);
-            if (app.modsAsk.empty() || app.modsBusy())
-                return recognisedBar(app, x, y, w);
-            const float bh = px(theme::tap(38));
-            float by = 0;
-            const float h = messageBox(x, y, w, app.modsAsk, theme::kAmber, by);
-            const std::string yes = tr("Install anyway"), no = tr("Not now");
-            const float yw = ui::buttonWidth(yes), nw = ui::buttonWidth(no);
-            if (ui::button(yes, {x + px(12), by, yw, bh}, ButtonStyle::Primary, 0, !app.busy()))
-            {
-                const std::vector<std::string> args = app.modsAskArgs; // the start below clears the question
-                const std::string title = app.modsAskTitle;
-                app.startModsCommand(args, title);
-            }
-            else if (ui::button(no, {x + px(20) + yw, by, nw, bh}, ButtonStyle::Ghost))
-                app.modsAsk.clear();
-            return h + px(10);
+            return app.modsPass.active && !app.modsBusy() ? passwordBar(app, x, y, w) : recognisedBar(app, x, y, w);
         }
 
         // the one line under the title: the task running, its answer, or the counts (and the changes that wait for a start, amber)
@@ -2009,16 +1991,20 @@ namespace screens
             const bool idle = !app.busy() || demo();
             const bool phone = theme::touchFirst || launcher::caps().touchFirst;
             const float bh = px(theme::minTap()), gap = px(8);
-            std::vector<std::string> tabs = {total > 0 ? tr("My mods") + " " + std::to_string(total) : tr("My mods"), tr("Catalogue")};
+            std::vector<std::string> tabs = {total > 0 ? tr("My mods") + " " + std::to_string(total) : tr("My mods")};
+            std::vector<Section> places = {Section::All};
+            if (core::kGame.modCatalogue)
+                tabs.push_back(tr("Catalogue")), places.push_back(Section::Catalogue);
             if (phone || layout.window.w < px(660))
-                tabs.push_back(tr("Profile"));
+                tabs.push_back(tr("Profile")), places.push_back(Section::Profiles);
             const std::string add = tr("Add mod");
             const float addW = ui::buttonWidth(add, theme::icon::kOpenFile) + px(8), tabsW = px(130) * float(tabs.size());
             const bool oneRow = w >= tabsW + gap * 3 + addW + bh;
-            int at = pg.section == Section::Catalogue ? 1 : pg.section == Section::Profiles ? 2 : 0;
+            const auto open = std::find(places.begin(), places.end(), pg.section);
+            int at = open == places.end() ? 0 : int(open - places.begin());
             if (ui::segmented("#mods-tabs", {x0, y, oneRow ? tabsW : w, bh}, tabs, at))
             {
-                pg.section = at == 1 ? Section::Catalogue : at == 2 ? Section::Profiles : Section::All;
+                pg.section = places[size_t(at)];
                 pg.filtersOpen = pg.addOpen = pg.moreOpen = false;
             }
             if (!oneRow)
@@ -2031,6 +2017,8 @@ namespace screens
             if (ui::iconButton("#mods-more", theme::icon::kMore, more, tr("More"), true, px(18)))
                 pg.moreOpen = !pg.moreOpen, pg.addOpen = false;
             y += bh + gap;
+            if (core::kGame.modsNote)
+                y += ui::paragraph(kFontBody, px(theme::smallText()), {x0, y, w, 0}, theme::kDim, tr(core::kGame.modsNote), 1.3f) + gap;
             if (!pg.addOpen && !pg.moreOpen)
                 return y;
 
@@ -2049,8 +2037,9 @@ namespace screens
                 items = {{tr("Enable all"), theme::icon::kCheck, idle && on < total, 2},
                          {tr("Disable all"), theme::icon::kCancel, idle && on > 0, 3},
                          {tr("Refresh"), theme::icon::kRefresh, idle, 4},
-                         {tr("Boot log"), theme::icon::kDocument, true, 5},
                          {tr("Mods guide"), theme::icon::kHelp, true, 6}};
+                if (launcher::caps().hasGamePages) // the launcher writes them for a game with pages of its own
+                    items.insert(items.end() - 1, {tr("Boot log"), theme::icon::kDocument, true, 5});
                 if (launcher::caps().hasFileManager)
                 {
                     items.push_back({tr("Mods folder"), theme::icon::kFolder, true, 7});
@@ -2093,7 +2082,7 @@ namespace screens
             else if (picked == 5)
                 pg.section = Section::Log, pg.logsRead = false;
             else if (picked == 6)
-                openHelp("MODS_GUIDE.md");
+                openHelp(core::kGame.modsGuide);
             else if (picked == 7)
                 openFolderCreated(app.modsFolder());
             else if (picked == 8)
@@ -2229,7 +2218,7 @@ namespace screens
             {
                 float y = r.y + px(10);
                 y = topBar(app, x0, w, y, on, total);
-                y += askBigBar(app, x0, y, w);
+                y += installBar(app, x0, y, w);
                 modpacks::draw(app, {x0, y, w, r.bottom() - y}); // the same edges as the top bar
                 return;
             }
@@ -2254,7 +2243,7 @@ namespace screens
                     if (ui::button(tr("Install all"), {x0, y, w, px(theme::minTap())}, ButtonStyle::Primary, theme::icon::kDownload, idle && waiting > 0))
                         app.startModsCommand({"install-inbox"}, tr("Installing the inbox"));
                     y += px(theme::minTap() + 8);
-                    y += askBigBar(app, x0, y, w);
+                    y += installBar(app, x0, y, w);
                     statusLine(app, {x0, y, w, px(22)}, on, total, waiting, changes(list));
                     y += px(32);
                     Rect bottom{x0, y, w, 0};
@@ -2276,7 +2265,7 @@ namespace screens
             y += px(30);
             if (!app.modsError.empty() && !app.modsBusy())
                 y += ui::paragraph(kFontBody, px(theme::smallText()), {x0, y, w, 0}, theme::kRed, app.modsError) + px(8);
-            y += askBigBar(app, x0, y, w);
+            y += installBar(app, x0, y, w);
             y = waitingBar(app, x0, w, y);
             {
                 const bool wasFocus = pg.searchFocus;
@@ -2367,6 +2356,8 @@ namespace screens
     void drawModsPage(Rect r)
     {
         App &app = *shell.app;
+        if (launcher::gamePart().drawMods(app, r)) // a game whose mods work in its own way
+            return;
         Page &pg = g_page;
         modprof::syncPage(app);
         if (demo() && !app.mods.isObject())
@@ -2490,7 +2481,7 @@ namespace screens
             y += px(28);
         }
 
-        y += askBigBar(app, main.x, y, main.w);
+        y += installBar(app, main.x, y, main.w);
 
         // ---- the body ------------------------------------------------------------------------------------------------------------
         const Rect body{main.x, y, main.w, main.bottom() - y};

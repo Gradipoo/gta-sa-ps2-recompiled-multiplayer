@@ -34,6 +34,8 @@ import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import progress  # noqa: E402  the launcher's @sa progress lines (event / stage / die)
+import games  # noqa: E402
+games.of_script()  # --game / RECOMP_GAME: its own tools and folders
 import sa_paths  # noqa: E402
 import android_env  # noqa: E402  where the JDK / SDK are, and installing the missing ones locally
 
@@ -201,7 +203,7 @@ def _verdict(d):
     if d["state"] != "device":
         return {"ok": False, "text": d["state_reason"]}
     if d.get("sdk") and d["sdk"] < pins.MIN_SDK:
-        return {"ok": False, "text": "Android %s is too old: the app needs Android 10 (API %d) or newer" % (d["android"], pins.MIN_SDK)}
+        return {"ok": False, "text": "Android %s is too old: the app needs Android %s (API %d) or newer" % (d["android"], pins.MIN_ANDROID, pins.MIN_SDK)}
     if d.get("abi") and d["abi"] != "arm64-v8a":
         return {"ok": False, "text": "This phone is %s: the game needs a 64-bit ARM (arm64) phone" % d["abi"]}
     if d.get("vulkan") and d["vulkan"] < 0x403000:
@@ -321,7 +323,7 @@ ADB_ERRORS = [
      "(that deletes its saves and settings), or install an APK signed with the same key"),
     ("INSTALL_FAILED_VERSION_DOWNGRADE", "The phone has a newer version of the app. Uninstall it first (that deletes its saves), or build the newer source"),
     ("INSTALL_FAILED_INSUFFICIENT_STORAGE", "The phone is out of storage: free some space (the app needs about 100 MB, the game pack 250 MB more)"),
-    ("INSTALL_FAILED_OLDER_SDK", "This Android version is too old for the app (it needs Android 10 or newer)"),
+    ("INSTALL_FAILED_OLDER_SDK", "This Android version is too old for the app (it needs Android " + pins.MIN_ANDROID + " or newer)"),
     ("INSTALL_FAILED_MISSING_FEATURE", "This phone lacks something the app requires (Vulkan 1.3): it cannot run the game"),
     ("INSTALL_FAILED_NO_MATCHING_ABIS", "This phone's processor is not arm64: the game cannot run on it"),
     ("INSTALL_FAILED_USER_RESTRICTED", "The phone refused the install: turn on 'Install via USB' in Developer options and accept any prompt on the screen"),
@@ -396,7 +398,7 @@ def push_pack_to(d, src, remove=False):
     storage instead (after the app has imported it: the app keeps its own)."""
     adb, serial = adb_path(), d["serial"]
     if not adb:
-        die("adb not found: python3 tools/android.py setup installs it", "no_adb")
+        die("adb not found: %s installs it" % games.android_command("setup"), "no_adb")
     dst = "%s/%s" % (app_files_dir(), PACK_NAME)
     if remove:
         adb_run([adb, "-s", serial, "shell", "rm -f %s %s.part" % (dst, dst)], "Removing the pack copy")
@@ -421,7 +423,7 @@ def push_pack_to(d, src, remove=False):
     if got.isdecimal() and int(got) != size:
         die("the copy on the phone is %s bytes, the pack is %d: the transfer was cut short, try again" % (got, size), "push_incomplete")
     print("[phone] pushed. Open the app: its launcher imports the pack when it starts. Afterwards the copy on the phone's "
-          "storage can go: python3 tools/android.py push-pack --remove")
+          "storage can go: " + games.android_command("push-pack --remove"))
 
 
 def status(apk_path=None):
@@ -465,16 +467,16 @@ def install(serial, apk_only, pack_only, dry_run, apk_path=None):
     apk, pack = apk_info(apk_path), pack_info()
     want_apk, want_pack = not pack_only, not apk_only
     if want_apk and not apk["present"]:
-        die("no app yet (%s): build it first (tools/android.py build)" % apk["path"], "no_apk")
+        die("no app yet (%s): build it first (%s)" % (apk["path"], games.android_command("build")), "no_apk")
     if want_pack and not pack["present"]:
-        die("no game pack yet (%s): prepare it first (tools/android.py pack)" % pack["path"], "no_pack")
+        die("no game pack yet (%s): prepare it first (%s)" % (pack["path"], games.android_command("pack")), "no_pack")
     if want_apk and want_pack and apk.get("abi") and pack.get("abi") and apk["abi"] != pack["abi"]:
         die("the app (interface %s) and the pack (interface %s) are from different versions: prepare the pack again "
             "with this source" % (apk["abi"], pack["abi"]), "pack_mismatch")
     d = pick_device(serial)
     adb = adb_path()
     if not adb:
-        die("adb not found: python3 tools/android.py setup installs it", "no_adb")
+        die("adb not found: %s installs it" % games.android_command("setup"), "no_adb")
     verdict = d.get("verdict") or {}
     print("[phone] %s (Android %s%s): %s" % (d["model"] or d["serial"], d["android"] or "?", ", " + d["gpu"] if d["gpu"] else "",
                                          verdict.get("text", "")))
@@ -517,6 +519,8 @@ def copy_to(folder):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--game", help="before the command: sa (San Andreas, the default), bully or stories")
+    ap.add_argument("--title", help="before the command: stories: which city's pack, vcs or lcs")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("status")
     s.add_argument("--json", action="store_true")
@@ -550,7 +554,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.cmd == "open":
         d = pick_device(a.serial)
-        r = _adb(["shell", "monkey", "-p", APP_ID, "-c", "android.intent.category.LAUNCHER", "1"], d["serial"], timeout=30)
+        r = _adb(["shell", "monkey", "--pct-syskeys", "0", "-p", APP_ID, "-c", "android.intent.category.LAUNCHER", "1"], d["serial"], timeout=30)
         if not r or r.returncode != 0 or "No activities found" in (r.stdout + r.stderr):
             die("the app is not on the phone yet: install it first", "no_app")
         print("[phone] started the app on %s" % (d["model"] or d["serial"]))

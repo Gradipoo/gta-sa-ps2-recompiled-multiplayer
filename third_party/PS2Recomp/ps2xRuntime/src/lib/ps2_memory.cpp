@@ -22,6 +22,7 @@
 #include "runtime/ps2_render_worker.h" // [gta-recomp]
 #include "runtime/ps2_render_memory.h" // [sa]
 #include "runtime/ps2_chain_observer.h" // [gta-recomp]
+#include "runtime/ps2_chain_mark.h" // [sa]
 #include "runtime/ps2_chain_async.h" // [sa]
 #include "runtime/ps2_write_watch_ranges.h" // [sa]
 #include "runtime/ps2_write_watch.h"   // [gta-recomp]
@@ -2509,8 +2510,8 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
                     // unless it asks for them (LCS's RSL replay: setChainImagesWithObserver) - then never inside a marked packet
                     const bool chainImages = channelBase == 0x10009000u && (!observedChain || ps2chain::chainImagesWithObserver()) &&
                                              chainImagesEnabled() && !w.noImages; // [gta-recomp] (PS2X_CHAIN_ASYNC=verify)
-                    if (chainImages && ps2writewatch::enabled() && !ps2FrontOf(this)) // [gta-recomp] the pages written since the last chain (runtime/ps2_write_watch.h)
-                        ps2writewatch::beginKick(); // [sa] (ChainImageStore::intern asks for the pages it needs)
+                    if ((observedChain || chainImages) && ps2writewatch::enabled() && !ps2FrontOf(this)) // [gta-recomp] the pages written since the last chain (runtime/ps2_write_watch.h)
+                        ps2writewatch::beginKick(); // [sa] (ChainImageStore::intern asks for the pages it needs; an observer that reads generations: watchEverything)
                     if (chainImages) // [gta-recomp] a new kick: images found current in the last one are checked again
                     {
                         chainImageStore().unwatched = ps2FrontOf(this) != nullptr; // [sa]
@@ -2544,7 +2545,8 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
                     size_t refLengthAt = 0; // a marked REF's length word, zeroed if its payload ends inside a command
                     auto appendMark = [&](uint32_t imm, uint32_t units)
                     {
-                        const uint32_t mark[4] = {0x07000000u | (imm & 0xFFFFu), units & 0x00FFFFFFu, 0u, 0u}; // MARK imm, NOP (length) x 3
+                        uint32_t mark[4]; // [sa] runtime/ps2_chain_mark.h
+                        ps2chain::markQword(imm, units, mark);
                         const auto *bytes = reinterpret_cast<const uint8_t *>(mark);
                         chainBuf.insert(chainBuf.end(), bytes, bytes + sizeof(mark));
                     };

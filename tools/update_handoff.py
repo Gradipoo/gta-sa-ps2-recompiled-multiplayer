@@ -5,12 +5,12 @@ The launcher has swapped the source tree and now has to rebuild itself, which it
 exe). It starts this script and exits. The script:
 
   1. waits for the launcher's process to end,
-  2. builds the launcher from the new source (what start.sh does: python tools/build.py --launcher),
+  2. builds the launcher from the new source (what start.sh does: python tools/build.py --launcher, or the game's own build tool),
   3. starts the new launcher, which then offers "Update the build" for the game as it always does,
   4. when the build fails: puts the previous source back (<install>.prev, from the journal the swap wrote), starts the
      old launcher, and says so in a note file the launcher shows.
 
-    python3 tools/update_handoff.py --pid N --root INSTALL --exe LAUNCHER --note FILE [--prev DIR]
+    python3 tools/update_handoff.py --pid N --root INSTALL --exe LAUNCHER --note FILE [--prev DIR] [--build BUILD.PY]
 
 Nothing here touches the player's data: the journal lists only source entries (the protected list is in
 src/util/update_apply.cpp). Rolling back by hand: python3 tools/update_handoff.py --rollback-only --root INSTALL
@@ -146,6 +146,7 @@ def main(argv=None):
     ap.add_argument("--prev", default="", help="the previous version's folder (default: <root>.prev)")
     ap.add_argument("--rollback-only", action="store_true", help="only put the previous source back")
     ap.add_argument("--no-launch", action="store_true", help="do not start the launcher (tests)")
+    ap.add_argument("--build", default="", help="the game's build tool (default: <root>/tools/build.py)")
     ap.add_argument("--build-cmd", default="", help="replaces the launcher build (tests)")
     ap.add_argument("--wait", type=float, default=120.0, help="seconds to wait for the launcher to end")
     a = ap.parse_args(argv)
@@ -164,7 +165,7 @@ def main(argv=None):
 
     env = dict(os.environ, SA_NO_SLOT="1", PYTHONUTF8="1")
     cmd = [t[1:-1] if len(t) > 1 and t[0] == t[-1] == '"' else t for t in shlex.split(a.build_cmd, posix=False)] if a.build_cmd and os.name == "nt" else \
-        shlex.split(a.build_cmd) if a.build_cmd else [sys.executable, "-I", "-X", "utf8", os.path.join(root, "tools", "build.py"), "--launcher"]
+        shlex.split(a.build_cmd) if a.build_cmd else [sys.executable, "-I", "-X", "utf8", a.build or os.path.join(root, "tools", "build.py"), "--launcher"]
     print("--- building the launcher from the new source ---", flush=True)
     code = subprocess.call(cmd, cwd=root, env=env)
     if code == 0:

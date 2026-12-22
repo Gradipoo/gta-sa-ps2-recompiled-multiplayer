@@ -36,8 +36,8 @@ namespace gtasa::eenative
         {
             const __m128i ra = ctx->r[31];
             const uint32_t back = GPR_U32(ctx, 31);
-            const bool done = sa_hook::callGuest(runtime->lookupFunction(function), function, back, rdram, ctx, runtime) ||
-                              sa_hook::finishGuestCall(back, rdram, ctx, runtime);
+            const bool done = core::hook::callGuest(runtime->lookupFunction(function), function, back, rdram, ctx, runtime) ||
+                              core::hook::finishGuestCall(back, rdram, ctx, runtime);
             ctx->r[31] = ra;
             return done;
         }

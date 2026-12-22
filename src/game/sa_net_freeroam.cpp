@@ -3,7 +3,7 @@
 
 #include "game/sa_achievements.h"
 #include "game/sa_addr.h"
-#include "game/sa_hook.h"
+#include "core/guest/hook.h"
 #include "game/sa_loading.h" // secondsSinceStart
 #include "game/sa_net.h"
 #include "game/sa_net_world.h"
@@ -209,7 +209,7 @@ namespace gtasa::net::freeroam
     {
         if (!freeroamChosen())
             return;
-        if (!trainer::guestAvailable() || !sa_hook::replace(runtime, a::freeroam::kFnStartMainScript, &startMain, g_startMain, "freeroam"))
+        if (!trainer::guestAvailable() || !core::hook::replace(runtime, a::freeroam::kFnStartMainScript, &startMain, g_startMain, "freeroam"))
             return freeroamLog("off: the game starts as always, with the free roam saves");
         g_toHost = true;
         trainer::addFrameCallback(frame);

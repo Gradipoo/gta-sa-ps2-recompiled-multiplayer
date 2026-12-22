@@ -1,7 +1,7 @@
 #include "mod_profiles.h"
 
 #include "core/i18n.h"
-#include "game/sa_modmgr_meta.h" // splitCommas
+#include "core/mods/mod_meta.h" // splitCommas
 #include "model/mod_meta.h"
 #include "model/system.h"
 #include "platform/platform.h"
@@ -588,7 +588,7 @@ namespace screens::modprof
             mm::Edit e;
             e.name = g.fName;
             e.category = sa_util::trim(g.fNewCategory).empty() ? g.fCategory : g.fNewCategory;
-            e.tags = gtasa::modmgr::meta::splitCommas(g.fTags);
+            e.tags = core::modmeta::splitCommas(g.fTags);
             e.note = g.fNote;
             const mm::Result r = g.store->setMeta(g.editFolder, e);
             if (r.ok)

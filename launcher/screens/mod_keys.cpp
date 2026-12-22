@@ -1,11 +1,11 @@
 #include "mod_keys.h"
 
 #include "core/i18n.h"
-#include "game/sa_control_keys.h"
-#include "game/sa_modkeymap_core.h"
-#include "game/sa_modkeys_files.h"
-#include "game/sa_toolkeys_core.h"
-#include "game/sa_vk.h"
+#include "core/mods/control_keys.h"
+#include "core/mods/mod_keymap_core.h"
+#include "core/mods/mod_keys_files.h"
+#include "core/input/tool_keys_core.h"
+#include "core/input/vk.h"
 #include "model/caps.h"
 #include "model/mod_about.h"
 #include "util/file_io.h"
@@ -24,7 +24,7 @@ namespace screens::modkeys
     using namespace render;
     using ui::ButtonStyle;
     namespace fs = std::filesystem;
-    namespace km = gtasa::modkeymap;
+    namespace km = core::modkeymap;
     using core::mix;
     using core::withAlpha;
     using launcher::Json;
@@ -64,7 +64,7 @@ namespace screens::modkeys
             if (found != seen.end())
                 return found->second;
             std::vector<km::Rule> &out = seen[sa_util::u8(dir)];
-            namespace mk = gtasa::modkeys;
+            namespace mk = core::modkeys;
             mk::forEachKeyFile(dir, [&](const std::string &rel, bool ini, bool, const std::vector<mk::Hit> &hits) {
                 char name[16];
                 for (const mk::Hit &h : hits)
@@ -139,7 +139,7 @@ namespace screens::modkeys
         std::string takenBy(App &app, int key)
         {
             (void)kPortKeyNames;
-            namespace tk = gtasa::toolkeys;
+            namespace tk = core::toolkeys;
             bool legacy = false;
             const tk::Setup setup = tk::setupFromIni(app.gameIni(&legacy), legacy);
             char name[16];
@@ -157,10 +157,10 @@ namespace screens::modkeys
                     who.push_back(w);
             };
             const bool ps2Layout = gameSetting(app, "controls.keymap", 0) == 1;
-            for (int i = 0; i < gtasa::controls::kControlCount; ++i)
+            for (int i = 0; i < core::controlkeys::kControlCount; ++i)
             {
-                const gtasa::controls::ControlBinding &b = gtasa::controls::kControlBindings[i];
-                if (key == (ps2Layout ? gtasa::controls::legacyKeyOf(i) : gameSetting(app, std::string("controls.k_") + b.id, b.def)))
+                const core::controlkeys::ControlBinding &b = core::controlkeys::kControlBindings[i];
+                if (key == (ps2Layout ? core::controlkeys::legacyKeyOf(i) : gameSetting(app, std::string("controls.k_") + b.id, b.def)))
                     add(tr(b.label));
             }
             for (size_t i = 0; i < list.size(); ++i)
@@ -173,7 +173,7 @@ namespace screens::modkeys
                 if (name == folder || path.empty() || !scripts || !o["enabled"].boolean())
                     continue;
                 for (const Row &r : keyRowsOf(name, sa_util::pathOf(path), doc))
-                    if (gtasa::modkeys::keyFromName(r.target()) == key)
+                    if (core::modkeys::keyFromName(r.target()) == key)
                         add(o["title"].str().empty() ? name : o["title"].str());
             }
             return sa_util::join(who, ", ");
@@ -225,7 +225,7 @@ namespace screens::modkeys
 
     float keysSection(App &app, Rect r, float y, const Json &list, const Json &m, const std::string &readme)
     {
-        namespace mk = gtasa::modkeys;
+        namespace mk = core::modkeys;
         const std::string folder = m["name"].str();
         const fs::path dir = sa_util::pathOf(m["path"].str()), path = app.build / "modkeys.ini";
         const km::Doc doc = docOf(path);
@@ -334,7 +334,7 @@ namespace screens::modkeys
                 // the keyboard: everything goes to the cap while it waits
                 std::vector<int> keys;
                 for (int vk : ui::grabKeys())
-                    if (const int k = mk::sameKey(gtasa::vk::toKey(uint32_t(vk))))
+                    if (const int k = mk::sameKey(core::vk::toKey(uint32_t(vk))))
                         keys.push_back(k);
                 const bool held = std::any_of(std::begin(platform::input.keyDown), std::end(platform::input.keyDown), [](bool d) { return d; });
                 const km::KeyCapture::Step step = g_wait.keys.frame(keys, platform::KEY_ESCAPE, 0, held);

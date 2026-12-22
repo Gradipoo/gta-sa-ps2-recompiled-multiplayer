@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- [ios] The app's Info.plist (src/ios/ios.cmake fills the @...@ values; docs/IOS.md) -->
+<!-- [ios] The app's Info.plist (src/ios/app.cmake fills the @...@ values; docs/IOS.md) -->
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
-    <key>CFBundleExecutable</key><string>GTASARecompiled</string>
+    <key>CFBundleExecutable</key><string>@SA_IOS_EXECUTABLE@</string>
     <key>CFBundleIdentifier</key><string>@SA_IOS_BUNDLE_ID@</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-    <key>CFBundleName</key><string>GTASARecompiled</string>
+    <key>CFBundleName</key><string>@SA_IOS_EXECUTABLE@</string>
     <key>CFBundleDisplayName</key><string>@SA_IOS_DISPLAY_NAME@</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>@SA_IOS_SHORT_VERSION@</string>
@@ -32,15 +32,14 @@
     <key>UISupportedInterfaceOrientations~ipad</key>
     <array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
     <key>UIApplicationSupportsIndirectInputEvents</key><true/>
-    <!-- Documents in the Files app (On My iPad > GTA SA Recomp): a disc image, env.txt, the logs, the mods folder -->
+    <!-- Documents in the Files app (On My iPad > the app): a disc image, env.txt, the logs, the mods folder -->
     <key>UIFileSharingEnabled</key><true/>
     <key>LSSupportsOpeningDocumentsInPlace</key><true/>
     <!-- controllers: the game reads them through SDL (GameController.framework) -->
     <key>GCSupportsControllerUserInteraction</key><true/>
     <key>GCSupportedGameControllers</key>
     <array><dict><key>ProfileName</key><string>ExtendedGamepad</string></dict></array>
-    <!-- [sa] multiplayer (docs/MULTIPLAYER.md): iOS asks before an app may talk to the home network -->
-    <key>NSLocalNetworkUsageDescription</key><string>To play together with people in your network. Only used when you start or join a multiplayer game.</string>
+@SA_IOS_PLIST_EXTRA@
     <key>UIBackgroundModes</key><array/>
     <key>ITSAppUsesNonExemptEncryption</key><false/>
 </dict>

@@ -311,8 +311,8 @@ using namespace sa_android;
 extern "C"
 {
     // The choice (PadChoice) and, for PAD_CHOSEN, the pad: VID / PID (0 0: by name) and its name
-    JNIEXPORT void JNICALL Java_io_github_batinium_sarecomp_Gamepads_nativeSetChoice(JNIEnv *env, jclass, jint choice, jint vendor,
-                                                                                    jint product, jstring jname)
+    JNIEXPORT void JNICALL Java_io_github_batinium_recomp_NativeBridge_setPadChoice(JNIEnv *env, jclass, jint choice, jint vendor,
+                                                                                   jint product, jstring jname)
     {
         std::string name;
         if (jname)
@@ -332,7 +332,7 @@ extern "C"
 
     // The controllers SDL reports, one line each, the same pad's devices as one: name TAB vid TAB pid TAB state
     // (0 connected, 1 in use, 2 ignored) TAB devices TAB seconds since its last input (-1: none yet) TAB why ignored
-    JNIEXPORT jstring JNICALL Java_io_github_batinium_sarecomp_Gamepads_nativeList(JNIEnv *env, jclass)
+    JNIEXPORT jstring JNICALL Java_io_github_batinium_recomp_NativeBridge_padList(JNIEnv *env, jclass)
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         const uint64_t now = SDL_WasInit(SDL_INIT_GAMEPAD) ? SDL_GetTicksNS() : 0;

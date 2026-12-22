@@ -158,7 +158,7 @@ namespace ui::prompts
         h.push_back(text("", "", "right stick, L2 / R2: scroll details"));
         h.push_back(text("", "", "R3: more actions"));
         h.push_back(act(Act::Back, "back", "", "Esc"));
-        h.push_back(act(Act::Close, "close", "", "")); // Start on a pad (a keyboard closes with Esc, above)
+        h.push_back(act(Act::Close, "close", "", "-")); // Start on a pad only: a keyboard closes with Esc, above
         return h;
     }
 

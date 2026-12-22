@@ -440,6 +440,15 @@ namespace sa_util::unarc
     {
     public:
         DeflateSource(Source &src, bool is64, uint64_t out, Budget &budget) : m_in(src), m_64(is64), m_left(out) { m_w.alloc(budget, is64 ? 65536 : 32768); }
+        // after the end: the 4 bytes behind the stream, highest first (a zlib stream's Adler-32)
+        uint32_t trailer()
+        {
+            m_in.align();
+            uint32_t v = 0;
+            for (int i = 0; i < 4; ++i)
+                v = (v << 8) | m_in.get(8);
+            return v;
+        }
 
     private:
         static uint32_t turn(uint32_t v) // 15 bits, the other way round
@@ -568,7 +577,8 @@ namespace sa_util::unarc
     class Bzip2Source final : public Source
     {
     public:
-        Bzip2Source(Source &src, Budget &budget) : m_in(src) { m_mem.alloc(budget, size_t(kBlock) * 900000); }
+        // `check`: compare each block's own CRC (.7z has a better one of the whole file)
+        Bzip2Source(Source &src, Budget &budget, bool check = false) : m_in(src), m_check(check) { m_mem.alloc(budget, size_t(kBlock) * 900000); }
         size_t read(uint8_t *p, size_t n) override
         {
             size_t done = 0;
@@ -578,11 +588,12 @@ namespace sa_util::unarc
                 {
                     const size_t k = std::min<size_t>(n - done, m_repeat);
                     std::memset(p + done, m_last, k);
+                    sum(p + done, k);
                     done += k;
                     m_repeat -= static_cast<unsigned>(k);
                     continue;
                 }
-                if (!m_count && !block())
+                if (!m_count && (m_ended || !block()))
                     break;
                 const uint32_t v = tt(m_next);
                 const uint8_t b = static_cast<uint8_t>(v);
@@ -596,13 +607,32 @@ namespace sa_util::unarc
                 }
                 m_same = m_same && b == m_last ? m_same + 1 : 1;
                 m_last = b;
-                p[done++] = b;
+                p[done] = b;
+                sum(p + done++, 1);
             }
             return done;
         }
 
     private:
         static constexpr int kBlock = 4;
+        // BZip2's CRC-32: the usual polynomial, the highest bit first
+        void sum(const uint8_t *p, size_t n)
+        {
+            if (!m_check)
+                return;
+            static const std::array<uint32_t, 256> table = [] {
+                std::array<uint32_t, 256> t{};
+                for (uint32_t i = 0; i < 256; ++i)
+                {
+                    t[i] = i << 24;
+                    for (int k = 0; k < 8; ++k)
+                        t[i] = (t[i] << 1) ^ (t[i] >> 31 ? 0x04C11DB7u : 0u);
+                }
+                return t;
+            }();
+            for (size_t i = 0; i < n; ++i)
+                m_sum = (m_sum << 8) ^ table[(m_sum >> 24) ^ p[i]];
+        }
         uint32_t &tt(uint32_t i) { return reinterpret_cast<uint32_t *>(m_mem.data())[i]; }
         // the next block into the table; false at the end
         bool block()
@@ -619,11 +649,15 @@ namespace sa_util::unarc
                     m_most = (level - '0') * 100000;
                     m_open = true;
                 }
+                if (m_check && m_any && ~m_sum != m_want) // the block before this one
+                    damaged("a wrong checksum");
                 const uint32_t a = m_in.get(24), b = m_in.get(24);
-                m_in.get(32); // the block's or the stream's CRC: the archive has its own
+                m_want = m_in.get(32); // the block's or, at the end, the stream's
+                m_sum = 0xFFFFFFFFu;
+                m_any = true;
                 if (a == 0x177245 && b == 0x385090)
                 {
-                    m_open = false;
+                    m_ended = true;
                     m_in.align();
                     return false; // one stream: 7-Zip writes no more
                 }
@@ -748,7 +782,8 @@ namespace sa_util::unarc
         Bits<true> m_in;
         Block m_mem;
         std::array<Huffman<20>, 6> m_code;
-        bool m_open = false;
+        bool m_open = false, m_ended = false, m_check, m_any = false;
+        uint32_t m_sum = 0, m_want = 0;
         uint32_t m_most = 0, m_count = 0, m_next = 0;
         unsigned m_same = 0, m_repeat = 0;
         uint8_t m_last = 0;

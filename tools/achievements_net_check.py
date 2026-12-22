@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The achievements' network, sign-in, token store and session on a computer (tests/achievements/net_check.cpp, the fake server
-tests/achievements/fake_ra_server.py, src/util/https.cpp, src/game/sa_achievements_{net,store,account,session}.cpp).
+tests/achievements/fake_ra_server.py, src/util/https.cpp, src/core/achievements/{net,store,account}.cpp, src/core/achievements/session.cpp).
 
 Starts the fake server on 127.0.0.1 (made-up user, password, token, game and set; nothing leaves the machine; no account), builds
 and runs the check, then runs the planted-secret search over every file the project's report tools produce (--secrets).
@@ -22,8 +22,8 @@ import achievements_check as base  # noqa: E402  (the rcheevos objects)
 import headless  # noqa: E402
 
 ROOT = headless.ROOT
-SOURCES = ["tests/achievements/net_check.cpp", "src/game/sa_achievements_core.cpp", "src/game/sa_achievements_net.cpp",
-           "src/game/sa_achievements_store.cpp", "src/game/sa_achievements_account.cpp", "src/game/sa_achievements_journal.cpp", "src/game/sa_achievements_session.cpp",
+SOURCES = ["tests/achievements/net_check.cpp", "src/core/achievements/client.cpp", "src/core/achievements/net.cpp",
+           "src/core/achievements/store.cpp", "src/core/achievements/account.cpp", "src/core/achievements/journal.cpp", "src/core/achievements/session.cpp",
            "src/util/https.cpp", "src/util/spawn.cpp"]
 SET = os.path.join(ROOT, "tools", "achievements_debug_set.json")
 USER, PASSWORD, TOKEN = "FakePlayer", "fake-pass-9f3k-not-real", "FAKE0TOKEN7c1d0e"
@@ -32,7 +32,7 @@ USER, PASSWORD, TOKEN = "FakePlayer", "fake-pass-9f3k-not-real", "FAKE0TOKEN7c1d
 def build_net_check():
     src = base.source_dir()
     return headless.build_test(
-        "achievements_net_check", SOURCES, deps=["src/game/sa_achievements_*.h", "src/util/*.h", "tests/achievements/net_check.cpp"],
+        "achievements_net_check", SOURCES, deps=["src/core/achievements/*.h", "src/game/sa_achievements_*.h", "src/util/*.h", "tests/achievements/net_check.cpp"],
         libs=base.objects(src) + ["-lpthread"] + (["-framework", "CoreFoundation", "-framework", "Security"] if sys.platform == "darwin" else []),
         includes=[os.path.relpath(os.path.join(src, "include"), ROOT)], label="achievements-net-check",
         flags=headless.FLAGS + ("-Wno-sign-compare",), incremental=False)

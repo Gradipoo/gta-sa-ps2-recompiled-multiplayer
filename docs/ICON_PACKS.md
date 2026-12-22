@@ -22,6 +22,12 @@ The zip's inner folder name is the pack's name. Importing a pack with the same n
 | `fire.svg` | attack, when no weapon picture fits |
 | `fire_melee.svg`, `fire_gun.svg`, `fire_smg.svg`, `fire_shotgun.svg` | attack with a melee weapon, pistol, SMG, shotgun |
 | `fire_rifle.svg`, `fire_sniper.svg`, `fire_heavy.svg`, `fire_thrown.svg`, `fire_spray.svg` | attack with a rifle, sniper rifle, heavy weapon, thrown weapon, spray can or extinguisher |
+| `fire_knuckles.svg`, `fire_knife.svg`, `fire_cleaver.svg`, `fire_machete.svg`, `fire_katana.svg`, `fire_axe.svg`, `fire_hammer.svg`, `fire_shovel.svg`, `fire_baton.svg`, `fire_chainsaw.svg`, `fire_screwdriver.svg`, `fire_hook.svg`, `fire_flowers.svg` | attack with that very weapon |
+| `fire_machinegun.svg`, `fire_minigun.svg`, `fire_flame.svg`, `fire_molotov.svg`, `fire_gas.svg`, `fire_mine.svg`, `fire_dynamite.svg` (satchels, firecrackers), `fire_detonator.svg` | machine gun, minigun, flamethrower, molotov, tear gas, land mine, explosives, detonator |
+| `fire_extinguisher.svg`, `fire_camera.svg`, `fire_goggles.svg`, `fire_parachute.svg` | use the fire extinguisher, camera, goggles, parachute |
+| `fire_slingshot.svg`, `fire_egg.svg`, `fire_marbles.svg`, `fire_stink.svg`, `fire_powder.svg`, `fire_potato.svg`, `fire_firework.svg`, `fire_brick.svg`, `fire_ball.svg` (any other thing to throw), `fire_football.svg`, `fire_soccer.svg`, `fire_frisbee.svg`, `fire_apple.svg`, `fire_banana.svg` | Bully: shoot or throw it |
+| `fire_cricket.svg`, `fire_pipe.svg`, `fire_broom.svg`, `fire_pitchfork.svg`, `fire_umbrella.svg`, `fire_lid.svg`, `fire_flashlight.svg` | Bully: what is in the hand |
+| `grab.svg`, `get_off.svg`, `pedal.svg`, `skateboard.svg`, `items.svg`, `tasks.svg`, `map.svg` | Bully: grab or use, get off and pedal a bicycle, skateboard, next item, tasks, map |
 | `sprint.svg`, `jump.svg`, `crouch.svg`, `aim.svg`, `action.svg` | on foot |
 | `enter.svg`, `exit.svg` | get into and out of a vehicle |
 | `gas.svg`, `brake.svg`, `h_brake.svg`, `horn.svg`, `thrust.svg` | vehicles |

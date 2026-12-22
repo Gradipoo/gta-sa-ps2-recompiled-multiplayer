@@ -29,8 +29,8 @@ import cliargs  # noqa: E402
 MAX_MB = 100
 TEXT_NAMES = ("crash.txt", "log.txt", "state.txt", "frames.txt")
 # never in the zip, whatever a folder holds (disc, programs, saves, caches)
-NEVER_EXT = {".iso", ".bin", ".img", ".elf", ".exe", ".dll", ".so", ".dylib", ".mcd", ".ps2", ".sav", ".max", ".psu"}
-NEVER_DIRS = {"mc0", "mc1", "cache", "saves", "memcard", "achievements"}  # achievements: the RetroAchievements token store and settings (src/game/sa_achievements_store.h)
+NEVER_EXT = {".iso", ".chd", ".bin", ".img", ".elf", ".exe", ".dll", ".so", ".dylib", ".mcd", ".ps2", ".sav", ".max", ".psu"}
+NEVER_DIRS = {"mc0", "mc1", "cache", "saves", "memcard", "achievements"}  # achievements: the RetroAchievements token store and settings (src/core/achievements/store.h)
 MOD_LIST_MAX = 20000
 
 
@@ -78,7 +78,7 @@ def scrub_text(text, home=None, user=None, iso_paths=()):
     for iso in sorted((p for p in iso_paths if p), key=len, reverse=True):
         text = text.replace(iso, "<disc image>")
     # any other path to a disc image
-    text = re.sub(r"(?:\b[A-Za-z]:)?[\\/][^\s\"'=]*?\.(?:iso|ISO|bin|BIN)\b", "<disc image>", text)
+    text = re.sub(r"(?:\b[A-Za-z]:)?[\\/][^\s\"'=]*?\.(?:iso|ISO|bin|BIN|chd|CHD)\b", "<disc image>", text)
     for h in home_dirs(home, user):
         text = text.replace(h, "~")
     for rx in _USER_PATHS:
@@ -212,12 +212,12 @@ def read_text(path):
 
 
 # ---- the zip -----------------------------------------------------------------------------------------------------
-def build(base, report, out, max_bytes, dry_run=False, home=None, user=None):
-    """Writes the zip (unless dry_run); returns (entries [(name, bytes)], notes)."""
+def build(base, report, out, max_bytes, dry_run=False, home=None, user=None, settings="sa.ini", iso_paths=()):
+    """Writes the zip (unless dry_run); returns (entries [(name, bytes)], notes). `settings`: the game's settings file in `base`."""
     entries, notes = [], []
-    ini_path = os.path.join(base, "sa.ini")
+    ini_path = os.path.join(base, settings)
     ini = read_text(ini_path) if os.path.isfile(ini_path) else ""
-    isos = iso_paths_from(ini)
+    isos = iso_paths_from(ini) + list(iso_paths)
     kw = {"home": home, "user": user, "iso_paths": isos}
     logs = run_logs(base)
     log = log_of(report, logs)
@@ -235,7 +235,7 @@ def build(base, report, out, max_bytes, dry_run=False, home=None, user=None):
         if before:
             texts.append(("logs/" + os.path.basename(before[-1]), read_text(before[-1])))
     if ini:
-        texts.append(("sa.ini", None))
+        texts.append((settings, None))
     # the newest camera trace (SA_CAMTRACE=1, docs/REPORTING.md "Camera trace"), when there is one
     cap_dir = os.path.join(base, "captures")
     traces = sorted(f for f in os.listdir(cap_dir) if f.startswith("camtrace-") and f.endswith(".csv")) if os.path.isdir(cap_dir) else []
@@ -247,7 +247,7 @@ def build(base, report, out, max_bytes, dry_run=False, home=None, user=None):
     elif folder:
         notes.append("mods folder %s not found: no file list" % folder)
     for name, text in texts:
-        data = (scrub_ini(ini, **kw) if name == "sa.ini" else scrub_text(text, **kw)).encode("utf-8")
+        data = (scrub_ini(ini, **kw) if name == settings else scrub_text(text, **kw)).encode("utf-8")
         entries.append((name, data))
     # frames (binary, not scrubbed: pictures of the game) last, newest first, as long as they fit
     frames = []

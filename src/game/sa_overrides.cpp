@@ -1,12 +1,13 @@
 // [sa] San Andreas (USA, SLUS_209.46 v1.03) bring-up bindings, applied only to that ELF.
-#include "game/game_functions.h"
+#include "core/guest/game_function.h"
 #include "util/clock.h" // sa_clock: the one steady clock
 #include "game/sa_addr.h" // [sa] game addresses (stage 4: the named constants of this file)
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 #include "game/sa_drawdist.h"
 #include "game/sa_guest.h" // [sa] guest RAM load / store (the car door task guard)
 #include "game/sa_hle_world.h"
-#include "game/sa_hook.h" // [sa] sa_hook::replace
+#include "core/guest/heap.h" // the runtime's heap and pools in the kernel area, EndOfHeap
+#include "core/guest/hook.h" // [sa] core::hook::replace
 #include "game/sa_limits.h"
 #include "game/sa_mapsave.h"
 #include "game/sa_quicksave.h"
@@ -48,18 +49,11 @@ namespace
 {
     using namespace ::gtasa::addr::worldrender::overrides; // [sa] its game addresses: src/game/sa_addr.h
     // crt0 (0x100008): SetupHeap(0x8a5100, -1) at 0x1001e4, then jal 0x545b18 (_InitSys) at 0x1001e8.
-    // SA's own CMemoryHeap starts at _end (0x8a5100+), so move the runtime's guestMalloc heap and RPC/TLS pools
-    // into the kernel-reserved area (0x40000-0xC0000).
+    // SA's own CMemoryHeap starts at _end (0x8a5100+), so the runtime's guestMalloc heap and RPC/TLS pools move
+    // into the kernel-reserved area (0x40000-0xC0000): core/guest/heap.h, with EndOfHeap below.
     constexpr uint32_t kRuntimeHeapBase = 0x00080000u;
     constexpr uint32_t kRuntimeHeapLimit = 0x000C0000u;
     constexpr uint32_t kRuntimePoolBase = 0x00040000u;
-
-    PS2_GUEST_CC void afterSetupHeap(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
-    {
-        runtime->configureGuestHeap(kRuntimeHeapBase, kRuntimeHeapLimit);
-        std::fprintf(stderr, "[sa] runtime guest heap at 0x%x-0x%x\n", kRuntimeHeapBase, kRuntimeHeapLimit);
-        ps2GameFunction<kAfterSetupHeap>(rdram, ctx, runtime);
-    }
 
     PS2_GUEST_CC void cdReadDvdDualInfo(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
@@ -99,17 +93,6 @@ namespace
     // counts on that. "Supply Lines" and "Mike Toreno" clear their cutscene twice, the second time after the unload: with
     // the overlay switched off there, the game stopped at the end of the scene (issue #33).
 #endif
-
-    PS2_GUEST_CC void saEndOfHeap(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
-    {
-        (void)rdram;
-        (void)runtime;
-        // Main thread stack occupies [top - 0x4000, top) (SetupThread(-1, stack_size=0x4000)).
-        // Report the stack base as the sbrk ceiling rather than runtime->guestHeapLimit() (0xC0000).
-        // [sa] top = 32 MB (the PS2's, SA_RAM_MB=32) or 64 MB (sa_limits.cpp: the game's heap grows into it).
-        setReturnU32(ctx, gtasa::limits::guestRamTop() - 0x4000u);
-        ctx->pc = GPR_U32(ctx, 31);
-    }
 
     // [sa] Host strtod/atof helpers: guest newlib _strtod_r loops infinitely on small decimals like "0.002" in
     // HANDLING.CFG, and atof (0x54a340) / strtod (0x552f30) tail-call directly to _strtod_r (0x552018) in C++,
@@ -563,9 +546,16 @@ namespace
     void applySa(PS2Runtime &runtime)
     {
         std::fprintf(stderr, "[sa] San Andreas bring-up bindings\n");
-        ps2_syscalls::setRuntimePoolBase(kRuntimePoolBase);
-        runtime.replaceFunction(kAfterSetupHeap, &afterSetupHeap);
-        runtime.replaceFunction(kEndOfHeap, &saEndOfHeap);
+        core::guestheap::Layout heap;
+        heap.tag = "sa";
+        heap.afterSetupHeap = kAfterSetupHeap;
+        heap.runtimeHeapBase = kRuntimeHeapBase, heap.runtimeHeapLimit = kRuntimeHeapLimit, heap.poolBase = kRuntimePoolBase;
+        // EndOfHeap: the main thread's stack base (SetupThread(-1, stack_size=0x4000)) as the sbrk ceiling, below a top of 32 MB (the PS2's,
+        // SA_RAM_MB=32) or more (sa_limits.cpp: the game's heap grows into it)
+        heap.endOfHeap = kEndOfHeap;
+        heap.ramTop = &gtasa::limits::guestRamTop;
+        heap.mainStack = 0x4000u;
+        core::guestheap::install(runtime, heap);
         runtime.replaceFunction(kCdReadDvdDualInfo, &cdReadDvdDualInfo);
 #ifdef SA_HAVE_SA_OVERLAYS
         sa_overlays::install();
@@ -601,7 +591,7 @@ namespace
             runtime.replaceFunction(kFnAcos, &saAcosCheck); // acos: guest vs host
         // [sa] car door task guard (ALLOCBISECT, see PATCHES): SA_CAR_DOOR_GUARD=0 = the game's code as it is
         if (sa_env::defaultOn("SA_CAR_DOOR_GUARD"))
-            sa_hook::replace(runtime, kFnCarDoorTaskStartAnim, &carDoorTaskStartAnim, g_origCarDoorStartAnim, "overrides");
+            core::hook::replace(runtime, kFnCarDoorTaskStartAnim, &carDoorTaskStartAnim, g_origCarDoorStartAnim, "overrides");
         sa::hleworld::install();
     }
 }

@@ -46,7 +46,7 @@
 #include "game/sa_pardraw.h"
 #include "game/sa_addr.h"
 #include "game/sa_guest.h"
-#include "game/sa_hook.h"
+#include "core/guest/hook.h"
 #include "game/sa_lodlights.h"
 #include "game/sa_net.h"
 #include "game/sa_pardraw_mem.h"
@@ -1173,8 +1173,8 @@ namespace gtasa::pardraw
                 if (const uint32_t a = getRegU32(&p.ctx, r) & PS2_RAM_MASK; a >= was && a < was + p.size)
                     SET_GPR_U32(&p.ctx, r, at + (a - was));
             SET_GPR_U32(&p.ctx, 29, at);
-            sa_hook::callGuest(runtime->lookupFunction(p.fn), p.fn, addr::kRaLoopClear1, rdram, &p.ctx, runtime);
-            sa_hook::finishGuestCall(addr::kRaLoopClear1, rdram, &p.ctx, runtime);
+            core::hook::callGuest(runtime->lookupFunction(p.fn), p.fn, addr::kRaLoopClear1, rdram, &p.ctx, runtime);
+            core::hook::finishGuestCall(addr::kRaLoopClear1, rdram, &p.ctx, runtime);
         }
 
         // A frame that was thrown away had sent its textures: the cache starts empty, every texture is sent again when it is drawn next
@@ -1183,7 +1183,7 @@ namespace gtasa::pardraw
         {
             if (!std::exchange(g_uploadsLost, false))
                 return;
-            sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
+            core::hook::CheckpointDefer defer(&runtime->eeScheduler());
             const uint32_t entries = ram32(g_game, addr::kTexCache + addr::kTexCacheEntries), ext = ram32(g_game, addr::kTexCacheExt);
             const uint32_t ring = ram32(g_game, addr::kTexCache + addr::kTexCacheRing);
             if (entries + ring * addr::kTexCacheEntrySize > addr::kPacketMemory && entries < addr::kPacketMemoryEnd)
@@ -1196,15 +1196,15 @@ namespace gtasa::pardraw
                 R5900Context ctx = at;
                 SET_GPR_U32(&ctx, 29, getRegU32(&at, 29) - 0x100u);
                 SET_GPR_U32(&ctx, 4, raster);
-                sa_hook::callGuest(runtime->lookupFunction(addr::kFnTexCacheRelease), addr::kFnTexCacheRelease, addr::kRaLoopClear1, rdram, &ctx, runtime);
-                sa_hook::finishGuestCall(addr::kRaLoopClear1, rdram, &ctx, runtime);
+                core::hook::callGuest(runtime->lookupFunction(addr::kFnTexCacheRelease), addr::kFnTexCacheRelease, addr::kRaLoopClear1, rdram, &ctx, runtime);
+                core::hook::finishGuestCall(addr::kRaLoopClear1, rdram, &ctx, runtime);
             }
         }
 
         void runDeferred(uint8_t *rdram, const R5900Context &at, PS2Runtime *runtime)
         {
             const Timed timed{kCalls};
-            sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
+            core::hook::CheckpointDefer defer(&runtime->eeScheduler());
             g_deferredRuns = true;
             const std::vector<Deferred> calls = std::move(g_deferred);
             g_deferred.clear();
@@ -1214,8 +1214,8 @@ namespace gtasa::pardraw
                 SET_GPR_U32(&ctx, 29, getRegU32(&at, 29) - 0x100u);
                 SET_GPR_U32(&ctx, 4, d.a0);
                 SET_GPR_U32(&ctx, 5, d.a1);
-                sa_hook::callGuest(runtime->lookupFunction(d.fn), d.fn, addr::kRaLoopClear1, rdram, &ctx, runtime);
-                sa_hook::finishGuestCall(addr::kRaLoopClear1, rdram, &ctx, runtime);
+                core::hook::callGuest(runtime->lookupFunction(d.fn), d.fn, addr::kRaLoopClear1, rdram, &ctx, runtime);
+                core::hook::finishGuestCall(addr::kRaLoopClear1, rdram, &ctx, runtime);
             }
             for (Place &p : std::exchange(g_calls, {}))
                 callLater(p, rdram, getRegU32(&at, 29), runtime);
@@ -1230,7 +1230,7 @@ namespace gtasa::pardraw
         // The markers checkpoints asked for while they were drawn. Behind the copy: they are the next tick's, as they would be now
         void placeMarkers(uint8_t *rdram, uint32_t sp, PS2Runtime *runtime)
         {
-            sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
+            core::hook::CheckpointDefer defer(&runtime->eeScheduler());
             for (Place &p : g_places)
             {
                 const uint32_t point = (getRegU32(&p.ctx, 6) & PS2_RAM_MASK) - addr::kCheckpointPos;
@@ -1378,11 +1378,11 @@ namespace gtasa::pardraw
             g_thread = ps2x::Thread(ps2x::kGuestThreadStack, true, drawThread);
             std::thread(watchTick).detach();
             g_started = true;
-            sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
+            core::hook::CheckpointDefer defer(&runtime->eeScheduler());
             R5900Context ctx = at;
             SET_GPR_U32(&ctx, 29, getRegU32(&at, 29) - 0x100u);
             SET_GPR_U32(&ctx, 4, kArenaBytes);
-            if (sa_hook::callGuest(runtime->lookupFunction(addr::kFnHeapMalloc), addr::kFnHeapMalloc, addr::kRaLoopClear1, rdram, &ctx, runtime))
+            if (core::hook::callGuest(runtime->lookupFunction(addr::kFnHeapMalloc), addr::kFnHeapMalloc, addr::kRaLoopClear1, rdram, &ctx, runtime))
                 g_arena = g_arenaNext = getRegU32(&ctx, 2);
             findTickOwned();
             for (const Range &r : g_tickOwned)
@@ -1429,10 +1429,10 @@ namespace gtasa::pardraw
         void emptyDirtyList(uint8_t *rdram, const R5900Context &at, PS2Runtime *runtime)
         {
             const uint64_t t0 = static_cast<uint64_t>(sa_clock::nowNs());
-            sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
+            core::hook::CheckpointDefer defer(&runtime->eeScheduler());
             R5900Context sync = at;
-            sa_hook::callGuest(runtime->lookupFunction(addr::byfile::rwcheck::kFnFrameSyncDirty), addr::byfile::rwcheck::kFnFrameSyncDirty, addr::kRaLoopClear1, rdram, &sync, runtime);
-            sa_hook::finishGuestCall(addr::kRaLoopClear1, rdram, &sync, runtime); // it calls itself: see finishGuestCall
+            core::hook::callGuest(runtime->lookupFunction(addr::byfile::rwcheck::kFnFrameSyncDirty), addr::byfile::rwcheck::kFnFrameSyncDirty, addr::kRaLoopClear1, rdram, &sync, runtime);
+            core::hook::finishGuestCall(addr::kRaLoopClear1, rdram, &sync, runtime); // it calls itself: see finishGuestCall
             g_n.rwSyncNs += static_cast<uint64_t>(sa_clock::nowNs()) - t0;
             g_row[kSync] += static_cast<float>(static_cast<uint64_t>(sa_clock::nowNs()) - t0) / 1000.0f;
         }
@@ -1668,8 +1668,8 @@ namespace gtasa::pardraw
             if (scanCode(g_game) > 0xC000u) // the game's own wrap-around, early: both halves go on with new marks (see joinScanCode)
             {
                 R5900Context clear = *ctx;
-                sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
-                sa_hook::callGuest(runtime->lookupFunction(addr::kFnClearScanCodes), addr::kFnClearScanCodes, ra, rdram, &clear, runtime);
+                core::hook::CheckpointDefer defer(&runtime->eeScheduler());
+                core::hook::callGuest(runtime->lookupFunction(addr::kFnClearScanCodes), addr::kFnClearScanCodes, ra, rdram, &clear, runtime);
                 const uint16_t one = 1u;
                 std::memcpy(g_game + addr::worldrender::foliage::kScanCode, &one, sizeof one);
             }
@@ -1802,7 +1802,7 @@ namespace gtasa::pardraw
                 asked = true;
                 ctx->pc = From;
             }
-            static bool install(PS2Runtime &runtime) { return sa_hook::replace(runtime, Address, &hook, orig, "pardraw"); }
+            static bool install(PS2Runtime &runtime) { return core::hook::replace(runtime, Address, &hook, orig, "pardraw"); }
         };
         using TidyLate = Late<addr::kFnTidyMemory, addr::kRaTidyInProcess>;
         using LoadLate = Late<addr::kFnLoadRequested, addr::kRaLoadInUpdate>;
@@ -2057,7 +2057,7 @@ namespace gtasa::pardraw
                     return keepCall(g_calls, Address, ctx);
                 orig(rdram, ctx, runtime);
             }
-            static bool install(PS2Runtime &runtime) { return sa_hook::replace(runtime, Address, &hook, orig, "pardraw"); }
+            static bool install(PS2Runtime &runtime) { return core::hook::replace(runtime, Address, &hook, orig, "pardraw"); }
         };
         // A collision model's planes, kept for the last ones used: a shadow on the ground takes ready ones as they are and makes the others
         // for itself, until the end of the frame. The list and its order are the tick's.
@@ -2069,8 +2069,8 @@ namespace gtasa::pardraw
             if ((Ps2FastRead32(rdram, data + addr::kColTriangles) & 0xFFFFu) && !Ps2FastRead32(rdram, data + addr::kColPlanes))
             {
                 R5900Context make = *ctx;
-                sa_hook::callGuest(runtime->lookupFunction(addr::kFnPlanesMake), addr::kFnPlanesMake, ra, rdram, &make, runtime);
-                sa_hook::finishGuestCall(ra, rdram, &make, runtime);
+                core::hook::callGuest(runtime->lookupFunction(addr::kFnPlanesMake), addr::kFnPlanesMake, ra, rdram, &make, runtime);
+                core::hook::finishGuestCall(ra, rdram, &make, runtime);
                 const uint32_t planes = Ps2FastRead32(rdram, data + addr::kColPlanes);
                 if (isDrawsOwn(planes))
                     g_planes.emplace_back(data, planes);
@@ -2107,7 +2107,7 @@ namespace gtasa::pardraw
                 }
                 orig(rdram, ctx, runtime);
             }
-            static bool install(PS2Runtime &runtime) { return sa_hook::replace(runtime, Address, &hook, orig, "pardraw"); }
+            static bool install(PS2Runtime &runtime) { return core::hook::replace(runtime, Address, &hook, orig, "pardraw"); }
         };
 
         // Large blocks come and go when models and textures are loaded, thrown out and moved together. That touches lists and
@@ -2172,7 +2172,7 @@ namespace gtasa::pardraw
                 }
                 orig(rdram, ctx, runtime);
             }
-            static bool install(PS2Runtime &runtime) { return sa_hook::replace(runtime, Address, &hook, orig, "pardraw"); }
+            static bool install(PS2Runtime &runtime) { return core::hook::replace(runtime, Address, &hook, orig, "pardraw"); }
         };
 
         // The heap moves a block to close a gap (streaming does, when memory is short), without a free; the caller then corrects the
@@ -2189,7 +2189,7 @@ namespace gtasa::pardraw
             }
             const uint32_t end = std::min<uint32_t>(PS2_RAM_SIZE, block + Ps2FastRead32(rdram, block - 16u));
             {
-                sa_hook::CheckpointDefer defer(&runtime->eeScheduler()); // not left half way
+                core::hook::CheckpointDefer defer(&runtime->eeScheduler()); // not left half way
                 g_origHeapMove(rdram, ctx, runtime);
             }
             const uint32_t now = GPR_U32(ctx, 2) & 0x1FFFFFFFu;
@@ -2250,7 +2250,7 @@ namespace gtasa::pardraw
                     g_deferred.push_back({Address, a0, GPR_U32(ctx, 5)});
                 ctx->pc = ra;
             }
-            static bool install(PS2Runtime &runtime) { return sa_hook::replace(runtime, Address, &hook, orig, "pardraw"); }
+            static bool install(PS2Runtime &runtime) { return core::hook::replace(runtime, Address, &hook, orig, "pardraw"); }
         };
 
         // RenderWare empties its dirty list (a dozen functions fill it): drawing's frames in it are remembered.
@@ -2490,27 +2490,27 @@ namespace gtasa::pardraw
         g_exec.checkpoint = &takeInterrupts;
         g_exec.dmacDone = &dmaDone;
         g_exec.attach(*g_side, runtime, g_view);
-        bool ok = sa_hook::replace(runtime, addr::kFnCameraClear, &cameraClear, g_origClear, "pardraw");
-        ok = sa_hook::replace(runtime, addr::kFnTimerUpdate, &loopTimer, g_origTimer, "pardraw") && ok;
-        ok = sa_hook::replace(runtime, addr::kFnCameraBegin, &ownDrawing<&g_origBegin>, g_origBegin, "pardraw") && ok;
-        ok = sa_hook::replace(runtime, addr::kFnDmaQueue, &ownDrawing<&g_origQueue>, g_origQueue, "pardraw") && ok;
-        ok = sa_hook::replace(runtime, addr::kFnPacketFlush, &flushPackets, g_origFlush, "pardraw") && ok;
+        bool ok = core::hook::replace(runtime, addr::kFnCameraClear, &cameraClear, g_origClear, "pardraw");
+        ok = core::hook::replace(runtime, addr::kFnTimerUpdate, &loopTimer, g_origTimer, "pardraw") && ok;
+        ok = core::hook::replace(runtime, addr::kFnCameraBegin, &ownDrawing<&g_origBegin>, g_origBegin, "pardraw") && ok;
+        ok = core::hook::replace(runtime, addr::kFnDmaQueue, &ownDrawing<&g_origQueue>, g_origQueue, "pardraw") && ok;
+        ok = core::hook::replace(runtime, addr::kFnPacketFlush, &flushPackets, g_origFlush, "pardraw") && ok;
         ok = Shared<addr::kFnHeapMalloc, true>::install(runtime) && Shared<addr::worldrender::newids::kFnOperatorNew, true>::install(runtime) &&
              Shared<addr::worldrender::drawdist::kFnOperatorNewArray, true>::install(runtime) && Shared<addr::kFnOperatorDelete, false>::install(runtime) &&
              Shared<addr::kFnStreamRequest, false>::install(runtime) && Shared<addr::kFnStreamRemove, false>::install(runtime) && Shared<addr::kFnHeapFree, false>::install(runtime) && Shared<addr::kFnPoolFree, false>::install(runtime) && ok;
         ok = HeapCore<addr::worldrender::drawdist::kFnHeapAlloc>::install(runtime) && HeapCore<addr::worldrender::drawdist::kFnHeapFreeCore>::install(runtime) &&
              HeapCore<addr::kFnHeapResize>::install(runtime) && ok;
-        ok = TidyLate::install(runtime) && LoadLate::install(runtime) && sa_hook::replace(runtime, addr::kFnPurgeRequests, &purgeRequests, g_origPurge, "pardraw") &&
-             sa_hook::replace(runtime, addr::kFnSetLights, &behindTick, g_origLights, "pardraw") && ok;
-        ok = sa_hook::replace(runtime, addr::kFnHeapMove, &heapMove, g_origHeapMove, "pardraw") && ok;
-        ok = sa_hook::replace(runtime, addr::kFnStaticMatrix, &staticMatrix, g_origMatrix, "pardraw") && ok;
-        ok = sa_hook::replace(runtime, addr::kFnAnimSetTime, &animTime, g_origAnimTime, "pardraw") && ok;
-        ok = sa_hook::replace(runtime, addr::kFnRasterDestroy, &rasterDestroy, g_origRasterDestroy, "pardraw") && ok;
-        ok = sa_hook::replace(runtime, addr::byfile::rwcheck::kFnFrameSyncDirty, &frameSync, g_origSync, "pardraw") &&
-             sa_hook::replace(runtime, addr::kFnPoolAlloc, &poolAlloc, g_origPool, "pardraw") &&
-             sa_hook::replace(runtime, addr::kFnStaticShadowFree, &shadowFree, g_origShadowFree, "pardraw") && ok;
-        ok = sa_hook::replace(runtime, addr::kFnDrawnTouch, &drawnTouch, g_origDrawn, "pardraw") && sa_hook::replace(runtime, addr::kFnPlaceMarker, &placeMarker, g_origPlace, "pardraw") &&
-             sa_hook::replace(runtime, addr::kFnPlanesReady, &planesReady, g_origPlanes, "pardraw") && sa_hook::replace(runtime, addr::kFnAirstripBlips, &airstripBlips, g_origAirstrips, "pardraw") && ok;
+        ok = TidyLate::install(runtime) && LoadLate::install(runtime) && core::hook::replace(runtime, addr::kFnPurgeRequests, &purgeRequests, g_origPurge, "pardraw") &&
+             core::hook::replace(runtime, addr::kFnSetLights, &behindTick, g_origLights, "pardraw") && ok;
+        ok = core::hook::replace(runtime, addr::kFnHeapMove, &heapMove, g_origHeapMove, "pardraw") && ok;
+        ok = core::hook::replace(runtime, addr::kFnStaticMatrix, &staticMatrix, g_origMatrix, "pardraw") && ok;
+        ok = core::hook::replace(runtime, addr::kFnAnimSetTime, &animTime, g_origAnimTime, "pardraw") && ok;
+        ok = core::hook::replace(runtime, addr::kFnRasterDestroy, &rasterDestroy, g_origRasterDestroy, "pardraw") && ok;
+        ok = core::hook::replace(runtime, addr::byfile::rwcheck::kFnFrameSyncDirty, &frameSync, g_origSync, "pardraw") &&
+             core::hook::replace(runtime, addr::kFnPoolAlloc, &poolAlloc, g_origPool, "pardraw") &&
+             core::hook::replace(runtime, addr::kFnStaticShadowFree, &shadowFree, g_origShadowFree, "pardraw") && ok;
+        ok = core::hook::replace(runtime, addr::kFnDrawnTouch, &drawnTouch, g_origDrawn, "pardraw") && core::hook::replace(runtime, addr::kFnPlaceMarker, &placeMarker, g_origPlace, "pardraw") &&
+             core::hook::replace(runtime, addr::kFnPlanesReady, &planesReady, g_origPlanes, "pardraw") && core::hook::replace(runtime, addr::kFnAirstripBlips, &airstripBlips, g_origAirstrips, "pardraw") && ok;
         ok = Later<addr::kFnFrontendAudioThunk>::install(runtime) && Later<addr::kFnAddBigMessage>::install(runtime) && Later<addr::kFnAddPreviousBrief>::install(runtime) &&
              Later<addr::kFnRegisterCorona>::install(runtime) && Later<addr::kFnStoreShadow>::install(runtime) &&
              Trip<addr::kFnCreateFx1>::install(runtime) && Trip<addr::kFnCreateFx2>::install(runtime) && Trip<addr::worldrender::overrides::kLoadOverlay>::install(runtime) && ok;

@@ -4,7 +4,7 @@
 #include "util/strfmt.h" // sa_str::fmt
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
-#include "game/sa_rwpc.h"
+#include "core/rw/rwpc.h"
 #include "game/sa_trainer.h"
 #include "game/sa_guest.h" // guest RAM view (inRam / rd32 / rd16 / rd8 / rdf)
 #include "game/sa_wideids.h"
@@ -47,9 +47,9 @@ namespace sa::carlogic
 
         void describe(const std::vector<uint8_t> &standIn, Served &s)
         {
-            sa::rwpc::Clump c;
+            core::rw::pc::Clump c;
             std::string err;
-            if (!sa::rwpc::parseDff(standIn.data(), standIn.size(), c, err))
+            if (!core::rw::pc::parseDff(standIn.data(), standIn.size(), c, err))
                 return;
             for (const char *n : kNamed)
             {
@@ -80,7 +80,8 @@ namespace sa::carlogic
     }
 
     Built standInFor(const std::string &path, uint64_t size, int64_t stamp, const std::string &name, const std::string &mod,
-                     const std::function<bool(std::vector<uint8_t> &)> &discEntry)
+                     const std::function<bool(std::vector<uint8_t> &)> &discEntry,
+                     const std::function<bool(std::vector<uint8_t> &)> &pcBytes)
     {
         {
             std::lock_guard<std::mutex> lk(g_mu);
@@ -97,7 +98,7 @@ namespace sa::carlogic
         std::vector<uint8_t> pc, disc, out;
         std::string why;
         Report rep;
-        if (!readFile(path, pc))
+        if (pcBytes ? !pcBytes(pc) : !readFile(path, pc))
             r.info.note = name + ": the mod file is not readable";
         else if (!discEntry(disc))
             r.info.note = name + ": no disc entry";

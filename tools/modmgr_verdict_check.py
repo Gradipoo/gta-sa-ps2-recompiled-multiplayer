@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The Mod Bay verdict chips, checked headless (tests/modmgr_verdict/modmgr_verdict_check.cpp, src/game/sa_modmgr_verdict.cpp):
 canned loader reports (a Misterix-like total conversion, a car mod, a sound mod, a map mod, an .asi-only mod, a weapon pack and
-the edge cases) must give the chips of src/game/sa_mod_status.h with the right reasons, and the same
+the edge cases) must give the chips of src/core/mods/mod_status.h with the right reasons, and the same
 report always the same verdict. Builds with this computer's C++ compiler; no game, no disc, no files.
 
     python3 tools/modmgr_verdict_check.py

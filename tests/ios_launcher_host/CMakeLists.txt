@@ -13,8 +13,8 @@ add_subdirectory("${SA_ROOT}/launcher" launcher)
 set(_host_ios ios_app.mm ios_env.mm ios_https.mm ios_launcher.mm ios_share.mm)
 list(TRANSFORM _host_ios PREPEND "${SA_ROOT}/src/ios/")
 # on iOS the launcher takes the achievements module from the game's app (launcher/CMakeLists.txt), so the host brings it
-set(_host_game game/sa_achievements_account.cpp game/sa_achievements_catalog.cpp game/sa_achievements_core.cpp
-    game/sa_achievements_journal.cpp game/sa_achievements_net.cpp game/sa_achievements_store.cpp ui/achievement_card_core.cpp
+set(_host_game core/achievements/account.cpp core/achievements/catalog.cpp core/achievements/client.cpp
+    core/achievements/journal.cpp core/achievements/net.cpp core/achievements/store.cpp ui/achievement_card_core.cpp
     util/https.cpp util/spawn.cpp)
 list(TRANSFORM _host_game PREPEND "${SA_ROOT}/src/")
 add_subdirectory("${SA_ROOT}/third_party/rcheevos" rcheevos_build)

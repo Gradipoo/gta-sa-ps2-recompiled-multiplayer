@@ -34,7 +34,8 @@ update check compares against it, the Windows exe's version information), the dm
 2. Look through `README.md`, `docs/MACOS.md`, `docs/ANDROID.md` and `docs/IOS.md` for status sentences ("early test
    build", what was tested on which device) and make them say what is true for this release.
 3. Commit as its own change (`release: 0.2.0`), tag it (`git tag -a v0.2.0`) once the checks below pass. The update check
-   asks GitHub for `releases/latest` of the owner and repository constants in `src/util/update_check.h`
+   asks GitHub for the newest 30 releases and offers the highest `vX.Y.Z` among them (a tag of another kind, a draft or a
+   pre-release does not count); the owner and repository are constants in `src/util/update_check.h`
    (`update::kRepoOwner`, `kRepoName`); change them there if the repository moves.
 4. Publish the GitHub release for the tag (a draft or pre-release is not offered) and list the **checksum of the source
    tarball** in it (next section).
@@ -76,7 +77,8 @@ sha256: 3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b
 - **SHA256** (source tarball): `3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b`
 ```
 
-A line that names another file after the digest (`sha256: ... app.dmg`) is that file's, not the tarball's. Or attach a
+A line that names another file after the digest (`sha256: ... app.dmg`) is that file's, not the tarball's, and so is a bare line with
+the same digest. A line that says `(source tarball)` is always taken before a bare one. Or attach a
 `source.tar.gz.sha256` file (first token: the digest; `shasum -a 256` output works) to the release: it is used when the notes have
 no line (a `.sha256` asset whose name has "source" or "tarball" in it, or the only `.sha256` asset). Check it the way a player's
 launcher will: `python3 tools/update_check.py` covers the parsing.
@@ -306,6 +308,10 @@ the projects' package indexes (newer point releases, a newer snapshot): review t
 LINUX.md list what to try.
 
 ### What the packages carry
+
+The package tools are shared with the other games of this source (Bully, GTA Stories). What differs, the names, the version file, the
+icon, the disc, is in the game's description in `tools/games/`; `python3 tools/games.py` prints the file names. A package is made in a
+tree that holds one game, so a command makes the files of that game and no other.
 
 | File | Made by | Size | What its first setup still downloads |
 |---|---|---|---|

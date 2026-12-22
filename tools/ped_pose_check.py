@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The PC ped posing check (tests/ped_pose/ped_pose_check.cpp): builds src/game/sa_pedpose.cpp and sa_rwpc.cpp with this
+"""The PC ped posing check (tests/ped_pose/ped_pose_check.cpp): builds src/game/sa_pedpose.cpp and rwpc.cpp with this
 computer's C++ compiler - no game, no mod files - and runs it.
 
     python3 tools/ped_pose_check.py                              synthetic skeletons: a PC ped with other bone offsets, rest
@@ -16,11 +16,11 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import headless  # noqa: E402
 
-SOURCES = ["tests/ped_pose/ped_pose_check.cpp", "src/game/sa_pedpose.cpp", "src/game/sa_rwpc.cpp"]
+SOURCES = ["tests/ped_pose/ped_pose_check.cpp", "src/game/sa_pedpose.cpp", "src/core/rw/rwpc.cpp"]
 
 
 def main():
-    exe = headless.build_test("ped_pose_check", SOURCES, deps=["src/game/sa_pedpose.h", "src/game/sa_rwpc.h"], label="ped-pose-check")
+    exe = headless.build_test("ped_pose_check", SOURCES, deps=["src/game/sa_pedpose.h", "src/core/rw/rwpc.h"], label="ped-pose-check")
     sys.exit(subprocess.call([exe, *sys.argv[1:]]))
 
 

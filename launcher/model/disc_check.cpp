@@ -1,5 +1,6 @@
 #include "disc_check.h"
 
+#include "core/game.h"
 #include "core/text.h"
 #include "documents.h"
 #include "system.h"
@@ -7,7 +8,7 @@
 #include "core/i18n.h"
 
 #include "disc/iso_image.h"
-#include "disc/sa_disc_id.h"
+#include "util/file_io.h" // openRead: a picked document's descriptor
 #include "util/sha1.h"
 
 #include <algorithm>
@@ -46,6 +47,8 @@ namespace launcher
         // other PS2 GTA discs players may have, by their boot executable (the message only names them)
         std::string otherRelease(const std::string &boot)
         {
+            if (!core::kGame.namesOtherDiscs)
+                return "";
             if (boot.rfind("SLES_525", 0) == 0)
                 return tr("a European (PAL) release");
             if (boot == "SLUS_214.23")
@@ -64,7 +67,7 @@ namespace launcher
         // volume descriptor "CD001" sits in sector 16, after a 16 or 24 byte header in a raw sector.
         int imageSectors(const fs::path &path)
         {
-            std::ifstream in(path, std::ios::binary);
+            std::ifstream in = sa_util::openRead(path);
             auto has = [&in](std::streamoff at) {
                 char id[5] = {};
                 in.clear();
@@ -79,20 +82,29 @@ namespace launcher
             return 0;
         }
 
+        // an image the game reads: plain, or compressed
+        bool isDiscName(const fs::path &file)
+        {
+            const std::string ext = core::lowerAscii(pathText(file.extension()));
+            return ext == ".iso" || ext == ".chd";
+        }
+
         // a bare executable: the right file, or another one
         DiscResult checkElf(const fs::path &path)
         {
-            std::ifstream in(path, std::ios::binary);
+            std::ifstream in = sa_util::openRead(path);
             std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), {});
             if (bytes.size() < 4 || bytes[0] != 0x7F || bytes[1] != 'E' || bytes[2] != 'L' || bytes[3] != 'F')
                 return fail("not_iso", tr("This isn't a disc image (.iso) or a PS2 executable."));
             const std::string sha1 = gtasa::sha1Hex(bytes.data(), bytes.size());
-            if (sha1 != gtasa::disc::kElfSha1)
-                return fail("unsupported_build", trf("Wrong program file (sha1 {0}). Only USA v1.03 works.", {sha1}));
-            DiscResult r = fail("elf_only", tr("Choose the whole disc image (.iso), not just SLUS_209.46."),
-                                gtasa::disc::kElfName);
-            r.game = "sa";
-            return r;
+            for (const core::Title &t : core::kTitles)
+                if (sha1 == t.elfSha1)
+                {
+                    DiscResult r = fail("elf_only", trf("Choose the whole disc image (.iso), not just {0}.", {t.elfName}), t.elfName);
+                    r.game = t.id;
+                    return r;
+                }
+            return fail("unsupported_build", trf("Wrong program file (sha1 {0}). Only USA {1} works.", {sha1, core::openTitle().version}));
         }
     }
 
@@ -120,17 +132,15 @@ namespace launcher
         }
         if (ext == ".mdf" || ext == ".nrg")
             return fail("not_iso", trf("Convert this {0} image to .iso on a computer first (for example with AnyBurn or ImgBurn).", {ext}));
-        if (ext == ".chd")
-            return fail("not_iso", tr("Convert the .chd to .iso on a computer first with chdman (it comes with MAME): chdman extractdvd -i game.chd -o game.iso"));
         if (ext == ".cso" || ext == ".zso")
             return fail("not_iso", trf("Decompress this {0} file to .iso on a computer first with maxcso: maxcso --decompress game{0} -o game.iso", {ext}));
         if (ext == ".zip" || ext == ".7z" || ext == ".rar" || ext == ".gz")
             return fail("not_iso", tr("Extract the .iso from this archive first (7-Zip on Windows, the Archive Utility on a Mac, unzip or 7z on Linux)."));
 
-        if (ext != ".iso")
+        if (ext != ".iso" && ext != ".chd")
         {
             // SLUS_209.46 copied off the disc, or another file without .iso: an executable is said as such
-            std::ifstream in(path, std::ios::binary);
+            std::ifstream in = sa_util::openRead(path);
             char magic[4] = {};
             in.read(magic, 4);
             if (in && magic[0] == 0x7F && magic[1] == 'E' && magic[2] == 'L' && magic[3] == 'F')
@@ -138,10 +148,28 @@ namespace launcher
         }
 
         gtasa::IsoImage iso;
-        if (!iso.open(path))
+        if (!iso.open(path) && iso.isCompressed())
+        {
+            switch (iso.chdFault())
+            {
+            case gtasa::ChdReader::Fault::NeedsParent:
+                return fail("not_iso", tr("This .chd only holds the changes to another .chd, so it can't be used alone. Choose your .iso, or make a .chd from it without a parent."));
+            case gtasa::ChdReader::Fault::TooOld:
+                return fail("not_iso", tr("This .chd was made by a very old chdman. Choose your .iso, or make the .chd again with a current chdman."));
+            case gtasa::ChdReader::Fault::CutOff:
+            {
+                DiscResult r = fail("truncated", tr("The image is incomplete. Copy the whole file again."));
+                r.haveBytes = fs::file_size(path, ec); // how long it should be stands in the part that is missing
+                return r;
+            }
+            default:
+                return fail("not_iso", tr("This .chd can't be read. The copy may be damaged: copy it again, or choose your .iso."));
+            }
+        }
+        if (!iso.isOpen())
         {
             // a cut-off image whose directories reach past its end does not open: its own header still says how long it should be
-            std::ifstream in(path, std::ios::binary);
+            std::ifstream in = sa_util::openRead(path);
             uint8_t head[96] = {};
             in.seekg(std::streamoff(16) * gtasa::IsoImage::kSectorSize);
             in.read(reinterpret_cast<char *>(head), sizeof head);
@@ -156,7 +184,7 @@ namespace launcher
                 r.wantBytes = want;
                 return r;
             }
-            return fail("not_iso", trf("This isn't a readable ISO image ({0}).", {iso.error()}));
+            return fail("not_iso", trf("This isn't a readable disc image ({0}).", {iso.error()}));
         }
         gtasa::IsoEntry cnf;
         std::string boot;
@@ -171,51 +199,57 @@ namespace launcher
         std::string upper = boot;
         for (char &c : upper)
             c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-        if (upper != gtasa::disc::kElfName)
+        // the disc of any title this launcher has: the one on the open tab is the caller's business
+        const core::Title *found = nullptr;
+        for (const core::Title &t : core::kTitles)
+            if (upper == t.elfName)
+                found = &t;
+        if (!found)
         {
             const std::string what = otherRelease(upper);
             return fail("other_release",
-                        trf("This disc is {0} ({1}). You need the PS2 USA version, v1.03.",
-                            {what.empty() ? tr("another game") : what, boot}),
+                        trf("This disc is {0} ({1}). You need the PS2 USA version, {2}.",
+                            {what.empty() ? tr("another game") : what, boot, core::openTitle().version}),
                         boot);
         }
         gtasa::IsoEntry elf;
-        if (!iso.find(gtasa::disc::kElfName, elf) || elf.isDirectory)
-            return fail("not_ps2", trf("{0} is missing. The copy may be damaged.", {gtasa::disc::kElfName}), boot);
+        if (!iso.find(found->elfName, elf) || elf.isDirectory)
+            return fail("not_ps2", trf("{0} is missing. The copy may be damaged.", {found->elfName}), boot);
         // a copy that did not finish: the start of the image is fine (the executable is there), the rest is missing. The image's
         // own volume size (the primary volume descriptor, sector 16) says how long it should be.
         {
             uint8_t pvd[4] = {};
-            const uint64_t have = fs::file_size(path, ec);
+            const uint64_t have = iso.sizeBytes(); // of a .chd: the disc it holds
             uint64_t want = 0;
             if (iso.readBytes(uint64_t(16) * gtasa::IsoImage::kSectorSize + 80, 4, pvd))
                 want = uint64_t(pvd[0] | pvd[1] << 8 | pvd[2] << 16 | uint32_t(pvd[3]) << 24) * gtasa::IsoImage::kSectorSize;
             for (const auto &e : iso.entries())
                 if (!e.second.isDirectory)
                     want = std::max(want, uint64_t(e.second.lba) * gtasa::IsoImage::kSectorSize + e.second.size);
-            if (!ec && want > have)
+            if (want > have)
             {
                 DiscResult r = fail("truncated",
                                     trf("The image is incomplete ({0} of {1}). Copy the whole file again.", {sizeLabel(have), sizeLabel(want)}), boot);
-                r.game = "sa";
+                r.game = found->id;
                 r.haveBytes = have;
                 r.wantBytes = want;
                 return r;
             }
         }
         std::vector<uint8_t> bytes(elf.size);
-        iso.readBytes(uint64_t(elf.lba) * gtasa::IsoImage::kSectorSize, bytes.size(), bytes.data());
+        if (!iso.readBytes(uint64_t(elf.lba) * gtasa::IsoImage::kSectorSize, bytes.size(), bytes.data()))
+            return fail("not_ps2", trf("{0} can't be read. The copy may be damaged.", {found->elfName}), boot);
         const std::string sha1 = gtasa::sha1Hex(bytes.data(), bytes.size());
-        if (sha1 != gtasa::disc::kElfSha1)
+        if (sha1 != found->elfSha1)
         {
-            DiscResult r = fail("unsupported_build", trf("Wrong game version (sha1 {0}). Only an unmodified v1.03 works.", {sha1}), boot);
-            r.game = "sa";
+            DiscResult r = fail("unsupported_build", trf("Wrong game version (sha1 {0}). Only an unmodified {1} works.", {sha1, found->version}), boot);
+            r.game = found->id;
             return r;
         }
-        return {true, "ok", gtasa::disc::kTitle, boot, "sa"};
+        return {true, "ok", found->discTitle, boot, found->id};
     }
 
-    const char *gameTitle() { return "San Andreas"; }
+    const char *gameTitle() { return core::openTitle().title; }
 
     std::string sizeLabel(uint64_t bytes)
     {
@@ -250,7 +284,7 @@ namespace launcher
     bool deleteDiscFile(const fs::path &file, const std::vector<fs::path> &folders, std::string &error)
     {
         std::error_code ec;
-        if (documents::isUri(file) || !fs::is_regular_file(file, ec) || core::lowerAscii(pathText(file.extension())) != ".iso")
+        if (documents::isUri(file) || !fs::is_regular_file(file, ec) || !isDiscName(file))
         {
             error = tr("This file can't be deleted from here.");
             return false;
@@ -268,19 +302,19 @@ namespace launcher
         return true;
     }
 
-    std::vector<fs::path> discCandidates(const fs::path &root)
+    std::vector<fs::path> discCandidates(const fs::path &root, const core::Title &title)
     {
         std::vector<fs::path> dirs = {root, root / "build"};
-        for (Folder f : {Folder::Downloads, Folder::Documents})
-            if (fs::path p = knownFolder(f); !p.empty())
+        for (Folder f : {Folder::Downloads, Folder::Documents, Folder::Desktop})
+            if (fs::path p = f == Folder::Desktop && !core::kGame.scansDesktop ? fs::path() : knownFolder(f); !p.empty())
                 dirs.push_back(p);
         std::vector<fs::path> found;
         auto consider = [&](const fs::path &file) {
             std::error_code ec;
-            if (core::lowerAscii(pathText(file.extension())) != ".iso" || !fs::is_regular_file(file, ec))
+            if (!isDiscName(file) || !fs::is_regular_file(file, ec))
                 return;
             const uintmax_t size = fs::file_size(file, ec);
-            if (ec || size < (512ull << 20) || size > (9ull << 30)) // a DVD image (San Andreas is ~4.5 GB)
+            if (ec || size < (512ull << 20) || size > (9ull << 30)) // a DVD image (GTA: San Andreas is ~4.5 GB)
                 return;
             if (std::find(found.begin(), found.end(), file) == found.end())
                 found.push_back(file);
@@ -303,7 +337,7 @@ namespace launcher
             }
         }
         // the likeliest first: a name that says the game's name
-        const std::string name = "san andreas";
+        const std::string name = title.fileWord;
         std::stable_sort(found.begin(), found.end(), [&](const fs::path &a, const fs::path &b) {
             const bool va = core::lowerAscii(pathText(a.filename())).find(name) != std::string::npos;
             const bool vb = core::lowerAscii(pathText(b.filename())).find(name) != std::string::npos;

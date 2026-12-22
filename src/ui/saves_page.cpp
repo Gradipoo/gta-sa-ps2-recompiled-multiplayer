@@ -1,7 +1,6 @@
-// [sa] See saves_page.h.
+// See saves_page.h. Shared by both games: what a game saves is behind its Host.
 #include "ui/saves_page.h"
 
-#include "game/sa_quicksave.h"
 #include "settings/settings.h"
 #include "ui/gametext.h"
 #include "ui/row_page.h"
@@ -18,7 +17,9 @@ namespace ui::savespage
 {
     namespace
     {
-        namespace qs = gtasa::quicksave;
+        namespace qs = sa_util::quicksave;
+        Host g_host;
+        bool g_ready = false;
         using gametext::tagged;
         using rowpage::Row;
         using sa_str::fmt;
@@ -53,12 +54,12 @@ namespace ui::savespage
             return {Row::Action, saveSlotName(slot), asked ? std::string(TR_NOOP("Press again to replace it")) : used ? there.title + ", " + whenOf(there) : std::string(TR_NOOP("Free")),
                     used ? TR_NOOP("Saves where you stand. The save in this slot is replaced.") : TR_NOOP("Saves where you stand."),
                     [slot, ask = used && !asked] {
-                        if (const std::string no = qs::whyNotNow(); !no.empty())
+                        if (const std::string no = g_host.whyNotNow(); !no.empty())
                             return g_page.say(no);
                         if (ask)
                             return g_askedSlot = slot, g_asked.clear(), g_askedUntil = ImGui::GetTime() + 4.0, void();
                         g_askedSlot = 0;
-                        qs::saveTo(slot);
+                        g_host.saveTo(slot);
                     },
                     {}};
         }
@@ -74,18 +75,18 @@ namespace ui::savespage
             const bool asked = g_asked == i.path && ImGui::GetTime() < g_askedUntil;
             const std::string when = whenOf(i);
             const unsigned minutes = i.playMs / 60000u;
-            std::string help = tagged("Played {0}, clock {1}.", {fmt<32>("%u:%02u", minutes / 60u, minutes % 60u), fmt<16>("%02d:%02d", i.hour, i.minute)});
+            std::string help = i.playMs || i.hour || i.minute ? tagged("Played {0}, clock {1}.", {fmt<32>("%u:%02u", minutes / 60u, minutes % 60u), fmt<16>("%02d:%02d", i.hour, i.minute)}) : std::string();
             if (!i.title.empty())
-                help = tagged("Last mission: {0}.", {i.title}) + " " + help;
+                help = tagged("Last mission: {0}.", {i.title}) + (help.empty() ? "" : " " + help);
             return {Row::Action, slot ? saveSlotName(slot) : i.kind == qs::Kind::Auto ? TR_NOOP("Autosave") : i.kind == qs::Kind::Mission ? beforeName(i.school) : std::string(TR_NOOP("Quick save")),
                     asked ? std::string(TR_NOOP("Press again to load")) : slot ? i.title + ", " + when : i.place.empty() ? when : i.place + ", " + when,
-                    help + " " + TR_NOOP("Loading it loses what you did since your last save."),
+                    (help.empty() ? "" : help + " ") + TR_NOOP("Loading it loses what you did since your last save."),
                     [path = i.path, asked] {
                         if (!asked)
                             return g_asked = path, g_askedSlot = 0, g_askedUntil = ImGui::GetTime() + 4.0, void();
                         g_asked.clear();
                         g_page.leaveToGame();
-                        qs::load(path);
+                        g_host.load(path);
                     },
                     {}};
         }
@@ -93,35 +94,39 @@ namespace ui::savespage
         rowpage::Content content(bool opened)
         {
             if (opened)
-                g_asked.clear(), g_askedSlot = 0, qs::lookAgain();
+                g_asked.clear(), g_askedSlot = 0, g_host.lookAgain();
             rowpage::Content c;
-            const std::string why = qs::whyNotNow();
-            c.head = gametext::trs(why.empty() ? TR_NOOP("Quick saves and autosaves never replace one of your eight saves.") : why);
+            const std::string why = g_host.whyNotNow();
+            c.head = gametext::trs(why.empty() ? (g_host.slots ? TR_NOOP("Quick saves and autosaves never replace one of your eight saves.") : TR_NOOP("Quick saves and autosaves never replace your own saves.")) : why);
             c.headColour = why.empty() ? theme::palette().dim : theme::palette().red;
-            c.rows.push_back({Row::Action, TR_NOOP("Quick save now"), qs::saveKeyText(), TR_NOOP("Saves where you stand. The three newest quick saves are kept."),
+            c.rows.push_back({Row::Action, TR_NOOP("Quick save now"), g_host.saveKeyText(), TR_NOOP("Saves where you stand. The three newest quick saves are kept."),
                               [] {
-                                  if (const std::string no = qs::whyNotNow(); !no.empty())
+                                  if (const std::string no = g_host.whyNotNow(); !no.empty())
                                       return g_page.say(no);
-                                  qs::save();
+                                  g_host.save();
                               },
                               {}});
             c.rows.push_back({Row::Heading, TR_NOOP("Load"), "", "", {}, {}});
-            const std::vector<qs::Info> files = qs::quickSaves();
+            const std::vector<qs::Info> files = g_host.quickSaves();
             if (files.empty())
                 c.rows.push_back({Row::Info, TR_NOOP("No quick save or autosave yet"), "", "", {}, {}});
             for (const qs::Info &i : files)
                 c.rows.push_back(fileRow(i));
-            const auto own = qs::slots();
-            for (size_t n = 0; n < own.size(); ++n)
-                if (!own[n].path.empty())
-                    c.rows.push_back(fileRow(own[n], static_cast<int>(n) + 1));
-            c.rows.push_back({Row::Heading, TR_NOOP("Save in one of your eight slots"), "", "", {}, {}});
-            for (size_t n = 0; n < own.size(); ++n)
-                c.rows.push_back(slotRow(static_cast<int>(n) + 1, own[n]));
+            if (g_host.slots)
+            {
+                const auto own = g_host.slots();
+                for (size_t n = 0; n < own.size(); ++n)
+                    if (!own[n].path.empty())
+                        c.rows.push_back(fileRow(own[n], static_cast<int>(n) + 1));
+                c.rows.push_back({Row::Heading, TR_NOOP("Save in one of your eight slots"), "", "", {}, {}});
+                for (size_t n = 0; n < own.size(); ++n)
+                    c.rows.push_back(slotRow(static_cast<int>(n) + 1, own[n]));
+            }
             c.rows.push_back({Row::Heading, TR_NOOP("Autosave"), "", "", {}, {}});
             c.rows.push_back(valueRow("save.auto"));
             c.rows.push_back(valueRow("save.mission"));
-            c.rows.push_back(valueRow("save.before"));
+            if (g_host.beforeMission)
+                c.rows.push_back(valueRow("save.before"));
             return c;
         }
     }
@@ -129,10 +134,15 @@ namespace ui::savespage
     bool savesShown() { return g_page.shown(); }
     void showSaves(bool fromSettingsMenu) { g_page.show(fromSettingsMenu); }
     void showSavesFromTab(const std::string &tab) { g_page.showFromTab(tab); }
-    void install()
+    void install(Host host)
     {
-        if (qs::inUse())
-            g_page.install();
+        g_host = std::move(host);
+        g_ready = true;
+        g_page.install();
     }
-    void draw() { g_page.draw(&content); }
+    void draw()
+    {
+        if (g_ready)
+            g_page.draw(&content);
+    }
 }

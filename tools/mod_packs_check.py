@@ -13,6 +13,9 @@ the launcher's C++ (`GTASALauncher --modpacks-test`) must give the same answers 
   * the Downloads help finds a file by NAME only, in a fake folder (SA_MODS_DOWNLOADS), never opens ~/Downloads
 
     python3 tools/mod_packs_check.py [path/to/GTASALauncher]
+    python3 tools/mod_packs_check.py --game bully [path/to/BullyLauncher] [--file ARCHIVE ...]
+        another game's catalogue: its rules, its header, its index page, and the launcher reads every entry; each --file (a real
+        mod's archive) is recognised by the same entry in Python and C++. The made-up vectors above are San Andreas' recipes'
 """
 import copy
 import os
@@ -62,7 +65,48 @@ def rosa_folder(tmp):
     return top
 
 
+def check_other_game(game):
+    """A game's own catalogue (not San Andreas'): its rules, header and index, and Python and C++ agree on the real archives given."""
+    files = []
+    while "--file" in sys.argv:
+        files.append(launcher_hits.pop_option(sys.argv, "--file"))
+    recipes = mod_packs.load_all()
+    check(len(recipes) >= 1, "%s has at least one entry" % game)
+    for n, r in recipes:
+        check(not mod_packs.validate_recipe(r, n), "%s passes the rules %s" % (n, mod_packs.validate_recipe(r, n)))
+    check(mod_packs.recipes_header_text() == open(mod_packs.HEADER, encoding="utf-8").read(), "%s is current" % os.path.relpath(mod_packs.HEADER, ROOT))
+    index = open(mod_packs.INDEX, encoding="utf-8").read() if mod_packs.INDEX else ""
+    for n, r in recipes:
+        check(r["name"] in index and (r["version"] or "") in index, "%s is named in %s (with its version)" % (r["id"], os.path.relpath(mod_packs.INDEX or "-", ROOT)))
+    py = {}
+    for f in files:
+        names = mod_packs.names_of(f)
+        size = os.path.getsize(f) if os.path.isfile(f) else None
+        for _, r in recipes:
+            py[(r["id"], f)] = mod_packs.match(r, names, size, f)[0] if names is not None else "no"
+        check(any(v == "sure" for (i, p), v in py.items() if p == f), "Python: %s is surely one entry" % os.path.basename(f))
+    exe = launcher_hits.launcher_exe()
+    if os.path.isfile(exe):
+        with tempfile.TemporaryDirectory(prefix="sa-packs-check-") as tmp:
+            env = dict(os.environ, SA_HOME=tmp, SDL_VIDEODRIVER="dummy")
+            out = subprocess.run([exe, "--modpacks-test"] + files, capture_output=True, text=True, env=env, timeout=120).stdout
+        check("recipe-problem" not in out, "the launcher reads every entry")
+        check(all("recipe: %s " % r["id"] in out for _, r in recipes), "the launcher lists every entry of %s" % game)
+        check(not any(l.startswith("recipe: ") and l.split()[1] not in {r["id"] for _, r in recipes} for l in out.splitlines()), "and no other game's")
+        cpp = {(l.split(" ", 3)[1], l.split(" ", 3)[3]): l.split(" ", 3)[2] for l in out.splitlines() if l.startswith("match: ")}
+        check(cpp == py, "C++ gives the same answer as Python on every file (%s)" % sorted(set(cpp.items()) ^ set(py.items())))
+    else:
+        print("NOT RUN: the C++ side, %s is not built" % exe)
+    print("all passed" if not failures else "%d FAILED" % len(failures))
+    return 1 if failures else 0
+
+
 def main():
+    if "--game" in sys.argv:
+        game = launcher_hits.pop_option(sys.argv, "--game")
+        mod_packs.select_game(game)
+        if game != "sa":
+            return check_other_game(game)
     recipes = mod_packs.load_all()
     check(len(recipes) >= 1, "there is at least one recipe")
     for n, r in recipes:
@@ -70,7 +114,7 @@ def main():
         check(not problems, "%s passes the rules %s" % (n, problems))
     check(mod_packs.recipes_header_text() == open(mod_packs.HEADER, encoding="utf-8").read(), "mod_packs_data.h is current")
     check(mod_packs.site_text() == open(mod_packs.SITE, encoding="utf-8").read(), "site/catalogue.json is current (python3 tools/mod_packs.py publish)")
-    index = open(os.path.join(ROOT, "docs", "MOD_INDEX.md"), encoding="utf-8").read()
+    index = open(mod_packs.INDEX, encoding="utf-8").read()
     for n, r in recipes:
         check(r["name"] in index and (r["version"] or "") in index, "%s is named in docs/MOD_INDEX.md (with its version, when the recipe has one)" % r["id"])
         check(mod_packs.badge(r) != "works" or all(p["status"] == "works" or mod_packs.optional_off(p, r) for p in r["parts"]), "%s: the badge is not better than its parts" % r["id"])

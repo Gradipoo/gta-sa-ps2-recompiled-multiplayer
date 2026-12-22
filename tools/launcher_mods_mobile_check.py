@@ -129,7 +129,7 @@ def script_access(work):
     if allow:
         run(work, env, "script-allow", lh.join(open_page, lh.tap(*lh.center(allow), 3.4)), wait=4.2, demo=False)
         text = open(ini).read() if os.path.isfile(ini) else ""
-        check("Script Mod=cleo_globals" in text, "Allow gives it back")
+        check("no_globals" not in text, "Allow gives it back")
 
 
 def main():

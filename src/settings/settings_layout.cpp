@@ -329,6 +329,8 @@ namespace settings::layout
             return t;
         }
 
+        std::unordered_map<std::string, Place> g_gameRows;
+
         // an old page name -> its category (and the sub-category to open)
         struct PageAlias
         {
@@ -350,8 +352,20 @@ namespace settings::layout
         return c;
     }
 
+    void setGameRows(const std::vector<GameRow> &rows)
+    {
+        int rank = -static_cast<int>(rows.size());
+        for (const GameRow &r : rows)
+        {
+            Place &p = g_gameRows[r.key];
+            p.cat = r.cat, p.sub = r.sub, p.group = r.group, p.rank = rank++, p.mapped = true;
+        }
+    }
+
     const Place &placeOf(const Spec &s)
     {
+        if (const auto own = g_gameRows.find(s.key); own != g_gameRows.end())
+            return own->second;
         const auto &t = layoutTable();
         if (auto it = t.find(s.key); it != t.end())
             return it->second;

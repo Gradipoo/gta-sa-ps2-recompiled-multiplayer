@@ -51,6 +51,7 @@ namespace screens
         Report,   // Report a problem: what to include, make the zip, share it (report.cpp)
         GameLanguage, // the game's text language (sa.ini game.language), a side panel opened from the button beside Play
         GameKeys,     // the keys that work in the game (F2 settings, F5 trainer ...), a side panel opened from the button beside Play
+        GameSettings, // the open title's own settings, read from its program (game_settings.cpp; core/game.h settingsDump)
         Multiplayer,  // host or join a game (multiplayer.cpp), a side panel opened from the button beside Play
     };
 
@@ -73,7 +74,7 @@ namespace screens
     // because it is a step's drill-down, not a destination
     inline bool fullPage(Sheet s)
     {
-        return s == Sheet::Saves || s == Sheet::Settings || s == Sheet::Language || s == Sheet::Logs || s == Sheet::Mobile || s == Sheet::Report || s == Sheet::Media || s == Sheet::Offline || s == Sheet::Achievements;
+        return s == Sheet::Saves || s == Sheet::Settings || s == Sheet::Language || s == Sheet::Logs || s == Sheet::Mobile || s == Sheet::Report || s == Sheet::Media || s == Sheet::Offline || s == Sheet::Achievements || s == Sheet::GameSettings;
     }
 
     enum class Dialog
@@ -81,11 +82,13 @@ namespace screens
         None,
         Restore,
         DeleteSave, // a quick save or autosave
+        CleanBuild, // "Delete build files" (model/build_clean.h)
         Quit,
         CancelTask,
         BuildDir,
         Report,  // a report was made: what is in it, export / share it
         Crashed, // the game stopped unexpectedly: make a report?
+        ShrinkDisc, // once after the first setup: make the disc image smaller?
         MakeAgain, // Play, but the build or pack was made before a fix: make it once more?
     };
 
@@ -132,6 +135,8 @@ namespace screens
         float dialogT = 0;
 
         std::optional<launcher::netplay::Start> playNet; // what Dialog::MakeAgain's "Play anyway" starts (empty: plain Play)
+        bool shrinkChecked = false; // this stay on Home or Setup: whether Dialog::ShrinkDisc is due was looked up
+        bool shrinkWanted = false;  // its yes, until the quiet lists Home reads are done
         std::string restoreName, ripDrive;
         std::string deleteSave; // the quick save the delete dialog is about: its file
         std::string exportSave; // the Saves page's row whose export formats are showing ("" none)
@@ -219,7 +224,7 @@ namespace screens
     void chooseModFolder();
     void installMod(const std::filesystem::path &path);
     void installMods(const std::vector<std::filesystem::path> &paths); // files dropped on the Mods page: one command
-    void play(App &app, const launcher::netplay::Start *net = nullptr); // net: the Multiplayer panel's start
+    void play(App &app, const launcher::netplay::Start *net = nullptr, int slot = 0); // net: the Multiplayer panel's start; slot: straight into that save
     // a page of the project's docs/ on its public repository, in the browser (kit.cpp)
     void openHelp(const char *page);
     void pollPhoneBuild();                   // a pack built on the phone is imported when it is done (setup.cpp)
@@ -227,6 +232,7 @@ namespace screens
     void choosePack();                       // the file dialog for a .sapack (setup.cpp); a scripted pick under SA_LAUNCHER_PICK_PACK
     void applyPackDemo(App &app);            // --demo pack:none|ok|old|bad: the status and a verified disc, no files read
     ui::Status packStatus(const App &app);   // the pack step's badge: Good / Warning (old) / Failed / Missing
+    std::string shrinkText(const App &app);  // what "Make the disc image smaller" does, with this disc's sizes (sheets.cpp)
     void openSheet(Sheet sheet);
     void openDialog(Dialog dialog);
     void openSetup(int step);
@@ -264,6 +270,7 @@ namespace screens
     // ---- the parts (each in its own file) --------------------------------------------------------------------------
     void drawBackdrop(Rect r, float hero, bool alive = false); // hero: 0..1, the scene of Home; alive: it moves
     float drawTitleBar(Rect r);              // returns its height
+    float drawTitleSwitch(float x, float y, float w); // the titles' tabs on a phone's Home, which has no title bar: how wide they are (0: one title)
     void drawTabStrip(Rect window);          // touch-first: the thumb's tabs along the bottom (titlebar.cpp)
     Rect frameLayout(Rect window);           // the title bar or the tab strip's room, the safe area; the content rect
     void drawSetup(Rect r);
@@ -290,6 +297,9 @@ namespace screens
     // Home should point at it on a computer (the last run or task ended badly)
     float drawReportBody(App &app, Rect r);
     float drawMediaBody(App &app, Rect r); // the Media page (media_page.cpp)
+    // The Game settings page (game_settings.cpp): its body; one of its groups by name (--screen gamesettings:world)
+    float drawGameSettings(App &app, Rect r);
+    void showGameSettingsGroup(const std::string &name);
     // buttons of the given widths laid in rows that wrap at w (media_page.cpp); returns the height, `out` gets each rectangle
     float flowRects(const std::vector<float> &widths, float x, float y, float w, float lineH, std::vector<Rect> *out);
     // the Multiplayer panel (multiplayer.cpp): its content in the room down to view's bottom (it scrolls by itself, over a footer with the

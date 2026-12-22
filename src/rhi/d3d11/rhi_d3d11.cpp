@@ -579,6 +579,14 @@ namespace rhi
             void copyTexture(Texture &dst, uint32_t dstX, uint32_t dstY, Texture &src, uint32_t srcX, uint32_t srcY, uint32_t width,
                              uint32_t height) override
             {
+                // [sa] D3D11 copies a depth buffer only as a whole (a part: the call does nothing)
+                const TextureDesc &from = src.desc(), &to = dst.desc();
+                if (from.format == Format::D32F && from.width == to.width && from.height == to.height)
+                {
+                    context()->CopySubresourceRegion(static_cast<D3DTexture &>(dst).texture.Get(), 0, 0, 0, 0,
+                                                     static_cast<D3DTexture &>(src).texture.Get(), 0, nullptr);
+                    return;
+                }
                 const D3D11_BOX box{srcX, srcY, 0, srcX + width, srcY + height, 1};
                 // [sa] a depth buffer is only copied whole, and without a box (Direct3D 11's rule)
                 const bool whole = !srcX && !srcY && width == src.desc().width && height == src.desc().height;

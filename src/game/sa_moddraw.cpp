@@ -17,16 +17,19 @@
 #include "game/sa_paintjobs.h"
 #include "game/sa_pardraw.h"
 #include "game/sa_pedpose.h" // [sa] PC peds posed with their own skeleton
-#include "game/sa_rwpc.h"
+#include "core/rw/rwpc.h"
+#include "core/rw/teximage.h" // fitSide
+#include "rhi/rhi.h" // maxTextureSide
 #include "game/sa_vehfeat.h"
 #include "game/sa_gsreg.h" // one GS register through A+D (shared with sa_hle_vehicles)
-#include "game/sa_vu1_window.h" // [sa] the VU1 setup fold + VcsWorld constants (shared with sa_hle_world / sa_hle_vehicles)
+#include "core/vu1/vu1_window.h" // [sa] the VU1 setup fold + VcsWorld constants (shared with sa_hle_world / sa_hle_vehicles)
 #include "platform/memory.h"
 #include "ps2_runtime.h"
 #include "runtime/gs/gs_backend.h"
 #include "runtime/gs/gs_frontend.h"
 #include "runtime/gs/gs_hw.h"
 #include "runtime/ps2_chain_async.h"
+#include "runtime/ps2_chain_mark.h"
 #include "runtime/ps2_control.h"
 #include "runtime/ps2_hle_survey.h"
 #include "util/u8path.h" // u8 / pathOf: a path as UTF-8 text and back
@@ -58,7 +61,7 @@ namespace sa::moddraw
 {
     namespace
     {
-        using namespace sa::rwpc;
+        using namespace core::rw::pc;
         using namespace ::gtasa::addr::worldrender::moddraw; // [sa] its game addresses: src/game/sa_addr.h
         using gtasa::mods::ModDisc;
 
@@ -295,7 +298,7 @@ namespace sa::moddraw
             if (f.data)
                 return f.data;
             auto d = std::make_shared<std::vector<uint8_t>>();
-            if (!sa::imgtxd::readFileOrRange(f.path, f.offset, f.length, 256ull << 20, *d))
+            if (!sa::imgtxd::readFileOrRange(f.path, f.offset, f.length, sa::imgtxd::kFormatMax, *d))
                 return nullptr;
             return d;
         }
@@ -340,6 +343,7 @@ namespace sa::moddraw
         TexRef registerTexture(uint32_t w, uint32_t h, std::vector<uint32_t> rgba, bool alpha, const ModDisc::PcFile *src = nullptr,
                                const std::string &name = std::string())
         {
+            core::rw::teximage::fitSide(w, h, rgba, rhi::maxTextureSide()); // [sa] a picture bigger than the graphics chip takes
             auto px = std::make_shared<std::vector<uint32_t>>(std::move(rgba));
             double lumSum = 0;
             uint64_t lumN = 0;
@@ -483,6 +487,7 @@ namespace sa::moddraw
                     const std::unordered_set<std::string> only{src.name};
                     if (bytes && parseTxd(bytes->data(), bytes->size(), ts, err, nullptr, &only) && !ts.empty())
                     {
+                        core::rw::teximage::fitSide(ts[0].width, ts[0].height, ts[0].rgba, rhi::maxTextureSide());
                         scaleAlphaToPs2(ts[0].rgba);
                         if (g_verifyReload && hashPixels(ts[0].rgba) != src.hash)
                             ++g_reloadsMismatch;
@@ -677,6 +682,7 @@ namespace sa::moddraw
             bool brakeMat = false, brakeGlow = false;  // [sa] brake lamps of their own (else the tail lamps brighten)
             bool ownRear = false;                      // [sa] DOUBLELAMPS: the model has rear (tail / brake) lamps of its own: the game's rear coronas are not drawn
             std::shared_ptr<TexDict> own, shared;
+            std::vector<std::shared_ptr<TexDict>> borrowed; // [sa] COPLAND: textures of other dictionaries, shared with every model that uses them (g_dictTex)
             std::unordered_map<std::string, TexRef> textures;
             std::unordered_map<std::string, TexRef> envTextures; // [sa] env textures of a non-vehicle model: own dictionary, then shared
             // [sa] paintjobs (sa_paintjobs.h): per paintjob number, the textures of the PC paintjob dictionary that replace the
@@ -707,6 +713,13 @@ namespace sa::moddraw
             }
         };
 
+        // [sa] COPLAND: a texture a model takes from another PC dictionary (a map object's .txd named in its IDE line, shared by
+        // tens of models) is made once and shared by every loaded model that uses it: key "dictionary file and stamp\ntexture" -> the one-texture
+        // dictionary while a model holds it. Each model was making its own copy of the same textures (a whole PC map: the renderer
+        // held 12000 host textures, ~1.1 GB, and private memory kept growing). SA_MODDRAW_SHARE_TEX=0: a copy per model, as before
+        std::mutex g_dictTexMutex;
+        std::unordered_map<std::string, std::weak_ptr<TexDict>> g_dictTex;
+        std::atomic<uint64_t> g_dictTexShared{0}, g_dictTexMade{0};
         std::atomic<uint32_t> g_reloadGen{0}; // [sa] `moddraw reload`: every model made again (a part-matching switch changed)
         std::atomic<uint32_t> g_reloadSeen{0};
         struct Model
@@ -757,7 +770,7 @@ namespace sa::moddraw
             std::atomic<uint32_t> demand{0}; // [sa] not-ready marks since it was queued (load order: most wanted per triangle first)
             std::atomic<int64_t> reqMs{0};   // [sa] when it was queued (ready latency)
             const uint32_t made = g_reloadGen.load(); // [sa] the `moddraw reload` count it was made under
-            std::string identity() const { return mod + "|" + sa_util::u8(file.path) + "|" + std::to_string(file.stamp) + "|" + (hasTxd ? txd.id() + "|" + std::to_string(txd.stamp) : "") + "|" + std::to_string(made); }
+            std::string identity() const { return mod + "|" + file.id() + "|" + std::to_string(file.stamp) + "|" + (hasTxd ? txd.id() + "|" + std::to_string(txd.stamp) : "") + "|" + std::to_string(made); }
         };
 
         bool isWheel(const std::string &n) { return n == "wheel" || n.rfind("wheel_", 0) == 0; }
@@ -1897,7 +1910,7 @@ namespace sa::moddraw
         struct Registry
         {
             const uint64_t uid = g_regUidNext.fetch_add(1, std::memory_order_relaxed);
-            uint32_t parity = 0; // the MARK's bit 15: the registry its slot index belongs to
+            uint32_t parity = 0; // the mark imm's bit kSlotBits: the registry its slot index belongs to
             uint64_t modsGen = 0;
             std::vector<std::shared_ptr<Model>> models;
             std::vector<Slot> slots;
@@ -1980,8 +1993,12 @@ namespace sa::moddraw
                 h = fnv(g_ram + vs, 0xC0, h);
             return h ? h : 1u;
         }
-        constexpr uint32_t kSlotBits = 15;
-        constexpr uint32_t kMaxSlots = (1u << kSlotBits) - 1u;
+        // a mark's imm: the registry's slot index (kSlotBits) and, above it, the registry's parity. The slot count is bounded
+        // by the console meshes of the disc models that have a PC model (about 120 bytes each here); the width only has to
+        // exceed that (15 bits did not: an HD total conversion left half the vehicles as the disc's)
+        constexpr uint32_t kSlotBits = 24;
+        constexpr uint32_t kMaxSlots = (1u << kSlotBits) - 1u; // also "no slot": a mark that only hides its mesh
+        static_assert(kSlotBits < ps2chain::kMarkImmBits, "slot and parity must fit a mark's imm");
         std::shared_ptr<Registry> g_cur;     // std::atomic_load / store
         std::shared_ptr<Registry> g_regs[2]; // by parity: marks already in the stream may name the previous registry
         std::mutex g_regsMutex;
@@ -2482,19 +2499,68 @@ namespace sa::moddraw
                 for (const std::string &n : missing)
                     if (auto it = reg->texIndex.find(n); it != reg->texIndex.end())
                         byDict[it->second].push_back(n);
+                static const bool shareTex = sa_env::defaultOn("SA_MODDRAW_SHARE_TEX");
                 for (const auto &[dict, names] : byDict)
                 {
+                    std::vector<std::string> make; // not held by another model
+                    const ModDisc::PcFile &from = reg->pcs.at(dict);
+                    const std::string dictKey = from.id() + "|" + std::to_string(from.stamp) + "\n"; // a changed file is another dictionary
+                    for (const std::string &n : names)
+                    {
+                        std::shared_ptr<TexDict> d;
+                        if (shareTex)
+                        {
+                            std::lock_guard<std::mutex> lock(g_dictTexMutex);
+                            if (auto it = g_dictTex.find(dictKey + n); it != g_dictTex.end())
+                                d = it->second.lock();
+                        }
+                        if (d && !d->map.empty())
+                        {
+                            ld->textures[n] = d->map.begin()->second;
+                            ld->bytes += d->bytes; // counted by every model that holds it (the budget stays an upper bound)
+                            ld->borrowed.push_back(std::move(d));
+                            ++g_dictTexShared;
+                        }
+                        else
+                            make.push_back(n);
+                    }
+                    if (make.empty())
+                        continue;
                     std::vector<Texture> ts;
                     const auto tb = fileBytes(reg->pcs.at(dict));
                     if (!tb || !parseTxd(tb->data(), tb->size(), ts, err))
                         continue;
                     for (auto &t : ts)
-                        if (std::find(names.begin(), names.end(), t.name) != names.end())
+                    {
+                        if (std::find(make.begin(), make.end(), t.name) == make.end() || ld->textures.count(t.name))
+                            continue;
+                        if (!shareTex)
+                        {
                             ld->own->add(t.name, t, &reg->pcs.at(dict));
+                            continue;
+                        }
+                        const std::string name = t.name;
+                        auto d = std::make_shared<TexDict>();
+                        d->add(name, t, &reg->pcs.at(dict));
+                        g_texBytes += d->bytes; // given back by ~TexDict
+                        ld->bytes += d->bytes;
+                        ld->textures[name] = d->map.begin()->second;
+                        {
+                            std::lock_guard<std::mutex> lock(g_dictTexMutex);
+                            g_dictTex[dictKey + name] = d;
+                            if (g_dictTex.size() > 4096u && (g_dictTexMade.load() & 1023u) == 0u) // drop the expired entries now and then
+                                for (auto it = g_dictTex.begin(); it != g_dictTex.end();)
+                                    it = it->second.expired() ? g_dictTex.erase(it) : std::next(it);
+                        }
+                        ++g_dictTexMade;
+                        ld->borrowed.push_back(std::move(d));
+                    }
                 }
                 std::string still;
                 for (const std::string &n : missing)
                 {
+                    if (ld->textures.count(n))
+                        continue;
                     if (auto it = ld->own->map.find(n); it != ld->own->map.end())
                         ld->textures[n] = it->second;
                     else
@@ -2693,7 +2759,7 @@ namespace sa::moddraw
                 {
                     const auto o = prev->pcs.find(it->first);
                     const ModDisc::PcFile &a = it->second;
-                    same = o != prev->pcs.end() && o->second.mod == a.mod && o->second.path == a.path && o->second.stamp == a.stamp &&
+                    same = o != prev->pcs.end() && o->second.mod == a.mod && o->second.path == a.path && o->second.offset == a.offset && o->second.stamp == a.stamp &&
                            o->second.bytes == a.bytes && o->second.loose == a.loose;
                 }
                 if (same)
@@ -2774,7 +2840,7 @@ namespace sa::moddraw
                     {
                         oldByName[m->name] = m;
                         const auto nf = reg->pcs.find(m->name + ".dff");
-                        const bool same = nf != reg->pcs.end() && nf->second.mod == m->file.mod && nf->second.path == m->file.path && nf->second.stamp == m->file.stamp;
+                        const bool same = nf != reg->pcs.end() && nf->second.mod == m->file.mod && nf->second.path == m->file.path && nf->second.offset == m->file.offset && nf->second.stamp == m->file.stamp;
                         if (!same && m->standIn && !hotSwap && guestHolds(m->name, false)) // [sa] HOTSWAP: no old_pc hold
                             held[m->name] = m;
                         if (!same && m->standIn && hotSwap)
@@ -3687,7 +3753,7 @@ namespace sa::moddraw
         const float *vq(const Pending &p, uint32_t q) { return reinterpret_cast<const float *>(p.vu + (q - kVuFrom) * 16); }
 
         // the window matrix of a model drawn with transform T: the VU1 setup's view rows M0 (data 1008..1011) composed with T
-        // into Mt (rows by input component), then folded with the scale / offset as the VU1 setup does (sa_vu1_window.h)
+        // into Mt (rows by input component), then folded with the scale / offset as the VU1 setup does (vu1_window.h)
         void composeWindow(const Mat &T, const float *const M0[4], const float *scale, float ox, float oy, float oz, float Mt[4][4], float *k)
         {
             const float *cols[3] = {T.right, T.up, T.at};
@@ -3698,7 +3764,7 @@ namespace sa::moddraw
                 Mt[3][c] = T.pos[0] * M0[0][c] + T.pos[1] * M0[1][c] + T.pos[2] * M0[2][c] + M0[3][c];
             }
             const float *rows[4] = {Mt[0], Mt[1], Mt[2], Mt[3]};
-            vu1win::foldWindow(rows, scale, ox, oy, oz, k);
+            core::vu1win::foldWindow(rows, scale, ox, oy, oz, k);
         }
 
         // [sa] cutscene objects (cs*.dff: the cutscene cars) are drawn by RenderWare's stock lit PS2All program (VU1 upload
@@ -3719,15 +3785,15 @@ namespace sa::moddraw
             uint32_t w1038 = 0, w00b0 = 0;
             std::memcpy(&w1038, code + 0x1038u, 4);
             std::memcpy(&w00b0, code + 0x00b0u, 4);
-            if (w1038 == vu1win::kCode1038CarCe54) return 1;
-            if (w1038 == vu1win::kCode1038CarDa89) return 2;
-            if (w1038 == vu1win::kCode1038PedDd4c) return 3;
+            if (w1038 == core::vu1win::kCode1038CarCe54) return 1;
+            if (w1038 == core::vu1win::kCode1038CarDa89) return 2;
+            if (w1038 == core::vu1win::kCode1038PedDd4c) return 3;
             if (w1038 == 0x800943f5u && w00b0 == 0x4000000fu && g_cutProg.load(std::memory_order_relaxed)) return kProgPs2AllLit;
             // (the 2D / helper programs share the word at 0x1038 with the building program: told apart by 0x00b0, as the native
             // world renderer does)
-            const bool helper = vu1win::helperProgram(w00b0);
-            if (w1038 == vu1win::kCode1038BuildingDN && !helper) return kProgBuildingDN;
-            if (w1038 == vu1win::kCode1038Building && !helper) return kProgBuilding;
+            const bool helper = core::vu1win::helperProgram(w00b0);
+            if (w1038 == core::vu1win::kCode1038BuildingDN && !helper) return kProgBuildingDN;
+            if (w1038 == core::vu1win::kCode1038Building && !helper) return kProgBuilding;
             return 0;
         }
 
@@ -3958,7 +4024,7 @@ namespace sa::moddraw
                 d.vertices = verts;
                 d.hostTexture = tex ? tex->key : 0;
                 float *kk = d.constants;
-                vu1win::windowTex(kk, k); // texture matrix: (u, v, 1)
+                core::vu1win::windowTex(kk, k); // texture matrix: (u, v, 1)
                 uint8_t mc[4];
                 std::memcpy(mc, mat.color, 4);
                 if (isTag(rgbOf(mc)))
@@ -3968,7 +4034,7 @@ namespace sa::moddraw
                 kk[32] = offs[0]; kk[33] = offs[1]; kk[34] = offs[2]; kk[35] = 0.0f;
                 kk[36] = kk[37] = kk[38] = kk[39] = 255.0f;
                 if (fog)
-                    vu1win::fog(kk, clipZW);
+                    core::vu1win::fog(kk, clipZW);
                 kk[44 + 12 + 3] = 1.0f; // clip-test rows: none (C = (0, 0, 0, 1))
                 d.constantCount = 60;
                 // (blended too while the game fades the object in: its alpha scale below the opaque 128 / 255)
@@ -4531,7 +4597,7 @@ namespace sa::moddraw
             const float envK = g_envStrength.load(std::memory_order_relaxed);
             std::vector<const DrawMesh *> envMeshes;
             auto baseConstants = [&](float *kk, const float *win = nullptr) {
-                vu1win::windowTex(kk, win ? win : k); // texture matrix: (u, v, 1)
+                core::vu1win::windowTex(kk, win ? win : k); // texture matrix: (u, v, 1)
                 if (fog)
                 {
                     kk[28] = 1.0f;
@@ -4966,7 +5032,7 @@ namespace sa::moddraw
                 if (!paletteMat(p, static_cast<int>(k), P))
                     continue;
                 const Mat L = mul(P, inverse(pm.ps2InvBind[k]));
-                detSum += det3(L); // sa_rwpc.h
+                detSum += det3(L); // rwpc.h
                 constexpr auto dist = sa_util::dist3;
                 errA += dist(L.pos, pm.ps2Rest[k].pos);
                 ++nA;
@@ -5202,7 +5268,7 @@ namespace sa::moddraw
                     {
                         if (size_t(k) >= pal.size() || !valid[size_t(k)]) continue;
                         const Mat W = mul(pal[size_t(k)], m.ped.rig.consoleRest[size_t(k)]);
-                        const float det = det3(W); // sa_rwpc.h
+                        const float det = det3(W); // rwpc.h
                         if (std::fabs(det) < 0.5f)
                             extra += " " + std::to_string(m.ped.ps2Nodes[size_t(k)]) + "(" + std::to_string(det).substr(0, 5) + ")";
                     }
@@ -6070,8 +6136,9 @@ namespace sa::moddraw
             --g_palLogLeft;
         }
 
-        uint32_t markHandler(PS2Memory &mem, uint32_t imm, const uint8_t *, uint32_t)
+        uint32_t markHandler(PS2Memory &mem, uint32_t imm16, const uint8_t *next, uint32_t avail)
         {
+            const uint32_t imm = ps2chain::markImm(imm16, next, avail);
             const uint32_t parity = (imm >> kSlotBits) & 1u;
             std::shared_ptr<Registry> reg = g_procView ? g_procView->reg : nullptr; // [sa] the one this chain was marked with
             if (!reg || (reg->parity & 1u) != parity)
@@ -6940,6 +7007,7 @@ namespace sa::moddraw
                               hs.droppedBytesTotal / 1048576.0, (unsigned long long)hs.reloadsAsked, ull(g_reloadsDone),
                               ull(g_reloadsFailed), ull(g_reloadsMismatch));
                 out += hb;
+                out += " tex_shared=" + std::to_string(g_dictTexShared.load()) + " tex_made=" + std::to_string(g_dictTexMade.load()); // [sa] COPLAND (g_dictTex)
             }
             {
                 char pb[160];

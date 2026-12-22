@@ -1,9 +1,9 @@
 // [sa] See sa_padchord.h.
 #include "game/sa_padchord.h"
 
-#include "game/sa_glyphs.h"
+#include "core/input/prompt_device.h"
 #include "game/sa_quicksave.h"
-#include "game/sa_toolkeys.h"
+#include "core/input/tool_keys.h"
 #include "game/sa_trainer.h"
 #include "platform/input_router.h"
 #include "runtime/ps2_control.h"
@@ -32,10 +32,10 @@ namespace gtasa::padchord
         double g_dpadAsked = 0.0;
 
         // [sa] PADCHORD2: the choices of the two chord buttons (controls.pad_chord_hold / _open): index -> PS2 report mask / glyph
-        struct ChordButton { uint16_t mask; glyphs::Button glyph; };
+        struct ChordButton { uint16_t mask; core::prompts::Button glyph; };
         const ChordButton kChordButtons[] = {
-            {0x0001u, glyphs::Button::Select}, {0x0008u, glyphs::Button::Start}, {0x0002u, glyphs::Button::L3}, {0x0004u, glyphs::Button::R3},
-            {0x0400u, glyphs::Button::L1},     {0x0800u, glyphs::Button::R1},    {0x0100u, glyphs::Button::L2}, {0x0200u, glyphs::Button::R2},
+            {0x0001u, core::prompts::Button::Select}, {0x0008u, core::prompts::Button::Start}, {0x0002u, core::prompts::Button::L3}, {0x0004u, core::prompts::Button::R3},
+            {0x0400u, core::prompts::Button::L1},     {0x0800u, core::prompts::Button::R1},    {0x0100u, core::prompts::Button::L2}, {0x0200u, core::prompts::Button::R2},
         };
         const ChordButton &chordButton(const char *key, int fallback)
         {
@@ -43,14 +43,14 @@ namespace gtasa::padchord
             return kChordButtons[v >= 0 && v < 8 ? v : fallback];
         }
 
-        bool isPadDevice(glyphs::Device d)
+        bool isPadDevice(core::prompts::Device d)
         {
-            return d == glyphs::Device::PlayStation || d == glyphs::Device::Xbox || d == glyphs::Device::Nintendo;
+            return d == core::prompts::Device::PlayStation || d == core::prompts::Device::Xbox || d == core::prompts::Device::Nintendo;
         }
         // a pad the player sees: the chord text is told once when a pad has been used (the glyph layer knows)
         void tellOnce()
         {
-            if (g_told || !isPadDevice(glyphs::active()) || !ui::prompts::trainerMenuOn())
+            if (g_told || !isPadDevice(core::prompts::active()) || !ui::prompts::trainerMenuOn())
                 return;
             g_told = true;
             if (const std::string t = chordText(); !t.empty())
@@ -66,9 +66,9 @@ namespace gtasa::padchord
     {
         if (chordMode() == Mode::Off)
             return "";
-        const glyphs::Device d = isPadDevice(glyphs::active()) ? glyphs::active() : glyphs::Device::Xbox; // a keyboard / touch player: the usual pad names
-        return "hold " + glyphs::name(chordButton("controls.pad_chord_hold", 0).glyph, d) + ", press " +
-               glyphs::name(chordButton("controls.pad_chord_open", 1).glyph, d);
+        const core::prompts::Device d = isPadDevice(core::prompts::active()) ? core::prompts::active() : core::prompts::Device::Xbox; // a keyboard / touch player: the usual pad names
+        return "hold " + core::prompts::name(chordButton("controls.pad_chord_hold", 0).glyph, d) + ", press " +
+               core::prompts::name(chordButton("controls.pad_chord_open", 1).glyph, d);
     }
 
     uint16_t heldWithDpad()
@@ -78,8 +78,8 @@ namespace gtasa::padchord
     }
     std::string holdLabel()
     {
-        const glyphs::Device d = glyphs::active();
-        return glyphs::name(chordButton("controls.pad_chord_hold", 0).glyph, isPadDevice(d) ? d : glyphs::Device::Xbox);
+        const core::prompts::Device d = core::prompts::active();
+        return core::prompts::name(chordButton("controls.pad_chord_hold", 0).glyph, isPadDevice(d) ? d : core::prompts::Device::Xbox);
     }
 
     void apply(uint16_t &btns)
@@ -105,7 +105,7 @@ namespace gtasa::padchord
         if (o.capture)
         {
             ++g_captures;
-            toolkeys::startTool(toolkeys::Tool::BugCapture);
+            core::toolkeys::startTool(core::toolkeys::Tool::BugCapture);
         }
         if (o.save && quicksave::inUse())
         {

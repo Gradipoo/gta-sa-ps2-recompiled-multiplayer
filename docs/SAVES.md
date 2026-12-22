@@ -25,6 +25,8 @@ player never reads it, and free roam never reads `mc0/`. A backup holds both; th
 
 ## Quick saves and autosaves
 
+(Bully has the same, with the same keys and page: [Bully's SAVES.md](https://github.com/batinium/bully-ps2-recompiled/blob/main/games/bully/docs/SAVES.md).)
+
 Beside your eight saves the game keeps files of its own in `mc0/quicksaves/`: the three newest **quick saves** (F6, Select + L3 on a pad, or
 F2 > Saves) and the three newest **autosaves** (every 10 minutes of play and after a mission you finish; Gameplay > Saving). They never use or
 replace one of the eight, and the game's own load screen does not show them. They are in F2 > Saves (also F5 > Saves), newest first, with the place, the date,
@@ -127,7 +129,7 @@ game runs (it keeps the card open).
 ## Time played
 
 The game adds the time it runs (a phone's game in the background does not count) to `playtime.json` beside the memory cards, about twice a
-minute (`src/game/sa_playtime.cpp`, `src/util/playtime.h`). The launcher shows it on Home and on the Saves page. *Export my saves (zip)*
+minute (`src/core/session/play_time.cpp`, `src/util/playtime.h`). The launcher shows it on Home and on the Saves page. *Export my saves (zip)*
 takes it along; an import keeps the larger of the two times. Hidden test runs do not count (`SA_PLAYTIME=1`: they do). Each save
 still has the game's own playing time in its statistics.
 

@@ -15,10 +15,10 @@
 
 namespace ui::prompts
 {
-    // The device whose prompts the menus show now: game/sa_glyphs.h active() (the setting controls.prompts, or the last
+    // The device whose prompts the menus show now: core/input/prompt_device.h active() (the setting controls.prompts, or the last
     // used device for Auto); the touch wording when the menus are in touch mode with no pad in use.
     Device device();
-    NameFn defaultNames(); // game/sa_glyphs.h name()
+    NameFn defaultNames(); // core/input/prompt_device.h name()
 
     // The word for the confirm button in a sentence: "Tap" (touch), the pad's Cross / A, the keyboard's Enter ("Enter again").
     std::string confirmWord();

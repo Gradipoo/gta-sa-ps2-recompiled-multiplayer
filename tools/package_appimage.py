@@ -11,7 +11,8 @@
     python3 tools/package_appimage.py sizes APPDIR              what the folder holds, by part
 
 ARCH is x86_64 or aarch64 (64-bit ARM: Raspberry Pi, ARM handhelds), by default this machine's. The launcher in the image is
-compiled by the image's own tools, so an image is packed on (or in a container of) the processor it is for.
+compiled by the image's own tools, so an image is packed on (or in a container of) the processor it is for. It holds one game's
+source: run `build` in that game's public repository (tools/games/<game>.json has the names and folders).
 
 What is inside (docs/LINUX.md "AppImage", the sizes in docs/RELEASING.md): clang + lld + a few llvm tools (LLVM 20 from
 apt.llvm.org's Ubuntu 22.04 build, the project's own packages), a sysroot (glibc 2.35 and libstdc++ 12 headers and start
@@ -43,6 +44,7 @@ import time
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import games  # noqa: E402
 import filehash  # noqa: E402  the home of "hash of a file" (tools/find_helper.py sha256 file)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -73,8 +75,6 @@ ARCHES = {
 def lock_path(arch):
     return os.path.join(APPIMAGE_DIR, ARCHES[arch]["lock"])
 
-
-APP_NAME = "GTA-SA-PS2-Recompiled"
 
 # ---- what is taken from which package ---------------------------------------------------------------------------
 # Runtime libraries of the LLVM tools (their RUNPATH is $ORIGIN/../lib): only the shared objects, into llvm/lib.
@@ -625,12 +625,12 @@ def source_epoch(ref):
 
 
 # ---- the guard --------------------------------------------------------------------------------------------------
-NEVER_EXT = (".iso", ".bin", ".cue", ".chd", ".cso", ".elf", ".img", ".mcd", ".ps2", ".irx", ".pss", ".vag", ".sapack")
+NEVER_EXT = (".iso", ".bin", ".cue", ".chd", ".cso", ".elf", ".img", ".mcd", ".ps2", ".irx", ".pss", ".vag", ".sapack", ".bullypack")
 # folders the game's own data or code would sit in: anywhere in the project's source and the toolchain (a library's sources
 # under deps/ may have a folder called generated/ - rabbitizer's include/generated - and test files: only the file rules apply there)
 NEVER_DIR = re.compile(r"(^|/)(generated[^/]*|mc0(_[^/]*)?|mc1|gamefiles|overlays_recomp|save_shots)$", re.I)
 NEVER_NAME = re.compile(r"^(slus_|sles_|scus_|slpm_|slps_|system\.cnf|ioprp)", re.I)
-SOURCE = "usr/share/gta-sa-recompiled/source"
+SOURCE = re.compile(r"usr/share/[^/]+/source(/|$)")
 
 
 def image_guard(root):
@@ -640,7 +640,9 @@ def image_guard(root):
     bad = []
     for d, dirs, names in os.walk(root):
         rel = os.path.relpath(d, root)
-        in_deps = (rel + "/").startswith(SOURCE + "/deps/")
+        ours = SOURCE.match(rel.replace(os.sep, "/"))
+        in_source = rel[ours.end():].replace(os.sep, "/") if ours else ""
+        in_deps = (in_source + "/").startswith("deps/")
         for n in names + dirs:
             p = os.path.normpath(os.path.join(rel, n))
             full = os.path.join(d, n)
@@ -648,7 +650,7 @@ def image_guard(root):
             if os.path.isdir(full) and not os.path.islink(full):
                 if not in_deps and NEVER_DIR.search(p):
                     bad.append(p + "/")
-                if p == SOURCE + "/disc":  # the disc's own folder, not src/disc (the project's code that reads one)
+                if ours and not in_source and n == "disc":  # the disc's own folder, not src/disc (the project's code that reads one)
                     bad.append(p + "/")
             elif low.endswith(NEVER_EXT) or NEVER_NAME.match(n) or low.endswith(".app"):
                 bad.append(p)
@@ -669,12 +671,11 @@ def sizes(root):
     """[(part, bytes)]: what the folder holds, each file counted once."""
     tools = "usr/lib/sa-tools"
     parts = [("llvm (clang, lld, tools, libs)", tools + "/llvm"), ("sysroot (glibc, libstdc++, headers)", tools + "/sysroot"),
-             ("python 3.12", tools + "/python"), ("cmake", tools + "/cmake"), ("source (project)", "usr/share/gta-sa-recompiled/source"),
-             ("launcher binary", "usr/lib/gta-sa-recompiled")]
+             ("python 3.12", tools + "/python"), ("cmake", tools + "/cmake"), ("source (project)", "usr/share/*/source"),
+             ("launcher binary", "usr/lib/[!s]*")]
     rows, counted = [], 0
     for title, rel in parts:
-        p = os.path.join(root, rel)
-        if os.path.isdir(p):
+        for p in glob.glob(os.path.join(glob.escape(root), rel)):
             size = bytes_below(p)
             if title.startswith("source"):  # deps/ is the libraries' sources
                 deps = bytes_below(os.path.join(p, "deps"))
@@ -691,12 +692,24 @@ def sizes(root):
 APPRUN = os.path.join(APPIMAGE_DIR, "AppRun")
 
 
-def appimage_manifest(arch):
+def game_lines(text, game):
+    """AppRun with the game's own names in its APP_... lines (the file in the repository has San Andreas')."""
+    values = {"APP_ID": game["id"], "APP_NAME": game["product"], "APP_FOLDER": game["folder"], "APP_LAUNCHER": game["launcher"],
+              "APP_BUILD": " ".join(game["launcher_command"]), "APP_TOOLS": game["tools"], "APP_DATA_HOME": str(int(game["data_home"])),
+              "APP_RECOMPLAUNCHER": str(int("appimage" in game["recomplauncher"]))}
+    for key, value in values.items():
+        text, n = re.subn(r"(?m)^%s=.*$" % key, lambda _: "%s='%s'" % (key, value) if " " in value else "%s=%s" % (key, value), text)
+        if n != 1:
+            die("AppRun has no line %s=" % key)
+    return text
+
+
+def appimage_manifest(arch, game):
     """recomplauncher.json for the AppImage: the repository's, with the AppImage as the program (RecompLauncher unpacks it and
     runs AppRun; the entry is rebound to the installed file name)."""
     with open(os.path.join(ROOT, "recomplauncher.json"), encoding="utf-8") as f:
         m = json.load(f)
-    program = [image_name(arch)]
+    program = [image_name(arch, game)]
     m["prepare"]["program"] = program
     m["start"]["program"] = program
     m["prepare"]["label"] = ("Building the game from your disc. The first time takes a long while (the compiler and the "
@@ -704,26 +717,27 @@ def appimage_manifest(arch):
     return m
 
 
-def image_name(arch):
-    """GTA-SA-PS2-Recompiled-<version>-Linux-x64.AppImage (64-bit ARM: -Linux-arm64): the system and the processor in the name, as RecompLauncher reads
-    them (tools/package_recomplauncher.py names the tarball the same way)."""
-    with open(os.path.join(ROOT, "VERSION"), encoding="utf-8") as f:
-        return "%s-%s-Linux-%s.AppImage" % (APP_NAME, f.readline().strip(), ARCHES[arch]["label"])
+def image_name(arch, game):
+    """<name>-<version>-Linux-x64.AppImage (64-bit ARM: -Linux-arm64): the system and the processor in the name, as RecompLauncher reads
+    them (the names are in tools/games/<game>.json)."""
+    return game.asset(game["packages"]["appimage"].format(arch=ARCHES[arch]["label"]))
 
 
-def compile_image_launcher(appdir, home):
+def compile_image_launcher(appdir, home, game):
     """The launcher, compiled by the image's own tools the way its AppRun would: an image without one compiles it at the first
     start, minutes in which a player sees no window."""
     say("launcher (compiled with the image's own tools)")
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("SA_", "RECOMPLAUNCHER")) and k != "APPDIR"}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("SA_", "VCS_", "BULLY_", "RECOMP")) and k != "APPDIR"}
     env.update(SA_HOME=home, SA_HOME_DEFAULT=home, APPDIR=appdir)
-    subprocess.run([os.path.join(appdir, "AppRun"), "--tool", "build.py", "--launcher"], check=True, env=env)
+    subprocess.run([os.path.join(appdir, "AppRun"), "--build-launcher"], check=True, env=env)
     for cache in glob.glob(os.path.join(glob.escape(appdir), "**", "__pycache__"), recursive=True):
         shutil.rmtree(cache)  # written by this run, with dates in them: the image would differ every time
-    return os.path.join(home, "source", "GTASALauncher")
+    return os.path.join(home, "source", game["launcher"])
 
 
 def make_appimage(a):
+    game = games.only_game(a.game)
+    folder = game["folder"]
     for tool in ("patchelf", "mksquashfs"):
         if not shutil.which(tool):
             die("%s is needed (Debian / Ubuntu: apt install patchelf squashfs-tools)" % tool)
@@ -741,7 +755,7 @@ def make_appimage(a):
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(appdir)
     epoch = source_epoch(a.ref)
-    say("version %s, files dated %s (SOURCE_DATE_EPOCH %d)" % (open(os.path.join(ROOT, "VERSION")).read().strip(),
+    say("%s %s, files dated %s (SOURCE_DATE_EPOCH %d)" % (game["name"], game.version(),
                                                               time.strftime("%Y-%m-%d", time.gmtime(epoch)), epoch))
     # 1. the downloads
     files = {}
@@ -780,31 +794,33 @@ def make_appimage(a):
     build_tarball_tool(ni[0], ni[1], os.path.join(cache, "files"), tools, re.compile(r"^$"), strip=0)
     set_runpaths(tools)
     # 3. our own files
-    share = os.path.join(appdir, "usr", "share", "gta-sa-recompiled")
+    share = os.path.join(appdir, "usr", "share", folder)
     say("source")
     sys.path.insert(0, HERE)
     import build as sa_build  # noqa: E402
     source = os.path.join(share, "source")
     copy_source(sa_build, a.ref, source, a.deps, a.source_dir)
-    shutil.copy2(APPRUN, os.path.join(appdir, "AppRun"))
+    with open(APPRUN, encoding="utf-8") as src, open(os.path.join(appdir, "AppRun"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(game_lines(src.read(), game))
     os.chmod(os.path.join(appdir, "AppRun"), 0o755)
     if not a.no_launcher:
-        launcher = a.launcher or compile_image_launcher(appdir, os.path.join(work, "launcher-home"))
-        lib = os.path.join(appdir, "usr", "lib", "gta-sa-recompiled")
+        launcher = a.launcher or compile_image_launcher(appdir, os.path.join(work, "launcher-home"), game)
+        lib = os.path.join(appdir, "usr", "lib", folder)
         os.makedirs(lib)
-        shutil.copy2(launcher, os.path.join(lib, "GTASALauncher"))
-        os.symlink("../../share/gta-sa-recompiled/source", os.path.join(lib, "source"))
-    with open(os.path.join(appdir, "recomplauncher.json"), "w", encoding="utf-8") as f:
-        json.dump(appimage_manifest(a.arch), f, indent=2)
-        f.write("\n")
-    with open(os.path.join(appdir, "gta-sa-recompiled.desktop"), "w", encoding="utf-8") as f:
-        f.write("[Desktop Entry]\nType=Application\nName=GTA San Andreas PS2 Recompiled\nComment=Builds the game from your own "
-                "disc and plays it\nExec=AppRun\nIcon=gta-sa-recompiled\nCategories=Game;\nTerminal=false\n")
-    shutil.copy2(os.path.join(ROOT, "launcher", "launcher.png"), os.path.join(appdir, "gta-sa-recompiled.png"))
-    os.symlink("gta-sa-recompiled.png", os.path.join(appdir, ".DirIcon"))
+        shutil.copy2(launcher, os.path.join(lib, game["launcher"]))
+        os.symlink("../../share/%s/source" % folder, os.path.join(lib, "source"))
+    if "appimage" in game["recomplauncher"]:
+        with open(os.path.join(appdir, "recomplauncher.json"), "w", encoding="utf-8") as f:
+            json.dump(appimage_manifest(a.arch, game), f, indent=2)
+            f.write("\n")
+    with open(os.path.join(appdir, folder + ".desktop"), "w", encoding="utf-8") as f:
+        f.write("[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nExec=AppRun\nIcon=%s\nCategories=Game;\nTerminal=false\n" %
+                (game["product"], game["comment"], folder))
+    shutil.copy2(os.path.join(ROOT, *game["icon"].split("/")), os.path.join(appdir, folder + ".png"))
+    os.symlink(folder + ".png", os.path.join(appdir, ".DirIcon"))
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
         shutil.copy2(os.path.join(ROOT, name), os.path.join(appdir, name))
-    write_notices(appdir, lock, cm, ni, ARCHES[a.arch]["lock"])
+    write_notices(share, lock, cm, ni, ARCHES[a.arch]["lock"])
     # 4. the guard, then the image
     bad = image_guard(appdir)
     if bad:
@@ -817,7 +833,7 @@ def make_appimage(a):
     for title, size in sizes(appdir):
         say("%-40s %8.1f MB" % (title, size / 1e6))
     say("AppDir total %.1f MB" % (bytes_below(appdir) / 1e6))
-    image = os.path.join(out, image_name(a.arch))
+    image = os.path.join(out, image_name(a.arch, game))
     squash = os.path.join(work, "payload.squashfs")
     # SOURCE_DATE_EPOCH sets every date (mksquashfs refuses it together with -mkfs-time / -all-time)
     subprocess.run(["mksquashfs", appdir, squash, "-comp", "zstd", "-Xcompression-level", "19", "-b", "1M", "-all-root",
@@ -883,14 +899,14 @@ def copy_source(sa_build, ref, dest, deps, source_dir=None):
         say("no --deps: the first build downloads the libraries (git needed)")
 
 
-def write_notices(appdir, lock, cm, ni, lock_name):
+def write_notices(share, lock, cm, ni, lock_name):
     lines = ["Parts of this AppImage and where they come from (SHA-256 pinned in tools/appimage/%s):" % lock_name, ""]
     for d in lock["downloads"]:
         lines.append("%-28s %-12s %s" % (d["id"], ",".join(d["roles"]), d["url"]))
     lines += ["cmake                        tools          " + cm[0], "ninja                        tools          " + ni[0], ""]
     lines.append("Licences: THIRD_PARTY_NOTICES.md. The Ubuntu packages' copyright files are in usr/share/doc of their sources "
                  "(snapshot.ubuntu.com), the LLVM project's Apache-2.0 with LLVM exception.")
-    with open(os.path.join(appdir, "usr", "share", "gta-sa-recompiled", "TOOLCHAIN_SOURCES.txt"), "w", encoding="utf-8") as f:
+    with open(os.path.join(share, "TOOLCHAIN_SOURCES.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
 
 
@@ -907,9 +923,10 @@ def main(argv=None):
         p.add_argument("--arch", choices=sorted(ARCHES), default=machine(), help="the processor the image is for")
         p.add_argument("--cache", default=os.path.join(ROOT, "build", "appimage-cache"))
         if name == "build":
+            p.add_argument("--game", help="only checked: the tree holds one game")
             p.add_argument("--out", default=os.path.join(ROOT, "build", "appimage"))
             p.add_argument("--deps", help="tools/deps.py fetch DIR --platform appimage (else the first build downloads them)")
-            p.add_argument("--launcher", help="a GTASALauncher built with this toolchain (else it is built now, with the image's own tools)")
+            p.add_argument("--launcher", help="a launcher built with this toolchain (else it is built now, with the image's own tools)")
             p.add_argument("--no-launcher", action="store_true", help="an image without a launcher: its first start compiles one, with no window meanwhile")
             p.add_argument("--ref", default="HEAD")
             p.add_argument("--source-dir", help="the source as `git archive REF | tar -x -C DIR` made it (a machine without the repository)")

@@ -25,6 +25,7 @@ namespace settings
         std::mutex g_mutex; // g_values (read from other threads)
         std::filesystem::path g_ini;
         bool g_keepFile = false; // keepFile()
+        std::function<void()> g_saver; // setSaver()
         std::unordered_set<std::string> g_overridden; // by their environment variable, at load()
         std::unordered_map<std::string, std::string> g_loaded; // every key = value of sa.ini at load()
         std::map<std::string, std::string> g_state;            // setState() values, written by save()
@@ -54,6 +55,8 @@ namespace settings
         // Rewrites sa.ini: our keys updated in place, missing ones appended, every other line kept as it was.
         void save()
         {
+            if (g_saver)
+                return g_saver();
             if (g_ini.empty() || g_keepFile)
                 return;
             std::vector<std::string> lines;
@@ -151,6 +154,23 @@ namespace settings
             if (s.key == key)
                 return &s;
         return nullptr;
+    }
+
+    bool changeSpec(const std::string &key, const std::function<void(Spec &)> &edit)
+    {
+        const auto it = g_index.find(key);
+        if (it == g_index.end())
+            return false;
+        Spec &s = g_specs[it->second];
+        const int before = s.defaultValue;
+        edit(s);
+        s.key = key;
+        if (s.defaultValue != before)
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_values[key] = s.defaultValue;
+        }
+        return true;
     }
 
     std::vector<std::string> pages()
@@ -264,8 +284,9 @@ namespace settings
             }
         }
         auto take = [](const Spec &s, const std::string &text, const char *from) {
-            const int v = std::atoi(text.c_str());
-            if (!valid(s, v))
+            const std::optional<int> parsed = s.parse ? s.parse(text) : std::optional<int>(std::atoi(text.c_str())); // [sa] Spec::parse
+            const int v = parsed.value_or(0);
+            if (!parsed || !valid(s, v))
             {
                 std::fprintf(stderr, "[settings] %s: ignoring %s=%s\n", from, s.key.c_str(), text.c_str());
                 return;
@@ -349,6 +370,8 @@ namespace settings
 
     std::filesystem::path iniPath() { return g_ini; }
     void keepFile() { g_keepFile = true; }
+    // dup-ok: the settings saver hook; the launcher one is for pack status
+    void setSaver(std::function<void()> save) { g_saver = std::move(save); }
     bool hadOldFile() { return g_legacyFrom >= 0; }
     std::vector<std::string> droppedKeys() { return {g_dropped.begin(), g_dropped.end()}; }
     void commitMigration()
@@ -374,6 +397,12 @@ namespace settings
                 g_state[key] = text;
         }
         save();
+    }
+
+    void seedState(const std::string &key, const std::string &text)
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_loaded[key] = text;
     }
 
     void applyAll()

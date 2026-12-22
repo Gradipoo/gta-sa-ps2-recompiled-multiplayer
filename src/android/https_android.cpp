@@ -1,9 +1,9 @@
 // [android] See https_android.h. Thin: every decision (hosts, https only, redirects, limits, the password's life) is the shared
-// code's (src/util/https.cpp, src/game/sa_achievements_*); this file only moves one request into AchievementsHttp.request and
+// code's (src/util/https.cpp, src/core/achievements/); this file only moves one request into AchievementsHttp.request and
 // one buffer into TokenVault. The calling thread is a worker (never the game thread): SDL attaches it to the VM.
 #include "android/https_android.h"
 
-#include "game/sa_achievements_store.h"
+#include "core/achievements/store.h"
 #include "util/https.h"
 
 #include <SDL3/SDL.h>
@@ -11,6 +11,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <utility>
@@ -159,15 +160,21 @@ namespace sa_android_https
 {
     bool installed() { return g_http != nullptr && g_vault != nullptr; }
 
+    void installForGame()
+    {
+        if (!installBackends()) // no request is made by this; without it the achievements cannot reach a server
+            std::fprintf(stderr, "[android] achievements: no HTTPS backend (AchievementsHttp.init did not run)\n");
+    }
+
     bool installBackends()
     {
         if (!installed())
             return false;
         sa_https::setTransport(performJava);
-        gtasa::ach::Sealer s;
+        core::ach::Sealer s;
         s.seal = [](const std::string &plain, std::string &sealed) { return vault("seal", plain, sealed); };
         s.unseal = [](const std::string &sealed, std::string &plain) { return vault("unseal", sealed, plain); };
-        gtasa::ach::setSealer(std::move(s));
+        core::ach::setSealer(std::move(s));
         return true;
     }
 }

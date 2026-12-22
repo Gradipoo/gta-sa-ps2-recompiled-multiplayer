@@ -202,12 +202,13 @@ namespace ps2writewatch
         {
             // [sa] reserve the whole block (address space), then commit it: all of it, else the lower half (a 256 MB block on a
             // machine whose commit limit has no room for it keeps 128 MB; usableBytes() tells the game, which then gives its heap
-            // only that - SA_RAM_MB falls back in game/sa_limits.cpp). Windows commit charge counts at once, unlike mmap.
+            // only that - SA_RAM_MB falls back in game/sa_limits.cpp). Windows commit charge counts at once, unlike mmap. No half
+            // below 64 MB: a game with less RAM (32 MB, PS2X_EE_RAM_MB) gets the whole block or none.
             void *p = VirtualAlloc(nullptr, bytes, MEM_RESERVE | MEM_WRITE_WATCH, PAGE_READWRITE);
             size_t committed = 0;
             if (p)
             {
-                for (size_t want = bytes; want >= bytes / 2 && want >= (size_t(64) << 20) && !committed; want = want / 2)
+                for (size_t want = bytes; want >= bytes / 2 && want >= std::min(bytes, size_t(64) << 20) && !committed; want = want / 2)
                     if (VirtualAlloc(p, want, MEM_COMMIT, PAGE_READWRITE))
                         committed = want;
                 if (!committed)
@@ -358,14 +359,15 @@ namespace ps2writewatch
         }
 
         // [sa] only the blocks with a chain's textures asked about (138,482 chains compared on Windows, none differed).
-        // PS2X_WRITE_WATCH_RANGES=0: all of guest RAM at every kick, as before.
+        // PS2X_WRITE_WATCH_RANGES=0: all of guest RAM at every kick, as before; =1: never all of it.
+        bool g_everything = false; // watchEverything()
         bool rangesWanted()
         {
-            static const bool on = [] {
+            static const int asked = [] {
                 const char *e = std::getenv("PS2X_WRITE_WATCH_RANGES");
-                return !(e && e[0] == '0');
+                return !e || !*e ? -1 : e[0] != '0' ? 1 : 0;
             }();
-            return on;
+            return asked < 0 ? !g_everything : asked == 1;
         }
     }
 
@@ -378,6 +380,8 @@ namespace ps2writewatch
         noteFold(count, start);
         return count;
     }
+
+    void watchEverything() { g_everything = true; }
 
     void beginKick() // [sa]
     {

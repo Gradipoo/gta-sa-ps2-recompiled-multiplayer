@@ -255,6 +255,25 @@ def hidden_parser(doc, port, keep=False, save=None):
     return ap
 
 
+def _bully_build():
+    return os.environ.get("BULLY_BUILD_DIR") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "build", "bully")
+
+
+# One entry for each game the harness starts: the environment its hidden run needs, the variable that names its data folder,
+# its control port, where its executable and data folder are when a tool gives none, and the freshness kind (tools/freshness.py).
+# game="sa" is the default and behaves as it always did.
+PROFILES = {
+    "sa": {"env": {"PS2X_HIDDEN": "1", "PS2X_AUDIO_SIM": "1", "SA_SKIP_MOVIES": "1", "SA_NET_MEET": "0", "SA_NET_OPEN": "1",
+                  "SA_PRIORITY": "-1"},  # (else the game raises itself above normal, over the player's own programs)
+           "data_env": "SA_DATA_DIR", "port": lambda: None, "exe": lambda: None, "data": lambda: None, "fresh": "game"},
+    # Bully: its own data folder variable and control port (not San Andreas'), the hardware GS and the control channel on; no SA_* switches
+    "bully": {"env": {"PS2X_HIDDEN": "1", "PS2X_CONTROL": "1", "PS2X_GS": "hw", "PS2X_AUDIO_SIM": "1"},
+              "data_env": "BULLY_DATA_DIR", "port": lambda: int(os.environ.get("PS2X_CONTROL_PORT") or 47715),
+              "exe": lambda: os.path.join(_bully_build(), "bully.exe" if os.name == "nt" else "bully"), "data": lambda: os.environ.get("BULLY_DATA_DIR") or
+              os.path.join(_bully_build(), "test-data"), "fresh": "bully"},
+}
+
+
 class HiddenGame:
     """A hidden, silent game (PS2X_HIDDEN, PS2X_AUDIO_SIM, its own control `port`) in a scratch folder (`work`, a new temp
     folder unless given): an ad-hoc signed copy of `exe` and a copy of the data dir without `skip` (never your saves'
@@ -280,7 +299,10 @@ class HiddenGame:
     For daylight pictures lock the weather and the clock (`trainer weather 1`, `trainer time 12 0 freeze`) and wait 10 s
     after a jump (`trainer tp`). A run that starts in an interior (area id not 0) prints a warning (check_area()).
     A binary that is not built from this tree prints one loud line (tools/freshness.py); strict_fresh=True (or SA_FRESH_STRICT=1,
-    which tools/release_check.py sets) stops instead."""
+    which tools/release_check.py sets) stops instead.
+    game="bully": Bully's profile (PROFILES): exe / iso / data / port may be left out (build/bully/bully, build/bully/test-data,
+    47715), its own environment and data folder variable (BULLY_DATA_DIR), its freshness stamp (build/bully/bully_info.json), no
+    test save. The test budget and the slot wait are the same as for San Andreas."""
 
     @classmethod
     def from_cli(cls, doc, port, prefix, **kw):
@@ -290,17 +312,23 @@ class HiddenGame:
         a = ap.parse_args()
         return cls(a.exe, a.iso, a.data, a.port, prefix=prefix, save=a.save, **kw)
 
-    def __init__(self, exe, iso, data, port, mods=None, env=None, keep=False, prefix="hidden_game_", *, unset=(),
+    def __init__(self, exe=None, iso=None, data=None, port=None, mods=None, env=None, keep=False, prefix="hidden_game_", *, unset=(),
                  skip=SKIP_DATA, copy_data=True, work=None, ini=None, ini_lines=None, ini_env=False, log="game.log",
                  log_mode="w", start=True, stop="terminate", grace=2.0, quit_timeout=5.0, kept_note="scratch:",
-                 timeout=30.0, copy_exe=True, cwd=None, args=None, audio_sim=True, save=None, strict_fresh=None):
+                 timeout=30.0, copy_exe=True, cwd=None, args=None, audio_sim=True, save=None, strict_fresh=None, game="sa"):
         import shutil
         import tempfile
+        if game not in PROFILES:
+            sys.exit("error: no hidden-run profile for game %r (known: %s)" % (game, ", ".join(sorted(PROFILES))))
+        prof = PROFILES[game]
+        exe, data, port = exe or prof["exe"](), data or prof["data"](), port or prof["port"]()
+        if game != "sa" and (save or ini or ini_lines is not None):
+            sys.exit("error: game=%r has no test save or sa.ini to place" % game)
         # the game runs with its own scratch folder as the working directory: a relative path would not be found there
         exe, iso, data = (os.path.abspath(p) if p and os.path.exists(p) else p for p in (exe, iso, data))
         if exe and os.path.isfile(exe):  # one loud line when the binary is not built from this tree (SA_FRESH_STRICT=1: stop)
             import freshness
-            freshness.guard("game", exe, strict=strict_fresh)
+            freshness.guard(prof["fresh"], exe, strict=strict_fresh)
         if mods is not None:
             mods = [os.path.abspath(m) for m in mods]
         if ini:
@@ -331,9 +359,9 @@ class HiddenGame:
         elif ini_lines is not None:
             with open(self.ini, "w") as fh:
                 fh.write("\n".join(ini_lines) + "\n")
-        self.env = {"SA_DATA_DIR": self.data, "PS2X_HIDDEN": "1", "PS2X_AUDIO_SIM": "1", "PS2X_CONTROL_PORT": str(port),
-                    "SA_PRIORITY": "-1",  # else the game raises itself above normal, over the player's own programs
-                    "SA_SKIP_MOVIES": "1", "SA_NET_MEET": "0", "SA_NET_OPEN": "1"}  # (no check asks the players' meeting point; nobody is asked before a guest joins, and the trainer works)
+        # San Andreas: no check asks the players' meeting point, nobody is asked before a guest joins, and the trainer works
+        self.env = dict(prof["env"], PS2X_CONTROL_PORT=str(port))
+        self.env[prof["data_env"]] = self.data
         if not audio_sim:
             del self.env["PS2X_AUDIO_SIM"]
         # Windows runs the exe in place (start()): the sa.ini next to it is the user's, so the scratch one is named instead

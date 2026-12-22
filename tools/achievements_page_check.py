@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hidden-run check of the Achievements page (src/ui/achievements_page.*, docs/UX_MENUS.md "Achievements page"): one silent hidden game
+"""Hidden-run check of the Achievements page (src/game/sa_achievements_page.*, docs/UX_MENUS.md "Achievements page"): one silent hidden game
 (tools/gamectl.py HiddenGame) against the local fake server (tests/achievements/fake_ra_server.py) with a made-up set of 300
 achievements, 12 of them unlocked, hostile texts among them (tests/achievements/make_set.py). Made-up user, token and password only; the
 real RetroAchievements is never contacted. The page is opened over the control channel (`achpage`) and through the two real ways in

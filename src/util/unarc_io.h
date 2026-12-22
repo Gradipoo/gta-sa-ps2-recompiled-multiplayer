@@ -1,5 +1,5 @@
 // [sa] Inside of the built-in archive reader (unarc.h): errors, input, the LZ window, bit reading and Huffman tables. Included by
-// src/util/unarc.cpp and its checks only.
+// src/util/unarc.cpp, core/mods/mod_clickteam.cpp and the checks of the two only.
 #pragma once
 
 #include "util/bytes.h" // le16 / le32 / le64
@@ -17,7 +17,7 @@
 
 namespace sa_util::unarc
 {
-    struct Failure // thrown inside the reader only, caught in unarc.cpp
+    struct Failure // thrown inside a reader only, caught in unarc.cpp and mod_clickteam.cpp
     {
         Code code;
         std::string text;

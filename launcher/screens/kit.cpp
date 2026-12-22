@@ -80,6 +80,6 @@ namespace screens
 
     void openHelp(const char *page)
     {
-        launcher::openUrl(std::string(update::kPageHost) + update::kRepoOwner + "/" + update::kRepoName + "/blob/main/docs/" + page);
+        launcher::openUrl(std::string(update::kPageHost) + update::repoSlug() + "/blob/main/" + page);
     }
 }

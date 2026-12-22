@@ -14,5 +14,5 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import headless  # noqa: E402
 
 if __name__ == "__main__":
-    headless.run_check(__doc__, "fxmod_check", ["tools/tests/fxmod_test.cpp", "src/game/sa_teximage.cpp", "src/game/sa_rwpc.cpp"],
-                       deps=["src/game/sa_fxmod.h", "src/game/sa_teximage.h"], label="fxmod-check")
+    headless.run_check(__doc__, "fxmod_check", ["tools/tests/fxmod_test.cpp", "src/core/rw/teximage.cpp", "src/core/rw/rwpc.cpp"],
+                       deps=["src/game/sa_fxmod.h", "src/core/rw/teximage.h"], label="fxmod-check")

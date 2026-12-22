@@ -7,6 +7,7 @@
 
 Usage:  python3 tools/phone_tools_check.py [FILE]     default: the packed file of the lock in the cache; 2 when it is not made
 """
+import json
 import os
 import subprocess
 import sys
@@ -51,7 +52,8 @@ def main():
         print(("ok   " if ok else "FAIL ") + what)
         failures += 0 if ok else 1
 
-    modules = sorted(device_pack.tool_modules(device_pack.KIT_SCRIPTS))
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "games", "sa.json"), encoding="utf-8") as f:
+        modules = [os.path.basename(rel)[:-len(".py")] for rel in device_pack.kit_modules(json.load(f))]
     code = PROBE % (BLOCKED, BLOCKED, os.path.dirname(os.path.abspath(__file__)), modules, modules)
     r = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
     check(r.returncode == 0, "the kit's %d scripts load, hash and zip without %s%s" % (

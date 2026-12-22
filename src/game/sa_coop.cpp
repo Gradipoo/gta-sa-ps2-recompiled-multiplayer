@@ -1,7 +1,7 @@
 // [sa] See sa_coop.h. Addresses: SLUS_209.46 v1.03.
 #include "game/sa_coop.h"
 #include "game/sa_guest.h" // [sa] bugs3: inSpan / load
-#include "game/sa_padchoice.h" // [sa] PADASSIGN: which controller plays which player (rows, `pads`)
+#include "core/input/pad_choice.h" // [sa] PADASSIGN: which controller plays which player (rows, `pads`)
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
 #include "game/sa_script.h"
@@ -419,12 +419,12 @@ namespace gtasa::coop
 
         settings::setPageNote(page, [] { return modeText(); });
         settings::setPageNote("Keyboard & mouse", [] { return modeText(); });
-        padchoice::registerSettings(); // [sa] PADASSIGN: the "Which controller" rows after these
+        core::padchoice::registerSettings(); // [sa] PADASSIGN: the "Which controller" rows after these
     }
 
     void frame()
     {
-        padchoice::frame(); // [sa] PADASSIGN
+        core::padchoice::frame(); // [sa] PADASSIGN
         const int mode = g_mode.load();
         const int pads = platform::gamepadCount();
         const bool ready = gtasa::trainer::playerReady();
@@ -513,7 +513,7 @@ namespace gtasa::coop
         });
         // pad2 on [NAME] | off | hold HEXBUTTONS | stick LX LY [RX RY] | trigger L R (0..1): a stand-in gamepad (hidden runs see no real one). Buttons are
         // platform::GamepadButton bits: 1 South, 2 East, 4 West, 8 North, 0x10 Back, 0x20 Start, ...
-        padchoice::install(); // [sa] PADASSIGN: `pads`
+        core::padchoice::install(); // [sa] PADASSIGN: `pads`
         ps2control::addCommand("pad2", [](const std::string &args, ps2control::Reply reply) {
             static std::mutex mu;
             static uint32_t buttons = 0;

@@ -51,7 +51,9 @@ public class BuildService extends Service {
     // the notification's second line, in the launcher's language: while paused for heat, and the stage names in the order
     // of launcher/model/phone_build.h stageIndex (build tools, disc, translate, compile, pack)
     private static final String EXTRA_PAUSED = "paused", EXTRA_LIMIT = "limit", EXTRA_HELD = "held", EXTRA_STAGES = "stages";
-    private static final int REQUEST_FIXED = 4; // disc, title, done, failed; paused, limit, held and the stages follow
+    private static final String EXTRA_FOLDER = "folder"; // the build's folder in the app's files (launcher/model/phone_build.h)
+    // what a request holds, in order; the stage names follow
+    private static final String[] REQUEST = {EXTRA_DISC, EXTRA_TITLE, EXTRA_DONE, EXTRA_FAILED, EXTRA_PAUSED, EXTRA_LIMIT, EXTRA_HELD, EXTRA_FOLDER};
     // the wake lock is held a few minutes at a time and renewed from the 5 s tick: a build of hours keeps the phone awake,
     // and a lock nobody renews (this process gone wrong) lets go by itself
     private static final long AWAKE_MS = 10 * 60 * 1000L;
@@ -79,22 +81,15 @@ public class BuildService extends Service {
         return false;
     }
 
-    /** request: disc, notification title, done text, failed text */
+    /** request: REQUEST's texts, then the stage names */
     static void start(Activity a, String[] request) {
         if (Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             a.requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 0x5A11);
         Intent i = new Intent(a, BuildService.class);
-        String[] names = {EXTRA_DISC, EXTRA_TITLE, EXTRA_DONE, EXTRA_FAILED};
-        for (int k = 0; k < names.length && k < request.length; k++)
-            i.putExtra(names[k], request[k]);
-        if (request.length > REQUEST_FIXED)
-            i.putExtra(EXTRA_PAUSED, request[REQUEST_FIXED]);
-        if (request.length > REQUEST_FIXED + 1)
-            i.putExtra(EXTRA_LIMIT, request[REQUEST_FIXED + 1]);
-        if (request.length > REQUEST_FIXED + 2)
-            i.putExtra(EXTRA_HELD, request[REQUEST_FIXED + 2]);
-        if (request.length > REQUEST_FIXED + 3)
-            i.putExtra(EXTRA_STAGES, java.util.Arrays.copyOfRange(request, REQUEST_FIXED + 3, request.length));
+        for (int k = 0; k < REQUEST.length && k < request.length; k++)
+            i.putExtra(REQUEST[k], request[k]);
+        if (request.length > REQUEST.length)
+            i.putExtra(EXTRA_STAGES, java.util.Arrays.copyOfRange(request, REQUEST.length, request.length));
         a.startForegroundService(i);
     }
 
@@ -148,7 +143,7 @@ public class BuildService extends Service {
         awake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sa:build");
         awake.setReferenceCounted(false); // one release in end() whatever the number of acquire()s; each acquire(timeout) restarts the timeout
         awake.acquire(AWAKE_MS);
-        File root = new File(getFilesDir(), "phonebuild");
+        File root = new File(getFilesDir(), text(intent, EXTRA_FOLDER, "phonebuild"));
         buildRoot = root;
         power.addThermalStatusListener(status -> cool(root, status));
         handler.postDelayed(new Runnable() {

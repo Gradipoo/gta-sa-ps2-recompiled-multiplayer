@@ -23,7 +23,7 @@
 
 #include "game/sa_addr.h"
 #include "game/sa_ee_check.h"
-#include "game/sa_hook.h"
+#include "core/guest/hook.h"
 #include "game/sa_vu0_native.h"
 #include "runtime/ps2_control.h"
 #include "util/env.h"
@@ -448,7 +448,7 @@ namespace gtasa::eenative
         static R5900Context start, result;
         bytes = bytes < kMax ? bytes : kMax;
         bytes2 = bytes2 < kMax ? bytes2 : kMax;
-        const sa_hook::CheckpointDefer defer(&runtime->eeScheduler()); // both run to their end
+        const core::hook::CheckpointDefer defer(&runtime->eeScheduler()); // both run to their end
         const uint32_t entry = ctx->pc;
         start = *ctx;
         std::memcpy(before[0], out, bytes);
@@ -481,7 +481,7 @@ namespace gtasa::eenative
         static std::vector<uint8_t> before(kBytes), mine(kBytes);
         static uint8_t padBefore[PS2_SCRATCHPAD_SIZE], padMine[PS2_SCRATCHPAD_SIZE];
         static R5900Context start, result;
-        const sa_hook::CheckpointDefer defer(&runtime->eeScheduler());
+        const core::hook::CheckpointDefer defer(&runtime->eeScheduler());
         start = *ctx;
         std::memcpy(before.data(), rdram, kBytes);
         std::memcpy(padBefore, g_ps2ScratchpadHost, sizeof(padBefore));
@@ -613,12 +613,12 @@ namespace gtasa::eenative
             constexpr auto wrappers = selfWrappers(std::make_index_sequence<kSelfCount>{});
             for (size_t i = 0; i < kSelfCount; ++i)
                 if (runtime.lookupFunction(ad::kSelfCalling[i].start) == ps2OriginalFunction(ad::kSelfCalling[i].start)) // not under another hook
-                    sa_hook::replace(runtime, ad::kSelfCalling[i].start, wrappers[i], g_self[i], "self-calls");
+                    core::hook::replace(runtime, ad::kSelfCalling[i].start, wrappers[i], g_self[i], "self-calls");
         }
         if (sa_env::defaultOn("SA_MTX_NATIVE"))
-            sa_hook::replace(runtime, ad::kFnMatrixMultiply, &matrixHook, g_matrix, "matrix");
+            core::hook::replace(runtime, ad::kFnMatrixMultiply, &matrixHook, g_matrix, "matrix");
         if (sa_env::defaultOn("SA_COL_NATIVE"))
-            sa_hook::replace(runtime, ad::kFnSphereTriangles, &spheresHook, g_spheres, "collision");
+            core::hook::replace(runtime, ad::kFnSphereTriangles, &spheresHook, g_spheres, "collision");
         installScene(runtime);
         ps2control::addCommand("natives", [](const std::string &args, ps2control::Reply reply) { // natives touch|frames|visible|packets|particles|all|time on|off
             const auto has = [&args](const char *word) { return args.find(word) != std::string::npos; };

@@ -50,6 +50,10 @@ def zlib_args(tag):
     return ["-I", src, "-I", os.path.join(out, "include")], objects
 
 
+# the sources of the mod installer (core::modinstall::install), for every check that links it
+MOD_INSTALLER = ("src/core/mods/mod_install.cpp", "src/core/mods/mod_clickteam.cpp", "src/util/unarc.cpp", "src/platform/memory.cpp")
+
+
 def build_test(tag, sources, exe_name=None, out_dir=None, deps=(), flags=FLAGS, includes=(), libs=(), label=None,
                fail_hint="", incremental=True, windows_exe=True):
     """Compiles `sources` (paths from the repository root; src/ and `includes` on the include path, then `libs`) into

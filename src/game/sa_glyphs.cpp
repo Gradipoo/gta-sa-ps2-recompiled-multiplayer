@@ -1,4 +1,4 @@
-// [sa] See sa_glyphs.h.
+// [sa] See sa_glyphs.h. Which device the prompts name, and the pads' names, are core/input/prompt_device.cpp.
 #include "game/sa_glyphs.h"
 #include "util/clock.h" // sa_clock::nowMs
 #include "util/str.h" // sa_util string helpers (trimChars, splitVerb)
@@ -7,15 +7,12 @@
 #include "game/sa_controls.h"
 #include "game/sa_trainer.h" // notify
 #include "ui/gametext.h" // tr
-#include "platform/input_router.h" // the touch controls' share of the pad (frame)
 #include "platform/platform.h"
-#include "platform/touch/touch.h"   // the on-screen controls (Device::Touch: pressCount, touchPrimary)
 #include "runtime/ps2_control.h"
 #include "runtime/ps2_side_executor.h"
 #include "settings/settings.h"
-#include "util/settings_rows.h"
 #include "game/sa_addr.h"
-#include "game/sa_hook.h"
+#include "core/guest/hook.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 
@@ -29,6 +26,12 @@
 
 namespace gtasa::glyphs
 {
+    using core::prompts::active;
+    using core::prompts::Button;
+    using core::prompts::Device;
+    using core::prompts::deviceName;
+    using core::prompts::name;
+
     namespace
     {
         // CFont (SLUS_209.46). The string is $a0 except where noted. GetNumberLines (0x2a6fd0) and the print path of
@@ -42,20 +45,8 @@ namespace gtasa::glyphs
         constexpr uint32_t kSlotSize = 1024u; // a rewritten string (the game's longest help text is ~400 bytes)
         constexpr uint32_t kSlots = 16u;      // ring: a rewritten string lives until 15 more were made
 
-        enum Setting
-        {
-            SetAuto,
-            SetPlayStation,
-            SetXbox,
-            SetNintendo,
-            SetKeyboard,
-            SetTouch,
-        };
-
-        const bool g_envOff = sa_env::off("SA_GLYPHS");
+        const bool g_envOff = core::prompts::symbolsOnly();                  // SA_GLYPHS=0
         std::atomic<bool> g_on{!g_envOff};                                   // `glyphs on|off`
-        std::atomic<bool> g_simPad{false}; // glyphs sim pad: one frame of "a gamepad button" (tests; hidden runs have no pad)
-        std::atomic<int> g_last{static_cast<int>(Device::Keyboard)};         // Auto: the device used last
         std::atomic<uint64_t> g_rewritten{0}, g_seen{0};                     // `glyphs` statistics
         std::atomic<int64_t> g_climbSaid{-1}; // ms, the last time the game's throttle help named the pitch keys too (rewrite, flyHint)
         uint32_t g_ring = 0;                                                 // guest address of the slots (game thread)
@@ -63,16 +54,6 @@ namespace gtasa::glyphs
         bool g_ringFailed = false;
         PS2Runtime::RecompiledFunction g_origPrint = nullptr, g_origLines = nullptr, g_origProcess = nullptr,
                                        g_origRect = nullptr, g_origWidth = nullptr;
-
-        Device padDevice()
-        {
-            switch (platform::gamepadFamily())
-            {
-            case platform::GamepadFamily::PlayStation: return Device::PlayStation;
-            case platform::GamepadFamily::Nintendo: return Device::Nintendo;
-            default: return Device::Xbox;
-            }
-        }
 
         // ---- names ----
         int bound(const char *action) { return settings::value(std::string("controls.k_") + action); }
@@ -169,22 +150,6 @@ namespace gtasa::glyphs
             }
         }
 
-        const char *padName(Button b, Device d)
-        {
-            const int i = static_cast<int>(b);
-            //                                  Cross       Circle    Square    Triangle    Up           Down           Left           Right           L1    L2    L3    R1    R2    R3    Start    Select
-            static const char *const kPs[] = {"Cross", "Circle", "Square", "Triangle", "Up", "Down", "Left", "Right", "L1", "L2", "L3", "R1", "R2", "R3", "Start", "Select"};
-            static const char *const kXbox[] = {"A", "B", "X", "Y", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "LB", "LT", "LS", "RB", "RT", "RS", "Menu", "View"};
-            // SDL maps by position: the bottom button (Cross) is B on a Nintendo pad, the right one (Circle) A
-            static const char *const kNin[] = {"B", "A", "Y", "X", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "L", "ZL", "LS", "R", "ZR", "RS", "+", "-"};
-            switch (d)
-            {
-            case Device::Xbox: return kXbox[i];
-            case Device::Nintendo: return kNin[i];
-            default: return kPs[i];
-            }
-        }
-
         // The game's token letter -> button (CFont's token parser 0x2a7f20: x o q t u d < > k m a j v c, either case)
         bool tokenButton(char c, Button &b)
         {
@@ -256,17 +221,6 @@ namespace gtasa::glyphs
             return s + " keys";
         }
 
-        bool replacePhrase(std::string &s, const char *from, const std::string &to)
-        {
-            bool any = false;
-            for (size_t at = s.find(from); at != std::string::npos; at = s.find(from, at + to.size()))
-            {
-                s.replace(at, std::strlen(from), to);
-                any = true;
-            }
-            return any;
-        }
-
         // [sa] The lessons of the schools say where to push the left stick ("pull back on the left analog stick to lift the nose"). With the
         // keys' names alone that read "pull back on the W/A/S/D keys", and S is the brake: each direction becomes its own key.
         void nameStickDirections(std::string &s)
@@ -298,10 +252,10 @@ namespace gtasa::glyphs
             for (const Phrase &p : phrases)
             {
                 std::string said = p.said, to = p.key;
-                replacePhrase(s, said.c_str(), to);
+                sa_util::replaceEvery(s, said.c_str(), to);
                 said[0] = static_cast<char>(said[0] - 'a' + 'A');
                 to[0] = static_cast<char>(to[0] - 'a' + 'A');
-                replacePhrase(s, said.c_str(), to);
+                sa_util::replaceEvery(s, said.c_str(), to);
             }
         }
 
@@ -315,19 +269,6 @@ namespace gtasa::glyphs
                     return true;
             }
             return d == Device::Keyboard && (std::strstr(s, "analog stick") || std::strstr(s, "Analog stick"));
-        }
-
-        Device setting()
-        {
-            switch (settings::value("controls.prompts"))
-            {
-            case SetPlayStation: return Device::PlayStation;
-            case SetXbox: return Device::Xbox;
-            case SetNintendo: return Device::Nintendo;
-            case SetKeyboard: return Device::Keyboard;
-            case SetTouch: return Device::Touch;
-            default: return static_cast<Device>(g_last.load(std::memory_order_relaxed));
-            }
         }
 
         // ---- the font hooks (game thread) ----
@@ -423,7 +364,7 @@ namespace gtasa::glyphs
             rewriteArg(rdram, ctx, runtime, 4);
             const uint32_t ra = GPR_U32(ctx, 31);
             g_origPrint(rdram, ctx, runtime); // leaves by a tail jump to the line processor: run on until that is done too
-            if (ctx->pc != ra && !sa_hook::finishGuestCall(ra, rdram, ctx, runtime))
+            if (ctx->pc != ra && !core::hook::finishGuestCall(ra, rdram, ctx, runtime))
                 return; // cut short: the next text sets its own scale
             std::memcpy(rdram + addr::kFontScaleX, scale, sizeof(scale));
         }
@@ -436,48 +377,10 @@ namespace gtasa::glyphs
         }
     }
 
-    const char *deviceName(Device d)
+    std::string keyboardName(Button b)
     {
-        switch (d)
-        {
-        case Device::Keyboard: return "keyboard";
-        case Device::PlayStation: return "playstation";
-        case Device::Xbox: return "xbox";
-        case Device::Nintendo: return "nintendo";
-        case Device::Touch: return "touch";
-        }
-        return "?";
-    }
-
-    Device active()
-    {
-        if (g_envOff)
-            return Device::PlayStation;
-        return setting();
-    }
-
-    std::string name(Button b, Device d)
-    {
-        if (d == Device::Touch)
-        {
-            // The on-screen controls are drawn as the PlayStation symbols (neon rings, L1 / R1 tabs: touch_overlay.cpp), no
-            // word (GAS, BRAKE ...) is on them any more, so the prompt names the symbol the player sees. Only the top row's
-            // two buttons are words.
-            if (b == Button::Start)
-                return "Pause";
-            if (b == Button::Select)
-                return "Camera";
-            return padName(b, Device::PlayStation);
-        }
-        if (d != Device::Keyboard)
-            return padName(b, d);
         const int k = keyFor(b);
         return k ? platform::keyName(k) : "";
-    }
-
-    bool padPrompts()
-    {
-        return !g_envOff && active() != Device::Keyboard;
     }
 
     std::string rewrite(const std::string &text, Device d)
@@ -529,10 +432,10 @@ namespace gtasa::glyphs
         {
             nameStickDirections(out);
             const std::string move = moveKeys();
-            replacePhrase(out, "left analog stick", move);
-            replacePhrase(out, "Left analog stick", move);
-            replacePhrase(out, "right analog stick", "mouse");
-            replacePhrase(out, "Right analog stick", "Mouse");
+            sa_util::replaceEvery(out, "left analog stick", move);
+            sa_util::replaceEvery(out, "Left analog stick", move);
+            sa_util::replaceEvery(out, "right analog stick", "mouse");
+            sa_util::replaceEvery(out, "Right analog stick", "Mouse");
             // [sa] "Supply Lines" explains throttle, rudder and guns, never how to climb: its throttle help (the only one that names
             // Cross and Square to who flies a toy plane) says it too. English like the keys above: the game's font has no other letters for sure
             bool heli = false, remote = false;
@@ -544,16 +447,6 @@ namespace gtasa::glyphs
             }
         }
         return out;
-    }
-
-    void registerSettings()
-    {
-        settings::Rows{"Keyboard & mouse", "Button prompts"}.choice(
-            "controls.prompts", "Button prompts",
-            "Which button names the game shows. Auto follows what you used last.",
-            {{"Auto", SetAuto}, {"PlayStation", SetPlayStation}, {"Xbox", SetXbox}, {"Nintendo", SetNintendo},
-             {"Keyboard & mouse", SetKeyboard}, {"Touch controls", SetTouch}},
-            SetAuto, "SA_PROMPTS");
     }
 
     // [sa] The arrow keys are not what a keyboard player tries first to climb, and the game seldom says it. "Supply Lines" explains the
@@ -595,55 +488,7 @@ namespace gtasa::glyphs
     void frame()
     {
         flyHint();
-        const float mouse = platform::takeRealMouseActivity(); // every frame: drains what this frame's events added
-        // A controller plugged in (or taken out) and a touch screen with no press yet are a device change too: the
-        // prompts must not wait for the first button press to stop naming keys. The count is real controllers only
-        // (gamepadConnected() also counts the on-screen touch pad).
-        static int padsSeen = -1;
-        const int pads = platform::gamepadCount();
-        if (pads != padsSeen)
-        {
-            const bool first = padsSeen < 0;
-            const int before = padsSeen;
-            padsSeen = pads;
-            const Device now = static_cast<Device>(g_last.load(std::memory_order_relaxed));
-            if (pads > 0 && pads > before)
-            {
-                if (settings::value("controls.pad_roles") != 1)
-                    g_last.store(static_cast<int>(padDevice()), std::memory_order_relaxed);
-            }
-            else if (pads == 0 && (first || now == Device::PlayStation || now == Device::Xbox || now == Device::Nintendo))
-                g_last.store(static_cast<int>(touch::touchPrimary() ? Device::Touch : Device::Keyboard), std::memory_order_relaxed);
-        }
-        // a press on the on-screen touch controls: the touch prompts
-        static uint64_t touchSeen = touch::pressCount();
-        if (const uint64_t n = touch::pressCount(); n != touchSeen)
-        {
-            touchSeen = n;
-            g_last.store(static_cast<int>(Device::Touch), std::memory_order_relaxed);
-            return;
-        }
-        // a gamepad button, a stick or trigger well off centre: the gamepad (player 1's: platform::gamepadButton is
-        // empty when the pad plays player 2). The touch controls' share of the merged pad is not a gamepad's.
-        bool pad = g_simPad.exchange(false);
-        if (platform::gamepadConnected())
-        {
-            const input::VirtualPad vp = input::virtualPad();
-            for (int b = 0; b < platform::GAMEPAD_BUTTON_COUNT && !pad; ++b)
-                pad = platform::gamepadButton(static_cast<platform::GamepadButton>(b)) && !(vp.buttons >> b & 1u);
-            for (int a = 0; a < platform::AXIS_COUNT && !pad; ++a)
-                pad = std::fabs(platform::gamepadAxis(static_cast<platform::GamepadAxis>(a))) > 0.5f && std::fabs(vp.axes[a]) < 0.5f;
-        }
-        if (pad)
-        {
-            g_last.store(static_cast<int>(padDevice()), std::memory_order_relaxed);
-            return;
-        }
-        bool keys = mouse > 2.0f;
-        for (int k = platform::KEY_SPACE; k <= platform::KEY_WHEEL_DOWN && !keys; ++k)
-            keys = ps2control::keyDown(k);
-        if (keys)
-            g_last.store(static_cast<int>(Device::Keyboard), std::memory_order_relaxed);
+        core::prompts::frame();
     }
 
     void install(PS2Runtime &runtime)
@@ -672,7 +517,7 @@ namespace gtasa::glyphs
                 Device d;
                 if (!parseDevice(rest, d))
                     return reply("error glyphs last keyboard|playstation|xbox|nintendo|touch");
-                g_last = static_cast<int>(d);
+                core::prompts::setLast(d);
                 return reply("ok");
             }
             if (verb == "sim") // glyphs sim mouse|pad|key: one frame of that device's use, as frame() sees it
@@ -680,7 +525,7 @@ namespace gtasa::glyphs
                 if (rest == "mouse")
                     platform::noteRealMouseActivity(40.0f);
                 else if (rest == "pad")
-                    g_simPad = true;
+                    core::prompts::simulatePad();
                 else
                     return reply("error glyphs sim mouse|pad");
                 return reply("ok");
@@ -696,7 +541,7 @@ namespace gtasa::glyphs
             char out[256];
             std::snprintf(out, sizeof out, "ok on=%d env_off=%d setting=%d active=%s last=%s pad=%d family=%d ctx=%s seen=%llu rewritten=%llu",
                           g_on.load() ? 1 : 0, g_envOff ? 1 : 0, settings::value("controls.prompts"), deviceName(active()),
-                          deviceName(static_cast<Device>(g_last.load())), platform::gamepadConnected() ? 1 : 0,
+                          deviceName(core::prompts::lastDevice()), platform::gamepadConnected() ? 1 : 0,
                           static_cast<int>(platform::gamepadFamily()), controls::contextName(controls::context()),
                           static_cast<unsigned long long>(g_seen.load()), static_cast<unsigned long long>(g_rewritten.load()));
             reply(out);
@@ -706,11 +551,11 @@ namespace gtasa::glyphs
             std::fprintf(stderr, "[sa-glyphs] SA_GLYPHS=0: PS2 button symbols\n");
             return;
         }
-        bool ok = sa_hook::replace(runtime, kFnPrintString, &printHook, g_origPrint, "glyphs");
-        ok = sa_hook::replace(runtime, kFnGetNumberLines, &fontHook<&g_origLines, 4>, g_origLines, "glyphs") && ok;
-        ok = sa_hook::replace(runtime, kFnProcessString, &fontHook<&g_origProcess, 5>, g_origProcess, "glyphs") && ok;
-        ok = sa_hook::replace(runtime, kFnGetTextRect, &fontHook<&g_origRect, 5>, g_origRect, "glyphs") && ok;
-        ok = sa_hook::replace(runtime, kFnGetStringWidth, &fontHook<&g_origWidth, 4>, g_origWidth, "glyphs") && ok;
+        bool ok = core::hook::replace(runtime, kFnPrintString, &printHook, g_origPrint, "glyphs");
+        ok = core::hook::replace(runtime, kFnGetNumberLines, &fontHook<&g_origLines, 4>, g_origLines, "glyphs") && ok;
+        ok = core::hook::replace(runtime, kFnProcessString, &fontHook<&g_origProcess, 5>, g_origProcess, "glyphs") && ok;
+        ok = core::hook::replace(runtime, kFnGetTextRect, &fontHook<&g_origRect, 5>, g_origRect, "glyphs") && ok;
+        ok = core::hook::replace(runtime, kFnGetStringWidth, &fontHook<&g_origWidth, 4>, g_origWidth, "glyphs") && ok;
         std::fprintf(stderr, "[sa-glyphs] button prompts follow the controller%s\n", ok ? "" : " (some font calls not hooked)");
     }
 }

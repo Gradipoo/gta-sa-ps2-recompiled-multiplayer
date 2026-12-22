@@ -94,6 +94,7 @@ namespace launcher
         UpdateJob *job = m_updateJob.get();
         job->thread = std::thread([job, request] {
             updatejob::Events events;
+            events.eventPrefix = core::kGame.eventPrefix;
             events.cancel = &job->cancel;
             events.line = [job](const std::string &line) {
                 {
@@ -176,7 +177,7 @@ namespace launcher
         }
         std::vector<std::string> argv = python;
         argv.insert(argv.end(), {"-I", "-X", "utf8", toolPath(root, "update_handoff.py"), "--pid", std::to_string(processId()), "--root", pathText(root), "--exe",
-                                 pathText(appImage() ? root / "GTASALauncher" : launcherTarget()), "--note", pathText(noteFile(*this))});
+                                 pathText(appImage() ? root / core::kGame.launcher : launcherTarget()), "--note", pathText(noteFile(*this)), "--build", toolPath(root, "build.py")});
         if (appImage()) // the image's launcher is read-only: the new one is built into the source, the old one is the way back
             argv.insert(argv.end(), {"--fallback", pathText(launcherTarget())});
         static std::unique_ptr<Process> helper; // outlives this launcher on purpose: it waits for it to end

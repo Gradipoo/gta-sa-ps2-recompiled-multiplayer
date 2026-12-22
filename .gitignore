@@ -76,6 +76,15 @@ sa.ini
 /GTASALauncher
 /GTASALauncher.app
 /GTASALauncher.exe
+/BullyLauncher
+/BullyLauncher.app
+/BullyLauncher.exe
+/GTAStoriesLauncher
+/GTAStoriesLauncher.app
+/GTAStoriesLauncher.exe
+# the build folder chosen for a game (Setup > Folder)
+/games/bully/.bully-build-dir
+/games/stories/.vcs-build-dir
 
 # screenshots and performance logs written next to the binary or in the working directory, local mods, editor / OS litter
 screenshots/
@@ -97,6 +106,7 @@ perf_*.csv
 *.dmg
 *.pkg
 *.sapack
+*.bullypack
 *.ipa
 *.xcarchive
 *.dmg.sha256

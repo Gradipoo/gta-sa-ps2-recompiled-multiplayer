@@ -39,6 +39,7 @@
 
 #include "game/sa_camview.h" // camview::toCamera
 #include "game/sa_display.h"
+#include "core/rw/widescreen.h" // [sa] viewScale: the view widened to the picture
 #include "game/sa_wideids.h"
 #include "ps2_runtime.h"
 
@@ -92,8 +93,15 @@ namespace spawn
         bool g_havePrevPlayer = false;
         int g_off = 0; // SA_SPAWN_OFF bit mask (experiments): 1 car creation rejection, 2 car removal skip, 4 ped removal skip, 8 ped take-back, 16 time gate
         bool policyOn() { return g_policy.load() && !g_grace.load(); }
+        // [sa] Quiet traffic (SA_CAR_QUIET=1: on, default off): the car half of the policy runs even with Realistic spawning off, so a new car is not made in
+        // plain sight and a car in view is not removed (peds keep the game's own rules). SA_CAR_PARKED=0: parked cars may still appear in view.
+        std::atomic<bool> g_carQuiet{false};
+        bool g_carParked = true;
+        float g_parkedFrac = 1.0f; // SA_CAR_PARKED_FRAC: a parked car in view is made only beyond this fraction of the draw range
+        bool carPolicyOn() { return (g_policy.load() || g_carQuiet.load()) && !g_grace.load(); }
         float g_margin = 12.0f;      // degrees added to the half angles (removal / 'wide' statistics)
         float g_spawnMargin = 6.0f; // ... for judging a new car (the game's on-screen answer lags the camera by about a frame)
+        uint32_t g_parkedHeld = 0; // [sa] parked cars whose making was put off because the place was in view
         bool g_sightTime = true; // [sa] SA_SPAWN_SIGHT_TIME=0: line-of-sight answers are reused 8 frames, asked for everything in view (sa_popspawn_sight.h)
         bool g_holdTime = true;  // [sa] SA_SPAWN_HOLD_TIME=0: a vehicle / ped seen in view is not removed for 150 frames, without the 5 s
         float g_lastClose[7] = {}; // [sa] the last new car rejected as too close: distance to the player, to the camera, the entity's x y and the camera's x y
@@ -181,7 +189,7 @@ namespace spawn
             v.aspect = (aspect > 0.5f && aspect < 8.0f) ? aspect : 4.0f / 3.0f;
             const float tanFov = std::tan(fovDeg * 0.5f * 3.14159265f / 180.0f);
             float sx = 1.0f, sy = 1.0f; // [sa] the view widened to the picture (sa_display.cpp: Hor+ / Vert+)
-            display::viewScale(sx, sy);
+            core::rw::widescreen::viewScale(sx, sy);
             v.tanH = tanFov * sx;
             v.tanVReal = tanFov / (v.aspect * sy);
             // the game's planes are square (measured: x and z planes both 70 degrees at aspect 16:9), a superset of the picture;
@@ -504,7 +512,7 @@ namespace spawn
         // ped. If not it counts as seen, without a test (the policy's grace time does not count: the memory is needed right after it).
         bool sightWanted(int k, uint32_t e)
         {
-            return !g_sightTime || (g_policy.load() && !(g_off & (k == 0 ? 2 : 4)) && !(k == 1 && e == (rd32(kPlayerPed) & 0x1FFFFFFFu)));
+            return !g_sightTime || ((g_policy.load() || (k == 0 && g_carQuiet.load())) && !(g_off & (k == 0 ? 2 : 4)) && !(k == 1 && e == (rd32(kPlayerPed) & 0x1FFFFFFFu)));
         }
         // [sa] The answer for the removal hooks. ManagePed asks when it is about to remove the ped: always a test of this frame.
         // PossiblyRemoveVehicle asks for every car in every frame and decides afterwards: a test of this frame once the car is far
@@ -672,6 +680,9 @@ namespace spawn
         g_ramSize = ramSize;
         if (sa_env::off("SA_REALISTIC_SPAWN"))
             g_policy.store(false);
+        g_carQuiet.store(sa_env::is1("SA_CAR_QUIET")); // opt in: its frame cost is not measured on a quiet machine yet
+        g_carParked = sa_env::defaultOn("SA_CAR_PARKED");
+        g_parkedFrac = std::clamp(static_cast<float>(sa_env::doubleOr("SA_CAR_PARKED_FRAC", 1.0)), 0.3f, 2.0f);
         if (const auto e = sa_env::optDouble("SA_SPAWN_TP_GRACE"))
             g_graceSecs = std::clamp(static_cast<float>(*e), 0.0f, 120.0f);
         if (const auto e = sa_env::optInt("SA_SPAWN_OFF"))
@@ -1129,9 +1140,27 @@ namespace spawn
         }
     }
 
+    bool parkedCarInSight(const float at[3])
+    {
+        if (!g_carParked || !carPolicyOn() || (g_off & 1))
+            return false;
+        std::lock_guard<std::mutex> lock(g_mu);
+        if (!g_view.valid)
+            return false;
+        float dc;
+        if (!inView(at, 3.5f, g_hideMargin, dc, false) || occluded(0, at))
+            return false; // out of sight: it may be made now
+        const float pd = playerDist(at);
+        const float range = g_parkedFrac * vehVisRange();
+        if (dc >= range && (pd < 0 || pd >= range))
+            return false; // beyond what is drawn: nobody sees it appear
+        ++g_parkedHeld;
+        return true;
+    }
+
     bool deferVehicleRemoval(uint32_t vehicle)
     {
-        if (!policyOn() || (g_off & 2))
+        if (!carPolicyOn() || (g_off & 2))
             return false;
         std::lock_guard<std::mutex> lock(g_mu);
         if (!g_view.valid || !recentlyInView(0, vehicle & 0x1FFFFFFFu, 4.0f))
@@ -1193,7 +1222,7 @@ namespace spawn
         entityPos(e, p);
         const bool vis = inView(p, 3.5f, g_spawnMargin, d, true); // the picture's shape (aspect), not the game's taller planes
         ++g_gameOnScreenAtSpawn[gameAnswer ? 1 : 0][vis ? 1 : 0];
-        if (!policyOn())
+        if (!carPolicyOn())
             return -1;
         const float pd = playerDist(p);
         bool reject = false;
@@ -1367,6 +1396,7 @@ namespace spawn
         g_gameMs = 0;
         g_lastKeepMs = 0;
         g_closeKept = g_starveKept = 0;
+        g_parkedHeld = 0;
         g_gateRun[0] = g_gateRun[1] = g_gateSkip[0] = g_gateSkip[1] = 0;
         std::memset(g_gameOnScreenAtSpawn, 0, sizeof(g_gameOnScreenAtSpawn));
         std::memset(g_validate, 0, sizeof(g_validate));
@@ -1376,7 +1406,7 @@ namespace spawn
     void statsLine(char *buf, int n)
     {
         std::lock_guard<std::mutex> lock(g_mu);
-        std::string s = "ok policy=" + std::string(policyOn() ? "on" : "off") + " frames=" + std::to_string(g_frames);
+        std::string s = "ok policy=" + std::string(policyOn() ? "on" : "off") + " carquiet=" + std::to_string(g_carQuiet.load() ? 1 : 0) + " parkedheld=" + std::to_string(g_parkedHeld) + " frames=" + std::to_string(g_frames);
         char t[256];
         std::snprintf(t, sizeof(t), " fov_tanH=%.3f aspect=%.3f far=%.0f lod=%.2f visbase=%.0f visrange=%.0f gen=%.0f", g_view.tanH, g_view.aspect, g_view.farClip,
                       lodMult(), g_visBase, vehVisRange(), g_lastGenBase);

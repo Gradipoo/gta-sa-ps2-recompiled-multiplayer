@@ -383,7 +383,8 @@ namespace sa_util::unarc
                         for (size_t &n : inFolder)
                         {
                             const uint64_t v = c.number();
-                            checkCount(v);
+                            if (v > c.left() + 1) // each but the last has its size in the list
+                                damaged("a bad number");
                             checkCount(total += v);
                             n = static_cast<size_t>(v);
                         }
@@ -605,7 +606,7 @@ namespace sa_util::unarc
                     return;
                 if (id != kFiles)
                     damaged("its list of files is wrong");
-                const uint64_t count = c.number();
+                const uint64_t count = c.count(c.left()); // each has a name in the list
                 checkCount(count);
                 const size_t n = static_cast<size_t>(count);
                 entries.resize(n);

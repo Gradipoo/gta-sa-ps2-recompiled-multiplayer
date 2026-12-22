@@ -1,5 +1,5 @@
 """Does this mod work? The launcher's answer: what the game wrote at its last start (<mods>/modresults.ini) while the mod is
-unchanged since, else a careful guess from the file names. The same rules as src/game/sa_mod_status.h, which the game and the
+unchanged since, else a careful guess from the file names. The same rules as src/core/mods/mod_status.h, which the game and the
 launcher's C++ use (its header says what each chip means); tools/mods_parity_check.py compares the two. Used by tools/mods.py."""
 import os
 import stat

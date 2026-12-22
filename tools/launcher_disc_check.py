@@ -12,6 +12,9 @@ descriptor, says how long the image should be; a file shorter than that is cut o
   * a header that fits no disc (a text file) is still "not_iso"
   * `--delete-disc F --within DIR` removes a file inside DIR, and refuses (leaving it) a file outside DIR, a file that is not an .iso,
     and a path that escapes DIR with ".."
+  * a compressed copy (`--compress-disc F --to F.chd`) holds the same disc, sector for sector, for tools/chd.py (the launcher has
+    compared it through the game's reader by then), `--check-disc` says the same about both, and a .chd that is cut off, damaged or
+    needs another one is refused with its own words
   * the Disc step draws offscreen at phone and tablet sizes, in English and German, with the explanation and the "Delete this
     file" button where the file is the app's own (SA_HOME) and the other explanation where it is not; the pictures differ
 
@@ -20,11 +23,15 @@ Exit code 0 when everything holds. Nothing is installed, no window opens, nothin
 """
 import json
 import os
+import random
 import shutil
 import struct
 import subprocess
 import sys
 import tempfile
+
+import chd
+import sa_disc
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 failures = []
@@ -91,6 +98,42 @@ def result(launcher, *args, env=None):
         return {}
 
 
+def compressed_disc(launcher, folder):
+    """The .chd reader and writer: src/disc/chd_reader.cpp, launcher/model/disc_shrink.cpp and tools/chd.py, on one made-up disc."""
+    iso, packed = os.path.join(folder, "small.iso"), os.path.join(folder, "small.chd")
+    make_iso(iso, 600 * SECTOR, sectors=600)
+    noise, sectors = random.Random(7), []
+    for i in range(40, 600):  # text that packs, noise that does not, empty and repeated sectors
+        sectors.append((b"sector %d " % i * 300, noise.getrandbits(SECTOR * 8).to_bytes(SECTOR, "big"), bytes(SECTOR), b"again" * 500)[i % 4][:SECTOR])
+    with open(iso, "r+b") as f:
+        f.seek(40 * SECTOR)
+        f.write(b"".join(sectors))
+    with open(iso, "rb") as f:
+        disc = f.read()
+    r = run(launcher, "--compress-disc", iso, "--to", packed)
+    check(r.returncode == 0 and os.path.getsize(packed) < len(disc) * 2 // 3, "a smaller copy is made (%s)" % r.stdout.strip()[-60:])
+    with open(iso, "rb") as f:
+        check(f.read() == disc, "the .iso is as it was")
+    with open(packed, "rb") as f:
+        copy = chd.ChdFile(f)
+        check(copy.size == len(disc) and copy.read(0, len(disc)) == disc, "tools/chd.py reads the same disc from it")
+        data = f.seek(0) or f.read()
+    a, b = result(launcher, "--check-disc", iso), result(launcher, "--check-disc", packed)
+    check(a.get("code") == "unsupported_build" and a == b, "the launcher says the same about both (%s)" % b.get("code"))
+    r = run(launcher, "--compress-disc", iso, "--to", packed)
+    check(r.returncode != 0 and os.path.getsize(packed) == len(data) and not os.path.exists(packed + ".part"), "a file that is there is not written over")
+    bad, at = os.path.join(folder, "bad.chd"), struct.unpack(">Q", data[40:48])[0]  # the list of its blocks
+    for what, content, code, needle in (("cut off", data[:len(data) * 2 // 3], "truncated", "incomplete"),
+                                        ("needs another .chd", data[:104] + b"1" * 20 + data[124:], "not_iso", "another .chd"),
+                                        ("of an old version", data[:12] + struct.pack(">I", 4) + data[16:], "not_iso", "very old"),
+                                        ("damaged", data[:at + 40] + bytes(40) + data[at + 80:], "not_iso", "can't be read")):
+        with open(bad, "wb") as f:
+            f.write(content)
+        r = result(launcher, "--check-disc", bad)
+        check(r.get("code") == code and needle in r.get("message", ""), "a .chd, %s: %s" % (what, r.get("message", "")[:70]))
+        check(sa_disc.check(bad)["ok"] is False, "... and tools/sa_disc.py refuses it")
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     keep = None
@@ -147,7 +190,7 @@ def main():
         r = result(launcher, "--check-disc", raw)
         check(r.get("code") == "not_iso" and "raw 2352-byte" in r.get("message", "") and "does not work" in r.get("message", ""),
               "a raw .bin is told that renaming does not work (%s)" % r.get("message", "")[:60])
-        for name, needle in (("a.cue", "only describes"), ("a.chd", "chdman extractdvd"), ("a.cso", "maxcso --decompress game.cso"),
+        for name, needle in (("a.cue", "only describes"), ("a.chd", "readable disc image"), ("a.cso", "maxcso --decompress game.cso"),
                              ("a.zip", "7-Zip"), ("a.nrg", "AnyBurn")):
             path = os.path.join(outside, name)
             with open(path, "wb") as f:
@@ -159,6 +202,8 @@ def main():
             f.write(b"x" * 100000)
         r = result(launcher, "--check-disc", junk)
         check(r.get("code") == "not_iso" and "not a plain disc image" in r.get("message", ""), "a .bin of something else is not told to be renamed")
+
+        compressed_disc(launcher, outside)
 
         # deleting: only a .iso inside the folder named
         d = result(launcher, "--delete-disc", full, "--within", home)

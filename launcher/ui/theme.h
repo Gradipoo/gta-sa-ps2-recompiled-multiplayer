@@ -5,6 +5,7 @@
 // launcher this one grew from.)
 #pragma once
 
+#include "core/game.h"
 #include "core/math.h"
 #include "util/env.h" // environment switches: the one parser (docs/HELPERS.md)
 
@@ -88,7 +89,7 @@ namespace theme
         .contrail = rgb(0xFFD8B0),
     };
 
-    inline constexpr Palette kLightPalette{ // dup-ok: the same fields as the dark palette with other colours
+    inline constexpr Palette kLightPalette{
         .night = rgb(0xFBF4EA),
         .base = rgb(0xFFFFFF),
         .surface = rgb(0xFFFFFF),
@@ -118,7 +119,7 @@ namespace theme
         .logFill = rgb(0xFFFBF6),
         .well = rgb(0xFFFFFF),
         .wellBottom = rgb(0xFFF9F1),
-        .wellGlow = rgb(0xFFEBD2), // dup-ok: the same fields as the dark palette with other colours
+        .wellGlow = rgb(0xFFEBD2),
         .wellGlowBottom = rgb(0xFFDDB6),
         .sky = rgb(0xFFDDB8),
         .sea = rgb(0xF3D8C0),
@@ -129,6 +130,10 @@ namespace theme
         .contrail = rgb(0xFFFFFF),
     };
 
+}
+#include "theme_faces.h" // the other faces' palettes, and kFaces
+namespace theme
+{
     // the palette in use: between the two while it changes (apply)
     inline Palette current = kDarkPalette;
     inline float darkness = 1; // 1 dark, 0 light
@@ -157,16 +162,25 @@ namespace theme
         return look;
     }
 
-    // every colour, blended: 0 is light, 1 is dark (a switch crossfades)
+    inline core::Face faceWas = core::kTitles[0].face, faceNow = core::kTitles[0].face; // another title opened: from one to the other
+    inline float faceMix = 1;
+    // how much of a face is in what is drawn now: 1 it alone, 0 nothing of it
+    inline float faceShare(core::Face f) { return (faceNow == f ? faceMix : 0) + (faceWas == f ? 1 - faceMix : 0); }
+
+    // every colour, blended: 0 is light, 1 is dark (a switch crossfades), and from the last title's face to the open one's
     inline void apply(float dark)
     {
         static_assert(sizeof(Palette) % sizeof(Color) == 0);
         constexpr int n = int(sizeof(Palette) / sizeof(Color));
-        const Color *a = reinterpret_cast<const Color *>(&kLightPalette);
-        const Color *b = reinterpret_cast<const Color *>(&kDarkPalette);
+        auto colours = [](const Palette *p) { return reinterpret_cast<const Color *>(p); };
+        const FacePalettes &now = kFaces[int(faceNow)], &was = kFaces[int(faceWas)];
         Color *out = reinterpret_cast<Color *>(&current);
         for (int i = 0; i < n; ++i)
-            out[i] = core::mix(a[i], b[i], dark);
+        {
+            out[i] = core::mix(colours(now.light)[i], colours(now.dark)[i], dark);
+            if (faceMix < 1)
+                out[i] = core::mix(core::mix(colours(was.light)[i], colours(was.dark)[i], dark), out[i], faceMix);
+        }
         if (const int look = backdropLook(); look > 0)
         {
             const BackdropLook &L = kBackdropLooks[look];

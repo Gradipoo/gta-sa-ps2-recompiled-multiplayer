@@ -51,6 +51,9 @@ FetchContent_MakeAvailable(zlib)
 # The touch controls (docs/PLATFORM_RULES.md): one implementation for every platform; their layout (layouts/default.json)
 # is compiled in as a string.
 set(_sa_touch_json "${CMAKE_CURRENT_SOURCE_DIR}/touch/layouts/default.json")
+if(SA_TOUCH_LAYOUT_FILE) # another game's buttons (games/<name>/game.cmake)
+    set(_sa_touch_json "${SA_TOUCH_LAYOUT_FILE}")
+endif()
 set(_sa_touch_inc "${CMAKE_CURRENT_BINARY_DIR}/touch_gen/touch_layout_default.inc")
 add_custom_command(OUTPUT "${_sa_touch_inc}"
                    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/touch_gen"
@@ -95,6 +98,7 @@ add_library(sa_platform STATIC
     cpu.cpp
     memory.cpp
     env_file.cpp
+    orientation.cpp
     touch/touch.cpp
     touch/touch_controller.cpp
     touch/touch_editor.cpp
@@ -111,12 +115,23 @@ add_library(sa_platform STATIC
 target_include_directories(sa_platform PUBLIC "${CMAKE_SOURCE_DIR}/src"
                            PRIVATE "${imgui_SOURCE_DIR}/backends" "${zlib_SOURCE_DIR}" "${zlib_BINARY_DIR}"
                                    "${CMAKE_CURRENT_BINARY_DIR}/touch_gen")
-target_link_libraries(sa_platform PUBLIC imgui PRIVATE SDL3::SDL3-static zlibstatic)
+# ON: the program is a library that is loaded into another one that has SDL and the phone's glue (src/android) already; both
+# come from there, one copy for the process. The library must be linked so that these names may stay open.
+option(SA_PLATFORM_HOSTED "SDL and src/android come from the program this library is loaded into" OFF)
+if(SA_PLATFORM_HOSTED)
+    target_link_libraries(sa_platform PUBLIC imgui PRIVATE SDL3::Headers zlibstatic)
+else()
+    target_link_libraries(sa_platform PUBLIC imgui PRIVATE SDL3::SDL3-static zlibstatic)
+endif()
+if(IOS)
+    target_sources(sa_platform PRIVATE "${CMAKE_SOURCE_DIR}/src/ios/ios_orientation.mm")
+    set_source_files_properties("${CMAKE_SOURCE_DIR}/src/ios/ios_orientation.mm" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+endif()
 # [android] The on-screen controls' JNI bridge (docs/ANDROID.md "Touch controls"): in the platform library, so the
 # graphics test and the game both have it (platform_sdl3.cpp's references pull it, and its JNI entry points, out of the
 # archive). The stats overlay's numbers (platform::beginFrame counts the frames), the controller chooser and power and
 # heat (ADPF hints, thermal readings from platform::waitNextFrame) likewise.
-if(ANDROID)
+if(ANDROID AND NOT SA_PLATFORM_HOSTED)
     target_sources(sa_platform PRIVATE "${CMAKE_SOURCE_DIR}/src/android/touch_controls.cpp"
                                        "${CMAKE_SOURCE_DIR}/src/android/stats.cpp"
                                        "${CMAKE_SOURCE_DIR}/src/android/gamepads.cpp"

@@ -11,6 +11,11 @@
 #include <string>
 #include <vector>
 
+#if defined(__ANDROID__)
+#include <cstdlib>
+#include <unistd.h>
+#endif
+
 #include "u8path.h" // pathOf (same folder: includers need no -I src)
 
 namespace sa_util
@@ -37,13 +42,49 @@ namespace sa_util
                std::to_string(static_cast<long long>(std::filesystem::last_write_time(p, ec).time_since_epoch().count()));
     }
 
+    // the bytes of a file, or of the regular files below a folder (links not followed)
+    inline uint64_t treeBytes(const std::filesystem::path &path)
+    {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        if (fs::is_regular_file(path, ec))
+            return static_cast<uint64_t>(fs::file_size(path, ec));
+        uint64_t bytes = 0;
+        for (fs::recursive_directory_iterator it(path, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec))
+        {
+            std::error_code e2;
+            if (it->symlink_status(e2).type() == fs::file_type::regular && !e2)
+                bytes += static_cast<uint64_t>(it->file_size(e2));
+        }
+        return bytes;
+    }
+
+    // The file opened for reading as bytes. [android] A document the player picked is /proc/self/fd/N, and Android refuses to open
+    // that path again for a file the app only has a handle to (anything in Downloads): the handle itself is read, duplicated and
+    // from its start (src/disc/iso_image.cpp maps it the same way).
+    inline std::ifstream openRead(const std::filesystem::path &path)
+    {
+#if defined(__ANDROID__)
+        constexpr const char *kFd = "/proc/self/fd/";
+        if (const std::string p = path.string(); p.rfind(kFd, 0) == 0)
+            if (const int fd = ::dup(std::atoi(p.c_str() + std::char_traits<char>::length(kFd))); fd >= 0)
+            {
+                ::lseek(fd, 0, SEEK_SET);
+                std::ifstream in;
+                in.__open(fd, std::ios::in | std::ios::binary); // the NDK's libc++: a stream over an open descriptor, which it closes
+                return in;
+            }
+#endif
+        return std::ifstream(path, std::ios::binary);
+    }
+
     // the whole file as bytes; "" when it can't be read
     inline std::string readFile(const std::filesystem::path &path)
     {
         // Linux opens a folder like a file and the first read throws (the .git folder of a clone, issue 38)
         if (std::error_code ec; std::filesystem::is_directory(path, ec))
             return {};
-        std::ifstream in(path, std::ios::binary);
+        std::ifstream in = openRead(path);
         return std::string(std::istreambuf_iterator<char>(in), {});
     }
 
@@ -52,7 +93,7 @@ namespace sa_util
     {
         if (std::error_code ec; std::filesystem::is_directory(path, ec))
             return false;
-        std::ifstream in(path, std::ios::binary);
+        std::ifstream in = openRead(path);
         if (!in)
             return false;
         out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
@@ -64,7 +105,7 @@ namespace sa_util
     {
         if (std::error_code ec; std::filesystem::is_directory(path, ec))
             return {};
-        std::ifstream in(path, std::ios::binary);
+        std::ifstream in = openRead(path);
         return std::vector<uint8_t>(std::istreambuf_iterator<char>(in), {});
     }
 
@@ -89,7 +130,7 @@ namespace sa_util
     // the file's last `limit` bytes (all of it when smaller): the end of a log is what matters; "" when it can't be read
     inline std::string readTail(const std::filesystem::path &path, size_t limit)
     {
-        std::ifstream in(path, std::ios::binary);
+        std::ifstream in = openRead(path);
         if (!in)
             return {};
         std::string s((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());

@@ -110,6 +110,17 @@ namespace ui::padnav
         return r;
     }
 
+    // The acts in the tab menu's own button order (ui/tab_menu.h PadKey, core/input/pad_lock.h): a bit for Up, Down, Left, Right, Accept, Back, More, L1, R1,
+    // Start, Square, L2, R2, Select.
+    inline unsigned menuBits(unsigned acts)
+    {
+        const Act order[14] = {Up, Down, Left, Right, Accept, Back, More, TabPrev, TabNext, Close, Alt, PagePrev, PageNext, Home};
+        unsigned out = 0;
+        for (int i = 0; i < 14; ++i)
+            out |= (acts & bit(order[i])) ? 1u << i : 0u;
+        return out;
+    }
+
     // Edges and auto-repeat of the held acts, one update per UI frame (the time is the caller's: a clock or ImGui's).
     struct Tracker
     {

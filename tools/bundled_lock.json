@@ -65,6 +65,16 @@
    "licence": "LICENSE.txt"
   },
   {
+   "id": "lib-libchdr",
+   "name": "libchdr",
+   "repo": "https://github.com/rtissera/libchdr.git",
+   "tag": "72db197125ab29f1ef3bec4066884ec0e10851c8",
+   "url": "https://github.com/rtissera/libchdr/archive/72db197125ab29f1ef3bec4066884ec0e10851c8.tar.gz",
+   "drop": "^(\\.github|cmake|contrib|docs|tests)/",
+   "tree": "e69ef4063c136cf8c5d84316b8278f0be0697e8ea36abbaf877b9b8ec8004656",
+   "licence": "LICENSE.txt"
+  },
+  {
    "id": "lib-libdwarf",
    "name": "libdwarf",
    "repo": "https://github.com/davea42/libdwarf-code.git",
