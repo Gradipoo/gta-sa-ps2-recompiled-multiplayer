@@ -6,6 +6,21 @@ experimental: expect rough edges, and please report them.
 
 Couch co-op (two controllers, one screen) is a different thing: [Two players](CONTROLS.md#two-players).
 
+## This fork (sa fork)
+
+This fork plays on upstream's multiplayer above and keeps its own co-op on top of it. What differs:
+
+- **No meeting point.** The game never contacts a server. Hosting asks your router to open the port (UPnP, NAT-PMP or PCP; `SA_NET_NO_PORTMAP=1` stops it), and the page shows an **Internet join code** such as `ABCDE-FGH23-K7M2-PQRS`: the router's public address plus the game's secret code in one. Friends type it under **Join with a code**.
+- **Story together** (the host's rules, `coop.story_together`, `SA_NET_STORY=1`, off by default): the host's story missions stay open and the group plays them. Joiners are put beside the host when a mission starts, cutscenes hold everyone, and skipping one is a vote (`coopstory`, `coopstory vote`). A joiner's own story stays locked. Without it, upstream's rule stands: no missions while connected.
+- **The co-op card.** Online, saves go to `coop/card-host` or `coop/card-guest` next to the normal card (first a copy of it); single player's saves are never written while connected. `SA_COOP_CARD=0`: the normal card.
+- **Each player's own CJ.** Every game sends its CJ's clothes, haircut and body (and the **Your CJ** look picker under More, `coop.character`); a ghost of CJ's model wears them (`puppet::dressPed`).
+- **Co-op mods**: Emotes, CJ Trash Talk and Wingman (F5 > Add-ons > Mods; the host's switches count for everyone). Their messages ride in mod events `0x53464300 + type` (`src/game/sa_coop_bridge.h`): 12 Trash Talk, 13 Emotes, 14 Wingman, 15 the host's mod list, 18 the story, 19 the phone, 20 a look, 24 car damage.
+- **Shared police.** A wanted player carries the `Wanted` state flag; the streets near them are made by their game, so everyone sees the same police.
+- **Car damage and phones.** A driver's tyres, doors, lights and panels show on the others' copy of the car; a player's phone out shows on their ghost.
+- **Street people** are numbered by their script handle (cars: numbers with bit 7 set), the names the co-op mods use.
+- Hidden from upstream until checked: races, fights and Lua modes (`SA_FORK_EXTRAS=1` shows them), the online mod catalogue and mod packs.
+- Not yet back: the horn of another player's car.
+
 ## Play
 
 Everybody needs the same version of the game. The short way is the **Multiplayer** button in the launcher, beside Play:
