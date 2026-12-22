@@ -163,17 +163,20 @@ namespace gtasa::net::coop
 
         // ---- the game's hospital hints (script HELP, after CJ's first hospital stay) give the camera and the controls back when they
         // end (02EB, 01B4), whatever runs then: a story cutscene that began meanwhile loses its camera and never ends. That needs a
-        // teleport in single player, but online a joiner is put beside the host when a mission starts. While online with a cutscene
-        // loaded, the hints' waits are cut short until they are through (tools/gamectl.py end_hospital_tour; v1.03's script). ----
-        void cutHospitalHints()
+        // teleport in single player, but online a joiner is put beside the host when a mission starts. While online, hints that are
+        // showing are held while a cutscene is loaded and end right after it (v1.03's script: the hint part of HELP; tested on the PC).
+        // `release`: leaving the game, a held hint goes on at once.
+        bool g_hintsHeld = false;
+        void holdHospitalHints(bool release)
         {
-            if (sa_overlays::sceneName().empty())
+            const bool scene = !release && sa_guest::rd32(::gtasa::addr::kCutsceneLoadStatus) != 0u;
+            if (!scene && !g_hintsHeld)
                 return;
             uint32_t at = sa_guest::rd32(::gtasa::addr::kActiveScripts);
             for (int n = 0; at && n < 256; ++n, at = sa_guest::rd32(at))
             {
                 if (!sa_guest::inSpan(at, 0xD0))
-                    return;
+                    break;
                 char name[5] = {};
                 for (int k = 0; k < 4; ++k)
                     name[k] = static_cast<char>(sa_guest::rd8(at + 8u + static_cast<uint32_t>(k)) | 0x20);
@@ -181,15 +184,16 @@ namespace gtasa::net::coop
                     continue;
                 const uint32_t ip = sa_guest::rd32(at + 0x14u);
                 if ((ip >= 0x6C90B8u && ip < 0x6C9110u) || (ip >= 0x6C9178u && ip < 0x6C91D0u))
-                    if (sa_guest::rd32(at + 0xCCu))
-                    {
-                        sa_guest::wr32(at + 0xCCu, 0); // its WAIT ends now
-                        static int told = 0;
-                        if (told++ < 3)
-                            std::fprintf(stderr, "[sa-coop] the hospital hints are cut short: a cutscene is loaded\n");
-                    }
-                return;
+                {
+                    if (scene && !g_hintsHeld)
+                        std::fprintf(stderr, "[sa-coop] the hospital hints wait while a cutscene is loaded\n");
+                    sa_guest::wr32(at + 0xCCu, scene ? 0x7FFFFFFFu : 0u); // its WAIT: held, or over at once
+                    g_hintsHeld = g_hintsHeld || scene;
+                    return;
+                }
+                break;
             }
+            g_hintsHeld = false; // no hint showing (any more)
         }
 
         Look g_myLook;
@@ -359,6 +363,7 @@ namespace gtasa::net::coop
                 coopstory::netTick(false, false, -1, {}, 0.0f, 0.0f, 0.0f, 0, st);
             }
             useNormalCard();
+            holdHospitalHints(true); // a held hint goes on
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 g_looks[p] = {}, g_dressedPed[p] = 0, g_dressedVersion[p] = 0;
             g_myLook = {}, g_lookSentAt = -1e9;
@@ -377,7 +382,7 @@ namespace gtasa::net::coop
         if (own >= 0)
             useCoopCard(host); // once: nothing when already on it
         g_in = true, g_own = own;
-        cutHospitalHints();
+        holdHospitalHints(false);
         g_storyHosting = host && g_storyOn.load(std::memory_order_relaxed);
         for (const sa_net::ModEvent &e : arrived)
             take(e);
