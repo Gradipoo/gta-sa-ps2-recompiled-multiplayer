@@ -6,6 +6,7 @@
 // the next one.
 #include <algorithm>
 #include <cstdint>
+#include <cstddef>
 #include <cstring>
 #include <set>
 #include <vector>
@@ -34,6 +35,15 @@ namespace gtasa::coopstory
         char textLabel[8];  // its key in the text table
         char specials[10][8]; // the story's special characters the host loaded (LOAD_SPECIAL_CHARACTER 023C) in slots 1..10
                               // (models 290..299): "SMOKE", "SWEET" ...; empty: none
+        // ---- [0.4.2] appended (kStateSizeV1 before): an older host sends only the part above, an older joiner reads only that ----
+        uint8_t area;         // the interior the host's CJ is in now (CGame::currArea, 0: outside; walking in at an entrance counts)
+        uint8_t passHasNumber; // 0: the number below was in a variable the host could not read (joiners show the text without it)
+        int16_t passStyle;    // the "mission passed" text's style (01E3's fourth operand)
+        uint32_t passSeq;     // +1 for each "mission passed" text the host's mission shows (01E3 PRINT_WITH_NUMBER_BIG M_PASS..)
+        char passLabel[8];    // its key: M_PASS (cash), M_PASSR (respect) ...
+        int32_t passNumber;   // its number (the cash or the respect)
+        int32_t passTime;     // its time in ms
+        uint8_t reserved2[4];
     };
     struct VoteMsg // joiner -> host
     {
@@ -42,7 +52,17 @@ namespace gtasa::coopstory
         uint32_t cutSeq; // the cutscene voted on
     };
 #pragma pack(pop)
-    static_assert(sizeof(StateMsg) == 156 && sizeof(VoteMsg) == 8, "wire sizes");
+    constexpr size_t kStateSizeV1 = 156; // StateMsg before the 0.4.2 fields (area, mission passed)
+    static_assert(sizeof(StateMsg) == 184 && offsetof(StateMsg, area) == kStateSizeV1 && sizeof(VoteMsg) == 8, "wire sizes");
+    // A host's state as received (n bytes): whole, or an older host's first kStateSizeV1 with the rest zero. False: too short.
+    inline bool readState(const uint8_t *body, size_t n, StateMsg &out)
+    {
+        if (n < kStateSizeV1)
+            return false;
+        std::memset(&out, 0, sizeof out);
+        std::memcpy(&out, body, std::min(n, sizeof out));
+        return true;
+    }
     constexpr int kSpecialModel0 = 289; // slot k (1..10) is model 289 + k
     constexpr uint8_t kSubState = 1, kSubVote = 2;
     constexpr uint8_t kOnMission = 1, kInCutscene = 2, kSkipping = 4;
@@ -179,6 +199,20 @@ namespace gtasa::coopstory
             return false;
         }
     }
+    // An integer operand that may be a variable: a constant (intOperand: kind 0, its value in v), a global variable (type 2: kind 1, v its
+    // byte offset in the script space) or a local one (type 3: kind 2, v its index). False for anything else.
+    inline bool numberOperand(const uint8_t *p, size_t n, int32_t &v, size_t &len, int &kind)
+    {
+        if (intOperand(p, n, v, len))
+            return kind = 0, true;
+        if (n < 3 || (p[0] != 2 && p[0] != 3))
+            return false;
+        v = (int32_t)(p[1] | (p[2] << 8)), len = 3, kind = p[0] == 2 ? 1 : 2;
+        return true;
+    }
+    // "Mission passed" texts: MISSION PASSED! with the cash (M_PASS), the respect (M_PASSR), both (M_PASSS) ...
+    inline bool missionPassedLabel(const char *label) { return std::strncmp(label, "M_PASS", 6) == 0; }
+
     // ---- the story's mission triggers, found in the main script (sa_coopstory.cpp holds them back on joiners) ----
     // The length of the operand at `p` (its type byte first), 0 when it is not one this reader knows.
     inline size_t operandLen(const uint8_t *p, size_t n)

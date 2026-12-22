@@ -37,6 +37,15 @@ namespace gtasa::networld
         constexpr uint32_t kVehDriver = 0x468u, kVehColours = ::gtasa::addr::kVehColours, kVehHealth = 0x4C8u, kPedPlayerData = 0x4B8u;
         constexpr float kCopyRange = kShareRange + 50.0f; // a joiner shows the host's people and cars this near itself
         constexpr int kMaxCreating = 2;                    // copies being made at once (each loads its models)
+        // [sa] another player's streets stand in for ours from kShareRange, and stop only past this: a player walking about at the
+        // edge of the range flipped between the two many times a minute (our people cleared, the other's copied, then the other way)
+        constexpr float kLeaveRange = kShareRange + 30.0f;
+        // [sa] this game's own list is read at most this often, by the clock: every 3rd frame was ~100 ms at 30 fps but most of a
+        // second on a slow machine, and the other games moved their copies on from positions that old
+        constexpr int kCollectEveryMs = 50;
+        // [sa] the people and cars sent last time count as this much nearer when the nearest kMaxRecs are chosen, so the ones at the
+        // edge of the list do not drop out and come back in turn (each drop deleted the copies, each return made them again)
+        constexpr float kKeepBias = 0.8f;
 
         const uint8_t *ram() { return gtasa::trainer::guestRam(); }
         uint8_t *wram() { return const_cast<uint8_t *>(ram()); }
@@ -143,6 +152,8 @@ namespace gtasa::networld
         Rec g_clock{};
         bool g_clockNew = false;
         std::vector<Hit> g_hitsOut, g_hitsIn;
+        std::set<uint32_t> g_lastSent; // [sa] kind << 16 | id of the records in the last list (game thread)
+        Clock::time_point g_collectedAt{};
 
         // ---- game thread ---------------------------------------------------------------------------------------------
         uint32_t g_frame = 0;
@@ -260,9 +271,16 @@ namespace gtasa::networld
                     r.id |= kKeptBit;
                 found.push_back({d2, r});
             });
+            if (found.size() > kMaxRecs)
+                for (auto &f : found)
+                    if (g_lastSent.count((uint32_t)f.second.kind << 16 | (f.second.id & (uint16_t)~kKeptBit)))
+                        f.first *= kKeepBias * kKeepBias; // squared distances
             std::sort(found.begin(), found.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
             if (found.size() > kMaxRecs)
                 found.resize(kMaxRecs);
+            g_lastSent.clear();
+            for (const auto &f : found)
+                g_lastSent.insert((uint32_t)f.second.kind << 16 | (f.second.id & (uint16_t)~kKeptBit));
             std::lock_guard<std::mutex> lock(g_mu);
             g_snapshot.clear();
             if (host) // the time of day and the weather ride along as a record of their own
@@ -606,12 +624,18 @@ namespace gtasa::networld
                     if (r16(at[i]) != w[i])
                         std::memcpy(wram() + at[i], &w[i], 2);
             }
-            // whose streets: the lowest id near us, when lower than ours
+            // whose streets: the lowest id near us, when lower than ours, and in the same interior as us (or outside, as we are). A
+            // player in a shop or a restaurant has its own people there; the streets outside are someone else's business.
+            const uint8_t here = (uint8_t)(r32(::gtasa::addr::kCurrArea) & 0xFFu);
+            uint8_t areaOf[256] = {};
             int authority = -1;
             for (const Player &p : others)
             {
+                if (p.id >= 0 && p.id < 256)
+                    areaOf[p.id] = p.area;
                 const float dx = p.x - me[0], dy = p.y - me[1];
-                if (p.id < myId && dx * dx + dy * dy < kShareRange * kShareRange && (authority < 0 || p.id < authority))
+                const float range = p.id == g_authority ? kLeaveRange : kShareRange; // the current one keeps it a little further
+                if (p.id < myId && p.area == here && dx * dx + dy * dy < range * range && (authority < 0 || p.id < authority))
                     authority = p.id;
             }
             if (authority != g_authority)
@@ -622,14 +646,16 @@ namespace gtasa::networld
             if (authority >= 0 && g_frame % 15 == 0)
                 clearLocal(cj);
             applyHits(hitsIn, cj);
-            if (g_frame % 3 == 0)
-                collectOwn(cj, myId == 0);
+            if (const auto now = Clock::now(); now - g_collectedAt >= std::chrono::milliseconds(kCollectEveryMs))
+                g_collectedAt = now, collectOwn(cj, myId == 0);
             // which of the others' to show: the streets' owner's all, everyone's police and crews
             auto wanted = [&](const Heard &h) {
                 if (specialRec(h.rec)) // an older game may still send one
                     return false;
                 const bool kept = h.rec.kind == 1 && (h.rec.id & kKeptBit);
                 if (h.owner != authority && !emergency(h.rec) && !kept)
+                    return false;
+                if (h.owner >= 0 && h.owner < 256 && areaOf[h.owner] != here) // the owner is inside somewhere else (or outside while we are in)
                     return false;
                 const float dx = h.rec.pos[0] - me[0], dy = h.rec.pos[1] - me[1];
                 return dx * dx + dy * dy < kCopyRange * kCopyRange;

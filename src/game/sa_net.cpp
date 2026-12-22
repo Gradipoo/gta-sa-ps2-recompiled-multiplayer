@@ -96,7 +96,7 @@ namespace gtasa::net
         };
         struct StateMsg
         {
-            Header h;
+            Header h; // [sa] h.reserved: the sender's interior (CGame::currArea, 0: outside); older games send 0
             uint32_t seq;
             float x, y, z, cam, health; // health: the player's own (CPed +0x580); its puppets show it
             int16_t lx, ly, rx, ry;
@@ -411,6 +411,7 @@ namespace gtasa::net
                 // follows on foot instead of standing where it got in (GSC-14e)
                 const bool aiRide = r.state.inVehicle && r.hasCar && r.car.driver == 0 &&
                                     !(r.car.driverId == g_myId || (r.car.driverId >= 0 && r.car.driverId < kMaxPlayers && g_remotes[r.car.driverId].active && g_remotes[r.car.driverId].puppet >= 0));
+                puppet::setArea(r.puppet, r.state.h.reserved); // [sa] the interior it is in (StateMsg's header byte; 0 from older games)
                 if (!r.state.inVehicle || aiRide)
                     puppet::setTarget(r.puppet, r.state.x, r.state.y, r.state.z);
                 puppet::setHealth(r.puppet, r.state.health, (float)r.state.armour);
@@ -508,7 +509,7 @@ namespace gtasa::net
             puppet::LocalState me;
             const bool haveMe = puppet::localState(me);
             std::vector<coopstory::Packet> story;
-            coopstory::netTick(true, g_host, g_myId, players, haveMe ? me.x : 0.0f, haveMe ? me.y : 0.0f, haveMe ? me.z : 0.0f, story);
+            coopstory::netTick(true, g_host, g_myId, players, haveMe ? me.x : 0.0f, haveMe ? me.y : 0.0f, haveMe ? me.z : 0.0f, haveMe ? me.area : (uint8_t)0, story);
             sendBodies(kStoryType, story);
         }
 
@@ -968,7 +969,7 @@ namespace gtasa::net
                         std::vector<networld::Player> others;
                         for (int id = 0; id < kMaxPlayers; ++id)
                             if (id != g_myId && g_remotes[id].active && g_remotes[id].hasState)
-                                others.push_back({id, g_remotes[id].state.x, g_remotes[id].state.y, g_remotes[id].state.z});
+                                others.push_back({id, g_remotes[id].state.x, g_remotes[id].state.y, g_remotes[id].state.z, g_remotes[id].state.h.reserved});
                         networld::setPlayers(true, g_myId, others);
                         std::vector<networld::Hit> hits;
                         networld::takeHits(hits);
@@ -1054,6 +1055,7 @@ namespace gtasa::net
                         followRadio(me, t0);
                         StateMsg s{};
                         s.h = header(kState, g_myId);
+                        s.h.reserved = me.area; // [sa] the interior CJ is in: a spare byte, so no protocol change (older games send 0)
                         s.seq = ++seq;
                         s.x = me.x, s.y = me.y, s.z = me.z, s.cam = me.in.cam, s.health = me.health;
                         s.armour = (uint8_t)std::clamp(std::isfinite(me.armour) ? me.armour : 0.0f, 0.0f, 255.0f);
@@ -1137,7 +1139,7 @@ namespace gtasa::net
                 std::vector<wingman::Packet> w;
                 wingman::netTick(false, false, -1, wnone, w);
                 std::vector<coopstory::Packet> st; // [sa] offline again: a joiner held by the host's cutscene gets its controls back
-                coopstory::netTick(false, false, -1, {}, 0.0f, 0.0f, 0.0f, st);
+                coopstory::netTick(false, false, -1, {}, 0.0f, 0.0f, 0.0f, 0, st);
             }
             {
                 std::lock_guard<std::mutex> lock(g_mu);
