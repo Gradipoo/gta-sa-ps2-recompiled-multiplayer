@@ -12,6 +12,8 @@
 #include "net/protocol.h"
 
 #include <cstdint>
+
+class PS2Runtime;
 #include <vector>
 
 namespace gtasa::net::coop
@@ -27,6 +29,7 @@ namespace gtasa::net::coop
         float x = 0, y = 0, z = 0, health = 0;
         bool firing = false;    // their attack button (a punch on foot)
         int32_t ped = 0, car = 0; // the ghost's script handles on this game (0: none, or this game's own player)
+        uint8_t area = 0;       // the interior (0: outside)
     };
     // `in`: hosting or joined; `own`: this game's player id. `arrived`: the coop events that came this frame. `send`: what to send.
     void frame(bool in, int own, const Seat (&seats)[sa_net::kMaxPlayers], const std::vector<sa_net::ModEvent> &arrived, std::vector<sa_net::ModEvent> &send);
@@ -35,6 +38,15 @@ namespace gtasa::net::coop
     int32_t ghostPedOf(int player);
     const Seat &seatOf(int player);
     int ownId();
+
+    // ---- Story together (plan step 4) ----
+    // The host's choice (Gameplay > Online co-op > Story together, coop.story_together / SA_NET_STORY=1, off by default): the host's
+    // story missions stay open while connected and the group plays them (sa_coopstory: toasts, joiners put beside the host, cutscene
+    // skip vote, "mission passed" for all). Without it upstream's rule stands: no missions while connected. A joiner's own story is
+    // always held (upstream's mission lock). RetroAchievements are already off in any multiplayer game (sa_net startSession).
+    void registerSettings(); // main thread, with the other settings
+    void install(PS2Runtime &runtime); // the script hook sa_coopstory watches missions and cutscenes through (game thread)
+    bool storyTogether();    // this game hosts with Story together on (any thread)
 
     // the parts of a body (exposed for tests): one ModEvent each
     std::vector<sa_net::ModEvent> split(uint8_t type, uint16_t seq, const std::vector<uint8_t> &body, uint8_t to);

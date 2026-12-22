@@ -3,6 +3,7 @@
 
 #include "game/sa_addr.h"
 #include "game/sa_coopmods.h"
+#include "game/sa_coopstory.h"
 #include "game/sa_fork.h"
 #include "game/sa_emotes.h"
 #include "game/sa_guest.h"
@@ -13,7 +14,18 @@
 #include "game/sa_trashtalk.h"
 #include "game/sa_wingman.h"
 
+#include "core/guest/hook.h"
+#include "settings/settings.h"
+#include "util/settings_rows.h"
+#include "ps2_runtime.h"
+
+#include "util/env.h"
+
 #include <algorithm>
+#include <filesystem>
+#include <atomic>
+#include <set>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <utility>
@@ -24,7 +36,7 @@ namespace gtasa::net::coop
     {
         namespace a = ::gtasa::addr;
         namespace n = ::gtasa::addr::net;
-        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15; // our old message types
+        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18; // our old message types
         constexpr size_t kPartBytes = 4 * (sa_net::kMaxEventValues - 2);         // 56
         constexpr size_t kMostBytes = 4096;                                       // a body longer than this is not ours
 
@@ -32,6 +44,44 @@ namespace gtasa::net::coop
         int g_own = -1;
         bool g_in = false;
         uint16_t g_seq = 0;
+        std::atomic<bool> g_storyOn{false}; // the host's switch, read on the game thread
+        std::atomic<bool> g_storyHosting{false};
+
+        // ---- the co-op memory card: online, saves go to a card of their own (first a copy of the normal one), so playing
+        // the story together never writes over single player's saves; the normal card is back when the game ends.
+        // SA_COOP_CARD=0: the normal card online too (upstream's way).
+        namespace fs = std::filesystem;
+        fs::path g_normalCard;
+        bool g_onCoopCard = false;
+        void useCoopCard(bool host)
+        {
+            if (g_onCoopCard || g_normalCard.empty() || sa_env::off("SA_COOP_CARD"))
+                return;
+            const std::string name = g_normalCard.filename().string();
+            const fs::path card = g_normalCard.parent_path() / "coop" / ((host ? "card-host" : "card-guest") + (name == "mc0" ? std::string{} : "-" + name));
+            std::error_code ec;
+            if (!fs::exists(card, ec) && fs::exists(g_normalCard, ec))
+            {
+                fs::create_directories(card.parent_path(), ec);
+                fs::copy(g_normalCard, card, fs::copy_options::recursive, ec);
+            }
+            fs::create_directories(card, ec);
+            PS2Runtime::IoPaths paths = PS2Runtime::getIoPaths();
+            paths.mcRoot = card;
+            PS2Runtime::setIoPaths(paths);
+            g_onCoopCard = true;
+            std::fprintf(stderr, "[sa-coop] saves go to the co-op card %s while online\n", card.string().c_str());
+        }
+        void useNormalCard()
+        {
+            if (!g_onCoopCard)
+                return;
+            PS2Runtime::IoPaths paths = PS2Runtime::getIoPaths();
+            paths.mcRoot = g_normalCard;
+            PS2Runtime::setIoPaths(paths);
+            g_onCoopCard = false;
+            std::fprintf(stderr, "[sa-coop] saves go to the normal card again\n");
+        }
 
         // the parts of a body from one player, as they come (in order: events keep it)
         struct Partial
@@ -51,6 +101,7 @@ namespace gtasa::net::coop
             case kEmotes: emotes::netReceived(from, body.data(), body.size()); break;
             case kWingman: wingman::netReceived(from, body.data(), body.size()); break;
             case kModList: coopmods::netReceived(from, body.data(), body.size()); break;
+            case kStory: coopstory::netReceived(from, body.data(), body.size()); break;
             default: break;
             }
         }
@@ -133,13 +184,19 @@ namespace gtasa::net::coop
                 std::vector<wingman::Packet> w;
                 const wingman::NetPlayer wnone[sa_net::kMaxPlayers] = {};
                 wingman::netTick(false, false, -1, wnone, w);
+                std::vector<coopstory::Packet> st; // a joiner held by the host's cutscene gets its controls back
+                coopstory::netTick(false, false, -1, {}, 0.0f, 0.0f, 0.0f, 0, st);
             }
-            g_in = false, g_own = -1;
+            useNormalCard();
+            g_in = false, g_own = -1, g_storyHosting = false;
             g_partial.clear();
             return;
         }
-        g_in = true, g_own = own;
         const bool host = own == 0;
+        if (own >= 0)
+            useCoopCard(host); // once: nothing when already on it
+        g_in = true, g_own = own;
+        g_storyHosting = host && g_storyOn.load(std::memory_order_relaxed);
         for (const sa_net::ModEvent &e : arrived)
             take(e);
         const uint8_t toHost = 0, toAll = sa_net::kToAll;
@@ -161,6 +218,18 @@ namespace gtasa::net::coop
                 for (const auto &b : list)
                     put(kModList, b, toAll, send);
         }
+        { // the story: the host's with Story together on (a host without it shares none: its missions are locked)
+            std::set<int> players;
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                if (seats[p].here)
+                    players.insert(p);
+            const Seat &me = own >= 0 && own < sa_net::kMaxPlayers ? seats[own] : Seat{};
+            const bool share = !host || g_storyHosting;
+            std::vector<coopstory::Packet> st;
+            coopstory::netTick(share, host, share ? own : -1, players, me.x, me.y, me.z, me.area, st);
+            for (const auto &b : st)
+                put(kStory, b, host ? toAll : toHost, send);
+        }
         { // Emotes and Wingman: to everybody (the host passes a guest's on)
             emotes::NetPlayer ep[sa_net::kMaxPlayers];
             wingman::NetPlayer wp[sa_net::kMaxPlayers];
@@ -180,6 +249,39 @@ namespace gtasa::net::coop
                 put(kWingman, b, toAll, send);
         }
     }
+}
+
+namespace gtasa::net::coop
+{
+    namespace
+    {
+        PS2Runtime::RecompiledFunction o_processOneCommand = nullptr;
+        // CRunningScript::ProcessOneCommand: a command is about to run (sa_coopstory watches 0417, cutscenes, M_PASS)
+        PS2_GUEST_CC void hProcessOneCommand(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (ctx->pc == ::gtasa::addr::kFnProcessOneCommand && g_in)
+                coopstory::observe(getRegU32(ctx, 4));
+            o_processOneCommand(rdram, ctx, runtime);
+        }
+    }
+    void registerSettings()
+    {
+        const settings::Rows rows{"Gameplay", "Online co-op"};
+        rows.toggle("coop.story_together", "Story together",
+                    "When you host: your story missions stay open and your friends play them with you (they are put beside you when one starts, "
+                    "and skipping a cutscene is a vote). Off: no missions while connected, as in upstream's multiplayer. Takes effect at once.",
+                    0, "SA_NET_STORY", [](int v) { g_storyOn = v != 0; }); // applyAll() calls it with the saved value
+    }
+    void install(PS2Runtime &runtime)
+    {
+        g_normalCard = PS2Runtime::getIoPaths().mcRoot; // main.cpp set it (mc0, or a free roam / mod script card)
+#if !SA_FORK_COOP // with the old modules built, sa_networld.cpp's hook does this
+        core::hook::replace(runtime, ::gtasa::addr::kFnProcessOneCommand, &hProcessOneCommand, o_processOneCommand, "coopstory");
+#else
+        (void)runtime, (void)&hProcessOneCommand;
+#endif
+    }
+    bool storyTogether() { return g_storyHosting.load(std::memory_order_relaxed); }
 }
 
 // ---- what our mods asked our old puppets and shared streets, answered from upstream's ghosts and streets ----

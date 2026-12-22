@@ -105,11 +105,12 @@
 #include "game/sa_trashtalk.h"  // [sa] online co-op: CJ Trash Talk
 #include "game/sa_wingman.h"    // [sa] online co-op: Wingman
 #include "game/sa_coopmods.h"   // [sa] online co-op: the mods the host switches for everyone
+#include "game/sa_coopstory.h"  // [sa] online co-op: story missions with friends, the cutscene skip vote
+#include "game/sa_coop_bridge.h" // [sa fork] our co-op mods over upstream's multiplayer, Story together
 #if SA_FORK_COOP
 #include "game/sa_puppet.h"     // [sa] online co-op spike: puppet player peds
 #include "game/sa_coopprofile.h" // [sa] online co-op: each player's own saved character
 #include "game/sa_networld.h"   // [sa] online co-op: the shared world (people, traffic, parked cars)
-#include "game/sa_coopstory.h"  // [sa] online co-op: story missions with friends, the cutscene skip vote
 #endif
 #include "game/sa_loading.h"    // [sa] fast loading screens, load time line
 #include "game/sa_timing.h"    // [sa] SA_TIMING frame cap, `timing` command
@@ -904,6 +905,7 @@ namespace
         gtasa::limits::registerSettings(); // [sa] Game > Limits: EE RAM for the heap (game.ram_mb), pool sizes (game.limits)
         gtasa::population::registerSettings(); // [sa] Game > Population: traffic / ped density, spawn distance
         gtasa::emotes::registerSettings(); // [sa] Gameplay > Online co-op: emotes NPCs react to (off by default)
+        gtasa::net::coop::registerSettings(); // [sa fork] Gameplay > Online co-op > Story together (the host's choice, off by default)
         gtasa::profile::registerSettings(); // [sa] Display > Performance profile (phones: picked at the first start)
         gtasa::lsfg::registerSettings(); // [sa] Display > Frame generation: Lossless Scaling's (the player's own Lossless.dll)
         sa::vehfeat::registerSettings(); // [sa] Game > Vehicle features; Keyboard & mouse > Turn signals
@@ -1203,11 +1205,12 @@ int main(int argc, char *argv[])
         gtasa::trashtalk::install();     // [sa] online co-op: CJ Trash Talk (examples/mods/trash-talk; off unless the host turns it on)
         gtasa::wingman::install();       // [sa] online co-op: Wingman (examples/mods/wingman; off unless the host turns it on)
         gtasa::coopmods::install();      // [sa] online co-op: `coopmods`; the host's mod switches count for everyone
+        gtasa::coopstory::install();     // [sa] online co-op: story missions with friends, the cutscene skip vote (`coopstory`)
+        gtasa::net::coop::install(runtime); // [sa fork] the script hook coopstory watches missions through (Story together)
 #if SA_FORK_COOP
         gtasa::puppet::install(runtime); // [sa] online co-op spike: `puppet` player peds outside CWorld::Players
         gtasa::coopprofile::install(runtime); // [sa] online co-op: the co-op profile (<data>/coop/profile.txt)
         gtasa::networld::install(runtime);      // [sa] online co-op: the host's people and cars shown to joiners
-        gtasa::coopstory::install();     // [sa] online co-op: story missions with friends, the cutscene skip vote (`coopstory`)
 #endif
         gtasa::fntrace::install(runtime); // [sa] SA_FNTRACE=<list>: debug call counters (off by default)
         gtasa::loading::install(runtime); // [sa] loading screens end when the load is done (SA_LOADSCREEN=0: timed); SA_LOAD_LOG=1

@@ -1664,7 +1664,7 @@ namespace gtasa::net
                     const bool free = sendable && me.area == 0 && me.health > 0 && !g_rideCar && (g_missionLock || !sa_guest::onMission() || freeroam::noStory());
                     watch::frame({in, free, seen, others, shown, g_world, now});
                 }
-                lockMissions(in && (!freeroam::noStory() || fight::fighting())); // a fight: the save disks of free roam are away as well
+                lockMissions(in && (!freeroam::noStory() || fight::fighting()) && !coop::storyTogether()); // [sa fork] Story together: the host's stay open // a fight: the save disks of free roam are away as well
                 if (in)
                     shareClock(own == 0, now);
             }
@@ -1711,7 +1711,7 @@ namespace gtasa::net
                     const Ghost &g = g_ghosts[p];
                     seats[p] = {true, (s.flags & PlayerState::InVehicle) != 0, s.pos[0], s.pos[1], s.pos[2], static_cast<float>(s.health), (s.flags & PlayerState::Firing) != 0,
                                 p != own && !g.busy && !g.dead && (g.body == Body::Foot || g.body == Body::Ride) && pedOf(g.ped) ? g.ped : 0,
-                                p != own && !g.busy && g.body == Body::Car && carOf(g.car) ? g.car : 0};
+                                p != own && !g.busy && g.body == Body::Car && carOf(g.car) ? g.car : 0, s.area};
                 }
                 coop::frame(in && here, own, seats, coopIn, coopOut);
             }
