@@ -38,7 +38,7 @@ namespace gtasa::net::coop
     {
         namespace a = ::gtasa::addr;
         namespace n = ::gtasa::addr::net;
-        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kGear = 19, kLook = 20, kDamage = 24; // our old message types (20: new, a player's look)
+        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kGear = 19, kLook = 20, kHorn = 21, kDamage = 24; // our old message types (20: new, a player's look)
         constexpr size_t kPartBytes = 4 * (sa_net::kMaxEventValues - 2);         // 56
         constexpr size_t kMostBytes = 4096;                                       // a body longer than this is not ours
 
@@ -154,6 +154,12 @@ namespace gtasa::net::coop
         bool g_phoneOn[sa_net::kMaxPlayers] = {};
         double g_phoneSentAt = -1e9, g_phoneNext[sa_net::kMaxPlayers] = {};
 
+        // ---- a driver's horn: while it is held, their car's copy here sounds (found on the PC: CVehicle +0x51C counts down the
+        // horn's frames, +0x520 its pattern; the game counts it down, so it is written every frame) ----
+        constexpr uint32_t kVehHornCounter = 0x51Cu, kVehHornPattern = 0x520u;
+        bool g_horn[sa_net::kMaxPlayers] = {}, g_myHorn = false;
+        double g_hornSentAt = -1e9;
+
         Look g_myLook;
         double g_lookSentAt = -1e9;
         std::vector<uint8_t> lookBody(const Look &l)
@@ -234,6 +240,7 @@ namespace gtasa::net::coop
             case kLook: lookHeard(from, body); break;
             case kDamage: damageHeard(from, body); break;
             case kGear: if (!body.empty()) g_phone[from] = (body[0] & 1) != 0; break;
+            case kHorn: if (!body.empty()) g_horn[from] = (body[0] & 1) != 0; break;
             default: break;
             }
         }
@@ -329,6 +336,7 @@ namespace gtasa::net::coop
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 g_phone[p] = false, g_phonePed[p] = 0, g_phoneOn[p] = false, g_phoneNext[p] = 0;
             g_myPhone = false, g_phoneSentAt = -1e9;
+            std::fill(std::begin(g_horn), std::end(g_horn), false), g_myHorn = false, g_hornSentAt = -1e9;
             g_in = false, g_own = -1, g_storyHosting = false;
             g_partial.clear();
             return;
@@ -416,6 +424,17 @@ namespace gtasa::net::coop
                 if (p != own && seats[p].car && g_damage[p].known)
                     matchDamage(p, seats[p].car, g_damage[p], t);
         }
+        { // the horn: this game's driver's on a change (and every second while held), the others' on their cars' copies
+            const double t = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+            puppet::LocalState ls;
+            const bool horn = puppet::localState(ls) && ls.inVehicle && ls.car.driver && (ls.in.buttons & puppet::kL3);
+            if (horn != g_myHorn || (horn && t - g_hornSentAt > 1000.0))
+                g_myHorn = horn, g_hornSentAt = t, put(kHorn, std::vector<uint8_t>{static_cast<uint8_t>(horn ? 1 : 0)}, toAll, send);
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                if (p != own && g_horn[p] && seats[p].car)
+                    if (const uint32_t veh = net::world::carOf(seats[p].car))
+                        sa_guest::wr32(veh + kVehHornPattern, 2), sa_guest::wr32(veh + kVehHornCounter, 37);
+        }
         { // the phone: this game's on a change (and every 3 s), the others' on their ghosts on foot
             const double t = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
             puppet::LocalState ls;
@@ -464,8 +483,13 @@ namespace gtasa::net::coop
         // CRunningScript::ProcessOneCommand: a command is about to run (sa_coopstory watches 0417, cutscenes, M_PASS)
         PS2_GUEST_CC void hProcessOneCommand(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
-            if (ctx->pc == ::gtasa::addr::kFnProcessOneCommand && g_in)
-                coopstory::observe(getRegU32(ctx, 4));
+            if (ctx->pc == ::gtasa::addr::kFnProcessOneCommand)
+            {
+                const uint32_t script = getRegU32(ctx, 4);
+                if (g_in)
+                    coopstory::observe(script);
+                puppet::observeScript(script); // CJ taking his phone out or putting it away (LocalState.phone)
+            }
             o_processOneCommand(rdram, ctx, runtime);
         }
     }
