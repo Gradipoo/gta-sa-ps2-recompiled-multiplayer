@@ -1154,13 +1154,12 @@ namespace gtasa::menu
         }
     } // namespace
 
-#if SA_FORK_COOP
     // [sa] The co-op mods (sa_coopmods.h) at the top of the Mods tab, each with the key that starts it: "Emotes (G)". When you host,
     // your switch counts for everyone in the game; joined, the host's choice shows read only.
     void coopModRows(std::vector<Row> &rows)
     {
         const net::Status st = net::status();
-        const bool joinedOnly = st.running && st.joined && !st.hosting;
+        const bool joinedOnly = net::connected() && st.id > 0; // [sa fork] upstream's status: id 0 hosts
         for (int m = 0; m < coopmods::kModCount; ++m)
         {
             const int k = coopmods::key(m);
@@ -1208,7 +1207,7 @@ namespace gtasa::menu
                 r.value = on ? "on" : "off";
                 r.enter = r.left = r.right = [m, on] {
                     const std::string why = coopmods::flip(m, !on);
-                    trainer::showToast(why.empty() ? std::string(coopmods::name(m)) + (on ? " off" : " on") + (net::status().hosting ? " for everyone in the game" : "") : why);
+                    trainer::showToast(why.empty() ? std::string(coopmods::name(m)) + (on ? " off" : " on") + (net::connected() && net::status().id == 0 ? " for everyone in the game" : "") : why);
                 };
                 r.help = "Co-op mod. When you host, your switch counts for everyone in the game, friends already playing too; they need nothing installed.";
             }
@@ -1217,7 +1216,6 @@ namespace gtasa::menu
             rows.push_back(std::move(r));
         }
     }
-#endif
     void openModKeys(const std::string &folder)
     {
         g_detailMod = folder;
@@ -1323,9 +1321,7 @@ namespace gtasa::menu
             on += c.enabled ? 1u : 0u;
         rows.push_back(info("Installed mods", ui::gametext::tagged("{0} on", {std::to_string(on)}),
                             tagged("{0} mods installed, {1} on.", {std::to_string(g_c.cards.size()), std::to_string(on)}) + "\n\n" + tagged("One folder is one mod. Some changes apply at the next start.", {})));
-#if SA_FORK_COOP
         coopModRows(rows); // [sa fork] the co-op mods' switches (moved here from Play online)
-#endif
         if (modmgr::available())
             rows.push_back(profileHomeRow());
         rows.push_back(action("Rescan the mods folder", [] {

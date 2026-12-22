@@ -38,7 +38,7 @@ namespace gtasa::net::coop
     {
         namespace a = ::gtasa::addr;
         namespace n = ::gtasa::addr::net;
-        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kLook = 20, kDamage = 24; // our old message types (20: new, a player's look)
+        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kGear = 19, kLook = 20, kDamage = 24; // our old message types (20: new, a player's look)
         constexpr size_t kPartBytes = 4 * (sa_net::kMaxEventValues - 2);         // 56
         constexpr size_t kMostBytes = 4096;                                       // a body longer than this is not ours
 
@@ -148,6 +148,12 @@ namespace gtasa::net::coop
             }
         }
 
+        // ---- a player's phone out (a script gave their CJ TASK_USE_MOBILE_PHONE 0729): their ghost here holds one too ----
+        bool g_phone[sa_net::kMaxPlayers] = {}, g_myPhone = false;
+        int32_t g_phonePed[sa_net::kMaxPlayers] = {};   // the ghost that was given the phone task (0: none)
+        bool g_phoneOn[sa_net::kMaxPlayers] = {};
+        double g_phoneSentAt = -1e9, g_phoneNext[sa_net::kMaxPlayers] = {};
+
         Look g_myLook;
         double g_lookSentAt = -1e9;
         std::vector<uint8_t> lookBody(const Look &l)
@@ -227,6 +233,7 @@ namespace gtasa::net::coop
             case kStory: coopstory::netReceived(from, body.data(), body.size()); break;
             case kLook: lookHeard(from, body); break;
             case kDamage: damageHeard(from, body); break;
+            case kGear: if (!body.empty()) g_phone[from] = (body[0] & 1) != 0; break;
             default: break;
             }
         }
@@ -319,6 +326,9 @@ namespace gtasa::net::coop
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 g_damage[p] = {}, g_damageCar[p] = 0, g_damageNext[p] = 0;
             g_myDamage = {}, g_damageSentAt = -1e9;
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                g_phone[p] = false, g_phonePed[p] = 0, g_phoneOn[p] = false, g_phoneNext[p] = 0;
+            g_myPhone = false, g_phoneSentAt = -1e9;
             g_in = false, g_own = -1, g_storyHosting = false;
             g_partial.clear();
             return;
@@ -406,6 +416,25 @@ namespace gtasa::net::coop
                 if (p != own && seats[p].car && g_damage[p].known)
                     matchDamage(p, seats[p].car, g_damage[p], t);
         }
+        { // the phone: this game's on a change (and every 3 s), the others' on their ghosts on foot
+            const double t = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+            puppet::LocalState ls;
+            const bool phone = puppet::localState(ls) && ls.phone && !ls.inVehicle;
+            if (phone != g_myPhone || t - g_phoneSentAt > 3000.0)
+                g_myPhone = phone, g_phoneSentAt = t, put(kGear, std::vector<uint8_t>{static_cast<uint8_t>(phone ? 1 : 0)}, toAll, send);
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+            {
+                const int32_t ped = p == own || seats[p].inVehicle ? 0 : seats[p].ped;
+                if (ped != g_phonePed[p])
+                    g_phonePed[p] = ped, g_phoneOn[p] = false; // a new ghost holds nothing yet
+                if (!ped || g_phone[p] == g_phoneOn[p] || t < g_phoneNext[p])
+                    continue;
+                g_phoneNext[p] = t + 1000.0;
+                const bool want = g_phone[p];
+                if (script::call(0x0729, {script::Arg::integer(ped), script::Arg::integer(want ? 1 : 0)}, [](const script::Result &) {})) // TASK_USE_MOBILE_PHONE
+                    g_phoneOn[p] = want;
+            }
+        }
         { // Emotes and Wingman: to everybody (the host passes a guest's on)
             emotes::NetPlayer ep[sa_net::kMaxPlayers];
             wingman::NetPlayer wp[sa_net::kMaxPlayers];
@@ -447,6 +476,17 @@ namespace gtasa::net::coop
                     "When you host: your story missions stay open and your friends play them with you (they are put beside you when one starts, "
                     "and skipping a cutscene is a vote). Off: no missions while connected, as in upstream's multiplayer. Takes effect at once.",
                     0, "SA_NET_STORY", [](int v) { g_storyOn = v != 0; }); // applyAll() calls it with the saved value
+        // the look picker: the starting look (proportions, hair, body) the others see on this game's CJ; clothes stay the game's own
+        std::vector<settings::Choice> looks;
+        for (size_t k = 0; k < puppet::characters().size(); ++k)
+            looks.push_back({puppet::characters()[k].name, static_cast<int>(k)});
+        rows.choice("coop.character", "Your CJ", "The body and haircut your CJ starts with; the others see it, and your clothes, online. Clothes shops, "
+                    "barbers and the gym change him as always.", looks, 0, "",
+                    [](int v) {
+                        static int last = 0; // at start-up the plain CJ needs no rebuild
+                        if (v != last)
+                            last = v, puppet::setSelfCharacter(v, nullptr);
+                    });
     }
     void install(PS2Runtime &runtime)
     {

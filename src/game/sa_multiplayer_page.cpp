@@ -3,6 +3,7 @@
 
 #include "game/sa_lua.h"
 #include "game/sa_net.h"
+#include "game/sa_puppet.h" // [sa fork] the look picker
 #include "net/invite.h"
 #include "net/meet_address.h"
 #include "platform/input_router.h"
@@ -452,6 +453,13 @@ namespace ui::mppage
                          TR_NOOP("On: bullets, fists, explosions and cars hurt the other players. God mode still protects whoever uses it."), [=] { flipHurt(1); }, flipHurt});
             r.push_back({Row::Choice, TR_NOOP("Whole map open"), map ? TR_NOOP("On") : TR_NOOP("Off"),
                          TR_NOOP("On: everybody can go to every city while you play together, without roadblocks and police. Nobody's own game or save changes."), [=] { flipMap(1); }, flipMap});
+            { // [sa fork] Story together (sa_coop_bridge.h)
+                const bool story = settings::value("coop.story_together") != 0;
+                const auto flipStory = [story](int) { settings::set("coop.story_together", story ? 0 : 1); };
+                r.push_back({Row::Choice, TR_NOOP("Story together"), story ? TR_NOOP("On") : TR_NOOP("Off"),
+                             TR_NOOP("On: your story missions stay open and your friends play them with you; skipping a cutscene is a vote. Off: no missions while you play together."),
+                             [=] { flipStory(1); }, flipStory});
+            }
         }
         // ---- not connected: the first page, and what is behind "Host a game" and "More" ----
         void startRows(std::vector<Row> &r)
@@ -488,6 +496,14 @@ namespace ui::mppage
         {
             std::vector<Row> r;
             r.push_back({Row::Action, TR_NOOP("Your name"), net::ownName(), TR_NOOP("The others see it over your head."), askName, {}});
+            { // [sa fork] the look picker (coop.character, sa_coop_bridge.cpp)
+                const int n = static_cast<int>(gtasa::puppet::characters().size()), c = std::clamp(settings::value("coop.character"), 0, std::max(0, n - 1));
+                const auto step = [n, c](int d) { if (n > 0) settings::set("coop.character", (c + d + n) % n); };
+                r.push_back({Row::Choice, TR_NOOP("Your CJ"), n ? gtasa::puppet::characters()[static_cast<size_t>(c)].name : "",
+                             TR_NOOP("The body and haircut your CJ starts with. The others see it, and your clothes."), [=] { step(1); }, step});
+            }
+            r.push_back({Row::Info, TR_NOOP("Co-op mods"), TR_NOOP("F5 > Add-ons > Mods"),
+                         TR_NOOP("Emotes, CJ Trash Talk and Wingman. When you host, your switches there count for everyone in the game."), {}, {}});
             r.push_back({Row::Action, TR_NOOP("Join by address"), "", TR_NOOP("For a game that is not found by itself: type the address the host sees on this page."), [] { askJoin("", true); }, {}});
             checkRows(r);
             return r;
