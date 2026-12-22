@@ -107,8 +107,8 @@
 #include "game/sa_coopmods.h"   // [sa] online co-op: the mods the host switches for everyone
 #include "game/sa_coopstory.h"  // [sa] online co-op: story missions with friends, the cutscene skip vote
 #include "game/sa_coop_bridge.h" // [sa fork] our co-op mods over upstream's multiplayer, Story together
+#include "game/sa_puppet.h"     // [sa] online co-op: player looks (clothes, proportions); puppet player peds
 #if SA_FORK_COOP
-#include "game/sa_puppet.h"     // [sa] online co-op spike: puppet player peds
 #include "game/sa_coopprofile.h" // [sa] online co-op: each player's own saved character
 #include "game/sa_networld.h"   // [sa] online co-op: the shared world (people, traffic, parked cars)
 #endif
@@ -1207,8 +1207,8 @@ int main(int argc, char *argv[])
         gtasa::coopmods::install();      // [sa] online co-op: `coopmods`; the host's mod switches count for everyone
         gtasa::coopstory::install();     // [sa] online co-op: story missions with friends, the cutscene skip vote (`coopstory`)
         gtasa::net::coop::install(runtime); // [sa fork] the script hook coopstory watches missions through (Story together)
+        gtasa::puppet::install(runtime); // [sa] online co-op: each player's look on their ghost (dressPed); `puppet` player peds
 #if SA_FORK_COOP
-        gtasa::puppet::install(runtime); // [sa] online co-op spike: `puppet` player peds outside CWorld::Players
         gtasa::coopprofile::install(runtime); // [sa] online co-op: the co-op profile (<data>/coop/profile.txt)
         gtasa::networld::install(runtime);      // [sa] online co-op: the host's people and cars shown to joiners
 #endif

@@ -22,6 +22,7 @@
 #include "util/env.h"
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <atomic>
 #include <set>
@@ -36,7 +37,7 @@ namespace gtasa::net::coop
     {
         namespace a = ::gtasa::addr;
         namespace n = ::gtasa::addr::net;
-        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18; // our old message types
+        constexpr uint8_t kTalk = 12, kEmotes = 13, kWingman = 14, kModList = 15, kStory = 18, kLook = 20; // our old message types (20: new, a player's look)
         constexpr size_t kPartBytes = 4 * (sa_net::kMaxEventValues - 2);         // 56
         constexpr size_t kMostBytes = 4096;                                       // a body longer than this is not ours
 
@@ -45,6 +46,38 @@ namespace gtasa::net::coop
         bool g_in = false;
         uint16_t g_seq = 0;
         std::atomic<bool> g_storyOn{false}; // the host's switch, read on the game thread
+
+        // ---- each player's own CJ: their look (clothes description with fat / muscle, starting character) on their ghost here ----
+        struct Look
+        {
+            bool known = false;
+            uint8_t clothes[puppet::kClothesDescSize] = {};
+            int character = 0;
+            uint32_t version = 0; // +1 per change heard
+        };
+        Look g_looks[sa_net::kMaxPlayers];
+        int32_t g_dressedPed[sa_net::kMaxPlayers] = {};
+        uint32_t g_dressedVersion[sa_net::kMaxPlayers] = {};
+        Look g_myLook;
+        double g_lookSentAt = -1e9;
+        std::vector<uint8_t> lookBody(const Look &l)
+        {
+            std::vector<uint8_t> b(l.clothes, l.clothes + puppet::kClothesDescSize);
+            b.push_back(1); // body version
+            b.push_back(static_cast<uint8_t>(l.character));
+            return b;
+        }
+        void lookHeard(int from, const std::vector<uint8_t> &b)
+        {
+            if (b.size() < puppet::kClothesDescSize + 2 || b[puppet::kClothesDescSize] != 1)
+                return;
+            Look &l = g_looks[from];
+            const int character = b[puppet::kClothesDescSize + 1];
+            if (l.known && l.character == character && !std::memcmp(l.clothes, b.data(), puppet::kClothesDescSize))
+                return;
+            std::memcpy(l.clothes, b.data(), puppet::kClothesDescSize);
+            l.character = character, l.known = true, ++l.version;
+        }
         std::atomic<bool> g_storyHosting{false};
 
         // ---- the co-op memory card: online, saves go to a card of their own (first a copy of the normal one), so playing
@@ -102,6 +135,7 @@ namespace gtasa::net::coop
             case kWingman: wingman::netReceived(from, body.data(), body.size()); break;
             case kModList: coopmods::netReceived(from, body.data(), body.size()); break;
             case kStory: coopstory::netReceived(from, body.data(), body.size()); break;
+            case kLook: lookHeard(from, body); break;
             default: break;
             }
         }
@@ -188,6 +222,9 @@ namespace gtasa::net::coop
                 coopstory::netTick(false, false, -1, {}, 0.0f, 0.0f, 0.0f, 0, st);
             }
             useNormalCard();
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                g_looks[p] = {}, g_dressedPed[p] = 0, g_dressedVersion[p] = 0;
+            g_myLook = {}, g_lookSentAt = -1e9;
             g_in = false, g_own = -1, g_storyHosting = false;
             g_partial.clear();
             return;
@@ -229,6 +266,34 @@ namespace gtasa::net::coop
             coopstory::netTick(share, host, share ? own : -1, players, me.x, me.y, me.z, me.area, st);
             for (const auto &b : st)
                 put(kStory, b, host ? toAll : toHost, send);
+        }
+        { // each player's own CJ: this game's look to everybody (on a change, and every 5 s for who came later); theirs on their ghosts
+            Look now;
+            const double t = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+            if (puppet::localLook(now.clothes, now.character))
+            {
+                const bool changed = !g_myLook.known || g_myLook.character != now.character || std::memcmp(g_myLook.clothes, now.clothes, puppet::kClothesDescSize);
+                if (changed || t - g_lookSentAt > 5000.0)
+                {
+                    now.known = true;
+                    g_myLook = now, g_lookSentAt = t;
+                    put(kLook, lookBody(now), toAll, send);
+                }
+            }
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+            {
+                const int32_t ped = p == own ? 0 : seats[p].ped;
+                if (!ped || !g_looks[p].known)
+                {
+                    if (!ped && g_dressedPed[p])
+                        puppet::undressPed(g_dressedPed[p]), g_dressedPed[p] = 0;
+                    continue;
+                }
+                if (g_dressedPed[p] == ped && g_dressedVersion[p] == g_looks[p].version)
+                    continue;
+                g_dressedPed[p] = ped, g_dressedVersion[p] = g_looks[p].version;
+                puppet::dressPed(ped, g_looks[p].clothes, g_looks[p].character); // a ghost with a skin stays as it is (tried again when remade)
+            }
         }
         { // Emotes and Wingman: to everybody (the host passes a guest's on)
             emotes::NetPlayer ep[sa_net::kMaxPlayers];
@@ -333,6 +398,8 @@ namespace gtasa::networld
         owner = static_cast<int>(which >> 16), id = static_cast<uint16_t>(which & 0xFFFFu);
         return true;
     }
+    // our puppets' parked-car takeover: upstream's ghosts make their own car copies (sa_net.cpp), puppets are not driven online
+    uint32_t claimCar(int, float, float, float, const std::vector<uint32_t> &) { return 0; }
     // upstream's streets have no hold yet: a copy an emote fight holds keeps following its owner (plan step 5, street rules)
     void setHold(int, uint16_t, bool) {}
     void peopleNear(float x, float y, float z, float radius, std::vector<Person> &out)
