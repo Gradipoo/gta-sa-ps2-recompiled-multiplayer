@@ -418,7 +418,8 @@ def main():
         for i, gg in enumerate(games):
             gg.send("trainer tp %.1f %.1f %.1f 0" % (x + i * 1.5, y, z))
         time.sleep(2.5)
-        group = [spawn(g, 7, 102, x - 1.5 + k * 1.5, y + 6.0 + (k % 2)) for k in range(3)]
+        # 1.5 m further left than before: the right-hand spot put a member on a map object (model 4186) he fell 12 m from
+        group = [spawn(g, 7, 102, x - 3.0 + k * 1.5, y + 6.0 + (k % 2)) for k in range(3)]
         summary["steps"]["war_spawned"] = group
         time.sleep(2)
         for gg in games[:2]:
@@ -428,9 +429,21 @@ def main():
         games[0].send("emotes do flip")
         time.sleep(1.5)
         games[1].send("emotes do flip")
-        time.sleep(3)
-        sts = [gg.send("emotes") for gg in games]
-        wars = [field(s, "war") for s in sts]
+
+        # the war is looked at several times for up to 3 s (the Ballas shoot the fan, people fall): the first moment it is all there
+        def war_ready(ws):
+            w0 = (ws[0] or "").split(":")
+            if len(w0) < 9 or int(w0[4]) < 3 or w0[3] != "1" or int(w0[5]) < 1:
+                return False
+            return all(w and int(w.split(":")[7]) >= 1 and int(w.split(":")[6]) >= 1 for w in ws[1:])
+
+        deadline = time.time() + 3.0
+        while True:
+            time.sleep(0.2)
+            sts = [gg.send("emotes") for gg in games]
+            wars = [field(s, "war") for s in sts]
+            if all(wars) and war_ready(wars) or time.time() >= deadline:
+                break
         wts = [field(s, "wt") for s in sts]
         shots("07_war")
         summary["steps"]["war"] = {"wars": wars, "targets": wts}
