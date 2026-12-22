@@ -28,6 +28,7 @@
 #include "platform/share.h"
 #include "game/sa_newids.h"
 #include "game/sa_overlaysync.h"
+#include "game/sa_portmap.h" // [sa fork] the router opens the host's port (UPnP, NAT-PMP, PCP)
 #include "game/sa_radar.h"
 #include "game/sa_trainer.h"
 #include "game/sa_wideids.h"
@@ -179,6 +180,49 @@ namespace gtasa::net
         std::string g_code;    // the host's
         std::string g_hostName;     // a guest: whose game, "": not known
         sa_net::Address g_hostAt; // the host's: the one address it listens on, or ip 0 for every network
+        // [sa fork] what the router opened for the host (game/sa_portmap.h): its internet address, "" / ip 0 until it answered; the line for
+        // the page; a number that tells an answer for an earlier game apart (under g_mutex)
+        sa_net::Address g_publicAt;
+        std::string g_routerNote;
+        unsigned g_mapGen = 0;
+        bool g_mapped = false;
+        // [sa fork] asks the router for the port in the background (a few seconds at most); g_mutex held. SA_NET_NO_PORTMAP=1: tests on one computer
+        void openRouterPort(uint16_t port)
+        {
+            const unsigned gen = ++g_mapGen;
+            g_publicAt = {}, g_routerNote.clear();
+            if (sa_env::is1("SA_NET_NO_PORTMAP"))
+            {
+                g_routerNote = "The router was not asked (SA_NET_NO_PORTMAP=1).";
+                return;
+            }
+            g_mapped = true;
+            g_routerNote = "Asking your router to open the port...";
+            std::thread([port, gen] {
+                gtasa::portmap::Mapping m;
+                char err[160] = {};
+                const bool ok = gtasa::portmap::openUdp(port, &m, err, sizeof err);
+                sa_net::Address pub;
+                const bool parsed = ok && sa_net::parseAddress(std::string(m.publicIp) + ":" + std::to_string(m.publicPort), false, pub);
+                std::lock_guard<std::mutex> lock(g_mutex);
+                if (gen != g_mapGen)
+                    return;
+                if (parsed)
+                    g_publicAt = pub, g_routerNote = std::string("Your router opened the port (") + m.method + "): friends in other homes can join with your join code.";
+                else
+                    g_routerNote = std::string(ok ? "The router gave an address that is not one." : err) + " Friends on your network can still join; over the internet, turn on UPnP in the router or use a VPN such as Tailscale.";
+                std::fprintf(stderr, "[sa-net] router: %s\n", g_routerNote.c_str());
+            }).detach();
+        }
+        // g_mutex held
+        void closeRouterPort()
+        {
+            ++g_mapGen;
+            g_publicAt = {}, g_routerNote.clear();
+            if (g_mapped)
+                std::thread([] { gtasa::portmap::closeUdp(); }).detach(); // the router's answer can take a moment
+            g_mapped = false;
+        }
         sa_net::Phase g_lastPhase = sa_net::Phase::Off;
         uint8_t g_lastPlayers = 0;
         double g_welcome[sa_net::kMaxPlayers] = {}; // who just came: until when their name is waited for
@@ -1878,7 +1922,7 @@ namespace gtasa::net
             const bool meet = !host && where == "meet";
             if (host ? !sa_net::parseAddress(where, true, at) : !meet && !sa_net::parseInvite(where, in))
                 return "That is no address. It looks like 192.168.1.20";
-            const std::string &code = typedCode.empty() ? in.code : typedCode;
+            const std::string &code = typedCode.empty() || in.fromJoinCode ? in.code : typedCode; // [sa fork] a join code brings its own
             if (!trainer::guestAvailable())
                 return "Multiplayer needs the trainer hook (SA_TRAINER=0 switches it off).";
             if (trainer::playerReady() && sa_guest::onMission() && !g_missionLock)
@@ -1917,6 +1961,7 @@ namespace gtasa::net
                 serveInBackground();
             if (host)
             {
+                openRouterPort(g_session->port()); // [sa fork] our join code: the router's address
                 addNews(News::Started, 0);
                 (void)sa_net::localNetworkRefused(); // an Apple device asks the player now, not when the first friend knocks
             }
@@ -2049,6 +2094,7 @@ namespace gtasa::net
             if (g_session->phase() == sa_net::Phase::Hosting || g_session->phase() == sa_net::Phase::Joined)
                 addNews(News::Ended, -1);
             g_session->leave();
+            closeRouterPort(); // [sa fork]
             g_meet.stop(), g_meetOn = false, g_meetEnd = sa_net::Meeting::Off;
             g_lastPhase = sa_net::Phase::Off;
             g_lastPlayers = 0;
@@ -2290,6 +2336,7 @@ namespace gtasa::net
             g_reach.stop();
             if (g_session)
                 g_session->leave();
+            closeRouterPort(); // [sa fork]
             g_meet.stop();
         }
         g_meet.waitGone(1500.0); // the room at the meeting point goes too; if not, it runs out by itself
@@ -2335,6 +2382,15 @@ namespace gtasa::net
         if (s.phase == sa_net::Phase::Hosting)
         {
             ownAddresses(s);
+            // [sa fork] the router's address: last of the home ones (a friend at home finds the game by itself), and our join code
+            s.routerNote = g_routerNote;
+            if (g_publicAt.ip)
+            {
+                if (s.addresses.size() >= 4)
+                    s.addresses.pop_back();
+                s.addresses.push_back(sa_net::addressText(g_publicAt));
+                s.joinCode = sa_net::joinCodeText(g_publicAt, g_code);
+            }
             static double next = 0;
             static bool refused = false;
             static sa_net::Online online = sa_net::Online::Yes;
@@ -2438,6 +2494,10 @@ namespace gtasa::net
     void rememberExplained() { settings::setState({{"net.online", "1"}}); }
     std::string lookUpCode(const std::string &code)
     {
+        sa_net::Address at;
+        std::string secret;
+        if (sa_net::parseJoinCode(code, at, secret)) // [sa fork] our join code holds the host's address: nothing to look up
+            return joinGame(sa_net::addressText(at), secret);
         if (!sa_net::Meet::fits(code))
             return "That code is too short. A code for the internet has twelve letters.";
         std::lock_guard<std::mutex> lock(g_mutex);

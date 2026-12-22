@@ -64,6 +64,8 @@ namespace gtasa::net
         std::vector<std::string> vpnAddresses; // the same in a VPN such as Tailscale
         uint8_t rules = 0;   // sa_net::Rules, the host's choice
         std::string code;    // the host's join code; "" when it asks for none
+        std::string joinCode;   // [sa fork] the host's: our join code (net/invite.h joinCodeText), "" until the router opened the port
+        std::string routerNote; // [sa fork] the host's: what the router said (game/sa_portmap.h)
         // a guest who finds nobody: why, looked at again every few seconds; Asking: nothing to say (yet)
         sa_net::ReachResult reach;
         // a host: what stands between it and its friends, as far as this device can tell

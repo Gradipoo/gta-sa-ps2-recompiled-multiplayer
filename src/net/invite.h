@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <cstring>
 #include <random>
 #include <string>
 #include <vector>
@@ -28,7 +29,66 @@ namespace sa_net
         std::vector<Address> at; // the host's addresses, the likeliest first
         std::string code;        // cleanCode(); "": the game is open to everybody who knows the address
         std::string version;     // "" when the text does not say
+        bool fromJoinCode = false; // [sa fork] read from one of our join codes (joinCodeText): its code is the one to use
     };
+
+    // [sa fork] Our join code: the host's internet address (what the router opened, game/sa_portmap.h) as 10 letters, then the host's
+    // secret code, so a friend in another home types one thing and nothing is looked up anywhere (this fork has no meeting point):
+    //   ABCDE-FGH23            an open game
+    //   ABCDE-FGH23-K7M2-PQRS  a game with a code
+    // The address part is 48 bits in an alphabet without 0 O 1 I (typed 0 / O and 1 / I are read as Q and L).
+    inline constexpr char kAddressLetters[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    inline std::string addressCode(const Address &a)
+    {
+        uint64_t v = (static_cast<uint64_t>(a.ip) << 16) | a.port;
+        std::string out(10, 'A');
+        for (int i = 9; i >= 0; --i)
+            out[static_cast<size_t>(i)] = kAddressLetters[v & 31u], v >>= 5;
+        return out.substr(0, 5) + "-" + out.substr(5);
+    }
+    inline std::string joinCodeText(const Address &publicAt, const std::string &code)
+    {
+        const std::string c = cleanCode(code);
+        std::string t = addressCode(publicAt);
+        if (!c.empty())
+            for (size_t k = 0; k < c.size(); k += 4)
+                t += "-" + c.substr(k, 4);
+        return t;
+    }
+    // False: not one of our join codes. Wants the dash after the first five letters ("ABCDE-..."), so a word of a message is not
+    // taken for one.
+    inline bool parseJoinCode(const std::string &word, Address &at, std::string &code)
+    {
+        if (word.size() < 11 || word[5] != '-')
+            return false;
+        std::string clean;
+        for (char c : word)
+        {
+            if (c == '-' || c == ' ')
+                continue;
+            if (c >= 'a' && c <= 'z')
+                c = static_cast<char>(c - 'a' + 'A');
+            clean += c;
+        }
+        if (clean.size() != 10 && clean.size() != 18 && clean.size() != 22)
+            return false;
+        uint64_t v = 0;
+        for (size_t k = 0; k < 10; ++k)
+        {
+            char c = clean[k];
+            if (c == '0' || c == 'O')
+                c = 'Q';
+            if (c == '1' || c == 'I')
+                c = 'L';
+            const char *p = std::strchr(kAddressLetters, c);
+            if (!p || !c)
+                return false;
+            v = (v << 5) | static_cast<uint64_t>(p - kAddressLetters);
+        }
+        at = {static_cast<uint32_t>(v >> 16), static_cast<uint16_t>(v & 0xFFFFu)};
+        code = cleanCode(clean.substr(10));
+        return at.ip != 0 && at.port != 0;
+    }
 
     inline std::string inviteText(const Invite &i)
     {
@@ -93,7 +153,15 @@ namespace sa_net
             std::string w = words[k];
             while (!w.empty() && (w.back() == '.' || w.back() == ':'))
                 w.pop_back();
-            if (Address a; parseAddress(w, false, a) || (std::count(w.begin(), w.end(), '.') == 3 && parseAddress(w + ":7777", false, a)))
+            Address jcAt;
+            std::string jc;
+            if (out.at.empty() && parseJoinCode(w, jcAt, jc)) // [sa fork] one of our join codes
+            {
+                out.at.push_back(jcAt);
+                out.code = jc;
+                out.fromJoinCode = true;
+            }
+            else if (Address a; parseAddress(w, false, a) || (std::count(w.begin(), w.end(), '.') == 3 && parseAddress(w + ":7777", false, a)))
             {
                 if (out.at.size() < kInviteAddresses && std::find(out.at.begin(), out.at.end(), a) == out.at.end())
                     out.at.push_back(a);

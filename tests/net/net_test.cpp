@@ -263,6 +263,16 @@ static void addresses()
     check(!parseInvite("", back) && !parseInvite("see you at 21:00, code red", back) && !parseInvite(std::string(5000, '.'), back), "other text is none");
     check(parseInvite("1.1.1.1 1.1.1.1 1.1.1.2 1.1.1.3 1.1.1.4 1.1.1.5 code: " + std::string(90, 'x'), back) && back.at.size() == kInviteAddresses && back.code.size() == 32,
           "a long one is cut off");
+    { // [sa fork] our join code: the router's address and the code in one
+        const Address pub{(81u << 24) | (2u << 16) | (33u << 8) | 4u, 7777};
+        std::string lower = joinCodeText(pub, "K7M2PQRS");
+        for (char &c : lower)
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        check(parseInvite(joinCodeText(pub, "K7M2PQRS"), back) && back.fromJoinCode && back.at.size() == 1 && back.at[0] == pub && back.code == "K7M2PQRS" &&
+                  parseInvite(lower, back) && back.at[0] == pub && parseInvite("join: " + joinCodeText(pub, "ABCD2345EFGH") + " ok", back) && back.code == "ABCD2345EFGH" &&
+                  parseInvite(joinCodeText(pub, ""), back) && back.code.empty() && !parseInvite("Everything-is fine", back),
+              "our join code holds the address and the code");
+    }
     constexpr int64_t now = 1800000000, minute = 60;
     check(codeSecondsLeft(now - 18 * minute, now) == 42 * minute && codeSecondsLeft(now - 59 * minute, now) == minute && !codeSecondsLeft(now - 60 * minute, now), "a code for the internet is good for an hour");
     check(!codeSecondsLeft(0, now) && !codeSecondsLeft(now + 300 * minute, now) && !codeSecondsLeft(INT64_MIN, now) && codeSecondsLeft(now + 60, now) == kCodeSeconds, "no time, or one that lies ahead: run out; a clock that was set back a little is fine");

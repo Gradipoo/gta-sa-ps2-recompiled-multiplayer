@@ -178,9 +178,10 @@ namespace ui::mppage
         {
             textform::Form f;
             f.title = TR_NOOP("Join with a code");
-            f.note = TR_NOOP("The twelve letters your friend sent you. You see whose game it is before you join.");
+            f.note = net::meetKnown() ? TR_NOOP("The twelve letters your friend sent you. You see whose game it is before you join.")
+                                      : TR_NOOP("The internet join code your friend's game shows under Invite a friend."); // [sa fork]
             f.saveLabel = TR_NOOP("Continue");
-            f.fields = {{TR_NOOP("Join code"), settings::state("net.joincode"), 20}};
+            f.fields = {{TR_NOOP("Join code"), settings::state("net.joincode"), 32}}; // [sa fork] room for our join code (up to 26 with dashes)
             f.onSave = [](const std::vector<std::string> &v) { lookUp(v[0]); };
             textform::openForm(std::move(f));
         }
@@ -458,6 +459,8 @@ namespace ui::mppage
             r.push_back({Row::Action, TR_NOOP("Paste invite"), "", TR_NOOP("Copy the host's message first. This reads the address and the code out of it and joins."), pasteInvite, {}});
             if (net::meetKnown())
                 r.push_back({Row::Action, TR_NOOP("Join with a code"), "", TR_NOOP("For a friend in another home who plays with Friends with my code: the twelve letters are enough."), askCode, {}});
+            else // [sa fork] no meeting point: our join code holds the host's address
+                r.push_back({Row::Action, TR_NOOP("Join with a code"), "", TR_NOOP("The internet join code your friend's game shows, such as ABCDE-FGH23-K7M2-PQRS."), askCode, {}});
             r.push_back(door(TR_NOOP("Host a game"), View::Host, TR_NOOP("Who can join, how many, and the rules.")));
             r.push_back(door(TR_NOOP("More"), View::More, TR_NOOP("Your name, joining by address, and a test of the connection.")));
             r.push_back({Row::Heading, TR_NOOP("Games nearby"), "", "", {}, {}}); // last: the list grows, and nothing else moves for it
@@ -640,6 +643,13 @@ namespace ui::mppage
             if (platform::shareIsSheet())
                 r.push_back({Row::Action, TR_NOOP("Share invite"), "", TR_NOOP("Sends the same message with an app of your phone."), shareInvite, {}});
             r.push_back({Row::Action, TR_NOOP("Copy invite"), "", TR_NOOP("Your addresses and the join code in one message. Send it to your friends: they press Paste invite."), inviteToClipboard, {}});
+            // [sa fork] our join code: your internet address (what the router opened) and the code in one, nothing looked up anywhere
+            if (!s.joinCode.empty())
+                r.push_back({Row::Action, TR_NOOP("Internet join code"), s.joinCode,
+                             TR_NOOP("Press to copy it. A friend in another home types it under Join with a code: it holds your address and the code."),
+                             [code = s.joinCode] { toClipboard(code), sayBelow(TR_NOOP("The code is copied. Send it to your friends."), true); }, {}});
+            else if (!s.routerNote.empty())
+                r.push_back({Row::Info, TR_NOOP("Internet join code"), TR_NOOP("Not yet"), s.routerNote, {}, {}});
             if (online)
             {
                 r.push_back({Row::Action, TR_NOOP("Join code"), net::shownCode(s.code), TR_NOOP("Press to copy it. A friend types it under Join with a code, or in the launcher under Multiplayer, Join."),

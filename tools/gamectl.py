@@ -263,7 +263,7 @@ def _bully_build():
 # its control port, where its executable and data folder are when a tool gives none, and the freshness kind (tools/freshness.py).
 # game="sa" is the default and behaves as it always did.
 PROFILES = {
-    "sa": {"env": {"PS2X_HIDDEN": "1", "PS2X_AUDIO_SIM": "1", "SA_SKIP_MOVIES": "1", "SA_NET_MEET": "0", "SA_NET_OPEN": "1",
+    "sa": {"env": {"PS2X_HIDDEN": "1", "PS2X_AUDIO_SIM": "1", "SA_SKIP_MOVIES": "1", "SA_NET_MEET": "0", "SA_NET_OPEN": "1", "SA_NET_NO_PORTMAP": "1",  # [sa fork] hidden test games never ask the router
                   "SA_PRIORITY": "-1"},  # (else the game raises itself above normal, over the player's own programs)
            "data_env": "SA_DATA_DIR", "port": lambda: None, "exe": lambda: None, "data": lambda: None, "fresh": "game"},
     # Bully: its own data folder variable and control port (not San Andreas'), the hardware GS and the control channel on; no SA_* switches
