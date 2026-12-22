@@ -55,6 +55,7 @@ namespace ui::tabmenu
         int indent = 0;             // [sa] a part of an open pack: starts this many steps to the right
         bool enabled = true;        // else it is shown dimmed; what it runs has to do nothing then
         bool heading = false;       // a title above the rows below it (Bully's trainer): drawn like an Info row, never highlighted, keys and taps pass over it
+        bool peek = false;          // [sa fork] cascading pages: a Sub row whose page the mouse's hover may open beside (its `enter` does nothing else)
     };
 
     // Where a page is: the highlighted row and how far the list is scrolled.
@@ -104,6 +105,15 @@ namespace ui::tabmenu
         virtual int firstRow() { return 0; }                            // the rows before it are not counted as the list's
 
         virtual void placed(const Placed &) {} // after the page was drawn
+
+        // [sa fork] Cascading pages (ui::unified::cascadeMenus, mouse and keys): the stack's pages side by side right of the rail, like a
+        // desktop menu's submenus. A Model that keeps every page of its stack says so (cascades) and lets the menu show page d (0 = the
+        // tab's) as if it were the last: until view(kTop), depth() is d + 1 and cursor(), rows(), help(), path(), pageKey(), the chips and
+        // placed() are about page d. The menu never pops, pushes or runs a row while a view is set.
+        static constexpr size_t kTop = ~static_cast<size_t>(0);
+        virtual bool cascades() const { return false; }
+        virtual size_t stackDepth() const { return depth(); } // every page, whatever view() says
+        virtual void view(size_t /*d*/) {}
     };
 
     ui::unified::Nav &nav();

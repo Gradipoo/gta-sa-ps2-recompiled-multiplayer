@@ -262,6 +262,7 @@
             r.kind = Row::Sub;
             r.label = label;
             r.enter = [id, arg] { push(id, arg); };
+            r.peek = !(id == Lv::Tuning && vehicle::isGaragePage(arg)); // [sa fork] a garage page starts the garage (camera, car frozen): a click, not a hover
             return r;
         }
         Row toggle(const char *label, bool on, std::function<void()> flip)
@@ -317,6 +318,7 @@
                 {
                     const int a = w.page | (w.arg << 8);
                     const int pg = w.page;
+                    r.peek = !w.enter; // [sa fork] a row that notes something before its page opens waits for a click
                     r.enter = [a, subLv, pg, f = std::move(w.enter)] {
                         if (f) // [sa] a row that notes which mod / thing the page is about before it opens
                             f();
@@ -453,6 +455,7 @@
                     r.left = std::move(x.left);
                     r.right = std::move(x.right);
                     r.enter = x.sub >= 0 ? std::function<void()>([p = x.sub] { push(Lv::Tuning, p); }) : std::move(x.enter);
+                    r.peek = x.sub >= 0 && (vehicle::isGaragePage(lv.arg) || !vehicle::isGaragePage(x.sub)); // [sa fork] never starts the garage on a hover
                     rows.push_back(std::move(r));
                 }
                 break;
@@ -788,21 +791,25 @@
             bool isOpen() const override { return g_open; }
             void close() override { closeMenu(); }
             void reset() override { resetStack(); }
-            size_t depth() const override { return g_stack.size(); }
-            ui::tabmenu::Cursor &cursor() override { return g_stack.back(); }
+            size_t depth() const override { return m_view < g_stack.size() ? m_view + 1 : g_stack.size(); }
+            ui::tabmenu::Cursor &cursor() override { return cur(); }
             void pop() override { g_stack.pop_back(); }
-            void rows(std::vector<Row> &out) override { buildRows(g_stack.back(), out, status); }
+            void rows(std::vector<Row> &out) override { buildRows(cur(), out, status); }
+            // [sa fork] cascading pages (ui/tab_menu.h): every page of the stack stays, one of them can be shown as if it were the last
+            bool cascades() const override { return true; }
+            size_t stackDepth() const override { return g_stack.size(); }
+            void view(size_t d) override { m_view = d; }
             void pick(const Row &r) override
             {
                 const Level before = g_stack.back();
                 listEnter(before, r);
             }
             void link(const std::string &tab) override { activateTab(tab); }
-            std::string help(const Row &r) override { return helpText(g_stack.back(), r); }
+            std::string help(const Row &r) override { return helpText(cur(), r); }
             std::string path() override
             {
                 std::string crumb;
-                for (size_t i = 1; i < g_stack.size(); ++i)
+                for (size_t i = 1; i < depth(); ++i)
                 {
                     if (i > 1u)
                         crumb += "  \xE2\x80\xBA  "; // U+203A
@@ -819,7 +826,7 @@
             }
             std::string pageKey() override
             {
-                return fmt<64>("/%d/%d/%d", static_cast<int>(g_stack.size()), static_cast<int>(g_stack.back().id), g_stack.back().arg);
+                return fmt<64>("/%d/%d/%d", static_cast<int>(depth()), static_cast<int>(cur().id), cur().arg);
             }
             int chipCount() override
             {
@@ -831,11 +838,13 @@
             void chooseChip(int i) override { setChip(kind(), i); }
             bool chipsLeaveArrows() override { return kind() == PK_Mod; }
             bool chipsFitPage() override { return kind() == PK_Tune; }
-            int rowAfterChip(const std::vector<Row> &rows) override { return firstRowAfterChip(g_stack.back(), rows); }
-            int firstRow() override { return firstItemRow(g_stack.back().id); }
+            int rowAfterChip(const std::vector<Row> &rows) override { return firstRowAfterChip(cur(), rows); }
+            int firstRow() override { return firstItemRow(cur().id); }
             void placed(const ui::tabmenu::Placed &p) override
             {
-                const Level &lv = g_stack.back();
+                const Level &lv = cur();
+                if (m_view < g_stack.size() && m_view + 1 < g_stack.size())
+                    return; // [sa fork] a cascaded column left of the last page: the audit and the garage are about the last one
                 if (g_audit.load())
                 {
                     std::string d;
@@ -855,7 +864,9 @@
             }
 
         private:
-            static int kind() { return chipKindOf(g_stack.back()); }
+            size_t m_view = kTop; // [sa fork] view()
+            Level &cur() const { return m_view < g_stack.size() ? g_stack[m_view] : g_stack.back(); }
+            int kind() const { return chipKindOf(cur()); }
         } g_pages;
 
         // [sa] "Choose another key" (sa_modkeymap.h): while it waits, this frame's keys and pad buttons belong to it, and the menu sees none of them (also the

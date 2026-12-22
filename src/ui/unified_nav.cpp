@@ -164,10 +164,15 @@ namespace ui::unified
         return on;
     }
 
+    namespace
+    {
+        bool g_cascadeModel = false;
+    }
+    void setCascadeModel(bool can) { g_cascadeModel = can; }
     bool cascadeMenus(bool touch)
     {
         static const bool on = sa_env::defaultOn("SA_MENU_CASCADE");
-        return on && !touch;
+        return on && !touch && g_cascadeModel;
     }
 
     Layout layoutFor(float availW, float fs)
