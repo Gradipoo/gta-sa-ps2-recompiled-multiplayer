@@ -363,7 +363,8 @@ namespace gtasa::net::coop
                 coopstory::netTick(false, false, -1, {}, 0.0f, 0.0f, 0.0f, 0, st);
             }
             useNormalCard();
-            holdHospitalHints(true); // a held hint goes on
+            if (g_hintsHeld) // left during a cutscene: held hints still wait for its end, then go on
+                holdHospitalHints(false);
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 g_looks[p] = {}, g_dressedPed[p] = 0, g_dressedVersion[p] = 0;
             g_myLook = {}, g_lookSentAt = -1e9;
