@@ -306,15 +306,16 @@ namespace gtasa::trashtalk
             std::vector<Arg> args;
             uint32_t ped; // checked (0: none)
             std::function<void(const script::Result &)> done;
+            uint64_t seed = 0; // [sa] non-zero: the game's rand() seeded for the command (script::callSeeded): the same pick on every game
         };
         std::deque<Job> g_jobs;
         constexpr size_t kJobsPerFrame = 8, kMaxJobs = 160;
 
         bool pedLive(uint32_t h) { return h && script::liveHandle(::gtasa::addr::kPedPoolPtr, h); }
-        void queueJob(uint16_t op, std::vector<Arg> args, uint32_t ped, std::function<void(const script::Result &)> done = nullptr)
+        void queueJob(uint16_t op, std::vector<Arg> args, uint32_t ped, std::function<void(const script::Result &)> done = nullptr, uint64_t seed = 0)
         {
             if (g_jobs.size() < kMaxJobs)
-                g_jobs.push_back({op, std::move(args), ped, std::move(done)});
+                g_jobs.push_back({op, std::move(args), ped, std::move(done), seed});
         }
         void drainJobs()
         {
@@ -325,10 +326,11 @@ namespace gtasa::trashtalk
                 if (j.ped && !pedLive(j.ped))
                     continue;
                 auto done = j.done;
-                if (!script::call(j.op, std::move(j.args), [done](const script::Result &r) {
-                        if (done)
-                            done(r);
-                    }))
+                auto after = [done](const script::Result &r) {
+                    if (done)
+                        done(r);
+                };
+                if (!(j.seed ? script::callSeeded(j.op, std::move(j.args), j.seed, after) : script::call(j.op, std::move(j.args), after)))
                     break; // the game's queue is full: the rest wait
             }
         }
@@ -437,13 +439,29 @@ namespace gtasa::trashtalk
                                 Arg::integer(loop ? 1 : 0), Arg::integer(0), Arg::integer(0), Arg::integer(0), Arg::integer(ms)},
                   ped);
         }
-        void sayLine(uint32_t ped, int context, int fallback = kSayInsult)
+        // [sa] a seed every game in the session shares for one line a CJ says (the taunt's seq from the host's referee, a brawl's
+        // id): the game picks one of several recordings for a line at random, and with the same seed it picks the same one
+        // everywhere. Never 0 (0: unseeded).
+        uint64_t lineSeed(uint32_t a, uint32_t b, uint32_t c)
         {
-            queueJob(kOpSay, {Arg::integer((int32_t)ped), Arg::integer(context), Arg::out()}, ped, [ped, context, fallback](const script::Result &r) {
+            uint64_t x = ((uint64_t)a << 32 | b) ^ ((uint64_t)c * 0x9E3779B97F4A7C15ull);
+            x ^= x >> 31, x *= 0xBF58476D1CE4E5B9ull, x ^= x >> 29;
+            return x | 1u;
+        }
+        // seed 0: the game's own random pick (bystanders: each game's own people)
+        void sayLine(uint32_t ped, int context, int fallback = kSayInsult, uint64_t seed = 0)
+        {
+            queueJob(kOpSay, {Arg::integer((int32_t)ped), Arg::integer(context), Arg::out()}, ped, [ped, context, fallback, seed](const script::Result &r) {
                 // a voice without that line: the fallback (an insult)
                 if (r.ok && !r.out.empty() && r.out[0].asInt() < 0 && fallback != context && pedLive(ped))
-                    script::call(kOpSay, {Arg::integer((int32_t)ped), Arg::integer(fallback), Arg::out()}, [](const script::Result &) {});
-            });
+                {
+                    std::vector<Arg> a = {Arg::integer((int32_t)ped), Arg::integer(fallback), Arg::out()};
+                    if (seed)
+                        script::callSeeded(kOpSay, std::move(a), seed, [](const script::Result &) {});
+                    else
+                        script::call(kOpSay, std::move(a), [](const script::Result &) {});
+                }
+            }, seed);
         }
         void faceTo(uint32_t ped, const float (&from)[3], float tx, float ty)
         {
@@ -689,7 +707,7 @@ namespace gtasa::trashtalk
                 for (int i = 0; i < kMaxPlayers; ++i)
                     if (b.members >> i & 1)
                         if (const uint32_t p = playerPedOf(s, i))
-                            sayLine(p, kSayFight);
+                            sayLine(p, kSayFight, kSayInsult, lineSeed(b.id, (uint32_t)i, 1));
                 if (mine)
                     g_me.brawl = b.id, g_me.savedWeapon = -1, std::fill(std::begin(g_me.prevButtons), std::end(g_me.prevButtons), 0);
             }
@@ -719,7 +737,7 @@ namespace gtasa::trashtalk
                         if (const uint32_t p = playerPedOf(s, i))
                         {
                             if (i == b.winner)
-                                playAnim(p, kWin, false, -1), sayLine(p, kSayWon, kSayFight);
+                                playAnim(p, kWin, false, -1), sayLine(p, kSayWon, kSayFight, lineSeed(b.id, (uint32_t)i, 2));
                             else if (!s.players[i].inVehicle)
                                 playAnim(p, kLose, false, -1);
                         }
@@ -733,7 +751,7 @@ namespace gtasa::trashtalk
                 if (const uint32_t p = playerPedOf(s, t.from))
                 {
                     playAnim(p, kCheers[t.line % (sizeof(kCheers) / sizeof(kCheers[0]))], false, -1);
-                    sayLine(p, kSayCheer, kSayFight);
+                    sayLine(p, kSayCheer, kSayFight, lineSeed(t.seq, (uint32_t)t.from << 8 | t.to, t.line));
                 }
                 for (const BrawlWire &b : s.brawls)
                     if (b.id == t.brawl && s.myId >= 0 && ((b.members >> s.myId & 1) || t.from == s.myId))
@@ -745,7 +763,8 @@ namespace gtasa::trashtalk
             if (from && !s.players[t.from].inVehicle)
             {
                 playAnim(from, kGestures[std::min<int>(t.gesture, kGestureCount - 1)], false, -1);
-                sayLine(from, kTauntLines[std::min<int>(t.line, kTauntLineCount - 1)], kSayInsult);
+                // the same recording on every screen: the seed is the host's taunt (its seq, who and which line)
+                sayLine(from, kTauntLines[std::min<int>(t.line, kTauntLineCount - 1)], kSayInsult, lineSeed(t.seq, (uint32_t)t.from << 8 | t.to, t.line));
             }
             const int heatToFight = std::max(2, s.params.heatToFight);
             if (t.to == s.myId)

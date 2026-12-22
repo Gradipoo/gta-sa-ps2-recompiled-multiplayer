@@ -76,6 +76,14 @@ notary service, waits, and staples the tickets. Without them the dmg is ad hoc s
 path has not been run yet (see `docs/RELEASING.md` for the whole release routine). Upload and publishing are always a manual step; before it, open the dmg on a Mac that
 never built the project and check the first run above.
 
+## In the background
+
+The game keeps running at full speed when another window is in front of it, so online co-op stays in step while you
+are tabbed out. Two things used to stop it: a window that is covered whole gets no new frames to draw into from macOS,
+and asking for one waited a full second each time; and macOS App Nap slowed a covered game down. Now the game draws
+nothing while its window is hidden (it keeps playing) and turns App Nap off while it runs. `SA_METAL_OCCLUDED_SKIP=0`
+and `SA_APP_NAP=1` bring back the old behaviour for comparison.
+
 ## Not supported
 
 - Intel Macs and macOS older than 14.5.

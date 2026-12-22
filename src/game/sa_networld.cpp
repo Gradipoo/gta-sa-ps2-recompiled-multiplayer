@@ -37,6 +37,15 @@ namespace gtasa::networld
         constexpr uint32_t kVehDriver = 0x468u, kVehColours = ::gtasa::addr::kVehColours, kVehHealth = 0x4C8u, kPedPlayerData = 0x4B8u;
         constexpr float kCopyRange = kShareRange + 50.0f; // a joiner shows the host's people and cars this near itself
         constexpr int kMaxCreating = 2;                    // copies being made at once (each loads its models)
+        // [sa] another player's streets stand in for ours from kShareRange, and stop only past this: a player walking about at the
+        // edge of the range flipped between the two many times a minute (our people cleared, the other's copied, then the other way)
+        constexpr float kLeaveRange = kShareRange + 30.0f;
+        // [sa] this game's own list is read at most this often, by the clock: every 3rd frame was ~100 ms at 30 fps but most of a
+        // second on a slow machine, and the other games moved their copies on from positions that old
+        constexpr int kCollectEveryMs = 50;
+        // [sa] the people and cars sent last time count as this much nearer when the nearest kMaxRecs are chosen, so the ones at the
+        // edge of the list do not drop out and come back in turn (each drop deleted the copies, each return made them again)
+        constexpr float kKeepBias = 0.8f;
 
         const uint8_t *ram() { return gtasa::trainer::guestRam(); }
         uint8_t *wram() { return const_cast<uint8_t *>(ram()); }
@@ -143,6 +152,8 @@ namespace gtasa::networld
         Rec g_clock{};
         bool g_clockNew = false;
         std::vector<Hit> g_hitsOut, g_hitsIn;
+        std::set<uint32_t> g_lastSent; // [sa] kind << 16 | id of the records in the last list (game thread)
+        Clock::time_point g_collectedAt{};
 
         // ---- game thread ---------------------------------------------------------------------------------------------
         uint32_t g_frame = 0;
@@ -166,6 +177,7 @@ namespace gtasa::networld
         int g_authority = -1;           // whose streets these are: -1 our own, else that player's id
         uint32_t g_made = 0, g_removed = 0, g_cleared = 0, g_snaps = 0, g_hitsSent = 0, g_hitsApplied = 0, g_taken = 0;
 
+        std::map<uint32_t, Clock::time_point> g_claimed; // [sa] car records (recKey) a puppet's car took over (claimCar): no new copy until then
         std::set<uint32_t> g_held; // [sa] emotes: copies (owner << 16 | id) the shared world leaves where they are (setHold)
         bool held(int owner, uint16_t id) { return !g_held.empty() && g_held.count((uint32_t)owner << 16 | id); }
 
@@ -260,9 +272,16 @@ namespace gtasa::networld
                     r.id |= kKeptBit;
                 found.push_back({d2, r});
             });
+            if (found.size() > kMaxRecs)
+                for (auto &f : found)
+                    if (g_lastSent.count((uint32_t)f.second.kind << 16 | (f.second.id & (uint16_t)~kKeptBit)))
+                        f.first *= kKeepBias * kKeepBias; // squared distances
             std::sort(found.begin(), found.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
             if (found.size() > kMaxRecs)
                 found.resize(kMaxRecs);
+            g_lastSent.clear();
+            for (const auto &f : found)
+                g_lastSent.insert((uint32_t)f.second.kind << 16 | (f.second.id & (uint16_t)~kKeptBit));
             std::lock_guard<std::mutex> lock(g_mu);
             g_snapshot.clear();
             if (host) // the time of day and the weather ride along as a record of their own
@@ -460,17 +479,35 @@ namespace gtasa::networld
             }
         }
 
+        // [sa] JOINFREEZE: a car within this of our CJ is never cleared. The delete is queued (a script call) and runs frames
+        // later, so "nobody is in it" can be stale by then: CJ getting on a bike next to him (a mission's BMX, a car just
+        // left by a mission that ended) lost it mid-way, and was left with no task at all; the game's follow camera then called
+        // a virtual on that missing task and the game thread ended (Windows joiner, 0.4.1: "[guest-branch:missing-target]
+        // source=0x209418" right after "[coopstory] mission 2 ended").
+        constexpr float kKeepNearCj = 12.0f;
+        // CPed::m_nCreatedBy (sa_puppet: the byte at +0x4BC), 2: made by a script (a mission's people)
+        constexpr uint32_t kPedCreatedBy = 0x4BCu;
+        constexpr uint8_t kCreatedByMission = 2u;
+
         // while another player's streets stand in for ours: our own people and cars go (a few each pass), except the
-        // police and crews there for our player
+        // police and crews there for our player, the people and cars our own scripts made (a joiner's own mission), and
+        // whatever is right next to our CJ
         void clearLocal(uint32_t cj)
         {
             int budget = 4;
             const uint32_t p2 = r32(::gtasa::addr::kPlayersPed + 0x1BCu);
             const bool wanted = wantedLevel(cj) > 0;
+            const uint32_t cp = posAddr(cj), cjVeh = r32(cj + kPedVehicle); // the car CJ is in, getting in or last left
+            const float me[3] = {rf(cp), rf(cp + 4), rf(cp + 8)};
+            auto nearCj = [&](uint32_t e) {
+                const uint32_t pa = posAddr(e);
+                const float dx = rf(pa) - me[0], dy = rf(pa + 4) - me[1], dz = rf(pa + 8) - me[2];
+                return dx * dx + dy * dy + dz * dz < kKeepNearCj * kKeepNearCj;
+            };
             walk(::gtasa::addr::kVehPoolPtr, kVehSize, [&](uint32_t veh, uint32_t h) {
                 const int model = r16(veh + 0x22u);
                 if (budget <= 0 || g_ours.count(veh) || g_localCars.count(veh) || puppet::isPlayerEntity(veh) || isTrain(model) || playerIn(veh, cj, p2) ||
-                    keptCar(veh, h))
+                    keptCar(veh, h) || veh == cjVeh || nearCj(veh))
                     return;
                 const uint32_t drv = r32(veh + kVehDriver);
                 if ((drv && g_ours.count(drv)) || (wanted && (emergencyCar(model) || (inRam(drv) && emergencyPed(r16(drv + 0x22u))))))
@@ -480,7 +517,7 @@ namespace gtasa::networld
             });
             walk(::gtasa::addr::kPedPoolPtr, kPedSize, [&](uint32_t ped, uint32_t h) {
                 if (budget <= 0 || ped == cj || ped == p2 || g_ours.count(ped) || vehicleOf(ped) || puppet::isPlayerEntity(ped) ||
-                    (wanted && emergencyPed(r16(ped + 0x22u))))
+                    (wanted && emergencyPed(r16(ped + 0x22u))) || ram()[ped + kPedCreatedBy] == kCreatedByMission)
                     return;
                 --budget, ++g_cleared;
                 script::call(0x009B, {Arg::integer((int32_t)h)}, [](const script::Result &) {});
@@ -588,12 +625,18 @@ namespace gtasa::networld
                     if (r16(at[i]) != w[i])
                         std::memcpy(wram() + at[i], &w[i], 2);
             }
-            // whose streets: the lowest id near us, when lower than ours
+            // whose streets: the lowest id near us, when lower than ours, and in the same interior as us (or outside, as we are). A
+            // player in a shop or a restaurant has its own people there; the streets outside are someone else's business.
+            const uint8_t here = (uint8_t)(r32(::gtasa::addr::kCurrArea) & 0xFFu);
+            uint8_t areaOf[256] = {};
             int authority = -1;
             for (const Player &p : others)
             {
+                if (p.id >= 0 && p.id < 256)
+                    areaOf[p.id] = p.area;
                 const float dx = p.x - me[0], dy = p.y - me[1];
-                if (p.id < myId && dx * dx + dy * dy < kShareRange * kShareRange && (authority < 0 || p.id < authority))
+                const float range = p.id == g_authority ? kLeaveRange : kShareRange; // the current one keeps it a little further
+                if (p.id < myId && p.area == here && dx * dx + dy * dy < range * range && (authority < 0 || p.id < authority))
                     authority = p.id;
             }
             if (authority != g_authority)
@@ -604,14 +647,16 @@ namespace gtasa::networld
             if (authority >= 0 && g_frame % 15 == 0)
                 clearLocal(cj);
             applyHits(hitsIn, cj);
-            if (g_frame % 3 == 0)
-                collectOwn(cj, myId == 0);
+            if (const auto now = Clock::now(); now - g_collectedAt >= std::chrono::milliseconds(kCollectEveryMs))
+                g_collectedAt = now, collectOwn(cj, myId == 0);
             // which of the others' to show: the streets' owner's all, everyone's police and crews
             auto wanted = [&](const Heard &h) {
                 if (specialRec(h.rec)) // an older game may still send one
                     return false;
                 const bool kept = h.rec.kind == 1 && (h.rec.id & kKeptBit);
                 if (h.owner != authority && !emergency(h.rec) && !kept)
+                    return false;
+                if (h.owner >= 0 && h.owner < 256 && areaOf[h.owner] != here) // the owner is inside somewhere else (or outside while we are in)
                     return false;
                 const float dx = h.rec.pos[0] - me[0], dy = h.rec.pos[1] - me[1];
                 return dx * dx + dy * dy < kCopyRange * kCopyRange;
@@ -654,8 +699,11 @@ namespace gtasa::networld
             }
             // new copies, nearest first
             std::vector<std::pair<float, uint32_t>> todo;
+            const auto nowc = Clock::now();
+            for (auto it = g_claimed.begin(); it != g_claimed.end();)
+                it = nowc >= it->second ? g_claimed.erase(it) : std::next(it);
             for (auto &h : heard)
-                if (!g_copies.count(h.first) && wanted(h.second))
+                if (!g_copies.count(h.first) && !g_claimed.count(h.first) && wanted(h.second))
                 {
                     const float dx = h.second.rec.pos[0] - me[0], dy = h.second.rec.pos[1] - me[1];
                     todo.push_back({dx * dx + dy * dy, h.first});
@@ -691,6 +739,68 @@ namespace gtasa::networld
                           g_hitsApplied, g_taken);
             return buf;
         }
+    }
+
+    uint32_t claimCar(int model, float x, float y, float z, const std::vector<uint32_t> &skip)
+    {
+        if (!ram())
+            return 0;
+        constexpr float kNear2 = 5.0f * 5.0f;
+        auto near = [&](uint32_t e) {
+            const uint32_t pa = posAddr(e);
+            const float dx = rf(pa) - x, dy = rf(pa + 4) - y, dz = rf(pa + 8) - z;
+            return dx * dx + dy * dy + dz * dz < kNear2;
+        };
+        auto empty = [&](uint32_t v) {
+            for (uint32_t i = 0; i < 4; ++i)
+                if (r32(v + kVehDriver + 4u * i))
+                    return false;
+            return true;
+        };
+        auto usable = [&](uint32_t v) {
+            return v && r16(v + 0x22u) == model && rf(v + kVehHealth) > 0.0f && near(v) &&
+                   std::find(skip.begin(), skip.end(), v) == skip.end();
+        };
+        const auto until = Clock::now() + std::chrono::seconds(4);
+        uint32_t best = 0;
+        // this game's copy of the owner's car: the owner stopped sharing it when its player got in
+        for (auto &kv : g_copies)
+        {
+            Copy &c = *kv.second;
+            if (c.kind != 1 || c.released || c.making || !c.handle)
+                continue;
+            const uint32_t e = carOf(c.handle);
+            if (!usable(e))
+                continue;
+            const uint32_t de = c.driverHandle ? pedOf(c.driverHandle) : 0u;
+            c.released = true; // the frame's pass drops the entry without deleting the car (deleteCopy does nothing now)
+            g_ours.erase(e);
+            g_claimed[kv.first] = until;
+            if (!best && !de && empty(e))
+            {
+                best = e;
+                continue;
+            }
+            // a copy with its driver (or a second one): it goes, the puppet's car is made in its place
+            if (de)
+                g_ours.erase(de), script::call(0x009B, {Arg::integer((int32_t)c.driverHandle)}, [](const script::Result &) {});
+            script::call(0x00A6, {Arg::integer((int32_t)c.handle)}, [](const script::Result &) {});
+            ++g_removed;
+        }
+        if (best)
+            return best;
+        // this game's own car (a remote player got into it on their screen): the one already there, not a second one
+        const uint32_t cj = r32(::gtasa::addr::kPlayersPed);
+        float bestD = kNear2;
+        walk(::gtasa::addr::kVehPoolPtr, kVehSize, [&](uint32_t veh, uint32_t) {
+            if (!usable(veh) || g_ours.count(veh) || !empty(veh) || vehicleOf(cj) == veh || isTrain(model))
+                return;
+            const uint32_t pa = posAddr(veh);
+            const float dx = rf(pa) - x, dy = rf(pa + 4) - y, dz = rf(pa + 8) - z, d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 < bestD)
+                bestD = d2, best = veh;
+        });
+        return best;
     }
 
     void noteTrainerCar(uint32_t veh)
@@ -897,6 +1007,7 @@ namespace gtasa::networld
             if (const uint16_t marker = introMarkerCheck(script))
                 g_introPending = script, g_introPendingX = marker;
             coopstory::observe(script); // missions and cutscenes starting (sa_coopstory.h)
+            puppet::observeScript(script); // [sa] CJ taking his phone out or putting it away (sa_puppet.h)
         }
         o_processOneCommand(rdram, ctx, runtime);
     }

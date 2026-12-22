@@ -66,6 +66,8 @@ namespace gtasa::trainer
     void showToast(const std::string &text);
     void showToast(const std::string &text, float seconds); // [sa] shown for `seconds` (longer prompts)
     bool playerReady(); // the player ped exists (in game, not loading)
+    // [sa] the CWeaponInfo model of a weapon type, to load before CPed::GiveWeapon (0: none to load: fists, the parachute ...)
+    int weaponModel(int type);
 
     // [sa] An upright entity matrix facing the unit forward vector (fx, fy, 0): writes the right, forward, up rows (0x10 apart)
     // of the CMatrix at `m` through the caller's float writer `wrf(addr, value)`, row by row. The position (+0x30) is untouched.

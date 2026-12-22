@@ -87,6 +87,14 @@ namespace ps2_stubs
 
 namespace gtasa::trainer
 {
+    int weaponModel(int type)
+    {
+        static const int kModel[47] = {0,   331, 333, 334, 335, 336, 337, 338, 339, 341, 321, 322, 323, 0,   325, 326,
+                                       342, 343, 344, 0,   0,   0,   346, 347, 348, 349, 350, 351, 352, 353, 355, 356,
+                                       372, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 371};
+        return type > 0 && type < 47 ? kModel[type] : 0;
+    }
+
     namespace
     {
         constexpr uint32_t kRamSize = PS2_RAM_SIZE;
@@ -1043,13 +1051,7 @@ namespace gtasa::trainer
         // [sa] The weapon's model has to be resident before CPed::GiveWeapon, otherwise the HUD icon and the held model never draw
         // (the cheat weapon sets request the models first). SA_TRAINER_WEAPON_NOLOAD=1 gives the weapon without it (old behaviour).
         // SA_TRAINER_WEAPON_NOEQUIP=1 does not switch to the weapon afterwards (GiveWeapon itself never equips).
-        int weaponModel(int type)
-        {
-            static const int kModel[47] = {0,   331, 333, 334, 335, 336, 337, 338, 339, 341, 321, 322, 323, 0,   325, 326,
-                                           342, 343, 344, 0,   0,   0,   346, 347, 348, 349, 350, 351, 352, 353, 355, 356,
-                                           372, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 371};
-            return type > 0 && type < 47 ? kModel[type] : 0;
-        }
+        // (the weapon type's model: weaponModel, below the anonymous namespace, shared with co-op)
         void giveWeapon(int type, int ammo, ps2control::Reply reply = nullptr)
         {
             static const bool noLoad = sa_env::is1("SA_TRAINER_WEAPON_NOLOAD");

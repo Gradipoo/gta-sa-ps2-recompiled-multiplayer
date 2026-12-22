@@ -32,6 +32,9 @@ namespace gtasa::coopstory
         constexpr int kCutLoadMs = 20000, kCutPollFrames = 5;
         constexpr float kHostJumpM = 30.0f; // between two looks at the host's state (a frame apart, or a state 0.5 s later)
         constexpr uint16_t kOpLoadSpecial = 0x023C, kOpUnloadSpecial = 0x0296, kOpLoadAllModels = 0x038B;
+        // [sa] "MISSION PASSED!": the text with its cash / respect (PRINT_WITH_NUMBER_BIG), the jingle; an interior for a character
+        constexpr uint16_t kOpPrintNumberBig = 0x01E3, kOpPassedTune = 0x0394, kOpCharArea = 0x0860;
+        constexpr uint32_t kOffScriptLocals = 0x3C; // a script's own 32 locals (sa_script.cpp); a mission's live elsewhere
 
         const uint8_t *ram() { return trainer::guestRam(); }
         bool span(uint32_t a, uint32_t n) { return ram() && sa_guest::inSpan(a, n); }
@@ -70,6 +73,12 @@ namespace gtasa::coopstory
             char textLabel[9] = {};
             uint8_t area = 0, cutArea = 0; // the interior its scripts last selected; the one its cutscene plays in
             char specials[10][9] = {};       // what its scripts loaded into the special character slots 1..10
+            uint8_t here = 0;                // the interior its CJ is in now (net thread: netTick)
+            uint32_t passSeq = 0;            // "mission passed" texts its missions showed
+            char passLabel[9] = {};
+            int32_t passNumber = 0, passTime = 5000;
+            int16_t passStyle = 1;
+            bool passHasNumber = false;
         } L;
         std::atomic<bool> g_shareSpecials{false};  // the host: on a shared mission
         std::atomic<uint16_t> g_specialReady{0};   // a joiner: bit k-1: slot k holds the host's character
@@ -87,8 +96,10 @@ namespace gtasa::coopstory
         uint32_t g_myVoteCut = 0;
         struct Applied
         {
-            uint32_t missionSeq = 0, frozenCut = 0, textSeq = 0;
+            uint32_t missionSeq = 0, frozenCut = 0, textSeq = 0, passSeq = 0;
             uint8_t ended = 0, votes = 0xFF;
+            bool passedShown = false; // the host's current mission showed "mission passed" here (no "mission is over" toast after it)
+            uint8_t hostArea = 0;     // the host's interior at the last state this game looked at
             bool first = true;
             char missionText[9] = {};
             char specials[10][9] = {};
@@ -103,7 +114,7 @@ namespace gtasa::coopstory
             int poll = 0;
         } A;
         std::atomic<bool> g_cutLoaded{false}; // 02E5's answer (a script call's callback: no g_mu there)
-        std::atomic<uint32_t> g_cutsPlayed{0}, g_cutsCleared{0}, g_textsShown{0};
+        std::atomic<uint32_t> g_cutsPlayed{0}, g_cutsCleared{0}, g_textsShown{0}, g_passesShown{0};
         // a joiner's own story missions held back: the main script's marker checks that lead to a 0417 (missionTriggers), found once;
         // the one that just ran is answered "not there" when its script's next command starts (game thread)
         std::unordered_set<uint32_t> g_triggers;
@@ -169,11 +180,29 @@ namespace gtasa::coopstory
         {
             script::call(0x01B4, {script::Arg::integer(0), script::Arg::integer(on ? 1 : 0)}, [](const script::Result &) {});
         }
-        void besideHostLocked()
+        uint8_t myArea() { return (uint8_t)(r32(addr::kCurrArea) & 0xFFu); }
+        // [sa] Beside the host, outside: a joiner is never put into an interior (the entrance takes each player in by itself, with the
+        // interior loaded; a teleport there left it unselected and CJ fell under the map: Ryder's barber, the pizza place). One that is
+        // in an interior itself is brought out properly (back to the outside world first). False: the host is inside, nothing done.
+        bool besideHostLocked()
         {
+            if (H.area != 0)
+            {
+                std::fprintf(stderr, "[coopstory] the host is in interior %u: not following inside (walk in through the entrance)\n", H.area);
+                return false;
+            }
             float x = H.x, y = H.y;
             besideHost(g_myId, H.x, H.y, x, y);
+            if (myArea() != 0)
+            {
+                script::call(kOpSelectInterior, {script::Arg::integer(0)}, [](const script::Result &) {});
+                script::call(0x01F5, {script::Arg::integer(0), script::Arg::out()}, [](const script::Result &r) {
+                    if (r.ok && !r.out.empty())
+                        script::call(kOpCharArea, {script::Arg::integer(r.out[0].asInt()), script::Arg::integer(0)}, [](const script::Result &) {});
+                });
+            }
             teleport(x, y, H.z + 0.5f);
+            return true;
         }
 
         // The host's cutscene on this game: its interior (04BB), LOAD_CUTSCENE <name> (+ SET_CUTSCENE_OFFSET), START_CUTSCENE once 06B9 says
@@ -298,7 +327,7 @@ namespace gtasa::coopstory
                 return;
             }
             if (A.first) // what the host did before this game joined (its offline opening missions too) is not news
-                A.missionSeq = H.missionSeq, A.ended = H.ended, A.textSeq = H.textSeq;
+                A.missionSeq = H.missionSeq, A.ended = H.ended, A.textSeq = H.textSeq, A.passSeq = H.passSeq;
             // the mission's text table, then its texts (PRINT_NOW / PRINT_BIG / PRINT_HELP by key, in this game's language)
             if ((H.flags & kOnMission) && H.missionText[0] && std::strncmp(H.missionText, A.missionText, 8) != 0)
             {
@@ -344,7 +373,7 @@ namespace gtasa::coopstory
             }
             if (H.missionSeq != A.missionSeq)
             {
-                A.missionSeq = H.missionSeq;
+                A.missionSeq = H.missionSeq, A.passedShown = false;
                 if ((H.flags & kOnMission) && H.mission >= 0)
                 {
                     std::fprintf(stderr, "[coopstory] the host started mission %d: beside the host\n", H.mission);
@@ -353,10 +382,28 @@ namespace gtasa::coopstory
                 }
             }
             A.first = false;
+            // [sa] the host passed the mission: the same "MISSION PASSED!" (and its jingle) here
+            if (H.passSeq != A.passSeq)
+            {
+                A.passSeq = H.passSeq, A.passedShown = true;
+                char label[9] = {};
+                std::memcpy(label, H.passLabel, 8);
+                if (label[0] && H.passHasNumber)
+                    script::call(kOpPrintNumberBig, {script::Arg::text(label), script::Arg::integer(H.passNumber), script::Arg::integer(H.passTime > 0 ? H.passTime : 5000),
+                                                     script::Arg::integer(H.passStyle)},
+                                 [](const script::Result &) {});
+                else
+                    trainer::showToast("MISSION PASSED!", 5.0f);
+                script::call(kOpPassedTune, {script::Arg::integer(1)}, [](const script::Result &) {});
+                g_passesShown.fetch_add(1);
+                std::fprintf(stderr, "[coopstory] the host passed the mission: %s %d\n", label[0] ? label : "-", H.passHasNumber ? H.passNumber : -1);
+            }
             if (H.ended != A.ended)
             {
                 A.ended = H.ended;
-                trainer::showToast("The host's mission is over", 4.0f);
+                if (!A.passedShown) // a pass already said so
+                    trainer::showToast("The host's mission is over", 4.0f);
+                A.passedShown = false;
             }
             if ((H.flags & kInCutscene) && H.cutSeq != A.frozenCut)
             {
@@ -379,7 +426,8 @@ namespace gtasa::coopstory
             }
             // the mission moved the host's CJ (a jump no car makes between two states): bring this player along again, so the group
             // stays together (live: the host was put 70 m on after INTRO1B and the friends were left behind)
-            if (A.hostAtValid && (H.flags & kOnMission) && !(H.flags & kInCutscene) && !A.frozenCut)
+            // [sa] not across an interior's door: the host walking into the barber or a restaurant is not the mission moving it
+            if (A.hostAtValid && (H.flags & kOnMission) && !(H.flags & kInCutscene) && !A.frozenCut && H.area == 0 && A.hostArea == 0)
             {
                 const float dx = H.x - A.hostAt[0], dy = H.y - A.hostAt[1], dz = H.z - A.hostAt[2];
                 if (dx * dx + dy * dy + dz * dz > kHostJumpM * kHostJumpM)
@@ -388,7 +436,7 @@ namespace gtasa::coopstory
                     besideHostLocked();
                 }
             }
-            A.hostAt[0] = H.x, A.hostAt[1] = H.y, A.hostAt[2] = H.z, A.hostAtValid = true;
+            A.hostAt[0] = H.x, A.hostAt[1] = H.y, A.hostAt[2] = H.z, A.hostAtValid = true, A.hostArea = H.area;
             // after a cutscene the mission often walks or drives the host on by itself (live: 30 m over 20 s after INTRO1B):
             // three looks, 8, 21 and 27 s after it ended, bring this player back if it was left more than 20 m behind (live: 20 m behind
             // after about 17-20 s)
@@ -398,7 +446,8 @@ namespace gtasa::coopstory
             {
                 ++A.regroups;
                 const float dx = H.x - g_pos[0], dy = H.y - g_pos[1];
-                if (dx * dx + dy * dy > 20.0f * 20.0f)
+                // [sa] not while either is inside somewhere: a player who walked into a shop stays there
+                if (dx * dx + dy * dy > 20.0f * 20.0f && H.area == 0 && myArea() == 0)
                 {
                     std::fprintf(stderr, "[coopstory] %.0f m behind the host after its cutscene: beside the host\n", std::sqrt(dx * dx + dy * dy));
                     besideHostLocked();
@@ -427,13 +476,13 @@ namespace gtasa::coopstory
         std::string describe()
         {
             std::lock_guard<std::mutex> lock(g_mu);
-            char b[768];
+            char b[1024];
             std::snprintf(b, sizeof b,
                           "ok online=%d host=%d me=%d players=%d mission=%d missionSeq=%u textSeq=%u inCut=%d cut=%s cutSeq=%u votes=%d/%d passed=%d "
-                          "ended=%u | hostState=%d hostMission=%d hostFlags=%u hostCut=%u hostVotes=%u/%u myVote=%u frozen=%u cutHere=%d cutsPlayed=%u cutsCleared=%u texts=%u triggers=%u triggersHeld=%u specialsReady=%x shareSpecials=%d | sent=%u received=%u votesIn=%u",
+                          "ended=%u passed=%u here=%u | hostState=%d hostMission=%d hostFlags=%u hostCut=%u hostVotes=%u/%u myVote=%u frozen=%u cutHere=%d cutsPlayed=%u cutsCleared=%u texts=%u passesShown=%u hostArea=%u hostPassed=%u triggers=%u triggersHeld=%u specialsReady=%x shareSpecials=%d | sent=%u received=%u votesIn=%u",
                           g_online, g_host, g_myId, playersLocked(), L.mission, L.missionSeq, L.textSeq, L.inCut, L.cutName[0] ? L.cutName : "-", L.cutSeq,
-                          g_vote.votes(), votesNeeded(playersLocked()), g_vote.passed(), L.ended, g_heard, H.mission, H.flags, H.cutSeq, H.votes,
-                          H.needed, g_myVoteCut, A.frozenCut, (int)A.cut, g_cutsPlayed.load(), g_cutsCleared.load(), g_textsShown.load(), g_triggerCount.load(), g_triggersHeld.load(), (unsigned)g_specialReady.load(), (int)g_shareSpecials.load(), g_sent, g_received,
+                          g_vote.votes(), votesNeeded(playersLocked()), g_vote.passed(), L.ended, L.passSeq, L.here, g_heard, H.mission, H.flags, H.cutSeq, H.votes,
+                          H.needed, g_myVoteCut, A.frozenCut, (int)A.cut, g_cutsPlayed.load(), g_cutsCleared.load(), g_textsShown.load(), g_passesShown.load(), H.area, H.passSeq, g_triggerCount.load(), g_triggersHeld.load(), (unsigned)g_specialReady.load(), (int)g_shareSpecials.load(), g_sent, g_received,
                           g_votesIn);
             return b;
         }
@@ -469,7 +518,8 @@ namespace gtasa::coopstory
             return;
         const uint16_t op = r16(ip) & 0x7FFFu;
         if (op != kOpLaunchMission && op != kOpLoadCutscene && op != kOpStartCutscene && op != kOpClearCutscene && op != kOpCutsceneOffset &&
-            op != kOpMissionText && op != kOpPrintNow && op != kOpPrintBig && op != kOpPrintHelp && op != kOpSelectInterior && op != kOpLoadSpecial && op != kOpUnloadSpecial)
+            op != kOpMissionText && op != kOpPrintNow && op != kOpPrintBig && op != kOpPrintHelp && op != kOpSelectInterior && op != kOpLoadSpecial && op != kOpUnloadSpecial &&
+            op != kOpPrintNumberBig)
             return;
         std::lock_guard<std::mutex> lock(g_mu);
         const uint8_t *p = ram() + ip + 2;
@@ -537,6 +587,29 @@ namespace gtasa::coopstory
                 return;
             std::memcpy(L.specials[slot - 1], name, 9);
             g_dirty = true;
+            break;
+        }
+        case kOpPrintNumberBig: // [sa] the mission's "MISSION PASSED!" with its cash or respect
+        {
+            if (L.mission < 0)
+                return;
+            char label[9];
+            size_t len = 0, l2 = 0, l3 = 0, l4 = 0;
+            int32_t number = 0, time = 5000, style = 1;
+            int kind = 0;
+            if (!labelOperand(p, 20, label, len) || !missionPassedLabel(label) || !numberOperand(p + len, 20 - len, number, l2, kind))
+                return;
+            bool known = true;
+            if (kind == 1) // a global: its value in the script space
+                known = number >= 0 && number < 0x20000, number = known ? (int32_t)r32(addr::kScriptSpace + (uint32_t)number) : 0;
+            else if (kind == 2) // a local: the script's own, unless a mission's (those live in a table of their own)
+                known = !ram()[script + kScriptIsMission] && number >= 0 && number < 32,
+                number = known ? (int32_t)r32(script + kOffScriptLocals + 4u * (uint32_t)number) : 0;
+            if (intOperand(p + len + l2, 20 - len - l2, time, l3))
+                intOperand(p + len + l2 + l3, 20 - len - l2 - l3, style, l4);
+            std::memcpy(L.passLabel, label, 9);
+            L.passNumber = number, L.passHasNumber = known, L.passTime = time, L.passStyle = (int16_t)style, ++L.passSeq, g_dirty = true;
+            std::fprintf(stderr, "[coopstory] mission %d passed: %s %d%s\n", L.mission, label, number, known ? "" : " (a mission variable: not shared)");
             break;
         }
         case kOpSelectInterior:
@@ -610,9 +683,12 @@ namespace gtasa::coopstory
         return k >= 1 && k <= 10 && g_joinedA.load(std::memory_order_relaxed) && (g_specialReady.load() & (1u << (k - 1)));
     }
 
-    void netTick(bool online, bool host, int myId, const std::set<int> &players, float x, float y, float z, std::vector<Packet> &out)
+    void netTick(bool online, bool host, int myId, const std::set<int> &players, float x, float y, float z, uint8_t area, std::vector<Packet> &out)
     {
         std::lock_guard<std::mutex> lock(g_mu);
+        if (L.here != area && host)
+            g_dirty = true; // walked in or out: joiners know at once (a mission's jump check looks at both)
+        L.here = area;
         if (online != g_online || host != g_host)
             g_myVoteCut = 0, g_heard = false;
         g_online = online, g_host = host, g_myId = myId, g_players = players;
@@ -647,6 +723,10 @@ namespace gtasa::coopstory
             std::memcpy(s.textLabel, L.textLabel, 8);
             for (int k = 0; k < 10; ++k)
                 std::memcpy(s.specials[k], L.specials[k], 8);
+            s.area = area;
+            s.passSeq = L.passSeq, s.passNumber = L.passNumber, s.passTime = L.passTime, s.passStyle = L.passStyle;
+            s.passHasNumber = L.passHasNumber ? 1 : 0;
+            std::memcpy(s.passLabel, L.passLabel, 8);
             g_shareSpecials.store(shared && players.size() > 1);
             Packet p(sizeof s);
             std::memcpy(p.data(), &s, sizeof s);
@@ -683,11 +763,8 @@ namespace gtasa::coopstory
             }
             return;
         }
-        if (!g_host && from == 0 && body[0] == kSubState && n >= sizeof(StateMsg))
-        {
-            std::memcpy(&H, body, sizeof H);
+        if (!g_host && from == 0 && body[0] == kSubState && readState(body, n, H)) // an older host's is shorter (no area, no pass)
             g_heard = true, g_heardAt = Clock::now();
-        }
     }
 
     void install()
