@@ -1528,7 +1528,14 @@ namespace gtasa::net
                 g_lastGameFrame = sa_clock::nowMsF();
             const bool here = trainer::playerReady();
             if (!g_on.load(std::memory_order_relaxed))
+            {
+                { // [sa fork] our co-op's offline tidy-up (the normal card back, held hints): also once the network is off
+                    static const coop::Seat none[sa_net::kMaxPlayers] = {};
+                    std::vector<sa_net::ModEvent> out;
+                    coop::frame(false, -1, none, {}, out);
+                }
                 return radio::hearDriver(0, sa_clock::nowMsF()), wholemap::frame(false, here, sa_clock::nowMsF());
+            }
             if (!here && g_hadPlayer)
                 forgetWorld();
             g_hadPlayer = here;
