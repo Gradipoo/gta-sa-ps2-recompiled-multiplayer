@@ -29,6 +29,7 @@
 #include "game/sa_net_radio.h"
 #include "game/sa_net_harm.h"
 #include "game/sa_net_shots.h"
+#include "game/sa_net_spray.h"
 #include "game/sa_net_watch.h"
 #include "game/sa_net_wheels.h"
 #include "game/sa_net_world.h"
@@ -127,6 +128,8 @@ namespace gtasa::net
             int32_t flames = 0; // the effect, 0: none
             double burnAgain = 0, layAgain = 0;
             pose::Shown posed; // [sa fork]
+            spray::Stream stream;
+            bool two = false; // it was told to carry two guns
             bool thin = false; // nothing touches it: the own player stands inside it
             bool wreck = false; // its car has exploded
             bool through = true; // nothing between it and this player touches or hurts: one of them has finished a race, or they were in one another when that ended (or it was made)
@@ -340,6 +343,8 @@ namespace gtasa::net
             const uint32_t held = ped + n::kPedWeapons + slot * n::kWeaponStride;
             const uint32_t weapon = slot < n::kWeaponSlots ? rd32(held) : 0;
             s.weapon = weapon <= sa_net::kLastWeapon ? static_cast<uint8_t>(weapon) : 0;
+            if (spray::ownTwo(s.weapon)) // [sa fork]
+                s.how |= PlayerState::TwoGuns;
             {
                 static uint32_t lastAmmo = 0; // a shot: one less than the frame before; shown for a moment, so a State carries it
                 static double until = 0;
@@ -537,7 +542,7 @@ namespace gtasa::net
                         removeGhost(o);
             }
             lying::g_peds[&g - g_ghosts] = 0;
-            pose::drop(g.posed);
+            pose::drop(g.posed), spray::stop(g.stream);
             if (g.flames)
                 run(kKillFx, {i(g.flames)});
             if (pedOf(g.ped))
@@ -695,6 +700,12 @@ namespace gtasa::net
             const uint8_t want = model ? s.weapon : 0;
             if (g.busy)
                 return;
+            if (const bool two = s.how & PlayerState::TwoGuns; two != g.two) // [sa fork] the second gun comes and goes as it takes the weapon in its hand
+            {
+                g.two = two, g.weapon = 0;
+                run(spray::kWeaponSkill, {i(g.ped), i(two ? 2 : 1)});
+                return run(kSetWeapon, {i(g.ped), i(0)});
+            }
             if (want == g.weapon)
             {
                 // back in its seat the game can leave it with empty hands: its next shots would be nobody's
@@ -1191,6 +1202,7 @@ namespace gtasa::net
                 if (!g.dead)
                     killPerson(g.ped);
                 g.dead = true;
+                spray::stop(g.stream); // [sa fork]
                 return; // the game's own fall
             }
             entityPosition(want == Body::Foot ? ped : car, g.drawn);
@@ -1242,6 +1254,8 @@ namespace gtasa::net
                 run(kSetHeading, {i(g.ped), f(s->heading * 180.0f / sa_net::kPi)});
             }
             burnGhost(p, g, s->how & PlayerState::OnFire, now);
+            if (!g.busy) // [sa fork]
+                spray::show(g.stream, g.ped, g.weapon, s->weapon == g.weapon && s->flags & PlayerState::Firing, s->aim[1], now, [p, ped = g.ped, was = g_world]() -> spray::Stream * { return was == g_world && g_ghosts[p].ped == ped ? &g_ghosts[p].stream : nullptr; });
             if (g.busy)
                 return;
             if (const bool low = s->flags & PlayerState::Crouched; low != g.crouched)

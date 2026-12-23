@@ -91,7 +91,7 @@ namespace sa_net
         // Through: nothing between this player and the others touches or hurts (they have finished a race), and the others do not see them;
         // NoStreets: this game makes no traffic and no people now (a race); Watching, only with Through: they are not there, `pos` is what they look at
         // [sa fork] of who drives: Braking, and in the four highest bits how far the front wheels are turned (-7..7, left is above 0)
-        enum How : uint8_t { Lying = 1, OnFire = 2, Posed = 28, Upon = 32, AllHow = 63 }; // knocked off the feet; burning; the three bits of a Pose; Upon: see `on`
+        enum How : uint8_t { Lying = 1, OnFire = 2, Posed = 28, Upon = 32, TwoGuns = 64, AllHow = 127 }; // knocked off the feet; burning; the three bits of a Pose; Upon: see `on`; TwoGuns: one in each hand
         enum Pose : uint8_t { NoPose, Swimming, Diving, Climbing, Skydiving, Parachute, Jetpack, LastPose = Jetpack }; // game/sa_net_pose.h
         uint8_t pose() const { return static_cast<uint8_t>((how & Posed) >> 2); }
         static constexpr int kSteerSteps = 7;
