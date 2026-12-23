@@ -432,7 +432,7 @@ namespace gtasa::addr
     // [sa fork] thrown off its feet (a crash with a bike, an explosion, a car): the task, and its first part (kTaskChild) until it gets up
     constexpr uint32_t kFallAndGetUpVtbl = 0x00662430u, kFallVtbl = 0x00662470u, kTaskChild = 0x8u;
     // [sa fork] an animation as a script asks for it
-    constexpr uint32_t kNamedAnimVtbl = 0x0065E970u, kInAirEventVtbl = 0x0065DD10u; // the last: CEventInAir (its type is 32), from CPed's physics at 0x481D7C
+    constexpr uint32_t kNamedAnimVtbl = 0x0065E970u, kInAirEventVtbl = 0x0065DCC0u, kInWaterEventVtbl = 0x0065DB80u; // events by their tables: CEventInAir (type 33, priority 61), CEventInWater (66, 62); 0x0065DD10 next to them is a script's command (32), which any animation asked for comes as
     // CTaskSimpleGangDriveBy::MakeAbortable(task, ped, priority, event): vtable +0x20; blends task +0x2C (the arm animation)
     // out and sets +8 (finished). guestfn: function start; read from the vtable and the disassembly, live check 2026-12-08
     constexpr uint32_t kFnDriveByMakeAbortable = 0x00410260u;
