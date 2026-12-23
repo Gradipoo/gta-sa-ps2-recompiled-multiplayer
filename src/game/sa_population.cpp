@@ -160,6 +160,12 @@ namespace gtasa::population
                 wrf(s.addr, v);
             s.written = v;
         }
+        // [sa fork] the game's own value now, also while nothing is made here (another player's game fills the streets)
+        float ownNow(const Scaled &s)
+        {
+            const float cur = rdf(s.addr);
+            return s.have && cur == s.written ? s.base : cur;
+        }
         // the game's value back (when nothing else changed it meanwhile)
         void restore(Scaled &s)
         {
@@ -1063,7 +1069,7 @@ namespace gtasa::population
         }
     }
 
-    Density ownDensity() { return {std::clamp(g_pedPct.load(), kMinDensity, kMaxDensity), std::clamp(g_carPct.load(), kMinDensity, kMaxDensity), g_pedBase.load(), g_carBase.load()}; }
+    Density ownDensity() { return {std::clamp(g_pedPct.load(), kMinDensity, kMaxDensity), std::clamp(g_carPct.load(), kMinDensity, kMaxDensity), ownNow(g_pedDen), ownNow(g_carDen)}; } // game thread
     void setHostDensity(const Density &d) { g_hostPed.store(d.ped), g_hostCar.store(d.car), g_hostPedBase.store(d.pedBase), g_hostCarBase.store(d.carBase); }
     void setPedDensityPercent(int percent) { g_pedPct.store(std::clamp(percent, kMinDensity, kMaxDensity)); }
     void setCarDensityPercent(int percent) { g_carPct.store(std::clamp(percent, kMinDensity, kMaxDensity)); }
