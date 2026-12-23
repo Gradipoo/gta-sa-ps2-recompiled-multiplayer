@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <iterator>
 
 namespace sa_net
 {
@@ -31,6 +32,7 @@ namespace sa_net
         {
             m_buf.clear(), m_haveOffset = m_shown = false;
             m_late = 0, m_off[0] = m_off[1] = m_off[2] = 0;
+            m_step = 0;
         }
         double delay() const { return m_delay; }
         bool empty() const { return m_buf.empty(); }
@@ -49,8 +51,14 @@ namespace sa_net
                     return false;
                 if (anew || dTime <= 0 || dTime > 10000) // the sender's clock was set anew, or a long silence: start over
                     reset();
-                else if (dSeq == 1)
-                    gap = dTime;
+                else
+                {
+                    // [sa fork] a State says how many sixtieths of a second went by, the host may pass on only some, and some get lost: the
+                    // smallest step of the last ones is the rate they come at
+                    m_steps[m_step++ % std::size(m_steps)] = dSeq;
+                    const int32_t step = *std::min_element(std::begin(m_steps), std::begin(m_steps) + static_cast<std::ptrdiff_t>(std::min(m_step, std::size(m_steps))));
+                    gap = static_cast<double>(dTime) * step / dSeq;
+                }
             }
             // the sender's clock against ours: the smallest delay seen is the truest; it creeps up 1 ms a second, so a clock that
             // runs slower than ours, or a longer way, is followed too
@@ -152,6 +160,8 @@ namespace sa_net
         std::deque<PlayerState> m_buf; // by time
         double m_delay = kStartMs; // how far in the past it is shown
         bool m_fixed = false, m_shown = false;
+        int32_t m_steps[6] = {}; // [sa fork]
+        size_t m_step = 0;
         double m_late = 0, m_gap = 0, m_heardAt = 0, m_shownAt = 0;
         float m_off[3] = {}; // what is left of the last surprise
         double m_offset = 0, m_offsetAt = 0;

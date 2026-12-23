@@ -109,7 +109,7 @@ namespace sa_net
             return static_cast<float>(k > kSteerSteps ? k - 16 : k) * kSteerStep;
         }
         uint8_t id = 0;         // which player
-        uint32_t seq = 0;       // +1 per State of this player; an older one than the last is dropped
+        uint32_t seq = 0;       // goes on with every State of this player, [sa fork] by the sixtieths of a second that passed; an older one than the last is dropped
         uint32_t time = 0;      // ms on the sender's clock: only differences mean something
         uint16_t flags = 0;
         uint8_t area = 0;       // the interior (0: outside); two players see each other only in the same one

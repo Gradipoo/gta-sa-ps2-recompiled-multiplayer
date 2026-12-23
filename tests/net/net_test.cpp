@@ -425,6 +425,44 @@ static void interpolation()
         check(quiet < 60 && most < 220 && uneven < 0.08, "a line with bursts: shown late only while they last, and without jerks");
     }
 
+    { // [sa fork] sixty a second, then every second, then every fourth, sixty again; 20 ms +- 10 ms, 3 % lost: a car in a bend at 20 m/s
+        Interpolator h;
+        struct On { double at; PlayerState s; };
+        std::vector<On> line;
+        const auto place = [](double ms, float out[2]) { out[0] = static_cast<float>(40.0 * std::sin(ms / 2000.0)), out[1] = static_cast<float>(40.0 * std::cos(ms / 2000.0)); };
+        for (int k = 1; k <= 60 * 40; ++k)
+        {
+            const int every = k < 600 ? 1 : k < 1200 ? 2 : k < 1800 ? 4 : 1;
+            const double sent = k * 1000.0 / 60.0;
+            if (k % every || rnd() % 100 < 3)
+                continue;
+            PlayerState s = walker(0, 0);
+            place(sent, s.pos);
+            s.vel[0] = static_cast<float>(20.0 * std::cos(sent / 2000.0)), s.vel[1] = static_cast<float>(-20.0 * std::sin(sent / 2000.0));
+            s.seq = static_cast<uint32_t>(k), s.time = static_cast<uint32_t>(sent);
+            line.push_back({sent + 20 + rnd() % 10, s});
+        }
+        std::stable_sort(line.begin(), line.end(), [](const On &x, const On &y) { return x.at < y.at; });
+        double late[4] = {}, uneven = 0, wrong = 0, before[2] = {};
+        size_t next = 0;
+        for (double now = 0; now < 39900; now += 1000.0 / 60.0)
+        {
+            while (next < line.size() && line[next].at <= now)
+                h.push(line[next].s, now), ++next;
+            PlayerState s;
+            if (now < 1000 || !h.sample(now, s))
+                continue;
+            const int part = static_cast<int>(now / 10000.0);
+            if (std::fmod(now, 10000.0) > 5000)
+                late[part] = std::max(late[part], h.delay());
+            if (now > 1100)
+                uneven = std::max(uneven, std::fabs(std::hypot(s.pos[0] - before[0], s.pos[1] - before[1]) - 20.0 / 60.0));
+            before[0] = s.pos[0], before[1] = s.pos[1], wrong = std::max(wrong, std::fabs(std::hypot(s.pos[0], s.pos[1]) - 40.0));
+        }
+        std::printf("       60, 30, 15 and 60 a second: %.0f, %.0f, %.0f, %.0f ms late; a step differs by at most %.3f m from 0.333 m, %.2f m off the road\n", late[0], late[1], late[2], late[3], uneven, wrong);
+        check(late[0] < 45 && late[1] > 45 && late[1] < 75 && late[2] > 95 && late[2] < 130 && late[3] < 45 && uneven < 0.12 && wrong < 0.3, "fewer States: shown as late as that needs, and no jerk when the rate changes");
+    }
+
     Interpolator p(100);
     PlayerState a = walker(0, 0), b = walker(1, 0), o;
     a.seq = 1, a.time = 0, a.heading = 3.1f, b.seq = 2, b.time = 100, b.heading = -3.1f;
@@ -462,6 +500,7 @@ struct World
     double now = 100000;
     std::vector<std::unique_ptr<Session>> s;
     Address host;
+    double apart = 10; // metres from one player to the next
     int asleep = -1; // nobody polls this one: a phone with another app in front
     Session &add(uint32_t version = 1) { return s.push_back(std::make_unique<Session>(version)), *s.back(); }
     void run(double ms, bool still = false, double step = 1000.0 / 60.0)
@@ -472,7 +511,7 @@ struct World
             {
                 if (static_cast<int>(i) == asleep)
                     continue;
-                PlayerState p = walker(static_cast<float>(i) * 10.0f + (still ? 0.0f : 5.0f * static_cast<float>((now - 100000) / 1000.0)), still ? 0.0f : 5.0f);
+                PlayerState p = walker(static_cast<float>(static_cast<double>(i) * apart) + (still ? 0.0f : 5.0f * static_cast<float>((now - 100000) / 1000.0)), still ? 0.0f : 5.0f);
                 s[i]->poll(now, &p);
             }
             std::this_thread::sleep_for(std::chrono::microseconds(200)); // the clock is made up, the datagrams are not: let them arrive
@@ -796,6 +835,143 @@ static void eight()
     for (const auto &s : w.s)
         back = back && s->players() == 0xFF;
     check(back, "the host crashes and starts again: all seven are back");
+}
+
+// [sa fork] what play over the internet is made of: long ways, jitter and loss, and many players
+static void overTheInternet()
+{
+    std::printf("over the internet\n");
+    std::string why;
+    const auto party = [&why](World &w, int players, int delay, int jitter, int loss) {
+        w.add().host({0x7F000001u, 0}, kMaxPlayers, "ABCD2345", why);
+        w.host = {0x7F000001u, w.s[0]->port()};
+        for (int i = 1; i < players; ++i)
+        {
+            w.add().join(w.host, "ABCD2345", why);
+            for (const auto &s : w.s)
+                s->setTestLink(delay, jitter, loss);
+            w.run(400);
+            for (int k = 0; k < 20 && w.s.back()->phase() != Phase::Joined; ++k)
+                w.run(400);
+        }
+        w.run(8000);
+    };
+    const auto say = [](Session &s, uint32_t what) {
+        ModEvent e;
+        e.id = 6, e.count = 3, e.whole = 7, e.value[0] = what;
+        return s.sendEvent(e);
+    };
+    { // a slow line that loses nothing: nothing has to go out twice
+        World w;
+        party(w, 3, 120, 0, 0);
+        Session &h = *w.s[0], &a = *w.s[1];
+        const auto counted = [&](auto what) { return static_cast<double>(what(h.counters()) + what(a.counters())); };
+        const auto firsts = [](const Counters &c) { return c.events; };
+        const auto agains = [](const Counters &c) { return c.again; };
+        const double e0 = counted(firsts), r0 = counted(agains);
+        for (uint32_t i = 0; i < 100; ++i)
+            say(h, i), say(a, i), w.run(100);
+        w.run(1000);
+        const double events = counted(firsts) - e0, again = counted(agains) - r0;
+        std::printf("       120 ms each way, nothing lost: %.2f times again for each event; there and back %.0f ms, to another guest %.0f ms\n", again / events, a.answerMs(0), a.answerMs(2));
+        check(events >= 400 && again / events < 0.05, "a slow line that loses nothing: an event goes out once");
+        check(std::fabs(a.answerMs(0) - 260) < 30 && std::fabs(h.answerMs(1) - 260) < 30 && std::fabs(a.answerMs(2) - 520) < 60, "the way there and back is known, to another guest over both legs");
+    }
+    { // eight players on a bad one
+        World w;
+        party(w, 8, 120, 30, 3);
+        std::map<uint32_t, double> left;
+        std::vector<double> took;
+        std::array<std::map<uint32_t, int>, 8> times;
+        bool there = true;
+        double worst = 0, unevenMost = 0, sum = 0;
+        int looks = 0;
+        std::map<int, double> before;
+        for (uint32_t i = 0; i < 1500; ++i)
+        {
+            if (i < 1200 && i % 6 == 0)
+                left[i] = w.now, say(*w.s[i / 6 % 8], i);
+            w.run(1000.0 / 60.0);
+            for (size_t k = 0; k < 8; ++k)
+            {
+                for (ModEvent g; w.s[k]->takeEvent(g);)
+                    ++times[k][g.value[0]], took.push_back(w.now - left[g.value[0]]);
+                for (int p = 0; p < 8; ++p)
+                {
+                    PlayerState s;
+                    if (p == static_cast<int>(k))
+                        continue;
+                    if (!w.s[k]->remote(p, w.now, s))
+                    {
+                        there = false;
+                        continue;
+                    }
+                    const double off = std::fabs(p * 10.0 + 5.0 * (w.now - 100000) / 1000.0 - s.pos[0]);
+                    double &last = before[static_cast<int>(k) * 8 + p];
+                    if (last > 0)
+                        unevenMost = std::max(unevenMost, std::fabs(s.pos[0] - last - 5.0 / 60.0));
+                    last = s.pos[0], worst = std::max(worst, off), sum += off, ++looks;
+                }
+            }
+        }
+        std::sort(took.begin(), took.end());
+        bool once = took.size() == 200 * 7;
+        for (const auto &t : times)
+            once = once && std::all_of(t.begin(), t.end(), [](const auto &x) { return x.second == 1; });
+        const Counters &c = w.s[0]->counters();
+        std::printf("       8 players, 120-150 ms each way, 3 %% lost: %.2f m off on average, %.2f m at most at 5 m/s, a step differs by at most %.3f m from 0.083 m\n", sum / looks, worst, unevenMost);
+        std::printf("       an event is there after %.0f ms in the middle, %.0f ms for 19 of 20, %.0f ms at most; the host sent %.2f times again for each\n", took[took.size() / 2], took[took.size() * 19 / 20], took.back(),
+                    static_cast<double>(c.again) / static_cast<double>(c.events));
+        check(there && worst < 3.5 && unevenMost < 0.12, "eight players on a bad line see each other move evenly");
+        check(once && c.limited == 0 && took[took.size() * 19 / 20] < 700, "every event arrives once at everybody");
+        check(std::fabs(w.s[3]->answerMs(0) - 290) < 80 && std::fabs(w.s[3]->answerMs(5) - 580) < 150, "and the way is known all the same");
+    }
+    for (int players : {4, 8}) // the host's upload
+    {
+        World w;
+        party(w, players, 20, 5, 0);
+        const auto rate = [&](double apart) {
+            w.apart = apart;
+            w.run(2000);
+            const uint64_t from = w.s[0]->counters().sentBytes;
+            const double t = w.now;
+            w.run(5000);
+            return static_cast<double>(w.s[0]->counters().sentBytes - from) / (w.now - t);
+        };
+        const double near = rate(5), far = rate(100), dots = rate(400);
+        std::printf("       %d players: the host sends %.0f kB/s when they are together, %.0f kB/s 100 m apart, %.0f kB/s 400 m apart\n", players, near, far, dots);
+        check(players == 4 ? near > 65 && far < 45 : near < 240 && far < 240, players == 4 ? "four together: every State; further apart half of them" : "from five players on half the States");
+    }
+}
+
+// [sa fork] a line that is full shows by its delay: less is sent until that is over, but not for ever when the way has just become longer
+static void fullLine()
+{
+    std::printf("a full line\n");
+    std::string why;
+    World w;
+    w.add().host({0x7F000001u, 0}, 2, "", why);
+    w.host = {0x7F000001u, w.s[0]->port()};
+    Session &h = *w.s[0], &a = w.add();
+    a.join(w.host, "", why);
+    const auto waits = [&](int ms) { h.setTestLink(ms, 0, 0), a.setTestLink(10, 0, 0); };
+    const auto rate = [&] {
+        const uint64_t from = a.counters().received;
+        w.run(2000);
+        return static_cast<int>(a.counters().received - from) / 2;
+    };
+    waits(10), w.run(5000);
+    const int good = rate();
+    waits(200), w.run(6000);
+    const int full = rate();
+    waits(10), w.run(12000);
+    const int again = rate();
+    waits(200), w.run(30000);
+    const int longer = rate();
+    PlayerState s;
+    const double off = a.remote(0, w.now, s) ? std::fabs(5.0 * (w.now - 100000) / 1000.0 - s.pos[0]) : 1e9;
+    std::printf("       datagrams a second: %d on a good line, %d on a full one, %d after it, %d on a way that stays longer\n", good, full, again, longer);
+    check(good > 58 && full < 40 && again > 58 && longer > 58 && off < 1.5, "half the States while the line is full, all of them after it");
 }
 
 // what the host passes on to a guest who is far away
@@ -1541,6 +1717,8 @@ int main(int argc, char **argv)
     voteLive();
     whoMayPlay();
     eight();
+    overTheInternet();
+    fullLine();
     farAway();
     lostHost();
     reachRules();

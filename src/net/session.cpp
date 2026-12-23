@@ -111,7 +111,7 @@ namespace sa_net
         m_cookie = 0, m_haveKey = false;
         m_lost = m_hold = m_asked = m_cannotAnswer = false, m_refusal = Reason::None;
         m_nonce = randomToken();
-        m_heard = m_nextHello = m_nextState = m_nextPing = 0;
+        m_heard = m_nextHello = m_nextState = m_stateAt = m_nextPing = 0;
         m_strangerAllowance = m_strangerAt = 0;
         m_count = {};
         for (uint64_t &s : m_secret)
@@ -373,6 +373,18 @@ namespace sa_net
             m_pingMs = took;
         l.lost = m.lost / 100.0;
         tookSoLong(l, took);
+        constexpr double kSlowerMs = 60.0, kFullLoss = 0.08, kBestCreeps = 0.002, kFullMs = 10000.0, kFullMostMs = 160000.0;
+        const double best = l.bestMs + (now - l.bestAt) * kBestCreeps; // the best time seen; it creeps up, as the way may have changed
+        const bool lossy = l.lost >= kFullLoss;
+        bool slower = l.bestAt > 0 && took > best * 1.25 + kSlowerMs;
+        l.eased = l.eased || !slower;
+        if (!(l.bestAt > 0) || took < best || (slower && !l.eased && l.fullUntil > 0 && now >= l.fullUntil)) // the last: less was sent and it did not help. It is a longer way, not a full line
+            l.bestMs = took, l.bestAt = now, slower = false;
+        l.bad = slower || lossy ? l.bad + 1 : 0;
+        if (l.bad < 3 || now < l.fullUntil)
+            return;
+        l.fullFor = l.fullUntil > 0 && now - l.fullUntil < l.fullFor ? std::min(l.fullFor * 2, kFullMostMs) : kFullMs;
+        l.fullUntil = now + l.fullFor, l.bad = 0, l.eased = false;
     }
     void Session::tookSoLong(Link &l, double ms)
     {
@@ -507,9 +519,22 @@ namespace sa_net
     }
     void Session::passState(const Message &m, int from, double now)
     {
+        int in = 1;
+        for (const Guest &g : m_guests)
+            in += g.here;
         for (int i = 1; i < kMaxPlayers; ++i)
-            if (i != from && m_guests[i].here && (m.state.seq % kFarEvery == 0 || !(m_remotes[i].heard > 0 && sa_util::dist3(m.state.pos, m_remotes[i].at) > kFarMetres)))
-                sendTo(i, m, now);
+        {
+            Guest &g = m_guests[i];
+            if (i == from || !g.here)
+                continue;
+            const float off = m_remotes[i].heard > 0 ? sa_util::dist3(m.state.pos, m_remotes[i].at) : 0.0f;
+            const uint32_t every = off > kFarMetres ? kFarEvery : statesEvery(m_links[i], off > kHalfMetres || in >= kManyPlayers, now), seq = m.state.seq;
+            // by the number and not by the clock: what is left stays as even as it came
+            if (seq / every == g.passed[from] / every || (static_cast<int32_t>(seq - g.passed[from]) < 0 && static_cast<int32_t>(seq - g.passed[from]) > -Interpolator::kAnewBelow))
+                continue;
+            g.passed[from] = seq;
+            sendTo(i, m, now);
+        }
     }
     bool Session::takeCrowd(CrowdPart &out)
     {
@@ -600,6 +625,8 @@ namespace sa_net
         g.freeAt = now + kSeatRestMs;
         m_remotes[seat] = {};
         m_links[seat] = {};
+        for (Guest &other : m_guests)
+            other.passed[seat] = 0;
         std::memset(m_names[seat], 0, kNameBytes);
         m_nextPing = now; // tell the others at once
     }
@@ -1166,9 +1193,12 @@ namespace sa_net
             m.type = Type::State;
             m.state = *local;
             m.state.id = static_cast<uint8_t>(m_id);
-            m.state.seq = ++m_seq;
+            // [sa fork] numbered by the time and not by the State: "every second one" of a game with 30 pictures a second would be only 15
+            const uint32_t before = m_seq, every = m_phase == Phase::Joined ? statesEvery(m_links[0], false, now) : 1;
+            m_seq += static_cast<uint32_t>(std::clamp<long>(std::lround((now - m_stateAt) / kStateEveryMs), 1, 600)), m_stateAt = now;
+            m.state.seq = m_seq;
             m.state.time = clock;
-            if (validState(m.state)) // nobody would take it
+            if (m_seq / every != before / every && validState(m.state)) // nobody would take it
                 m_phase == Phase::Hosting ? passState(m, 0, now) : sendTo(0, m, now);
         }
         m_udp.flush(now);
