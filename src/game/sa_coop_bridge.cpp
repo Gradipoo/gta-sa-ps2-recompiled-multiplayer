@@ -419,13 +419,16 @@ namespace gtasa::net::coop
             }
             else
                 g_myDamage = {};
+            std::vector<carlook::Body> looks;
+            for (int p = 0; p < sa_net::kMaxPlayers; ++p)
+                if (p != own)
+                    carlook::shotDriven(p, seats[p].car, g_damage[p], looks);
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 if (p != own && seats[p].car && g_damage[p].known)
                     carlook::match(g_matching[p], seats[p].car, g_damage[p], t);
             carlook::Theirs cars[sa_net::kMaxPlayers]; // colours, paint job and parts, and all of it for the cars of the streets
             for (int p = 0; p < sa_net::kMaxPlayers; ++p)
                 cars[p].car = p == own ? 0 : seats[p].car;
-            std::vector<carlook::Body> looks;
             carlook::frame(own, cars, t, looks);
             for (const auto &b : looks)
                 put(kCarLook, b, toAll, send);
