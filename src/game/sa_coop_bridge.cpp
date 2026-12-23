@@ -103,13 +103,20 @@ namespace gtasa::net::coop
         // end (02EB, 01B4), whatever runs then: a story cutscene that began meanwhile loses its camera and never ends. That needs a
         // teleport in single player, but online a joiner is put beside the host when a mission starts. While online, hints that are
         // showing are held while a cutscene is loaded and end right after it (v1.03's script: the hint part of HELP; tested on the PC).
+        // They take the camera when they BEGIN, too (015F, 0160): begun inside a cutscene that is already running they put its camera
+        // on the hospital, and the game asks for "skip" and for the scene's end only with the scene's own camera: a grey, still picture
+        // for good. So the whole of HELP waits while a cutscene is loaded, hint or not; one that begins in the first seconds after it is over at once as well (the mission goes on there).
         // `release`: leaving the game, a held hint goes on at once.
         bool g_hintsHeld = false;
+        double g_sceneSeen = -1e9;
         void holdHospitalHints(bool release)
         {
             const bool scene = !release && sa_guest::rd32(::gtasa::addr::kCutsceneLoadStatus) != 0u;
             if (!scene && !g_hintsHeld)
                 return;
+            const double now = sa_clock::nowMsF();
+            if (scene)
+                g_sceneSeen = now;
             uint32_t at = sa_guest::rd32(::gtasa::addr::kActiveScripts);
             for (int n = 0; at && n < 256; ++n, at = sa_guest::rd32(at))
             {
@@ -121,15 +128,12 @@ namespace gtasa::net::coop
                 if (std::strcmp(name, "help") || sa_guest::rd8(at + 12u))
                     continue;
                 const uint32_t ip = sa_guest::rd32(at + 0x14u);
-                if ((ip >= 0x6C90B8u && ip < 0x6C9110u) || (ip >= 0x6C9178u && ip < 0x6C91D0u))
-                {
-                    if (scene && !g_hintsHeld)
-                        std::fprintf(stderr, "[sa-coop] the hospital hints wait while a cutscene is loaded\n");
-                    sa_guest::wr32(at + 0xCCu, scene ? 0x7FFFFFFFu : 0u); // its WAIT: held, or over at once
-                    g_hintsHeld = g_hintsHeld || scene;
-                    return;
-                }
-                break;
+                const bool showing = (ip >= 0x6C90B8u && ip < 0x6C9110u) || (ip >= 0x6C9178u && ip < 0x6C91D0u);
+                if (scene && !g_hintsHeld)
+                    std::fprintf(stderr, "[sa-coop] the hospital hints wait while a cutscene is loaded%s\n", showing ? " (one is showing)" : "");
+                sa_guest::wr32(at + 0xCCu, scene ? 0x7FFFFFFFu : 0u); // its WAIT: held, or over at once
+                g_hintsHeld = scene || showing || now - g_sceneSeen < 3000.0; // after the scene: until the hints are through
+                return;
             }
             g_hintsHeld = false; // no hint showing (any more)
         }
