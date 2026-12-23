@@ -240,6 +240,11 @@ namespace gtasa::net::carlook
         for (int d = 0; d < 6 && budget > 0 && !bike; ++d)
         {
             const uint8_t w = want.doors[d], have = static_cast<uint8_t>(sa_guest::rd8(veh + kDmgDoors + static_cast<uint32_t>(d)));
+            if (w == 3 && have == 2)
+            {
+                sa_guest::wr8(veh + kDmgDoors + static_cast<uint32_t>(d), 3); // dented and off its latch: from here the game swings it by itself
+                continue;
+            }
             if (same(d, w == have) || w > 4 || !tryOnce(d, w))
                 continue;
             if (w == 4)
