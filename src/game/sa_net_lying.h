@@ -8,14 +8,16 @@
 #include <algorithm>
 #include <cstdint>
 #include <iterator>
+#include <vector>
 
 namespace gtasa::net::lying
 {
     inline uint32_t g_peds[sa_net::kMaxPlayers] = {}; // addresses, by player; 0: none
+    inline std::vector<uint32_t> g_people;            // the copies of the streets that lie there now, as of this frame
     // the events that would take it out of what it shows: in the air, in the water
     inline bool unwanted(uint32_t vtable)
     {
         return vtable == addr::kInAirEventVtbl || vtable == addr::kInWaterEventVtbl;
     }
-    inline bool is(uint32_t ped) { return ped && std::find(std::begin(g_peds), std::end(g_peds), ped) != std::end(g_peds); }
+    inline bool is(uint32_t ped) { return ped && (std::find(std::begin(g_peds), std::end(g_peds), ped) != std::end(g_peds) || std::find(g_people.begin(), g_people.end(), ped) != g_people.end()); }
 }

@@ -488,6 +488,8 @@ namespace sa_net
             m.crowd.all = all;
             return passCrowd(m.crowd, 0, now);
         }
+        if (!crowdDue(m_links[0], m_crowdAt, m.crowd.time, now)) // [sa fork]
+            return;
         for (size_t at = 0; at < all.size(); at += kCrowdMax)
         {
             m.crowd.all.assign(all.begin() + static_cast<std::ptrdiff_t>(at), all.begin() + static_cast<std::ptrdiff_t>(std::min(all.size(), at + kCrowdMax)));
@@ -501,7 +503,7 @@ namespace sa_net
         m.crowd.from = c.from, m.crowd.time = c.time;
         for (int i = 1; i < kMaxPlayers; ++i)
         {
-            if (i == from || !m_guests[i].here)
+            if (i == from || !m_guests[i].here || !crowdDue(m_links[i], m_guests[i].crowdAt[from], c.time, now))
                 continue;
             const Remote &to = m_remotes[i];
             m.crowd.all.clear();

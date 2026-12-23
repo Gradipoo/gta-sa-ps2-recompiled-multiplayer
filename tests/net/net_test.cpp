@@ -133,7 +133,9 @@ static void packets()
         m.type = Type::Crowd, m.crowd.from = 1;
         CrowdOne man, car;
         man.id = 3, man.model = 280, man.type = 6, man.weapon = 22, man.target = kMaxPlayers, man.shots = 15;
+        man.acts = CrowdOne::Down | CrowdOne::Burning, man.combo = 14, man.move = 4, man.swings = 9;
         car.id = 4, car.model = 596, car.flags = CrowdOne::Car | CrowdOne::DriverDead, car.type = 6, car.colour[0] = 250, car.colour[1] = 251;
+        car.driver = 399, car.shooters = 10, car.target = CrowdOne::kAhead, car.shots = 3;
         m.crowd.all = {man, car};
         std::vector<uint8_t> c = encodeMessage(m);
         Message b;
@@ -148,6 +150,8 @@ static void packets()
             x[at + byte] = v;
             return decodeMessage(x.data(), x.size(), b) == Decoded::Ok;
         };
+        check(one.acts == CrowdOne::AllActs && one.combo == 14 && one.move == 4 && one.swings == 9 && one.driver == 0 && two.acts == 0 && two.swings == 0 && !with(7, 0x20 | 0x12), "a person who lies there, burns, hits: it arrives, in place of a driver");
+        check(two.driver == 399 && two.shooters == 10 && two.target == CrowdOne::kAhead && two.shots == 3 && one.shooters == 0 && !with(kCrowdOneBytes + 7, 0x95) && !with(kCrowdOneBytes + 6, 0xFF), "a car somebody shoots out of: who, at whom, how often; a target or a driver there is none of: refused");
         check(with(2, CrowdOne::OfScript) && b.crowd.all[0].flags == CrowdOne::OfScript, "a person whom the mission made: the flag arrives");
         check(with(9, CrowdOne::kAhead) && !with(9, kMaxPlayers + 1) && !with(8, kLastWeapon + 1) && !with(3, 32) && !with(2, 0x20) && !with(2, 0x40) && !with(2, 0x80) && !with(kCrowdOneBytes + 2, 0xC1) && with(kCrowdOneBytes + 2, 0x61), "a target, weapon, type or flag there is none of: refused");
     }
@@ -961,10 +965,28 @@ static void fullLine()
         w.run(2000);
         return static_cast<int>(a.counters().received - from) / 2;
     };
+    // both tell of a street of two datagrams for two seconds: how often it came to each, and whether always whole
+    bool whole = true;
+    const auto streets = [&] {
+        int came[2] = {};
+        for (int i = 0; i < 40; ++i)
+        {
+            if (i < 30)
+                h.sendCrowd(street(40), w.now), a.sendCrowd(street(40), w.now);
+            w.run(66);
+            for (Session *to : {&h, &a})
+                for (CrowdPart c; to->takeCrowd(c);)
+                    ++came[to == &a];
+        }
+        whole = whole && came[0] % 2 == 0 && came[1] % 2 == 0;
+        return std::pair(came[0] / 2, came[1] / 2);
+    };
     waits(10), w.run(5000);
     const int good = rate();
+    const auto all = streets();
     waits(200), w.run(6000);
     const int full = rate();
+    const auto some = streets();
     waits(10), w.run(12000);
     const int again = rate();
     waits(200), w.run(30000);
@@ -972,6 +994,8 @@ static void fullLine()
     PlayerState s;
     const double off = a.remote(0, w.now, s) ? std::fabs(5.0 * (w.now - 100000) / 1000.0 - s.pos[0]) : 1e9;
     std::printf("       datagrams a second: %d on a good line, %d on a full one, %d after it, %d on a way that stays longer\n", good, full, again, longer);
+    std::printf("       streets of 30: %d and %d on a good line, %d and %d on a full one\n", all.first, all.second, some.first, some.second);
+    check(whole && all == std::pair(30, 30) && some.first >= 14 && some.first <= 16 && some.second >= 14 && some.second <= 16, "every second street while the line is full, each of them whole");
     check(good > 58 && full < 40 && again > 58 && longer > 58 && off < 1.5, "half the States while the line is full, all of them after it");
 }
 
@@ -1372,6 +1396,17 @@ static void thrownThings()
     const ModEvent thrown = packThing(Say::Thrown, t);
     check(validEvent([&] { ModEvent e = thrown; e.from = 1; return e; }()) && unpackThing(Say::Thrown, thrown, u) && u.number == t.number && u.what == kRocket && u.at[1] == t.at[1] && u.speed[1] == 60,
           "a rocket arrives as it left");
+    { // [sa fork]
+        std::vector<Fire> burn{{-2490.25f, 1668.5f, 13.0f}, {5000.0f, 0, 0}, {1, 2, -3.1f}}, got;
+        std::vector<uint8_t> b = packFires(burn);
+        bool ok = b.size() == 13 && unpackFires(b, got) && got.size() == 2 && std::fabs(got[0][0] + 2490.25f) < 0.06f && std::fabs(got[0][1] - 1668.5f) < 0.01f && std::fabs(got[1][2] + 3.1f) < 0.01f;
+        b.pop_back(), ok = ok && !unpackFires(b, got);
+        ok = ok && unpackFires(packFires({}), got) && got.empty() && !unpackFires({}, got) && !unpackFires({1}, got);
+        burn.assign(40, {1, 1, 1});
+        ok = ok && unpackFires(packFires(burn), got) && got.size() == kMostFires;
+        b.assign(1 + 6 * (kMostFires + 1), kMostFires + 1), ok = ok && !unpackFires(b, got);
+        check(ok, "the fires on the ground: places survive to a decimetre, none off the map, no more than there may be, nothing cut off");
+    }
     Thing on = t;
     on.what = static_cast<uint32_t>(Stuck::Crowd), on.which = 2u << 16 | 77, on.at[0] = 1, on.at[1] = -2, on.at[2] = 0.5f;
     on.turn[0] = on.turn[3] = 0, on.turn[1] = 0.6f, on.turn[2] = 0.8f;
